@@ -34,10 +34,9 @@ export class StoreError extends Error {
 }
 
 /** The program in `dir`, fetched where it is not there yet. */
-export async function fetchRestic(dir: string): Promise<string> {
+export async function fetchRestic(dir: string, file = PROGRAMS[`${process.platform}-${process.arch}`]): Promise<string> {
   const to = path.join(dir, `restic-${VERSION}${process.platform === 'win32' ? '.exe' : ''}`)
   if (fs.existsSync(to)) return to
-  const file = PROGRAMS[`${process.platform}-${process.arch}`]
   if (!file) throw new StoreError('unfit', `There is no restic for ${process.platform}-${process.arch}`)
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
   // An earlier version's.

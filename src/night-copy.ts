@@ -24,6 +24,7 @@ import { diskFull, freeMb, FULL, LOW_MB } from './disk-room.ts'
 import { stillRuns, thisProcess } from './folder-owner.ts'
 import { readJson } from './http.ts'
 import type { Hub } from './hub.ts'
+import type { BackupView } from './night-copy-types.ts'
 import { serviceManager } from './platform.ts'
 import { rehearsal } from './rehearsal.ts'
 import { fetchRestic, IN_FOLDER, nightsOf, remote, restic, StoreError, storeIn, type Store, type Why } from './restic.ts'
@@ -62,7 +63,7 @@ function why(error: unknown): Why {
 function room(paths: Root) {
   const databases = ['', 'kimaki-data', 'admin-kimaki'].flatMap((dir) => {
     const at = path.join(paths.root, dir)
-    return fs.existsSync(at) ? fs.readdirSync(at).filter((name) => name.endsWith('.db')).map((name) => fs.statSync(path.join(at, name)).size) : []
+    return fs.existsSync(at) ? fs.readdirSync(at).filter((name) => /\.db(-wal)?$/.test(name)).map((name) => fs.statSync(path.join(at, name)).size) : []
   })
   if (freeMb(paths.root) < LOW_MB + (2 * databases.reduce((a, b) => a + b, 0)) / 1e6) throw new StoreError('full', 'Too little room for a backup')
 }
@@ -242,22 +243,13 @@ async function foundFolders(): Promise<Array<{ name: string; path: string }>> {
   return all.filter((_, i) => there[i])
 }
 
-export type BackupView = {
-  choice: 'here' | 'folder' | 'off'
-  folder?: string
-  running: boolean
-  /** The last that worked, in each place; why: what kept the newest from it. */
-  here?: { at?: number; bytes?: number; why?: string }
-  there?: { at?: number; bytes?: number; why?: string }
-  found: Array<{ name: string; path: string }>
-}
-
 const SECRET = '/client/secrets/backup-key'
 
 export class NightCopies {
   private job: ChildProcess | null = null
   private timer: NodeJS.Timeout | null = null
   private begun = 0
+  private stopping = false
 
   /** `command`: the program this hub itself runs. */
   constructor(private readonly hub: Hub, private readonly command: string[] = [process.execPath, ...process.execArgv, process.argv[1]!]) {}
@@ -268,12 +260,14 @@ export class NightCopies {
 
   start() {
     if (rehearsal()) return
+    clearUnpacked(this.paths)
     this.timer = setInterval(() => void this.look().catch((error: Error) => console.error('[backup]', error.message)), LOOK_MS).unref()
   }
 
   async stop() {
     if (this.timer) clearInterval(this.timer)
     this.timer = null
+    this.stopping = true
     const job = this.job
     if (!job) return
     // It ends by itself when its line to the hub does, however the hub went.
@@ -302,13 +296,18 @@ export class NightCopies {
     const job = spawn(program!, args, { env, stdio: ['ignore', log, log, 'ipc'], windowsHide: true })
     fs.closeSync(log)
     this.job = job
-    const over = () => {
+    const over = (failed: boolean) => {
       if (this.job !== job) return
       this.job = null
+      // It ended without a word of its own (killed, or never started).
+      if (failed && !this.stopping) {
+        const { run: _, ...state } = readState(this.paths)
+        writeState(this.paths, { ...state, tried: Date.now(), here: { ...state.here, why: 'other' }, failing: state.failing ?? Date.now() })
+      }
       void this.warn().catch((error: Error) => console.error('[backup]', error.message))
     }
-    job.once('error', (error) => { console.error(`[backup] It did not start: ${error.message}`); over() })
-    job.once('exit', over)
+    job.once('error', (error) => { console.error(`[backup] It did not start: ${error.message}`); over(true) })
+    job.once('exit', (code) => over(code !== 0))
   }
 
   // Once, when for three days none has worked.
@@ -322,7 +321,7 @@ export class NightCopies {
   async view(): Promise<BackupView> {
     const { off, folder } = readChoice(this.paths)
     const { here, there } = readState(this.paths)
-    const told = (went: Went | undefined, say: (why: Why) => string) => went && { at: went.at, bytes: went.bytes, ...(went.why && { why: say(went.why) }) }
+    const told = (went: Went | undefined, say: (why: Why) => string) => went && { at: went.at, bytes: went.bytes, ...(went.why && { why: say(went.why) }), ...(went.why === 'away' && { away: true as const }) }
     return {
       choice: off ? 'off' : folder ? 'folder' : 'here', running: this.job !== null, here: told(here, sayHere), found: await foundFolders(),
       ...(folder && { folder, there: told(there?.folder === folder ? there : undefined, sayThere) }),
@@ -363,12 +362,26 @@ export class NightCopies {
 
 // --- the way back
 
+const UNPACKED = '.vocorum-restore-'
+/** What a restore that was killed left beside the hub's folder: it holds the hub's keys. */
+export function clearUnpacked(paths: Root) {
+  const beside = path.dirname(path.resolve(paths.root))
+  for (const name of fs.readdirSync(beside).filter((n) => n.startsWith(UNPACKED))) {
+    try {
+      const its = path.join(beside, name)
+      if (!stillRuns(JSON.parse(fs.readFileSync(path.join(its, 'by'), 'utf8')) as { pid: number })) fs.rmSync(its, { recursive: true, force: true, maxRetries: 5 })
+    } catch {} // Another hub's restore that just begins, or another person's.
+  }
+}
+
 /** Lays a night of a store out as the backup it is, beside the hub's folder; `gone` takes it away again.
  *  night: a date (YYYY-MM-DD) or an id; the newest without one. ask: for the key, where none here opens it. */
 export async function unpack(paths: Root, from: string, { night: wanted, ask }: { night?: string; ask: () => Promise<string> }): Promise<{ dir: string; at: Date; gone: () => void }> {
   const beside = path.dirname(path.resolve(paths.root))
   fs.mkdirSync(beside, { recursive: true })
-  const work = fs.mkdtempSync(path.join(beside, '.vocorum-restore-'))
+  clearUnpacked(paths)
+  const work = fs.mkdtempSync(path.join(beside, UNPACKED))
+  fs.writeFileSync(path.join(work, 'by'), JSON.stringify(thisProcess()))
   const gone = () => fs.rmSync(work, { recursive: true, force: true, maxRetries: 5 })
   // It holds the hub's keys: whatever ends this program takes it along.
   process.once('exit', gone)
