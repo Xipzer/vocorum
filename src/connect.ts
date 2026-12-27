@@ -1,7 +1,7 @@
 // Connect: a person of another Vocorum to write with (docs/connect.md). Two people, one chat among the direct messages, and
 // each keeps his own Vocorum: nobody is let in, and no agent sees the chat.
 //
-//   Sam:   Connect ─▶ link (one day, for the first who uses it) ─▶ Robin: Yes ─▶ his hub knocks with it ─▶ `open`
+//   Sam:   Connect ─▶ link (one day, for the first who uses it, or the first few) ─▶ Robin: Yes ─▶ his hub knocks with it ─▶ `open`
 //          from then on each hub knows the other by its key alone; either may dial, and both ask on the one line
 //
 // The way between them is road.ts, what they tell each other connect-box.ts. A friend stands among the hub's people as a person
@@ -23,8 +23,8 @@ import { road } from './road-fetch.ts'
 
 /** In /client/state features: this hub can connect with another now. */
 export const CONNECT_FEATURE = 'connect-v1'
-const DAY = 24 * 60 * 60_000, MOST_FRIENDS = 100, MOST_LINKS = 10, FIRST_AGAIN = 5_000, LAST_AGAIN = 5 * 60_000, BYE = 2_000
-const LINK = /vocorum-connect:([A-Za-z0-9_-]{90,800})/
+const DAY = 24 * 60 * 60_000, MOST_FRIENDS = 100, MOST_LINKS = 10, MOST_PLACES = 10, FIRST_AGAIN = 5_000, LAST_AGAIN = 5 * 60_000, BYE = 2_000
+const LINK = /vocorum:\/\/connect\/([A-Za-z0-9_-]{90,800})/
 
 /** `id`: his number here, `peer`: the key of his hub. `acked`: how far he has heard this side, `heard`: how far he was heard. `last`: the newest number in his box. */
 export type Friend = { id: string; peer: string; owner: string; name: string; channel: string; since: number; state: 'on' | 'off' | 'left'; acked: number; heard: number; last: number }
@@ -36,9 +36,12 @@ const named = (v: unknown) => (typeof v === 'string' ? v.slice(0, 400).normalize
 
 // Version, the hub's key, the secret, the minute it was made in, the relay behind its length, the name.
 export function connectLink({ peer, secret, madeAt, relay, name }: Link) {
+  // Short enough for a QR code that is easy to read: of a long name the beginning.
   const at = Buffer.alloc(4), to = Buffer.from(relay)
+  let called = name
+  while (called && 70 + to.length + Buffer.byteLength(called) > 143) called = [...called].slice(0, -1).join('')
   at.writeUInt32BE(Math.floor(madeAt / 60_000))
-  return `vocorum-connect:${Buffer.concat([Buffer.from([1]), Buffer.from(peer, 'hex'), Buffer.from(secret, 'base64url'), at, Buffer.from([to.length]), to, Buffer.from(name)]).toString('base64url')}`
+  return `vocorum://connect/${Buffer.concat([Buffer.from([1]), Buffer.from(peer, 'hex'), Buffer.from(secret, 'base64url'), at, Buffer.from([to.length]), to, Buffer.from(called)]).toString('base64url')}`
 }
 export function readLink(text: string): Link | null {
   const b = Buffer.from(LINK.exec(text)?.[1] ?? '', 'base64url')
@@ -73,7 +76,9 @@ export class Friends {
   async load() {
     await this.db.execute(`CREATE TABLE IF NOT EXISTS friends (id TEXT PRIMARY KEY, peer TEXT NOT NULL UNIQUE, owner TEXT NOT NULL, name TEXT NOT NULL, channel TEXT NOT NULL, since INTEGER NOT NULL, state TEXT NOT NULL,
       acked INTEGER NOT NULL DEFAULT 0, heard INTEGER NOT NULL DEFAULT 0)`)
-    await this.db.execute('CREATE TABLE IF NOT EXISTS friend_links (hash TEXT PRIMARY KEY, owner TEXT NOT NULL, until INTEGER NOT NULL)')
+    // `places`: how many may come in with one link, each with a key of its own. The table itself refuses one more, and a second time.
+    await this.db.execute('CREATE TABLE IF NOT EXISTS friend_links (hash TEXT PRIMARY KEY, owner TEXT NOT NULL, until INTEGER NOT NULL, places INTEGER NOT NULL DEFAULT 1, used INTEGER NOT NULL DEFAULT 0, CHECK (used <= places))')
+    await this.db.execute('CREATE TABLE IF NOT EXISTS friend_link_uses (hash TEXT NOT NULL, peer TEXT NOT NULL, friend TEXT NOT NULL, PRIMARY KEY (hash, peer))')
     await this.db.execute('CREATE TABLE IF NOT EXISTS friend_road (one INTEGER PRIMARY KEY CHECK (one = 1), key TEXT NOT NULL)')
     await this.db.execute('CREATE TABLE IF NOT EXISTS friend_mark (one INTEGER PRIMARY KEY CHECK (one = 1), mark TEXT NOT NULL)')
     await this.box.load()
@@ -112,7 +117,7 @@ export class Friends {
     mark = crypto.randomUUID()
     fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 })
     fs.writeFileSync(file, mark, { mode: 0o600 })
-    await this.db.batch([{ sql: 'DELETE FROM friend_links', args: [] }, { sql: 'INSERT INTO friend_mark (one, mark) VALUES (1, ?) ON CONFLICT (one) DO UPDATE SET mark = excluded.mark', args: [mark] }], 'write')
+    await this.db.batch([{ sql: 'DELETE FROM friend_links', args: [] }, { sql: 'DELETE FROM friend_link_uses', args: [] }, { sql: 'INSERT INTO friend_mark (one, mark) VALUES (1, ?) ON CONFLICT (one) DO UPDATE SET mark = excluded.mark', args: [mark] }], 'write')
   }
 
   // --- who is one
@@ -149,12 +154,12 @@ export class Friends {
 
   /** Both now know each other's key. One who was a friend before is the same person again, in the same chat. */
   private async befriend(peer: string, owner: string, name: string, link?: string): Promise<Friend> {
-    // With it goes the link: stopped between the two, it would open for a second one.
-    const used = link ? [{ sql: 'DELETE FROM friend_links WHERE hash = ?', args: [link] }] : []
+    // With it goes a place of the link: stopped between the two, it would open for one more.
+    const used = (id: string) => (link ? [{ sql: 'UPDATE friend_links SET used = used + 1 WHERE hash = ?', args: [link] }, { sql: 'INSERT INTO friend_link_uses (hash, peer, friend) VALUES (?, ?, ?)', args: [link, peer, id] }] : [])
     const old = this.byPeer.get(peer)
     if (old && old.owner !== owner) throw new HttpError(409, 'Somebody else here is connected with them.')
     if (old) {
-      await this.save(old, { state: 'on', name, since: old.state === 'on' ? old.since : Date.now() }, used)
+      await this.save(old, { state: 'on', name, since: old.state === 'on' ? old.since : Date.now() }, used(old.id))
       await this.hub.twin.prisma.user.update({ where: { id: old.id }, data: { globalName: name } })
       return old
     }
@@ -163,7 +168,7 @@ export class Friends {
     const id = had?.id ?? (await this.hub.twin.createUser({ id: generateSnowflake(), username, globalName: name }))
     const { id: channel } = await this.hub.dms.between(owner, id)
     const f: Friend = { id, peer, owner, name, channel, since: Date.now(), state: 'on', acked: 0, heard: 0, last: 0 }
-    await this.db.batch([{ sql: 'INSERT INTO friends (id, peer, owner, name, channel, since, state) VALUES (?, ?, ?, ?, ?, ?, ?)', args: [id, peer, owner, name, channel, f.since, f.state] }, ...used], 'write')
+    await this.db.batch([{ sql: 'INSERT INTO friends (id, peer, owner, name, channel, since, state) VALUES (?, ?, ?, ?, ?, ?, ?)', args: [id, peer, owner, name, channel, f.since, f.state] }, ...used(id)], 'write')
     this.keep(f)
     this.hub.access.invalidate()
     this.hub.events.send('FRIENDS_CHANGED', {}, { userId: owner })
@@ -182,8 +187,16 @@ export class Friends {
   /** Whether the road has to stand: a friend, or a link somebody may use. */
   private async needed() {
     if (this.all().some((f) => f.state === 'on')) return true
-    await this.db.execute({ sql: 'DELETE FROM friend_links WHERE until < ?', args: [Date.now()] })
-    return (await this.db.execute('SELECT 1 FROM friend_links LIMIT 1')).rows.length > 0
+    await this.old()
+    return (await this.db.execute('SELECT 1 FROM friend_links WHERE used < places LIMIT 1')).rows.length > 0
+  }
+
+  /** Links whose day is over, and more than anybody needs. */
+  private async old(keep = MOST_LINKS) {
+    await this.db.batch([
+      { sql: 'DELETE FROM friend_links WHERE until < ? OR hash IN (SELECT hash FROM friend_links ORDER BY until DESC, rowid DESC LIMIT -1 OFFSET ?)', args: [Date.now(), keep] },
+      { sql: 'DELETE FROM friend_link_uses WHERE hash NOT IN (SELECT hash FROM friend_links)', args: [] },
+    ], 'write')
   }
 
   /** The road, up, with the program fetched and its lock proven on this computer. */
@@ -275,14 +288,14 @@ export class Friends {
     return this.box.heard(f, q)
   }
 
-  /** In comes who is a friend, and once whoever has the secret of a link. Used, old or never made: the same answer. One at a time, so a link has one first. */
+  /** In comes who is a friend, and once whoever has the secret of a link with a place left. Used, old or never made: the same answer. One at a time, so nobody shares the last place. */
   private let(by: string, q: Record<string, unknown>): Promise<Answer> {
     const next = this.lets.then(async (): Promise<Answer> => {
       const f = this.byPeer.get(by), over = { ok: false, why: 'over' }
       if (!this.started) return { ok: false, why: 'away' }
       if (f?.state === 'on') return { ok: true, name: await this.nameOf(f.owner) }
       if (typeof q['secret'] !== 'string' || this.full) return over
-      const mark = hash(q['secret']), [link] = (await this.db.execute({ sql: 'SELECT owner FROM friend_links WHERE hash = ? AND until > ?', args: [mark, Date.now()] })).rows
+      const mark = hash(q['secret']), [link] = (await this.db.execute({ sql: 'SELECT owner FROM friend_links l WHERE hash = ? AND until > ? AND used < places AND NOT EXISTS (SELECT 1 FROM friend_link_uses u WHERE u.hash = l.hash AND u.peer = ?)', args: [mark, Date.now(), by] })).rows
       if (!link || (f && f.owner !== link['owner'])) return over
       const made = await this.befriend(by, String(link['owner']), named(q['name']), mark)
       return { ok: true, name: await this.nameOf(made.owner) }
@@ -311,15 +324,31 @@ export class Friends {
 
   // --- his own hand
 
-  private async link(v: Viewer) {
+  private async links(v: Viewer) {
+    await this.old()
+    const uses = (await this.db.execute("SELECT hash, friend FROM friend_link_uses WHERE friend != '' ORDER BY rowid")).rows
+    return (await this.db.execute({ sql: 'SELECT * FROM friend_links WHERE owner = ? ORDER BY until DESC, rowid DESC', args: [v.userId] })).rows.map((r) => ({
+      id: String(r['hash']).slice(0, 24), until: Number(r['until']), places: Number(r['places']),
+      taken: uses.filter((u) => u['hash'] === r['hash']).map((u) => ({ id: String(u['friend']), name: this.rows.get(String(u['friend']))?.name ?? 'Somebody' })),
+    }))
+  }
+  /** Nobody comes in with it any more. Who came stays. */
+  private async endLink(v: Viewer, id: string) {
+    if (/^[a-f0-9]{24}$/.test(id)) await this.db.execute({ sql: 'DELETE FROM friend_links WHERE owner = ? AND substr(hash, 1, 24) = ?', args: [v.userId, id] })
+    await this.old()
+    await this.rest()
+    return { links: await this.links(v) }
+  }
+
+  private async link(v: Viewer, body: Record<string, unknown>) {
+    const places = body['places'] ?? 1
+    if (!Number.isInteger(places) || (places as number) < 1 || (places as number) > MOST_PLACES) throw new HttpError(400, `A link is for 1 to ${MOST_PLACES} people.`)
     if (this.full) throw new HttpError(409, `You can be connected with up to ${MOST_FRIENDS} people.`)
     const way = await this.stand(), secret = crypto.randomBytes(32).toString('base64url'), madeAt = Date.now()
     const peer = way.id ?? (await way.up())
-    await this.db.batch([
-      { sql: 'DELETE FROM friend_links WHERE until < ? OR hash IN (SELECT hash FROM friend_links ORDER BY until DESC LIMIT -1 OFFSET ?)', args: [madeAt, MOST_LINKS - 1] },
-      { sql: 'INSERT INTO friend_links (hash, owner, until) VALUES (?, ?, ?)', args: [hash(secret), v.userId, madeAt + DAY] },
-    ], 'write')
-    return { link: connectLink({ peer, secret, madeAt, relay: this.relay!, name: await this.nameOf(v.userId) }), until: madeAt + DAY }
+    await this.old(MOST_LINKS - 1)
+    await this.db.execute({ sql: 'INSERT INTO friend_links (hash, owner, until, places) VALUES (?, ?, ?, ?)', args: [hash(secret), v.userId, madeAt + DAY, places as number] })
+    return { id: hash(secret).slice(0, 24), places, taken: [], link: connectLink({ peer, secret, madeAt, relay: this.relay!, name: await this.nameOf(v.userId) }), until: madeAt + DAY }
   }
 
   private read(body: Record<string, unknown>) {
@@ -353,7 +382,8 @@ export class Friends {
 
   private async end(f: Friend) {
     if (f.state !== 'on') return
-    await this.save(f, { state: 'off' })
+    // Nor does he come back with another link that is out already; one that is made after this lets him in.
+    await this.save(f, { state: 'off' }, [{ sql: "INSERT OR IGNORE INTO friend_link_uses (hash, peer, friend) SELECT hash, ?, '' FROM friend_links WHERE owner = ?", args: [f.peer, f.owner] }])
     await this.box.clear(f)
     // One who is away hears it when he next asks.
     if (this.reached(f)) await Promise.race([this.way!.ask(f.peer, { op: 'bye' }).catch(() => {}), new Promise((r) => setTimeout(r, BYE).unref())])
@@ -372,7 +402,16 @@ export class Friends {
     const post = req.method === 'POST'
     if (pathname === '/client/friends' && req.method === 'GET') return { friends: await Promise.all(this.of(v.userId).map((f) => this.shown(f))) }
     if (pathname === '/client/friends' && post) return this.yes(v, await readJson(req))
-    if (pathname === '/client/friends/link' && post) return this.link(v)
+    if (pathname === '/client/friends/link' && post) return this.link(v, await readJson(req))
+    // Those that still have their day: how many places, and who came. The link itself is kept nowhere.
+    if (pathname === '/client/friends/link' && req.method === 'GET') return { links: await this.links(v) }
+    const made = match('/client/friends/link/:id', pathname)
+    if (made && req.method === 'DELETE') return this.endLink(v, made['id']!)
+    if (made && req.method === 'GET') {
+      const one = (await this.links(v)).find((l) => l.id === made['id'])
+      if (!one) throw new HttpError(410, 'This link is over.')
+      return one
+    }
     // Who it is from, before he says yes: read from the link, nobody is asked.
     if (pathname === '/client/friends/look' && post) { const { name, madeAt } = this.read(await readJson(req)); return { name, until: madeAt + DAY } }
     const one = match('/client/friends/:id', pathname)

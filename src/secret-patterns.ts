@@ -23,6 +23,8 @@ export const SECRET_PATTERNS: Record<string, RegExp> = {
   private_key_block: /-----BEGIN [A-Z ]*PRIVATE KEY-----/g,
   // Opens one thread to whoever has it (passes.ts).
   vocorum_pass: /vocorum-pass:[A-Za-z0-9_-]{40,600}/g,
+  // Connects one person with its maker (connect.ts).
+  vocorum_connect: /vocorum:\/\/connect\/[A-Za-z0-9_-]{40,800}/g,
   // Only the first eyJ of an unbroken run can start a token (a later one would end at the same
   // dot), so the look-behind skips the others: without it a long run is read again from every
   // eyJ in it. It matches exactly what the pattern matches without it.

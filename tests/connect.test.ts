@@ -4,6 +4,7 @@ import fs from 'node:fs'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { P } from '../src/access.ts'
 import { connected, side, type Side } from './connect-kit.ts'
+import { maskSecrets } from '../src/mask-secrets.ts'
 import { waitFor } from './helpers.ts'
 import { fakeRelay } from './pass-kit.ts'
 import { roadFolders } from './road-kit.ts'
@@ -38,7 +39,7 @@ test('the link is for one, for a day, and says no more than that it is over', as
     const yes = (json: object) => max.device.fetch('/client/friends', { method: 'POST', json })
     expect(await (await max.device.fetch('/client/friends/look', { method: 'POST', json: { link: `from Sam: ${link} bye` } })).json()).toMatchObject({ name: 'Sam' })
     expect((await yes({ link })).status).toBe(410)
-    expect((await yes({ link: 'vocorum-connect:abc' })).status).toBe(400)
+    expect((await yes({ link: 'vocorum://connect/abc' })).status).toBe(400)
     expect(sam.hub.friends.all()).toHaveLength(1)
     const own = await max.device.json('/client/friends/link', { method: 'POST', json: {} })
     expect((await yes({ link: own.link })).status).toBe(409)
@@ -199,6 +200,52 @@ test('a forwarded picture goes with its words, and a poll says what it asks', as
   } finally { sam.hub.attachments.whole = whole }
   await sam.hub.twin.simulateUserMessage({ channelId: sam.friend().channel, userId: sam.me, content: '', extra: { poll: { question: { text: 'Which pond?' }, answers: [{ answer_id: 1, poll_media: { text: 'The near one' } }] } } })
   await waitFor(async () => (await robin.chat()).some((l) => l.startsWith('friend: **Which pond?**\n- The near one')))
+})
+
+test('a link for three: each has a key of its own, nobody comes twice, a fourth not at all, and one press ends the rest', { timeout: 90_000 }, async () => {
+  const more = await Promise.all(['Kim', 'Ada', 'Lee', 'Max'].map((n) => side(n, relay.url, folders.dir))), [kim, ada, lee, max] = more as [Side, Side, Side, Side]
+  const use = (s: Side, link: string) => s.device.fetch('/client/friends', { method: 'POST', json: { link } }).then((r) => r.status), links = async () => (await sam.device.json('/client/friends/link')).links
+  try {
+    for (const places of [0, 11, 1.5, '2']) expect((await sam.device.fetch('/client/friends/link', { method: 'POST', json: { places } })).status).toBe(400)
+    const made = await sam.device.json('/client/friends/link', { method: 'POST', json: { places: 3 } })
+    expect(made).toMatchObject({ places: 3, taken: [] })
+    expect(made.link.length).toBeLessThan(210)
+    expect(made.until - Date.now()).toBeLessThanOrEqual(86_400_000)
+    expect(await use(kim, made.link)).toBe(200)
+    expect((await links())[0]).toMatchObject({ id: made.id, places: 3, taken: [{ name: 'Kim' }] })
+    expect(await sam.device.json(`/client/friends/link/${made.id}`)).toMatchObject({ places: 3, taken: [{ name: 'Kim' }] })
+    expect(JSON.stringify(await links())).not.toContain(made.link.slice(-40))
+    // Put out, the same link lets nobody in again, though it has places, nor does another that was out already.
+    const { link: other, id } = await sam.device.json('/client/friends/link', { method: 'POST', json: { places: 2 } })
+    const friend = (s: Side) => sam.hub.friends.all().find((f) => f.name === s.name)!
+    await sam.device.json(`/client/friends/${friend(kim).id}`, { method: 'DELETE' })
+    await waitFor(() => kim.friend().state === 'left')
+    expect(await use(kim, made.link)).toBe(410)
+    expect(await use(kim, other)).toBe(410)
+    expect((await sam.device.json(`/client/friends/link/${id}`)).taken).toEqual([])
+    await sam.device.json(`/client/friends/link/${id}`, { method: 'DELETE' })
+    // Three at the same moment, two places.
+    const said = await Promise.all([ada, lee, max].map((s) => use(s, made.link)))
+    expect([...said].sort()).toEqual([200, 200, 410])
+    expect((await links())[0].taken).toHaveLength(3)
+    // The table refuses by itself, whatever the program thinks.
+    await expect(sam.hub.store.db.execute('UPDATE friend_links SET used = used + 1 WHERE used = places')).rejects.toThrow('CHECK')
+    const again = await sam.device.json('/client/friends/link', { method: 'POST', json: { places: 5 } })
+    expect((await sam.device.json(`/client/friends/link/${again.id}`, { method: 'DELETE' })).links.map((l: { id: string }) => l.id)).not.toContain(again.id)
+    expect(await use(kim, again.link)).toBe(410)
+    const { link: fresh } = await sam.device.json('/client/friends/link', { method: 'POST', json: {} })
+    expect(await use(kim, fresh)).toBe(200)
+    for (const s of more) { const f = friend(s); if (f?.state === 'on') await sam.device.json(`/client/friends/${f.id}`, { method: 'DELETE' }) }
+  } finally { await Promise.all(more.map((s) => s.t.cleanup())) }
+})
+
+test('a link that is sent in a chat is taken out, before an agent or a friend reads it', async () => {
+  const { link, id } = await sam.device.json('/client/friends/link', { method: 'POST', json: {} })
+  await sam.device.json(`/client/channels/${sam.friend().channel}/messages`, { method: 'POST', json: { content: `here: ${link}` } })
+  await waitFor(async () => (await robin.chat()).some((l) => l.includes('a link to connect was taken out')))
+  expect(JSON.stringify([await sam.chat(), await robin.chat()])).not.toContain('vocorum://connect/')
+  expect(maskSecrets(`see ${link} now`)).not.toContain(link.slice(-60))
+  await sam.device.json(`/client/friends/link/${id}`, { method: 'DELETE' })
 })
 
 test('Disconnect: both can still read, neither can write, and a new link opens the same chat', { timeout: 60_000 }, async () => {

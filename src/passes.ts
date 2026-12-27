@@ -86,8 +86,10 @@ function opened(code: string) {
   return b.length > 69 && (b[0] === 1 || b[0] === 2) ? { kind: b[0] === 2 ? 'model' as const : undefined, peer: b.subarray(1, 33).toString('hex'), secret: b.subarray(33, 65), madeAt: b.readUInt32BE(65) * 60_000, relay: b.subarray(69).toString('utf8') } : null
 }
 
+/** A link of Connect's (connect.ts) in a chat: an agent that reads there could use it up. */
+const withoutConnect = (text: string) => (text.includes('vocorum://connect/') ? text.replace(/vocorum:\/\/connect\/[A-Za-z0-9_-]{40,}/g, '[a link to connect was taken out here: paste it under Messages, +, “Connect with someone”]') : text)
 /** The last look at a person's words before they are kept: `take` has put a sign in the place of a link, and nothing else may keep one. */
-export const withoutPass = (text: string) => (text.includes('vocorum-pass:') ? text.replace(LINK, '[a pass was taken out here: paste it in a message to your agent]') : text)
+export const withoutPass = (text: string) => withoutConnect(text.includes('vocorum-pass:') ? text.replace(LINK, '[a pass was taken out here: paste it in a message to your agent]') : text)
 
 export class Passes {
   /** The folder of the small program (tests put a stand-in for its road there). */
@@ -551,7 +553,10 @@ export class Passes {
   /** Takes the links out of what he sends, before anything else looks at it. A thread's sign stands in their place. */
   async take(v: Viewer, channelId: string, body: Record<string, unknown>) {
     const content = body['content']
-    if (typeof content !== 'string' || !content.includes('vocorum-pass:')) return
+    if (typeof content !== 'string') return
+    // Before it is looked at for keys: it would be held up as one.
+    body['content'] = withoutConnect(content)
+    if (!content.includes('vocorum-pass:')) return
     const links = [...new Map([...content.matchAll(LINK)].map((m) => [m[0], opened(m[1]!)])).entries()]
     if (!links.length) return
     if (!this.hub.access.isHubOwner(v.userId) || v.device.viewedBy) throw new HttpError(403, 'Only the owner of this Vocorum can use a pass here. Nothing was sent.')
@@ -562,7 +567,7 @@ export class Passes {
     if (machine && links.some(([, l]) => !l?.kind) && !this.hub.questions.canAsk(machine)) throw new HttpError(409, `The Kimaki on ${machine} cannot use a pass yet: it lacks the part that asks another thread. A later update brings it. Nothing was sent.`)
     // It would be used up for nothing: the model never comes into /model there.
     if (machine && links.some(([, l]) => l?.kind) && this.hub.queues.connected(machine) && !this.hub.queues.hasFeature(machine, LENT_FEATURE)) throw new HttpError(409, `The Kimaki on ${machine} cannot use a lent model yet. A later update brings it. Nothing was sent.`)
-    let text = content.replace(WORDS, '')
+    let text = withoutConnect(content).replace(WORDS, '')
     for (const [link, parts] of links) {
       if (!parts || !this.relays.includes(parts.relay)) throw new HttpError(409, parts ? 'This pass uses a way this Vocorum does not know. Nothing was sent.' : 'This pass is not whole. Copy it again. Nothing was sent.')
       const own = [...this.passes.values()].find((p) => p.peer === parts.peer)

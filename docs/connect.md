@@ -12,11 +12,15 @@ Off unless the config names the relay the two meet over:
 ## Connecting
 
 1. Sam presses Connect and sends the link to Robin. It works for one day, for the first who uses it. His hub keeps only a hash of it.
+   A link can also be for up to ten people. Each has a key of their own and can be put out alone; the database counts them, nobody comes in
+   twice with one link, and the time is the same day. He sees who came, and one press ends the rest.
 2. Robin pastes it and says Yes. Her hub knocks at his with it, and each hub writes down the key of the other.
 3. From then on the key alone counts. Either hub may dial, and both ask on the one line.
 
 A used link, an old one and one that was never made get the same answer. The first link or Yes fetches the program that speaks with
 other hubs (`road-….wasm`, 2 MB, from GitHub, which sees this hub's address); its sum stands in the source, and anything else is thrown away.
+
+A link that is written in a chat here is taken out before anybody reads it, as an agent could use it up.
 
 **Disconnect** ends it on both sides, at once or when the other hub is back. The chat stays and can be read. With a new link the two
 go on in the same chat.
@@ -55,7 +59,9 @@ every app and a sound's waves. Nothing writes his voice notes down, and no agent
 | `/client/friends` (the hub's owner only) | |
 |---|---|
 | `GET /client/friends` | each friend: `user_id`, `name`, `channel_id`, `state` (`on`, `off`: you disconnected, `left`: they did), `since`, `waiting` (message ids not over there yet) |
-| `POST /client/friends/link` | a new link: `link`, `until` |
+| `POST /client/friends/link` `{ places }` | a new link, for 1 (or up to 10) people: `id`, `link` (`vocorum://connect/…`, also for a QR code), `until`, `places`, `taken` |
+| `GET /client/friends/link`, `GET /client/friends/link/:id` | those of the last day: `id`, `until`, `places`, `taken` (`id` and `name` of each who came). The link itself is kept nowhere |
+| `DELETE /client/friends/link/:id` | nobody comes in with it any more; who came stays |
 | `POST /client/friends/look` `{ link }` | who it is from, without asking anybody: `name`, `until` |
 | `POST /client/friends` `{ link }` | Yes. 410: the link is over. 504: the other hub does not answer |
 | `DELETE /client/friends/:user_id` | Disconnect |
