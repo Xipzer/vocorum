@@ -419,6 +419,12 @@ function VoiceMessage({ url, duration, waveform, originalSize, channelId, messag
     </div>
   )
 }
+/** The player of a row's note, while he has access to its chat (ScopeChannel). The captured waveform and its audio retire
+ *  together, even if the next row reuses the file (`of`). Few rows have one, so the row itself does not ask. */
+function NotePlayer({ of, ...note }: { of: string } & React.ComponentProps<typeof VoiceMessage>) {
+  const playback = useAccessScope()
+  return playback !== null && <VoiceMessage key={JSON.stringify([playback, of])} {...note} />
+}
 
 // A bot message still waiting on the owner: live buttons or selects, or a mention of them.
 function hasOpenComponents(components: Component[] | undefined): boolean {
@@ -1066,7 +1072,7 @@ function MessageHead({ message, botName, onSheet, channelId, edited, color }: { 
 // was the main cost of a new message in a long chat.
 // What every message row shows of the workspace, read once by the chat and handed to its rows:
 // each row asked the store for each of these on every hub event, six questions a row.
-type RowFacts = { me: string; users: HubState['users']; icons: HubState['machine_icons']; bots: HubState['machine_bots']; guildName: string; bookmarks: boolean; /** The reader's roles where this chat is: a mention of one is a mention of them. */ myRoles: string[]; /** A name's colour here (scope.ts), worked out once per person. */ nameColor: (userId: string, machine?: string | null) => string | undefined }
+type RowFacts = { me: string; users: HubState['users']; icons: HubState['machine_icons']; bots: HubState['machine_bots']; guildName: string; bookmarks: boolean; viewer: number | undefined; inThread: boolean; dmsOn: boolean; /** A guest reads: nothing here answers, reacts, forwards or keeps (guests/frames.ts). */ reads: boolean; /** The reader's roles where this chat is: a mention of one is a mention of them. */ myRoles: string[]; /** A name's colour here (scope.ts), worked out once per person. */ nameColor: (userId: string, machine?: string | null) => string | undefined }
 function useRowFacts(channelId: string): RowFacts {
   const me = useStore((d) => d.state!.me.id)
   const users = useStore((d) => d.state!.users)
@@ -1074,6 +1080,10 @@ function useRowFacts(channelId: string): RowFacts {
   const bots = useStore((d) => d.state!.machine_bots)
   const guildName = useStore((d) => d.state!.guild.name)
   const bookmarks = useStore((d) => d.bookmarks !== null)
+  const viewer = useStore((d) => d.viewerVersion)
+  const inThread = useStore((d) => Boolean(d.state && byId(d.state.threads, channelId)))
+  const dmsOn = useStore((d) => Boolean(d.state?.private_channels))
+  const reads = useGuest()
   const myRoles = useStore((d) => rolesHere(d.state, channelId))
   const roles = useStore((d) => d.state!.roles)
   const members = useStore((d) => d.state!.members)
@@ -1088,7 +1098,7 @@ function useRowFacts(channelId: string): RowFacts {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- read live; these say when a colour may have changed
   }, [roles, members, users, channelId])
-  return useMemo(() => ({ me, users, icons, bots, guildName, bookmarks, myRoles, nameColor: nameColors }), [me, users, icons, bots, guildName, bookmarks, myRoles, nameColors])
+  return useMemo(() => ({ me, users, icons, bots, guildName, bookmarks, viewer, inThread, dmsOn, reads, myRoles, nameColor: nameColors }), [me, users, icons, bots, guildName, bookmarks, viewer, inThread, dmsOn, reads, myRoles, nameColors])
 }
 
 function InlineUndo({ id }: { id: string }) {
@@ -1170,10 +1180,9 @@ const MessageItem = memo(function MessageItem({
   const goesUp = useGoingUp(message)
   drawn('message')
   const ctx = useOwnNames(given)
-  const { me, users, icons, bots, guildName, bookmarks, myRoles } = facts
-  // By the id index: every row asks on every hub event, and a search of the threads made each
-  // event cost a search of hundreds of threads for each row in the open chat.
-  const inThread = useStore((d) => Boolean(d.state && byId(d.state.threads, message.channel_id)))
+  const { me, users, icons, bots, guildName, bookmarks, viewer, dmsOn, reads, myRoles } = facts
+  // The message a thread was started from stands in it too, and is of the channel.
+  const inThread = facts.inThread && message.channel_id === channelId
   const [editing, setEditing] = useState<string | null>(null)
   // A phone edits in the message box's place, as Discord's app does; the row stays as it is. This is that box.
   const [editIn, setEditIn] = useState<HTMLElement | null>(null)
@@ -1355,7 +1364,6 @@ const MessageItem = memo(function MessageItem({
   const onSheet = useCallback((spec: SheetSpec) => {
     openSheet({ ...spec, signal: actionSignal() })
   }, [openSheet, actionSignal])
-  const viewer = useStore(d => d.viewerVersion)
   useLayoutEffect(() => {
     setEditHeld(null)
     return () => { editVersion.current++ }
@@ -1365,9 +1373,6 @@ const MessageItem = memo(function MessageItem({
     setTapPicker(null)
     return () => { lifetime.current?.abort(); lifetime.current = null }
   }, [viewer, channelId, message.id, message.author.id, message.content, message.edited_timestamp])
-  const dmsOn = useStore((d) => Boolean(d.state?.private_channels))
-  // A guest reads: nothing here answers, reacts, forwards or keeps (guests/frames.ts).
-  const reads = useGuest()
   const [dialog, setDialog] = useState<'thread' | 'forward' | null>(null)
   // Forward and Create Thread confirm the message he saw, as the delete confirmation does. A
   // started forward keeps its own saved plan (MessageDialogs.tsx) and is offered again on reopening.
@@ -1520,9 +1525,6 @@ const MessageItem = memo(function MessageItem({
   // One of his with files is played from the first of them, which this device has.
   const player = recording ?? (spoken && message.local ? message.local_voice ?? files[0] : undefined)
   const withNote = spoken && !message.voice_note && files.length > 1 ? files.slice(1) : null
-  // Retire the captured waveform and its audio together, even if the next row reuses the file.
-  const listed = useStore(() => !!store.channel(channelId))
-  const playback = useAccessScope(() => listed)
   // Keep the heading beside a playable note. When only words are available,
   // leave them in full, even for a long transcript.
   const foldTranscript = player && message.voice_note && (message.content.length > 160 || message.content.split('\n', 4).length === 4)
@@ -1916,7 +1918,7 @@ const MessageItem = memo(function MessageItem({
         <Embeds embeds={embeds} ctx={ctx} onRemove={removePreviews} />
         {/* Written beside it by who sent it: no transcript, whose note says so (voice_note). */}
         {player && !message.voice_note && message.content && <Markdown text={message.content} ctx={ctx} />}
-        {player && playback !== null && <VoiceMessage key={JSON.stringify([playback, channelId, rowKey(message.id), message.author.id, sentPicture(player.url) ?? player.url])} channelId={channelId} messageId={message.id} sender={name} url={player.url} duration={player.duration_secs ?? message.voice_note?.duration_secs} waveform={player.waveform} originalSize={recording?.size} />}
+        {player && <NotePlayer of={JSON.stringify([channelId, rowKey(message.id), message.author.id, sentPicture(player.url) ?? player.url])} channelId={channelId} messageId={message.id} sender={name} url={player.url} duration={player.duration_secs ?? message.voice_note?.duration_secs} waveform={player.waveform} originalSize={recording?.size} />}
         {/* Under the note, so the words that come later do not move it. */}
         {player && message.voice_note && !foldTranscript && message.content && <div className="voice-transcript"><PlainWords text={message.content} /></div>}
         {foldTranscript && <VoiceWords words={message.content} />}
