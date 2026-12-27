@@ -4293,11 +4293,16 @@ class Store {
     if (!text) return () => {}
     return this.tell({ text, bad: true, ...(action && { action }), ...more })
   }
+  // Several end together with the line they went out on: one read is for them all.
+  private unsureRead: ReturnType<typeof setTimeout> | undefined
   private unsure = onUnsure(() => {
-    // Without the hub all is read anyway, once it is back.
-    if (!this.data.online || !this.data.state) return
-    void this.insist(() => this.loadState(true))
-    for (const id of this.shown.keys()) void this.loadMessages(id, { refresh: true, inPlace: true }).catch(() => {})
+    this.unsureRead ??= setTimeout(() => {
+      this.unsureRead = undefined
+      // Without the hub all is read anyway, once it is back.
+      if (!this.data.online || !this.data.state) return
+      void this.insist(() => this.loadState(true))
+      for (const id of this.shown.keys()) void this.loadMessages(id, { refresh: true, inPlace: true }).catch(() => {})
+    }, 1000)
   })
   private outlived = onOutlived((words) => {
     if (![this.covered, this.data.notice].some((n) => n?.action === RELOAD)) this.fail(words, { action: RELOAD })
