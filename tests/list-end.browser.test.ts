@@ -194,9 +194,11 @@ const watchPill = (p: Page) => p.evaluateHandle((sel) => {
     const pill = document.querySelector(sel)
     const phase = pill?.getAttribute('data-phase'), run = pill?.getAnimations()[0]
     if (phase && run && !runs.has(phase)) runs.set(phase, run)
-    if (!runs.has('out')) requestAnimationFrame(sample)
   }
-  sample()
+  const frames = () => { sample(); if (!runs.has('out')) requestAnimationFrame(frames) }
+  frames()
+  // On a busy computer a whole fade can lie between two frames.
+  new MutationObserver(sample).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['data-phase'] })
   return () => Array.from(runs, ([phase, run]) => {
     const effect = run.effect as KeyframeEffect
     const keys = effect.getKeyframes().flatMap((k) => Object.keys(k).filter((n) => !['offset', 'computedOffset', 'easing', 'composite'].includes(n)))
