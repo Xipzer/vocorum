@@ -41,3 +41,18 @@ A bot that says `thread-steps` in its hello gets this on its gateway:
 - Only the machine that was asked can answer, once. 404: nothing waits for it any more.
 
 The machine and the hub both take out secrets.
+
+## Soon
+
+After an hour without a word an agent's program has let go of the project, and takes about three seconds to load it again
+before it answers. A bot that says `soon` in its hello is told when a message may be on its way:
+
+```json
+{"t": "SOON", "d": {"thread": "101"}}
+```
+
+- `thread` is the chat: a thread, or a channel of a project, where a message begins one. Never who writes, or what.
+- It comes with the first key pressed in the box there (`POST /client/channels/{channel}/soon`) and as somebody presses to
+  talk (`POST /client/threads/{thread}/talk-soon`), only to the machine whose agent would get the message, at most once in five
+  minutes for each chat, and only from who may write there and sees that machine.
+- The bot has its program load that folder, and does nothing else: often no message follows.

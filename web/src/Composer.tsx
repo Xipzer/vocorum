@@ -38,7 +38,7 @@ import { fitX } from './place.ts'
 import { below, sessionActions, Sheet, useBackCloses, useLayerPress, usePress, type SheetAt, type SheetSpec } from './Sheet.tsx'
 import { cronLabel, remindSaid, timesSheet } from './remind.ts'
 import { replyIn, setReply } from './reply.ts'
-import { ApiError, api, reportWriting, stopWriting, type Attachment, type Command, type InteractionResult, type Message } from './api.ts'
+import { agentSoon, ApiError, api, reportWriting, stopWriting, type Attachment, type Command, type InteractionResult, type Message } from './api.ts'
 import { Icon } from './icons.tsx'
 import { Lightbox, type ToDraw } from './Media.tsx'
 import { exportOwn } from './media-export.tsx'
@@ -1560,7 +1560,9 @@ export function Composer({
   const writer = !target && !recording && !editingInvite && !card && !command ? hub?.me.id : undefined
   const typed = (box: HTMLTextAreaElement, value: string) => {
     if (!writer || !sameViewer() || box !== textarea.current || box !== document.activeElement || insertedInput(box)) return
-    if (value.trim() && !fromSlash(value)) reportWriting(channelId, writer)
+    if (!value.trim() || fromSlash(value)) return
+    reportWriting(channelId, writer)
+    if (machine) agentSoon(channelId)
   }
   useLayoutEffect(() => {
     if (!writer) return

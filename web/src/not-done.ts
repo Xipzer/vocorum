@@ -131,6 +131,7 @@ export const NOT_DONE: readonly Named[] = [
   named('POST', 'auth/.*', 'Sign-in did not work.'),
   // The app's own errands.
   named('POST', 'threads/:id/talk-soon', null),
+  named('POST', 'channels/:id/soon', null),
   named('PUT', 'open-lists/:list', null),
   named('POST', 'tips/:id', null),
   named('POST', 'telemetry', null),

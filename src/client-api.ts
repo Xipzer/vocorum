@@ -385,6 +385,12 @@ export class ClientApi {
     if (method === 'POST' && (params = match('/client/threads/:id/talk-soon', pathname))) {
       await this.channel(v, params['id']!)
       this.hub.voice.talkSoon()
+      await this.hub.soon.write(v.userId, params['id']!)
+      return send(200, {})
+    }
+    // He begins to write there: its agent gets ready (agent-soon.ts).
+    if (method === 'POST' && (params = match('/client/channels/:id/soon', pathname))) {
+      await this.hub.soon.write(v.userId, params['id']!)
       return send(200, {})
     }
     // What it did in a stretch of the chat (thread-steps.ts), asked of its machine.

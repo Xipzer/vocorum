@@ -63,6 +63,13 @@ for (const [mode, how] of MODES) test.skipIf(!ready)(`${mode}: ${how.ios ? 'the 
   try {
     await f.go(p, `#/c/${f.demo.thread.id}`)
     const talk = p.locator('.talk-button')
+    // The agent gets ready as he writes to it: asked at the first key, and not at each.
+    let writes = 0
+    await p.route('**/client/channels/*/soon', (r) => { writes++; return r.fulfill({ json: {} }) })
+    const box = p.locator('.composer textarea').first()
+    await box.pressSequentially('Hello')
+    await expect.poll(() => writes).toBe(1)
+    await box.fill('')
     // Talk gets ready from the finger on, not from the microphone; the press that ends it sends nothing.
     let soon = 0
     await p.route('**/client/threads/*/talk-soon', (r) => { soon++; return r.fulfill({ json: {} }) })
@@ -75,7 +82,7 @@ for (const [mode, how] of MODES) test.skipIf(!ready)(`${mode}: ${how.ios ? 'the 
     if (!how.ios) return
     await talk.click()
     await expect.poll(() => p.locator('.call-bubble').count()).toBe(0)
-    expect(soon).toBe(1)
+    expect([soon, writes]).toEqual([1, 1])
     // On and off again before a frame: the call is over, and nothing of it is opened after.
     await p.evaluate(async () => {
       window.came.length = 0

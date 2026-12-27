@@ -2,6 +2,7 @@
 // box of the chat it has open, never which. It is told to other people's windows that show the chat, by their
 // rights at that moment, and to nobody else: no bot, no agent's state, no push, no other chat app. Nothing of
 // it is kept or logged.
+// The machine of the agent there is told only that a message may come, once in five minutes and never by whom (agent-soon.ts).
 //
 // The native shell repeats its last focus on reconnect and on coming back into view. So each time a window
 // opens a chat the hub gives it a scope (WRITING_READY), and only a new pulse in that scope is typing. It is

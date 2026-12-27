@@ -1260,6 +1260,15 @@ export function reportHand() {
   const recording = busy.has('recording')
   if (recording !== toldRecording || (touched - told >= HAND_EVERY_MS && (recording || (focus.visible && focus.front)))) sendFocus()
 }
+const soonAt = new Map<string, number>()
+/** He writes to an agent, which gets ready meanwhile (src/agent-soon.ts). At each key; the hub is asked at the first, and
+ *  after five minutes again. */
+export function agentSoon(channel: string) {
+  const now = performance.now()
+  if (now - (soonAt.get(channel) ?? -Infinity) < 5 * 60_000) return
+  soonAt.set(channel, now)
+  void call(`/client/channels/${channel}/soon`, { method: 'POST' }).catch(() => {})
+}
 // He pressed keys in this chat's message box (writing.ts), and he stopped: sent, emptied or left it.
 export function reportWriting(channel: string, user: string) {
   if (focus.visible && focus.channel_id === channel) writing.input(channel, user)

@@ -18,6 +18,7 @@ import { closeAside } from 'discord-digital-twin/src/aside'
 import { notBefore } from 'discord-digital-twin/src/snowflake'
 import { DigitalDiscord, generateSnowflake, knownSender } from 'discord-digital-twin/src'
 import { AgentQueues } from './agent-queues.ts'
+import { AgentSoon } from './agent-soon.ts'
 import { SleepWatch } from './hub-computer.ts'
 import { ComputerStates, type LooksOver } from './computer-state.ts'
 import { Inbox } from './inbox.ts'
@@ -295,6 +296,7 @@ export class Hub {
   readonly terminal: Terminal
   readonly machineLive: MachineLive
   readonly threadSteps: ThreadStepsReader
+  readonly soon: AgentSoon
   readonly threadBackground: ThreadBackgroundReader
   readonly machineProjects: MachineProjects
   readonly channelAgents: ChannelAgents
@@ -554,6 +556,7 @@ export class Hub {
     this.terminal = new Terminal(this)
     this.machineLive = new MachineLive(this)
     this.threadSteps = new ThreadStepsReader(this)
+    this.soon = new AgentSoon(this)
     this.threadBackground = new ThreadBackgroundReader(this)
     this.machineProjects = new MachineProjects(this)
     this.channelAgents = new ChannelAgents(this)
