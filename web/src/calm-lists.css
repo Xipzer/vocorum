@@ -23,7 +23,7 @@
 }
 .cm-section-head .num {
   font-weight: 400;
-  color: var(--text-faint);
+  color: var(--note-text);
 }
 .cm-section.needs > .cm-section-head {
   color: var(--waiting-text);
@@ -80,7 +80,7 @@
 .cm-server {
   flex: none;
   font-weight: 500;
-  color: var(--text-faint);
+  color: var(--note-text);
 }
 .cm-server::before {
   content: '·';
@@ -199,7 +199,7 @@
   text-align: right;
   font: 500 12px/20px var(--font);
   font-variant-numeric: tabular-nums;
-  color: var(--text-faint);
+  color: var(--note-text);
 }
 /* How many times: a small pill, as the channel list's counts. */
 .cm-count {
@@ -283,7 +283,7 @@
 .cm-repeat time {
   flex: none;
   min-width: 96px;
-  color: var(--text-faint);
+  color: var(--note-text);
 }
 .cm-repeat span {
   min-width: 0;
@@ -413,5 +413,5 @@
 .cm-hidden {
   margin: 20px 8px 0 28px;
   font: 400 13px/18px var(--font);
-  color: var(--text-faint);
+  color: var(--note-text);
 }

@@ -1,5 +1,6 @@
 // Words and signs measured against what really lies behind them: the page is drawn once as it is and once with its
 // words left out, so a gradient, a veil or a picture under them counts as it is seen.
+import fs from 'node:fs'
 import type { Page } from 'playwright-core'
 import sharp from 'sharp'
 
@@ -31,6 +32,24 @@ export const MEANT = [
   'html:has(:is(.settings-scrim, .overlay, .image-editor-layer)) .titlebar', // under the veil of what is open, which a press passes through
   '.chat:has(.attach-sheet):has(.upload-row) .messages', // behind the pictures he picks
 ]
+
+/** Weak on Discord's own theme too, and measured there, so they stay as Discord has them: a colour's name in the theme's
+ *  sheet, everywhere or only at the places given. */
+const DISCORDS: Record<string, Array<[colour: string, only?: RegExp]>> = {
+  ash: [
+    ['--composer-placeholder'], ['--tab-accent'], ['--time-text'], ['--text-quiet'], ['--members-head'],
+    ['--danger-text', /button\.soft-danger/], // on a phone's raised cards
+    ['--text-muted', /settings-radio-text/], // under a choice on a phone's raised cards
+  ],
+}
+/** Whether a weak word has a colour measured on Discord's own theme. */
+export function asDiscord({ theme = '', themeGradient }: Record<string, string>): (w: Weak) => boolean {
+  const theirs = themeGradient ? undefined : DISCORDS[theme]
+  if (!theirs) return () => false
+  const sheet = fs.readFileSync(new URL(`../web/src/theme-discord-${theme}.css`, import.meta.url), 'utf8')
+  const known = theirs.map(([name, only]) => ({ only, ink: new RegExp(`${name}: (#[0-9a-f]{6});`).exec(sheet)![1] }))
+  return (w) => known.some(({ ink, only }) => ink === w.ink && (!only || only.test(w.at)))
+}
 
 /** What stands on the page too faint to read: words under 4.5 to 1 (large ones under 3), signs under `sign`, but for what is `meant` to be faint. */
 export async function weakInk(p: Page, of: { sign?: number; meant?: string[] } = {}): Promise<Weak[]> {

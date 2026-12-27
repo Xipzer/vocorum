@@ -120,6 +120,8 @@
   /* The accent as words. A mark needs 3 to 1 and words 4.5, which only Light's surfaces set apart (below). */
   --accent-text: var(--accent-mark);
   --waiting-text: var(--waiting);
+  /* The small notes of our own pages (agents, machines, the inbox), which also stand on cards and picked rows. */
+  --note-text: var(--text-faint);
   --accent-mark-dark: 0.57;
   --accent-mark-light: 1;
   --on-accent: #001018;
@@ -652,7 +654,10 @@ html:root[data-activity='pink-cyan'],
   --emoji-rail-sign: 68%;
 }
 /* The browser's own grey for an empty field is 4.3 to 1 on Light's fields. */
-:where(:root[data-theme='light']) ::placeholder { color: var(--text-faint); }
+:where(:root[data-theme='light'], :root[data-theme='ash']) ::placeholder { color: var(--text-faint); }
+:where(:root[data-theme='ash']) .service-search ::placeholder { color: var(--note-text); }
+/* Ash's cards are its lightest ground of all the dark themes: our notes there take the next of its greys. */
+:root[data-theme='ash'] { --note-text: var(--text-muted); }
 @supports (color: oklch(from red l c h)) {
   /* As light or dark as the theme's surfaces need, as the accent's marks. */
   :root {
@@ -664,6 +669,10 @@ html:root[data-activity='pink-cyan'],
   :root[data-theme='light'] {
     --accent-text: oklch(from var(--accent) clamp(0, l, 0.5) c h);
     --waiting-text: oklch(from var(--waiting) clamp(0, l, 0.5) c h);
+  }
+  :root[data-theme='ash'] {
+    --accent-text: oklch(from var(--accent) max(l, 0.8) c h);
+    --waiting-text: oklch(from var(--waiting) max(l, 0.8) c h);
   }
 }
 /* Over a Discord theme's own white, which is for its own blurple. */

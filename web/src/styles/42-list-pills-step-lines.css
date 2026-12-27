@@ -58,7 +58,7 @@
 .step-line {
   --tool: var(--text-faint);
 }
-.step-line.tool-shell { --tool: var(--accent-mark); }
+.step-line.tool-shell { --tool: var(--accent-text); }
 .step-line.tool-write { --tool: var(--step-write); }
 .step-line.tool-read { --tool: var(--step-read); }
 .step-line.tool-web { --tool: var(--step-web); }

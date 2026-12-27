@@ -232,7 +232,7 @@ html[data-desktop] .side-title[aria-expanded="true"] .side-title-pill > svg {
 .sheet-item .sheet-sub-label {
   display: block;
   font: 400 12px/18px var(--font);
-  color: var(--text-faint);
+  color: var(--note-text);
 }
 /* Under the pointer the row's fill darkens the ground: the second line steps up to stay 4.5:1. */
 @media (hover: hover) {

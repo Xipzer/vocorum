@@ -118,7 +118,7 @@
   font: var(--fw-regular) var(--fs-meta) / var(--lh-meta) var(--font);
   color: var(--text-muted);
 }
-.thread-peek-step.tool-shell { --tool: var(--accent-mark); }
+.thread-peek-step.tool-shell { --tool: var(--accent-text); }
 .thread-peek-step.tool-write { --tool: var(--step-write); }
 .thread-peek-step.tool-read { --tool: var(--step-read); }
 .thread-peek-step.tool-web { --tool: var(--step-web); }

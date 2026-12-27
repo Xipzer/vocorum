@@ -101,7 +101,7 @@
   position: relative;
   top: 2px;
   margin-left: -2px;
-  color: var(--text-faint);
+  color: var(--note-text);
   font: 400 11px/14px var(--font);
   white-space: nowrap;
   max-width: 50%;
@@ -118,7 +118,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: var(--text-faint);
+  color: var(--note-text);
   font: var(--fw-regular) var(--fs-small) / var(--lh-small) var(--font);
   min-width: 0;
 }

@@ -71,7 +71,7 @@
 .today-title { grid-area: title; min-width: 0; font-weight: 600; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .today-row[data-unread] .today-title { color: var(--text-strong); }
 .today-text { grid-area: text; min-width: 0; overflow: hidden; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
-.today-time { grid-area: time; font-size: 12px; line-height: 16px; color: var(--text-faint); }
+.today-time { grid-area: time; font-size: 12px; line-height: 16px; color: var(--note-text); }
 .today-tag { margin-right: 6px; padding: 1px 6px; border-radius: var(--r-inline); font: 500 12px/16px var(--font); background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--text); }
 .today-tag.live { background: color-mix(in srgb, var(--ok) 20%, transparent); }
 /* Over the line's own end, so that the times stand in one column also where a thread has nothing earlier. */
@@ -92,12 +92,12 @@ section[aria-label='Done today'] > .db-card .today-main { padding-right: 40px; }
 @media (hover: hover) { .today-main:hover { background: var(--fill-hover); } }
 .today-earlier { padding: 0 0 6px 20px; }
 .today-earlier .today-main { width: 100%; min-height: 32px; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: 'text time'; padding-block: 4px; font-size: 13px; border-radius: var(--r-control); }
-.today-none { margin: 0; padding: 4px 12px 8px; font: 400 13px/18px var(--font); color: var(--text-faint); }
+.today-none { margin: 0; padding: 4px 12px 8px; font: 400 13px/18px var(--font); color: var(--note-text); }
 /* Asked (Asked.tsx): his words first, what became of them under it, then where. */
 .asked-row > .today-main { grid-template-columns: 8px minmax(0, 1fr) auto; grid-template-areas: 'dot title time' '. text text' '. from from'; gap: 2px 12px; padding: 8px 48px 8px 12px; }
 .asked-words { grid-area: title; min-width: 0; overflow: hidden; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; color: var(--text); font-weight: 500; }
 .asked-note { grid-area: text; min-width: 0; overflow: hidden; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-size: 13px; }
-.asked-from { grid-area: from; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; line-height: 16px; color: var(--text-faint); }
+.asked-from { grid-area: from; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; line-height: 16px; color: var(--note-text); }
 .asked-settle { position: absolute; right: 6px; top: 1px; margin: 0; color: var(--text-faint); }
 .asked-find { position: relative; display: block; margin-bottom: 16px; }
 .asked-find > svg { position: absolute; left: 10px; top: 50%; translate: 0 -50%; color: var(--text-faint); pointer-events: none; }
@@ -108,7 +108,7 @@ section[aria-label='Done today'] > .db-card .today-main { padding-right: 40px; }
 .agents-panel .today > div:empty + .ov:not(:empty) { margin-top: 0; }
 .today .ov-section > h3 { margin: 0 0 8px; font: 600 13px/18px var(--font); color: var(--text-muted); }
 .today .ov-item .ov-title { font: 600 14px/18px var(--font); color: var(--text); }
-.today .ov-item .ov-age { font-size: 12px; line-height: 18px; color: var(--text-faint); }
+.today .ov-item .ov-age { font-size: 12px; line-height: 18px; color: var(--note-text); }
 .agents-panel .today .ov-main { grid-template-columns: 8px minmax(0, 1fr) auto; }
 .agents-panel .today .ov-item > .ov-hold .ov-main { grid-template-columns: 8px minmax(0, max-content) max-content minmax(calc(var(--quick-room, 0px) - 12px), 1fr); column-gap: 12px; }
 .agents-panel .today .ov-hold { --card-mid: 9px; }
@@ -161,12 +161,12 @@ section[aria-label='Done today'] > .db-card .today-main { padding-right: 40px; }
 }
 .ov-where {
   font: 400 12px/16px var(--font);
-  color: var(--text-faint);
+  color: var(--note-text);
   margin-left: 8px;
 }
 .ov-age {
   font: 400 12px/16px var(--font);
-  color: var(--text-faint);
+  color: var(--note-text);
 }
 /* A computer's ages end at the row's edge: the count stands there, and the time before it has the room of "35 mins / ~2 hrs".
    So the clocks stand in one column, and figures that grow move neither them nor the name. */

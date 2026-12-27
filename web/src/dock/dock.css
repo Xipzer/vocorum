@@ -4,7 +4,7 @@
 .dock-head { display: flex; align-items: center; justify-content: space-between; }
 .dock-face { display: grid; place-items: center; flex: none; width: 32px; height: 32px; border-radius: 50%; background: var(--avatar-bg); color: var(--text-muted); }
 .dock-word { flex: none; margin-left: auto; font: 400 12px/16px var(--font); color: var(--waiting-text); }
-.dock-word.over { color: var(--text-faint); }
+.dock-word.over { color: var(--note-text); }
 
 /* One thing to do, or a code, in the middle of the pane. */
 .dock-step { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; padding: 24px 16px calc(24px + env(safe-area-inset-bottom)); text-align: center; }
