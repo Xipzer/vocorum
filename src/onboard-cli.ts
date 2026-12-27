@@ -481,7 +481,8 @@ export async function onboardCommand(argv: string[]): Promise<boolean> {
     if (!username) throw new Error(`usage: vocorum ${command} <username>${command === 'invite' ? ' [--server NAME] [--name "Display name"]' : ''}`)
     const { HubAdmin } = await import('./discord/local.ts')
     const { outsideStore } = await import('./store.ts')
-    const { FRIENDS_SERVER, invitation } = await import('./friends.ts')
+    const { FRIENDS_SERVER, invitation, reachable } = await import('./friends.ts')
+    reachable(config, flags['local'] === true)
     const admin = new HubAdmin(config, paths)
     const store = outsideStore(paths)
     let code: string

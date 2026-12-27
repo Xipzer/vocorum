@@ -39,9 +39,15 @@ export type Invitation = {
   owner_steps: string[]
 }
 
-export async function invitation(config: HubConfig, paths: HubPaths, input: { username: string; displayName?: string | null; server: string; code: string; hours: number; links: { setup: string | null; app: string }; local?: boolean }): Promise<Invitation> {
+/** Where a friend's device finds this hub. Refused where none can: asked before anything is made for them. */
+export function reachable(config: Pick<HubConfig, 'privateListener'>, local = false) {
   const l = config.privateListener
-  if (!l || ((l.address === '127.0.0.1' || l.address === '::1') && !input.local)) throw new Error('Your hub only answers on this machine, so a friend cannot reach it. Open it on your private network first: vocorum setup --address <your Tailscale or WireGuard address> (or --local for someone on this same computer)')
+  if (!l || ((l.address === '127.0.0.1' || l.address === '::1') && !local)) throw new Error('Your hub only answers on this machine, so a friend cannot reach it. Open it on your private network first: vocorum setup --address <your Tailscale or WireGuard address> (or --local for someone on this same computer)')
+  return l
+}
+
+export async function invitation(config: HubConfig, paths: HubPaths, input: { username: string; displayName?: string | null; server: string; code: string; hours: number; links: { setup: string | null; app: string }; local?: boolean }): Promise<Invitation> {
+  const l = reachable(config, input.local)
   const net = await tailnet()
   const onTailnet = net.ip === l.address
   const fp = fingerprint(path.join(paths.ca, 'ca.crt'))

@@ -378,3 +378,14 @@ test('a Discord token file inside the hub folder is refused, so the hub keys are
   expect(await discordLogin({ tokenFile: outside, stateDir: hub.paths.root })).toEqual({ token: 'abc.def.ghi' })
   fs.rmSync(outside)
 })
+
+test('an invitation nobody could follow is refused before a server or a person is made for it', async () => {
+  const lone = await startTestHub()
+  try {
+    // In a process of its own: which hub a command means is settled as it is loaded.
+    const said = spawnSync(process.execPath, ['bin/vocorum.js', 'invite', 'sam'], { cwd: path.resolve(import.meta.dirname, '..'), encoding: 'utf8', env: { ...process.env, VOCORUM_DIR: lone.paths.root, HOME: lone.paths.root } })
+    expect(said.stderr + said.stdout).toMatch(/only answers on this machine/)
+    expect(await lone.hub.store.findGuild('Friends')).toBeFalsy()
+    expect(await lone.hub.twin.prisma.user.count({ where: { username: 'sam' } })).toBe(0)
+  } finally { await lone.cleanup() }
+}, 60_000)
