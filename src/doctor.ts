@@ -221,7 +221,9 @@ export async function doctor(paths: HubPaths, { repo = path.resolve(import.meta.
     const stats = await fetch(`http://127.0.0.1:${config.port}/admin/stats`, { headers: { authorization: `Bearer ${readSecret(paths.adminToken)}` }, signal: AbortSignal.timeout(5000) }).then((r) => (r.ok ? (r.json() as Promise<{ rss: number; heapUsed: number; uptimeS: number }>) : null), () => null)
     if (stats) {
       const mb = Math.round(stats.rss / 1048576)
-      add('memory', mb > 250 ? 'warn' : 'ok', `${mb} MB in use (heap ${Math.round(stats.heapUsed / 1048576)} MB), up ${Math.round(stats.uptimeS / 3600)} h`, mb > 250 ? 'vocorum restart; if it climbs back, check that the service runs node with the memory flags (vocorum setup updates a unit it wrote)' : undefined)
+      // A hub long in use, with years of messages, stays under 450.
+      const much = mb > 600
+      add('memory', much ? 'warn' : 'ok', `${mb} MB in use (heap ${Math.round(stats.heapUsed / 1048576)} MB), up ${Math.round(stats.uptimeS / 3600)} h`, much ? 'vocorum restart; if it climbs back, check that the service runs node with the memory flags (vocorum setup updates a unit it wrote)' : undefined)
     }
   }
 
