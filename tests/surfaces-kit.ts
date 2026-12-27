@@ -635,7 +635,7 @@ export const SURFACES: Surface[] = [
     await settings(at)
     await pages(at, 'Settings', {
       Devices: async (body) => {
-        await press(body.getByRole('button', { name: /^Add a device$/ }).first()); await p.waitForTimeout(400); await look('Settings, Devices, a new one')
+        await press(body.getByRole('button', { name: 'Make a code', exact: true }).first()); await p.waitForTimeout(400); await look('Settings, Devices, a new one')
       },
       Secrets: async (body) => { await body.locator('input').first().waitFor().catch(() => {}); await look('Settings, Secrets') },
       Appearance: async (body) => {
