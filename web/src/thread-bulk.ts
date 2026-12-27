@@ -9,7 +9,7 @@ import { openBulkModel } from './ModelMenus.tsx'
 import { switchesDirect } from './models.ts'
 import { can, P } from './perms.ts'
 import { store } from './store.ts'
-import { W } from './menu-words.ts'
+import { readItem, W } from './menu-words.ts'
 
 const thread = (id: string): Channel | undefined => store.data.state?.threads.find((t) => t.id === id)
 const manages = (id: string) => {
@@ -44,7 +44,7 @@ async function each(ids: string[], run: (id: string) => Promise<Channel>) {
 
 registerBulk('threads', [
   { id: 'model', label: 'Change model and reasoning', icon: 'model', primary: true, when: (ids) => ids.some(switchesDirect), run: (ids) => openBulkModel(ids) },
-  { id: 'read', label: W.markAsRead, icon: 'eye', primary: true, run: (ids) => store.markAllSeen(ids) },
+  { id: 'read', ...readItem((ids: string[]) => store.markAllSeen(ids)), primary: true },
   {
     id: 'favourite',
     label: W.addToFavorites,

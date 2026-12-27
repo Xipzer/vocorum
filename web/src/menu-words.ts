@@ -71,3 +71,6 @@ export const W = {
   mute: (kind: string) => `Mute ${kind}`,
   unmute: (kind: string) => `Unmute ${kind}`,
 } as const
+
+/** What marks a thing read, with the one sign it has in every menu. The Inbox's own buttons keep Discord's tick. */
+export const readItem = <T extends unknown[]>(run: (...what: T) => void, label: string = W.markAsRead) => ({ label, icon: 'eye' as const, run })

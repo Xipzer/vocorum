@@ -15,6 +15,17 @@ test('the server is a machine: a place that is not about a computer does not wea
   expect(having(/(icon|name)(=|: )[^\n]*['"]server['"]/)).toEqual(['App.tsx', 'Dashboard.tsx', 'FirstSteps.tsx', 'SecretAsk.tsx', 'TerminalPage.tsx', 'account-actions.ts', 'dock/DockDialogs.tsx'])
 })
 
+test('an item that marks as read has the eye, whatever menu it is in, and no other item has it', () => {
+  expect(having(/icon: ['"]eye['"]/)).toEqual(['menu-words.ts'])
+  expect(having(/label: (W\.mark(All|Folder)?AsRead|['"`]Mark (All |Folder )?[Aa]s [Rr]ead)/), 'takes it from readItem').toEqual([])
+  // As a drawing in the page: only you can see this, and what somebody else is shown.
+  expect(having(/name="eye"/)).toEqual(['Chat.tsx', 'guests/ViewBar.tsx'])
+})
+
+test('privacy has one sign, in the settings and in a menu that leads there', () => {
+  expect(having(/(icon|name)(=|: )[^\n]*['"]privacy['"]/)).toEqual(['App.tsx', 'Settings.tsx'])
+})
+
 test('no two names in the set are one drawing', () => {
   const drawn = [...['icons.tsx', '../../src/first-drawing.ts'].map((f) => readFileSync(path.join(SRC, f), 'utf8')).join('\n').matchAll(/^ {2}'?([\w-]+)'?: '([^']+)',?$/gm)].map((m) => [m[1]!, m[2]!] as const)
   expect(drawn.length).toBeGreaterThan(80)

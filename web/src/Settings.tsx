@@ -1951,7 +1951,7 @@ function AdvancedPage() {
 const USER_SECTIONS: NavItem[] = [
   { id: 'account', label: 'My Account', icon: 'user', keywords: 'profile display name bio about me username avatar picture name colour color this device name machines' },
   { id: 'devices', label: 'Devices', icon: 'handset', keywords: 'add a device current device other devices sessions sign out rename pair pairing code qr new device' },
-  { id: 'privacy', label: 'Privacy', icon: 'eye', keywords: 'show my status online offline show where i am activity presence' },
+  { id: 'privacy', label: 'Privacy', icon: 'privacy', keywords: 'show my status online offline show where i am activity presence' },
   { id: 'secrets', label: 'Secrets', icon: 'key', keywords: 'add a secret vault password api key token secret agent environment' },
   { id: 'passes', label: 'Passes', icon: 'linked', keywords: 'copy pass friend agent link share thread end stop' },
   { id: 'backup', label: 'Backup', icon: 'archive', keywords: 'last backup every night nightly copy restore key folder drive usb dropbox icloud onedrive google drive another computer ssh sftp on the hub’s computer its key off' },
@@ -1970,7 +1970,7 @@ const SERVER_SECTIONS: NavItem[] = [
   { id: 'server', label: 'Overview', icon: 'info', keywords: 'server name server icon' },
   { id: 'channels', label: 'Channels', icon: 'hash', keywords: 'create channel category topic voice forum announcement' },
   { id: 'server-notifications', label: W.notificationSettings, icon: 'bell', keywords: 'server default all messages only mentions nothing mute server custom' },
-  { id: 'server-privacy', label: W.privacySettings, icon: 'eye', keywords: 'show my status show where i am activity presence' },
+  { id: 'server-privacy', label: W.privacySettings, icon: 'privacy', keywords: 'show my status show where i am activity presence' },
   { id: 'roles', label: 'Roles', icon: 'shield', keywords: 'role name role colour color everyone mention members separately' },
   { id: 'members', label: 'Members', icon: 'members', keywords: 'invite a person people kick' },
   { id: 'permissions', label: 'Permissions', icon: 'key', keywords: 'everyone manage channels roles send messages administrator' },

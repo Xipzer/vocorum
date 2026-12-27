@@ -11,7 +11,7 @@ import { Markdown, type MarkdownContext } from './markdown.tsx'
 import { DM_GUILD, dmName, isDm, shownAuthor, store, THREAD_TYPES, useStore } from './store.ts'
 import { plain, shortAgo, summary } from './text.ts'
 import { takeReturn } from './focus-return.ts'
-import { W } from './menu-words.ts'
+import { readItem, W } from './menu-words.ts'
 import { useMessageAge } from './message-age.ts'
 import { drawn } from './perf.ts'
 export { focusWhenBack } from './focus-return.ts'
@@ -82,7 +82,7 @@ export function Previewed({ id }: { id: string }) {
 }
 
 export const readOrNot = (m: Mention, unread: boolean): RowAction => unread
-  ? { id: 'read', label: W.markAsRead, icon: 'check', run: () => store.markSeen(m.channel.id, m.message.id) }
+  ? { id: 'read', ...readItem(() => store.markSeen(m.channel.id, m.message.id)) }
   : { id: 'unread', label: W.markUnread, icon: 'markUnread', run: () => store.markUnread(m.channel.id, m.message.id) }
 
 /** A mention as a notification row. Memoised: its page draws itself again for every few rows that go in and every read

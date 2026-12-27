@@ -85,7 +85,7 @@ import { Empty } from './Empty.tsx'
 import { Outline, Unread } from './LoadingRows.tsx'
 import { HeadUnread, Outlines, type OutlineOf } from './Outlines.tsx'
 import { known, refused } from './known.ts'
-import { W } from './menu-words.ts'
+import { readItem, W } from './menu-words.ts'
 import { haptic } from './haptics.ts'
 import { pressControl } from './press.ts'
 import { PressesWaiting } from './Waits.tsx'
@@ -966,7 +966,7 @@ function mentionMenu(m: Mention, unread: boolean, at: SheetAt, jump: () => void,
     groups: [
       [
         unread
-          ? { label: W.markAsRead, icon: 'check' as const, run: () => store.markSeen(m.channel.id, m.message.id) }
+          ? readItem(() => store.markSeen(m.channel.id, m.message.id))
           : { label: W.markUnread, icon: 'markUnread' as const, run: () => store.markUnread(m.channel.id, m.message.id) },
         { label: 'Jump', icon: 'arrowDown' as const, run: jump },
       ],
@@ -1018,7 +1018,7 @@ function MentionRow({ m, unread, onJump, showServer, onDismiss }: { m: Mention; 
       {menu && <Sheet spec={menu} onClose={() => setMenu(null)} />}
       <NotificationRow label={`mention from ${author}, ${when(m.message.timestamp)}`} title="Mention" desk={actions} held={[
         unread
-          ? { id: 'read', label: W.markAsRead, icon: 'check', run: () => store.markSeen(m.channel.id, m.message.id) }
+          ? { id: 'read', ...readItem(() => store.markSeen(m.channel.id, m.message.id)) }
           : { id: 'unread', label: W.markUnread, icon: 'markUnread', run: () => store.markUnread(m.channel.id, m.message.id) },
         { id: 'jump', label: 'Jump', icon: 'arrowDown', run: jump },
         onDismiss && { id: 'dismiss', label: 'Dismiss', icon: 'close', tone: 'destructive', why: 'It leaves Mentions for good', run: () => onDismiss([m]) },
@@ -1092,7 +1092,7 @@ function MentionLine({ fold, unread, asking, onJump, onDismiss }: { fold: Fold; 
     <div data-mention={m.message.id} data-row-action="" className={`cm-row${fresh ? ' unread' : ''}${open ? ' open' : ''}${failed ? ' failed' : ''}${old ? ' old' : ''}`} onContextMenu={(e) => { if (e.defaultPrevented) return; e.preventDefault(); setMenu(mentionMenu(m, fresh, { x: e.clientX, y: e.clientY }, () => jump(m), onDismiss && (() => onDismiss(mentionsOf([fold]))))) }}>
       {menu && <Sheet spec={menu} onClose={() => setMenu(null)} />}
       <NotificationRow label={`mention from ${author}, ${when(m.message.timestamp)}`} title="Mention" desk={actions} held={[
-        fresh && { id: 'read', label: W.markAsRead, icon: 'check', run: () => store.markSeen(m.channel.id, m.message.id) },
+        fresh && { id: 'read', ...readItem(() => store.markSeen(m.channel.id, m.message.id)) },
         { id: 'jump', label: 'Jump', icon: 'arrowDown', run: () => jump(m) },
         onDismiss && { id: 'dismiss', label: fold.rest.length ? `Dismiss ${fold.rest.length + 1}` : 'Dismiss', icon: 'close', tone: 'destructive', run: () => onDismiss(mentionsOf([fold])) },
       ]}>
@@ -1429,7 +1429,7 @@ function UnreadChat({ channel, onJump, mentions, unread, onDismiss }: { channel:
       <header className="cm-group-head">
         <NotificationRow target={readTo} label={where(found)} desk={actions} held={[
           state && { id: 'bell', label: 'Notifications', icon: 'bell', run: (at) => setMenu(bellSheet(state, channel, below(at), setMenu)) },
-          !read && { id: 'read', label: W.markAsRead, icon: 'check', run: () => store.markSeen(channel.id, readTo) },
+          !read && { id: 'read', ...readItem(() => store.markSeen(channel.id, readTo)) },
         ]}>
           <button className="inbox-place" data-opens={channel.id} onClick={() => onJump(channel.id, first)}>
           <span className="inbox-server"><GuildPicture guild={guild}>{server?.slice(0, 1)}</GuildPicture></span>
@@ -1983,7 +1983,7 @@ export function InboxPanel({ onClose, onJump, onOpen, onForm, guildId, start, op
         { ...filter('roles', 'Show Role Mentions'), icon: 'at' as const },
         { ...filter('everyone', 'Show Indirect Mentions'), icon: 'bell' as const, sub: '@here and @everyone' },
       ]] : []), [
-        ...(page && listedAtMore && (listedAtMore.alerts.length || listedAtMore.chats.length) ? [{ label: W.markAllAsRead, icon: 'check' as const, run: markListed, disabled: marking || alerts.loading }] : []),
+        ...(page && listedAtMore && (listedAtMore.alerts.length || listedAtMore.chats.length) ? [{ ...readItem(markListed, W.markAllAsRead), disabled: marking || alerts.loading }] : []),
         { label: 'Bookmarks', icon: 'bookmark', run: () => enter('bookmarks') },
         { label: 'Reminders', icon: 'clock', run: () => enter('reminders') },
         { label: 'Scheduled Messages', icon: 'calendar', run: () => enter('scheduled'), disabled: store.data.reminders === null },

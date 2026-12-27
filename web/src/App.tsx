@@ -160,7 +160,7 @@ import { PairLinkHost } from './PairLinkNotice.tsx'
 import { SearchPanel } from './SearchPage.tsx'
 import { accentChoices, useChosenAccent, saveAccent, savedAccent } from './accent.ts'
 import { SelfCard } from './SelfCard.tsx'
-import { W } from './menu-words.ts'
+import { readItem, W } from './menu-words.ts'
 import { failureText } from './failure.ts'
 import { beforeMove } from './fresh.ts'
 import { WaitLine, Waits } from './WaitRing.tsx'
@@ -1288,7 +1288,7 @@ function moveToActions(shown: Channel, at: SheetAt, show: (spec: SheetSpec) => v
 // new, else Mark Unread, from its newest message on, to come back to.
 function readAction(id: string, threads: Channel[] = []): SheetAction {
   const ids = [id, ...threads.map((t) => t.id)], last = store.last(id)
-  if (!last || ids.some((x) => snowflakeGt(store.last(x), store.data.seen[x]))) return { label: W.markAsRead, icon: 'eye', run: () => store.markAllSeen(ids) }
+  if (!last || ids.some((x) => snowflakeGt(store.last(x), store.data.seen[x]))) return readItem(() => store.markAllSeen(ids))
   return { label: W.markUnread, icon: 'markUnread', run: () => store.markUnread(id, store.last(id) ?? last) }
 }
 
@@ -2360,8 +2360,8 @@ function SidebarView({ state, current, coming, open, onOpen: openLatest, ctx, gu
     // As Discord's server menu, for people who can manage channels.
     const create: SheetAction[] = can(P.MANAGE_CHANNELS, null, gid) ? [{ label: W.createChannel, icon: 'plus', leads: true, run: () => setCreating({ guildId: gid, category: false }) }, { label: W.createCategory, icon: 'menu', leads: true, run: () => setCreating({ guildId: gid, category: true }) }] : []
     const alerts: SheetAction = { label: W.notificationSettings, icon: 'bell', run: () => show(notifications()), more: notifications }
-    const privacy: SheetAction[] = isGuest(state) ? [] : [{ label: W.privacySettings, icon: 'eye', leads: true, run: () => there(() => sessionActions.settings?.('server-privacy')) }]
-    const read: SheetAction = { label: W.markAsRead, icon: 'mail', run: () => store.markAllSeen(ids) }
+    const privacy: SheetAction[] = isGuest(state) ? [] : [{ label: W.privacySettings, icon: 'privacy', leads: true, run: () => there(() => sessionActions.settings?.('server-privacy')) }]
+    const read: SheetAction = readItem(() => store.markAllSeen(ids))
     const many: SheetAction[] = canManageMany() && state.threads.some((t) => (t.guild_id ?? state.guild.id) === gid) ? [{ label: MANY, icon: 'threads', leads: true, run: () => setMany({ guildId: gid }) }] : []
     const collapse: SheetAction[] = cats.length ? [{ label: W.collapseAllCategories, icon: 'down', run: () => fold(Object.fromEntries(cats.map((c) => [c.id, true]))) }] : []
     const copyId = idItems({ label: W.copyServerId, icon: 'copyId' as const, run: () => void copyText(gid) })
@@ -2391,7 +2391,7 @@ function SidebarView({ state, current, coming, open, onOpen: openLatest, ctx, gu
       popover: true,
       title: guilds.find((x) => x.id === gid)?.name ?? state.guild.name,
       groups: [[
-        { label: W.markAsRead, icon: 'mail', run: () => store.markAllSeen(ids) },
+        readItem(() => store.markAllSeen(ids)),
         { label: 'Notifications', icon: 'bell', run: () => show(bellSheet(state, { id: gid, type: -1 } as Channel, icon, show)) },
         { label: 'More Options', icon: 'gear', run: () => show(serverMenu(gid, at, r, show)) },
       ]],
@@ -2407,7 +2407,7 @@ function SidebarView({ state, current, coming, open, onOpen: openLatest, ctx, gu
       ...(desktop ? { at: { x: el.getBoundingClientRect().right + 4, y: at.y }, plain: true } : { at: beside(el.querySelector('.rail-guild') ?? el, 'right'), popover: true }),
       title: folder.name ?? 'Server folder',
       groups: [[
-        { label: W.markFolderAsRead, icon: 'check', run: () => store.markAllSeen(ids) },
+        readItem(() => store.markAllSeen(ids), W.markFolderAsRead),
         { label: W.folderSettings, icon: 'gear', leads: true, run: () => setFolderSettings(folder) },
         ...(openFolders().length ? [{ label: W.closeAllFolders, icon: 'folder' as const, run: closeFolders }] : []),
       ]],
@@ -2584,7 +2584,7 @@ function SidebarView({ state, current, coming, open, onOpen: openLatest, ctx, gu
                       at,
                       title: category.name ?? '',
                       groups: [
-                        [{ label: W.markAsRead, icon: 'eye', run: () => store.markAllSeen(channels.flatMap((c) => [c.id, ...(threadList.byParent.get(c.id) ?? []).map((t) => t.id)])) }],
+                        [readItem(() => store.markAllSeen(channels.flatMap((c) => [c.id, ...(threadList.byParent.get(c.id) ?? []).map((t) => t.id)])))],
                         ...(can(P.MANAGE_CHANNELS, category) ? [[
                           ...(canMakeChannel(guild, category) ? [{ label: W.createChannel, icon: 'plus' as const, leads: true, run: () => setCreating({ guildId: guild, category: false, parent: category }) }] : []),
                           { label: W.editCategory, icon: 'gear' as const, leads: true, run: () => sessionActions.channelSettings?.(category.id) },
