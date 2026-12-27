@@ -52,6 +52,8 @@ const DISMISSALS = 'CREATE TABLE IF NOT EXISTS mention_dismissals (user_id TEXT 
 
 const DIRECT_AT_MOST = 1000
 const NOT_DISMISSED = 'NOT EXISTS (SELECT 1 FROM mention_dismissals d WHERE d.user_id = message_mentions.user_id AND d.message_id = message_mentions.message_id)'
+
+export const INDEX_TABLES = ['message_index', 'message_fts', 'message_mentions', 'search_meta']
 const META = `CREATE TABLE IF NOT EXISTS search_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)`
 const TOTAL_CAP = 5000
 

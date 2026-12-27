@@ -29,14 +29,15 @@ import { movePaths, type MadeIn } from './moved-paths.ts'
 // hub that is put back is given it again. Nor the Kimaki and OpenCode the hub installed for itself
 // (kimaki-setup.ts): 600 MB for this kind of computer, got again where they are missing. Nor what
 // talking runs on, and its bot's key (talk-setup.ts): `vocorum talk setup` makes them again. Nor what
-// writes voice notes out here (voice-note-setup.ts). Nor the mark that setup had this computer start the hub by itself
+// writes voice notes out here (voice-note-setup.ts), nor the program that makes the nightly copy, nor how the last
+// ones went (night-copy.ts). Nor the mark that setup had this computer start the hub by itself
 // (platform.ts): elsewhere, uninstall would switch off what setup never switched on. Nor what makes one page of the
 // app from another (ui-differences.ts): made again when an app asks for it. Nor the
 // dock mailbox (dock.ts): of dock.db only the list of docks goes along (DOCKS). Nor passes and their
 // keys (passes.ts): put back, an ended one would be alive again. These are
 // names in that folder itself: further down, a file with such a name is one a person stored, and is kept.
 const PROGRAMS = 'kimaki'
-const OWN = /^(backups|updates|telemetry|apple-push|talk|voice-notes|ui-differences|kimaki(\.(part|next|old))?|(connect|agent-update|promised|carried|restored|voice-notes)\.json|connect\.cancel|((restore|copy)-on-start|restore-claimed|refused-start|switch-seen|port-opened)\.json|(dock|passes)\.db(-(wal|shm|journal))?|pass-lock|lingers|.*\.db\.restoring|.*\.db(-(wal|shm|journal))?\.failed(-.*)?|.*\.log|.*\.pid|.*\.start\.json|.*\.tmp)$/
+const OWN = /^(backups|updates|telemetry|apple-push|talk|voice-notes|ui-differences|restic|kimaki(\.(part|next|old))?|(connect|agent-update|promised|carried|restored|voice-notes|backup-state)\.json|connect\.cancel|((restore|copy)-on-start|restore-claimed|refused-start|switch-seen|port-opened)\.json|(dock|passes)\.db(-(wal|shm|journal))?|pass-lock|lingers|.*\.db\.restoring|.*\.db(-(wal|shm|journal))?\.failed(-.*)?|.*\.log|.*\.pid|.*\.start\.json|.*\.tmp)$/
 // The same in a Kimaki folder: its logs, and its lock files (they belong to a running process).
 const KIMAKI_OWN = /^(.*\.log|.*\.pid|lock-port|lock-token)$/
 const DATABASES = ['hub.db', 'twin.db']
@@ -46,8 +47,12 @@ const DATABASES = ['hub.db', 'twin.db']
 const DOCKS = 'docks.json'
 // The hub's own Kimaki and the admin agent's.
 const KIMAKI_DIRS = ['kimaki-data', 'admin-kimaki']
-// What people stored: left out of a backup made without files.
+// What people stored: left out of a backup made without files, and with it what they sent the hub's Kimaki.
 const STORED = ['attachments', 'media', 'apps']
+const SENT = 'attachments'
+const storedIn = (root: string) => [...STORED, ...KIMAKI_DIRS.map((dir) => path.join(dir, SENT))].filter((name) => fs.existsSync(path.join(root, name)))
+/** The nights on this computer (night-copy.ts), in the hub's folder. */
+export const NIGHTLY = path.join('backups', 'nightly')
 // Of those, the folders whose files get their name only once they are whole and are never written
 // again (attachments.ts keep and makePreview, app-releases.ts publish: written under another name,
 // then renamed), so a backup can hold them as hard links. What is still being written in them is
@@ -65,6 +70,8 @@ export type Manifest = {
   ca_fingerprint: string | null
   counts: { messages: number; channels: number; guilds: number; attachments: number; devices: number; bots: number; people: number; kimaki_sessions: number }
   files: number
+  /** The stored files are not in it. */
+  stored?: false
   /** Where it was made, so a restore elsewhere knows its folders (moved-paths.ts). */
   made_in?: MadeIn
   /** The Talk bot that `vocorum talk setup` made here, by its client id: a restore takes it away, as its key is in no backup. */
@@ -199,7 +206,7 @@ function unreadable(error: unknown) {
 // for each folder in it. own: what in it is no part of a backup. A file that starts as a database
 // but that SQLite cannot read (a damaged copy someone left there) is kept as the file it is; not
 // so one of `needed`, without which there is nothing to back up.
-async function copyState(from: string, to: string, open: (file: string) => Opened, own: RegExp, folder: (name: string, from: string, to: string) => number | Promise<number>, needed: string[] = []): Promise<number> {
+async function copyState(from: string, to: string, open: (file: string) => Opened, own: RegExp, folder: (name: string, from: string, to: string) => number | Promise<number>, needed: string[] = [], link = false): Promise<number> {
   fs.mkdirSync(to, { recursive: true, mode: 0o700 })
   const entries = fs.readdirSync(from, { withFileTypes: true }).filter((entry) => !own.test(entry.name))
   const databases = entries.filter((entry) => entry.isFile() && databaseHeader(path.join(from, entry.name))).map((entry) => entry.name)
@@ -215,7 +222,8 @@ async function copyState(from: string, to: string, open: (file: string) => Opene
         fs.rmSync(b, { force: true })
         return false
       }))
-      if (!copied) fs.copyFileSync(a, b)
+      if (!copied && link) place(a, b, true)
+      else if (!copied) fs.copyFileSync(a, b)
       files++
     }
   }
@@ -261,7 +269,7 @@ export async function backup(paths: HubPaths, to: string, { files = true } = {})
   const work = inPlace ? dir : `${dir}${PARTIAL}`
   if (!inPlace) fs.rmSync(work, { recursive: true, force: true })
   try {
-    const manifest = await fill(paths, work, files, earlierBackup(dir))
+    const manifest = await fill(paths, work, { files, earlier: earlierBackup(dir) })
     if (!inPlace) fs.renameSync(work, dir)
     return { dir, manifest, seconds: (performance.now() - started) / 1000 }
   } catch (error) {
@@ -287,7 +295,8 @@ function earlierBackup(dir: string): string | null {
   return newest?.dir ?? null
 }
 
-async function fill(paths: HubPaths, dir: string, files: boolean, earlier: string | null = null): Promise<Manifest> {
+// link: everything but the databases is a link to the hub's own file, for a tree that is read at once and gone again.
+async function fill(paths: HubPaths, dir: string, { files, earlier = null, link = false }: { files: boolean; earlier?: string | null; link?: boolean }): Promise<Manifest> {
   const before = (to: string) => (earlier ? path.join(earlier, path.relative(dir, to)) : null)
   // Opening a database that is not there would make an empty one, here and in the copy.
   for (const name of DATABASES) if (!databaseHeader(path.join(paths.root, name))) throw new Error(`${path.join(paths.root, name)} is missing or is not a database: there is no whole hub here to back up.`)
@@ -299,9 +308,9 @@ async function fill(paths: HubPaths, dir: string, files: boolean, earlier: strin
     // Kimaki has its databases open, and writes its other files in place (also the files people
     // sent it, which it saves again under the same name): none is linked to the hub's own; one the
     // same as in the earlier backup is that backup's file.
-    if (KIMAKI_DIRS.includes(name)) return copyState(from, to, (file) => createClient({ url: `file:${file}` }), KIMAKI_OWN, (_, a, b) => copyTree(a, b, { earlier: before(b) }))
-    return copyTree(from, to, { earlier: before(to) })
-  }, DATABASES)
+    if (KIMAKI_DIRS.includes(name)) return copyState(from, to, (file) => createClient({ url: `file:${file}` }), KIMAKI_OWN, (inner, a, b) => (inner === SENT && !files ? 0 : copyTree(a, b, { link: () => link, earlier: before(b) })), [], link)
+    return copyTree(from, to, { link: () => link, earlier: before(to) })
+  }, DATABASES, link)
   if (databaseHeader(path.join(paths.root, 'dock.db'))) {
     // A mailbox that cannot be read, whatever the reason, stops the docks, never the hub, and so no backup of it either.
     const rows = await withDocks(paths.root, (store) => store.backupRows()).catch((error: unknown) => {
@@ -311,11 +320,37 @@ async function fill(paths: HubPaths, dir: string, files: boolean, earlier: strin
     if (rows.length) fs.writeFileSync(path.join(dir, DOCKS), `${JSON.stringify(rows)}\n`)
   }
   const talkBot = await ownTalkBot(paths)
-  const manifest: Manifest = { format: 1, created: new Date().toISOString(), host: os.hostname(), ca_fingerprint: fingerprintOf(paths.root), counts: await counts(dir), files: count, made_in: { root: path.resolve(paths.root), home: os.homedir() }, ...(talkBot && { talk_bot: talkBot }) }
+  const manifest: Manifest = { format: 1, created: new Date().toISOString(), host: os.hostname(), ca_fingerprint: fingerprintOf(paths.root), counts: await counts(dir), files: count, ...(!files && { stored: false as const }), made_in: { root: path.resolve(paths.root), home: os.homedir() }, ...(talkBot && { talk_bot: talkBot }) }
   protect(dir)
-  fs.writeFileSync(path.join(dir, 'manifest.json'), `${JSON.stringify(manifest, null, 1)}\n`, { mode: 0o600 })
+  writeManifest(dir, manifest)
   return manifest
 }
+const writeManifest = (dir: string, manifest: Manifest) => fs.writeFileSync(path.join(dir, 'manifest.json'), `${JSON.stringify(manifest, null, 1)}\n`, { mode: 0o600 })
+
+/** The hub as a backup without stored files, for restic to read (night-copy.ts): next to nothing is copied but the
+ *  databases, and those without the search index, which a hub makes again where it is missing (search.ts). */
+export async function night(paths: HubPaths, dir: string): Promise<Manifest> {
+  const manifest = await fill(paths, dir, { files: false, link: true })
+  const { INDEX_TABLES } = await import('./search.ts')
+  const { openSqlite } = await import('./sqlite.ts')
+  const db = openSqlite(`file:${path.join(dir, 'hub.db')}`)
+  try {
+    // Written over with zeros, which take no room in the store.
+    await db.execute('PRAGMA secure_delete = ON')
+    for (const table of INDEX_TABLES) await db.execute(`DROP TABLE IF EXISTS ${table}`)
+  } finally {
+    db.close()
+  }
+  return manifest
+}
+
+/** The stored files into that same tree, but for the apps' installers. */
+export function addStored(paths: HubPaths, dir: string) {
+  const { stored: _, ...manifest } = JSON.parse(fs.readFileSync(path.join(dir, 'manifest.json'), 'utf8')) as Manifest
+  for (const name of storedIn(paths.root)) if (name !== 'apps') manifest.files += linkStored(name, paths.root, dir)
+  writeManifest(dir, manifest)
+}
+const linkStored = (name: string, from: string, to: string) => copyTree(path.join(from, name), path.join(to, name), { link: () => true, unfinished: LINKED.get(name) })
 
 async function ownTalkBot(paths: HubPaths): Promise<string | null> {
   const { talkPaths } = await import('./talk-setup.ts')
@@ -401,12 +436,18 @@ export function isBackup(dir: string): string {
 export const restoredFile = (paths: Pick<HubPaths, 'root'>) => path.join(paths.root, 'restored.json')
 export const agentWaits = (paths: Pick<HubPaths, 'root'>) => fs.writeFileSync(restoredFile(paths), JSON.stringify({ at: new Date().toISOString() }))
 
+function carry(from: string, to: string, name: string) {
+  if (!fs.existsSync(path.join(from, name))) return
+  fs.mkdirSync(path.dirname(path.join(to, name)), { recursive: true, mode: 0o700 })
+  fs.renameSync(path.join(from, name), path.join(to, name))
+}
+
 export async function restore(paths: HubPaths, dir: string, { replace = false } = {}) {
   const started = performance.now()
   let source = isBackup(dir)
   const manifest = readManifest(source)
   const root = path.resolve(paths.root)
-  const { loadConfig } = await import('./config.ts')
+  const { hubPaths, loadConfig } = await import('./config.ts')
   const running = (pid: number | null) => new Error(`A hub is running from ${root}${pid ? ` (pid ${pid})` : ''}. Add --replace: it is stopped, what it holds is moved aside, and the restored one is started.`)
   // The folder is the restore's until it is done (folder-owner.ts): a hub that is starting there,
   // its port still closed, keeps it, and one that would start there now waits for the restore.
@@ -420,6 +461,7 @@ export async function restore(paths: HubPaths, dir: string, { replace = false } 
   let movedAside: string | null = null
   let begun = false
   let files: number
+  let withoutFiles = false
   let now: Manifest['counts']
   const problems: string[] = []
   try {
@@ -452,7 +494,12 @@ export async function restore(paths: HubPaths, dir: string, { replace = false } 
       fs.rmSync(docks)
     }
     // The agent of this computer runs from there, and they are in no backup.
-    if (movedAside && fs.existsSync(path.join(movedAside, PROGRAMS))) fs.renameSync(path.join(movedAside, PROGRAMS), path.join(root, PROGRAMS))
+    if (movedAside) carry(movedAside, root, PROGRAMS)
+    // An earlier night of the hub that was here: its nights go on, and the files that night is without are those of today.
+    const same = movedAside !== null && loadConfig(hubPaths(movedAside))?.botUserId === loadConfig(paths)?.botUserId
+    if (same) carry(movedAside!, root, NIGHTLY)
+    if (manifest?.stored === false && same) for (const name of storedIn(movedAside!)) files += linkStored(name, movedAside!, root)
+    else withoutFiles = manifest?.stored === false
     // What setup switched on here stays its own to take back.
     if (movedAside && fs.existsSync(path.join(movedAside, 'lingers'))) fs.copyFileSync(path.join(movedAside, 'lingers'), path.join(root, 'lingers'))
     await voidLines(root)
@@ -467,8 +514,7 @@ export async function restore(paths: HubPaths, dir: string, { replace = false } 
   } catch (error) {
     // Half a restore is no hub: what was here is put back as it was, and an empty folder is empty again.
     if (movedAside) {
-      const programs = path.join(root, PROGRAMS)
-      if (fs.existsSync(programs) && !fs.existsSync(path.join(movedAside, PROGRAMS))) fs.renameSync(programs, path.join(movedAside, PROGRAMS))
+      for (const own of [PROGRAMS, NIGHTLY]) if (!fs.existsSync(path.join(movedAside, own))) carry(root, movedAside, own)
       fs.rmSync(root, { recursive: true, force: true, maxRetries: 10 })
       fs.renameSync(movedAside, root)
     } else if (begun) for (const name of fs.readdirSync(root)) if (name !== OWNER_FILE) fs.rmSync(path.join(root, name), { recursive: true, force: true, maxRetries: 10 })
@@ -485,5 +531,5 @@ export async function restore(paths: HubPaths, dir: string, { replace = false } 
     if (manifest.ca_fingerprint !== fingerprint) problems.push('the CA differs from the backup\'s')
   }
   const config = loadConfig(paths)!
-  return { root, from: source, manifest, counts: now, ca_fingerprint: fingerprint, problems, moved_aside: movedAside, files, address: config.privateListener?.address ?? null, names: config.privateListener?.names ?? [], seconds: (performance.now() - started) / 1000 }
+  return { root, from: source, manifest, counts: now, ca_fingerprint: fingerprint, problems, moved_aside: movedAside, files, without_files: withoutFiles, address: config.privateListener?.address ?? null, names: config.privateListener?.names ?? [], seconds: (performance.now() - started) / 1000 }
 }
