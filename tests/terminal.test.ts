@@ -4,6 +4,7 @@
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import https from 'node:https'
+import path from 'node:path'
 import { once } from 'node:events'
 import { Client, GatewayIntentBits } from 'discord.js'
 import WebSocket from 'ws'
@@ -411,9 +412,30 @@ test('the stream asks what every request is asked: the account behind the networ
   await once(stream(o.session, o.token).ws, 'open')
 })
 
+test('what ran in one session is removed for good, in the file too, and the other sessions stay', async () => {
+  await ready()
+  const slip = 'made-up-slip-of-the-hand', files = () => ['hub.db', 'hub.db-wal'].map((f) => path.join(t.paths.root, f)).filter((f) => fs.existsSync(f)).some((f) => fs.readFileSync(f).includes(slip))
+  const ran = async () => (await priv(`${url}/history`)).json().entries as Array<{ session: string; text: string | null }>
+  const kept = await shell()
+  kept.ws.send(Buffer.from('uptime\r'))
+  await waitFor(async () => (await ran()).some((e) => e.session === kept.session && e.text === 'uptime'))
+  const s = await shell()
+  s.ws.send(Buffer.from(`${slip}\r`))
+  await waitFor(async () => (await ran()).some((e) => e.text === slip))
+  await priv(`${url}/close`, { method: 'POST', json: {} })
+  expect(files()).toBe(true)
+  // Of another machine it is not.
+  expect((await priv(`/client/machines/shelf/terminal/history/${s.session}`, { method: 'DELETE' })).status).toBe(200)
+  expect((await ran()).some((e) => e.session === s.session)).toBe(true)
+  expect((await priv(`${url}/history/${s.session}`, { method: 'DELETE' })).status).toBe(200)
+  expect((await ran()).filter((e) => e.session === s.session)).toEqual([])
+  expect((await ran()).some((e) => e.session === kept.session && e.text === 'uptime')).toBe(true)
+  await waitFor(() => !files())
+})
+
 test('another member of the hub, and a computer with its own credential, get no part of it', async () => {
   const { device } = await memberDevice(hub, 'sam')
-  for (const [method, path] of [['GET', ''], ['PUT', ''], ['POST', '/confirm'], ['POST', '/open'], ['POST', '/back'], ['POST', '/close'], ['GET', '/history']] as const) {
+  for (const [method, path] of [['GET', ''], ['PUT', ''], ['POST', '/confirm'], ['POST', '/open'], ['POST', '/back'], ['POST', '/close'], ['GET', '/history'], ['DELETE', '/history/any']] as const) {
     expect([method, path, (await device.fetch(url + path, { method, ...(method !== 'GET' && { json: { on: false, action: 'open' } }) })).status]).toEqual([method, path, 403])
     expect([method, path, (await fetch(hub.localUrl + url + path, { method, headers: { authorization: `Bot ${botToken}`, 'tailscale-user-login': LOGIN, 'content-type': 'application/json' }, ...(method !== 'GET' && { body: '{}' }) })).status]).toEqual([method, path, 401])
   }

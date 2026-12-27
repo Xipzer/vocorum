@@ -7,6 +7,7 @@ import { MachineFace } from './MachineFace.tsx'
 import { useAskAgent } from './AskAgent.tsx'
 import { ChannelsButton } from './ChannelsButton.tsx'
 import { CommandLine } from './CommandLine.tsx'
+import { Confirm } from './Confirm.tsx'
 import { EveryBrowser } from './EveryBrowser.tsx'
 import { Icon, type IconName } from './icons.tsx'
 import { agentless, NoAgents } from './ConnectComputer.tsx'
@@ -119,6 +120,23 @@ function Setup({ machine, onLevel }: { machine: string; onLevel: (lacks: string[
   )
 }
 
+/** Asked before what ran in one session is gone. */
+function Removing({ of, onClose }: { of: Entry & { machine: string }; onClose: () => void }) {
+  const name = useMachineName()(of.machine)
+  const [problem, setProblem] = useState<string | null>(null)
+  const remove = () => {
+    setProblem(null)
+    return call(`${terminalUrl(of.machine)}/history/${encodeURIComponent(of.session)}`, { method: 'DELETE' }).then(onClose, (e) => { setProblem(because('Not removed.', e)); return false })
+  }
+  return (
+    <Confirm title="Remove this session?" action="Remove" danger onCancel={onClose} onConfirm={remove}>
+      <p>What ran goes from the hub. Its nightly backups can keep it for up to five weeks.</p>
+      <p>The shell's own history on {name} stays.</p>
+      <FormError>{problem}</FormError>
+    </Confirm>
+  )
+}
+
 /** What ran, the newest first: on one machine, or on them all. */
 function Record({ machines }: { machines: string[] }) {
   const machineName = useMachineName()
@@ -126,6 +144,7 @@ function Record({ machines }: { machines: string[] }) {
   // The machines whose list did not come; "nothing has run" is said only of those that answered.
   const [silent, setSilent] = useState<string[]>([])
   const [again, setAgain] = useState(0)
+  const [removing, setRemoving] = useState<Entry & { machine: string } | null>(null)
   const key = machines.join('\n')
   useEffect(() => {
     let live = true
@@ -147,15 +166,20 @@ function Record({ machines }: { machines: string[] }) {
   if (!entries) return <Outlines of="ran" label="Loading what ran" />
   const failed = silent.length > 0 && <div className="tm-unread"><NotLoaded line={entries.length > 0} reads={() => setAgain((n) => n + 1)} meanwhile={entries.length ? null : <Outlines of="ran" label="Loading what ran" />}>{silent.length === machines.length ? "Couldn't load what ran." : `Couldn't load what ran on ${silent.map(machineName).join(', ')}.`}</NotLoaded></div>
   if (failed && !entries.length) return failed
-  if (!entries.length) return <Empty icon="clock" title="Nothing has run yet">Commands from the terminal are kept here, with secrets masked.</Empty>
+  const asking = removing && <Removing of={removing} onClose={() => setRemoving(null)} />
+  if (!entries.length) return <>{asking}<Empty icon="clock" title="Nothing has run yet">Commands from the terminal are kept here, with secrets masked.</Empty></>
+  // The newest of each session, where it has its Remove.
+  const newest = new Map(entries.map((e, i) => [e.session, i] as const).reverse())
   return (<>
+    {asking}
     {failed}
     <ol className="tm-record" aria-label="What ran">
       {entries.map((e, i) => (
         <li key={i} className={e.kind}>
           <span className="num">{dateTime(e.at)}</span>
           {machines.length > 1 && <span className="tm-record-machine">{machineName(e.machine)}</span>}
-          <span>{e.kind === 'command' ? <code>{e.text}</code> : e.kind === 'open' ? `${e.text === 'back' ? 'Back' : 'Opened'} from ${e.device}` : e.text ?? 'Ended'}</span>
+          <span className="tm-record-what">{e.kind === 'command' ? <code>{e.text}</code> : e.kind === 'open' ? `${e.text === 'back' ? 'Back' : 'Opened'} from ${e.device}` : e.text ?? 'Ended'}</span>
+          {newest.get(e.session) === i && <button type="button" className="link-button tm-remove" aria-label={`Remove the session of ${dateTime(e.at)}`} onClick={() => setRemoving(e)}>Remove</button>}
         </li>
       ))}
     </ol>

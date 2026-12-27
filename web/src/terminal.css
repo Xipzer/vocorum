@@ -47,7 +47,8 @@
 .tm-record > li.open + li { padding-top: 12px; box-shadow: inset 0 1px 0 var(--line); }
 .tm-record .num { flex: none; width: 13ch; color: var(--text-faint); }
 .tm-record-machine { flex: none; width: 88px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tm-record > li > span:last-child { min-width: 0; }
+.tm-record-what { min-width: 0; }
+.tm-remove { position: relative; flex: none; margin-left: auto; font: inherit; }
 .tm-record code { font: 400 13px/20px var(--mono); color: var(--text-strong); overflow-wrap: anywhere; }
 
 /* Above a phone's keyboard, in one row that fits the narrowest. */
@@ -89,7 +90,8 @@ html[data-shell][data-voice='on'] .side-main { --dock-space: calc(var(--panel-h)
   .tm-record { padding: 12px 16px 32px; }
   .tm-unread { padding: 12px 16px 0; }
   .tm-record > li { flex-wrap: wrap; gap: 0 12px; }
-  .tm-record > li > span:last-child { flex: 1 0 100%; }
+  .tm-record-what { order: 1; flex: 1 0 100%; }
+  .tm-remove::after { content: ''; position: absolute; inset: -12px -8px; }
   .shell-mark.on-page { position: absolute; left: 8px; right: 8px; top: calc(var(--screen-top) + var(--header) + 8px); bottom: auto; height: var(--hit); z-index: 3; }
   .shell-mark.on-page .shell-mark-where > span { flex-direction: row; align-items: baseline; gap: 8px; }
   .shell-mark.on-page .tm-left { flex: none; }

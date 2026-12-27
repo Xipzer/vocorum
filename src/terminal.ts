@@ -549,6 +549,14 @@ export class Terminal {
       const rows = (await this.db.execute({ sql: 'SELECT session, kind, text, device, at FROM terminal_audit WHERE machine = ? ORDER BY at DESC, id DESC LIMIT 500', args: [machine] })).rows
       return { entries: rows.map((r) => ({ session: String(r['session']), kind: String(r['kind']), text: r['text'] === null ? null : String(r['text']), device: String(r['device']), at: Number(r['at']) })) }
     }
+    if ((params = match('/client/machines/:m/terminal/history/:session', pathname)) && method === 'DELETE') {
+      const machine = params['m']!.toLowerCase()
+      // Written over, in the file and in its log: a password typed at the prompt by mistake is why he removes it.
+      await this.db.batch(['PRAGMA secure_delete = ON', { sql: 'DELETE FROM terminal_audit WHERE session = ? AND machine = ?', args: [params['session']!, machine] }, 'PRAGMA secure_delete = OFF'], 'write')
+      await this.db.emptyLog()
+      this.hub.events.send('TERMINAL_UPDATE', { machine }, { hubOwner: true })
+      return { ok: true }
+    }
     throw new HttpError(404, 'Not found')
   }
 

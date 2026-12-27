@@ -40,6 +40,8 @@ Esc, Tab, Ctrl, the arrows and Paste. "Ask an agent" fills in a message with wha
   in memory while it runs, to draw its screen again. It records who opened a
   session, when, from which device, when it ended and why, and each command line the machine's shell
   ran, as the machine reports it, through the secret masker, also what ran while the line was gone, or that this is not known. What a no-echo prompt reads is never sent.
+- **Removed by the owner.** It is kept until then. Remove in What ran wipes one session from the hub's database, after one question. Backups made
+  before still have it ([Back up and recover your hub](recovery.md)), and the shell's own history on that computer is not touched.
 - **Told.** Every open notifies the owner's other devices.
 
 ## Bot side (machine credential, as every /hub route)
@@ -108,6 +110,7 @@ A bot that said `terminal-keep` gets a `keep` with each open, and holds that she
 | `POST /client/machines/:m/terminal/back` | `{session, token, open_ms}` for the device that opened it, while it waits; 503 while its machine is on the way back to the hub (ask again), 404 when there is none. `session.left` in the state says there is |
 | `POST /client/machines/:m/terminal/close {session?}` | ends the open session, also one that waits; with its number that one alone, so the app can say it again until the hub has answered |
 | `GET /client/machines/:m/terminal/history` | `{entries: [{session, kind: "open"\|"command"\|"note"\|"close", text, device, at}]}`, newest first |
+| `DELETE /client/machines/:m/terminal/history/:session` | what ran in that session, and that it was, is wiped |
 
 Refusals: 403 not the owner; 409 `{reason}` for `hub_off`, `machine_off`, `offline`, `level` (security
 level below 3), `not_private` (not on the private listener). The stream token is good once, for that
