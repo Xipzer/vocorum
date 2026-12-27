@@ -91,6 +91,13 @@ function dropKept(thread: string) {
   const { [thread]: _, ...rest } = kept
   keptJobs.set(rest)
 }
+// Removed while the thread is read: its card does not stand until that is over.
+function dropKeptJob(thread: string, id: string) {
+  const kept = keptJobs.get()?.value, gone = kept?.[thread]?.find((j) => j.id === id)
+  if (!kept || !gone) return
+  keptJobs.set({ ...kept, [thread]: kept[thread]!.filter((j) => j !== gone) })
+  tell(`${thread}:${gone.message_id}`)
+}
 function tell(key: string) {
   // Retire the data now, but let the chat redraw with the rest of the store.
   listeners.get(key)?.forEach((notify) => store.whenTold(notify))
@@ -298,6 +305,7 @@ if (typeof window !== 'undefined')
     if (!lists.has(d.thread_id)) some.add(d.thread_id)
     if (d.deleted && d.id) {
       pending.get(d.thread_id)?.add(d.id)
+      dropKeptJob(d.thread_id, d.id)
       replace(d.thread_id, now.filter((j) => j.id !== d.id))
     } else if (d.job && (!d.job.thread_id || d.job.thread_id === d.thread_id)) {
       // A delayed gateway snapshot must not resurrect a finished attempt,

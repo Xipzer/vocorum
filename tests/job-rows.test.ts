@@ -23,7 +23,7 @@ vi.mock('../web/src/store.ts', () => ({ store: {
   subscribe: () => () => {}, data: harness.data, channel: (id: string) => ({ id }),
 } }))
 // What the device keeps of them has a test of its own; it needs a real window.
-vi.mock('../web/src/last-read.ts', () => ({ lastRead: (_: string, now: () => unknown) => { harness.keeps = now; return { get: () => harness.kept && { value: harness.kept }, set: () => {}, drop: () => {} } } }))
+vi.mock('../web/src/last-read.ts', () => ({ lastRead: (_: string, now: () => unknown) => { harness.keeps = now; return { get: () => harness.kept && { value: harness.kept }, set: (kept: typeof harness.kept) => { harness.kept = kept }, drop: () => {} } } }))
 vi.mock('../web/src/api.ts', () => ({ call: harness.call, ApiError: class extends Error {} }))
 vi.mock('react', () => ({
   useEffect: (start: () => (() => void) | undefined) => { harness.leave = start() ?? (() => {}) }, useCallback: (fn: unknown) => fn,
@@ -370,7 +370,7 @@ test('a card the device kept stands while only the jobs of a page are here, and 
 test('a card the device kept stands while the thread is read, also when another job moves on meanwhile', async () => {
   vi.stubGlobal('window', globalThis)
   const of = (id: string) => ({ ...work, id, message_id: `of-${id}`, value: 1, updated_at: 1 })
-  harness.kept = { here: [of('far')] }
+  harness.kept = { here: [of('far'), of('gone')] }
   try {
     const modulePath = '../web/src/jobs.ts'
     const { useReadJobs, useJobFor } = await import(modulePath)
@@ -380,6 +380,9 @@ test('a card the device kept stands while the thread is read, also when another 
     harness.event('THREAD_JOB', { thread_id: 'here', job: of('near') })
     expect(useJobFor('here', 'of-near')).toBeTruthy()
     expect(useJobFor('here', 'of-far')).toBeTruthy()
+    expect(useJobFor('here', 'of-gone')).toBeTruthy()
+    harness.event('THREAD_JOB', { thread_id: 'here', deleted: true, id: 'gone' })
+    expect(useJobFor('here', 'of-gone')).toBeNull()
     whole.resolve({ jobs: [of('near')] })
     await Promise.resolve()
     await Promise.resolve()

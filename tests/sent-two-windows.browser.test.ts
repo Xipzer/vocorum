@@ -21,7 +21,7 @@ test.skipIf(!behaviour).each([1, 2])('what he sent stays in the window that sent
       hub.onMessage((m) => { if (!String(m).includes('"MESSAGE_CREATE"')) ws.send(m) })
     })
     // The first is asked beside the state, the second as the line greets the page.
-    await p.route(/\/messages\?limit=50(&read=\d+)?$/, async (r) => {
+    await p.route(/\/messages\?limit=50(&read=\d+)?(&jobs=1)?$/, async (r) => {
       if (++asked !== nth) return r.fallback()
       const response = await r.fetch()
       held = true
