@@ -14,6 +14,44 @@
   src: url('/fonts/inter-latin-wght.woff2') format('woff2-variations');
   size-adjust: 88.6%;
 }
+/* Its other letters, so that a word in Polish, Turkish, Vietnamese, Russian or Greek is of one font: made from the same Inter
+   (4.001, text size) with the same features. The browser fetches one only for a letter of its range: a page in English fetches none. */
+@font-face {
+  font-family: 'Inter Variable';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url('/fonts/inter-latin-ext-wght.woff2') format('woff2-variations');
+  size-adjust: 88.6%;
+  unicode-range: U+100-101, U+104-10F, U+112-127, U+12A-130, U+132-151, U+154-167, U+16A-19F, U+1A2-1AE, U+1B1-24F, U+259, U+1E00-1E9F;
+}
+@font-face {
+  font-family: 'Inter Variable';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url('/fonts/inter-vietnamese-wght.woff2') format('woff2-variations');
+  size-adjust: 88.6%;
+  unicode-range: U+102-103, U+110-111, U+128-129, U+168-169, U+1A0-1A1, U+1AF-1B0, U+1EA0-1EF9;
+}
+@font-face {
+  font-family: 'Inter Variable';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url('/fonts/inter-cyrillic-wght.woff2') format('woff2-variations');
+  size-adjust: 88.6%;
+  unicode-range: U+400-52F, U+2116;
+}
+@font-face {
+  font-family: 'Inter Variable';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url('/fonts/inter-greek-wght.woff2') format('woff2-variations');
+  size-adjust: 88.6%;
+  unicode-range: U+370-3FF;
+}
 /* The same face at its own size, for glyphs used as icons (the channel "#"). */
 @font-face {
   font-family: 'Inter Glyph';
