@@ -228,7 +228,7 @@ function Question({ friend, job }: { friend: Friend | undefined; job: Partial<Fr
       {(job.state === 'refused' || (job.state === 'ended' && !job.answer)) && <div className="approval-outcome"><Icon name="close" size={14} />{job.why ?? 'It is over'}</div>}
       {live && <div className="approval-actions">
         {draft !== null
-          ? <PressButton key="send" className="button success" disabled={!draft.trim()} onPress={act(() => workApi.reply(friend!.user_id, job.id, draft))}>Send to <bdi>{who}</bdi></PressButton>
+          ? <PressButton key="send" className="button success" disabled={!draft.trim()} onPress={act(() => workApi.reply(friend!.user_id, job.id, draft))}>{`Send to ${inSentence(who)}`}</PressButton>
           : <>
             {friend!.work?.answers && <PressButton key="agent" className="button success" onPress={act(() => workApi.answer(friend!.user_id, job.id, 'yes'))}>Let my agent answer</PressButton>}
             <button type="button" className="button" onClick={() => { pressed.current = true; write('') }}>Answer</button>
