@@ -13,6 +13,7 @@ test('the words after it are no code, and what is code stays it', () => {
   expect(apostrophes('Wait for the bakery`s word. Look at `165b2433e`; if it`s off, sign `7dd4e6bec` again.')).toBe("Wait for the bakery's word. Look at `165b2433e`; if it's off, sign `7dd4e6bec` again.")
   expect(apostrophes('We don`t, they`re, I`ll, you`ve, he`d, I`m. **Bakery`s**')).toBe("We don't, they're, I'll, you've, he'd, I'm. **Bakery's**")
   expect(apostrophes('the shops` pages and `code`, the shops`\nlast')).toBe("the shops' pages and `code`, the shops'\nlast")
+  expect(apostrophes('R12`s rule and `code`')).toBe("R12's rule and `code`")
   for (const same of ['`a` `b`s', 'use `git add`s way', 'x`y`z', 'the ``shop`s`` page', '```\nshop`s\n```', '> ```\n> shop`s\n> ```', 'plain words'])
     expect(apostrophes(same), same).toBe(same)
   expect(apostrophes('```\nshop`s\n```\nthe shop`s')).toBe("```\nshop`s\n```\nthe shop's")

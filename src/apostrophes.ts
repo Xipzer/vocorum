@@ -1,11 +1,11 @@
 // Agents write a backtick for an apostrophe to get past the quotes of a shell (the shop`s page). In a chat that opens code,
 // and the words up to the next backtick stand there in blue. Real code stays: a backtick that closes some, a fence, a run
 // of several. Kimaki does the same to what goes through it; this is for what was written before, or by others.
-const LIKELY = /\p{L}`(?:(?:s|t|re|ll|ve|d|m)(?![\p{L}\p{N}_`-])|(?<=s`)\s)/iu
-// After a letter, before an English ending and then nothing that goes on; or after the s of several (the shops` pages).
+const LIKELY = /[\p{L}\d]`(?:(?:s|t|re|ll|ve|d|m)(?![\p{L}\p{N}_`-])|(?<=s`)\s)/iu
+// After a letter or a number, before an English ending and then nothing that goes on; or after the s of several (the shops` pages).
 const ENDING = /^(?:s|t|re|ll|ve|d|m)(?![\p{L}\p{N}_`-])/u
 const isApostrophe = (text: string, at: number) =>
-  /\p{L}/u.test(text[at - 1] ?? '') && (ENDING.test(text.slice(at + 1, at + 5)) || (/s/i.test(text[at - 1]!) && /^\s/.test(text.slice(at + 1, at + 2))))
+  /[\p{L}\d]/u.test(text[at - 1] ?? '') && (ENDING.test(text.slice(at + 1, at + 5)) || (/s/i.test(text[at - 1]!) && /^\s/.test(text.slice(at + 1, at + 2))))
 
 // Code never goes over an empty line, so one that is left open spoils its own paragraph alone.
 function paragraph(text: string): string {

@@ -423,3 +423,24 @@ check('opened, a table wider than the chat scrolls in its own place and the word
     } finally { await p.context().close() }
   }
 }, 60_000)
+
+check('opened, two pictures side by side stay in the chat, and a small table is as wide as its words', async () => {
+  const room = await f.demo.website.threads.create({ name: 'Pictures' })
+  await him(room.id, 'How do the beds look?')
+  const attachments = [1, 2].map((n) => ({ id: `${900 + n}`, filename: `bed-${n}.png`, size: 999, url: `${f.origin}/attachments/${900 + n}/bed-${n}.png`, proxy_url: `${f.origin}/attachments/${900 + n}/bed-${n}.png`, content_type: 'image/png', width: 590, height: 1280 }))
+  const { id } = await bot(room.id, 'Both beds from the gate.\n\n| Bed | Pots |\n|---|---|\n| One | 3 |', { attachments, ...over({ sourceThreadId: garden.id }), extra: { writer: { machine: 'studio', thread: garden.id } } })
+  for (const size of ['phone', { width: 1440, height: 900 }] as Size[]) {
+    const p = await f.page(size, {}, size === 'phone' ? { touch: true, ios: true } : {})
+    try {
+      await f.go(p, `#/c/${room.id}`)
+      await line(p, id).click()
+      await row(p, id).locator('.relayed .media-cell').nth(1).waitFor()
+      const boxes = await row(p, id).evaluate((el) => {
+        const end = el.getBoundingClientRect().right
+        return { past: [...el.querySelectorAll('.relayed .mosaic, .relayed .media-cell')].map((e) => Math.max(0, Math.round(e.getBoundingClientRect().right - end))), table: el.querySelector('.relayed table')!.getBoundingClientRect().width }
+      })
+      expect(boxes.past).toEqual([0, 0, 0])
+      expect(boxes.table).toBeLessThan(200)
+    } finally { await p.context().close() }
+  }
+}, 60_000)
