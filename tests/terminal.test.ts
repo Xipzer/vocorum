@@ -483,6 +483,9 @@ test('a Windows computer is known as one: the hub\'s own, and one that was added
     expect(await missing(MACHINE)).toBe('windows')
     await botCall('/hub/hello', 'POST', { features: ['terminal-switch'] })
     expect(await missing(MACHINE)).toBeUndefined()
+    // Its own reason goes before what its system is.
+    await botCall('/hub/hello', 'POST', { features: ['terminal-lacks-locked'], system: 'win32' })
+    expect(await missing(MACHINE)).toBe('locked')
   } finally {
     Object.defineProperty(process, 'platform', platform)
     here.mockRestore()

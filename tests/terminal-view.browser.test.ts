@@ -81,6 +81,8 @@ beforeAll(async () => {
   const up = once(bot, 'clientReady')
   await bot.login(botToken)
   await up
+  // As every Kimaki does, or the hub takes it for one that is still coming back.
+  await hello([])
   // The machine's category, as Kimaki makes one: Machines lists those that have one.
   const guild = await bot.guilds.fetch(hub.options.config.guildId)
   const own = await guild.channels.create({ name: MACHINE, type: ChannelType.GuildCategory })
@@ -259,16 +261,16 @@ test.skipIf(!ready)('what the hub itself lacks is said once, not on every machin
   await p.close()
 }, 30_000)
 
-test.skipIf(!ready)('a Windows computer is offered nothing: no Turn on, no passkey, no command, one line', async () => {
+test.skipIf(!ready)('a computer that can have no terminal is offered nothing: no Turn on, no passkey, no command, one line that says why', async () => {
   const p = await page.context().newPage()
   const asked: string[] = []
   await p.route('**/client/machines/*/terminal**', (r) => {
     asked.push(`${r.request().method()} ${new URL(r.request().url()).pathname}`)
     // On a hub that lacks the level too.
-    return r.fulfill({ json: { hub_on: false, machine_on: false, missing: 'windows', online: true, level_ok: false, level_commands: ['vocorum setup'], session: null } })
+    return r.fulfill({ json: { hub_on: false, machine_on: false, missing: 'admin', online: true, level_ok: false, level_commands: ['vocorum setup'], session: null } })
   })
   await p.goto(`${origin}/#/x/terminal`)
-  await expect.poll(() => words(card(p, /desk/i))).toMatch(/Desk No terminal on Windows yet$/i)
+  await expect.poll(() => words(card(p, /desk/i))).toMatch(/Desk Not while Kimaki runs as administrator there$/i)
   expect(await card(p, /desk/i).getByRole('button').count()).toBe(0)
   // Nor is he led to have every browser pair for it.
   expect(await at(p).getByText(/First, every browser/).count()).toBe(0)

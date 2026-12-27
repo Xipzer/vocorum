@@ -32,8 +32,18 @@ import { because, couldNotRead } from './failure.ts'
 import { Waits, WaitsLink } from './WaitRing.tsx'
 import { every } from './seconds.ts'
 
-type Status = { hub_on: boolean; machine_on: boolean; /** The machine's own switch is turned from here. */ switches?: boolean; /** There is no terminal for its system yet. */ missing?: 'windows'; online: boolean; level_ok: boolean; /** What brings the hub to that level, run on its own computer. */ level_commands?: string[]; session: { opened_at: number; device: string; /** This device's own, waiting for it. */ left?: boolean } | null }
+type Status = { hub_on: boolean; machine_on: boolean; /** The machine's own switch is turned from here. */ switches?: boolean; /** Why there can be none on it. */ missing?: string; online: boolean; level_ok: boolean; /** What brings the hub to that level, run on its own computer. */ level_commands?: string[]; session: { opened_at: number; device: string; /** This device's own, waiting for it. */ left?: boolean } | null }
 type Entry = { session: string; kind: 'open' | 'command' | 'note' | 'close'; text: string | null; device: string; at: number }
+
+const LACKS: Record<string, string> = {
+  windows: 'Needs a newer Kimaki',
+  old: 'Needs Windows 10 version 1809 or newer',
+  shell: 'Needs bash or zsh',
+  trying: 'Looking whether one can run on it',
+  admin: 'Not while Kimaki runs as administrator there',
+  locked: 'PowerShell is restricted on it',
+  part: 'A part it needs does not run there',
+}
 
 const ABSENT: Status = { hub_on: false, machine_on: false, online: false, level_ok: true, session: null }
 
@@ -101,7 +111,7 @@ function Setup({ machine, onLevel }: { machine: string; onLevel: (lacks: string[
   const off = !status?.missing && (!status?.hub_on || (status.switches && !status.machine_on))
   const waits = status?.hub_on && online && !status.machine_on && !status.switches && !status.missing
   const ready = status?.hub_on && online && status.machine_on
-  const words = unheard ? 'The shell ends once the hub hears of it' : !status ? '' : status.missing ? 'No terminal on Windows yet' : !online ? awaySince(computer) : !status.hub_on ? 'Off' : off ? 'On in the hub only' : waits ? `On in the hub. Run this on ${name} too`
+  const words = unheard ? 'The shell ends once the hub hears of it' : !status ? '' : !online ? awaySince(computer) : status.missing ? LACKS[status.missing] ?? 'No terminal on this computer' : !status.hub_on ? 'Off' : off ? 'On in the hub only' : waits ? `On in the hub. Run this on ${name} too`
     : status.session?.left ? 'Reconnecting' : status.session ? `Open on ${status.session.device} since ${dateTime(status.session.opened_at)}. Opening it here ends that one.` : 'Ready'
   const { here } = useConfirmers()
   const held = busy || !here || !canConfirm() || status?.level_ok === false

@@ -41,6 +41,8 @@ export const TERMINAL_FEATURE = 'terminal'
 // A machine whose own switch the owner turns from the app (TERMINAL_SWITCH {request, at, on}); an older one is turned there.
 const SWITCH_FEATURE = 'terminal-switch'
 const SWITCH_MS = 10_000
+// What a Kimaki that can have no terminal says instead: Windows too old, no bash or zsh, still trying, run as an administrator, PowerShell restricted, or a part that does not run.
+const LACKS = ['old', 'shell', 'trying', 'admin', 'locked', 'part'] as const
 // A machine whose bot holds a shell while the line to the hub is gone.
 const KEEP_FEATURE = 'terminal-keep'
 export const TERMINAL_RELAY_PATH = '/hub/terminal/relay'
@@ -569,15 +571,20 @@ export class Terminal {
     throw new HttpError(404, 'Not found')
   }
 
-  /** A Windows computer, for which Kimaki has no terminal yet. One that says it has the switch or the terminal is asked no further. */
+  /** Why there can be none on it, as its Kimaki says; `windows`: a Kimaki from before there was one for that. One that says it has the switch or the terminal is asked no further. */
+  private async lacks(machine: string): Promise<(typeof LACKS)[number] | 'windows' | undefined> {
+    if (this.machineOn(machine) || this.hub.queues.hasFeature(machine, SWITCH_FEATURE)) return undefined
+    return LACKS.find((why) => this.hub.queues.hasFeature(machine, `terminal-lacks-${why}`)) ?? (await this.windows(machine) ? 'windows' : undefined)
+  }
+
   private async windows(machine: string) {
-    if (this.machineOn(machine) || this.hub.queues.hasFeature(machine, SWITCH_FEATURE)) return false
     const system = this.hub.queues.system(machine) ?? (this.hub.computerStates.isHere(machine) ? process.platform : undefined)
     if (system) return system === 'win32'
     return (await this.hub.addComputer.list()).added.some((c) => c.name.toLowerCase() === machine && c.system === 'Windows')
   }
 
   private async state(machine: string, v?: Viewer) {
+    const missing = await this.lacks(machine)
     const s = [...this.sessions.values()].find((x) => x.machine === machine)
     const w = s ? undefined : [...this.waits.values()].find((x) => x.machine === machine && this.holds(x))
     const left = s ? s.leftAt !== null && s.deviceId === v?.device.id : w?.deviceId === v?.device.id
@@ -588,7 +595,7 @@ export class Terminal {
       // It is turned on from here too, not only on the machine itself.
       switches: this.hub.queues.hasFeature(machine, SWITCH_FEATURE),
       online: [...this.hub.botTokens.values()].some((m) => m.toLowerCase() === machine) && this.hub.queues.tokensOf(machine, this.hub.botTokens).size > 0,
-      ...(await this.windows(machine) && { missing: 'windows' }),
+      ...(missing && { missing }),
       level_ok: this.levelOk(),
       ...(!this.levelOk() && { level_commands: deviceListener(this.hub.options.config) ? ['vocorum config set localAccess off', 'vocorum restart'] : ['vocorum setup'] }),
       // `left`: this device's own, waiting for it to come back.
