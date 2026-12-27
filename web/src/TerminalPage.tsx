@@ -297,7 +297,14 @@ export function TerminalPage({ onMenu, onOpen }: { onMenu: () => void; onOpen: (
                     : <EveryBrowser lead={REASON['level']!} className="tm-lead" commands={lacks} onClosed={() => setAgain((n) => n + 1)} />}
                   <ul>{one.map((name) => <Setup key={`${name} ${again}`} machine={name} onLevel={setLacks} />)}</ul>
                   {lacks ? null : !here ? <div className="confirm-elsewhere"><ConfirmElsewhere url="#/x/terminal" verb="Open" className="button primary" /></div> : !canConfirm() && <p className="tm-problem">Update the app to use the terminal here.</p>}
-                  <p className="tm-rules"><Icon name="shield" size={18} />Passkey for each session. Ends after 15 minutes without typing or 2 hours. Commands recorded, secrets masked.</p>
+                  <div className="tm-rules"><Icon name="shield" size={18} />
+                    <ul>
+                      <li>This is a full shell: it can do all that you can on that computer.</li>
+                      <li>Each session needs your passkey, and your other devices are told of it.</li>
+                      <li>It ends after 15 minutes without typing, or 2 hours in all.</li>
+                      <li>What ran is kept until you remove it, with the secrets it recognises masked.</li>
+                    </ul>
+                  </div>
                 </div>
               </div>
             )}

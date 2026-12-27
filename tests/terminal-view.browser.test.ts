@@ -150,6 +150,9 @@ test.skipIf(!ready)('each machine says its one next step, and a session opens wi
   await expect.poll(() => words(desk)).toMatch(/On in the hub\. Run this on Desk too · Turn off kimaki terminal on$/)
   await desk.getByRole('button', { name: 'Copy kimaki terminal on' }).click()
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe('kimaki terminal on')
+  // What a new person has to know before the first press.
+  const rules = await words(at(page).locator('.tm-rules'))
+  for (const said of [/full shell/, /other devices are told/, /15 minutes without typing/, /kept until you remove it/]) expect(rules).toMatch(said)
   await shot(page, 'setup-desktop')
   await machineSwitch(true)
   await expect.poll(() => words(desk), { timeout: 10_000 }).toMatch(/Ready · Turn off Open$/)
