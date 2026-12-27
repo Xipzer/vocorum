@@ -58,6 +58,7 @@ export type Finger = Awaited<ReturnType<typeof finger>>
 type Anim = { playState: string; effect: { getComputedTiming(): { endTime?: number | null; progress?: number | null } } | null; transitionProperty?: string; currentTime: number | null; pause(): void; play(): void }
 type PageWindow = {
   requestAnimationFrame(f: () => void): number
+  setTimeout(f: () => void): number
   document: { getAnimations(): Anim[]; querySelector(s: string): { getAnimations(o?: { subtree: boolean }): Anim[] } | null; addEventListener(t: string, f: () => void, o: object): void }
 }
 
@@ -98,29 +99,34 @@ export const scrollRest = (p: Page, selector: string) =>
     return done
   }, selector, { polling: 'raf' })
 
-/** Arms `selector` before it is let go: the spring it is let go into (a transition of its own) is
- *  stopped `ms` into its run and waits there for the next finger. As that finger comes down the spring
+/** Arms `selector` before it is let go: the spring it is let go into (transitions of its own, or what the
+ *  page runs on it) is stopped `ms` into its run and waits there for the next finger. As that finger comes down the spring
  *  runs on from there, so the page is exactly as a finger landing `ms` after the lift finds it, however
  *  slowly the machine got there: caught, it is caught there; not caught, it goes on to its end in its
- *  own time, as it would have. Resolves the returned wait once the spring is stopped. */
-export async function springAt(p: Page, selector: string, ms: number) {
+ *  own time, as it would have. Resolves the returned wait once the spring is stopped. `along`: what goes with it by a
+ *  transition of its own (a sheet's foot), stopped at the same moment. */
+export async function springAt(p: Page, selector: string, ms: number, along?: string) {
   const key = `spring${Math.random().toString(36).slice(2)}`
-  await p.evaluate(({ s, ms, key }) => {
+  await p.evaluate(({ s, ms, key, along }) => {
     type El = { getAnimations(): Anim[]; addEventListener(t: string, f: (e: { target: unknown }) => void, o: object): void }
     const w = globalThis as unknown as PageWindow & Record<string, boolean>
     const el = w.document.querySelector(s) as unknown as El | null
     if (!el) throw Error(`No ${s}`)
     const stop = new AbortController()
-    el.addEventListener('transitionrun', (e) => {
-      if (e.target !== el) return
-      const held = el.getAnimations().filter((a) => a.transitionProperty !== undefined && a.playState === 'running')
+    const hold = () => {
+      const runs = (it: { getAnimations(): Anim[] } | null | undefined) => (it?.getAnimations() ?? []).filter((a) => a.playState === 'running' && Number.isFinite(a.effect?.getComputedTiming().endTime ?? Infinity))
+      if (stop.signal.aborted || !runs(el).length) return
+      const held = [...runs(el), ...runs(along ? w.document.querySelector(along) : null)]
       for (const a of held) { a.pause(); a.currentTime = ms }
       // Before anything of the page's hears that touch (capture, from the document).
       w.document.addEventListener('touchstart', () => { for (const a of held) if (a.playState === 'paused') a.play() }, { capture: true, once: true })
       w[key] = true
       stop.abort()
-    }, { signal: stop.signal })
-  }, { s: selector, ms, key })
+    }
+    el.addEventListener('transitionrun', (e) => { if (e.target === el) hold() }, { signal: stop.signal })
+    // What the page runs itself tells of no start: it is there once the page is through with the lift.
+    for (const type of ['touchend', 'touchcancel']) w.document.addEventListener(type, () => { w.setTimeout(hold) }, { capture: true, signal: stop.signal })
+  }, { s: selector, ms, key, along })
   return () => p.waitForFunction((key) => (globalThis as unknown as Record<string, boolean>)[key] === true, key)
 }
 
@@ -154,7 +160,7 @@ export const FLICK: ReadonlyArray<readonly [number, number]> = [[10, 8], [20, 16
 
 /** One finger's whole stroke from `from`, its events carrying the times given and not the machine's,
  *  the same in Chromium and WebKit (dispatched in the page: WebKit takes no raw touches). `way`: the
- *  direction the distances go. `held`: the finger stays down where it ends, until liftOff(). `busy`: the page is, for so many
+ *  direction the distances go. `held`: the finger stays down where it ends, for moveOn() and until liftOff(). `busy`: the page is, for so many
  *  ms, and hears of the finger before it has drawn another frame. Says when it came down, on the page's clock, and when the page
  *  was through with it. */
 export const stroke = (p: Page, from: { x: number; y: number }, way: 'up' | 'down' | 'left' | 'right', moves: ReadonlyArray<readonly [number, number]>, held = false, busy = 0): Promise<readonly [number, number]> =>
@@ -176,11 +182,16 @@ export const stroke = (p: Page, from: { x: number; y: number }, way: 'up' | 'dow
     const at = (d: number): [number, number] => [from.x + (way === 'left' ? -d : way === 'right' ? d : 0), from.y + (way === 'up' ? -d : way === 'down' ? d : 0)]
     send('touchstart', from.x, from.y, 0)
     for (const [d, t] of moves) send('touchmove', ...at(d), t)
-    const [d, t] = moves.at(-1)!
+    let [d, t] = moves.at(-1)!
     const lift = () => send('touchend', ...at(d), t + 5)
-    if (held) w.__liftOff = lift
-    else lift()
+    if (!held) lift()
+    else {
+      w.__liftOff = lift
+      w.__moveOn = (to: number, ms: number) => { [d, t] = [to, t + ms]; send('touchmove', ...at(d), t) }
+    }
     return [start, w.performance.now()] as const
   }, { from, way, moves, held, busy })
+/** The finger of a `held` stroke goes on to so many px from where it came down, `ms` after its last move on its own clock. */
+export const moveOn = (p: Page, to: number, ms = 16) => p.evaluate(([to, ms]) => (globalThis as any).__moveOn(to, ms), [to, ms] as const)
 /** The lift of a `held` stroke, 5 ms after its last move on the finger's own clock. */
 export const liftOff = (p: Page) => p.evaluate(() => (globalThis as any).__liftOff())

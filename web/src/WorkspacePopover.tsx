@@ -32,7 +32,7 @@ import { elsewhereRow } from './elsewhere.tsx'
 import { below, Sheet, type SheetSpec } from './Sheet.tsx'
 import { useStable } from './stable.ts'
 import { byId, machineOf, store, useGrant, useMachineName, useStore } from './store.ts'
-import { popSheetMotion } from './motion.ts'
+import { asSeen, popSheetMotion } from './motion.ts'
 import { sizeGlides, sizeOf } from './size-glide.ts'
 import { displayName, leave } from './text.ts'
 import { PHONE, useMediaQuery } from './viewport.ts'
@@ -550,23 +550,11 @@ const Popover = memo(function Popover({ channelId, ctx, leaves = false, onGone, 
   // An email opens high enough to be read: at the peek its Send stood there without its words.
   useLayoutEffect(() => { if (kind === 'email') setStop((s) => Math.max(s, 1)) }, [kind, item?.id])
   const [pull, setPull] = useState<number | null>(null)
-  const from = useRef<number | null>(null)
-  const returning = useRef<Animation | undefined>(undefined)
   useLayoutEffect(() => {
     release()
     setPull(null)
-    from.current = null
-    returning.current = undefined
   }, [phone, mode, kind, item?.id, v])
   const pulling = pull !== null
-  useLayoutEffect(() => {
-    // Only a pull settling back to its own stop can be caught. Tapping Full
-    // screen, moving to another stop and resizing the window also change height.
-    returning.current = !pulling && from.current === stop
-      ? box.current?.getAnimations().find(a => 'transitionProperty' in a && a.transitionProperty === 'height')
-      : undefined
-    from.current = pulling ? stop : null
-  }, [pulling, stop])
   useEffect(() => {
     if (!phone) return
     const el = box.current
@@ -574,12 +562,16 @@ const Popover = memo(function Popover({ channelId, ctx, leaves = false, onGone, 
     return drawerPull(el, target => {
       if (target.closest('video, .audio-rail, [contenteditable]')) return null
       const header = target.closest('.wsp-grab-area')
-      const visible = el.getBoundingClientRect().height
-      const spring = el.getAnimations().find(a => a === returning.current)
-      const h = spring ? heights()[stop]! : visible
+      const seen = asSeen(el, () => el.getBoundingClientRect().height)
+      // On its way to a height, back to its own or on to another.
+      const way = el.getAnimations().find((a) => 'transitionProperty' in a && a.transitionProperty === 'height')
+      const h = way ? heights()[stop]! : seen
+      let caught = 0
       return {
-        returning: spring,
-        returnOffset: h - visible,
+        stops: way && (() => {
+          way.cancel()
+          return (caught = h - seen)
+        }),
         resizeHandle: !!header,
         rise: header ? window.innerHeight - h : 0,
         move(dy, _event, first) {
@@ -593,7 +585,11 @@ const Popover = memo(function Popover({ channelId, ctx, leaves = false, onGone, 
           let to: number | 'close'
           if (speed > 0.5) to = hs.filter(height => height < now - 2).at(-1) ?? 'close'
           else if (speed < -0.5) to = hs.find(height => height > now + 2) ?? hs.at(-1)!
-          else to = now < hs[0]! - 70 ? 'close' : hs.reduce((a, b) => (Math.abs(b - now) < Math.abs(a - now) ? b : a))
+          else {
+            const near = now < hs[0]! - 70 ? 0 : hs.reduce((a, b) => (Math.abs(b - now) < Math.abs(a - now) ? b : a))
+            // Caught on its way, it goes on to where it was going, unless the finger itself has drawn it past that.
+            to = (dy < caught ? Math.max(near, hs[stop]!) : dy > caught ? Math.min(near, hs[stop]!) : hs[stop]!) || 'close'
+          }
           // It goes from where the finger left it.
           if (to === 'close') return close()
           setPull(null)

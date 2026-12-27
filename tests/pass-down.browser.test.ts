@@ -17,11 +17,18 @@ const webkitPath = process.env['PLAYWRIGHT_WEBKIT'] ?? (fs.existsSync(path.join(
 
 test('every part that takes a registered property by name in the stylesheets is in passDown\'s list', () => {
   const css = (dir: string): string[] => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? css(path.join(dir, e.name)) : e.name.endsWith('.css') ? [path.join(dir, e.name)] : []))
-  const all = css(src).map((f) => fs.readFileSync(f, 'utf8')).join('\n'), found = (what: RegExp) => new Set([...all.matchAll(what)].map((m) => m[1]!))
-  const registered = found(/@property (--[a-z0-9-]+) \{[^}]*inherits: false/g), taken = [...found(/(?<![\w-])(--[a-z0-9-]+):\s*inherit;/g)].filter((name) => registered.has(name))
-  const listed = /const TAKERS[^{]*\{([^}]*)\}/s.exec(fs.readFileSync(path.join(src, 'pass-down.ts'), 'utf8'))![1]!
-  const names = new Set([...listed.matchAll(/'(--[a-z0-9-]+)'\s*:/g)].map((m) => m[1]!))
-  expect(taken.sort()).toEqual([...names].sort())
+  const all = css(src).map((f) => fs.readFileSync(f, 'utf8')).join('\n').replace(/\/\*[^]*?\*\//g, '')
+  const registered = new Set([...all.matchAll(/@property (--[a-z0-9-]+) \{[^}]*inherits: false/g)].map((m) => m[1]!))
+  const by = (name: string, parts: string, all: Record<string, string[]>) => { all[name] = [...new Set([...all[name] ?? [], ...parts.match(/\.[a-z][\w-]*/g) ?? []])].sort() }
+  // Who takes it is the last part of a selector, by its classes: `.menu > :is(.head, .foot)` is the head and the foot.
+  const taken: Record<string, string[]> = {}, listed: Record<string, string[]> = {}
+  for (const [, selectors, body] of all.matchAll(/([^{};]+)\{([^{}]*)\}/g)) for (const [, name] of body!.matchAll(/(?<![\w-])(--[a-z0-9-]+):\s*inherit;/g)) {
+    if (registered.has(name!)) for (const one of selectors!.split(/,(?![^(]*\))/)) by(name!, /(?:[^\s>()]|\([^()]*\))+$/.exec(one.trim())![0], taken)
+  }
+  const list = /const TAKERS[^{]*\{([^}]*)\}/s.exec(fs.readFileSync(path.join(src, 'pass-down.ts'), 'utf8'))![1]!
+  for (const [, name, parts] of list.matchAll(/'(--[a-z0-9-]+)'\s*:\s*'([^']*)'/g)) by(name!, parts!, listed)
+  expect(Object.keys(taken).length).toBeGreaterThan(5)
+  expect(listed).toEqual(taken)
 })
 
 test.skipIf(!webkitPath)('WebKit: a dock that takes --attach-down by name follows the drawer when it is passed down, and stays behind when it is not', async () => {

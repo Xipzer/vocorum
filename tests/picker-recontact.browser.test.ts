@@ -7,6 +7,7 @@ import { build } from 'esbuild'
 import { chromium, type Browser, type CDPSession, type Page } from 'playwright-core'
 import { afterAll, afterEach, beforeAll, expect, test } from 'vitest'
 import { finger as hand, shortRests, springAt, type Finger } from './touch-kit.ts'
+import { SLOP } from '../web/src/gesture.ts'
 
 const cache = path.join(os.homedir(), '.cache/ms-playwright')
 const executablePath = process.env['PLAYWRIGHT_CHROMIUM'] ?? (fs.existsSync(cache) && fs.readdirSync(cache).sort().reverse()
@@ -93,7 +94,8 @@ const capture = () => p.evaluate(() => {
 const save = (name: string, data: unknown) => {
   if (proof) fs.writeFileSync(path.join(proof, name + '.json'), JSON.stringify(data, null, 2) + '\n')
 }
-async function open(kind: Kind, theme: string, keyboard = false) {
+/** `holds`: a finger that rests long enough is a long press, as it is for him. */
+async function open(kind: Kind, theme: string, keyboard = false, holds = false) {
   errors = []
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true,
     serviceWorkers: 'block', reducedMotion: 'no-preference' })
@@ -111,7 +113,7 @@ async function open(kind: Kind, theme: string, keyboard = false) {
     if (req.url() === url + 'emoji.json') return r.fulfill({ path: 'web/src/emoji.json' })
     return r.abort()
   })
-  await shortRests(p)
+  if (!holds) await shortRests(p)
   await p.goto(url)
   await p.addStyleTag({ url: '/picker.css' })
   await p.addScriptTag({ url: '/picker.js' })
@@ -387,14 +389,25 @@ for (const theme of ['vocorum', 'dark']) for (const kind of ['photo', 'emoji'] a
       const next = await finger(y)
       caught = await next(128)
     }
-    await p.locator('.composer textarea').focus()
-    await p.locator('.attach-sheet.yielding').waitFor({ state: 'attached' })
+    // Reopened instead of the keyboard coming up, all of it in the page: the handover waits 700 ms of the page's time, and four
+    // commands of a busy computer took longer.
+    const yielding = await p.evaluate(async ([button, caught]) => {
+      const frame = () => new Promise(requestAnimationFrame), sheets = () => document.querySelectorAll('.attach-sheet.yielding').length
+      document.querySelector<HTMLElement>('.composer textarea')!.focus()
+      while (!sheets()) await frame()
+      if (caught) {
+        const contact = Reflect.get(window, 'contact') as Touch
+        contact.target.dispatchEvent(new TouchEvent('touchcancel', { touches: [], changedTouches: [contact], bubbles: true }))
+      }
+      await frame()
+      const yielding = sheets()
+      document.querySelector<HTMLElement>(button)!.click()
+      return yielding
+    }, [kind === 'photo' ? 'button.attach' : 'button.emoji-button', caughtReturn] as const)
     if (caughtReturn) await cancelTouch()
-    await frame()
-    const yielding = await p.locator('.attach-sheet.yielding').count()
-    // Reopen instead of raising the keyboard. Run beyond the abandoned handover's deadline.
-    await p.locator(kind === 'photo' ? 'button.attach' : 'button.emoji-button').first().tap()
+    // Beyond the abandoned handover's deadline, and until the drawer rests.
     await p.waitForTimeout(1050)
+    await settled()
     const after = await pickerState()
     save(`interrupt-${theme}-${kind}-${caughtReturn ? 'caught' : 'plain'}-keyboard`, { before, caught, yielding, after })
     if (caught) expect(caught.down).toBeLessThan(before.top!)
@@ -413,8 +426,8 @@ for (const theme of ['vocorum', 'dark']) for (const kind of ['photo', 'emoji'] a
     // The next contact finds the return 140 ms in, however late it comes; and no sooner than it did.
     const spring = await springAt(p, '.attach-sheet', 140)
     await lift()
-    // Recontact partway through the 440 ms return and hold past its deadline,
-    // before a photo's separate long-press preview would be due.
+    // Recontact partway through the 440 ms return and hold past its deadline
+    // (as long as a long press, too: the case after this one).
     await spring()
     await p.waitForTimeout(140)
     const next = await finger(y)
@@ -431,6 +444,30 @@ for (const theme of ['vocorum', 'dark']) for (const kind of ['photo', 'emoji'] a
     expect.soft(Math.abs(first.top - held.down + 38)).toBeLessThanOrEqual(1)
     expect.soft(Math.abs(reversed.top - held.down - 22)).toBeLessThanOrEqual(1)
     expect(after.top).toBe(rest.top)
+  })
+
+  check(`${kind} stopped on its way back and held as long as a hold: nothing opens, and it follows: ${theme}`, async () => {
+    await open(kind, theme, false, true)
+    const rest = await capture(), y = Math.round(rest.top + 118)
+    const move = await finger(y)
+    await move(-134)
+    tip.rest(130) // let go at rest
+    // The next contact finds the return 140 ms in, however late it comes; and no sooner than it did.
+    const spring = await springAt(p, '.attach-sheet', 140)
+    await lift()
+    await spring()
+    const next = await finger(y)
+    await p.waitForTimeout(700)
+    const opened = await p.locator('.lightbox, .sheet-layer').count(), held = await capture(), first = await next(-38)
+    tip.rest(130) // let go at rest
+    await lift()
+    await settled()
+    const after = await capture()
+    save(`${theme}-${kind}-long`, { rest, held, opened, first, after })
+    expect(rest.top - held.down).toBeGreaterThan(SLOP)
+    expect.soft(opened, 'what a hold on it opens').toBe(0)
+    expect.soft(Math.abs(first.top - held.down + 38)).toBeLessThanOrEqual(1)
+    expect(after).toMatchObject({ top: rest.top, selected: 0 })
   })
 
   check(`${kind} recontact during full return: ${theme}`, async () => {
@@ -468,7 +505,11 @@ for (const theme of ['vocorum', 'dark']) for (const kind of ['photo', 'emoji'] a
     await frame()
     const move = await finger(Math.round(rest.top + 250))
     await move(48)
-    const crossed = await move(174), reversed = await move(46)
+    const crossed = await move(174)
+    // It rests there until the browser's own scrolling has heard whose the finger is now: only then a list that still scrolls
+    // by itself runs on as well when the finger turns back.
+    await p.screenshot({ clip: { x: 0, y: 0, width: 8, height: 8 } })
+    const reversed = await move(46)
     tip.rest(130) // let go at rest
     await lift()
     await settled()

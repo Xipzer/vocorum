@@ -7,6 +7,8 @@ import path from 'node:path'
 import { build } from 'esbuild'
 import { chromium, type Browser, type Page } from 'playwright-core'
 import { afterAll, afterEach, beforeAll, expect, test } from 'vitest'
+import { springAt } from './touch-kit.ts'
+import { SLOP } from '../web/src/gesture.ts'
 
 const cache = path.join(os.homedir(), '.cache/ms-playwright')
 const executablePath = process.env['PLAYWRIGHT_CHROMIUM'] ?? (fs.existsSync(cache) && fs.readdirSync(cache).sort().reverse()
@@ -78,7 +80,22 @@ async function settled() {
   await frame()
 }
 type Panel = 'inbox' | 'agents'
-async function launch(theme: string, kind: Panel, reduced: boolean) {
+/** The panel's next way, in or out, stands still `part` of the way through (0 to 1), from before its first frame until goOn():
+ *  by a command of its own a busy computer came to it only once it was over. */
+const holdWay = (part: number) => p.evaluate((part) => {
+  Reflect.deleteProperty(window, 'goOn')
+  new MutationObserver((_, seen) => {
+    const way = document.querySelector('.side-panel')?.getAnimations().find((a) => (a.effect as KeyframeEffect).getKeyframes().some((f) => 'transform' in f))
+    if (!way) return
+    seen.disconnect()
+    way.pause()
+    way.currentTime = Number(way.effect!.getTiming().duration) * part
+    Reflect.set(window, 'goOn', () => way.finish())
+  }).observe(document.body, { childList: true, subtree: true, attributes: true })
+}, part)
+const wayHeld = () => p.waitForFunction(() => Reflect.has(window, 'goOn'))
+const goOn = () => p.evaluate(() => (Reflect.get(window, 'goOn') as () => void)())
+async function launch(theme: string, kind: Panel, reduced: boolean, held = 0) {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true,
     serviceWorkers: 'block', reducedMotion: reduced ? 'reduce' : 'no-preference' })
   errors = []
@@ -97,8 +114,10 @@ async function launch(theme: string, kind: Panel, reduced: boolean) {
   await p.goto(kind === 'agents' ? url + '#agents' : url)
   await p.addStyleTag({ url: '/row.css' })
   await p.addScriptTag({ url: '/row.js' })
+  if (held) await holdWay(held)
   await p.locator(`.${kind}-button`).tap()
   await p.locator(kind === 'inbox' ? '.notif-open' : '.agents-panel .ov-main').first().waitFor({ state: 'attached' })
+  if (held) await wayHeld()
 }
 async function open(theme: string, menu: 'Notifications' | 'Mention') {
   await launch(theme, 'inbox', theme !== 'dark')
@@ -122,12 +141,21 @@ async function finger(selector: string) {
   const { x, y, top } = await item.evaluate(el => {
     const r = el.getBoundingClientRect(), x = Math.round(r.left + r.width / 2), y = Math.round(r.top + r.height / 2)
     if (!el.contains(document.elementFromPoint(x, y))) throw Error('Target is covered')
+    // The target itself hears of its touch also once it has left the page.
+    el.addEventListener('touchstart', () => { delete document.body.dataset.heard }, { capture: true, passive: true })
+    el.addEventListener('touchmove', (e) => {
+      const { clientX, clientY } = (e as TouchEvent).touches[0]!
+      document.body.dataset.heard = `${Math.round(clientX)} ${Math.round(clientY)}`
+    }, { capture: true, passive: true })
     return { x, y, top: r.top }
   })
   const client = await p.context().newCDPSession(p)
   const start = () => client.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] })
   const move = async (dy: number, dx = 0) => {
-    await client.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x + dx, y: y + dy }] })
+    const at = { x: x + dx, y: y + dy }
+    await client.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [at] })
+    // While a list scrolls by itself Chromium hands a move on only every 200 ms.
+    await p.waitForFunction((at) => document.body.dataset.heard === at, `${at.x} ${at.y}`)
     await frame()
     return p.evaluate(({ selector, top }) => {
       const shift = (q: string) => {
@@ -151,14 +179,25 @@ const save = (name: string, data: unknown) => {
   if (proof) fs.writeFileSync(path.join(proof, name + '.json'), JSON.stringify(data, null, 2) + '\n')
 }
 
-// Where the panel is at contact, before its own capture handler: by the clock, as he sees it, and where it would be a frame on.
-async function panelTouch() {
+/** Longer than the hold of a row takes (gesture.ts HOLD_MS), and than any way back here. */
+const HELD = 700
+
+/** How far down the panel still is so many ms into its way back, let go of 134 px down. */
+const BACK: Record<number, number> = { 50: 46, 150: 3 }
+
+// Where the panel is at contact, before its own capture handler: by the clock, as he sees it, and where it would be a frame after
+// the page is through with that. `rows`: the finger comes down where a row lies, at rest as well as where the panel is stopped.
+async function panelTouch(rows = false) {
   const client = await p.context().newCDPSession(p)
   await p.evaluate(() => {
     const panel = document.querySelector('.side-panel')!
     document.addEventListener('touchstart', () => {
       const now = performance.now(), topAt = Reflect.get(window, 'topAt') as (el: Element, at: number) => number
-      document.body.dataset.down = `${topAt(panel, now)} ${topAt(panel, now + 17)}`
+      const on = [0, 17, 50, 100, 200, 400].map((ms) => [ms, topAt(panel, now + ms)] as const)
+      const tell = (ms: number) => { document.body.dataset.down = `${on[0]![1]} ${(on.find(([at]) => at >= ms) ?? on.at(-1)!)[1]}` }
+      tell(17)
+      // (A squeezed processor let more than that frame go by until the panel had heard of it.)
+      window.addEventListener('touchstart', () => tell(performance.now() - now + 17), { once: true, passive: true })
     }, { capture: true, passive: true })
     document.addEventListener('touchmove', e => {
       document.body.dataset.moved = String(Math.round(e.touches[0]!.clientY))
@@ -172,13 +211,19 @@ async function panelTouch() {
   let point: { x: number; y: number }
   // `gone`: a panel on its way out has let go of touches too: the point over its body is
   // no longer its own. What is still drawn of it holds the finger, and the page hears nothing of it.
-  const down = async (same = false, gone = false) => {
-    if (!same) point = await p.locator('.side-panel .panel-body').first().evaluate((el, gone) => {
-      const r = el.getBoundingClientRect(), x = Math.round((r.left + innerWidth) / 2), y = Math.round(r.top + 226)
+  const aim = async (gone = false) => {
+    point = await p.locator('.side-panel .panel-body').first().evaluate((el, [gone, offs]) => {
+      const r = el.getBoundingClientRect(), x = Math.round((r.left + innerWidth) / 2)
+      let y = Math.round(r.top + 226)
       if (el.contains(document.elementFromPoint(x, y)) === gone) throw Error(gone ? 'A panel on its way out took the touch' : 'Panel body covered')
+      while (!offs.every((off) => document.elementFromPoint(x, y - off)?.closest('.notif-open, .hold-row-content'))) if (++y > r.top + 426) throw Error('No such place')
       return { x, y }
-    }, gone)
-    await client.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] })
+    }, [gone, rows ? [0, ...Object.values(BACK)] : []] as const)
+  }
+  const touch = () => client.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] })
+  const down = async (same = false, gone = false) => {
+    if (!same) await aim(gone)
+    await touch()
   }
   const dispatch = (dy: number) => client.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: point.x, y: point.y + dy }] })
   const move = async (dy: number) => {
@@ -188,18 +233,25 @@ async function panelTouch() {
     await frame()
     return read()
   }
+  /** Comes down and goes on in one breath: between two commands of a busy computer half a second went by, which is the hold of the row
+   *  under it. */
+  const pull = async (dy: number) => {
+    await aim()
+    return (await Promise.all([touch(), move(dy)]))[1]
+  }
   const lift = (cancel = false) => client.send('Input.dispatchTouchEvent', { type: cancel ? 'touchCancel' : 'touchEnd', touchPoints: [] })
-  return { read, down, move, lift, dispatch }
+  return { read, down, move, pull, lift, dispatch }
 }
 
 for (const kind of ['inbox', 'agents'] as const) for (const theme of ['vocorum', 'dark']) {
   check(`panel contact is retired on resize: ${kind}, ${theme}`, async () => {
     await launch(theme, kind, false)
     await settled()
-    const { read, down, move, lift, dispatch } = await panelTouch()
-    await down()
-    await move(135)
+    const { read, down, pull, lift, dispatch } = await panelTouch()
+    await pull(135)
+    const back = await springAt(p, '.side-panel', 50)
     await lift(true)
+    await back()
     await down(true)
     await settled()
     const held = await read()
@@ -222,22 +274,26 @@ for (const kind of ['inbox', 'agents'] as const) for (const theme of ['vocorum',
   for (const cancel of [false, true]) check(`panel contact during ${kind} ${cancel ? 'cancel' : 'return'}: ${theme}`, async () => {
     await launch(theme, kind, false)
     await settled()
-    const { read, down, move, lift } = await panelTouch()
-    const rest = await read()
-    await down()
-    const pulled = await move(134)
+    const { read, down, move, pull, lift } = await panelTouch()
+    const rest = await read(), pulled = await pull(134)
     if (!cancel) await p.waitForTimeout(130)
+    // The next finger finds the way back 50 ms in, however late a busy computer sends it.
+    const back = await springAt(p, '.side-panel', 50)
     await lift(cancel)
+    await back()
     await down(true)
-    await settled() // Keep this finger still beyond the original return's finish.
+    // Still beyond the original return's finish, and beyond the hold of the row under it: that is not what he holds.
+    await p.waitForTimeout(HELD)
+    const menus = await p.locator('.sheet').count()
     const held = await read(), caught = Math.round(held.top! - rest.top!)
     const first = await move(38), reversed = await move(-caught - 32)
     await lift()
     await settled()
     const after = await read()
-    save(`panel-${theme}-${kind}-${cancel ? 'cancel' : 'return'}`, { rest, pulled, caught, held, first, reversed, after })
+    save(`panel-${theme}-${kind}-${cancel ? 'cancel' : 'return'}`, { rest, pulled, caught, held, menus, first, reversed, after })
     expect(Math.round(pulled.top! - rest.top!)).toBe(134)
-    expect(caught).toBeGreaterThan(0)
+    expect(caught).toBeGreaterThan(SLOP)
+    expect.soft(menus, 'the menu of the row under the finger').toBe(0)
     expect.soft(held.top!).toBeLessThanOrEqual(held.down[0]! + 1)
     expect.soft(held.top!).toBeGreaterThanOrEqual(held.down[1]! - 1)
     expect.soft(Math.abs(first.top! - held.top! - 38)).toBeLessThanOrEqual(1)
@@ -246,38 +302,56 @@ for (const kind of ['inbox', 'agents'] as const) for (const theme of ['vocorum',
     expect(after).toMatchObject({ top: rest.top, scroll: reversed.scroll, closes: 0, jump: undefined })
   })
 
-  check(`panel contact preserves ${kind} entrance and committed close: ${theme}`, async () => {
+  check(`a panel stopped on its way back is let go of as it was: ${kind}, ${theme}`, async () => {
     await launch(theme, kind, false)
-    const pause = (part: number) => p.locator('.side-panel').evaluate((el, part) => {
-      const a = el.getAnimations().find(a => (a.effect as KeyframeEffect).getKeyframes().some(f => 'transform' in f))!
-      a.pause()
-      a.currentTime = Number(a.effect!.getTiming().duration) * part
-      Reflect.set(window, 'motion', a)
-    }, part)
-    const finish = () => p.evaluate(() => {
-      const a = Reflect.get(window, 'motion') as Animation
-      if (a.playState === 'paused') a.finish()
-    })
-    await pause(0.36)
+    await settled()
+    const { read, down, pull, lift } = await panelTouch(true)
+    const rest = await read()
+    /** Pulled, let go of, and `ms` into its way back there is the next finger. */
+    const stopped = async (ms: keyof typeof BACK, next: () => Promise<unknown>) => {
+      await pull(134)
+      const back = await springAt(p, '.side-panel', ms)
+      await lift(true)
+      await back()
+      await next()
+      const { down: [seen] } = await read()
+      expect(Math.round(seen! - rest.top!)).toBe(BACK[ms])
+    }
+    await stopped(50, async () => { await down(true); await p.waitForTimeout(HELD); await lift() })
+    await settled()
+    expect(await read(), 'held for long: nothing under it is pressed').toMatchObject({ top: rest.top, closes: 0, jump: undefined })
+    expect(await p.locator('.sheet').count()).toBe(0)
+    // A quick tap, both its ends sent together: a busy computer made a hold of it between two commands.
+    await stopped(50, () => Promise.all([down(true), lift()]))
+    await p.waitForFunction(() => !!document.body.dataset.jump)
+    await settled()
+    // As good as back it is at rest to him: a hold there is the row's.
+    await stopped(150, () => down(true))
+    await p.locator('.sheet').waitFor()
+    await lift()
+  })
+
+  check(`panel contact preserves ${kind} entrance and committed close: ${theme}`, async () => {
+    await launch(theme, kind, false, 0.36)
     await frame()
-    const { read, down, dispatch, move, lift } = await panelTouch()
+    const { read, down, dispatch, pull, lift } = await panelTouch()
     const entering = await read()
     await down()
-    await finish()
+    await goOn()
     await frame()
     const opened = await read()
     await lift(true)
     await settled()
     const rest = await read()
-    await down()
-    await move(250)
+    await pull(250)
+    await holdWay(0.02)
     await lift()
-    await pause(0.02)
+    await wayHeld()
     await frame()
     await down(false, true)
     await dispatch(42)
     await lift(true)
-    await finish()
+    await goOn()
     await settled()
     const after = await read()
     save(`panel-${theme}-${kind}-ends`, { entering, opened, rest, after })
@@ -290,21 +364,17 @@ for (const kind of ['inbox', 'agents'] as const) for (const theme of ['vocorum',
   check(`panel contact keeps native scrolling and reduced motion in ${kind}: ${theme}`, async () => {
     await launch(theme, kind, true)
     await settled()
-    const { read, down, move, lift } = await panelTouch()
-    const rest = await read()
-    await down()
-    const scrolled = await move(-90)
+    const { read, move, pull, lift } = await panelTouch()
+    const rest = await read(), scrolled = await pull(-90)
     await lift(true)
     await settled()
     await p.locator('.side-panel .panel-body').first().evaluate(el => { el.scrollTop = 96 })
-    await down()
-    await move(64)
+    await pull(64)
     const crossed = await move(192)
     await lift(true)
     await frame()
     const back = await read()
-    await down()
-    await move(248)
+    await pull(248)
     await lift()
     await frame()
     const after = await read()
@@ -398,12 +468,12 @@ for (const theme of ['vocorum', 'dark']) {
     expect(after).toEqual({ url, inbox: true, sheet: false, layers: 1, click: false, jump: null })
     await p.evaluate('window.unregister = window.decline()')
     const row = await finger('.notif-open')
-    await row.start()
-    expect((await row.move(48)).outer).toBe(48)
+    const [, drawn] = await Promise.all([row.start(), row.move(48)])
+    expect(drawn.outer).toBe(48)
     await row.end(true)
     await p.evaluate('window.unregister()')
-    await row.start()
-    expect((await row.move(4, -110)).outer).toBe(0)
+    const [, aside] = await Promise.all([row.start(), row.move(4, -110)])
+    expect(aside.outer).toBe(0)
     await row.end()
     // A sideways stroke reveals nothing on a notification and opens nothing; the next tap opens it.
     expect((await state()).jump).toBe(null)

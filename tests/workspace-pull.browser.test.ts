@@ -191,6 +191,48 @@ for (const theme of ['vocorum', 'dark']) for (const cancel of [false, true]) {
   }, 30_000)
 }
 
+// On to another of its heights it was not caught: it went on under the finger, and at the first move leapt back to where that
+// had come down.
+test.skipIf(!run)('Workspace touched on its way to its next height stops there, follows the finger, and goes where that draws it', async () => {
+  const p = await f.page('phone', {}, { ios: true }), hand = await finger(p, { x: 142 })
+  try {
+    const t = await f.demo.kimaki.threads.create({ name: 'Shore notes' })
+    const post = await t.send({ files: [new AttachmentBuilder(Buffer.from('# Shore\n\n' + 'Track\n\n'.repeat(90)), { name: 'shore.md' })] })
+    await f.go(p, `#/c/${t.id}`)
+    await p.locator(`#m-${post.id}`).locator('button.text-file-name').press('Enter')
+    await p.locator('.wsp-sheet .look-doc h1').waitFor()
+    await p.emulateMedia({ reducedMotion: 'no-preference' })
+    await arrived(p)
+    const at = () => p.locator('.wsp-sheet').evaluate((el) => ({ top: el.getBoundingClientRect().top, mode: el.getAttribute('data-mode') }))
+    /** Drawn by its handle to `to` and let go of there; stopped a moment later, held still, drawn `on` and let go of. */
+    const stopped = async (to: number, on: number) => {
+      const from = (await at()).top + 24
+      await hand.down(from)
+      for (let i = 1; i <= 4; i++) await hand.move(from + ((to - from) * i) / 4)
+      hand.rest(130) // let go at rest
+      const spring = await springAt(p, '.wsp-sheet', 50)
+      await hand.up()
+      await spring()
+      const seen = (await at()).top
+      await hand.down(seen + 24)
+      await p.waitForTimeout(300)
+      const still = (await at()).top - seen
+      await hand.move(seen + 24 + on)
+      await frames(p)
+      const follows = (await at()).top - seen
+      hand.rest(130)
+      await hand.up()
+      await frames(p)
+      await settle(p, '.wsp-sheet')
+      return `slid ${Math.round(still)}, followed ${Math.round(follows)}, then ${(await at()).mode}`
+    }
+    // (The handle measures from its first deliberate move: a quarter of each stroke is not counted.)
+    expect((await at()).mode).toBe('peek')
+    expect(await stopped(180, -30), 'on its way up, and pushed on').toBe('slid 0, followed -30, then tall')
+    expect(await stopped(470, 30), 'on its way down, and drawn on').toBe('slid 0, followed 30, then peek')
+  } finally { await p.context().close() }
+}, 40_000)
+
 for (const theme of ['vocorum', 'dark']) for (const action of ['resize', 'file', 'expand'] as const) {
   test.skipIf(!run)(`Workspace: ${action} supersedes the old contact, ${theme}`, async () => {
     const p = await f.page('phone', { theme }, { ios: true })

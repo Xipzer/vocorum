@@ -360,16 +360,23 @@ function SheetCard({ spec, onClose, picker, onLeaving, onAgain, onStep, fills }:
       out: () => wayOut(el).ms,
       dim: () => layer.current && { el: layer.current, part: '::before' },
       layer: () => layer.current,
-      // A sheet with a half height also says how far it was drawn (--sheet-dy), for what it keeps at the foot of the screen.
+      // A sheet with a half height also says how far it was drawn (--sheet-dy) and on what clock it goes on once let go, for
+      // what it keeps at the foot of the screen.
       along(away, clock) {
         modal.draw(away && Math.max(0, away), clock)
         el.toggleAttribute('data-dragging', away !== null)
-        if (resting) passDown(el, '--sheet-dy', `${(away ?? 0) * shows()}px`)
+        if (!resting) return
+        passDown(el, '--sheet-dy', `${(away ?? 0) * shows()}px`)
+        passDown(el, '--sheet-clock', clock ? `${clock.ms}ms ${clock.ease}` : null)
+        // Styled before the next frame (and after React has written the other height), so that it sets off with the sheet:
+        // left to that frame, WebKit starts it one later.
+        if (clock) queueMicrotask(() => void el.offsetHeight)
       },
-      rests(dy, speed) {
-        const up = atHalf && (dy < -60 || speed < -0.55)
+      rested: () => passDown(el, '--sheet-clock', null),
+      rests(dy, speed, own) {
+        const up = atHalf && (own < -60 || speed < -0.55)
         // One that fits whole has no half to go back to: a pull puts it away.
-        if (up || (resting && !atHalf && dy > 0 && dy < 260 && speed > -0.55 && speed < 1 && room.current > 0)) {
+        if (up || (resting && !atHalf && own > 0 && own < 260 && speed > -0.55 && speed < 1 && room.current > 0)) {
           to = up ? 'full' : 'half'
           // A light tap as it settles at its other height (a detent), as iOS's sheets.
           haptic('light')
@@ -378,7 +385,7 @@ function SheetCard({ spec, onClose, picker, onLeaving, onAgain, onStep, fills }:
             if (picker) el.querySelector('.choice-options')?.scrollTo({ top: 0 })
           }
           setHalf(!up)
-        } else if (dy >= 0) return
+        } else if (dy >= 0 || (own > 0 && speed > 0.5)) return // (Caught above half on its way down and thrown on, it goes.)
         return motionAt(el, '--sheet-move', '--sheet-ease')
       },
       goes(clock) {
@@ -409,7 +416,10 @@ function SheetCard({ spec, onClose, picker, onLeaving, onAgain, onStep, fills }:
     if (!atHalf || !el || !shown) return
     const measure = () => {
       room.current = Math.max(0, el.offsetHeight - Math.round(window.innerHeight * shown))
-      if (!room.current) return setHalf(false)
+      if (!room.current) {
+        el.style.removeProperty('--half-down')
+        return setHalf(false)
+      }
       if (el.style.getPropertyValue('--half-down') === `${room.current}px`) return
       // Where it stands is set at once: only a move between its two heights is slid.
       settleAtOnce(el, () => el.style.setProperty('--half-down', `${room.current}px`))

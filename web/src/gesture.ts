@@ -4,6 +4,7 @@
 // at once, and the touch that opened a sheet went on scrolling and swiping the page under it.
 // Here the first to take the touch has it until every finger is up:
 //   a move ends a waiting long press (wait) and lets no selection start;
+//   a finger that stops something on its way (grasp) has that from then on, also while it lies still;
 //   a long press (take) or a layer that opens under a still finger (seize) ends the touch for
 //   everything else: no handler hears another move of it, and the page does not scroll;
 //   a selection, where text can be selected, keeps the finger for itself.
@@ -16,7 +17,6 @@
 
 import { fingerSpeed } from './finger-speed.ts'
 import { haptic, prepareHaptic } from './haptics.ts'
-import { asSeen } from './motion.ts'
 import { listen } from './perf.ts'
 
 export type Gesture = 'move' | 'press' | 'layer' | 'select'
@@ -26,8 +26,9 @@ export const SLOP = 10
 /** How long a finger rests before it is a long press. */
 export const HOLD_MS = 500
 
-let down: { x: number; y: number } | null = null
+let down: { x: number; y: number; t: number } | null = null
 let won: Gesture | null = null
+let grasped = false
 const waiting = new Set<() => void>()
 let slideFrom: Element | undefined
 let unblockMove: (() => void) | undefined
@@ -64,6 +65,16 @@ function take(): boolean {
  *  press that opened the layer has the touch already, and a move in progress ends as a move. */
 export function seize() {
   if (down && !won) win('layer')
+}
+
+/** A finger came down on something on its way and stopped it there, `off` px from its place: a sheet, a drawer or a panel
+ *  going back or on to another height. The touch is its move's from now on. It was nobody's while the finger lay still, so
+ *  half a second later the hold of the row under it opened that row's menu, and what he held followed him no more. Less than
+ *  the slop off, it is at rest to him, and a hold there is the row's. */
+export function grasp(off: number) {
+  if (!down || won || !(Math.abs(off) > SLOP)) return
+  win('move')
+  grasped = true
 }
 
 /** A long press, for every surface: `fire` runs once a finger has rested for the hold's time and
@@ -170,10 +181,14 @@ function clearTouch() {
   unblockMove = undefined
   down = null
   won = null
+  grasped = false
   delete document.documentElement.dataset['moving']
 }
 function lift(e: TouchEvent) {
-  if (!e.touches.length) clearTouch()
+  if (e.touches.length) return
+  // Let go of as soon as a tap, what he had stopped is tapped; after a hold's time the lift presses nothing.
+  if (grasped && e.timeStamp - down!.t >= HOLD_MS) swallowRelease()
+  clearTouch()
 }
 
 /** The finger's lift from here on presses nothing: what a hold opened, or a drag brought, may now be
@@ -375,10 +390,9 @@ export function completesSwipe(cancelled: boolean, velocity: number, past: boole
 // as the list starts scrolling, so follow the original touch all the way to its lift.
 export function drawerPull(host: HTMLElement, begin: (target: Element) => {
   rise?: number
-  /** Only a return to rest, never an entrance or a committed dismissal. */
-  returning?: Animation
-  /** A resizing sheet moves its edge instead of translating the whole panel. */
-  returnOffset?: number
+  /** While it goes back to rest or on to another of its heights, never as it comes in or goes for good: stops it where he sees
+   *  it, and says how far off its place that is, px (above it: less than 0). */
+  stops?: () => number
   /** A resize handle starts measuring at the first deliberate move. */
   resizeHandle?: boolean
   move: (dy: number, event: TouchEvent, first: boolean) => void
@@ -406,11 +420,10 @@ export function drawerPull(host: HTMLElement, begin: (target: Element) => {
         if (el === host) break
       }
     }
-    // Catch the painted position on contact. The previous animation can otherwise
-    // mask the next inline transform until it finishes, or jump straight to zero.
-    const caught = pull.returning && !offset ? pull.returnOffset ?? Math.max(0, asSeen(host, (style) => new DOMMatrix(style.transform).m42)) : 0
+    // Caught on contact: left to go on, what moves it would mask the finger's own moves until it is over.
+    const caught = offset ? 0 : pull.stops?.() ?? 0
     if (caught) {
-      pull.returning?.cancel()
+      grasp(caught)
       pull.move(caught, e, false)
     }
     let y = first.clientY, t = e.timeStamp, dy = caught, travel = 0, vertical = false, owned = false, moves = 0
@@ -510,7 +523,7 @@ if (typeof window !== 'undefined') {
     const t = e.touches[0]!
     if (e.touches.length === 1) {
       if (down) clearTouch()
-      down = { x: t.clientX, y: t.clientY }
+      down = { x: t.clientX, y: t.clientY, t: e.timeStamp }
       won = null
       delete document.documentElement.dataset['moving']
       return
@@ -518,7 +531,7 @@ if (typeof window !== 'undefined') {
     // More than one finger is a pinch, never a press. Fingers that land together come as one
     // touchstart (WebKit): no first finger was seen alone, and with nobody known to be down a
     // long press under one of them took the touch in the middle of the pinch.
-    down ??= { x: t.clientX, y: t.clientY }
+    down ??= { x: t.clientX, y: t.clientY, t: e.timeStamp }
     if (!won) win('move')
   }, { capture: true, passive: true })
   window.addEventListener('pointerdown', (e) => {

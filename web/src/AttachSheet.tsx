@@ -12,7 +12,7 @@
 
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { fingerSpeed } from './finger-speed.ts'
-import { followTouch, goes, longPress, swallowRelease } from './gesture.ts'
+import { followTouch, goes, grasp, longPress, swallowRelease } from './gesture.ts'
 import { Icon, Tick, type IconName } from './icons.tsx'
 import { THUMB, type Photo, type PhotoAccess, type PhotoLibrary } from './photos.ts'
 import { KEYBOARD_EVENT, keyboardHeight, keyboardOverlay, keyboardPull, keyboardPulled, keyboardStandIn, keyboardUp, liftFor } from './keyboard.ts'
@@ -544,6 +544,7 @@ export function AttachSheet({
         const d = drag.current!
         d.p = displayed()
         d.caught = true
+        grasp(d.p - at.current)
         el.setAttribute('data-dragging', '')
         show(d.p)
       }

@@ -551,11 +551,14 @@ button.sheet-way-out:focus-visible {
 /* Drag or tap outside to dismiss. Keep an explicit exit for keyboard and VoiceOver. */
 .choice-close { position: absolute; right: 0; top: -10px; min-height: 44px; padding-inline: 8px; background: var(--sheet); color: var(--text); }
 .choice-close:not(:focus-visible) { clip-path: inset(50%); width: 1px; height: 1px; min-height: 0; padding: 0; overflow: hidden; }
-/* The footer of a multiple selection stays within reach at either height. */
+/* The footer of a multiple selection stays within reach, at the foot of the screen: at either height, under a finger, and on
+   the way between them, where it goes back by as much as the sheet goes, on the sheet's own clock (--sheet-clock). */
 .sheet-layer.phone .choice-sheet > .choice-foot {
   --sheet-dy: inherit;
+  --sheet-clock: inherit;
   background: var(--sheet);
-  transition: translate var(--sheet-move) var(--sheet-ease);
+  translate: 0 calc(-1 * clamp(0px, var(--sheet-dy, 0px), var(--half-down, 0px)));
+  transition: translate var(--sheet-clock, var(--sheet-move) var(--sheet-ease));
 }
 .sheet-layer.phone .choice-sheet.half > .choice-foot {
   translate: 0 calc(-1 * clamp(0px, var(--half-down, 0px) + var(--sheet-dy, 0px), var(--half-down, 0px)));

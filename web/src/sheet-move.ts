@@ -19,13 +19,16 @@ const RETURN = 'sheet-return', GO = 'sheet-go'
 /** What is dark behind a card: an element, or a part of one that only the stylesheet draws. */
 export type Dim = { el: Element; part?: '::before' }
 
-/** Ends its own way in, at the finger: how far it was still down. */
-function entering(el: HTMLElement): number {
-  const way = el.getAnimations().filter((a) => a.id !== RETURN && a.effect instanceof KeyframeEffect && a.effect.getKeyframes().some((k) => 'transform' in k))
+/** Ends what moves `el` itself up or down, all of it (its way in or back, and the stylesheet's step between its two heights), and
+ *  says how far off its place he saw it at that moment, px (above it: less than 0). A page drawn on its way in from the side goes
+ *  on to that side's place meanwhile (pageDrawn, nav-slide.ts). */
+function stopped(el: HTMLElement): number {
+  const step = (a: Animation) => 'transitionProperty' in a && a.transitionProperty === 'translate'
+  const way = el.getAnimations().filter((a) => step(a) || (a.effect instanceof KeyframeEffect && a.effect.getKeyframes().some((k) => 'transform' in k)))
   if (!way.length) return 0
-  const at = asSeen(el, (style) => new DOMMatrix(style.transform).m42)
+  const top = () => el.getBoundingClientRect().top, seen = asSeen(el, top)
   for (const a of way) a.cancel()
-  return Math.max(0, at)
+  return seen - top()
 }
 
 export type Card = {
@@ -47,8 +50,9 @@ export type Card = {
   layer?: () => HTMLElement | null
   /** What else moves with it: `away`, how much of its way it is off (0 to 1; under 0, drawn up); null: let go, back on `clock`. */
   along?: (away: number | null, clock?: Clock) => void
-  /** Let go here, it comes to rest at another of its heights: told, it is laid out there, on the clock it gives back. */
-  rests?: (dy: number, velocity: number) => Clock | undefined
+  /** Let go here, it comes to rest at another of its heights: told, it is laid out there, on the clock it gives back. `own`: how
+   *  far the finger itself drew it, without what was still to go as it was caught. */
+  rests?: (dy: number, velocity: number, own: number) => Clock | undefined
   /** Let go, and going. */
   goes?: (clock: Clock) => void
   /** At rest again, and the finger has let go. */
@@ -64,7 +68,7 @@ export type Card = {
 /** The card itself, for whatever draws it: a finger (pullsAway), or a pen or a mouse (Sheet.tsx). */
 export function cardMove(el: HTMLElement, card: Card) {
   const root = document.documentElement
-  let going = false, shade: Animation | undefined, from = 0, free = () => {}
+  let going = false, shade: Animation | undefined, from = 0, held = 0, free = () => {}
   const height = () => card.shows?.() || el.offsetHeight || 1
   const fade = (from: number, to: number, timing: KeyframeAnimationOptions) => {
     const dim = card.dim?.()
@@ -73,11 +77,11 @@ export function cardMove(el: HTMLElement, card: Card) {
   const by = {
     may: (at: Element) => !going && card.may(at),
     rise: (at: Element) => card.rise?.(at) ?? 0,
-    returning: () => el.getAnimations().find((a) => a.id === RETURN),
+    stops: () => (el.getAnimations().some((a) => a.id === RETURN) ? () => (held = stopped(el)) : undefined),
     move(pulled: number, first: boolean, event?: Event) {
       if (first) {
         card.takes?.(event)
-        from = entering(el)
+        from = stopped(el)
       }
       // What stands over it and is no part of it goes meanwhile (the connection's pill).
       root.dataset['pulled'] = ''
@@ -88,8 +92,8 @@ export function cardMove(el: HTMLElement, card: Card) {
       card.along?.(away)
     },
     end(pulled: number, velocity: number, cancelled: boolean, last?: { v: number; gap: number; moves: number }) {
-      const dy = from + pulled
-      from = 0
+      const dy = from + pulled, own = pulled - held
+      from = held = 0
       el.style.transform = ''
       shade?.cancel()
       shade = undefined
@@ -99,8 +103,8 @@ export function cardMove(el: HTMLElement, card: Card) {
         return card.along?.(null)
       }
       const h = height(), away = Math.max(0, Math.min(1, dy / h))
-      const rests = cancelled ? undefined : card.rests?.(dy, velocity)
-      going = !rests && completesSwipe(cancelled, velocity, dy > Math.max(h * (card.past ?? 1 / 4), Math.min(SURE, h / 2)), pulled > (card.flick ?? 0))
+      const rests = cancelled ? undefined : card.rests?.(dy, velocity, own)
+      going = !rests && completesSwipe(cancelled, velocity, own > 0 && dy > Math.max(h * (card.past ?? 1 / 4), Math.min(SURE, h / 2)), own > (card.flick ?? 0))
       const clock = rests ?? { ms: motion() === 'auto' ? 0 : going ? Math.max(SHORTEST, (card.out?.() ?? OUT) * (1 - away)) : BACK, ease: EASE }
       const timing = { duration: clock.ms, easing: clock.ease, fill: 'forwards' as const }
       const run = el.animate([{ transform: `translateY(${dy}px)` }, { transform: `translateY(${going ? h : 0}px)` }], timing)
@@ -134,7 +138,7 @@ export function pullsAway(el: HTMLElement, card: Card | ReturnType<typeof cardMo
   const by = 'end' in card ? card : cardMove(el, card)
   return drawerPull(el, (at) => by.may(at) ? {
     rise: by.rise(at),
-    returning: by.returning(),
+    stops: by.stops(),
     move: (dy, event, first) => by.move(dy, first, event),
     end: by.end,
   } : null)

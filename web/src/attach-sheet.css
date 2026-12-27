@@ -151,7 +151,7 @@ html[data-kb]:not([data-kb-overlay]) .attach-sheet {
 }
 /* The stroke crossed the top of a native scroll. Only the drawer now applies its remaining
    travel (including a reversal); don't let the same finger scroll the grid a second time. */
-.attach-sheet[data-dragging] .attach-photos {
+.attach-sheet[data-dragging] :is(.attach-photos, .emoji-scroll) {
   overflow-y: hidden;
 }
 .attach-grid {

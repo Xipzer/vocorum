@@ -255,12 +255,14 @@
    is always its full height, laid out once, and at its half stands --half-down lower, so the grid
    is not laid out again at each frame as it was when its height changed. The categories are moved
    back up by as much, so they stay at the foot of the screen, under a finger too (--sheet-dy, how
-   far a finger has moved the sheet). */
+   far a finger has moved the sheet) and as it lets go (--sheet-clock, the clock the sheet goes on). */
 /* --sheet-dy changes at every move of a finger: it is not inherited, so the emoji are not styled
    again each time; the categories take it by name. */
 @property --sheet-dy { syntax: '<length>'; inherits: false; initial-value: 0px; }
+@property --sheet-clock { syntax: '*'; inherits: false; }
 .sheet-layer.phone .emoji-picker :is(.emoji-body, .emoji-rail) {
   --sheet-dy: inherit;
+  --sheet-clock: inherit;
 }
 .sheet-layer.phone .sheet.emoji-picker {
   left: 0;
@@ -312,7 +314,8 @@
   /* Over the grid's end where the sheet stands lower: the sheet's own ground. */
   background: var(--float-bg, var(--bg-4));
   z-index: 1;
-  transition: translate var(--sheet-move) var(--sheet-ease);
+  translate: 0 calc(-1 * clamp(0px, var(--sheet-dy, 0px), var(--half-down, 0px)));
+  transition: translate var(--sheet-clock, var(--sheet-move) var(--sheet-ease));
 }
 .sheet-layer.phone .emoji-picker.half .emoji-rail {
   translate: 0 calc(-1 * clamp(0px, var(--half-down, 0px) + var(--sheet-dy, 0px), var(--half-down, 0px)));
