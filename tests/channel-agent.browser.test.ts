@@ -323,6 +323,8 @@ test.skipIf(!behaviour)('the projects folder of a computer is changed in Setup a
     await f.go(p, `#/c/${f.demo.website.id}`)
     await p.locator('.user-panel').getByRole('button', { name: /settings/i }).last().click()
     await p.locator('.settings-layer').getByRole('button', { name: 'Setup and health' }).click()
+    // What is fine is one line, until he wants it.
+    await p.locator('.settings-layer').getByRole('button', { name: / fine/ }).click()
     const row = p.locator('[data-check="projects maple"]')
     await row.getByRole('button', { name: 'Change folder' }).click()
     const d = p.getByRole('dialog', { name: 'Projects folder' })
