@@ -12,5 +12,8 @@
   transition-duration: var(--panel-in);
   transition-timing-function: var(--ease-out);
 }
+/* Open and at rest it is a plain block. As a grid WebKit left it as high as it was when a narrower window gave the words in it
+   one line more, and the last was cut. */
+.fold-box[data-rest] { display: block; }
 .fold-clip { min-height: 0; min-width: 0; overflow: hidden; }
 .fold-box[data-still] { transition: none; }

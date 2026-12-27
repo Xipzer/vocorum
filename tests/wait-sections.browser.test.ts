@@ -77,6 +77,21 @@ const air = (p: Page) => p.evaluate(() => {
   })
 })
 
+test.skipIf(!ready)('a phone: what is open makes room for words that take one line more in a narrower window', async () => {
+  await has(['queue'])
+  const p = await at('phone', true)
+  try {
+    await opened(p, true, 1)
+    const words = p.locator('.queue-auto-sub'), high = () => words.evaluate((el) => el.clientHeight), was = await high()
+    /** How far the last of it is from the end of its fold, and the fold from the end of its part. */
+    const ends = () => words.evaluate((el) => { const b = (at: string) => el.closest(at)!.getBoundingClientRect().bottom; return [Math.round(b('.fold-box') - b('.queue-auto')), Math.round(b('.wait-section') - b('.fold-box'))] })
+    const before = await ends()
+    await p.setViewportSize({ width: 320, height: 844 })
+    await expect.poll(high).toBeGreaterThan(was)
+    await expect.poll(ends, { timeout: 3000 }).toEqual(before)
+  } finally { await p.context().close() }
+}, 60_000)
+
 for (const [size, touch] of SIZES) test.skipIf(!ready)(`${size}: the same air over and under each heading, whatever stands beside it, folded and open`, async () => {
   await has(PARTS)
   const p = await at(size, touch)
@@ -279,6 +294,28 @@ for (const [size, touch] of SIZES) test.skipIf(!ready)(`${size}: a part opens an
     }
   } finally { await p.context().close() }
 })
+
+test.skipIf(!ready)('a part turned round on its way goes on from where it is', async () => {
+  await has(PARTS, { queue: 2, shells: 4 })
+  const p = await at('phone', true, true)
+  try {
+    await opened(p, true, 4)
+    await press(p, true, /^Background Shells/)
+    const box = p.locator('.waiting-shells .fold-box').first(), whole = () => box.evaluate((el) => el.hasAttribute('data-rest') ? el.clientHeight : 0)
+    await expect.poll(whole).toBeGreaterThan(100)
+    const high = await whole()
+    // Slower, so that it is on its way as it is pressed again, however busy the computer is.
+    await p.addStyleTag({ content: ':root { --panel-in: 1500ms !important; --panel-out: 1500ms !important }' })
+    await press(p, true, /^Background Shells/)
+    await expect.poll(() => box.evaluate((el) => el.clientHeight)).toBeLessThan(high - 10)
+    await p.evaluate(() => { const w = window as any, el = document.querySelector('.waiting-shells .fold-box')!; w.seen = []; const look = () => { w.seen.push(el.getBoundingClientRect().height); requestAnimationFrame(look) }; look() })
+    await press(p, true, /^Background Shells/)
+    await expect.poll(whole, { timeout: 5000 }).toBe(high)
+    const seen = await p.evaluate(() => (window as any).seen as number[]), turn = seen.indexOf(Math.min(...seen))
+    // Back up in steps, not whole from one frame to the next.
+    expect(seen.slice(turn).filter((h) => h > seen[turn]! + 2 && h < high - 2).length).toBeGreaterThan(1)
+  } finally { await p.context().close() }
+}, 60_000)
 
 test.skipIf(!ready)('the keyboard walks the headings, and folds and opens them', async () => {
   await has(PARTS)
