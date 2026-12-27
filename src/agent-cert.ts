@@ -112,11 +112,13 @@ export async function needsStart(paths: HubPaths, config: HubConfig, machine: st
 }
 const read = (ca: string) => crypto.createHash('sha256').update(ca).update(fs.readFileSync(ca)).digest('hex').slice(0, 16)
 
-/** One of these works, or asks something: a question he has not answered is lost with its turn, so it counts as work. So
- *  does a subagent that goes on while its agent rests; a shell left running does not, one can go on for weeks. */
+/** One of these works, or its run waits for an answer: that is lost with the run. So does a subagent that goes on while
+ *  its agent rests; a shell left running does not, one can go on for weeks. A question in a chat whose run is over does
+ *  not either: it is still there afterwards. Where the agent does not say what it does, any open question counts. */
 export function atWork(hub: Hub, machines: string[]): boolean {
   const names = machines.map((name) => name.toLowerCase())
-  return hub.sessions.list().some((s) => s.machine && names.includes(s.machine.toLowerCase()) && (s.state === 'busy' || s.state === 'waiting' || s.activity?.workers))
+  return hub.sessions.list().some((s) => s.machine && names.includes(s.machine.toLowerCase()) &&
+    (s.state === 'busy' || s.activity?.workers || (s.state === 'waiting' && (hub.sessions.activity.get(s.machine, s.id)?.waiting ?? true))))
 }
 
 /** Whoever does one of these starts the agent himself, or ends the hub in the middle of it. */

@@ -5,7 +5,7 @@
 // offers, gets the hub's copy the same way and leaves that one where it is.
 //
 //   hub ─▶ job `kimaki update --download`  gets them into kimaki.next, beside the running ones
-//       ─▶ waits until no agent on this computer works or asks something: OpenCode ends their turns
+//       ─▶ waits until no agent on this computer works or has a run that waits for an answer: OpenCode ends them
 //       ─▶ job `kimaki update`             stops the agent, swaps the folders, starts it
 //
 // New versions run when Kimaki is online and OpenCode does something when asked (agent-keep.ts), each
@@ -19,13 +19,14 @@
 // copies of the databases before the first move, each of the two moves, that these versions failed before
 // going back, the databases before the old copy is moved back, and the lock before the files.
 //
-// An agent that is never idle, or a question left open for days, holds the swap for as long as it
-// lasts: Settings says since when, and the owner can do it at once.
+// An agent that is never idle, or a run that waits for days, holds the swap for as long as it lasts:
+// Settings says since when, and the owner can do it at once.
 
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { ADMIN_MACHINE, adminActive, adminPaths, adminPid, adminService, startAdmin } from './admin.ts'
+import { atWork } from './agent-cert.ts'
 import { databases, dropData, giveBackData, keepData, opencodeWorks, roomToKeep } from './agent-keep.ts'
 import { HttpError } from './auth.ts'
 import { envLine, loadConfig, type HubConfig, type HubPaths } from './config.ts'
@@ -357,10 +358,7 @@ export class AgentUpdate {
     const saved = read(this.paths)
     if (saved?.version === versionIn(PROGRAMS) && (saved.failed === 'switch' || (saved.failed === 'download' && Date.now() - Date.parse(saved.at) < RETRY_DOWNLOAD_MS))) return
     if (!downloaded(this.paths)) return this.run(['--download'])
-    const machines = [this.machine.toLowerCase(), ADMIN_MACHINE]
-    // A question he has not answered is lost with its turn, so it counts as work. So does a subagent that goes on while
-    // its agent rests; a shell left running does not, one can go on for weeks.
-    if (this.hub.sessions.list().some((s) => s.machine && machines.includes(s.machine.toLowerCase()) && (s.state === 'busy' || s.state === 'waiting' || s.activity?.workers))) return
+    if (atWork(this.hub, [this.machine, ADMIN_MACHINE])) return
     return this.run([])
   }
 

@@ -122,6 +122,13 @@ test.skipIf(!linux)('the hub gets the new versions first, and swaps them when no
       list.mockReturnValue([{ machine: 'Desk', ...session }] as never)
       expect((await look()).begun).toEqual([])
     }
+    // Its agent says that no run of it waits: the question in the chat is still there afterwards.
+    const says = vi.spyOn(t.hub.sessions.activity, 'get').mockReturnValue({ running: false, workers: false, waiting: true })
+    list.mockReturnValue([{ machine: 'desk', id: '5', state: 'waiting' }] as never)
+    expect((await look()).begun).toEqual([])
+    says.mockReturnValue({ running: false, workers: false, waiting: false })
+    expect((await look()).begun).toEqual([[]])
+    says.mockRestore()
     // Work on another computer does not hold it.
     list.mockReturnValue([{ machine: 'laptop', state: 'busy' }, { machine: 'desk', state: 'done', activity: { working: false, workers: false, background: 9 } }] as never)
     expect((await look()).begun).toEqual([[]])
