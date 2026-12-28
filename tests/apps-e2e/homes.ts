@@ -3,7 +3,7 @@
 // whatever happens with the other; nothing of one shows, is stored or alerts at the other; a page he left draws nothing.
 // The app is a debug build with `--features two-hubs`: the pages are asked through e2e.rs, which only such a build has.
 //
-//   node --import tsx tests/apps-e2e/homes.ts --platform linux|windows|mac|ios --app <the app's program; for the Mac and iOS its .app on that Mac> [--older <program>] [--ui: by the buttons he sees, homes-ui.ts] [--window: his window closed and opened, homes-window.ts] [--over: Linux, alerts whose cause is over, homes-over.ts] [--away: iOS, files that go on with the app away, homes-away.ts; with --box only those through the page's own message box] [--left: iOS, he leaves within a second of Send, homes-left.ts]
+//   node --import tsx tests/apps-e2e/homes.ts --platform linux|windows|mac|ios --app <the app's program; for the Mac and iOS its .app on that Mac> [--older <program>] [--ui: by the buttons he sees, homes-ui.ts] [--window: his window closed and opened, homes-window.ts] [--over: Linux, alerts whose cause is over, homes-over.ts] [--sign-in: Linux, an AI maker's sign-in page, homes-sign-in.ts] [--away: iOS, files that go on with the app away, homes-away.ts; with --box only those through the page's own message box] [--left: iOS, he leaves within a second of Send, homes-left.ts]
 
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
@@ -113,13 +113,14 @@ const doorOf = (dir: string) => ({
 let profile: string | undefined
 // --away: his hub is far away, a file takes its time.
 const slow = process.argv.includes('--away') || process.argv.includes('--left') ? await (await import('./homes-away.ts')).slowed(A.ports[0]!) : 0
+const browser = process.argv.includes('--sign-in') ? (await import('./homes-sign-in.ts')).browserIn(fs.mkdtempSync(path.join(os.tmpdir(), 'browser-'))) : null
 async function open(again = false, pressed?: string) {
   const link = again ? '' : await A.link('of A')
   if (mac) { run = { ...(await mac.launchMac({ app, link, ports: [A, B].flatMap((side) => side.ports) })), notified: async () => false }; return }
   if (ios) { run = { ...(await ios.launchIos({ app, link, ports: [...(slow ? [[A.ports[0]!, slow] as [number, number], ...A.ports.slice(1)] : A.ports), ...B.ports] })), notified: async () => false }; return }
   if (win && !again) await win.waitForEnrolment(link, A.cert)
   const dir = fs.mkdtempSync(path.join(win ? win.folder() : os.tmpdir(), 'door-'))
-  const env = { VOCORUM_E2E_DOOR: win ? execFileSync('wslpath', ['-w', dir], { encoding: 'utf8' }).trim() : dir }
+  const env = { VOCORUM_E2E_DOOR: win ? execFileSync('wslpath', ['-w', dir], { encoding: 'utf8' }).trim() : dir, ...(browser ? { PATH: `${browser.bin}:${process.env['PATH']}` } : {}) }
   const app_ = linux ? await linux.launchLinux({ app, link, env, profile, ...(again ? { args: pressed ? [pressed] : [] } : {}) }) : await win!.launchWindows({ link, env, profile })
   profile = app_.profile!
   run = { ...app_, ...doorOf(dir), sh: (script) => execFileSync('sh', ['-c', script], { cwd: profile, encoding: 'utf8' }).trim() }
@@ -152,6 +153,7 @@ try {
   }, installing: (to) => fs.writeFileSync(path.join(profile!, 'config/resume.json'), JSON.stringify({ open: true, focus: false, minimized: false, maximized: false, place: null, to })),
   locks: (on) => run.sh(on ? 'd=.; [ -d config ] && d=config; printf 0 > "$d/lock"' : 'rm -f lock config/lock') })
   else if (process.argv.includes('--over')) await (await import('./homes-over.ts')).over(kit)
+  else if (browser) await (await import('./homes-sign-in.ts')).signIn({ ...kit, opened: browser.opened, logOut, written: () => run.sh('cat ../driver.log; grep -rahE "a-made-up-state|CODE-ONE|CODE-TWO|maker.example" . || true') })
   else if (process.argv.includes('--left')) await (await import('./homes-left.ts')).left(kit, (script) => run.sh(script))
   else if (slow) await (await import('./homes-away.ts')).away(kit, (script) => run.sh(script))
   else {
@@ -536,7 +538,7 @@ try {
   await run?.stop().catch(() => {})
   win?.cleanWindows(); mac?.cleanMac(); ios?.cleanIos()
   await A.hub.stop(); await B.hub.stop()
-  for (const root of [t.paths.root, second]) fs.rmSync(root, { recursive: true, force: true })
+  for (const root of [t.paths.root, second, ...(browser ? [path.dirname(browser.bin)] : [])]) fs.rmSync(root, { recursive: true, force: true })
 }
 console.log(failed ? `${failed} failed` : 'Two hubs in one app: all checks passed')
 process.exit(failed ? 1 : 0)

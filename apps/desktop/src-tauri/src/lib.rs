@@ -57,6 +57,7 @@ mod screen;
 #[cfg(windows)]
 mod runtime;
 mod secrets;
+mod sign_in;
 mod kept;
 mod sites;
 #[cfg(desktop)]
@@ -1598,6 +1599,9 @@ pub fn run() {
       pair_advanced,
       photos::scan_qr,
       sign_in,
+      sign_in::sign_in_page,
+      sign_in::sign_in_next,
+      sign_in::sign_in_stop,
       approve_request,
       confirm_secret,
       confirm_step_up,
@@ -1874,7 +1878,10 @@ pub fn run() {
       #[cfg(windows)]
       RunEvent::WindowEvent { event: WindowEvent::ScaleFactorChanged { .. }, .. } => app_icons::restore(app),
       #[cfg(mobile)]
-      RunEvent::WindowEvent { label, event: WindowEvent::Resumed, .. } if label == MAIN => page::front(&shell(app).front()),
+      RunEvent::WindowEvent { label, event: WindowEvent::Resumed, .. } if label == MAIN => {
+        sign_in::back();
+        page::front(&shell(app).front())
+      }
       RunEvent::ExitRequested { code: None, api, .. } => api.prevent_exit(),
       #[cfg(target_os = "macos")]
       RunEvent::Reopen { .. } => show_main(app),

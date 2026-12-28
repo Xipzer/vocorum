@@ -262,9 +262,10 @@ impl Home {
     self.left_at.lock().ok().and_then(|at| *at)
   }
 
-  /// The page is gone, or begins anew: its call and its terminals go with it. The hub would have him in the call, unheard,
-  /// and would keep a shell for somebody who seems to watch it.
+  /// The page is gone, or begins anew: its call, its terminals and a sign-in it waits for go with it. The hub would have him
+  /// in the call, unheard, and would keep a shell for somebody who seems to watch it.
   pub async fn hang_up(&self) {
+    crate::sign_in::gone(self);
     self.voice.close().await;
     self.sockets.close_all().await;
   }

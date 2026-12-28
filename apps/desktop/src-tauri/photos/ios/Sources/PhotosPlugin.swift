@@ -747,6 +747,26 @@ class PhotosPlugin: Plugin {
     DispatchQueue.main.async { invoke.resolve(ScanResult(text: UIDevice.current.name)) }
   }
 
+  // MARK: an AI maker's sign-in (SignIn.swift, sign_in.rs)
+
+  @objc public func signInOpen(_ invoke: Invoke) throws {
+    let args = try invoke.parseArgs(SignInArgs.self)
+    DispatchQueue.main.async {
+      guard let parent = self.manager.viewController, let text = args.url, let url = URL(string: text) else { return invoke.reject("NO_BROWSER") }
+      SignIn.shared.open(url, id: args.id, from: parent) { $0 ? invoke.resolve() : invoke.reject("NO_BROWSER") }
+    }
+  }
+
+  @objc public func signInClosed(_ invoke: Invoke) throws {
+    let id = try invoke.parseArgs(SignInArgs.self).id
+    DispatchQueue.main.async { SignIn.shared.whenClosed(id) { invoke.resolve(SignInClosed(byHim: $0)) } }
+  }
+
+  @objc public func signInShut(_ invoke: Invoke) throws {
+    let id = try invoke.parseArgs(SignInArgs.self).id
+    DispatchQueue.main.async { SignIn.shared.shut(id); invoke.resolve() }
+  }
+
   // MARK: app icon
 
   // The Home Screen icon (src/app_icons.rs): "" for the default, else the alternate icon set's name;

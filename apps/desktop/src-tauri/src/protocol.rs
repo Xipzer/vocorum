@@ -324,7 +324,8 @@ fn mime(path: &str) -> &'static str {
 // "alerts-over": alerts_there names the alerts that stand on this device and alerts_over takes away those the page says are over; window event "vocorum:alert" after each one shown (events.rs). Not on a Mac yet.
 // "alerts": the alerts_on command says whether this device shows alerts (his choice, kept by the app, and the system's permission; lib.rs, events.rs).
 // "line-back": while the hub's events are not there, any answer of the hub to the page has the app try for them at once (events.rs).
-const EVERYWHERE: &[&str] = &["upload-pieces", "resumed", "workspace", "workspace-sites", "pair-code", "pair-advanced", "hub-fresh", "hub-socket", "alerts", "line-back"];
+// "sign-in-page": sign_in_page opens an AI maker's sign-in for one of his computers and hears the answer (sign_in.rs); only for his own hub's page.
+const EVERYWHERE: &[&str] = &["upload-pieces", "resumed", "workspace", "workspace-sites", "pair-code", "pair-advanced", "hub-fresh", "hub-socket", "alerts", "line-back", crate::sign_in::FEATURE];
 // Where the app has an approval key to answer with (approval.rs: Touch ID, Face ID, Windows Hello; Linux has none).
 // "step-up": confirm_step_up answers the hub's confirm routes (secrets, a machine's terminal) with the approval key.
 // "app-lock": lock_state, lock_set and lock_look keep the app's own lock (lock.rs).
@@ -386,6 +387,11 @@ fn features_on(os: &str) -> Vec<&'static str> {
     words.push(crate::app_icons::FEATURE);
   }
   words
+}
+
+/// The same for one page. The page of a further hub may not have a sign-in opened (sign_in.rs).
+fn features_of(os: &str, own: bool) -> Vec<&'static str> {
+  features_on(os).into_iter().filter(|word| own || *word != crate::sign_in::FEATURE).collect()
 }
 
 /// What the app is, for the hub's record of each device: "0.2.55; build 412; ios" (no build where
@@ -455,7 +461,7 @@ fn info(home: &Home) -> Response<Cow<'static, [u8]>> {
     "publisher": publisher,
     "ui": { "running": home.bundles.running(), "ready": home.bundles.ready(), "builtin": crate::bundles::builtin_seq() },
     // What this shell can do that an older one could not, for a page that may be newer or older than it.
-    "features": features_on(std::env::consts::OS).into_iter().chain(crate::hubs::can().then_some("two-hubs")).collect::<Vec<_>>(),
+    "features": features_of(std::env::consts::OS, home.is_own()).into_iter().chain(crate::hubs::can().then_some("two-hubs")).collect::<Vec<_>>(),
     // Of more than one hub (hubs.rs); null in an app that holds one.
     "place": crate::hubs::info(home),
   });
@@ -782,7 +788,7 @@ fn upload_key(path_and_query: &str, headers: &reqwest::header::HeaderMap) -> Opt
 
 #[cfg(test)]
 mod tests {
-  use super::{capped_range, csp, features_on, passes, playing, until_there, Duration, HeaderMap, HeaderValue, Response, StatusCode, EVERYWHERE};
+  use super::{capped_range, csp, features_of, features_on, passes, playing, until_there, Duration, HeaderMap, HeaderValue, Response, StatusCode, EVERYWHERE};
   use super::{got, looks, not_reached, passed, twice, Heard, HubError, Request, APP_SAYS, STOOD, WHY};
   use std::sync::{Arc, Mutex};
   use tauri::http::HeaderName;
@@ -859,7 +865,7 @@ mod tests {
     // Nothing either list said before is gone.
     let mut ios = features_on("ios");
     ios.sort();
-    let mut was = vec!["upload-pieces", "photos", "keyboard", "status-tap", "haptics", "photos-pick", "resumed", "keyboard-overlay", "keyboard-moving", "workspace", "workspace-sites", "photos-edit", "pair-code", "pair-advanced", "scan", "viewport", "hub-fresh", "step-up", "hub-socket", "alerts", "alerts-over", "line-back", "photos-video", "native-moves", "away-files", "away-left", "photos-ready", "photos-keep", "photos-size", "app-icon", "add-computer", "close-local-access", "export-file", "workspace-films"];
+    let mut was = vec!["upload-pieces", "photos", "keyboard", "status-tap", "haptics", "photos-pick", "resumed", "keyboard-overlay", "keyboard-moving", "workspace", "workspace-sites", "photos-edit", "pair-code", "pair-advanced", "scan", "viewport", "hub-fresh", "step-up", "hub-socket", "alerts", "alerts-over", "line-back", "photos-video", "native-moves", "away-files", "away-left", "photos-ready", "photos-keep", "photos-size", "app-icon", "add-computer", "close-local-access", "export-file", "workspace-films", "sign-in-page"];
     was.sort();
     was.extend(["app-lock", "dock-answer"]);
     was.extend(cfg!(feature = "dock").then_some("dock"));
@@ -875,6 +881,16 @@ mod tests {
     assert!(features_on("macos").contains(&"app-icon") && features_on("windows").contains(&"app-icon"));
     // What only a phone has stays off the desktop, and the other way round.
     assert!(!features_on("macos").contains(&"photos") && !features_on("ios").contains(&"copy-image") && !features_on("ios").contains(&"open-video"));
+  }
+
+  #[test]
+  fn only_his_own_hubs_page_hears_that_a_sign_in_can_be_opened() {
+    for os in ["ios", "macos", "windows", "linux"] {
+      assert_eq!(features_of(os, true), features_on(os), "{os}");
+      let further: Vec<_> = features_on(os).into_iter().filter(|word| *word != "sign-in-page").collect();
+      assert_eq!(features_of(os, false), further, "{os}");
+      assert_eq!(further.len() + 1, features_on(os).len(), "{os}");
+    }
   }
 
   #[test]

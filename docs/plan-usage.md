@@ -142,6 +142,9 @@ takes the press itself, and draws the button only while a computer can still be 
 
 What the computer's sessions run on stays, unless that login has ended. An ended login of the same account goes.
 
+An app that lists `sign-in-page` opens `url` itself and hears the answer, for the page of his own hub only. A friend's hub that was the
+first one paired in an app counts as his own there, since the app cannot tell the two apart.
+
 Between hub and bot (bot feature `sign-in`): the event `SIGN_IN {ref}` says only that a step waits, since events are kept for a bot that
 comes back. `GET /hub/usage/sign-ins/<ref>` hands the step out once, to that computer alone: `{step: "begin", provider, account?}`,
 `{step: "finish", answer}` or `{step: "cancel"}`. `PUT /hub/usage/sign-ins/<ref>` says `{url, paste}`, or `{state, account?, error?}` with
