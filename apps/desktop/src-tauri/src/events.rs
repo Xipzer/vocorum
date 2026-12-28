@@ -648,7 +648,7 @@ impl Events {
           Err(no) => {
             cut = matches!(no, No::Cut(_));
             if let No::SignedOut(token) = &no {
-              hub.invalidate(token).await;
+              hub.invalidate(token);
             }
             Err(no.why())
           }

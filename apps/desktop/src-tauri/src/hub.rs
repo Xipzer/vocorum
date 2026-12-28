@@ -8,7 +8,7 @@
 use std::net::{IpAddr, SocketAddr};
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
-use std::sync::Arc;
+use std::sync::{Arc, MutexGuard, Weak};
 use std::task::{Context, Poll};
 use std::time::Duration;
 
@@ -17,7 +17,7 @@ use ed25519_dalek::{Signer, SigningKey};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
-use tokio::sync::Mutex;
+use tokio::sync::watch;
 
 use crate::device_key::{keys, Why};
 use crate::homes::Home;
@@ -143,7 +143,9 @@ pub struct Hub {
   /// packet holds every request behind it. Apart, a 1 GB video cannot make a chat slow to open.
   pub transfers: reqwest::Client,
   dir: PathBuf,
-  token: Mutex<Option<Session>>,
+  signs: Signs,
+  /// Itself, for the sign-in, which nobody's request holds.
+  me: Weak<Hub>,
   /// The line these connections went over is known to be dead: nothing on them is answered any more.
   dead: tokio::sync::watch::Sender<bool>,
   /// When others took the place of these connections.
@@ -182,6 +184,83 @@ impl Session {
   }
 }
 
+/// The session and the one sign-in for the next. That runs by itself, and whoever needs a token waits for what comes of it:
+/// each request once signed in for all behind a lock, and one that was not run any more (protocol.rs) held up the whole app.
+#[derive(Clone, Default)]
+struct Signs(Arc<std::sync::Mutex<Signed>>);
+
+#[derive(Default)]
+struct Signed {
+  session: Option<Session>,
+  /// What comes of the sign-in on its way: the token, or why there is none.
+  comes: Option<watch::Receiver<Option<Result<String, HubError>>>>,
+}
+
+impl Signs {
+  fn now(&self) -> MutexGuard<'_, Signed> {
+    self.0.lock().unwrap_or_else(|e| e.into_inner())
+  }
+
+  /// A valid token, signing in first when there is none or the one held is near its end. A renewal that fails or gets no
+  /// answer within `limit` leaves the held one in use: it may still be good, and the hub says when it is not.
+  async fn token<F>(&self, limit: Duration, sign_in: impl FnOnce() -> F) -> Result<String, HubError>
+  where
+    F: std::future::Future<Output = Result<Session, HubError>> + Send + 'static,
+  {
+    let (held, mut comes) = {
+      let mut now = self.now();
+      let held = match &now.session {
+        Some(session) if !session.due(clock_ms()) => return Ok(session.token.clone()),
+        session => session.as_ref().map(|session| session.token.clone()),
+      };
+      // One that broke off tells nothing any more.
+      let comes = now.comes.take().filter(|comes| comes.has_changed().is_ok()).unwrap_or_else(|| self.begins(sign_in()));
+      now.comes = Some(comes.clone());
+      (held, comes)
+    };
+    let comes = async {
+      let said = comes.wait_for(Option::is_some).await.ok().and_then(|said| said.clone());
+      said.unwrap_or_else(|| Err(HubError::Other("The sign-in broke off. Try again.".into())))
+    };
+    let Some(held) = held else { return comes.await };
+    match tokio::time::timeout(limit, comes).await {
+      Ok(Ok(token)) => Ok(token),
+      _ => {
+        self.later(&held);
+        Ok(held)
+      }
+    }
+  }
+
+  fn begins(&self, sign_in: impl std::future::Future<Output = Result<Session, HubError>> + Send + 'static) -> watch::Receiver<Option<Result<String, HubError>>> {
+    let (signs, (tell, comes)) = (self.clone(), watch::channel(None));
+    tokio::spawn(async move {
+      let said = sign_in.await;
+      let mut now = signs.now();
+      now.comes = None;
+      let said = said.map(|session| now.session.insert(session).token.clone());
+      // Within the lock: who asks from here on finds the session, or begins anew.
+      tell.send_replace(Some(said));
+    });
+    comes
+  }
+
+  /// A renewal that came to nothing is not asked for at every request: at the next one a minute on.
+  fn later(&self, held: &str) {
+    if let Some(session) = self.now().session.as_mut().filter(|session| session.token == held) {
+      session.retry(clock_ms());
+    }
+  }
+
+  /// Drops `stale` so that the next one who asks signs in; another may already have.
+  fn invalidate(&self, stale: &str) {
+    let mut now = self.now();
+    if now.session.as_ref().is_some_and(|session| session.token == stale) {
+      now.session = None;
+    }
+  }
+}
+
 // This device's clock, in milliseconds since 1970.
 pub(crate) fn clock_ms() -> i64 {
   std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64)
@@ -203,7 +282,7 @@ fn session_ended(status: reqwest::StatusCode, body: &[u8]) -> bool {
     || serde_json::from_slice::<serde_json::Value>(body).ok().and_then(|v| v.get("signedIn").and_then(serde_json::Value::as_bool)) == Some(false)
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub enum HubError {
   Unreachable(String),
   Removed(String),
@@ -312,7 +391,16 @@ fn no_way() -> HubError {
 }
 
 impl Hub {
-  pub fn new(config: HubConfig, dir: &Path) -> Result<Hub, String> {
+  pub fn new(config: HubConfig, dir: &Path) -> Result<Arc<Hub>, String> {
+    Ok(Self::made(config, dir)?.held())
+  }
+
+  /// Whoever has it holds it with others: it signs in by itself.
+  fn held(self) -> Arc<Hub> {
+    Arc::new_cyclic(|me| Hub { me: me.clone(), ..self })
+  }
+
+  fn made(config: HubConfig, dir: &Path) -> Result<Hub, String> {
     let ca = STD64.decode(&config.ca_der).map_err(|_| "Bad saved CA".to_string())?;
     let tls = Arc::new(tls_config(&ca)?);
     let trusted = tls_config_for_requests(&ca)?;
@@ -331,7 +419,7 @@ impl Hub {
     // One line to the hub, whichever connection brings something.
     behind.heard = line.heard.clone();
     let transfers = Self::client(&config, (*tls).clone())?.http1_only().build().map_err(|e| e.to_string())?;
-    Ok(Hub { config, tls, line, behind, transfers, dir: dir.to_path_buf(), token: Mutex::new(None), dead: tokio::sync::watch::channel(false).0, passed: tokio::sync::watch::channel(None).0, tries: Default::default() })
+    Ok(Hub { config, tls, line, behind, transfers, dir: dir.to_path_buf(), signs: Default::default(), me: Weak::new(), dead: tokio::sync::watch::channel(false).0, passed: tokio::sync::watch::channel(None).0, tries: Default::default() })
   }
 
   // What both of the app's HTTP clients share; `tls` says which HTTP they offer the hub.
@@ -363,18 +451,17 @@ impl Hub {
   }
 
   /// The same hub with a new connection pool (and the token it holds): the kept connections of the
-  /// old one may be dead after a network change and would take ~25 s to say so. For the same reason it does not wait for a
-  /// sign-in on those: who asks there may himself wait for this one. It signs in for itself then.
-  pub fn fresh(&self) -> Result<Hub, String> {
-    let mut hub = Hub::new(self.config.clone(), &self.dir)?;
+  /// old one may be dead after a network change and would take ~25 s to say so. For the same reason a sign-in on those stays
+  /// with them: this one signs in for itself.
+  pub fn fresh(&self) -> Result<Arc<Hub>, String> {
+    let mut hub = Self::made(self.config.clone(), &self.dir)?;
     // What still comes over the old connections comes over the same line.
     hub.line.heard = self.line.heard.clone();
     hub.behind.heard = self.line.heard.clone();
     hub.tries = self.tries.clone();
-    if let Ok(held) = self.token.try_lock() {
-      *hub.token.get_mut() = held.clone();
-    }
-    Ok(hub)
+    let session = self.signs.now().session.clone();
+    hub.signs.now().session = session;
+    Ok(hub.held())
   }
 
   /// Nothing seems to come over these connections any more: what still waits on one hears so now, not when TCP gives up. A
@@ -406,7 +493,7 @@ impl Hub {
       request.headers_mut().insert("authorization", format!("Bearer {token}").parse().map_err(|_| "bad token")?);
       match greeted(request, self.config.socket()?, self.tls.clone(), &self.line.heard, GREETING).await? {
         Ok(socket) => return Ok(Ok(socket)),
-        Err(Error::Http(response)) if response.status() == 401 && std::mem::take(&mut again) => self.invalidate(&token).await,
+        Err(Error::Http(response)) if response.status() == 401 && std::mem::take(&mut again) => self.invalidate(&token),
         Err(Error::Http(response)) => return Ok(Err(response.status().as_u16())),
         Err(error) => return Err(error.to_string()),
       }
@@ -450,43 +537,16 @@ impl Hub {
     })
   }
 
-  // A valid token, signing in first when there is none or the one held is near its end. A renewal
-  // that fails or gets no answer in RENEWAL_LIMIT leaves the held one in use: it may still be good,
-  // and the hub says when it is not.
+  /// A valid token (`Signs`).
   pub async fn token(&self) -> Result<String, HubError> {
-    let mut guard = self.token.lock().await;
-    let held = guard.as_ref().map(|s| (s.token.clone(), s.due(clock_ms())));
-    match held {
-      Some((token, false)) => Ok(token),
-      Some((token, true)) => match renewed(self.sign_in(), RENEWAL_LIMIT).await {
-        Some(session) => {
-          let token = session.token.clone();
-          *guard = Some(session);
-          Ok(token)
-        }
-        None => {
-          // Not asked again at every request: at the next one a minute on.
-          if let Some(session) = guard.as_mut() {
-            session.retry(clock_ms());
-          }
-          Ok(token)
-        }
-      },
-      None => {
-        let session = self.sign_in().await?;
-        let token = session.token.clone();
-        *guard = Some(session);
-        Ok(token)
-      }
-    }
+    let me = self.me.clone();
+    let sign_in = || async move { me.upgrade().ok_or_else(no_way)?.sign_in().await };
+    self.signs.token(RENEWAL_LIMIT, sign_in).await
   }
 
-  // Drops `stale` so the next token() signs in again; another caller may already have.
-  pub async fn invalidate(&self, stale: &str) {
-    let mut guard = self.token.lock().await;
-    if guard.as_ref().is_some_and(|s| s.token == stale) {
-      *guard = None;
-    }
+  /// The hub took this one no more.
+  pub fn invalidate(&self, stale: &str) {
+    self.signs.invalidate(stale);
   }
 
   /// A token the hub has just taken, for the requests that cannot be sent a second time when the hub
@@ -502,7 +562,7 @@ impl Hub {
     if !session_ended(status, &body) {
       return Ok(token);
     }
-    self.invalidate(&token).await;
+    self.invalidate(&token);
     self.token().await
   }
 
@@ -630,10 +690,6 @@ impl Hub {
     } else {
       Err(HubError::Answered(sent.status().as_u16(), refused_words(sent.status(), &[])))
     }
-  }
-
-  pub async fn forget_token(&self) -> Option<String> {
-    self.token.lock().await.take().map(|s| s.token)
   }
 
   async fn sign_in(&self) -> Result<Session, HubError> {
@@ -800,7 +856,7 @@ impl Hub {
         _ = self.passed_on(), if known => return Err(cut()),
       };
       if response.status() == reqwest::StatusCode::UNAUTHORIZED && !retried {
-        self.invalidate(&token).await;
+        self.invalidate(&token);
         retried = true;
         continue;
       }
@@ -882,17 +938,9 @@ pub async fn greeted(request: tokio_tungstenite::tungstenite::handshake::client:
   Ok(tokio::time::timeout(within, greeting).await.map_err(|_| "greeting timed out")?.map(|(socket, _)| socket))
 }
 
-// How long every other request of the app waits behind a renewal, at most.
+// How long a request of the app waits for a renewal, at most: a hub that takes the connection and then says nothing would hold
+// all of them, with a token that is still good for minutes.
 const RENEWAL_LIMIT: Duration = Duration::from_secs(10);
-
-/// The sign-in that renews a session still in use, given `limit` and no longer. It runs with the
-/// token locked, so every request of the app stands behind it, and the requests it makes have no
-/// limit of their own once connected: a hub that took the connection and then said nothing held
-/// all of them, with a token that was still good for minutes. None: not renewed (it failed, or the
-/// time was up); the caller goes on with the token it holds.
-async fn renewed(sign_in: impl std::future::Future<Output = Result<Session, HubError>>, limit: Duration) -> Option<Session> {
-  tokio::time::timeout(limit, sign_in).await.ok()?.ok()
-}
 
 const LOG_LIMIT: u64 = 64 * 1024;
 
@@ -986,21 +1034,89 @@ mod socket_tests {
 
 #[cfg(test)]
 mod session_tests {
-  use super::{renew_at, renewed, session_ended, HubError, Session};
+  use super::{renew_at, session_ended, HubError, Session, Signs};
+  use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
   use std::time::Duration;
+  use tokio::time::{sleep, timeout};
 
-  #[tokio::test]
+  const LIMIT: Duration = Duration::from_secs(10);
+  type Signed = Result<Session, HubError>;
+
+  fn new() -> Signed {
+    Ok(Session::signed_in("new".into(), None, 0))
+  }
+
+  /// One that is good for a while yet, and to be renewed.
+  fn due() -> Signs {
+    let signs = Signs::default();
+    signs.now().session = Some(Session { token: "held".into(), issued: 0, renew: Some(0) });
+    signs
+  }
+
+  #[tokio::test(start_paused = true)]
   async fn a_renewal_the_hub_never_answers_is_given_up_and_the_requests_behind_it_go_on() {
-    let limit = Duration::from_millis(30);
     // A hub that took the connection and says nothing: the sign-in never ends by itself.
-    let silent = std::future::pending::<Result<Session, HubError>>();
-    let ended = tokio::time::timeout(Duration::from_secs(2), renewed(silent, limit)).await;
-    assert!(matches!(ended, Ok(None)), "the renewal was still waiting after 2 s");
+    let (signs, silent) = (due(), std::future::pending::<Signed>);
+    let all = futures_util::future::join_all((0..5).map(|_| signs.token(LIMIT, silent)));
+    let all = timeout(LIMIT * 2, all).await.expect("nobody waits longer");
+    assert!(all.into_iter().all(|token| token.unwrap() == "held"));
+    // Not asked again at every request.
+    assert_eq!(timeout(Duration::from_millis(1), signs.token(LIMIT, silent)).await.unwrap().unwrap(), "held");
     // One that answers in time is taken, one that fails is not.
-    let answered = async { Ok(Session::signed_in("new".into(), None, 0)) };
-    assert_eq!(renewed(answered, limit).await.map(|s| s.token).as_deref(), Some("new"));
-    let failed = async { Err(HubError::Other("no".into())) };
-    assert!(renewed(failed, limit).await.is_none());
+    assert_eq!(due().token(LIMIT, || async { new() }).await.unwrap(), "new");
+    assert_eq!(due().token(LIMIT, || async { Err(HubError::Other("no".into())) }).await.unwrap(), "held");
+    // One that comes later is there for the next who asks.
+    let signs = due();
+    let late = || async {
+      sleep(LIMIT * 2).await;
+      new()
+    };
+    assert_eq!(signs.token(LIMIT, late).await.unwrap(), "held");
+    sleep(LIMIT * 2).await;
+    assert_eq!(signs.token(LIMIT, || async { panic!("it has one") }).await.unwrap(), "new");
+  }
+
+  // The launch's first ask was not run any more with its turn come to sign in, and the event line, the uploads and all the
+  // page asked waited behind it for as long as it was there.
+  #[tokio::test(start_paused = true)]
+  async fn one_who_waits_no_more_holds_up_nobody() {
+    let (signs, times) = (Signs::default(), AtomicUsize::new(0));
+    let sign_in = || {
+      times.fetch_add(1, SeqCst);
+      async {
+        sleep(Duration::from_secs(3)).await;
+        new()
+      }
+    };
+    let ask = || signs.token(LIMIT, sign_in);
+    // Begun, and not run again: neither the one that began the sign-in, nor one that waits for it, nor is one let go of.
+    let (mut first, mut second) = (Box::pin(ask()), Box::pin(ask()));
+    let a_moment = Duration::from_secs(1);
+    assert!(timeout(a_moment, &mut first).await.is_err() && timeout(a_moment, &mut second).await.is_err());
+    assert!(timeout(Duration::from_millis(1), ask()).await.is_err());
+    let others = timeout(Duration::from_secs(2), futures_util::future::join_all((0..5).map(|_| ask()))).await;
+    assert!(others.expect("nobody waits for those").into_iter().all(|token| token.unwrap() == "new"));
+    assert_eq!((first.await.unwrap(), second.await.unwrap()), ("new".into(), "new".into()));
+    assert_eq!(times.load(SeqCst), 1, "one sign-in for all");
+  }
+
+  #[tokio::test(start_paused = true)]
+  async fn a_sign_in_that_failed_tells_all_who_wait_and_the_next_one_begins_anew() {
+    let signs = Signs::default();
+    let fails = || async {
+      sleep(Duration::from_secs(1)).await;
+      Err(HubError::Unreachable("no".into()))
+    };
+    let all = futures_util::future::join_all((0..3).map(|_| signs.token(LIMIT, fails))).await;
+    assert!(all.into_iter().all(|token| token.unwrap_err().message() == "no"));
+    // One that broke off tells nothing more, and nobody waits for it either.
+    assert!(signs.token(LIMIT, || async { panic!("made to break off") }).await.is_err());
+    assert_eq!(signs.token(LIMIT, || async { new() }).await.unwrap(), "new");
+    // Another one than the hub refused stays.
+    signs.invalidate("older");
+    assert!(signs.now().session.is_some());
+    signs.invalidate("new");
+    assert!(signs.now().session.is_none());
   }
 
   #[test]
@@ -1458,7 +1574,7 @@ mod tests {
     let port = silent.local_addr().unwrap().port();
     let said = |method: reqwest::Method, dies: bool| async move {
       let hub = Hub::new(HubConfig { port, ..a_hub() }, std::path::Path::new("/nonexistent")).unwrap();
-      *hub.token.lock().await = Some(Session::signed_in("held".into(), None, clock_ms()));
+      hub.signs.now().session = Some(Session::signed_in("held".into(), None, clock_ms()));
       let known = reqwest::header::HeaderMap::from_iter([(reqwest::header::HeaderName::from_static(AGAIN), reqwest::header::HeaderValue::from_static("1"))]);
       let ends = async {
         tokio::time::sleep(Duration::from_millis(50)).await;
@@ -1482,10 +1598,13 @@ mod tests {
   #[tokio::test]
   async fn new_connections_do_not_wait_for_a_sign_in_on_the_old_ones() {
     let hub = Hub::new(a_hub(), std::path::Path::new("/nonexistent")).unwrap();
-    *hub.token.lock().await = Some(Session::signed_in("held".into(), None, 0));
-    assert_eq!(hub.fresh().unwrap().forget_token().await.as_deref(), Some("held"));
-    let _signing_in = hub.token.lock().await;
-    assert!(hub.fresh().unwrap().forget_token().await.is_none(), "it signs in for itself");
+    let held = |hub: &Hub| hub.signs.now().session.clone().map(|session| session.token);
+    hub.signs.now().session = Some(Session::signed_in("held".into(), None, 0));
+    assert_eq!(held(&hub.fresh().unwrap()).as_deref(), Some("held"));
+    hub.invalidate("held");
+    let _signing_in = hub.signs.begins(std::future::pending());
+    let fresh = hub.fresh().unwrap();
+    assert!(held(&fresh).is_none() && fresh.signs.now().comes.is_none(), "it signs in for itself");
   }
 
   /// What the page hears as it looks at a hub that does not answer.
@@ -1496,7 +1615,7 @@ mod tests {
   }
 
   fn hub_at(port: u16) -> Arc<Hub> {
-    Arc::new(Hub::new(HubConfig { port, ..a_hub() }, std::path::Path::new("/nonexistent")).unwrap())
+    Hub::new(HubConfig { port, ..a_hub() }, std::path::Path::new("/nonexistent")).unwrap()
   }
 
   #[tokio::test]
@@ -1586,7 +1705,10 @@ mod tests {
   async fn whether_the_hub_is_there_is_asked_without_a_session() {
     let there = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let hub = Hub::new(HubConfig { port: there.local_addr().unwrap().port(), ..a_hub() }, std::path::Path::new("/nonexistent")).unwrap();
-    let _signing_in = hub.token.lock().await;
+    let _signing_in = tokio::spawn({
+      let hub = hub.clone();
+      async move { hub.signs.token(RENEWAL_LIMIT, std::future::pending).await }
+    });
     tokio::select! {
       asked = there.accept() => assert!(asked.is_ok()),
       _ = hub.there() => panic!("not asked"),

@@ -117,7 +117,7 @@ pub async fn ask_there(config: &HubConfig, place: &Place, dir: &Path) -> Option<
   let config = HubConfig { address: place.address.clone(), port: place.port, ..config.clone() };
   let hub = Hub::new(config, dir).ok()?;
   let said = tokio::time::timeout(ANSWER, async { hub.asked(|http| http.get(hub.url(PATH))).await.ok().filter(|answer| answer.status().is_success())?.json::<Said>().await.ok() }).await.ok()??;
-  Some((hub.config, said))
+  Some((hub.config.clone(), said))
 }
 
 #[cfg(test)]

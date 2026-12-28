@@ -396,7 +396,7 @@ impl Home {
     if old.config.signed_out {
       return Ok(false);
     }
-    let hub = Arc::new(old.fresh()?);
+    let hub = old.fresh()?;
     // It went to another computer, or was signed out, meanwhile: that stands.
     if self.replace(&old, hub.clone(), || Ok(()))? {
       old.pass();
@@ -406,7 +406,7 @@ impl Home {
   }
 
   pub async fn install(&self, config: HubConfig) -> Result<(), String> {
-    let hub = Arc::new(Hub::new(config, &self.dir)?);
+    let hub = Hub::new(config, &self.dir)?;
     *self.hub.write().map_err(|e| e.to_string())? = Some(hub.clone());
     self.other_cert.store(false, std::sync::atomic::Ordering::Relaxed);
     if hub.config.signed_out {
@@ -421,7 +421,7 @@ impl Home {
   pub fn move_to<'a>(&'a self, from: &'a Arc<Hub>, config: HubConfig, known: elsewhere::Known) -> futures_util::future::BoxFuture<'a, ()> {
     // Boxed: the event stream that asks for this is started again by it.
     Box::pin(async move {
-      let Ok(hub) = Hub::new(config, &self.dir).map(Arc::new) else { return };
+      let Ok(hub) = Hub::new(config, &self.dir) else { return };
       // Signed out or removed since it was asked: then it goes nowhere.
       match self.replace(from, hub.clone(), || hub.config.save(&self.dir)) {
         Ok(true) => {
