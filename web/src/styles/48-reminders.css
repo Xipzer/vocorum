@@ -23,8 +23,10 @@
 .plan-hold { flex: 1; align-self: stretch; }
 .reminder-row:has(> .plan-hold) { padding-inline: 0; }
 .plan-hold > .hold-row-content { align-self: stretch; padding-inline-start: 8px; }
-/* One whose time has come is read in place, as far as it was before. */
-.reminder-row.due .reminder-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; white-space: normal; overflow-wrap: anywhere; margin-top: calc(-1 * var(--marks)); padding-top: var(--marks); }
+/* In the Inbox the words are what a message is found again by: up to two lines of them, and what acts on the row in its middle. */
+.inbox-panel .reminder-row > .icon-button { align-self: center; margin-top: 0; }
+.inbox-panel .plan-hold > .hold-row-quick { align-self: center; }
+.inbox-panel .reminder-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; white-space: normal; overflow-wrap: anywhere; margin-top: calc(-1 * var(--marks)); padding-top: var(--marks); }
 /* Why it was not sent is read to its end. */
 .reminder-row.failed { background: linear-gradient(90deg, color-mix(in srgb, var(--danger) 14%, transparent), transparent 60%); }
 .reminder-row.failed :is(.plan-sign, .reminder-when) { color: var(--danger-text); }

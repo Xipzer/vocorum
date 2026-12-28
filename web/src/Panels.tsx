@@ -2049,7 +2049,7 @@ function PlanList({ title, label = title, n, children }: { /** Over the card, wh
     <div className="db-card">{children}</div>
   </section>
 }
-/** What such a row says: what is written, on one line, and under it when and where. */
+/** What such a row says: what is written, on one line (in the Inbox two), and under it when and where. */
 function Planned({ icon, text, whole, children }: { icon: IconName; text: ReactNode; /** All of it, where a pointer rests on it. */ whole?: string; children: ReactNode }) {
   return <>
     <Icon name={icon} size={16} className="plan-sign" />
