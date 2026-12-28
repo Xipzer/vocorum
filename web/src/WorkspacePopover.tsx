@@ -33,8 +33,8 @@ import { elsewhereRow } from './elsewhere.tsx'
 import { below, Sheet, type SheetSpec } from './Sheet.tsx'
 import { useStable } from './stable.ts'
 import { byId, machineOf, store, useGrant, useMachineName, useStore } from './store.ts'
-import { asSeen, popSheetMotion } from './motion.ts'
-import { sizeGlides, sizeOf } from './size-glide.ts'
+import { popSheetMotion } from './motion.ts'
+import { arrives, heightGlides, sizeGlides, sizeOf, standing } from './size-glide.ts'
 import { displayName, leave, shortAgo } from './text.ts'
 import { PHONE, useMediaQuery } from './viewport.ts'
 import { forgetScrolls, itemId, kindOf, useLook, useOutputs, Versions, workspacePlaces, type Kind, type Output } from './Workspace.tsx'
@@ -365,7 +365,7 @@ const Popover = memo(function Popover({ channelId, ctx, leaves = false, onGone, 
       if (addressLeft.current) onGone()
       else onClose()
     }
-    if (phone) leave(box.current, out, popSheetMotion().out, true, () => { off.current = gone.current = false; setPull(null) }, () => pressWaits(by ?? opener))
+    if (phone) leave(box.current, out, popSheetMotion().out, true, () => { off.current = gone.current = false; arrives(box.current!); rests() }, () => pressWaits(by ?? opener))
     else out()
   }
   useLayoutEffect(() => {
@@ -544,14 +544,26 @@ const Popover = memo(function Popover({ channelId, ctx, leaves = false, onGone, 
   }
   // Only a live pull is measured in pixels. A settled stop scales with
   // the viewport, including when the open sheet rotates or changes layout.
-  const [stop, setStop] = useState(0)
   // An email opens high enough to be read: at the peek its Send stood there without its words.
-  useLayoutEffect(() => { if (kind === 'email') setStop((s) => Math.max(s, 1)) }, [kind, item?.id])
+  const [stop, setStop] = useState(kind === 'email' ? 1 : 0)
   const [pull, setPull] = useState<number | null>(null)
+  const stood = useRef<ReturnType<typeof standing> | null>(null)
+  /** Out of the finger, to one of its heights: to its own as it is by then, unless another is given. */
+  const rests = (at?: number) => {
+    stood.current = box.current && standing(box.current)
+    setPull(null)
+    if (at !== undefined) setStop(at)
+  }
   useLayoutEffect(() => {
     release()
-    setPull(null)
+    const at = kind === 'email' ? Math.max(stop, 1) : stop
+    if (pull !== null || at !== stop) rests(at)
   }, [phone, mode, kind, item?.id, v])
+  useLayoutEffect(() => {
+    const el = box.current, from = stood.current
+    stood.current = null
+    if (el && from && phone && pull === null) heightGlides(el, from)
+  }, [stop, pull])
   const pulling = pull !== null
   useEffect(() => {
     if (!phone) return
@@ -560,16 +572,15 @@ const Popover = memo(function Popover({ channelId, ctx, leaves = false, onGone, 
     return drawerPull(el, target => {
       if (target.closest('video, .audio-rail, [contenteditable]')) return null
       const header = target.closest('.wsp-grab-area')
-      const seen = asSeen(el, () => el.getBoundingClientRect().height)
       // On its way to a height, back to its own or on to another.
-      const way = el.getAnimations().find((a) => 'transitionProperty' in a && a.transitionProperty === 'height')
-      const h = way ? heights()[stop]! : seen
+      const { height: seen, going } = standing(el)
+      const h = going ? heights()[stop]! : seen
       let caught = 0
       return {
-        stops: way && (() => {
-          way.cancel()
+        ...(going && { stops: () => {
+          arrives(el)
           return (caught = h - seen)
-        }),
+        } }),
         resizeHandle: !!header,
         rise: header ? window.innerHeight - h : 0,
         move(dy, _event, first) {
@@ -578,7 +589,7 @@ const Popover = memo(function Popover({ channelId, ctx, leaves = false, onGone, 
         },
         end(dy, speed, cancelled) {
           setHeld(false)
-          if (cancelled || (!header && dy <= 0)) return setPull(null)
+          if (cancelled || (!header && dy <= 0)) return rests()
           const now = h - dy, hs = heights()
           let to: number | 'close'
           if (speed > 0.5) to = hs.filter(height => height < now - 2).at(-1) ?? 'close'
@@ -590,8 +601,7 @@ const Popover = memo(function Popover({ channelId, ctx, leaves = false, onGone, 
           }
           // It goes from where the finger left it.
           if (to === 'close') return close()
-          setPull(null)
-          setStop(header ? hs.indexOf(to) : Math.min(stop, hs.indexOf(to)))
+          rests(header ? hs.indexOf(to) : Math.min(stop, hs.indexOf(to)))
         },
       }
     })
@@ -618,7 +628,7 @@ const Popover = memo(function Popover({ channelId, ctx, leaves = false, onGone, 
         </button>
         <span className="wsp-tools">{tools}</span>
         {phone ? (
-          <button className="icon-button" onClick={() => setStop(sheetAt === 'full' ? 0 : 2)} aria-label={sheetAt === 'full' ? 'Smaller' : 'Full screen'} title={sheetAt === 'full' ? 'Smaller' : 'Full screen'}>
+          <button className="icon-button" onClick={() => rests(sheetAt === 'full' ? 0 : 2)} aria-label={sheetAt === 'full' ? 'Smaller' : 'Full screen'} title={sheetAt === 'full' ? 'Smaller' : 'Full screen'}>
             <Icon name={sheetAt === 'full' ? 'shrink' : 'expand'} />
           </button>
         ) : (
@@ -646,11 +656,11 @@ const Popover = memo(function Popover({ channelId, ctx, leaves = false, onGone, 
         {item.output ? (
           <FileFrame key={`${item.id}:${item.output.kind}`} output={item.output} positions={positions} v={v} ctx={ctx} onV={(nv) => show(item, nv, false)} onJump={(m) => onJump(channelId, m.id)} head={head} covered={covered} onAsk={(a) => { if (box.current?.contains(document.activeElement)) box.current.focus({ preventScroll: true }); setAsked(new Set(asked).add(a.id)) }} />
         ) : item.hub!.site ? (
-          <SiteFrame key={item.id} thread={channelId} item={item.hub!} onCompose={() => (phone ? setStop(0) : setMode('panel'))} head={head} />
+          <SiteFrame key={item.id} thread={channelId} item={item.hub!} onCompose={() => (phone ? rests(0) : setMode('panel'))} head={head} />
         ) : item.hub!.kind === 'email' ? (
           <MailFrame key={item.id} thread={channelId} item={item.hub!} v={v} onV={(nv) => show(item, nv, false)} head={head} />
         ) : (
-          <PageFrame key={item.id} thread={channelId} item={item.hub!} v={v} display={phone ? (sheetAt === 'full' ? 'fullscreen' : 'inline') : mode === 'panel' ? 'inline' : 'fullscreen'} onV={(nv) => show(item, nv, false)} onCompose={() => (phone ? setStop(0) : setMode('panel'))} head={head} />
+          <PageFrame key={item.id} thread={channelId} item={item.hub!} v={v} display={phone ? (sheetAt === 'full' ? 'fullscreen' : 'inline') : mode === 'panel' ? 'inline' : 'fullscreen'} onV={(nv) => show(item, nv, false)} onCompose={() => (phone ? rests(0) : setMode('panel'))} head={head} />
         )}
         </Failsafe>
       ) : (

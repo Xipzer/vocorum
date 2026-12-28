@@ -261,14 +261,17 @@ svg.flip {
 .ws-table-wrap {
   overflow: auto;
   max-height: 100%;
+  isolation: isolate;
 }
 .ws-table {
   border-collapse: collapse;
   font: 400 13px/18px var(--font);
   min-width: 100%;
 }
+/* Over the rows also as they go (size-glide.ts). */
 .ws-table th {
   position: sticky;
+  z-index: 1;
   top: 0;
   background: var(--bg-3);
   text-align: left;
@@ -829,7 +832,6 @@ html:not([data-desktop]) {
   z-index: var(--z-page);
   border-width: 1px 0 0;
   border-radius: var(--r-sheet-top) var(--r-sheet-top) 0 0;
-  transition: height var(--nav, 0.25s) var(--nav-ease, ease-out);
   /* It comes and goes as a page in a drawer does (13-sheets-menus.css, .panel-sheet). */
   animation: sheet-in var(--sheet-move) var(--sheet-ease);
 }
@@ -840,9 +842,6 @@ html:not([data-desktop]) {
 }
 .workspace-pop.wsp-sheet:is(.at-full, .at-moving)[data-kb-room] {
   max-height: calc(100% - var(--kb-up, 0px));
-}
-.workspace-pop.wsp-sheet[data-dragging] {
-  transition: none;
 }
 .workspace-pop.wsp-sheet[data-leaving] {
   transform: translateY(100%);
@@ -866,6 +865,8 @@ html[data-motion='reduce'] .workspace-pop.wsp-sheet {
   flex: none;
   touch-action: none;
   background: var(--bg-2);
+  /* Above it too, for as long as it comes down from under the clock (size-glide.ts). */
+  box-shadow: 0 calc(-1 * var(--screen-top)) var(--bg-2);
 }
 .wsp-grab {
   width: var(--grab-w);
