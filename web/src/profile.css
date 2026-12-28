@@ -156,15 +156,22 @@
 .sheet-layer.phone .profile-body {
   padding: 46px 16px 0;
 }
+/* The line goes from margin to margin; the tabs begin 16 into it and share what is left, each by its word. The mark
+   lies on the line, its upper corners round: its width is a scale (15-side-panels.css), so they are divided by it. */
 .sheet-layer.phone .profile-body .panel-tabs {
-  margin: 16px -16px 0;
-  gap: 8px;
+  margin-top: 9px;
+  padding: 0 16px;
+  gap: 24px;
   box-shadow: inset 0 -1px var(--line-raised);
 }
 .sheet-layer.phone .profile-body .tab {
-  flex: 1;
-  height: 44px;
+  flex: 1 1 auto;
+  height: 48px;
   font: 600 14px/20px var(--font);
+}
+.sheet-layer.phone .profile-body .panel-tab-beam {
+  bottom: 1px;
+  border-radius: calc(2px / var(--beam-w, 1)) calc(2px / var(--beam-w, 1)) 0 0 / 2px 2px 0 0;
 }
 /* Its pages reach the card's edges, so one goes and the next comes from there. */
 .sheet-layer.phone .profile-body .tab-pages {
@@ -173,9 +180,23 @@
 .sheet-layer.phone .profile-body .tab-page {
   padding-inline: 16px;
 }
+.sheet-layer.phone .profile-heading {
+  margin: 24px 0 8px;
+  font: 500 14px/18px var(--font);
+}
+.sheet-layer.phone .tab-page > .profile-heading:first-child,
+.sheet-layer.phone .tab-page > :first-child > .profile-heading:first-child {
+  margin-top: 16px;
+}
+.sheet-layer.phone .profile-actions {
+  margin-top: 24px;
+}
+.sheet-layer.phone .profile-actions > .button.primary {
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.08);
+}
 .sheet-layer.phone .profile-since time {
   display: block;
-  font: 400 15px/20px var(--font);
+  font: 400 16px/20px var(--font);
   color: var(--text);
 }
 .sheet-layer.phone:not(.tablet) .sheet.profile-sheet:not(.self-sheet) {
@@ -215,8 +236,8 @@
   overflow-y: auto;
 }
 .sheet-layer.phone .profile-bio {
-  margin: 0 0 16px;
-  font: 400 15px/20px var(--font);
+  margin: 0;
+  font: 400 16px/20px var(--font);
 }
 
 /* Phones: his own profile, opened by tapping himself, as Discord's iPhone app shows it: the
@@ -230,40 +251,78 @@
 .self-sheet > .sheet-scroll {
   padding-bottom: 92px;
 }
+/* A page of its own there, not a sheet of actions: rounder at its top. */
+.sheet-layer.phone:not(.tablet) .sheet.self-sheet {
+  border-radius: 38px 38px 0 0;
+}
 /* Anyone's profile on a phone has his own card's head (banner, avatar, name), so the two cards
-   read as one design; only his own adds the status bubble, the rows and Settings. */
+   read as one design; only his own adds the status bubble, the rows and Settings. Measured on Discord's own
+   (iOS, 440 wide): a picture of 80 in a ring of 6, its middle on the banner's foot, the dot at its very corner. */
 .sheet-layer.phone:not(.tablet) .profile-sheet .profile-banner {
-  height: 140px;
+  height: 127px;
 }
 .sheet-layer.phone:not(.tablet) .profile-sheet .profile-avatar {
-  top: 84px;
+  top: 81px;
   left: 10px;
+  --dot-x: 6px;
+  --dot-y: 6px;
+  --dot-cut: 3px;
 }
-.sheet-layer.phone:not(.tablet) .profile-sheet .profile-avatar .avatar.panel {
-  --face: 92px;
-}
+/* What he thinks: over the banner's foot beside his picture, with two discs that rise from the picture to it. */
 .self-sheet .profile-bubble {
   position: absolute;
-  top: 150px;
-  left: 124px;
-  right: 16px;
+  top: 119px;
+  left: 106px;
   display: flex;
   align-items: center;
   gap: 8px;
   width: fit-content;
-  max-width: calc(100% - 140px);
-  min-height: 44px;
-  padding: 0 16px;
-  border-radius: 22px;
+  max-width: calc(100% - 122px);
+  min-height: 42px;
+  padding: 0 13px;
+  border-radius: 16px;
   background: var(--bg-4);
-  color: var(--text-muted);
-  font: italic 500 15px/20px var(--font);
+  box-shadow: inset 0 0 0 1px var(--line-raised), var(--shadow-float);
+  color: var(--text);
+  font: italic 400 16px/20px var(--font);
   text-align: left;
 }
-/* An iPad's banner and picture are the small card's: the bubble starts under the banner, beside the picture. */
+.self-sheet .profile-bubble::before,
+.self-sheet .profile-bubble::after {
+  content: '';
+  position: absolute;
+  border-radius: 50%;
+  background: inherit;
+  box-shadow: inset 0 0 0 1px var(--line-raised);
+}
+.self-sheet .profile-bubble::before {
+  top: -16px;
+  left: 0;
+  width: 12px;
+  height: 12px;
+}
+/* Only what stands out of the bubble, and the bubble's own line under it. */
+.self-sheet .profile-bubble::after {
+  top: -9px;
+  left: 13px;
+  width: 20px;
+  height: 20px;
+  clip-path: inset(0 0 10px);
+}
+.self-sheet .profile-bubble-plus {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--text-strong);
+  color: var(--bg-4);
+}
+/* An iPad's banner and picture are the small card's. */
 .sheet-layer.tablet .self-sheet .profile-bubble {
-  top: 111px;
-  left: 108px;
+  top: 97px;
+  left: 106px;
 }
 .self-sheet .profile-bubble span,
 .self-sheet .profile-bubble {
@@ -278,14 +337,17 @@
   margin-right: -3px;
 }
 .sheet-layer.phone:not(.tablet) .profile-sheet .profile-body {
-  padding-top: 58px;
+  padding-top: 62px;
 }
 .sheet-layer.phone:not(.tablet) .profile-sheet .profile-name {
-  font-size: 26px;
-  line-height: 32px;
+  font: 600 24px/30px var(--font);
 }
-.self-sheet .profile-heading {
-  margin: 20px 0 8px;
+.sheet-layer.phone:not(.tablet) .profile-sheet .profile-name + .profile-user {
+  margin-top: 3px;
+}
+.sheet-layer.phone:not(.tablet) .profile-sheet .profile-user {
+  font-size: 16px;
+  line-height: 20px;
 }
 .self-sheet .profile-group {
   overflow: hidden;
@@ -331,10 +393,10 @@
   margin: 0;
 }
 .self-sheet .profile-write {
-  min-height: 24px;
+  min-height: 20px;
   position: relative;
   color: var(--text-muted);
-  font: 400 15px/20px var(--font);
+  font: 400 16px/20px var(--font);
   text-align: left;
 }
 .self-sheet .profile-write::before {

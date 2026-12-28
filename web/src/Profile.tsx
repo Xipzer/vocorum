@@ -155,7 +155,7 @@ function ProfileCard({ of, channelId, finish, self, current }: { of: ProfileOf; 
   ]
   const buttons = <div className="profile-actions">
     {actions.map((a) => (
-      <button key={a.label} className={`button${!desktop ? ' wide' : a.go ? ' success' : ''}`} onClick={() => {
+      <button key={a.label} className={`button${!desktop ? ` wide${a.go ? ' primary' : ''}` : a.go ? ' success' : ''}`} onClick={() => {
         const run = () => { if (allowed()) a.run() }
         if (self && !chrome) run()
         else finish(run)
@@ -193,7 +193,7 @@ function ProfileCard({ of, channelId, finish, self, current }: { of: ProfileOf; 
       </div>
       {self && (
         <button className="profile-bubble" dir="auto" onClick={self.onCustom}>
-          {custom ? <E>{custom.text}</E> : <><Icon name="plus" size={16} /><span>Set Custom Status</span></>}
+          {custom ? <E>{custom.text}</E> : <><i className="profile-bubble-plus" aria-hidden="true"><Icon name="plus" size={12} /></i><span>Set Custom Status</span></>}
         </button>
       )}
       <div className="profile-body">

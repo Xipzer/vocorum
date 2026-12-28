@@ -190,7 +190,7 @@ const CONTENT_WIDE: Record<string, string> = {
   'attach-sheet.css: .attach-bar button': 'an action keeps its built-in label; the bar is capped at the drawer less 16px and scrolls horizontally',
   'phone-list.css: .sidebar .list-pill': 'capped at 100%; the app\'s own words',
   'phone-list.css: html:not([data-desktop]) { .sidebar .side-title }': 'capped at the width of the header; the remaining space is a separate scroll-to-top target',
-  'profile.css: .self-sheet .profile-bubble': 'capped at the card less 140px; its text gives way',
+  'profile.css: .self-sheet .profile-bubble': 'capped at the card less 122px; its text gives way',
   'profile.css: .self-sheet .profile-dock': 'the profile sheet\'s own buttons',
   'calm-lists.css: .cm-toast': 'capped at the page less its insets; the app\'s own words',
   'terminal.css: .tm-keys > button:is(:nth-child(-n + 3), :last-child)': 'esc, tab, ctrl and paste, the app\'s own words, with 3px on both sides',
