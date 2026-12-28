@@ -14,7 +14,7 @@ import { createContext, Fragment, useContext, useEffect, useLayoutEffect, useRef
 import { FormError } from './ErrorNote.tsx'
 import { because } from './failure.ts'
 import { api, ApiError, within, type AppDownload, type CodeWays, type MadeCode, type Reach, type SignInCode, type Channel, type Guild, type GuildMember, type HubState, type Overwrite, type Presence, type Role, type User } from './api.ts'
-import { hubAway } from './writes.ts'
+import { hubAway, orNotDone } from './writes.ts'
 import { native, ownComputer, shareOrigin } from './native.ts'
 import { Avatar } from './Avatar.tsx'
 import { BotTag } from './BotTag.tsx'
@@ -1697,7 +1697,7 @@ export function AddDevice({ onAdded, inline, first }: { onAdded?: () => void; /*
   useEffect(() => { if (asked.current && code) end.current?.scrollIntoView({ block: 'nearest' }) }, [code])
   const left = code ? Math.max(0, code.expires_at - now) : 0
   const shown = code ? `${code.code.slice(0, 3)} ${code.code.slice(3)}` : ''
-  const cancel = inline && code && <button className="link-button settings-quiet" onClick={() => { void api.endCode(code.id).catch(() => {}); inline.onClose() }}>Cancel</button>
+  const cancel = inline && code && <button className="link-button settings-quiet" onClick={() => { void orNotDone(api.endCode(code.id), 'The code was not ended, so it still works.').catch(store.failed); inline.onClose() }}>Cancel</button>
   if (inline)
     return (
       <div className="add-device-card">

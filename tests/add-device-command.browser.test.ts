@@ -74,5 +74,12 @@ test.skipIf(!ready)('/add-device shows a card only you see, and says when the de
   expect((await owner.json(`/client/channels/${channel}/messages`)).messages.length).toBe(before)
   await card.getByRole('button', { name: 'Done' }).click()
   await expect(p.locator('.vcard').count()).resolves.toBe(0)
+
+  // Cancelled, and the hub did not end it: the card went, and the code still let a device in without a word of it.
+  await p.route('**/client/codes/*', (r) => (r.request().method() === 'DELETE' ? r.fulfill({ status: 500, json: {} }) : r.fallback()))
+  await box.fill('/add-device')
+  await box.press('Enter')
+  await card.getByRole('button', { name: 'Cancel' }).click()
+  await p.locator('.snackbar.bad', { hasText: 'The code was not ended, so it still works.' }).waitFor()
   await context.close()
 }, 60_000)
