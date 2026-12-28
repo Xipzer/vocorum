@@ -70,6 +70,8 @@ test.skipIf(!behaviour)('Jump to present fills a tall window when the newest pag
     await go(thread.id)
     await row(49).waitFor()
     await expect.poll(() => requests.includes('latest')).toBe(true)
+    // The rows out of sight are drawn a moment later.
+    await expect.poll(async () => (await measure()).rows).toBe(50)
     const kept = await measure()
     initial.resolve()
     await row(-1).waitFor({ state: 'attached' })
