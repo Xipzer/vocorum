@@ -31,7 +31,8 @@ export async function watchLoads(p: Page, ms = 700) {
     const keyOf = (el: Element) => { const own = el.classList.contains('st') ? ['st'] : [...el.classList].filter((c) => !DRAWN.test(c)); return own.length ? own.map((c) => `.${CSS.escape(c)}`).join('') : '' }
     const box = (el: Element) => { const r = el.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height } }
     type Box = ReturnType<typeof box>
-    const markIn = (el: Element, bars: boolean): Box | null => { const m = [...el.querySelectorAll(bars ? 'i.shape-to-come' : 'svg, img')].find(shown); return m ? box(m) : null }
+    // A face is one picture, whatever is drawn in it: a photo, or the app's sign on a colour.
+    const markIn = (el: Element, bars: boolean): Box | null => { const m = [...el.querySelectorAll(bars ? 'i.shape-to-come, .avatar.shape-to-come' : 'svg, img, .avatar')].find(shown); return m ? box(m) : null }
     type Part = Box & { key: string; mark: Box | null; /** The box it is in, of those before it. */ within: number }
     type Snap = { root: Element; surface: Element; label: string; at: string; top: number; known: Set<Element>; parts: Part[]; stood: Map<Element, number>; sig: string; still: boolean; tab: string; mark?: [number, number] }
     /** Which of its tabs is open: with another one, another list comes. */
