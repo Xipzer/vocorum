@@ -378,6 +378,8 @@ div.steps {
 /* Swipe to reply (swipe-reply.ts): the row follows the finger leftward, the reply arrow standing
    still at its end comes up with it and fills past the catch point; let go, the row springs back. */
 .message[data-reply] { translate: var(--reply-dx, 0px) 0; }
+/* On a layer of its own while the finger has it: slid, not drawn again, and the tint of a row that names you leaves no line. */
+.message[data-reply-swipe] { will-change: translate; }
 .message[data-reply-return], .message[data-reply-return] > .reply-swipe {
   transition: translate var(--move) cubic-bezier(0.2, 0.9, 0.3, 1.15), opacity var(--move) ease-out, scale var(--move) ease-out;
 }

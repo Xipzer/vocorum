@@ -79,7 +79,7 @@ import { useHubGone, useWhenBack, useWhenCut } from './hub-away.ts'
 import { OneConversation } from './OneConversation.tsx'
 import { listen } from './perf.ts'
 import { away, followSwipe } from './gesture.ts'
-import { goingShield } from './nav-slide.ts'
+import { goingShield, lift, lower } from './nav-slide.ts'
 import { pullsAway } from './sheet-move.ts'
 import { offTop } from './scroller.ts'
 import { goesFromHere, takenOff } from './taken-off.ts'
@@ -455,10 +455,11 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, foot
     const width = () => el.clientWidth || 1
     const place = (x: number) => {
       const [page, list] = parts(), w = width()
+      lift(page, list)
       if (page) page.style.transform = `translateX(${x}px)`
       if (list) { list.style.visibility = 'visible'; list.style.transform = `translateX(${-30 * (1 - x / w)}%)`; list.style.filter = lit(x / w) }
     }
-    const clear = () => { for (const p of parts()) if (p) p.style.transform = p.style.visibility = p.style.filter = '' }
+    const clear = () => { lower(...parts()); for (const p of parts()) if (p) p.style.transform = p.style.visibility = p.style.filter = '' }
     const off = () => {
       swiped.current = true
       if (section === null) close()
