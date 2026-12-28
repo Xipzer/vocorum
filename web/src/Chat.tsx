@@ -3821,6 +3821,13 @@ export function Chat({
     follow.glide(el, key === 'Home' ? 0 : end ? 'end' : to)
   }
 
+  // Measured with the rest of it, before the slide that brings it in is set off: after that all of it is styled once more first.
+  useLayoutEffect(() => {
+    const el = scroller.current
+    if (!el) return
+    spot.note(el)
+    underLine(el)
+  }, [])
   // Late images, expanding steps and the keyboard change heights: keep a reader at the bottom.
   useEffect(() => {
     const el = scroller.current
@@ -3853,8 +3860,6 @@ export function Chat({
       },
       there: () => follow.draws(el, 0),
     })
-    spot.note(el)
-    underLine(el)
     // What he opens or closes in it stands where he pressed, or at the end he is at. What changes while that shows its way
     // is held once it is there.
     const folds = foldsIn(el, {

@@ -2,7 +2,7 @@
 
 import { goTo } from './layers.ts'
 import { pressedOutside } from './chat-open.ts'
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 import { api, reportFocus, reportHand, type Channel, type HubState, type NotifyLevel } from './api.ts'
 import type { SheetAction, SheetAt, SheetSpec } from './Sheet.tsx'
 import { sessionActions } from './session-actions.ts'
@@ -47,12 +47,15 @@ const touch = () => fits('(pointer: coarse)')
 // be seen, but only what has the focus is being read: its chat then alerts like any other. Behind a
 // locked screen nobody reads, whatever the window says of itself; `away` tells the hub why.
 export function useFocusReporting(channelId: string | null) {
+  // One set of ears for all chats: WebKit works the page's styles out anew for one on the window that hears a wheel or a finger,
+  // and each chat he pressed took them away and put them there again, before its first picture.
+  const at = useRef(channelId), here = useRef(() => {})
   useEffect(() => {
     let idle: ReturnType<typeof setTimeout>
     let away = false
     const send = () => {
       const locked = screenLocked()
-      reportFocus({ channel_id: channelId, visible: document.visibilityState === 'visible' && !away, front: !locked && (touch() || document.hasFocus()), away: locked ? 'locked' : undefined })
+      reportFocus({ channel_id: at.current, visible: document.visibilityState === 'visible' && !away, front: !locked && (touch() || document.hasFocus()), away: locked ? 'locked' : undefined })
     }
     const active = () => {
       clearTimeout(idle)
@@ -78,8 +81,11 @@ export function useFocusReporting(channelId: string | null) {
     window.addEventListener('blur', send)
     // Unlocking is input: a window that was idle behind the lock is in use again.
     const offLock = onScreenLock(() => { if (!screenLocked()) active(); send() })
-    active()
-    send()
+    here.current = () => {
+      away = false
+      active()
+      send()
+    }
     return () => {
       clearTimeout(idle)
       for (const e of events) window.removeEventListener(e, input, how)
@@ -88,6 +94,10 @@ export function useFocusReporting(channelId: string | null) {
       window.removeEventListener('blur', send)
       offLock()
     }
+  }, [])
+  useEffect(() => {
+    at.current = channelId
+    here.current()
   }, [channelId])
 }
 
