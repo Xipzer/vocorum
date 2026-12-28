@@ -179,6 +179,10 @@
   background: color-mix(in srgb, var(--accent) 12%, var(--sel));
   color: var(--text-strong);
 }
+/* But for the open page's own, which has a touch of the accent, as the beam beside its sections. */
+.settings-nav-item[aria-current='page'] > svg:first-child {
+  color: var(--settings-highlight);
+}
 .settings-nav-item.red {
   color: var(--danger-text);
 }
