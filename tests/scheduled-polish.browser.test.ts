@@ -101,6 +101,19 @@ test.skipIf(!behaviour)('the drawer keeps its layout: sections, one row each, wh
   await p.context().close()
 }, 60_000)
 
+test.skipIf(!behaviour)('a routine has the whole width where no row has a cross, and on a phone, where words go on under a button', async () => {
+  for (const size of ['desktop', 'phone'] as const) {
+    const p = await open(size)
+    if (size === 'desktop') await p.route('**/client/schedules', (r) => r.fulfill({ json: { schedules: [] } }))
+    await drawer(p, size === 'phone')
+    const routine = p.locator('.scheduled-list .reminder-row.routine')
+    await expect.poll(() => routine.count()).toBe(5)
+    expect(await rows(p).count()).toBe(size === 'desktop' ? 5 : 9)
+    expect(new Set(await routine.evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().right - el.querySelector('.reminder-main')!.getBoundingClientRect().right)))), size).toEqual(new Set([8]))
+    await p.context().close()
+  }
+}, 60_000)
+
 for (const [name, size] of [['1440', 'desktop'], ['phone', 'phone']] as const) {
   test.skipIf(!stills)(`stills: scheduled drawer at ${name}`, async () => {
     const p = await open(size)

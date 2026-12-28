@@ -200,13 +200,13 @@
 /* The words under it begin beside what is left of the button's reach, and go on under it. */
 .scheduled-list .notification-hold .reminder-text { padding-right: 0; }
 .scheduled-list .notification-hold .reminder-text::before { content: ''; float: right; width: var(--quick-room, 0); height: calc(var(--quick-under, 0px) - 2 * var(--card-mid) - 2px); }
-/* A routine has no cancel cross (it is changed in Kimaki), but keeps its column: every row's text
-   ends on the same edge. */
+/* A routine has no cancel cross (it is changed in Kimaki). On a computer it keeps the column of the rows that have one, while
+   there are such: every row's text ends on the same edge. On touch the words of a row go on under its button. */
 .scheduled-list { --row-ends: var(--hit); }
 /* A message has a pencil beside its cross: the rows with one button, or none, keep that place free too. */
 .scheduled-list.edits { --row-ends: calc(var(--hit) * 2 + 8px); }
 .scheduled-list.edits .reminder-row:not(.scheduled) > .reminder-cancel { margin-left: calc(var(--hit) + 8px); }
-.scheduled-list .reminder-row.routine { padding-right: calc(8px + var(--row-ends) + 8px); }
+html[data-desktop] .scheduled-list.crossed .reminder-row.routine { padding-right: calc(8px + var(--row-ends) + 8px); }
 /* What heads its lists stands where it does in the other lists of Agents, the note under them where their words do. */
 .agents-panel .scheduled-list .panel-section { padding-inline: 0; }
 .scheduled-list .panel-note { margin-inline: 8px; padding-inline: 12px; }

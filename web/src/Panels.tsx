@@ -2277,6 +2277,10 @@ export function ScheduledPanel({ channelId, opening, onClose, onOpen, onJump }: 
   const fleet = useStore((d) => d.machines), off = fleet.filter((m) => m.online === false).map((m) => m.name.toLowerCase())
   const routineCount = routines.reduce((n, m) => n + m.routines.length, 0)
   const cached = list.length + reminders.length > 0
+  // What a row has at its end, the others keep room for as long as the list is open: taking the last one away moves no words.
+  const ends = useRef({ cross: false, pencil: false }).current
+  ends.cross ||= cached
+  ends.pencil ||= desktop && editable && list.length > 0
   const status = checkingAccess ? 'loading' : read
   const never = useStore((d) => d.reminders === null)
   const first = never && !cached && status !== 'ready' && status !== 'failed'
@@ -2286,7 +2290,7 @@ export function ScheduledPanel({ channelId, opening, onClose, onOpen, onJump }: 
   }
   return (
     <Panel title="Scheduled" icon="calendar" count={list.length + reminders.length + routineCount} onClose={onClose}>
-      <div ref={body} className={`panel-body scheduled-list${desktop && editable && list.length > 0 ? ' edits' : ''}`} {...liveRows}>
+      <div ref={body} className={`panel-body scheduled-list${ends.cross ? ' crossed' : ''}${ends.pencil ? ' edits' : ''}`} {...liveRows}>
         {channelId && <div className="panel-section schedule-scope">{where(channelId)}<button className="link-button" onClick={() => sessionActions.scheduled?.()}>All scheduled</button></div>}
         {status === 'failed' ? <InboxRead line={cached || routineCount > 0} wait={<Outlines of="scheduled" label="Loading scheduled messages and reminders" />}
           error={`Couldn't load scheduled messages and reminders.${cached ? ' Showing previously loaded items.' : ''}`}
