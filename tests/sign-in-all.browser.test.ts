@@ -178,6 +178,16 @@ test.skipIf(!behaviour)('closed on the way: what is signed in stays, and nothing
   } finally { await p.context().close() }
 }, 60_000)
 
+test.skipIf(!behaviour)('a computer that takes long for its page: nothing is there to approve yet, and the row says so', async () => {
+  quiet.add('laptop')
+  const { p, press, item, button, rows } = await menu('computer')
+  try {
+    await press(item)
+    await expect.poll(rows).toContain('Laptop | Getting the page')
+    expect(await button('Open page').isDisabled()).toBe(true)
+  } finally { await p.context().close() }
+}, 60_000)
+
 // Everywhere it is offered it is the same window: the Usage page's "Sign in again", and an agent's button after its /login.
 test.skipIf(!behaviour)('from the Usage page and from an agent\'s message', async () => {
   const p = await f.page(SIZES.computer, { theme: 'dark' }), box = p.getByRole('dialog', { name: 'Sign in on all computers' })

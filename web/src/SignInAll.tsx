@@ -92,7 +92,7 @@ function SignInAll({ spec, onClose }: { spec: Open; onClose: () => void }) {
       </> : <button type="button" className="button success" onClick={close}>Done</button>}
     >
       <div className="field usage-limit sign-all">
-        {machines.map((m) => <SignRow key={m} machine={m} row={rows.get(m)!} name={nameOf(m)} other={whose} again={at === null ? () => run.again(m) : undefined} />)}
+        {machines.map((m) => <SignRow key={m} machine={m} row={rows.get(m)!} name={nameOf(m)} page={page !== null} other={whose} again={at === null ? () => run.again(m) : undefined} />)}
       </div>
       {field && <label className="field sign-all-address">
         <span className="field-label">Address of the last page</span>
@@ -104,7 +104,7 @@ function SignInAll({ spec, onClose }: { spec: Open; onClose: () => void }) {
   )
 }
 
-function SignRow({ machine, row, name, other, again }: { machine: string; row: Row; name: string; other: (id: string) => string | undefined; again?: () => void }) {
+function SignRow({ machine, row, name, page, other, again }: { machine: string; row: Row; name: string; /** The maker's page is here to be opened. */ page: boolean; other: (id: string) => string | undefined; again?: () => void }) {
   const it = useComputer(machine), off = row.sign === 'next' && it?.online === false
   const bad = row.sign === 'failed' || row.sign === 'other'
   const why = row.sign === 'other' ? `Signed in as ${inSentence((row.account && other(row.account)) ?? 'another account')}` : row.why ?? 'Not signed in'
@@ -113,7 +113,7 @@ function SignRow({ machine, row, name, other, again }: { machine: string; row: R
       <MachineFace machine={machine} named />
       <span><bdi>{name}</bdi>{(bad || row.why) && <small className="sign-why">{why}</small>}</span>
       {bad ? <button type="button" className="button small" disabled={!again} aria-label={`Try again on ${name}`} onClick={again}>Try again</button>
-        : <span className="sign-says" role="status">{off ? awayState(it) : row.sign === 'next' ? 'Next' : <WaitLine done={row.sign === 'done'}>{row.sign === 'done' ? 'Signed in' : row.sign === 'checks' ? 'Signing in' : 'Approve in the browser'}</WaitLine>}</span>}
+        : <span className="sign-says" role="status">{off ? awayState(it) : row.sign === 'next' ? 'Next' : <WaitLine done={row.sign === 'done'}>{row.sign === 'done' ? 'Signed in' : row.sign === 'checks' ? 'Signing in' : page ? 'Approve in the browser' : 'Getting the page'}</WaitLine>}</span>}
     </div>
   )
 }
