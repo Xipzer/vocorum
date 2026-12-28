@@ -9,7 +9,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { expect, test } from 'vitest'
 import { hubPaths, loadConfig } from '../src/config.ts'
-import { findKimaki, hasPrograms, installPrograms, kimakiSetup, runBy } from '../src/kimaki-setup.ts'
+import { fetchPrograms, findKimaki, hasPrograms, installPrograms, kimakiSetup, runBy } from '../src/kimaki-setup.ts'
 import { startTestHub } from './helpers.ts'
 
 const dir = path.resolve(import.meta.dirname, '../src/agent-programs')
@@ -81,6 +81,26 @@ test('a download that breaks off is carried on by the next try; a cancelled one 
     fs.rmSync(root, { recursive: true, force: true })
   }
 }, 60_000)
+
+test.skipIf(process.platform !== 'linux')('what has come in never counts back, also while it is put on the disk', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'vocorum-programs-')), bin = path.join(root, 'bin')
+  const saved = { PATH: process.env['PATH'], node: process.execPath }
+  fs.mkdirSync(bin)
+  // An npm that brings 5 MB, and a disk that takes its time.
+  fs.writeFileSync(path.join(bin, 'npm'), '#!/bin/sh\nmkdir -p download && head -c 5000000 /dev/zero > download/file && sleep 3\n', { mode: 0o755 })
+  fs.writeFileSync(path.join(bin, 'sync'), '#!/bin/sh\nsleep 3\n', { mode: 0o755 })
+  const got: number[] = []
+  try {
+    process.env['PATH'] = `${bin}:${saved.PATH}`
+    process.execPath = path.join(bin, 'node')
+    await fetchPrograms(hubPaths(root), (mb) => got.push(mb))
+  } finally {
+    process.env['PATH'] = saved.PATH
+    process.execPath = saved.node
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+  expect(new Set(got)).toEqual(new Set([5]))
+}, 30_000)
 
 test.skipIf(process.platform !== 'linux')('Kimaki is told of the hub\'s own OpenCode only where the computer has none it can use', async () => {
   const t = await startTestHub({ extensions: [] })

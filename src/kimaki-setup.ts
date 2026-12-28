@@ -240,6 +240,8 @@ export async function fetchPrograms(paths: HubPaths, got: (mb: number, saved?: n
       throw error
     }
     await mendNative(dir)
+    // All has come in: its folder goes now, and would count as nothing.
+    clearInterval(timer)
     // Kept when it fails: the next try carries on with the files that have come in.
     fs.rmSync(cache, { recursive: true, force: true })
     let said = 0
