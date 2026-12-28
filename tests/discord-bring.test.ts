@@ -5,7 +5,7 @@ import fs from 'node:fs'
 import http from 'node:http'
 import type net from 'node:net'
 import path from 'node:path'
-import { afterAll, beforeAll, beforeEach, expect, test } from 'vitest'
+import { afterAll, beforeAll, beforeEach, expect, test, vi } from 'vitest'
 import { initHub, loadConfig } from '../src/config.ts'
 import { readsOf } from '../src/discord/connect.ts'
 import { jobs, programFrom } from '../src/discord/local.ts'
@@ -186,7 +186,7 @@ test('a file that did not come is said, and comes by itself once Discord gives i
   routes[at] = [...(was[at] as object[]), { ...(was[at] as object[])[0], id, content: 'The plan', attachments: [one] }]
   routes[channels] = (was[channels] as Array<{ id: string }>).map((c) => (c.id === GENERAL ? { ...c, last_message_id: id } : c))
   routes[`${at}/${id}`] = (routes[at] as object[]).at(-1)
-  const lacks = async () => (await now()).servers[0]!.lacks, run = () => JSON.parse(fs.readFileSync(file(), 'utf8')).run as { at: string; tries?: number }
+  const lacks = async () => (await now()).servers[0]!.lacks, run = () => JSON.parse(fs.readFileSync(file(), 'utf8')).run as { at: string; servers: string[]; tries?: number }
   const bring = async () => { expect((await sam.fetch(`/client/setup/bring/${G}`, { method: 'POST', json: {} })).status).toBe(200); await isHere() }
   files = 503
   await bring()
@@ -208,6 +208,14 @@ test('a file that did not come is said, and comes by itself once Discord gives i
   const third = run()
   await goOnBringing(t.paths, Date.parse(third.at) + 25 * 3600_000)
   expect(run()).toEqual(third)
+  // The hub was started a moment ago: nothing goes on with a server that is here, and a press fetches that one alone.
+  const up = vi.spyOn(process, 'uptime').mockReturnValue(1)
+  try {
+    expect((await now()).servers[0]!.state).toBe('here')
+    expect((await sam.fetch(`/client/setup/bring/${G}`, { method: 'POST', json: {} })).status).toBe(200)
+  } finally { up.mockRestore() }
+  expect(run().servers).toEqual([G])
+  await isHere()
   files = 200
   await bring()
   expect(await lacks()).toBeUndefined()

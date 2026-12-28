@@ -155,7 +155,7 @@ export async function bringNow(paths: HubPaths): Promise<Bring> {
   const there = Array.isArray(found) ? found : []
   const servers = [...there, ...login.asked.filter((g) => !there.some((s) => s.id === g.id)).map((g) => ({ ...g, icon: null, channels: 0, people: null, written: true, closed: [] }))]
   const works = await running(paths), report = readsOf(paths), at = Date.parse(login.run?.at ?? '') || 0
-  const begins = Date.now() - at < BEGINS_MS || (before(at) && process.uptime() * 1000 < WAKES_MS + BEGINS_MS), begun = Date.parse(lastRun(paths).started ?? '') >= at
+  const begins = Date.now() - at < BEGINS_MS, wakes = before(at) && process.uptime() * 1000 < WAKES_MS + BEGINS_MS, begun = Date.parse(lastRun(paths).started ?? '') >= at
   return {
     offered: true,
     agent,
@@ -166,7 +166,8 @@ export async function bringNow(paths: HubPaths): Promise<Bring> {
       const read = report[g.id], of = read ? read.channels + read.threads : 0, got = read ? read.complete + (read.unreadable?.length ?? 0) : 0
       if (!login.asked.some((a) => a.id === g.id)) return { ...g, state: 'found' }
       const inRun = login.run?.servers.includes(g.id) === true
-      if ((works || begins) && (!read?.whole || (inRun && (!begun || got < of)))) {
+      // One that is here does not go on at the hub's start: goOnBringing.
+      if (read?.whole ? (works || begins) && inRun && (!begun || got < of) : works || begins || wakes) {
         const left = read ? minutesLeft(g.id, got, of) : null
         return { ...g, state: 'reading', ...(of > 0 && { read: got, of }), ...(left !== null && { left }) }
       }
@@ -190,6 +191,8 @@ export async function bringServer(paths: HubPaths, id: string): Promise<void> {
 const left = (paths: HubPaths, asked: Named[]) => { const report = readsOf(paths); return asked.filter((g) => !report[g.id]?.whole).map((g) => g.id) }
 
 async function read(paths: HubPaths, servers: string[], quick: boolean, tries = 0) {
+  // Without a name the import takes every server the bot is in.
+  if (!servers.length) return
   // Discord was asked meanwhile, and somebody may have pressed.
   if (await running(paths)) return
   keep(paths, { ...kept(paths)!, run: { at: new Date().toISOString(), servers, ...(tries && { tries }) } })
