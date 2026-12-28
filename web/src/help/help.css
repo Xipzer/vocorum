@@ -23,8 +23,8 @@
   .help-row:hover, .help-hit:hover { background: var(--fill-hover); }
   .help-card:hover::after { box-shadow: inset 0 0 0 1px var(--text-quiet); }
 }
-.help-found { display: grid; gap: 2px; margin-top: 12px; }
-.help-hit { display: flex; align-items: center; gap: 12px; padding: 8px; border-radius: var(--r-control); text-align: left; }
+.help-found { display: grid; margin-top: 11px; }
+.help-hit { display: flex; align-items: center; gap: 12px; padding: 9px 8px; border-radius: var(--r-control); text-align: left; }
 .help-hit b { display: flex; align-items: center; gap: 8px; font: 600 15px/20px var(--font); color: var(--text-strong); }
 .help-hit small { font: 400 14px/18px var(--font); color: var(--text-muted); }
 .help-none { margin: 12px 8px; font: 400 15px/20px var(--font); color: var(--text-muted); }
@@ -36,8 +36,8 @@
 .help-name { display: flex; align-items: center; gap: 6px; margin: 0 0 8px; font: 600 14px/18px var(--font); color: var(--text-muted); }
 .help-name > svg { color: var(--text-strong); }
 .help-says { margin: 8px 0 20px; font: 400 16px/22px var(--font); color: var(--text-muted); }
-.help-steps { display: grid; gap: 4px; margin: 0 -10px 24px; padding: 0; list-style: none; }
-.help-steps li > * { display: flex; gap: 12px; width: 100%; padding: 10px; border-radius: var(--r-control); text-align: left; font: 400 16px/22px var(--font); color: var(--text); transition: background var(--move); }
+.help-steps { display: grid; margin: -2px -10px 22px; padding: 0; list-style: none; }
+.help-steps li > * { display: flex; gap: 12px; width: 100%; padding: 12px 10px; border-radius: var(--r-control); text-align: left; font: 400 16px/22px var(--font); color: var(--text); transition: background var(--move); }
 .help-steps i { flex: none; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; font: 600 12px/1 var(--font); font-style: normal; color: var(--text-muted); box-shadow: inset 0 0 0 1.5px var(--line-raised); transition: background var(--move), color var(--move); }
 .help-steps li[aria-current] > * { background: var(--fill-hover); }
 .help-steps li[aria-current] i { color: var(--accent-ink); background: var(--accent); box-shadow: none; }
