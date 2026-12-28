@@ -14,7 +14,7 @@ import { eventApplied, eventsTold, eventsWait } from './perf.ts'
 import { afterThoseInLine } from './in-line.ts'
 import { recentUntil } from './thread-list.ts'
 import { KEEP_DAYS, lastOwner } from './kept-owner.ts'
-import { KEEP_CHATS, editKeptMessage, flushKept, keepPage, keptPage, keptRead, keptWhole, messagesRead, openMessages, reconcileKeptPage, removeKeptMessages } from './message-cache.ts'
+import { KEEP_CHATS, editKeptMessage, flushKept, keepPage, keptEmpty, keptPage, keptRead, keptWhole, lendScreen, messagesRead, openMessages, reconcileKeptPage, removeKeptMessages } from './message-cache.ts'
 import { takesPlace } from './row-key.ts'
 import { hasStart, keepStart, keptStart, type KeptStart } from './kept-start.ts'
 import { doing, keepFleet, keptFleet, onlyReadable, unvouched } from './kept-fleet.ts'
@@ -2230,12 +2230,20 @@ class Store {
     // as a list caught up in place, stale from its newest message, so live ones wait for the
     // catch-up and the hub's newest page takes the kept page's place without a jump.
     if (!this.data.messages[channelId] && !older && !refresh) {
-      const read = await messagesRead()
+      // What is new since he read here is asked of the hub, with the place he read to, where the last screen does not reach that.
+      const seen = this.data.seen[channelId], lent = keptRead().then(() => lendScreen(channelId, (list, whole) => !this.data.online || !seen ||
+        !snowflakeGt(this.last(channelId), seen) || reaches({ list, hasMore: !whole, loading: false }, seen)))
+      const read = await messagesRead(150, lent)
       if (epoch !== this.accountEpoch) return
       if (this.showKept(channelId)) return this.loadMessages(channelId, { refresh: true, inPlace: true })
+      // Nothing is written there, as far as this device was told: that is known without the hub too.
+      if (this.data.keptAt !== undefined && this.channel(channelId) && (!this.last(channelId) || keptEmpty(channelId))) {
+        this.setMessages(channelId, { list: [], hasMore: false, loading: false, staleFrom: '0', kept: true })
+        return this.loadMessages(channelId, { refresh: true, inPlace: true })
+      }
       // A device slow to read them: the hub is asked meanwhile, and the kept page still shows as soon
       // as it is read, if the hub has not answered by then. Never after the hub said he may not read it.
-      if (!read) void keptRead().then(() => {
+      if (!read) void lent.then(() => {
         if (this.refusedIn.get(channelId) !== epoch && epoch === this.accountEpoch && this.showKept(channelId)) void this.loadMessages(channelId, { refresh: true, inPlace: true }).catch(() => {})
       })
     }
@@ -2500,7 +2508,7 @@ class Store {
       const list = now?.list ?? current?.list ?? []
       // A cut while the read was out (Jump to present) moved the paging boundary: the rows
       // that survive say whether there is more, not the list as it was when the read began.
-      this.setMessages(channelId, { ...now, list, hasMore: firstPage ? false : now?.hasMore ?? current?.hasMore ?? false, loading: false, initialPending: undefined, initialFailed: firstPage || (!older && !list.length) })
+      this.setMessages(channelId, { ...now, list, hasMore: firstPage ? false : now?.hasMore ?? current?.hasMore ?? false, loading: false, initialPending: undefined, initialFailed: firstPage || (!older && !list.length && !(now?.kept && pageKnown(now))) })
       // What waits to go is on this device, and stands in the chat though the hub's messages could not
       // be read: a start with no kept page (none for this chat, or read too late to be drawn) and the
       // hub out of reach said "Could not load messages" and showed nothing he had written.

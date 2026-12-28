@@ -19,6 +19,7 @@ import { forgetStart } from './kept-start.ts'
 import { forgetFleet } from './kept-fleet.ts'
 import { forgetFaces, openFaces } from './kept-faces.ts'
 import { forgetPages, keepPagesOf, openPages } from './kept-pages.ts'
+import { forgetScreens, openScreens, readScreen } from './kept-screens.ts'
 import { forgetPreviews, openPreviews, previewsChanged, previewsOf } from './kept-previews.ts'
 
 const DB = 'vocorum-messages'
@@ -40,6 +41,12 @@ let generation = 0
 const pages = new Map<string, Message[]>()
 // The message a chat begins with, where its page reached back that far: true for as long as that message is the page's first.
 const starts = new Map<string, string>()
+// Of those, the ones that came from the store of last screens (kept-screens.ts): this one has nothing of the chat.
+const lent = new Set<string>()
+// The hub had nothing of these any more, as last heard.
+const empties = new Set<string>()
+/** Known to be empty, though something was once written there. */
+export const keptEmpty = (channelId: string) => empties.has(channelId)
 let ready: Promise<void> = Promise.resolve()
 const due = new Map<string, { before?: Message[]; messages: Message[]; start?: string }>()
 let timer = 0, timerAt = 0
@@ -60,6 +67,7 @@ export function openMessages(who: string) {
   if (!available() || owner === who) return ready
   openPreviews(who)
   openPages(who)
+  openScreens(who)
   // Snapshot pending writes under their original owner before switching.
   if (timer) window.clearTimeout(timer)
   timer = 0
@@ -70,6 +78,8 @@ export function openMessages(who: string) {
   try { setLastOwner(who) } catch {}
   pages.clear()
   starts.clear()
+  lent.clear()
+  empties.clear()
   ready = (async () => {
     const db = await database()
     const tx = db.transaction(STORE, 'readwrite'), store = tx.objectStore(STORE)
@@ -126,15 +136,27 @@ export function keptWhole(channelId: string) {
   return Boolean(first) && starts.get(channelId) === first
 }
 
+/** A chat of which nothing is kept here: its last screen, if the device has that. */
+export async function lendScreen(channelId: string, fits: (page: Message[], whole: boolean) => boolean) {
+  const mine = generation
+  if (pages.has(channelId)) return
+  const screen = await readScreen(channelId)
+  if (screen && mine === generation) empties[screen.empty ? 'add' : 'delete'](channelId)
+  if (!screen?.messages.length || mine !== generation || pages.has(channelId) || !fits(screen.messages, Boolean(screen.start))) return
+  pages.set(channelId, screen.messages)
+  if (screen.start) starts.set(channelId, screen.start)
+  lent.add(channelId)
+}
+
 /** Waits (at most `ms`) for the kept pages to be read: a chat opened as the app starts. False: they are still being read. */
-export function messagesRead(ms = 150): Promise<boolean> {
-  return Promise.race([ready.then(() => true), new Promise<boolean>((resolve) => setTimeout(resolve, ms, false))])
+export function messagesRead(ms = 150, all = ready): Promise<boolean> {
+  return Promise.race([all.then(() => true), new Promise<boolean>((resolve) => setTimeout(resolve, ms, false))])
 }
 
 /** Once the kept pages are read, however long that takes. */
 export const keptRead = () => ready
 
-const keepable = (m: Message) => !m.local && !m.pending && !m.private_reply && !m.board_carrier && !m.local_voice
+export const keepable = (m: Message) => !m.local && !m.pending && !m.private_reply && !m.board_carrier && !m.local_voice
 
 /** What a chat shows now, to be kept (a moment later, so a burst of messages is one write). `whole`: it has nothing earlier. */
 export function keepPage(channelId: string, list: Message[], whole = false) {
@@ -208,6 +230,7 @@ function changeKept(channelId: string, current: () => boolean, update: (rows: Me
   if (due.has(channelId)) void write(channelId)
   pages.set(channelId, next)
   picturesChanged()
+  if (lent.has(channelId)) return
   const valid = () => generation === target && owner === who && current()
   edits.set(channelId, [...(edits.get(channelId) ?? []), { valid, update }])
   if (later) writeIn(EDITS_AFTER_MS)
@@ -270,7 +293,7 @@ export function removeKeptMessages(channelId: string, ids: readonly string[]) {
 function savePage(channelId: string, page: Message[], start?: string) {
   picturesChanged()
   const had = pages.get(channelId)
-  const before = due.has(channelId) ? due.get(channelId)!.before : had
+  const before = due.has(channelId) ? due.get(channelId)!.before : lent.delete(channelId) ? undefined : had
   pages.set(channelId, page)
   if (start) starts.set(channelId, start)
   else starts.delete(channelId)
@@ -364,7 +387,7 @@ function prune<T extends Omit<Entry, 'messages'>>(all: T[], store: IDBObjectStor
 
 /** Signed out, or no longer allowed in: everything this device kept of the chats goes. */
 export async function forgetMessages() {
-  const start = Promise.all([forgetStart(), forgetFaces(), forgetPreviews(), forgetPages()])
+  const start = Promise.all([forgetStart(), forgetFaces(), forgetPreviews(), forgetPages(), forgetScreens()])
   generation++
   owner = null
   try {
@@ -376,6 +399,8 @@ export async function forgetMessages() {
   } catch {}
   pages.clear()
   starts.clear()
+  lent.clear()
+  empties.clear()
   due.clear()
   edits.clear()
   window.clearTimeout(timer)

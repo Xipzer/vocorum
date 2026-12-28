@@ -128,6 +128,7 @@ import { navFrame } from './nav-motion.ts'
 import { goingShield, lift, lower, navSlide, navSliding, pageCovered, pageGoes, pageStands, navStop, navTurn, pageHold, whenStill } from './nav-slide.ts'
 import { cover } from './pane-rest.ts'
 import { readNearest } from './next-chats.ts'
+import { keepLastScreens } from './last-screens.ts'
 import { holdEdge } from './edge.ts'
 import { followSwipe, scrollsAcross, swallowRelease } from './gesture.ts'
 import { DOCK_SETTLE_MS, PILL_HOLD_MS, PILL_NEAR_PX, PILL_SETTLE_MS, springPill } from './list-pill.ts'
@@ -138,6 +139,7 @@ import { Led } from './Led.tsx'
 import { asTyped } from '../../src/letters.ts'
 
 initColumns()
+keepLastScreens()
 import { CountBadge } from './CountBadge.tsx'
 import { Icon, VocorumGlyph, type IconName } from './icons.tsx'
 import { iconUrl, THEME_ICON, useHomeIcon } from './app-icon.ts'
