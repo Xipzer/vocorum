@@ -336,7 +336,7 @@ async function main() {
         quietEnvironment(paths.root)
         await (await import('./update-trust.ts')).provesItself()
       }
-      const { source } = await import('./updates.ts')
+      const { install, source } = await import('./updates.ts')
       const version = path.resolve(import.meta.dirname, '..')
       const owner = source(version).dataOf?.(version)
       const refused = foreignData(owner, paths.root)
@@ -349,6 +349,14 @@ async function main() {
       holdFolder(paths)
       // Before anything that can fail: what the last hub left is off the disk whatever becomes of this start.
       const left = (await import('./carried.ts')).pickUp(paths)
+      const { undoCut, undone } = await import('./update-cut.ts')
+      const cut = await undoCut(paths, version, install).catch((error: Error) => console.error(`vocorum: the update that was cut off is not undone: ${error.message}`))
+      if (cut) console.log(`vocorum: ${undone(cut)}`)
+      if (cut?.again) {
+        const { backgroundPid, restartApart } = await import('./setup.ts')
+        if (backgroundPid(paths) !== null) await restartApart(paths)
+        process.exit(1)
+      }
       // What an update left for this start: copy the databases before a new version opens them,
       // or put them back after one failed. When that cannot be done whole, the hub does not start.
       const { beforeStart, leaveHelper } = await import('./update-stage.ts')

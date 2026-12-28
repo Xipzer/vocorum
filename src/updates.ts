@@ -32,6 +32,7 @@ import { readJson } from './http.ts'
 import type { Hub } from './hub.ts'
 import { PutOff } from './put-off.ts'
 import { forgetCompressed } from './static.ts'
+import { copyWhole, keptIn, OUTPUTS, putInPlace, switchBegins, switchEnded, undoCut, undone } from './update-cut.ts'
 import { failureOutput, UpdateFailed, updateSaid, whyFailed } from './update-failure.ts'
 import { handOver, SIGNED_BRANCH, signedFiles, signedVersion, trust } from './update-trust.ts'
 import { writeWhole } from './whole-file.ts'
@@ -304,8 +305,7 @@ const gitCheckout: UpdateSource = {
     if (built) step('check', 'The new version was put off: it is built and tried already')
     else step('download', `Getting ${found.available.length === 1 ? 'the new version' : `${found.available.length} new versions`}`)
     fs.mkdirSync(stageRoot(paths), { recursive: true, mode: 0o700 })
-    const kept = path.join(stageRoot(paths), 'previous')
-    const outputs = ['dist', path.join('web', 'dist')]
+    const kept = keptIn(paths)
     // The databases as the hub leaves them when it stops for the switch: the start of the new
     // version copies them here before it opens them (update-stage.ts beforeStart).
     const stopped = path.join(paths.root, 'backups', `pre-switch-${new Date().toISOString().replace(/[-:.]/g, '').slice(0, 18)}`)
@@ -342,10 +342,12 @@ const gitCheckout: UpdateSource = {
       step('restart', 'Switching the hub to it')
       // The running hub's build is kept until the new one answers.
       fs.rmSync(kept, { recursive: true, force: true })
-      for (const out of outputs) if (fs.existsSync(path.join(repo, out))) fs.cpSync(path.join(repo, out), path.join(kept, out), { recursive: true })
+      for (const out of OUTPUTS) if (fs.existsSync(path.join(repo, out))) await copyWhole(path.join(repo, out), path.join(kept, out))
+      for (const out of OUTPUTS) await copyWhole(path.join(stage, out), path.join(repo, `${out}.next`))
       // Before a failure can undo anything: what somebody did in the checkout meanwhile is theirs.
       await stillAt(repo, found.current.commit)
       switched = true
+      switchBegins(paths, { repo, from: found.current.commit, to: found.target, outs: OUTPUTS, previous: true })
       await moveTo(repo, found.current.commit, found.target)
       await install(repo)
       // The last call before the new build is put in place, not after: the running hub reads its
@@ -355,10 +357,9 @@ const gitCheckout: UpdateSource = {
       // uploads get here: the checkout has moved, and a hand in so short a time is rare.
       const calls = performance.now()
       for (let last; config && (last = await lastCall(paths, config, undefined, true))?.calls && !last.hand && performance.now() - calls < 15 * 60_000;);
-      for (const out of outputs) {
-        fs.rmSync(path.join(repo, out), { recursive: true, force: true })
-        fs.cpSync(path.join(stage, out), path.join(repo, out), { recursive: true })
-      }
+      for (const out of OUTPUTS) await putInPlace(path.join(repo, out))
+      // From here on the new version stands whole, and starts by itself.
+      switchEnded(paths)
       endSwitch(paths)
       copyOnStart(paths, stopped, id)
       await restartHub(paths, repo, startAllowance(paths), 0)
@@ -367,15 +368,17 @@ const gitCheckout: UpdateSource = {
       let back = true
       if (switched) {
         step('rollback', 'Putting the previous version back')
+        switchBegins(paths, { repo, from: found.current.commit, to: found.target, outs: OUTPUTS, previous: true })
         copyNotWanted(paths)
         // Safe: look() refused hand-changed files, so only our own merge is undone.
         await git(repo, ['reset', '--hard', '--quiet', found.current.commit]).catch(() => {})
         await install(repo).catch(() => {})
-        for (const out of outputs) {
+        for (const out of OUTPUTS) {
           if (!fs.existsSync(path.join(kept, out))) continue
-          fs.rmSync(path.join(repo, out), { recursive: true, force: true })
-          fs.cpSync(path.join(kept, out), path.join(repo, out), { recursive: true })
+          await copyWhole(path.join(kept, out), path.join(repo, `${out}.next`))
+          await putInPlace(path.join(repo, out))
         }
+        switchEnded(paths)
         // A minute, not the usual half: the previous version may first have to say it refuses the data.
         forgetRefusal(paths)
         // Going back: uploads to the version being given up get ten seconds, not the whole minute.
@@ -412,6 +415,8 @@ const gitCheckout: UpdateSource = {
       if (pairOf(paths, stopped)) dropEarlierCopies(paths, stopped)
       if (!putOff) await git(repo, ['worktree', 'remove', '--force', stage]).catch(() => clear(stage))
       clear(kept)
+      // One of its files may still be open (Windows): it goes with the next version.
+      for (const out of OUTPUTS) for (const left of ['next', 'old']) clear(path.join(repo, `${out}.${left}`))
     }
   },
 }
@@ -507,10 +512,15 @@ async function newApp(paths: HubPaths, repo: string, stage: string, found: Found
   const { serveApp } = await import('./setup.ts')
   const app = path.join(repo, 'web/dist')
   const [next, old] = [`${app}.next`, `${app}.old`]
-  for (const dir of [next, old]) fs.rmSync(dir, { recursive: true, force: true })
-  fs.cpSync(path.join(stage, 'web/dist'), next, { recursive: true })
+  fs.rmSync(old, { recursive: true, force: true })
+  await copyWhole(path.join(stage, 'web/dist'), next)
   step('app', 'Putting the new app in place')
-  await moveTo(repo, found.current.commit, found.target)
+  switchBegins(paths, { repo, from: found.current.commit, to: found.target, outs: [path.join('web', 'dist')], previous: false })
+  await moveTo(repo, found.current.commit, found.target).catch((error) => {
+    // Somebody changed a file of it meanwhile, and nothing is undone for that.
+    switchEnded(paths)
+    throw error
+  })
   let served = false
   try {
     fs.renameSync(app, old)
@@ -518,6 +528,7 @@ async function newApp(paths: HubPaths, repo: string, stage: string, found: Found
     served = await serveApp(paths, found.target)
   } catch {}
   if (served) {
+    switchEnded(paths)
     // Built now, for whoever asks whether the checkout moved after its build (staleBuild).
     for (const file of ['dist/hub.mjs', 'web/dist/index.html']) fs.utimesSync(path.join(repo, file), new Date(), new Date())
     // One of its files may still be open (Windows): it goes with the next version, and this one stays.
@@ -530,6 +541,7 @@ async function newApp(paths: HubPaths, repo: string, stage: string, found: Found
   }
   fs.rmSync(next, { recursive: true, force: true })
   await git(repo, ['reset', '--hard', '--quiet', found.current.commit])
+  switchEnded(paths)
   return false
 }
 
@@ -544,7 +556,7 @@ const clear = (dir: string) => {
   }
 }
 
-async function install(repo: string) {
+export async function install(repo: string) {
   ownPackages(repo)
   // A service's PATH is often bare: bin/pnpm.mjs finds pnpm the way the first run did.
   const searchPath = pnpmPath(repo)
@@ -585,6 +597,11 @@ export const lookToInstall = (paths: HubPaths, repo: string) => check(paths, rep
 
 export async function apply(paths: HubPaths, repo: string, { log = () => {}, unsigned }: { log?: (line: string) => void; unsigned?: string } = {}): Promise<Run | null> {
   if (unsigned !== undefined && source(repo) !== gitCheckout) throw new Error('This hub is not updated with git.')
+  if (source(repo) === gitCheckout) {
+    const cut = await undoCut(paths, repo, install)
+    if (cut) log(undone(cut))
+    if (cut?.missing) throw new Error(cut.missing)
+  }
   const checked: Checked = unsigned === undefined ? await lookToInstall(paths, repo) : { supported: true, checked_at: Date.now(), ...(await named(repo, unsigned)) }
   if (!checked.supported) throw new Error(checked.reason)
   if (checked.blocked) throw new Error(checked.blocked)

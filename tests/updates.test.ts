@@ -989,6 +989,145 @@ test('an update from git that is put off at the last moment keeps what it built 
   }
 })
 
+test('a computer that stops at any moment of a switch starts on a whole version, and is offered the new one again', async () => {
+  const t = await startTestHub()
+  const { initHub } = await import('../src/config.ts')
+  const { undoCut } = await import('../src/update-cut.ts')
+  initHub(t.paths, { port: t.hub.port })
+  await t.hub.stop()
+  const all = path.join(work, 'cut'), [source, published, repo] = ['upstream', 'origin.git', 'hub'].map((name) => path.join(all, name)) as [string, string, string]
+  fs.mkdirSync(source, { recursive: true })
+  git(source, 'init', '-q', '-b', 'main')
+  const release = (title: string) => {
+    fs.writeFileSync(path.join(source, 'version.txt'), title)
+    git(source, 'add', '-A')
+    git(source, 'commit', '-q', '-m', `${title}\n\n- ${title}.`)
+    if (fs.existsSync(published)) git(source, 'push', '-q', published, 'main')
+  }
+  const outs = ['dist/hub.mjs', 'web/dist/index.html'], updates = path.join(t.paths.root, 'updates')
+  const reads = (file: string) => (fs.existsSync(path.join(repo, file)) ? fs.readFileSync(path.join(repo, file), 'utf8') : null)
+  let installed = 'First'
+  machine.pnpm = (args, cwd) => {
+    if (cwd === repo && args[0] === 'install') { if (reads('dist.next/hub.mjs')) fs.utimesSync(path.join(repo, 'dist.next/hub.mjs'), 1, 1); stops('the checkout has moved'); installed = reads('version.txt')! }
+    if (args[0] !== 'build') return
+    for (const out of outs) {
+      fs.mkdirSync(path.dirname(path.join(cwd, out)), { recursive: true })
+      fs.copyFileSync(path.join(cwd, 'version.txt'), path.join(cwd, out))
+    }
+  }
+  // What the disk holds at a moment is kept, and is what the hub finds as the computer starts again.
+  const saved = path.join(all, 'saved'), moments = new Map<string, string>()
+  const stops = (moment: string) => {
+    if (moments.has(moment)) return
+    const at = path.join(saved, String(moments.size))
+    moments.set(moment, installed)
+    for (const [name, dir] of [['hub', repo], ['updates', updates]] as const) fs.cpSync(dir, path.join(at, name), { recursive: true })
+  }
+  let calls = 0
+  machine.says = () => { if (++calls === 2) stops('the packages are the new ones'); return { waited_ms: 0, left: 0, calls: 0, hand: false } }
+  machine.tried = () => {}
+  machine.restart = async () => stops('the new version starts')
+  try {
+    release('First')
+    execFileSync('git', ['clone', '-q', '--bare', source, published])
+    execFileSync('git', ['clone', '-q', published, repo])
+    fs.writeFileSync(path.join(repo, '.git/info/exclude'), 'dist\n*.next\n*.old\n')
+    machine.pnpm(['build'], repo)
+    const first = git(repo, 'rev-parse', 'HEAD')
+    fs.writeFileSync(path.join(source, 'new.txt'), 'only in the new one')
+    release('Second')
+    expect(await apply(t.paths, repo)).toMatchObject({ status: 'done' })
+    const second = git(repo, 'rev-parse', 'HEAD')
+    expect([...moments.keys()]).toEqual(['the checkout has moved', 'the packages are the new ones', 'the new version starts'])
+    expect(fs.readdirSync(updates)).toEqual([])
+    expect(await staleBuild(repo)).toBe(false)
+
+    const back = (moment: string) => {
+      const at = path.join(saved, String([...moments.keys()].indexOf(moment)))
+      for (const [name, dir] of [['hub', repo], ['updates', updates]] as const) {
+        fs.rmSync(dir, { recursive: true, force: true })
+        fs.cpSync(path.join(at, name), dir, { recursive: true })
+      }
+      installed = moments.get(moment)!
+    }
+    const install = async () => void (installed = reads('version.txt')!)
+    const stands = () => [git(repo, 'rev-parse', 'HEAD'), installed, ...outs.map(reads)]
+    const between: Record<string, (out: string) => void> = {
+      'as it was': () => {},
+      'the new program with the old app': () => fs.renameSync(path.join(repo, 'dist.next/hub.mjs'), path.join(repo, 'dist/hub.mjs')),
+      'between the two names of the app': () => { fs.renameSync(path.join(repo, 'dist.next/hub.mjs'), path.join(repo, 'dist/hub.mjs')); fs.renameSync(path.join(repo, 'web/dist'), path.join(repo, 'web/dist.old')) },
+      'git was still at work': () => { fs.writeFileSync(path.join(repo, '.git/index.lock'), ''); fs.writeFileSync(path.join(repo, 'version.txt'), 'Sec') },
+      'git had written the files and not yet its list and its branch': () => { git(repo, 'update-ref', 'HEAD', first.trim()); git(repo, 'read-tree', first.trim()) },
+      'git\'s list is empty': () => fs.writeFileSync(path.join(repo, '.git/index'), ''),
+      'git\'s list is zeros': () => fs.writeFileSync(path.join(repo, '.git/index'), Buffer.alloc(4096)),
+    }
+    for (const moment of ['the checkout has moved', 'the packages are the new ones']) for (const [what, change] of Object.entries(between)) {
+      back(moment)
+      change(repo)
+      const ran = reads('dist/hub.mjs')
+      expect(await undoCut(t.paths, repo, install), `${moment}, ${what}`).toMatchObject({ again: ran !== 'First', missing: null })
+      expect(stands(), `${moment}, ${what}`).toEqual([first, 'First', 'First', 'First'])
+      expect(git(repo, 'status', '--porcelain'), `${moment}, ${what}`).toBe('')
+      expect(fs.existsSync(path.join(repo, 'new.txt'))).toBe(false)
+      expect(await undoCut(t.paths, repo, install), 'once').toBeNull()
+      expect(await check(t.paths, repo)).toMatchObject({ target: second.trim() })
+    }
+    back('the new version starts')
+    expect(await undoCut(t.paths, repo, install)).toBeNull()
+    expect(stands()).toEqual([second, 'Second', 'Second', 'Second'])
+
+    // No network yet: the program stands all the same, and the next start gets the packages.
+    back('the packages are the new ones')
+    fs.rmSync(path.join(repo, 'dist'), { recursive: true })
+    expect(await undoCut(t.paths, repo, async () => { throw new Error('no network') })).toMatchObject({ again: true, missing: 'no network' })
+    expect(stands()).toEqual([first, 'Second', 'First', 'First'])
+    expect(await undoCut(t.paths, repo, install)).toMatchObject({ again: false, missing: null })
+    expect(stands()).toEqual([first, 'First', 'First', 'First'])
+
+    // The service starts a hub as somebody asks for the update again: one of them undoes it, and both know.
+    back('the packages are the new ones')
+    fs.renameSync(path.join(repo, 'dist.next/hub.mjs'), path.join(repo, 'dist/hub.mjs'))
+    let installs = 0
+    const slowly = async () => { installs++; await new Promise((resolve) => setTimeout(resolve, 300)); await install() }
+    expect((await Promise.all([undoCut(t.paths, repo, slowly), undoCut(t.paths, repo, slowly)])).map((cut) => cut?.again)).toEqual([true, true])
+    expect([installs, ...stands()]).toEqual([1, first, 'First', 'First', 'First'])
+
+    // Only the updater ended, and somebody worked in the checkout before anybody looked: his work is kept.
+    back('the checkout has moved')
+    fs.writeFileSync(path.join(repo, 'version.txt'), 'His')
+    expect(await undoCut(t.paths, repo, install)).toMatchObject({ stood: 'refs/vocorum/before-undo' })
+    expect(git(repo, 'show', 'refs/vocorum/before-undo:version.txt')).toBe('His')
+    back('the checkout has moved')
+    git(repo, 'commit', '-q', '--allow-empty', '-m', 'His own')
+    const his = git(repo, 'rev-parse', 'HEAD')
+    expect(await undoCut(t.paths, repo, install)).toMatchObject({ stood: 'refs/vocorum/before-undo' })
+    expect(git(repo, 'rev-parse', 'refs/vocorum/before-undo')).toBe(his)
+
+    // Where the app alone was moved, what earlier updates left of the program is not touched.
+    back('the checkout has moved')
+    const note = path.join(updates, 'switching.json')
+    fs.writeFileSync(note, JSON.stringify({ ...JSON.parse(fs.readFileSync(note, 'utf8')), outs: ['web/dist'], previous: false }))
+    fs.cpSync(path.join(repo, 'dist'), path.join(repo, 'dist.old'), { recursive: true })
+    for (const old of [path.join(repo, 'dist.old/hub.mjs'), path.join(updates, 'previous/dist/hub.mjs'), path.join(updates, 'previous/web/dist/index.html')]) fs.writeFileSync(old, 'Of long ago')
+    fs.renameSync(path.join(repo, 'web/dist'), path.join(repo, 'web/dist.old'))
+    fs.renameSync(path.join(repo, 'web/dist.next'), path.join(repo, 'web/dist'))
+    expect(await undoCut(t.paths, repo, install)).toMatchObject({ again: false, missing: null })
+    expect(stands()).toEqual([first, 'First', 'First', 'First'])
+
+    // An updater that still works is not disturbed; and the next update finds what the last one left by itself.
+    back('the packages are the new ones')
+    const lock = path.join(t.paths.root, 'update.lock')
+    fs.writeFileSync(lock, JSON.stringify({ pid: process.ppid, started: null }))
+    expect(await undoCut(t.paths, repo, install)).toBeNull()
+    fs.rmSync(lock)
+    expect(await apply(t.paths, repo)).toMatchObject({ status: 'done' })
+    expect(stands()).toEqual([second, 'Second', 'Second', 'Second'])
+  } finally {
+    machine.pnpm = machine.restart = machine.says = machine.tried = null
+    await t.cleanup()
+  }
+})
+
 for (const signed of [false, true]) test(`the hub and its updater look at one moment, and both find the new version${signed ? ', signed' : ''}`, async () => {
   const [source, published, repo, state] = ['source', 'published.git', 'hub', 'state'].map((name) => path.join(work, `looks-${signed}-${name}`)) as [string, string, string, string]
   const { privateKey, publicKey } = generateKeyPairSync('ed25519')
