@@ -1,9 +1,9 @@
 vocorum-app-list-v1
 {
  "source": "vocorum",
- "hub_number": 11,
- "app_number": 11,
- "at": "2026-12-26T15:28:52.575Z",
+ "hub_number": 12,
+ "app_number": 12,
+ "at": "2026-12-28T05:13:26.460Z",
  "version": "0.2.111",
  "notes": "- Windows: the app opens its window in under a second, also right after a new version came out.\n- Windows: the app no longer stands still for a moment while it stores a new version of its pages.\n- Your chats open quicker while the app fetches something new: it waits until nothing of yours is on its way.\n- Alerts on Windows, Mac and Linux show the picture of who wrote.\n- iPhone and iPad: what you send also goes on when you leave the app twice within a few seconds.",
  "pub_date": "2026-12-26T14:50:37Z",
