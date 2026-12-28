@@ -8,12 +8,14 @@ let left: V | null = null
 
 /** It leaves the middle of the window. `splash` is still in the page, and what comes next is drawn in the same moment. */
 export function leaveV(splash: Element) {
-  const mark = splash.querySelector('.mark'), line = splash.querySelector('.mark-v')
-  if (!mark || !line) return
+  const mark = splash.querySelector('.mark')
+  if (!mark) return
   const { transform, opacity, visibility } = getComputedStyle(mark)
   if (visibility === 'hidden') return
   const { m11, m13 } = new DOMMatrix(transform)
-  left = { box: mark.parentElement!.getBoundingClientRect(), ink: parseFloat(getComputedStyle(line).strokeDashoffset) || 0, turn: ((Math.atan2(-m13, m11) * 180) / Math.PI + 360) % 360, opacity: Number(opacity) }
+  // Each arm is half of the line, and its cut has 30 % of the mark's width to go along it (36-loading.css).
+  const ink = [...mark.querySelectorAll('.mark-arm')].reduce((all, arm) => all + 26 * Math.min(1, Math.abs(parseFloat(getComputedStyle(arm).translate) || 0) / 30), 0)
+  left = { box: mark.parentElement!.getBoundingClientRect(), ink, turn: ((Math.atan2(-m13, m11) * 180) / Math.PI + 360) % 360, opacity: Number(opacity) }
   queueMicrotask(() => { left = null })
 }
 

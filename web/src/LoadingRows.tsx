@@ -49,7 +49,7 @@ export function LoadingMark({ size = 56, label = 'Loading' }: { size?: number; l
     </span>
   )
 }
-const V = () => <svg className="mark" viewBox="0 0 48 48" aria-hidden="true"><path className="mark-v" d="M12 14 24 34 36 14" /></svg>
+const V = () => <span className="mark" aria-hidden="true">{['M12 14 24 34', 'M24 34 36 14'].map((arm) => <i key={arm} className="mark-arm"><svg viewBox="0 0 48 48"><path className="mark-v" d={arm} /></svg></i>)}</span>
 
 /** What nobody knows the look of before it is there (a log, a terminal, a web app, an agent's page, a document, a picture): the V in
  *  the middle of the room it will fill, whatever that is. The one way to say so: no word, no ring, no made-up lines. What this app
@@ -88,7 +88,11 @@ function fillsRoom(el: HTMLElement) {
 /** The V of a start. The page has one before any script runs (index.html), and this one takes its place while that still
  *  draws or turns: it goes on where that one was, or the V went and was drawn anew. */
 export function Splash() {
-  const [since] = useState(() => document.querySelector('.splash .mark-v')?.getAnimations()[0]?.startTime ?? null)
+  const [since] = useState(() => {
+    // The last of its moves that is listed: an arm's until it is drawn, then its turn, which may be held (still.ts).
+    const run = document.querySelector('.splash .mark')?.getAnimations({ subtree: true }).at(-1)
+    return run ? run.startTime ?? Number(document.timeline.currentTime) - Number(run.currentTime) : null
+  })
   const box = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
     const splash = box.current!

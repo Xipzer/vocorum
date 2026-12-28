@@ -1,6 +1,6 @@
 /* Loading: the V draws itself once, then flips left and right around its upright
-   axis, on a loop. Transform and stroke offset only, no layout. Reduced motion
-   shows the finished mark, still. */
+   axis, on a loop. The browser moves both by itself, also while the page is busy starting.
+   Reduced motion shows the finished mark, still. */
 /* The page has one before any script runs (index.html) and the app draws its own in its place: both take the body whole, which is
    the window, or the V moved as what the app puts at an edge came (its title bar, which lies over it). */
 .splash {
@@ -58,7 +58,12 @@
 .chat-history:not([data-prepending]) .at-edge > .fetching, .at-edge:has(button:focus-visible) > .fetching { display: none; }
 /* The foot of a list that reads on by itself. */
 li.fetching-room { grid-column: 1 / -1; height: 64px; list-style: none; }
+/* A layer from its first dot on, as it is while it turns. WebKit puts a layer that stands between two px elsewhere than what the page
+   paints there: each arm hopped by a px as it had come, and all of the V as its turn began. */
 .mark {
+  position: relative;
+  overflow: clip;
+  transform: translateZ(0);
   animation: mark-flip 1.8s cubic-bezier(0.65, 0, 0.35, 1) calc(var(--mark-wait, 0s) + 0.6s) infinite; animation-play-state: var(--ambient, running);
 }
 .mark-v {
@@ -66,14 +71,27 @@ li.fetching-room { grid-column: 1 / -1; height: 64px; list-style: none; }
   stroke: var(--accent-mark);
   stroke-width: 4.5;
   stroke-linecap: round;
-  stroke-linejoin: round;
-  stroke-dasharray: 52;
-  stroke-dashoffset: 52;
-  animation: mark-draw 0.6s var(--ease-out) var(--mark-wait, 0s) forwards;
 }
-@keyframes mark-draw {
-  to { stroke-dashoffset: 0; }
+/* A line that is drawn (its dash) is painted by the page at every step. So each arm lies there whole under a cut that goes along it, and
+   is moved as far against that. The cut has the line's own round end in front, and at rest it takes nothing of the arm but half of the
+   foot, which the first one draws. Nothing is turned: a turned box is put on whole px, and one arm stood higher than the other. The two
+   follow each other as one line does that takes 0.6s by --ease-out, each with its own piece of that curve: the second waits out of sight
+   (--before) until the first is at the foot. */
+.mark-arm, .mark-arm > svg { position: absolute; inset: 0; width: 100%; height: 100%; animation: mark-draw 87ms cubic-bezier(0.346, 0.422, 0.664, 0.748) var(--mark-wait, 0s) backwards; }
+.mark-arm {
+  clip-path: polygon(8.3% 25.6%, 29.7% 12.7%, 61.7% 66%, 59% 76.8%, 59.7% 79.6%, 58.5% 82.2%, 56.1% 83.7%, 53.2% 83.5%, 51% 81.6%, 40.3% 78.9%);
+  --from: -30% -50%;
 }
+.mark-arm > svg { --from: 30% 50%; }
+.mark-arm + .mark-arm {
+  clip-path: polygon(60.7% 77.3%, 39.3% 64.4%, 65.3% 21.1%, 76% 18.4%, 78.2% 16.5%, 81.1% 16.3%, 83.5% 17.8%, 84.7% 20.4%, 84% 23.3%, 86.7% 34%);
+  --before: -36% 60%;
+  --from: -30% 50%;
+}
+.mark-arm + .mark-arm > svg { --before: 36% -60%; --from: 30% -50%; }
+.mark-arm + .mark-arm, .mark-arm + .mark-arm > svg { animation: mark-draw-on 306ms cubic-bezier(0.241, 0.729, 0.499, 0.939) calc(var(--mark-wait, 0s) + 67ms) backwards; }
+@keyframes mark-draw { from { translate: var(--from); } }
+@keyframes mark-draw-on { from { translate: var(--before); animation-timing-function: linear; } 0.5% { translate: var(--from); } }
 /* Flip one way, rest, flip back, rest. The far side is a touch dimmer, like a card turning. */
 @keyframes mark-flip {
   0% { transform: perspective(160px) rotateY(0deg); opacity: 1; }
@@ -83,5 +101,5 @@ li.fetching-room { grid-column: 1 / -1; height: 64px; list-style: none; }
   100% { transform: perspective(160px) rotateY(360deg); opacity: 1; }
 }
 :where([data-motion='reduce']) .mark { animation: none; }
-:where([data-motion='reduce']) .mark-v { stroke-dashoffset: 0; animation: none; }
+[data-motion='reduce'] :is(.mark-arm, .mark-arm > svg) { animation: none; }
 

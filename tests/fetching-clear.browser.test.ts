@@ -30,10 +30,11 @@ const watch = (p: Page) => p.evaluate(() => {
     const drawn = marks.filter((m) => m.checkVisibility({ opacityProperty: true }))
     if (!drawn.length) { since = 0; return }
     w.look.seen++
-    const path = drawn[0]!.querySelector('.mark-v')!
-    if (!since) { since = performance.now(); w.look.drawn.push(parseFloat(getComputedStyle(path).strokeDashoffset)) }
-    w.look.colour = getComputedStyle(path).stroke
-    if (getComputedStyle(path.parentElement!).transform !== 'none' && !/^matrix\(1, 0, 0, 1, 0, 0\)$/.test(getComputedStyle(path.parentElement!).transform)) w.look.turned.push(performance.now() - since)
+    const mark = drawn[0]!.querySelector('.mark')!, { transform } = getComputedStyle(mark)
+    // Each arm lies in a window that goes along it: so much of the two is still to come.
+    if (!since) { since = performance.now(); w.look.drawn.push([...mark.querySelectorAll('.mark-arm')].filter((arm) => parseFloat(getComputedStyle(arm).translate)).length) }
+    w.look.colour = getComputedStyle(mark.querySelector('.mark-v')!).stroke
+    if (transform !== 'none' && !/^matrix\(1, 0, 0, 1, 0, 0\)$/.test(transform)) w.look.turned.push(performance.now() - since)
     for (const m of drawn) {
       const a = m.getBoundingClientRect()
       const own = m.closest('.chat-history, .reactions-users, .attach-grid') ?? document
@@ -122,7 +123,7 @@ test.skipIf(!behaviour)('the V under who reacted lies over nobody, and has the m
     const look = await looked(p)
     expect(look.over).toEqual([])
     expect(look.seen).toBeGreaterThan(5)
-    expect(Math.min(...look.drawn), 'px of the V still to draw as he first sees it').toBeGreaterThan(20)
+    expect(Math.min(...look.drawn), 'arms of the V still to draw as he first sees it').toBeGreaterThan(0)
     expect(Math.min(...look.turned, 9999), 'ms until it turns').toBeGreaterThan(450)
     expect(look.colour).toBe(await p.evaluate(() => { const e = document.createElement('i'); e.style.color = 'var(--text-muted)'; document.querySelector('.chat')!.append(e); const c = getComputedStyle(e).color; e.remove(); return c }))
   } finally { await p.context().close() }
