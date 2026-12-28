@@ -244,6 +244,24 @@ test('Trusted may ask three questions at once, Normal one', { timeout: 60_000 },
   for (const j of [one, ...more]) await hand(`jobs/${j.id}/no`)
 })
 
+test('a day has 20 jobs on Normal and 100 on Trusted, and questions count apart', { timeout: 60_000 }, async () => {
+  await fresh('normal')
+  await jobs(robin).finish(robin.friend(), (await ask()).id)
+  const all = jobs(sam)['jobs'], had = [...all], like = had.find(([, j]) => j.side === 'gives')![1], full = (n: number, question: boolean) => {
+    all.clear()
+    for (let i = 0; i < n; i++) all.set(`past-${i}`, { ...like, id: `past-${i}`, question, state: 'ended', asked: Date.now() - i })
+  }
+  const why = async (question = false) => { const e = await ask(question).then((j) => jobs(robin).finish(robin.friend(), j.id).then(() => null), (x: Error) => x.message); return e && /often enough/.test(e) }
+  try {
+    full(19, false); expect(await why()).toBeNull()
+    full(20, false); expect(await why()).toBe(true)
+    await fresh('trusted')
+    full(99, false); expect(await why()).toBeNull()
+    full(100, false); expect(await why()).toBe(true)
+    full(100, true); expect(await why()).toBeNull()
+  } finally { all.clear(); for (const [id, j] of had) all.set(id, j) }
+})
+
 test('the agent hears that it ended before a large folder is looked through', { timeout: 60_000 }, async () => {
   await fresh('normal')
   const j = await ask(), { rooms } = jobs(sam), was = rooms.ask.bind(rooms), wait = LIMITS.wait

@@ -257,7 +257,8 @@ export class FriendJobs {
     if (!share || share.friend !== f.id) return { ok: false, why: 'folder' }
     if (!what) return { ok: false, why: 'no' }
     const mine = this.jobsOf(f).filter((j) => j.side === 'gives' && j.question === question), trusted = this.level(f) === 'trusted'
-    const most = question && trusted ? LIMITS.trusted : { questions: 1, aDay: LIMITS.aDay }
+    // One job at a time, on Trusted too: a second one would work in a copy without what the first is about to change.
+    const most = { questions: question && trusted ? LIMITS.trusted.questions : 1, aDay: trusted ? LIMITS.trusted.aDay : LIMITS.aDay }
     if (mine.filter((j) => !past(j.state)).length >= most.questions) return { ok: false, why: 'busy' }
     if (mine.filter((j) => j.asked > Date.now() - DAY).length >= most.aDay) return { ok: false, why: 'often' }
     const j: Job = { id, friend: f.id, side: 'gives', share: share.id, name: share.name, what, state: 'asked', why: null, asked: Date.now(), opened: null, ended: null, commands: 0, taken: null, back: false, thread: null, machine: null, told: null, key: null, message: null, question, answer: null, chat: share.chat !== null, place: null, line: trusted && (!question || this.helper.where(share.machine) !== null), held: null, files: 0 }
