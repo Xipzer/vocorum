@@ -125,7 +125,7 @@ async function scene(phone?: 'browser' | 'app', history = messages) {
       expect(await panel.count()).toBe(0)
       expect.soft(await p.locator('.job-card .job-label').allTextContents()).toEqual([])
       expect.soft(await strip.evaluateAll(nodes => nodes.map(n => n.getAttribute('aria-label')))).toEqual([])
-      expect(await p.locator('.strip-count,.wait-panel,.job-stop,.job-jump,.job-detail').count()).toBe(0)
+      expect(await p.locator('.strip-count,.wait-panel,.job-cancel,.job-jump,.job-detail').count()).toBe(0)
       return
     }
     expect((await p.locator('.job-card .job-label').allTextContents()).sort()).toEqual([...names].sort())
@@ -156,7 +156,7 @@ async function scene(phone?: 'browser' | 'app', history = messages) {
   await strip.click()
   await row('Amber').locator('.job-line').click()
   await count(['Amber', 'Lime'], 'Amber')
-  const old = await p.locator('.job-row:has-text("Amber") :is(.job-jump,.job-stop,[data-action="cancel"]),#m-320022 .job-stop').elementHandles()
+  const old = await p.locator('.job-row:has-text("Amber") :is(.job-jump,.job-cancel button,[data-action="cancel"]),#m-320022 .job-cancel button').elementHandles()
   expect(old).toHaveLength(3)
   const retired = async () => {
     for (const handle of old) expect(await handle.evaluate(el => { (el as HTMLElement).click(); return el.isConnected })).toBe(false)
@@ -181,7 +181,7 @@ check('job visibility: removal during a delayed reconnect preserves the stalled 
   await s.retired()
   await s.count(['Lime'])
   await s.row('Lime').locator('.job-line').hover()
-  await s.row('Lime').locator('.job-stop').click()
+  await s.row('Lime').locator('.job-cancel button').click()
   await expect.poll(() => s.posts).toEqual([[`${listing}/pack/cancel`, { run_id: lime.run_id }]])
   await s.row('Lime').locator('.job-line').hover()
   await s.row('Lime').locator('.job-jump').click()
@@ -393,7 +393,7 @@ check('job visibility: losing only Cancel keeps the count, detail and Jump', asy
   s.state.features = ['jobs']
   await s.refresh()
   await s.count(['Amber', 'Lime'], 'Amber', false)
-  expect(await s.p.locator('.job-stop').count()).toBe(0)
+  expect(await s.p.locator('.job-cancel button').count()).toBe(0)
   await s.row('Amber').locator('.job-jump').click()
   await s.p.locator('#m-320022.highlight').waitFor()
   expect(s.posts).toEqual([])

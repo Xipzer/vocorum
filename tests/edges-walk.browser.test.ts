@@ -60,7 +60,6 @@ const MEANT: Array<[place: RegExp, px: number, why: string]> = [
   [/^near right span\.num in button\.link-chip(, pressed)?$/, 4, 'a pill'],
   [/^near (left|right) \.tm-keys > button in \.tm-keys > button(, pressed)?$/, 3, 'as many keys as fit the narrowest phone'],
   [/^near (top|right) (button\.close|\.titlebar-controls > button) in (the window|div\.(titlebar|settings-layer)), pressed$/, 0, 'the window’s own buttons, up to its corner'],
-  [/^near (right|bottom) button\.job-stop\.soft-danger in div\.job-entry\.running, pressed$/, 0, 'its word ends where the times do, its reach is the corner of the row'],
   [/^near left button\.icon-button in aside\.side-panel\.machines-panel, pressed$/, 0, 'the way back: its arrow stands where the words under it begin'],
   // Looked at, and they stay: another place for them would be another look.
   [/^near (left|right) button\.tab(\.on)? in aside\.side-panel\.agents-panel$/, 4.2, 'six tabs just fit the narrowest phone'],

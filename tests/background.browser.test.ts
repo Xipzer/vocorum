@@ -10,6 +10,7 @@ import { engine, ready, shots, startFold, type Fold } from './fold-kit.ts'
 import { heardText, seenText } from './helpers.ts'
 import { hubGap } from './hub-gap.ts'
 import { leaps, watchLeaps } from './leaps-kit.ts'
+import { reached } from './stop-kit.ts'
 
 let f: Fold
 let epoch = '', seq = 0
@@ -147,7 +148,7 @@ for (const mode of ['desktop', 'phone', 'tablet'] as const) test.skipIf(!ready)(
     const stop = small.getByRole('button', { name: 'Stop Make small copies for the map' })
     // In reach without a scroll.
     await expect.poll(() => stop.evaluate((el) => { const r = el.getBoundingClientRect(), b = el.closest('.wait-body')!.getBoundingClientRect(); return r.bottom <= b.bottom + 1 && r.top >= b.top })).toBe(true)
-    if (touch) expect((await stop.boundingBox())!.height).toBeGreaterThanOrEqual(44)
+    if (touch) expect(await reached(stop), 'over 44 for a finger').toBe(true)
     await press(stop)
     await p.getByText('Stop “Make small copies for the map”?').waitFor()
     await still(p, `${mode}-asks`)
@@ -225,7 +226,7 @@ for (const mode of ['desktop', 'phone', 'tablet'] as const) test.skipIf(!ready)(
     // Opened near its foot, it comes up whole, Stop with it.
     await press(rows.nth(3).locator('.job-line'))
     await rows.nth(3).locator('pre').first().waitFor()
-    await expect.poll(() => rows.nth(3).evaluate((el) => { const r = el.querySelector('.job-stop')!.getBoundingClientRect(), b = el.closest('.wait-sections')!.getBoundingClientRect(); return r.top >= b.top - 1 && r.bottom <= b.bottom + 1 })).toBe(true)
+    await expect.poll(() => rows.nth(3).evaluate((el) => { const r = el.querySelector('.work-foot button')!.getBoundingClientRect(), b = el.closest('.wait-sections')!.getBoundingClientRect(); return r.top >= b.top - 1 && r.bottom <= b.bottom + 1 })).toBe(true)
   } finally { await p.context().close() }
 })
 

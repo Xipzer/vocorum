@@ -43,8 +43,8 @@ const OWN: Surface[] = [
 // Where one stands, and which of its three looks it has there: a walk that no longer reaches it would find nothing wrong.
 const BOTH = { 'One service, its history': 'button', 'One service, what a restart did': 'button', 'Settings, Setup and health, together with Discord': 'button' }
 const SEEN = {
-  computer: { ...BOTH, 'Agents, five at work': 'sign', 'Services, a row': 'sign', 'Services, a program an agent started': 'sign', 'At work, all of it': 'word' },
-  phone: { ...BOTH, 'Page of a thread, its agent at work': 'button', 'Agents, five at work': 'button', 'At work, all of it': 'sign word' },
+  computer: { ...BOTH, 'Agents, five at work': 'sign', 'Services, a row': 'sign', 'Services, a program an agent started': 'sign', 'At work, all of it': 'button' },
+  phone: { ...BOTH, 'Page of a thread, its agent at work': 'button', 'Agents, five at work': 'button', 'At work, all of it': 'button sign' },
 }
 for (const screen of ['computer', 'phone'] as const) check.concurrent(`what stops something has one look, also where it comes and goes: ${screen}`, async () => {
   const { f, s } = await filled(), wrong: Record<string, string[]> = {}, seen: Record<string, string> = {}

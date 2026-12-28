@@ -6,18 +6,39 @@
 :is(.job-track, .update-progress, .connect-progress) > i { display: block; height: 100%; border-radius: inherit; background: var(--accent-mark); }
 :is(.job-track, .connect-progress) > i { transition: width calc(var(--fast) * 3) var(--ease-out); }
 .job-track { height: 6px; margin-top: 4px; }
-.job-card,
+/* What it says stands in one column, and at its right, in the middle of its height, what acts on it. */
+.job-card { display: flex; align-items: center; gap: 12px; }
 .job-report {
   display: flex;
+  flex: 1;
   flex-direction: column;
   gap: 8px;
+  min-width: 0;
   overflow-wrap: anywhere;
 }
+/* The button's place is as wide for "Offline" as for "Cancel", and stays when the button goes: the bar keeps its length. */
+.job-card > .job-cancel { flex: none; min-width: 66px; min-height: var(--button-h-inline); }
+.job-card > .job-cancel > .button { flex: 1; }
 .job-card .job-track { margin-top: 0; }
 /* How far it is stays in one piece: beside the name while the name keeps most of the line, else under it. */
 .job-card .job-bar-head { flex-wrap: wrap; gap: 0 8px; }
 .job-card .job-bar-head > .job-label { flex: 1 1 0; min-width: min(100%, 60%); }
 .job-card .job-bar-head > .num { flex: none; white-space: nowrap; }
+/* While it runs it has the room its longest needs (data-most) from the first: nothing moves as it grows. Beside the name it ends
+   where the bar does, on a line of its own it begins where the name does: 100% is its room, under half of the line or all of it,
+   and only in the first case what is left of it stands before the words. */
+.job-card > .job-report { container-type: inline-size; }
+.job-card > .job-report > .job-bar-head {
+  & > .job-label { flex-grow: 999; min-width: min(100%, 55%); }
+  & > .num { display: grid; flex-grow: 1; }
+  & > .num::after { content: attr(data-most); grid-area: 1 / 1; visibility: hidden; }
+  & > .num > span { display: flex; grid-area: 1 / 1; }
+  & > .num > span::before { content: ''; flex: 0 1 calc((50cqi - 100%) * 999); }
+}
+/* Beside a button on the narrowest phones not even a line of its own holds it. */
+@container (width < 180px) {
+  .job-card > .job-report > .job-bar-head > .num { flex-basis: 100%; white-space: normal; }
+}
 .job-label {
   font-weight: var(--fw-medium);
   color: var(--text-strong);
@@ -53,8 +74,7 @@
 }
 .job-row, .job-cancel { display: flex; align-items: center; min-width: 0; }
 .job-cancel { justify-content: flex-end; gap: var(--r-inline); }
-/* On the card its word ends where the bar does, and its reach does not add to the card's padding. */
-.message-body .job-card > .job-cancel { margin: calc(var(--control-pad) * -1); margin-top: -8px; }
+.job-cancel > .button { flex: none; }
 .job-row .job-cancel { flex: none; max-width: 40%; flex-direction: column; align-self: flex-start; min-height: var(--wait-row); justify-content: center; }
 .job-row > .hold-row { flex: 1; }
 .job-target { flex: 1; min-width: 0; position: relative; }
@@ -91,7 +111,6 @@
   .job-row:has(> .job-cancel) .work-age { min-width: 92px; }
   .job-line[aria-expanded="true"]:not(:has(> .work-age)) > .job-line-title { padding-inline-end: calc(var(--job-aside, 2px) + 42px); }
   .job-row > .job-cancel:not(:has(.job-error, :disabled)) { position: absolute; inset: 0 0 auto auto; opacity: var(--acts, 0); pointer-events: var(--acts-hit, none); transition: opacity var(--fast); }
-  .job-row .job-stop { min-height: 24px; padding-inline: 8px; }
 }
 /* A finger's actions stand on the row's end, over its bar, which ends where all the others do. */
 @media (hover: none), (pointer: coarse) {
@@ -113,8 +132,8 @@
 }
 .job-cancel .job-error { overflow-wrap: anywhere; }
 .job-stop {
-  padding-inline: var(--control-pad);
-  min-height: var(--hit);
+  padding-inline: 8px;
+  min-height: 24px;
   border-radius: var(--r-control);
   font: var(--fw-semibold) var(--fs-meta) / var(--lh-meta) var(--font);
 }
@@ -157,9 +176,6 @@
 /* An open row says the whole name. */
 .job-line[aria-expanded="true"] .job-line-title .job-label { white-space: normal; overflow-wrap: anywhere; }
 .job-line-title > :not(.job-label) { flex: none; }
-@media (pointer: coarse) {
-  .job-stop { min-height: 44px; justify-content: center; }
-}
 .job-line-title {
   display: flex;
   align-items: baseline;
@@ -266,6 +282,5 @@
 /* Four lines of it, a longer one scrolls: what it prints keeps the room, and Stop under it is in sight. */
 .work-output > .work-command { max-height: 84px; color: var(--text-faint); }
 .work-command + pre { background: linear-gradient(var(--line-card) 0 0) border-box top / 100% 1px no-repeat; }
-/* Its word ends where the times do, its reach at the row's edge. */
-.work-foot { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin: 0 calc(var(--job-inset) * -1) calc(var(--job-inset) * -1) 0; }
-.work-foot > .job-stop { padding-inline: var(--control-pad) var(--job-inset); }
+/* It ends where the times do, as far from its output as from the row's foot. */
+.work-foot { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-top: 4px; }

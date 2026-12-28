@@ -74,19 +74,19 @@ for (const mode of ['desktop', 'phone', 'phone-app', 'tablet', 'tablet-app']) {
       else await stop.press('Enter')
       const { job } = await (await response).json()
       expect(job.cancel.state).toBe('requested')
-      await list.locator('.job-stop [data-on]').waitFor()
+      await list.locator('.job-cancel button [data-on]').waitFor()
       await capture('pending', list)
-      expect(await card.locator('.job-stop').isDisabled()).toBe(true)
-      await card.locator('.job-stop').dispatchEvent('click')
+      expect(await card.locator('.job-cancel button').isDisabled()).toBe(true)
+      await card.locator('.job-cancel button').dispatchEvent('click')
       expect(requests).toEqual([{ run_id: x.run }])
       expect(await box.inputValue()).toBe('Keep draft')
       await p.reload()
-      await card.locator('.job-stop [data-on]').waitFor()
+      await card.locator('.job-cancel button [data-on]').waitFor()
       await x.report({ state: 'failed', cancel_result: 'cancelled', cancel_id: job.cancel.id })
       await card.locator('summary').getByText('Cancelled').waitFor()
       expect(await card.innerText()).not.toContain('Failed')
       await capture('confirmed')
-      expect(await p.locator('.job-stop, .strip-count').count()).toBe(0)
+      expect(await p.locator('.job-cancel button, .strip-count').count()).toBe(0)
       expect(requests).toHaveLength(1)
     } finally { await p.context().close() }
   }, 45000)
@@ -101,7 +101,7 @@ for (const mode of ['desktop', 'phone'] as const) test.skipIf(!ready)(`${mode}: 
     await f.go(p, x.hash)
     const card = p.locator(x.card), stop = card.getByRole('button', { name: 'Cancel Review files' })
     await stop.waitFor()
-    expect(await hub.restart(`${x.card} .job-stop`)).toEqual(['Cancel Review files'])
+    expect(await hub.restart(`${x.card} .job-cancel button`)).toEqual(['Cancel Review files'])
     // On a phone it asks first: the question stands through the next restart, and its answer is as good as the press.
     if (touch) {
       await p.locator('.strip-count').tap()
@@ -118,7 +118,7 @@ for (const mode of ['desktop', 'phone'] as const) test.skipIf(!ready)(`${mode}: 
       await hub.away({ update: true })
       await stop.click()
     }
-    await card.locator('.job-stop [data-on]').waitFor()
+    await card.locator('.job-cancel button [data-on]').waitFor()
     await p.waitForTimeout(500)
     expect(sent).toEqual([])
     await hub.back()
@@ -143,7 +143,7 @@ test.skipIf(!ready)('failed POST, explicit retry from the card, machine refusal 
     const { job } = await (await response).json()
     await x.report({ state: 'running', cancel_result: 'failed', cancel_id: job.cancel.id, cancel_error: 'Worker refused' })
     await card.getByText('Worker refused').waitFor()
-    expect(await card.locator('.job-stop').count()).toBe(0)
+    expect(await card.locator('.job-cancel button').count()).toBe(0)
     await x.report({ state: 'running', cancellable: false, label: 'Continuing work' })
     for (const reload of [false, true]) {
       if (reload) await p.reload()
@@ -153,7 +153,7 @@ test.skipIf(!ready)('failed POST, explicit retry from the card, machine refusal 
       await list.getByText('Continuing work').waitFor()
       for (const view of [card, list]) {
         expect(await view.getByText('Worker refused').isVisible()).toBe(true)
-        expect(await view.locator('.job-stop').count()).toBe(0)
+        expect(await view.locator('.job-cancel button').count()).toBe(0)
       }
     }
     await x.report({ state: 'done' })
@@ -165,11 +165,11 @@ test.skipIf(!ready)('jobs cannot retain a prior listing when access changes and 
   const x=await fixture(), p=await f.page('desktop')
   try {
     await f.go(p,x.hash)
-    await p.locator(x.card).locator('.job-stop').waitFor()
+    await p.locator(x.card).locator('.job-cancel button').waitFor()
     const thread=x.hash.slice(4)
     await p.route(`**/client/threads/${thread}/jobs`, r=>r.fulfill({status:503}))
     f.hub.events.send('ACCESS_CHANGED',{guild_id:f.demo.thread.guildId})
-    await expect.poll(()=>p.locator('.job-stop').count(),{timeout:2500}).toBe(0)
+    await expect.poll(()=>p.locator('.job-cancel button').count(),{timeout:2500}).toBe(0)
   }finally{await p.context().close()}
 })
 
@@ -180,7 +180,7 @@ test.skipIf(!ready)('a delayed gateway snapshot cannot restore an old attempt or
     const replay=(job:typeof old)=>f.hub.events.send('THREAD_JOB',{thread_id:job.thread_id,job},{channelId:job.thread_id})
     await f.go(p,x.hash)
     const card=p.locator(x.card)
-    await card.locator('.job-stop').waitFor()
+    await card.locator('.job-cancel button').waitFor()
     await x.report({state:'done'})
     await card.locator('summary').waitFor()
     const next=await x.report({label:'Replacement',run_id:x.run+'new',cancellable:true,value:1})
@@ -198,14 +198,14 @@ test.skipIf(!ready)('a delayed gateway snapshot cannot restore an old attempt or
     await p.waitForTimeout(200)
     expect(await card.getByText('Moving').count()).toBeGreaterThan(0)
     const response=p.waitForResponse(`**${x.path}`)
-    await card.locator('.job-stop').click()
+    await card.locator('.job-cancel button').click()
     const {job}=await (await response).json()
     await x.report({run_id:x.run+'new',cancel_result:'failed',cancel_id:job.cancel.id,cancel_error:'Cannot stop',cancellable:false})
     await card.getByText('Cannot stop').waitFor()
     replay(job)
     await p.waitForTimeout(200)
     expect(await card.getByText('Cannot stop').count()).toBe(1)
-    expect(await card.locator('.job-stop').count()).toBe(0)
+    expect(await card.locator('.job-cancel button').count()).toBe(0)
   } finally {await p.context().close()}
 },30000)
 
@@ -223,7 +223,7 @@ test.skipIf(!ready)('finish and replacement run win over a delayed acknowledgeme
     })
     await f.go(p, x.hash)
     const card = p.locator(x.card)
-    await card.locator('.job-stop').click()
+    await card.locator('.job-cancel button').click()
     await expect.poll(() => held).toBe(true)
     await x.report({ state: 'done' })
     await card.locator('summary').getByText('Done').waitFor()
@@ -232,9 +232,9 @@ test.skipIf(!ready)('finish and replacement run win over a delayed acknowledgeme
     const response = p.waitForResponse(`**${x.path}`)
     release()
     await (await response).finished()
-    expect(await card.locator('.job-stop').isEnabled()).toBe(true)
+    expect(await card.locator('.job-cancel button').isEnabled()).toBe(true)
     await x.report({ state: 'running', run_id: x.run + 'new', cancellable: false })
-    await card.locator('.job-stop').waitFor({ state: 'detached' })
+    await card.locator('.job-cancel button').waitFor({ state: 'detached' })
   } finally { release(); await p.context().close() }
 }, 30000)
 
@@ -256,7 +256,7 @@ test.skipIf(!ready)('no control without owner permission or capability, offline 
       const card = p.locator(x.card)
       await card.waitFor()
       if (missing === 'socket') expect(await card.getByText('Offline').isDisabled()).toBe(true)
-      else expect(await card.locator('.job-stop').count()).toBe(0)
+      else expect(await card.locator('.job-cancel button').count()).toBe(0)
     } finally { await p.context().close() }
   }
 }, 45000)

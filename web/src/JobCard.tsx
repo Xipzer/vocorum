@@ -17,6 +17,7 @@ import { ranFor } from './expected.ts'
 import { RunTime } from './Tally.tsx'
 import { handling } from './perf.ts'
 import { below, Sheet, type SheetSpec } from './Sheet.tsx'
+import { StopButton } from './StopButton.tsx'
 import { Waits } from './WaitRing.tsx'
 import { Fold } from './Fold.tsx'
 import { Unread } from './LoadingRows.tsx'
@@ -79,36 +80,59 @@ export function JobCard({ job }: { job: Job }) {
   if (job.state === 'failed' || job.state === 'done') {
     return <JobOutcome {...job} state={job.state} stamp={last} />
   }
-  return <ActiveJob job={job} stamp={last}>{hasCancelStatus(job) && <CancelJob job={job} />}</ActiveJob>
+  return <LiveJob key={job.run_id} job={job} stamp={last} />
 }
 
-function CancelJob({ job, children }: { job: Job; children?: ReactNode }) {
+/** What acts on it stands at its right, in the middle of its height; why it was not cancelled is said under its words. */
+function LiveJob({ job, stamp }: { job: Job; stamp: string | null }) {
+  const cancel = useCancel(job)
+  // When the button goes its place stays free: in the room of both the bar would leap and the words wrap anew.
+  const stood = useRef(false)
+  stood.current ||= Boolean(cancel?.button)
+  return <ActiveJob job={job} stamp={stamp} error={cancel?.error}>{stood.current && <CancelPlace>{cancel?.button}</CancelPlace>}</ActiveJob>
+}
+
+/** What is pressed there is not pressed on what it stands on: no row opens and no menu. */
+const CancelPlace = ({ children }: { children: ReactNode }) => <div className="job-cancel" onPointerDown={(e) => e.stopPropagation()} onClick={(e) => e.stopPropagation()}>{children}</div>
+
+/** A job's Cancel as it is now: its button, while there is one to press or to wait for, and why the job was not cancelled.
+ *  `word`: a red word in the button's place, on a row that is no higher than a button. */
+function useCancel(job: Job, word = false) {
   const action = useJobCancel(job)
-  const desktop = useDesktop()
-  if (!action) return children ?? null
+  if (!action) return null
   const { online, request, send } = action
   const failed = job.cancel?.state === 'failed'
   const pending = job.cancel?.state === 'requested' || request === 'sending'
   const error = failed ? job.cancel?.error || 'Cancellation failed' : request === 'failed' ? 'Cancellation not confirmed' : null
-  const control = <div className="job-cancel" onPointerDown={e => e.stopPropagation()} onClick={e => e.stopPropagation()}>
-    {error && <span role="alert" className="job-error" dir="auto">{error}</span>}
-    {!failed && <button type="button" className="job-stop soft-danger" disabled={!online || pending}
-      aria-label={`${pending ? 'Cancellation requested for' : 'Cancel'} ${job.label}${online ? '' : ' (offline)'}`}
-      onClick={send}>{online || pending ? <Waits on={pending} failed={!!error}>Cancel</Waits> : 'Offline'}</button>}
-  </div>
-  // Only an available list action goes in the menu a hold opens. Keep the history
-  // card, progress of a cancellation and any refusal or retry in plain view.
-  if (children && !desktop && online && !pending && !error) {
-    return <HoldRow key={job.thread_id} className="job-hold" label={job.label} title={job.label} actions={[{ id: 'cancel', label: 'Cancel Job', name: `Cancel ${job.label}`, icon: 'stop', tone: 'destructive', costly: true, quick: true, confirm: { title: 'Cancel this job?', label: 'Cancel Job' }, run: send }]}>{children}</HoldRow>
+  const says = online || pending ? 'Cancel' : 'Offline', how = { disabled: !online || pending, onClick: send, 'aria-label': `${pending ? 'Cancellation requested for' : 'Cancel'} ${job.label}${online ? '' : ' (offline)'}` }
+  return {
+    send,
+    ready: online && !pending && !error,
+    error: error && <span role="alert" className="job-error" dir="auto">{error}</span>,
+    button: failed ? null : word ? <button type="button" className="job-stop soft-danger" {...how}><Waits on={pending} failed={!!error}>{says}</Waits></button>
+      : <StopButton {...how} on={pending} failed={!!error}>{says}</StopButton>,
   }
-  return <>{children}{control}</>
 }
 
-function ActiveJob({ job, stamp, children }: { job: Progress; stamp: string | null; children?: React.ReactNode }) {
+/** A job's row in the list, with its Cancel: a word beside Jump on a computer. */
+function CancelRow({ job, children }: { job: Job; children: ReactNode }) {
+  const desktop = useDesktop(), cancel = useCancel(job, desktop)
+  if (!cancel) return children
+  // A finger has it at the row's end and in the menu a hold opens, while it can be pressed; what became of it is said on the row.
+  if (!desktop && cancel.ready) {
+    return <HoldRow key={job.thread_id} className="job-hold" label={job.label} title={job.label} actions={[{ id: 'cancel', label: 'Cancel Job', name: `Cancel ${job.label}`, icon: 'stop', tone: 'destructive', costly: true, quick: true, confirm: { title: 'Cancel this job?', label: 'Cancel Job' }, run: cancel.send }]}>{children}</HoldRow>
+  }
+  return <>{children}<CancelPlace>{cancel.error}{cancel.button}</CancelPlace></>
+}
+
+function ActiveJob({ job, stamp, error, children }: { job: Progress; stamp: string | null; error?: ReactNode; children?: ReactNode }) {
   return (
     <div className={`job-card ${job.state}`} data-edge={EDGE[job.state]} role="group" aria-label={job.label}>
-      <ProgressHead job={job} />
-      <ProgressBody job={job} stamp={stamp} />
+      <div className="job-report">
+        <ProgressHead job={job} />
+        <ProgressBody job={job} stamp={stamp} />
+        {error}
+      </div>
       {children}
     </div>
   )
@@ -120,7 +144,7 @@ function ProgressHead({ job }: { job: Progress }) {
   const far = amount(job)
   return <span className="job-bar-head">
     <Name job={job} />
-    {far && <span className="num">{far}</span>}
+    {far && <span className="num" data-most={measured(job) ? amount({ ...job, value: job.max }) : undefined}><span>{far}</span></span>}
   </span>
 }
 
@@ -258,8 +282,8 @@ function WorkLine({ thread, item, open, opened, onToggle, onStopped }: { thread:
         <Output opened={opened} />
         {mayStopBackground() && <div className="work-foot">
           {stopping === 'failed' && <span role="alert" className="job-error">Not stopped. Try again.</span>}
-          <button type="button" className="job-stop soft-danger" aria-label={`Stop ${name}`} disabled={stopping === 'sent'}
-            onClick={(e) => setAsks({ title: `Stop “${name}”?`, confirm: true, at: below(e.currentTarget), groups: [[{ label: 'Stop', icon: 'stop', red: true, costly: true, run: () => void stop() }]] })}><Waits on={stopping === 'sent'} failed={stopping === 'failed'}>Stop</Waits></button>
+          <StopButton aria-label={`Stop ${name}`} disabled={stopping === 'sent'} on={stopping === 'sent'} failed={stopping === 'failed'}
+            onClick={(e) => setAsks({ title: `Stop “${name}”?`, confirm: true, at: below(e.currentTarget), groups: [[{ label: 'Stop', icon: 'stop', red: true, costly: true, run: () => void stop() }]] })} />
         </div>}
       </div>
     </OpensInPlace>
@@ -301,7 +325,7 @@ function JobLine({ job, onJump, open, opened, onToggle }: { job: Job; onJump?: (
     {line}
     <button type="button" className="job-jump" aria-label="Jump to job in chat" aria-describedby={labelId} onClick={() => onJump(id)}>Jump</button>
   </div> : line
-  return <div className="job-row">{hasCancelStatus(job) ? <CancelJob job={job}>{target}</CancelJob> : target}</div>
+  return <div className="job-row">{hasCancelStatus(job) ? <CancelRow job={job}>{target}</CancelRow> : target}</div>
 }
 
 /** What goes on in a thread, for the panel over the message box: its jobs, and the subagents and shells that go on beside

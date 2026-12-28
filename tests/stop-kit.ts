@@ -1,9 +1,9 @@
 // What stops or ends something is drawn one way on every surface (web/src/StopButton.tsx): on the neutral ground, with its word in
-// red. In a line of text only the word is red, as is a job's Cancel; its sign alone, on a row of signs, is a softer red. Read on
-// the page (every-surface.browser.test.ts, stop-buttons.browser.test.ts), and in the sources (stop-source-kit.ts).
+// red. In a line of text, and in a job's row on a computer, only the word is red; its sign alone, on a row of signs, is a softer
+// red. Read on the page (every-surface.browser.test.ts, stop-buttons.browser.test.ts), and in the sources (stop-source-kit.ts).
 import fs from 'node:fs'
 import path from 'node:path'
-import type { Page } from 'playwright-core'
+import type { Locator, Page } from 'playwright-core'
 import { ELSEWHERE, STOPS } from './stop-source-kit.ts'
 
 const SIGN = /\bstop: '([^']+)'/.exec(fs.readFileSync(path.resolve(import.meta.dirname, '../web/src/icons.tsx'), 'utf8'))![1]!
@@ -22,7 +22,7 @@ export const drawnStops = (p: Page): Promise<Stop[]> => p.evaluate(({ sign, word
     if (el.matches('.danger') && el.closest('.confirm-card, .settings-confirm, .hold-row-inline')) return []
     const as = el.matches('.icon-button') ? 'sign' as const : el.matches('.button') ? 'button' as const : 'word' as const, want = as === 'sign' ? soft : red
     const says = `"${name}" (${el.localName}${[...el.classList].map((c) => `.${c}`).join('')})`, wrong: string[] = []
-    if (as === 'word' && !el.matches('.link-button, .line-link, .job-stop')) wrong.push(`${says} is no button of the app`)
+    if (as === 'word' && !el.matches('.link-button, .line-link, .job-row .job-stop')) wrong.push(`${says} is no button of the app`)
     for (const part of [el, ...el.querySelectorAll<HTMLElement>('*')]) {
       if (part.localName === 'svg' ? part.matches('.send-mark') : part.matches('.visually-hidden') || ![...part.childNodes].some((n) => n.nodeType === 3 && n.textContent!.trim())) continue
       const is = getComputedStyle(part).color
@@ -35,3 +35,5 @@ export const drawnStops = (p: Page): Promise<Stop[]> => p.evaluate(({ sign, word
   })
 }, { sign: SIGN, words: STOPS.source, elsewhere: ELSEWHERE.source })
 export const stops = async (p: Page) => (await drawnStops(p)).flatMap((one) => one.wrong)
+/** Whether a finger's press reaches it over 44 round its middle, which is more than is drawn. */
+export const reached = (one: Locator) => one.evaluate((el) => { const r = el.getBoundingClientRect(); return [-21, 0, 21].every((dy) => el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2 + dy))) })
