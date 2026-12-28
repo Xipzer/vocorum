@@ -103,6 +103,11 @@ What is recorded stays on the hub and is never sent anywhere else.
   the page's own beginning to the frame with the lists and the messages of the place he left, and `s`, `kept` where both were the
   device's own or `hub` where the hub was waited for. What the app does before its page begins is not in it. None where he
   signed in first, or went elsewhere meanwhile.
+- **How a move begins:** a chat, a page, a sheet or a drawer that comes or goes is one event `move-start`
+  (`web/src/first-picture.ts`): `n`, what moves, `ms`, how far on it was by its own clock when its first picture was drawn, and `took`:
+  `press`, from his last touch or key until it was set off, `wait`, until a frame began, `draw`, the page's work in that frame, and
+  `whole`, how long the move is. One frame too much in `ms`: what the stylesheet sets off (a sheet that rises) in Chromium, so on
+  Android and Windows, and everywhere what is set off within a frame.
 - **How long the system takes to press:** a `tap` carries `c`, the ms from the lift reaching the page until its click did. None
   where no click came.
 - **Taps that turned their control:** a `tap` carries `s` `changed` where the control he tapped said something else of itself a
@@ -207,7 +212,7 @@ that hears the new number throws away what it had waiting. Recording that is on 
 erase and starts from nothing.
 
 An event: `{k, t, m, v?, n?, s?, x?, y?, dx?, dy?, ms?, c?}`. `k` is the kind (`view`, `tap`,
-`hold`, `swipe`, `scroll`, `focus`, `keys`, `layer`, `app`, `keyboard`, `network`, `resize`, `fault`, `notice`, `chat-open`, `app-start`, a
+`hold`, `swipe`, `scroll`, `focus`, `keys`, `layer`, `app`, `keyboard`, `network`, `resize`, `fault`, `notice`, `chat-open`, `app-start`, `move-start`, a
 gesture's kind above, or an app's move), `t`
 the device's clock in ms, `m` ms since the page loaded, `v` the kind of view, `n` the control or
 list, `s` a state word (a direction, `front`, `up` ...), `x`, `y` a share of the window, `dx`, `dy`

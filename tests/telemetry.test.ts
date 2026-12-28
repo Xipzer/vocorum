@@ -148,6 +148,8 @@ test('a chat opened and a start keep how long and where the messages came from, 
   // Each word is its kind's own, and a number out of bounds is left out.
   for (const s of ['cold', 'top', 'shown', 'Save draft', 7]) expect(cleanEvent({ k: 'chat-open', t, m: 5, s, ms: -1, c: 'many' }), String(s)).toEqual({ k: 'chat-open', t, m: 5 })
   for (const s of ['here', 'left', 'Save draft']) expect(cleanEvent({ k: 'app-start', t, m: 0, s, ms: 4e6 }), s).toEqual({ k: 'app-start', t, m: 0 })
+  // The start of a move names what moves, and keeps its four steps.
+  expect(cleanEvent({ k: 'move-start', t, m: 5, v: 'thread', n: 'section.chat', ms: 24, took: { press: 70, wait: 4, draw: 12, whole: 180, words: 5 }, s: 'left', c: 3, x: 0.5 }, new Set(['chat']))).toEqual({ k: 'move-start', t, m: 5, v: 'thread', n: 'section.chat', ms: 24, took: { press: 70, wait: 4, draw: 12, whole: 180 } })
   // A kind of a page newer than this hub is dropped.
   expect(cleanEvent({ k: 'chat-closed', t, m: 5, s: 'hub', ms: 90 })).toBeNull()
 })

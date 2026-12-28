@@ -7,6 +7,7 @@ import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
 import type { TelemetryBatch, TelemetryEvent } from '../src/telemetry.ts'
 import { behaviour, engine, ready, startFold, type Fold, type Size } from './fold-kit.ts'
+import { settle } from './touch-kit.ts'
 
 let f: Fold
 let empty: string
@@ -57,7 +58,8 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!behaviour)(`a cha
 
   // From a slow hub.
   await slow(p, website.id, SLOW)
-  if (size === 'phone') await list(p)
+  // (Pressed while the list still comes, a chat turns round what is under way: no move of its own.)
+  if (size === 'phone') { await list(p); await settle(p) }
   let at = Date.now()
   await press(p, website.id, size)
   await line(p).waitFor()
@@ -68,6 +70,17 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!behaviour)(`a cha
   expect(hub.ms).toBeLessThanOrEqual(Date.now() - at)
   // The hub's page has the newest in it.
   expect(await next(p, 'chat-newest', 1)).toMatchObject({ s: 'hub', ms: hub.ms })
+
+  // On a phone it slides in: that says how it began.
+  if (size === 'phone') {
+    const slides = () => told('move-start').filter((e) => /^section\.chat|> section\.chat/.test(e.n ?? ''))
+    await expect.poll(async () => { await sendNow(p); return slides().length }).toBeGreaterThanOrEqual(2)
+    for (const { ms, took } of slides()) {
+      expect(took).toEqual({ press: expect.any(Number), wait: expect.any(Number), draw: expect.any(Number), whole: expect.any(Number) })
+      expect(took!.whole).toBeGreaterThan(100)
+      expect(ms).toBeGreaterThanOrEqual(0)
+    }
+  }
 
   // Two chats whose messages are in memory, or none at all.
   if (size === 'phone') await list(p)

@@ -5,6 +5,8 @@
 // event names, durations and sizes only: no message text, no keys, no ids. Read it with
 // `perfLog()` in the console or `localStorage.perf`.
 
+import { setsOff } from './first-picture.ts'
+
 const SLOW_MS = 50
 const KEEP = 200
 
@@ -433,6 +435,7 @@ if (typeof window !== 'undefined' && typeof Element !== 'undefined' && typeof re
     if (ms >= 150 && ms <= 3000) {
       running++
       startMotion(nameOf(this), ms)
+      setsOff(this, a, ms, touched)
       a.finished.then(ended, ended)
     }
     return a
@@ -446,6 +449,7 @@ if (typeof window !== 'undefined' && typeof Element !== 'undefined' && typeof re
     if (!a || ms < 150 || ms > 3000) return
     running++
     startMotion(nameOf(el), ms)
+    setsOff(el, a, ms, touched)
     a.finished.then(ended, ended)
   }
   document.addEventListener('animationstart', css, true)
