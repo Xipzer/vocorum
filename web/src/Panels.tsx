@@ -47,7 +47,7 @@ import { Markdown, type MarkdownContext } from './markdown.tsx'
 import { Attachments, Embeds } from './Media.tsx'
 import { mayShare } from './guests/guests.ts'
 import { awayState } from './computer-away.ts'
-import { STATE_WORDS } from './state-words.ts'
+import { STATE_WORDS, type StateWord } from './state-words.ts'
 import { agentIn, authorName, type ListedChats, DM_GUILD, dmName, grantGuard, grantOf, isDm, machineOf, mentionsUser, nameOfChannel, nameOfUser, nameVersion, placeName, readable, rolesHere, sameShown, sameThing, shownAuthor, snowflakeGt, store, useGrant, useLast, useLasts, useLifecycle, useLinkedSessions, useMachineName, useMessageCount, usePresences, useSearchState, useStore, useTyping } from './store.ts'
 import { because, couldNotRead, failureText } from './failure.ts'
 import { runWords } from '../../src/run-words.ts'
@@ -73,7 +73,9 @@ import { readFleetAgain, useFleetFailed } from './fleet.ts'
 import { STYLE } from './Overview.tsx'
 import { elapsedRun } from './run-clock.ts'
 import { useMessageAge, useRunAge } from './message-age.ts'
-import { shownState } from './background.ts'
+import { lifeOf, placedAs, shownState } from './background.ts'
+import { Said } from './Unheard.tsx'
+import { isUnheard, unheardWords, workedLast } from './unheard.ts'
 import { ALL_MARKS, markBit, ThreadFilter, useThreadFilter } from './ThreadFilter.tsx'
 import { isPhone, PHONE, useDesktop, useMediaQuery, useTablet, WIDE } from './viewport.ts'
 import { cadence } from './schedule-words.ts'
@@ -2536,11 +2538,12 @@ const KIND_TEXT: Record<LinkKind, string> = {
   mentioned: 'names this session',
 }
 
-type LinkGroup = 'you' | 'each' | 'active' | 'quiet'
+type LinkGroup = 'you' | 'each' | 'active' | 'unheard' | 'quiet'
 const LINK_GROUPS: Array<{ id: LinkGroup; title: string }> = [
   { id: 'you', title: STATE_WORDS.waiting },
   { id: 'each', title: 'Waiting on each other' },
   { id: 'active', title: STATE_WORDS.busy },
+  { id: 'unheard', title: STATE_WORDS.unheard },
   { id: 'quiet', title: 'Quiet' },
 ]
 const msOf = (iso?: string) => (iso ? Date.parse(iso) : 0)
@@ -2557,6 +2560,7 @@ function linkStatus(link: SessionLink, session: SessionSummary | undefined, mine
   if (session?.state === 'failed') return { group: 'you' as const, tone: 'failed', text: `${waitsToRetry(session) ? 'Waiting to retry since' : 'Failed'} ${relative(session.since)}${session.error ? `: ${bare(session.error)}` : ''}`, jump: undefined }
   const wait = link.waits?.[0]
   if (wait) return { group: 'each' as const, tone: 'each', text: wait.side === 'here' ? `This session has waited on ${name} for ${spent(wait.since)}: ${wait.text}` : `${name} has waited on this session for ${spent(wait.since)}: ${wait.text}`, ledger: true }
+  if (isUnheard(session) && workedLast(session)) return { group: 'unheard' as const, tone: 'unheard' as const, text: unheardWords(session) }
   if (session?.state === 'busy') {
     const run = elapsedRun(session)
     return { group: 'active' as const, tone: 'busy', text: [`Working${run !== null ? ` for ${lasted(run)}` : ''}`, session.lastStep].filter(Boolean).join(': ') }
@@ -2632,7 +2636,7 @@ export function LinksPanel({ channelId, onClose, onOpen, onJump }: { channelId: 
                       <span className="link-where">{[project && inSentence(`#${project}`), session?.machine && machineName(session.machine), KIND_TEXT[link.kind], queuedOf(session) ? <Tally of="queued" n={queuedOf(session)!} /> : null, (sleepOf(session)?.until ?? 0) > Date.now() ? <Wakes sleep={sleepOf(session)!} /> : null].filter(Boolean).map((part, i) => <Fragment key={i}>{i > 0 && ' · '}{part}</Fragment>)}</span>
                       {status.text && (
                         <span className="link-status" dir={directionOf(names(status.text))}>
-                          {names(status.text)}
+                          <Said state={status.tone === 'unheard' ? status.tone : undefined}>{names(status.text)}</Said>
                           {'ledger' in status && <span className="link-source"> · from its request ledger</span>}
                         </span>
                       )}
@@ -2755,24 +2759,24 @@ function ThreadAnswer({ session, onOpen }: { session: SessionSummary; onOpen: (i
   )
 }
 
-const RANK: Partial<Record<SessionSummary['state'], number>> = { waiting: 0, failed: 1, busy: 2 }
+const RANK: Partial<Record<StateWord, number>> = { waiting: 0, failed: 1, busy: 2 }
 
 // One thread as a card (on phones a row of one grouped list per section). Its left edge is the status: working, waiting for you, failed, or white
 // for unread when nothing is active. The title is bright only when unread.
 function ThreadCard({ thread, session, unread, starter, from, names, onOpen }: { thread: Channel; session?: SessionSummary; unread: boolean; starter?: Message; from: string | null; names: (text: string) => string; onOpen: (id: string) => void }) {
   const root = useRef<HTMLDivElement>(null)
   const first = useStarter(root, thread.id, starter, from)
-  const newest = useLast(thread.id), count = useMessageCount(thread.id), life = useLifecycle(thread.id)
+  const newest = useLast(thread.id), count = useMessageCount(thread.id), life = lifeOf(useLifecycle(thread.id), session)
   const state = session?.state
   const shown = shownState(session), rests = shown === 'idle' || shown === 'done'
   const edge = rests ? (unread ? 'unread' : undefined) : shown
-  const raw = state === 'waiting' ? askWords(session?.ask) : state === 'failed' ? session?.error : state === 'busy' ? session?.lastStep : undefined
+  const raw = shown === 'unheard' ? unheardWords(session!) : state === 'waiting' ? askWords(session?.ask) : state === 'failed' ? session?.error : state === 'busy' ? session?.lastStep : undefined
   const bareLine = names(raw || (first ? messageWords(first) : '')).replace(/^(question|error):\s*/i, '')
   const line = state === 'failed' ? (failureLine(session, bareLine) ?? '') : bareLine
-  const run = useRunAge(state === 'busy' ? session : undefined, ageIn)
+  const run = useRunAge(shown === 'busy' ? session : undefined, ageIn)
   const at = Number((BigInt(newest ?? thread.id) >> 22n) + 1420070400000n)
   const age = useMessageAge(at, (time) => ageIn(Date.now() - time))
-  const mark = [!rests && (waitsToRetry(session) ? 'Waiting to retry' : STATE_WORDS[shown]), unread && 'Unread messages'].filter(Boolean).join(', ')
+  const mark = [!rests && (waitsToRetry(session) ? 'Waiting to retry' : shown === 'unheard' ? unheardWords(session!) : STATE_WORDS[shown]), unread && 'Unread messages'].filter(Boolean).join(', ')
   return (
     <TextRow ref={root} says={() => (raw ? justText(line) : first ? wordsOf(first) : null)} className="result thread-row panel-thread" data-thread={thread.id} data-place={thread.id} data-edge={edge} data-unread={unread || undefined}>
       <button className="link-title thread-open" data-opens={thread.id} aria-description={mark || undefined} onClick={() => onOpen(thread.id)}>
@@ -2780,7 +2784,7 @@ function ThreadCard({ thread, session, unread, starter, from, names, onOpen }: {
         {life && <span className={`life ${life}`} title={LIFECYCLE_NOTE[life]}>{LIFECYCLE_TEXT[life]}</span>}
       </button>
       {thread.role_line && <span className="ov-line thread-role" dir="auto">{thread.role_line}</span>}
-      {line ? <span className="ov-line" dir="auto">{line}</span> : !raw && first === undefined && <Outline label="Loading its first message" className="ov-line"><Unread of="What it was asked to do at first" /></Outline>}
+      {line ? <span className="ov-line" dir="auto"><Said state={shown}>{line}</Said></span> : !raw && first === undefined && <Outline label="Loading its first message" className="ov-line"><Unread of="What it was asked to do at first" /></Outline>}
       {session?.state === 'waiting' && <ThreadAnswer key={session.ask?.messageId} session={session} onOpen={onOpen} />}
       <span className="result-where">
         <span className="thread-count num">
@@ -2839,9 +2843,9 @@ export function ThreadsPanel({ channelId, modal, onClose, onOpen, onCreate }: { 
   const unread = (t: Channel) => snowflakeGt(lasts[t.id], seen[t.id])
   const named = (state?.threads ?? []).filter((t) => t.parent_id === channelId && matchesTitle(t, q))
   const threads = named
-    .filter((t) => mask & markBit(shownState(sessions[t.id]), unread(t)))
+    .filter((t) => mask & markBit(placedAs(sessions[t.id]), unread(t)))
     .sort((a, b) => (BigInt(lasts[b.id] ?? b.id) > BigInt(lasts[a.id] ?? a.id) ? 1 : -1))
-  const rank = (t: Channel) => RANK[sessions[t.id]?.state ?? 'idle'] ?? 3
+  const rank = (t: Channel) => RANK[placedAs(sessions[t.id])] ?? 3
   const open = threads.filter((t) => !t.thread_metadata?.archived).sort((a, b) => rank(a) - rank(b))
   const older = threads.filter((t) => t.thread_metadata?.archived)
   // From the state a search may show, as `threads` is.

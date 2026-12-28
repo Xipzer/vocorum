@@ -1,0 +1,153 @@
+/* An agent nobody hears of (unheard.ts): its mark and its name, and the words for it, are one rainbow that goes slowly up
+   through them, of colours that stand for nothing else.
+   It is painted once. Its colours are one colour on its way round as hue-rotate turns it: all as bright as each other, and
+   each, turned a little, is the one beside it. So to turn them all is to move them on, and nothing is painted or laid out
+   again: one layer for each row, turned twelve times a second. Moved by its place it was painted anew at each frame
+   (thirty rows: half a core, against 8% of one turned like this, and 10% for thirty that work).
+   How bright they are and how strong is the theme's, --rainbow-y and --rainbow-k, and less of both for a name he has read
+   (--rainbow-quiet-…). tests/unheard.browser.test.ts measures each colour on each ground of every theme. */
+@property --shine { syntax: '<number>'; inherits: false; initial-value: 0; }
+@property --vivid { syntax: '<number>'; inherits: false; initial-value: 0; }
+.name-rainbow,
+.name-rainbow::before,
+.rainbow-words,
+.rainbow-words::before,
+.st.unheard,
+.panel-thread[data-edge='unheard']::before {
+  --shine: var(--rainbow-y);
+  --vivid: var(--rainbow-k);
+  --first: color(srgb calc(var(--shine) + 0.971 * var(--vivid)) calc(var(--shine) - 0.313 * var(--vivid)) calc(var(--shine) + 0.24 * var(--vivid)));
+  --round: var(--first),
+    color(srgb calc(var(--shine) + 0.693 * var(--vivid)) calc(var(--shine) - 0.133 * var(--vivid)) calc(var(--shine) - 0.721 * var(--vivid))),
+    color(srgb calc(var(--shine) - 0.278 * var(--vivid)) calc(var(--shine) + 0.18 * var(--vivid)) calc(var(--shine) - 0.961 * var(--vivid))),
+    color(srgb calc(var(--shine) - 0.971 * var(--vivid)) calc(var(--shine) + 0.313 * var(--vivid)) calc(var(--shine) - 0.24 * var(--vivid))),
+    color(srgb calc(var(--shine) - 0.693 * var(--vivid)) calc(var(--shine) + 0.133 * var(--vivid)) calc(var(--shine) + 0.721 * var(--vivid))),
+    color(srgb calc(var(--shine) + 0.278 * var(--vivid)) calc(var(--shine) - 0.18 * var(--vivid)) calc(var(--shine) + 0.961 * var(--vivid)));
+  /* Two rounds from corner to corner, so the piece goes on beside and under itself without a seam. Its middle is the
+     row's: a mark and a name have the same colour at the same height. */
+  background: linear-gradient(to bottom left, var(--round), var(--round), var(--first)) 0 50% / 120px 24px;
+}
+:where(html:not([data-motion='reduce'])) :is(.name-rainbow, .rainbow-words, .st.unheard),
+:where(html:not([data-motion='reduce'])) .panel-thread[data-edge='unheard']::before {
+  animation: rainbow 7s steps(84) infinite;
+  animation-play-state: var(--ambient, running);
+}
+@keyframes rainbow {
+  from { filter: hue-rotate(0deg); }
+  to { filter: hue-rotate(360deg); }
+}
+
+/* A row's name reaches out to the row's mark meanwhile, so that one layer holds both: over an icon before the name, the
+   row's own padding and indent, and the list's. */
+.hash + .channel-name { --before-name: 28px; }
+.linked-row > svg + .channel-name { --before-name: 22px; }
+/* The mark is in the middle of a row, also of one with a line under its name. */
+.channel.has-role { --mark-drop: 8px; }
+.channel-name[data-unheard] {
+  --to-mark: calc(var(--list-inset, 12px) + var(--row-indent, 0px) + var(--row-start) + var(--before-name, 0px));
+  position: relative;
+  margin-left: calc(0px - var(--to-mark));
+  padding-left: var(--to-mark);
+  pointer-events: none;
+  -webkit-text-fill-color: transparent;
+  transition: -webkit-text-fill-color var(--move) calc(var(--light) - var(--move));
+}
+/* It lies over the row's own mark and letters. As it comes and goes they stand full under it, as long as any of it is
+   missing: nothing on the way from the one to the other is darker than both. */
+.channel:has(> [data-unheard]) { isolation: isolate; }
+.channel-name[data-unheard='gone'] {
+  -webkit-text-fill-color: currentcolor;
+  transition-delay: 0s;
+}
+/* As tall as letters that stand over the line or hang under it, and no wider than the name: the smaller, the cheaper to turn. */
+.name-rainbow {
+  position: absolute;
+  z-index: 1;
+  inset: -4px auto -4px 0;
+  max-width: 100%;
+  padding: 4px 0;
+  padding-left: inherit;
+  overflow: clip visible;
+  text-overflow: ellipsis;
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  -webkit-user-select: none;
+  user-select: none;
+  transition: opacity var(--light), --shine var(--t-fast), --vivid var(--t-fast);
+}
+.name-rainbow:dir(rtl) { right: 0; }
+.channel:not(.unread, .active) .name-rainbow {
+  --shine: var(--rainbow-quiet-y);
+  --vivid: var(--rainbow-quiet-k);
+}
+/* Any name in the list is brighter under the pointer. */
+@media (hover: hover) {
+  .channel:hover .name-rainbow {
+    --shine: var(--rainbow-y);
+    --vivid: var(--rainbow-k);
+  }
+}
+/* Of a row that stood there. One that is drawn anew is what it is from its first moment. */
+@starting-style {
+  .name-rainbow[data-comes] { opacity: 0; }
+}
+.name-rainbow[data-gone] {
+  opacity: 0;
+}
+.name-rainbow .emoji {
+  visibility: hidden;
+}
+/* The mark of a row and its ring (02-rail-sidebar.css), a hair apart. */
+.name-rainbow::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: calc(50% + var(--mark-drop, 0px));
+  width: 7px;
+  height: 14px;
+  margin-top: -7px;
+  -webkit-mask: radial-gradient(circle at left center, #000 3.95px, transparent 4.05px, rgb(0 0 0 / 0.5) 4.6px, rgb(0 0 0 / 0.5) 6.9px, transparent 7px);
+  mask: radial-gradient(circle at left center, #000 3.95px, transparent 4.05px, rgb(0 0 0 / 0.5) 4.6px, rgb(0 0 0 / 0.5) 6.9px, transparent 7px);
+}
+.channel[data-thread-activity='unheard']::after {
+  opacity: 0;
+  transition: opacity var(--move) calc(var(--light) - var(--move));
+}
+
+/* The words for it, one line that ends in dots where it has no room; before them, where no dot of its own stands there, a dot. */
+.rainbow-words {
+  display: inline-block;
+  min-width: 0;
+  max-width: 100%;
+  overflow: clip visible;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+/* The line over the message box is never cut (send-way.css): what has no room goes on under it. */
+.line-part .rainbow-words {
+  display: inline;
+  white-space: normal;
+}
+.rainbow-words[data-dot]::before {
+  content: '';
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-inline-end: 6px;
+  border-radius: 50%;
+}
+/* A dot of it, as large as the others. */
+.st.unheard,
+.rainbow-words[data-dot]::before {
+  background-size: 60px 12px;
+  background-position: 50% 50%;
+}
+/* A card's edge (card-edges.css), once round on its way down. */
+.panel-thread[data-edge='unheard']::before {
+  background: linear-gradient(to bottom, var(--round), var(--first)) 0 0 / 4px 100% no-repeat padding-box;
+}

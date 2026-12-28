@@ -67,10 +67,13 @@ test('how a run ended is what its machine says, in the event that ends it; witho
   expect(runEnd(undefined)).toBeUndefined()
 })
 
-test('a run whose computer is out of reach is not said to have ended: the line says so at once', () => {
+test('a run nobody can say of whether it goes on is not said to have ended: the line says so at once, and work again as soon', () => {
   const summary = { state: 'done', activity: { outOfReach: true as const, ended: { how: 'finished' as const } } }
   expect(runEnd(summary)).toBe('unmarked')
-  expect(nextLine({ says: 'work', at: 0 }, { work: false, end: runEnd(summary), rest: 'lost' }, 5_000).says).toBe('lost')
+  expect(nextLine({ says: 'work', at: 0 }, { work: false, end: runEnd(summary), rest: 'unheard' }, 5_000)).toEqual({ says: 'unheard', at: 5_000 })
+  // The line to the hub went in the midst of it, or while its end was being shown.
+  expect(play([[0, idle('unheard')], [400, { work: true, end: undefined, rest: null }]])).toEqual([['unheard', 0], ['work', 400]])
+  expect(play([[0, idle()], [100, idle('unheard')]]).at(-1)).toEqual(['unheard', 100])
 })
 
 test('work it leaves running is no end: the dots go straight to it, with no tick and no wait; a failure is still said', () => {

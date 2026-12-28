@@ -231,8 +231,12 @@
   --colour-list-step: rgb(255 255 255 / 0.143);
   --colour-chat: rgb(255 255 255 / 0.85);
   --colour-header: transparent;
-  /* Light's link, a shade deeper: the ground is tinted, not white. */
+  /* Light's link, a shade deeper: the ground is tinted, not white. And so the colours of an agent nobody hears of. */
   --link: #0067c8;
+  --rainbow-y: 0.27;
+  --rainbow-k: 0.27;
+  --rainbow-quiet-y: 0.33;
+  --rainbow-quiet-k: 0.19;
 }
 /* Above the plain themes' own rules (theme-discord-*.css), on a computer and a phone.
    Discord's frame rule on a colour theme is white at about 5% (measured on Crimson Moon:

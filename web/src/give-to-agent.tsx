@@ -24,7 +24,7 @@ import { SendButton } from './SendButton.tsx'
 import { useSendChoice } from './SendWay.tsx'
 import { GuildMark } from './ServerRail.tsx'
 import { DrawerClose, sessionActions, type SheetAction, type SheetAt, type SheetSpec } from './Sheet.tsx'
-import { stateWord } from './state-words.ts'
+import { doesNow, shownState } from './background.ts'
 import { agentIn, store, THREAD_TYPES, useMachineName, useStore } from './store.ts'
 import { recentVisits } from './Switcher.tsx'
 import { deliverVoice, discardVoice, keepVoice } from './voice-outbox.ts'
@@ -159,7 +159,6 @@ function give(gift: Omit<Giving, 'nonce'>) {
   } }, { also: show(it.to), going: true })
 }
 
-const STATE = { busy: 'running', waiting: stateWord('waiting') } as Record<string, string>
 /** What tells an agent from another of its name: its channel, computer and state; and when it was last written in, where all that is the same. */
 function Agent({ channel, about, on, pick, tab }: { channel: Channel; about: string; on: boolean; pick: () => void; tab: boolean }) {
   const machineName = useMachineName()
@@ -170,7 +169,7 @@ function Agent({ channel, about, on, pick, tab }: { channel: Channel; about: str
   const twin = thread && state!.threads.some((t) => t !== channel && t.name === channel.name && t.parent_id === channel.parent_id)
   const name = machine && machineName(machine), there = reads(about, channel)
   const words = there
-    ? [thread ? parent && `#${parent}` : `#${channel.name}`, name, thread && (STATE[session?.state ?? ''] ?? 'idle'), twin && headTime(new Date(snowflakeTime(store.last(channel.id) ?? channel.id)).toISOString())]
+    ? [thread ? parent && `#${parent}` : `#${channel.name}`, name, thread && doesNow(session), twin && headTime(new Date(snowflakeTime(store.last(channel.id) ?? channel.id)).toISOString())]
     : [`${inSentence(name)} can’t read this thread yet`]
   return (
     <button type="button" role="option" className={`give-row${on ? ' on' : ''}`} aria-selected={on} aria-disabled={!there || undefined} tabIndex={tab ? 0 : -1} onClick={() => there && pick()}>
@@ -319,7 +318,7 @@ function GiveCard({ about, finish }: { about: string; finish: (run: () => void) 
         </div>}
         <SendButton disabled={!to || !(recording || note || words.trim())} />
       </div>
-      {queue && <p className="give-waits"><Icon name="clock" size={16} />It is working. It gets this when it is done.</p>}
+      {queue && <p className="give-waits"><Icon name="clock" size={16} />{shownState(store.data.sessions[to!]) === 'unheard' ? 'It was working' : 'It is working'}. It gets this when it is done.</p>}
     </form>
   )
 }

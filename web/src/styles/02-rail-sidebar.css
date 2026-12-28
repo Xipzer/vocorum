@@ -492,7 +492,8 @@ button img,
   gap: 8px;
   width: 100%;
   height: var(--row);
-  padding: 0 8px;
+  --row-start: 8px;
+  padding: 0 8px 0 var(--row-start);
   border-radius: var(--r-control);
   color: var(--text-quiet);
   font: 500 var(--row-font) / var(--row-line) var(--font);
@@ -537,10 +538,11 @@ button img,
   border-radius: 0 4px 4px 0;
   background: var(--edge-colour, var(--text-strong));
   pointer-events: none;
+  transition: opacity var(--move);
 }
 /* The agent rests and its work goes on: the same half in the same place, cut by the same edge and open inside. It empties
    where it stands. */
-.channel[data-thread-activity]::after { transition: background-color var(--move); }
+.channel[data-thread-activity]::after { transition: background-color var(--move), opacity var(--move); }
 .channel[data-thread-activity='background']::after { background: radial-gradient(circle at left center, transparent calc(4px - var(--open-line)), var(--busy) calc(4.4px - var(--open-line))); }
 /* A working row's pip wears a soft ring that breathes while the row is in view (BusyHalo); with
    reduced motion it stays still, and it holds with the window (--ambient). Working only. */

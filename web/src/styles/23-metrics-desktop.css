@@ -38,7 +38,6 @@
   .channel {
     height: 32px;
     margin-bottom: 2px;
-    padding: 0 8px;
     font: var(--fw-medium) var(--fs-body) / 20px var(--font);
   }
   /* Row glyphs at Discord's ink in the 20px box: an 18px "#", a 17x14 speaker, 20px nav icons
@@ -55,7 +54,7 @@
   }
   /* Thread names start in the channel names' column. */
   .tree .channel:not(.linked-row) {
-    padding-left: 10px;
+    --row-start: 10px;
   }
   .tree .channel.unread {
     font-weight: var(--fw-semibold);

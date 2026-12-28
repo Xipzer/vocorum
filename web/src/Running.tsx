@@ -5,14 +5,18 @@ import { FormError } from './ErrorNote.tsx'
 import { extensions } from './extensions.tsx'
 import { failureText } from './failure.ts'
 import { Icon } from './icons.tsx'
+import { shownState } from './background.ts'
 import { modelName, ProviderMark } from './providers.tsx'
 import { choices, stopRun, levelName, runKey, supportsStop, type Apply, type RunAction } from './run-actions.tsx'
 import { useRunAge } from './message-age.ts'
 import { below, Sheet, usePress, type SheetAction, type SheetSpec } from './Sheet.tsx'
 import { useStable } from './stable.ts'
+import { STATE_WORDS } from './state-words.ts'
 import { StopButton } from './StopButton.tsx'
 import { store, useMachineName, useStore } from './store.ts'
 import { HoldRow } from './HoldRow.tsx'
+import { Said } from './Unheard.tsx'
+import { unheardWords } from './unheard.ts'
 import { useDesktop } from './viewport.ts'
 import { Waits, WaitsLink } from './WaitRing.tsx'
 
@@ -33,7 +37,7 @@ const Run = memo(function Run({ s, names, onOpen, onDismiss, age, selected, sele
 }) {
   const [fade] = useState(arriving)
   const press = usePress(() => toggle([s]))
-  const elapsed = useRunAge(s, age)
+  const shown = shownState(s), elapsed = useRunAge(shown === 'unheard' ? undefined : s, age)
   const title = names(s.title)
   const model = s.model
   const desktop = useDesktop()
@@ -45,12 +49,12 @@ const Run = memo(function Run({ s, names, onOpen, onDismiss, age, selected, sele
   const body = (
     <>
       <button className="run-pick" role="checkbox" aria-label={`Select ${title}`} aria-checked={selected} onClick={() => toggle([s])}>
-        <i className="st busy" /><span className="run-box">{selected && <Icon name="tick" size={14} />}</span>
+        <i className={`st ${shown}`} /><span className="run-box">{selected && <Icon name="tick" size={14} />}</span>
       </button>
       <button className="ov-main" data-opens={selecting ? undefined : s.id} {...(desktop ? press : {})} onClick={() => selecting ? toggle([s]) : onOpen(s.id)}>
         <span className="ov-title" dir="auto">{title}</span>
         {!desktop && clock}
-        <span className="ov-line" dir="auto">{s.lastStep ? names(s.lastStep) : 'Working'}</span>
+        <span className="ov-line" dir="auto">{shown === 'unheard' ? <Said state={shown}>{unheardWords(s)}</Said> : s.lastStep ? names(s.lastStep) : 'Working'}</span>
       </button>
       <div className="run-model">
         <button aria-label={`Change model for ${title}`} title="Change model" disabled={busy} onClick={e => act('Model', [s], e.currentTarget)}>
@@ -150,7 +154,7 @@ export function Running({ items, known, ...row }: Props) {
   })
   return <>
     <div className="run-head" data-selecting={selecting}>
-      <h3><Icon name="running" size={16} className="ov-section-icon" />{selecting ? `${selected.length} selected` : <>Running <span className="num">{items.length}</span></>}</h3>
+      <h3><Icon name="running" size={16} className="ov-section-icon" />{selecting ? `${selected.length} selected` : <>{items.every((s) => shownState(s) === 'unheard') ? STATE_WORDS.unheard : 'Running'} <span className="num">{items.length}</span></>}</h3>
       {selecting && <div className="run-bar">
         <button disabled={busy || !selected.length} aria-label="Change model" onClick={e => act('Model', selected, e.currentTarget)}><Waits on={doing?.kind === 'Model'} failed={null}>Model</Waits></button>
         <button disabled={busy || !selected.length} aria-label="Change reasoning" onClick={e => act('Reasoning', selected, e.currentTarget)}><Waits on={doing?.kind === 'Reasoning'} failed={null}>Reasoning</Waits></button>

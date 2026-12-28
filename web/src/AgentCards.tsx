@@ -28,6 +28,8 @@ import { UsageBar } from './UsageBar.tsx'
 import { useWorkspaceItems } from './workspace-items.ts'
 import { useSleep } from './SendWay.tsx'
 import { Beside, Wakes } from './Tally.tsx'
+import { Said } from './Unheard.tsx'
+import { lastHeard, wasDoing } from './unheard.ts'
 import { useAgentBusy } from './working.ts'
 import { waitsToRetry } from './retrying.ts'
 import { every } from './seconds.ts'
@@ -60,9 +62,10 @@ function Now({ id, session, took, ended }: { id: string; session: SessionSummary
   const last = ended ?? session.activity?.ended?.at ?? null
   const rest = last ? `Last run ${[took, `ended ${fromTime(last)}`].filter(Boolean).join(', ')}` : null
   const state = shownState(session, working ? 'busy' : session.state)
-  const [title, under]: [string, ReactNode] = state === 'busy' ? [run !== null && run >= 60_000 ? `Working for ${duration(run, 'minute')}` : 'Working', words(session.lastStep)]
+  const [title, under]: [ReactNode, ReactNode] = state === 'busy' ? [run !== null && run >= 60_000 ? `Working for ${duration(run, 'minute')}` : 'Working', words(session.lastStep)]
     : state === 'waiting' ? [STATE_WORDS.waiting, words(askWords(session.ask)?.replace(/^\s*question:\s*/i, ''))]
       : state === 'failed' ? [waitsToRetry(session) ? 'Waiting to retry' : 'Failed', words(session.error)]
+        : state === 'unheard' ? [<Said state={state}>{wasDoing(session)}</Said>, lastHeard(session)?.replace('l', 'L')]
         : state === 'background' ? [STATE_WORDS.background, <><Beside session={session} />{sleep && <Wakes sleep={{ ...sleep, reason: words(sleep.reason) ?? '' }} why />}</>]
           : sleep ? [`Asleep until ${untilTime(sleep.until)}`, words(sleep.reason) ?? rest]
             : ['Idle', rest]
@@ -140,7 +143,7 @@ export function AgentCards({ id, onOpen, onSheet }: { id: string; onOpen: (threa
       {with_.length > 0 && <>
         <div className="panel-section">Works with</div>
         <div className="agent-card">
-          {with_.slice(0, LINKED).map((l) => <Row key={l.id} mark={<i className={`st ${l.state}`} />} name={<E>{l.name}</E>} value={l.says} onClick={() => onOpen(l.id)} />)}
+          {with_.slice(0, LINKED).map((l) => <Row key={l.id} mark={<i className={`st ${l.state}`} />} name={<E>{l.name}</E>} value={<Said state={l.state}>{l.says}</Said>} onClick={() => onOpen(l.id)} />)}
           {with_.length > LINKED && <Row name={`All ${with_.length}`} onClick={() => sessionActions.links?.(id)} />}
         </div>
       </>}

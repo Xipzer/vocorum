@@ -25,11 +25,11 @@ const moves = (s: SessionSummary) => s.state === 'busy' || Boolean(s.activity?.b
 export const doing = (s: SessionSummary | undefined) => (s && (s.state !== 'idle' || moves(s)) ? [s.id, s.state, s.activity?.working, s.activity?.background, s.ask?.messageId, s.retrying].join() : '')
 
 /** Nobody vouches for it any more, `at` being when the hub last said it. What moves by itself may have ended since; a
- *  question that waits for him has not. */
-export function unvouched(s: SessionSummary, at: number): SessionSummary {
+ *  question that waits for him has not. `said`: the app says so too, and then this does (unheard.ts). */
+export function unvouched(s: SessionSummary, at: number, said = false): SessionSummary {
   const runs = s.runStartedAt != null
-  if (!runs && (!moves(s) || s.asOf !== undefined)) return s
-  return { ...s, ...(moves(s) && { asOf: s.asOf ?? at }), ...(runs && { runStartedAt: null, runWas: s.runStartedAt! }) }
+  if (!runs && (!moves(s) || (s.asOf !== undefined && (!said || s.unheard)))) return s
+  return { ...s, ...(moves(s) && { asOf: s.asOf ?? at, ...(said && { unheard: true as const }) }), ...(runs && { runStartedAt: null, runWas: s.runStartedAt! }) }
 }
 
 /** What an agent does by the hub's word. Of one the app only opened on (`kept`) nothing is said as it goes on, nor offered
@@ -43,7 +43,8 @@ export function keepFleet(owner: string, { at, sessions, machines }: KeptFleet, 
   const says = [owner, ...busy.map(doing).sort(), ...machines.map((m) => `${m.name},${m.online}`)].join('\n')
   if (!now && says === written) return
   written = says
-  const fleet = { at, sessions: Object.fromEntries(busy.map((s) => [s.id, s])), machines }
+  // That the app has said the hub is away (`unheard`) is of now: the next start says it for itself.
+  const fleet = { at, sessions: Object.fromEntries(busy.map(({ unheard: _, ...s }) => [s.id, s])), machines }
   held = { owner, fleet }
   try {
     localStorage.setItem(KEY, JSON.stringify({ owner, at, value: { sessions: fleet.sessions, machines } }))

@@ -107,7 +107,7 @@ test('how a run ended comes with the report that ends it, stays, and goes with t
 
 const works = [{ id: '10', running: true, workers: false, waiting: false, startedAt: 1 }]
 /** What a reader is told of a thread that worked: it works, it works and its time stands still, or it is out of reach. */
-const told = (feed: ThreadActivity) => feed.outOfReach('a', '10') ? 'out of reach' : !feed.get('a', '10')?.running ? 'nothing' : feed.quietAt('a') === undefined ? 'works' : 'works, time held'
+const told = (feed: ThreadActivity) => feed.lastDid('a', '10') ? 'out of reach' : !feed.get('a', '10')?.running ? 'nothing' : feed.quietAt('a') === undefined ? 'works' : 'works, time held'
 
 for (const how of ['silent', 'cut off'] as const) test(`${how} for 40, 100 and 130 s: its last word stands, its time does not, then it is out of reach`, () => {
   vi.useFakeTimers()
@@ -126,21 +126,26 @@ for (const how of ['silent', 'cut off'] as const) test(`${how} for 40, 100 and 1
     expect([told(feed), changed.mock.calls.length]).toEqual(['works, time held', 1])
     vi.advanceTimersByTime(30_000)
     expect([told(feed), feed.isStale('a')]).toEqual(['out of reach', true])
+    expect(feed.lastDid('a', '10')).toEqual({ did: 'busy', at: heard })
     // It is back: as it says, at once.
     feed.report('a', { epoch: feed.hello('a'), seq: 1, threads: works })
     expect(told(feed)).toBe('works')
   } finally { feed.stop(); vi.useRealTimers() }
 })
 
-test('a thread whose agent rests while its shells go on is out of reach too once its computer is gone', () => {
+test('once its computer is gone, what each agent did last is known and since when: it worked, its shells went on, it had asked', () => {
   vi.useFakeTimers()
   const feed = new ThreadActivity(vi.fn())
   try {
-    feed.report('a', { epoch: feed.hello('a'), seq: 1, threads: [{ id: '10', running: false, workers: false, waiting: false, background: 2 }] })
+    const at = Date.now(), rests = { running: false, workers: false, waiting: false }
+    feed.report('a', { epoch: feed.hello('a'), seq: 1, threads: [
+      { id: '10', ...rests, background: 2 }, { id: '11', ...rests, running: true, background: 1 }, { id: '12', ...rests, workers: true }, { id: '13', ...rests, running: true, waiting: true }, { id: '14', ...rests }, { id: '16', ...rests, waiting: true },
+    ] })
     vi.advanceTimersByTime(100_000)
-    expect([feed.get('a', '10')?.background, feed.outOfReach('a', '10')]).toEqual([2, false])
+    expect([feed.get('a', '10')?.background, feed.lastDid('a', '10')]).toEqual([2, undefined])
     vi.advanceTimersByTime(30_000)
-    expect(feed.outOfReach('a', '10')).toBe(true)
+    expect(['10', '11', '12', '13', '14', '15', '16'].map((id) => feed.lastDid('a', id)?.did)).toEqual(['background', 'busy', 'busy', 'waiting', undefined, undefined, 'waiting'])
+    expect(feed.lastDid('a', '10')!.at).toBe(at)
   } finally { feed.stop(); vi.useRealTimers() }
 })
 
@@ -193,5 +198,6 @@ test('a restart of the hub in the middle of a silence neither shortens nor lengt
     // And over one more restart it stays so.
     later.hold(JSON.parse(JSON.stringify(after.leave())))
     expect(told(later)).toBe('out of reach')
+    expect(later.lastDid('a', '10')).toEqual(after.lastDid('a', '10'))
   } finally { for (const f of [before, after, later]) f.stop(); vi.useRealTimers() }
 })

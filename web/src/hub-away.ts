@@ -72,7 +72,11 @@ const began = performance.now()
 let awaySaid = false, awayTimer: number | undefined, awaySince: number | undefined
 const awayListeners = new Set<() => void>()
 const sayAway = (said: boolean) => {
-  if (said !== awaySaid) (awaySaid = said, awayListeners.forEach((tell) => tell()))
+  if (said !== awaySaid) {
+    awaySaid = said
+    if (said) store.unheard()
+    awayListeners.forEach((tell) => tell())
+  }
   alarmSaid(said && !lineHoped() && Boolean(store.data.eventsClosed))
 }
 const watchAway = () => {

@@ -5,14 +5,15 @@
 //   work     the agent works
 //   ending   it has stopped; how it ended is not known yet, and the next run may begin at once (an interrupt)
 //   done, failed   its mark, for a time that can be seen, whatever comes next
-//   lost     it worked, and its computer is out of reach: nobody knows whether it still does
+//   unheard  it worked, and nobody can say whether it still does (unheard.ts): the line to the hub is gone, or its computer is
+//   lost     who would have to answer is on a computer that is away
 //   typing, background, sleep, scheduled, nobody, null   what is true beside a run. Work that goes on says more than a sleep: it uses
 //   the machine now and can be looked into; when the agent wakes stands in the same line
 // How one thing turns into the next is drawn in one place too (LineParts.tsx).
 
 /** `unmarked`: known to have ended with nothing to show for it, he stopped it or it asks him something. undefined: not known. */
 export type RunEnd = 'done' | 'failed' | 'unmarked' | undefined
-export type Rest = 'typing' | 'lost' | 'background' | 'sleep' | 'scheduled' | 'nobody' | null
+export type Rest = 'typing' | 'unheard' | 'lost' | 'background' | 'sleep' | 'scheduled' | 'nobody' | null
 export type Says = 'work' | 'ending' | 'done' | 'failed' | Rest
 
 /** `at`: since when. `wait`: look again after that many ms, with nothing new told. */
@@ -51,6 +52,8 @@ export function nextLine(was: LineState, { work, end, rest, hidden }: Now, now: 
   }
   if (work) return is('work')
   if (was.says !== 'work' && was.says !== 'ending') return is(rest)
+  // No end that anybody knows of, and nothing to wait for.
+  if (rest === 'unheard') return is(rest)
   // Its work goes on without it: that is no end, and a tick would say so.
   if (rest === 'background' && end !== 'failed') return is(rest)
   if (end === 'done' || end === 'failed') return is(end, MARK_MS)

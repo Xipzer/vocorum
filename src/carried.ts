@@ -21,7 +21,7 @@ export const HOLD_MS = QUIET_MS
 /** Older than this it was no restart. */
 export const FRESH_MS = 2 * 60_000
 // Read by the version that comes after an update: raised whenever a part's leave() gives something of another form.
-const VERSION = 2
+const VERSION = 3
 
 const parts = (hub: Hub) => ({ activity: hub.sessions.activity, queues: hub.queues, runs: hub.liveRuns, presence: hub.presence, sessions: hub.sessions, answers: hub.api.checkpoints, replies: hub.twin.privateReplies })
 type Parts = ReturnType<typeof parts>

@@ -1,6 +1,8 @@
 // What an agent did last, while no hub says what it does now (kept-fleet.ts): each row opens in the colour and the place it
 // had, still and without a Stop, and goes over into the hub's word in one step. Before, an app opened without a hub, and any
 // start until the hub's second answer, drew every agent as resting, and those listed only for their work were not there.
+// Once the app says that there is no hub, one that worked is shown as nobody knows any more (unheard.ts); one that waits for
+// him stands as it was. The same for the agents of a computer the hub itself has not heard of for too long.
 
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
@@ -11,7 +13,9 @@ let f: Fold
 const ids: string[] = []
 const names = ['Harbour lamps', 'Tide tables', 'Paint the boat', 'Mend the nets', 'Old pier']
 const LAST = ['busy', 'background', 'waiting', null, null], OLD = ['busy', undefined, 'waiting', undefined, undefined]
-const feed = () => f.hub.sessions.activity as unknown as { hello: (machine: string) => string; report: (machine: string, told: object) => void }
+const unheard = (marks: typeof LAST | typeof OLD) => marks.map((mark) => (mark === 'busy' || mark === 'background' ? 'unheard' : mark))
+const HEARD = /last heard of at \d{1,2}:\d\d( [AP]M)?$/
+const feed = () => f.hub.sessions.activity as unknown as { hello: (machine: string) => string; report: (machine: string, told: object) => void; limits: { quiet: number; gone: number } }
 let epoch = '', seq = 0
 const report = (busy = true) => feed().report('workstation', { epoch, seq: ++seq, threads: [
   ...(busy ? [{ id: ids[0], running: true, workers: false, waiting: false, startedAt: Date.now() - 134_000 }] : []),
@@ -37,6 +41,21 @@ const row = (p: Page, id: string) => p.locator(`.sidebar [data-thread-row][data-
 const marks = (p: Page) => p.evaluate((ids) => ids.map((id) => document.querySelector(`.sidebar [data-thread-row][data-nav="${id}"]`)?.getAttribute('data-thread-activity')), ids)
 const order = (p: Page) => p.evaluate(() => [...document.querySelectorAll('.sidebar [data-nav]')].map((row) => row.getAttribute('data-nav')))
 const kept = (p: Page) => p.evaluate(() => localStorage.getItem('lastRead:fleet'))
+/** Every state the rows go through from here on, or from the page's next start. */
+const follow = async (p: Page, next = false) => {
+  const look = (ids: string[]) => {
+    const seen: Array<Array<string | null | undefined>> = ((window as unknown as { rows: unknown }).rows = [])
+    const look = () => {
+      const rows = ids.map((id) => document.querySelector(`.sidebar [data-thread-row][data-nav="${id}"]`))
+      const now = rows.map((row) => row?.getAttribute('data-thread-activity'))
+      if (rows.some(Boolean) && JSON.stringify(seen.at(-1)) !== JSON.stringify(now)) seen.push(now)
+      requestAnimationFrame(look)
+    }
+    requestAnimationFrame(look)
+  }
+  await (next ? p.addInitScript(look, ids) : p.evaluate(look, ids))
+}
+const went = (p: Page) => p.evaluate(() => (window as unknown as { rows: Array<Array<string | null | undefined>> }).rows)
 
 /** A page that knows what they do. `days`: so much later than their last message, so that a thread is listed for its work alone. */
 async function open(size: 'desktop' | 'phone', { days = 0, at = NO_CHAT } = {}) {
@@ -55,7 +74,7 @@ async function open(size: 'desktop' | 'phone', { days = 0, at = NO_CHAT } = {}) 
   }
 }
 
-test.skipIf(!behaviour)('opened with no hub in reach, each row has the colour and the place it had, and stands still', async () => {
+test.skipIf(!behaviour)('opened with no hub in reach, each row has the colour and the place it had, and says at last that nobody knows', async () => {
   const { p, lose, back } = await open('desktop', { days: 2, at: `#/c/${ids[0]}` })
   try {
     const halo = row(p, ids[0]!).locator('.mark-halo')
@@ -67,22 +86,27 @@ test.skipIf(!behaviour)('opened with no hub in reach, each row has the colour an
     await p.evaluate(() => void window.dispatchEvent(new Event('pagehide')))
     await p.waitForTimeout(1500)
     await lose()
+    await follow(p, true)
     await p.reload()
     await p.locator('.offline-notice').first().waitFor({ timeout: 15_000 })
-    expect(await marks(p)).toEqual(before.marks)
+    await expect.poll(() => marks(p)).toEqual(unheard(before.marks as typeof OLD))
+    // By way of no other look, and in its place.
+    const plain = (all: Array<Array<string | null | undefined>>) => all.map((marks) => marks.map((mark) => mark ?? undefined))
+    expect(plain(await went(p))).toEqual([OLD, unheard(OLD)])
     expect(await order(p)).toEqual(before.order)
-    await p.waitForTimeout(300)
-    expect(await halo.getAttribute('data-visible')).toBe(null)
-    expect(await halo.evaluate((el) => getComputedStyle(el).animationName)).toBe('none')
-    // Nothing is said of a run as it goes on, and none is offered to be stopped.
-    expect(await p.locator('.status-line').innerText()).toBe('')
+    // What it did, and when it was last heard of; not that a run goes on, and none is offered to be stopped.
+    expect(await row(p, ids[0]!).getAttribute('aria-description')).toMatch(/^was working, last heard of (yesterday at|on) /)
+    expect(await p.locator('.status-line .rainbow-words').innerText()).toMatch(/^Was working, last heard of (yesterday at|on) /)
+    expect(await halo.count()).toBe(0)
+    // With motion reduced its colours stand still.
+    expect(await row(p, ids[0]!).locator('.name-rainbow').evaluate((el) => { const s = getComputedStyle(el); return [s.animationName, s.backgroundImage.split('(')[0]] })).toEqual(['none', 'linear-gradient'])
     await row(p, ids[0]!).click({ button: 'right' })
     await p.getByRole('menuitem', { name: 'Mute Thread' }).waitFor()
     expect(await p.getByRole('menuitem', { name: 'Stop the Run' }).count()).toBe(0)
     await p.keyboard.press('Escape')
     await back()
-    await expect.poll(() => halo.getAttribute('data-visible'), { timeout: 20_000 }).toBe('')
-    expect(await marks(p)).toEqual(before.marks)
+    await halo.and(p.locator('[data-visible=""]')).waitFor({ timeout: 20_000 })
+    expect(plain(await went(p))).toEqual([OLD, unheard(OLD), OLD])
   } finally { await p.context().close() }
 }, 90_000)
 
@@ -135,16 +159,40 @@ test.skipIf(!behaviour)('it is kept while the app is open, soon after one does s
   } finally { await p.context().close() }
 }, 90_000)
 
-test.skipIf(!behaviour)('a line that goes while the app is open leaves the colours, and the ring stands still until it is back', async () => {
+test.skipIf(!behaviour)('a line that goes while the app is open: what worked is nobody\'s word any more until it is back, what waits stands as it was', async () => {
   const { p, lose, back } = await open('desktop')
   try {
     const halo = row(p, ids[0]!).locator('.mark-halo')
     await expect.poll(() => halo.getAttribute('data-visible')).toBe('')
+    await follow(p)
     await lose()
     await p.locator('.offline-notice').first().waitFor({ timeout: 15_000 })
-    await expect.poll(() => halo.getAttribute('data-visible')).toBe(null)
-    expect(await marks(p)).toEqual(LAST)
+    await expect.poll(() => marks(p)).toEqual(unheard(LAST))
+    expect(await row(p, ids[1]!).getAttribute('aria-description')).toMatch(new RegExp(`^was working in the background, ${HEARD.source}`))
+    expect(await row(p, ids[2]!).getAttribute('aria-description')).toBe('needs you')
     await back()
-    await expect.poll(() => halo.getAttribute('data-visible'), { timeout: 20_000 }).toBe('')
+    await halo.and(p.locator('[data-visible=""]')).waitFor({ timeout: 20_000 })
+    expect(await went(p)).toEqual([LAST, unheard(LAST), LAST])
   } finally { await p.context().close() }
+}, 90_000)
+
+test.skipIf(!behaviour)('a computer the hub has not heard of for too long: its agents say what they did last and when, and are back with its next word', async () => {
+  const { p } = await open('desktop', { at: `#/c/${ids[1]}` })
+  const { limits } = feed(), had = { ...limits }
+  try {
+    await follow(p)
+    limits.quiet = limits.gone = 500
+    report()
+    await expect.poll(() => marks(p), { timeout: 15_000 }).toEqual(unheard(LAST))
+    expect(await row(p, ids[0]!).getAttribute('aria-description')).toMatch(new RegExp(`^was working, ${HEARD.source}`))
+    expect(await row(p, ids[1]!).getAttribute('aria-description')).toMatch(new RegExp(`^was working in the background, ${HEARD.source}`))
+    expect(await p.locator('.status-line .rainbow-words').innerText()).toMatch(/^Was working in the background, last heard of at /)
+    Object.assign(limits, had)
+    epoch = feed().hello('workstation')
+    report()
+    await expect.poll(() => marks(p), { timeout: 15_000 }).toEqual(LAST)
+    // The hub tells of each by itself: each goes over once, and back once.
+    const seen = await went(p)
+    expect(ids.map((_, i) => seen.map((rows) => rows[i]).filter((mark, n, all) => !n || mark !== all[n - 1]))).toEqual(LAST.map((mark) => (unheard([mark])[0] === mark ? [mark] : [mark, 'unheard', mark])))
+  } finally { Object.assign(limits, had); await p.context().close() }
 }, 90_000)

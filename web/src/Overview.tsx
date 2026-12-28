@@ -19,6 +19,7 @@ import { extensions } from './extensions.tsx'
 import { useStable } from './stable.ts'
 import { useStill } from './StillRows.tsx'
 import { STATE_WORDS } from './state-words.ts'
+import { StateDot } from './Unheard.tsx'
 import { byId, nameVersion, snowflakeGt, store, useMachineName, useStore } from './store.ts'
 import { failureText } from './failure.ts'
 import { useNeeds } from './inbox-alerts.ts'
@@ -160,7 +161,7 @@ const Row = memo(function Row({ session, forms = NO_FORMS, formsOnly = false, on
   const body = (
     <>
       <button className="ov-main" data-opens={formsOnly ? undefined : session.id} data-chat-of={session.id} onClick={open}>
-        <i className={`st ${shownState(session)}`} />
+        <StateDot state={shownState(session)} session={session} />
         <span className="ov-title" dir={desktop ? undefined : directionOf(title)}>
           {desktop ? <Leads text={title} /> : title}
           {desktop && <><span className="visually-hidden">, </span>{where}</>}
@@ -214,14 +215,15 @@ const BesideRow = memo(function BesideRow({ session, names, onOpen }: Pick<RowPr
   const desktop = useDesktop()
   // Beside the name and the count a time would take the name's room, and the count's place, as it comes: on touch it ends the line
   // under the name, on a computer it stands at the end of the name's last line, or under that where it has no room.
-  const place = sideBySide([session.project, session.machine && machineName(session.machine)]), ends = sampledEnds(session)
+  const shown = shownState(session), unheard = shown === 'unheard'
+  const place = sideBySide([session.project, session.machine && machineName(session.machine)]), ends = !unheard && sampledEnds(session)
   const time = ends && <> <RunTime {...ends} /></>
   const where = <span className="ov-where">{time && !desktop ? <><span>{place}</span>{time}</> : place}</span>
   const title = names(session.title)
   const row = <button className="ov-main" data-opens={session.id} onClick={() => onOpen(session.id)}>
-    <BackgroundSign />
+    <StateDot state={shown} session={session} />
     <span className="ov-title" dir={desktop ? undefined : directionOf(title)}>{desktop ? <span className="ov-words"><Leads text={title} /><span className="visually-hidden">, </span>{where}{time}</span> : title}</span>
-    <span className="ov-age"><Tally of="running" n={backgroundOf(session)} /></span>
+    <span className="ov-age">{!unheard && <Tally of="running" n={backgroundOf(session)} />}</span>
     {!desktop && where}
   </button>
   return <div className="ov-item">{desktop ? row : <HoldRow card className="ov-hold" label={title} actions={null}>{row}</HoldRow>}</div>
@@ -296,7 +298,7 @@ export const OverviewBody = memo(function OverviewBody({ onOpen: openLatest, onF
   const items = !kept.current ? now : kept.current.filter(visible).map((s) => {
     const live = sessions[s.id]
     if (only !== 'busy' || live?.state !== 'busy' || runKey(live) !== runKey(s)) return s
-    return live === s ? s : keepRunClock({ ...s, model: live.model, lastStep: live.lastStep }, live)
+    return live === s ? s : keepRunClock({ ...s, model: live.model, lastStep: live.lastStep, asOf: live.asOf, unheard: live.unheard }, live)
   })
   const hold = {
     onPointerEnter: (e: React.PointerEvent) => e.pointerType === 'mouse' && setHolding(true),

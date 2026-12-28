@@ -86,7 +86,7 @@ a restart of the hub), its last word stands, counted from when it was heard:
 |---|---|
 | up to 35 s | as it said |
 | 35 to 120 s | still as it said; `activity.quietAt` is until when a run's time is sure, and a reader holds the time there |
-| longer | `source: "stale"`, and `outOfReach: true` for a thread that worked, or whose background work went on: nobody knows, which is not the same as stopped |
+| longer | `source: "stale"`, and `outOfReach: true` for a thread that worked, or whose background work went on: nobody knows, which is not the same as stopped. `last` says which of the two it was (`busy`, `background`) and when its computer was last heard; one that had asked something stays `waiting` until somebody writes there |
 
 A new complete report replaces all of it at once, also one that says nothing
 runs. Nothing else brings old work back, neither cached reasoning nor an old

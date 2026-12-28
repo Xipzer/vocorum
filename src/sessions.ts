@@ -48,7 +48,7 @@ const MESSAGE_FEATURES = [VOICE_MARKS_FEATURE, START_MODEL_FEATURE]
 export type Choice = { customId: string; label: string; style: number }
 // Left to the next hub, which may be a newer version (carried.ts): another form of it needs another VERSION there.
 export type SessionSummary = {
-  activity?: { working: boolean; workers: boolean; background?: number; endsAt?: number; endsFrom?: number; source: 'agent' | 'signals' | 'stale'; quietAt?: number; outOfReach?: true; ended?: { how: 'finished' | 'stopped' | 'failed' | 'waiting'; at: number } }
+  activity?: { working: boolean; workers: boolean; background?: number; endsAt?: number; endsFrom?: number; source: 'agent' | 'signals' | 'stale'; quietAt?: number; outOfReach?: true; last?: { did: 'busy' | 'background'; at: number }; ended?: { how: 'finished' | 'stopped' | 'failed' | 'waiting'; at: number } }
   id: string
   title: string
   projectId: string | null
@@ -735,8 +735,11 @@ export class Sessions {
     if (this.hub.gone.has(summary.machine) || this.left.has(summary.id)) return { ...summary, state: 'idle', runStartedAt: null, activity: { working: false, workers: false, source: 'signals' } }
     const owner = this.activity.get(summary.machine, summary.id)
     if (this.activity.isStale(summary.machine)) {
-      return { ...summary, state: summary.state === 'busy' ? 'idle' : summary.state, runStartedAt: null,
-        activity: { working: false, workers: false, source: 'stale', ...(this.activity.outOfReach(summary.machine, summary.id) && { outOfReach: true as const }) } }
+      // What it asked still waits for him, whoever knew of it, until he writes there. What it did may be over: that is said, and when it was.
+      const said = this.activity.lastDid(summary.machine, summary.id)
+      const last = said?.did === 'waiting' && Date.parse(summary.since) > said.at ? undefined : said, did = last?.did
+      return { ...summary, state: did === 'waiting' ? 'waiting' : summary.state === 'busy' ? 'idle' : summary.state, runStartedAt: null,
+        activity: { working: false, workers: false, source: 'stale', ...(last && { outOfReach: true as const }), ...(last && did && did !== 'waiting' && { last: { did, at: last.at } }) } }
     }
     // A report describes execution, not whether the person has answered a
     // question in chat. Keep that question until the conversation resolves it.

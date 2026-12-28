@@ -81,6 +81,32 @@ test('a start has what each did last until the hub says it, and says itself that
   expect(new Set(seen)).toEqual(new Set(['busy,idle,waiting,idle']))
 })
 
+test('once the app says that the hub is away, those that worked are nobody\'s word any more, until the hub speaks of them', async () => {
+  const page = await start()
+  await page.answer()
+  const { shownState, placedAs } = await import('../web/src/background.ts'), { unheardWords } = await import('../web/src/unheard.ts')
+  const shown = () => ['81', '82', '83', '84'].map((id) => shownState(page.store.data.sessions[id]))
+  expect(shown()).toEqual(['busy', 'background', 'waiting', 'idle'])
+  const heard = Date.now()
+  page.store.setOnline(false)
+  await vi.advanceTimersByTimeAsync(120_000)
+  page.store.unheard()
+  expect(shown()).toEqual(['unheard', 'unheard', 'waiting', 'idle'])
+  // A filter and an order have them where they were, and the words are of the hub's last word.
+  expect(['81', '82', '83', '84'].map((id) => placedAs(page.store.data.sessions[id]))).toEqual(['busy', 'background', 'waiting', 'idle'])
+  const at = page.store.data.sessions['81']!.asOf!
+  expect(Math.abs(at - heard)).toBeLessThan(5000)
+  expect(unheardWords(page.store.data.sessions['82']!)).toMatch(/^Was working in the background, last heard of /)
+  // It is of now, and not of the next start.
+  page.store.saveFleet(true)
+  expect(Object.values(kept()!.value.sessions).filter((s) => s.unheard)).toEqual([])
+  expect(Object.keys(kept()!.value.sessions)).toEqual(['81', '82', '83'])
+  page.store.setOnline(true)
+  expect(shown()[0]).toBe('unheard')
+  ;(page.store as unknown as { applyEvent: (type: string, d: unknown) => void }).applyEvent('SESSION_STATE', session('81', 'idle', { activity: rests }))
+  expect(shown()).toEqual(['idle', 'unheard', 'waiting', 'idle'])
+})
+
 test('what the hub says of one meanwhile stands over what was kept of it', async () => {
   await before()
   const { store, toldSession } = await start()

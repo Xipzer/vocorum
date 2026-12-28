@@ -1805,11 +1805,15 @@ class Store {
     if (!this.data.online) this.forgetRuns()
   }
 
+  /** The app says now that the hub is away: so does each agent that worked when it was last heard of (unheard.ts). Until
+   *  the hub speaks of it again, not until the line is back. */
+  unheard() { this.forgetRuns(true) }
+
   // Nobody knows whether they still run.
-  private forgetRuns() {
+  private forgetRuns(said = false) {
     const lost: [SessionSummary, SessionSummary][] = []
     const sessions = Object.fromEntries(Object.entries(this.data.sessions).map(([id, s]) => {
-      const now = unvouched(s, this.heardAt)
+      const now = unvouched(s, this.heardAt, said)
       lost.push([now, s])
       return [id, now]
     }))

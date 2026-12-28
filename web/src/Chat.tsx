@@ -45,6 +45,8 @@ import { cardFiles } from './card-files.ts'
 import { cameUp, goingUp, sentPicture, upSince } from './sent-files.ts'
 import { shownFileName } from './spoiler-file.ts'
 import { cancelSend, retryFile, useGoingUp, useSendingFiles } from './uploads.ts'
+import { Said, StateDot } from './Unheard.tsx'
+import { unheardWords } from './unheard.ts'
 import { useAgentBusy, useWork, type Work } from './working.ts'
 import { tryWords } from '../../src/run-words.ts'
 import { RUN_FOOTER } from '../../src/thread-model.ts'
@@ -2351,7 +2353,7 @@ function ThreadCard({ id, name, thread, ctx }: { id: string; name: string; threa
       }}
     >
       <span className="thread-card-name">
-        <i className={`st ${shownState(session)}`} />
+        <StateDot state={shownState(session)} session={session} />
         <span dir="auto">{name}</span>
         {/* Discord's "37 Messages ›"; its iPhone app shows the number alone, and says the word to a reader. */}
         <span className="thread-card-count num" aria-label={count ? `${count} ${count === 1 ? 'Message' : 'Messages'}` : undefined}>
@@ -2721,6 +2723,8 @@ function FooterStatus({ channelId, scheduled, next, onJump }: { channelId: strin
   const sleep = useSleep(channelId, work.busy)
   const background = useInBackground(channelId), ends = useStore((d) => sampledEnds(toldSession(d, channelId)) ?? null)
   const end = useStore((d) => runEnd(toldSession(d, channelId)))
+  // What it did when it was last heard of, also of one the app only opened on.
+  const unheard = useStore((d) => { const s = d.sessions[channelId]; return shownState(s) === 'unheard' ? unheardWords(s!) : null })
   // Whose run is out of reach, or who would have to answer what he wrote last and is not there. A message the hub keeps
   // for its agent says under itself whom it waits for.
   const away = useAwayMachine(channelId), asked = useStore((d) => { const last = d.messages[channelId]?.list.at(-1); return !last?.inbox && last?.author.id === d.state?.me.id })
@@ -2732,15 +2736,16 @@ function FooterStatus({ channelId, scheduled, next, onJump }: { channelId: strin
   const machineName = useMachineName()
   const slot = useRef<HTMLDivElement>(null)
   const { says, thing } = useLineState({
-    work: work.busy,
+    work: work.busy && !unheard,
     end,
-    rest: work.typing.length ? 'typing' : lost !== null ? 'lost' : background ? 'background' : sleep ? 'sleep' : scheduled > 0 ? 'scheduled' : nobody ? 'nobody' : null,
+    rest: work.typing.length ? 'typing' : unheard ? 'unheard' : lost !== null ? 'lost' : background ? 'background' : sleep ? 'sleep' : scheduled > 0 ? 'scheduled' : nobody ? 'nobody' : null,
   })
   const part = useLineMotion(slot, thing, says)
   return <div ref={slot} className="status-line" data-place={ROW_PLACE}>
     <SendStrip channelId={channelId} busy={work.busy} jobs={jobs} onJump={onJump} onEdit={id => editors.get(id)?.()}>
       {thing && <LinePart key={thing} part={part} says={says}>
         {says === 'typing' ? <><span className="busy-dot" /><span className="num">{whoTypes(work.typing)}</span></>
+          : says === 'unheard' ? <span className="num"><Said state="unheard" dot>{unheard}</Said>{lost && <>&nbsp;· {lostWords[0]}<strong>{machineName(lost)}</strong>{lostWords[1]}</>}</span>
           : says === 'lost' ? <span className="num">{lostWords[0]}<strong>{lost && machineName(lost)}</strong>{lostWords[1]}</span>
           : says === 'nobody' ? <span>No agent answers here yet{connects && <> · <button className="link-button connect-one" onClick={() => sessionActions.settings?.('health')}>Connect one</button></>}</span>
           : says === 'sleep' ? sleep && <AsleepPart channelId={channelId} sleep={sleep} />

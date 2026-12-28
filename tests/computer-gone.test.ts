@@ -119,3 +119,23 @@ test('a hub from before one of these lists starts with a computer that was remov
     await old.cleanup()
   }
 }, 60_000)
+
+test('what an agent out of reach had asked waits until he writes there, and nothing says then that it works or did', async () => {
+  const name = 'Far-Runner', { bot, activity } = await comes(name)
+  const guild = bot.guilds.cache.get(t.config.guildId)!
+  const category = (await guild.channels.create({ name: `Kimaki ${name}`, type: ChannelType.GuildCategory })) as CategoryChannel
+  const project = (await guild.channels.create({ name: 'far-project', type: ChannelType.GuildText, parent: category.id })) as TextChannel
+  const asks = await project.threads.create({ name: 'Asks from afar' })
+  await asks.send('Two lamps would do.')
+  const told = () => t.hub.sessions.toldOf(asks.id)
+  await waitFor(() => told()?.machine === name)
+  // Its computer alone knows of the question: nothing in the chat asks.
+  await activity([{ id: asks.id, running: true, workers: false, waiting: true, startedAt: Date.now() }])
+  await waitFor(() => told()?.state === 'waiting')
+  await bot.destroy()
+  t.hub.sessions.activity.forget(name.toLowerCase())
+  expect(told()).toMatchObject({ state: 'waiting', activity: { source: 'stale', outOfReach: true } })
+  await owner.json(`/client/channels/${asks.id}/messages`, { method: 'POST', json: { content: 'The second one' } })
+  await waitFor(() => told()?.state === 'idle')
+  expect(told()?.activity).toEqual({ working: false, workers: false, source: 'stale' })
+})

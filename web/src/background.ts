@@ -8,8 +8,9 @@ import { steadyEnds } from '../../src/ends.ts'
 import { whenMissSaid } from './hub-away.ts'
 import { toldSession } from './kept-fleet.ts'
 import { sameMoment } from './run-clock.ts'
-import type { StateWord } from './state-words.ts'
+import { stateWord, type StateWord } from './state-words.ts'
 import { store, useGrant, useStore } from './store.ts'
+import { isUnheard, workedLast } from './unheard.ts'
 
 const EVERY_MS = 3000
 const NONE: BackgroundItem[] = []
@@ -20,7 +21,24 @@ export const backgroundOf = (session: SessionSummary | undefined) => (session?.a
 export const inBackground = (session: SessionSummary | undefined) => backgroundOf(session) > 0 && !session!.activity!.working
 /** A thread's state as its dot shows it, and the words beside it: every place that shows one takes it from here. What waits
  *  for him, failed or works says more. `state`: as a row knows it, by more than the summary (working.ts). */
-export const shownState = (session: SessionSummary | undefined, state = session?.state ?? 'idle'): StateWord => ((state === 'idle' || state === 'done') && inBackground(session) ? 'background' : state)
+export function shownState(session: SessionSummary | undefined, state = session?.state ?? 'idle'): StateWord {
+  if (state === 'waiting' || state === 'failed') return state
+  if (isUnheard(session)) return 'unheard'
+  return state !== 'busy' && inBackground(session) ? 'background' : state
+}
+/** Where a list, its filter and its order have it: one nobody hears of stays where it was. */
+export type Placed = Exclude<StateWord, 'unheard'>
+export function placedAs(session: SessionSummary | undefined): Placed {
+  const state = shownState(session)
+  return state !== 'unheard' ? state : workedLast(session!) ? 'busy' : 'background'
+}
+/** The same in a few words, of an agent he may give something to: "running", "needs you", "was working", "idle". */
+export function doesNow(session: SessionSummary | undefined) {
+  const state = shownState(session)
+  return state === 'busy' ? 'running' : state === 'waiting' || state === 'unheard' ? stateWord(state) : 'idle'
+}
+/** A thread's stage as the hub gives it. "Live" says that its agent works: not of one nobody hears of. */
+export const lifeOf = <T extends string>(stage: T | undefined, session: SessionSummary | undefined) => (stage === 'live' && shownState(session) === 'unheard' ? undefined : stage)
 export const useInBackground = (id: string) => useStore((d) => inBackground(toldSession(d, id)))
 
 // The machine works its times out from the hub's clock anew for each answer, a moment more or less each time: a time told

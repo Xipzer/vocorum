@@ -21,6 +21,8 @@ import { agoIn, askWords, linkless, motion } from './text.ts'
 import { store } from './store.ts'
 import { BackgroundSign } from './BackgroundSign.tsx'
 import { shownState } from './background.ts'
+import { Said } from './Unheard.tsx'
+import { lastHeard, wasDoing } from './unheard.ts'
 import { Beside } from './Tally.tsx'
 import { selectedModel } from './models.ts'
 import { every } from './seconds.ts'
@@ -174,16 +176,16 @@ function Step({ text }: { text: string }) {
 export function ThreadCard({ at, out, title, role, was, session, state }: { at: HTMLElement; out: boolean; title: string; role: string | null; was: string | null; session: SessionSummary | undefined; state: SessionSummary['state'] | undefined }) {
   const card = useSidebarPreview(at, 'card')
   const [, tick] = useState(0)
-  const running = state === 'busy'
+  const shown = state && shownState(session, state), beside = shown === 'background' ? session : undefined
+  const running = shown === 'busy'
   useEffect(() => {
     if (!running) return
     return every(30_000, () => tick((n) => n + 1))
   }, [running])
   const age = running ? elapsedRun(session) : null
-  const shown = state && shownState(session, state), beside = shown === 'background' ? session : undefined
-  const status = shown ? (shown === 'failed' && session?.retrying ? 'Waiting to retry' : STATE_WORDS[shown]) : null
-  // When: how long it has run, or when it last moved.
-  const when = beside ? null : running ? (age !== null && age >= 60_000 ? duration(age, 'minute') : null) : session ? agoIn(session.since) : null
+  const status = shown ? (shown === 'failed' && session?.retrying ? 'Waiting to retry' : shown === 'unheard' ? wasDoing(session!) : STATE_WORDS[shown]) : null
+  // When: how long it has run, when it was last heard of, or when it last moved.
+  const when = beside ? null : shown === 'unheard' ? lastHeard(session!) : running ? (age !== null && age >= 60_000 ? duration(age, 'minute') : null) : session ? agoIn(session.since) : null
   // No address shows here: a link reads as the name of what it points to, or goes.
   const words = (text: string | null | undefined) => (text ? linkless(text, id => store.channel(id)?.name ?? null) || null : null)
   // A continuation URL is an automatic hand-off, not a name. Keep real former
@@ -216,8 +218,8 @@ export function ThreadCard({ at, out, title, role, was, session, state }: { at: 
       {status && (
         <div className="thread-peek-state">
           <span className="thread-peek-chip" data-state={shown}>
-            {beside ? <BackgroundSign /> : <i aria-hidden />}
-            {status}
+            {beside ? <BackgroundSign /> : shown !== 'unheard' && <i aria-hidden />}
+            <Said state={shown} dot>{status}</Said>
           </span>
           {when && <span className="thread-peek-when">{when}</span>}
         </div>

@@ -21,11 +21,15 @@ const ENDS_KEPT = 2_000
 // heard: its last word, in wall time, as it has to outlive this process.
 type Source = { epoch: string; seq: number; active: Map<string, Execution>; ends: Map<string, RunEnd>; ready: boolean; heard: number; quiet: boolean; timer?: NodeJS.Timeout }
 const idle: Execution = { running: false, workers: false, waiting: false }
+/** What an agent did as its computer was last heard, and when that was. waiting: it had asked something. */
+export type LastDid = { did: 'busy' | 'background' | 'waiting'; at: number }
+const didOf = ({ running, workers, waiting, background }: Execution): LastDid['did'] | null =>
+  waiting ? 'waiting' : running || (workers && !background) ? 'busy' : background ? 'background' : null
 
 export class ThreadActivity {
   private readonly sources = new Map<string, Source>()
-  // Computers nobody has heard of for too long, each with the threads that worked as it was last heard.
-  private readonly stale = new Map<string, Set<string>>()
+  // Computers nobody has heard of for too long, each with what its agents did as it was last heard.
+  private readonly stale = new Map<string, Map<string, LastDid>>()
 
   constructor(private readonly changed: (machine: string, ids: Set<string>, reset: boolean) => void, private readonly limits = { quiet: QUIET_MS, gone: GONE_MS }) {}
 
@@ -70,17 +74,17 @@ export class ThreadActivity {
     clearTimeout(source?.timer)
     this.sources.delete(machine)
     if (legacy) this.stale.delete(machine)
-    else if (source?.ready) this.stale.set(machine, new Set([...source.active].flatMap(([id, e]) => (e.running || e.workers || e.background ? [id] : []))))
+    else if (source?.ready) this.stale.set(machine, new Map([...source.active].flatMap(([id, e]) => { const did = didOf(e); return did ? [[id, { did, at: source.heard }] as const] : [] })))
     if (!legacy && !source?.ready) return
     this.changed(machine, new Set(source?.active.keys()), true)
   }
 
   // Over a restart of the hub (carried.ts): the silence goes on where it was, no longer for the restart and no shorter.
   leave() {
-    return { stale: [...this.stale].map(([machine, ids]) => ({ machine, ids: [...ids] })), sources: [...this.sources].flatMap(([machine, s]) => (s.ready ? [{ machine, heard: s.heard, active: [...s.active], ends: [...s.ends] }] : [])) }
+    return { stale: [...this.stale].map(([machine, last]) => ({ machine, last: [...last] })), sources: [...this.sources].flatMap(([machine, s]) => (s.ready ? [{ machine, heard: s.heard, active: [...s.active], ends: [...s.ends] }] : [])) }
   }
   hold({ stale, sources }: ReturnType<ThreadActivity['leave']>) {
-    for (const { machine, ids } of stale) this.stale.set(machine, new Set(ids))
+    for (const { machine, last } of stale) this.stale.set(machine, new Map(last))
     for (const { machine, heard, active, ends } of sources) {
       this.keep(machine, { epoch: randomUUID(), seq: -1, active: new Map(active), ends: new Map(ends), ready: true, heard: Math.min(heard, Date.now()), quiet: false })
     }
@@ -98,8 +102,8 @@ export class ThreadActivity {
     return source?.ready && source.quiet ? source.heard + this.limits.quiet : undefined
   }
 
-  /** It worked as its computer was last heard, and that is too long ago to say more. */
-  outOfReach(machine: string | null, id: string) { return !!machine && (this.stale.get(machine.toLowerCase())?.has(id) ?? false) }
+  /** What it did as its computer was last heard, and that is too long ago to say more; undefined where it did nothing. */
+  lastDid(machine: string | null, id: string): LastDid | undefined { return machine ? this.stale.get(machine.toLowerCase())?.get(id) : undefined }
 
   isStale(machine: string | null) { return !!machine && this.stale.has(machine.toLowerCase()) }
 

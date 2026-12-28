@@ -127,6 +127,7 @@ export function installStill(root: HTMLElement = document.documentElement) {
         if (was && performance.now() - was.from < MOMENT_MS) void a.ready.then(() => { if (a.playState === 'running') a.startTime = was.began }, () => {})
       }
       if (fast && isIntersecting) for (const a of target.getAnimations({ subtree: true })) if (paced.has(a)) together(a)
+      if (isIntersecting) inStep(own)
     }
   }, { rootMargin: NEAR, scrollMargin: NEAR } as IntersectionObserverInit)
   const watch = (animations: Animation[]) => {
@@ -136,6 +137,17 @@ export function installStill(root: HTMLElement = document.documentElement) {
       watched.add(el)
       view.observe(el)
     }
+  }
+  // The colours of all that nobody hears of go round as one (unheard.css): what begins, or moves again after it stood out
+  // of view or with the window, goes on where the one is that has moved the longest.
+  const round = (a: Animation) => a instanceof CSSAnimation && a.animationName === 'rainbow'
+  const inStep = (animations: Animation[]) => {
+    const own = animations.filter(round)
+    if (own.length) void Promise.allSettled(own.map((a) => a.ready)).then(() => {
+      const all = document.getAnimations().filter((a) => round(a) && a.playState === 'running' && a.startTime !== null)
+      const first = Math.min(...all.map((a) => Number(a.startTime)))
+      for (const a of all) if (a.startTime !== first) a.startTime = first
+    })
   }
   // All change on the same beat, or two that change by turns would draw twice as often.
   const together = (a: Animation) => void a.ready.then(() => {
@@ -176,6 +188,7 @@ export function installStill(root: HTMLElement = document.documentElement) {
       watch([...all])
       lengthen([...all])
       take([...all])
+      inStep([...all])
     })
   }
   // The display's rate, read again each time the window comes into use, since it may be on another screen.
@@ -206,7 +219,9 @@ export function installStill(root: HTMLElement = document.documentElement) {
       return
     }
     delete root.dataset['still']
-    if (fast) for (const a of document.getAnimations()) if (paced.has(a)) together(a)
+    const all = document.getAnimations()
+    if (fast) for (const a of all) if (paced.has(a)) together(a)
+    inStep(all)
     measure()
   }
   update()

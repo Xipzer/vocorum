@@ -177,7 +177,7 @@ html:not([data-desktop]) {
 @media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
   /* The channel icon sits under the field's leading edge. A thread starts just
      beyond its parent's label, with the bend still meeting the vertical line. */
-  .sidebar .channel-list:not(.dm-list) .channel:has(> .hash) { padding-left: 3px; }
+  .sidebar .channel-list:not(.dm-list) .channel:has(> .hash) { --row-start: 3px; }
   .sidebar .channel-list .tree {
     --tree-inset: 11px;
     --branch-inset: 13px;

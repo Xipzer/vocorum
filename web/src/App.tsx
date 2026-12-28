@@ -3,7 +3,8 @@ import { copyText } from './clipboard.tsx'
 import { developerMode, idItems } from './developer.ts'
 import { MediaExport } from './media-export.tsx'
 import { useHasDraft } from './draft.ts'
-import { shownState } from './background.ts'
+import { placedAs, shownState, type Placed } from './background.ts'
+import { RowName } from './Unheard.tsx'
 import { ALL_MARKS, BusyHalo, markBit, ThreadFilter, useThreadFilter } from './ThreadFilter.tsx'
 import { navigationViewer } from './navigation-viewer.ts'
 import { favouriteActions, outputActions, PinMark, usePinnedRows, type Pin } from './favourite-rows.tsx'
@@ -669,7 +670,7 @@ function UserPanel({ state }: { state: HubState }) {
 }
 
 const NO_MACHINES: never[] = []
-const NO_STATES: Record<string, StateWord> = {}
+const NO_STATES: Record<string, Placed> = {}
 
 // The system light is connectivity: green when this device reaches the hub and every
 // machine is up, amber when a machine is offline, red when the hub can't be reached.
@@ -975,9 +976,9 @@ function usePhoneSwipes(enabled: boolean, listed: boolean, onOpen: () => void, s
 }
 
 // Activity colours the gutter. Unread still brightens the title and both are announced.
-function threadMark(shown: StateWord | undefined, unread: boolean, retrying = false) {
+function threadMark(shown: StateWord | undefined, unread: boolean, retrying: boolean, session: SessionSummary | undefined) {
   const activity = shown === 'idle' || shown === 'done' ? undefined : shown
-  const description = [activity && (retrying ? 'waiting to retry' : stateWord(activity)), unread && 'Unread messages'].filter(Boolean).join(', ')
+  const description = [activity && (retrying ? 'waiting to retry' : stateWord(activity, session)), unread && 'Unread messages'].filter(Boolean).join(', ')
   return { 'data-thread-row': '', 'data-thread-activity': activity, 'aria-description': description || undefined }
 }
 
@@ -1000,7 +1001,7 @@ const ThreadRow = memo(function ThreadRow({ thread, title, current, unread, mute
   const state = useRowState(thread.id, session)
   const retrying = waitsToRetry(session)
   const shown = shownState(session, state)
-  const mark = threadMark(shown, unread, retrying)
+  const mark = threadMark(shown, unread, retrying, session)
   const row = useRef<HTMLButtonElement>(null)
   useRowLight(row, session && state === 'waiting')
   const manage = can(P.MANAGE_THREADS, thread) || thread.owner_id === store.data.state?.me.id
@@ -1030,7 +1031,7 @@ const ThreadRow = memo(function ThreadRow({ thread, title, current, unread, mute
       of: thread.id,
       at,
       title,
-      subtitle: sideBySide([session?.project, session?.machine && machineName(session.machine), shown === 'idle' ? null : retrying ? 'waiting to retry' : stateWord(shown)]),
+      subtitle: sideBySide([session?.project, session?.machine && machineName(session.machine), shown === 'idle' ? null : retrying ? 'waiting to retry' : stateWord(shown, session)]),
       badge: <><GuildBadge channel={thread} />{mark['data-thread-activity'] && <i className={`st ${mark['data-thread-activity']}`} />}</>,
       // A finger's sheet has what is done most, all of it in reach without a scroll, and the rest under More. Stop is
       // on top while there is something to stop, away from Delete. A finger has no Ctrl or Shift, so Select starts
@@ -1067,8 +1068,8 @@ const ThreadRow = memo(function ThreadRow({ thread, title, current, unread, mute
       selection.clear()
       onOpen(thread.id)
     }} {...press} {...card.hover} {...pin?.props}>
-      {state === 'busy' && <BusyHalo still={session?.asOf !== undefined} />}
-      <span className="channel-name" dir="auto"><E>{title}</E></span>
+      {shown === 'busy' && <BusyHalo still={session?.asOf !== undefined} />}
+      <RowName name={title} unheard={shown === 'unheard'} />
       {pin && <PinMark />}
       <DraftMark channelId={thread.id} />
       {thread.routine && <span className="channel-routine" role="img" aria-label="Routine" title="Routine: started on a schedule"><Icon name="repeat" size={14} /></span>}
@@ -1143,7 +1144,7 @@ function LinkedRows({ threadId, title, unread, onOpen, mask }: { mask:number; th
   useEffect(() => {
     void store.loadLinks(threadId).catch(() => {})
   }, [threadId])
-  const eligible = !links ? [] : mask === ALL_MARKS ? links : links.filter(l => { const t = threads?.find(x => x.id === l.id); return t && (mask & markBit(states[t.id],unread(t))) })
+  const eligible = !links ? [] : mask === ALL_MARKS ? links : links.filter(l => { const t = threads?.find(x => x.id === l.id); return t && (mask & markBit(placedAs(store.data.sessions[t.id]),unread(t))) })
   const count = links ? eligible.length : mask === ALL_MARKS ? known : 0
   const counted = count > 0 && !always
   const peek = usePeek(counted && !unfolded, () => box.current?.previousElementSibling)
@@ -1251,14 +1252,14 @@ function LinkedRows({ threadId, title, unread, onOpen, mask }: { mask:number; th
 function LinkedRow({ link, name, unread, onOpen }: { link: { id: string; kind: LinkKind }; name: string; unread: boolean; onOpen: (id: string) => void }) {
   const session = useSession(link.id)
   const state = useRowState(link.id, session)
-  const mark = threadMark(shownState(session, state), unread, waitsToRetry(session))
+  const shown = shownState(session, state), mark = threadMark(shown, unread, waitsToRetry(session), session)
   const row = useRef<HTMLButtonElement>(null)
   useRowLight(row, session && state === 'waiting')
   return (
     <button ref={row} data-opens={link.id} {...mark} className={`channel linked-row${unread ? ' unread' : ''}`} onClick={() => onOpen(link.id)} title={[LINK_LABEL[link.kind], mark['aria-description']].filter(Boolean).join('\n')}>
-      {state === 'busy' && <BusyHalo still={session?.asOf !== undefined} />}
+      {shown === 'busy' && <BusyHalo still={session?.asOf !== undefined} />}
       <Icon name={link.kind === 'friend' ? 'linked-friend' : 'link'} size={14} />
-      <span className="channel-name" dir="auto"><E>{name}</E></span>
+      <RowName name={name} unheard={shown === 'unheard'} />
       <DraftMark channelId={link.id} />
       {(!state || state === 'idle' || state === 'done') && <span className="meta">{SHORT_KIND[link.kind]}</span>}
     </button>
@@ -1377,16 +1378,16 @@ const ProjectRow = memo(function ProjectRow({ channel, current, unread, muted, m
   // A channel that is one conversation has a session of its own and shows it as a thread's row does.
   // Only then: a row's state watches its live run, and the hub sends those of so many places only.
   const session = useSession(channel.id)
-  const state = useRowState(session ? channel.id : '', session)
-  const { 'data-thread-row': _, ...mark } = threadMark(session && shownState(session, state), unread, waitsToRetry(session))
+  const state = useRowState(session ? channel.id : '', session), shown = session && shownState(session, state)
+  const { 'data-thread-row': _, ...mark } = threadMark(shown, unread, waitsToRetry(session), session)
   const row = useRef<HTMLButtonElement>(null)
   useRowLight(row, session && state === 'waiting')
   return (
     <button ref={row} data-nav={channel.id} {...(session ? mark : { 'aria-description': mark['aria-description'] })} aria-current={current ? 'page' : undefined} data-private={locked || undefined} data-voice-channel={channel.type === 2 || undefined} className={`channel${current ? ' active' : ''}${unread ? ' unread' : ''}${muted ? ' muted' : ''}`} onClick={() => onOpen(channel.id)} {...press} {...(pin ? pin.props : drag)}>
       {/* A computer's plain # is the row's own text; the others are drawn at the size of their ink beside it. */}
         <span className="hash" role={locked ? 'img' : undefined} aria-label={locked ? 'Private Channel (locked)' : undefined}>{finger && (glyph === 'hash' || glyph === 'hash-lock' || glyph === 'speaker') ? <Icon name={glyph} className="list-mark" full /> : glyph === 'hash' ? '#' : glyph === 'hash-lock' ? <Icon name={glyph} className="hash-lock" /> : <Icon name={glyph} size={LIST_GLYPH[glyph] ?? 20} />}</span>
-      <span className="channel-name" dir="auto"><E>{channel.name}</E></span>
-      {session && state === 'busy' && <BusyHalo still={session.asOf !== undefined} />}
+      <RowName name={channel.name} unheard={shown === 'unheard'} />
+      {session && shown === 'busy' && <BusyHalo still={session.asOf !== undefined} />}
       {pin && <PinMark />}
       <DraftMark channelId={channel.id} />
       {mentions > 0 && <span className="badge num" aria-label={`${mentions} mentions`}>{mentions}</span>}
@@ -2081,7 +2082,7 @@ function SidebarView({ state, current, coming, open, onOpen: openLatest, ctx, gu
   const pins = usePinnedRows(favourites, scope, !q && !filtering)
   // A session changes with every message of its agent, and each row reads its own. The list is
   // drawn again for a change of state only while a filter sorts by it.
-  const states = useStore((d) => (filtering ? Object.fromEntries(Object.entries(d.sessions).map(([id, s]) => [id, shownState(s)])) : NO_STATES), sameValues)
+  const states = useStore((d) => (filtering ? Object.fromEntries(Object.entries(d.sessions).map(([id, s]) => [id, placedAs(s)])) : NO_STATES), sameValues)
   const search = useRef<HTMLInputElement>(null)
   // If a filtered row disappears, typing on the body would continue the
   // open chat's draft. Only recover this list's focus, never a new owner's.

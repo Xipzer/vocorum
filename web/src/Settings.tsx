@@ -32,6 +32,7 @@ import { Avatar, GuildPicture } from './Avatar.tsx'
 import { CHAT_FONTS, GROUP_SPACES, playOnOpen, saveDisplay, savedDisplay, setPlayOnOpen, setUnderlineLinks, underlinesLinks, type Display } from './display.ts'
 import { ShortcutRows } from './Switcher.tsx'
 import { inputs, outputs, setDeaf, setInput, setMute, setNoise, setOutput, useVoice } from './voice.ts'
+import { lifeOf, shownState } from './background.ts'
 import { saveChatBackground, savedChatBackground, type ChatBackground } from './chat-background.ts'
 import { saveLinkedList, useLinkedList } from './linked-list.ts'
 import { Icon, VocorumGlyph, type IconName } from './icons.tsx'
@@ -54,6 +55,7 @@ import { machineName, byChannelOrder, byId, grantGuard, store, THREAD_TYPES, use
 import { orNotDone } from './hub-away.ts'
 import { clock, clockSeconds, dayMonth, leave, machineLabel, motion, plain, relative, saveTimeFormat, shortDate, topicText, useTimeFormat } from './text.ts'
 import { LIFECYCLE_NOTE, LIFECYCLE_TEXT, wasTitle } from './thread-names.ts'
+import { unheardWords } from './unheard.ts'
 import { AppLock, canLock } from './AppLock.tsx'
 import { IMAGE_LIMIT, ColourChoice, Confirm, currentGuild, Feedback, Group, hex, ImagePicker, Item, message, mutedText, Page, PageHead, Radios, Slider, Switch, TextSetting, useFeedback } from './SettingsKit.tsx'
 import { NotLoaded } from './NotLoaded.tsx'
@@ -2433,7 +2435,7 @@ function ChannelOverview({ state, channel }: { state: HubState; channel: Channel
   }
   const categories = state.channels.filter((c) => c.type === 4 && (c.guild_id ?? state.guild.id) === guild).sort(byChannelOrder)
   const ws = workspace(state, channel)
-  const works = useWorksIn(channel), life = useLifecycle(channel.id)
+  const works = useWorksIn(channel), life = lifeOf(useLifecycle(channel.id), session)
   const editable = !checking && mayEdit(channel)
   const tagsFeedback = useFeedback({ target: `tags:${target}` })
   const parent = thread ? state.channels.find((c) => c.id === channel.parent_id) : undefined
@@ -2442,7 +2444,7 @@ function ChannelOverview({ state, channel }: { state: HubState; channel: Channel
     ? [
         ['Project', session?.project],
         ['Machine', session?.machine],
-        ['State', session?.state],
+        ['State', shownState(session) === 'unheard' ? unheardWords(session!) : session?.state],
         ['Lifecycle', life ? `${LIFECYCLE_TEXT[life]}: ${LIFECYCLE_NOTE[life].toLowerCase()}` : undefined],
       ]
     : category || noAgents

@@ -175,6 +175,11 @@
   --busy: var(--pink);
   --busy-rgb: 255 46 136;
   --waiting: var(--accent-mark);
+  /* An agent nobody hears of (unheard.css): how bright its colours are, all alike, and how strong; then of a name he has read. */
+  --rainbow-y: 0.68;
+  --rainbow-k: 0.32;
+  --rainbow-quiet-y: 0.57;
+  --rainbow-quiet-k: 0.24;
   --cyan-mark: var(--cyan);
   --link: #ff7ab8;
   --ok: #3fb68b;

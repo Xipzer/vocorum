@@ -63,6 +63,10 @@
   --on-ok: #ffffff;
   --busy: var(--pink);
   --busy-rgb: 255 46 136;
+  --rainbow-y: 0.29;
+  --rainbow-k: 0.29;
+  --rainbow-quiet-y: 0.375;
+  --rainbow-quiet-k: 0.22;
   --link: #006dd4;
   --ok: #01783e;
   --success-button: #008545;

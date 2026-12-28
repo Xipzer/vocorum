@@ -22,6 +22,8 @@ import type { Jump } from './Panels.tsx'
 import { drawn } from './perf.ts'
 import { failureLine } from './retrying.ts'
 import { STATE_WORDS } from './state-words.ts'
+import { Said } from './Unheard.tsx'
+import { unheardWords } from './unheard.ts'
 import { sampledEnds } from './run-clock.ts'
 import { useStable } from './stable.ts'
 import { useStill } from './StillRows.tsx'
@@ -124,9 +126,10 @@ const WaitRow = memo(function WaitRow({ id, at, title, text, form, go }: { id: s
   return <Row dot="waiting" title={title} text={text} time={time} opens={form ? undefined : id} onOpen={() => (form ? go.form(form) : go.open(id))} />
 })
 const WorkRow = memo(function WorkRow({ s, job, go }: { s: SessionSummary; job?: TodayProgress; go: Go }) {
+  const shown = shownState(s), unheard = shown === 'unheard'
   const run = useRunAge(s, ageIn), beside = s.state !== 'busy', ends = beside && sampledEnds(s)
   const count = job && `${job.label}: ${job.max ? `${job.value} of ${job.max}` : job.value}${job.unit ? ` ${job.unit}` : ''}`
-  return <Row dot={shownState(s)} title={go.names(s.title)} text={count ?? (beside ? <>In the background <Tally of="running" n={backgroundOf(s)} /></> : s.lastStep ? go.names(s.lastStep) : 'Working')} time={beside ? ends && <RunTime {...ends} aged /> : run} opens={s.id} onOpen={() => go.open(s.id)} />
+  return <Row dot={shown} title={go.names(s.title)} text={unheard ? <Said state={shown}>{unheardWords(s)}</Said> : count ?? (beside ? <>In the background <Tally of="running" n={backgroundOf(s)} /></> : s.lastStep ? go.names(s.lastStep) : 'Working')} time={unheard ? null : beside ? ends && <RunTime {...ends} aged /> : run} opens={s.id} onOpen={() => go.open(s.id)} />
 })
 const FailedRow = memo(function FailedRow({ s, go }: { s: SessionSummary; go: Go }) {
   const time = useMessageAge(s.since, (t) => ageIn(Date.now() - t))
@@ -192,6 +195,7 @@ export function TodayBody({ onOpen, onForm, onJump }: { onOpen: (id: string) => 
   const done = held.current?.threads ?? []
   const shown = all ? done : done.slice(0, SHOWN)
   const loading = !day && !noDay
+  const worksNow = working.every((s) => shownState(s) === 'unheard') ? STATE_WORDS.unheard : 'Working now'
   const nothing = !waits.length && !broken.length && !working.length && !done.length && !before
   if (nothing && how === 'not yet' && !noFleet) return <div className="today"><div className="db-card"><Outlines of="done" label="Loading agents" rows={5} /></div></div>
   if (nothing && noAgents) return <NoAgents icon="robot" />
@@ -204,7 +208,7 @@ export function TodayBody({ onOpen, onForm, onJump }: { onOpen: (id: string) => 
           {waits.map((w) => { const s = w.session, form = w.forms[0], ask = (s?.ask?.text || s?.ask?.before || '').replace(/^Question: */, ''); return <WaitRow key={w.id} id={w.id} at={s?.since ?? w.at} title={names(s?.title ?? sessions[w.id]?.title ?? store.channel(w.id)?.name ?? form?.title ?? '')} text={names(ask || (form ? sideBySide([form.title, formAsks(form)]) : 'Asks you something'))} form={s ? undefined : form} go={go} /> })}
         </div></section>}
         {broken.length > 0 && <section aria-label="Failed"><Head count={broken.length}>Failed</Head><div className="db-card">{broken.map((s) => <FailedRow key={s.id} s={s} go={go} />)}</div></section>}
-        {working.length > 0 && <section aria-label="Working now"><Head count={working.length}>Working now</Head><div className="db-card">{working.map((s) => <WorkRow key={s.id} s={s} job={day?.jobs[s.id]} go={go} />)}</div></section>}
+        {working.length > 0 && <section aria-label={worksNow}><Head count={working.length}>{worksNow}</Head><div className="db-card">{working.map((s) => <WorkRow key={s.id} s={s} job={day?.jobs[s.id]} go={go} />)}</div></section>}
       </div>
       {(done.length > 0 || loading || noDay) && <section aria-label="Done today" className={earlier || away ? 'earlier' : undefined}>
         <Head count={done.length || undefined}>Done today</Head>

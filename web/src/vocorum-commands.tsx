@@ -25,6 +25,8 @@ import { STATUS_TEXT } from './Status.tsx'
 import { FOREVER, LEVEL_TEXT, MUTE_FOR, effective, forever } from './notify.ts'
 import { remindOptions, remindSaid, remindTime } from './remind.ts'
 import { STATE_WORDS } from './state-words.ts'
+import { Said } from './Unheard.tsx'
+import { wasDoing } from './unheard.ts'
 import { agentTalks, authorName, machineOf, snowflakeGt, store, THREAD_TYPES, useLasts, useLinkedSessions, useStore } from './store.ts'
 import { toReminder, type NotifyLevel } from './api.ts'
 import { useWorkspaceItems, useWorkspaceRead, type WorkspaceItem } from './workspace-items.ts'
@@ -424,13 +426,13 @@ function LinksCard({ channelId, close }: Ctx) {
       {links.length ? (
         <ul className="vcard-list">
           {links.slice(0, 5).map((l) => {
-            const state = sessions[l.id] && shownState(sessions[l.id])
+            const session = sessions[l.id], state = session && shownState(session)
             return (
               <li key={l.id}>
                 <button type="button" className="vcard-row" onClick={() => (close(), goTo(`#/c/${l.id}`))}>
                   <i className={`st ${state ?? 'idle'}`} />
                   <span className="vcard-text" dir="auto">{chatOf(l.id)?.name ?? 'A thread you cannot see'}</span>
-                  {state && <span className="vcard-meta">{STATE_WORDS[state]}</span>}
+                  {state && <span className="vcard-meta"><Said state={state}>{state === 'unheard' ? wasDoing(session) : STATE_WORDS[state]}</Said></span>}
                 </button>
               </li>
             )
