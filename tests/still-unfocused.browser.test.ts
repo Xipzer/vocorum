@@ -80,14 +80,25 @@ test.skipIf(!behaviour)('paused, endless motion is on no layer; it looks as it d
     await focus(p, true)
     expect(await states(p)).toEqual(['running'])
     expect(await misplaced(p)).toEqual([])
-    const looks = () => p.evaluate(() => [...document.querySelectorAll('.working-dots i')].map((el) => { const { opacity, transform } = getComputedStyle(el); return [Number(opacity), ...(transform.match(/-?[\d.]+(?=[,)])/g) ?? []).map(Number)] }))
-    // Paused by the page's own hand first, so that what it shows is known before the window is left.
+    const looks = () => p.evaluate(() => [...document.querySelectorAll('.working-dots i')].map((el) => { const { opacity, transform } = getComputedStyle(el), { a, f } = new DOMMatrix(transform); return [Number(opacity), a, f] }))
     await focus(p, false)
+    // Paused a moment after it is asked to.
+    await p.evaluate(async () => { await Promise.all(document.getAnimations().map((a) => a.ready)) })
     expect(await states(p)).toEqual(['paused'])
     expect(await misplaced(p)).toEqual([])
     const held = await looks(), at = await ran(p)
-    await p.evaluate(() => { for (const a of document.getAnimations()) if (a.effect?.getTiming().iterations === Infinity) a.effect.updateTiming({ easing: 'linear' }) })
-    for (const [i, own] of (await looks()).entries()) for (const [n, x] of own.entries()) expect(Math.abs(x - held[i]![n]!)).toBeLessThan(0.1)
+    // In steps it stands where its last picture was: between where it was a picture ago and where it is.
+    const own = (back: number) => p.evaluate((back) => { for (const a of document.getAnimations()) if (a.effect?.getTiming().iterations === Infinity) { a.effect.updateTiming({ easing: 'linear' }); a.currentTime = Number(a.currentTime) - back } }, back)
+    await own(0)
+    const now = await looks()
+    await own(1000 / 60)
+    const before = await looks()
+    expect(held.length).toBe(3)
+    for (const [i, dot] of held.entries()) for (const [n, x] of dot.entries()) {
+      expect(x).toBeGreaterThan(Math.min(now[i]![n]!, before[i]![n]!) - 0.05)
+      expect(x).toBeLessThan(Math.max(now[i]![n]!, before[i]![n]!) + 0.05)
+    }
+    await own(-1000 / 60)
     await focus(p, true)
     expect(await states(p)).toEqual(['running'])
     expect(await misplaced(p)).toEqual([])
