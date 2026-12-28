@@ -3,7 +3,7 @@
 
 import { Running } from './Running.tsx'
 import { BackgroundSign } from './BackgroundSign.tsx'
-import { backgroundOf, inBackground } from './background.ts'
+import { backgroundOf, inBackground, shownState } from './background.ts'
 import { HoldRow } from './HoldRow.tsx'
 import { useDesktop } from './viewport.ts'
 import { runKey } from './run-actions.tsx'
@@ -160,7 +160,7 @@ const Row = memo(function Row({ session, forms = NO_FORMS, formsOnly = false, on
   const body = (
     <>
       <button className="ov-main" data-opens={formsOnly ? undefined : session.id} data-chat-of={session.id} onClick={open}>
-        <i className={`st ${session.state}`} />
+        <i className={`st ${shownState(session)}`} />
         <span className="ov-title" dir={desktop ? undefined : directionOf(title)}>
           {desktop ? <Leads text={title} /> : title}
           {desktop && <><span className="visually-hidden">, </span>{where}</>}

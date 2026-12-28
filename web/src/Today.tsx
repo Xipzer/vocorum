@@ -6,7 +6,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExterna
 import type { TodayProgress, TodayReply, TodayRun, TodayThread } from '../../src/today-types.ts'
 import type { OpenForm } from '../../src/form-types.ts'
 import { ApiError, call, type SessionSummary } from './api.ts'
-import { backgroundOf, inBackground } from './background.ts'
+import { backgroundOf, inBackground, shownState } from './background.ts'
 import { agentless, NoAgents } from './ConnectComputer.tsx'
 import { Empty } from './Empty.tsx'
 import { NotLoaded } from './NotLoaded.tsx'
@@ -126,7 +126,7 @@ const WaitRow = memo(function WaitRow({ id, at, title, text, form, go }: { id: s
 const WorkRow = memo(function WorkRow({ s, job, go }: { s: SessionSummary; job?: TodayProgress; go: Go }) {
   const run = useRunAge(s, ageIn), beside = s.state !== 'busy', ends = beside && sampledEnds(s)
   const count = job && `${job.label}: ${job.max ? `${job.value} of ${job.max}` : job.value}${job.unit ? ` ${job.unit}` : ''}`
-  return <Row dot={beside ? 'background' : 'busy'} title={go.names(s.title)} text={count ?? (beside ? <>In the background <Tally of="running" n={backgroundOf(s)} /></> : s.lastStep ? go.names(s.lastStep) : 'Working')} time={beside ? ends && <RunTime {...ends} aged /> : run} opens={s.id} onOpen={() => go.open(s.id)} />
+  return <Row dot={shownState(s)} title={go.names(s.title)} text={count ?? (beside ? <>In the background <Tally of="running" n={backgroundOf(s)} /></> : s.lastStep ? go.names(s.lastStep) : 'Working')} time={beside ? ends && <RunTime {...ends} aged /> : run} opens={s.id} onOpen={() => go.open(s.id)} />
 })
 const FailedRow = memo(function FailedRow({ s, go }: { s: SessionSummary; go: Go }) {
   const time = useMessageAge(s.since, (t) => ageIn(Date.now() - t))

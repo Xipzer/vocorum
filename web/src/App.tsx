@@ -3,7 +3,7 @@ import { copyText } from './clipboard.tsx'
 import { developerMode, idItems } from './developer.ts'
 import { MediaExport } from './media-export.tsx'
 import { useHasDraft } from './draft.ts'
-import { inBackground } from './background.ts'
+import { shownState } from './background.ts'
 import { ALL_MARKS, BusyHalo, markBit, ThreadFilter, useThreadFilter } from './ThreadFilter.tsx'
 import { navigationViewer } from './navigation-viewer.ts'
 import { favouriteActions, outputActions, PinMark, usePinnedRows, type Pin } from './favourite-rows.tsx'
@@ -77,7 +77,7 @@ import { PersonHost } from './guests/PersonPage.tsx'
 import { ShareHost } from './guests/ShareWith.tsx'
 import { ConnectHost } from './friends/Connect.tsx'
 import { friendBy, mayConnect, openConnect } from './friends/connect.ts'
-import { stateCount, stateWord } from './state-words.ts'
+import { stateCount, stateWord, type StateWord } from './state-words.ts'
 import { agentTalks, allChats, byChannelOrder, byId, DM_GUILD, dmName, dmUser, grantGuard, isDm, machineNamed, machineOf, nameOfChannel, nameOfUser, nameVersion, onceHeld, placeName, roleById, sameShown, sameThing, snowflakeGt, store, THREAD_TYPES, machineName, sameValues, useDmPreview, useGrant, useLasts, useMachineName, usePresence, usePresences, useSession, useStore, useMarks, directTotal, mentionTotal, userById, writerMachine } from './store.ts'
 import { digitOf, keyOf, writes } from './shortcut-keys.ts'
 import { offTop } from './scroller.ts'
@@ -669,7 +669,7 @@ function UserPanel({ state }: { state: HubState }) {
 }
 
 const NO_MACHINES: never[] = []
-const NO_STATES: Record<string, SessionSummary['state']> = {}
+const NO_STATES: Record<string, StateWord> = {}
 
 // The system light is connectivity: green when this device reaches the hub and every
 // machine is up, amber when a machine is offline, red when the hub can't be reached.
@@ -975,10 +975,10 @@ function usePhoneSwipes(enabled: boolean, listed: boolean, onOpen: () => void, s
 }
 
 // Activity colours the gutter. Unread still brightens the title and both are announced.
-function threadMark(state: SessionSummary['state'] | undefined, unread: boolean, retrying = false, background = false) {
-  const activity = state === 'busy' || state === 'waiting' || state === 'failed' ? state : undefined
-  const description = [activity && (retrying ? 'waiting to retry' : stateWord(activity)), !activity && background && stateWord('background'), unread && 'Unread messages'].filter(Boolean).join(', ')
-  return { 'data-thread-row': '', 'data-thread-activity': activity ?? (background ? 'background' : undefined), 'aria-description': description || undefined }
+function threadMark(shown: StateWord | undefined, unread: boolean, retrying = false) {
+  const activity = shown === 'idle' || shown === 'done' ? undefined : shown
+  const description = [activity && (retrying ? 'waiting to retry' : stateWord(activity)), unread && 'Unread messages'].filter(Boolean).join(', ')
+  return { 'data-thread-row': '', 'data-thread-activity': activity, 'aria-description': description || undefined }
 }
 
 const DraftMark = memo(function DraftMark({ channelId }: { channelId: string }) {
@@ -999,8 +999,8 @@ const ThreadRow = memo(function ThreadRow({ thread, title, current, unread, mute
   // summary's own busy also covers a message still unanswered, which is not an agent at work.
   const state = useRowState(thread.id, session)
   const retrying = waitsToRetry(session)
-  const background = inBackground(session)
-  const mark = threadMark(state, unread, retrying, background)
+  const shown = shownState(session, state)
+  const mark = threadMark(shown, unread, retrying)
   const row = useRef<HTMLButtonElement>(null)
   useRowLight(row, session && state === 'waiting')
   const manage = can(P.MANAGE_THREADS, thread) || thread.owner_id === store.data.state?.me.id
@@ -1030,7 +1030,7 @@ const ThreadRow = memo(function ThreadRow({ thread, title, current, unread, mute
       of: thread.id,
       at,
       title,
-      subtitle: sideBySide([session?.project, session?.machine && machineName(session.machine), mark['data-thread-activity'] === 'background' ? stateWord('background') : state && state !== 'idle' ? (retrying ? 'waiting to retry' : stateWord(state)) : null]),
+      subtitle: sideBySide([session?.project, session?.machine && machineName(session.machine), shown === 'idle' ? null : retrying ? 'waiting to retry' : stateWord(shown)]),
       badge: <><GuildBadge channel={thread} />{mark['data-thread-activity'] && <i className={`st ${mark['data-thread-activity']}`} />}</>,
       // A finger's sheet has what is done most, all of it in reach without a scroll, and the rest under More. Stop is
       // on top while there is something to stop, away from Delete. A finger has no Ctrl or Shift, so Select starts
@@ -1086,10 +1086,9 @@ const firstThenMore = (title: string, first: SheetAction[][], rest: SheetAction[
 const LINK_LABEL: Record<LinkKind, string> = { liaison: 'liaison', friend: 'a friend’s agent', parent: 'started this', spawned: 'started here', mentions: 'mentioned here', mentioned: 'mentions this' }
 const LINKED_ROWS = 4
 const SHORT_KIND: Record<LinkKind, string> = { liaison: 'liaison', friend: 'friend', parent: 'parent', spawned: 'child', mentions: '', mentioned: '' }
-type SessionState = SessionSummary['state'] | undefined
 
 // What a folded list hides that needs you: a session waiting for you comes before one that failed.
-const needsYou = (states: SessionState[]) => (states.includes('waiting') ? 'waiting' : states.includes('failed') ? 'failed' : undefined)
+const needsYou = (states: Array<StateWord | undefined>) => (states.includes('waiting') ? 'waiting' : states.includes('failed') ? 'failed' : undefined)
 
 // A mouse pointer resting on a trigger opens a popout beside it, and leaving both closes it.
 // A finger has no peek: its tap is the click.
@@ -1134,7 +1133,7 @@ function LinkedRows({ threadId, title, unread, onOpen, mask }: { mask:number; th
   // The hub counts a thread's links before they are fetched: the count is there with the thread.
   const known = useStore((d) => d.links[threadId] ?? 0)
   const threads = useStore((d) => d.state?.threads)
-  const states = useStore((d) => Object.fromEntries((d.linked[threadId] ?? []).map((l) => [l.id, d.sessions[l.id]?.state])), sameValues)
+  const states = useStore((d) => Object.fromEntries((d.linked[threadId] ?? []).map((l) => [l.id, shownState(d.sessions[l.id])])), sameValues)
   const [unfolded, setUnfolded] = useState(false)
   // The rows stay drawn while the list folds away over them.
   const [leaving, setLeaving] = useState(false)
@@ -1209,7 +1208,7 @@ function LinkedRows({ threadId, title, unread, onOpen, mask }: { mask:number; th
           <div className="linked" aria-label="Linked sessions">
             {shown.map((link) => {
               const thread = threads?.find((t) => t.id === link.id)
-              return <LinkedRow key={link.id} link={link} name={thread ? title(thread) : link.name ?? 'A thread not on this hub'} unread={Boolean(thread && unread(thread))} summary={states[link.id]} onOpen={onOpen} />
+              return <LinkedRow key={link.id} link={link} name={thread ? title(thread) : link.name ?? 'A thread not on this hub'} unread={Boolean(thread && unread(thread))} onOpen={onOpen} />
             })}
             {rest.length > 0 && (
               <button className="channel linked-row more-links" onClick={() => sessionActions.links?.(threadId)}>
@@ -1225,8 +1224,8 @@ function LinkedRows({ threadId, title, unread, onOpen, mask }: { mask:number; th
             <div className="threads-popout-title">Linked sessions</div>
             {shown.map((link) => {
               const thread = threads?.find((t) => t.id === link.id)
-              const state = states[link.id]
-              const quiet = !state || state === 'idle' || state === 'done'
+              const state = states[link.id] ?? 'idle'
+              const quiet = state === 'idle' || state === 'done'
               return (
                 <button key={link.id} data-opens={link.id} className="threads-popout-row" onClick={() => { peek.close(); onOpen(link.id) }} title={[LINK_LABEL[link.kind], !quiet && stateWord(state)].filter(Boolean).join('\n')}>
                   <Icon name={link.kind === 'friend' ? 'linked-friend' : 'link'} size={16} />
@@ -1249,10 +1248,10 @@ function LinkedRows({ threadId, title, unread, onOpen, mask }: { mask:number; th
 }
 
 // One linked session under the open thread, marked as its own row would be (working as the chat says it).
-function LinkedRow({ link, name, unread, summary, onOpen }: { link: { id: string; kind: LinkKind }; name: string; unread: boolean; summary: SessionState; onOpen: (id: string) => void }) {
+function LinkedRow({ link, name, unread, onOpen }: { link: { id: string; kind: LinkKind }; name: string; unread: boolean; onOpen: (id: string) => void }) {
   const session = useSession(link.id)
-  const state = useRowState(link.id, session, summary)
-  const mark = threadMark(state, unread, false, inBackground(session))
+  const state = useRowState(link.id, session)
+  const mark = threadMark(shownState(session, state), unread, waitsToRetry(session))
   const row = useRef<HTMLButtonElement>(null)
   useRowLight(row, session && state === 'waiting')
   return (
@@ -1379,7 +1378,7 @@ const ProjectRow = memo(function ProjectRow({ channel, current, unread, muted, m
   // Only then: a row's state watches its live run, and the hub sends those of so many places only.
   const session = useSession(channel.id)
   const state = useRowState(session ? channel.id : '', session)
-  const { 'data-thread-row': _, ...mark } = threadMark(session && state, unread, waitsToRetry(session), inBackground(session))
+  const { 'data-thread-row': _, ...mark } = threadMark(session && shownState(session, state), unread, waitsToRetry(session))
   const row = useRef<HTMLButtonElement>(null)
   useRowLight(row, session && state === 'waiting')
   return (
@@ -2082,7 +2081,7 @@ function SidebarView({ state, current, coming, open, onOpen: openLatest, ctx, gu
   const pins = usePinnedRows(favourites, scope, !q && !filtering)
   // A session changes with every message of its agent, and each row reads its own. The list is
   // drawn again for a change of state only while a filter sorts by it.
-  const states = useStore((d) => (filtering ? Object.fromEntries(Object.entries(d.sessions).map(([id, s]) => [id, s.state])) : NO_STATES), sameValues)
+  const states = useStore((d) => (filtering ? Object.fromEntries(Object.entries(d.sessions).map(([id, s]) => [id, shownState(s)])) : NO_STATES), sameValues)
   const search = useRef<HTMLInputElement>(null)
   // If a filtered row disappears, typing on the body would continue the
   // open chat's draft. Only recover this list's focus, never a new owner's.

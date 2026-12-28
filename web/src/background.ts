@@ -8,6 +8,7 @@ import { steadyEnds } from '../../src/ends.ts'
 import { whenMissSaid } from './hub-away.ts'
 import { toldSession } from './kept-fleet.ts'
 import { sameMoment } from './run-clock.ts'
+import type { StateWord } from './state-words.ts'
 import { store, useGrant, useStore } from './store.ts'
 
 const EVERY_MS = 3000
@@ -17,8 +18,9 @@ const NONE: BackgroundItem[] = []
 export const backgroundOf = (session: SessionSummary | undefined) => (session?.activity?.source === 'agent' ? session.activity.background ?? 0 : 0)
 /** The agent itself rests, and its work goes on. */
 export const inBackground = (session: SessionSummary | undefined) => backgroundOf(session) > 0 && !session!.activity!.working
-/** A thread's state as its dot shows it. What waits for him, failed or works says more. */
-export const shownState = (session: SessionSummary | undefined) => (!session ? 'idle' : (session.state === 'idle' || session.state === 'done') && inBackground(session) ? 'background' : session.state)
+/** A thread's state as its dot shows it, and the words beside it: every place that shows one takes it from here. What waits
+ *  for him, failed or works says more. `state`: as a row knows it, by more than the summary (working.ts). */
+export const shownState = (session: SessionSummary | undefined, state = session?.state ?? 'idle'): StateWord => ((state === 'idle' || state === 'done') && inBackground(session) ? 'background' : state)
 export const useInBackground = (id: string) => useStore((d) => inBackground(toldSession(d, id)))
 
 // The machine works its times out from the hub's clock anew for each answer, a moment more or less each time: a time told

@@ -74,7 +74,7 @@ import { STYLE } from './Overview.tsx'
 import { elapsedRun } from './run-clock.ts'
 import { useMessageAge, useRunAge } from './message-age.ts'
 import { shownState } from './background.ts'
-import { ALL_MARKS, choices as MARKS, markBit, ThreadFilter, useThreadFilter } from './ThreadFilter.tsx'
+import { ALL_MARKS, markBit, ThreadFilter, useThreadFilter } from './ThreadFilter.tsx'
 import { isPhone, PHONE, useDesktop, useMediaQuery, useTablet, WIDE } from './viewport.ts'
 import { cadence } from './schedule-words.ts'
 import { keyOf, writes } from './shortcut-keys.ts'
@@ -2755,7 +2755,6 @@ function ThreadAnswer({ session, onOpen }: { session: SessionSummary; onOpen: (i
   )
 }
 
-const EDGES = ['busy', 'waiting', 'failed'] as const
 const RANK: Partial<Record<SessionSummary['state'], number>> = { waiting: 0, failed: 1, busy: 2 }
 
 // One thread as a card (on phones a row of one grouped list per section). Its left edge is the status: working, waiting for you, failed, or white
@@ -2765,15 +2764,15 @@ function ThreadCard({ thread, session, unread, starter, from, names, onOpen }: {
   const first = useStarter(root, thread.id, starter, from)
   const newest = useLast(thread.id), count = useMessageCount(thread.id), life = useLifecycle(thread.id)
   const state = session?.state
-  const beside = shownState(session) === 'background'
-  const edge = EDGES.find((e) => e === state) ?? (beside ? 'background' : unread ? 'unread' : undefined)
+  const shown = shownState(session), rests = shown === 'idle' || shown === 'done'
+  const edge = rests ? (unread ? 'unread' : undefined) : shown
   const raw = state === 'waiting' ? askWords(session?.ask) : state === 'failed' ? session?.error : state === 'busy' ? session?.lastStep : undefined
   const bareLine = names(raw || (first ? messageWords(first) : '')).replace(/^(question|error):\s*/i, '')
   const line = state === 'failed' ? (failureLine(session, bareLine) ?? '') : bareLine
   const run = useRunAge(state === 'busy' ? session : undefined, ageIn)
   const at = Number((BigInt(newest ?? thread.id) >> 22n) + 1420070400000n)
   const age = useMessageAge(at, (time) => ageIn(Date.now() - time))
-  const mark = [edge && edge !== 'unread' && edge !== 'background' && (waitsToRetry(session) ? 'Waiting to retry' : MARKS[EDGES.indexOf(edge)]), beside && 'In the background', unread && 'Unread messages'].filter(Boolean).join(', ')
+  const mark = [!rests && (waitsToRetry(session) ? 'Waiting to retry' : STATE_WORDS[shown]), unread && 'Unread messages'].filter(Boolean).join(', ')
   return (
     <TextRow ref={root} says={() => (raw ? justText(line) : first ? wordsOf(first) : null)} className="result thread-row panel-thread" data-thread={thread.id} data-place={thread.id} data-edge={edge} data-unread={unread || undefined}>
       <button className="link-title thread-open" data-opens={thread.id} aria-description={mark || undefined} onClick={() => onOpen(thread.id)}>
@@ -2840,7 +2839,7 @@ export function ThreadsPanel({ channelId, modal, onClose, onOpen, onCreate }: { 
   const unread = (t: Channel) => snowflakeGt(lasts[t.id], seen[t.id])
   const named = (state?.threads ?? []).filter((t) => t.parent_id === channelId && matchesTitle(t, q))
   const threads = named
-    .filter((t) => mask & markBit(sessions[t.id]?.state, unread(t)))
+    .filter((t) => mask & markBit(shownState(sessions[t.id]), unread(t)))
     .sort((a, b) => (BigInt(lasts[b.id] ?? b.id) > BigInt(lasts[a.id] ?? a.id) ? 1 : -1))
   const rank = (t: Channel) => RANK[sessions[t.id]?.state ?? 'idle'] ?? 3
   const open = threads.filter((t) => !t.thread_metadata?.archived).sort((a, b) => rank(a) - rank(b))
