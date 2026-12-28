@@ -1593,11 +1593,11 @@ function DmRail({ current, onGuild }: { current: string | null; onGuild: (id: st
 }
 
 // An edition's own page still lives on the rail, between Direct messages and the servers.
-function GlobalRail({ railPick, onOpen }: { railPick: string | null; onOpen: (id: string) => void }) {
+function GlobalRail({ railPick, onEntry }: { railPick: string | null; onEntry: (id: string) => void }) {
   const owner = useStore((d) => d.state?.hub_owner === true)
   return (
     <>
-      {owner && extensions.map((e) => e.rail && <ExtensionRail key={e.id} useEntry={e.rail.useEntry} active={railPick === e.id} onClick={() => onOpen(`x:${e.id}`)} />)}
+      {owner && extensions.map((e) => e.rail && <ExtensionRail key={e.id} useEntry={e.rail.useEntry} active={railPick === e.id} onClick={() => onEntry(e.id)} />)}
     </>
   )
 }
@@ -2047,7 +2047,7 @@ function Sidebar(props: Omit<SidebarProps, 'marks'>) {
   return <SidebarMemo {...props} marks={useMarks()} />
 }
 
-function SidebarView({ state, current, coming, open, onOpen: openLatest, ctx, guild, onGuild, onThreads, onSwitch, railPick = null }: { state: HubState; /** Another once a row turned unread or read, or a thread came back. */ marks: number; current: string | null; /** Pressed, and shown as soon as its messages are here: its row alone is marked as the open one already. */ coming?: string; open: boolean; onOpen: (id: string) => void; ctx: MarkdownContext; guild: string; onGuild: (id: string) => void; onThreads?: (channelId: string) => void; onSwitch: () => void; railPick?: string | null }) {
+function SidebarView({ state, current, coming, open, onOpen: openLatest, ctx, guild, onGuild, onEntry, onThreads, onSwitch, railPick = null }: { state: HubState; /** Another once a row turned unread or read, or a thread came back. */ marks: number; current: string | null; /** Pressed, and shown as soon as its messages are here: its row alone is marked as the open one already. */ coming?: string; open: boolean; onOpen: (id: string) => void; ctx: MarkdownContext; guild: string; onGuild: (id: string) => void; onEntry: (id: string) => void; onThreads?: (channelId: string) => void; onSwitch: () => void; railPick?: string | null }) {
   const { seen } = store.data, { lasts } = store, marked = coming ?? current
   // A phone and an iPad follow Discord's iOS list where it differs from its desktop one: the name's
   // chevron leads on, Invite stands beside Search, and a category has no "+" and no picture.
@@ -2445,13 +2445,13 @@ function SidebarView({ state, current, coming, open, onOpen: openLatest, ctx, gu
   }
   // The rail stands still while he goes from chat to chat: it is given nothing that is new at each draw.
   const railOpen = current === 'inbox' || railPick ? null : guild
-  const toGuild = useSteady(onGuild), serverPress = useSteady(pressServer), folderPress = useSteady(pressFolder)
+  const toGuild = useSteady(onGuild), toEntry = useSteady(onEntry), serverPress = useSteady(pressServer), folderPress = useSteady(pressFolder)
   const dropMenu = useCallback(() => setSheet(null), []), addServer = useCallback(() => setAdding(true), [])
   const hasDms = Boolean(state.private_channels)
   const aboveServers = useMemo(() => <>
     <HubRail />
     {hasDms && <DmRail current={railOpen} onGuild={toGuild} />}
-    <GlobalRail railPick={railPick} onOpen={onOpen} />
+    <GlobalRail railPick={railPick} onEntry={toEntry} />
   </>, [hasDms, railOpen, railPick])
 
   return (
@@ -3221,11 +3221,13 @@ function Main() {
   const owner = state?.hub_owner === true
   const railFor = (id: string | null) => (owner && id ? extensions.find((e) => e.rail && (id === `x:${e.id}` || (railPick === e.id && e.rail.owns?.(id))))?.id ?? null : null)
   const [railPick, setRailPick] = useState<string | null>(null)
-  // A server picked on a phone shows its list without opening anything, so the open page stays
-  // a rail entry's: picking the server still hands the column back to the server's list.
-  const [railLeft, setRailLeft] = useState<string | null>(null)
-  const railWanted = railLeft !== null && railLeft === current ? null : railFor(current)
+  // What is picked on a phone shows its list without opening anything: while the chat that was open then (`at`) stays the open
+  // one, the column is the picked one's, a rail entry's (`entry`) or a server's (null).
+  const [railHeld, setRailHeld] = useState<{ at: string | null; entry: string | null } | null>(null)
+  const railWanted = railHeld?.at === current ? railHeld.entry : railFor(current)
   if (railWanted !== railPick) setRailPick(railWanted)
+  // Over once another chat is the open one, also when Back brings the first again.
+  useEffect(() => setRailHeld((held) => (held && held.at !== current ? null : held)), [current])
   // Phones: every way the list comes and goes (a row, Back, a link, a notification) pushes or pops.
   const shown = useRef(drawer)
   useLayoutEffect(() => {
@@ -4087,7 +4089,7 @@ function Main() {
     const state = store.data.state!
     setGuildPick(id)
     localStorage.setItem(guildKey, id)
-    setRailLeft(current)
+    setRailHeld({ at: current, entry: null })
     if (isPhone()) return
     const last = JSON.parse(localStorage.getItem(lastKey) ?? '{}')[id] as string | undefined
     const belongs = (c: Channel) => (c.guild_id ?? state.guild.id) === id
@@ -4095,7 +4097,7 @@ function Main() {
     const target = [...state.channels, ...state.threads].find((c) => c.id === last && belongs(c) && available(c)) ?? (id === DM_GUILD ? newest(state.channels.filter(c => isDm(c) && available(c))) : firstChat(state, belongs))
     // The server's own press: also a chat a rail entry owns is the server's now.
     if (target) {
-      setRailLeft(target.id)
+      setRailHeld({ at: target.id, entry: null })
       setCurrent(target.id)
     }
     // No conversations yet: leave the open channel for the direct messages' own page.
@@ -4106,6 +4108,12 @@ function Main() {
     }
   }
   pickGuildRef.current = pickGuild
+  // A rail entry is picked as a server is: on a phone its list comes, and a row of that opens its page.
+  const pickEntry = (id: string) => {
+    if (!isPhone() || !extensions.find((e) => e.id === id)?.rail?.Column) return open(`x:${id}`)
+    ++opening.current
+    setRailHeld({ at: current, entry: id })
+  }
   const open = (id: string) => {
     if (drawer) return whenReady(id, () => openNow(id))
     opening.current++
@@ -4120,7 +4128,7 @@ function Main() {
     // Tapped on the list while it was still sliding in: a chat opened from the list, as any row is.
     if (navTurn(0)) listed.current = true
     setModal(null)
-    setRailLeft(null)
+    setRailHeld(null)
     setCurrent(id)
     setDrawer(false)
   }
@@ -4163,7 +4171,7 @@ function Main() {
       <BulkModelHost />
       <OpenDashboard.Provider value={showDashboard}>
         <Profiler id="sidebar" onRender={rendered}>
-          <Sidebar state={state} current={page ? current : (channel?.id ?? null)} coming={awaited?.turn === opening.current ? awaited.id : undefined} open={drawer} onOpen={open} ctx={ctx} guild={activeGuild} onGuild={pickGuild} onSwitch={() => setSwitcher('switcher')} onThreads={(channelId) => setPanel({ kind: 'threads', channelId, modal: true })} railPick={railPick} />
+          <Sidebar state={state} current={page ? current : (channel?.id ?? null)} coming={awaited?.turn === opening.current ? awaited.id : undefined} open={drawer} onOpen={open} ctx={ctx} guild={activeGuild} onGuild={pickGuild} onEntry={pickEntry} onSwitch={() => setSwitcher('switcher')} onThreads={(channelId) => setPanel({ kind: 'threads', channelId, modal: true })} railPick={railPick} />
         </Profiler>
       </OpenDashboard.Provider>
       {page?.Page ? (
