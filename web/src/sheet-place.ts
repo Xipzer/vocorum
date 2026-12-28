@@ -4,6 +4,7 @@
 // (his profile came back at its top after a turn and back).
 
 import { listen } from './perf.ts'
+import { offTop } from './scroller.ts'
 
 // What is laid out apart from the rows (a head that stays at the top, the close for a screen reader)
 // is not a place in what he reads.
@@ -25,7 +26,7 @@ export function keepPlace(el: HTMLElement): () => void {
   // is no place), not what stays in place over the rows.
   const note = () => {
     held = null
-    if (el.scrollTop <= 0) return
+    if (!offTop(el)) return
     const box = el.getBoundingClientRect()
     for (const x of [0.5, 0.25, 0.75]) {
       const row = document.elementsFromPoint(box.left + box.width * x, box.top + 1).find((at) => at !== el && el.contains(at) && !pinned(at, el))

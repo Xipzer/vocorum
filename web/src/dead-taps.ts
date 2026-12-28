@@ -14,6 +14,7 @@
 // a control that he then hit. Nothing is measured while a finger is down, nor for a tap whose click came.
 import { FIELD } from './own-press.ts'
 import { listen } from './perf.ts'
+import { roomIn } from './scroller.ts'
 
 // Read off each element on the way up: a selector of all this costs a tenth of a millisecond at every touch.
 const TAGS = new Set(['BUTTON', 'A', 'SUMMARY', 'LABEL', 'INPUT', 'TEXTAREA', 'SELECT'])
@@ -50,7 +51,7 @@ type Press = { id: number; mouse: boolean; target: Element; control: Element | n
 const under = (p: Press) => document.elementFromPoint(p.x, p.y)
 const scrolled = new WeakMap<EventTarget, number>()
 const ended = (at: number, room: number) => room <= 0 || at <= 0 || at >= room - 1
-const atEnd = (el: Element) => ended(el.scrollTop, el.scrollHeight - el.clientHeight) && ended(Math.abs(el.scrollLeft), el.scrollWidth - el.clientWidth)
+const atEnd = (el: Element) => ended(el.scrollTop, roomIn(el)) && ended(Math.abs(el.scrollLeft), el.scrollWidth - el.clientWidth)
 /** The lists it stands in that scrolled this short before the finger came down. */
 const listsOf = (p: Press, ms: number) => {
   const lists: Element[] = []

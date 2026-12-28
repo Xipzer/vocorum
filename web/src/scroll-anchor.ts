@@ -19,7 +19,7 @@ import { MOMENT } from './follow.ts'
 import { followTouch, SLOP } from './gesture.ts'
 import { listen } from './perf.ts'
 import { restTop } from './rows-glide.ts'
-import { changedIn, placed, scrollerOf, scrolls, stoodAt } from './scroller.ts'
+import { changedIn, GIVE, placed, scrollerOf, scrolls, stoodAt } from './scroller.ts'
 
 // A scrollTop correction cancels a native smooth scroll, even if it only
 // adjusts for one inserted row. While travelling, remember instead of moving.
@@ -193,7 +193,7 @@ function hold(el: HTMLElement): Holder {
     // those that came not there yet, and fits its place to that: a row that went as another came in had the list slip by it, and
     // that looked like his own scroll. With ample room at the foot nothing is fitted, and what moved since is somebody's scroll.
     // (Never more than its view: a box is at least as tall as its padding.)
-    const ample = !moving && at > 0 && below < high ? Math.max(0, high - head - own - room) : 0
+    const ample = !moving && at > GIVE && below < high ? Math.max(0, high - head - own - room) : 0
     if (ample) el.style.paddingBottom = `${own + room + ample}px`
     const now = el.scrollTop, tall = el.clientHeight
     // How long the list is without that room. (A row on its way up, drawn past the end, is drawn within it.)
@@ -204,7 +204,7 @@ function hold(el: HTMLElement): Holder {
     stoodAt.set(el, fitted && !moving ? at : now)
     let to = now
     if (moving || now === at || fitted) {
-      const marks = pressed?.row.isConnected ? [pressed] : at > 0 || all ? anchors.filter((a) => a.row.isConnected) : []
+      const marks = pressed?.row.isConnected ? [pressed] : at > GIVE || all ? anchors.filter((a) => a.row.isConnected) : []
       const shift = () => marks.map((a) => restTop(a.row) - view - a.top).sort((a, b) => a - b)[(marks.length - 1) >> 1]!
       if (moving) {
         // Once more where a margin of its own took some of it.

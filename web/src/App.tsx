@@ -80,6 +80,7 @@ import { friendBy, mayConnect, openConnect } from './friends/connect.ts'
 import { stateCount, stateWord } from './state-words.ts'
 import { agentTalks, allChats, byChannelOrder, byId, DM_GUILD, dmName, dmUser, grantGuard, isDm, machineNamed, machineOf, nameOfChannel, nameOfUser, nameVersion, onceHeld, placeName, roleById, sameShown, sameThing, snowflakeGt, store, THREAD_TYPES, machineName, sameValues, useDmPreview, useGrant, useLasts, useMachineName, usePresence, usePresences, useSession, useStore, useMarks, directTotal, mentionTotal, userById, writerMachine } from './store.ts'
 import { digitOf, keyOf, writes } from './shortcut-keys.ts'
+import { offTop } from './scroller.ts'
 import { alertActions, bellSheet, effective, serverMuteAction, threadActions, useFocusReporting, useAlertsOver, useNotificationClicks } from './notify.ts'
 import { appCan, appPlatform, native, shareOrigin, signInApp } from './native.ts'
 import { setPlace, useAlertsTarget, type PlaceMark } from './TitleBar.tsx'
@@ -1942,7 +1943,7 @@ function useListSearch(scope: string) {
     if (!list || q) return
     places.current.set(key, list.scrollTop)
     const rows = new Map<string, number>()
-    if (list.scrollTop > 0) {
+    if (offTop(list)) {
       const view = list.getBoundingClientRect()
       for (const row of list.querySelectorAll<HTMLElement>('[data-nav]')) {
         const box = row.getBoundingClientRect()

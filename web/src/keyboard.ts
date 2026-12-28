@@ -11,6 +11,7 @@ import { listen, setOff } from './perf.ts'
 import { asSeen, byTheClock, reducedMotion, sheetMotion } from './motion.ts'
 import { isEnd, moveList, movesAgain, outOfView, readingList, roomTraded, staysLifted } from './follow.ts'
 import { fits } from './window-fits.ts'
+import { roomIn } from './scroller.ts'
 
 const THRESHOLD = 120
 const WINDOW_MS = 900
@@ -421,7 +422,7 @@ export function installKeyboardOverlay() {
     const his = list && readingList(list)
     if (his && !was) {
       place(chat, to, to)
-      return [Math.max(0, top - (list.scrollHeight - list.clientHeight)), 0]
+      return [Math.max(0, top - roomIn(list)), 0]
     }
     place(chat, to, spacer)
     const at = end && !his ? list.scrollHeight : top + was - (from - spacer)

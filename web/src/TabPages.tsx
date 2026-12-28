@@ -7,6 +7,7 @@ import { followSwipe, scrollsAcross } from './gesture.ts'
 import { motionAt, reducedMotion } from './motion.ts'
 import { PanelTabs } from './Panels.tsx'
 import { listen } from './perf.ts'
+import { offTop, roomIn } from './scroller.ts'
 
 export function TabPages<T extends string>({ tabs, value, onChange, label, page }: { tabs: Array<{ id: T; label: ReactNode }>; value: T; onChange: (id: T) => void; label: string; page: (id: T) => ReactNode }) {
   const box = useRef<HTMLDivElement>(null)
@@ -56,7 +57,7 @@ export function TabPages<T extends string>({ tabs, value, onChange, label, page 
           width = el.clientWidth || 1
           heights = [el.offsetHeight, track.querySelector<HTMLElement>('.beside')!.offsetHeight]
           // A card that is scrolled gets no shorter than keeps it there.
-          room = card.scrollTop > 0 ? card.scrollHeight - card.clientHeight - card.scrollTop : Infinity
+          room = offTop(card) ? roomIn(card) - card.scrollTop : Infinity
           const [on, next] = [i, i - way].map((n) => strip.querySelectorAll<HTMLElement>('[role=tab]')[n]!)
           line = [on!.offsetLeft, on!.offsetWidth, next!.offsetLeft, next!.offsetWidth]
           strip.dataset['held'] = ''

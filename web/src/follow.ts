@@ -9,12 +9,13 @@ import { unfolding } from './unfold.ts'
 import { travelOver } from './scroll-anchor.ts'
 import { glide, TAP_GLIDE, type Glide } from './text.ts'
 import { fits } from './window-fits.ts'
+import { offTop, roomIn } from './scroller.ts'
 
 // `waits`: a glide to the end that starts in the render that draws the newest messages (arrive).
 export type Follow = 'end' | 'free' | { glide: 'end' | 'place'; waits?: true }
 
 // How far the list is from its end, and how close counts as being there.
-const bottom = (el: HTMLElement) => Math.max(0, el.scrollHeight - el.clientHeight)
+const bottom = roomIn
 export const fromEnd = (el: HTMLElement) => bottom(el) - el.scrollTop
 const END_MARGIN = 3
 // A wheel, a key or a finger let go of moves the list for a moment after its event (a wheel's
@@ -317,7 +318,7 @@ export class Following {
     if (e.touches.length !== 1 || Math.hypot(f.dx, f.dy) > SLOP) this.pressed = undefined
     if (Math.abs(f.dy) <= SLOP || !this.upright()) return undefined
     // Up the screen shows newer messages, of which there are none at the end; down shows older, none at the top.
-    if (f.dy < 0 ? fromEnd(el) >= 1 : el.scrollTop > 0) return undefined
+    if (f.dy < 0 ? fromEnd(el) >= 1 : offTop(el)) return undefined
     f.done = true
     return f.moved
   }
@@ -428,7 +429,7 @@ export class Following {
   // before it has come to rest, and the page waited, for as long as he went on, with the V over nothing. The glide has
   // nowhere to go: it is ended here, so that it does not write its own offset over the page's place.
   private ranOut(el: HTMLElement) {
-    if (!SYSTEM_GLIDE || this.held || this.finger || this.wheel || el.scrollTop > 0 || !this.fling) return false
+    if (!SYSTEM_GLIDE || this.held || this.finger || this.wheel || offTop(el) || !this.fling) return false
     this.still(el)
     return this.cut = true
   }

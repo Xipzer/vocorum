@@ -1,0 +1,10 @@
+/* An iPhone's and an iPad's lists, pages and panels give a little under the finger and spring back, also when all of it fits.
+   WebKit lets only a box move that has something to scroll: each has an unseen part one pixel taller than its box (GIVE in
+   scroller.ts, which counts it as nothing to scroll). A menu, a sheet of choices and a dialog move as a whole instead, and a box
+   inside a message leaves the finger to the chat. tests/gives.browser.test.ts walks every page for one that is missing. */
+:where(:root[data-gives]) :is(.messages, .channel-list, .rail, .panel-body, .sheet.whole, .sheet-scroll, .settings-side, .settings-main, .settings-phone-list, .settings-layer.phone .settings-content, .forum-posts, .forward-list, .look-body, .pdf-pages, .wsl-scroll, .wsm-scroll, .db-log-body, .tm-body, .emoji-scroll, .dock-messages, .dock-step, .voice-stage, .login) {
+  &:where(:not(.sheet, .login, .sheet-scroll, .emoji-scroll)) { position: relative; }
+  &::before { content: ''; position: absolute; top: 0; left: 0; width: 1px; height: calc(100% + 1px); pointer-events: none; }
+}
+/* These lie whole in the sheet they stand in, which scrolls them. */
+:where(:root[data-gives]) .panel-sheet .panel-body::before { content: none; }

@@ -1,7 +1,15 @@
 // What scrolls a list, for all who hold its rows in place, glide them or bring one back to where it was.
 
+/** On an iPhone and an iPad every list gives a little under the finger, also one that fits (69-gives.css): it is this much
+ *  taller than its box then. That is nothing to scroll, and a list that has come to rest on it stands at its top. */
+export const GIVE = 1
+/** How far the list goes, without what it only gives. */
+export const roomIn = (el: Element) => { const room = el.scrollHeight - el.clientHeight; return room > GIVE ? room : 0 }
+/** It has been scrolled off its top. */
+export const offTop = (el: Element) => el.scrollTop > GIVE
+
 /** It is long enough to scroll. (A box that lets its rows hang out is as tall as they are, and never is.) */
-export const scrolls = (el: Element) => el.isConnected && el.scrollHeight > el.clientHeight
+export const scrolls = (el: Element) => el.isConnected && roomIn(el) > 0
 
 /** What scrolls a list: itself, or a box around it (a phone's drawer scrolls its panel whole, a chat's own page all its parts).
  *  While nothing is long enough to scroll, the nearest that would. */

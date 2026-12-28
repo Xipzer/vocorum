@@ -82,6 +82,7 @@ import { useInboxAlerts } from './inbox-alerts.ts'
 import { dropUnsavedName, editUnsavedName, nameHeader, nameOffered, offeredName, renamer, renameThread, saveName, unsavedName } from './RenameThread.tsx'
 import { customName, customTag, E, Emoji, emojify, serverEmoji } from './emoji.tsx'
 import { clock, dayLine, fullStamp, headDay, headTime, lineOf, lineText, messageWords, nearDay, pageStep, plain, relative, summary, together, topicText, wallHue, motion } from './text.ts'
+import { roomIn } from './scroller.ts'
 import { footGrows } from './foot-grows.ts'
 import { ReadWatch } from './read-moved.ts'
 import { RowsGo } from './rows-go.ts'
@@ -3308,7 +3309,7 @@ export function Chat({
   // Where the last rows stand on the screen with the list at its end, and whether their page was whole: how far what comes
   // under them moves them up. The last may be the outline of what comes, and go as it does.
   const lastRows = useRef<{ whole: boolean; width: number; height: number; rows: Array<{ row: HTMLElement; y: number }> }>({ whole: false, width: 0, height: 0, rows: [] })
-  const standsAt = (el: HTMLElement, row: HTMLElement) => row.offsetTop - Math.max(0, el.scrollHeight - el.clientHeight)
+  const standsAt = (el: HTMLElement, row: HTMLElement) => row.offsetTop - roomIn(el)
   const noteLast = (el: HTMLElement, whole = lastRows.current.whole) => {
     const rows: Array<{ row: HTMLElement; y: number }> = []
     let row = follow.state === 'end' ? content.current?.lastElementChild : null

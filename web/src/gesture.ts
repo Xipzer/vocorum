@@ -18,6 +18,7 @@
 import { fingerSpeed } from './finger-speed.ts'
 import { haptic, prepareHaptic } from './haptics.ts'
 import { listen } from './perf.ts'
+import { GIVE } from './scroller.ts'
 
 export type Gesture = 'move' | 'press' | 'layer' | 'select'
 
@@ -434,7 +435,7 @@ export function drawerPull(host: HTMLElement, begin: (target: Element) => {
     // How fast it draws the drawer: a stroke spent on a list in it is no throw.
     const speed = fingerSpeed()
     speed.start(0, t)
-    const rise = Math.max(-caught, lists.length && lists[0]!.el !== host ? 0 : pull.rise ?? 0)
+    const rise = Math.max(-caught, lists.some(({ el, range }) => el !== host && range > GIVE) ? 0 : pull.rise ?? 0)
     // A resized viewport invalidates the captured edge and list ranges. The
     // original node may still receive a late lift after its replacement.
     const width = window.innerWidth, height = window.innerHeight

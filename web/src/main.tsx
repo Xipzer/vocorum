@@ -24,6 +24,7 @@ import { playFromBlobs } from './linux-media.ts'
 import { installAppLock } from './AppLock.tsx'
 import { installHubFresh, linuxApp, native } from './native.ts'
 import { markDesktop, markLane } from './viewport.ts'
+import { SYSTEM_GLIDE } from './follow.ts'
 import { installRegionFocus } from './region-focus.ts'
 import { installSpelling } from './spelling.ts'
 import { rendered } from './perf.ts'
@@ -49,6 +50,8 @@ installHubFresh()
 installAppLock()
 markDesktop()
 markLane()
+// What the system springs by itself (69-gives.css).
+document.documentElement.toggleAttribute('data-gives', SYSTEM_GLIDE)
 installRegionFocus()
 installSpelling()
 installCopy()

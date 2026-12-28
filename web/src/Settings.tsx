@@ -79,6 +79,7 @@ import { listen } from './perf.ts'
 import { away, followSwipe } from './gesture.ts'
 import { goingShield } from './nav-slide.ts'
 import { pullsAway } from './sheet-move.ts'
+import { offTop } from './scroller.ts'
 import { goesFromHere, takenOff } from './taken-off.ts'
 import { W } from './menu-words.ts'
 import { tipsOn } from './tips.tsx'
@@ -331,7 +332,7 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, foot
       })
       if (!seen.length) return
       const end = box.scrollTop + box.clientHeight >= box.scrollHeight - 1
-      setAt(end && box.scrollTop > 0 ? seen.at(-1)! : seen[0]!)
+      setAt(end && offTop(box) ? seen.at(-1)! : seen[0]!)
     }
     const free = () => {
       held.current = false

@@ -27,6 +27,7 @@ import { grantGuard, store, useGrant } from './store.ts'
 import { keepPlace } from './sheet-place.ts'
 import { fits } from './window-fits.ts'
 import { every } from './seconds.ts'
+import { offTop } from './scroller.ts'
 export { sessionActions } from './session-actions.ts'
 
 /** `toggle`: an on/off row, a switch on phones and a checkbox elsewhere. `check`: an on/off row with a checkbox, as Discord's. */
@@ -81,7 +82,7 @@ function useOver(spec: SheetSpec) {
 
 /** Whether `from`, or anything holding it up to `top`, has been scrolled down from its top. */
 const scrolled = (from: Element, top: Element) => {
-  for (let el: Element | null = from; el; el = el === top ? null : el.parentElement) if (el.scrollTop > 0) return true
+  for (let el: Element | null = from; el; el = el === top ? null : el.parentElement) if (offTop(el)) return true
   return false
 }
 
@@ -789,7 +790,7 @@ function SheetCard({ spec, onClose, picker, onLeaving, onAgain, onStep, fills }:
           // A selector scrolls its inner list, not the sheet itself. Keep the finger
           // on that list as it rises so the swipe can continue with its own momentum.
           const from = e.target
-          if (from instanceof Element && from.scrollTop > 0 && (from === e.currentTarget || (picker && from.matches('.choice-options')))) setHalf(false)
+          if (from instanceof Element && offTop(from) && (from === e.currentTarget || (picker && from.matches('.choice-options')))) setHalf(false)
         } : undefined)}
         className={`sheet${atHalf ? ` half${resting?.from ? '' : ' grip'}` : ''}${spec.plain && !isPhone ? ' plain' : ''}${spec.confirm ? ' confirm' : ''}${picker ? ' choice-sheet' : ''}${spec.card ? ` ${spec.cardClass ?? 'profile-sheet'}` : ''}${spec.foot ? ' footed' : ''}`}
         role={picker || spec.card ? 'dialog' : 'menu'} aria-modal={picker || spec.card ? true : undefined} aria-label={spec.title || undefined} tabIndex={picker || spec.card || costs(spec) ? -1 : undefined}
