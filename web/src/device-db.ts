@@ -77,11 +77,14 @@ export const openDb = (name: string, version: number, upgrade: Upgrade) => ask((
   r.onerror = () => reject(r.error)
 }))
 
-/** The database goes, with all that is in it. */
+/** The database goes, with all that is in it. WebKit gives no answer at all while a page it only put aside (its back-forward
+ *  cache) has it open: nobody waits for that longer than a moment, or Log Out never ends. The next start that is not signed
+ *  in takes away what is left. */
 export const dropDb = (name: string) => ask((db) => new Promise<void>((resolve, reject) => {
   const r = db.deleteDatabase(name)
   r.onsuccess = r.onblocked = () => resolve()
   r.onerror = () => reject(r.error)
+  setTimeout(resolve, 2_000)
 })).catch(() => {})
 
 // Counts his ways out of the app and back into it.

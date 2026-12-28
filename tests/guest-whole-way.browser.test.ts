@@ -76,6 +76,7 @@ for (const [size, his, name] of [['desktop', 'phone', 'Toni'], ['phone', 'deskto
   await page.getByRole('button', { name: `View as ${name}` }).waitFor()
   await pic(p, 'his-page')
   // What he sees, and back.
+  const steps = await p.evaluate(() => history.length)
   await press(page.getByRole('button', { name: `View as ${name}` }))
   await p.locator('.view-bar').getByText(`What ${name} sees`).waitFor()
   // In the thread he came from, also on a phone, whose way back is his list.
@@ -85,6 +86,8 @@ for (const [size, his, name] of [['desktop', 'phone', 'Toni'], ['phone', 'deskto
   expect(await p.locator('body').innerText()).not.toContain('website')
   await press(p.locator('.view-bar').getByRole('button', { name: 'Done' }))
   await p.waitForURL((u) => u.pathname === '/')
+  // No page of his stays behind it: WebKit keeps one whole, with his store open, and Log Out then waited for that without an end.
+  expect(await p.evaluate(() => history.length)).toBe(steps)
   // Stopped, and taken back.
   await press(p.getByRole('button', { name: `${name} reads this` }).filter({ visible: true }).first())
   await press(p.getByRole('menuitem').filter({ hasNotText: 'Stop' }).first())

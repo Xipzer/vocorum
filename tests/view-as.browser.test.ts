@@ -161,6 +161,19 @@ check('in the app: never its own live line, which has his rights; the page asks 
   await p.context().close()
 }, 120_000)
 
+check('Log Out ends also when the device never says that what it kept is gone', async () => {
+  const p = await f.page('desktop')
+  await p.context().addInitScript(() => { IDBFactory.prototype.deleteDatabase = () => new EventTarget() as IDBOpenDBRequest })
+  await f.go(p, `#/c/${f.demo.thread.id}`)
+  await p.route('**/client/auth/logout', (r) => r.fulfill({ json: { ok: true } }))
+  await p.locator('.user-panel-me').click()
+  await p.getByText('Log Out', { exact: true }).click()
+  const again = p.waitForEvent('load', { timeout: 15_000 })
+  await p.locator('.log-out button', { hasText: 'Log Out' }).click()
+  await again
+  await p.context().close()
+}, 60_000)
+
 check('Done brings him back to where he was, as himself', async () => {
   const { p, asked } = await look('desktop')
   await bar(p).getByText('What Sam sees').waitFor()
