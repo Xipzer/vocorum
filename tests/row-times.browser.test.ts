@@ -96,8 +96,11 @@ for (const [name, size] of [['a phone', { width: 390, height: 844 }], ['an iPad'
       const asked = await times(panel.locator('.asked-row'), '.asked-words', '.today-time')
       expect(asked.filter((row) => !LONG.startsWith(row.header))).toEqual([beside('Send the prices to Sam')])
       expect(await panel.locator('.asked-row', { hasText: LONG }).evaluate((row) => {
-        const [words, time] = ['.asked-words', '.today-time'].map((of) => row.querySelector(of)!.getBoundingClientRect())
-        return [words!.height > 30, time!.bottom < words!.top + 22, time!.left >= words!.right]
+        // The words, not their box: that has room for marks over the letters.
+        const words = row.querySelector('.asked-words')!, time = row.querySelector('.today-time')!.getBoundingClientRect(), run = document.createRange()
+        run.selectNodeContents(words)
+        const lines = [...run.getClientRects()], mid = (time.top + time.bottom) / 2
+        return [lines.at(-1)!.top >= lines[0]!.bottom - 1, mid > lines[0]!.top && mid < lines[0]!.bottom, time.left >= words.getBoundingClientRect().right]
       }), 'two lines: the time is on the first, after them').toEqual([true, true, true])
       await tab(/^Running/)
       expect(await times(panel.locator('.run-row'), '.ov-title', '.ov-age')).toEqual([beside('Fix the flaky gateway test')])

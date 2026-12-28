@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { behaviour, engine, startFold, type Fold } from './fold-kit.ts'
+import { TAPS_APART } from './helpers.ts'
 
 let f: Fold
 beforeAll(async () => { if (behaviour) f = await startFold() }, 60_000)
@@ -24,7 +25,8 @@ test.skipIf(!behaviour)('an outside tap on a tablet popover dismisses it without
     await inbox.waitFor({ state: 'detached' })
     expect(await search.getAttribute('data-hit')).toBeNull()
     expect(await p.locator('.search-panel').count()).toBe(0)
-    // Only the first press is consumed. The same point is live again.
+    // Only the first press is consumed. The same point is live again, once it can be no second tap of the same press.
+    await p.waitForTimeout(TAPS_APART)
     await search.tap()
     await p.locator('.search-panel').waitFor()
   } finally { await p.context().close() }

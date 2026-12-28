@@ -80,7 +80,10 @@ for (const [name, open] of lists)
       expect(found.filter((t) => t.after > 12)).toEqual([])
       if (name === 'Threads') expect(await rows.evaluateAll((all) => all.map((row) => {
         const box = (at: string) => row.querySelector(at)?.getBoundingClientRect()
-        const title = box('.link-title b')!, when = box('.result-where')!, line = box('.ov-line')
+        const title = box('.link-title b')!, when = box('.result-where')!, words = row.querySelector('.ov-line'), run = document.createRange()
+        // Its words, not its box: that has room for marks over the letters.
+        if (words) run.selectNodeContents(words)
+        const line = words && run.getBoundingClientRect()
         return { under: Math.round(when.top - title.bottom) <= 4 && when.top >= title.bottom - 1, left: Math.round(when.left - title.left), text: line ? line.top >= when.bottom - 1 : null }
       }))).toEqual(expect.arrayContaining([{ under: true, left: 0, text: null }, { under: true, left: 0, text: true }]))
     } finally { await p.context().close() }
