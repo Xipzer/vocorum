@@ -262,6 +262,24 @@ test('a day has 20 jobs on Normal and 100 on Trusted, and questions count apart'
   } finally { all.clear(); for (const [id, j] of had) all.set(id, j) }
 })
 
+test('what a job changed can be taken and put back, however many came after it', { timeout: 60_000 }, async () => {
+  await fresh('normal')
+  const j = await ask(), all = jobs(sam)['jobs'], more = () => { for (let i = 0; i < 30; i++) all.set(`more-${i}`, { ...all.get(j.id)!, id: `more-${i}`, state: 'refused', asked: Date.now() + i }) }
+  const its = async () => (await work()).jobs.find((x: Job) => x.id === j.id)
+  try {
+    await waitFor(async () => (await its())?.state === 'asked'); await hand(`jobs/${j.id}/yes`)
+    await waitFor(async () => (await jobs(robin).look(robin.friend(), j.id)).state === 'open')
+    await run(j, 'echo two > src/cart.ts'); await jobs(robin).finish(robin.friend(), j.id)
+    await waitFor(async () => (await its())?.state === 'ended')
+    more()
+    expect(await its()).toMatchObject({ taken: null })
+    await hand(`jobs/${j.id}/take`, 'POST', { files: ['src/cart.ts'], all: true })
+    expect(await its()).toMatchObject({ back: true })
+    await hand(`jobs/${j.id}/back`)
+    expect(await its()).toBeUndefined()
+  } finally { for (let i = 0; i < 30; i++) all.delete(`more-${i}`) }
+})
+
 test('the agent hears that it ended before a large folder is looked through', { timeout: 60_000 }, async () => {
   await fresh('normal')
   const j = await ask(), { rooms } = jobs(sam), was = rooms.ask.bind(rooms), wait = LIMITS.wait

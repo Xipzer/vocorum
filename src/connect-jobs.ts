@@ -154,9 +154,11 @@ export class FriendJobs {
       if (j.side === 'asks' && !past(j.state) && f && this.on && this.friends.reached(f)) await this.look(f, j.id).catch(() => {})
     }
   }
+  /** Over, but what it changed may still be taken, or put back. */
+  private kept(j: Job) { return j.side === 'gives' && j.state === 'ended' && (!j.taken || j.back) && (j.ended ?? 0) > Date.now() - LIMITS.keep }
   /** What nobody waits for any more goes, on each computer when it is there. */
   private sweep(machine: string) {
-    const known = [...this.jobs.values()].filter((j) => j.side === 'gives' && (this.going.has(j.id) || (j.state === 'ended' && (!j.taken || j.back) && (j.ended ?? 0) > Date.now() - LIMITS.keep))).map((j) => j.id)
+    const known = [...this.jobs.values()].filter((j) => j.side === 'gives' && (this.going.has(j.id) || this.kept(j))).map((j) => j.id)
     void this.rooms.ask(machine, 'sweep', { known }).catch(() => {})
   }
   async stop() {
@@ -561,7 +563,8 @@ export class FriendJobs {
       work: {
         // `answers`: an agent of his can look for an answer itself.
         level: this.level(f), answers: this.helper.where('') !== null, folders: this.sharesOf(f).map(({ id, name, folder, machine, show, chat }) => (chat ? { id, name, chat } : { id, name, folder, machine: machine || null, show })),
-        jobs: this.jobsOf(f).slice(0, 20).map(({ friend: _f, share: _s, key: _k, told: _t, place: _p, ...j }) => ({ ...j, ends: past(j.state) || j.state === 'draft' ? null : j.state === 'open' ? (j.opened ?? 0) + (j.question ? HELP.ms : LIMITS.whole) : j.asked + (j.question ? LIMITS.question : LIMITS.asked) })),
+        // The newest, and each whose card still has something to press, however many came after it.
+        jobs: this.jobsOf(f).filter((j, i) => i < 20 || !past(j.state) || this.kept(j)).map(({ friend: _f, share: _s, key: _k, told: _t, place: _p, ...j }) => ({ ...j, ends: past(j.state) || j.state === 'draft' ? null : j.state === 'open' ? (j.opened ?? 0) + (j.question ? HELP.ms : LIMITS.whole) : j.asked + (j.question ? LIMITS.question : LIMITS.asked) })),
       },
     }
   }
