@@ -109,11 +109,11 @@ export function playFromBlobs() {
     // Of several forms each says for itself that it failed.
     const player = e.target instanceof HTMLSourceElement ? e.target.parentElement : e.target
     if (!(player instanceof HTMLMediaElement)) return
-    const file = own(player)
+    // Asked first: a player that is told its file stops.
+    const playing = !player.paused, file = own(player)
     if (!file) return
     if (refused.get(player) === file.src) return void refused.delete(player)
     e.stopImmediatePropagation()
-    const playing = !player.paused
     void give(player, file).then((ok) => {
       if (!ok) player.dispatchEvent(new Event('error'))
       else if (playing) void play.call(player).catch(() => {})

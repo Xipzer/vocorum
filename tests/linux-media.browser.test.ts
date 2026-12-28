@@ -102,6 +102,19 @@ check('one that names several forms of its film gets the first that plays here, 
   await p.close()
 })
 
+// The button of its own controls does not go by the page's play().
+check('one that names forms of its film and is started by its own controls goes on by itself', async () => {
+  const { p } = await open('?bare')
+  await p.addInitScript(() => { (window as unknown as { press: () => Promise<void> }).press = HTMLMediaElement.prototype.play })
+  await p.goto(origin)
+  await p.evaluate(() => {
+    document.body.insertAdjacentHTML('beforeend', '<audio preload="none"><source src="/help/1/film.none" type="video/none"><source src="/help/1/film.wav" type="audio/wav"></audio>')
+    void (window as unknown as { press: () => Promise<void> }).press.call(document.querySelector('audio')!).catch(() => {})
+  })
+  await expect.poll(() => p.evaluate(() => { const a = document.querySelector('audio')!; return { length: a.duration || 0, playing: !a.paused && a.currentTime > 0 } })).toEqual({ length: 3, playing: true })
+  await p.close()
+})
+
 // WebKitGTK's player loses its place in a file it was told to load whole (linux-media.ts says why).
 check('a file is opened for its length first, whatever its player asks for, and is played after that', async () => {
   const { p } = await open('?bare')
