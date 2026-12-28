@@ -46,6 +46,32 @@ If it has a Kimaki on Discord, the terminal there asks whether to bring it to Vo
 It works in the servers Vocorum has already. Is your Kimaki only on another computer than the hub? Bring
 the history in on the hub first, with [the steps below](#2-bring-your-history-over).
 
+## You never used Kimaki
+
+You bring a server over with a bot of your own. It only reads, it posts nothing, and Vocorum tells you each
+step. It takes a few minutes, on any of your devices.
+
+1. Press **Move from Discord** on the first page, or at **Settings, Setup and health**.
+2. Press **Open Discord**. Give the bot a name and press **Create**. Open **Bot**, press **Reset Token**, then
+   **Copy**.
+3. Paste the token into Vocorum, then press **Choose your server** and pick it.
+4. Your server shows by itself. Press **Bring it over**.
+
+Good to know:
+
+- **You may close the app.** The history goes on coming, and the first page says how far it is.
+- **Only somebody who may manage a Discord server can add a bot to it.** Otherwise, send its owner the link
+  the window has for you.
+- **What the bot may not see stays on Discord.** The window names those channels before you begin.
+  Private threads stay there too, unless you add the bot to them; it is not told of the others, so the window cannot name them.
+- **Two switches of the bot are turned on for you,** Message Content and Server Members. Without them Discord hides what
+  others wrote and who they are.
+- **People come along as names.** Invite them, and what they wrote is theirs.
+- The token stays in one file on your computer that only you can read. It is not in your backups.
+  **Done with Discord** at **Setup and health** deletes it. **Bring what is new** fetches later messages.
+
+## With more than one bot, or by hand
+
 The rest of this page is for other bots, and for a hub on another computer than your Kimaki. The
 commands use `vocorum`, which setup adds; from the clone, `node bin/vocorum.js` does the same.
 

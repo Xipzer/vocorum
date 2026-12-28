@@ -26,6 +26,7 @@ import { Group, message, Page } from './SettingsKit.tsx'
 import { ExtrasGroup, offersAlerts } from './Extras.tsx'
 import { FormError } from './ErrorNote.tsx'
 import { Fold } from './Fold.tsx'
+import { useBring } from './FromDiscord.tsx'
 import { MoveRows, useMove } from './MoveFromDiscord.tsx'
 import { NotLoaded } from './NotLoaded.tsx'
 import { TalkSetup } from './TalkSetup.tsx'
@@ -176,7 +177,7 @@ export function SetupHealthPage({ onOpen }: { onOpen: (section: string) => void 
   }, [check, servers, back])
   const [showAll, setShowAll] = useState(false)
   const connect = useConnectComputer()
-  const move = useMove()
+  const theirs = useMove(), bring = useBring(), move = theirs ?? bring
   const checked = useMachineCheck()
   const none = useStore(noAgentYet)
   const here = useStore((d) => (offersAlerts(d) ? d.state?.device.id : null))
@@ -230,7 +231,7 @@ export function SetupHealthPage({ onOpen }: { onOpen: (section: string) => void 
               </div>
               <div className="settings-actions">
                 {r === machine && mends && connect.button}
-                {r.id === 'answers' && r.state !== 'done' && move?.press && <button className="button" onClick={move.press}>Move from Discord</button>}
+                {r.id === 'answers' && r.state !== 'done' && theirs?.press && <button className="button" onClick={theirs.press}>Move from Discord</button>}
                 {r.open && (
                   <button className="button" onClick={() => onOpen(r.open!.section)}>
                     {r.open.label}
@@ -289,7 +290,8 @@ export function SetupHealthPage({ onOpen }: { onOpen: (section: string) => void 
       {/* What stands under the checks comes with them: their number is not known before, and they pushed it down. */}
       {(health || !checking) && <><TalkSetup /><VoiceNotesGroup /></>}
       {connect?.question}
-      {move?.question}
+      {theirs?.question}
+      {!theirs && bring?.sheet}
       {root && <ProjectsRootDialog {...root} onClose={() => (setRoot(null), check(false))} />}
       {/* Closed: read again, so the row says what changed. */}
       {projects && <ProjectDialogs machine={projects.machine} existing={projects.existing} onClose={() => (setProjects(null), check(false))} />}

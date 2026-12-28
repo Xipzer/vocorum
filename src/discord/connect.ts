@@ -29,7 +29,6 @@ import { ableAgent, agentHere, ANSWERS_ALONE, certificate, commandOf, helpOf, ma
 
 const JOB = 'discord-connect'
 const REPO = path.resolve(import.meta.dirname, import.meta.dirname.endsWith('dist') ? '..' : '../..')
-const CLI = path.join(REPO, 'bin/vocorum.js')
 
 // --- what is there
 
@@ -120,7 +119,7 @@ async function joinServers(config: HubConfig, paths: HubPaths, machine: string, 
   }
 }
 
-type Reads = Record<string, { channels: number; threads: number; complete: number; whole?: boolean } | undefined>
+type Reads = Record<string, { channels: number; threads: number; complete: number; whole?: boolean; unreadable?: string[] } | undefined>
 /** How far each server was read, from the import's report. */
 export const readsOf = (paths: HubPaths) => readJson<{ guilds?: Reads }>(path.join(paths.root, 'import', 'report.json'), {}).guilds ?? {}
 
@@ -128,7 +127,7 @@ export const readsOf = (paths: HubPaths) => readJson<{ guilds?: Reads }>(path.jo
 export async function startHistory(paths: HubPaths, dataDir: string, { quick: wanted = false } = {}) {
   const reads = readsOf(paths), quick = wanted && (readSide(paths)?.servers ?? []).every((g) => reads[g.id]?.whole)
   if ((await jobs(paths)).some((job) => job.name === 'import' && job.running)) return
-  await detach(paths, 'import', ['discord', 'import', 'all', '--kimaki', dataDir, ...(quick ? ['--quick'] : [])], { cli: CLI })
+  await detach(paths, 'import', ['discord', 'import', 'all', '--kimaki', dataDir, ...(quick ? ['--quick'] : [])])
 }
 
 /** Neither the other's agents nor the hub are stopped under it. */
@@ -142,5 +141,5 @@ export async function notWhileUpdating(paths: HubPaths) {
 export async function startDiscordJob(paths: HubPaths, argv: string[]) {
   if (going(readSide(paths))) return
   await notWhileUpdating(paths)
-  await detach(paths, JOB, ['discord', ...argv], { cli: CLI, unit: (await serviceManager()) !== null })
+  await detach(paths, JOB, ['discord', ...argv], { unit: (await serviceManager()) !== null })
 }

@@ -177,6 +177,9 @@ export function findSecrets(m: Text): Array<{ kind: string; value: string }> {
   return found.filter((f) => !found.some((o) => o !== f && o.value.length < f.value.length && f.value.includes(o.value)))
 }
 
+/** Vocorum's own program, for the source and for the hub built into one file. */
+export const programFrom = (dir: string) => path.resolve(dir, path.basename(dir) === 'dist' ? '..' : '../..', 'bin/vocorum.js')
+
 // What git, pnpm and an import may need of the shell they were asked in.
 // By name alone: a proxy's address can hold a password, and a command line is for all to read.
 const REACH = ['VOCORUM_DISCORD_API', 'SSH_AUTH_SOCK', 'GIT_SSH_COMMAND', ...['HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY', 'NO_PROXY'].flatMap((name) => [name, name.toLowerCase()])]
@@ -186,7 +189,7 @@ const REACH = ['VOCORUM_DISCORD_API', 'SSH_AUTH_SOCK', 'GIT_SSH_COMMAND', ...['H
 // detached process with its output in a log file.
 // unit: false keeps it a plain detached process. A job that starts the hub's own background
 // process must be one: systemd ends everything a transient unit started when the job exits.
-export async function detach(paths: HubPaths, name: string, argv: string[], { cli = path.resolve(import.meta.dirname, '../../bin/vocorum.js'), unit: ownUnit = true }: { cli?: string; unit?: boolean } = {}): Promise<string> {
+export async function detach(paths: HubPaths, name: string, argv: string[], { cli = programFrom(import.meta.dirname), unit: ownUnit = true }: { cli?: string; unit?: boolean } = {}): Promise<string> {
   if (rehearsal()) throw new HttpError(409, REHEARSAL_REFUSES)
   const { spawn, spawnSync } = await import('node:child_process')
   const log = path.join(paths.root, `${name}.log`)

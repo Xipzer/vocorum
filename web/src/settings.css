@@ -2584,3 +2584,21 @@ select.settings-input {
 .move-server-icon img:not(.emoji) { width: 100%; height: 100%; object-fit: cover; }
 .move-sheet h3 { margin: 0; font-size: 16px; font-weight: 600; }
 .move-theirs { margin: 8px 0 0; color: var(--text-muted); font-size: 14px; }
+.bring-steps { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 20px; }
+.bring-steps li { display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 12px; }
+.bring-steps p { margin: 0; font: 400 15px/28px var(--font); }
+.bring-steps .button + p, .bring-steps .paste-field + p { margin-top: 6px; color: var(--text-muted); font: 400 14px/20px var(--font); }
+.bring-n { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--bg-3); font: 600 14px/1 var(--font); }
+.bring-server { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; align-items: center; gap: 4px 12px; margin-top: 12px; }
+.bring-server > p { grid-column: 2 / -1; margin: 0; color: var(--text-muted); font: 400 14px/20px var(--font); }
+.bring-server > svg { color: var(--ok-text); }
+.bring-words { display: grid; min-width: 0; }
+.bring-words > b { font: 600 16px/20px var(--font); overflow-wrap: anywhere; }
+.bring-words > span:not(.connect-progress) { color: var(--text-muted); font: 400 14px/20px var(--font); }
+.bring-wait { display: grid; justify-items: start; gap: 12px; margin-top: 12px; }
+.bring-sheet .link-button { color: var(--link); }
+.bring-sheet p.bring-bad { color: var(--danger-text); }
+.bring-more { display: flex; flex-wrap: wrap; gap: 8px 24px; margin-inline-start: 52px; }
+.bring-agent { align-self: start; margin-inline-start: 40px; }
+.bring-sheet p { text-wrap: pretty; }
+.bring-sheet a.button { display: inline-flex; align-items: center; gap: 8px; }

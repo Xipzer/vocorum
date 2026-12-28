@@ -387,6 +387,8 @@ const CONFIG_KEYS: Record<string, (value: string) => unknown> = {
 async function discordRest(flags: Record<string, string | true>) {
   const { discordLogin } = await import('./discord/local.ts')
   const { restOf } = await import('./discord/rest.ts')
+  // The bot given in the app (discord/bring.ts).
+  if (flags['bring'] === true) return restOf((await import('./discord/bring.ts')).bringLogin(paths))
   return restOf(await discordLogin({ tokenFile: str(flags['token-file']), kimaki: flags['kimaki'] === true ? true : str(flags['kimaki']), stateDir: paths.root }))
 }
 

@@ -5,7 +5,7 @@ import { rewriteState } from './helpers.ts'
 
 // A hub that cannot connect its own computer from the app (connect-computer.browser.test.ts has one that can), nor move from
 // Discord, which came later.
-const older = (features: string[] | undefined) => (features ?? []).filter(x => x !== 'machine-setup' && x !== 'discord-move')
+const older = (features: string[] | undefined) => (features ?? []).filter(x => x !== 'machine-setup' && x !== 'discord-move' && x !== 'discord-bring')
 
 let f: Awaited<ReturnType<typeof startEmptyFold>>
 let home: string

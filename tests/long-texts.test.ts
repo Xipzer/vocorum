@@ -23,7 +23,7 @@ const LONGER: Array<[why: string, texts: string[]]> = [
   ]],
   ['the words Settings finds a page by, never shown', [
     'web/src/Settings.tsx: add a device current device',
-    'web/src/Settings.tsx: hub setup health status doctor',
+    'web/src/Settings.tsx: hub setup health status not on yet doctor',
     'web/src/Settings.tsx: last backup every night nightly',
     'web/src/Settings.tsx: default themes colour themes same',
     'web/src/Settings.tsx: haptics vibration touch text readability',

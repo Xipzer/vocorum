@@ -12,7 +12,7 @@ export const routes: Record<string, unknown> = {
   '/users/@me': { id: BOT, username: 'helper', global_name: 'Helper', bot: true },
   '/users/@me/guilds': [{ id: G, name: 'Garden Club', icon: null }],
   '/oauth2/applications/@me': { id: BOT, owner: { id: SAM, username: 'sam', global_name: 'Sam' } },
-  '/applications/@me': { flags: 1 << 18 },
+  '/applications/@me': { id: BOT, flags: 1 << 18 },
   [`/guilds/${G}`]: { id: G, name: 'Garden Club', icon: null, owner_id: SAM },
   [`/guilds/${G}/channels`]: [
     { id: GENERAL, type: 0, name: 'general', position: 0, last_message_id: '1500000000000001001' },

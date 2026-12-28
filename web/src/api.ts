@@ -907,6 +907,8 @@ export type LocalAccess = { state: 'open' | 'closing' | 'closed'; here: boolean;
 export type Awake = { can: boolean; on: boolean; sleeps: boolean }
 export type LocalMachine = { /** Its download goes on by itself, and what for it waits. */ waits?: 'net' | 'room'; computer: string; /** Its agent has stopped and starts again at a press, from any of the owner's devices. */ starts?: boolean; /** It ran here before the try that goes on. */ ran?: true; needs: { downloadMb: number; diskMb: number } | null; short?: { freeMb: number; needMb: number } | null; gotMb: number | null; saved?: number | null; ofMb: number; here: boolean; machine: string | null; state: AgentState; byHand: boolean; general: string | null; stage: 'install' | 'setup' | 'start' | 'ready' | 'failed' | null; old?: OldOpencode | null; failed: 'install' | 'setup' | 'start' | null }
 /** Moving from Discord (src/discord/move.ts). */
+/** A server brought from Discord with a bot of the person's own (src/discord/bring.ts). `closed`: channels the bot may not see. */
+export type Bring = { offered: boolean; agent: string | null; stage: 'token' | 'server' | 'ready'; link: string | null; failed: string | null; servers: Array<{ id: string; name: string; icon: string | null; channels: number; people: number | null; written: boolean; closed: string[]; state: 'found' | 'reading' | 'here' | 'stopped'; read?: number; of?: number; left?: number }> }
 export type Move = { here: boolean; computer: string; found: { bot: string; you: string | null; threads: number; keys?: string[]; without?: boolean; servers: Array<{ id: string; name: string; icon: string | null }> } | null; stage: 'look' | 'switch' | 'history' | 'ready' | 'back' | 'failed' | null; failed: string | null; on: boolean; servers: Array<{ id: string; name: string; state: 'step' | 'off' | 'reading' | 'behind' | 'unknown'; read?: number; of?: number; left?: number }> }
 export type SetupHealth = { checked_at: number; servers_checked_at: string | null; rows: SetupHealthRow[] }
 
@@ -1169,6 +1171,10 @@ export const api = {
   approve: (id: string, challengeId: string, response: unknown) => call<{ result: unknown }>(`/client/requests/${id}/approve`, { method: 'POST', json: { challengeId, response } }),
   // Settings, Setup and health: the hub owner's checks in plain words (src/setup-health.ts).
   setupHealth: (fresh = false) => call<SetupHealth>(`/client/setup/health${fresh ? '?fresh=1' : ''}`),
+  bring: () => call<Bring>('/client/setup/bring'),
+  bringToken: (token: string) => call<Bring>('/client/setup/bring', { method: 'POST', json: { token } }),
+  bringDone: () => call<Bring>('/client/setup/bring', { method: 'DELETE' }),
+  bringServer: (server: string) => call<Bring>(`/client/setup/bring/${server}`, { method: 'POST' }),
   move: () => call<Move>('/client/setup/discord'),
   moveFromDiscord: (copy: boolean) => call<Move>('/client/setup/discord', { method: 'POST', json: { copy } }),
   mendMove: () => call<Move>('/client/setup/discord', { method: 'PATCH', json: {} }),

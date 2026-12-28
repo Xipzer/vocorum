@@ -16,6 +16,7 @@ import { endKept } from './follow.ts'
 import { useFleet } from './fleet.ts'
 import { offersProjects, onlineHome } from './home-machine.ts'
 import { ProjectDialogs } from './NewProject.tsx'
+import { useBring } from './FromDiscord.tsx'
 import { useMove } from './MoveFromDiscord.tsx'
 import { native } from './native.ts'
 import { navigationViewer } from './navigation-viewer.ts'
@@ -83,7 +84,7 @@ export function FirstSteps({ connected = false, folds = false, home = null }: { 
   // Its line and its bar change as it goes on: what stands around it goes along.
   const connects = useGrows<HTMLDivElement>(endKept)
   const nameless = useStore((d) => !!d.state && unnamed(d.state) && !userById(d.state.users, d.state.me.id)?.avatar)
-  const move = useMove()
+  const move = useMove(), bring = useBring(DISCORD)
   const openHealth = () => sessionActions.settings?.('health')
   // Nothing answers before this is done, so it is first where the app can do it. Where it cannot, Setup and
   // health only says what is missing: the first machine is an agent's work there.
@@ -100,6 +101,7 @@ export function FirstSteps({ connected = false, folds = false, home = null }: { 
     ...(projects ? [{ icon: 'folder' as const, title: 'New project', short: 'a project', note: 'For lasting work, a channel of its own', run: () => setProject(here) }] : []),
     // The hub reads his server list with a Discord app; without one Setup and health has nothing of Discord.
     ...(!owner ? [] : move ? [{ icon: 'download' as const, title: 'Move from Discord', short: 'Discord', note: move.line, run: move.press ?? openHealth }]
+      : bring ? [{ icon: 'download' as const, title: 'Move from Discord', short: 'Discord', note: bring.line, run: bring.press }]
       : health && state.features?.includes('discord-servers')
       ? [{ icon: 'download' as const, title: 'Move from Discord', short: 'Discord', note: 'Bring your servers over', run: openHealth }]
       : [{ icon: 'download' as const, title: 'Move from Discord', short: 'Discord', note: 'Copy instructions for your AI agent', copies: DISCORD, run: () => copy(DISCORD) }]),
@@ -152,7 +154,7 @@ export function FirstSteps({ connected = false, folds = false, home = null }: { 
           <span className="welcome-icon"><Icon name="more" size={20} /></span>
           <span className="welcome-text">
             <b>{rest.length} more steps</b>
-            <span>{move?.now ? move.line : rest.map((s) => s.short).join(', ').replace(/^./, (c) => c.toUpperCase())}</span>
+            <span>{(move ?? bring)?.now ? (move ?? bring)!.line : rest.map((s) => s.short).join(', ').replace(/^./, (c) => c.toUpperCase())}</span>
           </span>
           <Icon name="chevron" size={16} />
         </button>
@@ -161,6 +163,7 @@ export function FirstSteps({ connected = false, folds = false, home = null }: { 
       {!line && <SkipTips />}
       {home && project === here && <ProjectDialogs machine={home} onClose={() => setProject('')} />}
       {move?.question}
+      {!move && bring?.sheet}
     </div>
   )
 }

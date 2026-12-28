@@ -10,6 +10,8 @@ import { W } from '../web/src/menu-words.ts'
 const SRC = path.resolve(import.meta.dirname, '../web/src')
 /** What Discord has outside its menus, read on its own pages (computer and iPhone). Only our spelling of colour is our own. */
 const DISCORDS = [
+  // Its page for whoever makes a bot.
+  'Reset Token',
   'Add Friends', 'Browse Channels', 'Invite Members', 'Create Invite', 'Direct Message', 'Direct Messages', 'New Message', 'More Options', 'Share Link', 'Forward To', 'See All',
   'Create Your Server', 'Add a Server', 'Server Name', 'Server Icon', 'Server Folder', 'Server Owner', 'Server Guide', 'Folder Name', 'Folder Color',
   'Channel Name', 'Channel Topic', 'Channel Type', 'Channel Settings', 'Private Channel', 'Private Channel (locked)', 'Text Channel', 'Text Channels', 'Voice Channel', 'Forum Channel', 'Announcement Channel',

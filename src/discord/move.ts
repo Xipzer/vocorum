@@ -8,7 +8,9 @@ import { startDiscordJob, notWhileUpdating, readsOf, startHistory, namesFromTerm
 import { discordRuns, lookAtDiscord, startDiscordSide, type Found } from './theirs.ts'
 import { machineName } from '../machine-names.ts'
 import { jobs, openHubDb, readJson } from './local.ts'
+import { iconOf, minutesLeft } from './icons.ts'
 import { kimakiLogin } from './login.ts'
+import { goOnBringing } from './bring.ts'
 import { restOf, snowflakeTime, TEXT_TYPES } from './rest.ts'
 import { discordPeer, going, readSide, type ConnectStage } from './side.ts'
 
@@ -31,23 +33,13 @@ export type Move = {
 
 const KEEP_MS = 60_000
 let looked: { at: number; found: Promise<(Found & { keys: string[]; without: boolean }) | null> } | null = null
-const icons = new Map<string, Promise<string | null>>()
-
-// Fetched here, as nothing of the person's is shown by an address of Discord's before the server is brought over.
-const iconOf = (server: string, icon: string) => {
-  const url = `https://cdn.discordapp.com/icons/${server}/${icon}.png?size=96`
-  const kept = icons.get(url)
-  if (kept) return kept
-  const read = fetch(url, { signal: AbortSignal.timeout(10_000) }).then(async (r) => (r.ok ? `data:image/png;base64,${Buffer.from(await r.arrayBuffer()).toString('base64')}` : null)).catch(() => null)
-  icons.set(url, read)
-  void read.then((got) => got ?? icons.delete(url))
-  return read
-}
-
 function look(paths: HubPaths) {
   if (!looked || Date.now() - looked.at > KEEP_MS) looked = { at: Date.now(), found: lookAtDiscord().then(async (found) => found && !(await togetherByHand(paths, found.dataDir)) ? { ...found, keys: await namesFromTerminal(found.dataDir), without: await withoutCopy(paths) } : null).catch(() => null) }
   return looked.found
 }
+
+/** A Kimaki that talks to Discord is on this computer, moved or not. */
+export const theirsHere = async (paths: HubPaths) => discordPeer(paths) !== null || (await look(paths).then((found) => found !== null, () => true))
 
 // The job says itself how far it is, a second or two after the press.
 let pressed: { at: number; stage: 'look' | 'back' } | null = null
@@ -78,15 +70,6 @@ export async function moveNow(paths: HubPaths, here: boolean): Promise<Move> {
     on,
     servers: on && !working ? await inStep(paths) : [],
   }
-}
-
-const pace = new Map<string, { at: number; read: number }>()
-// Honest only once enough was read to go by.
-function minutesLeft(server: string, read: number, of: number): number | null {
-  const from = pace.get(server), now = Date.now()
-  if (!from || read < from.read) return void pace.set(server, { at: now, read }), null
-  if (read >= of || now - from.at < 20_000 || read - from.read < 10) return null
-  return Math.max(1, Math.ceil(((of - read) * (now - from.at)) / (read - from.read) / 60_000))
 }
 
 type Chat = { id: string; type: number; last_message_id?: string | null }
@@ -190,6 +173,7 @@ export class CatchUp {
   }
 
   async look(now = Date.now()) {
+    await goOnBringing(this.paths).catch((error) => console.warn(`vocorum: a server from Discord did not go on (${(error as Error).message})`))
     const slept = this.seen > 0 && now - this.seen > 3 * LOOK_MS
     this.seen = now
     const dataDir = discordPeer(this.paths)

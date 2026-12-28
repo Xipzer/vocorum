@@ -48,7 +48,7 @@ export async function lookAtDiscord(dataDir = path.join(os.homedir(), '.kimaki')
 }
 
 // A bot of one's own belongs to the account that made it. The shared one is let into a server by who runs that.
-async function ownerOf(rest: DiscordRest, servers: Array<{ id: string; owner_id?: string }>, shared: boolean): Promise<Found['you']> {
+export async function ownerOf(rest: DiscordRest, servers: Array<{ id: string; owner_id?: string }>, shared: boolean): Promise<Found['you']> {
   if (!shared) {
     const app = await rest.maybe<{ owner?: DiscordUser; team?: { owner_user_id?: string; members?: Array<{ user: DiscordUser }> } | null }>('/oauth2/applications/@me')
     const you = app?.team ? app.team.members?.find((m) => m.user.id === app.team!.owner_user_id)?.user : app?.owner

@@ -28,7 +28,7 @@ const count = (n: number, one: string) => `${numberText(n)} ${one}${n === 1 ? ''
 
 const some = (all: string[]) => (all.length > 4 ? `${sideBySide(all.slice(0, 3), ', ')} and ${all.length - 3} more` : sideBySide(all, ', '))
 
-type Row = { id: string; title: string; line: string; icon: IconName; state: 'done' | 'todo' | 'problem'; /** Nothing to see to: among the fine ones. */ quiet?: boolean; actions: ReactNode }
+export type Row = { id: string; title: string; line: string; icon: IconName; state: 'done' | 'todo' | 'problem'; /** Nothing to see to: among the fine ones. */ quiet?: boolean; actions: ReactNode }
 export type Moving = { /** For the first steps. */ line: string; /** Under way, or stopped half-way. */ now: boolean; press: (() => void) | null; rows: Row[]; needs: number; servers: string[]; question: ReactNode }
 
 let heard: { move: Move; viewer: () => boolean } | null = null

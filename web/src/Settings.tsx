@@ -1969,7 +1969,7 @@ const USER_SECTIONS: NavItem[] = [
   { id: 'secrets', label: 'Secrets', icon: 'key', keywords: 'add a secret vault password api key token secret agent environment' },
   { id: 'passes', label: 'Passes', icon: 'linked', keywords: 'copy pass friend agent link share thread end stop' },
   { id: 'backup', label: 'Backup', icon: 'archive', keywords: 'last backup every night nightly copy restore key folder drive usb dropbox icloud onedrive google drive another computer ssh sftp on the hub’s computer its key off' },
-  { id: 'health', label: 'Setup and health', icon: 'check', keywords: 'hub setup health status doctor checks discord import migrate machines tailscale security level certificate service talk speak aloud listen voice nvidia' },
+  { id: 'health', label: 'Setup and health', icon: 'check', keywords: 'hub setup health status not on yet doctor checks discord import migrate machines tailscale security level certificate service talk speak aloud listen voice nvidia' },
 ]
 const APP_SECTIONS: NavItem[] = [
   { id: 'appearance', label: 'Appearance', icon: 'palette', keywords: 'default themes colour themes same as device theme vocorum og light ash dark onyx accent colour color cyan pink activity colours working waiting dots blurple amber chat background dot pattern dots gradient wallpaper dim the picture app icon logo layout column widths linked sessions in the channel list time format clock 12-hour 24-hour am pm' },

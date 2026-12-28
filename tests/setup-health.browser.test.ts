@@ -65,10 +65,10 @@ for (const size of ['desktop', 'phone'] as const)
       const checks = () => content.locator('.settings-health-row').evaluateAll((els) => els.map((el) => el.getAttribute('data-check')))
       // Those that are fine are one line, until he wants them.
       expect(await checks()).toEqual(['discord-import', 'devices', 'service'])
-      const rest = content.getByRole('button', { name: '3 fine', exact: true })
+      const rest = content.getByRole('button', { name: '4 fine', exact: true })
       expect((await rest.boundingBox())!.height).toBeGreaterThanOrEqual(44)
       await rest.click()
-      await expect.poll(checks).toEqual(['discord-import', 'devices', 'service', 'bots', 'security-level', 'hub'])
+      await expect.poll(checks).toEqual(['discord-import', 'devices', 'service', 'discord-bring', 'bots', 'security-level', 'hub'])
       expect(await rest.getAttribute('aria-expanded')).toBe('true')
       await rest.click()
       await expect.poll(checks).toEqual(['discord-import', 'devices', 'service'])
@@ -251,10 +251,10 @@ test.skipIf(!behaviour)('a computer that is no machine can be ignored; ignored r
     await expect.poll(machines).toEqual(['tailnet workshop'])
     // The count no longer holds it: the desk needs nothing from him now.
     await expect.poll(() => content.locator('.settings-note').first().textContent()).toMatch(/^4 things need you\./)
-    await content.getByRole('button', { name: '3 fine, 1 ignored' }).click()
+    await content.getByRole('button', { name: '4 fine, 1 ignored' }).click()
     await content.locator('[data-check="tailnet desk"]').getByRole('button', { name: 'Show again' }).click()
     await expect.poll(machines).toEqual(['tailnet workshop', 'tailnet desk'])
-    await content.getByRole('button', { name: '3 fine', exact: true }).waitFor()
+    await content.getByRole('button', { name: '4 fine', exact: true }).waitFor()
   } finally {
     await p.context().close()
   }
@@ -354,7 +354,7 @@ test.skipIf(!behaviour)('a press cures its line, which stays with its tick; with
     // Looked at again, nothing is left to do.
     await p.locator('.settings-nav-item', { hasText: /^Devices$/ }).click()
     await p.locator('.settings-nav-item', { hasText: /^Setup and health$/ }).click()
-    await content.getByRole('button', { name: '4 fine', exact: true }).waitFor()
+    await content.getByRole('button', { name: '5 fine', exact: true }).waitFor()
     expect(await content.locator('.settings-health-row').count()).toBe(0)
   } finally {
     await p.context().close()
