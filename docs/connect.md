@@ -47,6 +47,20 @@ Whether a message is there already is told by its writer's own number of it. Wha
 - The box keeps 30 days. A backup older than that, put back, leaves out what was said between.
 - A backup put back opens no link again. A friend you disconnected since is connected again, unless their hub has heard of it.
 
+## A call
+
+The telephone of a direct message, as between two people of one Vocorum: it rings on all devices, and leaves one line in each chat.
+
+- **Each side has its own room** (`src/voice.ts`), and in it a guest who stands for the other (`src/connect-calls.ts`). Ringing, alerts,
+  Do Not Disturb and the line in the chat are therefore the ordinary ones, and each hub decides them for its own person.
+- **What is told:** `call` `{ on, mute, deaf, n }`, and with it `ring` or `no` (Decline). At every change and every 5 seconds of a call.
+  A friend whose hub is silent for 20 seconds is out of the room. A friend's hub may begin 10 calls in ten minutes.
+- **The sound** goes as it is, 20 ms Opus packets, over one held stream each way on the same sealed line. Nothing is sent before the other
+  has answered, and none is kept. When 0.7 s are on their way unheard, new sound is dropped, so it is never late for long.
+- **Files make room.** The relay lets about 350 kbit/s through. While somebody speaks, whatever is long goes at 100 kbit/s in all.
+- Both need this version: `hello` says `can: ["call"]`. `call` of a friend in `GET /client/friends` is `yes`, `away` (his computer can't be
+  reached) or `old`; `FRIENDS_CHANGED` tells when it changes. The room (`/client/voice`) answers 409 where it is not `yes`.
+
 ## What a friend is here
 
 A person in no server with no device. No code signs anybody in as him, he stands in no list of people, and only his one chat opens for

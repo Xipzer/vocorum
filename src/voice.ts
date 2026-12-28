@@ -69,7 +69,10 @@ export type Hears = 'yes' | 'soon' | 'not'
 type Connection = {
   ws: WebSocket
   userId: string
+  // Empty: a guest.
   deviceId: string
+  // Of a guest, whether he calls as he comes in.
+  rings?: boolean
   // null: a call in a direct message.
   guildId: string | null
   channelId: string
@@ -90,6 +93,9 @@ type Connection = {
 }
 
 export type VoiceState = { guild_id: string; channel_id: string | null; user_id: string; self_mute: boolean; self_deaf: boolean }
+
+/** A friend in another Vocorum, in the room of his direct message (connect-calls.ts). */
+export type Guest = { state(mute: boolean, deaf: boolean): void; say(opus: Buffer): void; leave(): void }
 
 export class VoiceRooms {
   private wss = new WebSocketServer({ noServer: true, maxPayload: 8 * 1024 })
@@ -273,13 +279,17 @@ export class VoiceRooms {
       } else {
         const direct = this.hub.dms.isMember(userId, channelId)
         if (!channel || !(direct || (channel.guildId && channel.type === VOICE_CHANNEL)) || !(await this.hub.access.can(userId, channelId, 0n))) throw new HttpError(404, 'Unknown voice channel')
-        const closed = this.hub.dms.closedNote(channelId)
+        const closed = this.hub.dms.closedNote(channelId) ?? this.hub.friends.calls.note(channelId)
         if (closed) throw new HttpError(409, closed)
         if (!(await this.hub.access.can(userId, channelId, P.CONNECT))) throw new HttpError(403, 'You cannot join this voice channel')
         canSpeak = await this.hub.access.can(userId, channelId, P.SPEAK)
       }
       const guildId = channel.guildId
-      this.wss.handleUpgrade(req, socket, head, (ws) => this.join({ ws, userId, deviceId: device.id, guildId, channelId, selfMute: false, selfDeaf: false, canSpeak, talk, holds: false, company: performance.now(), encoder: null, toldNoSpeak: false, sentFrames: 0, sentBytes: 0, dropping: null }))
+      this.wss.handleUpgrade(req, socket, head, (ws) => {
+        const c: Connection = { ws, userId, deviceId: device.id, guildId, channelId, selfMute: false, selfDeaf: false, canSpeak, talk, holds: false, company: performance.now(), encoder: null, toldNoSpeak: false, sentFrames: 0, sentBytes: 0, dropping: null }
+        this.join(c)
+        this.listen(c, ws)
+      })
     } catch (error) {
       const status = error instanceof HttpError ? error.status : 500
       socket.end(`HTTP/1.1 ${status} ${status === 401 ? 'Unauthorized' : status === 404 ? 'Not Found' : status === 400 ? 'Bad Request' : status === 409 ? 'Conflict' : 'Forbidden'}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`)
@@ -312,14 +322,30 @@ export class VoiceRooms {
     debug(c, `joined channel ${c.channelId}`)
     void this.publish(c)
     void this.speed.joined(c).catch((error) => console.error('[voice]', error))
-    c.ws.on('error', () => c.ws.terminate())
-    keepPulse(c.ws)
-    c.ws.on('close', () => this.leave(c))
-    c.ws.on('message', (data, isBinary) => {
+  }
+
+  private listen(c: Connection, ws: WebSocket) {
+    ws.on('error', () => ws.terminate())
+    keepPulse(ws)
+    ws.on('close', () => this.leave(c))
+    ws.on('message', (data, isBinary) => {
       if (!isBinary) return this.control(c, String(data))
       const frame = Buffer.isBuffer(data) ? data : Buffer.concat(data as Buffer[])
       this.audio(c, frame)
     })
+  }
+
+  /** Somebody who is here by his own hub: no socket and no device, only his state and his sound. `hears`: what the other one says. */
+  guest(userId: string, channelId: string, { mute, deaf, ring }: { mute: boolean; deaf: boolean; ring: boolean }, hears: (opus: Buffer) => void): Guest {
+    // The one frame that every listener gets: his number first.
+    const ws = { bufferedAmount: 0, send: (data: unknown) => { if (Buffer.isBuffer(data)) hears(data.subarray(1 + data[0]!)) }, close() {}, terminate() {} } as unknown as WebSocket
+    const c: Connection = { ws, userId, deviceId: '', rings: ring, guildId: null, channelId, selfMute: mute, selfDeaf: deaf, canSpeak: true, talk: false, holds: false, company: performance.now(), encoder: null, toldNoSpeak: false, sentFrames: 0, sentBytes: 0, dropping: null }
+    this.join(c)
+    return {
+      state: (m, d) => this.setState(c, m, d),
+      say: (opus) => { if (this.byUser.get(userId) === c && !c.selfMute && opus.length && opus.length <= OPUS_MAX) this.relay(userId, null, channelId, opus, { fromBot: false }) },
+      leave: () => this.leave(c),
+    }
   }
 
   private leave(c: Connection) {
@@ -380,7 +406,10 @@ export class VoiceRooms {
 
   // Where he is now, or with null that he is no longer there.
   private publish(c: Connection, channelId: string | null = c.channelId) {
-    if (!c.guildId) return this.hub.dmCalls.sync(c.channelId)
+    if (!c.guildId) {
+      this.hub.dmCalls.sync(c.channelId, c.rings)
+      return this.hub.friends.calls.changed(c.channelId)
+    }
     void this.hub.twin.setUserVoiceChannel({ userId: c.userId, guildId: c.guildId, channelId, ...(channelId && { selfMute: c.selfMute, selfDeaf: c.selfDeaf }) }).catch((error) => console.error('[voice]', error))
   }
 
@@ -420,8 +449,10 @@ export class VoiceRooms {
       return
     }
     if (message.op !== 'state') return
-    const selfMute = message.self_mute === true
-    const selfDeaf = message.self_deaf === true
+    this.setState(c, message.self_mute === true, message.self_deaf === true)
+  }
+
+  private setState(c: Connection, selfMute: boolean, selfDeaf: boolean) {
     if (selfMute === c.selfMute && selfDeaf === c.selfDeaf) return
     c.selfMute = selfMute
     c.selfDeaf = selfDeaf
@@ -535,6 +566,7 @@ export class VoiceRooms {
       do {
         this.changedAgain = false
         for (const c of [...this.connections]) {
+          if (!c.deviceId) continue
           const device = await this.hub.store.getDevice(c.deviceId)
           if (!device || device.revokedAt) {
             if (this.connections.has(c)) this.disconnectDevice(c.deviceId)

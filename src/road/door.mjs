@@ -4,11 +4,16 @@
 //
 //   another hub ◀─sealed─▶ relay ◀─▶ hub (road.ts) ◀─frames─▶ this ◀─questions─▶ hub (connect.ts)
 //
-// Frames, both ways: four bytes of length, one of kind, then JSON (0), or four bytes of a line's number and its bytes (1).
+// Frames, both ways: four bytes of length, one of kind, then JSON (0), four bytes of a line's number and its bytes (1),
+// or 32 bytes of a friend's key and 20 ms of speech (2).
 // The key comes in with the first frame and is never written out.
 import { pathToFileURL } from 'node:url'
 
 export const FIRST = 1024, ONE = 64 * 1024, ANSWER = 700 * 1024, PATIENCE = 5_000, UNPROVEN = 4, KNOCKS = 60, TOGETHER = 8, MINE = 6, SILENT = 3_000, REACHED = 10_000, LATE = 45_000
+// Of a call. The relay lets about 350 kbit/s through and keeps the rest waiting, and speech would wait behind it: so beside a call
+// whatever is long goes in small parts, 100 kbit/s in all, and may take longer. Speech is dropped, not late, once BEHIND pieces of
+// 20 ms are on their way that the other side has not heard yet; it says so after every TOLD.
+export const PART = 1_250, PART_MS = 100, SLOWER = 3, BEHIND = 35, TOLD = 5, SOUND = 1_275
 const text = (b) => Buffer.from(b).toString('utf8'), bytes = (v) => Buffer.from(JSON.stringify(v))
 const within = (ms, p, why) => { let t; return Promise.race([p, new Promise((_, no) => { t = setTimeout(() => no(new Error(why)), ms) })]).finally(() => clearTimeout(t)) }
 const frame = (kind, body) => { const h = Buffer.alloc(5); h.writeUInt32BE(body.length + 1); h[4] = kind; process.stdout.write(Buffer.concat([h, body])) }
@@ -17,7 +22,7 @@ const tell = (o) => frame(0, bytes(o))
 const fits = (a) => (bytes(a).length > ANSWER ? { ok: false, why: 'too long' } : a)
 
 let begin
-const begun = new Promise((r) => (begin = r)), heard = { say: () => {}, ask: () => {}, drop: () => {} }, sockets = new Map()
+const begun = new Promise((r) => (begin = r)), heard = { say: () => {}, ask: () => {}, drop: () => {}, call: () => {}, sound: () => {} }, sockets = new Map()
 // Told by a clock that never jumps: the one on the wall is put right now and then, on some computers by seconds a minute.
 let buffer = Buffer.alloc(0), came = 0
 // Each in a turn of its own, in order, as in a browser: the road begins to listen for messages only once it has heard that the
@@ -29,6 +34,7 @@ process.stdin.on('data', (chunk) => {
     const end = 4 + buffer.readUInt32BE(0), kind = buffer[4], body = buffer.subarray(5, end)
     buffer = buffer.subarray(end)
     if (kind === 1) { came = performance.now(); on(body.readUInt32BE(0), (line) => line.take(body.subarray(4))); continue }
+    if (kind === 2) { heard.sound(body.toString('hex', 0, 32), Buffer.from(body.subarray(32))); continue }
     const m = JSON.parse(text(body))
     if (m.t === 'begin') begin(m)
     else if (m.t === 'open') on(m.s, (line) => line.opened(m.protocol))
@@ -87,12 +93,24 @@ const hub = (by, q) => new Promise((r) => { asks.set(++n, r); tell({ t: 'ask', n
 // --- lines: by the key of the other side. Whoever dialled, both ask on it; of two that were dialled at once each side asks on
 // the one it knows last, and hears both.
 const lines = new Map(), every = new Set(), coming = new Map()
+// The friends somebody speaks with now.
+const calls = new Set()
+const late = () => (calls.size ? SLOWER * LATE : LATE)
+let free = 0
+async function send(s, b) {
+  for (let at = 0; at < b.length;) {
+    const slow = calls.size > 0 && b.length > PART, end = slow ? at + PART : Math.min(b.length, at + 32 * 1024)
+    if (slow) { const now = performance.now(); free = Math.max(free, now) + PART_MS; await new Promise((r) => setTimeout(r, free - now)) }
+    await s.write(b.subarray(at, end))
+    at = end
+  }
+}
 // A stream that is let go looks whole to the other side: whatever does not come to its end in time is cut.
 const whole = async (s, ms, work) => { try { return await within(ms, work(), 'too slow') } catch (e) { s.cut(); throw e } }
-const ask = async (line, q, max) => { const s = await line.open(); return whole(s, LATE, async () => { await s.write(bytes(q)); s.end(); return JSON.parse(text(await s.all(max))) }) }
+const ask = async (line, q, max) => { const s = await line.open(); return whole(s, late(), async () => { await send(s, bytes(q)); s.end(); return JSON.parse(text(await s.all(max))) }) }
 
 function keep(line) {
-  const at = line.peer, l = { line, out: 0, dead: null, turns: [] }
+  const at = line.peer, l = { line, out: 0, dead: null, turns: [], mouth: null, ear: null }
   lines.set(at, l); every.add(line)
   tell({ t: 'line', with: at, open: true })
   line.closed().then(() => {
@@ -101,25 +119,81 @@ function keep(line) {
     lines.delete(at)
     tell({ t: 'line', with: at, open: false })
   })
-  void serve(line)
+  void serve(l)
   return l
 }
-async function serve(line) {
+async function serve(l) {
+  const { line } = l
   let running = 0
   for (let s; (s = await line.next().catch(() => null)); ) {
     if (running >= TOGETHER) return line.close('too much')
     running++
     const one = s
+    let heardOut = false
     void (async () => {
       // As long as an answer has: beside a file that goes out, a weak line needs it. One that is late or no question ends alone, or a
       // call and a file would end with it. One that is too long is somebody who does as he likes: that ends the line.
-      const q = JSON.parse(text(await whole(one, LATE, () => one.all(ONE))))
+      const begins = await whole(one, late(), () => one.some())
+      // A question is JSON, speech begins with a 0. It is no question and has no end.
+      if (begins?.[0] === 0) { running--; heardOut = true; return listen(l, one, Buffer.from(begins.subarray(1))) }
+      const q = JSON.parse(text(await whole(one, late(), () => rest(one, begins, ONE))))
       // Whether the line stands is answered here: the hub may be busy.
       const a = bytes(q?.op === 'there' ? { ok: true } : await hub(line.peer, q))
-      await whole(one, LATE, async () => { await one.write(a.length > ANSWER ? bytes({ ok: false, why: 'too long' }) : a); one.end() })
-    })().catch((e) => { one.cut(); if (/too long/.test(e.message)) line.close('no') }).finally(() => running--)
+      await whole(one, late(), async () => { await send(one, a.length > ANSWER ? bytes({ ok: false, why: 'too long' }) : a); one.end() })
+    })().catch((e) => { one.cut(); if (/too long/.test(e.message)) line.close('no') }).finally(() => { if (!heardOut) running-- })
   }
 }
+
+// --- speech: each side has one stream of its own on the line, for as long as its person is in the call. A 0, then pieces: two
+// bytes of length and an Opus packet. Back come bytes: how many pieces were heard.
+async function rest(s, begins, max) {
+  const all = begins ? [begins] : []
+  let size = begins?.length ?? 0
+  if (begins) for (let part; (part = await s.some()); ) { all.push(part); if ((size += part.length) > max) throw new Error('too long') }
+  return Buffer.concat(all)
+}
+async function listen(l, s, b) {
+  l.ear?.cut()
+  l.ear = s
+  const to = Buffer.from(l.line.peer, 'hex')
+  try {
+    for (let n = 0; ;) {
+      while (b.length >= 2 && b.length >= 2 + b.readUInt16BE(0)) {
+        const end = 2 + b.readUInt16BE(0)
+        if (end === 2 || end > 2 + SOUND) return
+        frame(2, Buffer.concat([to, b.subarray(2, end)]))
+        b = b.subarray(end)
+        if (++n % TOLD === 0) await s.write(Uint8Array.of(TOLD))
+      }
+      const more = await s.some()
+      if (!more) return
+      b = Buffer.concat([b, more])
+    }
+  } finally { s.cut(); if (l.ear === s) l.ear = null }
+}
+function mouth(l) {
+  let s = null, out = 0, going = false, waits = []
+  const m = {
+    end() { s?.cut(); if (l.mouth === m) l.mouth = null },
+    say(opus) {
+      if (out >= BEHIND) return
+      out++
+      waits.push(opus)
+      if (!going) { going = true; void flush().catch(() => m.end()).finally(() => (going = false)) }
+    },
+  }
+  async function flush() {
+    if (!s) {
+      s = await l.line.open()
+      await s.write(Uint8Array.of(0))
+      void (async () => { for (let told; (told = await s.some()); ) for (const n of told) out = Math.max(0, out - n) })().catch(() => {}).finally(() => m.end())
+    }
+    while (waits.length) await s.write(Buffer.concat(waits.splice(0).flatMap((o) => { const h = Buffer.alloc(2); h.writeUInt16BE(o.length); return [h, o] })))
+  }
+  return m
+}
+heard.call = ({ to, on }) => { if (on) calls.add(to); else { calls.delete(to); lines.get(to)?.mouth?.end() } }
+heard.sound = (to, opus) => { const l = lines.get(to); if (l && calls.has(to)) (l.mouth ??= mouth(l)).say(opus) }
 
 // --- who knocks
 let unproven = 0, knocks = []
@@ -182,7 +256,7 @@ heard.ask = async ({ n, to, first, q }) => {
     // Fewer than are heard over there: asking whether the line stands needs room as well.
     if (l.out >= MINE) await new Promise((go) => l.turns.push(go))
     l.out++
-    try { tell({ t: 'say', n, a: fits(await within(LATE, Promise.race([ask(l.line, q, ANSWER), watch(l)]), 'away')) }) } finally { l.out--; l.turns.shift()?.() }
+    try { tell({ t: 'say', n, a: fits(await within(late(), Promise.race([ask(l.line, q, ANSWER), watch(l)]), 'away')) }) } finally { l.out--; l.turns.shift()?.() }
   } catch (e) {
     tell({ t: 'no', n, why: e.message === 'refused' ? 'refused' : 'away', ...(e.a && { a: e.a }) })
   }

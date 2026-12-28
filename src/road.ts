@@ -21,6 +21,8 @@ export type RoadOptions = {
   heard: (by: string, question: Record<string, unknown>) => Promise<Answer>
   /** A new line to that hub stands, or there is none any more. */
   line?: (to: string, open: boolean) => void
+  /** 20 ms of speech of that hub's person. */
+  sound?: (by: string, opus: Buffer) => void
   state?: (state: RoadState) => void
 }
 export type RoadState = 'starting' | 'online' | 'offline' | 'stormed'
@@ -31,6 +33,8 @@ const MOST_FRAME = 1_100_000, MOST_LINES = 3, DIALS_A_MINUTE = 30, ASKS_A_MINUTE
 const MOST_FRIENDS = 200
 const STORM_MS = 10 * 60_000, STANDS_MS = 60_000, MOST_KEPT = 8_000_000
 const KEY = /^[0-9a-f]{64}$/
+// Of one Opus packet, and how many of one friend in a second: speech has 50.
+const MOST_SOUND = 1_275, SOUNDS = 150
 
 const ended = (child: ChildProcess) => child.exitCode !== null || child.signalCode !== null ? Promise.resolve() : new Promise<void>((r) => { child.once('close', () => r()); endLocked(child) })
 
@@ -48,6 +52,8 @@ export class Road {
   private dials: number[] = []
   private asked: number[] = []
   private answering = 0
+  private calls = new Set<string>()
+  private sounds = new Map<string, { since: number; n: number }>()
   private n = 0
   private waits = new Map<number, { ok: (a: Answer) => void; no: (e: Error) => void; late: NodeJS.Timeout }>()
   private ups: (() => void)[] = []
@@ -87,10 +93,29 @@ export class Road {
     await this.up()
     const n = ++this.n
     return new Promise((ok, no) => {
-      const late = setTimeout(() => { this.waits.delete(n); no(new Error('away')) }, 75_000)
+      const late = setTimeout(() => { this.waits.delete(n); no(new Error('away')) }, 150_000)
       this.waits.set(n, { ok, no, late })
       this.tell({ t: 'ask', n, to, ...(first && { first }), ...(question && { q: question }) })
     })
+  }
+
+  /** People speak with each other over this line, or no longer. */
+  calling(to: string, on: boolean) {
+    if (on === this.calls.has(to)) return
+    if (on) this.calls.add(to)
+    else this.calls.delete(to)
+    this.tell({ t: 'call', to, on })
+  }
+  sound(to: string, opus: Buffer) {
+    if (this.open.has(to) && this.calls.has(to)) this.frame(2, Buffer.concat([Buffer.from(to, 'hex'), opus]))
+  }
+  private spoke(body: Buffer) {
+    const by = body.toString('hex', 0, 32), now = performance.now()
+    if (body.length < 33 || body.length > 32 + MOST_SOUND || !this.open.has(by)) throw new Error('no sound')
+    if (!this.calls.has(by)) return
+    let one = this.sounds.get(by)
+    if (!one || now - one.since > 1_000) this.sounds.set(by, (one = { since: now, n: 0 }))
+    if (++one.n <= SOUNDS) this.o.sound?.(by, body.subarray(32))
   }
 
   /** Ends the line to that hub, if there is one. */
@@ -131,6 +156,7 @@ export class Road {
         buffer = buffer.subarray(4 + size)
         try {
           if (kind === 1) this.send(body)
+          else if (kind === 2) this.spoke(body)
           else this.heard(JSON.parse(body.toString('utf8')) as Record<string, unknown>)
         } catch {
           return void endLocked(child)
@@ -146,6 +172,7 @@ export class Road {
       this.retry()
     })
     this.tell({ t: 'begin', key: this.o.key.toString('hex'), relay: this.o.relay })
+    for (const to of this.calls) this.tell({ t: 'call', to, on: true })
   }
 
   private retry() {

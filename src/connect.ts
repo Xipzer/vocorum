@@ -13,6 +13,7 @@ import path from 'node:path'
 import { generateSnowflake } from 'discord-digital-twin/src/snowflake'
 import { HttpError } from './auth.ts'
 import type { Viewer } from './client-api.ts'
+import { CAN, FriendCalls } from './connect-calls.ts'
 import { FriendBox, MOST_FILE } from './connect-box.ts'
 import { FriendJobs } from './connect-jobs.ts'
 import type { Hub } from './hub.ts'
@@ -62,11 +63,12 @@ export class Friends {
   private lets: Promise<unknown> = Promise.resolve()
   private started = false
   readonly box: FriendBox
+  readonly calls: FriendCalls
   readonly jobs: FriendJobs
   /** The folder with the program; the tests have one of their own. */
   program = (root: string) => road(root, this.hub.options.config.connect?.from ?? undefined)
 
-  constructor(private readonly hub: Hub) { this.box = new FriendBox(hub, this); this.jobs = new FriendJobs(hub, this) }
+  constructor(private readonly hub: Hub) { this.box = new FriendBox(hub, this); this.calls = new FriendCalls(hub, this); this.jobs = new FriendJobs(hub, this) }
 
   private get db() { return this.hub.store.db }
   private get relay() { return this.hub.options.config.connect?.relays[0] ?? null }
@@ -104,6 +106,7 @@ export class Friends {
   async stop() {
     await this.jobs.stop()
     this.started = false
+    this.calls.stop()
     for (const { timer } of this.dials.values()) clearTimeout(timer)
     this.dials.clear()
     const way = this.way
@@ -214,7 +217,7 @@ export class Friends {
       if (!proof.ok) throw new HttpError(409, `Connect cannot run safely on this computer: ${proof.why}`)
       const way: Road = new Road({
         dir, keep: this.lock, relay: this.relay!, key: await this.key(), heard: (by, q) => this.heard(by, q),
-        line: (to, open) => this.line(to, open), state: (state) => { if (state === 'online') for (const f of this.all()) if (f.state === 'on') this.dial(f, 0) },
+        line: (to, open) => this.line(to, open), sound: (by, opus) => { const f = this.byPeer.get(by); if (f?.state === 'on') this.calls.sound(f, opus) }, state: (state) => { if (state === 'online') for (const f of this.all()) if (f.state === 'on') this.dial(f, 0) },
       })
       if (!this.started) throw new Error('stopped')
       this.way = way
@@ -232,12 +235,15 @@ export class Friends {
   private line(to: string, open: boolean) {
     const f = this.byPeer.get(to)
     if (!f || f.state !== 'on') return
+    // Whether he can be called has changed with it.
+    this.hub.events.send('FRIENDS_CHANGED', {}, { userId: f.owner })
     if (!open) return this.dial(f, FIRST_AGAIN)
     const waits = this.dials.get(f.id)
     if (waits) clearTimeout(waits.timer)
     this.dials.delete(f.id)
     void this.greet(f).catch(() => {})
     this.box.line(f)
+    this.calls.line(f)
   }
 
   /** Reaches for him until a line stands, or his hub says they are no longer connected. */
@@ -258,8 +264,10 @@ export class Friends {
 
   /** The name may have changed since. */
   private async greet(f: Friend) {
-    const a = await this.ask(f, { op: 'hello', name: await this.nameOf(f.owner) })
-    if (a.ok) await this.called(f, a['name'])
+    const a = await this.ask(f, { op: 'hello', name: await this.nameOf(f.owner), can: CAN })
+    if (!a.ok) return
+    this.calls.knows(f, a['can'])
+    await this.called(f, a['name'])
   }
   /** The owner has another name: those who can be reached hear it now, the others when they come back. */
   renamed(owner: string) {
@@ -278,6 +286,11 @@ export class Friends {
     return a
   }
 
+  /** Somebody is in the call with him, or nobody: files make room for the voices, and a line is held for them. */
+  calling(f: Friend, on: boolean) { this.way?.calling(f.peer, on) }
+  /** 20 ms of what the person here says. */
+  sound(f: Friend, opus: Buffer) { this.way?.sound(f.peer, opus) }
+
   private async nameOf(userId: string) {
     const u = await this.hub.twin.prisma.user.findUnique({ where: { id: userId }, select: { globalName: true, username: true } })
     return named(u?.globalName ?? u?.username)
@@ -293,7 +306,8 @@ export class Friends {
     // `over` ends the friendship over there, so it is said only where it is so.
     if (!this.started) return { ok: false, why: 'away' }
     if (f?.state !== 'on') return over
-    if (q['op'] === 'hello') { await this.called(f, q['name']); return { ok: true, name: await this.nameOf(f.owner) } }
+    if (q['op'] === 'hello') { this.calls.knows(f, q['can']); await this.called(f, q['name']); return { ok: true, name: await this.nameOf(f.owner), can: CAN } }
+    if (q['op'] === 'call') return this.calls.heard(f, q)
     if (q['op'] === 'bye') { await this.left(f); return { ok: true } }
     if (q['op'] === 'job') return this.jobs.heard(f, q)
     return this.box.heard(f, q)
@@ -320,6 +334,7 @@ export class Friends {
   private async left(f: Friend) {
     if (f.state !== 'on') return
     await this.save(f, { state: 'left' })
+    this.calls.clear(f)
     await this.jobs.drop(f, 'You are not connected any more', true)
     await this.box.clear(f)
     this.way?.drop(f.peer)
@@ -396,6 +411,7 @@ export class Friends {
     if (f.state !== 'on') return
     // Nor does he come back with another link that is out already; one that is made after this lets him in.
     await this.save(f, { state: 'off' }, [{ sql: "INSERT OR IGNORE INTO friend_link_uses (hash, peer, friend) SELECT hash, ?, '' FROM friend_links WHERE owner = ?", args: [f.peer, f.owner] }])
+    this.calls.clear(f)
     await this.jobs.drop(f, 'You are not connected any more', true)
     await this.box.clear(f)
     // One who is away hears it when he next asks.
@@ -405,7 +421,7 @@ export class Friends {
   }
 
   private async shown(f: Friend) {
-    return { user_id: f.id, name: f.name, channel_id: f.channel, state: f.state, since: f.since, waiting: f.state === 'on' ? await this.box.waiting(f) : [], ...await this.jobs.shown(f) }
+    return { user_id: f.id, name: f.name, channel_id: f.channel, state: f.state, since: f.since, ...(f.state === 'on' && { call: this.calls.state(f) }), waiting: f.state === 'on' ? await this.box.waiting(f) : [], ...await this.jobs.shown(f) }
   }
 
   // /client/friends. The hub's owner alone: a link opens a way to his computer.

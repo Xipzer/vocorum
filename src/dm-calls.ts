@@ -86,7 +86,8 @@ export class DmCalls {
   }
 
   // Someone came, left, or muted himself: voice.ts says so after the room has changed.
-  sync(channelId: string) {
+  // `rings`: false where a friend's Vocorum says that he is in it, and not that he calls now (connect-calls.ts).
+  sync(channelId: string, rings = true) {
     const people = this.hub.voice.peopleIn(channelId).map((p) => p.user_id)
     let call = this.calls.get(channelId)
     if (!people.length) return call && this.over(call)
@@ -99,7 +100,7 @@ export class DmCalls {
     for (const id of came) call.joined.add(id)
     if (people.some((id) => call.ringing.has(id))) this.silence(call)
     if (came.length) void this.write(call, false)
-    if (starts) this.startRinging(call)
+    if (starts && rings) this.startRinging(call)
     this.tell(call)
   }
 
@@ -110,6 +111,7 @@ export class DmCalls {
     if (call.ringing.size) return
     this.startRinging(call)
     this.tell(call)
+    this.hub.friends.calls.rang(channelId, userId)
   }
 
   decline(channelId: string, userId: string) {
@@ -118,6 +120,7 @@ export class DmCalls {
     call.declined = true
     this.silence(call)
     this.tell(call)
+    this.hub.friends.calls.declined(channelId, userId)
   }
 
   // He chose Do Not Disturb while it rang: over for him, and for the caller it rings on.

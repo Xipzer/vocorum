@@ -2,7 +2,6 @@
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import { afterAll, beforeAll, expect, test } from 'vitest'
-import { P } from '../src/access.ts'
 import { connected, side, type Side } from './connect-kit.ts'
 import { maskSecrets } from '../src/mask-secrets.ts'
 import { waitFor } from './helpers.ts'
@@ -141,7 +140,6 @@ test('a friend is nobody of this hub', async () => {
   const view = await h.access.view(id)
   expect([...view.channels.keys()]).toEqual([chat])
   expect(view.guilds.size).toBe(0)
-  expect(await h.access.can(sam.me, chat, P.CONNECT)).toBe(false)
   expect(await h.store.listDevices()).toHaveLength(1)
 })
 
