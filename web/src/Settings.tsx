@@ -286,6 +286,8 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, foot
   const escape = () => {
     const field = document.activeElement
     if (field instanceof HTMLInputElement && field.closest('.settings-search') && field.value) setQuery('')
+    // What lies over the section goes first, and alone: the page behind a row, or a form that waits.
+    else if (phone && !(stacked ? pageEntry : entry).isTop()) history.back()
     else if (stacked) pageEntry.back()
     else close()
   }

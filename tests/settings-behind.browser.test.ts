@@ -55,6 +55,22 @@ test.skipIf(!behaviour)('a secret has one line in the list; its page has the res
   } finally { await p.context().close() }
 }, 60_000)
 
+test.skipIf(!behaviour)('Escape takes off one page at a time, as Back does', async () => {
+  const { p, content, over } = await open('Secrets', 'phone', (p) => p.route('**/client/secrets', (r) => r.fulfill({ json: { secrets: [] } })))
+  try {
+    await content.getByRole('button', { name: 'Add a secret' }).tap()
+    await over.getByRole('textbox', { name: 'Name' }).focus()
+    await p.keyboard.press('Escape')
+    await over.waitFor({ state: 'detached' })
+    await content.getByRole('button', { name: 'Add a secret' }).waitFor()
+    await p.keyboard.press('Escape')
+    await content.waitFor({ state: 'detached' })
+    await p.locator('.settings-phone-row').first().waitFor()
+    await p.keyboard.press('Escape')
+    await p.locator('.settings-layer').waitFor({ state: 'detached' })
+  } finally { await p.context().close() }
+}, 60_000)
+
 test.skipIf(!behaviour)('My Account: what he types stays open on the page; the pencil is on his picture, and his colour is a row', async () => {
   const { p, content, over } = await open('My Account')
   try {
