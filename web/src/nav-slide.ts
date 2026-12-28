@@ -94,6 +94,7 @@ export function navSlide(from: number, to: number, end?: () => void, top?: HTMLE
   // Taken over from a finger: it runs from the let-go, not from its first frame drawn, which would
   // hold the chat still for a frame where the finger left it before it set off (item 40b).
   if (velocity) for (const x of run.anims) x.startTime = document.timeline.currentTime
+  else seenWhole(run)
   // What the hub sends meanwhile is told to the page once the slide is over (store.hold).
   run.release = store.hold()
   navRun = run
@@ -102,6 +103,17 @@ export function navSlide(from: number, to: number, end?: () => void, top?: HTMLE
   // slide's first frame is out, and the compositor moves it. Before it, that was all the first frame waited for.
   if (to > from && !top) requestAnimationFrame(() => requestAnimationFrame(() => { if (navRun === run) root.dataset['navPop'] = '' }))
   rest(run)
+}
+// WebKit counts a move from the first look at a style in the task that sets it off, not from the picture that shows it first: what
+// the page had still to do before that was lost of it. A chat opened from an iPhone's list was 62% of its way in when it was
+// first seen. So the frame that draws a slide first has it where one stands on a page with nothing else to do: a picture in.
+const PICTURE_MS = 1000 / 60
+function seenWhole(run: NonNullable<typeof navRun>) {
+  requestAnimationFrame(() => {
+    if (navRun !== run) return
+    const from = Number(document.timeline.currentTime) - PICTURE_MS
+    for (const x of run.anims) if (x.startTime !== null && Number(x.startTime) < from) x.startTime = from
+  })
 }
 // At its end a slide hands its place back, or holds it until the page has caught up (`then`).
 function rest(run: NonNullable<typeof navRun>) {
@@ -314,6 +326,7 @@ function slidePage(page: HTMLElement, under: HTMLElement[], from: number, to: 0 
   const [a, b] = [pageFrame(from), pageFrame(to)]
   const run: NonNullable<typeof navRun> = { from, to, page, over: was?.to, end: settle, anims: [page.animate([a.page, b.page], { ...timing, id: 'page-move' }), ...under.map((el) => el.animate([a.under, b.under], timing))] }
   if (velocity) for (const x of run.anims) x.startTime = document.timeline.currentTime
+  else seenWhole(run)
   run.release = store.hold()
   navRun = run
   rest(run)

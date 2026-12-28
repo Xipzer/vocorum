@@ -371,3 +371,35 @@ test.skipIf(!ready)('with reduced motion a page is there, and gone, at once', as
     await gone(p, pages[1])
   } finally { await p.context().close() }
 }, 60_000)
+
+// WebKit alone counts a move from the task that set it off: a page with much to draw first lost that much of the slide, and a chat
+// opened from the list jumped more than half of its way in.
+test.skipIf(!ready)('on a busy page a chat and a page are seen from the start of their slide on', async () => {
+  const BUSY = 100, p = await start(pages[0])
+  const gone = async (act: () => Promise<unknown>) => {
+    await settle(p)
+    await p.evaluate((busy) => {
+      const { animate } = Element.prototype
+      ;(window as unknown as { gone: Promise<number> }).gone = new Promise((done) => {
+        Element.prototype.animate = function (...how) {
+          const run = animate.apply(this, how)
+          if (!this.matches('.chat, .inbox-panel')) return run
+          Element.prototype.animate = animate
+          const to = performance.now() + busy
+          while (performance.now() < to);
+          // Asked for after the app's own, in the same frame. Where it has not begun by then, all of it is still to come.
+          queueMicrotask(() => requestAnimationFrame(() => done(run.startTime === null ? 0 : Number(document.timeline.currentTime) - Number(run.startTime))))
+          return run
+        }
+      })
+    }, BUSY)
+    await act()
+    return p.evaluate(() => (window as unknown as { gone: Promise<number> }).gone)
+  }
+  const near = BUSY / 2
+  expect(await gone(() => p.locator('.chat-header .menu').first().tap()), 'Back').toBeLessThan(near)
+  expect(await gone(() => p.locator('.user-panel > .inbox-button').tap()), 'Notifications').toBeLessThan(near)
+  expect(await gone(() => p.locator('.inbox-panel .sheet-dismiss').tap()), 'and back').toBeLessThan(near)
+  expect(await gone(() => p.locator(`.sidebar [data-nav="${f.demo.kimaki.id}"]`).first().tap()), 'a chat').toBeLessThan(near)
+  await p.context().close()
+}, 120_000)
