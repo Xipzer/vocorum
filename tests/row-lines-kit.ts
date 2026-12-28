@@ -58,6 +58,8 @@ export const askew = (p: Page, scope: string, apart = BARS): Promise<Askew[]> =>
   const roots = [...document.querySelectorAll(scope)].filter((el) => shown(el) && el.getBoundingClientRect().width > 0)
   const top = roots.filter((el) => !roots.some((other) => other !== el && other.contains(el)))
   const SIGNS = 'svg, [role=switch], input[type=checkbox], input[type=radio], button, .button, .icon-button, select'
+  // A count ends where the pill it stands in ends.
+  const COUNTS = '.badge, .count-badge'
   for (const root of top) {
     // --- a sign beside the words of its row
     for (const sign of root.querySelectorAll<HTMLElement>(SIGNS)) {
@@ -118,8 +120,8 @@ export const askew = (p: Page, scope: string, apart = BARS): Promise<Askew[]> =>
       for (const [, rows] of kinds) {
         if (rows.length < 2) continue
         const ends = rows.flatMap((row) => {
-          const at = [...row.querySelectorAll<HTMLElement>(SIGNS)].filter((el) => shown(el) && el.getBoundingClientRect().width).map((el) => {
-            const bare = !el.matches('svg') && !el.matches('.button, [role=switch], select, input') ? el.querySelector('svg') ?? null : el
+          const at = [...row.querySelectorAll<HTMLElement>(`${SIGNS}, ${COUNTS}`)].filter((el) => shown(el) && el.getBoundingClientRect().width).map((el) => {
+            const bare = !el.matches('svg') && !el.matches(`.button, [role=switch], select, input, ${COUNTS}`) ? el.querySelector('svg') ?? null : el
             return bare ? { el, right: bare.getBoundingClientRect().right } : null
           }).filter((x) => x !== null)
           // Words that are cut end with the dots that say so, at the end of what holds them.
