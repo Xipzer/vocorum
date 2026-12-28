@@ -164,7 +164,7 @@ const behindRows = async (at: Walk, where: string, page: Locator, depth = 0): Pr
       await look(name)
       if (!depth) await behindRows(at, name, next, 1)
       await atRest(p)
-      await p.getByRole('button', { name: 'Back' }).last().tap()
+      await p.getByRole('button', { name: 'Back', exact: true }).last().tap()
       await next.waitFor({ state: 'detached' })
     }
   }
@@ -184,7 +184,7 @@ const pages = async (at: Walk, title: string, inPage: Record<string, (body: Loca
     if (phone) await behindRows(at, `${title}, ${name}`, body)
     await inPage[name]?.(body)
     // What was opened on the page is one step back, the list one more.
-    for (let step = 0; phone && step < 3 && !(await rows.first().isVisible()); step++) { await atRest(p); await p.getByRole('button', { name: 'Back' }).last().tap(); await p.waitForTimeout(500) }
+    for (let step = 0; phone && step < 3 && !(await rows.first().isVisible()); step++) { await atRest(p); await p.getByRole('button', { name: 'Back', exact: true }).last().tap(); await p.waitForTimeout(500) }
   }
 }
 

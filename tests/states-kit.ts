@@ -444,7 +444,7 @@ export const STATES: Surface[] = [
     await f.go(p, `#/c/${f.demo.website.id}`); await p.evaluate(() => { location.hash = '#/settings/backup' })
     const page = p.locator('.settings-content').last()
     await page.getByRole('radiogroup', { name: 'Every night' }).waitFor(); await look('Settings, Backup, one that failed')
-    if (at.screen === 'phone') { await press(page.locator('.settings-item.opens').first()); const over = p.locator('.settings-behind > .behind'); await over.waitFor(); await look('Settings, Backup, what failed'); await atRest(p); await over.getByRole('button', { name: 'Back' }).tap(); await over.waitFor({ state: 'detached' }) }
+    if (at.screen === 'phone') { await press(page.locator('.settings-item.opens').first()); const over = p.locator('.settings-behind > .behind'); await over.waitFor(); await look('Settings, Backup, what failed'); await atRest(p); await over.getByRole('button', { name: 'Back', exact: true }).tap(); await over.waitFor({ state: 'detached' }) }
     // The app confirms by itself, which nothing stands in for here.
     if (await p.evaluate(() => !('__TAURI_INTERNALS__' in window))) { await press(page.getByRole('button', { name: 'Show', exact: true })); await page.locator('.settings-secret-value').waitFor(); await look('Settings, Backup, its key') }
     await press(page.getByRole('button', { name: 'Change', exact: true })); if (at.screen === 'phone') await press(page.getByRole('button', { name: 'Another folder' })); await page.getByRole('textbox', { name: 'Full path of a folder' }).waitFor(); await look('Settings, Backup, another folder')
@@ -458,7 +458,12 @@ export const STATES: Surface[] = [
     ] } }))
     await settings(at)
     await press(p.locator(screen === 'phone' ? '.settings-phone-row' : '.settings-nav-item').filter({ hasText: /^Setup and health/ }).first())
-    await p.locator('.settings-content .command-line').nth(1).waitFor(); await look('Settings, Setup and health, what to run')
+    // On a phone each check is a line, and what to run stands on the page behind it.
+    if (screen === 'phone') {
+      await press(p.locator('.settings-content .settings-item.opens', { hasText: 'Who reaches the hub' }))
+      await p.locator('.settings-behind > .behind .command-line').nth(1).waitFor()
+    } else await p.locator('.settings-content .command-line').nth(1).waitFor()
+    await look('Settings, Setup and health, what to run')
   } },
   { name: 'moving from Discord', walk: async (at) => {
     const { p, press, look, screen } = at, servers = [{ id: '1', name: 'Garden Club', icon: null }, { id: '2', name: 'Weather Station', icon: null }]
