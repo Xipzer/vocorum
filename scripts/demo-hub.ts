@@ -16,7 +16,7 @@ import {
   StringSelectMenuBuilder,
   type TextChannel,
 } from 'discord.js'
-import { hubPaths, initHub, readSecret, saveConfig } from '../src/config.ts'
+import { hubPaths, initHub, readSecret, saveConfig, snowflake } from '../src/config.ts'
 import { ADMIN_GUILD_NAME, ADMIN_MACHINE, shieldPng } from '../src/admin.ts'
 import { Hub } from '../src/hub.ts'
 import { appPairLink } from '../src/private-listener.ts'
@@ -49,6 +49,9 @@ export async function machineBot(hub: Hub, name: string, guildId = hub.options.c
 }
 
 /** Starts the demo hub with its machines, channels, sessions, a friend and the Admin server. */
+/** An id whose colour (own-colour.ts) is the fourth: he looks the same on every demo hub, and in every film of Help. */
+const orange = (id: string) => { const at = BigInt(id) >> 22n; return String(((at - (at % 6n) + 3n) << 22n) | (BigInt(id) & 0x3fffffn)) }
+
 export async function startDemoHub(webDir = path.resolve(import.meta.dirname, '../web/dist'), { apps = false } = {}) {
   // The demo hub never lists this machine's own services.
   process.env['VOCORUM_SYSTEMCTL'] = 'false'
@@ -57,7 +60,7 @@ export async function startDemoHub(webDir = path.resolve(import.meta.dirname, '.
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'vocorum-demo-'))
   const paths = hubPaths(root)
   // apps: a private listener on 127.0.0.1 too, so the native apps can pair (pairLink).
-  const config = initHub(paths, { tailscaleLogin: LOGIN, ...(apps && { privateListener: { address: '127.0.0.1', port: 0, httpPort: 0, names: ['hub.home.arpa'], allowedCidrs: ['127.0.0.0/8'] } }) })
+  const config = initHub(paths, { tailscaleLogin: LOGIN, ownerUserId: orange(snowflake()), ...(apps && { privateListener: { address: '127.0.0.1', port: 0, httpPort: 0, names: ['hub.home.arpa'], allowedCidrs: ['127.0.0.0/8'] } }) })
   const hub = new Hub({ paths, config, port: 0, webDir })
   await hub.start()
   const owner = config.ownerUserId

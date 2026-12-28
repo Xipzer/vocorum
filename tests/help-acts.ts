@@ -163,7 +163,7 @@ export const ACTS: Record<string, Act> = {
       await tap(card.getByRole('button', { name: 'Open', exact: true }))
       await until(() => page.locator('.vk-brief-choice').first().isVisible(), 'the page')
       await wait(500)
-      if (touch) { await tap(p.locator('.workspace-pop').getByRole('button', { name: 'Full screen' })); await wait(600) }
+      if (touch) { await tap(p.locator('.workspace-pop').getByRole('button', { name: 'Full screen' })); await wait(1100) }
       await step('Answer on the page, or skip.')
       for (const id of ['blue', 'day']) { await tap(page.locator(`.vk-brief-item[data-item="${id}"] .vk-brief-choice`).first()); await wait(450) }
       await step('Press Send once at the end.')
@@ -332,6 +332,24 @@ Object.assign(ACTS, {
       await wait(1500)
     },
   },
+  // After a limit, two threads stand still.
+  bulk: {
+    set: async (hub) => {
+      for (const [name, first] of [['Dark mode', 'Add a dark mode'], ['Smaller pictures', 'Make the pictures load faster']] as const) {
+        const s = await hub.say(hub.vocorum.id, first), t = await hub.vocorum.threads.create({ name, startMessage: s.id })
+        await t.send('-# *using anthropic/claude-opus-5-5 high ⋅ build*')
+        await t.send('Error: the plan has reached its limit')
+      }
+      return hub.busy.id
+    },
+  },
+  'open-elsewhere': {
+    set: async (hub, p) => {
+      await p.route('**/client/devices', async (r) => { const res = await r.fetch(), json = await res.json(); await r.fulfill({ response: res, json: { ...json, devices: json.devices.map((d: object) => ({ ...d, online: true })) } }) })
+      await p.route('**/client/devices/*/open', (r) => r.fulfill({ json: { reached: true } }))
+      return hub.busy.id
+    },
+  },
   lock: { set: async (hub, p, touch) => { await shell(p, touch, hub, ['app-lock']); return hub.busy.id } },
   'friend-agents': {
     set: async (hub, p) => {
@@ -468,7 +486,7 @@ const jobAt = new WeakMap<Hub, { thread: string; message: string }>(), asked = n
 
 const SEARCH = 'input[aria-label="Search messages"]', FOUND = '.search-panel mark'
 /** Where the picture of the end is the one before that last press: what it brings shows nothing of the topic. */
-export const BEFORE = new Set(['project', 'quiet', 'remind', 'jump'])
+export const BEFORE = new Set(['project', 'quiet', 'remind', 'jump', 'bulk'])
 /** What a walk leaves to him, done once more in the film: the last press, and what it brings. */
 export const LAST: Record<string, (a: Actor) => Promise<void>> = {
   find: async ({ p, type, wait, touch, see }) => { await p.locator(SEARCH).focus(); await type(touch ? 'test' : 'links'); await p.keyboard.press('Enter'); await wait(900); await see(p.locator(FOUND).first()); await wait(900) },
@@ -486,6 +504,32 @@ export const LAST: Record<string, (a: Actor) => Promise<void>> = {
     await wait(900)
   },
   look: async ({ p, tap, wait }) => { const tiles = p.getByRole('radiogroup', { name: 'Colour theme', exact: true }).getByRole('radio'); await tap(tiles.nth(6)); await wait(900); await tap(tiles.nth(9)); await wait(1100) },
+  bulk: async ({ p, tap, wait }) => { await tap(p.getByRole('dialog').getByRole('button', { name: /^Continue/ })); await wait(1300) },
+  'open-elsewhere': async ({ p, tap, wait, touch, see }) => {
+    if (touch) { await tap(p.getByRole('menuitem', { name: 'Open on Another Device' }).last()); await wait(600) }
+    await tap(p.getByRole('menuitem', { name: touch ? 'Desktop' : 'iPhone', exact: true }).last())
+    await see(p.getByText('Sent to').last())
+    await wait(1400)
+  },
+  'bulk-threads': async ({ p, tap, wait, touch }) => {
+    if (!touch) await p.keyboard.down('Control')
+    for (const name of ['Alt text for attachments', 'Move site to static hosting']) { await tap(p.locator('.sidebar').getByText(name).first()); await wait(350) }
+    if (!touch) await p.keyboard.up('Control')
+    await wait(1000)
+  },
+  secrets: async ({ p, tap, type, wait, see }) => {
+    const page = p.locator('.settings-layer')
+    await tap(page.getByRole('textbox', { name: 'Name', exact: true }))
+    await type('GITHUB_TOKEN')
+    await tap(page.getByLabel('Value', { exact: true }))
+    await type('made-up-token')
+    await tap(page.getByRole('switch', { name: 'Agents on Workstation may use it' }))
+    await tap(page.getByRole('button', { name: 'Add', exact: true }))
+    await wait(700)
+    await see(page.getByText('GITHUB_TOKEN').first())
+    await wait(1100)
+  },
+  bookmark: async ({ p, tap, wait, touch }) => { if (touch) await tap(p.getByRole('tab', { name: 'Bookmarks' }).or(p.getByRole('button', { name: 'Bookmarks' })).last()); await wait(1300) },
   quiet: async ({ p, tap, wait }) => { await tap(p.getByRole('menuitem', { name: 'For 1 Hour' })); await wait(1100) },
   remind: async ({ p, tap, wait }) => { await tap(p.getByRole('menuitem', { name: /^Tomorrow/ })); await wait(1300) },
   'join-messages': async ({ p, tap, wait }) => { await tap(p.getByRole('switch', { name: 'Join messages sent within seconds' })); await wait(900) },

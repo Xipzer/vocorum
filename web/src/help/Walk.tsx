@@ -121,8 +121,8 @@ function Steps({ run, walk }: { run: Running; walk: Walk }) {
       else if (been) setLacks(false)
       // Its control went, and the one before is there again: that step is to be done anew.
       if (!el && step && run.step > 0) { if (++gone > 30 && findAt(steps[run.step - 1]!.at, goes)) return to(run.step - 1) } else gone = 0
-      // What it belongs to: the words lie on none of a menu's choices.
-      const list = el?.closest('.hold-ways, .welcome-steps, [role=menu], .settings-nav, .sidebar'), all = list?.matches('.hold-ways, .welcome-steps') ? [...list.querySelectorAll('.hold-way, .welcome-step')] : list ? [list] : el ? [el.closest('.wait-panel') ?? el] : []
+      // What it belongs to: the words lie on none of a menu's choices, nor on those of the menu a row opens beside it.
+      const list = el?.closest('.hold-ways, .welcome-steps, [role=menu], .settings-nav, .sidebar'), all = list?.matches('.hold-ways, .welcome-steps') ? [...list.querySelectorAll('.hold-way, .welcome-step')] : list ? [list, ...(list.closest('.sheet-layer')?.querySelectorAll('.sheet-fly') ?? [])] : el ? [el.closest('.wait-panel') ?? el] : []
       const rects = all.map((one) => one.getBoundingClientRect()), top = Math.min(...rects.map((one) => one.top)), bottom = Math.max(...rects.map((one) => one.bottom)), right = Math.max(...rects.map((one) => one.right))
       const r = el?.getBoundingClientRect(), now = r ? [r.left, r.top, r.width, r.height, top, bottom, right].map(Math.round).join() : ''
       quiet = now === stood ? quiet + 1 : 0

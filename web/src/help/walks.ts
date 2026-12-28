@@ -118,7 +118,7 @@ export const WALKS: Record<string, Walk> = {
   quiet: { from: 'thread-list', steps: (d) => [threadMenu(d), item(d, W.mute('Thread'), `${MENU}|For 1 Hour`)], end: 'Say for how long.', endAt: `${MENU}|For 1 Hour` },
   secrets: { from: 'list', steps: (d) => settings(d, 'Secrets'), end: 'Name it, paste it, say who may use it, then **Add**.', endAt: '.settings-layer button.success|Add' },
   backup: { from: 'list', steps: (d) => settings(d, 'Backup'), end: '**Also in a folder I choose** puts it on a drive too.', endAt: 'label|Also in a folder I choose' },
-  'lost-phone': { from: 'list', steps: (d) => settings(d, 'Devices'), end: '**Log Out** signs out the device beside it.', endAt: '.settings-layer [data-others] .button|Log Out' },
+  'lost-phone': { from: 'list', steps: (d) => settings(d, 'Devices'), end: '**Log Out** signs out the device beside it.', endAt: '.settings-layer [data-others] .button|Log Out', lacks: 'No other device is signed in.' },
   'every-browser': { from: 'list', steps: (d) => settings(d, 'Setup and health'), end: '**Ask every browser to pair** closes it. This computer then needs a code too.', lacks: 'Every browser pairs already, or no other device is signed in yet.', endAt: '.settings-layer .every-browser button|Ask every browser to pair' },
   lock: { from: 'list', steps: (d) => settings(d, 'Privacy'), end: 'Say here when it locks.', endAt: 'select[aria-label="Lock Vocorum"]' },
   invite: { from: 'list', steps: (d) => server(d, 'Members'), end: '**Invite** makes a link for them.', endAt: 'button|Invite' },

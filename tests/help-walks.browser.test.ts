@@ -44,3 +44,19 @@ test.skipIf(!ready).each(SCREENS)('every "Show me" arrives, and every control it
   const NO_WAY = ['voice-point', 'voice-note', 'jobs', 'ask', 'briefing', 'leave', 'talk-away', 'speed', 'on-this-computer', 'friend-agents', ...NOT_HERE, device === 'computer' ? 'hold' : 'keys']
   expect(none.sort()).toEqual(NO_WAY.filter((id) => topics.some((t) => t.id === id)).sort())
 }, 600_000)
+
+test.skipIf(!ready)('the words lie on no row of the menu that a row opens beside it', async () => {
+  const p = await on.open('computer', { size: { width: 1120, height: 700 } })
+  await on.topic(p, 'model')
+  await p.locator('.help-show').click()
+  await p.locator('.walk-card').getByText('Right-click').waitFor()
+  await p.locator('.sidebar').getByText('Speed up the test suite').first().click({ button: 'right' })
+  await p.getByRole('menuitem', { name: /^Model/ }).first().hover()
+  await p.locator('.sheet-fly .sheet-item').first().waitFor()
+  const apart = async () => {
+    const [words, menu] = await Promise.all([p.locator('.walk-card').boundingBox(), p.locator('.sheet-fly').boundingBox()])
+    return Boolean(words && menu && (words.x >= menu.x + menu.width || words.x + words.width <= menu.x || words.y >= menu.y + menu.height || words.y + words.height <= menu.y))
+  }
+  await expect.poll(apart, { timeout: 5000 }).toBe(true)
+  await p.context().close()
+}, 60_000)
