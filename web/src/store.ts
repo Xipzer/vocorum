@@ -1371,7 +1371,13 @@ class Store {
         const sessions = Object.entries(this.data.sessions), left = sessions.filter(([id]) => !was.has(id) || (this.channel(id) && (!was.get(id) || readable(this.channel(id)))))
         if (left.length < sessions.length) this.set({ sessions: Object.fromEntries(left) })
         // Nor do the words of a message he saved or set a reminder on: both lists are read apart too.
-        this.forgetSaved((id) => (this.channel(id) ? givenBack(this.channel(id)) : !was.has(id)))
+        const may = (id: string) => (this.channel(id) ? givenBack(this.channel(id)) : !was.has(id))
+        // A chat that left the lists has no rights to look at, so forgetHistory() lets it be: what was read of it goes here.
+        for (const [id, page] of Object.entries(this.data.messages)) if (!this.channel(id) && !may(id) && !this.shown.has(id)) {
+          const { [id]: _gone, ...messages } = this.data.messages, left = this.withoutHistory(page)
+          this.set({ messages: left ? { ...messages, [id]: left } : messages })
+        }
+        this.forgetSaved(may)
       }
       for (const listener of this.snapshotListeners) listener()
     })
