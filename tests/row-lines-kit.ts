@@ -51,6 +51,8 @@ export const askew = (p: Page, scope: string, apart = BARS): Promise<Askew[]> =>
     }
     return all
   }
+  // Computers by their small pictures stand where words would.
+  const facesOf = (el: Element): Line[] => [...el.querySelectorAll('.db-faces')].filter(shown).map((node) => { const r = node.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, mid: r.top + r.height / 2, node } })
   const roots = [...document.querySelectorAll(scope)].filter((el) => shown(el) && el.getBoundingClientRect().width > 0)
   const top = roots.filter((el) => !roots.some((other) => other !== el && other.contains(el)))
   const SIGNS = 'svg, [role=switch], input[type=checkbox], input[type=radio], button, .button, .icon-button, select'
@@ -75,7 +77,7 @@ export const askew = (p: Page, scope: string, apart = BARS): Promise<Askew[]> =>
       let row = sign.parentElement!, beside: Line[] = []
       for (; row !== root.parentElement; row = row.parentElement!) {
         if (row.getBoundingClientRect().height > 220) { beside = []; break }
-        const all = linesOf(row, sign)
+        const all = [...linesOf(row, sign), ...facesOf(row)]
         beside = all.filter((l) => (l.right <= b.left + 2 || l.left >= b.right - 2) && !l.node.closest('.button, .icon-button'))
         if (beside.some((l) => l.top < b.bottom && l.bottom > b.top)) break
         beside = []
