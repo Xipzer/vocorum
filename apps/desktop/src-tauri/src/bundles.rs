@@ -103,6 +103,9 @@ struct Saved {
   // A file of the page was not there, or not as signed, when it was asked for: the next choice reads them all.
   #[serde(default)]
   broken: bool,
+  // The app under which the stored pages were last found to lack nothing: they read from it what they do not store.
+  #[serde(default)]
+  app: String,
 }
 
 impl Saved {
@@ -332,6 +335,14 @@ impl Active {
     std::fs::read(self.root.join(path)).ok().filter(signed).or_else(|| own.read(path).filter(signed))
   }
 
+  /// What is not stored is in the app, as it was signed.
+  fn carried(self, own: &dyn BuiltIn) -> Result<Active, String> {
+    match self.files.keys().find(|path| !self.root.join(path).exists() && self.read(path, own).is_none()) {
+      Some(path) => Err(format!("this app does not carry {path}")),
+      None => Ok(self),
+    }
+  }
+
   /// Every file is there, as it was signed.
   fn whole(self, own: &dyn BuiltIn) -> Result<Active, String> {
     match self.files.keys().find(|path| self.read(path, own).is_none()) {
@@ -387,7 +398,16 @@ impl Bundles {
   fn choose(&self, app_version: &str) {
     let mut saved = self.saved.lock().unwrap();
     let broken = std::mem::take(&mut saved.broken);
-    let load = |seq| self.load(seq, app_version).and_then(|page| if broken { page.whole(&*self.own) } else { Ok(page) });
+    // Another app than the one that stored them may carry other files: looked at once, before a page with holes is shown.
+    let app = format!("{app_version} {}", builtin_seq());
+    let other = std::mem::replace(&mut saved.app, app.clone()) != app;
+    let load = |seq| {
+      self.load(seq, app_version).and_then(|page| match (broken, other) {
+        (true, _) => page.whole(&*self.own),
+        (_, true) => page.carried(&*self.own),
+        _ => Ok(page),
+      })
+    };
     let mut active = None;
     for seq in [saved.current, saved.good].into_iter().flatten() {
       match load(seq) {
@@ -1147,21 +1167,52 @@ mod tests {
       std::fs::write(pair.dir.join("ui/6/files/fonts/a.woff2"), b"").unwrap();
       assert_eq!(start(&SIX[2..]).file("/fonts/a.woff2"), Some(Some(b"font".to_vec())));
     }
+  }
 
-    // An app that was updated has another file there, or none: never that one in its place. The page is left as one that lost
-    // a file, and the hub gives it again.
-    for (n, now) in [vec![("fonts/a.woff2", &b"other"[..]), SIX[3]], vec![SIX[3]]].into_iter().enumerate() {
-      let mut pair = Pair::new(&format!("own-updated-{n}"));
+  #[tokio::test]
+  async fn an_updated_app_opens_on_a_whole_page_whatever_it_carries() {
+    // 6 was stored by the app before, while 5 was the page. Nobody asks the hub for anything here.
+    let stored = async |name: &str| {
+      let mut pair = Pair::new(name);
       pair.bundles.own = own(&SIX[2..]);
       assert_eq!(pair.check().await, Ok(true));
       let key: &'static str = pair.public.clone().leak();
-      let bundles = Bundles::with_key(Some(key), &pair.dir, own(&now), "0.3.0");
-      assert_eq!(bundles.running(), Some(6));
-      assert_eq!(bundles.file("/fonts/a.woff2"), Some(None));
-      assert!(bundles.stuck());
-      assert!(bundles.opens("0.3.0"));
-      assert_eq!((bundles.running(), bundles.floor()), (Some(5), 5));
+      (pair, key)
+    };
+    let whole = |bundles: &Bundles, files: &Files| {
+      assert!(!bundles.opens("0.3.1"));
+      for (path, bytes) in files {
+        assert_eq!(bundles.file(path), Some(Some(bytes.to_vec())), "{path}");
+      }
+    };
+
+    // The new app carries them still, among others: the page stays.
+    let (pair, key) = stored("updated-same").await;
+    let bundles = Bundles::with_key(Some(key), &pair.dir, own(&[SIX[2], SIX[3], ("more.svg", b"more")]), "0.3.1");
+    assert_eq!(bundles.running(), Some(6));
+    whole(&bundles, SIX);
+
+    for (n, now) in [vec![("fonts/a.woff2", &b"other"[..]), SIX[3]], vec![SIX[3]]].into_iter().enumerate() {
+      // It carries another one, or none: the page before, which is whole, from the very first start.
+      let (pair, key) = stored(&format!("updated-{n}")).await;
+      let bundles = Bundles::with_key(Some(key), &pair.dir, own(&now), "0.3.1");
+      assert_eq!(bundles.running(), Some(5));
+      whole(&bundles, FIVE);
+      // The hub may give 6 again, and what is missing with it.
+      assert_eq!(bundles.floor(), 5);
+
+      // No page before it that is whole either: the app's own.
+      let (pair, key) = stored(&format!("updated-only-{n}")).await;
+      std::fs::write(pair.dir.join("ui/state.json"), r#"{"current":6,"good":6,"trial":null,"ready":null,"highest":6}"#).unwrap();
+      let bundles = Bundles::with_key(Some(key), &pair.dir, own(&now), "0.3.1");
+      assert_eq!((bundles.running(), bundles.floor()), (None, 5));
+      assert_eq!(bundles.file("/"), None);
     }
+
+    // It is looked at once: the starts after that read none of it.
+    let (pair, key) = stored("updated-once").await;
+    let start = |files: &Files| Bundles::with_key(Some(key), &pair.dir, own(files), "0.3.1").running();
+    assert_eq!((start(&SIX[2..]), start(&[])), (Some(6), Some(6)));
   }
 
   #[test]
