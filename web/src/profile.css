@@ -350,32 +350,34 @@
   width: fit-content;
   margin: 0 auto;
   display: flex;
-  padding: 6px;
+  padding: 7px 6px;
 }
-/* The pill itself, drawn over the fade below (a stacking context paints its own background
-   under its children, the fade included). */
+/* The bar itself, drawn over the fade below (a stacking context paints its own background
+   under its children, the fade included). Measured on Discord's own (iOS, 440 wide): 70 high, a
+   corner of 16, a line as everything that floats has, and hardly a shadow of its own: what is
+   dark round it is the page's foot. */
 .self-sheet .profile-dock::after {
   content: '';
   position: absolute;
   z-index: -1;
   inset: 0;
-  border-radius: 20px;
+  border-radius: 16px;
   background: var(--bg-4);
-  box-shadow: var(--shadow-float);
+  box-shadow: inset 0 0 0 1px var(--line-raised), 0 4px 24px rgb(0 0 0 / 0.1);
 }
-/* What scrolls under the bar fades into the sheet, edge to edge, as the chat does above the
-   message box: rows passing under it read as under a bar, not cut through by it. Down to the
-   screen's foot, through the home indicator's room. */
+/* The page darkens to its foot, edge to edge: from 10 above the bar evenly down to the screen's
+   edge, so that a row beside the bar is still there and goes with it (Discord: 91% of a card's own
+   ground at the bar's top, 45% at its middle, none at the edge). */
 .self-sheet .profile-dock::before {
   content: '';
   position: absolute;
   z-index: -1;
   left: 50%;
   width: 100vw;
-  top: -24px;
+  top: -10px;
   bottom: calc(-1 * var(--dock-foot));
   transform: translateX(-50%);
-  background: linear-gradient(transparent, var(--sheet) 24px);
+  background: linear-gradient(transparent, var(--sheet));
   pointer-events: none;
 }
 .self-sheet .profile-dock button {

@@ -24,6 +24,11 @@ test.skipIf(!behaviour || engine !== 'chromium')('his own sheet reaches the foot
     const [sheet, bar] = [(await p.locator('.sheet-layer .sheet.self-sheet, .sheet-layer .self-sheet').first().boundingBox())!, (await dock.boundingBox())!]
     expect(Math.round(sheet.y + sheet.height)).toBe(956)
     expect(Math.round(956 - (bar.y + bar.height))).toBe(24)
+    // Its form is Discord's too: 70 high, a corner of 16, a line round it.
+    expect(Math.round(bar.height)).toBe(70)
+    const form = await dock.evaluate((el) => { const s = getComputedStyle(el, '::after'); return { corner: s.borderRadius, edge: s.boxShadow } })
+    expect(form.corner).toBe('16px')
+    expect(form.edge).toMatch(/0px 0px 0px 1px inset/)
   } finally { await p.context().close() }
 }, 60_000)
 

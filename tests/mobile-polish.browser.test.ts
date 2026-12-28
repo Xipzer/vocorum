@@ -1,5 +1,5 @@
 // Mobile polish (the phone audit). M1: his own profile's Settings bar floats over the
-// rows with nothing between them; what passes under it fades into the sheet. M4: a member's picture
+// rows with nothing between them; what passes under it goes with the page into its foot. M4: a member's picture
 // on the Members card was the card's own grey, a bare letter with no circle.
 import fs from 'node:fs'
 import path from 'node:path'
@@ -57,9 +57,13 @@ for (const theme of ['dark', 'vocorum']) {
       const y = Math.round(dock.y + dock.height / 2)
       const under = await sheet.evaluate((el, y) => [...el.querySelectorAll('.profile-bio')].some((r) => { const b = r.getBoundingClientRect(); return b.top < y && b.bottom > y }), y)
       expect(under, 'his words lie under the bar').toBe(true)
-      // Beside the bar, level with it: the sheet's own colour, not the row's.
+      // It goes evenly from 10 above the bar to the screen's edge, as on Discord's own profile, and is gone there.
+      const fade = await sheet.locator('.profile-dock').evaluate((el) => { const s = getComputedStyle(el, '::before'); return { top: s.top, height: parseFloat(s.height), image: s.backgroundImage } })
+      expect(fade.top).toBe('-10px')
+      expect(Math.round(dock.y - 10 + fade.height)).toBe(await p.evaluate(() => innerHeight))
+      expect(fade.image, 'one even way').toMatch(/^linear-gradient\(rgba\(0, 0, 0, 0\), rgb\([\d, ]+\)\)$/)
       const sheetColour = rgb(await sheet.evaluate((el) => getComputedStyle(el).backgroundColor))
-      const png = await p.screenshot({ clip: { x: 24, y, width: 1, height: 1 }, animations: 'disabled' })
+      const png = await p.screenshot({ clip: { x: 24, y: await p.evaluate(() => innerHeight - 1), width: 1, height: 1 }, animations: 'disabled' })
       const pixel = await p.evaluate(async (data) => {
         const img = new Image()
         img.src = `data:image/png;base64,${data}`

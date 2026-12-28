@@ -87,7 +87,7 @@ export function selfSheet(user: User, self: SelfCard): SheetSpec {
   return { title: 'Your profile', groups: [], cardClass: 'profile-sheet self-sheet whole', card: (finish) => <ProfileCard of={{ user }} channelId={null} finish={finish} self={self} />,
     foot: (finish) => <div className="profile-dock">
       <button onClick={() => chrome ? finish(self.settings) : self.settings()}>
-        <Icon name="gear" size={22} />
+        <Icon name="gear" size={26} />
         Settings
       </button>
     </div> }
