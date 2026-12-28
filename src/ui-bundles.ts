@@ -233,8 +233,8 @@ export class UiBundles {
       const status = body['status']
       const shell = typeof status === 'string' && SHELL_STATUSES.has(status)
       if (typeof status !== 'string' || !(shell || BUNDLE_STATUSES.has(status))) throw new HttpError(400, `status is one of ${[...BUNDLE_STATUSES, ...SHELL_STATUSES].join(', ')}`)
-      // It says how long the app was in somebody's hands: only of the hub owner's own devices, and only while he records.
-      if (status === 'day' && !(this.hub.access.isHubOwner(v.userId) && this.hub.telemetry.enabled)) return { ok: true }
+      // They say how long the app was in somebody's hands, and each time he left it: only of the hub owner's own devices, and only while he records.
+      if ((status === 'day' || status === 'still-picture') && !(this.hub.access.isHubOwner(v.userId) && this.hub.telemetry.enabled)) return { ok: true }
       const seq = Number.isSafeInteger(body['seq']) ? (body['seq'] as number) : null
       const commit = typeof body['commit'] === 'string' && COMMIT.test(body['commit']) ? body['commit'] : null
       const reason = cleanReason(body['reason'])
