@@ -324,7 +324,7 @@ if (import.meta.main) {
     console.log(`${id} ${path.basename(out)}: ${seconds.toFixed(1)} s, ${['mp4', 'webm', 'webp'].filter((k) => fs.existsSync(`${out}.${k}`)).map((k) => `${k} ${Math.round(fs.statSync(`${out}.${k}`).size / 1000)} kB`).join(', ')}`)
   } catch (e) {
     // What it looked like when it did not go on.
-    const p = on.pages().at(-1), wrong = path.join(os.tmpdir(), `vocorum-film-wrong-${id}-${device}.png`)
+    const p = on.pages().at(-1), wrong = path.join(to, `wrong-${id}-${device}.png`)
     await p?.screenshot({ path: wrong }).then(() => console.log(`Error: ${wrong}`), () => {})
     throw e
   } finally {

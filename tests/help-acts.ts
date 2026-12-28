@@ -526,7 +526,7 @@ export const LAST: Record<string, (a: Actor) => Promise<void>> = {
     await tap(page.getByRole('switch', { name: 'Agents on Workstation may use it' }))
     await tap(page.getByRole('button', { name: 'Add', exact: true }))
     await wait(700)
-    await see(page.getByText('GITHUB_TOKEN').first())
+    await see(page.getByText('GITHUB_TOKEN is in the vault').last())
     await wait(1100)
   },
   bookmark: async ({ p, tap, wait, touch }) => { if (touch) await tap(p.getByRole('tab', { name: 'Bookmarks' }).or(p.getByRole('button', { name: 'Bookmarks' })).last()); await wait(1300) },
