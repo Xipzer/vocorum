@@ -213,6 +213,21 @@ const asideOf = (paths: HubPaths) => {
 // One that was stopped takes up to its 5 s to end, and has the folder until then.
 const ended = async (paths: HubPaths) => { for (let i = 0; i < 50 && folderOwner(paths); i++) await new Promise((resolve) => setTimeout(resolve, 200)) }
 
+// One that was only just starting is not known yet to its own `service stop`, which says nothing of it, and would run on without its files.
+async function endServer(file: string) {
+  const { execFile } = await import('node:child_process')
+  // It names itself by the resolved file, and the hub's folder may be behind a link.
+  const names = [file, fs.realpathSync(file)]
+  const pids = () => new Promise<number[]>((resolve) => execFile('ps', ['-axww', '-o', 'pid=,args='], { maxBuffer: 1 << 26 }, (_, out) =>
+    resolve(String(out).split('\n').flatMap((line) => { const [, pid, args] = /^\s*(\d+) (.*)$/.exec(line) ?? []; return names.some((name) => args?.startsWith(`${name} serve`)) ? [Number(pid)] : [] }))))
+  for (let i = 0; i < 25; i++) {
+    const left = await pids()
+    if (!left.length) return
+    if (i % 10 === 0) for (const pid of left) try { process.kill(pid) } catch {}
+    await new Promise((resolve) => setTimeout(resolve, 200))
+  }
+}
+
 /** Stops the hub in this folder and its agents, services included; `vocorum setup` starts them again. */
 export async function stopAll(config: HubConfig | null, paths: HubPaths, repo: string) {
   await uninstall(config, paths, { execute: true, deleteData: false, repo, stopOnly: true })
@@ -297,7 +312,10 @@ export async function uninstall(config: HubConfig | null, paths: HubPaths, { exe
   const opencode = ownOpencode(paths)
   const kept = path.join(process.env['XDG_DATA_HOME'] || path.join(os.homedir(), '.local/share'), 'opencode'), hisOpencode = !stopOnly && opencode && fs.existsSync(kept) ? kept : null
   const copies = WINDOWS && opencode ? copiesOf(opencode, path.join(os.homedir(), '.cache/opencode')) : []
-  if (opencode && envs.some((f) => readEnv(f)['OPENCODE_PATH'] === opencode)) await step('process', 'stop OpenCode', () => run(opencode, ['service', 'stop']))
+  if (opencode && envs.some((f) => readEnv(f)['OPENCODE_PATH'] === opencode)) await step('process', 'stop OpenCode', async () => {
+    await run(opencode, ['service', 'stop'])
+    if (!WINDOWS) await endServer(opencode)
+  })
   const plugins = stopOnly ? [] : pluginsFor(ownPrograms(paths))
   for (const dir of plugins) await step('plugin', `remove ${dir}`, () => fs.rmSync(dir, { recursive: true, force: true }))
   if (moved) await step('discord', 'start your own Kimaki on Discord again, as it was', async () => startHis?.())

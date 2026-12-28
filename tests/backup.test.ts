@@ -418,8 +418,14 @@ test.skipIf(process.platform === 'win32')('uninstall with the data takes all the
     fs.rmdirSync(aside)
     expect(fs.existsSync(told)).toBe(false)
     fs.writeFileSync(path.join(paths.root, 'desk.env'), `OPENCODE_PATH=${opencode}\n`)
+    // One that its own word does not reach, as it is still starting, ends too; one from another folder goes on.
+    const runs = (argv0: string) => spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { argv0, stdio: 'ignore' })
+    const starting = runs(`${opencode} serve --service`), his = runs('/elsewhere/bin/opencode serve --service'), over = once(starting, 'exit')
     await uninstall(null, paths, { execute: true, deleteData: true, repo: '/nowhere' })
     expect(fs.readFileSync(told, 'utf8')).toBe('service stop\n')
+    await over
+    expect(his.exitCode ?? his.signalCode).toBeNull()
+    his.kill()
     make()
     // Never the services of whoever runs this test.
     expect(os.homedir()).toBe(home)
