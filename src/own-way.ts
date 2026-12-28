@@ -84,10 +84,10 @@ export class OwnWay {
     try {
       const [cmd, ...args] = await this.program(this.paths.root)
       if (!this.wanted) return
-      const door = new OwnDoor()
-      await door.open()
       fs.mkdirSync(wayDir(this.paths), { recursive: true, mode: 0o700 })
       fs.chmodSync(wayDir(this.paths), 0o700)
+      const door = new OwnDoor(wayDir(this.paths))
+      await door.open()
       // It needs nothing of the hub's environment but where the net and the certificates are.
       const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => /^(PATH|HOME|USERPROFILE|LOCALAPPDATA|APPDATA|SYSTEMROOT|WINDIR|TEMP|TMP|TMPDIR|SSL_CERT_(FILE|DIR)|(HTTPS?|NO|ALL)_PROXY)$/i.test(name)))
       const child = spawn(cmd!, args, { stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true, env })
@@ -123,6 +123,8 @@ export class OwnWay {
 
   private hear(said: Said) {
     for (const each of [...this.heard]) each(said)
+    if (said.is === 'failed') console.error(`[own way] ${said['at']}: ${said['why']}`)
+    if (said.is === 'shut') console.error(`[own way] port ${said['port']} did not open: ${said['why']}`)
     if (said.is === 'sign-in') this.now = { ...this.now, url: /^https?:\/\/\S+$/.test(String(said['url'])) ? String(said['url']) : null }
     if (said.is !== 'state') return
     const before = this.now.is, login = said['login'] ? String(said['login']) : null

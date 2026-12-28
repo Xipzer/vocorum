@@ -14,6 +14,8 @@ import { WINDOWS } from './platform.ts'
 export type OwnPeer = { address: string; port: number; to: string; login: string | null }
 
 const PEER = Symbol('the device behind the own way')
+// A Mac takes 104 bytes with the end, Linux 108.
+const DOOR = 'door-', LONGEST = 104
 const FIRST_LINE_MS = 2000, FIRST_LINE = 4096, WAITING = 64
 
 /** Who is behind a request that came in here; null: it came in elsewhere. */
@@ -36,12 +38,21 @@ export function carriesPeers(server: net.Server) {
 
 export class OwnDoor {
   readonly secret = crypto.randomBytes(32).toString('hex')
-  // A folder of its own with a name nobody knows before, open to this user alone (mkdtemp); a pipe has no folder.
-  private readonly dir = WINDOWS ? null : fs.mkdtempSync(path.join(os.tmpdir(), 'vocorum-way-'))
-  readonly at = this.dir ? path.join(this.dir, 'door') : `\\\\.\\pipe\\vocorum-${crypto.randomBytes(16).toString('hex')}`
+  private readonly dir: string | null
+  readonly at: string
   private readonly server = net.createServer((socket) => this.knock(socket))
   private readonly to = new Map<number, net.Server>()
   private waiting = 0
+
+  /** `within`: the hub's own folder for it, open to this user alone. The door has a folder there with a name nobody knows before; a pipe has none.
+   *  Not among the temporary files, which a system clears out after days: nobody could come in any more. Only where the path would be
+   *  longer than a system takes for a socket. */
+  constructor(within: string) {
+    if (!WINDOWS) for (const old of fs.readdirSync(within)) if (old.startsWith(DOOR)) fs.rmSync(path.join(within, old), { recursive: true, force: true })
+    const fits = Buffer.byteLength(path.join(within, `${DOOR}XXXXXX`, 'door')) < LONGEST
+    this.dir = WINDOWS ? null : fs.mkdtempSync(path.join(fits ? within : os.tmpdir(), DOOR))
+    this.at = this.dir ? path.join(this.dir, 'door') : `\\\\.\\pipe\\vocorum-${crypto.randomBytes(16).toString('hex')}`
+  }
 
   async open() {
     await new Promise<void>((done, failed) => this.server.once('error', failed).listen(this.at, done))

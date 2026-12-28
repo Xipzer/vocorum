@@ -29,23 +29,26 @@ export async function wayProgram(root: string, { sums = WAY_SUMS, system = SYSTE
   if (!there()) {
     const get = coming.get(file) ?? fetchWay(`${from}${name}.gz`, file, sum).finally(() => coming.delete(file))
     coming.set(file, get)
-    // An update of the hub names a newer one: without the net the one that was checked before goes on.
-    await get.catch((error) => {
-      const before = checked(dir)
-      if (!before) throw error
-      console.error('[own way] the newer program did not come, so the one from before goes on:', (error as Error).message)
+    // An update of the hub names a newer one: the one that was checked before goes on, and nobody waits outside for a slow line.
+    // The newer one is there for the next start.
+    const before = checked(dir)
+    if (before) {
+      get.catch((error) => console.error('[own way] the newer program did not come, so the one from before goes on:', (error as Error).message))
       return before
-    })
-    if (!there()) return checked(dir)!
-    writeWhole(path.join(dir, 'checked.json'), `${JSON.stringify({ file: path.basename(file), sum })}\n`)
-    for (const other of fs.readdirSync(dir)) if (other.startsWith('way-') && other !== path.basename(file)) try { fs.rmSync(path.join(dir, other)) } catch {}
+    }
+    await get
   }
+  if (noted(dir)?.sum !== sum) writeWhole(path.join(dir, 'checked.json'), `${JSON.stringify({ file: path.basename(file), sum })}\n`)
+  for (const other of fs.readdirSync(dir)) if (other.startsWith('way-') && other !== path.basename(file)) try { fs.rmSync(path.join(dir, other)) } catch {}
   return file
 }
 
+function noted(dir: string): { file: string; sum: string } | null {
+  try { return JSON.parse(fs.readFileSync(path.join(dir, 'checked.json'), 'utf8')) as { file: string; sum: string } } catch { return null }
+}
 function checked(dir: string): string | null {
   try {
-    const { file, sum } = JSON.parse(fs.readFileSync(path.join(dir, 'checked.json'), 'utf8')) as { file: string; sum: string }
+    const { file, sum } = noted(dir)!
     const at = path.join(dir, path.basename(file))
     return sumOf(fs.readFileSync(at)) === sum ? at : null
   } catch { return null }

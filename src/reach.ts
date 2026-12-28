@@ -58,6 +58,8 @@ export async function wakeTailscale(paths: HubPaths, way: OwnWay): Promise<Tails
   if ((await howFar(paths, way)).own) {
     const now = await way.signIn()
     if (now.is === 'failed') throw new HttpError(409, now.why ?? 'Tailscale was not turned on.')
+    // Asked and not refused: on a slow line its page takes longer, and the look every few seconds shows it.
+    if (now.is !== 'on' && !now.url) throw new HttpError(409, 'Tailscale has not answered yet. Its sign-in comes here once it does.')
     return ownNow(way)
   }
   let ended: Error | null = null

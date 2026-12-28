@@ -12,9 +12,10 @@ import { canWay, WAY_SUMS, wayProgram } from '../src/own-way-fetch.ts'
 
 const sum = (b: string) => crypto.createHash('sha256').update(b).digest('hex'), system = 'linux-x64', FIRST = 'the first program', NEXT = 'the next program'
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'way-fetch-')), files = new Map<string, Buffer>()
-let asked = 0, from = ''
-const server = http.createServer((req, res) => {
+let asked = 0, from = '', slow: PromiseWithResolvers<void> | null = null
+const server = http.createServer(async (req, res) => {
   asked++
+  await slow?.promise
   const file = files.get(req.url!)
   res.writeHead(file ? 200 : 404).end(file)
 })
@@ -55,7 +56,15 @@ test('after an update of the hub the program from before goes on until the newer
   // But not when it is no longer what was checked.
   fs.writeFileSync(before, 'changed')
   await expect(get(NEXT)).rejects.toThrow("Couldn't download")
+  lies(FIRST)
+  expect(await get(FIRST)).toBe(before)
+  // A slow line holds nobody up.
+  slow = Promise.withResolvers<void>()
   lies(NEXT)
+  expect(await get(NEXT)).toBe(before)
+  slow.resolve()
+  const next = path.join(path.dirname(before), `way-${system}-${sum(NEXT).slice(0, 12)}`)
+  await expect.poll(() => fs.existsSync(next)).toBe(true)
   const now = await get(NEXT)
   expect(fs.readFileSync(now, 'utf8')).toBe(NEXT)
   expect(fs.readdirSync(path.dirname(now)).sort()).toEqual(['checked.json', path.basename(now)])

@@ -1,6 +1,8 @@
 // A hub that only its own computer can open, and the press in Settings that lets the owner's other devices in: it is
 // offered once a private network is there, also one installed while the hub runs, and only at that computer.
 
+import type { HubPaths } from '../src/config.ts'
+import type { OwnWay } from '../src/own-way.ts'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -113,4 +115,12 @@ test('not from another computer, nor through a proxy on this one', async () => {
     expect((await ask('POST', headers)).status).toBeGreaterThanOrEqual(400)
   }
   expect(machine.started).toEqual([])
+})
+
+test('the hub\'s own way, asked for its page to sign in and not answered yet: it is said, and a page that came is handed on', async () => {
+  const { wakeTailscale } = await import('../src/reach.ts')
+  const way = (url: string | null) => { const now = { is: 'signed-out', url, name: null, address: null, login: null, phones: [], expires: null, why: null }; return { now, signIn: async () => now } as unknown as OwnWay }
+  const paths = { root: '/nowhere' } as HubPaths
+  await expect(wakeTailscale(paths, way(null))).rejects.toThrow('has not answered yet')
+  expect(await wakeTailscale(paths, way('https://login.example.com/a/1'))).toMatchObject({ own: true, is: 'signed-out', sign_in: 'https://login.example.com/a/1' })
 })
