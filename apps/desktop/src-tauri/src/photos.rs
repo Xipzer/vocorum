@@ -527,6 +527,12 @@ mod ios {
     });
   }
 
+  /// Any hub's: a call goes on while he looks at another.
+  pub fn call_known(app: &AppHandle) {
+    let app = app.clone();
+    vocorum_photos::call::known(move || crate::homes::shell(&app).all().iter().any(|home| home.voice.busy()));
+  }
+
   /// A tapped alert (AlertTaps.swift) takes the window to its conversation, also when the tap started
   /// the app: the Swift side keeps the tap until it is taken here, once on hearing of it and once at the
   /// start (a tap that came before this listener did).
@@ -755,7 +761,7 @@ mod ios {
 }
 
 #[cfg(target_os = "ios")]
-pub use ios::{alert_address, alert_is_new, alert_taps, call, lock_covers, alerts_over, alerts_read, alerts_kept, alerts_there, icon_number, memory_warnings, ready};
+pub use ios::{alert_address, alert_is_new, alert_taps, call, call_known, lock_covers, alerts_over, alerts_read, alerts_kept, alerts_there, icon_number, memory_warnings, ready};
 
 /// Text from the iOS side for pairing (see pairing.rs).
 #[cfg(target_os = "ios")]

@@ -107,6 +107,23 @@ pub mod lock {
   }
 }
 
+/// Whether a call runs or is being joined, asked by the app's Swift side (Leaving.swift).
+#[cfg(target_os = "ios")]
+pub mod call {
+  use std::sync::OnceLock;
+
+  static ASKED: OnceLock<Box<dyn Fn() -> bool + Send + Sync>> = OnceLock::new();
+
+  pub fn known(asked: impl Fn() -> bool + Send + Sync + 'static) {
+    ASKED.get_or_init(|| Box::new(asked));
+  }
+
+  #[no_mangle]
+  extern "C" fn vocorum_in_call() -> bool {
+    ASKED.get().is_some_and(|asked| asked())
+  }
+}
+
 /// What the phone is connected over (NetworkPath.swift).
 #[cfg(target_os = "ios")]
 pub mod network {

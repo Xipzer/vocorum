@@ -41,9 +41,10 @@ final class Leaving: NSObject {
     scene.phone = UIDevice.current.userInterfaceIdiom == .phone
     scene.covered = Lock.shared.covers
     scene.above = webview.superview !== view || host.presentedViewController != nil || view.window?.rootViewController?.presentedViewController != nil
-    // The microphone or camera the page has open (a call, Talk, a voice note), and what the app records by itself.
+    // A call, also one he only listens to or has muted; the microphone or camera the page has open (a voice note), and what the
+    // app records by itself.
     let own = AVAudioSession.sharedInstance().category
-    scene.live = webview.cameraCaptureState != .none || webview.microphoneCaptureState != .none || own == .playAndRecord || own == .record
+    scene.live = vocorumInCall() || webview.cameraCaptureState != .none || webview.microphoneCaptureState != .none || own == .playAndRecord || own == .record
     scene.read = UIAccessibility.isVoiceOverRunning || UIAccessibility.isSwitchControlRunning
     let begun = CACurrentMediaTime()
     guard still.leaves(scene, at: begun) else { return }
@@ -60,10 +61,9 @@ final class Leaving: NSObject {
     DispatchQueue.main.asyncAfter(deadline: .now() + Still.longest + 0.1) { [weak self] in
       if let self = self, self.still.late(at: CACurrentMediaTime()) { self.ends("its time was over") }
     }
-    // A film, and a call he only listens to, are known only by asking: the picture goes with the answer. The sound of either
-    // goes on under it.
+    // A film is known only by asking: the picture goes with the answer. Its sound goes on under it.
     webview.requestMediaPlaybackState { [weak self, weak picture] state in
-      if state == .playing, let picture = picture, self?.picture === picture { self?.ends("something plays") }
+      if state == .playing, let picture = picture, self?.picture === picture { self?.ends("a film") }
     }
   }
 
@@ -77,6 +77,10 @@ final class Leaving: NSObject {
     tell(String(format: "made in %.1f ms, lay %.0f ms: %@", took, (CACurrentMediaTime() - laid) * 1000, why))
   }
 }
+
+// Defined by the plugin's Rust side (photos/src/lib.rs), linked into the same app.
+@_silgen_name("vocorum_in_call")
+private func vocorumInCall() -> Bool
 
 /// It goes by itself when it no longer shows what stands there: the phone was turned, or changed between light and dark.
 private final class Picture: UIView {

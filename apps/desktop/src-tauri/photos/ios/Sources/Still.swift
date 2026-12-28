@@ -9,7 +9,7 @@ struct Still {
     var covered = false
     /// Something of iOS stands over the page: his photos, the camera, a question.
     var above = false
-    /// A call, Talk or a recording: what moves there he may want to see. What only plays is known a moment later (Leaving.swift).
+    /// A call, Talk or a recording: what moves there he may want to see. A film is known a moment later (Leaving.swift).
     var live = false
     /// VoiceOver or Switch Control is on: of a page that cannot be seen they lose their place.
     var read = false

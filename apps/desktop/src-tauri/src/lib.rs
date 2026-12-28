@@ -1783,6 +1783,8 @@ pub fn run() {
       #[cfg(target_os = "ios")]
       photos::lock_covers(&handle);
       #[cfg(target_os = "ios")]
+      photos::call_known(&handle);
+      #[cfg(target_os = "ios")]
       away::watch(&handle);
       #[cfg(target_os = "ios")]
       photos::alert_taps(&handle);
