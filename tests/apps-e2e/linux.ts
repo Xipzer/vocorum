@@ -23,6 +23,8 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 const groups = new Set<number>()
 // An AppImage unpacks itself (240 MB) at each start here and is ended before it can clean up.
 const unpacked = new Set<string>()
+// Before a hub takes a folder of its own, which goes with the run (tests/run-tmp.ts).
+const updateLog = path.join(os.tmpdir(), 'vocorum-e2e-update.log')
 process.once('exit', () => {
   for (const g of groups) try { process.kill(-g, 'SIGKILL') } catch {}
   for (const d of unpacked) fs.rmSync(d, { recursive: true, force: true })
@@ -222,7 +224,7 @@ export async function updateLinux({ from, to, link, timeoutMs = 300_000 }: { fro
   const aside = profiles.filter((p) => fs.existsSync(p)).map((p) => (fs.renameSync(p, `${p}.e2e-aside`), p))
   const child = spawn(file, ['--hidden', '--pair', link], {
     env: { ...process.env, ...display, VOCORUM_DATA_DIR: dataDir, VOCORUM_NO_APPROVAL_KEY: '1', VOCORUM_UPDATE_AUTO: '1', APPIMAGE_EXTRACT_AND_RUN: '1', TMPDIR: dir },
-    stdio: ['ignore', 'ignore', fs.openSync(path.join(os.tmpdir(), 'vocorum-e2e-update.log'), 'w')],
+    stdio: ['ignore', 'ignore', fs.openSync(updateLog, 'w')],
     detached: true,
   })
   child.unref()

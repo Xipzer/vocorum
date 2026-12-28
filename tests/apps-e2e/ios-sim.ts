@@ -26,6 +26,8 @@ const arg = (name: string, fallback: string) => {
 }
 const mac = arg('mac', 'mac')
 const app = arg('app', '~/vocorum-staging.noindex/ios-sim/Vocorum.app')
+// Before a hub takes a folder of its own, which goes with the run (tests/run-tmp.ts).
+const reportFile = arg('report', path.join(os.tmpdir(), 'vocorum-ios-sim-report.json'))
 const keep = process.argv.includes('--keep')
 const BUNDLE = 'dev.xipz.vocorum'
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
@@ -390,7 +392,7 @@ try {
       linked = ssh(`xcrun simctl spawn "$(cat /tmp/vocorum-ios-sim/udid)" log show --last 30s --style compact --predicate 'eventMessage CONTAINS "url scheme: vocorum" OR eventMessage CONTAINS "Open in"' 2>/dev/null | grep -oE 'handle url scheme: vocorum|title: Open in [^;]*' | sort -u || true`).trim()
     }
   }
-  fs.writeFileSync(arg('report', path.join(os.tmpdir(), 'vocorum-ios-sim-report.json')), JSON.stringify(report, null, 2))
+  fs.writeFileSync(reportFile, JSON.stringify(report, null, 2))
 
   const tries = report.parts ?? [], last = tries.at(-1)
   check('an upload in parts that is cut says the hub is not reached', tries.length > 1 && tries[0].status === 0, JSON.stringify(tries[0]))

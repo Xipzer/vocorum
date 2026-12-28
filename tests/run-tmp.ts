@@ -1,7 +1,8 @@
 // Every run of the tests has a temporary folder of its own, for all it starts: hubs, browsers, what those start.
 // Browsers leave files there that no test knows of (WebKit writes each blob for IndexedDB to one, and leaves it when
 // the store refuses it). It goes with the run; one of a run that was killed goes when the next begins.
-// Taken in vitest.config.ts, before the first worker starts: they inherit it.
+// Taken in vitest.config.ts, before the first worker starts: they inherit it. A hub of the tests or a demo that is started by
+// hand takes one too: ninety-three killed ones had left theirs within a day.
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -54,8 +55,8 @@ export function inMemory(mounts = '/proc/mounts', memory = '/proc/meminfo') {
 
 export function ownTmp() {
   const memory = inMemory(), base = memory ?? os.tmpdir(), dir = path.join(base, `${PREFIX}${space()}-${process.pid}-${startOf(process.pid)}`)
-  // The config is read again in the same process (watch mode).
-  if (path.basename(os.tmpdir()) === path.basename(dir)) return
+  // Inside a run already: a worker, or the config read again (watch mode).
+  if (path.basename(os.tmpdir()).startsWith(PREFIX)) return
   for (const at of new Set([base, os.tmpdir()])) sweepRuns(at)
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
   for (const name of ['TMPDIR', 'TMP', 'TEMP']) process.env[name] = dir

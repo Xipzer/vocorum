@@ -5,6 +5,7 @@ import { hubPaths, initHub } from '../src/config.ts'
 import { Hub, type HubOptions } from '../src/hub.ts'
 import { choose } from '../src/night-copy.ts'
 import { SoftAuthenticator } from './authenticator.ts'
+import { ownTmp } from './run-tmp.ts'
 import type { Browser, BrowserContext, BrowserType, Locator, Page, Route } from 'playwright-core'
 
 /** The tests were written on the Vocorum look, the default before Discord's Dark: a device of `context` shows it
@@ -18,6 +19,7 @@ export const withNetwork = (target: Page | BrowserContext) => target.addInitScri
 export const LOGIN = 'owner@example.com'
 
 export async function startTestHub({ tailscaleLogin = LOGIN, push, extensions, gatewayIdentifyTimeoutMs }: { tailscaleLogin?: string | null; push?: HubOptions['push']; extensions?: HubOptions['extensions']; gatewayIdentifyTimeoutMs?: number } = {}) {
+  ownTmp()
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'vocorum-test-'))
   const paths = hubPaths(root)
   const config = initHub(paths, { tailscaleLogin })

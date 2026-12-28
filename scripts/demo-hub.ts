@@ -20,6 +20,7 @@ import { hubPaths, initHub, readSecret, saveConfig } from '../src/config.ts'
 import { ADMIN_GUILD_NAME, ADMIN_MACHINE, shieldPng } from '../src/admin.ts'
 import { Hub } from '../src/hub.ts'
 import { appPairLink } from '../src/private-listener.ts'
+import { ownTmp } from '../tests/run-tmp.ts'
 
 export const LOGIN = 'you@example.com'
 export const FOOTER = (time: string, pct: number) => `-# *kimaki ⋅ main ⋅ ${time} ⋅ ${pct}% ⋅ claude-opus-5-5*`
@@ -52,6 +53,7 @@ export async function startDemoHub(webDir = path.resolve(import.meta.dirname, '.
   // The demo hub never lists this machine's own services.
   process.env['VOCORUM_SYSTEMCTL'] = 'false'
 
+  ownTmp()
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'vocorum-demo-'))
   const paths = hubPaths(root)
   // apps: a private listener on 127.0.0.1 too, so the native apps can pair (pairLink).

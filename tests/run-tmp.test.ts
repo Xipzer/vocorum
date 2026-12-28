@@ -41,6 +41,22 @@ test('a run has a temporary folder of its own, gone when it ends; a killed run\'
   } finally { going.child.kill('SIGKILL') }
 })
 
+test('a hub or a demo started by hand and killed leaves nothing once the next begins', async () => {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'hand-'))
+  for (const start of ["(await import('./tests/helpers.ts')).startTestHub()", "(await import('./scripts/demo-hub.ts')).startDemoHub()"]) {
+    const child = spawn(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', `const t = await ${start}; console.log(t.paths.root); setInterval(() => {}, 1000)`], { cwd: root, env: { ...process.env, TMPDIR: base }, stdio: ['ignore', 'pipe', 'ignore'] })
+    const over = new Promise((r) => child.once('exit', r))
+    let said = ''
+    child.stdout.on('data', (d) => { said += String(d) })
+    try { await vi.waitFor(() => expect(said).toMatch(/vocorum-(test|demo)-\w+\n/), { timeout: 40_000, interval: 50 }) } finally { child.kill('SIGKILL') }
+    await over
+    expect(runs(base), start).toHaveLength(1)
+    await run(base, '').over
+    // tsx keeps what it made of our sources there.
+    expect(fs.readdirSync(base).filter((name) => !name.startsWith('tsx-')), start).toEqual([])
+  }
+}, 90_000)
+
 test.skipIf(process.platform !== 'linux')('a run keeps its files in memory where there is room and programs may run from it, and nobody named a folder', () => {
   const file = (name: string, text: string) => { const at = path.join(os.tmpdir(), name); fs.writeFileSync(at, text); return at }
   const mounts = (options: string) => file('mounts', `none /dev/shm tmpfs ${options} 0 0\n`), free = (kb: number) => file('meminfo', `MemTotal: 1 kB\nMemAvailable:   ${kb} kB\n`)
