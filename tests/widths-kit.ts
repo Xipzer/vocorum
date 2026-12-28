@@ -73,7 +73,8 @@ export const misfits = (p: Page): Promise<Find[]> => p.evaluate(() => {
   // --- things over one another: words on words, words on a picture or an icon
   type Thing = { el: Element; r: DOMRect }
   const things: Thing[] = lines.filter((l) => l.box.width > 3 && l.box.height > 5).map((l) => ({ el: l.el, r: l.box }))
-  for (const el of document.querySelectorAll('svg, img, input, select')) if (!el.parentElement?.closest('svg, .xterm') && shown(el) && !el.closest('.visually-hidden, [inert]')) { const r = seen(el.getBoundingClientRect(), el); if (r.width > 5 && r.height > 5) things.push({ el, r }) }
+  // A ground drawn in a shape of its own (data-drawn-ground) is what its words stand on, and only its corners reach into the next one's box.
+  for (const el of document.querySelectorAll('svg, img, input, select')) if (!el.parentElement?.closest('svg, .xterm') && !el.matches('svg[data-drawn-ground]') && shown(el) && !el.closest('.visually-hidden, [inert]')) { const r = seen(el.getBoundingClientRect(), el); if (r.width > 5 && r.height > 5) things.push({ el, r }) }
   things.sort((a, b) => a.r.top - b.r.top)
   const solid = (el: Element) => { const c = css(el).backgroundColor; return !(c === 'transparent' || /[,/] ?0?\.?\d*\)$/.test(c) && !/^rgb\(/.test(c) && !/, 1\)$/.test(c)) || css(el).backgroundImage !== 'none' }
   const drawn = (el: Element, x: number, y: number) => {
