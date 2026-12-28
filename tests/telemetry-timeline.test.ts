@@ -9,7 +9,7 @@ import { memberDevice, pairedDevice, startTestHub, type TestDevice } from './hel
 const MIN = 60_000, HOUR = 60 * MIN
 // A day in a zone five hours behind UTC, three days ago: its evening is in the next UTC day's file.
 const SINCE = Math.floor(Date.now() / (24 * HOUR)) * 24 * HOUR - 72 * HOUR + 5 * HOUR, UNTIL = SINCE + 24 * HOUR
-const CHAT = 'div.channel-list > div.category > div.tree > button.channel', SEND = 'div.footer > div.composer-box > div.composer > button.icon-button.send', LIST = 'div.app > section.chat[role=main] > div.messages.chat-history'
+const CHAT = 'div.channel-list > div.category > div.tree > button.channel', SEND = 'div.footer > div.composer-box > div.composer > button.icon-button.send', MIC = 'div.composer > button.icon-button.mic', LIST = 'div.app > section.chat[role=main] > div.messages.chat-history'
 let t: Awaited<ReturnType<typeof startTestHub>>, owner: TestDevice, member: TestDevice, id: string
 type E = Record<string, unknown>
 const ev = (at: number, k: string, more: E = {}): E => ({ k, t: SINCE + at, m: 1, v: 'thread', ...more })
@@ -37,7 +37,8 @@ beforeAll(async () => {
   // Another: slow, a second press on what did not answer, offline, a mark.
   const at = 20 * HOUR
   const gesture = ev(at + 3 * MIN, 'list-scroll', { ms: 640 })
-  keep(id, at + 4 * MIN, [tap(at), tap(at + 900), ev(at + MIN, 'native-touch', { ms: 200, longestMs: 140 }), ev(at + MIN + 10, 'native-touch', { ms: 200, longestMs: 30 }), ev(at + MIN + 20, 'press-sheet', { ms: 540 }), ev(at + 2 * MIN, 'network', { s: 'offline' }), ev(at + 2 * MIN + 30_000, 'network', { s: 'online' }), gesture, ev(at + 3 * MIN + 1000, 'keys', { n: 'div.composer > textarea', c: 30 }), ev(at + 3 * MIN + 3000, 'keys', { n: 'div.composer > textarea', c: 4 })])
+  // (The mic was pressed twice as well, and turned both times.)
+  keep(id, at + 4 * MIN, [tap(at), tap(at + 900), { ...tap(at + 1000, MIC), s: 'changed' }, { ...tap(at + 1900, MIC), s: 'changed' }, ev(at + MIN, 'native-touch', { ms: 200, longestMs: 140 }), ev(at + MIN + 10, 'native-touch', { ms: 200, longestMs: 30 }), ev(at + MIN + 20, 'press-sheet', { ms: 540 }), ev(at + 2 * MIN, 'network', { s: 'offline' }), ev(at + 2 * MIN + 30_000, 'network', { s: 'online' }), gesture, ev(at + 3 * MIN + 1000, 'keys', { n: 'div.composer > textarea', c: 30 }), ev(at + 3 * MIN + 3000, 'keys', { n: 'div.composer > textarea', c: 4 })])
   keep(id, at + 3 * MIN + 5000, [gesture], { felt: 'wrong' })
   // Two that the hub knows no more.
   keep('gone-1', 2 * HOUR, [tap(2 * HOUR), tap(2 * HOUR + MIN)])
@@ -61,7 +62,7 @@ test('a day begins and ends where he is, and has the stretches of each device wi
   expect(spans(phone.offline)).toEqual([[at + 2 * MIN, at + 2 * MIN + 30_000]])
   expect(spans(phone.slow)).toEqual([[at + MIN, at + MIN], [at + 3 * MIN, at + 3 * MIN]])
   expect(phone.wrong).toEqual([SINCE + at + 3 * MIN + 5000])
-  expect(most).toEqual([{ what: 'Send', n: 7 }, { what: 'A chat', n: 1 }])
+  expect(most).toEqual([{ what: 'Send', n: 7 }, { what: 'The microphone', n: 2 }, { what: 'A chat', n: 1 }])
   expect(again).toEqual([{ what: 'Send', n: 1 }])
 })
 
@@ -80,7 +81,7 @@ test('what happened is told in words, the same in a row as one line, sixty at a 
   const text = async (from: number, to: number) => (await lines(id, from, to)).lines.map((l) => l.text)
   expect(await text(HOUR, HOUR + 6 * MIN)).toEqual(['Opened a thread', 'Scrolled the chat', 'Left the app', 'Came back', 'Tapped Send'])
   const at = 20 * HOUR
-  expect(await text(at, at + 3 * MIN + 3000)).toEqual(['Tapped Send, 2 times', 'Slow, 140 ms', 'Went offline', 'Back online', 'Slow, 640 ms', 'Typed in the message box, 34 keys'])
+  expect(await text(at, at + 3 * MIN + 3000)).toEqual(['Tapped Send, 2 times', 'Tapped the microphone, 2 times', 'Slow, 140 ms', 'Went offline', 'Back online', 'Slow, 640 ms', 'Typed in the message box, 34 keys'])
   const before = await lines(id, at + 3 * MIN - 7000, at + 3 * MIN + 5000)
   expect(before.lines.at(-1)).toEqual({ at: SINCE + at + 3 * MIN + 5000, text: 'Felt wrong', tone: 'wrong' })
   keep(id, 12 * HOUR, Array.from({ length: 130 }, (_, i) => tap(12 * HOUR + i * 1000, i % 2 ? SEND : CHAT)))

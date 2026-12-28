@@ -30,7 +30,7 @@ const BY_ITSELF = new Set<string>(['network', 'resize', 'run-line', 'voice-gap',
 const HELD = new Set<string>(['press-sheet', 'sheet-open'])
 const GESTURES = new Set<string>([...HELD, 'mic-hold', 'mic-lock', 'mic-cancel', 'drawer-open', 'drawer-close', 'kb-dismiss-scroll', 'sheet-drag', 'list-scroll'])
 // After one of these a second tap on the same spot is no sign that the first did nothing.
-const ANSWERS = new Set<string>(['view', 'sheet-open', 'drawer-open', 'drawer-close', 'layer', 'keys', 'focus', 'keyboard', 'app'])
+const ANSWERS = new Set<string>(['view', 'sheet-open', 'drawer-open', 'drawer-close', 'layer', 'keys', 'focus', 'keyboard', 'app', 'film'])
 
 // Nobody does these from outside the app, whatever was told of it.
 const HIS = new Set<string>(['tap', 'hold', 'swipe', 'scroll', 'keys', 'view'])
@@ -96,7 +96,8 @@ function tappedAgain(events: Ev[]): string[] {
     if (e.k === 'tap') {
       const after = last ? e.t - last.t : 0
       if (last && last.n === e.n && after >= 250 && after <= 2000 && Math.abs((last.x ?? 0) - (e.x ?? 0)) < 0.03 && Math.abs((last.y ?? 0) - (e.y ?? 0)) < 0.03 && isControl(e.n)) out.push(controlWords(e.n))
-      last = e
+      // One that turned its control was answered.
+      last = e.s === 'changed' ? undefined : e
     } else if (ANSWERS.has(e.k)) last = undefined
   }
   return out

@@ -269,3 +269,24 @@ test.runIf(behaviour)('a tap just beside a control is told once he hits it, but 
     await expect.poll(told).toEqual(['beside'])
   } finally { await p.context().close() }
 })
+
+test.runIf(behaviour)('a tap that turned its control says so, and one that did nothing does not', async () => {
+  await f.hub.telemetry.erase()
+  const p = await f.page('phone', {}, { touch: true, ios: true, motion: 'reduced' })
+  const dir = path.join(f.hub.options.paths.root, 'telemetry')
+  try {
+    await f.go(p, `#/c/${threads[0]}`)
+    await expect.poll(() => p.evaluate(() => document.documentElement.dataset['recording'])).toBe('on')
+    await p.evaluate(() => {
+      const turns = document.createElement('button'), idle = document.createElement('button')
+      turns.setAttribute('aria-expanded', 'false')
+      turns.onclick = () => turns.setAttribute('aria-expanded', String(turns.getAttribute('aria-expanded') !== 'true'))
+      for (const [i, el] of [turns, idle].entries()) { el.textContent = 'Aim'; el.style.cssText = `position: fixed; left: 100px; top: ${300 + i * 80}px; width: 80px; height: 40px; z-index: 9998`; document.body.append(el) }
+    })
+    for (const y of [320, 320, 400]) { await p.touchscreen.tap(140, y); await p.waitForTimeout(600) }
+    await p.evaluate(() => void window.dispatchEvent(new Event('pagehide')))
+    const taps = () => (fs.existsSync(dir) ? (fs.readdirSync(dir, { recursive: true }) as string[]).filter((n) => n.endsWith('.jsonl') && !n.endsWith('.hub.jsonl')) : [])
+      .flatMap((n) => fs.readFileSync(path.join(dir, n), 'utf8').split('\n').filter(Boolean)).flatMap((line) => (JSON.parse(line) as { events: Array<{ k: string; s?: string }> }).events).filter((e) => e.k === 'tap').map((e) => e.s ?? '')
+    await expect.poll(taps).toEqual(['changed', 'changed', ''])
+  } finally { await p.context().close() }
+})

@@ -129,6 +129,11 @@ const OWN_SCROLL_MS = 1500
 // How long after a finger, a mouse button or a key of his went down a red note is still the answer to it.
 const OWN_NOTE_MS = 3000
 const KEYS_END_MS = 1000
+// What a control says of itself: a tap that turned it has been answered, though no layer opened (a round face with its buttons out,
+// a fold, a film that stops). Attributes alone, so nothing is measured.
+const SAYS = ['aria-expanded', 'aria-pressed', 'aria-selected', 'aria-checked', 'aria-current']
+const TURNS = `button, summary, video, audio, input, ${SAYS.map((a) => `[${a}]`).join(', ')}`
+const stands = (el: Element) => el instanceof HTMLMediaElement ? String(el.paused) : [...SAYS.map((a) => el.getAttribute(a)), el.localName === 'summary' && el.parentElement!.hasAttribute('open'), el instanceof HTMLInputElement && el.checked].join()
 const LAYERS = 'dialog[open], [role="dialog"], [role="menu"], [role="listbox"], [aria-modal="true"]'
 // What a "felt wrong" mark takes: the gestures of the seconds before it.
 export const FELT_MS = 10_000
@@ -291,10 +296,11 @@ export class Recorder {
     on('hashchange', () => this.add({ k: 'view' }))
 
     // Taps, holds and swipes: where the press began, on what, and how it ended.
-    const began = new Map<number, { n: string | undefined; x: number; y: number }>()
+    const began = new Map<number, { n: string | undefined; x: number; y: number; on: Element | null; was: string }>()
     on('pointerdown', (e) => {
       this.gestures.down(e.pointerId, e.clientX, e.clientY, e.timeStamp)
-      began.set(e.pointerId, { n: named(e.target), ...at(e) })
+      const on = e.target instanceof Element ? e.target.closest(TURNS) : null
+      began.set(e.pointerId, { n: named(e.target), ...at(e), on, was: on ? stands(on) : '' })
     })
     on('pointermove', (e) => this.gestures.move(e.pointerId, e.clientX, e.clientY))
     on('pointerup', (e) => {
@@ -302,8 +308,9 @@ export class Recorder {
       const from = began.get(e.pointerId)
       began.delete(e.pointerId)
       if (g && from) this.add({ ...g, ms: Math.round(g.ms), n: from.n, x: from.x, y: from.y })
-      lifted = g?.k === 'tap' ? { tap: this.waiting.at(-1), at: performance.now() } : undefined
-      this.layersSoon()
+      const tap = g?.k === 'tap' ? this.waiting.at(-1) : undefined
+      lifted = g?.k === 'tap' ? { tap, at: performance.now() } : undefined
+      this.layersSoon(() => { if (tap?.k === 'tap' && from?.on?.isConnected && stands(from.on) !== from.was) tap.s = 'changed' })
     })
     // How long the system took from the lift to the press the page answers.
     let lifted: { tap: Ev | undefined; at: number } | undefined
@@ -471,10 +478,11 @@ export class Recorder {
   }
 
   // Which layers are open (menus, sheets, dialogs), looked at once after something he did.
-  private layersSoon() {
+  private layersSoon(also?: () => void) {
     const gen = this.gen
     window.setTimeout(() => {
       if (!this.running || gen !== this.gen) return
+      also?.()
       const open = [...document.querySelectorAll(LAYERS)].map((el) => nameOf(el as unknown as Named)?.split(' > ').pop()).filter(Boolean).join(' ')
       if (open === this.layers) return
       this.layers = open
