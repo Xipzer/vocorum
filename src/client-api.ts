@@ -1251,11 +1251,11 @@ export class ClientApi {
       // under a message right the first time. To the owner alone, and it says whether he asks from that computer.
       const local_machine = (computers.agent === 'none' || computers.agent === 'setup') && setsUpHere() && this.hub.access.isHubOwner(v.userId)
         ? await localMachineAtOnce(this.hub.options.paths, here, computers, await this.hub.homeGeneral()) : undefined
-      const device = await signedIn()
-      if (device.id !== v.device.id || this.hub.userOf(device) !== v.userId) throw new HttpError(401, 'Not signed in')
       // `nameless`: in by an invite for several, which could not say who comes (Members.comesIn). The page asks for the name.
       const who = this.hub.access.isHubOwner(v.userId) ? null : await this.hub.twin.prisma.user.findUnique({ where: { id: v.userId }, select: { username: true, globalName: true } })
       const nameless = who && !who.globalName && NAMELESS.test(who.username)
+      const device = await signedIn()
+      if (device.id !== v.device.id || this.hub.userOf(device) !== v.userId) throw new HttpError(401, 'Not signed in')
       // `here`: he sits at the hub's own computer, where something else keeps him from the hub than on another device (web/src/why-away.ts).
       if (this.hub.access.isCurrent(view)) return { state, lines, own: { device: { id: device.id, name: device.name, ...(here && { here }) }, confirm_on, notifications: { ...state.notifications, push_subscribed }, ...(local_machine && { local_machine }), ...(nameless && { nameless }) } }
     }
