@@ -83,7 +83,6 @@ const NO_ROW = '.message, .composer, .chat-header, .panel-head, .panel-tabs, .us
   '.selection-controls, .run-bar, .voice-strip, .reply-bar, .log-picked, .service-search, .audio-player, .choice-foot, .oneoff-row, .secret-machines'
 /** Pages still to be drawn so. One that is goes from this list. */
 const LATER = new RegExp(`^(${[
-  '(Server )?Settings, (Channels|Roles|Members)', 'Server settings, Members, an invite', 'Forum settings, Overview', 'Settings, Appearance, a wallpaper', 'Settings, Backup, another folder',
   // Drawn by Theme: the pages outside Settings.
   'Machines, (Stats|a new computer)', 'Usage, limits of every kind', 'Inbox, Bookmarks', 'Dialog, what is shared with Sam',
 ].join('|')})$`)

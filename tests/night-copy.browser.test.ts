@@ -21,6 +21,8 @@ const FULL = 'The disk of the hub’s computer is full. Free some space there: i
 // The pictures may show another name than the tests.
 const OTHER = process.env['BACKUP_OTHER'] ?? 'attic'
 const GONE = 'The folder was not there. Plug its drive in, or start its program: the next night catches up.'
+/** What a phone's row says of it; all of it stands on the page behind the row. */
+const inShort = (why: string) => why.slice(0, why.indexOf('. ') + 1)
 const LATE = 'attic has had no backup for 16 days.'
 const STATES = {
   never: { choice: 'here' },
@@ -75,15 +77,17 @@ for (const [name, state] of Object.entries(STATES)) for (const size of ['desktop
     await still(p, `backup-${name}-${typeof size === 'string' ? size : 'tablet'}-${theme}`)
     if (behaviour) {
       const said = await page.innerText()
-      const expected = { never: 'None yet. The first comes by itself soon.', making: 'Making one now', normal: '84 MB', failed: FULL, away: GONE, late: GONE, other: 'With the files. A drive, a cloud folder or another computer.', off: 'The last one is from' }[name]!
-      expect(said).toContain(expected)
+      const expected = { never: 'None yet. The first comes by itself soon.', making: 'Making one now', normal: '84 MB', failed: FULL, away: GONE, late: GONE, other: 'With the files. A drive, cloud or computer.', off: 'The last one is from' }[name]!
+      const line = size === 'phone' && (expected === FULL || expected === GONE) ? inShort(expected) : null
+      expect(said).toContain(line ?? expected)
+      if (line) expect(said).not.toContain(expected)
       // He reads it on a phone as well, which is not the hub's.
       expect(said).not.toMatch(/this computer/i)
       expect(said.includes('Making one now')).toBe(name === 'making')
       if (name === 'normal') expect(said).toContain('6.8 GB')
       expect(said).not.toContain('sftp:')
       if (name === 'other') expect(said).toMatch(new RegExp(`^${OTHER[0]!.toUpperCase()}${OTHER.slice(1)}$`, 'm'))
-      if (name === 'failed') expect(said).toContain('84 MB')
+      if (name === 'failed' && !line) expect(said).toContain('84 MB')
       // Red is for what went wrong; a drive that is away is none.
       expect(await pill(p).count()).toBe(name === 'failed' || name === 'late' ? 1 : 0)
       if (name === 'late') expect(await pill(p).locator('[data-words]').getAttribute('data-words')).toBe(LATE)
@@ -93,6 +97,13 @@ for (const [name, state] of Object.entries(STATES)) for (const size of ['desktop
         const [a, b] = [(await row.boundingBox())!, (await row.locator('.button').first().boundingBox())!]
         expect(b.height).toBeLessThanOrEqual(typeof size === 'string' && size === 'desktop' ? 32 : 44)
         expect(Math.abs(a.y + a.height / 2 - b.y - b.height / 2)).toBeLessThan(3)
+      }
+      if (line) {
+        await page.locator('.settings-item.opens', { hasText: line }).tap()
+        const over = p.locator('.settings-behind > .behind .settings-content')
+        await over.getByText(expected).waitFor()
+        await over.locator('.settings-item', { hasText: 'The last one' }).waitFor()
+        await over.getByRole('button', { name: 'Back up now' }).waitFor()
       }
     }
     await p.context().close()
@@ -139,7 +150,8 @@ for (const size of ['phone', 'desktop'] as const) test.skipIf(!ready)(`another c
   expect((await row.innerText()).trim()).toMatch(/^Loft PC\s*Suggested by an agent: sam@loft:\/srv\/backups\/of-sam\/vocorum-nightly\s*Use$/)
   expect(await wide(p)).toBeLessThanOrEqual(0)
   await page.getByRole('radio', { name: /^Also in a folder/ }).click({ force: true })
-  await expect.poll(() => use.evaluateAll((all) => all.map((el) => el.getAttribute('aria-label') ?? ''))).toEqual(['Use Loft PC', 'Use Dropbox', 'Use attic', ''])
+  await expect.poll(() => use.evaluateAll((all) => all.map((el) => el.getAttribute('aria-label') ?? ''))).toEqual(['Use Loft PC', 'Use Dropbox', 'Use attic', ...(size === 'phone' ? [] : [''])])
+  if (size === 'phone') await page.getByRole('button', { name: 'Another folder' }).waitFor()
   expect(hub.asked).toEqual([])
   hub.now = { ...hub.now, found }
   await use.first().click()
@@ -176,7 +188,10 @@ test.skipIf(!behaviour)('another computer goes by the hub’s name for it, else 
   await (await named('sftp:sam@attic.example.com:/backups')).toBe('attic.example.com')
   await (await named('sftp:sam@loft.example.com:/backups')).toBe('Loft PC')
   await page.getByRole('button', { name: 'Change', exact: true }).click()
-  await page.getByText('vocorum backup --nightly sftp:attic:/folder').waitFor()
+  await page.getByRole('button', { name: 'Another folder' }).tap()
+  const over = p.locator('.settings-behind > .behind')
+  await over.getByText('vocorum backup --nightly sftp:attic:/folder').waitFor()
+  await over.getByRole('textbox', { name: /^Full path/ }).waitFor()
   expect(await wide(p)).toBeLessThanOrEqual(0)
   await p.context().close()
 }, 60_000)
@@ -187,14 +202,14 @@ test.skipIf(!behaviour)('one that failed is made again from the pill, which goes
   await page.getByText('Making one now').waitFor()
   expect(hub.asked).toEqual(['now'])
   hub.now = { ...hub.now, running: false }
-  await page.getByText(FULL).waitFor()
+  await page.getByText(inShort(FULL)).waitFor()
   await pill(p).click({ position: { x: 20, y: 8 } })
   await expect.poll(() => pill(p).count()).toBe(0)
-  expect(await page.innerText()).toContain(FULL)
+  expect(await page.innerText()).toContain(inShort(FULL))
   hub.now = { ...hub.now, here: good }
   await p.evaluate(() => { location.hash = '#/settings/devices' })
   await p.evaluate(() => { location.hash = '#/settings/backup' })
-  await expect.poll(() => page.innerText()).not.toContain(FULL)
+  await expect.poll(() => page.innerText()).not.toContain(inShort(FULL))
   expect(await pill(p).count()).toBe(0)
   await p.context().close()
 }, 60_000)
@@ -226,7 +241,7 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!ready)(`Machines 
     expect((await line.innerText()).replace(/\s+/g, ' ')).toBe(`The last backup failed. ${FULL} Open`)
     expect(await wide(p)).toBeLessThanOrEqual(0)
     await line.getByRole('button', { name: 'Open Settings, Backup' }).click()
-    await p.locator('.settings-layer').getByText(FULL).waitFor()
+    await p.locator('.settings-layer').getByText(size === 'phone' ? inShort(FULL) : FULL).waitFor()
     now = STATES.late
     await p.reload()
     await machines()

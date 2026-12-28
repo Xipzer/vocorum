@@ -15,13 +15,14 @@ import { PasteField } from './PasteField.tsx'
 import { PressButton } from './PressButton.tsx'
 import { confirmSecret } from './secret-confirm.ts'
 import { room } from './service-words.ts'
-import { Feedback, Group, Item, Page, Radios, useFeedback } from './SettingsKit.tsx'
-import type { Standing } from './state-sign.tsx'
+import { Act, Behind, Feedback, Group, Item, Page, Radios, Thing, useFeedback, useRoomy } from './SettingsKit.tsx'
+import { StateSign, type Standing } from './state-sign.tsx'
 import { store } from './store.ts'
 import { dateTime } from './text.ts'
 import { WaitLine } from './WaitRing.tsx'
 
 const KEY = 'backup-key'
+const HERE = 'On the hub’s computer'
 // A nightly copy that is older has missed a night at least.
 const FRESH_MS = 2 * 86_400_000
 /** How the last one in a place stands: nothing to say of it while there is none. One that failed since is there to be looked at,
@@ -38,6 +39,8 @@ export function BackupPage() {
   const [key, setKey] = useState<string | null>(null)
   const { place, elsewhere, trouble, found } = useBackupWords(now)
   const { here: confirms } = useConfirmers()
+  // Where a row has no room for more, what went wrong in a place and another folder stand on pages of their own.
+  const roomy = useRoomy(), [open, setOpen] = useState<'here' | 'there' | 'folder' | null>(null)
   const choice = useFeedback({ latestOnly: true, target: 'backup' })
   const folder = useFeedback()
   const load = (places?: boolean) => {
@@ -74,23 +77,34 @@ export function BackupPage() {
     setTyped('')
   })
   const last = (went: BackupView['there']) => running ? <WaitLine>Making one now</WaitLine> : went?.at ? `${dateTime(went.at)} · ${room(went.bytes ?? 0)}` : went?.why ? 'None yet' : 'None yet. The first comes by itself soon.'
-  const row = (label: string, went: BackupView['there'], control?: React.ReactNode) => (
-    <Item label={label} state={stands(went)} note={<>{last(went)}{!running && went?.why && <><br />{went.why}</>}</>}>{control}</Item>
+  const again = () => choice.run(async () => setNow(await api.backUpNow()))
+  const change = now.folder && confirms && !picking ? () => { setPicking(true); void load(true) } : undefined
+  const row = (label: string, went: BackupView['there'], of: 'here' | 'there', control?: React.ReactNode) => !roomy && !running && went?.why
+    ? <Item label={label} state={stands(went)} note={went.why.replace(/(?<=\.) .*/, '')} opens={() => setOpen(of)} />
+    : <Item label={label} state={stands(went)} note={<>{last(went)}{!running && went?.why && <><br />{went.why}</>}</>}>{control}</Item>
+  const wrong = open === 'here' ? now.here : open === 'there' ? now.there : undefined
+  const take = <PressButton className="button success" disabled={!typed.trim()} onPress={() => use(typed)}>Use</PressButton>
+  const other = (
+    <form className="settings-field" onSubmit={(e) => { e.preventDefault(); if (typed.trim()) void use(typed) }}>
+      <div className="settings-field-row"><PasteField className="settings-input" autoComplete="off" placeholder={now.found.length ? 'Another folder on the hub’s computer' : 'Full path on the hub’s computer'} aria-label="Full path of a folder" value={typed} onChange={(e) => setTyped(e.target.value)} />
+      {roomy && take}</div>
+    </form>
   )
+  const command = <p className="settings-note backup-command">For another computer, run on the hub’s computer: <code>vocorum backup --nightly sftp:attic:/folder</code></p>
   return (
     <Page title="Backup" stacked>
       <Group title="Last backup">
         {unread && <NotLoaded line reads={load}>{unread}</NotLoaded>}
-        {now.choice === 'off' ? <Item label="Off" note={now.here?.at ? `The last one is from ${dateTime(now.here.at)}.` : 'There is none.'} /> : row('On the hub’s computer', now.here)}
-        {now.folder && row(place, now.there, confirms && !picking && <button className="button" onClick={() => { setPicking(true); load(true) }}>Change</button>)}
+        {now.choice === 'off' ? <Item label="Off" note={now.here?.at ? `The last one is from ${dateTime(now.here.at)}.` : 'There is none.'} /> : row(HERE, now.here, 'here')}
+        {now.folder && row(place, now.there, 'there', change && <button className="button" onClick={change}>Change</button>)}
         {now.folder && (
-          <Item label="Its key" note={key === null ? `Opens the backup ${elsewhere ? 'there' : 'in your folder'}. Keep it somewhere else.` : <span className="settings-secret-value"><code>{key}</code></span>}>
+          <Item label="Its key" note={key === null ? roomy ? `Opens the backup ${elsewhere ? 'there' : 'in your folder'}. Keep it somewhere else.` : 'Keep it somewhere else.' : <span className="settings-secret-value"><code>{key}</code></span>}>
             {confirms ? <PressButton className="button" onPress={() => (key !== null ? setKey(null) : folder.run(async () => setKey((await confirmSecret<{ value: string }>(KEY, 'reveal')).value)))}>{key !== null ? 'Hide' : 'Show'}</PressButton>
               : <ConfirmElsewhere url="#/settings/backup" verb="Show or change" className="button" />}
           </Item>
         )}
         {!picking && !places.length && <Feedback text={folder.text} />}
-        {trouble.map(({ said }) => <FormError key={said} busy={running} retry={() => void choice.run(async () => setNow(await api.backUpNow()))}>{said}</FormError>)}
+        {trouble.map(({ said }) => <FormError key={said} busy={running} retry={() => void again()}>{said}</FormError>)}
       </Group>
       <Group title="Every night">
         <Radios name="backup" label="Every night" value={picking ? 'folder' : now.choice} onChange={(to) => {
@@ -100,8 +114,8 @@ export function BackupPage() {
           setKey(null)
           return choice.run(async () => setNow(await api.chooseBackup(to)))
         }} options={[
-          { id: 'here', label: 'On the hub’s computer', note: 'Everything but the files people sent.' },
-          { id: 'folder', label: 'Also in a folder I choose', note: 'With the files. A drive, a cloud folder or another computer.' },
+          { id: 'here', label: HERE, note: 'Everything but the files people sent.' },
+          { id: 'folder', label: 'Also in a folder I choose', note: 'With the files. A drive, cloud or computer.' },
           { id: 'off', label: 'Off' },
         ]} />
         <Feedback text={choice.text} />
@@ -110,14 +124,29 @@ export function BackupPage() {
         <Group title="Folder">
           {confirms ? <>
             {places.map((f) => <Item key={f.path} label={f.label} note={f.note}><PressButton className="button" aria-label={`Use ${f.label}`} onPress={() => use(f.path)}>Use</PressButton></Item>)}
-            {picking && <form className="settings-field" onSubmit={(e) => { e.preventDefault(); if (typed.trim()) void use(typed) }}>
-              <div className="settings-field-row"><PasteField className="settings-input" autoComplete="off" placeholder={now.found.length ? 'Another folder on the hub’s computer' : 'Full path on the hub’s computer'} aria-label="Full path of a folder" value={typed} onChange={(e) => setTyped(e.target.value)} />
-              <PressButton className="button success" disabled={!typed.trim()} onPress={() => use(typed)}>Use</PressButton></div>
-            </form>}
+            {picking && (roomy ? other : <Act icon="folder" opens onPress={() => setOpen('folder')}>Another folder</Act>)}
           </> : <div className="settings-actions confirm-elsewhere"><ConfirmElsewhere url="#/settings/backup" verb="Choose" className="button" /></div>}
-          {picking && <p className="settings-note backup-command">For another computer, run on the hub’s computer: <code>vocorum backup --nightly sftp:attic:/folder</code></p>}
+          {picking && roomy && command}
           <Feedback text={folder.text} />
         </Group>
+      )}
+      {!roomy && wrong?.why && (
+        <Behind title="Backup" onBack={() => setOpen(null)}>
+          <Thing picture={<span className="settings-thing-sign"><StateSign state={stands(wrong) ?? 'todo'} size={34} /></span>} name={open === 'here' ? HERE : place}>{wrong.why}</Thing>
+          {wrong.at && <Group><Item label="The last one" value={dateTime(wrong.at)} /></Group>}
+          <Group>
+            <Act icon="retry" onPress={async () => { await again(); setOpen(null) }}>Back up now</Act>
+            {open === 'there' && change && <Act icon="folder" onPress={() => { setOpen(null); change() }}>Change folder</Act>}
+          </Group>
+        </Behind>
+      )}
+      {!roomy && open === 'folder' && picking && (
+        <Behind title="Another folder" onBack={() => setOpen(null)}>
+          {other}
+          <div className="settings-actions end">{take}</div>
+          {command}
+          <Feedback text={folder.text} />
+        </Behind>
       )}
     </Page>
   )

@@ -47,6 +47,7 @@ async function appearance(p: Page, phone: boolean) {
     await p.locator('.user-panel-me').tap()
     await p.locator('.profile-dock button').tap()
     await p.locator('.settings-phone-row', { hasText: /^Appearance$/ }).first().tap()
+    await p.locator('.settings-item', { hasText: 'Wallpaper' }).tap()
   } else {
     await p.getByRole('button', { name: 'Settings', exact: true }).click()
     await p.getByRole('button', { name: 'User settings' }).click()

@@ -11,7 +11,7 @@ import type { UsageReport } from '../src/usage/allow.ts'
 import type { ServiceEvent } from '../web/src/api.ts'
 import { openDashboardTab } from './dashboard-tab.ts'
 import { dock, list, mac, samsMac, samsPc } from './dock-kit.ts'
-import { IOS_APP_FEATURES } from './fold-kit.ts'
+import { atRest, IOS_APP_FEATURES } from './fold-kit.ts'
 import { rewriteState, waitFor } from './helpers.ts'
 import { kimakiModel } from './kimaki-model-bot.ts'
 import { ago, channels, chat, DAY, dialog, docked, fleet, HOUR, menu, message, midnight, MIN, panel, pick, PICTURE, SEC, service, settings, type Surface, type Walk } from './surfaces-kit.ts'
@@ -444,9 +444,10 @@ export const STATES: Surface[] = [
     await f.go(p, `#/c/${f.demo.website.id}`); await p.evaluate(() => { location.hash = '#/settings/backup' })
     const page = p.locator('.settings-content').last()
     await page.getByRole('radiogroup', { name: 'Every night' }).waitFor(); await look('Settings, Backup, one that failed')
+    if (at.screen === 'phone') { await press(page.locator('.settings-item.opens').first()); const over = p.locator('.settings-behind > .behind'); await over.waitFor(); await look('Settings, Backup, what failed'); await atRest(p); await over.getByRole('button', { name: 'Back' }).tap(); await over.waitFor({ state: 'detached' }) }
     // The app confirms by itself, which nothing stands in for here.
     if (await p.evaluate(() => !('__TAURI_INTERNALS__' in window))) { await press(page.getByRole('button', { name: 'Show', exact: true })); await page.locator('.settings-secret-value').waitFor(); await look('Settings, Backup, its key') }
-    await press(page.getByRole('button', { name: 'Change', exact: true })); await page.getByRole('textbox', { name: 'Full path of a folder' }).waitFor(); await look('Settings, Backup, another folder')
+    await press(page.getByRole('button', { name: 'Change', exact: true })); if (at.screen === 'phone') await press(page.getByRole('button', { name: 'Another folder' })); await page.getByRole('textbox', { name: 'Full path of a folder' }).waitFor(); await look('Settings, Backup, another folder')
   } },
   { name: 'what the setup lacks', walk: async (at) => {
     const { p, press, look, screen } = at, row = (id: string, more: object) => ({ id, group: 'hub', state: 'todo', title: 'Alerts on iPhone and iPad', line: 'Apple gives no key for them yet.', ...more })

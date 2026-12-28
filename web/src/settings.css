@@ -1468,6 +1468,7 @@ button.settings-channel.category {
 .settings-item.opens > .settings-value:not(:has(*)) { display: block; }
 .settings-called { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; vertical-align: top; }
 .settings-called > bdi { min-width: 0; overflow: clip visible; text-overflow: ellipsis; }
+.settings-value-wallpaper { width: 56px; height: 32px; border-radius: 6px; background: linear-gradient(color-mix(in srgb, var(--bg-2) var(--chat-wallpaper-dim, 85%), transparent) 0 0), var(--chat-wallpaper, none) center / cover no-repeat, var(--bg-2); }
 .settings-value > .emoji { width: 24px; height: 24px; }
 .settings-tag-sign { display: grid; place-items: center; width: 26px; height: 26px; }
 .settings-tag-sign > .emoji { width: 24px; height: 24px; }
@@ -2676,6 +2677,7 @@ button.settings-channel.category {
     var(--chat-wallpaper, none) center / cover no-repeat,
     var(--bg-2);
 }
+.behind .wallpaper-preview { max-width: none; margin: 0 0 16px; }
 
 /* Accent colour: one row of round swatches, a ring on the chosen one, Custom last with a pencil
    (the shape of Discord's colour choice). The hex field shows only while Custom is open. */

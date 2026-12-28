@@ -668,6 +668,7 @@ export const SURFACES: Surface[] = [
       },
       Secrets: async (body) => { await body.locator('input, .settings-item').first().waitFor().catch(() => {}); await look('Settings, Secrets') },
       Appearance: async (body) => {
+        if (at.screen === 'phone') await press(body.getByRole('button', { name: /^Wallpaper/ }))
         await body.getByLabel('Wallpaper picture').setInputFiles(PICTURE); await body.locator('.wallpaper-preview').waitFor(); await look('Settings, Appearance, a wallpaper')
         await press(body.getByRole('button', { name: 'Remove', exact: true })); await body.locator('.wallpaper-preview').waitFor({ state: 'detached' })
       },

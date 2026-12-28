@@ -82,7 +82,7 @@ test.skipIf(!behaviour)('the last backup begins with how it stands: fine for two
       there = went
       await s.to('Backup')
       await place.waitFor()
-      await expect.poll(() => place.locator('svg').evaluateAll((all) => all.map((el) => el.getAttribute('class'))), { message: what }).toEqual(sign ? [sign] : [])
+      await expect.poll(() => place.locator('.state-sign').evaluateAll((all) => all.map((el) => el.getAttribute('class'))), { message: what }).toEqual(sign ? [sign] : [])
       // Its words, and those of the rows that have no sign, begin where those of a row with one do.
       const starts = await s.page.locator('.settings-item .settings-label').evaluateAll((all) => [...new Set(all.slice(0, 3).map((el) => el.getBoundingClientRect().left))])
       expect(starts, what).toHaveLength(1)

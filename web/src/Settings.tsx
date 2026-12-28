@@ -1307,35 +1307,62 @@ function AppIcons() {
 
 // A picture from this device behind the chat: choose, see it, dim it, remove it.
 function Wallpaper() {
-  const picture = useWallpaper()
-  const [dim, setDim] = useState(savedWallpaperDim)
+  const picture = useWallpaper(), roomy = useRoomy()
+  const [dim, setDim] = useState(savedWallpaperDim), [open, setOpen] = useState(false)
   const feedback = useFeedback()
   const file = useRef<HTMLInputElement>(null)
+  const note = 'Stays on this device and goes when you log out.', word = picture ? 'Change picture' : 'Choose picture'
+  const pick = () => file.current?.click(), remove = () => feedback.run(removeWallpaper)
+  const input = (
+    <input ref={file} type="file" accept="image/*" hidden aria-label="Wallpaper picture" onChange={(e) => {
+      const picked = e.target.files?.[0]
+      e.target.value = ''
+      if (picked) void feedback.run(() => setWallpaper(picked))
+    }} />
+  )
+  const dims = (
+    <Item stack label="Dim the picture">
+      <Slider label="Dim the picture" value={dim} stops={WALLPAPER_DIMS} unit="%" onChange={(d) => { setDim(d); setWallpaperDim(d) }} />
+    </Item>
+  )
+  if (!roomy) return (
+    <>
+      <Item label="Wallpaper" value={picture ? <span className="settings-value-wallpaper" role="img" aria-label="Your picture" /> : 'None'} opens={() => setOpen(true)} />
+      {!open && feedback.text?.ok === false && <Feedback text={feedback.text} />}
+      {open && (
+        <Behind title="Wallpaper" onBack={() => setOpen(false)}>
+          <p className="settings-note">{note}</p>
+          {picture && <div className="wallpaper-preview" role="img" aria-label="Wallpaper preview" />}
+          <Group>
+            <Act icon="image" onPress={pick}>{word}</Act>
+            {picture && dims}
+          </Group>
+          {input}
+          <Feedback text={feedback.text} />
+          {picture && <Group><Act last icon="trash" onPress={remove}>Remove</Act></Group>}
+        </Behind>
+      )}
+    </>
+  )
   return (
     <>
-      <Item label="Wallpaper" note="Stays on this device and goes when you log out.">
-        <input ref={file} type="file" accept="image/*" hidden aria-label="Wallpaper picture" onChange={(e) => {
-          const picked = e.target.files?.[0]
-          e.target.value = ''
-          if (picked) void feedback.run(() => setWallpaper(picked))
-        }} />
+      <Item label="Wallpaper" note={note}>
+        {input}
         <div className="settings-actions">
           {picture && (
-            <button className="button soft-danger" onClick={() => void feedback.run(removeWallpaper)}>
+            <button className="button soft-danger" onClick={() => void remove()}>
               Remove
             </button>
           )}
-          <button className="button" onClick={() => file.current?.click()}>
-            {picture ? 'Change picture' : 'Choose picture'}
+          <button className="button" onClick={pick}>
+            {word}
           </button>
         </div>
       </Item>
       {picture && (
         <>
           <div className="wallpaper-preview" role="img" aria-label="Wallpaper preview" />
-          <Item stack label="Dim the picture">
-            <Slider label="Dim the picture" value={dim} stops={WALLPAPER_DIMS} unit="%" onChange={(d) => { setDim(d); setWallpaperDim(d) }} />
-          </Item>
+          {dims}
         </>
       )}
       <Feedback text={feedback.text} />

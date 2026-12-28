@@ -216,21 +216,22 @@ test.skipIf(!behaviour)('buttons share a line with their text on a desktop and o
   expect(long).toContain('check-now phone')
 }, 300_000)
 
-// A wallpaper has two, which a narrower phone sets one under the other.
-test.skipIf(!behaviour)('the buttons of a row stay at its right on every phone, and its text keeps room to be read', async () => {
-  const p = await f.page('phone'), lines = [1, 2, 2]
+// A wallpaper has two wherever the page has room for them (PageRoom); on a narrower one a row has one thing at its right.
+test.skipIf(!behaviour)('two buttons stay side by side at the right of their row, on the narrowest page that has them too', async () => {
+  const p = await f.page('phone')
   await settings(p, 'phone', 'Appearance')
+  await p.setViewportSize({ width: 740, height: 956 })
   await p.getByLabel('Wallpaper picture').setInputFiles(path.resolve(import.meta.dirname, '../web/public/icon-192.png'))
   const one = p.locator('.settings-item', { has: p.getByRole('button', { name: 'Change picture' }) })
   await one.waitFor()
-  for (const [i, width] of [440, 390, 320].entries()) {
+  for (const width of [740, 640, 560]) {
     await p.setViewportSize({ width, height: 956 })
     const [row, text, ...buttons] = await boxes(one.locator('xpath=self::* | ./*[contains(@class, "settings-item-text")] | .//*[contains(@class, "settings-actions")]/button'))
     const mid = (all: Array<{ top: number; bottom: number }>) => (Math.min(...all.map((b) => b.top)) + Math.max(...all.map((b) => b.bottom))) / 2
     expect(text!.right - text!.left, `${width}: room for the text`).toBeGreaterThanOrEqual(115)
     for (const b of buttons) expect([b.left > text!.right, b.right < row!.right + 1], `${width}: at the right`).toEqual([true, true])
     expect(Math.abs(mid(buttons) - mid([text!])), `${width}: in the middle`).toBeLessThanOrEqual(2)
-    expect(new Set(buttons.map((b) => Math.round(b.top))).size, `${width}: lines of buttons`).toBe(lines[i])
+    expect(buttons.map((b) => Math.round(b.top)), `${width}: side by side`).toEqual(Array(2).fill(Math.round(buttons[0]!.top)))
   }
   await p.context().close()
 }, 60_000)
