@@ -8,8 +8,9 @@ import { UsageBar, UsageRing } from '../web/src/UsageBar.tsx'
 import { openDashboardTab } from './dashboard-tab.ts'
 import { behaviour, startFold, type Fold } from './fold-kit.ts'
 import { rewriteState } from './helpers.ts'
+import { paintedFrames } from './painted-frames.ts'
 import { apart, scaleOf, themeFile } from './scale-kit.ts'
-import { about, picture, says } from './scale-page-kit.ts'
+import { about, levelOf, picture, says, seenIn } from './scale-page-kit.ts'
 
 let f: Fold
 beforeAll(async () => { if (behaviour) f = await startFold() }, 120_000)
@@ -102,22 +103,32 @@ test.skipIf(!behaviour)('in every theme: green, over amber to red by how full it
   } finally { await p.context().close() }
 }, 120_000)
 
-test.skipIf(!behaviour)('a bar that fills up takes its colour along on the way, and at rest nothing of it runs', async () => {
-  const p = await f.page('desktop', {}, { motion: true, scale: 2 })
+test.skipIf(!behaviour)('a bar that fills up has the colour of how far it has come in every frame that is painted, and at rest none is', async () => {
+  const p = await f.page({ width: 420, height: 120 }, {}, { motion: true })
   try {
     await f.go(p, `#/c/${f.demo.kimaki.id}`)
-    const part = await drawn(p, undefined, { bar: bar('memory', 20), ring: h(UsageRing, { measure: 'memory', value: 20 }) })
-    for (const name of ['bar', 'ring']) {
-      const on = (percent: number) => part(name).evaluate((el, to) => {
-        const drawn = el.querySelector('i')!
-        drawn.style.setProperty('--part', String(to))
-        const [way, ...more] = drawn.getAnimations() as CSSTransition[]
-        way!.pause(); way!.currentTime = Number(way!.effect!.getComputedTiming().duration) / 4
-        return [way!.transitionProperty, more.length, Number(getComputedStyle(drawn).getPropertyValue('--part'))] as const
-      }, percent / 100)
-      const [property, more, now] = await on(97)
-      expect([property, more], name).toEqual(['--part', 0])
-      expect(now, name).toBeGreaterThan(0.21); expect(now, name).toBeLessThan(0.96)
+    const part = (await drawn(p, 'dark', { bar: bar('memory', 41) }))('bar')
+    // The frames come as pictures that lose a little: a thick bar has colours that can be read in them.
+    await p.addStyleTag({ content: '.measure-bar { height: 24px; border-radius: 12px }' })
+    await p.waitForTimeout(500)
+    const box = (await part.boundingBox())!, film = await paintedFrames(p)
+    await p.waitForTimeout(500)
+    const still = film.all.length
+    await part.locator('i').evaluate((el) => (el as HTMLElement).style.setProperty('--part', '0.96'))
+    await p.waitForTimeout(1200)
+    const over = film.all.length
+    await p.waitForTimeout(1000)
+    await film.stop()
+    expect(film.all.length - over, 'painted at rest').toBe(0)
+    const way: Array<{ far: number; is: number | 'white' }> = []
+    for (const { png } of film.all.slice(still)) {
+      const { at } = await seenIn(png), y = box.y + box.height / 2, track = at(box.x + box.width - 6, y)
+      const filled = Array.from({ length: Math.floor(box.width) }, (_, x) => x).filter((x) => apart(at(box.x + x, y), track) > 0.1).length
+      way.push({ far: Math.round((filled / box.width) * 100), is: levelOf('dark', at(box.x + filled - 6, y), 0.08) })
     }
+    expect(way.length, 'frames on the way').toBeGreaterThan(4)
+    expect(way.filter(({ far, is }) => !about(far, 4)(is))).toEqual([])
+    expect(way.map(({ far }) => far), 'from where it stood, on and on').toEqual(way.map(({ far }) => far).sort((a, b) => a - b))
+    expect([way[0]!.far >= 40, way.at(-1)!.far]).toEqual([true, 96])
   } finally { await p.context().close() }
 }, 60_000)

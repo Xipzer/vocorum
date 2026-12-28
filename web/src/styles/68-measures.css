@@ -22,9 +22,10 @@
   --hue: color-mix(in oklch, color-mix(in oklch, var(--low), var(--mid) calc(clamp(0, (var(--level) - var(--well)) / (var(--turn) - var(--well)), 1) * 100%)), var(--high) calc(clamp(0, (var(--level) - var(--turn)) / (var(--end) - var(--turn)), 1) * 100%));
 }
 /* How a bar and a ring are filled: the tip has the colour of its level, and the colours run to it from a little earlier on the
-   scale. --run is how much of the scale that is, --long how far the filled part goes. */
+   scale. --run is how much of the scale that is, less than from one turn to the next, so that nothing is green, amber and red at once;
+   --long is how far the filled part goes. */
 :is(.measure-bar, .usage-bar, .usage-ring) > i {
-  --run: 0.15;
+  --run: calc((var(--end) - var(--turn)) * 0.67);
   --long: 100%;
   --colours: var(--low) calc((1 - (var(--level) - var(--well)) / var(--run)) * var(--long)), var(--mid) calc((1 - (var(--level) - var(--turn)) / var(--run)) * var(--long)), var(--high) calc((1 - (var(--level) - var(--end)) / var(--run)) * var(--long));
   transition: --part calc(var(--move) * 3) ease-out;
