@@ -106,7 +106,8 @@ dl.update-detail { display: grid; grid-template-columns: max-content minmax(0, 1
   .update-devices summary { position: relative; }
   .update-devices details + details { border-top: 0; }
   .update-auto summary { grid-template-columns: 20px minmax(0, 1fr) 16px; row-gap: 2px; }
-  .update-auto summary small { grid-area: 2 / 2; }
+  /* Its line is there before this app has said how it is, so nothing moves when it has. */
+  .update-auto summary small { grid-area: 2 / 2; min-height: 1lh; }
   .update-auto summary > svg { grid-row: 1 / 3; }
   .update-auto summary > svg:last-child { grid-column: 3; }
   .update-detail { padding-left: 40px; }

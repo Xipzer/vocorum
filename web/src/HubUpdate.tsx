@@ -215,9 +215,9 @@ function Automatic({ hub, disabled }: { hub: HubUpdate | null; disabled: boolean
   if (!managed && !desktopUpdates) return null
   const hubAuto = hub?.mode === 'auto'
   const hubIs = hubAuto ? hub.whileBusy ? 'On' : 'When idle' : 'Off'
-  const appIs = automatic === null ? error ? 'Unknown' : 'Checking…' : automatic ? 'When idle' : 'Off'
-  // Each by its name only where they differ.
-  const says = !desktopUpdates ? hubIs : !managed || hubIs === appIs ? appIs : `Hub: ${hubIs.toLowerCase()} · This app: ${appIs.toLowerCase()}`
+  const appIs = automatic === null ? 'Unknown' : automatic ? 'When idle' : 'Off'
+  // Each by its name only where they differ, and nothing for the moment until this app has said how it is.
+  const says = !desktopUpdates ? hubIs : automatic === null && !error ? null : !managed || hubIs === appIs ? appIs : `Hub: ${hubIs.toLowerCase()} · This app: ${appIs.toLowerCase()}`
   const switches = <>
     {managed && <>
       <Item label="Update the hub automatically" note={hub.mode === 'off' ? 'Update checks are disabled on this hub.' : 'Off: you choose when to install.'}>

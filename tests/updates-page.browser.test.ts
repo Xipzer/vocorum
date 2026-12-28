@@ -6,7 +6,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { chromium, type Browser, type Page } from 'playwright-core'
-import { IOS_USER_AGENT, iosApp } from './fold-kit.ts'
+import { atRest, IOS_USER_AGENT, iosApp } from './fold-kit.ts'
 import { inTurn, rewriteState, startTestHub, visit } from './helpers.ts'
 import { leaps, watchLeaps } from './leaps-kit.ts'
 import { initHub } from '../src/config.ts'
@@ -71,7 +71,7 @@ const devices = [
 ]
 const APP = { version: '0.2.20', ready: '0.2.24' }
 type Options = {
-  devices?: object[]; app?: { version: string; ready: string | null; build?: string; platform?: string; auto?: boolean; pending?: number; ui?: { running: number | null; ready: number | null; builtin: number } }
+  devices?: object[]; app?: { version: string; ready: string | null; build?: string; platform?: string; auto?: boolean; pending?: number; slow?: boolean; ui?: { running: number | null; ready: number | null; builtin: number } }
   phone?: boolean; owner?: boolean; theme?: string; install?: { status: number; json: object }; check?: { status: number; json: object }
   // The page's clock runs from NOW, timers and performance.now with it (clock.install), instead of a Date
   // fixed at NOW: for the cases that move time on and the ones that step only the wall clock.
@@ -92,7 +92,7 @@ async function open(update: object | (() => object), options: Options = {}) {
   if (options.theme) await page.addInitScript(theme => localStorage.setItem('theme', theme), options.theme)
   if (options.owner === false) await rewriteState(page, state => ({ ...state, hub_owner: false }))
   if (app) {
-    if (!ios) await page.addInitScript(`window.calls = []; window.offer = ${JSON.stringify(app.ready)}; window.auto = ${!!app.auto}; window.heard = []; window.__TAURI_INTERNALS__ = { transformCallback: cb => window.heard.push(cb) - 1, invoke: async (cmd, args) => {
+    if (!ios) await page.addInitScript(`window.calls = []; ${app.slow ? 'window.asked = new Promise(done => { window.answer = done });' : ''} window.offer = ${JSON.stringify(app.ready)}; window.auto = ${!!app.auto}; window.heard = []; window.__TAURI_INTERNALS__ = { transformCallback: cb => window.heard.push(cb) - 1, invoke: async (cmd, args) => {
       window.calls.push(cmd)
       // Its live events, as the app hands them on: without them the page says that the hub is away.
       if (cmd === 'events_subscribe') {
@@ -108,7 +108,7 @@ async function open(update: object | (() => object), options: Options = {}) {
       }
       // It answers only where it did not install: else the app ends.
       if (cmd === 'install_app_update') { if (window.failInstall) throw 'App install failed.'; return new Promise(() => {}) }
-      if (cmd === 'auto_update') return window.auto = args?.enabled ?? window.auto
+      if (cmd === 'auto_update') { await window.asked; return window.auto = args?.enabled ?? window.auto }
       if (cmd === 'take_update_check') return Boolean(window.askCheck)
       return false
     } }`)
@@ -549,6 +549,27 @@ check('mixed automatic updates: expose both actual values, write each independen
   await expect.poll(values).toEqual(['false', 'true'])
   expect(await auto.innerText()).toContain('five minutes')
   await p.context().close()
+})
+
+// Wide, as a narrower window with its value on a line of its own, and as a phone's row.
+check('until this app has said how it updates nothing stands for it, and then no row grows and no word moves', async () => {
+  const p = await open({ mode: 'auto', whileBusy: false, checked: checked([]) }, { app: { ...APP, ready: null, slow: true } })
+  try {
+    const read = async (says: string) => {
+      const places = []
+      for (const width of [1480, 700, 420]) {
+        await p.setViewportSize({ width, height: 900 })
+        const row = width < 560 ? p.locator('.updates-page .settings-item.opens', { hasText: 'Automatic updates' }) : p.locator('.update-auto summary')
+        await expect.poll(async () => (await row.innerText()).replace(/\s+/g, ' ').trim()).toBe(`Automatic updates${says}`)
+        await atRest(p)
+        places.push(await row.evaluate((el) => [el, [...el.querySelectorAll('span, .settings-label')].find((e) => e.textContent === 'Automatic updates')!, ...el.querySelectorAll('svg')].map((e) => { const { x, y, height } = e.getBoundingClientRect(); return [x, y, height].map(Math.round) })))
+      }
+      return places
+    }
+    const before = await read('')
+    await p.evaluate(() => (window as any).answer())
+    expect(await read(' Hub: when idle · This app: off')).toEqual(before)
+  } finally { await p.context().close() }
 })
 
 check('a non-owner can manage only the local desktop installation', async () => {
