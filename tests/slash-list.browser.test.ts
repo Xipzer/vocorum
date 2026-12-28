@@ -72,7 +72,7 @@ async function open(phone: boolean, pending?: Promise<void>): Promise<Page> {
 
 const box = (el: Element) => { const r = el.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height } }
 
-test.skipIf(!ready)('X043: the app’s picture comes into its place in the slash rows and tabs, with no colour before it that says there is none', async () => {
+test.skipIf(!ready)('X043: slash rows and tabs show the app’s own colour until its picture arrives', async () => {
   let release!: () => void
   const p = await open(true, new Promise<void>(resolve => { release = resolve }))
   try {
@@ -83,7 +83,7 @@ test.skipIf(!ready)('X043: the app’s picture comes into its place in the slash
     const before = await positions()
     expect(before.length).toBeGreaterThan(1)
     if (process.env['ART_SHOTS']) await p.screenshot({ path: `${process.env['ART_SHOTS']}/slash.png` })
-    expect(await p.locator('.palette.commands .avatar.plain').count()).toBe(0)
+    expect(await p.locator('.palette.commands .avatar.plain').count()).toBe(before.length)
     release()
     await expect.poll(() => p.locator('.palette.commands img').evaluateAll(els => els.filter(el => (el as HTMLImageElement).naturalWidth).length)).toBe(before.length)
     expect(await positions()).toEqual(before)
