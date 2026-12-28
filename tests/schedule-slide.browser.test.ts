@@ -1,9 +1,14 @@
 import { expect } from 'vitest'
+import { inTurn } from './helpers.ts'
 import { check, path701, scene } from './schedule-slide-kit.ts'
 
-for (const app of [false, true]) {
+const VIEWS = [false, true]
+/** The cases of a list for the app's view or a browser's: all of them, and three of both together in a round before a release. */
+const turn = <T,>(app: boolean, cases: readonly T[]) => inTurn(VIEWS.flatMap((view) => cases.map((it) => [view, it] as const)), 3).flatMap(([view, it]) => view === app ? [it] : [])
+
+for (const app of VIEWS) {
   const mode = app ? 'app' : 'browser'
-  for (const change of ['refreshed', 'withdraw', 'pending', 'identical', 'row-return'] as const) {
+  for (const change of turn(app, ['refreshed', 'withdraw', 'pending', 'identical', 'row-return'] as const)) {
     check(`scheduled slide: ${mode} after release ${change}`, async () => {
       const s = await scene(app)
       await s.ask()
@@ -21,7 +26,7 @@ for (const app of [false, true]) {
       expect(await s.row.count()).toBe(0)
     }, 15000)
   }
-  for (const change of ['pending', 'return', 'refreshed', 'withdraw', 'delete', 'sibling', 'same', 'identical', 'row-return', 'other-row', 'gone', 'delayed'] as const) {
+  for (const change of turn(app, ['pending', 'return', 'refreshed', 'withdraw', 'delete', 'sibling', 'same', 'identical', 'row-return', 'other-row', 'gone', 'delayed'] as const)) {
     const keep = change === 'same' || change === 'sibling' || change === 'other-row'
     check(`scheduled slide: ${mode} confirmation ${change}`, async () => {
       const s = await scene(app)
@@ -61,7 +66,7 @@ for (const app of [false, true]) {
       }
     }, 15000)
   }
-  for (const change of ['pending', 'return', 'refreshed', 'withdraw', 'delete', 'sibling', 'same'] as const) {
+  for (const change of turn(app, ['pending', 'return', 'refreshed', 'withdraw', 'delete', 'sibling', 'same'] as const)) {
     check(`scheduled slide: ${mode} posted ${change}`, async () => {
       const s = await scene(app)
       await s.act('conflict')
@@ -78,7 +83,7 @@ for (const app of [false, true]) {
       expect(await s.row.count()).toBe(0)
     }, 15000)
   }
-  for (const entry of ['footer', 'inbox', 'menu'] as const) {
+  for (const entry of turn(app, ['footer', 'inbox', 'menu'] as const)) {
     check(`scheduled slide: ${mode} retained row menu from ${entry}`, async () => {
       const s = await scene(app, entry)
       await s.row.locator('.hold-row-a11y').evaluate(el => (el as HTMLButtonElement).click())
@@ -101,6 +106,7 @@ for (const app of [false, true]) {
       expect(await s.other.count()).toBe(1)
     }, 15000)
   }
+  if (!inTurn(VIEWS, 1).includes(app)) continue
   // On a slow connection the list he saw before stands while it is read again.
   check(`scheduled slide: ${mode} menu open while the list is read again`, async () => {
     const s = await scene(app)
