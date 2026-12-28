@@ -50,13 +50,6 @@
   height: 1px;
   background: var(--group-line);
 }
-.routine-meta {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font: 400 12px/16px var(--font);
-  color: var(--text-faint);
-}
 /* A routine that is not running as usual says so beside how often: paused in a quiet pill,
    anything else (failed) in the danger colour. */
 .routine-state {
@@ -78,40 +71,14 @@
 .reminder-row.routine.paused .reminder-text {
   color: var(--text-muted);
 }
-/* Scheduled (Panels.tsx): a card for each kind, a row in two lines: what is written, and when and where. */
-.scheduled-list { container: scheduled / inline-size; }
+/* Scheduled (Panels.tsx): its lists are those of the Inbox (48-reminders.css). */
 .scheduled-list section { margin-top: 14px; }
 .scheduled-list section ~ section { margin-top: 20px; }
 .scheduled-list > .panel-note { margin: 12px 0 0; padding-inline: 32px 0; }
-.db-card > .reminder-row { margin: 0; padding: 0 8px; border-radius: 0; min-height: var(--row-two); }
-.db-card > .reminder-row .reminder-main { align-self: stretch; padding-block: 8px; }
-.reminder-main.planned { display: grid; grid-template-columns: 16px minmax(0, 1fr); align-content: center; gap: 2px 8px; }
-.planned > :not(.plan-sign) { grid-column: 2; }
-/* The sign, and what acts on the row, stand on the middle of the two lines, also where the row has more. */
-.plan-sign { grid-area: 1/1 / span 2; align-self: start; margin-top: 10px; color: var(--text-muted); }
-.db-card > .reminder-row > .icon-button { align-self: flex-start; margin-top: calc((var(--row-two) - var(--hit)) / 2); }
-.plan-hold > .hold-row-quick { align-self: flex-start; height: var(--row-two); }
-.planned > .reminder-text { display: block; min-width: 0; font: 600 14px/18px var(--font); color: var(--text-strong); overflow: clip visible; text-overflow: ellipsis; white-space: nowrap; margin: 0; padding: 0; }
-.planned > .reminder-when { display: block; min-width: 0; font: 400 13px/16px var(--font); overflow: clip visible; text-overflow: ellipsis; white-space: nowrap; }
-.planned > .reminder-when > * { font: inherit; color: inherit; }
-.planned > .reminder-when > :not(.routine-state) + :is(.reminder-error, .reminder-where, .routine-meta, .scheduled-file)::before { content: '·'; margin-inline: 4px; }
-.planned > .reminder-when > .routine-state { margin-inline-end: 6px; height: 16px; font: 600 11px/16px var(--font); vertical-align: top; }
-.planned .routine-meta { display: inline; margin: 0; }
+.reminder-when > .routine-state { margin-inline-end: 6px; height: 16px; font: 600 11px/16px var(--font); vertical-align: top; }
 .scheduled-file { display: inline-flex; align-items: baseline; gap: 4px; }
 .reminder-text > .scheduled-file + .scheduled-file { margin-inline-start: 8px; }
 .scheduled-file > svg { align-self: center; }
-/* Why it was not sent is read to its end. */
-.db-card > .reminder-row.failed { background: linear-gradient(90deg, color-mix(in srgb, var(--danger) 14%, transparent), transparent 60%); }
-.db-card > .reminder-row.failed :is(.plan-sign, .reminder-when) { color: var(--danger-text); }
-.db-card > .reminder-row.failed .reminder-when { white-space: normal; overflow-wrap: anywhere; }
-.plan-hold { flex: 1; align-self: stretch; }
-.db-card > .reminder-row:has(> .plan-hold) { padding-inline: 0; }
-.plan-hold > .hold-row-content { align-self: stretch; padding-inline-start: 8px; }
-@container scheduled (width < 460px) {
-  .db-card > .reminder-row.failed, .plan-hold > .hold-row-content { flex-wrap: wrap; }
-  .db-card > .reminder-row.failed .reminder-main { flex-basis: 60%; }
-  .db-card > .reminder-row .reminder-actions { order: 1; flex-basis: 100%; padding: 0 0 8px 24px; }
-}
 
 /* An agent's permission prompt: a solid card with the ask in words, the exact command,
    and Discord's buttons; amber while it waits, quiet once decided. */
@@ -212,5 +179,3 @@
 .inline-requests .request-actions {
   justify-content: flex-start;
 }
-/* A computer's drawers have an inset of their own: a row ends where the cards beside it end. */
-html[data-desktop] .inbox-panel .panel-body > .reminder-row { margin-inline: 0; }

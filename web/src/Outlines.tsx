@@ -56,7 +56,6 @@ const Chat = ({ i }: { i: number }) => (
     <Card i={0} />
   </div>
 )
-const Saved = ({ i }: { i: number }) => <div className="reminder-row"><Held><span className="reminder-main"><span className="reminder-text">{said(i)}</span><span className="reminder-when num"><Sign size={14} /><Unread of="Today at 12:41, #harbour" /></span></span></Held></div>
 function Found({ i }: { i: number }) {
   const cards = useDesktop()
   return <div className="result">
@@ -151,9 +150,9 @@ const LISTS = {
   card: { row: Card, rows: 3 },
   inbox: { row: Chat, rows: 3, long: true },
   'inbox mentions': { row: Chat, rows: 3, box: (rows) => <><Head of="Mentions 3" />{rows}</>, long: true },
-  saved: { row: Saved, rows: 3, long: true },
+  saved: { row: Kept, rows: 3, box: (rows) => <div className="plan-list"><div className="db-card">{rows}</div></div>, long: true },
   found: { row: Found, rows: 8, long: true },
-  scheduled: { row: Kept, rows: 3, box: (rows) => <section><h3 className="db-list-head"><Unread of="Messages 3" /></h3><div className="db-card">{rows}</div></section>, long: true },
+  scheduled: { row: Kept, rows: 3, box: (rows) => <section className="plan-list"><h3 className="db-list-head"><Unread of="Messages 3" /></h3><div className="db-card">{rows}</div></section>, long: true },
   linked: { row: Linked, rows: 3, box: (rows) => <><Head of="Working 3" />{rows}</>, long: true },
   notice: { row: Notice, rows: 8, box: (rows) => <><Head of="Recent Activity" className="notif-section" />{rows}</>, long: true },
   member: { row: Member, rows: 4 },

@@ -39,8 +39,7 @@
   --card-top: 8px; --card-end: 8px; --card-mid: 9px;
   flex: 1;
   grid-column: 1 / -1;
-  & .reminder-main > :first-child { padding-right: var(--quick-room, 0); }
-  & :is(.mention-open, .cm-main, .reminder-main, .inbox-place) { width: 100%; min-height: 44px; }
+  & :is(.mention-open, .cm-main, .inbox-place) { width: 100%; min-height: 44px; }
   & .ov-main { grid-template-columns: 16px minmax(0, 1fr); }
   & .mention-by { display: flex; align-items: baseline; }
   & :is(.ov-author, .cm-author) { min-width: 0; overflow: clip visible; text-overflow: ellipsis; white-space: nowrap; }
@@ -65,15 +64,13 @@ html:not([data-desktop]) {
   & .inbox-card .inbox-by { min-width: 0; }
   & .inbox-card .inbox-title { white-space: normal; }
   & .inbox-card .cm-server { overflow: clip visible; min-width: 0; text-overflow: ellipsis; }
-  & .reminder-when { flex-wrap: wrap; }
-  & .reminder-where { max-width: 100%; }
-  & .reminder-text, & .reminder-error { overflow-wrap: anywhere; }
 }
 
 /* Desktop Inbox: the 562px popout has a 102px header and 16px content inset.
    The five destinations share the same line, including Vocorum's For you. */
 html[data-desktop] .side-panel.inbox-panel.popout {
   --inbox-row: color-mix(in srgb, var(--bg-3), var(--text-strong) 2%);
+  --dashboard-card: var(--inbox-row);
   & .panel-head { height: 60px; border-bottom: none; padding: 8px var(--panel-inset) 0; background: transparent; }
   & .panel-title { font: 600 20px/24px var(--font); }
   & .panel-count { display: none; }
@@ -83,7 +80,6 @@ html[data-desktop] .side-panel.inbox-panel.popout {
   & .inbox-tabs .tab { flex: 1; min-width: 0; font: 600 15px/20px var(--font); padding: 0 0 8px; }
   & .inbox-read-all[aria-pressed=true] { color: var(--tab-accent, var(--accent-mark)); }
   & .panel-body { padding: 16px calc(var(--panel-inset) - var(--lane)) var(--foot-room) var(--panel-inset); }
-  & .panel-body > .panel-section:first-child { margin-top: 0; }
   & .inbox-card { border-radius: var(--r-group); background: var(--inbox-row); border: 1px solid var(--line-raised); }
   & .inbox-card { --words: 72px; margin: 0 0 16px; padding: 0; }
   & .inbox-card .unread-more { margin: 0 16px 16px var(--words); }
@@ -101,6 +97,11 @@ html[data-desktop] .side-panel.inbox-panel.popout {
   & .inbox-card .cm-jump { margin-left: auto; }
 }
 
+/* Its lists under each other: a heading and its cards, or a list on one card. */
+.inbox-panel .panel-body > :is(.db-list-head, .plan-list):not(:first-child) { margin-top: 20px; }
+/* A page of its own for Reminders or Bookmarks (a phone, an iPad): as far from the head's line as from the sides. */
+html:not([data-desktop]) .inbox-panel .panel-body:not(.notifications) > .plan-list { margin: 12px 8px; }
+
 /* A phone's Notifications page (Notifications.tsx), measured on Discord's iPhone (shots
    440pt wide): rows 24 in, a round 48 avatar, the sentence 17 after it in 16/20 with the verb bold,
    how long ago 17 from the end, the quote under it behind a 3 bar, its words 12 in (16/22, as a message), clamped to ten
@@ -108,8 +109,8 @@ html[data-desktop] .side-panel.inbox-panel.popout {
 .panel-body.notifications { --lane-y: auto; padding: 0 0 var(--page-foot); }
 /* Its rows light from edge to edge, so the page has no room at its sides: what is no row stands a page's inset in by itself,
    where it does on the page of Reminders. A request went from one edge of the glass to the other. */
-.notifications > :is(.reminder-row, .request-card, .not-loaded.line) { margin-inline: var(--page-inset); }
-.notifications > :is(.reminder-row, .request-card):first-child { margin-top: var(--page-inset); }
+.notifications > :is(.plan-list, .request-card, .not-loaded.line) { margin-inline: var(--page-inset); }
+.notifications > :is(.plan-list, .request-card):first-child { margin-top: var(--page-inset); }
 /* Its title is a screen's, Discord's 20 bold (size-phone-discord.md: "Messages", "Notifications"), as the
    Inbox's on an iPad already is (26-review-pass.css). */
 :is(.inbox-panel, .help) .panel-head .panel-title { font: 700 20px/24px var(--font); }

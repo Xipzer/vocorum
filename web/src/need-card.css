@@ -20,9 +20,9 @@
   & :is(.ov-choices, .ov-open) { margin-inline-start: 20px; }
   & .ov-form { padding-inline-start: 20px; }
   & .ov-open { font-weight: 600; }
-  /* A computer's X, in the column of the reminders' crosses; under a finger it is the row's quick button (hold-row.css). */
+  /* A computer's X, in the column of the crosses of the rows on a card; under a finger it is the row's quick button (hold-row.css). */
   &:has(> .ov-dismiss) { --x-room: 18px; }
-  & > .ov-dismiss { position: absolute; top: 5px; right: 7px; }
+  & > .ov-dismiss { position: absolute; top: 5px; right: 8px; }
 }
 @media (hover: hover) {
   .side-panel .need-card:hover { background: var(--fill-hover); }

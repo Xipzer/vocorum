@@ -35,12 +35,6 @@
 [data-edge='idle'] { --edge: var(--line-raised); }
 .container.accented { --edge: var(--bar); }
 .embed-card { --edge: var(--embed-color, var(--line-raised)); }
-/* A due reminder becomes a card while it carries a state, its words on the same left edge as those of the rows around it. */
-.reminder-row.due[data-edge] {
-  border: 1px solid var(--line-strong);
-  box-shadow: none;
-  padding-left: 11px;
-}
 /* On a computer a setting is a row on the page itself, with no card: the edge stands beside its words, which stay in line with the rest. */
 .settings-layer:not(.phone) .settings-item[data-edge]::before { left: -16px; }
 /* The in-app notification's outline is an inset shadow. */

@@ -1848,7 +1848,7 @@ export function InboxPanel({ onClose, onJump, onOpen, onForm, guildId, start, op
       {alerts.failed && <NotLoaded line meanwhile={null}>Couldn't check dismissed alerts.</NotLoaded>}
       {drawn.requests && <>
         {requests.map((r) => <RequestCard key={r.id} request={r} />)}
-        {due.map((r) => <ReminderRow key={r.id} reminder={r} due onJump={onJump} onOpen={onOpen} />)}
+        {due.length > 0 && <PlanList label="Reminders">{due.map((r) => <ReminderRow key={r.id} reminder={r} due onJump={onJump} onOpen={onOpen} />)}</PlanList>}
         {extensions.map((e) => e.InboxSection && <e.InboxSection key={e.id} onOpen={onOpen} />)}
       </>}
       {activity.length > 0 && <div className="panel-section notif-section">Recent Activity</div>}
@@ -1921,8 +1921,8 @@ export function InboxPanel({ onClose, onJump, onOpen, onForm, guildId, start, op
           ...(desktop || tab === 'reminders' ? [{ id: 'reminders' as const, label: 'Reminders' }] : []),
         ]} />
       </div>}
-      {tab === 'bookmarks' ? <StillRows ref={savedBody} className="panel-body" {...inboxRows}>{bookmarks.length ? bookmarks.map(b => <BookmarkRow key={b.message.id} bookmark={b} onJump={onJump} />) : listStatus('bookmarks') ?? <Empty icon="bookmark" title="No bookmarks" />}</StillRows>
-      : tab === 'reminders' ? <StillRows className="panel-body" {...inboxRows}>{reminders.length ? [...due, ...upcoming].map(r => <ReminderRow key={r.id} reminder={r} due={isDue(r)} fullText onJump={onJump} onOpen={onOpen} />) : listStatus('reminders') ?? <Empty icon="clock" title="No reminders" />}</StillRows>
+      {tab === 'bookmarks' ? <StillRows ref={savedBody} className="panel-body" {...inboxRows}>{bookmarks.length ? <PlanList label="Bookmarks">{bookmarks.map(b => <BookmarkRow key={b.message.id} bookmark={b} onJump={onJump} />)}</PlanList> : listStatus('bookmarks') ?? <Empty icon="bookmark" title="No bookmarks" />}</StillRows>
+      : tab === 'reminders' ? <StillRows className="panel-body" {...inboxRows}>{reminders.length ? <PlanList label="Reminders">{[...due, ...upcoming].map(r => <ReminderRow key={r.id} reminder={r} due={isDue(r)} onJump={onJump} onOpen={onOpen} />)}</PlanList> : listStatus('reminders') ?? <Empty icon="clock" title="No reminders" />}</StillRows>
       : tab === 'mentions' && !visible ? <div className="panel-body" {...liveRows}><InboxRead error={error} retry={source.retry} /></div>
       : tab === 'mentions' && compact ? <CompactMentions source={{ ...source, list: visible }} only={only} setOnly={setOnly} onJump={onJump} hidden={hidden} />
         : tab === 'mentions' ? <StillRows className="panel-body" ref={mentionBody} {...inboxRows}>{error && <InboxRead line error={error} retry={source.retry} />}{hidden ? <Empty icon="at" title="No mentions match your filters" /> : <MentionCards list={visible ?? []} place={returning.current?.id} onJump={jumpFromCard} unread={unread} onDismiss={canDismiss ? dismiss : undefined} />}</StillRows> : tab === 'unreads' ? (
@@ -1932,18 +1932,11 @@ export function InboxPanel({ onClose, onJump, onOpen, onForm, guildId, start, op
       ) : page ? phoneBody : (
         <StillRows className="panel-body" ref={notificationsBody} {...inboxRows}>
           {alerts.failed && <NotLoaded line meanwhile={null}>Couldn't check dismissed alerts.</NotLoaded>}
-        {drawn.reminders && reminders.length > 0 && (
-          <div className="panel-section">
-            Reminders {due.length > 0 && <span className="num">{due.length}</span>}
-          </div>
-        )}
-        {drawn.reminders && [...due, ...upcoming].map((r) => (
-          <ReminderRow key={r.id} reminder={r} due={isDue(r)} onJump={onJump} onOpen={onOpen} />
-        ))}
+        {drawn.reminders && reminders.length > 0 && <PlanList title="Reminders" n={due.length}>{[...due, ...upcoming].map((r) => <ReminderRow key={r.id} reminder={r} due={isDue(r)} onJump={onJump} onOpen={onOpen} />)}</PlanList>}
         {drawn.requests && requests.length > 0 && (
-          <div className="panel-section">
+          <h3 className="db-list-head">
             Requests {pendingCount > 0 && <span className="num">{pendingCount}</span>}
-          </div>
+          </h3>
         )}
         {drawn.requests && requests.map((r) => (
           <RequestCard key={r.id} request={r} />
@@ -1951,13 +1944,13 @@ export function InboxPanel({ onClose, onJump, onOpen, onForm, guildId, start, op
         {drawn.agents && <>
         {agentsNote}
         {cards.length > 0 && (
-          <div className="panel-section">
+          <h3 className="db-list-head">
             {STATE_WORDS.waiting} <span className="num">{cards.length}</span>
-          </div>
+          </h3>
         )}
         {cards.map(needCard)}
         {alerts.sections.map(section => section.rows.length > 0 && <Fragment key={section.id}>
-          <div className="panel-section">{section.title} <span className="num">{section.rows.length}</span></div>
+          <h3 className="db-list-head">{section.title} <span className="num">{section.rows.length}</span></h3>
           {section.rows.map(a => <WaitingCard key={`${alerts.viewer}:${a.identity}`} dot={<i className={`st ${a.failed ? 'failed' : 'waiting'}`} />} title={a.title} line={a.text} says={() => (a.text ? justText(a.text) : null)}
             onOpen={() => onOpen(`x:${section.id}`)} away={alerts.supported && (() => mark([a.identity]))} from="Inbox" off={marking || !alerts.digests.has(a.identity)} />)}
         </Fragment>)}
@@ -1966,20 +1959,13 @@ export function InboxPanel({ onClose, onJump, onOpen, onForm, guildId, start, op
         {reading ? <InboxRead of="inbox mentions" error={null} retry={source.retry} /> : <>
           {notifications && !!list?.length && !visible?.length && <p className="panel-note">No mentions match your filters.</p>}
           {(visible?.length ?? 0) > 0 && (
-            <div className="panel-section">
+            <h3 className="db-list-head">
               Mentions <span className="num">{visible!.length}{(list?.length ?? 0) >= MENTIONS_AT_MOST ? '+' : ''}</span>
-          </div>
+            </h3>
         )}
           {desktop && visible?.length ? <MentionCards list={visible} onJump={onJump} unread={unread} onDismiss={canDismiss ? dismiss : undefined} /> : visible?.map((m) => <MentionRow key={m.message.id} m={m} unread={unread(m)} onJump={onJump} showServer {...(canDismiss && { onDismiss: dismiss })} />)}
           {readNote}
-        {bookmarks.length > 0 && (
-          <div className="panel-section">
-            Bookmarks <span className="num">{bookmarks.length}</span>
-          </div>
-        )}
-        {bookmarks.map((b) => (
-          <BookmarkRow key={b.message.id} bookmark={b} onJump={onJump} />
-        ))}
+        {bookmarks.length > 0 && <PlanList title="Bookmarks" n={bookmarks.length}>{bookmarks.map((b) => <BookmarkRow key={b.message.id} bookmark={b} onJump={onJump} />)}</PlanList>}
         {!readNote && failed && listStatus(failed, !blank)}
         {!failed && !error && !agentsNote && reminders.length === 0 && requests.length === 0 && needs.length === 0 && more === 0 && !list?.length && bookmarks.length === 0 && (
           !pending ? <Empty done icon="bell" title="You're all caught up">Mentions and whatever waits for you show here.</Empty> : <InboxRead of="inbox mentions" error={null} retry={source.retry} />
@@ -2014,7 +2000,7 @@ function BookmarkRow({ bookmark: b, onJump }: { bookmark: Bookmark; onJump: Jump
   const where = useWhere()
   const { row, current, sheet, setSheet, error, setError } = useSavedRow(b)
   const reminders = useStore((d) => d.reminders !== null)
-  const text = summary(b.message)
+  const text = cutTo(summary(b.message), 400)
   const state = useStore((d) => d.state)
   // A bot is named as the chat names it: by its machine.
   const name = authorName(state?.machine_bots, b.message.author, machineOf(state, store.channel(b.channel.id) ?? ({ ...b.channel, name: b.channel.name ?? undefined } as Channel)))
@@ -2039,20 +2025,15 @@ function BookmarkRow({ bookmark: b, onJump }: { bookmark: Bookmark; onJump: Jump
   )
   return (
     <TextRow ref={row} says={() => wordsOf(b.message)} className="reminder-row" data-row-action="" data-place={b.message.id}>
-      <NotificationRow label={`bookmark from ${name}, ${when(b.message.timestamp)}`} title="Bookmark" desk={actions} held={[
+      <NotificationRow lined label={`bookmark from ${name}, ${when(b.message.timestamp)}`} title="Bookmark" desk={actions} held={[
         reminders && { id: 'remind', label: 'Remind Me', icon: 'clock', quick: true, run: (at) => current() && setSheet(remindSheet(below(at), { channelId: b.channel.id, messageId: b.message.id, current }, setError, remindSet)) },
         { id: 'remove', label: 'Remove Bookmark', icon: 'bookmarked', tone: 'destructive', quick: true, run: removeBookmark },
       ]}>
-        <button className="reminder-main" data-opens={b.channel.id} onClick={(e) => { if (!current()) return; keepFrom('bookmarks', e.currentTarget, b.message.id); onJump(b.channel.id, b.message.id) }}>
-          <span className="reminder-text" dir="auto">
-            <b>{inSentence(name)}: </b>
-            {cutTo(text, 140)}
-          </span>
-          <span className="reminder-when num">
-            <Icon name="bookmark" size={14} />
+        <button className="reminder-main planned" data-opens={b.channel.id} onClick={(e) => { if (!current()) return; keepFrom('bookmarks', e.currentTarget, b.message.id); onJump(b.channel.id, b.message.id) }}>
+          <Planned icon="bookmark" text={<><b>{inSentence(name)}: </b>{text}</>} whole={text}>
             <time dateTime={b.message.timestamp}>{when(b.message.timestamp)}</time>
             <span className="reminder-where" dir="auto">{isDm(b.channel) ? `@${dmName(store.channel(b.channel.id) ?? (b.channel as Channel), store.data.state?.me.id ?? '')}` : where(b.channel)}</span>
-          </span>
+          </Planned>
           {error && <span className="reminder-error">{error}</span>}
         </button>
       </NotificationRow>
@@ -2061,8 +2042,14 @@ function BookmarkRow({ bookmark: b, onJump }: { bookmark: Bookmark; onJump: Jump
   )
 }
 
-// A reminder: due ones lead with Done and Later; upcoming ones say when, and can go.
-/** What a row of Scheduled says: what is written, on one line, and under it when and where. */
+/** What he keeps for a time or for later, in Scheduled and in the Inbox: rows of two lines on one card (Planned). */
+function PlanList({ title, label = title, n, children }: { /** Over the card, where the page has more than this list. */ title?: string; label?: string; n?: number; children: ReactNode }) {
+  return <section className="plan-list" aria-label={label}>
+    {title && <h3 className="db-list-head">{title}{!!n && <> <span className="num">{n}</span></>}</h3>}
+    <div className="db-card">{children}</div>
+  </section>
+}
+/** What such a row says: what is written, on one line, and under it when and where. */
 function Planned({ icon, text, whole, children }: { icon: IconName; text: ReactNode; /** All of it, where a pointer rests on it. */ whole?: string; children: ReactNode }) {
   return <>
     <Icon name={icon} size={16} className="plan-sign" />
@@ -2071,7 +2058,8 @@ function Planned({ icon, text, whole, children }: { icon: IconName; text: ReactN
   </>
 }
 
-function ReminderRow({ reminder: r, due, onJump, onOpen, fullText = false, planned = false }: { reminder: Reminder; due: boolean; onJump: Jump; onOpen: (id: string) => void; fullText?: boolean; /** In Scheduled. */ planned?: boolean }) {
+// A reminder: due ones lead, with Done and Later; upcoming ones say when, and can go.
+function ReminderRow({ reminder: r, due, onJump, onOpen }: { reminder: Reminder; due: boolean; onJump: Jump; onOpen: (id: string) => void }) {
   const { row, current, sheet, setSheet, setError } = useSavedRow(r)
   const busy = useStore(d => !!d.changingReminders?.[r.id])
   const note = useStore(d => d.reminderNotes?.[r.id]?.row === r ? d.reminderNotes[r.id]! : null)
@@ -2081,7 +2069,7 @@ function ReminderRow({ reminder: r, due, onJump, onOpen, fullText = false, plann
   const loaded = r.message_id ? store.data.messages[r.channel_id]?.list.find((m) => m.id === r.message_id) : undefined
   const message = r.message ?? (loaded ? { content: runWords(loaded.components, loaded.content), author: loaded.author } : null)
   const text = r.note != null ? displayText(r.note) : message ? plain(message.content) : ''
-  const says = <>{message?.author && !r.note ? <b>{inSentence(authorName(store.data.state?.machine_bots, message.author, machineOf(store.data.state, channel)))}: </b> : null}{fullText || planned ? text : cutTo(text, 140)}</>
+  const says = <>{message?.author && !r.note ? <b>{inSentence(authorName(store.data.state?.machine_bots, message.author, machineOf(store.data.state, channel)))}: </b> : null}{text}</>
   const go = () => current() && (r.message_id ? onJump(r.channel_id, r.message_id) : onOpen(r.channel_id))
   // Done dismisses a fired one on every device; the cross cancels an upcoming one.
   const done = () => {
@@ -2094,18 +2082,11 @@ function ReminderRow({ reminder: r, due, onJump, onOpen, fullText = false, plann
   )
   return (
     <TextRow ref={row} says={() => (r.note === null && r.message_id ? wholeWords(r.channel_id, r.message_id, text) : wordsIn(r.note))} className={`reminder-row${due ? ' due' : ''}`} data-row-action="" data-edge={due ? 'info' : undefined}>
-      <NotificationRow target={JSON.stringify([r.channel_id, r.message_id, r.at, r.note])} label={`reminder ${remindSaid(r.at)} in ${where}`} title="Reminder" lined={planned} desk={cancel} held={[
+      <NotificationRow target={JSON.stringify([r.channel_id, r.message_id, r.at, r.note])} label={`reminder ${remindSaid(r.at)} in ${where}`} title="Reminder" lined desk={cancel} held={[
         !due && { id: 'cancel', label: 'Cancel Reminder', icon: 'close', tone: 'destructive', quick: true, confirm: { title: 'Cancel this reminder?', label: 'Cancel Reminder' }, disabled: busy, run: done },
       ]}>
-        <button className={`reminder-main${planned ? ' planned' : ''}`} data-opens={r.channel_id} disabled={!channel} onClick={go}>
-          {planned ? <Planned icon="bell" text={says} whole={text}><time dateTime={new Date(r.at).toISOString()}>{remindTime(r.at)}</time><span className="reminder-where" dir="auto">{where}</span></Planned> : <>
-            {text && <span className="reminder-text" dir={directionOf(text)}>{says}</span>}
-            <span className="reminder-when num">
-              <Icon name="bell" size={14} />
-              <time dateTime={new Date(r.at).toISOString()}>{remindTime(r.at)}</time>
-              <span className="reminder-where" dir="auto">{where}</span>
-            </span>
-          </>}
+        <button className="reminder-main planned" data-opens={r.channel_id} disabled={!channel} onClick={go}>
+          <Planned icon="bell" text={says} whole={text}><time dateTime={new Date(r.at).toISOString()}>{remindTime(r.at)}</time><span className="reminder-where" dir="auto">{where}</span></Planned>
           {note && (note.changed ? <span className="reminder-note" role="status">{note.text}</span> : <span className="reminder-error">{note.text}</span>)}
         </button>
       </NotificationRow>
@@ -2194,9 +2175,7 @@ export function ScheduledPanel({ channelId, opening, onClose, onOpen, onJump }: 
           ? <Outlines of="scheduled" label="Loading scheduled messages and reminders" />
           // Read again under what stands: heard, and it takes no room that the rows would then give back.
           : <span role="status" className="visually-hidden">{cached ? 'Updating' : 'Loading'} scheduled messages and reminders</span>)}
-        {list.length + gone.length > 0 && <section aria-label="Messages">
-          <h3 className="db-list-head">Messages {list.length > 0 && <span className="num">{list.length}</span>}</h3>
-          <div className="db-card">
+        {list.length + gone.length > 0 && <PlanList title="Messages" n={list.length}>
             {/* Sent or cancelled while he was typing: his words stay until he puts them away. */}
             {gone.map(e => <div key={e.id} className="reminder-row scheduled">
               <div className="reminder-main">
@@ -2244,15 +2223,11 @@ export function ScheduledPanel({ channelId, opening, onClose, onOpen, onJump }: 
                 </NotificationRow>
               </TextRow>
             })}
-          </div>
-        </section>}
-        {reminders.length > 0 && <section aria-label="Reminders">
-          <h3 className="db-list-head">Reminders <span className="num">{reminders.length}</span></h3>
-          <div className="db-card">{reminders.map((r) => <ReminderRow key={r.id} reminder={r} due={false} planned onJump={onJump} onOpen={onOpen} />)}</div>
-        </section>}
+        </PlanList>}
+        {reminders.length > 0 && <PlanList title="Reminders" n={reminders.length}>{reminders.map((r) => <ReminderRow key={r.id} reminder={r} due={false} onJump={onJump} onOpen={onOpen} />)}</PlanList>}
         {/* Below what is read for the first time, they would jump to where that ends. */}
         {!first && routines.map((m) => (
-          <section key={m.machine} aria-label={`Routines on ${machineName(m.machine)}`}>
+          <section key={m.machine} className="plan-list" aria-label={`Routines on ${machineName(m.machine)}`}>
             <h3 className="db-list-head"><span>Routines on {machineName(m.machine)}<AwayAside machine={m.machine} fleet={fleet} /></span> <span className="num">{m.routines.length}</span></h3>
             <div className="db-card">{m.routines.map((r) => {
               const target = r.thread_id ?? r.channel_id
