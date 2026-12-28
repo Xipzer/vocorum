@@ -55,8 +55,8 @@ export const askew = (p: Page, scope: string, apart = BARS): Promise<Askew[]> =>
     }
     return all
   }
-  // Computers by their small pictures stand where words would, and so do the bars under the words of a measure.
-  const facesOf = (el: Element): Line[] => [...el.querySelectorAll('.db-faces, .db-meter > .measure-bar')].filter(shown).map((node) => { const r = node.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, mid: r.top + r.height / 2, node } })
+  // Computers by their small pictures stand where words would, and so do the bars under the words of a measure or a login.
+  const facesOf = (el: Element): Line[] => [...el.querySelectorAll('.db-faces, .db-meter > .measure-bar, .of-limits > .usage-bar')].filter(shown).map((node) => { const r = node.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, mid: r.top + r.height / 2, node } })
   const roots = [...document.querySelectorAll(scope)].filter((el) => shown(el) && el.getBoundingClientRect().width > 0)
   const top = roots.filter((el) => !roots.some((other) => other !== el && other.contains(el)))
   const SIGNS = 'svg, [role=switch], input[type=checkbox], input[type=radio], button, .button, .icon-button, select'

@@ -11,8 +11,8 @@
 .settings-layer.phone.pushes-here:is(.chat *) .settings-phone-head { height: calc(var(--header) + var(--screen-top)); padding-top: var(--screen-top); }
 /* A login: its plan and its computers, its number at the end, and the bar of that under both, as wide as they are. */
 .of-limits { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 6px 12px; min-height: 18px; padding-top: 2px; }
-/* One without a limit keeps the room of its bar: the rows are all of one height, as their outlines are. */
-.settings-item-note > .of-limits { min-height: 30px; align-content: start; }
+/* One without a limit has no bar: its words stand in the middle of a row as high as the others, as their outlines are. */
+.settings-item.with-lead:has(> .settings-item-text > .settings-item-note > .of-limits) { min-height: 72px; }
 .of-plan { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .of-limits > .usage-bar { grid-column: 1 / -1; height: 4px; margin: 0; }
 .of-limits > small { min-width: 0; white-space: nowrap; overflow: clip visible; text-overflow: ellipsis; font: 400 13px/18px var(--font); text-align: right; }

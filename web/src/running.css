@@ -8,7 +8,7 @@
 .run-group > .run-all { margin-inline-start: auto; }
 .run-head .run-select { flex: none; font: 400 13px/18px var(--font); color: inherit; position: relative; z-index: 1; }
 /* Drawn as the words they are, and as tall as the room round them. */
-:is(.run-group, .run-head .run-select)::before { content: ''; position: absolute; inset: -10px 0 -8px; }
+:is(.run-group, .run-head .run-select)::before { content: ''; position: absolute; inset: -10px 0 -9px; }
 @media (hover: hover) { .run-group:hover b, .run-group:hover .run-all, .run-head .run-select:hover { color: var(--text-strong); } }
 /* Over the tabs, in their place. */
 .dashboard-tabs:has(> .run-bar) { position: relative; }

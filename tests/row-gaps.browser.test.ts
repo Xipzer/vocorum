@@ -29,6 +29,7 @@ const MEANT: Array<[RegExp, string]> = [
   [/^(button|a)\.icon-button/, 'the tools at the end of two rows, and the rows are between them'],
   [/^button\.tab\b/, 'two bars: the tabs of a page, and those of what it shows'],
   [/^(a\.mention|button\.line-link|span\.spoiler)/, 'words of a text, a line apart'],
+  [/^(a|button)\.(file-link|text-file-name)/, 'the cards of two files in a message: each is reached as far as its edge'],
 ]
 /** What lies over the whole of others on purpose. */
 const OVER = /^button\.message-choice/ // While messages are picked, a press anywhere on one picks it.
