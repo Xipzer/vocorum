@@ -636,8 +636,8 @@ class Store {
   // same (his rights) is told as ever.
   private passedOn = false
   private inLine = false
-  private endsLater(t: string, before: Data) {
-    if (typeof document !== 'undefined' && document.hidden && (UNSEEN.has(t) || (this.passedOn && this.data === before)) && !iconMoved(before, this.data)) {
+  private endsLater(t: string, before: Data, d: any) {
+    if (nobodySees() && (UNSEEN.has(t) || (this.passedOn && this.data === before)) && !iconMoved(before, this.data) && !(t === 'THREAD_UPDATE' && renamed(before, this.data, d.id))) {
       this.unseen ||= window.setTimeout(this.endBurst, UNSEEN_MS)
       return eventsWait()
     }
@@ -645,11 +645,21 @@ class Store {
     this.inLine = true
     afterThoseInLine(this.endBurst)
   }
+  private heldBeside = new Set<() => void>()
+  /** For what an extension keeps beside the store: told now, or where nobody sees the page, with all that waits for that. */
+  whenSeen(tell: () => void) {
+    if (!nobodySees()) return tell()
+    this.heldBeside.add(tell)
+    this.unseen ||= window.setTimeout(this.endBurst, UNSEEN_MS)
+  }
   endBurst = () => {
     this.inLine = false
-    if (!this.burst) return
     if (this.unseen) window.clearTimeout(this.unseen)
     this.unseen = 0
+    const held = [...this.heldBeside]
+    this.heldBeside.clear()
+    for (const tell of held) tell()
+    if (!this.burst) return
     this.burst = false
     this.settle()
     eventsTold()
@@ -3828,7 +3838,7 @@ class Store {
       this.applyEvent(t, d)
     } finally {
       this.applying--
-      this.endsLater(t, before)
+      this.endsLater(t, before, d)
     }
   }
   // Several changes, told to the listeners once.
@@ -5308,7 +5318,10 @@ export function sessionCounts(sessions: Record<string, SessionSummary>): Counts 
 // What his agents' work brings all day, and nothing but the page shows (Store.endsLater).
 const UNSEEN_MS = 60_000
 const UNSEEN = new Set(['MESSAGE_CREATE', 'MESSAGE_UPDATE', 'MESSAGE_ACK', 'MESSAGE_DELIVERY', 'SERVICES_CHANGED', 'SESSION_STATE', 'THREAD_QUEUE', 'THREAD_COUNT',
-  'THREAD_JOB', 'THREAD_LIVE', 'PRESENCE_UPDATE', 'USAGE_PLANS', 'ROUTINES_UPDATE', 'TYPING_START'])
+  'THREAD_JOB', 'THREAD_LIVE', 'THREAD_UPDATE', 'MACHINES_UPDATE', 'PRESENCE_UPDATE', 'USAGE_PLANS', 'ROUTINES_UPDATE', 'TYPING_START'])
+const nobodySees = () => typeof document !== 'undefined' && document.hidden
+// The tab's title names the chat he has open, and a tab behind another still shows it.
+const renamed = (before: Data, now: Data, id: string) => byId(before.state?.threads ?? [], id)?.name !== byId(now.state?.threads ?? [], id)?.name
 const needsHim = (s: SessionSummary | undefined) => s?.state === 'waiting' || s?.state === 'failed'
 function iconMoved(before: Data, now: Data) {
   if (before.mentions !== now.mentions && mentionTotal(before.mentions) !== mentionTotal(now.mentions)) return true

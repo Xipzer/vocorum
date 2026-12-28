@@ -136,6 +136,27 @@ test('a page nobody sees is told when it is seen again, or after a minute; what 
     await lineRun()
     expect(told).toEqual([])
     store.endBurst()
+    // Nor for what the machines say of themselves, or a thread that moves on; a new name may be the tab's title.
+    told.length = 0
+    store.apply('MACHINES_UPDATE', [{ name: 'studio', online: true, projects: [] }])
+    store.apply('THREAD_UPDATE', { ...given().threads[0], rate_limit_per_user: 5 })
+    await lineRun()
+    expect(told).toEqual([])
+    store.apply('THREAD_UPDATE', { ...given().threads[0], name: 'Named anew' })
+    await lineRun()
+    expect(told).toContain('all')
+    // What an extension keeps beside the store waits with it, told once.
+    told.length = 0
+    const beside = () => void told.push('beside')
+    for (let i = 0; i < 3; i++) { store.whenSeen(beside); store.apply('EXTENSION_STEPS', { n: i }) }
+    await lineRun()
+    expect(told).toEqual([])
+    vi.advanceTimersByTime(60_000)
+    expect(told).toEqual(['beside'])
+    vi.stubGlobal('document', { hidden: false, visibilityState: 'visible' })
+    store.whenSeen(beside)
+    expect(told).toEqual(['beside', 'beside'])
+    vi.stubGlobal('document', { hidden: true, visibilityState: 'hidden' })
     // An agent that asks for him is on the icon at once, and so is its end; what he changes himself is told too.
     for (const is of ['waiting', 'busy']) {
       told.length = 0
