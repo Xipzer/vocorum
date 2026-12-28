@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
-import { afterAll, beforeAll, describe, expect, test } from 'vitest'
+import { afterAll, beforeAll, describe, expect, test, type TestContext } from 'vitest'
 import tls from 'node:tls'
 import { Door, greeted } from '../src/room/door.ts'
 import { gitWithoutLogin, linesApart, secretName } from '../src/room/files.ts'
@@ -31,7 +31,7 @@ describe.each(kinds)('the room: %s', (kind) => {
     // Where this system refuses it (Ubuntu: namespaces), it says so, and nothing else.
     if (!p.ok) expect(p.why).toMatch(/not permitted|denied|uid_map|Landlock/)
   }, 60_000)
-  const it = (name: string, act: () => Promise<void>, ms = 60_000) => test(name, { timeout: ms }, async (c) => { if (!holds) return c.skip(); await act() })
+  const it = (name: string, act: (c: TestContext) => Promise<void>, ms = 60_000) => test(name, { timeout: ms }, async (c) => { if (!holds) return c.skip(); await act(c) })
 
   it('each attempt counts, and one that was not made is no proof', async () => {
     const p = await proveRoom(keep, [kind])
@@ -170,16 +170,18 @@ describe.each(kinds)('the room: %s', (kind) => {
     await room.clear()
   })
 
-  if (fs.existsSync('/mnt/c/Windows/System32/whoami.exe')) it('a program of Windows does not start in it', async () => {
+  if (fs.existsSync('/mnt/c/Windows/System32/whoami.exe')) it('a program of Windows does not start in it', async (t) => {
     const share = shared()
     fs.copyFileSync('/mnt/c/Windows/System32/whoami.exe', path.join(share, 'whoami.exe')); fs.chmodSync(path.join(share, 'whoami.exe'), 0o755)
-    // Outside it does.
-    const says = execFileSync(path.join(share, 'whoami.exe'), { encoding: 'utf8' }).trim()
-    expect(says).toContain('\\')
+    // Outside it does; on a busy computer Windows itself refuses at times.
+    let says = ''
+    for (let i = 0; i < 3 && !says; i++) try { says = execFileSync(path.join(share, 'whoami.exe'), { encoding: 'utf8', timeout: 10_000 }).trim() } catch { await new Promise((ok) => setTimeout(ok, 1000)) }
     const room = await open(share), ran = await room.runCommand('./whoami.exe; echo "it says $?"', { secs: 20 })
-    expect(ran.out).not.toContain(says)
-    expect(ran.out).not.toContain('it says 0')
     await room.clear()
+    expect(ran.out).not.toContain('it says 0')
+    if (!says) return t.skip('Windows started it outside neither, so the room shows nothing here')
+    expect(says).toContain('\\')
+    expect(ran.out).not.toContain(says)
   })
 
   it('no change is taken along a link, of the job or of the owner', async () => {
