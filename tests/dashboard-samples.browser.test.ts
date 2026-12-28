@@ -531,13 +531,14 @@ async function controls(phone?: 'browser' | 'app') {
   const more = (name: string) => row(name).locator('button').click()
   const pick = () => view.locator('button.db-account[aria-label*="on Maple:"]').click()
   const sheet = p.locator('.sheet-layer')
-  const item = (hasText: string) => sheet.locator('.sheet-item', { hasText })
+  const ANSWERS = ':is(.sheet-item, .sheet-answer)'
+  const item = (hasText: string) => sheet.locator(ANSWERS, { hasText })
   const pay = item('Use This API Key on Maple')
   const paid = async () => { await pick(); await item('Paid').click(); await pay.waitFor() }
   const signOut = async () => { await more('Spare'); await item('Sign Out').click(); await item('Only on Maple').waitFor() }
   const retired = async (label?: string) => {
     expect.soft(await sheet.count()).toBe(0)
-    const stale = label ? item(label) : sheet.locator('.sheet-item:not(:disabled)').first()
+    const stale = label ? item(label) : sheet.locator(`${ANSWERS}:not(:disabled)`).first()
     if (await stale.count()) await stale.click()
     await s.frames()
     expect(writes).toEqual([])
