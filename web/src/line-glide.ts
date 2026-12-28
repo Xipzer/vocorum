@@ -38,10 +38,15 @@ export function lineGlide(line: HTMLElement, piece: string): { glide: () => void
     for (const [el, now] of stood) {
       const old = was.get(el)
       // One that starts out of sight, before the line, is seen by its end: longer or shorter now too, it goes with that, or
-      // it would lie over what is beside it.
-      const by = old && (Math.min(old.left, now.left) < -1 ? old.right - now.right : old.left - now.left)
+      // it would lie over what is beside it. One whose start he saw goes from there, and what is new of it is
+      // uncovered on the way.
+      const seen = old && old.left >= -1
+      const by = old && (!seen && Math.min(old.left, now.left) < -1 ? old.right - now.right : old.left - now.left)
+      const more = seen && now.left < -1 ? Math.max(0, now.right - now.left - (old.right - old.left)) : 0
       if (!old || by === undefined) run(el, [{ opacity: 0 }, {}])
-      else if (Math.abs(by) >= 1 && Math.min(old.left, now.left) < wide) run(el, [{ transform: `translateX(${by}px)` }, { transform: 'none' }])
+      else if (Math.abs(by) >= 1 && Math.min(old.left, now.left) < wide) run(el, more
+        ? [{ transform: `translateX(${by}px)`, clipPath: `inset(0 ${more}px 0 0)` }, { transform: 'none', clipPath: 'inset(0)' }]
+        : [{ transform: `translateX(${by}px)` }, { transform: 'none' }])
     }
   }
   const changes = new MutationObserver(glide)
