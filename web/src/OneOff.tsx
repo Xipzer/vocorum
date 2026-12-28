@@ -52,6 +52,13 @@ export function OneOffRow({ of, way, to, until, onEnd }: { of: Kind; way: Taken;
   )
 }
 
+/** The others that still let somebody in: on a phone the rows of one card (settings.css). */
+export const OneOffRows = ({ of, ways, until, onEnd }: { of: Kind; ways: Array<Taken & { id: string }>; until: (at: number) => ReactNode; onEnd: (id: string) => unknown }) => ways.length > 0 && (
+  <div className="oneoff-rows">
+    {ways.map((way) => <OneOffRow key={way.id} of={of} way={way} until={until(way.until)} onEnd={() => onEnd(way.id)} />)}
+  </div>
+)
+
 /** `scan`: with what the code is read. `words`: what is sent with the link. `until`: when it ends, in words. `code`: what can be typed instead.
  *  `send`: in place of its own Share or Copy. `ready`: false while something is still to be said before one is made. Without `onMake` it is made elsewhere. */
 export function OneOff({ of, way, to, scan, words, until, code, send: sends, ready = true, onMake, onEnd, error }: { of: Kind; way: Way | null; to?: string; scan: string; words?: (link: string) => string; send?: (link: string, shares: boolean) => Promise<unknown>; until?: ReactNode; code?: ReactNode; ready?: boolean; onMake?: (places: number) => Promise<unknown>; /** Closes the places that are left. */ onEnd?: () => unknown; error?: string | null }) {

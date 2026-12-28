@@ -187,7 +187,13 @@ export const STATES: Surface[] = [
     // The app has a camera for the code.
     if (touch) await p.route('**/app/info', (r) => r.fulfill({ json: { version: '0.2.97', platform: 'ios', paired: true, signedOut: false, origin: at.f.origin, device: 'phone', pendingLink: null, features: [...IOS_APP_FEATURES, 'scan'] } }))
     await p.route('**/client/friends', (r) => r.fulfill({ json: { friends: [] } }))
-    await p.route('**/client/friends/link', (r) => r.fulfill({ json: r.request().method() === 'POST' ? { id: 'c1', link, until, places: 2, taken: [{ id: '1', name: 'Sam' }] } : { links: [] } }))
+    const mine = { id: 'c1', until, places: 2, taken: [{ id: '1', name: 'Sam' }] }, others = [{ id: 'c2', until, places: 3, taken: [{ id: '2', name: 'Mia' }] }, { id: 'c3', until, places: 1, taken: [] }]
+    let made = others
+    await p.route('**/client/friends/link', (r) => {
+      if (r.request().method() !== 'POST') return r.fulfill({ json: { links: made } })
+      made = [mine, ...others]
+      return r.fulfill({ json: { ...mine, link } })
+    })
     await p.route('**/client/friends/look', (r) => r.fulfill({ json: { name: 'Robin', until } }))
     await channels(at)
     await press(p.getByRole('button', { name: 'Direct messages' }).first()); await press(p.getByRole('button', { name: 'New message' }).first())

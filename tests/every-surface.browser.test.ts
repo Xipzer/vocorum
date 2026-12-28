@@ -8,29 +8,20 @@ import { inTurn } from './helpers.ts'
 import { STATES } from './states-kit.ts'
 import { chat, fillSurfaces, SURFACES, walkSurfaces, type Filled } from './surfaces-kit.ts'
 import { levels } from './level-kit.ts'
-import { largeIcons, oneThing, rows, sizes } from './rules-kit.ts'
+import { largeIcons, noCard, oneThing, rows, sizes } from './rules-kit.ts'
 import { sameParts } from './same-part-kit.ts'
 import { stops } from './stop-kit.ts'
 
 const classic = behaviour && engine === 'chromium'
 // Every surface there is, on each screen (surfaces-kit.ts), as Discord draws it (parity size-table.md, size-phone-discord.md).
-const settingsPage = (p: Page, phone: boolean) => p.locator('.settings-content').last().evaluate((page, phone) => {
-  const out: string[] = [], drawn = (e: Element) => e.getBoundingClientRect().height > 0
+const settingsPage = (p: Page) => p.locator('.settings-content').last().evaluate((page) => {
+  const drawn = (e: Element) => e.getBoundingClientRect().height > 0
   // A rule parts two sections: under the last one, with nothing drawn below it, there is none.
   const all = [...page.querySelectorAll('.settings-group')].filter(drawn), low = Math.max(...all.map((e) => e.getBoundingClientRect().bottom)), last = all.find((e) => e.getBoundingClientRect().bottom === low)
   let next = last?.nextElementSibling
   while (next && !drawn(next)) next = next.nextElementSibling
-  if (last && !next && parseFloat(getComputedStyle(last).borderBottomWidth) > 0) out.push('a rule under the last section')
-  if (!phone) return out
-  // A phone's rows stand in cards on every page, on the ground the list's own card has.
-  const probe = document.createElement('div')
-  probe.className = 'settings-phone-group'
-  page.append(probe)
-  const card = getComputedStyle(probe).backgroundColor
-  probe.remove()
-  const on = (e: Element | null): boolean => Boolean(e && e !== page) && (getComputedStyle(e!).backgroundColor === card || on(e!.parentElement))
-  return [...out, ...[...page.querySelectorAll('.settings-item, .settings-radio, .settings-list > *, .settings-channel:not(.category)')].filter((e) => drawn(e) && !on(e)).map((e) => `no card under "${e.textContent!.trim().slice(0, 30)}"`)]
-}, phone)
+  return last && !next && parseFloat(getComputedStyle(last).borderBottomWidth) > 0 ? ['a rule under the last section'] : []
+})
 let all: Promise<{ f: Fold; s: Filled }> | undefined
 afterAll(async () => { await (await all)?.f.stop() })
 // A computer is named with a capital wherever its name stands (src/shown-name.ts). A category that has its name is as he typed it.
@@ -50,7 +41,7 @@ for (const screen of inTurn(['computer', 'iPad', 'phone'] as const, 2)) {
     const { f, s } = await (all ??= startFold().then(async (f) => ({ f, s: await fillSurfaces(f) })))
     const found: Record<string, string[]> = {}
     const missed = await walkSurfaces(f, s, screen, async (p, where) => {
-      const wrong = [...await sizes(p, screen), ...await largeIcons(p, screen === 'computer' ? 20 / 14 : 26 / 16), ...(/^Settings, /.test(where) ? await settingsPage(p, screen === 'phone') : []), ...(screen === 'phone' ? await oneThing(p, where) : []), ...await rows(p), ...await smallNames(p), ...await sameParts(p, screen), ...await stops(p), ...await levels(p)]
+      const wrong = [...await sizes(p, screen), ...await largeIcons(p, screen === 'computer' ? 20 / 14 : 26 / 16), ...(/^Settings, /.test(where) ? await settingsPage(p) : []), ...(screen === 'phone' ? [...await oneThing(p, where), ...await noCard(p)] : []), ...await rows(p), ...await smallNames(p), ...await sameParts(p, screen), ...await stops(p), ...await levels(p)]
       if (wrong.length) found[where] = [...new Set(wrong)]
     })
     expect(found).toEqual({})

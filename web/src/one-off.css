@@ -1,6 +1,7 @@
 /* How many it is for, the code for a camera, the link to send, and who came in (OneOff.tsx). */
 .oneoff { display: flex; flex-direction: column; gap: 12px; max-width: 480px; }
 .oneoff > .button { align-self: stretch; }
+.oneoff-rows { display: contents; }
 .oneoff-row { display: flex; align-items: center; gap: 8px; min-height: var(--hit); font: 400 14px/20px var(--font); color: var(--text); }
 .oneoff-row > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .oneoff-row b { display: block; font-weight: 600; color: var(--text-strong); }

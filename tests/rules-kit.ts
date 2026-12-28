@@ -121,3 +121,14 @@ export const oneThing = async (p: Page, where: string) => LATER.test(where) ? []
   }
   return [...rows].filter(([, all]) => all.length > 1).map(([row, all]) => `${all.length} things at the right of "${says(row, 40)}": ${all.map((el) => says(el, 20)).join(', ')}`)
 }, NO_ROW)
+
+// A phone's rows stand on cards, on a page of Settings and in a dialog alike. What has a frame of its own is a card already, and
+// several on one line are no rows.
+export const noCard = (p: Page) => p.evaluate(() => {
+  const probe = document.createElement('i'), on = (e: Element | null, card: string): boolean => Boolean(e) && (getComputedStyle(e!).backgroundColor === card || on(e!.parentElement, card))
+  probe.style.background = 'var(--group)'
+  return [...document.querySelectorAll('.settings-item, .settings-radio, .settings-list > *, .settings-channel:not(.category), .access-list > li, .oneoff-row')]
+    .filter((row) => row.getBoundingClientRect().height > 0 && !row.matches('.share-row, .settings-code *, .secret-machine'))
+    .filter((row) => { row.append(probe); const card = getComputedStyle(probe).backgroundColor; probe.remove(); return !on(row, card) })
+    .map((row) => `no card under "${row.textContent!.trim().slice(0, 30)}"`)
+})

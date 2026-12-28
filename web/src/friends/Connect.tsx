@@ -12,7 +12,7 @@ import { view } from '../guests/view.ts'
 import { goTo } from '../layers.ts'
 import { appInfo, canScan, invoke, native, scanQr } from '../native.ts'
 import { PasteField } from '../PasteField.tsx'
-import { OneOff, OneOffRow } from '../OneOff.tsx'
+import { OneOff, OneOffRows } from '../OneOff.tsx'
 import { PressButton } from '../PressButton.tsx'
 import { remindSaid } from '../remind.ts'
 import { SendMark } from '../SendMark.tsx'
@@ -126,7 +126,7 @@ function Links({ link: opened, onSent, onClose }: { link: string | undefined; on
       <p>Write to someone who has a Vocorum of their own.</p>
       {!here && named.field}
       <OneOff of="person" ready={named.ready} way={here && kept ? { ...here, link: kept.link } : null} scan="Scan it inside Vocorum, or send the link." words={(link) => `Paste this in Vocorum under Messages, +, “Connect with Someone”:\n${link}`} until={here && ends(here.until)} onMake={make} onEnd={() => end(here!.id)} error={error} />
-      {others.map((l) => <OneOffRow key={l.id} of="person" way={l} until={ends(l.until)} onEnd={() => end(l.id)} />)}
+      <OneOffRows of="person" ways={others} until={ends} onEnd={end} />
       <label className="field">
         <span className="field-label">Got a link?</span>
         <PasteField value={text} asks={looks} placeholder="Paste it here" autoComplete="off" onChange={(e) => put(e.target.value)} />

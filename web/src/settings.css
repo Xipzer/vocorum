@@ -1471,7 +1471,7 @@ button.settings-channel.category {
 }
 /* A card keeps clear of what is no row: a field, a choice, a line of buttons. */
 .settings-layer.phone :is(.settings-field, .settings-radios, .settings-list, .settings-actions, .settings-feedback, .settings-said:not(:empty), .settings-input, .paste-field, .oneoff, .settings-add-actions) + .settings-item,
-.settings-layer.phone .settings-item + :is(.settings-field, .settings-actions) {
+.settings-layer.phone :is(.settings-item + :is(.settings-field, .settings-actions), .oneoff-row + .settings-two) {
   margin-top: 16px;
 }
 .settings-push {
@@ -2047,7 +2047,34 @@ button.settings-channel.category {
     min-height: var(--sheet-row-h);
     padding: 10px 16px;
   }
-  .settings-radio + .settings-radio::before {
+  /* So are the rows of another list in a dialog or on a page, and one that stands there alone is a card by itself: as high as a
+     row of Settings, and written as that is. */
+  :is(.modal-body > .access-list, .oneoff-rows) {
+    display: block;
+    overflow: clip;
+    border-radius: var(--r-group);
+    background: var(--group);
+  }
+  :is(.modal-body > .settings-item, .access-list > li, .oneoff-row:not(.settings-code *)) {
+    --set-note-gap: 2px;
+    position: relative;
+    min-height: var(--sheet-row-h);
+    padding: 10px 16px;
+    font: var(--settings-label-font);
+    &:not(:is(.access-list, .oneoff-rows) > *) {
+      border-radius: var(--r-group);
+      background: var(--group);
+    }
+    & b {
+      font-weight: inherit;
+      color: inherit;
+    }
+    & small {
+      margin-top: 2px;
+      font: var(--settings-note-font);
+    }
+  }
+  :is(.settings-radio + .settings-radio, .access-list > li + li, .oneoff-row + .oneoff-row)::before {
     content: '';
     position: absolute;
     inset: 0 0 auto var(--words, 16px);

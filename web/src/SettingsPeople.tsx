@@ -6,7 +6,7 @@
 
 import { channelAudience } from '../../src/channel-audience.ts'
 import { friendBy } from './friends/connect.ts'
-import { listed, OneOff, OneOffRow, Places } from './OneOff.tsx'
+import { listed, OneOff, OneOffRow, OneOffRows, Places } from './OneOff.tsx'
 import { QrCode } from './QrCode.tsx'
 import { remindSaid } from './remind.ts'
 import { copyText, useCopyMark } from './clipboard.tsx'
@@ -886,7 +886,7 @@ function InvitePerson({ ctx, state, first }: { ctx: GuildCtx; state: HubState; f
     {result && confirmed && (joined ? <p className="settings-added" role="status">{inSentence(result.name)} has joined.</p> : <CodeCard current={() => current() && result.sameMembers()} code={result.code} expires={result.expires} ways={result.ways} to={result.name} onEnd={result.codeId ? () => api.endCode(result.codeId!).then(() => setResult(null)) : undefined} />)}
     {made && (made.open === false ? <OneOffRow of="person" way={made} /> : <CodeCard current={current} code={made.code} expires={made.until} ways={made.ways} places={made.places} taken={made.taken} onEnd={() => end(made.id)} />)}
   </>
-  const others = links.map((l) => <OneOffRow key={l.id} of="person" way={l} until={`Ends ${remindSaid(l.until)}`} onEnd={() => end(l.id)} />)
+  const others = <OneOffRows of="person" ways={links} until={(at) => `Ends ${remindSaid(at)}`} onEnd={end} />
   const form = (
     <form
       className="settings-create"
@@ -945,7 +945,7 @@ function InvitePerson({ ctx, state, first }: { ctx: GuildCtx; state: HubState; f
     return (
       <>
         <Group><Act icon="invite" opens disabled={busy || ctx.checking} onPress={() => { if (current()) openForm(false) }}>Invite a person</Act></Group>
-        {(others.length > 0 || (!there && feedback.text)) && <Group>{others}{!there && <Feedback text={feedback.text} />}</Group>}
+        {(links.length > 0 || (!there && feedback.text)) && <Group>{others}{!there && <Feedback text={feedback.text} />}</Group>}
         {there && (
           <Behind title="Invite a person" root={root} onBack={() => { dismiss(); setMade(null) }}>
             <p className="settings-note">A new account on this hub, with a sign-in code.</p>

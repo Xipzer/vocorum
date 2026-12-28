@@ -17,7 +17,7 @@ import { thisSystem } from './SettingsPeople.tsx'
 import { confirmed } from './step-up.ts'
 import { sessionActions } from './session-actions.ts'
 import { store, useStore } from './store.ts'
-import { clock, clockLeft, dateTime, machineLabel } from './text.ts'
+import { clock, clockLeft, dateTime, dayMonth, machineLabel } from './text.ts'
 import { isMobile } from './viewport.ts'
 import { Waits, WaitLine } from './WaitRing.tsx'
 import { every } from './seconds.ts'
@@ -137,7 +137,7 @@ export function AddComputer({ onClose }: { onClose: () => void }) {
             <ul className="access-list" aria-label="Added computers">
               {now.added.map((c) => (
                 <li key={c.name}>
-                  <span><b>{machineLabel(c.name)}</b><small>{[c.system, `added ${dateTime(c.at)}`].filter(Boolean).join(', ')}</small></span>
+                  <span><b>{machineLabel(c.name)}</b><small>{[c.system, `added ${dayMonth(c.at)}`].filter(Boolean).join(', ')}</small></span>
                   <button type="button" className="button" onClick={() => setRemoving(c.name)}>Remove</button>
                 </li>
               ))}
