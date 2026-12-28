@@ -65,14 +65,14 @@ check('on a computer the usual case is the row and Send: the agent he wrote to l
   await p.getByText('Sending to Website redesign').waitFor()
   expect(sent.length).toBe(1)
   await still(p, 'give-sending-desktop')
-  await p.getByText('Sent to Website redesign.').waitFor({ timeout: 15_000 })
+  await p.getByText('Sent to Website redesign').waitFor({ timeout: 15_000 })
   expect(sent.at(-1)).toEqual({ to: other.id, content: `Look at <#${f.demo.thread.id}>.\n${READY}` })
   await p.context().close()
 }, 60_000)
 
 for (const [how, answer, said] of [
   ['refused by the hub is told as not sent', (r: Route) => r.fulfill({ status: 403, json: { message: 'Missing Permissions', code: 50013 } }), /^Not sent to .+\. You don.t have permission/],
-  ['that met no hub is told as waiting', (r: Route) => r.abort('internetdisconnected'), /^Waiting to send to .+\./],
+  ['that met no hub is told as waiting', (r: Route) => r.abort('internetdisconnected'), /^Waiting to send to ./],
 ] as const) check(`one ${how}, and never as sent`, async () => {
   const { p, sent, card, go } = await open('desktop', `#/c/${other.id}`)
   try {
@@ -97,7 +97,7 @@ check('Undo sends nothing and keeps his words; Open sends it at once and goes th
   await words.fill('Use the same footer.')
   await go.click()
   await p.locator('.snackbar').getByRole('button', { name: 'Undo' }).click()
-  await p.getByText('Not sent.').waitFor()
+  await p.getByText('Not sent').waitFor()
   await p.waitForTimeout(5500)
   expect(sent).toEqual([])
   await start()
@@ -152,7 +152,7 @@ check('a second window that opens within the five seconds sends nothing of it: o
   await go.click()
   const r = await second()
   await p.locator('.snackbar').getByRole('button', { name: 'Undo' }).click()
-  await p.getByText('Not sent.').waitFor()
+  await p.getByText('Not sent').waitFor()
   await r.waitForTimeout(7000)
   expect(await there('Taken back.')).toBe(0)
   expect(posts.some((c) => c.includes('Taken back.'))).toBe(false)

@@ -78,7 +78,7 @@ test.skipIf(!behaviour)('a reaction the hub refuses shakes once; one that did no
       await pill.evaluate((el) => { const w = window as unknown as { shook: string[] }; w.shook = []; el.addEventListener('animationstart', (e) => w.shook.push((e as AnimationEvent).animationName)) })
       await pill.click()
       // What came of it is said in the pill over the box.
-      await p.getByRole('alert').filter({ hasText: 'was not added.' }).waitFor()
+      await p.getByRole('alert').filter({ hasText: 'was not added' }).waitFor()
       await p.waitForTimeout(700)
       expect(await p.evaluate(() => (window as unknown as { shook: string[] }).shook.filter((n) => n === 'reaction-refused').length), `${motion} ${answer}`).toBe(shakes)
       if (shakes) expect(await pill.evaluate((el) => el.classList.contains('refused'))).toBe(false)

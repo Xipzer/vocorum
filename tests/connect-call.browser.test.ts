@@ -98,14 +98,14 @@ test.skipIf(!ready).each(['phone', 'desktop'] as const)('on a %s: a friend is ca
     await waitFor(() => people().length === 2)
     gone = true
     await robin.off()
-    await p.getByText('Robin can’t be reached right now.').first().waitFor({ timeout: 25_000 })
+    await p.getByText('Robin can’t be reached right now').first().waitFor({ timeout: 25_000 })
     expect(await button('Ring again').count()).toBe(0)
     await shot('gone')
     await press('Leave call')
     const off = p.locator('.call-button[aria-disabled]')
     await off.waitFor()
     await (phone ? off.tap({ force: true }) : off.click({ force: true }))
-    await p.getByRole('alert').getByText('Robin can’t be reached right now.').waitFor()
+    await p.getByRole('alert').getByText('Robin can’t be reached right now').waitFor()
     await shot('away')
     expect(await p.locator('.dm-call .voice-tile').count()).toBe(0)
   } finally { Object.assign(CALLS, was); await p.context().close(); if (gone) await robin.again() }
@@ -122,7 +122,7 @@ test.skipIf(!ready)('a friend whose Vocorum knows no calls, and one this hub say
   try {
     await f.go(p, `#/c/${chat}`)
     await p.locator('.call-button[aria-disabled]').click({ force: true })
-    await p.getByText('Robin’s Vocorum can’t take calls yet.').first().waitFor()
+    await p.getByText('Robin’s Vocorum can’t take calls yet').first().waitFor()
     call = undefined
     await p.reload()
     await p.getByText('Do you have a minute?').first().waitFor()

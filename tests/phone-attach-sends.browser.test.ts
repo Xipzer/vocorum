@@ -1014,7 +1014,7 @@ test.skipIf(!ready)('the iPhone app: a photo the hub turns away says why, one re
     await page.getByRole('textbox', { name: /^Message "?Later/ }).waitFor()
     await expect.poll(() => page.locator('.footer > .upload-row > .upload-thumb').count()).toBe(1)
     expect(await page.locator('.upload-thumb').evaluateAll((all) => all.map((el) => [el.getAttribute('aria-label'), new URL(el.querySelector('img')!.src).pathname]))).toEqual([['IMG_4150.jpg', '/app/photos/thumb/P000-L0-001']])
-    await page.getByText('IMG_4143.jpg could not be restored to your draft.').waitFor()
+    await page.getByText('IMG_4143.jpg could not be restored to your draft').waitFor()
     // It was already at the hub from the send he took back, so it does not go up twice.
     await page.locator('.composer .send').tap()
     await expect.poll(() => page.locator('.upload-thumb').count()).toBe(0)

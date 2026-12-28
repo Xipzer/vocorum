@@ -81,7 +81,7 @@ test.skipIf(!behaviour)('a Cancel the hub refused is said', async () => {
     await f.go(p, `#/c/${home}`)
     const cancel = p.locator('.welcome-connect').getByRole('button', { name: 'Cancel' })
     await cancel.click()
-    await p.locator('.snackbar.bad', { hasText: 'It was not cancelled.' }).waitFor()
+    await p.locator('.snackbar.bad', { hasText: 'It was not cancelled' }).waitFor()
     await cancel.waitFor()
   } finally { await p.context().close() }
 })

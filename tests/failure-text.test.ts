@@ -2,7 +2,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { expect, test } from 'vitest'
-import { appSaid, because, couldNotRead, failureText, reasonFor, UNSURE } from '../web/src/failure.ts'
+import { appSaid, because, couldNotRead, failureText, reasonFor, saidAlone, UNSURE } from '../web/src/failure.ts'
 import { ApiError } from '../web/src/api.ts'
 import { notDoneFor } from '../web/src/writes.ts'
 import { loginError } from '../web/src/login.ts'
@@ -84,4 +84,11 @@ test('what the app itself answers is said when it is a sentence, never its machi
 test('a sign-in the hub refuses for its Tailscale account says what is wrong and what to do', () => {
   expect(loginError(new Error('Forbidden: this device is not on an allowed Tailscale account'))).toBe('Tailscale account not allowed. Sign in with your own, or ask the owner.')
   expect(loginError(new Error('Forbidden: this Tailscale account belongs to someone else'))).toBe('Another person’s Tailscale account. Sign in to Tailscale with your own.')
+})
+
+test('in a small pill one sentence alone has no full stop, several keep theirs', () => {
+  expect(saidAlone('Not saved.')).toBe('Not saved')
+  expect(saidAlone('photo.jpg was not uploaded.')).toBe('photo.jpg was not uploaded')
+  expect(saidAlone('Not saved. The file is too large.')).toBe('Not saved. The file is too large.')
+  for (const kept of ['Saved', 'Is it still there?', 'Still at it…', 'Still at it...']) expect(saidAlone(kept)).toBe(kept)
 })

@@ -238,7 +238,7 @@ for (const entry of ['desktop', 'command'] as const) {
     await s.replace('repeat')
     expect(await s.cancel.isDisabled()).toBe(true)
     await s.release('cancel')
-    await s.p.getByText('Not cancelled: this one was already posted.', { exact: true }).waitFor({ state: 'attached' })
+    await s.p.getByText('Not cancelled: this one was already posted', { exact: true }).waitFor({ state: 'attached' })
     expect(await s.cancel.isEnabled()).toBe(true)
     expect(s.writes).toEqual([path701])
   }, 15000)

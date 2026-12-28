@@ -433,7 +433,7 @@ test.skipIf(!behaviour)('Cancel that comes too late: the message stands, nothing
     await s.context.route('**/messages/when-uploaded/*', async (r) => { await s.bring('gone.bin'); await expect.poll(s.hub).toHaveLength(1); hold = false; await r.continue() })
     await row(s.p, 'Already on its way').getByRole('button', { name: 'Cancel' }).click()
     await expect.poll(() => hold).toBe(false)
-    await s.p.getByText('It was already sent.').first().waitFor()
+    await s.p.getByText('It was already sent').first().waitFor()
     await expect.poll(() => s.p.locator('.message:is(.uploading, .sending)').count()).toBe(0)
     expect(await row(s.p, 'Already on its way').count()).toBe(1)
     expect(await box(s.p).inputValue()).toBe('')
@@ -744,7 +744,7 @@ for (const late of [false, true]) sounds(`a voice note the line held back, and h
     await s.p.locator('.message.waiting .author').click({ button: 'right' })
     await s.p.locator('.message-sheet, .menu-sheet, [role=menu], [role=dialog]').getByText('Delete', { exact: true }).click()
     if (late) {
-      await s.p.getByText('It was already sent.').waitFor()
+      await s.p.getByText('It was already sent').waitFor()
       quiet = cut = false
       await settled(s.p)
       expect(await own(s.p)).toBe(1)

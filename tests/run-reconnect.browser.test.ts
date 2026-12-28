@@ -1,6 +1,6 @@
 // The runs under Agents over a connection that drops and comes back. The loss leaves each run's start unread until the
 // sessions are read again; the time of its last step stood in for it, so every run was another one: what he had selected
-// was gone, and a Stop pressed meanwhile said "This run has ended." of a run that went on.
+// was gone, and a Stop pressed meanwhile said "This run has ended" of a run that went on.
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { ready, startFold, type Fold } from './fold-kit.ts'
 import { NO_CHAT } from './helpers.ts'
@@ -75,7 +75,7 @@ for (const other of [false, true]) check(other ? 'a Stop waits for the start, an
     if (other) starts[0] = Date.now()
     read()
     if (other) {
-      await p.getByText('This run has ended.').first().waitFor()
+      await p.getByText('This run has ended').first().waitFor()
       expect(stopped).toEqual([])
     } else {
       await expect.poll(() => stopped).toEqual([ids[0]])

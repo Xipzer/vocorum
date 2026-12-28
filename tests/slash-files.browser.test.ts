@@ -245,7 +245,7 @@ test.skipIf(!behaviour)('a command without a file option declines chat drops and
     p.on('request', r => { if (r.url().endsWith('/client/uploads')) uploads.push(r.method()) })
     await offer(p, 'chat', 'dropped.txt')
     await offer(p, 'paste', 'pasted.txt')
-    await p.getByText('This command doesn’t take files.', { exact: true }).first().waitFor()
+    await p.getByText('This command doesn’t take files', { exact: true }).first().waitFor()
     expect(await words(p)).toBe('/text-only note: draft')
     await cancelCommand(p)
     await nextMessage(p, 'after cancellation')

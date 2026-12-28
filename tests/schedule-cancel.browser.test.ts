@@ -250,7 +250,7 @@ test.skipIf(!ready)('Undo on a message whose time has come sends nothing, and ke
     await undo.waitFor()
     await page.evaluate(at => { Date.now = () => at }, due + 1000)
     await undo.click()
-    await page.locator('.snackbar', { hasText: 'Not scheduled again: its time has passed.' }).waitFor()
+    await page.locator('.snackbar', { hasText: 'Not scheduled again: its time has passed' }).waitFor()
     await rows.filter({ hasText: 'No longer scheduled' }).getByRole('textbox').waitFor()
     expect((await list()).filter(s => s.status === 'pending')).toHaveLength(1)
   } finally { await close() }

@@ -72,7 +72,7 @@ check('a removal cut off by a reload is said when its message is drawn again, an
   await expect.poll(() => methods).toEqual(['DELETE'])
   await p.reload()
   await row.waitFor()
-  const retry = p.locator('.snackbar.bad:not([data-gone])', { hasText: '👍 was not removed.' }).getByRole('button', { name: 'Retry' })
+  const retry = p.locator('.snackbar.bad:not([data-gone])', { hasText: '👍 was not removed' }).getByRole('button', { name: 'Retry' })
   await retry.waitFor()
   expect(methods).toEqual(['DELETE'])
   // Refused once more, it is said once more.
@@ -111,7 +111,7 @@ check('a kept reaction of more than a day ago goes without a word, one of an hou
   await p.waitForTimeout(500)
   expect([await said.count(), asked]).toEqual([0, []])
   await keptSince(1)
-  await said.getByText('👍 was not removed.').waitFor()
+  await said.getByText('👍 was not removed').waitFor()
   expect(asked).toEqual([])
 })
 
@@ -137,7 +137,7 @@ for (const theme of ['vocorum', 'dark']) check(`installed reaction retries stay 
   const said = (words: string) => p.locator('.snackbar.bad', { hasText: words })
   const read = (keys: string[]) => p.evaluate(keys => keys.map(k => localStorage.getItem(k)), keys)
   // Both are said in one pill, and kept no longer.
-  await said('2 reactions were not changed.').waitFor()
+  await said('2 reactions were not changed').waitFor()
   await expect.poll(() => read([old, current])).toEqual([null, null])
   expect(methods).toEqual([])
   // Another window has turned the thumb round since: as it is on the hub already, only the other is said.
@@ -146,7 +146,7 @@ for (const theme of ['vocorum', 'dark']) check(`installed reaction retries stay 
     localStorage.setItem(current, JSON.stringify([{ emoji: '👍', on: true, nonce: '106' }]))
   }, { old, current })
   await p.reload()
-  const party = said('🎉 was not removed.').getByRole('button', { name: 'Retry' })
+  const party = said('🎉 was not removed').getByRole('button', { name: 'Retry' })
   await party.click()
   await expect.poll(() => methods).toEqual(['DELETE 🎉'])
   // Refused again, it is said again.

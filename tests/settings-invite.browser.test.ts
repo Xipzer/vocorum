@@ -356,7 +356,7 @@ for (const phone of [false, true]) {
       await x.release()
       // A phone says so on the form's page, which lies over the list.
       if (phone) {
-        await x.p.getByText('Added to the server.').waitFor()
+        await x.p.getByText('Added to the server').waitFor()
         await x.p.evaluate(() => history.back())
       }
       await x.p.locator(phone ? '.settings-item' : '.settings-member', { hasText: 'Casey' }).waitFor()

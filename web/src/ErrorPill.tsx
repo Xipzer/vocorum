@@ -12,6 +12,7 @@
 
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
+import { saidAlone } from './failure.ts'
 import { useAwaySaid } from './hub-away.ts'
 import { Icon } from './icons.tsx'
 import { clearFoot } from './keyboard.ts'
@@ -183,7 +184,7 @@ export function ErrorPills() {
     <div ref={pill} className="error-pill" title={one.detail} data-swipe="off" data-gone={gone || undefined} aria-hidden={gone || undefined} onClick={() => putAway(one)}
       onPointerEnter={(e) => e.pointerType === 'mouse' && setHeld(true)} onPointerLeave={() => setHeld(false)}>
       <Icon name="error" size={16} />
-      <span aria-hidden data-words={one.words} />
+      <span aria-hidden data-words={saidAlone(one.words)} />
       {one.act && <button type="button" className="offline-act" onClick={(e) => { e.stopPropagation(); putAway(one); one.press() }}>{one.act}</button>}
       {one.retry && <button type="button" className="offline-act round" aria-label="Retry" title="Retry" aria-disabled={one.busy || undefined} onClick={(e) => { e.stopPropagation(); if (!one.busy) one.retry!() }}><Waits on={!!one.busy} failed={null} soon icon="retry" size={14} /></button>}
     </div>, last.current.within)

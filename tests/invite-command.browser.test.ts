@@ -208,7 +208,7 @@ for (const phone of [false, true]) test.skipIf(!behaviour)(`/invite: offered, op
     await hub.back()
     expect(await hub.restart('.vcard[aria-label="/invite"]'), 'the open invitation').toHaveLength(1)
     expect(await card.innerText()).toContain('Studio')
-    expect(await p.getByText('You can’t invite people from this chat.').count()).toBe(0)
+    expect(await p.getByText('You can’t invite people from this chat').count()).toBe(0)
     expect(writes).toEqual([])
   } finally { await p.context().close() }
 }, 60_000)
@@ -226,7 +226,7 @@ test.skipIf(!behaviour)('/invite: revocation removes the action, no grant or cha
     await box.fill('/invite')
     expect(await option.count()).toBe(0)
     await box.press('Enter')
-    await p.getByText('You can’t invite people from this chat.').first().waitFor()
+    await p.getByText('You can’t invite people from this chat').first().waitFor()
     await box.fill('/invite unused-argument')
     await box.press('Enter')
     await box.fill('/invite')

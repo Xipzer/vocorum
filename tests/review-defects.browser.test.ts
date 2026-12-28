@@ -328,7 +328,7 @@ test.skipIf(!ready)('an archived thread: Unarchive is offered only to who may us
     const unarchive = mine.locator('.locked-banner').getByRole('button', { name: 'Unarchive' })
     await mine.route(`**/client/channels/${id}`, (route) => (route.request().method() === 'PATCH' ? route.fulfill({ status: 500, contentType: 'application/json', body: '{"error":"The thread could not be saved"}' }) : route.continue()))
     await unarchive.click()
-    await mine.getByRole('alert').filter({ hasText: 'The thread was not unarchived.' }).waitFor()
+    await mine.getByRole('alert').filter({ hasText: 'The thread was not unarchived' }).waitFor()
     await mine.unroute(`**/client/channels/${id}`)
     await unarchive.click()
     await mine.locator('.locked-banner').waitFor({ state: 'detached' })

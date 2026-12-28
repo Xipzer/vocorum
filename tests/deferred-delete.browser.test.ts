@@ -195,7 +195,7 @@ for (const scenario of ['silent removal', 'dismissed away', 'write 404', 'still 
       if (silent) await remove()
       active = true
       const alert = p.locator('.snackbar.bad[role=alert]')
-      await alert.getByText('Couldn’t delete the message.').waitFor({ timeout: 9000 })
+      await alert.getByText('Couldn’t delete the message').waitFor({ timeout: 9000 })
       expect(reads).toEqual([scenario === 'target 403' ? 403 : scenario === 'write 404' ? 200 : 404])
       const denied = scenario === 'target 403'
       if (!denied) await expect.poll(() => history.length, { timeout: 2500 }).toBe(1)
@@ -278,13 +278,13 @@ for (const missing of ['feature', 'original revision', 'guarded endpoint', 'vali
         await p.keyboard.down('Shift')
         await x.row().locator('.message-actions.shift').getByRole('button', { name: 'Delete Message' }).click()
         await p.keyboard.up('Shift')
-        await p.getByRole('alert').getByText('Shift Delete isn’t available for this message.', { exact: true }).waitFor({ timeout: 2500 })
+        await p.getByRole('alert').getByText('Shift Delete isn’t available for this message', { exact: true }).waitFor({ timeout: 2500 })
         expect(await x.undo().count()).toBe(0)
         expect(writes).toBe(0)
       } else {
         await x.start()
         await x.away()
-        await p.getByRole('alert').getByText('Couldn’t delete the message.').waitFor({ timeout: 9000 })
+        await p.getByRole('alert').getByText('Couldn’t delete the message').waitFor({ timeout: 9000 })
         await x.back()
         expect(writes).toBe(1)
       }

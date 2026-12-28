@@ -70,6 +70,9 @@ export function failureText(error: unknown, what = byRequest(error)) {
 /** `what` was not done, and why where there is a reason for him: "The message was not pinned. It is no longer there." */
 export const because = (what: string, error: unknown) => stopped(error) ? (error as Error).message : `${what} ${reasonOf(error)}`.trim()
 
+/** What a small pill says, drawn: one sentence alone has no full stop there, as a title has none. Several keep theirs. */
+export const saidAlone = (words: string) => (/[.!?…]\s/.test(words) ? words : words.replace(/(?<!\.)\.$/, ''))
+
 const AWAY = /\b(reach|connect to) the hub\b/i
 /** `what` could not be loaded, for NotLoaded.tsx. A hub that is away is no reason of its own: the app says that once, above
  *  everything, and Retry stands beside this. A refusal is ("You don’t have permission."). */

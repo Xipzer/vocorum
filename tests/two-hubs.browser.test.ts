@@ -190,7 +190,7 @@ check('the only hub, signed out here: another can still be added beside it, and 
     expect(await p.getByRole('button', { name: /^(Remove|Go to|Cancel)/ }).count()).toBe(0)
     await p.getByRole('button', { name: 'Add another Vocorum' }).click()
     await expect.poll(() => asked(p, 'hub_add')).toEqual([{}])
-    if (fails['hub_add']) await p.getByText('Another Vocorum could not be added.').waitFor()
+    if (fails['hub_add']) await p.getByText('Another Vocorum could not be added').waitFor()
     await p.context().close()
   }
   // Nothing was ever added: the first screen is as it was.

@@ -64,7 +64,7 @@ check('on a computer: copied from the menu, taken by a friend, his question wait
   await still(p, 'pass-menu-desktop')
   await p.getByRole('menuitem', { name: 'Copy pass' }).click()
   // The thread is open and its line in sight: the notice is one word, and the line has the rest.
-  await p.getByText('Pass copied.', { exact: true }).waitFor()
+  await p.getByText('Pass copied', { exact: true }).waitFor()
   expect(await p.locator('.snackbar').getByRole('button', { name: 'Change' }).count()).toBe(0)
   const link = await copied(p)
   expect(link).toMatch(/^A pass to one of my agents\. [^]+\n\nvocorum-pass:[\w-]+$/)

@@ -11,6 +11,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import { ErrorPill } from './ErrorPill.tsx'
+import { saidAlone } from './failure.ts'
 import { Icon } from './icons.tsx'
 import { useLayerOpen } from './layers.ts'
 import { useFades } from './LineParts.tsx'
@@ -121,7 +122,7 @@ export function Notices() {
   const { notice: shown, gone } = said
   return createPortal(isPill(shown) ? (
     <div ref={el} role={gone ? undefined : shown.bad ? 'alert' : 'status'} className={`copy-notice${shown.bad || shown.going ? '' : ' ok'}`} data-swipe="off" data-gone={gone || undefined} aria-hidden={gone || undefined} onClick={() => store.clearNotice(shown)}>
-      {shown.going ? <WaitLine>{shown.text}</WaitLine> : <>{!shown.plain && <Icon name={shown.bad ? 'error' : 'check'} size={16} />}{shown.text}</>}
+      {shown.going ? <WaitLine>{saidAlone(shown.text)}</WaitLine> : <>{!shown.plain && <Icon name={shown.bad ? 'error' : 'check'} size={16} />}{saidAlone(shown.text)}</>}
     </div>
   ) : <Snackbar bar={el} notice={shown} gone={gone} head />, document.body)
 }
@@ -175,7 +176,7 @@ function Snackbar({ bar: ref, notice, gone, head }: { bar: RefObject<HTMLDivElem
       onPointerEnter={(e) => e.pointerType === 'mouse' && holds('pointer', true)} onPointerLeave={() => holds('pointer', false)}
       onFocus={() => holds('focus', true)} onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) holds('focus', false) }}>
       {!notice.going && !notice.plain && <Icon name={notice.bad ? 'error' : 'check'} size={notice.bad ? 16 : 18} />}
-      <span>{notice.going ? <WaitLine>{notice.text}</WaitLine> : notice.text}</span>
+      <span>{notice.going ? <WaitLine>{saidAlone(notice.text)}</WaitLine> : saidAlone(notice.text)}</span>
       {[notice.action, notice.also].map((a) => a && <button key={a.label} className={notice.bad ? 'offline-act' : `link-button snackbar-action${a.danger ? ' soft-danger' : ''}`} onClick={() => { store.clearNotice(notice); a.run() }}>{a.label}</button>)}
       {notice.bad && (
         <button className="offline-act round" onClick={() => store.clearNotice(notice)} aria-label="Dismiss">
@@ -214,7 +215,7 @@ export function PanelNotice({ text, bad, undo, busy, offer }: { text: string; ba
   return (
     <div ref={bar} className="snackbar cm-toast ok" {...focusHome} {...offer} data-row-action="" role="status">
       <Icon name="check" size={18} />
-      <span>{text}</span>
+      <span>{saidAlone(text)}</span>
       {undo && <button className="link-button snackbar-action" disabled={busy} onClick={undo}>Undo</button>}
     </div>
   )

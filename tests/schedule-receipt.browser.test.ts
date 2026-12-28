@@ -54,7 +54,7 @@ for (const mode of ['once', '201', '202', '206', 'time', 'flags', 'viewer', 'don
         await dialog.getByRole('button', { name: 'Schedule', exact: true }).click()
       }
       const confirmation = p.getByText(/^(Message scheduled for |Scheduled: )/)
-      await (accepted ? confirmation : p.getByText(/^Could not confirm the schedule\./)).first().waitFor()
+      await (accepted ? confirmation : p.getByText(/^Could not confirm the schedule/)).first().waitFor()
       expect(await confirmation.count()).toBe(accepted ? 1 : 0)
       const stored = await p.evaluate(id => localStorage.getItem(`draft:${localStorage.getItem('input:active')}:${id}`) ?? '', id)
       expect([await box.inputValue(), stored]).toEqual(Array(2).fill(accepted ? '' : draft))

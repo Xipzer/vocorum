@@ -27,7 +27,7 @@ test.skipIf(!behaviour)('Send again with a command in the box says so, and works
     await p.locator('.slash-head').waitFor()
     const held = await box.inputValue()
     await again.click()
-    await p.getByText('Send or remove /file-report in the box first.').waitFor()
+    await p.getByText('Send or remove /file-report in the box first').waitFor()
     expect(await box.inputValue()).toBe(held)
     await box.fill('')
     await again.click()
@@ -42,7 +42,7 @@ test.skipIf(!behaviour || engine === 'webkit')('Send again during a recording sa
     await p.getByRole('button', { name: 'Record a voice message' }).click()
     await p.locator('.recording-label').waitFor()
     await p.getByRole('button', { name: 'Send again' }).click()
-    await p.getByText('Finish the recording in the box first.').waitFor()
+    await p.getByText('Finish the recording in the box first').waitFor()
     expect(await p.locator('.recording-label').count()).toBe(1)
   } finally { await p.context().close() }
 }, 60_000)

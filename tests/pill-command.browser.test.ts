@@ -74,7 +74,7 @@ for (const [size, view] of [SIZES[0]!, SIZES[2]!]) check(`${size}: what he has b
     await inText(p, 'abort').waitFor()
     await box(p).fill('Is the shed dry?')
     await press(inText(p, 'abort'))
-    await expect.poll(says).toContain('Keep or clear your draft first.')
+    await expect.poll(says).toContain('Keep or clear your draft first')
     expect(await box(p).inputValue()).toBe('Is the shed dry?')
     // So do the words in a command's option.
     await box(p).fill('')

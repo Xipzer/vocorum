@@ -66,21 +66,21 @@ test.runIf(Boolean(executablePath))('each red note is told once, as it comes up'
     await p.addScriptTag({ content: script })
     const after = (step: string) => p.evaluate((name) => (window as unknown as { after: (step: string) => Promise<[string[], string | null]> }).after(name), step)
     // A pill: not again as it is tried and fails while it stands, nor as a newer one over it has gone.
-    expect(await after('pill')).toEqual([['Not saved.'], 'Not saved.'])
-    expect(await after('turning')).toEqual([[], 'Not saved.'])
-    expect(await after('pill')).toEqual([[], 'Not saved.'])
-    expect(await after('over')).toEqual([['Not renamed.'], 'Not renamed.'])
-    expect(await after('pill')).toEqual([[], 'Not saved.'])
+    expect(await after('pill')).toEqual([['Not saved.'], 'Not saved'])
+    expect(await after('turning')).toEqual([[], 'Not saved'])
+    expect(await after('pill')).toEqual([[], 'Not saved'])
+    expect(await after('over')).toEqual([['Not renamed.'], 'Not renamed'])
+    expect(await after('pill')).toEqual([[], 'Not saved'])
     expect(await after('reworded')).toEqual([['Not saved. The file is too large.'], 'Not saved. The file is too large.'])
     // Put away, it comes up again when it has failed again.
     expect(await after('putAway')).toEqual([[], null])
     expect(await after('turning')).toEqual([[], null])
-    expect(await after('pill')).toEqual([['Not saved.'], 'Not saved.'])
+    expect(await after('pill')).toEqual([['Not saved.'], 'Not saved'])
     // While the app says that the hub is away there is none: it comes up after that.
     await after('nothing')
     await after('away')
     expect(await after('pill')).toEqual([[], null])
-    expect(await after('back')).toEqual([['Not saved.'], 'Not saved.'])
+    expect(await after('back')).toEqual([['Not saved.'], 'Not saved'])
     await after('nothing')
     // In the chat: as it is drawn, not as it is drawn over, and none where only the mark stands.
     expect(await after('note')).toEqual([['Not received by Studio.'], null])

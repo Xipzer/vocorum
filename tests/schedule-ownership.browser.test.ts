@@ -119,9 +119,9 @@ for (const mode of modes) test.skipIf(!behaviour)(`schedule ownership: ${mode}`,
     await (await response).finished()
     await frames()
     // A 503 may be a hub that is going down: the app looks whether it is there before it says so.
-    if (mode === 'unavailable') await p.getByText(/^Could not confirm the schedule\./).waitFor()
+    if (mode === 'unavailable') await p.getByText(/^Could not confirm the schedule/).waitFor()
     const success = await p.getByText(/^Message scheduled for /).count()
-    const uncertain = await p.getByText(/^Could not confirm the schedule\./).count()
+    const uncertain = await p.getByText(/^Could not confirm the schedule/).count()
     const stale = await p.getByText(/Old request refused/).count()
     const visible = await field.inputValue()
     if (mode === 'next edit') {

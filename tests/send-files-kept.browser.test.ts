@@ -250,7 +250,7 @@ test.skipIf(!behaviour)('no room because of the page\'s own timings: a message i
     await dialog.getByRole('option', { name: /Where it is forwarded/ }).click()
     await fill(p, 'perf')
     await dialog.getByRole('button', { name: 'Send' }).click()
-    await p.getByText('Message forwarded.').waitFor()
+    await p.getByText('Message forwarded').waitFor()
   } finally { await s.end() }
 }, 60_000)
 

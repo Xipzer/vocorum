@@ -267,7 +267,7 @@ check('picked threads are one act; a private one is refused with one sentence', 
   await p.context().close()
   const no = await open('desktop', { refused: true })
   await ofThread(no.p)
-  await dialog(no.p).getByText('A private thread cannot be shared.').waitFor()
+  await dialog(no.p).getByText('A private thread cannot be shared').waitFor()
   expect(await dialog(no.p).getByRole('radio').count()).toBe(0)
   await no.p.context().close()
 })

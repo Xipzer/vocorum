@@ -45,7 +45,7 @@ test.skipIf(!ready)('a Cancel the hub refused is said, and stays a Cancel', asyn
     await p.route('**/client/computers/line', (r) => r.request().method() === 'DELETE' ? r.fulfill({ status: 500, json: {} }) : r.fallback())
     const cancel = line(p).getByRole('button', { name: 'Cancel' })
     await cancel.click()
-    await p.locator('.snackbar.bad', { hasText: 'It was not cancelled.' }).waitFor()
+    await p.locator('.snackbar.bad', { hasText: 'It was not cancelled' }).waitFor()
     await cancel.waitFor()
   } finally { await p.context().close() }
 }, 60_000)

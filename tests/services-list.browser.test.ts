@@ -216,7 +216,7 @@ test.skipIf(!ready)('Clear takes a one-off that failed off the list; one that is
   try {
     await broken(no.p, 'bench-h102').getByRole('button', { name: 'Clear' }).click()
     await no.p.locator('.sheet-layer').getByRole('menuitem', { name: 'Clear' }).click()
-    await no.p.getByText('bench-h102 was not cleared.').waitFor()
+    await no.p.getByText('bench-h102 was not cleared', { exact: true }).waitFor()
     expect(await broken(no.p, 'bench-h102').count()).toBe(1)
   } finally { await no.p.context().close() }
 }, 60_000)
@@ -409,11 +409,11 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!ready)(`${size}: 
     expect(asked).toEqual([])
     await stop('Stop vite?', 'Started in “Shop pictures”, closed since. Up for 2 days, on port 4183.')
     await expect.poll(() => group(p).filter({ hasText: 'vite' }).count()).toBe(0)
-    await p.getByText('vite stopped.').waitFor()
+    await p.getByText('vite stopped', { exact: true }).waitFor()
     // Several of a kind are one row and one question; what stays is said and stays listed.
     await act('Shell command', 'Stop')
     await stop('Stop 2 × Shell command?', `Started in “${f.demo.thread.name}”. Up for 2 hours.`)
-    await p.getByText('Shell command did not stop.').waitFor()
+    await p.getByText('Shell command did not stop').waitFor()
     await expect.poll(() => words(group(p).filter({ hasText: 'Shell command' }))).not.toContain('2×')
     expect(asked).toEqual(['stop b', 'stop c d'])
     if (size === 'desktop') {

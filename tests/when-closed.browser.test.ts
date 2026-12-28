@@ -32,11 +32,11 @@ test.skipIf(!behaviour)('a refusal after the dialog is closed comes as a notice,
     await dialog.getByRole('button', { name: 'Cancel' }).click()
     await dialog.waitFor({ state: 'detached' })
     answer()
-    await expect.poll(() => notice.innerText().catch(() => '')).toContain('You can keep 100 scheduled messages.')
+    await expect.poll(() => notice.innerText().catch(() => '')).toContain('You can keep 100 scheduled messages')
     await notice.waitFor({ state: 'detached', timeout: 20_000 })
     await schedule()
     answer()
-    await expect.poll(() => dialog.innerText()).toContain('You can keep 100 scheduled messages.')
+    await expect.poll(() => dialog.innerText()).toContain('You can keep 100 scheduled messages')
     expect(await notice.count()).toBe(0)
   } finally { answer(); await p.context().close() }
 }, 60_000)

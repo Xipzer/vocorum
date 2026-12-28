@@ -209,7 +209,7 @@ for (const [size, motion] of [['desktop', true], ['phone', true], ['phone', 'red
       }
       expect(await p.evaluate(() => (window as unknown as { taps: unknown[] }).taps)).toEqual(Array(3).fill([16, 50, 16, 50, 16]))
       // Why it failed is said over the box.
-      expect((await p.locator('.snackbar.bad:not([data-gone])').innerText()).trimEnd()).toMatch(/The bot is not connected\.$/)
+      expect((await p.locator('.snackbar.bad:not([data-gone])').innerText()).trimEnd()).toMatch(/The bot is not connected$/)
     } finally { await p.context().close() }
   }, 60_000)
 

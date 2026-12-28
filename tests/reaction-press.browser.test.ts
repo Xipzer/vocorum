@@ -86,7 +86,7 @@ test.skipIf(!behaviour)('a reaction the hub refuses goes again, and offers Retry
   const s = await scene('refused')
   try {
     await s.pick(0)
-    await s.p.locator('.snackbar.bad', { hasText: 'was not added.' }).getByRole('button', { name: 'Retry' }).waitFor()
+    await s.p.locator('.snackbar.bad', { hasText: 'was not added' }).getByRole('button', { name: 'Retry' }).waitFor()
     // Said over the box alone, and nothing under the message.
     expect(await s.row.locator('.error-row, .send-waiting').count()).toBe(0)
     expect([await s.pills(), await s.kept()]).toEqual([[], 0])

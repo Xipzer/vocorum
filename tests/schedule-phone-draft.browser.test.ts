@@ -58,7 +58,7 @@ for (const mode of ['unchanged', 'back', 'preedit', 'failed status', 'different 
       const response = p.waitForResponse(r => r.url().endsWith('/client/schedules') && r.request().method() === 'POST')
       hold.resolve()
       await (await response).finished()
-      await p.getByText(/^(Message scheduled for |Could not confirm the schedule\.)/).first().waitFor()
+      await p.getByText(/^(Message scheduled for |Could not confirm the schedule)/).first().waitFor()
       const success = await p.getByText(/^Message scheduled for /).count()
       const visible = await box.inputValue(), disk = await saved()
       if (mode === 'preedit') {
