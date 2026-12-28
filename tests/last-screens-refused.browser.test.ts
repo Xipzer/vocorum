@@ -16,7 +16,7 @@ async function opened(name: string, full: boolean) {
   const t = await f.demo.kimaki.threads.create({ name }) as ThreadChannel
   await t.send('Kept nowhere')
   for (let i = 0; i < 5; i++) await (await f.demo.kimaki.threads.create({ name: `Later than ${name} ${i}` }) as ThreadChannel).send('Something')
-  const p = await f.page('desktop'), asked: number[] = [], lines = new Set<WebSocketRoute>()
+  const p = await f.page('desktop'), asked: number[] = [], lines = new Set<WebSocketRoute>(), held: { until?: Promise<void> } = {}
   await p.routeWebSocket('**/client/events', (line) => { line.connectToServer(); lines.add(line); line.onClose(() => void lines.delete(line)) })
   await p.clock.install()
   await p.addInitScript((full) => {
@@ -30,10 +30,10 @@ async function opened(name: string, full: boolean) {
       return asked
     }
   }, full)
-  await p.route(`**/channels/${t.id}/messages**`, async (r) => { asked.push(await p.evaluate(() => performance.now() / 1000)); await r.continue() })
+  await p.route(`**/channels/${t.id}/messages**`, async (r) => { asked.push(await p.evaluate(() => performance.now() / 1000)); await held.until; await r.continue().catch(() => {}) })
   await f.go(p, `#/c/${f.demo.thread.id}`)
   await p.locator('.chat-history .message').first().waitFor()
-  return { p, t, asked, lines }
+  return { p, t, asked, lines, held }
 }
 /** So many seconds of the page, in small steps: what each one asks for is answered before the next. The hub's pulse keeps to this clock too, or
  *  the line counts as dead. */
@@ -66,5 +66,27 @@ test.skipIf(!behaviour)('from a full device they are asked for no more, and what
     expect(asked.length - before, `${asked}`).toBe(0)
     await f.go(p, `#/c/${t.id}`)
     await p.locator('.chat-history').getByText('Kept nowhere').waitFor({ timeout: 15_000 })
+  } finally { await p.context().close() }
+}, 180_000)
+
+test.skipIf(!behaviour)('a new line has them looked at soon, also where a question from before it is still open after many that failed', async () => {
+  const page = await opened('Open over a gap', false), { p, asked, lines, held } = page
+  try {
+    let came = () => {}
+    // Many failed: the next look is minutes away.
+    await pass(page, 8 * 60)
+    held.until = new Promise<void>((done) => { came = done })
+    const before = asked.length
+    for (let i = 0; i < 40 && asked.length === before; i++) await pass(page, 10)
+    expect(asked.length, `${asked}`).toBe(before + 1)
+    for (const line of [...lines]) { lines.delete(line); await line.close() }
+    for (let i = 0; i < 30 && !lines.size; i++) await pass(page, 2)
+    expect(lines.size).toBe(1)
+    await p.waitForTimeout(500)
+    const back = await p.evaluate(() => performance.now() / 1000)
+    came()
+    held.until = undefined
+    await pass(page, 60)
+    expect(asked.filter((at) => at > back).length, `back at ${back}, asked at ${asked}`).toBeGreaterThan(0)
   } finally { await p.context().close() }
 }, 180_000)

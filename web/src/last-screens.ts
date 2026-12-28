@@ -66,7 +66,9 @@ const still = () => new Promise<void>((done) => void whenStill(() => (typeof req
 // A chat was just being read, or he had only just come back: that is over in a moment. Where it is not, or a chat could not be had or kept,
 // each look comes twice as late as the one before, up to the usual five minutes. Only a chat that was kept has them begin anew: with a
 // device that takes nothing the same chats would be asked for every three seconds. A new line and a page seen again look by themselves.
-let tries = 0
+let tries = 0, news = 0
+/** The line is new, or he is back in the app: what failed before counts no more, for a run that is still under way neither. */
+const anew = (ms: number) => { tries = 0; news++; look(ms) }
 const soon = () => { if (store.data.online && !document.hidden) look(Math.min(SOON_MS * 2 ** tries++, LOOK_MS)) }
 
 async function fill() {
@@ -76,7 +78,7 @@ async function fill() {
   running = true
   // One of the chats did not come, or the device did not take it. The next look is then a further step, whatever else was kept.
   let missed = false
-  const step = tries, again = () => { if (missed) tries = step; soon() }
+  const step = tries, since = news, again = () => { if (missed && since === news) tries = step; soon() }
   try {
     const listed = listedChats(), kept = await screensOf(new Set(listed))
     for (const id of current) if (!kept.has(id)) current.delete(id)
@@ -210,8 +212,7 @@ export function keepLastScreens() {
     // What was told before the gap is still right; what came in it was not told.
     write()
     current.clear()
-    tries = 0
-    look(LINE_MS + 500)
+    anew(LINE_MS + 500)
   }
   store.onSnapshot(() => {
     back()
@@ -222,7 +223,7 @@ export function keepLastScreens() {
     if (me) void keepScreensOf(me, may).catch(() => {})
   })
   store.onViewerChange(() => { current.clear(); bare.clear(); changes = new Map(); apart = new Map() })
-  document.addEventListener('visibilitychange', () => { if (document.hidden) return write(); tries = 0; look(2000) })
+  document.addEventListener('visibilitychange', () => { if (document.hidden) return write(); anew(2000) })
   window.addEventListener('pagehide', write)
   look(LINE_MS + 500)
 }
