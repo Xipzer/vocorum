@@ -100,7 +100,7 @@ for (const [size, first] of [['phone', 'event'], ['desktop', 'event'], ['desktop
     const uploads = await hold(p, UPLOADS)
     await p.reload()
     if (size === 'phone') {
-      await p.locator('.chat .message.unsent .failed-mark').tap()
+      await p.locator('.chat .message.unsent .error-row-text').tap()
       await p.locator('.sheet').getByText('Retry', { exact: true }).tap()
       await p.locator('.sheet').waitFor({ state: 'detached' })
     } else await p.locator('.chat .message.unsent').getByRole('button', { name: 'Retry', exact: true }).click()

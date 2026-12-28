@@ -269,7 +269,7 @@ for (const stop of ['failed', 'removed'] as const) test.skipIf(!ready)(`interrup
     if (stop === 'failed') {
       const note = goingUp(p).getByRole('alert')
       await note.waitFor()
-      expect(await note.locator('.error-note-text').innerText()).toBe('IMG_4149.jpg was not uploaded.')
+      expect(await note.locator('.error-row-text').innerText()).toBe('IMG_4149.jpg was not uploaded.')
       await p.evaluate(() => { delete window.__shell.fail['P001-L0-001'] })
       await goingUp(p).getByRole('button', { name: 'Retry', exact: true }).tap()
       await note.waitFor({ state: 'detached' })
@@ -897,7 +897,7 @@ test.skipIf(!ready)('the iPhone app: a photo that could not reach the hub waits 
     // A reason of the hub's own is a refusal, as before.
     await page.evaluate(() => { window.__shell.fail['P000-L0-001'] = 'The hub answered 500.' })
     await page.locator('.composer .send').tap()
-    await expect.poll(() => goingUp(page).locator('.upload-failed-note .error-note-text').allInnerTexts()).toEqual(['IMG_4150.jpg was not uploaded.'])
+    await expect.poll(() => goingUp(page).locator('.upload-failed-note .error-row-text').allInnerTexts()).toEqual(['IMG_4150.jpg was not uploaded.'])
     expect(await goingUp(page).locator('.upload-failed-note').getAttribute('title')).toContain('The hub answered 500.')
     expect(await goingUp(page).locator('.media-cell.upload-failed').count()).toBe(1)
   } finally { await context.close() }
@@ -978,7 +978,7 @@ test.skipIf(!ready)('the iPhone app: a photo the hub turns away says why, one re
     await page.evaluate(() => window.__shell.release())
     // The refused one says why, in the hub's words, on the message; nothing was sent.
     const note = goingUp(page).locator('.upload-failed-note')
-    const why = () => note.evaluateAll((all) => all.map((el) => [el.querySelector('.error-note-text')!.textContent, el.getAttribute('title')]))
+    const why = () => note.evaluateAll((all) => all.map((el) => [el.querySelector('.error-row-text')!.textContent, el.getAttribute('title')]))
     await expect.poll(why).toEqual([['IMG_4149.jpg was not uploaded.', 'IMG_4149.jpg: The hub has no room left for this file.']])
     expect(await goingUp(page).locator('.media-cell').evaluateAll((all) => all.map((el) => el.classList.contains('upload-failed')))).toEqual([false, true])
     expect(await owner.json(`/client/channels/${id}/messages?limit=1`).then((r: { messages: Array<{ attachments: unknown[] }> }) => r.messages[0]!.attachments.length)).toBe(0)

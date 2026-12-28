@@ -6,6 +6,7 @@ import { createContext, useContext, useEffect, useId, useLayoutEffect, useMemo, 
 import { createPortal } from 'react-dom'
 import type { Attachment, Component } from './api.ts'
 import { sameFile } from '../../src/spoiler-files.ts'
+import { saysFailed } from './says-failed.ts'
 import { Markdown, MdTable, keyValueBlock, type MarkdownContext } from './markdown.tsx'
 import { tableShape } from './table-columns.ts'
 import { Icon, type IconName } from './icons.tsx'
@@ -431,7 +432,8 @@ function ComponentView({ c, ctx, interact, disabled, channelId, files }: { c: Co
       if (drawn && !bar && !c['spoiler']) return drawn
       return (
         <SpoilerCover key={c['spoiler'] ? 'covered' : 'open'} spoiler={Boolean(c['spoiler'])} className="words">
-          <div className={`container${bar ? ' accented' : ''}`} style={bar ? ({ '--bar': bar } as CSSProperties) : undefined}>
+          <div className={`container${saysFailed(c['accent_color']) ? ' red' : bar ? ' accented' : ''}`} style={bar ? ({ '--bar': bar } as CSSProperties) : undefined}>
+            {saysFailed(c['accent_color']) && <Icon name="error" size={16} />}
             {drawn || <ComponentList components={c['components'] ?? []} ctx={ctx} interact={interact} disabled={disabled} channelId={channelId} files={files} />}
           </div>
         </SpoilerCover>

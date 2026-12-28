@@ -4,7 +4,8 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 're
 import { ChannelsButton } from '../ChannelsButton.tsx'
 import { drawnWords, justText, textItem, TextRow } from '../copy-menu.tsx'
 import { Empty } from '../Empty.tsx'
-import { ErrorNote, FormError } from '../ErrorNote.tsx'
+import { FormError } from '../ErrorNote.tsx'
+import { ErrorRow } from '../ErrorRow.tsx'
 import { PressButton } from '../PressButton.tsx'
 import { StopButton } from '../StopButton.tsx'
 import { Icon, type IconName } from '../icons.tsx'
@@ -349,8 +350,7 @@ function Box({ dock }: { dock: Dock }) {
   }
   return (
     <div className="footer dock-box">
-      {error && <ErrorNote className="in-full">{error}</ErrorNote>}
-      <div className="composer-box"><div className="composer">
+      <div className="composer-box">{error && <ErrorRow strip>{error}</ErrorRow>}<div className="composer">
         <textarea dir="auto" ref={field} rows={1} value={text} placeholder={`Message ${inSentence(person)}`} aria-label={`Message ${person}`} autoComplete="off" onChange={(e) => change(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && isDesktop()) { e.preventDefault(); void go() } }} />
         {(text.trim() || !isDesktop()) && <button type="button" className="icon-button send" disabled={!text.trim()} onClick={() => void go()} aria-label="Send" title="Send"><Icon name="sendKey" /></button>}

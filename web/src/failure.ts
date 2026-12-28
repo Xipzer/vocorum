@@ -1,5 +1,5 @@
 // The words of a failure: what failed in a few words, detail only when it changes what he
-// would do. Shared by every error the app shows (ErrorNote.tsx).
+// would do. Shared by every error the app shows (ErrorPill.tsx, ErrorRow.tsx).
 
 // A reason worth his line, in our words: a cause we know (no access, a file too large, no connection) is said
 // the one way below. Anything else, a server's sentence or an engine's ("Load failed", "The network connection

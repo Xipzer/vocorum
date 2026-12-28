@@ -195,8 +195,8 @@ for (const [width, height] of [[1440, 900], [440, 956]] as const) {
     await expect.poll(async () => { const [fill, dark] = await pressedFill(b, '--success-button'); return fill === dark }).toBe(true)
     // Side by side, each as wide as its label.
     expect(Math.round((await other.boundingBox())!.y)).toBe(Math.round((await b.boundingBox())!.y))
-    // No answer in time: the label is back and the line says so under the buttons.
-    const failed = line.locator('.interaction-failed')
+    // No answer in time: the label is back and the pill over the box says so.
+    const failed = p.locator('.snackbar.bad:not([data-gone])')
     await failed.waitFor({ timeout: 8000 })
     expect(await failed.innerText()).toMatch(/didn't respond in time$/)
     expect(await line.locator('.send-mark:not(.failed)').count()).toBe(0)
@@ -206,11 +206,11 @@ for (const [width, height] of [[1440, 900], [440, 956]] as const) {
     for (const [fill, green] of await greens(b)) expect(fill).toBe(green)
     await b.evaluate((el) => { (el as HTMLButtonElement).disabled = false })
     await shoot(p, 'unanswered', width)
-    // One that never got to the bot: the same line in its place, with the reason, and no notice elsewhere.
+    // One that never got to the bot: the same pill, with the reason.
     await p.route('**/client/interactions', (r) => r.fulfill({ status: 409, json: { message: 'The bot is not connected.' } }))
     await b.click()
     await expect.poll(() => failed.innerText()).toMatch(/The bot is not connected\.$/)
-    expect([await failed.count(), await p.locator('.snackbar').count(), await b.isDisabled()]).toEqual([1, 0, false])
+    expect([await failed.count(), await b.isDisabled()]).toEqual([1, false])
     await shoot(p, 'refused', width)
     await p.context().close()
   }, 60_000)

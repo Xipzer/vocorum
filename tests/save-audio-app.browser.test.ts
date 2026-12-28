@@ -51,7 +51,7 @@ test.skipIf(!behaviour).each([['phone', 'box'], ['phone', 'chat'], ['tablet', 'b
     if (where === 'box') await p.locator('.voice-recovery-note').getByRole('link', { name: 'Save audio' }).tap()
     else if (device === 'tablet') await p.locator('.message.unsent').getByRole('button', { name: 'Save audio' }).tap()
     else {
-      await p.locator('.message.unsent .failed-mark').tap()
+      await p.locator('.message.unsent .error-row-text').tap()
       await p.locator('.sheet').getByText('Save audio').tap()
     }
     await expect.poll(() => p.evaluate(() => window.shared)).toEqual([{ name: 'voice-message.m4a', type: 'audio/mp4', text: SOUND, tapped: true }])

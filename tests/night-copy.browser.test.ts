@@ -87,7 +87,7 @@ for (const [name, state] of Object.entries(STATES)) for (const size of ['desktop
       // Red is for what went wrong; a drive that is away is none.
       expect(await pill(p).count()).toBe(name === 'failed' || name === 'late' ? 1 : 0)
       if (name === 'late') expect(await pill(p).locator('[data-words]').getAttribute('data-words')).toBe(LATE)
-      expect(await page.locator('.error-note').count()).toBe(0)
+      expect(await page.locator('.error-row').count()).toBe(0)
       expect(await wide(p)).toBeLessThanOrEqual(0)
       for (const row of await page.locator('.settings-item:has(.button)').all()) {
         const [a, b] = [(await row.boundingBox())!, (await row.locator('.button').first().boundingBox())!]

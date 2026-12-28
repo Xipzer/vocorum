@@ -112,10 +112,10 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!behaviour)(`${siz
     await p.keyboard.type('Water the roses')
     if (size === 'phone') await p.getByRole('button', { name: 'Run command' }).click()
     else await p.keyboard.press('Enter')
-    const note = p.locator('.slash-head > .error-note')
+    const note = p.locator('.slash-head > .error-row')
     await note.waitFor()
     const [left, right] = await note.evaluate((el) => { const n = el.getBoundingClientRect(), h = el.parentElement!.getBoundingClientRect(); return [n.left - h.left, h.right - n.right] })
-    expect([left, right]).toEqual([16, 16])
+    expect([left, right]).toEqual([0, 0])
   } finally { await p.context().close() }
 }, 60_000)
 

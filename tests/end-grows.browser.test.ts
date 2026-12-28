@@ -177,7 +177,7 @@ for (const size of ['phone', 'desktop'] as const) test.skipIf(!behaviour)(`the o
     expect(form.foot).toBeLessThan(offer.foot - 60)
     // Why it failed is read whole at once; only its place glides.
     await button('Save to vault and send')
-    const why = p.locator('.secret-bar .error-note')
+    const why = p.locator('.secret-bar .error-row')
     await why.waitFor({ state: 'attached' })
     await some(p)
     const said = await stands(p, last.id, 0)
@@ -292,20 +292,25 @@ test.skipIf(!behaviour)('a notice over the box is given its room in one glide, a
   } finally { await p.context().close() }
 }, 60_000)
 
-test.skipIf(!behaviour)('why a button failed is there in full from the first frame, and only its place glides', async () => {
+test.skipIf(!behaviour)('why a message was not sent is there in full from the first frame, and only its place glides', async () => {
   const { thread, last } = await talk('Why it failed')
-  const asked = await thread.send({ content: 'Shall I go on?', components: [{ type: 1, components: [{ type: 2, style: 1, label: 'Go on', custom_id: 'go-on' }] }] } as never)
-  const p = await look(thread.id, asked.id, 'phone')
+  const p = await look(thread.id, last.id, 'phone')
   try {
-    await p.route('**/client/interactions', (r) => r.fulfill({ status: 409, json: { message: 'The bot is not connected.' } }))
+    let refuse = () => {}
+    const held = new Promise<void>((done) => { refuse = done })
+    await p.route('**/client/channels/*/messages', async (r) => { if (r.request().method() !== 'POST') return r.fallback(); await held; await r.fulfill({ status: 500, json: { error: 'Not now' } }) })
+    await p.locator('.composer textarea').first().fill('Shall I go on?')
+    await p.locator('.composer .send').first().tap()
+    await p.locator('.message.sending').waitFor()
+    await finish(p)
     const was = await stands(p, last.id)
-    await p.locator(`#m-${asked.id} .action-row .button`).evaluate((el: HTMLElement) => el.click())
-    const why = p.locator(`#m-${asked.id} .interaction-failed`)
+    refuse()
+    const why = p.locator('.message.unsent .error-row')
     await why.waitFor({ state: 'attached' })
     await some(p)
     const start = await stands(p, last.id, 0)
     expect(Math.abs(start.row - was.row)).toBeLessThanOrEqual(1)
-    expect(await why.innerText()).toMatch(/The bot is not connected\.\s*$/)
+    expect(await why.locator('.error-row-text').innerText()).toBe('Message not sent.')
     expect(await why.evaluate((el) => { let o = 1; for (let e: Element | null = el; e; e = e.parentElement) o *= Number(getComputedStyle(e).opacity); return o })).toBe(1)
     await finish(p)
     const end = await stands(p, last.id)

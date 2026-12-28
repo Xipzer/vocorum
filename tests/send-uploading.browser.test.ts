@@ -172,8 +172,8 @@ test.skipIf(!behaviour)('desktop: a file that fails is marked on its tile and na
     // The message says what went wrong, on one line with a red edge, and the tile that failed says so.
     const note = row.getByRole('alert').filter({ hasText: 'screenshot-7.png was not uploaded.' })
     await note.waitFor({ timeout: 30_000 })
-    // The shared error (ErrorNote): its red edge, Retry first.
-    expect(await note.getAttribute('data-edge')).toBe('failed')
+    // The red row (ErrorRow): Retry first.
+    expect(await note.getAttribute('class')).toContain('error-row')
     expect((await note.getByRole('button').allInnerTexts()).map((t) => t.trim())).toEqual(['Retry', 'Cancel'])
     const failed = row.locator('.media-cell.upload-failed')
     expect(await failed.count()).toBe(1)

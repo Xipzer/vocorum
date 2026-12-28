@@ -52,13 +52,9 @@
 }
 
 /* Errors: a bot message that starts with a cross reads red; when it still needs you
-   (a Retry), the band is red too and its first button is the solid red action. */
+   (a Retry), the band is red too (error-row.css) and its first button is the solid red action. */
 .message.failed .markdown {
   color: var(--danger-text);
-}
-.message.failed.needs {
-  background: linear-gradient(90deg, color-mix(in srgb, var(--danger) 10%, transparent), transparent 85%);
-  box-shadow: inset 2px 0 0 var(--danger);
 }
 .message.failed.needs .action-row > .button:first-child {
   color: #fff;

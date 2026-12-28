@@ -995,9 +995,9 @@ test.skipIf(!ready)('a send the hub refuses stays, failed, with its reason: not 
     await sends(page, async (route) => { posts++; if (refuse) await route.fulfill({ status: 500, json: { error: 'The hub could not take it' } }); else await route.fallback() })
     const failed = page.locator('.messages .message.unsent')
     await write(page, 'zz-refused words')
-    // (The shared error, ErrorNote: what failed; the hub's own sentence is not a cause we know (failure.ts reasonFor), so it is the note's title only.)
-    await failed.locator('.send-failed .error-note-text', { hasText: 'Message not sent.' }).waitFor()
-    expect(await failed.locator('.send-failed .error-note').getAttribute('title')).toBe('The hub could not take it')
+    // (The red row, ErrorRow: what failed; the hub's own sentence is not a cause we know (failure.ts reasonFor), so it is the row's title only.)
+    await failed.locator('.send-failed .error-row-text', { hasText: 'Message not sent.' }).waitFor()
+    expect(await failed.locator('.send-failed').getAttribute('title')).toBe('The hub could not take it')
     expect(await failed.locator('.markdown').innerText()).toBe('zz-refused words')
     expect(await page.locator('.composer textarea').inputValue()).toBe('')
     await page.waitForTimeout(1_500)
@@ -1035,18 +1035,17 @@ test.skipIf(!ready)('a refusal that stands (no permission) offers no Retry and s
     for (const reloaded of [false, true]) {
       if (reloaded) await page.reload()
       // (No permission is a cause we know: said our way, failure.ts reasonFor.)
-      await line.locator('.error-note-text', { hasText: 'Can’t be sent: You can’t post here.' }).waitFor()
-      // (On a wide screen the error's own buttons; the mark is a phone's.)
+      await line.locator('.error-row-text', { hasText: 'Can’t be sent: You can’t post here.' }).waitFor()
+      // (The row's own buttons.)
       expect(await line.getByRole('button').allInnerTexts(), reloaded ? 'after a reload' : 'at once').toEqual(['Delete'])
     }
     for (const width of [1440, 900, 780]) {
       await page.setViewportSize({ width, height: 800 })
-      // The error's line is one line, its buttons inside the note. (Its words are ours and short now, so there is
-      // nothing to cut: the hub's long sentence is the note's title, not the line.)
-      const box = await line.evaluate((el) => { const n = el.querySelector('.error-note')!.getBoundingClientRect(), a = el.querySelector('.error-note-act:last-child')!.getBoundingClientRect(), t = el.querySelector('.error-note-text') as HTMLElement; return { height: Math.round(t.getBoundingClientRect().height), actIn: a.right <= n.right + 1 && a.width > 20, cut: t.scrollWidth > t.clientWidth } })
-      expect(box, `at ${width}`).toEqual({ height: 20, actIn: true, cut: false })
+      // Its words are one line, ours and short: the hub's long sentence is the row's title. What can be done is under them.
+      const box = await line.evaluate((el) => { const n = el.getBoundingClientRect(), a = el.querySelector('.error-row-acts > :last-child')!.getBoundingClientRect(), t = el.querySelector('.error-row-text')!.getBoundingClientRect(); return { height: Math.round(t.height), actIn: a.right <= n.right + 1 && a.width > 20, under: a.top >= t.bottom } })
+      expect(box, `at ${width}`).toEqual({ height: 20, actIn: true, under: true })
     }
-    // The row's sheet (a right-click; the mark is a phone's) has no Retry either.
+    // The row's sheet (a right-click) has no Retry either.
     await failed.locator('.markdown').click({ button: 'right' })
     const menu = page.locator('.sheet-layer .sheet')
     await menu.waitFor()
@@ -1066,7 +1065,7 @@ test.skipIf(!ready)('a send held back as a likely secret is the exception: no fa
   } finally { await ctx.close() }
 }, 60_000)
 
-test.skipIf(!ready)('a phone, as Discord\'s: a failed send is the message with one red mark beside it and no line of words; a tap on the row or the mark opens the sheet, with the reason on one line', async () => {
+test.skipIf(!ready)('a phone: a failed send is a red row with what failed and its buttons at the end; a tap on the row opens the sheet, with the reason on one line', async () => {
   const owner = await pairedDevice(t.hub, 'outbox-phone')
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, extraHTTPHeaders: { 'tailscale-user-login': LOGIN }, serviceWorkers: 'block' })
   try {
@@ -1080,16 +1079,12 @@ test.skipIf(!ready)('a phone, as Discord\'s: a failed send is the message with o
     await write(page, 'zz-phone refused')
     const failed = page.locator('.messages .message.unsent')
     await failed.waitFor()
-    // The row: its words, dimmed (they ease there), and the mark alone at its end, inside the row and beside the words.
-    await expect.poll(() => failed.locator('.markdown').evaluate((el) => getComputedStyle(el).opacity)).toBe('0.5')
+    // The row: red from its very start, his words as they are, under them what failed, and Retry and Delete at its end in the middle.
     const row = await failed.evaluate((el) => {
-      const r = el.getBoundingClientRect(), words = el.querySelector('.markdown')!, w = words.getBoundingClientRect(), m = el.querySelector('.send-failed-mark')!.getBoundingClientRect()
-      const shown = (s: string) => [...el.querySelectorAll<HTMLElement>(s)].filter((x) => x.offsetParent !== null && x.getBoundingClientRect().width > 0).length
-      return { text: shown('.send-failed-text'), acts: shown('.send-failed-act'), dim: getComputedStyle(words).opacity, tint: getComputedStyle(el).backgroundColor, markSize: [Math.round(m.width), Math.round(m.height)], markIn: m.top >= r.top && m.bottom <= r.bottom && m.right <= r.right, beside: m.left >= w.right, rowHeight: Math.round(r.height), wordsHeight: Math.round(w.height) }
+      const r = el.getBoundingClientRect(), said = el.querySelector('.error-row-text')!.getBoundingClientRect(), acts = el.querySelector('.error-row-acts')!.getBoundingClientRect(), css = getComputedStyle(el)
+      return { red: css.backgroundImage.startsWith('linear-gradient(90deg'), edge: css.boxShadow.includes('2px 0px 0px 0px inset'), from: Math.round(r.left), dim: getComputedStyle(el.querySelector('.markdown')!).opacity, beside: acts.left >= said.right && acts.right <= r.right, middle: Math.abs((acts.top + acts.bottom) / 2 - (said.top + said.bottom) / 2) <= 1, buttons: [...el.querySelectorAll<HTMLElement>('.error-row-acts > *')].map((b) => [b.innerText.trim(), b.offsetHeight]) }
     })
-    expect(row).toMatchObject({ text: 0, acts: 0, dim: '0.5', tint: 'rgba(0, 0, 0, 0)', markSize: [16, 16], markIn: true, beside: true })
-    // No line under the words: the row is as tall as its words need.
-    expect(row.rowHeight - row.wordsHeight).toBeLessThan(40)
+    expect(row).toEqual({ red: true, edge: true, from: 0, dim: '1', beside: true, middle: true, buttons: [['Retry', 32], ['Delete', 32]] })
     // A tap on the words: Retry (this one may pass later), Copy Text, Delete; why on one line.
     await failed.locator('.markdown').tap()
     const sheet = page.locator('.sheet-layer .sheet')
@@ -1100,12 +1095,12 @@ test.skipIf(!ready)('a phone, as Discord\'s: a failed send is the message with o
     expect(await sheet.locator('.sheet-item').allInnerTexts()).toEqual(['Retry', 'Copy Text', 'Delete'])
     await sheet.locator('.sheet-item', { hasText: 'Delete' }).tap()
     await expect.poll(() => failed.count()).toBe(0)
-    // No permission: the mark opens the same sheet, which has no Retry and says it cannot be sent.
+    // No permission: a tap on what it says opens the same sheet, which has no Retry and says it cannot be sent.
     status = 403
     await page.waitForTimeout(400)
     await write(page, 'zz-phone never')
     await failed.waitFor()
-    await failed.locator('.send-failed-mark').tap()
+    await failed.locator('.error-row-text').tap()
     await sheet.waitFor()
     expect(await sheet.locator('.sheet-title').innerText()).toBe('This message cannot be sent')
     expect(await sheet.locator('.sheet-sub').innerText()).toBe('You can’t post here.')

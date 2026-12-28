@@ -21,8 +21,8 @@ type Entry = {
   timer: number
   rows: number
   state: 'waiting' | 'sent' | 'failed'
-  error?: string
-  failure?: string
+  /** Takes back what was said of its failure: a closer reason comes in its place. */
+  unsay?: () => void
 }
 const entries = new Map<string, Entry>()
 lostByReload(() => entries.size > 0)
@@ -134,11 +134,12 @@ export function deleteAfterUndo(channel: string, message: Message) {
   changed()
 }
 
-function failed(e: Entry, failure: string, detail?: string) {
+// Said over the box; the entry goes once nothing more is to be learned of it (expire).
+function failed(e: Entry, failure: string) {
   if (entries.get(e.id) !== e || !e.viewer()) return clear(e)
   e.state = 'failed'
-  e.failure = failure
-  e.error = detail
+  e.unsay?.()
+  e.unsay = store.fail(failure, { chat: e.channel })
   changed()
 }
 
@@ -201,6 +202,8 @@ async function expire(e: Entry) {
   } catch (error) {
     if (isCalledOff(error)) return clear(e)
     const detail = error instanceof Error ? error.message : undefined
-    failed(e, detail === 'You can only delete your own messages' ? detail : 'Couldn’t delete the message.', detail)
+    failed(e, detail === 'You can only delete your own messages' ? detail : 'Couldn’t delete the message.')
+  } finally {
+    if (entries.get(e.id) === e && (e as Entry).state === 'failed') clear(e)
   }
 }

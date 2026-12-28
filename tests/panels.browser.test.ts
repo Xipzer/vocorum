@@ -968,7 +968,7 @@ test.skipIf(!ready)('a slow send keeps its text and upload through a retry; neit
     release!()
     const refused = p.locator('.message.unsent', { hasText: 'Still writing more' })
     // (A reason we do not know is the shared error's title, not its line: failure.ts reasonFor.)
-    await expect.poll(() => refused.locator('.error-note').getAttribute('title')).toMatch(/Synthetic refusal/)
+    await expect.poll(() => refused.locator('.error-row').getAttribute('title')).toMatch(/Synthetic refusal/)
     expect(await box.inputValue()).toBe('Unrelated new draft')
     await refused.getByRole('button', { name: 'Delete' }).click()
     await refused.waitFor({ state: 'detached' })

@@ -120,9 +120,9 @@ async function scene(timer: boolean, app: boolean, delayed = '') {
   const button = detail.locator('.service-actions button', { hasText: timer ? 'Run now' : 'Stop' })
   const confirm = p.locator('.sheet-layer .sheet-item', { hasText: timer ? 'Run now' : 'Stop' })
   const history = detail.locator('.history')
-  // The original inline error and the shared ErrorNote (including ListFailure).
+  // The original inline error and the shared ErrorRow (including ListFailure).
   // Count even a hidden note when an old reply should have been discarded.
-  const failure = panel.locator('.error, .error-note, [role="alert"]')
+  const failure = panel.locator('.error, .error-row, [role="alert"]')
   const open = async () => {
     if (!await panel.count()) await p.locator('.machines-button').first().evaluate(el => (el as HTMLElement).click())
     if (!await detail.count()) {

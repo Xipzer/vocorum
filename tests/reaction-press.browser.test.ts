@@ -75,7 +75,7 @@ test.skipIf(!behaviour)('one that is answered does not offer to send again anoth
     await s.answer()
     await expect.poll(s.kept).toBe(1)
     await s.p.waitForTimeout(300)
-    expect(await s.row.locator('.send-waiting, .reaction-failed').count()).toBe(0)
+    expect(await s.p.locator('.snackbar').count()).toBe(0)
     await s.answer()
     await expect.poll(s.kept).toBe(2)
     expect(await s.pills()).toEqual(['mine 1', 'mine 1'])
@@ -86,9 +86,9 @@ test.skipIf(!behaviour)('a reaction the hub refuses goes again, and offers Retry
   const s = await scene('refused')
   try {
     await s.pick(0)
-    await s.row.locator('.reaction-failed', { hasText: 'was not added.' }).getByRole('button', { name: 'Retry' }).waitFor()
-    // Said there alone, not once more over the message box.
-    expect(await s.p.locator('.snackbar').count()).toBe(0)
+    await s.p.locator('.snackbar.bad', { hasText: 'was not added.' }).getByRole('button', { name: 'Retry' }).waitFor()
+    // Said over the box alone, and nothing under the message.
+    expect(await s.row.locator('.error-row, .send-waiting').count()).toBe(0)
     expect([await s.pills(), await s.kept()]).toEqual([[], 0])
   } finally { await s.p.context().close() }
 }, 45_000)

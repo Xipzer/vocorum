@@ -327,12 +327,12 @@ for (const device of DEVICES) test.skipIf(!behaviour)(`${device[0]}: an answer t
   const p = await chat(device)
   let done = () => {}
   try {
-    const note = p.locator('.composer-box .send-waiting')
+    const note = p.locator('.composer-box :is(.command-unanswered, .command-working)')
     // Every state the box is in once the command has left it.
     const watch = () => p.evaluate(() => {
       const box = document.querySelector('.composer-box')!, seen: string[] = []
       new MutationObserver(() => {
-        const note = box.querySelector<HTMLElement>('.send-waiting')
+        const note = box.querySelector<HTMLElement>('.command-unanswered, .command-working')
         if (note && !box.querySelector('.slash-head')) seen.push(note.innerText)
       }).observe(box, { childList: true, subtree: true })
       ;(window as unknown as { seen: string[] }).seen = seen

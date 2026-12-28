@@ -1,5 +1,5 @@
 // What could not be loaded is drawn by one part (web/src/NotLoaded.tsx): the quiet middle of an empty place, or one
-// quiet line among other things. The red note (ErrorNote.tsx) is for what he did that failed, or may lose.
+// quiet line among other things. The red row (ErrorRow.tsx) is for what he did that failed, or may lose.
 import fs from 'node:fs'
 import path from 'node:path'
 import { expect, test } from 'vitest'

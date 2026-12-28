@@ -41,8 +41,8 @@ const top = (p: Page, id: string) => p.evaluate((id) => document.getElementById(
 
 const liked = async (thread: ThreadChannel, m: Message) => (await f.hub.twin.simulateUserReaction({ channelId: thread.id, messageId: m.id, userId: f.owner, emoji: '🌱' }), m)
 const PRESSES: Record<string, { rows: (thread: ThreadChannel) => Promise<Message>; press: string; over: (p: Page, id: string) => Promise<unknown> }> = {
-  'an answer that is refused, at the end': { rows: ask, press: '.approval-actions .button', over: (p, id) => p.locator(`#m-${id} .interaction-failed`).waitFor() },
-  'an answer that is refused, further up': { rows: async (thread) => { const m = await ask(thread); for (let i = 30; i < 32; i++) await thread.send(line(i)); return m }, press: '.approval-actions .button', over: (p, id) => p.locator(`#m-${id} .interaction-failed`).waitFor() },
+  'an answer that is refused, at the end': { rows: ask, press: '.approval-actions .button', over: (p) => p.locator('.snackbar.bad:not([data-gone])').waitFor() },
+  'an answer that is refused, further up': { rows: async (thread) => { const m = await ask(thread); for (let i = 30; i < 32; i++) await thread.send(line(i)); return m }, press: '.approval-actions .button', over: (p) => p.locator('.snackbar.bad:not([data-gone])').waitFor() },
   'his reaction, taken off': {
     rows: async (thread) => liked(thread, await thread.send(line(40))),
     press: '.reaction.me', over: (p, id) => p.locator(`#m-${id} .reaction.me`).waitFor({ state: 'detached' }),

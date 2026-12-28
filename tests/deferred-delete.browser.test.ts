@@ -194,7 +194,7 @@ for (const scenario of ['silent removal', 'dismissed away', 'write 404', 'still 
       await x.away()
       if (silent) await remove()
       active = true
-      const alert = p.locator('.delete-notices [role=alert]')
+      const alert = p.locator('.snackbar.bad[role=alert]')
       await alert.getByText('Couldn’t delete the message.').waitFor({ timeout: 9000 })
       expect(reads).toEqual([scenario === 'target 403' ? 403 : scenario === 'write 404' ? 200 : 404])
       const denied = scenario === 'target 403'

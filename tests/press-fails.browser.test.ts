@@ -50,14 +50,14 @@ const EYE = `(() => {
   w.heard = []
   // Put in as it is asked for: the test's own clock has put its timers in place by then.
   w.hurry = () => { const later = w.setTimeout.bind(w); w.setTimeout = (f, ms, ...rest) => later(f, (ms >= 9000 || ms === 5000) && ms < 3600000 ? ms / 30 : ms, ...rest) }
-  const SAYS = '.error-pill, .error-note, .not-loaded, [role=alert], [role=status], .notice, .toast, .offline-notice, .composer-error, .send-waiting'
+  const SAYS = '.error-pill, .error-row, .not-loaded, [role=alert], [role=status], .notice, .toast, .offline-notice, .composer-error, .send-waiting'
   const shown = (el) => { const r = el.getBoundingClientRect(); return r.width > 3 && r.height > 3 }
   const look = () => {
     if (!w.heardFrom) return
     for (const el of document.querySelectorAll(SAYS)) {
       const words = (el.querySelector('[data-words]')?.getAttribute('data-words') ?? el.textContent ?? '').trim().replace(/\\s+/g, ' ')
       if (!words) continue
-      const kind = el.matches('.error-pill') ? 'pill' : el.matches('.error-note') ? 'note' : el.className || el.getAttribute('role')
+      const kind = el.matches('.error-pill') ? 'pill' : el.matches('.error-row') ? 'note' : el.className || el.getAttribute('role')
       const key = kind + ': ' + words
       if (w.heardFrom.has(key)) continue
       w.heardFrom.add(key)

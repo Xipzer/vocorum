@@ -63,10 +63,10 @@ test.skipIf(!behaviour).each(['phone', 'desktop'] as const)('a note says it was 
     const row = p.locator('.message:has(.send-failed)')
     if (size === 'desktop') {
       await row.getByText('Can’t be sent: It was damaged on this device.').waitFor()
-      expect(await row.locator('.send-failed-note').getByRole('button').allInnerTexts()).toEqual(['Delete'])
+      expect(await row.locator('.send-failed').getByRole('button').allInnerTexts()).toEqual(['Delete'])
       await row.getByRole('button', { name: 'Delete' }).click()
     } else {
-      await row.locator('.failed-mark').click()
+      await row.locator('.error-row-text').click()
       const sheet = p.locator('.sheet')
       await sheet.getByText('It was damaged on this device.').waitFor()
       expect(await sheet.getByText('Retry').count() + await sheet.getByText('Save audio').count()).toBe(0)

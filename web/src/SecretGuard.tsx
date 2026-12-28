@@ -8,7 +8,7 @@ import { useRef, useState } from 'react'
 import { api, ApiError } from './api.ts'
 import { Icon } from './icons.tsx'
 import { machineOf, store, useMachineName, useStore } from './store.ts'
-import { ErrorNote } from './ErrorNote.tsx'
+import { ErrorRow } from './ErrorRow.tsx'
 import { failureText } from './failure.ts'
 import { Waits } from './WaitRing.tsx'
 
@@ -161,7 +161,7 @@ export function SecretGuard({ text, spans, channelId, editing, onSend, onCancel 
           </span>
         </form>
       )}
-      {error && <ErrorNote className="in-full">{error}</ErrorNote>}
+      {error && <ErrorRow strip>{error}</ErrorRow>}
     </section>
   )
 }

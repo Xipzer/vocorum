@@ -14,7 +14,7 @@ import { favouriteActions, outputActions, PinMark, usePinnedRows, type Pin } fro
 import { createContext, useContext, memo, Fragment, Profiler, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react'
 import { createPortal, flushSync } from 'react-dom'
 import { startAuthentication, startRegistration } from '@simplewebauthn/browser'
-import { ErrorNote, FormError } from './ErrorNote.tsx'
+import { FormError } from './ErrorNote.tsx'
 import { undoDelete, useDeletes } from './deferred-delete.ts'
 import { api, ApiError, connectEvents, onTryFailed, windowStands, reconnectNow, reportWaits, signedIn, type Channel, type Guild, type HubState, type LinkKind, type PresenceStatus, type SessionSummary, type User } from './api.ts'
 import { hubAway } from './writes.ts'
@@ -3107,17 +3107,13 @@ const OVER_PAGE = new Set(['search', 'threads', 'links', 'asked', 'agents', 'mac
 const staysUnder = (kind: string) => kind === 'search' || (isPhone() && OVER_PAGE.has(kind))
 type LeftList = { panel: NonNullable<PanelState>; route: string | null; to: string; entry: number; same: boolean; /** It lay over a phone's list of channels. */ listed: boolean; /** A phone's page, and how it was left. */ page: boolean; copy?: HTMLElement; /** Whose rows it had. */ chats?: string[] }
 function DeleteNotices() {
-  const notices = useDeletes().filter(e => e.state === 'failed' || (e.state === 'waiting' && !e.rows))
+  const notices = useDeletes().filter(e => e.state === 'waiting' && !e.rows)
   if (!notices.length) return null
   return createPortal(<div className="said-head delete-notices">
-    {notices.map(e => e.state === 'failed'
-      ? <ErrorNote key={e.id} detail={e.error} onDismiss={() => undoDelete(e.id)}>
-          {e.failure}
-        </ErrorNote>
-      : <div key={e.id} className="snackbar" role="status">
-          <span>Deleting a message in {inSentence(store.channel(e.channel)?.name || 'another chat')}.</span>
-          <button className="link-button" onClick={() => undoDelete(e.id)}>Undo</button>
-        </div>)}
+    {notices.map(e => <div key={e.id} className="snackbar" role="status">
+      <span>Deleting a message in {inSentence(store.channel(e.channel)?.name || 'another chat')}.</span>
+      <button className="link-button" onClick={() => undoDelete(e.id)}>Undo</button>
+    </div>)}
   </div>, document.body)
 }
 

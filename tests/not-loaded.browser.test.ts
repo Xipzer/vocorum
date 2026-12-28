@@ -17,7 +17,7 @@ afterAll(async () => { if (f) await f.stop() })
 
 const middle = (p: Page, room: string, says: string) => p.locator(`${room} .not-loaded.empty`, { hasText: says }).evaluate((el, room) => {
   const a = el.getBoundingClientRect(), b = el.closest(room)!.getBoundingClientRect(), mid = (r: DOMRect, x: 'x' | 'y') => (x === 'x' ? r.x + r.width / 2 : r.y + r.height / 2)
-  return { across: Math.round(Math.abs(mid(a, 'x') - mid(b, 'x'))), down: Math.round(Math.abs(mid(a, 'y') - mid(b, 'y'))), buttons: [...el.querySelectorAll('button')].map((x) => x.textContent), red: el.matches('[data-edge]') || !!el.querySelector('[data-edge], .error-note') }
+  return { across: Math.round(Math.abs(mid(a, 'x') - mid(b, 'x'))), down: Math.round(Math.abs(mid(a, 'y') - mid(b, 'y'))), buttons: [...el.querySelectorAll('button')].map((x) => x.textContent), red: el.matches('[data-edge]') || !!el.querySelector('[data-edge], .error-row') }
 }, room)
 
 for (const [name, size, mode] of [['computer', 'desktop', {}], ['iPad', { width: 1180, height: 820 }, { ios: true, touch: true }], ['phone', 'phone', { ios: true }]] as Array<[string, Size, { ios?: boolean; touch?: boolean }]>)

@@ -74,7 +74,7 @@ import { voiceJustSent } from './voice-outbox.ts'
 import { TalkButton } from './Talk.tsx'
 import { CallButton, CallStage } from './friends/DmCall.tsx'
 import { lasted, missed } from './friends/call-words.ts'
-import { editDraft, editIds, reactionDrafts, sameEdit, waitsBehind, type EditProposal } from './outbox.ts'
+import { editDraft, editIds, reactionDrafts, sameEdit, waitsBehind, type EditProposal, type ReactionChange } from './outbox.ts'
 import { currentInput, writer } from './input-owner.ts'
 import { speaksTo } from '../../src/own-words.ts'
 import { displayText } from '../../src/hidden-words.ts'
@@ -176,7 +176,8 @@ import { ReadingPlace } from './reading-place.ts'
 import { byWords, foldsIn, foldTheirs, unfold, unfolded, unfolding } from './unfold.ts'
 import { comesFromQueue, listOpened, useNeedsLight, useStepArrives } from './arrivals.ts'
 import { elsewhereRow } from './elsewhere.tsx'
-import { ErrorNote, reasonFor } from './ErrorNote.tsx'
+import { reasonFor } from './ErrorNote.tsx'
+import { ErrorRow } from './ErrorRow.tsx'
 import { NotLoaded } from './NotLoaded.tsx'
 import { Fetching, LoadingRows, Unread, useWait, type OutlineRow } from './LoadingRows.tsx'
 import { Failsafe } from './Failsafe.tsx'
@@ -863,7 +864,7 @@ function InboxState({ message }: { message: Message }) {
   if (!enabled || !inbox) return null
   const machine = inbox.machine ? machineName(inbox.machine) : 'the agent'
   if (inbox.state === 'failed' && !answered) return again ? <div className="send-waiting"><span>Sent again</span></div> : (
-    <ErrorNote className="interaction-failed" actions={sendAgain ? [{ label: 'Send again', run: sendAgain }] : []}>Not received by {machine}{inbox.reason ? `: ${inbox.reason}` : ''}</ErrorNote>
+    <ErrorRow className="not-received" actions={sendAgain ? [{ label: 'Send again', run: sendAgain }] : []}>Not received by {machine}{inbox.reason ? `: ${inbox.reason}` : ''}</ErrorRow>
   )
   const received = inbox.state === 'accepted' || answered
   return (
@@ -935,9 +936,9 @@ function UploadState({ message, goes, followed }: { message: Message; /** They s
   if (up.failed.length) {
     const again = up.failed.filter((u) => !u.final), first = up.failed[0]!
     return (
-      <ErrorNote className="upload-failed-note" retry={again.length ? () => again.forEach(retryFile) : undefined} actions={[{ label: 'Cancel', run: cancel }]} detail={up.failed.map((u) => (u.spoiler ? u.error : `${u.name}: ${u.error}`)).join('\n')}>
+      <ErrorRow className="upload-failed-note" retry={again.length ? () => again.forEach(retryFile) : undefined} actions={[{ label: 'Cancel', run: cancel }]} detail={up.failed.map((u) => (u.spoiler ? u.error : `${u.name}: ${u.error}`)).join('\n')}>
         {up.failed.length === 1 ? `${shownFileName({ filename: first.name, spoiler: first.spoiler })} was not uploaded. ${(first.final ? first.error : reasonFor(first.error)) ?? ''}`.trim() : `${up.failed.length} files were not uploaded.`}
-      </ErrorNote>
+      </ErrorRow>
     )
   }
   return (
@@ -972,7 +973,7 @@ function BehindState({ message }: { message: Message }) {
   return useBehind(message) ? <div className="send-waiting" role="status"><Icon name="clock" size={14} /><span className="send-waiting-text">Sends after the message above</span></div> : null
 }
 
-function SendState({ message, onSheet }: { message: Message; onSheet: (spec: SheetSpec) => void }) {
+function SendState({ message }: { message: Message }) {
   useHeldCount() // Send all comes and goes with the others that wait.
   const actions = unsentActions(message)
   if (!actions) return null
@@ -992,18 +993,13 @@ function SendState({ message, onSheet }: { message: Message; onSheet: (spec: She
       </div>
     )
   }
-  const { title, why, known, raw } = unsentWords(message, actions)
-  // A wide screen: the shared error under the message, Retry first (ErrorNote). It says what failed and,
-  // when the reason is about him (no access here), why; the machinery's own words are its title only
-  // (reasonFor). A phone, as Discord's: the mark alone beside the message, its sheet holding all.
+  // It says what failed and, when the reason is about him (no access here), why; the machinery's own words are its title only (reasonFor).
+  const { known, raw } = unsentWords(message, actions)
   return (
-    <div className="send-failed" role="alert">
-      <button className="failed-mark send-failed-mark" aria-label={`${title}${why ? `: ${why}` : ''}. Options`} aria-haspopup="menu" onClick={(e) => onSheet(unsentSheet(message, actions, below(e.currentTarget, 'start')))}>!</button>
-      <ErrorNote className="send-failed-note" role="none" retry={actions.retry} detail={raw}
-        actions={[...(actions.more ?? []).map((a) => ({ label: a.label, run: a.run })), { label: 'Delete', run: actions.discard, danger: true }]}>
-        {known?.startsWith('Not confirmed') ? known : known ? `${actions.retry ? 'Not sent' : 'Can’t be sent'}: ${known}` : actions.retry ? 'Message not sent.' : 'Message can’t be sent.'}
-      </ErrorNote>
-    </div>
+    <ErrorRow className="send-failed" retry={actions.retry} detail={raw}
+      actions={[...(actions.more ?? []).map((a) => ({ label: a.label, run: a.run })), { label: 'Delete', run: actions.discard, danger: true }]}>
+      {known?.startsWith('Not confirmed') ? known : known ? `${actions.retry ? 'Not sent' : 'Can’t be sent'}: ${known}` : actions.retry ? 'Message not sent.' : 'Message can’t be sent.'}
+    </ErrorRow>
   )
 }
 
@@ -1377,8 +1373,6 @@ const MessageItem = memo(function MessageItem({
   }, [message.components, message.id])
   const [picker, setPicker] = useState<DOMRect | null>(null)
   // A press of its buttons the bot did not answer in time (Discord's red line under them).
-  // The last press on its buttons came to nothing: why, or null for a bot that did not answer in time.
-  const [pressFailed, setPressFailed] = useState<{ why: string | null } | null>(null)
   // The emoji picker opened from the phone sheet's Edit: it chooses the double tap's reaction.
   const [tapPicker, setTapPicker] = useState<DOMRect | null>(null)
   // The confirmation and pickers belong to the version the reader saw.
@@ -1443,28 +1437,32 @@ const MessageItem = memo(function MessageItem({
     if (left.length < Object.keys(pressed).length) setPressed(left.length ? Object.fromEntries(left) : NOT_PRESSED)
   }, [message.reactions_summary, pressed])
   const reactions = useMemo(() => reactionDrafts(channelId, message.id), [channelId, message.id, me])
-  const [pendingReactions, setPendingReactions] = useState(() => {
-    try { return reactions.read() } catch { return [] }
-  })
+  // What the hub did not take pops up over the box with its Retry. Until it is said it is kept on this device, so what a reload cut
+  // off is said when its message is drawn again.
+  const notTaken = (kept: ReactionChange[]) => {
+    for (const { nonce } of kept) void reactions.forget(nonce).catch(() => {})
+    const open = kept.filter(({ emoji, on }) => mineIn(asIs.current.reactions_summary, emoji) !== on), [one] = open
+    if (one) store.fail(open.length > 1 ? `${open.length} reactions were not changed.` : `${one.emoji} was not ${one.on ? 'added' : 'removed'}.`, { chat: channelId, action: { label: 'Retry', run: () => open.forEach(({ emoji, on }) => void react(emoji, on)) } })
+  }
+  useEffect(() => { try { notTaken(reactions.read()) } catch { /* This device's storage does not answer. */ } }, [reactions])
   // The answer: whether the hub refused it.
-  const changeReaction = async (action: Promise<unknown>, emoji?: string): Promise<boolean> => {
+  const changeReaction = async (action: Promise<unknown>, emoji: string): Promise<boolean> => {
     let failed: unknown = null
     try { await action } catch (e) { failed = e }
     try {
-      const kept = reactions.read()
-      setPendingReactions(kept)
-      // One that can go again says so itself, under the message.
-      if (failed && !kept.some((r) => r.emoji === emoji)) onError(failed)
+      const kept = failed ? reactions.read().find((r) => r.emoji === emoji) : undefined
+      if (kept) notTaken([kept])
+      else if (failed) onError(failed)
     } catch { onError('Could not read reactions on this device.') }
     return failed instanceof ApiError && failed.status >= 400 && failed.status < 500
   }
-  const react = (emoji: string, on: boolean, retry?: string) => {
+  const react = (emoji: string, on: boolean) => {
     const n = ++presses.current
     setPressed((all) => ({ ...all, [emoji]: { on, n } }))
     // Only this press's: a later one on the same emoji stands for itself.
     const mine = (then: (all: PressedReactions) => PressedReactions) => setPressed((all) => all[emoji]?.n === n ? then(all) : all)
     const drop = () => mine(({ [emoji]: _gone, ...rest }) => Object.keys(rest).length ? rest : NOT_PRESSED)
-    const sent = reactions.send(emoji, on, retry)
+    const sent = reactions.send(emoji, on)
     // The hub's news of it comes by another way, may be the later one, and never comes when it was so already.
     sent.then((took) => { if (took) store.reacted(channelId, message.id, emoji, on); mine((all) => ({ ...all, [emoji]: { on, n, answered: true } })); setTimeout(drop, 3_000) }, drop)
     return changeReaction(sent, emoji)
@@ -1530,6 +1528,8 @@ const MessageItem = memo(function MessageItem({
   const plan = !resume || ended === 'free' ? ended : null
   // Its buttons wait for a machine that is not there: off, with that under them, and on again when it is back.
   const away = useAwayMachine(channelId, !reads && message.author.bot && !privateReply && open ? message.author.id : null)
+  const awayNow = useRef(false)
+  awayNow.current = Boolean(away)
   const note = away || v2 ? null : unheard(message)
   const Answers = resume || note ? AnswerScope : Fragment
   const components = message.components?.length && !ask && !note ? (parts ? (parts.rest.length ? parts.rest : null) : message.components) : null
@@ -1583,24 +1583,28 @@ const MessageItem = memo(function MessageItem({
   const settled = agents && !resume ? waitLine(message.content.split('\n')[0] ?? '') : null
   const under = settled ? message.content.split('\n').slice(1).join('\n').trim() : '', settledRest = over ? rowMore(under) : under
   const failed = Boolean(resume) || (note !== null && !curing) || (note === null && agents && /^\s*[×✗✕❌]\s/.test(message.content))
-  const pressedHere = useRef(false)
+  const pressedHere = useRef(false), unsay = useRef<(() => void) | null>(null)
   const interact: Interact = async (body, stillCurrent) => {
     if (body.type === 'button') pressedHere.current = true
     const button = document.activeElement
     if (body.type === 'select' && button instanceof HTMLElement && button.matches('.select-trigger')) {
       answeredFrom.current = { button, height: button.closest<HTMLElement>('.message')?.offsetHeight ?? 0 }
     }
-    setPressFailed(null)
+    // Pressed again: what was said of the last time is no longer so.
+    unsay.current?.()
     try {
       const result = await pressControl({ ...body, channelId, messageId: message.id })
       if (stillCurrent && !stillCurrent()) return false
-      // Not answered in time, or it never got there: said under its buttons, as Discord does, not in a toast.
-      if (!result.acknowledged) return setPressFailed({ why: null }), false
+      // Not answered in time, or it never got there. While the agent's computer is away its row says that (AnswersAway).
+      if (!result.acknowledged) {
+        if (!awayNow.current) unsay.current = store.fail(`${inSentence(name)} didn't respond in time`, { chat: channelId })
+        return false
+      }
       onResult(result, message.id)
     } catch (e) {
       if (isCalledOff(e)) return store.failed(e), false
       if (stillCurrent && !stillCurrent()) return false
-      setPressFailed({ why: failureText(e) })
+      unsay.current = store.fail(e, { chat: channelId })
       return false
     }
   }
@@ -1957,20 +1961,13 @@ const MessageItem = memo(function MessageItem({
         {components && <Components components={components} ctx={ctx} interact={interact} channelId={message.channel_id} files={message.attachments} posted={posted} onFirstOpened={pickerOpened} />}
         </Answers></NoAnswerScope></Folded>
         {(savedEdit !== null || unfinished !== null) && editing === null && <div className="send-waiting" role="status">Edit saved on this device <button className="link-button" onClick={beginEdit}>Review edit</button></div>}
-        {pendingReactions.map(({ emoji, on, nonce }) => {
-          const drop = () => void changeReaction(reactions.forget(nonce))
-          return mineIn(message.reactions_summary, emoji) === on
-            ? <div key={nonce} className="send-waiting" role="status">Reaction {emoji} already {on ? 'added' : 'removed'} <button className="link-button" onClick={drop}>Dismiss</button></div>
-            : <ErrorNote key={nonce} className="reaction-failed" retry={() => void react(emoji, on, nonce)} onDismiss={drop}>{emoji} was not {on ? 'added' : 'removed'}.</ErrorNote>
-        })}
-        {message.local && (message.local_failed !== undefined || waits) && <SendState message={message} onSheet={onSheet} />}
+        {message.local && (message.local_failed !== undefined || waits) && <SendState message={message} />}
         {(goesUp || (mine && message.local_failed === undefined && !waits && justUp(message))) && <UploadState message={message} goes={goesUp} followed={Boolean(message.inbox)} />}
         {message.local && message.local_failed === undefined && !waits && !goesUp && <BehindState message={message} />}
         {mine && (message.local ? message.local_failed === undefined && !waits && !goesUp && !justUp(message) : message.inbox) && <InboxState message={message} />}
         {mine && !message.local && <NotDelivered message={message} />}
         {(components || ask || resume || note) && <PressesWaiting channelId={channelId} messageId={message.id} />}
         {away && <AnswersAway machine={away} />}
-        {pressFailed && !away && (resume || note || components || (ask && !ask.outcome && !!message.components?.length)) && <ErrorNote className="interaction-failed">{pressFailed.why ?? `${inSentence(name)} didn't respond in time`}</ErrorNote>}
         {privateReply && <div className="ephemeral"><Icon name="eye" size={16} full /><span>Only you can see this</span><span aria-hidden="true">•</span><button onClick={() => void orNotDone(api.dismissReply(channelId, message.id), 'Not dismissed.').then(() => store.dismissPrivateReply(channelId, message.id), onError)}>Dismiss message</button></div>}
         {reactionsShown?.length ? (
           <div ref={pills} className="reactions" {...focusHome}>
@@ -2221,7 +2218,7 @@ function MissingEdits({ channel, messages, loading }: { channel: Channel; messag
       {reviewing && <button className="link-button" onClick={() => void discard()}>Discard edit</button>}
       </div>
       {reviewing && <div className="edit-box"><textarea dir="auto" aria-label="Saved correction" readOnly rows={Math.min(8, words.text.split('\n').length + 1)} value={words.text} /></div>}
-      {reviewing && open.failed && <ErrorNote {...(open.failed === 'kept' && { retry: () => void discard() })}>{open.failed === 'kept' ? 'Couldn’t discard the saved edit' : 'Not discarded: it changed in another window'}</ErrorNote>}
+      {reviewing && open.failed && <ErrorRow {...(open.failed === 'kept' && { retry: () => void discard() })}>{open.failed === 'kept' ? 'Couldn’t discard the saved edit' : 'Not discarded: it changed in another window'}</ErrorRow>}
     </div>
   })
 }

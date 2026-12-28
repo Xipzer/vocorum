@@ -71,7 +71,7 @@ for (const other of [false, true]) check(other ? 'a Stop waits for the start, an
     await row.getByRole('button', { name: 'Stop' }).click()
     await p.waitForTimeout(600)
     expect(stopped).toEqual([])
-    expect(await list.locator('.error-note').count()).toBe(0)
+    expect(await list.locator('.error-row').count()).toBe(0)
     if (other) starts[0] = Date.now()
     read()
     if (other) {

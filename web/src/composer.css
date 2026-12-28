@@ -33,9 +33,6 @@
   border-radius: var(--r-control);
   transition: border-color var(--t-fast);
 }
-.upload-tile.failed {
-  border-color: color-mix(in srgb, var(--danger) 55%, transparent);
-}
 .upload-preview {
   position: relative;
   flex: 1;
@@ -153,7 +150,7 @@
   color: var(--text-muted);
 }
 @media (hover: none), (pointer: coarse) {
-  /* The taller block starts below the tile's buttons, and leaves its mark to the red words and edge. */
+  /* The taller block starts below the tile's buttons, and leaves its mark to the red words. */
   .upload-error {
     padding-top: 40px;
   }
@@ -377,10 +374,7 @@
 .upload-thumb.file.waiting .upload-thumb-name {
   padding-left: 22px;
 }
-/* Failed: the error's edge and mark over a dimmed picture, and the word for what a tap does. */
-.upload-thumb.failed .upload-thumb-open {
-  box-shadow: inset 0 0 0 1.5px var(--danger);
-}
+/* Failed: the error's mark over a dimmed picture, and the word for what a tap does. */
 .upload-thumb.failed :is(img, video) {
   opacity: 0.3;
 }
@@ -389,7 +383,7 @@
   color: var(--danger-text);
 }
 .upload-thumb.file.failed .upload-thumb-mark {
-  inset: 1.5px auto 1.5px 1.5px;
+  inset: 0 auto 0 0;
   width: 56px;
   border-radius: inherit;
 }
@@ -488,9 +482,6 @@
 @media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
   .voice-recovery-copy { flex-basis: 100%; }
 }
-/* A note not sent: the shared error (error-note.css) across the box's head. */
-.voice-recovery-note { flex: 1 1 100%; max-width: none; margin-bottom: 6px; }
-.target-note { max-width: none; margin-bottom: 8px; }
 .footer-line.command-receipt { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; min-width: 0; height: auto; font-size: 13px; }
 .command-receipt small { color: var(--text-faint); font-variant-numeric: tabular-nums; }
 .command-receipt .icon-button { margin-left: auto; }

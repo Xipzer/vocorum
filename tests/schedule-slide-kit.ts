@@ -128,7 +128,7 @@ async function scene(app: boolean, entry: Entry = 'agents') {
   const cancel = row.locator(desktop ? '.reminder-cancel' : '.hold-row-quick [data-action=cancel]')
   const confirm = p.locator('.sheet.confirm .sheet-item', { hasText: 'Cancel Message' })
   const notice = p.getByText(posted, { exact: true })
-  const error = row.locator('[role=alert], .reminder-error, .error-note')
+  const error = row.locator('[role=alert], .reminder-error, .error-row')
   await p.goto(`${origin}/#/c/${chat.id}`)
   if (app) await overlayOn(p)
   await p.locator('.chat .chat-header').waitFor()

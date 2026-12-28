@@ -31,6 +31,7 @@ for (const phone of [false, true]) test.skipIf(!ready)(`Resume and ordinary cont
   let release = () => {}, posts = 0
   const gate = () => new Promise<void>(resolve => { release = resolve })
   let wait = gate()
+  const said = p.locator('.snackbar.bad:not([data-gone])')
   await p.route('**/client/interactions', async route => {
     posts++
     await wait
@@ -48,7 +49,7 @@ for (const phone of [false, true]) test.skipIf(!ready)(`Resume and ordinary cont
     await choice.evaluate((el: HTMLButtonElement) => el.click())
     if (await p.getByRole('option', { name: 'Sample two' }).isVisible()) await p.getByRole('option', { name: 'Sample two' }).click()
     release()
-    await expect.poll(() => one.getByRole('alert').count(), { timeout: 3000 }).toBe(1)
+    await expect.poll(() => said.count(), { timeout: 3000 }).toBe(1)
     expect(posts).toBe(1)
     expect(await choice.getAttribute('aria-busy')).toBe('false')
     wait = gate()
@@ -61,14 +62,16 @@ for (const phone of [false, true]) test.skipIf(!ready)(`Resume and ordinary cont
     expect(await retry.getAttribute('aria-busy')).toBeNull()
     expect(await other.isDisabled()).toBe(true)
     release()
-    await two.getByRole('alert').waitFor()
+    await expect.poll(() => model.isEnabled()).toBe(true)
+    await expect.poll(() => said.count()).toBe(1)
     wait = gate()
     await other.click()
     await expect.poll(() => posts).toBe(3)
     expect(await model.isDisabled()).toBe(true)
     expect(await retry.isDisabled()).toBe(true)
     release()
-    await two.getByRole('alert').waitFor()
+    await expect.poll(() => model.isEnabled()).toBe(true)
+    await expect.poll(() => said.count()).toBe(1)
     expect(posts).toBe(3)
   } finally { release(); await p.context().close() }
 }, 45_000)
@@ -114,7 +117,7 @@ for (const mode of ['desktop', 'phone', 'tablet'] as const) {
       await (await refusal).finished()
       await expect.poll(() => accept.isEnabled()).toBe(true)
       await capture('timeout')
-      expect.soft(await card.locator('.interaction-failed').count()).toBe(1)
+      expect.soft(await p.locator('.snackbar.bad:not([data-gone])').count()).toBe(1)
       expect(await accept.isEnabled()).toBe(true)
       expect(received.length).toBe(start)
       await prompt.locator('.select-trigger').click()

@@ -19,7 +19,8 @@ import { DropNotice, filesIn, useFileDrop } from './drop-files.tsx'
 import { matchCommands } from './command-match.ts'
 import { heldKey, readable, recordVoice, STORED, targetDraft, voiceFile, voiceKey as voiceKeyOf, voiceOwner, wholeTake, type TargetDraft, type VoiceDraft } from './voiceDraft.ts'
 import { confirmedSend, setTargetSending, targetSending, useTargetSending, type SendTarget } from './target-send.ts'
-import { ErrorNote, reasonFor } from './ErrorNote.tsx'
+import { reasonFor } from './ErrorNote.tsx'
+import { ErrorRow } from './ErrorRow.tsx'
 import { analyse, deliverVoice as sendVoice, discardVoice as dropVoice, keepVoice, noteTaken, onVoiceOutcome, retireSending, showSending, useVoiceNote } from './voice-outbox.ts'
 import { keepCommand, keptCommand } from './command-draft.ts'
 import { fromSlash, hasName, plainText } from './command-text.ts'
@@ -182,7 +183,7 @@ function UploadTile({ upload, marking, onSpoiler, onEdit, onRemove, onRetry }: {
           </div>
         ) : upload.error ? (
           <div className="upload-error" role="alert">
-            <Icon name="warn" size={24} />
+            <Icon name="error" size={24} />
             {/* Why is under it, cut at three lines: whole on hover and for screen readers. */}
             <span title={upload.error} aria-label={`Upload failed: ${upload.error}`}>
               Upload failed
@@ -311,7 +312,7 @@ function UploadThumb({ upload, leaving, marking, onOpen, onRetry, onRemove }: { 
         )}
         {upload.error ? (
           <span className="upload-thumb-mark">
-            <Icon name="warn" size={20} />
+            <Icon name="error" size={20} />
             {!upload.final && <span className="upload-thumb-retry">Retry</span>}
           </span>
         ) : upload.waiting ? (
@@ -2564,16 +2565,6 @@ export function Composer({
           ))}
         </ul>
       )}
-      {target && heldTarget && !(targetGoing ? targetGoing.first && targetGoing.id === heldTarget.id : heldTarget.during) && (
-        <ErrorNote className="target-note" detail={targetFailed instanceof Error ? targetFailed.message : undefined} busy={!!targetGoing} retry={() => void retryTarget(heldTarget)}
-          actions={[{ label: 'Discard', danger: true, disabled: !!targetGoing, run: e => setSheet({
-            at: below(e.currentTarget), title: 'Discard the saved copy? This does not cancel a message already sent.', confirm: true,
-            groups: [[{ label: 'Discard', icon: 'trash', red: true, run: async () => { if (!sending.current && !targetSending(voiceKey)?.going) await releaseTarget(heldTarget.id) } }]],
-          }) }]}>
-          {outbox.stands(targetFailed) ? 'Message not sent' : 'Message not confirmed'}
-          {text === heldTarget.text ? '.' : `: ${inSentence(cutTo([heldTarget.text, ...heldTarget.files.map(f => f.name)].filter(Boolean).join(' · '), 100))}`}
-        </ErrorNote>
-      )}
       {uploads.some((u) => u.unsaved) && (
         <ul className="upload-reasons" role="status" aria-label="Unsaved attachments">
           {uploads.filter((u) => u.unsaved).map((u) => <li key={u.key}><Icon name="warn" size={14} /><span><strong dir="auto">{u.name}</strong>: Not yet saved. Keep this window open.</span></li>)}
@@ -2584,7 +2575,7 @@ export function Composer({
         <ul ref={reasonsEnd} className="upload-reasons" role="alert" aria-label="Uploads that failed">
           {uploads.filter((u) => u.error).map((u) => (
             <li key={u.key}>
-              <Icon name="warn" size={14} />
+              <Icon name="error" size={14} />
               <span>
                 <strong dir="auto">{u.name}</strong>: {u.error}
               </span>
@@ -2597,6 +2588,16 @@ export function Composer({
         onMouseDown: (e: React.MouseEvent) => { if (onRim(e.target)) e.preventDefault() },
         onClick: (e: React.MouseEvent) => { if (onRim(e.target) && textarea.current && !textarea.current.disabled) focusBox(textarea.current) },
       })}>
+        {target && heldTarget && !(targetGoing ? targetGoing.first && targetGoing.id === heldTarget.id : heldTarget.during) && (
+          <ErrorRow strip className="target-note" detail={targetFailed instanceof Error ? targetFailed.message : undefined} busy={!!targetGoing} retry={() => void retryTarget(heldTarget)}
+            actions={[{ label: 'Discard', danger: true, disabled: !!targetGoing, run: e => setSheet({
+              at: below(e.currentTarget), title: 'Discard the saved copy? This does not cancel a message already sent.', confirm: true,
+              groups: [[{ label: 'Discard', icon: 'trash', red: true, run: async () => { if (!sending.current && !targetSending(voiceKey)?.going) await releaseTarget(heldTarget.id) } }]],
+            }) }]}>
+            {outbox.stands(targetFailed) ? 'Message not sent' : 'Message not confirmed'}
+            {text === heldTarget.text ? '.' : `: ${inSentence(cutTo([heldTarget.text, ...heldTarget.files.map(f => f.name)].filter(Boolean).join(' · '), 100))}`}
+          </ErrorRow>
+        )}
         {startsHere && !target && (
           <NewThreadModel channelId={channelId} agent={namesAgent(text)} openSheet={setSheet}
             fixed={picksWithAll ? null : uploads.length || retained ? 'Attachments start with the channel’s model' : replyTo ? 'Replies start with the channel’s model' : null} />
@@ -2604,12 +2605,12 @@ export function Composer({
         {retained && (
           <div className="footer-line voice-recovery" data-row-action="" role="group" aria-label="Voice recording">
             {voiceBusy ? <div className="voice-recovery-copy"><span><WaitLine>Sending voice note</WaitLine></span></div> : (
-              // The shared error (ErrorNote): what failed in a few words, its reason for a pointer resting on it.
-              <ErrorNote className="voice-recovery-note" detail={retained.reason}
+              // The red row (ErrorRow): what failed in a few words, its reason for a pointer resting on it.
+              <ErrorRow strip className="voice-recovery-note" detail={retained.reason}
                 retry={retained.final ? undefined : () => sendRetained(retained)}
                 actions={[...(saveUrl && (!retained.final || retained.reason) ? [{ label: 'Save Audio', run: (e: ReactMouseEvent<HTMLElement>) => { if (exportOwn(retained.blob, retained.name, e.currentTarget)) e.preventDefault() }, href: saveUrl, download: retained.name }] : []), { label: 'Discard', danger: true, run: (e) => discardVoice(below(e.currentTarget, 'start')) }]}>
                 {reasonFor(retained.reason) ? `Voice note not sent: ${reasonFor(retained.reason)}` : 'Voice note not sent.'}
-              </ErrorNote>
+              </ErrorRow>
             )}
           </div>
         )}

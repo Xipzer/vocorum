@@ -203,8 +203,7 @@
   min-height: 24px;
 }
 /* The pills run closer to the end than the words begin; the words under them have the same room at both. */
-.slash-head-line,
-.slash-head > .error-note {
+.slash-head-line {
   margin-right: calc(16px - var(--head-end));
 }
 .slash-head-row > .avatar.inline {

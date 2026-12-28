@@ -1,11 +1,11 @@
 // What could not be loaded, wherever it would have stood. A whole empty place (a panel, a tab, a document) gets the
 // quiet middle of the empty states: a sign, one short sentence, Retry. Among other things (a list that goes on, a page
 // of Settings, a menu) it is one quiet line. Never red: nothing of his is lost and nothing he did failed; what he did
-// that failed is an ErrorNote. tests/not-loaded.test.ts keeps the two apart.
+// that failed is an ErrorRow. tests/not-loaded.test.ts keeps the two apart.
 
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react'
 import { LitIcon } from './Empty.tsx'
-import type { ErrorAction } from './ErrorNote.tsx'
+import type { ErrorAction } from './ErrorRow.tsx'
 import { useHubGone, useWhenBack } from './hub-away.ts'
 import { errorSeen } from './load-record.ts'
 import { Waits, WaitsLink } from './WaitRing.tsx'

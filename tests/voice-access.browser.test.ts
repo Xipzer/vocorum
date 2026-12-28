@@ -181,7 +181,7 @@ for (const theme of ['vocorum', 'dark']) for (const [stage, loss, delivery] of c
         await recovery.getByText('Save audio').waitFor()
         expect(await failed.count()).toBe(0)
       } else {
-        await failed.locator('.failed-mark').waitFor()
+        await failed.locator('.error-row-text').waitFor()
         expect(await recovery.count()).toBe(0)
       }
       await shot('review', { original: digest(original) })
@@ -189,7 +189,7 @@ for (const theme of ['vocorum', 'dark']) for (const [stage, loss, delivery] of c
       retrying = true
       if (stage === 'locked') await recovery.getByText('Retry', { exact: true }).tap()
       else {
-        await failed.locator('.failed-mark').tap()
+        await failed.locator('.error-row-text').tap()
         await p.locator('.sheet-layer').getByText('Retry', { exact: true }).tap()
       }
       await expect.poll(async () => (await saved(p)).length).toBe(0)

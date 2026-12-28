@@ -322,7 +322,7 @@ export function editIds(channel: string) {
 
 // Store the requested direction, not a toggle: an answer can be lost after
 // the server has applied the change. Other emoji on this row are independent.
-type ReactionChange = { emoji: string; on: boolean; nonce: string }
+export type ReactionChange = { emoji: string; on: boolean; nonce: string }
 // Those this page is sending: not yet something to offer again. And the last one of each emoji of a message.
 const reacting = new Set<string>(), lastReaction = new Map<string, Promise<boolean>>()
 export function reactionDrafts(channel: string, id: string) {

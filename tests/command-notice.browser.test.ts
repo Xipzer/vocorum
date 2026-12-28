@@ -1,6 +1,6 @@
 // A command the bot did not answer in 3 s (seen with /login on a fresh bot, which answered late and
 // worked; the hub still takes a late answer): it reads as still working for a while, then, once per command, as the
-// shared error (ErrorNote: red edge, one short line, Retry built in), never with the hub's raw interaction id on its
+// shared error (ErrorRow: red edge, one short line, Retry built in), never with the hub's raw interaction id on its
 // line, and the note goes when the command is known to have run: its late reply arrives, or a later run is answered.
 import fs from 'node:fs'
 import os from 'node:os'
@@ -79,7 +79,7 @@ const login = async (p: Page) => {
   return reply
 }
 // Every note the app gives about an unanswered command, wherever it is drawn.
-const notes = (p: Page) => p.locator('.send-waiting, .slash-error, .snackbar').filter({ hasText: /may have run|still working|did not acknowledge|didn.t answer/ })
+const notes = (p: Page) => p.locator('.send-waiting, .command-unanswered, .slash-error, .snackbar').filter({ hasText: /may have run|still working|did not acknowledge|didn.t answer/ })
 // What a person reads: no raw id on any line.
 const rawIds = (p: Page) => p.evaluate(() => [...document.querySelectorAll('.composer, .footer, .snackbar')].map((e) => (e as HTMLElement).innerText).filter((s) => /\bRef\b|\d{17,}/.test(s)))
 
@@ -109,7 +109,7 @@ check('a run the bot answers late reads as still working, never failed, and its 
     const reply = await login(p)
     await leave(p)
     await p.locator('.command-working', { hasText: '/login is still working' }).waitFor({ timeout: 6000 })
-    expect(await p.locator('.error-note').count()).toBe(0)
+    expect(await p.locator('.error-row').count()).toBe(0)
     expect(await rawIds(p)).toEqual([])
     await p.getByText(reply).waitFor({ timeout: 15_000 })
     await p.locator('.composer textarea').fill('')
@@ -142,7 +142,7 @@ check('Retry on the note asks again for the same run: the bot is not run twice, 
     await leave(p)
     // Still working first; no reply comes (the bot answered with a form), so after a while it may have run.
     await p.locator('.command-working', { hasText: '/connect is still working' }).waitFor({ timeout: 6000 })
-    const note = p.locator('.error-note', { hasText: '/connect may have run. Check the thread.' })
+    const note = p.locator('.error-row', { hasText: '/connect may have run. Check the thread.' })
     await note.waitFor({ timeout: 20_000 })
     expect(await note.getByRole('button').allInnerTexts()).toEqual(['Retry', 'Review /connect', 'Copy run ID', ''])
     expect(await rawIds(p)).toEqual([])

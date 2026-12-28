@@ -74,7 +74,7 @@ beforeAll(async () => {
         state() {
           const keys = Object.keys(localStorage).filter(k => k.startsWith('outbox:command:'))
           return { calls: read('calls'), uploads: read('uploads'), keys, forms: keys.map(k => JSON.parse(localStorage.getItem(k))), receipts,
-            recovery: [...document.querySelectorAll('.send-waiting')].map(e => e.textContent) }
+            recovery: [...document.querySelectorAll('.command-unanswered, .command-working')].map(e => e.textContent) }
         },
       }
     ` },

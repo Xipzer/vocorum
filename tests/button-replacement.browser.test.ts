@@ -107,7 +107,7 @@ for (const theme of ['vocorum', 'dark']) for (const size of sizes) {
         const oldModal = p.getByText('Review first draft', { exact: true })
         expect.soft(await oldModal.count()).toBe(0)
         if (await oldModal.count()) { await p.keyboard.press('Escape'); await oldModal.waitFor({ state: 'detached' }) }
-        expect.soft(await row.getByRole('alert').count()).toBe(unchanged ? 1 : 0)
+        expect.soft(await p.locator('.snackbar.bad:not([data-gone])').count()).toBe(unchanged ? 1 : 0)
         expect.soft(await p.getByText('Retired action failed', { exact: true }).count()).toBe(0)
         expect(await row.locator('.clicked-marker').count()).toBe(0)
         if (!overlap) await press()
@@ -119,7 +119,7 @@ for (const theme of ['vocorum', 'dark']) for (const size of sizes) {
         frame('MESSAGE_UPDATE', { ...original, content: `-# clicked "${label}"`, components: [] })
         await row.locator('.clicked-marker').waitFor()
         expect(await row.locator('.clicked-marker').innerText()).toContain(label)
-        expect(await row.locator('[aria-busy=true], .interaction-failed').count()).toBe(0)
+        expect(await row.locator('[aria-busy=true]').count() + await p.locator('.snackbar.bad:not([data-gone])').count()).toBe(0)
         expect(calls).toEqual(['review', next].map(customId => ({ type: 'button', channelId: channel, messageId: id, customId, attempt: expect.any(String) })))
         expect(new Set(calls.map((c) => c.attempt)).size).toBe(2)
         expect(await box.inputValue()).toBe(draft)

@@ -192,7 +192,7 @@ for (const size of ['desktop', 'phone'] as const) {
       letGo()
       await dialog(p).locator('.not-loaded').waitFor()
       expect(await off('.not-loaded button')).toBeLessThan(2)
-      expect(await dialog(p).locator('.error-note').count()).toBe(0)
+      expect(await dialog(p).locator('.error-row').count()).toBe(0)
       await still(p, `add-${size}-refused`)
       answers = true
       await dialog(p).getByRole('button', { name: 'Retry' }).click()

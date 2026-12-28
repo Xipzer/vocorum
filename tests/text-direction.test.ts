@@ -56,7 +56,7 @@ test('only a message begins at the side it is read from', () => {
 const CUT = new Set([...ellipsis, ...clamped].flatMap((r) => r.selector.split(/,(?![^(]*\))/).flatMap((one) => [...(one.replace(/:(not|has|nth-[\w-]+)\((?:[^()]|\([^()]*\))*\)|::?[\w-]+$|\[[^\]]*\]/g, '').trim().split(/[\s>+~]+/).pop() ?? '').matchAll(/\.([\w-]+)/g)].map((m) => m[1]!))))
 /** Cut, but never by somebody: numbers and times (`num`) are left out by themselves. */
 const OWN = new Set(Object.entries({
-  'the app\'s own words, a name in them by inSentence()': ['App.tsx: .channel-name', 'ErrorNote.tsx: .error-note-text', 'Forum.tsx: .forum-tag-name', 'MoveFromDiscord.tsx: .settings-item-note', 'Overview.tsx: .ov-line',
+  'the app\'s own words, a name in them by inSentence()': ['App.tsx: .channel-name', 'Forum.tsx: .forum-tag-name', 'MoveFromDiscord.tsx: .settings-item-note', 'Overview.tsx: .ov-line',
     'Panels.tsx: .ov-line', 'Settings.tsx: .settings-item-note', 'SettingsKit.tsx: .settings-item-note', 'SettingsPeople.tsx: .settings-item-note', 'TerminalPage.tsx: .chat-sub', 'TerminalPage.tsx: .tm-left', 'TerminalPage.tsx: .title-text',
     'ThreadCard.tsx: .thread-peek-when', 'Unheard.tsx: .rainbow-words', 'Voice.tsx: .chat-sub', 'WorkspaceList.tsx: .sheet-item-text', 'usage/plans-view.tsx: .pl-kind', 'usage/plans-view.tsx: .pl-label', 'vocorum-commands.tsx: .vcard-title'],
   'what a program answered, in English': ['Composer.tsx: .upload-reason', 'Resume.tsx: .resume-error-text', 'Resume.tsx: .what'],

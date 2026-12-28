@@ -194,7 +194,7 @@ test.skipIf(!ready)('the hub is away: the note waits in the chat as a message, t
       line.hears = false
       await record()
       if (older) {
-        await box.locator('.error-note-text', { hasText: 'Voice note not sent' }).waitFor(LONG)
+        await box.locator('.error-row-text', { hasText: 'Voice note not sent' }).waitFor(LONG)
       } else {
         // In the chat, as the message it is: dimmed, a clock and "Waiting to send", nothing red, no notice, nothing in the box.
         await waiting.locator('.send-waiting').getByText('Waiting to send', { exact: true }).waitFor(LONG)

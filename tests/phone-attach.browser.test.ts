@@ -345,7 +345,8 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 402, height: 874 }
       expect(await thumbs.nth(1).evaluate((el) => {
         const probe = document.body.appendChild(document.createElement('i')); probe.style.color = 'var(--danger)'
         const danger = getComputedStyle(probe).color; probe.remove()
-        return [getComputedStyle(el.querySelector('.upload-thumb-open')!).boxShadow.includes(danger), el.querySelector('.upload-thumb-mark svg') !== null, el.querySelector<HTMLElement>('.upload-thumb-mark')!.innerText]
+        // Said by its mark and words, with no red line around the picture.
+        return [!getComputedStyle(el.querySelector('.upload-thumb-open')!).boxShadow.includes(danger), el.querySelector('.upload-thumb-mark svg') !== null, el.querySelector<HTMLElement>('.upload-thumb-mark')!.innerText]
       })).toEqual([true, true, 'Retry'])
       await still(page, `attach-${at}-failed`)
       // Remove, on the tile: the file goes and so does its line.

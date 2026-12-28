@@ -4,7 +4,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type ClipboardEven
 import type { SecretAsk } from '../../src/secret-ask-types.ts'
 import { api, ApiError, type SecretInfo } from './api.ts'
 import { useConfirmers } from './elsewhere.tsx'
-import { ErrorNote } from './ErrorNote.tsx'
+import { ErrorRow } from './ErrorRow.tsx'
 import { failureText } from './failure.ts'
 import { useGuest } from './guests/frames.ts'
 import { Icon } from './icons.tsx'
@@ -206,7 +206,7 @@ function Form({ threadId, ask, busy, error, onError, act }: { threadId: string; 
             )
           })}
         </div>
-        {error && <ErrorNote className="secret-ask-error" retry={ready ? () => void save() : undefined} busy={Boolean(busy)}>{error}</ErrorNote>}
+        {error && <ErrorRow className="secret-ask-error" retry={ready ? () => void save() : undefined} busy={Boolean(busy)}>{error}</ErrorRow>}
         <div className="secret-ask-foot">
           {others.length ? (
             <button type="button" className="secret-ask-who" aria-expanded={who} onClick={() => setWho(!who)}>

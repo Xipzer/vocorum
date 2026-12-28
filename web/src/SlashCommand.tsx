@@ -22,7 +22,7 @@ import { Outlines } from './Outlines.tsx'
 import { byId, RELOAD, store, useStore } from './store.ts'
 import { catalogueKey, modelSuggestions, notePick } from './models.ts'
 import { writer } from './input-owner.ts'
-import { ErrorNote } from './ErrorNote.tsx'
+import { ErrorRow } from './ErrorRow.tsx'
 import { NotLoaded } from './NotLoaded.tsx'
 import { keptCommand } from './command-draft.ts'
 import { AFTER, atSlash, fromSlash, hasName, intoOptions, isRoom, looseWords, plainText, roomy, segmentsOf, withChip, withTyped, withValue, withoutChip, type Segment } from './command-text.ts'
@@ -942,10 +942,10 @@ export function useSlashCommand({
   const recovery = !command && unanswered.length > 0 && unanswered.map(form => working(form) ? (
     <div key={`${form.id}:${form.name}`} className="send-waiting command-working" role="status">
       <span><WaitLine>/{form.name} is still working</WaitLine></span>
-      <button type="button" className="icon-button error-note-close" aria-label="Dismiss" onClick={() => dismissAll(form)}><Icon name="close" /></button>
+      <button type="button" className="icon-button error-row-close" aria-label="Dismiss" onClick={() => dismissAll(form)}><Icon name="close" /></button>
     </div>
   ) : (
-    <ErrorNote key={`${form.id}:${form.name}`} className="send-waiting command-unanswered" role="status"
+    <ErrorRow strip key={`${form.id}:${form.name}`} className="command-unanswered" role="status"
       retry={() => void review(form, true)}
       actions={[
         { label: `Review /${form.name}`, run: () => void review(form, false) },
@@ -953,7 +953,7 @@ export function useSlashCommand({
       ]}
       onDismiss={() => dismissAll(form)}>
       /{form.name} may have run. Check the thread.
-    </ErrorNote>
+    </ErrorRow>
   ))
   return { header: recovery || header, backdrop, send, keyDown, place, pick, run, takeFile, populated, form, draft }
 }
@@ -1041,7 +1041,7 @@ function SlashHeader({ command, app, options, focused, inBox, miss, uploading, e
           {onCancel && <button type="button" className="icon-button slash-head-x" aria-label="Remove command" onMouseDown={(e) => e.preventDefault()} onClick={onCancel}><Icon name="clear" /></button>}
         </div>
         {line && <div className={`slash-head-line${miss ? ' missing' : ''}`} dir="auto" role={miss ? 'alert' : 'status'}>{line}</div>}
-        {error && <ErrorNote className="in-full slash-error">{error}</ErrorNote>}
+        {error && <ErrorRow strip className="slash-error">{error}</ErrorRow>}
       </div>
       {files}
     </div>

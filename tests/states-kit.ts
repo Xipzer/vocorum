@@ -472,7 +472,7 @@ export const STATES: Surface[] = [
     await press(p.locator('.settings-nav-item, .settings-phone-row, .settings-phone-group button', { hasText: /^Delete/ }).first())
     const body = p.locator('.settings-content').last(), field = body.locator('.settings-field input').last()
     await field.waitFor(); await look('Channel settings, Delete')
-    await field.fill('website'); await press(body.locator('.settings-actions .button.danger').last()); await p.locator('.error-note, .error-pill').first().waitFor(); await look('Channel settings, one that was not deleted')
+    await field.fill('website'); await press(body.locator('.settings-actions .button.danger').last()); await p.locator('.error-row, .error-pill').first().waitFor(); await look('Channel settings, one that was not deleted')
   } },
   { name: 'several messages to delete', walk: async (at) => {
     const { p, press, look, f } = at
@@ -480,7 +480,7 @@ export const STATES: Surface[] = [
     await chat(at, f.demo.website.id)
     await menu(at, message(at, 'Track the importer rollout').locator('.markdown').first()); await pick(at, /^Select Messages$/)
     await press(p.locator('.pick-delete')); await p.getByRole('alertdialog').or(p.locator('.confirm-card, .sheet')).first().waitFor(); await look('Several messages, are they to go')
-    await press(p.getByRole('button', { name: 'Delete', exact: true }).last()); await p.locator('.selection-dock .error-note').waitFor({ timeout: 6000 }).catch(() => {}); await look('Several messages, some that did not go')
+    await press(p.getByRole('button', { name: 'Delete', exact: true }).last()); await p.locator('.selection-dock .error-row').waitFor({ timeout: 6000 }).catch(() => {}); await look('Several messages, some that did not go')
   } },
   { name: 'a message while Shift is held', on: ['computer'], walk: async (at) => {
     const { p, look, f } = at

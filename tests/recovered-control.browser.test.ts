@@ -79,7 +79,7 @@ beforeAll(async () => {
         // A newer build in another tab: the file store now refuses this one.
         bump() { return new Promise((ok, no) => { const r = indexedDB.open('vocorum-voice-drafts', 99); r.onsuccess = () => { r.result.close(); ok() }; r.onerror = () => no(r.error) }) },
         // (The row is the shared error now: Retry first, its X named by its label.)
-        rows() { return [...document.querySelectorAll('.send-waiting button')].map(b => b.textContent || b.getAttribute('aria-label')) },
+        rows() { return [...document.querySelectorAll(':is(.command-unanswered, .command-working) button')].map(b => b.textContent || b.getAttribute('aria-label')) },
         init(old) { key = 'outbox:command:' + (old ? '' : '20.') + '12:31:71:505' },
         async render(textOnly) {
           if (textOnly) {

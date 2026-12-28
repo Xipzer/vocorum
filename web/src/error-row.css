@@ -1,0 +1,87 @@
+/* What failed and stays (ErrorRow.tsx, Resume.tsx): a red edge at the very start of the row, its red fading out into the row.
+   A whole message, the strip across a message box, and a bot's own red card (components.tsx, markdown.tsx) are drawn so. */
+.message:is(.failed.needs, :has(.error-row:not(.strip))), .message .error-row:not(.strip)::before, .error-row.strip, .container.red, .message.needs:has(.container.red) {
+  background: linear-gradient(90deg, color-mix(in srgb, var(--danger) 10%, transparent), transparent 85%);
+  box-shadow: inset 2px 0 0 var(--danger);
+}
+/* The red reaches 8px over the words and 8 under the last button. What is over them is drawn into the gap above the row: with
+   room of its own there, the words would go down as it comes. Under one that failed too, that one's red is there already. */
+.message:has(.error-row:not(.strip)) { padding-bottom: 8px; }
+.message .error-row:not(.strip)::before {
+  content: '';
+  position: absolute;
+  inset: calc(var(--row-pad) - 8px) 0 auto;
+  height: calc(8px - var(--row-pad));
+  pointer-events: none;
+}
+.message:has(.error-row:not(.strip)) + .message.compact .error-row:not(.strip)::before { content: none; }
+/* The words from the text's own edge, and what can be done under them. */
+.error-row {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px 6px;
+  min-width: 0;
+  color: var(--danger-text);
+  font: 400 14px/20px var(--font);
+}
+.message .error-row { margin: 4px 0 2px; }
+.error-row > svg { align-self: start; margin-top: 2px; }
+.error-row-text { min-width: 0; overflow-wrap: anywhere; }
+.error-row-acts { display: flex; flex-wrap: wrap; gap: 8px; grid-area: 2 / 2 / auto / -1; }
+.error-row-close { grid-area: 1 / 3; margin-block: -6px; }
+/* Across a box, and in a phone's row, they stand at its end in the middle. */
+.error-row.strip > svg { align-self: center; margin-top: 0; }
+.error-row.strip > .error-row-acts { grid-area: 1 / 3; flex-wrap: nowrap; }
+.error-row.strip[data-acts]:has(> .error-row-close) { grid-template-columns: 16px minmax(0, 1fr) auto auto; }
+.error-row.strip > .error-row-acts + .error-row-close { grid-column: 4; }
+/* From the box's own edge, whatever stands in it keeps clear of that by (--strip-out), and round where the box is. */
+.error-row.strip {
+  flex: 1 1 auto;
+  margin: var(--strip-top, 0px) calc(-1 * var(--strip-out, 0px)) var(--strip-foot, 0px) calc(-1 * var(--strip-out, 0px));
+  min-height: 40px;
+  padding: 4px 8px 4px 12px;
+}
+.footer > .composer-box > .footer-line:has(> .error-row.strip) { padding: 0; }
+.footer .error-row.strip { --strip-foot: 4px; }
+.footer .slash-head > .error-row.strip { --strip-out: 16px; --strip-foot: -8px; margin-right: calc(-1 * var(--head-end, 8px)); }
+.footer .secret-bar > .error-row.strip { --strip-out: var(--control-pad); --strip-foot: calc(-1 * var(--r-control)); }
+.selection-dock > .error-row.strip { --strip-out: 12px; --strip-top: -8px; --strip-foot: 4px; border-radius: calc(var(--dock-r) - 1px) calc(var(--dock-r) - 1px) 0 0; }
+@media (min-width: 768px) and (min-height: 600px), (min-width: 768px) and (pointer: fine), (min-width: 768px) and (pointer: none) {
+  .footer > .error-row.strip, .footer > .composer-box > .error-row.strip, .footer > .composer-box > .footer-line > .error-row.strip { --strip-out: 4px; }
+  .footer .slash-head > .error-row.strip { --strip-foot: -9px; }
+  .footer .secret-bar > .error-row.strip { --strip-out: calc(var(--control-pad) + 4px); }
+  .footer > .error-row.strip:first-child, .footer > .composer-box > :first-child:is(.error-row.strip, .footer-line) { --strip-top: -4px; }
+  .footer > .error-row.strip:first-child, .footer > .composer-box > .error-row.strip:first-child, .footer > .composer-box > .footer-line:first-child > .error-row.strip { border-radius: calc(var(--dock-r) - 1px) calc(var(--dock-r) - 1px) 0 0; }
+}
+@media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
+  .error-row:not([data-many]) > .error-row-acts { grid-area: 1 / 3; flex-wrap: nowrap; }
+  .error-row[data-acts]:not([data-many]) > svg { align-self: center; margin-top: 0; }
+  /* Three of them leave the words no room there: under these. */
+  .error-row.strip[data-many] { grid-template-columns: 16px minmax(0, 1fr) auto; padding-block: 10px 8px; }
+  .error-row.strip[data-many] > .error-row-acts { grid-area: 2 / 2 / auto / -1; flex-wrap: wrap; }
+  .error-row.strip[data-many] > .error-row-close { grid-column: 3; }
+  .footer > .composer-box > :first-child:is(.error-row.strip, .footer-line) { --strip-top: -7px; }
+  .footer .slash-head > .error-row.strip { border-radius: 0 0 var(--float-r) var(--float-r); }
+  /* Over the box and not in it: on the box's own ground. */
+  .footer > .error-row.strip { --strip-foot: 8px; border-radius: 16px; background-color: var(--composer-fill); }
+  .footer > .composer-box > .error-row.strip:first-child, .footer > .composer-box > .footer-line:first-child > .error-row.strip { border-radius: 16px 16px 0 0; }
+}
+:where(html:not([data-motion='reduce'])) .error-row.strip { animation: strip-in var(--move) var(--ease-out); }
+@keyframes strip-in { from { opacity: 0; } }
+
+/* A bot's red card: the same row, across the message from its edge, what it says first in the red and the rest plain. */
+.container.red {
+  --row-in: var(--gutter);
+  width: auto;
+  max-width: none;
+  margin: 4px -16px 4px calc(-1 * var(--row-in));
+  padding: 8px 16px 8px calc(var(--row-in) + 22px);
+  border: 0;
+  border-radius: 0;
+  position: relative;
+}
+.container.red > svg { position: absolute; left: var(--row-in); top: 10px; color: var(--danger-text); }
+/* One that waits for him is red as a whole, not amber round it. */
+.message.needs .container.red { background: none; box-shadow: none; }
+.container.red > .markdown:first-of-type > :first-child { color: var(--danger-text); }

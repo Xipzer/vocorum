@@ -16,7 +16,7 @@ const CONTROLS: readonly Word[] = [
   ['media-open', 'a picture'], ['lone-picture', 'a picture'], ['lightbox-stage', 'a picture'], ['voice-play', 'Play'], ['codeblock-copy', 'Copy code'],
   ['steps', 'the steps of a run'], ['step-toggle', 'the steps of a run'], ['relay-toggle', 'a message between agents'], ['message-choice', 'the tick of a message'], ['model-name', 'a model'],
   ['slash-item', 'a command'], ['call-bubble-face', 'the call bubble'], ['chat-title', 'the title of a chat'], ['wsp-title', 'the title of the Workspace'],
-  ['select-trigger', 'a list of choices'], ['error-note-act', 'a button in an error'],
+  ['select-trigger', 'a list of choices'], ['error-row-acts button', 'a button in an error'],
 ]
 // Where it is, from the inside out.
 const PLACES: readonly Word[] = [

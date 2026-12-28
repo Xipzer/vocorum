@@ -1,5 +1,5 @@
 // Each red note as it comes up, told to who listens (telemetry.ts): what the app says for a moment (store.ts), the pill of a
-// page or a dialog (ErrorPill.tsx), an error in the chat (ErrorNote.tsx) and why a talk ended (Talk.tsx). What did not load is
+// page or a dialog (ErrorPill.tsx), an error in the chat (ErrorRow.tsx) and why a talk ended (Talk.tsx). What did not load is
 // none (load-record.ts), nor is a mark on the thing itself: a file's tile, a job's line, the mark beside a message on a phone.
 
 const listeners = new Set<(words: string) => void>()

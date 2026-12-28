@@ -63,7 +63,6 @@
 .selection-controls { display: flex; gap: 8px; align-items: center; min-height: 40px; }
 .selection-controls strong { flex: 1; font-size: 14px; color: var(--text-strong); }
 .selection-controls .pick-delete { color: var(--danger-text); }
-.selection-dock > .error-note { margin: 0 0 6px; }
 .confirm-card {
   width: min(360px, calc(100% - 32px));
   padding: 20px;
@@ -89,24 +88,6 @@
 /* A message on its way to the hub: dimmed, as on Discord, and not yet something to act on. */
 .message.sending { opacity: 0.5; pointer-events: none; }
 .message.going { opacity: 0.5; pointer-events: none; transition: opacity var(--fast) 1s; }
-/* A send the hub refused (SendState in Chat.tsx). A wide screen: the shared error under the message
-   (ErrorNote, error-note.css), which is the row's red; the mark is a phone's. */
-.send-failed { min-width: 0; }
-.send-failed-mark { border: 0; padding: 0; cursor: pointer; position: relative; }
-@media (min-width: 768px) and (min-height: 600px), (min-width: 768px) and (pointer: fine), (min-width: 768px) and (pointer: none) {
-  .send-failed { margin: 4px 0 2px; }
-  .send-failed-mark { display: none; }
-}
-/* A phone, as Discord's: the message as it is, its words dimmed as one on its way is, and the mark
-   alone beside it at the row's end, a finger's size to touch. No line of words: the reason and
-   the actions are in the sheet the mark, or a tap on the row, opens. */
-@media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
-  .message.unsent { padding-right: var(--hit); }
-  .message.unsent :is(.markdown, .voice-message, .attachments) { opacity: 0.5; }
-  .message.unsent .send-failed { position: absolute; right: calc((var(--hit) - 16px) / 2); top: 50%; margin: -8px 0 0; }
-  .send-failed > .send-failed-note { display: none; }
-  .send-failed-mark::after { content: ''; position: absolute; inset: calc((16px - var(--hit)) / 2); }
-}
 /* A row kept on this device until the hub can be reached (SendState in Chat.tsx): dimmed as one on
    its way, and under it a clock and "Waiting to send", calm, never red. What can be done with it
    stands beside the line on a wide screen; on a phone it is in the row's sheet (a tap). */
@@ -116,7 +97,7 @@
 /* An edit kept for a message the chat does not hold: where that message's words would be. */
 .missing-edit { padding: 2px 16px 8px var(--gutter); }
 .send-waiting > .send-mark + span { translate: 0 1px; }
-.command-working .error-note-close { margin-left: auto; }
+.command-working .error-row-close { margin-left: auto; }
 .send-waiting-act { margin-left: 4px; font-weight: var(--fw-medium); text-decoration: none; }
 @media (hover: hover) { .send-waiting-act:hover { color: var(--text); } }
 /* Retry and Delete, each with a finger's whole 44. */
@@ -128,15 +109,13 @@
 .message.sending .voice-message { pointer-events: auto; }
 /* A message whose files are still going up (UploadState): dimmed as one on its way, its line live. */
 .message.uploading { pointer-events: none; }
-.message.uploading :is(.upload-state, .upload-failed-note) { pointer-events: auto; }
+.message.uploading :is(.upload-state, .error-row) { pointer-events: auto; }
 /* Its line stays clear until the hub has the message, and each file brightens as its own tick is drawn. */
 .message.sending:has(.upload-state) { opacity: 1; }
 :is(.message.uploading, .message.sending:has(.upload-state)) :is(.markdown, .media-open, .file-glyph, .file-meta) { opacity: 0.5; }
 :is(.message.uploading, .message.sending) .media-cell.up .media-open { opacity: 1; }
 :where(html:not([data-motion='reduce'])) .message.you :is(.markdown, .media-open, .file-glyph, .file-meta) { transition: opacity var(--move) var(--ease-out); }
 .upload-state { min-width: 0; }
-:is(.upload-failed-note, .reaction-failed, .interaction-failed) { margin: 4px 0 2px; }
-:is(.upload-failed-note, .interaction-failed) .error-note-text { white-space: normal; overflow-wrap: anywhere; }
 .upload-line-text { min-width: 0; overflow: clip visible; text-overflow: ellipsis; white-space: nowrap; }
 .upload-line-act { flex: none; margin-left: 4px; font-weight: var(--fw-medium); text-decoration: none; }
 /* As wide as the files above it, never past them (--files-w, useFilesWidth). */

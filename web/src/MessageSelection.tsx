@@ -8,7 +8,7 @@ import { Confirm } from './Confirm.tsx'
 import { Icon, Tick } from './icons.tsx'
 import { listedFiles, shownFileName } from './spoiler-file.ts'
 import { messageWords, plain } from './text.ts'
-import { ErrorNote } from './ErrorNote.tsx'
+import { ErrorRow } from './ErrorRow.tsx'
 import { because } from './failure.ts'
 import { WaitLine } from './WaitRing.tsx'
 import { cutTo } from '../../src/signs.ts'
@@ -151,7 +151,7 @@ function DeleteReview({ count, back, submit }: { count: number; back: () => void
 
 export function SelectionDock({ selection: s }: { selection: Selection }) {
   return <div className="selection-dock" role="region" aria-label="Message selection">
-    {s.error && <ErrorNote className="in-full">{s.error}</ErrorNote>}
+    {s.error && <ErrorRow strip>{s.error}</ErrorRow>}
     <div className="selection-controls">
       <strong className="num" role="status">{s.busy ? <WaitLine>Deleting {s.picked!.size}</WaitLine> : `${s.picked!.size} selected`}</strong>
       <button className="button pick-cancel" disabled={s.busy} onClick={s.cancel}>Cancel</button>

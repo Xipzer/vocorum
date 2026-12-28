@@ -24,7 +24,7 @@ beforeAll(async () => {
     } }],
     stdin: { loader: 'tsx', resolveDir: path.resolve(import.meta.dirname, '../web/src'), contents: `
       import { createRoot } from 'react-dom/client'
-      import { ErrorNote } from './ErrorNote.tsx'
+      import { ErrorRow } from './ErrorRow.tsx'
       import { ErrorPill, ErrorPills } from './ErrorPill.tsx'
       import { sayAway } from './hub-away.ts'
       import { onRedNote } from './red-notes.ts'
@@ -36,7 +36,7 @@ beforeAll(async () => {
       const draw = (...parts) => root.render(<><ErrorPills /><TalkEnded />{parts}</>)
       const one = (words, busy) => <ErrorPill key="one" retry={retry} busy={busy}>{words}</ErrorPill>
       const two = <ErrorPill key="two" retry={retry}>Not renamed.</ErrorPill>
-      const note = (name, style) => <div key="note" style={style}><ErrorNote>Not received by {name}.</ErrorNote></div>
+      const note = (name, style) => <div key="note" style={style}><ErrorRow>Not received by {name}.</ErrorRow></div>
       let undo
       const steps = {
         pill: () => draw(one('Not saved.')), turning: () => draw(one('Not saved.', true)), over: () => draw(one('Not saved.'), two), reworded: () => draw(one('Not saved. The file is too large.')),

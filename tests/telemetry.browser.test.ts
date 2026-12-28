@@ -231,7 +231,7 @@ test.skipIf(!ready)('a red note tells that it came up, by itself or after a pres
     await refused('**/client/channels/*/messages', 'You cannot send messages here')
     await p.locator('.composer textarea').fill('Lunch at noon?')
     await p.keyboard.press('Enter')
-    await p.locator('.send-failed-note').waitFor()
+    await p.locator('.send-failed').waitFor()
     await refused('**/client/guilds/*/channels', full)
     await p.locator('.channel-list .category-name').first().dispatchEvent('contextmenu', { bubbles: true, clientX: 60, clientY: 200 })
     await p.getByText('Create Channel', { exact: true }).first().click()

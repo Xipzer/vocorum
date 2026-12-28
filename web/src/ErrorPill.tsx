@@ -4,7 +4,7 @@
 // row, between its buttons. On a page and in Settings it floats at the foot; where the field he types in or the page's own
 // button is there, at its head. The first screens (first/First.tsx) have one place for it on a phone: the row of the way back.
 // It lives in what it is about, so it has the middle of that, goes where that goes and lies under what comes over it. An error
-// in the text chat is ErrorNote.tsx; what could not be loaded is NotLoaded.tsx.
+// in the text chat is ErrorRow.tsx, or this pill over the box (store.fail); what could not be loaded is NotLoaded.tsx.
 // What lasts (an update that is held back, a folder that is gone) is no pill: grey words say it where it stands.
 //
 // One at a time, the newest. While the app says that the hub is away there is none: that pill says it. With something to

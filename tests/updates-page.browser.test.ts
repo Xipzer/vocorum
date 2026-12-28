@@ -209,7 +209,7 @@ check('one status for current, offered, running, failed, blocked and manually up
   await actionsAre(p, ['Try again'])
   // What lasts is no red note: the label says it, the line under it says why.
   await expect.poll(() => status(p)).toBe('Update unsuccessful\nThe hub kept its previous version. Build failed')
-  expect(await p.locator('.error-note, .error-pill').count()).toBe(0)
+  expect(await p.locator('.error-row, .error-pill').count()).toBe(0)
   // The status and the cards share both edges.
   const [words, news, auto] = await p.locator('.updates-page').evaluate((el) => ['.settings-item', '.changelog', '.update-auto'].map((s) => { const r = el.querySelector(s)!.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom } }))
   for (const part of [words!, news!]) expect([part.left, part.right]).toEqual([auto!.left, auto!.right])
@@ -238,7 +238,7 @@ check('one status for current, offered, running, failed, blocked and manually up
   await expect.poll(() => status(p)).toContain('Update blocked')
   expect(await actions(p)).toEqual(['Check now'])
   expect(await status(p)).toBe('Update blocked\nLocal edits')
-  expect(await p.locator('.error-note, .error-pill').count()).toBe(0)
+  expect(await p.locator('.error-row, .error-pill').count()).toBe(0)
   await p.context().close()
   p = await open({ checked: { supported: false, reason: 'Updated with git.' } })
   await expect.poll(() => status(p)).toContain('Updated by hand')

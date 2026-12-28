@@ -196,7 +196,7 @@ test.skipIf(!ready || !checks)('a send that fails: the note stays in the chat, f
       await page.unroute('**/client/uploads/parts**')
       const again = await holdUploads(page)
       if (view === 'phone') {
-        await failed.locator('.failed-mark').click()
+        await failed.locator('.error-row-text').click()
         await page.locator('.sheet-layer').getByText('Retry', { exact: true }).click()
       } else await failed.getByRole('button', { name: 'Retry', exact: true }).click()
       await sending(page).waitFor()

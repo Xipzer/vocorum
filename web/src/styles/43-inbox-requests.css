@@ -156,7 +156,7 @@
 }
 
 /* What this device cannot confirm is asked for on one that can: what became of it stands under the buttons. */
-.request-actions:has(.confirm-elsewhere-note, .in-full),
+.request-actions:has(.confirm-elsewhere-note),
 .confirm-elsewhere {
   flex-wrap: wrap;
 }

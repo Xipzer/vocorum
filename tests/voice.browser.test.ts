@@ -446,8 +446,8 @@ test.skipIf(!ready)('the microphone going away mid-recording sends nothing: the 
       // A note needs something in it to be kept: on a starved machine the encoder can be a second behind the clock.
       await page.waitForFunction(() => window.mediaWatch.heard() >= 4096, undefined, { timeout: 30_000 })
       await page.evaluate(() => window.mediaWatch.unplug())
-      // The shared error (ErrorNote): what failed, and why, as the microphone is his to see to.
-      await draft.locator('.error-note-text', { hasText: 'Voice note not sent: The microphone stopped' }).waitFor()
+      // The red row (ErrorRow): what failed, and why, as the microphone is his to see to.
+      await draft.locator('.error-row-text', { hasText: 'Voice note not sent: The microphone stopped' }).waitFor()
       expect(await bar.count()).toBe(0)
       await released(page)
     }

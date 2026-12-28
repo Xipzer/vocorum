@@ -377,7 +377,7 @@ export const SURFACES: Surface[] = [
     await p.route('**/client/commands', (r) => r.request().method() === 'POST' ? r.fulfill({ status: 503, json: { error: 'The bot did not answer' } }) : r.fallback())
     await chat(at, s.pier.id)
     await box.fill('/compact'); await p.getByRole('option').first().waitFor(); await box.press('Enter'); await p.waitForTimeout(400)
-    const said = p.locator('.error-note, .command-receipt, .command-working').first()
+    const said = p.locator('.error-row, .command-receipt, .command-working').first()
     if (!(await said.count())) await box.press('Enter')
     await said.waitFor(); await look('A command that did not go')
   } },

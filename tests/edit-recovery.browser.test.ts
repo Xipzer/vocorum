@@ -126,7 +126,7 @@ for (const theme of ['vocorum', 'dark']) {
         const note = a.p.locator('.missing-edit [role="alert"]', { hasText: 'Not discarded: it changed in another window' })
         await note.waitFor()
         const [at, foot] = [(await note.boundingBox())!, (await a.p.locator('.chat-foot').boundingBox())!]
-        expect([at.y + at.height <= foot.y, await note.locator('.error-note-text').evaluate((el) => el.scrollWidth <= el.clientWidth), await a.p.locator('.snackbar').count()]).toEqual([true, true, 0])
+        expect([at.y + at.height <= foot.y, await note.locator('.error-row-text').evaluate((el) => el.scrollWidth <= el.clientWidth), await a.p.locator('.snackbar').count()]).toEqual([true, true, 0])
       } else {
         const arrived = a.p.waitForResponse(r => r.request().method() === 'PATCH')
         release()

@@ -59,24 +59,28 @@ beforeAll(async () => {
 afterEach(async () => { await Promise.all(contexts.splice(0).map((c) => c.close())) })
 afterAll(async () => { await browser?.close(); await t?.cleanup() })
 
-check('a failed removal survives reload and retries only the intended direction', async () => {
+check('a removal cut off by a reload is said when its message is drawn again, and retries only the intended direction', async () => {
   const p = await view()
   const methods: string[] = []
   await p.route(`**/messages/${message}/reactions/*`, route => {
     methods.push(route.request().method())
-    return route.fulfill({ status: methods.length === 1 ? 503 : 204 })
+    // The first never gets its answer: the page goes before.
+    return methods.length === 1 ? undefined : route.fulfill({ status: methods.length === 2 ? 503 : 204 })
   })
   const row = p.locator(`#m-${message}`)
   await row.locator('.reaction', { has: p.locator('img[alt="👍"]') }).click()
   await expect.poll(() => methods).toEqual(['DELETE'])
   await p.reload()
   await row.waitFor()
-  const retry = row.locator('.reaction-failed', { hasText: '👍 was not removed.' }).getByRole('button', { name: 'Retry' })
-  await expect.poll(() => retry.isVisible()).toBe(true)
+  const retry = p.locator('.snackbar.bad:not([data-gone])', { hasText: '👍 was not removed.' }).getByRole('button', { name: 'Retry' })
+  await retry.waitFor()
   expect(methods).toEqual(['DELETE'])
+  // Refused once more, it is said once more.
   await retry.click()
-  await expect.poll(() => retry.isVisible()).toBe(false)
-  expect(methods).toEqual(['DELETE', 'DELETE'])
+  await expect.poll(() => methods).toEqual(['DELETE', 'DELETE'])
+  await retry.click()
+  await expect.poll(() => methods).toEqual(['DELETE', 'DELETE', 'DELETE'])
+  await retry.waitFor({ state: 'detached' })
 })
 
 for (const theme of ['vocorum', 'dark']) check(`installed reaction retries stay with their viewer and latest direction ${theme}`, async () => {
@@ -98,33 +102,26 @@ for (const theme of ['vocorum', 'dark']) check(`installed reaction retries stay 
     return { old, current, foreign, other }
   }, { guild: t.config.guildId, channel, message, theme })
   await p.reload()
-  const row = p.locator(`#m-${message}`)
-  const thumb = row.locator('.reaction-failed', { hasText: '👍 was not removed.' }).getByRole('button', { name: 'Retry' })
-  const party = row.locator('.reaction-failed', { hasText: '🎉 was not removed.' }).getByRole('button', { name: 'Retry' })
-  await row.locator('.reaction').first().waitFor()
-  expect(await row.locator('.reaction-failed').count()).toBe(2)
-  // Another window replaced just the thumb. A previously drawn Retry must not overwrite it.
-  await p.evaluate(key => localStorage.setItem(key, JSON.stringify([{ emoji: '👍', on: true, nonce: '103' }])), current)
-  await thumb.click()
-  const newer = row.locator('.send-waiting').filter({ hasText: 'Reaction 👍 already added' })
-  await newer.waitFor()
-  expect(await thumb.count()).toBe(0)
-  await newer.getByRole('button', { name: 'Dismiss' }).click()
-  await newer.waitFor({ state: 'detached' })
-  await p.reload()
-  await party.waitFor()
-  expect(await row.locator('.reaction-failed').count()).toBe(1)
+  const said = (words: string) => p.locator('.snackbar.bad', { hasText: words })
+  const read = (keys: string[]) => p.evaluate(keys => keys.map(k => localStorage.getItem(k)), keys)
+  // Both are said in one pill, and kept no longer.
+  await said('2 reactions were not changed.').waitFor()
+  await expect.poll(() => read([old, current])).toEqual([null, null])
   expect(methods).toEqual([])
+  // Another window has turned the thumb round since: as it is on the hub already, only the other is said.
+  await p.evaluate(({ old, current }) => {
+    localStorage.setItem(old, JSON.stringify([{ emoji: '👍', on: false, nonce: '104' }, { emoji: '🎉', on: false, nonce: '105' }]))
+    localStorage.setItem(current, JSON.stringify([{ emoji: '👍', on: true, nonce: '106' }]))
+  }, { old, current })
+  await p.reload()
+  const party = said('🎉 was not removed.').getByRole('button', { name: 'Retry' })
   await party.click()
   await expect.poll(() => methods).toEqual(['DELETE 🎉'])
-  await p.reload()
-  await party.waitFor()
-  expect(await thumb.count()).toBe(0)
+  // Refused again, it is said again.
   await party.click()
-  await party.waitFor({ state: 'detached' })
-  expect(methods).toEqual(['DELETE 🎉', 'DELETE 🎉'])
-  const read = (keys: string[]) => p.evaluate(keys => keys.map(k => localStorage.getItem(k)), keys)
-  expect(await read([old, current])).toEqual([null, null])
+  await expect.poll(() => methods).toEqual(['DELETE 🎉', 'DELETE 🎉'])
+  await said('was not').waitFor({ state: 'detached' })
+  await expect.poll(() => read([old, current])).toEqual([null, null])
   expect(await read(foreign)).toEqual(foreign.map(() => other))
 })
 
