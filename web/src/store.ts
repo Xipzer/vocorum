@@ -5462,17 +5462,18 @@ export function useStore<T>(select: (data: Data) => T, same?: (a: T, b: T) => bo
   })
 }
 /** Runs `run` each time `is` comes to hold, and now if it does. For what is done and not shown: asked beside the page, which
- *  is not drawn for it. */
+ *  is not drawn for it. What comes to hold is often the end of a read, and `run` was made before what that brought is drawn:
+ *  it waits for that, and where an effect that hangs on it makes another meanwhile, only the new one runs. */
 export function onceHeld(is: (data: Data) => boolean, run: () => void) {
-  let was = false
-  const look = () => {
+  let was = is(store.data), soon: ReturnType<typeof setTimeout> | undefined
+  if (was) run()
+  const off = store.subscribe(() => {
     const now = is(store.data), came = now && !was
     was = now
-    if (came) run()
-  }
-  look()
-  const off = store.subscribe(look)
-  return () => void off()
+    if (!now) clearTimeout(soon)
+    else if (came) soon = setTimeout(run)
+  })
+  return () => { off(); clearTimeout(soon) }
 }
 // `history` is the store's own, and his status another object each time the hub says it.
 export function sameShown(a: HubState | null, b: HubState | null) {

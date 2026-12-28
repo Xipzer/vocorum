@@ -3,7 +3,7 @@
 import { afterEach, expect, test, vi } from 'vitest'
 import { api, type HubStateIn } from '../web/src/api.ts'
 import { elapsedRun, sampledEnds } from '../web/src/run-clock.ts'
-import { store } from '../web/src/store.ts'
+import { onceHeld, store } from '../web/src/store.ts'
 
 const me = { id: '31', username: 'Owner' }
 const given = { input_guild_id: '12', bot: { id: '20' }, me, device: { id: '54', name: 'Phone' }, users: [me], guilds: [{ id: '12', name: 'Home' }], guild: { id: '12', name: 'Home' }, hub_owner: true,
@@ -67,4 +67,26 @@ test('a run of which only a part is new keeps its clock: since when it goes, and
   expect(await read()).toEqual(['Reads the plan', true, true])
   lastStep = 'Writes the test'
   expect(await read()).toEqual(['Writes the test', true, true])
+})
+
+test('what is done once all is read is done with what the last read brought, not with what stood before it', async () => {
+  vi.useFakeTimers()
+  const tell = () => (store as unknown as { set(some: object): void }).set({ notice: null })
+  try {
+    const ran: string[] = []
+    let read = false
+    // As an effect that hangs on the count: drawn anew by what came, it is made again before anything else goes on.
+    const effect = (count: number) => onceHeld(() => read, () => ran.push(`counts ${count}`))
+    let off = effect(0)
+    read = true
+    tell()
+    off(); off = effect(3)
+    vi.runAllTimers()
+    expect(ran).toEqual(['counts 3'])
+    // Where nothing is drawn for it, it runs all the same, once each time.
+    read = false; tell(); read = true; tell(); tell()
+    vi.runAllTimers()
+    expect(ran).toEqual(['counts 3', 'counts 3'])
+    off()
+  } finally { vi.useRealTimers() }
 })
