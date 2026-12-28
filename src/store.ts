@@ -1323,6 +1323,8 @@ export class HubStore {
     this.lastSubscriptionAt = Math.max(Date.now(), this.lastSubscriptionAt + 1)
     await this.db.batch([
       { sql: 'DELETE FROM push_subscriptions WHERE endpoint = ? AND device_id != ?', args: [target.endpoint, deviceId] },
+      // So does the address where it rings: the two need not change at the same time.
+      { sql: 'UPDATE push_subscriptions SET calls = NULL WHERE calls = ? AND device_id != ?', args: [target.calls ?? null, deviceId] },
       {
         sql: `INSERT INTO push_subscriptions (device_id, endpoint, p256dh, auth, created_at, calls) VALUES (?, ?, ?, ?, ?, ?)
               ON CONFLICT(device_id) DO UPDATE SET endpoint = excluded.endpoint, p256dh = excluded.p256dh, auth = excluded.auth, created_at = excluded.created_at, calls = excluded.calls`,

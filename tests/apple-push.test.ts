@@ -259,6 +259,18 @@ test('a call rings an app that is closed the way Apple has for calls, with not a
   guest.leave()
   await settle()
 
+  // Apple's key is not good for calls: this one comes as an alert, and so does all else after it.
+  answers = [{ status: 403, reason: 'Forbidden' }]
+  expect((await rung()).first.map((x) => x.path)).toEqual([`/3/device/${token()}`])
+  expect(await t.hub.notifications.appleHealth()).toEqual(['ready'])
+
+  // The same iPhone, signed in again under a new address for its alerts: it rings once, for whoever is in now.
+  const again = (await t.hub.store.createDevice('phone again', null, 'app')).id, where = (await t.hub.store.pushSubscriptions()).find((s) => s.deviceId === phone)!
+  await t.hub.store.setPushSubscription(again, { ...deviceKeys(), endpoint: `${hosts.sandbox}/3/device/${token(6)}`, calls: where.calls })
+  expect((await t.hub.store.pushSubscriptions()).map((s) => [s.deviceId, s.calls])).toEqual(expect.arrayContaining([[phone, null], [again, where.calls]]))
+  await t.hub.store.revokeDevice(again)
+  await t.hub.store.setPushSubscription(phone, where)
+
   // Apple knows that address no longer: he hears of this very call by an alert, and his alerts stay.
   answers = [{ status: 410, reason: 'Unregistered' }]
   expect((await rung()).first.map((x) => x.path)).toEqual([`/3/device/${token()}`])
