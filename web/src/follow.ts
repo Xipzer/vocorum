@@ -613,6 +613,13 @@ export class Following {
     this.look(el)
   }
 
+  /** His press has made the list so short that where it stood is past its end: it stands at its end. WebKit takes that end by a
+   *  height the rows had only on their way there, and was some px short of it. One that holds what he sees by itself knows better. */
+  cutShort(el: HTMLElement) {
+    if (this.state !== 'free' || this.pane !== el || (CSS.supports('overflow-anchor', 'auto') && !touch())) return
+    if (el.scrollHeight < this.size.content && this.at > bottom(el) && fromEnd(el) >= 1) this.scroll(el, bottom(el))
+  }
+
   // What comes at the end of the chat glides in. The list is at its end at once, as ever, and he is
   // kept there: only the picture of the rows in view comes up to it, from where they stood. The next one on the way
   // goes on from where they are, so many are one move, never from further than the pane is tall: what is higher comes in whole.

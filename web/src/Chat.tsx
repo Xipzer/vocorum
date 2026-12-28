@@ -3850,7 +3850,10 @@ export function Chat({
           follow.release('his')
           follow.scroll(el, el.scrollTop - up)
           follow.settle(el, 'free')
-        } else follow.keep(el)
+        } else {
+          follow.keep(el)
+          follow.cutShort(el)
+        }
         spot.folded(el)
         noteLast(el)
         going.stands()
