@@ -31,8 +31,10 @@ signature is not offered yet. Without the setting, no bundle is offered.
 a fifth of the archive. An app that runs an earlier bundle takes every file it has as the new manifest names it
 from there and fetches only the others; when one of them is not in `files/`, it fetches the archive.
 Keep the files of earlier bundles there for some days, up to a size you choose, and their manifests too: of a file
-that an app has in an earlier form the hub then sends only what differs (below). It makes that itself, when the first
-app asks for it, and keeps it in its own folder (`ui-differences`, at most 32 MB, in no backup).
+that an app has in an earlier form the hub then sends only what differs (below). It makes that itself, as a bundle comes out,
+from those the devices run and those they keep to move to (the last eight, of devices heard of within two weeks), so that it is
+there when somebody opens the app; from any other one when the first app asks for it. It keeps it in its own folder
+(`ui-differences`, at most 32 MB, the oldest go, in no backup).
 
 The manifest's fields are the app's business (sequence number, commit, shell range, hub API version,
 the bundle's hash and each file's). The hub reads which commit it is, and the hash of its `index.html`:

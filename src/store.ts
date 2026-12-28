@@ -231,6 +231,14 @@ const SCHEMA = [
     commit_sha TEXT,
     at INTEGER NOT NULL
   )`,
+  // What an app said of the bundles it keeps when it last asked for a newer one: the newest it had, and the one it was given.
+  // It can hold one its page has not moved to yet, and be put away with it for days.
+  `CREATE TABLE IF NOT EXISTS device_ui_held (
+    device_id TEXT PRIMARY KEY,
+    had INTEGER NOT NULL,
+    given INTEGER NOT NULL,
+    at INTEGER NOT NULL
+  )`,
   // What is known of a device's alerts (gets.ts): when one last went out to it, came there, or was refused. handheld: a phone, by its browser's word.
   `CREATE TABLE IF NOT EXISTS alert_proofs (
     device_id TEXT PRIMARY KEY,
@@ -1555,6 +1563,16 @@ export class HubStore {
   // A report that waited on the device does not replace a newer one.
   async setDeviceLoaded(deviceId: string, loaded: DeviceLoaded) {
     await this.db.execute({ sql: 'INSERT INTO device_ui_loaded (device_id, seq, commit_sha, at) VALUES (?, ?, ?, ?) ON CONFLICT(device_id) DO UPDATE SET seq = excluded.seq, commit_sha = excluded.commit_sha, at = excluded.at WHERE excluded.at >= device_ui_loaded.at', args: [deviceId, loaded.seq, loaded.commit, loaded.at] })
+  }
+
+  async setDeviceHeld(deviceId: string, had: number, given: number) {
+    await this.db.execute({ sql: 'INSERT INTO device_ui_held (device_id, had, given, at) VALUES (?, ?, ?, ?) ON CONFLICT(device_id) DO UPDATE SET had = excluded.had, given = excluded.given, at = excluded.at', args: [deviceId, had, given, Date.now()] })
+  }
+
+  /** The bundles the devices may run or keep, by what they said since then, the last heard of first. */
+  async heldBundles(since: number): Promise<number[]> {
+    const rows = await this.rows(`SELECT seq, MAX(at) AS heard FROM (SELECT seq, at FROM device_ui_loaded UNION ALL SELECT had, at FROM device_ui_held UNION ALL SELECT given, at FROM device_ui_held) WHERE at >= ${since} GROUP BY seq ORDER BY heard DESC, seq DESC`)
+    return rows.map((r) => Number(r['seq']))
   }
 
   // Each at most once a minute: many alerts in a row say no more than one.

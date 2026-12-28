@@ -6,7 +6,7 @@ import os from 'node:os'
 import path from 'node:path'
 import zlib from 'node:zlib'
 import { afterAll, beforeAll, expect, test, vi } from 'vitest'
-import { cleanReason } from '../src/ui-bundles.ts'
+import { changed, cleanReason } from '../src/ui-bundles.ts'
 import { rebuild } from '../src/ui-difference.mjs'
 import { UiDifferences } from '../src/ui-differences.ts'
 import { pairedDevice, startTestHub, TestDevice, waitFor } from './helpers.ts'
@@ -268,6 +268,60 @@ test('an app that names the manifest it has is sent what differs from that', asy
   } finally {
     for (const seq of [6, 7]) for (const kind of ['json', 'sig']) fs.rmSync(path.join(dir, 'manifests', `${seq}.${kind}`), { force: true })
   }
+})
+
+test('what differs is ready before an app asks, for the bundle it runs and for the one it keeps to move to', async () => {
+  const made: number[] = []
+  const write = (seq: number, files: Record<string, { sum: string }>) => {
+    const manifest = JSON.stringify({ seq, commit: 'c'.repeat(40), hub_api: 1, bundle_sha256: '0'.repeat(64), files: Object.fromEntries(Object.entries(files).map(([name, { sum }]) => [name, sum])) })
+    fs.writeFileSync(path.join(dir, 'manifests', `${seq}.json`), manifest)
+    fs.writeFileSync(path.join(dir, 'manifests', `${seq}.sig`), crypto.sign(null, Buffer.from(manifest), privateKey).toString('base64'))
+    made.push(seq)
+    return { sum: crypto.createHash('sha256').update(manifest).digest('hex') }
+  }
+  const [style, icon] = [file(Buffer.concat([program(20), Buffer.from('style')])), file(Buffer.from('an icon'))]
+  const page = (turn: number) => file(program(turn, `function made${turn}(){}`))
+  const pages = [8, 9, 10, 11, 12].map(page), nobody = pages[1]!
+  const bundle = (n: number) => write(80 + n, { [`assets/index-${'abcde'[n]}2345678.js`]: pages[n]!, 'assets/style-12345678.css': style, 'icon.svg': n < 4 ? icon : file(Buffer.from('another icon')) })
+  const phone = await pairedDevice(t.hub, 'phone-asleep')
+  try {
+    // The phone runs 80, keeps 82 to move to, and is put away. Of 81 nobody has anything.
+    const lists = [bundle(0), bundle(1), bundle(2)]
+    await t.hub.store.setDeviceLoaded((await t.hub.store.listDevices()).find((d) => d.name === 'phone-asleep')!.id, { seq: 80, commit: 'c'.repeat(40), at: Date.now() })
+    await phone.json('/client/ui/manifest?above=80&from=80')
+    await waitFor(async () => (await t.hub.store.heldBundles(0)).includes(82))
+    // Two come out in its sleep, the second while the hub is still busy with the first: what is ready in the end is for that.
+    lists.push(bundle(3))
+    t.hub.uiBundles.look()
+    lists.push(bundle(4))
+    t.hub.uiBundles.look()
+    const newest = pages[4]!
+    await waitFor(() => [0, 2].every((n) => fs.existsSync(kept(pages[n]!, newest)) && fs.existsSync(kept(lists[n]!, lists[4]!))))
+    expect(fs.existsSync(kept(nobody, newest))).toBe(false)
+    // The phone wakes and has it without a wait.
+    const asked = await phone.fetch(`/client/ui/file/${newest.sum}?from=${pages[2]!.sum}`)
+    expect(asked.status).toBe(226)
+    expect(rebuild(pages[2]!.body, Buffer.from(await asked.arrayBuffer())).equals(newest.body)).toBe(true)
+    // It is done once for each that comes out, not at every look.
+    const making = vi.spyOn(UiDifferences.prototype, 'make')
+    try {
+      t.hub.uiBundles.look()
+      expect(making).not.toHaveBeenCalled()
+    } finally { making.mockRestore() }
+  } finally {
+    for (const seq of made) for (const kind of ['json', 'sig']) fs.rmSync(path.join(dir, 'manifests', `${seq}.${kind}`), { force: true })
+  }
+})
+
+test('the hub pairs the files of two bundles as the app does', () => {
+  const [a, b, c, d, e] = ['a', 'b', 'c', 'd', 'e'].map((is) => is.repeat(64)) as [string, string, string, string, string]
+  // By its place whatever the build's hash in its name is, by its whole name first; what is the same is not asked for.
+  expect(changed({ 'assets/index-BfNOiXwh.js': a, 'icon.svg': b, 'fonts/x.woff2': c }, { 'assets/index-_x-9AbCd.js': d, 'icon.svg': e, 'fonts/y.woff2': c })).toEqual([{ from: a, to: d }, { from: b, to: e }])
+  // Of two at one place the first by its sum, as the app finds it; one that has nothing before it comes whole.
+  expect(changed({ 'assets/index-22222222.js': b, 'assets/index-11111111.js': a }, { 'assets/index-33333333.js': d, 'assets/new-33333333.js': e })).toEqual([{ from: a, to: d }])
+  // So many that the app takes the archive.
+  const many = (turn: string) => Object.fromEntries(Array.from({ length: 65 }, (_, n) => [`${n}.js`, `${turn}${n}`]))
+  expect(changed(many('old'), many('new'))).toEqual([])
 })
 
 test('only bundles and files named by their hash are served', async () => {

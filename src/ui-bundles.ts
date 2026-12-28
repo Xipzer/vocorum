@@ -20,7 +20,7 @@ import { HttpError } from './auth.ts'
 import { match, readJson } from './http.ts'
 import type { Hub } from './hub.ts'
 import type { Viewer } from './client-api.ts'
-import { UiDifferences } from './ui-differences.ts'
+import { UiDifferences, type Side } from './ui-differences.ts'
 
 // The client routes a UI can count on, as one number: raised whenever a change to them would break
 // a UI built before it. A bundle names the one it needs (hub_api) and the app compares it with this.
@@ -28,6 +28,11 @@ export const HUB_API = 1
 const MANIFEST_MAX = 1 << 20
 // A file so small comes whole: what differs would take as long.
 const SMALL = 4096
+// So many files may differ before the app takes the archive (FEW in the app's bundles.rs).
+const FEW = 64
+// What differs is made ahead for so many earlier bundles, of devices heard of in this time.
+const AHEAD = 8
+const HEARD_MS = 14 * 86_400_000
 const SHA256 = /^[0-9a-f]{64}$/
 const SEQ = /^([1-9][0-9]{0,15})\.json$/
 // What a device says about a UI bundle (the app's bundles.rs) ...
@@ -64,6 +69,23 @@ export function cleanReason(reason: unknown): string | null {
 
 const sum = (bytes: Buffer | string) => crypto.createHash('sha256').update(bytes).digest('hex')
 
+// Where a file stands in a page, whatever the build's hash in its name is, as the app sees it (place in its bundles.rs).
+const place = (file: string) => file.replace(/-[A-Za-z0-9_-]{8}(?=\.[^.]*$)/, '')
+
+/** The files an app that runs `old` asks for to have `now`: each new one, and the one it has at its place. By their sums. */
+export function changed(old: Record<string, string>, now: Record<string, string>): Array<{ from: string; to: string }> {
+  // In the app's order: of two at one place it names the first.
+  const has = Object.entries(old).sort(([, a], [, b]) => (a < b ? -1 : a > b ? 1 : 0)), sums = new Set(Object.values(old))
+  const places = new Map<string, string>()
+  for (const [file, is] of has) if (!places.has(place(file))) places.set(place(file), is)
+  const lacks = new Map(Object.entries(now).filter(([, is]) => !sums.has(is)).map(([file, is]) => [is, file]))
+  if (lacks.size > FEW) return []
+  return [...lacks].flatMap(([to, file]) => {
+    const from = old[file] ?? places.get(place(file))
+    return from ? [{ from, to }] : []
+  })
+}
+
 export class UiBundles {
   private newest = 0
   // least: the oldest app that can run it.
@@ -90,6 +112,9 @@ export class UiBundles {
   // By device, oldest first, the last KEPT of each.
   private readonly reports = new Map<string, UiReport[]>()
   private readonly differences: UiDifferences
+  // The bundle what differs was made ahead for, and what each device was last noted to hold.
+  private ahead = 0
+  private readonly held = new Map<string, string>()
 
   constructor(
     private readonly hub: Hub,
@@ -124,10 +149,31 @@ export class UiBundles {
     this.timer.unref()
   }
   look() {
-    const seq = this.latest()?.seq ?? 0
+    const found = this.latest(), seq = found?.seq ?? 0
+    if (found && seq !== this.ahead) void this.prepare(found).catch((error: Error) => console.error(`[ui] nothing is made ahead: ${error.message}`))
     if (seq <= this.newest) return
     this.newest = seq
     this.hub.events.send('UI_BUNDLE', { seq })
+  }
+  // An app that is opened asks at once for what makes the newest bundle from the one it has. A program takes a second or two
+  // to compare, and longer beside other work, so that is done as the bundle comes out: for the bundles the devices run, and
+  // for those they keep to move to. One after another, and an app that asks meanwhile goes in between.
+  // The one last heard of comes last: where room is short, the oldest that was made goes first.
+  private async prepare(newest: { seq: number; manifest: string }) {
+    this.ahead = newest.seq
+    const files = (manifest: string): Record<string, string> => JSON.parse(manifest)?.files ?? {}
+    const now = files(newest.manifest)
+    for (const seq of (await this.hub.store.heldBundles(Date.now() - HEARD_MS)).filter((n) => n > 0 && n < newest.seq).slice(0, AHEAD).reverse()) {
+      const old = await this.manifestOf(seq)
+      if (!old) continue
+      await this.differences.make(...this.manifests(seq, old, newest))
+      for (const { from, to } of changed(files(old.toString()), now)) {
+        // A newer one is out: what is left goes to that.
+        if (this.ahead !== newest.seq) return
+        const both = this.files(from, to)
+        if (both) await this.differences.make(...both)
+      }
+    }
   }
   stop() {
     if (this.timer) clearTimeout(this.timer)
@@ -194,16 +240,40 @@ export class UiBundles {
     return null
   }
 
+  private manifestAt(seq: string | number) {
+    return path.join(this.dir!, 'manifests', `${seq}.json`)
+  }
+  private async manifestOf(seq: string | number): Promise<Buffer | null> {
+    if (!this.dir || !SEQ.test(`${seq}.json`)) return null
+    const read = await fs.promises.readFile(this.manifestAt(seq)).catch(() => null)
+    return read && read.length <= MANIFEST_MAX ? read : null
+  }
+  // Two of a kind and how large what differs may be: two manifests, or two files by their sums (null: it goes out whole).
+  private manifests(seq: string | number, old: Buffer, newest: { seq: number; manifest: string }): [Side, Side, number] {
+    // Whole it goes out packed, at two fifths of its size.
+    return [{ file: this.manifestAt(seq), sum: sum(old) }, { file: this.manifestAt(newest.seq), sum: sum(newest.manifest) }, newest.manifest.length / 4]
+  }
+  private files(from: string, to: string): [Side, Side, number] | null {
+    const now = this.stored(to, 'files', '.br')
+    const old = now && now.size >= SMALL ? this.stored(from, 'files', '.br') : null
+    return now && old && [old, now, now.size * 0.75]
+  }
+
   /** What makes the newest manifest from the one numbered `seq`, in base64, for an app that has that one. */
   private async fromManifest(seq: string | null, newest: { seq: number; manifest: string }) {
-    if (!this.dir || !seq || !SEQ.test(`${seq}.json`)) return null
-    const at = (n: string | number) => path.join(this.dir!, 'manifests', `${n}.json`)
-    const old = await fs.promises.readFile(at(seq)).catch(() => null)
-    if (!old || old.length > MANIFEST_MAX) return null
-    // Whole it goes out packed, at two fifths of its size.
-    const made = await this.differences.between({ file: at(seq), sum: sum(old) }, { file: at(newest.seq), sum: sum(newest.manifest) }, newest.manifest.length / 4)
+    const old = seq ? await this.manifestOf(seq) : null
+    if (!old) return null
+    const made = await this.differences.between(...this.manifests(seq!, old, newest))
     const packed = made && await fs.promises.readFile(made.file).catch(() => null)
     return packed ? (await promisify(zlib.brotliDecompress)(packed)).toString('base64') : null
+  }
+
+  // It asks every ten minutes and each time it connects: written only when it is something else.
+  private holds(device: string, had: number, given: number) {
+    const is = `${had} ${given}`
+    if (this.held.get(device) === is) return
+    this.held.set(device, is)
+    void this.hub.store.setDeviceHeld(device, had, given).catch((error: Error) => console.error(`[ui] what a device holds is not noted: ${error.message}`))
   }
 
   async handle(req: http.IncomingMessage, res: http.ServerResponse, pathname: string, v: Viewer): Promise<unknown | null | undefined> {
@@ -215,6 +285,7 @@ export class UiBundles {
       if (!found) throw new HttpError(404, 'No UI bundle')
       // The number the app has already: it asks each time it connects, and the list is hundreds of KB.
       const above = asked.get('above')
+      if (above && SEQ.test(`${above}.json`)) this.holds(v.device.id, Number(above), Math.max(found.seq, Number(above)))
       if (above && found.seq <= Number(above)) {
         res.writeHead(204, { 'cache-control': 'no-store' }).end()
         return null
@@ -228,8 +299,7 @@ export class UiBundles {
     if (file) {
       const packed = { 'content-encoding': 'br' }, whole = this.stored(file['sha']!, 'files', '.br')
       // The app names the file it has at this one's place. 226 (RFC 3229): what comes is not the file but makes it.
-      const has = whole && whole.size >= SMALL ? this.stored(asked.get('from') ?? '', 'files', '.br') : null
-      const made = has && await this.differences.between(has, whole!, whole!.size * 0.75)
+      const both = this.files(asked.get('from') ?? '', file['sha']!), made = both && await this.differences.between(...both)
       if (made) return this.send(res, 226, made, packed)
       return this.send(res, 200, whole, packed)
     }
