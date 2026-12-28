@@ -33,21 +33,28 @@ for (const kind of ['channel', 'thread'] as const)
       await pane.evaluate(el => {
         const hold = (e: Event) => { if (e.target === el) e.stopImmediatePropagation() }
         window.addEventListener('scroll', hold, { capture: true, passive: true })
-        Object.assign(window, { resume: () => window.removeEventListener('scroll', hold, true) })
+        const resume = () => { window.removeEventListener('scroll', hold, true); el.dispatchEvent(new Event('scroll')) }
+        // Read two frames after the list has moved, in the page: asked from here on a busy computer, the wheel is long over by then.
+        const from = el.scrollTop, early = new Promise<boolean>((done) => {
+          const frame = () => { if (el.scrollTop === from) requestAnimationFrame(frame); else requestAnimationFrame(() => requestAnimationFrame(() => {
+            const set = el.hasAttribute('data-prepending')
+            if (!set) resume()
+            done(set)
+          })) }
+          frame()
+        })
+        Object.assign(window, { early, resume })
       })
       await p.mouse.wheel(0, -40)
-      await expect.poll(y).toBe(start + 40)
-      await p.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))))
-      const early = await pane.evaluate(el => el.hasAttribute('data-prepending'))
+      const early = await p.evaluate(() => (window as unknown as { early: Promise<boolean> }).early)
       expect.soft(await y() - start, 'first native movement').toBe(40)
       // With the old ordering, deliver the older page before the scroll notification, as on iPad.
       pending.resolve()
       const loaded = pane.locator(`#m-${ids[0]}`)
-      if (early) await loaded.waitFor({ state: 'attached' })
-      await pane.evaluate(el => {
-        ;(window as unknown as { resume: () => void }).resume()
-        el.dispatchEvent(new Event('scroll'))
-      })
+      if (early) {
+        await loaded.waitFor({ state: 'attached' })
+        await p.evaluate(() => (window as unknown as { resume: () => void }).resume())
+      }
       await loaded.waitFor({ state: 'attached' })
       await p.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))))
       expect.soft(await y() - start, 'same message after loading').toBe(40)

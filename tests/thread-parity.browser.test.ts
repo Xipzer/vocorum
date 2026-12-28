@@ -54,10 +54,9 @@ test.skipIf(!behaviour)("a category's fold chevron follows its label, as Discord
     const header = p.locator('.sidebar .category-name', { hasText: 'workstation' })
     await header.waitFor()
     const [text, chevron] = await header.evaluate((el) => {
-      const range = document.createRange()
-      range.selectNodeContents(el)
-      const words = [...el.childNodes].find((n) => n.nodeType === 3 && n.textContent!.trim())!
-      range.selectNode(words)
+      const range = document.createRange(), all = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
+      while (all.nextNode()?.textContent!.trim() === '');
+      range.selectNode(all.currentNode)
       return [range.getBoundingClientRect().left, el.querySelector('svg')!.getBoundingClientRect().left]
     })
     expect(chevron).toBeGreaterThan(text!)

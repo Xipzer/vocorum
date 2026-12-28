@@ -11,7 +11,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import type { Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
-import { behaviour, ready, startFold, type Fold } from './fold-kit.ts'
+import { behaviour, engine, ready, startFold, type Fold } from './fold-kit.ts'
 
 let f: Fold
 
@@ -21,6 +21,7 @@ beforeAll(async () => {
 }, 120_000)
 afterAll(async () => { if (ready) await f.stop() })
 
+// Fast real taps are Chromium's own (a CDP session): WebKit runs what the page itself shows.
 const icon = fs.readFileSync(path.resolve(import.meta.dirname, '../web/public/icon-192.png'))
 const FEATURES = ['keyboard', 'keyboard-overlay', 'keyboard-moving', 'viewport', 'photos', 'photos-pick']
 const KEYBOARD = 336
@@ -61,7 +62,7 @@ const app = async (theme = 'vocorum') => {
 }
 const plus = (p: Page) => p.locator('.composer .icon-button.attach')
 
-for (const theme of ['vocorum', 'dark']) test.skipIf(!behaviour)(`phone app: attachment glyph redirects continuously across keyboard and emoji (${theme})`, async () => {
+for (const theme of ['vocorum', 'dark']) test.skipIf(!behaviour)(`phone app: attachment glyph redirects continuously across keyboard and emoji (${theme})`, async (ctx) => {
   const p = await app(theme)
   try {
     await p.locator('.composer textarea').tap()
@@ -69,18 +70,23 @@ for (const theme of ['vocorum', 'dark']) test.skipIf(!behaviour)(`phone app: att
     const trace = await p.evaluate(async () => {
       const button = document.querySelector<HTMLButtonElement>('.composer .attach')!
       const emoji = document.querySelector<HTMLButtonElement>('.composer .emoji-button')!
-      const rows = []
+      const rows: Array<{ t: number; angle: number; open: boolean; top: number; keyboard?: string; emoji: boolean; drawer?: number }> = []
       const frame = () => new Promise<number>(resolve => requestAnimationFrame(resolve))
-      const start = await frame()
+      await frame()
+      // On the page's own clock, by which it turns, and also as a tap lands: WebKit has turned on since the frame before.
+      const read = () => {
+        const glyph = button.querySelector('svg')!
+        const m = new DOMMatrix(getComputedStyle(glyph).transform)
+        const angle = Math.atan2(m.b, m.a) * 180 / Math.PI
+        rows.push({ t: Number(document.timeline.currentTime), angle, open: button.classList.contains('on'), top: button.getBoundingClientRect().top, keyboard: document.documentElement.dataset['kb'], emoji: emoji.getAttribute('aria-expanded') === 'true', drawer: document.querySelector('.attach-sheet')?.getBoundingClientRect().top })
+      }
       for (const [target, ms] of [[button, 520], [button, 520], [button, 100], [button, 80], [button, 160], [emoji, 100], [button, 500], [button, 520]] as const) {
+        read()
         target.click()
         const at = performance.now()
         do {
-          const t = await frame()
-          const glyph = button.querySelector('svg')!
-          const m = new DOMMatrix(getComputedStyle(glyph).transform)
-          const angle = Math.atan2(m.b, m.a) * 180 / Math.PI
-          rows.push({ t: t - start, angle, open: button.classList.contains('on'), top: button.getBoundingClientRect().top, keyboard: document.documentElement.dataset['kb'], emoji: emoji.getAttribute('aria-expanded') === 'true', drawer: document.querySelector('.attach-sheet')?.getBoundingClientRect().top })
+          await frame()
+          read()
         } while (performance.now() - at < ms)
       }
       return rows
@@ -89,6 +95,9 @@ for (const theme of ['vocorum', 'dark']) test.skipIf(!behaviour)(`phone app: att
     expect(Math.max(...trace.map(r => r.top)) - Math.min(...trace.map(r => r.top))).toBeLessThan(2)
     expect(trace.some(r => r.emoji)).toBe(true)
     expect(Math.max(...trace.map(r => r.angle))).toBeCloseTo(45)
+    // What it draws on its way is read where it is drawn: a computer too busy for thirty pictures a second shows two or three of a turn.
+    const gaps = trace.slice(1).map((r, i) => r.t - trace[i]!.t).filter((gap) => gap > 0).sort((a, b) => a - b)
+    if (gaps[Math.floor(gaps.length * 0.9)]! > 33) return ctx.skip('no thirty pictures a second')
     // Both directions draw intermediate positions. The reference clock is design
     // evidence, not a requirement on a particular browser's frame schedule.
     for (const open of [true, false]) {
@@ -96,19 +105,21 @@ for (const theme of ['vocorum', 'dark']) test.skipIf(!behaviour)(`phone app: att
       expect(new Set(middle.map(r => Math.round(r.angle))).size).toBeGreaterThan(2)
     }
     // A 45 degree turn should never cover a tenth of the arc in one 60 Hz frame.
+    let turned = 0
     for (const [i, row] of trace.entries()) {
       const prev = trace[i - 1]
       if (!prev) continue
       const delta = (row.angle - prev.angle) * (row.open ? 1 : -1)
       expect(delta).toBeGreaterThanOrEqual(-0.05)
       expect(delta / Math.max(1, (row.t - prev.t) * 0.06)).toBeLessThan(4.5)
-      // The first callbacks can sample the transition at time zero, on a busy computer two of them. Require
-      // movement within 50 ms, still in the newly requested direction.
+      // It has moved, in the newly requested direction, by the first frame 80 ms on: a turn is asked for in one frame and begins in the next.
       if (row.open !== prev.open) {
-        const soon = trace.slice(i + 1).findLast((r, n) => n === 0 || r.t - row.t <= 50)!
-        expect((soon.angle - prev.angle) * (row.open ? 1 : -1)).toBeGreaterThan(0)
+        const next = trace.slice(i + 1), end = next.findIndex((r) => r.open !== row.open)
+        const soon = next.slice(0, end < 0 ? undefined : end).find((r) => r.t - row.t >= 80)
+        if (soon) { turned++; expect((soon.angle - row.angle) * (row.open ? 1 : -1)).toBeGreaterThan(0) }
       }
     }
+    expect(turned).toBeGreaterThanOrEqual(3)
     expect(trace.at(-1)!.angle).toBeCloseTo(0)
     await p.emulateMedia({ reducedMotion: 'reduce' })
     for (const end of [45, 0]) {
@@ -173,7 +184,7 @@ const settled = (p: Page) => p.evaluate(() => {
   }
 })
 
-test.skipIf(!behaviour)('phone, as the app: + tapped ten times fast stays under the finger, every tap lands on it, and the drawer ends as the last tap left it', async () => {
+test.skipIf(!behaviour || engine === 'webkit')('phone, as the app: + tapped ten times fast stays under the finger, every tap lands on it, and the drawer ends as the last tap left it', async () => {
   const p = await app()
   try {
     // The keyboard is up for the box, as when he started tapping.
@@ -220,7 +231,7 @@ test.skipIf(!behaviour)('phone, as the app: + tapped ten times fast stays under 
 // Devices' frame reader on the same film (199.92 to 200.57, 202.30 to 202.95, 204.45 to 204.65):
 // a tap while the drawer was on its way out sent the keyboard down and brought no drawer; the box
 // fell with the X still shown. The drawer comes back instead, from where it is, in the same frames.
-test.skipIf(!behaviour)('phone, as the app: + tapped while the drawer goes to the keyboard brings it back from where it is, the box still', async () => {
+test.skipIf(!behaviour || engine === 'webkit')('phone, as the app: + tapped while the drawer goes to the keyboard brings it back from where it is, the box still', async () => {
   const p = await app()
   try {
     await plus(p).tap()
@@ -246,7 +257,7 @@ test.skipIf(!behaviour)('phone, as the app: + tapped while the drawer goes to th
 
 // Before, a double tap meant for a layer that had just closed reacted to the message
 // behind it. A layer on its way out still holds a finger that comes down on what is drawn of it.
-test.skipIf(!behaviour)('phone, as the app: a double tap on a sheet sliding away does not react to the message behind it', async () => {
+test.skipIf(!behaviour || engine === 'webkit')('phone, as the app: a double tap on a sheet sliding away does not react to the message behind it', async () => {
   for (let i = 0; i < 14; i++) await f.demo.kimaki.send(`Line ${i} of a chat long enough to fill the screen behind the sheet.`)
   const p = await app()
   try {

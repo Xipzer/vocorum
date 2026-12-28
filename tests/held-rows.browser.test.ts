@@ -22,18 +22,10 @@ const look = (p: Page) => p.locator('.chat-history').evaluate((el) => {
   }
 })
 
-// His wheel. WebKit's phone takes none from the test's mouse: there it is the event and the move it makes.
 const wheel = async (p: Page, by: number) => {
-  const list = p.locator('.chat-history'), box = (await list.boundingBox())!
+  const box = (await p.locator('.chat-history').boundingBox())!
   await p.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
-  await p.mouse.wheel(0, by).catch((e: Error) => {
-    if (!/not supported in mobile WebKit/.test(e.message)) throw e
-    return list.evaluate((el, by) => {
-      const { WheelEvent } = globalThis as unknown as { WheelEvent: new (type: string, init: object) => Event }
-      el.dispatchEvent(new WheelEvent('wheel', { deltaY: by, bubbles: true, cancelable: true }))
-      el.scrollTop += by
-    }, by)
-  })
+  await p.mouse.wheel(0, by)
 }
 
 // Hundreds of messages come faster than a loaded machine draws them: on to the next step once the page has the last one

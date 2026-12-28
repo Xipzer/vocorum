@@ -174,7 +174,8 @@ for (const [name, size] of [['a phone', { width: 390, height: 844 }], ['an iPad'
           const name = (e: Element) => (e.getAttribute('aria-label') ?? e.textContent ?? '').trim().slice(0, 24)
           return [...row.querySelectorAll<HTMLElement>('button, a[href]')].filter((c) => !c.matches('.hold-row-a11y') && c.offsetWidth > 0).flatMap((c) => {
             const r = c.getBoundingClientRect(), opens = c.matches('.ov-main, .ov-open'), px: Array<{ c: string; own: boolean; by: string }> = []
-            for (let y = Math.ceil(r.top); y < r.bottom; y++) for (let x = Math.ceil(r.left); x < r.right; x += 2) {
+            // (Not the last px of a control that ends within it: what follows has that one.)
+            for (let y = Math.ceil(r.top); y <= r.bottom - 1; y++) for (let x = Math.ceil(r.left); x <= r.right - 1; x += 2) {
               const hit = document.elementFromPoint(x, y), own = Boolean(hit && c.contains(hit)), other = own ? null : hit?.closest('button, a[href]')
               px.push({ c: name(c), own, by: !other || (opens && other.matches('.ov-main, .ov-open')) ? '' : name(other) })
             }

@@ -3,9 +3,10 @@
 // Ctrl and Shift clicks pick threads and one dialog moves them all to another model. A finger has
 // no hover and no keys: a long press opens the row's sheet (the app's one sheet, a centred card on
 // an iPad), which names the model and has Select, and then taps pick.
-import type { CDPSession, Page } from 'playwright-core'
+import type { Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { behaviour, startFold } from './fold-kit.ts'
+import { holdRow } from './hold-kit.ts'
 import { snowflakeAt } from './journeys-kit.ts'
 import { kimakiModel, seedThreads, type ModelCall } from './kimaki-model-bot.ts'
 import { allOfIt } from './thread-menu.ts'
@@ -375,19 +376,14 @@ check('an older line names the provider only once the thread is opened, not for 
 })
 
 // A finger held on a row until its sheet is open, then lifted.
-async function hold(p: Page, cdp: CDPSession, id: string) {
-  const b = (await row(p, id).boundingBox())!
-  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: b.x + b.width / 2, y: b.y + b.height / 2 }] })
-  await p.locator('.sheet-layer .sheet').waitFor()
-  await p.waitForTimeout(100)
-  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+async function hold(p: Page, id: string) {
+  await holdRow(row(p, id), { held: () => p.locator('.sheet-layer .sheet').waitFor() })
   await p.waitForTimeout(500)
 }
 
 for (const [device, size] of [['a phone', 'phone'], ['an iPad', { width: 1376, height: 1032 }]] as const) {
   check(`${device}: a long press names the model and offers Select, taps then pick, and no hover card comes`, async () => {
     const p = await f.page(size, {}, { touch: true })
-    const cdp = await p.context().newCDPSession(p)
     await f.go(p, `#/c/${f.demo.kimaki.id}`)
     // A phone shows the chat: back to its list.
     if (size === 'phone') await p.locator('.chat-header .menu').tap()
@@ -395,7 +391,7 @@ for (const [device, size] of [['a phone', 'phone'], ['an iPad', { width: 1376, h
     await row(p, ids[3]!).waitFor()
     const sheet = p.locator('.sheet-layer .sheet')
     // The row's sheet: the phone's from the bottom, the same sheet as a centred card on an iPad.
-    await hold(p, cdp, ids[3]!)
+    await hold(p, ids[3]!)
     expect(await p.locator('.sheet-layer').getAttribute('class')).toBe(size === 'phone' ? 'sheet-layer phone' : 'sheet-layer phone tablet')
     expect(await sheet.getByRole('menuitem', { name: /^Model/ }).innerText()).toContain('local-fast')
     expect(await sheet.getByRole('menuitem', { name: /^Reasoning/ }).innerText()).toContain('Default')
@@ -409,7 +405,7 @@ for (const [device, size] of [['a phone', 'phone'], ['an iPad', { width: 1376, h
     await p.keyboard.press('Escape')
     await expect.poll(() => p.locator('.sheet-layer').count()).toBe(0)
     // Select starts picking: a tap then adds a row instead of opening it.
-    await hold(p, cdp, ids[3]!)
+    await hold(p, ids[3]!)
     await allOfIt(p)
     await sheet.getByRole('menuitem', { name: 'Select' }).tap()
     await expect.poll(() => p.locator('.sheet-layer').count()).toBe(0)
@@ -421,7 +417,7 @@ for (const [device, size] of [['a phone', 'phone'], ['an iPad', { width: 1376, h
     expect(await p.evaluate(() => location.hash)).toBe(here)
     expect(await bar.evaluate((el) => { const r = el.getBoundingClientRect(), on = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return Boolean(on && el.contains(on)) && r.right <= window.innerWidth && r.bottom <= window.innerHeight })).toBe(true)
     // A long press on a picked row among others: the selection's own actions, in the same sheet.
-    await hold(p, cdp, ids[2]!)
+    await hold(p, ids[2]!)
     expect(await sheet.locator('.sheet-title').innerText()).toBe('2 threads')
     expect(await sheet.getByRole('menuitem', { name: 'Change model and reasoning' }).count()).toBe(1)
     await sheet.getByRole('menuitem', { name: 'Clear selection' }).tap()
@@ -502,7 +498,7 @@ for (const [device, size, gap] of [['a computer', 'desktop', 6], ['a phone', 'ph
     const pill = p.locator('.list-pill-dock.bottom .list-pill')
     await pill.waitFor()
     if (size === 'phone') {
-      await hold(p, await p.context().newCDPSession(p), ids[3]!)
+      await hold(p, ids[3]!)
       await allOfIt(p)
       await p.locator('.sheet-layer .sheet').getByRole('menuitem', { name: 'Select' }).tap()
     } else await row(p, ids[3]!).click({ modifiers: ['Control'] })

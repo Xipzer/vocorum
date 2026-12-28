@@ -114,7 +114,7 @@ test.skipIf(!ready)('after a committed drag loses publication both tabs read the
     const a = await make('alder'), b = await make('birch'), c = await make('cedar')
     for (const item of [c, b, a]) await f.hub.store.setFavourite(f.owner, item.id, true)
     const page = await f.page('desktop'), peer = await page.context().newPage()
-    const group = '.sidebar .category:has(.category-name:text("Meadow")) .channel'
+    const group = '.sidebar .category:has(.category-name:has-text("Meadow")) .channel'
     const orders = () => Promise.all([page, peer].map(w => w.locator(`${group} .channel-name`).allTextContents()))
     const reads = [0, 0]
     let writes = 0
@@ -213,7 +213,7 @@ test.skipIf(!ready)('an idle independent session receives a committed drag even 
       await p.locator(`.sidebar [data-nav="${a.id}"] .channel-pin`).waitFor()
     }
     expect(devices.size).toBe(2)
-    const rows = idle.locator('.sidebar .category:has(.category-name:text("Orchard")) .channel-name')
+    const rows = idle.locator('.sidebar .category:has(.category-name:has-text("Orchard")) .channel-name')
     expect(await rows.allTextContents()).toEqual(['apple', 'berry', 'cherry'])
     let refreshes = 0, writes = 0
     idle.on('request', req => { if (new URL(req.url()).pathname === '/client/state') refreshes++ })

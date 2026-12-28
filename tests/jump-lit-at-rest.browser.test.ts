@@ -27,11 +27,12 @@ const watch = (p: Page, id: string) => p.evaluate((id) => {
   const w = window as unknown as { lit?: { rest?: number; out?: number; played?: number } }
   w.lit = {}
   const own = (row: Element) => row.getAnimations({ subtree: true })
-  let last = NaN, still = 0
+  let last = NaN, still = 0, since = 0
   const frame = () => {
     const row = document.getElementById(`m-${id}`), list = row?.closest('.chat-history')
     if (row?.classList.contains('highlight') && list) {
       still = list.scrollTop === last ? still + 1 : 0
+      if (!still) since = performance.now()
       last = list.scrollTop
       const mine = own(row)
       const moving = document.getAnimations().some((a) => {
@@ -40,7 +41,8 @@ const watch = (p: Page, id: string) => p.evaluate((id) => {
       })
       if (still >= 3 && !moving && w.lit!.rest === undefined) {
         w.lit!.rest = performance.now()
-        w.lit!.played = Math.max(0, ...mine.map((a) => Number(a.currentTime ?? 0)))
+        // Less the still frames it took to know: on a busy machine those three are long.
+        w.lit!.played = Math.max(0, ...mine.map((a) => Number(a.currentTime ?? 0) - (performance.now() - since)))
       }
     } else if (w.lit!.rest !== undefined && w.lit!.out === undefined) { w.lit!.out = performance.now(); return }
     requestAnimationFrame(frame)

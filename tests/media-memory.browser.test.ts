@@ -2,7 +2,7 @@ import { AttachmentBuilder } from 'discord.js'
 import { execFileSync } from 'node:child_process'
 import sharp from 'sharp'
 import { expect, test } from 'vitest'
-import { ready, startFold, still, stills } from './fold-kit.ts'
+import { engine, ready, startFold, still, stills } from './fold-kit.ts'
 
 test.skipIf(!ready)('a visible recording shows a still without fetching video until play', async (ctx) => {
   let clip: Buffer
@@ -48,7 +48,8 @@ test.skipIf(!ready)('a visible recording shows a still without fetching video un
         expect(streams).toBe(0)
         await video.evaluate(el => (el as HTMLVideoElement).play())
         await expect.poll(() => video.evaluate(el => (el as HTMLVideoElement).currentTime)).toBeGreaterThan(0.2)
-        expect(streams).toBeGreaterThan(0)
+        // WebKit's player asks for the film past the page: its requests are not seen here.
+        if (engine !== 'webkit') expect(streams).toBeGreaterThan(0)
         expect(await height()).toBe(reserved)
       }
       await p.close()

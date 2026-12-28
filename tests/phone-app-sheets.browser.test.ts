@@ -7,7 +7,8 @@
 
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
-import { behaviour, IOS_APP_FEATURES, ready, safeArea, startFold, type Fold } from './fold-kit.ts'
+import { behaviour, IOS_APP_FEATURES, ready, screenBars, startFold, type Fold } from './fold-kit.ts'
+import { holdRow } from './hold-kit.ts'
 import { rewriteState } from './helpers.ts'
 
 let f: Fold
@@ -26,18 +27,11 @@ const app = async (size: 'phone' | { width: number; height: number } = 'phone') 
 }
 // What the app says before a keyboard move: its height on the screen (0: down).
 const say = (p: Page, keyboard: number) => p.evaluate((k) => { const r = document.documentElement; r.dataset['kbAt'] = String(Date.now()); r.style.setProperty('--kb-duration', '60ms'); r.style.setProperty('--kb-height', `${k}px`); r.style.setProperty('--kb-cover', `${k}px`); r.dataset['kb'] = k ? 'open' : 'closed'; window.dispatchEvent(new Event('vocorum:viewport')) }, keyboard)
-const hold = async (p: Page, x: number, y: number) => {
-  const cdp = await p.context().newCDPSession(p)
-  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] })
-  await p.waitForTimeout(700)
-  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
-}
 
 test.skipIf(!behaviour)('in the app, the message sheet opens at its half height, as it does in a browser', async () => {
   const p = await app()
   try {
-    const r = (await p.locator('.message').last().boundingBox())!
-    await hold(p, r.x + 60, r.y + 12)
+    await holdRow(p.locator('.message').last())
     const sheet = p.locator('.sheet-layer.phone .sheet')
     await sheet.waitFor()
     await p.waitForTimeout(500)
@@ -108,7 +102,7 @@ test.skipIf(!behaviour)('in the iPad app, the + drawer lies across the window, o
   await p.addInitScript(PHOTOS)
   await p.context().route('**/app/photos/thumb/**', (route) => route.fulfill({ contentType: 'image/png', body: PIXEL }))
   try {
-    await safeArea(p, { top: 24, bottom: 20 })
+    await screenBars(p, { top: 24, bottom: 20 })
     await f.go(p, `#/c/${f.demo.kimaki.id}`)
     await p.waitForFunction(() => 'kbOverlay' in document.documentElement.dataset)
     const boxFoot = () => p.evaluate(() => Math.round(document.querySelector('.app .chat > .chat-foot > .footer')!.getBoundingClientRect().bottom))

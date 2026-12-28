@@ -66,7 +66,8 @@ for (const [width, height] of [[320, 568], [834, 390]] as const) {
       }
       await returned()
       await open()
-      const again = p.waitForEvent('websocket', w => w.url().includes('/client/events'))
+      // A socket the test stands in for (pairedEvents) is none to the page's own event: there a second greeting says it is back.
+      const again = hellos ? null : p.waitForEvent('websocket', w => w.url().includes('/client/events'))
       await f.hub.events.close(250)
       await again
       if (hellos) await expect.poll(hellos).toBeGreaterThan(1)

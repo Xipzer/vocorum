@@ -108,6 +108,23 @@ export async function soundless(context: BrowserContext) {
     Object.defineProperty(navigator, 'mediaDevices', { value: { getUserMedia: () => Promise.reject(new Error('no microphone')), enumerateDevices: async () => [], addEventListener() {}, removeEventListener() {} } })
   })()`)
 }
+/** This WebKit makes a finger with createTouch, and takes no `new Touch`: here it has both, and a test writes its fingers one way. */
+const TOUCHES = `(() => {
+  try { new Touch({ identifier: 1, target: document, clientX: 0, clientY: 0 }); return } catch {}
+  const list = (t) => Array.isArray(t) ? document.createTouchList(...t) : t, Own = window.TouchEvent
+  window.Touch = function ({ identifier, target, clientX = 0, clientY = 0 }) { return document.createTouch(window, target, identifier, clientX + scrollX, clientY + scrollY, clientX, clientY) }
+  window.TouchEvent = new Proxy(Own, { construct: (_, [type, { touches = [], targetTouches = touches, changedTouches = [], ...init } = {}]) => new Own(type, { ...init, touches: list(touches), targetTouches: list(targetTouches), changedTouches: list(changedTouches) }) })
+})()`
+/** Its phone takes no wheel from the test's mouse either: there it is the event at the pointer, and the move it makes. */
+const wheelOn = (p: Page) => { p.mouse.wheel = (x, y) => p.evaluate(`(() => {
+  const x = ${x}, y = ${y}, at = [...document.querySelectorAll(':hover')].at(-1) ?? document.elementFromPoint(innerWidth / 2, innerHeight / 2)
+  if (!at.dispatchEvent(new WheelEvent('wheel', { deltaX: x, deltaY: y, bubbles: true, cancelable: true, composed: true }))) return
+  for (let el = at; el; el = el.parentElement) {
+    const { overflowX, overflowY } = getComputedStyle(el), left = el.scrollLeft, top = el.scrollTop, moves = /auto|scroll/
+    el.scrollBy({ left: moves.test(overflowX) ? x : 0, top: moves.test(overflowY) ? y : 0, behavior: 'instant' })
+    if (el.scrollLeft !== left || el.scrollTop !== top) return
+  }
+})()`) }
 /** What the app says before its keyboard moves: the keyboard's height on the screen (0: down). The page, opened as the app, moves its own layers. */
 export const keyboardSaid = (height: number) => `(() => { const r = document.documentElement; r.dataset.kbAt = String(Date.now()); r.style.setProperty('--kb-duration', '60ms'); r.style.setProperty('--kb-height', '${height}px'); r.style.setProperty('--kb-cover', '${height}px'); r.dataset.kb = ${height} ? 'open' : 'closed'; window.dispatchEvent(new Event('vocorum:viewport')) })()`
 /** His own profile longer than any screen: a Bio of ninety lines. For what is about a card that scrolls. */
@@ -374,6 +391,7 @@ async function launchFold<T extends Awaited<ReturnType<typeof startDemoBot>> | n
       await context.addInitScript(MOVES)
     }
     if (windows) await context.addInitScript(WINDOWS_APP)
+    if (touch && engine === 'webkit') await context.addInitScript(TOUCHES)
     const features = ios === true ? IOS_APP_FEATURES : ios || []
     // WebKit keeps a Secure cookie off plain http, localhost too: there the session rides on each request instead.
     await signedContext(context, cookie, origin)
@@ -386,6 +404,7 @@ async function launchFold<T extends Awaited<ReturnType<typeof startDemoBot>> | n
     if (!('theme' in storage)) await vocorumLook(context)
     const p = await context.newPage()
     if (engine === 'webkit') carrySession(p, cookie, origin)
+    if (touch && engine === 'webkit') wheelOn(p)
     p.setDefaultTimeout(10_000)
     if (features.includes('keyboard-overlay')) overlay.add(p)
     return p

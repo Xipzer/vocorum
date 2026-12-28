@@ -31,7 +31,7 @@ function started(when: 'before' | 'read' = 'before') {
   let got = () => {}
   const read = new Promise<void>((resolve) => { got = resolve }), twin = t.hub.twin, beside = twin.readBeside.bind(twin)
   vi.spyOn(twin, 'readBeside').mockImplementation(async (sql, args) => {
-    if (!/SELECT id, channelId, content, embeds/.test(sql)) return beside(sql, args)
+    if (!/^SELECT id, channelId\b.* embeds\b/.test(sql)) return beside(sql, args)
     if (when === 'before') await held
     const page = await beside(sql, args)
     got()

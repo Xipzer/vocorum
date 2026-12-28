@@ -20,7 +20,7 @@ for (const ios of [false, true]) test.skipIf(!behaviour)(`labelled local attachm
     await p.goto(`${f.origin}/#/c/${thread.id}`)
     const row = p.locator(`#m-${old.id} .markdown`)
     await row.waitFor()
-    expect(await row.innerText()).toBe('Workspace report')
+    expect((await row.innerText()).trim()).toBe('Workspace report')
     const link = row.getByRole('link', { name: 'Workspace report' })
     expect(await link.getAttribute('href')).toBe(origin + path)
     expect(await link.getAttribute('title')).toBeNull()
