@@ -3,7 +3,7 @@
 // is in sight already moves nothing. Needs `pnpm build:web` and a Playwright browser.
 import type { Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
-import { behaviour, startFold } from './fold-kit.ts'
+import { backToList, behaviour, startFold } from './fold-kit.ts'
 
 const check = test.skipIf(!behaviour)
 let f: Awaited<ReturnType<typeof startFold>>
@@ -30,12 +30,12 @@ for (const [name, size, touch] of [['a computer', { width: 1440, height: 900 }, 
     const open = async (id: string) => {
       await p.evaluate((id) => { location.hash = `#/c/${id}` }, id)
       await expect.poll(() => p.locator(`.channel-list [data-nav="${id}"]`).first().getAttribute('aria-current')).toBe('page')
-      if (phone) await p.locator('.app > .chat .chat-header .menu').tap()
+      if (phone) await backToList(p)
       await p.waitForTimeout(500)
     }
     try {
       await f.go(p, `#/c/${f.demo.kimaki.id}`)
-      if (phone) await p.locator('.app > .chat .chat-header .menu').tap()
+      if (phone) await backToList(p)
       await p.locator(`.channel-list [data-nav="${rooms[0]}"]`).waitFor()
       const at0 = await place(p, f.demo.kimaki.id)
       expect(at0).toEqual({ top: 0, clear: true, pressed: true })
@@ -53,7 +53,7 @@ for (const [name, size, touch] of [['a computer', { width: 1440, height: 900 }, 
       expect(await place(p, f.demo.kimaki.id)).toMatchObject({ clear: true, pressed: true })
       // Opened on the link itself, as a notice does.
       await f.go(p, `#/c/${rooms[40]}`)
-      if (phone) await p.locator('.app > .chat .chat-header .menu').tap()
+      if (phone) await backToList(p)
       await expect.poll(() => place(p, rooms[40]!)).toMatchObject({ clear: true, pressed: true })
     } finally { await p.context().close() }
   }, 90_000)
