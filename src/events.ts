@@ -1009,7 +1009,9 @@ export class ClientEvents {
     const userId = this.hub.userOf(device)
     const guest = this.hub.guests.is(userId)
     const held = pass === undefined ? this.heldFor(device, req.headers['sec-websocket-protocol']) : undefined
-    const connection: Peer = { ...this.peer(req, device, userId, pass), ...(held && { sequence: held.peer.sequence, since: held.peer.since, line: held.peer.line }), ...(packs(req.headers['x-vocorum-packed']) && { packed: new PackedLine(ws) }) }
+    const connection: Peer = { ...this.peer(req, device, userId, pass), ...(held && { sequence: held.peer.sequence, since: held.peer.since, line: held.peer.line }),
+      // An app says at once whether it is in front, and iOS wakes one that nobody looks at: until it has said so, nobody does.
+      ...(device.kind === 'app' && { visible: false, front: false }), ...(packs(req.headers['x-vocorum-packed']) && { packed: new PackedLine(ws) }) }
     if (held) this.sockets.delete(held.socket)
     else this.knows(userId)
     this.sockets.set(ws, connection)

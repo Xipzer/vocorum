@@ -64,7 +64,8 @@ process cannot read it: a hub that can sign can push code to every device.
   comes out.
 - `GET /client/ui/bundle/:sha256`: the archive, immutable.
 - `GET /client/ui/file/:sha256`: one file by the hash the manifest gives it, immutable, or 404. The app checks it
-  against that hash, as it checks the archive's. With `?from=<sha256>`, the file the app has at the same place (the same
+  against that hash, as it checks the archive's. `x-vocorum-size` says how many bytes go over the line, here and for the
+  archive: the app fetches no more than some on mobile data while nobody uses it. With `?from=<sha256>`, the file the app has at the same place (the same
   path but for the build's hash in the name), the answer can have the status 226 and be what makes the new file from
   that one. The app checks what comes out against the same hash, and asks for the whole file when it does not match.
   The hub answers with the whole file, status 200, when it does not have the other one, when what differs is not
@@ -83,7 +84,8 @@ process cannot read it: a hub that can sign can push code to every device.
   long, and how far they came), `sent-on` (iOS: what became of a request iOS was given for what he had sent when he left
   the app: status, bytes and seconds), `day` (iOS: what the app cost in a day, in iOS's own numbers; kept only of the hub owner's own devices, and only while
   he records), `strain` (iOS, kept as `day` is: the app stood still for a quarter of a second or more, wrote more than a gigabyte in a day or worked too
-  much, and the places in the app where iOS found it) and `update-waits` (an unattended app update has waited a day
+  much, and the places in the app where iOS found it), `night` (iOS, kept as `day` is: what the app fetched when iOS woke it with nobody there, in
+  bytes and seconds, and how often it was woken) and `update-waits` (an unattended app update has waited a day
   because the device key cannot be read; the reason says for how long and which update). A report that could not be sent waits on the device and
   says how long ago it happened (`ago`, seconds). A `reason` is kept as plain words and numbers
   (`a-z A-Z 0-9 . , : ; ( ) -` and spaces, 400 characters); everything but `loaded` is written to the hub's log

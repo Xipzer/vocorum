@@ -147,6 +147,7 @@ test('a file that changed is served by itself, packed, by the hash of what is in
   expect(file.status).toBe(200)
   expect(file.headers.get('content-encoding')).toBe('br')
   expect(file.headers.get('content-length')).toBe(String(packed.length))
+  expect(file.headers.get('x-vocorum-size')).toBe(String(packed.length))
   expect(file.headers.get('cache-control')).toContain('immutable')
   expect(Buffer.from(await file.arrayBuffer()).equals(body)).toBe(true)
   expect((await fetch(`${t.hub.localUrl}/client/ui/file/${sha}`)).status).toBe(403)
@@ -426,6 +427,9 @@ test('the shell reports a lost page and a memory warning; the reason is kept as 
   expect((await member.fetch('/client/ui/report', day)).status).toBe(200)
   expect((await member.fetch('/client/ui/report', left)).status).toBe(200)
   // Nor when it stood still in his hands.
+  // Nor when a phone was awake at night.
+  const night = { method: 'POST', json: { status: 'night', reason: 'nothing newer than 799; 1 kB in 0.3 s, wifi' } }
+  expect((await member.fetch('/client/ui/report', night)).status).toBe(200)
   const stood = { method: 'POST', json: { status: 'strain', reason: 'still for 359 ms; 0.2.114; 2026-01-02T00:00:00Z; at 1a2b 3c4d; in WebKit, UIKitCore' } }
   expect((await member.fetch('/client/ui/report', stood)).status).toBe(200)
   await owner.json('/client/telemetry/setting', { method: 'PUT', json: { on: false } })
@@ -437,7 +441,9 @@ test('the shell reports a lost page and a memory warning; the reason is kept as 
     await owner.json('/client/telemetry/setting', { method: 'PUT', json: { on: true } })
   }
   expect(await days()).toEqual(had)
-  expect(warned.mock.calls.filter((c) => /: (still-picture|strain)/.test(String(c[0])))).toEqual([])
+  expect(warned.mock.calls.filter((c) => /: (still-picture|strain|night)/.test(String(c[0])))).toEqual([])
+  expect((await phone.fetch('/client/ui/report', { method: 'POST', json: { status: 'night', reason: 'fetched 799; had 752; 59 kB in 3.4 s, wifi' } })).status).toBe(200)
+  expect(warned.mock.calls.map((c) => c[0])).toContain('[ui] phone: night: fetched 799; had 752; 59 kB in 3.4 s, wifi')
   expect((await phone.fetch('/client/ui/report', stood)).status).toBe(200)
   expect(warned.mock.calls.map((c) => c[0])).toContain('[ui] phone: strain: still for 359 ms; 0.2.114; 2026-01-02T00:00:00Z; at 1a2b 3c4d; in WebKit, UIKitCore')
   expect((await owner.json('/client/ui/reports')).reports.filter((r: { status: string }) => r.status === 'strain')).toEqual([])

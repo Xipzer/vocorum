@@ -143,6 +143,31 @@ test('a sleeping phone gets the alert through Apple, in words only it can read, 
   expect(await owed()).toEqual([])
 })
 
+test('an app that iOS woke while he is away is not him: his alert comes through Apple, and he is not shown as here', async () => {
+  await asked()
+  const me = t.config.ownerUserId, presence = () => t.hub.presence.visibleDevices(me).has(phone)
+  // It is on the line, and has not said a word yet.
+  const woken = await appSocket(t.hub, phone)
+  open.push(woken)
+  expect(presence()).toBe(false)
+  await say(`${you()} first`)
+  expect(taken).toHaveLength(1)
+  expect(woken.alerts).toEqual([])
+  // It stands on the chat he left it on, which its page showed last.
+  woken.say('alerts.hello', { v: 1, shown: [] })
+  woken.focus(chat, false)
+  await waitFor(() => woken.alerts.length === 1)
+  expect([presence(), t.hub.events.inFront(phone), t.hub.events.reading(me, chat).size]).toEqual([false, false, 0])
+  await new Promise((r) => setTimeout(r, 3000))
+  await say(`${you()} second`)
+  expect(taken).toHaveLength(2)
+  expect(unlock(taken[1]!.body.w)).toMatchObject({ body: '@you second' })
+  expect(woken.alerts).toHaveLength(1)
+  // He opens it.
+  woken.focus(chat, true)
+  await waitFor(presence)
+}, 20_000)
+
 test('what Apple did not bring is told by the hub when the phone is back', async () => {
   await asked()
   await say(`${you()} first`)
