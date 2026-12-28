@@ -49,7 +49,7 @@ const readers = new WeakMap<HTMLElement, Following>()
 export const readingList = (el: HTMLElement) => readers.get(el)?.reading(el) ?? false
 /** The room at the list's end was traded for the list's own lift (keyboard.ts): what he sees has not moved on the
  *  screen, and the offset that keeps it so is the list's, not a move of his. */
-export const roomTraded = (el: HTMLElement, top: number) => { const f = readers.get(el); if (f) f.scroll(el, top); else el.scrollTop = top }
+export const roomTraded = (el: HTMLElement, top: number) => { const f = readers.get(el); if (f) { f.scroll(el, top); f.traded = el.scrollTop } else el.scrollTop = top }
 /** Brings what a key or a press leads to (a row, its edit box, a menu in it) into view, by the least way. `glides`: a press
  *  led to it, and he sees the way there. */
 export function bringIntoView(target: Element, glides = false) {
@@ -77,13 +77,14 @@ export function loweredIn(at: Element) {
 export const goesWith = (at: Element, el: HTMLElement) => { const list = at.closest('.chat-history'); if (list) readers.get(list as HTMLElement)?.along(el) }
 /** Whether the list keeps the reader at its newest message. */
 export const followed = (el: Element) => readers.get(el as HTMLElement)?.state === 'end'
-/** How far the list has to go for a field in it (a message edited where it stands) to be whole in view. */
-export function outOfView(el: HTMLElement, field: Element) {
+/** How far the list has to go for a field in it (a message edited where it stands) to be whole in view: now, or once the list
+ *  has gone up by `up` and what is seen of it ends `less` higher. */
+export function outOfView(el: HTMLElement, field: Element, up = 0, less = 0) {
   const view = el.getBoundingClientRect(), top = view.top + (readers.get(el)?.lift?.px ?? 0), box = (field.closest('.edit-box') ?? field).getBoundingClientRect()
   // Its row may still be on its way (the field opened just before): it is measured where it comes to stand.
-  const off = offPlace(el, field), y = box.top - off, end = box.bottom - off
+  const off = offPlace(el, field), y = box.top - off - up, end = box.bottom - off - up, foot = view.bottom - less
   if (y < top) return Math.round(y - top) - 8
-  return end > view.bottom ? Math.round(Math.min(end - view.bottom, y - top)) + 8 : 0
+  return end > foot ? Math.round(Math.min(end - foot, y - top)) + 8 : 0
 }
 /** What stands in a chat changed what it says. For a moment it was less tall, and the browser fitted the offset to that: seen in
  *  the scroll event to come, just after a press, it looked like him leaving the end. */
@@ -159,6 +160,8 @@ export class Following {
   lost: 'his' | 'moved' | 'rows' | 'jump' = 'his'
   private pane?: HTMLElement
   private correction?: number
+  /** Where the list stood as the keyboard last put it right (roomTraded): its new height moves it no more. */
+  traded?: number
   /** Set while the list stays lifted (staysLifted). */
   lift?: { px: number; room: () => void }
   // Not under his finger or its throw: the keyboard goes down with that drag, the list with it, and this has nothing left to do.

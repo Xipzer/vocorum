@@ -77,6 +77,43 @@ for (const [name, size, keyboard] of [['a phone', 'phone', 336], ['an iPad', { w
     } finally { await p.context().close() }
   }, 60_000)
 
+// From the screen's upper half it rose out of view with the list and glided back in; further down, the keyboard lay over it first.
+for (const [where, share] of [['high', 0.1], ['low', 0.8]] as const)
+  test.skipIf(!behaviour)(`an iPad, as the app: a message ${where} on the screen goes one way into its place over the keyboard, and one way back`, async () => {
+    const p = await f.page({ width: 1024, height: 1366 }, {}, { touch: true, ios: true })
+    try {
+      const { id } = await f.demo.kimaki.threads.create({ name: `One way ${where}` })
+      await f.go(p, `#/c/${id}`)
+      await p.waitForFunction(() => 'kbOverlay' in document.documentElement.dataset)
+      await post(p, id, Array.from({ length: 60 }, (_, i) => `message number ${i + 1}.`))
+      await row(p, 'number 60.').waitFor()
+      const list = p.locator('.messages').first()
+      await expect.poll(() => list.evaluate((l) => l.scrollHeight - l.clientHeight - l.scrollTop)).toBeLessThanOrEqual(1)
+      const words = await list.evaluate((l, share) => { const b = l.getBoundingClientRect(); return [...l.querySelectorAll('.message')].find((e) => e.getBoundingClientRect().top > b.top + b.height * share)!.querySelector('.markdown')!.textContent! }, share)
+      await edit(p, words)
+      await p.waitForTimeout(600)
+      const film = (up: number) => p.evaluate(async (up) => {
+        const root = document.documentElement, box = document.querySelector('.messages .edit-box')!, header = document.querySelector('.chat-header')!.getBoundingClientRect().bottom
+        const y = () => { const b = box.getBoundingClientRect(); return [Math.round(b.top), Math.round(b.bottom)] as [number, number] }
+        const seen = [y()]
+        root.dataset['kbAt'] = String(Date.now())
+        for (const [k, v] of [['duration', '250ms'], ['height', `${up}px`], ['cover', `${up}px`]] as const) root.style.setProperty(`--kb-${k}`, v)
+        root.dataset['kb'] = up ? 'open' : 'closed'
+        for (const end = performance.now() + 1500; performance.now() < end;) { await new Promise(requestAnimationFrame); seen.push(y()) }
+        return { seen, header, foot: innerHeight - up }
+      }, up)
+      /** Each move against the way it goes as a whole. */
+      const back = (tops: number[]) => { const way = Math.sign(tops.at(-1)! - tops[0]!); return Math.max(0, ...tops.slice(1).map((t, i) => (way ? -way * (t - tops[i]!) : Math.abs(t - tops[i]!)))) }
+      const { seen, header, foot } = await film(420), tops = seen.map(([top]) => top)
+      expect(Math.min(...tops), 'never under the header').toBeGreaterThanOrEqual(header)
+      expect(seen.at(-1)![1], 'over the message box').toBeLessThanOrEqual(foot)
+      expect(back(tops), `one way: ${tops.join(' ')}`).toBeLessThanOrEqual(2)
+      const down = (await film(0)).seen.map(([top]) => top)
+      expect(back(down), `one way back: ${down.join(' ')}`).toBeLessThanOrEqual(2)
+      expect(Math.abs(down.at(-1)! - tops[0]!), 'where it was').toBeLessThanOrEqual(2)
+    } finally { await p.context().close() }
+  }, 60_000)
+
 for (const [name, size, how] of [['a computer', 'desktop', {}], ['a phone', 'phone', { touch: true, ios: true }]] as const)
   test.skipIf(!behaviour)(`${name}: a file sent without words is given some by Edit${size === 'phone' ? '' : ', a voice note is passed over'}`, async () => {
     const p = await f.page(size, {}, how)

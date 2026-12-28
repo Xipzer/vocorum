@@ -237,7 +237,8 @@ export class ReadingPlace {
     else if (this.follow.state === 'end' || this.follow.atEnd(was.fromEnd)) {
       this.follow.scroll(el, el.scrollHeight)
       this.follow.settle(el, 'end')
-    } else if (coarse()) {
+    } else if (this.follow.traded === el.scrollTop) this.follow.settle(el)
+    else if (coarse()) {
       // By the message he reads, not by what is under it: an answer can land there in the same frame.
       const held = note?.width === el.clientWidth && note.height === was.height ? note.rows.find(({ id }) => el.querySelector(`#${CSS.escape(id)}`)) : undefined
       const row = held && el.querySelector(`#${CSS.escape(held.id)}`)

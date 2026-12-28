@@ -402,10 +402,20 @@ export function installKeyboardOverlay() {
     // Its foot is given up once the keyboard lies there, some frames after its own clock says so.
     for (const el of document.querySelectorAll<HTMLElement>('.sheet-layer.phone')) liftSheet(el, up, reducedMotion() ? 0 : keyboardClock().duration + 50)
   }
-  // A message edited where it stands rises with its list, and from the screen's upper half it rose out of
-  // view. At rest it is brought back; once the keyboard is gone the list goes back as far, unless he moved it.
+  // A message edited where it stands, an answer written in a card: from the screen's upper half it would rise out of view with
+  // its list, and in one he reads back in, which stays, the keyboard would lie over it. So its list goes up by what the
+  // field needs, `by`, in the keyboard's one move, and comes down by as much, unless he moved it since.
+  let writes: { list: HTMLElement; by: number } | null = null
+  // What is out of view at rest all the same (the keyboard was on its way already, or grew) is brought in then, and
+  // goes back once the keyboard is gone.
   let shownField: { list: HTMLElement; by: number } | null = null
-  for (const type of ['touchmove', 'wheel'] as const) listen(document, type, () => { shownField = null }, { passive: true, capture: true })
+  for (const type of ['touchmove', 'wheel'] as const) listen(document, type, () => { shownField = writes = null }, { passive: true, capture: true })
+  const writesIn = (list: HTMLElement | null, to: number) => {
+    const field = document.activeElement
+    if (!list?.contains(field) || !field!.matches(FIELD)) return null
+    const usual = readingList(list) ? 0 : to, more = outOfView(list, field!, usual, to)
+    return more ? { list, by: Math.max(0, Math.min(to, usual + more)) } : null
+  }
   const writtenIn = () => {
     if (!keyboard) {
       if (shownField) moveList(shownField.list, -shownField.by)
@@ -426,8 +436,18 @@ export function installKeyboardOverlay() {
     if (list) movesAgain(list)
     const was = lifted(list)
     const top = list?.scrollTop ?? 0
-    const end = list && isEnd(list)
+    const own = writes?.list === list ? writes : null
+    const end = list && !own && isEnd(list)
     for (const x of list?.getAnimations() ?? []) if (x.id === KB_MOVE) x.cancel()
+    if (list && own && from !== to) {
+      place(chat, to, 0)
+      if (to) passDown(chat, '--kb-list', `${own.by}px`)
+      else {
+        writes = null
+        if (!was) roomTraded(list, top - own.by)
+      }
+      return [was || (to ? 0 : own.by), to ? own.by : 0]
+    }
     const his = list && readingList(list)
     if (his && !was) {
       place(chat, to, to)
@@ -515,6 +535,8 @@ export function installKeyboardOverlay() {
       // The room its end has now, or less: never more of it while the box is on its way.
       return { chat, foot, list, from, to, spacer: Math.min(Math.max(0, from - lifted(list)), to) }
     })
+    if (rises || own) writes = null
+    if (rises) for (const { list, from, to } of moves) if (!from && to) writes ??= writesIn(list, to)
     const still = reducedMotion()
     const runs: Animation[] = []
     const said = Number(root.dataset['kbAt'])
@@ -589,7 +611,7 @@ export function installKeyboardOverlay() {
       const soft = stand > 0 || keyboard >= THRESHOLD
       for (const { chat, list, to, spacer } of moves) {
         const room = () => { trade(chat, list, to, to, to) }
-        if (to > spacer && chat.isConnected && !(soft && list && staysLifted(list, to - spacer, room))) room()
+        if (to > spacer && chat.isConnected && !(soft && list && writes?.list !== list && staysLifted(list, to - spacer, room))) room()
       }
       cursor()
       rested()
