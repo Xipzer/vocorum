@@ -212,6 +212,14 @@ test.runIf(behaviour && engine === 'chromium')('with no click at all from the br
     await p.waitForTimeout(500)
     const top = await hand(p, row, true)
     const back = () => p.evaluate((to) => { location.hash = to }, at)
+    // From his lift to the press, each time.
+    await p.evaluate(() => {
+      const w = window as unknown as { waits: number[] }
+      let up = 0
+      w.waits = []
+      window.addEventListener('pointerup', () => { up = performance.now() }, true)
+      window.addEventListener('click', (e) => { if (!e.isTrusted && e.detail) w.waits.push(performance.now() - up) }, true)
+    })
     for (const neighbour of [false, true]) {
       await list.evaluate((el, neighbour) => {
         el.dispatchEvent(new Event('scroll'))
@@ -227,6 +235,7 @@ test.runIf(behaviour && engine === 'chromium')('with no click at all from the br
       if (!(await p.locator('.sidebar.open').count())) await p.locator('.chat-header .menu').evaluate((el) => (el as HTMLElement).click())
       await p.waitForTimeout(700)
     }
+    expect(Math.min(...await p.evaluate(() => (window as unknown as { waits: number[] }).waits)), 'ms until it is pressed').toBeLessThan(80)
     // The list at rest, and the row pushed on.
     await top.down()
     await pushDown(row)

@@ -33,6 +33,8 @@ const SLOP = 10, HOLD_MS = 500
 // A click comes within a frame or two of the finger's lift, on a busy phone in 80 ms. One that comes later still belongs to
 // it, until CLICK_LATE_MS, and presses nothing again.
 const CLICK_MS = 100, CLICK_LATE_MS = 700
+// In a list that springs back at its end none comes at all: two frames are enough to know it.
+const SPRUNG_MS = 34
 // A list that scrolled this short before the finger came down was gliding.
 const GLIDE_MS = 120
 // The spring at a list's end goes on longer than that, with no scroll told for its last px.
@@ -146,7 +148,10 @@ if (typeof window !== 'undefined') {
       const px = Math.round(Math.hypot(p.x - last.x, p.y - last.y)), el = px <= BESIDE_PX && p.control
       if (el) tell({ at: p.at, el, s: 'beside', ms: Math.round(p.at - last.at), c: px })
     }
-    p.timer = window.setTimeout(() => noClick(p), CLICK_MS)
+    p.timer = window.setTimeout(() => {
+      if (!p.mouse && p.control && listsOf(p, SPRING_MS).some(atEnd)) return noClick(p)
+      p.timer = window.setTimeout(() => noClick(p), CLICK_MS - SPRUNG_MS)
+    }, SPRUNG_MS)
   }, heard)
   window.addEventListener('click', (e) => {
     const p = press
