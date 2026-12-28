@@ -21,7 +21,7 @@ import { passDown } from './pass-down.ts'
 import { handling, listen, mark, released } from './perf.ts'
 import { fingerSpeed } from './finger-speed.ts'
 import { dragging, longPress, SLOP, swallowRelease } from './gesture.ts'
-import { cardMove, pullsAway } from './sheet-move.ts'
+import { cardMove, HEIGHT, pullsAway } from './sheet-move.ts'
 import { byTheClock, motionAt, popSheetMotion, settleAtOnce } from './motion.ts'
 import { grantGuard, store, useGrant } from './store.ts'
 import { keepPlace } from './sheet-place.ts'
@@ -456,10 +456,10 @@ function SheetCard({ spec, onClose, picker, onLeaving, onAgain, onStep, fills }:
   // The next menu in this same sheet: its top goes from where it stood to where it stands now, its foot stays at the
   // screen's (of a lower one, the sheet's own colour is under it until it is down). What else moves the sheet just then goes
   // on under it (a row pressed while its menu still comes in), so both places are read as of one and the same moment.
-  const stood = useRef<{ top: number; at: number; filled: boolean } | null>(null)
+  const stood = useRef<{ top: number; at: number; /** Unsaid: it holds what it held. */ filled?: boolean | undefined } | null>(null)
   const slid = useRef<Animation | null>(null)
   const topAt = (at: number) => byTheClock(panel.current!.getAnimations(), () => panel.current!.getBoundingClientRect().top, at)
-  const stands = (filled: boolean, at = performance.now()) => { stood.current = { top: topAt(at), at, filled } }
+  const stands = (filled?: boolean, at = performance.now()) => { stood.current = { top: topAt(at), at, filled } }
   const steps = (action: SheetAction) => {
     const to = isPhone && !picker && typeof action.more === 'function' ? action.more() : null
     if (!to || to instanceof Promise || to.card || to.form || to.confirm || to.popover || to.half) return false
@@ -478,22 +478,31 @@ function SheetCard({ spec, onClose, picker, onLeaving, onAgain, onStep, fills }:
     fills.current = note
     return () => { if (fills.current === note) fills.current = null }
   }, [fills, isPhone])
+  // Drawn up on that way (a field in it has the focus), it goes on to its whole height from where he sees it.
+  useLayoutEffect(() => { if (!stood.current && slid.current?.playState === 'running') stands() }, [atHalf])
   useLayoutEffect(() => {
     const el = panel.current, from = stood.current
     if (from === null || !el) return
     // Once more where its half height turned out to be its whole.
     queueMicrotask(() => { stood.current = null })
-    if (!from.filled) el.scrollTop = 0
+    if (from.filled === false) el.scrollTop = 0
     slid.current?.cancel()
+    el.style.boxShadow = ''
     settleAtOnce(el, () => {})
     const by = from.top - topAt(from.at), clock = motionAt(el, '--sheet-move', '--sheet-ease')
     if (!clock.ms) return
-    for (const part of el.children) if (from.filled ? part.matches('.sheet-group') : !part.matches('.grab')) part.animate({ opacity: [0, 1] }, { duration: motionAt(el, '--fast', '--ease-out').ms, easing: 'ease-out' })
+    if (from.filled !== undefined) for (const part of el.children) if (from.filled ? part.matches('.sheet-group') : !part.matches('.grab')) part.animate({ opacity: [0, 1] }, { duration: motionAt(el, '--fast', '--ease-out').ms, easing: 'ease-out' })
     if (!by) return
-    // Of a lower one: laid again and again from its middle, so that no rounded corner of the shade shows, however far it goes.
-    const half = el.offsetHeight / 2, color = getComputedStyle(el).backgroundColor
-    const under = by < 0 && half ? { boxShadow: Array.from({ length: Math.ceil(-by / half) }, (_, i) => `0 ${Math.min(-by, (i + 1) * half)}px 0 0 ${color}`).join(', ') } : {}
-    slid.current = el.animate([{ transform: `translateY(${by}px)`, ...under }, { transform: 'translateY(0)', ...under }], { duration: clock.ms, easing: clock.ease, composite: 'add' })
+    // In `translate`, where its half height is: all else moves it by transform. As a move added to those (composite), or with the
+    // shade below in its frames, only the page could draw it, and it stood still while that was busy with the new rows.
+    const rest = atHalf ? 'var(--half-down, 0px)' : '0px'
+    const run = slid.current = el.animate([{ translate: `0 calc(${rest} + ${by}px)` }, { translate: `0 ${rest}` }], { id: HEIGHT, duration: clock.ms, easing: clock.ease })
+    // Under a lower one, until it is down: laid again and again from its middle, so that no rounded corner of the shade shows,
+    // however far it goes. Caught on that way, or closed, it keeps it: its foot is still open there.
+    const half = el.offsetHeight / 2, { backgroundColor, boxShadow } = getComputedStyle(el)
+    if (by > 0 || !half) return
+    el.style.boxShadow = [boxShadow, ...Array.from({ length: Math.ceil(-by / half) }, (_, i) => `0 ${Math.min(-by, (i + 1) * half)}px 0 0 ${backgroundColor}`)].join(', ')
+    void run.finished.then(() => { if (slid.current === run && !closing.current) el.style.boxShadow = '' }, () => {})
   }, [atHalf, spec])
 
   // Start on the current choice. On an action menu only move focus for keyboard input.

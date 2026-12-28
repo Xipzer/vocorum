@@ -2,7 +2,7 @@
 // into steps) and the footer, which is the whole input area.
 
 import { developerMode, idItems } from './developer.ts'
-import { motionAt, reducedMotion } from './motion.ts'
+import { asSeen, motionAt, reducedMotion } from './motion.ts'
 import { chatStack } from './chat-stack.ts'
 import { copyText } from './clipboard.tsx'
 import { copyItem, copyMessage, drawnWords, quoteOf, selectionMenu, TextRow } from './copy-menu.tsx'
@@ -596,7 +596,7 @@ function LiveText({ text, live, className = 'step-text' }: { text: string; live?
   const box = useRef<HTMLDivElement>(null), lines = useRef<HTMLDivElement>(null)
   const [follow] = useState(() => new Following())
   const [reveal] = useState(() => new Reveal())
-  const most = useRef(0)
+  const most = useRef(0), goes = useRef<Animation | null>(null)
   useEffect(() => () => reveal.end(), [reveal])
   useLayoutEffect(() => {
     const el = box.current
@@ -612,11 +612,15 @@ function LiveText({ text, live, className = 'step-text' }: { text: string; live?
     if (el.offsetHeight < Math.min(whole, most.current)) return
     const was = el.scrollTop
     follow.keep(el)
-    // At its full height the lines go up by the new one in the same time. Each such move adds to one still under way.
-    const up = el.scrollTop - was
+    // At its full height the lines go up by the new one in the same time, and with it by what is left of the last one's way.
+    // (One move, not one added to another by `composite`: such a one only the page can draw, and it stands while that is busy.)
+    const up = el.scrollTop - was, all = lines.current!
     if (!live || up <= 0) return
     const { ms, ease } = motionAt(el, '--move', '--ease-out')
-    if (ms) lines.current!.animate([{ transform: `translateY(${up}px)` }, { transform: 'none' }], { duration: ms, easing: ease, composite: 'add' })
+    if (!ms) return
+    const left = asSeen(all, (style) => new DOMMatrix(style.transform).m42)
+    goes.current?.cancel()
+    goes.current = all.animate([{ transform: `translateY(${left + up}px)` }, { transform: 'none' }], { duration: ms, easing: ease })
   }, [text, follow, live, reveal])
   return (
     <div ref={box} className={`${className}${live ? ' live' : ''}`} tabIndex={0}

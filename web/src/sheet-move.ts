@@ -15,15 +15,17 @@ const SURE = 80
 // The whole of Discord's sheet gone in 217 ms, let go near its top.
 const OUT = 217, SHORTEST = 120, BACK = 250, EASE = 'cubic-bezier(0.32, 0.72, 0, 1)'
 const RETURN = 'sheet-return', GO = 'sheet-go'
+/** A sheet's way to another height, that of what it shows next (Sheet.tsx): in `translate`, over whatever else moves it. */
+export const HEIGHT = 'sheet-height'
 
 /** What is dark behind a card: an element, or a part of one that only the stylesheet draws. */
 export type Dim = { el: Element; part?: '::before' }
 
-/** Ends what moves `el` itself up or down, all of it (its way in or back, and the stylesheet's step between its two heights), and
- *  says how far off its place he saw it at that moment, px (above it: less than 0). A page drawn on its way in from the side goes
- *  on to that side's place meanwhile (pageDrawn, nav-slide.ts). */
+/** Ends what moves `el` itself up or down, all of it (its way in or back, to another height, and the stylesheet's step between its
+ *  two heights), and says how far off its place he saw it at that moment, px (above it: less than 0). A page drawn on its way in
+ *  from the side goes on to that side's place meanwhile (pageDrawn, nav-slide.ts). */
 function stopped(el: HTMLElement): number {
-  const step = (a: Animation) => 'transitionProperty' in a && a.transitionProperty === 'translate'
+  const step = (a: Animation) => a.id === HEIGHT || ('transitionProperty' in a && a.transitionProperty === 'translate')
   const way = el.getAnimations().filter((a) => step(a) || (a.effect instanceof KeyframeEffect && a.effect.getKeyframes().some((k) => 'transform' in k)))
   if (!way.length) return 0
   const top = () => el.getBoundingClientRect().top, seen = asSeen(el, top)

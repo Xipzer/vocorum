@@ -87,8 +87,8 @@ const BUSY = `(() => {
   }
 })()`
 
-/** How many rows of px hold something red in that frame, and how many of those something green too. `columns`: columns of px. */
-async function overEachOther(p: Page, { png }: Painted, area: Area, columns: boolean) {
+/** The rows of px of an area that hold something red in that frame, and those that hold something green. `columns`: columns of px. */
+async function redAndGreen(p: Page, { png }: Painted, area: Area, columns = false) {
   const scale = (await sharp(png).metadata()).width! / p.viewportSize()!.width
   const [left, top, width, height] = [area.x, area.y, area.width, area.height].map((v) => Math.round(v * scale)) as [number, number, number, number]
   const px = await sharp(png).extract({ left, top, width, height }).removeAlpha().raw().toBuffer(), red = new Set<number>(), green = new Set<number>()
@@ -97,7 +97,31 @@ async function overEachOther(p: Page, { png }: Painted, area: Area, columns: boo
     if (r > 90 && r > 1.7 * Math.max(g, b)) red.add(at)
     else if (g > 90 && g > 1.7 * Math.max(r, b)) green.add(at)
   }
-  return { red: red.size, both: [...red].filter((at) => green.has(at)).length }
+  return { red, green }
+}
+
+/** What is red goes its way in an area, as it is painted until `ms` after `change`: at how many places (its topmost row), and in how
+ *  many frames something green was below it. */
+export async function seenGoing(p: Page, area: Area, change: () => Promise<unknown>, ms = 600) {
+  const film = await paintedFrames(p)
+  await p.waitForTimeout(150)
+  await change()
+  await p.waitForTimeout(ms)
+  await film.stop()
+  const seen = (await Promise.all(film.all.map((frame) => redAndGreen(p, frame, area)))).filter(({ red }) => red.size)
+  return { places: new Set(seen.map(({ red }) => Math.min(...red))).size, open: seen.filter(({ red, green }) => Math.max(...green) > Math.max(...red)).length }
+}
+
+/** The same while the page has no time for it: busy from the first frame of the move (of what `moves` selects) until after its end,
+ *  `ms` later. What the browser moves by itself is painted at place after place meanwhile; what the page has to draw stands, and
+ *  is then at its end. */
+export async function whileBusy(p: Page, area: Area, moves: string, change: () => Promise<unknown>, ms = 1300) {
+  await p.evaluate(`(() => {
+    const before = new Set(document.getAnimations())
+    const look = () => requestAnimationFrame(document.getAnimations().some((a) => !before.has(a) && a.effect.target?.matches(${JSON.stringify(moves)})) ? () => setTimeout(() => { for (const t = performance.now(); performance.now() - t < ${ms};); }) : look)
+    look()
+  })()`)
+  return seenGoing(p, area, change, ms + 500)
 }
 
 /** On a busy page `change`, there (`on`) and back in turn, never has what is red painted over what is green. Both are filmed twice,
@@ -114,7 +138,7 @@ export async function neverOver(p: Page, area: Area, change: (on: boolean) => Pr
     await change(way === 'there')
     await p.waitForTimeout(1000)
     await film.stop()
-    const seen = await Promise.all(film.all.map((frame) => overEachOther(p, frame, area, columns)))
+    const seen = (await Promise.all(film.all.map((frame) => redAndGreen(p, frame, area, columns)))).map(({ red, green }) => ({ red: red.size, both: [...red].filter((at) => green.has(at)).length }))
     expect(Math.max(0, ...seen.map(({ both }) => both)), `${way}, its size in each frame: ${seen.map(({ red, both }) => `${red}${both ? ` (${both} over the other)` : ''}`).join(' ')}`).toBe(0)
     if (new Set(seen.map(({ red }) => red)).size > 2) unseen.delete(way)
   }
