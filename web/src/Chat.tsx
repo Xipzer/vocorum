@@ -3093,8 +3093,9 @@ export function Chat({
   const cameFor = useRef(hasDestination)
   const left = () => { entering.current = alone.current = cameFor.current = false }
   const drawn = useRef(false)
-  // A frame with them has been on the screen.
+  // A frame with them has been on the screen, since the chat was opened or came out from under the list.
   const inSight = useRef(false)
+  const comesInSight = () => requestAnimationFrame(() => requestAnimationFrame(() => { inSight.current = !scroller.current?.closest('[data-covered]') }))
   const veiled = !drawn.current && !entry?.overdue && (isWaiting(entry) || Boolean(bound && entry?.list.length && beyond(entry, bound) && !entry.list.some((m) => m.id === bound)))
   // Nothing older or missing is asked for until he is at his place.
   // The message he opens the chat at, where it is in what is here: the rows round it are drawn first, as round any place.
@@ -3254,6 +3255,7 @@ export function Chat({
       // Back to Channels keeps this chat mounted. Retire its destination
       // on departure, even if the same chat reopens before the reply lands.
       if (chat?.hasAttribute('data-covered')) {
+        inSight.current = false
         chatGone(channel.id, scroller)
         jumping.current++
         waitingJump.current = null
@@ -3265,6 +3267,7 @@ export function Chat({
           follow.keep(el)
         }
       } else {
+        if (drawn.current) comesInSight()
         // Shown again from the list is an entry too: what came meanwhile is new from where he had read to.
         const read = store.data.seen[channel.id], last = store.last(channel.id)
         if (follow.state === 'end' && snowflakeGt(last, read)) {
@@ -3447,7 +3450,7 @@ export function Chat({
       const row = atMessage && el.querySelector(`#m-${atMessage}`)
       if (row) follow.place(el, follow.restOf(el, ...landing(row)))
       drawn.current = true
-      requestAnimationFrame(() => requestAnimationFrame(() => { inSight.current = true }))
+      comesInSight()
     }
     follow.keep(el)
     // What others and agents write glides in, in a chat he has before him, and so does what then changes there whole: a
@@ -3977,7 +3980,7 @@ export function Chat({
     throw new Error('not reached')
   }
 
-  // A jump that leads to the newest message: at once as the chat opens (`unseen`: nothing of it has been shown), or as Jump to present goes.
+  // A jump that leads to the newest message: at once as the chat opens (`unseen`: he does not see it yet), or as Jump to present goes.
   const atNewest = (unseen: boolean) => {
     const el = scroller.current
     if (!el) return

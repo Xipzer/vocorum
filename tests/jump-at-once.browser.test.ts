@@ -39,3 +39,27 @@ for (const [name, size, opts] of [['computer', 'desktop', {}], ['phone app', 'ph
     expect(Math.abs(await p.evaluate((id) => { const row = document.getElementById(`m-${id}`)!; return row.getBoundingClientRect().top - row.closest('.chat-history')!.getBoundingClientRect().top }, target) - seen.at(-1)!.top)).toBeLessThan(2)
   } finally { await p.context().close() }
 }, 60_000)
+
+test.skipIf(!ready)('phone app: so does the chat under the list, as it comes out at a message', async () => {
+  const p = await f.page('phone', {}, { ios: true, touch: true, motion: true })
+  try {
+    await f.go(p, `#/c/${chat}`)
+    await p.locator('.message').last().waitFor()
+    await p.waitForTimeout(800)
+    await p.locator('.chat-header .menu').first().tap()
+    await p.locator('.sidebar.open').waitFor()
+    await p.waitForTimeout(900)
+    const tops = await p.evaluate(([chat, id]) => new Promise<number[]>((done) => {
+      const from = performance.now(), out: number[] = []
+      const look = () => {
+        const row = document.querySelector(`.app > .chat #m-${id}`), box = row?.closest('.chat-history')
+        if (row && box && !box.closest('[data-covered]')) out.push(Math.round(row.getBoundingClientRect().top - box.getBoundingClientRect().top))
+        if (performance.now() - from < 1500) requestAnimationFrame(look); else done(out)
+      }
+      requestAnimationFrame(look)
+      location.hash = `#/c/${chat}/${id}`
+    }), [chat, target])
+    expect(tops.length).toBeGreaterThan(3)
+    expect(tops.filter((top) => Math.abs(top - tops.at(-1)!) > 40), String(tops)).toHaveLength(0)
+  } finally { await p.context().close() }
+}, 60_000)
