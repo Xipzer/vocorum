@@ -56,6 +56,19 @@ test('a measure stands in one list: with the tokens, in the rules that give it i
   for (const { file, id } of THEMES) expect(declarations(file, id).flatMap(([token]) => /^--measure-([a-z]+)$/.exec(token)?.[1] ?? []), file).toEqual(MEASURES)
 })
 
+// A chart in a page that an agent made (web/workspace-kit, `measure`).
+test('what a page in the Workspace measures has the hue it has in the app, in every theme', () => {
+  const kit = '../workspace-kit/v3/kit.css', ours = new Map(declarations(kit))
+  const hues = (own: Map<string, string>, token: string) => MEASURES.map((name) => own.get(`${token}${name}`) ?? ours.get(`${token}${name}`))
+  expect(hues(ours, '--vk-measure-')).toEqual(hues(new Map(declarations('styles/01-tokens-base.css')), '--measure-'))
+  for (const { id, file } of THEMES) expect(hues(values(kit, id), '--vk-measure-'), id).toEqual(hues(values(file, id), '--measure-'))
+  expect([...read(kit).matchAll(/^\[data-vk-measure='([a-z]+)'\] \{ --vk-hue: var\(--vk-measure-([a-z]+)\); \}$/gm)].map((m) => [m[1], m[2]])).toEqual(MEASURES.map((name) => [name, name]))
+  expect([.../const MEASURES = \[(.+)\]/.exec(read('../workspace-kit/v3/kit.js'))![1]!.matchAll(/'([a-z]+)'/g)].map((m) => m[1])).toEqual(MEASURES)
+  // And whoever makes a page can read which there are.
+  const told = /\*\*What a series measures\*\*[\s\S]*?\n\n/.exec(read('../workspace-kit/README.md'))![0]
+  expect([...told.matchAll(/`([a-z]+)`/g)].map((m) => m[1]).filter((word) => word !== 'measure')).toEqual(MEASURES)
+})
+
 test('Vocorum supplies the shared quote, control and label colours', () => {
   const base = new Map(declarations('styles/01-tokens-base.css'))
   for (const token of ['--quote-bar', '--radio-ring', '--on-accent', '--on-ok']) {
