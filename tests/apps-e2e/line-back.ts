@@ -2,7 +2,7 @@
 // through a relay on the hub's own ports of another address; while the line is gone it takes every connection and carries
 // nothing, and those made then stay without an answer for good, as after lost packets.
 //
-//   node --import tsx tests/apps-e2e/line-back.ts <the app's program> [times] [asks|alone|refused|dies|stands|tunnel|works|upload|press|change|message|why] [hidden] [seconds gone]
+//   node --import tsx tests/apps-e2e/line-back.ts <the app's program> [times] [asks|alone|refused|dies|stands|tunnel|works|upload|press|change|message|why|start] [hidden] [seconds gone]
 //
 // asks: the page puts small questions meanwhile, as it does while the line is down: one every 0.5 s, every 3 s after 3 minutes,
 // each given up after 4 s. refused: the hub no longer
@@ -15,6 +15,9 @@
 // it is: stands, works, tunnel, dies, or wakes: as works, and the hub stands still for two seconds again once it woke.
 // message: he sends one on a line that died. press takes dies too, and works: the hub is at work on it for fifteen
 // seconds and stands still from the second to the eleventh; `joined`: how many more came for it meanwhile.
+// start: the app is started with the hub off (each second time with a hub that takes the connection and says nothing), and he
+// writes a message in the chat he had open; then the hub is back. How long until its events and the message are there, and how
+// often the message is there in the end.
 // why: what the page hears of the hub, asked every half second, as nothing listens there, as nobody there says a word, as the
 // hub stands still and as it is there again; each change of the answer with its time.
 
@@ -104,7 +107,7 @@ const { port, httpPort } = hub.hub.privateListener!
 const [line, setup] = [await relay(port), await relay(httpPort!)]
 const link = new URL(await hub.pairLink('line back'))
 link.searchParams.set('a', ELSEWHERE)
-const run = await launchLinux({ app: app!, link: link.href })
+let run = await launchLinux({ app: app!, link: link.href })
 const sockets = () => [...(hub.hub.events as unknown as { sockets: Map<unknown, unknown> }).sockets.keys()]
 const streams = () => sockets().length
 /** Waits for an event stream that is not among those there now. */
@@ -300,6 +303,43 @@ try {
       was = came
     }
     console.log(`refused; new connections: ${at.join(', ')}`)
+  } else if (page === 'start') {
+    await run.eval(`(location.hash = '#/c/${hub.demo.kimaki.id}', 1)`)
+    const box = `document.querySelector('.chat .composer textarea')`
+    const rows: unknown[] = []
+    for (let i = 0; i < Number(times); i++) {
+      // Kept on this device, and shown at the next start.
+      await until('the message box', 60_000, () => run.eval<boolean>(`Boolean(${box})`), 200)
+      await sleep(7_000)
+      await run.stop()
+      await until('the app is gone', 20_000, () => streams() === 0)
+      const silent = i % 2 === 1, message = `written before the hub was there ${i}`
+      if (silent) line.leaves()
+      else await line.shuts()
+      run = await launchLinux({ app: app!, link: link.href, profile: run.profile, args: [] })
+      const began = performance.now()
+      await until('the kept chat', 60_000, () => run.eval<boolean>(`Boolean(${box})`).catch(() => false), 200)
+      await run.eval(`(() => {
+        const box = ${box}
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(box, '${message}')
+        box.dispatchEvent(new Event('input', { bubbles: true }))
+        box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true }))
+        return 1
+      })()`)
+      await sleep(Math.max(0, 9_000 + ((i * 1_370) % 9_000) - (performance.now() - began)))
+      const off = Math.round(performance.now() - began)
+      if (silent) line.comes()
+      else await line.opens()
+      const back = performance.now(), since = () => Math.round(performance.now() - back)
+      const count = () => hub.hub.twin.prisma.message.count({ where: { content: message } })
+      const sent = until('the message', 120_000, async () => (await count()) > 0, 20).then(since, () => 'not there')
+      const events = await until('the stream', 120_000, () => streams() > 0, 5).then(since, () => 'not there')
+      const written = await sent
+      await sleep(8_000)
+      rows.push({ hub: silent ? 'says nothing' : 'off', off, events, written, messages: await count() })
+      console.log(JSON.stringify({ page, ...(rows.at(-1) as object) }))
+      line.buries()
+    }
   } else if (page === 'why') {
     const phase = async (what: string, ms: number) => {
       const from = await run.eval<number>('performance.now()')

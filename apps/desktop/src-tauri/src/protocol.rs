@@ -687,31 +687,19 @@ async fn proxy(home: &Home, request: Request<Vec<u8>>) -> Response<Cow<'static, 
   }
   // Who waited for a piece may have been let go because the line is a new one.
   let hub = home.hub().unwrap_or(hub);
-  // The launch's own asks (status, then the state) have an overall limit: one that does not answer in
-  // 5 s may be on a connection that died with a network change. If the line is dead the connections are
-  // renewed and it is asked once more at once, instead of waiting ~25 s for TCP to give up; if the hub
-  // still answers, the hub is only slow and the first ask goes on.
   let launch = method == reqwest::Method::GET && (path == "/client/auth/status" || path == "/client/state");
   let body = bytes::Bytes::from(request.into_body());
   // The launch's answer so far, and the line it comes over.
   let begun = if launch {
-    let first = hub.send(method.clone(), &path_and_query, headers.clone(), body.clone());
-    tokio::pin!(first);
-    let late = || HubError::Unreachable("Can't reach the hub. Check the connection and try again.".into());
-    match tokio::time::timeout(Duration::from_secs(5), &mut first).await {
-      Ok(Ok(response)) => Ok((hub.clone(), Some(response))),
-      // New connections change nothing about these two.
-      Ok(Err(error @ (HubError::Removed(_) | HubError::NotAMember(_) | HubError::KeyLocked(_) | HubError::KeyWithheld(_) | HubError::Certificate(_)))) => Err(error),
-      Err(_) if matches!(home.refresh(false).await, Ok(false)) => hub.line.heard.unless_silent(Duration::from_secs(20), first).await.unwrap_or_else(|| Err(late())).map(|response| (hub.clone(), Some(response))),
-      waited => {
-        if waited.is_ok() {
-          let _ = home.refresh(false).await;
-        }
-        let hub = home.hub().unwrap_or(hub.clone());
-        let sent = hub.line.heard.unless_silent(Duration::from_secs(10), hub.send(method.clone(), &path_and_query, headers.clone(), body.clone())).await.unwrap_or_else(|| Err(late()));
-        sent.map(|response| (hub, Some(response)))
-      }
-    }
+    let ask = |line: Arc<Hub>| {
+      let (method, path_and_query, headers, body) = (method.clone(), &path_and_query, headers.clone(), body.clone());
+      async move { line.send(method, path_and_query, headers, body).await }
+    };
+    let stays = || {
+      let home = home.clone();
+      async move { matches!(home.refresh(false).await, Ok(false)) }
+    };
+    at_launch(hub.clone(), ask, stays, || home.hub().unwrap_or(hub.clone()), |line| line.line.heard.clone()).await.map(|(line, response)| (line, Some(response)))
   } else {
     Ok((hub.clone(), None))
   };
@@ -759,6 +747,46 @@ async fn proxy(home: &Home, request: Request<Vec<u8>>) -> Response<Cow<'static, 
   passed(status, &said).body(Cow::Owned(bytes)).unwrap()
 }
 
+/// The launch's own asks (status, then the state) have an overall limit: one that does not answer in
+/// 5 s may be on a connection that died with a network change. If the line is dead the connections are
+/// renewed and it is asked once more at once, instead of waiting ~25 s for TCP to give up; if the hub
+/// still answers, the hub is only slow and the first ask goes on.
+/// `stays`: finds that out, and renews them. `newest`: the line to ask over then. The answer comes with the line that brought it.
+async fn at_launch<L: Clone, T, A, S>(line: L, ask: impl Fn(L) -> A, stays: impl FnOnce() -> S, newest: impl FnOnce() -> L, heard: impl Fn(&L) -> Heard) -> Result<(L, T), HubError>
+where
+  A: std::future::Future<Output = Result<T, HubError>>,
+  S: std::future::Future<Output = bool> + Send + 'static,
+{
+  let late = || HubError::Unreachable("Can't reach the hub. Check the connection and try again.".into());
+  // A task of its own: it renews what the whole app asks over, also when the answer comes first.
+  let stays = async { tokio::spawn(stays()).await.unwrap_or(false) };
+  let mut first = Box::pin(ask(line.clone()));
+  tokio::pin!(stays);
+  let said = match tokio::time::timeout(Duration::from_secs(5), &mut first).await {
+    Ok(said) => Some(said),
+    // Run meanwhile, and let go of before another is asked: it may stand in a line with others (the sign-in's), and once its
+    // turn comes they wait for it.
+    Err(_) => tokio::select! {
+      biased;
+      said = &mut first => Some(said),
+      stays = &mut stays => match stays {
+        true => return heard(&line).unless_silent(Duration::from_secs(20), first).await.unwrap_or_else(|| Err(late())).map(|answer| (line, answer)),
+        false => None,
+      },
+    },
+  };
+  match said {
+    Some(Ok(answer)) => return Ok((line, answer)),
+    // New connections change nothing about these.
+    Some(Err(error @ (HubError::Removed(_) | HubError::NotAMember(_) | HubError::KeyLocked(_) | HubError::KeyWithheld(_) | HubError::Certificate(_)))) => return Err(error),
+    Some(Err(_)) => _ = stays.await,
+    None => {}
+  }
+  drop(first);
+  let line = newest();
+  heard(&line).unless_silent(Duration::from_secs(10), ask(line.clone())).await.unwrap_or_else(|| Err(late())).map(|answer| (line, answer))
+}
+
 fn unreached(home: &Home, error: HubError) -> Response<Cow<'static, [u8]>> {
   if matches!(error, HubError::Certificate(_)) {
     home.other_cert.store(true, std::sync::atomic::Ordering::Relaxed);
@@ -788,10 +816,92 @@ fn upload_key(path_and_query: &str, headers: &reqwest::header::HeaderMap) -> Opt
 
 #[cfg(test)]
 mod tests {
+  use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
   use super::{capped_range, csp, features_of, features_on, passes, playing, until_there, Duration, HeaderMap, HeaderValue, Response, StatusCode, EVERYWHERE};
-  use super::{got, looks, not_reached, passed, twice, Heard, HubError, Request, APP_SAYS, STOOD, WHY};
+  use super::{at_launch, got, looks, not_reached, passed, twice, Heard, HubError, Request, APP_SAYS, STOOD, WHY};
   use std::sync::{Arc, Mutex};
   use tauri::http::HeaderName;
+
+  /// A hub that takes every connection and says nothing until it is `there`, and the app's one sign-in to it: who asks first
+  /// signs in, and the others wait for him.
+  #[derive(Default)]
+  struct Silent {
+    there: AtomicBool,
+    signed_in: tokio::sync::Mutex<bool>,
+  }
+
+  impl Silent {
+    /// What was begun before the hub is there stays without an answer: another try takes its place after two seconds.
+    async fn answers(&self) {
+      while !self.there.load(SeqCst) {
+        tokio::time::sleep(Duration::from_secs(2)).await;
+      }
+    }
+
+    async fn ask(self: Arc<Self>) -> Result<(), HubError> {
+      let mut signed_in = self.signed_in.lock().await;
+      if !*signed_in {
+        self.answers().await;
+        *signed_in = true;
+      }
+      drop(signed_in);
+      self.answers().await;
+      Ok(())
+    }
+
+    /// The page asks, and again each time it hears that the hub is not there; `stays` and how long that takes to find out.
+    async fn page(self: Arc<Self>, stays: bool, takes: Duration) {
+      let finds = || async move {
+        tokio::time::sleep(takes).await;
+        stays
+      };
+      let (first, late) = (AtomicBool::new(true), || HubError::Unreachable(String::new()));
+      // `unless_silent` counts by a clock that no test can turn: its ten seconds are counted here.
+      let ask = |hub: Arc<Self>| {
+        let limit = Duration::from_secs(if first.swap(false, SeqCst) { 3600 } else { 10 });
+        async move { tokio::time::timeout(limit, hub.ask()).await.unwrap_or_else(|_| Err(late())) }
+      };
+      while at_launch(self.clone(), ask, finds, || self.clone(), |_| Heard::new()).await.is_err() {
+        first.store(true, SeqCst);
+        tokio::time::sleep(Duration::from_millis(500)).await;
+      }
+    }
+
+    async fn comes(&self, after: Duration) -> tokio::time::Instant {
+      tokio::time::sleep(after).await;
+      self.there.store(true, SeqCst);
+      tokio::time::Instant::now()
+    }
+  }
+
+  // At a start with the hub off, `first` stood in the line for the sign-in and was not run any more: with its turn come,
+  // everything behind it waited, and status and state handed that on to each other for as long as the page asked.
+  #[tokio::test(start_paused = true)]
+  async fn the_launchs_asks_do_not_wait_for_each_other_once_the_hub_is_there() {
+    for after in [3, 6, 8, 12, 17, 29, 61] {
+      let hub = Arc::new(Silent::default());
+      let pages = async {
+        tokio::join!(hub.clone().page(false, Duration::ZERO), hub.clone().page(false, Duration::ZERO));
+        tokio::time::Instant::now()
+      };
+      let (came, there) = tokio::join!(hub.comes(Duration::from_secs(after)), tokio::time::timeout(Duration::from_secs(after + 60), pages));
+      let took = there.expect("both are there").duration_since(came);
+      assert!(took < Duration::from_secs(3), "the hub there after {after} s, both answers {took:?} later");
+    }
+  }
+
+  #[tokio::test(start_paused = true)]
+  async fn nobody_waits_while_the_launchs_ask_finds_out_whether_the_line_is_dead() {
+    let hub = Arc::new(Silent::default());
+    let stream = async {
+      tokio::time::sleep(Duration::from_secs(1)).await;
+      hub.clone().ask().await.unwrap();
+      tokio::time::Instant::now()
+    };
+    let page = hub.clone().page(true, Duration::from_secs(6));
+    let (came, there, ()) = tokio::join!(hub.comes(Duration::from_millis(5500)), stream, page);
+    assert!(there.duration_since(came) < Duration::from_secs(3), "{:?}", there.duration_since(came));
+  }
 
   #[test]
   fn a_page_of_another_origin_is_told_nothing() {

@@ -47,6 +47,10 @@ keyring-core = "1"
 vocorum-dock = { path = "../../../crates/vocorum-dock", optional = true }
 zeroize = { version = "1", optional = true }
 
+# A clock that the tests can let run by itself. No part of the app.
+[dev-dependencies]
+tokio = { version = "1", features = ["test-util"] }
+
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 tauri-plugin-single-instance = { version = "2.5", features = ["deep-link"] }
 tauri-plugin-autostart = "2.7"
