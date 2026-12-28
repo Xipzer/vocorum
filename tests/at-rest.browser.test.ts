@@ -141,7 +141,7 @@ test.skipIf(!behaviour)('a page nobody sees is not drawn for his agents\' work, 
   expect(await unread(two)).toBe(true)
 }, 60_000)
 
-test.skipIf(!behaviour)('what an agent writes anew every second is put on the device now and then, and as the page is left', async () => {
+test.skipIf(!behaviour)('what an agent writes is put on the device now and then, a person\'s message and what is deleted at once, and all as the page is left', async () => {
   const big = windows['a chat']!, { p, say } = big, here = { ...say.thread(0), id: f.demo.thread.id, name: 'here' }
   await p.evaluate(() => {
     const w = window as any, put = IDBObjectStore.prototype.put
@@ -156,14 +156,23 @@ test.skipIf(!behaviour)('what an agent writes anew every second is put on the de
       all.onsuccess = () => { open.result.close(); done(String(all.result.find((e: any) => e.channelId === id)?.messages.at(-1)?.content)) }
     }
   }), here.id)
-  const m = say.message(here), edit = (n: number): Told => ({ t: 'MESSAGE_UPDATE', d: { ...m.d, content: `Written ${n}`, edited_timestamp: new Date().toISOString(), delete_revision: 5000 + n } })
+  const his = say.message(here), m = say.message(here), more = say.message(here), last = say.message(here)
+  const edit = (n: number): Told => ({ t: 'MESSAGE_UPDATE', d: { ...m.d, content: `Written ${n}`, edited_timestamp: new Date().toISOString(), delete_revision: 5000 + n } })
+  await tell(p, [{ ...his, d: { ...his.d, content: 'From a person', author: { id: '4210', username: 'sam', global_name: 'Sam' } } }])
+  await expect.poll(kept, { timeout: 4000 }).toBe('From a person')
+  const before = await puts()
   await tell(p, [m])
-  await expect.poll(puts).toBe(1)
   for (let i = 1; i <= 8; i++) { await tell(p, [edit(i)]); await p.waitForTimeout(400) }
+  await tell(p, [more])
   await p.locator('.message', { hasText: 'Written 8' }).waitFor()
-  expect(await puts()).toBe(1)
+  await p.waitForTimeout(2500)
+  expect(await puts()).toBe(before)
+  await tell(p, [{ t: 'MESSAGE_DELETE', d: { id: more.d.id, channel_id: here.id } }])
+  await expect.poll(kept, { timeout: 4000 }).toBe('Written 8')
+  await tell(p, [{ ...last, d: { ...last.d, content: 'The last of it' } }])
+  await p.locator('.message', { hasText: 'The last of it' }).waitFor()
   await seen(p, false)
-  await expect.poll(kept).toBe('Written 8')
+  await expect.poll(kept).toBe('The last of it')
   await seen(p, true)
 }, 60_000)
 

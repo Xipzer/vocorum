@@ -29,9 +29,10 @@ export const KEEP_CHATS = 40
 export const LAST_READ = 'lastRead:'
 const MAX_BYTES = 4_000_000
 const SAVE_AFTER_MS = 1500
-// An agent writes its message anew every second or two while it works: the device is told what it says now and then, not
-// each time (a chat's whole page is written for one line). A new message, and a person's edit, are kept as ever.
-const EDITS_AFTER_MS = 20_000
+// An agent writes its message anew every second or two while it works, and a new one every few: the device is told what it says
+// now and then, not each time (a chat's whole page is written for one line, 126 KB on the disk). What a person writes or
+// edits, and what is taken away, is kept as ever, and all of it as the app is put away.
+const AGENTS_AFTER_MS = 20_000
 
 type Entry = { key: string; owner: string; channelId: string; savedAt: number; bytes: number; messages: Message[]; start?: string }
 
@@ -233,7 +234,7 @@ function changeKept(channelId: string, current: () => boolean, update: (rows: Me
   if (lent.has(channelId)) return
   const valid = () => generation === target && owner === who && current()
   edits.set(channelId, [...(edits.get(channelId) ?? []), { valid, update }])
-  if (later) writeIn(EDITS_AFTER_MS)
+  if (later) writeIn(AGENTS_AFTER_MS)
   else writeEdits(who, channelId)
 }
 
@@ -298,8 +299,11 @@ function savePage(channelId: string, page: Message[], start?: string) {
   if (start) starts.set(channelId, start)
   else starts.delete(channelId)
   due.set(channelId, { before, messages: page, start })
-  const edited = had?.length === page.length && page.every((m, i) => m === had[i] || (m.id === had[i]!.id && m.author.bot))
-  writeIn(edited ? EDITS_AFTER_MS : SAVE_AFTER_MS)
+  const was = new Map(had?.map((m) => [m.id, m])), here = new Set(page.map((m) => m.id))
+  // Older rows go at its far end as new ones come.
+  const from = had?.findIndex((m) => m.id === page[0]?.id) ?? -1
+  const agents = from >= 0 && page.every((m) => m === was.get(m.id) || m.author.bot) && had!.slice(from).every((m) => here.has(m.id))
+  writeIn(agents ? AGENTS_AFTER_MS : SAVE_AFTER_MS)
 }
 
 function writeIn(ms: number) {

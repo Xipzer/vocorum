@@ -6,6 +6,7 @@ import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
 import type { ThreadChannel } from 'discord.js'
 import { behaviour, ready, startFold, type Fold } from './fold-kit.ts'
+import { pairedDevice } from './helpers.ts'
 
 let f: Fold
 beforeAll(async () => { if (ready) f = await startFold() }, 120_000)
@@ -204,10 +205,12 @@ test.skipIf(!behaviour)('short of space the pictures go first, and what he has o
     await f.go(p, `#/c/${th.id}`)
     await kept(p, ids)
     await p.evaluate(() => { (window as unknown as { full?: boolean }).full = true })
-    await th.send('One more, that has no room.')
+    // Written from another device of his: an agent's words are not kept at once.
+    const say = async (content: string) => (await pairedDevice(f.hub, 'other')).json(`/client/channels/${th.id}/messages`, { method: 'POST', json: { content } })
+    await say('One more, that has no room.')
     await kept(p, [])
     await p.evaluate(() => { delete (window as unknown as { full?: boolean }).full })
-    await th.send('And one that has.')
+    await say('And one that has.')
     await expect.poll(() => p.evaluate(() => new Promise<string>((done) => {
       const open = indexedDB.open('vocorum-messages')
       open.onsuccess = () => { const all = open.result.transaction('pages').objectStore('pages').getAll(); all.onsuccess = () => { open.result.close(); done(JSON.stringify(all.result)) } }

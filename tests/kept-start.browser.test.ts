@@ -186,6 +186,33 @@ test.skipIf(!behaviour)('a device that is full is asked once at each leave, not 
   await p.context().close()
 }, 60_000)
 
+// A number for each chat of the hub: hundreds of kilobytes, written by every start and every return.
+test.skipIf(!behaviour)('how far he has read is written as he has read on, not by a start that finds the same', async () => {
+  const { p } = await kept()
+  await putAway(p)
+  await p.addInitScript(() => {
+    const set = Storage.prototype.setItem
+    ;(window as any).__seen = 0
+    Storage.prototype.setItem = function (k: string, v: string) { if (k.startsWith('seen:')) (window as any).__seen++; return set.call(this, k, v) }
+  })
+  const writes = () => p.evaluate(() => (window as any).__seen as number)
+  await p.reload()
+  await chat(p).waitFor()
+  await p.waitForTimeout(2500)
+  expect(await writes(), 'by the start').toBe(0)
+  const { id } = await say('One more to read')
+  await p.locator(`.message[id$="${id}"]`).waitFor()
+  await p.waitForTimeout(500)
+  await putAway(p)
+  expect(await writes(), 'put away with something read').toBe(1)
+  // The agent may have said something after it.
+  const read = await p.evaluate(([chat]) => JSON.parse(localStorage.getItem(Object.keys(localStorage).find((k) => k.startsWith('seen:'))!)!)[chat!] as string, [f.demo.thread.id])
+  expect(BigInt(read) >= BigInt(id), `${read} is not before ${id}`).toBe(true)
+  await putAway(p)
+  expect(await writes(), 'put away again').toBe(1)
+  await p.context().close()
+}, 60_000)
+
 test.skipIf(!behaviour)('a line that says nothing is not waited for: what is kept is there within a second or so, and after 2 s says that the connection is slow', async () => {
   const { p } = await kept()
   const seen = () => p.evaluate(() => (window as any).seen as { ran: number; chat?: number; kept?: number })

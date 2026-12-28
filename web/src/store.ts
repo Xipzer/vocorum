@@ -1189,6 +1189,7 @@ class Store {
       this.reads.clear()
       local = {}
       try { local = JSON.parse(localStorage.getItem(`seen:${owner}`) ?? '{}') ?? {} } catch { /* no usable local copy */ }
+      this.seenKept = { owner, seen: local }
     }
     this.remote = { ...state.read }
     // Kept earlier than what the hub confirmed since (a computer that went off): a read made on top of that is not
@@ -1382,7 +1383,7 @@ class Store {
     // The offline copy, with what landed during the load applied on top.
     clearTimeout(this.seenTimer ?? undefined)
     this.seenTimer = null
-    try { localStorage.setItem(`seen:${owner}`, JSON.stringify(this.data.seen)) } catch { /* the hub still holds its copy */ }
+    this.writeSeen(owner)
     // A power cut puts no app away: while it is open it is kept now and then too.
     if (!kept && !this.startKept) this.saveStartIn(5000)
     if (switched || firstSight) this.flushReads()
@@ -3372,11 +3373,21 @@ class Store {
     clearTimeout(this.seenTimer)
     this.seenTimer = null
     try {
-      const key = `seen:${this.receiptOwner}`
-      if (localStorage.getItem(key) !== null) localStorage.setItem(key, JSON.stringify(this.data.seen))
+      if (localStorage.getItem(`seen:${this.receiptOwner}`) !== null) this.writeSeen(this.receiptOwner)
     } catch {
       // Storage full or unavailable: the hub has the reads.
     }
+  }
+  // A number for each chat of the hub: hundreds of kilobytes, so not again where it says the same, as after most returns.
+  private seenKept: { owner: string; seen: Record<string, string> } | undefined
+  private writeSeen(owner: string) {
+    const { seen } = this.data, had = this.seenKept?.owner === owner ? this.seenKept.seen : undefined
+    try {
+      const key = `seen:${owner}`
+      if (had && localStorage.getItem(key) !== null && keepSame(had, seen) === had) return
+      localStorage.setItem(key, JSON.stringify(seen))
+      this.seenKept = { owner, seen }
+    } catch { /* Storage full or unavailable: the hub still holds its copy. */ }
   }
 
   // The view reached the end of the list by itself, with this message its newest: a chat he marked
