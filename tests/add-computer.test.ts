@@ -312,3 +312,20 @@ test('the other computer needs Node alone: no package is asked for', { timeout: 
   expect(run('discord', 'disconnect')).toContain('Discord is not connected.')
   expect(() => run('discord', 'connect')).toThrow('There is no Kimaki on this computer that talks to Discord.')
 })
+
+test('its short address has the line for each system, over Tailscale alone, and never the code', async () => {
+  const listener = hub.privateListener!, was = listener.config.address, open = await line()
+  const page = async (agent: string) => { const r = await fetch(`http://127.0.0.1:${listener.httpPort}/add`, { headers: { 'user-agent': agent } }); return { status: r.status, body: (await r.text()).replaceAll('&amp;', '&') } }
+  // At home a page comes without a certificate: there the line is carried over by hand.
+  expect((await page('Mozilla/5.0 (Windows NT 10.0)')).status).toBe(404)
+  expect(await list()).toMatchObject({ page: null })
+  listener.config.address = '100.64.0.9'
+  try {
+    expect(await list()).toMatchObject({ page: `http://100.64.0.9:${listener.httpPort}/add` })
+    const lines = await line()
+    const windows = await page('Mozilla/5.0 (Windows NT 10.0)'), linux = await page('Mozilla/5.0 (X11; Linux x86_64)')
+    expect([windows.body.includes(lines.windows), linux.body.includes(lines.unix)]).toEqual([true, true])
+    for (const { code } of [open, lines]) expect(windows.body + linux.body).not.toContain(code)
+    expect((await page('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0)')).body).not.toContain('--join')
+  } finally { listener.config.address = was; await owner.fetch('/client/computers/line', { method: 'DELETE' }) }
+})

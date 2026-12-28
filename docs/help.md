@@ -378,7 +378,7 @@ Your own computer listens. The sound never leaves it.
 Its agents join the same app, and yours can work together.
 
 1. Press the two bars, then **Add a computer**.
-2. Copy the line into a terminal on the other one.
+2. On the other one, open the address it shows, or run the line.
 3. Type the code there.
 
 ### See what your AI plan has left

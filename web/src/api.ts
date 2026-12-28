@@ -324,7 +324,7 @@ export type DmCall = { channel_id: string; by: string; since: number; ringing: s
 export type AddedComputer = { name: string; system: string; at: number; connected: boolean; /** Its notice is not put away yet. */ news: boolean }
 export type Computers = { line: { id: string; made_on: string; expires_at: number; /** The computer whose code was right. */ asking: string | null } | null; added: AddedComputer[] }
 /** `reach`: other computers can get to the hub. `again`: names of removed ones. `confirm`: a passkey is asked for. */
-export type ComputersPage = Computers & { reach: boolean; tailscale: boolean; again: string[]; confirm: boolean }
+export type ComputersPage = Computers & { reach: boolean; tailscale: boolean; /** The hub's short address with the line on it, for that computer's browser. */ page?: string | null; again: string[]; confirm: boolean }
 export type ComputerLine = { id: string; code: string; unix: string; windows: string; expires_at: number; made: number }
 export type FullAccess = { id: string; name: string; devices: number }
 export type EndedAccess = {

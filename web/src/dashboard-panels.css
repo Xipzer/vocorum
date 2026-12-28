@@ -54,8 +54,9 @@
 
 /* Add a computer (AddComputer.tsx). */
 .db-add-computer { align-self: flex-start; margin-top: 12px; gap: 6px; }
-.add-computer .modal-body { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; }
-.add-computer .modal-body > * { max-width: 100%; }
+.add-computer .modal-body, .add-computer-line { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; }
+.add-computer .modal-body > *, .add-computer-line > * { max-width: 100%; }
+.add-computer .fold-box { align-self: stretch; }
 .add-computer p { margin: 0; font: 400 14px/20px var(--font); color: var(--text); }
 .add-computer .add-computer-note { color: var(--text-muted); }
 .add-computer .access-list, .add-computer .command-line { align-self: stretch; }

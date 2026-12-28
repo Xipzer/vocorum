@@ -197,7 +197,7 @@ function platformOf(userAgent: string): Platform {
 }
 
 // What this page has beside the picture (first-page.ts): the ways on as rows of cards, each step with its number, as in the app.
-const ENROL_CSS = `
+export const ENROL_CSS = `
 :root{--step:#818bf4}
 @media (prefers-color-scheme:light){:root{--step:#4550d8}}
 h1{margin-bottom:20px}
@@ -251,7 +251,7 @@ function installersSection(code: string, installers: Installer[], userAgent: str
 // The app for the visitor's own computer, first on the page (Native app first): its system's files,
 // then Open in the app; a Mac file for one chip only beside another, the one for every Mac first.
 // Not signed yet: each system's one step to open an app from outside its store is said here.
-function systemOf(userAgent: string): 'windows' | 'darwin' | 'linux' | null {
+export function systemOf(userAgent: string): 'windows' | 'darwin' | 'linux' | null {
   if (/iPhone|iPad|iPod|Android/.test(userAgent)) return null
   if (/Windows/.test(userAgent)) return 'windows'
   if (/Macintosh/.test(userAgent)) return 'darwin'
@@ -417,6 +417,8 @@ export class PrivateListener {
       // The code is for somebody else than the hub's owner: his app may be on a hub of his own.
       forGuest?(code: string): Promise<boolean>
       sendInstaller?(req: http.IncomingMessage, res: http.ServerResponse, file: string): boolean
+      /** What another computer of the owner opens to join; null: not at this address. */
+      addPage?(userAgent: string): { html: string; policy: string } | null
       // Where `config.own` says so: the hub's own device in Tailscale, which listens in place of this computer.
       own?: { listen(server: net.Server, port: number): Promise<void>; close(port: number): void; reaches(): boolean }
     },
@@ -761,6 +763,7 @@ export class PrivateListener {
     }
   }
 
+  // Plain pages, before a device trusts the hub.
   private async enrol(req: http.IncomingMessage, res: http.ServerResponse) {
     const pathname = pathOf(req.url)
     if (pathname === null) return res.writeHead(400).end()
@@ -792,6 +795,9 @@ export class PrivateListener {
       const name = this.config.names[0] ?? this.config.address
       return res.writeHead(200, { ...headers, 'content-type': 'application/json' }).end(JSON.stringify({ name, short: this.shortName, address: this.config.address, port: this.port, httpPort: this.httpPort, fingerprint: fingerprint(this.files.caCert).replace(/:/g, '').toLowerCase() }))
     }
+    // The line for another computer of the owner (add-computer.ts): nothing in it is secret.
+    const add = pathname === '/add' && this.hooks.addPage?.(req.headers['user-agent'] ?? '')
+    if (add) return res.writeHead(200, { ...headers, 'content-type': 'text/html; charset=utf-8', 'content-security-policy': add.policy }).end(add.html)
     if (pathname === '/') {
       // ?code= from Add a device or vocorum pair: the final link opens the app with it filled in.
       const raw = new URL(req.url ?? '/', 'http://x').searchParams.get('code')?.toUpperCase()

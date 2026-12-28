@@ -91,9 +91,10 @@ and only there. If it stops half-way, press **Try again**: it carries on. In a t
 
 It needs no hub of its own, only a way to this one: the same Tailscale account, or the same home network.
 
-1. Open **Machines, Add a computer** and press **Get a code**. It shows one line and a code.
-2. Run the line on the other computer. It asks for the code, gets Node.js, git and the agent if they
-   are missing, and starts the agent. It needs no administrator.
+1. Open **Machines, Add a computer** and press **Get a code**. Over Tailscale it shows a short address and a code, on a home
+   network a line and a code.
+2. Open the address in a browser on the other computer: it has the line, with a button that copies it. Run the line there. It
+   asks for the code, gets Node.js, git and the agent if they are missing, and starts the agent. It needs no administrator.
 
 The code works once, within 30 minutes, and five wrong ones end it. A new line ends the one before.
 

@@ -12,7 +12,7 @@ import { PageWaits } from './LoadingRows.tsx'
 import { appCan, native } from './native.ts'
 import { NotLoaded } from './NotLoaded.tsx'
 import { PressButton } from './PressButton.tsx'
-import { Feedback, useFeedback } from './SettingsKit.tsx'
+import { Feedback, Unfolds, useFeedback } from './SettingsKit.tsx'
 import { thisSystem } from './SettingsPeople.tsx'
 import { confirmed } from './step-up.ts'
 import { sessionActions } from './session-actions.ts'
@@ -58,6 +58,7 @@ export function AddComputer({ onClose }: { onClose: () => void }) {
   const [again, setAgain] = useState('')
   const [system, setSystem] = useState<'windows' | 'unix'>(() => (thisSystem() === 'windows' ? 'unix' : 'windows'))
   const [making, setMaking] = useState(false)
+  const [bare, setBare] = useState(false)
   const [removing, setRemoving] = useState<string | null>(null)
   const [time, setTime] = useState(Date.now())
   const loading = useFeedback(), feedback = useFeedback()
@@ -100,23 +101,30 @@ export function AddComputer({ onClose }: { onClose: () => void }) {
     : open ? (leave: () => void) => <button type="button" className="button" disabled={ending} onClick={() => cancel(leave)}><Waits on={ending} failed={!!feedback.text}>Cancel</Waits></button>
       : page && !page.reach ? <button type="button" className="button success" onClick={() => { onClose(); sessionActions.settings?.('add-device') }}>Let my devices connect</button>
         : page && can && <button type="button" className="button success" disabled={making} onClick={make}><Waits on={making} failed={!!feedback.text}>{line ? 'Get a new code' : 'Get a code'}</Waits></button>
+  const byLine = command && <>
+    <PanelTabs radio label="Its system" tabs={[{ id: 'windows', label: 'Windows' }, { id: 'unix', label: 'Mac or Linux' }]} value={system} onChange={setSystem} />
+    <p>Run this in {system === 'windows' ? 'PowerShell' : 'the terminal'} on the other computer.</p>
+    <CommandLine text={command} />
+    {isMobile() && typeof navigator.share === 'function' && <>
+      <p>Send it only to yourself.</p>
+      <button type="button" className="button add-computer-share" onClick={() => share(command)}><Icon name="share" size={16} /> Share</button>
+    </>}
+  </>
   return (
     <Dialog title="Add a computer" className="add-computer" onClose={onClose} footer={foot || undefined}>
       {!page ? (loading.text ? <NotLoaded reads={read} meanwhile={<PageWaits label="Loading" />}>Couldn’t load your computers.</NotLoaded> : <PageWaits label="Loading" />)
         : came ? (
           <p className="add-computer-came" role="status">{came.connected ? <WaitLine done>{machineLabel(came.name)} is connected.</WaitLine> : <WaitLine>{machineLabel(came.name)} was added. Its agent is starting</WaitLine>}</p>
         ) : open ? <>
-          <PanelTabs radio label="Its system" tabs={[{ id: 'windows', label: 'Windows' }, { id: 'unix', label: 'Mac or Linux' }]} value={system} onChange={setSystem} />
-          <p>Run this in {system === 'windows' ? 'PowerShell' : 'the terminal'} on the other computer.</p>
-          <CommandLine text={command!} />
-          {isMobile() && typeof navigator.share === 'function' && <>
-            <p>Send it only to yourself.</p>
-            <button type="button" className="button add-computer-share" onClick={() => share(command!)}><Icon name="share" size={16} /> Share</button>
-          </>}
-          <p>It asks for this code, which works once.</p>
+          {page.page ? <>
+            <p>Open this in a browser on the other computer. It needs Tailscale too.</p>
+            <CommandLine text={page.page.replace('http://', '')} />
+          </> : byLine}
+          <p>{page.page ? 'Type this code there. It works once.' : 'It asks for this code, which works once.'}</p>
           <p className="settings-add-code"><code aria-label="Code">{line.code.slice(0, 3)} {line.code.slice(3)}</code> · {clockLeft(left)} left</p>
           {!page.tailscale && <p className="add-computer-note">If the hub's address at home changes, make a new line and paste it there.</p>}
           <p role="status"><WaitLine>{now.line?.asking ? `${now.line.asking} is getting its agent` : 'Waiting for the computer'}</WaitLine></p>
+          {page.page && <Unfolds label="Or paste a line there" open={bare} onOpen={setBare}><div className="add-computer-line">{byLine}</div></Unfolds>}
           <Feedback text={feedback.text} />
         </> : <>
           <p>{WARNING}</p>

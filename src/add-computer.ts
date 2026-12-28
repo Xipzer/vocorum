@@ -11,6 +11,7 @@ import fs from 'node:fs'
 import http from 'node:http'
 import path from 'node:path'
 import { HttpError, TAGGED } from './auth.ts'
+import { addPage } from './add-computer-page.ts'
 import { fingerprint } from './ca.ts'
 import type { Viewer } from './client-api.ts'
 import { deviceListener } from './config.ts'
@@ -185,7 +186,32 @@ export class AddComputer {
   private async may() {
     const listener = this.listener()
     const { again } = await this.names()
-    return { reach: listener !== null, tailscale: listener !== null && /^(100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|fd7a:115c:a1e0:)/i.test(listener.config.address), again }
+    return { reach: listener !== null, tailscale: this.overTailscale(), page: listener && this.overTailscale() ? `http://${this.at(listener)}/add` : null, again }
+  }
+
+  private overTailscale() {
+    const listener = this.listener()
+    return listener !== null && /^(100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|fd7a:115c:a1e0:)/i.test(listener.config.address)
+  }
+
+  private at({ config: { address }, httpPort }: Pick<NonNullable<ReturnType<AddComputer['listener']>>, 'config' | 'httpPort'>) {
+    return `${address.includes(':') ? `[${address}]` : address}:${httpPort}`
+  }
+
+  // The same for every computer: where the hub is and how it is known, nothing secret.
+  private lines(listener: NonNullable<ReturnType<AddComputer['listener']>>) {
+    const to = `${this.at(listener)}/${fingerprint(listener.files.caCert).replace(/:/g, '').toLowerCase()}`
+    return {
+      unix: `command -v curl >/dev/null && curl -fsSLO ${SCRIPTS}/install.sh || wget -qO install.sh ${SCRIPTS}/install.sh && sh install.sh --join ${to}`,
+      windows: `irm ${SCRIPTS}/install.ps1 -OutFile install.ps1; powershell -ExecutionPolicy Bypass -File install.ps1 -Join ${to}`,
+    }
+  }
+
+  /** The line to copy, for who opens the short address on that computer. Only over Tailscale, where nobody on the way can give another
+   *  line than this one: a page at home comes without a certificate. */
+  page(userAgent: string) {
+    const listener = this.listener()
+    return listener && this.overTailscale() ? addPage(this.lines(listener), userAgent) : null
   }
 
   /** Where another computer reaches this hub, or null: only on the private network, never at a public address. */
@@ -223,13 +249,7 @@ export class AddComputer {
     console.log(`[computers] a line to add a computer was made on ${JSON.stringify(plain(v.device.name, 60))}`)
     await this.tell()
     void this.alert('A computer can be added to Vocorum', 'For 30 minutes, with a code. If this was not you, take it back in Vocorum.', 'add-computer', v.device.id).catch(() => {})
-    const { address } = listener.config
-    const to = `${address.includes(':') ? `[${address}]` : address}:${listener.httpPort}/${fingerprint(listener.files.caCert).replace(/:/g, '').toLowerCase()}`
-    return {
-      id, code, expires_at: now + LINE_MS,
-      unix: `command -v curl >/dev/null && curl -fsSLO ${SCRIPTS}/install.sh || wget -qO install.sh ${SCRIPTS}/install.sh && sh install.sh --join ${to}`,
-      windows: `irm ${SCRIPTS}/install.ps1 -OutFile install.ps1; powershell -ExecutionPolicy Bypass -File install.ps1 -Join ${to}`,
-    }
+    return { id, code, expires_at: now + LINE_MS, ...this.lines(listener) }
   }
 
   // --- the other computer

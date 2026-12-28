@@ -91,6 +91,25 @@ for (const size of ['desktop', 'phone'] as const) {
     } finally { await p.context().close() }
   }, 60_000)
 
+  test.skipIf(!ready)(`${size}: over Tailscale a short address brings the line over, and the line itself is a press away`, async () => {
+    const { p } = await page(size, none, { page: 'http://100.64.0.9:47080/add' })
+    try {
+      await machines(p)
+      await p.getByRole('button', { name: 'Add a computer' }).click()
+      await dialog(p).getByRole('button', { name: 'Get a code' }).click()
+      await dialog(p).getByLabel('Code', { exact: true }).waitFor()
+      expect(await dialog(p).locator('.command-line code').allInnerTexts()).toEqual(['100.64.0.9:47080/add'])
+      await p.waitForTimeout(400)
+      await still(p, `add-${size}-short`)
+      await dialog(p).getByRole('button', { name: 'Or paste a line there' }).click()
+      await dialog(p).getByRole('radio', { name: 'Mac or Linux' }).click()
+      await expect.poll(() => dialog(p).locator('.command-line code').last().innerText()).toContain(`sh install.sh --join ${to}`)
+      expect(await dialog(p).evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
+      await p.waitForTimeout(400)
+      await still(p, `add-${size}-short-line`)
+    } finally { await p.context().close() }
+  }, 60_000)
+
   test.skipIf(!ready)(`${size}: closed, the line stays, since the other computer may be at its download; Cancel ends it`, async () => {
     const { p, asked } = await page(size)
     try {
