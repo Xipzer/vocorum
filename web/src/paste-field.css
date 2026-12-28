@@ -2,6 +2,7 @@
    goes; the field's own words keep clear of it for as long. The wrapper sits in a line of text as the field alone did. */
 .paste-field { position: relative; display: inline-flex; width: 100%; min-width: 0; vertical-align: top; }
 .paste-field > input { flex: 1; min-width: 0; }
-.paste-field.pastes > input { padding-right: 44px; text-overflow: ellipsis; }
+.paste-field:is(.pastes, .asks) > input { padding-right: 44px; text-overflow: ellipsis; }
 /* In the middle of the field's height, as far from its end as from its line. */
 .paste-field.pastes > .icon-button { position: absolute; inset: 0 0 0 auto; margin: auto max(2px, (var(--hit) - var(--button-h-inline)) / 2); }
+.paste-field.asks > .waits { position: absolute; inset: 0 14px 0 auto; pointer-events: none; }

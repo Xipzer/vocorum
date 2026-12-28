@@ -79,7 +79,8 @@ function Links({ link: opened, onSent, onClose }: { link: string | undefined; on
   const links = useStore((d) => d.friendLinks) ?? NONE
   const [error, setError] = useState<string | null>(null)
   const [text, setText] = useState('')
-  const [refused, setRefused] = useState<string | null>(null)
+  const [refused, setRefused] = useState<{ words: string; retry?: () => void } | null>(null)
+  const [looks, setLooks] = useState(false)
   const named = useNameFirst()
   const here = links.find((l) => l.id === kept?.id)
   // Made on another device, or before this page was read anew: who came can be seen, and its end.
@@ -103,15 +104,21 @@ function Links({ link: opened, onSent, onClose }: { link: string | undefined; on
     setRefused(null)
     asked.current?.abort()
     const link = value.trim()
+    setLooks(link.length >= 16)
     if (link.length < 16) return
     const { signal } = (asked.current = new AbortController())
-    connectApi.look(link, signal).then(({ name }) => { if (!signal.aborted) onSent({ link, name }) }, (e: unknown) => { if (!signal.aborted) setRefused(why(e)) })
+    connectApi.look(link, signal).then(({ name }) => { if (!signal.aborted) onSent({ link, name }) }, (e: unknown) => {
+      if (signal.aborted) return
+      setLooks(false)
+      // What the hub said of the link stays so; what never reached it can be asked again.
+      setRefused({ words: why(e), ...(!(e instanceof ApiError && e.status >= 400 && e.status < 500) && { retry: () => put(value) }) })
+    })
   }
   useEffect(() => { if (opened) put(opened) }, [])
   const scan = async () => {
     const text = await scanQr('connect').catch(() => null), link = text && connectLinkOf(text)
     if (link) put(link)
-    else if (text) setRefused('That QR code is not a link to connect.')
+    else if (text) setRefused({ words: 'That QR code is not a link to connect.' })
     return null
   }
   return (
@@ -122,10 +129,10 @@ function Links({ link: opened, onSent, onClose }: { link: string | undefined; on
       {others.map((l) => <OneOffRow key={l.id} of="person" way={l} until={ends(l.until)} onEnd={() => end(l.id)} />)}
       <label className="field">
         <span className="field-label">Got a link?</span>
-        <PasteField value={text} placeholder="Paste it here" autoComplete="off" onChange={(e) => put(e.target.value)} />
+        <PasteField value={text} asks={looks} placeholder="Paste it here" autoComplete="off" onChange={(e) => put(e.target.value)} />
       </label>
       {canScan() && <PressButton className="button" icon="camera" onPress={scan}>Scan QR Code</PressButton>}
-      <FormError>{refused}</FormError>
+      <FormError retry={refused?.retry}>{refused?.words}</FormError>
     </Dialog>
   )
 }
