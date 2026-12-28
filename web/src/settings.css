@@ -1468,6 +1468,10 @@ button.settings-channel.category {
 .settings-item.opens > .settings-value:not(:has(*)) { display: block; }
 .settings-called { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; vertical-align: top; }
 .settings-called > bdi { min-width: 0; overflow: clip visible; text-overflow: ellipsis; }
+.settings-value > .emoji { width: 24px; height: 24px; }
+.settings-tag-sign { display: grid; place-items: center; width: 26px; height: 26px; }
+.settings-tag-sign > .emoji { width: 24px; height: 24px; }
+.settings-thing-sign > .emoji { width: 40px; height: 40px; }
 .settings-value-colour { width: 24px; height: 24px; border-radius: 50%; }
 /* A bar under the name, and its number at the right, as wide in every row, so that the bars are too. */
 .settings-item-note > .measure-bar { margin: 6px 0 4px; }

@@ -127,7 +127,7 @@ export function CreateChannelDialog({ guildId, category = false, parent: given, 
         </label>
       )}
       {!category && type === '0' && <ChannelAgent agent={agent} guildId={guildId} onChange={(plan) => { setError(null); change({ plan }) }} done={done} />}
-      {!copy && <Item label={`Private ${what}`} note={`Only selected members and roles will be able to view this ${what.toLowerCase()}.`}>
+      {!copy && <Item label={`Private ${what}`} note="Only roles and members you pick see it.">
         <Switch label={`Private ${what}`} checked={secret} onChange={(secret) => change({ secret })} />
       </Item>}
       <FormError>{error}</FormError>

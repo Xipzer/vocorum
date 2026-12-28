@@ -34,7 +34,7 @@ const settingsPage = (p: Page, phone: boolean) => p.locator('.settings-content')
 let all: Promise<{ f: Fold; s: Filled }> | undefined
 afterAll(async () => { await (await all)?.f.stop() })
 // A computer is named with a capital wherever its name stands (src/shown-name.ts). A category that has its name is as he typed it.
-const CATEGORY = '.category-name, .cm-where, .switcher-sub, .settings-channel-group, .settings-facts, .settings-note, .modal-sub'
+const CATEGORY = '.category-name, .cm-where, .switcher-sub, .settings-channel-group, .settings-note, .modal-sub'
 const smallNames = (p: Page) => p.evaluate((category) => {
   const out: string[] = [], texts = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT)
   for (let n = texts.nextNode() as Text | null; n; n = texts.nextNode() as Text | null) {

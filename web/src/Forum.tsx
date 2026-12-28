@@ -1,7 +1,7 @@
 // A forum channel (Discord's type 15): no messages of its own, only posts, each a thread.
 // Shown as Discord does, a list of post cards newest activity first; a card opens its post.
 
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { noChat } from './chat-open.ts'
 import { AuthorAvatar } from './Avatar.tsx'
 import { api, type Channel, type ForumTag, type HubState } from './api.ts'
@@ -22,6 +22,8 @@ import { focusHome } from './live-rows.ts'
 import { newPostsIn } from './api.ts'
 import { useRowsGlide } from './rows-glide.ts'
 import { FormError } from './ErrorNote.tsx'
+import { PressButton } from './PressButton.tsx'
+import { Act, Behind, Group, Item, TextSetting, Thing, useRoomy } from './SettingsKit.tsx'
 import { failureText } from './failure.ts'
 import { Waits } from './WaitRing.tsx'
 import { inSentence, sideBySide } from './direction.ts'
@@ -311,7 +313,8 @@ function saveTags(forumId: string, change: (tags: ForumTag[]) => ForumTag[]) {
 
 // A forum's tags in its settings, as Discord's: up to 20, each with an emoji, a name and
 // whether only moderators (Manage Threads) may apply it. Every change saves at once.
-export function ForumTagsEditor({ forum, disabled, run }: { forum: Channel; disabled: boolean; /** Shows a refusal; true once saved. */ run: (save: () => Promise<unknown>) => Promise<boolean> }) {
+const NEW_TAG = 'new'
+export function ForumTagsEditor({ forum, disabled, run, said }: { forum: Channel; disabled: boolean; /** Shows a refusal; true once saved. */ run: (save: () => Promise<unknown>) => Promise<boolean>; /** That refusal, where a page behind a row would cover it. */ said: ReactNode }) {
   const tags = forum.available_tags ?? []
   const [name, setName] = useState('')
   const [emoji, setEmoji] = useState<{ emoji_id: string | null; emoji_name: string | null }>({ emoji_id: null, emoji_name: null })
@@ -322,13 +325,67 @@ export function ForumTagsEditor({ forum, disabled, run }: { forum: Channel; disa
   const edit = (id: string, change: Partial<ForumTag>) => save((now) => now.map((t) => (t.id === id ? { ...t, ...change } : t)))
   // The new tag's name and emoji stay in the form until the hub has them.
   const add = async () => {
-    if (!name.trim() || disabled || adding) return
+    if (!name.trim() || disabled || adding) return false
     setAdding(true)
     const saved = await save((now) => [...now, { id: '', name: name.trim(), moderated: false, ...emoji }])
     setAdding(false)
-    if (!saved) return
+    if (!saved) return false
     setName('')
     setEmoji({ emoji_id: null, emoji_name: null })
+    return true
+  }
+  const picked = picker && (
+    <EmojiPicker
+      anchor={picker.anchor}
+      guildId={forum.guild_id}
+      onPick={(picked) => {
+        if (picker.tag === null) setEmoji(tagEmoji(picked))
+        else void edit(picker.tag, tagEmoji(picked))
+        setPicker(null)
+      }}
+      onClose={() => setPicker(null)}
+    />
+  )
+  const roomy = useRoomy(), [at, setAt] = useState<string | null>(null), emojiRow = useRef<HTMLElement>(null)
+  if (!roomy) {
+    const art = (t: { emoji_id: string | null; emoji_name: string | null }) => tagArt(t as ForumTag) ?? <Icon name="tag" size={26} />
+    const tag = tags.find((t) => t.id === at), back = () => setAt(null)
+    const pick = (of: { emoji_id: string | null; emoji_name: string | null }, id: string | null) => (
+      <Item own={emojiRow} hears={{ 'aria-haspopup': 'dialog' }} label="Emoji" value={tagArt(of as ForumTag) ?? 'None'} opens={() => !disabled && setPicker({ anchor: emojiRow.current!.getBoundingClientRect(), tag: id })} />
+    )
+    return (
+      <>
+        {tags.map((t) => <Item key={t.id} lead={<span className="settings-tag-sign">{art(t)}</span>} label={t.name} value={t.moderated ? 'Moderators only' : undefined} opens={() => setAt(t.id)} />)}
+        {tags.length < MAX_FORUM_TAGS && !disabled && <Act icon="plus" opens onPress={() => setAt(NEW_TAG)}>Add a tag</Act>}
+        {tag && (
+          <Behind title="Tag" onBack={back}>
+            <Thing picture={<span className="settings-thing-sign">{tagArt(tag) ?? <Icon name="tag" size={34} />}</span>} name={tag.name} />
+            <Group>
+              <TextSetting target={`tag:${tag.id}`} label="Tag Name" value={tag.name} max={20} disabled={disabled} onSave={(v) => saveTags(forum.id, (now) => now.map((t) => (t.id === tag.id ? { ...t, name: v } : t)))} />
+              {pick(tag, tag.id)}
+              <Item label="Moderators only"><Switch label={`Only moderators apply ${inSentence(tag.name)}`} checked={tag.moderated} disabled={disabled} onChange={(on) => edit(tag.id, { moderated: on })} /></Item>
+            </Group>
+            {said}
+            {!disabled && <Group><Act last icon="trash" onPress={() => save((now) => now.filter((x) => x.id !== tag.id))}>Remove</Act></Group>}
+          </Behind>
+        )}
+        {at === NEW_TAG && (
+          <Behind title="Add a tag" onBack={back}>
+            <Group>
+              <form className="settings-field" onSubmit={(e) => { e.preventDefault(); void add().then((added) => added && back()) }}>
+                <label className="settings-label" htmlFor="new-tag">Tag Name</label>
+                <input id="new-tag" dir="auto" className="settings-input" maxLength={20} readOnly={adding} value={name} onChange={(e) => setName(e.target.value)} />
+              </form>
+              {pick(emoji, null)}
+            </Group>
+            {said}
+            <div className="settings-actions end"><PressButton className="button success" disabled={!name.trim()} onPress={() => add().then((added) => { if (added) back(); return added })}>Add</PressButton></div>
+          </Behind>
+        )}
+        {!tag && at !== NEW_TAG && said}
+        {picked}
+      </>
+    )
   }
   const emojiButton = (value: { emoji_id: string | null; emoji_name: string | null }, tag: string | null, label: string) => (
     <button type="button" className="icon-button forum-tag-emoji" aria-label={label} disabled={disabled || (tag === null && adding)} onClick={(e) => setPicker({ anchor: e.currentTarget.getBoundingClientRect(), tag })}>
@@ -378,18 +435,7 @@ export function ForumTagsEditor({ forum, disabled, run }: { forum: Channel; disa
           </button>
         </form>
       )}
-      {picker && (
-        <EmojiPicker
-          anchor={picker.anchor}
-          guildId={forum.guild_id}
-          onPick={(picked) => {
-            if (picker.tag === null) setEmoji(tagEmoji(picked))
-            else void edit(picker.tag, tagEmoji(picked))
-            setPicker(null)
-          }}
-          onClose={() => setPicker(null)}
-        />
-      )}
+      {picked}
     </div>
   )
 }

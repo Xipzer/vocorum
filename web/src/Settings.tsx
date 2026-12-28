@@ -2599,7 +2599,7 @@ function ChannelOverview({ state, channel }: { state: HubState; channel: Channel
   }
   const categories = state.channels.filter((c) => c.type === 4 && (c.guild_id ?? state.guild.id) === guild).sort(byChannelOrder)
   const ws = workspace(state, channel)
-  const works = useWorksIn(channel), life = lifeOf(useLifecycle(channel.id), session)
+  const works = useWorksIn(channel), machine = works?.machine ?? ws.machine, life = lifeOf(useLifecycle(channel.id), session)
   const editable = !checking && mayEdit(channel)
   const tagsFeedback = useFeedback({ target: `tags:${target}` })
   const parent = thread ? state.channels.find((c) => c.id === channel.parent_id) : undefined
@@ -2607,7 +2607,7 @@ function ChannelOverview({ state, channel }: { state: HubState; channel: Channel
   const facts = thread
     ? [
         ['Project', session?.project],
-        ['Machine', session?.machine],
+        ['Machine', session?.machine && machineName(session.machine)],
         ['State', shownState(session) === 'unheard' ? unheardWords(session!) : session?.state],
         ['Lifecycle', life ? `${LIFECYCLE_TEXT[life]}: ${LIFECYCLE_NOTE[life].toLowerCase()}` : undefined],
       ]
@@ -2615,7 +2615,7 @@ function ChannelOverview({ state, channel }: { state: HubState; channel: Channel
       ? []
       : [
           ['Project folder', works?.directory ?? ws.folder],
-          ['Machine', works ? machineName(works.machine) : ws.machine],
+          ['Machine', machine && machineName(machine)],
           ['Model', ws.model],
           ['Agent', ws.agent],
           ['Sessions', String(state.threads.filter((t) => t.parent_id === channel.id).length)],
@@ -2625,7 +2625,7 @@ function ChannelOverview({ state, channel }: { state: HubState; channel: Channel
   // before this one, oldest first.
   const named = Boolean(state.features?.includes('thread-names'))
   const was = thread ? wasTitle(channel) : null
-  const earlier = thread ? (channel.title_history ?? []).slice(0, -1) : []
+  const earlier = thread ? (channel.title_history ?? []).slice(0, -1) : [], roomy = useRoomy(), tagsSaid = <Feedback text={tagsFeedback.text} />
   return (
     <Page title="Overview">
       <Group note={editable ? undefined : `You need ${thread ? 'Manage Threads' : 'Manage Channels'} to change these.`}>
@@ -2677,20 +2677,20 @@ function ChannelOverview({ state, channel }: { state: HubState; channel: Channel
       </Group>
       {FORUM_TYPES.has(channel.type) && (
         <Group title="Tags" note={can(P.MANAGE_CHANNELS, channel) ? `Up to ${MAX_FORUM_TAGS}. A Moderators only tag needs Manage Threads.` : 'You need Manage Channels to change the tags.'}>
-          <ForumTagsEditor forum={channel} disabled={!can(P.MANAGE_CHANNELS, channel)} run={(save) => tagsFeedback.run(save)} />
-          <Feedback text={tagsFeedback.text} />
+          <ForumTagsEditor forum={channel} disabled={!can(P.MANAGE_CHANNELS, channel)} run={(save) => tagsFeedback.run(save)} said={tagsSaid} />
+          {roomy && tagsSaid}
         </Group>
       )}
       {shown.length > 0 && (
         <Group title="Workspace" note={thread ? 'The agent session in this thread, from Kimaki.' : works ? undefined : 'Read from the topic and the category.'}>
-          <dl className="settings-facts">
+          {roomy ? <dl className="settings-facts">
             {shown.map(([k, v]) => (
               <div key={k}>
                 <dt>{k}</dt>
                 <dd>{v}</dd>
               </div>
             ))}
-          </dl>
+          </dl> : shown.map(([k, v]) => <Item key={k} line label={k} value={v} />)}
         </Group>
       )}
       <ChannelDiscordCopy state={state} channel={channel} />

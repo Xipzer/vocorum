@@ -151,7 +151,7 @@ export const settings = async (at: Walk) => {
   else { await at.press(at.p.locator('.user-panel-me')); await at.press(at.p.locator('.profile-dock button').first()) }
 }
 /** A row with a page behind it, where the page it stands on is too narrow for all it can do (SettingsKit.tsx, Behind). */
-const OPENS = '.settings-item.opens:has(> .settings-item-text ~ svg)'
+const OPENS = '.settings-item.opens:not([aria-haspopup]):has(> .settings-item-text ~ svg)'
 /** The pages behind the rows of the one he is on, and behind theirs. Of a card with many, the first four. */
 const behindRows = async (at: Walk, where: string, page: Locator, depth = 0): Promise<void> => {
   const { p, press, look } = at, cards = page.locator('.settings-group')
