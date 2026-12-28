@@ -12,9 +12,11 @@
 // nothing changes (Apple's 120 Hz screens move such motion in the system's compositor).
 //
 // While the app's window is not the one in use (another window has the focus, the app is hidden, the
-// screen is locked: screen-lock.ts) the root carries data-still, which holds endless motion
+// screen is locked: screen-lock.ts) each element with endless motion carries data-idles, which holds it
 // (styles/52-accessibility.css, --ambient): a still page draws nothing. It moves again the moment the
-// window is used, from where it held.
+// window is used, from where it held. The root says so too (data-still), but nothing inherited hangs on that: every
+// element of the page was styled anew for it as he left and as he came back, and an iPhone's app stands still until the
+// page has drawn its first picture.
 //
 // Nor does it run where it is out of view: the outlines above nearly every chat, which stand for the page before the
 // one that is loaded, a busy thread further down the list. Its element carries data-unseen meanwhile. Under a phone's
@@ -45,7 +47,7 @@ const MOVES = ['transform', 'translate', 'rotate', 'scale', 'offsetDistance']
 const endless = (a: Animation) => (a.effect?.getComputedTiming().iterations ?? 1) === Infinity
 const targetOf = (a: Animation) => (a.effect as KeyframeEffect | null)?.target
 /** Paused by the stylesheet (--ambient). */
-const paused = (a: Animation) => 'still' in document.documentElement.dataset || Boolean(targetOf(a)?.matches('[data-unseen], [data-rests]'))
+const paused = (a: Animation) => Boolean(targetOf(a)?.matches('[data-unseen], [data-rests], [data-idles]'))
 // The display is faster than FAST_HZ.
 let fast = false
 // Each that goes in steps, by this.
@@ -211,6 +213,7 @@ export function installStill(root: HTMLElement = document.documentElement) {
       begun.clear()
       watch([...all])
       lengthen([...all])
+      if (still()) idle(all)
       pace(all)
       inStep([...all])
     })
@@ -236,14 +239,20 @@ export function installStill(root: HTMLElement = document.documentElement) {
     measuring = requestAnimationFrame(frame)
   }
 
+  const idle = (animations: Iterable<Animation>) => { for (const a of animations) if (endless(a)) targetOf(a)?.setAttribute('data-idles', '') }
+  const uses = () => {
+    delete root.dataset['still']
+    for (const el of document.querySelectorAll('[data-idles]')) el.removeAttribute('data-idles')
+  }
   const update = () => {
+    const all = document.getAnimations()
     if (document.visibilityState !== 'visible' || !document.hasFocus()) {
       root.dataset['still'] = ''
-      pace(document.getAnimations())
+      idle(all)
+      pace(all)
       return
     }
-    delete root.dataset['still']
-    const all = document.getAnimations()
+    uses()
     pace(all)
     if (fast) for (const a of all) if (stepped.has(a)) together(a)
     inStep(all)
@@ -264,7 +273,7 @@ export function installStill(root: HTMLElement = document.documentElement) {
     window.removeEventListener('focus', update)
     window.removeEventListener('blur', update)
     document.removeEventListener('visibilitychange', update)
-    delete root.dataset['still']
+    uses()
     fast = false
     pace(document.getAnimations())
   }

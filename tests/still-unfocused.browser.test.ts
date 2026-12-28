@@ -115,6 +115,10 @@ test.skipIf(!behaviour)('endless motion holds still while the window is not in u
   await p.evaluate(() => { Object.defineProperty(document, 'hasFocus', { configurable: true, value: () => false }); window.dispatchEvent(new Event('blur')) })
   await expect.poll(() => p.evaluate(() => document.documentElement.hasAttribute('data-still'))).toBe(true)
   expect(await states(p)).toEqual(['paused'])
+  // What begins meanwhile is held too.
+  await p.evaluate(() => { const last = [...document.querySelectorAll('.working-dots')].at(-1)!; last.after(last.cloneNode(true)) })
+  await p.waitForTimeout(100)
+  expect(await states(p)).toEqual(['paused'])
   // The frame that shows them held is the last one, but for the working time beside them: one frame a second.
   await p.waitForTimeout(200)
   expect(await frames(p)).toBeLessThanOrEqual(1)
