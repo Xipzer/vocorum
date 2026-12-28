@@ -16,13 +16,14 @@ const alive = (pid: number) => { try { process.kill(pid, 0); return true } catch
 const other = (...args: string[]) => { const p = spawn(process.execPath, args, { stdio: 'ignore', env: { ...process.env, VOCORUM_DIR: path.join(dir, 'other') } }); others.push(p); return p.pid! }
 
 // One that sets something up: it says so in the hub's folder all the time, and a program it started gets something.
-const cli = path.join(dir, 'vocorum.js'), KEEPS = "setInterval(() => {}, 1000)"
+// Each ends by itself after two minutes: what they start is nobody's once they are ended, and a broken off run ends nothing.
+const cli = path.join(dir, 'vocorum.js'), KEEPS = "setTimeout(() => {}, 120_000)"
 fs.writeFileSync(cli, `
 const fs = require('fs'), path = require('path'), root = process.env.VOCORUM_DIR, name = process.argv[2]
 if (name === 'stubborn') process.on('SIGTERM', () => {})
 const gets = require('child_process').spawn(process.execPath, ['-e', ${JSON.stringify(KEEPS)}], { stdio: 'ignore' })
 const say = () => { fs.mkdirSync(root, { recursive: true }); fs.writeFileSync(path.join(root, name + '.said'), String(gets.pid)) }
-say(); setInterval(say, 20)`)
+say(); setInterval(say, 20); setTimeout(() => process.exit(), 120_000)`)
 const folder = (name: string) => { const paths = hubPaths(path.join(dir, name)); fs.mkdirSync(paths.root, { recursive: true }); return paths }
 
 test('all that was begun for a folder has ended before it is moved, with what it started, and nothing else is touched', async () => {
