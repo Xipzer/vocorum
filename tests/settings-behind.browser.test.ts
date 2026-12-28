@@ -24,6 +24,21 @@ const open = async (section: string, size: 'phone' | { width: number; height: nu
   return { p, content: p.locator(`${page} .settings-content`), over: p.locator(behind) }
 }
 
+test.skipIf(!behaviour)('Back from a section is one step, to the list, also where a page before this one has left its entries', async () => {
+  // As a reload or an update leaves them. React numbers what is open from the start again: each of its numbers was taken before.
+  const { p } = await open('Notifications', 'phone', (p) => p.addInitScript(() => {
+    if (history.state === null) history.replaceState({ layers: Array.from({ length: 999 }, (_, n) => `_r_${n.toString(32)}_`) }, '')
+  }))
+  try {
+    await p.goBack()
+    await p.locator(page).waitFor({ state: 'detached' })
+    await p.locator('.settings-phone-list').waitFor()
+    await p.goBack()
+    await p.locator('.settings-layer').waitFor({ state: 'detached' })
+    await p.locator('.app').waitFor()
+  } finally { await p.context().close() }
+}, 60_000)
+
 test.skipIf(!behaviour)('a secret has one line in the list; its page has the rest, and goes with it', async () => {
   const secret = (name: string, more: object = {}) => ({ name, machines: [], created_at: 0, updated_at: 0, last_used: null, ...more })
   let secrets = [secret('LIGHTHOUSE_API_KEY'), secret('WEATHER_TOKEN')]

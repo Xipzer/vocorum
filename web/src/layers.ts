@@ -619,6 +619,9 @@ export function useModal(root: RefObject<HTMLElement | null>, escape: () => void
 // takes its entry back with it; an entry left behind (the page changed under an open menu) is
 // stepped over in the direction of travel.
 const backOpen = new Set<string>()
+// Entries outlive the page that made them (a reload, an update), and on the next one React counts its ids from the start again: a
+// layer there took an older one's entry for its own and got none, and Back closed the one under it as well. An id says which page's it is.
+const PAGE = Math.random().toString(36).slice(2)
 const entryLayers = (): string[] => (Array.isArray(history.state?.layers) ? history.state.layers : [])
 // A link that opens a layer (#/inbox) makes a history entry of its own (see linkEntry).
 const LINK = 'link'
@@ -843,7 +846,7 @@ export type BackEntry = { /** This layer's entry is the one on top (nothing open
 /** While `open`, the layer has its history entry and `onBack` runs when Back leaves it. */
 export function useBackEntry(open: boolean, onBack: () => void, /** What it is (see vacated): drawn again, its entry is still its own. */ place?: string): BackEntry {
   const made = useId()
-  const id = place ? `place:${place}` : made
+  const id = place ? `place:${place}` : `${PAGE}${made}`
   const run = useRef(onBack)
   run.current = onBack
   // Its entry already on its way back (back()): what closes it next must not take another step. A
