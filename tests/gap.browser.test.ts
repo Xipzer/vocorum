@@ -630,6 +630,8 @@ test.skipIf(!ready)('a failed catch-up is not tried again once its chat is close
       return route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ message: 'The hub is busy' }) })
     })
     const failed = page.waitForResponse(r => newestPage(th.id)(new URL(r.url())) && r.status() === 500)
+    // Unread, it is the next one to be read ahead (next-chats.ts), which is no second try: on a line that saves data nothing is.
+    await page.evaluate(() => Object.defineProperty(navigator, 'connection', { configurable: true, value: { saveData: true } }))
     await d.reconnect()
     await failed
     await page.evaluate(id => { location.hash = `#/c/${id}` }, other.th.id)
