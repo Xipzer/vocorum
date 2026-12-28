@@ -9,6 +9,7 @@ import type { SessionSummary } from '../src/sessions.ts'
 import { ratioOf } from './contrast-kit.ts'
 import { behaviour, engine, ready, startFold, type Fold } from './fold-kit.ts'
 import { waitFor } from './helpers.ts'
+import { levels } from './level-kit.ts'
 
 let f: Fold
 const ids: string[] = [], threads: Array<{ send: (text: string) => Promise<unknown> }> = []
@@ -162,6 +163,8 @@ test.skipIf(!behaviour || engine !== 'chromium')('every colour can be read in ev
     await p.waitForTimeout(1200)
     const cards = await weakest(p)
     expect(kinds(cards)).toEqual(expect.arrayContaining(['the edge of a card', 'words in result']))
+    // No hue of a measure is among them, and none of it is a bar of anything.
+    expect(await levels(p)).toEqual([])
     expect(tooWeak(cards)).toEqual([])
   } finally { await p.context().close() }
 }, 180_000)

@@ -6,11 +6,13 @@
 // two have, each costing every surface until it was found (see the last test).
 
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import ts from 'typescript-ast'
 import { preprocessCSS, resolveConfig, type CSSOptions } from 'vite'
 import { expect, test } from 'vitest'
 import { ambers } from './ambers-kit.ts'
+import { levelsIn, looseHues, writtenLevels } from './level-source-kit.ts'
 import { writtenIn, writtenStops } from './stop-source-kit.ts'
 
 const dir = path.resolve(import.meta.dirname, '../web/src')
@@ -353,6 +355,28 @@ test('a red button is one of two, soft-danger to offer and danger to confirm, dr
   const scoped = listed.flatMap((f) => [...read(f).replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{};]+)\{([^{}]*)\}/g)]
     .filter(([, rule, body]) => /[\w\]):]\s+\.button\.(?:soft-)?danger/.test(rule!) && /(?:^|[\s;])(?:background|color):/.test(body!)).map(([, rule]) => `${f}: ${rule!.trim()}`))
   expect(scoped).toEqual([])
+})
+
+// Three pages drew the same bar in three greys, for a bar need not say what it is of. What a walk reaches is read there (level-kit.ts).
+test('what is drawn by a number says what it measures, or has a reason not to', () => {
+  expect(writtenLevels(`const at = (x: number) => ({ left: \`\${x}%\` }), arc = <circle strokeDasharray={\`\${x} 100\`} />, loose = <circle strokeDasharray={\`\${x} 100\`} />
+    const All = () => <><div className="disk"><i style={{ width: \`\${x}%\` }} /></div>
+    <div data-measure="disk"><i style={{ width: \`\${x}%\` }} /><svg>{arc}</svg></div><span className={\`job-track \${on}\`}><i style={{ width: \`\${x}%\` }} /></span><i style={{ width: '40%', left: x }} />
+    <i className="mark" style={at(x)} />
+    <span role="meter" /></>`, 'x.tsx').map((one) => one.split(' ', 1)[0])).toEqual(['x.tsx:1', 'x.tsx:2', 'x.tsx:4', 'x.tsx:5'])
+  expect(levelsIn(dir)).toEqual([])
+})
+
+// A page of bars had a run of colour in each, a glow behind the dial and a tile in the hue under every sign: nothing on it stood out.
+test("a measure's hue is in the drawing alone, and flat", () => {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'hues-'))
+  fs.writeFileSync(path.join(folder, 'x.css'), `[data-measure='cpu'] { --hue: var(--measure-cpu); } .page { max-width: var(--measure-wide); } /* color: var(--hue) */
+    .bar { background: color-mix(in srgb, var(--breath, var(--hue)) 17%, transparent); } .bar > i { background: var(--hue); } .line { stroke: var(--hue); }
+    .run { background: linear-gradient(90deg, #000, var(--hue)); } .tile { background: color-mix(in srgb, var(--hue) 14%, transparent); }
+    .glow { box-shadow: 0 0 24px var(--hue); } .word { color: var(--measure-cpu); }`)
+  expect(looseHues(folder)).toEqual(['x.css: background: linear-gradient(90deg, #000, var(--hue))', 'x.css: background: color-mix(in srgb, var(--hue) 14%, transparent)', 'x.css: box-shadow: 0 0 24px var(--hue)', 'x.css: color: var(--measure-cpu)'])
+  fs.rmSync(folder, { recursive: true })
+  expect(looseHues(dir)).toEqual([])
 })
 
 // Twenty buttons that stop something had six looks. What a walk reaches is read there (stop-kit.ts).
