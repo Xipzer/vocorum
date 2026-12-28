@@ -66,6 +66,7 @@ preference is ignored.
 | `--vk-line`, `--vk-line-strong`, `--vk-line-card`, `--vk-line-raised` | Rules and borders |
 | `--vk-accent`, `--vk-accent-rgb`, `--vk-accent-ink`, `--vk-accent-text` | Brand fill, as `r g b`, text on it, accent as text |
 | `--vk-ok`, `--vk-warn`, `--vk-danger`, `--vk-danger-text`, `--vk-link`, `--vk-pink`, `--vk-cyan` | Signals |
+| `--vk-waiting` (v3) | What waits for an answer: the app's amber for it |
 | `--vk-graph` (v3) | What is counted or timed, drawn: the app's pink |
 | `--vk-series-1`, `--vk-series-2`, `--vk-series-3` | Chart series: in v3 that pink first, then the accent |
 | `--vk-fill-hover`, `--vk-fill-selected`, `--vk-fill-press` | State overlays |

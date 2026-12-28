@@ -50,6 +50,9 @@ function contrast(a: string, b: string): number | null {
 const dark = declarations('theme-discord-dark.css', 'dark').map(([name]) => name)
 
 const read = (file: string) => fs.readFileSync(path.join(dir, file), 'utf8')
+/** What a token is in the app, and on an agent's page: in our own look, then in each theme. */
+const inApp = (token: string) => [undefined, ...THEMES].map((t) => new Map(declarations(t?.file ?? 'styles/01-tokens-base.css', t?.id)).get(token))
+const onPages = (token: string) => [undefined, ...THEMES].map((t) => new Map(declarations('../workspace-kit/v3/kit.css', t?.id)).get(token))
 /** What there is to measure, by its name in code. */
 const MEASURES = [.../type Measure = (.+)/.exec(read('Measure.tsx'))![1]!.matchAll(/'([a-z]+)'/g)].map((m) => m[1]!)
 
@@ -62,8 +65,11 @@ test('what fills up towards something bad is named in the sheet, all else that i
   // The pink is written where each theme has its colours, and an agent's page has the same.
   const written = (fs.readdirSync(dir, { recursive: true }) as string[]).filter((f) => /\.(?:css|tsx?)$/.test(f)).map((f) => f.split(path.sep).join('/')).sort().flatMap((f) => [...read(f).matchAll(/.*(?:hotpink|#ff69b4|#d92a8e).*/gi)].map((m) => `${f}: ${m[0].trim()}`))
   expect(written).toEqual(['styles/01-tokens-base.css', ...THEMES.map((t) => t.file).sort()].map((f) => `${f}: --graph: ${new Map(declarations(f, THEMES.find((t) => t.file === f)?.id)).get('--graph')};`))
-  const kit = '../workspace-kit/v3/kit.css'
-  expect([undefined, ...THEMES].map((t) => new Map(declarations(kit, t?.id)).get('--vk-graph'))).toEqual([undefined, ...THEMES].map((t) => new Map(declarations(t?.file ?? 'styles/01-tokens-base.css', t?.id)).get('--graph')))
+  expect(onPages('--vk-graph')).toEqual(inApp('--graph'))
+})
+
+test('what waits has the same amber on an agent\'s page as in the app', () => {
+  expect(onPages('--vk-waiting').map((v) => v?.replace('--vk-', '--'))).toEqual(inApp('--needs-bar'))
 })
 
 test('Vocorum supplies the shared quote, control and label colours', () => {
