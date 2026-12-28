@@ -2545,7 +2545,7 @@ test.skipIf(!after)('join: a send with no way of its own may be joined, one with
     expect((await send('zz-join apart too')).body).not.toHaveProperty('join')
     const choice = await advanced()
     expect(await choice.getAttribute('aria-checked')).toBe('false')
-    await page.getByText('Read together after the agent’s current step', { exact: false }).waitFor()
+    await page.getByText('Read together after the current step.').waitFor()
     await still(page, 'join-setting-desktop')
     await choice.click()
     expect(await choice.getAttribute('aria-checked')).toBe('true')
