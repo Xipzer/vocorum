@@ -728,9 +728,10 @@ export class Following {
 
   // He is meant to be where this can be seen: from here on that is his place, or the end if it is there.
   bring(el: HTMLElement, target: Element, glides = false) {
-    const box = target.getBoundingClientRect(), view = el.getBoundingClientRect(), low = this.lowered + (this.toEnd ? Math.max(0, fromEnd(el)) : 0)
+    const box = target.getBoundingClientRect(), view = el.getBoundingClientRect(), low = this.lowered + (this.toEnd && (glides || this.state !== 'end') ? Math.max(0, fromEnd(el)) : 0)
     const over = box.top - low - view.top - (this.lift?.px ?? 0), under = view.bottom - box.bottom + low
-    // What came at the end glides in, or the list glides there: that brings it along.
+    // What came at the end glides in, or the list glides there: that brings it along. What is to be seen at once (a card that
+    // grew under a press, with its field) waits for no glide that has not begun: the list may stay where it is.
     if (low && over >= 0 && under >= 0) return
     this.takeRoom(true)
     if (glides && !reducedMotion()) {
