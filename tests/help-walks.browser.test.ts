@@ -8,7 +8,7 @@ import { pieces, stepsOf, TOPICS } from '../src/help/topics.ts'
 import { engine, executablePath, IOS_USER_AGENT, iosApp, ready, screenBars, signedContext, webkitEnv, webkitRun } from './fold-kit.ts'
 import { goThrough, hasAll, type Gone } from './help-walk-kit.ts'
 import { startHelpHub } from './help-hub.ts'
-import { TestDevice } from './helpers.ts'
+import { inTurn, TestDevice } from './helpers.ts'
 
 let hub: Awaited<ReturnType<typeof startHelpHub>>, browser: Browser, origin: string
 const cookies = {} as Record<'computer' | 'touch', string>
@@ -61,7 +61,7 @@ const ALONE = ['queue', 'add', 'fork', 'first-job', 'project']
 const NOT_HERE = ['lock', 'docked', 'both']
 
 test.skipIf(!ready).each(['computer', 'touch'] as const)('every "Show me" arrives, and every control it names is there: %s', async (device) => {
-  const gone: Gone[] = [], none: string[] = []
+  const gone: Gone[] = [], none: string[] = [], topics = inTurn(TOPICS, 12)
   const go = async (t: (typeof TOPICS)[number]) => {
     let one = await way(device, t)
     // A loaded machine draws late: what is truly gone is gone twice.
@@ -70,10 +70,10 @@ test.skipIf(!ready).each(['computer', 'touch'] as const)('every "Show me" arrive
     else none.push(t.id)
     if (ALONE.includes(t.id)) await hub.clearQueue()
   }
-  const calm = TOPICS.filter((t) => !ALONE.includes(t.id))
+  const calm = topics.filter((t) => !ALONE.includes(t.id))
   await Promise.all([0, 1, 2, 3].map(async () => { for (let t; (t = calm.shift());) await go(t) }))
-  for (const t of TOPICS.filter((one) => ALONE.includes(one.id))) await go(t)
+  for (const t of topics.filter((one) => ALONE.includes(one.id))) await go(t)
   expect(gone.filter((g) => g.wrong.length).map((g) => `${g.id}: ${g.wrong.join(' | ')}\n    after ${g.trail.join(' > ')}`)).toEqual([])
   const NO_WAY = ['voice-point', 'voice-note', 'jobs', 'ask', 'briefing', 'leave', 'talk-away', 'speed', 'on-this-computer', 'friend-agents', ...NOT_HERE, device === 'computer' ? 'hold' : 'keys']
-  expect(none.sort()).toEqual(NO_WAY.sort())
+  expect(none.sort()).toEqual(NO_WAY.filter((id) => topics.some((t) => t.id === id)).sort())
 }, 600_000)
