@@ -8,7 +8,7 @@
 
 import type { Locator, Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
-import { behaviour, startFold, type Fold } from './fold-kit.ts'
+import { backToList, behaviour, startFold, type Fold } from './fold-kit.ts'
 import { pairedDevice, waitFor } from './helpers.ts'
 import { holdRow } from './hold-kit.ts'
 import { searchServer } from './whole-server-search.ts'
@@ -85,7 +85,7 @@ for (const [name, size] of [['a phone', { width: 390, height: 844 }], ['an iPad'
       const p = await f.page(size, { theme: 'dark' }, { touch: true, ios: true })
       if (agents) await p.route('**/client/overview*', (r) => r.fulfill({ json: { machines: [{ name: 'Studio', online: true, running: 1, waiting: 1, failed: 1 }], sessions } }))
       await f.go(p, hash)
-      if (phone && drawer) await p.getByRole('button', { name: 'Channels' }).first().tap()
+      if (phone && drawer) await backToList(p)
       return p
     }
     // Agents: Waiting, Failed and what Today has from before today have Dismiss; a Running row has none; a scheduled message has Cancel Message.

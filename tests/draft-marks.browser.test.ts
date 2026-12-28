@@ -2,7 +2,7 @@
 // either in the list. Switching chats and clearing one draft leave the rest.
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
-import { ready, shots, stage, startFold, type Fold } from './fold-kit.ts'
+import { backToList, ready, shots, stage, startFold, type Fold } from './fold-kit.ts'
 import { pairedDevice } from './helpers.ts'
 
 let f: Fold, dm: string
@@ -182,7 +182,7 @@ for (const [name, size, flags] of [
     const box = p.locator('.composer textarea').first()
     const showList = async () => {
       if (size !== 'phone') return
-      await p.getByRole('button', { name: 'Channels', exact: true }).first().tap()
+      await backToList(p)
       await p.locator('.sidebar.open').waitFor()
     }
     try {
