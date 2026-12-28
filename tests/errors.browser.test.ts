@@ -115,7 +115,7 @@ test.skipIf(!behaviour)('the hub out of reach: one small pill on one line, and i
     await note.waitFor({ timeout: 15_000 })
     // Discord's pill.
     expect(await note.evaluate((el: HTMLElement) => [el.offsetHeight, parseFloat(getComputedStyle(el).borderRadius), el.offsetWidth < 300, el.hasAttribute('data-edge')])).toEqual([32, 16, true, false])
-    expect(await note.locator('.offline-words').innerText()).toBe('Couldn’t connect to the hub.')
+    expect(await note.locator('.offline-words').innerText()).toBe('Couldn’t connect to the hub')
     // Retry tries now, not when the doubling wait is due: refused from 0 to 9 s, the socket's next try of
     // its own is about 15 s in (0.5, 1, 2, 4 and 8 s apart).
     await p.waitForTimeout(Math.max(0, 9_000 - (Date.now() - cut)))

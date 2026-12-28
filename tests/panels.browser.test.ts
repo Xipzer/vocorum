@@ -1213,7 +1213,7 @@ test.skipIf(!ready)('error states read as words: a refused send, a failed upload
   await q.route('**/client/auth/status', (r) => (r.request().method() === 'HEAD' ? r.abort() : r.fallback()))
   await visit(q, `${origin}/#/c/${demo.kimaki.id}`)
   await q.locator('.message').last().waitFor()
-  await q.locator('.offline-notice', { hasText: 'Couldn’t connect to the hub.' }).waitFor({ timeout: 8000 })
+  await q.locator('.offline-notice', { hasText: 'Couldn’t connect to the hub' }).waitFor({ timeout: 8000 })
   await off.close()
 }, 60_000)
 

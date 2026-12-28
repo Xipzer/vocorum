@@ -92,8 +92,8 @@ html.chat-ghost .error-pill { animation: none; }
 @keyframes offline-in { 0% { translate: 0 var(--said-from); opacity: 0; } 16% { opacity: 1; } }
 /* As wide as its words: from the middle of the screen it would otherwise get half of a phone's width. */
 :is(.offline-pill, .error-pill) { width: max-content; max-width: calc(100vw - 24px); }
-:is(.offline-face, .error-pill) { height: auto; min-height: 32px; padding: 4px 14px 4px 12px; }
-.error-pill > svg { flex: none; }
+:is(.offline-face, .error-pill) { height: auto; min-height: 32px; padding: 4px 14px; }
+.error-pill > svg { flex: none; margin-left: -2px; }
 .offline-words { min-width: 0; }
 .offline-age { white-space: nowrap; }
 /* What can be done, small and inside the pill: a word among its words, or Retry, round. A finger still has 44px of it. */

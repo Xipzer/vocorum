@@ -127,7 +127,7 @@ for (const mode of MODES) {
   test.skipIf(!behaviour || Boolean(stage))(`a close the hub did not announce is the alarm after 3 s, as before (${mode.name})`, async () => {
     const { p, away, back } = await open(mode)
     await away()
-    await expect.poll(() => pillText(p), { timeout: 5000 }).toBe('Couldn’t connect to the hub.')
+    await expect.poll(() => pillText(p), { timeout: 5000 }).toBe('Couldn’t connect to the hub')
     expect((await pills(p))[0]!.alarm).toBe(true)
     await back()
     await expect.poll(() => pillText(p), { timeout: 20_000 }).toBe('')
@@ -163,7 +163,7 @@ test.skipIf(!behaviour || Boolean(stage))('a restart that is not back after a mi
   await expect.poll(() => pillText(p), { timeout: 8000 }).toBe('Restarting the hub')
   // Skip the quiet stretch, keeping the real close, expiry and recovery callbacks.
   await p.clock.fastForward(48_000)
-  await expect.poll(() => pillText(p), { timeout: 5000 }).toBe('Couldn’t connect to the hub.')
+  await expect.poll(() => pillText(p), { timeout: 5000 }).toBe('Couldn’t connect to the hub')
   const seen = await pills(p)
   expect(seen.map((s) => s.alarm)).toEqual([false, true])
   expect(seen[1]!.at - started).toBeGreaterThanOrEqual(60_000)

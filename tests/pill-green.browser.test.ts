@@ -325,7 +325,7 @@ test.skipIf(!behaviour)('the line goes again in the middle of it: red again from
       expect(late.length < 2 || late.at(-2)! - (all[away + 1]!.t - gone) <= 300, `${name}: green while he is away, ${late.join(', ')} ms`).toBe(true)
       const end = all.at(-1)!
       expect([end.says, Math.round(end.ends[0]), Math.round(end.y), end.o, Math.round(end.open[0])], `${name}: at rest`).toEqual(['failed', Math.round(at.width / 2), Math.round(at.y), 1, 0])
-      expect((await p.locator('.offline-notice').ariaSnapshot()).replace(/\s+/g, ' ')).toContain('Couldn’t connect to the hub.')
+      expect((await p.locator('.offline-notice').ariaSnapshot()).replace(/\s+/g, ' ')).toContain('Couldn’t connect to the hub')
     }
     await hub.back()
     await none(p)

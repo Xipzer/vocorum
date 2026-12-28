@@ -319,7 +319,7 @@ test.skipIf(!ready)("settings: with the hub out of reach its pill waits at the f
     await q.route('**/client/auth/status', (r) => (r.request().method() === 'HEAD' ? r.abort() : r.fallback()))
     await visit(q, `${origin}/#/c/${demo.kimaki.id}`)
     await q.locator('.message').last().waitFor()
-    const pill = q.locator('.offline-notice', { hasText: 'Couldn’t connect to the hub.' })
+    const pill = q.locator('.offline-notice', { hasText: 'Couldn’t connect to the hub' })
     await pill.waitFor({ timeout: 8000 })
     // In the chat it sits 8px under the 49px header, once it has come in.
     await expect.poll(async () => Math.round((await pill.boundingBox())!.y)).toBe(57)

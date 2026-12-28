@@ -3027,25 +3027,28 @@ function OfflineNotice({ chat, listed, phone }: { /** Its place in what he is in
   // It answers again (line-back.ts): that is the line, before its events are there. What was kept is under its words until the
   // hub's own is here, after "Connected" where they were red, but they say no more that there is no connection.
   const near = useLineAnswers() || online, hoped = useLineHoped()
-  const why = useWhyAway(), computer = useStore(hubComputer)
-  // A computer that sleeps, or a device with no way to it, is no fault: said once, with nothing to press.
-  const rests = why === 'asleep' || why === 'no-tailnet' || why === 'offline'
-  const calm = Boolean(restarting || connecting || near || hoped || rests)
-  const { says, gone, again, back, end, setDrawn } = useConnectionSays({ away, calm, unsure: why === 'unsure', online: near, elsewhere: told })
+  const reason = useWhyAway(), computer = useStore(hubComputer), why = restarting || near || hoped ? null : reason
+  // A computer that sleeps is no fault. A device that has no way to it is cut off: red. Either is said once, with nothing to
+  // press: it goes on by itself.
+  const asleep = why === 'asleep', cut = why === 'no-tailnet' || why === 'offline'
+  const calm = !cut && Boolean(restarting || connecting || near || hoped || asleep)
+  const { says, gone, again, back, end, setDrawn } = useConnectionSays({ away, calm, unsure: reason === 'unsure', online: near, elsewhere: told })
   const { pills, ruler } = usePlaces(!gone, chat, listed, phone)
   // "Connected" is for who saw it red, and is said once: not where none is up, nor after it was sent away.
   const up = pills.some((p) => p.up)
   if (back && !up) end()
   useLayoutEffect(() => setDrawn(pills.length > 0))
-  useFlash(says === 'failed' && !gone && !back && up, gone, on, fails)
+  useFlash(says === 'failed' && !gone && !back && up, gone, on, cut ? 0 : fails)
   const size = usePillSize(() => ruler.current)
-  const waits = <>{keptAt !== undefined && why !== 'asleep' && <> <span className="offline-age">Last updated {remindSaid(keptAt)}.</span></>}{waiting > 0 && ` ${waitsText(waiting)}`}</>
-  // One pill for all of it, so it changes its words and colour in place. It tries again by itself; Retry tries now.
+  const old = keptAt !== undefined && reason !== 'asleep', stop = old || waiting > 0 ? '.' : ''
+  const waits = <>{old && <> <span className="offline-age">Last updated {remindSaid(keptAt)}.</span></>}{waiting > 0 && ` ${waitsText(waiting)}`}</>
+  // One pill for all of it, so it changes its words and colour in place. It tries again by itself; Retry tries now. One thing
+  // said has no full stop.
   const quiet = says === 'away'
   const words = (tab?: number) => <>
-    <span className="offline-words">{rests && !restarting && !near && !hoped ? why === 'asleep' ? `${computer} seems to be asleep or off, last seen ${seenTime(lastSeen())}.` : `${whySaid(why, computer)}.` : quiet ? <WaitLine>{connectionText(restarting, keptAt !== undefined)}{keptAt !== undefined || waiting > 0 ? '.' : ''}</WaitLine> : why === 'stopped' ? `${whySaid(why, computer)}.` : 'Couldn’t connect to the hub.'}{waits}</span>
+    <span className="offline-words">{asleep ? `${computer} seems to be asleep or off, last seen ${seenTime(lastSeen())}${stop}` : cut || (why === 'stopped' && !quiet) ? `${whySaid(why, computer)}${stop}` : quiet ? <WaitLine>{connectionText(restarting, keptAt !== undefined)}{stop}</WaitLine> : `Couldn’t connect to the hub${stop}`}{waits}</span>
     {waiting > 0 && <button className="offline-act" tabIndex={tab} onClick={callOffElsewhere}>Cancel</button>}
-    {!quiet && <button className="offline-act round" tabIndex={tab} aria-label="Retry" title="Retry" aria-disabled={on || undefined} onClick={() => void retry()}><Waits on={on} failed={failed} soon icon="retry" size={14} /></button>}
+    {!quiet && !cut && <button className="offline-act round" tabIndex={tab} aria-label="Retry" title="Retry" aria-disabled={on || undefined} onClick={() => void retry()}><Waits on={on} failed={failed} soon icon="retry" size={14} /></button>}
   </>
   // Back: it goes with the words it had.
   const last = useRef(words)
