@@ -687,6 +687,10 @@ html:not([data-desktop]) {
   padding: 6px 8px 6px 12px;
   border-bottom: 1px solid var(--line);
 }
+/* A finger's reach of the first, a short word, ends before the button beside it. */
+.wss-bar > .panel-tabs {
+  margin-inline-start: 8px;
+}
 .wss-path {
   flex: 1;
   min-width: 0;
