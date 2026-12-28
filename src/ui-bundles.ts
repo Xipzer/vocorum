@@ -36,8 +36,13 @@ const BUNDLE_STATUSES = new Set(['loaded', 'refused', 'fell-back'])
 // back, or was left after too many tries; another of the web view's processes failed (WebView2: GPU,
 // utility, the browser itself); the system warned that memory is short; an unattended app update has
 // waited a day because the device key cannot be read (updates.rs); the hub is there again after more than three tries, with
-// how far they came (events.rs); the app itself ended in his hands (stay.rs); what it cost in a day (reports.rs).
-const SHELL_STATUSES = new Set(['page-lost', 'page-recovered', 'gave-up', 'process-failed', 'memory-warning', 'page-new', 'update-waits', 'reconnected', 'crash', 'sent-on', 'day', 'still-picture'])
+// how far they came (events.rs); the app itself ended in his hands (stay.rs); what it cost in a day (reports.rs); where it stood when iOS found it standing
+// still, or writing or working too much (Endings.swift).
+const SHELL_STATUSES = new Set(['page-lost', 'page-recovered', 'gave-up', 'process-failed', 'memory-warning', 'page-new', 'update-waits', 'reconnected', 'crash', 'sent-on', 'day', 'strain', 'still-picture'])
+// They say how long the app was in somebody's hands, and when.
+const OWNERS = new Set(['day', 'strain', 'still-picture'])
+// One comes each time he leaves the app, or many at once: for the log alone, or they would push out what the list is for.
+const LOGGED = new Set(['strain', 'still-picture'])
 const COMMIT = /^[0-9a-f]{40}$/
 // Each device's last reports: a memory warning must still be there after the next `loaded`.
 const KEPT = 20
@@ -233,16 +238,15 @@ export class UiBundles {
       const status = body['status']
       const shell = typeof status === 'string' && SHELL_STATUSES.has(status)
       if (typeof status !== 'string' || !(shell || BUNDLE_STATUSES.has(status))) throw new HttpError(400, `status is one of ${[...BUNDLE_STATUSES, ...SHELL_STATUSES].join(', ')}`)
-      // They say how long the app was in somebody's hands, and each time he left it: only of the hub owner's own devices, and only while he records.
-      if ((status === 'day' || status === 'still-picture') && !(this.hub.access.isHubOwner(v.userId) && this.hub.telemetry.enabled)) return { ok: true }
+      // Only of the hub owner's own devices, and only while he records.
+      if (OWNERS.has(status) && !(this.hub.access.isHubOwner(v.userId) && this.hub.telemetry.enabled)) return { ok: true }
       const seq = Number.isSafeInteger(body['seq']) ? (body['seq'] as number) : null
       const commit = typeof body['commit'] === 'string' && COMMIT.test(body['commit']) ? body['commit'] : null
       const reason = cleanReason(body['reason'])
       const ago = Number.isSafeInteger(body['ago']) ? Math.min(Math.max(body['ago'] as number, 0), AGO_MAX) : 0
       const report = { device: v.device.id, name: v.device.name, seq, commit, status, reason, at: Date.now() - ago * 1000 }
       const kept = this.reports.get(v.device.id) ?? []
-      // One comes each time he leaves the app: for the log alone, or it would push out what the list is for.
-      if (status !== 'still-picture') kept.push(report)
+      if (!LOGGED.has(status)) kept.push(report)
       this.reports.set(v.device.id, kept.slice(-KEPT))
       // Only a page that drew sends `loaded`: kept by the store, so it outlives a restart and says when.
       if (status === 'loaded' && seq !== null) await this.hub.store.setDeviceLoaded(v.device.id, { seq, commit, at: report.at })

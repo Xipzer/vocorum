@@ -80,7 +80,8 @@ process cannot read it: a hub that can sign can push code to every device.
   footprint and what is still available, in MB), `reconnected` (the hub is there again after more than three tries; the reason says how many, over how
   long, and how far they came), `sent-on` (iOS: what became of a request iOS was given for what he had sent when he left
   the app: status, bytes and seconds), `day` (iOS: what the app cost in a day, in iOS's own numbers; kept only of the hub owner's own devices, and only while
-  he records) and `update-waits` (an unattended app update has waited a day
+  he records), `strain` (iOS, kept as `day` is: the app stood still for a quarter of a second or more, wrote more than a gigabyte in a day or worked too
+  much, and the places in the app where iOS found it) and `update-waits` (an unattended app update has waited a day
   because the device key cannot be read; the reason says for how long and which update). A report that could not be sent waits on the device and
   says how long ago it happened (`ago`, seconds). A `reason` is kept as plain words and numbers
   (`a-z A-Z 0-9 . , : ; ( ) -` and spaces, 400 characters); everything but `loaded` is written to the hub's log

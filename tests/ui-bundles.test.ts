@@ -371,15 +371,22 @@ test('the shell reports a lost page and a memory warning; the reason is kept as 
   const left = { method: 'POST', json: { status: 'still-picture', reason: 'made in 3.1 ms, lay 1200 ms: background' } }
   expect((await member.fetch('/client/ui/report', day)).status).toBe(200)
   expect((await member.fetch('/client/ui/report', left)).status).toBe(200)
+  // Nor when it stood still in his hands.
+  const stood = { method: 'POST', json: { status: 'strain', reason: 'still for 359 ms; 0.2.114; 2026-01-02T00:00:00Z; at 1a2b 3c4d; in WebKit, UIKitCore' } }
+  expect((await member.fetch('/client/ui/report', stood)).status).toBe(200)
   await owner.json('/client/telemetry/setting', { method: 'PUT', json: { on: false } })
   try {
     expect((await phone.fetch('/client/ui/report', day)).status).toBe(200)
     expect((await phone.fetch('/client/ui/report', left)).status).toBe(200)
+    expect((await phone.fetch('/client/ui/report', stood)).status).toBe(200)
   } finally {
     await owner.json('/client/telemetry/setting', { method: 'PUT', json: { on: true } })
   }
   expect(await days()).toEqual(had)
-  expect(warned.mock.calls.filter((c) => String(c[0]).includes(': still-picture'))).toEqual([])
+  expect(warned.mock.calls.filter((c) => /: (still-picture|strain)/.test(String(c[0])))).toEqual([])
+  expect((await phone.fetch('/client/ui/report', stood)).status).toBe(200)
+  expect(warned.mock.calls.map((c) => c[0])).toContain('[ui] phone: strain: still for 359 ms; 0.2.114; 2026-01-02T00:00:00Z; at 1a2b 3c4d; in WebKit, UIKitCore')
+  expect((await owner.json('/client/ui/reports')).reports.filter((r: { status: string }) => r.status === 'strain')).toEqual([])
   warned.mockRestore()
 })
 
