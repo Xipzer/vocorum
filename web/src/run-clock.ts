@@ -47,6 +47,9 @@ export function lastRun(s: Timed | undefined) {
   return sample ? sample.held ? sample.age : sample.age + Math.max(0, performance.now() - sample.received) : null
 }
 
+/** The hub has said how long it runs. */
+export const hasRunClock = (s: Timed | undefined) => Boolean(s && samples.get(s)?.run)
+
 /** A copy of a run's session keeps the run's clock. */
 export function keepRunClock<T extends Timed>(copy: T, of: Timed): T {
   const sample = samples.get(of)

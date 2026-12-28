@@ -24,7 +24,7 @@ import { unclear } from './guests/unclear.ts'
 import { latestReceipt, Receipts } from './receipts.ts'
 import { facesRead } from './kept-faces.ts'
 import { forgetMissingImages, forgetPicture, retryForbiddenPictures } from './Avatar.tsx'
-import { forgetRunClocks, keepRunClock, sampleRun } from './run-clock.ts'
+import { forgetRunClocks, hasRunClock, keepRunClock, sampleRun } from './run-clock.ts'
 import { forgetRuns, watchRun } from './run-watch.ts'
 import { because, failureText } from './failure.ts'
 import { redNote } from './red-notes.ts'
@@ -1399,11 +1399,20 @@ class Store {
   }
 
   private setFleet(machines: MachineSummary[], sessions?: Data['sessions']) {
-    const before = this.data.machines, kept = sessions && keepSame(this.data.sessions, sessions)
-    // One of which only a part is new is another object than the one read, and a run's clock is its object's.
-    for (const id in kept) if (kept[id] !== sessions![id]) keepRunClock(kept[id]!, sessions![id]!)
+    const before = this.data.machines, held = this.data.sessions
+    let kept = sessions && keepSame(held, sessions)
+    // One of which only a part is new is another object than the one read, and a run's clock is its object's. Read before the
+    // line stood, the list has none: a clock that comes after its run is news too, though all else of the session stays, and
+    // who shows it goes by the object.
+    for (const id in kept) {
+      const told = sessions![id]!
+      if (kept[id] === told) continue
+      if (kept[id] === held[id] && hasRunClock(told) && !hasRunClock(held[id])) kept = { ...kept, [id]: { ...held[id]! } }
+      keepRunClock(kept[id]!, told)
+    }
     this.batch(() => {
-      this.land({ machines, ...(kept && { sessions: kept, sessionsRead: true, sessionsKept: undefined, sessionsFailed: false }) })
+      this.land({ machines, ...(kept && { sessionsRead: true, sessionsKept: undefined, sessionsFailed: false }) })
+      if (kept && kept !== this.data.sessions) this.set({ sessions: kept })
       if (kept) { this.fleetTold = true; this.fleetHeard.clear() }
       this.fleetMoved()
       if (machines === before || !this.fleetListeners.size || !this.ownsFleet()) return
