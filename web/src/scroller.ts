@@ -5,6 +5,21 @@
 export const GIVE = 1
 /** How far the list goes, without what it only gives. */
 export const roomIn = (el: Element) => { const room = el.scrollHeight - el.clientHeight; return room > GIVE ? room : 0 }
+const under = new WeakMap<Element, number>()
+/** How tall a list is, and all that is in it, without what it is drawn on by (below). */
+export const paneOf = (el: Element) => el.clientHeight - drawnOn(el)
+export const contentOf = (el: Element) => el.scrollHeight - drawnOn(el)
+export const drawnOn = (el: Element) => under.get(el) ?? 0
+/** A chat's list is drawn on, by `px`, under what comes up over its foot, for as long as that is on its way there
+ *  (foot-grows.ts): its end and his place in it stay what they are. */
+export function drawOn(el: HTMLElement, px: number) {
+  const had = drawnOn(el)
+  if (px === had) return
+  const room = parseFloat(getComputedStyle(el).paddingBottom) - had
+  under.set(el, px)
+  el.style.marginBottom = px ? `calc(var(--kb-spacer, 0px) - ${px}px)` : ''
+  el.style.paddingBottom = px ? `${room + px}px` : ''
+}
 /** It has been scrolled off its top. */
 export const offTop = (el: Element) => el.scrollTop > GIVE
 

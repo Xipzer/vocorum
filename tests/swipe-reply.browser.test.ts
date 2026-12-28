@@ -13,6 +13,7 @@ import path from 'node:path'
 import type { Locator, Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { engine, ready, startFold, type Fold, type Size } from './fold-kit.ts'
+import { longer } from './painted-frames.ts'
 
 let f: Fold
 let chat: string
@@ -170,6 +171,29 @@ test.skipIf(!ready)('let go, the row and its arrow go back together, a busy page
   } finally { await p.context().close() }
 }, 60_000)
 
+// The chat goes up by the bar of the reply as the row he swiped springs back: the row has both ways at once.
+test.skipIf(!ready)('past the point it springs back while the chat goes up with the bar of the reply', async () => {
+  const { p, row } = await open('phone', true)
+  try {
+    await p.emulateMedia({ reducedMotion: 'no-preference' })
+    await p.waitForTimeout(1500)
+    // Slow enough to be seen on a machine that is busy.
+    await p.addStyleTag({ content: ':root { --move: 1200ms !important }' })
+    await longer(p, 8)
+    await swipe(row, { dx: -110, lift: false })
+    const seen = await row.evaluate(async (r) => {
+      const at = () => { const { left, top } = r.getBoundingClientRect(); return { x: Math.round(left), y: Math.round(top) } }, frames = [at()], over = performance.now() + 2500
+      ;(window as unknown as { __lift: () => void }).__lift()
+      while (performance.now() < over) { await new Promise(requestAnimationFrame); frames.push(at()) }
+      return frames
+    })
+    const from = seen[0]!, to = seen.at(-1)!, told = JSON.stringify(seen.filter((_, i) => i % 6 === 0))
+    expect(to.y, told).toBeLessThan(from.y - 20)
+    expect(seen.filter(({ x }) => x > from.x + 3 && x < to.x - 3).length, told).toBeGreaterThan(2)
+    expect(seen.filter(({ y }) => y < from.y - 1 && y > to.y + 1).length, told).toBeGreaterThan(2)
+  } finally { await p.context().close() }
+}, 60_000)
+
 // A picture every 50 ms of one swipe past the point and its return, for the film beside Discord's.
 test.skipIf(!ready || !FILM || engine !== 'chromium')('film: one swipe to reply, every 50 ms', async () => {
   const { p, row } = await open('phone', true)
@@ -198,7 +222,12 @@ test.skipIf(!ready)('a tap straight after a swipe is heard', async () => {
     await swipe(row, { dx: -110 })
     const cancel = p.locator('.footer-line', { hasText: 'Replying to' }).getByRole('button').last()
     await cancel.waitFor({ timeout: 3000 })
-    const at = await cancel.evaluate((b) => { const r = b.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 } })
+    const at = await cancel.evaluate((b) => {
+      // Up where it goes: on its way there it is in another place by the time the finger is down.
+      for (const way of b.closest('.chat-foot')!.getAnimations({ subtree: true })) if (Number.isFinite(way.effect!.getComputedTiming().endTime)) way.finish()
+      const r = b.getBoundingClientRect()
+      return { x: r.left + r.width / 2, y: r.top + r.height / 2 }
+    })
     await p.touchscreen.tap(at.x, at.y)
     await expect.poll(() => replying(p).count(), { timeout: 1500 }).toBe(0)
   } finally { await p.context().close() }

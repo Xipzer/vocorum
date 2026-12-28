@@ -5,15 +5,16 @@
 // (rise), in `translate`: here is only how the others move against them, in `transform`, so the two add up.
 import { TAP_GLIDE } from './text.ts'
 import { begin, FREE, reducedMotion, stillToGo, type Pace } from './motion.ts'
-import { onPlaced } from './scroller.ts'
-import { unfolding, unseen, whole } from './unfold.ts'
+import { drawnAt, grounded, parted, sendOff, type Move as Goes } from './parts-go.ts'
+import { drawnOn, onPlaced, paneOf } from './scroller.ts'
+import { unfolding, whole } from './unfold.ts'
 
 type Part = { y: number; h: number }
 type Inside = { h: number; w: number; parts: Map<Element, Part> }
-type Note = { rows: Array<{ row: HTMLElement; y: number; h: number }>; tall: number; scroll: number; width: number; height: number }
-/** `by`: how far off its place it starts; `opens`: how much of its foot is still covered then. `seen`: how far it is to be seen,
- *  what comes only once others have gone from there. `row`: a row's own; else that of a part in one. */
-type Move = { el: Element; by: number; opens: number; seen?: number | undefined; row?: true | undefined }
+/** `below`: what else stands in the list, under the rows. */
+type Note = { rows: Array<{ row: HTMLElement; y: number; h: number }>; below: Array<{ el: HTMLElement; y: number }>; tall: number; scroll: number; width: number; height: number }
+/** `row`: a row's own; else that of a part in one. */
+type Move = Goes & { row?: true | undefined }
 /** `ends`: what takes off all that was put on for them. */
 type Way = { moves: Move[]; runs: Animation[]; ends: () => void }
 
@@ -44,7 +45,7 @@ export class RowsGo {
   }
   /** Everything stands where it is now: from here the next change is measured. */
   stands() {
-    const { pane, rows } = this, top = pane.scrollTop - pane.clientHeight / 2, end = pane.scrollTop + pane.clientHeight * 1.5
+    const { pane, rows } = this, top = pane.scrollTop - paneOf(pane) / 2, end = pane.scrollTop + paneOf(pane) * 1.5
     const all = rows.children, seen: Note['rows'] = []
     let lo = 0, hi = all.length
     while (lo < hi) {
@@ -57,8 +58,9 @@ export class RowsGo {
       if (y > end) break
       seen.push({ row, y, h: row.offsetHeight })
     }
+    const below = [...pane.children].filter((el): el is HTMLElement => el instanceof HTMLElement && el !== rows && el.childElementCount > 0).map((el) => ({ el, y: el.offsetTop }))
     const known = this.note && [...this.note.rows.map(({ row }) => row), ...this.running?.moves.map(({ el }) => el) ?? []]
-    this.note = { rows: seen, tall: rows.offsetHeight, scroll: pane.scrollTop, width: pane.clientWidth, height: pane.clientHeight }
+    this.note = { rows: seen, below, tall: rows.offsetHeight, scroll: pane.scrollTop, width: pane.clientWidth, height: paneOf(pane) }
     // One that has only just come can change before the chat has been still: a file, as its words come.
     if (known) this.reads(seen.filter(({ row }) => !known.includes(row)))
     for (const part of this.growing.keys()) {
@@ -148,6 +150,7 @@ export class RowsGo {
     const { note } = this, at = note?.rows.findIndex(({ row }) => row.contains(part)) ?? -1
     if (!note || !by) return
     note.tall += by
+    for (const part of note.below) part.y += by
     this.more = (this.more ?? 0) + by
     // Above all that is noted: the rows all go with it.
     if (at < 0) {
@@ -173,7 +176,7 @@ export class RowsGo {
    *  rows' own. */
   go(rose: number | null, { turned = false, pace }: { turned?: boolean; pace?: Pace | undefined } = {}) {
     const was = this.note, { pane } = this
-    if (!was || was.width !== pane.clientWidth || (rose === null && !turned && was.height !== pane.clientHeight)) return this.stands()
+    if (!was || was.width !== pane.clientWidth || (rose === null && !turned && was.height !== paneOf(pane))) return this.stands()
     // Two heights rounded to a pixel each.
     const least = this.more === undefined ? 1 : 2
     const kept = was.rows.filter(({ row }) => row.isConnected && row.parentElement === this.rows)
@@ -195,7 +198,7 @@ export class RowsGo {
     const drawn = new Map(before?.moves.map((m): [Element, Move] =>
       [m.el, { ...m, by: m.by * left, opens: m.opens * left, seen: m.seen === undefined ? m.seen : Math.max(m.seen, 1 - left / (1 - FREE)) }]))
     this.stop()
-    const most = pane.clientHeight, from = pane.scrollTop - most, to = pane.scrollTop + 2 * most
+    const most = pane.clientHeight, from = pane.scrollTop - most, to = pane.scrollTop + 2 * most, near = (way: number) => Math.max(-most, Math.min(way, most))
     const clock = { ...(pace ?? { duration: TAP_GLIDE.ms, easing: left ? 'ease-out' : 'ease-in-out', began: left ? now : null }), fill: 'backwards' as const }
     const tall = new Map(grown.map(({ row, h }) => [row, row.offsetHeight - h]))
     // All of it is read before anything is moved.
@@ -213,9 +216,11 @@ export class RowsGo {
       }
       if (y + row.offsetHeight < from) continue
       if (y > to) break
-      moves.push({ el: row, by: Math.max(-most, Math.min(way, most)), opens: Math.max(more + (drawn.get(row)?.opens ?? 0), 0), row: true })
+      moves.push({ el: row, by: near(way), opens: Math.max(more + (drawn.get(row)?.opens ?? 0), 0), row: true })
       if (more) this.within(row, more, moves)
     }
+    // At the end what stands under them stays there.
+    if (rose === null) for (const { el, y } of was.below) if (el.isConnected && el.offsetTop < to) moves.push({ el, by: near(y - el.offsetTop - base + (drawn.get(el)?.by ?? 0)), opens: 0, row: true })
     // So do the parts of a row, whether it has changed again or not.
     for (const part of drawn.values()) {
       if (part.row || !part.el.isConnected) continue
@@ -227,38 +232,12 @@ export class RowsGo {
       } else moves.push(part)
     }
     this.stands()
-    const sets = new Map<Element, number>(), set = (el: Element, by: number) => sets.set(el, (sets.get(el) ?? 0) + by), covered: Cut[] = []
-    for (const { el, by, opens } of moves) {
-      const cut = opens >= 0.5 && parted(el) && cutOf(el as HTMLElement, opens)
-      set(el, cut ? by - opens : by)
-      if (!cut) continue
-      for (const part of cut.parts) set(part, opens)
-      covered.push(cut)
-    }
-    const runs: Animation[] = [], go = (el: Element, by: number, more?: KeyframeAnimationOptions) => runs.push(el.animate([{ transform: `translateY(${by}px)` }, { transform: 'translateY(0)' }], { ...clock, ...more }))
-    for (const [el, by] of sets) {
-      if (Math.abs(by) < 0.5) sets.delete(el)
-      else go(el, by)
-    }
-    if (!runs.length) return
-    for (const { el, opens, ground, drawn } of covered) {
-      el.dataset['cut'] = ground ? 'ground' : ''
-      if (ground) {
-        el.append(ground)
-        go(ground, opens)
-      }
-      for (const pseudoElement of drawn) go(el, opens, { pseudoElement })
-    }
-    for (const { el, seen } of moves) if (seen !== undefined) runs.push(el.animate([{ opacity: seen }, { opacity: seen, offset: FREE }, {}], clock))
-    begin(runs, clock.began)
+    const sent = sendOff(moves, clock)
+    if (!sent) return
     // A row drawn past the list's end would make the list longer.
-    this.rows.dataset['goes'] = ''
-    const next = this.running = { moves, runs, ends: () => {
-      for (const { el, ground } of covered) {
-        delete el.dataset['cut']
-        ground?.remove()
-      }
-    } }
+    if (moves.some(({ by }) => by > drawnOn(pane))) this.rows.dataset['goes'] = ''
+    const { runs, ends } = sent, next = this.running = { moves, runs, ends }
+    begin(runs, clock.began)
     void Promise.allSettled(runs.map((run) => run.finished)).then(() => { if (this.running === next) this.stop() })
   }
   // In the row that changed: what stands under the change comes from where it was, and what is new among it is uncovered.
@@ -273,7 +252,7 @@ export class RowsGo {
         if (part.matches('svg *')) continue
         const box = part.getBoundingClientRect(), was = known.parts.get(part), y = box.top - top
         if (!was?.h) {
-          if (more > 0 && box.height && y + box.height < row.offsetHeight - 8 && !/absolute|fixed/.test(getComputedStyle(part).position)) moves.push({ el: part, by: 0, ...(parted(part) && whole(part)[0] === part && !groundOf(part) ? { opens: Math.min(box.height, more) } : { opens: 0, seen: 0 }) })
+          if (more > 0 && box.height && y + box.height < row.offsetHeight - 8 && !/absolute|fixed/.test(getComputedStyle(part).position)) moves.push({ el: part, by: 0, ...(parted(part) && whole(part)[0] === part && !grounded(part) ? { opens: Math.min(box.height, more) } : { opens: 0, seen: 0 }) })
           continue
         }
         const by = was.y - y, opens = Math.abs(was.h - box.height) >= 1 && part.childElementCount > 0 && !part.matches(OWN), pieces = whole(part)
@@ -286,25 +265,4 @@ export class RowsGo {
     // It may change again before the chat has been still.
     this.look(row)
   }
-}
-// As it is drawn, which is what the rows are measured by: in WebKit its clock is ahead of that, most as it ends.
-const drawnAt = (el: Element) => new DOMMatrix(getComputedStyle(el).transform).m42
-
-/** Whether all he sees of it is of parts that can be moved in it: words by themselves cannot, nor what stands in line with them. */
-const parted = (el: Element): boolean => [...el.childNodes].every((n) => n instanceof Text ? !n.data.trim() : !(n instanceof Element) || (!/^(inline|contents)$/.test(getComputedStyle(n).display) && (whole(n)[0] === n || parted(n))))
-/** What it draws itself under all that is in it. */
-function groundOf(el: Element) {
-  const { backgroundColor, backgroundImage, boxShadow } = getComputedStyle(el)
-  return unseen(backgroundColor) && backgroundImage === 'none' && boxShadow === 'none' ? undefined : { backgroundColor, backgroundImage, boxShadow }
-}
-/** What is covered at its foot by `opens`: it is cut there (05-messages.css) by going with what stands below it, and all that is
- *  in it as far against that (unfold.ts, between). So does its ground, for that long a part of its own, and what it draws itself. */
-type Cut = { el: HTMLElement; opens: number; parts: Element[]; ground?: HTMLElement | undefined; drawn: string[] }
-function cutOf(el: HTMLElement, opens: number): Cut {
-  const its = groundOf(el), ground = its && document.createElement('i')
-  if (ground) {
-    ground.className = 'moving-ground'
-    Object.assign(ground.style, its)
-  }
-  return { el, opens, ground, parts: [...el.children].flatMap(whole), drawn: ['::before', '::after'].filter((of) => getComputedStyle(el, of).content !== 'none') }
 }

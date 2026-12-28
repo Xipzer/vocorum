@@ -10,33 +10,36 @@ let f: Fold
 beforeAll(async () => { if (behaviour) f = await startFold() }, 120_000)
 afterAll(async () => { if (f) await f.stop() })
 
-// The page's moves of its rows and of its foot are held at their start: each place of the way can be looked at.
+// The page's moves of its rows and of its foot are held at their start: each place of the way can be looked at. (`began` is in the clock
+// of what goes with the foot, web/src/motion.ts.)
 const HELD = `(() => {
   const animate = Element.prototype.animate
   window.moves = []
   Element.prototype.animate = function (frames, clock) {
     const run = animate.call(this, frames, clock)
     const row = this.closest('.chat-history') && !this.matches('.reaction') && Array.isArray(frames) && frames[0].translate
-    if (row || (this.closest('.chat-foot') && Array.isArray(frames) && (frames[0].height || frames[0].marginTop || frames[0].marginBottom || frames[0].paddingTop))) { run.pause(); window.moves.push(run) }
+    if (row || (this.closest('.chat-foot') && clock && 'began' in clock)) { run.pause(); window.moves.push(run) }
     return run
   }
 })()`
 type Held = { moves: Animation[] }
-/** Where the words of a row and the box stand, with what moves them that far into its time (1: at its end, not over yet). */
+/** Where the words of a row and the box stand, with what moves them that far into its time (1: at its end, not over yet). `foot`: the
+ *  box's edge as he sees it, which goes as a piece of its own (web/src/parts-go.ts); `end`: where the list ends. */
 const stands = (p: Page, id: string, part?: number) => p.evaluate(async ([id, part]) => {
   const running = (window as unknown as Held).moves.filter((m) => m.playState === 'paused')
   if (part !== null) for (const m of running) m.currentTime = Number(m.effect!.getComputedTiming().duration) * Number(part)
   // The list is kept at its end as the page draws.
   await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
   const list = document.querySelector<HTMLElement>('.app > .chat .chat-history')!, foot = document.querySelector<HTMLElement>('.app > .chat > .chat-foot')!
-  const box = (el: Element | null | undefined) => el?.getBoundingClientRect()
+  const box = (el: Element | null | undefined) => el?.getBoundingClientRect(), card = ['.composer-box', '.footer'].map((its) => foot.querySelector(its)!).find((el) => el.getClientRects().length)!
   return {
     moving: running.length, for: running.map((m) => Number(m.effect!.getComputedTiming().duration)), short: list.scrollHeight - list.clientHeight - list.scrollTop,
-    row: box(document.querySelector(`#m-${id} .markdown`))?.top ?? NaN, end: box(list)!.bottom, foot: box(foot)!.top, words: box(foot.querySelector('.composer textarea'))?.bottom ?? NaN,
+    row: box(document.querySelector(`#m-${id} .markdown`))?.top ?? NaN, end: box(list)!.bottom, foot: box(card.querySelector(':scope > .moving-ground > i') ?? card)!.top, words: box(foot.querySelector('.composer textarea'))?.bottom ?? NaN,
   }
 }, [id, part ?? null] as const)
 const finish = async (p: Page) => {
-  await p.evaluate(() => { for (const m of (window as unknown as Held).moves) if (m.playState === 'paused') m.finish() })
+  // (On his lift the app has them go on, also those that were held here.)
+  await p.evaluate(() => { for (const m of (window as unknown as Held).moves) if (/paused|running/.test(m.playState)) m.finish() })
   await p.waitForTimeout(100)
 }
 const talk = async (name: string) => {
@@ -56,7 +59,9 @@ const look = async (id: string, last: string, size: 'phone' | 'desktop', reduced
   expect(await p.evaluate(() => (window as unknown as Held).moves.length)).toBe(0)
   return p
 }
-const some = (p: Page) => expect.poll(() => p.evaluate(() => (window as unknown as Held).moves.filter((m) => m.playState === 'paused').length), { timeout: 5000 }).toBeGreaterThan(0)
+/** The moves are there, and nothing of those before the `made`-th any more. */
+const some = (p: Page, made = 0) => expect.poll(() => p.evaluate((made) => { const held = (window as unknown as Held).moves.map((m) => m.playState === 'paused'); return held.slice(made).includes(true) && !held.slice(0, made).includes(true) }, made), { timeout: 5000 }).toBe(true)
+const made = (p: Page) => p.evaluate(() => (window as unknown as Held).moves.length)
 
 for (const size of ['phone', 'desktop'] as const) test.skipIf(!behaviour)(`a reaction and a message taken away move the chat by their height, not at once, on a ${size}`, async () => {
   const { thread, last } = await talk(`At the end ${size}`)
@@ -156,7 +161,7 @@ for (const size of ['phone', 'desktop'] as const) test.skipIf(!behaviour)(`the o
     await some(p)
     // He called it up: it is quick, and he writes in it from its first frame.
     const start = await stands(p, last.id, 0), half = await stands(p, last.id, 0.5)
-    expect(start.for).toEqual([150])
+    expect(new Set(start.for)).toEqual(new Set([150]))
     expect(Math.abs(start.foot - offer.foot)).toBeLessThanOrEqual(1)
     expect(half.foot).toBeLessThan(offer.foot - 30)
     expect(half.short).toBeLessThanOrEqual(1)
@@ -164,8 +169,9 @@ for (const size of ['phone', 'desktop'] as const) test.skipIf(!behaviour)(`the o
     await p.keyboard.type('X')
     expect(await bar.getByRole('textbox').first().inputValue()).toMatch(/X/)
     // Back before it is there: from where it stands.
+    const before = await made(p)
     await button('Back')
-    await expect.poll(async () => (await stands(p, last.id)).moving).toBe(1)
+    await some(p, before)
     const turned = await stands(p, last.id, 0)
     expect(Math.abs(turned.foot - half.foot)).toBeLessThanOrEqual(1)
     await finish(p)
@@ -181,7 +187,7 @@ for (const size of ['phone', 'desktop'] as const) test.skipIf(!behaviour)(`the o
     await why.waitFor({ state: 'attached' })
     await some(p)
     const said = await stands(p, last.id, 0)
-    expect(said.for).toEqual([300])
+    expect(new Set(said.for)).toEqual(new Set([300]))
     expect(Math.abs(said.foot - form.foot)).toBeLessThanOrEqual(1)
     expect(await why.evaluate((el) => { const r = el.getBoundingClientRect(); return [r.top + 2, r.bottom - 2].every((y) => document.elementFromPoint(r.left + 4, y) === el) })).toBe(true)
     await finish(p)
@@ -203,7 +209,8 @@ for (const size of ['phone', 'desktop'] as const) test.skipIf(!behaviour)(`a car
     await p.locator('.vcard-body .vcard-line').first().waitFor({ state: 'attached' })
     await some(p)
     const start = await stands(p, last.id, 0), there = await stands(p, last.id, 0.999)
-    expect(start.moving).toBe(1)
+    // One move, by one clock.
+    expect(new Set(start.for).size).toBe(1)
     expect(Math.abs(start.foot - was.foot)).toBeLessThanOrEqual(2)
     expect(there.foot).toBeLessThan(was.foot - 30)
     await finish(p)
@@ -220,7 +227,7 @@ test.skipIf(!behaviour)('the reply bar he asks for is there in half the time, an
     await p.locator(`#m-${last.id} button[aria-label="Reply"]`).first().click()
     await some(p)
     const start = await stands(p, last.id, 0)
-    expect(start.for).toEqual([150])
+    expect(new Set(start.for)).toEqual(new Set([150]))
     expect(Math.abs(start.foot - was.foot)).toBeLessThanOrEqual(1)
     await p.keyboard.type('Yes')
     expect(await p.locator('.composer textarea').first().inputValue()).toBe('Yes')
@@ -237,13 +244,13 @@ for (const size of ['phone', 'desktop'] as const) test.skipIf(!behaviour)(`files
     await p.locator('.composer input[type=file]').first().setInputFiles(['a', 'b'].map((n) => ({ name: `${n}.txt`, mimeType: 'text/plain', buffer: Buffer.from(n) })))
     await some(p)
     const start = await stands(p, last.id, 0)
-    expect(start.for).toEqual([150])
+    expect(new Set(start.for)).toEqual(new Set([150]))
     expect(Math.abs(start.foot - was.foot)).toBeLessThanOrEqual(1)
     expect(Math.abs(start.row - was.row)).toBeLessThanOrEqual(1)
     await finish(p)
     const now = await stands(p, last.id)
-    expect(now.foot).toBeLessThan(was.foot - 40)
-    expect(Math.abs((was.row - now.row) - (was.foot - now.foot))).toBeLessThanOrEqual(1)
+    expect(now.end).toBeLessThan(was.end - 40)
+    expect(Math.abs((was.row - now.row) - (was.end - now.end))).toBeLessThanOrEqual(1)
   } finally { await p.context().close() }
 }, 60_000)
 
@@ -315,7 +322,7 @@ test.skipIf(!behaviour)('why a message was not sent is there in full from the fi
     await finish(p)
     const end = await stands(p, last.id)
     expect(end.row).toBeLessThan(was.row - 10)
-    expect((await why.boundingBox())!.y + (await why.boundingBox())!.height).toBeLessThanOrEqual(end.foot + 1)
+    expect((await why.boundingBox())!.y + (await why.boundingBox())!.height).toBeLessThanOrEqual(end.end + 1)
   } finally { await p.context().close() }
 }, 60_000)
 

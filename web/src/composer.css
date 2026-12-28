@@ -19,6 +19,8 @@
   overflow-x: auto;
   overscroll-behavior-x: contain;
 }
+/* On their way in they stand under its foot, which is nothing to scroll to. */
+.upload-tiles[data-cut] { overflow-y: hidden; }
 .upload-tile {
   position: relative;
   flex: none;
@@ -271,7 +273,8 @@
   top: 24px;
   animation: thumb-out var(--move) var(--ease-out) forwards;
 }
-/* The last ones go over the box, not in a strip of their own: the chat came down in two steps, 18px of it after them. */
+/* The last ones go over the box, not in a strip of their own: the chat came down in two steps, 18px of it after them. They
+   have gone by the time it comes to where they were. */
 .upload-row.going {
   height: 0;
   margin: 0;
@@ -280,6 +283,7 @@
 }
 .upload-row.going > .upload-thumb {
   top: -72px;
+  animation-duration: var(--fast);
 }
 @keyframes thumb-in {
   from {
@@ -1204,7 +1208,7 @@ html[data-kb-overlay] .sidebar.open > .side-main:has(> .bulk-bar) > .channel-lis
 }
 
 /* A phone's message box while a sent message is edited in it (Chat.tsx): the draft and its files wait behind. */
-.composer-box[data-editing] > :not([data-edit]),
+.composer-box[data-editing] > :not([data-edit], .moving-ground),
 .footer:has(> .composer-box[data-editing]) > .upload-row {
   display: none;
 }

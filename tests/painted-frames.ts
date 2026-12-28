@@ -112,10 +112,15 @@ async function redFrames(p: Page, area: Area, change: () => Promise<unknown>, ms
 /** The topmost row of what is red in an area, frame by frame, as it is painted until `ms` after `change`. */
 export const wayOf = async (p: Page, area: Area, change: () => Promise<unknown>, ms = 600) => (await redFrames(p, area, change, ms)).map(({ red }) => Math.min(...red))
 /** What is red goes its way in an area, as it is painted until `ms` after `change`: at how many places (its topmost row), and in how
- *  many frames something green was below it. */
+ *  many frames something green was below it. `beside`: at how many places something green was; `apart`: by how many px more or less the
+ *  two were apart in a frame than they mostly are. `told`: the two, frame by frame. */
 export async function seenGoing(p: Page, area: Area, change: () => Promise<unknown>, ms = 600) {
-  const seen = await redFrames(p, area, change, ms)
-  return { places: new Set(seen.map(({ red }) => Math.min(...red))).size, open: seen.filter(({ red, green }) => Math.max(...green) > Math.max(...red)).length }
+  const seen = await redFrames(p, area, change, ms), top = (rows: Set<number>) => Math.min(...rows), both = seen.filter(({ green }) => green.size), apart = both.map(({ red, green }) => top(green) - top(red)).sort((a, b) => a - b), mostly = apart[apart.length >> 1]!
+  return {
+    places: new Set(seen.map(({ red }) => top(red))).size, open: seen.filter(({ red, green }) => Math.max(...green) > Math.max(...red)).length,
+    beside: new Set(both.map(({ green }) => top(green))).size, apart: Math.max(...apart.map((by) => Math.abs(by - mostly))),
+    told: seen.map(({ red, green }) => `${top(red)}${green.size ? `/${top(green)}` : ''}`).join(' '),
+  }
 }
 
 /** The same while the page has no time for it: busy from the first frame of the move (of what `moves` selects) until after its end,
@@ -141,7 +146,7 @@ export const longer = (p: Page, times = 4) => p.evaluate(`(() => {
  *  and again until each was painted on its way: of a move a loaded computer can paint the end alone. It ends as it began.
  *  `before`: before each film. `columns`: they stand side by side. `there`: back, it is gone at once. */
 export async function neverOver(p: Page, area: Area, change: (on: boolean) => Promise<unknown>, { before, columns = false, there = false }: { before?: () => Promise<unknown>; columns?: boolean; there?: boolean } = {}) {
-  const unseen = new Set(there ? ['there'] : ['there', 'back'])
+  const unseen = new Map((there ? ['there'] : ['there', 'back']).map((way) => [way, '']))
   await p.evaluate(BUSY)
   for (let i = 0; i < 4 || i % 2 || (unseen.size && i < 20); i++) {
     const way = i % 2 ? 'back' : 'there'
@@ -152,8 +157,10 @@ export async function neverOver(p: Page, area: Area, change: (on: boolean) => Pr
     await p.waitForTimeout(1000)
     await film.stop()
     const seen = (await Promise.all(film.all.map((frame) => redAndGreen(p, frame, area, columns)))).map(({ red, green }) => ({ red: red.size, both: [...red].filter((at) => green.has(at)).length }))
-    expect(Math.max(0, ...seen.map(({ both }) => both)), `${way}, its size in each frame: ${seen.map(({ red, both }) => `${red}${both ? ` (${both} over the other)` : ''}`).join(' ')}`).toBe(0)
+    const told = seen.map(({ red, both }) => `${red}${both ? ` (${both} over the other)` : ''}`).join(' ')
+    expect(Math.max(0, ...seen.map(({ both }) => both)), `${way}, its size in each frame: ${told}`).toBe(0)
     if (new Set(seen.map(({ red }) => red)).size > 2) unseen.delete(way)
+    else if (unseen.has(way)) unseen.set(way, told)
   }
   expect([...unseen], 'not once painted on its way').toEqual([])
 }

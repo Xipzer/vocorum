@@ -3,10 +3,11 @@
 // way that keeps it from that: added to another (`composite`), or with something beside it that has to be painted (a shade).
 import type { Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
-import { behaviour, engine, startFold, type Fold } from './fold-kit.ts'
+import { behaviour, engine, keyboardSaid, startFold, type Fold } from './fold-kit.ts'
+import { rewriteState } from './helpers.ts'
 import { kimakiModel, seedThreads } from './kimaki-model-bot.ts'
 import { pairedEvents } from './paired-events.ts'
-import { longer, seenGoing, wayOf, whileBusy } from './painted-frames.ts'
+import { longer, neverOver, seenGoing, wayOf, whileBusy } from './painted-frames.ts'
 import { liftOff, stroke } from './touch-kit.ts'
 
 let f: Fold, onModel: string
@@ -61,6 +62,122 @@ for (const late of [false, true]) test.skipIf(!behaviour)(`what comes while anot
     }, 900)
     expect(way.at(0)! - way.at(-1)!).toBeGreaterThan(300)
     expect(Math.max(...way.map((at, i) => at - (way[i - 1] ?? at))), way.join(' ')).toBeLessThanOrEqual(1)
+  } finally { await p.context().close() }
+}, 90_000)
+
+/** Each of two edges rounds by itself, and is read from a compressed picture: so many px come of that. */
+const READ = 3
+/** A chat that fills the window, at its end or read further up: the foot of the row nearest over the message box in red, the box's own
+ *  edge in green, and the column of the screen where both are seen. `pass`: one of its thread stands under its messages. */
+async function overTheBox(size: 'phone' | 'desktop', up: boolean, pass = false) {
+  const p = size === 'phone' ? await phone() : await f.page('desktop', { theme: 'dark' }), thread = await f.demo.kimaki.threads.create({ name: 'Water the beans' })
+  for (let i = 0; i < 20; i++) await thread.send(`Note ${i}\nA second line of it.`)
+  if (engine === 'webkit') await pairedEvents(f, p)
+  if (pass) {
+    const now = Date.now(), over = now + 36_000_000
+    await rewriteState(p, (s) => ({ ...s, features: [...(s.features ?? []).filter((x) => !x.startsWith('passes-')), 'passes-v1'] }))
+    await p.route('**/client/passes', (r) => r.fulfill({ json: { on: true, switched: true, able: true, why: null, friends: [], passes: [{ id: 'p1', thread: thread.id, name: 'Beans', calls: 'Robin', from: null, log: [], questions: [], made_at: now, unused_until: over, ends_at: over, used_at: now, ended_at: null, why: null }] } }))
+  }
+  await f.go(p, `#/c/${thread.id}`)
+  await p.locator('.message').nth(19).waitFor()
+  if (pass) await p.locator('.pass-row').waitFor()
+  await p.waitForTimeout(1500)
+  if (up) {
+    await p.locator('.chat-history').evaluate((el) => { el.dispatchEvent(new WheelEvent('wheel', { deltaY: -300, bubbles: true })); el.scrollTop -= 420 })
+    await p.waitForTimeout(1000)
+  }
+  // On a computer the chat fades out over the box: one above that.
+  const row = await p.locator('.chat-history').evaluate((el, over) => {
+    const row = [...el.querySelectorAll('.message')].filter((m) => m.getBoundingClientRect().bottom < el.getBoundingClientRect().bottom - over).at(-1)!, { left, top, width, height } = row.getBoundingClientRect()
+    return { id: row.id, red: (el.querySelector('.pass-row') ?? row).id, x: left + width / 2, y: top + height / 2, over: height }
+  }, size === 'phone' ? 50 : 160)
+  // On its way another part has its ground, and the edge with it. (What ends a pass is written in red.)
+  const box = `${size === 'phone' ? '.composer-box' : '.footer'}:not([data-ground])`, { height } = p.viewportSize()!
+  await p.addStyleTag({ content: `#${row.red} { background: linear-gradient(#f00, #f00) 0 100% / 100% 12px no-repeat !important } ${box} { background: linear-gradient(#0f0, #0f0) 0 0 / 100% 12px no-repeat !important } .pass-row > * { visibility: hidden }` })
+  await longer(p, 8)
+  /** He answers it, or on a phone the one over it: that has a second way, back from his swipe. `keys`: the keyboard comes in the same
+   *  frame as the bar, and is on its way. */
+  const answers = async (keys = false) => {
+    if (keys) await p.evaluate(`new MutationObserver((changes, watch) => {
+      if (!document.querySelector('.reply-bar')) return
+      watch.disconnect();
+      ${keyboardSaid(336).replace('60ms', '250ms')}
+      document.documentElement.dataset.kbMoving = document.documentElement.dataset.kbAt
+    }).observe(document.querySelector('.chat-foot'), { childList: true, subtree: true })`)
+    if (size === 'phone') return stroke(p, { x: row.x + 120, y: row.y - row.over }, 'left', [[20, 30], [50, 60], [90, 90], [120, 120]])
+    await p.locator(`#${row.id}`).hover()
+    await p.locator(`#${row.id} button[aria-label="Reply"]`).first().click()
+  }
+  return { p, thread, row, answers, column: { x: row.x - 20, y: height / 4, width: 20, height: height * 3 / 4 } }
+}
+
+for (const [where, up, pass] of [['at the end', false], ['at the end, with a pass under its messages', false, true], ['further up', true]] as const) test.skipIf(!behaviour)(`the chat goes up with the bar of a reply as the keyboard comes, ${where}, in step with the box`, async () => {
+  const { p, answers, column } = await overTheBox('phone', up, pass), edge = async () => (await p.locator('.composer-box').boundingBox())!.y
+  try {
+    const was = await edge(), { places, apart, told } = await whileBusy(p, column, '.chat-history *', () => answers(true))
+    expect(places, told).toBeGreaterThan(5)
+    expect(apart, told).toBeLessThanOrEqual(READ)
+    await expect.poll(async () => was - (await edge()), { timeout: 5000 }).toBeGreaterThan(300)
+  } finally { await p.context().close() }
+}, 90_000)
+
+test.skipIf(!behaviour)('on a computer what he reads further up stands still as the bar of a reply comes, and the box goes', async () => {
+  const { p, answers, column } = await overTheBox('desktop', true)
+  try {
+    // Again until it was painted on its way: of a move a loaded computer can paint the end alone.
+    let most = 0
+    for (let i = 0; i < 5 && most <= 5; i++) {
+      if (i) {
+        await p.getByRole('button', { name: 'Cancel reply' }).click()
+        await p.waitForTimeout(2000)
+      }
+      const { places, beside, told } = await whileBusy(p, column, '.chat-foot *', () => answers())
+      expect(places, told).toBe(1)
+      most = Math.max(most, beside)
+    }
+    expect(most).toBeGreaterThan(5)
+  } finally { await p.context().close() }
+}, 90_000)
+
+// A picture lets through what is under it, and there is room round each.
+for (const along of [false, true]) test.skipIf(!behaviour)(`on a phone no word of the chat is seen at the files over the box as they come${along ? ' with the bar of a reply' : ''}, or go`, async () => {
+  const p = await phone(), thread = await f.demo.kimaki.threads.create({ name: 'Water the beans' })
+  try {
+    for (let i = 0; i < 20; i++) await thread.send(`Note ${i}\nA second line of it.`)
+    if (engine === 'webkit') await pairedEvents(f, p)
+    await f.go(p, `#/c/${thread.id}`)
+    const row = p.locator('.message').nth(19)
+    await row.waitFor()
+    await p.waitForTimeout(1500)
+    // The chat and who types in it are red, a file is green. All of it takes as many times longer.
+    await slowly(p, ':root { --fast: 720ms !important } .chat-history .message, .status-line > .footer-line { background: #f00 !important } .upload-thumb-open { background: #0f0 !important }', 1200)
+    await longer(p, 6)
+    const { x, y, height } = (await row.boundingBox())!, box = (await p.locator('.composer-box').boundingBox())!
+    // The file is picked in the task in which his finger leaves the row.
+    await p.evaluate((along) => {
+      const input = document.querySelector<HTMLInputElement>('.composer input[type=file]')!, data = new DataTransfer()
+      data.items.add(new File(['beans'], 'beans.txt', { type: 'text/plain' }))
+      Object.assign(window, { picks: () => { input.files = data.files; input.dispatchEvent(new Event('change', { bubbles: true })) } })
+      if (along) addEventListener('touchend', (e) => { if ((e.target as Element).closest('.message')) (window as unknown as { picks: () => void }).picks() })
+    }, along)
+    await neverOver(p, { x: 100, y: box.y - 240, width: 120, height: 238 }, async (there) => {
+      if (!there) return p.locator('.chat-foot').evaluate((foot) => { for (const name of ['Cancel reply', 'Remove beans.txt']) foot.querySelector<HTMLElement>(`[aria-label="${name}"]`)?.click() })
+      if (!along) return p.evaluate('window.picks()')
+      await stroke(p, { x: x + 200, y: y + height / 2 }, 'left', [[20, 30], [50, 60], [90, 90], [120, 120]])
+      await p.locator('.reply-bar').waitFor()
+    }, { before: async () => { await thread.sendTyping(); await p.locator('.status-line .line-part').waitFor() } })
+  } finally { await p.context().close() }
+}, 120_000)
+
+for (const size of ['phone', 'desktop'] as const) test.skipIf(!behaviour)(`as he types, the box is as tall as his words at once, and nothing slides, on a ${size}`, async () => {
+  const { p, column } = await overTheBox(size, false)
+  try {
+    const box = p.locator('.composer textarea').first(), tall = () => box.evaluate((el: HTMLElement) => el.offsetHeight), was = await tall()
+    await box.focus()
+    const { places, beside, apart, told } = await seenGoing(p, column, () => box.fill('One\nTwo\nThree'))
+    expect(await tall()).toBeGreaterThan(was + 30)
+    expect([places, beside], told).toEqual([2, 2])
+    expect(apart, told).toBeLessThanOrEqual(READ)
   } finally { await p.context().close() }
 }, 90_000)
 

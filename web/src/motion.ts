@@ -105,15 +105,15 @@ export function begin(runs: Animation[], began: number | null) {
   })
   first.observe(el)
 }
-/** How much of its way `run` still has to go, from 1 to 0, `later` ms from now by the clock, and when now is: null, it has not been
- *  seen to go, or is held. */
-export function stillToGo(run: Animation, later = 0): { left: number; now: number | null } {
+/** How much of its way `run` still has to go, from 1 to 0, `later` ms from now by the clock, and for how long. `now`: when that is; null:
+ *  it has not been seen to go, or is held. */
+export function stillToGo(run: Animation, later = 0): { left: number; ms: number; now: number | null } {
   const began = run.startTime ?? (run.playState === 'running' && !run.currentTime ? shown.get(run) : undefined)
   const now = began === undefined ? null : Math.max(Number(document.timeline.currentTime), Number(began))
   // Asked of its like: what the page can say of a move that the browser has is old.
-  const like = new Animation(new KeyframeEffect(null, null, run.effect!.getTiming()))
-  like.currentTime = now === null ? run.currentTime : (now + later - Number(began)) * run.playbackRate
-  return { left: 1 - (like.effect!.getComputedTiming().progress ?? 1), now }
+  const like = new Animation(new KeyframeEffect(null, null, run.effect!.getTiming())), at = now === null ? run.currentTime : (now + later - Number(began)) * run.playbackRate
+  like.currentTime = at
+  return { left: 1 - (like.effect!.getComputedTiming().progress ?? 1), ms: Math.max(0, Number(run.effect!.getTiming().duration) - Number(at)), now }
 }
 /** What was `from` px off its place as `run` began to take it there, and has `by` px more to go now: from where it is by the clock, as fast
  *  as it goes there, and from this moment on. Undefined: it is there. A busy page shows the change late, and `run` goes on until then:

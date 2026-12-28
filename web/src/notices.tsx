@@ -12,6 +12,7 @@ import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, typ
 import { createPortal } from 'react-dom'
 import { ErrorPill } from './ErrorPill.tsx'
 import { saidAlone } from './failure.ts'
+import { placeInFoot } from './foot-grows.ts'
 import { Icon } from './icons.tsx'
 import { useLayerOpen } from './layers.ts'
 import { useFades } from './LineParts.tsx'
@@ -145,7 +146,7 @@ function Snackbar({ bar: ref, notice, gone, head }: { bar: RefObject<HTMLDivElem
       if (foot.style.getPropertyValue('--notice-room') !== room) foot.style.setProperty('--notice-room', room)
       let clearance = 0, line = 0
       for (const el of targets) {
-        const box = el.getBoundingClientRect()
+        const box = placeInFoot(el)
         if (!box.height) continue
         clearance = Math.max(clearance, edge - box.top)
         if (el.matches('.status-line')) line = clearance

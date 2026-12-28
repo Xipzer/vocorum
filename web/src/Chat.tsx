@@ -84,7 +84,7 @@ import { useInboxAlerts } from './inbox-alerts.ts'
 import { dropUnsavedName, editUnsavedName, nameHeader, nameOffered, offeredName, renamer, renameThread, saveName, unsavedName } from './RenameThread.tsx'
 import { customName, customTag, E, Emoji, emojify, serverEmoji } from './emoji.tsx'
 import { clock, dayLine, fullStamp, headDay, headTime, lineOf, lineText, messageWords, nearDay, pageStep, plain, relative, summary, together, topicText, wallHue, motion } from './text.ts'
-import { roomIn } from './scroller.ts'
+import { paneOf, roomIn } from './scroller.ts'
 import { footGrows } from './foot-grows.ts'
 import { moveStep } from './first-picture.ts'
 import { ReadWatch } from './read-moved.ts'
@@ -3335,7 +3335,7 @@ export function Chat({
     const rows: Array<{ row: HTMLElement; y: number }> = []
     let row = follow.state === 'end' ? content.current?.lastElementChild : null
     for (; row && rows.length < 3; row = row.previousElementSibling) if (row instanceof HTMLElement) rows.push({ row, y: standsAt(el, row) })
-    lastRows.current = { whole, width: el.clientWidth, height: el.clientHeight, rows }
+    lastRows.current = { whole, width: el.clientWidth, height: paneOf(el), rows }
     for (const part of ways.current.keys()) ways.current.set(part, part.offsetHeight)
   }
   // What in the last row, or under it, is on a way of its own to another height (buttons that fold to his answer, the line
@@ -3363,7 +3363,7 @@ export function Chat({
     if (!last) return
     // Buttons answered in the last row he saw: what they leave and what comes under them is one way, not first down, then up.
     if (last === lastRows.current.rows[0] && follow.rises(el)) for (const run of last.row.getAnimations()) if (run.id === ANSWERED) run.cancel()
-    let by = last.y - standsAt(el, last.row) - (lastRows.current.height - el.clientHeight)
+    let by = last.y - standsAt(el, last.row) - (lastRows.current.height - paneOf(el))
     if (Math.abs(by) < 1) return
     const were = ways.current, now = growing(el, last.row)
     ways.current = new Map(now.map((part) => [part, part.offsetHeight]))
@@ -3815,7 +3815,25 @@ export function Chat({
     for (const press of ['click', 'contextmenu']) pane.addEventListener(press, presses, { capture: true, once: true })
     const going = go.current = new RowsGo(el, inner)
     const foot = pane.querySelector<HTMLElement>(':scope > .chat-foot')
-    const grown = foot && footGrows(foot, () => (follow.state === 'end' || (follow.state === 'free' && !follow.moves)) && performance.now() - openedAt.current > OPENING_MS && !document.hidden && !el.closest('[aria-hidden="true"], [data-covered]'), () => follow.keep(el))
+    const grown = foot && footGrows(foot, () => (follow.state === 'end' || (follow.state === 'free' && !follow.moves)) && performance.now() - openedAt.current > OPENING_MS && !document.hidden && !el.closest('[aria-hidden="true"], [data-covered]') && !unfolding(el), {
+      placed: (by, edge, pace) => {
+        if (!spot.changed(el)) follow.keep(el)
+        spot.sized(el)
+        follow.draws(el, Math.max(0, Math.ceil(edge)))
+        if (follow.state !== 'end') {
+          going.go(null, { turned: true, pace })
+          return pace
+        }
+        const rose = follow.rise(el, by, fadeUnder(el), pace)
+        noteLast(el)
+        return (rose && follow.pace) || pace
+      },
+      held: (down) => {
+        follow.stand(down)
+        going.hold(down)
+      },
+      there: () => follow.draws(el, 0),
+    })
     spot.note(el)
     underLine(el)
     // What he opens or closes in it stands where he pressed, or at the end he is at. What changes while that shows its way
@@ -3847,7 +3865,7 @@ export function Chat({
         return
       }
       const before = lastRows.current
-      const whole = before.width === el.clientWidth && before.height === el.clientHeight && performance.now() - openedAt.current > OPENING_MS
+      const whole = before.width === el.clientWidth && before.height === paneOf(el) && performance.now() - openedAt.current > OPENING_MS
       if (!spot.changed(el)) follow.keep(el)
       spot.sized(el)
       // Before anything is written: the list has its places.

@@ -3,6 +3,11 @@
 .chat-foot {
   flex: none;
 }
+/* What stands in it is on its way to another height (foot-grows.ts), and the chat runs on under it for that long. */
+.chat-foot[data-goes] {
+  position: relative;
+  z-index: var(--z-chat-foot);
+}
 /* Footer: the whole bottom is the input */
 .footer {
   flex: none;
@@ -37,9 +42,11 @@
   z-index: 3;
   background: var(--backdrop, var(--bg-2));
 }
-/* What waits opens from the line over the jump button (.jump-dock, 4), which took the taps of a row's Remove. */
+/* What waits opens from the line over the jump button (.jump-dock, 4), which took the taps of a row's Remove. It has a ground of
+   its own, and goes up over the files that come in under it, whole (parts-go.ts). */
 .footer > .status-line:has(.wait-panel) {
   z-index: 5;
+  clip-path: none;
 }
 .status-room {
   height: 24px;

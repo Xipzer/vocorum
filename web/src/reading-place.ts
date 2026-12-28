@@ -3,7 +3,7 @@
 // that leaves him, and follow.ts alone writes the list. It holds nothing at the newest message: that is follow.ts's.
 import { fromEnd, listTop, seenTop, SYSTEM_GLIDE, type Following } from './follow.ts'
 import { travellingList } from './scroll-anchor.ts'
-import { placed } from './scroller.ts'
+import { paneOf, placed } from './scroller.ts'
 import { unfolding } from './unfold.ts'
 import { fits } from './window-fits.ts'
 
@@ -12,7 +12,7 @@ const coarse = () => fits('(pointer: coarse)')
 /** The line the view keeps: the message box's edge on a touch screen, as Discord's list keeps its foot; its top on a computer. */
 const readingLine = (el: HTMLElement) => {
   const top = listTop(el)
-  return coarse() ? top + el.offsetHeight - 1 : top + 1
+  return coarse() ? top + paneOf(el) - 1 : top + 1
 }
 
 // `gap`: held for a page loading into the gap before this message, which can land above or below what is on screen.
@@ -128,7 +128,7 @@ export class ReadingPlace {
   /** What he pressed has opened or closed (unfold.ts): the list stands where it did, and he stands here now. The pane can
    *  have changed in the same step, and nothing tells of that while the way is shown: a touch screen's foot is kept. */
   folded(el: HTMLElement) {
-    const by = this.pane.height - el.clientHeight
+    const by = this.pane.height - paneOf(el)
     if (by && this.pane.height && el.clientHeight && coarse() && this.follow.state === 'free' && !this.follow.reading(el)) {
       this.follow.scroll(el, el.scrollTop + by)
       this.follow.settle(el, 'free')
@@ -152,7 +152,7 @@ export class ReadingPlace {
     this.note(el)
   }
   sized(el: HTMLElement) {
-    this.pane = { height: el.clientHeight, fromEnd: fromEnd(el) }
+    this.pane = { height: paneOf(el), fromEnd: fromEnd(el) }
   }
   pressed(el: HTMLElement, id: string | undefined) {
     if (this.press?.picks) return
@@ -176,7 +176,7 @@ export class ReadingPlace {
   private scrolled(el: HTMLElement, was: Stood) {
     const by = el.scrollTop - was.scroll
     const fitted = by < 0 && !this.follow.handOn() && ((was.scroll > el.scrollHeight - el.clientHeight && fromEnd(el) <= 1) ||
-      (this.follow.at === was.scroll && was.left < el.clientHeight))
+      (this.follow.at === was.scroll && was.left < paneOf(el)))
     return fitted ? 0 : by
   }
 
@@ -209,7 +209,7 @@ export class ReadingPlace {
     // under it) moves with what lands above it, and keeping it would carry the view along.
     // Nor one under the outline of messages still to come (a gap in view): it moves down by all of them
     // when they land (the rows held for a page are what is on screen then); what is above the outline stays.
-    let bottom = view + el.offsetHeight, outline = false
+    let bottom = view + paneOf(el), outline = false
     for (const gap of el.querySelectorAll<HTMLElement>('.history-gap')) {
       const box = gap.getBoundingClientRect()
       if (box.bottom > view && box.top < bottom) { bottom = box.top; outline = true; break }
@@ -225,7 +225,7 @@ export class ReadingPlace {
       const row = el.querySelector(`#${CSS.escape(this.press.id)}`), box = row?.getBoundingClientRect()
       if (row && box!.bottom > view && box!.top < bottom) held.unshift({ id: row.id, top: box!.top - view - this.off(row) })
     }
-    this.stood = { rows: held, scroll: el.scrollTop, left: fromEnd(el), width: el.clientWidth, height: el.clientHeight }
+    this.stood = { rows: held, scroll: el.scrollTop, left: fromEnd(el), width: el.clientWidth, height: paneOf(el) }
   }
 
   // All he sees, the pressed one first and then the nearest to it: it can be among those he deletes, and the next is kept.
@@ -288,7 +288,7 @@ export class ReadingPlace {
   // leaving the end. A computer's window keeps its top, as before; only a touch screen keeps the bottom.
   private resized(el: HTMLElement, note: Stood | null) {
     const was = this.pane
-    if (!was.height || el.clientHeight === was.height || typeof this.follow.state === 'object') return false
+    if (!was.height || paneOf(el) === was.height || typeof this.follow.state === 'object') return false
     if (this.follow.reading(el)) return true
     // He writes in a message, and the keyboard's own move has put the list right for that (keyboard.ts). What he pressed for it
     // may have grown under his finger, with the list short of its end since: sent there now, the field would go off the top.
@@ -296,14 +296,15 @@ export class ReadingPlace {
     if (field && field.getBoundingClientRect().top - fromEnd(el) < el.getBoundingClientRect().top) this.follow.settle(el)
     else if (this.follow.state === 'end' || this.follow.atEnd(was.fromEnd)) {
       this.follow.scroll(el, el.scrollHeight)
-      this.follow.settle(el, 'end')
+      // (What is coming in there comes in all the same.)
+      if (this.follow.state !== 'end') this.follow.settle(el, 'end')
     } else if (this.follow.traded === el.scrollTop) this.follow.settle(el)
     else if (coarse()) {
       // By the message he reads, not by what is under it: an answer can land there in the same frame.
       const held = note?.width === el.clientWidth && note.height === was.height ? note.rows.find(({ id }) => el.querySelector(`#${CSS.escape(id)}`)) : undefined
       const row = held && el.querySelector(`#${CSS.escape(held.id)}`)
       this.move(el, held && row
-        ? row.getBoundingClientRect().top - this.off(row) - el.getBoundingClientRect().top - held.top - (el.clientHeight - was.height)
+        ? row.getBoundingClientRect().top - this.off(row) - el.getBoundingClientRect().top - held.top - (paneOf(el) - was.height)
         : fromEnd(el) - was.fromEnd)
     } else return false
     this.sized(el)
@@ -325,7 +326,7 @@ export class ReadingPlace {
   /** Returns true when it moved the view to put his message back. */
   steadied(el: HTMLElement, was = this.stood) {
     const { follow } = this
-    if (!was || unfolding(el) || was.width !== el.clientWidth || was.height !== el.clientHeight || follow.state !== 'free' || el.dataset['prepending']) return false
+    if (!was || unfolding(el) || was.width !== el.clientWidth || was.height !== paneOf(el) || follow.state !== 'free' || el.dataset['prepending']) return false
     // A scroll since the note is his or the list's, and nothing is put back over it; but under his hand
     // (a trackpad sends a scroll every frame) a change can land in the same frame as his scroll: what
     // moved beyond his scroll is the change's (reviewer 1d, M1).

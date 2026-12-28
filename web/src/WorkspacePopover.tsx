@@ -13,6 +13,7 @@ import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSPr
 import type { Attachment, Channel, Message } from './api.ts'
 import { boardForLocation, setWorkspaceItem, workspaceDepth, workspaceItem } from './board-route.ts'
 import { drawerPull } from './gesture.ts'
+import { placeInFoot } from './foot-grows.ts'
 import { Failsafe } from './Failsafe.tsx'
 import { LitIcon } from './Empty.tsx'
 import { NotLoaded } from './NotLoaded.tsx'
@@ -161,7 +162,7 @@ function useRoom(on: boolean) {
       const top = head?.getBoundingClientRect().bottom ?? start
       let box = bottom
       for (const part of [foot, ...lines]) {
-        const r = part?.getBoundingClientRect()
+        const r = part && placeInFoot(part)
         if (r?.height) box = Math.min(box, r.top)
       }
       setRoom(was => was && was.left === left && was.right === right && was.top === top && was.bottom === bottom && was.box === box

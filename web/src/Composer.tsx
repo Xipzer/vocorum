@@ -36,6 +36,7 @@ import { pictureFile } from './image-menu.tsx'
 import { NewThreadModel } from './NewThreadModel.tsx'
 import { choiceFor, giveBack, namesAgent, setChoice, startsOnPicked, startsThreads, startWith, takesModel, type NewThreadChoice } from './new-thread-model.ts'
 import { Avatar } from './Avatar.tsx'
+import { placeInFoot } from './foot-grows.ts'
 import { fitX } from './place.ts'
 import { below, sessionActions, Sheet, useBackCloses, useLayerPress, usePress, type SheetAt, type SheetSpec } from './Sheet.tsx'
 import { cronLabel, remindSaid, timesSheet } from './remind.ts'
@@ -1250,12 +1251,7 @@ export function Composer({
   useLayoutEffect(() => {
     const row = rowEnd.current, footer = row?.closest<HTMLElement>('.footer')
     if (!row || !footer) return
-    let gone = false
     const place = () => {
-      if (gone) return
-      // On its way in (foot-grows.ts) the row does not stand where it will: what was read before holds until it is there.
-      const moves = row.getAnimations()
-      if (moves.length) return void Promise.allSettled(moves.map((a) => a.finished)).then(place)
       const last = reasonsEnd.current ?? row
       footer.style.setProperty('--stack-h', `${last.offsetTop + last.offsetHeight + (last === row ? 0 : parseFloat(getComputedStyle(last).marginBottom))}px`)
     }
@@ -1263,7 +1259,7 @@ export function Composer({
     const watch = new ResizeObserver(place)
     watch.observe(row)
     if (reasonsEnd.current) watch.observe(reasonsEnd.current)
-    return () => { gone = true; watch.disconnect(); footer.style.removeProperty('--stack-h') }
+    return () => { watch.disconnect(); footer.style.removeProperty('--stack-h') }
   }, [thumbs.length > 0, anyFailed])
   const markEnds = useRef(() => {})
   useLayoutEffect(() => {
@@ -1484,7 +1480,7 @@ export function Composer({
       const sheet = footer.querySelector<HTMLElement>(':scope > .attach-sheet')
       // The line lies above the box, or over the top of the files' row, in its fade (composer.css).
       const line = footer.querySelector<HTMLElement>(':scope > .status-line')
-      const top = Math.min(footer.getBoundingClientRect().top, line?.getBoundingClientRect().top ?? Infinity), bottom = box.getBoundingClientRect().bottom, view = app.getBoundingClientRect()
+      const top = Math.min(footer.getBoundingClientRect().top, line ? placeInFoot(line).top : Infinity), bottom = box.getBoundingClientRect().bottom, view = app.getBoundingClientRect()
       // Where the keyboard lies over the page (the app's overlay) the box rises over it: that room is not the box's.
       const visible = sheet ? sheet.getBoundingClientRect().top - view.top : view.height - keyboardLift(footer)
       const under = sheet ? 0 : footer.getBoundingClientRect().bottom - bottom

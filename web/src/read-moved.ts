@@ -5,6 +5,7 @@
 import { fromEnd, type Following } from './follow.ts'
 import { KEYBOARD_EVENT } from './keyboard.ts'
 import { listen } from './perf.ts'
+import { paneOf } from './scroller.ts'
 import { unfolding } from './unfold.ts'
 
 /** What had just changed. `scroll`: nothing had, the list alone went; `end`: it was to stay at its newest message, and is short of it. */
@@ -133,7 +134,7 @@ export class ReadWatch {
     if (unfolding(pane)) return
     const was = this.look
     // A size not seen to yet: he is not shown it before it is.
-    if (!sized && this.at && was && (was.w !== pane.clientWidth || was.h !== pane.clientHeight || was.tall !== this.inner.offsetHeight)) return
+    if (!sized && this.at && was && (was.w !== pane.clientWidth || was.h !== paneOf(pane) || was.tall !== this.inner.offsetHeight)) return
     const look = this.look = this.reads(), by = this.at && was ? this.changed(was, look, now) : undefined
     if (by) this.why = { by, at: now }
     if (!this.at || (this.at === 'free' && state === 'end')) return this.stands(state)
@@ -203,7 +204,7 @@ export class ReadWatch {
   }
   private reads(): Look {
     const { pane, inner, list } = this
-    return { w: pane.clientWidth, h: pane.clientHeight, tall: inner.offsetHeight, first: list?.[0]?.id, last: list?.at(-1)?.id, list }
+    return { w: pane.clientWidth, h: paneOf(pane), tall: inner.offsetHeight, first: list?.[0]?.id, last: list?.at(-1)?.id, list }
   }
   private changed(was: Look, now: Look, at: number): Why | undefined {
     if (was.w !== now.w) return 'width'

@@ -4,12 +4,13 @@
 //   'free'  the reader: they are somewhere else, and only they move the view
 //   glide   a glide under way (paging keys, Jump to present), to the end or to a place
 import { SLOP } from './gesture.ts'
-import { begin, goesOn, reducedMotion, type Pace } from './motion.ts'
+import { begin, goesOn, reducedMotion, stillToGo, type Pace } from './motion.ts'
+import { drawnAt } from './parts-go.ts'
 import { unfolding } from './unfold.ts'
 import { travellingList, travelOver } from './scroll-anchor.ts'
 import { glide, TAP_GLIDE, type Glide } from './text.ts'
 import { fits } from './window-fits.ts'
-import { offTop, roomIn } from './scroller.ts'
+import { contentOf, drawnOn, drawOn, offTop, paneOf, roomIn } from './scroller.ts'
 
 // `waits`: a glide to the end that starts in the render that draws the newest messages (arrive).
 export type Follow = 'end' | 'free' | { glide: 'end' | 'place'; waits?: true }
@@ -202,7 +203,7 @@ export class Following {
   private swapped(el: HTMLElement, changes: MutationRecord[]) {
     if (!changes.some((c) => c.removedNodes.length)) return
     if (this.state === 'free' || this.held || (this.moves && !this.down)) return
-    if (el.scrollHeight > this.size.content || el.clientHeight !== this.size.pane) return
+    if (contentOf(el) > this.size.content || paneOf(el) !== this.size.pane) return
     const to = Math.min(this.at, bottom(el)), lost = to - el.scrollTop
     if (lost <= 0) return
     let put = 0
@@ -253,7 +254,7 @@ export class Following {
   // technology or a script moving the view for him, which is his.
   private size = { pane: 0, content: 0 }
   private look(el: HTMLElement) {
-    this.size = { pane: el.clientHeight, content: el.scrollHeight }
+    this.size = { pane: paneOf(el), content: contentOf(el) }
   }
 
   hold(down: boolean, finger?: { clientX: number; clientY: number; target?: EventTarget | null }) {
@@ -570,7 +571,7 @@ export class Following {
   // the gap now, unless the reader has already moved up and scroll has yet to fire.
   grew() {
     const el = this.pane
-    if (el && this.state === 'end' && el.scrollTop >= this.at && el.scrollHeight > this.size.content) this.keep(el)
+    if (el && this.state === 'end' && el.scrollTop >= this.at && contentOf(el) > this.size.content) this.keep(el)
   }
 
   // A reader at the end stays there, through new messages and changes of size. Also when the view
@@ -604,7 +605,7 @@ export class Following {
       // A jump can discard older pages while the previous scroll is still
       // coasting. If the old position no longer exists, waiting for momentum
       // to stop leaves a blank pane. Keep genuine edge bounce under the hand.
-      const cut = el.scrollHeight < this.size.content && this.at > bottom(el) + 1
+      const cut = contentOf(el) < this.size.content && this.at > bottom(el) + 1
       if (cut || performance.now() >= this.his) return this.scroll(el, bottom(el))
       if (this.pane === el) this.correctAfterLift(el)
     }
@@ -615,16 +616,17 @@ export class Following {
   // What comes at the end of the chat glides in. The list is at its end at once, as ever, and he is
   // kept there: only the picture of the rows in view comes up to it, from where they stood. The next one on the way
   // goes on from where they are, so many are one move, never from further than the pane is tall: what is higher comes in whole.
-  // `waits`: held where they are under his finger (takeOver).
-  private rising?: { by: number; runs: Animation[]; clock: KeyframeAnimationOptions & Pace; end: () => void; waits?: true }
+  // `foot`: how much of that is the foot's way, which goes for all that stands over it. `waits`: held where they are under his
+  // finger (takeOver).
+  private rising?: { by: number; foot: number; runs: Animation[]; clock: KeyframeAnimationOptions & Pace; end: () => void; waits?: true }
   private hung = new Set<HTMLElement>()
   /** How far below their place the rows are drawn now. */
   get lowered() {
     // A row that left the page on the way has given up its effect (let-go.ts): the others go on by the same clock. Read as it
     // is drawn, for the list is placed by that: in WebKit the clock is ahead of it, most as the way ends.
-    const on = this.rising?.runs.find((run) => run.effect)?.effect
-    const row = on && (on as KeyframeEffect).target
-    return row ? parseFloat(getComputedStyle(row).translate.split(' ')[1] ?? '') || 0 : 0
+    const on = this.rising?.runs.find((run) => run.effect)?.effect as KeyframeEffect | undefined
+    if (!on?.target) return 0
+    return 'transform' in on.getKeyframes()[0]! ? drawnAt(on.target) : parseFloat(getComputedStyle(on.target).translate.split(' ')[1] ?? '') || 0
   }
   /** The clock they go by, for what goes against them (rows-go.ts). */
   get pace(): Pace | undefined { return this.rising?.clock }
@@ -633,26 +635,29 @@ export class Following {
     return this.state === 'end' && !this.moves && !this.reading(el) && !reducedMotion() && document.visibilityState === 'visible' && !el.closest('[aria-hidden="true"], [data-covered]') && !unfolding(el)
   }
   /** The list has just been kept at its end, and that moved what he sees up by `by`, or down where something went.
-   *  `beside`: what else goes with it. */
-  rise(el: HTMLElement, by: number, beside?: (by: number, clock: KeyframeAnimationOptions) => Animation | undefined): boolean {
+   *  `beside`: what goes with what comes in under the foot. `pace`: it is the foot that went by as much, in this time and curve,
+   *  or by the rows' own where those are on their way already. */
+  rise(el: HTMLElement, by: number, beside?: (by: number, clock: KeyframeAnimationOptions) => Animation | undefined, pace?: Pace): boolean {
     const rows = el.firstElementChild
     if (this.rising?.waits) this.risen()
     if (Math.abs(by) < 1 || fromEnd(el) > 1 || !(rows instanceof HTMLElement) || !this.rises(el)) return false
-    const before = this.rising?.runs.find((run) => run.effect), on = (before && goesOn(before, this.rising!.by, by, TAP_GLIDE.ms)) ?? { way: by, duration: TAP_GLIDE.ms, easing: 'ease-in-out', began: null }
+    const before = this.rising?.runs.find((run) => run.effect), { left, ms } = before ? stillToGo(before) : { left: 0, ms: 0 }, foot = (this.rising?.foot ?? 0) * left + (pace ? by : 0)
+    // A message that is coming in keeps its time, whatever he calls up in the foot meanwhile.
+    const on = (before && goesOn(before, this.rising!.by, by, pace ? Math.max(pace.duration, ms) : TAP_GLIDE.ms)) ?? { way: by, ...(pace ?? { duration: TAP_GLIDE.ms, easing: 'ease-in-out', began: null }) }
     this.risen()
     const over = this.lift?.px ?? 0, most = el.clientHeight - over, way = Math.max(-most, Math.min(on.way, most)), view = el.getBoundingClientRect()
     if (Math.abs(way) < 1) return false
     const moves: Element[] = []
     for (let row = rows.lastElementChild as HTMLElement | null; row; row = row.previousElementSibling as HTMLElement | null) {
       // One that still grows is drawn to its foot of now alone (rows-go.ts).
-      const foot = Math.max(row.getBoundingClientRect().bottom - view.top, row.offsetTop + row.offsetHeight - el.scrollTop)
-      if (foot < over - Math.max(way, 0)) break
+      const end = Math.max(row.getBoundingClientRect().bottom - view.top, row.offsetTop + row.offsetHeight - el.scrollTop)
+      if (end < over - Math.max(way, 0)) break
       moves.push(row)
     }
     if (!moves.length) return false
     for (const el of this.hung) el.isConnected ? moves.push(el) : this.hung.delete(el)
     // Rows drawn past the list's end would make the list longer: they are cut there, or at the card of a job under them.
-    const under = rows.nextElementSibling, room = !under || under.matches('.status-room') ? Math.max(0, Math.floor(view.bottom - rows.getBoundingClientRect().bottom)) : 0
+    const under = rows.nextElementSibling, room = Math.max(0, Math.floor(!under || under.matches('.status-room') ? view.bottom - rows.getBoundingClientRect().bottom : foot))
     // Coming down they are never past it, and what stands above the place the list has now is seen all the same.
     if (way > 0) {
       rows.style.overflowY = 'clip'
@@ -663,9 +668,11 @@ export class Following {
     el.style.overflowAnchor = 'none'
     // An iPhone can draw a frame before the move's own time begins: without the fill every row stood at the end in that one.
     const { duration, easing, began } = on, clock = { duration, easing, began, fill: 'backwards' as const }
-    const runs = moves.map((row) => row.animate([{ translate: `0 ${way}px` }, { translate: '0 0' }], clock))
-    const other = beside?.(way, clock)
+    // (A row that springs back from his swipe has that way in its `translate`: 05-messages.css.)
+    const runs = moves.map((row) => row.animate(row.matches('[data-reply-return]') ? [{ transform: `translateY(${way}px)` }, { transform: 'translateY(0)' }] : [{ translate: `0 ${way}px` }, { translate: '0 0' }], clock))
+    const other = beside?.(way - foot, clock)
     if (other) runs.push(other)
+    if (Math.abs(foot) >= 1) for (const part of el.children) if (part !== rows && part.childElementCount) runs.push(part.animate([{ translate: `0 ${foot}px` }, { translate: '0 0' }], clock))
     begin(runs, began)
     const end = () => {
       if (this.rising?.runs !== runs) return
@@ -674,8 +681,21 @@ export class Following {
       el.style.overflowAnchor = rows.style.overflowY = rows.style.paddingBottom = rows.style.marginBottom = ''
     }
     runs[0]!.onfinish = end
-    this.rising = { by: way, runs, clock, end }
+    this.rising = { by: way, foot, runs, clock, end }
     return true
+  }
+  /** The list is drawn on by `px` from now on (scroller.ts), and so are its rows, for as long as they are on their way: cut further
+   *  down than that they made it longer than it is. */
+  draws(el: HTMLElement, px: number) {
+    const { style } = el.firstElementChild as HTMLElement, room = parseFloat(style.paddingBottom) + px - drawnOn(el)
+    drawOn(el, px)
+    if (!this.rising || Number.isNaN(room)) return
+    style.paddingBottom = `${Math.max(0, room)}px`
+    style.marginBottom = `${Math.min(0, -room)}px`
+  }
+  /** His finger has come down on the foot of the chat, which is on its way: the rows stand with it, and go on as he lifts. */
+  stand(down: boolean) {
+    if (!this.rising?.waits) this.rising?.runs.forEach((run) => (down ? run.pause() : run.play()))
   }
   /** Something outside the list goes with its rows, now and when more comes. */
   along(el: HTMLElement) {
@@ -717,7 +737,7 @@ export class Following {
     if (this.putAgain(el)) return
     // Only a scroll with nothing laid out anew is the drag's: the page changing under a finger
     // that is down (the box fitting itself, the keyboard) scrolls the list without the finger.
-    const laid = el.clientHeight !== this.size.pane || el.scrollHeight !== this.size.content
+    const laid = paneOf(el) !== this.size.pane || contentOf(el) !== this.size.content
     const f = this.finger
     const drag = f && !f.done && !laid && el.scrollTop !== this.at && this.upright() ? f.moved : undefined
     if (drag) f!.done = true

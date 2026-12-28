@@ -98,26 +98,27 @@ const before = new WeakMap<Page, string>()
 const sentBy = async (p: Page) => { const m = await last(p); return m.id === before.get(p) ? [] : names(m) }
 const names = (m: Sent) => m.attachments.map((a) => a.filename.replace(/^voice-message\..*/, 'voice'))
 
-// What opens over the box or says "Release to Send" stands above the pictures: also when their row was measured on its way.
+// What opens over the box or says "Release to Send" stands above the pictures: also when their row was measured with the foot on its way.
 for (const size of ['phone', { width: 1024, height: 1366 }] as const) test.skipIf(!behaviour)(`the room over the box is that of the pictures, while their row comes and after: ${size === 'phone' ? size : 'iPad'}`, async () => {
   const p = await open(size, (p) => p.context().addInitScript(() => {
-    const animate = Element.prototype.animate
-    Element.prototype.animate = function (...how) { const run = animate.apply(this, how); if (this.matches('.upload-row')) run.pause(); return run }
+    const animate = Element.prototype.animate, held: Animation[] = []
+    Object.assign(window, { held })
+    Element.prototype.animate = function (...how) { const run = animate.apply(this, how); if (this.closest('.chat-foot')) { run.pause(); held.push(run) } return run }
   }))
   try {
     const room = () => p.evaluate(async () => {
       for (let i = 0; i < 3; i++) await new Promise(requestAnimationFrame)
       const row = document.querySelector<HTMLElement>('.upload-row')!, foot = row.closest<HTMLElement>('.footer')!, box = foot.querySelector('.composer')!.getBoundingClientRect()
-      return { moves: row.getAnimations().length, over: Math.round(box.top - parseFloat(foot.style.getPropertyValue('--stack-h')) - row.querySelector('.upload-thumb')!.getBoundingClientRect().top) }
+      return { moves: (window as unknown as { held: Animation[] }).held.length, over: Math.round(box.top - parseFloat(foot.style.getPropertyValue('--stack-h')) - row.querySelector('.upload-thumb')!.getBoundingClientRect().top) }
     })
-    // The row comes on its way only to somebody who looks on at the chat's end, and not in the first second of the chat.
+    // The foot goes only for somebody who looks on at the chat's end, and not in the first second of the chat.
     await expect.poll(() => p.locator('.chat-history').evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop)).toBeLessThan(1)
     await atRest(p, '.chat-history > *')
     await p.waitForTimeout(1200)
     await pick(p)
     const coming = await room()
-    expect(coming.moves).toBe(1)
-    await p.evaluate(() => { for (const run of document.querySelector('.upload-row')!.getAnimations()) run.finish() })
+    expect(coming.moves).toBeGreaterThan(0)
+    await p.evaluate(() => { for (const run of (window as unknown as { held: Animation[] }).held) run.finish() })
     const there = await room()
     // Clear of them, and no gap either.
     expect(there.over).toBeLessThanOrEqual(0)

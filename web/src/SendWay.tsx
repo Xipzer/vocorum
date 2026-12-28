@@ -22,6 +22,7 @@ import { useSlides } from './slides.ts'
 import { runningCount, useWork, WorkUnread } from './JobCard.tsx'
 import { backgroundOf } from './background.ts'
 import { live, type Job } from './jobs.ts'
+import { placeInFoot } from './foot-grows.ts'
 import { FOOT, KEYBOARD_EVENT, keyboardLift } from './keyboard.ts'
 import { motionAt, settleAtOnce } from './motion.ts'
 import { queueName, queueAct, queueMark, queueMerge, rereadQueue, useThreadQueue } from './queue.ts'
@@ -204,7 +205,7 @@ export function SendStrip({ channelId, busy, children, jobs = [], onJump, onEdit
     if (!el || !line || !label) return
     const footer = line.closest<HTMLElement>('.footer')
     const box = ((isPhone ? footer?.querySelector<HTMLElement>('.composer-box') : footer) ?? line).getBoundingClientRect()
-    const s = line.getBoundingClientRect(), l = label.getBoundingClientRect()
+    const s = placeInFoot(line), l = placeInFoot(label)
     // Never over the box: its bottom stops a pixel above it. Its edges are the box's, as every
     // layer docked above the box: never past them. (It was placed to leave room round the count;
     // where the count ends at the box's edge, as on a phone, that room put it 4pt past the box's
@@ -236,7 +237,7 @@ export function SendStrip({ channelId, busy, children, jobs = [], onJump, onEdit
       el.style.setProperty('--wait-room', `max(0px, ${Math.floor(room)}px - var(--notice-room, 0px))`)
     }
     el.style.setProperty('--label-h', `${bottom - l.top + PAD}px`)
-    const p = el.getBoundingClientRect()
+    const p = placeInFoot(el)
     const cut = (v: number) => Math.max(0, v)
     const from = `${cut(l.top - PAD - p.top)}px ${cut(p.right - l.right - PAD)}px ${cut(p.bottom - bottom)}px ${cut(l.left - PAD - p.left)}px`
     lift.style.setProperty('--wait-cut', from)

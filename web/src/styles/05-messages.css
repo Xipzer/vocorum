@@ -294,10 +294,15 @@ div.steps {
 }
 /* While its rows go to a new place (rows-go.ts) none of them is drawn past its end. */
 .chat-history > [data-goes] { overflow-y: clip; }
-/* What has grown in it is cut at its foot for that long. The hover's bar of buttons hangs over a row's top and sides. */
-.chat-history [data-cut] { clip-path: inset(-60px -60px 0); }
-.chat-history [data-cut='ground'] { background: none !important; box-shadow: none !important; }
-.moving-ground { position: absolute; inset: 0; z-index: -1; pointer-events: none; }
+/* What gets taller or shorter in it, or in its foot, is cut at its own foot for that long (parts-go.ts). What is in it hangs over its
+   top as it gets shorter, and the hover's bar of buttons over a row's top and sides. */
+[data-cut] { clip-path: inset(-100vh -60px 0); }
+/* Its ground is a piece of its own that goes with its top, and ends at its foot in the rule and the corners it has there. */
+:is([data-cut='ground'], [data-ground]) { background: none !important; box-shadow: none !important; border-image: linear-gradient(transparent, transparent) 1 !important; }
+[data-cut='ground'] { will-change: transform; }
+.moving-ground, .moving-ground > i { position: absolute; pointer-events: none; }
+.moving-ground { z-index: -1; overflow: clip; }
+.moving-ground > i + i { inset: auto 0 0; height: 64px; }
 /* A card that folds to its first line: its outline and ground are a layer of their own, which goes along (unfold.ts). */
 .fold-frame {
   position: relative;
