@@ -29,7 +29,7 @@ export function Spark({ values }: { values: number[] }) {
   return (
     <svg className="db-spark" width={w} height={h} viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none" aria-hidden="true">
       {pts && <><linearGradient id={colours} gradientUnits="userSpaceOnUse" x1="0" x2="0" y1={h} y2="0">{TURNS.map((at) => <stop key={at} offset={at} />)}</linearGradient>
-      <polyline points={`0,${h} ${pts} ${w},${h}`} className="db-spark-fill" fill={`url(#${colours})`} />
+      <polyline points={`0,${h} ${pts} ${w},${h}`} className="db-spark-fill" />
       <polyline points={pts} className="db-spark-line" stroke={`url(#${colours})`} /></>}
     </svg>
   )

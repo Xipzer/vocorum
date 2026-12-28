@@ -88,10 +88,12 @@ test.skipIf(!behaviour)('in every theme: green, over amber to red by how full it
         ...Object.fromEntries([30, 85, 97].flatMap((n) => ['context', 'week', 'ring'].map((of) => [`${of} ${n}`, colour(n)]))),
         speed: 'white', first: 'white', cache: 'white', share: 'white', 'late 88': colour(30), 'late 96': colour(80), 'late 100': colour(100), close: colour(80), stopped: colour(100), 'close at 90': colour(90),
       })
-      // A line's colour goes by height: a peak is seen as one.
-      for (const [name, is] of [['line 30', white], ['line 80', at(0.8)], ['line 95', at(0.95)], ['line of speed', white]] as const) {
+      // A line's colour goes by height: a peak is seen as one. What is under it is as quiet as a bar's track.
+      const bare = await picture(part('context 30')), track = bare.at(bare.width - 10, bare.height / 2)
+      for (const [name, is] of [['line 30', at(0.3)], ['line 80', at(0.8)], ['line 95', at(0.95)], ['line of speed', white]] as const) {
         const line = part(name).locator('svg'), seen = await picture(line), high = 1 - Number(/\d+/.exec(name)?.[0] ?? 95) / 100
         expect(apart(seen.at(seen.width / 2, high * seen.height), is), `${theme}: ${name}`).toBeLessThan(0.04)
+        expect(apart(seen.at(seen.width / 2, seen.height - 2), track), `${theme}: under ${name}`).toBeLessThan(0.01)
       }
       const scale = await picture(part('scale')), seen = steps.map((n) => scale.at(n * 4 + 2, 4))
       expect(Math.max(...seen.map((c, n) => apart(c, at(n / 100)))), `${theme}: as the sheet's numbers say`).toBeLessThan(0.01)

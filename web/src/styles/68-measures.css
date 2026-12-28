@@ -44,9 +44,9 @@
 .usage-ring { --size: 20px; --hole: 50%; --rim: 79%; flex: none; display: block; width: var(--size); height: var(--size); background: var(--fill-control-hover); mask: radial-gradient(closest-side, #0000 calc(var(--hole) - 0.4px), #000 var(--hole) var(--rim), #0000 calc(var(--rim) + 0.4px)); }
 .usage-ring > i { --long: calc(var(--part) * 100%); display: block; height: 100%; background: conic-gradient(in oklch, var(--colours)); mask: conic-gradient(#000 calc(var(--part) * 100%), #0000 calc(var(--part) * 100% + 0.5%)); }
 .sheet-layer.phone:not(.pop) .sheet-item > .usage-ring { --size: 26px; }
-/* A line, by height: white while it is well, and what stands higher has the colour of its level (Measure.tsx). */
+/* A line, by height: each piece of it has the colour of the level it stands at (Measure.tsx). What is under it is as quiet as a track. */
 .db-spark-line { fill: none; stroke-width: 1.5; vector-effect: non-scaling-stroke; }
-.db-spark-fill { fill-opacity: 0.17; stroke: none; }
-.db-spark stop { stop-color: var(--text); }
+.db-spark-fill { fill: var(--fill-control-hover); stroke: none; }
+.db-spark stop { stop-color: var(--low, var(--text)); }
 .db-spark stop:nth-child(2) { stop-color: var(--mid, var(--text)); }
 .db-spark stop:nth-child(3) { stop-color: var(--high, var(--text)); }
