@@ -119,8 +119,22 @@ test.skipIf(!ready).each([['phone', 'Sam'], ['desktop', 'Robin']] as const)('on 
     await say('I will bring the sandwiches.')
     await p.getByText('Not delivered yet').waitFor({ timeout: 40_000 })
     await shot('3-chat')
+    // The page asks how it stands as the friend is back, and that answer comes later than the word that all is delivered.
+    const they = f.hub.friends.all().find((x) => x.name === name)!, then = await p.evaluate(async () => (await fetch('/client/friends')).json())
+    let held = false
+    await p.route('**/client/friends', async (r) => {
+      if (held || r.request().method() !== 'GET') return r.fallback()
+      held = true
+      while ((await f.hub.friends.box.waiting(they)).length) await p.waitForTimeout(100)
+      await p.waitForTimeout(1_500)
+      await r.fulfill({ json: then })
+    })
     await friend.again()
-    await p.getByText('Not delivered yet').waitFor({ state: 'detached', timeout: 60_000 })
+    await expect.poll(() => held, { timeout: 30_000 }).toBe(true)
+    await expect.poll(async () => (await f.hub.friends.box.waiting(they)).length, { timeout: 30_000 }).toBe(0)
+    await p.waitForTimeout(2_500)
+    await p.getByText('Not delivered yet').waitFor({ state: 'detached', timeout: 10_000 })
+    await p.unroute('**/client/friends')
 
     // Read anew the friend is still known: the profile opens, and New message has them.
     await p.reload()

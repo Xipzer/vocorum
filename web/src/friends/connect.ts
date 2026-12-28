@@ -35,17 +35,18 @@ export const friendBy = (userId: string) => store.data.friends?.find((f) => f.us
 export const keepFriend = (one: Friend) => store.setFriends([...friendsOf(store.data.friends).filter((f) => f.user_id !== one.user_id), one])
 
 // Read once the hub's state is in, and again when it says that they changed.
-let askedFor: number | undefined, asks = 0
+// What they are told while such an answer is under way is newer than the answer: it is asked for once more.
+let askedFor: number | undefined, asks = 0, answered = 0
 function read() {
   const mine = ++asks
   if (!mayConnect()) { askedFor = undefined; if (store.data.friends) { store.setFriends(undefined); store.setFriendLinks(undefined) } return }
   askedFor = store.snapshot
-  void call<{ friends: Friend[] }>('/client/friends').then(({ friends }) => { if (mine === asks) store.setFriends(friends) }, () => { if (mine === asks) askedFor = undefined })
+  void call<{ friends: Friend[] }>('/client/friends').then(({ friends }) => { if (mine === asks) { answered = mine; store.setFriends(friends) } }, () => { if (mine === asks) { answered = mine; askedFor = undefined } })
   void call<{ links: FriendLink[] }>('/client/friends/link').then(({ links }) => { if (mine === asks) store.setFriendLinks(links) }, () => {})
 }
 export function watchFriends() {
   const watch = () => { if (mayConnect() ? askedFor !== store.snapshot : askedFor !== undefined) read() }
-  const ends = [store.subscribe(watch), store.onEvent((type) => { if (type === 'FRIENDS_CHANGED') read() })]
+  const ends = [store.subscribe(watch), store.onEvent((type) => { if (type === 'FRIENDS_CHANGED' || (type === 'FRIEND_WAITING' && answered !== asks)) read() })]
   watch()
   return () => ends.forEach((end) => end())
 }
