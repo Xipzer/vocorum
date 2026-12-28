@@ -157,7 +157,9 @@ test.skipIf(!behaviour)('the card folds as one: its outline goes with its line a
   const way = await p.evaluate(async () => {
     const el = document.querySelector<HTMLElement>('.secret-ask')!, pane = el.closest('.chat-history')!, row = el.closest('.message')!
     const place = () => {
-      const box = el.getBoundingClientRect(), line = getComputedStyle(el, '::after'), top = box.top + 1 + parseFloat(line.top), foot = box.bottom - 1 - parseFloat(line.bottom)
+      // Its outline, which is a piece of its own on the way (web/src/parts-go.ts).
+      const box = el.getBoundingClientRect(), line = getComputedStyle(el, '::after'), piece = el.querySelector(':scope > .moving-ground')
+      const top = piece ? piece.firstElementChild!.getBoundingClientRect().top : box.top + 1 + parseFloat(line.top), foot = piece ? piece.getBoundingClientRect().bottom : box.bottom - 1 - parseFloat(line.bottom)
       return { top, foot, head: el.querySelector('.secret-ask-head')!.getBoundingClientRect().top, next: row.nextElementSibling!.getBoundingClientRect().top, above: box.top - row.previousElementSibling!.getBoundingClientRect().bottom }
     }
     const runs = () => pane.getAnimations({ subtree: true }).filter((a) => !(a instanceof CSSTransition) && !(a instanceof CSSAnimation))
