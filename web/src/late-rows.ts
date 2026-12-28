@@ -1,4 +1,4 @@
-// A chat on a phone comes in with the rows round his place: the last ones, or from a little above the message he
+// A chat comes in with the rows round his place: the last ones, or from a little above the message he
 // read last or the place he left it at, and a screen above what he sees. The rest of what it holds is drawn a few
 // rows at a time once it is in and nothing moves. All of it at once kept the page for the time of four frames after
 // the tap, for ten screens of rows of which he sees one. In a thread with much new in it most of them lie below him: there an
@@ -18,7 +18,7 @@ const STEP = 6
 // A row not drawn yet counts as so many px.
 const GUESS = 64
 
-/** `all`: he goes to a message of his choice, or does something with the list: every row is drawn, as anywhere but a phone. */
+/** `all`: he goes to a message of his choice, or does something with the list: every row is drawn. */
 export function useLateRows(scroller: RefObject<HTMLElement | null>, follow: Following, all: boolean) {
   const [few, setFew] = useState(FEW)
   // Those below his place, his own among them. 0: all.
