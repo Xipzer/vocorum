@@ -3,7 +3,9 @@
 // under it, and one finger moves it about while it is larger than its fit. As Discord's viewer.
 // The page's own zoom is refused over the viewer (touch-action in media.css, and WebKit's gesture
 // events here): left to it, a pinch on an iPhone zoomed the whole page behind the picture too.
-// Only the picture's transform moves (the compositor's work); its layout never changes.
+// Only the picture's transform moves; its layout never changes. While it moves it is on a layer of its own, so a step slides
+// what is drawn already instead of drawing it again. At rest it is drawn into the page once more, at the size it has: a photo
+// held upright, an SVG and a document's page are drawn on a layer for its fit alone, and enlarged on one they are not sharp.
 //
 // The same logic drives the Workspace kit's picture viewer (web/workspace-kit/viewer.ts; the kit
 // serves this file with its types taken out, scripts/kit-shared.mjs). There it also takes the
@@ -47,6 +49,14 @@ const MAX = 5
 // its way takes at it (the first rise of LEAVE), and is all but at rest long before its end.
 const COAST = 500, LEAVE = 'cubic-bezier(0.16, 1, 0.3, 1)', SLOPE = 6.25
 const GLIDE = 250
+// Once nothing has moved it for this long, it rests. Two pinches in a row are one move.
+const REST = 150
+// WebKit wipes the place of what has moved by whole px, reckoned from a place and a size each cut down to 1/64 px. A right
+// or lower edge a hair past a whole px is drawn on the next row of the screen too, which is not wiped: it stayed on the
+// black as a line. So such an edge is laid on the whole px it is a hair past; one that stands on a whole px stays there. A
+// layer alone does not do it: it is taken from such a place, and an iPhone short of memory gives a page none.
+const HAIR = 1 / 16
+const pastHair = (edge        , view        ) => { const by = edge - Math.floor(edge); return edge < view && by < HAIR ? by : 0 }
 
 /** Adds a listener and returns what takes it off: perf.ts listen() in the app, plainListen in the kit. */
 
@@ -77,6 +87,10 @@ export function installPinch(layer             , picture                        
   let pan                                                                      = null
   // A move under way, until when, and whether it is a coast, which a finger stops where it is.
   let moving = 0, coasting = false, rested = 1, drawn = ''
+  let resting
+  // Its box without its transform, as last measured (place).
+  let lies = { left: 0, top: 0, width: 0, height: 0 }
+  let drag                                                                                      = null
   // Whether this stroke has been taken from the picture (interrupt): what is left of it moves nothing.
   let dropped = false
   const across = fingerSpeed(), along = fingerSpeed()
@@ -86,17 +100,28 @@ export function installPinch(layer             , picture                        
   let down1                                  = null
   let touchedAt = -Infinity
   const limit = () => (el && options.max ? Math.max(1, options.max(el)) : MAX)
+  // Its layer is given back once it rests and nothing holds it.
+  const settle = () => {
+    window.clearTimeout(resting)
+    resting = window.setTimeout(() => { if (el && !pinch && !pan && !drag) el.style.willChange = '' }, Math.max(0, moving - performance.now()) + REST)
+  }
   const write = (glide         , ms = GLIDE, ease = 'cubic-bezier(0.32, 0.72, 0, 1)') => {
     if (!el) return
+    if (s !== 1 || tx || ty) {
+      tx -= pastHair(lies.left + tx + lies.width * s, window.innerWidth)
+      ty -= pastHair(lies.top + ty + lies.height * s, window.innerHeight)
+    }
     const to = s === 1 && !tx && !ty ? '' : `translate(${tx}px, ${ty}px) scale(${s})`
     // Left where it is, nothing is under way.
     moving = glide && to !== drawn && !still() ? performance.now() + ms : 0
+    if (to !== drawn) el.style.willChange = 'transform'
     drawn = to
     coasting = false
     el.style.transition = moving ? `transform ${ms}ms ${ease}` : 'none'
     el.style.transformOrigin = '0 0'
     el.style.transform = to
     layer.toggleAttribute('data-pinched', s > 1)
+    settle()
   }
   const rest = () => { if (s !== rested) options.onRest?.(rested = s) }
   const reset = () => { s = 1; tx = 0; ty = 0; write(true); rest() }
@@ -108,12 +133,12 @@ export function installPinch(layer             , picture                        
     write(false)
   }
   // Where the picture lies without its transform. Only while no move is under way, and before tx and ty change.
-  const place = () => { const r = el .getBoundingClientRect(); return { left: r.left - tx, top: r.top - ty } }
+  const place = () => { const r = el .getBoundingClientRect(); return lies = { left: r.left - tx, top: r.top - ty, width: r.width / s, height: r.height / s } }
   // The picture under the pointer, taken up afresh when it changed (the viewer stepped to the next).
   const take = () => {
     const pic = picture()
     if (!pic || skip()) return false
-    if (pic !== el) { if (el) el.style.transform = ''; el = pic; s = rested = 1; tx = ty = moving = 0; drawn = '' }
+    if (pic !== el) { if (el) el.style.transform = el.style.willChange = ''; el = pic; s = rested = 1; tx = ty = moving = 0; drawn = '' }
     return true
   }
   const two = (t           ) => ({ d: Math.hypot(t[0] .clientX - t[1] .clientX, t[0] .clientY - t[1] .clientY), x: (t[0] .clientX + t[1] .clientX) / 2, y: (t[0] .clientY + t[1] .clientY) / 2 })
@@ -219,6 +244,7 @@ export function installPinch(layer             , picture                        
     const pinching = Boolean(pinch), panned = pan
     if (e.touches.length < 2) pinch = null
     if (e.touches.length === 0) pan = null
+    settle()
     // A double tap: two short taps close together, one finger each.
     if (options.doubleTap && !pinching && !moved && e.touches.length === 0 && e.changedTouches.length === 1 && el) {
       const t = e.changedTouches[0] , now = e.timeStamp
@@ -248,7 +274,6 @@ export function installPinch(layer             , picture                        
     const step = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY
     zoomAt(s * Math.exp(-step * (e.ctrlKey ? 0.01 : 0.002)), e.clientX, e.clientY, false)
   }
-  let drag                                                                                      = null
   let dragged = -Infinity
   const down = (e              ) => {
     if (e.pointerType !== 'mouse' || e.button !== 0 || !take() || s <= 1) return
@@ -302,6 +327,7 @@ export function installPinch(layer             , picture                        
       dropped = true
       const held = pinch || pan
       pinch = pan = null
+      settle()
       if (!el || (!held && s <= 1)) return
       if (s <= 1.02) return reset()
       hold()
@@ -318,6 +344,8 @@ export function installPinch(layer             , picture                        
     /** Whether a mouse drag just ended: the click that follows it is not a tap. */
     justDragged: () => performance.now() - dragged < 300,
     stop: () => {
+      window.clearTimeout(resting)
+      if (el) el.style.willChange = ''
       for (const remove of off) remove()
       layer.removeEventListener('touchcancel', end)
       layer.removeEventListener('gesturestart', refuse)

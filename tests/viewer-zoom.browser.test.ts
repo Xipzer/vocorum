@@ -212,3 +212,60 @@ test.skipIf(!behaviour)('a computer: a click zooms the picture in one move about
     expect(await p.locator('.lightbox-stage > i').count()).toBe(0)
   } finally { await p.context().close() }
 }, 60_000)
+
+/** Whether the picture is on a layer of its own now. */
+const lifted = (p: Page) => p.locator('.lightbox-stage img').first().evaluate((e) => getComputedStyle(e).willChange === 'transform')
+
+test.skipIf(!behaviour)('a picture that moves is on a layer of its own from the first step until it rests', async () => {
+  const p = await open()
+  try {
+    const rests = (what: string) => expect.poll(() => lifted(p), { message: what }).toBe(false)
+    expect(await lifted(p), 'untouched').toBe(false)
+    // One step of two fingers, which stay down longer than any rest lasts.
+    await fingers(p, apart(W / 2, H / 2, 100, 130, 1), { lift: false })
+    expect(await lifted(p), 'the first step').toBe(true)
+    await p.waitForTimeout(400)
+    expect(await lifted(p), 'held').toBe(true)
+    await fingers(p, apart(W / 2, H / 2, 130, 300), { down: false })
+    expect(await lifted(p), 'let go of').toBe(true)
+    await rests('enlarged, at rest it is drawn at its size')
+    await fingers(p, line([280, 480], [200, 480], 6))
+    expect(await lifted(p), 'thrown').toBe(true)
+    await p.waitForTimeout(250)
+    expect(await lifted(p), 'on its way').toBe(true)
+    await rests('come to rest')
+    await twice(p, 200, H / 2)
+    expect(await lifted(p), 'a double tap').toBe(true)
+    await rests('at its fit')
+    expect(await p.locator('.lightbox-stage img').first().evaluate((e) => (e as HTMLElement).style.transform)).toBe('')
+  } finally { await p.context().close() }
+}, 60_000)
+
+// WebKit left the row it is drawn on past a whole px on the black, a line as wide as the picture (pinch.ts, HAIR).
+test.skipIf(!behaviour)('no right or lower edge that is seen stands a hair past a whole px, at any step or at rest', async () => {
+  const p = await open()
+  try {
+    const watch = () => p.locator('.lightbox-stage img').first().evaluate((e) => {
+      const w = window as unknown as { hairs: string[]; steps: number }
+      w.hairs = []; w.steps = 0
+      const look = () => {
+        const r = e.getBoundingClientRect()
+        w.steps++
+        for (const [name, at, view] of [['right', r.right, innerWidth], ['foot', r.bottom, innerHeight]] as const) if (at < view - 0.01 && at % 1 > 1 / 1024 && at % 1 < 1 / 20) w.hairs.push(`${name} ${at}`)
+      }
+      new MutationObserver(look).observe(e, { attributeFilter: ['style'] })
+    })
+    await watch()
+    for (let i = 0; i < 4; i++) {
+      await fingers(p, apart(W / 2 + i, H / 2 - i * 7.3, 100, 171.7 + i * 3.1, 40))
+      await rest(p)
+      await fingers(p, line([200, 480], [203.7, 431.3], 20))
+      await rest(p)
+      await fingers(p, apart(W / 2, H / 2, 200, 61.3 + i, 40))
+      await rest(p)
+    }
+    const { hairs, steps } = await p.evaluate(() => { const { hairs, steps } = window as unknown as { hairs: string[]; steps: number }; return { hairs, steps } })
+    expect(steps).toBeGreaterThan(300)
+    expect(hairs, `of ${steps} steps`).toEqual([])
+  } finally { await p.context().close() }
+}, 60_000)
