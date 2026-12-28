@@ -48,6 +48,10 @@ html[data-motion='reduce'] .voice-tile.ringing .avatar { animation: none; }
 .voice-tile-rings { flex: none; font-weight: 400; opacity: 0.8; }
 .dm-call .voice-tile.ringing .voice-tile-name { flex-direction: column; gap: 0; }
 .voice-stage > .ring-again { flex: none; }
+.voice-stage > .call-away { flex: none; margin: 0; font: 400 14px/20px var(--font); color: var(--text-muted); }
+/* A friend who can't be called now: a press says why. */
+.call-button[aria-disabled] { opacity: var(--disabled-opacity); }
+.call-button[aria-disabled]:is(:hover, :active) { background: none; }
 
 /* Somebody calls: a card over whatever is open, a banner on a phone. */
 .incoming-calls { position: fixed; top: calc(max(var(--window-top, 0px), var(--screen-top)) + 72px); left: 50%; translate: -50% 0; z-index: var(--z-notice); display: flex; flex-direction: column; gap: 8px; }

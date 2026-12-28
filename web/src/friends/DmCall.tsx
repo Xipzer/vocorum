@@ -8,11 +8,11 @@ import { Avatar } from '../Avatar.tsx'
 import { E } from '../emoji.tsx'
 import { FormError } from '../ErrorNote.tsx'
 import { Icon } from '../icons.tsx'
-import { dmName, dmUser } from '../store.ts'
+import { dmName, dmUser, store, useStore } from '../store.ts'
 import { useFades } from '../LineParts.tsx'
 import { Controls, RoomTiles, useCallGlide } from '../Voice.tsx'
 import { useVoice } from '../voice.ts'
-import { call, callIn, canCall } from './dm-calls.ts'
+import { call, callIn, canCall, noCall } from './dm-calls.ts'
 import { ring } from './ring.ts'
 import { RingAgain } from './RingAgain.tsx'
 
@@ -23,11 +23,11 @@ const useHere = (channelId: string) => {
 
 /** In a direct message's header. */
 export function CallButton({ channel, state }: { channel: Channel; state: HubState }) {
-  const here = useHere(channel.id)
+  const here = useHere(channel.id), why = useStore(() => noCall(channel.id))
   if (here || !canCall(state, channel)) return null
   // Someone in it already: the same press answers or joins.
   const label = callIn(state, channel.id) ? 'Join Call' : 'Start Voice Call'
-  return <button className="icon-button call-button" onClick={() => call(channel)} aria-label={label} title={label}><Icon name="phone" /></button>
+  return <button className="icon-button call-button" aria-disabled={Boolean(why) || undefined} onClick={() => (why ? store.fail(why) : call(channel))} aria-label={label} title={why ?? label}><Icon name="phone" /></button>
 }
 
 /** The call above the messages: his own, or one he can still join. While it rings for him the card says so. */

@@ -575,7 +575,7 @@ export async function setInput(id: string) {
 }
 
 /** Join a voice channel, or with `live` (and its name) talk to a thread, its talk room, or call a person. */
-export async function join(channelId: string, meId: string, live?: { title: string; person?: boolean }, leaveOther = false) {
+export async function join(channelId: string, meId: string, live?: { title: string; person?: boolean; /** Why this person can't be reached, where that is known. */ why?: () => string | null }, leaveOther = false) {
   const person = live?.person === true, talk = Boolean(live) && !person
   if (ui.channelId === channelId && ui.status !== 'idle') return
   if (!leaveOther && asksToLeaveCall(() => void join(channelId, meId, live, true))) return
@@ -641,7 +641,7 @@ export async function join(channelId: string, meId: string, live?: { title: stri
   session = s
 
   const ended = (e: Closed, opened: boolean) => {
-    if (live) set({ talkEnded: (person ? callClosed : talkClosed)(e, opened) })
+    if (live) set({ talkEnded: (!opened && live.why?.()) || (person ? callClosed : talkClosed)(e, opened) })
     else set({ error: CLOSED[e.code] ?? (e.code === 1000 ? null : e.reason || 'Voice disconnected. Join again to reconnect.') })
   }
   let unheard: ReturnType<typeof setTimeout> | undefined

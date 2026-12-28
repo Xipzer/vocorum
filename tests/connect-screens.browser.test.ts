@@ -109,7 +109,8 @@ test.skipIf(!ready).each([['phone', 'Sam'], ['desktop', 'Robin']] as const)('on 
 
     await friend.say('Hello! The boat is back in the water.')
     await p.getByText('The boat is back in the water.').first().waitFor({ timeout: 20_000 })
-    expect(await p.getByRole('button', { name: 'Start Voice Call' }).count()).toBe(0)
+    // Both Vocorums can, so the phone is there (connect-call.browser.test.ts).
+    await p.getByRole('button', { name: 'Start Voice Call' }).waitFor()
     const say = async (words: string) => { const box = p.locator('.composer textarea').last(); await box.fill(words); await (phone ? press(/^Send/) : box.press('Enter')) }
     await say('Lovely. Shall we take it out on Sunday?')
     await expect.poll(async () => (await friend.chat()).join('\n'), { timeout: 20_000 }).toContain('take it out on Sunday')
