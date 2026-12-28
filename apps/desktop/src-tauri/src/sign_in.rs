@@ -318,13 +318,17 @@ impl SignIn {
       self.over(id, Came::Ended("stopped"), &shut);
       return Err(why);
     }
+    // Before a taken port is said, which leaves the page open.
+    if let Ok(ended) = stop.try_recv() {
+      return Ok(self.over(id, ended, &shut));
+    }
     let Some(ears) = ears else { return Ok(self.over(id, Came::Taken, &shut)) };
     Ok(self.wait(id, shut, asked.to, computer, ears, stop, turn).await)
   }
 
   /// The same tab goes on to this page.
   async fn next(&'static self, page: &str, asked: Asked, computer: String) -> Result<Came, &'static str> {
-    let (tell, stop) = oneshot::channel();
+    let (tell, mut stop) = oneshot::channel();
     let (id, shut, tab) = {
       let mut now = self.now();
       let Some(now) = now.1.as_mut().filter(|now| now.page == page) else { return Ok(Came::Ended("stopped")) };
@@ -342,6 +346,10 @@ impl SignIn {
     };
     let turn = self.ears.lock().await;
     let ears = listen(&asked.to).await;
+    // The tab says its last line then, and closes.
+    if let Ok(ended) = stop.try_recv() {
+      return Ok(ended);
+    }
     if tab.send(asked.url).is_err() {
       return Ok(self.over(id, Came::Ended("time"), &shut));
     }
@@ -810,23 +818,46 @@ mod tests {
   /// iOS does not close a page that it is still bringing up: it would stand there with nobody listening.
   #[tokio::test]
   async fn one_stopped_while_its_page_comes_up_is_closed_once_it_is_there() {
+    for taken in [false, true] {
+      let sign = quick();
+      let (asked, port) = page_for("127.0.0.1");
+      let _other = if taken { Some(TcpListener::bind(("127.0.0.1", port)).await.unwrap()) } else { None };
+      let (there, closed) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
+      let (up, comes) = oneshot::channel::<()>();
+      let (opened, seen, count) = (there.clone(), there.clone(), closed.clone());
+      let open = move |_, _| async move {
+        let _ = comes.await;
+        opened.store(1, Ordering::SeqCst);
+        Ok(())
+      };
+      let task = tokio::spawn(sign.begin("main", asked, "garden-pc".into(), open, move |_| {
+        count.fetch_add(seen.load(Ordering::SeqCst), Ordering::SeqCst);
+      }));
+      sleep(Duration::from_millis(700)).await;
+      sign.stop("main");
+      up.send(()).unwrap();
+      assert_eq!(task.await.unwrap(), Ok(Came::Ended("stopped")), "taken: {taken}");
+      assert_eq!(closed.load(Ordering::SeqCst), 1, "taken: {taken}");
+    }
+  }
+
+  #[tokio::test]
+  async fn one_stopped_before_the_tab_goes_on_leaves_no_page_also_at_a_taken_port() {
     let sign = quick();
-    let (there, closed) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
-    let (up, comes) = oneshot::channel::<()>();
-    let (opened, seen, count) = (there.clone(), there.clone(), closed.clone());
-    let open = move |_, _| async move {
-      let _ = comes.await;
-      opened.store(1, Ordering::SeqCst);
-      Ok(())
-    };
-    let task = tokio::spawn(sign.begin("main", page_for("127.0.0.1").0, "garden-pc".into(), open, move |_| {
-      count.fetch_add(seen.load(Ordering::SeqCst), Ordering::SeqCst);
-    }));
-    sleep(Duration::from_millis(700)).await;
+    let (first, port) = page_for("127.0.0.1");
+    let (task, shuts) = begun(sign, "main", first).await;
+    let tab = tokio::spawn(async move { ask("127.0.0.1", port, &format!("GET /auth/callback?code=x&state={STATE}")).await });
+    assert!(matches!(task.await.unwrap(), Ok(Came::Address(_))));
+    let _other = TcpListener::bind(("127.0.0.1", port)).await.unwrap();
+    let turn = sign.ears.lock().await;
+    let task = tokio::spawn(sign.next("main", at("127.0.0.1", port), "shed-pc".into()));
+    sleep(Duration::from_millis(100)).await;
     sign.stop("main");
-    up.send(()).unwrap();
+    drop(turn);
     assert_eq!(task.await.unwrap(), Ok(Came::Ended("stopped")));
-    assert_eq!(closed.load(Ordering::SeqCst), 1);
+    assert!(tab.await.unwrap().contains("Approved for garden-pc."));
+    sleep(Duration::from_millis(200)).await;
+    assert_eq!(shuts.load(Ordering::SeqCst), 1);
   }
 
   #[tokio::test]
