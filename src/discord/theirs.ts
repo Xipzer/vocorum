@@ -319,15 +319,18 @@ async function until(what: string, ms: number, pid: string, is: () => Promise<bo
 type Say = (next: Partial<DiscordSide>) => void
 export type Move = { side: () => DiscordSide; say: Say; log: (line: string) => void }
 
+export const isSettled = (side: DiscordSide | null) => side?.was !== undefined && (side.settled === true || side.stage === 'ready')
+
 /** The move of this Kimaki, written down at each step. One that fails goes back to how it was. */
-export async function move(paths: HubPaths, found: Found, { copy, log }: { copy: boolean; log: (line: string) => void }, work: (at: Move) => Promise<void>): Promise<DiscordSide> {
+export async function move(paths: HubPaths, found: Found, { copy, log, job }: { copy: boolean; log: (line: string) => void; job?: boolean }, work: (at: Move) => Promise<void>): Promise<DiscordSide> {
   const before = readSide(paths)
-  let side: DiscordSide = { dataDir: found.dataDir, bot: found.bot, you: found.you, servers: found.servers.map(({ id, name }) => ({ id, name })), copy, stage: 'look', at: '', since: before?.was ? before.since : Date.now(), ...(before?.was && { was: before.was }) }
+  let side: DiscordSide = { dataDir: found.dataDir, bot: found.bot, you: found.you, servers: found.servers.map(({ id, name }) => ({ id, name })), copy, stage: 'look', at: '', since: before?.was ? before.since : Date.now(), ...(before?.was && { was: before.was, ...(isSettled(before) && { settled: true }) }), ...(job && { job, ...(before?.cuts && { cuts: before.cuts }) }) }
   const say: Say = (next) => writeJson(sideFile(paths), (side = { ...side, ...next, at: new Date().toISOString(), by: thisProcess() }))
   const rest = () => { const { by: _, ...now } = side; writeJson(sideFile(paths), (side = now)) }
   try {
     say({ stage: 'look' })
     await work({ side: () => side, say, log })
+    delete side.cuts
     say({ stage: 'ready' })
     rest()
     return side
@@ -335,7 +338,7 @@ export async function move(paths: HubPaths, found: Found, { copy, log }: { copy:
     const failed = (error as Error).message
     if (side.was) {
       log(`${failed} Going back to how it was.`)
-      await goBack(paths, side).then(() => { delete side.was }, (e: Error) => log(e.message))
+      await goBack(paths, side).then(() => { delete side.was; delete side.settled }, (e: Error) => log(e.message))
     }
     say({ stage: 'failed', failed })
     rest()
@@ -373,6 +376,8 @@ export async function switchOver(paths: HubPaths, { side, say, log }: Move, { ma
     log('Stopping Kimaki on Discord...')
     if (at) {
       keys = await terminalKeys(at.pid, (name) => log(`${name} has a line break in it and could not come along.`))
+      // Nothing else has them once it is stopped, and the computer may go off before ours has started with them.
+      if (Object.keys(keys).length) writeWhole(settingsFile(paths), withKeys('', keys))
       await stopTheirs(was, at)
       const stopped = Date.now()
       await keepTheirs(paths, dataDir)
@@ -382,7 +387,8 @@ export async function switchOver(paths: HubPaths, { side, say, log }: Move, { ma
   } else say({ stage: 'switch' })
   await keepTheirs(paths, dataDir)
   log('Starting both together...')
-  if (keys && Object.keys(keys).length) writeWhole(path.join(paths.root, `${machine}.env`), withKeys(env, keys))
+  keys ??= keptKeys(paths)
+  if (Object.keys(keys).length) writeWhole(path.join(paths.root, `${machine}.env`), withKeys(env, keys))
   await startOurs(paths, side(), env, keys)
   await renewKimaki(paths, machine, dataDir, true)
   // Not only that one answers there: theirs could, started again by what Vocorum does not know.
@@ -438,11 +444,11 @@ async function removeService(name: string, paths: HubPaths) {
 type Back = { agent?: boolean; later?: (start: () => Promise<void>) => void }
 
 /** The person's own Kimaki runs as before; what was copied stays in Vocorum. False: nothing was connected. */
-export async function disconnectDiscord(paths: HubPaths, back: Back = {}): Promise<boolean> {
+export async function disconnectDiscord(paths: HubPaths, { job, ...back }: Back & { job?: boolean } = {}): Promise<boolean> {
   const side = readSide(paths)
   if (going(side)) throw new Error('Discord is being connected. Try again in a moment.')
   if (side?.was) {
-    writeJson(sideFile(paths), { ...side, stage: 'back', by: thisProcess() })
+    writeJson(sideFile(paths), { ...side, stage: 'back', at: new Date().toISOString(), by: thisProcess(), ...(job && { job }) })
     await goBack(paths, side, back).catch((error: Error) => {
       writeJson(sideFile(paths), { ...side, failed: error.message })
       throw error

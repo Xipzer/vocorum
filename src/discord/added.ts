@@ -6,12 +6,12 @@ import type { HubPaths } from '../config.ts'
 import { askHub } from '../join-computer.ts'
 import { takeChoices } from './choices.ts'
 import { discordPeer, readSide, type DiscordSide } from './side.ts'
-import { ableAgent, mayMove, move, ownData, STARTED_AGAIN, switchOver, type Found } from './theirs.ts'
+import { ableAgent, isSettled, mayMove, move, ownData, STARTED_AGAIN, switchOver, type Found } from './theirs.ts'
 
 type Options = { log?: (line: string) => void; code?: () => Promise<string> }
 
 export async function connectAdded(paths: HubPaths, { log = console.log, code: read = () => typed('Code: ') }: Options = {}): Promise<DiscordSide> {
-  const found = await mayMove(paths), first = !readSide(paths)?.was
+  const found = await mayMove(paths), first = !isSettled(readSide(paths))
   const { servers, copy } = await named(paths, found, read, log)
   if (!servers.length) throw new Error(`${found.servers.map((g) => g.name).join(', ')} is not in Vocorum yet. Bring it in on the hub's computer first: https://github.com/Xipzer/vocorum/blob/main/docs/migrate-from-discord.md`)
   return move(paths, { ...found, servers: servers.map((g) => ({ ...g, icon: null })) }, { copy, log }, async (at) => {
@@ -20,6 +20,7 @@ export async function connectAdded(paths: HubPaths, { log = console.log, code: r
     const { ours } = await switchOver(paths, at, { machine, env, online })
     // The first time: afterwards what was chosen here since would be lost.
     if (first) takeChoices(found.dataDir, ownData(paths))
+    at.say({ settled: true })
     if (!(await ours())) throw new Error(STARTED_AGAIN)
   })
 }

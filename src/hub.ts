@@ -68,7 +68,7 @@ import { GuestViews, onlyReads } from './guest-view.ts'
 import { KnownPerson, Members } from './members.ts'
 import { MachineIconStore } from './machine-icons.ts'
 import { removalRefused } from './home-server.ts'
-import { CatchUp } from './discord/move.ts'
+import { CatchUp, moveGoesOn, moveStands } from './discord/move.ts'
 import { ffmpegGoesOn, ffmpegStands, findsFfmpeg } from './ffmpeg.ts'
 import { GoesOn } from './goes-on.ts'
 import { talkGoesOn, talkStands } from './talk-choice.ts'
@@ -539,6 +539,7 @@ export class Hub {
     findsFfmpeg(this.options.paths)
     this.goesOn = new GoesOn([
       { name: 'agent', look: () => connectStands(this.options.paths), go: () => startConnect(this.options.paths, path.resolve(import.meta.dirname, '..'), { again: true }) },
+      { name: 'discord', look: () => moveStands(this.options.paths), go: () => moveGoesOn(this.options.paths) },
       { name: 'talk', look: () => talkStands(this.options.paths), go: () => talkGoesOn(this.options.paths, this.store) },
       // Only where it is not part of the one below.
       { name: 'voice notes', look: () => this.voiceNotes.stands(), go: () => this.voiceNotes.goesOn() },

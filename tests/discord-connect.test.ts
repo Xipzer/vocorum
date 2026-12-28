@@ -11,7 +11,8 @@ import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 import { initHub, loadConfig } from '../src/config.ts'
 import { connectDiscord, readsOf, withoutCopy } from '../src/discord/connect.ts'
 import { disconnectDiscord, discordRuns, launchdJobs, lookAtDiscord, theirChoices } from '../src/discord/theirs.ts'
-import { inStep, moveNow } from '../src/discord/move.ts'
+import { inStep, moveGoesOn, moveNow, moveStands } from '../src/discord/move.ts'
+import { jobs } from '../src/discord/local.ts'
 import { discordPeer, readSide } from '../src/discord/side.ts'
 import { startedAt } from '../src/folder-owner.ts'
 import { readEnv, runningPid } from '../src/platform.ts'
@@ -188,6 +189,28 @@ test.skipIf(process.platform !== 'linux')('the hub finds it by itself, one that 
   expect(await t.hub.twin.prisma.message.count({ where: { channelId: THREAD } })).toBe(2)
   expect(readSide(t.paths)!.was).toMatchObject({ how: 'command' })
   expect(Object.keys(readEnv(at('discord-side.settings'))).filter((name) => name === 'GARDEN_TOKEN')).toHaveLength(1)
+
+  // The computer goes off in the middle of the first move, before his choices are taken and with nothing on Discord: asked
+  // for in the app, the hub goes on with all that is left of it. One typed in a Terminal may have been ended there.
+  const whole = readSide(t.paths)!, side = (more: object) => fs.writeFileSync(at('discord-side.json'), JSON.stringify({ ...whole, settled: undefined, stage: 'switch', by: { pid: 2 ** 22 + 1, started: null }, ...more }))
+  const models = new DatabaseSync(at('kimaki-data/kimaki.db'))
+  models.exec('DELETE FROM channel_models')
+  process.kill(discordPid())
+  side({})
+  expect([moveStands(t.paths), (await moveNow(t.paths, true)).stage]).toEqual([false, 'failed'])
+  side({ job: true, cuts: 5 })
+  expect([moveStands(t.paths), (await moveNow(t.paths, true)).stage]).toEqual([false, 'failed'])
+  side({ job: true })
+  expect([moveStands(t.paths), (await moveNow(t.paths, true)).stage]).toEqual(['cut', 'switch'])
+  await moveGoesOn(t.paths)
+  expect(readSide(t.paths)!.cuts).toBe(1)
+  await expect.poll(() => readSide(t.paths)!.stage, { timeout: 90_000, interval: 500 }).toBe('ready')
+  expect(readSide(t.paths)).toMatchObject({ settled: true, was: { how: 'command' } })
+  expect(readSide(t.paths)).not.toHaveProperty('cuts')
+  expect(models.prepare('SELECT * FROM channel_models').all()).toEqual([{ channel_id: SHED, model_id: 'good/model' }])
+  models.close()
+  expect(started().findLast((s) => s.side === 'discord')).toMatchObject({ theirs: false, key: 'only-in-that-terminal', garden: 'a b' })
+  await expect.poll(async () => (await jobs(t.paths)).some((job) => job.running), { timeout: 40_000 }).toBe(false)
 
   await vi.waitFor(async () => expect((await inStep(t.paths))[0]!.state).toBe('step'), 40_000)
   expect(await disconnectDiscord(t.paths)).toBe(true)

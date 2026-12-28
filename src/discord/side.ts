@@ -3,6 +3,7 @@
 import path from 'node:path'
 import type { HubPaths } from '../config.ts'
 import { stillRuns, type thisProcess } from '../folder-owner.ts'
+import { worthIt } from '../goes-on.ts'
 import { readJson } from '../whole-file.ts'
 
 export type Named = { id: string; name: string }
@@ -30,11 +31,20 @@ export type DiscordSide = {
   since: number
   /** Set from the moment their Kimaki is stopped until it is theirs again. */
   was?: Was
+  /** What is done once is done: their choices are taken, the hub's own empty server is gone. */
+  settled?: true
+  /** Asked for in the app: cut off by the computer, the hub goes on with it. `cuts`: how often it did (goes-on.ts). */
+  job?: true
+  cuts?: number
 }
 
 export const sideFile = (paths: HubPaths) => path.join(paths.root, 'discord-side.json')
 export const readSide = (paths: HubPaths) => readJson<DiscordSide | null>(sideFile(paths), null)
 /** A move or its way back is being made now. */
 export const going = (side: DiscordSide | null) => side?.by !== undefined && stillRuns(side.by)
+/** Cut off half-way, with nobody at it: it goes on by itself. */
+export function cutOff(side: DiscordSide | null): side is DiscordSide {
+  return side !== null && side.job === true && side.by !== undefined && !going(side) && side.stage !== 'ready' && side.stage !== 'failed' && worthIt(side)
+}
 /** The folder of the Discord Kimaki this hub runs. Null: none. */
 export const discordPeer = (paths: HubPaths) => { const side = readSide(paths); return side?.was ? side.dataDir : null }

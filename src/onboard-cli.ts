@@ -311,7 +311,7 @@ function help(key: string) {
   console.log(HELP[key] ?? Object.values(HELP).map((h) => h.split('\n')[0]).join('\n'))
 }
 
-const BOOLEAN = new Set(['help', 'apart', 'download', 'when-idle', 'open', 'again', 'check', 'replace', 'delete-data', 'app', 'here', 'signed-commit', 'no-service', 'no-agent', 'no-pair', 'remove', 'json', 'yes', 'dry-run', 'no-service', 'detach', 'no-files', 'no-private-threads', 'private-threads', 'threads', 'kimaki-keep', 'job', 'copy', 'no-copy', 'quick'])
+const BOOLEAN = new Set(['help', 'job', 'apart', 'download', 'when-idle', 'open', 'again', 'check', 'replace', 'delete-data', 'app', 'here', 'signed-commit', 'no-service', 'no-agent', 'no-pair', 'remove', 'json', 'yes', 'dry-run', 'no-service', 'detach', 'no-files', 'no-private-threads', 'private-threads', 'threads', 'kimaki-keep', 'job', 'copy', 'no-copy', 'quick'])
 
 const str = (v: string | true | undefined) => (typeof v === 'string' ? v : undefined)
 
@@ -1091,13 +1091,13 @@ async function discordCommand(sub: string | undefined, rest: string[], flags: Re
     if (copy === (flags['no-copy'] === true)) throw new Error('Also send what you write in Vocorum to Discord? Say --copy or --no-copy.')
     const { connectDiscord, startDiscordJob } = await import('./discord/connect.ts')
     if (flags['detach'] === true) return emit({ detached: true, message: await startDiscordJob(paths, ['connect', copy ? '--copy' : '--no-copy']) }, () => console.log('Running in the background. Follow it in the app, or in discord-connect.log in the hub\'s folder.'))
-    const side = await connectDiscord(requireConfig(), paths, { copy, log: (line) => { if (!json) console.log(line) } })
+    const side = await connectDiscord(requireConfig(), paths, { copy, job: flags['job'] === true, log: (line) => { if (!json) console.log(line) } })
     return emit({ servers: side.servers, copy: side.copy }, () => console.log(`${side.bot.name} answers on Discord and in Vocorum now: ${side.servers.map((g) => g.name).join(', ')}. The history follows; see how far it is with: vocorum discord status`))
   }
   if (sub === 'disconnect') {
     const { disconnectDiscord } = await import('./discord/theirs.ts')
     requireConfig()
-    const done = await disconnectDiscord(paths)
+    const done = await disconnectDiscord(paths, { job: flags['job'] === true })
     return emit({ disconnected: done }, () => console.log(done ? 'Your own Kimaki runs on Discord again. What came over stays here.' : 'Discord is not connected.'))
   }
   if (sub === 'scan') {

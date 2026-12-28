@@ -25,7 +25,7 @@ import { dropOwnServer } from './one-computer.ts'
 import { restOf } from './rest.ts'
 import { discordPeer, going, readSide, type DiscordSide } from './side.ts'
 import { keyNames, terminalKeys } from './terminal-keys.ts'
-import { ableAgent, agentHere, ANSWERS_ALONE, certificate, commandOf, helpOf, mayMove, move, ownData, portOf, running, settingsFile, STARTED_AGAIN, startDiscordSide, stopDiscordSide, switchOver } from './theirs.ts'
+import { ableAgent, agentHere, ANSWERS_ALONE, certificate, commandOf, helpOf, isSettled, mayMove, move, ownData, portOf, running, settingsFile, STARTED_AGAIN, startDiscordSide, stopDiscordSide, switchOver } from './theirs.ts'
 
 const JOB = 'discord-connect'
 const REPO = path.resolve(import.meta.dirname, import.meta.dirname.endsWith('dist') ? '..' : '../..')
@@ -65,11 +65,11 @@ export async function withoutCopy(paths: HubPaths): Promise<boolean> {
   return here !== null && (await helpOf(keptCommand(here.env)!)).includes(ANSWERS_ALONE)
 }
 
-export async function connectDiscord(config: HubConfig, paths: HubPaths, { copy, dataDir, log = () => {}, history = true }: { copy: boolean; dataDir?: string; log?: (line: string) => void; history?: boolean }): Promise<DiscordSide> {
-  const first = !readSide(paths)?.was
+export async function connectDiscord(config: HubConfig, paths: HubPaths, { copy, dataDir, log = () => {}, history = true, job }: { copy: boolean; dataDir?: string; log?: (line: string) => void; history?: boolean; job?: boolean }): Promise<DiscordSide> {
+  const first = !isSettled(readSide(paths))
   const { connectMachine, otherTry, runs } = await import('../connect-machine.ts')
   const found = await mayMove(paths, dataDir), servers = found.servers.map((g) => g.id)
-  return move(paths, found, { copy, log }, async (at) => {
+  return move(paths, found, { copy, log, job }, async (at) => {
     // The install begins one by itself, and whoever moves right after it finds that one still at work.
     await otherTry(paths, log)
     if (!(await agentHere(paths))) {
@@ -97,6 +97,7 @@ export async function connectDiscord(config: HubConfig, paths: HubPaths, { copy,
       const { restartHub } = await import('../setup.ts')
       if (await dropOwnServer(paths, { machine, theirs: found.dataDir, own: ownData(paths), servers, restart: () => restartHub(paths, REPO) })) log('The empty server Vocorum came with is gone.')
       await agentBack(() => runs(loadConfig(paths)!, paths, machine))
+      at.say({ settled: true })
     }
     if (history) {
       at.say({ stage: 'history' })
@@ -155,5 +156,5 @@ export async function notWhileUpdating(paths: HubPaths) {
 export async function startDiscordJob(paths: HubPaths, argv: string[]) {
   if (going(readSide(paths))) return
   await notWhileUpdating(paths)
-  await detach(paths, JOB, ['discord', ...argv], { unit: (await serviceManager()) !== null })
+  await detach(paths, JOB, ['discord', ...argv, '--job'], { unit: (await serviceManager()) !== null })
 }
