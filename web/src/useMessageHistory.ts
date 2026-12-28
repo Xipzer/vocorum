@@ -23,7 +23,6 @@ export class JustBefore extends Component<{ read: () => void }> {
 // page can only join once it has ended, so more of a stroke's way is to be there before he makes it.
 const REACH = SYSTEM_GLIDE ? 3 : 2
 const reach = (el: HTMLElement) => Math.max(96, el.clientHeight * REACH)
-const nearTop = (el: HTMLElement) => el.scrollTop <= reach(el)
 /** At the newest message: the oldest row that has to stay, so that no page above is wanted at once again. Undefined
  *  while all of them have to: in a chat of folded steps four hundred messages are less than a tall window asks for. */
 export const oldestNeeded = (el: HTMLElement) => {
@@ -51,6 +50,8 @@ const AHEAD_AGAIN = 5000
 // `above`: changes as rows the chat has, and did not draw at first, go in above (late-rows.ts).
 export function useMessageHistory(channel: string, entry: ChannelMessages | undefined, scroller: RefObject<HTMLDivElement | null>, follow: Following, spot: ReadingPlace, paused: () => boolean = () => false, above = 0) {
   const pausing = paused()
+  // What stands above him, also what has no room yet (reading-place.ts).
+  const over = (el: HTMLElement) => el.scrollTop + spot.lift, nearTop = (el: HTMLElement) => over(el) <= reach(el)
   // `again`: the page above did not come, and is to be asked for once more by itself. Its outlines stand till then.
   const [state, setState] = useState<'ready' | 'loading' | 'error' | 'again'>('ready')
   const armed = useRef(0)
@@ -131,6 +132,7 @@ export function useMessageHistory(channel: string, entry: ChannelMessages | unde
 
   useLayoutEffect(() => {
     const el = scroller.current
+    window.cancelAnimationFrame(giving.current); giving.current = 0; told.current = undefined; spot.letDown()
     spot.page = null; dragging.current = false; pending.current = undefined; by.current = -1; setFailed(undefined)
     span.current = {}; fillRead.current = 0; setState('ready'); refill()
     return () => { clearTimeout(fade.current); if (el) { delete el.dataset.scrolling; delete el.dataset.prepending } }
@@ -226,6 +228,30 @@ export function useMessageHistory(channel: string, entry: ChannelMessages | unde
       if (fillRead.current === mine) { fillRead.current = 0; setFillTurn((n) => n + 1) }
     }
   }
+  // What went in above him has no room yet (reading-place.ts). A finger can have come down while the page drew it, and is
+  // heard of only now: it gets its room in a frame of its own, once nothing moves the list.
+  const giving = useRef(0)
+  const told = useRef<() => void>(undefined)
+  const give = () => {
+    giving.current ||= window.requestAnimationFrame(() => {
+      const el = scroller.current, moving = el && spot.lift ? follow.beforePrepend(el, true) : undefined
+      const again = () => { giving.current = 0; if (spot.lift) give() }
+      if (moving) return void moving.then(again)
+      if (typeof follow.state === 'object') return again()
+      giving.current = 0
+      room()
+    })
+  }
+  const room = () => {
+    if (scroller.current) spot.give(scroller.current)
+    told.current?.()
+    told.current = undefined
+  }
+  useLayoutEffect(() => {
+    follow.room = room
+    return () => { follow.room = undefined }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [follow])
   // Rows of its own go in above with this render: what is in view stays, as when an older page lands.
   const drew = useRef(above)
   if (drew.current !== above && drew.current && !spot.page && scroller.current) spot.page = { ...spot.rows(scroller.current), above: drew.current }
@@ -264,6 +290,7 @@ export function useMessageHistory(channel: string, entry: ChannelMessages | unde
         a.scroll = el.scrollTop
         spot.put(a, el, true, follow.wheelMoved(el) && follow.state === 'free' && el.scrollTop > 0 &&
           !follow.holding(el) && !el.closest('[data-covered]') && document.visibilityState === 'visible')
+        if (spot.lift) give()
       }
       void ready.then(settled)
       return () => { current = false }
@@ -271,8 +298,14 @@ export function useMessageHistory(channel: string, entry: ChannelMessages | unde
     const own = a.above !== undefined
     if (own) follow.above(el)
     spot.put(a, el, entry.loading, !entry.loading || own || !follow.holding(el))
+    if (spot.lift) give()
     if (own ? a.above === above : entry.loading) return
-    if (a.arrived) historyLanded(el, follow.cut ? 'edge' : 'rest', entry.list.length - (a.count ?? entry.list.length))
+    if (a.arrived) {
+      const how = follow.cut ? 'edge' : 'rest', count = entry.list.length - (a.count ?? entry.list.length)
+      const tell = () => historyLanded(el, how, count)
+      if (spot.lift) told.current = tell
+      else tell()
+    }
     follow.cut = false
     spot.pageIn(el)
     if (!a.gap && !own) setState('ready')
@@ -282,6 +315,7 @@ export function useMessageHistory(channel: string, entry: ChannelMessages | unde
     const note = noted.current, el = scroller.current
     noted.current = null
     if (note && el && note.page === entry) spot.put(note.held, el, false, !follow.holding(el))
+    if (spot.lift) give()
   })
   // With the hub out of reach a page has not failed: its outlines wait for it. They stand until it is asked for again, also
   // while the hub is back and he still moves the list: the note is far less high, and took what he read out of his sight.
@@ -314,7 +348,7 @@ export function useMessageHistory(channel: string, entry: ChannelMessages | unde
     const el = scroller.current
     if (paused() || !filling || !el?.clientHeight || !entry || spot.page || fillRead.current || (entry.loading && !entry.kept)) return
     // What the messages take, without the skeleton that stands in for the page on its way.
-    const tall = el.scrollHeight - (el.querySelector<HTMLElement>('.history-skeleton:not(.history-gap *)')?.offsetHeight ?? 0)
+    const tall = el.scrollHeight + spot.lift - (el.querySelector<HTMLElement>('.history-skeleton:not(.history-gap *)')?.offsetHeight ?? 0)
     // A saved page can already fill the view while its refresh is in flight.
     // Drop the top placeholder now, while still following the saved tail. If
     // we wait for a gap to open below it, removing it moves the reader too.
@@ -373,7 +407,7 @@ export function useMessageHistory(channel: string, entry: ChannelMessages | unde
     if (gap ? page.staleFrom === gap.after : state === 'error' || !page.hasMore) return
     const before = gap?.before ?? page.list[0]!.id
     const held = store.heldAhead(channel, before) * el.scrollHeight / page.list.length
-    if ((hole?.distance ?? el.scrollTop) + held > el.clientHeight * AHEAD) return
+    if ((hole?.distance ?? over(el)) + held > el.clientHeight * AHEAD) return
     void store.readAhead(channel, before, AHEAD_MOST, gap?.after)?.then(() => ahead.current(), () => { askedNot.current = performance.now() + AHEAD_AGAIN })
   }
   /** What is held lands once he rests, near or not: his next stroke has it before it. */
@@ -514,6 +548,8 @@ export function useMessageHistory(channel: string, entry: ChannelMessages | unde
     key: (key: string, shift: boolean) => {
       if (['Home', 'End', 'PageUp', 'PageDown', 'ArrowUp', 'ArrowDown', ' '].includes(key)) input(['Home', 'PageUp', 'ArrowUp'].includes(key) || key === ' ' && shift)
     },
+    /** A finger was on the list as it was to take the place of what went in: that waits for its room again. */
+    refused: (el: HTMLElement) => { if (spot.refused(el)) give() },
     scrolled: (el: HTMLElement) => {
       historyMoved(el)
       if (spot.page) {

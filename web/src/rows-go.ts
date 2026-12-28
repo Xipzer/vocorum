@@ -5,6 +5,7 @@
 // (rise), in `translate`: here is only how the others move against them, in `transform`, so the two add up.
 import { TAP_GLIDE } from './text.ts'
 import { begin, FREE, reducedMotion, stillToGo, type Pace } from './motion.ts'
+import { onPlaced } from './scroller.ts'
 import { unfolding, unseen, whole } from './unfold.ts'
 
 type Part = { y: number; h: number }
@@ -31,7 +32,11 @@ export class RowsGo {
   // By how much all of it has grown since the rows were noted; undefined: nothing did.
   private more?: number
 
-  constructor(private pane: HTMLElement, private rows: HTMLElement) {}
+  private offPlaced: () => void
+
+  constructor(private pane: HTMLElement, private rows: HTMLElement) {
+    this.offPlaced = onPlaced((list) => { if (list === pane) this.stands() })
+  }
 
   /** How tall the rows are together, as last seen. */
   get tall() {
@@ -120,6 +125,7 @@ export class RowsGo {
   }
   gone() {
     window.clearTimeout(this.timer)
+    this.offPlaced()
     this.stop()
   }
 

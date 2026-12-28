@@ -3103,6 +3103,7 @@ export function Chat({
   // the end. And a chat not shown (kept under the list on a phone, or the window hidden) is not being read.
   const placing = useRef((_el: HTMLElement): boolean => false)
   const [spot] = useState(() => new ReadingPlace(follow, (el) => placing.current(el), (row) => go.current?.off(row) ?? 0))
+  spot.seen = () => inSight.current
   placing.current = (el) => Boolean(place.current || travellingList(el) || hasDestination || waitingJump.current || catchingUp() || el.closest('[aria-hidden="true"]') || document.visibilityState !== 'visible')
   useEffect(() => () => spot.forget(), [channel.id, spot])
   // He begins to pick messages, or is done with it: seen to before anything else measures the rows.
@@ -3775,6 +3776,7 @@ export function Chat({
     const tapped = (e: Event) => {
       if (!scroller.current || (e as CustomEvent).detail !== scroller.current) return
       whole.current()
+      follow.room?.()
       follow.nudge(false, true)
       stopGlide()
     }
@@ -3820,6 +3822,7 @@ export function Chat({
     // is held once it is there.
     const folds = foldsIn(el, {
       still: () => {
+        follow.room?.()
         follow.risen()
         going.stop()
         return typeof follow.state !== 'object' && !el.dataset['prepending']
@@ -4500,6 +4503,7 @@ export function Chat({
         }}
         onScroll={handling('scroll', (e) => {
           const el = e.currentTarget
+          history.refused(el)
           // Under his hand the hold is tried on the scroll too: a change in the same frame is seen only here.
           go.current?.scrolled()
           spot.changed(el, follow.handOn())

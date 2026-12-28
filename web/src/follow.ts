@@ -35,6 +35,8 @@ const TAKEN_MOST = 3000
 // A list that sprang back over a page's place: how soon after, and from what height of the page on.
 const SPRING_MS = 500
 const SPRING_PX = 96
+// A finger that came down so soon after the page wrote a place was there for the system before that place was.
+const SLIP_MS = 150
 // A jump in Discord, film by film (on a computer and on an iPhone). From near, it glides all
 // the way. From further, the view is put a little short of where it is going in one frame and glides the
 // last of the way: on a computer 2020 px in a pane of 842; on a phone 62 pt to the newest message, half
@@ -148,6 +150,7 @@ export class Following {
   // His own hand on the list: a finger or a mouse button held on it, and until when a wheel, a key,
   // a status bar tap or a finger just let go of still moves it.
   private held = false
+  private downAt = 0
   private pressed?: { row: HTMLElement; top: number; scroll: number }
   private coasting = false
   // His fling, until it is known to have stopped (coasts). `coasting` is while the list yields to it.
@@ -268,7 +271,10 @@ export class Following {
     // A finger on the list stops a fling. One that lifts may leave one: also where the page, standing still,
     // was told of none of its moves.
     this.slid = !down && this.finger !== null && Math.hypot(this.finger.dx, this.finger.dy) > SLOP
-    if (down) this.hands++
+    if (down) {
+      this.hands++
+      this.downAt = performance.now()
+    }
     window.clearTimeout(this.fling?.quiet)
     this.fling = !down && this.finger && (this.coasting || (this.pane && this.pane.scrollTop !== this.finger.from)) ? { quiet: 0 } : undefined
     if (this.fling) this.coasts()
@@ -490,19 +496,36 @@ export class Following {
   // An iPhone's list goes on past its top and springs back, and tells nothing of that way. What goes in above meanwhile finds
   // it at rest, and the spring then writes its own offset over the place the page has just given it: he was a page further
   // up, at the top once more, and that asked for the next.
-  private put?: { from: number; to: number; hands: number; at: number }
-  /** Older messages went in: the list stands this much further down. */
-  landed(el: HTMLElement, by: number) {
+  private put?: { from: number; to: number; hands: number; at: number; page: boolean }
+  /** Older messages went in, or (`page` false) the outlines of those on their way: the list stands this much further down. */
+  landed(el: HTMLElement, by: number, page = true) {
     const at = el.scrollTop, before = this.put
     this.scroll(el, at + by)
     // One right after another: the spring takes them back together.
     const from = before && before.to === at && before.hands === this.hands && performance.now() - before.at < SPRING_MS ? before.from : at
-    this.put = SYSTEM_GLIDE && !this.held ? { from, to: this.at, hands: this.hands, at: performance.now() } : undefined
+    this.put = SYSTEM_GLIDE && !this.held ? { from, to: this.at, hands: this.hands, at: performance.now(), page } : undefined
+  }
+  /** A finger was on the list already as the page gave it the place of what went in, and the page had not heard of it: the
+   *  system goes on from where the list stood, and what he reads is that far further down. Returns how far. */
+  refused(el: HTMLElement) {
+    const put = this.put
+    if (!put || this.at !== put.to || this.hands !== put.hands + 1 || this.downAt < put.at || this.downAt - put.at > SLIP_MS || (!this.held && performance.now() - put.at > SPRING_MS)) return 0
+    const by = put.to - put.from, went = this.held ? this.finger?.dy ?? 0 : 0
+    if (by < SPRING_PX || el.scrollTop + went > put.from + by / (this.held ? 2 : 4)) return 0
+    this.put = undefined
+    return by
+  }
+  /** Set while what went in above him has no room yet (reading-place.ts): gives it, before he is sent anywhere. */
+  room?: () => void
+  /** The list was laid out anew, and all he sees stands where it did. */
+  laid(el: HTMLElement) {
+    this.at = el.scrollTop
+    this.look(el)
   }
   /** The place of what went in is given again, and the way of the list's own ends here. */
   private putAgain(el: HTMLElement) {
     const put = this.put
-    if (!put || this.held || this.hands !== put.hands || performance.now() - put.at > SPRING_MS) return false
+    if (!put?.page || this.held || this.hands !== put.hands || performance.now() - put.at > SPRING_MS) return false
     // In one step, and nearly all of the way back: no finger does that.
     const by = put.to - put.from
     if (this.at !== put.to || by < SPRING_PX || el.scrollTop > put.from + by / 4) return false
@@ -759,6 +782,7 @@ export class Following {
 
   // He is meant to be where this can be seen: from here on that is his place, or the end if it is there.
   bring(el: HTMLElement, target: Element, glides = false) {
+    this.room?.()
     const box = target.getBoundingClientRect(), view = el.getBoundingClientRect(), low = this.lowered + (this.toEnd && (glides || this.state !== 'end') ? Math.max(0, fromEnd(el)) : 0)
     const over = box.top - low - view.top - (this.lift?.px ?? 0), under = view.bottom - box.bottom + low
     // What came at the end glides in, or the list glides there: that brings it along. What is to be seen at once (a card that
@@ -783,7 +807,10 @@ export class Following {
   // screen, which on a touch screen has a pace of its own.
   glide(el: HTMLElement, to: 'end' | number | (() => number), tap = false, arrived?: () => void) {
     const end = to === 'end'
-    if (!end) this.takeRoom(true)
+    if (!end) {
+      this.room?.()
+      this.takeRoom(true)
+    }
     this.runs++
     this.takeOver(el)
     this.still(el, true)
@@ -819,6 +846,7 @@ export class Following {
   // `from`: the stretch it is in has just landed between him and it, so what is in view says nothing. `here`: the chat
   // opens at it, and he has seen nothing else of it: it stands there.
   show(el: HTMLElement, row?: Element, under = 0, arrived?: () => void, from?: 'above' | 'below' | 'here') {
+    this.room?.()
     this.takeRoom(true)
     this.takeOver(el)
     let last = 0
@@ -852,6 +880,7 @@ export class Following {
   // fling to end there is nothing left over: a scroll by assistive technology (VoiceOver's three
   // fingers, Switch Control) or find in page right after the press is his, as at any other time.
   toPresent(el: HTMLElement) {
+    this.room?.()
     // Or it has moved and the page has not been told yet.
     const flung = Boolean(this.fling) || (SYSTEM_GLIDE && Math.abs(el.scrollTop - this.at) > 1)
     this.pending?.done()

@@ -86,8 +86,8 @@ test.skipIf(!behaviour)('phone: a chat comes in with what he sees of it, and the
       // Of short ones as many as fill the view.
       if (th === long) expect(Math.max(...moving.map((s) => s.rows)), 'rows drawn while it slides').toBeLessThanOrEqual(24)
       // A flick as it comes in has a screen to go: from the second picture on, as the first waits for no row he does not see.
-      // (Each is looked at just before the rows go in.)
-      expect(Math.min(...seen.slice(2).map((s) => s.above)), 'screens above him').toBeGreaterThanOrEqual(1)
+      // (Each is looked at just before the rows go in, and on an iPhone they get their room in the frame after that.)
+      expect(Math.min(...seen.slice(3).map((s) => s.above)), 'screens above him').toBeGreaterThanOrEqual(1)
       expect(seen.at(-1)!.rows, 'rows in the end').toBe(COUNT)
       expect(seen.at(-1)!.fromEnd).toBe(0)
       still(seen)

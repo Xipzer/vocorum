@@ -1,7 +1,9 @@
 // What he reads in a chat, kept as messages and not as a pixel offset, and put back when the list changes round it.
 // The chat and its history say what happened ("the pane changed", "a page is due", "it is in"); this works out where
 // that leaves him, and follow.ts alone writes the list. It holds nothing at the newest message: that is follow.ts's.
-import { fromEnd, listTop, seenTop, type Following } from './follow.ts'
+import { fromEnd, listTop, seenTop, SYSTEM_GLIDE, type Following } from './follow.ts'
+import { travellingList } from './scroll-anchor.ts'
+import { placed } from './scroller.ts'
 import { unfolding } from './unfold.ts'
 import { fits } from './window-fits.ts'
 
@@ -37,6 +39,54 @@ export class ReadingPlace {
   // message, and it is the one his eyes are on (reviewer, batch552 D1). Till his own scroll, or 10 s.
   // `picks`: he picks messages, and it is kept as long as he does (turned).
   private press: { id: string; until: number; picks?: true } | null = null
+  // An iPhone's or iPad's list takes no place from the page while a finger is on it, and the page hears of a finger only
+  // after what it was doing: one that came down as older messages were drawn left him a whole page further up. So what goes
+  // in above him has no room at first: the list's first box stands so much further up, and nothing he sees or holds moves.
+  // It gets its room, and the list its place, in one small step once nothing moves the list (useMessageHistory.ts).
+  lift = 0
+  // Messages are among it, not only the outlines of those on their way.
+  private pages = false
+  /** Something of the chat has been on the screen: before that no finger can be on it. */
+  seen = () => true
+  private first?: HTMLElement
+  private base = ''
+  private lifts(el: HTMLElement, by: number) {
+    this.lift += by
+    if (!this.first) {
+      this.first = el.firstElementChild as HTMLElement
+      this.base = this.first.style.marginTop
+    }
+    this.first.style.marginTop = `${(parseFloat(this.base) || 0) - this.lift}px`
+    for (const row of this.page?.rows ?? []) row.y -= by
+    this.follow.laid(el)
+    this.stand(el, this.atLine(el))
+  }
+  /** What went in above him gets its room: messages, or the outlines of those on their way. */
+  give(el: HTMLElement) {
+    const by = this.lift, page = this.pages
+    if (!by) return
+    this.letDown()
+    for (const row of this.page?.rows ?? []) row.y += by
+    this.follow.landed(el, by, page)
+    this.stands(el)
+    placed(el)
+  }
+  /** Nobody stands here any more. */
+  letDown() {
+    this.lift = 0
+    this.pages = false
+    if (this.first) this.first.style.marginTop = this.base
+    this.first = undefined
+  }
+  /** The list did not take that place: the room is taken back, and he is where he was. */
+  refused(el: HTMLElement) {
+    const by = this.follow.refused(el)
+    if (!by) return false
+    this.pages = true
+    this.lifts(el, by)
+    placed(el)
+    return true
+  }
   // What changes moved under his hand (follow.moves), to put back when it has gone: checked again each
   // moment until then. Only for a view still his at rest then: a placement, a jump, the end, his finger or
   // a coast in the meantime (each takes the view as it is) lets the debt go.
@@ -190,11 +240,21 @@ export class ReadingPlace {
   // Every write of this file but a new width's. The next comparison can come in the same commit: it starts from
   // here, even before the browser reports the scroll.
   private move(el: HTMLElement, by: number, settle = false, landed = false) {
-    if (landed) this.follow.landed(el, by)
+    // What went in above him and has no room yet takes it up first: the list itself can have no way to go.
+    if (this.lift) {
+      const took = Math.max(by, -this.lift)
+      this.lifts(el, took)
+      by -= took
+    }
+    if (!by) this.follow.laid(el)
+    else if (landed) this.follow.landed(el, by)
     else this.follow.scroll(el, el.scrollTop + by)
-    this.echo = true
     // Put back where he reads, even if that is now the end: it is not his arrival at the end.
     if (settle) this.follow.settle(el, 'free')
+    this.stands(el)
+  }
+  private stands(el: HTMLElement) {
+    this.echo = true
     this.stand(el, this.atLine(el))
   }
 
@@ -293,7 +353,7 @@ export class ReadingPlace {
         this.stand(el, this.atLine(el))
         return false
       }
-      this.move(el, shift, true)
+      this.back(el, shift, true)
       // Some engines scroll by whole pixels: what is left over is put right at the next step, and does not add up on a way.
       for (const row of this.stood?.rows ?? []) {
         const { top = Infinity } = was.rows.find(({ id }) => id === row.id) ?? {}
@@ -310,7 +370,7 @@ export class ReadingPlace {
     if (!this.owed.px) return
     if (this.follow.moves && !this.follow.holding(el)) return this.payLater(el)
     const debt = this.takeShift(el)
-    if (debt && !el.dataset['prepending']) this.move(el, debt, true)
+    if (!el.dataset['prepending']) this.back(el, debt, true)
   }
   // A wheel can cross the paging threshold after a row has grown.
   // Either history takes the measured change or the timer does, once.
@@ -367,11 +427,24 @@ export class ReadingPlace {
     }
     // Removing the placeholder can clamp scrollTop inside this commit, in WebKit even when
     // the page that replaces it ends up taller. Correct from the offset before the commit.
-    if (delta && adjust) this.move(el, delta + Math.max(0, (a.scroll ?? 0) - el.scrollTop), false, !loading)
+    const lost = Math.max(0, (a.scroll ?? 0) - el.scrollTop)
+    // On a way of its own no finger is on the list: that goes on over what comes in, to the very top too.
+    if (delta && SYSTEM_GLIDE && this.seen() && typeof this.follow.state !== 'object' && !travellingList(el) && this.lift + delta >= 0) {
+      this.pages ||= !loading
+      this.lifts(el, delta)
+      if (lost) this.follow.scroll(el, el.scrollTop + lost)
+    } else if (delta && adjust) {
+      const { lift } = this
+      this.letDown()
+      for (const row of a.rows) row.y += lift
+      this.move(el, delta + lift + lost, false, !loading)
+    }
     if (loading) a.scroll = el.scrollTop
   }
-  /** What he reads has been moved by so much. */
-  back(el: HTMLElement, by: number) {
-    if (by) this.move(el, by)
+  /** What he reads has been moved by so much, by what changed above it: so have the rows held for a page. */
+  back(el: HTMLElement, by: number, settle = false) {
+    if (!by) return
+    for (const row of this.page?.rows ?? []) row.y += by
+    this.move(el, by, settle)
   }
 }
