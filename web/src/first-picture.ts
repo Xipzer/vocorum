@@ -5,8 +5,18 @@
 
 /** `at`: the page's clock as the move was set off. `ms`: how far on it was, by its own clock, when the page had drawn it for the first
  *  time. `took`: from his last touch or key to there (`press`, none after a while), until a frame began (`wait`), that frame's work
- *  (`draw`), and how long the whole move is (`whole`). */
-export type FirstPicture = { k: 'move-start'; at: number; el: Element; ms: number; took: { press?: number; wait: number; draw: number; whole: number } }
+ *  (`draw`), and how long the whole move is (`whole`); of `press`, how far each Step was. */
+export type FirstPicture = { k: 'move-start'; at: number; el: Element; ms: number; took: { press?: number; wait: number; draw: number; whole: number } & { [step in Step]?: number } }
+
+// What of `press` went where, each counted from his touch: its click came, the app began to draw, the chat did, what was drawn
+// stood in the page, and its first measure was taken (which styles and lays out all that is new).
+export type Step = 'click' | 'app' | 'chat' | 'dom' | 'laid'
+const steps = new Map<Step, number>()
+/** Only the first since the last click counts. */
+export function moveStep(name: Step) {
+  if (name === 'click') steps.clear()
+  if (!steps.has(name)) steps.set(name, performance.now())
+}
 
 const LAYERS = '.chat, .chat-ghost, .side-panel, .sheet, .settings-layer, .attach-sheet, .workspace-pop'
 const PRESS_MS = 1500
@@ -25,6 +35,7 @@ export function setsOff(el: Element, run: Animation, whole: number, touched: num
   if (!listeners.size || waits || document.hidden || !el.matches(LAYERS)) return
   waits = true
   const at = performance.now(), ago = at - touched, before = turned
+  const way = ago < PRESS_MS ? [...steps].filter(([, then]) => then >= touched && then <= at).map(([name, then]) => [name, Math.round(then - touched)]) : []
   requestAnimationFrame(() => {
     const frame = performance.now(), drawn = new MessageChannel()
     if (turned !== before) return void (waits = false)
@@ -32,7 +43,7 @@ export function setsOff(el: Element, run: Animation, whole: number, touched: num
       waits = false
       drawn.port1.close()
       const now = performance.now(), r = Math.round
-      const told: FirstPicture = { k: 'move-start', at, el, ms: run.startTime === null ? 0 : Math.max(0, r(now - Number(run.startTime))), took: { ...(ago < PRESS_MS && { press: r(ago) }), wait: r(frame - at), draw: r(now - frame), whole: r(whole) } }
+      const told: FirstPicture = { k: 'move-start', at, el, ms: run.startTime === null ? 0 : Math.max(0, r(now - Number(run.startTime))), took: { ...(ago < PRESS_MS && { press: r(ago) }), ...Object.fromEntries(way), wait: r(frame - at), draw: r(now - frame), whole: r(whole) } }
       for (const fn of listeners) fn(told)
     }
     drawn.port2.postMessage(0)

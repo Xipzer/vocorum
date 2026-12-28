@@ -5,7 +5,7 @@
 // event names, durations and sizes only: no message text, no keys, no ids. Read it with
 // `perfLog()` in the console or `localStorage.perf`.
 
-import { setsOff } from './first-picture.ts'
+import { setsOff, moveStep } from './first-picture.ts'
 
 const SLOW_MS = 50
 const KEEP = 200
@@ -492,6 +492,7 @@ if (typeof window !== 'undefined' && typeof Element !== 'undefined' && typeof re
   // The last touch, press, key or wheel, which a gesture marked without one is timed from.
   const input = (e: Event) => void (touched = e.timeStamp)
   for (const type of ['pointerdown', 'pointerup', 'touchstart', 'touchend', 'keydown', 'wheel']) window.addEventListener(type, input, { capture: true, passive: true })
+  window.addEventListener('click', () => moveStep('click'), { capture: true, passive: true })
   // Answers to the app's own requests: when each landed, by route shape.
   const fetch = window.fetch
   window.fetch = function (...args: Parameters<typeof window.fetch>) {

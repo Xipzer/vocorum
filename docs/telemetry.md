@@ -109,7 +109,8 @@ What is recorded stays on the hub and is never sent anywhere else.
 - **How a move begins:** a chat, a page, a sheet or a drawer that comes or goes is one event `move-start`
   (`web/src/first-picture.ts`): `n`, what moves, `ms`, how far on it was by its own clock when its first picture was drawn, and `took`:
   `press`, from his last touch or key until it was set off, `wait`, until a frame began, `draw`, the page's work in that frame, and
-  `whole`, how long the move is. One frame too much in `ms`: what the stylesheet sets off (a sheet that rises) in Chromium, so on
+  `whole`, how long the move is. Of `press`, each from his touch on: `click`, its click came, `app` and `chat`, those began to draw,
+  `dom`, what was drawn stood in the page, and `laid`, it was measured for the first time. One frame too much in `ms`: what the stylesheet sets off (a sheet that rises) in Chromium, so on
   Android and Windows, and everywhere what is set off within a frame.
 - **How long the system takes to press:** a `tap` carries `c`, the ms from the lift reaching the page until its click did. None
   where no click came.

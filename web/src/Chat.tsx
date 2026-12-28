@@ -86,6 +86,7 @@ import { customName, customTag, E, Emoji, emojify, serverEmoji } from './emoji.t
 import { clock, dayLine, fullStamp, headDay, headTime, lineOf, lineText, messageWords, nearDay, pageStep, plain, relative, summary, together, topicText, wallHue, motion } from './text.ts'
 import { roomIn } from './scroller.ts'
 import { footGrows } from './foot-grows.ts'
+import { moveStep } from './first-picture.ts'
 import { ReadWatch } from './read-moved.ts'
 import { RowsGo } from './rows-go.ts'
 import { useSlides } from './slides.ts'
@@ -2838,6 +2839,7 @@ export function Chat({
   /** The side panel open for this chat, so its toolbar button shows as on. */
   open?: string | null
 }) {
+  moveStep('chat')
   // Not in memory yet: what this device kept of the chat (message-cache.ts) draws it from the first
   // frame, and the store takes the same page over as the chat loads.
   // Never once the hub said he may not read it.

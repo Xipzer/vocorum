@@ -76,10 +76,14 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!behaviour)(`a cha
     const slides = () => told('move-start').filter((e) => /^section\.chat|> section\.chat/.test(e.n ?? ''))
     await expect.poll(async () => { await sendNow(p); return slides().length }).toBeGreaterThanOrEqual(2)
     for (const { ms, took } of slides()) {
-      expect(took).toEqual({ press: expect.any(Number), wait: expect.any(Number), draw: expect.any(Number), whole: expect.any(Number) })
+      expect(took).toMatchObject({ press: expect.any(Number), wait: expect.any(Number), draw: expect.any(Number), whole: expect.any(Number) })
       expect(took!.whole).toBeGreaterThan(100)
       expect(ms).toBeGreaterThanOrEqual(0)
     }
+    // And where the time before it went, one step after the other.
+    const way = slides().map(({ took }) => (['click', 'app', 'chat', 'dom', 'laid', 'press'] as const).flatMap((step) => took?.[step] ?? []))
+    expect(way.some((steps) => steps.length === 6), JSON.stringify(way)).toBe(true)
+    for (const steps of way) expect(steps).toEqual(steps.toSorted((a, b) => a - b))
   }
 
   // Two chats whose messages are in memory, or none at all.

@@ -11,7 +11,7 @@ import { favouriteActions, outputActions, PinMark, usePinnedRows, type Pin } fro
 // App shell: passkey gate, channel list with sessions hung under projects,
 // message pane. On phones the list is a full screen and a thread pushes over it.
 
-import { createContext, useContext, memo, Fragment, Profiler, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react'
+import { createContext, useContext, memo, Fragment, Profiler, useCallback, useEffect, useId, useInsertionEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react'
 import { createPortal, flushSync } from 'react-dom'
 import { startAuthentication, startRegistration } from '@simplewebauthn/browser'
 import { FormError } from './ErrorNote.tsx'
@@ -175,6 +175,7 @@ import { accentChoices, useChosenAccent, saveAccent, savedAccent } from './accen
 import { SelfCard } from './SelfCard.tsx'
 import { readItem, W } from './menu-words.ts'
 import { failureText } from './failure.ts'
+import { moveStep } from './first-picture.ts'
 import { beforeMove } from './fresh.ts'
 import { WaitLine, Waits } from './WaitRing.tsx'
 import { Tally } from './Tally.tsx'
@@ -2023,6 +2024,7 @@ function useOpenRowInSight(listRef: RefObject<HTMLDivElement | null>, scope: str
   useLayoutEffect(() => {
     const list = listRef.current
     if (!current || told.current.get(scope) === current || !list?.clientHeight) return
+    moveStep('laid')
     // A search's results are its own: the list comes back to its place after it.
     if (searching) return void told.current.set(scope, current)
     const rows = [...list.querySelectorAll<HTMLElement>(`[data-nav="${CSS.escape(current)}"]`)]
@@ -3132,6 +3134,8 @@ function DeleteNotices() {
 
 function Main() {
   drawn('app')
+  moveStep('app')
+  useInsertionEffect(() => moveStep('dom'))
   // Without the threads' counts, which move with every message: what shows one reads it itself.
   const state = useStore((d) => d.state, sameShown)
   const opened = useStore((d) => d.opened)

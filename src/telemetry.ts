@@ -147,7 +147,7 @@ export const START_STATES = new Set(['kept', 'hub'])
 // A chat, a page, a sheet or a drawer began to move (web/src/first-picture.ts): which (n, as the code names it), how far on it was
 // when its first picture was drawn (ms), and how each of MOVE_STEPS came out (took). Nothing else is kept of it.
 export const MOVE = ['move-start'] as const
-export const MOVE_STEPS = ['press', 'wait', 'draw', 'whole'] as const
+export const MOVE_STEPS = ['press', 'click', 'app', 'chat', 'dom', 'laid', 'wait', 'draw', 'whole'] as const
 // A tap that came to nothing (web/src/dead-taps.ts): the control it fell on (n), why (s, one of DEAD_STATES), how long the
 // finger was down (ms) and whether the app pressed it after all (c, 1 or 0). `beside`: the tap before it fell next to it: how
 // long before (ms) and how many px off (c). Nothing else is kept of it.
