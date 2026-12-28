@@ -60,13 +60,13 @@ async function toEnd(p: Page, mode: Mode, chat = '.app > .chat') {
   if (mode.size === 'desktop') {
     await box.hover()
     for (let i = 0; i < 40 && !(await end()); i++) { await p.mouse.wheel(0, 600); await p.waitForTimeout(40) }
-    // WebKit tells the page of the wheel's last pixels a frame after the offset has them.
-    await box.evaluate(() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok))))
   } else await box.evaluate((el) => {
     el.dispatchEvent(new WheelEvent('wheel', { deltaY: 600, bubbles: true }))
     el.scrollTop = el.scrollHeight
   })
   await expect.poll(end).toBe(true)
+  // The page is told of the last pixels a frame after the offset has them: gone from the chat before that, he never came to its end.
+  await box.evaluate(() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok))))
 }
 async function open(mode: Mode, hash: string) {
   const p = await f.page(mode.size, {}, mode.options)
