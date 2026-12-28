@@ -32,6 +32,9 @@
   font-size: 0.88em;
 }
 .sem-num {
+  /* A number stays with its unit beside words from right to left. */
+  direction: ltr;
+  unicode-bidi: isolate;
   font-variant-numeric: tabular-nums;
 }
 .sem-key {

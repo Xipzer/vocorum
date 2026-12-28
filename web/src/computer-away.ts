@@ -2,6 +2,7 @@
 // the hub can tell (its computer-state.ts), and offline where it cannot.
 
 import type { MachineSummary } from './api.ts'
+import { inSentence } from './direction.ts'
 import { machineName, store, useStore } from './store.ts'
 import { clock, dayMonth } from './time-format.ts'
 
@@ -25,7 +26,7 @@ const line = (m: Of, name: string) => awayAround(m).join(name)
 /** Why nothing can be done on it now; nothing where it is there, or not known. */
 export const awayNow = (machine: string) => { const m = found(store.data.machines, machine); return m && m.online === false ? awayState(m) : undefined }
 /** "Desk is asleep or off", with no full stop. */
-export const awayLine = (machine: string) => line(found(store.data.machines, machine), machineName(machine))
+export const awayLine = (machine: string) => line(found(store.data.machines, machine), inSentence(machineName(machine)))
 
 /** In an empty place that only they could fill: nobody was there to ask, which is not that there is none. */
 export const noneWhileAway = (what: string, computers = 1) => `No ${what} while ${computers === 1 ? 'it is' : 'they are'} offline`

@@ -9,6 +9,31 @@ import type { CDPSession, Locator, Page } from 'playwright-core'
 type Point = { x: number; y: number; id?: number }
 type Points = Point | Point[]
 
+/** What fingers are sent through: Chromium's own touch line, or in WebKit, which has none, the events the page would have had
+ *  of them, each at what its finger came down on. */
+export async function touchLine(p: Page): Promise<Pick<CDPSession, 'send' | 'detach'>> {
+  if (p.context().browser()?.browserType().name() !== 'webkit') return p.context().newCDPSession(p)
+  const send = (_: string, { type, touchPoints }: { type: string; touchPoints: Point[] }) => p.evaluate(({ type, points }) => {
+    // Loosely typed: this file is checked without the DOM's types too.
+    const w = globalThis as any, on: Map<number, any> = w.__fingers ??= new Map(), kind = type.toLowerCase()
+    const now = points.map(({ x, y, id }, i) => ({ x, y, id: id ?? i })), was = [...on.keys()]
+    const touch = (id: number) => { const { target, x, y } = on.get(id); return new w.Touch({ identifier: id, target, clientX: x, clientY: y, pageX: x, pageY: y, screenX: x, screenY: y }) }
+    const fire = (id: number, all: number[]) => {
+      const { target, x, y } = on.get(id), touches = all.map(touch), init = { bubbles: true, cancelable: kind !== 'touchcancel', composed: true }
+      const pointer = { touchstart: 'pointerdown', touchmove: 'pointermove', touchend: 'pointerup', touchcancel: 'pointercancel' }[kind]
+      target.dispatchEvent(new w.PointerEvent(pointer, { ...init, pointerId: 40 + id, pointerType: 'touch', isPrimary: !id, clientX: x, clientY: y, button: kind === 'touchmove' ? -1 : 0, buttons: kind === 'touchend' ? 0 : 1 }))
+      target.dispatchEvent(new w.TouchEvent(kind, { ...init, touches, targetTouches: touches.filter((t) => t.target === target), changedTouches: [touch(id)] }))
+    }
+    if (kind === 'touchend' || kind === 'touchcancel') {
+      for (const id of was) fire(id, was.filter((other) => other > id))
+      return on.clear()
+    }
+    for (const { x, y, id } of now) if (!on.has(id)) on.set(id, { target: w.document.elementFromPoint(x, y) ?? w.document.body, x, y }); else Object.assign(on.get(id), { x, y })
+    for (const { id } of now) if (kind === 'touchmove' || !was.includes(id)) fire(id, [...on.keys()])
+  }, { type, points: touchPoints })
+  return { send, detach: async () => {} } as unknown as Pick<CDPSession, 'send' | 'detach'>
+}
+
 /** One hand on the screen: `down`, `move` and `up` or `cancel`. Each event carries its time: the real
  *  time it is sent, as a finger on the glass would, unless it is `quick`, part of a flick, which comes
  *  `step` ms after the one before (16 ms, a frame) however long the machine took to send it. So a
@@ -16,7 +41,7 @@ type Points = Point | Point[]
  *  momentum reads these times too) stays as slow as it really was. `rest(ms)` holds the finger still
  *  for that long before its next event, without a real wait: a release at rest. */
 export async function finger(p: Page, { x = 0, step = 16, cdp }: { x?: number; step?: number; cdp?: CDPSession } = {}) {
-  const session = cdp ?? await p.context().newCDPSession(p)
+  const session = cdp ?? await touchLine(p)
   // The finger's own times, in ms on a clock nobody sets (performance.now()). The browser reads an
   // event's `timestamp` against the wall clock as it stands when the event arrives: an event dated T
   // happened (now - T) ago. So a time is put on the wall clock only as it is sent, by its age, and a

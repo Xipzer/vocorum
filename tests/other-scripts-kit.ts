@@ -205,21 +205,23 @@ const readPage = (): Wrong[] => {
   const said = (window as unknown as { said?: Set<string> }).said ?? new Set<string>(), found: Wrong[] = []
   const RTL = /[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufefc]/, OTHER = /[^\x00-\x7f\u2010-\u2027\u00b7\u22c5\u2190-\u21ff\u2500-\u25ff]/
   // Not drawn as text, code, what a program wrote, the pictures two people compare, and what the hub says of itself.
-  const LEAVES = '.visually-hidden, .xterm, iframe, script, style, noscript, template, [inert], .katex, textarea, code, pre, .settings-health-row, .welcome-text, .log-text, .dock-glyph'
-  const LINED = '.markdown, .dock-text, .what, .queue-text, .vcard-text, .cm-text, .reply-text', MESSAGE = '.markdown, .notif-quote, .dock-text, .wsm-text, .voice-transcript'
+  const LEAVES = '.visually-hidden, .xterm, iframe, script, style, noscript, template, [inert], .katex, textarea, code, pre, .settings-health-row, .welcome-text, .log-text, .tm-record-what, .dock-glyph'
+  const LINED = '.markdown, .dock-text, .what, .queue-text, .vcard-text, .cm-text, .reply-text', MESSAGE = '.markdown, .pass-words, .notif-quote, .dock-text, .wsm-text, .voice-transcript'
   const css = (el: Element) => getComputedStyle(el), px = (v: string) => parseFloat(v) || 0, round = (n: number) => Math.round(n * 10) / 10
   const name = (el: Element): string => { const own = [...el.classList].filter((c) => !/\d{3}/.test(c)).slice(0, 2).map((c) => `.${c}`).join(''); if (own) return `${el.localName}${own}`; let up = el.parentElement; while (up && !up.classList.length) up = up.parentElement; return `${up ? `.${up.classList[0]} > ` : ''}${el.localName}` }
   // As direction.ts reads it: a name set apart in a sentence does not turn it, nor does what an agent's question begins with.
   const first = (text: string) => { if (/^(~|[a-z]:)?[/\\]\S+$/i.test(text.trim())) return 'ltr'; const words = text.replace(/^\*{0,2}Question:/, ''); for (const c of [...words.replace(/[\u2066-\u2068][^\u2069]*\u2069/g, ''), ...words]) { if (RTL.test(c)) return 'rtl'; if (/[\p{L}\u200e]/u.test(c)) return 'ltr' } return null }
   /** What has a direction of its own around it, inside its block. */
   const apart = (el: Element, block: Element) => { const own = el.closest('bdi, [dir]'); return own && block !== own && block.contains(own) ? own : null }
-  /** Its words without its code, which is no language. */
-  const told = (block: Element) => { const code = [...block.querySelectorAll('code, pre')].map((one) => one.textContent ?? ''); return code.reduce((all, one) => all.replace(one, ' '), block.textContent ?? '') }
+  /** Its words without its code, which is no language, and the names in it that are pressed. */
+  const told = (block: Element) => { const code = [...block.querySelectorAll('code, pre, .mention')].map((one) => one.textContent ?? ''); return code.reduce((all, one) => all.replace(one, ' '), block.textContent ?? '') }
   /** The line of a message it stands in, from that letter of it on: each has its own direction. */
-  const lineAt = (node: Text, block: Element, from = 0) => {
+  const lineAt = (node: Text, block: Element, from = 0, alone = true) => {
+    // (Its own words, where it is a name that is pressed.)
+    const apartFrom = (el: Element, of: Text) => { const one = el.closest('code, pre, .mention'); return one !== null && !(alone && one.matches('.mention') && one.contains(of)) }
     const parts = document.createTreeWalker(block, NodeFilter.SHOW_TEXT)
     let all = '', at = 0
-    for (let n = parts.nextNode(); n; n = parts.nextNode()) { if (n === node) at = all.length + from; all += n.parentElement!.closest('code, pre') ? (n as Text).data.replace(/[^\n]/g, ' ') : (n as Text).data }
+    for (let n = parts.nextNode(); n; n = parts.nextNode()) { if (n === node) at = all.length + from; all += apartFrom(n.parentElement!, node) ? (n as Text).data.replace(/[^\n]/g, ' ') : (n as Text).data }
     return all.slice(all.lastIndexOf('\n', at - 1) + 1).split('\n')[0]!
   }
   const add = (rule: Wrong['rule'], el: Element, words: string, by: number, note: string, r: DOMRect) => found.push({ rule, what: name(el), words: words.slice(0, 80), by: round(by), note, box: [round(r.x), round(r.y), round(r.width), round(r.height)] })
@@ -263,7 +265,7 @@ const readPage = (): Wrong[] => {
     if (RTL.test(words) && one && words.length <= 90) {
       trial.style.font = s.font; trial.style.letterSpacing = s.letterSpacing; trial.style.textTransform = s.textTransform; trial.style.fontFeatureSettings = s.fontFeatureSettings
       // In a message its words are read in the order of their line, also where a long one is in pieces (`lineOf` in text.ts).
-      trial.dir = (block.closest(LINED) ? first(lineAt(node, apart(el, block) ?? block, from)) : first(words)) ?? 'auto'
+      trial.dir = (el.closest(LINED) ? first(lineAt(node, apart(el, block) ?? block, from)) : first(words)) ?? 'auto'
       trial.textContent = words
       document.body.append(trial)
       const should = drawn(trial.firstChild as Text, 0, words.length)
@@ -271,10 +273,12 @@ const readPage = (): Wrong[] => {
       const is = drawn(node, from, to)
       // WebKit measures the letter after a sign that sets apart (U+2067) in the middle of the word, where it is not drawn.
       if (navigator.vendor.startsWith('Apple')) for (const list of [is, should]) { const at = list.indexOf(Math.min(...list)); list.splice(at, 1) }
-      if (is.join() !== should.join() && is.length === should.length) add('order', el, words, 0, `letters ${is.slice(0, 6).join(' ')}… not ${should.slice(0, 6).join(' ')}…`, r)
+      // (A stop or a bracket at its end goes with what comes after it on the line.)
+      const ends = words.search(/[^\p{L}\p{N}\p{M}]*$/u), begins = words.search(/[\p{L}\p{N}]/u), own = (list: number[]) => list.filter((i) => i >= begins && i < ends).join()
+      if (own(is) !== own(should) && is.length === should.length) add('order', el, words, 0, `letters ${is.slice(0, 6).join(' ')}… not ${should.slice(0, 6).join(' ')}…`, r)
     } else if (RTL.test(words) && !one && first(words) === 'rtl' && b.direction === 'ltr' && !auto(b) && !apart(el, block) && first(told(block)) === 'rtl') add('order', el, words, 0, 'a paragraph from left to right', r)
     // On two lines of a sentence it still has to be one: set apart, or its English part takes the sentence's order.
-    else if (RTL.test(words) && !one && said.has(words) && first(words) === 'rtl' && /[A-Za-z]|\d$/.test(words) && b.direction === 'ltr' && !auto(b) && !apart(el, block) && !/[\u2066-\u2068]/.test(node.data)) add('order', el, words, 0, 'in a sentence and not set apart', r)
+    else if (RTL.test(words) && !one && said.has(words) && first(words) === 'rtl' && !block.matches('[dir="auto"]') && /[A-Za-z]|\d$/.test(words) && b.direction === 'ltr' && !auto(b) && !apart(el, block) && !/[\u2066-\u2068]/.test(node.data)) add('order', el, words, 0, 'in a sentence and not set apart', r)
     // A name stays at what it is the name of: only a message, and what is written, begins on the right.
     if (RTL.test(words) && one && first(words) === 'rtl' && !el.closest(`${MESSAGE}, input`) && /^(left|start|-webkit-auto|justify)$/.test(b.textAlign) && !/center|right|end|between|around/.test(b.justifyContent)) {
       const box = block.getBoundingClientRect(), end = box.right - px(b.paddingRight) - px(b.borderRightWidth), begin = box.left + px(b.paddingLeft) + px(b.borderLeftWidth), row = range.getBoundingClientRect()
@@ -300,7 +304,8 @@ const readPage = (): Wrong[] => {
       if (u.overflowX !== 'visible' && !moves('x') && up.scrollWidth > up.clientWidth + 1 && one) {
         const start = spot(node, from), whole = range.getBoundingClientRect(), gone = Math.max(left - start.left, start.right - right)
         const seen = (x: DOMRect) => Math.max(0, Math.min(x.right, right) - Math.max(x.left, left))
-        if (start.width > 0.4 && gone > 1.5 && seen(whole) - seen(start) > 4) add('start', el, words, gone, `cut by ${name(up)}`, r)
+        // (A long line is in pieces, `lineOf` in text.ts: the first letters of a later one may be past the "…".)
+        if (start.width > 0.4 && gone > 1.5 && node.previousSibling?.nodeType !== 3 && seen(whole) - seen(start) > 4) add('start', el, words, gone, `cut by ${name(up)}`, r)
         if (u.textOverflow !== 'ellipsis' && (whole.right > right + 1.5 || whole.left < left - 1.5) && ![...h.querySelectorAll('*')].some((x) => x.contains(node) && css(x).textOverflow === 'ellipsis')) add('out', el, words, Math.max(whole.right - right, left - whole.left), `cut by ${name(up)} without an ellipsis`, r)
       }
       // Only the box of these lines themselves: what a list or a sheet cuts at its foot is scrolled to.
@@ -337,11 +342,16 @@ const readPage = (): Wrong[] => {
       // In a message two words of one kind run on as one, also where the line runs the other way.
       const last = [...n.data].reverse().find((c) => /[\p{L}\u2069]/u.test(c)), begins = [...next.data].find((c) => /[\p{L}\u2066\u2067]/u.test(c))
       if (block.closest(LINED) && last && begins && RTL.test(last) === RTL.test(begins)) return
+      // A name that is set apart goes with the words before it: with English ones in an Arabic line it stands at their right.
+      const turns = first(lineAt(n, block, n.data.length - n.data.trimStart().length, false)) === 'rtl', beside = apart(next.parentElement!, block) ? last : apart(n.parentElement!, block) ? begins : undefined
+      if (block.closest(LINED) && beside && RTL.test(beside) !== turns) return
       const [al, ar, zl, zr] = [Math.min(...a.map((x) => x.left)), Math.max(...a.map((x) => x.right)), Math.min(...z.map((x) => x.left)), Math.max(...z.map((x) => x.right))]
+      // Without a letter in either there is no order to read.
+      if (!/\p{L}/u.test(n.data) && !/\p{L}/u.test(next.data)) return
       // Two in one name that is set apart, two emoji of it, stand as the name does.
       let name: Element | null = n.parentElement
       while (name && name !== block && !/isolate|plaintext/.test(css(name).unicodeBidi)) name = name.parentElement
-      if ((name && name !== block && name.contains(next) ? css(name).direction === 'rtl' : lined ? first(lineAt(n, block, n.data.length - n.data.trimStart().length)) === 'rtl' : rtl) ? zr > al + 1.5 : zl < ar - 1.5) add('order', block, `${n.data} | ${next.data}`, 0, 'what comes after it stands before it', block.getBoundingClientRect())
+      if ((name && name !== block && name.contains(next) ? css(name).direction === 'rtl' : lined ? turns : rtl) ? zr > al + 1.5 : zl < ar - 1.5) add('order', block, `${n.data} | ${next.data}`, 0, 'what comes after it stands before it', block.getBoundingClientRect())
     })
   }
   /** Not under another layer: a list behind a chat, a chat behind a dialog. */

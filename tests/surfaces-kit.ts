@@ -552,7 +552,7 @@ export const SURFACES: Surface[] = [
     await kept(at)
     for (const tab of ['Today', 'Asked', 'Running', 'Waiting', 'Failed', 'Scheduled'] as const) {
       await (tab === 'Today' ? panel(at, tab) : openDashboardTab(p, tab, touch)); await p.waitForTimeout(400); await look(`Agents, ${tab}`)
-      if (tab === 'Today') { await press(p.locator('.today').getByRole('button', { name: /earlier/i }).first()); await p.waitForTimeout(300); await look('Agents, the rest of a day') }
+      if (tab === 'Today') { await press(p.locator('.today .today-more').first()); await p.waitForTimeout(300); await look('Agents, the rest of a day') }
       if (tab === 'Running') {
         await press(p.locator('.run-select')); await press(p.getByRole('checkbox', { name: /^Select .* group$/ }).first())
         await p.locator('.run-bar').waitFor(); await look('Agents, runs picked')

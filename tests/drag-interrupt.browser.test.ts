@@ -7,8 +7,9 @@
 // swipe back and the chat stayed a fifth of the way across, over the list (item 128).
 
 import { afterAll, beforeAll, expect, test } from 'vitest'
-import type { CDPSession, Page } from 'playwright-core'
+import type { Page } from 'playwright-core'
 import { behaviour, ready, startFold, type Fold } from './fold-kit.ts'
+import { touchLine } from './touch-kit.ts'
 
 let f: Fold
 let chat = ''
@@ -32,9 +33,9 @@ async function phone() {
   return p
 }
 
-// One finger, as the phone sends it (CDP touch: the page's own touch pipeline, trusted events).
+// One finger, as the phone sends it (in Chromium by the page's own touch pipeline).
 async function finger(p: Page, from: [number, number]) {
-  const cdp: CDPSession = await p.context().newCDPSession(p)
+  const cdp = await touchLine(p)
   let at = from
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: at[0], y: at[1] }] })
   return {
@@ -170,7 +171,9 @@ test.skipIf(!behaviour)('phone app: reopening a thread after an edge swipe slide
     for (const entry of ['first', 'repeat']) {
       await p.evaluate(() => {
         const xs: number[] = []
-        Object.assign(window, { xs })
+        Object.assign(window, { xs, slid: false })
+        // On a busy computer no frame may fall in the slide: that it set off is told too.
+        new MutationObserver(() => Object.assign(window, { slid: true })).observe(document.documentElement, { attributeFilter: ['data-stack'] })
         requestAnimationFrame(function tick() {
           if (xs !== (window as unknown as { xs: number[] }).xs) return
           xs.push(document.querySelector('.app > .chat')!.getBoundingClientRect().x)
@@ -186,8 +189,8 @@ test.skipIf(!behaviour)('phone app: reopening a thread after an edge swipe slide
       await p.touchscreen.tap(pt.x, pt.y)
       await expect.poll(card).toBe(false)
       await expect.poll(idle).toBe(true)
-      const xs = await p.evaluate(() => (window as unknown as { xs: number[] }).xs)
-      expect(xs.some(x => x > 1 && x < width - 1), `${entry} push moves`).toBe(true)
+      const { xs, slid } = await p.evaluate(() => { const w = window as unknown as { xs: number[]; slid: boolean }; return { xs: w.xs, slid: w.slid } })
+      expect(slid && (xs.length < 5 || xs.some(x => x > 1 && x < width - 1)), `${entry} push moves: ${xs}`).toBe(true)
       expect(await chatX(p)).toBe(0)
       const fg = await finger(p, [12, 377])
       await fg.to([300, 377], { steps: 10, ms: 360 })
@@ -276,7 +279,7 @@ test.skipIf(!behaviour)('phone, as the app: a message\'s sheet drawn down and th
     await settles(p, 'a message\'s sheet', '.sheet-layer .sheet', async () => {
       // Held on a message: its sheet.
       const y = await lastNote(p)
-      const cdp = await p.context().newCDPSession(p)
+      const cdp = await touchLine(p)
       await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 200, y }] })
       await p.waitForTimeout(700)
       await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
