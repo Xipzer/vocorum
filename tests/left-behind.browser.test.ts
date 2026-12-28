@@ -15,21 +15,25 @@ const row = (p: Page, words: string) => p.locator('.message').filter({ hasText: 
 const keptHere = (p: Page) => p.evaluate(() => Object.keys(localStorage).filter((k) => /^outbox:(send|let-go):/.test(k)).length)
 type Head = { messages: Array<{ content: string; nonce: string; after?: string; attachmentIds?: string[] }>; files: Array<{ key: string; size: number; filename: string }> }
 
-async function scene(name: string) {
+/** `keeps`: an app that can take a stretch of the version it has ("left-keep"), as from the version after 0.2.112. */
+async function scene(name: string, keeps = false) {
   const thread = await f.demo.kimaki.threads.create({ name })
   await thread.send('Ready')
-  const p = await f.page('phone', {}, { ios: [...IOS_APP_FEATURES, 'away-files', 'away-left'] }), context = p.context()
+  const p = await f.page('phone', {}, { ios: [...IOS_APP_FEATURES, 'away-files', 'away-left', ...(keeps ? ['left-keep'] : [])] }), context = p.context()
   // The app's half (Devices): a newer version takes the place of the one before as soon as it is whole, an empty one lets go.
-  const app = { version: 0, coming: null as null | { version: number; bytes: Buffer }, body: null as Buffer | null, versions: 0, refuses: 0, files: [] as number[] }
-  await context.exposeFunction('app_', async (version: number, at: number, size: number, bytes: string) => {
+  const app = { version: 0, coming: null as null | { version: number; bytes: Buffer }, body: null as Buffer | null, whole: 0, versions: 0, refuses: 0, files: [] as number[], handed: 0 }
+  await context.exposeFunction('app_', async (version: number, at: number, size: number, bytes: string, keep: string | null) => {
     if (app.refuses) { app.refuses--; return 'not now' }
     if (version < app.version) return 'an older one'
     app.version = version
     if (!size) { app.body = null; app.coming = null; app.versions++; return '' }
-    const piece = Buffer.from(bytes, 'base64'), before = at === 0 ? Buffer.alloc(0) : app.coming?.version === version ? app.coming.bytes : null
+    const [of, from, long] = (keep ?? '').split(' ').map(Number)
+    if (keep && (!keeps || !app.body || of !== app.whole || from! + long! > app.body.length)) return 'not here'
+    const piece = keep ? app.body!.subarray(from, from! + long!) : Buffer.from(bytes, 'base64'), before = at === 0 ? Buffer.alloc(0) : app.coming?.version === version ? app.coming.bytes : null
     if (!before || before.length !== at || piece.length > 1024 * 1024) return 'a piece is missing'
     app.coming = { version, bytes: Buffer.concat([before, piece]) }
-    if (app.coming.bytes.length === size) { app.body = app.coming.bytes; app.versions++; app.files.push(head()!.files.length) }
+    if (!keep) app.handed += piece.length
+    if (app.coming.bytes.length === size) { app.body = app.coming.bytes; app.whole = version; app.versions++; app.files.push(head()!.files.length) }
     return ''
   })
   await context.addInitScript(() => {
@@ -40,7 +44,7 @@ async function scene(name: string) {
       const h = (options as { headers: Record<string, string> }).headers, piece = args as Uint8Array
       let bytes = ''
       for (let i = 0; i < piece.length; i += 30_000) bytes += btoa(String.fromCharCode(...piece.subarray(i, i + 30_000)))
-      const why = await (window as unknown as { app_: (...a: unknown[]) => Promise<string> }).app_(Number(h['x-version']), Number(h['x-at']), Number(h['x-size']), bytes)
+      const why = await (window as unknown as { app_: (...a: unknown[]) => Promise<string> }).app_(Number(h['x-version']), Number(h['x-at']), Number(h['x-size']), bytes, h['x-keep'] ?? null)
       if (why) throw why
       return null
     }
@@ -124,8 +128,8 @@ test.skipIf(!behaviour)('a file whose upload was never begun goes along with its
   } finally { await s.context.close() }
 }, 60_000)
 
-test.skipIf(!behaviour)('he says more after a file the app has: at no moment is it without the bytes of that file', async () => {
-  const s = await scene('Left and more')
+for (const keeps of [false, true]) test.skipIf(!behaviour)(`he says more after a file the app has: at no moment is it without the bytes of that file${keeps ? ' (an app that keeps them)' : ''}`, async () => {
+  const s = await scene(`Left and more ${keeps}`, keeps)
   try {
     s.line.there = false
     await s.add(['kept.bin', 1_500_000])
@@ -142,8 +146,76 @@ test.skipIf(!behaviour)('he says more after a file the app has: at no moment is 
   } finally { await s.context.close() }
 }, 60_000)
 
-test.skipIf(!behaviour)('he takes one back while no file of the page can be read: the app lets go of that one all the same', async () => {
-  const s = await scene('Left unread')
+test.skipIf(!behaviour)('what the app has of a file is not handed to it again: he says more behind it, picks another, and takes that one back', async () => {
+  const s = await scene('Left kept', true)
+  try {
+    s.line.there = false
+    await s.add(['one.bin', 1_500_000], ['two.bin', 2_200_000])
+    await s.say('Two files')
+    await expect.poll(() => s.whole() && s.head()!.files.length).toBe(2)
+    expect(s.app.handed).toBeGreaterThan(3_700_000)
+    const first = s.app.body!.subarray(-3_700_000)
+    Object.assign(s.app, { handed: 0, files: [] })
+    for (const words of ['And one', 'And two', 'And three']) await s.say(words)
+    await expect.poll(s.words).toEqual(['Two files', 'And one', 'And two', 'And three'])
+    await s.add(['three.bin', 400_000])
+    await s.say('A third')
+    await expect.poll(() => s.whole() && s.head()!.files.length).toBe(3)
+    expect(s.app.handed).toBeLessThan(420_000)
+    // At no moment was it without them.
+    expect(Math.min(...s.app.files)).toBe(2)
+    expect(s.app.body!.subarray(-4_100_000, -400_000).equals(first)).toBe(true)
+    await row(s.p, 'Two files').getByRole('button', { name: /cancel|delete/i }).first().click()
+    await expect.poll(() => s.whole() && s.head()!.files.map((x) => x.filename)).toEqual(['three.bin'])
+    expect(s.app.handed).toBeLessThan(450_000)
+    await s.p.close()
+    await s.brings()
+    await expect.poll(s.hub).toEqual([['And one'], ['And two'], ['And three'], ['A third', 'three.bin']])
+  } finally { await s.context.close() }
+}, 60_000)
+
+test.skipIf(!behaviour)('a file that gets lost bytes back under its name is handed over anew: what lies behind it in the app is another one', async () => {
+  const s = await scene('Left mended', true)
+  try {
+    s.line.there = false
+    // WebKit says a made Blob is shorter than it is while the process that holds its bytes is away.
+    await s.p.evaluate(() => {
+      const size = Object.getOwnPropertyDescriptor(Blob.prototype, 'size')!.get!
+      Object.defineProperty(Blob.prototype, 'size', { configurable: true, get(this: Blob) { const is = size.call(this) as number; return is === 1_500_000 && !('mended' in window) ? 1_400_000 : is } })
+    })
+    await s.add(['one.bin', 1_500_000], ['two.bin', 300_000])
+    await s.say('Two files')
+    await expect.poll(() => s.whole() && s.head()!.files.map((x) => x.size)).toEqual([1_400_000, 300_000])
+    const [one, two] = [s.app.body!.subarray(-1_700_000, -300_000), s.app.body!.subarray(-300_000)]
+    await s.p.evaluate(() => { Object.assign(window, { mended: true }) })
+    await s.say('And one')
+    await expect.poll(() => s.words().length === 2 && s.whole() && s.head()!.files.map((x) => x.size)).toEqual([1_500_000, 300_000])
+    const body = s.app.body!
+    expect([body.subarray(-1_800_000, -400_000).equals(one), body.subarray(-300_000).equals(two), body.subarray(-400_000, -300_000).equals(two.subarray(0, 100_000))]).toEqual([true, true, false])
+  } finally { await s.context.close() }
+}, 60_000)
+
+test.skipIf(!behaviour)('the app has none of it any more: it is handed over again at once', async () => {
+  const s = await scene('Left anew', true)
+  try {
+    s.line.there = false
+    await s.add(['kept.bin', 1_500_000])
+    await s.say('With a file')
+    await expect.poll(s.whole).toBe(true)
+    // It was started anew, or has brought it and heard nothing back.
+    Object.assign(s.app, { body: null, whole: 0, handed: 0 })
+    await s.say('And one')
+    await expect.poll(s.whole, { timeout: 3000 }).toBe(true)
+    expect(s.words()).toEqual(['With a file', 'And one'])
+    expect(s.app.handed).toBeGreaterThan(1_500_000)
+    await s.p.close()
+    await s.brings()
+    await expect.poll(s.hub).toEqual([['With a file', 'kept.bin'], ['And one']])
+  } finally { await s.context.close() }
+}, 60_000)
+
+for (const keeps of [false, true]) test.skipIf(!behaviour)(`he takes one back while no file of the page can be read: the app lets go of that one all the same${keeps ? ' (an app that keeps them)' : ''}`, async () => {
+  const s = await scene(`Left unread ${keeps}`, keeps)
   try {
     s.line.there = false
     await s.add(['stays.bin', 300_000])
@@ -157,8 +229,8 @@ test.skipIf(!behaviour)('he takes one back while no file of the page can be read
   } finally { await s.context.close() }
 }, 60_000)
 
-test.skipIf(!behaviour)('one he takes back is gone from the app at once, however long the files of the others take to read', async () => {
-  const s = await scene('Left slow')
+for (const keeps of [false, true]) test.skipIf(!behaviour)(`one he takes back is gone from the app at once, however long the files of the others take to read${keeps ? ' (an app that keeps them)' : ''}`, async () => {
+  const s = await scene(`Left slow ${keeps}`, keeps)
   try {
     s.line.there = false
     await s.add(['stays.bin', 300_000])
