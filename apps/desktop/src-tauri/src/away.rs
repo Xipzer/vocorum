@@ -1785,10 +1785,14 @@ mod tests {
       within(2, || hub.heard() == all).await;
     }
     // The end is here before the try.
+    // Many times, each with time to get there: that it does not begin at the hub must not be by chance.
     let hub = Weak::new("back 7");
-    hub.end("1", false);
-    done(hub.try_it("1")).await.unwrap_err();
-    assert!(hub.heard().is_empty());
+    for token in 0..20 {
+      hub.end(&token.to_string(), false);
+      done(hub.try_it(&token.to_string())).await.unwrap_err();
+      tokio::time::sleep(Duration::from_millis(30)).await;
+    }
+    assert_eq!((hub.heard(), hub.0.arrived.load(Ordering::SeqCst)), (vec![], 0));
     // Asked for again since: the word is of the try before, and he wants the photo.
     let hub = Weak::new("back 4");
     let first = hub.try_it("1");

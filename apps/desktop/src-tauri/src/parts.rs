@@ -210,14 +210,16 @@ async fn goes(way: &impl Way, file: &mut File<'_>, sent: &impl Fn(&str, Option<u
   }
   named(&mut headers, file.key);
   let key = format!("sha256-{key}");
+  // The end first, here and below: one that was ended before it began must not begin at the hub by chance.
   let turn = tokio::select! {
+    biased;
+    _ = stop.ended() => return Err(CANCELLED.into()),
     turn = async {
       let turn = way.back().begins(file.key).await;
       away::may_begin(way.label(), &key).await;
       *late = way.back().wanted(&key).await;
       turn
     } => turn,
-    _ = stop.ended() => return Err(CANCELLED.into()),
   };
   // Not dropped with this try: it may have begun at the hub, and only the answer says under which id.
   let begins = tokio::spawn({
