@@ -36,10 +36,10 @@ export function ChannelStart({ channel, title, topic, startedBy, started, parent
     return general.machine
   })
   // The hub's first steps stay in Home #general after the first agent, until he has a second device.
-  // His first agent is told of before the place it answers in: until that is known they stand on, and with them a window
-  // opened from one of them.
-  const placed = useStore((d) => visibleHome(d.state) !== null), stood = useRef(false)
-  const steps = useStore((d) => firstRun || (d.state?.first_steps === true && (machine !== null || (stood.current && !placed))))
+  // That his first agent is there is told before the state that names it, and the place it answers in: until that one has come
+  // they stand on, and with them a window opened from one of them.
+  const told = useStore((d) => d.state?.machines.length === 0), stood = useRef(false)
+  const steps = useStore((d) => firstRun || (d.state?.first_steps === true && (machine !== null || (stood.current && told))))
   useLayoutEffect(() => { stood.current = steps }, [steps])
   const alone = useStore((d) => (thread || firstRun ? null : homeFromAlone(d, channel.guild_id)))
   const finger = useMediaQuery('(pointer: coarse)')
