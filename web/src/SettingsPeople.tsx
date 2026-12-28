@@ -27,7 +27,7 @@ import { ReadersRows } from './guests/ReadersMark.tsx'
 import { below, Sheet, sessionActions, usePress, type SheetAt, type SheetSpec } from './Sheet.tsx'
 import { isPhone } from './viewport.ts'
 import { machineName, store, THREAD_TYPES, unnamed, usePresence, usePresences, useStore } from './store.ts'
-import { Act, Behind, ColourChoice, Confirm, currentGuild, Feedback, Group, hex, Item, Page, Switch, TextSetting, Thing, ThingSign, Unfolds, useEditorReturn, useFeedback, useInnerPage, useRoomy, usePageOpen } from './SettingsKit.tsx'
+import { Act, Behind, ColourChoice, Confirm, currentGuild, Feedback, Group, hex, Item, Page, Switch, TextSetting, Thing, ThingSign, Unfolds, useEditorReturn, useFeedback, useInnerPage, useKept, useRoomy, usePageOpen } from './SettingsKit.tsx'
 import { PressButton, usePressed } from './PressButton.tsx'
 import { useWish } from './wish.ts'
 import { clockLeft, dayTime } from './text.ts'
@@ -354,7 +354,7 @@ function RoleEditor({ state, ctx, role, onBack }: { state: HubState; ctx: GuildC
   const setHolder = (m: GuildMember, on: boolean) =>
     void feedback.run(() => ctx.setRoles(m, on ? [...m.roles, role.id] : m.roles.filter((x) => x !== role.id)))
   const current = role.color ? hex(role.color) : null
-  const name = everyone ? '@everyone' : role.name, roomy = useRoomy(), [choosing, setChoosing] = useState(false)
+  const name = everyone ? '@everyone' : role.name, roomy = useRoomy(), [choosing, setChoosing] = usePageOpen('role colour')
   const picture = <ThingSign name={everyone ? 'members' : 'shield'} colour={current ?? undefined} />
   const colours = <ColourChoice target={`role:${ctx.guild.id}:${role.id}`} grantGuild={ctx.guild.id} label="Role Colour" value={current} disabled={!editable} onSave={color => ctx.editRole(role, { color: color ?? 0 })} />
   useInnerPage(name, onBack)
@@ -1059,7 +1059,7 @@ function MemberRow({ state, ctx, member }: { state: HubState; ctx: GuildCtx; mem
   const press = usePress(more)
   // The owner sends anyone a code for their next device: who never had one is asked in the open, the rest is behind the
   // row (signed out everywhere, or the only phone is lost). Where they are still signed in, it takes those devices' place.
-  const [welcome, setWelcome] = useState<SignInCode & { current: () => boolean } | null>(null)
+  const [sent, setWelcome] = useKept<SignInCode & { current: () => boolean } | null>(`sign-in code ${member.user_id}`, null), welcome = sent?.current() ? sent : null
   const [welcoming, setWelcoming] = useState(false)
   const [stillOn, setStillOn] = useState<number | null>(null)
   const canWelcome = canCode && Boolean(user?.pending)
@@ -1069,7 +1069,7 @@ function MemberRow({ state, ctx, member }: { state: HubState; ctx: GuildCtx; mem
   }
   // The same row can survive loss and restoration of owner access. Drop
   // its old receipt permanently, including one still awaiting a response.
-  if (welcome && !welcome.current()) setWelcome(null)
+  useLayoutEffect(() => { if (sent && !welcome) setWelcome(null) })
   if (stillOn && !canCode) setStillOn(null)
   const sendCode = (again = false) => {
     if (welcoming || !currentCode()) return
@@ -1736,20 +1736,20 @@ function ThisComputerOnly({ link, downloads, onOpen }: { link: string | null; do
   )
 }
 
-export function AddDevice({ onAdded, inline, first, titled }: { onAdded?: () => void; /** The head of its page says what it is. */ titled?: boolean; /** Settings was opened for this: it asks for its code at once, one time. */ first?: { current: boolean }; inline?: { name: string; onClose: () => void } }) {
-  const [code, setCode] = useState<Awaited<ReturnType<typeof api.pairDevice>> | null>(null)
-  const [added, setAdded] = useState<string | null>(null)
-  const [taken, setTaken] = useState<MadeCode['taken']>([])
+export function AddDevice({ onAdded, onCode, inline, first, titled }: { onAdded?: () => void; /** A code stands here now, or none any more. */ onCode?: (there: boolean) => void; /** The head of its page says what it is. */ titled?: boolean; /** Settings was opened for this: it asks for its code at once, one time. */ first?: { current: boolean }; inline?: { name: string; onClose: () => void } }) {
+  const [code, setCode] = useKept<Awaited<ReturnType<typeof api.pairDevice>> | null>('code', null)
+  const [added, setAdded] = useKept<string | null>('code, who came in last', null)
+  const [taken, setTaken] = useKept<MadeCode['taken']>('code, who came in', [])
   // Advanced setup, with a name for the device chosen here, and the one the code was made with.
   const roomy = useRoomy(), [more, setMore] = usePageOpen('advanced setup')
-  const [name, setName] = useState(inline?.name ?? '')
-  const [given, setGiven] = useState('')
+  const [name, setName] = useKept('code, a name', inline?.name ?? '')
+  const [given, setGiven] = useKept('code, its name', '')
   // A code was made at least once: when none is shown now, it expired or was cancelled.
-  const [made, setMade] = useState(false)
+  const [made, setMade] = useKept('code, made', false)
   const [now, setNow] = useState(Date.now())
   const feedback = useFeedback()
   const [making, setMaking] = useState(false)
-  const [dismissed, setDismissed] = useState(false)
+  const [dismissed, setDismissed] = useKept('code, ended', false)
   const start = (named = name.trim(), places = code?.places ?? 1) => {
     if (making) return
     // The one that stood here lets nobody in any more. One whose time ran out does not anyway.
@@ -1803,6 +1803,13 @@ export function AddDevice({ onAdded, inline, first, titled }: { onAdded?: () => 
     return () => { active = false; window.clearInterval(tick); window.clearInterval(ask) }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [code, making, onAdded, taken])
+  const there = code !== null, told = useRef(false)
+  useEffect(() => {
+    if (told.current === there) return
+    told.current = there
+    onCode?.(there)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [there])
   // The card asks for its code as it appears.
   const asked = useRef(false)
   useEffect(() => {

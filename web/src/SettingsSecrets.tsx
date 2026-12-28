@@ -6,7 +6,7 @@ import { useEffect, useState } from 'react'
 import { api, type SecretInfo } from './api.ts'
 import { ConfirmElsewhere, useConfirmers } from './elsewhere.tsx'
 import { confirmSecret } from './secret-confirm.ts'
-import { Act, Behind, Confirm, Feedback, Group, Item, Page, Thing, ThingSign, useFeedback, useRoomy } from './SettingsKit.tsx'
+import { Act, Behind, Confirm, Feedback, Group, Item, Page, Thing, ThingSign, useFeedback, useKept, useRoomy } from './SettingsKit.tsx'
 import { useWhenCut } from './hub-away.ts'
 import { MachineFace, MachineFaces } from './MachineFace.tsx'
 import { NotLoaded } from './NotLoaded.tsx'
@@ -44,8 +44,8 @@ type SecretProps = { secret: SecretInfo; machines: string[]; onChanged: (list?: 
 /** What can be done with one, wherever it is drawn. */
 function useSecret({ secret, onChanged }: Pick<SecretProps, 'secret' | 'onChanged'>) {
   const [shown, setShown] = useState<string | null>(null)
-  const [value, setValue] = useState('')
-  const [allowed, setAllowed] = useState(secret.machines)
+  const [value, setValue] = useKept(`secret ${secret.name}, its value`, '')
+  const [allowed, setAllowed] = useKept(`secret ${secret.name}, its computers`, secret.machines)
   const feedback = useFeedback()
   const { here } = useConfirmers()
   // As in the card that asks for one (SecretAsk.tsx): the app put away takes it off the screen, and off the system's picture of it.
@@ -70,7 +70,7 @@ const gone = (name: string) => `Remove ${name}? Agents can no longer use it.`
 
 function SecretRow({ secret, machines, onChanged }: SecretProps) {
   const { shown, value, setValue, allowed, setAllowed, feedback, here, show, save, remove } = useSecret({ secret, onChanged })
-  const [editing, setEditing] = useState(false)
+  const [editing, setEditing] = useKept(`secret ${secret.name}, changed`, false)
   const [removing, setRemoving] = useState(false)
   const last = secret.last_used ? `Last used ${ago(secret.last_used.at)} on ${machineName(secret.last_used.machine)}` : 'Never used'
   const where = secret.machines.length ? `Agents on ${secret.machines.map(machineName).join(', ')}` : 'No agent may use it yet'
@@ -130,7 +130,7 @@ function SecretRow({ secret, machines, onChanged }: SecretProps) {
 /** The page behind its row. */
 function SecretPage({ secret, machines, onChanged, onBack }: SecretProps & { onBack: () => void }) {
   const { shown, value, setValue, allowed, setAllowed, feedback, here, show, save, remove } = useSecret({ secret, onChanged })
-  const [changing, setChanging] = useState(false)
+  const [changing, setChanging] = useKept(`secret ${secret.name}, changed`, false)
   const [removing, setRemoving] = useState(false)
   const used = secret.last_used
   const picked = [...allowed].sort().join() !== [...secret.machines].sort().join()
@@ -169,9 +169,9 @@ function SecretPage({ secret, machines, onChanged, onBack }: SecretProps & { onB
 }
 
 function useNewSecret(machines: string[], onAdded: () => void) {
-  const [name, setName] = useState('')
-  const [value, setValue] = useState('')
-  const [allowed, setAllowed] = useState<string[]>(machines.length === 1 ? [machines[0]!.toLowerCase()] : [])
+  const [name, setName] = useKept('new secret, its name', '')
+  const [value, setValue] = useKept('new secret, its value', '')
+  const [allowed, setAllowed] = useKept<string[]>('new secret, its computers', machines.length === 1 ? [machines[0]!.toLowerCase()] : [])
   const feedback = useFeedback()
   const clean = name.trim().toUpperCase().replace(/[^A-Z0-9_]/g, '_')
   const add = () =>

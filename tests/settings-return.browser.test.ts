@@ -131,3 +131,71 @@ test.skipIf(!ready)('turning the phone and back has the page behind a row open a
     expect(await over.count()).toBe(0)
   } finally { await p.context().close() }
 }, 60_000)
+
+// The part of the page that holds them is drawn another way on its side: what he made and typed goes along, there and back.
+test.skipIf(!ready)('turning the phone keeps the code he made and the name he typed, and the two pages they stand on in their order', async () => {
+  const p = await f.page('phone'), over = p.locator('.settings-behind > .behind'), titles = () => over.locator('h1').allTextContents()
+  const turn = (side: boolean) => p.setViewportSize(side ? { width: 844, height: 390 } : { width: 390, height: 844 })
+  const code = (n: number) => p.locator('.settings-layer').getByText(`K7M 2Q${n}`, { exact: true }), name = p.getByLabel('Device name')
+  let made = 0
+  await p.route('**/client/devices/pair', (r) => r.fulfill({ json: { id: `c${++made}`, places: 1, taken: [], code: `K7M2Q${made}`, expires_at: Date.now() + 600_000, hub: null, qr: `http://203.0.113.7:47080/?code=ABCDEFGHJK&h=lighthouse.example.com&p=47443&fp=${'ab12'.repeat(16)}`, app_link: null, downloads: [] } }))
+  await p.route('**/client/codes/*', (r) => r.fulfill({ json: { open: true, taken: [], places: 1 } }))
+  try {
+    await f.go(p, `#/c/${f.demo.kimaki.id}`)
+    await backToList(p)
+    await p.locator('.user-panel-me').tap()
+    await p.locator('.profile-dock button').tap()
+    await p.locator('.settings-phone-row', { hasText: /^Devices$/ }).tap()
+    await p.getByRole('button', { name: 'Add a device' }).tap()
+    await over.getByRole('button', { name: 'Make a code' }).tap()
+    await code(1).waitFor()
+    await over.getByRole('button', { name: 'Advanced setup' }).tap()
+    await name.fill('Kitchen iPad')
+    await turn(true)
+    await over.first().waitFor({ state: 'detached' })
+    await code(1).waitFor()
+    expect(await name.inputValue()).toBe('Kitchen iPad')
+    await turn(false)
+    await expect.poll(titles).toEqual(['Add a device', 'Advanced setup'])
+    expect(await name.inputValue()).toBe('Kitchen iPad')
+    await atRest(p)
+    // Each Back takes off the one on top.
+    await over.last().getByRole('button', { name: 'Back', exact: true }).tap()
+    await expect.poll(titles).toEqual(['Add a device'])
+    await atRest(p)
+    await code(1).waitFor()
+    await over.getByRole('button', { name: 'Back', exact: true }).tap()
+    await expect.poll(titles).toEqual([])
+    // One he makes on its side has its page as the phone is upright again.
+    await turn(true)
+    await p.getByRole('button', { name: 'Make a code' }).tap()
+    await code(2).waitFor()
+    await turn(false)
+    await expect.poll(titles).toEqual(['Add a device'])
+    await code(2).waitFor()
+    expect(made).toBe(2)
+  } finally { await p.context().close() }
+}, 60_000)
+
+test.skipIf(!ready)('turning the phone keeps a secret he is writing', async () => {
+  const p = await f.page('phone'), over = p.locator('.settings-behind > .behind'), fields = [p.getByLabel('Name', { exact: true }), p.getByLabel('Value', { exact: true })]
+  const written = async () => Promise.all(fields.map((one) => one.inputValue()))
+  try {
+    await f.go(p, '#/settings/secrets')
+    await p.getByRole('button', { name: 'Add a secret' }).tap()
+    await fields[0]!.fill('HARBOUR_TOKEN')
+    await fields[1]!.fill('made-up')
+    await p.setViewportSize({ width: 844, height: 390 })
+    await over.waitFor({ state: 'detached' })
+    expect(await written()).toEqual(['HARBOUR_TOKEN', 'made-up'])
+    await p.setViewportSize({ width: 390, height: 844 })
+    await over.waitFor()
+    expect(await written()).toEqual(['HARBOUR_TOKEN', 'made-up'])
+    // Left by him, it is gone.
+    await atRest(p)
+    await over.getByRole('button', { name: 'Back', exact: true }).tap()
+    await over.waitFor({ state: 'detached' })
+    await p.getByRole('button', { name: 'Add a secret' }).tap()
+    expect(await written()).toEqual(['', ''])
+  } finally { await p.context().close() }
+}, 60_000)

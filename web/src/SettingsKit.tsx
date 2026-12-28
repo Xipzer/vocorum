@@ -1,7 +1,7 @@
 // Building blocks for the settings layers: pages, groups, rows, fields, switches,
 // radios and confirms, in one look.
 
-import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type HTMLAttributes, type ReactNode, type Ref } from 'react'
+import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type HTMLAttributes, type ReactNode, type Ref, type SetStateAction } from 'react'
 import { createPortal } from 'react-dom'
 import { ApiError, type HubState } from './api.ts'
 import { FormError } from './ErrorNote.tsx'
@@ -231,25 +231,34 @@ export function ColourChoice({ target, label, value: saved, onSave, disabled, gr
  *  has one thing at its right, and what more there is to do stands on the page behind it (Behind). */
 export const PageRoom = createContext(true)
 export const useRoomy = () => useContext(PageRoom)
-/** Which of its rows have their page open, kept by the page they stand on (Settings.tsx, Content). */
-export const PagesOpen = createContext<{ roomy: boolean; open: Set<string> } | null>(null)
-/** Whether the page behind a row is open. A phone laid on its side has the room, and the rows are drawn another way:
- *  turned back, the page he was on is there again, as it is after an update that ended this page. A row that goes by itself
- *  takes its page with it. */
+/** What the parts of a page hold (useKept), kept by the page they stand on (Settings.tsx, Content). */
+export class Held {
+  roomy: boolean
+  values = new Map<string, unknown>()
+  private told = new Set<() => void>()
+  constructor(roomy: boolean) { this.roomy = roomy }
+  hear = (tell: () => void) => { this.told.add(tell); return () => void this.told.delete(tell) }
+  put(id: string, value: unknown) { this.values.set(id, value); for (const tell of [...this.told]) tell() }
+}
+export const PageHolds = createContext<Held | null>(null)
+/** As useState, for what he made, typed or opened in a part of a page. A phone laid on its side has the room, and draws such a part
+ *  another way: the one that stands there then goes on with it, and so does the first as he turns it back. One that goes by itself
+ *  takes it along. `id`: the same in both, and in no other. */
+export function useKept<T>(id: string, first: T | (() => T)): [T, (next: SetStateAction<T>) => void] {
+  const page = useContext(PageHolds), roomy = useRoomy(), [own] = useState(() => new Held(roomy)), held = page ?? own, [began] = useState(first)
+  const read = () => (held.values.has(id) ? held.values.get(id) as T : began), value = useSyncExternalStore(held.hear, read)
+  useEffect(() => () => { if (held.roomy === roomy) held.values.delete(id) }, [held, roomy, id])
+  return [value, (next) => held.put(id, next instanceof Function ? next(read()) : next)]
+}
+/** Whether the page behind a row is open: after a turn there and back it is there again, as it is after an update that ended this page. */
 export function usePageOpen(id: string): [boolean, (open: boolean) => void] {
-  const kept = useContext(PagesOpen), roomy = useRoomy()
-  const [open, setOpen] = useState(() => kept?.open.has(id) === true || cameBack?.pages?.includes(id) === true)
+  const [open, setOpen] = useKept(`page ${id}`, () => cameBack?.pages?.includes(id) === true)
   useEffect(() => {
     if (!open) return
     pagesOpen.add(id)
     return () => void pagesOpen.delete(id)
   }, [open, id])
-  useEffect(() => () => { if (kept?.roomy === roomy) kept.open.delete(id) }, [kept, roomy, id])
-  return [open, (on) => {
-    if (on) kept?.open.add(id)
-    else kept?.open.delete(id)
-    setOpen(on)
-  }]
+  return [open, setOpen]
 }
 
 type ItemProps = { label: ReactNode; note?: ReactNode; children?: ReactNode; stack?: boolean; /** A bar for what is under way in it (Fold), along its foot. */ foot?: ReactNode; /** How it stands: its sign, before the words. */ state?: Standing; /** A catch he has to know before he goes on, at most one a page: the card's edge (card-edges.css). */ edge?: 'info' | 'warn'
@@ -326,6 +335,9 @@ export function Behind({ title, root, onBack, children }: { title: string; /** S
   // The page before this one ended for an update as he read here: it stands there again at once, where he was in it.
   const at = useContext(BehindAt), [again] = useState(cameBack), [came] = useState(root || again !== null)
   const page = useRef<HTMLDivElement>(null)
+  // What its own rows have behind them comes after it, also as both come at once (a phone turned back): over it, and one step further.
+  const [there, setThere] = useState(false)
+  useLayoutEffect(() => setThere(at !== null), [at])
   const uncover = useRef((_still: boolean) => {})
   const swiped = useRef(false)
   const entry = useBackEntry(at !== null, () => {
@@ -360,7 +372,7 @@ export function Behind({ title, root, onBack, children }: { title: string; /** S
         <h1 dir="auto">{title}</h1>
         <span />
       </header>
-      <div className="settings-content"><PageHead.Provider value={null}>{children}</PageHead.Provider></div>
+      <div className="settings-content"><PageHead.Provider value={null}><BehindAt.Provider value={there ? at : null}>{children}</BehindAt.Provider></PageHead.Provider></div>
     </div>,
     at,
   )
@@ -571,7 +583,7 @@ function TextEditor({ label, note, value, max, placeholder, allowEmpty, multilin
     const active = saveMode && activeFields.get(field)
     return active || { pending: null, queued: null, listeners: new Set() }
   })
-  const [edit, setDraft] = useState<TextDraft | null>(() => {
+  const [edit, setDraft] = useKept<TextDraft | null>(`text ${field}`, () => {
     if (explicit) return null
     const active = writes.queued?.value ?? writes.pending
     return interruptedFields.get(field) ?? (active === null ? null : { value: active })
