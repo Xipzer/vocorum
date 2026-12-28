@@ -638,7 +638,7 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, foot
               {shown.length === 0 && empty}
               {shown.map((group, i) => (
                 <section key={i}>
-                  {group.heading && <h2 className="settings-phone-heading">{group.heading}</h2>}
+                  {group.heading && <h2 className="settings-phone-heading" dir="auto">{group.heading}</h2>}
                   <div className="settings-phone-group">
                     {group.items.map((item) => (
                       <button key={item.id} className={`settings-phone-row${item.red ? ' red' : ''}`} data-icon={item.icon} onClick={e => {

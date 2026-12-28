@@ -157,10 +157,6 @@ html[data-desktop] .sidebar.with-rail::before {
   width: var(--face);
   height: var(--face);
 }
-/* Whoever has no picture: the app's sign in white on their own colour (own-colour.ts), in every theme. */
-.avatar.plain {
-  color: #fff;
-}
 .avatar.panel {
   --face: 32px;
 }

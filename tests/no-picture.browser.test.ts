@@ -26,7 +26,7 @@ const rgb = (of: string) => { const hex = ownColour(of); return `rgb(${[1, 3, 5]
 const face = (l: Locator) => l.locator('.avatar').first().evaluate((el) => {
   const sign = el.querySelector('svg'), at = el.getBoundingClientRect(), mark = sign?.querySelector('path')?.getBoundingClientRect()
   return {
-    ground: getComputedStyle(el).backgroundColor, words: el.textContent, sign: sign && getComputedStyle(sign).color,
+    ground: getComputedStyle(el).backgroundColor, words: el.textContent, sign: mark && getComputedStyle(sign!.querySelector('path')!).stroke,
     middle: mark && Math.abs(mark.x + mark.width / 2 - at.x - at.width / 2) < 1,
     // As far below the middle as the eye wants in a circle (ROUND_V).
     low: mark && Math.round(((mark.y + mark.height / 2 - at.y - at.height / 2) / at.height) * 48),
@@ -37,7 +37,7 @@ const plain = (of: string) => ({ ground: rgb(of), words: '', sign: 'rgb(255, 255
 const said = (p: Page, words: string) => p.locator('.chat-history .message', { hasText: words }).first()
 
 for (const size of ['desktop', 'phone'] as const) for (const theme of ['dark', 'light'] as const)
-  test.skipIf(!behaviour)(`${size}, ${theme}: a person's colour is the same in the chat, on their card and on the card's banner`, async () => {
+  test.skipIf(!behaviour)(`${size}, ${theme}: a person's colour is the same in the chat, on their card, on the card's banner and over a chat with them`, async () => {
     const p = await f.page(size, { theme }, { ios: size === 'phone', touch: size === 'phone' })
     try {
       await f.go(p, `#/c/${f.demo.website.id}`)
@@ -50,6 +50,12 @@ for (const size of ['desktop', 'phone'] as const) for (const theme of ['dark', '
       await card.locator('.profile-name').waitFor()
       expect(await face(card)).toEqual(plain(SAM))
       expect(await card.locator('.profile-banner').evaluate((el) => getComputedStyle(el).backgroundColor)).toBe(rgb(SAM))
+      // The head of a chat colours the icons in it, and would the sign too.
+      if (size === 'phone') await card.getByRole('button', { name: 'Message', exact: true }).tap()
+      else { await card.getByRole('textbox', { name: 'Message @Sam' }).fill('Hello'); await p.keyboard.press('Enter') }
+      const head = p.locator('.app > .chat .chat-header .chat-title')
+      await expect.poll(() => head.textContent()).toBe('Sam')
+      expect(await face(head)).toEqual(plain(SAM))
     } finally { await p.context().close() }
   }, 60_000)
 

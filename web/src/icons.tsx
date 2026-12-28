@@ -209,11 +209,12 @@ export const Tick = () => (
 /** The arrow a swipe to reply draws outside React (swipe-reply.ts): solid, to be read while it moves. */
 export const REPLY_ARROW = 'M11 3.8a1 1 0 0 0-1.7-.7l-7 7a1.3 1.3 0 0 0 0 1.8l7 7a1 1 0 0 0 1.7-.7V14c5 0 8.2 2.4 10.2 6.3.2.5 1 .3 1-.3C22.2 12 18.5 7.6 11 7z'
 
-/** Vocorum's own mark, the V of the app icon (scripts/app-icons.mjs MARK), in a box of 48. `round`: the box is cut to a circle. */
-export function VocorumGlyph({ size, round }: { size: number | string; round?: boolean }) {
+/** Vocorum's own mark, the V of the app icon (scripts/app-icons.mjs MARK), in a box of 48. `round`: the box is cut to a circle. `ink`: a colour of
+ *  its own, which no rule for the icons round it changes. */
+export function VocorumGlyph({ size, round, ink = 'currentColor' }: { size: number | string; round?: boolean; ink?: string }) {
   return (
     <svg width={size} height={size} viewBox="0 0 48 48" aria-hidden="true">
-      <path d={round ? ROUND_V : V} fill="none" stroke="currentColor" strokeWidth="4.5" strokeLinecap="round" strokeLinejoin="round" />
+      <path d={round ? ROUND_V : V} fill="none" stroke={ink} strokeWidth="4.5" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   )
 }
