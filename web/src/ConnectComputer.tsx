@@ -106,6 +106,10 @@ export function useConnectComputer(): Connecting | null {
     setFailed(false)
     return request().then((next) => hear(next, viewer), () => { if (viewer()) setFailed(true); return false })
   }
+  const cancel = () => {
+    const viewer = store.viewerGuard()
+    return api.cancelConnect().then((next) => hear(next, viewer), (error) => { store.failed(error); return false })
+  }
   const mayPress = local.here || local.starts === true
   const named = machineName(local.machine ?? local.computer)
   const there = theirs ? ' Start Kimaki the way you set it up there.' : mayPress ? '' : ` Open Vocorum on ${named} to ${again ? 'try again' : `${stopped ? 'start' : 'connect'} it`}.`
@@ -132,7 +136,7 @@ export function useConnectComputer(): Connecting | null {
     bar: working && local.stage === 'install' && <span className="connect-progress" aria-hidden="true"><i style={{ width: `${100 * (local.saved ?? (local.gotMb ?? 0) / local.ofMb)}%` }} /></span>,
     // Only the download is taken back; what comes after it is quick, and is his to stop in Setup and health.
     button: local.here && (working ? local.stage === 'install' : again && local.waits) ? (
-      <PressButton className="button" onPress={() => tell(api.cancelConnect)}>Cancel</PressButton>
+      <PressButton className="button" onPress={cancel}>Cancel</PressButton>
     ) : working || !mayPress || theirs ? null : (
       <button type="button" className="button success" onClick={() => setAsking(true)}>
         {again || failed ? 'Try again' : stopped ? 'Start it' : 'Connect this computer'}

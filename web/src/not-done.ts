@@ -116,7 +116,7 @@ export const NOT_DONE: readonly Named[] = [
   named('POST', 'setup/health/import', 'The server was not brought over.'),
   named('POST', 'setup/discord-servers/check', 'The Discord servers could not be checked.'),
   named('POST', 'computers/line', 'No code could be made.'),
-  named('DELETE', 'computers/line', 'The line was not ended.'),
+  named('DELETE', 'computers/line', 'It was not cancelled.'),
   named('POST', 'computers/remove', 'The computer was not removed.'),
   named('POST', 'computers/seen', null),
   named('POST', 'secrets', 'The secret was not saved.'),

@@ -11,6 +11,7 @@ import { Icon } from './icons.tsx'
 import { PageWaits } from './LoadingRows.tsx'
 import { appCan, native } from './native.ts'
 import { NotLoaded } from './NotLoaded.tsx'
+import { PressButton } from './PressButton.tsx'
 import { Feedback, useFeedback } from './SettingsKit.tsx'
 import { thisSystem } from './SettingsPeople.tsx'
 import { confirmed } from './step-up.ts'
@@ -171,17 +172,11 @@ export function NewComputerLine() {
   const open = news ? null : line
   const there = on && !access && (news !== undefined || open !== null)
   const [shown, setShown] = useState<AddedComputer | null>(null)
-  const [busy, setBusy] = useState(false), [failed, setFailed] = useState(false)
   useEffect(() => {
     if (!there) return
     document.documentElement.dataset['access'] = 'on'
     return () => { document.documentElement.dataset['access'] = 'off' }
   }, [there])
-  const takeBack = () => {
-    setBusy(true)
-    setFailed(false)
-    void api.endComputerLine().catch(() => setFailed(true)).finally(() => setBusy(false))
-  }
   return <>
     <div role="status" className={there ? 'access-line' : undefined}>
       {there && news && <>
@@ -190,7 +185,7 @@ export function NewComputerLine() {
       </>}
       {there && open && <>
         <span className="access-line-who" title="A computer can be added"><Icon name="monitor" size={20} /><span>A computer can be added until {clock(open.expires_at)}, from <b>{machineLabel(open.made_on)}</b></span></span>
-        <button type="button" className="button" disabled={busy} onClick={takeBack}><Waits on={busy} failed={failed}>{failed ? 'Try again' : 'Cancel'}</Waits></button>
+        <PressButton className="button" onPress={() => api.endComputerLine().catch((error: unknown) => { store.failed(error); return false })}>Cancel</PressButton>
       </>}
     </div>
     {shown && <News computer={shown} onClose={() => setShown(null)} />}

@@ -921,9 +921,11 @@ function DevicesPage({ add }: { add?: { current: boolean } }) {
   const reload = useCallback((typing?: unknown) => {
     const request = ++revision.current
     if (typing === true) { setRevoking(null); setRevokingOthers(false) } else dismiss()
-    setUnread(null)
-    api.devices().then((result) => {
-      if (current() && request === revision.current) setDevices(result.devices.map(d => ({ ...d, name: names.current.get(d.id) ?? d.name })))
+    if (!knownDevices.get('')) setUnread(null)
+    return api.devices().then((result) => {
+      if (!current() || request !== revision.current) return
+      setDevices(result.devices.map(d => ({ ...d, name: names.current.get(d.id) ?? d.name })))
+      setUnread(null)
     }, (e: unknown) => {
       if (current() && request === revision.current) setUnread(couldNotRead("Couldn't load your devices.", e))
     })

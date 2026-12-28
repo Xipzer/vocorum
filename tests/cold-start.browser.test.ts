@@ -76,7 +76,8 @@ for (const kind of Object.keys(SIZES) as Kind[]) test.skipIf(!behaviour)(`${kind
     })
     if (seen.waits.length) expect.soft(seen.away, `${kind} ${name} waits, and nothing says for what`).toBe(true)
     if (seen.notes.length || seen.waits.length) expect.soft(seen.empty, `${kind} ${name} says it is empty beside what is missing`).toEqual([])
-    if (name === 'inbox') expect.soft([seen.waits.length > 0, seen.notes.length], `${kind}: outlines, notes`).toEqual([true, 0])
+    // The agents may have been kept by then: what waits for him stands there in place of the outlines.
+    if (name === 'inbox') expect.soft([seen.waits.length > 0 || await p.getByText('Which strategy should I use for the migration?').filter({ visible: true }).count() > 0, seen.notes.length], `${kind}: outlines or what was kept, notes`).toEqual([true, 0])
     if (name !== 'inbox') expect.soft(seen.waits, `${kind} ${name} waits as the Inbox does`).not.toContain('Loading inbox')
     expect.soft(seen.notes.filter((n) => /(reach|connect to) the hub/i.test(n)), `${kind} ${name} says again what the bar above says`).toEqual([])
     if (name === 'logs') expect.soft(await p.getByText('No machine logs available').count(), 'not known: it could not be read').toBe(0)

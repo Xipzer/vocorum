@@ -261,7 +261,18 @@ async function computers(stage: Stage, line: 'open' | null = null, came = false)
   await list(stage, s.work.id)
 }
 
-const SETTINGS = ['My Account', 'Devices', 'Privacy', 'Secrets', 'Appearance', 'Accessibility', 'Notifications', 'Advanced', 'Updates']
+// Passes: one a friend uses, one of a friend's. The hub of the tests has nothing to lock the small program in with.
+async function passes({ p, s }: Stage) {
+  await rewriteState(p, (state) => ({ ...state, features: [...new Set([...(state.features ?? []), 'passes-v1'])] }))
+  const times = { made_at: NOW - 60 * MIN, unused_until: NOW + 600 * MIN, ends_at: NOW + 600 * MIN, used_at: NOW - MIN, ended_at: null, why: null }
+  await p.route('**/client/passes', (r) => r.fulfill({ json: {
+    on: true, switched: true, able: true, why: null, lends: null,
+    passes: [{ id: 'p1', thread: s.work.id, name: 'Pier', calls: 'Robin', from: null, log: [], questions: [], ...times }],
+    friends: [{ id: 'f1', name: 'Garden page', owner: 'Robin', state: 'open', why: null, chats: [], made_at: NOW - 60 * MIN, ends_at: NOW + 600 * MIN, ended_at: null, open: null }],
+  } }))
+}
+
+const SETTINGS = ['My Account', 'Devices', 'Privacy', 'Secrets', 'Passes', 'Backup', 'Setup and health', 'Appearance', 'Accessibility', 'Notifications', 'Advanced', 'Updates']
 const SERVER_SETTINGS = ['Overview', 'Channels', 'Roles', 'Members', 'Permissions']
 const slug = (name: string) => name.toLowerCase().replace(/[^a-z]+/g, '-')
 
@@ -408,7 +419,7 @@ export const SCENES: Scene[] = [
   { name: 'add-computer-line', run: async (st) => { await computers(st, 'open'); await st.p.locator('.access-line').waitFor() } },
   { name: 'add-computer-came', run: async (st) => { await computers(st, null, true); await press(st, st.p.locator('.access-line').getByRole('button', { name: 'Show' })); await st.p.getByRole('dialog', { name: 'New computer' }).waitFor() } },
   { name: 'settings', run: (st) => settings(st) },
-  ...SETTINGS.map((section): Scene => ({ name: `settings-${slug(section)}`, run: (st) => settings(st, section) })),
+  ...SETTINGS.map((section): Scene => ({ name: `settings-${slug(section)}`, run: async (st) => { if (section === 'Passes') await passes(st); await settings(st, section) } })),
   { name: 'server-settings', on: (size) => size.kind !== 'phone', run: (st) => settings(st, undefined, true) },
   ...SERVER_SETTINGS.map((section): Scene => ({ name: `server-settings-${slug(section)}`, run: (st) => settings(st, section, true) })),
   // Before the app: no hub, and no session.

@@ -1054,8 +1054,10 @@ function MentionRow({ m, unread, onJump, showServer, onDismiss }: { m: Mention; 
 
 export function ChatMentions({ channelId, onClose, onJump }: { channelId: string; onClose: () => void; onJump: Jump }) {
   const { list, error, unread, retry } = useMentions(undefined, channelId)
+  const body = useRef<HTMLDivElement>(null)
+  useRowsGlide(body)
   return <Panel title="Mentions here" icon="at" count={list?.length} onClose={onClose}>
-    <div className="panel-body">{error && <NotLoaded line={Boolean(list?.length)} reads={retry} meanwhile={list?.length ? null : <Outlines of="mention" label="Loading mentions" />}>{error}</NotLoaded>}{!list ? !error && <Outlines of="mention" label="Loading mentions" /> : !list.length ? !error && <Empty icon="at" title="No mentions in this chat"/> : list.map(m => <MentionRow key={m.message.id} m={m} unread={unread(m)} onJump={onJump}/>)}</div>
+    <div ref={body} className="panel-body">{error && <NotLoaded line={Boolean(list?.length)} reads={retry} meanwhile={list?.length ? null : <Outlines of="mention" label="Loading mentions" />}>{error}</NotLoaded>}{!list ? !error && <Outlines of="mention" label="Loading mentions" /> : !list.length ? !error && <Empty icon="at" title="No mentions in this chat"/> : list.map(m => <MentionRow key={m.message.id} m={m} unread={unread(m)} onJump={onJump}/>)}</div>
   </Panel>
 }
 
@@ -2592,8 +2594,10 @@ export function LinksPanel({ channelId, onClose, onOpen, onJump }: { channelId: 
   // The last exchange and who answered move with every message in these threads: read again then.
   const lasts = useLasts()
   const activity = [channelId, ...(links ?? []).map((l) => l.id)].map((id) => (threads?.some((t) => t.id === id) && lasts[id]) || '').join()
-  const load = () => void store.loadLinks(channelId).then(() => setError(null), (e: Error) => setError(couldNotRead("Couldn't load the linked sessions.", e)))
-  useEffect(load, [channelId, activity])
+  const load = () => store.loadLinks(channelId).then(() => setError(null), (e: Error) => setError(couldNotRead("Couldn't load the linked sessions.", e)))
+  useEffect(() => void load(), [channelId, activity])
+  const body = useRef<HTMLDivElement>(null)
+  useRowsGlide(body)
   const own = threads?.find((t) => t.id === channelId)
   const names = (text: string) =>
     sessionLine(
@@ -2611,7 +2615,7 @@ export function LinksPanel({ channelId, onClose, onOpen, onJump }: { channelId: 
   const order = (a: (typeof items)[number], b: (typeof items)[number]) => (a.status.group === 'you' ? msOf(a.session?.since) - msOf(b.session?.since) : msOf(b.link.last) - msOf(a.link.last))
   return (
     <Panel title="Linked sessions" icon="linked" count={links?.length} onClose={onClose}>
-      <div className="panel-body links-body">
+      <div ref={body} className="panel-body links-body">
         {error && <NotLoaded line={Boolean(links?.length)} reads={load} meanwhile={links?.length ? null : <Outlines of="linked" label="Loading linked sessions" />}>{error}</NotLoaded>}
         {!links && !error && <Outlines of="linked" label="Loading linked sessions" />}
         {links?.length === 0 && !error && <Empty icon="linked" title="No linked sessions">Sessions that name this one show here.</Empty>}

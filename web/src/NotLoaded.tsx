@@ -21,10 +21,10 @@ export function NotLoaded({ children, line = false, reads, retry = reads, meanwh
   children: ReactNode
   /** Something else stands beside it: one line, in place of the middle of an empty panel. */
   line?: boolean
-  /** Reads it again, by Retry and by itself once the hub or he is back. */
-  reads?: () => void
+  /** Reads it again, by Retry and by itself once the hub or he is back. The ring runs until what it gives back is over. */
+  reads?: () => unknown
   /** By Retry alone, where what holds it reads it again by itself. */
-  retry?: () => void
+  retry?: () => unknown
   /** What stands here while it loads (null: nothing, where there is something beside it). With the hub out of reach it stands
    *  here too: nothing failed, it is read by itself as the hub is back, and the note at the top says why it waits. */
   meanwhile?: ReactNode
@@ -39,7 +39,7 @@ export function NotLoaded({ children, line = false, reads, retry = reads, meanwh
   const again: ErrorAction | undefined = retry && { label: 'Retry', run: () => retry() }
   const all: ErrorAction[] = [...(again ? [again] : []), ...actions]
   const button = line ? 'link-button' : 'button'
-  const pressed = useRef<HTMLButtonElement>(null)
+  const pressed = useRef<HTMLButtonElement>(null), asked = useRef<Promise<unknown>>(undefined)
   // `failed`: null for a note that stands through a try, which does not know how it ends.
   const [trying, setTrying] = useState(false), [failed, setFailed] = useState<true | null>(null)
   useLayoutEffect(() => {
@@ -54,8 +54,15 @@ export function NotLoaded({ children, line = false, reads, retry = reads, meanwh
   }, [])
   useEffect(() => {
     if (!trying) return
-    const timer = window.setTimeout(() => setTrying(false), Math.max(0, tried!.at + SEEN_MS - performance.now()))
-    return () => window.clearTimeout(timer)
+    let here = true
+    const seen = new Promise((done) => window.setTimeout(done, Math.max(0, tried!.at + SEEN_MS - performance.now())))
+    void Promise.allSettled([asked.current, seen]).then(() => {
+      if (!here) return
+      // It still stands, so that failed too.
+      if (asked.current) setFailed(true)
+      setTrying(false)
+    })
+    return () => { here = false }
   }, [trying])
   const press = (a: ErrorAction) => (e: MouseEvent<HTMLElement>) => {
     if (a === again) {
@@ -65,7 +72,8 @@ export function NotLoaded({ children, line = false, reads, retry = reads, meanwh
       setTrying(true)
       setFailed(null)
     }
-    a.run(e)
+    const answer: unknown = a.run(e)
+    if (a === again) asked.current = answer instanceof Promise ? answer : undefined
   }
   if (waits) return <>{meanwhile}</>
   const Ring = line ? WaitsLink : Waits

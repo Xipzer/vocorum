@@ -319,7 +319,7 @@ export function ServicesPanel({ onClose, onOpen, scope }: { onClose: () => void;
   const [error, setError] = useState<string | null>(null)
   // What the last action from here did, shown on that service's page.
   const [outcome, setOutcome] = useState<{ unit: string; did: ServiceOutcome } | null>(null)
-  const load = () => void store.loadServices().then(() => setError(null), (e: Error) => setError(couldNotRead("Couldn't load the services.", e)))
+  const load = () => store.loadServices().then(() => setError(null), (e: Error) => setError(couldNotRead("Couldn't load the services.", e)))
   useEffect(() => {
     const off = showsServices()
     load()

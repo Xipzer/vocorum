@@ -153,12 +153,12 @@ export function SecretsPage() {
   const [unread, setUnread] = useState<string | null>(null)
   const load = () => {
     const viewer = store.viewerGuard()
-    setUnread(null)
-    void api.secrets().then((r) => { if (viewer()) setSecrets(r.secrets) }, (e) => setUnread(couldNotRead("Couldn't load your secrets.", e)))
+    if (!secrets) setUnread(null)
+    return api.secrets().then((r) => { if (viewer()) (setSecrets(r.secrets), setUnread(null)) }, (e) => setUnread(couldNotRead("Couldn't load your secrets.", e)))
   }
   const { here } = useConfirmers()
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(load, [])
+  useEffect(() => void load(), [])
   useWhenCut(load)
   return (
     <Page title="Secrets">

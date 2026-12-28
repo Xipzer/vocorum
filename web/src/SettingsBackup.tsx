@@ -42,17 +42,18 @@ export function BackupPage() {
   const folder = useFeedback()
   const load = (places?: boolean) => {
     const viewer = store.viewerGuard()
-    setUnread(null)
-    void api.backup(places).then((said) => { if (viewer()) setNow(said) }, (e) => { if (viewer()) setUnread(couldNotRead("Couldn't load your backup.", e)) })
+    // Above what is known it stands until there is an answer: it is asked every two seconds, and came and went with each.
+    if (!now) setUnread(null)
+    return api.backup(places).then((said) => { if (viewer()) (setNow(said), setUnread(null)) }, (e) => { if (viewer()) setUnread(couldNotRead("Couldn't load your backup.", e)) })
   }
   const running = now?.running, looking = now?.looking
   useEffect(() => {
-    const timer = running || looking ? setInterval(load, 2000) : undefined
+    const timer = running || looking ? setInterval(() => void load(), 2000) : undefined
     return () => clearInterval(timer)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [running, looking])
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => load(true), [])
+  useEffect(() => void load(true), [])
   useWhenCut(load)
   // As a secret's value: the app put away takes it off the screen, and off the system's picture of it.
   useEffect(() => {
@@ -78,8 +79,8 @@ export function BackupPage() {
   )
   return (
     <Page title="Backup" stacked>
-      {unread && <NotLoaded line reads={load}>{unread}</NotLoaded>}
       <Group title="Last backup">
+        {unread && <NotLoaded line reads={load}>{unread}</NotLoaded>}
         {now.choice === 'off' ? <Item label="Off" note={now.here?.at ? `The last one is from ${dateTime(now.here.at)}.` : 'There is none.'} /> : row('On the hub’s computer', now.here)}
         {now.folder && row(place, now.there, confirms && !picking && <button className="button" onClick={() => { setPicking(true); load(true) }}>Change</button>)}
         {now.folder && (
@@ -95,7 +96,7 @@ export function BackupPage() {
         <Radios name="backup" label="Every night" value={picking ? 'folder' : now.choice} onChange={(to) => {
           setPicking(to === 'folder')
           // A drive may have been put in since.
-          if (to === 'folder') return load(true)
+          if (to === 'folder') return void load(true)
           setKey(null)
           return choice.run(async () => setNow(await api.chooseBackup(to)))
         }} options={[

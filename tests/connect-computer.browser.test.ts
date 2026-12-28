@@ -52,6 +52,20 @@ test.skipIf(!behaviour)('a computer without room for the agent says so, before a
   }
 })
 
+// The button came back as it was, and nothing said that it still downloads.
+test.skipIf(!behaviour)('a Cancel the hub refused is said', async () => {
+  const p = await f.page('desktop')
+  try {
+    await machine(p, { state: 'setup', stage: 'install', machine: 'studio-pc', gotMb: 84 })
+    await p.route('**/client/setup/machine', (r) => r.request().method() === 'DELETE' ? r.fulfill({ status: 500, json: {} }) : r.fallback())
+    await f.go(p, `#/c/${home}`)
+    const cancel = p.locator('.welcome-connect').getByRole('button', { name: 'Cancel' })
+    await cancel.click()
+    await p.locator('.snackbar.bad', { hasText: 'It was not cancelled.' }).waitFor()
+    await cancel.waitFor()
+  } finally { await p.context().close() }
+})
+
 test.skipIf(!behaviour)('a press the hub refused is over once it goes on all the same', async () => {
   const p = await f.page('desktop')
   try {

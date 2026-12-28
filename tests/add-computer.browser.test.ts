@@ -38,6 +38,18 @@ const machines = async (p: Page) => {
 const dialog = (p: Page) => p.getByRole('dialog', { name: 'Add a computer' })
 const line = (p: Page) => p.locator('.access-line')
 
+// It turned into "Try again", with no word on what had failed.
+test.skipIf(!ready)('a Cancel the hub refused is said, and stays a Cancel', async () => {
+  const { p } = await page('desktop', { line: open(), added: [] })
+  try {
+    await p.route('**/client/computers/line', (r) => r.request().method() === 'DELETE' ? r.fulfill({ status: 500, json: {} }) : r.fallback())
+    const cancel = line(p).getByRole('button', { name: 'Cancel' })
+    await cancel.click()
+    await p.locator('.snackbar.bad', { hasText: 'It was not cancelled.' }).waitFor()
+    await cancel.waitFor()
+  } finally { await p.context().close() }
+}, 60_000)
+
 for (const size of ['desktop', 'phone'] as const) {
   test.skipIf(!ready)(`${size}: the line and its code, each step as the other computer takes it, and the end`, async () => {
     const { p, asked, say } = await page(size)

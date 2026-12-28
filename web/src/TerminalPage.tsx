@@ -25,6 +25,7 @@ import { isDesktop, PHONE, useMediaQuery } from './viewport.ts'
 import { FormError } from './ErrorNote.tsx'
 import { useHubGone } from './hub-away.ts'
 import { NotLoaded } from './NotLoaded.tsx'
+import { useRowsGlide } from './rows-glide.ts'
 import { UnderHeader } from './panes.tsx'
 import { Unread } from './LoadingRows.tsx'
 import { Outlines } from './Outlines.tsx'
@@ -145,6 +146,13 @@ function Removing({ of, onClose }: { of: Entry & { machine: string }; onClose: (
       <FormError>{problem}</FormError>
     </Confirm>
   )
+}
+
+/** A note or a next step that comes moves what stands below it in one glide. */
+function Body({ children }: { children: ReactNode }) {
+  const body = useRef<HTMLDivElement>(null)
+  useRowsGlide(body)
+  return <div ref={body} className="tm-body">{children}</div>
 }
 
 /** What ran, the newest first: on one machine, or on them all. */
@@ -297,11 +305,11 @@ export function TerminalPage({ onMenu, onOpen }: { onMenu: () => void; onOpen: (
           {live ? <End shell={shell} /> : <button type="button" className="button" onClick={() => endShell(shell.machine)}>Close</button>}
         </div>
       )}
-      {record ? <div className="tm-body"><Record machines={shell ? [shell.machine] : one} /></div>
+      {record ? <Body key="record"><Record machines={shell ? [shell.machine] : one} /></Body>
         : shell ? <><Screen shell={shell} />{touch && live && <Keys shell={shell} />}</>
           : !offered || !names.length ? offered && noAgents ? <NoAgents icon="server" title="No machines yet" /> : <Empty icon={offered ? 'server' : 'terminal'} title={offered ? 'No machines connected' : 'This hub has no terminal'} />
             : (
-              <div className="tm-body">
+              <Body key="setup">
                 <div className="tm-setup">
                   {!lacks ? <p className="tm-lead">Each machine is set up once.</p>
                     : <EveryBrowser lead={REASON['level']!} className="tm-lead" commands={lacks} onClosed={() => setAgain((n) => n + 1)} />}
@@ -316,7 +324,7 @@ export function TerminalPage({ onMenu, onOpen }: { onMenu: () => void; onOpen: (
                     </ul>
                   </div>
                 </div>
-              </div>
+              </Body>
             )}
       {asking.card}
     </section>
