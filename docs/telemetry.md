@@ -161,8 +161,9 @@ Privacy, "See the timeline" leads there.
 
 - **In use:** the app was in front and he did something at least every five minutes. What the app tells by itself (the
   network, a wait) is no use. Minutes away are not counted; a stretch goes on over an absence of less than five.
-- **Marks:** red where he said it felt wrong; amber where a frame came more than 100 ms late or a gesture was answered
-  after more than 200 ms (the half second of a long press taken off); grey from `offline` until the network was back.
+- **Marks:** red where he said it felt wrong; a grey line under the stretch where a frame came more than 100 ms late or a
+  gesture was answered after more than 200 ms (the half second of a long press taken off); a grey block from `offline` until
+  the network was back.
 - **Pressed twice, nothing happened:** the same control tapped again on the same spot within 0.25 to 2 s, with nothing opened,
   typed or focused between.
 - **Words:** the hub answers in plain words ("Tapped Send"). One table, `src/telemetry-words.ts`, has them for the common

@@ -6,6 +6,7 @@ import type { Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { behaviour, ready, startFold, still, stills, type Fold, type Size } from './fold-kit.ts'
 import { pairedDevice, rewriteState } from './helpers.ts'
+import { hued, inked } from './scale-page-kit.ts'
 
 const MIN = 60_000, HOUR = 60 * MIN
 let f: Fold
@@ -102,9 +103,14 @@ for (const [size, touch] of [['desktop', false], ['phone', true]] as const) test
     // The mark over a stretch, and under it the stretch.
     await press(touch, phone.locator('.tl-used').nth(2))
     await expect.poll(() => did.locator('h3').innerText()).toContain('12:24 to 12:59')
+    // What was slow is grey, all else white; red is what he said was wrong, and nothing has another colour.
+    const quiet = async () => (await inked(did.locator('.tl-lines > li > span'))).filter(([, colour]) => colour !== '--text')
+    expect(await quiet()).toEqual([['Slow, 140 ms', '--text-muted']])
+    expect(await hued(p.locator('.tl'))).toEqual([])
     await press(touch, phone.locator('.tl-wrong'))
     await expect.poll(() => did.locator('h3').innerText()).toContain('Felt wrong at 12:48')
     await expect.poll(() => did.locator('li').last().innerText()).toContain('Felt wrong')
+    expect(await quiet()).toEqual([['Felt wrong', '--danger-text']])
     const said = await p.locator('.tl').innerText()
     expect(said).toMatch(/Most used this day\s*A chat/)
     expect(said).toMatch(/Pressed twice, nothing happened\s*Copy code\s*1/)

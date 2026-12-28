@@ -23,7 +23,7 @@
 .tl-used[aria-pressed='true'] { background: var(--accent-mark); }
 .tl-offline { top: 14px; height: 24px; min-width: 4px; border-radius: 5px; background: var(--text-faint); pointer-events: none; }
 /* Along the foot of the stretch it is in: it can be many times a day. */
-.tl-slow { top: 40px; height: 3px; min-width: 4px; border-radius: 2px; background: var(--warn-icon); pointer-events: none; }
+.tl-slow { top: 40px; height: 3px; min-width: 4px; border-radius: 2px; background: var(--text-muted); pointer-events: none; }
 .tl-wrong { top: 4px; width: 8px; height: 8px; margin-left: -4px; border-radius: 50%; background: var(--danger); }
 .tl-wrong[aria-pressed='true'] { box-shadow: 0 0 0 2px var(--bg-2), 0 0 0 4px var(--danger); }
 .tl-hours { position: relative; height: 16px; margin: 2px 0 0 200px; font: 400 12px/16px var(--font); color: var(--text-faint); }
@@ -32,7 +32,7 @@
 .tl-hours > [data-end='last'] { translate: -100%; }
 .tl-key { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 12px 0 0; font: 400 12px/16px var(--font); color: var(--text-muted); }
 .tl-key > span::before { content: ''; display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 50%; background: var(--danger); }
-.tl-key > .slow::before { height: 3px; border-radius: 2px; vertical-align: 3px; background: var(--warn-icon); }
+.tl-key > .slow::before { height: 3px; border-radius: 2px; vertical-align: 3px; background: var(--text-muted); }
 .tl-key > .offline::before { border-radius: 2px; background: var(--text-faint); }
 .tl-lines, .tl-counts { margin: 0; padding: 0; list-style: none; font: 400 14px/20px var(--font); color: var(--text); }
 .tl-lines > li { display: flex; gap: 16px; padding: 4px 0; }
@@ -40,9 +40,9 @@
 /* The time once, where a minute begins. */
 .tl-lines time[data-same] { visibility: hidden; }
 .tl-lines > li > span { min-width: 0; overflow-wrap: anywhere; }
+/* Red is what he said was wrong, and nothing else: what was slow or offline is grey. */
+.tl-lines > [data-tone] > span { color: var(--text-muted); }
 .tl-lines > [data-tone='wrong'] > span { color: var(--danger-text); }
-.tl-lines > [data-tone='slow'] > span { color: var(--warn-text); }
-.tl-lines > [data-tone='offline'] > span { color: var(--text-muted); }
 .tl-more { margin-top: 8px; }
 .tl-counts { max-width: var(--measure-wide); }
 .tl-counts > li { display: grid; grid-template-columns: 260px 48px minmax(0, 1fr); gap: 16px; align-items: center; padding: 6px 0; }

@@ -3,6 +3,7 @@
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { SpeedReply } from '../src/telemetry-timeline-types.ts'
 import { behaviour, ready, startFold, still, stills, type Fold, type Size } from './fold-kit.ts'
+import { hued, inked } from './scale-page-kit.ts'
 
 let f: Fold
 beforeAll(async () => { if (ready) f = await startFold({ motion: true }) }, 90_000)
@@ -32,7 +33,10 @@ for (const [size, touch] of [['desktop', false], ['phone', true]] as const) test
   try {
     const phone = p.getByRole('region', { name: 'Pocket phone' }), row = (what: string) => phone.locator('li', { hasText: what })
     await phone.waitFor()
-    expect(await phone.locator('.sp-word').allTextContents()).toEqual(['Quick', 'Sometimes slow', 'Too few to say', 'Quick', 'Quick', 'Quick', 'Fine', 'Sometimes slow', 'Slow'])
+    // How fast it is says nothing bad: a word is white, and grey where it is slow or not known.
+    const white = '--text', grey = '--text-muted'
+    expect(await inked(phone.locator('.sp-word'))).toEqual([['Quick', white], ['Sometimes slow', grey], ['Too few to say', grey], ['Quick', white], ['Quick', white], ['Quick', white], ['Fine', white], ['Sometimes slow', grey], ['Slow', grey]])
+    expect(await hued(p.locator('.sp'))).toEqual([])
     expect(await row('follows the finger').locator('.sp-time').innerText()).toBe('usually 44 ms, one in ten over 61 ms, 72 ms before that · the last 2,703 times')
     expect(await row('menu from below').locator('.sp-time').innerText()).not.toContain('before that')
     expect(await row('Starting to record').locator('.sp-time').innerText()).toContain('over 1.1 s')

@@ -4,11 +4,9 @@
 .sp-rows { max-width: var(--measure-wide); margin: 0; padding: 0; list-style: none; font: 400 14px/20px var(--font); color: var(--text); }
 .sp-rows > li { display: grid; grid-template-columns: minmax(0, 260px) 112px minmax(0, 1fr); gap: 0 16px; align-items: baseline; padding: 6px 0; }
 .sp-rows > li + li { border-top: 1px solid var(--line); }
+/* How fast something is says nothing bad: white, and grey where it is slow or not known yet. */
 .sp-word { font-weight: 500; color: var(--text-muted); }
-.sp-word[data-tone='quick'] { color: var(--ok-text); }
-.sp-word[data-tone='fine'] { color: var(--text); }
-.sp-word[data-tone='some'] { color: var(--warn-text); }
-.sp-word[data-tone='slow'] { color: var(--danger-text); }
+.sp-word:is([data-tone='quick'], [data-tone='fine']) { color: var(--text); }
 .sp-time { min-width: 0; font-size: 13px; color: var(--text-muted); }
 /* A phone's width: the times under what they are of. */
 @container speed (max-width: 720px) {

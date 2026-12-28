@@ -25,3 +25,20 @@ export async function says(drawn: Locator) {
 }
 /** Whether a level that was read is the colour of so many per cent: to two of them, for a short bar's tip is read a little early. */
 export const about = (percent: number, to = 2) => (is: number | 'white') => typeof is === 'number' && Math.abs(is - Math.min(TURNS[2] * 100, Math.max(TURNS[0] * 100, percent))) <= to
+
+/** What is said in each of these, and the colour it is said in, by the name of its token. */
+export const inked = (all: Locator) => all.evaluateAll((all) => all.map((el): [string, string] => {
+  const text = el.textContent!, is = getComputedStyle(el).color, probe = el.appendChild(document.createElement('i'))
+  const token = ['--text-strong', '--text', '--text-muted', '--text-faint', '--danger-text'].find((one) => { probe.style.color = `var(${one})`; return getComputedStyle(probe).color === is })
+  probe.remove()
+  return [text, token ?? is]
+}))
+/** What is said on a page in amber or in green, and what is drawn on it in them, bars and rings aside. */
+export const hued = (page: Locator) => page.evaluate((page) => {
+  const probe = page.appendChild(document.createElement('i')), hues = ['--warn-text', '--warn-icon', '--warn', '--level-warn', '--ok-text', '--ok', '--level-ok'].map((one) => { probe.style.color = `var(${one})`; return getComputedStyle(probe).color })
+  probe.remove()
+  return [...page.querySelectorAll('*')].filter((el) => !el.closest('[data-measure], .avatar') && el.checkVisibility()).flatMap((el) => {
+    const s = getComputedStyle(el), says = [...el.childNodes].some((one) => one.nodeType === 3 && one.textContent!.trim())
+    return (says && hues.includes(s.color)) || [s, getComputedStyle(el, '::before')].some((one) => hues.includes(one.backgroundColor)) ? [`${el.localName}${[...el.classList].map((c) => `.${c}`).join('')} ${el.textContent}`] : []
+  })
+})

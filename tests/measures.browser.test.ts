@@ -10,7 +10,7 @@ import { behaviour, startFold, type Fold } from './fold-kit.ts'
 import { rewriteState } from './helpers.ts'
 import { paintedFrames } from './painted-frames.ts'
 import { apart, scaleOf, themeFile } from './scale-kit.ts'
-import { about, levelOf, picture, says, seenIn } from './scale-page-kit.ts'
+import { about, hued, inked, levelOf, picture, says, seenIn } from './scale-page-kit.ts'
 
 let f: Fold
 beforeAll(async () => { if (behaviour) f = await startFold() }, 120_000)
@@ -58,18 +58,10 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!behaviour)(`${siz
 }, 90_000)
 
 /** What is said beside the bars, by whose they are, and the colour it is said in. */
-const words = (rows: Locator, name: string, said: string) => rows.evaluateAll((all, [name, said]) => Object.fromEntries(all.map((row) => {
-  const el = row.querySelector(said!)!, text = el.textContent, is = getComputedStyle(el).color, probe = el.appendChild(document.createElement('i'))
-  const token = ['--text-strong', '--text-muted', '--danger-text'].find((one) => { probe.style.color = `var(${one})`; return getComputedStyle(probe).color === is })
-  probe.remove()
-  return [row.querySelector(name!)?.textContent.replace('@example.test', '') ?? 'folded away', [text, token ?? is]]
-})), [name, said] as const)
-/** What is said on it in amber or in the green of the scale. */
-const hued = (page: Locator) => page.evaluate((page) => {
-  const probe = page.appendChild(document.createElement('i')), hues = ['--warn-text', '--warn', '--level-warn', '--level-ok'].map((one) => { probe.style.color = `var(${one})`; return getComputedStyle(probe).color })
-  probe.remove()
-  return [...page.querySelectorAll('*')].filter((el) => [...el.childNodes].some((one) => one.nodeType === 3 && one.textContent!.trim()) && hues.includes(getComputedStyle(el).color)).map((el) => el.textContent)
-})
+const words = async (rows: Locator, name: string, said: string) => {
+  const names = await rows.evaluateAll((all, name) => all.map((row) => row.querySelector(name)?.textContent.replace('@example.test', '') ?? 'folded away'), name), told = await inked(rows.locator(said))
+  return Object.fromEntries(names.map((one, i) => [one, told[i]]))
+}
 for (const size of ['desktop', 'phone'] as const) test.skipIf(!behaviour)(`${size}: the words beside a bar leave the colour to it: white is what cannot be used now, red what he has to mend`, async () => {
   const p: Page = await f.page(size), five = (used: number) => limit('five_hour', '5-hour limit', used, 5), until = Date.now() + 2 * H, [grey, white, red] = ['--text-muted', '--text-strong', '--danger-text']
   await rewriteState(p, (s) => ({ ...s, features: [...new Set([...(s.features ?? []), 'machine-stats', 'plan-usage'])], machines: ['studio'], hub_owner: true }))
