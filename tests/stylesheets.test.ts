@@ -112,6 +112,9 @@ const afterAny = (selector: string): boolean => {
 //   is put in anywhere has everything after it styled again (five such rules of Settings, Agents and Usage: a row that
 //   came in above a chat of 90 took Chromium 8 ms, and next to nothing without them).
 //   Say `:not(:first-child)`, or name what it ends in.
+// - a selector that asks whether anything at all is in a part, at any depth (`:has(*)`): each element that comes or goes, anywhere,
+//   is an answer to it, and WebKit goes through the whole page for each (two such rules of Settings: 2.8 ms for every change
+//   of the app's page, 0.5 without them). Say `:has(> *)`, which is true for the same parts.
 // Name the place: `.settings-layer ::highlight(x)`, `.search-field .search-label`.
 test('no rule styles or restyles the whole page', () => {
   const wide: string[] = []
@@ -123,6 +126,7 @@ test('no rule styles or restyles the whole page', () => {
         if (/^\*?::highlight\(/.test(selector)) wide.push(`${file}: ${selector}`)
         if (afterAny(selector) && anyElement(subject(selector))) wide.push(`${file}: ${selector}`)
         if (!selector.includes(':has(')) continue
+        if (/:has\((?:[^()]*[\s,])?\*\s*[),]/.test(selector.replace(/>\s*\*/g, ''))) wide.push(`${file}: ${selector}`)
         const last = subject(selector), named = last.replace(/:not\((?:[^()]|\([^()]*\))*\)/g, '')
         if (/^[a-z][a-z0-9]*(?![\w-])(?!.*[.#[])/.test(last) || /^(?![a-z])[^.#[]*$/.test(named)) wide.push(`${file}: ${selector}`)
       }

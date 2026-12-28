@@ -1448,8 +1448,8 @@ button.settings-channel.category {
    gives way by a tenth of a pixel ends in dots. */
 .settings-item:not(:has(.settings-item-note)) > .settings-item-text:has(+ .settings-value) { flex: 1 1 auto; }
 .settings-item.opens > .settings-value { flex-shrink: 99999; }
-.settings-item.opens > .settings-value:has(*) { flex: none; }
-.settings-item.opens > .settings-value:not(:has(*)) { display: block; }
+.settings-item.opens > .settings-value:has(> *) { flex: none; }
+.settings-item.opens > .settings-value:not(:has(> *)) { display: block; }
 .settings-called { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; vertical-align: top; }
 .settings-called > bdi { min-width: 0; overflow: clip visible; text-overflow: ellipsis; }
 .settings-value-wallpaper { width: 56px; height: 32px; border-radius: 6px; background: linear-gradient(color-mix(in srgb, var(--bg-2) var(--chat-wallpaper-dim, 85%), transparent) 0 0), var(--chat-wallpaper, none) center / cover no-repeat, var(--bg-2); }
