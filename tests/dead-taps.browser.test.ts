@@ -235,6 +235,79 @@ test.runIf(behaviour && engine === 'chromium')('with no click at all from the br
   } finally { await p.context().close() }
 })
 
+// Nothing shows where the reach of a round button ends that floats over the chat: a tap beside it that the chat has no control
+// for is the button's, up to 32px from its middle.
+for (const clicks of [true, false]) test.runIf(behaviour && engine === 'chromium')(`a tap just beside the button that floats over the chat presses it, ${clicks ? 'and the click goes no further' : 'also where the browser sends no click'}`, async () => {
+  const lamps = await f.demo.website.threads.create({ name: `Lamps along the pier, ${clicks}` })
+  for (let i = 1; i <= 60; i++) await lamps.send(`Lamp ${i}\nis lit from dusk on`)
+  const p = await f.page('phone', {}, { touch: true, ios: true, motion: 'reduced' })
+  try {
+    if (!clicks) await p.addInitScript(() => window.addEventListener('click', (e) => { if (e.isTrusted && e.detail) { e.stopImmediatePropagation(); e.preventDefault() } }, true))
+    await f.go(p, `#/c/${lamps.id}`)
+    await p.locator('.chat .message', { hasText: 'Lamp 60' }).waitFor()
+    await p.waitForTimeout(700)
+    const cdp = await p.context().newCDPSession(p), list = p.locator('.app > .chat .chat-history'), button = p.locator('.present-button')
+    const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', at?: { x: number; y: number }) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: at ? [at] : [] })
+    /** More than a screen up, and where the middle of the button is then. */
+    const away = async () => {
+      await list.evaluate((el) => { el.scrollTop -= 900 })
+      await button.waitFor()
+      await p.waitForTimeout(500)
+      const r = (await button.boundingBox())!
+      return { x: r.x + r.width / 2, y: r.y + r.height / 2 }
+    }
+    const tap = async (at: { x: number; y: number }, ms = 40) => { await touch('touchStart', at); await p.waitForTimeout(ms); await touch('touchEnd'); await p.waitForTimeout(400) }
+    const stays = async (why: string) => expect(await button.count(), why).toBe(1)
+    const on = (x: number, y: number) => p.evaluate(([x, y]) => document.elementFromPoint(x!, y!)!.closest('.present-button, .messages')?.classList[0], [x, y])
+
+    let m = await away()
+    expect([await on(m.x - 30, m.y), await on(m.x - 30, m.y - 30)], 'what lies there is the chat').toEqual(['messages', 'messages'])
+    for (const [dx, dy] of [[-30, 0], [0, -30], [-30, -30]] as const) {
+      await tap({ x: m.x + dx, y: m.y + dy })
+      await expect.poll(() => button.count(), { message: `${dx} ${dy}` }).toBe(0)
+      m = await away()
+    }
+    await tap({ x: m.x - 38, y: m.y - 38 })
+    await stays('farther off')
+    // A swipe that begins there is the chat's, and so is a finger that rests on it.
+    const was = await list.evaluate((el) => el.scrollTop)
+    await touch('touchStart', { x: m.x - 30, y: m.y })
+    for (let i = 1; i <= 8; i++) { await touch('touchMove', { x: m.x - 30, y: m.y + i * 8 }); await p.waitForTimeout(16) }
+    await touch('touchEnd')
+    await p.waitForTimeout(500)
+    expect(await list.evaluate((el) => el.scrollTop), 'the chat went with the finger').toBeLessThan(was)
+    await stays('a swipe')
+    await tap({ x: m.x - 30, y: m.y }, 700)
+    await stays('a finger that rests')
+    await p.keyboard.press('Escape')
+    await p.waitForTimeout(500)
+    if (!clicks) {
+      await list.evaluate((el) => el.dispatchEvent(new Event('scroll')))
+      await tap({ x: m.x - 30, y: m.y })
+      await stays('one that stopped the gliding chat')
+    }
+    // Another control there has its own press.
+    await p.locator('.app > .chat .messages').evaluate((el, at) => {
+      const mine = document.createElement('button')
+      mine.id = 'mine'
+      mine.onclick = () => { mine.dataset['pressed'] = 'yes' }
+      mine.style.cssText = 'position: fixed; left: 0; top: 0; width: 16px; height: 24px; z-index: 1'
+      el.append(mine)
+      const r = mine.getBoundingClientRect()
+      mine.style.left = `${at.x - 38 - r.x}px`
+      mine.style.top = `${at.y - 12 - r.y}px`
+    }, m)
+    await tap({ x: m.x - 30, y: m.y })
+    if (clicks) expect(await p.locator('#mine').getAttribute('data-pressed')).toBe('yes')
+    await stays('a control there')
+    // The message box begins farther down than that. Were the button nearer, a tap in the box would still be the box's.
+    const box = (await p.locator('.app > .chat .composer-box').boundingBox())!
+    await button.evaluate((el, by) => { el.style.translate = `0 ${by}px` }, box.y - 28 - m.y)
+    await tap({ x: m.x, y: box.y + 2 })
+    await stays('the message box')
+  } finally { await p.context().close() }
+}, 60_000)
+
 test.runIf(behaviour)('a tap just beside a control is told once he hits it, but not one that closed what lay there', async () => {
   await f.hub.telemetry.erase()
   const p = await f.page('phone', {}, { touch: true, ios: true, motion: 'reduced' })
@@ -267,6 +340,17 @@ test.runIf(behaviour)('a tap just beside a control is told once he hits it, but 
     await p.waitForTimeout(350)
     await p.touchscreen.tap(140, 312)
     await expect.poll(told).toEqual(['beside'])
+    // What is empty in the message box is the field's (message-box.ts): a press there was no miss. By the mouse: Chromium moves
+    // a tap near a control to that control.
+    await p.waitForTimeout(1600)
+    const field = p.locator('.composer textarea'), words = (await field.boundingBox())!, box = (await p.locator('.composer-box').boundingBox())!
+    const rim = { x: words.x + words.width / 2, y: (box.y + words.y) / 2 }
+    expect(await p.evaluate(({ x, y }) => document.elementFromPoint(x, y)!.closest('button, textarea'), rim)).toBeNull()
+    await p.mouse.click(rim.x, rim.y)
+    await p.waitForTimeout(350)
+    await p.mouse.click(rim.x, words.y + words.height / 2)
+    await p.waitForTimeout(600)
+    expect(await told()).toEqual(['beside'])
   } finally { await p.context().close() }
 })
 

@@ -66,7 +66,7 @@ import { KEYBOARD_EVENT, keyboardLift, keyboardOverlay, keyboardShell, keyboardS
 import { useLayer } from './layers.ts'
 import { boxWords, sentWords, tidyNames } from './box-names.ts'
 import { pastedWords } from './clipboard.tsx'
-import { editBox, focusBox, insertedInput, keepSelection, takesCommands } from './message-box.ts'
+import { editBox, insertedInput, keepSelection, takesCommands } from './message-box.ts'
 import { levelByte, liveHeight } from './waveform.ts'
 import { CommandCard, inviteCommand, isVocorum, vocorumCommandsFor, type VocorumCommand } from './vocorum-commands.tsx'
 import { CommandPicker, noteUsed, pickerRows, revealChoice, typedCommands, useSlashCommand, type Listed } from './SlashCommand.tsx'
@@ -693,8 +693,6 @@ const sameUpload = (f: TargetDraft['files'][number], u: DraftFile) =>
 
 // Said by a hub from before it kept files with one.
 const TEXT_ONLY = 'Scheduled messages are text only. Remove the files to schedule it.'
-
-const onRim = (target: EventTarget) => target instanceof Element && target.matches('.composer-box, .composer')
 
 // A failed send's words are back in the box; the revision they get there is stamped once it is known.
 const PUT_BACK = -2
@@ -2591,11 +2589,7 @@ export function Composer({
           ))}
         </ul>
       )}
-      {/* On a phone the box has a rim around its text, where a thumb often lands: that is a press on the text too. */}
-      <div className="composer-box" {...(touchPhone && !recording && {
-        onMouseDown: (e: React.MouseEvent) => { if (onRim(e.target)) e.preventDefault() },
-        onClick: (e: React.MouseEvent) => { if (onRim(e.target) && textarea.current && !textarea.current.disabled) focusBox(textarea.current) },
-      })}>
+      <div className="composer-box">
         {target && heldTarget && !(targetGoing ? targetGoing.first && targetGoing.id === heldTarget.id : heldTarget.during) && (
           <ErrorRow strip className="target-note" detail={targetFailed instanceof Error ? targetFailed.message : undefined} busy={!!targetGoing} retry={() => void retryTarget(heldTarget)}
             actions={[{ label: 'Discard', danger: true, disabled: !!targetGoing, run: e => setSheet({

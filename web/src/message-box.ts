@@ -5,7 +5,9 @@
 
 import { useEffect, type RefObject } from 'react'
 import { boxWords } from './box-names.ts'
+import { takesTaps } from './dead-taps.ts'
 import { layerOpen } from './layers.ts'
+import { isDesktop, isPhone, keepCaret } from './viewport.ts'
 
 let pane: Element | null = null
 // A box never focused has no caret of its own yet: typing or a paste goes at the end of its draft.
@@ -40,6 +42,38 @@ export function focusBox(box: HTMLTextAreaElement) {
   const fresh = !placed.has(box)
   box.focus()
   if (fresh) box.setSelectionRange(box.value.length, box.value.length)
+}
+
+// What is empty round the field is the field's: a press there puts the caret where it stood, or at the end of the words. A
+// mouse has the whole foot for that. Under a finger it is the box as it is drawn, and the chat's edge round it stays empty.
+// Only the ground itself counts, never what stands on it (a button, a line, a file), and only a press that began there.
+const FOOT = '.chat-foot, .dock-foot', BOX = '.composer-box, .composer, .inline-ways'
+// On a wide screen the box is drawn round the files too; on a phone they stand over it.
+const WIDE = `.footer, .upload-tiles, .upload-row, ${BOX}`
+function fieldRound(on: EventTarget | null) {
+  if (!(on instanceof Element) || !on.matches(isPhone() ? BOX : isDesktop() ? `${FOOT}, ${WIDE}` : WIDE)) return null
+  const foot = on.closest(FOOT) ?? on.closest('.footer') ?? on.closest('.composer')
+  // Under a recording the field is in the page and not in the box; a phone's box holds an edit's in place of its own.
+  const fields = foot?.querySelectorAll<HTMLTextAreaElement>('.composer textarea:not(:disabled, [data-recording])') ?? []
+  return [...fields].find((field) => field.getClientRects().length) ?? null
+}
+if (typeof document !== 'undefined') {
+  const SLOP = 10
+  let began: MouseEvent | null = null
+  document.addEventListener('mousedown', (e) => {
+    // With Shift it is the end of the words he picks.
+    began = e.button === 0 && !e.shiftKey && fieldRound(e.target) ? e : null
+    // Under a finger the caret stays, and its keyboard. With a mouse words can be picked from here on, so the browser has its
+    // way: the caret goes, and comes back with the click.
+    if (began && !isDesktop()) keepCaret(e)
+  })
+  document.addEventListener('click', (e) => {
+    const from = began
+    began = null
+    const field = from && !e.defaultPrevented && Math.hypot(e.clientX - from.clientX, e.clientY - from.clientY) <= SLOP && fieldRound(e.target)
+    if (field) focusBox(field)
+  })
+  takesTaps((on) => fieldRound(on) !== null)
 }
 
 // A page's first Tab belongs to its skip link. Only return directly to a

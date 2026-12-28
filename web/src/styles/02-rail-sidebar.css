@@ -21,6 +21,7 @@ html[data-keyboard='open'] .footer {
   --rail-gap: 8px;
   --rail-tile: 40px;
   gap: var(--rail-gap);
+  --row-reach: calc(var(--rail-gap) / -2) 0;
   overflow-x: hidden;
   overflow-y: auto;
   /* Keep the left-edge pip in view even with classic scrollbars. */
@@ -131,6 +132,7 @@ html[data-rail-drag=''] .tip-layer {
   gap: var(--rail-gap);
   width: 72px;
   padding: 4px 0;
+  --row-reach: calc(var(--rail-gap) / -2 - 4px) 0;
 }
 .rail-ground {
   position: absolute;

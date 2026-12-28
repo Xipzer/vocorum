@@ -17,7 +17,7 @@
 }
 /* The name opens the thread from anywhere on the card; the answer buttons sit above it. */
 .panel-thread .thread-open { text-align: left; }
-.panel-thread .thread-open::after { content: ''; position: absolute; inset: 0; }
+.panel-thread .thread-open::after { content: ''; position: absolute; inset: var(--row-reach, 0); }
 :is(.side-panel, .threads-modal) .panel-thread .thread-open:focus-visible { outline: none; }
 :is(.side-panel, .threads-modal) .panel-thread:has(.thread-open:focus-visible) { outline: 2px solid var(--accent-mark); outline-offset: -2px; }
 :is(.side-panel, .threads-modal) .panel-thread:not([data-unread]) .link-title { color: var(--text); }
@@ -88,6 +88,7 @@
     gap: 0 8px;
     min-height: 64px;
     margin: 0;
+    --row-reach: 0;
     padding: 10px 40px 10px 12px;
     background: none;
     border: 0;

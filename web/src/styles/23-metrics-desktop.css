@@ -38,6 +38,8 @@
   .channel {
     height: 32px;
     margin-bottom: 2px;
+    --row-reach: 0 0 -2px;
+    --row-under: 2px;
     font: var(--fw-medium) var(--fs-body) / 20px var(--font);
   }
   /* Row glyphs at Discord's ink in the 20px box: an 18px "#", a 17x14 speaker, 20px nav icons
@@ -111,6 +113,8 @@
   .channel {
     height: 38px;
     margin-bottom: 1px;
+    --row-reach: 0 0 -1px;
+    --row-under: 1px;
   }
 }
 

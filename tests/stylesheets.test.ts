@@ -11,6 +11,7 @@ import path from 'node:path'
 import ts from 'typescript-ast'
 import { preprocessCSS, resolveConfig, type CSSOptions } from 'vite'
 import { expect, test } from 'vitest'
+import { keyed } from '../web/keyed-css.ts'
 import { ambers } from './ambers-kit.ts'
 import { levelsIn, looseHues, writtenLevels } from './level-source-kit.ts'
 import { writtenIn, writtenStops } from './stop-source-kit.ts'
@@ -692,4 +693,24 @@ test('no words are in the pale amber, and nothing thin is drawn in it or in that
     "styles/32-emoji-picker.css: :where(html:not([data-motion='reduce'])) .emoji-cell[data-ring]::after", // Discord's ring round a new favourite
     'styles/50-narrow-header-admin.css: .rail-item.admin.active .rail-guild:not(.has-icon)', // the Admin server's sign
   ])
+})
+
+// Rows reach into the gap between them with a ::before or an ::after (52-accessibility.css). What is drawn with the same one is
+// placed as the reach is: the count at the end of a row in Settings stood over the row's corner. The row's other one is free.
+test('what a row reaches with is not what it draws with', () => {
+  const rules = listed.flatMap((file) => [...fs.readFileSync(path.join(dir, file), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+    .flatMap(([, of, says]) => split(of!).flatMap(keyed).map((one) => ({ file, one, says: says! }))))
+  /** `.service-agent::after`: the class of what a selector ends in, and which of the two it is. */
+  const part = (one: string) => {
+    const [, row, of] = /^(.*)(::before|::after)$/s.exec(one) ?? []
+    const name = row && /\.[\w-]+/.exec(own(subject(row.replace(/:where\((.*)\)$/s, '$1'))))
+    return name ? `${name[0]}${of}` : ''
+  }
+  const reaches = new Set(rules.filter(({ says }) => /var\(--row-(reach|strip)\b/.test(says)).map(({ one }) => part(one)).filter(Boolean))
+  expect(reaches.size).toBeGreaterThan(12)
+  // None of these is a reach at the same time: a row in a tree has a child for it, a server gives it up for the line where
+  // another lands, and the people on a card stand in no panel.
+  const apart = /\.tree\b|\[data-drop|\.member-card/
+  const draws = rules.filter(({ one, says }) => reaches.has(part(one)) && !apart.test(one) && /(^|[\s;])(content:(?!\s*(''|none))|(background|border(?!-radius)|outline|box-shadow)[\w-]*:)/.test(says))
+  expect(draws.map(({ file, one }) => `${file}: ${one}`)).toEqual([])
 })

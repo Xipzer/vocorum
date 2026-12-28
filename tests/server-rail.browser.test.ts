@@ -42,6 +42,26 @@ async function open(size: Parameters<Fold['page']>[0] = 'desktop') {
   return p
 }
 
+for (const size of ['desktop', 'phone', { width: 1032, height: 1376 }] as const) test.skipIf(!behaviour)(`${typeof size === 'string' ? size : 'iPad'}: nothing between two servers is empty, also in a folder and round it`, async () => {
+  await order('Alpha', ['Bravo', 'Cedar'], 'Delta')
+  const p = await open(size)
+  try {
+    if (size === 'phone') { await p.getByRole('button', { name: 'Channels' }).first().tap(); await p.locator('.sidebar.open').waitFor() }
+    await p.locator('.rail [data-folder] > .rail-item').first().click()
+    await tile(p, 'Cedar').waitFor()
+    await atRest(p, '.rail')
+    const gaps = await p.locator('.rail .rail-item:visible').evaluateAll((all) => all.slice(1).map((el, i) => {
+      const over = all[i]!, a = over.getBoundingClientRect(), b = el.getBoundingClientRect(), x = a.x + a.width / 2, px = Math.round(b.top - a.bottom)
+      const at = Array.from({ length: Math.max(0, px) }, (_, n) => document.elementFromPoint(x, Math.round(a.bottom) + n))
+      return { px, nobodys: at.filter((one) => !over.contains(one) && !el.contains(one)).length }
+    }))
+    // The line under the first tile parts two groups: that room, larger than any between two servers, stays empty.
+    const room = size === 'desktop' ? 12 : 16
+    expect(gaps.filter((g) => g.px <= room && g.nobodys)).toEqual([])
+    expect(gaps.filter((g) => g.px <= room).length).toBeGreaterThan(4)
+  } finally { await p.context().close() }
+}, 60_000)
+
 test.skipIf(!behaviour)('a server dragged with the mouse: a line where it lands, its place empty, and the order on every device', async () => {
   await order('Alpha', 'Bravo', 'Cedar', 'Delta')
   const p = await open(), other = await open()

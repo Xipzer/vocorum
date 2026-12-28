@@ -125,6 +125,7 @@
   display: flex;
   flex-direction: column;
   gap: 2px;
+  --row-reach: 0 0 -2px;
   width: 112px;
   padding: 8px calc(8px - var(--lane)) 8px 8px;
   overflow-y: var(--lane-y);

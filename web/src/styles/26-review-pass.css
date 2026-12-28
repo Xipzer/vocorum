@@ -108,6 +108,9 @@ html[data-side-collapsed='true'][data-rail-collapsed='true'] :is(.chat, .chat > 
 /* Members in the side panel: Discord's 42px rows, with or without a note line, 8px insets. */
 .side-panel .member {
   margin: 0 0 2px;
+  /* The gap, from where its own padding begins. */
+  --row-reach: 0 0 -5px;
+  --row-gap: 12px;
   min-height: 42px;
   height: auto;
   padding: 3px 8px;
@@ -157,6 +160,12 @@ html[data-side-collapsed='true'][data-rail-collapsed='true'] :is(.chat, .chat > 
   border-radius: var(--r-control);
   padding: 14px 16px;
   margin-bottom: 8px;
+  --row-reach: -5px 0;
+  --row-strip: 4px;
+  --row-edge: 15px;
+  --row-gap: 4px;
+  --row-start: 16px;
+  --row-end: 16px;
 }
 @media (hover: hover) {
   :is(.side-panel, .threads-modal) .thread-row:hover {

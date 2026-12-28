@@ -4627,7 +4627,7 @@ export function Chat({
             </div>
           )}
           {away && (
-            <button className="present-button" onClick={toPresent} aria-label="Jump To Present"
+            <button className="present-button" data-floats=".messages" onClick={toPresent} aria-label="Jump To Present"
               onTouchStart={handling('touchstart', e => { presentTouch.current = e.touches.length === 1 ? e.touches[0] : undefined })}
               onTouchMove={handling('touchmove', e => {
                 const start = presentTouch.current, t = e.touches[0]

@@ -10,8 +10,13 @@
 // nothing in it on iOS. What lies over the list and does not glide with it is pressed, and so is what stands in a list that
 // has come to its end: it only springs back some px there, and iOS sends no click for that either.
 //
+// A tap on no control at all can still be meant for one. Up to 32px from the middle of a round button that floats over a list
+// (`data-floats`: over which) it is that button's, wherever the list has no control of its own there. Such a button is not made
+// larger for it, as a row is (52-accessibility.css): a swipe or a long press that begins beside it stays the list's. And what is
+// empty round the message box's field is the field's (message-box.ts), which says so here (`takesTaps`).
+//
 // Each such tap is told to who listens (telemetry.ts): which control, why, and whether it was pressed here, and a tap beside
-// a control that he then hit. Nothing is measured while a finger is down, nor for a tap whose click came.
+// a control that he then hit. Nothing is measured while a finger is down, nor for a tap on a control whose click came.
 import { FIELD } from './own-press.ts'
 import { listen } from './perf.ts'
 import { roomIn } from './scroller.ts'
@@ -33,6 +38,7 @@ const GLIDE_MS = 120
 // The spring at a list's end goes on longer than that, with no scroll told for its last px.
 const SPRING_MS = 400
 const BESIDE_MS = 1500, BESIDE_PX = 44
+const FLOAT_PX = 32
 
 /** `glide`: it stopped a gliding list; `lost`: the control stood there all the time; `moved`, `covered`; `gone`, `anew`: off the
  *  page, `anew` with its like in its place; `off`: disabled; `leaving`; `beside`: the tap before this one fell just beside it. */
@@ -45,6 +51,9 @@ export function onDeadTap(fn: (r: DeadTap) => void) {
   return () => { listeners.delete(fn) }
 }
 const tell = (r: Omit<DeadTap, 'k'>) => { for (const fn of listeners) fn({ k: 'dead-tap', ...r }) }
+/** `takes`: whether a tap on this element, which is no control, does something all the same. */
+const grounds: Array<(on: Element) => boolean> = []
+export const takesTaps = (takes: (on: Element) => boolean) => void grounds.push(takes)
 
 type Press = { id: number; mouse: boolean; target: Element; control: Element | null; x: number; y: number; at: number; touches: Event[]; up?: number; slid?: boolean; pressed?: true; timer?: number }
 
@@ -55,7 +64,7 @@ const atEnd = (el: Element) => ended(el.scrollTop, roomIn(el)) && ended(Math.abs
 /** The lists it stands in that scrolled this short before the finger came down. */
 const listsOf = (p: Press, ms: number) => {
   const lists: Element[] = []
-  for (let el = p.control; el; el = el.parentElement) if (p.at - (scrolled.get(el) ?? -Infinity) < ms) lists.push(el)
+  for (let el: Element | null = p.control ?? p.target; el; el = el.parentElement) if (p.at - (scrolled.get(el) ?? -Infinity) < ms) lists.push(el)
   return lists
 }
 const glided = (p: Press) => listsOf(p, GLIDE_MS).some((list) => !atEnd(list))
@@ -74,6 +83,12 @@ function why(p: Press, el: Element): Exclude<DeadWhy, 'beside'> {
   if (!r.width || !r.height) return 'leaving'
   return p.x >= r.left && p.x < r.right && p.y >= r.top && p.y < r.bottom && !springs(p, now) ? 'covered' : 'moved'
 }
+/** The button that floats beside the finger, over the list it tapped. */
+const floating = (p: Press) => p.mouse ? undefined : [...document.querySelectorAll<HTMLElement>('[data-floats]')].find((el) => {
+  if (!p.target.closest(el.dataset['floats']!)) return false
+  const r = el.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2
+  return Math.abs(p.x - x) <= Math.max(FLOAT_PX, r.width / 2) && Math.abs(p.y - y) <= Math.max(FLOAT_PX, r.height / 2) && el.contains(document.elementFromPoint(x, y))
+})
 /** The click he meant, where his finger was. */
 function pressAfterAll(p: Press) {
   p.pressed = true
@@ -82,13 +97,21 @@ function pressAfterAll(p: Press) {
 }
 
 let press: Press | null = null
-// The last tap that fell on no control.
+// The last tap that was nobody's.
 let missed: Press | null = null
 
+function pressFloating(p: Press) {
+  const float = floating(p)
+  if (!float) return false
+  p.target = p.control = float
+  pressAfterAll(p)
+  return true
+}
 function noClick(p: Press) {
   if (p.touches.some((e) => e.defaultPrevented)) return
   const el = p.control
-  if (!el) return void (missed = p)
+  // One that stopped a gliding list has done what it was for.
+  if (!el) return void (!glided(p) && pressFloating(p) || (missed = p))
   const s = why(p, el), saves = (s === 'moved' || s === 'lost') && !el.matches(FIELD)
   tell({ at: p.at, el, s, ms: Math.round(p.up! - p.at), c: saves ? 1 : 0 })
   if (saves) pressAfterAll(p)
@@ -134,7 +157,11 @@ if (typeof window !== 'undefined') {
     const swallow = () => { e.stopImmediatePropagation(); e.preventDefault() }
     if (p.pressed) return swallow()
     const el = p.control
-    if (!el) return void (missed = p)
+    if (!el) {
+      if (pressFloating(p)) swallow()
+      else if (!grounds.some((takes) => takes(p.target))) missed = p
+      return
+    }
     if (el.contains(e.target as Node)) return
     const s = why(p, el), there = s === 'lost' || s === 'glide', saves = (s === 'moved' || there) && !el.matches(FIELD)
     // A mouse that slid off its edge, or let go on what the press itself brought: as the browser has it.

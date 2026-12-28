@@ -131,7 +131,7 @@ function letGo(el: HTMLElement) {
 /** A press on what lies beside a field (Send, a file's cross, the box's own ground) leaves the caret in the field and the
  *  keyboard up, as Discord's. For `onMouseDown` alone: the focus goes with the mouse press a browser makes of a tap. On
  *  iPhone a refused `pointerdown` ends that press before it is asked, and the field lost its keyboard all the same. */
-export const keepCaret = (e: { target: EventTarget; preventDefault: () => void }) => {
+export const keepCaret = (e: { target: EventTarget | null; preventDefault: () => void }) => {
   if (document.activeElement?.matches(FIELD) && e.target instanceof Element && !e.target.closest(FIELD)) e.preventDefault()
 }
 

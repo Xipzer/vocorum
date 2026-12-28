@@ -193,6 +193,8 @@
 .queue-head { display: flex; align-items: center; gap: 8px; min-height: calc(var(--button-h-inline) + 2 * var(--wait-inset)); padding-inline-end: var(--wait-end); }
 .wait-heading { display: contents; font: inherit; }
 .wait-name { flex: 1; align-self: stretch; min-width: 0; display: flex; align-items: center; gap: 6px; padding-inline: 16px 8px; text-align: left; }
+/* Folded, the line under it is its own to press: the next heading comes right after it. */
+.wait-name[aria-expanded='false'] { --row-reach: 0 0 -1px; --row-start: 16px; --row-gap: 6px; }
 .wait-name > * { flex: none; }
 .wait-name > svg { color: var(--text-muted); transition: rotate var(--fold-turn) ease; }
 .wait-name[aria-expanded='false'] > svg { rotate: -90deg; }

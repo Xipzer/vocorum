@@ -244,6 +244,7 @@ div.steps {
 .steps > button {
   position: absolute;
   inset: 0;
+  --row-reach: -2px 0;
 }
 /* Who it is from. Folded, a long name takes at most half of it. */
 .steps > :is(.writer-thread, .writer-name) {

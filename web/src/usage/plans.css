@@ -98,6 +98,7 @@
   flex-direction: column;
   align-items: flex-start;
   gap: 2px;
+  --row-strip: 2px;
   min-width: 0;
   padding-left: calc(var(--pl-mark) + var(--pl-mark-gap));
   font: 400 13px/18px var(--font);

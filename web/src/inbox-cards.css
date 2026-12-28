@@ -36,7 +36,7 @@
 .inbox-alert {
   position: relative;
   & .result.thread-row { width: 100%; }
-  & > .result.thread-row { padding-right: 48px; }
+  & > .result.thread-row { padding-right: 48px; --row-end: 48px; }
   & > .alert-dismiss { position: absolute; right: 8px; top: 8px; margin: 0; }
 }
 

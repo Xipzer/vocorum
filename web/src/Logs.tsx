@@ -253,7 +253,7 @@ export function Logs({ logs, of }: { logs: MachineLog[]; of?: { threads: string[
               open={opened.has(r.key) || Boolean(words && r.key === hit && !has(r.text, words))} onOpen={open} />
           ))}
         </div>
-        {away !== null && <button type="button" className="button primary log-new" aria-label={fresh ? undefined : 'To the newest line'} onClick={toEnd}>{fresh > 0 && <span className="num">{fresh} new</span>}<Icon name="arrowDown" size={16} /></button>}
+        {away !== null && <button type="button" className="button primary log-new" data-floats=".db-log-body" aria-label={fresh ? undefined : 'To the newest line'} onClick={toEnd}>{fresh > 0 && <span className="num">{fresh} new</span>}<Icon name="arrowDown" size={16} /></button>}
       </div>}
       {chosen.length > 0 && (
         <div className="log-picked">

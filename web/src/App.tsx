@@ -977,6 +977,9 @@ function usePhoneSwipes(enabled: boolean, listed: boolean, onOpen: () => void, s
   }, [enabled, listed, onOpen])
 }
 
+/** The first part of a row in a tree: what is empty under it, and the row's (.row-reach, 52-accessibility.css). */
+const rowReach = <i className="row-reach" aria-hidden="true" />
+
 // Activity colours the gutter. Unread still brightens the title and both are announced.
 function threadMark(shown: StateWord | undefined, unread: boolean, retrying: boolean, session: SessionSummary | undefined) {
   const activity = shown === 'idle' || shown === 'done' ? undefined : shown
@@ -1070,6 +1073,7 @@ const ThreadRow = memo(function ThreadRow({ thread, title, current, unread, mute
       selection.clear()
       onOpen(thread.id)
     }} {...press} {...card.hover} {...pin?.props}>
+      {rowReach}
       {shown === 'busy' && <BusyHalo still={session?.asOf !== undefined} />}
       <RowName name={title} unheard={shown === 'unheard'} />
       {pin && <PinMark />}
@@ -1215,6 +1219,7 @@ function LinkedRows({ threadId, title, unread, onOpen, mask }: { mask:number; th
             })}
             {rest.length > 0 && (
               <button className="channel linked-row more-links" onClick={() => sessionActions.links?.(threadId)}>
+                {rowReach}
                 <span className="channel-name">{rest.length} more linked</span>
               </button>
             )}
@@ -1259,6 +1264,7 @@ function LinkedRow({ link, name, unread, onOpen }: { link: { id: string; kind: L
   useRowLight(row, session && state === 'waiting')
   return (
     <button ref={row} data-opens={link.id} {...mark} className={`channel linked-row${unread ? ' unread' : ''}`} onClick={() => onOpen(link.id)} title={[LINK_LABEL[link.kind], mark['aria-description']].filter(Boolean).join('\n')}>
+      {rowReach}
       {shown === 'busy' && <BusyHalo still={session?.asOf !== undefined} />}
       <Icon name={link.kind === 'friend' ? 'linked-friend' : 'link'} size={14} />
       <RowName name={name} unheard={shown === 'unheard'} />
@@ -1706,6 +1712,7 @@ function OlderRow({ threads, unread, mentions, onClick, where }: { threads: Chan
   const tell = [needs && stateCount(needs, waiting || failed), fresh && `${fresh} unread`, mentions && `${mentions} ${mentions === 1 ? 'mention' : 'mentions'}`].filter(Boolean).join(', ')
   return (
     <button className={`channel older${fresh ? ' unread' : ''}`} data-thread-row="" data-thread-activity={needs} onClick={onClick} aria-label={`${threads.length} older ${threads.length === 1 ? 'thread' : 'threads'}${where ? ` in #${where}` : ''}${tell ? `: ${tell}` : ''}`}>
+      {rowReach}
       <span className="channel-name">{`${threads.length} older`}</span>
       {mentions > 0 && <span className="badge num">{mentions}</span>}
     </button>
@@ -1886,7 +1893,7 @@ const ListPills = memo(function ListPills({ list, edge }: { list: React.RefObjec
   return (
     <div ref={dockRef} className={`list-pill-dock ${edge}${shown ? ' shown' : ''}`}>
       {shown && (
-        <button ref={pillRef} className={`list-pill ${kind}`} data-phase={phase} onClick={() => {
+        <button ref={pillRef} className={`list-pill ${kind}`} data-phase={phase} data-floats=".channel-list" onClick={() => {
           const el = list.current, row = target.current
           if (el && row && el.contains(row)) scrollList(el, () => row.scrollIntoView({ block: 'center', behavior: motion() }), row)
         }}>
@@ -2592,6 +2599,7 @@ function SidebarView({ state, current, coming, open, onOpen: openLatest, ctx, gu
                     )}
                     {unfolded && (
                       <button className="channel older" onClick={fold}>
+                        {rowReach}
                         <span className="channel-name">Hide older</span>
                       </button>
                     )}

@@ -43,6 +43,15 @@
 .linked-fold .linked > :last-child {
   margin-bottom: 0;
 }
+/* What is empty under the list is its last row's: come to rest, the fold is cut that much lower. */
+.linked-fold .linked > :last-child {
+  --row-under: 2px;
+}
+.linked-fold[data-open] > .linked-clip {
+  margin-bottom: -2px;
+  padding-bottom: 2px;
+  transition: margin-bottom 0s var(--move), padding-bottom 0s var(--move);
+}
 .linked-clip {
   min-height: 0;
   /* The rows' marks hang out to the edge of the list. */

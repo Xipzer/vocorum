@@ -11,7 +11,7 @@
 .self-group { background: var(--fill-hover); padding: 4px; border-radius: var(--r-group); margin-top: 8px; }
 .self-group .menu-item { min-height: 40px; overflow-wrap: anywhere; }
 html[data-desktop] .self-group { display: grid; gap: var(--menu-inset); }
-html[data-desktop] .self-group .menu-item { min-height: 32px; padding-block: 6px; }
+html[data-desktop] .self-group .menu-item { min-height: 32px; padding-block: 6px; --row-reach: calc(var(--menu-inset) / -2 - 6px) 0; }
 html[data-desktop] .self-group .menu-rule { margin-block: 0; }
 .self-group .menu-item[aria-expanded] svg:last-child { margin-left: auto; }
 .self-group .menu-item[aria-expanded=true] { background: var(--fill-hover); }

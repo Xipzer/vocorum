@@ -198,6 +198,97 @@ html[data-motion='reduce'] .message.highlight::before {
   transition: none !important;
 }
 
+/* Rows that stand under each other share what is empty between them: each reaches into it over and under itself, so a
+   press between two is one of theirs, and the hover says whose. Nothing is drawn by it. A list says how far where it
+   makes its gap (--row-reach): half of it each way, or all of one of a few px. A gap between two groups stays empty.
+   The reach is a plain box, the row's first part and so under the others. It takes no room: its margins give back what it
+   is wide, and the gap after it (--row-gap). It starts where the row's parts do, so a row's own padding and line count too:
+   over and under in --row-reach, beside in --row-start and --row-end. No row is placed (position) for its reach: it would
+   be painted in another layer, where letters may be smoothed in another way, and a browser looks through each placed box
+   of the page at every move of a mouse.
+   Which ::before or ::after it is: the one the row draws nothing with (stylesheets.test.ts holds that). */
+:where(.channel:not(.tree *), .panel-body > .member, .settings-nav-item, .settings-subnav-item, .settings-target, .command-line, .service-agent, button.welcome-step)::before,
+:where(.wait-name[aria-expanded='false'], .sheet-layer:not(.phone) .reactions-tab, html[data-desktop] .self-group > .menu-item)::before,
+:where(.row-reach) {
+  content: '';
+  flex: none;
+  align-self: stretch;
+  box-sizing: content-box;
+  width: 100%;
+  padding-inline: var(--row-start, 8px) var(--row-end, 8px);
+  margin: var(--row-reach, 0);
+  margin-inline: calc(-1 * var(--row-start, 8px)) calc(-100% - var(--row-end, 8px) - var(--row-gap, 8px));
+}
+/* In a tree a row's ::before is its branch. There the reach is a child, and no more than what is empty under the row
+   (--row-under): all in the row's own box stays as it is, and what is over it belongs to the row above. */
+.row-reach {
+  display: none;
+  align-self: flex-end;
+  height: var(--row-under);
+  margin-block: 0 calc(-1 * var(--row-under));
+}
+.linked > :last-child > .row-reach {
+  display: block;
+}
+/* A row of two lines, and one as wide as its words, have a placed one: they are placed anyway. */
+:where(.channel.has-role, [data-older-only] .channel.older) > .row-reach {
+  position: absolute;
+  inset: 100% 0 auto;
+  width: auto;
+  margin: 0;
+  padding: 0;
+}
+/* A row whose parts stand under each other has a strip over it and one under it (--row-strip), past its own padding and
+   line (--row-edge); a line of words has the one under it. */
+:where(.forum-post, button.thread-row)::before,
+:where(.forum-post, button.thread-row, .pl-who > button.pl-uses)::after {
+  content: '';
+  display: block;
+  flex: none;
+  height: var(--row-strip);
+  margin-inline: calc(-1 * var(--row-start, 0px)) calc(-1 * var(--row-end, 0px));
+}
+:where(.forum-post, button.thread-row)::before {
+  margin-block: calc(-1 * (var(--row-edge, 0px) + var(--row-strip))) calc(var(--row-edge, 0px) - var(--row-gap, 0px));
+}
+:where(.forum-post, button.thread-row, .pl-who > button.pl-uses)::after {
+  margin-block: calc(var(--row-edge, 0px) - var(--row-gap, 0px)) calc(-1 * (var(--row-edge, 0px) + var(--row-strip)));
+}
+/* What is empty between a forum's bar and its first post is the bar's: its controls reach into it for a finger. */
+:where(.forum-bar + .forum-post)::before {
+  content: none;
+}
+/* Rows that are placed anyway have a placed reach, an inset from the inside of their line, under their own words and
+   buttons (isolated, so "under" is inside the row). */
+:where(.settings-layer.phone .settings-radio, .steps > button, .rail-item) {
+  isolation: isolate;
+}
+:where(.settings-layer.phone .settings-radio, .steps > button)::after,
+:where(.rail-item:not([data-drop]))::before {
+  content: '';
+  position: absolute;
+  inset: var(--row-reach, 0);
+  z-index: -1;
+}
+/* A phone's channels touch, and its emoji groups stand side by side: these are the wide layout's. */
+:where(.channel:not(.dm-row, .tree *))::before {
+  display: none;
+}
+@media (min-width: 768px) and (min-height: 600px), (min-width: 768px) and (pointer: fine), (min-width: 768px) and (pointer: none) {
+  .row-reach,
+  :where(.channel:not(.tree *))::before {
+    display: block;
+  }
+  :where(.emoji-rail-item) {
+    isolation: isolate;
+  }
+  :where(.emoji-rail-item)::after {
+    content: '';
+    position: absolute;
+    inset: var(--row-reach, 0);
+    z-index: -1;
+  }
+}
 /* A finger's 44pt round a control drawn smaller (a short tab's word, the 24pt + of a list head):
    an empty child reaching out from its middle to 44 each way, so it looks the same.
    The rule every reach here meets (tests/agents-reach, quick-marks): a control owns its middle
@@ -385,6 +476,7 @@ html[data-motion='reduce'] .message.highlight::before {
   }
   .steps > button {
     inset: -2px 0;
+    --row-reach: 0;
   }
   .writer-thread.mention::before {
     inset: -4px 0;
