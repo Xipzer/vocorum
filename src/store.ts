@@ -455,6 +455,8 @@ export type SessionKind = 'cookie' | 'bearer'
 export type PushSubscription = {
   deviceId: string; userId: string | null; pairedAt: number; subscribedAt: number
   endpoint: string; p256dh: string; auth: string
+  // Where a call rings on an iPhone whose app is closed (apple-push.ts), beside the address of its alerts.
+  calls: string | null
 }
 export type AlertProof = { handheld?: boolean; sentAt?: number; arrivedAt?: number; failedAt?: number }
 // local: the row open access signs this computer's browsers in as (no pairing, no passkey).
@@ -540,6 +542,8 @@ export class HubStore {
     await this.addColumn('pairings', 'created_at', 'INTEGER')
     // The device a code was asked for on (Add a device): signed out, its open codes go with it.
     await this.addColumn('pairings', 'made_by', 'TEXT')
+    // Where Apple rings the app for a call. A hub before it writes a row without one: then a call comes as an alert.
+    await this.addColumn('push_subscriptions', 'calls', 'TEXT')
     // How many a code lets in, each once. used_at is set with the last one, so what is used up reads as it always did.
     await this.addColumn('pairings', 'places', 'INTEGER NOT NULL DEFAULT 1')
     await this.addColumn('pairings', 'taken', 'INTEGER NOT NULL DEFAULT 0')
@@ -1315,14 +1319,14 @@ export class HubStore {
 
   // An endpoint is one browser, and it belongs to the pairing that subscribed it last: a browser
   // signed in again, or by someone else, takes it from its earlier pairing in the same write.
-  async setPushSubscription(deviceId: string, target: { endpoint: string; p256dh: string; auth: string }) {
+  async setPushSubscription(deviceId: string, target: { endpoint: string; p256dh: string; auth: string; calls?: string | null }) {
     this.lastSubscriptionAt = Math.max(Date.now(), this.lastSubscriptionAt + 1)
     await this.db.batch([
       { sql: 'DELETE FROM push_subscriptions WHERE endpoint = ? AND device_id != ?', args: [target.endpoint, deviceId] },
       {
-        sql: `INSERT INTO push_subscriptions (device_id, endpoint, p256dh, auth, created_at) VALUES (?, ?, ?, ?, ?)
-              ON CONFLICT(device_id) DO UPDATE SET endpoint = excluded.endpoint, p256dh = excluded.p256dh, auth = excluded.auth, created_at = excluded.created_at`,
-        args: [deviceId, target.endpoint, target.p256dh, target.auth, this.lastSubscriptionAt],
+        sql: `INSERT INTO push_subscriptions (device_id, endpoint, p256dh, auth, created_at, calls) VALUES (?, ?, ?, ?, ?, ?)
+              ON CONFLICT(device_id) DO UPDATE SET endpoint = excluded.endpoint, p256dh = excluded.p256dh, auth = excluded.auth, created_at = excluded.created_at, calls = excluded.calls`,
+        args: [deviceId, target.endpoint, target.p256dh, target.auth, this.lastSubscriptionAt, target.calls ?? null],
       },
     ], 'write')
   }
@@ -1334,13 +1338,13 @@ export class HubStore {
   // Subscriptions of devices that are not revoked.
   // userId null: the owner's device.
   async pushSubscriptions(): Promise<PushSubscription[]> {
-    const rows = await this.rows(`SELECT p.device_id, d.user_id, d.created_at AS paired, p.created_at AS subscribed, p.endpoint, p.p256dh, p.auth
+    const rows = await this.rows(`SELECT p.device_id, d.user_id, d.created_at AS paired, p.created_at AS subscribed, p.endpoint, p.p256dh, p.auth, p.calls
       FROM push_subscriptions p JOIN devices d ON d.id = p.device_id WHERE d.revoked_at IS NULL`)
     return rows.map((row) => {
       const subscribedAt = Number(row['subscribed'])
       this.lastSubscriptionAt = Math.max(this.lastSubscriptionAt, subscribedAt)
       return { deviceId: String(row['device_id']), userId: row['user_id'] == null ? null : String(row['user_id']),
-        pairedAt: Number(row['paired']), subscribedAt, endpoint: String(row['endpoint']), p256dh: String(row['p256dh']), auth: String(row['auth']) }
+        pairedAt: Number(row['paired']), subscribedAt, endpoint: String(row['endpoint']), p256dh: String(row['p256dh']), auth: String(row['auth']), calls: row['calls'] == null ? null : String(row['calls']) }
     })
   }
 
@@ -1367,6 +1371,11 @@ export class HubStore {
   async dropGoneSubscription(t: PushSubscription) {
     const { sql, args } = this.subscriptionMatch(t)
     await this.db.execute({ sql: `DELETE FROM push_subscriptions WHERE device_id IN (${sql})`, args })
+  }
+
+  // Only where it rings: its alerts still have their address.
+  async dropGoneRing(t: PushSubscription) {
+    await this.db.execute({ sql: 'UPDATE push_subscriptions SET calls = NULL WHERE device_id = ? AND calls = ?', args: [t.deviceId, t.calls] })
   }
 
   currentAppSession(deviceId: string, userId: string, ownerId: string, session?: { token: string; kind: SessionKind }) {

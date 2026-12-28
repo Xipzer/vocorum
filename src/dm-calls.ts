@@ -85,6 +85,11 @@ export class DmCalls {
     return Boolean(call?.ringing.has(userId) && !call.quiet.has(userId))
   }
 
+  /** When it stops ringing by itself. */
+  until(channelId: string) {
+    return this.calls.get(channelId)?.until ?? null
+  }
+
   // Someone came, left, or muted himself: voice.ts says so after the room has changed.
   // `rings`: false where a friend's Vocorum says that he is in it, and not that he calls now (connect-calls.ts).
   sync(channelId: string, rings = true) {

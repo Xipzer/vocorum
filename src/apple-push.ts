@@ -57,6 +57,12 @@ export class ApplePush {
     return this.post(target, { aps: { alert: 'New message', 'mutable-content': 1, sound: 'default' }, w: lock(payload, target).toString('base64') }, lifeMs)
   }
 
+  // A call for an app that is closed: iOS starts it, and the app has to ring at once, with what is locked in here. So nothing
+  // but a call that rings goes this way, and never one that has ended.
+  ring(target: PushTarget & { calls: string }, payload: Record<string, unknown>, lifeMs: number): Promise<AppleResult> {
+    return this.post({ ...target, endpoint: target.calls }, { aps: {}, w: lock(payload, target).toString('base64') }, lifeMs, { 'apns-topic': `${APP}.voip`, 'apns-push-type': 'voip' })
+  }
+
   // Something for the app and not for him: no banner, no sound, and not a word of it to be read on the way. iOS wakes the app
   // for a moment to see to it (icon-number.ts), as often as it likes: a few times an hour, and not at all for an app he
   // closed by hand. Only the newest matters.

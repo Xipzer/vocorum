@@ -48,7 +48,7 @@ const DEFERRED = 5
 const THINKING_TTL_MS = 15 * 60_000
 
 export type PushKind = 'message' | 'mention' | 'needs_you' | 'reminder' | 'security' | 'call'
-export type PushPayload = { kind: PushKind; title: string; body: string; tag: string; url: string; channel_id: string; guild_id: string | null; message_id: string | null; picture?: string; alert_id?: string }
+export type PushPayload = { kind: PushKind; title: string; body: string; tag: string; url: string; channel_id: string; guild_id: string | null; message_id: string | null; picture?: string; /** Of a call: whose, and until when it rings. */ ring?: { name: string; until: number }; alert_id?: string }
 // What a notice tells of: whether it still stands, asked just before it is handed over.
 export type NoticeSource = { current: () => boolean; check?: () => Promise<boolean> }
 // Who an alert is for: one device, the readers of a chat, or the person who set a reminder. about:
@@ -61,7 +61,7 @@ type Audience = { about?: string } & (
 )
 type Where = NonNullable<Awaited<ReturnType<Notifications['chain']>>>
 // `face`: the address of its picture, looked up only once it is sure that this person is told.
-type News = { kind: PushKind; title: string; body: string; message_id: string | null; face?: () => Promise<string | null> }
+type News = { kind: PushKind; title: string; body: string; message_id: string | null; ring?: PushPayload['ring']; face?: () => Promise<string | null> }
 
 // The first level set along thread, channel, category, guild; muted if any is.
 export function effectiveSetting(chain: string[], settings: Record<string, NotificationSetting>, now = Date.now()) {
@@ -467,7 +467,8 @@ export class Notifications {
   private async call(userId: string, channelId: string, messageId: string | null): Promise<News | null> {
     if (!this.hub.dmCalls.rings(channelId, userId)) return null
     const caller = await this.hub.twin.prisma.user.findUnique({ where: { id: this.hub.dms.people(channelId).find((id) => id !== userId) } })
-    return { kind: 'call', title: `${inSentence(caller?.globalName ?? caller?.username ?? 'Someone')} is calling`, body: '', message_id: messageId, face: () => writerFace(this.hub, userId, caller?.id, undefined, null) }
+    const name = caller?.globalName ?? caller?.username ?? 'Someone'
+    return { kind: 'call', title: `${inSentence(name)} is calling`, body: '', message_id: messageId, ring: { name, until: this.hub.dmCalls.until(channelId) ?? Date.now() }, face: () => writerFace(this.hub, userId, caller?.id, undefined, null) }
   }
 
   // The call is over and he was not in it: its line is told as any message to him is.
@@ -659,9 +660,10 @@ export class Notifications {
   // What an app says about its alerts. alerts.hello, before its first focus message (`badge: 1`: it shows the red number
   // it is told, icon-number.ts; `numbers`: those it set from Apple since, each [order, when]), and
   // alerts.shown: the ids it has shown, also those that came through Apple. alerts.address: where
-  // Apple reaches it and the key its alerts are locked to, or null to take that back.
+  // Apple reaches it and the key its alerts are locked to, or null to take that back; `calls`: the other address, of an app that
+  // can ring while it is closed.
   async fromApp(c: DeviceConnection, op: string, d: unknown) {
-    const said = (d ?? {}) as { shown?: unknown; badge?: unknown; numbers?: unknown; token?: unknown; service?: unknown; p256dh?: unknown; auth?: unknown }
+    const said = (d ?? {}) as { shown?: unknown; badge?: unknown; numbers?: unknown; token?: unknown; calls?: unknown; service?: unknown; p256dh?: unknown; auth?: unknown }
     if (op === 'alerts.hello' || op === 'alerts.shown') {
       const ids = Array.isArray(said.shown) ? said.shown.filter((id): id is string => typeof id === 'string').slice(0, 200) : []
       // What it has shown is taken in whatever becomes of its number.
@@ -671,13 +673,13 @@ export class Notifications {
     }
     if (op !== 'alerts.address') return
     if (d === null) return this.hub.store.deletePushSubscription(c.deviceId)
-    const { token, service, p256dh, auth } = said
-    if ((service !== 'sandbox' && service !== 'production') || typeof token !== 'string' || !/^[0-9a-f]{64,200}$/i.test(token)
+    const { token, service, p256dh, auth } = said, isToken = (t: unknown): t is string => typeof t === 'string' && /^[0-9a-f]{64,200}$/i.test(t)
+    if ((service !== 'sandbox' && service !== 'production') || !isToken(token)
       || typeof p256dh !== 'string' || typeof auth !== 'string' || !subscriptionKeys(p256dh, auth)) return
-    const endpoint = appleAddress(service, token.toLowerCase(), this.options.appleHosts ?? APPLE_HOSTS)
+    const at = (t: string) => appleAddress(service, t.toLowerCase(), this.options.appleHosts ?? APPLE_HOSTS), endpoint = at(token), calls = isToken(said.calls) ? at(said.calls) : null
     const known = (await this.hub.store.pushSubscriptions()).find((t) => t.deviceId === c.deviceId)
     // An app says it each time it connects: written only when it is another.
-    if (known?.endpoint !== endpoint || known.p256dh !== p256dh || known.auth !== auth) await this.hub.store.setPushSubscription(c.deviceId, { endpoint, p256dh, auth })
+    if (known?.endpoint !== endpoint || known.p256dh !== p256dh || known.auth !== auth || known.calls !== calls) await this.hub.store.setPushSubscription(c.deviceId, { endpoint, p256dh, auth, calls })
   }
 
   // Of each of Apple's services that a device of the hub's owner is reached through: how its key is.
@@ -707,9 +709,22 @@ export class Notifications {
     const target = (await this.hub.store.pushSubscriptions()).find((t) => t.deviceId === deviceId && this.apple.serviceOf(t.endpoint))
     if (!target) return 'gone'
     const number = (await this.hub.iconNumbers.beside(target.userId ?? this.owner)).get(deviceId)
-    const result = await this.apple.send(target, { ...this.asGiven(target, payload), ...this.hub.iconNumbers.words(number) }, lifeMs)
-    if (result === 'sent') this.hub.iconNumbers.took(deviceId, payload.channel_id, number)
+    const result = await this.byApple(target, this.asGiven(target, payload), lifeMs, number)
     this.proves(deviceId, result === 'sent' ? 'sent_at' : 'failed_at')
+    return result
+  }
+
+  // A call rings where the app can do that while it is closed. Where that address is no good any more it comes as an alert, as it
+  // does to any other app.
+  private async byApple(target: PushSubscription, payload: PushPayload, lifeMs: number, number?: IconNumber): Promise<AppleResult> {
+    const { calls } = target
+    if (payload.kind === 'call' && calls) {
+      const rang = await this.apple.ring({ ...target, calls }, payload, lifeMs)
+      if (rang === 'sent' || rang === 'later') return rang
+      if (rang === 'gone') await this.hub.store.dropGoneRing(target)
+    }
+    const result = await this.apple.send(target, { ...payload, ...this.hub.iconNumbers.words(number) }, lifeMs)
+    if (result === 'sent') this.hub.iconNumbers.took(target.deviceId, payload.channel_id, number)
     if (result === 'gone') await this.hub.store.dropGoneSubscription(target)
     return result
   }
@@ -728,12 +743,7 @@ export class Notifications {
 
   private async pushTo(target: PushSubscription, payload: PushPayload, number?: IconNumber) {
     payload = this.asGiven(target, payload)
-    if (this.apple.serviceOf(target.endpoint)) {
-      const result = await this.apple.send(target, { ...payload, ...this.hub.iconNumbers.words(number) }, ALERT_LIFE_MS[payload.kind])
-      if (result === 'sent') this.hub.iconNumbers.took(target.deviceId, payload.channel_id, number)
-      if (result === 'gone') await this.hub.store.dropGoneSubscription(target)
-      return result
-    }
+    if (this.apple.serviceOf(target.endpoint)) return this.byApple(target, payload, ALERT_LIFE_MS[payload.kind], number)
     if (!this.allowEndpoint(target.endpoint)) return 'failed' as const
     const result = await sendPush(target, payload, { keys: this.keys, subject: this.options.subject ?? DEFAULT_SUBJECT, topic: payload.tag, ttl: ALERT_LIFE_MS[payload.kind] / 1000 })
     // The browser dropped the subscription (uninstalled, permission revoked).

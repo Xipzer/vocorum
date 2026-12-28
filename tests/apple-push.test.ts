@@ -216,6 +216,55 @@ test('an address Apple no longer knows is dropped; the other device still gets i
   await t.hub.store.revokeDevice(tablet)
 })
 
+test('a call rings an app that is closed the way Apple has for calls, with not a word of it to be read on the way; without that way it comes as an alert', async () => {
+  const me = t.config.ownerUserId, dm = (await t.hub.dms.between(me, writer)).id, calls = async () => (await t.hub.store.pushSubscriptions()).find((s) => s.deviceId === phone)?.calls
+  const rung = async () => {
+    taken.length = 0
+    const guest = t.hub.voice.guest(writer, dm, { mute: false, deaf: false, ring: true }, () => {})
+    await waitFor(() => t.hub.dmCalls.rings(dm, me))
+    await settle()
+    const until = t.hub.dmCalls.until(dm), first = [...taken]
+    guest.leave()
+    await waitFor(() => !t.hub.dmCalls.rings(dm, me))
+    await settle()
+    return { first, until, later: taken.slice(first.length) }
+  }
+  await asked()
+  // An app that knows of no such address.
+  expect((await rung()).first.map((x) => [x.path, x.headers['apns-push-type']])).toEqual([[`/3/device/${token()}`, 'alert']])
+
+  const app = await connect({ front: true })
+  app.say('alerts.address', { ...address(), calls: token(5) })
+  await waitFor(async () => (await calls()) === `${hosts.sandbox}/3/device/${token(5)}`)
+  await app.end()
+  const { first, until, later } = await rung()
+  expect(first).toHaveLength(1)
+  const [one] = first
+  expect(one!.path).toBe(`/3/device/${token(5)}`)
+  expect(one!.headers).toMatchObject({ 'apns-topic': 'dev.xipz.vocorum.voip', 'apns-push-type': 'voip', 'apns-priority': '10' })
+  expect(Number(one!.headers['apns-expiration']) - Date.now() / 1000).toBeLessThan(46)
+  expect(one!.body.aps).toEqual({})
+  for (const word of ['writer', 'calling', dm, me, phone]) expect(one!.text + JSON.stringify(one!.headers)).not.toContain(word)
+  expect(unlock(one!.body.w)).toMatchObject({ kind: 'call', channel_id: dm, message_id: expect.any(String), ring: { name: 'writer', until } })
+  // Nothing but what rings may go that way: that it was missed is an alert, and so is a message.
+  await say(`${you()} and a message`)
+  expect([...later, taken.at(-1)!].map((x) => [x.path, x.headers['apns-push-type']])).toEqual([[`/3/device/${token()}`, 'alert'], [`/3/device/${token()}`, 'alert']])
+
+  // Apple is busy: asked again, and it still rings there.
+  answers = [{ status: 503, reason: 'ServiceUnavailable' }]
+  taken.length = 0
+  const guest = t.hub.voice.guest(writer, dm, { mute: false, deaf: false, ring: true }, () => {})
+  await waitFor(() => taken.length === 1, { timeout: 9000 })
+  expect(taken[0]!.path).toBe(`/3/device/${token(5)}`)
+  guest.leave()
+  await settle()
+
+  // Apple knows that address no longer: he hears of this very call by an alert, and his alerts stay.
+  answers = [{ status: 410, reason: 'Unregistered' }]
+  expect((await rung()).first.map((x) => x.path)).toEqual([`/3/device/${token()}`])
+  expect(await calls()).toBeNull()
+}, 60_000)
+
 test('nothing goes to Apple when the settings, Do Not Disturb, @silent or access say no', async () => {
   await asked()
   await t.hub.store.setNotificationSetting(t.config.ownerUserId, chat, { level: 'nothing', muted_until: null })
