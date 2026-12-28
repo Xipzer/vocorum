@@ -117,6 +117,7 @@ const slow = process.argv.includes('--away') || process.argv.includes('--left') 
 const makers = process.argv.includes('--sign-in') ? await import('./homes-sign-in.ts') : null
 const browser = makers && linux ? makers.browserIn(fs.mkdtempSync(path.join(os.tmpdir(), 'browser-'))) : null
 const maker = makers && ios ? await makers.makerAt(A.files) : null
+const pad = !!ios && !!process.env['VOCORUM_E2E_DEVICE']?.startsWith('iPad')
 // The folder of the last start.
 let door = ''
 async function open(again = false, pressed?: string) {
@@ -168,7 +169,8 @@ try {
     },
     curl: ios || mac ? ['ssh', '-o', 'BatchMode=yes', process.env['VOCORUM_E2E_MAC'] ?? 'mac', 'curl'] : win ? ['/mnt/c/Windows/System32/curl.exe'] : ['curl'],
     trust: () => run.sh(`umask 077; printf '%s' '${fs.readFileSync(A.files.caCert, 'utf8')}' > ca.pem; xcrun simctl keychain "$udid" add-root-cert ca.pem`),
-    picture: (name) => run.sh(`mkdir -p "$HOME/vocorum-staging.noindex/probes/sign-in-shots"; xcrun simctl io "$udid" screenshot --type=png "$HOME/vocorum-staging.noindex/probes/sign-in-shots/${name}.png" >/dev/null 2>&1`),
+    hands: pad ? await ios!.handsIos() : null,
+    picture: (name) => run.sh(`mkdir -p "$HOME/vocorum-staging.noindex/probes/sign-in-shots"; xcrun simctl io "$udid" screenshot --type=png "$HOME/vocorum-staging.noindex/probes/sign-in-shots/${pad ? 'ipad' : 'iphone'}-${name}.png" >/dev/null 2>&1`),
     written: () => run.sh(`ls; cat ../driver.log ../app.log 2>/dev/null || true; ${ios ? `${ios.IOS_SAID('--last 20m')} || true; ` : ''}grep -rahoE '${makers.SECRET}' ${ios ? 'config/ "$data/Library/Caches" "$data/tmp"' : '.'} 2>/dev/null || true`) })
   else if (process.argv.includes('--left')) await (await import('./homes-left.ts')).left(kit, (script) => run.sh(script))
   else if (slow) await (await import('./homes-away.ts')).away(kit, (script) => run.sh(script))

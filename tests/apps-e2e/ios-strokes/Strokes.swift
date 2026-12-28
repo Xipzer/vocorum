@@ -11,6 +11,16 @@ final class Strokes: XCTestCase {
   }
   func testHold() { hold(env["HOLD"]) }
 
+  // Safari's page over the app, closed as he does it (homes-sign-in.ts).
+  func testDone() {
+    XCTAssertTrue(app.wait(for: .runningForeground, timeout: 20))
+    for name in ["Done", "Close"] where app.buttons[name].firstMatch.waitForExistence(timeout: 5) {
+      app.buttons[name].firstMatch.tap()
+      print("\nPRESSED \(name)")
+      return Thread.sleep(forTimeInterval: 2)
+    }
+  }
+
   // A finger that draws the list slowly for some seconds, and one that throws it.
   func testFinger() {
     XCTAssertTrue(app.wait(for: .runningForeground, timeout: 20))

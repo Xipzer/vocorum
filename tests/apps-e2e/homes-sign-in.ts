@@ -45,8 +45,8 @@ const used = new Set<number>()
 const newPort = () => { for (;;) { const port = 20_000 + Math.floor(Math.random() * 12_000); if (!used.has(port)) { used.add(port); return port } } }
 const page = (port: number, { state = STATE, says }: { state?: string; says?: string } = {}) => `https://maker.example/authorize?${new URLSearchParams({ response_type: 'code', redirect_uri: `http://127.0.0.1:${port}/auth/callback`, state, ...(says ? { says } : {}) })}`
 
-type More = { maker: Maker | null; opened: () => string[]; curl: string[]; trust: () => unknown; picture: (name: string) => unknown; logOut: (page: Page) => Promise<unknown>; written: () => string }
-export async function signIn({ A, B, on, until, state, list, seen, sleep, check, open, stop, signedIn, maker, opened, curl, trust, picture, logOut, written }: Kit & More) {
+type More = { maker: Maker | null; opened: () => string[]; curl: string[]; trust: () => unknown; hands: ((test: string, env?: string) => Promise<string>) | null; picture: (name: string) => unknown; logOut: (page: Page) => Promise<unknown>; written: () => string }
+export async function signIn({ A, B, on, until, state, list, seen, sleep, check, open, stop, signedIn, maker, opened, curl, trust, hands, picture, logOut, written }: Kit & More) {
   type Said = { v?: Record<string, unknown>; e?: string }
   const invoke = (at: Page, cmd: string, args: object = {}) => on<Said>(at, `window.__TAURI_INTERNALS__.invoke(${JSON.stringify(cmd)}, ${JSON.stringify(args)}).then((v) => ({ v }), (e) => ({ e: String(e) }))`)
   // Its answer comes when the maker's does, so the page keeps it until it is asked for.
@@ -105,6 +105,36 @@ export async function signIn({ A, B, on, until, state, list, seen, sleep, check,
       await sleep(2000)
       picture('5-stopped')
     })
+  }
+
+  // An iPad (VOCORUM_E2E_DEVICE): what only it does, and what needs a finger. The rest is the iPhone's.
+  if (hands) {
+    await check("the iPad turned while Safari's page stands: ours beneath turns too, and the answer is heard", async () => {
+      const port = newPort(), upright = (await state('own'))!.size
+      assert.ok(upright[0] < upright[1])
+      await opens('own', port)
+      await hands('testHold', 'TEST_RUNNER_HOLD=left')
+      picture('6-turned')
+      await until('our page turned', async () => { const { size } = (await state('own'))!; return size[0] > size[1] })
+      const tab = answer(port, `code=CODE-ONE&state=${STATE}`)
+      assert.deepEqual(await said('own'), { v: { address: `http://127.0.0.1:${port}/auth/callback?code=CODE-ONE&state=${STATE}` } })
+      assert.ok((await tab).body.includes('Approved for garden-pc.'))
+      await sleep(3000)
+      picture('7-turned-closed')
+      await hands('testHold', 'TEST_RUNNER_HOLD=upright')
+      await until('our page upright again', async () => String((await state('own'))!.size) === String(upright))
+      picture('8-upright')
+    })
+    await check("he closes Safari's page with a finger", async () => {
+      const port = newPort()
+      await opens('own', port)
+      const pressed = await hands('testDone')
+      picture('9-finger')
+      if (!pressed) { await invoke('own', 'sign_in_stop'); return 'left out, no button to close it was found' }
+      assert.deepEqual(await said('own'), { v: { closed: true } })
+      assert.equal(await heard(port), false)
+    })
+    return
   }
 
   await check('two computers in one tab: each answer comes to the page whole', async () => {
