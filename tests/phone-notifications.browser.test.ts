@@ -53,7 +53,7 @@ for (const width of [390, 430])
         const quote = el.querySelector<HTMLElement>('.notif-quote')!, q = quote.getBoundingClientRect()
         return {
           avatar: [Math.round(avatar.left - box.left), Math.round(avatar.width), Math.round(avatar.height), getComputedStyle(el.querySelector('.notif-avatar .avatar')!).borderRadius !== '0px'],
-          verb: el.querySelector('.notif-line b')?.textContent,
+          verb: el.querySelector('.notif-line b')?.textContent, tone: el.getAttribute('data-tone'),
           sentence: /mentioned you in .+ - #website:$/.test(el.querySelector('.notif-line')!.textContent!.trim()),
           ago: /^(now|\d+[mhd])$/.test(el.querySelector('.notif-ago')!.textContent!),
           agoRight: Math.round(box.right - el.querySelector('.notif-ago')!.getBoundingClientRect().right),
@@ -63,7 +63,7 @@ for (const width of [390, 430])
           rendered: quote.querySelector('strong') !== null && !quote.textContent!.includes('**'),
         }
       })
-      expect(g).toEqual({ avatar: [24, 48, 48, true], verb: 'mentioned you in', sentence: true, ago: true, agoRight: 17, buttons: 0, lines: 10, clamped: true, rendered: true })
+      expect(g).toEqual({ avatar: [24, 48, 48, true], verb: 'mentioned you in', tone: null, sentence: true, ago: true, agoRight: 17, buttons: 0, lines: 10, clamped: true, rendered: true })
       // A hold: its sheet, Remove Notification first when the hub can remove it.
       const face = row.locator('.notif-open')
       const b = (await face.boundingBox())!
@@ -139,6 +139,7 @@ test.skipIf(!behaviour)('a phone: a question that names him is one row, whole, a
     const verbs = () => rows.locator('.notif-line b').allInnerTexts()
     await rows.first().waitFor()
     await expect.poll(verbs).toEqual(['is waiting for you in'])
+    expect(await rows.getAttribute('data-tone')).toBe('waits')
     expect(await rows.locator('.notif-quote').innerText()).toContain('row 8 has old wood')
     if (process.env['SHOTS_TO']) await p.screenshot({ path: `${process.env['SHOTS_TO']}/one-row-${engine}.png` })
     await (await hold(p, rows)).filter({ hasText: 'Remove Notification' }).tap()

@@ -1805,7 +1805,7 @@ export function InboxPanel({ onClose, onJump, onOpen, onForm, guildId, start, op
       // new row, so a sheet held open on the old one goes with it and cannot remove the new one.
       return { at: Date.parse(s.since) || 0, id: s.ask?.messageId ?? `session:${s.id}`, node: <NotificationItem key={`s:${alerts.viewer}:${identity}`} id={s.ask?.messageId ?? `session:${s.id}`} opens={m?.channel.id ?? s.id} who={who}
         avatar={machineFace(s.machine, who, s.id)}
-        did={s.state === 'failed' ? 'failed in' : 'is waiting for you in'} where={plain(s.title)} at={s.since} wordless={!(m?.message.content || askWords(s.ask) || s.error)} onOpen={() => m ? jumpFromCard(m.channel.id, m.message.id) : onOpen(s.id)}
+        did={s.state === 'failed' ? 'failed in' : 'is waiting for you in'} tone={s.state === 'failed' ? 'failed' : 'waits'} where={plain(s.title)} at={s.since} wordless={!(m?.message.content || askWords(s.ask) || s.error)} onOpen={() => m ? jumpFromCard(m.channel.id, m.message.id) : onOpen(s.id)}
         says={() => (m && wordsOf(m.message)) || wordsIn(askWords(s.ask) || failureLine(s, s.error))}
         actions={[...remove(identity, s.ask?.messageId ?? `session:${s.id}`, m), ...(m ? [readOrNot(m, unread(m))] : [{ id: 'open', label: 'Open', icon: 'chat', run: () => onOpen(s.id) } satisfies RowAction])]}>
         {m && <Previewed id={m.message.id} />}
@@ -1815,7 +1815,7 @@ export function InboxPanel({ onClose, onJump, onOpen, onForm, guildId, start, op
     case 'form': {
       const { form } = need, id = `form:${form.thread_id}:${form.id}`, who = machineName(form.machine), open = () => onForm(form)
       return { at: Date.parse(form.at) || 0, id, node: <NotificationItem key={`f:${alerts.viewer}:${identity}`} id={id} who={who} avatar={machineFace(form.machine, who, form.thread_id)}
-        did={formDid(form)} where={plain(formThread(store.data, form))} at={form.at} onOpen={open} says={() => justText(form.title)} actions={[...remove(identity, id), { id: 'open', label: 'Open', icon: 'chat', run: open }]}>
+        did={formDid(form)} tone="waits" where={plain(formThread(store.data, form))} at={form.at} onOpen={open} says={() => justText(form.title)} actions={[...remove(identity, id), { id: 'open', label: 'Open', icon: 'chat', run: open }]}>
         {form.title}
       </NotificationItem> }
     }
@@ -1826,7 +1826,7 @@ export function InboxPanel({ onClose, onJump, onOpen, onForm, guildId, start, op
     ...(visible ?? []).filter(m => !askedIds.has(m.message.id)).map((m) => ({ at: Date.parse(m.message.timestamp) || 0, id: m.message.id, node: <MentionNotification key={m.message.id} m={m} ctx={ctx} unread={unread(m)} onOpen={openMention} onRemove={canDismiss ? removeMention : undefined} /> })),
   ].sort((a, b) => b.at - a.at).concat(alerts.sections.flatMap(section => section.rows.map(a => ({ at: 0, id: a.identity, node: (
     <NotificationItem key={`x:${alerts.viewer}:${a.identity}`} id={a.identity} who={a.says?.who ?? section.title ?? section.id} avatar={<span className="notif-glyph"><Icon name={a.says ? 'key' : 'apps'} size={24} /></span>}
-      did={a.says?.did ?? (a.failed ? 'flagged a failed run in' : 'flagged a question in')} where={a.says?.where ?? a.title} onOpen={() => onOpen(`x:${section.id}`)}
+      did={a.says?.did ?? (a.failed ? 'flagged a failed run in' : 'flagged a question in')} tone={a.failed ? 'failed' : 'waits'} where={a.says?.where ?? a.title} onOpen={() => onOpen(`x:${section.id}`)}
       says={() => (a.text ? justText(a.text) : null)}
       actions={[...remove(a.identity, a.identity), { id: 'open', label: 'Open', icon: 'chat', run: () => onOpen(`x:${section.id}`) }]}>
       {a.text}

@@ -167,7 +167,7 @@ const DoneRow = memo(function DoneRow({ t, unread, go }: { t: TodayThread; unrea
   </>
 })
 
-const Head = ({ children, count }: { children: string; count?: number }) => <h3 className="db-list-head">{children}{count !== undefined && <> <span className="num">{count}</span></>}</h3>
+const Head = ({ children, count, waits }: { children: string; count?: number; /** What is under it waits for an answer. */ waits?: boolean }) => <h3 className="db-list-head" data-waits={waits || undefined}>{children}{count !== undefined && <> <span className="num">{count}</span></>}</h3>
 const SHOWN = 12
 
 export function TodayBody({ onOpen, onForm, onJump }: { onOpen: (id: string) => void; onForm: (form: OpenForm) => void; onJump: Jump }) {
@@ -204,7 +204,7 @@ export function TodayBody({ onOpen, onForm, onJump }: { onOpen: (id: string) => 
       {noFleet && <NotLoaded line={!nothing || noDay || loading} reads={readFleetAgain} meanwhile={nothing && !loading && !noDay ? <div className="db-card"><Outlines of="done" label="Loading agents" rows={5} /></div> : null}>Couldn&apos;t load the agents.</NotLoaded>}
       {nothing && !loading && !noDay && <Empty done icon="check" title="Nothing yet today" />}
       <div className={how === 'now' && !away ? undefined : 'earlier'} inert={how !== 'now'}>
-        {waits.length > 0 && <section aria-label={STATE_WORDS.waiting}><Head count={waits.length}>{STATE_WORDS.waiting}</Head><div className="db-card">
+        {waits.length > 0 && <section aria-label={STATE_WORDS.waiting}><Head count={waits.length} waits>{STATE_WORDS.waiting}</Head><div className="db-card">
           {waits.map((w) => { const s = w.session, form = w.forms[0], ask = (s?.ask?.text || s?.ask?.before || '').replace(/^Question: */, ''); return <WaitRow key={w.id} id={w.id} at={s?.since ?? w.at} title={names(s?.title ?? sessions[w.id]?.title ?? store.channel(w.id)?.name ?? form?.title ?? '')} text={names(ask || (form ? sideBySide([form.title, formAsks(form)]) : 'Asks you something'))} form={s ? undefined : form} go={go} /> })}
         </div></section>}
         {broken.length > 0 && <section aria-label="Failed"><Head count={broken.length}>Failed</Head><div className="db-card">{broken.map((s) => <FailedRow key={s.id} s={s} go={go} />)}</div></section>}

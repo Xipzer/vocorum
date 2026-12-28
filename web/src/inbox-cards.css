@@ -145,5 +145,7 @@ html[data-desktop] .side-panel.inbox-panel.popout {
   padding-top: var(--marks);
 }
 .notif-quote :is(p, ul, ol, pre, blockquote, h1, h2, h3) { margin: 0; }
-/* The markdown quote's bar (41-tables-block-rhythm.css), 3 wide as Discord's list draws it. */
-.notif-quote::before { content: ''; position: absolute; left: 0; top: var(--marks); bottom: 0; width: 3px; border-radius: 3px; background: var(--quote-bar); }
+/* A quote's bar, 3 wide as Discord's list draws it, in the colour of what it is: a mention, what waits, what failed. */
+.notif-quote::before { content: ''; position: absolute; left: 0; top: var(--marks); bottom: 0; width: 3px; border-radius: 3px; background: var(--accent-mark); }
+.notif[data-tone='waits'] .notif-quote::before { background: var(--waiting); }
+.notif[data-tone='failed'] .notif-quote::before { background: var(--danger); }

@@ -31,6 +31,8 @@ export type NotificationProps = {
   children: ReactNode
   /** Nothing was said that can be shown: the sentence stands alone, with no colon and no quote. */
   wordless?: boolean
+  /** It waits for an answer, or it failed; without one it is a mention. */
+  tone?: 'waits' | 'failed'
   onOpen: () => void
   /** The chat a press opens, asked for as the finger goes down (App.tsx). */
   opens?: string
@@ -39,7 +41,7 @@ export type NotificationProps = {
   says: Says
 }
 
-export function NotificationItem({ id, avatar, who, did, where, at, children, wordless, onOpen, opens, actions, says }: NotificationProps) {
+export function NotificationItem({ id, avatar, who, did, where, at, children, wordless, tone, onOpen, opens, actions, says }: NotificationProps) {
   const face = useRef<HTMLDivElement>(null)
   const age = useMessageAge(at, shortAgo)
   useLayoutEffect(() => {
@@ -49,7 +51,7 @@ export function NotificationItem({ id, avatar, who, did, where, at, children, wo
   // list once the row is removed, never what had focus before: the bell behind the page.
   const sentence = `${who} ${did}${where ? ` ${where}` : ''}`
   return (
-    <TextRow says={says} className="notif" data-mention={id}>
+    <TextRow says={says} className="notif" data-mention={id} data-tone={tone}>
       <HoldRow label={sentence} title={sentence} headless actions={actions}>
         <div ref={face} className="notif-open" data-opens={opens} role="button" tabIndex={0} aria-label={`${sentence}${age ? `, ${age}` : ''}`}
           onClick={(e) => { if (!(e.target as HTMLElement).closest('a, button, [role=button]:not(.notif-open)')) onOpen() }}
