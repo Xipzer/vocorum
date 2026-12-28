@@ -257,6 +257,42 @@ test('a server of his own without an agent: its first channel brings the compute
   expect(kimaki.rows.get(made.id)).toMatchObject({ guild_id: garden })
   expect(await at()).toEqual([guild, garden])
   await waitFor(async () => !(await offered())?.includes(garden))
+
+  // Two servers at once: it is in both after.
+  const orchard = (await t.hub.store.addGuild('Orchard')).id, meadow = (await t.hub.store.addGuild('Meadow')).id
+  await t.hub.reload()
+  const store = t.hub.store, write = store.setBotGuilds
+  store.setBotGuilds = async (...to) => { await new Promise((done) => setTimeout(done, 200)); return write.apply(store, to) }
+  const both = await Promise.all([there('apples', orchard), there('hay', meadow)]).finally(() => { store.setBotGuilds = write })
+  expect.soft([both.map((r) => r.status), (await at()).sort()]).toEqual([[200, 200], [guild, garden, orchard, meadow].sort()])
+
+  // Two computers at once: the second finds the first there.
+  const pier = (await t.hub.store.addGuild('Pier')).id
+  await t.hub.reload()
+  const attic = await folderKimaki(t.hub, 'attic')
+  store.setBotGuilds = async (...to) => { await new Promise((done) => setTimeout(done, 200)); return write.apply(store, to) }
+  const boats = { new: 'boats' }, none = { people: [], readers: [], channels: [], holds: [], copied: [] }
+  const rivals = await Promise.all([MACHINE, 'attic'].map((machine) => owner.fetch(`/client/guilds/${pier}/channels`, { method: 'POST', json: { name: `boats-${machine}`, agent: { machine, folder: boats, seen: none } } }))).finally(() => { store.setBotGuilds = write })
+  attic.stop()
+  expect.soft([rivals.map((r) => r.status).sort(), Number((await at()).includes(pier)) + Number((await t.hub.guildsOf('attic')).includes(pier))]).toEqual([[200, 409], 1])
+
+  // The channel is there and only the answer went wrong: asked again it is given out, and its agent has to be in the server.
+  const hedge = (await t.hub.store.addGuild('Hedge')).id
+  await t.hub.reload()
+  twin.simulateChannelCreate = async (c) => { await real.call(twin, c); throw new Error('disk full') }
+  const half = await there('roses', hedge).finally(() => { twin.simulateChannelCreate = real })
+  expect.soft([half.status, (await at()).includes(hedge), [...kimaki.rows.values()].some((r) => r.guild_id === hedge)]).toEqual([500, true, true])
+
+  // The hub takes it in, and fails before the folder.
+  const shed = (await t.hub.store.addGuild('Shed')).id
+  await t.hub.reload()
+  const reload = t.hub.reload
+  t.hub.reload = async () => { t.hub.reload = reload; throw new Error('disk full') }
+  expect((await there('tools', shed)).status).toBe(500)
+  expect.soft(await at()).not.toContain(shed)
+  // Named otherwise than it is written down: one computer, one list.
+  const loud = await owner.fetch(`/client/guilds/${shed}/channels`, { method: 'POST', json: { name: 'loud', agent: { ...agent({ new: 'loud' }), machine: MACHINE.toUpperCase(), seen: { people: [], readers: [], channels: [], holds: [], copied: [] } } } })
+  expect.soft([loud.status, (await at()).includes(shed), [...(await t.hub.store.botGuilds()).keys()].filter((m) => m.toLowerCase() === MACHINE)]).toEqual([200, true, [MACHINE]])
   const { device } = await memberDevice(t.hub, 'guest')
   expect(JSON.stringify(await device.json('/client/overview'))).not.toContain('agent_joins')
   await t.hub.store.setBotGuilds(MACHINE, [guild])

@@ -77,8 +77,8 @@ const said = (e: unknown) => {
 export class ChannelAgents {
   // The computers whose Kimaki said it can, by their bot: one that is away is shown as away, not as one without an agent.
   private able = new Set<string>()
-  // The servers a computer comes into just now, with its first channel there.
-  private coming = new Map<string, Promise<void>>()
+  // The server a computer comes into just now, with its first channel there. One at a time: its list of servers is written whole.
+  private coming: { guildId: string; done: Promise<void> } | null = null
 
   constructor(private readonly hub: Hub) {}
 
@@ -120,24 +120,33 @@ export class ChannelAgents {
 
   // Its first channel there is made with it in the server, or it is out again. Another channel of that server waits for this:
   // it would lose its agent with the first.
-  private async withIt<T>(machine: string, guildId: string, make: () => Promise<T>): Promise<T> {
-    let now: string[]
-    do {
-      await this.coming.get(guildId)
-      now = await this.hub.guildsOf(machine)
-    } while (this.coming.has(guildId))
-    if (now.includes(guildId)) return make()
-    const put = async (ids: string[]) => { await this.hub.store.setBotGuilds(machine, ids); await this.hub.reload() }
+  private async withIt<T>(machine: string, guildId: string, id: string, make: () => Promise<T>): Promise<T> {
+    for (;;) {
+      const inIt = await this.hub.machineInGuild(machine, guildId)
+      if (inIt && this.coming?.guildId !== guildId) return make()
+      if (!this.coming) break
+      await this.coming.done
+    }
+    // By the name its bot has: under another spelling it would be a second list.
+    const name = [...this.hub.botTokens.values()].find((one) => one.toLowerCase() === machine.toLowerCase()) ?? machine
+    const put = async (list: (now: string[]) => string[]) => { await this.hub.store.setBotGuilds(name, list(await this.hub.guildsOf(name))); await this.hub.reload() }
     const turn = Promise.withResolvers<void>()
-    this.coming.set(guildId, turn.promise)
+    this.coming = { guildId, done: turn.promise }
     try {
-      await put([...now, guildId])
-      return await make().catch(async (e) => {
-        await put((await this.hub.guildsOf(machine)).filter((id) => id !== guildId)).catch((error) => console.error(`[agents] ${machine} stays in a server without a channel of its own there:`, error))
+      // Another computer may have come into it meanwhile.
+      if (!(await this.joinable(machine)).includes(guildId)) throw new AgentRefused(409, `${machine} does not work in this server`, 'not-here')
+      try {
+        await put((now) => [...now, guildId])
+        return await make()
+      } catch (e) {
+        // A channel that is there though its answer went wrong is given out when it is asked for again: it keeps its agent.
+        if (!(await this.hub.twin.prisma.channel.findUnique({ where: { id }, select: { id: true } }))) {
+          await put((now) => now.filter((one) => one !== guildId)).catch((error) => console.error(`[agents] ${machine} stays in a server without a channel of its own there:`, error))
+        }
         throw e
-      })
+      }
     } finally {
-      this.coming.delete(guildId)
+      this.coming = null
       turn.resolve()
     }
   }
@@ -239,7 +248,7 @@ export class ChannelAgents {
     const mine = seen.channels.some((c) => c.channel_id === id)
     if (!mine) refuse(seen, folder)
     await this.sameAsSeen(ask, seen, place, id)
-    return this.withIt(machine, place.guildId, () => this.opened(ask, id, attempt, place, seen, make))
+    return this.withIt(machine, place.guildId, id, () => this.opened(ask, id, attempt, place, seen, make))
   }
 
   private async opened<T extends { id: string }>(ask: AgentAsk, id: string, attempt: string | null, place: Place, seen: Checked, make: () => Promise<T>): Promise<T> {
