@@ -310,7 +310,11 @@ impl SignIn {
   /// channel and sends the call once more another way (its ipc-protocol.js), which is not `first_way`. That one begins nothing:
   /// it gets the first one's answer. Is its page gone, then so is what it waited for.
   /// `what` he may well ask for again himself ("Open again"): that call comes the first way, or nothing broke before it.
-  async fn once(&self, page: &str, what: String, first_way: bool, does: impl Future<Output = Answer>) -> Answer {
+  async fn once<T, F: Future<Output = Answer>>(&self, page: &str, what: String, first_way: bool, may: impl Fn() -> Result<T, &'static str>, begins: impl FnOnce(T) -> F) -> Answer {
+    // Before it is noted: one that may not would take the place of the call his own hub's page waits for.
+    if first_way {
+      may()?;
+    }
     let again = |call: &mut Call| call.page == page && call.what == what;
     let sent = if first_way { None } else { self.last().take_if(again) };
     if let Some(mut call) = sent {
@@ -320,7 +324,7 @@ impl SignIn {
     if first_way {
       *self.last() = Some(Call { page: page.into(), what: what.clone(), answer: answer.clone() });
     }
-    let came = does.await;
+    let came = async { begins(may()?).await }.await;
     // The maker's answer, or the end of the time, may have come while the call was broken. The rest the page has heard, and he
     // may ask for it again.
     if !matches!(came, Ok(Came::Address(_) | Came::Refused(_) | Came::Ended(_))) {
@@ -523,8 +527,7 @@ fn from_page(home: &Home, url: &str) -> Result<Asked, &'static str> {
 async fn asks<F: Future<Output = Answer>>(home: &Home, request: &tauri::ipc::Request<'_>, what: &str, url: &str, begins: impl FnOnce(Asked) -> F) -> Result<Value, String> {
   // Tauri's own header, which only its first way has.
   let first_way = request.headers().contains_key("Tauri-Callback");
-  let does = async { begins(from_page(home, url)?).await };
-  Ok(SIGN_IN.once(&home.label, format!("{what} {url}"), first_way, does).await?.said())
+  Ok(SIGN_IN.once(&home.label, format!("{what} {url}"), first_way, || from_page(home, url), begins).await?.said())
 }
 
 #[tauri::command]
@@ -690,7 +693,7 @@ mod tests {
     // Each way in goes by the one that asks that before anything begins.
     let (code, _) = include_str!("sign_in.rs").split_once("\nmod tests {").unwrap();
     let body = |name: &str| code.split_once(&format!("async fn {name}")).unwrap().1.split_once("{\n").unwrap().1.split_once("\n}\n").unwrap().0;
-    assert!(body("asks<").contains("  let does = async { begins(from_page(home, url)?).await };\n"));
+    assert!(body("asks<").contains(", || from_page(home, url), begins)"));
     for (name, begins) in [("sign_in_page(", "SIGN_IN.begin("), ("sign_in_next(", "SIGN_IN.next(")] {
       let (before, _) = body(name).split_once(begins).unwrap();
       assert!(before.lines().last().unwrap().starts_with("  asks(&home, &request, ") && before.ends_with("|asked| "), "{name}");
@@ -916,7 +919,7 @@ mod tests {
   /// A call that is made, how often one began, and what ends it.
   fn made(sign: &'static SignIn, page: &'static str, what: &str, first_way: bool, began: &Arc<AtomicUsize>) -> (Task, oneshot::Sender<Answer>) {
     let ((tell, told), began, what) = (oneshot::channel(), began.clone(), what.to_string());
-    let task = tokio::spawn(sign.once(page, what, first_way, async move {
+    let task = tokio::spawn(sign.once(page, what, first_way, || Ok(()), move |()| async move {
       began.fetch_add(1, Ordering::SeqCst);
       told.await.unwrap()
     }));
@@ -956,6 +959,23 @@ mod tests {
       sleep(Duration::from_millis(50)).await;
       assert_eq!(began.load(Ordering::SeqCst), 2, "late: {late}");
     }
+  }
+
+  #[tokio::test]
+  async fn a_page_that_may_not_ask_takes_no_answer_from_the_one_that_waits() {
+    let (sign, began) = (quick(), Arc::new(AtomicUsize::new(0)));
+    let address = || Ok(Came::Address("http://127.0.0.1/".into()));
+    let (one, tell) = made(sign, "main", "page a", true, &began);
+    sleep(Duration::from_millis(50)).await;
+    for (page, why) in [("hub-1", "NOT_HERE"), ("main", "NOT_IN_FRONT")] {
+      let refused = sign.once(page, "page b".into(), true, || Err::<(), _>(why), |()| async { unreachable!() }).await;
+      assert_eq!(refused, Err(why));
+    }
+    let (again, _) = made(sign, "main", "page a", false, &began);
+    sleep(Duration::from_millis(50)).await;
+    assert_eq!((again.is_finished(), began.load(Ordering::SeqCst)), (false, 1));
+    tell.send(address()).unwrap();
+    assert_eq!((one.await.unwrap(), again.await.unwrap()), (address(), address()));
   }
 
   #[tokio::test]

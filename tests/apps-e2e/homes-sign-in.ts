@@ -331,7 +331,11 @@ export async function signIn({ A, B, on, until, state, list, seen, sleep, check,
     await opens('own', port)
     await invoke('own', 'hub_show', { id: (await list()).find((h) => !h.own)!.id })
     await until('the other one in front', async () => (await seen('further')) === 'visible')
-    await on('own', '(window.__break(), 1)')
+    // Nor does a call that is refused take its place, the other hub's or his own.
+    await refusedAt('further', 'NOT_HERE')
+    await on('own', '(window.__waits = window.__break, 1)')
+    await refusedAt('own', 'NOT_IN_FRONT')
+    await on('own', '(window.__waits(), 1)')
     await until('it broke', () => on('own', 'window.__broke'))
     await sleep(1000)
     assert.deepEqual([await on('own', 'window.__s'), await heard(port)], [null, true])
