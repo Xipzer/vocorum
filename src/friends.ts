@@ -71,7 +71,7 @@ export async function invitation(config: HubConfig, paths: HubPaths, input: { us
   const steps = onTailnet
     ? [
         `Share this computer with ${input.username} in Tailscale: https://login.tailscale.com/admin/machines, the menu of ${net.hostName ?? 'this machine'}, Share, then copy a share link (or invite their email). Send them that link with the message.`,
-        `Optional but recommended: let shared users reach only Vocorum on this computer. In your tailnet policy add a grant: {"src": ["autogroup:shared"], "dst": ["${l.address}"], "ip": ["${l.port}", "${l.httpPort ?? 47080}"]} and make sure no broader rule includes them.`,
+        `Optional but recommended: let shared users reach only Vocorum on this computer. In your tailnet policy add a grant: {"src": ["autogroup:shared"], "dst": ["${l.address}"], "ip": [${[l.port, l.httpPort].filter(Boolean).map((port) => `"${port}"`).join(', ')}]} and make sure no broader rule includes them.`,
         `Their Tailscale account is tied to them when they pair; nobody else can use their code afterwards.`,
         `Check what they will see: vocorum access ${input.username}`,
         `To remove them later: vocorum people remove ${input.username}, then revoke the share in Tailscale.`,

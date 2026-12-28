@@ -6,7 +6,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterAll, beforeAll, expect, test } from 'vitest'
-import { HUB_PORT, hubPaths, initHub } from '../src/config.ts'
+import { DEVICE_HTTP_PORT, DEVICE_PORT, HUB_PORT, hubPaths, initHub } from '../src/config.ts'
 import { setup, stillPaired } from '../src/setup.ts'
 
 const fake = fs.mkdtempSync(path.join(os.tmpdir(), 'vocorum-bin-'))
@@ -40,11 +40,20 @@ test('plain setup moves the device listener to the Tailscale address it now find
   expect(said).toMatch(/moves? .*100\.64\.0\.9/)
   expect(said).toMatch(/pairs? again/)
   expect(said).toMatch(/vocorum pair .*--here/)
+  expect(said, 'ports of its own are not ports another hub has').not.toMatch(/is taken/)
 })
 
-test('a new hub takes a port that no outgoing connection is given, so nothing holds it while it restarts', () => {
-  expect(HUB_PORT).toBeGreaterThan(1024)
-  expect(HUB_PORT).toBeLessThan(32768)
+test('a new hub takes the first ports of the list the app looks at', async () => {
+  const fresh = path.join(root, 'fresh')
+  const { listener } = await setup(hubPaths(fresh), { service: false, yes: false, dryRun: true, json: true, repo })
+  expect([listener?.address, listener?.port, listener?.httpPort]).toEqual(['100.64.0.9', 17443, 17080])
+})
+
+test('a new hub takes ports that no outgoing connection is given, so nothing holds them while it restarts', () => {
+  for (const port of [HUB_PORT, DEVICE_PORT, DEVICE_HTTP_PORT]) {
+    expect(port).toBeGreaterThan(1024)
+    expect(port).toBeLessThan(32768)
+  }
 })
 
 test('after new names, setup names the devices that stay signed in from before', () => {

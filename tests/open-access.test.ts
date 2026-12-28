@@ -5,7 +5,7 @@
 
 import http from 'node:http'
 import { afterAll, beforeAll, expect, test } from 'vitest'
-import { initHub } from '../src/config.ts'
+import { initHub, loadConfig } from '../src/config.ts'
 import { Hub } from '../src/hub.ts'
 import { LOGIN, pairedDevice, startTestHub } from './helpers.ts'
 
@@ -151,6 +151,25 @@ test('this computer is not closed before one of the owner\'s devices has finishe
     expect(await cli(['config', 'set', 'localAccess', 'off'])).toMatch(/refused: .*finished pairing/s)
     await pairedDevice(u.hub, 'laptop')
     expect(await cli(['config', 'set', 'localAccess', 'off'])).toMatch(/localAccess set/)
+  } finally {
+    await u.cleanup()
+  }
+})
+
+test('turning the private listener off says how to have it again as it was, ports and all', async () => {
+  const { execFile } = await import('node:child_process')
+  const { promisify } = await import('node:util')
+  const u = await startTestHub()
+  try {
+    const cli = (args: string[]) => promisify(execFile)(process.execPath, ['bin/vocorum.js', ...args], { env: { ...process.env, VOCORUM_DIR: u.paths.root } }).then((r) => r.stdout, (e: { stderr: string }) => `refused: ${e.stderr}`)
+    for (const httpPort of [47080, null]) {
+      const was = { address: '127.0.0.2', port: 47443, httpPort, names: ['hub.home.arpa', 'desk.home.arpa'], allowedCidrs: ['127.0.0.0/8', '10.0.0.0/8'] }
+      initHub(u.paths, { localAccess: 'open', privateListener: was })
+      const back = /as it was: vocorum (.+)/.exec(await cli(['private', 'off']))
+      expect(loadConfig(u.paths)!.privateListener).toBeNull()
+      expect(await cli(back![1]!.split(' '))).toMatch(/Restart the hub/)
+      expect(loadConfig(u.paths)!.privateListener).toEqual(was)
+    }
   } finally {
     await u.cleanup()
   }

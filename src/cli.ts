@@ -20,7 +20,7 @@
 //   apps publish <dir> | apps list | apps remove <version>   Vocorum app releases the hub serves to its devices
 //   apple-key add <AuthKey_….p8> --team <TEAM ID> [--key ID] [--service sandbox|production] | apple-key status | apple-key remove
 //                 the owner's key for alerts to a sleeping iPhone or iPad
-//   private setup --address IP [--name hub.home.arpa] [--port 47443] [--http-port 47080|off] [--allow CIDR,...]
+//   private setup --address IP [--name hub.home.arpa] [--port 17443] [--http-port 17080|off] [--allow CIDR,...]
 //                 HTTPS on one private address with the hub's own CA (restart the hub after)
 //   private status | private off | private retire-legacy   (stop serving the previous CA's certificate)
 //   setup | doctor | guide | pair <device> | config get|set | discord scan|import|status|purge|report
@@ -277,7 +277,7 @@ add copies the file you downloaded from Apple into the hub's folder, where only 
 the running hub uses it at once; delete the download after. The key id is read from the file's name.
 sandbox (the default) is for an app installed from this project, production for TestFlight or the
 App Store. The key is in no backup: add it again after a restore.`,
-  private: `vocorum private setup --address IP [--name hub.home.arpa] [--port 47443] [--http-port 47080|off] [--allow CIDR,...]
+  private: `vocorum private setup --address IP [--name hub.home.arpa] [--port 17443] [--http-port 17080|off] [--allow CIDR,...]
 vocorum private status
 vocorum private off
 vocorum private retire-legacy
@@ -683,7 +683,7 @@ async function main() {
     }
     case 'private setup': {
       const config = requireConfig()
-      if (!address) throw new Error('usage: private setup --address IP [--name hub.home.arpa] [--port 47443] [--http-port 47080|off] [--allow CIDR,...]')
+      if (!address) throw new Error('usage: private setup --address IP [--name hub.home.arpa] [--port 17443] [--http-port 17080|off] [--allow CIDR,...]')
       const { PrivateListener, assertSpecificAddress } = await import('./private-listener.ts')
       assertSpecificAddress(address)
       // Names and allow list carry over from a listener for devices only: the loopback one for the
@@ -730,9 +730,12 @@ async function main() {
     }
     case 'private off': {
       // Without the listener, only localhost reaches the hub: unless it is open there, nobody could get in.
-      if (requireConfig().localAccess !== 'open') throw new Error('Nothing changed: without the private listener no browser could reach this hub. Open it on this computer first: vocorum config set localAccess open')
+      const config = requireConfig(), was = deviceListener(config)
+      if (config.localAccess !== 'open') throw new Error('Nothing changed: without the private listener no browser could reach this hub. Open it on this computer first: vocorum config set localAccess open')
       initHub(paths, { privateListener: null })
       console.log('Private listener off. Restart the hub to apply. The CA stays in place for a later setup.')
+      // Its devices look for it where it was, and a new listener would take the ports of a new hub.
+      if (was) console.log(`To turn it on again as it was: vocorum private setup --address ${was.address} --name ${was.names.join(',')} --port ${was.port} --http-port ${was.httpPort ?? 'off'} --allow ${was.allowedCidrs.join(',')}`)
       return
     }
     case 'devices list': {

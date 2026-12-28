@@ -4,6 +4,7 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import usual from './hub-ports.json' with { type: 'json' }
 import type { AnswersFrom } from './pass-answers.ts'
 import type { ModelLent } from './pass-model.ts'
 import { quiet, rehearsal, unquiet } from './rehearsal.ts'
@@ -12,9 +13,9 @@ import { writeWhole } from './whole-file.ts'
 // Below 32768: from there up Linux gives ports to outgoing connections (Mac and Windows from 49152), and one of those
 // can take a hub's port while it restarts and keep it for hours. A hub that has ports keeps them.
 export const HUB_PORT = 17100
-// These stay: the app looks for a hub at them. They are tried again every few seconds while another program has one.
-export const DEVICE_PORT = 47443
-export const DEVICE_HTTP_PORT = 47080
+// The app looks for a hub at every pair of the list; a new hub takes the first. They are tried again every few seconds
+// while another program has one.
+export const { app: DEVICE_PORT, setup: DEVICE_HTTP_PORT } = usual[0]!
 // VOCORUM_PORT: what a new hub takes instead, for a machine whose own hub has that one (the tests).
 export const DEFAULT_PORT = Number(process.env['VOCORUM_PORT']) || HUB_PORT
 

@@ -382,10 +382,11 @@ export async function setup(paths: HubPaths, asked: SetupOptions): Promise<{ ste
   // Same address: keep its ports. A new address: the usual ports, unless something holds them there.
   let listenPort = existing?.privateListener?.port ?? DEVICE_PORT
   let httpPort = existing?.privateListener?.httpPort ?? DEVICE_HTTP_PORT
+  const wanted = [listenPort, httpPort]
   if (!kept && network.address && existing?.privateListener?.address !== network.address) {
     listenPort = await freePort(network.address, listenPort)
     httpPort = await freePort(network.address, httpPort, [listenPort])
-    if (listenPort !== DEVICE_PORT || httpPort !== DEVICE_HTTP_PORT) notes.push(`${DEVICE_PORT} or ${DEVICE_HTTP_PORT} is taken on ${network.address} (another hub?), so devices use ${listenPort} and ${httpPort}`)
+    if (listenPort !== wanted[0] || httpPort !== wanted[1]) notes.push(`${wanted.join(' or ')} is taken on ${network.address} (another hub?), so devices use ${listenPort} and ${httpPort}`)
   }
   // This computer alone (open on it, no private network found, or a loopback address given): the
   // Vocorum app here pairs over loopback, and nothing else can.
@@ -396,7 +397,7 @@ export async function setup(paths: HubPaths, asked: SetupOptions): Promise<{ ste
     const at = loopback ?? '127.0.0.1'
     listenPort = await freePort(at, listenPort)
     httpPort = await freePort(at, httpPort, [listenPort])
-    if (listenPort !== DEVICE_PORT || httpPort !== DEVICE_HTTP_PORT) notes.push(`${DEVICE_PORT} or ${DEVICE_HTTP_PORT} is taken on ${at} (another hub?), so the app here uses ${listenPort} and ${httpPort}`)
+    if (listenPort !== wanted[0] || httpPort !== wanted[1]) notes.push(`${wanted.join(' or ')} is taken on ${at} (another hub?), so the app here uses ${listenPort} and ${httpPort}`)
   }
   const listener: PrivateListenerConfig | null = kept ?? (here ? { address: loopback ?? '127.0.0.1', port: listenPort, httpPort, names: ['localhost'], allowedCidrs: [loopback === '::1' ? '::1/128' : '127.0.0.1/32'], localApp: true } : network.address ? { address: network.address, port: listenPort, httpPort, names: network.names, allowedCidrs: network.allow } : null)
   const forDevices = listener && !listener.localApp ? listener : null

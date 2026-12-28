@@ -134,9 +134,11 @@ vocorum pair <device name> --json      # 30 minutes; --ttl up to 24h
 ```
 
 It prints the pairing code, a setup link by IP address
-(`http://<IP>:47080/?code=...`), a QR code and an app link. The setup page opens
+(`http://<IP>:17080/?code=...`), a QR code and an app link. The setup page opens
 the app with the code filled in. Give the person the code too, in case they
-need to type it. Always start a device at the setup link: it works before the
+need to type it. The ports are 17443 and 17080 here and below; an older hub may
+have 47443 and 47080 and keeps them: `vocorum private status` shows which.
+Always start a device at the setup link: it works before the
 device trusts the hub or knows its name.
 
 Give the person these steps for their device:
@@ -183,7 +185,7 @@ address.
   run there. By hand, for a Kimaki that is there already: copy the `.env` file and `~/.vocorum/ca/ca.crt`
   over SSH, set `NODE_EXTRA_CA_CERTS` to the CA file, and check the machine
   reaches the hub before starting Kimaki:
-  `curl --cacert ca.crt https://<hub name>:47443/client/auth/status`.
+  `curl --cacert ca.crt https://<hub name>:17443/client/auth/status`.
 - **Other discord.js bots:** log in with the token from the file and set
   `rest: { api: '<hub URL>/api' }` on the client.
 - One Kimaki talks to one place. Running the same Kimaki on Discord and Vocorum
@@ -321,7 +323,7 @@ vocorum invite <name> --name "<Their name>" --json
 Send the friend the message it prints and give the owner their part: share the
 hub computer with the friend in Tailscale. Optionally limit shared users to
 Vocorum's ports with a grant:
-`{"src": ["autogroup:shared"], "dst": ["<hub ip>"], "ip": ["47443", "47080"]}`.
+`{"src": ["autogroup:shared"], "dst": ["<hub ip>"], "ip": ["17443", "17080"]}`.
 
 - Friends get the Friends server by default, never Home (machines and agent
   sessions) and never Admin.
@@ -378,7 +380,7 @@ vocorum discord report --json
 
 | What you see | Cause | Fix |
 |---|---|---|
-| A device never appears in `devices list` | It never reached the hub | Check its VPN. From another device: `curl -m5 http://<hub IP>:47080/` |
+| A device never appears in `devices list` | It never reached the hub | Check its VPN. From another device: `curl -m5 http://<hub IP>:17080/` |
 | Safari says the connection is not private | Certificate not fully trusted | iPhone: Certificate Trust Settings. Mac: Keychain Access, Vocorum CA, Always Trust |
 | The app name is not found on a device | Device opened a name it cannot resolve | Start at the setup link by IP, then use its app link |
 | `doctor` warns the hub is slow | A long job is running, usually an import | Wait, check `discord status` |
@@ -387,7 +389,7 @@ vocorum discord report --json
 | `Location not found` from Kimaki | A project folder moved | `kimaki project add <new path>` |
 | `Free usage limit reached` | New Kimaki data folder on a free model | Set the model with `/model` |
 | Kimaki unit ends as failed on stop | No `KillMode=mixed` | Add it |
-| Bots on other machines cannot load files | No public URL | `vocorum config set publicUrl https://<hub name>:47443`, then `vocorum restart` |
+| Bots on other machines cannot load files | No public URL | `vocorum config set publicUrl https://<hub name>:17443`, then `vocorum restart` |
 | 421 Misdirected Request | The host name is not one of the hub's | Use a name from `vocorum private status` |
 | A purge plan skips messages | Their files are not in the hub yet | Run the import again, then plan again |
 | An approved request was wrong | | `vocorum requests undo <id>`; the owner approves the undo |
