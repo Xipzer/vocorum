@@ -796,9 +796,9 @@ export class PrivateListener {
       // ?code= from Add a device or vocorum pair: the final link opens the app with it filled in.
       const raw = new URL(req.url ?? '/', 'http://x').searchParams.get('code')?.toUpperCase()
       const code = raw && /^([A-Z0-9]{6}|[A-Z0-9]{10})$/.test(raw) ? raw : null
-      // Nothing to set up on a phone: it is in at once. A computer has the app to get first.
+      // Nothing to set up on a phone: it is in at once. A computer has the app to get first, and an iPhone may have one that a code is for.
       const trusted = this.trusted?.origin, agent = req.headers['user-agent'] ?? ''
-      if (trusted && systemOf(agent) === null) return res.writeHead(302, { ...headers, location: code ? `${trusted}/#pair=${code}` : `${trusted}/` }).end()
+      if (trusted && systemOf(agent) === null && !(code && platformOf(agent) === 'ios')) return res.writeHead(302, { ...headers, location: code ? `${trusted}/#pair=${code}` : `${trusted}/` }).end()
       const appUrl = trusted ?? this.appOrigins[0] ?? ''
       const listed = code && this.hooks.installers ? await this.hooks.installers(code, req.socket.remoteAddress ?? '') : null
       const installers = listed ?? []

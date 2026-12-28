@@ -199,6 +199,7 @@ const atName = async (pathname: string, by: Buffer, { login = LOGIN as string | 
   })
 }
 const PHONE_SAYS = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1'
+const ANDROID_SAYS = 'Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 Chrome/130.0 Mobile Safari/537.36'
 const setupPage = async (agent: string) => {
   const socket = (await comes({ port: SETUP }))!
   return new Promise<{ status: number; location: string | undefined; body: string }>((done, failed) => {
@@ -226,7 +227,13 @@ test('its name goes into the public list only after his word; then a phone has n
   await expect.poll(() => hub.privateListener!.appOrigins).toContain(`https://${NAME}`)
   expect(orders().filter((o) => o.do === 'cert')).toHaveLength(1)
   expect(keptWay(t.paths)).toMatchObject({ login: LOGIN, listed: true })
-  expect(await setupPage(PHONE_SAYS)).toMatchObject({ status: 302, location: `https://${NAME}/#pair=ABC234` })
+  expect(await setupPage(ANDROID_SAYS)).toMatchObject({ status: 302, location: `https://${NAME}/#pair=ABC234` })
+  // An iPhone may have the app, and the code is for that too: one press either way.
+  const phone = await setupPage(PHONE_SAYS)
+  expect(phone).toMatchObject({ status: 200 })
+  expect(phone.body).toContain(`href="https://${NAME}/#pair=ABC234">Open Vocorum`)
+  expect(phone.body).toContain('Open in the Vocorum app')
+  expect(phone.body).not.toMatch(/fingerprint|vocorum\.mobileconfig/)
   const computer = await setupPage('Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/130.0')
   expect(computer).toMatchObject({ status: 200 })
   expect(computer.body).not.toMatch(/fingerprint|vocorum-ca/)
