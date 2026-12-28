@@ -204,14 +204,18 @@ test('a program that falls over is started again, behind a new door', async () =
 }, 20_000)
 
 test('the door is not among the temporary files, which a system clears out, and one left behind goes', async () => {
-  const root = fs.mkdtempSync(path.join(box, 'r-')), way = new OwnWay({ root }, { tailscaleLogin: null }, program), left = path.join(wayDir({ root }), 'door-left')
+  // A folder as short as a hub's own: under a long one the door has to lie elsewhere (own-door.ts).
+  const root = fs.mkdtempSync(path.join(process.platform === 'win32' ? os.tmpdir() : '/tmp', 'r-')), way = new OwnWay({ root }, { tailscaleLogin: null }, program), left = path.join(wayDir({ root }), 'door-left')
   fs.mkdirSync(left, { recursive: true })
   try {
     await way.start()
     await expect.poll(() => start().dir).toBe(path.join(wayDir({ root }), 'device'))
     expect(path.dirname(path.dirname(start().door))).toBe(wayDir({ root }))
     expect(fs.existsSync(left)).toBe(false)
-  } finally { await way.stop() }
+  } finally {
+    await way.stop()
+    fs.rmSync(root, { recursive: true, force: true })
+  }
 })
 
 test('the first time: his page to sign in, then its name; leaving ends it', async () => {
