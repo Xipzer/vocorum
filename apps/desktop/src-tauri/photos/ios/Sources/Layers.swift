@@ -112,6 +112,8 @@ enum Layers {
       return webview.responds(to: selector) ? webview.perform(selector)?.takeUnretainedValue() as? String ?? "" : "not in this WebKit"
     }
     var all: [String: Any] = ["layers": rows.count, "unseen": unseen, "drawn": drawn.count, "buried": buried, "passes": passes.count]
+    // 0 in front, 1 no longer active, 2 in the background.
+    all["app"] = UIApplication.shared.applicationState.rawValue
     all["deepest"] = rows.map { $0.depth }.max() ?? 0
     all["drawnScreens"] = sum(drawn)
     all["seeThroughScreens"] = sum(drawn.filter { !$0.opaque })
@@ -146,10 +148,11 @@ enum Layers {
   }
 }
 
-/// `what`: "read" or "cost". The answer is a file, written whole.
+/// `what`: "read", "cost", or "lay" for the still picture without his leaving (Leaving.swift), and then "read". The answer is a file, written whole.
 @_cdecl("vocorum_layers")
 func vocorumLayers(_ webview: UnsafeRawPointer, _ what: UnsafePointer<CChar>, _ to: UnsafePointer<CChar>) {
   let webview = Unmanaged<WKWebView>.fromOpaque(webview).takeUnretainedValue()
+  if String(cString: what) == "lay" { Leaving.shared.leaves() }
   let out = String(cString: what) == "cost" ? Layers.cost(webview) : Layers.read(webview)
   let data = (try? JSONSerialization.data(withJSONObject: out)) ?? Data("{\"error\":\"not JSON\"}".utf8)
   try? data.write(to: URL(fileURLWithPath: String(cString: to)), options: .atomic)

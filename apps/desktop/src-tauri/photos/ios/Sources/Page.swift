@@ -14,6 +14,12 @@ final class Page {
     webview != nil && (told ?? all.first?.webview) === webview
   }
 
+  /// The page he sees, and the view that holds all of it.
+  static var seen: (webview: WKWebView, host: Host)? {
+    guard let page = all.first(where: { isFront($0.webview) }), let webview = page.webview, let host = page.host else { return nil }
+    return (webview, host)
+  }
+
   private weak var webview: WKWebView?
   private let host: Host?
   private let keyboard: Keyboard
@@ -43,6 +49,7 @@ final class Page {
 
   /// `webview` is the page he sees now.
   static func show(_ webview: WKWebView) {
+    Leaving.shared.ends("another page")
     told = webview
     for page in all {
       page.statusTap.on = page.webview === webview
@@ -66,6 +73,7 @@ final class Page {
   static func gone(_ webview: WKWebView) {
     guard let at = all.firstIndex(where: { $0.webview === webview }) else { return }
     let page = all.remove(at: at)
+    Leaving.shared.ends("another page")
     if told === webview { told = nil }
     page.keyboard.end()
     page.moves.end()

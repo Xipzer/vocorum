@@ -475,6 +475,17 @@ mod ios {
       if let Err(error) = app.state::<Photos<Wry>>().listen("left-front", heard).await {
         eprintln!("[vocorum] leaving the front is not heard: {error}");
       }
+      // What the picture over the page as he left took (Leaving.swift).
+      let left = app.clone();
+      let heard = move |told: Value| {
+        let line = told.get("line").and_then(Value::as_str).unwrap_or("").to_string();
+        eprintln!("[vocorum] still picture: {line}");
+        let home = crate::homes::own(&left);
+        tauri::async_runtime::spawn(async move { crate::reports::once(&home, "still-picture", line).await });
+      };
+      if let Err(error) = app.state::<Photos<Wry>>().listen("still-picture", heard).await {
+        eprintln!("[vocorum] the still picture is not heard: {error}");
+      }
       // An end of the app that was a fault, from iOS at the next start (Endings.swift).
       let ended = app.clone();
       let heard = move |end: Value| {

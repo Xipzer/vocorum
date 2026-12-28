@@ -4,7 +4,9 @@ import XCTest
 /// Control Centre drawn down over the app and pushed up again ("pull", "push"), and the newest photo picked in the system's own
 /// picker ("pick"), an alert tapped in Notification Centre ("alert") or as its banner comes ("banner"; the file holds words of it), "Allow"
 /// answered to the question about alerts ("allow") and "Open" answered to iOS's
-/// question about a link ("open"). Done whenever a file of that name is there,
+/// question about a link ("open"), the finger that goes up from the bottom edge and stays, which is the app switcher ("switcher"), a
+/// press on the app's card there ("card") or beside it, which is the way to the Home Screen ("beside"), ten times quickly away and
+/// back ("ten"), and a finger on the middle of the screen ("touch"), also right behind the press on the card ("cardtouch"). Done whenever a file of that name is there,
 /// for as long as the folder is.
 final class Hand: XCTestCase {
   func testHand() throws {
@@ -57,7 +59,16 @@ final class Hand: XCTestCase {
       let yes = screen.buttons["Open"].firstMatch
       if yes.waitForExistence(timeout: 15) { yes.tap() } else { saw("question", "none") }
     }
-    let ways: [(String, () -> Void)] = [("press", { XCUIDevice.shared.perform(button) }), ("home", { XCUIDevice.shared.press(.home) }), ("pull", { draw(0.001, 0.7) }), ("push", { draw(0.999, 0.2) }), ("pick", pick), ("open", open), ("allow", allow)]
+    let up = { (to: CGFloat, speed: CGFloat, hold: Double) in
+      let at = { (y: CGFloat) in screen.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: y)) }
+      at(0.999).press(forDuration: 0.02, thenDragTo: at(to), withVelocity: XCUIGestureVelocity(rawValue: speed), thenHoldForDuration: hold)
+    }
+    let middle = screen.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+    let ten = {
+      let app = XCUIApplication(bundleIdentifier: "dev.xipz.vocorum")
+      for _ in 1...10 { up(0.4, 3000, 0); app.activate() }
+    }
+    let ways: [(String, () -> Void)] = [("press", { XCUIDevice.shared.perform(button) }), ("home", { XCUIDevice.shared.press(.home) }), ("pull", { draw(0.001, 0.7) }), ("push", { draw(0.999, 0.2) }), ("pick", pick), ("open", open), ("allow", allow), ("switcher", { up(0.5, 500, 0.8) }), ("card", { middle.tap() }), ("beside", { screen.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.97)).tap() }), ("touch", { middle.tap() }), ("cardtouch", { middle.tap(); middle.tap(); middle.tap() }), ("ten", ten)]
     FileManager.default.createFile(atPath: folder.appendingPathComponent("ready").path, contents: nil)
     while FileManager.default.fileExists(atPath: folder.path) {
       for (name, does) in ways where (try? FileManager.default.removeItem(at: folder.appendingPathComponent(name))) != nil { does() }

@@ -37,7 +37,7 @@ const BUNDLE_STATUSES = new Set(['loaded', 'refused', 'fell-back'])
 // utility, the browser itself); the system warned that memory is short; an unattended app update has
 // waited a day because the device key cannot be read (updates.rs); the hub is there again after more than three tries, with
 // how far they came (events.rs); the app itself ended in his hands (stay.rs); what it cost in a day (reports.rs).
-const SHELL_STATUSES = new Set(['page-lost', 'page-recovered', 'gave-up', 'process-failed', 'memory-warning', 'page-new', 'update-waits', 'reconnected', 'crash', 'sent-on', 'day'])
+const SHELL_STATUSES = new Set(['page-lost', 'page-recovered', 'gave-up', 'process-failed', 'memory-warning', 'page-new', 'update-waits', 'reconnected', 'crash', 'sent-on', 'day', 'still-picture'])
 const COMMIT = /^[0-9a-f]{40}$/
 // Each device's last reports: a memory warning must still be there after the next `loaded`.
 const KEPT = 20
@@ -241,7 +241,8 @@ export class UiBundles {
       const ago = Number.isSafeInteger(body['ago']) ? Math.min(Math.max(body['ago'] as number, 0), AGO_MAX) : 0
       const report = { device: v.device.id, name: v.device.name, seq, commit, status, reason, at: Date.now() - ago * 1000 }
       const kept = this.reports.get(v.device.id) ?? []
-      kept.push(report)
+      // One comes each time he leaves the app: for the log alone, or it would push out what the list is for.
+      if (status !== 'still-picture') kept.push(report)
       this.reports.set(v.device.id, kept.slice(-KEPT))
       // Only a page that drew sends `loaded`: kept by the store, so it outlives a restart and says when.
       if (status === 'loaded' && seq !== null) await this.hub.store.setDeviceLoaded(v.device.id, { seq, commit, at: report.at })

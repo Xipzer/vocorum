@@ -10,6 +10,7 @@
 //   day                                           what the app cost in a day, in iOS's own numbers (Endings.swift)
 //   sent-on                                       what became of a request iOS was given for the time he is away, or why
 //                                                 there was none (away.rs, Away.swift)
+//   still-picture                                 what a picture over the page took as he left (photos.rs, Leaving.swift)
 //   update-waits                                  an update nobody asked for has waited a day or more for
 //                                                 the key store to give the device key (updates.rs)
 //
@@ -95,19 +96,28 @@ pub async fn event(home: &Home, status: &'static str, reason: String) {
   flush(home).await;
 }
 
+fn body(home: &Home, event: &Event) -> Value {
+  json!({
+    "status": event.status,
+    "reason": event.reason,
+    "seq": home.bundles.running(),
+    "commit": home.bundles.running_commit(),
+    "ago": event.at.elapsed().as_secs(),
+  })
+}
+
+/// Something that comes often and is worth no wait: it would take the place of what must not be lost.
+#[cfg(target_os = "ios")]
+pub async fn once(home: &Home, status: &'static str, reason: String) {
+  post(home, &body(home, &Event { status, reason, at: Instant::now() })).await;
+}
+
 /// Sends what waits, oldest first, and stops at the first one the hub cannot be reached for.
 pub async fn flush(home: &Home) {
   let _one = home.reports.sending.lock().await;
   loop {
     let Some(event) = home.reports.waiting.lock().ok().and_then(|mut w| w.next()) else { return };
-    let body = json!({
-      "status": event.status,
-      "reason": event.reason,
-      "seq": home.bundles.running(),
-      "commit": home.bundles.running_commit(),
-      "ago": event.at.elapsed().as_secs(),
-    });
-    if !post(home, &body).await {
+    if !post(home, &body(home, &event)).await {
       if let Ok(mut waiting) = home.reports.waiting.lock() {
         waiting.put_back(event);
       }

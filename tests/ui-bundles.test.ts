@@ -301,6 +301,12 @@ test('the shell reports an app update that waits on the device key: kept with th
     // What became of what he sent once he had left the app.
     expect((await tablet.fetch('/client/ui/report', { method: 'POST', json: { status: 'sent-on', reason: 'status 200, no error; made in front 12 ms; 26000000 bytes' } })).status).toBe(200)
     expect(warned.mock.calls.map((c) => c[0])).toContain('[ui] tablet: sent-on: status 200, no error; made in front 12 ms; 26000000 bytes')
+    // One comes each time he leaves the app: in the log, and it pushes nothing out of the list.
+    const kept = async () => (await owner.json('/client/ui/reports')).reports.filter((r: { name: string }) => r.name === 'tablet').length
+    const before = await kept()
+    expect((await tablet.fetch('/client/ui/report', { method: 'POST', json: { status: 'still-picture', reason: 'made in 3.1 ms, lay 1200 ms: background' } })).status).toBe(200)
+    expect(warned.mock.calls.map((c) => c[0])).toContain('[ui] tablet: still-picture: made in 3.1 ms, lay 1200 ms: background')
+    expect(await kept()).toBe(before)
     // The numbers of an iPhone's day: longer than any other word of it, and kept whole.
     const day = '0.2.111; 2026-12-25T00:00:00Z to 2026-12-26T00:00:00Z; processor 312 s, gpu 88 s; front 4021 s, background 812 s; memory peak 812 MB, suspended 120 MB; written 210 MB; wifi up 3 MB, down 120 MB; mobile up 2 MB, down 14 MB; starts 3, mid 400 ms, longest 900 ms; hangs 3, mid 400 ms, longest 900 ms; hitches scrolling 1.2, all 0.8 ms per s'
     expect((await tablet.fetch('/client/ui/report', { method: 'POST', json: { status: 'day', reason: day } })).status).toBe(200)

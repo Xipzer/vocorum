@@ -163,6 +163,7 @@ class PhotosPlugin: Plugin {
     AlertTaps.shared.heard = { [weak self] in _ = try? self?.trigger("alert-tap", data: ["tap": true]) }
     // The app's own keyboard handling lives with this plugin because it is the app's one Swift part.
     DispatchQueue.main.async {
+      if self.memory == nil { Leaving.shared.start { [weak self] in _ = try? self?.trigger("still-picture", data: ["line": $0]) } }
       #if targetEnvironment(simulator)
       // The Simulator build can be read by Web Inspector (layers, paints) for measuring; a phone build cannot.
       if #available(iOS 16.4, *) { webview.isInspectable = true }
