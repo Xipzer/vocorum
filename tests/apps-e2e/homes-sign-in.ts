@@ -177,7 +177,9 @@ export async function signIn({ A, B, on, until, state, list, seen, sleep, check,
       if (await heard(two)) return true
       throw new Error(`the app said ${JSON.stringify(await on('own', 'window.__over'))}`)
     }, 20)
-    await opens('own', three)
+    // It listens before its page is there, which may come up only now: the third takes its place all the same.
+    await begin('own', 'sign_in_page', { url: page(three), computer: 'garden-pc' })
+    await until('the third page', () => opened().at(-1) === page(three), 20)
     assert.deepEqual(await on('own', 'window.__first'), { ended: 'replaced' })
     assert.deepEqual([await heard(two), await heard(three)], [false, true])
     await on('own', '(setTimeout(() => location.reload(), 50), 1)')
