@@ -125,7 +125,7 @@ for (const [name, size] of [['a phone', { width: 390, height: 844 }], ['a narrow
         else { await inbox.getByRole('button', { name: 'More' }).first().tap(); await p.locator('.sheet-layer .sheet-item', { hasText: what }).tap() }
         const row = inbox.locator('.reminder-row').first()
         await row.waitFor()
-        await expect.poll(() => card(row, '.reminder-text', '.reminder-when')).toEqual(good(n))
+        await expect.poll(() => two(row, '.reminder-text')).toEqual({ ...both, finger: good(n).finger })
       } finally { await p.context().close() }
     }
     p = await open(`#/c/${thread}`)

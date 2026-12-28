@@ -67,7 +67,7 @@ check('the message menu bookmarks, the toolbar shows it filled, and the Inbox li
 
   await p.getByRole('button', { name: /^Inbox/ }).click()
   const inbox = p.locator('.side-panel')
-  expect(await inbox.locator('.panel-section', { hasText: 'Bookmarks' }).locator('.num').innerText()).toBe('1')
+  expect(await inbox.locator('.db-list-head', { hasText: 'Bookmarks' }).locator('.num').innerText()).toBe('1')
   const row = inbox.locator('.reminder-row', { hasText: 'The release checklist lives here.' })
   expect(await row.locator('.reminder-where').innerText()).toBe('#general')
   await row.getByRole('button', { name: 'Remove bookmark' }).click()

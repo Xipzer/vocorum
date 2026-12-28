@@ -8,7 +8,7 @@ const MARKS = '.settings-dot, .sheet-radio, .sheet-check, .forward-check'
 /** A part that more than one surface draws, and the one look it has. */
 const PARTS: Look[] = [
   { part: 'the title of a dialog', of: '.modal-header h2, .ask-title, .give-head h2', css: 'font', look: '20px/600/24px', phone: '17px/600/22px' },
-  { part: 'a card in a list of the Inbox', of: '.inbox-panel .panel-body :is(.request-card, .reminder-row.due, .inbox-card)', css: 'borderRadius', look: '12px' },
+  { part: 'a card in a list of the Inbox', of: '.inbox-panel .panel-body :is(.request-card, .inbox-card, .plan-list .db-card)', css: 'borderRadius', look: '12px' },
   // On a phone both are those of Discord's iPhone app.
   { part: 'a switch', of: '.settings-switch', css: 'size', phone: '56 by 28' },
   { part: 'the mark of a choice', of: MARKS, css: 'size', look: '20 by 20', phone: '24 by 24' },

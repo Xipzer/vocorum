@@ -1071,7 +1071,8 @@ test.skipIf(!ready)('reminders: Remind me on a message; when it fires the Inbox 
   await hub.schedules.runDue(Date.now() + 2 * 3600_000)
   const due = p.locator('.reminder-row.due', { hasText: 'zz-remind-me' })
   await due.waitFor()
-  await checkCardEdge(due, 'edge-reminder.png')
+  // The only row of its card, so the card's edge is the row's.
+  await checkCardEdge(p.locator('.plan-list .db-card', { has: due }), 'edge-reminder.png')
   expect(await due.locator('time').innerText()).toMatch(/\d{1,2}:\d\d/)
   expect(await due.innerText()).not.toMatch(/\bDue\b/)
   // Later and Done are equal choices, on every due row: both neutral.

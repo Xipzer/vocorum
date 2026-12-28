@@ -72,7 +72,7 @@ test.skipIf(!ready)('as many mentions as the Inbox is given at most are counted 
       await f.go(p, `#/c/${f.demo.website.id}`)
       await p.keyboard.press('Control+i')
       await p.locator('.inbox-panel').getByRole('tab', { name: /^For you/ }).click()
-      await expect.poll(() => p.locator('.inbox-panel .panel-section', { hasText: 'Mentions' }).textContent()).toBe(words)
+      await expect.poll(() => p.locator('.inbox-panel .db-list-head', { hasText: 'Mentions' }).textContent()).toBe(words)
     }
     await counted(`Mentions ${MENTIONS_AT_MOST}+`)
     given = 3

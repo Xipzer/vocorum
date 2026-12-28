@@ -160,10 +160,10 @@ for (const theme of ['vocorum', 'dark']) for (const phone of [false, true]) {
     const f = await fixture(theme, phone)
     try {
       await f.open(); await f.shot('initial'); await f.count(total)
-      if (!phone) expect(await f.panel.locator('.panel-section', { hasText: 'Needs you' }).innerText()).toMatch(/Needs you\s+4/i)
+      if (!phone) expect(await f.panel.locator('.db-list-head', { hasText: 'Needs you' }).innerText()).toMatch(/Needs you\s+4/i)
       await f.dismiss('Report'); await f.count(total - 1)
       expect(await (phone ? f.row('Report') : f.panel.getByText('Report', { exact: true })).count()).toBe(0)
-      if (!phone) expect(await f.panel.locator('.panel-section', { hasText: 'Needs you' }).innerText()).toMatch(/Needs you\s+3/i)
+      if (!phone) expect(await f.panel.locator('.db-list-head', { hasText: 'Needs you' }).innerText()).toMatch(/Needs you\s+3/i)
       await f.panel.getByRole('button', { name: 'Undo' }).click()
       await f.count(total)
       await f.dismiss('Run failed'); await f.count(total - 1)

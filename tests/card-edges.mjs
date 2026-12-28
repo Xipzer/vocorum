@@ -22,15 +22,15 @@ try {
     await p.setContent('<meta name="viewport" content="width=device-width,initial-scale=1">')
     for (const content of sheets) await p.addStyleTag({content})
     const palette = ['#e5a50a','#00d2ff','#3b82f6','#22c55e','#ef4444']
-    for (const family of ['callout','bot','embed','approval','request','reminder','workspace']) {
+    for (const family of ['callout','bot','embed','approval','request','workspace']) {
       for (const colour of (['callout','bot','embed'].includes(family) ? palette : [family==='approval'||family==='request'?'#e5a50a':'#00d2ff'])) {
         let shortHeight = 0
         for (const long of [false,true]) {
           const text = long ? 'Review the longer garden note before printing it. '.repeat(7) : 'Garden note'
-          const classes = {callout:'container accented',bot:'container accented',embed:'embed-card',approval:'approval open',request:'request-card pending',reminder:'reminder-row due',workspace:'ws-row ws-waiting'}
+          const classes = {callout:'container accented',bot:'container accented',embed:'embed-card',approval:'approval open',request:'request-card pending',workspace:'ws-row ws-waiting'}
           await p.evaluate(({text,cls,family,colour})=>{
-            const box=document.createElement(family==='workspace'?'button':'div');box.className=cls;box.id='sample';const edge=({approval:'waiting',request:'waiting',reminder:'info',workspace:'info'})[family];if(edge)box.dataset.edge=edge;box.style.setProperty('--bar',colour);box.style.setProperty('--embed-color',colour)
-            const body=document.createElement('span');body.className=({workspace:'ws-row-text',reminder:'reminder-text',request:'request-summary',embed:'embed-description'})[family] || 'markdown';body.textContent=text;box.append(body)
+            const box=document.createElement(family==='workspace'?'button':'div');box.className=cls;box.id='sample';const edge=({approval:'waiting',request:'waiting',workspace:'info'})[family];if(edge)box.dataset.edge=edge;box.style.setProperty('--bar',colour);box.style.setProperty('--embed-color',colour)
+            const body=document.createElement('span');body.className=({workspace:'ws-row-text',request:'request-summary',embed:'embed-description'})[family] || 'markdown';body.textContent=text;box.append(body)
             const pane=document.createElement('main');pane.style.cssText='width:min(260px,90vw);margin:16px';pane.append(box);document.body.replaceChildren(pane)
           },{text,cls:classes[family],family,colour})
           const {data,info}=await sharp(await p.locator('#sample').screenshot()).removeAlpha().raw().toBuffer({resolveWithObject:true})
