@@ -458,14 +458,14 @@ test.skipIf(!behaviour)('a resting pointer peeks at the linked sessions beside t
 test.skipIf(!behaviour)('the count is marked only while it hides a session that waits for him or failed', async () => {
   await open(page, ROWS[2]!)
   await expect.poll(() => chip(page).getAttribute('data-needs')).toBe('waiting')
-  const [accent, muted, danger] = await page.evaluate(() => ['--accent', '--text-muted', '--danger-text'].map((name) => {
+  const [waiting, muted, danger] = await page.evaluate(() => ['--waiting-text', '--text-muted', '--danger-text'].map((name) => {
     const probe = document.body.appendChild(document.createElement('i'))
     probe.style.color = `var(${name})`
     const value = getComputedStyle(probe).color
     probe.remove()
     return value
   }))
-  await expect.poll(() => colour(page)).toBe(accent)
+  await expect.poll(() => colour(page)).toBe(waiting)
   expect(await chip(page).locator('.st.waiting').count()).toBe(1)
 
   await turn(ASKING, `Signed and notarised with the current certificate.\n${FOOTER}`)

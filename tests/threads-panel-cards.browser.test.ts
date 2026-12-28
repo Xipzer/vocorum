@@ -247,9 +247,9 @@ test.skipIf(!after)('cards: sections, order, edges, lines and the meta line', as
   expect(await title(ids.question)).toBe('rgb(227, 227, 233)')
   expect(await title(ids.tidy)).toBe('rgb(227, 227, 233)')
 
-  // The edge: blue waiting, red failed, pink working, white unread, none when read and quiet.
+  // The edge: amber waiting, as the question itself in the chat, red failed, pink working, white unread, none when read and quiet.
   await page.mouse.move(0, 0)
-  expect(await edgePixels(card(page, ids.question))).toEqual(painted([0, 210, 255]))
+  expect(await edgePixels(card(page, ids.question))).toEqual(painted([229, 165, 10]))
   expect(await edgePixels(card(page, ids.failed))).toEqual(painted([255, 77, 94]))
   expect(await edgePixels(card(page, ids.working))).toEqual(painted([255, 46, 136]))
   expect(await edgePixels(card(page, ids.cache))).toEqual(painted([255, 255, 255]))
