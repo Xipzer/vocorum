@@ -449,12 +449,13 @@ export function ProjectsRootDialog({ machine, path, onClose }: { machine: string
 }
 
 // One of the two at a time, for one machine: New project, or the folders already there.
-export function ProjectDialogs({ machine, existing: first = false, onClose }: { machine: string; existing?: boolean; onClose: () => void }) {
+export function ProjectDialogs({ machine, guildId, existing: first = false, onClose }: { machine: string; /** The server it is for, where it was opened from one. */ guildId?: string; existing?: boolean; onClose: () => void }) {
   // Where the hub makes the channel with its agent, a new project is a new channel in that computer's category.
   const [place] = useState(() => {
     const { state, machines } = store.data
     const row = machines.find((m) => m.name === machine)
     if (first || !state || !plansAgents(state, row)) return null
+    if (guildId) return { guildId }
     const its = state.channels.filter((c) => c.type === 4 && row!.agent_guilds!.includes(c.guild_id ?? state.guild.id) && machineNamed(state, c.name ?? '') === machine)
     const parent = its.find((c) => (c.guild_id ?? state.guild.id) === state.guild.id) ?? its[0]
     return { guildId: parent?.guild_id ?? (parent || row!.agent_guilds!.includes(state.guild.id) ? state.guild.id : row!.agent_guilds![0]!), parent }

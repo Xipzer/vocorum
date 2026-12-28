@@ -37,7 +37,7 @@ export function AskInGeneral() {
   const general = useStore(d => onlineHome(d)?.channel_id)
   // Where the first step is Connect an agent, that says it.
   const offered = useStore((d) => connectOffered(d) && noAgentYet(d))
-  if (!general) return offered ? null : <p>Once Home is set up, ask your agent in #general.</p>
+  if (!general) return offered ? null : <p>Once an agent is connected, ask it in #general.</p>
   return (
     <p>
       Ask your agent in <button className="link-button" onClick={() => goTo(`#/c/${general}`)}>#general</button>.

@@ -90,9 +90,9 @@ function useMachineCheck(): SetupHealthRow {
   // Only the setup of a hub's first computer gives it Home, in the first minutes. Where the computers came another way, or another
   // server is the home since, none ever has it, and nothing waits for one: each channel has its own computer.
   if (!home && first) return row(`Online: ${list(online)}. Its setup is not finished yet.`)
-  if (home && !visible) return row(`${named(home.machine)} is online. The Home channel is unavailable. Check again when setup finishes.`)
+  if (home && !visible) return row(`${named(home.machine)} is online. Its channel is unavailable. Check again when setup finishes.`)
   const others = online.filter(name => name !== home?.machine)
-  const lines = !home ? [`Online: ${list(others)}.`] : [channel && channel !== 'general' ? `${named(home.machine)} is online and answers in ${inSentence(`#${channel}`)}.` : `${named(home.machine)} is online and assigned to Home #general.`]
+  const lines = !home ? [`Online: ${list(others)}.`] : [`${named(home.machine)} is online and answers in ${inSentence(`#${channel || 'general'}`)}.`]
   if (home && others.length) lines.push(`Also online: ${list(others)}.`)
   if (offline.length) lines.push(`Offline: ${list(offline)}.`)
   return row(lines.join(' '), 'done')

@@ -424,7 +424,7 @@ export type ThreadLive =
   | { thread_id: string; run: null }
 export type ChannelConversation = { machine: string; state: 'here'; on: boolean } | { machine: string; state: 'away' | 'old'; on: null } | { machine: null }
 // features: what its machine side can do ('projects': New project and Add existing folders).
-export type MachineSummary = { name: string; registration_id?: string; online: boolean | null; /** Why it is away, null: not known; and when it was heard last. */ away?: { why: 'asleep' | 'stopped' | null; since: number | null }; waiting: number; running: number; failed: number; features?: string[]; /** Where it can be a new channel's agent, also while it is away: to the hub's owner alone. */ agent_guilds?: string[] }
+export type MachineSummary = { name: string; registration_id?: string; online: boolean | null; /** Why it is away, null: not known; and when it was heard last. */ away?: { why: 'asleep' | 'stopped' | null; since: number | null }; waiting: number; running: number; failed: number; features?: string[]; /** Where it can be a new channel's agent, also while it is away: to the hub's owner alone. */ agent_guilds?: string[]; /** And where a new channel would bring it in: no agent is there yet. */ agent_joins?: string[] }
 // A new channel's agent (channel-agent.ts): the folder it works in, and what the hub saw of it.
 export type AgentFolder = { new: string } | { path: string }
 type Opens = { channel_id: string; guild_id: string | null; how?: 'around' | 'in' }

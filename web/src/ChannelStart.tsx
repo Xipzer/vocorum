@@ -6,15 +6,15 @@
 import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import type { Channel } from './api.ts'
 import { Avatar } from './Avatar.tsx'
-import { AnswersAtHome } from './ConnectComputer.tsx'
 import { AskInGeneral, FirstSteps } from './FirstSteps.tsx'
 import { ExtrasCard } from './Extras.tsx'
 import { useFleet } from './fleet.ts'
 import { Folds } from './Fold.tsx'
 import { endKept } from './follow.ts'
-import { homeFromAlone, onlineHome, offersProjects, visibleHome } from './home-machine.ts'
+import { onlineHome, offersProjects, visibleHome } from './home-machine.ts'
 import { useAwaySaid } from './hub-away.ts'
 import { ProjectDialogs } from './NewProject.tsx'
+import { useNoAgent } from './NoAgentHere.tsx'
 import { Icon } from './icons.tsx'
 import { navigationViewer } from './navigation-viewer.ts'
 import { bits, can, channelIcon, isPrivate, P } from './perms.ts'
@@ -44,7 +44,7 @@ export function ChannelStart({ channel, title, topic, startedBy, started, parent
   useLayoutEffect(() => { stood.current = steps }, [steps])
   // Then what is not on yet stays alone, for the hub's first days.
   const days = useStore((d) => !steps && machine !== null && d.state?.first_days === true)
-  const alone = useStore((d) => (thread || firstRun ? null : homeFromAlone(d, channel.guild_id)))
+  const alone = useNoAgent(thread || firstRun ? undefined : channel.guild_id)
   const finger = useMediaQuery('(pointer: coarse)')
   // A phone and an iPad, as Discord's iPhone app: a small link worded "Edit channel" (24-metrics-phone.css).
   const link = useMediaQuery(`${PHONE}, (pointer: coarse)`)
@@ -75,13 +75,15 @@ export function ChannelStart({ channel, title, topic, startedBy, started, parent
       {/* Among the first steps it is one of them. */}
       {machine && !firstRun && !steps && <GeneralProjects key={`${viewer}:${channel.id}:${machine}`} machine={machine} />}
       {!thread && !firstRun && (
-        <Folds onGrows={endKept}>{alone && (
+        <Folds onGrows={endKept}>{alone.line && (
           <div className="start-project">
-            <p><AnswersAtHome home={alone} /></p>
+            <p>{alone.line}</p>
+            {alone.button}
           </div>
         )}</Folds>
       )}
       {days && !thread && <div className="start-steps"><ExtrasCard alone /></div>}
+      {alone.dialog}
       {steps && !thread && (
         <div className="start-steps">
           {firstRun && <AskInGeneral />}

@@ -3,6 +3,7 @@
 
 import { ChannelType } from 'discord-api-types/v10'
 import { afterAll, beforeAll, beforeEach, expect, test } from 'vitest'
+import { initHub } from '../src/config.ts'
 import { folderKimaki } from './folder-kimaki.ts'
 import { memberDevice, pairedDevice, startTestHub, waitFor, type TestDevice } from './helpers.ts'
 
@@ -216,10 +217,50 @@ test('a Kimaki that cannot open a folder for a channel, or a server it does not 
   expect(await create({ name: 'aged', parent_id: home, agent: agent({ new: 'aged' }) })).toMatchObject({ status: 409, body: { reason: 'not-here' } })
   await kimaki.hello(['projects', 'projects-bind'])
   const other = await t.hub.store.addGuild('Second')
+  await t.hub.store.addBot('laptop')
+  await t.hub.store.setBotGuilds('laptop', [other.id])
   await t.hub.reload()
   const res = await owner.fetch(`/client/guilds/${other.id}/channels`, { method: 'POST', json: { name: 'far', agent: { ...agent({ new: 'far' }), seen: { people: [], readers: [], channels: [], holds: [], copied: [] } } } })
   expect([res.status, await res.json()]).toEqual([409, { error: 'desk does not work in this server', reason: 'not-here' }])
   expect(kimaki.ops()).toEqual([])
+})
+
+test('a server of his own without an agent: its first channel brings the computer in, or leaves it out as it was', async () => {
+  const garden = (await t.hub.store.addGuild('Garden')).id, kept = (await t.hub.store.addGuild('Kept')).id
+  // Dedicated to a semi-trusted one, whose bot is gone.
+  await t.hub.store.addBot('box')
+  await t.hub.store.setBotGuilds('box', [kept])
+  initHub(t.hub.options.paths, { semiTrusted: ['box'] })
+  await t.hub.store.revokeBot('box')
+  await t.hub.reload()
+  const at = () => t.hub.guildsOf(MACHINE)
+  const offered = async () => ((await owner.json('/client/overview')).machines as Array<{ name: string; agent_joins?: string[] }>).find((m) => m.name === MACHINE)?.agent_joins
+  await waitFor(async () => (await offered())?.includes(garden) === true)
+  expect(await offered()).not.toContain(kept)
+  const there = (name: string, guildId = garden) => owner.fetch(`/client/guilds/${guildId}/channels`, { method: 'POST', json: { name, agent: { ...agent({ new: name }), seen: { people: [], readers: [], channels: [], holds: [], copied: [] } } } })
+  expect((await there('beds', kept)).status).toBe(409)
+
+  const look = await owner.fetch(`/client/machines/${MACHINE}/projects/check`, { method: 'POST', json: { guild_id: garden, folder: { new: 'beds' } } })
+  expect([look.status, await at()]).toEqual([200, [guild]])
+
+  const twin = t.hub.twin, real = twin.simulateChannelCreate
+  twin.simulateChannelCreate = async () => { throw new Error('disk full') }
+  const failed = await there('beds').finally(() => { twin.simulateChannelCreate = real })
+  expect([failed.status, kimaki.folders.size, await at()]).toEqual([500, 0, [guild]])
+
+  // Two at once: the second waits for the first, which takes it out again as it fails.
+  kimaki.wasThere.length = 0
+  twin.simulateChannelCreate = async (c) => { if (c.name === 'beds') throw new Error('disk full'); return real.call(twin, c) }
+  const [first, second] = await Promise.all([there('beds'), there('pond')]).finally(() => { twin.simulateChannelCreate = real })
+  expect([first.status, second.status, kimaki.wasThere]).toEqual([500, 200, [false, false]])
+  const made = (await second.json()) as { id: string }
+  expect(kimaki.rows.get(made.id)).toMatchObject({ guild_id: garden })
+  expect(await at()).toEqual([guild, garden])
+  await waitFor(async () => !(await offered())?.includes(garden))
+  const { device } = await memberDevice(t.hub, 'guest')
+  expect(JSON.stringify(await device.json('/client/overview'))).not.toContain('agent_joins')
+  await t.hub.store.setBotGuilds(MACHINE, [guild])
+  await t.hub.reload()
 })
 
 test('a computer that is away stays one that can, to the owner alone', async () => {

@@ -82,7 +82,7 @@ export function withoutWords({ ask: _ask, lastStep: _lastStep, error: _error, sl
   return { ...state, ...(activity && { activity: { ...activity, endsAt: undefined, endsFrom: undefined } }), ...(sleep && { sleep: { until: sleep.until, reason: '' } }) }
 }
 // features: what its Kimaki can do for the app ("projects": machine-projects.ts, "reads-threads": thread-reading.ts, "first-plan-goes-on": GOES_ON_FEATURE, "voice-marks": VOICE_MARKS_FEATURE, "start-model": START_MODEL_FEATURE, "sign-in": sign-ins.ts).
-export type MachineSummary = { name: string; online: boolean | null; waiting: number; running: number; failed: number; features?: string[]; registration_id?: string; /** Why it is away, and since when. */ away?: AwayAs; /** Where it can be a new channel's agent (channel-agent.ts), also while it is away. To the hub's owner alone. */ agent_guilds?: string[] }
+export type MachineSummary = { name: string; online: boolean | null; waiting: number; running: number; failed: number; features?: string[]; registration_id?: string; /** Why it is away, and since when. */ away?: AwayAs; /** Where it can be a new channel's agent (channel-agent.ts), also while it is away. To the hub's owner alone. */ agent_guilds?: string[]; /** And where a new channel would bring it in: no agent is there yet. */ agent_joins?: string[] }
 
 export type LiteMessage = {
   id: string
@@ -1038,7 +1038,7 @@ export class Sessions {
       total[state === 'busy' ? 'running' : state]++
       counts.set(key, total)
     }
-    const agentGuilds = await this.hub.channelAgents.guilds(bots)
+    const agentGuilds = await this.hub.channelAgents.guilds(bots), agentJoins = await this.hub.channelAgents.joins(bots)
     // A machine in several guilds has a category in each: list it once.
     const seen = new Set<string>()
     const summary = (name: string): MachineSummary => {
@@ -1063,6 +1063,7 @@ export class Sessions {
         ...(then?.agent_guilds && { agent_guilds: then.agent_guilds }),
         ...(can.length > 0 && { features: can }),
         ...(agentGuilds.has(name.toLowerCase()) && { agent_guilds: agentGuilds.get(name.toLowerCase())! }),
+        ...(agentJoins.get(name.toLowerCase())?.length && { agent_joins: agentJoins.get(name.toLowerCase())! }),
       }
     }
     const listed = categories.flatMap((category) => {

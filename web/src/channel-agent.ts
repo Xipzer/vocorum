@@ -24,8 +24,8 @@ export const folderName = (dir: string) => dir.split(/[\\/]/).filter(Boolean).at
 const roots = new Map<string, string>()
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 
-/** The computers whose agent can work in this server; the hub tells its owner alone. */
-export const agentMachines = (machines: MachineSummary[], guildId: string) => machines.filter((m) => m.agent_guilds?.includes(guildId))
+/** The computers whose agent works in this server, or comes into it with the channel; the hub tells its owner alone. */
+const agentMachines = (machines: MachineSummary[], guildId: string) => machines.filter((m) => m.agent_guilds?.includes(guildId) || m.agent_joins?.includes(guildId))
 const NO_ONE = 1024n
 
 export function useChannelAgent({ on, guildId, parent, copy, name, overwrites, plan, wanted }: {
@@ -177,7 +177,7 @@ export function useWorksIn(channel: Channel): { machine: string; directory: stri
   const machines = useStore((d) => d.machines)
   const guild = channel.guild_id ?? store.data.state?.guild.id
   const its = machineOf(store.data.state, channel)
-  const targets = channel.type === 0 && guild ? agentMachines(machines, guild).filter((m) => m.online).sort((a, b) => Number(!!its && same(b.name, its)) - Number(!!its && same(a.name, its))) : []
+  const targets = channel.type === 0 && guild ? machines.filter((m) => m.online && m.agent_guilds?.includes(guild)).sort((a, b) => Number(!!its && same(b.name, its)) - Number(!!its && same(a.name, its))) : []
   const key = targets.map((m) => m.name).join()
   useEffect(() => {
     let live = true

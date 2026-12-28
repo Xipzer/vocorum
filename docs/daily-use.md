@@ -91,8 +91,8 @@ vocorum bots add <machine> --guild 'Robin' --out ~/.vocorum/<machine>.env
 
 ## Invite a friend
 
-A person you invite sees only the servers you put them in. Your agents work in Home, so make another
-server for friends: **Add a Server**, under the server icons. Then, in its **Server Settings, Members**, press
+A person you invite sees only the servers you put them in. Your agents work in your first one, so make
+another for friends: **Add a Server**, under the server icons. Then, in its **Server Settings, Members**, press
 **Invite** and say how many it is for, up to ten. That makes a code and a link to send. You see who
 came in by it, and **End link** ends what is left. Who comes in stays.
 

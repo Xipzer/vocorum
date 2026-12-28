@@ -48,6 +48,7 @@ export async function folderKimaki(hub: Hub, machine: string, root = '/srv/work'
     bind: (d) => {
       const { directory, state } = look(d)
       const mine = rows.get(d['channel_id']!)
+      if (!bot.guilds.cache.has(d['guild_id']!)) return [409, { error: 'This Kimaki is not in that server' }]
       if (mine) return mine.directory === directory ? [200, { directory, made: mine.made }] : [409, { error: 'bound to another folder' }]
       if (d['slug'] ? state !== 'free' : state !== 'there') return [409, { error: 'changed since' }]
       folders.add(directory)

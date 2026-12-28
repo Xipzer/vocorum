@@ -8,6 +8,9 @@
 //            hub makes the channel under that id; if it cannot: PROJECTS unbind {channel_id}
 //       ─▶ PUT  /client/machines/:machine/projects/root {path}: where its new folders go
 //
+// In a server no agent works in yet, that computer comes in with the channel (`joins`): before the folder, for its Kimaki
+// opens none for a server it is not in, and out again when nothing was made.
+//
 // `seen` is what the dialog showed of who gets the folder. The hub looks again: is there more, nothing is made and
 // the app asks anew. folder: {new: slug} never takes a folder that is there, {path} never makes one.
 // A Kimaki that cannot bind (npm Kimaki, as friends run) has New project instead (machine-projects.ts).
@@ -22,7 +25,9 @@ import type { Hub } from './hub.ts'
 import { match, readJson } from './http.ts'
 import { projectSlug } from './project-slug.ts'
 import { BIND_FEATURE, PROJECTS_FEATURE } from './machine-projects.ts'
+import { machineTrust } from './machine-trust.ts'
 import type { BotRow, Overwrite } from './store.ts'
+import { TALK_MACHINE } from './machine-names.ts'
 
 export const CHANNEL_AGENT_FEATURE = 'channel-agent'
 const NEXT_NAMES = 9
@@ -72,6 +77,8 @@ const said = (e: unknown) => {
 export class ChannelAgents {
   // The computers whose Kimaki said it can, by their bot: one that is away is shown as away, not as one without an agent.
   private able = new Set<string>()
+  // The servers a computer comes into just now, with its first channel there.
+  private coming = new Map<string, Promise<void>>()
 
   constructor(private readonly hub: Hub) {}
 
@@ -96,13 +103,52 @@ export class ChannelAgents {
     return new Map(await Promise.all(bots.filter((b) => this.able.has(b.clientId)).map(async (b) => [b.machine.toLowerCase(), await this.hub.guildsOf(b.machine)] as const)))
   }
 
+  /** The servers a new channel may bring each of those computers into, by its name in lower case: those with no agent yet. */
+  async joins(bots: BotRow[]) {
+    return new Map(await Promise.all(bots.filter((b) => this.able.has(b.clientId)).map(async (b) => [b.machine.toLowerCase(), await this.joinable(b.machine)] as const)))
+  }
+
+  // Who else is let in where one works already is named by `vocorum bots guilds`, as is each server of a semi-trusted one.
+  private async joinable(machine: string) {
+    const { config } = this.hub.options
+    if (['admin', TALK_MACHINE].includes(machine.toLowerCase()) || machineTrust(config, machine) === 'semi') return []
+    const none = this.hub.guilds.map((g) => g.id).filter((id) => id !== config.adminGuildId && this.hub.attended?.has(id) === false)
+    if (!none.length || !config.semiTrusted?.length) return none
+    const dedicated = new Set([...(await this.hub.store.botGuilds())].flatMap(([name, ids]) => (machineTrust(config, name) === 'semi' ? ids : [])))
+    return none.filter((id) => !dedicated.has(id))
+  }
+
+  // Its first channel there is made with it in the server, or it is out again. Another channel of that server waits for this:
+  // it would lose its agent with the first.
+  private async withIt<T>(machine: string, guildId: string, make: () => Promise<T>): Promise<T> {
+    let now: string[]
+    do {
+      await this.coming.get(guildId)
+      now = await this.hub.guildsOf(machine)
+    } while (this.coming.has(guildId))
+    if (now.includes(guildId)) return make()
+    const put = async (ids: string[]) => { await this.hub.store.setBotGuilds(machine, ids); await this.hub.reload() }
+    const turn = Promise.withResolvers<void>()
+    this.coming.set(guildId, turn.promise)
+    try {
+      await put([...now, guildId])
+      return await make().catch(async (e) => {
+        await put((await this.hub.guildsOf(machine)).filter((id) => id !== guildId)).catch((error) => console.error(`[agents] ${machine} stays in a server without a channel of its own there:`, error))
+        throw e
+      })
+    } finally {
+      this.coming.delete(guildId)
+      turn.resolve()
+    }
+  }
+
   only(v: Viewer) {
     if (!this.hub.access.isHubOwner(v.userId)) throw new HttpError(403, 'Only the hub owner gives a channel an agent')
   }
 
-  // In a server its Kimaki works in, and one that opens a folder for a channel of the hub's.
+  // In a server its Kimaki works in or may come into, and one that opens a folder for a channel of the hub's.
   private async here(machine: string, guildId: string) {
-    if (!(await this.hub.machineInGuild(machine, guildId))) throw new AgentRefused(409, `${machine} does not work in this server`, 'not-here')
+    if (!(await this.hub.machineInGuild(machine, guildId)) && !(await this.joinable(machine)).includes(guildId)) throw new AgentRefused(409, `${machine} does not work in this server`, 'not-here')
     if (!this.hub.queues.connected(machine)) throw new AgentRefused(409, `${machine} is not connected`, 'offline')
     if (!this.hub.machineProjects.binds(machine)) throw new AgentRefused(409, `The Kimaki on ${machine} cannot open a folder for a channel. Update it, or use New project`, 'not-here')
   }
@@ -189,11 +235,15 @@ export class ChannelAgents {
     // Asked again after an answer that was lost.
     if (await this.hub.twin.prisma.channel.findUnique({ where: { id }, select: { id: true } })) return make()
     await this.here(machine, place.guildId)
-    const projects = this.hub.machineProjects
     const seen = await this.look(machine, registration, place.guildId, folder)
     const mine = seen.channels.some((c) => c.channel_id === id)
     if (!mine) refuse(seen, folder)
     await this.sameAsSeen(ask, seen, place, id)
+    return this.withIt(machine, place.guildId, () => this.opened(ask, id, attempt, place, seen, make))
+  }
+
+  private async opened<T extends { id: string }>(ask: AgentAsk, id: string, attempt: string | null, place: Place, seen: Checked, make: () => Promise<T>): Promise<T> {
+    const { machine, registration, folder } = ask, projects = this.hub.machineProjects
     const bind = () => projects.passOn(machine, { op: 'bind', channel_id: id, guild_id: place.guildId, ...asks(folder) }, registration)
     // The same bind twice is one: an answer that did not come is asked for once more.
     await bind().catch((e) => { if (lost(e)) return bind(); throw e }).catch(async (e) => {

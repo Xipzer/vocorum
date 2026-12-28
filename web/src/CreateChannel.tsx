@@ -107,7 +107,8 @@ export function CreateChannelDialog({ guildId, category = false, parent: given, 
         </>
       )}
     >
-      {!category && !copy && (
+      {/* A project is a text channel. */}
+      {!category && !copy && !machine && (
         <div className="field">
           <span className="field-label">Channel Type</span>
           <Radios name="create-channel-type" label="Channel Type" value={type} options={[...TYPES]} onChange={(type) => change({ type })} />

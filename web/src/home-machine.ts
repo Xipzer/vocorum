@@ -33,13 +33,21 @@ function onlyHim({ users, me }: HubState, members: GuildMember[]) {
   return asked.only
 }
 
-/** Where his agent answers, told in a server that holds no agent and nobody else who has been here: what he writes there reaches
- *  no one. A server brought from Discord names all its people and bots, of whom none is here yet. */
-export function homeFromAlone(d: typeof store.data, guildId?: string) {
+/** The computer whose agent a new channel brings into a server that has none: the one of Home, else any that runs. */
+export function comesInto(d: typeof store.data, guildId?: string) {
+  if (!guildId || !liveFleet(d) || !d.state?.features?.includes('channel-agent')) return null
+  const can = d.machines.filter((m) => m.online && m.agent_joins?.includes(guildId)), home = visibleHome(d.state)?.machine
+  return (can.find((m) => m.name === home) ?? can[0])?.name ?? null
+}
+
+/** The channel his agent answers in, told in a server that holds no agent and nobody else who has been here: what he writes there
+ *  reaches no one. A server brought from Discord names all its people and bots, of whom none is here yet. Empty: it has no channel
+ *  of its own, and can be brought in here. */
+export function answersElsewhere(d: typeof store.data, guildId?: string) {
   const home = onlineHome(d), state = d.state
-  if (!home || !state || !guildId || guildId === (state.input_guild_id ?? state.guild.id)) return null
+  if (!state || !guildId || !home && !comesInto(d, guildId) || guildId === (state.input_guild_id ?? state.guild.id)) return null
   const members = state.members?.[guildId]
-  return members && !d.machines.some((m) => m.agent_guilds?.includes(guildId)) && onlyHim(state, members) ? home.channel_id : null
+  return members && !d.machines.some((m) => m.agent_guilds?.includes(guildId)) && onlyHim(state, members) ? home?.channel_id ?? '' : null
 }
 
 /** Whether Create Channel makes this computer's new folder and its agent too (channel-agent.ts); in this server, or in any it works in. */

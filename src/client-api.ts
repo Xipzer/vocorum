@@ -1479,7 +1479,7 @@ export class ClientApi {
     const server_time_ms = Date.now()
     if (this.hub.access.isHubOwner(v.userId)) return { machines, sessions, server_time_ms }
     const names = new Set(sessions.map((s) => s.machine?.toLowerCase()))
-    return { machines: machines.filter((m) => names.has(m.name.toLowerCase())).map(({ registration_id, agent_guilds, ...m }) => m), sessions, server_time_ms }
+    return { machines: machines.filter((m) => names.has(m.name.toLowerCase())).map(({ registration_id, agent_guilds, agent_joins, ...m }) => m), sessions, server_time_ms }
   }
 
   async notificationState(v: Viewer) {

@@ -802,7 +802,7 @@ test.skipIf(!ready)('a server with no channels welcomes the owner with first ste
     await visit(p, `${origin}/#/`)
     const welcome = p.locator('.welcome')
     await welcome.getByRole('heading', { name: /Welcome to/ }).waitFor()
-    expect(await welcome.locator('> p').innerText()).toBe('Once Home is set up, ask your agent in #general.')
+    expect(await welcome.locator('> p').innerText()).toBe('Once an agent is connected, ask it in #general.')
     // The mapped channel isn't visible in this snapshot. Don't link to an unavailable chat.
     expect(await welcome.locator('> p').getByRole('button', { name: '#general' }).count()).toBe(0)
     // In a browser the app comes first; machines open Setup and health.
