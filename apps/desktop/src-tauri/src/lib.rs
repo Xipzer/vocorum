@@ -949,12 +949,21 @@ async fn away_let_go(home: Home, upload: String) -> Result<(), String> {
 /// A piece (raw bytes, up to 1 MB) of all he sent that the hub has not heard of, as the one body the hub takes at
 /// /client/left-behind (feature "away-left"): the app sends it once he has left, or iOS does. Headers: "x-version", larger
 /// for each new one (an older one is refused); "x-at", the piece's place; "x-size", all of it, or 0 when nothing is left.
+/// "x-keep" in place of the bytes (feature "left-keep"): `<version> <place> <size>`, where they lie in the one that is here.
 #[tauri::command]
 async fn away_left(home: Home, request: tauri::ipc::Request<'_>) -> Result<(), String> {
   let number = |name: &str| request.headers().get(name).and_then(|v| v.to_str().ok()?.parse::<u64>().ok()).ok_or(format!("no {name}"));
   let (version, size) = (number("x-version")?, number("x-size")?);
-  let bytes = match request.body() {
-    tauri::ipc::InvokeBody::Raw(bytes) => bytes.as_slice(),
+  let had = match request.headers().get("x-keep") {
+    Some(keep) => match keep.to_str().unwrap_or_default().split(' ').map(str::parse).collect::<Result<Vec<u64>, _>>().as_deref() {
+      Ok(&[of, from, long]) => Some(away::had(&home, of, from, long)?),
+      _ => return Err("no x-keep".into()),
+    },
+    None => None,
+  };
+  let bytes = match (&had, request.body()) {
+    (Some(had), _) => had.as_slice(),
+    (_, tauri::ipc::InvokeBody::Raw(bytes)) => bytes.as_slice(),
     _ if size == 0 => &[],
     _ => return Err("no bytes".into()),
   };

@@ -559,6 +559,19 @@ fn behind(home: &Home) -> String {
   format!("{} {BEHIND}", home.label)
 }
 
+/// A piece of the body of a version that lies here, for a later one: the page hands no file over twice.
+pub fn had(home: &Home, version: u64, from: u64, size: u64) -> Result<Vec<u8>, String> {
+  had_in(&folder(home), version, from, size).map_err(|e| e.to_string())
+}
+
+fn had_in(folder: &Path, version: u64, from: u64, size: u64) -> std::io::Result<Vec<u8>> {
+  let mut bytes = vec![0; size.min(PIECE as u64) as usize];
+  let mut kept = std::fs::File::open(folder.join(format!("{BEHIND}-{version}.kept")))?;
+  kept.seek(SeekFrom::Start(from))?;
+  kept.read_exact(&mut bytes)?;
+  Ok(bytes)
+}
+
 /// A piece of all that he sent and the hub has not heard of, as one body for BEHIND_PATH: a later version takes the place of
 /// the one before once it is whole, an older one is refused, and one of no size says that nothing is left.
 pub async fn left(home: &Home, version: u64, at: u64, size: u64, bytes: &[u8]) -> Result<(), String> {
@@ -2480,6 +2493,22 @@ mod tests {
     assert!(ups().is_empty());
     // Of what iOS gave up over and the app has brought nothing is left to wait for.
     within(1, || BUSY.load(Ordering::SeqCst) == 0).await;
+  }
+
+  #[tokio::test]
+  async fn a_later_one_takes_its_files_from_the_one_that_lies_here() {
+    let _one = alone().await;
+    let answers = Arc::new(Mutex::new(vec![]));
+    leave_behind("l5", 1, &answers).await.unwrap();
+    let folder = ups().get("l5").unwrap().rest.0.clone();
+    assert_eq!(had_in(&folder, 1, 3, 7).unwrap(), vec![1; 7]);
+    // Past its end, and one that is not here: the page hands over the bytes.
+    assert!(had_in(&folder, 1, 4, 7).is_err() && had_in(&folder, 2, 0, 1).is_err());
+    leave_behind("l5", 2, &answers).await.unwrap();
+    assert!(had_in(&folder, 1, 0, 1).is_err());
+    // Never more than a piece at once.
+    assert!(had_in(&folder, 2, 0, u64::MAX).is_err());
+    left_in("l5", &folder, 3, 0, 0, &[], |_| unreachable!()).await.unwrap();
   }
 
   #[tokio::test]

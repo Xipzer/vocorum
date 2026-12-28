@@ -344,6 +344,7 @@ const WITH_AN_APPROVAL_KEY: &[&str] = &["step-up", "app-lock", "dock-answer", "a
 // "viewport": the app is the page's one source for its size and the keyboard (--app-width, --app-height, --kb-height, --kb-cover, data-kb, event vocorum:viewport; Keyboard.swift).
 // "away-files": files go on while the app is away: `away_keep`, `away_let_go`, and "upload" in photos_upload's progress (away.rs).
 // "away-left": what he sent and the hub has not heard of goes on too: `away_left` (lib.rs, away.rs).
+// "left-keep": `away_left` takes a stretch of what is here in place of bytes (`x-keep`; lib.rs, away.rs).
 // "photos-ready": photos_ready names the picked photos not sent yet, and each is prepared before Send (ready.rs).
 // "photos-keep": photos_upload_cancel with `keep: true` may pause an upload anywhere and as often as the page likes; `keep: false`
 // after it still has the hub let go of it (parts.rs). With `rest: true` beside `keep: true` nothing more of it goes up until the
@@ -352,7 +353,7 @@ const WITH_AN_APPROVAL_KEY: &[&str] = &["step-up", "app-lock", "dock-answer", "a
 // "photos-video": GET/HEAD /app/photos/video/<id> gives a muted preview of a library video by byte ranges (photos.rs).
 // "export-file": export_file gives an attachment of any size to the share sheet, from the disk (exports.rs).
 // "native-moves": after each keyboard move and each touch on the web view, one window event vocorum:native-move with detail { kind: "keyboard" | "touch", ms, frames, late, longestMs, hz }: the screen's frames as the app's main thread saw them (Moves.swift).
-const ON_IOS: &[&str] = &["photos", "keyboard", "status-tap", "haptics", "photos-pick", "keyboard-overlay", "keyboard-moving", "photos-edit", "scan", "viewport", "photos-video", "native-moves", "away-files", "away-left", "photos-ready", "photos-keep", "photos-size", "export-file"];
+const ON_IOS: &[&str] = &["photos", "keyboard", "status-tap", "haptics", "photos-pick", "keyboard-overlay", "keyboard-moving", "photos-edit", "scan", "viewport", "photos-video", "native-moves", "away-files", "away-left", "left-keep", "photos-ready", "photos-keep", "photos-size", "export-file"];
 // The Mac, Windows and Linux apps.
 // "copy-image": the copy_image command puts an attachment on the system clipboard as an image (lib.rs).
 // "open-video": the open_video command opens an attached film in the computer's own player (films.rs).
@@ -978,7 +979,7 @@ mod tests {
     // Nothing either list said before is gone.
     let mut ios = features_on("ios");
     ios.sort();
-    let mut was = vec!["upload-pieces", "photos", "keyboard", "status-tap", "haptics", "photos-pick", "resumed", "keyboard-overlay", "keyboard-moving", "workspace", "workspace-sites", "photos-edit", "pair-code", "pair-advanced", "scan", "viewport", "hub-fresh", "step-up", "hub-socket", "alerts", "alerts-over", "line-back", "photos-video", "native-moves", "away-files", "away-left", "photos-ready", "photos-keep", "photos-size", "app-icon", "add-computer", "close-local-access", "export-file", "workspace-films", "sign-in-page"];
+    let mut was = vec!["upload-pieces", "photos", "keyboard", "status-tap", "haptics", "photos-pick", "resumed", "keyboard-overlay", "keyboard-moving", "workspace", "workspace-sites", "photos-edit", "pair-code", "pair-advanced", "scan", "viewport", "hub-fresh", "step-up", "hub-socket", "alerts", "alerts-over", "line-back", "photos-video", "native-moves", "away-files", "away-left", "left-keep", "photos-ready", "photos-keep", "photos-size", "app-icon", "add-computer", "close-local-access", "export-file", "workspace-films", "sign-in-page"];
     was.sort();
     was.extend(["app-lock", "dock-answer"]);
     was.extend(cfg!(feature = "dock").then_some("dock"));
