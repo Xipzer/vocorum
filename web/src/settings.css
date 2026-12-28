@@ -159,12 +159,9 @@
 .settings-nav-item > svg {
   flex: none;
 }
-/* Only the leading glyph carries the cue, including on touch. */
-:is(.settings-nav-item, .settings-phone-row):is([data-icon='eye'], [data-icon='key'], [data-icon='shield']) > svg:first-child {
-  color: color-mix(in srgb, var(--ok) 80%, var(--text-muted));
-}
-:is(.settings-nav-item, .settings-phone-row)[data-icon='bell'] > svg:first-child {
-  color: color-mix(in srgb, var(--warn) 75%, var(--text-muted));
+/* The signs of a list that leads to pages are all of one colour, white, as Discord's: colour stands on the pages themselves. */
+:is(.settings-nav-item, .settings-phone-row):not(.red) > svg:first-child {
+  color: var(--text-strong);
 }
 .settings-nav-item > span {
   min-width: 0;
@@ -180,9 +177,6 @@
 .settings-nav-item[aria-current='page'] {
   background: color-mix(in srgb, var(--accent) 12%, var(--sel));
   color: var(--text-strong);
-}
-.settings-nav-item[aria-current='page'] > svg:first-child {
-  color: var(--settings-highlight);
 }
 .settings-nav-item.red {
   color: var(--danger-text);
@@ -1526,14 +1520,14 @@ select.settings-input {
   min-height: var(--sheet-row-h);
   padding: 0 12px 0 16px;
   font: 500 16px/22px var(--font);
-  color: var(--text);
+  color: var(--text-strong);
   text-align: left;
 }
 .settings-phone-row + .settings-phone-row {
   border-top: 1px solid var(--group-line);
 }
-.settings-phone-row svg {
-  color: var(--text-faint);
+.settings-phone-row > svg {
+  color: var(--text-muted);
 }
 /* A row with its glyph, as Discord's iOS settings and action sheets: a 26px glyph centred 28pt in,
    the label 56pt in, and the rule between rows starting under the label. */
@@ -1544,7 +1538,6 @@ select.settings-input {
 }
 .settings-phone-row > svg:first-child {
   flex: none;
-  color: var(--text-muted);
 }
 .settings-phone-row > span {
   flex: 1;

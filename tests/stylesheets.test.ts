@@ -600,3 +600,10 @@ test('figures of one width are for numbers, never for words that run on', () => 
   const uses = listed.flatMap((file) => [...fs.readFileSync(path.join(dir, file), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{[^{}]*tabular-nums/g)].map((m) => m[1]!.trim().replace(/\s+/g, ' ')))
   expect(uses.filter((rule) => !known.includes(rule) && !rule.endsWith('> .row-time'))).toEqual([])
 })
+
+// They are all white, as in Discord: colour stands on the pages, not on the way to them.
+test('no sign in the list of Settings has a colour of its own', () => {
+  const rules = [...fs.readFileSync(path.join(dir, 'settings.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+  const own = rules.filter(([, of, says]) => /\.settings-(nav-item|phone-row)\b/.test(of!) && /data-icon|nth-|aria-current/.test(of!) && /svg/.test(of!) && /(^|[\s;])(color|fill|stroke|opacity):/.test(says!))
+  expect(own.map(([, of]) => of!.trim())).toEqual([])
+})
