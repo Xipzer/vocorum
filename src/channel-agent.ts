@@ -133,7 +133,8 @@ export class ChannelAgents {
     const turn = Promise.withResolvers<void>()
     this.coming = { guildId, done: turn.promise }
     try {
-      // Another computer may have come into it meanwhile.
+      // It, or another computer, may have come into it meanwhile.
+      if (await this.hub.machineInGuild(machine, guildId)) return await make()
       if (!(await this.joinable(machine)).includes(guildId)) throw new AgentRefused(409, `${machine} does not work in this server`, 'not-here')
       try {
         await put((now) => [...now, guildId])
