@@ -81,6 +81,8 @@ test.skipIf(!behaviour)('a phone: a thread\'s page opens on its agent, and what 
     await row(p, 'The old mill').waitFor()
     await row(p, 'All 4').waitFor()
     expect((await shownTexts(cards(p).locator('.panel-section'))).map((s) => s.replace(/\s*\d+$/, ''))).toEqual(['Works with', 'Its pages'])
+    // Each page has the sign of what it is, and the row to all of them has none.
+    expect(await cards(p).locator('.agent-card').last().locator('.agent-row').evaluateAll((all) => all.map((el) => !!el.querySelector('.agent-sign')))).toEqual([true, true, true, false])
     expect(await cards(p).locator('.member').count()).toBe(0)
     // Nothing here is under a finger's size, runs out of its card, or is cut where there is room.
     for (const el of await cards(p).locator('button.agent-row').all()) expect((await el.boundingBox())!.height).toBeGreaterThanOrEqual(44)

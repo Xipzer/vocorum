@@ -12,9 +12,10 @@ import { sleepOf } from './busy-contract.ts'
 import { cardGrows } from './card-grows.ts'
 import { E } from './emoji.tsx'
 import { isGuest } from './guests/frames.ts'
-import { Icon } from './icons.tsx'
+import { Icon, type IconName } from './icons.tsx'
 import { modelActions } from './ModelMenus.tsx'
 import { selectedModel } from './models.ts'
+import { ProviderMark } from './providers.tsx'
 import { useRowsGlide } from './rows-glide.ts'
 import { offersStop, stopOrSay } from './run-actions.tsx'
 import { STATE_WORDS, stateWord } from './state-words.ts'
@@ -25,7 +26,7 @@ import { StopButton } from './StopButton.tsx'
 import { agentIn, byId, sameValues, store, useLinkedSessions, useStore } from './store.ts'
 import { askWords, fromTime, linkless, plain, shortAgo, untilTime } from './text.ts'
 import { UsageBar } from './UsageBar.tsx'
-import { useWorkspaceItems } from './workspace-items.ts'
+import { useWorkspaceItems, type WorkspaceItem } from './workspace-items.ts'
 import { useSleep } from './SendWay.tsx'
 import { Beside, Wakes } from './Tally.tsx'
 import { Said } from './Unheard.tsx'
@@ -82,11 +83,14 @@ function Now({ id, session, took, ended }: { id: string; session: SessionSummary
   )
 }
 
-/** `mark`: a thread's dot at its start; it opens a thread, as a row of the list does, without a chevron. */
-function Row({ mark, name, value, onClick }: { mark?: ReactNode; name: ReactNode; value?: ReactNode; onClick: (e: React.MouseEvent<HTMLElement>) => void }) {
+const signOf = (item: WorkspaceItem): IconName => item.form ? 'poll' : item.kind === 'site' ? 'link' : item.kind === 'email' ? 'mail' : item.kind === 'doc' ? 'file' : 'apps'
+
+/** `mark`: a thread's dot at its start; it opens a thread, as a row of the list does, without a chevron. `sign`: what kind of thing it is. */
+function Row({ mark, sign, name, value, onClick }: { mark?: ReactNode; sign?: IconName; name: ReactNode; value?: ReactNode; onClick: (e: React.MouseEvent<HTMLElement>) => void }) {
   return (
     <button className="agent-row" onClick={onClick}>
       {mark}
+      {sign && <Icon name={sign} size={20} className="agent-sign" />}
       <span className="agent-name" dir="auto">{name}</span>
       {value && <span className="agent-value num">{value}</span>}
       {!mark && <Icon name="chevron" size={16} className="agent-go" />}
@@ -129,7 +133,7 @@ export function AgentCards({ id, onOpen, onSheet }: { id: string; onOpen: (threa
       <Now id={id} session={session} took={took} ended={ended} />
       <div className="agent-card">
         {modelActions(id, model, () => {}).map((action, i) => (
-          <Row key={action.label} name={action.label} value={action.sub} onClick={(e) => modelActions(id, model, from(e))[i]?.run()} />
+          <Row key={action.label} name={action.label} value={i === 0 && model && action.sub ? <><ProviderMark model={model} size={14} decorative />{action.sub}</> : action.sub} onClick={(e) => modelActions(id, model, from(e))[i]?.run()} />
         ))}
         {used !== undefined && contextAction(id, () => {}).map(({ label, value, disabled }) => (
           <div key={label} className="agent-row agent-context">
@@ -150,7 +154,7 @@ export function AgentCards({ id, onOpen, onSheet }: { id: string; onOpen: (threa
       {pages.length > 0 && <>
         <div className="panel-section">Its pages</div>
         <div className="agent-card">
-          {pages.slice(0, PAGES).map((item) => <Row key={item.id} name={<E>{item.title}</E>} value={shortAgo(item.updated_at)} onClick={() => openItemInWorkspace(id, item.id, item.v)} />)}
+          {pages.slice(0, PAGES).map((item) => <Row key={item.id} sign={signOf(item)} name={<E>{item.title}</E>} value={shortAgo(item.updated_at)} onClick={() => openItemInWorkspace(id, item.id, item.v)} />)}
           {pages.length > PAGES && <Row name={`All ${pages.length}`} onClick={() => openWorkspace(id)} />}
         </div>
       </>}

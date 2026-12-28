@@ -42,6 +42,8 @@
 .agent-under:has(> .tallies) { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: left; }
 .agent-moon, .agent-go { flex: none; color: var(--text-muted); }
 .agent-row { position: relative; }
+.agent-sign { flex: none; color: var(--accent-mark); }
+.agent-value > .provider-mark { margin-right: 6px; vertical-align: -2px; }
 .agent-row + .agent-row::before {
   content: '';
   position: absolute;
