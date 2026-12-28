@@ -11,11 +11,14 @@ afterAll(async () => { await f?.stop() })
 
 const HOUR = 3_600_000, DAY = 24 * HOUR
 type Size = 'desktop' | 'phone'
+const device = (name: string, platform: string | null, online: boolean, current = false) => ({ id: name, name, created_at: Date.now() - DAY, last_seen_at: Date.now() - HOUR, current, online, push: true, kind: platform ? 'app' : 'web', ...(platform && { app: { version: '0.2.9', build: null, platform, at: Date.now() } }) })
+
+type State = Parameters<Parameters<typeof rewriteState>[1]>[0]
 
 /** Settings as he opens it, its list in sight, and the way to a page and back. */
-async function settings(p: Page, size: Size) {
+async function settings(p: Page, size: Size, more: (s: State) => object = () => ({})) {
   const press = (at: Locator) => (size === 'phone' ? at.tap() : at.click())
-  await rewriteState(p, (s) => ({ ...s, features: [...new Set([...(s.features ?? []), 'setup-health', 'backup', 'project-registration'])], general_agent: { channel_id: f.demo.website.id, machine: 'workstation' } }))
+  await rewriteState(p, (s) => ({ ...s, features: [...new Set([...(s.features ?? []), 'setup-health', 'backup', 'project-registration'])], general_agent: { channel_id: f.demo.website.id, machine: 'workstation' }, ...more(s) }))
   const open = async () => {
     await f.go(p, size === 'phone' ? '#/channels' : `#/c/${f.demo.website.id}`)
     if (size === 'phone') { await p.locator('.user-panel-me').tap(); await p.locator('.profile-dock button').first().tap() }
@@ -34,7 +37,6 @@ async function settings(p: Page, size: Size) {
 for (const size of ['desktop', 'phone'] as const) test.skipIf(!behaviour)(`${size}: a device is shown as what it is, with a dot while it is in use`, async () => {
   const p = await f.page(size)
   try {
-    const device = (name: string, platform: string | null, online: boolean, current = false) => ({ id: name, name, created_at: Date.now() - DAY, last_seen_at: Date.now() - HOUR, current, online, push: true, kind: platform ? 'app' : 'web', ...(platform && { app: { version: '0.2.9', build: null, platform, at: Date.now() } }) })
     await p.route('**/client/devices', (r) => r.fulfill({ json: { devices: [device('Sam’s iPhone', 'ios', true, true), device('Studio', 'macos', true), device('Attic', 'windows', false), device('Kitchen iPad', 'ios', false)] } }))
     const s = await settings(p, size)
     await s.to('Devices')
@@ -214,3 +216,54 @@ test.skipIf(!behaviour)('everyone an administrator is such a catch while it is o
     expect(await edges()).toEqual([])
   } finally { await p.context().close() }
 }, 60_000)
+
+/** The lines between two rows in sight: what the row under one begins with, and how far from where its words start it begins. */
+const lines = (page: Locator) => page.locator('.settings-phone-row, .settings-item, .settings-channel, .settings-list > *, .update-devices summary').evaluateAll((rows) => rows.flatMap((row) => {
+  const line = getComputedStyle(row, '::before'), holds = row.matches('.settings-member') ? row.firstElementChild! : row, first = holds.firstElementChild!
+  if (line.content === 'none' || line.height !== '1px' || !row.getClientRects().length) return []
+  const words = holds.querySelector(':scope > :is(.settings-item-text, .welcome-text, .update-name)') ?? (row.matches('.settings-phone-row') ? holds.querySelector('span')! : first)
+  const sign = first === words ? 'words' : (first.getAttribute('class') ?? '').split(' ')[0] || first.localName
+  return [{ row: `${row.classList[0] ?? row.localName}: ${sign}`, off: Math.round((row.getBoundingClientRect().left + parseFloat(line.left) - words.getBoundingClientRect().left) * 10) / 10 }]
+}))
+
+test.skipIf(!behaviour)('phone: the line between two rows starts where the words do on every page, whatever the row begins with', async () => {
+  const p = await f.page('phone')
+  try {
+    // Two of all that a row can begin with.
+    await p.route('**/client/devices', (r) => r.fulfill({ json: { devices: [device('Studio', 'macos', true), device('Attic', 'windows', false)] } }))
+    await p.route('**/client/setup/health*', (r) => r.fulfill({ json: { checked_at: Date.now(), servers_checked_at: null, rows: OPEN } }))
+    await p.route('**/client/setup/extras', (r) => r.fulfill({ json: ['talk', 'voice-notes', 'updates'].map((id) => ({ id, state: 'off', line: 'A line' })) }))
+    await p.route(/\/client\/backup(\?places)?$/, (r) => r.fulfill({ json: { choice: 'folder', folder: '/media/attic', name: 'Attic', running: false, looking: false, found: [], here: { at: Date.now() - HOUR, bytes: 84e6 }, there: { at: Date.now() - HOUR, bytes: 6e9 } } }))
+    const seen = new Set<string>(), s = await settings(p, 'phone', (s) => {
+      const role = (guild: string, id: string, name: string, position: number, permissions: string) => ({ ...s.roles![guild]!.find((r) => r.id === guild)!, id, name, position, permissions })
+      return { roles: Object.fromEntries(Object.entries(s.roles ?? {}).map(([guild, all]) => [guild, [...all, role(guild, '901', 'Keepers', 1, '16'), role(guild, '902', 'Pilots', 2, '32')]])),
+        members: Object.fromEntries(Object.entries(s.members ?? {}).map(([guild, all]) => [guild, all.map((m) => ({ ...m, roles: ['901', '902'] }))])) }
+    })
+    const read = async (page: string, at: Locator) => {
+      await expect.poll(() => at.locator('.outlines').count(), { message: page }).toBe(0)
+      const all = await lines(at)
+      expect(all.filter((line) => line.off), page).toEqual([])
+      for (const { row } of all) seen.add(row)
+    }
+    const every = async () => {
+      const list = p.locator('.settings-push.list')
+      await read('the list', list)
+      for (const name of await list.locator('.settings-phone-row:not(.red) > span').allInnerTexts()) {
+        await s.to(name)
+        await s.page.waitFor()
+        await read(name, s.page)
+        if (name === 'Setup and health') { await s.page.locator('.settings-health-rest').tap(); await read('the checks that are fine', s.page) }
+        if (name === 'Roles') { await s.page.getByRole('button', { name: 'Edit Keepers' }).tap(); await s.page.getByText(/^Members · \d/).waitFor(); await read('a role', s.page); await p.locator('.settings-push.page .settings-phone-head button').first().tap(); await s.page.getByRole('button', { name: 'Edit Keepers' }).waitFor() }
+        await s.back()
+      }
+    }
+    await every()
+    await f.go(p, '#/channels')
+    await p.locator('.side-title').first().tap()
+    await p.locator('.sheet-item', { hasText: 'Server Settings' }).tap()
+    await p.locator('.settings-phone-row').first().waitFor()
+    await every()
+    expect([...seen].sort()).toEqual(['extra-row: svg', 'settings-channel: settings-role-dot', 'settings-channel: svg', 'settings-item: state-sign', 'settings-item: words', 'settings-list-row: avatar', 'settings-list-row: settings-device',
+      'settings-list-row: settings-role-dot', 'settings-list-row: state-sign', 'settings-member: member-avatar', 'settings-phone-row: svg', 'summary: svg'])
+  } finally { await p.context().close() }
+}, 150_000)

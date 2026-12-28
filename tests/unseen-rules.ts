@@ -128,6 +128,7 @@ export const UNSEEN: Unseen[] = [
   ['settings-feedback', 'a value saved by a button under it (passes)'],
   [/\.settings-item > \.state-sign/, 'a backup that was made (settings-inside)'],
   [/\.settings-note > \.state-sign/, 'a hub with nothing left to do (settings-inside)'],
+  [/\.settings-list-row:has\(> \.settings-role-dot\)/, 'a role that adds to what everyone may do (settings-inside)'],
   ['update-devices', 'an app that says which of his devices are up to date (update-panel)'],
   ['update-said', 'an app that looks for its own update (update-panel)'],
   [/\.confirm-card > \.command-line/, 'the hub’s own computer, its browser told where it goes on (every-browser)'],

@@ -84,6 +84,9 @@ dl.update-detail { display: grid; grid-template-columns: max-content minmax(0, 1
   .updates-page .settings-label > [role='status'] { font-size: min(20px, 5.1vw); }
   .updates-page .settings-item + .settings-note { margin-top: 12px; }
   .updates-page summary { padding-inline: 12px; gap: 8px; }
+  /* The line over one is that of every row there (settings.css). */
+  .update-devices summary { position: relative; }
+  .update-devices details + details { border-top: 0; }
   .update-auto summary { grid-template-columns: 20px minmax(0, 1fr) 16px; row-gap: 2px; }
   .update-auto summary small { grid-area: 2 / 2; }
   .update-auto summary > svg { grid-row: 1 / 3; }
