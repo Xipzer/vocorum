@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { snowflake } from '../src/config.ts'
 import { behaviour, startFold } from './fold-kit.ts'
+import { pairedEvents } from './paired-events.ts'
 
 // What he sends moves the chat once. The line under it ("Waiting for Studio") came with the hub's answer, a tenth of a
 // second after the message, and lifted everything a second time.
@@ -12,8 +13,9 @@ for (const size of ['phone', 'desktop'] as const) test.skipIf(!behaviour)(`his o
   const p = await f.page(size)
   try {
     const id = f.demo.website.id
-    let seq = 0, emit!: (t: string, d: object) => void
-    await p.routeWebSocket('**/client/events', (ws) => { emit = (t, d) => ws.send(JSON.stringify({ t, d, s: seq++ })); emit('HELLO', {}) })
+    // The hub's own line: a greeting made up here has the page read the chat again a second later, from a hub that was
+    // never given what is sent below.
+    const line = await pairedEvents(f, p), emit = (t: string, d: object) => line.send(JSON.stringify({ t, d }))
     await p.route('**/client/state*', async (route) => {
       const response = await route.fetch({ headers: { ...route.request().headers(), 'x-vocorum-state': '' } }), state = await response.json()
       await route.fulfill({ json: { ...state, features: [...new Set([...(state.features ?? []), 'delivery', 'delivery-state'])] } })
@@ -52,7 +54,7 @@ for (const size of ['phone', 'desktop'] as const) test.skipIf(!behaviour)(`his o
       return p.evaluate(() => { const w = window as unknown as { seen: Array<{ tall: number; line: string; sending: boolean }>; watching: boolean }; w.watching = false; return w.seen })
     }
     const steady = (seen: Awaited<ReturnType<typeof send>>, line: string) => {
-      expect(seen.map((s) => s.sending)).toEqual([true, false])
+      expect(seen.map((s) => s.sending), JSON.stringify(seen)).toEqual([true, false])
       expect(new Set(seen.map((s) => s.tall)).size, JSON.stringify(seen)).toBe(1)
       expect(seen.map((s) => s.line)).toEqual([line, line])
     }
@@ -60,10 +62,10 @@ for (const size of ['phone', 'desktop'] as const) test.skipIf(!behaviour)(`his o
     steady(await send('First, with nobody there'), '')
     // The thread's agent takes messages: said from the first frame, also before the hub ever answered so here.
     answers = true
-    emit('SESSION_STATE', { id, state: 'idle', sendChoice: true, machine: 'Studio' })
+    await emit('SESSION_STATE', { id, state: 'idle', sendChoice: true, machine: 'Studio' })
     steady(await send('Then with Studio there'), 'Waiting for Studio')
     // An older machine offers no choice; that the last message had the line is enough.
-    emit('SESSION_STATE', { id, state: 'idle', machine: 'Studio' })
+    await emit('SESSION_STATE', { id, state: 'idle', machine: 'Studio' })
     steady(await send('And once more to it'), 'Waiting for Studio')
   } finally { await p.context().close() }
 }, 60_000)
