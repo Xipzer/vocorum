@@ -100,7 +100,7 @@ export async function fillSurfaces(f: Fold) {
   await website.send(`<@${owner}> the deploy needs your login`)
   await (await website.send('The harbour is open on Friday')).pin()
   const lounge = await guild.channels.create({ name: 'lounge', type: ChannelType.GuildVoice })
-  const forum = await guild.channels.create({ name: 'ideas', type: ChannelType.GuildForum, availableTags: [{ name: 'bug' }, { name: 'docs' }] })
+  const forum = await guild.channels.create({ name: 'ideas', type: ChannelType.GuildForum, availableTags: [{ name: 'bug', emoji: { id: null, name: '🐛' } }, { name: 'docs' }] })
   await forum.threads.create({ name: 'Dark mode for the docs', message: { content: 'Too bright at night.' } })
   const quiet = await guild.channels.create({ name: 'quiet', type: ChannelType.GuildText, parent: kimaki.parentId! }) as TextChannel
 

@@ -451,8 +451,13 @@ export const STATES: Surface[] = [
   } },
   { name: 'what the setup lacks', walk: async (at) => {
     const { p, press, look, screen } = at, row = (id: string, more: object) => ({ id, group: 'hub', state: 'todo', title: 'Alerts on iPhone and iPad', line: 'Apple gives no key for them yet.', ...more })
-    await rewriteState(p, (state) => ({ ...state, hub_owner: true, features: [...new Set([...(state.features ?? []), 'setup-health'])] }))
+    const computers = [{ name: 'studio', online: true }, { name: 'laptop', online: false }].map((one) => ({ ...one, registration_id: `r-${one.name}`, features: ['projects'], running: 0, waiting: 0, failed: 0 }))
+    const folder = (name: string, under_root: boolean) => ({ path: `${under_root ? '/srv/work' : '/srv/older'}/${name}`, name, kind: 'git', under_root })
+    await rewriteState(p, (state) => ({ ...state, hub_owner: true, machines: computers.map((one) => one.name), features: [...new Set([...(state.features ?? []), 'setup-health', 'project-registration'])] }))
+    await p.route('**/client/overview*', (r) => r.fulfill({ json: { machines: computers, sessions: [], server_time_ms: Date.now() } }))
+    await p.route('**/client/machines/studio/projects*', (r) => r.fulfill({ json: { registration_id: 'r-studio', root: { path: '/srv/work', how: 'kept' }, projects: ['harbour', 'lamps', 'tides'].map((name, i) => ({ channel_id: `${i + 1}`, name, directory: `/srv/work/${name}` })), candidates: [folder('timetable', true), folder('old-mill', false)] } }))
     await p.route('**/client/setup/health*', (r) => r.fulfill({ json: { checked_at: Date.now(), rows: [
+      row('projects studio', { group: 'machines', title: 'Projects on Studio', line: 'New projects go in /srv/work. 3 connected. 2 more folders there look like projects.', projects: { machine: 'studio', path: '/srv/work', connected: 3, more: 2 } }), row('projects laptop', { group: 'machines', state: 'problem', title: 'Projects on Laptop', line: 'Laptop didn’t say where its projects are.', projects: { machine: 'laptop', path: null, connected: 0, more: 0 } }),
       row('level', { group: 'security', title: 'Who reaches the hub', line: 'Every program on this computer can.', commands: ['vocorum config set localAccess off', 'vocorum restart'] }), row('apple-push', { ignorable: true, commands: ['vocorum apple-key add <AuthKey.p8>'] }), row('comes-back', { title: 'After a restart', line: 'The hub does not come back by itself.', commands: ['crontab -e, then add: @reboot VOCORUM_DIR=/srv/vocorum/state /usr/local/lib/node/bin/node /srv/vocorum/share/releases/latest/bin/vocorum.js restart'] }),
       row('tailscale', { group: 'machines', state: 'problem', title: 'Tailscale', line: 'It does not run on this computer.', fix: 'Repair' }), row('bots', { group: 'machines', state: 'done', title: 'Agents', line: 'All of them answer.' }), row('old', { group: 'discord', ignored: true, title: 'Old Server', line: 'Not brought over.' }),
     ] } }))
@@ -461,9 +466,12 @@ export const STATES: Surface[] = [
     // On a phone each check is a line, and what to run stands on the page behind it.
     if (screen === 'phone') {
       await press(p.locator('.settings-content .settings-item.opens', { hasText: 'Who reaches the hub' }))
-      await p.locator('.settings-behind > .behind .command-line').nth(1).waitFor()
-    } else await p.locator('.settings-content .command-line').nth(1).waitFor()
-    await look('Settings, Setup and health, what to run')
+      const behind = p.locator('.settings-behind > .behind')
+      await behind.locator('.command-line').nth(1).waitFor(); await look('Settings, Setup and health, what to run')
+      await atRest(p); await behind.getByRole('button', { name: 'Back', exact: true }).tap(); await behind.waitFor({ state: 'detached' })
+      await press(p.locator('.settings-content .settings-item.opens', { hasText: 'Studio' }))
+      await behind.locator('.settings-item', { hasText: 'old-mill' }).waitFor(); await look('Settings, Setup and health, a computer’s projects')
+    } else { await p.locator('.settings-content .command-line').nth(1).waitFor(); await look('Settings, Setup and health, what to run') }
   } },
   { name: 'moving from Discord', walk: async (at) => {
     const { p, press, look, screen } = at, servers = [{ id: '1', name: 'Garden Club', icon: null }, { id: '2', name: 'Weather Station', icon: null }]

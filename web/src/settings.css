@@ -466,8 +466,7 @@ html[data-chrome]:has(.settings-window) .titlebar {
 .settings-heading + :not(.settings-note) {
   margin-top: 12px;
 }
-/* A section's own buttons beside its title and note, at the right edge. On a phone two or
-   more take a row of their own under the note, at its start; one stays there and the words wrap (as .settings-item below). */
+/* A section's own buttons beside its title and note, at the right edge: the words wrap (as .settings-item below). */
 .settings-group-head {
   display: flex;
   align-items: center;
@@ -501,13 +500,6 @@ html[data-chrome]:has(.settings-window) .titlebar {
 .settings-layer:not(.phone, .dialog) .settings-title + .settings-group > .settings-group-head:first-child .settings-note:first-child {
   color: var(--text);
 }
-.settings-layer.phone .settings-group-head:has(> .settings-actions .button ~ .button) {
-  flex-wrap: wrap;
-  gap: 12px;
-}
-.settings-layer.phone .settings-group-head:has(> .settings-actions .button ~ .button) > .settings-group-head-text {
-  flex-basis: 100%;
-}
 /* Its switch, button or arrow stands in the middle of the row, however many lines the words beside it have. */
 .settings-item {
   display: flex;
@@ -526,15 +518,6 @@ html[data-chrome]:has(.settings-window) .titlebar {
 }
 .settings-item.stack > .settings-item-control:has(> .colour-choice) {
   container-type: inline-size;
-}
-/* A button stays at the right, in the middle of its row, whatever the row says and however many there are: the words wrap.
-   Where a narrow phone would leave them less than 120px beside two buttons, the second one goes under the first. */
-.settings-layer.phone :is(.settings-item, .settings-list-row):has(.settings-actions > .button ~ .button) {
-  flex-wrap: nowrap;
-  & > .settings-item-text { min-width: 80px; }
-  & > .settings-item-text:has(> .settings-item-note) { min-width: min(120px, 45%); }
-  & > .settings-item-control { flex-shrink: 1; }
-  & .settings-actions { justify-content: flex-end; }
 }
 .settings-item-text {
   flex: 1;
@@ -1123,7 +1106,6 @@ select.settings-input {
   background: linear-gradient(var(--accent) 0 0) top / 100% 96px no-repeat, var(--bg-3);
   box-shadow: inset 0 0 0 1px var(--line-raised);
 }
-.settings-profile > .settings-profile-avatar { box-shadow: 0 0 0 6px var(--bg-3); }
 .settings-profile > .settings-profile-name { min-height: 40px; }
 .settings-profile-avatar,
 .settings-server-icon {
@@ -1538,7 +1520,7 @@ button.settings-channel.category {
 }
 /* A card keeps clear of what is no row: a field, a choice, a line of buttons. */
 .settings-layer.phone :is(.settings-field, .settings-radios, .settings-list, .settings-actions, .settings-feedback, .settings-said:not(:empty), .settings-input, .paste-field, .oneoff, .settings-add-actions) + .settings-item,
-.settings-layer.phone .settings-item + :is(.settings-field, .settings-radios, .settings-list, .settings-actions) {
+.settings-layer.phone .settings-item + :is(.settings-field, .settings-actions) {
   margin-top: 16px;
 }
 .settings-push {
