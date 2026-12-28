@@ -216,10 +216,10 @@
   --measure-context: #7d5bdc;
   --measure-memory: #0a9181;
   --measure-cpu: #0f82cc;
-  --measure-gpu: #9553d0;
+  --measure-gpu: #9d3fbe;
   --measure-disk: #5f6ce0;
   --measure-first: #bf3fa2;
-  --measure-cache: #0a8ea6;
+  --measure-cache: #2961ce;
   /* Native controls, scrollbars and form fields draw for a light page. */
   color-scheme: light;
 }

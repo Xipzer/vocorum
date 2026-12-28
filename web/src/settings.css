@@ -857,15 +857,15 @@ select.settings-input {
   inset: 6px;
   background: var(--accent-ink);
 }
-.settings-radio.on .settings-dot {
+:is(.settings-radio.on, [role='radio'][aria-checked='true']) .settings-dot {
   box-shadow: inset 0 0 0 2px var(--accent-mark);
 }
-.settings-radio.on .settings-dot::before,
-.settings-radio.on .settings-dot::after {
+:is(.settings-radio.on, [role='radio'][aria-checked='true']) .settings-dot::before,
+:is(.settings-radio.on, [role='radio'][aria-checked='true']) .settings-dot::after {
   transform: none;
   transition-duration: var(--move);
 }
-.settings-radio.on .settings-dot::after {
+:is(.settings-radio.on, [role='radio'][aria-checked='true']) .settings-dot::after {
   transition-duration: var(--tick-in);
 }
 .settings-swatch {

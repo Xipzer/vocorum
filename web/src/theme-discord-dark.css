@@ -204,10 +204,10 @@
   --measure-context: #ae90ff;
   --measure-memory: #2bd3b5;
   --measure-cpu: #4ab6ff;
-  --measure-gpu: #c98df8;
+  --measure-gpu: #d68af2;
   --measure-disk: #97a5ff;
   --measure-first: #f285d6;
-  --measure-cache: #38cfe0;
+  --measure-cache: #6aa2ff;
 }
 
 /* Discord's iPad app is its iPhone app on a larger screen, and so are its colours (measured from both:

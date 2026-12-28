@@ -204,10 +204,10 @@
   --measure-context: #ae90ff;
   --measure-memory: #2bd3b5;
   --measure-cpu: #4ab6ff;
-  --measure-gpu: #c98df8;
+  --measure-gpu: #d68af2;
   --measure-disk: #97a5ff;
   --measure-first: #f285d6;
-  --measure-cache: #38cfe0;
+  --measure-cache: #6aa2ff;
 }
 /* On a phone and an iPad a sheet and the cards on it are one step apart, by the same two steps as in Dark
    (theme-discord-dark.css), where they are measured: the card is the hover's fill on the sheet, its rule Discord's

@@ -30,6 +30,7 @@ import { Tally } from './Tally.tsx'
 import { fromTime } from './text.ts'
 import { CountBadge } from './CountBadge.tsx'
 import { Logs } from './Logs.tsx'
+import { Spark } from './Measure.tsx'
 import { selectLogs, useLogAccess, useMachineLogs } from './machine-log.ts'
 import { MACHINE_LIVE_FEATURE, useMachineLive, useMachinesAsked, useMachinesEarlier, useMachinesFailed, readMachinesAgain, usePlans, usePlansAsked, usePlansEarlier, usePlansFailed, usePlansSilent, readPlansAgain, type Machine } from './dashboard-reports.ts'
 import { every } from './seconds.ts'
@@ -46,19 +47,6 @@ const useFeature = (name: string) => useStore((d) => d.state?.features?.includes
 const gb = (bytes: number) => (bytes >= 1e12 ? `${+(bytes / 1e12).toFixed(1)} TB` : `${Math.round(bytes / 1e9)} GB`)
 const pct = (used: number, total: number) => (total ? Math.round((used / total) * 100) : 0)
 const tone = (p: number) => (p >= 90 ? 'bad' : p >= 75 ? 'warn' : 'ok')
-
-function Spark({ values }: { values: number[] }) {
-  const w = 72
-  const h = 20
-  // Its room is there from the first number on; a line needs two.
-  const pts = values.length < 2 ? '' : values.map((v, i) => `${(i / (values.length - 1)) * w},${h - (Math.min(100, v) / 100) * h}`).join(' ')
-  return (
-    <svg className="db-spark" width={w} height={h} viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none" aria-hidden="true">
-      {pts && <><polyline points={`0,${h} ${pts} ${w},${h}`} className="db-spark-fill" />
-      <polyline points={pts} className="db-spark-line" /></>}
-    </svg>
-  )
-}
 
 // What the hub said within this time is as good as now.
 const NOW_MS = 30_000

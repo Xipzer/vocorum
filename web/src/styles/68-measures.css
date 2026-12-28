@@ -23,8 +23,9 @@
    Its track has a breath of the hue. */
 .measure-bar { position: relative; display: block; height: 6px; border-radius: 3px; overflow: hidden; }
 .measure-bar, .usage-bar[data-measure] { background: color-mix(in srgb, var(--hue) 17%, transparent); }
-.measure-bar > i { position: absolute; inset: 0 auto 0 0; width: calc(var(--part, 0) * 100%); min-width: 6px; border-radius: inherit; transition: width calc(var(--move) * 3) ease-out; }
-:is(.measure-bar, .usage-bar[data-measure]) > i { background: linear-gradient(90deg, color-mix(in oklab, var(--hue) 38%, var(--measure-deep)), var(--hue)); }
+.measure-bar[data-thin] { height: 3px; border-radius: 2px; }
+.measure-bar > i { position: absolute; inset: 0 auto 0 0; width: calc(var(--part, 0) * 100%); min-width: 6px; border-radius: inherit; background: var(--hue); transition: width calc(var(--move) * 3) ease-out; }
+.usage-bar[data-measure] > i { background: linear-gradient(90deg, color-mix(in oklab, var(--hue) 38%, var(--measure-deep)), var(--hue)); }
 :is(.measure-bar, .usage-bar)[data-none] { background: var(--fill-control-hover); }
 .measure-bar[data-none] > i { display: none; }
 /* The same in an icon's place, as heavy as the icons over it. */
