@@ -324,6 +324,8 @@ export const readEdges = (): { near: Near[]; beside: Beside[] } => {
     }
     // A tab or a row that begins at the card's own edge has no line with what stands inside.
     const flush = (o: Row, side: 'left' | 'right') => { const own = o.t.el.closest('button, a, [role=tab], [role=button]'); return own && card.contains(own) && Math.abs(rect(own)[side] - box[side]) < 3 }
+    // Words side by side that go on in a next line end where they end, also where one line is enough.
+    const broken = (o: Row) => { const strip = o.t.el.closest('button, a, [role=tab], [role=radio]')?.parentElement, s = strip && css(strip); return !!s && s.flexWrap === 'wrap' && /^(normal|flex-start|start)$/.test(s.justifyContent) }
     for (const row of rows) {
       row.sort((a, b) => a.t.r.left - b.t.r.left)
       const first = row[0]!, last = row.reduce((m, o) => (o.t.r.right > m.t.r.right ? o : m))
@@ -331,7 +333,7 @@ export const readEdges = (): { near: Near[]; beside: Beside[] } => {
       const next = first.t.kind === 'words' ? undefined : row.find((o) => o.t.kind === 'words' && o.t.r.left >= first.t.r.right - 1)
       if (next && next.t.r.left - first.t.r.right < 40) words.push({ ...next, icon: first })
       const before = row.filter((o) => o !== last && o.t.r.right <= last.t.r.left + 1).reduce((m, o) => Math.max(m, o.t.r.right), -Infinity)
-      if (box.right - last.t.r.right < 72 && last.t.r.left - before >= 12 && Number.isFinite(before) && !flush(last, 'right') && !centred(last)) ends.push(last)
+      if (box.right - last.t.r.right < 72 && last.t.r.left - before >= 12 && Number.isFinite(before) && !flush(last, 'right') && !centred(last) && !broken(last)) ends.push(last)
     }
     for (const [line, list] of [['start', starts], ['words', words], ['end', ends]] as const) {
       const side = line === 'end' ? 'right' : 'left'

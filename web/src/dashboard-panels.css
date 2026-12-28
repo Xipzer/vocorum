@@ -49,6 +49,8 @@
 .dashboard-panel .schedule-scope .link-button { flex: none; }
 .side-panel.dashboard-panel:not(.popout) .dashboard-tabs .panel-tabs { gap: 0; justify-content: space-evenly; }
 .side-panel.dashboard-panel:not(.popout) .dashboard-tabs .tab { flex: 1 0 auto; }
+/* Six words and a count, with room between them and beside them. */
+@media (max-width: 359px) { .side-panel.dashboard-panel:not(.popout) .dashboard-tabs .tab { font-size: 13px; } }
 
 /* Add a computer (AddComputer.tsx). */
 .db-add-computer { align-self: flex-start; margin-top: 12px; gap: 6px; }
