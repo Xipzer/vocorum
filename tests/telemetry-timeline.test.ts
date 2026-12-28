@@ -98,7 +98,7 @@ test('no path of class names is ever among the words', async () => {
   expect(JSON.stringify([await day(), await lines(id, 0, 24 * HOUR), await lines(id, 0, 24 * HOUR, 60)])).not.toMatch(/ > |\[role|div|button\.|channel-list/)
   const names = [undefined, '', 'x', 'div.never-seen > button.also-not', 'div.never-seen', 'a', 'div.sheet[role=menu] > button.new-thing[role=menuitem]', 'section.settings-group > div.odd > button.strange', 'aside.side-panel[role=dialog] > input[type=text]']
   expect(names.map((n) => controlWords(n))).toEqual(['the page', 'the page', 'the page', 'a button', 'the page', 'a link', 'a menu item', 'a button in Settings', 'a field in a panel'])
-  expect([placeWords('div.odd'), layerWords('div.odd'), layerWords('div.modal[role=dialog] div.sheet[role=menu]'), viewWords('page:usage'), viewWords('page:other'), viewWords('thread:board'), viewWords()]).toEqual(['the page', 'a window', 'a menu', 'the Usage page', 'a page', 'the Board of a chat', 'a page'])
+  expect([placeWords('div.odd'), layerWords('div.odd'), layerWords('div.modal[role=dialog] div.sheet[role=menu]'), viewWords('page:usage'), viewWords('page:harbour:boats'), viewWords('page:other'), viewWords('thread:board'), viewWords()]).toEqual(['the page', 'a window', 'a menu', 'the Usage page', 'the Boats page', 'a page', 'the Board of a chat', 'a page'])
 })
 
 test('the speed: the middle and the slowest tenth of what is a wait, against the week before, and nothing of what only looks like one', async () => {

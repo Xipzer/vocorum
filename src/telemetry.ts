@@ -228,10 +228,13 @@ export function cleanName(value: unknown, classes: Set<string>, between = ' > ')
   return kept.every((part) => part !== undefined) ? kept.join(between) : undefined
 }
 
-/** A view as it is kept: one of VIEWS (with ":board"), or a page this hub has. */
+/** A view as it is kept: one of VIEWS (with ":board"), or a page this hub has, with the word it has for the one of its own that is open. */
 export function cleanView(value: unknown, pages: Set<string>): string | undefined {
   if (typeof value !== 'string') return undefined
-  if (value.startsWith('page:')) return pages.has(value.slice(5)) ? value : 'page:other'
+  if (value.startsWith('page:')) {
+    const whole = value.slice(5), id = whole.split(':')[0]!
+    return pages.has(whole) ? value : pages.has(id) ? `page:${id}` : 'page:other'
+  }
   const [view, board, ...rest] = value.split(':')
   return VIEWS.has(view!) && rest.length === 0 && (board === undefined || board === 'board') ? value : undefined
 }
@@ -383,7 +386,7 @@ export class Telemetry {
     const [gen] = (await this.hub.store.db.execute({ sql: 'SELECT value FROM hub_flags WHERE name = ?', args: [GENERATION] })).rows
     this.gen = gen ? Number(gen['value']) : 1
     this.readApp()
-    this.pages = new Set(this.hub.extensions.map((x) => x.id))
+    this.pages = new Set(this.hub.extensions.flatMap((x) => [x.id, ...(x.views ?? []).map((view) => `${x.id}:${view}`)]))
     this.prune()
   }
 

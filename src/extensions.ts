@@ -14,6 +14,8 @@ export type HubExtension = {
   id: string
   // Surfaces of its own that the owner's usage counts may name (src/usage/allow.ts), beside the app's.
   counts?: Surfaces
+  /** Where its page has more than one behind its address: a plain word for each, so that his record (telemetry.ts) says which he opened. */
+  views?: string[]
   start?(): Promise<void> | void
   stop?(): Promise<void> | void
   // undefined: not this extension's path. null answers 204, anything else is sent as JSON.

@@ -85,6 +85,16 @@ export function viewOf(hash: string, kindOf: (id: string) => string | undefined 
   return hash === '' || hash === '#' || hash === '#/' ? 'home' : 'other'
 }
 
+// Which of its own a page shows, where its address does not say it.
+let within: { page: string; view: string } | undefined
+/** A page with more than one behind its address says which is open, by one of the words its extension has for
+ *  them (`views`), and before its address changes. */
+export function showsView(page: string, view: string) {
+  if (within?.page === page && within.view === view) return
+  within = { page, view }
+  current?.moved()
+}
+
 // A press that stays within SLOP for HOLD_MS is a hold; let go before it is a tap; moved past SWIPE
 // is a swipe along its longer axis. Thresholds as the app's own gestures use (a long press at 500 ms).
 const SLOP = 10
@@ -202,6 +212,18 @@ export class Recorder {
     if (this.waiting.length >= FLUSH_AT) void this.flush(document.visibilityState === 'hidden')
   }
 
+  /** Another view stands there, and no address told it. */
+  moved() {
+    if (this.view() !== this.lastView) this.addView()
+  }
+  private lastView = ''
+  private lastHash = ''
+  private addView() {
+    this.lastView = this.view()
+    this.lastHash = location.hash
+    this.add({ k: 'view' })
+  }
+
   /** The hub's generation, from its state and its event: a new one means he erased, and what waits here goes. */
   generation(gen: number | undefined) {
     if (gen === undefined || gen === this.gen) return
@@ -292,8 +314,9 @@ export class Recorder {
     const at = (e: { clientX: number; clientY: number }) => ({ x: e.clientX / Math.max(1, innerWidth), y: e.clientY / Math.max(1, innerHeight) })
     const named = (target: EventTarget | null) => nameOf(target instanceof Element ? (target as unknown as Named) : null)
 
-    this.add({ k: 'view' })
-    on('hashchange', () => this.add({ k: 'view' }))
+    this.addView()
+    // The page may have told its view before the address did.
+    on('hashchange', () => { if (location.hash !== this.lastHash) this.addView() })
 
     // Taps, holds and swipes: where the press began, on what, and how it ended.
     const began = new Map<number, { n: string | undefined; x: number; y: number; on: Element | null; was: string }>()
@@ -558,7 +581,7 @@ export function installTelemetry({ state, subscribe, send }: { state: () => HubW
     return channel ? CHANNEL_KINDS[channel.type] : undefined
   }
   placeKind = kindOf
-  const recorder = (current = new Recorder(send, () => viewOf(location.hash, kindOf)))
+  const recorder = (current = new Recorder(send, () => { const view = viewOf(location.hash, kindOf); return within && view === `page:${within.page}` ? `${view}:${within.view}` : view }))
   const follow = () => {
     recorder.generation(state()?.telemetry_gen)
     if (state()?.telemetry === true && state()?.hub_owner === true) return recorder.start()

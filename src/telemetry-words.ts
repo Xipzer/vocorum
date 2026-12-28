@@ -86,7 +86,7 @@ export const layerWords = (name = '') => {
 const VIEWS: Record<string, string> = { home: 'the start page', mentions: 'Mentions', channel: 'a channel', thread: 'a thread', dm: 'a direct message', voice: 'a voice channel', forum: 'a forum', chat: 'a chat' }
 /** The kind of page: "a thread", "the Usage page". */
 export function viewWords(view = ''): string {
-  const [kind = '', rest] = view.split(':')
+  const [kind = '', page, within] = view.split(':'), rest = within ?? page
   if (kind === 'page' && rest && rest !== 'other') return `the ${rest[0]!.toUpperCase()}${rest.slice(1).replace(/[-_]/g, ' ')} page`
   return rest === 'board' ? 'the Board of a chat' : (VIEWS[kind] ?? 'a page')
 }

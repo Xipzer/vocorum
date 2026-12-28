@@ -25,6 +25,8 @@ test("a name is a path of known words: tags, the app's own class names, roles; a
   expect(cleanView('thread:board', new Set())).toBe('thread:board')
   expect(cleanView('page:dashboard', new Set(['dashboard']))).toBe('page:dashboard')
   expect(cleanView('page:My secret page', new Set(['dashboard']))).toBe('page:other')
+  // Which of a page's own is open, by the words its extension has for them.
+  expect(['page:harbour:boats', 'page:harbour:my secret boat', 'page:harbour', 'page:quay:boats'].map((v) => cleanView(v, new Set(['harbour', 'harbour:boats'])))).toEqual(['page:harbour:boats', 'page:harbour', 'page:harbour', 'page:other'])
   for (const v of ['1400000000000000123', 'Save draft', 'thread:1400000000000000123', 'general']) expect(cleanView(v, new Set()), v).toBeUndefined()
 })
 
