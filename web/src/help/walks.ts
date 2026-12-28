@@ -79,8 +79,11 @@ const sendAs = (name: 'Queue' | 'Add' | 'Fork', why: string, done: Done) => (d: 
   ]),
 ]
 
-/** The newest message on the screen. */
-const LAST = '.app > .chat .message:not(:has(~ .message ~ .message))'
+/** The newest message on the screen: what an agent does stands among them as a row without an id, and has no menu. */
+const newest = (one: string) => `.app > .chat ${one}:not(:has(~ ${one}))`
+const LAST = newest('.message[id]')
+/** The newest that is not bookmarked yet: a bookmarked one says "Remove Bookmark" there. */
+const NOT_KEPT = newest('.message[id]:not([data-kept])')
 const INBOX = ['[role=tab]|Bookmarks', '.side-panel button|Bookmarks', 'button|Bookmarks']
 const EMPTY = 'No picture is here yet. Ask for one, then come back.'
 const ADDS = '.settings-layer button.success|Add', PAIRS = '.settings-layer .every-browser button|Ask every browser to pair', NO_PAIRS = 'Every browser pairs already, or no other device is signed in yet.', NO_OTHER = 'No other device is signed in.'
@@ -136,7 +139,7 @@ export const WALKS: Record<string, Walk> = {
   jump: { from: 'list', steps: (d) => [mouse(d) ? { say: 'Press `Ctrl+K`.', at: '', done: { seen: '.switcher-item' } } : { say: 'Write a few letters here.', at: '.sidebar input', done: { typed: '.sidebar input' } }], end: (d) => (mouse(d) ? 'A few letters, then `Enter`.' : 'Tap the chat you want.'), endAt: (d) => (mouse(d) ? '.switcher-item' : '.sidebar .channel') },
   find: { from: 'thread', steps: (d) => [searching(d)], end: (d) => `**${mouse(d) ? 'Filters' : 'Search options'}** narrow it: who, where, when.`, endAt: ['.search-panel button|Filters', 'button|Search options'] },
   'search-author': { from: 'thread', steps: (d) => [searching(d), { say: 'Write `from:me` and a word.', at: SEARCH, near: '.search-panel', done: { typed: SEARCH } }], end: 'It finds only what you wrote.', endAt: '.search-panel' },
-  bookmark: { from: 'thread', steps: (d) => [menu(d, 'this message', LAST, 'No message is here yet.'), { ...item(d, 'Bookmark Message', MENU), done: { gone: MENU } }, ...(mouse(d) ? [] : [that(d, 'the arrow back', '.app > .chat .chat-header .menu', '.inbox-button')]), that(d, 'the inbox', '.inbox-button', INBOX)], end: '**Bookmarks** has it now, until you take it out.', endAt: INBOX },
+  bookmark: { from: 'thread', steps: (d) => [menu(d, 'this message', NOT_KEPT, 'No message is here to bookmark.'), { ...item(d, 'Bookmark Message', MENU), done: { gone: MENU } }, ...(mouse(d) ? [] : [that(d, 'the arrow back', '.app > .chat .chat-header .menu', '.inbox-button')]), that(d, 'the inbox', '.inbox-button', INBOX)], end: '**Bookmarks** has it now, until you take it out.', endAt: INBOX },
   remind: { from: 'thread', steps: (d) => [menu(d, 'this message', LAST, 'No message is here yet.'), item(d, 'Create Reminder', `${MENU}|Tomorrow`)], end: 'Say when.', endAt: `${MENU}|Tomorrow` },
   look: { from: 'list', steps: (d) => settings(d, 'Appearance'), end: 'Press a colour. It changes at once.', endAt: '.settings-layer [role=radiogroup], .settings-content [role=radiogroup]' },
   keys: { from: 'list', steps: (d) => (mouse(d) ? [{ say: 'Press `Ctrl+/`.', at: '', done: { seen: `${DIALOG} h2|Keyboard shortcuts` } }] : []), end: 'Every key is here.', endAt: `${DIALOG} h2|Keyboard shortcuts` },

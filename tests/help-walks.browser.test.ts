@@ -70,3 +70,9 @@ test.skipIf(!ready)('what this hub has no more is said in words, also a step fur
     expect((await goThrough(p, 'every-browser', { touch: true, names: [] })).trail.at(-1)).toBe('Every browser pairs already, or no other device is signed in yet.')
   } finally { await p.context().close() }
 }, 120_000)
+
+test.skipIf(!ready).each(SCREENS)('with the newest message in the Inbox already, the way goes by the one before it: %s', async (device) => {
+  const topic = TOPICS.find((t) => t.id === 'bookmark')!
+  for (const text of ['Thank you', 'That is all for today']) await on.hub.say(on.hub.busy.id, text)
+  for (let n = 0; n < 2; n++) expect((await way(device, topic))?.wrong).toEqual([])
+}, 120_000)
