@@ -229,6 +229,20 @@ export function ColourChoice({ target, label, value: saved, onSave, disabled, gr
  *  has one thing at its right, and what more there is to do stands on the page behind it (Behind). */
 export const PageRoom = createContext(true)
 export const useRoomy = () => useContext(PageRoom)
+/** Which of its rows have their page open, kept by the page they stand on (Settings.tsx, Content). */
+export const PagesOpen = createContext<{ roomy: boolean; open: Set<string> } | null>(null)
+/** Whether the page behind a row is open. A phone laid on its side has the room, and the rows are drawn another way:
+ *  turned back, the page he was on is there again. A row that goes by itself takes its page with it. */
+export function usePageOpen(id: string): [boolean, (open: boolean) => void] {
+  const kept = useContext(PagesOpen), roomy = useRoomy()
+  const [open, setOpen] = useState(() => kept?.open.has(id) === true)
+  useEffect(() => () => { if (kept?.roomy === roomy) kept.open.delete(id) }, [kept, roomy, id])
+  return [open, (on) => {
+    if (on) kept?.open.add(id)
+    else kept?.open.delete(id)
+    setOpen(on)
+  }]
+}
 
 type ItemProps = { label: ReactNode; note?: ReactNode; children?: ReactNode; stack?: boolean; /** A bar for what is under way in it (Fold), along its foot. */ foot?: ReactNode; /** How it stands: its sign, before the words. */ state?: Standing; /** A catch he has to know before he goes on, at most one a page: the card's edge (card-edges.css). */ edge?: 'info' | 'warn'
   /** Its picture or sign, before the words. */ lead?: ReactNode; /** Its time, after the name. */ when?: ReactNode; /** What it is set to, or how much of it there is, at its right. */ value?: ReactNode; /** Said of it to who hears the page, where pictures or a bar say it. */ says?: string

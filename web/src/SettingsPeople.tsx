@@ -27,7 +27,7 @@ import { ReadersRows } from './guests/ReadersMark.tsx'
 import { below, Sheet, sessionActions, usePress, type SheetAt, type SheetSpec } from './Sheet.tsx'
 import { isPhone } from './viewport.ts'
 import { machineName, store, THREAD_TYPES, unnamed, usePresence, usePresences, useStore } from './store.ts'
-import { Act, Behind, ColourChoice, Confirm, currentGuild, Feedback, Group, hex, Item, Page, Switch, TextSetting, Thing, ThingSign, useEditorReturn, useFeedback, useInnerPage, useRoomy } from './SettingsKit.tsx'
+import { Act, Behind, ColourChoice, Confirm, currentGuild, Feedback, Group, hex, Item, Page, Switch, TextSetting, Thing, ThingSign, useEditorReturn, useFeedback, useInnerPage, useRoomy, usePageOpen } from './SettingsKit.tsx'
 import { PressButton } from './PressButton.tsx'
 import { useWish } from './wish.ts'
 import { clockLeft, dayTime } from './text.ts'
@@ -1111,7 +1111,7 @@ function MemberRow({ state, ctx, member }: { state: HubState; ctx: GuildCtx; mem
     />
   )
   const chips = <RoleChips ctx={ctx} member={member} name={name} label={`Roles of ${name}`} run={feedback.run} />
-  const roomy = useRoomy(), [open, setOpen] = useState(false), { held, addable } = rolesToChange(ctx, member)
+  const roomy = useRoomy(), [open, setOpen] = usePageOpen(`member ${member.user_id}`), { held, addable } = rolesToChange(ctx, member)
   const called = <span className="settings-called" style={colour}>{label}{user?.bot && <BotTag />}</span>
   // One line each where there is no room for more: what he may do with them stands on the page behind it.
   if (!roomy) {

@@ -8,7 +8,7 @@ import { api, type TalkSetup as Setup, type TalkStrength } from './api.ts'
 import { refused, useWhenBack } from './known.ts'
 import { navigationViewer } from './navigation-viewer.ts'
 import { Icon } from './icons.tsx'
-import { Behind, Confirm, Feedback, Group, Item, Radios, useFeedback } from './SettingsKit.tsx'
+import { Behind, Confirm, Feedback, Group, Item, Radios, useFeedback, usePageOpen } from './SettingsKit.tsx'
 import { SendMark } from './SendMark.tsx'
 import { useSoundWaits } from './sound-waits.ts'
 import { store, useStore } from './store.ts'
@@ -77,7 +77,7 @@ export function TalkSetup({ titled = true }: { /** The page is not called so its
 /** The same on a page with no room for it: one quiet row, and the choices on the page behind. */
 export function TalkRow() {
   const setup = useTalkSetup()
-  const [open, setOpen] = useState(false)
+  const [open, setOpen] = usePageOpen('talk')
   const listed = useStore((d) => d.state?.features?.includes('extras') === true)
   if (!setup || (listed && offered(setup.now))) return null
   const { state, strength } = setup.now

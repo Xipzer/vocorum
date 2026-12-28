@@ -58,7 +58,7 @@ import { ageIn, clock, clockSeconds, dayMonth, leave, machineLabel, motion, plai
 import { LIFECYCLE_NOTE, LIFECYCLE_TEXT, wasTitle } from './thread-names.ts'
 import { unheardWords } from './unheard.ts'
 import { AppLock, canLock } from './AppLock.tsx'
-import { Act, Behind, BehindAt, IMAGE_LIMIT, PictureEdit, takeBehind, Thing, ThingSign, useRoomy, ColourChoice, Confirm, currentGuild, Feedback, Group, hex, Item, message, mutedText, Page, PageHead, PageRoom, Radios, Slider, Switch, TextSetting, useFeedback } from './SettingsKit.tsx'
+import { Act, Behind, BehindAt, PagesOpen, IMAGE_LIMIT, PictureEdit, takeBehind, Thing, ThingSign, useRoomy, ColourChoice, Confirm, currentGuild, Feedback, Group, hex, Item, message, mutedText, Page, PageHead, PageRoom, Radios, Slider, Switch, TextSetting, useFeedback } from './SettingsKit.tsx'
 import { NotLoaded } from './NotLoaded.tsx'
 import { openTimeline } from './usage/state.ts'
 import { hasTimeline } from './usage/timeline.tsx'
@@ -151,7 +151,9 @@ function Content({ children }: { children: ReactNode }) {
     seen.observe(page.current!)
     return () => seen.disconnect()
   }, [])
-  return <div ref={page} className="settings-content"><PageRoom.Provider value={roomy}>{children}</PageRoom.Provider></div>
+  const [kept] = useState(() => ({ roomy, open: new Set<string>() }))
+  kept.roomy = roomy
+  return <div ref={page} className="settings-content"><PageRoom.Provider value={roomy}><PagesOpen.Provider value={kept}>{children}</PagesOpen.Provider></PageRoom.Provider></div>
 }
 
 function Shell({ label, groups, section, onSection, title, onClose, dialog, footer, sheet, from, children }: { label: string; groups: NavGroup[]; section: string | null; onSection: (id: string | null) => void; title: string; onClose: () => void; dialog?: boolean; footer?: ReactNode; /** Phones: one pull down takes it away (a channel's settings, as Discord's sheet). */ sheet?: boolean; /** What it was opened from (a channel's page): a pull down takes that away with it. */ from?: () => void; children: ReactNode }) {

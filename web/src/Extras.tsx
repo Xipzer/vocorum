@@ -15,7 +15,7 @@ import { useSignInAt } from './login.tsx'
 import { alertsUnwanted, enablePush, pushSupported } from './notify.ts'
 import { PressButton } from './PressButton.tsx'
 import { MeasureBar } from './Measure.tsx'
-import { Behind, Feedback, Group, Item, useFeedback } from './SettingsKit.tsx'
+import { Behind, Feedback, Group, Item, useFeedback, usePageOpen } from './SettingsKit.tsx'
 import { store, useStore } from './store.ts'
 import { TalkChoice, TalkTerms, useTalkSetup } from './TalkSetup.tsx'
 
@@ -168,7 +168,7 @@ export function ExtrasGroup({ shown }: { shown: boolean }) {
 /** The same on a page with no room for it: one quiet row, and all of it on the page behind. */
 export function ExtrasRow() {
   const extras = useExtras()
-  const [open, setOpen] = useState(false)
+  const [open, setOpen] = usePageOpen('extras')
   const kept = useRef(new Set<string>()).current
   for (const r of extras?.all ?? []) if (r.state !== 'on') kept.add(r.id)
   const rows = extras?.all.filter((r) => kept.has(r.id)) ?? []

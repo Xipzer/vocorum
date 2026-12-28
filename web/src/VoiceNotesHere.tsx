@@ -11,7 +11,7 @@ import { refused } from './known.ts'
 import { PressButton } from './PressButton.tsx'
 import { LoginContext } from './login.tsx'
 import type { Unheard } from './resume.ts'
-import { Act, Behind, Confirm, Feedback, Group, Item, Thing, ThingSign, useFeedback } from './SettingsKit.tsx'
+import { Act, Behind, Confirm, Feedback, Group, Item, Thing, ThingSign, useFeedback, usePageOpen } from './SettingsKit.tsx'
 import { refold } from './unfold.ts'
 import { hubAway } from './writes.ts'
 
@@ -125,7 +125,7 @@ export function VoiceNotesGroup() {
 /** The same on a page with no room for it: one quiet row, and the rest on the page behind. */
 export function VoiceNotesRow() {
   const { now, choose } = useVoiceNotes()
-  const [open, setOpen] = useState(false)
+  const [open, setOpen] = usePageOpen('voice-notes')
   const [asked, setAsked] = useState(false)
   const feedback = useFeedback({ latestOnly: true, target: 'voice-notes' })
   if (!now || now.state === 'none') return null

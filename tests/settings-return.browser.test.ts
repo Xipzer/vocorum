@@ -1,7 +1,7 @@
 // Phones: Back from a Settings page and in again comes back where he was on it, also on a page
 // whose list is read again on the way in and arrives after the page is drawn.
 import { afterAll, beforeAll, expect, test } from 'vitest'
-import { ready, startFold, type Fold } from './fold-kit.ts'
+import { atRest, backToList, ready, startFold, type Fold } from './fold-kit.ts'
 import { hubGap } from './hub-gap.ts'
 
 let f: Fold
@@ -100,3 +100,34 @@ test.skipIf(!ready)('turning the phone and back keeps where he was reading, not 
     await expect.poll(() => content.evaluate(el => el.scrollTop)).toBeCloseTo(1500, -1)
   } finally { await p.context().close() }
 }, 40_000)
+
+// On its side a phone has room for all of a row, and the rows are drawn another way: what was open behind one went with that.
+test.skipIf(!ready)('turning the phone and back has the page behind a row open again, and only that one', async () => {
+  const p = await f.page('phone')
+  try {
+    await f.go(p, `#/c/${f.demo.kimaki.id}`)
+    await backToList(p)
+    await p.locator('.side-title').tap()
+    await p.getByRole('menuitem', { name: 'Server Settings' }).tap()
+    await p.locator('.settings-phone-row', { hasText: /^Members/ }).tap()
+    const page = p.locator('.settings-push.page:not(.behind) .settings-content'), over = p.locator('.settings-behind > .behind')
+    const turn = async () => {
+      await p.setViewportSize({ width: 844, height: 390 })
+      await over.waitFor({ state: 'detached' })
+      await p.setViewportSize({ width: 390, height: 844 })
+      await page.locator('.settings-item.opens').first().waitFor({ state: 'attached' })
+    }
+    await page.locator('.settings-item.opens', { hasText: 'Owner' }).tap()
+    await over.getByRole('heading', { name: 'Member', exact: true }).waitFor()
+    const name = await over.locator('.settings-thing h3').innerText()
+    await turn()
+    await expect.poll(() => over.locator('.settings-thing h3').allInnerTexts()).toEqual([name])
+    await atRest(p)
+    await over.getByRole('button', { name: 'Back', exact: true }).tap()
+    await over.waitFor({ state: 'detached' })
+    // Closed by him it stays so.
+    await turn()
+    await p.waitForTimeout(400)
+    expect(await over.count()).toBe(0)
+  } finally { await p.context().close() }
+}, 60_000)
