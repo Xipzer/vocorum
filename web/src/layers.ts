@@ -624,6 +624,9 @@ const backOpen = new Set<string>()
 // layer there took an older one's entry for its own and got none, and Back closed the one under it as well. An id says which page's it is.
 const PAGE = Math.random().toString(36).slice(2)
 const entryLayers = (): string[] => (Array.isArray(history.state?.layers) ? history.state.layers : [])
+// A page that starts anew has none of the layers its entry lists, and what is under that entry is of the page before: Back onto it
+// would load that one. React counts its ids from the start again, so a layer opened now took such a name for its own entry, and got none.
+if (typeof window !== 'undefined' && entryLayers().length) history.replaceState({ ...history.state, layers: [] }, '')
 // A link that opens a layer (#/inbox) makes a history entry of its own (see linkEntry).
 const LINK = 'link'
 // The layers of the entry he was on before the newest one: a link's fresh entry has no state yet.
