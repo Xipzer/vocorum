@@ -10,7 +10,7 @@ import { machineName } from '../machine-names.ts'
 import { jobs, openHubDb, readJson } from './local.ts'
 import { iconOf, minutesLeft } from './icons.ts'
 import { kimakiLogin } from './login.ts'
-import { goOnBringing } from './bring.ts'
+import { goOnBringing, lastRun, running } from './bring.ts'
 import { restOf, snowflakeTime, TEXT_TYPES } from './rest.ts'
 import { discordPeer, going, readSide, type ConnectStage } from './side.ts'
 
@@ -184,8 +184,10 @@ export class CatchUp {
     const runs = await discordRuns(this.paths), back = runs && this.ran !== true
     this.ran = runs
     const reads = readsOf(this.paths), short = (readSide(this.paths)?.servers ?? []).some((g) => comesAgain(lacksOf(reads[g.id])))
-    if (!short) this.tries = 0
-    const again = short && now - this.last > againAfter(this.tries)
+    // A run writes its report anew as it goes: before it comes to what failed, nothing seems to be missing.
+    const works = (short || this.tries > 0) && (await running(this.paths))
+    if (!short && !works) this.tries = 0
+    const again = short && !works && now - Math.max(this.last, Date.parse(lastRun(this.paths).finished ?? '') || 0) > againAfter(this.tries)
     if (!runs || !(slept || back || again || now - this.last > DAY || (now - this.last > 5 * LOOK_MS && this.waits()))) return
     if (again) this.tries++
     this.last = now

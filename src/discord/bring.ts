@@ -136,8 +136,8 @@ function serversOf(login: Kept): Seen['servers'] {
   return servers
 }
 
-const lastRun = (paths: HubPaths) => readJson<{ started?: string; finished?: string | null }>(path.join(paths.root, 'import', 'report.json'), {})
-const running = async (paths: HubPaths) => (await jobs(paths)).some((job) => job.name === 'import' && job.running)
+export const lastRun = (paths: HubPaths) => readJson<{ started?: string; finished?: string | null }>(path.join(paths.root, 'import', 'report.json'), {})
+export const running = async (paths: HubPaths) => (await jobs(paths)).some((job) => job.name === 'import' && job.running)
 // Between the press and the job's first word.
 const BEGINS_MS = 15_000
 
@@ -186,6 +186,8 @@ export async function bringServer(paths: HubPaths, id: string): Promise<void> {
 const left = (paths: HubPaths, asked: Named[]) => { const report = readsOf(paths); return asked.filter((g) => !report[g.id]?.whole).map((g) => g.id) }
 
 async function read(paths: HubPaths, servers: string[], quick: boolean, tries = 0) {
+  // Discord was asked meanwhile, and somebody may have pressed.
+  if (await running(paths)) return
   keep(paths, { ...kept(paths)!, run: { at: new Date().toISOString(), servers, ...(tries && { tries }) } })
   await detach(paths, 'import', ['discord', 'import', ...servers, '--bring', ...(quick ? ['--quick'] : [])])
 }
@@ -197,7 +199,9 @@ export async function goOnBringing(paths: HubPaths, now = Date.now()): Promise<v
   const login = kept(paths)
   if (!login) return
   const before = login.run, at = Date.parse(before?.at ?? '') || 0, tries = before?.tries ?? 0, report = readsOf(paths)
-  const lacking = now - at < againAfter(tries) ? [] : login.asked.filter((g) => comesAgain(lacksOf(report[g.id]))).map((g) => g.id)
+  // Counted from its end: a long one would be followed at once.
+  const ended = Math.max(at, Date.parse(lastRun(paths).finished ?? '') || 0)
+  const lacking = now - ended < againAfter(tries) ? [] : login.asked.filter((g) => comesAgain(lacksOf(report[g.id]))).map((g) => g.id)
   if ((!left(paths, login.asked).length && !lacking.length) || (await running(paths))) return
   const there = await serversOf(login)
   if (!Array.isArray(there)) return
