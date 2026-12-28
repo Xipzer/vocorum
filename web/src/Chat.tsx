@@ -3824,8 +3824,10 @@ export function Chat({
           going.go(null, { turned: true, pace })
           return pace
         }
-        const rose = follow.rise(el, by, fadeUnder(el), pace)
-        noteLast(el)
+        const rose = follow.rise(el, by, fadeUnder(el), pace), before = lastRows.current, up = before.height - paneOf(el)
+        // A row that has changed with it is still to be seen to (fitted): only the foot's own part is told here.
+        if (going.tall === inner.offsetHeight) noteLast(el)
+        else lastRows.current = { ...before, height: paneOf(el), rows: before.rows.map(({ row, y }) => ({ row, y: y - up })) }
         return (rose && follow.pace) || pace
       },
       held: (down) => {

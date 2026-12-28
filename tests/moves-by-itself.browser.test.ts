@@ -181,6 +181,36 @@ for (const size of ['phone', 'desktop'] as const) test.skipIf(!behaviour)(`as he
   } finally { await p.context().close() }
 }, 90_000)
 
+// The foot is seen to first, and told that all of the chat had been: what changed in a row had no way then.
+for (const [how, notes] of [['that fits its window', 2], ['longer than its window', 20]] as const) test.skipIf(!behaviour)(`a line that goes from a message as a notice comes over the box takes the rows along on their way, in a chat ${how}`, async () => {
+  const p = await f.page('desktop', { theme: 'dark' }), thread = await f.demo.kimaki.threads.create({ name: 'Water the beans' })
+  try {
+    for (let i = 0; i < notes; i++) await thread.send(`Note ${i}\nA second line of it.`)
+    if (engine === 'webkit') await pairedEvents(f, p)
+    await f.go(p, `#/c/${thread.id}`)
+    await p.locator('.message').nth(notes - 1).waitFor()
+    await p.locator('.message').last().evaluate((row: HTMLElement) => { row.style.paddingBottom = '62px' })
+    await p.waitForTimeout(1500)
+    await longer(p, 8)
+    for (const comes of [false, true]) {
+      const { before, first, after } = await p.evaluate(async (comes) => {
+        const [row, last] = [...document.querySelectorAll<HTMLElement>('.message')].slice(-2) as [HTMLElement, HTMLElement], foot = document.querySelector<HTMLElement>('.chat-foot')!, top = () => row.getBoundingClientRect().top, before = top()
+        last.style.paddingBottom = comes ? '62px' : '2px'
+        if (comes) foot.style.removeProperty('--notice-keep')
+        else foot.style.setProperty('--notice-keep', '30px')
+        await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))
+        const first = top()
+        await Promise.allSettled(document.querySelector('.chat')!.getAnimations({ subtree: true }).map((run) => run.finished))
+        return { before, first, after: top() }
+      }, comes)
+      const said = JSON.stringify({ comes, before, first, after })
+      expect(Math.abs(after - before), said).toBeGreaterThan(20)
+      expect(Math.abs(first - before), said).toBeLessThan(6)
+      await p.waitForTimeout(500)
+    }
+  } finally { await p.context().close() }
+}, 90_000)
+
 /** An agent thinks in a chat that fills the phone: the box of its thought, and more of it. */
 async function thinking(p: Page) {
   const thread = await f.demo.kimaki.threads.create({ name: 'Speed up the docs build' }), words = 'The docs build spends most of its time in the image step. '
