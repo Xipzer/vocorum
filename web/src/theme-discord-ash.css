@@ -64,11 +64,11 @@
   --busy: var(--pink);
   --busy-rgb: 255 46 136;
   --pearl-light: 1;
-  --pearl-y: 0.78;
-  --pearl-k: 0.17;
+  --pearl-y: 0.75;
+  --pearl-k: 0.27;
   --pearl-quiet-light: 0.9;
-  --pearl-quiet-y: 0.68;
-  --pearl-quiet-k: 0.14;
+  --pearl-quiet-y: 0.67;
+  --pearl-quiet-k: 0.23;
   --link: #76aff6;
   --ok: #3d9e60;
   --success-button: #008545;

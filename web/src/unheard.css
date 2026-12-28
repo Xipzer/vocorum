@@ -19,7 +19,7 @@
   --sheen: var(--pearl-light);
   --shine: var(--pearl-y);
   --vivid: var(--pearl-k);
-  --half: calc((var(--sheen) + var(--shine)) / 2);
+  --half: calc(0.35 * var(--sheen) + 0.65 * var(--shine));
   --bright: color(srgb var(--sheen) var(--sheen) var(--sheen));
   --silver: color(srgb var(--half) var(--half) var(--half));
   --lilac: color(srgb calc(var(--shine) + 0.05 * var(--vivid)) calc(var(--shine) - 0.12 * var(--vivid)) calc(var(--shine) + 1 * var(--vivid)));
@@ -28,11 +28,11 @@
   --round: var(--lilac), var(--silver), var(--ice), var(--silver), var(--blush), var(--silver);
   --flow: 520px 0, 180px 50%;
   /* Two rounds from corner to corner, so the piece goes on beside and under itself without a seam. */
-  background: linear-gradient(105deg, transparent 24%, var(--bright) 50%, transparent 76%) 0 0 / 260px 100%, linear-gradient(to bottom left, var(--round), var(--round), var(--lilac)) 0 50% / 180px 96px;
+  background: linear-gradient(105deg, transparent 32%, var(--bright) 50%, transparent 68%) 0 0 / 260px 100%, linear-gradient(to bottom left, var(--round), var(--round), var(--lilac)) 0 50% / 180px 96px;
 }
 :where(html:not([data-motion='reduce'])) :is(.name-pearl, .pearl-words, .st.unheard),
 :where(html:not([data-motion='reduce'])) :is(.name-pearl, .pearl-words[data-dot], .panel-thread[data-edge='unheard'])::before {
-  animation: pearl 8s steps(96) infinite;
+  animation: pearl 6s steps(72) infinite;
   animation-play-state: var(--ambient, running);
 }
 @keyframes pearl {

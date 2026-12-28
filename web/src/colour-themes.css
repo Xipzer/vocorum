@@ -242,11 +242,11 @@
   /* Light's link, a shade deeper: the ground is tinted, not white. And so the colours of an agent nobody hears of. */
   --link: #0067c8;
   --pearl-light: 0.06;
-  --pearl-y: 0.29;
-  --pearl-k: 0.17;
+  --pearl-y: 0.275;
+  --pearl-k: 0.26;
   --pearl-quiet-light: 0.22;
   --pearl-quiet-y: 0.335;
-  --pearl-quiet-k: 0.14;
+  --pearl-quiet-k: 0.23;
 }
 /* Above the plain themes' own rules (theme-discord-*.css), on a computer and a phone.
    Discord's frame rule on a colour theme is white at about 5% (measured on Crimson Moon:
