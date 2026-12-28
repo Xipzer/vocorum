@@ -140,6 +140,19 @@ export const readEdges = (): { near: Near[]; beside: Beside[] } => {
     if (!all) under.set(el, all = ['::before', '::after'].map((one) => getComputedStyle(el, one)).filter((s) => s.content !== 'none' && s.content !== 'normal' && s.position === 'absolute' && (['top', 'right', 'bottom', 'left'] as const).every((k) => s[k] !== 'auto' && Math.abs(px(s[k])) <= 2)))
     return all
   }
+  /** How far its ground goes on beyond that side, in a layer as wide as itself that begins outside and reaches it, its own or that
+   *  of something in it: a message that failed is red into the gap over it (error-row.css). */
+  const beyond = (el: Element, side: keyof typeof WAY) => {
+    if (css(el).position === 'static') return 0
+    const across = side === 'left' || side === 'right'
+    const holds = (inner: Element) => { for (let up: Element | null = inner; up && up !== el; up = up.parentElement) if (css(up).position !== 'static') return false; return true }
+    return Math.max(0, ...[el, ...el.querySelectorAll('*')].filter((one) => one === el || holds(one)).flatMap((one) => ['::before', '::after'].map((layer) => {
+      const s = getComputedStyle(one, layer), out = -px(s[side])
+      if (s.content === 'none' || s.content === 'normal' || s.position !== 'absolute' || out <= 0 || Number(s.opacity) <= 0.03) return 0
+      if ((across ? [s.top, s.bottom] : [s.left, s.right]).some((v) => px(v) > 2) || px(across ? s.width : s.height) < out - 0.5) return 0
+      return s.backgroundImage !== 'none' || rgba(s.backgroundColor)[3]! > 0.03 ? out : 0
+    })))
+  }
   const edgeOf = (el: Element, side: keyof typeof WAY) => hasGround(el) || lined(css(el), side) || layers(el).some((s) => rgba(s.backgroundColor)[3]! > 0.03 && Number(s.opacity) > 0.03 || lined(s, side))
 
   // --- what is drawn: every line of words, every sign and every control with a ground of its own
@@ -222,7 +235,11 @@ export const readEdges = (): { near: Near[]; beside: Beside[] } => {
       if (scrolls(up, across ? 'x' : 'y') && (side === 'left' ? up.scrollLeft > 0 : side === 'right' ? up.scrollLeft + up.clientWidth < up.scrollWidth - 1 : side === 'top' ? up.scrollTop > 0 : up.scrollTop + up.clientHeight < up.scrollHeight - 1)) return null
       if (side === 'bottom' && /hidden|clip/.test(s.overflowY) && up.scrollHeight > up.clientHeight + 1) return null
       if (under && !lit.has(up) && edgeOf(up, side)) return null
-      if (under ? lit.has(up) : edgeOf(up, side)) return { el: up, b, by: side === 'left' ? t.r.left - b.left : side === 'right' ? b.right - t.r.right : side === 'top' ? t.r.top - b.top : b.bottom - t.r.bottom }
+      if (under ? lit.has(up) : edgeOf(up, side)) {
+        const by = side === 'left' ? t.r.left - b.left : side === 'right' ? b.right - t.r.right : side === 'top' ? t.r.top - b.top : b.bottom - t.r.bottom
+        // Eight is the most that is asked anywhere.
+        return { el: up, b, by: under || by >= 8 ? by : by + beyond(up, side) }
+      }
       if (s.position === 'fixed') break
     }
     if (under) return null
