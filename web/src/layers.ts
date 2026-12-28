@@ -626,11 +626,19 @@ const LINK = 'link'
 let lastLayers: string[] = []
 // The layers of the entry he is on, also a fresh one's (none): which entry a popstate left.
 let hereLayers: string[] = []
+// Which of the app's pages it belongs to, by the number the app gives each (App.tsx): the later one has the higher number, and a
+// layer's entry has its page's. This says whether a step went forward: WebKit's Navigation API is there and knows no traversal.
+let herePage: number | undefined, newestPage = 0
+const entryPage = (): number | undefined => history.state?.vocorumRoute ?? history.state?.overRoute
+/** The app has given the entry he is on its number: a new one, with none after it. */
+export function pageStamped(at: number) { herePage = newestPage = at }
 const note = () => {
   hereLayers = entryLayers()
-  if (history.state !== null) lastLayers = hereLayers
+  if (history.state === null) return
+  lastLayers = hereLayers
+  herePage = entryPage()
 }
-type Nav = EventTarget & { currentEntry: { index: number } | null; entries(): unknown[] }
+type Nav = { currentEntry: { index: number } | null }
 const nav = typeof window === 'undefined' ? undefined : (window as { navigation?: Nav }).navigation
 // A step this file takes through history (a left-behind entry stepped over, a closed layer's entry
 // taken back) lands a moment later. A layer opened before it lands waits for it: an entry pushed on
@@ -648,6 +656,7 @@ let landed = () => {}
 // is far past a slow device's, and short enough that a tap is not lost.
 const LAND_MS = 1000
 let lost = 0
+let onward = false
 const arrive = () => {
   window.clearTimeout(lost)
   passing = false
@@ -678,7 +687,7 @@ const cameFromOutside = () => steps > 0 && setOff !== null && location.href !== 
   (history.state === null || history.length > setOff.entries || (setOff.at !== undefined && (nav?.currentEntry?.index ?? -1) > setOff.at))
 function travel(forward: boolean) {
   const at = nav?.currentEntry?.index
-  if (forward && at !== undefined && at >= nav!.entries().length - 1) forward = false
+  onward = forward
   if (!steps) {
     landing = new Promise<void>(done => (landed = done))
     setOff = forward ? null : { entries: history.length, at, href: location.href }
@@ -764,12 +773,7 @@ export function writeEntry(make: () => { push: boolean; url: string; state: Reco
 if (typeof window !== 'undefined') {
   note()
   // His own Back off a link's entry that no layer took (see the popstate below), until it has landed.
-  let from = -1, traverse = false, offLink = false
-  nav?.addEventListener('currententrychange', (e) => {
-    const change = e as Event & { from?: { index: number }; navigationType?: string }
-    from = change.from?.index ?? -1
-    traverse = change.navigationType === 'traverse'
-  })
+  let offLink = false
   // A link followed in the page is a new entry, with or without a popstate (engines differ).
   // An address from outside drops a page of the app's own still waiting: the newer intent wins.
   const overtake = () => {
@@ -798,15 +802,17 @@ if (typeof window !== 'undefined') {
       return
     }
     if (ours && --steps === 0) arrive()
-    const left = hereLayers
+    const left = hereLayers, leftPage = herePage
     note()
-    const forward = from >= 0 && (nav?.currentEntry?.index ?? -1) > from
+    const forward = ours ? onward
+      // (After the newest page there is only what a layer left: nothing to go on to, and no popstate would come.)
+      : herePage !== undefined && leftPage !== undefined && herePage < newestPage && (herePage > leftPage || (herePage === leftPage && hereLayers.length > left.length))
     // A link's entry that no layer took (a computer's Inbox is no Back layer) shows the page of the
     // entry under it. His Back from one is not done on that entry, which would change nothing: it goes
     // on to the page before, past every such entry between (two links in a row). Back that only passes
     // one, from a page opened after the link, stops on the page under it, as it did.
-    // Without the Navigation API, a traversal is known by its entry's state: a link's new entry has none.
-    if (!ours) offLink = (nav ? traverse : history.state !== null) && !forward && left.at(-1) === LINK
+    // A traversal is known by its entry's state: a link's new entry has none.
+    if (!ours) offLink = history.state !== null && !forward && left.at(-1) === LINK
     const innermost = entryLayers().at(-1)
     if (innermost !== undefined && !backOpen.has(innermost)) {
       passing = true
@@ -826,8 +832,9 @@ export function linkEntry() {
   const open = lastLayers.at(-1)
   if (open !== undefined && backOpen.has(open)) travel(false)
   else {
-    history.replaceState({ ...history.state, layers: [LINK] }, '')
+    history.replaceState({ ...history.state, layers: [LINK], overRoute: herePage }, '')
     hereLayers = [LINK]
+    newestPage = herePage ?? 0
   }
 }
 

@@ -143,7 +143,7 @@ keepLastScreens()
 import { CountBadge } from './CountBadge.tsx'
 import { Icon, VocorumGlyph, type IconName } from './icons.tsx'
 import { iconUrl, THEME_ICON, useHomeIcon } from './app-icon.ts'
-import { afterLanding, goTo, layerOpen, linkEntry, passingEntry, restsAt, useLayer, wentItself, writeEntry } from './layers.ts'
+import { afterLanding, goTo, layerOpen, linkEntry, pageStamped, passingEntry, restsAt, useLayer, wentItself, writeEntry } from './layers.ts'
 import { chatAsked, chatGone, forgetStart, notPressed, pressedOutside } from './chat-open.ts'
 import { editable, focusBox, messageBox, resumeBox } from './message-box.ts'
 import { E } from './emoji.tsx'
@@ -323,6 +323,7 @@ function stampEntry() {
   entries.at = entries.last = entries.at + 1
   entryRoutes.set(entries.at, routeNow())
   history.replaceState({ ...history.state, vocorumRoute: entries.at }, '')
+  pageStamped(entries.at)
 }
 
 // The Dashboard was a page of its own at this address (taken out: Agents and Machines hold what it had).
@@ -343,7 +344,7 @@ function useRoute(): [string | null, (id: string) => void] {
     if (typeof history.state?.vocorumRoute !== 'number') {
       stampEntry()
       entries.first = entries.at
-    } else entries.first = entries.at = entries.last = history.state.vocorumRoute
+    } else pageStamped(entries.first = entries.at = entries.last = history.state.vocorumRoute)
     entryRoutes.set(entries.at, taken)
     let takenAt = entries.at
     // The browser has moved the pages itself (a swipe back in Safari): the app moves nothing after it.

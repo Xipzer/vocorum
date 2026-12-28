@@ -73,3 +73,28 @@ test.skipIf(!behaviour)('a swipe back the browser has shown itself is not shown 
     expect(await copies(p)).toEqual([])
   } finally { await p.context().close() }
 }, 60_000)
+
+// What stood open as he went on, and a link to a message of the same chat, leave an entry of the chat that is no page: Back and
+// Forward go over it, each its own way.
+for (const [left, leave] of [
+  ['a menu left open', async (p: Page) => { await p.keyboard.press('Control+Shift+u'); await p.getByRole('menuitem', { name: 'Upload a File', exact: true }).waitFor() }],
+  ['a link to a message of the chat', async (p: Page, a: string) => { const id = await p.locator('.app > .chat .message[id^="m-"]').first().evaluate((el) => el.id.slice(2)); await p.evaluate((h) => { location.hash = h }, `#/c/${a}/${id}`); await p.waitForFunction((h) => location.hash === h, `#/c/${a}`); await p.waitForTimeout(300) }],
+] as const) test.skipIf(!behaviour)(`Back and Forward are one step each over ${left}`, async () => {
+  const p = await f.page('desktop')
+  try {
+    const a = f.demo.kimaki.id, b = f.demo.website.id, entries = () => p.evaluate(() => history.length)
+    await f.go(p, `#/c/${a}`)
+    await p.locator('.app > .chat .message').first().waitFor()
+    const began = await entries()
+    await leave(p, a)
+    await open(p, b)
+    expect(await entries(), 'the entry that is no page').toBe(began + 2)
+    for (const [way, to] of [['back', a], ['forward', b], ['back', a], ['forward', b]] as const) {
+      await p.evaluate((one) => history[one](), way)
+      await at(p, to)
+      await p.waitForTimeout(400)
+      expect(await p.evaluate(() => location.hash), `${way}, and it stays there`).toBe(`#/c/${to}`)
+      expect(await p.evaluate((id) => document.querySelector('.composer-input, .composer textarea')?.getAttribute('placeholder') ?? id, b), way).toContain(to === a ? 'kimaki' : 'website')
+    }
+  } finally { await p.context().close() }
+}, 60_000)
