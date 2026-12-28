@@ -23,6 +23,7 @@ const GONE_MS = 1000
 // Until so long after a message was written it may still have been edited.
 const EDITED_MS = 10 * 60_000
 const LOOK_MS = 5 * 60_000
+const SOON_MS = 3000
 // A chat in which nothing is written is asked for again before what is kept of it is too old to show.
 const RENEW_MS = KEEP_DAYS / 2 * 86_400_000
 
@@ -62,9 +63,15 @@ const quiet = () => store.upToDate() && document.visibilityState === 'visible' &
 const pause = (ms: number) => new Promise<void>((done) => setTimeout(done, ms))
 const still = () => new Promise<void>((done) => void whenStill(() => (typeof requestIdleCallback === 'function' ? requestIdleCallback(() => done(), { timeout: 1000 }) : done())))
 
+// A chat was just being read, or he had only just come back: that is over in a moment. Where it is not, each look comes twice as late as the
+// one before, up to the usual five minutes. A new line and a page seen again look by themselves.
+let tries = 0
+const soon = () => { if (store.data.online && !document.hidden) look(Math.min(SOON_MS * 2 ** tries++, LOOK_MS)) }
+
 async function fill() {
   const me = who()
-  if (running || !me || !quiet()) return
+  if (running) return
+  if (!me || !quiet()) return soon()
   running = true
   try {
     const listed = listedChats(), kept = await screensOf(new Set(listed))
@@ -87,13 +94,12 @@ async function fill() {
       }
       if (mobile && head) continue
       await still()
-      if (who() !== me || !quiet()) {
-        if (store.data.online && !document.hidden) look(3000)
-        return
-      }
+      if (who() !== me || !quiet()) return soon()
       await ask(me, id, head && head.at > Date.now() - RENEW_MS ? { changed: same ? numberOf(as(id)) - numberOf(head.as) : undefined } : undefined)
+      tries = 0
       await pause(NEXT_MS)
     }
+    tries = 0
   } finally { running = false }
 }
 
@@ -187,6 +193,7 @@ export function keepLastScreens() {
     // What was told before the gap is still right; what came in it was not told.
     write()
     current.clear()
+    tries = 0
     look(LINE_MS + 500)
   }
   store.onSnapshot(() => {
@@ -198,7 +205,7 @@ export function keepLastScreens() {
     if (me) void keepScreensOf(me, may).catch(() => {})
   })
   store.onViewerChange(() => { current.clear(); bare.clear(); changes = new Map(); apart = new Map() })
-  document.addEventListener('visibilitychange', () => { if (document.hidden) write(); else look(2000) })
+  document.addEventListener('visibilitychange', () => { if (document.hidden) return write(); tries = 0; look(2000) })
   window.addEventListener('pagehide', write)
   look(LINE_MS + 500)
 }

@@ -176,6 +176,22 @@ test.skipIf(!behaviour)('computer: that a chat was read elsewhere is no change o
   } finally { await p.context().close() }
 }, 180_000)
 
+test.skipIf(!behaviour)('computer: a chat that is still being read as the others are to be kept holds them up for that long only', async () => {
+  const slow = await thread('Slow to come', 'Here at last'), far = await thread('Far from him', 'Kept all the same')
+  for (let i = 0; i < 9; i++) await thread(`Later than the far one ${i}`, 'Something')
+  const { p } = await opened('desktop', 1)
+  try {
+    let came = () => {}
+    const comes = new Promise<void>((done) => { came = done })
+    await p.route(`**/channels/${slow.t.id}/messages**`, async (r) => { await comes; await r.continue() })
+    await f.go(p, `#/c/${slow.t.id}`)
+    await p.waitForTimeout(15_000)
+    expect((await kept(p))?.[far.t.id]).toBeUndefined()
+    came()
+    await expect.poll(async () => (await kept(p))?.[far.t.id], { timeout: 30_000 }).toEqual(['Kept all the same'])
+  } finally { await p.context().close() }
+}, 120_000)
+
 test.skipIf(!behaviour)('a chat he may not read any more, and all of them with his sign-out, leave the device', async () => {
   const quiet = await thread('Quiet pier', 'Nobody about')
   const { p } = await opened('desktop')
