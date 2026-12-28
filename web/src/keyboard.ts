@@ -12,6 +12,7 @@ import { asSeen, byTheClock, reducedMotion, sheetMotion } from './motion.ts'
 import { isEnd, moveList, movesAgain, outOfView, readingList, roomTraded, staysLifted } from './follow.ts'
 import { fits } from './window-fits.ts'
 import { roomIn } from './scroller.ts'
+import { liftSheet, sheetLift } from './sheet-keys.ts'
 
 const THRESHOLD = 120
 const WINDOW_MS = 900
@@ -146,10 +147,12 @@ export const keyboardLeft = () => fieldLeft > 0 && (Number(document.documentElem
 export function sheetOpens(layer: HTMLElement, going: boolean, atOnce: (el: HTMLElement, apply: () => void) => void) {
   if (!keyboardOverlay()) return
   const up = going ? 0 : sheetUp
-  const place = () => layer.style.setProperty('--kb-over', `${up}px`)
-  if (up !== sheetRest) atOnce(layer, place)
+  const place = () => liftSheet(layer, up, 0)
+  if (up || up !== sheetRest) atOnce(layer, place)
   else if (going) place()
 }
+/** A sheet drawn up from its half, or down to it, while the keyboard is up: what it gives the keyboard is another. */
+export const sheetStands = (layer: HTMLElement) => { const up = sheetLift(layer); if (up) liftSheet(layer, up, sheetMotion().move) }
 
 // A sheet in the keyboard's place (the + sheet), where the keyboard lies over the page: it takes no
 // room of its own. It hangs under the box, and the box stands lifted over it exactly as it does
@@ -391,7 +394,8 @@ export function installKeyboardOverlay() {
   const sheets = (height: number) => {
     sheetUp = height
     const up = surfaceOf(document.activeElement)?.matches('.overlay') ? 0 : height
-    for (const el of document.querySelectorAll<HTMLElement>('.sheet-layer.phone')) el.style.setProperty('--kb-over', `${up}px`)
+    // Its foot is given up once the keyboard lies there, some frames after its own clock says so.
+    for (const el of document.querySelectorAll<HTMLElement>('.sheet-layer.phone')) liftSheet(el, up, reducedMotion() ? 0 : keyboardClock().duration + 50)
   }
   // A message edited where it stands rises with its list, and from the screen's upper half it rose out of
   // view. At rest it is brought back; once the keyboard is gone the list goes back as far, unless he moved it.

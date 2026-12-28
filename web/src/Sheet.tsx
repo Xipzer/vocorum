@@ -15,7 +15,7 @@ import { byKey } from './last-input.ts'
 import { Switch } from './Switch.tsx'
 import { DESKTOP, isDesktop, keyboardGoing, onceLetGo, PHONE, useMediaQuery } from './viewport.ts'
 import { goesWith, loweredIn } from './follow.ts'
-import { sheetOpens } from './keyboard.ts'
+import { sheetOpens, sheetStands } from './keyboard.ts'
 import { haptic, prepareHaptic } from './haptics.ts'
 import { passDown } from './pass-down.ts'
 import { handling, listen, mark, released } from './perf.ts'
@@ -425,6 +425,7 @@ function SheetCard({ spec, onClose, picker, onLeaving, onAgain, onStep, fills }:
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isPhone, atHalf, resting?.from, whole, formCard])
 
+  useLayoutEffect(() => { if (isPhone && layer.current) sheetStands(layer.current) }, [isPhone, atHalf])
   // At half height the sheet is laid out whole, once, and stands lower by what does not fit
   // (--half-down), its foot below the screen: drawn up it is slid, not laid out again at each frame.
   const shown = resting?.shown

@@ -359,3 +359,37 @@ test.skipIf(!behaviour)('as the app on a phone: the Workspace ends at the keyboa
     for (const size of [{ width: 430, height: 844 }, { width: 430, height: 780 }]) { await p.setViewportSize(size); await p.waitForTimeout(300); expect([size, await page.locator('body').evaluate(() => scrollY)]).toEqual([size, 700]) }
   } finally { await p.context().close() }
 }, 60_000)
+
+// Every sheet over the chat: a tall one went up by the whole keyboard, its head and the field he types in off the screen.
+for (const [name, size, keyboard] of SIZES.slice(0, 1))
+  test.skipIf(!behaviour)(`as the app on ${name}: a tall sheet keeps its head and its field in view over the keyboard, and has its height back after`, async () => {
+    const work = await f.demo.kimaki.threads.create({ name: `Many files on ${name}` })
+    for (let i = 0; i < 16; i++) await fetch(`${f.hub.localUrl}/hub/workspace/${work.id}/items/d${i}`, { method: 'PUT', headers: { authorization: `Bot ${f.demo.credential}`, 'content-type': 'text/markdown', 'x-ws-kind': 'doc', 'x-ws-title': `Harbour file ${i}.md` }, body: `# File ${i}` })
+    const p = await app(size)
+    try {
+      await f.go(p, `#/c/${work.id}?w=d1`)
+      await p.locator('.wsp-title').tap()
+      const sheet = p.locator('.sheet-layer.phone > .sheet', { has: p.locator('.search input') }), field = sheet.locator('.search input')
+      await field.waitFor()
+      await p.waitForTimeout(600)
+      const at = async () => { const [s, q] = [(await sheet.boundingBox())!, (await field.boundingBox())!]; return { top: Math.round(s.y), foot: Math.round(s.y + s.height), field: Math.round(q.y) } }
+      const rest = await at(), high = await p.evaluate(() => innerHeight)
+      expect(rest.foot - rest.top, 'taller than the room over the keyboard').toBeGreaterThan(high - keyboard)
+      await field.tap()
+      // Where its head is in each frame: it goes one way, and never by more than the keyboard's own move does.
+      const way = p.evaluate(() => new Promise<number[]>((done) => { const el = document.querySelector('.sheet-layer.phone > .sheet:has(.search input)')!, y: number[] = [], t0 = performance.now(); const look = () => { y.push(Math.round(el.getBoundingClientRect().top)); if (performance.now() - t0 < 700) requestAnimationFrame(look); else done(y) }; look() }))
+      await say(p, keyboard)
+      const tops = await way, up = await at()
+      expect(up.top, 'its head in view').toBeGreaterThanOrEqual(0)
+      expect(up.field, 'the field in view').toBeGreaterThan(up.top)
+      expect(up.foot, 'its foot at the keyboard').toBe(high - keyboard)
+      expect(Math.min(...tops), `its head on the way: ${tops.join(' ')}`).toBeGreaterThanOrEqual(up.top - 1)
+      // Fewer rows: it is lower, and still ends at the keyboard.
+      await field.fill('Harbour file 1.')
+      await expect.poll(async () => (await at()).foot).toBe(high - keyboard)
+      await field.fill('')
+      await expect.poll(async () => (await at()).top).toBe(up.top)
+      await say(p, 0)
+      await expect.poll(at).toEqual(rest)
+    } finally { await p.context().close() }
+  }, 90_000)

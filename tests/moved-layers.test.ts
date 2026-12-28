@@ -46,6 +46,7 @@ const NONE: Record<string, string> = {
   'AttachSheet.tsx: --attach-foot': 'no finger: set at rest',
   'AttachSheet.tsx: --attach-limit': 'no finger: set at rest',
   'keyboard.ts: --kb-over': 'no finger: the keyboard',
+  'sheet-keys.ts: --kb-over': 'no finger: the keyboard',
   'keyboard.ts: --kb-lift': 'no finger: the keyboard',
   'keyboard.ts: --kb-list': 'no finger: the keyboard',
   'keyboard.ts: --kb-up': 'no finger: the keyboard',

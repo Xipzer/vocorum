@@ -992,6 +992,8 @@
 @property --kb-up { syntax: '<length>'; inherits: false; initial-value: 0px; }
 /* (No first value: a layer drawn later, with none of its own, takes --kb-up.) */
 @property --kb-over { syntax: '*'; inherits: false; }
+@property --kb-gives { syntax: '<length>'; inherits: false; initial-value: 0px; }
+@property --kb-room { syntax: '*'; inherits: false; }
 html[data-kb-overlay] .chat {
   --kb-lift: var(--kb-rest, 0px);
   --kb-spacer: var(--kb-rest, 0px);
@@ -1043,6 +1045,11 @@ html[data-kb-overlay] .sidebar.open > .user-panel {
 }
 html[data-kb-overlay] .sheet-layer.phone {
   transition: translate var(--kb-duration, 250ms) var(--kb-curve, cubic-bezier(0.38, 0.7, 0.125, 1));
+}
+/* It goes no higher than the status bar: what is wanting there it gives out of its own height, at its foot (sheet-keys.ts). */
+html[data-kb-overlay] .sheet-layer.phone > .sheet[data-kb-fits] {
+  margin-bottom: var(--kb-gives, 0px);
+  max-height: var(--kb-room);
 }
 /* Any other surface that holds the focused field (a page, a dialog's layer, Settings, search:
    keyboard.ts marks it) ends at the keyboard's top, as it does in a browser whose window the
