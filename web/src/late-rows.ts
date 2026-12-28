@@ -48,6 +48,8 @@ export function useLateRows(scroller: RefObject<HTMLElement | null>, follow: Fol
   const over = (el: HTMLElement) => el.getBoundingClientRect().top - el.firstElementChild!.getBoundingClientRect().top
   // More than FEW where rows are low: as many as fill what he sees, or a second draw comes before the first picture.
   const more = useRef<number>(undefined)
+  // The same above his place, where what lies below it ends before the window does: a few new messages at the end.
+  const high = useRef(0)
   // The first picture with rows in it, and what goes in once it is drawn.
   const first = useRef<'waits' | 'drawn'>(undefined)
   const beyond = useRef(() => {})
@@ -69,15 +71,18 @@ export function useLateRows(scroller: RefObject<HTMLElement | null>, follow: Fol
       const mine = row(place.current)
       if (more.current === undefined && rows.length) {
         const by = mine < 0 ? -1 : 1
-        let fill = 0
-        for (let i = mine < 0 ? rows.length - 1 : mine, px = 0; rows[i] !== undefined && px < innerHeight; i += by, fill++) px += low(rows[i]!)
-        more.current = Math.max(0, fill - FEW)
+        let fill = 0, px = 0
+        for (let i = mine < 0 ? rows.length - 1 : mine; rows[i] !== undefined && px < innerHeight; i += by, fill++) px += low(rows[i]!)
+        more.current = fill - FEW
+        let up = 0
+        if (mine >= 0) for (let i = mine - 1; i >= 0 && px < innerHeight; i--, up++) px += low(rows[i]!)
+        high.current = Math.max(0, up - ABOVE)
       }
       const fills = more.current ?? 0
       let n = 0
       if (few) {
         const had = row(start.current)
-        n = mine < 0 ? rows.length - few - fills : mine - (ABOVE + few - FEW)
+        n = mine < 0 ? rows.length - few - fills : mine - (ABOVE + high.current + few - FEW)
         // Once drawn a row stays, whatever comes in below.
         if (had >= 0) n = Math.min(n, had)
         if (n < LEAST) n = 0

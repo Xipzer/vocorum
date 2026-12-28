@@ -57,6 +57,7 @@ import { isWords, SpokenWords, standsIn, withWords } from './spoken-words.tsx'
 import { AgentWords, ChatCommands, CommandName, Markdown, PlainWords, StepTitle, isRunFooter, toolKind, useLinkPress, type MarkdownContext } from './markdown.tsx'
 import { useThreadAge } from './message-age.ts'
 import { snowflakeTime } from './thread-list.ts'
+import { Told, While } from './told.tsx'
 import { isVoiceNote, recordingOf, recoverLevels } from './recording.ts'
 import { awayAround, awayLine, useComputer } from './computer-away.ts'
 import { isModelReceipt, ModelChangeContext, modelReceipt, switchedLine, type ModelChange } from './ModelBadge.tsx'
@@ -2540,8 +2541,13 @@ function items(list: Message[], over: ReadonlySet<string>, gaps?: Gap[], reveal?
 
 type FeedItem = Item | { kind: 'run'; id: string; messages: Message[] }
 const rowId = (item: FeedItem) => (item.kind === 'message' ? item.message.id : item.id)
-// The least it can be tall (late-rows.ts): its lines of words, with no picture, card or name over them.
-const rowLow = (item: FeedItem) => (item.kind === 'message' ? 22 * item.message.content.split('\n').reduce((n, line) => n + 1 + Math.floor((line.length * 6) / innerWidth), 0) : 24)
+// The least it can be tall (late-rows.ts): its lines of words, with no picture, card or name over them and no address in full. What
+// folds is one line, and a long one may be folded too.
+const rowLow = (item: FeedItem) => {
+  if (item.kind !== 'message' || folds(item.message)) return 24
+  const lines = item.message.content.replace(/https?:[^\s)>]+/g, '').split('\n').reduce((n, line) => n + (line ? 1 : 0) + Math.floor((line.length * 6) / innerWidth), 0)
+  return 22 * Math.min(Math.max(lines, 1), 12)
+}
 
 // The headline shape of a post, numbers and hashes blanked: "Deployed build #".
 function signature(m: Message): string {
@@ -2879,7 +2885,7 @@ export function Chat({
   const scheduledNext = useStore((d) => d.scheduled.find((s) => s.channel_id === channel.id && s.status === 'pending')?.next_at ?? null)
   const schedulesOn = useStore((d) => d.reminders !== null)
   // Scrolled a screen or more above the newest.
-  const [away, setAway] = useState(false)
+  const [away] = useState(() => new Told(false))
   const [caughtUp, setCaughtUp] = useState(false)
   const scroller = useRef<HTMLDivElement>(null)
   const content = useRef<HTMLDivElement>(null)
@@ -3090,8 +3096,11 @@ export function Chat({
   const left = () => { entering.current = alone.current = cameFor.current = false }
   const drawn = useRef(false)
   // A frame with them has been on the screen, since the chat was opened or came out from under the list.
-  const inSight = useRef(false)
-  const comesInSight = () => requestAnimationFrame(() => requestAnimationFrame(() => { inSight.current = !scroller.current?.closest('[data-covered]') }))
+  const inSight = useRef(false), readEnd = useRef(() => {})
+  const comesInSight = () => requestAnimationFrame(() => requestAnimationFrame(() => {
+    inSight.current = !scroller.current?.closest('[data-covered]')
+    readEnd.current()
+  }))
   const veiled = !drawn.current && !entry?.overdue && (isWaiting(entry) || Boolean(bound && entry?.list.length && beyond(entry, bound) && !entry.list.some((m) => m.id === bound)))
   // Nothing older or missing is asked for until he is at his place.
   // The message he opens the chat at, where it is in what is here: the rows round it are drawn first, as round any place.
@@ -3222,9 +3231,10 @@ export function Chat({
   }, [looking])
   // He has read the newest message once it stands in view to its last line, also a little short of the end, with
   // only the room under it below the view: the chat stayed unread there until he scrolled those few px.
+  // Not before he has seen it: told as it came in, the list and the chat itself were drawn once more before the first picture.
   const readVisibleEnd = useCallback(() => {
     const last = renderedTail.current, el = scroller.current
-    if (last?.channel_id !== channel.id || !el) return
+    if (last?.channel_id !== channel.id || !el || !inSight.current) return
     const seen = () => {
       if (typeof follow.state === 'object' || fromEnd(el) > el.clientHeight) return false
       const foot = el.ownerDocument.getElementById(`m-${last.id}`)?.getBoundingClientRect(), view = el.getBoundingClientRect()
@@ -3232,6 +3242,7 @@ export function Chat({
     }
     if (atEnd() || (seen() && looking())) store.reached(channel.id, last.id)
   }, [channel.id, atEnd, looking])
+  readEnd.current = readVisibleEnd
   // He has read to the last message there was, and it stands in his view or ends less than a screen below it.
   const hasReadAll = (el: HTMLElement) => {
     const read = store.data.seen[channel.id], last = renderedTail.current?.id
@@ -3567,20 +3578,24 @@ export function Chat({
   }
   // On touch the bar of what is new goes once its line is in view, as Discord's, and stays gone: it is the way to
   // the line. While more is new than is loaded it stays, to say so.
-  const [lineSeen, setLineSeen] = useState<string>()
+  const [lineSeen] = useState(() => new Told<string | undefined>(undefined))
   const lineAhead = useRef<string>(undefined)
+  // He comes in at the line as a rule, so it is taken for seen until it is measured: the bar was made for each such chat
+  // and taken away again before the first picture.
+  const lineTaken = useRef<string>(undefined)
   const measure = (el: HTMLDivElement, laid = false) => {
-    const line = lineAhead.current && el.querySelector('.new-divider')?.getBoundingClientRect()
-    if (line) {
-      const view = el.getBoundingClientRect()
-      if (line.top >= view.top + (follow.lift?.px ?? 0) && line.bottom <= view.bottom) setLineSeen(lineAhead.current)
-    }
+    const line = lineAhead.current && el.querySelector('.new-divider')?.getBoundingClientRect(), view = line && el.getBoundingClientRect()
+    if (line && view && line.top >= view.top + (follow.lift?.px ?? 0) && line.bottom <= view.bottom) {
+      lineSeen.set(lineAhead.current)
+      lineAhead.current = undefined
+    } else if (lineTaken.current) lineSeen.set(undefined)
+    lineTaken.current = undefined
     // On the way to the end the reader has already asked for the present: no bar offers it again.
     const far = !follow.toEnd && fromEnd(el) > Math.max(el.clientHeight, 400)
     // Rows just laid over what he sees count as a way down until the browser has put him back in his place: the button came,
     // went and came again as a found message landed. One that is there to stay is there a frame later.
     if (laid && far) return void requestAnimationFrame(() => { if (scroller.current === el) measure(scroller.current) })
-    setAway((was) => far || (was && pressed.current))
+    away.set(far || (away.get() && pressed.current))
   }
   // A page that lands can bring the end within reach while his finger is on the arrow. A button taken away
   // under a finger or the mouse gets no end to its press: it stays until that has been handled.
@@ -3656,7 +3671,7 @@ export function Chat({
     if (catchingUp()) awaitsPresent.current = jumping.current
     place.current = undefined
     setCaughtUp(true)
-    setAway(false)
+    away.set(false)
     const view = el.getBoundingClientRect().top
     const top = [...el.querySelectorAll<HTMLElement>('[id^="m-"]')].find((n) => n.getBoundingClientRect().bottom > view)
     follow.toPresent(el)
@@ -3693,8 +3708,6 @@ export function Chat({
   }
   // A jump that takes him down to the newest message has shown him all there is: it is read, as after a scroll there.
   // Its last scroll came while the glide still ran, so no other will say it.
-  const readEnd = useRef(readVisibleEnd)
-  readEnd.current = readVisibleEnd
   // The New messages line stays where the jump is how he opened the chat (an alert, a link): he comes to it here first.
   const arrived = (opened = false) => {
     if (follow.state !== 'end') return
@@ -3800,7 +3813,7 @@ export function Chat({
     // leaves it is on a glide from the key on: the list must not pull it back down when
     // history lands above, nor the hold for that history skip it.
     const end = key === 'End' || (key === 'PageDown' && to >= max - 1)
-    if (end) setAway(false)
+    if (end) away.set(false)
     follow.glide(el, key === 'Home' ? 0 : end ? 'end' : to)
   }
 
@@ -4209,7 +4222,9 @@ export function Chat({
   const newCount = Math.max(cut?.count ?? 0, unread?.length ?? 0)
   const firstNewAt = cut ? cut.at : firstNew ? byId.get(firstNew)?.timestamp : undefined
   began.current = firstNew ? { id: firstNew, count: newCount, at: firstNewAt } : undefined
-  const ahead = lineAhead.current = firstNew !== lineSeen && !moreNew && !veiled && fits('(pointer: coarse)') ? firstNew : undefined
+  const wayThere = !moreNew && !veiled && fits('(pointer: coarse)') ? firstNew : undefined
+  if (wayThere && !drawn.current && entering.current) lineSeen.start(lineTaken.current = wayThere)
+  const ahead = lineAhead.current = lineTaken.current || wayThere !== lineSeen.get() ? wayThere : undefined
   // A message in view that he marks unread has its line there at once, with no move of the list: the bar blinked over it.
   useLayoutEffect(() => {
     const el = scroller.current
@@ -4455,7 +4470,7 @@ export function Chat({
       <div className="jump-dock top">
         {/* As Discord's, from the chat's first frame while there are new messages, wherever their line is
             (it was drawn only once the line was out of sight above, so it came seconds late or not at all). */}
-        {firstNew && !veiled && lineSeen !== firstNew && (
+        {firstNew && !veiled && <While told={lineSeen} is={(id) => id !== firstNew}>
           <div className="new-bar" role="status">
             <button className="new-bar-jump" onClick={() => {
               if (moreNew) return void jump(firstNew, heldAt ? String(BigInt(heldAt) - 1n) : (!caughtUp && onEntry.after) || seen)
@@ -4475,7 +4490,7 @@ export function Chat({
               <Icon name="close" size={24} />
             </button>
           </div>
-        )}
+        </While>}
         <VoiceMini channelId={channel.id} title={title} jump={rowJump} />
       </div>
       <div
@@ -4654,7 +4669,7 @@ export function Chat({
             tap beside it reached the chat, and it rode the box down with the keyboard. */}
         <HoldsLayers.Provider value>
         <div className="jump-dock bottom" onPointerDownCapture={pressPresent}>
-          {away && (
+          <While told={away} is={Boolean}>
             <div className="present-bar">
               <span>You're viewing older messages</span>
               <button onClick={toPresent}>
@@ -4662,8 +4677,6 @@ export function Chat({
                 <Icon name="down" size={16} />
               </button>
             </div>
-          )}
-          {away && (
             <button className="present-button" data-floats=".messages" onClick={toPresent} aria-label="Jump To Present"
               onTouchStart={handling('touchstart', e => { presentTouch.current = e.touches.length === 1 ? e.touches[0] : undefined })}
               onTouchMove={handling('touchmove', e => {
@@ -4680,7 +4693,7 @@ export function Chat({
               })}>
               <Icon name="arrowDown" />
             </button>
-          )}
+          </While>
         </div>
         {selection.picked && <SelectionDock selection={selection} />}
         {closed?.by === 'output' || closed?.by === 'note' ? (

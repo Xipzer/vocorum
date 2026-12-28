@@ -472,7 +472,8 @@ export function useMessageHistory(channel: string, entry: ChannelMessages | unde
   const landing = useRef(false)
   nearGap.current = () => {
     const el = scroller.current
-    if (!el || !entry || entry.loading || spot.page) return
+    // Without a gap there is nothing to measure: this runs as a chat comes in, before its first picture.
+    if (!el || !entry?.gaps?.length || entry.loading || spot.page) return
     const nearest = gapFrom.current(el, reach(el))
     if (nearest) void fill(nearest.after, nearest.fromNewer)
   }

@@ -2248,7 +2248,12 @@ function SidebarView({ state, current, coming, open, onOpen: openLatest, ctx, gu
   // A closed thread leaves the list, as on Discord: a search finds it, and the channel's Threads has it. It is
   // listed while he has it open, pinned it, or something in it waits for him.
   const waits = (t: Channel) => unread(t) || (mentionCounts[t.id] ?? 0) > 0
-  const closedListed = (t: Channel) => t.id === current || pins.rank.has(t.id) || waits(t)
+  // A hub has thousands of closed ones, and each press on a chat draws this list: they are gone through when something in them can
+  // have changed, as `listedNow` is.
+  const closedWait = useMemo(() => new Set(state.threads.filter((t) => t.thread_metadata?.archived && waits(t)).map((t) => t.id)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- as above
+    [state, lasts, seen, held, mentionCounts, clock])
+  const closedListed = (t: Channel) => t.id === current || pins.rank.has(t.id) || closedWait.has(t.id)
   // One he just closed has a place kept while the hub has not answered: refused, it comes back to it.
   if (!holding || !sessionsRead) hold.current = null
   else hold.current ??= { ids: new Set(state.threads.map((t) => t.id)), visible: new Set([...listedNow.visible, ...store.closing()]), opened: new Set(),
@@ -3231,7 +3236,8 @@ function Main() {
   const railWanted = railHeld?.at === current ? railHeld.entry : railFor(current)
   if (railWanted !== railPick) setRailPick(railWanted)
   // Over once another chat is the open one, also when Back brings the first again.
-  useEffect(() => setRailHeld((held) => (held && held.at !== current ? null : held)), [current])
+  // Asked only where there is something to let go: a wish for what stands has React draw the page once more.
+  useEffect(() => { if (railHeld && railHeld.at !== current) setRailHeld(null) }, [current])
   // Phones: every way the list comes and goes (a row, Back, a link, a notification) pushes or pops.
   const shown = useRef(drawer)
   useLayoutEffect(() => {
