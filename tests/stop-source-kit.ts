@@ -5,8 +5,9 @@ import path from 'node:path'
 import ts from 'typescript-ast'
 
 export const STOPS = /^(?:Stop|End|Disconnect)\b/
-/** With a look of its own: on the red bar of a live shell, in a call or a talk, and a voice that is heard. */
-export const ELSEWHERE = /\b(?:tm-end|leave|talk-[\w-]+|settings-radio-action)\b/
+/** With a look of its own: on the red bar of a live shell, in a call or a talk, and a voice that is heard. A title in Help
+ *  ("Stop it") stops nothing. */
+export const ELSEWHERE = /\b(?:tm-end|leave|talk-[\w-]+|settings-radio-action|help-(?:row|hit))\b/
 
 export function writtenStops(text: string, file: string): string[] {
   const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true), out: string[] = []

@@ -674,6 +674,19 @@ export const SURFACES: Surface[] = [
       },
     })
   } },
+  // Its row in Settings leads out of them, to a page.
+  { name: 'help', walk: async (at) => {
+    const { p, screen, press, look } = at, phone = screen === 'phone'
+    await at.f.go(p, '#/x/help'); await p.locator('.help-cards .help-card').first().waitFor(); await look('Help')
+    const search = p.getByRole('searchbox', { name: 'Search in Help' })
+    await search.fill('voice'); await p.locator('.help-hit').first().waitFor(); await look('Help, what a search found')
+    await search.fill('zzqx'); await p.locator('.help-none').waitFor(); await look('Help, nothing found'); await search.fill('')
+    if (phone) { await press(p.locator('.help-groups .settings-phone-row').first()); await p.locator('.help-groups.one').waitFor(); await look('Help, one group') }
+    const row = (title: string) => p.locator('.help-row', { hasText: title }).first()
+    await press(row('Draw on a picture it made')); await p.locator('.help-needs').waitFor(); await look('Help, a topic that needs something')
+    await press(row('Give an agent a job')); await p.locator('.help-needs').waitFor({ state: 'detached' }); await look('Help, a topic')
+    await press(p.getByRole('button', { name: 'Show me' })); await p.locator('.walk-card').waitFor(); await p.waitForTimeout(400); await look('Help, Show me')
+  } },
   { name: 'server settings', walk: async (at) => {
     const { p, press, look } = at
     await channels(at)

@@ -19,6 +19,7 @@ export const BARS = [
 export const CARDS = [
   '[data-card], .job-row, .today-row, .inbox-alert, .inbox-by',
   '.category, .run-head', // the heading of a list, and what is under it
+  '.help-row', // a title that is pressed, in columns beside others
 ].join()
 /** Words that the app says itself and that are never long: only names and what people write are. */
 export const SAID = '.settings-phone-row, .sheet-item:not(.two-line), .approval-head, .secret-ask-head, .secret-machine, .category-name, .model-badge, .send-waiting, .reply-bar, .self-group, .forward-item, .settings-select'

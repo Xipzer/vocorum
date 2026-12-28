@@ -13,7 +13,7 @@ afterAll(async () => { delete process.env['VOCORUM_DOCK']; await f?.stop() })
 /** The system's own spring, as the app asks for it. */
 const apple = (p: Page) => p.addInitScript(() => { const own = CSS.supports.bind(CSS) as (...a: string[]) => boolean; CSS.supports = ((...a: string[]) => a[0] === '-webkit-touch-callout' || own(...a)) as typeof CSS.supports })
 /** These move as a whole, stand in a line, or are a box inside something that gives. */
-const NOT = '.sheet:not(.whole), .modal-body, .choice-options, .give-list, .wait-sections, .composer, .talk-stage, .emoji-rail, pre, textarea, .pin-body, .xterm-viewport'
+const NOT = '.sheet:not(.whole), .modal-body, .choice-options, .give-list, .wait-sections, .composer, .talk-stage, .emoji-rail, .help-cards, pre, textarea, .pin-body, .xterm-viewport'
 
 for (const screen of ['phone', 'iPad'] as const) test.skipIf(!behaviour)(`${screen}: every page and list gives, and none takes the finger from another`, async () => {
   const wrong = new Set<string>()

@@ -119,6 +119,8 @@ export const misfits = (p: Page): Promise<Find[]> => p.evaluate(() => {
     // The shade behind what is open.
     const shade = hit.getBoundingClientRect()
     if (shade.width >= wide * 0.9 && shade.height >= high * 0.6) continue
+    // The card of "Show me" goes with what it points at, over all else.
+    if (hit.closest('.walk-card')) continue
     // What stands still over a list that scrolls under it.
     const list = cuts.find((c) => scrolls(c, 'y'))
     if (list && !list.contains(hit)) continue
@@ -126,11 +128,11 @@ export const misfits = (p: Page): Promise<Find[]> => p.evaluate(() => {
     if (!stuck && !el.matches('input')) add('covered', el, 0, r, ` by ${name(hit)}`)
   }
 
-  // --- a page that goes sideways; the tiles of what he adds do on purpose
+  // --- a page that goes sideways; the tiles of what he adds and the first cards of Help do on purpose
   const doc = document.documentElement
   if (doc.scrollWidth > wide + 1) out.push({ rule: 'sideways', what: 'the page', words: '', by: doc.scrollWidth - wide, box: [0, 0, wide, high] })
   for (const el of document.querySelectorAll<HTMLElement>('body *')) {
-    if (el.closest('svg, pre, code, table, textarea, .xterm, .visually-hidden, .upload-tiles') || !el.clientWidth) continue
+    if (el.closest('svg, pre, code, table, textarea, .xterm, .visually-hidden, .upload-tiles, .help-cards') || !el.clientWidth) continue
     const s = css(el)
     // A strip that goes sideways on purpose is as low as its row.
     if (/auto|scroll/.test(s.overflowX) && /auto|scroll/.test(s.overflowY) && el.scrollWidth - el.clientWidth > 1 && el.clientHeight > 120 && shown(el)) add('sideways', el, el.scrollWidth - el.clientWidth, el.getBoundingClientRect())

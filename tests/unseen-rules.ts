@@ -193,6 +193,8 @@ export const UNSEEN: Unseen[] = [
   [/\.clicked-marker\.pressed/, 'a button of a bot he has just pressed'],
   [/\.copy-notice/, 'something was copied (keyboard-reach)'],
   [/\.going/, 'files on their way out of the box (phone-attach-sends)'],
+  [/\.help-stage[^ ]* > video/, 'a film of Help that runs (help-page)'],
+  [/\.help-topic:not\(:has/, 'a topic of Help without a film (help-page)'],
   [/\.offline-act|\.waits-icon:has\(> \.send-mark\)/, 'the hub is back (pill-green)'],
   [/\.rail-ghost|\[data-lifted=/, 'a server on its way to another place (server-rail)'],
   [/\.reply-swipe/, 'a message pushed aside to answer it (swipe-reply)'],
