@@ -316,8 +316,11 @@ export const readEdges = (): { near: Near[]; beside: Beside[] } => {
       if (o.t.kind !== 'words') return false
       let block = o.t.el
       while (css(block).display === 'inline' && block.parentElement) block = block.parentElement
+      const middle = css(block).textAlign === 'center', row = block.parentElement
+      // A title no wider than its words, which its row puts in the middle.
+      if (middle && row && /flex$/.test(css(row).display) && !css(row).flexDirection.startsWith('column') && css(row).justifyContent === 'center') block = row
       const s = css(block)
-      return s.textAlign === 'center' && o.t.r.left - rect(block).left - px(s.borderLeftWidth) - px(s.paddingLeft) > 0.9
+      return middle && o.t.r.left - rect(block).left - px(s.borderLeftWidth) - px(s.paddingLeft) > 0.9
     }
     // A tab or a row that begins at the card's own edge has no line with what stands inside.
     const flush = (o: Row, side: 'left' | 'right') => { const own = o.t.el.closest('button, a, [role=tab], [role=button]'); return own && card.contains(own) && Math.abs(rect(own)[side] - box[side]) < 3 }
