@@ -302,7 +302,8 @@ test.skipIf(!ready)('a link opened outside the app: whose it is, and Yes; a newe
     await comes(second)
     await p.getByRole('button', { name: 'Yes, connect' }).tap()
     await p.getByRole('dialog').waitFor({ state: 'detached' })
-    // Read anew, nothing is asked again.
+    // Read anew, nothing is asked again. Only once it stands: the sheet's own step back may still be on its way, and ends a reload.
+    await atRest(p)
     await p.reload()
     await p.locator('.composer').waitFor()
     await p.waitForTimeout(500)
