@@ -228,7 +228,7 @@ export function SelectMenu({ options, min, max, placeholder, picked, busy = fals
           })}
           {!options.length && <span className="choice-empty">No options available</span>}
         </div>
-        {max > 1 && <div className="choice-foot"><span className="num">{draft.length} of {max} selected</span><button className="button choice-cancel" onClick={cancel}>Cancel</button><button className="button primary" disabled={draft.length < min && !(optional && !draft.length)} onClick={() => finish(() => onPick(draft))}>Done</button></div>}
+        {max > 1 && <div className="choice-foot"><span className="num">{draft.length} of {max} selected</span><button className="button choice-cancel" onClick={cancel}>Cancel</button><button className="button success" disabled={draft.length < min && !(optional && !draft.length)} onClick={() => finish(() => onPick(draft))}>Done</button></div>}
         {max === 1 && !options.length && <button className="button choice-cancel" onClick={cancel}>Close</button>}
       </> }} />, document.body)}
     </div>

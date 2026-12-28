@@ -8,7 +8,7 @@ import { api, pressOn, type Component } from './api.ts'
 import { Markdown, type MarkdownContext } from './markdown.tsx'
 import { Dialog } from './Dialog.tsx'
 import { useKept } from './kept.ts'
-import { Tick } from './icons.tsx'
+import { Check } from './Check.tsx'
 import { SelectMenu, type Option } from './components.tsx'
 import { PasteField } from './PasteField.tsx'
 import { Radios } from './SettingsKit.tsx'
@@ -249,18 +249,5 @@ function ModalForm({ modal, ctx, onClose, onResult }: Props) {
       })}
       <FormError>{error}</FormError>
     </Dialog>
-  )
-}
-
-export function Check({ label, note, checked, disabled, onChange }: { label: string; note?: string; checked: boolean; disabled?: boolean; onChange: () => void }) {
-  return (
-    <label className={`settings-radio modal-check${checked ? ' on' : ''}${disabled ? ' disabled' : ''}`}>
-      <input type="checkbox" checked={checked} disabled={disabled} onChange={onChange} />
-      <i className="settings-dot" aria-hidden="true">{checked && <Tick />}</i>
-      <span className="settings-radio-text">
-        <span dir="auto">{label}</span>
-        {note && <small dir="auto">{note}</small>}
-      </span>
-    </label>
   )
 }

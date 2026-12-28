@@ -111,9 +111,6 @@
 .settings-search input::placeholder {
   color: var(--text-muted);
 }
-.settings-search input::-webkit-search-cancel-button {
-  display: none;
-}
 .settings-search-empty {
   margin: 8px;
   color: var(--text-faint);

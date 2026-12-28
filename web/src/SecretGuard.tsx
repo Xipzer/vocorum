@@ -6,6 +6,7 @@
 
 import { useRef, useState } from 'react'
 import { api, ApiError } from './api.ts'
+import { Check } from './Check.tsx'
 import { Icon } from './icons.tsx'
 import { machineOf, store, useMachineName, useStore } from './store.ts'
 import { ErrorRow } from './ErrorRow.tsx'
@@ -143,12 +144,7 @@ export function SecretGuard({ text, spans, channelId, editing, onSend, onCancel 
           {machines.length > 0 && (
             <fieldset className="secret-machines">
               <legend className="secret-label">Agents on</legend>
-              {machines.map((m) => (
-                <label key={m} className="secret-machine">
-                  <input type="checkbox" checked={chosen.includes(m)} onChange={(e) => setChosen((c) => (e.target.checked ? [...c, m] : c.filter((x) => x !== m)))} />
-                  {machineName(m)}
-                </label>
-              ))}
+              {machines.map((m) => <Check key={m} className="secret-machine" label={machineName(m)} checked={chosen.includes(m)} onChange={() => setChosen((c) => (c.includes(m) ? c.filter((x) => x !== m) : [...c, m]))} />)}
             </fieldset>
           )}
           <span className="secret-actions">

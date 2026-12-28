@@ -74,11 +74,9 @@
 .dock-ask .field input { width: 96px; font: 600 24px/32px var(--font); letter-spacing: 4px; text-align: center; }
 .dock-dialog .dock-from { font-size: 12px; line-height: 16px; }
 .dock-url { overflow-wrap: anywhere; }
-.confirm-card .dock-without { display: grid; margin: 12px 0 0; padding: 0; list-style: none; }
-.dock-without label { display: flex; align-items: center; gap: 8px; min-height: 32px; color: var(--text); }
+.confirm-card .dock-without { display: grid; margin: 12px 0 0; }
 @media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
   .dock-code > li { width: 80px; height: 92px; }
   .dock-glyph { font-size: 34px; line-height: 40px; }
   .dock-start > h1 { font-size: 26px; line-height: 32px; }
 }
-@media (pointer: coarse) { .dock-without label { min-height: 44px; } }

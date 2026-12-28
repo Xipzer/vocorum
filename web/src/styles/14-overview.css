@@ -89,16 +89,17 @@ section[aria-label='Done today'] > .db-card .today-main { padding-right: 40px; }
 @media (pointer: coarse) { .today-earlier .today-main { grid-template-columns: minmax(0, max-content) max-content minmax(0, 1fr); grid-template-areas: 'text time .'; column-gap: 8px; } }
 .today-none { margin: 0; padding: 4px 12px 8px; font: 400 13px/18px var(--font); color: var(--note-text); }
 /* Asked (Asked.tsx): his words first, what became of them under it, then where. */
-.asked-row > .today-main { grid-template-columns: 8px minmax(0, 1fr) auto; grid-template-areas: 'dot title time' '. text text' '. from from'; gap: 2px 12px; padding: 8px 48px 8px 12px; }
+.asked-row > .today-main { grid-template-columns: 8px minmax(0, 1fr) auto; grid-template-areas: 'dot title time' '. text time' '. from time'; gap: 2px 12px; padding: 8px 48px 8px 12px; }
+.asked-row .today-time { align-self: center; }
 @media (pointer: coarse) { .asked-row > .today-main { grid-template-columns: 8px minmax(0, 1fr); grid-template-areas: 'dot title' '. text' '. from'; } }
 .asked-words { grid-area: title; min-width: 0; overflow: hidden; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; color: var(--text); font-weight: 500; margin-top: calc(-1 * var(--marks)); padding-top: var(--marks); }
 .asked-note { grid-area: text; min-width: 0; overflow: hidden; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-size: 13px; margin-top: calc(-1 * var(--marks)); padding-top: var(--marks); }
 .asked-from { grid-area: from; min-width: 0; overflow: clip visible; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; line-height: 16px; color: var(--note-text); }
-.asked-settle { position: absolute; right: 6px; top: 1px; margin: 0; color: var(--text-faint); }
+.asked-settle { position: absolute; right: 6px; top: 50%; translate: 0 -50%; margin: 0; color: var(--text-faint); }
 .asked-find { position: relative; display: block; margin-bottom: 16px; }
 .asked-find > svg { position: absolute; left: 10px; top: 50%; translate: 0 -50%; color: var(--text-faint); pointer-events: none; }
 .asked-find > .settings-input { width: 100%; padding-left: 34px; }
-@media (pointer: coarse) { .asked-settle::before { inset: -1px -6px -11px; } }
+@media (pointer: coarse) { .asked-settle::before { inset: -6px; } }
 /* What is from before today (Overview.tsx) ends the list. */
 .agents-panel .today > .ov:not(:empty) { margin-top: 20px; }
 .agents-panel .today > div:empty + .ov:not(:empty) { margin-top: 0; }

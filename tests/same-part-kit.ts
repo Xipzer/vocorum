@@ -19,7 +19,7 @@ const PARTS: Look[] = [
  *  - words of weight 900, which no rule asks for: a <b> in a title that is bold already;
  *  - a bot without the tag BOT;
  *  - the dot of a state beside another line of its row than the first;
- *  - on a phone the mark of a choice anywhere else than at the end of its row;
+ *  - on a phone the mark of a choice anywhere else than at the end of its row; several on one line are no rows, and have it first;
  *  - a question whose lines stand as close as the browser sets them. */
 export const sameParts = (p: Page, screen: Screen): Promise<string[]> => p.evaluate(({ parts, marks, phone }) => {
   const out: string[] = []
@@ -33,7 +33,8 @@ export const sameParts = (p: Page, screen: Screen): Promise<string[]> => p.evalu
     if (is !== want) out.push(`${part}: ${name(el)} "${words(el)}" is ${is}, not ${want}`)
   }
   if (phone) for (const mark of document.querySelectorAll(marks)) {
-    const row = mark.parentElement!, from = mark.getBoundingClientRect().left
+    const row = mark.parentElement!, from = mark.getBoundingClientRect().left, { top } = row.getBoundingClientRect()
+    if ([...row.parentElement!.children].some((el) => el !== row && shown(el) && Math.abs(el.getBoundingClientRect().top - top) < 4)) continue
     if (shown(mark) && [...row.children].some((el) => el !== mark && shown(el) && el.getBoundingClientRect().right > from)) out.push(`the mark of "${words(row)}" does not end its row`)
   }
   for (const el of document.querySelectorAll<HTMLElement>('.avatar:not(img)')) {

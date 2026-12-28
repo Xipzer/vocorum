@@ -2,6 +2,7 @@
 // something that cannot be taken back. One host in the app shell.
 
 import { useEffect, useId, useState } from 'react'
+import { Check } from '../Check.tsx'
 import { useCopyMark } from '../clipboard.tsx'
 import { Confirm } from '../Confirm.tsx'
 import { Dialog } from '../Dialog.tsx'
@@ -164,9 +165,7 @@ function RepairDialog({ dock }: { dock: Dock }) {
   return (
     <Confirm title="Make this chat anew?" action="Make anew" onCancel={close} onConfirm={() => { close(); void run('repair', { dock: dock.id, without }) }}>
       <p>What was written stays. No new code is needed.</p>
-      {mine.length > 0 && <ul className="dock-without">{mine.map((d) => (
-        <li key={d.id}><label><input type="checkbox" checked={!without.includes(d.id)} onChange={() => toggle(d.id)} />{`Keep ${inSentence(deviceName(d))} in it`}</label></li>
-      ))}</ul>}
+      {mine.length > 0 && <div className="dock-without">{mine.map((d) => <Check key={d.id} label={`Keep ${inSentence(deviceName(d))} in it`} checked={!without.includes(d.id)} onChange={() => toggle(d.id)} />)}</div>}
     </Confirm>
   )
 }

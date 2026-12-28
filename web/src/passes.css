@@ -29,10 +29,13 @@
   color: var(--message-text, var(--text));
   overflow-wrap: anywhere;
 }
+/* The room before them is a space: on a line of their own they begin where the words do. */
+.pass-gap {
+  word-spacing: 8px;
+}
 .pass-acts {
   display: inline-flex;
   column-gap: 12px;
-  margin-inline-start: 12px;
 }
 .pass-quiet,
 .pass-note {
