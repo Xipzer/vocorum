@@ -402,13 +402,18 @@ test('a try that is going on is not started twice; one whose process is gone has
       put({ pid: 2 ** 22 + 1, app: true })
       await startConnect(t.paths, repo, { again: true })
       expect(JSON.parse(fs.readFileSync(file, 'utf8'))).toMatchObject({ stage: 'start', cuts: 1, app: true })
-      // Nor does the download count from nothing again.
-      put({ pid: 2 ** 22 + 1, app: true, stage: 'install', gotMb: 123 })
-      expect(await local()).toMatchObject({ stage: 'install', gotMb: 123 })
+      // A download counts on from the files that came in whole; the one it was at is begun anew.
+      const cache = path.join(t.paths.root, 'kimaki.part/download/_cacache')
+      for (const [name, mb] of [['content-v2', 7], ['tmp', 90]] as const) {
+        fs.mkdirSync(path.join(cache, name), { recursive: true })
+        fs.writeFileSync(path.join(cache, name, 'file'), Buffer.alloc(mb * 1e6))
+      }
+      put({ pid: 2 ** 22 + 1, app: true, stage: 'install', gotMb: 97 })
+      expect(await local()).toMatchObject({ stage: 'install', gotMb: 7 })
       await startConnect(t.paths, repo, { again: true })
-      expect(JSON.parse(fs.readFileSync(file, 'utf8'))).toMatchObject({ stage: 'install', gotMb: 123, had: 123 })
+      expect(JSON.parse(fs.readFileSync(file, 'utf8'))).toMatchObject({ stage: 'install', gotMb: 7, had: 97 })
     } finally {
-      for (const name of ['connect.log', 'jobs.json']) fs.rmSync(path.join(t.paths.root, name), { force: true })
+      for (const name of ['connect.log', 'jobs.json', 'kimaki.part']) fs.rmSync(path.join(t.paths.root, name), { recursive: true, force: true })
       fs.rmSync(repo, { recursive: true, force: true })
     }
     // A process id that something else got since.

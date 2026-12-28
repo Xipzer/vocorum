@@ -86,14 +86,20 @@ test.skipIf(process.platform !== 'linux')('what has come in never counts back, a
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'vocorum-programs-')), bin = path.join(root, 'bin')
   const saved = { PATH: process.env['PATH'], node: process.execPath }
   fs.mkdirSync(bin)
-  // An npm that brings 5 MB, and a disk that takes its time.
+  // An npm that brings 5 MB, and a disk that takes its time. The try before was cut in the middle of a file, which npm begins anew.
+  const half = path.join(root, 'kimaki.part/download/_cacache/tmp'), kept = path.join(root, 'kept')
+  fs.mkdirSync(half, { recursive: true })
+  fs.writeFileSync(path.join(half, 'half'), Buffer.alloc(9_000_000))
   fs.writeFileSync(path.join(bin, 'npm'), '#!/bin/sh\nmkdir -p download && head -c 5000000 /dev/zero > download/file && sleep 3\n', { mode: 0o755 })
-  fs.writeFileSync(path.join(bin, 'sync'), '#!/bin/sh\nsleep 3\n', { mode: 0o755 })
+  fs.writeFileSync(path.join(bin, 'sync'), `#!/bin/sh\nsleep 3\n[ -f "$2/download/file" ] && touch '${kept}'\nexit 0\n`, { mode: 0o755 })
   const got: number[] = []
   try {
     process.env['PATH'] = `${bin}:${saved.PATH}`
     process.execPath = path.join(bin, 'node')
-    await fetchPrograms(hubPaths(root), (mb) => got.push(mb))
+    const dir = await fetchPrograms(hubPaths(root), (mb) => got.push(mb))
+    // Turned off before all of it is on the disk, it need not download it again.
+    expect(fs.existsSync(kept)).toBe(true)
+    expect(fs.existsSync(path.join(dir, 'download'))).toBe(false)
   } finally {
     process.env['PATH'] = saved.PATH
     process.execPath = saved.node

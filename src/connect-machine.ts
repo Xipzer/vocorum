@@ -169,7 +169,7 @@ export async function awayHere(config: HubConfig, paths: HubPaths, machines: str
 }
 
 export async function connectMachine(config: HubConfig, paths: HubPaths, options: { machine?: string; log?: (line: string) => void } = {}) {
-  const { hasPrograms, installPrograms, keptKimaki, kimakiSetup } = await import('./kimaki-setup.ts')
+  const { cameInMb, hasPrograms, installPrograms, keptKimaki, kimakiSetup } = await import('./kimaki-setup.ts')
   const { readJson, writeJson } = await import('./discord/local.ts')
   const { logSize, oldOpencode } = await import('./opencode-free-port.ts')
   const log = options.log ?? (() => {})
@@ -192,7 +192,7 @@ export async function connectMachine(config: HubConfig, paths: HubPaths, options
   // The hub goes on with one that was cut after its download: the page stays where it was.
   const past = going(other) && (other!.stage === 'setup' || other!.stage === 'start') ? other!.stage : null
   try {
-    say({ stage: past ?? stage, ...(!past && pressed.had && { gotMb: pressed.had }) })
+    say({ stage: past ?? stage, ...(!past && { gotMb: cameInMb(paths) }) })
     if (!(await hasPrograms(paths, kept))) {
       log('Getting Kimaki and OpenCode into the hub\'s folder...')
       await installPrograms(paths, (gotMb, saved) => say({ stage, gotMb, saved }), () => fs.existsSync(cancelFile(paths)))
@@ -253,13 +253,14 @@ export async function connectMachine(config: HubConfig, paths: HubPaths, options
 }
 
 export async function localMachine(paths: HubPaths, here: boolean, { states }: Pick<Computers, 'states'>, general: string | null = null): Promise<LocalMachine> {
-  const { hasPrograms, keptKimaki, PROGRAMS_SIZE, tooLittleRoom } = await import('./kimaki-setup.ts')
+  const { cameInMb, hasPrograms, keptKimaki, PROGRAMS_SIZE, tooLittleRoom } = await import('./kimaki-setup.ts')
   const { readJson } = await import('./discord/local.ts')
   const said = readJson<Progress | null>(progressFile(paths), null)
   // Its agent came after all: that a try had failed is over.
   const progress = said && states[said.machine] === 'connected' && !going(said) && said.stage !== 'ready' ? null : said
   // Cut for the first time, the hub is about to go on with it: nothing to press.
-  const stopped = progress !== null && busy(progress.stage) && !going(progress) && !(connectStands(paths) === 'cut' && !progress.cuts)
+  const cut = progress !== null && busy(progress.stage) && !going(progress)
+  const stopped = cut && !(connectStands(paths) === 'cut' && !progress.cuts)
   const { here: already, byHand } = await known(paths)
   const machine = !byHand && progress && progress.stage !== 'ready' ? progress.machine : already
   // Not looked for at each look at a job that is going on.
@@ -271,7 +272,7 @@ export async function localMachine(paths: HubPaths, here: boolean, { states }: P
     needs,
     short: needs && tooLittleRoom(paths),
     // Counted with npm's own notes about the files, which are a little more.
-    gotMb: stopped || progress?.gotMb === undefined ? null : Math.min(progress.gotMb, PROGRAMS_SIZE.downloadMb),
+    gotMb: stopped || progress?.gotMb === undefined ? null : Math.min(cut ? cameInMb(paths) : progress.gotMb, PROGRAMS_SIZE.downloadMb),
     saved: stopped ? null : (progress?.saved ?? null),
     ofMb: PROGRAMS_SIZE.downloadMb,
     here,
@@ -345,13 +346,14 @@ export async function startConnect(paths: HubPaths, repo: string, { again = fals
   const { here, byHand, free } = await known(paths)
   if (byHand) throw refuseByHand(here!)
   const machine = here ?? free
+  const { cameInMb } = await import('./kimaki-setup.ts')
   // Looked at and taken in one step, so two presses at once start one job; the page shows it at once.
   const last = readJson<Progress | null>(progressFile(paths), null)
   if (going(last) || (again && !connectStands(paths))) return
   const ran = here !== null && (last ? last.stage === 'ready' || last.ran === true : !unfinished(paths, loadConfig(paths)?.generalAgent))
   fs.rmSync(cancelFile(paths), { force: true })
-  const kept = again ? keptOn(last!, last!.gotMb ?? 0) : null, stage = again && last!.stage !== 'failed' ? last!.stage : 'install'
-  writeJson(progressFile(paths), { ...kept, ...(kept?.had && stage === 'install' && { gotMb: kept.had }), app: true, machine, stage, at: new Date().toISOString(), began: new Date().toISOString(), ...(ran && { ran }) } satisfies Progress)
+  const stage = again && last!.stage !== 'failed' ? last!.stage : 'install'
+  writeJson(progressFile(paths), { ...(again && keptOn(last!, last!.gotMb ?? 0)), ...(stage === 'install' && { gotMb: cameInMb(paths) }), app: true, machine, stage, at: new Date().toISOString(), began: new Date().toISOString(), ...(ran && { ran }) } satisfies Progress)
   // Without a service manager the job starts Kimaki itself, so it must not be a unit that ends with it.
   const { serviceManager } = await import('./platform.ts')
   await detach(paths, JOB, ['kimaki', JOB], { cli: path.join(repo, 'bin', 'vocorum.js'), unit: (await serviceManager()) !== null })

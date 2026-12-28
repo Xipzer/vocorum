@@ -129,11 +129,16 @@ const sizeOf = (at: string): number => (fs.existsSync(at) ? fs.readdirSync(at, {
   try { return sum + (e.isDirectory() ? sizeOf(path.join(at, e.name)) : fs.lstatSync(path.join(at, e.name)).size) } catch { return sum }
 }, 0)
 
+const partOf = (paths: HubPaths) => `${ownPrograms(paths)}.part`
+const downloadOf = (paths: HubPaths) => path.join(partOf(paths), 'download')
+/** What an earlier try left that the next need not download: the whole files, in megabytes. */
+export const cameInMb = (paths: HubPaths) => Math.round(sizeOf(path.join(downloadOf(paths), '_cacache/content-v2')) / 1e6)
+
 /** What is free, where that is too little to download and unpack them; what an earlier try left counts as done. Null: enough. */
 export function tooLittleRoom(paths: HubPaths): { freeMb: number; needMb: number } | null {
   const free = freeMb(paths.root)
   const needMb = PROGRAMS_SIZE.downloadMb + PROGRAMS_SIZE.diskMb
-  return free >= needMb || free + sizeOf(`${ownPrograms(paths)}.part`) / 1e6 >= needMb ? null : { freeMb: free, needMb }
+  return free >= needMb || free + sizeOf(partOf(paths)) / 1e6 >= needMb ? null : { freeMb: free, needMb }
 }
 
 export const ownKimaki = (paths: HubPaths) => path.join(ownPrograms(paths), 'node_modules/kimaki/dist/cli.js')
@@ -217,9 +222,10 @@ export async function fetchPrograms(paths: HubPaths, got: (mb: number, saved?: n
   const short = tooLittleRoom(paths)
   if (short) throw new Error(`There is not enough space in ${paths.root}: Kimaki and OpenCode need ${short.needMb} MB, and ${short.freeMb} MB are free.`, { cause: Object.assign(new Error('no room'), { code: 'ENOSPC' }) })
   // Beside its place until it is whole: a computer turned off half-way leaves no Kimaki that cannot run.
-  const dir = `${ownPrograms(paths)}.part`
-  const cache = path.join(dir, 'download')
+  const dir = partOf(paths), cache = downloadOf(paths)
   fs.mkdirSync(dir, { recursive: true })
+  // npm begins a file anew that was cut in the middle, and leaves the half where it is.
+  fs.rmSync(path.join(cache, '_cacache/tmp'), { recursive: true, force: true })
   for (const file of ['package.json', 'package-lock.json']) fs.copyFileSync(path.join(PROGRAMS, file), path.join(dir, file))
   // One folder of its own holds what has come in, whole files and parts, so its size is how far it is.
   let mb = 0
@@ -240,10 +246,8 @@ export async function fetchPrograms(paths: HubPaths, got: (mb: number, saved?: n
       throw error
     }
     await mendNative(dir)
-    // All has come in: its folder goes now, and would count as nothing.
+    // All has come in.
     clearInterval(timer)
-    // Kept when it fails: the next try carries on with the files that have come in.
-    fs.rmSync(cache, { recursive: true, force: true })
     let said = 0
     await flushTree(dir, {
       signal: stop.signal,
@@ -253,6 +257,8 @@ export async function fetchPrograms(paths: HubPaths, got: (mb: number, saved?: n
         got(mb, share)
       },
     })
+    // Only now, also when it fails: a next try carries on with the files that have come in.
+    fs.rmSync(cache, { recursive: true, force: true })
     return dir
   } catch (error) {
     // A full disk is worse with half of it there: the hub could save no message.
