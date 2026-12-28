@@ -8,11 +8,10 @@ import ts from 'typescript-ast'
 /** Classes of what is drawn by a number and has no measure, by the reason. */
 export const NO_MEASURE: Record<string, string[]> = {
   'under way: the accent, and it ends green, red or amber': ['job-track', 'connect-progress', 'upload-bar', 'upload-progress', 'update-progress', 'send-ring', 'send-mark', 'stage-ring'],
-  'his own days and hours, not how full something is: the accent': ['us-bar', 'tl-strip', 'tl-lane', 'tl-hours'],
+  'a moment of a day, where it was: red is what he marked himself, grey what was slow or away': ['tl-hour', 'tl-hours', 'tl-wrong', 'tl-slow', 'tl-offline'],
   'a vote: the accent is the answer he gave': ['poll-answer'],
   'a voice: how loud it is, and how far it has played': ['voice-wave', 'rec-wave'],
   'the outline of what comes: grey': ['shape-to-come', 'skeleton-bar'],
-  'a drawing alone: what it stands in names the measure': ['db-spark'],
 }
 
 const SIZE = /^(?:width|height|left|right|top|bottom|inset|transform|clipPath|backgroundSize|--[\w-]+)$/
@@ -55,9 +54,9 @@ export function writtenLevels(text: string, file: string, none = NO_MEASURE): st
 export const levelsIn = (dir: string, none = NO_MEASURE) => (fs.readdirSync(dir, { recursive: true }) as string[]).filter((f) => f.endsWith('.tsx') && f !== 'Measure.tsx').sort()
   .flatMap((f) => writtenLevels(fs.readFileSync(path.join(dir, f), 'utf8'), f.split(path.sep).join('/'), none))
 
-/** Where the sheets of a folder give a colour of the scale to more than a drawing: a bar, a ring, a dial or a line is filled with it.
- *  How they run into each other is said in the one sheet that has the scale. */
+/** Where the sheets of a folder give a colour of a measure to more than a drawing: a bar, a ring, a dial or a line is filled with it, or
+ *  with the same, dimmer. The scale and the pink themselves are named in the one sheet that has the rule. */
 export const looseHues = (dir: string) => (fs.readdirSync(dir, { recursive: true }) as string[]).filter((f) => f.endsWith('.css')).sort().flatMap((f) =>
-  [...fs.readFileSync(path.join(dir, f), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([\w-]+):\s*([^;{}]*var\(--(?:hue|colours|low|mid|high|level-[a-z]+)\b[^;{}]*)/g)]
-    .filter(([, of, is]) => !(f.endsWith('68-measures.css') ? /^(?:--[\w-]+|background|stroke|fill|stop-color)$/.test(of!) : /^(?:background|stroke|fill)$/.test(of!) && is!.trim() === 'var(--hue)'))
+  [...fs.readFileSync(path.join(dir, f), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([\w-]+):\s*([^;{}]*var\(--(?:hue|dim|colours|low|mid|high|graph|level-[a-z]+)\b[^;{}]*)/g)]
+    .filter(([, of, is]) => !(f.endsWith('68-measures.css') ? /^(?:--[\w-]+|background|stroke|fill|stop-color)$/.test(of!) : /^(?:background|stroke|fill)$/.test(of!) && /^var\(--(?:hue|dim)\)$/.test(is!.trim())))
     .map(([, of, is]) => `${f.split(path.sep).join('/')}: ${of}: ${is!.trim()}`))

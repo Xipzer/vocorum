@@ -1,13 +1,16 @@
 /* What is measured, wherever a page tells of it: how full, how fast, how long.
-   1. White is the rule. What is drawn has the white of the text and its track the grey of a control: no measure has a colour of its own.
-   2. Colour says how it stands, and only of what fills up towards something bad: green while much is left, then over amber to red as
+   1. What is drawn has a colour. Its track has the grey of a control, and the words and numbers around it are white or grey.
+   2. Of what fills up towards something bad the colour says how it stands: green while much is left, amber as it comes close, red as
       nearly nothing is. One scale for a bar, a ring, a dial and a line, worked out here from one number, --part (0 to 1).
-   3. Where to be full is normal the scale turns later: data-late. Who knows better than the number wins: data-wrong.
-   4. Grey is what is off, empty or not known.
-   5. No word and no number has a colour of the scale, and no colour says a thing alone. */
+   3. Where a level is reached all of a bar or a ring has its one colour. Only on the way between two the colours run to the tip. From
+      --end on, and for what is wrong, it is red and nothing else.
+   4. A line has the colour of its value now, and so has what is under it, quiet, running out towards the foot.
+   5. Where to be full is normal the scale turns later: data-late. Who knows better than the number wins: data-wrong.
+   6. All else has one pink, --graph: how fast, how long, how often, which part of a whole.
+   7. Grey is what is off, empty or not known. No word is in a colour of the scale or in the pink, and no colour says a thing alone. */
 /* A number to the browser too, so the drawing and its colour go to the next one together. */
 @property --part { syntax: '<number>'; inherits: true; initial-value: 0; }
-[data-measure] { --low: var(--text); --mid: var(--text); --high: var(--text); --well: 0.65; --turn: 0.8; --end: 0.95; --least: 0; }
+[data-measure] { --low: var(--graph); --mid: var(--graph); --high: var(--graph); --well: 0.65; --turn: 0.8; --end: 0.95; --least: 0; --strength: 42%; }
 /* What fills up, and whatever something is wrong with. */
 [data-measure]:is([data-measure='context'], [data-measure='memory'], [data-measure='cpu'], [data-measure='gpu'], [data-measure='disk'], [data-measure='session'], [data-measure='week'], [data-measure='spend'], [data-wrong]) { --low: var(--level-ok); --mid: var(--level-warn); --high: var(--level-danger); }
 :is([data-measure], .measure-bar)[data-late] { --well: 0.9; --turn: 0.96; --end: 1; }
@@ -15,17 +18,18 @@
 [data-measure][data-wrong] { --least: 1; }
 [data-measure][data-wrong='warn'] { --least: var(--turn); }
 
-/* The scale: --level is a place on it, --hue the colour there. Whatever says data-measure has both from its own --part, and so has
-   the filled part of a bar and of a ring. */
-[data-measure], :is(.measure-bar, .usage-bar, .usage-ring) > i {
+/* The scale: --level is a place on it, --hue the colour there, --dim the same, quieter: a day that is not picked, what was only looked
+   at. Whatever says data-measure has them from its own --part, and so have a line and the filled part of a bar and of a ring. */
+[data-measure], .db-spark, :is(.measure-bar, .usage-bar, .usage-ring) > i {
   --level: max(var(--part), var(--least));
   --hue: color-mix(in oklch, color-mix(in oklch, var(--low), var(--mid) calc(clamp(0, (var(--level) - var(--well)) / (var(--turn) - var(--well)), 1) * 100%)), var(--high) calc(clamp(0, (var(--level) - var(--turn)) / (var(--end) - var(--turn)), 1) * 100%));
+  --dim: color-mix(in srgb, var(--hue) var(--strength), var(--bg-2));
 }
-/* How a bar and a ring are filled: the tip has the colour of its level, and the colours run to it from a little earlier on the
-   scale. --run is how much of the scale that is, less than from one turn to the next, so that nothing is green, amber and red at once;
+/* How a bar and a ring are filled: the tip has the colour of its level, and the colours run to it from a little earlier on the scale.
+   --run is how much of the scale that is: nothing where a level is reached, the most half way to the next, so none jumps as it moves.
    --long is how far the filled part goes. */
 :is(.measure-bar, .usage-bar, .usage-ring) > i {
-  --run: calc((var(--end) - var(--turn)) * 0.67);
+  --run: max(0.001, min(var(--level) - var(--well), var(--turn) - var(--level)), min(var(--level) - var(--turn), var(--end) - var(--level)));
   --long: 100%;
   --colours: var(--low) calc((1 - (var(--level) - var(--well)) / var(--run)) * var(--long)), var(--mid) calc((1 - (var(--level) - var(--turn)) / var(--run)) * var(--long)), var(--high) calc((1 - (var(--level) - var(--end)) / var(--run)) * var(--long));
   transition: --part calc(var(--move) * 3) ease-out;
@@ -45,12 +49,10 @@
 .usage-ring { --size: 20px; --hole: 50%; --rim: 79%; flex: none; display: block; width: var(--size); height: var(--size); background: var(--fill-control-hover); mask: radial-gradient(closest-side, #0000 calc(var(--hole) - 0.4px), #000 var(--hole) var(--rim), #0000 calc(var(--rim) + 0.4px)); }
 .usage-ring > i { --long: calc(var(--part) * 100%); display: block; height: 100%; background: conic-gradient(in oklch, var(--colours)); mask: conic-gradient(#000 calc(var(--part) * 100%), #0000 calc(var(--part) * 100% + 0.5%)); }
 .sheet-layer.phone:not(.pop) .sheet-item > .usage-ring { --size: 26px; }
-/* A line, by height: each piece of it has the colour of the level it stands at (Measure.tsx). What is under it is as quiet as a track. */
-.db-spark-line { fill: none; stroke-width: 1.5; vector-effect: non-scaling-stroke; }
-.db-spark-fill { fill: var(--fill-control-hover); stroke: none; }
-.db-spark stop { stop-color: var(--low, var(--text)); }
-.db-spark stop:nth-child(2) { stop-color: var(--mid, var(--text)); }
-.db-spark stop:nth-child(3) { stop-color: var(--high, var(--text)); }
+/* A line and what is under it (Measure.tsx). */
+.db-spark-line { fill: none; stroke: var(--hue); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.db-spark-fill { fill-opacity: 0.32; stroke: none; }
+.db-spark stop { stop-color: var(--hue); }
 /* The words beside a bar for how a login or a key stands: white while it cannot be used, red where he has to mend it, else as quiet as
    the rest. How near a limit is, the bar says alone. */
 [data-stands] { color: var(--text-muted); }

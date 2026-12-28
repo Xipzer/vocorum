@@ -5,9 +5,9 @@
 .tl-strip { display: flex; height: 72px; border-bottom: 1px solid var(--line-strong); }
 /* The whole column takes the press; the bar in it keeps the gap. */
 .tl-strip > * { flex: 1; min-width: 0; display: flex; align-items: flex-end; padding: 0 1px; border-radius: var(--r-inline) var(--r-inline) 0 0; }
-.tl-strip i { flex: 1; max-width: 24px; margin: 0 auto; border-radius: 3px 3px 0 0; background: rgb(var(--accent-rgb) / 0.32); }
+.tl-strip i { flex: 1; max-width: 24px; margin: 0 auto; border-radius: 3px 3px 0 0; background: var(--dim); }
 .tl-strip > [aria-checked='true'] { background: var(--fill-selected); }
-.tl-strip > [aria-checked='true'] i { background: var(--accent-mark); }
+.tl-strip > [aria-checked='true'] i { background: var(--hue); }
 .tl-ends { display: flex; justify-content: space-between; margin-top: 4px; font: 400 12px/16px var(--font); color: var(--text-faint); }
 .tl-head { display: flex; align-items: center; margin: 16px 0 8px -7px; }
 .tl-head > h3 { min-width: 0; margin: 0 0 0 8px; font: 600 16px/20px var(--font); color: var(--text-strong); }
@@ -19,8 +19,8 @@
 .tl-track { position: relative; height: 52px; cursor: pointer; }
 .tl-track > * { position: absolute; }
 .tl-hour { top: 0; bottom: 0; width: 1px; background: var(--line-strong); }
-.tl-used { top: 14px; height: 24px; min-width: 4px; border-radius: 5px; background: color-mix(in srgb, var(--accent-mark) 42%, var(--bg-2)); }
-.tl-used[aria-pressed='true'] { background: var(--accent-mark); }
+.tl-used { top: 14px; height: 24px; min-width: 4px; border-radius: 5px; background: var(--dim); }
+.tl-used[aria-pressed='true'] { background: var(--hue); }
 .tl-offline { top: 14px; height: 24px; min-width: 4px; border-radius: 5px; background: var(--text-faint); pointer-events: none; }
 /* Along the foot of the stretch it is in: it can be many times a day. */
 .tl-slow { top: 40px; height: 3px; min-width: 4px; border-radius: 2px; background: var(--text-muted); pointer-events: none; }
@@ -52,7 +52,7 @@
 .tl :is(.tl-strip > button, .tl-used, .tl-wrong):focus-visible { outline: 2px solid var(--accent-mark); outline-offset: 2px; }
 @media (hover: hover) {
   .tl-strip > button:not([aria-checked='true']):hover { background: var(--fill-hover); }
-  .tl-used:not([aria-pressed='true']):hover { background: color-mix(in srgb, var(--accent-mark) 62%, var(--bg-2)); }
+  .tl-used:not([aria-pressed='true']):hover { --strength: 62%; }
 }
 @media (pointer: coarse) {
   .tl-head { --hit: 44px; margin-left: -13px; }

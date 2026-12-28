@@ -9,7 +9,8 @@ import { openDashboardTab } from './dashboard-tab.ts'
 import { behaviour, startFold, type Fold } from './fold-kit.ts'
 import { rewriteState } from './helpers.ts'
 import { paintedFrames } from './painted-frames.ts'
-import { apart, scaleOf, themeFile } from './scale-kit.ts'
+import { levels } from './level-kit.ts'
+import { apart, scaleOf, SHEET, themeFile, type Colour } from './scale-kit.ts'
 import { about, hued, inked, levelOf, picture, says, seenIn } from './scale-page-kit.ts'
 
 let f: Fold
@@ -24,7 +25,7 @@ const key = (name: string, month: number) => ({ id: `or:${name}`, provider: 'Ope
 
 /** Each of them, the fullest first: how much it is, and what its colour says of that. */
 const read = async (all: Locator) => {
-  const out: Array<[number, number | 'white']> = []
+  const out: Array<[number, number | 'pink']> = []
   for (const one of await all.all()) out.push([Math.round(await one.locator('i').evaluate((el) => Number(getComputedStyle(el).getPropertyValue('--part'))) * 100), await says(one)])
   return out.sort(([a], [b]) => b - a)
 }
@@ -103,33 +104,44 @@ async function drawn(p: Page, theme: string | undefined, all: Record<string, Rea
 }
 const bar = (of: Measure, percent: number, late?: boolean) => h(MeasureBar, { of, part: percent / 100, ...(late && { late }) })
 const THEMES = [undefined, 'dark', 'ash', 'onyx', 'light']
+/** How far a colour is from another where it is painted: what is nearly black is far from black to `apart`. */
+const off = (a: Colour, b: Colour) => Math.max(...a.map((v, i) => Math.abs(v - b[i]!)))
+/** How much of the line's colour is seen right under it. */
+const UNDER = Number(/\.db-spark-fill \{ fill-opacity: ([\d.]+);/.exec(SHEET)![1])
 
-test.skipIf(!behaviour)('in every theme: green, over amber to red by how full it is, white where that says nothing, and one step is no jump from the next', async () => {
+test.skipIf(!behaviour)('in every theme: green, amber or red by how full it is, one colour where a level is reached, pink where that says nothing, and one step is no jump from the next', async () => {
   const p = await f.page('desktop', {}, { scale: 2 })
   try {
     await f.go(p, `#/c/${f.demo.kimaki.id}`)
     for (const theme of THEMES) {
-      const { at, white } = scaleOf(themeFile(theme)), steps = Array.from({ length: 101 }, (_, i) => i)
+      const { at, pink } = scaleOf(themeFile(theme)), steps = Array.from({ length: 101 }, (_, i) => i)
       const part = await drawn(p, theme, {
-        ...Object.fromEntries([30, 85, 97].flatMap((n) => [[`context ${n}`, bar('context', n)], [`week ${n}`, h(UsageBar, { measure: 'week', value: n })], [`ring ${n}`, h(UsageRing, { measure: 'context', value: n })]])),
-        ...Object.fromEntries((['speed', 'first', 'cache', 'share'] as const).map((of) => [of, bar(of, 97)])),
+        ...Object.fromEntries([30, 73, 80, 87, 97].flatMap((n) => [[`context ${n}`, bar('context', n)], [`week ${n}`, h(UsageBar, { measure: 'week', value: n })], [`ring ${n}`, h(UsageRing, { measure: 'context', value: n })]])),
+        ...Object.fromEntries((['speed', 'first', 'cache', 'share', 'use'] as const).map((of) => [of, bar(of, 97)])),
         'late 88': bar('memory', 88, true), 'late 96': bar('memory', 96, true), 'late 100': bar('memory', 100, true),
         close: h(UsageBar, { measure: 'week', value: 20, tone: 'close' }), stopped: h(UsageBar, { measure: 'week', value: 40, tone: 'stopped' }), 'close at 90': h(UsageBar, { measure: 'week', value: 90, tone: 'close' }),
-        ...Object.fromEntries([30, 80, 95].map((n) => [`line ${n}`, h('div', { 'data-measure': 'cpu' }, h(Spark, { values: [n, n] }))])), 'line of speed': h('div', { 'data-measure': 'speed' }, h(Spark, { values: [95, 95] })),
+        ...Object.fromEntries([30, 86, 97].map((now) => [`line ${now}`, h('div', { 'data-measure': 'cpu' }, h(Spark, { values: [90, 90, now] }))])), 'line of speed': h('div', { 'data-measure': 'speed' }, h(Spark, { values: [90, 90, 40] })),
         scale: h('div', { style: { display: 'flex' } }, steps.map((n) => h('i', { key: n, 'data-measure': 'context', style: { flex: 'none', width: 2, height: 4, background: 'var(--hue)', '--part': n / 100 } }))),
       })
       const said: Record<string, unknown> = {}, colour = (percent: number) => expect.toSatisfy(about(percent), `the colour of ${percent}%`)
-      for (const name of [...[30, 85, 97].flatMap((n) => [`context ${n}`, `week ${n}`, `ring ${n}`]), 'speed', 'first', 'cache', 'share', 'late 88', 'late 96', 'late 100', 'close', 'stopped', 'close at 90']) said[name] = await says(part(name))
+      for (const name of [...[30, 73, 80, 87, 97].flatMap((n) => [`context ${n}`, `week ${n}`, `ring ${n}`]), 'speed', 'first', 'cache', 'share', 'use', 'late 88', 'late 96', 'late 100', 'close', 'stopped', 'close at 90']) said[name] = await says(part(name))
       expect(said, theme).toEqual({
-        ...Object.fromEntries([30, 85, 97].flatMap((n) => ['context', 'week', 'ring'].map((of) => [`${of} ${n}`, colour(n)]))),
-        speed: 'white', first: 'white', cache: 'white', share: 'white', 'late 88': colour(30), 'late 96': colour(80), 'late 100': colour(100), close: colour(80), stopped: colour(100), 'close at 90': colour(90),
+        ...Object.fromEntries([30, 73, 80, 87, 97].flatMap((n) => ['context', 'week', 'ring'].map((of) => [`${of} ${n}`, colour(n)]))),
+        speed: 'pink', first: 'pink', cache: 'pink', share: 'pink', use: 'pink', 'late 88': colour(30), 'late 96': colour(80), 'late 100': colour(100), close: colour(80), stopped: colour(100), 'close at 90': colour(90),
       })
-      // A line's colour goes by height: a peak is seen as one. What is under it is as quiet as a bar's track.
-      const bare = await picture(part('context 30')), track = bare.at(bare.width - 10, bare.height / 2)
-      for (const [name, is] of [['line 30', at(0.3)], ['line 80', at(0.8)], ['line 95', at(0.95)], ['line of speed', white]] as const) {
-        const line = part(name).locator('svg'), seen = await picture(line), high = 1 - Number(/\d+/.exec(name)?.[0] ?? 95) / 100
-        expect(apart(seen.at(seen.width / 2, high * seen.height), is), `${theme}: ${name}`).toBeLessThan(0.04)
-        expect(apart(seen.at(seen.width / 2, seen.height - 2), track), `${theme}: under ${name}`).toBeLessThan(0.01)
+      // All of it has that colour where a level is reached. On the way to the next it begins at the one behind it, or close to it.
+      for (const of of ['context', 'week', 'ring']) for (const [n, from] of [[30, 30], [73, 66], [80, 80], [87, 80], [97, 97]] as const) expect(await says(part(`${of} ${n}`), 'start'), `${theme}: where ${of} ${n} begins`).toSatisfy(about(from, 3))
+      for (const [name, is] of [['late 88', 30], ['late 96', 80], ['late 100', 100], ['close', 80], ['stopped', 100]] as const) expect(await says(part(name), 'start'), `${theme}: where ${name} begins`).toSatisfy(about(is, 3))
+      // A line has the colour of its value now, whatever it was before, and so has what is under it, less and less towards the foot.
+      const ground = (await picture(p.locator('body'))).at(4, 4)
+      for (const [name, is] of [['line 30', at(0.3)], ['line 86', at(0.86)], ['line 97', at(0.97)], ['line of speed', pink]] as const) {
+        const top = 0.9, seen = await picture(part(name).locator('svg')), there = (high: number) => seen.at(seen.width / 4, (1 - high) * seen.height)
+        expect(apart(there(top), is), `${theme}: ${name}`).toBeLessThan(0.04)
+        const highest = Math.max(top, Number(/\d+/.exec(name)?.[0] ?? 0) / 100)
+        for (const high of [0.7, 0.45, 0.2, 0.02]) {
+          const some = UNDER * (high / highest)
+          expect(off(there(high), ground.map((v, i) => v * (1 - some) + is[i]! * some) as Colour), `${theme}: under ${name}, ${high} high`).toBeLessThan(0.03)
+        }
       }
       const scale = await picture(part('scale')), seen = steps.map((n) => scale.at(n * 4 + 2, 4))
       expect(Math.max(...seen.map((c, n) => apart(c, at(n / 100)))), `${theme}: as the sheet's numbers say`).toBeLessThan(0.01)
@@ -137,6 +149,19 @@ test.skipIf(!behaviour)('in every theme: green, over amber to red by how full it
     }
   } finally { await p.context().close() }
 }, 120_000)
+
+test.skipIf(!behaviour)('what is measured and drawn in white or grey is told of, as is a word in its colour', async () => {
+  const p = await f.page('desktop')
+  try {
+    await f.go(p, `#/c/${f.demo.kimaki.id}`)
+    const line = (of: Measure) => h('div', { 'data-measure': of }, h(Spark, { values: [20, 60] })), columns = h('div', { 'data-measure': 'use', style: { display: 'flex', height: 40, alignItems: 'end' } }, [10, 20, 30, 40].map((height) => h('i', { key: height, style: { width: 8, height, background: 'var(--hue)' } })))
+    const parts = { bar: bar('context', 40), share: bar('share', 40), none: h(MeasureBar, { of: 'share', part: null }), line: line('cpu'), speed: line('speed'), columns, word: h('div', { 'data-measure': 'speed' }, h('b', null, '40 a second')) }
+    await drawn(p, 'dark', parts)
+    expect(await levels(p)).toEqual([])
+    await p.addStyleTag({ content: '[data-part=share] i { background: var(--text) !important } [data-part=speed] .db-spark-line { stroke: var(--text) } [data-part=line] .db-spark-fill { fill: var(--fill-control-hover) } [data-part=columns] i { background: var(--text-muted) !important } [data-part=word] b { color: var(--graph) }' })
+    expect((await levels(p)).map((one) => one.replace(/ \(.*?\)| in white or grey: .*|: the colour.*/g, ''))).toEqual(['a bar', 'area', 'a line', 'columns', 'b'])
+  } finally { await p.context().close() }
+}, 60_000)
 
 test.skipIf(!behaviour)('a bar that fills up has the colour of how far it has come in every frame that is painted, and at rest none is', async () => {
   const p = await f.page({ width: 420, height: 120 }, {}, { motion: true })
@@ -155,7 +180,7 @@ test.skipIf(!behaviour)('a bar that fills up has the colour of how far it has co
     await p.waitForTimeout(1000)
     await film.stop()
     expect(film.all.length - over, 'painted at rest').toBe(0)
-    const way: Array<{ far: number; is: number | 'white' }> = []
+    const way: Array<{ far: number; is: number | 'pink' }> = []
     for (const { png } of film.all.slice(still)) {
       const { at } = await seenIn(png), y = box.y + box.height / 2, track = at(box.x + box.width - 6, y)
       const filled = Array.from({ length: Math.floor(box.width) }, (_, x) => x).filter((x) => apart(at(box.x + x, y), track) > 0.1).length

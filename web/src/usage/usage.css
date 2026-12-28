@@ -87,15 +87,12 @@
 .us-bar i {
   flex: none;
   height: 100%;
-  background: var(--accent);
+  background: var(--hue);
 }
 /* The bar's two colours, at the heads they stand for. */
-.us-key { display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 2px; background: var(--accent); }
-.us-key.watched { background: rgb(var(--accent-rgb) / 0.32); }
-/* Watched, not in front: the same accent, dimmer. */
-.us-bar i.watched {
-  background: rgb(var(--accent-rgb) / 0.32);
-}
+.us-key { display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 2px; background: var(--hue); }
+/* Watched, not in front: the same colour, dimmer. */
+:is(.us-key, .us-bar i).watched { background: var(--dim); }
 .us-controls .settings-item + .settings-item {
   border-top: 1px solid var(--line);
 }

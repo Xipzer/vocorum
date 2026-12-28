@@ -223,6 +223,7 @@
   --level-ok: var(--success-ring);
   --level-warn: #cc6400;
   --level-danger: var(--danger-icon);
+  --graph: #d92a8e;
   /* Native controls, scrollbars and form fields draw for a light page. */
   color-scheme: light;
 }

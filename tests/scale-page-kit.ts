@@ -9,22 +9,22 @@ export async function seenIn(png: Buffer) {
   return { width, height, at: (x: number, y: number) => { const from = (Math.floor(y) * width + Math.floor(x)) * 3; return [0, 1, 2].map((i) => data[from + i]! / 255) as Colour } }
 }
 export const picture = async (drawn: Locator) => seenIn(await drawn.screenshot({ animations: 'disabled' }))
-/** Which place on a theme's scale has that colour, in per cent, from where the scale turns (green, or less) to its end (red); or white. */
-export function levelOf(theme: string | undefined, seen: Colour, off = 0.04): number | 'white' {
-  const { at, white } = scaleOf(themeFile(theme)), [well, , red] = TURNS.map((v) => Math.round(v * 100)) as Colour
+/** Which place on a theme's scale has that colour, in per cent, from where the scale turns (green, or less) to its end (red); or the pink. */
+export function levelOf(theme: string | undefined, seen: Colour, off = 0.04): number | 'pink' {
+  const { at, pink } = scaleOf(themeFile(theme)), [well, , red] = TURNS.map((v) => Math.round(v * 100)) as Colour
   const nearest = Array.from({ length: red - well + 1 }, (_, i) => well + i).reduce((best, now) => (apart(at(now / 100), seen) < apart(at(best / 100), seen) ? now : best))
-  const toScale = apart(at(nearest / 100), seen), toWhite = apart(white, seen)
-  if (Math.min(toScale, toWhite) > off) throw new Error(`${hex(seen)} is nowhere on the scale of ${theme ?? 'the app'}, nor white: nearest is ${hex(at(nearest / 100))}`)
-  return toWhite < toScale ? 'white' : nearest
+  const toScale = apart(at(nearest / 100), seen), toPink = apart(pink, seen)
+  if (Math.min(toScale, toPink) > off) throw new Error(`${hex(seen)} is nowhere on the scale of ${theme ?? 'the app'}, nor its pink: nearest is ${hex(at(nearest / 100))}`)
+  return toPink < toScale ? 'pink' : nearest
 }
-/** The same of a bar or a ring: read off a picture of it, just before its tip. */
-export async function says(drawn: Locator) {
+/** The same of a bar or a ring: read off a picture of it, just before its tip, or where it begins. */
+export async function says(drawn: Locator, from: 'tip' | 'start' = 'tip') {
   const { theme, part, ring } = await drawn.evaluate((el) => ({ theme: document.documentElement.dataset['theme'], part: Number(getComputedStyle(el.querySelector('i')!).getPropertyValue('--part')), ring: el.matches('.usage-ring') && ['--hole', '--rim'].map((name) => parseFloat(getComputedStyle(el).getPropertyValue(name)) / 100) }))
-  const { width, height, at } = await picture(drawn), end = part * 2 * Math.PI - 0.3, far = ring && ((ring[0]! + ring[1]!) / 2) * (width / 2)
-  return levelOf(theme, far ? at(width / 2 + far * Math.sin(end), height / 2 - far * Math.cos(end)) : at(Math.max(2, part * width - 3), height / 2))
+  const { width, height, at } = await picture(drawn), end = from === 'tip' ? part * 2 * Math.PI - 0.3 : 0.2, far = ring && ((ring[0]! + ring[1]!) / 2) * (width / 2)
+  return levelOf(theme, far ? at(width / 2 + far * Math.sin(end), height / 2 - far * Math.cos(end)) : at(from === 'tip' ? Math.max(2, part * width - 3) : 4, height / 2))
 }
 /** Whether a level that was read is the colour of so many per cent: to two of them, for a short bar's tip is read a little early. */
-export const about = (percent: number, to = 2) => (is: number | 'white') => typeof is === 'number' && Math.abs(is - Math.min(TURNS[2] * 100, Math.max(TURNS[0] * 100, percent))) <= to
+export const about = (percent: number, to = 2) => (is: number | 'pink') => typeof is === 'number' && Math.abs(is - Math.min(TURNS[2] * 100, Math.max(TURNS[0] * 100, percent))) <= to
 
 /** What is said in each of these, and the colour it is said in, by the name of its token. */
 export const inked = (all: Locator) => all.evaluateAll((all) => all.map((el): [string, string] => {

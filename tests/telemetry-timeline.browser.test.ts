@@ -2,10 +2,11 @@
 // FOLD_SHOTS takes the page in three themes and four widths.
 import fs from 'node:fs'
 import path from 'node:path'
-import type { Page } from 'playwright-core'
+import type { Locator, Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { behaviour, ready, startFold, still, stills, type Fold, type Size } from './fold-kit.ts'
 import { pairedDevice, rewriteState } from './helpers.ts'
+import { levels } from './level-kit.ts'
 import { hued, inked } from './scale-page-kit.ts'
 
 const MIN = 60_000, HOUR = 60 * MIN
@@ -85,6 +86,11 @@ for (const [size, touch] of [['desktop', false], ['phone', true]] as const) test
     expect(await p.locator('.tl-key').innerText()).toMatch(/Felt wrong\s*Slow\s*Offline/)
     const phone = p.getByRole('group', { name: 'Pocket phone' })
     expect(await phone.locator('.tl-used').count()).toBe(5)
+    // His days and hours are drawn in the pink of all that is measured: the one that is picked whole, the others dimmer.
+    const drawn = (all: Locator) => all.evaluateAll((all) => [...new Set(all.map((el) => { const own = getComputedStyle(el), made = (name: string) => { const probe = el.parentElement!.appendChild(document.createElement('i')); probe.style.background = own.getPropertyValue(name); const is = getComputedStyle(probe).backgroundColor; probe.remove(); return is }; return ['--hue', '--dim'].find((name) => made(name) === own.backgroundColor) ?? own.backgroundColor }))])
+    expect(await drawn(p.locator('.tl-strip [aria-checked=true] i'))).toEqual(['--hue'])
+    expect(await drawn(p.locator('.tl-strip [aria-checked=false] i'))).toEqual(['--dim'])
+    expect(await drawn(phone.locator('.tl-used'))).toEqual(['--dim'])
     // A stretch of six minutes is thinner than a finger: beside it is on it.
     const six = (await phone.locator('.tl-used').nth(1).boundingBox())!
     if (touch) await p.touchscreen.tap(six.x + six.width + 8, six.y + 12)
@@ -94,6 +100,8 @@ for (const [size, touch] of [['desktop', false], ['phone', true]] as const) test
     expect(await did.locator('h3').innerText()).toContain('09:00 to 09:06')
     expect(await did.locator('li').count()).toBeLessThan(60)
     expect(await phone.locator('.tl-used').nth(1).getAttribute('aria-pressed')).toBe('true')
+    expect(await drawn(phone.locator('.tl-used').nth(1))).toEqual(['--hue'])
+    expect(await levels(p)).toEqual([])
     // A long one, sixty lines and the rest.
     await press(touch, phone.locator('.tl-used').nth(3))
     await expect.poll(() => did.locator('li').count()).toBe(60)

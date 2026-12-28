@@ -58,7 +58,7 @@ function Strip({ days, picked, onPick }: { days: TimelineDays['days']; picked: n
           const said = `${dayName(d.since)}, ${d.devices.length ? long(sums[i]!) : 'nothing recorded'}`
           return (
             <button key={d.since} type="button" role="radio" aria-checked={d.since === picked} aria-label={said} title={said} tabIndex={d.since === picked ? 0 : -1} onClick={() => onPick(d.since)}>
-              <i style={{ height: `${d.devices.length ? Math.max(4, (sums[i]! / most) * 100) : 0}%` }} />
+              <i data-measure="use" style={{ height: `${d.devices.length ? Math.max(4, (sums[i]! / most) * 100) : 0}%` }} />
             </button>
           )
         })}
@@ -94,7 +94,7 @@ function Lane({ lane, from, to, ticks, open, onOpen }: { lane: TimelineLane; fro
       <div className="tl-track" onClick={press} onKeyDown={(e) => arrows(e, false)}>
         {ticks.map((t) => <i key={t} className="tl-hour" style={at(x(t))} />)}
         {all.map((s, i) => s.wrong === undefined
-          ? <button key={s.from} type="button" className="tl-used" data-i={i} tabIndex={i === stop ? 0 : -1} aria-pressed={is(s)} style={wide(s)} aria-label={`${clock(s.from)} to ${clock(s.to)}`} title={`${clock(s.from)} to ${clock(s.to)}`} />
+          ? <button key={s.from} type="button" className="tl-used" data-measure="use" data-i={i} tabIndex={i === stop ? 0 : -1} aria-pressed={is(s)} style={wide(s)} aria-label={`${clock(s.from)} to ${clock(s.to)}`} title={`${clock(s.from)} to ${clock(s.to)}`} />
           : <button key={`wrong ${s.wrong}`} type="button" className="tl-wrong" data-i={i} tabIndex={i === stop ? 0 : -1} aria-pressed={is(s)} style={at(x(s.wrong))} aria-label={`Felt wrong at ${clock(s.wrong)}`} title={`Felt wrong at ${clock(s.wrong)}`} />)}
         {lane.offline.map((s) => <i key={s.from} className="tl-offline" style={wide(s)} />)}
         {lane.slow.map((s) => <i key={s.from} className="tl-slow" style={wide(s)} />)}
@@ -154,7 +154,7 @@ function Counts({ title, of, bars }: { title: string; of: TimelineCount[]; bars?
     <section className="ov-section" aria-label={title}>
       <h3>{title}</h3>
       <ol className="tl-counts">{of.map((c) => (
-        <li key={c.what}><span title={c.what} dir="auto">{c.what}</span><b className="num">{c.n}</b>{bars && <span className="us-bar" aria-hidden="true"><i style={{ width: `${(c.n / of[0]!.n) * 100}%` }} /></span>}</li>
+        <li key={c.what}><span title={c.what} dir="auto">{c.what}</span><b className="num">{c.n}</b>{bars && <span className="us-bar" data-measure="use" aria-hidden="true"><i style={{ width: `${(c.n / of[0]!.n) * 100}%` }} /></span>}</li>
       ))}</ol>
     </section>
   )

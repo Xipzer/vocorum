@@ -22,6 +22,7 @@ import { expect, test } from 'vitest'
 import { chromium, type BrowserContext, type Page } from 'playwright-core'
 import { LOGIN, listedThread, startTestHub, waitFor } from './helpers.ts'
 import { startDemoBot } from './demo-bot.ts'
+import { levels } from './level-kit.ts'
 import { Hub } from '../src/hub.ts'
 import { SqliteDb } from '../src/sqlite.ts'
 import { ALLOWED, allowed, DEVICES, VIEWPORTS } from '../src/usage/allow.ts'
@@ -330,6 +331,7 @@ test.skipIf(!ready)('every surface is performed and counted, with no id, name or
     // Opens, per day, time in use, per day, time in view; the bar has a dimmer part for the watching.
     expect(await table.getByRole('row', { name: /Thread/ }).innerText()).toMatch(/^Thread\s+\d+\s+[\d.]+(\s+(<?\d+m|\d+h( \d+m)?)){3}/)
     expect(await table.getByRole('row', { name: /Thread/ }).locator('.us-bar i.watched').count()).toBe(1)
+    expect(await levels(page)).toEqual([])
     await page.getByRole('table', { name: 'Top actions' }).getByRole('row', { name: /Message box sent/ }).waitFor()
     await page.getByRole('table', { name: 'Window width' }).getByRole('row', { name: /1100-1600/ }).waitFor()
     await page.getByRole('table', { name: 'Window width' }).getByRole('row', { name: /2400-3200/ }).waitFor()

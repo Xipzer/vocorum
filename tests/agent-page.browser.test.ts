@@ -415,7 +415,7 @@ test.skipIf(!behaviour)('how full a context is has one colour on the phone and i
   await full.send('No more room.\n-# *harbour ⋅ main ⋅ 52m 8s ⋅ 100% ⋅ claude-opus-5-6#high ⋅ build*')
   await waitFor(() => f.hub.sessions.summaryOf(full.id)?.machine)
   for (const theme of [{}, { theme: 'light' }] as Array<Record<string, string>>) {
-    const p = await f.page('phone', theme, { touch: true }), seen: Array<[number | 'white', boolean]> = []
+    const p = await f.page('phone', theme, { touch: true }), seen: Array<[number | 'pink', boolean]> = []
     try {
       for (const id of [pier, long, full.id]) {
         await f.go(p, `#/c/${id}`)

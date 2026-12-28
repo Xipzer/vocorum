@@ -1,5 +1,5 @@
 // The scale of how full something is, worked out from the sources as the browser does (web/src/styles/68-measures.css): the colours a
-// theme gives it, mixed in oklch between the places where it turns.
+// theme gives it, mixed in oklch between the places where it turns. And the pink of all that has no place on it.
 import fs from 'node:fs'
 import path from 'node:path'
 
@@ -41,6 +41,6 @@ export function scaleOf(file: string) {
   // The cards of Machines are a step off --bg-3 (dashboard-panels.css).
   const card = rgb(all('--bg-3')[0]!).map((v, i) => v * 0.96 + rgb(all('--text-strong')[0]!)[i]! * 0.04) as Colour
   const grounds = [card, ...['--bg-2', '--group', '--sheet', '--menu-bg'].flatMap(all).filter((is) => is.startsWith('#')).map(rgb)]
-  return { at, white: rgb(all('--text')[0]!), grounds: grounds.map((ground) => ({ ground, track: over(all('--fill-control-hover')[0]!, ground) })) }
+  return { at, pink: rgb(all('--graph')[0]!), grounds: grounds.map((ground) => ({ ground, track: over(all('--fill-control-hover')[0]!, ground) })) }
 }
 export const themeFile = (theme?: string) => (theme ? `theme-discord-${theme}.css` : 'styles/01-tokens-base.css')

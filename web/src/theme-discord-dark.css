@@ -210,6 +210,7 @@
   --level-ok: var(--ok);
   --level-warn: var(--warn-icon);
   --level-danger: #f5595a;
+  --graph: #ff69b4;
 }
 
 /* Discord's iPad app is its iPhone app on a larger screen, and so are its colours (measured from both:

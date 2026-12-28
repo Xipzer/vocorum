@@ -33,11 +33,11 @@ const kept = known<UsageReport>()
 
 const SIGNS: Record<string, IconName> = { phone: 'handset', tablet: 'tablet', desktop: 'monitor' }
 
-// In front as the accent, watched beside it as the same colour, dimmer.
+// What he had in front, and what he watched beside it in the same colour, dimmer.
 function Bar({ front, watched = 0, whole }: { front: number; watched?: number; whole: number }) {
   const width = (part: number) => `${whole > 0 ? Math.max(part > 0 ? 1 : 0, (part / whole) * 100) : 0}%`
   return (
-    <span className="us-bar" aria-hidden="true">
+    <span className="us-bar" data-measure="use" aria-hidden="true">
       <i style={{ width: width(front) }} />
       {watched > 0 && <i className="watched" style={{ width: width(watched) }} />}
     </span>
@@ -54,7 +54,7 @@ function Table({ label, head, children }: { label: string; head: string[]; child
           <tr>
             {head.map((h, i) => (
               <th key={i} scope="col" className={i === 0 ? undefined : !h ? 'bar' : h.endsWith('/day') ? 'n per' : 'n'}>
-                {(h === 'In use' || h === 'In view') && <i className={`us-key${h === 'In view' ? ' watched' : ''}`} />}
+                {(h === 'In use' || h === 'In view') && <i className={`us-key${h === 'In view' ? ' watched' : ''}`} data-measure="use" />}
                 {h.endsWith('/day') ? 'Per day' : h}
               </th>
             ))}
