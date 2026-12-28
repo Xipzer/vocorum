@@ -62,7 +62,7 @@ for (const width of [375, 393, 700]) test.skipIf(!behaviour)(`a footer in two ro
         const words = (e: HTMLElement) => { const r = document.createRange(); r.selectNodeContents(e); const sep = e.querySelector('.meta-sep'); if (sep) r.setStartAfter(sep); return r.getBoundingClientRect() }
         const rows = parts.filter((e, i) => !i || e.getBoundingClientRect().left < parts[i - 1]!.getBoundingClientRect().left)
         const cuts = parts.filter((e) => e.scrollWidth > e.clientWidth).map((e) => {
-          const room = e.clientWidth - parseFloat(getComputedStyle(e).paddingLeft), text = e.textContent!.replace(' ⋅ ', '')
+          const look = getComputedStyle(e), room = e.clientWidth - parseFloat(look.paddingLeft) - parseFloat(look.paddingRight), text = e.textContent!.replace(' ⋅ ', '')
           const probe = document.createElement('span'); probe.style.cssText = 'position:absolute;white-space:nowrap;padding:0'; el.append(probe)
           const over = Math.min(...[...text].map((_, i) => { probe.textContent = text.slice(0, i + 1) + '…'; return Math.abs(room - probe.getBoundingClientRect().width) }))
           probe.remove()

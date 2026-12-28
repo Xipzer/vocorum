@@ -7,19 +7,21 @@ let pen: CanvasRenderingContext2D | undefined
 function snug(name: HTMLElement) {
   name.style.removeProperty('--cut')
   const text = document.createTreeWalker(name, NodeFilter.SHOW_TEXT, (n) => n.parentElement!.closest('.meta-sep') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT).nextNode()
-  if (!text || name.scrollWidth <= name.clientWidth) return
+  if (!text) return
+  const look = getComputedStyle(name), box = name.getBoundingClientRect(), lean = parseFloat(look.paddingRight), room = box.width - lean
   pen ??= document.createElement('canvas').getContext('2d')!
-  pen.font = getComputedStyle(name).font
-  const box = name.getBoundingClientRect(), dots = pen.measureText('…').width, letters = document.createRange()
+  pen.font = look.font
+  if (parseFloat(look.paddingLeft) + pen.measureText(text.textContent!).width <= room + 0.5) return
+  const dots = pen.measureText('…').width, letters = document.createRange()
   letters.setStart(text, 0)
   let wide = 0
   for (let i = 1; i <= text.textContent!.length; i++) {
     letters.setEnd(text, i)
     const to = letters.getBoundingClientRect().right - box.left + dots
-    if (to > box.width) break
+    if (to > room) break
     wide = to
   }
-  if (wide) name.style.setProperty('--cut', `${Math.ceil(wide * 2) / 2}px`)
+  if (wide) name.style.setProperty('--cut', `${Math.ceil(wide * 2) / 2 + lean}px`)
 }
 
 /** What a run leaves under its answer: "folder ⋅ branch ⋅ 12m 59s ⋅ 71% ⋅ model ⋅ 2 bg shells". On a phone it is kept to one

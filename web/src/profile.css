@@ -272,6 +272,11 @@
   white-space: nowrap;
   min-width: 0;
 }
+/* Room for the last slanted letter, which leans over its end. */
+.self-sheet .profile-bubble span {
+  padding-right: 3px;
+  margin-right: -3px;
+}
 .sheet-layer.phone:not(.tablet) .profile-sheet .profile-body {
   padding-top: 58px;
 }
