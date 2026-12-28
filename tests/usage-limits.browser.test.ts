@@ -125,7 +125,7 @@ test.skipIf(!ready)('a ledger: what cannot be used first, three columns that lin
   const row = (kind: string, label: string) => account(page, kind).locator('.pl-limit', { hasText: label })
   expect(await row('Studio Max', '5-hour').innerText()).toBe('5-hour\n100% used · 0% left\nback in 38m\n15:20')
   expect(await row('Studio Team', '5-hour').innerText()).toBe('5-hour\n22% used · 78% left\nresets in 3h 5m\n17:47')
-  // Used faster than its window passes: when it runs out, in the warning colour, where the clock time would be.
+  // Used faster than its window passes: when it runs out, where the clock time would be.
   expect(await row('Atelier Pro', '5-hour').innerText()).toBe('5-hour\n84% used · 16% left\nresets in 2h\nruns out about 15:16')
   expect(await signedIn(page, 'Agents key').locator('.pl-limit', { hasText: 'Requests' }).innerText()).toBe('Requests\n12 of 50 · 38 left\neach minute')
   expect(await row('Atelier Pro', '5-hour').getByRole('meter').getAttribute('aria-valuenow')).toBe('84')
@@ -133,7 +133,7 @@ test.skipIf(!ready)('a ledger: what cannot be used first, three columns that lin
   expect(await row('Atelier Pro', '5-hour').getByRole('meter').getAttribute('title')).toBe('84% used, 60% of the window gone')
   expect(await signedIn(page, 'Agents key').locator('.pl-limit', { hasText: 'Requests' }).getByRole('meter').getAttribute('title')).toBe('12 of 50')
   expect(await account(page, 'Studio Team').locator('.pl-who').innerText()).toBe('Studio Team login\nWorkstation\nSaved')
-  // Refused for one model only: the state names it in the warning colour, with no rule on the left; a window not yet used says so.
+  // Refused for one model only: the state names it, with no rule on the left; a window not yet used says so.
   const other = signedIn(page, 'other@example.com')
   expect(await other.locator('.pl-state').getAttribute('class')).toBe('pl-state close')
   expect(await other.locator('.pl-who').innerText()).toBe('Studio Max login\nWorkstation\nIn use')

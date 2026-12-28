@@ -6,7 +6,7 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { call } from '../api.ts'
-import { actionNeeded, capped, limitMoney, NoPlan, ownLimitText, spendText } from '../Accounts.tsx'
+import { actionNeeded, capped, limitMoney, NoPlan, ownLimitText, spendText, stands } from '../Accounts.tsx'
 import { signIns } from '../account-actions.ts'
 import { useFleetOrder } from '../dashboard-reports.ts'
 import { UsageLimit } from '../KeyLimit.tsx'
@@ -116,7 +116,7 @@ function Account({ account, all, now, away, onOpen, onLimit }: { account: PlanAc
         {!away && <h3 className="pl-name" dir="auto" title={name}>
           {name}
         </h3>}
-        <span className={`pl-state ${state}`}>{stateText(account, now)}</span>
+        <span className={`pl-state ${state}`} data-stands={stands(account)}>{stateText(account, now)}</span>
       </div>
       <div className="pl-who">
         <span className="pl-kind">{kindLine(account)}</span>

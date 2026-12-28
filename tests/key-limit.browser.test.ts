@@ -51,7 +51,7 @@ for (const [size, touch] of [['desktop', false], ['phone', true]] as const) test
     for (const at of [p, other]) await expect.poll(() => line(at, 'Shop key')).toBe('$18.40 of $25')
     expect(await bar(p, 'Shop key')).toEqual(['0.736'])
     expect(await p.locator('.machines-panel').count()).toBe(1)
-    // Near it amber, past it red: it is only shown, the key stays as usable as it was.
+    // Near it, past it: that is only shown, the key stays as usable as it was.
     await ask(p, touch, 'Shop key')
     expect(await p.locator('.key-limit input').inputValue()).toBe('25')
     await p.locator('.key-limit input').fill('20'); await p.keyboard.press('Enter')

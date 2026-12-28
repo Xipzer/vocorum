@@ -51,3 +51,8 @@
 .db-spark stop { stop-color: var(--low, var(--text)); }
 .db-spark stop:nth-child(2) { stop-color: var(--mid, var(--text)); }
 .db-spark stop:nth-child(3) { stop-color: var(--high, var(--text)); }
+/* The words beside a bar for how a login or a key stands: white while it cannot be used, red where he has to mend it, else as quiet as
+   the rest. How near a limit is, the bar says alone. */
+[data-stands] { color: var(--text-muted); }
+[data-stands='held'] { color: var(--text-strong); }
+[data-stands='wrong'] { color: var(--danger-text); }

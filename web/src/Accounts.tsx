@@ -36,8 +36,10 @@ export function capped(a: PlanAccount): { limit: PlanLimit; used: string; left: 
 }
 
 export const actionNeeded = (a: PlanAccount) => a.status === 'credit' || (a.status === 'login' && (a.active || a.threads.length > 0))
-// Its tone: red where something must be done or a key is past its monthly limit, amber while limited or near a limit.
+// Its bar's: full where something must be done or a key is past its monthly limit, close to it while limited or near a limit.
 const toneOf = (a: PlanAccount) => (actionNeeded(a) || (capShare(a) ?? 0) >= 100 ? 'stopped' : (capShare(a) ?? 0) >= CLOSE ? 'close' : a.status === 'limited' || stateOf(a) === 'close' ? 'close' : 'ok')
+/** How the words for it stand out, wherever it is listed (68-measures.css): `held` while it, or one model of it, cannot be used. How near a limit is, its bar says. */
+export const stands = (a: PlanAccount) => (actionNeeded(a) ? 'wrong' : a.status === 'limited' || a.status === 'unreachable' ? 'held' : 'well')
 
 const measured = (l: PlanLimit | null): l is PlanLimit => !!l && l.last_read === undefined && Number.isFinite(l.used)
 
@@ -130,7 +132,7 @@ export function AccountLine({ a, name, label, now, open, machine, on, said, onOp
       {on && <MachineFaces machines={on} />}
       <UsageBar value={used} measure={l ? limitMeasure(l) : 'spend'} tone={toneOf(a)} marks={l && l === week(a) ? (machine ? [ownLimit(a, machine) ?? []].flat() : ownLimits(a)) : undefined} className="db-account-track" />
       {amount && <span className={`db-account-num num${used === null ? ' wide' : ''}`}>{amount}</span>}
-      <span className={`db-account-when num${amount ? '' : ' wide'}`}>{when.back && <span className="db-account-back">Back </span>}{when.text}</span>
+      <span className={`db-account-when num${amount ? '' : ' wide'}`} data-stands={when.back ? 'held' : stands(a)}>{when.back && <span className="db-account-back">Back </span>}{when.text}</span>
       {onOpen && <Icon name={open} size={14} className="db-account-open" />}
     </>
   )

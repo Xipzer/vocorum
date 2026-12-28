@@ -1,9 +1,10 @@
-// Amber words and thin bars are read on a light card too: the pale --warn is for fills and edges, --warn-icon for what is
-// drawn thin, --warn-text for what is read (tests/stylesheets.test.ts).
+// An account near its limit is read on a light card too: its words, and the thin bar that alone says so by its colour.
 
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Locator, Page } from 'playwright-core'
 import { behaviour, ready, startFold, still, stills, type Fold, type Size } from './fold-kit.ts'
+import { contrast as between } from './scale-kit.ts'
+import { picture } from './scale-page-kit.ts'
 
 const H = 3_600_000
 let f: Fold
@@ -30,27 +31,28 @@ async function usage(size: Size, theme: string): Promise<Page> {
   return p
 }
 
-// How far an element's colour stands from what is painted under it, as WCAG counts it.
-const contrast = (l: Locator, of: 'color' | 'backgroundColor') => l.evaluate((el, of) => {
+// How far its words stand from what is painted under them, as WCAG counts it.
+const contrast = (l: Locator) => l.evaluate((el) => {
   const canvas = document.createElement('canvas').getContext('2d', { willReadFrequently: true })!
   const under: string[] = []
-  for (let e: Element | null = of === 'color' ? el : el.parentElement; e; e = e.parentElement) under.unshift(getComputedStyle(e).backgroundColor)
+  for (let e: Element | null = el; e; e = e.parentElement) under.unshift(getComputedStyle(e).backgroundColor)
   const light = (layers: string[]) => {
     canvas.clearRect(0, 0, 1, 1)
     for (const c of layers) { canvas.fillStyle = c; canvas.fillRect(0, 0, 1, 1) }
     const [r, g, b] = [...canvas.getImageData(0, 0, 1, 1).data].map((v) => (v / 255 <= 0.03928 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4))
     return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!
   }
-  const [a, b] = [light([...under, getComputedStyle(el)[of]]), light(under)].sort((x, y) => y - x)
+  const [a, b] = [light([...under, getComputedStyle(el).color]), light(under)].sort((x, y) => y - x)
   return (a! + 0.05) / (b! + 0.05)
-}, of)
+})
 
 for (const theme of ['light', 'dark'])
   test.skipIf(!behaviour)(`an account near its limit reads on its line, ${theme}`, async () => {
     const p = await usage('desktop', theme)
     const near = p.locator('.machines-panel .db-account.close')
-    expect(await contrast(near.locator('.db-account-when'), 'color')).toBeGreaterThanOrEqual(4.5)
-    expect(await contrast(near.locator('.db-account-track i'), 'backgroundColor')).toBeGreaterThanOrEqual(3)
+    expect(await contrast(near.locator('.db-account-when'))).toBeGreaterThanOrEqual(4.5)
+    const { width, height, at } = await picture(near.locator('.db-account-track'))
+    expect(between(at(width * 0.92 - 3, height / 2), at(width - 2, height / 2))).toBeGreaterThanOrEqual(3)
     await p.context().close()
   }, 60_000)
 

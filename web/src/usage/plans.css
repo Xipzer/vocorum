@@ -1,7 +1,7 @@
 /* Limits on the Usage page: a ledger on the page's own ground, accounts split by
    hairlines, no cards. Three fixed columns, so every row lines up down the page: who (276px),
-   its limits (the rest), when they reset (150px, right-aligned). Nothing here uses the accent:
-   automatic resets use warning, only an actionable credit problem uses danger. */
+   its limits (the rest), when they reset (150px, right-aligned). Nothing here uses the accent,
+   and how a login stands its words say in white and grey, in red only what he has to mend (68-measures.css). */
 .usage .us.plans {
   max-width: none;
 }
@@ -13,7 +13,6 @@
 .pl-away summary > span { flex: 1; min-width: 0; display: grid; font: 400 13px/18px var(--font); overflow-wrap: anywhere; }
 .pl-away summary b { min-width: 0; font: 400 14px/20px var(--font); white-space: nowrap; overflow: clip visible; text-overflow: ellipsis; }
 .pl-away summary::-webkit-details-marker { display: none; }
-.pl-away .pl-state { color: var(--text-muted); }
 .pl {
   --pl-who: 276px;
   --pl-when: 150px;
@@ -83,14 +82,7 @@
 .pl-state {
   flex: none;
   font: 500 13px/20px var(--font);
-  color: var(--text-muted);
   white-space: nowrap;
-}
-.pl-state.close, .pl-state.stopped {
-  color: var(--warn-text);
-}
-.pl-account[data-action] .pl-state {
-  color: var(--danger-text);
 }
 .pl-who {
   grid-column: 1;
@@ -219,7 +211,7 @@ button.pl-uses {
   color: var(--text-faint);
 }
 .pl-at.ahead {
-  color: var(--warn-text);
+  color: var(--text-strong);
 }
 .pl-limit.stopped .pl-reset {
   color: var(--text-strong);

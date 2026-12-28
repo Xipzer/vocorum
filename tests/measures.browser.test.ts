@@ -57,6 +57,49 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!behaviour)(`${siz
   } finally { await p.context().close() }
 }, 90_000)
 
+/** What is said beside the bars, by whose they are, and the colour it is said in. */
+const words = (rows: Locator, name: string, said: string) => rows.evaluateAll((all, [name, said]) => Object.fromEntries(all.map((row) => {
+  const el = row.querySelector(said!)!, text = el.textContent, is = getComputedStyle(el).color, probe = el.appendChild(document.createElement('i'))
+  const token = ['--text-strong', '--text-muted', '--danger-text'].find((one) => { probe.style.color = `var(${one})`; return getComputedStyle(probe).color === is })
+  probe.remove()
+  return [row.querySelector(name!)?.textContent.replace('@example.test', '') ?? 'folded away', [text, token ?? is]]
+})), [name, said] as const)
+/** What is said on it in amber or in the green of the scale. */
+const hued = (page: Locator) => page.evaluate((page) => {
+  const probe = page.appendChild(document.createElement('i')), hues = ['--warn-text', '--warn', '--level-warn', '--level-ok'].map((one) => { probe.style.color = `var(${one})`; return getComputedStyle(probe).color })
+  probe.remove()
+  return [...page.querySelectorAll('*')].filter((el) => [...el.childNodes].some((one) => one.nodeType === 3 && one.textContent!.trim()) && hues.includes(getComputedStyle(el).color)).map((el) => el.textContent)
+})
+for (const size of ['desktop', 'phone'] as const) test.skipIf(!behaviour)(`${size}: the words beside a bar leave the colour to it: white is what cannot be used now, red what he has to mend`, async () => {
+  const p: Page = await f.page(size), five = (used: number) => limit('five_hour', '5-hour limit', used, 5), until = Date.now() + 2 * H, [grey, white, red] = ['--text-muted', '--text-strong', '--danger-text']
+  await rewriteState(p, (s) => ({ ...s, features: [...new Set([...(s.features ?? []), 'machine-stats', 'plan-usage'])], machines: ['studio'], hub_owner: true }))
+  await p.route('**/client/usage/plans', (r) => r.fulfill({ json: { accounts: [
+    login('casey', five(12)), login('jamie', five(86)), { ...login('noor', five(100)), status: 'limited', until, limited_by: { limit: '5-hour' } }, { ...login('sasha', five(20)), status: 'limited', until, limited_by: { model: 'opus' } },
+    { ...login('robin', five(30)), status: 'login' }, { ...login('kim', five(30)), status: 'unreachable' }, { ...login('lee', five(30)), status: 'login', active: false, active_on: [] }, key('Shop key', 60), { ...key('Spare key', 1), status: 'credit' },
+  ] } }))
+  try {
+    await f.go(p, `#/c/${f.demo.kimaki.id}`)
+    if (size === 'phone') await p.locator('.chat-header .menu').first().tap()
+    const panel = await openDashboardTab(p, 'Usage', size === 'phone')
+    await panel.locator('.db-account').nth(8).waitFor()
+    expect(await words(panel.locator('.db-account'), '.db-account-name', '.db-account-when')).toEqual({
+      casey: [expect.stringMatching(/^\d/), grey], jamie: [expect.stringMatching(/^\d/), grey], noor: [expect.stringMatching(/^Back /), white], sasha: ['Opus limited', white], robin: ['Sign in again', red], kim: ['Not reachable', white],
+      lee: ['Signed out', grey], 'Shop key': ['of $50', grey], 'Spare key': ['Out of credit', red],
+    })
+    expect(await hued(panel)).toEqual([])
+    await f.go(p, '#/x/usage')
+    const page = p.locator('.pl')
+    await page.locator('.pl-away summary').click()
+    await page.locator('.pl-account').nth(8).waitFor()
+    expect(await words(page.locator('.pl-account'), '.pl-name', '.pl-state')).toEqual({
+      casey: ['Fine', grey], jamie: ['Close', grey], noor: [expect.stringMatching(/^Limited until /), white], sasha: [expect.stringMatching(/^Opus limited until /), white], robin: ['Signed out', red], kim: ['Not reachable', white],
+      'folded away': ['Signed out', grey], 'Shop key': ['', grey], 'Spare key': ['Out of credit', red],
+    })
+    expect(await words(page.locator('.pl-limit', { hasText: 'runs out about' }), '.pl-label', '.pl-at')).toEqual({ '5-hour limit': [expect.stringMatching(/^runs out about /), white] })
+    expect(await hued(page)).toEqual([])
+  } finally { await p.context().close() }
+}, 90_000)
+
 /** The parts as the app draws them, on a page of it with nothing else, in a theme. */
 async function drawn(p: Page, theme: string | undefined, all: Record<string, ReactElement>) {
   await p.evaluate(([theme, html]) => {
