@@ -1,7 +1,7 @@
 // Building blocks for the settings layers: pages, groups, rows, fields, switches,
 // radios and confirms, in one look.
 
-import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type Ref } from 'react'
+import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type HTMLAttributes, type ReactNode, type Ref } from 'react'
 import { createPortal } from 'react-dom'
 import { ApiError, type HubState } from './api.ts'
 import { FormError } from './ErrorNote.tsx'
@@ -232,8 +232,8 @@ export const useRoomy = () => useContext(PageRoom)
 
 type ItemProps = { label: ReactNode; note?: ReactNode; children?: ReactNode; stack?: boolean; /** A bar for what is under way in it (Fold), along its foot. */ foot?: ReactNode; /** How it stands: its sign, before the words. */ state?: Standing; /** A catch he has to know before he goes on, at most one a page: the card's edge (card-edges.css). */ edge?: 'info' | 'warn'
   /** Its picture or sign, before the words. */ lead?: ReactNode; /** Its time, after the name. */ when?: ReactNode; /** What it is set to, or how much of it there is, at its right. */ value?: ReactNode; /** Said of it to who hears the page, where pictures or a bar say it. */ says?: string
-  /** Its own page opens at a press anywhere on it: it ends with the arrow, and its words stay on one line. */ opens?: () => void; /** Its words stay on one line each, though it opens nothing. */ line?: boolean; /** Which one it is, for what looks for it. */ check?: string; own?: Ref<HTMLElement> }
-export function Item({ label, note, children, stack, foot, state, edge, lead, when, value, says, opens, line, check, own }: ItemProps) {
+  /** Its own page opens at a press anywhere on it: it ends with the arrow, and its words stay on one line. */ opens?: () => void; /** Its words stay on one line each, though it opens nothing. */ line?: boolean; /** Which one it is, for what looks for it. */ check?: string; own?: Ref<HTMLElement>; /** What it hears besides its press: a hold, a drag (row-order.ts). */ hears?: HTMLAttributes<HTMLElement> }
+export function Item({ label, note, children, stack, foot, state, edge, lead, when, value, says, opens, line, check, own, hears }: ItemProps) {
   const id = useId()
   const inner = (
     <>
@@ -251,8 +251,8 @@ export function Item({ label, note, children, stack, foot, state, edge, lead, wh
   )
   const of = `settings-item${stack ? ' stack' : ''}${lead ? ' with-lead' : ''}${line || opens ? ' line' : ''}`
   return opens
-    ? <button ref={own as Ref<HTMLButtonElement>} type="button" className={`${of} opens`} data-edge={edge} data-check={check} aria-description={says} onClick={opens}>{inner}</button>
-    : <div ref={own as Ref<HTMLDivElement>} className={of} data-edge={edge} data-check={check}>{inner}</div>
+    ? <button ref={own as Ref<HTMLButtonElement>} type="button" className={`${of} opens`} data-edge={edge} data-check={check} aria-description={says} onClick={opens} {...hears}>{inner}</button>
+    : <div ref={own as Ref<HTMLDivElement>} className={of} data-edge={edge} data-check={check} {...hears}>{inner}</div>
 }
 
 /** Something he can do about a row: a button in it, or a row on the page behind it where there is no room for all. */
@@ -271,7 +271,7 @@ export function Thing({ picture, name, children }: { picture: ReactNode; name: R
 }
 
 /** A sign as large as a picture, on a round ground, for what has none of its own. */
-export const ThingSign = ({ name }: { name: IconName }) => <span className="settings-thing-sign"><Icon name={name} size={34} /></span>
+export const ThingSign = ({ name, colour }: { name: IconName; /** It has one of its own. */ colour?: string }) => <span className="settings-thing-sign" style={colour ? { color: colour } : undefined}><Icon name={name} size={34} /></span>
 
 /** What can be done with it, a row: a white sign and its word. `last`: it ends or removes it, so it stands on its own, in red. */
 export function Act({ icon, children, onPress, last, opens, disabled, waits }: { icon: IconName; children: ReactNode; onPress: () => unknown; last?: boolean; /** To a page of its own. */ opens?: boolean; disabled?: boolean; /** What it led to is under way: a picture he chose. */ waits?: { on: boolean; failed: boolean | null } }) {
@@ -327,7 +327,7 @@ export function Behind({ title, root, onBack, children }: { title: string; /** S
         <h1 dir="auto">{title}</h1>
         <span />
       </header>
-      <div className="settings-content">{children}</div>
+      <div className="settings-content"><PageHead.Provider value={null}>{children}</PageHead.Provider></div>
     </div>,
     at,
   )

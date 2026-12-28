@@ -24,6 +24,8 @@ const LAYER: Record<string, [string, string]> = {
   'CallBubble.tsx: el': ['call-bubble.css', 'will-change: transform'],
   'rail-drag.ts: ghost.current': ['styles/02-rail-sidebar.css', 'will-change: transform'],
   'ServerRail.tsx: self.current': ['styles/02-rail-sidebar.css', 'will-change: transform'],
+  'row-order.ts: ghost': ['settings.css', 'pointer-events: none;\n  will-change: transform'],
+  'row-order.ts: line': ['settings.css', 'pointer-events: none;\n  will-change: transform'],
   'swipe-reply.ts: --reply-dx': ['styles/05-messages.css', '.message[data-reply-swipe] { will-change: translate; }'],
   'AttachSheet.tsx: --attach-down': ['attach-sheet.css', 'will-change: transform'],
   'show-touches.ts: dot': ['show-touches.ts', 'translate3d('],

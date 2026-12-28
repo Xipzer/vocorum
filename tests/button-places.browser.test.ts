@@ -75,7 +75,19 @@ const scenes: Array<{ name: string; open: (p: Page, size: Size) => Promise<void>
     crop: (p) => p.locator('.settings-layer .settings-group', { has: p.getByRole('button', { name: 'Make a code' }) }),
   },
   {
+    name: 'check-now',
+    open: async (p, size) => {
+      await p.route('**/client/setup/health*', (r) => r.fulfill({ json: { checked_at: Date.now(), servers_checked_at: null, rows: [{ id: 'service', group: 'hub', state: 'todo', title: 'After a restart', line: 'The hub does not come back by itself.' }] } }))
+      await settings(p, size, 'Setup and health')
+    },
+    buttons: (p) => p.getByRole('button', { name: 'Check now' }),
+    text: (p) => p.locator('.settings-item, .settings-group-head', { has: p.getByRole('button', { name: 'Check now' }) }).locator('.settings-label, .settings-item-note, .settings-note'),
+    crop: (p) => p.locator('.settings-item, .settings-group-head', { has: p.getByRole('button', { name: 'Check now' }) }),
+  },
+  {
     name: 'roles',
+    // On a phone it is a row of its own.
+    only: 'desktop',
     open: (p, size) => settings(p, size, 'Roles', true),
     buttons: (p) => p.getByRole('button', { name: 'Create role' }),
     text: (p) => p.locator('.settings-group', { has: p.getByRole('button', { name: 'Create role' }) }).locator('.settings-heading, .settings-note'),

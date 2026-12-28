@@ -234,6 +234,8 @@ const drags = new Set<(at: { timeStamp: number }) => void>()
 /** Whatever else ends a touch ends every drag in progress, as a lift would: each finishes or goes
  *  back by where it is and how fast it was going, at once, never left where the finger was. */
 const interrupt = (at: { timeStamp: number }) => { for (const end of [...drags]) end(at) }
+/** Escape breaks off what is being dragged, and nothing else: false where nothing is. */
+export const breaksOff = (at: { timeStamp: number }) => drags.size > 0 && (interrupt(at), true)
 
 /** A drag a finger is making (a sheet drawn down by pointer events, say): `end` is called once,
  *  by itself, when something other than the finger's own lift ends the touch: the touch or the

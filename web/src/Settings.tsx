@@ -16,7 +16,7 @@ import { joiningOffered } from './busy-contract.ts'
 import { joinsSends, setJoinsSends } from './join.ts'
 import { setUploadQuality, uploadQuality, type UploadQuality } from './photo-size.ts'
 import { holdsUnsent, sendHeld, setHoldsUnsent, useHeldCount } from './unsent.ts'
-import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { Fragment, useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { Outlines } from './Outlines.tsx'
 import { knownDevices, useKnown } from './known.ts'
 import { createPortal, flushSync } from 'react-dom'
@@ -47,12 +47,12 @@ import { desktopUpdates, UpdatesPage } from './UpdateCheck.tsx'
 import { cameBack } from './update-press.ts'
 import { appInfo, native } from './native.ts'
 import { Waits } from './WaitRing.tsx'
-import { sessionActions } from './Sheet.tsx'
+import { sessionActions, Sheet, type SheetAt } from './Sheet.tsx'
 import { PressButton, usePressed } from './PressButton.tsx'
 import { arranged, holdMoves, useArranged } from './arrange.ts'
 import { agentless } from './ConnectComputer.tsx'
 import { isGuest, parentName } from './guests/frames.ts'
-import { machineName, byChannelOrder, byId, grantGuard, store, THREAD_TYPES, useGrant, useLifecycle, useStore } from './store.ts'
+import { machineName, byChannelOrder, byId, grantGuard, isDm, store, THREAD_TYPES, useGrant, useLifecycle, useStore } from './store.ts'
 import { orNotDone } from './hub-away.ts'
 import { ageIn, clock, clockSeconds, dayMonth, leave, machineLabel, motion, plain, relative, saveTimeFormat, shortDate, topicText, useTimeFormat } from './text.ts'
 import { LIFECYCLE_NOTE, LIFECYCLE_TEXT, wasTitle } from './thread-names.ts'
@@ -67,6 +67,7 @@ import { FORUM_TYPES, ForumTagsEditor, MAX_FORUM_TAGS, MAX_POST_TAGS, TagPicker 
 import { ChannelPermissionsPage, MembersPage, AddDevice, RolesPage, ServerPermissionsPage } from './SettingsPeople.tsx'
 import { can, canArrange, channelIcon, P } from './perms.ts'
 import { useRowsGlide } from './rows-glide.ts'
+import { orderActions, useOrderRow, useRowOrder, type RowOrder } from './row-order.ts'
 import { navigationViewer } from './navigation-viewer.ts'
 import { isPhone, PHONE, useDesktop, useMediaQuery, useReducedMotion } from './viewport.ts'
 import { CommandLine } from './CommandLine.tsx'
@@ -85,7 +86,7 @@ import { pullsAway } from './sheet-move.ts'
 import { offTop } from './scroller.ts'
 import { goesFromHere, takenOff } from './taken-off.ts'
 import { W } from './menu-words.ts'
-import { tipsOn } from './tips.tsx'
+import { tipsOn, useTip } from './tips.tsx'
 import { E } from './emoji.tsx'
 import { firstSign } from '../../src/signs.ts'
 import { deviceIcon, DeviceSign } from './device-sign.tsx'
@@ -1791,8 +1792,9 @@ function channelGroups(state: HubState, guild: string) {
 }
 
 function ChannelsPage({ state }: { state: HubState }) {
-  const guild = currentGuild(state)
+  const guild = currentGuild(state), roomy = useRoomy()
   const [creating, setCreating] = useState<'channel' | 'category' | null>(null)
+  const [menu, setMenu] = useState<{ id: string; at: SheetAt } | null>(null)
   const rows = useRef<HTMLDivElement>(null)
   useRowsGlide(rows)
   const feedback = useFeedback()
@@ -1822,7 +1824,35 @@ function ChannelsPage({ state }: { state: HubState }) {
     const key = choiceKey(channelTarget(channel, guild.id))
     void feedback.run(() => channelWriter(channel, guild.id, key, step, 'step')({ parent_id: parent }))
   }
-  const row = (c: Channel, list: Channel[], index: number) => (
+  const all = groups.flatMap((g) => [...(g.category ? [g.category] : []), ...g.list]), shown = (id: string) => all.find((c) => c.id === id)
+  const listOf = (c: Channel) => (c.type === 4 ? categories : groups.find((g) => g.list.includes(c))?.list ?? [])
+  // Which way it can go by one place, in the list it stands in.
+  const ways = (c: Channel) => {
+    const list = listOf(c), index = list.indexOf(c), free = !checking && canArrange(list)
+    return { up: free && index > 0, down: free && index < list.length - 1 }
+  }
+  const order = useRowOrder(rows, {
+    on: !roomy && !checking, onLift: () => setMenu(null),
+    stops: (id) => {
+      const c = shown(id)
+      if (!c || !can(P.MANAGE_CHANNELS, c)) return []
+      if (c.type === 4) return canArrange(categories) ? categories.map((k) => ({ of: k.id, whole: true })) : [{ of: id, whole: true }]
+      return groups.flatMap(({ category, list }) => ((!category || can(P.MANAGE_CHANNELS, category)) && canArrange(list) ? [...(category ? [{ of: category.id, into: true }] : []), ...list.map((x) => ({ of: x.id }))] : list.includes(c) ? [{ of: id }] : []))
+    },
+    onPlace: (id, { of, side }) => {
+      const channel = shown(id), target = shown(of)
+      if (!channel || !target || !granted()) return
+      dropChannel(channel, guild.id, target, side === 'after')
+      store.countTip('order', true)
+    },
+    onStep: (id, by) => { const c = shown(id); if (c && (by < 0 ? ways(c).up : ways(c).down)) move(c, by) },
+  })
+  // Where Settings is a stack of pages, a channel's own are the next ones: Back leads to this list again.
+  const stack = useContext(BehindAt) !== null, [behind, setBehind] = useState<string | null>(null)
+  const editable = (c: Channel) => can(P.MANAGE_CHANNELS, c) || can(P.MANAGE_ROLES, c), edit = (c: Channel) => (stack ? setBehind(c.id) : sessionActions.channelSettings?.(c.id))
+  const holds = menu && shown(menu.id)
+  const tip = useTip('order', !roomy && all.length > 1 && all.some((c) => can(P.MANAGE_CHANNELS, c)))
+  const row = (c: Channel) => roomy ? (
     <div key={c.id} className={`settings-channel${c.type === 4 ? ' category' : ''}`}>
       {c.type !== 4 && <Icon name={channelIcon(c)} size={18} />}
       <div className="settings-item-text">
@@ -1830,47 +1860,69 @@ function ChannelsPage({ state }: { state: HubState }) {
         {topicText(c.topic) && <div className="settings-item-note" dir={directionOf(c.topic)}>{topicText(c.topic)}</div>}
       </div>
       <div className="settings-row-tools">
-        <button className="icon-button" disabled={checking || index === 0 || !canArrange(list)} onClick={() => move(c, -1)} aria-label={`Move ${c.name} up`} title="Move up">
+        <button className="icon-button" disabled={!ways(c).up} onClick={() => move(c, -1)} aria-label={`Move ${c.name} up`} title="Move up">
           <Icon name="down" className="settings-up" />
         </button>
-        <button className="icon-button" disabled={checking || index === list.length - 1 || !canArrange(list)} onClick={() => move(c, 1)} aria-label={`Move ${c.name} down`} title="Move down">
+        <button className="icon-button" disabled={!ways(c).down} onClick={() => move(c, 1)} aria-label={`Move ${c.name} down`} title="Move down">
           <Icon name="down" />
         </button>
-        {(can(P.MANAGE_CHANNELS, c) || can(P.MANAGE_ROLES, c)) && <button className="icon-button" onClick={() => sessionActions.channelSettings?.(c.id)} aria-label={`Edit ${c.name}`} title="Edit">
+        {editable(c) && <button className="icon-button" onClick={() => edit(c)} aria-label={`Edit ${c.name}`} title="Edit">
           <Icon name="gear" />
         </button>}
       </div>
     </div>
-  )
+  ) : <ChannelLine key={c.id} channel={c} order={order} onHold={(at) => setMenu({ id: c.id, at })} opens={editable(c) ? () => edit(c) : undefined} />
   return (
     <Page title="Channels">
-      <Group
-        note={`Channels and categories in ${inSentence(guild.name)}.`}
-        action={(
-          <>
-            <button className="button" onClick={() => setCreating('category')}>
-              {W.createCategory}
-            </button>
-            <button className="button success" onClick={() => setCreating('channel')}>
-              {W.createChannel}
-            </button>
-          </>
-        )}
-      >
-        <Feedback text={feedback.text} />
-      </Group>
+      {roomy ? (
+        <Group
+          note={`Channels and categories in ${inSentence(guild.name)}.`}
+          action={(
+            <>
+              <button className="button" onClick={() => setCreating('category')}>
+                {W.createCategory}
+              </button>
+              <button className="button success" onClick={() => setCreating('channel')}>
+                {W.createChannel}
+              </button>
+            </>
+          )}
+        >
+          <Feedback text={feedback.text} />
+        </Group>
+      ) : (
+        <Group>
+          <Act icon="plus" onPress={() => setCreating('channel')}>{W.createChannel}</Act>
+          <Act icon="menu" onPress={() => setCreating('category')}>{W.createCategory}</Act>
+          <Feedback text={feedback.text} />
+        </Group>
+      )}
+      {tip && <p className="settings-note">Hold a channel to move it.</p>}
       <div ref={rows}>{groups.map(({ category, list }) =>
         !category && list.length === 0 ? null : (
-          <section key={category?.id ?? 'none'} className="settings-channel-group" aria-label={category?.name ?? 'No category'}>
-            {category ? row(category, categories, categories.indexOf(category)) : <div className="settings-channel-head">No category</div>}
-            {list.map((c, i) => row(c, list, i))}
+          <section key={category?.id ?? 'none'} className="settings-channel-group" data-rows={category?.id} aria-label={category?.name ?? 'No category'}>
+            {category ? row(category) : <div className="settings-channel-head">No category</div>}
+            {list.map(row)}
             {category && list.length === 0 && <p className="settings-empty">No channels in this category.</p>}
           </section>
         ),
       )}</div>
+      {menu && holds && !roomy && <Sheet opening={menu.at} onClose={() => setMenu(null)} spec={{ at: menu.at, title: holds.name ?? '', groups: [[
+        ...(editable(holds) ? [{ label: holds.type === 4 ? W.editCategory : W.editChannel, icon: 'gear' as const, leads: true, run: () => edit(holds) }] : []),
+        ...orderActions(ways(holds).up ? () => move(holds, -1) : null, ways(holds).down ? () => move(holds, 1) : null),
+      ]] }} />}
       {creating && <CreateChannelDialog guildId={guild.id} category={creating === 'category'} categories={categories.filter((c) => can(P.MANAGE_CHANNELS, c))} onClose={() => setCreating(null)} />}
+      {behind && <ChannelBehind key={behind} channelId={behind} onBack={() => setBehind(null)} />}
     </Page>
   )
+}
+
+/** A channel or a category where a row has room for one thing at its right: a press opens its settings, a hold its menu, and moving on from there takes it along. */
+function ChannelLine({ channel, order, onHold, opens }: { channel: Channel; order: RowOrder; onHold: (at: SheetAt) => void; opens?: () => void }) {
+  const hears = useOrderRow(channel.id, order, onHold)
+  if (channel.type !== 4) return <Item line hears={hears} lead={<Icon name={channelIcon(channel)} size={26} />} label={channel.name} note={topicText(channel.topic) || undefined} opens={opens} />
+  const inner = <><span className="settings-label" dir="auto">{channel.name}</span>{opens && <Icon name="chevron" size={18} />}</>
+  return opens ? <button type="button" className="settings-channel category" {...hears} onClick={opens}>{inner}</button> : <div className="settings-channel category" {...hears}>{inner}</div>
 }
 
 function ServerNotificationsPage({ state }: { state: HubState }) {
@@ -2259,6 +2311,32 @@ async function applyOrder(guild: string, moves: ChannelMove[], positions: Map<st
 export function moveChannel(channel: Channel, guild: string, parent_id: string | null, order?: OrderChannels) {
   const key = choiceKey(channelTarget(channel, guild))
   channelWriter(channel, guild, key, order, 'sidebar')({ parent_id })
+}
+
+/** Where he let a channel or a category go: beside `target`, or, of a channel on a category, first in it. */
+export function dropChannel(channel: Channel, guild: string, target: Channel, after: boolean) {
+  const category = channel.type === 4, into = target.type === 4 && !category
+  const inGuild = (c: Channel) => (c.guild_id ?? store.data.state?.guild.id) === guild
+  const parentIn = (rows: Channel[]) => {
+    const shown = new Set(rows.filter((c) => c.type === 4).map((c) => c.id))
+    return (c: Channel) => (c.parent_id && shown.has(c.parent_id) ? c.parent_id : null)
+  }
+  const parent = category ? null : into ? target.id : parentIn(store.data.state?.channels.filter(inGuild) ?? [])(target)
+  moveChannel(channel, guild, parent, (source, channels) => {
+    // The preceding move can have changed the source's parent while
+    // this drop was waiting. Rebuild one complete batch at dispatch.
+    const rows = channels.filter(inGuild), currentParent = parentIn(rows)
+    const list = category
+      ? rows.filter((c) => c.id !== source.id && c.type === 4).sort(byChannelOrder)
+      : rows.filter((c) => c.id !== source.id && c.type !== 4 && !THREAD_TYPES.has(c.type) && !isDm(c) && currentParent(c) === parent).sort(byChannelOrder)
+    const index = list.findIndex((c) => c.id === target.id)
+    if (!into && index < 0) return
+    list.splice(into ? 0 : index + (after ? 1 : 0), 0, source)
+    return list.flatMap((c, position) => {
+      const reparent = c.id === source.id && !category && currentParent(c) !== parent
+      return c.position !== position || reparent ? [{ id: c.id, position, ...(reparent ? { parent_id: parent } : {}) }] : []
+    })
+  })
 }
 
 function useChannelChoice(channel: Channel, guild: string, target: string) {
@@ -2728,14 +2806,14 @@ function DeletePage({ state, channel }: { state: HubState; channel: Channel }) {
   )
 }
 
-export function ChannelSettings({ channelId, initial, from, onClose }: { channelId: string; initial?: string; /** Opened from this channel's page: a pull down closes that too. */ from?: () => void; onClose: () => void }) {
+/** The pages of a channel's settings, whoever draws their list; null once it is gone, which `onClose` hears. `section`: the open one, while he may. */
+function useChannelPages(channelId: string, picked: string | null, onClose: () => void) {
   const state = useStore((d) => d.state)
   const live = useStore(() => store.channel(channelId))
   const [origin] = useState(() => ({ id: channelId, guild: live?.guild_id ?? state?.guild.id, type: live?.type }))
   const channel = live && live.id === origin.id && (live.guild_id ?? state?.guild.id) === origin.guild && live.type === origin.type ? live : undefined
   const phone = usePhone()
   const noAgents = useStore(agentless)
-  const [picked, setPicked] = useState<string | null>(() => initial ?? (isPhone() ? null : 'overview'))
   const closing = useRef(false)
   // Deleted here or elsewhere: nothing left to edit. Its layer goes, and its Back entry with it (layers.ts).
   useEffect(() => {
@@ -2767,8 +2845,6 @@ export function ChannelSettings({ channelId, initial, from, onClose }: { channel
     : [{ heading: name, items }, ...remove]
   // A permission change can remove a page while its confirmation is open.
   const section = groups.some((group) => group.items.some((item) => item.id === picked)) ? picked : (phone ? null : 'overview')
-  // Forget a revoked selection, so restoring access cannot reopen the action.
-  if (picked && picked !== section) setPicked(section)
   const page =
     section === 'overview' ? <ChannelOverview state={state} channel={channel} />
     : section === 'notifications' ? <ChannelNotifications state={state} channel={channel} />
@@ -2777,10 +2853,38 @@ export function ChannelSettings({ channelId, initial, from, onClose }: { channel
     : section === 'archive' ? <ArchivePage channel={channel} />
     : section === 'delete' ? <DeletePage state={state} channel={channel} />
     : null
-  return (
-    <Shell label={phone ? (thread ? 'Thread Settings' : category ? 'Category Settings' : 'Channel Settings') : 'Channel Settings'} groups={groups} section={section} onSection={setPicked} title={name} onClose={onClose} sheet from={from}>
-      {page}
+  return { label: phone ? (thread ? 'Thread Settings' : category ? 'Category Settings' : 'Channel Settings') : 'Channel Settings', name, groups, section, page }
+}
+
+export function ChannelSettings({ channelId, initial, from, onClose }: { channelId: string; initial?: string; /** Opened from this channel's page: a pull down closes that too. */ from?: () => void; onClose: () => void }) {
+  const [picked, setPicked] = useState<string | null>(() => initial ?? (isPhone() ? null : 'overview'))
+  const its = useChannelPages(channelId, picked, onClose)
+  // Forget a revoked selection, so restoring access cannot reopen the action.
+  if (its && picked && picked !== its.section) setPicked(its.section)
+  return its && (
+    <Shell label={its.label} groups={its.groups} section={its.section} onSection={setPicked} title={its.name} onClose={onClose} sheet from={from}>
+      {its.page}
     </Shell>
+  )
+}
+
+/** The same behind its row in Settings: the list, and behind each row there its page. */
+function ChannelBehind({ channelId, onBack }: { channelId: string; onBack: () => void }) {
+  const [picked, setPicked] = useState<string | null>(null)
+  const its = useChannelPages(channelId, picked, onBack)
+  if (its && picked && picked !== its.section) setPicked(its.section)
+  const open = its?.groups.flatMap((g) => g.items).find((item) => item.id === its.section)
+  return its && (
+    <Behind title={its.label} onBack={onBack}>
+      {its.groups.map((group, i) => (
+        <Group key={i} title={group.heading}>
+          {group.items.map((item) => item.red
+            ? <Act key={item.id} last icon={item.icon!} onPress={() => setPicked(item.id)}>{item.label}</Act>
+            : <Item key={item.id} lead={<Icon name={item.icon!} size={26} />} label={item.label} opens={() => setPicked(item.id)} />)}
+        </Group>
+      ))}
+      {open && <Behind title={open.label} onBack={() => setPicked(null)}>{its.page}</Behind>}
+    </Behind>
   )
 }
 

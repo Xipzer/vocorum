@@ -291,7 +291,7 @@ test.skipIf(!behaviour)('phone: a line stands under the bar of every page, and t
     await p.locator('.sheet-item', { hasText: 'Server Settings' }).tap()
     await p.locator('.settings-phone-row').first().waitFor()
     await every()
-    expect([...seen].sort()).toEqual(['settings-channel: settings-role-dot', 'settings-channel: svg', 'settings-item: settings-device', 'settings-item: state-sign', 'settings-item: svg', 'settings-item: words', 'settings-list-row: avatar',
+    expect([...seen].sort()).toEqual(['settings-item: settings-device', 'settings-item: settings-role-dot', 'settings-item: state-sign', 'settings-item: svg', 'settings-item: words', 'settings-list-row: avatar',
       'settings-list-row: settings-role-dot', 'settings-member: member-avatar', 'settings-phone-row: svg', 'settings-radio: words', 'summary: device-sign'])
   } finally { await p.context().close() }
 }, 150_000)

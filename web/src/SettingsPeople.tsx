@@ -20,12 +20,14 @@ import { Avatar } from './Avatar.tsx'
 import { BotTag } from './BotTag.tsx'
 import { Icon } from './icons.tsx'
 import { useRowsGlide } from './rows-glide.ts'
+import { orderActions, useOrderRow, useRowOrder, type RowOrder } from './row-order.ts'
+import { useTip } from './tips.tsx'
 import { bits, can, isPrivate, permissionsIn, P, PERMISSION_GROUPS } from './perms.ts'
 import { ReadersRows } from './guests/ReadersMark.tsx'
 import { below, Sheet, sessionActions, usePress, type SheetAt, type SheetSpec } from './Sheet.tsx'
 import { isPhone } from './viewport.ts'
 import { machineName, store, THREAD_TYPES, unnamed, usePresence, usePresences, useStore } from './store.ts'
-import { ColourChoice, Confirm, currentGuild, Feedback, Group, hex, Item, Page, Switch, TextSetting, useEditorReturn, useFeedback, useInnerPage } from './SettingsKit.tsx'
+import { Act, Behind, ColourChoice, Confirm, currentGuild, Feedback, Group, hex, Item, Page, Switch, TextSetting, Thing, ThingSign, useEditorReturn, useFeedback, useInnerPage, useRoomy } from './SettingsKit.tsx'
 import { PressButton } from './PressButton.tsx'
 import { useWish } from './wish.ts'
 import { clockLeft, dayTime } from './text.ts'
@@ -353,21 +355,24 @@ function RoleEditor({ state, ctx, role, onBack }: { state: HubState; ctx: GuildC
   const setHolder = (m: GuildMember, on: boolean) =>
     void feedback.run(() => ctx.setRoles(m, on ? [...m.roles, role.id] : m.roles.filter((x) => x !== role.id)))
   const current = role.color ? hex(role.color) : null
-  useInnerPage(everyone ? '@everyone' : role.name, onBack)
+  const name = everyone ? '@everyone' : role.name, roomy = useRoomy(), [choosing, setChoosing] = useState(false)
+  const picture = <ThingSign name={everyone ? 'members' : 'shield'} colour={current ?? undefined} />
+  const colours = <ColourChoice target={`role:${ctx.guild.id}:${role.id}`} grantGuild={ctx.guild.id} label="Role Colour" value={current} disabled={!editable} onSave={color => ctx.editRole(role, { color: color ?? 0 })} />
+  useInnerPage(name, onBack)
   return (
     <>
       <button className="settings-back" onClick={onBack}>
         <Icon name="back" size={16} /> Roles
       </button>
-      <Page title={everyone ? '@everyone' : role.name}>
+      <Page title={name}>
+        {!roomy && <Thing picture={picture} name={name}>{everyone ? 'The default for everyone on the server' : `${holders.length} ${holders.length === 1 ? 'member' : 'members'}`}</Thing>}
         {!allowed && <p className="settings-note">{!ctx.canRoles ? 'You need Manage Roles to change roles.' : hubsOwn(state, role) ? 'Only the hub\'s owner can change this role: it decides who may use the agents.' : 'This role is at or above your highest role, so you can only look.'}</p>}
         <Feedback text={feedback.text} />
         {!everyone && (
-          <Group title="Display">
+          <Group title={roomy ? 'Display' : undefined}>
             <TextSetting target={`role:${ctx.guild.id}:${role.id}`} grantGuild={ctx.guild.id} saveMode="recover" label="Role Name" value={role.name} max={100} disabled={!editable} onSave={(v) => ctx.editRole(role, { name: v })} />
-            <Item stack label="Role Colour" note="Members use the colour of their highest role.">
-              <ColourChoice target={`role:${ctx.guild.id}:${role.id}`} grantGuild={ctx.guild.id} label="Role Colour" value={current} disabled={!editable} onSave={color => ctx.editRole(role, { color: color ?? 0 })} />
-            </Item>
+            {roomy ? <Item stack label="Role Colour" note="Members use the colour of their highest role.">{colours}</Item>
+              : <Item label="Role Colour" value={current ? <span className="settings-value-colour" style={{ background: current }} role="img" aria-label={current} /> : 'Default'} opens={() => setChoosing(true)} />}
             <Item label="Show members separately" note="In their own group in the member list.">
               <Switch label="Show members separately" checked={role.hoist} disabled={!editable} onChange={(v) => patch({ hoist: v })} />
             </Item>
@@ -411,7 +416,7 @@ function RoleEditor({ state, ctx, role, onBack }: { state: HubState; ctx: GuildC
           </Group>
         )}
         {!everyone && editable && (
-          <Group title="Delete Role" note="Members lose what this role gave them. Channel overrides for it go too.">
+          !roomy && !deleting ? <Group><Act last icon="trash" onPress={() => setDeleting(role)}>Delete Role</Act></Group> : <Group title={roomy ? 'Delete Role' : undefined} note="Members lose what this role gave them. Channel overrides for it go too.">
             {deleting ? (
               <Confirm text={`Delete ${inSentence(role.name)}? This can’t be undone.`} action="Delete Role" onCancel={() => setDeleting(null)} onConfirm={() => feedback.run(() => ctx.removeRole(role)).finally(() => setDeleting(null))} />
             ) : (
@@ -420,6 +425,12 @@ function RoleEditor({ state, ctx, role, onBack }: { state: HubState; ctx: GuildC
               </button>
             )}
           </Group>
+        )}
+        {choosing && !roomy && (
+          <Behind title="Role Colour" onBack={() => setChoosing(false)}>
+            <Thing picture={picture} name={name}>Members use the colour of their highest role.</Thing>
+            <Group>{colours}</Group>
+          </Behind>
         )}
       </Page>
     </>
@@ -434,22 +445,78 @@ export function RolesPage({ state }: { state: HubState }) {
   // The order he asked for, shown until the hub has answered.
   const [moving, setMoving] = useState<string[] | null>(null)
   const [editing, setEditing] = useState<string | null>(null)
-  useRowsGlide(panel, editing)
+  // Where there is no room beside the list for more, a role is a page over it, and the list stays as it is.
+  const roomy = useRoomy()
+  useRowsGlide(panel, roomy && editing)
   const editorReturn = useEditorReturn()
-  const edit = (id: string) => { editorReturn.leave(panel.current); setEditing(id) }
+  const edit = (id: string) => { if (roomy) editorReturn.leave(panel.current); setEditing(id) }
   const feedback = useFeedback()
   const [menu, setMenu] = useState<{ role: Role; checking: boolean; at: { x: number; y: number } } | null>(null)
   const [deleting, setDeleting] = useState<Role | null>(null)
-  if (ctx.guild.id !== origin.guild || !origin.viewer()) return <Page title="Roles"><p className="settings-note">Server changed. Reopen settings to manage roles.</p></Page>
   const writable = ctx.canRoles && !ctx.checking && !moving && !creating
+  const list = ctx.roles.filter((r) => r.id !== ctx.guild.id).sort((a, b) => moving ? moving.indexOf(a.id) - moving.indexOf(b.id) : b.position - a.position)
+  // The one over it or under it, where the two may trade places.
+  const next = (r: Role, by: -1 | 1) => { const at = list.indexOf(r), other = at < 0 ? undefined : list[at + by]; return !ctx.checking && ctx.canRoles && other && ctx.manageable(r) && ctx.manageable(other) ? other : undefined }
+  // A hub that moves roles together takes the new order in one request, so it never holds half of it: those that go trade
+  // their numbers. Two on one position (an older shell's single move) have none to trade, and the hub numbers the rest around them.
+  const together = state.features?.includes(ROLE_POSITIONS_FEATURE)
+  const reorder = (to: Role[]) => {
+    const goes = list.map((r, i) => i).filter((i) => list[i] !== to[i])
+    if (moving || !goes.length) return
+    const from = goes[0]!, until = goes.at(-1)! + 1, stood = list.slice(from, until).map((r) => r.position)
+    const top = Math.max(stood[0]!, stood.length), numbers = new Set(stood).size === stood.length ? stood : stood.map((_, i) => top - i)
+    setMoving(to.map((r) => r.id))
+    void feedback.run(() => ctx.moveRoles(to.slice(from, until).map((r, i) => [r, numbers[i]!]))).finally(() => setMoving(null))
+  }
+  // An older hub takes two: only the first move (and its own echo) may intervene between them, and
+  // closing or replacing the list retires the second.
+  const swap = (a: Role, b: Role) => {
+    const box = panel.current
+    if (!box || moving || !ctx.manageable(a) || !ctx.manageable(b)) return
+    const to = list.map((r) => (r === a ? b : r === b ? a : r))
+    if (together) return reorder(to)
+    setMoving(to.map((r) => r.id))
+    void feedback.run(async () => {
+      await ctx.editRole(a, { position: b.position })
+      if (ctx.resolving()) await store.loadState()
+      if (box !== panel.current || !box.isConnected || box.closest('[inert], [aria-hidden="true"], [data-leaving]')) return
+      const live = store.data.state
+      const id = ctx.guild.id
+      const rows = live?.roles?.[id] ?? []
+      const sameOrder = rows.length === ctx.roles.length && ctx.roles.every(old => {
+        const now = rows.find(r => r.id === old.id)
+        return now && now.position === (old === a ? b.position : old.position) && now.permissions === old.permissions && now.name === old.name
+      })
+      const actor = (s: HubState) => s.members?.[id]?.find(m => m.user_id === s.me.id)
+      if (!live || !ctx.sameServer() || !sameOrder || currentGuild(live).owner_id !== ctx.guild.owner_id ||
+          JSON.stringify(actor(live)) !== JSON.stringify(actor(state))) throw roleChanged()
+      await ctx.editRole(b, { position: a.position })
+    }).finally(() => setMoving(null))
+  }
+  const order = useRowOrder(panel, {
+    on: !roomy && Boolean(together) && writable, onLift: () => setMenu(null),
+    // Up and down to the first he may not move.
+    stops: (id) => {
+      const at = list.findIndex((r) => r.id === id), run = (by: -1 | 1) => { const all: Role[] = []; for (let i = at; list[i] && ctx.manageable(list[i]!); i += by) all.push(list[i]!); return all }
+      return at < 0 ? [] : [...run(-1).reverse(), ...run(1).slice(1)].map((r) => ({ of: r.id }))
+    },
+    onPlace: (id, { of, side }) => {
+      const role = list.find((r) => r.id === id), rest = list.filter((r) => r !== role), at = rest.findIndex((r) => r.id === of) + (side === 'after' ? 1 : 0)
+      if (!role) return
+      reorder([...rest.slice(0, at), role, ...rest.slice(at)])
+      store.countTip('order', true)
+    },
+    onStep: (id, by) => { const role = list.find((r) => r.id === id), other = role && next(role, by); if (other) swap(role, other) },
+  })
+  const tip = useTip('order', !roomy && Boolean(together) && ctx.canRoles && list.filter(ctx.manageable).length > 1)
+  if (ctx.guild.id !== origin.guild || !origin.viewer()) return <Page title="Roles"><p className="settings-note">Server changed. Reopen settings to manage roles.</p></Page>
   const doomed = deleting && ctx.roles.find(r => r.id === deleting.id)
   if (deleting && (!writable || !doomed || !sameRole(doomed, deleting) || !ctx.manageable(doomed))) setDeleting(null)
   else if (deleting && doomed && doomed !== deleting) setDeleting(doomed)
   const role = editing ? ctx.roles.find((r) => r.id === editing) : undefined
   if (editing && !role) { editorReturn.back(); setEditing(null) }
-  if (role) return <RoleEditor key={role.id} state={state} ctx={ctx} role={role} onBack={() => { editorReturn.back(); setEditing(null) }} />
-  const list = ctx.roles.filter((r) => r.id !== ctx.guild.id).sort((a, b) => moving ? moving.indexOf(a.id) - moving.indexOf(b.id) : b.position - a.position)
-  const swapped = (a: Role, b: Role) => list.map((r) => (r === a ? b : r === b ? a : r).id)
+  const editor = role && <RoleEditor key={role.id} state={state} ctx={ctx} role={role} onBack={() => { editorReturn.back(); setEditing(null) }} />
+  if (editor && roomy) return editor
   const count = (r: Role) => ctx.members.filter((m) => m.roles.includes(r.id)).length
   const create = (source?: Role) => {
     const el = panel.current
@@ -472,39 +539,6 @@ export function RolesPage({ state }: { state: HubState }) {
       if (!source) edit(r.id)
     }, source ? `Duplicated ${source.name}.` : undefined).finally(() => setCreating(false))
   }
-  // A hub that moves roles together swaps both in one request, so the hub never holds half a swap.
-  // An older hub takes two: only the first move (and its own echo) may intervene between them, and
-  // closing or replacing the list retires the second.
-  // `up`: a goes above b (they are neighbours in the list as shown).
-  const swap = (a: Role, b: Role, up: boolean) => {
-    const list = panel.current
-    if (!list || moving || !ctx.manageable(a) || !ctx.manageable(b)) return
-    setMoving(swapped(a, b))
-    if (store.data.state?.features?.includes(ROLE_POSITIONS_FEATURE)) {
-      // Two roles on one position (an older shell's single move) have no numbers to trade: ask for
-      // two in the order wanted, and the hub numbers the rest around them.
-      const p = a.position
-      const [toA, toB] = a.position !== b.position ? [b.position, a.position] : up ? (p > 1 ? [p, p - 1] : [2, 1]) : (p > 1 ? [p - 1, p] : [1, 2])
-      void feedback.run(() => ctx.moveRoles([[a, toA], [b, toB]])).finally(() => setMoving(null))
-      return
-    }
-    void feedback.run(async () => {
-      await ctx.editRole(a, { position: b.position })
-      if (ctx.resolving()) await store.loadState()
-      if (list !== panel.current || !list.isConnected || list.closest('[inert], [aria-hidden="true"], [data-leaving]')) return
-      const live = store.data.state
-      const id = ctx.guild.id
-      const rows = live?.roles?.[id] ?? []
-      const sameOrder = rows.length === ctx.roles.length && ctx.roles.every(old => {
-        const now = rows.find(r => r.id === old.id)
-        return now && now.position === (old === a ? b.position : old.position) && now.permissions === old.permissions && now.name === old.name
-      })
-      const actor = (s: HubState) => s.members?.[id]?.find(m => m.user_id === s.me.id)
-      if (!live || !ctx.sameServer() || !sameOrder || currentGuild(live).owner_id !== ctx.guild.owner_id ||
-          JSON.stringify(actor(live)) !== JSON.stringify(actor(state))) throw roleChanged()
-      await ctx.editRole(b, { position: a.position })
-    }).finally(() => setMoving(null))
-  }
   // A role's menu, as Discord's: Edit, Duplicate, Delete (asks first) and Copy ID. A right click
   // or a hold (RoleRow): iOS sends no contextmenu for a long press, so on an iPhone or an iPad
   // Duplicate and Copy ID had no way in.
@@ -521,13 +555,14 @@ export function RolesPage({ state }: { state: HubState }) {
     else if (!ctx.checking && (menu.checking || target !== menu.role)) setMenu({ ...menu, checking: false, role: target })
   }
   const actions = (r: Role, at: { x: number; y: number }): SheetSpec => {
-    const everyone = r.id === ctx.guild.id
+    const everyone = r.id === ctx.guild.id, up = next(r, -1), down = next(r, 1)
     return {
       at,
       title: r.name,
       groups: [
         [
           { label: 'Edit', icon: 'gear', run: () => edit(r.id) },
+          ...(roomy ? [] : orderActions(up ? () => swap(r, up) : null, down ? () => swap(r, down) : null)),
           ...(!everyone && writable && ctx.canGrantRole(r) ? [{ label: 'Duplicate', icon: 'copy' as const, run: () => create(r) }] : []),
           ...(!everyone && writable && ctx.manageable(r) ? [{ label: 'Delete', icon: 'trash' as const, red: true, run: () => { if (ctx.authorised()) setDeleting(r) } }] : []),
         ],
@@ -535,24 +570,39 @@ export function RolesPage({ state }: { state: HubState }) {
       ],
     }
   }
-  const row = (r: Role, i: number) => (
+  const says = (r: Role) => `${count(r)} ${count(r) === 1 ? 'member' : 'members'}${(bits(r.permissions) & P.ADMINISTRATOR) !== 0n ? ' · Administrator' : ''}`
+  const dot = (r: Role) => <i className="settings-role-dot" style={{ background: roleColor(r) ?? 'var(--text-faint)' }} aria-hidden="true" />
+  const asks = (r: Role) => deleting === r && <Confirm text={`Delete ${inSentence(r.name)}? This can’t be undone.`} action="Delete Role" onCancel={() => setDeleting(null)} onConfirm={() => feedback.run(() => ctx.removeRole(r)).finally(() => setDeleting(null))} />
+  if (!roomy) return (
+    <Page title="Roles">
+      <Group note={ctx.owner ? 'A role decides what the people who have it may do.' : 'You can manage the roles below your own highest role.'}>
+        {ctx.canRoles && <Act icon="plus" disabled={!writable} onPress={() => create()}>Create Role</Act>}
+        <Feedback text={editor ? null : feedback.text} />
+      </Group>
+      {tip && <p className="settings-note">Hold a role to move it.</p>}
+      <section ref={panel} className="settings-channel-group" aria-label="Roles" aria-busy={moving !== null}>
+        {list.map((r) => <Fragment key={r.id}><RoleLine role={r} order={order} lead={dot(r)} note={says(r)} onHold={(at) => roleMenu(at, r)} onOpen={() => edit(r.id)} />{asks(r)}</Fragment>)}
+        {ctx.everyone && <RoleLine role={ctx.everyone} order={order} name="@everyone" lead={<Icon name="members" size={26} />} note="The default for everyone on the server" onHold={(at) => roleMenu(at, ctx.everyone!)} onOpen={() => edit(ctx.guild.id)} />}
+      </section>
+      {editor && <Behind title="Role" onBack={() => setEditing(null)}>{editor}</Behind>}
+      {menu && target && !ctx.checking && <Sheet spec={actions(target, menu.at)} opening={menu.at} onClose={() => setMenu(null)} />}
+    </Page>
+  )
+  const row = (r: Role) => (
     <Fragment key={r.id}>
     <RoleRow onPress={(at) => roleMenu(at, r)}>
-      <i className="settings-role-dot" style={{ background: roleColor(r) ?? 'var(--text-faint)' }} aria-hidden="true" />
+      {dot(r)}
       <div className="settings-item-text">
         <div className="settings-label" dir="auto">{r.name}</div>
-        <div className="settings-item-note">
-          {count(r)} {count(r) === 1 ? 'member' : 'members'}
-          {(bits(r.permissions) & P.ADMINISTRATOR) !== 0n ? ' · Administrator' : ''}
-        </div>
+        <div className="settings-item-note">{says(r)}</div>
       </div>
       <div className="settings-row-tools">
         {ctx.canRoles && (
           <>
-            <button className="icon-button" aria-disabled={moving !== null || undefined} disabled={ctx.checking || i === 0 || !ctx.manageable(r) || !ctx.manageable(list[i - 1]!)} onClick={() => swap(r, list[i - 1]!, true)} aria-label={`Move ${r.name} up`} title="Move up">
+            <button className="icon-button" aria-disabled={moving !== null || undefined} disabled={!next(r, -1)} onClick={() => swap(r, next(r, -1)!)} aria-label={`Move ${r.name} up`} title="Move up">
               <Icon name="down" className="settings-up" />
             </button>
-            <button className="icon-button" aria-disabled={moving !== null || undefined} disabled={ctx.checking || i === list.length - 1 || !ctx.manageable(r) || !ctx.manageable(list[i + 1]!)} onClick={() => swap(r, list[i + 1]!, false)} aria-label={`Move ${r.name} down`} title="Move down">
+            <button className="icon-button" aria-disabled={moving !== null || undefined} disabled={!next(r, 1)} onClick={() => swap(r, next(r, 1)!)} aria-label={`Move ${r.name} down`} title="Move down">
               <Icon name="down" />
             </button>
           </>
@@ -562,7 +612,7 @@ export function RolesPage({ state }: { state: HubState }) {
         </button>
       </div>
     </RoleRow>
-    {deleting === r && <Confirm text={`Delete ${inSentence(r.name)}? This can’t be undone.`} action="Delete Role" onCancel={() => setDeleting(null)} onConfirm={() => feedback.run(() => ctx.removeRole(r)).finally(() => setDeleting(null))} />}
+    {asks(r)}
     </Fragment>
   )
   return (
@@ -1759,6 +1809,11 @@ export function AddDevice({ onAdded, inline, first, titled }: { onAdded?: () => 
       <div ref={end} />
     </Group>
   )
+}
+
+/** A role where a row has room for one thing at its right: a press opens it, a hold its menu, and moving on from there takes it along. */
+function RoleLine({ role, name = role.name, order, lead, note, onHold, onOpen }: { role: Role; name?: string; order: RowOrder; lead: React.ReactNode; note: string; onHold: (at: { x: number; y: number }) => void; onOpen: () => void }) {
+  return <Item hears={useOrderRow(role.id, order, onHold)} lead={lead} label={name} note={note} opens={onOpen} />
 }
 
 // A role's row: its menu by a right click or a hold (usePress, the same as every row's).

@@ -268,8 +268,9 @@ for (const size of ['desktop', 'phone'] as const) for (const theme of ['vocorum'
       expect(made.parent_id).toBe(created.id)
       expect(made.permission_overwrites).toEqual(expect.arrayContaining([expect.objectContaining({ id: guild, deny: '1024' }), expect.objectContaining({ id: f.owner, allow: '1024' })]))
       await form.waitFor({ state: 'detached' })
-      await layer.getByRole('button', { name: 'Edit website', exact: true }).click()
-      await nav.filter({ hasText: /^Output view$/ }).click()
+      // On a phone the row itself opens it.
+      await (size === 'phone' ? layer.locator('.settings-channel-group [data-row]', { hasText: 'website' }) : layer.getByRole('button', { name: 'Edit website', exact: true })).click()
+      await (size === 'phone' ? layer.locator('.settings-behind .settings-item') : nav).filter({ hasText: /^Output view$/ }).click()
       const output = layer.getByRole('radiogroup', { name: 'Output view' })
       const calls: string[] = []
       await p.route('**/client/channels/*/output', async r => {

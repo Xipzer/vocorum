@@ -1223,6 +1223,16 @@ select.settings-input {
   font: 500 14px/18px var(--font);
   color: var(--text-muted);
 }
+button.settings-channel.category {
+  position: relative;
+  width: 100%;
+  justify-content: space-between;
+  text-align: left;
+  & > .settings-label { min-width: 0; overflow: clip visible; text-overflow: ellipsis; white-space: nowrap; }
+  & > svg { color: var(--text-muted); }
+  /* For a finger. */
+  &::before { content: ''; position: absolute; inset: -4px 0 0; }
+}
 .settings-channel:not(.category) {
   margin-left: 0;
 }
@@ -1330,7 +1340,7 @@ select.settings-input {
   padding-bottom: 0;
   border-bottom: 0;
 }
-.settings-layer.phone :is(:is(.settings-group, .settings-group > .settings-secret-edit, .settings-group .outline-rows, .settings-bit-group) > .settings-item, .settings-channel:not(.category), .settings-list) {
+.settings-layer.phone :is(:is(.settings-group, .settings-group > .settings-secret-edit, .settings-group .outline-rows, .settings-bit-group, .settings-channel-group) > .settings-item, .settings-channel:not(.category), .settings-list) {
   background: var(--group);
   --avatar-bg: var(--avatar-raised);
 }
@@ -1341,7 +1351,7 @@ select.settings-input {
 .settings-layer.phone .settings-list .settings-tag {
   background: var(--group-line);
 }
-.settings-layer.phone :is(:is(.settings-group, .settings-group > .settings-secret-edit, .settings-group .outline-rows, .settings-bit-group) > .settings-item, .settings-channel:not(.category), .settings-list > *) {
+.settings-layer.phone :is(:is(.settings-group, .settings-group > .settings-secret-edit, .settings-group .outline-rows, .settings-bit-group, .settings-channel-group) > .settings-item, .settings-channel:not(.category), .settings-list > *) {
   position: relative;
   min-height: var(--sheet-row-h);
   padding: 10px 16px;
@@ -1359,11 +1369,47 @@ select.settings-input {
 .settings-layer.phone :is(.settings-channel-head, .settings-channel.category) {
   padding: 0 16px 4px 0;
 }
-.settings-layer.phone :is(:is(.settings-group, .settings-group > .settings-secret-edit, .settings-group .outline-rows, .settings-bit-group) > .settings-item:not(.settings-item + .settings-item, .settings-item + .settings-said:empty + .settings-item), .settings-channel:not(.category, .settings-channel:not(.category) + .settings-channel)) {
+/* Rows he puts in order by holding one (row-order.ts): its place stays as an empty row, a copy of it goes with his finger,
+   and a line shows where it would land. */
+.settings-content[data-held] {
+  overflow-y: hidden;
+}
+[data-row][data-lifted] > *,
+.row-ghost > ::before {
+  opacity: 0;
+}
+.row-ghost {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: var(--z-top);
+  margin: 0;
+  border-radius: var(--r-group);
+  box-shadow: var(--shadow-float);
+  pointer-events: none;
+  will-change: transform;
+}
+/* A category's name stands on no ground of its own. */
+.row-ghost:has(> .category) {
+  background: var(--group);
+  box-shadow: 0 0 0 8px var(--group), var(--shadow-float);
+}
+.row-line {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: var(--z-top);
+  height: 2px;
+  border-radius: 1px;
+  background: var(--accent-mark);
+  pointer-events: none;
+  will-change: transform;
+}
+.settings-layer.phone :is(:is(.settings-group, .settings-group > .settings-secret-edit, .settings-group .outline-rows, .settings-bit-group, .settings-channel-group) > .settings-item:not(.settings-item + .settings-item, .settings-item + .settings-said:empty + .settings-item), .settings-channel:not(.category, .settings-channel:not(.category) + .settings-channel)) {
   border-start-start-radius: var(--r-group);
   border-start-end-radius: var(--r-group);
 }
-.settings-layer.phone :is(:is(.settings-group, .settings-group > .settings-secret-edit, .settings-group .outline-rows, .settings-bit-group) > .settings-item:not(:has(+ .settings-item, + .settings-said:empty + .settings-item)), .settings-channel:not(.category, :has(+ .settings-channel:not(.category)))) {
+.settings-layer.phone :is(:is(.settings-group, .settings-group > .settings-secret-edit, .settings-group .outline-rows, .settings-bit-group, .settings-channel-group) > .settings-item:not(:has(+ .settings-item, + .settings-said:empty + .settings-item)), .settings-channel:not(.category, :has(+ .settings-channel:not(.category)))) {
   border-end-start-radius: var(--r-group);
   border-end-end-radius: var(--r-group);
 }
@@ -1380,6 +1426,7 @@ select.settings-input {
   & :is(.settings-list > :has(> svg:first-child), .settings-group:has(> .settings-item > .state-sign) > .settings-item:not(.with-lead)) { --words: 48px; }
   & .settings-list-row:has(> .settings-device) { --words: 52px; }
   & .settings-item.with-lead { --words: 56px; }
+  & .settings-item:has(> .member-avatar) { --words: 62px; }
   & :is(.settings-member, .settings-list-row:has(> .avatar)) { --words: 60px; }
   & .settings-list-row:has(> .settings-role-dot) { --words: 40px; }
   & .settings-channel { --words: 42px; }
@@ -1429,6 +1476,7 @@ select.settings-input {
   & > .db-face { --face: 26px; }
   & > .settings-device { margin-inline: 1px; }
   & > .state-sign { margin-inline: 3px; }
+  & > .settings-role-dot { width: 16px; height: 16px; margin-inline: 5px; }
   &.act.red { color: var(--danger-text); }
   &.act .settings-label { color: inherit; }
 }

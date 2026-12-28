@@ -5,9 +5,8 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { flushSync } from 'react-dom'
 import { afterStep, isFolder, type ServerItem, type ServerStep } from '../../src/server-order.ts'
-import { dragging, SLOP, swallowRelease } from './gesture.ts'
-import { haptic, prepareHaptic } from './haptics.ts'
-import { listen } from './perf.ts'
+import { haptic } from './haptics.ts'
+import { useLift, type Carry } from './lift.ts'
 import { explain } from './Tooltip.tsx'
 import { inSentence } from './direction.ts'
 import { keyOf } from './shortcut-keys.ts'
@@ -18,9 +17,8 @@ export type Place = { of: string; side: 'before' | 'after' | 'on'; in: string | 
 /** What is being moved. `landing`: let go, and gliding to where it stands now. */
 export type Lift = { id: string; by: 'pointer' | 'key'; place: Place | null; landing?: boolean }
 
-// How far a mouse goes before a press is a drag, how far beside the rail a drop still counts, and how near its ends
-// the rail scrolls, by at most so many px a millisecond.
-const MOUSE_SLOP = 4, BESIDE = 48, EDGE = 48, SPEED = 0.7
+// How far beside the rail a drop still counts.
+const BESIDE = 48
 // The part of a tile at either end of it that means beside it, not into it.
 const RIM = 0.25
 
@@ -83,8 +81,6 @@ function stops(items: readonly ServerItem[], open: readonly string[], id: string
   return all.map((place) => (stays(place) ? null : place)).filter((place, i, list) => place || i === 0 || list[i - 1])
 }
 
-type Press = { id: string; el: HTMLElement; pointer: number; x: number; y: number; held: boolean }
-
 /** `items`: the rail as shown, `open`: its open folders. `name`: what a server or a folder is called, for a screen reader. */
 export function useRailDrag(rail: RefObject<HTMLElement | null>, given: {
   items: readonly ServerItem[]; open: readonly string[]; name: (id: string) => string; on: boolean; onLift: () => void; onStep: (step: ServerStep) => void
@@ -97,122 +93,41 @@ export function useRailDrag(rail: RefObject<HTMLElement | null>, given: {
   const spot = useRef({ x: 0, y: 0 })
   const now = useRef({ ...given, lift })
   useLayoutEffect(() => { now.current = { ...given, lift } })
-  const press = useRef<Press | null>(null)
-  const off = useRef<(() => void) | null>(null)
-  useEffect(() => () => off.current?.(), [])
   // It went (removed, or left) while it was being moved.
   const gone = lift && !items.some((item) => (isFolder(item) ? item.id === lift.id || item.servers.includes(lift.id) : item === lift.id))
-  useEffect(() => { if (gone) { off.current?.(); show(null) } }, [gone])
+  useEffect(() => { if (gone) { carried.drop(); show(null) } }, [gone])
 
   const drop = ({ id, place }: Lift) => { if (place) now.current.onStep(stepOf(id, place)) }
 
-  const begin = (p: Press, start: PointerEvent) => {
-    const box = rail.current, mark = box && markOf(box, p.id)
-    if (!box || !mark) return
-    const r = mark.getBoundingClientRect(), grab = { x: r.left - p.x, y: r.top - p.y }
-    const foot = parseFloat(getComputedStyle(box).scrollPaddingBottom) || 0
-    let at = { x: start.clientX, y: start.clientY }, mine: Lift = { id: p.id, by: 'pointer', place: null }, frame = 0, last = 0
-    const look = () => {
-      const place = placeAt(box, at, p.id), was = mine.place
-      if (place?.of === was?.of && place?.side === was?.side && place?.in === was?.in) return
-      if (place) haptic('selection')
-      // What it would go into says its name, as Discord's.
-      document.documentElement.dataset['railDrag'] = place?.side === 'on' ? 'on' : ''
-      if (place?.side === 'on') explain(markOf(box, place.of)!.closest<HTMLElement>('.rail-item'))
-      show(mine = { ...mine, place })
-    }
-    const draw = () => {
-      spot.current = { x: at.x + grab.x, y: at.y + grab.y }
-      if (ghost.current) ghost.current.style.transform = `translate(${spot.current.x}px, ${spot.current.y}px)`
-    }
-    // Near an end of the rail it scrolls, the faster the nearer, for as long as the pointer stays there.
-    const pull = () => {
-      const b = box.getBoundingClientRect(), up = b.top + EDGE - at.y, down = at.y - (b.bottom - foot - EDGE)
-      return Math.max(-1, Math.min(1, (up > 0 ? -up : Math.max(0, down)) / EDGE)) * SPEED
-    }
-    const scroll = (time: number) => {
-      const by = pull(), top = box.scrollTop
-      box.scrollTop = top + by * Math.min(34, last ? time - last : 16)
-      last = time
-      if (box.scrollTop !== top) look()
-      frame = by ? requestAnimationFrame(scroll) : 0
-      if (!by) last = 0
-    }
-    const end = (keep: boolean) => {
-      stop()
-      if (keep && mine.place) haptic('medium')
-      // The new order and the end of the drag in one drawing: the ghost then glides to where the tile is now.
-      flushSync(() => {
-        if (keep) drop(mine)
-        show({ ...mine, place: null, landing: true })
-      })
-    }
-    const letGo = dragging(() => end(false))
-    const heard = new AbortController(), options = { capture: true, signal: heard.signal }
-    const offMove = listen(window, 'pointermove', (e) => {
-      if (e.pointerId !== p.pointer) return
-      at = { x: e.clientX, y: e.clientY }
-      draw()
-      look()
-      if (!frame && pull()) frame = requestAnimationFrame(scroll)
-    }, { capture: true, passive: true })
-    window.addEventListener('pointerup', (e) => { if (e.pointerId === p.pointer) end(true) }, options)
-    window.addEventListener('pointercancel', (e) => { if (e.pointerId === p.pointer) end(false) }, options)
-    window.addEventListener('keydown', (e) => {
-      if (e.key !== 'Escape') return
-      e.preventDefault()
-      e.stopPropagation()
-      end(false)
-    }, options)
-    const stop = () => {
-      off.current = null
-      cancelAnimationFrame(frame)
-      offMove()
-      heard.abort()
-      letGo()
-      delete document.documentElement.dataset['railDrag']
-    }
-    off.current?.()
-    off.current = stop
-    // Its moves stay the page's over a Workspace page beside it, and its lift presses nothing.
-    try { p.el.setPointerCapture(p.pointer) } catch { /* let go already */ }
-    swallowRelease()
-    document.documentElement.dataset['railDrag'] = ''
-    if (p.held) haptic('light')
+  const carried = useLift(() => rail.current, on, (id, from): Carry | null => {
+    const box = rail.current, mark = box && markOf(box, id)
+    if (!box || !mark) return null
+    const r = mark.getBoundingClientRect(), grab = { x: r.left - from.x, y: r.top - from.y }
+    let mine: Lift = { id, by: 'pointer', place: null }
     now.current.onLift()
-    draw()
     show(mine)
-    look()
-  }
-
-  const onPointerDown = (id: string, e: React.PointerEvent<HTMLElement>) => {
-    if (!on || !e.isPrimary || e.button !== 0) return
-    const mouse = e.pointerType === 'mouse'
-    const p: Press = press.current = { id, el: e.currentTarget, pointer: e.pointerId, x: e.clientX, y: e.clientY, held: false }
-    const heard = new AbortController(), options = { capture: true, signal: heard.signal }
-    const forget = () => {
-      offMove()
-      heard.abort()
-      rail.current?.removeAttribute('data-held')
-      if (press.current === p) press.current = null
+    return {
+      to: (at) => {
+        spot.current = { x: at.x + grab.x, y: at.y + grab.y }
+        if (ghost.current) ghost.current.style.transform = `translate(${spot.current.x}px, ${spot.current.y}px)`
+        const place = placeAt(box, at, id), was = mine.place
+        if (place?.of === was?.of && place?.side === was?.side && place?.in === was?.in) return
+        if (place) haptic('selection')
+        // What it would go into says its name, as Discord's.
+        document.documentElement.dataset['lift'] = place?.side === 'on' ? 'on' : ''
+        if (place?.side === 'on') explain(markOf(box, place.of)!.closest<HTMLElement>('.rail-item'))
+        show(mine = { ...mine, place })
+      },
+      over: (kept) => {
+        if (kept && mine.place) haptic('medium')
+        // The new order and the end of the drag in one drawing: the ghost then glides to where the tile is now.
+        flushSync(() => {
+          if (kept) drop(mine)
+          show({ ...mine, place: null, landing: true })
+        })
+      },
     }
-    const offMove = listen(window, 'pointermove', (m) => {
-      if (m.pointerId !== p.pointer || (!mouse && !p.held)) return
-      if (Math.hypot(m.clientX - p.x, m.clientY - p.y) <= (mouse ? MOUSE_SLOP : SLOP)) return
-      forget()
-      begin(p, m)
-    }, { capture: true, passive: true })
-    window.addEventListener('pointerup', forget, options)
-    window.addEventListener('pointercancel', forget, options)
-  }
-  /** Its menu has opened under a finger that is still down: moving on from here takes it along. The rail does not
-   *  scroll under it (data-held). */
-  const held = (id: string) => {
-    if (press.current?.id !== id) return
-    press.current.held = true
-    rail.current?.setAttribute('data-held', '')
-    prepareHaptic('light')
-  }
+  })
 
   // The keyboard's way: Ctrl+D (Cmd+D) takes what has the focus, arrows choose its place, Space or Enter puts it
   // there and Escape leaves it where it was.
@@ -256,5 +171,5 @@ export function useRailDrag(rail: RefObject<HTMLElement | null>, given: {
   }
   const onBlur = (id: string) => { if (now.current.lift?.by === 'key' && now.current.lift.id === id) show(null) }
 
-  return { lift, said, ghost, spot, landed: () => show((l) => (l?.landing ? null : l)), held, onPointerDown, onKeyDown, onBlur }
+  return { lift, said, ghost, spot, landed: () => show((l) => (l?.landing ? null : l)), held: carried.held, onPointerDown: carried.onPointerDown, onKeyDown, onBlur }
 }

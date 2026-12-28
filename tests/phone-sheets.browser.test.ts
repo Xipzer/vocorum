@@ -553,18 +553,17 @@ test.skipIf(!ready)('a phone: a sheet rises opaque while only the dim behind it 
   await page.context().close()
 }, 60_000)
 
-test.skipIf(!ready)('a phone: the channel list in settings has 44pt up, down and edit buttons that do not overlap', async () => {
+test.skipIf(!ready)('a phone: a channel or a category in settings is one press of 44pt or more, with no button in it', async () => {
   const { page } = await phone({ width: 390, height: 844 })
   await page.getByRole('button', { name: 'Channels' }).first().tap()
   await page.locator('.user-panel-me').tap()
   await page.locator('.profile-dock button').tap()
   await page.locator('.settings-phone-row', { hasText: /^Channels$/ }).first().tap()
-  const tools = page.locator('.settings-row-tools').first()
-  await tools.waitFor()
-  const boxes = await tools.locator('.icon-button').evaluateAll((els) => els.map((el) => { const r = el.getBoundingClientRect(), d = -parseFloat(getComputedStyle(el, '::before').top || '0') || 0; return { w: r.width + 2 * d, h: r.height + 2 * d, left: r.left - d, right: r.right + d, look: r.width } }))
-  expect(boxes.length).toBe(3)
-  for (const b of boxes) expect([b.w, b.h, b.look]).toEqual([44, 44, 32])
-  for (let i = 1; i < boxes.length; i++) expect(boxes[i]!.left).toBeGreaterThanOrEqual(boxes[i - 1]!.right - 0.5)
+  const rows = page.locator('.settings-channel-group [data-row]')
+  await rows.first().waitFor()
+  const all = await rows.evaluateAll((els) => els.map((el) => ({ of: el.localName, inside: el.querySelectorAll('button, a, input').length, tall: Math.round(Math.max(el.getBoundingClientRect().height, parseFloat(getComputedStyle(el, '::before').height) || 0)) })))
+  expect(all.length).toBeGreaterThan(2)
+  expect(all.filter((row) => row.of !== 'button' || row.inside || row.tall < 44)).toEqual([])
   await page.context().close()
 }, 60_000)
 

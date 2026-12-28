@@ -7,7 +7,7 @@ import { lostByReload } from './busy.ts'
 import { softKeyboardUp } from './keyboard.ts'
 import { dropKeyboard } from './viewport.ts'
 import type { Clock } from './motion.ts'
-import { onShield, seize } from './gesture.ts'
+import { breaksOff, onShield, seize } from './gesture.ts'
 import { listen } from './perf.ts'
 import { handBack } from './live-rows.ts'
 import { fits } from './window-fits.ts'
@@ -207,7 +207,7 @@ if (typeof window !== 'undefined') {
     if (e.key === 'Escape' || back || forward) {
       e.preventDefault()
       e.stopImmediatePropagation()
-      if (!forward) layer.escape()
+      if (!forward && !(e.key === 'Escape' && breaksOff(e))) layer.escape()
       return
     }
     layer.key?.(e)

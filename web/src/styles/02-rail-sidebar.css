@@ -35,15 +35,15 @@ html[data-keyboard='open'] .footer {
 .rail[data-held] {
   overflow-y: hidden;
 }
-html[data-rail-drag] {
+html[data-lift] {
   cursor: grabbing;
   user-select: none;
 }
-html[data-rail-drag] .rail-item {
+html[data-lift] .rail-item {
   cursor: inherit;
 }
 /* Only what it would go into says its name: that of the one that is moved is on its way with it. */
-html[data-rail-drag=''] .tip-layer {
+html[data-lift=''] .tip-layer {
   display: none;
 }
 /* A server being moved, as Discord's: its picture is under the pointer, half clear, its place in the rail stays as an

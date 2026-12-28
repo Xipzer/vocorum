@@ -54,7 +54,7 @@ import { WalkHost } from './help/Walk.tsx'
 import { ShellMark, useLeftShells } from './TerminalPage.tsx'
 import { inShell } from './terminal-live.ts'
 import { useInboxAlerts } from './inbox-alerts.ts'
-import { channelParent, moveChannel, SettingsHost } from './Settings.tsx'
+import { channelParent, dropChannel, moveChannel, SettingsHost } from './Settings.tsx'
 import { currentGuild, invitesHere, showsGuild } from './SettingsKit.tsx'
 import { can, canArrange, canCopyChannel, canInvite, canMakeChannel, channelIcon, isPrivate, kindIcon, P } from './perms.ts'
 import { AskInGeneral, FirstSteps } from './FirstSteps.tsx'
@@ -2368,26 +2368,7 @@ function SidebarView({ state, current, coming, open, onOpen: openLatest, ctx, gu
     const dragged = moving && state.channels.find((c) => c.id === moving.id)
     ended()
     if (!arrange || !moving || !drop || !target || !dragged || target.id === dragged.id || !inGuild(target) || !inGuild(dragged)) return
-    const parent = moving.category ? null : target.type === 4 ? target.id : parentOf(target)
-    const order = (source: Channel, channels: Channel[]) => {
-      // The preceding move can have changed the source's parent while
-      // this drop was waiting. Rebuild one complete batch at dispatch.
-      const rows = channels.filter(inGuild)
-      const visibleParents = new Set(rows.filter(c => c.type === 4).map(c => c.id))
-      const currentParent = (c: Channel) => c.parent_id && visibleParents.has(c.parent_id) ? c.parent_id : null
-      const list = moving.category
-        ? rows.filter(c => c.id !== source.id && c.type === 4).sort(byChannelOrder)
-        : rows.filter(c => c.id !== source.id && c.type !== 4 && !THREAD_TYPES.has(c.type) && !isDm(c) && currentParent(c) === parent).sort(byChannelOrder)
-      const into = target.type === 4 && !moving.category
-      const index = list.findIndex(c => c.id === target.id)
-      if (!into && index < 0) return
-      list.splice(into ? 0 : index + (drop.after ? 1 : 0), 0, source)
-      return list.flatMap((c, position) => {
-        const reparent = c.id === source.id && !moving.category && currentParent(c) !== parent
-        return c.position !== position || reparent ? [{ id: c.id, position, ...(reparent ? { parent_id: parent } : {}) }] : []
-      })
-    }
-    moveChannel(dragged, guild, parent, order)
+    dropChannel(dragged, guild, target, drop.after)
   }
   const line = (id: string) => (drop?.id === id ? (drop.after ? ' drop-after' : ' drop-before') : '')
   // Picked threads that left the hub leave the selection.

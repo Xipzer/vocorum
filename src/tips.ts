@@ -5,8 +5,9 @@
 //   record      how the microphone is held         talk        how a muted one is
 //   pin         who can pin, under no pins         find        the switcher's signs
 //   viewer-zoom how a picture in a Workspace page is zoomed (the page's kit draws it)
+//   order       how a channel or a role is moved in a phone's Settings
 
-export const TIPS = ['send-ways', 'send-slide', 'record', 'talk', 'pin', 'find', 'viewer-zoom'] as const
+export const TIPS = ['send-ways', 'send-slide', 'record', 'talk', 'pin', 'find', 'viewer-zoom', 'order'] as const
 export type Tip = (typeof TIPS)[number]
 export const TIP_TIMES = 3
 /** Kept beside the tips' counts: he wants none. */

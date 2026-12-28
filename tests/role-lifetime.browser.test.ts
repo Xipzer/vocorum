@@ -127,7 +127,7 @@ for (const theme of ['vocorum', 'dark']) {
         await expect.poll(() => button('Move Garden down').isEnabled()).toBe(true)
         expect(await button('Move Garden up').isDisabled()).toBe(true)
       }
-      expect(writes).toEqual([{ id: 'positions', body: [{ id: a.id, position: b.position }, { id: b.id, position: a.position }] }])
+      expect(writes).toEqual([{ id: 'positions', body: [{ id: b.id, position: a.position }, { id: a.id, position: b.position }] }])
       if (change === 'replaced') expect(await button('Edit Winter').isVisible()).toBe(true)
     } finally { await close() }
   })
