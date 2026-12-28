@@ -26,6 +26,9 @@ final class SignIn: NSObject, SFSafariViewControllerDelegate {
       guard parent.presentedViewController == nil else { return done(false) }
       let page = SFSafariViewController(url: url)
       page.delegate = self
+      // Over the full screen iOS takes the web view out of the window, and its page would soon stand still: it has to pass
+      // the answer on and give the next computer's address within seconds. A sheet he can swipe away without a word to us.
+      page.modalPresentationStyle = .overFullScreen
       (self.id, self.page, self.closedByHim) = (id, page, false)
       parent.present(page, animated: true) { done(true) }
     }
