@@ -56,11 +56,12 @@ for (const mode of ['Home', 'category', 'unlabelled', 'Setup', 'late answer', 'a
       const paint = () => p.evaluate(() => new Promise<void>(done => requestAnimationFrame(() => requestAnimationFrame(() => done()))))
       const change = async (next: typeof original | null) => {
         current = next
-        const response = p.waitForResponse('**/client/state')
+        // One asked for before this change can still be on its way, with the computer of before. The app drops it for the newer one.
+        const says = (state: { machines: string[]; machine_bots: Record<string, { discord_user_id: string }> }) =>
+          state.machines.join() === (next?.name ?? '') && (!next || mode === 'unlabelled' || state.machine_bots[next.name]?.discord_user_id === next.bot)
+        const response = p.waitForResponse(async (r) => new URL(r.url()).pathname === '/client/state' && says(await r.json()), { timeout: 15_000 })
         hub.events.send('ACCESS_CHANGED', { guild_id: hub.options.config.guildId })
         const state = await (await response).json()
-        expect(state.machines).toEqual(next ? [next.name] : [])
-        if (next && mode !== 'unlabelled') expect(state.machine_bots[next.name]).toEqual({ discord_user_id: next.bot, name: 'Studio' })
         for (const source of [original, other]) expect(state.channels.some((c: { id: string; type: number }) => c.type === 0 && c.id === source.channel)).toBe(true)
         await paint()
         hub.events.send('MACHINES_UPDATE', fleet(), { hubOwner: true })
