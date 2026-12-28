@@ -30,6 +30,8 @@ signature is not offered yet. Without the setting, no bundle is offered.
 `files/` is optional and holds what changed from one bundle to the next: a handful of files out of thousands,
 a fifth of the archive. An app that runs an earlier bundle takes every file it has as the new manifest names it
 from there and fetches only the others; when one of them is not in `files/`, it fetches the archive.
+Either way it stores only what differs from the page built into the app, some ten files: the others it reads from the
+app itself, each checked against the manifest as it is asked for.
 Keep the files of earlier bundles there for some days, up to a size you choose, and their manifests too: of a file
 that an app has in an earlier form the hub then sends only what differs (below). It makes that itself, as a bundle comes out,
 from those the devices run and those they keep to move to (the last eight, of devices heard of within two weeks), so that it is

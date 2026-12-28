@@ -139,7 +139,7 @@ impl Home {
       pending_link: Mutex::new(None),
       handed: Default::default(),
       place: Default::default(),
-      bundles: crate::bundles::Bundles::new(&dir, &app.package_info().version.to_string()),
+      bundles: crate::bundles::Bundles::new(&dir, Box::new(app.clone()), &app.package_info().version.to_string()),
       page: Default::default(),
       #[cfg(target_os = "ios")]
       stay: crate::stay::Stay::new(&dir),

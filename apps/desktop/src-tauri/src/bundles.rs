@@ -13,6 +13,9 @@
 // more, so nothing he waits for does: not the start of the app, a move to a new page, or the page's calls. They are read
 // through when one of them was found missing or changed.
 //
+// Nearly all of them the app itself carries, as the page names them: those are not stored but read from there, so a new page
+// is some ten files on the disk.
+//
 // From one bundle to the next a handful of its thousands of files change. The app takes those it has from
 // what it runs and fetches the others one by one, a fifth of the archive; whatever is missing or does not
 // match its hash that way, it fetches the archive. Of a file that changed, and of the manifest, it names the
@@ -127,6 +130,7 @@ impl Saved {
   }
 }
 
+#[derive(Clone)]
 struct Active {
   seq: u64,
   commit: String,
@@ -136,6 +140,7 @@ struct Active {
 
 pub struct Bundles {
   dir: PathBuf,
+  own: Box<dyn BuiltIn>,
   key: Option<&'static str>,
   saved: Mutex<Saved>,
   active: Mutex<Option<Active>>,
@@ -203,8 +208,8 @@ fn safe(path: &str) -> bool {
   !path.is_empty() && !path.contains('\\') && Path::new(path).components().all(|c| matches!(c, Component::Normal(_)))
 }
 
-/// Unpacks a gzip'd tar into `into`, keeping exactly the manifest's files with their hashes.
-pub fn unpack(archive: &[u8], manifest: &Manifest, into: &Path) -> Result<(), String> {
+/// Unpacks a gzip'd tar into `into`, keeping exactly the manifest's files with their hashes, but for the app's `own`.
+fn unpack(archive: &[u8], manifest: &Manifest, own: &dyn BuiltIn, into: &Path) -> Result<(), String> {
   if hex(&Sha256::digest(archive)) != manifest.bundle_sha256 {
     return Err("the bundle's hash does not match the manifest".into());
   }
@@ -229,7 +234,9 @@ pub fn unpack(archive: &[u8], manifest: &Manifest, into: &Path) -> Result<(), St
     if &hex(&Sha256::digest(&bytes)) != want {
       return Err(format!("{path} does not match its hash"));
     }
-    put(into, &path, &bytes)?;
+    if own.read(&path).is_none_or(|here| here != bytes) {
+      put(into, &path, &bytes)?;
+    }
     seen.insert(path, ());
   }
   if seen.len() != manifest.files.len() {
@@ -262,18 +269,26 @@ fn place(path: &str) -> String {
   format!("{}.{ending}", hash.and_then(|hash| name.strip_suffix(hash)?.strip_suffix('-')).unwrap_or(name))
 }
 
-type FileOf<'a> = Box<dyn Fn(&str) -> Option<Vec<u8>> + Send + Sync + 'a>;
-
 /// The files built into the app: their paths, and what is in each.
-struct BuiltIn<'a> {
-  paths: Vec<String>,
-  read: FileOf<'a>,
+pub trait BuiltIn: Send + Sync {
+  fn paths(&self) -> Vec<String>;
+  fn read(&self, path: &str) -> Option<Vec<u8>>;
+}
+
+impl BuiltIn for tauri::AppHandle {
+  fn paths(&self) -> Vec<String> {
+    self.asset_resolver().iter().map(|(path, _)| path.trim_start_matches('/').to_string()).collect()
+  }
+
+  fn read(&self, path: &str) -> Option<Vec<u8>> {
+    self.asset_resolver().get(path.to_string()).map(|asset| asset.bytes)
+  }
 }
 
 /// What the app runs now: where each file is, by its hash, and what is in it.
 struct Held<'a> {
   files: BTreeMap<String, String>,
-  read: FileOf<'a>,
+  read: Box<dyn Fn(&str) -> Option<Vec<u8>> + Send + Sync + 'a>,
 }
 
 impl Held<'_> {
@@ -289,9 +304,13 @@ impl Held<'_> {
     Some((hash.as_str(), (self.read)(here).filter(|bytes| &hex(&Sha256::digest(bytes)) == hash)?))
   }
 
-  /// Puts every file of the manifest into `into`: those `fetched`, by their hash, and the others from here.
-  fn fill(&self, manifest: &Manifest, fetched: &BTreeMap<String, bytes::Bytes>, into: &Path) -> Result<(), String> {
+  /// Puts the files of the manifest into `into`, but for the app's `own`: those `fetched`, by their hash, and the others from here.
+  fn fill(&self, manifest: &Manifest, fetched: &BTreeMap<String, bytes::Bytes>, own: &dyn BuiltIn, into: &Path) -> Result<(), String> {
+    std::fs::create_dir_all(into).map_err(|e| e.to_string())?;
     for (path, hash) in &manifest.files {
+      if own.read(path).is_some_and(|bytes| &hex(&Sha256::digest(bytes)) == hash) {
+        continue;
+      }
       let bytes = match fetched.get(hash) {
         Some(bytes) => bytes.clone(),
         None => self.files.get(hash).and_then(|here| (self.read)(here)).ok_or_else(|| format!("{path} is not here any more"))?.into(),
@@ -306,24 +325,28 @@ impl Held<'_> {
 }
 
 impl Active {
+  /// One of its files as it was signed, from the disk or from what is built into the app.
+  fn read(&self, path: &str, own: &dyn BuiltIn) -> Option<Vec<u8>> {
+    let hash = self.files.get(path)?;
+    let signed = |bytes: &Vec<u8>| &hex(&Sha256::digest(bytes)) == hash;
+    std::fs::read(self.root.join(path)).ok().filter(signed).or_else(|| own.read(path).filter(signed))
+  }
+
   /// Every file is there, as it was signed.
-  fn whole(self) -> Result<Active, String> {
-    for (path, hash) in &self.files {
-      let bytes = std::fs::read(self.root.join(path)).map_err(|e| format!("{path}: {e}"))?;
-      if &hex(&Sha256::digest(&bytes)) != hash {
-        return Err(format!("{path} changed on disk"));
-      }
+  fn whole(self, own: &dyn BuiltIn) -> Result<Active, String> {
+    match self.files.keys().find(|path| self.read(path, own).is_none()) {
+      Some(path) => Err(format!("{path} is gone, or not as it was signed")),
+      None => Ok(self),
     }
-    Ok(self)
   }
 }
 
 impl Bundles {
-  pub fn new(dir: &Path, app_version: &str) -> Bundles {
-    Bundles::with_key(PUBKEY, dir, app_version)
+  pub fn new(dir: &Path, own: Box<dyn BuiltIn>, app_version: &str) -> Bundles {
+    Bundles::with_key(PUBKEY, dir, own, app_version)
   }
 
-  fn with_key(key: Option<&'static str>, dir: &Path, app_version: &str) -> Bundles {
+  fn with_key(key: Option<&'static str>, dir: &Path, own: Box<dyn BuiltIn>, app_version: &str) -> Bundles {
     let dir = dir.join("ui");
     // A bundle whose download the last close cut off. No store runs yet, and `prune` leaves these alone.
     for entry in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
@@ -333,7 +356,7 @@ impl Bundles {
     }
     let mut saved: Saved = std::fs::read(dir.join("state.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
     saved.at_start();
-    let bundles = Bundles { dir, key, saved: Mutex::new(saved), active: Mutex::new(None), broken: Default::default(), drawn: Default::default(), again: Default::default(), hurried: Default::default(), waits: Default::default(), checking: Default::default() };
+    let bundles = Bundles { dir, own, key, saved: Mutex::new(saved), active: Mutex::new(None), broken: Default::default(), drawn: Default::default(), again: Default::default(), hurried: Default::default(), waits: Default::default(), checking: Default::default() };
     bundles.choose(app_version);
     bundles
   }
@@ -364,7 +387,7 @@ impl Bundles {
   fn choose(&self, app_version: &str) {
     let mut saved = self.saved.lock().unwrap();
     let broken = std::mem::take(&mut saved.broken);
-    let load = |seq| self.load(seq, app_version).and_then(|page| if broken { page.whole() } else { Ok(page) });
+    let load = |seq| self.load(seq, app_version).and_then(|page| if broken { page.whole(&*self.own) } else { Ok(page) });
     let mut active = None;
     for seq in [saved.current, saved.good].into_iter().flatten() {
       match load(seq) {
@@ -415,8 +438,10 @@ impl Bundles {
     let active = now.as_ref()?;
     let path = path.trim_start_matches('/');
     let path = if path.is_empty() { "index.html" } else { path };
-    let Some(hash) = active.files.get(path) else { return Some(None) };
-    let bytes = std::fs::read(active.root.join(path)).ok().filter(|bytes| &hex(&Sha256::digest(bytes)) == hash);
+    if !active.files.contains_key(path) {
+      return Some(None);
+    }
+    let bytes = active.read(path, &*self.own);
     drop(now);
     if bytes.is_none() && !self.broken.swap(true, Relaxed) {
       // Kept on disk: the app may be closed before its page loads again.
@@ -519,7 +544,7 @@ impl Bundles {
     if self.saved.lock().unwrap().good == Some(seq) {
       return;
     }
-    let whole = self.load(seq, app_version).and_then(Active::whole);
+    let whole = self.load(seq, app_version).and_then(|page| page.whole(&*self.own));
     let mut saved = self.saved.lock().unwrap();
     if saved.current != Some(seq) || saved.trial.is_some() {
       return;
@@ -559,13 +584,12 @@ impl Bundles {
   }
 
   // The running bundle, or the files built into the app.
-  fn held<'a>(&self, built_in: BuiltIn<'a>) -> Held<'a> {
-    if let Some(active) = self.active.lock().unwrap().as_ref() {
-      let root = active.root.clone();
-      return Held { files: active.files.iter().map(|(path, hash)| (hash.clone(), path.clone())).collect(), read: Box::new(move |path| std::fs::read(root.join(path)).ok()) };
+  fn held(&self) -> Held<'_> {
+    if let Some(active) = self.active.lock().unwrap().clone() {
+      return Held { files: active.files.iter().map(|(path, hash)| (hash.clone(), path.clone())).collect(), read: Box::new(move |path| active.read(path, &*self.own)) };
     }
-    let files = built_in.paths.into_iter().filter_map(|path| Some((hex(&Sha256::digest((built_in.read)(&path)?)), path))).collect();
-    Held { files, read: built_in.read }
+    let files = self.own.paths().into_iter().filter_map(|path| Some((hex(&Sha256::digest(self.own.read(&path)?)), path))).collect();
+    Held { files, read: Box::new(|path| self.own.read(path)) }
   }
 
   // The manifest that this difference makes from the one of bundle `seq`, as the publisher signed it.
@@ -669,7 +693,7 @@ async fn fetch_few<F: Future<Output = Answer>>(held: &Held<'_>, manifest: &Manif
 
 impl Bundles {
   // Fetches the hub's newest manifest, and the bundle when it is new and checks out. True: one is ready.
-  async fn take<F: Future<Output = Answer>>(&self, key: &str, app_version: &str, built_in: BuiltIn<'_>, ask: impl Fn(String) -> F) -> Result<bool, Fault> {
+  async fn take<F: Future<Output = Answer>>(&self, key: &str, app_version: &str, ask: impl Fn(String) -> F) -> Result<bool, Fault> {
     // Answered with no content when there is nothing above it: the manifest is hundreds of KB.
     let whole = format!("/client/ui/manifest?above={}", self.floor());
     let offered = async |path: String| {
@@ -696,9 +720,9 @@ impl Bundles {
       return Ok(false);
     }
     let store = |fill: &dyn Fn(&Path) -> Result<(), String>| aside(|| self.store(offer.manifest.as_bytes(), &offer.signature, &manifest, fill));
-    let held = aside(|| self.held(built_in));
+    let held = aside(|| self.held());
     if let Some(fetched) = fetch_few(&held, &manifest, &ask).await? {
-      if store(&|into| held.fill(&manifest, &fetched, into)).is_ok() {
+      if store(&|into| held.fill(&manifest, &fetched, &*self.own, into)).is_ok() {
         return Ok(true);
       }
     }
@@ -706,7 +730,7 @@ impl Bundles {
     if status != 200 {
       return Err(Fault::Line(format!("bundle {} could not be fetched ({status})", manifest.seq)));
     }
-    store(&|into| unpack(&archive, &manifest, into)).map_err(|error| Fault::Refused(Some(manifest.seq), error))?;
+    store(&|into| unpack(&archive, &manifest, &*self.own, into)).map_err(|error| Fault::Refused(Some(manifest.seq), error))?;
     Ok(true)
   }
 }
@@ -749,12 +773,7 @@ async fn check(home: &Home) -> Result<(), String> {
       Ok((status, bytes))
     }
   };
-  let assets = home.app.asset_resolver();
-  let built_in = BuiltIn {
-    paths: assets.iter().map(|(path, _)| path.trim_start_matches('/').to_string()).collect(),
-    read: Box::new(move |path| assets.get(path.to_string()).map(|asset| asset.bytes)),
-  };
-  match home.bundles.take(key, &home.app.package_info().version.to_string(), built_in, ask).await {
+  match home.bundles.take(key, &home.app.package_info().version.to_string(), ask).await {
     Ok(false) => Ok(()),
     Ok(true) => {
       #[cfg(desktop)]
@@ -876,6 +895,19 @@ mod tests {
   use ed25519_dalek::{Signer, SigningKey};
   use std::collections::BTreeSet;
 
+  type Files = [(&'static str, &'static [u8])];
+  impl BuiltIn for Vec<(&'static str, &'static [u8])> {
+    fn paths(&self) -> Vec<String> {
+      self.iter().map(|(path, _)| path.to_string()).collect()
+    }
+    fn read(&self, path: &str) -> Option<Vec<u8>> {
+      self.iter().find(|(name, _)| *name == path).map(|(_, bytes)| bytes.to_vec())
+    }
+  }
+  fn own(files: &Files) -> Box<dyn BuiltIn> {
+    Box::new(files.to_vec())
+  }
+
   fn bundle(files: &[(&str, &[u8])]) -> (Vec<u8>, BTreeMap<String, String>) {
     let mut tar = tar::Builder::new(flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast()));
     let mut hashes = BTreeMap::new();
@@ -905,7 +937,7 @@ mod tests {
     let (manifest, signature) = signed(&key, 5, &archive, &files);
     let parsed = verify(&public, &manifest, &signature).unwrap();
     let dir = std::env::temp_dir().join(format!("vocorum-bundle-test-{}", std::process::id()));
-    unpack(&archive, &parsed, &dir).unwrap();
+    unpack(&archive, &parsed, &*own(&[]), &dir).unwrap();
     assert_eq!(std::fs::read(dir.join("assets/app.js")).unwrap(), b"console.log(1)");
 
     // Changed manifest bytes, another key, a changed file, an extra file, a path escape: all refused.
@@ -917,10 +949,10 @@ mod tests {
     let (bad, _) = bundle(&[("index.html", b"<html>"), ("assets/app.js", b"evil()")]);
     let mut wrong = parsed.clone();
     wrong.bundle_sha256 = hex(&Sha256::digest(&bad));
-    assert!(unpack(&bad, &wrong, &dir).is_err());
+    assert!(unpack(&bad, &wrong, &*own(&[]), &dir).is_err());
     let (extra, _) = bundle(&[("index.html", b"<html>"), ("assets/app.js", b"console.log(1)"), ("x.js", b"1")]);
     wrong.bundle_sha256 = hex(&Sha256::digest(&extra));
-    assert!(unpack(&extra, &wrong, &dir).is_err());
+    assert!(unpack(&extra, &wrong, &*own(&[]), &dir).is_err());
     assert!(!safe("../x") && !safe("/etc/x") && !safe("a\\b") && safe("assets/a.js"));
     let _ = std::fs::remove_dir_all(&dir);
   }
@@ -934,8 +966,8 @@ mod tests {
     asked: Mutex<Vec<String>>,
   }
 
-  const FIVE: &[(&str, &[u8])] = &[("index.html", b"<html>5"), ("assets/app-55555555.js", b"five"), ("fonts/a.woff2", b"font"), ("old.svg", b"old")];
-  const SIX: &[(&str, &[u8])] = &[("index.html", b"<html>6"), ("assets/app-66666666.js", b"six"), ("fonts/a.woff2", b"font"), ("new/name.svg", b"old")];
+  const FIVE: &Files = &[("index.html", b"<html>5"), ("assets/app-55555555.js", b"five"), ("fonts/a.woff2", b"font"), ("old.svg", b"old")];
+  const SIX: &Files = &[("index.html", b"<html>6"), ("assets/app-66666666.js", b"six"), ("fonts/a.woff2", b"font"), ("new/name.svg", b"old")];
 
   impl Pair {
     fn new(name: &str) -> Pair {
@@ -947,10 +979,10 @@ mod tests {
       let (manifest, signature) = signed(&key, 5, &archive, &files);
       let five = verify(&public, &manifest, &signature).unwrap();
       let root = dir.join("ui/5/files");
-      unpack(&archive, &five, &root).unwrap();
+      unpack(&archive, &five, &*own(&[]), &root).unwrap();
       std::fs::write(dir.join("ui/5/manifest.json"), &manifest).unwrap();
       std::fs::write(dir.join("ui/5/manifest.sig"), &signature).unwrap();
-      let bundles = Bundles { dir: dir.join("ui"), key: None, saved: Mutex::new(Saved { current: Some(5), good: Some(5), highest: 5, ..Saved::default() }), active: Mutex::new(Some(Active { seq: 5, commit: "abc".into(), root, files })), broken: Default::default(), drawn: Default::default(), again: Default::default(), hurried: Default::default(), waits: Default::default(), checking: Default::default() };
+      let bundles = Bundles { dir: dir.join("ui"), own: own(&[]), key: None, saved: Mutex::new(Saved { current: Some(5), good: Some(5), highest: 5, ..Saved::default() }), active: Mutex::new(Some(Active { seq: 5, commit: "abc".into(), root, files })), broken: Default::default(), drawn: Default::default(), again: Default::default(), hurried: Default::default(), waits: Default::default(), checking: Default::default() };
 
       let (archive, files) = bundle(SIX);
       let (manifest, signature) = signed(&key, 6, &archive, &files);
@@ -963,20 +995,15 @@ mod tests {
     }
 
     /// One check. What the hub does not have is a 404; a status of 0 is a line that fails.
-    async fn check(&self) -> Result<bool, Fault> {
-      self.check_with(&SIX[2..], Box::new(|path| of(&SIX[2..], path))).await
-    }
-
     /// A hub that has no answer to what is named beside a question is one of before: it does not hear that.
-    async fn check_with(&self, built_in: &[(&str, &[u8])], read: FileOf<'_>) -> Result<bool, Fault> {
-      let built_in = BuiltIn { paths: built_in.iter().map(|(path, _)| path.to_string()).collect(), read };
+    async fn check(&self) -> Result<bool, Fault> {
       let ask = |path: String| {
         let heard = path.split_once("from=").map_or("", |(question, _)| &question[..question.len() - 1]);
         let (status, body) = self.hub.get(&path).or_else(|| self.hub.get(heard)).cloned().unwrap_or((404, Vec::new()));
         self.asked.lock().unwrap().push(path);
         async move { if status == 0 { Err("cut off".to_string()) } else { Ok((status, body.into())) } }
       };
-      self.bundles.take(&self.public, "0.3.0", built_in, ask).await
+      self.bundles.take(&self.public, "0.3.0", ask).await
     }
 
     /// Whether the archive was asked for, and how many files by themselves, since the last look.
@@ -1004,11 +1031,15 @@ mod tests {
       offer.to_string().into_bytes()
     }
 
-    /// The new bundle is ready, whole, and the app can move to it.
+    /// The new bundle is ready, whole, and the app can move to it. What the app has itself is not on the disk.
     fn stands(&self) {
       assert_eq!(self.bundles.ready(), Some(6));
+      let root = self.dir.join("ui/6/files");
+      let files = SIX.iter().map(|(path, bytes)| (path.to_string(), hex(&Sha256::digest(bytes)))).collect();
+      let (page, own) = (Active { seq: 6, commit: "abc".into(), root: root.clone(), files }, &*self.bundles.own);
       for (path, bytes) in SIX {
-        assert_eq!(&std::fs::read(self.dir.join("ui/6/files").join(path)).unwrap(), bytes, "{path}");
+        assert_eq!(page.read(path, own).as_deref(), Some(*bytes), "{path}");
+        assert_eq!(root.join(path).exists(), own.read(path).as_deref() != Some(*bytes), "{path}");
       }
       assert!(!self.dir.join("ui/6/files/old.svg").exists());
     }
@@ -1029,9 +1060,6 @@ mod tests {
   fn from(new: &[u8], old: &[u8]) -> String {
     format!("{}?from={}", one(new), hex(&Sha256::digest(old)))
   }
-  fn of(files: &[(&str, &[u8])], path: &str) -> Option<Vec<u8>> {
-    files.iter().find(|(name, _)| *name == path).map(|(_, bytes)| bytes.to_vec())
-  }
 
   const MANIFEST: &str = "/client/ui/manifest?above=5&from=5";
 
@@ -1046,15 +1074,23 @@ mod tests {
   async fn what_its_thread_had_to_do_goes_on_while_a_page_is_read_and_stored() {
     let mut pair = Pair::new("aside");
     pair.bundles.active = Mutex::new(None);
-    // On the one thread there is, as a task: each file is given only once another task, woken from here, has run.
-    let done = tokio::spawn(async move {
-      let read = |path: &str| {
+    // Each file is given only once another task, woken from here, has run.
+    struct Waits(Vec<(&'static str, &'static [u8])>);
+    impl BuiltIn for Waits {
+      fn paths(&self) -> Vec<String> {
+        self.0.paths()
+      }
+      fn read(&self, path: &str) -> Option<Vec<u8>> {
         let (ran, seen) = std::sync::mpsc::channel();
         tokio::spawn(async move { ran.send(()) });
         seen.recv_timeout(Duration::from_secs(5)).ok()?;
-        of(&SIX[2..], path)
-      };
-      let checked = pair.check_with(&SIX[2..], Box::new(read)).await;
+        self.0.read(path)
+      }
+    }
+    pair.bundles.own = Box::new(Waits(SIX[2..].to_vec()));
+    // On the one thread there is, as a task.
+    let done = tokio::spawn(async move {
+      let checked = pair.check().await;
       pair.stands();
       (checked, pair.asked())
     });
@@ -1075,11 +1111,57 @@ mod tests {
 
   #[tokio::test]
   async fn an_app_with_no_bundle_yet_takes_what_is_built_into_it() {
-    let pair = Pair::new("built-in");
+    let mut pair = Pair::new("built-in");
+    pair.bundles.own = own(&SIX[2..]);
     *pair.bundles.active.lock().unwrap() = None;
     assert_eq!(pair.check().await, Ok(true));
     assert_eq!(pair.asked(), (false, 2));
     pair.stands();
+  }
+
+  #[tokio::test]
+  async fn what_the_app_carries_itself_is_not_stored_again() {
+    // Out of the files that changed, and out of the archive.
+    for hub in ["own-files", "own-archive"] {
+      let mut pair = Pair::new(hub);
+      pair.bundles.own = own(&SIX[2..]);
+      if hub == "own-archive" {
+        pair.hub.retain(|path, _| !path.starts_with("/client/ui/file/"));
+      }
+      assert_eq!(pair.check().await, Ok(true));
+      assert_eq!(pair.asked().0, hub == "own-archive");
+      pair.stands();
+
+      // It starts, is read through and stays, from here on without the page before.
+      let key: &'static str = pair.public.clone().leak();
+      let start = |files: &Files| Bundles::with_key(Some(key), &pair.dir, own(files), "0.3.0");
+      let bundles = start(&SIX[2..]);
+      for (path, bytes) in SIX {
+        assert_eq!(bundles.file(path), Some(Some(bytes.to_vec())), "{path}");
+      }
+      assert_eq!(bundles.loaded(), Some(6));
+      bundles.settle(6, "0.3.0");
+      assert!(!pair.dir.join("ui/5").exists());
+      // One on the disk that was damaged since, and that the app has as well.
+      std::fs::create_dir_all(pair.dir.join("ui/6/files/fonts")).unwrap();
+      std::fs::write(pair.dir.join("ui/6/files/fonts/a.woff2"), b"").unwrap();
+      assert_eq!(start(&SIX[2..]).file("/fonts/a.woff2"), Some(Some(b"font".to_vec())));
+    }
+
+    // An app that was updated has another file there, or none: never that one in its place. The page is left as one that lost
+    // a file, and the hub gives it again.
+    for (n, now) in [vec![("fonts/a.woff2", &b"other"[..]), SIX[3]], vec![SIX[3]]].into_iter().enumerate() {
+      let mut pair = Pair::new(&format!("own-updated-{n}"));
+      pair.bundles.own = own(&SIX[2..]);
+      assert_eq!(pair.check().await, Ok(true));
+      let key: &'static str = pair.public.clone().leak();
+      let bundles = Bundles::with_key(Some(key), &pair.dir, own(&now), "0.3.0");
+      assert_eq!(bundles.running(), Some(6));
+      assert_eq!(bundles.file("/fonts/a.woff2"), Some(None));
+      assert!(bundles.stuck());
+      assert!(bundles.opens("0.3.0"));
+      assert_eq!((bundles.running(), bundles.floor()), (Some(5), 5));
+    }
   }
 
   #[test]
@@ -1098,13 +1180,13 @@ mod tests {
     pair.stands();
     // The app keeps it as it was signed, and starts with it.
     let key: &'static str = pair.public.clone().leak();
-    assert_eq!(Bundles::with_key(Some(key), &pair.dir, "0.3.0").running(), Some(6));
+    assert_eq!(Bundles::with_key(Some(key), &pair.dir, own(&[]), "0.3.0").running(), Some(6));
 
     // Also of the files built into the app, which it runs until it has a bundle. It has no manifest then.
-    let pair = Pair::differing("differs-built-in");
+    let mut pair = Pair::differing("differs-built-in");
+    pair.bundles.own = own(&[FIVE[1], FIVE[2], SIX[3]]);
     *pair.bundles.active.lock().unwrap() = None;
-    let read = |path: &str| of(&FIVE[1..3], path).or_else(|| of(&SIX[3..], path));
-    assert_eq!(pair.check_with(&[FIVE[1], FIVE[2], SIX[3]], Box::new(read)).await, Ok(true));
+    assert_eq!(pair.check().await, Ok(true));
     assert_eq!(*pair.asked.lock().unwrap().first().unwrap(), "/client/ui/manifest?above=5");
     assert!(pair.asked.lock().unwrap().contains(&from(SIX[1].1, FIVE[1].1)));
     pair.stands();
@@ -1284,7 +1366,7 @@ mod tests {
   async fn a_start_reads_a_page_through_only_when_one_of_its_files_was_found_broken() {
     let pair = Pair::new("start");
     let key: &'static str = pair.public.clone().leak();
-    let start = || Bundles::with_key(Some(key), &pair.dir, "0.3.0");
+    let start = || Bundles::with_key(Some(key), &pair.dir, own(&[]), "0.3.0");
     let at = |path: &str| pair.dir.join("ui/5/files").join(path);
     pair.bundles.save(&pair.bundles.saved.lock().unwrap());
     std::fs::write(at("old.svg"), b"other").unwrap();
@@ -1315,7 +1397,7 @@ mod tests {
   async fn the_page_before_goes_once_the_new_one_has_drawn_and_was_read_through() {
     let mut pair = Pair::new("settle");
     let key: &'static str = pair.public.clone().leak();
-    let start = || Bundles::with_key(Some(key), &pair.dir, "0.3.0");
+    let start = || Bundles::with_key(Some(key), &pair.dir, own(&[]), "0.3.0");
     let five = pair.dir.join("ui/5");
     assert_eq!(pair.check().await, Ok(true));
     // A power cut left a file empty that the first screen does not need.
@@ -1331,7 +1413,7 @@ mod tests {
     // The hub gives it again, whole. The app closes before it was read through: that is made up for at the next start.
     pair.bundles = start();
     assert_eq!(pair.check().await, Ok(true));
-    let start = || Bundles::with_key(Some(key), &pair.dir, "0.3.0");
+    let start = || Bundles::with_key(Some(key), &pair.dir, own(&[]), "0.3.0");
     assert_eq!(start().loaded(), Some(6));
     let bundles = start();
     assert_eq!(bundles.running(), Some(6));
@@ -1454,13 +1536,13 @@ mod tests {
       std::fs::create_dir_all(dir.join("ui").join(name)).unwrap();
     }
     // The page reports it drew (or a trial ends) while bundle 3 is still being unpacked.
-    let bundles = Bundles { dir: dir.join("ui"), key: None, saved: Mutex::new(Saved::default()), active: Mutex::new(None), broken: Default::default(), drawn: Default::default(), again: Default::default(), hurried: Default::default(), waits: Default::default(), checking: Default::default() };
+    let bundles = Bundles { dir: dir.join("ui"), own: own(&[]), key: None, saved: Mutex::new(Saved::default()), active: Mutex::new(None), broken: Default::default(), drawn: Default::default(), again: Default::default(), hurried: Default::default(), waits: Default::default(), checking: Default::default() };
     bundles.prune(&Saved { current: Some(2), good: Some(2), ..Saved::default() });
     let left = |name: &str| dir.join("ui").join(name).is_dir();
     assert!(!left("1") && left("2") && left("3.tmp/files"));
     // A start after the app closed mid-download: no store is running, the cut-off one goes.
     drop(bundles);
-    let _ = Bundles::new(&dir, "0.2.70");
+    let _ = Bundles::new(&dir, own(&[]), "0.2.70");
     assert!(!left("3.tmp") && !left("2"));
     // What is out of the way goes from the disk too, on its own thread.
     let until = std::time::Instant::now() + Duration::from_secs(10);
@@ -1473,7 +1555,7 @@ mod tests {
 
   #[test]
   fn a_bundle_stored_with_no_window_is_taken_at_once() {
-    let bundles = Bundles { dir: std::env::temp_dir(), key: None, saved: Mutex::new(Saved { ready: Some(9), current: Some(4), good: Some(4), ..Saved::default() }), active: Mutex::new(None), broken: Default::default(), drawn: Default::default(), again: Default::default(), hurried: Default::default(), waits: Default::default(), checking: Default::default() };
+    let bundles = Bundles { dir: std::env::temp_dir(), own: own(&[]), key: None, saved: Mutex::new(Saved { ready: Some(9), current: Some(4), good: Some(4), ..Saved::default() }), active: Mutex::new(None), broken: Default::default(), drawn: Default::default(), again: Default::default(), hurried: Default::default(), waits: Default::default(), checking: Default::default() };
     // In the tray: nothing on screen to move, so the new UI is served now (on trial).
     assert_eq!(bundles.takes_at_once(false), Some(9));
     // A window is open: the page chooses when to move (fresh.ts), never under the person.
