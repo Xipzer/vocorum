@@ -274,7 +274,7 @@ test.skipIf(!ready || older)('a note that waits goes at the app\'s next start, w
     const tries = sends.length
     await record()
     // (No permission is a cause we know, said our way: failure.ts reasonFor.)
-    await failed.getByText(/: You can’t post here\.$/).waitFor(LONG)
+    await failed.getByText(/: You can’t post here$/).waitFor(LONG)
     expect(await waiting.count()).toBe(0)
     // Longer than the first wait before a resend (1 s): none comes. (A slow machine cannot fail this.)
     await p.waitForTimeout(2500)

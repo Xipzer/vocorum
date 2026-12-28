@@ -170,7 +170,7 @@ test.skipIf(!behaviour)('desktop: a file that fails is marked on its tile and na
     await box.press('Enter')
     const row = p.locator('.message').filter({ hasText: text })
     // The message says what went wrong, on one line with a red edge, and the tile that failed says so.
-    const note = row.getByRole('alert').filter({ hasText: 'screenshot-7.png was not uploaded.' })
+    const note = row.getByRole('alert').filter({ hasText: 'screenshot-7.png was not uploaded' })
     await note.waitFor({ timeout: 30_000 })
     // The red row (ErrorRow): Retry first.
     expect(await note.getAttribute('class')).toContain('error-row')

@@ -996,7 +996,7 @@ test.skipIf(!ready)('a send the hub refuses stays, failed, with its reason: not 
     const failed = page.locator('.messages .message.unsent')
     await write(page, 'zz-refused words')
     // (The red row, ErrorRow: what failed; the hub's own sentence is not a cause we know (failure.ts reasonFor), so it is the row's title only.)
-    await failed.locator('.send-failed .error-row-text', { hasText: 'Message not sent.' }).waitFor()
+    await failed.locator('.send-failed .error-row-text', { hasText: 'Message not sent' }).waitFor()
     expect(await failed.locator('.send-failed').getAttribute('title')).toBe('The hub could not take it')
     expect(await failed.locator('.markdown').innerText()).toBe('zz-refused words')
     expect(await page.locator('.composer textarea').inputValue()).toBe('')
@@ -1035,7 +1035,7 @@ test.skipIf(!ready)('a refusal that stands (no permission) offers no Retry and s
     for (const reloaded of [false, true]) {
       if (reloaded) await page.reload()
       // (No permission is a cause we know: said our way, failure.ts reasonFor.)
-      await line.locator('.error-row-text', { hasText: 'Can’t be sent: You can’t post here.' }).waitFor()
+      await line.locator('.error-row-text', { hasText: 'Can’t be sent: You can’t post here' }).waitFor()
       // (The row's own buttons.)
       expect(await line.getByRole('button').allInnerTexts(), reloaded ? 'after a reload' : 'at once').toEqual(['Delete'])
     }

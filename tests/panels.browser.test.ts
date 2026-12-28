@@ -1198,7 +1198,7 @@ test.skipIf(!ready)('error states read as words: a refused send, a failed upload
   await box.fill('hello there')
   await box.press('Enter')
   // (No permission is a cause we know, said our way: failure.ts reasonFor.)
-  await p.getByText('Can’t be sent: You can’t post here.').waitFor()
+  await p.getByText('Can’t be sent: You can’t post here').waitFor()
   await expect(p.getByText('Missing Permissions').count()).resolves.toBe(0)
   await p.unroute('**/client/channels/*/messages')
   await box.fill('')

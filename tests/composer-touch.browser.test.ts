@@ -132,9 +132,9 @@ test.skipIf(!behaviour)('phone: with the keyboard up, a press beside a line of t
 }, 60_000)
 
 for (const [why, name, says] of [
-  ['a page that may not record', null, 'Microphone unavailable: it needs the app, or an https address.'],
+  ['a page that may not record', null, 'Microphone unavailable: it needs the app, or an https address'],
   ['access refused', 'NotAllowedError', 'Microphone unavailable: access is off. Allow it beside the address of this page.'],
-  ['no microphone', 'NotFoundError', 'Microphone unavailable: none was found on this device.'],
+  ['no microphone', 'NotFoundError', 'Microphone unavailable: none was found on this device'],
   ['a microphone in use', 'NotReadableError', 'Microphone unavailable: it did not start. Another app may be using it.'],
 ] as const) test.skipIf(!behaviour)(`the microphone's trouble is said in words: ${why}`, async () => {
   const p = await f.page('desktop')

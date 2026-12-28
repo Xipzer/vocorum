@@ -46,7 +46,7 @@ for (const [name, size, touch] of [['a computer', { width: 1440, height: 900 }, 
       const note = p.locator('.messages .message.unsent .error-row')
       await note.waitFor()
       expect(await drawn(note)).toEqual({ ...ROW, buttons: [['Retry', 32], ['Delete', 32]] })
-      expect(await note.locator('.error-row-text').innerText()).toBe('Message not sent.')
+      expect(await note.locator('.error-row-text').innerText()).toBe('Message not sent')
       // Its raw reason does not change what he would do: it is the row's title only.
       expect(await note.getAttribute('title')).toBe('Bad multipart body')
       // Retry sends again from the row itself.
@@ -59,7 +59,7 @@ for (const [name, size, touch] of [['a computer', { width: 1440, height: 900 }, 
       await write(p, 'zz-refused for good')
       await note.waitFor()
       expect(await drawn(note)).toEqual({ ...ROW, buttons: [['Delete', 32]] })
-      expect(await note.locator('.error-row-text').innerText()).toBe('Can’t be sent: You can’t post here.')
+      expect(await note.locator('.error-row-text').innerText()).toBe('Can’t be sent: You can’t post here')
     } finally { await p.context().close() }
   }, 90_000)
 

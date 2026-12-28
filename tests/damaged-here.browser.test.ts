@@ -62,7 +62,7 @@ test.skipIf(!behaviour).each(['phone', 'desktop'] as const)('a note says it was 
     await p.reload()
     const row = p.locator('.message:has(.send-failed)')
     if (size === 'desktop') {
-      await row.getByText('Can’t be sent: It was damaged on this device.').waitFor()
+      await row.getByText('Can’t be sent: It was damaged on this device').waitFor()
       expect(await row.locator('.send-failed').getByRole('button').allInnerTexts()).toEqual(['Delete'])
       await row.getByRole('button', { name: 'Delete' }).click()
     } else {
@@ -88,7 +88,7 @@ test.skipIf(!behaviour).each(['phone', 'desktop'] as const)('a recording without
     const sent = posts(p)
     await p.reload()
     const note = p.locator('.voice-recovery-note')
-    await note.getByText('Voice note not sent: It was damaged on this device.').waitFor()
+    await note.getByText('Voice note not sent: It was damaged on this device').waitFor()
     await note.getByRole('link', { name: 'Save audio' }).waitFor()
     expect(await note.getByRole('button').allInnerTexts()).toEqual(['Discard'])
     expect(sent).toEqual([])

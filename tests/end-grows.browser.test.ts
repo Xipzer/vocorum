@@ -317,7 +317,7 @@ test.skipIf(!behaviour)('why a message was not sent is there in full from the fi
     await some(p)
     const start = await stands(p, last.id, 0)
     expect(Math.abs(start.row - was.row)).toBeLessThanOrEqual(1)
-    expect(await why.locator('.error-row-text').innerText()).toBe('Message not sent.')
+    expect(await why.locator('.error-row-text').innerText()).toBe('Message not sent')
     expect(await why.evaluate((el) => { let o = 1; for (let e: Element | null = el; e; e = e.parentElement) o *= Number(getComputedStyle(e).opacity); return o })).toBe(1)
     await finish(p)
     const end = await stands(p, last.id)

@@ -209,7 +209,7 @@ for (const [width, height] of [[1440, 900], [440, 956]] as const) {
     // One that never got to the bot: the same pill, with the reason.
     await p.route('**/client/interactions', (r) => r.fulfill({ status: 409, json: { message: 'The bot is not connected.' } }))
     await b.click()
-    await expect.poll(() => failed.innerText()).toMatch(/The bot is not connected\.$/)
+    await expect.poll(() => failed.innerText()).toMatch(/The bot is not connected$/)
     expect([await failed.count(), await b.isDisabled()]).toEqual([1, false])
     await shoot(p, 'refused', width)
     await p.context().close()

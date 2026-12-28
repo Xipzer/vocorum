@@ -16,7 +16,7 @@ test.skipIf(!ready)('a rejected voice upload survives a reload and retries the o
     await p.route('**/client/uploads/parts**', r => r.fulfill({status:400,body:'Bad multipart body'}))
     await p.getByRole('button',{name:'Record a voice message'}).click(); await p.locator('.recording-label').waitFor(); await timerAt(p, 1); await p.keyboard.press('Enter')
     // Refused: the note stays in the chat, failed, with the hub's reason, and is there again after a reload.
-    const failed = p.locator('.message.unsent'); await failed.getByText('Message not sent.').waitFor(); await p.reload()
+    const failed = p.locator('.message.unsent'); await failed.getByText('Message not sent').waitFor(); await p.reload()
     const local = failed.getByRole('button',{name:'Save audio'}); await local.waitFor()
     const download = p.waitForEvent('download'); await local.click()
     expect(fs.statSync((await (await download).path())!).size).toBeGreaterThan(1024)

@@ -4,9 +4,11 @@
 // one, a strip that begins at the box's own edge. What just failed and is simply done again pops up instead: the red pill, by
 // store.fail over the box, by ErrorPill.tsx on a page. tests/red-bar.test.ts knows these two and no third.
 //
-// The words: what failed in a few words ("Message not sent."). Detail only when it changes what he would do; a raw reason (an
-// HTTP status, a server's sentence) is not that, and stays out of the line (it is the row's title, for a pointer resting on it).
-import { useEffect, useRef, type MouseEvent, type ReactNode } from 'react'
+// The words: what failed in a few words ("Message not sent"), one sentence without its full stop. Detail only when it changes what he
+// would do; a raw reason (an HTTP status, a server's sentence) is not that, and stays out of the line (it is the row's title, for a
+// pointer resting on it).
+import { Children, useEffect, useRef, type MouseEvent, type ReactNode } from 'react'
+import { saidAlone } from './failure.ts'
 import { Icon } from './icons.tsx'
 import { redNote } from './red-notes.ts'
 import { Waits } from './WaitRing.tsx'
@@ -33,8 +35,9 @@ export function ErrorRow({ children, retry, actions = [], detail, strip, classNa
   onDismiss?: () => void
 }) {
   const text = useRef<HTMLSpanElement>(null), noted = useRef('')
+  const parts = Children.toArray(children), plain = parts.every((part) => typeof part === 'string' || typeof part === 'number') ? parts.join('') : null
   useEffect(() => {
-    const words = text.current!.textContent
+    const words = plain ?? text.current!.textContent
     if (words === noted.current) return
     noted.current = words
     if (text.current!.offsetHeight) redNote(words)
@@ -43,7 +46,7 @@ export function ErrorRow({ children, retry, actions = [], detail, strip, classNa
   return (
     <div className={`error-row${strip ? ' strip' : ''}${className ? ` ${className}` : ''}`} data-acts={all.length || undefined} data-many={all.length > 2 || undefined} role={role} title={detail}>
       <Icon name="error" size={16} />
-      <span ref={text} className="error-row-text">{children}</span>
+      <span ref={text} className="error-row-text">{plain === null ? children : saidAlone(plain)}</span>
       {all.length > 0 && (
         <span className="error-row-acts">
           {all.map((a) => a.href
