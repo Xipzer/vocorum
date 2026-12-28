@@ -6,6 +6,7 @@ import { createPortal } from 'react-dom'
 import { topicOf, type Device } from '../../../src/help/topics.ts'
 import { threadTakesDelivery } from '../busy-contract.ts'
 import { goTo } from '../layers.ts'
+import { listen } from '../perf.ts'
 import { agentIn, store } from '../store.ts'
 import { isDesktop, useDesktop } from '../viewport.ts'
 import { worksNow } from '../working.ts'
@@ -136,9 +137,8 @@ function Steps({ run, walk }: { run: Running; walk: Walk }) {
     }
     look()
     const his = () => { moved = true }
-    window.addEventListener('wheel', his, { passive: true })
-    window.addEventListener('touchmove', his, { passive: true })
-    return () => { cancelAnimationFrame(frame); clearTimeout(timer); window.removeEventListener('wheel', his); window.removeEventListener('touchmove', his) }
+    const offs = [listen(window, 'wheel', his, { passive: true }), listen(window, 'touchmove', his, { passive: true })]
+    return () => { cancelAnimationFrame(frame); clearTimeout(timer); for (const off of offs) off() }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [run.step, over])
 

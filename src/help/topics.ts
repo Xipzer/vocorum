@@ -124,7 +124,7 @@ export const stepsOf = (t: Pick<Topic, 'steps'>, device: Device): string[] =>
   forDevice(t.steps, device).map((s) => (device === 'touch' ? s.replace(/\bPress\b/g, 'Tap').replace(/\bpress\b/g, 'tap') : s))
 
 const plain = (s: string) => s.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').replace(/[’']/g, '')
-const SMALL = new Set('a an the my me i it its is are to of on in do does did how can what where with and or for from this that be let make so you your there when see agent agents thread vocorum'.split(' '))
+const SMALL = /^(?:a|an|the|my|me|i|it|its|is|are|to|of|on|in|do|does|did|how|can|what|where|with|and|or|for|from|this|that|be|let|make|so|you|your|there|when|see|agent|agents|thread|vocorum)$/
 const each = (text: string) => plain(text).split(/[^\p{L}\p{N}/.]+/u).filter(Boolean)
 /** Topics for plain words, the best first: a word counts in the title before the name, there before the rest, and whole before begun. Little
  *  words ("my", "it") sort but never shut out, so a whole question can be typed. `near`: without the ones that must fit all of it, those that
@@ -132,7 +132,7 @@ const each = (text: string) => plain(text).split(/[^\p{L}\p{N}/.]+/u).filter(Boo
 export function searchTopics(query: string, among = TOPICS, near = false): Found[] {
   const words = each(query)
   if (!words.length) return []
-  const must = words.filter((w) => !SMALL.has(w)), ask = must.length ? must : words
+  const must = words.filter((w) => !SMALL.test(w)), ask = must.length ? must : words
   const fits = (text: string, w: string, n: number) => { const all = each(text); return all.includes(w) ? n + (all[0] === w ? 2 : 1) : all.some((one) => one.startsWith(w)) ? n : 0 }
   const worth = (t: Found) => {
     let sum = 0
@@ -141,7 +141,7 @@ export function searchTopics(query: string, among = TOPICS, near = false): Found
       if (!n && !near) return 0
       sum += n
     }
-    if (sum) for (const w of words) if (SMALL.has(w) && fits(t.title, w, 1)) sum += 0.5
+    if (sum) for (const w of words) if (SMALL.test(w) && fits(t.title, w, 1)) sum += 0.5
     return sum
   }
   return among.map((t, i) => ({ t, i, n: worth(t) })).filter((x) => x.n > 0).sort((a, b) => b.n - a.n || a.i - b.i).map((x) => x.t)

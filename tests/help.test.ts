@@ -4,13 +4,15 @@ import path from 'node:path'
 import { expect, test, vi } from 'vitest'
 import { helpAddress, helpLink } from '../src/help/link.ts'
 import { helpDoc, howTo } from '../src/help/say.ts'
-import { forDevice, GROUPS, plainly, searchTopics, stepsOf, TOPICS } from '../src/help/topics.ts'
+import { forDevice, GROUPS, plainly, searchTopics, stepsOf, TOPICS, type Per } from '../src/help/topics.ts'
 
 // The pictures and the ways are the page's own modules: what those ask of a page as they load, and no more.
 const any: unknown = new Proxy(function () {}, { get: (_, key) => (key === Symbol.toPrimitive ? () => '' : key === Symbol.iterator ? () => [][Symbol.iterator]() : key === 'length' ? 0 : any), apply: () => any, construct: () => any as object, set: () => true, deleteProperty: () => true })
 for (const name of ['window', 'document', 'location', 'history', 'matchMedia', 'addEventListener', 'MutationObserver', 'ResizeObserver', 'HTMLElement', 'screen', 'visualViewport', 'indexedDB', 'caches']) vi.stubGlobal(name, any)
 for (const name of ['localStorage', 'sessionStorage']) vi.stubGlobal(name, { getItem: () => null, setItem() {}, removeItem() {}, length: 0, key: () => null })
-const { SCENES } = await import('../web/src/help/scenes.tsx'), { NO_WALK, WALKS } = await import('../web/src/help/walks.ts')
+// By name, so that the whole app is not type-checked once more with the tests.
+const page = (name: string) => import(/* @vite-ignore */ `../web/src/help/${name}`)
+const { SCENES } = await page('scenes.tsx') as { SCENES: Record<string, { beats: Per<Array<{ step: number }>> }> }, { NO_WALK, WALKS } = await page('walks.ts') as Record<'NO_WALK' | 'WALKS', Record<string, unknown>>
 const icons = fs.readFileSync(path.join(import.meta.dirname, '../web/src/icons.tsx'), 'utf8')
 
 const both = ['computer', 'touch'] as const

@@ -163,7 +163,7 @@ export async function startDemoHub(webDir = path.resolve(import.meta.dirname, '.
   const adminGuild = (await hub.store.addGuild(ADMIN_GUILD_NAME)).id
   saveConfig(paths, { ...config, adminGuildId: adminGuild, adminBotReady: true })
   await hub.reload()
-  await fetch(`${hub.localUrl}/admin/mirror/guilds/${adminGuild}/icon`, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/octet-stream' }, body: shieldPng() })
+  await fetch(`${hub.localUrl}/admin/mirror/guilds/${adminGuild}/icon`, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/octet-stream' }, body: new Uint8Array(shieldPng()) })
   const adminBot = await machineBot(hub, ADMIN_MACHINE, adminGuild)
   const adminChannel = (await adminBot.guild.channels.create({ name: 'admin', type: ChannelType.GuildText })) as TextChannel
   await say(adminChannel.id, 'Let Robin into the server to review the docs, and sign out the old laptop. It was stolen.')

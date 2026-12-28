@@ -12,7 +12,7 @@ const WRITES: Record<string, number> = { 'image-menu.tsx': 2, 'markdown.tsx': 1,
 const HIS_OWN = 'wordsIn(s.content)'
 
 const lines = readdirSync(src, { recursive: true, encoding: 'utf8' })
-  .filter((name) => /\.tsx?$/.test(name) && !DOOR.includes(name))
+  .filter((name) => /\.tsx?$/.test(name) && !DOOR.includes(name) && !/^help[/\\]scenes/.test(name)) // a picture of a menu copies nothing
   .flatMap((name) => readFileSync(new URL(name, src), 'utf8').split('\n').flatMap((line, i) => (/^\s*(?:\/\/|\/?\*)/.test(line) ? [] : [{ name, at: `${name}:${i + 1}`, line: line.replace(/(?:^|\s)\/\/ .*$/, '') }])))
 const found = (what: RegExp) => lines.filter(({ line }) => what.test(line.replace(HIS_OWN, ''))).map(({ at, line }) => `${at} ${line.trim().slice(0, 160)}`)
 

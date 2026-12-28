@@ -57,6 +57,7 @@ const NONE: Record<string, string> = {
   'unfold.ts: copy': 'no finger: an animation',
   'SlashCommand.tsx: box.firstElementChild': 'the words of a field, moved with its scroll and cut by it',
   'WorkspaceList.tsx: style': 'never moves',
+  'help/Scene.tsx: style': 'no finger: the drawn hand of a picture, by a transition',
   'WorkspaceSite.tsx: style': 'never moves',
 }
 

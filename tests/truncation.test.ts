@@ -143,6 +143,18 @@ const ONE_LINE: Array<[why: string, rules: string[]]> = [
     'usage/plans.css: .pl-numbers',
     'usage/plans.css: .pl-when',
   ]],
+  ['the pictures of Help: a few short words of the app\'s own, drawn small in a box that cuts them, and read by nobody (aria-hidden)', [
+    'help/help.css: .hs-box > span:not(.hs-ways)',
+    'help/help.css: .hs-thread b, .hs-link b',
+    'help/help.css: .hs-card small, .hs-row small, .hs-dlg small, .hs-body small, .hs-page-of small',
+    'help/help.css: .hs-names div:not(.hs-grow, .hs-grow > div)',
+    'help/help.css: .hs-menu div',
+    'help/help.css: .hs-row b',
+    'help/help.css: .hs-field',
+    'help/help.css: .hs-log code, .hs-line code',
+    'help/help.css: .hs-set > nav div',
+    'help/help.css: .hs-pills i',
+  ]],
   ['a placeholder: its field clips it, and a pseudo-element takes no min-width', [
     'styles/08-composer.css: .composer textarea::placeholder',
   ]],
@@ -168,6 +180,7 @@ test('every one-line rule gives way with an ellipsis or says it never shrinks', 
 // Each one is named with what bounds it; one that holds text of any length has a cap and text that
 // wraps or gives way inside it.
 const CONTENT_WIDE: Record<string, string> = {
+  'help/help.css: .walk-card': 'the words of a walkthrough, at most 340px or the window less its edges (max-width); they wrap',
   'styles/05-messages.css: div.steps': 'a line of another agent\'s words, as wide as they are up to the message (max-width: 100%); its name and its words give way',
   'styles/06-markdown.css: .spoiler-block': 'a spoiler over a code block or a list, as wide as that up to the message (max-width: 100%); its text wraps',
   'styles/06-markdown.css: .codeblock': 'a code block, as wide as its widest line up to the message; the lines inside scroll (.codeblock pre)',

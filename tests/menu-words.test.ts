@@ -31,6 +31,7 @@ const SMALL = new Set(['a', 'an', 'the', 'and', 'or', 'of', 'to', 'in', 'on', 'a
 const MEANT: Record<string, string> = {
   'Edit channel': 'the start of a channel on a phone, as Discord’s iPhone has it',
   'Close thread': 'shuts the page beside the chat; Close Thread ends the thread',
+  'For You': 'the Inbox’s own tab, in a picture of Help',
   'See all': 'the middle of Discord’s sentence: “… to this channel. See all pinned messages.”',
   'Workspace · needs you': 'a state after the name of the place',
   'Log Out All Other Devices': 'Discord’s Log Out All Known Devices, without the one in hand',

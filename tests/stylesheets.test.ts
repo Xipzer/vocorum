@@ -184,6 +184,8 @@ test('a motion takes one of the shared speeds', () => {
     'help/help.css: translate 550ms ease-in-out, opacity var(--move)': "a hand's way from one control to the next",
     'help/help.css: opacity var(--move), translate 700ms ease-in-out': 'the talk bubble, taken along by that hand',
     'help/help.css: help-press 500ms 450ms ease-out': 'where that hand pressed',
+    'help/help.css: stroke-dashoffset 1200ms ease-in-out 300ms': 'a ring drawn by hand round what is meant',
+    'help/help.css: hs-shake 500ms ease-in-out 3': 'a phone that is shaken',
     'help/help.css: width 1s var(--ease-out)': 'a long job that gets on',
     'first/first.css: stage-left 1s linear both': 'a countdown: it is a second',
   }
