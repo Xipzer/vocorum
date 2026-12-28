@@ -850,7 +850,9 @@ mod tests {
     }
 
     /// The page asks, and again each time it hears that the hub is not there; `stays` and how long that takes to find out.
-    async fn page(self: Arc<Self>, stays: bool, takes: Duration) {
+    /// `looks`: beside this it asks twice a second whether the hub is there. That is answered without a sign-in, so there is
+    /// never a silence that would end an ask.
+    async fn page(self: Arc<Self>, looks: bool, stays: bool, takes: Duration) {
       let finds = || async move {
         tokio::time::sleep(takes).await;
         stays
@@ -858,7 +860,7 @@ mod tests {
       let (first, late) = (AtomicBool::new(true), || HubError::Unreachable(String::new()));
       // `unless_silent` counts by a clock that no test can turn: its ten seconds are counted here.
       let ask = |hub: Arc<Self>| {
-        let limit = Duration::from_secs(if first.swap(false, SeqCst) { 3600 } else { 10 });
+        let limit = Duration::from_secs(if first.swap(false, SeqCst) || looks { 3600 } else { 10 });
         async move { tokio::time::timeout(limit, hub.ask()).await.unwrap_or_else(|_| Err(late())) }
       };
       while at_launch(self.clone(), ask, finds, || self.clone(), |_| Heard::new()).await.is_err() {
@@ -878,15 +880,16 @@ mod tests {
   // everything behind it waited, and status and state handed that on to each other for as long as the page asked.
   #[tokio::test(start_paused = true)]
   async fn the_launchs_asks_do_not_wait_for_each_other_once_the_hub_is_there() {
-    for after in [3, 6, 8, 12, 17, 29, 61] {
+    for (after, looks) in [3, 6, 8, 12, 17, 29, 61].into_iter().flat_map(|after| [(after, true), (after, false)]) {
       let hub = Arc::new(Silent::default());
+      let page = || hub.clone().page(looks, false, Duration::ZERO);
       let pages = async {
-        tokio::join!(hub.clone().page(false, Duration::ZERO), hub.clone().page(false, Duration::ZERO));
+        tokio::join!(page(), page());
         tokio::time::Instant::now()
       };
       let (came, there) = tokio::join!(hub.comes(Duration::from_secs(after)), tokio::time::timeout(Duration::from_secs(after + 60), pages));
-      let took = there.expect("both are there").duration_since(came);
-      assert!(took < Duration::from_secs(3), "the hub there after {after} s, both answers {took:?} later");
+      let took = there.unwrap_or_else(|_| panic!("never there, the hub there after {after} s, looked for: {looks}")).duration_since(came);
+      assert!(took < Duration::from_secs(3), "the hub there after {after} s, looked for: {looks}, both answers {took:?} later");
     }
   }
 
@@ -898,7 +901,7 @@ mod tests {
       hub.clone().ask().await.unwrap();
       tokio::time::Instant::now()
     };
-    let page = hub.clone().page(true, Duration::from_secs(6));
+    let page = hub.clone().page(false, true, Duration::from_secs(6));
     let (came, there, ()) = tokio::join!(hub.comes(Duration::from_millis(5500)), stream, page);
     assert!(there.duration_since(came) < Duration::from_secs(3), "{:?}", there.duration_since(came));
   }

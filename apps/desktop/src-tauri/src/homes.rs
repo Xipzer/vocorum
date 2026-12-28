@@ -306,7 +306,8 @@ impl Home {
   /// After a network change (iOS path monitor, the page's online and return-to-front signals), a launch request
   /// that did not answer in time, or a press of Retry: a line to the hub that still answers, or still brings something, stays as it is. Any other
   /// is dropped, with every kept connection, and the event stream starts again at once; a request already on its way
-  /// finishes on the old ones. True: what is asked from now on goes over new connections.
+  /// finishes on the old ones. True: nothing comes over the line, so what stands on it is better asked anew. That goes over new
+  /// connections, which this makes only while the events are not lost: line.rs takes them then. The hub, and what waits at it, stays.
   /// `him`: he came back, pressed Retry or changed the network, and the tries for the stream are quick again for a while.
   pub async fn refresh(&self, him: bool) -> Result<bool, String> {
     if him {
