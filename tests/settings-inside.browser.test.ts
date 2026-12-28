@@ -59,7 +59,7 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!behaviour)(`${siz
     expect(here.map(([, colour]) => colour)).toEqual(Array(4).fill(white))
     await s.back()
     await s.to('Updates')
-    await s.page.locator('.update-devices .device-sign').nth(3).waitFor()
+    await s.page.locator('.updates-page .device-sign').nth(3).waitFor()
     expect(await signs()).toEqual(here)
     expect(await s.page.locator('.presence').count()).toBe(0)
   } finally { await p.context().close() }
@@ -229,11 +229,11 @@ test.skipIf(!behaviour)('everyone an administrator is such a catch while it is o
 }, 60_000)
 
 /** The lines between two rows in sight: what the row under one begins with, and how far from where its words start it begins. */
-const lines = (page: Locator) => page.locator('.settings-phone-row, .settings-item, .settings-radio, .settings-channel, .settings-list > *, .update-devices summary').evaluateAll((rows) => rows.flatMap((row) => {
+const lines = (page: Locator) => page.locator('.settings-phone-row, .settings-item, .settings-radio, .settings-channel, .settings-list > *').evaluateAll((rows) => rows.flatMap((row) => {
   // The mark of a choice stands at the end of its row, though it is written first.
   const line = getComputedStyle(row, '::before'), holds = row.matches('.settings-member') ? row.firstElementChild! : row, first = [...holds.children].find((el) => !el.matches('input, .settings-dot'))!
   if (line.content === 'none' || line.height !== '1px' || !row.getClientRects().length) return []
-  const words = holds.querySelector(':scope > :is(.settings-item-text, .settings-radio-text, .welcome-text, .update-name)') ?? (row.matches('.settings-phone-row') ? holds.querySelector('span')! : first)
+  const words = holds.querySelector(':scope > :is(.settings-item-text, .settings-radio-text, .welcome-text)') ?? (row.matches('.settings-phone-row') ? holds.querySelector('span')! : first)
   const sign = first === words ? 'words' : (first.getAttribute('class') ?? '').split(' ')[0] || first.localName
   return [{ row: `${row.classList[0] ?? row.localName}: ${sign}`, off: Math.round((row.getBoundingClientRect().left + parseFloat(line.left) - words.getBoundingClientRect().left) * 10) / 10 }]
 }))
@@ -280,7 +280,8 @@ test.skipIf(!behaviour)('phone: a line stands under the bar of every page, and t
           await over.waitFor({ state: 'detached' })
         }
         if (name === 'Setup and health') { await behind(s.page.getByRole('button', { name: / fine$/ }), 'the checks that are fine'); await behind(s.page.getByRole('button', { name: /^Not on yet/ }), 'what is not on yet') }
-        if (name === 'Devices') await behind(s.page.locator('.settings-item.opens:has(.settings-device)').first(), 'a device')
+        if (/^(Devices|Updates)$/.test(name)) await behind(s.page.locator('.settings-item.opens:has(.settings-device)').first(), `${name}, a device`)
+        if (name === 'Updates') await behind(s.page.getByRole('button', { name: /^Automatic updates/ }), 'the switches of automatic updates')
         if (name === 'Roles') await behind(s.page.locator('.settings-item', { hasText: 'Keepers' }), 'a role')
         if (name === 'Members') { await behind(s.page.getByRole('button', { name: 'Invite a person' }), 'the invite'); await behind(s.page.locator('.settings-item:has(.member-avatar)').first(), 'a member') }
         await s.back()
@@ -293,7 +294,7 @@ test.skipIf(!behaviour)('phone: a line stands under the bar of every page, and t
     await p.locator('.settings-phone-row').first().waitFor()
     await every()
     expect([...seen].sort()).toEqual(['settings-item: member-avatar', 'settings-item: settings-device', 'settings-item: settings-role-dot', 'settings-item: state-sign', 'settings-item: svg', 'settings-item: words', 'settings-list-row: avatar',
-      'settings-list-row: settings-role-dot', 'settings-phone-row: svg', 'settings-radio: words', 'summary: device-sign'])
+      'settings-list-row: settings-role-dot', 'settings-phone-row: svg', 'settings-radio: words'])
   } finally { await p.context().close() }
 }, 150_000)
 

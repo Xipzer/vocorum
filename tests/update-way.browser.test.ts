@@ -69,7 +69,8 @@ const film = () => {
     place('button', button)
     place('bar', fill)
     place('news', view?.querySelector('.changelog'))
-    place('next', view?.querySelector('.update-auto'))
+    // The automatic updates: a part that unfolds, or on a phone a row with a page behind it.
+    place('next', view?.querySelector('.update-auto, .settings-item.opens'))
     let clear = 1
     for (let el: Element | null | undefined = fill; el && el !== row; el = el.parentElement) clear *= Number(getComputedStyle(el).opacity)
     const now = JSON.stringify({
@@ -89,7 +90,7 @@ async function open(kind: Kind, options: Parameters<typeof openWay>[2] = {}, has
   await shell.page.context().exposeFunction('tellFrame', (frame: string, ms: number, still: number) => { frames.push({ ...JSON.parse(frame), ms, still } as Frame) })
   await shell.page.context().addInitScript(film)
   // Not the devices at its end: what is known of another one changes its word, and that word's own width.
-  await watchPages(shell.page.context(), '.updates-page > :not(:last-child)', (leap) => leapt.push(leap))
+  await watchPages(shell.page.context(), '.updates-page > :not(:last-child, :has(.update-state))', (leap) => leapt.push(leap))
   await way.f.go(shell.page, hash)
   shell.loads = 0
   return shell
@@ -164,7 +165,7 @@ check('what reads the page here sees a leap in this engine, and takes a glide fo
   await rests()
   for (const glides of [false, true]) {
     leapt.length = 0
-    await page.locator('.update-auto').evaluate((el: HTMLElement, glides) => {
+    await page.locator('.updates-page > :has(> .settings-item.opens)').first().evaluate((el: HTMLElement, glides) => {
       el.style.translate = el.style.translate ? '' : '0 40px'
       if (glides) el.animate([{ translate: '0 40px' }, { translate: 'none' }], 300)
     }, glides)

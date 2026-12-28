@@ -1015,8 +1015,10 @@ function DevicesPage({ add }: { add?: { current: boolean } }) {
     return (names.length ? ` ${named(names)} invited on ${on}: if that wasn’t you, remove them.` : '') +
       (passes ? ` ${passes === 1 ? 'A pass was' : `${passes} passes were`} made on ${on}: if that wasn’t you, end ${passes === 1 ? 'it' : 'them'} in Passes.` : '')
   }
-  const facts = (d: DeviceInfo) => [d.open ? 'No sign-in needed: any browser on this computer opens the hub' : d.online ? 'Online now' : d.last_seen_at ? `Last seen ${relative(d.last_seen_at)}` : 'Not used yet',
-    d.push ? 'Notifications on' : 'Notifications off', ...(d.open ? [] : [`Added ${relative(d.created_at)}${from(d)}`])]
+  // A date stays whole where the line breaks.
+  const day = (at: string | number) => relative(at).replace(' ', '\u00a0')
+  const facts = (d: DeviceInfo) => [d.open ? 'No sign-in needed: any browser on this computer opens the hub' : d.online ? 'Online now' : d.last_seen_at ? `Last seen ${day(d.last_seen_at)}` : 'Not used yet',
+    d.push ? 'Notifications on' : 'Notifications off', ...(d.open ? [] : [`Added ${day(d.created_at)}${from(d)}`])]
   const rename = (d: DeviceInfo) => { dismiss(); setRenaming(d.id) }
   const asksOut = (d: DeviceInfo) => (
     <Confirm text={d.current ? only ? `Log out your only device? To come back, ${owner ? 'run this on the hub’s computer:' : 'ask whoever runs this hub for a new code.'}` : 'Log out this device? You will need a new pairing code.' : `Log out ${inSentence(d.name)}? It will need a new pairing code.`} action="Log Out" onCancel={dismiss} onConfirm={() => revoke([d], `${inSentence(d.name)} is logged out.${letIn(d)}${invited([d])}`)} >
@@ -1041,7 +1043,7 @@ function DevicesPage({ add }: { add?: { current: boolean } }) {
     const by = devices?.find((x) => x.id === d.added_on)
     return (
       <Behind title="Device" onBack={() => { dismiss(); setBehind(null) }}>
-        <Thing picture={<ThingSign name={deviceIcon(d.name, d.app?.platform)} />} name={d.name}>{d.online ? <><i className="presence online" />Online</> : d.last_seen_at ? `Last seen ${relative(d.last_seen_at)}` : 'Not used yet'}</Thing>
+        <Thing picture={<ThingSign name={deviceIcon(d.name, d.app?.platform)} />} name={d.name}>{d.online ? <><i className="presence online" />Online</> : d.last_seen_at ? `Last seen ${day(d.last_seen_at)}` : 'Not used yet'}</Thing>
         <Group>
           <Item label="Notifications" value={d.push ? 'On' : 'Off'} />
           {d.open ? <Item label="Sign-in" value="Not needed" /> : <Item label="Added" value={dayMonth(d.created_at)} />}

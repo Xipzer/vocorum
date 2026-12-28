@@ -1462,9 +1462,10 @@ button.settings-channel.category {
   color: var(--text-muted);
   overflow-wrap: anywhere;
 }
-/* What it is set to is cut before what it is called, and a long name before the arrow is pushed off. */
+/* What it is set to is cut before what it is called, and a long name before the arrow is pushed off. So large a number, as a name that
+   gives way by a tenth of a pixel ends in dots. */
 .settings-item:not(:has(.settings-item-note)) > .settings-item-text:has(+ .settings-value) { flex: 1 1 auto; }
-.settings-item.opens > .settings-value { flex-shrink: 1000; }
+.settings-item.opens > .settings-value { flex-shrink: 99999; }
 .settings-item.opens > .settings-value:has(*) { flex: none; }
 .settings-item.opens > .settings-value:not(:has(*)) { display: block; }
 .settings-called { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; vertical-align: top; }

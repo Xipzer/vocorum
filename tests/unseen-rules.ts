@@ -150,7 +150,7 @@ export const UNSEEN: Unseen[] = [
   [/\.settings-item > \.state-sign/, 'a backup that was made (settings-inside)'],
   [/\.settings-note > \.state-sign/, 'a hub with nothing left to do (settings-inside)'],
   [/\.settings-list-row:has\(> \.settings-role-dot\)/, 'a role that adds to what everyone may do (settings-inside)'],
-  ['update-devices', 'an app that says which of his devices are up to date (update-panel)'],
+  [/^\.not-loaded \+ \.update-devices/, 'his devices, which cannot be read again (loading-settings)'],
   ['update-said', 'an app that looks for its own update (update-panel)'],
   [/\.confirm-card > \.command-line/, 'the hub’s own computer, its browser told where it goes on (every-browser)'],
   [/\.settings-radio\.off /, 'a choice that is not his to make (wait-ring)'],
@@ -184,7 +184,7 @@ export const UNSEEN: Unseen[] = [
   // --- there for a moment
   [/\.wait-pending/, 'what goes on, before its list is there'],
   [/\.page-waits/, 'what nobody knows the look of, on its way (loading-shape)'],
-  [/\.outlines\[data-of=/, 'a page whose rows are on their way'],
+  [/\.outlines(:is\()?\[data-of/, 'a page whose rows are on their way'],
   [/\.wsl-look > i/, 'a row of the Workspace, its picture on its way'],
   [/\.search-mark\.busy/, 'a search on its way'],
   [/^\[data-back\] \.splash/, 'the app that comes back from an update (update-way)'],

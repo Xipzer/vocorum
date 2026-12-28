@@ -162,6 +162,9 @@ async function actionsAre(p: Page, want: string[], { timeout }: { timeout?: numb
     throw new Error(`${(error as Error).message}; the status group showed: ${JSON.stringify(shown)}${progress ? ' (with the progress bar)' : ''}`, { cause: error })
   }
 }
+/** A phone's row for a device, and the page behind a row. */
+const lines = (p: Page) => p.locator('.updates-page .settings-item:has(.update-state)')
+const behind = (p: Page) => p.locator('.settings-behind > .behind')
 const calls = (p: Page, name: string) => p.evaluate(name => (window as any).calls.filter((c: string) => c === name).length, name)
 const check = test.skipIf(!ready)
 
@@ -575,6 +578,70 @@ check('a device shows the UI a page loaded and when, apart from what its shell w
   } finally { await p.context().close() }
 })
 
+check('on a phone a device is one line with how it stands at its right, and what it told of its app is on the page behind it', async () => {
+  const older = { seq: 11, commit: CURRENT.commit.slice(0, 12) }, served = { ...latest, commit: latest.commit.slice(0, 12), source: 'bundle' }, current = { seq: latest.seq, commit: latest.commit, at: NOW - 3 * 86_400_000 }
+  const p = await open({ checked: checked([]), reach: { ...reach, ui: { ...latest, least: '0.2.60' } } }, { phone: true, devices: [
+    { ...device('Sample laptop with a long name', served), online: false, last_seen_at: NOW - 4 * 86_400_000 },
+    { ...device('Phone', served, true, 'ios'), loaded: current },
+    { ...device('Attic', served), app: { version: '0.2.50', build: null, platform: 'windows', ui: { ...older, source: 'bundle' }, at: NOW } },
+    { ...device('Second-best laptop', served), online: true },
+    { id: 'old', name: 'Office', current: false, kind: 'app' },
+  ] })
+  try {
+    await expect.poll(() => lines(p).count()).toBe(5)
+    expect(await p.locator('.updates-page').locator('details, .button:not(.settings-group:first-child .button)').count()).toBe(0)
+    expect(await p.locator('.updates-page .settings-heading').allInnerTexts()).toEqual(['Current Device', 'Other Devices'])
+    const read = await lines(p).evaluateAll((rows) => rows.map((row) => {
+      const words = row.querySelector('.settings-name')!, state = row.querySelector('.update-state')!, sign = state.querySelector('svg'), says = state.querySelector('span')!
+      const all = document.createRange()
+      all.selectNodeContents(words)
+      return { name: words.textContent, cut: all.getBoundingClientRect().width > words.getBoundingClientRect().width, state: state.textContent, high: row.getBoundingClientRect().height, begins: Math.round(words.getBoundingClientRect().left), sign: Math.round(row.querySelector('.device-sign')!.getBoundingClientRect().left), wide: Math.round(says.getBoundingClientRect().width) > 30, alike: !sign || getComputedStyle(sign).color === getComputedStyle(state).color }
+    }))
+    expect(read.map((r) => [r.name, r.state])).toEqual([['Phone', 'Current'], ['Sample laptop with a long name', 'Updates when it opens'], ['Attic', 'App update ready'], ['Second-best laptop', 'Updates when it opens'], ['Office', 'Not opened yet']])
+    // What it is set to is cut before what it is called, and even beside a long name there is something left of it.
+    expect(read.map((r) => ({ high: r.high, begins: r.begins, sign: r.sign, wide: r.wide, alike: r.alike }))).toEqual(Array(5).fill({ high: 56, begins: 72, sign: 33, wide: true, alike: true }))
+    expect(read.filter((r) => r.cut).map((r) => r.name)).toEqual(['Sample laptop with a long name'])
+    const page = async (name: string) => {
+      await lines(p).filter({ hasText: name }).tap()
+      await expect.poll(() => behind(p).locator('.settings-thing h3').innerText()).toBe(name)
+      const facts = await behind(p).locator('.settings-item').evaluateAll((rows) => rows.map((row) => [row.querySelector('.settings-label')!.textContent, row.querySelector('.settings-value')!.textContent]))
+      const says = await behind(p).locator('.settings-thing p').innerText()
+      await behind(p).getByRole('button', { name: 'Back' }).tap()
+      await behind(p).waitFor({ state: 'detached' })
+      return [says.trim(), ...facts]
+    }
+    expect(await page('Sample laptop with a long name')).toEqual(['Updates when it opens', ['Last open', '4 days ago'], ['App build', 'Vocorum 0.2.68'], ['Loaded UI', 'Not reported'], ['Served UI', 'Bundle 12'], ['Reported', 'just now']])
+    expect(await page('Phone')).toEqual(['Current', ['App build', 'Vocorum 0.2.68'], ['Loaded UI', 'Bundle 12'], ['Last loaded', '3 days ago'], ['Reported', 'just now']])
+    expect(await page('Office')).toEqual(['Not opened yet', ['App build', 'Not reported']])
+  } finally { await p.context().close() }
+})
+
+check('on a phone the switches of automatic updates are on the page behind their row, which says how they stand', async () => {
+  const p = await open({ mode: 'auto', whileBusy: false, checked: checked([]) }, { phone: true })
+  try {
+    const row = p.locator('.updates-page .settings-item.opens', { hasText: 'Automatic updates' }), switches = behind(p).getByRole('switch')
+    const values = () => switches.evaluateAll((all) => all.map((el) => el.getAttribute('aria-checked')))
+    await expect.poll(() => row.locator('.settings-value').innerText()).toBe('When idle')
+    expect(await p.getByRole('switch').count()).toBe(0)
+    await row.tap()
+    await expect.poll(values).toEqual(['true', 'true'])
+    // One line under each name.
+    expect(await behind(p).locator('.settings-item-note').evaluateAll((all) => all.map((el) => el.getBoundingClientRect().height))).toEqual([18, 18])
+    await switches.nth(1).tap()
+    await expect.poll(values).toEqual(['true', 'false'])
+    expect(await row.locator('.settings-value').textContent()).toBe('On')
+    // Refused, it is said on the page that is open.
+    await p.route('**/client/hub/update', (r) => (r.request().method() === 'PUT' ? r.fulfill({ status: 409, json: { error: 'Not saved' } }) : r.fallback()))
+    await switches.first().tap()
+    await pill(p, 'Not saved').waitFor()
+    await expect.poll(values).toEqual(['true', 'false'])
+    await p.unroute('**/client/hub/update')
+    await behind(p).getByRole('button', { name: 'Back' }).tap()
+    await behind(p).waitFor({ state: 'detached' })
+    expect(await row.locator('.settings-value').innerText()).toBe('On')
+  } finally { await p.context().close() }
+})
+
 check('native build and active UI are independent; a downloaded pack is not active', async () => {
   for (const [running, ready, shown, state] of [[11, 12, 'Bundle 11', 'Updates when it opens'], [null, 12, 'Built-in (8)', 'Updates when it opens'], [12, null, 'Bundle 12', 'Current']] as const) {
     const p = await open({ checked: checked([]), reach }, { devices, app: { ...APP, ready: null, build: '104', ui: { running, ready, builtin: 8 } } })
@@ -591,6 +658,8 @@ check('native build and active UI are independent; a downloaded pack is not acti
 // one line, and the gaps between rows (and between days) are all the same.
 async function layout(page: Page) {
   return page.evaluate(() => {
+    // The switches of automatic updates: unfolded, or on a phone on the page behind their row.
+    const CARD = '.update-auto, .behind .settings-group'
     const box = (el: Element) => el.getBoundingClientRect()
     const lefts = (sel: string) => [...document.querySelectorAll(sel)].map((el) => Math.round(box(el).left))
     const days = [...document.querySelectorAll('.changelog-day')]
@@ -613,10 +682,10 @@ async function layout(page: Page) {
       lines: lefts('.changelog-lines > li'),
       controls: controls.length,
       // Inside a card; the page's own button stands at the cards' edge.
-      rights: beside.filter((el) => el.closest('.update-auto')).map((el) => Math.round(box(el).right)),
+      rights: beside.filter((el) => el.closest(CARD)).map((el) => Math.round(box(el).right)),
       // From the card's edge to a row's words, and from its switch to the other edge.
-      pads: [...document.querySelectorAll('.update-auto .settings-item')].flatMap((el) => {
-        const card = box(el.closest('.update-auto')!)
+      pads: [...document.querySelectorAll(`:is(${CARD}) .settings-item`)].flatMap((el) => {
+        const card = box(el.closest(CARD)!)
         return [box(el.querySelector('.settings-item-text')!).left - card.left, card.right - box(el.querySelector('.settings-item-control')!).right].map(Math.round)
       }),
       buttons: controls.filter((el) => el.querySelector('.button')).length,
@@ -635,7 +704,7 @@ for (const [name, phone, ios] of inTurn([['desktop', false, false], ['phone brow
     const page = await open({ checked: checked(), reach }, { devices, phone, app: ios ? { ...APP, ready: null, platform: 'ios' } : phone ? undefined : APP })
     await actionsAre(page, ['Update now'])
     await page.locator('.changelog-more').click()
-    await page.locator('.update-auto summary').click()
+    if (phone) { await page.getByRole('button', { name: /^Automatic updates/ }).tap(); await behind(page).getByRole('switch').waitFor() } else await page.locator('.update-auto summary').click()
     const l = await layout(page)
     expect(l.lines).toHaveLength(phone ? 6 : 7)
     expect(l.controls).toBe(phone ? 2 : 3)
@@ -691,7 +760,7 @@ test.skipIf(!ready)("Settings ends with the app's version and build, inside the 
 // away glides (tests/leaps-kit.ts).
 for (const phone of inTurn([false, true], 1)) check(`a check moves nothing on the page by a leap on ${phone ? 'a phone' : 'a computer'}`, async () => {
   const page = await open({ checked: checked([]) }, { devices, phone, motion: true })
-  await page.locator('.update-devices').waitFor()
+  await (phone ? lines(page).first() : page.locator('.update-devices')).waitFor()
   await actionsAre(page, ['Check now'])
   let go: () => void = () => {}
   let answer: object = {}, code = 200
@@ -699,7 +768,7 @@ for (const phone of inTurn([false, true], 1)) check(`a check moves nothing on th
     await new Promise<void>((done) => { go = done })
     await r.fulfill({ status: code, json: answer })
   })
-  const places = () => page.evaluate(() => [...document.querySelectorAll('.updates-page .settings-label, .updates-page .settings-item-note, .updates-page .button, .update-auto, .update-devices')].map((el) => {
+  const places = () => page.evaluate(() => [...document.querySelectorAll('.updates-page :is(.settings-item, .settings-label, .settings-item-note, .button), .update-auto, .update-devices')].map((el) => {
     const r = el.getBoundingClientRect()
     return [el.className.split(' ')[0], Math.round(r.top), Math.round(r.height), el.matches('.button') && Math.round(r.width)].join(' ')
   }))

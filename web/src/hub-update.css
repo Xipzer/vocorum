@@ -64,11 +64,25 @@
 .updates-page summary small, .update-state, .update-detail { font: 400 13px/18px var(--font); color: var(--text-muted); }
 .update-auto .settings-item { margin-inline: 16px; }
 .update-devices details + details, .update-auto .settings-item { border-top: 1px solid var(--line); }
+/* The line over a row is part of it: a press on it does what one on the row does. */
+.update-devices details + details > summary { min-height: 53px; margin-top: -1px; padding-top: 9px; }
 .update-name { display: flex; gap: 2px 8px; flex-wrap: wrap; align-items: center; }
 /* Under the name on every row, also where it would fit beside it. */
 .update-last { flex-basis: 100%; }
 .update-state { display: inline-flex; gap: 6px; align-items: center; justify-content: flex-end; }
 .update-state svg { flex: none; }
+/* On a phone: at the right of its row, where it is cut before the name is, though never down to its sign, and under the name on the
+   page behind that. A narrow one has no room for the time beside the name, which that page says too. Its colours have a fifth of the
+   text's own in them, as at the end of a row of the list (settings.css). */
+.settings-item.opens > .settings-value:has(> .update-state) { flex: 0 99999 auto; min-width: 68px; }
+@media (max-width: 410px) { .settings-item-text:has(+ .settings-value > .update-state) .settings-when { display: none; } }
+:is(.settings-value, .settings-thing > p):has(> .update-state) {
+  --ok-on-card: color-mix(in srgb, var(--ok-text) 80%, var(--text-strong));
+  --info-on-card: color-mix(in srgb, var(--info-text) 80%, var(--text-strong));
+  --warn-on-card: color-mix(in srgb, var(--warn-text) 80%, var(--text-strong));
+  & > .update-state { --ok-text: var(--ok-on-card); --info-text: var(--info-on-card); --warn-text: var(--warn-on-card); min-width: 0; font: inherit; }
+}
+.settings-value > .update-state > span { min-width: 0; overflow: clip visible; text-overflow: ellipsis; }
 /* In the shared status words' colours; a version alone stays grey. */
 .update-state[data-tone='ok'] { color: var(--ok-text); }
 .update-state[data-tone='info'] { color: var(--info-text); }

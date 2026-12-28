@@ -9,21 +9,26 @@ let f: Fold
 beforeAll(async () => { if (behaviour) f = await startFold({ motion: true }) }, 120_000)
 afterAll(async () => { await f?.stop() })
 
-type Way = { url: RegExp; json: (r: Route) => unknown; hash: () => string; open: (p: Page) => Promise<unknown>; close: (p: Page) => Promise<unknown>; row: string }
+type Way = { url: RegExp; json: (r: Route) => unknown; /** What stands above it, still. */ above?: (p: Page) => Promise<unknown>; hash: () => string; open: (p: Page) => Promise<unknown>; close: (p: Page) => Promise<unknown>; row: string }
 const onPhone = (p: Page) => p.locator('.settings-layer.phone').count()
 const back = (p: Page) => p.getByRole('button', { name: 'Back' }).last().click()
 const page = (p: Page, name: string) => p.locator('.settings-nav-item, .settings-phone-row').filter({ hasText: name }).first().click()
 const header = (p: Page) => p.locator('.chat-header')
+const settingsAt = (name: string): Pick<Way, 'open' | 'close'> => ({
+  open: async (p) => { if (!(await p.locator('.settings-layer').count())) { await p.evaluate(() => { location.hash = '#/settings/backup' }); await p.locator('.settings-layer .settings-content .settings-group').first().waitFor(); if (await onPhone(p)) await back(p) } await page(p, name) },
+  close: async (p) => ((await onPhone(p)) ? back(p) : page(p, 'Backup')),
+})
 const PLACES: Record<string, Way> = {
   'the backup': {
     url: /\/client\/backup(\?|$)/, json: () => ({ choice: 'off', running: false, looking: true, found: [] }), hash: () => `#/c/${f.demo.website.id}`,
     open: (p) => p.evaluate(() => { location.hash = '#/settings/backup' }), close: (p) => p.evaluate(() => history.back()), row: '.settings-layer .settings-item',
   },
   // On a phone the note stood over the groups, in none of them.
-  'his devices': {
-    url: /\/client\/devices(\?|$)/, json: () => null, hash: () => `#/c/${f.demo.website.id}`,
-    open: async (p) => { if (!(await p.locator('.settings-layer').count())) { await p.evaluate(() => { location.hash = '#/settings/backup' }); await p.locator('.settings-layer .settings-content .settings-group').first().waitFor(); if (await onPhone(p)) await back(p) } await page(p, 'Devices') },
-    close: async (p) => ((await onPhone(p)) ? back(p) : page(p, 'Backup')), row: '.settings-layer .settings-device',
+  'his devices': { url: /\/client\/devices(\?|$)/, json: () => null, hash: () => `#/c/${f.demo.website.id}`, ...settingsAt('Devices'), row: '.settings-layer .settings-device' },
+  'his devices in Updates': {
+    url: /\/client\/devices(\?|$)/, json: () => ({ devices: ['Attic', 'Kitchen iPad'].map((name) => ({ id: name, name, kind: 'app', current: false, online: false, push: true, created_at: 0, last_seen_at: Date.now() })) }), hash: () => `#/c/${f.demo.website.id}`,
+    above: (p) => p.route('**/client/hub/update', (r) => r.fulfill({ json: { supported: true, mode: 'notify', checked: null, checked_at: Date.now(), current: null, available: [], blocked: null, run: null } })),
+    ...settingsAt('Updates'), row: '.updates-page .device-sign',
   },
   'linked sessions': {
     url: /\/client\/channels\/\d+\/links/, json: () => ({ links: [{ id: f.demo.thread.id, name: 'Harbour lights', count: 3, last: new Date().toISOString() }] }), hash: () => `#/c/${f.demo.website.id}`,
@@ -48,12 +53,13 @@ const PLACES: Record<string, Way> = {
   },
 }
 
-for (const [name, at] of Object.entries(PLACES)) for (const size of /^(the backup|his devices)$/.test(name) ? ['desktop', 'phone'] as const : ['desktop'] as const) test.skipIf(!behaviour)(`${name}, ${size}: a note above what is known comes, stays and goes with no leap`, async () => {
+for (const [name, at] of Object.entries(PLACES)) for (const size of /^(the backup|his devices.*)$/.test(name) ? ['desktop', 'phone'] as const : ['desktop'] as const) test.skipIf(!behaviour)(`${name}, ${size}: a note above what is known comes, stays and goes with no leap`, async () => {
   if (name.startsWith('mentions')) await f.demo.website.send(`<@${f.hub.options.config.ownerUserId}> Look at the harbour lights, please: ${name}?`)
   const p = await f.page(size)
   try {
     let down = false
     await p.route(at.url, (r) => (down ? r.fulfill({ status: 500, json: { error: 'x' } }) : at.json(r) ? r.fulfill({ json: at.json(r) }) : r.continue()))
+    await at.above?.(p)
     await f.go(p, at.hash())
     await at.open(p)
     const row = p.locator(at.row).first(), note = p.locator('.not-loaded.line')

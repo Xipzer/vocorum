@@ -5,7 +5,7 @@ import { api, type DeviceInfo, type HubUpdate } from './api.ts'
 import { ErrorPill } from './ErrorPill.tsx'
 import { Folds } from './Fold.tsx'
 import { NotLoaded } from './NotLoaded.tsx'
-import { DeviceSign } from './device-sign.tsx'
+import { deviceIcon, DeviceSign } from './device-sign.tsx'
 import { couldNotRead } from './failure.ts'
 import { Icon } from './icons.tsx'
 import { knownDevices, useKnown } from './known.ts'
@@ -14,11 +14,11 @@ import { Outlines } from './Outlines.tsx'
 import { motionAt } from './motion.ts'
 import { changesOf, topLines, type ChangeDay } from './changelog.ts'
 import { deviceStatus, deviceUiRows, lastOpen, type DeviceState } from './device-ui.ts'
-import { Group, Item, message, Page, Switch } from './SettingsKit.tsx'
+import { Behind, Group, Item, message, Page, Switch, Thing, ThingSign, usePageOpen, useRoomy } from './SettingsKit.tsx'
 import { sessionActions } from './Sheet.tsx'
 import { STATE_SIGNS, StateSign, type Standing } from './state-sign.tsx'
 import { machineName, store, useStore } from './store.ts'
-import { clock, dateTime, relative } from './text.ts'
+import { ageIn, clock, dateTime, relative } from './text.ts'
 import { appInfo, invoke, native } from './native.ts'
 import { cameBack, drawn } from './update-press.ts'
 import { changeHub, checkUpdates, desktopUpdates, hubAsks, offered, pending, pressUpdate, showsUpdate, under, updateFailed, useUpdates, type Under, type Updates } from './updates.ts'
@@ -184,6 +184,7 @@ function UpdateStatus() {
 }
 
 function Automatic({ hub, disabled }: { hub: HubUpdate | null; disabled: boolean }) {
+  const roomy = useRoomy(), [open, setOpen] = usePageOpen('automatic updates')
   const [automatic, setAutomatic] = useState<boolean | null>(null)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -197,24 +198,31 @@ function Automatic({ hub, disabled }: { hub: HubUpdate | null; disabled: boolean
   const managed = hub && hub.checked?.supported !== false
   if (!managed && !desktopUpdates) return null
   const hubAuto = hub?.mode === 'auto'
-  const modes = [managed && `Hub: ${hubAuto ? hub.whileBusy ? 'on' : 'when idle' : 'off'}`, desktopUpdates && `This app: ${automatic === null ? error ? 'unknown' : 'checking…' : automatic ? 'when idle' : 'off'}`].filter(Boolean)
-  const together = managed && desktopUpdates && hubAuto === automatic && (!hubAuto || !hub.whileBusy)
-  return <details className="update-auto">
-    <summary><Icon name="repeat" /><span>Automatic updates</span><small>{together ? hubAuto ? 'When idle' : 'Off' : modes.join(' · ')}</small><Icon name="chevron" size={16} /></summary>
-    <div className="update-fold">
+  const hubIs = hubAuto ? hub.whileBusy ? 'On' : 'When idle' : 'Off'
+  const appIs = automatic === null ? error ? 'Unknown' : 'Checking…' : automatic ? 'When idle' : 'Off'
+  // Each by its name only where they differ.
+  const says = !desktopUpdates ? hubIs : !managed || hubIs === appIs ? appIs : `Hub: ${hubIs.toLowerCase()} · This app: ${appIs.toLowerCase()}`
+  const switches = <>
     {managed && <>
-      <Item label="Update the hub automatically" note={hub.mode === 'off' ? 'Update checks are disabled on this hub.' : 'Off: notify me and let me choose when to install.'}>
+      <Item label="Update the hub automatically" note={hub.mode === 'off' ? 'Update checks are disabled on this hub.' : 'Off: you choose when to install.'}>
         <Switch label="Update the hub automatically" checked={hubAuto} saving={saving} disabled={disabled || hub.mode === 'off'} onChange={on => void save(() => changeHub(() => api.hubUpdateMode(on ? 'auto' : 'notify')))} />
       </Item>
-      {hubAuto && <Item label="Wait until no agent is working" note="Off: agents keep working while Vocorum reconnects.">
+      {hubAuto && <Item label="Wait until no agent is working" note="Off: it updates while they work.">
         <Switch label="Wait until no agent is working before updating" checked={!hub.whileBusy} saving={saving} disabled={disabled} onChange={wait => void save(() => changeHub(() => api.hubUpdateWhileBusy(!wait)))} />
       </Item>}
     </>}
-    {desktopUpdates && <Item label="Update this app automatically" note="When closed or idle for five minutes, never during a call, recording or upload.">
+    {desktopUpdates && <Item label="Update this app automatically" note="When closed or idle for five minutes.">
       {automatic === null && error ? <button className="link-button" onClick={() => void desktop()}>Retry</button> : <Switch label="Update this app automatically" checked={automatic === true} saving={saving} disabled={disabled || automatic === null} onChange={on => void desktop(on)} />}
     </Item>}
-    {error && <ErrorPill>{error}</ErrorPill>}
-    </div>
+  </>
+  const refused = error && <ErrorPill>{error}</ErrorPill>
+  if (!roomy) return <Group>
+    <Item lead={<Icon name="repeat" size={26} />} label="Automatic updates" value={says} opens={() => setOpen(true)} />
+    {open ? <Behind title="Automatic updates" onBack={() => setOpen(false)}><Group>{switches}</Group>{refused}</Behind> : refused}
+  </Group>
+  return <details className="update-auto">
+    <summary><Icon name="repeat" /><span>Automatic updates</span><small>{says}</small><Icon name="chevron" size={16} /></summary>
+    <div className="update-fold">{switches}{refused}</div>
   </details>
 }
 
@@ -230,30 +238,51 @@ function publishedBundle(reach: HubUpdate['reach']) {
 }
 type LocalApp = Awaited<ReturnType<typeof appInfo>>
 
-function DeviceDetails({ device, local, ready }: { device: DeviceInfo; local: LocalApp | null; ready: number | null }) {
+/** What a device has told of its app, none where it never did. */
+function deviceFacts(device: DeviceInfo, local: LocalApp | null, ready: number | null): Array<[says: string, value: string]> {
   const app = local ?? device.app
-  if (!app) return <div className="update-detail">No app report yet.</div>
-  return <dl className="update-detail">
-    <dt>App build</dt><dd>Vocorum {app.version}{app.build && ` (${app.build})`}</dd>
-    {deviceUiRows(device, local?.ui, ready).map(row => <Fragment key={row.label}><dt>{row.label}</dt><dd>{'at' in row ? relative(row.at) : row.value}</dd></Fragment>)}
-    {!local?.ui && device.app && <><dt>Reported</dt><dd>{relative(device.app.at)}</dd></>}
-  </dl>
+  return app ? [
+    ['App build', `Vocorum ${app.version}${app.build ? ` (${app.build})` : ''}`],
+    ...deviceUiRows(device, local?.ui, ready).map((row): [string, string] => [row.label, 'at' in row ? relative(row.at) : row.value]),
+    ...(!local?.ui && device.app ? [['Reported', relative(device.app.at)] satisfies [string, string]] : []),
+  ] : []
+}
+/** A device in one line, and on the page behind it what it told of its app. */
+function DeviceLine({ d, away, facts, state }: { d: DeviceInfo; away: ReturnType<typeof lastOpen>; facts: ReturnType<typeof deviceFacts>; state: ReactNode }) {
+  const [open, setOpen] = usePageOpen(`device ${d.id}`)
+  return <>
+    <Item lead={<span className="settings-device"><DeviceSign name={d.name} platform={d.app?.platform} size={24} /></span>} label={d.name} when={away ? ageIn(Date.now() - new Date(away).getTime()) : undefined} value={state} opens={() => setOpen(true)} />
+    {open && <Behind title="Device" onBack={() => setOpen(false)}>
+      <Thing picture={<ThingSign name={deviceIcon(d.name, d.app?.platform)} />} name={d.name}>{state}</Thing>
+      <Group>
+        {away && <Item label="Last open" value={relative(away)} />}
+        {(facts.length ? facts : [['App build', 'Not reported'] as const]).map(([says, value]) => <Item key={says} label={says} value={value} />)}
+      </Group>
+    </Behind>}
+  </>
 }
 const standing: Partial<Record<DeviceState, Standing>> = { Current: 'current', 'Updates when it opens': 'later', 'App update ready': 'ready' }
 function Devices({ status }: { status: Updates }) {
   const [devices, setDevices] = useState<DeviceInfo[] | null>(() => knownDevices.get('') ?? cameBack?.devices ?? null)
   useKnown(knownDevices, '', devices)
   const [error, setError] = useState<string | null>(null)
-  const [retry, setRetry] = useState(0)
   const { hub, app, press, updated } = status
   // This device while he updates it: the word it had, and it is current once that is done.
   const word = useRef<DeviceState>('Current')
   const [local, setLocal] = useState<LocalApp | null>(null)
   const [ready, setReady] = useState<number | null>(null)
   const latest = publishedBundle(hub?.reach)
+  const asked = useRef(0)
+  const read = () => {
+    const mine = ++asked.current, viewer = store.viewerGuard()
+    return api.devices().then(r => {
+      if (mine !== asked.current || !viewer()) return
+      setDevices(r.devices)
+      setError(null)
+    }, e => { if (mine === asked.current) setError(couldNotRead("Couldn't load your devices.", e)) })
+  }
   useEffect(() => {
     let live = true
-    const viewer = store.viewerGuard()
     // An older report alone does not say the app can run, or has downloaded, a new bundle.
     if (native) void appInfo().then(async info => {
       if (!live) return
@@ -263,34 +292,46 @@ function Devices({ status }: { status: Updates }) {
         if (live) setReady(pending)
       }
     }, () => { if (live) { setLocal(null); setReady(null) } })
-    void api.devices().then(r => {
-      if (!live || !viewer()) return
-      setDevices(r.devices)
-      setError(null)
-    }, e => { if (live) setError(couldNotRead("Couldn't load your devices.", e)) })
-    return () => { live = false }
-  }, [hub?.checked, latest?.seq, retry])
-  const apps = devices?.filter(d => d.kind === 'app').sort((a, b) => Number(b.current) - Number(a.current))
-  if (!error && !apps) return <Group title="Devices"><Outlines of="updated" label="Loading your devices" /></Group>
-  if (!error && !apps?.length) return null
+    void read()
+    return () => { live = false; asked.current++ }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hub?.checked, latest?.seq])
+  const roomy = useRoomy()
+  const apps = devices?.filter(d => d.kind === 'app').sort((a, b) => Number(b.current) - Number(a.current)).map(d => {
+    const here = d.current ? local : null
+    const is = deviceStatus(d, latest, here, ready, Boolean(app) && !pending(hub).length && !under(status))
+    const label = !d.current ? is : press ? word.current : (word.current = updated && is === 'Updates when it opens' ? 'Current' : is)
+    const sign = standing[label]
+    return { d, away: lastOpen(d), facts: deviceFacts(d, here, d.current ? ready : null), state: <span className="update-state" data-tone={sign ? STATE_SIGNS[sign][1] : 'muted'}>{sign && <StateSign state={sign} size={16} />}<span>{label}</span></span> }
+  })
+  const outline = <Outlines of={roomy ? 'updated' : 'updated line'} label="Loading your devices" />
+  const unread = error && <NotLoaded line reads={read} meanwhile={apps ? null : outline}>{error}</NotLoaded>
+  if (!error && apps && !apps.length) return null
+  if (!roomy) {
+    const groups = (['Current Device', 'Other Devices'] as const).map(title => ({ title, list: apps?.filter(({ d }) => d.current === (title === 'Current Device')) ?? [] }))
+    const first = groups.find(({ list }) => list.length)?.title ?? (native ? 'Current Device' : 'Other Devices')
+    return <>
+      {groups.map(({ title, list }) => (title === first || !!list.length) && <Group key={title} title={title}>
+        {/* The note comes and goes in the first, which moves what is below it along. */}
+        {title === first && (unread || (!apps && outline))}
+        {list.map(one => <DeviceLine key={one.d.id} {...one} />)}
+      </Group>)}
+    </>
+  }
   return <Group title="Devices">
-    {error && <NotLoaded line reads={() => setRetry(n => n + 1)} meanwhile={apps ? null : <Outlines of="updated" label="Loading your devices" />}>{error}</NotLoaded>}
+    {unread || (!apps && outline)}
     {!!apps?.length && <div className="update-devices">
-      {apps.map(d => {
-        const here = d.current ? local : null
-        const is = deviceStatus(d, latest, here, ready, Boolean(app) && !pending(hub).length && !under(status))
-        const label = !d.current ? is : press ? word.current : (word.current = updated && is === 'Updates when it opens' ? 'Current' : is)
-        const state = standing[label], open = lastOpen(d)
-        return <details key={d.id}>
-          <summary>
-            <DeviceSign name={d.name} platform={d.app?.platform} />
-            <span className="update-name"><bdi>{d.name}</bdi>{d.current && <small>This device</small>}{open && <small className="update-last">Last open {relative(open)}</small>}</span>
-            <span className="update-state" data-tone={state ? STATE_SIGNS[state][1] : 'muted'}>{state && <StateSign state={state} size={16} />}{label}</span>
-            <Icon name="chevron" size={16} />
-          </summary>
-          <div className="update-fold"><DeviceDetails device={d} local={here} ready={d.current ? ready : null} /></div>
-        </details>
-      })}
+      {apps.map(({ d, away, facts, state }) => <details key={d.id}>
+        <summary>
+          <DeviceSign name={d.name} platform={d.app?.platform} />
+          <span className="update-name"><bdi>{d.name}</bdi>{d.current && <small>This device</small>}{away && <small className="update-last">Last open {relative(away)}</small>}</span>
+          {state}
+          <Icon name="chevron" size={16} />
+        </summary>
+        <div className="update-fold">{facts.length
+          ? <dl className="update-detail">{facts.map(([says, value]) => <Fragment key={says}><dt>{says}</dt><dd>{value}</dd></Fragment>)}</dl>
+          : <div className="update-detail">No app report yet.</div>}</div>
+      </details>)}
     </div>}
   </Group>
 }

@@ -95,15 +95,16 @@ const Ask = ({ i }: { i: number }) => (
 const Setting = ({ i }: { i: number }) => <div className="settings-item"><div className="settings-item-text"><div className="settings-label">{name(i)}</div><div className="settings-item-note">{said(i)}</div></div></div>
 /** Beside its two buttons the note takes two or three lines on a narrow page. These words, drawn smaller, break where it does. */
 const Device = ({ i }: { i: number }) => <div className="settings-list-row"><Sign size={24} /><div className="settings-item-text"><div className="settings-label">{one(['Workstation', 'Phone'], i)}</div><div className="settings-item-note"><i className="to-come said" data-of="The lamps along the pier are lit again, and the first ferry leaves at nine" /></div></div><div className="settings-actions"><Room of="Rename" /><Room of="Log Out" /></div></div>
-/** A row that opens its page: its picture in a column 26 wide, its name, a line under it, the arrow. */
-const Opens = ({ picture, name, note }: { picture?: number; name: ReactNode; note?: ReactNode }) => (
+/** A row that opens its page: its picture in a column 26 wide, its name, a line under it, what it is set to, the arrow. */
+const Opens = ({ picture, name, note, value }: { picture?: number; name: ReactNode; note?: ReactNode; value?: ReactNode }) => (
   <div className={`settings-item${picture ? ' with-lead' : ''} line opens`}>
     {picture && <i className="shape-to-come" style={{ width: picture, height: picture, marginInline: (26 - picture) / 2 }} />}
     <div className="settings-item-text"><div className="settings-label"><span className="settings-name">{name}</span></div>{note && <div className="settings-item-note">{note}</div>}</div>
-    <Sign size={18} />
+    {value && <span className="settings-value">{value}</span>}<Sign size={18} />
   </div>
 )
 const DeviceLine = ({ i }: { i: number }) => <Opens picture={24} name={one(['Workstation', 'Phone'], i)} />
+const UpdatedLine = ({ i }: { i: number }) => <Opens picture={24} name={one(['Workstation', 'Phone'], i)} value={<Unread of="Current" />} />
 const CheckLine = ({ i }: { i: number }) => <Opens picture={20} name={name(i)} note={cut(i + 1)} />
 const token = <code><Unread of="HARBOUR_TOKEN" /></code>
 /** Under it the faces of the machines it is on. */
@@ -171,6 +172,7 @@ const LISTS = {
     <section className="settings-group">{rows}</section>
   </> },
   updated: { row: Updated, rows: 2, box: (rows) => <div className="update-devices">{rows}</div> },
+  'updated line': { row: UpdatedLine, rows: 1 },
   way: { row: Way, rows: 3, box: (rows) => <div className="settings-radios">{rows}</div> },
   thread: { row: Thread, rows: 5, box: (rows) => <><div className="field"><span className="field-label"><Unread of="Show" /></span><div className="select"><div className="select-trigger"><Unread of="All open threads" /></div></div></div><div className="settings-radios many-threads">{rows}</div></> },
   model: { row: Model, rows: 4 },
