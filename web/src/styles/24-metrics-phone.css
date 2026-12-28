@@ -138,7 +138,7 @@ html:not([data-desktop]) {
   background: var(--ok);
 }
 .system-light.amber > i {
-  background: var(--warn);
+  background: var(--warn-icon);
 }
 .system-light.red > i {
   background: var(--danger);

@@ -10,6 +10,7 @@ import path from 'node:path'
 import ts from 'typescript-ast'
 import { preprocessCSS, resolveConfig, type CSSOptions } from 'vite'
 import { expect, test } from 'vitest'
+import { ambers } from './ambers-kit.ts'
 import { writtenIn, writtenStops } from './stop-source-kit.ts'
 
 const dir = path.resolve(import.meta.dirname, '../web/src')
@@ -606,4 +607,19 @@ test('no sign in the list of Settings has a colour of its own', () => {
   const rules = [...fs.readFileSync(path.join(dir, 'settings.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^{}]*)\}/g)]
   const own = rules.filter(([, of, says]) => /\.settings-(nav-item|phone-row)\b/.test(of!) && /data-icon|nth-|aria-current/.test(of!) && /svg/.test(of!) && /(^|[\s;])(color|fill|stroke|opacity):/.test(says!))
   expect(own.map(([, of]) => of!.trim())).toEqual([])
+})
+
+// The pale amber is lost on a light card, and that of words is brown there: what is thin and warns, a dot, a line or a bar, is
+// drawn in --warn-icon.
+test('no words are in the pale amber, and nothing thin is drawn in it or in that of words', () => {
+  const { words, drawn } = ambers(dir)
+  expect(words).toEqual([])
+  expect(drawn).toEqual([
+    'empty.css: .lit-icon > i:nth-of-type(2)', // a sparkle, no warning
+    'logs.css: .log-row[data-hit] mark', // the word that was searched, dark on it
+    'profile.css: .chip-dot.idle', // away, in Discord's yellow
+    'styles/21-members-presence.css: .presence.idle, .status-icon.idle, .system-light.green.idle > i',
+    "styles/32-emoji-picker.css: :where(html:not([data-motion='reduce'])) .emoji-cell[data-ring]::after", // Discord's ring round a new favourite
+    'styles/50-narrow-header-admin.css: .rail-item.admin.active .rail-guild:not(.has-icon)', // the Admin server's sign
+  ])
 })

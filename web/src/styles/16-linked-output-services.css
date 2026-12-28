@@ -157,7 +157,7 @@
   background: var(--ok);
 }
 .status-row.warn > i {
-  background: var(--warn);
+  background: var(--warn-icon);
 }
 .status-row.bad > i {
   background: var(--danger);

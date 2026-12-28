@@ -5,7 +5,7 @@
 .db-panel { margin: 8px 0; }
 .db-machines { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
 .db-machine { --state: var(--ok); display: flex; flex-direction: column; gap: 14px; min-width: 0; padding: 12px; background: var(--dashboard-card); border: 1px solid var(--line-raised); border-radius: var(--r-group); }
-.db-machine.warn { --state: var(--warn-text); }
+.db-machine.warn { --state: var(--warn-icon); }
 .db-machine.bad { --state: var(--danger-text); }
 .db-machine.idle { --state: var(--text-faint); }
 .db-machine.unknown .db-machine-icon::after { display: none; }

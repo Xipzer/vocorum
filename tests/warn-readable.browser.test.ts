@@ -1,8 +1,6 @@
 // Amber words and thin bars are read on a light card too: the pale --warn is for fills and edges, --warn-icon for what is
-// drawn thin, --warn-text for what is read.
+// drawn thin, --warn-text for what is read (tests/stylesheets.test.ts).
 
-import fs from 'node:fs'
-import path from 'node:path'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Locator, Page } from 'playwright-core'
 import { behaviour, ready, startFold, still, stills, type Fold, type Size } from './fold-kit.ts'
@@ -55,13 +53,6 @@ for (const theme of ['light', 'dark'])
     expect(await contrast(near.locator('.db-account-track i'), 'backgroundColor')).toBeGreaterThanOrEqual(3)
     await p.context().close()
   }, 60_000)
-
-test('no stylesheet writes words in the pale amber', () => {
-  const root = path.resolve(import.meta.dirname, '../web/src')
-  const found = fs.readdirSync(root, { recursive: true, encoding: 'utf8' }).filter((name) => name.endsWith('.css'))
-    .flatMap((name) => fs.readFileSync(path.join(root, name), 'utf8').split('\n').flatMap((line, i) => (/(^|[\s;{])color:\s*var\(--warn\)/.test(line) ? [`${name}:${i + 1}`] : [])))
-  expect(found).toEqual([])
-})
 
 for (const theme of ['light', 'vocorum', 'dark']) for (const size of ['desktop', 'phone'] as const)
   test.skipIf(!stills)(`stills: an account near its limit, ${size}, ${theme}`, async () => {

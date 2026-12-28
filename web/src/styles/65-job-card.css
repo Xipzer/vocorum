@@ -70,7 +70,7 @@
   color: var(--warn-text);
 }
 :is(.job-card, .job-line).stalled .job-track > i {
-  background: var(--warn-text);
+  background: var(--warn-icon);
 }
 .job-row, .job-cancel { display: flex; align-items: center; min-width: 0; }
 .job-cancel { justify-content: flex-end; gap: var(--r-inline); }
