@@ -46,6 +46,8 @@ async function fixture(phone = false, thread = false, dm = false, first?: (p: Pa
       leaked ||= content.includes(marker) || content.includes('sample_reader')
       return r.fulfill({ json: {} })
     }
+    // That something is being written, never what: an agent gets ready on it.
+    if (/\/channels\/\d+\/soon$/.test(path) && req.postData() === null) return r.fulfill({ json: {} })
     writes.push(`${req.method()} ${path}`)
     if (/\/invites$/.test(path)) {
       const body = req.postDataJSON()
