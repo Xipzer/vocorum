@@ -238,7 +238,8 @@ export class VoiceRooms {
    *  while it waits: it waits for ALONE_MS after the last word, and not without end (WAITED_MS). */
   holding(now = performance.now()): number {
     const within = (ms: number) => {
-      const rooms = new Set([...this.connections].filter((c) => now - c.company < ms).map((c) => c.channelId))
+      // A guest is there by his own hub: alone in a room he keeps nothing waiting.
+      const rooms = new Set([...this.connections].filter((c) => c.deviceId && now - c.company < ms).map((c) => c.channelId))
       return [...this.connections].filter((c) => rooms.has(c.channelId)).length
     }
     const held = within(ALONE_MS)

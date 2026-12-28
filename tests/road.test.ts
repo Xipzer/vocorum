@@ -1,6 +1,8 @@
 // The way between hubs: one small program each, locked in, speaks with every friend over a relay that sees sealed text.
 import { execFileSync } from 'node:child_process'
 import crypto from 'node:crypto'
+import fs from 'node:fs'
+import path from 'node:path'
 import { afterAll, afterEach, expect, test } from 'vitest'
 import { Road, type Answer, type RoadOptions } from '../src/road.ts'
 import { waitFor } from './helpers.ts'
@@ -126,4 +128,47 @@ test('a question longer than any ends the line, and one that is no question only
   await expect(robin.ask(sam.id!, { op: 'take', words: 'x'.repeat(70_000) })).rejects.toThrow('away')
   await waitFor(() => robin.open.size === 0)
   expect(await robin.ask(sam.id!, { op: 'take' }, FIRST)).toEqual({ ok: true })
+})
+
+/** A program that does as it likes with the streams of speech it opens: `does` changes such a stream `s`, whose real one is `real`; `n` counts them. */
+function other(does: string) {
+  const own = roadFolders()
+  fs.renameSync(path.join(own.dir, 'road.mjs'), path.join(own.dir, 'road-real.mjs'))
+  fs.writeFileSync(path.join(own.dir, 'road.mjs'), `import { open as opened } from './road-real.mjs'
+let n = 0
+const wait = (ms) => new Promise((r) => setTimeout(r, ms))
+function own(real) {
+  let first = true
+  const s = { some: () => real.some(), all: (most) => real.all(most), end: () => real.end(), cut: () => real.cut(), write(b) { if (first && b.length === 1 && b[0] === 0) { n++; ${does} } first = false; return real.write(b) } }
+  return s
+}
+export async function open(o) {
+  const r = await opened(o)
+  return { id: r.id, online: () => r.online(), next: () => r.next(), async dial(to) { const l = await r.dial(to), open = l.open.bind(l); l.open = async () => own(await open()); return l } }
+}`)
+  return own
+}
+const speech = async (from: Hub, to: Hub, many: number, ms: number) => { for (let i = 0; i < many; i++) { from.sound(to.id!, Buffer.alloc(80, 1 + (i % 200))); if (ms || i % 40 === 39) await new Promise((r) => setTimeout(r, ms || 60)) } }
+
+test('one who says he heard everything and takes nothing: what waits for him ends', { timeout: 60_000 }, async () => {
+  const own = other("s.some = async () => { await wait(5); return Uint8Array.of(255) }; const free = wait(3000); s.write = async (b) => { await free; return real.write(b) }"), heard: Buffer[] = []
+  const robin = await hub({ sound: (_, b) => heard.push(b) }), sam = await hub({ dir: own.dir, keep: own.keep })
+  await sam.ask(robin.id!, null, FIRST)
+  sam.calling(robin.id!, true); robin.calling(sam.id!, true)
+  await speech(sam, robin, 400, 0)
+  await waitFor(() => heard.length > 0, { timeout: 10_000 }); await new Promise((r) => setTimeout(r, 1_000))
+  // What stood in the first write, and as much again behind it.
+  expect(heard.length).toBeLessThanOrEqual(72)
+  await sam.stop(); own.clean()
+})
+
+test('a piece of speech longer than any ends its stream at once, and not once it is all there', { timeout: 60_000 }, async () => {
+  const own = other("if (n === 1) s.write = async (b) => { s.write = async () => {}; await real.write(Uint8Array.of(0xea, 0x60, 1)) }"), heard: Buffer[] = []
+  const sam = await hub({ sound: (_, b) => heard.push(b) }), robin = await hub({ dir: own.dir, keep: own.keep })
+  await robin.ask(sam.id!, null, FIRST)
+  sam.calling(robin.id!, true); robin.calling(sam.id!, true)
+  await speech(robin, sam, 100, 20)
+  // The next stream, that says what it should, is heard.
+  await waitFor(() => heard.length > 10, { timeout: 5_000 })
+  await robin.stop(); own.clean()
 })

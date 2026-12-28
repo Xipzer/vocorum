@@ -309,7 +309,8 @@ test('No, Stop, and what a hub that does as it likes gets', { timeout: 60_000 },
   const long = jobs(robin).command(robin.friend(), j.id, 'sleep 50')
   await waitFor(async () => (await last()).commands === 2)
   await hand(`jobs/${j.id}/stop`)
-  expect(await long).toMatchObject({ ended: 'stopped' })
+  // Told by its end, or where it was just asking again, by the job's.
+  expect(JSON.stringify(await long.catch((e: Error) => e.message))).toContain('stopped')
   expect(await jobs(robin).look(robin.friend(), j.id)).toMatchObject({ state: 'ended', why: 'Sam stopped it' })
   await hand(`jobs/${j.id}/leave`)
   expect((await last()).taken).not.toBeNull()

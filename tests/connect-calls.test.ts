@@ -164,6 +164,8 @@ test('what a hub may not: ring without end, speak while it is not in the room, o
     const k = Date.now() + 1_000_000
     // Its sound goes nowhere: Sam is not in the room over there.
     const b = await join(robin); await waitFor(() => people(sam).join() === 'friend')
+    // Alone in the room here he keeps no update waiting; the person over there does.
+    expect([sam, robin].map((s) => s.hub.voice.holding())).toEqual([0, 1])
     sam.hub.friends.sound(f, packet(5))
     b.ws.close(); await waitFor(() => !now(robin))
     // Nor does speech on a line that is just over end the program, and with it the lines of all other friends.
@@ -181,7 +183,15 @@ test('what a hub may not: ring without end, speak while it is not in the room, o
     expect(b.heard).toHaveLength(0)
     // Nobody who stands in no room with him has a right in it.
     expect(await robin.hub.access.can(robin.friend().id, robin.friend().channel, P.CONNECT)).toBe(true)
+    // It ends while both sit in the call: no call counts any more, or files to all others would stay slow.
+    robin.hub.friends.calls['kept'].get(robin.friend().id)!.heard = 0
+    const c = await join(robin), d = await join(sam); await waitFor(() => people(sam).length === 2 && people(robin).length === 2)
+    const ways = [sam, robin].map((s) => s.hub.friends['way']!), counts = () => ways.map((w) => w['calls'].size)
+    expect(counts()).toEqual([1, 1])
     await robin.device.json(`/client/friends/${robin.friend().id}`, { method: 'DELETE' })
+    await waitFor(() => sam.friend().state === 'left')
+    expect(counts()).toEqual([0, 0])
+    c.ws.close(); d.ws.close()
     await expect(join(robin)).rejects.toThrow('403')
     await waitFor(() => sam.friend().state === 'left')
     await expect(join(sam)).rejects.toThrow('403')

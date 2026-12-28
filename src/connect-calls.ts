@@ -172,6 +172,8 @@ export class FriendCalls {
     this.out(f, k)
     if (k.next) clearTimeout(k.next)
     this.kept.delete(f.id)
+    // The person here may still sit in the room. Nobody asks for this friend again, and a call that counts keeps every file slow.
+    this.friends.calling(f, false)
   }
   stop() { for (const f of this.friends.all()) this.clear(f) }
 

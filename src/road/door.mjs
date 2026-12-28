@@ -159,9 +159,10 @@ async function listen(l, s, b) {
   const to = Buffer.from(l.line.peer, 'hex')
   try {
     for (let n = 0; ;) {
-      while (b.length >= 2 && b.length >= 2 + b.readUInt16BE(0)) {
+      while (b.length >= 2) {
         const end = 2 + b.readUInt16BE(0)
         if (end === 2 || end > 2 + SOUND) return
+        if (b.length < end) break
         frame(2, Buffer.concat([to, b.subarray(2, end)]))
         b = b.subarray(end)
         if (++n % TOLD === 0) await s.write(Uint8Array.of(TOLD))
@@ -177,7 +178,8 @@ function mouth(l) {
   const m = {
     end() { s?.cut(); if (l.mouth === m) l.mouth = null },
     say(opus) {
-      if (out >= BEHIND) return
+      // Told that all was heard, by one who takes nothing: what waits here ends as well.
+      if (out >= BEHIND || waits.length >= BEHIND) return
       out++
       waits.push(opus)
       if (!going) { going = true; void flush().catch(() => m.end()).finally(() => (going = false)) }
