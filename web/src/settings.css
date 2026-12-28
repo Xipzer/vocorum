@@ -159,13 +159,6 @@
 .settings-nav-item > svg {
   flex: none;
 }
-/* Only the leading glyph carries the cue, including on touch. */
-:is(.settings-nav-item, .settings-phone-row):is([data-icon='eye'], [data-icon='key'], [data-icon='shield']) > svg:first-child {
-  color: color-mix(in srgb, var(--ok) 80%, var(--text-muted));
-}
-:is(.settings-nav-item, .settings-phone-row)[data-icon='bell'] > svg:first-child {
-  color: color-mix(in srgb, var(--warn) 75%, var(--text-muted));
-}
 .settings-nav-item > span {
   min-width: 0;
   overflow: clip visible;
