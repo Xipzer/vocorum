@@ -5,7 +5,8 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { GROUPS, groupOf, searchTopics, stepsOf, topicOf, type Device, type Found, type Group } from '../../../src/help/topics.ts'
 import { ChannelsButton } from '../ChannelsButton.tsx'
 import { Icon, type IconName } from '../icons.tsx'
-import { goTo } from '../layers.ts'
+import { goTo, leadsAway } from '../layers.ts'
+import { SheetDismiss } from '../SheetDismiss.tsx'
 import { PHONE, useDesktop, useMediaQuery } from '../viewport.ts'
 import { filmOf, FilmPlayer, type Kind } from './Film.tsx'
 import { startWalk, type Missing } from './Walk.tsx'
@@ -66,7 +67,7 @@ function Home({ device, phone }: { device: Device; phone: boolean }) {
       ) : <>
         <div className="help-cards">{FIRST.filter((id) => topics.some((t) => t.id === id)).map((id) => <Card key={id} id={id} kind={device === 'computer' ? device : phone ? 'phone' : 'tablet'} />)}</div>
         {phone
-          ? <div className="help-groups list">{groups.map((g) => <button key={g.id} className="help-into" onClick={() => to(g.id)}><Sign g={g} /><span>{g.title}</span><Icon name="chevron" size={18} /></button>)}</div>
+          ? <div className="help-groups settings-phone-group">{groups.map((g) => <button key={g.id} className="settings-phone-row" data-icon={g.icon} onClick={() => to(g.id)}><Icon name={g.icon as IconName} size={26} /><span>{g.title}</span><Icon name="chevron" size={18} /></button>)}</div>
           : <div className="help-groups">{groups.map((g) => <section key={g.id}><h2><Sign g={g} />{g.title}</h2>{g.topics.map((t) => <Row key={t.id} t={t} />)}</section>)}</div>}
       </>}
     </div>
@@ -106,13 +107,18 @@ export function HelpPage({ onMenu }: { onMenu: () => void }) {
   useEffect(() => { body.current!.scrollTop = 0 }, [place])
   return (
     <section className="chat overview help">
-      <header className="chat-header">
-        {phone && (topic || group) ? <button className="icon-button menu" aria-label="Back" onClick={() => to(topic && group ? group.id : '')}><Icon name="backArrow" /></button> : <ChannelsButton onMenu={onMenu} />}
-        <div className="chat-titles"><span className="chat-title">
-          {phone ? (topic ? group!.title : group ? group.title : 'Help') : <><Icon name="help" size={20} className="title-icon" />
-            {group ? <>{crumb('Help', '')}<Icon name="chevron" size={14} />{topic ? topic.title : group.title}</> : 'Help'}</>}
-        </span></div>
-      </header>
+      {phone
+        // A page off Settings, as Notifications is one: the same head, by the same rules.
+        ? <header className="panel-head">
+          <SheetDismiss mode="pushed" className="panel-back menu" label={topic || group ? 'Back' : 'Channels'} onClick={() => { if (topic || group) return to(topic && group ? group.id : ''); leadsAway(); onMenu() }} />
+          <div className="panel-title" role="heading" aria-level={2} dir="auto">{group ? group.title : 'Help'}</div>
+        </header>
+        : <header className="chat-header">
+          <ChannelsButton onMenu={onMenu} />
+          <div className="chat-titles"><span className="chat-title"><Icon name="help" size={20} className="title-icon" />
+            {group ? <>{crumb('Help', '')}<Icon name="chevron" size={14} />{topic ? topic.title : group.title}</> : 'Help'}
+          </span></div>
+        </header>}
       <div ref={body} className="messages">
         {topic ? <Topic key={topic.id} t={topic} device={device} phone={phone} />
           : group ? <div className="help-home"><div className="help-groups one"><section>{group.topics.filter((t) => offered(t.id)).map((t) => <Row key={t.id} t={t} />)}</section></div></div>

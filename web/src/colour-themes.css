@@ -344,7 +344,7 @@
 :root[data-theme-gradient] .sidebar .rail { background-color: transparent; }
 :root[data-theme-gradient] .sidebar .side-main { background-color: var(--colour-list-step); }
 :root[data-theme-gradient]:not([data-wallpaper='on']) .chat { background-color: var(--colour-chat); }
-:root[data-theme-gradient] .chat > .chat-header { background-color: var(--colour-header); }
+:root[data-theme-gradient] .chat > :is(.chat-header, .panel-head) { background-color: var(--colour-header); }
 /* A phone's chat slides over the list, or over the chat before: it has the window's gradient under its own veil,
    where with the veil alone what it slides over showed through it. */
 @media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {

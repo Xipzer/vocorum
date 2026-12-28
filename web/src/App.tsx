@@ -3152,7 +3152,7 @@ function Main() {
       }
     }
     if (keyboard && document.activeElement === document.body) {
-      const target = drawer ? '.app > .sidebar .channel.active' : '.app > .chat .chat-header .menu'
+      const target = drawer ? '.app > .sidebar .channel.active' : '.app > .chat > :is(.chat-header, .panel-head) .menu'
       document.querySelector<HTMLElement>(target)?.focus({ preventScroll: true })
     }
   })

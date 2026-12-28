@@ -59,7 +59,7 @@ function room(layer: HTMLElement, edge = EDGE) {
   // The keyboard: a shrunken visual viewport in a browser, --kb-height where the app lays it over the page.
   const kb = inset(getComputedStyle(document.documentElement).getPropertyValue('--kb-height'))
   let bottom = Math.min(h - inset(pad.paddingBottom), h - kb, vv ? vv.offsetTop + vv.height : h) - edge
-  for (const el of document.querySelectorAll<HTMLElement>('.chat-header')) {
+  for (const el of document.querySelectorAll<HTMLElement>('.chat > :is(.chat-header, .panel-head)')) {
     const r = el.getBoundingClientRect()
     // Its margin is the room of what is docked under it: a live shell with its End.
     if (visible(r) && r.top < h / 3) top = Math.max(top, r.bottom + inset(getComputedStyle(el).marginBottom) + NEW_BAR + CLEAR)
@@ -230,12 +230,12 @@ export function CallBubble({ spec, onOpen }: { spec: CallBubbleSpec; onOpen: () 
     // The room changes as screens, the keyboard and the message box come and go.
     const sizes = new ResizeObserver(settle)
     sizes.observe(document.documentElement)
-    for (const f of document.querySelectorAll('.footer, .chat-header')) sizes.observe(f)
+    for (const f of document.querySelectorAll('.footer, .chat > :is(.chat-header, .panel-head)')) sizes.observe(f)
     // A screen on its way in or out, a box that rises: once more where they have come to rest.
     const later = () => requestAnimationFrame(() => void moved(document.documentElement).then(settle))
     const marks = new MutationObserver(() => {
       settle()
-      for (const f of document.querySelectorAll('.footer, .chat-header')) sizes.observe(f)
+      for (const f of document.querySelectorAll('.footer, .chat > :is(.chat-header, .panel-head)')) sizes.observe(f)
     })
     marks.observe(document.documentElement, { attributes: true, attributeFilter: ['data-keyboard', 'data-kb', 'data-stack', 'style'] })
     window.visualViewport?.addEventListener('resize', settle)

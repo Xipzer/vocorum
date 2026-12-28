@@ -119,7 +119,7 @@ html[data-desktop] .side-panel.inbox-panel.popout {
 .notifications > :is(.reminder-row, .request-card):first-child { margin-top: var(--page-inset); }
 /* Its title is a screen's, Discord's 20 bold (size-phone-discord.md: "Messages", "Notifications"), as the
    Inbox's on an iPad already is (26-review-pass.css). */
-.inbox-panel .panel-head .panel-title { font: 700 20px/24px var(--font); }
+:is(.inbox-panel, .help) .panel-head .panel-title { font: 700 20px/24px var(--font); }
 .notifications .notif-section { margin: 0; padding: 18px 24px 4px; font: 600 15px/20px var(--font); color: var(--text-muted); }
 .notif-open { display: grid; grid-template-columns: 48px minmax(0, 1fr); column-gap: 17px; row-gap: 8px; padding: 15px 17px 15px 24px; cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .notif-open:focus-visible { outline-offset: -2px; }

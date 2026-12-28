@@ -1419,7 +1419,8 @@ button.settings-channel.category {
   border-end-start-radius: var(--r-group);
   border-end-end-radius: var(--r-group);
 }
-.settings-layer.phone :is(.settings-item + .settings-item:not([data-edge]), .settings-item + .settings-said:empty + .settings-item, .settings-channel:not(.category) + .settings-channel:not(.category), .settings-list > :not(:first-child), .settings-phone-row + .settings-phone-row, .update-devices > details + details > summary)::before {
+.settings-layer.phone :is(.settings-item + .settings-item:not([data-edge]), .settings-item + .settings-said:empty + .settings-item, .settings-channel:not(.category) + .settings-channel:not(.category), .settings-list > :not(:first-child), .settings-phone-row + .settings-phone-row, .update-devices > details + details > summary)::before,
+.help .settings-phone-row + .settings-phone-row::before {
   content: '';
   position: absolute;
   inset: 0 0 auto var(--words, 16px);
@@ -1427,8 +1428,8 @@ button.settings-channel.category {
   background: var(--group-line);
 }
 /* --words: where a row's words start, behind the sign, the dot or the face it begins with. */
+.settings-phone-row[data-icon] { --words: 56px; }
 .settings-layer.phone {
-  & .settings-phone-row[data-icon] { --words: 56px; }
   & :is(.settings-list > :has(> svg:first-child), .settings-group:has(> .settings-item > .state-sign) > .settings-item:not(.with-lead)) { --words: 48px; }
   & .settings-list-row:has(> .settings-device) { --words: 52px; }
   & .settings-item.with-lead { --words: 56px; }

@@ -90,3 +90,29 @@ test.skipIf(!ready)('a browser has no title bar with the question mark in it: He
   await p.locator('.help-home').waitFor()
   await p.context().close()
 })
+
+test.skipIf(!behaviour)('on a phone the row that opened Help goes on as the same row, under the head of every whole page', async () => {
+  const p = await f.page('phone')
+  const measure = (row: string, head: string, on = p) => on.evaluate(`(() => {
+    const box = (e) => { const b = e.getBoundingClientRect(); return [Math.round(b.x), Math.round(b.width), Math.round(b.height)] }
+    const words = (e) => { const r = document.createRange(); r.selectNodeContents(e); const s = getComputedStyle(e); return [Math.round(r.getBoundingClientRect().x), s.fontSize, s.fontWeight] }
+    const one = ${JSON.stringify(row)} && [...document.querySelectorAll(${JSON.stringify(row)})].at(-1), top = ${JSON.stringify(head)} && document.querySelector(${JSON.stringify(head)})
+    return { row: one && [box(one)[2], box(one.querySelector('svg')), words(one.querySelector('span')), getComputedStyle(one, '::before').left], head: top && [box(top), box(top.querySelector('.panel-back svg')), words(top.querySelector('.panel-title'))] }
+  })()`) as Promise<{ row: unknown; head: unknown }>
+  await f.go(p, '#/x/help')
+  await p.locator('.help-groups .settings-phone-row').first().waitFor()
+  const help = await measure('.help .settings-phone-row', '.help .panel-head')
+  await f.go(p, '#/inbox')
+  await p.locator('.inbox-panel .panel-head').waitFor()
+  await p.waitForTimeout(500)
+  expect(help.head).toEqual((await measure('', '.inbox-panel .panel-head')).head)
+  await p.context().close()
+  const q = await f.page('phone')
+  await f.go(q, '#/channels')
+  await q.locator('.user-panel-me').tap()
+  await q.locator('.profile-dock button').first().tap()
+  await q.locator('.settings-layer .settings-phone-row').first().waitFor()
+  await q.waitForTimeout(500)
+  expect(help.row).toEqual((await measure('.settings-layer .settings-phone-group:not(:has(.red)) .settings-phone-row + .settings-phone-row', '', q)).row)
+  await q.context().close()
+})
