@@ -16,7 +16,7 @@ type Move = { el: Element; by: number; opens: number; seen?: number | undefined;
 /** `ends`: what takes off all that was put on for them. */
 type Way = { moves: Move[]; runs: Animation[]; ends: () => void }
 
-// What is inside the rows is read once the chat has been still for this long.
+// What is inside the rows is read as they come, and once the chat has been still for this long.
 const STILL = 200
 // Their pieces have a way of their own (slides.ts), the lines of a thought too (Chat.tsx, LiveText).
 const OWN = '.reactions, .step-text.live'
@@ -52,15 +52,14 @@ export class RowsGo {
       if (y > end) break
       seen.push({ row, y, h: row.offsetHeight })
     }
+    const known = this.note && [...this.note.rows.map(({ row }) => row), ...this.running?.moves.map(({ el }) => el) ?? []]
     this.note = { rows: seen, tall: rows.offsetHeight, scroll: pane.scrollTop, width: pane.clientWidth, height: pane.clientHeight }
-    // A row that has only just come and already changes by itself: what else changes in it meanwhile needs to know it.
+    // One that has only just come can change before the chat has been still: a file, as its words come.
+    if (known) this.reads(seen.filter(({ row }) => !known.includes(row)))
     for (const part of this.growing.keys()) {
-      const row = seen.find((one) => one.row.contains(part))?.row
-      if (!row) continue
-      const inside = this.inside.get(row), more = inside ? row.offsetHeight - inside.h : 0
-      if (!inside) this.look(row)
+      const row = seen.find((one) => one.row.contains(part))?.row, inside = row && this.inside.get(row), more = inside ? row.offsetHeight - inside.h : 0
       // What goes with the part besides its height: its margin, a piece of a pixel.
-      else if (more && Math.abs(more) <= 2) this.shift(inside, part, more)
+      if (inside && more && Math.abs(more) <= 2) this.shift(inside, part, more)
     }
     this.later()
   }
@@ -73,15 +72,23 @@ export class RowsGo {
   private later() {
     window.clearTimeout(this.timer)
     this.timer = window.setTimeout(() => {
-      if (document.hidden || !this.pane.clientWidth || this.pane.closest('[aria-hidden="true"], [data-covered]')) return
+      if (this.away) return
       if (this.running || unfolding(this.pane)) return this.later()
       // Something else has changed since, and is still to be seen to.
       if (this.note && this.note.rows.some(({ row, h }) => row.isConnected && row.offsetHeight !== h)) return
       this.stands()
       window.clearTimeout(this.timer)
-      const from = this.pane.scrollTop, to = from + this.pane.clientHeight
-      for (const { row, y, h } of this.note!.rows) if (y < to && y + h > from) this.look(row)
+      this.reads(this.note!.rows)
     }, STILL)
+  }
+  private get away() {
+    return document.hidden || !this.pane.clientWidth || Boolean(this.pane.closest('[aria-hidden="true"], [data-covered]'))
+  }
+  // Those of them he has before him.
+  private reads(rows: Note['rows']) {
+    if (this.away) return
+    const from = this.pane.scrollTop, to = from + this.pane.clientHeight
+    for (const { row, y, h } of rows) if (y < to && y + h > from) this.look(row)
   }
   // Where everything in the row stands, from its top.
   private look(row: HTMLElement) {
@@ -176,9 +183,7 @@ export class RowsGo {
     for (const { row, y } of kept) ways.set(row, y - row.offsetTop - base)
     const grown = kept.filter(({ row, h }) => Math.abs(row.offsetHeight - h) >= least && (row !== last.row || rose === null || Math.abs(row.offsetHeight - h - rose) < 2 || row.offsetHeight < h))
     const before = this.running
-    if (!grown.length && ![...ways.values()].some((way) => Math.abs(way) >= least)) {
-      return before && !this.growing.size ? this.scrolled() : this.stands()
-    }
+    if (!grown.length && ![...ways.values()].some((way) => Math.abs(way) >= least)) return this.stands()
     // On its way already: from where it is now, all of them by one clock (motion.ts, goesOn).
     const run = before?.runs.find((one) => one.effect), { left, now } = run ? stillToGo(run) : { left: 0, now: null }
     const drawn = new Map(before?.moves.map((m): [Element, Move] =>

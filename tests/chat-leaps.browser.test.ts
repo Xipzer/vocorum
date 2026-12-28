@@ -216,6 +216,32 @@ test.skipIf(!behaviour)('a card unfolded at the end of a chat that nearly fills 
   } finally { seen.length = 0; await p.context().close() }
 }, 60_000)
 
+// What stands in a message was known only once the chat had been still for a moment: words that came sooner sent the file's foot down at once.
+test.skipIf(!behaviour)('the words of a file come while its message is still on its way in: it opens to them in one move', async () => {
+  const thread = await f.demo.kimaki.threads.create({ name: 'Words that come late' }) as ThreadChannel
+  for (let i = 0; i < 20; i++) await thread.send(tide(i))
+  const last = await thread.send(tide(20)), p = await f.page(SIZES.iPad, {}, { touch: true, ios: true })
+  try {
+    let asked = () => {}, go = () => {}
+    await p.route('**/attachments/**', async (r) => { await new Promise<void>((done) => { go = done; asked() }); await r.continue().catch(() => {}) })
+    await f.go(p, `#/c/${thread.id}`)
+    await p.locator(`#m-${last.id}`).waitFor()
+    // By itself, and as a message above it is on its way too.
+    for (const [name, face] of [['one', ''], ['two', ''], ['three', '👍'], ['four', '🎉']] as const) {
+      await p.waitForTimeout(900)
+      const words = new Promise<void>((done) => { asked = done })
+      await watchLeaps(p, '.app > .chat .chat-history > div > *, .app > .chat > .chat-foot', true)
+      const [{ id }] = await Promise.all([thread.send({ files: [{ attachment: Buffer.from('one mark'), name: `${name}.txt` }] }), face && last.react(face)])
+      await words
+      await p.locator(`#m-${id} .text-file`).waitFor()
+      go()
+      await p.waitForTimeout(900)
+      const { found } = await leaps(p, 11)
+      expect(found.map((l) => `${l.y} px, ${l.what}`), name).toEqual([])
+    }
+  } finally { await p.context().close() }
+}, 60_000)
+
 test.skipIf(!behaviour)('a press is answered, and the answer grows as it comes in: the chat goes on from where it is', async () => {
   const thread = await f.demo.kimaki.threads.create({ name: 'An answer that grows' }) as ThreadChannel
   for (let i = 0; i < 30; i++) await thread.send(tide(i))
