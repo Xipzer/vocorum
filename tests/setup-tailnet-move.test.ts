@@ -49,6 +49,23 @@ test('a new hub takes the first ports of the list the app looks at', async () =>
   expect([listener?.address, listener?.port, listener?.httpPort]).toEqual(['100.64.0.9', 17443, 17080])
 })
 
+test('a hub that is a device of its own in Tailscale keeps that address, also when the computer gets a Tailscale later', async () => {
+  const own = path.join(root, 'own'), paths = hubPaths(own), run = () => setup(paths, { service: false, yes: false, dryRun: true, json: true, repo })
+  const called = (address: string, name: string, more = {}) => { fs.mkdirSync(path.join(own, 'own-way'), { recursive: true }); fs.writeFileSync(path.join(own, 'own-way/at.json'), JSON.stringify({ address, name, login: 'sam@example.com', ...more })) }
+  initHub(paths, { privateListener: { address: '127.0.0.1', port: 17443, httpPort: 17080, names: ['localhost'], allowedCidrs: ['127.0.0.1/32'], localApp: true } })
+  called('100.64.0.5', 'vocorum.example.ts.net')
+  const { listener } = await run()
+  expect(listener).toMatchObject({ own: true, address: '100.64.0.5', names: ['vocorum.example.ts.net', 'hub.home.arpa'] })
+  initHub(paths, { privateListener: listener })
+  expect((await run()).listener).toEqual(listener)
+  // Taken out there and signed in anew, it may be called otherwise: the listener goes with it.
+  called('100.64.0.9', 'vocorum-1.example.ts.net')
+  expect((await run()).listener).toMatchObject({ own: true, address: '100.64.0.9', names: ['vocorum-1.example.ts.net', 'hub.home.arpa'] })
+  // Turned off, it is what it was.
+  called('100.64.0.9', 'vocorum-1.example.ts.net', { stopped: true })
+  expect((await run()).listener).toEqual(listener)
+})
+
 test('a new hub takes ports that no outgoing connection is given, so nothing holds them while it restarts', () => {
   for (const port of [HUB_PORT, DEVICE_PORT, DEVICE_HTTP_PORT]) {
     expect(port).toBeGreaterThan(1024)

@@ -4,6 +4,8 @@
 import path from 'node:path'
 import { HttpError } from './auth.ts'
 import { deviceListener, type HubConfig, type HubPaths } from './config.ts'
+import { canWay } from './own-way-fetch.ts'
+import { keptWay, type OwnWay } from './own-way.ts'
 import { tailscale } from './platform.ts'
 import type { HubStore } from './store.ts'
 
@@ -11,8 +13,8 @@ import type { HubStore } from './store.ts'
  *  press, so it sends the person there. `open`: other devices can connect. `network`: what they would come over; null: none is up here. `again`: the app on this computer signs in anew afterwards. */
 export type Reach = { /** Null where the devices would come over something else. */ tailscale: Tailscale | null; state: 'here' | 'opening' | 'open'; network: 'tailscale' | 'wireguard' | null; again: boolean; failed: string | null; browser: string | null }
 
-/** How far Tailscale is on this computer. `sign_in`: its page where he signs in. `phones`: the phones and tablets of the same account. */
-export type Tailscale = { is: 'missing' | 'off' | 'signed-out' | 'on'; account: string | null; sign_in: string | null; phones: string[] }
+/** How far Tailscale is on this computer. `own`: it has none, and the hub gets in as a device of its own (own-way.ts). `other`: the account that signed in is not the one of the hub's devices. `sign_in`: its page where he signs in. `phones`: the phones and tablets of the same account. */
+export type Tailscale = { own?: true; other?: string; is: 'missing' | 'off' | 'signed-out' | 'on'; account: string | null; sign_in: string | null; phones: string[]; why?: string }
 
 const JOB = 'reach'
 
@@ -36,8 +38,28 @@ export async function tailscaleNow(): Promise<Tailscale> {
   }
 }
 
+/** The hub's own device, told as the computer's Tailscale is. */
+function ownNow(way: OwnWay): Tailscale {
+  const { is, login, url, phones, why } = way.now
+  if (is === 'on') return { own: true, is: 'on', account: login, sign_in: url, phones }
+  return { own: true, is: is === 'off' ? 'missing' : 'signed-out', account: null, sign_in: url, phones: [], ...(is === 'other' && login && { other: login }), ...(is === 'failed' && why && { why }) }
+}
+/** The computer's own where it has one, unless the hub is in already by itself. */
+async function howFar(paths: HubPaths, way: OwnWay): Promise<Tailscale> {
+  const kept = keptWay(paths)
+  if (kept && !kept.stopped) void way.start()
+  if (way.now.is !== 'off') return ownNow(way)
+  const now = await tailscaleNow()
+  return now.is === 'missing' && canWay() ? ownNow(way) : now
+}
+
 /** Tailscale, turned on or asked for its sign-in page: the same as `tailscale up`, which waits until he is in. */
-export async function wakeTailscale(): Promise<Tailscale> {
+export async function wakeTailscale(paths: HubPaths, way: OwnWay): Promise<Tailscale> {
+  if ((await howFar(paths, way)).own) {
+    const now = await way.signIn()
+    if (now.is === 'failed') throw new HttpError(409, now.why ?? 'Tailscale was not turned on.')
+    return ownNow(way)
+  }
   let ended: Error | null = null
   tailscale(['up'], 10 * 60_000).catch((e: Error) => { ended = e })
   for (let i = 0; i < 20; i++) {
@@ -53,16 +75,17 @@ export async function wakeTailscale(): Promise<Tailscale> {
 }
 
 /** `config`: what this hub runs with. The file says so before the hub that listens there has started. */
-export async function reach(paths: HubPaths, config: HubConfig, store: HubStore): Promise<Reach> {
-  if (deviceListener(config)) return { state: 'open', network: null, tailscale: null, again: false, failed: null, browser: null }
+export async function reach(paths: HubPaths, config: HubConfig, store: HubStore, way: OwnWay): Promise<Reach> {
+  const listener = deviceListener(config)
+  if (listener && (!listener.own || way.serves(listener))) return { state: 'open', network: null, tailscale: null, again: false, failed: null, browser: null }
   const { jobs } = await import('./discord/local.ts')
   const job = (await jobs(paths)).find((j) => j.name === JOB)
   const { detectNetwork } = await import('./setup.ts')
-  const { kind } = await detectNetwork()
+  const tailscale = await howFar(paths, way), kind = tailscale.own ? (tailscale.is === 'on' ? 'tailscale' : null) : (await detectNetwork()).kind
   return {
     state: job?.running ? 'opening' : 'here',
     network: kind === 'tailscale' || kind === 'wireguard' ? kind : null,
-    tailscale: kind === 'wireguard' ? null : await tailscaleNow(),
+    tailscale: kind === 'wireguard' ? null : tailscale,
     again: (await store.listDevices()).some((d) => !d.revokedAt && !d.local),
     // A setup that went well started this hub again: one from before is no failure to tell of.
     failed: job && !job.running && Date.parse(job.started) > Date.now() - process.uptime() * 1000 ? job.last || 'It stopped without a reason.' : null,
@@ -70,8 +93,8 @@ export async function reach(paths: HubPaths, config: HubConfig, store: HubStore)
   }
 }
 
-export async function openToDevices(paths: HubPaths, config: HubConfig, store: HubStore, repo: string): Promise<Reach> {
-  const now = await reach(paths, config, store)
+export async function openToDevices(paths: HubPaths, config: HubConfig, store: HubStore, repo: string, way: OwnWay): Promise<Reach> {
+  const now = await reach(paths, config, store, way)
   if (now.state !== 'here') return now
   if (!now.network) throw new HttpError(409, 'There is no private network on this computer yet')
   const { detach } = await import('./discord/local.ts')

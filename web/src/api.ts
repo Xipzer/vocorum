@@ -913,7 +913,7 @@ export type AppDownload = { platform: string; file: string; url?: string; versio
 // The hub's own computer as a machine (src/connect-machine.ts).
 /** Whether his other devices can connect to this hub (src/reach.ts). */
 /** How far Tailscale is on the hub's computer. `sign_in`: its page for that. `phones`: those of the same account. */
-export type Tailscale = { is: 'missing' | 'off' | 'signed-out' | 'on'; account: string | null; sign_in: string | null; phones: string[] }
+export type Tailscale = { /** The hub gets in by itself: nothing to install on its computer. */ own?: true; /** Who signed in there, where the hub's devices are on another account. */ other?: string; why?: string; is: 'missing' | 'off' | 'signed-out' | 'on'; account: string | null; sign_in: string | null; phones: string[] }
 export type Reach = { /** Missing from an older hub. */ tailscale?: Tailscale | null; state: 'here' | 'opening' | 'open'; network: 'tailscale' | 'wireguard' | null; again: boolean; failed: string | null; browser: string | null }
 /** Whether the browser on the hub's computer still opens it with no sign-in, and what the press that ends that needs (src/local-access.ts). */
 export type LocalAccess = { state: 'open' | 'closing' | 'closed'; here: boolean; confirm: boolean; restarts: boolean; needs: 'address' | 'network' | 'device' | null; device: { id: string; name: string } | null; opens_at: string | null }

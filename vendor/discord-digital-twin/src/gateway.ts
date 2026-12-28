@@ -158,6 +158,7 @@ export class DiscordGateway {
   private observers = new Set<GatewayObserver>()
   private resumeUrl: string | null
   private gatewayUrlFor: ((host: string | undefined) => string | undefined) | null
+  private reworded: ((host: string | undefined) => ((json: string) => string) | null) | null
   private tokenKey: (token: string) => string
   private directAudience: ((channelId: string) => ReadonlySet<string> | null) | null
   private clientUser: ((token: string) => string | null) | null
@@ -175,6 +176,7 @@ export class DiscordGateway {
     upgradeFallback,
     acceptUpgrade,
     gatewayUrlFor,
+    reworded,
     resumeUrl,
     tokenKey,
     directAudience,
@@ -194,6 +196,8 @@ export class DiscordGateway {
     upgradeFallback?: UpgradeFallback
     acceptUpgrade?: (request: http.IncomingMessage) => boolean
     gatewayUrlFor?: (host: string | undefined) => string | undefined
+    // What the bot of this host reads otherwise than it is kept.
+    reworded?: (host: string | undefined) => ((json: string) => string) | null
     // resume_gateway_url in READY. Default: this server on loopback.
     resumeUrl?: string
     // Maps a presented token to the key clients are registered under (e.g. a hash).
@@ -215,6 +219,7 @@ export class DiscordGateway {
     this.port = port
     this.resumeUrl = resumeUrl ?? null
     this.gatewayUrlFor = gatewayUrlFor ?? null
+    this.reworded = reworded ?? null
     this.loadState = loadState
     this.authorize = authorize
     this.offlineClients = offlineClients ?? null
@@ -495,7 +500,8 @@ export class DiscordGateway {
   // Resolves once the frame is written into the socket, or could not be (the socket closed).
   private send(client: ConnectedClient, payload: unknown): Promise<void> {
     if (client.ws.readyState !== WebSocket.OPEN) return Promise.resolve()
-    return new Promise((resolve) => client.ws.send(JSON.stringify(payload), () => resolve()))
+    const json = JSON.stringify(payload)
+    return new Promise((resolve) => client.ws.send(this.reworded?.(client.host)?.(json) ?? json, () => resolve()))
   }
 
   private sendHello(client: ConnectedClient): void {

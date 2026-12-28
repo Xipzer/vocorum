@@ -122,6 +122,21 @@ test.skipIf(!behaviour)('the app on this computer would lose its own sign-in wit
   } finally { await p.context().close() }
 }, 60_000)
 
+test.skipIf(!behaviour)('where the hub gets in by itself nothing is to be installed on its computer', async () => {
+  const p = await f.page('desktop')
+  try {
+    const s = await hub(p, { tailscale: { ...MISSING, own: true } })
+    await p.context().route('https://login.example.com/**', (r) => r.fulfill({ contentType: 'text/html', body: 'Sign in' }))
+    await f.go(p, '#/settings/add-device')
+    const came = p.context().waitForEvent('page')
+    await group(p).getByRole('button', { name: 'Sign in to Tailscale' }).click()
+    await (await came).waitForURL('https://login.example.com/a/1')
+    expect(await group(p).getByRole('link', { name: 'Get Tailscale' }).count()).toBe(0)
+    s.reach = { ...s.reach, tailscale: { ...MISSING, own: true, is: 'signed-out', other: 'kim@example.com' } }
+    await group(p).getByText('kim@example.com signed in there.').waitFor({ timeout: 8_000 })
+  } finally { await p.context().close() }
+}, 60_000)
+
 test.skipIf(!behaviour)('a code that a phone without Tailscale would read says so', async () => {
   const p = await f.page('desktop')
   try {
@@ -134,7 +149,7 @@ test.skipIf(!behaviour)('a code that a phone without Tailscale would read says s
 
 test.skipIf(!stills)('stills', async () => {
   fs.mkdirSync(shots, { recursive: true })
-  for (const size of ['desktop', 'phone'] as const) for (const [name, reach] of [['1-missing', {}], ['2-signed-out', { tailscale: { ...MISSING, is: 'signed-out' } }], ['3-on', { network: 'tailscale', tailscale: ON }], ['4-phone', { network: 'tailscale', tailscale: { ...ON, phones: ['sams-iphone'] }, again: true }], ['5-opening', { network: 'tailscale', state: 'opening', tailscale: { ...ON, phones: ['sams-iphone'] } }], ['6-failed', { network: 'tailscale', failed: 'openssl is missing. Install it first.', tailscale: { ...ON, phones: ['sams-iphone'] } }], ['7-wireguard', { network: 'wireguard', tailscale: null }]] as Array<[string, Partial<Reach>]>) {
+  for (const size of ['desktop', 'phone'] as const) for (const [name, reach] of [['0-own', { tailscale: { ...MISSING, own: true } }], ['0-own-other', { tailscale: { ...MISSING, own: true, is: 'signed-out', sign_in: 'https://login.example.com/a/1', other: 'kim@example.com' } }], ['1-missing', {}], ['2-signed-out', { tailscale: { ...MISSING, is: 'signed-out' } }], ['3-on', { network: 'tailscale', tailscale: ON }], ['4-phone', { network: 'tailscale', tailscale: { ...ON, phones: ['sams-iphone'] }, again: true }], ['5-opening', { network: 'tailscale', state: 'opening', tailscale: { ...ON, phones: ['sams-iphone'] } }], ['6-failed', { network: 'tailscale', failed: 'openssl is missing. Install it first.', tailscale: { ...ON, phones: ['sams-iphone'] } }], ['7-wireguard', { network: 'wireguard', tailscale: null }]] as Array<[string, Partial<Reach>]>) {
     const p = await f.page(size, { theme: 'dark' })
     await hub(p, reach)
     await f.go(p, '#/settings/add-device')

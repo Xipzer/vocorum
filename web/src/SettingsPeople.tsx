@@ -1743,10 +1743,11 @@ function LetDevicesIn({ onOpen, second, onNear }: { onOpen: () => void; /** The 
       <ol className="bring-steps reach-steps">
         <Step n={1} done={on}>
           {on ? <p>{tailscale.account ? <>Tailscale is on here, as <b>{inSentence(tailscale.account)}</b>.</> : 'Tailscale is on here.'}</p>
-            : tailscale.is === 'missing' ? <><Outside to={GET_TAILSCALE} className={look}>Get Tailscale <Icon name="external" size={16} /></Outside><p>Free. It joins your own devices, wherever they are.</p></>
+            : tailscale.is === 'missing' && !tailscale.own ? <><Outside to={GET_TAILSCALE} className={look}>Get Tailscale <Icon name="external" size={16} /></Outside><p>Free. It joins your own devices, wherever they are.</p></>
             : tailscale.sign_in ? <Outside to={tailscale.sign_in} className={look}>Sign in to Tailscale <Icon name="external" size={16} /></Outside>
             : <PressButton className={look} onPress={wake}>{tailscale.is === 'off' ? 'Turn on Tailscale' : 'Sign in to Tailscale'}</PressButton>}
-          {!on && <FormError>{asleep}</FormError>}
+          {!on && tailscale.own && (tailscale.other ? <p><b>{inSentence(tailscale.other)}</b> signed in there. Your devices are on another account.</p> : <p>Free. It joins your own devices, wherever they are. Nothing to install here.</p>)}
+          {!on && <FormError>{asleep ?? tailscale.why}</FormError>}
         </Step>
         <Step n={2} done={!!phone}>
           {phone ? <p><b>{inSentence(phone)}</b> is in Tailscale too.</p> : <>

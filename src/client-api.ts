@@ -890,9 +890,9 @@ export class ClientApi {
       if (!this.hub.atThisComputer(req)) throw new HttpError(403, 'Open Vocorum on the hub computer for this')
       const { openToDevices, reach, wakeTailscale } = await import('./reach.ts')
       const { paths, config } = this.hub.options
-      if (method === 'PUT') return send(200, await wakeTailscale())
-      if (method === 'GET') return send(200, await reach(paths, config, this.hub.store))
-      return send(202, await openToDevices(paths, config, this.hub.store, path.resolve(import.meta.dirname, '..')))
+      if (method === 'PUT') return send(200, await wakeTailscale(paths, this.hub.ownWay))
+      if (method === 'GET') return send(200, await reach(paths, config, this.hub.store, this.hub.ownWay))
+      return send(202, await openToDevices(paths, config, this.hub.store, path.resolve(import.meta.dirname, '..'), this.hub.ownWay))
     }
     // Every browser pairs, also the one on the hub's computer (local-access.ts).
     const closed = await this.hub.localAccess.handleClient(req, pathname, v, typeof req.headers.origin === 'string' ? req.headers.origin : null)

@@ -9,6 +9,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { ownNetwork } from './own-way.ts'
 import { ask } from './ask.ts'
 import { projectsRootFor } from './projects-root.ts'
 import { execFile } from 'node:child_process'
@@ -226,7 +227,7 @@ async function out(cmd: string, args: string[]) {
 
 const asked = (...args: string[]) => tailscale(args, 8000).then((r) => r.stdout, () => null)
 
-export type Network = { kind: 'tailscale' | 'wireguard' | 'loopback' | 'your address'; address: string | null; names: string[]; allow: string[]; login: string | null }
+export type Network = { kind: 'tailscale' | 'wireguard' | 'loopback' | 'your address'; address: string | null; names: string[]; allow: string[]; login: string | null; /** The hub's own device in Tailscale (own-way.ts). */ own?: true }
 
 export async function detectNetwork(): Promise<Network> {
   const ip = (await asked('ip', '-4'))?.trim().split('\n')[0]
@@ -364,17 +365,19 @@ export async function setup(paths: HubPaths, asked: SetupOptions): Promise<{ ste
 
   // 2. network and names
   // --open on its own never opens the hub to another device, whatever network this machine is on.
-  const detected: Network = localOnly ? { address: null, kind: 'loopback', names: [], allow: [], login: null } : await detectNetwork()
-  const network: Network = { ...detected, ...(options.address && { address: options.address, kind: detected.address === options.address ? detected.kind : 'your address', login: detected.address === options.address ? detected.login : null }), ...(options.names && { names: options.names }), ...(options.allow && { allow: options.allow }) }
+  const detected: Network = localOnly ? { address: null, kind: 'loopback', names: [], allow: [], login: null } : ownNetwork(paths, TAILNET) ?? await detectNetwork()
+  const network: Network = { ...detected, ...(options.address && { address: options.address, own: undefined, kind: detected.address === options.address ? detected.kind : 'your address', login: detected.address === options.address ? detected.login : null }), ...(options.names && { names: options.names }), ...(options.allow && { allow: options.allow }) }
   if (options.address && !options.allow) network.allow = detected.address === options.address ? detected.allow : [`${options.address}/32`]
   // The Tailscale name points at the Tailscale address only.
   if (options.address && detected.address !== options.address && !options.names) network.names = ['hub.home.arpa']
   const existing = loadConfig(paths)
   const open = options.open === true || existing?.localAccess === 'open'
+  // Its own device in Tailscale has a new address or name after he took it out there and signed in again.
+  const moved = network.own && existing?.privateListener?.own && (existing.privateListener.address !== network.address || existing.privateListener.names[0] !== network.names[0])
   // A running hub keeps its listener unless told otherwise: a new first name means a new
   // certificate authority and new passkeys on every paired device.
   // One on loopback (an open hub's, for the app here) gives way when devices are added.
-  const kept = existing?.privateListener && !options.address && !options.names && !options.allow && (!network.address || !existing.privateListener.localApp) ? existing.privateListener : null
+  const kept = existing?.privateListener && !options.address && !options.names && !options.allow && (!network.address || !existing.privateListener.localApp) && !moved ? existing.privateListener : null
   // Another hub on this machine may hold the usual ports: take the next free ones and say so.
   const notes: string[] = []
   const hubPort = existing ? existing.port : (options.port ?? (await freePort('127.0.0.1', HUB_PORT)))
@@ -399,7 +402,7 @@ export async function setup(paths: HubPaths, asked: SetupOptions): Promise<{ ste
     httpPort = await freePort(at, httpPort, [listenPort])
     if (listenPort !== wanted[0] || httpPort !== wanted[1]) notes.push(`${wanted.join(' or ')} is taken on ${at} (another hub?), so the app here uses ${listenPort} and ${httpPort}`)
   }
-  const listener: PrivateListenerConfig | null = kept ?? (here ? { address: loopback ?? '127.0.0.1', port: listenPort, httpPort, names: ['localhost'], allowedCidrs: [loopback === '::1' ? '::1/128' : '127.0.0.1/32'], localApp: true } : network.address ? { address: network.address, port: listenPort, httpPort, names: network.names, allowedCidrs: network.allow } : null)
+  const listener: PrivateListenerConfig | null = kept ?? (here ? { address: loopback ?? '127.0.0.1', port: listenPort, httpPort, names: ['localhost'], allowedCidrs: [loopback === '::1' ? '::1/128' : '127.0.0.1/32'], localApp: true } : network.address ? { address: network.address, port: listenPort, httpPort, names: network.names, allowedCidrs: network.allow, ...(network.own && { own: true as const }) } : null)
   const forDevices = listener && !listener.localApp ? listener : null
   // Only this computer before, a private network now: the device listener moves there, with a new CA.
   const moving = Boolean(forDevices && existing?.privateListener?.localApp)
@@ -440,7 +443,7 @@ export async function setup(paths: HubPaths, asked: SetupOptions): Promise<{ ste
   // Where new projects go: chosen once here by the rule in machine-projects.ts, kept after.
   const config = initHub(paths, {
     ...(!existing?.projectsRoot && { projectsRoot: projectsRootFor() }),
-    ...(!existing && { port: hubPort }), ...(options.open && { localAccess: 'open' as const }), ...(network.login && !existing?.tailscaleLogin && { tailscaleLogin: network.login }), ...(publicUrl && !existing?.publicUrl && { publicUrl }) })
+    ...(!existing && { port: hubPort }), ...(options.open && { localAccess: 'open' as const }), ...(network.login && !existing?.tailscaleLogin && { tailscaleLogin: network.login }), ...(publicUrl && (!existing?.publicUrl || moved) && { publicUrl }) })
   log({ step: 'state', status: existing ? 'already' : 'done', detail: `${paths.root} (owner ${config.ownerUsername}, port ${config.port})` })
 
   // 4. private listener (same as `vocorum private setup`)

@@ -50,6 +50,7 @@ import { readJson, sendError, sendJson, sendUnkept } from './http.ts'
 import { botTokenKey, HubStore, type DeviceRow, type GuildRow } from './store.ts'
 import { VIEW_PAGE, securityHeaders, serveStatic, viewHeaders } from './static.ts'
 import { tool } from './platform.ts'
+import { OwnWay } from './own-way.ts'
 import { PrivateListener } from './private-listener.ts'
 import { SearchIndex } from './search.ts'
 import { hasCopy } from './mirror-files.ts'
@@ -214,6 +215,8 @@ export type HubOptions = {
   push?: { subject?: string; allowEndpoint?: (url: URL) => boolean; thinkingTtlMs?: number; appleHosts?: Record<AppleService, string>; answerMs?: number }
   // How long a bot's gateway connection may take to identify. Default: the twin's (tests pass less).
   gatewayIdentifyTimeoutMs?: number
+  // What is started for the hub's own device in Tailscale (tests: a stand-in).
+  ownWayProgram?: (root: string) => Promise<string[]>
 }
 
 // Carries something a proxy or tunnel adds: it came from elsewhere, whatever its address says.
@@ -241,6 +244,8 @@ export class Hub {
   readonly events: ClientEvents
   readonly counts: ThreadCounts
   readonly privateListener: PrivateListener | null
+  /** This hub as a device of its own in Tailscale: off until its owner asks for it. */
+  readonly ownWay: OwnWay
   readonly search: SearchIndex
   readonly sessions: Sessions
   readonly presence: Presence
@@ -473,6 +478,7 @@ export class Hub {
         accept: (req) => this.allowedHost(req.headers.host),
         // A bot gets the gateway on the listener it reached us through: loopback stays plain, the private listener is TLS.
         gatewayUrl: (host) => this.gatewayUrlFor(host),
+        reworded: (host) => this.rewordedFor(host),
         handle: (req, res) => void this.handle(req, res),
         alsoOwns: new Set(['/api/transcribe', '/api/onboarding/status']),
         upgrade: (req, socket, head) => this.upgrade(req, socket, head),
@@ -584,9 +590,11 @@ export class Hub {
         console.error('[extension] could not be made; skipped:', error)
       }
     }
+    this.ownWay = new OwnWay(paths, config, options.ownWayProgram)
     this.privateListener = config.privateListener
       ? new PrivateListener(config.privateListener, paths.ca, {
           attach: (server) => this.twin.attachServer(server),
+          own: this.ownWay,
           tailscaleLogins: () => this.logins,
           installers: async (code, peer) => ((await this.auth.pairingCodeValid(code, peer)) ? this.apps.installers() : null),
           downloads: () => this.apps.downloads(),
@@ -644,6 +652,13 @@ export class Hub {
       }
     }
     return hosts.has(host.toLowerCase())
+  }
+
+  // The hub's own device in Tailscale has an address that no program on this computer reaches: a bot here gets files over loopback.
+  private rewordedFor(host: string | undefined) {
+    const { publicUrl, privateListener } = this.options.config
+    if (!privateListener?.own || !publicUrl || ![`127.0.0.1:${this.port}`, `localhost:${this.port}`, `[::1]:${this.port}`].includes(host?.toLowerCase() ?? '')) return null
+    return (json: string) => json.split(`${publicUrl}/attachments/`).join(`http://${host}/attachments/`)
   }
 
   gatewayUrlFor(host: string | undefined) {
@@ -776,6 +791,8 @@ export class Hub {
     // Voice notes recorded before Discord's loudness scale get its waveform, once (voice-waveforms.ts).
     void rebuildOldWaveforms(this).catch((error) => console.error('[voice]', error))
     await timed('private listener', () => this.privateListener?.start())
+    // Without the net it comes later by itself: the hub does not wait for it.
+    if (this.options.config.privateListener?.own) void this.ownWay.resume()
     // After it: it may have made a new certificate.
     void this.agentCertificates.start().catch((error) => console.error('[agents]', error))
     await timed('workspace sites', () => this.workspace.sites.start())
@@ -880,6 +897,7 @@ export class Hub {
     this.siteRelay.close()
     this.workspace.pages.stop()
     await this.privateListener?.stop()
+    await this.ownWay.stop()
     await this.search.stop()
     this.notifications.stop()
     this.iconNumbers.stop()

@@ -37,6 +37,8 @@ export type PrivateListenerConfig = {
   allowedCidrs: string[]
   // Ports a Workspace site may be given, [first, last] (default 47500-47999): one each, kept for good. The last is for agents' pages (page-address.ts).
   sitePorts?: [number, number]
+  // The hub is a device of its own in Tailscale (own-way.ts): the address is that one's, and nothing on this computer has it.
+  own?: true
   // An open hub's: on loopback, for the Vocorum app on this computer only (vocorum pair --here).
   localApp?: true
 }
@@ -60,6 +62,8 @@ export type HubConfig = {
   // Never sufficient on its own: a passkey session is always required.
   // null: loopback human routes are rejected (fail closed).
   tailscaleLogin: string | null
+  // The address of a control server of one's own (Headscale) for the hub's own device (own-way.ts). Absent: Tailscale's.
+  tailscaleControl?: string | null
   privateListener?: PrivateListenerConfig | null
   // 'open': a browser on this computer uses http://localhost:<port> with no code or passkey
   // (vocorum setup --open). Absent: every browser pairs. Never applies to another device.

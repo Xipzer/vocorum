@@ -276,7 +276,8 @@ export async function doctor(paths: HubPaths, { repo = path.resolve(import.meta.
   else {
     const caFile = path.join(paths.ca, 'ca.crt')
     const certFile = path.join(paths.ca, 'server.crt')
-    const locals = await listeningSockets()
+    const locals = listener.own ? null : await listeningSockets()
+    if (listener.own) add('listen-address', 'ok', `a device of its own in Tailscale, ${listener.names[0]}: Settings, Devices says how it stands`)
     if (locals !== null) {
       const lines = locals.filter((local) => [listener.port, listener.httpPort].some((p) => p && local.endsWith(`:${p}`)))
       const wild = lines.filter((local) => /^(0\.0\.0\.0|\*|\[::\]):/.test(local))
@@ -299,10 +300,10 @@ export async function doctor(paths: HubPaths, { repo = path.resolve(import.meta.
       add('certificate', days < 14 || missing.length ? 'fail' : 'ok', `valid ${days} more days${missing.length ? `, missing names ${missing.join(', ')}` : ''}`, days < 14 || missing.length ? `vocorum restart (renews on start)` : undefined)
       add('ca-fingerprint', 'ok', new crypto.X509Certificate(fs.readFileSync(caFile)).fingerprint256)
       const ca = fs.readFileSync(caFile)
-      const error = await tlsCheck(listener.address, listener.port, listener.names[0]!, ca)
+      const error = await tlsCheck(listener.own ? '127.0.0.1' : listener.address, listener.port, listener.names[0]!, ca)
       add('https', error ? 'fail' : 'ok', error ? `HTTPS to ${listener.names[0]} failed: ${error}` : `https://${listener.names[0]}:${listener.port} answers with our certificate`, error ? `vocorum private status; vocorum restart` : undefined)
     } else add('certificate', 'fail', 'no server certificate yet', `vocorum restart`)
-    for (const name of deviceListener(config) ? listener.names : []) {
+    for (const name of deviceListener(config) && !listener.own ? listener.names : []) {
       const found = await resolveName(name)
       const tailnetName = name.endsWith('.ts.net')
       if (found === listener.address) add(`name ${name}`, 'ok', `resolves to ${found} here${tailnetName ? ' (Tailscale names it, so devices need no DNS setup)' : ''}`)

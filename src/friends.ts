@@ -48,7 +48,7 @@ export function reachable(config: Pick<HubConfig, 'privateListener'>, local = fa
 
 export async function invitation(config: HubConfig, paths: HubPaths, input: { username: string; displayName?: string | null; server: string; code: string; hours: number; links: { setup: string | null; app: string }; local?: boolean }): Promise<Invitation> {
   const l = reachable(config, input.local)
-  const net = await tailnet()
+  const net: Tailnet = l.own ? { ip: l.address, dnsName: l.names[0] ?? null, hostName: 'vocorum', login: config.tailscaleLogin } : await tailnet()
   const onTailnet = net.ip === l.address
   const fp = fingerprint(path.join(paths.ca, 'ca.crt'))
   const short = fp.split(':').slice(0, 4).join(':')

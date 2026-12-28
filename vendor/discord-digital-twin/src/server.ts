@@ -233,6 +233,8 @@ export interface HttpExtension {
   // The gateway URL to give a client that reached us under this Host (in
   // /gateway/bot and READY's resume_gateway_url), when it differs by listener.
   gatewayUrl?: (host: string | undefined) => string | undefined
+  // What a bot that came by this host has to read otherwise than it is kept: addresses it cannot reach. Null: nothing.
+  reworded?: (host: string | undefined) => ((json: string) => string) | null
 }
 
 // A message body as it arrived: its JSON, and its files not stored yet.
@@ -2500,6 +2502,8 @@ export function createServer({
       res.setHeader('X-RateLimit-Reset', String(Date.now() / 1000 + 60))
       return origWriteHead(statusCode, ...rest)
     } as typeof res.writeHead
+    const reword = extension?.reworded?.(req.headers.host)
+    if (reword) rewordsAnswer(res, reword)
     return app.handleForNode(req, res)
   }
 
@@ -2514,6 +2518,7 @@ export function createServer({
     upgradeFallback: extension?.upgrade,
     acceptUpgrade: extension?.accept,
     gatewayUrlFor: extension?.gatewayUrl,
+    reworded: extension?.reworded,
     resumeUrl: gatewayUrlOverride,
     tokenKey,
     directAudience,
@@ -2579,4 +2584,35 @@ export function stopServer(components: ServerComponents): Promise<void> {
     // close() open until they end on their own.
     components.httpServer.closeAllConnections()
   })
+}
+
+// An answer in JSON, kept back until it is whole and then said in other words. Everything else goes as it comes.
+function rewordsAnswer(res: http.ServerResponse, reword: (json: string) => string) {
+  const parts: Buffer[] = [], { writeHead, write, end } = res
+  let head: number | null = null
+  const json = () => /\bjson\b/.test(String(res.getHeader('content-type') ?? ''))
+  res.writeHead = ((status: number, ...rest: unknown[]) => {
+    const headers = rest.find((r) => typeof r === 'object' && r !== null) as Record<string, string> | undefined
+    for (const [name, value] of Object.entries(headers ?? {})) res.setHeader(name, value)
+    if (!json()) return writeHead.call(res, status)
+    head = status
+    return res
+  }) as typeof res.writeHead
+  const add = (part: unknown, encoding: unknown) => { if (part !== undefined && part !== null && typeof part !== 'function') parts.push(typeof part === 'string' ? Buffer.from(part, typeof encoding === 'string' ? encoding as BufferEncoding : 'utf8') : Buffer.from(part as Uint8Array)) }
+  res.write = ((part: unknown, encoding: unknown, done: unknown) => {
+    if (!json()) return write.call(res, part as never, encoding as never, done as never)
+    add(part, encoding)
+    const told = [encoding, done].find((f) => typeof f === 'function') as (() => void) | undefined
+    if (told) queueMicrotask(told)
+    return true
+  }) as typeof res.write
+  res.end = ((part: unknown, encoding: unknown, done: unknown) => {
+    if (!json()) return end.call(res, part as never, encoding as never, done as never)
+    add(part, encoding)
+    const text = Buffer.from(reword(Buffer.concat(parts).toString('utf8')))
+    if (text.length) res.setHeader('content-length', text.length)
+    res.removeHeader('transfer-encoding')
+    writeHead.call(res, head ?? res.statusCode)
+    return end.call(res, text, [part, encoding, done].find((f) => typeof f === 'function') as never)
+  }) as typeof res.end
 }

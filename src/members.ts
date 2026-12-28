@@ -112,9 +112,9 @@ export class Members {
     // An open hub's loopback listener reaches only the app on this computer (where its browser is):
     // its app link, but no QR or hub name for another device.
     const own = this.hub.privateListener
-    const listener = deviceListener(this.hub.options.config) ? own : null
+    const at = deviceListener(this.hub.options.config), listener = at && (!at.own || this.hub.ownWay.serves(at)) ? own : null
     // With no phone of his in Tailscale yet, the one that reads the code finds nothing. Asked first: the code's time runs from when it is made.
-    const { tailscaleLogin } = this.hub.options.config, bare = listener && tailscaleLogin && !userId && await tailscaleNow().then((n) => n.is === 'on' && !n.phones.length)
+    const { tailscaleLogin } = this.hub.options.config, bare = listener && tailscaleLogin && !userId && (listener.config.own ? this.hub.ownWay.up() && !this.hub.ownWay.now.phones.length : await tailscaleNow().then((n) => n.is === 'on' && !n.phones.length))
     const { code: full, short: code } = await this.hub.store.createDevicePairing(name, { userId, madeBy: v.device.id, places })
     const links = own?.pairingLinks(full) ?? { setup: null, app: null }
     return { code, expires_at: Date.now() + 10 * 60_000, ...this.places(full, Date.now() + 10 * 60_000, places, false), hub: listener ? { name: listener.config.names[0] ?? listener.config.address, short: listener.shortName } : null, qr: listener ? links.setup : null, needs: bare ? tailscaleLogin : null, app_link: links.app, downloads: links.app ? this.hub.apps.downloads().filter((i) => !here || takesDeb() || !i.platform.endsWith('-deb')) : [] }

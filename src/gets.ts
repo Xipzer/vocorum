@@ -121,7 +121,8 @@ const agentHere = (paths: HubPaths): string | null => fs.readdirSync(paths.root,
 /** Whether the agent can fetch what a person sends it: asked of the address in the messages, by its own program, trusting what it trusts. */
 export async function filesCheck(config: HubConfig, paths: HubPaths): Promise<Check | null> {
   const envFile = agentHere(paths)
-  if (!envFile || !config.publicUrl) return null
+  // The hub's own device in Tailscale: the agent here gets loopback addresses (hub.ts rewordedFor).
+  if (!envFile || !config.publicUrl || config.privateListener?.own) return null
   const service = { name: agentServiceName(paths), pid: path.join(paths.root, 'kimaki.pid'), envFile }
   const trusts = readEnv(envFile)[TRUSTED] || definedFor(service, TRUSTED)?.value, kept = keptCommand(fs.readFileSync(envFile, 'utf8'))!
   const { [TRUSTED]: _, NODE_TLS_REJECT_UNAUTHORIZED: __, ...env } = process.env

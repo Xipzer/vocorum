@@ -22,6 +22,7 @@ import { caFiles, certDer, ensureCa, ensureServerCert, fingerprint, hasLegacy, s
 import type { PrivateListenerConfig } from './config.ts'
 import { codeOverPage, firstPage, REFUSAL_HEADERS } from './first-page.ts'
 import { listenAt } from './open-door.ts'
+import { carriesPeers, peerOf } from './own-door.ts'
 import { archOf, downloadLabel, filesFor, isAppImage } from './app-download-label.ts'
 import { AT_ONCE, HELD_MB, WIDE, wideUploads } from './upload-window.ts'
 
@@ -372,6 +373,11 @@ function withHost(req: http.IncomingMessage) {
   req.rawHeaders.push('host', authority)
 }
 
+// Whose device it is is said at the hub's own door, never by the request itself.
+function asSaid(req: http.IncomingMessage) {
+  if (peerOf(req.socket)) for (const name of Object.keys(req.headers)) if (name.startsWith('tailscale-')) delete req.headers[name]
+}
+
 export class PrivateListener {
   readonly files: CaFiles
   private servers: Server[] = []
@@ -411,6 +417,8 @@ export class PrivateListener {
       // The code is for somebody else than the hub's owner: his app may be on a hub of his own.
       forGuest?(code: string): Promise<boolean>
       sendInstaller?(req: http.IncomingMessage, res: http.ServerResponse, file: string): boolean
+      // Where `config.own` says so: the hub's own device in Tailscale, which listens in place of this computer.
+      own?: { listen(server: net.Server, port: number): Promise<void>; close(port: number): void; up(): boolean }
     },
   ) {
     assertSpecificAddress(config.address)
@@ -465,6 +473,7 @@ export class PrivateListener {
 
   /** Of those, one from this computer itself: from the address it came to, loopback or its own. */
   fromHere(req: http.IncomingMessage) {
+    if (peerOf(req.socket)) return false
     const { remoteAddress, localAddress } = req.socket
     return this.mine.has(req) && remoteAddress !== undefined && remoteAddress === localAddress
   }
@@ -538,6 +547,7 @@ export class PrivateListener {
     // the one to let go first and an app in use does not pay for a TLS handshake again. Node's
     // HTTP/1.1 handling of this server reads it from the server, as for an https one.
     ;(tls as unknown as { keepAliveTimeout: number }).keepAliveTimeout = KEEP_ALIVE_MS
+    carriesPeers(tls)
     this.requests.push(trackRequests(tls))
     this.guard(tls)
     tls.on('session', (session) => {
@@ -549,6 +559,7 @@ export class PrivateListener {
     this.hooks.attach(relay)
     tls.on('request', (req: http.IncomingMessage, res: http.ServerResponse) => {
       this.mine.add(req)
+      asSaid(req)
       withHost(req)
       const pathname = pathOf(req.url)
       if (pathname === null) return void res.writeHead(400).end()
@@ -560,6 +571,7 @@ export class PrivateListener {
     })
     tls.on('upgrade', (req: http.IncomingMessage, socket: Duplex, head: Buffer) => {
       this.mine.add(req)
+      asSaid(req)
       relay.emit('upgrade', req, socket, head)
     })
     this.unbound.push({ server: tls, port: this.config.port })
@@ -600,7 +612,7 @@ export class PrivateListener {
     while (this.unbound.length) {
       const { server, port } = this.unbound[0]!
       try {
-        await listenAt(server, port, this.config.address)
+        await this.listenOn(server, port)
       } catch (error) {
         const { code } = error as NodeJS.ErrnoException
         // Windows says EACCES for a port in a range that it reserves.
@@ -618,10 +630,18 @@ export class PrivateListener {
     this.waiting = false
   }
 
+  // At the address of this computer, or at the hub's own device in Tailscale.
+  private async listenOn(server: net.Server, port: number) {
+    if (!this.config.own) return void (await listenAt(server, port, this.config.address))
+    if (!this.hooks.own) throw new Error('This hub is a device of its own in Tailscale, and nothing here runs it')
+    await this.hooks.own.listen(server, port)
+  }
+
   /** Whether other devices can come in here now, and after a restart: it listens, and the address is still on this
    *  computer. Tailscale turned off later takes the address away and tells no server. */
   async reachable() {
     if (this.waiting || !this.servers.length) return false
+    if (this.config.own) return this.hooks.own?.up() === true
     const probe = net.createServer()
     return listenAt(probe, 0, this.config.address).then(() => { probe.close(); return true }, () => false)
   }
@@ -632,10 +652,12 @@ export class PrivateListener {
   async listenSite(port: number, onRequest: (req: http.IncomingMessage, res: http.ServerResponse) => void, onUpgrade: (req: http.IncomingMessage, socket: Duplex, head: Buffer) => void) {
     if (this.sites.has(port)) return
     const server = https.createServer({ key: fs.readFileSync(this.files.key), cert: fs.readFileSync(this.files.cert), minVersion: 'TLSv1.2', keepAliveTimeout: KEEP_ALIVE_MS })
+    carriesPeers(server)
     this.guard(server)
+    server.on('request', asSaid).on('upgrade', asSaid)
     server.on('request', onRequest)
     server.on('upgrade', onUpgrade)
-    await listenAt(server, port, this.config.address)
+    await this.listenOn(server, port)
     this.sites.set(port, server)
   }
 
@@ -643,6 +665,7 @@ export class PrivateListener {
     const server = this.sites.get(port)
     if (!server) return
     this.sites.delete(port)
+    if (this.config.own) this.hooks.own?.close(port)
     await new Promise<void>((resolve) => {
       server.close(() => resolve())
       server.closeAllConnections()
@@ -664,6 +687,7 @@ export class PrivateListener {
     if (this.retry) clearTimeout(this.retry)
     this.retry = null
     this.unbound = []
+    if (this.config.own) for (const port of [this.config.port, this.config.httpPort]) if (port !== null) this.hooks.own?.close(port)
     this.closed ??= Promise.all([...this.servers, ...this.loopback].map((server) => new Promise<void>((resolve) => server.close(() => resolve()))))
     for (const server of this.servers) if ('closeIdleConnections' in server) server.closeIdleConnections()
     for (const session of this.sessions) session.close()
@@ -769,7 +793,17 @@ export class PrivateListener {
   // peer's login (null when not checked) or false.
   async checkPeer(req: http.IncomingMessage): Promise<string | null | false> {
     const allowed = this.hooks.tailscaleLogins()
+    // The hub's own device in Tailscale has said whose it is, with the connection. Never "not checked", also where no account is allowed.
+    const own = peerOf(req.socket)
+    if (own) {
+      if (own.login === null) throw new HttpError(503, 'Tailscale did not say whose device this is. Try again.')
+      if (allowed.has(own.login)) return own.login
+      this.unknownLogins.set(req, own.login)
+      return false
+    }
     const ip = (req.socket.remoteAddress ?? '').replace(/^::ffff:/, '')
+    // Such a hub has one door more, this computer's loopback, and no third.
+    if (this.config.own && ip !== '127.0.0.1') return false
     // Tailnet peers over IPv4 or IPv6 alike.
     if (allowed.size === 0 || !(inCidr(ip, '100.64.0.0/10') || inCidr(ip, 'fd7a:115c:a1e0::/48'))) return null
     const cached = this.whoisCache.get(ip)
