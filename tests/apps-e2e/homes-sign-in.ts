@@ -22,22 +22,26 @@ const STATE = 'a-made-up-state'
 /** What may stand in no file and no log. */
 export const SECRET = `${STATE}|CODE-ONE|CODE-TWO|maker\\.example`
 
-type Maker = { port: number; visits: string[]; again: boolean[]; close(): void }
-/** The maker, with the hub's certificate. With `says` in the address it answers at once, else its page is never done. */
+type Maker = { port: number; visits: string[]; again: boolean[]; approves(): void; close(): void }
+/** The maker, with the hub's certificate. With `says` in the address it answers at once, else when it `approves` the last one. */
 export async function makerAt(files: { key: string; cert: string }): Promise<Maker> {
   const visits: string[] = [], again: boolean[] = []
+  let approves = () => {}
   const server = https.createServer({ key: fs.readFileSync(files.key), cert: fs.readFileSync(files.cert) }, (request, response) => {
     const url = new URL(request.url!, 'https://maker.example')
     if (url.pathname !== '/authorize') return void response.writeHead(404).end()
     visits.push(url.href)
     again.push(Boolean(request.headers.cookie?.includes('kept=1')))
+    const answer = (says: string) => {
+      const back = `${url.searchParams.get('redirect_uri')}?${says}&state=${url.searchParams.get('state')}`
+      response.writeHead(302, { location: back, 'set-cookie': 'kept=1; Path=/; Secure; HttpOnly; SameSite=Lax' }).end()
+    }
     const says = url.searchParams.get('says')
-    if (!says) return
-    const back = `${url.searchParams.get('redirect_uri')}?${says}&state=${url.searchParams.get('state')}`
-    response.writeHead(302, { location: back, 'set-cookie': 'kept=1; Path=/; Secure; HttpOnly; SameSite=Lax' }).end()
+    if (says) answer(says)
+    else approves = () => answer('code=CODE-ONE')
   })
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
-  return { port: (server.address() as AddressInfo).port, visits, again, close() { server.closeAllConnections(); server.close() } }
+  return { port: (server.address() as AddressInfo).port, visits, again, approves: () => approves(), close() { server.closeAllConnections(); server.close() } }
 }
 
 // Not asked for here: the app may be on another computer, and one that listened a moment ago is not free at once everywhere.
@@ -45,8 +49,10 @@ const used = new Set<number>()
 const newPort = () => { for (;;) { const port = 20_000 + Math.floor(Math.random() * 12_000); if (!used.has(port)) { used.add(port); return port } } }
 const page = (port: number, { state = STATE, says }: { state?: string; says?: string } = {}) => `https://maker.example/authorize?${new URLSearchParams({ response_type: 'code', redirect_uri: `http://127.0.0.1:${port}/auth/callback`, state, ...(says ? { says } : {}) })}`
 
-type More = { maker: Maker | null; opened: () => string[]; curl: string[]; trust: () => unknown; hands: ((test: string, env?: string) => Promise<string>) | null; picture: (name: string) => unknown; logOut: (page: Page) => Promise<unknown>; written: () => string }
-export async function signIn({ A, B, on, until, state, list, seen, sleep, check, open, stop, signedIn, maker, opened, curl, trust, hands, picture, logOut, written }: Kit & More) {
+/** He goes to another app, or presses the side button, and comes back. */
+type Phone = { ready: () => Promise<unknown>; leaves: (locks: boolean) => Promise<unknown>; back: (locked: boolean) => Promise<unknown>; done: () => unknown }
+type More = { maker: Maker | null; opened: () => string[]; curl: string[]; trust: () => unknown; hands: ((test: string, env?: string) => Promise<string>) | null; phone: Phone | null; picture: (name: string) => unknown; logOut: (page: Page) => Promise<unknown>; written: () => string }
+export async function signIn({ A, B, on, until, state, list, seen, sleep, check, open, stop, signedIn, maker, opened, curl, trust, hands, phone, picture, logOut, written }: Kit & More) {
   type Said = { v?: Record<string, unknown>; e?: string }
   const invoke = (at: Page, cmd: string, args: object = {}) => on<Said>(at, `window.__TAURI_INTERNALS__.invoke(${JSON.stringify(cmd)}, ${JSON.stringify(args)}).then((v) => ({ v }), (e) => ({ e: String(e) }))`)
   // Its answer comes when the maker's does, so the page keeps it until it is asked for.
@@ -69,6 +75,27 @@ export async function signIn({ A, B, on, until, state, list, seen, sleep, check,
     await until('the browser', () => opened().length === before + 1, 20)
     assert.equal(opened().at(-1), page(port))
   }
+  /** The page loads anew: a call that broke has it use Tauri's other way until then. */
+  const anew = async () => {
+    await on('own', '(setTimeout(() => location.reload(), 50), 1)')
+    await sleep(3000)
+    await signedIn()
+  }
+  /** The page notes when the web view breaks one of its calls for a sign-in off, and can have it do so. */
+  const breaks = () => on('own', `(() => {
+    if (window.__break) return window.__broke = null, 1
+    const send = window.fetch
+    window.__broke = null
+    window.__break = () => {}
+    window.fetch = (to, init) => {
+      if (!String(to).includes('sign_in_')) return send(to, init)
+      const line = new AbortController(), sent = send(to, { ...init, signal: line.signal })
+      window.__break = () => line.abort()
+      sent.catch((e) => { window.__broke = String(e) })
+      return sent
+    }
+    return 1
+  })()`)
   const refusedAt = async (at: Page, why: string) => {
     const [port, before] = [newPort(), opened().length]
     assert.deepEqual(await invoke(at, 'sign_in_page', { url: page(port), computer: 'garden-pc' }), { e: why })
@@ -105,6 +132,34 @@ export async function signIn({ A, B, on, until, state, list, seen, sleep, check,
       await sleep(2000)
       picture('5-stopped')
     })
+  }
+
+  // For the maker's code, in his mail say. iOS lets the whole app sleep then, its page and Safari's too.
+  if (maker && phone) {
+    await phone.ready()
+    for (const locks of [false, true]) for (const when of ['while he is away', 'once he is back'] as const) {
+      await check(`${locks ? 'the phone locked' : 'in another app'} for half a minute, the maker approves ${when}: the answer comes`, async () => {
+        const port = newPort()
+        await breaks()
+        await opens('own', port)
+        const before = opened().length
+        await phone.leaves(locks)
+        await sleep(20_000)
+        if (when === 'while he is away') maker.approves()
+        await sleep(10_000)
+        await phone.back(locks)
+        await until('our page', () => on('own', '1'), 30)
+        const cut = await on<string>('own', 'window.__broke')
+        if (when === 'once he is back') maker.approves()
+        assert.deepEqual(await said('own'), { v: { address: `http://127.0.0.1:${port}/auth/callback?code=CODE-ONE&state=${STATE}` } })
+        assert.equal(opened().length, before, 'nothing opens again')
+        picture(`6-${locks ? 'locked' : 'away'}-${when === 'once he is back' ? 'after' : 'during'}`)
+        await sleep(9000)
+        return `his page's call ${cut ? `broke (${cut}) and went once more` : 'stood'}`
+      })
+      await anew()
+    }
+    phone.done()
   }
 
   // An iPad (VOCORUM_E2E_DEVICE): what only it does, and what needs a finger. The rest is the iPhone's.
@@ -208,6 +263,35 @@ export async function signIn({ A, B, on, until, state, list, seen, sleep, check,
     assert.deepEqual(await said('own'), { v: { address: `http://127.0.0.1:${port}/auth/callback?code=CODE-ONE&state=${STATE}` } })
     assert.ok((await tab).body.includes('Approved for garden-pc.'))
   })
+
+  for (const cmd of ['sign_in_page', 'sign_in_next']) {
+    await check(`the web view breaks the call off and the page lives on: the answer comes all the same (${cmd})`, async () => {
+      const [one, two] = [newPort(), newPort()], came = (port: number) => ({ v: { address: `http://127.0.0.1:${port}/auth/callback?code=CODE-ONE&state=${STATE}` } })
+      await breaks()
+      await opens('own', one)
+      let port = one
+      if (cmd === 'sign_in_next') {
+        const tab = answer(one, `code=CODE-ONE&state=${STATE}`)
+        assert.deepEqual(await said('own'), came(one))
+        await begin('own', cmd, { url: page(port = two), computer: 'shed-pc' })
+        assert.equal((await tab).status, 302)
+      }
+      const before = opened().length
+      await on('own', '(window.__break(), 1)')
+      await until('it broke', () => on('own', 'window.__broke'))
+      await sleep(2000)
+      assert.deepEqual([await on('own', 'window.__s'), await heard(port), opened().length], [null, true, before], 'it is waited for, and nothing opens again')
+      const tab = answer(port, `code=CODE-ONE&state=${STATE}`)
+      assert.deepEqual(await said('own'), came(port))
+      assert.ok((await tab).body.includes('Approved for '))
+      // "Open again" too, from a page whose calls all go the other way now.
+      const again = newPort()
+      await opens('own', again)
+      await opens('own', again)
+      await invoke('own', 'sign_in_stop')
+    })
+    await anew()
+  }
 
   await check('only a maker the app knows, only back to this device', async () => {
     const before = opened().length, port = newPort()

@@ -137,6 +137,24 @@ const toOther = async () => {
   await invoke('own', 'hub_show', { id: (await list()).find((h) => !h.own)!.id })
   await until('its page', async () => (await state('further'))?.text.includes('work') && (await seen('further')) === 'visible', 40)
 }
+/** The phone's own ways, which are iOS' (ios-hand). */
+const phoneOf = ({ HAND, startHand }: typeof import('./ios-hand.ts')) => {
+  const press = () => run.sh(`touch ${HAND}/asks/press`)
+  const locked = () => run.sh('xcrun simctl spawn "$udid" notifyutil -g com.apple.springboard.lockstate').endsWith(' 1')
+  return {
+    ready: async () => { startHand((script) => run.sh(script), process.env['VOCORUM_E2E_MAC'] ?? 'mac'); await until('the hand', () => run.sh(`ls ${HAND}/asks`).includes('ready'), 180) },
+    leaves: async (locks: boolean) => {
+      if (!locks) return void run.sh('xcrun simctl launch "$udid" com.apple.Preferences >/dev/null')
+      press()
+      await until('the phone locked', locked, 10)
+    },
+    back: async (wasLocked: boolean) => {
+      if (wasLocked) { press(); await sleep(1500) }
+      run.sh('xcrun simctl launch "$udid" dev.xipz.vocorum >/dev/null')
+    },
+    done: () => run.sh(`rm -rf ${HAND}`),
+  }
+}
 const signedIn = () => until('his own hub signed in', async () => (await state('own'))?.text.includes('work'), 60)
 
 let failed = 0
@@ -170,6 +188,7 @@ try {
     curl: ios || mac ? ['ssh', '-o', 'BatchMode=yes', process.env['VOCORUM_E2E_MAC'] ?? 'mac', 'curl'] : win ? ['/mnt/c/Windows/System32/curl.exe'] : ['curl'],
     trust: () => run.sh(`umask 077; printf '%s' '${fs.readFileSync(A.files.caCert, 'utf8')}' > ca.pem; xcrun simctl keychain "$udid" add-root-cert ca.pem`),
     hands: pad ? await ios!.handsIos() : null,
+    phone: ios && !pad ? phoneOf(await import('./ios-hand.ts')) : null,
     picture: (name) => run.sh(`mkdir -p "$HOME/vocorum-staging.noindex/probes/sign-in-shots"; xcrun simctl io "$udid" screenshot --type=png "$HOME/vocorum-staging.noindex/probes/sign-in-shots/${pad ? 'ipad' : 'iphone'}-${name}.png" >/dev/null 2>&1`),
     written: () => run.sh(`ls; cat ../driver.log ../app.log 2>/dev/null || true; ${ios ? `${ios.IOS_SAID('--last 20m')} || true; ` : ''}grep -rahoE '${makers.SECRET}' ${ios ? 'config/ "$data/Library/Caches" "$data/tmp"' : '.'} 2>/dev/null || true`) })
   else if (process.argv.includes('--left')) await (await import('./homes-left.ts')).left(kit, (script) => run.sh(script))

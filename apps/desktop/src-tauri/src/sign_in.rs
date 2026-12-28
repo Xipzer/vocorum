@@ -29,7 +29,7 @@ use serde_json::{json, Value};
 use subtle::ConstantTimeEq;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
-use tokio::sync::{oneshot, Notify};
+use tokio::sync::{oneshot, watch, Notify};
 use tokio::task::JoinSet;
 use tokio::time::{sleep, sleep_until, timeout, Instant};
 use url::Url;
@@ -278,13 +278,21 @@ struct Limits {
 
 const LIMITS: Limits = Limits { whole: Duration::from_secs(600), next: Duration::from_secs(5), reads: Duration::from_millis(1500), head: Duration::from_secs(5) };
 
+type Answer = Result<Came, &'static str>;
+
+/// What the page of a hub asked last, and what is answered to it.
+struct Call {
+  page: String,
+  what: String,
+  answer: watch::Receiver<Option<Answer>>,
+}
+
 /// The one sign-in of the app.
 struct SignIn {
   now: Mutex<(u64, Option<Now>)>,
   /// Held by whoever listens: the next one begins once the port is free.
   ears: tokio::sync::Mutex<()>,
-  /// The page that asked last, and for which address.
-  last: Mutex<Option<(String, String)>>,
+  last: Mutex<Option<Call>>,
   back: Notify,
   limits: Limits,
 }
@@ -298,16 +306,31 @@ impl SignIn {
     self.now.lock().unwrap_or_else(|e| e.into_inner())
   }
 
-  /// A page that loads anew cuts off the call it waits for, and Tauri takes that for a blocked channel and sends the call once
-  /// more another way (its ipc-protocol.js). The maker's page would open a second time with nobody to hear its answer.
-  /// He may well open the same address again himself: that call comes the first way.
-  fn sent_again(&self, page: &str, url: &str, first_way: bool) -> bool {
-    let mut last = self.last.lock().unwrap_or_else(|e| e.into_inner());
-    if first_way {
-      *last = Some((page.into(), url.into()));
-      return false;
+  /// A web view can break off a call that waits: the page loads anew, or he was in another app. Tauri takes that for a blocked
+  /// channel and sends the call once more another way (its ipc-protocol.js), which is not `first_way`. That one begins nothing:
+  /// it gets the first one's answer. Is its page gone, then so is what it waited for.
+  /// `what` he may well ask for again himself ("Open again"): that call comes the first way, or nothing broke before it.
+  async fn once(&self, page: &str, what: String, first_way: bool, does: impl Future<Output = Answer>) -> Answer {
+    let again = |call: &mut Call| call.page == page && call.what == what;
+    let sent = if first_way { None } else { self.last().take_if(again) };
+    if let Some(mut call) = sent {
+      return call.answer.wait_for(Option::is_some).await.ok().and_then(|answer| answer.clone()).unwrap_or(Ok(Came::Ended("stopped")));
     }
-    last.take_if(|(asked, of)| asked == page && of == url).is_some()
+    let (tell, answer) = watch::channel(None);
+    if first_way {
+      *self.last() = Some(Call { page: page.into(), what: what.clone(), answer: answer.clone() });
+    }
+    let came = does.await;
+    // The maker's answer may have come while the call was broken. The rest the page has heard, and he may ask for it again.
+    if !matches!(came, Ok(Came::Address(_) | Came::Refused(_) | Came::Ended("stopped"))) {
+      self.last().take_if(|call| call.answer.same_channel(&answer));
+    }
+    tell.send_replace(Some(came.clone()));
+    came
+  }
+
+  fn last(&self) -> MutexGuard<'_, Option<Call>> {
+    self.last.lock().unwrap_or_else(|e| e.into_inner())
   }
 
   /// Opens the page and waits for its answer. `open` and `shut` get this sign-in's number.
@@ -494,26 +517,28 @@ fn from_page(home: &Home, url: &str) -> Result<Asked, &'static str> {
   Ok(found)
 }
 
-#[tauri::command]
-pub async fn sign_in_page(home: Home, request: tauri::ipc::Request<'_>, url: String, computer: String) -> Result<Value, String> {
-  let asked = from_page(&home, &url)?;
-  // Tauri's own header, which only its first way has.
-  if SIGN_IN.sent_again(&home.label, &url, request.headers().contains_key("Tauri-Callback")) {
-    SIGN_IN.stop(&home.label);
-    return Ok(Came::Ended("stopped").said());
-  }
-  let (opens, shuts) = (home.app.clone(), home.app.clone());
-  Ok(SIGN_IN.begin(&home.label, asked, computer, |id, url| open(opens, id, url), move |id| shut(&shuts, id)).await?.said())
+/// Tauri's own header, which only its first way has.
+fn first_way(request: &tauri::ipc::Request<'_>) -> bool {
+  request.headers().contains_key("Tauri-Callback")
 }
 
 #[tauri::command]
-pub async fn sign_in_next(home: Home, url: String, computer: String) -> Result<Value, String> {
+pub async fn sign_in_page(home: Home, request: tauri::ipc::Request<'_>, url: String, computer: String) -> Result<Value, String> {
   let asked = from_page(&home, &url)?;
-  Ok(SIGN_IN.next(&home.label, asked, computer).await?.said())
+  let (opens, shuts) = (home.app.clone(), home.app.clone());
+  let begins = SIGN_IN.begin(&home.label, asked, computer, |id, url| open(opens, id, url), move |id| shut(&shuts, id));
+  Ok(SIGN_IN.once(&home.label, format!("page {url}"), first_way(&request), begins).await?.said())
+}
+
+#[tauri::command]
+pub async fn sign_in_next(home: Home, request: tauri::ipc::Request<'_>, url: String, computer: String) -> Result<Value, String> {
+  let asked = from_page(&home, &url)?;
+  Ok(SIGN_IN.once(&home.label, format!("next {url}"), first_way(&request), SIGN_IN.next(&home.label, asked, computer)).await?.said())
 }
 
 #[tauri::command]
 pub fn sign_in_stop(home: Home) {
+  SIGN_IN.last().take_if(|call| call.page == home.label);
   gone(&home);
 }
 
@@ -879,20 +904,71 @@ mod tests {
     assert_eq!(shuts.load(Ordering::SeqCst), 1);
   }
 
-  #[test]
-  fn only_the_same_call_sent_once_more_is_not_opened() {
-    let sign = quick();
-    let (one, two) = ("https://maker.example/authorize?state=1", "https://maker.example/authorize?state=2");
-    // Where the first way is not there at all every call comes the other.
-    assert!(!sign.sent_again("main", one, false));
-    assert!(!sign.sent_again("main", one, true));
-    // "Open again".
-    assert!(!sign.sent_again("main", one, true));
-    assert!(!sign.sent_again("main", two, false));
-    assert!(!sign.sent_again("hub-1", one, false));
-    assert!(sign.sent_again("main", one, false));
-    // Tauri sends a call again only once: this one he asked for.
-    assert!(!sign.sent_again("main", one, false));
+  /// A call that is made, how often one began, and what ends it.
+  fn made(sign: &'static SignIn, page: &'static str, what: &str, first_way: bool, began: &Arc<AtomicUsize>) -> (Task, oneshot::Sender<Answer>) {
+    let ((tell, told), began, what) = (oneshot::channel(), began.clone(), what.to_string());
+    let task = tokio::spawn(sign.once(page, what, first_way, async move {
+      began.fetch_add(1, Ordering::SeqCst);
+      told.await.unwrap()
+    }));
+    (task, tell)
+  }
+
+  #[tokio::test]
+  async fn a_call_sent_once_more_begins_nothing_and_gets_the_same_answer() {
+    let address = || Ok(Came::Address("http://127.0.0.1/".into()));
+    for late in [false, true] {
+      let (sign, began) = (quick(), Arc::new(AtomicUsize::new(0)));
+      let (one, tell) = made(sign, "main", "page a", true, &began);
+      sleep(Duration::from_millis(50)).await;
+      if late {
+        tell.send(address()).unwrap();
+        assert_eq!(one.await.unwrap(), address());
+        assert_eq!(made(sign, "main", "page a", false, &began).0.await.unwrap(), address());
+      } else {
+        let (again, _) = made(sign, "main", "page a", false, &began);
+        sleep(Duration::from_millis(50)).await;
+        assert!(!again.is_finished());
+        tell.send(address()).unwrap();
+        assert_eq!((one.await.unwrap(), again.await.unwrap()), (address(), address()));
+      }
+      assert_eq!(began.load(Ordering::SeqCst), 1, "late: {late}");
+      // Tauri sends a call again only once: this one he asked for.
+      let _again = made(sign, "main", "page a", false, &began);
+      sleep(Duration::from_millis(50)).await;
+      assert_eq!(began.load(Ordering::SeqCst), 2, "late: {late}");
+    }
+  }
+
+  #[tokio::test]
+  async fn what_he_asks_for_again_himself_begins() {
+    let (sign, began) = (quick(), Arc::new(AtomicUsize::new(0)));
+    let mut open = Vec::new();
+    for (count, (page, what, first_way)) in [
+      // Where the first way is not there at all every call comes the other.
+      ("main", "page a", false),
+      ("main", "page a", false),
+      ("main", "page a", true),
+      // "Open again".
+      ("main", "page a", true),
+      ("main", "page b", false),
+      ("main", "next a", false),
+      ("hub-1", "page a", false),
+    ].into_iter().enumerate() {
+      open.push(made(sign, page, what, first_way, &began));
+      sleep(Duration::from_millis(50)).await;
+      assert_eq!(began.load(Ordering::SeqCst), count + 1, "{page} {what} {first_way}");
+    }
+    // The page has heard how this one ended.
+    for came in [Ok(Came::Closed), Ok(Came::Ended("time")), Ok(Came::Taken), Err("NO_BROWSER")] {
+      let before = began.load(Ordering::SeqCst);
+      let (one, tell) = made(sign, "main", "page c", true, &began);
+      tell.send(came).unwrap_or_default();
+      let _ = one.await.unwrap();
+      open.push(made(sign, "main", "page c", false, &began));
+      sleep(Duration::from_millis(50)).await;
+      assert_eq!(began.load(Ordering::SeqCst), before + 2);
+    }
   }
 
   #[tokio::test]
