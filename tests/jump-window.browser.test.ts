@@ -86,8 +86,9 @@ test.skipIf(!behaviour)(`Jump to present with a saved history: ${mode}`, async (
     await go(room.id)
     await row(49).waitFor()
     await expect.poll(() => requests.includes('latest')).toBe(true)
+    // The rows out of sight are drawn a moment later.
+    await expect.poll(async () => (await position()).total).toBe(50)
     const kept = await position()
-    expect(kept.total).toBe(50)
     expect(await read()).toBe(ids[49])
     const early = mode === 'early' || mode === 'interrupted'
     if (early || mode === 'channel') {
