@@ -472,7 +472,7 @@ test.skipIf(!behaviour)('a press whose answer was lost asks for the same again, 
 test.skipIf(!behaviour)('a press that goes on at a page outside opens it, on a phone too', async () => {
   const p = await f.page('phone')
   try {
-    const row = { id: 'tailscale-ends', group: 'hub', state: 'todo', title: 'Tailscale', line: 'Sign in again by 12 January, or your devices lose this hub.', run: { id: 'cure', label: 'Sign in to Tailscale' } }
+    const row = { id: 'tailscale-ends', group: 'hub', state: 'todo', title: 'Tailscale', line: 'Sign in again as sam@example.com by 12 January, or your devices lose this hub.', run: { id: 'cure', label: 'Sign in to Tailscale' } }
     await p.route('**/client/setup/health*', (r) => r.fulfill({ json: { ...HEALTH, rows: [row] } }))
     await p.route('**/client/setup/health/cure', (r) => r.fulfill({ json: { opens: 'https://login.example.com/a/1' } }))
     await p.context().route('https://login.example.com/**', (r) => r.fulfill({ contentType: 'text/html', body: 'Sign in' }))

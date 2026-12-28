@@ -48,6 +48,8 @@ export function ownNetwork(paths: Pick<HubPaths, 'root'>, allow: string[]): (Net
 
 /** From so long before its end his sign-in is worth a press. */
 const SOON_MS = 14 * 24 * 3600_000
+// A program that is not in after so long where the one before it was: that one goes on.
+const IN_WITHIN_MS = 120_000
 const CERT_LOOK_MS = 24 * 3600_000, CERT_AGAIN_MS = 30 * 60_000, PORT_AGAIN_MS = 5000, QUIET_AGAIN_MS = 10_000
 const AGAIN_MS = [1000, 2000, 5000, 15_000, 60_000]
 type Said = { is: string; [key: string]: unknown }
@@ -101,8 +103,12 @@ export class OwnWay {
     return this.now
   }
 
-  /** In, and under the address and name that the hub's devices know. After a new sign-in Tailscale may have given it others: then setup moves the listener. */
-  serves(listener: Pick<PrivateListenerConfig, 'address' | 'names'>) { return this.up() && this.now.address === listener.address && this.now.name === listener.names[0] }
+  /** In, and under the address, the name and the account that the hub's devices know. After a new sign-in Tailscale may have given it others: then setup
+   *  moves the listener. The account alone can be another: his address for mail changed, or two people share a network. */
+  serves(listener: Pick<PrivateListenerConfig, 'address' | 'names'>) {
+    const { address, name, login } = this.now
+    return this.up() && address === listener.address && name === listener.names[0] && login === (this.config.tailscaleLogin ?? login)
+  }
 
   /** When his sign-in there runs out, once that is near: after it no device of his reaches this hub. */
   ends() { const at = this.now.expires; return this.up() && at && Date.parse(at) - Date.now() < SOON_MS ? at : null }
@@ -149,12 +155,19 @@ export class OwnWay {
   // A newer program has come: it may close a hole, so it does not wait for the next start of the hub, only for a quiet moment.
   private async anew() {
     while (this.child && !(await this.quiet())) await new Promise((done) => setTimeout(done, QUIET_AGAIN_MS).unref())
-    const child = this.child
+    const child = this.child, wasUp = this.up()
     if (!child || !this.wanted) return
     this.child = null
     this.shut()
     await ended(child)
-    if (this.wanted && !this.child) await this.run()
+    if (!this.wanted || this.child) return
+    await this.run()
+    const next = this.child as ChildProcess | null
+    if (wasUp && next) setTimeout(() => {
+      if (this.child !== next || !this.unproved) return
+      console.error('[own way] the newer program does not get in, so the one from before goes on')
+      next.kill('SIGKILL')
+    }, IN_WITHIN_MS).unref()
   }
   private shut() {
     this.opened.clear()

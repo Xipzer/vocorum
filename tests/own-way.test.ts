@@ -283,7 +283,7 @@ test('before his sign-in there runs out he is told once, and signs in again with
     await expect.poll(() => hub.ownWay.now.phones).toEqual(['pixel'])
     expect(told).toEqual([soon])
     expect(keptWay(t.paths)).toMatchObject({ login: LOGIN, told: soon })
-    expect((await live(hub)).ends).toBe(soon)
+    expect((await live(hub)).ends).toEqual({ at: soon, account: LOGIN })
     expect(await cure(hub, 'tailscale-ends')).toBe('https://login.example.com/a/1')
     // It stays up meanwhile.
     expect((await h2('/client/state')).status).toBe(401)
@@ -364,6 +364,28 @@ test('a newer program that falls over here before it was in: the one from before
   } finally { await way.stop() }
 }, 20_000)
 
+test('a newer program that runs and does not get in: after two minutes the one from before goes on', async () => {
+  const root = fs.mkdtempSync(path.join(box, 'mute-')), asked: boolean[] = []
+  signedIn(LOGIN)
+  const way = new OwnWay({ root }, { tailscaleLogin: null }, async (_, { former }) => { asked.push(former); return former || asked.length === 1 ? program() : [process.execPath, '-e', 'process.stdin.resume().on("end", () => process.exit(0))'] })
+  try {
+    await way.start()
+    await expect.poll(() => way.up()).toBe(true)
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    await way['anew']()
+    expect([way.up(), asked]).toEqual([false, [false, false]])
+    await vi.advanceTimersByTimeAsync(119_000)
+    expect(way['child']!.signalCode).toBeNull()
+    await vi.advanceTimersByTimeAsync(1000)
+    vi.useRealTimers()
+    await expect.poll(() => way['falls']).toBeGreaterThan(0)
+    clearTimeout(way['retry']!)
+    await way['run']()
+    await expect.poll(() => way.up()).toBe(true)
+    expect(asked).toEqual([false, false, true])
+  } finally { vi.useRealTimers(); await way.stop() }
+}, 20_000)
+
 test('a network that asks about each device, and a program that does not start here: each said in plain words', async () => {
   const { reach } = await import('../src/reach.ts')
   const at = async (way: OwnWay) => (await reach({ ...t.paths, root }, { ...hub.options.config, privateListener: null }, hub.store, way)).tailscale
@@ -412,5 +434,10 @@ test('the first time: his page to sign in, then its name', async () => {
     expect([way.now.is, keptWay({ root })?.login]).toEqual(['other', 'sam@example.com'])
     way.take('kim@example.com')
     expect([way.now.is, keptWay({ root })?.login]).toEqual(['on', 'kim@example.com'])
+    // At the same address and name still: the hub lets in the account that it was set up with, so it is set up again.
+    const at = { address: ADDRESS, names: [NAME] }
+    expect(way.serves(at)).toBe(true)
+    Object.assign(way['config'], { tailscaleLogin: 'sam@example.com' })
+    expect(way.serves(at)).toBe(false)
   } finally { await way.stop(); signedIn(LOGIN) }
 })
