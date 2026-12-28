@@ -49,6 +49,8 @@ import { scrollList, useScrollAnchor } from './scroll-anchor.ts'
 import { restTop, useRowsGlide } from './rows-glide.ts'
 import { extensions, type ClientExtension, type RailEntry } from './extensions.tsx'
 import { pageAt } from './pages.tsx'
+import { HelpButton } from './help/HelpPage.tsx'
+import { WalkHost } from './help/Walk.tsx'
 import { ShellMark, useLeftShells } from './TerminalPage.tsx'
 import { inShell } from './terminal-live.ts'
 import { useInboxAlerts } from './inbox-alerts.ts'
@@ -300,7 +302,7 @@ const takeRoute: { current: (() => void) | null } = { current: null }
 const OPEN_WAIT_MS = 250
 // He asked for this chat: how long it takes is counted from his press (chat-open.ts).
 const askChat = (id: string | null) => (id && /^\d+$/.test(id) ? chatAsked(id, store.data.messages[id]) : chatAsked(null))
-const routeNow = () => (/^#\/x\/[\w-]+$/.test(location.hash) ? `x:${location.hash.slice(4)}` : (/^#\/c\/(\d+)/.exec(location.hash)?.[1] ?? null))
+const routeNow = () => (/^#\/x\/help(\/|$)/.test(location.hash) ? 'x:help' : /^#\/x\/[\w-]+$/.test(location.hash) ? `x:${location.hash.slice(4)}` : (/^#\/c\/(\d+)/.exec(location.hash)?.[1] ?? null))
 function navigate(next: string) {
   if (next !== routeNow()) askChat(next)
   goTo(next === 'inbox' ? `#/${next}` : next.startsWith('x:') ? `#/x/${next.slice(2)}` : `#/c/${next}`, () => takeRoute.current?.())
@@ -627,7 +629,7 @@ function UserPanel({ state }: { state: HubState }) {
         </span>
       </button>
       {statusSheet && createPortal(<Sheet spec={statusSheet} opening={statusOpen!} onClose={() => setStatusOpen(null)} />, document.body)}
-      {alerts ? createPortal(<><HubUpdateBadge /><DashboardButtons /><InboxButton desktop /></>, alerts) : <><DashboardButtons /><InboxButton /></>}
+      {alerts ? createPortal(<><HubUpdateBadge /><DashboardButtons /><InboxButton desktop /><HelpButton /></>, alerts) : <><DashboardButtons /><InboxButton /></>}
       {!alerts && <HubUpdateBadge />}
       {desktop && !alerts && !guest && <PanelMore />}
       {desktop && !guest && <UserAudioControls />}
@@ -4164,6 +4166,7 @@ function Main() {
         Skip to the conversation
       </button>
       <Tooltips />
+      <WalkHost open={open} />
       <WhenHost />
       <RenameHost />
       <SignInHost />

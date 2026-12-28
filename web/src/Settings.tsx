@@ -2051,6 +2051,8 @@ export function Settings({ initial, onClose }: { initial?: string; onClose: () =
     { heading: 'User Settings', items: USER_SECTIONS.filter(kept).filter((i) => i.id !== 'passes' || passesHere()).filter((i) => i.id !== 'health' || (state.hub_owner === true && state.features?.includes('setup-health') === true)).filter((i) => i.id !== 'backup' || state.features?.includes('backup') === true).map((i) => (i.id === 'privacy' ? { ...i, keywords: [i.keywords, canLock() && 'app lock face id touch id windows hello passcode', showsPreviews(state) && 'link previews notes on previews', recordsUse(state) && 'how you use the app record how i use the app recording show touches see the timeline erase what was recorded felt wrong'].filter(Boolean).join(' ') } : waiting(i))) },
     // Updates: this app's on desktop, the hub's own for its owner.
     { heading: 'App Settings', items: APP_SECTIONS.filter(kept).filter((i) => i.id === 'keybinds' ? !phone : i.id !== 'updates' || desktopUpdates || state.hub_owner === true).map(waiting) },
+    // Where Discord's phone app has its Support, too: what helps, before the way out.
+    { heading: 'Support', items: [{ id: 'help', label: 'Help', icon: 'help', run: () => { onClose(); goTo('#/x/help') } }] },
     ...(signedIn.local ? [] : [{ items: [{ id: 'signout', label: 'Log Out', icon: 'signout' as const, red: true, run: askLogOut }] }]),
   ]
   // Channels, roles and permissions only for people who may manage them, like Discord.
