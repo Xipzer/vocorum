@@ -233,7 +233,7 @@ test.skipIf(!ready)('every dialog has a role and a name, keeps Tab inside, close
   ]
   for (const item of cases) {
     await item.open()
-    const dialog = page.getByRole('dialog', { name: item.name })
+    const dialog = page.getByRole('dialog', { name: item.name }).or(page.getByRole('alertdialog', { name: item.name }))
     await dialog.waitFor()
     expect(await dialog.getAttribute('aria-modal'), `${item.name} is modal`).toBe('true')
     await expect.poll(() => focusIn(dialog), { message: `${item.name} takes focus` }).toBe(true)
