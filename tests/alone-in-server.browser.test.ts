@@ -85,7 +85,7 @@ for (const size of ['phone', 'desktop'] as const) {
       await d.waitFor()
       expect(await d.getByText('Channel Type').count()).toBe(0)
       await d.getByLabel('Channel Name').fill('Rose Beds')
-      await expect.poll(async () => (await d.locator('.channel-agent-head').innerText()).replace(/\s+/g, ' ')).toMatch(/Maple .*Projects\/rose-beds$/)
+      await expect.poll(async () => (await d.locator('.channel-agent-head').innerText()).replace(/\s+/g, ' ').trim()).toMatch(/Maple .*Projects\/rose-beds$/)
       await shot('3-dialog')
       // The agent is in the server a moment before the channel is: the dialog stays for its steps.
       maple.pause = 600
