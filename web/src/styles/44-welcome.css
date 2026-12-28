@@ -145,6 +145,8 @@
 .extra-row {
   border-top: 1px solid var(--line-card);
 }
+/* Not on this computer: there, and out of reach. */
+.extra-row[data-never] :is(svg, b) { opacity: .6; }
 .extra-size {
   flex: none;
   white-space: nowrap;

@@ -96,7 +96,8 @@ export function useMove(): Moving | null {
 }
 
 function MoveSheet({ found, onClose, onMove }: { found: NonNullable<Move['found']>; onClose: () => void; onMove: (copy: boolean) => Promise<unknown> }) {
-  const [copy, setCopy] = useState<'yes' | 'no' | null>(null)
+  // Where only one of the two can be had it is no question.
+  const [copy, setCopy] = useState<'yes' | 'no' | null>(found.without ? null : 'yes')
   return (
     <Dialog title="Move from Discord" sub={[found.you && `You are ${found.you}`, count(found.threads, 'thread')].filter(Boolean).join(' · ')} className="move-sheet" onClose={onClose} footer={(close) => <>
       <button className="button" onClick={close}>Cancel</button>
@@ -110,11 +111,13 @@ function MoveSheet({ found, onClose, onMove }: { found: NonNullable<Move['found'
           </li>
         ))}
       </ul>
+      {!found.without ? <p className="move-theirs">What you write in Vocorum goes to Discord too, pasted passwords included.</p> : <>
       <h3>Also send what you write in Vocorum to Discord?</h3>
       <Radios name="move-copy" label="Also send what you write in Vocorum to Discord?" value={copy} onChange={setCopy} options={[
         { id: 'yes', label: 'Yes, both show the same', note: 'Discord then stores your messages, pasted passwords included.' },
-        { id: 'no', label: 'No, only bring Discord here', ...(!found.without && { off: 'Comes with an update of Vocorum' }) },
+        { id: 'no', label: 'No, only bring Discord here' },
       ]} />
+      </>}
       <p className="move-theirs">Your Discord bot will run on Vocorum's Kimaki. Stop gives you yours back.</p>
       {found.keys?.length ? <p className="move-theirs">Your agents keep what your Terminal gave them: {some(found.keys)}.</p> : null}
     </Dialog>

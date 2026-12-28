@@ -164,10 +164,14 @@ export async function missingAfterRestart(paths: HubPaths): Promise<{ manager: A
   return { manager, missing }
 }
 
+/** Tried since this hub started, and the computer does not let its own user turn it on: nothing in the app can. */
+let notAllowed = false
+
 export async function restartCheck(paths: HubPaths, setup: string): Promise<Check> {
   const { manager, missing } = await missingAfterRestart(paths)
   const said = { title: 'After a restart', group: 'hub' as const }
   if (!missing.length) return row('comes-back', 'ok', process.platform === 'linux' ? 'All of it comes back by itself.' : 'All of it comes back once you log in there.', said)
+  if (notAllowed && missing.every((m) => m.what === 'login')) return row('comes-back', 'ok', 'It comes back once somebody logs in there.', said)
   const none = missing.filter((m) => m.how === 'none').map((m) => m.what), who = missing.map((m) => m.what)
   const line = !who.includes('hub') && !who.includes('agent') ? 'It comes back only once somebody logs in there.' : who.includes('hub') ? 'The hub does not come back by itself.' : 'The agent does not come back by itself.'
   const fix = [none.includes('hub') && setup, none.includes('agent') && 'vocorum kimaki connect', missing.some((m) => m.how === 'off') && (manager === 'task' ? 'Turn its task on in Task Scheduler, Vocorum' : `loginctl enable-linger; systemctl --user enable ${serviceName(paths)} ${agentServiceName(paths)}`)].filter(Boolean).join('; ')
@@ -189,7 +193,8 @@ async function comesBackFromNow(paths: HubPaths) {
   if (units.length) await run('systemctl', ['--user', 'enable', ...units.map((unit) => `${unit}.service`)], { timeout: 15_000 })
   if (!missing.some((m) => m.what === 'login')) return
   await run('loginctl', ['--no-ask-password', 'enable-linger'], { timeout: 15_000 }).catch(() => {})
-  if (!(await lingers())) throw new HttpError(409, 'This computer asks for a password for that. Run there: loginctl enable-linger')
+  notAllowed = !(await lingers())
+  if (notAllowed) throw new HttpError(409, 'This computer does not allow that. Vocorum comes back once you log in there.')
   fs.writeFileSync(lingerMark(paths), '')
 }
 

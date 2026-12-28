@@ -1566,7 +1566,7 @@ export function connectEvents(onEvent: (t: string, d: any) => void, onOpen: (foc
 }
 
 /** One thing this hub can do (src/extras.ts). `gb`: what is still to be fetched for it. */
-export type Extra = { id: 'talk' | 'voice-notes' | 'alerts' | 'usage' | 'backup' | 'updates'; state: 'on' | 'loading' | 'waiting' | 'off' | 'failed'; line: string; sound?: true; gb?: number; percent?: number }
+export type Extra = { id: 'talk' | 'voice-notes' | 'alerts' | 'usage' | 'backup' | 'updates'; state: 'on' | 'loading' | 'waiting' | 'off' | 'failed'; line: string; sound?: true; /** Not on this computer; its line says why. */ never?: true; gb?: number; percent?: number }
 export type VoiceNotesHere = {
   state: 'none' | 'loading' | 'on' | 'failed'
   percent?: number

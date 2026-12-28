@@ -9,6 +9,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi 
 import { hubPaths, initHub, loadConfig, type HubPaths } from '../src/config.ts'
 import { printChecks, type Check } from '../src/doctor.ts'
 import { ago, backupCheck, cure, filesCheck, live, liveChecks, restartCheck, startsWithComputer, type Live, type Phone } from '../src/gets.ts'
+import type { Hub } from '../src/hub.ts'
 import { choose, writeState } from '../src/night-copy.ts'
 import { healthRows, type Health } from '../src/setup-health.ts'
 import { memberDevice, pairedDevice, startTestHub } from './helpers.ts'
@@ -149,6 +150,11 @@ describe('on a hub’s folder', () => {
     await startsWithComputer(paths)
     expect(fs.readFileSync(asked, 'utf8')).toBe('x\n')
     expect(await check()).toEqual(['warn', 'It comes back only once somebody logs in there.', 'Start by itself'])
+
+    // Where only an administrator may turn it on: tried, then it is said as it is, with nothing to press.
+    system(false)
+    await expect(cure({ options: { paths } } as Hub, 'comes-back')).rejects.toThrow('This computer does not allow that.')
+    expect(await check()).toEqual(['ok', 'It comes back once somebody logs in there.', null])
 
     fs.writeFileSync(path.join(paths.root, 'desk.env'), '# kimaki: /usr/bin/node /opt/kimaki/cli.js\n')
     units[agent] = 'disabled'; system(true)

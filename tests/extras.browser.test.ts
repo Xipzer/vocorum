@@ -247,3 +247,18 @@ test.skipIf(!ready)('what is not on yet stays at the start of Home for the first
   expect(await card.count()).toBe(0)
   await p.context().close()
 }, 60_000)
+
+for (const size of ['desktop', 'phone'] as const) test.skipIf(!ready)(`a computer too weak for Talk says so in Talk's row, with nothing to press, and it does not count: ${size}`, async () => {
+  const weak: Extra = { id: 'talk', state: 'waiting', line: 'Not on this computer: its processor is too old. A newer one can.', never: true }
+  const { p, given, card, row } = await page(size, [weak, notes, usage, backup, updates], true)
+  await row('talk').getByText('Not on this computer').waitFor()
+  await still(p, `extras-weak-${size}`)
+  expect(await row('talk').getByRole('button').count()).toBe(0)
+  expect(await card.locator('.extras-head [role=status]').innerText()).toBe('2 of 5 not on yet · 0.8 GB')
+  given.rows = [weak, on(notes), usage, backup, on(updates)]
+  await p.reload()
+  await expect.poll(() => card.locator('.extras-head [role=status]').innerText()).toBe('All on')
+  await p.reload()
+  await p.locator('.welcome-all-on').waitFor()
+  await p.context().close()
+}, 60_000)

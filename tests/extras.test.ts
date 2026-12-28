@@ -69,7 +69,7 @@ test('Talk: the strength that suits this computer, and no row where neither runs
   const now = (more: Partial<TalkSetupState>): TalkSetupState => ({ state: 'none', strength: null, options: [best, light], ...more })
   expect(talkExtra(now({}))).toMatchObject({ state: 'off', gb: 3.7 })
   expect(talkExtra(now({ options: [{ ...best, recommended: false, off: 'No card.' }, { ...light, recommended: true }] }))).toMatchObject({ gb: 1.1 })
-  expect(talkExtra(now({ options: [{ ...best, off: 'No.' }, { ...light, off: 'No.' }] }))).toBeNull()
+  expect(talkExtra(now({ options: [{ ...best, off: 'No.' }, { ...light, off: 'Talk needs a processor from about 2013 or later (with AVX2) to listen in time.' }] }))).toEqual({ id: 'talk', state: 'waiting', never: true, line: 'Not on this computer: its processor is too old. A newer one can.' })
   expect(talkExtra(now({ options: [{ ...best, off: 'No.' }, { ...light, off: 'Talk needs 4 GB, and 1.2 GB are free.' }] }))).toMatchObject({ state: 'waiting', line: expect.stringContaining('1.2 GB are free') })
   expect(talkExtra(now({ state: 'on', by_hand: true }))).toBeNull()
   expect(talkExtra(now({ state: 'failed', why: 'fetch failed', waits: 'net', percent: 12 }))).toEqual({ id: 'talk', state: 'waiting', line: 'Waits for the internet, then goes on', percent: 12 })

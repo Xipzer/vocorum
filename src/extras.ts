@@ -20,21 +20,29 @@ import { modeOf, type UpdateMode } from './updates.ts'
 import type { VoiceNotesHere } from './voice-notes.ts'
 
 export const EXTRAS_FEATURE = 'extras'
-export type Extra = { id: 'talk' | 'voice-notes' | 'usage' | 'backup' | 'updates'; state: 'on' | 'loading' | 'waiting' | 'off' | 'failed'; line: string; /** Still to be fetched. */ gb?: number; /** Only what reads the recordings is missing (ffmpeg.ts). */ sound?: true; percent?: number }
+export type Extra = { id: 'talk' | 'voice-notes' | 'usage' | 'backup' | 'updates'; state: 'on' | 'loading' | 'waiting' | 'off' | 'failed'; line: string; /** Still to be fetched. */ gb?: number; /** Only what reads the recordings is missing (ffmpeg.ts). */ sound?: true; /** Not on this computer, and why. An older page draws it as one that waits. */ never?: true; percent?: number }
 
 const and = (names: string[]) => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`)
 // Only the room for it is missing, which can come.
 const NO_ROOM = /GB are free\.$/
 const getting = (percent = 0) => `Getting it ready, ${percent}%`
 
-/** Null where this computer can run neither strength, or the person set his own up. */
+// The whole of it, with what somebody could do in a terminal, stands in Setup and health, Talk.
+const tooWeak = (why: string) => (
+  /processor/.test(why) ? 'Not on this computer: its processor is too old. A newer one can.'
+    : /GB in all/.test(why) ? 'Not on this computer: it has too little memory. A bigger one can.'
+      : /macOS 14/.test(why) ? 'Not on this Mac yet: it needs macOS 14 or later.'
+        : /Linux/.test(why) && !/preview/.test(why) ? 'Not on this computer yet: its Linux is too old.'
+          : 'Not on this computer.')
+
+/** Null where the person set his own up. */
 export function talkExtra(now: TalkSetupState): Extra | null {
   const best = now.options.find((o) => o.recommended && o.off === null) ?? now.options.find((o) => o.off === null)
   if (now.by_hand) return null
   if (now.waits) return { id: 'talk', state: 'waiting', line: WAITS[now.waits], percent: now.percent ?? 0 }
   if (!best && now.state === 'none') {
     const room = now.options.find((o) => o.id === 'light')?.off
-    return room && NO_ROOM.test(room) ? { id: 'talk', state: 'waiting', line: room } : null
+    return room && NO_ROOM.test(room) ? { id: 'talk', state: 'waiting', line: room } : { id: 'talk', state: 'waiting', line: tooWeak(room ?? ''), never: true }
   }
   const line = 'Speak to a thread, and hear its answers'
   if (now.state === 'loading') return { id: 'talk', state: 'loading', line: getting(now.percent), percent: now.percent ?? 0 }
@@ -51,7 +59,7 @@ export function voiceExtra(here: VoiceNotesHere, plans: PlanAccount[], env: Reco
     if (sound.now?.waits) return { id: 'voice-notes', state: 'waiting', line: WAITS[sound.now.waits], percent: sound.now.percent, sound: true }
     if (sound.now?.failed) return { id: 'voice-notes', state: 'failed', line: sound.now.failed, gb: missing, sound: true }
     if (sound.now) return { id: 'voice-notes', state: 'loading', line: getting(sound.now.percent), percent: sound.now.percent, sound: true }
-    return { id: 'voice-notes', state: 'off', line: 'Some from phones do not play here yet', gb: missing, sound: true }
+    return { id: 'voice-notes', state: 'off', line: here.off === null ? 'To hear all that phones record' : 'To hear all that phones record. This computer cannot write them out.', gb: missing, sound: true }
   }
   if (env?.['KIMAKI_WHISPER_URL']) return on('Your own speech server writes them out')
   if (plans.some((p) => p.provider === 'ChatGPT' && p.kind === 'plan' && p.status !== 'login')) return on('Your ChatGPT plan writes them out')

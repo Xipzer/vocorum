@@ -217,3 +217,23 @@ test('a service that falls and is started again has one Crashed for each fall, w
     await services().poll()
   }
 }, 60_000)
+
+test('the Kimaki that the hub stopped to take its place is no failed service, and is back in the list with Stop', async () => {
+  const was = fs.readFileSync(state, 'utf8'), side = path.join(t.hub.options.paths.root, 'discord-side.json')
+  const listed = () => services().list().map((s) => s.unit)
+  try {
+    machine([unit('poll-web.service'), unit('own-kimaki.service', { ActiveState: 'failed', SubState: 'failed', MainPID: 0 })])
+    await services().poll()
+    expect(listed()).toContain('own-kimaki.service')
+    fs.writeFileSync(side, JSON.stringify({ stage: 'ready', was: { how: 'systemd', name: 'own-kimaki.service', file: '/nowhere' } }))
+    await services().poll()
+    expect(listed()).toEqual(['poll-web.service'])
+    fs.rmSync(side)
+    await services().poll()
+    expect(listed()).toContain('own-kimaki.service')
+  } finally {
+    fs.rmSync(side, { force: true })
+    fs.writeFileSync(state, was)
+    await services().poll()
+  }
+}, 60_000)

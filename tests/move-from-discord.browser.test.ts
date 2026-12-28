@@ -99,3 +99,19 @@ for (const size of ['desktop', 'phone'] as const)
       await p.context().close()
     }
   }, 90_000)
+
+test.skipIf(!behaviour)('where only one answer can be had there is no question: Move can be pressed at once', async () => {
+  const p = await f.page('desktop'), now = { say: { ...NOW, found: { ...NOW.found!, without: false } } }
+  try {
+    const asked = await hub(p, now), content = await open(p, 'desktop')
+    await content.locator('[data-check="discord-move"]').getByRole('button', { name: 'Move' }).click()
+    const sheet = p.getByRole('dialog', { name: 'Move from Discord' })
+    await sheet.getByText('What you write in Vocorum goes to Discord too, pasted passwords included.').waitFor()
+    expect(await sheet.getByRole('radio').count()).toBe(0)
+    await shot(p, 'one-answer')
+    await sheet.getByRole('button', { name: 'Move', exact: true }).click()
+    await expect.poll(() => asked).toEqual(['POST {"copy":true}'])
+  } finally {
+    await p.context().close()
+  }
+}, 60_000)

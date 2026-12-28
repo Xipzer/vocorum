@@ -63,7 +63,7 @@ function useExtras() {
   // This device's own: the hub knows nothing of what it allows.
   const here: Extra[] = alerts || (pushSupported() && !alertsUnwanted()) ? [{ id: 'alerts', state: alerts ? 'on' : refused ? 'failed' : 'off', line: !alerts && refused ? refused : 'When an agent is done or asks you' }] : []
   const all = [...rows.filter((r) => SPOKEN.has(r.id)), ...here, ...rows.filter((r) => !SPOKEN.has(r.id) && (r.id !== 'usage' || r.state === 'on' || signIn))]
-  const missing = all.filter((r) => r.state === 'off' || r.state === 'failed'), one = missing.filter((r) => r.id !== 'usage')
+  const missing = all.filter((r) => r.state === 'off' || r.state === 'failed'), can = all.filter((r) => !r.never), one = missing.filter((r) => r.id !== 'usage')
   const gb = one.reduce((sum, r) => sum + (r.gb ?? 0), 0)
   const turnOn = (which: Extra[]) => feedback.run(async () => {
     // A phone asks for its permission only in answer to a tap, so that one goes first.
@@ -75,7 +75,7 @@ function useExtras() {
     if (ids.length) setRows(await api.turnOn(ids))
   })
   return {
-    all, missing, gb,
+    all, can, missing, gb,
     cancel: (row: Extra) => feedback.run(async () => {
       await (row.id === 'talk' ? api.talkSetup('none') : api.setVoiceNotes(false, row.sound && { sound: true }))
       await read()
@@ -101,7 +101,7 @@ const Got = ({ percent = 0 }: { percent?: number }) => <span className="connect-
 function ExtraRow({ row, onPress, onCancel }: { row: Extra; onPress: () => unknown; onCancel: () => unknown }) {
   const { icon, title, press = 'Turn on' } = LOOKS[row.id]
   return (
-    <div className="extra-row" data-extra={row.id}>
+    <div className="extra-row" data-extra={row.id} data-never={row.never}>
       <Icon name={icon} size={20} />
       <span className="welcome-text">
         <b>{title}</b>
@@ -110,6 +110,7 @@ function ExtraRow({ row, onPress, onCancel }: { row: Extra; onPress: () => unkno
       </span>
       {row.state === 'on' ? <><Icon name="tick" size={20} className="extra-on" /><span className="visually-hidden">On</span></>
         : row.percent !== undefined ? <PressButton className="button" aria-label={`${title}: Cancel`} onPress={async () => { await onCancel() }}>Cancel</PressButton>
+        : row.never ? null
         : row.state === 'waiting' ? <Icon name="clock" size={20} />
         : row.state !== 'loading' && <PressButton className="button" aria-label={`${title}: ${press}`} onPress={async () => { await onPress() }}>{row.state === 'failed' ? 'Try again' : press}</PressButton>}
     </div>
@@ -123,7 +124,7 @@ export function ExtrasCard({ alone = false }: { alone?: boolean }) {
   const grows = useGrows<HTMLDivElement>(endKept)
   const { head, all, open: openAll } = useOpens('extras')
   const shown = useRef(false)
-  shown.current ||= extras?.all.some((r) => r.state !== 'on') === true
+  shown.current ||= extras?.can.some((r) => r.state !== 'on') === true
   const open = !!extras && (shown.current || !alone)
   return (
     <Fold open={open} onGrows={endKept}>{open && (!shown.current ? (
@@ -137,7 +138,7 @@ export function ExtrasCard({ alone = false }: { alone?: boolean }) {
           <span className="welcome-icon"><Icon name="apps" size={20} /></span>
           <button type="button" className="welcome-text" aria-expanded={all} onClick={() => openAll(!all)}>
             <b>Everything it can do</b>
-            <span role="status">{extras.missing.length ? [`${extras.missing.length} of ${extras.all.length} not on yet`, extras.gb && size(extras.gb)].filter(Boolean).join(' · ') : extras.all.some((r) => r.state !== 'on') ? 'Getting ready' : 'All on'}</span>
+            <span role="status">{extras.missing.length ? [`${extras.missing.length} of ${extras.can.length} not on yet`, extras.gb && size(extras.gb)].filter(Boolean).join(' · ') : extras.can.some((r) => r.state !== 'on') ? 'Getting ready' : 'All on'}</span>
           </button>
           {extras.pressAll && <PressButton className="button success" onPress={async () => { openAll(true); await extras.pressAll?.() }}>Turn on all</PressButton>}
           <Icon name="chevron" size={16} />
@@ -153,7 +154,7 @@ export function ExtrasCard({ alone = false }: { alone?: boolean }) {
 export function ExtrasGroup({ shown }: { shown: boolean }) {
   const extras = useExtras()
   const kept = useRef(new Set<string>()).current
-  for (const r of extras?.all ?? []) if (r.state !== 'on') kept.add(r.id)
+  for (const r of extras?.can ?? []) if (r.state !== 'on') kept.add(r.id)
   const rows = extras?.all.filter((r) => kept.has(r.id)) ?? []
   const open = shown && !!extras && rows.length > 0
   return (
@@ -171,7 +172,7 @@ export function ExtrasRow() {
   const extras = useExtras()
   const [open, setOpen] = usePageOpen('extras')
   const kept = useRef(new Set<string>()).current
-  for (const r of extras?.all ?? []) if (r.state !== 'on') kept.add(r.id)
+  for (const r of extras?.can ?? []) if (r.state !== 'on') kept.add(r.id)
   const rows = extras?.all.filter((r) => kept.has(r.id)) ?? []
   if (!extras || !rows.length) return null
   const going = rows.find((r) => r.percent !== undefined)

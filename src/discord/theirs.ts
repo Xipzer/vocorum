@@ -163,7 +163,11 @@ const ended = async (pid: number, ms: number) => { for (const until = Date.now()
 
 /** Its service ends, and does not come up with the computer any more. */
 async function serviceOff(was: Was) {
-  if (was.how === 'systemd') await run('systemctl', ['--user', 'disable', '--now', was.name], { timeout: 120_000 })
+  if (was.how === 'systemd') {
+    await run('systemctl', ['--user', 'disable', '--now', was.name], { timeout: 120_000 })
+    // Kimaki ends on a stop with a number that systemd takes for a failure.
+    await run('systemctl', ['--user', 'reset-failed', was.name], { timeout: 10_000 }).catch(() => {})
+  }
   if (was.how !== 'launchd') return
   const target = `gui/${process.getuid?.()}/${was.name}`
   await text('launchctl', ['disable', target])

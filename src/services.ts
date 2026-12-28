@@ -17,6 +17,7 @@ import path from 'node:path'
 import { readReplicaStatus } from './replica-status.ts'
 import { promisify } from 'node:util'
 import type { Hub } from './hub.ts'
+import { readSide } from './discord/side.ts'
 import { kimakiDirs, type Links } from './links.ts'
 import { ADMIN_MACHINE } from './machine-names.ts'
 import { MessageUnits } from './message-units.ts'
@@ -303,8 +304,11 @@ export class Services {
     // test's, a trial's, a copy) sees the same units, whatever folder it runs on, and they are not its to touch.
     this.installed = all.some((u) => Number(u['MainPID']) === process.pid)
     const triggeredBy = new Map(parsed.filter((u) => u['Id']!.endsWith('.timer') && u['Triggers']).map((u) => [u['Triggers']!, u['Id']!]))
+    // The Kimaki whose place the hub's own took (discord/theirs.ts): started beside it both would answer. Stop there gives it back.
+    const side = readSide(this.hub.options.paths)?.was, aside = side?.how === 'systemd' ? side.name.replace(/\.service$/, '') : null
     for (const u of parsed) {
       const unit = u['Id']!
+      if (unit === `${aside}.service`) continue
       const kind = unit.endsWith('.timer') ? 'timer' : 'service'
       const status = statusOf(u)
       const transient = (u['FragmentPath'] ?? '').includes('/transient/')
