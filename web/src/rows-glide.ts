@@ -63,7 +63,8 @@ export function rowsGlide(list: HTMLElement): () => void {
   const runs = new Map<Element, Animation>()
   const note = () => {
     if (!scrolls(scroller)) scroller = scrollerOf(list)
-    const edge = list.getBoundingClientRect(), down = list.scrollTop, now = new Map<Element, Place | null>()
+    let edge = list.getBoundingClientRect(), beside = false
+    const start = edge, down = list.scrollTop, now = new Map<Element, Place | null>()
     // A dialog that still comes in is drawn smaller, and its rows nearer to one another than they stand.
     const size = edge.width / parseFloat(getComputedStyle(list).width)
     drawn = Math.abs(size - 1) > 0.001 ? size : 1
@@ -83,12 +84,22 @@ export function rowsGlide(list: HTMLElement): () => void {
         // out of it (the count of linked sessions, which lies over the row before it). An icon that is turned keeps its turn,
         // which the glide would take from it.
         const icon = el.localName === 'svg' && el.getBoundingClientRect().height > 0 && (gliding.has(el) || getComputedStyle(el).transform === 'none')
+        if (beside) edge = list.getBoundingClientRect()
         const at = el.getBoundingClientRect()
         if (icon || (el instanceof HTMLElement && (at.width || at.height || at.left || at.top || el.getClientRects().length))) now.set(el, { x: (at.left - edge.left) / drawn - by.x, y: (at.top - edge.top) / drawn + down - by.y, wide: at.width / drawn, tall: at.height / drawn, pinned: position === 'sticky' })
         if (goesIn(el, deep)) each(el, deep + 1, by)
       }
     }
     each(list, 1, NONE)
+    // The page it is on is on its way itself, and WebKit goes on with that while the rows are asked: each beside the list, then.
+    const { left, top } = list.getBoundingClientRect()
+    if (left !== start.left || top !== start.top) {
+      beside = true
+      over = new Set()
+      parts = []
+      now.clear()
+      each(list, 1, NONE)
+    }
     stood = now
     scrolled = scroller.scrollTop
     edgeAt = scroller.getBoundingClientRect().top

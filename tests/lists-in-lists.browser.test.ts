@@ -146,6 +146,27 @@ check('what stands in a dialog that still grows to its size is noted where it st
   expect(went).toEqual({ growing: [], grown: [], moved: [' undefined', 'last translate(0px, -60px)'] })
 })
 
+// WebKit goes on with a page's glide while the page is asked where its things stand. Here every question finds it 1 px further.
+check('a list that changes while its page is on its way: its rows go up or down, and not aside', async () => {
+  const p = await browser.newPage()
+  await p.route('http://127.0.0.1:9877/', (r) => r.fulfill({ contentType: 'text/html', body: `<div id="list"><p id="says">Read</p>${'<p>A row</p>'.repeat(30)}<p id="last">Last</p></div>` }))
+  await p.goto('http://127.0.0.1:9877/')
+  await p.addScriptTag({ content: script })
+  const went = await p.evaluate(async () => {
+    const list = document.getElementById('list')!, ask = Element.prototype.getBoundingClientRect
+    let gone = 0
+    Element.prototype.getBoundingClientRect = function () { const { x, y, width, height } = ask.call(this); return new DOMRect(x + (gone += 1), y, width, height) }
+    ;(window as unknown as { rowsGlide: (el: HTMLElement) => () => void }).rowsGlide(list)
+    await new Promise(requestAnimationFrame)
+    const more = document.createElement('div')
+    more.style.height = '60px'
+    document.getElementById('says')!.after(...Array.from({ length: 4 }, () => document.createElement('p')), more)
+    await new Promise((done) => setTimeout(done))
+    return [...new Set(document.getAnimations().map((a) => String((a.effect as KeyframeEffect).getKeyframes()[0]!['transform'])).filter((t) => t !== 'undefined'))].map((t) => t.split(',')[0])
+  })
+  expect([...new Set(went)]).toEqual(['translate(0px'])
+})
+
 // The screen goes on with a glide without the page, and what a busy page says of its place is that of the last frame it drew.
 for (const [how, first, more] of [
   ['rows', '<div id="list"><div id="room"></div><p id="goes">It goes</p><p id="says">Read</p></div>', 'const room = document.getElementById("room"); room.style.height = "300px"; room.append("More")'],
