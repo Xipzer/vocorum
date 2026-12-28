@@ -29,7 +29,7 @@ test.skipIf(!ready)('Back from a role editor keeps the list place and focuses th
   } finally { await f.stop() }
 }, 40_000)
 
-test.skipIf(!ready)('on a phone a role\'s page is under its name, and every way back leads to the list where he left it', async () => {
+test.skipIf(!ready)('on a phone a role\'s page comes over the list, and every way back leads to it where he left it', async () => {
   const f = await startFold()
   try {
     const p = await f.page('phone'), guild = f.demo.website.guildId
@@ -40,46 +40,44 @@ test.skipIf(!ready)('on a phone a role\'s page is under its name, and every way 
     await p.locator('.chat-header .menu').first().tap()
     await p.locator('.side-title').first().tap()
     await p.getByRole('menuitem', { name: 'Server Settings', exact: true }).tap()
-    const layer = p.getByRole('dialog', { name: 'Server settings' }), page = layer.locator('.settings-push.page:not([data-away])'), title = page.locator('.settings-phone-head h1')
+    const layer = p.getByRole('dialog', { name: 'Server settings' }), page = layer.locator('.settings-push.page:not(.behind)'), over = layer.locator('.settings-behind > .behind')
     const open = (name: string) => layer.getByRole('button', { name, exact: true }).tap()
     await open('Roles')
-    const edit = layer.getByRole('button', { name: 'Edit Sample role 30', exact: true }), content = page.locator('.settings-content')
-    for (const way of ['arrow', 'back'] as const) {
-      await edit.scrollIntoViewIfNeeded()
-      const left = await content.evaluate(el => el.scrollTop)
-      expect(left).toBeGreaterThan(200)
+    const edit = page.locator('.settings-item', { has: p.getByText('Sample role 30', { exact: true }) }), content = page.locator('.settings-content')
+    await edit.scrollIntoViewIfNeeded()
+    const left = await content.evaluate(el => el.scrollTop)
+    expect(left).toBeGreaterThan(200)
+    for (const way of engine === 'webkit' ? ['arrow', 'back'] as const : ['arrow', 'back', 'finger'] as const) {
       await edit.tap()
-      await expect.poll(() => title.innerText()).toBe('Sample role 30')
+      await over.getByRole('heading', { name: 'Sample role 30' }).waitFor()
       // One way back, not two under each other.
       expect(await layer.getByRole('button', { name: /^(Back|Roles)$/ }).filter({ visible: true }).count()).toBe(1)
-      if (way === 'arrow') await page.locator('.settings-phone-head button').first().tap()
-      else await p.goBack()
-      await edit.waitFor()
-      expect(await title.innerText()).toBe('Roles')
-      await expect.poll(() => content.evaluate(el => el.scrollTop)).toBeCloseTo(left, -1)
+      if (way === 'arrow') await over.locator('.settings-phone-head button').first().tap()
+      else if (way === 'back') await p.goBack()
+      else {
+        await layer.evaluate((el) => Promise.all(el.getAnimations({ subtree: true }).map((a) => a.finished)))
+        const cdp = await p.context().newCDPSession(p), at = (x: number) => [{ x, y: 500 }]
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: at(5) })
+        for (let i = 1; i <= 8; i++) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: at(5 + i * 40) })
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+      }
+      await over.waitFor({ state: 'detached' })
+      expect(await page.locator('.settings-phone-head h1').innerText()).toBe('Roles')
+      expect(await content.evaluate(el => el.scrollTop)).toBeCloseTo(left, -1)
     }
-    if (engine !== 'webkit') {
-      // Drawn off from the edge it goes with its section, and the next Back closes the settings.
-      await edit.tap()
-      await expect.poll(() => title.innerText()).toBe('Sample role 30')
-      const cdp = await p.context().newCDPSession(p), at = (x: number) => [{ x, y: 500 }]
-      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: at(5) })
-      for (let i = 1; i <= 8; i++) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: at(5 + i * 40) })
-      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
-      await expect.poll(() => layer.locator('.settings-push.page').count()).toBe(0)
-      await layer.getByRole('button', { name: 'Members', exact: true }).tap()
-      await expect.poll(() => title.innerText()).toBe('Members')
-    } else {
-      await page.locator('.settings-phone-head button').first().tap()
-      await open('Members')
-    }
+    await page.locator('.settings-phone-head button').first().tap()
+    await page.waitFor({ state: 'detached' })
+    await open('Members')
+    await page.locator('.settings-item.opens').filter({ has: p.locator('.member-avatar') }).first().tap()
     // The X on a role takes a finger: half its room round it is its own.
-    const x = page.getByRole('button', { name: /^Remove Sample role 1 from / }).first()
+    const x = over.getByRole('button', { name: /^Remove Sample role 1 from / }).first()
     await x.scrollIntoViewIfNeeded()
     const box = (await x.boundingBox())!, name = await x.getAttribute('aria-label')
     for (const [dx, dy] of [[-18, 0], [16, 0], [0, -18], [0, 18]] as const) expect(await p.evaluate(([x, y]) => document.elementFromPoint(x!, y!)?.closest('button')?.getAttribute('aria-label'), [box.x + box.width / 2 + dx, box.y + box.height / 2 + dy])).toBe(name)
-    await page.locator('.settings-phone-head button').first().tap()
-    await expect.poll(() => layer.locator('.settings-push.page').count()).toBe(0)
+    for (const one of [over, page]) {
+      await one.locator('.settings-phone-head button').first().tap()
+      await one.waitFor({ state: 'detached' })
+    }
     await p.goBack()
     await expect.poll(() => layer.count()).toBe(0)
   } finally { await f.stop() }

@@ -74,7 +74,8 @@ async function scene(phone: boolean, holdActions = false, motion?: true) {
       if (!await p.locator('.sidebar.open').count()) await p.getByRole('button', { name: 'Channels' }).first().tap()
       await p.locator('.thread-search-tools').getByRole('button', { name: 'Invite people' }).tap()
       if (form) return name.waitFor()
-      await members.getByRole('button', { name: 'Cancel', exact: true }).tap()
+      await p.locator('.settings-behind > .behind').getByRole('button', { name: 'Back' }).tap()
+      await name.waitFor({ state: 'detached' })
     } else {
       await p.locator('.side-title').click()
       await p.locator('.sheet-item', { hasText: 'Server Settings' }).click()
@@ -126,8 +127,9 @@ async function scene(phone: boolean, holdActions = false, motion?: true) {
 }
 
 // With nobody left to add, the page opens with that heading alone, which stands closer to what follows than a card under it does.
-for (const phone of [false, true]) test.skipIf(!ready)(`Members ${phone ? 'phone' : 'desktop'}: the form to invite opens and closes, and the members under it go along in one move`, async () => {
-  const x = await scene(phone, false, true)
+// (On a phone the form is a page over the list.)
+test.skipIf(!ready)('Members desktop: the form to invite opens and closes, and the members under it go along in one move', async () => {
+  const x = await scene(false, false, true)
   try {
     x.access.joined = true
     await x.refresh()
@@ -135,7 +137,7 @@ for (const phone of [false, true]) test.skipIf(!ready)(`Members ${phone ? 'phone
     for (const button of [x.invite, x.p.locator('.settings-create').getByRole('button', { name: 'Cancel', exact: true })]) {
       await x.p.waitForTimeout(500)
       await watchLeaps(x.p)
-      await (phone ? button.tap() : button.click())
+      await button.click()
       await x.p.waitForTimeout(900)
       expect((await leaps(x.p)).found).toEqual([])
     }
@@ -242,6 +244,7 @@ for (const phone of [false, true]) {
         x.access.joined = x.access.owner = x.access.pending = true
         await x.refresh()
         const welcome = x.p.getByRole('button', { name: 'Welcome', exact: true })
+        if (phone) await x.p.locator('.settings-item', { hasText: 'Casey' }).tap()
         await welcome.click()
         await expect.poll(() => x.writes.length).toBe(1)
         if (timing === 'visible') {
@@ -328,6 +331,7 @@ for (const phone of [false, true]) {
   test.skipIf(!ready)(`Members ${size}: stale existing-person choice cannot be sent before a refresh`, async () => {
     const x = await scene(phone)
     try {
+      if (phone) await x.invite.tap()
       await x.move(x.primary)
       await x.existing.evaluate((el, id) => {
         ;(el as HTMLSelectElement).value = id
@@ -341,6 +345,7 @@ for (const phone of [false, true]) {
   test.skipIf(!ready)(`Members ${size}: existing-person addition is single-flight and checks the actual server`, async () => {
     const x = await scene(phone)
     try {
+      if (phone) await x.invite.tap()
       await x.existing.evaluate((el, id) => {
         for (let i = 0; i < 2; i++) {
           ;(el as HTMLSelectElement).value = id
@@ -349,7 +354,12 @@ for (const phone of [false, true]) {
       }, x.candidate)
       await expect.poll(() => x.writes.length).toBeGreaterThan(0)
       await x.release()
-      await x.p.locator('.settings-member', { hasText: 'Casey' }).waitFor()
+      // A phone says so on the form's page, which lies over the list.
+      if (phone) {
+        await x.p.getByText('Added to the server.').waitFor()
+        await x.p.evaluate(() => history.back())
+      }
+      await x.p.locator(phone ? '.settings-item' : '.settings-member', { hasText: 'Casey' }).waitFor()
       await x.proof('added')
       expect(x.writes).toEqual([{ path: x.path, body: { user_id: x.candidate } }])
       expect(await x.code.count()).toBe(0)

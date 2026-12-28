@@ -102,6 +102,9 @@ const said = async (at: At) => { await chat(website)(at); await hold(at, message
 /** The arrow in the head of Settings: a page within a page goes with it. */
 const head = ({ p, screen }: At) => p.locator(screen === 'phone' ? '.settings-push.page .settings-phone-head button' : '.settings-back, .settings-content [aria-label="Back"]').first()
 
+/** A page behind a row (SettingsKit.tsx). */
+const BEHIND = '.settings-behind > .behind', behindHead = ({ p }: At) => p.locator(`${BEHIND} .settings-phone-head button`).last()
+
 export const OVERS: Over[] = [
   // --- Settings and what stands on it
   { name: 'his own card', is: '.sheet-layer:has(.self-sheet)', on: TOUCH, from: list(website), by: ({ p }) => p.locator('.user-panel-me') },
@@ -111,8 +114,9 @@ export const OVERS: Over[] = [
   { name: 'Updates, a section with a fold', page: true, is: '.settings-push.page', on: ['phone'], from: settings, by: (at) => section(at, 'Updates') },
   { name: 'server settings', is: '.settings-layer', from: async (at) => { await list(website)(at); await at.press(at.p.locator('.side-title')) }, by: (at) => item(at, 'Server Settings') },
   { name: 'Members of a server', page: true, is: '.settings-push.page', on: ['phone'], from: serverSettings, by: (at) => section(at, 'Members') },
-  { name: 'an invite', page: true, on: ['phone'], is: '.settings-content form, .settings-content [class*=invite]', from: async (at) => { await serverSettings(at); await at.press(section(at, 'Members')) }, by: press('Invite a person'), out: head, ways: ['Back', 'its button', 'swiped'] },
-  { name: 'a role', page: true, is: '.settings-content:has(> .settings-back)', from: async (at) => { await serverSettings(at); await at.press(section(at, 'Roles')) }, by: ({ p }) => p.locator('.settings-content [aria-label^="Edit "]').first(), out: head, ways: ['Back', 'its button', 'swiped'] },
+  { name: 'an invite', page: true, on: ['phone'], is: BEHIND, from: async (at) => { await serverSettings(at); await at.press(section(at, 'Members')) }, by: press('Invite a person'), out: behindHead, ways: ['Back', 'its button', 'swiped'] },
+  { name: 'a role on a phone', page: true, on: ['phone'], is: BEHIND, from: async (at) => { await serverSettings(at); await at.press(section(at, 'Roles')) }, by: ({ p }) => p.locator('.settings-content .settings-item[data-row]').first(), out: behindHead, ways: ['Back', 'its button', 'swiped'] },
+  { name: 'a role', page: true, on: WIDE, is: '.settings-content:has(> .settings-back)', from: async (at) => { await serverSettings(at); await at.press(section(at, 'Roles')) }, by: ({ p }) => p.locator('.settings-content [aria-label^="Edit "]').first(), out: head, ways: ['Back', 'its button', 'swiped'] },
   { name: 'Devices, a section that asks the hub as it comes', page: true, is: '.settings-push.page', on: ['phone'], from: settings, by: (at) => section(at, 'Devices') },
   { name: 'a channel’s settings from the list', few: true, is: '.settings-layer', from: menuOf(website, website), by: (at) => item(at, /^Edit Channel$/i) },
   { name: 'a channel’s settings over its page', few: true, page: true, is: '.settings-layer', on: TOUCH, from: page(website), by: ({ p }) => p.locator('.channel-page-gear').first() },

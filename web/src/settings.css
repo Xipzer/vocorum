@@ -1185,6 +1185,12 @@ select.settings-input {
   justify-content: flex-end;
   margin-top: 8px;
 }
+/* A page of its own needs no frame round it. */
+.behind .settings-create {
+  padding: 0;
+  background: none;
+  box-shadow: none;
+}
 .settings-channel-group {
   margin-bottom: 16px;
 }
@@ -1460,6 +1466,8 @@ button.settings-channel.category {
 .settings-item.opens > .settings-value { flex-shrink: 1000; }
 .settings-item.opens > .settings-value:has(*) { flex: none; }
 .settings-item.opens > .settings-value:not(:has(*)) { display: block; }
+.settings-called { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; vertical-align: top; }
+.settings-called > bdi { min-width: 0; overflow: clip visible; text-overflow: ellipsis; }
 .settings-value-colour { width: 24px; height: 24px; border-radius: 50%; }
 /* A bar under the name, and its number at the right, as wide in every row, so that the bars are too. */
 .settings-item-note > .measure-bar { margin: 6px 0 4px; }
@@ -1916,10 +1924,6 @@ button.settings-channel.category {
   align-items: center;
   gap: 12px;
 }
-/* A phone too narrow for a button beside the name has it in the row's menu (SettingsPeople.tsx). */
-@media (max-width: 369px) {
-  .settings-layer.phone .settings-member-main:has(> .icon-button) > .button { display: none; }
-}
 /* Under the name, past the picture. */
 .settings-member .role-chips {
   padding-left: 44px;
@@ -2054,8 +2058,10 @@ button.settings-channel.category {
     font-size: 16px;
   }
 }
-.settings-layer.phone .settings-member .role-chips {
-  padding-left: 0;
+.settings-layer.phone .settings-group > .role-chips {
+  padding: 12px 16px;
+  border-radius: var(--r-group);
+  background: var(--group);
 }
 /* The phone's head has the page's name and leads back. */
 .settings-layer.phone .settings-back {

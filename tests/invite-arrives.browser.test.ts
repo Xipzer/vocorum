@@ -13,19 +13,22 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!behaviour)(`the i
     await p.getByRole('menuitem', { name: 'Invite to Server' }).click()
     await p.getByRole('textbox', { name: 'Username' }).fill('casey')
     await p.getByRole('button', { name: 'Create invite' }).click()
-    const card = p.locator('.settings-code'), row = p.locator('.settings-member', { hasText: 'casey' })
+    // On a phone the form and its code are a page over the list.
+    const card = p.locator('.settings-code'), row = p.locator(size === 'phone' ? '.settings-item' : '.settings-member', { hasText: 'casey' })
     const code = await card.locator('code').innerText()
-    await row.getByText('Not yet on Vocorum').waitFor()
+    await expect.poll(() => row.textContent()).toContain('Not yet on Vocorum')
     const login = 'casey@example.test', user = (await f.hub.twin.prisma.user.findFirst({ where: { username: 'casey' } }))!
     await f.hub.store.setProfile(user.id, { tailscaleLogin: login })
     await f.hub.refreshLogins()
     await new TestDevice(f.hub, { 'tailscale-user-login': login }).pair(code)
     await p.getByRole('status').filter({ hasText: /^casey has joined\.$/ }).waitFor()
     expect(await card.count()).toBe(0)
-    await expect.poll(() => row.innerText()).not.toContain('Not yet on Vocorum')
+    await expect.poll(() => row.textContent()).not.toContain('Not yet on Vocorum')
     expect(await row.getByRole('button', { name: 'Welcome' }).count()).toBe(0)
     // The next one starts anew.
+    if (size === 'phone') await p.locator('.settings-behind > .behind').getByRole('button', { name: 'Back' }).tap()
     await p.getByRole('button', { name: 'Invite a person' }).last().click()
+    await p.getByRole('textbox', { name: 'Username' }).waitFor()
     expect(await p.getByText('casey has joined.').count()).toBe(0)
   } finally { await f.stop() }
 }, 60_000)

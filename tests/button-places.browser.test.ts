@@ -86,7 +86,7 @@ const scenes: Array<{ name: string; open: (p: Page, size: Size) => Promise<void>
   },
   {
     name: 'roles',
-    // On a phone it is a row of its own.
+    // On a phone it is a row of its own, and so is the next one.
     only: 'desktop',
     open: (p, size) => settings(p, size, 'Roles', true),
     buttons: (p) => p.getByRole('button', { name: 'Create role' }),
@@ -95,6 +95,7 @@ const scenes: Array<{ name: string; open: (p: Page, size: Size) => Promise<void>
   },
   {
     name: 'invite',
+    only: 'desktop',
     open: (p, size) => settings(p, size, 'Members', true),
     buttons: (p) => p.locator('.settings-content').getByRole('button', { name: 'Invite a person' }),
     text: (p) => p.locator('.settings-group', { has: p.getByRole('button', { name: 'Invite a person' }) }).locator('.settings-heading, .settings-note'),
@@ -212,7 +213,7 @@ test.skipIf(!behaviour)('buttons share a line with their text on a desktop and o
       await p.context().close()
     }
   }
-  expect(long).toContain('invite phone')
+  expect(long).toContain('check-now phone')
 }, 300_000)
 
 // A wallpaper has two, which a narrower phone sets one under the other.
@@ -234,28 +235,30 @@ test.skipIf(!behaviour)('the buttons of a row stay at its right on every phone, 
   await p.context().close()
 }, 60_000)
 
-test.skipIf(!behaviour)('a person who is not here yet: Welcome stays beside the name, and a phone too narrow for it has it in the menu', async () => {
-  const p = await f.page('phone')
-  await settings(p, 'phone', 'Members', true)
-  const page = p.locator('.settings-layer')
-  await page.getByRole('button', { name: 'Invite a person' }).tap()
-  await page.getByRole('textbox', { name: 'Username' }).fill('sam')
+for (const size of ['phone', 'ipad'] as const) test.skipIf(!behaviour)(`a person who is not here yet, ${size}: ${size === 'phone' ? 'the row says so, and Welcome stands on the page behind it' : 'Welcome stands at the right of the name, in its middle'}`, async () => {
+  const p = await f.page(size === 'phone' ? 'phone' : { width: 1376, height: 1032 }, {}, { touch: true }), name = `sam${size}`
+  await settings(p, size === 'phone' ? 'phone' : 'desktop', 'Members', true)
+  const page = p.locator('.settings-layer'), behind = page.locator('.settings-behind > .behind')
+  await page.locator('.act, .button').and(page.getByRole('button', { name: 'Invite a person' })).tap()
+  await page.getByRole('textbox', { name: 'Username' }).fill(name)
   await page.getByRole('button', { name: 'Create invite' }).tap()
-  const row = page.locator('.settings-member-main', { hasText: 'sam' }), welcome = row.getByRole('button', { name: 'Welcome' })
   await page.getByLabel('Pairing code').waitFor()
   await p.keyboard.press('Escape')
-  for (const width of [440, 390]) {
-    await p.setViewportSize({ width, height: 956 })
-    await welcome.waitFor()
+  if (size === 'phone') {
+    await behind.waitFor({ state: 'detached' })
+    const row = page.locator('.settings-item', { hasText: name })
+    expect((await row.locator('.settings-item-text').innerText()).split('\n').map((t) => t.trim())).toEqual([name, 'Not yet on Vocorum'])
+    expect(await row.locator('button').count()).toBe(0)
+    await row.tap()
+    await behind.getByRole('button', { name: 'Welcome' }).tap()
+    await behind.getByLabel('Pairing code').waitFor()
+  } else {
+    const row = page.locator('.settings-member-main', { hasText: name })
+    await row.getByRole('button', { name: 'Welcome' }).waitFor()
     const [text, button] = await boxes(row.locator('.settings-item-text, .button'))
-    expect(text!.right - text!.left, `${width}: room for the name`).toBeGreaterThanOrEqual(115)
-    expect(button!.left, `${width}: at the right`).toBeGreaterThan(text!.right)
-    expect(Math.abs((button!.top + button!.bottom - text!.top - text!.bottom) / 2), `${width}: in the middle`).toBeLessThanOrEqual(2)
+    expect(button!.left).toBeGreaterThan(text!.right)
+    expect(Math.abs((button!.top + button!.bottom - text!.top - text!.bottom) / 2)).toBeLessThanOrEqual(2)
   }
-  await p.setViewportSize({ width: 320, height: 956 })
-  await welcome.waitFor({ state: 'hidden' })
-  await row.getByRole('button', { name: /^More for/ }).tap()
-  await p.getByRole('menuitem', { name: 'Welcome' }).waitFor()
   await p.context().close()
 }, 60_000)
 

@@ -234,7 +234,7 @@ test.skipIf(!ready)('Settings return: header Back dismisses the nested invitatio
     const username = p.getByRole('textbox', { name: 'Username' })
     await invite.tap()
     await username.fill('unsent_reader')
-    await p.locator(page).getByRole('button', { name: 'Back' }).tap()
+    await p.locator('.settings-behind > .behind').getByRole('button', { name: 'Back' }).tap()
     await username.waitFor({ state: 'detached' })
     expect(await invite.isVisible()).toBe(true)
     await invite.tap()

@@ -37,7 +37,6 @@ import { W } from './menu-words.ts'
 import { focusHome } from './live-rows.ts'
 import { WaitLine, Waits } from './WaitRing.tsx'
 import { downloadLabel, filesFor, isAppImage } from '../../src/app-download-label.ts'
-import { fits } from './window-fits.ts'
 import { inSentence } from './direction.ts'
 import { asTyped } from '../../src/letters.ts'
 
@@ -808,7 +807,9 @@ function InvitePerson({ ctx, state, first }: { ctx: GuildCtx; state: HubState; f
     setResult(null)
     feedback.set(null)
   }
-  const nested = open || result !== null
+  // Where a row has room for one thing at its right it is a row, and the form and the code it makes stand on the page behind it.
+  const roomy = useRoomy(), [root] = useState(() => Boolean(first?.current))
+  const nested = roomy && (open || result !== null)
   const entry = useBackEntry(nested, dismiss)
   useLayer(nested, entry.back)
   const openForm = (type = true) => {
@@ -829,7 +830,9 @@ function InvitePerson({ ctx, state, first }: { ctx: GuildCtx; state: HubState; f
   const members = new Set(ctx.members.map((m) => m.user_id))
   const candidates = state.users.filter((u) => !u.bot && !u.guest && !members.has(u.id) && !friendBy(u.id))
   const invite = (source: HTMLElement, person?: string) => {
-    const visible = () => source.isConnected && !source.closest('[inert], [aria-hidden="true"], [data-leaving]')
+    // Its page, not what was pressed: the choice of who is on the hub already goes as the last of them is added.
+    const page = source.closest('.settings-content')
+    const visible = () => !!page?.isConnected && !page.closest('[inert], [aria-hidden="true"], [data-leaving]')
     if (request.current || !visible() || !current()) return
     const live = store.data.state!
     if (person ? (person !== known?.id && !live.users.some(u => u.id === person && !u.bot)) || (person !== known?.id && live.members?.[guild]?.some(m => m.user_id === person)) : username.trim().length < 2) return
@@ -878,10 +881,86 @@ function InvitePerson({ ctx, state, first }: { ctx: GuildCtx; state: HubState; f
       if (request.current === token) { request.current = null; setBusy(false) }
     })
   }
+  const codes = <>
+    {result && confirmed && (joined ? <p className="settings-added" role="status">{inSentence(result.name)} has joined.</p> : <CodeCard current={() => current() && result.sameMembers()} code={result.code} expires={result.expires} ways={result.ways} to={result.name} onEnd={result.codeId ? () => api.endCode(result.codeId!).then(() => setResult(null)) : undefined} />)}
+    {made && (made.open === false ? <OneOffRow of="person" way={made} /> : <CodeCard current={current} code={made.code} expires={made.until} ways={made.ways} places={made.places} taken={made.taken} onEnd={() => end(made.id)} />)}
+  </>
+  const others = links.map((l) => <OneOffRow key={l.id} of="person" way={l} until={`Ends ${remindSaid(l.until)}`} onEnd={() => end(l.id)} />)
+  const form = (
+    <form
+      className="settings-create"
+      aria-label="Invite a person"
+      onSubmit={(e) => {
+        e.preventDefault()
+        if (many > 1) makeMany()
+        else invite(e.currentTarget, known?.id)
+      }}
+    >
+      <Places of="person" value={many} onChange={setMany} />
+      {many > 1 ? <p className="settings-item-note">Each gives their own name as they come in.</p> : <div className="settings-two">
+        <label className="settings-field">
+          <span className="settings-label">Username</span>
+          <input dir="auto" className="settings-input" value={username} autoFocus={typing} maxLength={32} placeholder="sam" autoCapitalize="none" spellCheck={false} onChange={(e) => edit({ ...draft, username: e.target.value.toLowerCase() })} />
+          <span className="settings-item-note">Letters, digits, dots and underscores.</span>
+        </label>
+        <label className="settings-field">
+          <span className="settings-label">Display Name</span>
+          <input dir="auto" className="settings-input" value={display} maxLength={32} placeholder="Optional" onChange={(e) => edit({ ...draft, display: e.target.value })} />
+        </label>
+      </div>}
+      {unnamed(state) && <p className="settings-item-note">They will see you as "owner". <button type="button" className="link-button" onClick={() => sessionActions.settings?.('account')}>Add your name</button></p>}
+      <Feedback text={feedback.text} />
+      {known && many < 2 && <p className="settings-item-note" role="status">You invited {inSentence(known.name)} before.</p>}
+      <div className="settings-actions">
+        {roomy && <button type="button" className="button" onClick={() => { inviteDrafts.delete(audience); dismiss() }}>
+          Cancel
+        </button>}
+        <button type="submit" className="button success" disabled={busy || ctx.checking || (many < 2 && username.trim().length < 2)}>
+          <Waits on={busy} failed={feedback.text?.ok === false}>{known && many < 2 ? 'Invite again' : 'Create Invite'}</Waits>
+        </button>
+      </div>
+    </form>
+  )
+  const whoIsHere = candidates.length > 0 && (
+    <div className="settings-actions">
+      <select
+        className="settings-input settings-select"
+        aria-label="Add someone already on the hub"
+        value=""
+        disabled={busy || ctx.checking}
+        onChange={(e) => e.target.value && invite(e.currentTarget, e.target.value)}
+      >
+        <option value="">Add someone already on the hub…</option>
+        {candidates.map((u) => (
+          <option key={u.id} value={u.id}>
+            {nameOf(u)}
+          </option>
+        ))}
+      </select>
+    </div>
+  )
+  if (!roomy) {
+    const there = open || result !== null || made !== null
+    return (
+      <>
+        <Group><Act icon="invite" opens disabled={busy || ctx.checking} onPress={() => { if (current()) openForm(false) }}>Invite a person</Act></Group>
+        {(others.length > 0 || (!there && feedback.text)) && <Group>{others}{!there && <Feedback text={feedback.text} />}</Group>}
+        {there && (
+          <Behind title="Invite a person" root={root} onBack={() => { dismiss(); setMade(null) }}>
+            <p className="settings-note">A new account on this hub, with a sign-in code.</p>
+            {codes}
+            {open && form}
+            {open && whoIsHere}
+            {!open && <Feedback text={feedback.text} />}
+          </Behind>
+        )}
+      </>
+    )
+  }
   return (
     <Group
       title="Invite a person"
-      note={`A new account on this hub, with a pairing code for their first device.`}
+      note="A new account on this hub, with a sign-in code."
       action={!open && (
         <button className="button success" aria-label="Invite a person" disabled={busy || ctx.checking} onClick={() => {
           if (current()) openForm()
@@ -890,63 +969,9 @@ function InvitePerson({ ctx, state, first }: { ctx: GuildCtx; state: HubState; f
         </button>
       )}
     >
-      {result && confirmed && (joined ? <p className="settings-added" role="status">{inSentence(result.name)} has joined.</p> : <CodeCard current={() => current() && result.sameMembers()} code={result.code} expires={result.expires} ways={result.ways} to={result.name} onEnd={result.codeId ? () => api.endCode(result.codeId!).then(() => setResult(null)) : undefined} />)}
-      {made && (made.open === false ? <OneOffRow of="person" way={made} /> : <CodeCard current={current} code={made.code} expires={made.until} ways={made.ways} places={made.places} taken={made.taken} onEnd={() => end(made.id)} />)}
-      {links.map((l) => <OneOffRow key={l.id} of="person" way={l} until={`Ends ${remindSaid(l.until)}`} onEnd={() => end(l.id)} />)}
-      {open ? (
-        <form
-          className="settings-create"
-          aria-label="Invite a person"
-          onSubmit={(e) => {
-            e.preventDefault()
-            if (many > 1) makeMany()
-            else invite(e.currentTarget, known?.id)
-          }}
-        >
-          <Places of="person" value={many} onChange={setMany} />
-          {many > 1 ? <p className="settings-item-note">Each gives their own name as they come in.</p> : <div className="settings-two">
-            <label className="settings-field">
-              <span className="settings-label">Username</span>
-              <input dir="auto" className="settings-input" value={username} autoFocus={typing} maxLength={32} placeholder="sam" autoCapitalize="none" spellCheck={false} onChange={(e) => edit({ ...draft, username: e.target.value.toLowerCase() })} />
-              <span className="settings-item-note">Letters, digits, dots and underscores.</span>
-            </label>
-            <label className="settings-field">
-              <span className="settings-label">Display Name</span>
-              <input dir="auto" className="settings-input" value={display} maxLength={32} placeholder="Optional" onChange={(e) => edit({ ...draft, display: e.target.value })} />
-            </label>
-          </div>}
-          {unnamed(state) && <p className="settings-item-note">They will see you as "owner". <button type="button" className="link-button" onClick={() => sessionActions.settings?.('account')}>Add your name</button></p>}
-          <Feedback text={feedback.text} />
-          {known && many < 2 && <p className="settings-item-note" role="status">You invited {inSentence(known.name)} before.</p>}
-          <div className="settings-actions">
-            <button type="button" className="button" onClick={() => { inviteDrafts.delete(audience); dismiss() }}>
-              Cancel
-            </button>
-            <button type="submit" className="button success" disabled={busy || ctx.checking || (many < 2 && username.trim().length < 2)}>
-              <Waits on={busy} failed={feedback.text?.ok === false}>{known && many < 2 ? 'Invite again' : 'Create Invite'}</Waits>
-            </button>
-          </div>
-        </form>
-      ) : (
-        candidates.length > 0 && (
-          <div className="settings-actions">
-            <select
-              className="settings-input settings-select"
-              aria-label="Add someone already on the hub"
-              value=""
-              disabled={busy || ctx.checking}
-              onChange={(e) => e.target.value && invite(e.currentTarget, e.target.value)}
-            >
-              <option value="">Add someone already on the hub…</option>
-              {candidates.map((u) => (
-                <option key={u.id} value={u.id}>
-                  {nameOf(u)}
-                </option>
-              ))}
-            </select>
-          </div>
-        )
-      )}
+      {codes}
+      {others}
+      {open ? form : whoIsHere}
       {!open && <Feedback text={feedback.text} />}
     </Group>
   )
@@ -1064,21 +1089,67 @@ function MemberRow({ state, ctx, member }: { state: HubState; ctx: GuildCtx; mem
       }
     }).finally(() => setWelcoming(false))
   }
+  const picture = <Avatar id={member.user_id} name={name} size="panel" version={user?.avatar} />
+  const face = (
+    <span className="member-avatar">
+      {picture}
+      <i className={`presence ${status}`} aria-label={status} />
+    </span>
+  )
+  const label = <bdi>{member.nick ?? name}</bdi>, colour = { color: memberColor(ctx, member, user) }
+  const says = user?.pending ? `${inSentence(user.username)} · Not yet on Vocorum` : agents.length > 1 ? agents.map((m) => machineName(m.machine)).join(', ') : user?.username
+  const asked = <>
+    {welcome && <CodeCard current={welcome.current} code={welcome.code} expires={welcome.expires_at} ways={welcome.ways} to={name} onAnew={() => sendCode()} />}
+    {stillOn !== null && <Confirm text={`${inSentence(name)} is signed in on ${stillOn} device${stillOn === 1 ? '' : 's'}. A new code signs ${stillOn === 1 ? 'it' : 'them'} out.`} action="New code" onCancel={() => setStillOn(null)} onConfirm={() => sendCode(true)} />}
+  </>
+  const asksOut = removing && (
+    <Confirm
+      text={me ? `Leave ${inSentence(ctx.guild.name)}? You will need an invite to come back.` : `Remove ${inSentence(name)} from ${inSentence(ctx.guild.name)}? They lose access to its channels.`}
+      action={me ? 'Leave' : 'Remove'}
+      onCancel={() => setRemoving(null)}
+      onConfirm={remove}
+    />
+  )
+  const chips = <RoleChips ctx={ctx} member={member} name={name} label={`Roles of ${name}`} run={feedback.run} />
+  const roomy = useRoomy(), [open, setOpen] = useState(false), { held, addable } = rolesToChange(ctx, member)
+  const called = <span className="settings-called" style={colour}>{label}{user?.bot && <BotTag />}</span>
+  // One line each where there is no room for more: what he may do with them stands on the page behind it.
+  if (!roomy) {
+    const ids = idItems({ label: W.copyUserId, icon: 'copyId' as const, run: () => void copyText(member.user_id) })
+    return (
+      <>
+        <Item lead={face} label={called} note={user?.pending ? 'Not yet on Vocorum' : undefined} value={isOwner ? 'Owner' : me ? 'You' : undefined} opens={() => setOpen(true)} />
+        {!open && feedback.text?.ok === false && <Feedback text={feedback.text} />}
+        {open && (
+          <Behind title="Member" onBack={() => setOpen(false)}>
+            <Thing picture={<span className="settings-profile-avatar">{picture}</span>} name={called}>{[says, isOwner && 'Owner'].filter(Boolean).join(' · ')}</Thing>
+            {held.length + addable.length > 0 && <Group title="Roles">{chips}</Group>}
+            {(canCode || ids.length > 0) && (
+              <Group>
+                {canCode && <Act icon="handset" disabled={welcoming} onPress={() => sendCode()}>{canWelcome ? 'Welcome' : 'New Sign-in Code'}</Act>}
+                {ids.map((one) => <Act key={one.label} icon={one.icon!} onPress={one.run!}>{one.label}</Act>)}
+              </Group>
+            )}
+            {asked}
+            {canRemove && (removing ? asksOut : <Group><Act last icon={me ? 'signout' : 'close'} onPress={() => setRemoving({ current: stillAllowed })}>{me ? W.leaveServer : W.removeFromServer}</Act></Group>)}
+            <Feedback text={feedback.text} />
+          </Behind>
+        )}
+      </>
+    )
+  }
   return (
     <div className="settings-member">
       <div className="settings-member-main" {...((canRemove || canCode) && press)}>
-        <span className="member-avatar">
-          <Avatar id={member.user_id} name={name} size="panel" version={user?.avatar} />
-          <i className={`presence ${status}`} aria-label={status} />
-        </span>
+        {face}
         <div className="settings-item-text">
-          <div className="settings-label" style={{ color: memberColor(ctx, member, user) }}>
-            <bdi>{member.nick ?? name}</bdi>
+          <div className="settings-label" style={colour}>
+            {label}
             {isOwner && <span className="settings-tag">Owner</span>}
             {user?.bot && <BotTag />}
             {me && <span className="settings-tag">You</span>}
           </div>
-          <div className="settings-item-note">{user?.pending ? `${inSentence(user.username)} · Not yet on Vocorum` : agents.length > 1 ? agents.map((m) => machineName(m.machine)).join(', ') : user?.username}</div>
+          <div className="settings-item-note">{says}</div>
         </div>
         {canWelcome && !welcome && (
           <button className="button" disabled={welcoming} onClick={() => sendCode()}>
@@ -1095,24 +1166,16 @@ function MemberRow({ state, ctx, member }: { state: HubState; ctx: GuildCtx; mem
         <Sheet
           opening={menu}
           spec={{ at: menu, title: name, groups: [
-            ...(canCode && (!canWelcome || fits('(max-width: 369px)')) ? [[{ label: canWelcome ? 'Welcome' : 'New Sign-in Code', icon: 'handset' as const, run: () => sendCode() }]] : []),
+            ...(canCode && !canWelcome ? [[{ label: 'New Sign-in Code', icon: 'handset' as const, run: () => sendCode() }]] : []),
             ...(canRemove ? [[{ label: me ? W.leaveServer : W.removeFromServer, icon: me ? 'signout' as const : 'close' as const, red: true, run: () => setRemoving({ current: stillAllowed }) }]] : []),
             idItems({ label: W.copyUserId, icon: 'copyId' as const, run: () => void copyText(member.user_id) }),
           ] }}
           onClose={() => setMenu(null)}
         />
       )}
-      {welcome && <CodeCard current={welcome.current} code={welcome.code} expires={welcome.expires_at} ways={welcome.ways} to={name} onAnew={() => sendCode()} />}
-      {stillOn !== null && <Confirm text={`${inSentence(name)} is signed in on ${stillOn} device${stillOn === 1 ? '' : 's'}. A new code signs ${stillOn === 1 ? 'it' : 'them'} out.`} action="New code" onCancel={() => setStillOn(null)} onConfirm={() => sendCode(true)} />}
-      {removing && (
-        <Confirm
-          text={me ? `Leave ${inSentence(ctx.guild.name)}? You will need an invite to come back.` : `Remove ${inSentence(name)} from ${inSentence(ctx.guild.name)}? They lose access to its channels.`}
-          action={me ? 'Leave' : 'Remove'}
-          onCancel={() => setRemoving(null)}
-          onConfirm={remove}
-        />
-      )}
-      <RoleChips ctx={ctx} member={member} name={name} label={`Roles of ${name}`} run={feedback.run} />
+      {asked}
+      {asksOut}
+      {chips}
       <Feedback text={feedback.text} />
     </div>
   )
@@ -1126,6 +1189,7 @@ export function MembersPage({ state, invite }: { state: HubState; invite?: Invit
   const [query, setQuery] = useState('')
   const q = query.trim().toLowerCase()
   const shown = q ? sorted.filter((m) => { const u = user(m.user_id); return [u?.global_name, u?.username, m.nick].some((n) => n && asTyped(n).includes(asTyped(q))) }) : sorted
+  const roomy = useRoomy(), row = (m: GuildMember) => <MemberRow key={m.user_id} state={state} ctx={ctx} member={m} />
   return (
     <Page title="Members">
       {mayInvite(state, ctx.guild.id, true) && <InvitePerson key={store.settingsViewer()} ctx={ctx} state={state} first={invite} />}
@@ -1135,11 +1199,7 @@ export function MembersPage({ state, invite }: { state: HubState; invite?: Invit
           <input dir="auto" type="search" value={query} placeholder="Search members" aria-label="Search members" onChange={(e) => setQuery(e.target.value)} />
         </label>
         {q && shown.length === 0 && <p className="settings-search-empty">No members match.</p>}
-        <div className="settings-list">
-          {shown.map((m) => (
-            <MemberRow key={m.user_id} state={state} ctx={ctx} member={m} />
-          ))}
-        </div>
+        {roomy ? <div className="settings-list">{shown.map(row)}</div> : shown.map(row)}
       </Group>
     </Page>
   )

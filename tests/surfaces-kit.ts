@@ -679,7 +679,11 @@ export const SURFACES: Surface[] = [
     await press(p.locator('.side-title')); await pick(at, 'Server Settings')
     await pages(at, 'Server Settings', {
       Members: async (body) => { await press(body.getByRole('button', { name: 'Invite a person' })); await p.waitForTimeout(300); await look('Server settings, Members, an invite') },
-      Roles: async (body) => { const add = body.getByRole('button', { name: /^(Create|New|Add)/ }).first(); if (await add.count()) { await press(add); await p.waitForTimeout(400); await look('Server settings, Roles, one role') } },
+      Roles: async (body) => { const add = body.getByRole('button', { name: /^(Create|New|Add)/ }).first(); if (await add.count()) { await press(add); await p.waitForTimeout(400); await look('Server settings, Roles, one role') } if (at.screen === 'phone') { await press(body.getByRole('button', { name: /^Role Colour/ })); await p.waitForTimeout(400); await look('Server settings, Roles, its colour') } },
+      Channels: async (body) => {
+        if (at.screen !== 'phone') return
+        await menu(at, body.locator('.settings-item[data-row]').first()); await look('Menu, a channel in Server settings'); await shut(at, p.locator('.sheet-layer'))
+      },
     })
   } },
   { name: 'channel settings', walk: async (at) => {

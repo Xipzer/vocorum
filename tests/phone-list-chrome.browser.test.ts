@@ -155,7 +155,7 @@ inBoth("the list's head: the name with a chevron that leads on; Search, Invite a
   expect(await p.evaluate(() => document.activeElement?.matches('input'))).toBe(false)
   await p.goBack()
   await form.waitFor({ state: 'detached' })
-  await p.locator('.settings-member').first().waitFor()
+  await p.locator('.settings-item .member-avatar').first().waitFor()
   await p.context().close()
 }, 90_000)
 

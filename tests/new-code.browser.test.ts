@@ -67,10 +67,11 @@ test.skipIf(!ready)('someone who was here: his name brings him back, with the co
 
 for (const size of ['desktop', 'phone'] as const) test.skipIf(!ready)(`a new code from his row, whoever he is: where he is still signed in, it asks first (${size})`, async () => {
   const name = `una${size}`, una = await memberDevice(f.hub, name)
-  const { p, asked } = await members(size)
-  await row(p, name).getByRole('button', { name: `More for ${name}` }).click()
-  await p.getByRole('menuitem', { name: 'New sign-in code' }).click()
-  const ask = row(p, name).getByRole('alertdialog')
+  const { p, asked } = await members(size), phone = size === 'phone'
+  // On a phone it stands on the page behind his row.
+  await (phone ? p.locator('.settings-item', { hasText: name }) : row(p, name).getByRole('button', { name: `More for ${name}` })).click()
+  await p.getByRole(phone ? 'button' : 'menuitem', { name: 'New sign-in code' }).click()
+  const ask = (phone ? p.locator('.settings-behind > .behind') : row(p, name)).getByRole('alertdialog')
   await ask.getByText(`${name} is signed in on 1 device. A new code signs it out.`).waitFor()
   await shoot(p, `still-${size}`)
   expect((await una.device.fetch('/client/state')).status).toBe(200)

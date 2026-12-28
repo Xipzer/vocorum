@@ -281,7 +281,8 @@ test.skipIf(!behaviour)('phone: a line stands under the bar of every page, and t
         }
         if (name === 'Setup and health') { await behind(s.page.getByRole('button', { name: / fine$/ }), 'the checks that are fine'); await behind(s.page.getByRole('button', { name: /^Not on yet/ }), 'what is not on yet') }
         if (name === 'Devices') await behind(s.page.locator('.settings-item.opens:has(.settings-device)').first(), 'a device')
-        if (name === 'Roles') { await s.page.getByRole('button', { name: 'Edit Keepers' }).tap(); await s.page.getByText(/^Members · \d/).waitFor(); await read('a role', s.page); await p.locator('.settings-push.page .settings-phone-head button').first().tap(); await s.page.getByRole('button', { name: 'Edit Keepers' }).waitFor() }
+        if (name === 'Roles') await behind(s.page.locator('.settings-item', { hasText: 'Keepers' }), 'a role')
+        if (name === 'Members') { await behind(s.page.getByRole('button', { name: 'Invite a person' }), 'the invite'); await behind(s.page.locator('.settings-item:has(.member-avatar)').first(), 'a member') }
         await s.back()
       }
     }
@@ -291,8 +292,8 @@ test.skipIf(!behaviour)('phone: a line stands under the bar of every page, and t
     await p.locator('.sheet-item', { hasText: 'Server Settings' }).tap()
     await p.locator('.settings-phone-row').first().waitFor()
     await every()
-    expect([...seen].sort()).toEqual(['settings-item: settings-device', 'settings-item: settings-role-dot', 'settings-item: state-sign', 'settings-item: svg', 'settings-item: words', 'settings-list-row: avatar',
-      'settings-list-row: settings-role-dot', 'settings-member: member-avatar', 'settings-phone-row: svg', 'settings-radio: words', 'summary: device-sign'])
+    expect([...seen].sort()).toEqual(['settings-item: member-avatar', 'settings-item: settings-device', 'settings-item: settings-role-dot', 'settings-item: state-sign', 'settings-item: svg', 'settings-item: words', 'settings-list-row: avatar',
+      'settings-list-row: settings-role-dot', 'settings-phone-row: svg', 'settings-radio: words', 'summary: device-sign'])
   } finally { await p.context().close() }
 }, 150_000)
 
