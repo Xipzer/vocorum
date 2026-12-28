@@ -138,6 +138,38 @@ test.skipIf(!behaviour)('computer: what is told before the state after a gap is 
   } finally { await p.context().close() }
 }, 180_000)
 
+test.skipIf(!behaviour)('computer: what was deleted and edited while the app was away is so on the device too, though nothing new was written', async () => {
+  const buoys = await thread('Buoys', 'The red one is loose', 'A word to take back', 'The green one holds')
+  for (let i = 0; i < 9; i++) await thread(`Later than the buoys ${i}`, 'Something')
+  const { p, lose, back } = await opened('desktop', 1), now = async () => (await kept(p))?.[buoys.t.id]?.slice(-3)
+  try {
+    await expect.poll(async () => (await now())?.length, { timeout: 60_000 }).toBe(3)
+    await lose()
+    await buoys.sent[1]!.delete()
+    await buoys.sent[0]!.edit('The red one is made fast')
+    await back()
+    await expect.poll(async () => (await kept(p))?.[buoys.t.id]?.slice(-2), { timeout: 60_000 }).toEqual(['The red one is made fast', 'The green one holds'])
+  } finally { await p.context().close() }
+}, 180_000)
+
+test.skipIf(!behaviour)('computer: that a chat was read elsewhere is no change of it, and does not hide what was deleted after a gap', async () => {
+  const locks = await thread('Lock gates', 'The upper gate is shut', 'A slip of the pen', 'The lower gate is open')
+  for (let i = 0; i < 9; i++) await thread(`Later than the locks ${i}`, 'Something')
+  const { p, lose, back } = await opened('desktop', 1), now = async () => (await kept(p))?.[locks.t.id]
+  try {
+    await expect.poll(async () => (await now())?.at(-1), { timeout: 60_000 }).toBe('The lower gate is open')
+    f.hub.events.send('MESSAGE_ACK', { channel_id: locks.t.id, message_id: locks.sent[2]!.id, manual: false }, { userId: f.hub.options.config.ownerUserId })
+    await locks.sent[2]!.edit('The lower gate is still open')
+    await p.waitForTimeout(1500)
+    await putAway(p)
+    await expect.poll(async () => (await now())?.at(-1)).toBe('The lower gate is still open')
+    await lose()
+    await locks.sent[1]!.delete()
+    await back()
+    await expect.poll(async () => (await now())?.slice(-2), { timeout: 60_000 }).toEqual(['The upper gate is shut', 'The lower gate is still open'])
+  } finally { await p.context().close() }
+}, 180_000)
+
 test.skipIf(!behaviour)('a chat he may not read any more, and all of them with his sign-out, leave the device', async () => {
   const quiet = await thread('Quiet pier', 'Nobody about')
   const { p } = await opened('desktop')

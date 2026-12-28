@@ -2237,7 +2237,8 @@ class Store {
       if (epoch !== this.accountEpoch) return
       if (this.showKept(channelId)) return this.loadMessages(channelId, { refresh: true, inPlace: true })
       // Nothing is written there, as far as this device was told: that is known without the hub too.
-      if (this.data.keptAt !== undefined && this.channel(channelId) && (!this.last(channelId) || keptEmpty(channelId))) {
+      const last = this.last(channelId)
+      if (this.data.keptAt !== undefined && this.channel(channelId) && (!last || keptEmpty(channelId, last))) {
         this.setMessages(channelId, { list: [], hasMore: false, loading: false, staleFrom: '0', kept: true })
         return this.loadMessages(channelId, { refresh: true, inPlace: true })
       }

@@ -1,7 +1,7 @@
 // Every chat that stands in his lists opens with its last screen, also with no hub in reach (kept-screens.ts). While he does
 // nothing and the line is good, the screens this device lacks are asked for, one after the other. From then on they are kept
-// true by what the hub tells anyway: that costs nothing over the line. After a gap only those are asked about again in which
-// something was written meanwhile, or could have been edited, and only for that.
+// true by what the hub tells anyway: that costs nothing over the line. The hub counts the changes of each chat, and
+// so does this: after a gap only those are asked about again of which the numbers differ, and as a rule only for what is new.
 import { api, type Channel, type Message } from './api.ts'
 import { changeScreens, keepEmpty, keepScreen, keepScreensOf, readScreen, screensOf, type Change } from './kept-screens.ts'
 import { KEEP_DAYS } from './kept-owner.ts'
@@ -34,6 +34,11 @@ let asked: string | undefined
 let changes = new Map<string, Change>()
 /** Of the other chats what was edited and taken away: the screen of before lacks more than that, and is not made newer by it. */
 let apart = new Map<string, Change>()
+/** The hub's count of what changed in each chat, as its state had it and with what was told since. One too few asks for a chat
+ *  once more; one too many would hide a change that nobody told. So what the state may have counted already is not counted: all
+ *  that comes on a line before its state, and shortly after it (`from`). */
+let counted = { instance: '', versions: {} as Record<string, number>, told: new Map<string, number>(), from: Infinity }
+const as = (id: string) => `${counted.instance}:${(counted.versions[id] ?? 0) + (counted.told.get(id) ?? 0)}`
 /** The line those of `current` were true on. */
 let line = 0
 let toldAt = 0, running = false, lookAt: ReturnType<typeof setTimeout> | undefined, writeAt: ReturnType<typeof setTimeout> | undefined, writeDue = 0
@@ -67,12 +72,15 @@ async function fill() {
     for (const id of listed) {
       const head = kept.get(id), last = store.last(id)
       if (current.has(id) || (bare.has(id) && bare.get(id) === last)) continue
-      if (head && head.last === last && snowflakeTime(last) < head.at - EDITED_MS && head.at > Date.now() - RENEW_MS) { current.add(id); continue }
+      // By the hub's own count nothing changed there. One that was started anew counts from nought.
+      const same = head && counted.instance && head.as.startsWith(`${counted.instance}:`)
+      if (same && head.as === as(id) && head.at > Date.now() - RENEW_MS) { current.add(id); continue }
+      if (head && !same && head.last === last && snowflakeTime(last) < head.at - EDITED_MS && head.at > Date.now() - RENEW_MS) { current.add(id); continue }
       // Read already, for him or ahead of him: that is taken as it stands.
       const here = store.data.messages[id]
       if (here && !here.loading && !here.staleFrom && !here.kept && !here.gaps?.length && here.list.findLast((m) => !m.local)?.id === last) {
         current.add(id)
-        await keepScreen(me, id, here.list.filter(keepable).slice(-50), !here.hasMore && here.list.length <= 50)
+        await keepScreen(me, id, here.list.filter(keepable).slice(-50), !here.hasMore && here.list.length <= 50, as(id))
         continue
       }
       if (mobile && head) continue
@@ -81,28 +89,30 @@ async function fill() {
         if (store.data.online && !document.hidden) look(3000)
         return
       }
-      await ask(me, id, Boolean(head && head.at > Date.now() - RENEW_MS))
+      await ask(me, id, head && head.at > Date.now() - RENEW_MS ? { changed: same ? numberOf(as(id)) - numberOf(head.as) : undefined } : undefined)
       await pause(NEXT_MS)
     }
   } finally { running = false }
 }
 
-/** `known`: there is a screen of it, and only what came since is asked for, unless that fills one by itself. */
-async function ask(me: string, id: string, known: boolean) {
+const numberOf = (count: string) => Number(count.slice(count.lastIndexOf(':') + 1))
+/** `known`: there is a screen of it, and only what came since is asked for, unless that fills one by itself. `changed`: how much
+ *  changed there by the hub's count; where that is more than what is new, something was edited or taken away as well. */
+async function ask(me: string, id: string, known?: { changed: number | undefined }) {
   // What is told while the answer is on its way goes over it.
-  const change: Change = new Map(), line = store.onlineAt, last = store.last(id)
+  const change: Change = new Map(), line = store.onlineAt, last = store.last(id), count = as(id)
   changes.set(id, change)
   current.add(id)
   asked = id
   try {
-    const screen = known ? await readScreen(id) : undefined, open = screen?.messages.find((m) => snowflakeTime(m.id) > screen.at - EDITED_MS)?.id
+    const screen = known ? await readScreen(id) : undefined, open = known?.changed === undefined && screen?.messages.find((m) => snowflakeTime(m.id) > screen.at - EDITED_MS)?.id
     const after = open ? String(BigInt(open) - 1n) : screen?.last
     let page = after ? await api.newest(id, 50, after) : undefined
-    if (screen && page && !page.hasMore) page = { messages: [...screen.messages.filter((m) => !snowflakeGt(m.id, after)), ...page.messages], hasMore: !screen.start && !screen.empty }
+    if (screen && page && !page.hasMore && (known?.changed === undefined || known.changed === page.messages.length)) page = { messages: [...screen.messages.filter((m) => !snowflakeGt(m.id, after)), ...page.messages], hasMore: !screen.start && !screen.empty }
     else page = await api.newest(id, 50)
     if (who() !== me || line !== store.onlineAt || !store.data.online || !givenBack(store.channel(id))) throw new Error('Not his to keep now')
-    if (last && !page.messages.length && !page.hasMore) await keepEmpty(me, id, last)
-    else if (await keepScreen(me, id, page.messages.filter(keepable), !page.hasMore) === false) bare.set(id, last)
+    if (last && !page.messages.length && !page.hasMore) await keepEmpty(me, id, last, count)
+    else if (await keepScreen(me, id, page.messages.filter(keepable), !page.hasMore, count) === false) bare.set(id, last)
     apart.delete(id)
   } catch {
     current.delete(id)
@@ -129,7 +139,8 @@ function write() {
   const others = apart
   apart = new Map()
   void changeScreens(me, others).catch(() => {})
-  void changeScreens(me, told, toldAt).catch(() => { for (const id of told.keys()) current.delete(id) })
+  const counts = new Map([...told.keys()].map((id) => [id, as(id)]))
+  void changeScreens(me, told, toldAt, counts).catch(() => { for (const id of told.keys()) current.delete(id) })
 }
 
 function writeIn(ms: number) {
@@ -153,6 +164,8 @@ function heard(id: string, messageId: string, message: Message | null) {
 /** Kept from now on. Once, as the app starts. */
 export function keepLastScreens() {
   store.onEvent((type, d) => {
+    // How far he read is no change of the chat, for the hub neither.
+    if (type.startsWith('MESSAGE_') && type !== 'MESSAGE_ACK' && d?.channel_id && line === store.onlineAt && performance.now() > counted.from) counted.told.set(d.channel_id, (counted.told.get(d.channel_id) ?? 0) + 1)
     if (type === 'MESSAGE_CREATE' || type === 'MESSAGE_UPDATE') {
       const message = d as Message
       if (!keepable(message)) return
@@ -174,6 +187,8 @@ export function keepLastScreens() {
   }
   store.onSnapshot(() => {
     back()
+    const { instance = '', versions = {} } = store.data.state?.history ?? {}
+    counted = { instance, versions, told: new Map(), from: performance.now() + LINE_MS }
     const me = who(), may = (id: string) => givenBack(store.channel(id))
     for (const id of current) if (!may(id)) { current.delete(id); changes.delete(id); apart.delete(id) }
     if (me) void keepScreensOf(me, may).catch(() => {})

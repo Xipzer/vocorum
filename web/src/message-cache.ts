@@ -43,10 +43,10 @@ const pages = new Map<string, Message[]>()
 const starts = new Map<string, string>()
 // Of those, the ones that came from the store of last screens (kept-screens.ts): this one has nothing of the chat.
 const lent = new Set<string>()
-// The hub had nothing of these any more, as last heard.
-const empties = new Set<string>()
-/** Known to be empty, though something was once written there. */
-export const keptEmpty = (channelId: string) => empties.has(channelId)
+// The hub had nothing of these any more, up to which message.
+const empties = new Map<string, string>()
+/** Known to be empty, though something was once written there, up to `last`. */
+export const keptEmpty = (channelId: string, last: string) => empties.get(channelId) === last
 let ready: Promise<void> = Promise.resolve()
 const due = new Map<string, { before?: Message[]; messages: Message[]; start?: string }>()
 let timer = 0, timerAt = 0
@@ -141,7 +141,7 @@ export async function lendScreen(channelId: string, fits: (page: Message[], whol
   const mine = generation
   if (pages.has(channelId)) return
   const screen = await readScreen(channelId)
-  if (screen && mine === generation) empties[screen.empty ? 'add' : 'delete'](channelId)
+  if (screen?.empty && mine === generation) empties.set(channelId, screen.last)
   if (!screen?.messages.length || mine !== generation || pages.has(channelId) || !fits(screen.messages, Boolean(screen.start))) return
   pages.set(channelId, screen.messages)
   if (screen.start) starts.set(channelId, screen.start)

@@ -12,7 +12,7 @@ const STORE = 'screens'
 const MAX_BYTES = 8_000_000
 const TAILS = [15, 25, 50]
 
-type Head = { owner: string; channelId: string; /** Its newest message. */ last: string; /** When it was as the hub has it. */ at: number; bytes: number }
+type Head = { owner: string; channelId: string; /** Its newest message. */ last: string; /** When it was as the hub has it. */ at: number; bytes: number; /** The hub's count of changes there, up to which it is true (last-screens.ts). */ as: string }
 type Screen = Head & { messages: Message[]; /** The chat's first message, where the screen reaches back that far. */ start?: string; /** The hub has nothing of it: all was deleted. */ empty?: true }
 export type Change = Map<string, Message | null>
 
@@ -22,7 +22,7 @@ let full = false
 
 const available = () => typeof indexedDB !== 'undefined'
 const { open: database, drop } = keptDb(DB, 1, (r) => {
-  r.result.createObjectStore(STORE, { keyPath: ['owner', 'channelId'] }).createIndex('heads', ['owner', 'channelId', 'last', 'at', 'bytes'])
+  r.result.createObjectStore(STORE, { keyPath: ['owner', 'channelId'] }).createIndex('heads', ['owner', 'channelId', 'last', 'at', 'bytes', 'as'])
 })
 const answered = <T>(request: IDBRequest<T>) => new Promise<T>((resolve, reject) => { request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error) })
 const done = (tx: IDBTransaction) => new Promise<void>((resolve, reject) => { tx.oncomplete = () => resolve(); tx.onabort = tx.onerror = () => reject(tx.error) })
@@ -56,8 +56,8 @@ async function heads(store: IDBObjectStore, who: string) {
     cursor.onsuccess = () => {
       const row = cursor.result
       if (!row) return resolve(all)
-      const [owner, channelId, last, at, bytes] = row.key as [string, string, string, number, number]
-      all.push({ owner, channelId, last, at, bytes })
+      const [owner, channelId, last, at, bytes, as] = row.key as [string, string, string, number, number, string]
+      all.push({ owner, channelId, last, at, bytes, as })
       row.continue()
     }
   })
@@ -87,34 +87,34 @@ function tail(messages: Message[]) {
   const all = messages.toSorted(older)
   return all.slice(-(TAILS.find((n) => fillsScreen(all.slice(-n))) ?? TAILS.at(-1)!))
 }
-function put(store: IDBObjectStore, who: string, channelId: string, messages: Message[], start: string | undefined, at = Date.now()) {
+function put(store: IDBObjectStore, who: string, channelId: string, messages: Message[], start: string | undefined, as: string, at = Date.now()) {
   const screen = tail(messages)
   if (!screen.length) return void store.delete([who, channelId])
-  store.put({ owner: who, channelId, last: screen.at(-1)!.id, at, bytes: JSON.stringify(screen).length, messages: screen, ...(start === screen[0]!.id && { start }) } satisfies Screen)
+  store.put({ owner: who, channelId, last: screen.at(-1)!.id, at, as, bytes: JSON.stringify(screen).length, messages: screen, ...(start === screen[0]!.id && { start }) } satisfies Screen)
 }
 
 /** The hub's newest page of a chat. `whole`: it has nothing earlier. False: there is nothing in it to keep. */
-export async function keepScreen(who: string, channelId: string, messages: Message[], whole: boolean) {
+export async function keepScreen(who: string, channelId: string, messages: Message[], whole: boolean, as: string) {
   if (!available() || full || owner !== who) return
   const tx = (await database()).transaction(STORE, 'readwrite')
   if (owner !== who) return
-  put(tx.objectStore(STORE), who, channelId, messages, whole ? messages.toSorted(older)[0]?.id : undefined)
+  put(tx.objectStore(STORE), who, channelId, messages, whole ? messages.toSorted(older)[0]?.id : undefined, as)
   await done(tx)
   return messages.length > 0
 }
 
 /** A chat that had messages, up to `last`, and has none now. */
-export async function keepEmpty(who: string, channelId: string, last: string) {
+export async function keepEmpty(who: string, channelId: string, last: string, as: string) {
   if (!available() || full || owner !== who) return
   const tx = (await database()).transaction(STORE, 'readwrite')
   if (owner !== who) return
-  tx.objectStore(STORE).put({ owner: who, channelId, last, at: Date.now(), bytes: 0, messages: [], empty: true } satisfies Screen)
+  tx.objectStore(STORE).put({ owner: who, channelId, last, at: Date.now(), as, bytes: 0, messages: [], empty: true } satisfies Screen)
   await done(tx)
 }
 
 /** What was written, edited (all of it) and taken away (null) since, in one go. `at`: when the last of it was told. None: more
  *  may have come that was not, so only what stands there is changed, and the screen is no newer for it. */
-export async function changeScreens(who: string, changes: ReadonlyMap<string, Change>, at?: number) {
+export async function changeScreens(who: string, changes: ReadonlyMap<string, Change>, at?: number, as?: ReadonlyMap<string, string>) {
   if (!available() || owner !== who || !changes.size) return
   const tx = (await database()).transaction(STORE, 'readwrite'), store = tx.objectStore(STORE)
   await Promise.all([...changes].map(async ([channelId, change]) => {
@@ -127,7 +127,7 @@ export async function changeScreens(who: string, changes: ReadonlyMap<string, Ch
       else if (rows.has(id) || (at !== undefined && BigInt(id) > BigInt(screen.last))) rows.set(id, { ...rows.get(id), ...message })
     }
     if (screen.empty && !rows.size) return
-    put(store, who, channelId, [...rows.values()], screen.empty ? [...rows.values()].toSorted(older)[0]!.id : screen.start, at ?? screen.at)
+    put(store, who, channelId, [...rows.values()], screen.empty ? [...rows.values()].toSorted(older)[0]!.id : screen.start, as?.get(channelId) ?? screen.as, at ?? screen.at)
   }))
   await done(tx)
 }
