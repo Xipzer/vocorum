@@ -1,6 +1,6 @@
 // What is pushed or laid over the app and goes again (web/src/taken-off.ts): closed while it still comes, in the moment it has
 // come, or on its way back from a finger, it goes from where he sees it; taken off, and not let go after all (its owner asks
-// first, a step back is never answered), it comes back in one move and can be closed again; and what he leaves is, on its way
+// first, a step back is never answered), it comes back in one move and can be closed again, by Back too; and what he leaves is, on its way
 // out, as he left it. The app's own parts and stylesheets, with an owner who can say no. That it stands there on no frame more
 // once it has gone is looked at in the app itself (flash-walk, swiped-off).
 import fs from 'node:fs'
@@ -49,7 +49,7 @@ beforeAll(async () => {
       }
       const Second = ({ onClose }) => <Dialog title="There" onClose={onClose}><div style={{ height: 300 }} /></Dialog>
       function Host() {
-        const [open, set] = useState(null), [section, pick] = useState(null)
+        const [open, set] = useState(null), [section, pick] = useState(null), [sure, ask] = useState(false)
         w.show = set
         const unless = (go) => { w.asked++; if (!w.no) go() }
         const close = () => unless(() => set(null))
@@ -59,6 +59,8 @@ beforeAll(async () => {
           {open === 'late' && <Sheet spec={late} onClose={close} />}
           {open === 'dialog' && <Dialog title="A dialog" onClose={close}><button className="button" onClick={() => w.pressed++}>Press</button><div style={{ height: 300 }} /></Dialog>}
           {open === 'first' && <First onClose={close} />}
+          {open === 'asks' && <Dialog title="A dialog" onClose={() => { w.asked++; ask(true) }}><div style={{ height: 300 }} /></Dialog>}
+          {sure && <Dialog title="Sure" onClose={() => ask(false)}><div style={{ height: 60 }} /></Dialog>}
           {open === 'settings' && <Shell {...settings} />}
           {open === 'pushed' && <Shell {...settings} sheet from={() => {}} />}
           {open === 'page' && <PanelFrame title="A page" kind="search" onClose={close}><div className="panel-body">{body}</div></PanelFrame>}
@@ -73,16 +75,16 @@ beforeAll(async () => {
 }, 120_000)
 afterAll(async () => { if (behaviour) await f.stop() })
 
-type Way = 'Escape' | 'by a finger'
+type Way = 'Escape' | 'Back' | 'by a finger'
 type Part = { show: string; /** What moves, and which way. */ el: string; along: 'x' | 'y'; ways: Way[]; /** On from there to what is meant. */ then?: (p: Page) => Promise<unknown>; /** It is out of sight before it asks the history. */ asks?: true }
 const PARTS: Record<string, Part> = {
-  'a menu': { show: 'menu', el: '.sheet-layer .sheet', along: 'y', ways: ['Escape', 'by a finger'], asks: true },
-  'a dialog': { show: 'dialog', el: '.overlay > .modal', along: 'y', ways: ['Escape', 'by a finger'] },
-  'Settings': { show: 'settings', el: '.settings-layer', along: 'y', ways: ['Escape', 'by a finger'] },
+  'a menu': { show: 'menu', el: '.sheet-layer .sheet', along: 'y', ways: ['Escape', 'Back', 'by a finger'], asks: true },
+  'a dialog': { show: 'dialog', el: '.overlay > .modal', along: 'y', ways: ['Escape', 'Back', 'by a finger'] },
+  'Settings': { show: 'settings', el: '.settings-layer', along: 'y', ways: ['Escape', 'Back', 'by a finger'] },
   'a section of Settings': { show: 'settings', el: '.settings-push.page', along: 'x', ways: ['by a finger'], then: (p) => p.getByRole('button', { name: 'Sounds' }).tap() },
-  'settings over the page they are of': { show: 'pushed', el: '.settings-push.list', along: 'x', ways: ['Escape', 'by a finger'] },
-  'a page': { show: 'page', el: '.side-panel', along: 'x', ways: ['Escape'] },
-  'a panel': { show: 'panel', el: '.side-panel', along: 'y', ways: ['Escape', 'by a finger'] },
+  'settings over the page they are of': { show: 'pushed', el: '.settings-push.list', along: 'x', ways: ['Escape', 'Back', 'by a finger'] },
+  'a page': { show: 'page', el: '.side-panel', along: 'x', ways: ['Escape', 'Back'] },
+  'a panel': { show: 'panel', el: '.side-panel', along: 'y', ways: ['Escape', 'Back', 'by a finger'] },
 }
 
 async function app(phone = true) {
@@ -109,6 +111,7 @@ const open = async (p: Page, { show: what, el, then }: Part) => {
 }
 const leave = async (p: Page, { el, along }: Part, way: Way) => {
   if (way === 'Escape') return p.keyboard.press('Escape')
+  if (way === 'Back') return p.goBack()
   if (along === 'x') return stroke(p, { x: 6, y: 500 }, 'right', [[60, 60], [150, 120], [280, 200]])
   const top = await p.locator(el).last().evaluate((e) => e.getBoundingClientRect().top)
   return stroke(p, { x: 196, y: Math.max(top, 0) + 14 }, 'down', [[40, 30], [140, 60], [300, 100]])
@@ -124,9 +127,15 @@ const film = (p: Page, { el, along }: Part, place: number, slow = false) => p.ev
   const timer = slow ? setInterval(slows, 5) : 0
   w.on = () => { on = false; clearInterval(timer) }
   const look = () => {
-    const it = [...document.querySelectorAll(el)].at(-1), at = it?.getBoundingClientRect()
-    all.push(at ? Math.round(at[along] - place) : null)
-    for (const a of it?.getAnimations() ?? []) if (Number.isFinite(a.effect!.getComputedTiming().endTime)) moves.add(a)
+    const it = [...document.querySelectorAll(el)].at(-1), at = it?.getBoundingClientRect(), runs = it?.getAnimations() ?? []
+    // Once the time of its move is up, and until the page has let go of that, WebKit tells how it stood long before (web/src/motion.ts,
+    // byTheClock): he sees it at its end.
+    const old = all.length > 0 && runs.some((a) => {
+      const { endTime, progress } = a.effect!.getComputedTiming()
+      return a.startTime !== null && (performance.now() - Number(a.startTime)) * a.playbackRate >= Number(endTime) && !(a.playState === 'finished' && progress !== null)
+    })
+    all.push(!at ? null : old ? all.at(-1)! : Math.round(at[along] - place))
+    for (const a of runs) if (Number.isFinite(a.effect!.getComputedTiming().endTime)) moves.add(a)
     if (slow && all.at(-1)! >= (along === 'x' ? innerWidth : innerHeight - place) - 1) were ??= new Set(document.getAnimations())
     slows()
   }
@@ -151,8 +160,8 @@ const comes = (p: Page, { el, along }: Part, home: number, [least, most]: [numbe
 const NEAR = 12
 // All of them each night, and by hand; a round before a release has some of each kind (inTurn), others each time.
 const EACH = Object.entries(PARTS)
-const REFUSED = EACH.flatMap(([what, part]) => part.ways.flatMap((way) => ['its owner says no', ...(part.asks ? ['the history never answers'] : [])].map((no) => [what, part, way, no as No] as const)))
-for (const [what, part, way, no] of inTurn(REFUSED, 3)) test.skipIf(!behaviour)(`${what}, closed ${way === 'Escape' ? 'with Escape' : way}, and ${no}: it comes back in one move, and can be closed again`, async () => {
+const REFUSED = EACH.flatMap(([what, part]) => part.ways.flatMap((way) => ['its owner says no', ...(part.asks && way !== 'Back' ? ['the history never answers'] : [])].map((no) => [what, part, way, no as No] as const)))
+for (const [what, part, way, no] of inTurn(REFUSED, 3)) test.skipIf(!behaviour)(`${what}, closed ${way === 'by a finger' ? way : `with ${way}`}, and ${no}: it comes back in one move, and can be closed again`, async () => {
   const p = await app()
   try {
     await open(p, part)
@@ -178,6 +187,58 @@ for (const [what, part, way, no] of inTurn(REFUSED, 3)) test.skipIf(!behaviour)(
     await p.locator(part.el).last().waitFor({ state: 'detached', timeout: 5000 })
     const again = await filmed(p)
     expect(again.filter((at): at is number => at !== null).every((at, i, those) => i === 0 || at >= those[i - 1]! - 1), `off, and not back: ${steps(again)}`).toBe(true)
+  } finally { await p.context().close() }
+}, 60_000)
+
+const asked = (p: Page) => p.evaluate(() => (window as unknown as { asked: number }).asked)
+/** How many steps back what is open has in the history. */
+const backs = (p: Page) => p.evaluate(() => (history.state?.layers ?? []).length as number)
+test.skipIf(!behaviour)('a section that its owner does not let go is asked for each time, by Escape, Back and its arrow, and nothing under it goes instead', async () => {
+  const p = await app(), part = PARTS['a section of Settings']!
+  try {
+    await open(p, part)
+    await settle(p)
+    await says(p, 'its owner says no')
+    const page = p.locator(part.el)
+    // Its own step is gone with the first, and nothing lies over it: the second asks at once.
+    for (const n of [1, 2]) { await p.keyboard.press('Escape'); await expect.poll(() => asked(p)).toBe(n) }
+    await expect.poll(() => backs(p), { message: 'it has a step again', timeout: 5000 }).toBe(2)
+    await p.goBack()
+    await expect.poll(() => asked(p)).toBe(3)
+    await page.getByRole('button', { name: 'Back' }).tap()
+    await expect.poll(() => asked(p)).toBe(4)
+    await expect.poll(() => backs(p), { timeout: 5000 }).toBe(2)
+    expect(await page.count()).toBe(1)
+    await says(p, null)
+    await p.goBack()
+    await page.waitFor({ state: 'detached' })
+    expect(await p.locator('.settings-layer').count()).toBe(1)
+    await p.goBack()
+    await p.locator('.settings-layer').waitFor({ state: 'detached' })
+  } finally { await p.context().close() }
+}, 60_000)
+
+test.skipIf(!behaviour)('what asks first, with a question over it: Back is the question’s, then its own again', async () => {
+  const p = await app(), sure = p.getByRole('dialog', { name: 'Sure' }), dialog = p.getByRole('dialog', { name: 'A dialog' })
+  try {
+    await show(p, 'asks')
+    await dialog.waitFor()
+    await settle(p)
+    for (const n of [1, 2]) {
+      await p.goBack()
+      await sure.waitFor()
+      expect(await asked(p)).toBe(n)
+      await settle(p)
+      // As long as he likes: the dialog stands there again behind it, and takes no step over that of the question.
+      await p.waitForFunction(() => !document.querySelector('.overlay[data-leaving]'))
+      await p.waitForTimeout(1200)
+      expect(await backs(p)).toBe(1)
+      await p.goBack()
+      await sure.waitFor({ state: 'detached' })
+      await expect.poll(() => backs(p), { timeout: 5000 }).toBe(1)
+      expect(await asked(p), 'the dialog was not asked by that Back').toBe(n)
+      expect(await dialog.count()).toBe(1)
+    }
   } finally { await p.context().close() }
 }, 60_000)
 

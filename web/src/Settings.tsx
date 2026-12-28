@@ -288,11 +288,12 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, foot
 
   // Modal: the app behind is inert, phone Back and Esc (as the top layer) leave, focus comes back after.
   // In the search field Esc clears what was typed first.
+  // What lies over the page he is on, the page behind a row or a form that waits, goes first, and alone.
+  const covered = () => (stacked ? pageEntry : entry).covered()
   const escape = () => {
     const field = document.activeElement
     if (field instanceof HTMLInputElement && field.closest('.settings-search') && field.value) setQuery('')
-    // What lies over the section goes first, and alone: the page behind a row, or a form that waits.
-    else if (phone && !(stacked ? pageEntry : entry).isTop()) history.back()
+    else if (phone && covered()) history.back()
     else if (stacked) pageEntry.back()
     else close()
   }
@@ -670,11 +671,7 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, foot
           {top !== null && (
             <div className={`settings-push page${going ? (swiped.current || settled.current ? ' still' : ' off') : rooted ? ' root' : ''}`} key={top} data-away={going || undefined} aria-hidden={going || undefined} onAnimationEnd={(e) => going && e.target === e.currentTarget && setOff(null)}>
               <header className="settings-phone-head">
-                <SheetDismiss mode="pushed" onClick={() => {
-                  // A page within the section, or a pending form (Invite, device rename or sign out), owns Back first.
-                  if (inner !== null || (stacked && !pageEntry.isTop())) history.back()
-                  else returnToList()
-                }} label="Back" />
+                <SheetDismiss mode="pushed" onClick={() => { if (covered()) history.back(); else returnToList() }} label="Back" />
                 <h1 dir="auto">{inner ?? items.find((i) => i.id === top)?.label ?? title}</h1>
                 {compactFrame ? dismiss : <span />}
               </header>

@@ -12,6 +12,7 @@ import { listen } from './perf.ts'
 import { handBack } from './live-rows.ts'
 import { fits } from './window-fits.ts'
 import { keyOf } from './shortcut-keys.ts'
+import { takenOff } from './taken-off.ts'
 
 type Entry = { escape: () => void; key?: (e: KeyboardEvent) => void; late: boolean; /** Opened by a pointer that rests, not by him (a hover card). */ hover?: boolean; /** All that a modal draws, its dim included. */ surface?: () => HTMLElement | null; /** What it covers of the app: its card, without the dim. */ box?: () => HTMLElement | null; card?: Card; leaving?: boolean; opener?: HTMLElement | null; place?: string }
 const stack: Entry[] = []
@@ -627,8 +628,8 @@ const entryLayers = (): string[] => (Array.isArray(history.state?.layers) ? hist
 const LINK = 'link'
 // The layers of the entry he was on before the newest one: a link's fresh entry has no state yet.
 let lastLayers: string[] = []
-// The layers of the entry he is on, also a fresh one's (none): which entry a popstate left.
-let hereLayers: string[] = []
+// The layers of the entry he is on, also a fresh one's (none), and those of the one that the popstate being heard has left.
+let hereLayers: string[] = [], leftLayers: string[] = []
 // Which of the app's pages it belongs to, by the number the app gives each (App.tsx): the later one has the higher number, and a
 // layer's entry has its page's. This says whether a step went forward: WebKit's Navigation API is there and knows no traversal.
 let herePage: number | undefined, newestPage = 0
@@ -805,7 +806,7 @@ if (typeof window !== 'undefined') {
       return
     }
     if (ours && --steps === 0) arrive()
-    const left = hereLayers, leftPage = herePage
+    const left = leftLayers = hereLayers, leftPage = herePage
     note()
     const forward = ours ? onward
       // (After the newest page there is only what a layer left: nothing to go on to, and no popstate would come.)
@@ -841,9 +842,10 @@ export function linkEntry() {
   }
 }
 
-export type BackEntry = { /** This layer's entry is the one on top (nothing opened over it since). */ isTop: () => boolean; /** Close as Back would: take its entry back if it is on top, else call onBack at once. */ back: () => void }
+export type BackEntry = { /** This layer's entry is the one on top (nothing opened over it since). */ isTop: () => boolean; /** What opened over it since and has a step back of its own is still there, and goes first. (Not the same as no longer on top: its own entry can be gone, after a Back that did not close it.) */ covered: () => boolean; /** Close as Back would: take its entry back if it is on top, else call onBack at once. */ back: () => void }
 
-/** While `open`, the layer has its history entry and `onBack` runs when Back leaves it. */
+/** While `open`, the layer has its history entry and `onBack` runs when Back leaves it. Still open after that (it asks first, or
+ *  is not let go), it gets another: or his next Back took the page under it as well, and on the app's first page the app. */
 export function useBackEntry(open: boolean, onBack: () => void, /** What it is (see vacated): drawn again, its entry is still its own. */ place?: string): BackEntry {
   const made = useId()
   const id = place ? `place:${place}` : `${PAGE}${made}`
@@ -853,28 +855,41 @@ export function useBackEntry(open: boolean, onBack: () => void, /** What it is (
   // sheet whose owner goes in the tick its confirmed action runs (a queue row drawn anew by that
   // very action) was stepped back twice, past the app's first page.
   const stepped = useRef(false)
+  // The layers its entry stands on. Any other that is open came after it, and lies over it.
+  const under = useRef<string[]>([])
+  const over = (top = entryLayers().at(-1)) => top !== undefined && top !== id && backOpen.has(top) && !under.current.includes(top)
   useEffect(() => {
     if (!open) return
     stepped.current = false
+    under.current = entryLayers()
     let url = location.href, live = true
     backOpen.add(id)
-    // Once for a Back of his: when the entry under it is left behind and stepped over, that landing is no second
-    // Back (a question over the menu it came from, already on its way down, was taken away at once).
     let left = false
+    const enter = () => {
+      url = location.href
+      left = false
+      const all = entryLayers(), own = all.indexOf(id)
+      under.current = own < 0 ? all : all.slice(0, own)
+      // Drawn again while its entry is still listed (gone for a rotation, and what opened over it
+      // kept its entries on top): that entry is still its own, under theirs.
+      if (own >= 0) { /* its entry */ }
+      else if (all.at(-1) === LINK) history.replaceState({ ...history.state, layers: [...all.slice(0, -1), id] }, '')
+      else history.pushState({ ...history.state, layers: [...all, id] }, '')
+      note()
+    }
     const onPop = () => {
       const was = left
       left = !entryLayers().includes(id)
-      if (left && !(was && landingOurs)) run.current()
+      if (!left) return
+      // Once for a Back of his: when the entry under it is left behind and stepped over, that landing is no second
+      // Back (a question over the menu it came from, already on its way down, was taken away at once). Nor is one
+      // that closes what lay over it meanwhile.
+      if (!was || !(landingOurs || over(leftLayers.at(-1)))) run.current()
+      takenOff(() => !live, () => afterLanding(() => { if (live && left && !over()) enter() }))
     }
     afterLanding(() => {
       if (!live) return
-      url = location.href
-      // Drawn again while its entry is still listed (gone for a rotation, and what opened over it
-      // kept its entries on top): that entry is still its own, under theirs.
-      if (entryLayers().includes(id)) { /* its entry */ }
-      else if (entryLayers().at(-1) === LINK) history.replaceState({ ...history.state, layers: [...entryLayers().slice(0, -1), id] }, '')
-      else if (entryLayers().at(-1) !== id) history.pushState({ ...history.state, layers: [...entryLayers(), id] }, '')
-      note()
+      enter()
       window.addEventListener('popstate', onPop)
     })
     return () => {
@@ -892,6 +907,7 @@ export function useBackEntry(open: boolean, onBack: () => void, /** What it is (
   }, [open, id])
   return {
     isTop: () => entryLayers().at(-1) === id,
+    covered: () => over(),
     back: () => {
       if (entryLayers().at(-1) !== id) return run.current()
       if (stepped.current) return
