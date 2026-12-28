@@ -5,13 +5,14 @@
 // The hub's answers here are fixtures of the agreed shape (GET/POST /client/machines/:machine/projects).
 import type { Page, Route } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
-import { behaviour, ready, startFold, type Fold } from './fold-kit.ts'
+import { behaviour, ready, startFold, type Fold, stepsOpen } from './fold-kit.ts'
 import { rewriteState } from './helpers.ts'
 
 let f: Fold
 beforeAll(async () => {
   if (!ready) return
   f = await startFold()
+  await stepsOpen(f)
 }, 120_000)
 afterAll(async () => { if (f) await f.stop() })
 

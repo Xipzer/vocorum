@@ -32,8 +32,8 @@
   gap: 8px;
 }
 /* The space over a step that comes later comes with it. */
-.welcome-steps > .fold-box { margin-top: -8px; }
-.welcome-steps > .fold-box .welcome-step { margin-top: 8px; }
+:is(.welcome-steps, .welcome-rest) > .fold-box { margin-top: -8px; }
+:is(.welcome-steps, .welcome-rest) > .fold-box .welcome-step { margin-top: 8px; }
 .welcome-step {
   display: flex;
   align-items: center;
@@ -121,8 +121,12 @@
   flex-direction: column;
   align-items: stretch;
   gap: 0;
-  padding: 4px 16px;
+  padding: 4px 16px 4px 12px;
   cursor: default;
+}
+/* Its sign in the middle of the tile over it, its words under the words. */
+.welcome-extras .extra-row > svg:first-child {
+  margin-inline: 10px;
 }
 .welcome-all-on { cursor: default; }
 .extras-head,
@@ -146,6 +150,52 @@
 .extras-head > .button,
 .extra-row > .button {
   flex: none;
+}
+/* Its head opens the rest: pressed anywhere but on its button. */
+.extras-head {
+  position: relative;
+}
+.extras-head > .welcome-text {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.extras-head > .welcome-text::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+.extras-head > .button {
+  z-index: 1;
+}
+/* Its ground and outline go along as it opens (.fold-frame). */
+.welcome-extras {
+  border-color: transparent;
+  background: none;
+}
+/* What opens in one of them goes past its box on the way. */
+.welcome-steps > .fold-box[data-rest] > .fold-clip {
+  overflow: visible;
+}
+.extras-head > svg,
+.welcome-more > svg {
+  transition: transform var(--fast);
+}
+.extras-head > .welcome-text[aria-expanded='true'] ~ svg,
+.welcome-more[aria-expanded='true'] > svg {
+  transform: rotate(90deg);
+}
+.welcome-steps > .unfolds {
+  margin-top: -8px;
+}
+.welcome-rest {
+  padding-top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
 /* Under a first message nobody can answer yet. */
 .nobody-answers {

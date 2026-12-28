@@ -3,11 +3,12 @@ import path from 'node:path'
 import { ChannelType } from 'discord-api-types/v10'
 import { expect, test } from 'vitest'
 import { initHub } from '../src/config.ts'
-import { behaviour, startFold } from './fold-kit.ts'
+import { behaviour, startFold, stepsOpen, NEW_PROJECT } from './fold-kit.ts'
 import { rewriteState } from './helpers.ts'
 
 test.skipIf(!behaviour)('an ambiguous or hidden project is never opened and closing stops a late lookup', async () => {
   const f = await startFold()
+  await stepsOpen(f)
   const release = Promise.withResolvers<void>()
   try {
     const p = await f.page('desktop', {}, { windows: true })
@@ -67,6 +68,7 @@ test.skipIf(!behaviour)('an ambiguous or hidden project is never opened and clos
 for (const phone of [false, true]) {
   test.skipIf(!behaviour)(`lost project reply on ${phone ? 'phone' : 'desktop'}: check the exact folder before offering Open`, async () => {
     const f = await startFold()
+    await stepsOpen(f)
     try {
       const { hub, demo } = f
       const machine = 'workstation'
@@ -117,7 +119,7 @@ for (const phone of [false, true]) {
       await f.go(p, here)
       const box = p.locator('.composer textarea')
       await box.fill('Unsent in Home')
-      await p.locator('.start-project button').click()
+      await p.locator(NEW_PROJECT).click()
       const form = p.getByRole('dialog', { name: 'New project' })
       const field = form.getByLabel('Project name')
       await field.fill('My Notes!')

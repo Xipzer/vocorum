@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { behaviour, startFold } from './fold-kit.ts'
+import { behaviour, startFold, stepsOpen, NEW_PROJECT } from './fold-kit.ts'
 import { rewriteState } from './helpers.ts'
 
 // A visible channel and an exact directory can belong to a different computer.
@@ -7,6 +7,7 @@ import { rewriteState } from './helpers.ts'
 for (const mode of ['Home', 'category', 'unlabelled', 'Setup', 'late answer', 'already offered', 'offline'] as const) {
   test.skipIf(!behaviour)(`uncertain project on a replacement machine: ${mode}`, async () => {
     const f = await startFold()
+    await stepsOpen(f)
     const release = Promise.withResolvers<void>()
     const waiting = Promise.withResolvers<void>()
     try {
@@ -67,7 +68,7 @@ for (const mode of ['Home', 'category', 'unlabelled', 'Setup', 'late answer', 'a
         await paint()
       }
       const form = p.getByRole('dialog', { name: 'New project' })
-      const entry = phone ? p.locator('.start-project button') : mode === 'Setup' ? p.locator('[data-check="projects workstation"] button') :
+      const entry = phone ? p.locator(NEW_PROJECT) : mode === 'Setup' ? p.locator('[data-check="projects workstation"] button') :
         p.getByRole('button', { name: 'New project on workstation' })
       const field = form.getByLabel('Project name')
       const submit = form.locator('button[type=submit]')

@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { healthRows } from '../src/setup-health.ts'
-import { behaviour, startEmptyFold } from './fold-kit.ts'
+import { behaviour, startEmptyFold, stepsOpen, NEW_PROJECT } from './fold-kit.ts'
 import { rewriteState } from './helpers.ts'
 
 // A hub that cannot connect its own computer from the app (connect-computer.browser.test.ts has one that can), nor move from
@@ -12,6 +12,7 @@ let home: string
 beforeAll(async () => {
   if (!behaviour) return
   f = await startEmptyFold()
+  await stepsOpen(f)
   home = (await f.hub.twin.prisma.channel.findFirstOrThrow({ where: { name: 'general', type: 0 } })).id
   // This hub's own first word on it, which would come over the ones these tests give their pages.
   f.hub.sessions.checkMachines()
@@ -31,7 +32,7 @@ for (const phone of [false, true]) {
       await rewriteState(p, s => ({ ...s, features: [...(s.features ?? []), 'project-registration'], machines: ['desk', 'other'], agent: 'connected', general_agent: { channel_id: channel, machine: 'desk' } }))
       await p.route('**/client/overview', r => r.fulfill({ json: { machines, sessions: [] } }))
       await p.route('**/client/machines/desk/projects*', r => r.fulfill({ json: { registration_id: 'registered-desk', root: null, projects: [], candidates: [] } }))
-      const entry = p.locator('.start-project button')
+      const entry = p.locator(NEW_PROJECT)
       const field = p.getByLabel('Project name')
       const update = (online: boolean | null) => {
         machines = [other, row('desk', online)]
@@ -114,7 +115,7 @@ for (const phone of [false, true]) {
       await check.click()
       await expect.poll(() => bots.innerText()).toContain('Desk is offline')
       expect(await bots.innerText()).not.toContain('Set up Kimaki')
-      expect(await p.locator('.start-project button').count()).toBe(0)
+      expect(await p.locator(NEW_PROJECT).count()).toBe(0)
       announce(machine('desk', true), machine('other', true))
       await expect.poll(() => bots.innerText()).toContain('Desk is online')
       expect(await bots.innerText()).toContain('#general')

@@ -16,6 +16,8 @@ beforeAll(async () => {
   const { paths, config } = f.hub.options
   home = (await f.hub.twin.prisma.channel.findFirstOrThrow({ where: { guildId: config.guildId, name: 'general', type: 0 } })).id
   initHub(paths, { generalAgent: { channelId: home, machine: 'workstation' } })
+  // Its head alone is steps-fold.browser.test.ts's.
+  await f.hub.store.setOpenList(config.ownerUserId, 'extras', true)
   await f.hub.reload()
 }, 120_000)
 afterAll(() => f?.stop())

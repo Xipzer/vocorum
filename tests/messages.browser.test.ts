@@ -1437,6 +1437,7 @@ test.skipIf(!ready)('a hub no machine has connected to shows its owner the first
   const p = await page.context().newPage()
   await rewriteState(p, state => ({ ...state, machines: [], agent: 'none', general_agent: { channel_id: general, machine: 'desk' } }))
   await visit(p, `${origin}/#/c/${general}`)
+  await p.locator('.channel-start').getByRole('button', { name: /more steps/ }).click()
   for (const step of ['Connect an agent', 'Get the Vocorum app', 'Move from Discord', 'Invite people']) await p.locator('.channel-start .welcome-step', { hasText: step }).waitFor()
   // A stale assignment without a matching live machine cannot promise an answer here.
   expect(await p.locator('.channel-start .start-steps > p').count()).toBe(0)

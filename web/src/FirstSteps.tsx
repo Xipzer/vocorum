@@ -5,17 +5,22 @@
 // something for them; what it cannot do is a step that copies the instructions for an AI agent, never a command
 // for him to type. Each step does one thing, so there is no second way under them.
 
-import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useCopyMark } from './clipboard.tsx'
 import { connectOffered, noAgentYet, useConnectComputer } from './ConnectComputer.tsx'
 import { useGrows } from './card-grows.ts'
 import { ExtrasCard } from './Extras.tsx'
+import { Fold } from './Fold.tsx'
 import { AwakeStep } from './KeepAwake.tsx'
 import { endKept } from './follow.ts'
-import { onlineHome } from './home-machine.ts'
+import { useFleet } from './fleet.ts'
+import { offersProjects, onlineHome } from './home-machine.ts'
+import { ProjectDialogs } from './NewProject.tsx'
 import { useMove } from './MoveFromDiscord.tsx'
 import { native } from './native.ts'
+import { navigationViewer } from './navigation-viewer.ts'
 import { goTo } from './layers.ts'
+import { useOpens } from './opens.ts'
 import { store, unnamed, userById, useStore } from './store.ts'
 import { Icon, type IconName } from './icons.tsx'
 import { Feedback, useFeedback } from './SettingsKit.tsx'
@@ -54,8 +59,13 @@ function SkipTips() {
   )
 }
 
-/** `connected`: in Home #general, whose agent is there: nothing more to do about the machine. */
-export function FirstSteps({ connected = false }: { connected?: boolean }) {
+/** `connected`: in Home #general, whose agent is there: nothing more to do about the machine. `folds`: at a channel's start, over
+ *  its first message, the later ones are one line until he wants them, so that all of it is seen at once. `home`: his agent's
+ *  computer, for a project there. */
+export function FirstSteps({ connected = false, folds = false, home = null }: { connected?: boolean; folds?: boolean; home?: string | null }) {
+  const { machines } = useFleet(), projects = offersProjects(machines.find((m) => m.name === home))
+  // For whom and where he pressed it: never handed to another computer or account.
+  const here = `${navigationViewer(store.data.state)}:${home}`, [project, setProject] = useState('')
   const { copied, copy } = useCopyMark()
   const state = useStore(d => d.state)
   // The live machine list doesn't carry the assignment of Home #general.
@@ -81,20 +91,40 @@ export function FirstSteps({ connected = false }: { connected?: boolean }) {
     ...(health ? [{ icon: 'server' as const, title: 'Machine setup', note: 'Check status and see what you need', run: openHealth }] : []),
     ...(!health || none ? [{ icon: 'server' as const, title: 'Copy setup instructions', note: 'For an agent on the hub computer. Requires Kimaki.', copies: MACHINE, run: () => copy(MACHINE) }] : []),
   ]
-  const steps: { icon: IconName; title: string; note: ReactNode; run: () => void; copies?: string }[] = [
+  const steps: { icon: IconName; title: string; note: ReactNode; short?: string; run: () => void; copies?: string }[] = [
     ...(native ? [] : [{ icon: 'monitor' as const, title: 'Get the Vocorum app', note: 'For this computer and your phone', run: () => sessionActions.settings?.('add-device') }]),
     ...(owner && !connect && !connected ? machine : []),
     ...(!native ? [] : isPhone()
       ? [{ icon: 'handset' as const, title: 'Add a device', note: 'Sign in to this hub on another device', run: () => sessionActions.settings?.('add-device') }]
       : [{ icon: 'handset' as const, title: 'Add your phone', note: 'Use Vocorum on another device too', run: () => sessionActions.settings?.('add-device') }]),
+    ...(projects ? [{ icon: 'folder' as const, title: 'New project', short: 'a project', note: 'For lasting work, a channel of its own', run: () => setProject(here) }] : []),
     // The hub reads his server list with a Discord app; without one Setup and health has nothing of Discord.
-    ...(!owner ? [] : move ? [{ icon: 'download' as const, title: 'Move from Discord', note: move.line, run: move.press ?? openHealth }]
+    ...(!owner ? [] : move ? [{ icon: 'download' as const, title: 'Move from Discord', short: 'Discord', note: move.line, run: move.press ?? openHealth }]
       : health && state.features?.includes('discord-servers')
-      ? [{ icon: 'download' as const, title: 'Move from Discord', note: 'Bring your servers over', run: openHealth }]
-      : [{ icon: 'download' as const, title: 'Move from Discord', note: 'Copy instructions for your AI agent', copies: DISCORD, run: () => copy(DISCORD) }]),
-    ...(nameless ? [{ icon: 'user' as const, title: 'Your name and picture', note: 'You show as "owner"', run: () => sessionActions.settings?.('account') }] : []),
-    { icon: 'invite', title: 'Invite people', note: 'They get their own account', run: () => sessionActions.settings?.('invite') },
+      ? [{ icon: 'download' as const, title: 'Move from Discord', short: 'Discord', note: 'Bring your servers over', run: openHealth }]
+      : [{ icon: 'download' as const, title: 'Move from Discord', short: 'Discord', note: 'Copy instructions for your AI agent', copies: DISCORD, run: () => copy(DISCORD) }]),
+    ...(nameless ? [{ icon: 'user' as const, title: 'Your name and picture', short: 'your name', note: 'You show as "owner"', run: () => sessionActions.settings?.('account') }] : []),
+    { icon: 'invite', title: 'Invite people', short: 'invites', note: 'They get their own account', run: () => sessionActions.settings?.('invite') },
   ]
+  const { head, all, open } = useOpens('steps')
+  const step = (s: (typeof steps)[number]) => (
+    <button key={s.title} className="welcome-step" onClick={s.run}>
+      <span className="welcome-icon">
+        <Icon name={s.icon} size={20} />
+      </span>
+      <span className="welcome-text">
+        <b>{s.title}</b>
+        <span role={s.copies && 'status'}>{s.copies && copied === s.copies ? 'Copied' : s.note}</span>
+      </span>
+      <Icon name={!s.copies ? 'chevron' : copied === s.copies ? 'check' : 'copy'} size={16} />
+    </button>
+  )
+  // What makes an agent answer is never folded away.
+  const now = steps.filter((s, n) => n === 0 || !s.short), rest = steps.filter((s) => !now.includes(s))
+  const [first, ...others] = now, line = folds && rest.length > 1
+  // The computers are read after the chat: what they can do comes in one move.
+  const made = rest.find((s) => s.icon === 'folder')
+  const later = <><Fold open={!!made} onGrows={endKept}>{made && step(made)}</Fold>{rest.filter((s) => s !== made).map(step)}</>
   return (
     <div className="welcome-steps">
       {connect && (
@@ -112,25 +142,25 @@ export function FirstSteps({ connected = false }: { connected?: boolean }) {
           {connect.question}
         </div>
       )}
-      {steps.map((s, at) => (
-        <Fragment key={s.title}>
-          <button className="welcome-step" onClick={s.run}>
-            <span className="welcome-icon">
-              <Icon name={s.icon} size={20} />
-            </span>
-            <span className="welcome-text">
-              <b>{s.title}</b>
-              <span role={s.copies && 'status'}>{s.copies && copied === s.copies ? 'Copied' : s.note}</span>
-            </span>
-            <Icon name={!s.copies ? 'chevron' : copied === s.copies ? 'check' : 'copy'} size={16} />
-          </button>
-          {/* The app or a phone comes first, then a voice for it. */}
-          {at === 0 && connected && owner && <ExtrasCard />}
-          {at === 0 && <AwakeStep />}
-        </Fragment>
-      ))}
+      {/* The app or a phone comes first, then a voice for it. */}
+      {first && step(first)}
+      {connected && owner && <ExtrasCard />}
+      <AwakeStep />
+      {others.map(step)}
+      {!line ? later : <>
+        <button ref={head} type="button" className="welcome-step welcome-more" aria-expanded={all} onClick={() => open(!all)}>
+          <span className="welcome-icon"><Icon name="more" size={20} /></span>
+          <span className="welcome-text">
+            <b>{rest.length} more steps</b>
+            <span>{move?.now ? move.line : rest.map((s) => s.short).join(', ').replace(/^./, (c) => c.toUpperCase())}</span>
+          </span>
+          <Icon name="chevron" size={16} />
+        </button>
+        {all && <div className="unfolds"><div className="welcome-rest">{later}<SkipTips /></div></div>}
+      </>}
+      {!line && <SkipTips />}
+      {home && project === here && <ProjectDialogs machine={home} onClose={() => setProject('')} />}
       {move?.question}
-      <SkipTips />
     </div>
   )
 }

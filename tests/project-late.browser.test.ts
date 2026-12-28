@@ -3,7 +3,7 @@ import path from 'node:path'
 import { ChannelType } from 'discord-api-types/v10'
 import { expect, test } from 'vitest'
 import { initHub, snowflake } from '../src/config.ts'
-import { behaviour, startFold } from './fold-kit.ts'
+import { behaviour, startFold, stepsOpen, NEW_PROJECT } from './fold-kit.ts'
 import { rewriteState } from './helpers.ts'
 
 // A real timeout before the synthetic machine makes anything. The app can
@@ -11,6 +11,7 @@ import { rewriteState } from './helpers.ts'
 for (const end of ['open', 'cancel', 'owner'] as const) {
   test.skipIf(!behaviour)(`the machine finishes after the project request times out: ${end}`, async () => {
     const f = await startFold()
+    await stepsOpen(f)
     const create = Promise.withResolvers<void>()
     const complete = Promise.withResolvers<number>()
     const release = Promise.withResolvers<void>()
@@ -63,7 +64,7 @@ for (const end of ['open', 'cancel', 'owner'] as const) {
         await r.fulfill({ response })
       })
       await f.go(p, `#/c/${home.id}`)
-      const entry = p.locator('.start-project button')
+      const entry = p.locator(NEW_PROJECT)
       const form = p.getByRole('dialog', { name: 'New project' })
       const field = form.getByLabel('Project name')
       await entry.click()

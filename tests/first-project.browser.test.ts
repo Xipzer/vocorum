@@ -8,11 +8,12 @@ import { expect, test } from 'vitest'
 import { initHub } from '../src/config.ts'
 import { rewriteState } from './helpers.ts'
 import { healthRows, projectRows } from '../src/setup-health.ts'
-import { behaviour, startEmptyFold } from './fold-kit.ts'
+import { behaviour, startEmptyFold, stepsOpen, NEW_PROJECT } from './fold-kit.ts'
 
 for (const phone of [false, true]) {
   test.skipIf(!behaviour)(`first project in the ${phone ? 'phone' : 'desktop'} app: keep drafts through setup, disconnect and retry`, async () => {
     const f = await startEmptyFold()
+    await stepsOpen(f)
     const { hub } = f
     const { config, paths } = hub.options
     const root = path.join(paths.root, 'Projects')
@@ -28,7 +29,7 @@ for (const phone of [false, true]) {
       const press = (button: Locator) => phone ? button.tap() : button.click()
       const box = p.locator('.composer textarea')
       const connect = p.locator('.welcome-step', { hasText: 'Machine setup' })
-      const project = p.locator('.start-project button')
+      const project = p.locator(NEW_PROJECT)
       const dialog = p.getByRole('dialog', { name: 'New project' })
       const field = dialog.getByLabel('Project name')
       const submit = dialog.getByRole('button', { name: 'Create project' })

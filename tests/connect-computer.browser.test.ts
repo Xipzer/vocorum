@@ -12,7 +12,7 @@ import { initHub } from '../src/config.ts'
 import { promised } from '../src/connect-machine.ts'
 import { memberDevice, pairedDevice, rewriteState } from './helpers.ts'
 import { leaps, watchLeaps } from './leaps-kit.ts'
-import { behaviour, engine, ready, shots, signedContext, stage, startEmptyFold, stills } from './fold-kit.ts'
+import { behaviour, engine, ready, shots, signedContext, stage, startEmptyFold, stills, stepsOpen } from './fold-kit.ts'
 
 type Local = { computer: string; needs: { downloadMb: number; diskMb: number } | null; short?: { freeMb: number; needMb: number } | null; gotMb: number | null; saved: number | null; here: boolean; machine: string | null; state: string; byHand: boolean; general: string | null; stage: string | null; failed: string | null }
 let f: Awaited<ReturnType<typeof startEmptyFold>>
@@ -21,6 +21,7 @@ let casey: Awaited<ReturnType<typeof memberDevice>> | undefined
 beforeAll(async () => {
   if (!ready) return
   f = await startEmptyFold()
+  await stepsOpen(f)
   home = (await f.hub.twin.prisma.channel.findFirstOrThrow({ where: { name: 'general', type: 0 } })).id
   // This hub's own first word on it, which would come over the ones these tests give their pages.
   f.hub.sessions.checkMachines()
@@ -246,9 +247,9 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!behaviour)(`the l
   } finally { await p.context().close(); await f.hub.twin.prisma.channel.delete({ where: { id: other } }) }
 }, 60_000)
 
-// The computers are read a moment after the chat. The line that needs them pushed all that stands over it up in one frame, at every
+// The computers are read a moment after the chat. What needs them pushed all that stands over it up in one frame, at every
 // start: what changes in a chat's first second is there at once. What else the hub can do is read as late, and opened anew each time.
-for (const size of ['desktop', 'phone'] as const) test.skipIf(!behaviour)(`the line about projects opens as the computers are read, and is there from the first frame the next time, with all else that was: ${size}`, async () => {
+for (const size of ['desktop', 'phone'] as const) test.skipIf(!behaviour)(`the step for a project opens as the computers are read, and is there from the first frame the next time, with all else that was: ${size}`, async () => {
   const p = await f.page(size, {}, { motion: true }), { sessions } = f.hub, none = sessions.machines
   try {
     await rewriteState(p, (state) => ({ ...state, first_steps: true, agent: 'connected', machines: ['studio-pc'], general_agent: { channel_id: home, machine: 'studio-pc' }, local_machine: undefined }))
@@ -257,7 +258,7 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!behaviour)(`the l
     const held = new Promise<void>((done) => { answer = done }), later = new Promise<void>((done) => { extras = done })
     await p.route('**/client/overview', async (r) => { await held; await r.fallback().catch(() => {}) })
     await p.route('**/client/setup/extras', async (r) => { await later; await r.fulfill({ json: [{ id: 'voice-notes', state: 'off', line: 'Written out on the hub’s computer', gb: 0.8 }, { id: 'backup', state: 'on', line: 'Every night' }] }).catch(() => {}) })
-    const line = p.locator('.start-project'), top = () => p.locator('.channel-start h2').evaluate((el) => el.getBoundingClientRect().top)
+    const line = p.locator('.welcome-step', { hasText: 'New project' }), top = () => p.locator('.channel-start h2').evaluate((el) => el.getBoundingClientRect().top)
     await f.go(p, `#/c/${home}`)
     await p.locator('.welcome-step').first().waitFor()
     // Within the chat's first second, as it is on most lines.
@@ -267,7 +268,7 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!behaviour)(`the l
     // (Its events say the same from then on.)
     sessions.machines = async () => [{ name: 'studio-pc', online: true, waiting: 0, running: 0, failed: 0, features: ['projects'] }]
     answer()
-    await line.getByRole('button', { name: 'New project' }).waitFor()
+    await line.waitFor()
     await p.waitForTimeout(700)
     expect((await leaps(p)).found).toEqual([])
     const between = await top()
@@ -277,13 +278,13 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!behaviour)(`the l
     await p.locator('.welcome-extras').waitFor()
     await p.waitForTimeout(700)
     const after = await top()
-    expect(between - after, 'it did not make room').toBeGreaterThan(100)
+    expect(between - after, 'it did not make room').toBeGreaterThan(50)
     // The app opened again, and nobody says anything of either: it is as it was last.
     for (const late of ['overview', 'setup/extras']) { await p.unroute(`**/client/${late}`); await p.route(`**/client/${late}`, () => {}) }
     await p.addInitScript(() => {
       const look = () => {
         const title = document.querySelector('.channel-start h2')
-        if (title) Object.assign(window, { first: { top: title.getBoundingClientRect().top, line: document.querySelector('.start-project')?.textContent } })
+        if (title) Object.assign(window, { first: { top: title.getBoundingClientRect().top, line: [...document.querySelectorAll('.welcome-step b')].map((b) => b.textContent).join() } })
         else requestAnimationFrame(look)
       }
       requestAnimationFrame(look)
@@ -291,7 +292,7 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!behaviour)(`the l
     await p.reload()
     await p.locator('.welcome-step').first().waitFor()
     const first = await (await p.waitForFunction(() => (window as unknown as { first?: { top: number; line?: string } }).first)).jsonValue()
-    expect(first!.line).toMatch(/start a new project/)
+    expect(first!.line).toContain('New project')
     expect(Math.abs(first!.top - after), `${first!.top}, and ${after} before`).toBeLessThan(2)
   } finally { sessions.machines = none; await p.context().close() }
 }, 60_000)
@@ -596,7 +597,7 @@ test.skipIf(!behaviour)('someone who is not the owner is told who can connect on
     await expect.poll(() => named(mine).locator('code').allInnerTexts()).toEqual(['/login', '/loginctl'])
     // Only there: the hub cannot tell who is signed in already, so the start of #general does not ask.
     await f.go(mine, `#/c/${home}`)
-    await mine.locator('.start-project').waitFor()
+    await mine.locator('.channel-start').waitFor()
     expect(await mine.locator('.channel-start').innerText()).not.toMatch(/sign in|login/i)
     // Someone who may not sign in is told who can.
     await p.goto(`${f.origin}/#/c/${a.threads[0]}`)
@@ -611,6 +612,7 @@ test.skipIf(!behaviour)('someone who is not the owner is told who can connect on
 // An agent on another computer; Home has none of its own.
 test.skipIf(!behaviour)('a hub that has an agent never says it has none: not while it is away for a moment, and not in an empty server', async () => {
   const g = await startEmptyFold()
+  await stepsOpen(g)
   const general = (await g.hub.twin.prisma.channel.findFirstOrThrow({ where: { name: 'general', type: 0 } })).id
   const minted = await g.hub.store.addBot('laptop')
   await g.hub.reload()

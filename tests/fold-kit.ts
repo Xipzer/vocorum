@@ -412,6 +412,11 @@ async function launchFold<T extends Awaited<ReturnType<typeof startDemoBot>> | n
 }
 export type Fold = Awaited<ReturnType<typeof startFold>>
 
+/** The first steps at a channel's start as he has them who opened "N more steps" (steps-fold.browser.test.ts): none is folded away. */
+export const stepsOpen = ({ hub }: Pick<Fold, 'hub'>) => hub.store.setOpenList(hub.options.config.ownerUserId, 'steps', true)
+/** New project at a channel's start: one of the first steps, and the line's own button once those are over. */
+export const NEW_PROJECT = '.channel-start :is(.welcome-step, .start-project button):has-text("new project")'
+
 /** A still for the pair, `${stage}-${name}.png`, with where `anchor` was drawn (a guide line in the pair). The screenshot shows no cursor. */
 export async function still(p: Page, name: string, anchor?: Locator, { pointer }: { pointer?: { x: number; y: number } } = {}) {
   if (!stage) return

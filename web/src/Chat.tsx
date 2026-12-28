@@ -3799,7 +3799,7 @@ export function Chat({
         return typeof follow.state !== 'object' && !el.dataset['prepending']
       },
       placed: (up) => {
-        if (up) {
+        if (up !== undefined) {
           follow.release('his')
           follow.scroll(el, el.scrollTop - up)
           follow.settle(el, 'free')
@@ -3809,6 +3809,7 @@ export function Chat({
         going.stands()
       },
       settled: () => fitted(),
+      rests: () => { if (follow.state === 'free') follow.settle(el) },
     })
     const fitted = () => {
       if (unfolding(el)) {

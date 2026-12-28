@@ -1,10 +1,11 @@
 import { expect, test, vi } from 'vitest'
 import { initHub } from '../src/config.ts'
-import { behaviour, startFold, watchSockets } from './fold-kit.ts'
+import { behaviour, startFold, watchSockets, stepsOpen, NEW_PROJECT } from './fold-kit.ts'
 
 for (const phone of [false, true]) {
   test.skipIf(!behaviour)(`the open ${phone ? 'phone' : 'desktop'} app learns the Home assignment without Check now`, async () => {
     const f = await startFold()
+    await stepsOpen(f)
     try {
       const { hub } = f
       const { paths, config } = hub.options
@@ -30,7 +31,7 @@ for (const phone of [false, true]) {
       await box.fill('Keep this draft')
       await expect.poll(() => events.includes('HELLO')).toBe(true)
       await p.locator('.channel-start').waitFor({ state: 'attached' })
-      const project = p.locator('.start-project button')
+      const project = p.locator(NEW_PROJECT)
       expect(await project.count()).toBe(0)
       const start = reads
       initHub(paths, { generalAgent: { channelId: home.id, machine: 'workstation' } })

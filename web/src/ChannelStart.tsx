@@ -65,7 +65,8 @@ export function ChannelStart({ channel, title, topic, startedBy, started, parent
         </div>
       )}
       {locked && <WhoCanSee channel={channel} />}
-      {machine && !firstRun && <GeneralProjects key={`${viewer}:${channel.id}:${machine}`} machine={machine} />}
+      {/* Among the first steps it is one of them. */}
+      {machine && !firstRun && !steps && <GeneralProjects key={`${viewer}:${channel.id}:${machine}`} machine={machine} />}
       {!thread && !firstRun && (
         <Folds onGrows={endKept}>{alone && (
           <div className="start-project">
@@ -76,7 +77,7 @@ export function ChannelStart({ channel, title, topic, startedBy, started, parent
       {steps && !thread && (
         <div className="start-steps">
           {firstRun && <AskInGeneral />}
-          <FirstSteps connected={!firstRun} />
+          <FirstSteps folds connected={!firstRun} home={firstRun ? null : machine} />
         </div>
       )}
     </div>

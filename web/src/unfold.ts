@@ -44,14 +44,17 @@ const topOf = (el: Element) => el.getBoundingClientRect().top
 
 // While it moves, the rows are drawn where they are not: the list measures none of them (unfolding), it is told at the
 // end. `still`: not on a glide or a jump of its own. `placed`: its content has just changed height under his press;
-// `up`: he reads from that far further up, and is not kept at the end.
-type List = { still: () => boolean; placed: (up?: number) => void; settled: () => void }
+// `up`: he reads from that far further up, also from where he is (0), and is not kept at the end.
+// `rests`: all of it is over; at the end again it follows the end again.
+type List = { still: () => boolean; placed: (up?: number) => void; settled: () => void; rests: () => void }
 const lists = new WeakMap<Element, List>()
 export function foldsIn(pane: HTMLElement, list: List) {
   lists.set(pane, list)
   return () => {
     running.get(pane)?.()
     lists.delete(pane)
+    const first = pane.firstElementChild as HTMLElement | null
+    if (first) first.style.marginTop = ''
   }
 }
 const running = new WeakMap<Element, () => void>()
@@ -59,15 +62,32 @@ export const unfolding = (pane: Element) => running.has(pane)
 /** Everything stands where it is from now on: something is about to measure the rows. */
 export const unfolded = (pane: Element) => running.get(pane)?.()
 
-/** Makes `change`, which opens or closes the `.unfolds` right after `head`, and shows the way there. */
-export function unfold(head: HTMLElement, change: () => void) {
+// At the end of a chat what opens pushes everything over it up, and its line from under his finger. Here the line stays: the
+// list goes back by as much, and where there is nothing to go back to (all of it was in view), the room there was over the
+// first row is kept.
+function stays(pane: HTMLElement, list: List, head: Element, stood: number) {
+  const first = pane.firstElementChild as HTMLElement
+  first.style.marginTop = ''
+  list.placed()
+  const up = stood - topOf(head), room = Math.max(0, up - pane.scrollTop)
+  if (up < 1) return
+  if (room) first.style.marginTop = `${parseFloat(getComputedStyle(first).marginTop) + room}px`
+  list.placed(up - room)
+}
+
+/** Makes `change`, which opens or closes the `.unfolds` right after `head`, and shows the way there. `stay`: its line stays under
+ *  his finger, also at the end of the chat. */
+export function unfold(head: HTMLElement, change: () => void, stay = false) {
   const pane = head.closest<HTMLElement>('.chat-history'), list = pane && lists.get(pane)
   const { ms, ease } = motionAt(head, '--move', '--ease-out')
   if (!pane || !list) return change()
   if (!list.still() || !ms || document.hidden) {
     // Without the way too it is his press: what stood below the line is not held where it was.
+    const stood = topOf(head)
     flushSync(change)
-    return list.placed()
+    if (!stay) return list.placed()
+    stays(pane, list, head, stood)
+    return list.rests()
   }
   // Where all of it is seen now, also half way through an earlier press.
   const was = foldAfter(head), wasIn = was?.firstElementChild
@@ -79,7 +99,8 @@ export function unfold(head: HTMLElement, change: () => void) {
   const scrolled = was ? [...was.querySelectorAll('.step-text')].map((e) => e.scrollTop) : []
   running.get(pane)?.()
   flushSync(change)
-  list.placed()
+  if (stay) stays(pane, list, head, stood)
+  else list.placed()
   const now = foldAfter(head)
   // Something else than its own fold came or went (the messages themselves, while some are picked).
   if (Boolean(now) === Boolean(was)) return
@@ -126,7 +147,7 @@ export function unfold(head: HTMLElement, change: () => void) {
   until(pane, runs, () => {
     if (now) delete now.dataset['moving']
     ghost?.remove()
-  })
+  }, stay ? list.rests : undefined)
 }
 
 /** A press on the summary of the browser's own fold: it opens and closes with the chat's motion. */
@@ -230,15 +251,16 @@ function lit(within: Element, a: number, b: number, timing: KeyframeAnimationOpt
   const far = (top: number, foot: number) => ({ background: `linear-gradient(${light}, ${light}) 0 ${top}px / 100% ${row.offsetHeight - top - foot}px no-repeat transparent` })
   runs.push(row.animate([far(Math.max(a, 0), Math.max(-b, 0)), far(0, 0)], timing))
 }
-function until(pane: HTMLElement, runs: Animation[], over: () => void) {
+function until(pane: HTMLElement, runs: Animation[], over: () => void, rests?: () => void) {
   const end = () => {
     if (running.get(pane) !== end) return
     running.delete(pane)
     for (const r of runs) r.cancel()
     over()
     lists.get(pane)?.settled()
+    rests?.()
   }
-  if (!runs.length) return over()
+  if (!runs.length) return (over(), rests?.())
   running.set(pane, end)
   void Promise.allSettled(runs.map((r) => r.finished)).then(end)
 }

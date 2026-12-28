@@ -6,6 +6,7 @@ import { api, type Extra } from './api.ts'
 import { useGrows } from './card-grows.ts'
 import { Confirm } from './Confirm.tsx'
 import { Dialog } from './Dialog.tsx'
+import { useOpens } from './opens.ts'
 import { Fold } from './Fold.tsx'
 import { endKept } from './follow.ts'
 import { Icon, type IconName } from './icons.tsx'
@@ -114,10 +115,11 @@ function ExtraRow({ row, onPress, onCancel }: { row: Extra; onPress: () => unkno
   )
 }
 
-/** Among the first steps: all of it while something is missing, and until he goes, as what he turned on is seen here. Then one line. */
+/** Among the first steps: its head alone, and a press opens it; what he turns on is seen in it, until he goes. Then one line. */
 export function ExtrasCard() {
   const extras = useExtras()
   const grows = useGrows<HTMLDivElement>(endKept)
+  const { head, all, open: openAll } = useOpens('extras')
   const shown = useRef(false)
   shown.current ||= extras?.all.some((r) => r.state !== 'on') === true
   const open = !!extras
@@ -128,15 +130,17 @@ export function ExtrasCard() {
         <span className="welcome-text"><b>Everything is on</b></span>
       </div>
     ) : (
-      <div ref={grows} className="welcome-step welcome-extras">
-        <div className="extras-head">
-          <span className="welcome-text">
+      <div className="welcome-step welcome-extras fold-frame">
+        <div ref={head} className="extras-head">
+          <span className="welcome-icon"><Icon name="apps" size={20} /></span>
+          <button type="button" className="welcome-text" aria-expanded={all} onClick={() => openAll(!all)}>
             <b>Everything it can do</b>
             <span role="status">{extras.missing.length ? [`${extras.missing.length} of ${extras.all.length} not on yet`, extras.gb && size(extras.gb)].filter(Boolean).join(' · ') : extras.all.some((r) => r.state !== 'on') ? 'Getting ready' : 'All on'}</span>
-          </span>
-          {extras.pressAll && <PressButton className="button success" onPress={async () => { await extras.pressAll?.() }}>Turn on all</PressButton>}
+          </button>
+          {extras.pressAll && <PressButton className="button success" onPress={async () => { openAll(true); await extras.pressAll?.() }}>Turn on all</PressButton>}
+          <Icon name="chevron" size={16} />
         </div>
-        {extras.all.map((row) => <ExtraRow key={row.id} row={row} onPress={() => extras.press(row)} onCancel={() => extras.cancel(row)} />)}
+        {all && <div className="unfolds"><div ref={grows}>{extras.all.map((row) => <ExtraRow key={row.id} row={row} onPress={() => extras.press(row)} onCancel={() => extras.cancel(row)} />)}</div></div>}
         {extras.under}
       </div>
     ))}</Fold>

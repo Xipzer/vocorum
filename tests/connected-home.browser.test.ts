@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import { initHub } from '../src/config.ts'
-import { behaviour, startFold } from './fold-kit.ts'
+import { behaviour, startFold, stepsOpen, NEW_PROJECT } from './fold-kit.ts'
 import { pairedDevice, startTestHub } from './helpers.ts'
 import { hubGap } from './hub-gap.ts'
 
@@ -22,6 +22,7 @@ test('the first steps go with the second device, not with the first agent', asyn
 for (const phone of [false, true]) {
   test.skipIf(!behaviour)(`connected Home on ${phone ? 'phone' : 'desktop'}: one-off help with and without project support`, async () => {
     const f = await startFold()
+    await stepsOpen(f)
     try {
       const { hub, demo } = f
       const { paths, config } = hub.options
@@ -41,10 +42,10 @@ for (const phone of [false, true]) {
       await box.fill('Still a draft')
       const start = p.locator('.channel-start')
       const help = start.locator('.start-project p')
-      const create = start.locator('.start-project button')
+      const create = p.locator(NEW_PROJECT)
       await start.waitFor()
       // The first agent took a minute; what he does after it is still there, until his second device.
-      await expect.poll(() => start.locator('.welcome-step b').allInnerTexts()).toEqual([phone ? 'Add a device' : 'Add your phone', 'Move from Discord', 'Your name and picture', 'Invite people'])
+      await expect.poll(() => start.locator('.welcome-step b').allInnerTexts()).toEqual([phone ? 'Add a device' : 'Add your phone', '3 more steps', 'Move from Discord', 'Your name and picture', 'Invite people'])
       expect(await start.innerText()).not.toContain('Ask your agent in #general')
       if (process.env['HUB_SCREENSHOTS']) await p.screenshot({ path: `${process.env['HUB_SCREENSHOTS']}/steps-${phone ? 'phone' : 'desktop'}.png` })
       // Whoever skips the steps is told in the invite. Both lead to his own page, and go once he has a name.
@@ -77,7 +78,6 @@ for (const phone of [false, true]) {
       await p.getByRole('textbox', { name: 'Username' }).waitFor()
       expect(await told.count()).toBe(0)
       await close()
-      await expect.poll(() => help.allTextContents()).toEqual([expect.stringMatching(/one-off.*project/i)])
       expect(await create.count()).toBe(0)
       if (!phone) {
         expect(await hub.twin.prisma.channel.count({ where: { guildId: garden.id } })).toBe(0)
@@ -97,8 +97,8 @@ for (const phone of [false, true]) {
       const publish = async () => hub.events.send('MACHINES_UPDATE', await hub.sessions.machines(), { hubOwner: true })
       await publish()
       await create.waitFor()
-      expect(await help.allTextContents()).toEqual([expect.stringMatching(/one-off.*start a new project/i)])
-      expect(await gap.restart('.start-project'), 'it went or changed as the hub restarted').toHaveLength(1)
+      expect(await help.count(), 'New project is one of the steps, and said once').toBe(0)
+      expect(await gap.restart('.channel-start .welcome-step'), 'it went or changed as the hub restarted').toHaveLength(1)
       await demo.bot.destroy()
       await expect.poll(() => hub.machineProjects.available('workstation')).toBe(false)
       await publish()

@@ -1,9 +1,10 @@
 // "Skip the tips" under the first steps: one press turns the tips off for him everywhere, and nothing moves for it.
 import { expect, test } from 'vitest'
-import { behaviour, startEmptyFold } from './fold-kit.ts'
+import { behaviour, startEmptyFold, stepsOpen } from './fold-kit.ts'
 
 for (const phone of [false, true]) test.skipIf(!behaviour)(`${phone ? 'phone' : 'desktop'}: the first steps end with Skip the tips; a refusal brings it back and says so`, async () => {
   const f = await startEmptyFold()
+  await stepsOpen(f)
   try {
     const owner = f.hub.options.config.ownerUserId
     const general = await f.hub.twin.prisma.channel.findFirstOrThrow({ where: { guildId: f.hub.options.config.guildId, name: 'general', type: 0 } })

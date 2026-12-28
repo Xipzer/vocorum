@@ -29,7 +29,7 @@ const count = (n: number, one: string) => `${numberText(n)} ${one}${n === 1 ? ''
 const some = (all: string[]) => (all.length > 4 ? `${sideBySide(all.slice(0, 3), ', ')} and ${all.length - 3} more` : sideBySide(all, ', '))
 
 type Row = { id: string; title: string; line: string; icon: IconName; state: 'done' | 'todo' | 'problem'; /** Nothing to see to: among the fine ones. */ quiet?: boolean; actions: ReactNode }
-export type Moving = { /** For the first steps. */ line: string; press: (() => void) | null; rows: Row[]; needs: number; servers: string[]; question: ReactNode }
+export type Moving = { /** For the first steps. */ line: string; /** Under way, or stopped half-way. */ now: boolean; press: (() => void) | null; rows: Row[]; needs: number; servers: string[]; question: ReactNode }
 
 let heard: { move: Move; viewer: () => boolean } | null = null
 
@@ -84,7 +84,7 @@ export function useMove(): Moving | null {
       })).concat(alone ? [{ id: 'discord-phone', title: 'Add your phone', icon: 'handset' as const, state: 'done' as const, line: 'Use Vocorum on another device too', actions: <button className="button" onClick={() => sessionActions.settings?.('add-device')}>Add</button> }] : [])
     : [{ id: 'discord-move', title: 'Move from Discord', icon: failed ? 'warn' : 'download', state: failed ? 'todo' : 'done', line, actions: press && <button className="button success" onClick={press}>{failed ? 'Try again' : 'Move'}</button> }]
   return {
-    line, press, rows,
+    line, press, rows, now: working || failed,
     needs: rows.filter((r) => r.state !== 'done').length,
     servers: move.on ? move.servers.map((g) => g.id) : [],
     question: asking === 'move' && move.found ? <MoveSheet found={move.found} onClose={() => setAsking(null)} onMove={(copy) => tell(() => api.moveFromDiscord(copy)).then(() => setAsking(null))} />
