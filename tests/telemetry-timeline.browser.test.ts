@@ -74,7 +74,7 @@ for (const [size, touch] of [['desktop', false], ['phone', true]] as const) test
     // From the switch that records it.
     await privacy(p, touch)
     await press(touch, p.getByRole('button', { name: 'See the timeline' }))
-    await p.locator('.settings-layer').waitFor({ state: 'detached' })
+    await p.locator('.settings-layer:not(.pushes-here)').waitFor({ state: 'detached' })
     await p.locator('.tl-strip').waitFor()
     expect(await tab(p).getAttribute('aria-selected')).toBe('true')
     // Nothing of a list or a sheet is left over it, once they have slid away.

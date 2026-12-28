@@ -16,6 +16,7 @@ import type { ThreadChannel } from 'discord.js'
 import { LOGIN, pairedDevice, startTestHub, visit } from './helpers.ts'
 import { startDemoBot } from './demo-bot.ts'
 import { about, says } from './scale-page-kit.ts'
+import { finger } from './touch-kit.ts'
 import { Hub } from '../src/hub.ts'
 import { usage } from '../src/usage/server.ts'
 
@@ -188,6 +189,17 @@ test.skipIf(!ready)('a phone: a line for each login with its nearest limit, and 
   // The other view is a tap away.
   await page.getByRole('tab', { name: 'Activity' }).tap()
   await page.getByRole('switch', { name: 'Count what I use' }).waitFor()
+  await page.getByRole('tab', { name: 'Limits' }).tap()
+  // A finger that sets off on a login takes the page along and goes back to the list, as anywhere else on a page.
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  const { y, height } = (await line.boundingBox())!, hand = await finger(page)
+  expect(await page.locator('.app > .sidebar[data-covered]').count()).toBe(1)
+  await hand.down(y + height / 2, 60)
+  for (const x of [80, 130, 190, 250]) await hand.move(y + height / 2, x)
+  await page.locator('.chat.usage[data-swiping]').waitFor()
+  await hand.move(y + height / 2, 370)
+  await hand.up()
+  await page.locator('.app > .sidebar:not([data-covered])').waitFor()
   await page.context().close()
 }, 60_000)
 

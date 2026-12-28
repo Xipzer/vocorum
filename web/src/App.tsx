@@ -899,7 +899,7 @@ function usePhoneSwipes(enabled: boolean, listed: boolean, onOpen: () => void, s
     const root = document.documentElement
     const page = () => document.querySelector<HTMLElement>('main > .chat, .app > .chat, section.chat')
     // What still scrolls back under the finger keeps it: wide code, a table, a rail.
-    const skip = (el: EventTarget | null) => !(el instanceof Element) || Boolean(el.closest('.sheet-layer, .overlay, .settings-layer, .lightbox, input, textarea, video, audio, .composer, [data-swipe="off"]')) || scrollsAcross(el, 1, el.closest('.app'))
+    const skip = (el: EventTarget | null) => !(el instanceof Element) || Boolean(el.closest('.sheet-layer, .overlay, .settings-layer:not(.cards), .lightbox, input, textarea, video, audio, .composer, [data-swipe="off"]')) || scrollsAcross(el, 1, el.closest('.app'))
     let letGo: ((settle: boolean) => void) | null = null
     const down = (e: TouchEvent) => {
       if (e.touches.length !== 1 || skip(e.target)) return
