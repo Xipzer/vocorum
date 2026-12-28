@@ -6,12 +6,12 @@ import { reducedMotion } from './motion.ts'
 
 export const PILL_HOLD_MS = 3000
 export const PILL_IN_MS = 165
-export const PILL_SPRING = 'linear(0, 0.23 10%, 0.55 30%, 0.77 50%, 0.91 70%, 0.98 90%, 1)'
+export const PILL_SPRING = 'cubic-bezier(0, 0.02, 0.35, 0.94)'
 export const PILL_OUT_MS = 200
 export const PILL_OUT_EASE = 'cubic-bezier(0.4, 0.2, 1, 1)'
 // Travel includes the small gap to the dock. Peak at 50ms, roughly
 // a third of the strip's own height above rest, then one small return.
-export const RISE = 'linear(0, 0.55 8%, 1 16%, 1.22 23%, 1.25 28%, 1.22 34%, 1.12 42%, 1 55%, 0.96 67%, 0.99 83%, 1)'
+export const RISE = 'cubic-bezier(0.334, 2.225, 0.128, 0.723)'
 export const RISE_MS = 215
 export const RETREAT_MS = 50
 export const DOCK_SETTLE_MS = 90

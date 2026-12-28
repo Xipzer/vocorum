@@ -225,6 +225,12 @@ test('a motion a script runs takes a shared speed too', () => {
   expect(Object.keys(own).filter((at) => !found.includes(at)), 'no longer there: take it off the list').toEqual([])
 })
 
+// WebKit on an iPhone, an iPad and a Mac runs a move by itself on a curve of four numbers or one with a name. One made of points,
+// linear(…), it leaves to the page: drawn in every other frame there, and standing still while the page is busy.
+test('no move is on a curve made of points', () => {
+  expect(files.filter((f) => /\.(css|tsx?)$/.test(f) && /\blinear\(/.test(fs.readFileSync(path.join(dir, f), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '')))).toEqual([])
+})
+
 // Motion that never ends is held still while the window is not in use (styles/52-accessibility.css,
 // web/src/still.ts): every endless animation reads --ambient for its play state, after the shorthand
 // that would otherwise reset it.

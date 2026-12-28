@@ -240,13 +240,13 @@ for (const { name, views, reduce } of holdGroups)
         expect([into.duration, away.duration]).toEqual([PILL_FADE_MS, PILL_FADE_MS])
       } else {
         expect(into.keys).toContain('transform')
-        // The browser writes the curve back with every stop's place (0 at 0%, 1 at 100%), and WebKit
-        // its numbers to two places (1.00): read back as the curve was written.
-        const stops = (curve: string) => curve.replace(/\d+\.\d+/g, (n) => String(Number(n))).replace(/^linear\(0( 0%)?, /, 'linear(0, ').replace(/, 1( 100%)?\)$/, ', 1)')
+        // WebKit writes the numbers of a curve back to two places.
+        const curve = (easing: string) => easing.replace(/\d+\.\d+/g, (n) => String(Number(Number(n).toFixed(2))))
         // On a computer the top strip takes the bottom strip's spring, mirrored: it slides down from the edge.
         const desk = !w.phone && !!w.desk
-        expect([stops(into.easing), into.duration, away.duration]).toEqual(desk ? [RISE, RISE_MS, RETREAT_MS] : [PILL_SPRING, PILL_IN_MS, PILL_OUT_MS])
-        expect(Number(/linear\(0, ([\d.]+) /.exec(PILL_SPRING)![1])).toBeGreaterThan(0)
+        expect([curve(into.easing), into.duration, away.duration]).toEqual(desk ? [curve(RISE), RISE_MS, RETREAT_MS] : [curve(PILL_SPRING), PILL_IN_MS, PILL_OUT_MS])
+        // It sets off at once: a fifth of its way in a tenth of its time.
+        expect(await p.evaluate((easing) => { const a = new Animation(new KeyframeEffect(null, null, { duration: 100, easing })); a.currentTime = 10; return a.effect!.getComputedTiming().progress! }, into.easing)).toBeGreaterThan(0.2)
       }
       // A scroll alone does not call it back for what he has been told of.
       await scrollBy(p, -40)

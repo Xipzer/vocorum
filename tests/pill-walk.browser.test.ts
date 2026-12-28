@@ -19,7 +19,7 @@ type Pane = 'list' | 'chat' | 'page' | 'card' | 'window'
 /** One that is drawn. `over`: what lies under it where it is in sight; empty: something hides it, or it is past the window's edge.
  *  `x`, `y`: from the corner of what it lives in. `o`: its own opacity. */
 type Seen = { id: number; spot: string; over: Pane[]; x: number; y: number; o: number }
-type Frame = { t: number; /** A slide or a finger moves something. */ moves: boolean; /** Where the chats and pages stand across. */ at: number; seen: Seen[] }
+type Frame = { t: number; /** When all of it was read: WebKit says where a move is by the clock, not by the frame. */ read: number; /** A slide or a finger moves something. */ moves: boolean; /** Where the chats and pages stand across. */ at: number; seen: Seen[] }
 
 /** From now until `cut`, what is in sight of `what` in every frame, the still copies of a chat included. */
 const film = (p: Page, what: string) => p.evaluate((what) => {
@@ -72,7 +72,8 @@ const film = (p: Page, what: string) => p.evaluate((what) => {
     })
     for (const el of inert) el.inert = true
     all.disabled = true
-    frames.push({ t: Number(document.timeline.currentTime), moves: 'stack' in dataset || 'paging' in dataset || Boolean(document.querySelector('.app > .chat[data-swiping]')), at: [...document.querySelectorAll('.app > .chat, .chat-ghost, .side-panel')].reduce((n, el) => n + el.getBoundingClientRect().left, 0), seen })
+    const t = Number(document.timeline.currentTime)
+    frames.push({ t, read: 'chrome' in window ? t : Math.max(t, performance.now()), moves: 'stack' in dataset || 'paging' in dataset || Boolean(document.querySelector('.app > .chat[data-swiping]')), at: [...document.querySelectorAll('.app > .chat, .chat-ghost, .side-panel')].reduce((n, el) => n + el.getBoundingClientRect().left, 0), seen })
     requestAnimationFrame(look)
   }
   requestAnimationFrame(look)
@@ -158,7 +159,7 @@ async function walk(p: Page, what = '.offline-pill, .offline-notice', under = 8,
       if (away && now.moves && now.t > off && sight.some((s) => before?.id === s.id && Math.abs(before.y - s.y) < 1 && s.o > 0.98)) say('stays as it sets off', now.t)
       if (away && now.moves && now.t - off > 280 && frames.slice(0, i).every((x) => x.t < from || x.moves) && sight.length) say('still there on the way', now.t)
       if (!was) return
-      const dt = now.t - was.t, far = 40 * way(dt) + 1.5, dim = out(dt) + 0.05, end = frames.at(-1)!.seen[0]
+      const dt = now.read - was.t, far = 40 * way(dt) + 1.5, dim = out(dt) + 0.05, end = frames.at(-1)!.seen[0]
       for (const s of was.seen) if (s.over.length) {
         const next = now.seen.find((n) => n.id === s.id) ?? now.seen.find((n) => n.spot === s.spot && Math.abs(n.y - s.y) <= far && Math.abs(n.x - s.x) <= 1.5)
         if (!next) { if (s.o > dim) say(`cut away at ${s.o.toFixed(2)}`, now.t) }

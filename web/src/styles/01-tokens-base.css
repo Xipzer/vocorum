@@ -559,14 +559,17 @@
      iPhone, six Discord runs, row X106). Discord's drawn frames: 12/20/30/41/52/63/73/82/90/96%,
      then at rest, about 200 ms, near-even through the middle. Ours, on --nav, was 19/25/48/64/78/
      88/94/98% and off in 4 to 7 frames: --nav's curve drawn from its second frame (the iPhone
-     draws the first frame one step in), front-loaded. This one gives Discord's frames from its second. */
+     draws the first frame one step in), front-loaded. This one gives Discord's frames from its second.
+     Every curve is a cubic-bezier, fitted to the film: one made of points, linear(…), WebKit on an iPhone
+     never hands to the compositor. The page moves it then, in every other frame, and not at all while it is
+     busy, as with the chat or the sheet that is just opening. */
   --nav-back: 200ms;
-  --nav-back-ease: linear(0, 0.05 8.3%, 0.12 16.7%, 0.2 25%, 0.3 33.3%, 0.41 41.7%, 0.52 50%, 0.63 58.3%, 0.73 66.7%, 0.82 75%, 0.9 83.3%, 0.96 91.7%, 1);
+  --nav-back-ease: cubic-bezier(0.38, 0.19, 0.6, 0.83);
   /* A page of the second kind (Notifications, Search, Pinned messages), in and out: Discord's, a spring that
      sets off at once and lands softly. From its iPhone films (75% of the way at 133 ms, 94% at 233, home by
      about 370) and an iPad film, in and out alike. */
   --page: 370ms;
-  --page-ease: linear(0, 0.108, 0.306, 0.498, 0.653, 0.767, 0.848, 0.903, 0.939, 0.963, 0.978, 0.988, 0.994, 0.998, 1);
+  --page-ease: cubic-bezier(0.284, 0.4, 0.13, 1);
   /* Phones: every drawer (the + and emoji drawers, the box riding over them) comes and goes on one
      motion; a pop-up sheet has its own (--popsheet-*, below). Measured from Discord's iPhone + drawer (three films at
      60 and 120 fps): 440 ms on this curve fits every frame within 1.1%, and it never passes
@@ -605,7 +608,7 @@
      3/15/30/45/59/70/80% in its first 7 frames, off the screen at about 150 ms; ours started 8-20%
      down at its first frame, with no ease in, and was 84% down by its sixth. */
   --popsheet-in: 360ms;
-  --popsheet-in-ease: linear(0, 0.12 4.6%, 0.26 9.3%, 0.43 13.9%, 0.59 18.5%, 0.72 23.1%, 0.8 27.8%, 0.88 32.4%, 0.95 37%, 0.98 41.7%, 1 46.3%, 1.015 50.9%, 1.023 58%, 1.017 69%, 1.008 80%, 1.003 89%, 1);
+  --popsheet-in-ease: cubic-bezier(0.318, 0.881, 0.178, 1.104);
   --popsheet-out: 160ms;
   /* A whole-height sheet goes at about the pop-up sheets' speed over its longer way: Discord's
      member list, pulled down, is off the screen 217 ms after it sets off (film 1, row X050;
@@ -622,10 +625,10 @@
      server's icon: one spring both ways (critically damped, 26 a second), half its size to
      whole, its dark with it. Off its icon 21% of the way at 33 ms, 67% at 89, 88% at 139. */
   --popmenu-in: 300ms;
-  --popmenu-in-ease: linear(0, 0.139, 0.375, 0.582, 0.735, 0.838, 0.904, 0.945, 0.969, 0.984, 0.992, 0.997, 1);
+  --popmenu-in-ease: cubic-bezier(0.29, 0.43, 0.14, 1);
   --popmenu-out: 220ms;
-  --popmenu-out-ease: linear(0, 0.115, 0.324, 0.523, 0.681, 0.796, 0.876, 0.929, 0.964, 0.986, 1);
-  --popsheet-out-ease: linear(0, 0.03 10.4%, 0.15 20.8%, 0.3 31.3%, 0.45 41.7%, 0.59 52.1%, 0.7 62.5%, 0.8 72.9%, 0.91 83.3%, 0.98 93.8%, 1);
+  --popmenu-out-ease: cubic-bezier(0.26, 0.22, 0.26, 0.94);
+  --popsheet-out-ease: cubic-bezier(0.24, 0, 0.48, 0.76);
   /* Measured from Discord desktop at 60 fps: popups that animate do so briefly and decelerate. */
   --pop-ease: cubic-bezier(0, 0, 0.2, 1);
   --backdrop-in: 100ms;
@@ -665,7 +668,7 @@
   --tick-in: 300ms;
   /* Discord's spring, as filmed on the list's pills (list-pill.ts): over by a quarter, back, still. For a small thing
      that answers or arrives: a face under the pointer, an error under its field. */
-  --spring: linear(0, 0.55 8%, 1 16%, 1.22 23%, 1.25 28%, 1.22 34%, 1.12 42%, 1 55%, 0.96 67%, 0.99 83%, 1);
+  --spring: cubic-bezier(0.334, 2.225, 0.128, 0.723);
   --spring-in: 215ms;
   color-scheme: dark;
   font-family: var(--font);
