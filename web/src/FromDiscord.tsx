@@ -17,6 +17,7 @@ import { PasteField } from './PasteField.tsx'
 import { PressButton } from './PressButton.tsx'
 import { initials } from './ServerRail.tsx'
 import { sessionActions } from './Sheet.tsx'
+import { Outside, Step } from './Steps.tsx'
 import { store, useStore } from './store.ts'
 import { numberText } from './time-format.ts'
 import { E } from './emoji.tsx'
@@ -82,9 +83,6 @@ export function useBring(task?: string) {
 
 const short = (g: Server) => g.state === 'here' && !!g.lacks && g.lacks.messages + g.lacks.files > 0
 const said = (g: Server) => short(g) ? notCome(g.lacks!) : g.state === 'stopped' ? 'stopped half-way' : g.left ? `about ${count(g.left, 'minute')} left` : g.of ? `${numberText(g.read ?? 0)} of ${g.of > g.channels ? `${numberText(g.of)} channels and threads` : count(g.of, 'channel')}` : 'reading its channels'
-
-const Step = ({ n, children }: { n: number; children: ReactNode }) => <li><span className="bring-n" aria-hidden="true">{n}</span><div>{children}</div></li>
-const Outside = ({ to, className, children }: { to: string; className: string; children: ReactNode }) => <a className={className} href={to} target="_blank" rel="noreferrer noopener">{children}</a>
 
 function BringSheet({ now, tell, task, onClose }: { now: Bring; tell: Tell; task: string | undefined; onClose: () => void }) {
   // Whose computer the hub is on: another one's agent does not have the hub's files.

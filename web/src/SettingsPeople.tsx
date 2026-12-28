@@ -40,6 +40,8 @@ import { focusHome } from './live-rows.ts'
 import { WaitLine, Waits } from './WaitRing.tsx'
 import { downloadLabel, filesFor, isAppImage } from '../../src/app-download-label.ts'
 import { inSentence } from './direction.ts'
+import { failureText } from './failure.ts'
+import { Outside, Step } from './Steps.tsx'
 import { asTyped } from '../../src/letters.ts'
 
 const fmtTime = (ms: number) => dayTime(new Date(ms))
@@ -1669,11 +1671,12 @@ function ThisComputerApp({ link, downloads, leads, children }: { link: string; d
 
 // The way from this computer alone to his other devices: the private network first, then his word that they may connect.
 // `onOpen`: they can. Null while the hub has not said, and where it cannot be done from here.
-const REACH_MS = 3000
-function LetDevicesIn({ onOpen, second }: { onOpen: () => void; /** The app for this computer stands over it. */ second: boolean }) {
+const REACH_MS = 3000, GET_TAILSCALE = 'https://tailscale.com/download'
+function LetDevicesIn({ onOpen, second, onNear }: { onOpen: () => void; /** The app for this computer stands over it. */ second: boolean; /** One press is left: that one is what the page is for. */ onNear: (near: boolean) => void }) {
   const [at, setAt] = useState<Reach | null>(null)
   const [pressed, setPressed] = useState(false)
   const [refused, setRefused] = useState<string | null>(null)
+  const [asleep, setAsleep] = useState<string | null>(null)
   const opened = useRef(onOpen)
   opened.current = onOpen
   useEffect(() => {
@@ -1687,6 +1690,8 @@ function LetDevicesIn({ onOpen, second }: { onOpen: () => void; /** The app for 
     ask()
     return () => { active = false; window.clearTimeout(timer) }
   }, [])
+  const near = at?.tailscale?.is === 'on' && at.tailscale.phones.length > 0
+  useEffect(() => { onNear(near) }, [near, onNear])
   if (!at || (native && !at.browser)) return <p className="settings-item-note">{ONLY_HERE}</p>
   const opening = pressed || at.state === 'opening'
   const open = () => {
@@ -1695,33 +1700,67 @@ function LetDevicesIn({ onOpen, second }: { onOpen: () => void; /** The app for 
     api.openToDevices().then(setAt, (error) => setRefused(because('Your devices cannot connect yet.', error))).finally(() => setPressed(false))
   }
   const wrong = opening ? null : (refused ?? at.failed)
-  const network = at.network === 'wireguard' ? 'WireGuard' : 'Tailscale', look = `button${second ? '' : ' success'}`
-  return (
+  const look = `button${second ? '' : ' success'}`, { tailscale } = at
+  const again = at.again && <p className="settings-item-note">The Vocorum app on this computer signs in again afterwards.</p>
+  const press = (look: string) => at.network && native ? (
+    <a className={look} href={`${at.browser}/#/settings/add-device`} target="_blank" rel="noreferrer noopener">
+      Open in Browser <Icon name="external" size={16} />
+    </a>
+  ) : (
+    <button className={look} disabled={opening || !at.network} onClick={open}>
+      <Waits on={opening} failed={!!wrong}>Let my devices connect</Waits>
+    </button>
+  )
+  // How the last try ended is so until the next one; a press that was refused is said once.
+  const said = <>
+    {!opening && !refused && at.failed && <p className="settings-feedback">{at.failed}</p>}
+    <FormError>{refused}</FormError>
+  </>
+  if (!tailscale) return (
     <>
       <p>
         {at.network
-          ? `Lets your own devices on ${network} reach this hub. Each one still needs a code from you.${at.again ? ' The Vocorum app on this computer signs in again afterwards.' : ''}`
+          ? `Lets your own devices on ${at.network === 'wireguard' ? 'WireGuard' : 'Tailscale'} reach this hub. Each one still needs a code from you.`
           : second ? 'To use your phone too, install Tailscale on both and sign in with the same account.'
           : 'Install Tailscale here and on your other devices, and sign in with the same account.'}
       </p>
+      {again}
       <div className="settings-add-actions">
-        {at.network && native ? (
-          <a className="button success" href={`${at.browser}/#/settings/add-device`} target="_blank" rel="noreferrer noopener">
-            Open in Browser <Icon name="external" size={16} />
-          </a>
-        ) : at.network ? (
-          <button className={look} disabled={opening} onClick={open}>
-            <Waits on={opening} failed={!!wrong}>Let my devices connect</Waits>
-          </button>
-        ) : (
-          <a className={look} href="https://tailscale.com/download" target="_blank" rel="noreferrer noopener">
-            Get Tailscale <Icon name="external" size={16} />
-          </a>
-        )}
+        {at.network ? press(look) : <Outside to={GET_TAILSCALE} className={look}>Get Tailscale <Icon name="external" size={16} /></Outside>}
       </div>
-      {/* How the last try ended is so until the next one; a press that was refused is said once. */}
-      {!opening && !refused && at.failed && <p className="settings-feedback">{at.failed}</p>}
-      <FormError>{refused}</FormError>
+      {said}
+    </>
+  )
+  const on = tailscale.is === 'on', phone = tailscale.phones[0]
+  // A page that opens by itself after a press may be held back by the browser: its link stands there then.
+  const wake = () => (setAsleep(null), api.wakeTailscale()).then((now) => {
+    setAt((was) => was && { ...was, tailscale: now })
+    if (now.sign_in) window.open(now.sign_in, '_blank', 'noopener')
+  }, (error) => { setAsleep(failureText(error, 'Tailscale was not turned on.')); return false })
+  return (
+    <>
+      {second && <h4 className="reach-head">Your phone and other devices</h4>}
+      <ol className="bring-steps reach-steps">
+        <Step n={1} done={on}>
+          {on ? <p>{tailscale.account ? <>Tailscale is on here, as <b>{inSentence(tailscale.account)}</b>.</> : 'Tailscale is on here.'}</p>
+            : tailscale.is === 'missing' ? <><Outside to={GET_TAILSCALE} className={look}>Get Tailscale <Icon name="external" size={16} /></Outside><p>Free. It joins your own devices, wherever they are.</p></>
+            : tailscale.sign_in ? <Outside to={tailscale.sign_in} className={look}>Sign in to Tailscale <Icon name="external" size={16} /></Outside>
+            : <PressButton className={look} onPress={wake}>{tailscale.is === 'off' ? 'Turn on Tailscale' : 'Sign in to Tailscale'}</PressButton>}
+          {!on && <FormError>{asleep}</FormError>}
+        </Step>
+        <Step n={2} done={!!phone}>
+          {phone ? <p><b>{inSentence(phone)}</b> is in Tailscale too.</p> : <>
+            <p>Scan this with your phone to get Tailscale there{tailscale.account ? <>. Sign in as <b>{inSentence(tailscale.account)}</b>.</> : ', and sign in with the same account.'}</p>
+            <QrCode text={GET_TAILSCALE} label="QR code for Tailscale" />
+          </>}
+        </Step>
+        <Step n={3}>
+          {press(near ? 'button success' : 'button')}
+          <p>Then a code for your phone comes here.</p>
+          {again}
+          {said}
+        </Step>
+      </ol>
     </>
   )
 }
@@ -1729,13 +1768,17 @@ function LetDevicesIn({ onOpen, second }: { onOpen: () => void; /** The app for 
 // A hub open on its own computer only: the app on this computer can reach it (its loopback link) and needs nothing else, so it
 // stands first. No other device can yet: what that takes comes after it, and grows at the end as the hub answers.
 function ThisComputerOnly({ link, downloads, onOpen }: { link: string | null; downloads: AppDownload[]; onOpen: () => void }) {
+  const [near, setNear] = useState(false)
   return (
     <div className="settings-add-text">
-      {link && <ThisComputerApp link={link} downloads={downloads} leads />}
-      <LetDevicesIn onOpen={onOpen} second={link !== null} />
+      {link && <ThisComputerApp link={link} downloads={downloads} leads={!near} />}
+      <LetDevicesIn onOpen={onOpen} second={link !== null} onNear={setNear} />
     </div>
   )
 }
+
+// The code is read by a camera, and what it opens is not there without it.
+const NeedsTailscale = ({ account }: { account?: string | null }) => account ? <p className="settings-item-note">Your phone needs Tailscale first, signed in as <b>{inSentence(account)}</b>.</p> : null
 
 export function AddDevice({ onAdded, onCode, inline, first, titled }: { onAdded?: () => void; /** A code stands here now, or none any more. */ onCode?: (there: boolean) => void; /** The head of its page says what it is. */ titled?: boolean; /** Settings was opened for this: it asks for its code at once, one time. */ first?: { current: boolean }; inline?: { name: string; onClose: () => void } }) {
   const [code, setCode] = useKept<Awaited<ReturnType<typeof api.pairDevice>> | null>('code', null)
@@ -1843,6 +1886,7 @@ export function AddDevice({ onAdded, onCode, inline, first, titled }: { onAdded?
               <code aria-label="Code">{shown}</code> · {clockLeft(left)} left
             </p>
             <p>Scan this with the new device, in the Vocorum app or with its camera.</p>
+            <NeedsTailscale account={code.needs} />
             <p>
               No camera? Choose Enter code in its app. It works once.
               {code.hub && ` Hub: ${code.hub.short}.`}
@@ -1876,7 +1920,7 @@ export function AddDevice({ onAdded, onCode, inline, first, titled }: { onAdded?
       {!added && !code && made && !making && !dismissed && <p className="settings-item-note" role="status">The code expired.</p>}
       {code && !code.qr && <ThisComputerOnly link={native ? null : code.app_link} downloads={code.downloads ?? []} onOpen={() => start()} />}
       {(!code || code.qr) && <OneOff of="device" to={given} scan="Scan it with the new device’s camera." way={code?.qr ? { link: code.qr, until: code.expires_at, places: code.places, taken } : null} until={`${clockLeft(left)} left`}
-        code={<TypedCode code={shown} label="Code" hub={code?.hub?.short} />} onMake={async (places) => start(undefined, places) ?? null} onEnd={async () => { const ended = await api.endCode(code!.id); setDismissed(true); over(ended.taken) }} />}
+        code={<><TypedCode code={shown} label="Code" hub={code?.hub?.short} /><NeedsTailscale account={code?.needs} /></>} onMake={async (places) => start(undefined, places) ?? null} onEnd={async () => { const ended = await api.endCode(code!.id); setDismissed(true); over(ended.taken) }} />}
       {code?.qr && !native && code.app_link && <>
         <ThisComputerApp link={code.app_link} downloads={code.downloads ?? []} />
       </>}

@@ -15,6 +15,7 @@ import { ALL, decidesAgents, P, parseBits, THREAD_TYPES } from './access.ts'
 import { channelAudience } from './channel-audience.ts'
 import type { Viewer } from './client-api.ts'
 import { deviceListener } from './config.ts'
+import { tailscaleNow } from './reach.ts'
 import { codeId, forServer, serverOf, sha256, type Overwrite } from './store.ts'
 import { cutTo } from './signs.ts'
 
@@ -108,13 +109,15 @@ export class Members {
   private async pairOwnDevice(v: Viewer, body: Record<string, unknown>, here: boolean) {
     const name = typeof body['name'] === 'string' && body['name'].trim() ? cutTo(body['name'].trim(), 64) : ''
     const userId = v.userId === this.hub.options.config.ownerUserId ? null : v.userId, places = placesOf(body)
-    const { code: full, short: code } = await this.hub.store.createDevicePairing(name, { userId, madeBy: v.device.id, places })
     // An open hub's loopback listener reaches only the app on this computer (where its browser is):
     // its app link, but no QR or hub name for another device.
     const own = this.hub.privateListener
     const listener = deviceListener(this.hub.options.config) ? own : null
+    // With no phone of his in Tailscale yet, the one that reads the code finds nothing. Asked first: the code's time runs from when it is made.
+    const { tailscaleLogin } = this.hub.options.config, bare = listener && tailscaleLogin && !userId && await tailscaleNow().then((n) => n.is === 'on' && !n.phones.length)
+    const { code: full, short: code } = await this.hub.store.createDevicePairing(name, { userId, madeBy: v.device.id, places })
     const links = own?.pairingLinks(full) ?? { setup: null, app: null }
-    return { code, expires_at: Date.now() + 10 * 60_000, ...this.places(full, Date.now() + 10 * 60_000, places, false), hub: listener ? { name: listener.config.names[0] ?? listener.config.address, short: listener.shortName } : null, qr: listener ? links.setup : null, app_link: links.app, downloads: links.app ? this.hub.apps.downloads().filter((i) => !here || takesDeb() || !i.platform.endsWith('-deb')) : [] }
+    return { code, expires_at: Date.now() + 10 * 60_000, ...this.places(full, Date.now() + 10 * 60_000, places, false), hub: listener ? { name: listener.config.names[0] ?? listener.config.address, short: listener.shortName } : null, qr: listener ? links.setup : null, needs: bare ? tailscaleLogin : null, app_link: links.app, downloads: links.app ? this.hub.apps.downloads().filter((i) => !here || takesDeb() || !i.platform.endsWith('-deb')) : [] }
   }
 
   // What a page shows of a code besides the code itself, whatever it is for. `link` is what is sent: the hub's setup page with

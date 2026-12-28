@@ -885,11 +885,12 @@ export class ClientApi {
       return send(method === 'GET' ? 200 : 202, await moveNow(paths, here))
     }
     // His other devices (reach.ts): it opens a port on his private network, so only at that computer, by its owner.
-    if (pathname === '/client/setup/reach' && (method === 'GET' || method === 'POST')) {
+    if (pathname === '/client/setup/reach' && (method === 'GET' || method === 'POST' || method === 'PUT')) {
       if (!this.hub.access.isHubOwner(v.userId)) throw new HttpError(403, 'Only the hub owner lets other devices in')
       if (!this.hub.atThisComputer(req)) throw new HttpError(403, 'Open Vocorum on the hub computer for this')
-      const { openToDevices, reach } = await import('./reach.ts')
+      const { openToDevices, reach, wakeTailscale } = await import('./reach.ts')
       const { paths, config } = this.hub.options
+      if (method === 'PUT') return send(200, await wakeTailscale())
       if (method === 'GET') return send(200, await reach(paths, config, this.hub.store))
       return send(202, await openToDevices(paths, config, this.hub.store, path.resolve(import.meta.dirname, '..')))
     }

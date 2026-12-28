@@ -912,7 +912,9 @@ export type SetupHealthRow = { id: string; group: 'hub' | 'security' | 'machines
 export type AppDownload = { platform: string; file: string; url?: string; version?: string; size?: number }
 // The hub's own computer as a machine (src/connect-machine.ts).
 /** Whether his other devices can connect to this hub (src/reach.ts). */
-export type Reach = { state: 'here' | 'opening' | 'open'; network: 'tailscale' | 'wireguard' | null; again: boolean; failed: string | null; browser: string | null }
+/** How far Tailscale is on the hub's computer. `sign_in`: its page for that. `phones`: those of the same account. */
+export type Tailscale = { is: 'missing' | 'off' | 'signed-out' | 'on'; account: string | null; sign_in: string | null; phones: string[] }
+export type Reach = { /** Missing from an older hub. */ tailscale?: Tailscale | null; state: 'here' | 'opening' | 'open'; network: 'tailscale' | 'wireguard' | null; again: boolean; failed: string | null; browser: string | null }
 /** Whether the browser on the hub's computer still opens it with no sign-in, and what the press that ends that needs (src/local-access.ts). */
 export type LocalAccess = { state: 'open' | 'closing' | 'closed'; here: boolean; confirm: boolean; restarts: boolean; needs: 'address' | 'network' | 'device' | null; device: { id: string; name: string } | null; opens_at: string | null }
 /** Whether the hub's computer can be, and is, kept awake while it is plugged in (the hub's keep-awake.ts). */
@@ -1200,6 +1202,7 @@ export const api = {
   connectComputer: () => call<LocalMachine>('/client/setup/machine', { method: 'POST', json: {} }),
   /** Whether other devices can connect, and the press that lets them (src/reach.ts): only on the hub's own computer. */
   reach: () => call<Reach>('/client/setup/reach'),
+  wakeTailscale: () => call<Tailscale>('/client/setup/reach', { method: 'PUT', json: {} }),
   openToDevices: () => call<Reach>('/client/setup/reach', { method: 'POST', json: {} }),
   localAccess: () => call<LocalAccess>('/client/setup/local-access'),
   /** From that browser itself, which has no passkey. `device`: what he was told he gets back in with. */
@@ -1228,7 +1231,7 @@ export const api = {
   deny: (id: string) => sentOnce(`/client/requests/${id}/deny`, { method: 'POST', json: {} }),
   undo: (id: string) => call<HubRequest>(`/client/requests/${id}/undo`, { method: 'POST', json: {} }),
   // Add a device: with no name the new device names itself. qr and app_link are null when no other device can reach the hub.
-  pairDevice: (name = '', places = 1) => call<{ id: string; places: number; code: string; expires_at: number; hub: { name: string; short: string } | null; qr: string | null; app_link: string | null; downloads?: AppDownload[] }>('/client/devices/pair', { method: 'POST', json: { name, places } }),
+  pairDevice: (name = '', places = 1) => call<{ id: string; places: number; code: string; expires_at: number; hub: { name: string; short: string } | null; qr: string | null; /** The Tailscale account a phone has to be on first, while none of his is. */ needs?: string | null; app_link: string | null; downloads?: AppDownload[] }>('/client/devices/pair', { method: 'POST', json: { name, places } }),
   /** A code he made, or an invite into a server he manages: who came in by it. */
   madeCode: (id: string) => call<MadeCode>(`/client/codes/${id}`),
   endCode: (id: string) => call<MadeCode>(`/client/codes/${id}`, { method: 'DELETE' }),

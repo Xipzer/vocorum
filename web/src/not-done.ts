@@ -108,6 +108,7 @@ export const NOT_DONE: readonly Named[] = [
   named('DELETE', 'setup/bring', 'The token was not deleted.'),
   named('PUT', 'setup/machine/promised', null),
   named('PUT', 'setup/awake', 'Whether it stays awake was not changed.'),
+  named('PUT', 'setup/reach', 'Tailscale was not turned on.'),
   named('POST', 'setup/reach', 'The hub was not opened to your devices.'),
   named('POST', 'setup/local-access/close', 'No browser was asked to pair.'),
   named('POST', 'setup/health/(ignore|confirm-account)', 'It was not changed.'),

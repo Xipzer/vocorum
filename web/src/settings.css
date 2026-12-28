@@ -2756,6 +2756,14 @@ button.settings-channel.category {
 .bring-steps .button + p, .bring-steps .paste-field + p { margin-top: 6px; color: var(--text-muted); font: 400 14px/20px var(--font); }
 .bring-n { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--fill-selected); font: 600 14px/1 var(--font); }
 .bring-steps li:has(.button) .bring-n { margin-top: 2px; }
+.bring-steps li[data-done=true] .bring-n { margin-top: 0; color: var(--ok-text); }
+.reach-steps { margin-top: 0; }
+.reach-steps .settings-qr { margin: 8px 0 0; }
+.reach-steps b { overflow-wrap: anywhere; }
+.settings-add-app + .reach-head { margin: 24px 0 0; font: 600 16px/20px var(--font); color: var(--text-strong); }
+.reach-steps .settings-feedback { margin: 12px 0 0; }
+.reach-steps .settings-item-note { margin: 6px 0 0; font: 400 14px/20px var(--font); }
+.reach-steps .settings-item-note { color: var(--text-muted); }
 .bring-steps li:has(.paste-field) .bring-n { margin-top: 6px; }
 .bring-server { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; align-items: center; gap: 4px 12px; margin-top: 12px; }
 .bring-server > p { grid-column: 2 / -1; margin: 0; color: var(--text-muted); font: 400 14px/20px var(--font); }
