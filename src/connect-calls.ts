@@ -90,14 +90,14 @@ export class FriendCalls {
       do {
         k.again = false
         // It rings over there for as long as it does here.
-        const ring = k.ring && this.hub.dmCalls.rings(f.channel, f.id), no = k.no
+        const ring = k.ring && this.hub.dmCalls.rings(f.channel, f.id), no = k.no && k.guest !== null
         k.ring = k.no = false
-        const a = await this.friends.ask(f, { op: 'call', ...this.said(k), ...(ring && { ring }), ...(no && { no }) }).catch((error) => { if (ring) k.ring = true; throw error })
+        const a = await this.friends.ask(f, { op: 'call', ...this.said(k), ...(ring && { ring }), ...(no && { no }) }).catch((error) => { if (ring) k.ring = true; if (no) k.no = true; throw error })
         if (a.ok) this.hear(f, a, false)
       } while (k.again)
     } catch { /* away: said again below, and over there he is out of the room soon */ } finally { k.busy = false }
     if (this.kept.get(f.id) !== k || f.state !== 'on') return
-    if (k.again || this.mine(f).on) k.next = setTimeout(() => void this.tell(f), k.again ? 0 : CALLS.again).unref()
+    if (k.again || k.no || this.mine(f).on) k.next = setTimeout(() => void this.tell(f), k.again ? 0 : CALLS.again).unref()
   }
   private said = (k: Kept) => ({ ...(JSON.parse(k.now) as Presence), n: k.n })
 
@@ -117,6 +117,8 @@ export class FriendCalls {
     if (!Number.isSafeInteger(n) || (n as number) < k.heard) return true
     k.heard = n as number
     if (a['on'] !== true) { this.out(f, k); return true }
+    // It rings anew: a No that never got over there was to the ring before.
+    if (ring) k.no = false
     const mute = a['mute'] === true, deaf = a['deaf'] === true
     if (k.guest) {
       k.guest.state(mute, deaf)

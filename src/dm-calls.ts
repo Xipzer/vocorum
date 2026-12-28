@@ -169,8 +169,8 @@ export class DmCalls {
     this.silence(call)
     this.tell(call)
     const written = this.write(call, true)
-    // Whoever declined knows of it.
-    if (call.joined.size === 1 && !call.declined) void written.then((id) => (id ? this.hub.notifications.missedCall(id) : undefined)).catch((error) => console.error('[calls]', error))
+    // Whoever declined knows of it. Where nothing rang nobody called: a friend sits in his room yet, after a restart here (connect-calls.ts).
+    if (call.joined.size === 1 && !call.declined && call.rang > -Infinity) void written.then((id) => (id ? this.hub.notifications.missedCall(id) : undefined)).catch((error) => console.error('[calls]', error))
   }
 
   private shown(call: Call, viewer: string): DmCall {

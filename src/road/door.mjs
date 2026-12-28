@@ -95,7 +95,8 @@ const hub = (by, q) => new Promise((r) => { asks.set(++n, r); tell({ t: 'ask', n
 const lines = new Map(), every = new Set(), coming = new Map()
 // The friends somebody speaks with now.
 const calls = new Set()
-const late = () => (calls.size ? SLOWER * LATE : LATE)
+// What brings much may come slowly also where nobody speaks here: its hub may be in a call with somebody else.
+const late = (q) => (calls.size || q?.op === 'file' || q?.op === 'job' ? SLOWER * LATE : LATE)
 let free = 0
 async function send(s, b) {
   for (let at = 0; at < b.length;) {
@@ -107,7 +108,7 @@ async function send(s, b) {
 }
 // A stream that is let go looks whole to the other side: whatever does not come to its end in time is cut.
 const whole = async (s, ms, work) => { try { return await within(ms, work(), 'too slow') } catch (e) { s.cut(); throw e } }
-const ask = async (line, q, max) => { const s = await line.open(); return whole(s, late(), async () => { await send(s, bytes(q)); s.end(); return JSON.parse(text(await s.all(max))) }) }
+const ask = async (line, q, max) => { const s = await line.open(); return whole(s, late(q), async () => { await send(s, bytes(q)); s.end(); return JSON.parse(text(await s.all(max))) }) }
 
 function keep(line) {
   const at = line.peer, l = { line, out: 0, dead: null, turns: [], mouth: null, ear: null }
@@ -259,7 +260,7 @@ heard.ask = async ({ n, to, first, q }) => {
     // is one at a time and must not stand behind files that go slowly for it.
     if (q.op !== 'call' && l.out >= MINE) await new Promise((go) => l.turns.push(go))
     l.out++
-    try { tell({ t: 'say', n, a: fits(await within(late(), Promise.race([ask(l.line, q, ANSWER), watch(l)]), 'away')) }) } finally { if (--l.out < MINE) l.turns.shift()?.() }
+    try { tell({ t: 'say', n, a: fits(await within(late(q), Promise.race([ask(l.line, q, ANSWER), watch(l)]), 'away')) }) } finally { if (--l.out < MINE) l.turns.shift()?.() }
   } catch (e) {
     tell({ t: 'no', n, why: e.message === 'refused' ? 'refused' : 'away', ...(e.a && { a: e.a }) })
   }

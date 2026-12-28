@@ -92,6 +92,25 @@ test('Decline ends the ringing on both sides; ringing again rings again; hanging
   await waitFor(() => alerts.length === 1)
 })
 
+test('a Decline that did not get over is said again, and never to the next ring', { timeout: 60_000 }, async () => {
+  const was = { ...CALLS }; CALLS.again = 300
+  const { friends } = robin.hub, ask = friends.ask.bind(friends); let lost = 0
+  try {
+    sam.hub.dmCalls.ringAgainMs = robin.hub.dmCalls.ringAgainMs = 0
+    await join(sam); await waitFor(() => rings(robin))
+    friends.ask = async (f, q) => { if (q['no'] && lost++ < 2) throw new Error('away'); return ask(f, q) }
+    await press(robin, 'decline')
+    await waitFor(() => !rings(sam, sam.friend().id)); expect(lost).toBe(3)
+    // This one never gets over, and he rings once more: it rings, and goes on ringing.
+    lost = -1e6; friends.ask = async (f, q) => { if (q['no'] && lost < 0) { lost++; throw new Error('away') } return ask(f, q) }
+    await press(sam, 'ring'); await waitFor(() => rings(robin)); await press(robin, 'decline'); await waitFor(() => lost > -1e6)
+    sam.hub.dmCalls['silence'](sam.hub.dmCalls['calls'].get(sam.friend().channel)!)
+    await press(sam, 'ring'); await waitFor(() => rings(robin)); lost = 0
+    await new Promise((r) => setTimeout(r, 1_000))
+    expect(rings(robin) && rings(sam, sam.friend().id)).toBe(true)
+  } finally { friends.ask = ask; Object.assign(CALLS, was) }
+})
+
 test('a hub that is gone is out of the room soon; back again it is in it, and nothing rings', { timeout: 90_000 }, async () => {
   const was = { ...CALLS }; Object.assign(CALLS, { again: 300, gone: 1_500 })
   try {
@@ -106,11 +125,16 @@ test('a hub that is gone is out of the room soon; back again it is in it, and no
     // Sam still sits in his room: that is seen, and is no new call.
     await waitFor(() => people(robin).join() === 'friend', { timeout: 40_000 })
     expect(rings(robin)).toBe(false)
+    // He hangs up before Robin is back in it: that was no call she missed.
+    const missed: string[] = []; robin.hub.notifications.missedCall = async (id) => void missed.push(id)
+    a.ws.close(); await waitFor(() => !now(robin)); await new Promise((r) => setTimeout(r, 300))
+    expect(missed).toEqual([])
+    const a2 = await join(sam); await waitFor(() => rings(robin))
     const c = await join(robin)
     await waitFor(() => people(sam).length === 2)
     // The stream is a new one on the new line.
-    a.say(7); await waitFor(() => c.heard.length === 1)
-    c.say(8); await waitFor(() => numbers(a.heard).includes(8))
+    a2.say(7); await waitFor(() => c.heard.length === 1)
+    c.say(8); await waitFor(() => numbers(a2.heard).includes(8))
     expect(b.heard).toHaveLength(0)
   } finally { Object.assign(CALLS, was) }
 })
