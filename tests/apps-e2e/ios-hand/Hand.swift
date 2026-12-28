@@ -5,7 +5,7 @@ import XCTest
 /// picker ("pick"), an alert tapped in Notification Centre ("alert") or as its banner comes ("banner"; the file holds words of it), "Allow"
 /// answered to the question about alerts ("allow") and "Open" answered to iOS's
 /// question about a link ("open"), the finger that goes up from the bottom edge and stays, which is the app switcher ("switcher"), a
-/// press on the app's card there ("card") or beside it, which is the way to the Home Screen ("beside"), ten times quickly away and
+/// press on the app's card there ("card") or beside it, which is the way to the Home Screen ("beside"), a tap beside the clock ("clock"), ten times quickly away and
 /// back ("ten"), and a finger on the middle of the screen ("touch"), also right behind the press on the card ("cardtouch"). Done whenever a file of that name is there,
 /// for as long as the folder is.
 final class Hand: XCTestCase {
@@ -68,7 +68,7 @@ final class Hand: XCTestCase {
       let app = XCUIApplication(bundleIdentifier: "dev.xipz.vocorum")
       for _ in 1...10 { up(0.4, 3000, 0); app.activate() }
     }
-    let ways: [(String, () -> Void)] = [("press", { XCUIDevice.shared.perform(button) }), ("home", { XCUIDevice.shared.press(.home) }), ("pull", { draw(0.001, 0.7) }), ("push", { draw(0.999, 0.2) }), ("pick", pick), ("open", open), ("allow", allow), ("switcher", { up(0.5, 500, 0.8) }), ("card", { middle.tap() }), ("beside", { screen.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.97)).tap() }), ("touch", { middle.tap() }), ("cardtouch", { middle.tap(); middle.tap(); middle.tap() }), ("ten", ten)]
+    let ways: [(String, () -> Void)] = [("press", { XCUIDevice.shared.perform(button) }), ("home", { XCUIDevice.shared.press(.home) }), ("pull", { draw(0.001, 0.7) }), ("push", { draw(0.999, 0.2) }), ("pick", pick), ("open", open), ("allow", allow), ("switcher", { up(0.5, 500, 0.8) }), ("card", { middle.tap() }), ("clock", { screen.coordinate(withNormalizedOffset: CGVector(dx: 0.78, dy: 0.03)).tap() }), ("beside", { screen.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.97)).tap() }), ("touch", { middle.tap() }), ("cardtouch", { middle.tap(); middle.tap(); middle.tap() }), ("ten", ten)]
     FileManager.default.createFile(atPath: folder.appendingPathComponent("ready").path, contents: nil)
     while FileManager.default.fileExists(atPath: folder.path) {
       for (name, does) in ways where (try? FileManager.default.removeItem(at: folder.appendingPathComponent(name))) != nil { does() }

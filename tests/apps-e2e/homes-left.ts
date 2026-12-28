@@ -261,6 +261,19 @@ export async function left(kit: Kit, sh: (script: string) => string) {
     })
   }
 
+  await test('a tap beside the clock reaches the page', async () => {
+    await on('own', `(window.__tapped = 0, addEventListener('vocorum:status-tap', () => window.__tapped++), 1)`)
+    sh(`touch ${HAND}/asks/clock`)
+    await until('the tap', () => on('own', 'window.__tapped'), 10)
+    await sleep(1000)
+    assert.equal(await on('own', 'window.__tapped'), 1)
+    // Over the page stand his photos: the tap is for them.
+    await on('own', `(window.__TAURI_INTERNALS__.invoke('photos_pick').catch(() => {}), 1)`); await sleep(3000)
+    sh(`touch ${HAND}/asks/clock`); await sleep(3000)
+    assert.equal(await on('own', 'window.__tapped'), 1)
+    sh(`touch ${HAND}/asks/pick`); await sleep(5000)
+  })
+
   await test('the page reaches nobody, he looks at Control Centre, and takes his message back: nothing arrives', async () => {
     const text = 'TAKEN BACK', leavings = () => words('he leaves').length
     line.is(GOOD)
