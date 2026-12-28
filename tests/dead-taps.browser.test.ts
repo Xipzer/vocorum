@@ -372,5 +372,12 @@ test.runIf(behaviour)('a tap that turned its control says so, and one that did n
     const taps = () => (fs.existsSync(dir) ? (fs.readdirSync(dir, { recursive: true }) as string[]).filter((n) => n.endsWith('.jsonl') && !n.endsWith('.hub.jsonl')) : [])
       .flatMap((n) => fs.readFileSync(path.join(dir, n), 'utf8').split('\n').filter(Boolean)).flatMap((line) => (JSON.parse(line) as { events: Array<{ k: string; s?: string }> }).events).filter((e) => e.k === 'tap').map((e) => e.s ?? '')
     await expect.poll(taps).toEqual(['changed', 'changed', ''])
+    // In a message box: whether the caret came to the finger, and not where it is.
+    const field = p.locator('.composer textarea')
+    await field.fill('one two three four five six')
+    const box = (await field.boundingBox())!
+    for (const x of [30, 30, 90]) { await p.touchscreen.tap(box.x + x, box.y + box.height / 2); await p.waitForTimeout(600) }
+    await p.evaluate(() => void window.dispatchEvent(new Event('pagehide')))
+    await expect.poll(async () => (await taps()).slice(3)).toEqual(['changed', '', 'changed'])
   } finally { await p.context().close() }
 })

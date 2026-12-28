@@ -141,10 +141,11 @@ const OWN_SCROLL_MS = 1500
 const OWN_NOTE_MS = 3000
 const KEYS_END_MS = 1000
 // What a control says of itself: a tap that turned it has been answered, though no layer opened (a round face with its buttons out,
-// a fold, a film that stops). Attributes alone, so nothing is measured.
+// a fold, a film that stops). Attributes alone, so nothing is measured. Of a message box it is where the caret stands, and only
+// that it moved is kept, never where to.
 const SAYS = ['aria-expanded', 'aria-pressed', 'aria-selected', 'aria-checked', 'aria-current']
-const TURNS = `button, summary, video, audio, input, ${SAYS.map((a) => `[${a}]`).join(', ')}`
-const stands = (el: Element) => el instanceof HTMLMediaElement ? String(el.paused) : [...SAYS.map((a) => el.getAttribute(a)), el.localName === 'summary' && el.parentElement!.hasAttribute('open'), el instanceof HTMLInputElement && el.checked].join()
+const TURNS = `button, summary, video, audio, input, textarea, ${SAYS.map((a) => `[${a}]`).join(', ')}`
+const stands = (el: Element) => el instanceof HTMLMediaElement ? String(el.paused) : el instanceof HTMLTextAreaElement ? `${el.selectionStart} ${el.selectionEnd}` : [...SAYS.map((a) => el.getAttribute(a)), el.localName === 'summary' && el.parentElement!.hasAttribute('open'), el instanceof HTMLInputElement && el.checked].join()
 const LAYERS = 'dialog[open], [role="dialog"], [role="menu"], [role="listbox"], [aria-modal="true"]'
 // What a "felt wrong" mark takes: the gestures of the seconds before it.
 export const FELT_MS = 10_000

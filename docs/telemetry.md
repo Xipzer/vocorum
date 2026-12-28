@@ -112,7 +112,9 @@ What is recorded stays on the hub and is never sent anywhere else.
   where no click came.
 - **Taps that turned their control:** a `tap` carries `s` `changed` where the control he tapped said something else of itself a
   moment later: folded out or in, pressed, chosen, ticked, or a film or sound that began or stopped. So one that opened no layer
-  still shows that it was answered.
+  still shows that it was answered. On a message box it says that the caret moved, or words were picked: never where, or which.
+  A tap there without it is no proof that the caret refused: iOS sets it to the edge of a word, so a second tap in the same word
+  rightly leaves it, and a caret that moves later than 350 ms after the lift is missed.
 - **Taps that came to nothing:** a tap on a control that the browser did not press is one event `dead-tap`
   (`web/src/dead-taps.ts`), kept as the finger came down: `n`, the control, `ms`, how long the finger was down, `c`, 1 where the
   app pressed it after all, and `s`, why: it had `moved`, was `covered`, `gone`, `anew` (gone, with its like in its place), `off`
