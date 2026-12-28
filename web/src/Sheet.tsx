@@ -984,6 +984,7 @@ export function usePress(onPress: (at: { x: number; y: number }) => void, lifeti
       const at = { x: e.clientX, y: e.clientY }, source = e.currentTarget, on = placeOn(source, at)
       if (!on) return
       start.current = at
+      const box = source.getBoundingClientRect(), dx = on.x - box.left, dy = on.y - box.top
       // Timed from this touch: the last input of any kind (perf.ts) can be another finger, or the
       // lift of a tap that closed a sheet, which made a 545 ms press read 72 ms (row X084).
       const touch = { timeStamp: e.timeStamp }
@@ -1003,9 +1004,10 @@ export function usePress(onPress: (at: { x: number; y: number }) => void, lifeti
         cancel()
         fired.current = true
         swallowRelease()
-        // A still finger can outlive a permission change or a list moving
-        // underneath it. Consume the release without opening the old actions.
-        if (held?.aborted || !granted() || !source.contains(document.elementFromPoint(on.x, on.y))) return unlight?.()
+        // What he held counts, also where its list has gone on under a still finger. Out of sight, behind something else, or
+        // no longer allowed, it opens nothing: the release alone is taken.
+        const now = source.getBoundingClientRect()
+        if (held?.aborted || !granted() || !source.contains(document.elementFromPoint(now.left + dx, now.top + dy))) return unlight?.()
         if (unlight) {
           const lift = new AbortController()
           const end = () => { lift.abort(); unlight() }

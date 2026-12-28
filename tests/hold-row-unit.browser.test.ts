@@ -205,7 +205,7 @@ check('what keeps its own touch keeps its own hold and menu; a disabled row has 
 })
 
 // The browser gives a finger that comes down between two rows to the nearest, as it does a tap: that row lit, and no menu came.
-check('a finger between two rows: the one that lights is the one whose menu comes; one that moved away meanwhile goes dark', async () => {
+check('a finger between two rows: the one that lights is the one whose menu comes; one that moved on meanwhile opens its own, and out of sight none', async () => {
   await launch()
   await setRow({ cards: true })
   const cards = p.locator('.cards .hold-row')
@@ -226,15 +226,22 @@ check('a finger between two rows: the one that lights is the one whose menu come
     await p.keyboard.press('Escape')
     await menu().waitFor({ state: 'detached' })
   }
-  // On the row or beside it, a list that moves on takes the row from under the finger.
-  for (const y of [one.y + 10, one.y + one.height + 3]) {
+  // On the row or beside it, a list that moves on under a still finger: what he held counts, while it is in sight.
+  for (const y of [one.y + 10, one.y + one.height + 3]) for (const by of [200, 3000]) {
     await down(one.x + 120, y)
     await expect.poll(lit).toEqual([true, false])
-    await setRow({ down: 200 })
-    await expect.poll(lit, { message: `dark, ${y}` }).toEqual([false, false])
-    expect(await p.locator('.sheet').count()).toBe(0)
-    await up()
-    expect(await p.locator('.sheet').count()).toBe(0)
+    await setRow({ down: by })
+    if (by === 200) {
+      await menu().waitFor()
+      expect(await menu().locator('.sheet-title').innerText()).toBe('card one')
+      await up()
+      await p.keyboard.press('Escape')
+      await menu().waitFor({ state: 'detached' })
+    } else {
+      await expect.poll(lit, { message: `dark, ${y}` }).toEqual([false, false])
+      await up()
+      expect(await p.locator('.sheet').count()).toBe(0)
+    }
     await setRow({ down: 0 })
   }
   await c.detach()
