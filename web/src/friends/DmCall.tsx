@@ -98,7 +98,7 @@ function Incoming({ now, state, onOpen, onEnd }: { now: DmCall; state: HubState;
   }
   return (
     <div className="incoming-call" role="group" aria-label={`Incoming call from ${name}`} data-swipe="off">
-      <Avatar id={user?.id ?? channel.id} name={name} size="panel" version={user?.avatar} />
+      <Avatar id={user?.id ?? channel.id} size="panel" version={user?.avatar} />
       <span className="incoming-who"><b dir="auto"><E>{name}</E></b><span>Incoming call</span></span>
       <span className="incoming-answers">
         <button type="button" className="voice-button leave" onClick={decline} aria-label="Decline" title="Decline"><Icon name="hangup" size={26} /></button>

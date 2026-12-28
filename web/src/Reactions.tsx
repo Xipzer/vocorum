@@ -160,7 +160,7 @@ function ReactionsList({ channelId, messageId, first, shown: pressed }: { channe
           const { name, avatar, machine } = who(u)
           return (
             <li key={u.id} className="reactions-user">
-              <Avatar id={u.id} name={name} size="inline" version={avatar} machine={machine} />
+              <Avatar id={u.id} size="inline" version={avatar} machine={machine} />
               <span className="reactions-name" dir="auto">{name}</span>
               {u.bot ? <BotTag /> : name !== u.username && <span className="reactions-username" dir="auto">{u.username}</span>}
             </li>

@@ -107,7 +107,7 @@ function Machines({ machines, state: fleet, earlier, live, onLog, onOpen }: { ma
             <div key={m.name} className={`db-machine ${cls}`}>
               <div className="db-machine-head">
                 <span className="db-machine-icon" aria-hidden="true">
-                  <Avatar id={(state && machineBotId(state, m.name)) ?? m.name} name={name} size="panel" machine={m.name} />
+                  <Avatar id={(state && machineBotId(state, m.name)) ?? m.name} size="panel" machine={m.name} />
                 </span>
                 <span className="db-machine-words">
                   <b className="db-machine-name" dir="auto" style={{ color: state ? authorColor(state, undefined, '', m.name) : undefined }}>

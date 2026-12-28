@@ -193,7 +193,7 @@ function WhoCanSee({ channel }: { channel: Channel }) {
         <span className="start-who-members">
           {members.map((m) => (
             <span key={m.id} className="start-who-member" data-seer="" tabIndex={0} role="img" aria-label={m.name}>
-              <Avatar id={m.id} name={m.name} size="inline" version={m.avatar} />
+              <Avatar id={m.id} size="inline" version={m.avatar} />
             </span>
           ))}
         </span>

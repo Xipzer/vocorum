@@ -835,7 +835,7 @@ function AccountPage({ state, write }: { state: HubState; /** Opened to write ab
   }
   const roomy = useRoomy(), [choosing, setChoosing] = useState(false)
   const device = <TextSetting label="Device name" target={state.device.id} saveMode="recover" latestOnly value={state.device.name} max={64} onSave={(v) => saveDeviceName(state.device.id, v, true)} />
-  const face = <span className="settings-profile-avatar"><Avatar id={state.me.id} name={name} size="panel" version={me?.avatar} immediate /></span>
+  const face = <span className="settings-profile-avatar"><Avatar id={state.me.id} size="panel" version={me?.avatar} immediate /></span>
   return (
     <Page title="My Account">
       <div className="settings-profile">
@@ -1553,7 +1553,7 @@ function Preview({ state }: { state: HubState }) {
       <div className="message-body">
         <div className="message-head">
           <span className="author-avatar">
-            <Avatar id={state.me.id} name={name} size="inline" version={me?.avatar} />
+            <Avatar id={state.me.id} size="inline" version={me?.avatar} />
           </span>
           <span className="author" dir="auto" style={me?.color != null ? { color: hex(me.color) } : undefined}>
             {name}

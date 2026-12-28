@@ -614,7 +614,7 @@ function UserPanel({ state }: { state: HubState }) {
         setAccent(savedAccent())
       }} aria-expanded={open || Boolean(self)} aria-label="Settings" title="Settings">
         <span className="member-avatar">
-          <Avatar id={state.me.id} name={name} size="panel" version={me?.avatar} immediate />
+          <Avatar id={state.me.id} size="panel" version={me?.avatar} immediate />
           <SystemLight status={status} />
           {/* With the list folded, what the bar's buttons count rides on his avatar (03-user-panel.css). */}
           {!phone && !alerts && <CountBadge className="you-fold-count" count={bar.reduce((n, i) => n + i.count, 0)} />}
@@ -636,7 +636,7 @@ function UserPanel({ state }: { state: HubState }) {
       {desktop && !guest && <UserAudioControls />}
       {open && (
         <SelfCard name={name} device={state.device.name} handle={me?.username} status={pending ? 'Status unavailable' : STATUS_TEXT[status]} mark={pending ? 'unknown' : status} custom={custom?.text}
-          face={<><Avatar id={state.me.id} name={name} size="panel" version={me?.avatar} immediate /><SystemLight status={status} /></>}
+          face={<><Avatar id={state.me.id} size="panel" version={me?.avatar} immediate /><SystemLight status={status} /></>}
           presence={<StatusItems state={state} onDone={close} onCustom={() => setCustomOpen(true)} />}
           colours={accentChoices(accent).map((c) => (
             <button key={c.id} aria-pressed={chosen === c.id} className={`menu-item${chosen === c.id ? ' on' : ''}`} onClick={() => pick(c.value)}>
@@ -1638,7 +1638,7 @@ function ThreadStarter({ thread }: { thread: Channel }) {
   const owner = useStore((d) => (thread.owner_id && d.state ? userById(d.state.users, thread.owner_id) : undefined))
   const machine = useStore((d) => machineOf(d.state, thread))
   if (!owner) return <Icon name="thread" size={16} />
-  return <Avatar id={owner.id} name={owner.global_name ?? owner.username} size="inline" version={owner.avatar} machine={owner.bot ? machine : null} />
+  return <Avatar id={owner.id} size="inline" version={owner.avatar} machine={owner.bot ? machine : null} />
 }
 
 // Hovering "N older", or a text channel with active threads, previews those threads, as
@@ -2958,7 +2958,7 @@ function newDmSheet(state: HubState, at: SheetAt, onOpen: (id: string) => void):
     title: 'New Message',
     groups: [
       people.length
-        ? people.map((u) => ({ label: displayName(u), sub: friendBy(u.id) ? 'In a Vocorum of their own' : `@${u.username}`, art: <Avatar id={u.id} name={displayName(u)} size="panel" version={u.avatar} immediate />, run: () => open({ recipient_id: u.id }) }))
+        ? people.map((u) => ({ label: displayName(u), sub: friendBy(u.id) ? 'In a Vocorum of their own' : `@${u.username}`, art: <Avatar id={u.id} size="panel" version={u.avatar} immediate />, run: () => open({ recipient_id: u.id }) }))
         : [],
       ...waysToFriends(people.some((u) => !friendBy(u.id))),
     ].filter((g) => g.length > 0),

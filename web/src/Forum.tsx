@@ -167,7 +167,7 @@ export function Forum({ channel, state, onMenu, onOpen, onSearch }: { channel: C
                 <span className="forum-post-meta">
                   {owner && (
                     <span className="forum-post-owner">
-                      <AuthorAvatar author={owner} channel={post} name={shownAuthor(state, post.id, owner)} size="inline" />
+                      <AuthorAvatar author={owner} channel={post} size="inline" />
                       <bdi><E>{shownAuthor(state, post.id, owner)}</E></bdi>
                     </span>
                   )}

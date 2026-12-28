@@ -107,7 +107,7 @@ export function VocorumMark({ size = 32 }: { size?: number }) {
 export type CommandApp = { id: string; name: string; avatar?: string | null; machine?: string | null } | null
 function AppMark({ command, app, size }: { command: Command; app: CommandApp; size: 'panel' | 'inline' }) {
   if (isVocorum(command) || !app) return <VocorumMark size={size === 'panel' ? 32 : 24} />
-  return <Avatar immediate id={app.id} name={app.name} size={size} version={app.avatar} machine={app.machine} />
+  return <Avatar immediate id={app.id} size={size} version={app.avatar} machine={app.machine} />
 }
 
 // Arrows move the highlight without moving focus out of the message box.
@@ -455,7 +455,7 @@ export function useSlashCommand({
     (hub?.users ?? [])
       .filter((u) => (!members || members.has(u.id)) && asTyped(`${u.global_name ?? ''}\n${u.username}`).includes(mentionText))
       .slice(0, 10)
-      .map((u) => ({ name: `@${u.global_name ?? u.username}`, value: u.id, hint: u.username, glyph: <Avatar immediate id={u.id} name={u.global_name ?? u.username} size="inline" version={u.avatar} /> }))
+      .map((u) => ({ name: `@${u.global_name ?? u.username}`, value: u.id, hint: u.username, glyph: <Avatar immediate id={u.id} size="inline" version={u.avatar} /> }))
   const roles = (): Choice[] =>
     (hub?.roles?.[guildId] ?? [])
       .filter((r) => asTyped(r.name.replace(/^@/, '')).includes(mentionText))

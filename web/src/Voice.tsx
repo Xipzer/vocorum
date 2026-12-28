@@ -65,7 +65,7 @@ export function VoicePeople({ state, channel }: { state: HubState; channel: Chan
     <div className="voice-people">
       {people.map((v) => (
         <span key={v.user_id} className={`voice-person${voice.speaking[v.user_id] ? ' speaking' : ''}`}>
-          <Avatar id={v.user_id} name={nameOf(state, v.user_id)} size="inline" version={personIn(state, v.user_id)?.avatar} />
+          <Avatar id={v.user_id} size="inline" version={personIn(state, v.user_id)?.avatar} />
           <span className="voice-person-name">
             <span className="voice-person-label" dir="auto">
               <E>{nameOf(state, v.user_id)}</E>
@@ -249,7 +249,7 @@ export function RoomTiles({ channel, state, here }: { channel: Channel; state: H
     <div className={`voice-tiles n${Math.min(tiles.length, 4)}`}>
       {tiles.map((v) => (
         <div key={v.user_id} className={`voice-tile${v.ringing && rings ? ' ringing' : voice.speaking[v.user_id] ? ' speaking' : ''}`}>
-          <Avatar id={v.user_id} name={nameOf(state, v.user_id)} size="panel" version={personIn(state, v.user_id)?.avatar} />
+          <Avatar id={v.user_id} size="panel" version={personIn(state, v.user_id)?.avatar} />
           <Activity state={state} id={v.user_id} speaking={Boolean(voice.speaking[v.user_id])} tile />
           <span className="voice-tile-name">
             {!v.ringing && <StateIcons v={v} tile />}

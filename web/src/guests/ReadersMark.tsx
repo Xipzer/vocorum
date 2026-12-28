@@ -27,12 +27,12 @@ export function ReadersMark({ id, onSheet }: { id: string; onSheet: (spec: Sheet
   if (!first) return null
   const label = more.length === 0 ? `${inSentence(first.name)} reads this` : more.length === 1 ? `${inSentence(first.name)} and ${inSentence(more[0]!.name)} read this` : `${inSentence(first.name)} and ${more.length} others read this`
   const page = sessionActions.person
-  const pages: SheetAction[] = page ? readers.map((r) => ({ label: r.name, art: <Avatar id={r.user_id} name={r.name} size="inline" />, chevron: true, run: () => page(r.user_id) })) : []
+  const pages: SheetAction[] = page ? readers.map((r) => ({ label: r.name, art: <Avatar id={r.user_id} size="inline" />, chevron: true, run: () => page(r.user_id) })) : []
   const stops: SheetAction[] = readers.map((r) => ({ label: `Stop Sharing with ${r.name}`, icon: 'eyeOff', red: true, run: () => void stop(r) }))
   return (
     <button type="button" className="icon-button readers-mark" aria-label={label} title={label} aria-haspopup="menu"
       onClick={(e) => onSheet({ at: below(e.currentTarget), title: label, groups: [pages, stops].filter((g) => g.length) })}>
-      <Avatar id={first.user_id} name={first.name} size="inline" />
+      <Avatar id={first.user_id} size="inline" />
       {more.length > 0 && <span className="num">+{more.length}</span>}
     </button>
   )
@@ -45,7 +45,7 @@ export function ReadersRows({ id }: { id: string }) {
   return (
     <div className="settings-list readers-rows">
       {readers.map((r) => {
-        const inside = <><Avatar id={r.user_id} name={r.name} size="inline" /><span className="settings-label">{inSentence(r.name)} reads this</span></>
+        const inside = <><Avatar id={r.user_id} size="inline" /><span className="settings-label">{inSentence(r.name)} reads this</span></>
         return page ? <button key={r.user_id} type="button" className="settings-list-row" onClick={() => page(r.user_id)}>{inside}<Icon name="chevron" size={18} /></button>
           : <div key={r.user_id} className="settings-list-row">{inside}</div>
       })}

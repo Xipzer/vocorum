@@ -159,7 +159,7 @@ function Yes({ link, name, onClose }: Sent & { onClose: () => void }) {
       <button type="button" className="button" onClick={close}>Cancel</button>
       <PressButton className="button success" disabled={!named.ready} onPress={yes}>Yes, connect</PressButton>
     </>}>
-      <div className="connect-who"><Avatar id={name} name={name} size="panel" immediate /><b dir="auto">{name}</b></div>
+      <div className="connect-who"><Avatar id={name} size="panel" immediate /><b dir="auto">{name}</b></div>
       {error?.over ? <p role="alert">{error.words}</p> : <p>You can write to each other. Neither of you gets into the other’s Vocorum.</p>}
       {!error?.over && named.field}
       <FormError>{error?.over ? null : error?.words}</FormError>

@@ -8,7 +8,7 @@
 
 import { friendIn } from './friends/connect.ts'
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
-import { dmName, dmUser, givenBack, machineOf, onceHeld, sameShown, store, usePresence, userById, useStore, useTyping, writerMachine } from './store.ts'
+import { dmUser, givenBack, machineOf, onceHeld, sameShown, store, usePresence, userById, useStore, useTyping, writerMachine } from './store.ts'
 import type { Channel, HubState, Presence, User } from './api.ts'
 import { machineBotId } from './scope.ts'
 import { LETTER_MS, usePicture } from './picture.ts'
@@ -145,7 +145,7 @@ export function machinePicture(state: HubState | null | undefined, machine: stri
 const NAMED_MS = 3_000
 
 /** `machine`: a bot's picture as that machine (machinePicture), where it has one. */
-export function Avatar({ id, size, version, machine, immediate }: { id: string; name: string; size: 'inline' | 'panel'; version?: string | null; machine?: string | null; immediate?: boolean }) {
+export function Avatar({ id, size, version, machine, immediate }: { id: string; size: 'inline' | 'panel'; version?: string | null; machine?: string | null; immediate?: boolean }) {
   const override = useStore((d) => machinePicture(d.state, machine))
   const mine = useKnownPicture(id)
   const listed = useStore((d) => (d.state ? userById(d.state.users, id)?.avatar : undefined))
@@ -224,9 +224,9 @@ export function machineIcon(icons: Record<string, { avatar: string | null; guild
 /** Who wrote a message, as a picture: a machine's bot by the machine whose channel it posted in, as the
  *  chat shows it and as shownAuthor names it (another machine's agent by its own), anyone else by their own. Every list of messages outside
  *  the chat (notifications, pins, unreads, search, forum posts) takes it from here. */
-export function AuthorAvatar({ author, channel, name, size }: { author: Pick<User, 'id' | 'bot' | 'avatar' | 'writer'>; channel: Channel | null | undefined; name: string; size: 'inline' | 'panel' }) {
+export function AuthorAvatar({ author, channel, size }: { author: Pick<User, 'id' | 'bot' | 'avatar' | 'writer'>; channel: Channel | null | undefined; size: 'inline' | 'panel' }) {
   const machine = useStore((d) => writerMachine(author, machineOf(d.state, channel)))
-  return <Avatar id={author.id} name={name} size={size} version={author.avatar} machine={machine} />
+  return <Avatar id={author.id} size={size} version={author.avatar} machine={machine} />
 }
 
 // The picture for a direct message: the person's avatar, or the machine's bot picture.
@@ -283,9 +283,7 @@ export function DmAvatar({ channel, size }: { channel: Channel; size: 'inline' |
   const state = useStore((d) => d.state)
   const me = state?.me.id ?? ''
   const user = dmUser(channel, me)
-  const name = dmName(channel, me)
-  if (channel.machine) return <Avatar id={user?.id ?? channel.id} name={name} size={size} machine={channel.machine} version={user?.avatar} />
-  return <Avatar id={user?.id ?? channel.id} name={name} size={size} version={user?.avatar} />
+  return <Avatar id={user?.id ?? channel.id} size={size} machine={channel.machine} version={user?.avatar} />
 }
 
 /** Keeps on this device the pictures the hub's state names, and no others (kept-faces.ts). */

@@ -188,7 +188,7 @@ function ProfileCard({ of, channelId, finish, self, current }: { of: ProfileOf; 
       <div className="profile-banner" style={{ '--person': hue } as CSSProperties} />
       {self && <DrawerClose onClick={() => finish(() => {})} />}
       <div className="profile-avatar">
-        <Avatar id={user.id} name={name} size="panel" version={user.avatar} machine={machine} immediate />
+        <Avatar id={user.id} size="panel" version={user.avatar} machine={machine} immediate />
         {onDiscord ? <i className={`presence ${onDiscord}`} role="img" aria-label={`${STATUS_TEXT[onDiscord]} on Discord`} />
           : !user.discord && !friend && <StatusDot status={pending ? 'unknown' : status} typing={working} label={statusText} />}
       </div>

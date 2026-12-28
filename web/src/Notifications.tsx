@@ -99,7 +99,7 @@ export const MentionNotification = memo(function MentionNotification({ m, ctx, u
   // On screen here, as on the Inbox's cards: its notice goes, and no notice comes for it.
   usePreviewedMessage(m.message.id)
   return (
-    <NotificationItem id={m.message.id} opens={m.channel.id} avatar={<AuthorAvatar author={m.message.author} channel={store.channel(m.channel.id)} name={author} size="panel" />}
+    <NotificationItem id={m.message.id} opens={m.channel.id} avatar={<AuthorAvatar author={m.message.author} channel={store.channel(m.channel.id)} size="panel" />}
       who={author} did="mentioned you in" where={mentionPlace(m)} at={m.message.timestamp} onOpen={() => onOpen(m)} says={() => wordsOf(m.message)}
       actions={[...(onRemove ? [{ id: 'remove', label: 'Remove Notification', icon: 'trash', tone: 'neutral', run: () => onRemove(m) } satisfies RowAction] : []), readOrNot(m, unread)]}>
       <Markdown text={m.message.content} ctx={ctx} />

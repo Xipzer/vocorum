@@ -11,7 +11,7 @@ import { raises, rests, ringed } from './last-input.ts'
 import { placeTip } from './place.ts'
 import { Avatar } from './Avatar.tsx'
 import { Icon } from './icons.tsx'
-import { callersIn, nameOfUser, useStore } from './store.ts'
+import { callersIn, useStore } from './store.ts'
 
 const SCOPE = '.icon-button:not([data-tip-off]), .user-audio button, .panel-head button:is([title], [data-tip]), .start-who-member, .accent-swatch, .swatches > .settings-theme, .silent-mark, .recording-mark, [data-tip-wide], .search-field, .rail-item, .message-actions > button, .row-gear, .message .message-time, .message .row-time, .channel-list .channel[data-nav], .channel-list .linked-row, .used-command, .tally'
 // Beside the control, as Discord does: server icons and sidebar rows, whose tooltip
@@ -62,7 +62,7 @@ function InCall({ guild }: { guild: string }) {
   return (
     <span className="tip-call">
       <Icon name="speaker" size={16} />
-      {shown.map((id) => <Avatar key={id} id={id} name={nameOfUser(id) ?? ''} size="inline" immediate />)}
+      {shown.map((id) => <Avatar key={id} id={id} size="inline" immediate />)}
       {shown.length < people.length && <span>+{people.length - shown.length}</span>}
     </span>
   )

@@ -737,7 +737,7 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
     const excerpt = r.snippet
       ? <Snippet text={r.snippet} source={m.content} userName={nameOfUser} channelName={channelName} />
       : <span className="snippet" dir="auto">{cutTo(plain(messageWords(m), nameOfUser, channelName), cards ? 600 : 200) || listedFiles(m).map(shownFileName).join(', ') || 'View message'}</span>
-    const avatar = <AuthorAvatar author={m.author} channel={latest} name={name} size="inline" />
+    const avatar = <AuthorAvatar author={m.author} channel={latest} size="inline" />
     return <TextRow as="button" key={m.id} says={() => wordsOf(m)} data-result={m.id} data-opens={r.channel.id} className="result" aria-busy={opens(r)} onClick={() => press.current(r)}>
       <span className="result-where" title={context}>{cards ? <>
         <Icon name={thread ? 'thread' : channelIcon(latest)} size={16} />
@@ -786,7 +786,7 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
             <div className="search-head">{`${typing[1]!.toLowerCase()}:`}</div>
             {suggestions.map((s) => (
               <button key={s.value} role="option" aria-selected={false} className={`search-place${s.user ? ' search-person' : ''}`} onClick={() => takeSuggestion(s.value)}>
-                {s.user && <Avatar id={s.user} name={s.label} size="inline" />}
+                {s.user && <Avatar id={s.user} size="inline" />}
                 <span>
                   <b dir="auto">{s.label}</b>
                   {s.hint && <span className="search-sub">{s.hint}</span>}
@@ -847,7 +847,7 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
                 const u = r.user, name = memberName(r, machineName)
                 return (
                   <button key={r.key} className="search-place" onClick={() => applyFilter(`from:${u.username} `)}>
-                    <Avatar id={u.id} name={name} size="panel" machine={r.machine?.machine} />
+                    <Avatar id={u.id} size="panel" machine={r.machine?.machine} />
                     <span>
                       <b dir="auto">{name}</b>
                       {!r.machine && u.global_name && u.global_name.toLowerCase() !== u.username.toLowerCase() && <span className="search-sub" dir="auto">{u.username}</span>}
@@ -870,7 +870,7 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
                     return (
                       <button key={r.key} className={`member${side === 'Offline' ? ' away' : ''}`} onClick={() => applyFilter(`from:${u.username} `)}>
                         <span className="member-avatar">
-                          <Avatar id={u.id} name={name} size="panel" machine={r.machine?.machine} />
+                          <Avatar id={u.id} size="panel" machine={r.machine?.machine} />
                           {st && <i className={`presence ${st}`} role="img" aria-label={STATUS_TEXT[st]} />}
                         </span>
                         <span className="member-name">

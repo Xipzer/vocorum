@@ -237,7 +237,7 @@ function Card({ state, channel, message, take, onOpen, onClose, onSheet }: {
       }}
     >
       <span className="notice-avatar">
-        <Avatar id={message.author.id} name={name} size="panel" version={state.users.find((u) => u.id === message.author.id)?.avatar} machine={machine} />
+        <Avatar id={message.author.id} size="panel" version={state.users.find((u) => u.id === message.author.id)?.avatar} machine={machine} />
       </span>
       <span className="notice-body">
         <span className="notice-head">

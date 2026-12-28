@@ -10,7 +10,7 @@ export function MachineFace({ machine, taps, named }: { machine: string; taps?: 
   const name = useMachineName()(machine)
   return (
     <span className="db-face" {...(named ? { 'aria-hidden': true } : { role: 'img', 'aria-label': name, title: name, 'data-tip-wide': '' })} onClick={taps ? (e) => { if (fits('(hover: none)')) explain(e.currentTarget) } : undefined}>
-      <Avatar id={(state && machineBotId(state, machine)) ?? machine} name={name} size="inline" machine={machine} />
+      <Avatar id={(state && machineBotId(state, machine)) ?? machine} size="inline" machine={machine} />
     </span>
   )
 }

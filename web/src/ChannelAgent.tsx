@@ -41,7 +41,7 @@ export function ChannelAgent({ agent, guildId, onChange, done }: { agent: Channe
   const { machine, machines, folder, directory, look, refused } = agent
   useEffect(() => { if (open) box.current?.scrollIntoView({ block: 'nearest' }) }, [open])
   if (!machines.length) return null
-  const face = (name: string, size: 'panel' | 'inline') => <Avatar id={name} name={machineName(name)} size={size} machine={name} immediate />
+  const face = (name: string, size: 'panel' | 'inline') => <Avatar id={name} size={size} machine={name} immediate />
 
   if (done !== null && machine && directory) return (
     <div className="channel-agent" role="status">

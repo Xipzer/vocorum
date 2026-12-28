@@ -1066,7 +1066,7 @@ function MessageHead({ message, botName, onSheet, channelId, edited, color }: { 
   return (
     <div className="message-head">
       <span className="author-avatar" onClick={author ? openProfile : undefined} onContextMenu={openMenu}>
-        <Avatar id={message.author.id} name={name} size="inline" version={profile?.avatar} machine={writerMachine(message.author, botName)} />
+        <Avatar id={message.author.id} size="inline" version={profile?.avatar} machine={writerMachine(message.author, botName)} />
       </span>
       <span className="author" dir="auto" onContextMenu={openMenu} {...(author ? { role: 'button', tabIndex: 0, onClick: openProfile, onKeyDown: openProfile } : {})} style={color ? { color } : undefined} title={writerMachine(message.author, botName) ? (message.author.global_name ?? message.author.username) : undefined}>
         <E>{name}</E>
@@ -1575,7 +1575,7 @@ const MessageItem = memo(function MessageItem({
   const posted = useMemo(
     () => (privateReply || message.local ? undefined : {
       name: authorName(bots, message.author, writerMachine(message.author, botName)),
-      avatar: <Avatar id={message.author.id} name={authorName(bots, message.author, writerMachine(message.author, botName))} size="inline" version={users.find((u) => u.id === message.author.id)?.avatar} machine={writerMachine(message.author, botName)} />,
+      avatar: <Avatar id={message.author.id} size="inline" version={users.find((u) => u.id === message.author.id)?.avatar} machine={writerMachine(message.author, botName)} />,
       at: message.timestamp,
       forward: () => setDialog('forward'),
       react: setPicker,
@@ -1903,7 +1903,7 @@ const MessageItem = memo(function MessageItem({
             {/* One run of text: a desktop lays its parts out in a row, a phone wraps them to two lines. */}
             <span className="reply-line">
               <span className="reply-avatar">
-                <Avatar id={reference.author.id} name={authorName(bots, reference.author, writerMachine(reference.author, botName))} size="inline" version={users.find((u) => u.id === reference.author.id)?.avatar} machine={writerMachine(reference.author, botName)} />
+                <Avatar id={reference.author.id} size="inline" version={users.find((u) => u.id === reference.author.id)?.avatar} machine={writerMachine(reference.author, botName)} />
               </span>
               {named(reference.author.id, <>{message.mentions?.some((u) => u.id === reference.author.id) && reference.author.id !== message.author.id && '@'}{authorName(bots, reference.author, writerMachine(reference.author, botName))}</>, writerMachine(reference.author, botName))}
               <span className="reply-text" dir="auto">{lineOf(summary(reference, ctx.userName, ctx.channelName))}</span>
@@ -1918,7 +1918,7 @@ const MessageItem = memo(function MessageItem({
           <span className="reply-spine" />
           {actor && <>
             <span className="reply-avatar">
-              <Avatar id={actor.id} name={actor.global_name ?? actor.username} size="inline" version={users.find((u) => u.id === actor.id)?.avatar} />
+              <Avatar id={actor.id} size="inline" version={users.find((u) => u.id === actor.id)?.avatar} />
             </span>
             {named(actor.id, actor.global_name ?? actor.username)}
           </>}
@@ -2365,7 +2365,7 @@ function ThreadCard({ id, name, thread, ctx }: { id: string; name: string; threa
       </span>
       <span className="thread-card-meta">
         {author && state && <span className="thread-card-author" style={{ color: authorColor(state, thread, author.id, machine) }}>
-          <Avatar id={author.id} name={label} machine={machine} size="inline" version={author.avatar} />
+          <Avatar id={author.id} machine={machine} size="inline" version={author.avatar} />
           {author.bot && <BotTag />}
           <span dir="auto">{label}</span>
         </span>}

@@ -648,7 +648,7 @@ export function PinsPanel({ channelId, ctx, onClose, onJump }: { channelId: stri
           return <TextRow key={m.id} says={() => wordsOf(m)} className="pin" data-card={desktop ? '' : undefined} data-place={m.id} onClick={desktop ? undefined : (e) => { if (e.currentTarget.contains(e.target as Node) && !(e.target as Element).closest('a, button, [role=button], video, audio, summary')) jump(e) }}>
             <NotificationRow label={`pin by ${author}, ${when(m.timestamp)}`} title="Pinned message" held={[canUnpin && { id: 'unpin', label: 'Unpin', icon: 'pin', tone: 'destructive', run: unpinIt }]}>
               <div className="result-head">
-                <AuthorAvatar author={m.author} channel={store.channel(channelId)} name={author} size="inline" />
+                <AuthorAvatar author={m.author} channel={store.channel(channelId)} size="inline" />
                 <span className="pin-by">
                   <b dir="auto" style={{ color: messageAuthorColor(state, store.channel(channelId), m.author) }}>{author}</b>
                   <span className="num">{when(m.timestamp)}</span>
@@ -1382,7 +1382,7 @@ function UnreadChat({ channel, onJump, mentions, unread, onDismiss }: { channel:
           } : undefined}>
           {(!i || new Date(messages[i - 1]!.timestamp).toDateString() !== new Date(m.timestamp).toDateString()) && <div className="day-divider"><span>{dayLine(m.timestamp)}</span></div>}
           <div className="cm-main" data-opens={channel.id} role={desktop ? undefined : 'button'} tabIndex={desktop ? undefined : 0} onKeyDown={(e) => { if (e.target === e.currentTarget && e.key === 'Enter') onJump(channel.id, m.id) }} onClick={(e) => { if (!(e.target as Element).closest('button,a')) onJump(channel.id, m.id) }}>
-            <AuthorAvatar author={m.author} channel={channel} name={shownAuthor(state, channel.id, m.author)} size="inline" />
+            <AuthorAvatar author={m.author} channel={channel} size="inline" />
             <span className="inbox-by"><b className="cm-author" dir="auto" style={{ color: messageAuthorColor(state, channel, m.author) }}>{shownAuthor(state, channel.id, m.author)}</b>
             {desktop && m.author.bot && <BotTag />}
             <time className="ov-age title-age num" dateTime={m.timestamp}>{when(m.timestamp)}</time>
@@ -1793,7 +1793,7 @@ export function InboxPanel({ onClose, onJump, onOpen, onForm, guildId, start, op
       } }) }
     return session ? <NeedCard key={key} session={session} forms={wait.forms} {...card} /> : <FormCard key={key} wait={wait} {...card} />
   }
-  const machineFace = (machine: string | undefined | null, name: string, id: string) => <Avatar id={(state && machineBotId(state, machine)) ?? id} name={name} size="panel" machine={machine} />
+  const machineFace = (machine: string | undefined | null, id: string) => <Avatar id={(state && machineBotId(state, machine)) ?? id} size="panel" machine={machine} />
   const needNotice = (need: Need & { identity: string }): { at: number; id: string; node: ReactNode } => {
     const { identity } = need
     switch (need.kind) {
@@ -1804,7 +1804,7 @@ export function InboxPanel({ onClose, onJump, onOpen, onForm, guildId, start, op
       // Keyed by what it asks (its occurrence) and whose it is, as the alert rows: a new question is a
       // new row, so a sheet held open on the old one goes with it and cannot remove the new one.
       return { at: Date.parse(s.since) || 0, id: s.ask?.messageId ?? `session:${s.id}`, node: <NotificationItem key={`s:${alerts.viewer}:${identity}`} id={s.ask?.messageId ?? `session:${s.id}`} opens={m?.channel.id ?? s.id} who={who}
-        avatar={machineFace(s.machine, who, s.id)}
+        avatar={machineFace(s.machine, s.id)}
         did={s.state === 'failed' ? 'failed in' : 'is waiting for you in'} tone={s.state === 'failed' ? 'failed' : 'waits'} where={plain(s.title)} at={s.since} wordless={!(m?.message.content || askWords(s.ask) || s.error)} onOpen={() => m ? jumpFromCard(m.channel.id, m.message.id) : onOpen(s.id)}
         says={() => (m && wordsOf(m.message)) || wordsIn(askWords(s.ask) || failureLine(s, s.error))}
         actions={[...remove(identity, s.ask?.messageId ?? `session:${s.id}`, m), ...(m ? [readOrNot(m, unread(m))] : [{ id: 'open', label: 'Open', icon: 'chat', run: () => onOpen(s.id) } satisfies RowAction])]}>
@@ -1814,7 +1814,7 @@ export function InboxPanel({ onClose, onJump, onOpen, onForm, guildId, start, op
     }
     case 'form': {
       const { form } = need, id = `form:${form.thread_id}:${form.id}`, who = machineName(form.machine), open = () => onForm(form)
-      return { at: Date.parse(form.at) || 0, id, node: <NotificationItem key={`f:${alerts.viewer}:${identity}`} id={id} who={who} avatar={machineFace(form.machine, who, form.thread_id)}
+      return { at: Date.parse(form.at) || 0, id, node: <NotificationItem key={`f:${alerts.viewer}:${identity}`} id={id} who={who} avatar={machineFace(form.machine, form.thread_id)}
         did={formDid(form)} tone="waits" where={plain(formThread(store.data, form))} at={form.at} onOpen={open} says={() => justText(form.title)} actions={[...remove(identity, id), { id: 'open', label: 'Open', icon: 'chat', run: open }]}>
         {form.title}
       </NotificationItem> }
@@ -3053,7 +3053,7 @@ export function MembersPanel({ channelId, onClose }: { channelId: string; onClos
     return (
       <button key={u.id} data-key={u.id} className={`member${memberGroup(st) === 'Offline' ? ' away' : ''}${opened === u.id ? ' open' : ''}`} {...press(u.id, { user: u })}>
         <span className="member-avatar">
-          <Avatar id={u.id} name={u.global_name ?? u.username} size="panel" version={u.avatar} />
+          <Avatar id={u.id} size="panel" version={u.avatar} />
           {st && <StatusDot status={st} typing={isTyping(u.id)} label={STATUS_TEXT[st]} />}
         </span>
         <span className="member-name">
@@ -3096,7 +3096,7 @@ export function MembersPanel({ channelId, onClose }: { channelId: string; onClos
     return (
       <button key={r.key} data-key={r.key} className={`member${r.machine.online ? '' : ' away'}${opened === r.key ? ' open' : ''}`} {...press(r.key, { user: u, machine: r.machine.machine })}>
         <span className="member-avatar">
-          <Avatar id={u.id} name={machineName(r.machine.machine)} size="panel" machine={r.machine.machine} />
+          <Avatar id={u.id} size="panel" machine={r.machine.machine} />
           {st && <StatusDot status={st} typing={working} label={STATUS_TEXT[st]} />}
         </span>
         <span className="member-name">

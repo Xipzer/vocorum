@@ -391,7 +391,7 @@ function RoleEditor({ state, ctx, role, onBack }: { state: HubState; ctx: GuildC
             <div className="settings-list">
               {holders.map((m) => (
                 <div key={m.user_id} className="settings-list-row">
-                  <Avatar id={m.user_id} name={named(m.user_id)} size="panel" version={user(m.user_id)?.avatar} />
+                  <Avatar id={m.user_id} size="panel" version={user(m.user_id)?.avatar} />
                   <div className="settings-item-text">
                     <div className="settings-label" dir="auto">{named(m.user_id)}</div>
                   </div>
@@ -1090,7 +1090,7 @@ function MemberRow({ state, ctx, member }: { state: HubState; ctx: GuildCtx; mem
       }
     }).finally(() => setWelcoming(false))
   }
-  const picture = <Avatar id={member.user_id} name={name} size="panel" version={user?.avatar} />
+  const picture = <Avatar id={member.user_id} size="panel" version={user?.avatar} />
   const face = (
     <span className="member-avatar">
       {picture}
@@ -1521,7 +1521,7 @@ export function ChannelPermissionsPage({ state, channel }: { state: HubState; ch
             <div className="settings-targets-head">Roles and members</div>
             {targets.map((t) => (
               <button key={subjectKey(t)} role="option" aria-selected={t === target} className="settings-target" onClick={() => choose(subjectKey(t))}>
-                {t.type === 0 ? <i className="settings-role-dot" style={{ background: roleColor(roles.find((r) => r.id === t.id)) ?? 'var(--text-faint)' }} aria-hidden="true" /> : <Avatar id={t.id} name={label(t)} size="inline" version={user(t.id)?.avatar} />}
+                {t.type === 0 ? <i className="settings-role-dot" style={{ background: roleColor(roles.find((r) => r.id === t.id)) ?? 'var(--text-faint)' }} aria-hidden="true" /> : <Avatar id={t.id} size="inline" version={user(t.id)?.avatar} />}
                 <span dir="auto">{label(t)}</span>
               </button>
             ))}

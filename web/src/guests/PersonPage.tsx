@@ -61,7 +61,7 @@ function usePerson(id: string) {
 }
 
 const Head = ({ id, name, children }: { id: string; name: string; children: ReactNode }) => <span className="person-head">
-  <Avatar id={id} name={name} size="panel" />
+  <Avatar id={id} size="panel" />
   <span><bdi>{name}</bdi><small>{children}</small></span>
 </span>
 

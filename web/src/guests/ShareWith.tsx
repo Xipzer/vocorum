@@ -177,7 +177,7 @@ function People({ people, who, onPick }: { people: SharePerson[]; who: string; o
       {people.map((p) => (
         <label key={p.id} className="share-person">
           <input type="radio" name="share-who" value={p.id} checked={who === p.id} onChange={() => { haptic('selection'); onPick(p.id) }} />
-          <Avatar id={p.id} name={p.name} size="inline" />
+          <Avatar id={p.id} size="inline" />
           <span dir="auto">{p.name}</span>
         </label>
       ))}
