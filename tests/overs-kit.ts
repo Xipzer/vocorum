@@ -122,7 +122,7 @@ export const OVERS: Over[] = [
   { name: 'a channel’s settings over its page', few: true, page: true, is: '.settings-layer', on: TOUCH, from: page(website), by: ({ p }) => p.locator('.channel-page-gear').first() },
   { name: 'a thread’s settings over its page', page: true, is: '.settings-layer', on: TOUCH, from: page(footer), by: ({ p }) => p.locator('.channel-page-gear').first() },
   { name: 'a section of a channel’s settings', page: true, is: '.settings-push.page', on: ['phone'], from: async (at) => { await page(website)(at); await at.press(at.p.locator('.channel-page-gear').first()) }, by: (at) => section(at, 'Permissions') },
-  { name: 'Log Out', is: '.overlay', from: settings, by: ({ p }) => p.locator('.settings-nav-item, .settings-phone-row, .settings-phone-group button', { hasText: 'Log Out' }).first() },
+  { name: 'Log Out', is: '.sheet-layer:has(.confirm)', from: settings, by: ({ p }) => p.locator('.settings-nav-item, .settings-phone-row, .settings-phone-group button', { hasText: 'Log Out' }).first() },
   // --- a chat's page and the panels
   { name: 'the list over a chat', is: '.sidebar.open', on: ['phone'], from: chat(website), by: ({ p }) => p.getByRole('button', { name: 'Channels' }).first(), out: (at) => row(at, website()), ways: ['its button', 'swiped to the left'] },
   { name: 'a chat over the list', page: true, is: 'html:not(:has(.sidebar.open)) .app > .chat', on: ['phone'], from: list(kimaki), by: (at) => row(at, website()), out: ({ p }) => p.getByRole('button', { name: 'Channels' }).first(), ways: ['its button', 'swiped'] },

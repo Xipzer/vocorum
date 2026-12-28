@@ -151,7 +151,7 @@ test.skipIf(!ready)('signing out clears the app icon badge', async () => {
   await p.getByRole('button', { name: 'Settings', exact: true }).click()
   await p.getByRole('button', { name: 'Log Out' }).click()
   // It asks first.
-  await p.getByRole('dialog', { name: 'Log Out' }).getByRole('button', { name: 'Log Out' }).click()
+  await p.getByRole('alertdialog', { name: /^Log out/ }).getByRole('button', { name: 'Log Out' }).click()
   // The page reloads on the sign-in screen: the badge of the session that ended is cleared there.
   await p.getByLabel('Pairing code').waitFor()
   await expect.poll(() => p.evaluate(() => (window as unknown as { badges: Array<number | null> }).badges.at(-1))).toBe(null)

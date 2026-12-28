@@ -83,7 +83,7 @@ for (const theme of ['vocorum', 'dark']) for (const width of [390, 834]) {
       const check = (id: string) => p.locator(`[data-pick-id="${id}"]`)
       await check(second.id).tap()
       await p.locator('.pick-delete').tap()
-      const review = p.getByRole('dialog', { name: 'Delete 2 messages?' })
+      const review = p.getByRole('alertdialog', { name: 'Delete 2 messages?' })
       await review.waitFor()
       await first.edit('Changed after the review opened')
       await p.locator(`#m-${first.id}`).getByText('Changed after the review opened', { exact: false }).first().waitFor()
@@ -96,8 +96,10 @@ for (const theme of ['vocorum', 'dark']) for (const width of [390, 834]) {
       expect.soft(attempts).toEqual([])
       if (!attempts.length) {
         await p.locator('.pick-delete').tap()
-        await p.getByRole('dialog', { name: 'Delete 1 message?' }).getByRole('button', { name: 'Cancel' }).tap()
-        await p.locator('.confirm-card').waitFor({ state: 'detached' })
+        const again = p.getByRole('alertdialog', { name: 'Delete 1 message?' })
+        await again.waitFor()
+        await p.keyboard.press('Escape')
+        await again.waitFor({ state: 'detached' })
       }
       await p.locator('.pick-cancel').tap()
       expect(await box.inputValue()).toBe(draft)

@@ -140,7 +140,7 @@ test.skipIf(!behaviour)('a chat this device opened before shows from its first f
   // Signed out: the kept chats go with the session. (Its own device: the fold's shared session stays.)
   await p.getByRole('button', { name: 'Settings', exact: true }).click()
   await p.getByRole('button', { name: 'Log Out' }).click()
-  await p.getByRole('dialog', { name: 'Log Out' }).getByRole('button', { name: 'Log Out' }).click()
+  await p.getByRole('alertdialog', { name: /^Log out/ }).getByRole('button', { name: 'Log Out' }).click()
   await p.getByLabel('Pairing code').waitFor()
   expect(await keptDb(p)).toBe(0)
   await p.context().close()

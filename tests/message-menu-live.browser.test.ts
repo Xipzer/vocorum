@@ -27,7 +27,7 @@ async function setup(theme: string) {
     if (uri.endsWith('/messages') && req.method() === 'POST') replies.push(req.postDataJSON().message_reference?.message_id)
     if (/\/(messages|pins|bookmarks|schedules)(\/|$)/.test(uri)) writes.push(`${req.method()} ${uri}`)
   })
-  const layer = p.locator('.sheet-layer'), button = (name: string) => layer.locator('.sheet-item').filter({ hasText: new RegExp(`^${name}$`) })
+  const layer = p.locator('.sheet-layer'), button = (name: string) => layer.locator('.sheet-item, .sheet-answer').filter({ hasText: new RegExp(`^${name}$`) })
   const menu = async (id = other.id) => {
     await layer.waitFor({ state: 'detached' })
     await row(id).locator('.markdown').first().click({ button: 'right', position: { x: 9, y: 9 } })
@@ -154,7 +154,7 @@ for (const theme of evidence ? ['vocorum', 'dark'] : ['vocorum']) {
       await menu(); await shot('other')
       expect(await button('Edit Message').count()).toBe(0)
       await choose('Delete Message'); await button('Delete').waitFor(); await escape()
-      await menu(); await choose('Pin Message'); await button('Cancel').waitFor(); await choose('Cancel')
+      await menu(); await choose('Pin Message'); await button('Pin').waitFor(); await escape()
       await layer.waitFor({ state: 'detached' })
       expect(writes).toEqual([])
       await menu(); await choose('Copy Text')

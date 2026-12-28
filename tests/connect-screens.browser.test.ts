@@ -145,7 +145,7 @@ test.skipIf(!ready).each([['phone', 'Sam'], ['desktop', 'Robin']] as const)('on 
     await p.getByRole('button', { name: 'Disconnect' }).waitFor()
     await shot('3-profile')
     await press('Disconnect')
-    await p.getByRole('dialog', { name: `Disconnect from ${name}?` }).waitFor()
+    await p.getByRole('alertdialog', { name: `Disconnect from ${name}?` }).waitFor()
     await shot('3-disconnect')
     await press('Disconnect')
     await p.getByText(`You disconnected from ${name}.`).waitFor()

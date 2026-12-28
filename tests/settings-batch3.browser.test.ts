@@ -27,11 +27,11 @@ async function settings(page: string, theme: 'vocorum' | 'dark' = 'vocorum', siz
   return p
 }
 
-test.skipIf(!behaviour)('Log Out asks first; Cancel keeps him signed in', async () => {
+test.skipIf(!behaviour)('Log Out asks first; Escape keeps him signed in', async () => {
   const p = await settings('Log Out')
-  const dialog = p.getByRole('dialog', { name: 'Log Out' })
+  const dialog = p.getByRole('alertdialog', { name: /^Log out/ })
   await dialog.waitFor()
-  await dialog.getByRole('button', { name: 'Cancel' }).click()
+  await p.keyboard.press('Escape')
   await expect.poll(() => dialog.count()).toBe(0)
   expect(await p.getByLabel('Pairing code').count()).toBe(0)
   await p.context().close()
@@ -39,7 +39,7 @@ test.skipIf(!behaviour)('Log Out asks first; Cancel keeps him signed in', async 
 
 test.skipIf(!behaviour)('Log Out that the hub refuses says so in its dialog, and can be pressed again', async () => {
   const p = await settings('Log Out')
-  const dialog = p.getByRole('dialog', { name: 'Log Out' })
+  const dialog = p.getByRole('alertdialog', { name: /^Log out/ })
   await p.route('**/client/auth/logout', (r) => r.fulfill({ status: 500, json: { error: 'disk' } }))
   await dialog.getByRole('button', { name: 'Log Out' }).click()
   await dialog.getByRole('alert').filter({ hasText: 'You are still logged in.' }).waitFor()
@@ -90,7 +90,7 @@ for (const theme of ['vocorum', 'dark'] as const)
     await p.locator('.settings-list-row').first().waitFor()
     await still(p, `settings-devices-${theme}`)
     await p.getByRole('button', { name: 'Log Out', exact: true }).first().click()
-    await p.getByRole('dialog', { name: 'Log Out' }).waitFor()
+    await p.getByRole('alertdialog', { name: /^Log out/ }).waitFor()
     await still(p, `settings-logout-${theme}`)
     await p.context().close()
   }, 90_000)

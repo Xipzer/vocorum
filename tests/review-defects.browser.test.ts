@@ -383,7 +383,7 @@ test.skipIf(!ready)('sign out clears what the browser kept for the account, and 
     await card.getByRole('button', { name: 'Accent colour' }).click()
     await card.getByRole('button', { name: 'Pink' }).click()
     await logout.click()
-    await p.getByRole('dialog', { name: 'Log Out' }).getByRole('button', { name: 'Log Out' }).click()
+    await p.getByRole('alertdialog', { name: /^Log out/ }).getByRole('button', { name: 'Log Out' }).click()
     await p.getByLabel('Pairing code').waitFor()
     // He did it himself: the page does not tell him that this device was signed out.
     expect(await p.locator('.login-card').innerText()).not.toMatch(/signed out|no longer have access/)

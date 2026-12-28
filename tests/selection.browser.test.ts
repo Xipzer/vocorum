@@ -32,7 +32,7 @@ const enter = async (p: Page, id: string) => {
 }
 const review = async (p: Page, n: number) => {
   await dock(p).getByRole('button', { name: 'Delete', exact: true }).click()
-  const dialog = p.getByRole('dialog', { name: `Delete ${n} ${n === 1 ? 'message' : 'messages'}?`, exact: true })
+  const dialog = p.getByRole('alertdialog', { name: `Delete ${n} ${n === 1 ? 'message' : 'messages'}?`, exact: true })
   await dialog.waitFor()
   return dialog
 }
@@ -86,7 +86,7 @@ check('a drag copies ordinary text; a range skips the other author and sends onl
   expect(await pick(p,other).count()).toBe(0)
   await pick(p,c).click({ modifiers:['Shift'] }); await count(p,3)
   await pick(p,b).click(); await count(p,2); await pick(p,b).click(); await count(p,3)
-  await (await review(p,3)).getByRole('button',{name:'Cancel'}).click(); await count(p,3)
+  await review(p,3); await p.keyboard.press('Escape'); await count(p,3)
   expect(sent).toEqual([])
   const confirm = await review(p,3)
   const arrival = await post(reader,channel,'Arrived after the question opened.')

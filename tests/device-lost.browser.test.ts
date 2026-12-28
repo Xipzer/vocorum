@@ -33,7 +33,7 @@ for (const size of ['desktop', 'phone'] as const) check(`a device that is signed
   if (phone) await row('iPhone').tap()
   await (phone ? over : row('iPhone')).getByRole('button', { name: 'Log Out' }).click()
   await p.getByText('Log out iPhone?').waitFor()
-  await (phone ? over : p.locator('.settings-list-row', { hasText: 'Log out iPhone?' })).getByRole('button', { name: 'Log Out' }).click()
+  await p.getByRole('alertdialog', { name: 'Log out iPhone?' }).getByRole('button', { name: 'Log Out' }).click()
   await p.getByText('iPhone is logged out. iPad was added on it: log that out too if iPhone is lost. Sam and Eva were invited on it: if that wasn’t you, remove them. A pass was made on it: if that wasn’t you, end it in Passes.').waitFor()
   await still(p, `device-lost-said-${size}`)
   expect(await row('iPhone').count()).toBe(0)
