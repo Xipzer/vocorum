@@ -95,6 +95,10 @@ const Ask = ({ i }: { i: number }) => (
 const Setting = ({ i }: { i: number }) => <div className="settings-item"><div className="settings-item-text"><div className="settings-label">{name(i)}</div><div className="settings-item-note">{said(i)}</div></div></div>
 /** Beside its two buttons on a phone the note takes two or three lines. These words, drawn smaller, break where it does. */
 const Device = ({ i }: { i: number }) => <div className="settings-list-row"><Sign size={24} /><div className="settings-item-text"><div className="settings-label">{one(['Workstation', 'Phone'], i)}</div><div className="settings-item-note"><i className="to-come said" data-of="The lamps along the pier are lit again, and the first ferry leaves at nine" /></div></div><div className="settings-actions"><Room of="Rename" /><Room of="Log Out" /></div></div>
+/** A row that opens its page: its picture in a column 26 wide, its name, a line under it, the arrow. */
+const Opens = ({ i, picture, names = NAMES, note }: { i: number; picture: number; names?: readonly string[]; note?: true }) => <div className="settings-item with-lead line opens"><i className="shape-to-come" style={{ width: picture, height: picture, marginInline: (26 - picture) / 2 }} /><div className="settings-item-text"><div className="settings-label"><span className="settings-name">{one(names, i)}</span></div>{note && <div className="settings-item-note">{cut(i + 1)}</div>}</div><Sign size={18} /></div>
+const DeviceLine = ({ i }: { i: number }) => <Opens i={i} picture={24} names={['Workstation', 'Phone']} />
+const CheckLine = ({ i }: { i: number }) => <Opens i={i} picture={20} note />
 const Secret = () => <div className="settings-list-row settings-secret"><div className="settings-item-text"><div className="settings-label"><Unread of="HARBOUR_TOKEN" /></div><div className="settings-item-note">{said(1)}</div></div></div>
 const Health = ({ i }: { i: number }) => (
   <section className="settings-group"><h3 className="settings-heading"><Unread of={['Discord', 'Machines', 'Security'][i % 3]!} /></h3><div className="settings-list">
@@ -148,8 +152,14 @@ const LISTS = {
   ask: { row: Ask, rows: 4, long: true },
   setting: { row: Setting, rows: 1 },
   device: { row: Device, rows: 1, box: (rows) => <><h4 className="settings-subhead"><Unread of="Current Device" /></h4><div className="settings-list">{rows}</div></> },
+  /** Where a page has no room for more than a line (PageRoom, SettingsKit.tsx). */
+  'device line': { row: DeviceLine, rows: 1, box: (rows) => <><h3 className="settings-heading"><Unread of="Current Device" /></h3>{rows}</> },
   secret: { row: Secret, rows: 1, box: (rows) => <div className="settings-list">{rows}</div> },
   health: { row: Health, rows: 4 },
+  'health line': { row: CheckLine, rows: 4, box: (rows) => <>
+    <section className="settings-group"><div className="settings-item"><div className="settings-item-text"><div className="settings-label">{one(['4 things need you'], 0)}</div><div className="settings-item-note"><Unread of="Checked just now" /></div></div><div className="settings-item-control"><Room of="Check now" /></div></div></section>
+    <section className="settings-group">{rows}</section>
+  </> },
   updated: { row: Updated, rows: 2, box: (rows) => <div className="update-devices">{rows}</div> },
   way: { row: Way, rows: 3, box: (rows) => <div className="settings-radios">{rows}</div> },
   thread: { row: Thread, rows: 5, box: (rows) => <><div className="field"><span className="field-label"><Unread of="Show" /></span><div className="select"><div className="select-trigger"><Unread of="All open threads" /></div></div></div><div className="settings-radios many-threads">{rows}</div></> },

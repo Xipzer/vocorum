@@ -306,7 +306,7 @@ export function SetupHealthPage({ onOpen, onNeeds }: { onOpen: (section: string)
     )
   })
   const notice = failed && (failed.unread
-    ? <NotLoaded line retry={failed.retry} meanwhile={health ? undefined : <Outlines of="health" label="Checking setup and health" />}>{failed.text}</NotLoaded>
+    ? <NotLoaded line retry={failed.retry} meanwhile={health ? undefined : <Outlines of={roomy ? 'health' : 'health line'} label="Checking setup and health" />}>{failed.text}</NotLoaded>
     : <FormError retry={() => void failed.retry()}>{failed.text}</FormError>)
   const checkNow = (
     <button className="button" disabled={checking} onClick={() => check(true)}>
@@ -331,11 +331,11 @@ export function SetupHealthPage({ onOpen, onNeeds }: { onOpen: (section: string)
     const up = moves.filter((r) => needed.has(r.id)), calm = moves.filter((r) => !needed.has(r.id))
     return (
       <Page title="Setup and health">
-        <Group>
+        {(health || notice) && <Group>
           {health && <Item state={open ? undefined : 'done'} label={summary.replace(/\.$/, '')} note={`Checked ${relative(health.checked_at)}`}>{checkNow}</Item>}
           {notice}
-        </Group>
-        {!health && checking && <Outlines of="health" label="Checking setup and health" />}
+        </Group>}
+        {!health && checking && <Outlines of="health line" label="Checking setup and health" />}
         {health && needs.length + up.length > 0 && <Group>{compactMoves(up, setBehind)}{needs.map((r) => compact(r, setBehind))}</Group>}
         {health && theirProjects.length > 0 && <Group title="Projects">{theirProjects.map((r) => projectsOn(r, () => setBehind(r.id)))}</Group>}
         {(health || !checking) && (

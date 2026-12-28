@@ -1091,13 +1091,13 @@ function DevicesPage({ add }: { add?: { current: boolean } }) {
       <Page title="Devices">
         {/* The note comes and goes in the group of the first, which moves what is below it along. */}
         <Group {...(here?.length && { title: 'Current Device' })}>
-          {unread && <NotLoaded line reads={reload} meanwhile={devices ? null : <Outlines of="device" label="Loading your devices" />}>{unread}</NotLoaded>}
-          {!devices && !unread && <Outlines of="device" label="Loading your devices" />}
+          {unread && <NotLoaded line reads={reload} meanwhile={devices ? null : <Outlines of="device line" label="Loading your devices" />}>{unread}</NotLoaded>}
+          {!devices && !unread && <Outlines of="device line" label="Loading your devices" />}
           {here?.map(line)}
         </Group>
         {!!rest?.length && <Group title="Other Devices">{rest.map(line)}</Group>}
-        <Group><Act icon="plus" opens onPress={() => { dismiss(); setBehind(NEW) }}>Add a device</Act></Group>
-        <MachineColours />
+        {/* These come with the devices: how many stand above them is not known before. */}
+        {(devices || unread) && <><Group><Act icon="plus" opens onPress={() => { dismiss(); setBehind(NEW) }}>Add a device</Act></Group><MachineColours /></>}
         {others.length > 0 && (revokingOthers ? outOthers : <Group><Act last icon="signout" disabled={busy} onPress={() => { dismiss(); setRevokingOthers(true) }}>Log Out All Other Devices</Act></Group>)}
         {!opened && <Feedback text={feedback.text} />}
         {opened && page(opened)}
