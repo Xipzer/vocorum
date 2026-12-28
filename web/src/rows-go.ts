@@ -5,9 +5,9 @@
 // (rise), in `translate`: here is only how the others move against them, in `transform`, so the two add up.
 import { TAP_GLIDE } from './text.ts'
 import { begin, FREE, reducedMotion, stillToGo, type Pace } from './motion.ts'
-import { drawnAt, grounded, parted, sendOff, type Move as Goes } from './parts-go.ts'
+import { drawnAt, grounded, parted, sendOff, whole, type Move as Goes } from './parts-go.ts'
 import { drawnOn, onPlaced, paneOf } from './scroller.ts'
-import { unfolding, whole } from './unfold.ts'
+import { unfolding } from './unfold.ts'
 
 type Part = { y: number; h: number }
 type Inside = { h: number; w: number; parts: Map<Element, Part> }

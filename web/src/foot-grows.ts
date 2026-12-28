@@ -4,9 +4,8 @@
 // stands over it, and the chat in step with it. The same when one thing there turns into another (an offer into its form), in its
 // place or in the place of another: from height to height. One place for all of them; what is new in the foot has it too.
 import { asSeen, begin, goesOn, reducedMotion, stillToGo, type Pace } from './motion.ts'
-import { drawnAt, groundOf, paintOf, parted, sendOff, type Move } from './parts-go.ts'
+import { drawnAt, groundOf, paintOf, parted, sendOff, whole, type Move } from './parts-go.ts'
 import { TAP_GLIDE } from './text.ts'
-import { whole } from './unfold.ts'
 
 /** What he calls up himself is there almost at once; he can type from its first frame on. */
 const OWN = '.reply-bar, .upload-row, .upload-tiles, .slash-command', OWN_MS = 150

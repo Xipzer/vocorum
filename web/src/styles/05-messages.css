@@ -299,6 +299,7 @@ div.steps {
 [data-cut] { clip-path: inset(-100vh -60px 0); }
 /* Its ground is a piece of its own that goes with its top, and ends at its foot in the rule and the corners it has there. */
 :is([data-cut='ground'], [data-ground]) { background: none !important; box-shadow: none !important; border-image: linear-gradient(transparent, transparent) 1 !important; }
+.fold-frame[data-ground]::before, .fold-frame[data-ground]::after { visibility: hidden; }
 [data-cut='ground'] { will-change: transform; }
 .moving-ground, .moving-ground > i { position: absolute; pointer-events: none; }
 .moving-ground { z-index: -1; overflow: clip; }

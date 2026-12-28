@@ -23,8 +23,10 @@ for (const [chat, rows] of [['a chat at its end', 14], ['a chat too short to scr
           const pane = document.querySelector<HTMLElement>('.app > .chat .chat-history')!, card = pane.querySelectorAll('.job-outcome')[which]!
           const seen = [...pane.querySelectorAll('.message-body p, .job-outcome summary')]
           const where = () => {
-            const at = card.getBoundingClientRect(), { top, bottom } = getComputedStyle(card, '::after')
-            return [...seen.map((e) => Math.round(e.getBoundingClientRect().top)), Math.round(at.top + parseFloat(top)), Math.round(at.bottom - parseFloat(bottom))]
+            // Its outline, which is a piece of its own on the way (web/src/parts-go.ts).
+            const at = card.getBoundingClientRect(), { top, bottom } = getComputedStyle(card, '::after'), piece = card.querySelector(':scope > .moving-ground')
+            const edges = piece ? [piece.firstElementChild!.getBoundingClientRect().top, piece.getBoundingClientRect().bottom] : [at.top + parseFloat(top), at.bottom - parseFloat(bottom)]
+            return [...seen.map((e) => e.getBoundingClientRect().top), ...edges].map(Math.round)
           }
           const view = pane.getBoundingClientRect(), before = where(), shown = before.map((y) => y > view.top && y < view.bottom)
           card.querySelector('summary')!.click()

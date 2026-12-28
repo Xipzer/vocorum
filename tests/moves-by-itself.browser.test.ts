@@ -246,6 +246,28 @@ test.skipIf(!behaviour)('the lines of a thought go up as it grows, and on from w
   } finally { await p.context().close() }
 }, 90_000)
 
+test.skipIf(!behaviour)('the outline of a card goes along as it opens and closes', async () => {
+  const thread = await f.demo.kimaki.threads.create({ name: 'Bring in the harvest' }), p = await phone()
+  try {
+    for (let i = 0; i < 12; i++) await thread.send(`Note ${i}\nA second line of it.`)
+    const { id } = await thread.send('\u2717 **Press the apples** \u00b7 failed after 11m 39s: The press ran dry at the ninth crate, and the last three are still in the cellar.')
+    if (engine === 'webkit') await pairedEvents(f, p)
+    await f.go(p, `#/c/${thread.id}`)
+    const card = p.locator(`#m-${id} .fold-frame`), line = card.locator('summary')
+    await line.waitFor()
+    await p.waitForTimeout(1500)
+    await slowly(p, '.fold-frame::after { background: #f00 !important }')
+    const { x, y, height } = (await card.boundingBox())!
+    for (const way of ['opens', 'closes']) {
+      const { places } = await whileBusy(p, { x: x + 120, y: y - 200, width: 60, height: height + 200 }, '.chat-history *', () => line.tap())
+      expect(places, way).toBeGreaterThan(5)
+      await p.waitForTimeout(400)
+    }
+    // What went is gone: its own outline again, and nothing left in the card.
+    expect(await card.evaluate((el) => [el.hasAttribute('data-ground'), el.querySelectorAll('.moving-ground').length])).toEqual([false, 0])
+  } finally { await p.context().close() }
+}, 90_000)
+
 /** The menu of the models, and in it the maker whose own is lower. */
 async function models(p: Page) {
   await f.go(p, `#/c/${onModel}`)

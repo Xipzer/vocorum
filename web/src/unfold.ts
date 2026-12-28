@@ -6,15 +6,10 @@
 import type { MouseEvent as ReactMouseEvent } from 'react'
 import { flushSync } from 'react-dom'
 import { motionAt } from './motion.ts'
+import { groundOf, placed, unseen, whole } from './parts-go.ts'
 import { fits } from './window-fits.ts'
 
 type Way = { up: Element[]; down: Element[] }
-/** Placed against a frame further up (the face, the toolbar, a thread's spine), not in line with what stands beside it. */
-const placed = (e: Element) => getComputedStyle(e).position === 'absolute'
-// What is moved by transform becomes the frame of all that is placed in it: the face, whose frame is its row, jumped into
-// the words for as long as its line moved. So a piece goes as one only if all that is placed in it has its frame in it too.
-const holds = (e: Element) => getComputedStyle(e).position !== 'static' || [...e.querySelectorAll<HTMLElement>('*')].every((c) => !c.offsetParent || e.contains(c.offsetParent) || !placed(c))
-export const whole = (e: Element): Element[] => holds(e) ? [e] : [...e.children].flatMap(whole)
 // Everything he sees on each side of `head`, as few and as large pieces as there are: its neighbours, its row's, the row's own.
 function around(head: Element, pane: Element, far: number, itself = true): Way {
   const own = head.nextElementSibling?.matches('.unfolds') ? head.nextElementSibling : null, row = head.closest('.message')
@@ -92,7 +87,7 @@ export function unfold(head: HTMLElement, change: () => void, stay = false) {
   // Where all of it is seen now, also half way through an earlier press.
   const was = foldAfter(head), wasIn = was?.firstElementChild
   const box = head.matches('summary') ? head.parentElement! : head
-  const frame = box.parentElement?.matches('.fold-frame') ? box.parentElement : null, framed = frame?.getBoundingClientRect()
+  const frame = box.parentElement?.matches('.fold-frame') ? box.parentElement : null, framed = frame && drawn(frame)
   const from = around(head, pane, 0), before = new Map<Element, DOMRect>(), stood = topOf(head)
   for (const e of [...from.up, ...from.down]) before.set(e, e.getBoundingClientRect())
   const old = was && wasIn && { end: was.getBoundingClientRect().bottom, top: topOf(wasIn), width: was.offsetWidth, copy: was.cloneNode(true) as HTMLElement }
@@ -104,21 +99,21 @@ export function unfold(head: HTMLElement, change: () => void, stay = false) {
   const now = foldAfter(head)
   // Something else than its own fold came or went (the messages themselves, while some are picked).
   if (Boolean(now) === Boolean(was)) return
-  const size = (now ?? was)!, timing = { duration: ms, easing: ease, fill: 'backwards' as const }, { runs, go, off, between } = moves(before, timing)
+  const size = (now ?? was)!, timing = { duration: ms, easing: ease, fill: 'backwards' as const }, { runs, go, move, off, between } = moves(before, timing)
   const a = stood - topOf(head), b = off(from.down) ?? a + (now ? -size.offsetHeight : old ? old.end - old.top : 0)
   const to = around(head, pane, Math.max(Math.abs(a), Math.abs(b)))
   // A card with more room round its words when it is open: what stands above it goes with its edge, not with the line in it.
-  const edge = frame && framed ? framed.top - topOf(frame) : a
+  const goes = frame && framed && { top: framed.top - drawn(frame).top, foot: framed.foot - drawn(frame).foot }, edge = goes ? goes.top : a
   go(to.up.filter((e) => !frame?.contains(e)), edge)
   go(to.up.filter((e) => frame?.contains(e)), a)
   go(to.down, b)
-  // The card they stand in goes along: its outline, drawn by ::after, and the bar at its edge, by ::before, from where it
-  // stood to where it stands.
-  if (frame && framed) for (const pseudoElement of ['::after', '::before']) {
-    const drawn = getComputedStyle(frame, pseudoElement)
-    if (drawn.content === 'none') continue
-    const at = frame.getBoundingClientRect(), out = parseFloat(drawn.top) || 0
-    runs.push(frame.animate([{ top: `${framed.top - at.top + out}px`, bottom: `${at.bottom - framed.bottom + out}px` }, { top: `${out}px`, bottom: `${out}px` }], { ...timing, pseudoElement }))
+  // The card they stand in goes along, its outline and the bar at its edge: its foot by its own way, its top by the other.
+  const ground = goes && groundOf(frame, goes.top - goes.foot, LAYERS.filter((of) => getComputedStyle(frame, of).content !== 'none'))
+  if (goes && ground) {
+    frame.dataset['ground'] = ''
+    frame.append(ground.frame)
+    move(ground.frame, goes.foot, 0)
+    move(ground.moves, goes.top - goes.foot, 0)
   }
   let ghost: HTMLElement | undefined
   if (now) {
@@ -133,7 +128,16 @@ export function unfold(head: HTMLElement, change: () => void, stay = false) {
   until(pane, runs, () => {
     if (now) delete now.dataset['moving']
     ghost?.remove()
+    ground?.frame.remove()
+    if (ground) delete frame!.dataset['ground']
   }, stay ? list.rests : undefined)
+}
+// What a card's ground and outline are drawn by, and over that the bar at its edge (.fold-frame, card-edges.css).
+const LAYERS = ['::after', '::before']
+/** From where to where its outline is seen now. */
+function drawn(frame: Element) {
+  const ground = frame.querySelector(':scope > .moving-ground')
+  return { top: topOf(ground?.firstElementChild ?? frame), foot: (ground ?? frame).getBoundingClientRect().bottom }
 }
 
 /** A press on the summary of the browser's own fold: it opens and closes with the chat's motion. */
@@ -205,7 +209,6 @@ function framed(words: Element) {
   }
   return false
 }
-export const unseen = (colour: string) => /^(transparent|rgba\(.*, 0\))$/.test(colour)
 /** All it was, for as long as it goes. */
 function pictured(copy: HTMLElement, width: number) {
   copy.dataset['moving'] = copy.dataset['gone'] = ''
@@ -239,7 +242,7 @@ function moves(before: Map<Element, DOMRect>, timing: KeyframeAnimationOptions) 
     move(box, foot, foot - b)
     for (const e of box.children) move(e, words - foot, words - a - (foot - b))
   }
-  return { runs, go, off, between }
+  return { runs, go, move, off, between }
 }
 /** A row that is lit (the pointer is on it) is lit as far as it has come. */
 function lit(within: Element, a: number, b: number, timing: KeyframeAnimationOptions, runs: Animation[]) {
