@@ -225,6 +225,21 @@ test('a motion a script runs takes a shared speed too', () => {
   expect(Object.keys(own).filter((at) => !found.includes(at)), 'no longer there: take it off the list').toEqual([])
 })
 
+// How the ways to send come was chosen by hand from two, after it had been changed along with other things: only that choice
+// changes it, never a sweep over all curves.
+test('the ways to send spring out of the button on the motion chosen for them', () => {
+  const css = fs.readFileSync(path.join(dir, 'send-choices.css'), 'utf8')
+  for (const rule of [
+    '.composer .send[data-holding] { scale: 0.9; transition: scale 120ms; }',
+    'transform-origin: calc(100% - 22px) calc(100% + 30px);',
+    'animation: hold-pop 320ms cubic-bezier(0.34, 1.56, 0.64, 1) both;',
+    'transition: background-color 90ms, scale 120ms cubic-bezier(0.34, 1.56, 0.64, 1);',
+    ...[2, 3, 4].map((n) => `.hold-way:nth-last-child(${n}) .hold-way-face { animation-delay: ${40 * (n - 1)}ms; }`),
+    '.hold-way[data-over] .hold-way-face { scale: 1.04; }',
+    '@keyframes hold-pop { from { opacity: 0; transform: translate(0, 24px) scale(0.3); } }',
+  ]) expect(css).toContain(rule)
+})
+
 // WebKit on an iPhone, an iPad and a Mac runs a move by itself on a curve of four numbers or one with a name. One made of points,
 // linear(…), it leaves to the page: drawn in every other frame there, and standing still while the page is busy.
 test('no move is on a curve made of points', () => {
