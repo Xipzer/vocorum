@@ -229,7 +229,11 @@ export class ReadingPlace {
     const was = this.pane
     if (!was.height || el.clientHeight === was.height || typeof this.follow.state === 'object') return false
     if (this.follow.reading(el)) return true
-    if (this.follow.state === 'end' || this.follow.atEnd(was.fromEnd)) {
+    // He writes in a message, and the keyboard's own move has put the list right for that (keyboard.ts). What he pressed for it
+    // may have grown under his finger, with the list short of its end since: sent there now, the field would go off the top.
+    const field = el.contains(document.activeElement) && document.activeElement!.matches('textarea, input, [contenteditable="true"]') ? document.activeElement! : null
+    if (field && field.getBoundingClientRect().top - fromEnd(el) < el.getBoundingClientRect().top) this.follow.settle(el)
+    else if (this.follow.state === 'end' || this.follow.atEnd(was.fromEnd)) {
       this.follow.scroll(el, el.scrollHeight)
       this.follow.settle(el, 'end')
     } else if (coarse()) {

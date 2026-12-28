@@ -9,6 +9,7 @@ import { StopButton } from './StopButton.tsx'
 import { copySoon, copyText, showCopyResult } from './clipboard.tsx'
 import { NotLoaded } from './NotLoaded.tsx'
 import { because } from './failure.ts'
+import { bringIntoView } from './follow.ts'
 import { AgentName } from './AgentName.tsx'
 import { Icon } from './icons.tsx'
 import { Outlines } from './Outlines.tsx'
@@ -136,7 +137,7 @@ function Question({ pass, question: q }: { pass: Pass; question: PassQuestion })
   useLayoutEffect(() => {
     if (!own) return
     card.current!.querySelector('textarea')!.focus({ preventScroll: true })
-    card.current!.scrollIntoView({ block: 'nearest' })
+    bringIntoView(card.current!)
   }, [own])
   return (
     <section ref={card} className="pass-question" aria-label={`A question from ${who}`}>

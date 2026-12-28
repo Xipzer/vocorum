@@ -12,7 +12,7 @@ import { asSeen, byTheClock, reducedMotion, sheetMotion } from './motion.ts'
 import { isEnd, moveList, movesAgain, outOfView, readingList, roomTraded, staysLifted } from './follow.ts'
 import { fits } from './window-fits.ts'
 import { roomIn } from './scroller.ts'
-import { liftSheet, sheetLift } from './sheet-keys.ts'
+import { FITS, keepsHead, liftSheet, sheetLift } from './sheet-keys.ts'
 
 const THRESHOLD = 120
 const WINDOW_MS = 900
@@ -287,7 +287,7 @@ export function installKeyboardOverlay() {
   // keyboard's height at its foot. The chat and a phone's sheets are moved by the keyboard
   // themselves (above) and are not given it twice. Once the keyboard has settled, the field is
   // brought into view above it: the app keeps the whole screen, so WebKit sees nothing to scroll.
-  let roomed: HTMLElement | null = null
+  let roomed: HTMLElement | null = null, roomTop = 0
   // The phone's list: the account bar, and what ends the list at it (composer.css). Returns their ways, for go() to
   // run on the keyboard's own clock, and room() where the keyboard stands still.
   const dock = () => {
@@ -323,12 +323,17 @@ export function installKeyboardOverlay() {
     const field = document.activeElement
     const surface = keyboard > 0 ? surfaceOf(field) : null
     if (surface !== roomed) {
+      if (surface) roomTop = surface.offsetTop
       if (roomed) passDown(roomed, '--kb-up', null)
       roomed?.removeAttribute('data-kb-room')
+      roomed?.removeAttribute(FITS)
       surface?.setAttribute('data-kb-room', '')
       roomed = surface
     }
-    if (surface && !surface.matches('.sidebar.open')) passDown(surface, '--kb-up', `${keyboard}px`)
+    if (surface && !surface.matches('.sidebar.open')) {
+      passDown(surface, '--kb-up', `${keyboard}px`)
+      keepsHead(surface, roomTop, keyboard)
+    }
     if (surface && reveal) field!.scrollIntoView({ block: 'nearest' })
     for (const { el, way } of dock()) {
       if (reducedMotion() || el.getAnimations().some((a) => a.id === KB_MOVE)) continue

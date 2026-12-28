@@ -1058,6 +1058,11 @@ html[data-kb-overlay] .sheet-layer.phone > .sheet[data-kb-fits] {
 html[data-kb-overlay] [data-kb-room] {
   margin-bottom: var(--kb-up, 0px);
 }
+/* One with a height of its own gives it out of that (sheet-keys.ts, keepsHead). */
+html[data-kb-overlay] [data-kb-room][data-kb-fits] {
+  min-height: 0;
+  max-height: var(--kb-room);
+}
 /* A dialog's layer keeps its size, and its dimming what lies behind the keyboard: it was bright there as the card rose.
    So does a first screen: what rises with the keyboard was cut off where the page would end. */
 html[data-kb-overlay] :is(.overlay, .login)[data-kb-room] {

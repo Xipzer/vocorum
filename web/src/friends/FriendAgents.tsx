@@ -8,6 +8,7 @@ import { inSentence } from '../direction.ts'
 import { DestinationPicker } from '../DestinationPicker.tsx'
 import { Dialog } from '../Dialog.tsx'
 import { FormError } from '../ErrorNote.tsx'
+import { bringIntoView } from '../follow.ts'
 import { highlight } from '../highlight.tsx'
 import { Icon } from '../icons.tsx'
 import { bytes } from '../Media.tsx'
@@ -213,7 +214,7 @@ function Question({ friend, job }: { friend: Friend | undefined; job: Partial<Fr
     if (!own || !pressed.current) return
     pressed.current = false
     card.current!.querySelector('textarea')!.focus({ preventScroll: true })
-    card.current!.scrollIntoView({ block: 'nearest' })
+    bringIntoView(card.current!)
   }, [own])
   return (
     <div ref={card} className={`approval friend-question${live ? ' open' : ''}`} data-edge={live ? 'waiting' : undefined}>
