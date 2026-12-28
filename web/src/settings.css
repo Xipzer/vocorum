@@ -1757,17 +1757,19 @@ button.settings-channel.category {
   border: 0;
 }
 .menu-drawer .settings-phone-head h1 { font-size: 18px; }
-/* A section's title stands beside its arrow, over its line, as a channel's settings have them (.as-sheet): 74 from the top. That of
-   the list, which has neither, stands in the middle, as on every drawer titled in words alone; the X, where one is drawn
+/* A page's title stands beside its arrow, over its line 74 from the top, in his settings, a server's and a channel's (.as-sheet). That
+   of the list, which has neither, stands in the middle, as on every drawer titled in words alone; the X, where one is drawn
    (SheetDismiss: not on a touch screen), ends the head. */
 .menu-drawer .settings-push.page .settings-phone-head {
   height: 74px;
   padding-top: 19px;
-  gap: 20px;
-  grid-template-columns: 44px minmax(0, 1fr) 0;
   border-bottom: 1px solid var(--settings-rule, var(--line-strong));
 }
-.menu-drawer .settings-push.page .settings-phone-head h1 { text-align: left; }
+:is(.menu-drawer, .as-sheet) .settings-push.page .settings-phone-head {
+  gap: 20px;
+  grid-template-columns: 44px minmax(0, 1fr) 0;
+}
+:is(.menu-drawer, .as-sheet) .settings-push.page .settings-phone-head h1 { text-align: left; }
 .menu-drawer .settings-push.list .settings-phone-head { padding-inline: 16px; }
 .menu-drawer .settings-phone-list > .settings-search { height: 40px; }
 /* A channel's settings on a phone are a sheet, as Discord's Thread Settings: the sheets' surface,
@@ -1788,8 +1790,7 @@ button.settings-channel.category {
 .settings-layer.phone.as-sheet .settings-push.page {
   background: var(--sheet);
 }
-/* Discord's sheet head: 74pt from the sheet's top to its rule, the title (18) and the arrow centred
-   43pt down. */
+/* Discord's sheet head: 74pt from the sheet's top to its rule, the title (18) and the arrow 43pt down. */
 .settings-layer.phone.as-sheet .settings-phone-head {
   height: 74px;
   padding: 12px var(--head-inset) 0;
