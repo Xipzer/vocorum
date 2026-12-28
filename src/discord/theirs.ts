@@ -356,6 +356,8 @@ export async function mayMove(paths: HubPaths, dataDir?: string): Promise<Found>
   const before = readSide(paths)
   if (going(before) && before!.by!.pid !== process.pid) throw new Error('Discord is being connected already.')
   const found = await lookAtDiscord(before?.dataDir ?? dataDir)
+  // Discord may have let it wait for minutes: moved or given back meanwhile, it is not this one's any more.
+  if (JSON.stringify(readSide(paths)) !== JSON.stringify(before)) throw new Error('Discord is being connected already.')
   if (!found) throw new Error('There is no Kimaki on this computer that talks to Discord.')
   if (!found.servers.length) throw new Error(`${found.bot.name} is in no server on Discord.`)
   return found

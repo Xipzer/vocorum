@@ -27,7 +27,7 @@ import { discordPeer, going, readSide, type DiscordSide } from './side.ts'
 import { keyNames, terminalKeys } from './terminal-keys.ts'
 import { ableAgent, agentHere, ANSWERS_ALONE, certificate, commandOf, helpOf, isSettled, mayMove, move, ownData, portOf, running, settingsFile, STARTED_AGAIN, startDiscordSide, stopDiscordSide, switchOver } from './theirs.ts'
 
-const JOB = 'discord-connect'
+export const JOB = 'discord-connect'
 const REPO = path.resolve(import.meta.dirname, import.meta.dirname.endsWith('dist') ? '..' : '../..')
 
 // --- what is there

@@ -4,7 +4,7 @@
 import path from 'node:path'
 import type { HubPaths } from '../config.ts'
 import type { Check } from '../doctor.ts'
-import { againAfter, comesAgain, lacksOf, startDiscordJob, notWhileUpdating, readsOf, startHistory, namesFromTerminal, togetherByHand, trustNow, withoutCopy, type Lacks } from './connect.ts'
+import { JOB, againAfter, comesAgain, lacksOf, startDiscordJob, notWhileUpdating, readsOf, startHistory, namesFromTerminal, togetherByHand, trustNow, withoutCopy, type Lacks } from './connect.ts'
 import { discordRuns, lookAtDiscord, startDiscordSide, type Found } from './theirs.ts'
 import { machineName } from '../machine-names.ts'
 import { jobs, openHubDb, readJson } from './local.ts'
@@ -58,7 +58,8 @@ const SOON_MS = 5 * 60_000
 export const moveStands = (paths: HubPaths) => (cutOff(readSide(paths)) ? 'cut' as const : false)
 export async function moveGoesOn(paths: HubPaths) {
   const side = readSide(paths)
-  if (!cutOff(side)) return
+  // Without the internet one asks Discord for minutes.
+  if (!cutOff(side) || (await jobs(paths)).some((job) => job.name === JOB && job.running)) return
   await startDiscordJob(paths, side.stage === 'back' ? ['disconnect'] : ['connect', side.copy ? '--copy' : '--no-copy'])
 }
 

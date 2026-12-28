@@ -3,7 +3,7 @@
 // service manager is touched. The rows and the sheet are tests/move-from-discord.browser.test.ts's.
 import { execFileSync, spawn } from 'node:child_process'
 import fs from 'node:fs'
-import type http from 'node:http'
+import http from 'node:http'
 import net from 'node:net'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -209,7 +209,24 @@ test.skipIf(process.platform !== 'linux')('the hub finds it by itself, one that 
   const waits = (await jobs(t.paths)).find((job) => job.name === 'discord-connect')!
   await new Promise((resolve) => setTimeout(resolve, 6_000))
   expect([readSide(t.paths)!.stage, readSide(t.paths)!.cuts, moveStands(t.paths)]).toEqual(['switch', undefined, 'cut'])
+  // It asks for minutes: the next look finds it at work and starts none beside it.
+  await moveGoesOn(t.paths)
+  expect((await jobs(t.paths)).find((job) => job.name === 'discord-connect')!.pid).toBe(waits.pid)
   try { process.kill(-waits.pid!) } catch {}
+  // Meanwhile it was moved, or given back, by somebody else: one that hears from Discord only now ends there.
+  let came = () => {}
+  const gate = new Promise<void>((resolve) => { came = resolve })
+  const slow = http.createServer((q, a) => void gate.then(async () => { const said = await fetch(`${discord}${q.url!.replace('/api/v10', '')}`, { headers: { authorization: q.headers.authorization ?? '' } }); a.writeHead(said.status, { 'content-type': 'application/json' }).end(await said.text()) }))
+  await new Promise<void>((resolve) => slow.listen(0, '127.0.0.1', resolve))
+  process.env['VOCORUM_DISCORD_API'] = `http://127.0.0.1:${(slow.address() as net.AddressInfo).port}/api/v10`
+  const slowly = connectDiscord(loadConfig(t.paths)!, t.paths, { copy: true, job: true }).then(() => 'moved', (error: Error) => error.message)
+  await new Promise((resolve) => setTimeout(resolve, 500))
+  fs.rmSync(at('discord-side.json'))
+  came()
+  expect(await slowly).toBe('Discord is being connected already.')
+  expect(readSide(t.paths)).toBe(null)
+  slow.close()
+  side({ job: true })
   process.env['VOCORUM_DISCORD_API'] = discord
   await moveGoesOn(t.paths)
   await expect.poll(() => readSide(t.paths)!.cuts, { timeout: 60_000 }).toBe(1)
