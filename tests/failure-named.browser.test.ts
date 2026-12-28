@@ -23,7 +23,7 @@ test.skipIf(!behaviour)('a pin the hub refuses is named, with a reason only wher
       await p.locator('.sheet-item, [role=menuitem], button').filter({ hasText: /^Pin$/ }).first().click()
     }
     await pin()
-    await expect.poll(() => said.innerText().catch(() => '')).toMatch(/^The message was not pinned\.\s*$/)
+    await expect.poll(() => said.innerText().catch(() => '')).toMatch(/^The message was not pinned\s*$/)
     answer = { status: 404, error: 'Unknown message' }
     await pin()
     await expect.poll(() => said.innerText().catch(() => '')).toContain('The message was not pinned. It is no longer there.')

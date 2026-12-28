@@ -179,7 +179,7 @@ check('the news of a version, what matters most on top, and only that is counted
   await expect.poll(() => lines.allInnerTexts()).toEqual(['You can search in pictures', 'The clock shows seconds', 'A chat opens at once'])
   await p.getByRole('button', { name: 'Show all 4 changes' }).click()
   expect(await lines.allInnerTexts()).toEqual(['The clock shows seconds', 'You can search in pictures', 'A chat opens at once', 'Pins keep their place'])
-  expect(await p.locator('.changelog-date').allInnerTexts()).toEqual(['30 NOVEMBER 2026', '29 NOVEMBER 2026', '27 NOVEMBER 2026'])
+  expect(await p.locator('.changelog-date').allInnerTexts()).toEqual(['30 November 2026', '29 November 2026', '27 November 2026'])
   await p.context().close()
   // Work with nothing in it to see is still an update, with no list.
   const q = await open({ checked: checked([said(1, '2026-11-30T12:00:00Z')]) })
@@ -233,7 +233,7 @@ check('one status for current, offered, running, failed, blocked and manually up
   await actionsAre(p, ['Update now'])
   expect(await p.locator('.changelog-lines li').count()).toBe(3)
   await p.locator('.changelog-more').click()
-  expect(await p.locator('.changelog-date').allInnerTexts()).toEqual(['30 NOVEMBER 2026', '29 NOVEMBER 2026', '28 NOVEMBER 2026'])
+  expect(await p.locator('.changelog-date').allInnerTexts()).toEqual(['30 November 2026', '29 November 2026', '28 November 2026'])
   expect(await p.locator('.changelog-lines li').count()).toBe(6)
   await p.context().close()
   p = await open({ checked: checked(), run: run('running', 'build') })

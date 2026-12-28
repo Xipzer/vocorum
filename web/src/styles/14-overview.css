@@ -91,7 +91,10 @@ section[aria-label='Done today'] > .db-card .today-main { padding-right: 40px; }
 /* Asked (Asked.tsx): his words first, what became of them under it, then where. */
 .asked-row > .today-main { grid-template-columns: 8px minmax(0, 1fr) auto; grid-template-areas: 'dot title time' '. text time' '. from time'; gap: 2px 12px; padding: 8px 48px 8px 12px; }
 .asked-row .today-time { align-self: center; }
-@media (pointer: coarse) { .asked-row > .today-main { grid-template-columns: 8px minmax(0, 1fr); grid-template-areas: 'dot title' '. text' '. from'; } }
+@media (pointer: coarse) {
+  .asked-row > .today-main { grid-template-columns: 8px minmax(0, 1fr); grid-template-areas: 'dot title' '. text' '. from'; }
+  .asked-row .today-time { align-self: auto; }
+}
 .asked-words { grid-area: title; min-width: 0; overflow: hidden; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; color: var(--text); font-weight: 500; margin-top: calc(-1 * var(--marks)); padding-top: var(--marks); }
 .asked-note { grid-area: text; min-width: 0; overflow: hidden; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-size: 13px; margin-top: calc(-1 * var(--marks)); padding-top: var(--marks); }
 .asked-from { grid-area: from; min-width: 0; overflow: clip visible; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; line-height: 16px; color: var(--note-text); }

@@ -12,6 +12,7 @@ import { api, type Channel, type HubState, type Message } from './api.ts'
 import { avatarSrc, machinePicture } from './Avatar.tsx'
 import { CallBubble, useHoldPress } from './CallBubble.tsx'
 import type { CallBubbleAction, CallBubbleSpec } from './extensions.tsx'
+import { saidAlone } from './failure.ts'
 import { Icon } from './icons.tsx'
 import { useBackEntry, useModal } from './layers.ts'
 import { agentName, authorName, machineOf, store, useStore } from './store.ts'
@@ -205,9 +206,9 @@ function TalkEnded() {
   return createPortal(
     <div className="snackbar bad over-layer talk-ended" data-row-action="" role="alert" {...focusHome}>
       <Icon name="error" size={16} />
-      <span>{why}</span>
-      <button className="icon-button" onClick={dismissEnded} aria-label="Dismiss">
-        <Icon name="close" />
+      <span>{saidAlone(why)}</span>
+      <button className="offline-act round" onClick={dismissEnded} aria-label="Dismiss">
+        <Icon name="close" size={14} />
       </button>
     </div>,
     document.body,

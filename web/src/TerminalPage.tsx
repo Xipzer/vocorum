@@ -158,7 +158,7 @@ function Removing({ of, onClose }: { of: Entry & { machine: string }; onClose: (
     return call(`${terminalUrl(of.machine)}/history/${encodeURIComponent(of.session)}`, { method: 'DELETE' }).then(() => {}, (e) => { setProblem(because('Not removed.', e)); return false })
   }
   return (
-    <Confirm title="Remove this session?" line={`Its backups on the hub keep it up to five weeks, the shell on ${name} its own history.`} action="Remove" icon="trash" danger wrong={problem} onClose={onClose} onConfirm={remove} />
+    <Confirm title="Remove this session?" line={`Backups keep it up to five weeks, the shell on ${name} its own history.`} action="Remove" icon="trash" danger wrong={problem} onClose={onClose} onConfirm={remove} />
   )
 }
 

@@ -288,14 +288,14 @@ test.skipIf(!ready)('End ends it at once, and What ran keeps the commands', asyn
   await expect.poll(async () => (await record.locator('code').allTextContents()).includes('pwd')).toBe(true)
   await expect.poll(() => record.innerText()).toContain('Ended from the app')
   await shot(page, 'record-desktop')
-  // Each session has one Remove. It asks once, and Cancel leaves everything.
+  // Each session has one Remove. It asks once, and Escape leaves everything.
   const remove = record.getByRole('button', { name: /^Remove the session of/ })
   expect(await remove.count()).toBe(1)
-  const question = page.getByRole('dialog', { name: 'Remove this session?' })
+  const question = page.getByRole('alertdialog', { name: 'Remove this session?' })
   await remove.click()
-  await question.getByText('Its nightly backups can keep it up to five weeks.').waitFor()
+  await question.getByText('Backups keep it up to five weeks').waitFor()
   await shot(page, 'record-remove-desktop')
-  await question.getByRole('button', { name: 'Cancel' }).click()
+  await page.keyboard.press('Escape')
   await question.waitFor({ state: 'detached' })
   expect(await record.locator('code').count()).toBeGreaterThan(0)
   await remove.click()
@@ -347,7 +347,7 @@ test.skipIf(!ready)('phone: the header is the red bar, the row of keys types wha
   await shot(phone, 'setup-phone')
   // What ran, with its Remove: on the screen, on the line of the session's end, and as large under a finger as a button is.
   await at(phone).getByRole('button', { name: 'What ran' }).tap()
-  const remove = at(phone).getByRole('button', { name: /^Remove the session of/ }).first(), question = phone.getByRole('dialog', { name: 'Remove this session?' })
+  const remove = at(phone).getByRole('button', { name: /^Remove the session of/ }).first(), question = phone.getByRole('alertdialog', { name: 'Remove this session?' })
   await remove.waitFor()
   expect(await at(phone).evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0)
   const place = (await remove.boundingBox())!, time = (await at(phone).locator('.tm-record > li .num').first().boundingBox())!
@@ -358,7 +358,7 @@ test.skipIf(!ready)('phone: the header is the red bar, the row of keys types wha
   await phone.touchscreen.tap(place.x + place.width / 2, place.y + place.height + 8)
   await question.waitFor()
   await shot(phone, 'record-remove-phone')
-  await question.getByRole('button', { name: 'Cancel' }).tap()
+  await phone.touchscreen.tap(195, 40)
   await question.waitFor({ state: 'detached' })
   await at(phone).getByRole('button', { name: 'What ran' }).tap()
   await desk.getByRole('button', { name: /^Open on/ }).tap()
