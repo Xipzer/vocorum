@@ -39,7 +39,7 @@ const versionOf = (dir: string, version: string) => fs.writeFileSync(path.join(d
 
 // A Kimaki that connects its bot to the hub and notes its version, or one that ends at once; an
 // OpenCode that says what it is asked, or not. `changes`: both their databases, as new versions do.
-function programs(dir: string, version: string, { lock = '{}', works = true, opencode = 'cli-linux-x64-baseline', answers = true as boolean | 'once' | 'again' | 'late', changes = false } = {}) {
+function programs(dir: string, version: string, { lock = '{}', works = true, opencode = 'cli-linux-x64-baseline', answers = true as boolean | 'once' | 'again' | 'late' | 'ends once', changes = false } = {}) {
   const cli = path.join(dir, 'node_modules/kimaki/dist/cli.js')
   const bin = path.join(dir, `node_modules/@opencode/${opencode}/bin/opencode`)
   for (const file of [cli, bin]) fs.mkdirSync(path.dirname(file), { recursive: true })
@@ -62,7 +62,7 @@ new Client({ intents: [1], rest: { api: '${t.hub.localUrl}/api' } }).login(proce
 echo "${version} $*" >> "${at('opencode-said')}"
 case "$*" in
   "debug paths") echo "data       ${t.paths.root}"; echo "db         ${at('opencode.db')}" ;;
-  api*) ${answers === 'late' ? `mkdir -p ${at('state/opencode')}; echo "{\\"id\\":\\"$([ -f ${at('over')} ] && echo second || echo first)\\"}" > ${at('state/opencode/service.json')}; [ "$2" = delete ] && touch ${at('over')}` : answers === 'again' ? `mkdir -p ${at('state/opencode')}; [ -f ${at('state/opencode/service.json')} ] || echo "{\\"id\\":\\"$$\\"}" > ${at('state/opencode/service.json')}; [ "$2" = delete ] && (sleep 1; rm ${at('state/opencode/service.json')}) > /dev/null 2>&1 &` : answers === true ? '' : answers === 'once' ? `[ -f ${at('over')} ] && exit 1; [ "$2" = delete ] && touch ${at('over')}` : 'exit 1'}
+  api*) ${answers === 'late' || answers === 'ends once' ? `mkdir -p ${at('state/opencode')}; echo "{\\"id\\":\\"n$(cat ${at('over')} 2>/dev/null | wc -l)\\"}" > ${at('state/opencode/service.json')}; [ "$2" = delete ] ${answers === 'late' ? '' : `&& [ ! -f ${at('over')} ] `}&& echo >> ${at('over')}` : answers === 'again' ? `mkdir -p ${at('state/opencode')}; [ -f ${at('state/opencode/service.json')} ] || echo "{\\"id\\":\\"$$\\"}" > ${at('state/opencode/service.json')}; [ "$2" = delete ] && (sleep 1; rm ${at('state/opencode/service.json')}) > /dev/null 2>&1 &` : answers === true ? '' : answers === 'once' ? `[ -f ${at('over')} ] && exit 1; [ "$2" = delete ] && touch ${at('over')}` : 'exit 1'}
     case "$2" in
       get) echo '{"data":[{"type":"shell","output":{"output":"it-works"}}]}' ;;
       *) echo '{"data":{"id":"ses_look"}}' ;;
@@ -164,8 +164,8 @@ test.skipIf(!linux)('new versions that do not run: the agent is back with the on
 test.skipIf(!linux)('new versions that changed the databases and then do not run: the agent has those it had, too', async () => {
   const before = kept()
   expect(before.map((d) => d.said)).toEqual(DATA.map((file) => [`Hello from ${file}`]))
-  // Kimaki ends after it has changed them; then one that stays, whose OpenCode never answers, or ends and is started by the next question, or ends in the last look.
-  for (const [broken, why] of [[{ works: false }, /did not come online/], [{ answers: false }, /OpenCode does not work/], [{ answers: 'once' }, /OpenCode did not go on working/], [{ answers: 'again' }, /OpenCode ended by itself/], [{ answers: 'late' }, /OpenCode ended by itself/]] as const) {
+  // Kimaki ends after it has changed them; then one that stays, whose OpenCode never answers, or ends again and again and is started by the next question, or ends in each last look.
+  for (const [broken, why] of [[{ works: false }, /did not come online/], [{ answers: false }, /OpenCode does not work/], [{ answers: 'once' }, /OpenCode did not go on working/], [{ answers: 'again' }, /OpenCode keeps ending/], [{ answers: 'late' }, /OpenCode keeps ending/]] as const) {
     fs.rmSync(at('over'), { force: true })
     fs.rmSync(at('agent-update.json'), { force: true })
     programs(at('kimaki.next'), 'changing', { lock: shipped(), changes: true, ...broken })
@@ -228,7 +228,9 @@ test('what new versions were writing when they ended is not read into the databa
 
 test.skipIf(!linux)('new versions that run take their place; OpenCode is stopped too and found under a new name', async () => {
   fs.rmSync(at('kimaki.next'), { recursive: true, force: true })
-  programs(at('kimaki.next'), 'second', { lock: shipped(), opencode: 'cli-linux-x64' })
+  // Its OpenCode ends once, as a slow one is ended by its own client, and the next one stays.
+  fs.rmSync(at('over'), { force: true })
+  programs(at('kimaki.next'), 'second', { lock: shipped(), opencode: 'cli-linux-x64', answers: 'ends once' })
   // A message came between the look of the hub and this job: its run is not cut, and the hub looks again.
   const was = { version: JSON.parse(fs.readFileSync(at('agent-update.json'), 'utf8')).version, at: '2026-01-01T00:00:00.000Z' }
   fs.writeFileSync(at('agent-update.json'), JSON.stringify(was))
@@ -242,6 +244,7 @@ test.skipIf(!linux)('new versions that run take their place; OpenCode is stopped
   expect(said('ran')).toHaveLength(ran)
   expect(await updateAgent(config(), t.paths, { whenIdle: true, steadyMs: 200 })).toBe(true)
   works.mockRestore()
+  expect(fs.existsSync(at('over'))).toBe(true)
   const opencode = path.join(own, 'node_modules/@opencode/cli-linux-x64/bin/opencode')
   expect(said('ran').at(-1)).toBe(`second ${opencode}`)
   expect(readEnv(at('desk.env'))['OPENCODE_PATH']).toBe(opencode)

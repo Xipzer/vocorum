@@ -272,13 +272,17 @@ async function swap(config: HubConfig, paths: HubPaths, { log, waitMs, steadyMs,
       if (performance.now() > answers) throw new Error('OpenCode does not work with the new versions.')
       await new Promise((resolve) => setTimeout(resolve, 1000))
     }
-    // One that ends again right away was online for a moment too.
-    const first = opencodeRun()
-    await new Promise((resolve) => setTimeout(resolve, steadyMs))
-    if (!(await online())) throw new Error('It did not stay online with the new versions.')
-    if (!(await works())) throw new Error('OpenCode did not go on working with the new versions.')
-    // After the look, which starts one that is not there: so one that ended before it or in it is seen too.
-    if (first && ownOne() && opencodeRun() !== first) throw new Error('OpenCode ended by itself with the new versions.')
+    // One that ends again right away was online for a moment too. OpenCode alone may end once: its own client ends one that
+    // does not answer for some seconds, as on a slow computer. The next one has to stay.
+    for (let left = 3; ; ) {
+      const first = opencodeRun()
+      await new Promise((resolve) => setTimeout(resolve, steadyMs))
+      if (!(await online())) throw new Error('It did not stay online with the new versions.')
+      if (!(await works())) throw new Error('OpenCode did not go on working with the new versions.')
+      // After the look, which starts one that is not there: so one that ended before it or in it is seen too.
+      if (!first || !ownOne() || opencodeRun() === first) break
+      if (--left === 0) throw new Error('OpenCode keeps ending with the new versions.')
+    }
   } catch (error) {
     log(`${(error as Error).message} Going back to the versions it had.`)
     // Said first: a computer turned off now goes on with the old ones, and does not try these again.

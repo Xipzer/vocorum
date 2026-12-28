@@ -160,7 +160,8 @@ setTimeout(() => {
     },
     'OpenCode starts, changes the databases and ends': (dir) => {
       const bin = path.join(dir, 'node_modules/@opencode/cli-linux-x64-baseline/bin/opencode')
-      wrap(bin, `#!/bin/sh\ncase "$1" in serve) exec node "${path.join(path.dirname(bin), 'once.cjs').replace(dir, own)}" "$@" ;; *) exec "${bin.replace(dir, own)}.real" "$@" ;; esac\n`)
+      // Any of its other commands starts an OpenCode by itself where there is none, and not through this file: once it is over, only stopping it is left.
+      wrap(bin, `#!/bin/sh\n[ -f "${path.join(home, 'over')}" ] && [ "$1" != service ] && exit 1\ncase "$1" in serve) exec node "${path.join(path.dirname(bin), 'once.cjs').replace(dir, own)}" "$@" ;; *) exec "${bin.replace(dir, own)}.real" "$@" ;; esac\n`)
       fs.writeFileSync(path.join(path.dirname(bin), 'once.cjs'), once(JSON.stringify(`${bin.replace(dir, own)}.real`), 'process.argv.slice(2)'))
     },
   }
