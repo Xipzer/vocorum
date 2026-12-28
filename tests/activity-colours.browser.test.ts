@@ -31,6 +31,8 @@ test.skipIf(!behaviour)('each pair is drawn in every theme and under a pink acce
     ['dark', '', 'pink-blurple', PINK, BLURPLE], ['dark', 'pink', 'pink-blurple', PINK, BLURPLE], ['vocorum', '', 'pink-blurple', PINK, BLURPLE],
     ['dark', '', 'blurple-pink', BLURPLE, PINK], ['dark', 'pink', 'blurple-pink', BLURPLE, PINK], ['vocorum', '', 'blurple-pink', BLURPLE, PINK],
     ['dark', '', 'pink-cyan', PINK, CYAN], ['dark', 'pink', 'pink-cyan', PINK, CYAN],
+    ['dark', 'pink', 'pink-orange', PINK, AMBER], ['dark', '', 'blurple-orange', BLURPLE, AMBER], ['vocorum', 'pink', 'cyan-orange', CYAN, OURS],
+    ['dark', '', 'blurple-cyan', BLURPLE, CYAN], ['dark', 'pink', 'cyan-blurple', CYAN, BLURPLE],
   ] as const) {
     const p = await f.page('desktop', { theme, ...(accentColour && { accentColour }), ...(activityColours && { activityColours }) })
     try {
@@ -42,33 +44,80 @@ test.skipIf(!behaviour)('each pair is drawn in every theme and under a pink acce
   }
 }, 120_000)
 
-test.skipIf(!behaviour)('a pair is picked in Appearance, and the default again', async () => {
-  const p = await f.page('desktop', { theme: 'dark' })
-  try {
-    await f.go(p, `#/c/${f.demo.kimaki.id}`)
+const appearance = async (p: Page, phone = false) => {
+  await f.go(p, phone ? '#/channels' : `#/c/${f.demo.kimaki.id}`)
+  if (phone) {
+    await p.locator('.user-panel .avatar').first().tap()
+    await p.locator('.profile-dock button').first().tap()
+    await p.locator('.settings-phone-row', { hasText: 'Appearance' }).tap()
+  } else {
     await p.getByRole('button', { name: 'Settings', exact: true }).click()
     await p.getByRole('button', { name: 'User settings' }).or(p.locator('.profile-dock button')).click()
     await p.getByRole('dialog', { name: 'Settings' }).getByRole('button', { name: /Appearance/ }).first().click()
-    const pairs = p.getByRole('radiogroup', { name: 'Activity colours' })
-    const on = () => pairs.locator('[aria-checked=true]').innerText()
-    const shown = () => pairs.locator('.activity-pair i').evaluateAll((all) => all.map((i) => getComputedStyle(i).backgroundColor))
+  }
+  const pairs = p.getByRole('radiogroup', { name: 'Activity colours' })
+  await pairs.scrollIntoViewIfNeeded()
+  const pick = (name: string) => pairs.locator('.settings-theme', { has: p.getByRole('radio', { name, exact: true }) }).click()
+  const on = () => pairs.locator('.settings-theme.on').evaluateAll((all) => all.map((el) => `${el.querySelector('input:checked')?.getAttribute('aria-label')}${el.querySelector('.settings-theme-check') ? '' : ' without its tick'}`))
+  return { pairs, pick, on }
+}
+
+test.skipIf(!behaviour)('a pair is picked in Appearance from squares that draw it, and the usual one again', async () => {
+  const p = await f.page('desktop', { theme: 'dark' })
+  try {
+    const { pairs, pick, on } = await appearance(p)
+    const shown = () => pairs.locator('.activity-pair').evaluateAll((all) => all.map((el) => ['.activity-pair-work', '.activity-pair-waits'].map((s) => getComputedStyle(el.querySelector(s)!).fill)))
     const before = await shown()
-    expect(await on()).toBe('Default')
-    await pairs.getByRole('radio', { name: 'Blurple and pink' }).click()
-    expect(await on()).toBe('Blurple and pink')
+    expect(await pairs.getByRole('radio').evaluateAll((all) => all.map((el) => el.getAttribute('aria-label')))).toEqual([
+      'Pink and orange', 'Blurple and orange', 'Cyan and orange', 'Pink and blurple', 'Pink and cyan', 'Blurple and pink', 'Blurple and cyan', 'Cyan and blurple',
+    ])
+    expect(new Set(before.map(String)).size, 'every square has colours of its own').toBe(8)
+    expect(await on()).toEqual(['Pink and orange'])
+    await pick('Blurple and pink')
+    expect(await on()).toEqual(['Blurple and pink'])
+    await p.getByText('Blurple is an agent at work, pink waits for you.').waitFor()
     near((await drawn(p))[0], BLURPLE)
     near((await drawn(p))[1], PINK)
     expect(await p.evaluate(() => localStorage.getItem('activityColours'))).toBe('blurple-pink')
     // Every choice still shows its own colours.
     expect(await shown()).toEqual(before)
     const shot = process.env['ACTIVITY_SHOT']
-    if (shot) { await pairs.scrollIntoViewIfNeeded(); await p.waitForTimeout(400); await p.screenshot({ path: shot }) }
-    await pairs.getByRole('radio', { name: 'Default' }).click()
+    if (shot) { await p.waitForTimeout(400); await p.screenshot({ path: shot }) }
+    await pick('Pink and orange')
     near((await drawn(p))[0], PINK)
     near((await drawn(p))[1], AMBER)
     expect(await p.evaluate(() => localStorage.getItem('activityColours'))).toBeNull()
   } finally { await p.context().close() }
 }, 90_000)
+
+// Under a pink accent the usual pair is cyan and orange, so pink and orange is a pick of its own there.
+test.skipIf(!behaviour)('under a pink accent the square in use is the pair that is drawn', async () => {
+  const p = await f.page('desktop', { theme: 'dark', accentColour: 'pink' })
+  try {
+    const { pick, on } = await appearance(p)
+    expect(await on()).toEqual(['Cyan and orange'])
+    near((await drawn(p))[0], CYAN)
+    await pick('Pink and orange')
+    expect(await on()).toEqual(['Pink and orange'])
+    near((await drawn(p))[0], PINK)
+    expect(await p.evaluate(() => localStorage.getItem('activityColours'))).toBe('pink-orange')
+  } finally { await p.context().close() }
+}, 90_000)
+
+test.skipIf(!behaviour)('on a phone the pairs, and the accent colours, stand in one row', async () => {
+  for (const width of [375, 390, 440]) {
+    const p = await f.page({ width, height: 844 }, { theme: 'onyx' }, { touch: true, ios: true })
+    try {
+      const { pairs } = await appearance(p, true)
+      for (const [name, all] of [['pairs', pairs.locator('.settings-theme-tile')], ['accents', p.locator('.accent-swatch')]] as const) {
+        const boxes = await all.evaluateAll((els) => els.map((el) => { const r = el.getBoundingClientRect(); return [r.top, r.width, r.height, r.right].map((n) => Math.round(n * 10) / 10) as [number, number, number, number] }))
+        expect(new Set(boxes.map(([top]) => top)).size, `${name} at ${width}: ${JSON.stringify(boxes)}`).toBe(1)
+        expect(boxes.every(([, w, h]) => Math.abs(w - h) < 0.6 && w > 34), `${name} at ${width}: ${JSON.stringify(boxes)}`).toBe(true)
+        expect(boxes.at(-1)![3], `${name} at ${width}`).toBeLessThanOrEqual(width - 16 + 0.5)
+      }
+    } finally { await p.context().close() }
+  }
+}, 120_000)
 
 // The list said it in the accent while the chat said it in amber: two colours for one thing.
 test.skipIf(!behaviour)('what waits for him is one colour: the message that asks, its light, its row in the list, a card, the words and the page of what needs him', async () => {

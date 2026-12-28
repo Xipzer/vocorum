@@ -25,7 +25,7 @@ import { applyGradient, applyTheme, gradients, sameAsDevice, savedGradient, save
 import { iconUrl, THEME_ICON, useAppIcon, useHomeIcon } from './app-icon.ts'
 import { setShowTouches, showingTouches } from './telemetry.ts'
 import { removeWallpaper, savedWallpaperDim, setWallpaper, setWallpaperDim, useWallpaper, WALLPAPER_DIMS } from './chat-wallpaper.ts'
-import { ACTIVITY_PAIRS, saveActivityPair, savedActivityPair, type ActivityPair } from './activity-colours.ts'
+import { ACTIVITY_PAIRS, pairWords, saveActivityPair, savedActivityPair, usualPair, type ActivityPair } from './activity-colours.ts'
 import { ACCENT_PRESETS, ACCENT_SWATCHES, accentHex, chosenAccent, saveAccent, savedAccent } from './accent.ts'
 import { resetColumns, useColumns } from './columns.ts'
 import { Avatar, GuildPicture } from './Avatar.tsx'
@@ -1247,20 +1247,33 @@ function NotificationsPage({ state }: { state: HubState }) {
 // Discord's swatch rows (Default Themes, Color Themes): plain squares, each named in its tooltip and
 // to a screen reader, the one in use ringed and ticked. A finger has no tooltip and four of the
 // themes are dark squares, so the row's heading names the one in use, and ours carries the V.
-type Swatch = { id: string; label: string; fill: string; ours?: boolean }
-function Swatches({ title, label, name, items, value, onChange }: { title: string; label: string; name: string; items: Swatch[]; value: string; onChange: (id: string) => void }) {
+type Swatch = { id: string; label: string; fill: string; ours?: boolean; pair?: ActivityPair }
+function PairDrawing({ pair }: { pair: ActivityPair }) {
+  return (
+    <span className="activity-pair" data-pair={pair}>
+      <svg viewBox="0 0 48 48">
+        <circle className="activity-pair-work" cy="14" r="7" />
+        <circle className="activity-pair-ring" cy="14" r="9" />
+        <circle className="activity-pair-waits" cy="34" r="7" />
+        <path className="activity-pair-name" d="M20 12h16a2 2 0 0 1 0 4H20a2 2 0 0 1 0-4zM20 32h16a2 2 0 0 1 0 4H20a2 2 0 0 1 0-4z" />
+      </svg>
+    </span>
+  )
+}
+function Swatches({ title, label, name, items, value, oneRow, onChange }: { title?: string; label: string; name: string; items: Swatch[]; value: string; oneRow?: boolean; onChange: (id: string) => void }) {
   return (
     <>
-      <h4 className="settings-subhead">
+      {title && <h4 className="settings-subhead">
         {title}
         <span className="settings-subhead-value">{items.find((s) => s.id === value)?.label}</span>
-      </h4>
-      <div className="settings-themes swatches" role="radiogroup" aria-label={label}>
+      </h4>}
+      <div className={`settings-themes swatches${oneRow ? ' one-row' : ''}`} role="radiogroup" aria-label={label}>
         {items.map((s) => (
           <label key={s.id} className={`settings-theme${value === s.id ? ' on' : ''}`} title={s.label}>
             <input type="radio" name={name} value={s.id} checked={value === s.id} aria-label={s.label} onChange={() => onChange(s.id)} />
             <span className="settings-theme-tile swatch" aria-hidden="true" style={{ background: s.fill }}>
               {s.ours && <VocorumGlyph size={32} />}
+              {s.pair && <PairDrawing pair={s.pair} />}
               {value === s.id && (
                 <svg className="settings-theme-check" viewBox="0 0 24 24">
                   <path d="M6 12.5l4 4L18 8" />
@@ -1403,6 +1416,12 @@ function AppearancePage() {
   // With nothing chosen the ring is on the theme's own colour.
   const ringed = chosenAccent(accent, shown)
   const customHex = isCustom ? accent : accentHex(ringed)
+  const usual = usualPair(ringed), pair = activity ?? usual
+  const pickPair = (id: string) => {
+    const next = id === usual ? null : id as ActivityPair
+    setActivity(next)
+    saveActivityPair(next)
+  }
   const typeHex = (text: string) => {
     setHexText(text)
     const clean = text.replace(/[^0-9a-f]/gi, '').toLowerCase()
@@ -1461,15 +1480,9 @@ function AppearancePage() {
           </div>
         )}
       </Group>
-      <Group title="Activity colours" note="An agent at work, and one that waits for you.">
-        <div className="activity-sets" role="radiogroup" aria-label="Activity colours">
-          {([null, ...Object.keys(ACTIVITY_PAIRS)] as Array<ActivityPair | null>).map((pair) => (
-            <button key={pair ?? ''} type="button" role="radio" aria-checked={activity === pair} className={`button activity-set${activity === pair ? ' on' : ''}`} onClick={() => (setActivity(pair), saveActivityPair(pair))}>
-              <span className="activity-pair" data-pair={pair ?? 'usual'} aria-hidden="true"><i /><i /></span>
-              {pair ? ACTIVITY_PAIRS[pair] : 'Default'}
-            </button>
-          ))}
-        </div>
+      <Group title="Activity colours" note={`${pairWords(pair).work} is an agent at work, ${pairWords(pair).waits} waits for you.`}>
+        <Swatches oneRow label="Activity colours" name="activity" value={pair} onChange={pickPair}
+          items={ACTIVITY_PAIRS.map((id) => ({ id, label: `${pairWords(id).work} and ${pairWords(id).waits}`, fill: 'var(--bg-1)', pair: id }))} />
       </Group>
       <Group title="Chat background">
         <Item label="Dot pattern">

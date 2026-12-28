@@ -2681,22 +2681,34 @@ button.settings-channel.category {
 }
 .behind .wallpaper-preview { max-width: none; margin: 0 0 16px; }
 
+/* Activity colours: two rows of the channel list, cut from its edge. An agent at work, with the ring it
+   has there, and one that waits. */
+.activity-pair {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: inherit;
+}
+.activity-pair svg { display: block; width: 100%; height: 100%; }
+.activity-pair-work { fill: var(--busy); }
+.activity-pair-ring { fill: none; stroke: var(--busy); stroke-width: 4; opacity: 0.31; }
+.activity-pair-waits { fill: var(--waiting); }
+.activity-pair-name { fill: var(--text-faint); opacity: 0.55; }
+/* A phone keeps them in one row, as large as it takes. */
+@media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
+  .settings-themes.swatches.one-row {
+    grid-template-columns: none;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, var(--swatch-size));
+  }
+  .one-row .settings-theme-tile.swatch {
+    width: 100%;
+    height: auto;
+    aspect-ratio: 1;
+  }
+}
 /* Accent colour: one row of round swatches, a ring on the chosen one, Custom last with a pencil
    (the shape of Discord's colour choice). The hex field shows only while Custom is open. */
-.activity-sets {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  padding: var(--set-note-gap) 0;
-}
-.activity-set {
-  gap: 8px;
-  color: var(--text);
-}
-.activity-set.on { box-shadow: inset 0 0 0 2px var(--accent-mark); }
-.activity-pair { display: flex; gap: 4px; }
-.activity-pair i { width: 10px; height: 10px; border-radius: 50%; background: var(--busy); }
-.activity-pair i + i { background: var(--waiting); }
 .accent-swatches {
   display: flex;
   flex-wrap: wrap;
@@ -2727,6 +2739,17 @@ button.settings-channel.category {
 }
 .accent-swatch.custom.on {
   color: var(--accent-ink);
+}
+/* One row on every phone: where seven circles do not fit at their size, each gives the same little. */
+@media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
+  .accent-swatches { flex-wrap: nowrap; }
+  .accent-swatch {
+    flex: 0 1 var(--control);
+    width: auto;
+    min-width: 0;
+    height: auto;
+    aspect-ratio: 1;
+  }
 }
 .accent-custom {
   display: flex;

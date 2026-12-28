@@ -107,6 +107,6 @@ test.skipIf(!behaviour)('an iPad: no gap between small controls in a row or a co
     expect(await dead(p.locator('.settings-subnav-item'), 'y'), 'the parts of a page of Settings').toEqual({ some: true, out: [] })
     await p.locator('.accent-swatch').first().evaluate((el) => el.scrollIntoView({ block: 'center' }))
     expect(await dead(p.locator('.accent-swatch'), 'x'), 'the accent colours').toEqual({ some: true, out: [] })
-    for (const row of ['.accent-swatch', '.activity-set']) expect(await reach(p.locator(row).first()), row).toEqual([true, true, true])
+    for (const row of ['.accent-swatch', '.one-row .settings-theme']) expect(await reach(p.locator(row).first()), row).toEqual([true, true, true])
   } finally { await p.context().close() }
 }, 90_000)
