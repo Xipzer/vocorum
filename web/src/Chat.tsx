@@ -3824,9 +3824,7 @@ export function Chat({
   // Measured with the rest of it, before the slide that brings it in is set off: after that all of it is styled once more first.
   useLayoutEffect(() => {
     const el = scroller.current
-    if (!el) return
-    spot.note(el)
-    underLine(el)
+    if (el) spot.note(el)
   }, [])
   // Late images, expanding steps and the keyboard change heights: keep a reader at the bottom.
   useEffect(() => {
@@ -3943,11 +3941,15 @@ export function Chat({
   // Otherwise on the next frame, not in the render's own commit: read on every render of the
   // chat, the list's height had the page laid out before a panel or sheet that a tap opened could
   // draw its first frame (on an iPhone, 12 to 26 ms of script in a side panel's first gap).
-  const underFrame = useRef(0)
+  const underFrame = useRef(0), underOf = useRef<HTMLElement | null>(undefined)
   useLayoutEffect(() => {
     const el = scroller.current
     if (!el) return
-    if (!lineOver(el)?.style.getPropertyValue('--under')) return underLine(el)
+    const line = lineOver(el)
+    if (underOf.current !== line) {
+      underOf.current = line
+      return underLine(el)
+    }
     if (underFrame.current) return
     underFrame.current = requestAnimationFrame(() => {
       underFrame.current = 0

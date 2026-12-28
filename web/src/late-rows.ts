@@ -89,7 +89,8 @@ export function useLateRows(scroller: RefObject<HTMLElement | null>, follow: Fol
       if (more.current === undefined && rows.length) {
         const by = mine < 0 ? -1 : 1
         let fill = 0, px = 0
-        for (let i = mine < 0 ? rows.length - 1 : mine; rows[i] !== undefined && px < innerHeight; i += by, fill++) px += least(rows[i]!)
+        // (The row his place is at counts for nothing: he may stand at its foot, and a tall one would fill the window by itself.)
+        for (let i = mine < 0 ? rows.length - 1 : mine; rows[i] !== undefined && px < innerHeight; i += by, fill++) px += i === mine ? 0 : least(rows[i]!)
         more.current = fill - FEW
         let up = 0
         if (mine >= 0) for (let i = mine - 1; i >= 0 && px < innerHeight; i--, up++) px += least(rows[i]!)
