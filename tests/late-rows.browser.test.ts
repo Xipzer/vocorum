@@ -196,6 +196,61 @@ test.skipIf(!behaviour)('phone: with something new it opens at the message he re
   } finally { await p.context().close() }
 }, 120_000)
 
+test.skipIf(!behaviour)('phone: a thread with much new in it comes in with the rows round the first new one, and is whole once it is in', async () => {
+  const th = await f.demo.kimaki.threads.create({ name: 'Much new' }), NEW = 60
+  for (let i = 0; i < 20; i++) await th.send(text(i))
+  const p = await phone()
+  try {
+    await f.go(p, `#/c/${th.id}`)
+    await p.locator('.chat-history .message', { hasText: 'Message 19.' }).waitFor()
+    await p.waitForTimeout(1500)
+    await listOver(p, other.id)
+    for (let i = 0; i < NEW; i++) await th.send(`New ${text(i)}`)
+    await p.waitForTimeout(1500)
+    const seen = await film(p, th.id, 160), moving = seen.filter((s) => s.moving)
+    expect(moving.length).toBeGreaterThan(0)
+    expect(Math.max(...moving.map((s) => s.rows)), 'rows drawn while it slides').toBeLessThanOrEqual(40)
+    expect(Math.min(...seen.map((s) => s.fromEnd)), 'the end is as far off as ever').toBeGreaterThan(2000)
+    still(seen)
+    const pane = p.locator('.app > .chat .chat-history')
+    await expect.poll(() => pane.locator('.message').count()).toBe(20 + NEW)
+    expect(await pane.locator('[aria-hidden="true"][style*="height"]:not(.message *)').count(), 'boxes left').toBe(0)
+  } finally { await p.context().close() }
+}, 120_000)
+
+test.skipIf(!behaviour)('phone: sent far down before the rest of the new ones is there, he sees messages and no empty room', async () => {
+  const th = await f.demo.kimaki.threads.create({ name: 'Sent down' }), NEW = 60
+  for (let i = 0; i < 20; i++) await th.send(text(i))
+  const p = await phone()
+  try {
+    await f.go(p, `#/c/${th.id}`)
+    await p.locator('.chat-history .message', { hasText: 'Message 19.' }).waitFor()
+    await p.waitForTimeout(1500)
+    await listOver(p, other.id)
+    for (let i = 0; i < NEW; i++) await th.send(`New ${text(i)}`)
+    await p.waitForTimeout(1500)
+    const bare = await p.locator(`.sidebar.open [data-nav="${th.id}"]`).evaluate(async (row) => {
+      ;(row as HTMLElement).click()
+      const frame = () => new Promise((r) => requestAnimationFrame(r)), list = () => document.querySelector<HTMLElement>('.app > .chat .chat-history')
+      while (!list()?.querySelector('.new-divider')) await frame()
+      const out: number[] = []
+      // As a hard flick: more than a screen and a half with each frame.
+      for (let i = 0; i < 40; i++) {
+        const el = list()!
+        el.scrollTop += 1200
+        // Read after the scroll event of that frame.
+        await frame()
+        await new Promise<void>((r) => { const c = new MessageChannel(); c.port1.onmessage = () => r(); c.port2.postMessage(0) })
+        const box = el.getBoundingClientRect(), low = Math.max(...[...el.querySelectorAll('.message')].map((m) => m.getBoundingClientRect().bottom))
+        if (low < box.bottom - 80) out.push(Math.round(box.bottom - low))
+      }
+      return out
+    })
+    expect(bare, 'frames with room and no message at the foot').toEqual([])
+    await expect.poll(() => p.locator('.app > .chat .chat-history .message').count()).toBe(20 + NEW)
+  } finally { await p.context().close() }
+}, 120_000)
+
 test.skipIf(!behaviour)('phone: left again at once, a chat draws nothing more under the list, and the rest when he is back', async () => {
   const p = await phone()
   try {

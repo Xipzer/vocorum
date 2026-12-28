@@ -4246,8 +4246,9 @@ export function Chat({
   const readAt = lineAt - 1
   const readRow = newAt > 0 && !gapBars.has(readAt) ? rows[readAt] : undefined
   const lastRead = readRow?.kind === 'message' ? readRow.message.id : undefined
-  // On a phone what lies above his place is drawn once the chat has slid in.
-  const from = !late.on ? 0 : late.from(rows, rowId, place.current ? place.current.map((p) => rowOf(p.id)).find((at) => at >= 0) ?? 0 : entering.current && newAt >= 0 ? readAt : rows.length)
+  // On a phone what lies round his place is drawn first, the rest once the chat has slid in.
+  const his = !late.on ? 0 : place.current ? place.current.map((p) => rowOf(p.id)).find((at) => at >= 0) ?? 0 : entering.current && newAt >= 0 ? readAt : rows.length
+  const part = late.on ? late.part(rows, rowId, his) : undefined
   late.useRest(!placeholder && rows.length > 0)
   // Nor is every row an agent wrote below him while he reads further up. A gap keeps the rows round it.
   const rowIds = useMemo(() => rows.map((item) => item.kind === 'message' ? item.message.id : undefined), [rows])
@@ -4503,6 +4504,7 @@ export function Chat({
           readVisibleEnd()
           if (end && list.length > 2 * KEEP_AT_BOTTOM) trimming.current ||= window.setTimeout(() => letGo.current(), 300)
           unseen.scrolled(el)
+          late.scrolled(el)
           measure(el)
           history.scrolled(el)
         })}
@@ -4515,7 +4517,7 @@ export function Chat({
           {!veiled && <>
           {/* While earlier pages load by themselves as he scrolls up, the button is not shown (still
               there for a keyboard, and its room kept); only a page that failed shows it (MES0004). */}
-          {from === 0 && <>
+          {!part?.from && <>
           {entry?.hasMore && entry.list.length > 0 && <div className={earlier ? undefined : 'fetching-room at-edge'}>
             {!earlier && history.state !== 'error' && <Fetching key={entry.list[0]!.id} />}
             {earlier ? <HistoryRoom page={entry.list[0]!.id} />
@@ -4551,7 +4553,8 @@ export function Chat({
           </>}
           {/* One flat list: a row keeps its key, and so all it holds (an open menu, a sound), as the New line or a gap beside it comes and goes. */}
           {rows.flatMap((item, at) => {
-            if (at < from || (unseen.on && at > unseen.start && at < unseen.end)) return []
+            if (at === part?.to) return <div key="late" ref={late.box} aria-hidden="true" style={{ height: part.height }} />
+            if ((part && (at < part.from || at > part.to)) || (unseen.on && at > unseen.start && at < unseen.end)) return []
             if (unseen.on && at === unseen.start) return <div key="held" ref={unseen.box} aria-hidden="true" style={{ height: unseen.height }} />
             const render = () => {
               const head = item.kind === 'retries' && item.head ? <MessageHead message={item.messages[0]!} botName={botName} onSheet={setSheet} channelId={channel.id} color={facts.nameColor(item.messages[0]!.author.id, writerMachine(item.messages[0]!.author, botName))} /> : undefined
