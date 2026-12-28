@@ -469,7 +469,10 @@ fn may(own: bool, front: bool) -> Result<(), &'static str> {
 
 fn from_page(home: &Home, url: &str) -> Result<Asked, &'static str> {
   may(home.is_own(), home.is_front())?;
-  asked(MAKERS.iter().chain(MADE_UP), url).ok_or("NOT_A_SIGN_IN")
+  let found = asked(MAKERS.iter().chain(MADE_UP), url).ok_or("NOT_A_SIGN_IN")?;
+  #[cfg(all(target_os = "ios", target_abi = "sim"))]
+  let found = Asked { url: crate::e2e::maker(found.url), ..found };
+  Ok(found)
 }
 
 #[tauri::command]
@@ -492,6 +495,10 @@ pub fn sign_in_stop(home: Home) {
 
 #[cfg(not(target_os = "ios"))]
 async fn open(app: tauri::AppHandle, _id: u64, url: Url) -> Result<(), &'static str> {
+  #[cfg(all(any(target_os = "macos", windows), debug_assertions))]
+  if crate::e2e::opened(url.as_str()) {
+    return Ok(());
+  }
   let opened = tokio::task::spawn_blocking(move || crate::outside::open_now(&app, url.as_str()).is_ok()).await;
   if opened.unwrap_or(false) { Ok(()) } else { Err("NO_BROWSER") }
 }

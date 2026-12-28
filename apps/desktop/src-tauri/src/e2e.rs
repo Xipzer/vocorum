@@ -104,6 +104,29 @@ pub fn face() -> Option<bool> {
   folder().map(|_| *FACE.lock().unwrap())
 }
 
+/// A link for his browser, from an app that is under test: `opened` in the folder has it, a line for each, and his browser
+/// hears nothing. On Linux the test puts a program in the opener's place.
+#[cfg(any(target_os = "macos", windows))]
+pub fn opened(url: &str) -> bool {
+  use std::io::Write;
+  let Some(dir) = folder() else { return false };
+  let file = std::fs::OpenOptions::new().create(true).append(true).open(dir.join("opened"));
+  if file.and_then(|mut file| writeln!(file, "{url}")).is_err() {
+    eprintln!("[vocorum] the test does not hear what would have been opened");
+  }
+  true
+}
+
+/// Safari's page in a Simulator finds the made-up AI maker at `VOCORUM_E2E_MAKER`, a port on this device's loopback.
+#[cfg(all(target_os = "ios", target_abi = "sim"))]
+pub fn maker(mut url: tauri::Url) -> tauri::Url {
+  let port = std::env::var("VOCORUM_E2E_MAKER").ok().and_then(|port| port.parse().ok());
+  if let Some(port) = port.filter(|_| url.host_str().is_some_and(|host| host.ends_with(".example"))) {
+    let _ = (url.set_host(Some("127.0.0.1")), url.set_port(Some(port)));
+  }
+  url
+}
+
 /// Written whole, or the test reads half of it.
 pub fn answer(n: &str, body: &[u8]) {
   let Some(dir) = folder().filter(|_| n.bytes().all(|b| b.is_ascii_digit())) else { return };

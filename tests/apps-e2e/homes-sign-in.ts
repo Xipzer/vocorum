@@ -1,13 +1,16 @@
-// An AI maker's sign-in for one of his computers, opened by the app (homes.ts --sign-in, Linux; sign_in.rs). The maker is made
-// up, and so is the browser: a program in the place of the desktop's opener writes down what it is given, and the test
-// goes where the maker would send it.
+// An AI maker's sign-in for one of his computers, opened by the app (homes.ts --sign-in; sign_in.rs). The maker is made up,
+// and his browser is never opened: what the app would open is written down, and curl on the same computer goes where the
+// maker would send the browser. On an iPhone the app shows Safari's page itself: there a maker stands on the Mac's loopback,
+// and its first answers come by that page.
 import assert from 'node:assert/strict'
+import { execFile } from 'node:child_process'
 import fs from 'node:fs'
-import net from 'node:net'
+import https from 'node:https'
+import type { AddressInfo } from 'node:net'
 import path from 'node:path'
 import type { Kit, Page } from './homes.ts'
 
-/** A folder for the front of PATH, with the program the app hands its links to. */
+/** A folder for the front of PATH, with the program the app hands its links to on Linux. */
 export function browserIn(dir: string) {
   const bin = path.join(dir, 'bin')
   fs.mkdirSync(bin)
@@ -15,83 +18,145 @@ export function browserIn(dir: string) {
   return { bin, opened: () => (fs.existsSync(`${dir}/opened`) ? fs.readFileSync(`${dir}/opened`, 'utf8').trim().split('\n') : []) }
 }
 
-const freePort = () => new Promise<number>((resolve) => { const s = net.createServer().listen(0, '127.0.0.1', () => { const { port } = s.address() as net.AddressInfo; s.close(() => resolve(port)) }) })
 const STATE = 'a-made-up-state'
-const page = (port: number, state = STATE) => `https://maker.example/authorize?${new URLSearchParams({ response_type: 'code', redirect_uri: `http://127.0.0.1:${port}/auth/callback`, state })}`
+/** What may stand in no file and no log. */
+export const SECRET = `${STATE}|CODE-ONE|CODE-TWO|maker\\.example`
 
-export async function signIn({ A, B, on, until, state, list, seen, sleep, check, open, stop, signedIn, opened, logOut, written }: Kit & { opened: () => string[]; logOut: (page: Page) => Promise<unknown>; written: () => string }) {
+type Maker = { port: number; visits: string[]; again: boolean[]; close(): void }
+/** The maker, with the hub's certificate. With `says` in the address it answers at once, else its page is never done. */
+export async function makerAt(files: { key: string; cert: string }): Promise<Maker> {
+  const visits: string[] = [], again: boolean[] = []
+  const server = https.createServer({ key: fs.readFileSync(files.key), cert: fs.readFileSync(files.cert) }, (request, response) => {
+    const url = new URL(request.url!, 'https://maker.example')
+    if (url.pathname !== '/authorize') return void response.writeHead(404).end()
+    visits.push(url.href)
+    again.push(Boolean(request.headers.cookie?.includes('kept=1')))
+    const says = url.searchParams.get('says')
+    if (!says) return
+    const back = `${url.searchParams.get('redirect_uri')}?${says}&state=${url.searchParams.get('state')}`
+    response.writeHead(302, { location: back, 'set-cookie': 'kept=1; Path=/; Secure; HttpOnly; SameSite=Lax' }).end()
+  })
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  return { port: (server.address() as AddressInfo).port, visits, again, close() { server.closeAllConnections(); server.close() } }
+}
+
+// Not asked for here: the app may be on another computer, and one that listened a moment ago is not free at once everywhere.
+const used = new Set<number>()
+const newPort = () => { for (;;) { const port = 20_000 + Math.floor(Math.random() * 12_000); if (!used.has(port)) { used.add(port); return port } } }
+const page = (port: number, { state = STATE, says }: { state?: string; says?: string } = {}) => `https://maker.example/authorize?${new URLSearchParams({ response_type: 'code', redirect_uri: `http://127.0.0.1:${port}/auth/callback`, state, ...(says ? { says } : {}) })}`
+
+type More = { maker: Maker | null; opened: () => string[]; curl: string[]; trust: () => unknown; picture: (name: string) => unknown; logOut: (page: Page) => Promise<unknown>; written: () => string }
+export async function signIn({ A, B, on, until, state, list, seen, sleep, check, open, stop, signedIn, maker, opened, curl, trust, picture, logOut, written }: Kit & More) {
   type Said = { v?: Record<string, unknown>; e?: string }
   const invoke = (at: Page, cmd: string, args: object = {}) => on<Said>(at, `window.__TAURI_INTERNALS__.invoke(${JSON.stringify(cmd)}, ${JSON.stringify(args)}).then((v) => ({ v }), (e) => ({ e: String(e) }))`)
   // Its answer comes when the maker's does, so the page keeps it until it is asked for.
   const begin = (at: Page, cmd: string, args: object) => on(at, `(window.__s = null, window.__TAURI_INTERNALS__.invoke(${JSON.stringify(cmd)}, ${JSON.stringify(args)}).then((v) => { window.__s = { v } }, (e) => { window.__s = { e: String(e) } }), 1)`)
-  const said = (at: Page) => until('its answer', () => on<Said>(at, 'window.__s'), 10)
+  const said = (at: Page) => until('its answer', () => on<Said>(at, 'window.__s'), 20)
   const has = (at: Page) => on<boolean>(at, `fetch('/app/info').then((r) => r.json()).then((i) => i.features.includes('sign-in-page'))`)
-  const get = (port: number, query: string) => fetch(`http://127.0.0.1:${port}/auth/callback?${query}`, { redirect: 'manual' })
-  const heard = (port: number) => new Promise<boolean>((resolve) => { const s = net.connect(port, '127.0.0.1', () => { s.destroy(); resolve(true) }).once('error', () => resolve(false)) })
+  /** The browser, on the computer the app is on. Status 0: nobody listens. */
+  const get = (port: number, target: string) => new Promise<{ status: number; location: string | null; body: string }>((resolve) => {
+    const [program, ...first] = curl, url = `http://127.0.0.1:${port}${target}`
+    execFile(program!, [...first, '-q', '--noproxy', program === 'ssh' ? "'*'" : '*', '-s', '-i', '--max-time', '20', program === 'ssh' ? `'${url}'` : url], { encoding: 'utf8' }, (_, out) => {
+      const [head = '', body = ''] = out.split('\r\n\r\n')
+      resolve({ status: Number(head.split(' ')[1] ?? 0), location: /^location: (.*?)\r?$/im.exec(head)?.[1] ?? null, body })
+    })
+  })
+  const answer = (port: number, query: string) => get(port, `/auth/callback?${query}`)
+  const heard = async (port: number) => (await get(port, '/')).status === 404
   const opens = async (at: Page, port: number) => {
     const before = opened().length
     await begin(at, 'sign_in_page', { url: page(port), computer: 'garden-pc' })
-    await until('the browser', () => opened().length === before + 1, 10)
+    await until('the browser', () => opened().length === before + 1, 20)
     assert.equal(opened().at(-1), page(port))
   }
   const refusedAt = async (at: Page, why: string) => {
-    const [port, before] = [await freePort(), opened().length]
+    const [port, before] = [newPort(), opened().length]
     assert.deepEqual(await invoke(at, 'sign_in_page', { url: page(port), computer: 'garden-pc' }), { e: why })
     assert.deepEqual(await invoke(at, 'sign_in_next', { url: page(port), computer: 'garden-pc' }), { e: why })
     await sleep(500)
     assert.deepEqual([opened().length, await heard(port)], [before, false], 'nothing opens and nobody listens')
   }
 
+  if (maker) {
+    trust()
+    await check("Safari's page brings both answers in one tab, and closes", async () => {
+      const [one, two] = [newPort(), newPort()]
+      const first = page(one, { says: 'code=CODE-ONE' }), second = page(two, { says: 'code=CODE-TWO' })
+      await begin('own', 'sign_in_page', { url: first, computer: 'garden-pc' })
+      assert.deepEqual(await said('own'), { v: { address: `http://127.0.0.1:${one}/auth/callback?code=CODE-ONE&state=${STATE}` } })
+      // The page beneath has to be awake for this: the tab waits five seconds.
+      await begin('own', 'sign_in_next', { url: second, computer: 'shed-pc' })
+      picture('1-between')
+      assert.deepEqual(await said('own'), { v: { address: `http://127.0.0.1:${two}/auth/callback?code=CODE-TWO&state=${STATE}` } })
+      assert.deepEqual([maker.visits, maker.again], [[first, second], [false, true]], 'the maker knows him the second time')
+      picture('2-approved')
+      await sleep(9000)
+      picture('3-closed')
+    })
+    await check('he says no there, and he stops it while the page stands', async () => {
+      const [one, two] = [newPort(), newPort()]
+      await begin('own', 'sign_in_page', { url: page(one, { says: 'error=access_denied' }), computer: 'garden-pc' })
+      assert.deepEqual(await said('own'), { v: { refused: true, address: `http://127.0.0.1:${one}/auth/callback?error=access_denied&state=${STATE}` } })
+      await sleep(3000)
+      await opens('own', two)
+      picture('4-stands')
+      await invoke('own', 'sign_in_stop')
+      assert.deepEqual(await said('own'), { v: { ended: 'stopped' } })
+      await sleep(2000)
+      picture('5-stopped')
+    })
+  }
+
   await check('two computers in one tab: each answer comes to the page whole', async () => {
     assert.equal(await has('own'), true)
-    const [one, two] = [await freePort(), await freePort()]
+    const [one, two] = [newPort(), newPort()]
     await opens('own', one)
-    assert.equal((await get(one, 'code=x&state=another')).status, 404)
-    assert.equal((await fetch(`http://127.0.0.1:${one}/favicon.ico`)).status, 404)
-    const tab = get(one, `code=CODE-ONE&state=${STATE}&client_id=z`)
+    assert.equal((await answer(one, 'code=x&state=another')).status, 404)
+    assert.equal((await get(one, '/favicon.ico')).status, 404)
+    const tab = answer(one, `code=CODE-ONE&state=${STATE}&client_id=z`)
     assert.deepEqual(await said('own'), { v: { address: `http://127.0.0.1:${one}/auth/callback?code=CODE-ONE&state=${STATE}&client_id=z` } })
     const before = opened().length
     await begin('own', 'sign_in_next', { url: page(two), computer: 'shed <b>pc</b>' })
-    const on = await tab
-    assert.deepEqual([on.status, on.headers.get('location'), opened().length], [302, page(two), before])
-    const last = get(two, `code=CODE-TWO&state=${STATE}`)
+    const sent = await tab
+    // In a Simulator the made-up maker has another address (e2e.rs).
+    assert.deepEqual([sent.status, sent.location?.split('?')[1], opened().length], [302, page(two).split('?')[1], before])
+    const last = answer(two, `code=CODE-TWO&state=${STATE}`)
     assert.deepEqual(await said('own'), { v: { address: `http://127.0.0.1:${two}/auth/callback?code=CODE-TWO&state=${STATE}` } })
     assert.deepEqual([await heard(one), await heard(two)], [false, false])
-    assert.ok((await (await last).text()).includes('>Approved for shed &lt;b&gt;pc&lt;/b&gt;. Back to Vocorum.</p>'))
+    assert.ok((await last).body.includes('>Approved for shed &lt;b&gt;pc&lt;/b&gt;. Back to Vocorum.</p>'))
   })
 
   await check('he says no there, he stops it, he begins another, and the page loads anew', async () => {
-    const [one, two, three] = [await freePort(), await freePort(), await freePort()]
+    const [one, two, three] = [newPort(), newPort(), newPort()]
     await opens('own', one)
-    assert.ok((await (await get(one, `error=access_denied&state=${STATE}`)).text()).includes('Not approved.'))
+    assert.ok((await answer(one, `error=access_denied&state=${STATE}`)).body.includes('Not approved.'))
     assert.equal((await said('own')).v!['refused'], true)
     await opens('own', one)
     await invoke('own', 'sign_in_stop')
     assert.deepEqual(await said('own'), { v: { ended: 'stopped' } })
     await on('own', `(window.__first = window.__TAURI_INTERNALS__.invoke('sign_in_page', ${JSON.stringify({ url: page(two), computer: 'garden-pc' })}), 1)`)
-    await until('it listens', () => heard(two), 10)
+    await until('it listens', () => heard(two), 20)
     await opens('own', three)
     assert.deepEqual(await on('own', 'window.__first'), { ended: 'replaced' })
     assert.deepEqual([await heard(two), await heard(three)], [false, true])
     await on('own', '(setTimeout(() => location.reload(), 50), 1)')
-    await until('nobody listens for a page that is gone', async () => !(await heard(three)), 15)
+    await until('nobody listens for a page that is gone', async () => !(await heard(three)), 20)
     await signedIn()
   })
 
   await check('only a maker the app knows, only back to this device', async () => {
-    const before = opened().length, port = await freePort()
-    for (const url of [page(port).replace('maker.example', 'example.com'), page(port).replace('https:', 'http:'), page(80), page(port).replace('127.0.0.1', 'example.com'), page(port, '')]) {
+    const before = opened().length, port = newPort()
+    for (const url of [page(port).replace('maker.example', 'example.com'), page(port).replace('https:', 'http:'), page(80), page(port).replace('127.0.0.1', 'example.com'), page(port, { state: '' })]) {
       assert.deepEqual(await invoke('own', 'sign_in_page', { url, computer: 'garden-pc' }), { e: 'NOT_A_SIGN_IN' }, url)
     }
     assert.equal(opened().length, before)
   })
 
   await check('another program has the port: the page is opened, and the app says so', async () => {
-    const other = net.createServer().listen(0, '127.0.0.1')
-    await new Promise((r) => other.once('listening', r))
-    await opens('own', (other.address() as net.AddressInfo).port)
+    // The hub's own, which the app reaches on its loopback on every system.
+    await opens('own', A.ports[0]!)
     assert.deepEqual(await said('own'), { v: { taken: true } })
-    other.close()
+    await invoke('own', 'sign_in_stop')
   })
 
   await check("a friend's hub beside his own: its page has not the word, and opens nothing", async () => {
@@ -104,7 +169,7 @@ export async function signIn({ A, B, on, until, state, list, seen, sleep, check,
     // Nor does it stop his.
     await invoke('further', 'hub_show', { id: 'own' })
     await until('his own in front', async () => (await seen('own')) === 'visible')
-    const port = await freePort()
+    const port = newPort()
     await opens('own', port)
     await invoke('further', 'sign_in_stop')
     assert.equal(await heard(port), true)
@@ -134,6 +199,6 @@ export async function signIn({ A, B, on, until, state, list, seen, sleep, check,
   await check('nothing of an address is written down', async () => {
     const all = written()
     assert.ok(all.length > 0)
-    for (const word of [STATE, 'CODE-ONE', 'CODE-TWO', 'maker.example']) assert.ok(!all.includes(word), word)
+    assert.equal(new RegExp(SECRET).exec(all)?.[0], undefined)
   })
 }

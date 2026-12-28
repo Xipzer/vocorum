@@ -23,7 +23,7 @@ export function appOnMac(app: string | undefined) {
 let forward: ChildProcess | null = null
 
 /// `link` empty: started again as it is there.
-export async function launchIos({ app, link, ports, device = process.env['VOCORUM_E2E_DEVICE'] ?? 'iPhone-17' }: { app: string; link: string; ports: (number | [there: number, here: number])[]; device?: string }) {
+export async function launchIos({ app, link, ports, env = {}, device = process.env['VOCORUM_E2E_DEVICE'] ?? 'iPhone-17' }: { app: string; link: string; ports: (number | [there: number, here: number])[]; env?: Record<string, string>; device?: string }) {
   if (link) {
     cleanIos()
     execFileSync('ssh', [...options, host, `umask 077; mkdir -p ${T}; cat > ${T}/link`], { input: link })
@@ -36,7 +36,7 @@ export async function launchIos({ app, link, ports, device = process.env['VOCORU
       xcrun simctl boot "$udid"; xcrun simctl bootstatus "$udid" -b >/dev/null
       sim_app_install "$udid" ${app} ${BUNDLE}`)
   }
-  const door = bash(`${DATA}; mkdir -p "$data/tmp/door"; rm -f "$data"/tmp/door/*; SIMCTL_CHILD_VOCORUM_E2E_ALERTS=1 SIMCTL_CHILD_VOCORUM_E2E_DOOR="$data/tmp/door" xcrun simctl launch "$udid" ${BUNDLE} ${link ? '--pair "$(cat $T/link)"' : ''} >/dev/null; rm -f $T/link; echo "$data/tmp/door"`)
+  const door = bash(`${DATA}; mkdir -p "$data/tmp/door"; rm -f "$data"/tmp/door/*; SIMCTL_CHILD_VOCORUM_E2E_ALERTS=1 SIMCTL_CHILD_VOCORUM_E2E_DOOR="$data/tmp/door" ${Object.entries(env).map(([k, v]) => `SIMCTL_CHILD_${k}=${v}`).join(' ')} xcrun simctl launch "$udid" ${BUNDLE} ${link ? '--pair "$(cat $T/link)"' : ''} >/dev/null; rm -f $T/link; echo "$data/tmp/door"`)
   // One connection for all that is asked: a line in, a line out.
   const line = spawn('ssh', [...options, host, `/bin/bash -c 'cd ${door} && while read -r n ask; do rm -f answer-*; echo "$ask" | base64 -D > new && mv new ask-$n.js; i=0; while [ ! -f answer-$n.json ] && [ $i -lt 160 ]; do sleep 0.05; i=$((i+1)); done; echo "$n $(base64 < answer-$n.json 2>/dev/null | tr -d "\\n")"; done'`], { stdio: ['pipe', 'pipe', 'ignore'] })
   const waiting = new Map<number, (answer: string | null) => void>()

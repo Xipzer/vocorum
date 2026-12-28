@@ -3,7 +3,7 @@
 // whatever happens with the other; nothing of one shows, is stored or alerts at the other; a page he left draws nothing.
 // The app is a debug build with `--features two-hubs`: the pages are asked through e2e.rs, which only such a build has.
 //
-//   node --import tsx tests/apps-e2e/homes.ts --platform linux|windows|mac|ios --app <the app's program; for the Mac and iOS its .app on that Mac> [--older <program>] [--ui: by the buttons he sees, homes-ui.ts] [--window: his window closed and opened, homes-window.ts] [--over: Linux, alerts whose cause is over, homes-over.ts] [--sign-in: Linux, an AI maker's sign-in page, homes-sign-in.ts] [--away: iOS, files that go on with the app away, homes-away.ts; with --box only those through the page's own message box] [--left: iOS, he leaves within a second of Send, homes-left.ts]
+//   node --import tsx tests/apps-e2e/homes.ts --platform linux|windows|mac|ios --app <the app's program; for the Mac and iOS its .app on that Mac> [--older <program>] [--ui: by the buttons he sees, homes-ui.ts] [--window: his window closed and opened, homes-window.ts] [--over: Linux, alerts whose cause is over, homes-over.ts] [--sign-in: an AI maker's sign-in page, homes-sign-in.ts] [--away: iOS, files that go on with the app away, homes-away.ts; with --box only those through the page's own message box] [--left: iOS, he leaves within a second of Send, homes-left.ts]
 
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
@@ -35,6 +35,7 @@ async function serve(paths: HubPaths, token: string) {
   return {
     hub,
     cert: listener.files.cert,
+    files: listener.files,
     // Its name in a link (lib.rs open_link).
     short: new X509Certificate(fs.readFileSync(listener.files.caCert)).fingerprint256.replaceAll(':', '').toLowerCase().slice(0, 16),
     ports: [listener.port, listener.httpPort!],
@@ -113,13 +114,18 @@ const doorOf = (dir: string) => ({
 let profile: string | undefined
 // --away: his hub is far away, a file takes its time.
 const slow = process.argv.includes('--away') || process.argv.includes('--left') ? await (await import('./homes-away.ts')).slowed(A.ports[0]!) : 0
-const browser = process.argv.includes('--sign-in') ? (await import('./homes-sign-in.ts')).browserIn(fs.mkdtempSync(path.join(os.tmpdir(), 'browser-'))) : null
+const makers = process.argv.includes('--sign-in') ? await import('./homes-sign-in.ts') : null
+const browser = makers && linux ? makers.browserIn(fs.mkdtempSync(path.join(os.tmpdir(), 'browser-'))) : null
+const maker = makers && ios ? await makers.makerAt(A.files) : null
+// The folder of the last start.
+let door = ''
 async function open(again = false, pressed?: string) {
   const link = again ? '' : await A.link('of A')
   if (mac) { run = { ...(await mac.launchMac({ app, link, ports: [A, B].flatMap((side) => side.ports) })), notified: async () => false }; return }
-  if (ios) { run = { ...(await ios.launchIos({ app, link, ports: [...(slow ? [[A.ports[0]!, slow] as [number, number], ...A.ports.slice(1)] : A.ports), ...B.ports] })), notified: async () => false }; return }
+  if (ios) { run = { ...(await ios.launchIos({ app, link, ports: [...(slow ? [[A.ports[0]!, slow] as [number, number], ...A.ports.slice(1)] : A.ports), ...B.ports, ...(maker ? [maker.port] : [])], env: maker ? { VOCORUM_E2E_MAKER: String(maker.port) } : {} })), notified: async () => false }; return }
   if (win && !again) await win.waitForEnrolment(link, A.cert)
   const dir = fs.mkdtempSync(path.join(win ? win.folder() : os.tmpdir(), 'door-'))
+  door = dir
   const env = { VOCORUM_E2E_DOOR: win ? execFileSync('wslpath', ['-w', dir], { encoding: 'utf8' }).trim() : dir, ...(browser ? { PATH: `${browser.bin}:${process.env['PATH']}` } : {}) }
   const app_ = linux ? await linux.launchLinux({ app, link, env, profile, ...(again ? { args: pressed ? [pressed] : [] } : {}) }) : await win!.launchWindows({ link, env, profile })
   profile = app_.profile!
@@ -153,7 +159,17 @@ try {
   }, installing: (to) => fs.writeFileSync(path.join(profile!, 'config/resume.json'), JSON.stringify({ open: true, focus: false, minimized: false, maximized: false, place: null, to })),
   locks: (on) => run.sh(on ? 'd=.; [ -d config ] && d=config; printf 0 > "$d/lock"' : 'rm -f lock config/lock') })
   else if (process.argv.includes('--over')) await (await import('./homes-over.ts')).over(kit)
-  else if (browser) await (await import('./homes-sign-in.ts')).signIn({ ...kit, opened: browser.opened, logOut, written: () => run.sh('cat ../driver.log; grep -rahE "a-made-up-state|CODE-ONE|CODE-TWO|maker.example" . || true') })
+  else if (makers) await makers.signIn({ ...kit, maker, logOut,
+    opened: () => {
+      if (browser) return browser.opened()
+      if (maker) return maker.visits
+      const file = `${door}/opened`
+      return (mac ? run.sh('cat ../door/opened 2>/dev/null || true') : fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '').split('\n').map((line) => line.trim()).filter(Boolean)
+    },
+    curl: ios || mac ? ['ssh', '-o', 'BatchMode=yes', process.env['VOCORUM_E2E_MAC'] ?? 'mac', 'curl'] : win ? ['/mnt/c/Windows/System32/curl.exe'] : ['curl'],
+    trust: () => run.sh(`umask 077; printf '%s' '${fs.readFileSync(A.files.caCert, 'utf8')}' > ca.pem; xcrun simctl keychain "$udid" add-root-cert ca.pem`),
+    picture: (name) => run.sh(`mkdir -p "$HOME/vocorum-staging.noindex/probes/sign-in-shots"; xcrun simctl io "$udid" screenshot --type=png "$HOME/vocorum-staging.noindex/probes/sign-in-shots/${name}.png" >/dev/null 2>&1`),
+    written: () => run.sh(`ls; cat ../driver.log ../app.log 2>/dev/null || true; ${ios ? `${ios.IOS_SAID('--last 20m')} || true; ` : ''}grep -rahoE '${makers.SECRET}' ${ios ? 'config/ "$data/Library/Caches" "$data/tmp"' : '.'} 2>/dev/null || true`) })
   else if (process.argv.includes('--left')) await (await import('./homes-left.ts')).left(kit, (script) => run.sh(script))
   else if (slow) await (await import('./homes-away.ts')).away(kit, (script) => run.sh(script))
   else {
@@ -537,6 +553,7 @@ try {
 } finally {
   await run?.stop().catch(() => {})
   win?.cleanWindows(); mac?.cleanMac(); ios?.cleanIos()
+  maker?.close()
   await A.hub.stop(); await B.hub.stop()
   for (const root of [t.paths.root, second, ...(browser ? [path.dirname(browser.bin)] : [])]) fs.rmSync(root, { recursive: true, force: true })
 }
