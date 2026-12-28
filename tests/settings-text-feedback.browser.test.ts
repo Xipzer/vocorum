@@ -43,7 +43,8 @@ for (const label of ['Display Name', 'Device name']) for (const result of ['acce
         const response = p.waitForResponse(r => r.request().method() === 'PATCH')
         held.resolve()
         await (await response).finished()
-        if (result === 'accepted') await p.locator('.settings-profile-name', { hasText: 'First' }).waitFor()
+        // His own name stands on his card, the device's at the foot of the list of channels.
+        if (result === 'accepted') await p.locator(device ? '.user-panel-me small' : '.settings-profile-name', { hasText: 'First' }).waitFor()
         await frames()
       }
       if (result === 'edit after refusal') {
