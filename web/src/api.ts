@@ -292,6 +292,8 @@ export type HubState = {
   discord?: boolean
   /** To the hub's owner: fewer than two devices have signed in. Missing on an older hub. */
   first_steps?: boolean
+  /** To the same: this hub's first device is less than two weeks old. */
+  first_days?: boolean
   // His devices that can confirm with a passkey or an app's own key, the last used first; absent from an older hub.
   confirm_on?: Array<{ id: string; name: string }>
   /** He came in by an invite for several, which could not say who comes. */

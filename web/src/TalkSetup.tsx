@@ -53,7 +53,7 @@ export function useTalkSetup() {
     possible: now.options.some((o) => o.off === null),
     /** While it loads. */
     percent: loading ? percent : null,
-    line: lost ? "The hub doesn't answer." : loading ? `Getting ${strength ? NAME[strength] : 'it'} ready, ${percent}%. You can go on meanwhile.` : state === 'failed' ? (now.waits ? why! : `Not working: ${why}`) : state === 'on' ? why ?? 'On. Press the headphones at the top of a thread.' : 'Off. Speak to a thread, and hear its answers.',
+    line: lost ? "The hub doesn't answer." : loading ? `Getting it ready, ${percent}%. You can go on meanwhile.` : state === 'failed' ? (now.waits ? why! : `Not working: ${why}`) : state === 'on' ? why ?? 'On. Press the headphones at the top of a thread.' : 'Off. Speak to a thread, and hear its answers.',
     choose: (to: Choice) => change(api.talkSetup(to)),
     chooseVoice: (id: string) => change(api.talkVoice(id)),
   }
@@ -155,6 +155,21 @@ function VoiceChoice({ now, choose }: { now: string; choose: (id: string) => Pro
       <Feedback text={unheard.text} />
       <Feedback text={feedback.text} />
     </>
+  )
+}
+
+/** Turned on with one press, in the strength that suits the hub's computer: which one it is matters to nobody who has not heard it
+ *  yet, and is changed in Setup and health. */
+export function TalkAsk({ setup: { now, choose }, onClose }: { setup: NonNullable<ReturnType<typeof useTalkSetup>>; onClose: () => void }) {
+  const best = now.options.find((o) => o.id === now.strength && o.off === null) ?? now.options.find((o) => o.recommended && o.off === null) ?? now.options.find((o) => o.off === null)
+  const [wrong, setWrong] = useState<string | null>(null)
+  if (!best) return null
+  const gb = best.download_gb
+  return (
+    <Confirm title="Talk" action={gb ? 'Download' : 'Turn on'} wrong={wrong} onClose={onClose} onConfirm={() => { setWrong(null); return choose(best.id).catch((e: Error) => { setWrong(e.message); return false }) }}>
+      <p>Speak to a thread, and hear its answers.{gb ? ` ${gb.toFixed(1)} GB go to the hub's computer.` : ''}</p>
+      <TalkTerms />
+    </Confirm>
   )
 }
 

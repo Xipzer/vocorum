@@ -76,9 +76,10 @@
 /* Centred on phones too: a two-button confirmation, not a bottom sheet. */
 .overlay.confirm-layer { place-items: center; --overlay-pad: 16px; }
 .confirm-card h2 { margin: 0; font: 600 18px/24px var(--font); }
-.confirm-card p { margin: 8px 0 0; color: var(--text-muted); }
+.confirm-card :is(p, small) { margin: 8px 0 0; color: var(--text-muted); }
+.confirm-card > small { display: block; }
 .confirm-card > .modal-footer { padding: 20px 0 0; }
-@media (pointer: coarse), (max-width: 767px), (pointer: coarse) and (max-height: 599px) { .confirm-card > :is(h2, p) { text-align: center; } }
+@media (pointer: coarse), (max-width: 767px), (pointer: coarse) and (max-height: 599px) { .confirm-card > :is(h2, p, small) { text-align: center; } }
 @media (pointer: coarse) {
   .message.pick-row { min-height: 44px; align-items: flex-start; }
 }

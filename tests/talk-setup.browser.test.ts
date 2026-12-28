@@ -66,7 +66,7 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!ready)(`picked, a
     expect(await layer.getByRole('link', { name: 'licences of its makers' }).getAttribute('href')).toMatch(/docs\/talk\.md#whose-work/)
     await still(p, `talk-setup-asked-${size}`)
     await layer.getByRole('button', { name: 'Download' }).click()
-    await layer.getByText('Getting Best ready, 34%. You can go on meanwhile.').waitFor()
+    await layer.getByText('Getting it ready, 34%. You can go on meanwhile.').waitFor()
     expect(chosen).toEqual(['best'])
   }
   await p.context().close()
@@ -201,7 +201,7 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!ready)(`what he h
     expect([chosen, await layer.getByText('Its voice can run on the card too').count()]).toEqual([[], 0])
     await layer.getByRole('button', { name: 'Download' }).click()
     await expect.poll(() => chosen).toEqual(['best'])
-    await layer.getByText('Getting Best ready, 34%. You can go on meanwhile.').waitFor()
+    await layer.getByText('Getting it ready, 34%. You can go on meanwhile.').waitFor()
   }
   await p.context().close()
   const stopped = await page(size, { state: 'failed', strength: 'light', why: 'It stopped.', options: [best, { ...light, download_gb: 0 }] })

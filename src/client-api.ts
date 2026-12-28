@@ -221,6 +221,15 @@ export function messageText(value: unknown): string {
   return typeof value === 'string' ? withoutPass(value) : ''
 }
 
+const FIRST_DAYS_MS = 14 * 24 * 60 * 60_000
+/** His first steps, and after them the first days, in which what is not on yet still stands at the start of Home. */
+function firstTime(devices: DeviceRow[], userId: string) {
+  return {
+    first_steps: devices.filter((d) => !d.revokedAt && !d.local && (d.userId ?? userId) === userId).length < 2,
+    first_days: Date.now() - Math.min(Date.now(), ...devices.map((d) => d.createdAt)) < FIRST_DAYS_MS,
+  }
+}
+
 function selectedIds(body: unknown): string[] {
   const ids = body && typeof body === 'object' && Object.keys(body).length === 1 && 'message_ids' in body ? body.message_ids : null
   if (!Array.isArray(ids) || ids.length < 1 || ids.length > MAX_SELECTED_MESSAGES ||
@@ -1353,7 +1362,7 @@ export class ClientApi {
       // Whether anything answers here, for the first steps and the line under a message (computers.ts).
       agent: computers.agent,
       // To the owner until a second device has signed in: the first steps stay when the first agent is there, which takes a minute.
-      ...(this.hub.access.isHubOwner(userId) && { first_steps: (await this.hub.store.listDevices()).filter((d) => !d.revokedAt && !d.local && (d.userId ?? userId) === userId).length < 2 }),
+      ...(this.hub.access.isHubOwner(userId) && firstTime(await this.hub.store.listDevices(), userId)),
       inbox_alerts: await this.hub.store.inboxAlerts(userId),
       // A login that ends with none to go on with (login-news.ts), to the one who can sign in again.
       ...(this.hub.access.isHubOwner(userId) && this.hub.planUsage.logins.current().length > 0 && { login_news: this.hub.planUsage.logins.current() }),

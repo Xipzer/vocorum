@@ -26,6 +26,9 @@ import { wordsInto } from './outbox.ts'
 import { endedTalk, heldWords, holdTalk, join, leave, retryMicrophone, setDeaf, setMute, useVoice, type VoiceUi } from './voice.ts'
 import { focusHome } from './live-rows.ts'
 import { FormError } from './ErrorNote.tsx'
+import { Dialog } from './Dialog.tsx'
+import { SendMark } from './SendMark.tsx'
+import { TalkAsk, useTalkSetup } from './TalkSetup.tsx'
 import { redNote } from './red-notes.ts'
 import { WaitLine } from './WaitRing.tsx'
 import { SpeedButton } from './VoiceSpeed.tsx'
@@ -47,7 +50,8 @@ export function TalkButton({ channel }: { channel: Channel }) {
   const on = useTalk(channel)
   // What he says is posted as his messages.
   const refused = useStore(() => refusesMessage(channel)?.words)
-  if (!offered || guest) return null
+  if (guest) return null
+  if (!offered) return <TalkOffer />
   const name = channel.name ?? 'this thread'
   return (
     <button
@@ -65,6 +69,29 @@ export function TalkButton({ channel }: { channel: Channel }) {
     >
       <Icon name="headphones" />
     </button>
+  )
+}
+
+/** Where he misses it: the hub's owner turns it on here, and sees how far it is, until it is the button above. */
+function TalkOffer() {
+  const owner = useStore((d) => d.state?.hub_owner === true && d.state.features?.includes('extras') === true)
+  return owner ? <TalkOfferIts /> : null
+}
+function TalkOfferIts() {
+  const setup = useTalkSetup(), [asked, setAsked] = useState(false)
+  // On, and this page has not heard that the hub has it.
+  const on = setup?.now.state === 'on'
+  useEffect(() => { if (on) void store.loadState().catch(() => {}) }, [on])
+  if (!setup || !setup.possible || setup.now.by_hand || setup.now.unwanted) return null
+  const { state, waits } = setup.now, part = setup.percent
+  return (
+    <>
+      <button className="icon-button talk-button" aria-label="Talk" aria-busy={part !== null || undefined} title={part !== null || waits ? setup.line : 'Talk: turn it on'} onClick={() => setAsked(true)}>
+        {part !== null ? <SendMark done={false} progress={part / 100} size={20} /> : <Icon name="headphones" />}
+      </button>
+      {asked && ((state === 'none' || state === 'failed') && !waits ? <TalkAsk setup={setup} onClose={() => setAsked(false)} />
+        : <Dialog title="Talk" sub={setup.line} onClose={() => setAsked(false)}><i className="connect-progress" aria-hidden="true"><i style={{ width: `${setup.now.percent ?? (state === 'on' ? 100 : 0)}%` }} /></i></Dialog>)}
+    </>
   )
 }
 

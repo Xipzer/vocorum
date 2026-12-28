@@ -43,10 +43,17 @@ async function page(size: Size, first: Extra[], alerts = false) {
     }
     return r.fulfill({ json: given.rows })
   })
-  const option = (id: string, download_gb: number) => ({ id, recommended: id === 'best', off: null, download_gb, memory_gb: 3 })
-  await p.route('**/client/talk/setup', (r) => r.fulfill({ json: { state: 'none', strength: null, options: [option('best', 3.7), option('light', 1.1)] } }))
+  const option = (id: string, download_gb: number) => ({ id, recommended: id === 'best', off: null as string | null, download_gb, memory_gb: 3 })
+  const setup: { state: string; strength: string | null; percent?: number; options: ReturnType<typeof option>[] } = { state: 'none', strength: null, options: [option('best', 3.7), option('light', 1.1)] }, chosen: unknown[] = []
+  await p.route('**/client/talk/setup', (r) => {
+    if (r.request().method() === 'PUT') {
+      chosen.push(r.request().postDataJSON())
+      Object.assign(setup, { state: 'loading', strength: 'best', percent: 12 })
+    }
+    return r.fulfill({ json: setup })
+  })
   await f.go(p, `#/c/${home}`)
-  return { p, given, card: p.locator('.welcome-extras'), row: (id: string) => p.locator(`.extra-row[data-extra="${id}"]`).last() }
+  return { p, given, setup, chosen, card: p.locator('.welcome-extras'), row: (id: string) => p.locator(`.extra-row[data-extra="${id}"]`).last() }
 }
 test.skipIf(!ready)('what only reads recordings is taken back alone', async () => {
   const { p, row } = await page('desktop', [talk, { ...notes, state: 'loading', line: 'Getting it ready, 12%', gb: undefined, percent: 12, sound: true }, usage], true)
@@ -112,7 +119,7 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!ready)(`one press
 }, 90_000)
 
 for (const size of ['desktop', 'phone'] as const) test.skipIf(!ready)(`Setup and health lists what is not on, and nothing twice: ${size}`, async () => {
-  const { p, given } = await page(size, NEW, true)
+  const { p, given, chosen } = await page(size, NEW, true)
   await health(p, size)
   // A phone has them behind one row.
   const over = p.locator('.settings-behind > .behind'), group = size === 'phone' ? over : p.locator('.settings-group', { has: p.getByRole('heading', { name: 'Not on yet' }) })
@@ -127,12 +134,15 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!ready)(`Setup and
   await turnOn('Updates').click()
   await expect.poll(() => given.pressed).toEqual([['updates']])
   await group.getByText('On', { exact: true }).waitFor({ state: 'attached' })
-  // Talk has two strengths to choose from.
+  // Talk is one press too: which of its strengths it is, the hub's computer decides.
   await turnOn('Talk').click()
-  const choice = p.getByRole('dialog', { name: 'Talk' })
-  await choice.getByText('Best (recommended)').waitFor()
-  // The window lies over its row, on a phone over all of it: it says itself how it stands.
-  await choice.getByText('Off. Speak to a thread, and hear its answers.').waitFor()
+  const ask = p.getByRole('dialog', { name: 'Talk' })
+  await ask.getByText("Speak to a thread, and hear its answers. 3.7 GB go to the hub's computer.").waitFor()
+  expect(await ask.getByRole('radio').count()).toBe(0)
+  await still(p, `extras-talk-asked-${size}`)
+  await ask.getByRole('button', { name: 'Download' }).click()
+  await ask.waitFor({ state: 'detached' })
+  expect(chosen).toEqual([{ strength: 'best' }])
   await p.context().close()
 }, 90_000)
 
@@ -178,5 +188,62 @@ test.skipIf(!behaviour || engine === 'webkit')('alerts the system refuses: its r
   await p.evaluate(() => localStorage.setItem('alertsOff', 'on'))
   await p.reload()
   await p.locator('.welcome-all-on').waitFor()
+  await p.context().close()
+}, 60_000)
+
+for (const size of ['desktop', 'phone'] as const) test.skipIf(!ready)(`a thread has its headphones before Talk is on, and they turn it on: ${size}`, async () => {
+  const { p, setup, chosen } = await page(size, NEW, true)
+  await f.go(p, `#/c/${f.demo.thread.id}`)
+  const talks = p.locator('.talk-button')
+  await talks.waitFor()
+  await still(p, `talk-offered-${size}`)
+  await talks.click()
+  const ask = p.getByRole('dialog', { name: 'Talk' })
+  // Refused: the question stands and says why.
+  await p.route('**/client/talk/setup', (r) => (r.request().method() === 'PUT' ? r.fulfill({ status: 409, json: { message: 'No room for it.' } }) : r.fallback()), { times: 1 })
+  await ask.getByRole('button', { name: 'Download' }).click()
+  await ask.getByText('No room for it.').waitFor()
+  await ask.getByRole('button', { name: 'Download' }).click()
+  await ask.waitFor({ state: 'detached' })
+  await expect.poll(() => talks.getAttribute('title')).toBe('Getting it ready, 12%. You can go on meanwhile.')
+  expect(chosen).toEqual([{ strength: 'best' }])
+  await still(p, `talk-coming-${size}`)
+  await talks.click()
+  await p.getByRole('dialog', { name: 'Talk' }).getByText('12%').waitFor()
+  await still(p, `talk-coming-pressed-${size}`)
+  // Where it cannot run, and where he turned it off himself, nothing is offered.
+  for (const not of [{ unwanted: true }, { options: setup.options.map((o) => ({ ...o, off: 'Talk needs more memory.' })) }]) {
+    Object.assign(setup, { state: 'none', strength: null, percent: undefined }, not)
+    await p.reload()
+    await p.locator('.chat-actions').first().waitFor()
+    await p.waitForTimeout(600)
+    expect(await talks.count()).toBe(0)
+    delete (setup as { unwanted?: boolean }).unwanted
+  }
+  await p.context().close()
+}, 90_000)
+
+test.skipIf(!ready)('what is not on yet stays at the start of Home for the first two weeks, also once a second device has signed in', async () => {
+  const { p, given, card } = await page('desktop', NEW, true)
+  let days = true
+  await rewriteState(p, (state) => ({ ...state, first_steps: false, first_days: days, notifications: { ...state.notifications!, push_subscribed: true } }))
+  await p.reload()
+  await card.waitFor()
+  expect(await p.locator('.welcome-step').count()).toBe(1)
+  await still(p, 'extras-days')
+  given.rows = NEW.map(on)
+  // The page shows first what it heard last.
+  await p.reload()
+  await expect.poll(() => card.locator('.extras-head [role=status]').innerText()).toBe('All on')
+  await p.reload()
+  await p.locator('.channel-start').waitFor()
+  await p.waitForTimeout(600)
+  expect(await p.locator('.start-steps .welcome-step').count()).toBe(0)
+  given.rows = NEW
+  days = false
+  await p.reload()
+  await p.locator('.channel-start').waitFor()
+  await p.waitForTimeout(600)
+  expect(await card.count()).toBe(0)
   await p.context().close()
 }, 60_000)

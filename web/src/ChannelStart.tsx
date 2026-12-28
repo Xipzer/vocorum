@@ -8,6 +8,7 @@ import type { Channel } from './api.ts'
 import { Avatar } from './Avatar.tsx'
 import { AnswersAtHome } from './ConnectComputer.tsx'
 import { AskInGeneral, FirstSteps } from './FirstSteps.tsx'
+import { ExtrasCard } from './Extras.tsx'
 import { useFleet } from './fleet.ts'
 import { Folds } from './Fold.tsx'
 import { endKept } from './follow.ts'
@@ -41,6 +42,8 @@ export function ChannelStart({ channel, title, topic, startedBy, started, parent
   const told = useStore((d) => d.state?.machines.length === 0), stood = useRef(false)
   const steps = useStore((d) => firstRun || (d.state?.first_steps === true && (machine !== null || (stood.current && told))))
   useLayoutEffect(() => { stood.current = steps }, [steps])
+  // Then what is not on yet stays alone, for the hub's first days.
+  const days = useStore((d) => !steps && machine !== null && d.state?.first_days === true)
   const alone = useStore((d) => (thread || firstRun ? null : homeFromAlone(d, channel.guild_id)))
   const finger = useMediaQuery('(pointer: coarse)')
   // A phone and an iPad, as Discord's iPhone app: a small link worded "Edit channel" (24-metrics-phone.css).
@@ -78,6 +81,7 @@ export function ChannelStart({ channel, title, topic, startedBy, started, parent
           </div>
         )}</Folds>
       )}
+      {days && !thread && <div className="start-steps"><ExtrasCard alone /></div>}
       {steps && !thread && (
         <div className="start-steps">
           {firstRun && <AskInGeneral />}

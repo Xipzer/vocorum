@@ -5,7 +5,6 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, type Extra } from './api.ts'
 import { useGrows } from './card-grows.ts'
 import { Confirm } from './Confirm.tsx'
-import { Dialog } from './Dialog.tsx'
 import { useOpens } from './opens.ts'
 import { Fold } from './Fold.tsx'
 import { endKept } from './follow.ts'
@@ -16,7 +15,7 @@ import { alertsUnwanted, enablePush, pushSupported } from './notify.ts'
 import { PressButton } from './PressButton.tsx'
 import { Behind, Feedback, Group, Item, useFeedback, usePageOpen } from './SettingsKit.tsx'
 import { store, useStore } from './store.ts'
-import { TalkChoice, TalkTerms, useTalkSetup } from './TalkSetup.tsx'
+import { TalkAsk, TalkTerms, useTalkSetup } from './TalkSetup.tsx'
 
 const LOOKS: Record<Extra['id'], { icon: IconName; title: string; press?: string }> = {
   talk: { icon: 'headphones', title: 'Talk' },
@@ -81,12 +80,12 @@ function useExtras() {
       await (row.id === 'talk' ? api.talkSetup('none') : api.setVoiceNotes(false, row.sound && { sound: true }))
       await read()
     }),
-    press: (row: Extra) => (row.id === 'usage' ? signIn?.() : row.id === 'talk' && talk ? setAsking('talk') : turnOn([row])),
+    press: (row: Extra) => (row.id === 'usage' ? signIn?.() : row.id === 'talk' && talk && row.gb ? setAsking('talk') : turnOn([row])),
     // Talk brings programs of others: their licences are agreed to first.
     pressAll: one.length < 2 ? null : () => (one.some((r) => r.id === 'talk') ? setAsking('all') : turnOn(one)),
     under: <>
       <Feedback text={feedback.text} />
-      {asking === 'talk' && talk && <Dialog title="Talk" sub={talk.line} onClose={() => setAsking(null)}><TalkChoice setup={talk} /></Dialog>}
+      {asking === 'talk' && talk && <TalkAsk setup={talk} onClose={() => { setAsking(null); void read() }} />}
       {asking === 'all' && (
         <Confirm title="Turn on all" line={gb ? `${size(gb)} go to the hub's computer. You can go on meanwhile.` : 'You can go on meanwhile.'} action={gb ? 'Download' : 'Turn on'} onClose={() => setAsking(null)} onConfirm={() => turnOn(one)}>
           <TalkTerms />
@@ -117,14 +116,15 @@ function ExtraRow({ row, onPress, onCancel }: { row: Extra; onPress: () => unkno
   )
 }
 
-/** Among the first steps: its head alone, and a press opens it; what he turns on is seen in it, until he goes. Then one line. */
-export function ExtrasCard() {
+/** Among the first steps: its head alone, and a press opens it; what he turns on is seen in it, until he goes. Then one line,
+ *  and none where it stands `alone`, after those steps. */
+export function ExtrasCard({ alone = false }: { alone?: boolean }) {
   const extras = useExtras()
   const grows = useGrows<HTMLDivElement>(endKept)
   const { head, all, open: openAll } = useOpens('extras')
   const shown = useRef(false)
   shown.current ||= extras?.all.some((r) => r.state !== 'on') === true
-  const open = !!extras
+  const open = !!extras && (shown.current || !alone)
   return (
     <Fold open={open} onGrows={endKept}>{open && (!shown.current ? (
       <div className="welcome-step welcome-all-on">
