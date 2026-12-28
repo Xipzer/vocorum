@@ -1326,9 +1326,9 @@ const back = () => {
 let reminded = 0
 const remind = () => {
   if (!store.data.online) return
-  const held = heldCount()
-  if (held > reminded) store.notice(`Connected. ${held === 1 ? '1 message is' : `${held} messages are`} waiting to send.`, { label: held === 1 ? 'Send' : 'Send all', run: sendHeld })
+  const held = heldCount(), more = held > reminded
   reminded = held
+  if (more) store.notice(`Connected. ${held === 1 ? '1 message is' : `${held} messages are`} waiting to send.`, { label: held === 1 ? 'Send' : 'Send all', run: sendHeld })
 }
 
 if (typeof window !== 'undefined') {
@@ -1416,8 +1416,10 @@ if (typeof window !== 'undefined') {
   let online = store.data.online, me = store.data.state?.me.id
   store.subscribe(() => {
     const now = store.data.online, who = store.data.state?.me.id
-    if ((now && !online) || (who && who !== me)) back()
+    const returns = (now && !online) || (who && who !== me)
+    // Before it is acted on: what it tells the store comes round to here again at once.
     online = now
     me = who
+    if (returns) back()
   })
 }
