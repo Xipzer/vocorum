@@ -88,11 +88,13 @@ export function useConnectComputer(): Connecting | null {
   // Read again when this computer's agent, or the hub's first one, comes or goes.
   const change = useStore((d) => `${d.state?.agent} ${d.machines.find((m) => m.name === local?.machine)?.online}`)
   useEffect(() => { if (offered && online) void read() }, [offered, online, change, read])
+  // What failed too: the hub may go on with it by itself (src/goes-on.ts), and somebody may press on another device.
+  const every = working ? 2_000 : local?.stage === 'failed' ? 5_000 : null
   useEffect(() => {
-    if (!working || !online) return
-    const timer = setInterval(() => { if (document.visibilityState === 'visible') void read() }, 2_000)
+    if (!every || !online) return
+    const timer = setInterval(() => { if (document.visibilityState === 'visible') void read() }, every)
     return () => clearInterval(timer)
-  }, [working, online, read])
+  }, [every, online, read])
   if (!offered) return null
   // An older hub, or one that could not say it.
   if (!local) return { machine: null, rests: false, line: 'Checking the hub computer.', way: '', mends: false, under: null, general: null, longest: `${ANSWERED} Open Vocorum on your-computer to connect it.`, bar: null, button: null, question: null }

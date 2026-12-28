@@ -59,6 +59,19 @@ test.skipIf(!behaviour)('a computer without room for the agent says so, before a
   }
 })
 
+// The hub goes on by itself with what broke off, and the page stood there with "Try again" until it was loaded anew.
+test.skipIf(!behaviour)('a page that says a try failed sees by itself that the hub goes on with it', async () => {
+  const p = await f.page('desktop')
+  try {
+    const s = await machine(p, { stage: 'failed', failed: 'install', machine: 'studio-pc' }), card = p.locator('.welcome-connect')
+    await f.go(p, `#/c/${home}`)
+    await card.getByRole('button', { name: 'Try again' }).waitFor()
+    s.local = { ...s.local, stage: 'install', failed: null, gotMb: 38 }
+    await expect.poll(() => card.innerText(), { timeout: 8_000 }).toContain('38 of 190 MB')
+    expect(s.posts).toBe(0)
+  } finally { await p.context().close() }
+})
+
 // The button came back as it was, and nothing said that it still downloads.
 test.skipIf(!behaviour)('a Cancel the hub refused is said', async () => {
   const p = await f.page('desktop')

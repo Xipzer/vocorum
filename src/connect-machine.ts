@@ -258,9 +258,9 @@ export async function localMachine(paths: HubPaths, here: boolean, { states }: P
   const said = readJson<Progress | null>(progressFile(paths), null)
   // Its agent came after all: that a try had failed is over.
   const progress = said && states[said.machine] === 'connected' && !going(said) && said.stage !== 'ready' ? null : said
-  // Cut for the first time, the hub is about to go on with it: nothing to press.
+  // Cut for the first time, or before this hub was started, it is gone on with in a moment: nothing to press.
   const cut = progress !== null && busy(progress.stage) && !going(progress)
-  const stopped = cut && !(connectStands(paths) === 'cut' && !progress.cuts)
+  const stopped = cut && !(connectStands(paths) === 'cut' && (!progress.cuts || Date.parse(progress.at) < Date.now() - process.uptime() * 1000))
   const { here: already, byHand } = await known(paths)
   const machine = !byHand && progress && progress.stage !== 'ready' ? progress.machine : already
   // Not looked for at each look at a job that is going on.

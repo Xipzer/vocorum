@@ -389,6 +389,9 @@ test('a try that is going on is not started twice; one whose process is gone has
     put({ pid: 2 ** 22 + 1, app: true, cuts: 1 })
     expect(connectStands(t.paths)).toBe('cut')
     expect(await local()).toMatchObject({ stage: 'failed', failed: 'start' })
+    // Unless it was the computer that was turned off again: the hub, just started, goes on within seconds.
+    put({ pid: 2 ** 22 + 1, app: true, cuts: 1, at: new Date(Date.now() - process.uptime() * 1000 - 60_000).toISOString() })
+    expect(await local()).toMatchObject({ stage: 'start', failed: null })
     put({ pid: 2 ** 22 + 1, app: true, cuts: 5 })
     expect(connectStands(t.paths)).toBe(false)
     // One that ran before comes by itself with its computer: it is not ended under its own start.
