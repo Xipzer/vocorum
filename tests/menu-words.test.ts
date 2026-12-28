@@ -25,7 +25,7 @@ const DISCORDS = [
   'Text Readability', 'Visual Density', 'Chat Message Display', 'Space Between Message Groups', 'Same as Device Theme', 'Default Themes', 'Colour Themes', 'Developer Mode', 'Image Upload Quality', "What's New",
 ]
 /** Names, not words: of programs, places in this app and keys. */
-const NAMES = new Set(['Vocorum', 'Discord', 'Tailscale', 'Workspace', 'Inbox', 'Linux', 'Kimaki', 'Mac', 'Windows', 'Enter', 'Esc', 'Shift', 'Advanced', 'Settings'])
+const NAMES = new Set(['Vocorum', 'Help', 'Discord', 'Tailscale', 'Workspace', 'Inbox', 'Linux', 'Kimaki', 'Mac', 'Windows', 'Enter', 'Esc', 'Shift', 'Advanced', 'Settings'])
 const SMALL = new Set(['a', 'an', 'the', 'and', 'or', 'of', 'to', 'in', 'on', 'at', 'as', 'from', 'for', 'by', 'with', 'is'])
 /** Written another way on purpose. */
 const MEANT: Record<string, string> = {

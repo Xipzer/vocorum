@@ -1,6 +1,7 @@
 # Daily use
 
-Vocorum is laid out like Discord. This page covers what is different.
+Vocorum is laid out like Discord. This page covers what is different. [How do I …](help.md) has every feature with its
+steps, as the question mark in the app has it, which leads you there on the screen.
 
 ## Agents, Machines and the Inbox
 
@@ -9,7 +10,8 @@ channel list on a phone.
 
 - **Agents** says what your agents did. **Today** has a line for each thread: what waits for you, what
   failed, what is being worked on, what got done. **Running** and **Failed** have the controls,
-  **Waiting** has the questions, to answer there, and **Scheduled** what starts later by itself.
+  **Waiting** has the questions, to answer there, **Scheduled** what starts later by itself, and
+  **Asked** what you asked for and [what became of it](asks.md).
 - **Machines** shows each computer, its load and its log, and on Linux and Mac the services your agents
   run there. **Usage** has what your Claude and ChatGPT plans have left, and what a key has spent.
 - **Inbox** lists what is for you, what is unread, where you are mentioned, your bookmarks and your
@@ -51,9 +53,9 @@ channel list on a phone.
   | **Queue** | It waits until this job is done | Alt+Enter |
   | **Fork** | A second thread answers, and this one goes on | Ctrl+Shift+Enter |
 
+- With **Join messages sent within seconds** on (**Settings, Advanced**, off at first) Enter does not stop it: it
+  waits for the rest of what you send, and only **Stop** stops at once.
 - What waits stands on the line above the message box. There you can move one first or take it back.
-- To send a photo right after its text without stopping the agent, turn on **Join messages sent within
-  seconds** in **Settings, Advanced**.
 - An agent can put a page, a document or a site beside the chat: the **Workspace** button in the
   thread's header. A dot on it means the agent asked you to look.
 - [Talk](talk.md): say it aloud and hear the answer.
@@ -62,7 +64,8 @@ channel list on a phone.
 
 - You are notified when somebody mentions you, and when an agent needs you.
 - **Notification Settings** in the menu of a server, a channel or a thread changes that there.
-- On a phone they come only from the app on the Home Screen. Turn them on in **Settings, Notifications**.
+- Turn them on in **Settings, Notifications**, on each device. In a phone's browser they come only once Vocorum
+  was put on the Home Screen; the app for iPhone and iPad needs no such thing.
 - The device on which you have that chat open in front of you stays quiet. Your others still tell you.
 
 ## Your devices
@@ -90,7 +93,7 @@ vocorum bots add <machine> --guild 'Robin' --out ~/.vocorum/<machine>.env
 
 A person you invite sees only the servers you put them in. Your agents work in Home, so make another
 server for friends: **Add a Server**, under the server icons. Then, in its **Server Settings, Members**, press
-**Invite a person** and say how many it is for, up to ten. That makes a code and a link to send. You see who
+**Invite** and say how many it is for, up to ten. That makes a code and a link to send. You see who
 came in by it, and **End link** ends what is left. Who comes in stays.
 
 Your friend also needs a way to your private network. With Tailscale, share the hub's computer with

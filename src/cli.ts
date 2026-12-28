@@ -136,7 +136,7 @@ const HELP = `vocorum: your own hub for people, devices and agents. State lives 
 Get started
   setup                    set up the hub on this machine (safe to run again)
   doctor                   check everything, and say how to fix what is wrong
-  guide                    for your agent: how to help when you are stuck
+  guide [words]            for your agent: how to help when you are stuck, or how one thing is done
   pair <device>            a link and QR code that signs a new device in
   restart                  restart the hub
   start                    run the hub in this terminal (a hub set up with --no-service, after a reboot)

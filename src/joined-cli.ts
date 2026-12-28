@@ -42,6 +42,10 @@ async function main() {
     return
   }
   if (command === 'guide' && state) {
+    if (args.length) {
+      console.log((await import('./help/say.ts')).howTo(args.join(' '), state.address))
+      return
+    }
     console.log((await import('./guide.ts')).guide({ repo, root: paths.root, here: null, wrong: null, added: { machine: state.machine ?? 'a new computer', hub: state.hub } }))
     return
   }

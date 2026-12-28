@@ -31,6 +31,7 @@ import { ENGLISH } from './time-format.ts'
 import { byWords, refold } from './unfold.ts'
 import { shareOrigin } from './native.ts'
 import { chatLink } from '../../src/chat-link.ts'
+import { helpLink } from '../../src/help/link.ts'
 import { every } from './seconds.ts'
 import { commandIntoBox } from './message-box.ts'
 import { signsOf } from '../../src/signs.ts'
@@ -206,6 +207,16 @@ const restWords = (text: string) => text.slice(firstWord(text).length)
 const lastWord = (text: string) => signsOf(text.match(/\S*$/)![0]).slice(-12).join('')
 
 // A link to a channel or thread on this hub, or a Kimaki session ID: shown by name, opens in place.
+/** A topic of Help, which an agent answered with: it opens here, whatever address of the hub the agent knew. */
+function HelpChip({ to, name, url, ctx }: { to: string; name: string; url: string; ctx: MarkdownContext }) {
+  const press = useLinkPress(ctx, { url })
+  return (
+    <a href={to} className="mention channel-chip" data-tag={url} dir={directionOf(name)} {...press}>
+      <span className="chip-lead"><Icon name="help" size={14} />{firstWord(plain(name))}</span>
+      <span>{restWords(plain(name))}</span>
+    </a>
+  )
+}
 function ChannelChip({ id, name, url, ctx, title, message }: { id: string; name: string; url: string; ctx: MarkdownContext; title?: string; message?: string }) {
   const press = useLinkPress(ctx, { url, channelId: id })
   const rest = restWords(plain(name)), last = message ? lastWord(rest) : ''
@@ -453,6 +464,7 @@ function inlinePiece(text: string, ctx: InlineContext, key: string, depth: numbe
     const [, ticks, code, linkText, linkUrl, angleUrl, bareUrl, user, role, channel, ts, tsStyle, emojiName, emojiId, bold, underline, italic, italic2, strike, spoiler, escaped, sessionId, command, commandId, guildNav, everyone] = m
     const url = linkUrl ?? angleUrl ?? bareUrl
     const place = url ? chatLink(url) : null, internal = place?.channel
+    const help = url ? helpLink(url) : null
     const roleInfo = role ? ctx.role?.(role) : null
     const internalName = internal ? ctx.channelName(internal) : null
     const sessionChannel = sessionId ? ctx.sessionThread?.(sessionId) : null
@@ -466,6 +478,7 @@ function inlinePiece(text: string, ctx: InlineContext, key: string, depth: numbe
     else if (ctx.inLink && url) out.push((linkText ?? url).replace(COVERS, DOTS))
     else if (ctx.inLink && channel) out.push(<span key={k} className="mention" dir={directionOf(ctx.channelName(channel))}>#{plain(ctx.channelName(channel) ?? 'unknown')}</span>)
     else if (internal && internalName) out.push(<ChannelChip key={k} id={internal} name={ctx.openMessage && linkText ? linkText : internalName} url={url!} ctx={ctx} message={place?.message} />)
+    else if (help) out.push(<HelpChip key={k} to={help} name={linkText ?? 'Help'} url={url!} ctx={ctx} />)
     else if (sessionId) out.push(sessionChannel && ctx.channelName(sessionChannel) ? <ChannelChip key={k} id={sessionChannel} name={ctx.channelName(sessionChannel)!} url={`${location.origin}/#/c/${sessionChannel}`} ctx={ctx} title={sessionId} /> : <span key={k} className="sem-id">{sessionId}</span>)
     else if (linkUrl?.startsWith('/') && !validAttachmentName(linkUrl)) out.push(m[0])
     else if (url) out.push(<Link key={k} url={url} ctx={ctx} title={linkText ? url : undefined}>{linkText ? inline(linkText, { ...ctx, inLink: true, openUser: undefined, openRole: undefined, sessionThread: undefined }, k, depth + 1) : url.replace(COVERS, DOTS)}</Link>)

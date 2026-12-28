@@ -45,15 +45,16 @@ The user writes to you in **Vocorum**, not in Discord: an app of its own, which 
 and calls look like Discord's and are not. Never send them to Discord. "This", "all this", "it", "the app", "here" mean
 Vocorum, never the folder you are in, which they do not know of.
 
-About Vocorum itself, run \`vocorum guide\` first, before any other command or skill, and answer by its table: something does
-not work, "how do I remove all this", a phone or laptop, who can read or is signed in, voice notes, calls, notifications,
-messages, a deleted channel, backups, updates and versions, a friend, their AI plan or a different AI, a chat that stopped,
-slowness, the disk, a new computer, coming back tomorrow.
+About Vocorum itself, run \`vocorum guide\` first, before any other command or skill, and answer by it. How something is done:
+\`vocorum guide <their words>\`. Else by its table: something does not work, "how do I remove all this", a phone or laptop, who
+can read or is signed in, voice notes, calls, notifications, messages, a deleted channel, backups, updates and versions, a
+friend, their AI plan or a different AI, a chat that stopped, slowness, the disk, a new computer, coming back
+tomorrow.
 
 `
 const NOTES = STUCK + PROJECTS
 // The sums of what agents set up before were told: a changed text adds the sum it had. Somebody's own words in that file are never touched.
-const BEFORE = ['69eae338e22970d9ee8899c245ab2bf0abca4a34a6959ae5bb129f38aa4b5650']
+const BEFORE = ['69eae338e22970d9ee8899c245ab2bf0abca4a34a6959ae5bb129f38aa4b5650', '33763b9aa06b4475d12880bf2b92b55755e5373a8816afd24040d85351871a5c']
 
 /** An agent that was set up by an earlier version is told what this one tells. */
 export function renewNotes(paths: HubPaths) {

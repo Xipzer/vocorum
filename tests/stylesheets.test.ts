@@ -180,6 +180,11 @@ test('a motion takes one of the shared speeds', () => {
     'styles/36-loading.css: mark-draw 0.6s var(--ease-out) var(--mark-wait, 0s) forwards': 'the loading mark draws itself once',
     'styles/36-loading.css: 4s': 'how long a picture may stay, not a move',
     'styles/53-offline-skeleton-gaps.css: history-edge-pull 360ms ease-out': 'one bounce that says more is coming',
+    'help/help.css: clip-path 1s steps(var(--n))': 'words typed, letter by letter',
+    'help/help.css: translate 550ms ease-in-out, opacity var(--move)': "a hand's way from one control to the next",
+    'help/help.css: opacity var(--move), translate 700ms ease-in-out': 'the talk bubble, taken along by that hand',
+    'help/help.css: help-press 500ms 450ms ease-out': 'where that hand pressed',
+    'help/help.css: width 1s var(--ease-out)': 'a long job that gets on',
     'first/first.css: stage-left 1s linear both': 'a countdown: it is a second',
   }
   const loose: string[] = []

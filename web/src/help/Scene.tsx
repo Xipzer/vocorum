@@ -7,7 +7,7 @@ import { forDevice, type Device, type Per } from '../../../src/help/topics.ts'
 import { useReducedMotion } from '../viewport.ts'
 
 /** `at`: where the hand goes (`data-at` in the picture); `press`: it presses there. */
-export type Beat = { ms: number; step: number; at?: string; press?: true }
+export type Beat = { stay: number; step: number; at?: string; press?: true }
 export type Scene = { beats: Per<Beat[]>; /** The beat that says the most, where the picture stands. */ rest: Per<number>; Draw: (p: { n: number; device: Device }) => ReactNode }
 
 /** `step`: the one he picked, or null: all in turn. */
@@ -34,7 +34,7 @@ export function ScenePlayer({ scene, device, playing, step = null, onStep, small
     const timer = window.setTimeout(() => setN((was) => {
       const next = (was + 1) % beats.length
       return step !== null && beats[next]!.step !== step ? beats.findIndex((b) => b.step === step) : next
-    }), beats[n]!.ms)
+    }), beats[n]!.stay)
     return () => window.clearTimeout(timer)
   }, [runs, n, step, beats])
   const beat = beats[n] ?? beats[0]!

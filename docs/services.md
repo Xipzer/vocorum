@@ -7,8 +7,8 @@ that agents started. Source: `src/services.ts` (hub), `web/src/Services.tsx` (ap
   it: Restart or Run now, and **Ask agent**, a filled-in message to the thread that looks after it.
 - The rest is folded by project (the project of the newest thread that worked on it), with the
   memory each holds. With twelve or fewer services the projects start open.
-- A search finds a service by its name, description, project or agent; `failed`, `scheduled` and
-  `stopped` are counts and filters in one.
+- A search finds a service by its name, description, project or agent; `failed`, `scheduled`,
+  `stopped` and `by agents` are counts and filters in one.
 - A row's actions come with the pointer or the keyboard, or by holding it on a phone. An action asks
   first; the service's page then says what it did, by systemd's own times.
 - **Stop** is not offered for the hub's own unit, a Kimaki bot or OpenCode, and the hub refuses it: from the app they could

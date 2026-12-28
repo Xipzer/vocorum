@@ -819,7 +819,11 @@ export async function onboardCommand(argv: string[]): Promise<boolean> {
   }
   if (command === 'guide') {
     const { guide } = await import('./guide.ts'), { doctor } = await import('./doctor.ts')
-    const config = loadConfig(paths)
+    const config = loadConfig(paths), asked = [sub, ...rest].join(' ').trim()
+    if (asked) {
+      console.log((await import('./help/say.ts')).howTo(asked, `http://localhost:${config?.port ?? 0}`))
+      return true
+    }
     const checks = await doctor(paths, { repo }).catch(() => null)
     console.log(guide({ repo, root: paths.root, owner: config ? [...new Set([config.ownerUserId, ...(config.ownerDiscordIds ?? [])])] : [], here: config?.localAccess === 'open' ? `http://localhost:${config.port}` : null, wrong: checks && checks.filter((c) => c.status === 'warn' || c.status === 'fail') }))
     return true

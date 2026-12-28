@@ -50,7 +50,7 @@ export function adminPaths(paths: HubPaths) {
 
 // Commands the agent runs without asking: they only read, or only file a request.
 const ALLOW = [
-  'vocorum doctor *', 'vocorum guide', 'vocorum help *', 'vocorum --help',
+  'vocorum doctor *', 'vocorum guide *', 'vocorum help *', 'vocorum --help',
   'vocorum admin status *', 'vocorum config get *', 'vocorum private status *',
   'vocorum people list *', 'vocorum access *', 'vocorum channels list *', 'vocorum channels', 'vocorum devices list *', 'vocorum bots list *', 'vocorum guilds list *',
   'vocorum requests', 'vocorum requests --json', 'vocorum requests list *', 'vocorum requests deny *', 'vocorum requests undo *', 'vocorum request *',

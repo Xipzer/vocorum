@@ -32,16 +32,16 @@ function sending(way: keyof typeof NEXT): Scene {
     )
   }
   const beats = (touch: boolean) => [
-    { ms: 900, step: 0, at: 'box' }, { ms: 1700, step: 0, at: 'box', press: true as const }, { ms: 500, step: 0 },
-    { ms: 900, step: 1, at: touch ? 'send' : way, ...(touch && { press: true as const }) }, { ms: touch ? 1000 : 500, step: 1, at: way, press: true as const }, { ms: 1300, step: 1 },
-    ...(way === 'queue' ? [{ ms: 900, step: 2, at: 'count' }, { ms: 1900, step: 2, at: 'count', press: true as const }, { ms: 500, step: 2 }, { ms: 2600, step: 2 }] : [{ ms: 300, step: 1 }, { ms: 300, step: way === 'fork' ? 2 : 1 }, { ms: 2800, step: way === 'fork' ? 2 : 1 }]),
+    { stay: 900, step: 0, at: 'box' }, { stay: 1700, step: 0, at: 'box', press: true as const }, { stay: 500, step: 0 },
+    { stay: 900, step: 1, at: touch ? 'send' : way, ...(touch && { press: true as const }) }, { stay: touch ? 1000 : 500, step: 1, at: way, press: true as const }, { stay: 1300, step: 1 },
+    ...(way === 'queue' ? [{ stay: 900, step: 2, at: 'count' }, { stay: 1900, step: 2, at: 'count', press: true as const }, { stay: 500, step: 2 }, { stay: 2600, step: 2 }] : [{ stay: 300, step: 1 }, { stay: 300, step: way === 'fork' ? 2 : 1 }, { stay: 2800, step: way === 'fork' ? 2 : 1 }]),
   ]
   return { beats: { computer: beats(false), touch: beats(true) }, rest: way === 'queue' ? 6 : 8, Draw }
 }
 
 const LOUD = ['Is the shop ready?', 'Nearly. The cart still needs your word on shipping.']
 const talk: Scene = {
-  beats: [{ ms: 1300, step: 0, at: 'talk', press: true }, { ms: 700, step: 1 }, { ms: 2200, step: 1 }, { ms: 1200, step: 1 }, { ms: 3000, step: 1 }, { ms: 2400, step: 2 }],
+  beats: [{ stay: 1300, step: 0, at: 'talk', press: true }, { stay: 700, step: 1 }, { stay: 2200, step: 1 }, { stay: 1200, step: 1 }, { stay: 3000, step: 1 }, { stay: 2400, step: 2 }],
   rest: 4,
   Draw: ({ n }) => {
     const mine = n === 2 || n === 5, says = n === 0 ? '' : mine || n === 1 ? 'Listening' : n === 3 ? 'Working' : 'Speaking'
@@ -61,7 +61,7 @@ const talk: Scene = {
 const ROWS = [['Oak table', '4', '€ 320'], ['Desk lamp', '11', '€ 48'], ['Wool rug', '2', '€ 140']]
 const CHART = [0.42, 0.5, 0.38, 0.62, 0.7, 0.58, 0.82, 0.76, 0.94]
 const pages: Scene = {
-  beats: [{ ms: 800, step: 0, at: 'box' }, { ms: 1900, step: 0, at: 'box', press: true }, { ms: 1300, step: 0 }, { ms: 900, step: 1, at: 'open', press: true }, { ms: 2600, step: 1 }, { ms: 2000, step: 2, at: 'box', press: true }, { ms: 1000, step: 2 }, { ms: 3000, step: 2 }],
+  beats: [{ stay: 800, step: 0, at: 'box' }, { stay: 1900, step: 0, at: 'box', press: true }, { stay: 1300, step: 0 }, { stay: 900, step: 1, at: 'open', press: true }, { stay: 2600, step: 1 }, { stay: 2000, step: 2, at: 'box', press: true }, { stay: 1000, step: 2 }, { stay: 3000, step: 2 }],
   rest: 4,
   Draw: ({ n, device }) => {
     const again = n >= 7, there = device === 'touch' ? n === 4 || again : n >= 4
@@ -86,7 +86,7 @@ const pages: Scene = {
 }
 
 const ask: Scene = {
-  beats: [{ ms: 800, step: 0, at: 'box' }, { ms: 2000, step: 0, at: 'box', press: true }, { ms: 1100, step: 0 }, { ms: 2000, step: 1 }, { ms: 2200, step: 1 }, { ms: 2600, step: 2, at: 'link' }],
+  beats: [{ stay: 800, step: 0, at: 'box' }, { stay: 2000, step: 0, at: 'box', press: true }, { stay: 1100, step: 0 }, { stay: 2000, step: 1 }, { stay: 2200, step: 1 }, { stay: 2600, step: 2, at: 'link' }],
   rest: 4,
   Draw: ({ n, device }) => (
     <div className="hs-chat">

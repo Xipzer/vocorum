@@ -3192,6 +3192,7 @@ function Main() {
   useColumnKeys()
   // The header's back/list button: the drawer on phones, unfolds the channel list on desktop.
   const showChannels = () => (isPhone() ? backRef.current() : toggleColumn('side', false))
+  const showList = () => { if (isPhone()) setDrawer(true) }
   const viewer = navigationViewer(state)
   const guildKey = `guild:${viewer}`, lastKey = `lastByGuild:${viewer}`
   lastChat.current = () => {
@@ -4166,7 +4167,7 @@ function Main() {
         Skip to the conversation
       </button>
       <Tooltips />
-      <WalkHost open={open} />
+      <WalkHost open={open} list={showList} chat={chatId} />
       <WhenHost />
       <RenameHost />
       <SignInHost />

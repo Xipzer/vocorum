@@ -6,7 +6,7 @@ import type { Locator, Page } from 'playwright-core'
 /** It goes down `from` px into the row, or `at` a point of the screen. */
 type Finger = { hold?: number; dx?: number; dy?: number; from?: number; at?: { x: number; y: number } }
 
-const finger = (row: Locator, { hold = 0, dx = 0, dy = 0, from = 60, at: point }: Finger, phase: 'down' | 'up') => row.evaluate(async (r, { hold, dx, dy, from, start, phase }) => {
+const finger = (row: Locator, { hold = 0, dx = 0, dy = 0, from = 60, at: point }: Finger, phase: 'down' | 'move' | 'up') => row.evaluate(async (r, { hold, dx, dy, from, start, phase }) => {
   const w = window as unknown as { __finger?: { target: Element; x: number; y: number } }
   const doc = document as unknown as { createTouch?: (...a: unknown[]) => Touch; createTouchList?: (...t: Touch[]) => TouchList }
   const old = (() => { try { new Touch({ identifier: 1, target: r, clientX: 0, clientY: 0 }); return false } catch { return true } })()
@@ -27,6 +27,16 @@ const finger = (row: Locator, { hold = 0, dx = 0, dy = 0, from = 60, at: point }
       fire(target, 'touchmove', [touch(target, at.x, at.y)], [touch(target, at.x, at.y)])
     }
     if (hold) await new Promise(res => setTimeout(res, hold))
+    return
+  }
+  if (phase === 'move') {
+    const from = { ...w.__finger! }
+    for (let i = 1; i <= 10; i++) {
+      await new Promise(res => setTimeout(res, 20))
+      const at = Object.assign(w.__finger!, { x: from.x + (start!.x - from.x) * i / 10, y: from.y + (start!.y - from.y) * i / 10 })
+      point(from.target, 'pointermove', at.x, at.y)
+      fire(from.target, 'touchmove', [touch(from.target, at.x, at.y)], [touch(from.target, at.x, at.y)])
+    }
     return
   }
   const { target, x, y } = w.__finger!
@@ -61,4 +71,11 @@ export async function drawAt(page: Page, x: number, from: number, to: number) {
   const all = page.locator('body')
   await finger(all, { at: { x, y: from }, dy: to - from }, 'down')
   await finger(all, {}, 'up')
+}
+
+/** A finger that comes down at a point of the screen and stays, for what is done meanwhile; `to` slides it on, `up` lifts it. */
+export async function fingerDown(page: Page, at: { x: number; y: number }) {
+  const all = page.locator('body')
+  await finger(all, { at }, 'down')
+  return { to: (next: { x: number; y: number }) => finger(all, { at: next }, 'move'), up: () => finger(all, {}, 'up') }
 }

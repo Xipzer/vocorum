@@ -158,6 +158,7 @@ Then, when you want them:
 - [Your phone and other computers](docs/install.md): a private network, your devices, an agent on each computer.
 - [Security levels](docs/security-levels.md): start open and add protection when you need it.
 - [Move from Discord](docs/migrate-from-discord.md): bring your bots and history over.
+- [How do I …](docs/help.md): every feature, with its steps.
 - [Daily use](docs/daily-use.md): agents at work, voice notes, notifications, friends and more computers.
 - [Back up and recover](docs/recovery.md): the backup of every night, and how to bring the hub back.
 - [Leaving Vocorum](docs/leaving.md): export your messages and uninstall.
