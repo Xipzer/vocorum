@@ -100,6 +100,8 @@ test('a hub that is gone is out of the room soon; back again it is in it, and no
     await robin.off()
     await waitFor(() => people(sam).join() === 'me', { timeout: 20_000 })
     await waitFor(() => sam.hub.friends.calls.note(sam.friend().channel) === 'Robin can’t be reached right now.', { timeout: 20_000 })
+    // Robin's computer had a wrong clock before, days ahead.
+    sam.hub.friends.calls['kept'].get(sam.friend().id)!.heard = Date.now() + 1e9
     await robin.again()
     // Sam still sits in his room: that is seen, and is no new call.
     await waitFor(() => people(robin).join() === 'friend', { timeout: 40_000 })

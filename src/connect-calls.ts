@@ -159,6 +159,8 @@ export class FriendCalls {
   /** A line stands again: his hub hears at once how it is here. */
   line(f: Friend) {
     const k = this.of(f), on = this.mine(f).on
+    // Nothing old comes on a new line, and the clock over there may have been put back while it was away.
+    k.heard = 0
     this.friends.calling(f, on || k.guest !== null)
     if (on) void this.tell(f)
   }
