@@ -204,8 +204,16 @@
           // An element's own load never reaches the window.
           document.addEventListener('load', (e) => { if (e.target instanceof HTMLLinkElement) look() }, true)
           addEventListener('load', show)
-          // A phone's keyboard makes the page shorter: the field he types in stays in what is left of it.
-          addEventListener('resize', () => { if (document.activeElement?.matches('input, textarea, select, [contenteditable]')) document.activeElement.scrollIntoView({ block: 'nearest' }) })
+          // A phone's keyboard makes the page shorter: the field he types in stays in what is left of it. One he had scrolled away
+          // from stays away.
+          let high = innerHeight
+          addEventListener('resize', () => {
+            const was = high, el = document.activeElement
+            high = innerHeight
+            if (high >= was || !el?.matches('input, textarea, select, [contenteditable]')) return
+            const { top, bottom } = el.getBoundingClientRect()
+            if (bottom > 0 && top < was) el.scrollIntoView({ block: 'nearest' })
+          })
           ownSteps()
           if (hands) hand()
         }

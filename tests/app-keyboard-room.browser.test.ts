@@ -351,5 +351,11 @@ test.skipIf(!behaviour)('as the app on a phone: the Workspace ends at the keyboa
       await low.evaluate((el: HTMLElement) => el.blur()); await say(p, 0)
       await expect.poll(at).toEqual(rest)
     }
+    // He scrolls away from the field to read: no other size of the page takes him back to it, wider or shorter.
+    await page.locator('input').first().focus()
+    await p.waitForTimeout(300)
+    await page.locator('body').evaluate(() => scrollTo(0, 700))
+    await p.waitForTimeout(300)
+    for (const size of [{ width: 430, height: 844 }, { width: 430, height: 780 }]) { await p.setViewportSize(size); await p.waitForTimeout(300); expect([size, await page.locator('body').evaluate(() => scrollY)]).toEqual([size, 700]) }
   } finally { await p.context().close() }
 }, 60_000)
