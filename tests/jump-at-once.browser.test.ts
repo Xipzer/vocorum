@@ -13,25 +13,29 @@ beforeAll(async () => {
 }, 90_000)
 afterAll(async () => { if (f) await f.stop() })
 
-for (const [name, size, opts] of [['computer', 'desktop', {}], ['phone app', 'phone', { ios: true, touch: true }]] as const) test.skipIf(!ready)(`${name}: a chat opened at a message shows no other place first`, async () => {
-  const p = await f.page(size, {}, opts)
+for (const [name, size, opts] of [['computer', 'desktop', {}], ['phone app', 'phone', { ios: true, touch: true }]] as const) for (const motion of [undefined, true] as const) test.skipIf(!ready)(`${name}: a chat opened at a message shows no other place first${motion ? ', nor on its way' : ''}`, async () => {
+  const p = await f.page(size, {}, { ...opts, motion })
   try {
     await f.go(p, `#/c/${chat}`)
     await p.locator('.message').last().waitFor()
     await p.evaluate(hash => { location.hash = hash }, `#/c/${f.demo.kimaki.id}`)
     await p.locator(`#m-${target}`).waitFor({ state: 'detached' })
     await p.waitForTimeout(500)
-    const seen = await p.evaluate(([chat, id]) => new Promise<{ at: number; top: number }[]>((done) => {
-      const from = performance.now(), out: { at: number; top: number }[] = []
+    const seen = await p.evaluate(([chat, id]) => new Promise<{ at: number; top: number; rows: number }[]>((done) => {
+      const from = performance.now(), out: { at: number; top: number; rows: number }[] = []
       const look = () => {
         const row = document.getElementById(`m-${id}`), box = row?.closest('.chat-history')
-        if (row && box) out.push({ at: Math.round(performance.now() - from), top: Math.round(row.getBoundingClientRect().top - box.getBoundingClientRect().top) })
-        if (performance.now() - from < 900) requestAnimationFrame(look); else done(out)
+        if (row && box) out.push({ at: Math.round(performance.now() - from), top: Math.round(row.getBoundingClientRect().top - box.getBoundingClientRect().top), rows: box.querySelectorAll('.message').length })
+        if (performance.now() - from < 1500) requestAnimationFrame(look); else done(out)
       }
       requestAnimationFrame(look)
       location.hash = `#/c/${chat}/${id}`
     }), [chat, target])
     expect(seen.length).toBeGreaterThan(3)
     expect(seen.filter((s) => Math.abs(s.top - seen.at(-1)!.top) > 40), JSON.stringify(seen.slice(0, 8))).toHaveLength(0)
+    // What he sees first is drawn first, and the rest of the chat behind it.
+    expect(seen[0]!.rows).toBeLessThan(36)
+    await expect.poll(() => p.locator('.app > .chat .chat-history .message').count()).toBe(40)
+    expect(Math.abs(await p.evaluate((id) => { const row = document.getElementById(`m-${id}`)!; return row.getBoundingClientRect().top - row.closest('.chat-history')!.getBoundingClientRect().top }, target) - seen.at(-1)!.top)).toBeLessThan(2)
   } finally { await p.context().close() }
 }, 60_000)

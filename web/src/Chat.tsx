@@ -3093,9 +3093,14 @@ export function Chat({
   const cameFor = useRef(hasDestination)
   const left = () => { entering.current = alone.current = cameFor.current = false }
   const drawn = useRef(false)
+  // A frame with them has been on the screen.
+  const inSight = useRef(false)
   const veiled = !drawn.current && !entry?.overdue && (isWaiting(entry) || Boolean(bound && entry?.list.length && beyond(entry, bound) && !entry.list.some((m) => m.id === bound)))
   // Nothing older or missing is asked for until he is at his place.
-  const late = useLateRows(scroller, follow, output || hasDestination || Boolean(reveal || selection.picked))
+  // The message he opens the chat at, where it is in what is here: the rows round it are drawn first, as round any place.
+  const [atMessage] = useState(() => hasDestination && entry?.list.some((m) => m.id === bound) ? bound : undefined)
+  const goesTo = jumpTo?.messageId ?? /^#\/c\/\d+\/(\d+)/.exec(location.hash)?.[1]
+  const late = useLateRows(scroller, follow, output || (hasDestination && goesTo !== atMessage) || Boolean(reveal || selection.picked))
   // Where he reads (reading-place.ts), unless the chat is still putting him somewhere (a jump, the New line, a place put
   // back, a catch-up whose missing messages are on their way): that is the placement's to hold, as it is for reading
   // the end. And a chat not shown (kept under the list on a phone, or the window hidden) is not being read.
@@ -3438,7 +3443,12 @@ export function Chat({
         follow.settle(el, 'end')
       }
     }
-    if (!placeholder && entry?.list.length) drawn.current = true
+    if (!placeholder && entry?.list.length && !drawn.current) {
+      const row = atMessage && el.querySelector(`#m-${atMessage}`)
+      if (row) follow.place(el, follow.restOf(el, ...landing(row)))
+      drawn.current = true
+      requestAnimationFrame(() => requestAnimationFrame(() => { inSight.current = true }))
+    }
     follow.keep(el)
     // What others and agents write glides in, in a chat he has before him, and so does what then changes there whole: a
     // reaction, a thread's card, a step that is told anew, a message that is taken away. What he sends stands there at
@@ -3987,7 +3997,7 @@ export function Chat({
     stopGlide(undefined, true)
     cameFor.current = came
     if (opened) opensAt.current ??= 'place'
-    const unseen = opened && !drawn.current
+    const unseen = opened && !inSight.current
     const mine = jumping.current
     const access = store.data.accessVersion
     const wanted = () => {
@@ -4253,7 +4263,7 @@ export function Chat({
   const readRow = newAt > 0 && !gapBars.has(readAt) ? rows[readAt] : undefined
   const lastRead = readRow?.kind === 'message' ? readRow.message.id : undefined
   // On a phone what lies round his place is drawn first, the rest once the chat has slid in.
-  const his = !late.on ? 0 : place.current ? place.current.map((p) => rowOf(p.id)).find((at) => at >= 0) ?? 0 : entering.current && newAt >= 0 ? readAt : rows.length
+  const his = !late.on ? 0 : atMessage ? rowOf(atMessage) : place.current ? place.current.map((p) => rowOf(p.id)).find((at) => at >= 0) ?? 0 : entering.current && newAt >= 0 ? readAt : rows.length
   const part = late.on ? late.part(rows, rowId, his) : undefined
   late.useRest(!placeholder && rows.length > 0)
   // Nor is every row an agent wrote below him while he reads further up. A gap keeps the rows round it.

@@ -788,12 +788,7 @@ export class Following {
     this.takeRoom(true)
     this.takeOver(el)
     let last = 0
-    const rest = () => {
-      if (!row?.isConnected) return last
-      const r = row.getBoundingClientRect(), y = el.scrollTop + r.top - el.getBoundingClientRect().top
-      const middle = y - (el.clientHeight - r.height) / 2
-      return last = Math.min(bottom(el), Math.max(0, touch() ? y - under : Math.min(y - under, middle)))
-    }
+    const rest = () => (row?.isConnected ? last = this.restOf(el, row, under) : last)
     if (isEnd(el) && bottom(el) - rest() <= 3) {
       this.settle(el, 'end')
       return arrived?.()
@@ -802,6 +797,13 @@ export class Following {
     if (from === 'here') this.scroll(el, rest())
     else if (Math.abs(way) > NEAR * pane) this.scroll(el, rest() + Math.sign(way) * pane * (touch() ? 0.5 : NEAR))
     this.glide(el, rest, true, arrived)
+  }
+
+  /** Where the list stands with this row shown. */
+  restOf(el: HTMLElement, row: Element, under: number) {
+    const r = row.getBoundingClientRect(), y = el.scrollTop + r.top - el.getBoundingClientRect().top
+    const middle = y - (el.clientHeight - r.height) / 2
+    return Math.min(bottom(el), Math.max(0, touch() ? y - under : Math.min(y - under, middle)))
   }
 
   // Where a glide under way is heading, else where the list is: the next paging step starts there.
