@@ -77,6 +77,7 @@ import { textHeight } from './text-height.ts'
 import { haptic } from './haptics.ts'
 import { useFittedLine } from './fit-line.ts'
 import { listen, mark } from './perf.ts'
+import { letGo } from './let-go.ts'
 import { liveRows } from './live-rows.ts'
 import { emojiData } from './emoji-data.ts'
 import { WaitLine } from './WaitRing.tsx'
@@ -390,7 +391,7 @@ function FilePreview({ name, alt, image, video, from }: { name: string; alt: str
       el.removeEventListener('loadedmetadata', ready)
       el.removeEventListener('error', unavailable)
       // Release the web player. The shell may still finish caching the clip.
-      el.pause(); el.removeAttribute('src'); el.load()
+      letGo(el)
     }
   }, [image, video, failed])
   useLayoutEffect(() => {

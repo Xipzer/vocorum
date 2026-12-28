@@ -30,6 +30,34 @@ export function playFromBlobs() {
   // Its file could not be read either: the player's own error is let through, once.
   const refused = new WeakMap<HTMLMediaElement, string>()
 
+  // Its own address again, should it come back; that this fails out there is no error of its file.
+  const empty = (player: HTMLMediaElement, src: string) => {
+    player.addEventListener('error', (e) => { if (!player.isConnected) e.stopImmediatePropagation() }, { capture: true, once: true })
+    player.preload = 'none'
+    player.setAttribute('src', src)
+  }
+
+  // A film that plays as it leaves the page is paused by WebKit, and about once in five hundred times nothing of the page moved again:
+  // told to stop, the film's thread could still begin to wait for the page to paint its next picture, while the page waited for that
+  // thread (as in webkit.org/b/170003; only where the page is painted without the graphics card, as this app's is). A player that is
+  // told another file ends the one it had without such a wait. So it is told before WebKit's pause, which comes with the next task.
+  const films = new Set<HTMLVideoElement>()
+  const leaves = new MutationObserver(() => {
+    for (const film of films) {
+      if (film.isConnected) continue
+      films.delete(film)
+      const src = [...given].find((one) => one.player.deref() === film)?.from ?? film.getAttribute('src')
+      if (src !== null) empty(film, src)
+    }
+    if (!films.size) leaves.disconnect()
+  })
+  window.addEventListener('play', (e) => {
+    if (!(e.target instanceof HTMLVideoElement)) return
+    films.add(e.target)
+    leaves.observe(document, { childList: true, subtree: true })
+  }, true)
+  for (const type of ['pause', 'emptied']) window.addEventListener(type, (e) => { films.delete(e.target as HTMLVideoElement) }, true)
+
   // A file goes with its player: when the player has another, or has left the page.
   const free = () => {
     for (const one of given) {
@@ -37,11 +65,7 @@ export function playFromBlobs() {
       const left = player && one.shown && !player.isConnected && player.paused
       if (player && !left && player.getAttribute('src')?.startsWith(one.blob)) continue
       given.delete(one)
-      if (left && player.getAttribute('src')?.startsWith(one.blob)) {
-        // Its own address again, should it come back; that this fails out there is no error of its file.
-        player.addEventListener('error', (e) => { if (!player.isConnected) e.stopImmediatePropagation() }, { capture: true, once: true })
-        player.setAttribute('src', one.from)
-      }
+      if (left && player.getAttribute('src')?.startsWith(one.blob)) empty(player, one.from)
       URL.revokeObjectURL(one.blob)
     }
   }

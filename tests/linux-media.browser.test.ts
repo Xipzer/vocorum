@@ -1,6 +1,7 @@
 // The Linux app's player loads nothing from the app's own address; the page hands it each file as a
 // blob (web/src/linux-media.ts). Here every media request to the page's own address fails, as there,
 // and only fetch gets the file.
+import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -13,7 +14,7 @@ const executablePath = process.env['PLAYWRIGHT_CHROMIUM'] ?? (fs.existsSync(cach
   .map(d => path.join(cache, d, 'chrome-linux64/chrome')).find(f => fs.existsSync(f)))
 const check = test.runIf(!!executablePath)
 const origin = 'http://127.0.0.1:9877/'
-let browser: Browser, script: string
+let browser: Browser, script: string, film: Buffer
 function silence(seconds: number) {
   const size = seconds * 16000, data = Buffer.alloc(44 + size)
   data.write('RIFF'); data.writeUInt32LE(36 + size, 4); data.write('WAVEfmt ', 8); data.writeUInt32LE(16, 16)
@@ -25,6 +26,7 @@ beforeAll(async () => {
   if (!executablePath) return
   const bundle = await build({ bundle: true, write: false, format: 'iife', stdin: { resolveDir: path.resolve(import.meta.dirname, '../web/src'), contents: "import { playFromBlobs } from './linux-media.ts'\nif (!location.search) playFromBlobs()" } })
   script = bundle.outputFiles[0]!.text
+  film = execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=s=64x48:r=30:d=3', '-c:v', 'libvpx', '-deadline', 'realtime', '-f', 'webm', '-'])
   browser = await chromium.launch({ executablePath, args: ['--autoplay-policy=no-user-gesture-required', '--mute-audio'] })
 }, 60_000)
 afterAll(() => browser?.close())
@@ -38,7 +40,7 @@ async function open(search = '') {
     if (q.resourceType() === 'media') return r.abort()
     read.push(at)
     if (at.includes('slow')) await new Promise((done) => setTimeout(done, 400))
-    return at.includes('gone') ? r.fulfill({ status: 404 }) : r.fulfill({ contentType: 'audio/wav', body: silence(3) })
+    return at.includes('gone') ? r.fulfill({ status: 404 }) : r.fulfill(at.endsWith('.webm') ? { contentType: 'video/webm', body: film } : { contentType: 'audio/wav', body: silence(3) })
   })
   await p.goto(origin + search)
   return { p, read }
@@ -208,5 +210,35 @@ check('a file goes with its player, and a sound outside the page plays again', a
     return a.src.startsWith('blob:')
   })).toBe(true)
   expect(await readable(second)).toBe(false)
+  await p.close()
+})
+
+// WebKit pauses a film that leaves the page, and that pause can stop the whole page for good (linux-media.ts says how).
+check('a film that leaves the page as it plays has let go of its file before the browser pauses it, and plays again when it comes back', async () => {
+  const { p, read } = await open()
+  expect(await p.evaluate(async () => {
+    const said: unknown[] = [], own = URL.createObjectURL(await fetch('/help/2/own.webm').then((r) => r.blob()))
+    for (const src of ['/help/1/film.webm', own]) {
+      document.body.insertAdjacentHTML('beforeend', `<div><video muted loop src="${src}"></video></div>`)
+      const v = document.querySelector('video')!, box = v.parentElement!
+      await v.play()
+      // To another place in one go: it plays on.
+      document.body.append(v)
+      await new Promise((r) => setTimeout(r, 50))
+      said.push(v.paused, v.readyState > 0)
+      box.append(v)
+      await new Promise((r) => setTimeout(r, 50))
+      box.remove()
+      await Promise.resolve()
+      said.push(v.readyState, v.getAttribute('src') === src)
+      document.body.append(v)
+      await v.play()
+      said.push(v.readyState > 0 && !v.paused)
+      v.pause()
+      v.remove()
+    }
+    return said
+  })).toEqual([false, true, 0, true, true, false, true, 0, true, true])
+  expect(read).toEqual(['/help/2/own.webm', '/help/1/film.webm', '/help/1/film.webm'])
   await p.close()
 })

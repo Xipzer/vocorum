@@ -1027,11 +1027,13 @@ function playback(video: HTMLVideoElement, src: string, position: Position, { au
     start = autoPlay && video.loop && (!video.paused || due)
     due = false
     if (!viewer) holdBox(video)
-    video.pause()
+    // One that waits as a still holds nothing. Emptied all the same, WebKit fetches the film with its next address, `preload` or not.
+    const holds = fetched || video.readyState || video.error
+    // load() stops it. Not pause() before that: of a film that plays, it can stop the whole page in the Linux app (linux-media.ts).
+    if (!holds) video.pause()
     video.removeAttribute('src')
     video.removeAttribute('poster')
-    // One that waits as a still holds nothing. Emptied all the same, WebKit fetches the film with its next address, `preload` or not.
-    if (fetched || video.readyState || video.error) video.load()
+    if (holds) video.load()
   }
   const refresh = () => {
     if (document.hidden || !video.isConnected || root?.hasAttribute('aria-hidden') || pane?.matches('[inert], [aria-hidden="true"]') ||

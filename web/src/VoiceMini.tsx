@@ -34,7 +34,7 @@ export function playingFile(audio: HTMLMediaElement) {
   if (active) active.audio.pause()
   if (file !== audio) file?.pause()
   file = audio
-  audio.addEventListener('pause', () => { if (file === audio) file = null }, { once: true })
+  for (const end of ['pause', 'emptied']) audio.addEventListener(end, () => { if (file === audio) file = null }, { once: true })
 }
 
 export function pausedNote(audio: HTMLAudioElement) {
