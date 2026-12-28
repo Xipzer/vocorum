@@ -91,6 +91,28 @@ for (const size of ['phone', 'desktop'] as const) {
     } finally { await p.context().close() }
   }, 40_000)
 
+  test.skipIf(!ready)(`${size}: beside what could be read, agents and mentions that could not are one line, not two`, async () => {
+    let up = false
+    const p = await f.page(size)
+    const refused = { status: 500, json: { error: 'Fixture' } }
+    try {
+      await p.route(/\/client\/(overview|inbox)(\?|$)/, (r) => (up ? r.continue() : r.fulfill(refused)))
+      await p.route('**/client/schedules', (r) => r.fulfill({ json: { schedules: [{ id: '703', kind: 'reminder', channel_id: f.demo.website.id, message_id: null, cron: null, content: 'Look at the timetable', next_at: null, last_run_at: Date.now() - 60_000, created_at: Date.now() - 600_000, status: 'done' }] } }))
+      await f.go(p, `#/c/${f.demo.kimaki.id}`)
+      if (size === 'phone') await p.getByRole('button', { name: 'Channels' }).first().tap()
+      await p.locator('.inbox-button').first().click()
+      const panel = p.locator('.inbox-panel')
+      if (size === 'desktop') await panel.getByRole('tab', { name: 'For you' }).click()
+      await panel.getByText('Look at the timetable').first().waitFor()
+      await panel.getByText(/^Couldn't load/).first().waitFor()
+      await p.waitForTimeout(1000)
+      expect(await panel.getByText(/^Couldn't load/).allInnerTexts()).toEqual(["Couldn't load all of your Inbox."])
+      up = true
+      await panel.getByRole('button', { name: 'Retry' }).click()
+      await expect.poll(() => panel.getByText(/^Couldn't load/).count()).toBe(0)
+    } finally { await p.context().close() }
+  }, 40_000)
+
   test.skipIf(!ready)(`${size}: opened again after a new mention, the list stands with it from its first row`, async () => {
     const { p, open } = await opened(size, null)
     try {

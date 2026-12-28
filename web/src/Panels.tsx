@@ -1941,11 +1941,11 @@ export function InboxPanel({ onClose, onJump, onOpen, onForm, guildId, start, op
   const rows = useFirstRows(page, activity.length, kept === undefined ? 0 : kept < 0 ? Infinity : kept + 14)
   const held = rows < activity.length
   if (tab === 'scheduled') return <ScheduledPanel onClose={goBack} onJump={onJump} onOpen={onOpen} />
-  // Nothing is known of what waits for him: the middle of the panel says it, once for all that failed.
+  // One note for all that failed: in the middle of the panel where nothing is known of what waits for him, else a line.
   const blank = !requests.length && !needs.length && !more && !due.length && !list?.length && (page ? !activity.length : !reminders.length && !bookmarks.length)
-  const allFailed = blank && agentsFailed && Boolean(error || failed)
+  const allFailed = agentsFailed && Boolean(error || failed)
   const agentsNote = agentsFailed && !allFailed && <NotLoaded line={!blank} reads={readFleetAgain} meanwhile={blank ? <Outlines of="card" label="Loading agents" /> : null}>Couldn't load the agents that wait for you.</NotLoaded>
-  const readNote = allFailed ? <InboxRead error="Couldn't load your Inbox." retry={() => { retryAll(); readFleetAgain() }} />
+  const readNote = allFailed ? <InboxRead line={!blank} error={blank ? "Couldn't load your Inbox." : "Couldn't load all of your Inbox."} retry={() => { retryAll(); readFleetAgain() }} />
     : error ? <InboxRead line={!blank} error={error} retry={retryAll} /> : null
   const phoneBody = (
     <StillRows className="panel-body notifications" ref={notificationsBody} {...inboxRows}>
