@@ -411,8 +411,8 @@
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 10px 0;
-  border-bottom: 1px solid var(--line-card);
+  min-height: var(--row-two);
+  padding: 8px 12px;
 }
 .project-folder-text {
   flex: 1;

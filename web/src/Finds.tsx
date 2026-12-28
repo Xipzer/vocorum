@@ -282,7 +282,7 @@ function LinkMark({ link }: { link: FoundLink }) {
 // A link: its mark, its title (its preview's, or the words it was given, or its site), and the address under it.
 export function LinkRows({ results, onOpen }: { results: SearchResult[]; onOpen: Open }) {
   return (
-    <div className="find-rows">
+    <div className="find-rows db-card">
       {results.flatMap((r) =>
         linksOf(r.message).map((link) => (
           <button key={`${r.message.id} ${link.url}`} data-place={r.message.id} data-opens={r.channel.id} className="find-row" onClick={() => onOpen(r)}>
@@ -301,7 +301,7 @@ export function LinkRows({ results, onOpen }: { results: SearchResult[]; onOpen:
 // A file: its glyph, its name, and its size and day.
 export function FileRows({ results, onOpen }: { results: SearchResult[]; onOpen: Open }) {
   return (
-    <div className="find-rows">
+    <div className="find-rows db-card">
       {filesOf(results).map(({ a, r }: { a: Attachment; r: SearchResult }) => (
         <button key={a.id} data-place={r.message.id} data-opens={r.channel.id} className="find-row" onClick={() => onOpen(r)}>
           <span className="find-mark find-file">

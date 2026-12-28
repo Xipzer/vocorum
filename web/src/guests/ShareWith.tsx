@@ -146,11 +146,11 @@ function Choices({ target, title, look, userId, onClose }: { target: ShareTarget
           {target.kind === 'category' && (
             <div className="share-part" role="group" aria-label={`Channels in ${target.name}`}>
               <h3>Channels in {inSentence(target.name)}</h3>
-              {look.items.map((i) => {
+              <div className="db-card">{look.items.map((i) => {
                 const keys = from === 'start' && found ? found.items.find((f) => f.id === i.id)?.keys : 0
                 return <Tick key={i.id} label={`# ${inSentence(i.name)}`} note={[count(i.threads ?? 0, 'thread'), keys ? `${count(keys, 'key')} found` : ''].filter(Boolean).join(' · ')} on={!left.has(i.id)}
                   onChange={(on) => setLeft((was) => { const now = new Set(was); if (on) now.delete(i.id); else now.add(i.id); return now })} />
-              })}
+              })}</div>
             </div>
           )}
           <div className="share-part">
@@ -158,9 +158,11 @@ function Choices({ target, title, look, userId, onClose }: { target: ShareTarget
             <PanelTabs radio label="Starting" value={from} onChange={setFrom} tabs={[{ id: 'now', label: 'From now on' }, { id: 'start', label: 'Everything so far' }]} />
             {from === 'start' && <InIt found={inIt} who={person.name} messages={messages} onLook={() => setLooking(true)} onAgain={search} />}
           </div>
-          <div className="share-row">
-            <span><b>Files and pictures</b>{files && <small>{inSentence(person.name)} sees them whole</small>}</span>
-            <Switch label="Files and pictures" checked={files} onChange={setFiles} />
+          <div className="db-card">
+            <div className="share-row">
+              <span><b>Files and pictures</b>{files && <small>{inSentence(person.name)} sees them whole</small>}</span>
+              <Switch label="Files and pictures" checked={files} onChange={setFiles} />
+            </div>
           </div>
           {target.kind !== 'thread' && <p>{target.kind === 'category' ? 'Channels and threads' : 'Threads'} added later stay hidden until you say yes.</p>}
         </>}
@@ -224,7 +226,7 @@ function Look({ name, who, found, messages, attached, files, onClose }: { name: 
   ]
   return (
     <Dialog title={`What is in ${inSentence(name)}`} sub={`Found in ${count(messages, 'message')}.`} className="share-with" onClose={onClose} footer={(close) => <button type="button" className="button primary" onClick={close}>Done</button>}>
-      {rows.map((row) => row && <div key={row[0]} className="share-row"><span><b>{row[0]}</b><small>{row[1]}</small></span><small>{row[2]}</small></div>)}
+      <div className="db-card">{rows.map((row) => row && <div key={row[0]} className="share-row"><span><b>{row[0]}</b><small>{row[1]}</small></span><small>{row[2]}</small></div>)}</div>
       <p>This finds the usual shapes, not everything. Files are not looked into.</p>
     </Dialog>
   )

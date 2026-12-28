@@ -145,7 +145,7 @@ function New({ id, later, onDone }: { id: string; later: Later[]; onDone: () => 
     <button type="button" className="button" aria-label={of && `${words}: ${of}`} disabled={asked !== null} onClick={() => void answer(key, rows, yes)}><Waits on={asked === key} failed={null}>{words}</Waits></button>
   )
   return (
-    <section className="person-new" aria-label="New since then" {...focusHome}>
+    <section className="person-new db-card" aria-label="New since then" {...focusHome}>
       <div className="person-row">
         <h3>{later.length} new since then</h3>
         {later.length > 1 && <>{press('all', later, true, 'Share all')}{press('none', later, false, 'None')}</>}
@@ -198,7 +198,7 @@ function Shares({ shares, read, children: none }: { shares: PersonShare[]; read:
   const { shown, stopped, busy, failed, stop, over } = useStops(shares, (s) => personApi.stop(s.id), read)
   if (!shown.length) return none
   return (
-    <ul className="person-shares" aria-label="Shared" {...focusHome}>
+    <ul className="person-shares db-card" aria-label="Shared" {...focusHome}>
       {shown.map((s) => {
         const k = stopped.get(s.id)
         return <Share key={s.id} share={s} kept={k} busy={busy.has(s.id)} failed={failed.has(s.id)} read={read} onStop={() => void stop(s)} onOver={() => void over(s.id)} />

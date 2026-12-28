@@ -339,28 +339,32 @@ function ExistingFoldersDialog({ machine, selection, onClose }: ProjectProps) {
       {target && <FormError>{failed}</FormError>}
       {target && !failed && (!list || list.candidates === null) && <PageWaits label={`Looking for folders on ${machineName(machine)}`} />}
       {target && available && list?.candidates && !folders.length && <p className="new-project-where">No other project folders on {machineName(machine)}.</p>}
-      {folders.map((folder) => (
-        <div key={folder.path} className="project-folder">
-          <div className="project-folder-text">
-            <b dir="auto">{folder.name}</b>
-            <code>{folder.path}</code>
-          </div>
-          <div className="project-folder-actions">
-            {done[folder.path] ? connected(done[folder.path]!) : (
-              <>
-                <button type="button" className="button success" disabled={busy !== null} onClick={() => connect(folder, false)}>
-                  <Waits on={busy === folder.path && !moving} failed={!!error}>Connect</Waits>
-                </button>
-                {!folder.under_root && root && (
-                  <button type="button" className="button" disabled={busy !== null} onClick={() => connect(folder, true)}>
-                    <Waits on={busy === folder.path && moving} failed={!!error}>{`Move into ${root}`}</Waits>
-                  </button>
+      {folders.length > 0 && (
+        <div className="db-card">
+          {folders.map((folder) => (
+            <div key={folder.path} className="project-folder">
+              <div className="project-folder-text">
+                <b dir="auto">{folder.name}</b>
+                <code>{folder.path}</code>
+              </div>
+              <div className="project-folder-actions">
+                {done[folder.path] ? connected(done[folder.path]!) : (
+                  <>
+                    <button type="button" className="button success" disabled={busy !== null} onClick={() => connect(folder, false)}>
+                      <Waits on={busy === folder.path && !moving} failed={!!error}>Connect</Waits>
+                    </button>
+                    {!folder.under_root && root && (
+                      <button type="button" className="button" disabled={busy !== null} onClick={() => connect(folder, true)}>
+                        <Waits on={busy === folder.path && moving} failed={!!error}>{`Move into ${root}`}</Waits>
+                      </button>
+                    )}
+                  </>
                 )}
-              </>
-            )}
-          </div>
+              </div>
+            </div>
+          ))}
         </div>
-      ))}
+      )}
       <FormError>{error}</FormError>
     </Dialog>
   )

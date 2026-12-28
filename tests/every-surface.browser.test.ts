@@ -93,7 +93,7 @@ for (const screen of ['computer', 'phone'] as const) test.skipIf(!classic).concu
   const missed = await walkSurfaces(f, s, screen, async (p, where) => {
     if (where !== 'Search, its filters') beside[where] = await p.locator('.search-body').evaluate((body) => {
       const left = (all: Iterable<Element>) => Math.min(...[...all].filter((e) => e.checkVisibility()).map((e) => e.getBoundingClientRect().left + parseFloat(getComputedStyle(e).paddingLeft)))
-      return Math.round(left(body.querySelectorAll('.search-head, .member-card, .search-place > *, .search-media-tile, .find-row > *, .result > *')) - left(document.querySelectorAll('.search-tab')))
+      return Math.round(left(body.querySelectorAll('.search-head, .member-card, .search-place > *, .search-media-tile, .find-rows, .result > *')) - left(document.querySelectorAll('.search-tab')))
     })
   }, null, undefined, [...SURFACES.filter((one) => one.name === 'search'), { name: 'pictures, links and files', walk: async (at) => {
     const { p, press, look } = at

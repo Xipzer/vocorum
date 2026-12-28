@@ -157,7 +157,7 @@ const LISTS = {
   notice: { row: Notice, rows: 8, box: (rows) => <><Head of="Recent Activity" className="notif-section" />{rows}</>, long: true },
   member: { row: Member, rows: 4 },
   reactor: { row: Reactor, rows: 3 },
-  find: { row: Find, rows: 8, box: (rows) => <div className="find-rows">{rows}</div>, long: true },
+  find: { row: Find, rows: 8, box: (rows) => <div className="find-rows db-card">{rows}</div>, long: true },
   tile: { row: Tile, rows: 12, box: (rows) => <div className="search-media">{rows}</div>, long: true },
   session: { row: Session, rows: 3, box: (rows) => <div className="ov-section"><h3 className="db-list-head"><Unread of="Needs you 3" /></h3>{rows}</div>, long: true },
   run: { row: Run, rows: 3, box: (rows) => <div className="run-list"><h3 className="db-list-head"><Unread of="harbour 3 Studio" /></h3><div className="db-card">{rows}</div></div>, long: true },

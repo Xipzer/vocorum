@@ -535,8 +535,10 @@ mark {
 .invite-row:not(:where([data-dragging] *, html[data-moving] *)):active { background-image: linear-gradient(var(--fill-press), var(--fill-press)); }
 /* Media, Links and Files (Finds.tsx), on the page and in Search: a row is its mark (a picture,
    or a glyph on a tile), its title, and a quiet line under it. */
-.find-rows { display: flex; flex-direction: column; }
-.find-row { display: flex; align-items: center; gap: var(--control-pad); width: 100%; min-height: var(--hit); padding: 6px var(--r-control); border: 0; border-radius: var(--r-control); background: none; color: inherit; text-align: left; cursor: pointer; }
+/* On a card whose edges stand where the tabs' words do, as the members beside them. */
+.find-rows.db-card { display: flex; flex-direction: column; margin-inline: 8px; }
+.finds .find-rows.db-card { margin-top: 12px; }
+.find-row { display: flex; align-items: center; gap: var(--control-pad); width: 100%; min-height: var(--row-two); padding: 6px 12px; border: 0; border-radius: 0; background: none; color: inherit; text-align: left; cursor: pointer; }
 .find-mark { display: grid; place-items: center; flex: none; width: 40px; height: 40px; border-radius: var(--r-control); overflow: hidden; background: var(--bg-3); color: var(--text-muted); }
 .find-mark img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .find-mark .file-glyph svg { width: 22px; height: 30px; }
