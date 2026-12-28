@@ -6,13 +6,14 @@ import path from 'node:path'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
 import type { Reach } from '../src/reach.ts'
-import { behaviour, ready, shots, startEmptyFold, stills } from './fold-kit.ts'
+import { behaviour, engine, ready, shots, startEmptyFold, stills } from './fold-kit.ts'
 
 let f: Awaited<ReturnType<typeof startEmptyFold>>
 beforeAll(async () => { if (ready) f = await startEmptyFold() }, 90_000)
 afterAll(async () => { await f?.stop() })
 
-const DOWNLOAD = { platform: 'linux-x86_64', file: 'Vocorum.AppImage', url: 'https://example.com/Vocorum.AppImage' }
+const at = (platform: string, file: string) => ({ platform, file, url: `https://example.com/${file}` })
+const FILES = [at('linux-x86_64-deb', 'Vocorum.deb'), at('linux-x86_64-appimage', 'Vocorum.AppImage'), at('darwin-aarch64', 'Vocorum.dmg')]
 const hub = async (p: Page, first: Partial<Reach> = {}) => {
   const s = { reach: { state: 'here', network: null, again: false, failed: null, browser: 'http://localhost:47100', ...first } as Reach, posts: 0, codes: 0, away: false }
   await p.route('**/client/setup/reach', (r) => {
@@ -24,7 +25,7 @@ const hub = async (p: Page, first: Partial<Reach> = {}) => {
   await p.route('**/client/devices/pair', (r) => {
     s.codes++
     const open = s.reach.state === 'open'
-    return r.fulfill({ json: { id: 'a', places: 1, taken: [], code: 'ABCDEF', expires_at: Date.now() + 600_000, hub: open ? { name: 'desk.example.ts.net', short: 'desk' } : null, qr: open ? 'https://desk.example.ts.net/#pair=ABCDEF' : null, app_link: 'vocorum://pair?c=ABCDEF', downloads: [DOWNLOAD] } })
+    return r.fulfill({ json: { id: 'a', places: 1, taken: [], code: 'ABCDEF', expires_at: Date.now() + 600_000, hub: open ? { name: 'desk.example.ts.net', short: 'desk' } : null, qr: open ? 'https://desk.example.ts.net/#pair=ABCDEF' : null, app_link: 'vocorum://pair?c=ABCDEF', downloads: FILES } })
   })
   return s
 }
@@ -38,17 +39,30 @@ test.skipIf(!behaviour)('the private network, one press, and the code comes by i
     const get = group(p).getByRole('link', { name: 'Get Tailscale' })
     await get.waitFor()
     expect(await get.getAttribute('href')).toBe('https://tailscale.com/download')
+    // The app for this computer needs none of that: it stands first, and is what is green.
+    const file = group(p).locator('.settings-add-app .button').first(), top = (l: typeof get) => l.boundingBox().then((b) => b!.y)
+    const stood = await top(file)
+    // What the second file of a Linux computer takes beside it: small, under both.
+    if (engine === 'chromium') {
+      expect(await group(p).locator('.settings-add-app .button').allInnerTexts()).toEqual(['Linux, .deb', 'Linux, AppImage'])
+      const [first, second] = await group(p).locator('.settings-add-app > p').evaluateAll((all) => all.map((el) => [el.textContent, getComputedStyle(el).color]))
+      expect(second![0]).toBe('With the AppImage, copy the link and paste it under Enter code in the app.')
+      expect(second![1]).not.toBe(first![1])
+    }
+    expect(stood).toBeLessThan(await top(get))
+    expect(await group(p).locator('.button.success').allInnerTexts()).toEqual([await file.innerText()])
 
     // Installed meanwhile: seen without a press.
     s.reach = { ...s.reach, network: 'tailscale' }
     const press = group(p).getByRole('button', { name: 'Let my devices connect' })
     await press.waitFor({ timeout: 8_000 })
     expect(s.posts).toBe(0)
+    expect(await top(file), 'what comes for the other devices moves nothing over it').toBe(stood)
 
     s.reach = { ...s.reach, failed: 'openssl is missing.' }
     await expect.poll(() => group(p).innerText(), { timeout: 8_000 }).toContain('openssl is missing.')
-    const air = await group(p).locator('.settings-feedback').evaluate((el) => { const r = el.getBoundingClientRect(); return [r.top - el.previousElementSibling!.getBoundingClientRect().bottom, el.nextElementSibling!.getBoundingClientRect().top - r.bottom] })
-    expect(air).toEqual([12, 12])
+    const air = await group(p).locator('.settings-feedback').evaluate((el) => el.getBoundingClientRect().top - el.previousElementSibling!.getBoundingClientRect().bottom)
+    expect(air).toBe(12)
 
     await press.click()
     await expect.poll(() => press.isDisabled()).toBe(true)

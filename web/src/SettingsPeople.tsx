@@ -1520,7 +1520,7 @@ export function thisSystem(userAgent = navigator.userAgent): 'windows' | 'darwin
   return /Windows/.test(userAgent) ? 'windows' : /Macintosh/.test(userAgent) ? 'darwin' : /Linux|X11|CrOS/.test(userAgent) ? 'linux' : null
 }
 /** The app for this computer and the link that signs it in. */
-function ThisComputerApp({ link, downloads, children }: { link: string; downloads: AppDownload[]; children?: React.ReactNode }) {
+function ThisComputerApp({ link, downloads, leads, children }: { link: string; downloads: AppDownload[]; /** It is what the page is for. */ leads?: boolean; children?: React.ReactNode }) {
   const system = thisSystem()
   const mine = filesFor(downloads, system, navigator.userAgent)
   const byHand = mine.some(isAppImage), opens = !mine.length || !mine.every(isAppImage)
@@ -1529,8 +1529,8 @@ function ThisComputerApp({ link, downloads, children }: { link: string; download
       {mine.length > 0 && <div className="settings-add-app">
         <p>To use the app on this computer, download it, open it, then {opens ? 'press Open in app' : 'paste the link under Enter code'}.{system === 'darwin' ? `${mine.length > 1 ? ' Not sure which Mac? About This Mac says Chip for Apple Silicon, Processor for Intel.' : ''} If macOS says it cannot check the app: System Settings, Privacy and Security, Open Anyway.` : system === 'windows' ? ' If Windows says it protected your PC: More info, then Run anyway.' : ''}</p>
         <div className="settings-add-actions">
-          {mine.map((i) => (
-            <a key={i.file} className="button" href={i.url ?? `/client/app/files/${encodeURIComponent(i.version ?? '')}/${encodeURIComponent(i.file)}`} download={i.url ? undefined : i.file} target={i.url ? '_blank' : undefined} rel={i.url ? 'noopener' : undefined}>
+          {mine.map((i, n) => (
+            <a key={i.file} className={`button${leads && n === 0 ? ' success' : ''}`} href={i.url ?? `/client/app/files/${encodeURIComponent(i.version ?? '')}/${encodeURIComponent(i.file)}`} download={i.url ? undefined : i.file} target={i.url ? '_blank' : undefined} rel={i.url ? 'noopener' : undefined}>
               {downloadLabel(i.platform, i.file)}
             </a>
           ))}
@@ -1549,7 +1549,7 @@ function ThisComputerApp({ link, downloads, children }: { link: string; download
 // The way from this computer alone to his other devices: the private network first, then his word that they may connect.
 // `onOpen`: they can. Null while the hub has not said, and where it cannot be done from here.
 const REACH_MS = 3000
-function LetDevicesIn({ onOpen }: { onOpen: () => void }) {
+function LetDevicesIn({ onOpen, second }: { onOpen: () => void; /** The app for this computer stands over it. */ second: boolean }) {
   const [at, setAt] = useState<Reach | null>(null)
   const [pressed, setPressed] = useState(false)
   const [refused, setRefused] = useState<string | null>(null)
@@ -1574,12 +1574,13 @@ function LetDevicesIn({ onOpen }: { onOpen: () => void }) {
     api.openToDevices().then(setAt, (error) => setRefused(because('Your devices cannot connect yet.', error))).finally(() => setPressed(false))
   }
   const wrong = opening ? null : (refused ?? at.failed)
-  const network = at.network === 'wireguard' ? 'WireGuard' : 'Tailscale'
+  const network = at.network === 'wireguard' ? 'WireGuard' : 'Tailscale', look = `button${second ? '' : ' success'}`
   return (
     <>
       <p>
         {at.network
           ? `Lets your own devices on ${network} reach this hub. Each one still needs a code from you.${at.again ? ' The Vocorum app on this computer signs in again afterwards.' : ''}`
+          : second ? 'To use your phone too, install Tailscale on both and sign in with the same account.'
           : 'Install Tailscale here and on your other devices, and sign in with the same account.'}
       </p>
       <div className="settings-add-actions">
@@ -1588,11 +1589,11 @@ function LetDevicesIn({ onOpen }: { onOpen: () => void }) {
             Open in Browser <Icon name="external" size={16} />
           </a>
         ) : at.network ? (
-          <button className="button success" disabled={opening} onClick={open}>
+          <button className={look} disabled={opening} onClick={open}>
             <Waits on={opening} failed={!!wrong}>Let my devices connect</Waits>
           </button>
         ) : (
-          <a className="button success" href="https://tailscale.com/download" target="_blank" rel="noreferrer noopener">
+          <a className={look} href="https://tailscale.com/download" target="_blank" rel="noreferrer noopener">
             Get Tailscale <Icon name="external" size={16} />
           </a>
         )}
@@ -1604,17 +1605,13 @@ function LetDevicesIn({ onOpen }: { onOpen: () => void }) {
   )
 }
 
-// A hub open on its own computer only: no other device can reach it yet, but the app on this computer
-// can (its loopback link), so that is offered, with the app to download first.
+// A hub open on its own computer only: the app on this computer can reach it (its loopback link) and needs nothing else, so it
+// stands first. No other device can yet: what that takes comes after it, and grows at the end as the hub answers.
 function ThisComputerOnly({ link, downloads, onOpen }: { link: string | null; downloads: AppDownload[]; onOpen: () => void }) {
   return (
     <div className="settings-add-text">
-      <LetDevicesIn onOpen={onOpen} />
-      {link && (
-        <>
-          <ThisComputerApp link={link} downloads={downloads} />
-        </>
-      )}
+      {link && <ThisComputerApp link={link} downloads={downloads} leads />}
+      <LetDevicesIn onOpen={onOpen} second={link !== null} />
     </div>
   )
 }

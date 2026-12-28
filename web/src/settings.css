@@ -2245,6 +2245,14 @@ select.settings-input {
 .settings-add-text .settings-add-app p {
   color: var(--text-muted);
 }
+/* What the page is for, and what comes after it. */
+.settings-add-text > .settings-add-app:first-child > p:first-child {
+  color: var(--text);
+}
+.settings-add-text > .settings-add-actions + p:not([class]) {
+  margin-top: 16px;
+  color: var(--text-muted);
+}
 .settings-added {
   margin: 0 0 8px;
   font: 500 var(--body) / var(--body-line) var(--font);
