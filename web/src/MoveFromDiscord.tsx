@@ -6,11 +6,12 @@ import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { api, type Move } from './api.ts'
 import { Confirm } from './Confirm.tsx'
 import { Dialog } from './Dialog.tsx'
-import { Icon, type IconName } from './icons.tsx'
+import type { IconName } from './icons.tsx'
 import { PressButton } from './PressButton.tsx'
 import { initials } from './ServerRail.tsx'
 import { Radios } from './SettingsKit.tsx'
 import { sessionActions } from './Sheet.tsx'
+import { StateSign } from './state-sign.tsx'
 import { StopButton } from './StopButton.tsx'
 import { machineName, store, useStore } from './store.ts'
 import { numberText } from './time-format.ts'
@@ -122,7 +123,7 @@ function MoveSheet({ found, onClose, onMove }: { found: NonNullable<Move['found'
 
 export const MoveRows = ({ rows }: { rows: Row[] }) => rows.map((r) => (
   <div key={r.id} className={`settings-list-row settings-health-row ${r.state}`} data-check={r.id}>
-    <Icon name={r.icon} size={20} />
+    <StateSign state={r.state} icon={r.icon} />
     <div className="settings-item-text">
       <div className="settings-label">{r.title}</div>
       <div className="settings-item-note" role="status">{r.line}</div>

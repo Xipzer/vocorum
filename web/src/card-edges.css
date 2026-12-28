@@ -8,6 +8,7 @@
      running  the accent: under way
      waiting  amber: waiting on someone (an approval, a decision)
      stale    amber: no word for a while (a job with no update)
+     warn     amber: a catch to know before one goes on (everyone an administrator, in Settings)
      done     green
      failed   red
      idle     the raised line: not started, skipped
@@ -27,7 +28,7 @@
   background: linear-gradient(to right, var(--edge, var(--line-raised)) 4px, transparent 4px) padding-box;
 }
 [data-edge='info'], [data-edge='running'] { --edge: var(--accent-mark); }
-[data-edge='waiting'], [data-edge='stale'] { --edge: var(--warn); }
+[data-edge='waiting'], [data-edge='stale'], [data-edge='warn'] { --edge: var(--warn); }
 [data-edge='done'] { --edge: var(--ok); }
 [data-edge='failed'] { --edge: var(--danger); }
 [data-edge='idle'] { --edge: var(--line-raised); }
@@ -42,5 +43,7 @@
 /* A failed scheduled message or routine stays a row of its list, its text on the same left edge as the
    rows around it: the edge is drawn on the row itself, inside its own left padding, with no card round it. */
 .reminder-row[data-edge]:not(.due) { --edge-at: 0px; }
+/* On a computer a setting is a row on the page itself, with no card: the edge stands beside its words, which stay in line with the rest. */
+.settings-layer:not(.phone) .settings-item[data-edge]::before { left: -16px; }
 /* The in-app notification's outline is an inset shadow. */
 .notice { --edge-at: 0px; }

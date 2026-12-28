@@ -17,6 +17,7 @@ import { weekdayTime } from './text.ts'
 import { haptic } from './haptics.ts'
 import { useWish } from './wish.ts'
 import { PressButton, usePressed } from './PressButton.tsx'
+import { StateSign, type Standing } from './state-sign.tsx'
 import { Waits } from './WaitRing.tsx'
 export { Switch } from './Switch.tsx'
 
@@ -218,10 +219,11 @@ export function ColourChoice({ target, label, value: saved, onSave, disabled, gr
   )
 }
 
-export function Item({ label, note, children, stack, foot }: { label: ReactNode; note?: ReactNode; children?: ReactNode; stack?: boolean; /** A bar for what is under way in it (Fold), along its foot. */ foot?: ReactNode }) {
+export function Item({ label, note, children, stack, foot, state, edge }: { label: ReactNode; note?: ReactNode; children?: ReactNode; stack?: boolean; /** A bar for what is under way in it (Fold), along its foot. */ foot?: ReactNode; /** How it stands: its sign, before the words. */ state?: Standing; /** A catch he has to know before he goes on, at most one a page: the card's edge (card-edges.css). */ edge?: 'info' | 'warn' }) {
   const id = useId()
   return (
-    <div className={`settings-item${stack ? ' stack' : ''}`}>
+    <div className={`settings-item${stack ? ' stack' : ''}`} data-edge={edge}>
+      {state && <StateSign state={state} />}
       <div className="settings-item-text">
         <div className="settings-label" dir="auto">{label}</div>
         {note && <div className="settings-item-note" id={id}>{note}</div>}

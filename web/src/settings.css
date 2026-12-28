@@ -1070,16 +1070,6 @@ select.settings-input {
 .settings-list-edit > .button {
   margin-bottom: calc(8px + (var(--set-field, 40px) - 32px) / 2);
 }
-.settings-online {
-  flex: none;
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  background: var(--text-faint);
-}
-.settings-online.on {
-  background: var(--ok);
-}
 .settings-confirm {
   flex: 1;
   display: flex;
@@ -1383,7 +1373,7 @@ select.settings-input {
   border-end-start-radius: var(--r-group);
   border-end-end-radius: var(--r-group);
 }
-.settings-layer.phone :is(.settings-item + .settings-item, .settings-item + .settings-said:empty + .settings-item, .settings-channel:not(.category) + .settings-channel:not(.category), .settings-list > :not(:first-child))::before {
+.settings-layer.phone :is(.settings-item + .settings-item:not([data-edge]), .settings-item + .settings-said:empty + .settings-item, .settings-channel:not(.category) + .settings-channel:not(.category), .settings-list > :not(:first-child))::before {
   content: '';
   position: absolute;
   inset: 0 0 auto 16px;
@@ -1543,13 +1533,14 @@ select.settings-input {
   flex: 1;
   min-width: 0;
 }
-/* Keep the full value for assistive technology even when the trailing
+/* What stands at the end of a row: the theme in use, or what waits on that page, in the colour of words for it. That has a
+   fifth of the text's own colour in it, so it is read on a phone's cards and on the row picked or pressed too, in every theme.
+   Keep the full value for assistive technology even when the trailing
    disclosure has to shorten. The label and chevron keep their places. */
-.settings-phone-row[data-icon='palette'][aria-description] > span { min-width: max-content; }
-.settings-phone-row[data-icon='palette'][aria-description] > svg:last-child { order: 1; flex: none; }
-.settings-phone-row[data-icon='palette'][aria-description]::after {
+.settings-phone-row[aria-description] > span { min-width: max-content; }
+.settings-phone-row[aria-description] > svg:last-child { order: 1; flex: none; }
+:is(.settings-phone-row, .settings-nav-item)[aria-description]::after {
   content: attr(aria-description);
-  margin-right: -9px;
   min-width: 0;
   white-space: nowrap;
   overflow: clip visible;
@@ -1557,6 +1548,11 @@ select.settings-input {
   color: var(--text-muted);
   font: 400 14px/20px var(--font);
 }
+.settings-phone-row[aria-description]::after { margin-right: -9px; }
+/* A computer's list is narrow: there a count stands without its words, which come as the pointer rests on the row. */
+.settings-nav-item[aria-description]::after { content: attr(data-end); flex: none; margin-left: auto; }
+:is(.settings-phone-row, .settings-nav-item)[data-tone='warn']::after { color: color-mix(in srgb, var(--warn-text) 80%, var(--text-strong)); }
+:is(.settings-phone-row, .settings-nav-item)[data-tone='ok']::after { color: color-mix(in srgb, var(--ok-text) 80%, var(--text-strong)); }
 .settings-phone-row.red > svg:first-child {
   color: inherit;
 }
@@ -2539,18 +2535,33 @@ select.settings-input {
   color: var(--accent-ink);
 }
 
-/* Setup and health (SettingsHealth.tsx): a mark per row, in the colour of its state. */
-.settings-health-row > svg {
-  color: var(--text-faint);
+/* How something stands (state-sign.tsx): its sign in the colour of words for that state. */
+.state-sign {
+  flex: none;
 }
-.settings-health-row.done > svg {
-  color: var(--ok);
+.state-sign.ok {
+  color: var(--ok-text);
 }
-.settings-health-row.todo > svg {
+.state-sign.warn {
   color: var(--warn-text);
 }
-.settings-health-row.problem > svg {
+.state-sign.danger {
   color: var(--danger-text);
+}
+.state-sign.info {
+  color: var(--info-text);
+}
+/* On a line of words. */
+.settings-note > .state-sign {
+  margin-right: 6px;
+  vertical-align: -3px;
+}
+/* Before a setting it stands as near as before a check, and the rows around it begin their words where its own do. */
+.settings-item > .state-sign {
+  margin-right: -4px;
+}
+.settings-group:has(> .settings-item > .state-sign) > .settings-item:not(:has(> .state-sign)) > .settings-item-text {
+  margin-left: 32px;
 }
 /* The error style: red tint and border on the thing that failed, its Retry inside. */
 /* "12 fine", what stands folded at the end: the whole line opens it. */
@@ -2563,8 +2574,9 @@ select.settings-input {
   color: var(--text-muted);
   text-align: left;
 }
-.settings-health-rest > svg { transition: rotate var(--fold-turn) ease; }
-.settings-health-rest[aria-expanded='false'] > svg { rotate: -90deg; }
+.settings-health-rest > svg:first-child { transition: rotate var(--fold-turn) ease; }
+.settings-health-rest[aria-expanded='false'] > svg:first-child { rotate: -90deg; }
+.settings-health-rest > .state-sign { margin-right: -6px; }
 @media (hover: hover) {
   .settings-health-rest:hover { color: var(--text-strong); }
 }

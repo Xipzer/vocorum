@@ -31,6 +31,7 @@ import { MoveRows, useMove } from './MoveFromDiscord.tsx'
 import { NotLoaded } from './NotLoaded.tsx'
 import { TalkSetup } from './TalkSetup.tsx'
 import { relative } from './time-format.ts'
+import { StateSign } from './state-sign.tsx'
 import { VoiceNotesGroup } from './VoiceNotesHere.tsx'
 import { Waits } from './WaitRing.tsx'
 import { openOutside } from './outside.ts'
@@ -42,10 +43,16 @@ const GROUPS: Array<{ id: SetupHealthRow['group']; title: string }> = [
   { id: 'security', title: 'Security' },
   { id: 'hub', title: 'Hub' },
 ]
-const MARK = { done: 'tick', todo: 'warn', problem: 'error' } as const
 const knownHealth = known<SetupHealth>()
 // The hub takes seconds to look at everything: until then the page says what it found last, and when.
 const lastHealth = lastRead<SetupHealth>('setup-health')
+const lastNeeds = lastRead<number>('setup-health-needs')
+/** How many things need him, as this page said last: for its row in the list of Settings, which asks the hub nothing. The checks of
+ *  another day say nothing about now. */
+export function needsKnown() {
+  const last = lastNeeds.get()
+  return last && Date.now() - last.at < 86_400_000 ? last.value : 0
+}
 const ORDER = { problem: 0, todo: 1, done: 2 }
 // After he comes back from Discord's sign-in, read again this long after each read that found nothing new
 // (at 3 and 10 seconds) before saying nothing came back.
@@ -100,7 +107,7 @@ export function takeSetupReturn(): boolean {
   return true
 }
 
-export function SetupHealthPage({ onOpen }: { onOpen: (section: string) => void }) {
+export function SetupHealthPage({ onOpen, onNeeds }: { onOpen: (section: string) => void; onNeeds: (things: number) => void }) {
   const [health, setHealth] = useState<SetupHealth | null>(() => knownHealth.get('') ?? lastHealth.get()?.value ?? null)
   useKnown(knownHealth, '', health)
   const latest = useRef<SetupHealth | null>(health)
@@ -209,6 +216,11 @@ export function SetupHealthPage({ onOpen }: { onOpen: (section: string) => void 
   const hidden = checks.filter((r) => r.ignored).length, fine = checks.filter((r) => !r.ignored && !needed.has(r.id)).length + (move?.rows.filter((r) => !needed.has(r.id)).length ?? 0)
   const open = checks.filter((r) => r.state !== 'done' && !r.ignored).length + (move?.needs ?? 0)
   const summary = !health ? '' : open ? `${open} ${open === 1 ? 'thing needs' : 'things need'} you.` : 'All set.'
+  useEffect(() => {
+    if (!health) return
+    lastNeeds.set(open, health.checked_at)
+    onNeeds(needsKnown())
+  }, [health, open, onNeeds])
   // The Discord comparison stays above the servers it found; what is worst comes first.
   const groups = (which: (r: SetupHealthRow) => unknown, up: boolean) => GROUPS.map((g) => {
     const rows = checks.filter((r) => r.group === g.id && which(r)).sort((a, b) => Number(b.id === 'discord-servers') - Number(a.id === 'discord-servers') || ORDER[a.state] - ORDER[b.state])
@@ -220,7 +232,7 @@ export function SetupHealthPage({ onOpen }: { onOpen: (section: string) => void 
           <MoveRows rows={moves} />
           {rows.map((r) => (
             <div key={r.id} className={`settings-list-row settings-health-row ${r.state}`} data-check={r.id}>
-              <Icon name={MARK[r.state]} size={20} />
+              <StateSign state={r.state} />
               <div className="settings-item-text">
                 <div className="settings-label">{r.title}</div>
                 {r.run?.id === 'close-local-access'
@@ -265,7 +277,7 @@ export function SetupHealthPage({ onOpen }: { onOpen: (section: string) => void 
   return (
     <Page title="Setup and health">
       <Group
-        note={health ? `${summary} Checked ${relative(health.checked_at)}.` : summary}
+        note={health ? <>{!open && <StateSign state="done" size={16} />}{summary} Checked {relative(health.checked_at)}.</> : summary}
         action={
           <button className="button" disabled={checking} onClick={() => check(true)}>
             <Waits on={checking && !!health} failed={!!failed}>Check now</Waits>
@@ -282,6 +294,7 @@ export function SetupHealthPage({ onOpen }: { onOpen: (section: string) => void 
         <Group>
           <button type="button" className="settings-health-rest" aria-expanded={showAll} aria-controls="settings-health-rest" onClick={() => setShowAll(!showAll)}>
             <Icon name="down" size={18} />
+            {fine > 0 && <StateSign state="done" size={16} />}
             {[fine && `${fine} fine`, hidden && `${hidden} ignored`].filter(Boolean).join(', ')}
           </button>
           <Fold open={showAll} id="settings-health-rest">{groups((r) => r.ignored || !needed.has(r.id), false)}</Fold>

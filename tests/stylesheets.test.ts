@@ -633,6 +633,22 @@ test('no sign in the list of Settings has a colour of its own', () => {
   expect(own.map(([, of]) => of!.trim())).toEqual([])
 })
 
+// Backup, Setup and health and Updates each had a map of their own, or none, and the same tick was then another green.
+test('how something stands has one sign and one colour on every page of Settings that says it', () => {
+  const said = (file: string) => fs.readFileSync(path.join(dir, file), 'utf8')
+  const pages = ['SettingsBackup.tsx', 'SettingsHealth.tsx', 'HubUpdate.tsx', 'MoveFromDiscord.tsx']
+  expect(pages.filter((file) => !/<StateSign |state=\{stands\(/.test(said(file)))).toEqual([])
+  // None names a sign of the map itself, but for a server on its way over, whose sign says which part of it stands so, and
+  // the arrow of an update, which is its button too.
+  const map = said('state-sign.tsx'), signs = [...map.slice(map.indexOf('STATE_SIGNS'), map.indexOf('as const')).matchAll(/\['([\w-]+)', '/g)].map((m) => m[1]!).filter((sign) => sign !== 'download')
+  expect(signs).toContain('tick')
+  expect(pages.filter((file) => file !== 'MoveFromDiscord.tsx').flatMap((file) => signs.filter((sign) => new RegExp(`name=(\\{[^}]*)?["']${sign}["']|\\['${sign}'`).test(said(file))).map((sign) => `${sign} in ${file}`))).toEqual([])
+  // And no sheet gives them another colour.
+  const rules = listed.flatMap((file) => [...said(file).replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^{}]*)\}/g)])
+  const coloured = rules.filter(([, of, says]) => /(^|[\s;])(color|fill|stroke):/.test(says!) && (/\.state-sign/.test(of!) || (/\.(settings-health-row|update-state|settings-item)\b/.test(of!) && /svg/.test(of!))))
+  expect(coloured.map(([, of]) => of!.trim()).sort()).toEqual(['.state-sign.danger', '.state-sign.info', '.state-sign.ok', '.state-sign.warn'])
+})
+
 // The pale amber is lost on a light card, and that of words is brown there: what is thin and warns, a dot, a line or a bar, is
 // drawn in --warn-icon.
 test('no words are in the pale amber, and nothing thin is drawn in it or in that of words', () => {

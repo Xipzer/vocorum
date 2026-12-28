@@ -8,7 +8,7 @@ import { PassesPage } from './passes.tsx'
 import { passesHere } from './pass-list.ts'
 import { BackupPage } from './SettingsBackup.tsx'
 import { SecretsPage } from './SettingsSecrets.tsx'
-import { SetupHealthPage, takeSetupReturn } from './SettingsHealth.tsx'
+import { needsKnown, SetupHealthPage, takeSetupReturn } from './SettingsHealth.tsx'
 import { developerMode, setDeveloperMode } from './developer.ts'
 import { CreateChannelDialog } from './CreateChannel.tsx'
 import { useWorksIn } from './channel-agent.ts'
@@ -42,6 +42,7 @@ import { cardGrows } from './card-grows.ts'
 import { chrome, WindowFrame } from './TitleBar.tsx'
 import { goTo, useBackEntry, useLayer, useModal } from './layers.ts'
 import { disablePush, effective, enablePush, FOREVER, LEVEL_TEXT, MUTE_FOR, pushSupported } from './notify.ts'
+import { useUpdateAction } from './HubUpdate.tsx'
 import { desktopUpdates, UpdatesPage } from './UpdateCheck.tsx'
 import { cameBack } from './update-press.ts'
 import { appInfo, native } from './native.ts'
@@ -87,6 +88,7 @@ import { W } from './menu-words.ts'
 import { tipsOn } from './tips.tsx'
 import { E } from './emoji.tsx'
 import { firstSign } from '../../src/signs.ts'
+import { deviceIcon } from './device-icon.ts'
 import { directionOf, inSentence, sideBySide } from './direction.ts'
 
 const LEVELS: Array<{ id: NotifyLevel; label: string; note: string }> = [
@@ -95,7 +97,7 @@ const LEVELS: Array<{ id: NotifyLevel; label: string; note: string }> = [
   { id: 'nothing', label: 'Nothing', note: 'No notifications.' },
 ]
 
-type NavItem = { id: string; label: string; icon?: IconName; red?: boolean; run?: () => void; keywords?: string }
+type NavItem = { id: string; label: string; icon?: IconName; red?: boolean; run?: () => void; keywords?: string; /** What waits for him on that page, at the end of its row: only what the app knows already. `short`: where a computer's narrow list has no room for the words beside the page's name. */ waits?: { says: string; short?: string; tone: 'ok' | 'warn' } }
 type NavGroup = { heading?: string; items: NavItem[] }
 
 const usePhone = () => useMediaQuery(PHONE)
@@ -367,6 +369,8 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, foot
   }
   // Picked while the last page still goes: that one comes back from where it is, and the list goes from where it is.
   const pick = (item: NavItem) => (item.run ? item.run() : off === null ? onSection(item.id) : goesFromHere(() => flushSync(() => onSection(item.id))))
+  // What stands at the end of a row (settings.css draws it from here), read out after its name.
+  const end = (item: NavItem, says = item.waits?.says) => ({ 'data-tone': item.waits?.tone, 'aria-label': says && item.label, 'aria-description': says })
   // Discord's settings search: the nav keeps the sections whose name or settings match.
   const [query, setQuery] = useState('')
   const words = query.toLowerCase().split(/\s+/).filter(Boolean)
@@ -609,8 +613,7 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, foot
                         if (!item.run) opener.current = e.currentTarget
                         pick(item)
                       }}
-                        aria-label={item.id === 'appearance' && themeLabel ? item.label : undefined}
-                        aria-description={item.id === 'appearance' ? themeLabel : undefined}>
+                        {...end(item, item.id === 'appearance' ? themeLabel : undefined)}>
                         {item.icon && <Icon name={item.icon} size={26} />}
                         <span>{item.label}</span>
                         {!item.run && <Icon name="chevron" size={18} />}
@@ -655,7 +658,7 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, foot
             {group.heading && <div className="settings-nav-head" dir="auto">{group.heading}</div>}
             {group.items.map((item) => (
               <Fragment key={item.id}>
-                <button className={`settings-nav-item${item.red ? ' red' : ''}`} data-icon={item.icon} aria-current={item.id === section ? 'page' : undefined} onClick={() => pick(item)}>
+                <button className={`settings-nav-item${item.red ? ' red' : ''}`} data-icon={item.icon} aria-current={item.id === section ? 'page' : undefined} {...end(item)} data-end={item.waits?.short ?? item.waits?.says} title={item.waits?.short && item.waits.says} onClick={() => pick(item)}>
                   {item.icon && <Icon name={item.icon} size={20} />}
                   <span dir="auto">{item.label}</span>
                 </button>
@@ -993,7 +996,10 @@ function DevicesPage({ add }: { add?: { current: boolean } }) {
         </Confirm>
       ) : (
         <>
-          <i className={`settings-online${d.online ? ' on' : ''}`} role="img" aria-label={d.online ? 'Online' : 'Offline'} />
+          <span className={`settings-device${d.online ? ' on' : ''}`} role="img" aria-label={d.online ? 'Online' : 'Offline'}>
+            <Icon name={deviceIcon(d.name, d.app?.platform)} size={24} />
+            {d.online && <i className="presence online" />}
+          </span>
           <div className="settings-item-text">
             <div className="settings-label" dir="auto">{d.name}</div>
             <div className="settings-item-note">
@@ -1125,7 +1131,7 @@ function PushGroup({ state }: { state: HubState }) {
   }
   return (
     <Group title="This device">
-      <Item label="Push notifications" note={supported ? undefined : 'This browser can’t receive push notifications. On iPhone, add Vocorum to the Home Screen first.'}>
+      <Item label="Push notifications" edge={supported ? undefined : 'info'} note={supported ? undefined : 'This browser can’t receive push notifications. On iPhone, add Vocorum to the Home Screen first.'}>
         <Switch label="Push notifications on this device" checked={on} saving={busy} disabled={!supported && !on} onChange={(v) => void toggle(v)} />
       </Item>
       {on && (
@@ -2017,6 +2023,7 @@ export function Settings({ initial, onClose }: { initial?: string; onClose: () =
   // Windows share the persisted server selection. Never retarget an open
   // Members layer to the server another window has just selected.
   const [origin] = useState(() => ({ viewer: navigationViewer(state), guild: state && currentGuild(state).id }))
+  const [needs, setNeeds] = useState(needsKnown), update = useUpdateAction()
   const moved = picked === 'members' && (!state || navigationViewer(state) !== origin.viewer || currentGuild(state).id !== origin.guild)
   useLayoutEffect(() => {
     if (picked !== 'members') return
@@ -2034,12 +2041,14 @@ export function Settings({ initial, onClose }: { initial?: string; onClose: () =
   const section = phone && picked === 'keybinds' ? null : picked ?? (phone ? null : isGuest(state) ? 'devices' : 'account')
   const guild = currentGuild(state)
   const kept = (i: NavItem) => !isGuest(state) || GUEST_SECTIONS.has(i.id)
+  const waiting = (i: NavItem): NavItem => i.id === 'health' && needs ? { ...i, waits: { says: `${needs} ${needs === 1 ? 'needs' : 'need'} you`, short: String(needs), tone: 'warn' } }
+    : i.id === 'updates' && update ? { ...i, waits: { says: 'Ready', tone: 'ok' } } : i
   const user: NavGroup[] = [
     // Link previews and the owner's recording switch are not on everyone's Privacy: search knows their words only where they are.
     // Setup and health: the hub owner's alone, on a hub that has it.
-    { heading: 'User Settings', items: USER_SECTIONS.filter(kept).filter((i) => i.id !== 'passes' || passesHere()).filter((i) => i.id !== 'health' || (state.hub_owner === true && state.features?.includes('setup-health') === true)).filter((i) => i.id !== 'backup' || state.features?.includes('backup') === true).map((i) => (i.id === 'privacy' ? { ...i, keywords: [i.keywords, canLock() && 'app lock face id touch id windows hello passcode', showsPreviews(state) && 'link previews notes on previews', recordsUse(state) && 'how you use the app record how i use the app recording show touches see the timeline erase what was recorded felt wrong'].filter(Boolean).join(' ') } : i)) },
+    { heading: 'User Settings', items: USER_SECTIONS.filter(kept).filter((i) => i.id !== 'passes' || passesHere()).filter((i) => i.id !== 'health' || (state.hub_owner === true && state.features?.includes('setup-health') === true)).filter((i) => i.id !== 'backup' || state.features?.includes('backup') === true).map((i) => (i.id === 'privacy' ? { ...i, keywords: [i.keywords, canLock() && 'app lock face id touch id windows hello passcode', showsPreviews(state) && 'link previews notes on previews', recordsUse(state) && 'how you use the app record how i use the app recording show touches see the timeline erase what was recorded felt wrong'].filter(Boolean).join(' ') } : waiting(i))) },
     // Updates: this app's on desktop, the hub's own for its owner.
-    { heading: 'App Settings', items: APP_SECTIONS.filter(kept).filter((i) => i.id === 'keybinds' ? !phone : i.id !== 'updates' || desktopUpdates || state.hub_owner === true) },
+    { heading: 'App Settings', items: APP_SECTIONS.filter(kept).filter((i) => i.id === 'keybinds' ? !phone : i.id !== 'updates' || desktopUpdates || state.hub_owner === true).map(waiting) },
     ...(signedIn.local ? [] : [{ items: [{ id: 'signout', label: 'Log Out', icon: 'signout' as const, red: true, run: askLogOut }] }]),
   ]
   // Channels, roles and permissions only for people who may manage them, like Discord.
@@ -2062,7 +2071,7 @@ export function Settings({ initial, onClose }: { initial?: string; onClose: () =
     : section === 'secrets' ? <SecretsPage />
     : section === 'passes' ? <PassesPage />
     : section === 'backup' ? <BackupPage />
-    : section === 'health' ? <SetupHealthPage onOpen={setPicked} />
+    : section === 'health' ? <SetupHealthPage onOpen={setPicked} onNeeds={setNeeds} />
     : section === 'advanced' ? <AdvancedPage />
     : section === 'server' ? <ServerPage key={guild.id} state={state} />
     : section === 'channels' ? <ChannelsPage key={guild.id} state={state} />

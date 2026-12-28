@@ -23,7 +23,7 @@ const settings = async (p: Page) => {
 const page = (p: Page, name: string) => p.locator('.settings-layer').getByRole('button', { name, exact: true }).first().click()
 
 for (const [name, url, label, there] of [
-  ['Devices', /\/client\/devices$/, 'Loading your devices', '.settings-list-row .settings-online:not(.outlines *)'],
+  ['Devices', /\/client\/devices$/, 'Loading your devices', '.settings-list-row .settings-device'],
   ['Secrets', /\/client\/secrets$/, 'Loading your secrets', 'text=No secrets yet.'],
   ['Setup and health', /\/client\/setup\/health/, 'Checking setup and health', '.settings-health-row:not(.outlines *)'],
   ['Updates', /\/client\/devices$/, 'Loading your devices', null],
@@ -114,7 +114,7 @@ test.skipIf(!behaviour)('computer: secrets and devices that could not be read sa
     down = false
     await hub.away()
     await hub.back()
-    await p.locator('.settings-list-row .settings-online:not(.outlines *)').first().waitFor()
+    await p.locator('.settings-list-row .settings-device').first().waitFor()
   } finally { await p.context().close() }
 }, 60_000)
 

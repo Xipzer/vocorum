@@ -312,7 +312,8 @@ export function NewCode({ who }: { who: { id: string; name: string } }) {
 // --- roles
 
 // One toggle per permission, grouped like Discord's role editor.
-function PermissionSwitches({ value, editable, grantable, onChange }: { value: bigint; editable: boolean; grantable: (bit: bigint) => boolean; onChange: (next: bigint) => void }) {
+/** `everyone`: what each person on the server may do, not those of one role. */
+function PermissionSwitches({ value, everyone, editable, grantable, onChange }: { value: bigint; everyone: boolean; editable: boolean; grantable: (bit: bigint) => boolean; onChange: (next: bigint) => void }) {
   return (
     <>
       {PERMISSION_GROUPS.map((group) => (
@@ -321,7 +322,7 @@ function PermissionSwitches({ value, editable, grantable, onChange }: { value: b
             const on = (value & p.bit) !== 0n
             const locked = !editable || (!on && !grantable(p.bit))
             return (
-              <Item key={p.label} label={p.label} note={!editable || on || grantable(p.bit) ? p.note : `${p.note} You don’t have this permission, so you can’t grant it.`}>
+              <Item key={p.label} label={p.label} edge={everyone && on && p.bit === P.ADMINISTRATOR ? 'warn' : undefined} note={!editable || on || grantable(p.bit) ? p.note : `${p.note} You don’t have this permission, so you can’t grant it.`}>
                 <Switch label={p.label} checked={on} disabled={locked} onChange={(next) => onChange(next ? value | p.bit : value & ~p.bit)} />
               </Item>
             )
@@ -375,7 +376,7 @@ function RoleEditor({ state, ctx, role, onBack }: { state: HubState; ctx: GuildC
             </Item>
           </Group>
         )}
-        <PermissionSwitches value={bits(role.permissions)} editable={editable && !ctx.sendingPermissions(role)} grantable={ctx.grantable} onChange={(next) => patch({ permissions: String(next) })} />
+        <PermissionSwitches value={bits(role.permissions)} everyone={everyone} editable={editable && !ctx.sendingPermissions(role)} grantable={ctx.grantable} onChange={(next) => patch({ permissions: String(next) })} />
         {!everyone && (
           <Group title={`Members · ${holders.length}`}>
             {holders.length === 0 && <p className="settings-empty">Nobody has this role yet.</p>}
@@ -1109,6 +1110,7 @@ export function ServerPermissionsPage({ state }: { state: HubState }) {
       {everyone && (
         <PermissionSwitches
           value={bits(everyone.permissions)}
+          everyone
           editable={ctx.canRoles && !ctx.checking && !ctx.sendingPermissions(everyone)}
           grantable={ctx.grantable}
           onChange={(next) => void feedback.run(() => ctx.editRole(everyone, { permissions: String(next) }))}

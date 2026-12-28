@@ -16,11 +16,18 @@ import { PressButton } from './PressButton.tsx'
 import { confirmSecret } from './secret-confirm.ts'
 import { room } from './service-words.ts'
 import { Feedback, Group, Item, Page, Radios, useFeedback } from './SettingsKit.tsx'
+import type { Standing } from './state-sign.tsx'
 import { store } from './store.ts'
 import { dateTime } from './text.ts'
 import { WaitLine } from './WaitRing.tsx'
 
 const KEY = 'backup-key'
+// A nightly copy that is older has missed a night at least.
+const FRESH_MS = 2 * 86_400_000
+/** How the last one in a place stands: nothing to say of it while there is none. One that failed since is there to be looked at,
+ *  one whose place was only away is not. */
+const stands = (went: BackupView['there']): Standing | undefined =>
+  went?.at ? (went.why && !went.away) || Date.now() - went.at > FRESH_MS ? 'todo' : 'done' : undefined
 
 export function BackupPage() {
   const [now, setNow] = useState<BackupView | null>(() => knownBackup.get('') ?? null)
@@ -67,7 +74,7 @@ export function BackupPage() {
   })
   const last = (went: BackupView['there']) => running ? <WaitLine>Making one now</WaitLine> : went?.at ? `${dateTime(went.at)} · ${room(went.bytes ?? 0)}` : went?.why ? 'None yet' : 'None yet. The first comes by itself soon.'
   const row = (label: string, went: BackupView['there'], control?: React.ReactNode) => (
-    <Item label={label} note={<>{last(went)}{!running && went?.why && <><br />{went.why}</>}</>}>{control}</Item>
+    <Item label={label} state={stands(went)} note={<>{last(went)}{!running && went?.why && <><br />{went.why}</>}</>}>{control}</Item>
   )
   return (
     <Page title="Backup" stacked>

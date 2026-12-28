@@ -17,7 +17,7 @@
    --dot-x and --dot-y (from the holder's right and bottom), --dot-cut (the gap around it) and
    --dot-inset (the holder's padding around the picture). The holder is a grid: in a block an image stands on a
    line of text, whose foot makes the holder taller than the picture, and the cut then misses the dot. */
-:is(.member-avatar, .dm-avatar, .title-avatar, .profile-avatar) {
+:is(.member-avatar, .dm-avatar, .title-avatar, .profile-avatar), .settings-device {
   display: grid;
   --dot: 10px;
   --dot-x: 0px;
@@ -25,8 +25,17 @@
   --dot-cut: 3px;
   --dot-inset: 0px;
 }
-:is(.member-avatar, .dm-avatar, .title-avatar, .profile-avatar):has(> :is(.presence, .system-light)) > .avatar {
+:is(.member-avatar, .dm-avatar, .title-avatar, .profile-avatar):has(> :is(.presence, .system-light)) > .avatar,
+.settings-device.on > svg {
   mask: radial-gradient(circle calc(var(--dot) / 2 + var(--dot-cut)) at calc(100% + var(--dot-inset) - var(--dot-x) - var(--dot) / 2) calc(100% + var(--dot-inset) - var(--dot-y) - var(--dot) / 2), transparent 98%, #000 100%);
+}
+/* What a device is, in Settings, and at its corner the dot of one in use now. */
+.settings-device {
+  position: relative;
+  flex: none;
+  color: var(--text-strong);
+  --dot: 8px;
+  --dot-cut: 2px;
 }
 .presence {
   position: absolute;
