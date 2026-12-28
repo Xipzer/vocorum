@@ -255,7 +255,7 @@ test.skipIf(!ready)('the chat: written, not delivered yet, refused; no request, 
   await refuse(page, 'bad-text')
   await box.fill('Once more')
   await box.press('Enter')
-  await page.getByText('That is too long for one message.').waitFor()
+  await page.getByText('That is too long for one message', { exact: true }).waitFor()
   expect(await box.inputValue()).toBe('Once more')
   await page.context().close()
 }, 60_000)

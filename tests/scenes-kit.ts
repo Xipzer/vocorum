@@ -165,7 +165,8 @@ async function messageMenu(stage: Stage, text: string, channel = stage.s.gallery
 }
 // One of an open menu's rows. A tablet's sheet card is shorter than its rows: a row under its edge is reached by scrolling it.
 async function pick(stage: Stage, name: string | RegExp) {
-  const item = stage.p.getByRole('menuitem', { name, ...(typeof name === 'string' && { exact: true }) }).first()
+  const by = { name, ...(typeof name === 'string' && { exact: true }) }
+  const item = stage.p.getByRole('menuitem', by).or(stage.p.getByRole('alertdialog').getByRole('button', by)).first()
   // Where it rests: a tap while the sheet still settles can land on nothing.
   await centre(item)
   for (let i = 0; stage.touch && i < 4 && (await item.boundingBox())!.y + 60 > stage.size.height; i++) await drag(stage, stage.size.width / 2, stage.size.height - 200, stage.size.height - 600)

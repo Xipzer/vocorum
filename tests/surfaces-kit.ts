@@ -140,10 +140,11 @@ export const menu = async ({ p, touch }: Walk, on: Locator) => {
   await (touch ? on.dispatchEvent('contextmenu') : on.click({ button: 'right' }))
   await allOfIt(p)
 }
-export const pick = async (at: Walk, name: string | RegExp) => { await atRest(at.p); await at.p.getByRole('menuitem', { name }).first().dispatchEvent('click') }
+/** A row of the open menu, or what an open question does. */
+export const pick = async (at: Walk, name: string | RegExp) => { await atRest(at.p); await at.p.getByRole('menuitem', { name }).or(at.p.getByRole('alertdialog').getByRole('button', { name })).first().dispatchEvent('click') }
 export const message = ({ p }: Walk, text: string) => p.locator('.app > .chat .message', { hasText: text }).last()
 const shut = async ({ p }: Walk, what: Locator) => { await p.keyboard.press('Escape'); await what.waitFor({ state: 'detached' }) }
-export const dialog = ({ p }: Walk, name: string | RegExp) => p.getByRole('dialog', { name }).last()
+export const dialog = ({ p }: Walk, name: string | RegExp) => p.getByRole('dialog', { name }).or(p.getByRole('alertdialog', { name })).last()
 
 export const settings = async (at: Walk) => {
   await channels(at)

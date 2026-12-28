@@ -96,7 +96,7 @@ const gap = (p: Page) => list(p).evaluate((el) => el.scrollHeight - el.clientHei
 // animations and transitions run on or under them, and the first match's height. Every CSS
 // animation seen on or under a probe is kept as "name duration pseudo", including ones too
 // short to span a frame.
-type Probe = [number, number, number]
+type Probe = [number, number, number, number]
 type Frame = { t: number; top: number; tall: number; gap: number } & Record<string, Probe>
 type Recording = { frames: Frame[]; seen: Record<string, string[]>; reached: boolean }
 // The end state: each probe's match count, or 'still' for the list at rest after moving.
@@ -130,7 +130,9 @@ const record = async (p: Page, probes: Record<string, string>, until: Until) => 
               const waits = (a: Animation) => a instanceof CSSTransition && Number(a.currentTime ?? 0) < (a.effect?.getTiming().delay ?? 0)
               const running = found.flatMap((f) => f.getAnimations({ subtree: true })).filter((a) => !waits(a))
               for (const a of running) if (a instanceof CSSAnimation) seen[name]!.add(`${a.animationName} ${a.effect?.getTiming().duration} ${(a.effect as KeyframeEffect).pseudoElement ?? ''}`)
-              row[name] = [found.length, running.length, found[0]?.offsetHeight ?? 0]
+              // What changes how it looks, not where it stands: a row goes along with what comes under it.
+              const looks = running.filter((a) => (a.effect as KeyframeEffect).getKeyframes().some((k) => Object.keys(k).some((key) => !['offset', 'computedOffset', 'easing', 'composite', 'transform', 'translate'].includes(key))))
+              row[name] = [found.length, running.length, found[0]?.offsetHeight ?? 0, looks.length]
             }
             const prev = frames.at(-1)
             frames.push(row)
@@ -537,7 +539,7 @@ test.skipIf(!ready)('starting a reply shows its bar and highlights the message o
   // It was whole by the frame due after the last one that showed it growing; a busy computer draws that one late.
   const whole = Math.max(0, tall.indexOf(tall.at(-1)!) - 1)
   expect(frames[at + whole]!.t + 1000 / 60 - frames[at]!.t).toBeLessThan(260)
-  expect(frames.slice(at).every((f) => f.bar![0] === 1 && f.target![0] === 1 && f.target![1] === 0)).toBe(true)
+  expect(frames.slice(at).every((f) => f.bar![0] === 1 && f.target![0] === 1 && f.target![3] === 0)).toBe(true)
   // The highlight is Vocorum's own highlight colour, and stays under the pointer.
   const colours = await message.evaluate((el) => {
     const probe = document.createElement('div')

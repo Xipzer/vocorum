@@ -67,7 +67,7 @@ export const hold = async ({ p, touch }: At, on: Locator) => {
   await settle(p)
   await (touch ? on.dispatchEvent('contextmenu') : on.click({ button: 'right' }))
 }
-const item = ({ p }: At, name: string | RegExp) => p.getByRole('menuitem', { name }).first()
+const item = ({ p }: At, name: string | RegExp) => p.getByRole('menuitem', { name }).or(p.getByRole('alertdialog').getByRole('button', { name })).first()
 /** A row's menu with all that is in it. */
 const menuOf = (id: () => string, from = kimaki, whole = true) => async (at: At) => { await list(from)(at); await hold(at, row(at, id())); if (whole) await allOfIt(at.p); await settle(at.p) }
 const his = async (at: At) => { await list(website)(at); await at.press(at.p.locator('.user-panel-me')); await at.p.locator('.profile-dock button').first().waitFor() }
