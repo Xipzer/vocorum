@@ -6,6 +6,7 @@ import { LOGIN } from '../scripts/demo-hub.ts'
 import { engine as ENGINE, executablePath, IOS_USER_AGENT, iosApp, screenBars, signedContext, webkitEnv, webkitRun } from './fold-kit.ts'
 import { hasAll } from './help-walk-kit.ts'
 import { startHelpHub } from './help-hub.ts'
+import { fillLife } from './help-life.ts'
 import { TestDevice } from './helpers.ts'
 
 export const SCREENS = ['computer', 'iPhone', 'iPad'] as const
@@ -21,28 +22,32 @@ export async function startHelpWindows(engine: typeof ENGINE) {
     cookies[device] = paired.cookie!
   }
   /** `first`: runs in every page of it before the app does. */
-  async function open(device: Screen, { size = SIZE[device], scale = 1, moves = false, first }: { size?: { width: number; height: number }; scale?: number; moves?: boolean; first?: string } = {}) {
+  async function open(device: Screen, { size = SIZE[device], scale = 1, moves = false, app = true, first }: { /** In the app, not the browser of a phone. */ app?: boolean; size?: { width: number; height: number }; scale?: number; moves?: boolean; first?: string } = {}) {
     const touch = device !== 'computer', kind = device === 'iPhone' ? 'phone' : 'tablet'
     const context = await browser.newContext({
-      viewport: size, deviceScaleFactor: scale, serviceWorkers: 'block', reducedMotion: moves ? 'no-preference' : 'reduce',
+      viewport: size, deviceScaleFactor: scale, serviceWorkers: 'block', bypassCSP: Boolean(first), reducedMotion: moves ? 'no-preference' : 'reduce',
       extraHTTPHeaders: { 'tailscale-user-login': LOGIN }, ...(touch && { isMobile: true, hasTouch: true, userAgent: IOS_USER_AGENT[kind] }),
     })
     if (first) await context.addInitScript(first)
     await signedContext(context, cookies[device], origin, LOGIN, engine)
-    if (touch) await iosApp(context, origin, kind)
+    if (touch && app) await iosApp(context, origin, kind)
     await hasAll(context)
+    await fillLife(context, hub)
     const p = await context.newPage()
     p.setDefaultTimeout(10_000)
     if (touch && engine === 'chromium') await screenBars(p, kind === 'phone' ? { top: 59, bottom: 34 } : { top: 24, bottom: 20 })
     return p
   }
+  const go = async (p: Awaited<ReturnType<typeof open>>, hash: string) => {
+    await p.goto(`${origin}/${hash}`)
+    await p.locator('.app > .chat .message').first().waitFor()
+  }
   /** The page of a topic, come to by way of the thread whose agent works. */
   async function topic(p: Awaited<ReturnType<typeof open>>, id: string) {
-    await p.goto(`${origin}/#/c/${hub.busy.id}`)
-    await p.locator('.app > .chat .message').first().waitFor()
+    await go(p, `#/c/${hub.busy.id}`)
     await p.goto(`${origin}/#/x/help/${id}`)
     await p.locator('.help-words h1').waitFor()
     await p.waitForTimeout(250)
   }
-  return { hub, origin, open, topic, stop: async () => { await browser.close(); await hub.stop() } }
+  return { hub, origin, pages: () => browser.contexts().flatMap((c) => c.pages()), open, go, topic, stop: async () => { await browser.close(); await hub.stop() } }
 }

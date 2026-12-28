@@ -53,7 +53,7 @@ export function FilmPlayer({ film, playing, step = null, onStep, small }: { film
   if (gone) return null
   return (
     <div ref={stage} className={`help-stage ${film.kind}`} data-small={small || undefined} data-runs={runs || undefined} aria-hidden="true" inert>
-      <img src={film.part(small || still ? '-end.webp' : '.webp')} alt="" onError={() => setGone(true)} />
+      <img src={film.part(small || still || !moves ? '-end.webp' : '.webp')} alt="" onError={() => setGone(true)} />
       {wanted && <video ref={video} data-shows={shows || undefined} muted playsInline loop preload="auto" disablePictureInPicture onPlaying={() => setShows(true)} onSeeked={() => { setShows(true); told() }} onTimeUpdate={told}>
         <source src={film.part('.mp4')} type="video/mp4" />
         {film.part('.webm') && <source src={film.part('.webm')} type="video/webm; codecs=vp9" />}

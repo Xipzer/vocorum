@@ -3,9 +3,10 @@
 import { startDemoHub, FOOTER } from '../scripts/demo-hub.ts'
 import zlib from 'node:zlib'
 import { waitFor } from './helpers.ts'
+import { kimakiModel } from './kimaki-model-bot.ts'
 
 /** A picture an agent made: bars, the longest first. */
-function barsPng(bars: number[], w = 480, h = 260) {
+export function barsPng(bars: number[], w = 480, h = 260) {
   const chunk = (type: string, data: Buffer) => {
     const body = Buffer.concat([Buffer.from(type), data]), out = Buffer.alloc(body.length + 8)
     out.writeUInt32BE(data.length, 0)
@@ -27,13 +28,16 @@ function barsPng(bars: number[], w = 480, h = 260) {
 export async function startHelpHub(webDir?: string) {
   const demo = await startDemoHub(webDir), { hub, desk, vocorum, say, owner } = demo
   await hub.twin.simulateUserUpdate({ userId: owner, globalName: 'Sam' })
-  const tell = (method: string, route: string, body: object) => fetch(`${hub.localUrl}/hub/${route}`, { method, headers: { authorization: `Bot ${desk.credential}`, 'content-type': 'application/json' }, body: JSON.stringify(body) })
-  await tell('POST', 'hello', { features: ['delivery', 'delivery-add'] })
+  const tell = (method: string, route: string, body: object, headers: Record<string, string> = {}) => fetch(`${hub.localUrl}/hub/${route}`, { method, headers: { authorization: `Bot ${desk.credential}`, 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) })
+  await tell('POST', 'hello', { features: ['delivery', 'delivery-add', 'voice-marks'] })
   await desk.guild.commands.set([...(await desk.guild.commands.fetch()).map((c) => c.toJSON() as { name: string; description: string }), { name: 'compact', description: 'Compact the session context' }])
+  await kimakiModel({ kimaki: vocorum, bot: desk.bot } as never)
   const s = await say(vocorum.id, 'Speed up the test suite')
   const busy = await vocorum.threads.create({ name: 'Speed up the test suite', startMessage: s.id })
   await busy.send({ content: 'Where the time goes, file by file:', files: [{ attachment: barsPng([1, 0.62, 0.41, 0.2, 0.12]), name: 'where-the-time-goes.png' }] })
+  await busy.send('-# *using anthropic/claude-opus-5-5 high ⋅ build*')
   await busy.send(`Most of it goes to starting a new hub for every file.\n${FOOTER('2m 04s', 62)}`)
+  await say(busy.id, 'Every test must still run, please')
   await busy.send('-# ┣ read _tests/helpers.ts_')
   await busy.send('One hub for each worker would do. I am trying that now.')
   await busy.send('-# ┣ shell _pnpm test_')
@@ -56,6 +60,7 @@ export async function startHelpHub(webDir?: string) {
     if (p.d.obligation) void tell('POST', `delivery/${p.d.obligation.id}/ack`, { messageId: p.d.id, threadId: p.d.channel_id, revision: p.d.obligation.revision, outcome: 'accepted' })
     if (p.d.delivery === 'queue') { items = [...items, { id: `m-${p.d.id}`, messageId: p.d.id, queuedAt: Date.now() }]; void report() }
   }) as never)
+  await hub.search.flush()
   return {
     ...demo, busy, tell,
     /** Whether its agent works. */

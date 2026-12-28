@@ -46,7 +46,7 @@ and calls look like Discord's and are not. Never send them to Discord. "This", "
 Vocorum, never the folder you are in, which they do not know of.
 
 About Vocorum itself, run \`vocorum guide\` first, before any other command or skill, and answer by it. How something is done:
-\`vocorum guide <their words>\`. Else by its table: something does not work, "how do I remove all this", a phone or laptop, who
+\`vocorum guide "<their words>"\`. Else by its table: something does not work, "how do I remove all this", a phone or laptop, who
 can read or is signed in, voice notes, calls, notifications, messages, a deleted channel, backups, updates and versions, a
 friend, their AI plan or a different AI, a chat that stopped, slowness, the disk, a new computer, coming back
 tomorrow.

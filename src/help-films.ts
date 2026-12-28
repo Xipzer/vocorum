@@ -6,6 +6,7 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import type http from 'node:http'
 import path from 'node:path'
+import { pipeline } from 'node:stream'
 import { askedRange } from './attachments.ts'
 import FILMS from './help/films.json' with { type: 'json' }
 import { HttpError } from './http-error.ts'
@@ -51,7 +52,8 @@ export class HelpFilms {
       'cache-control': 'private, max-age=31536000, immutable',
     })
     const [first, last] = range ?? [0, size - 1]
-    fs.createReadStream(path.join(this.dir, packFile(pack.sum)), { start: from + first, end: from + last }).on('error', () => res.destroy()).pipe(res)
+    // Not `pipe`: a player gives up pieces all the time, and the file would stay open.
+    pipeline(fs.createReadStream(path.join(this.dir, packFile(pack.sum)), { start: from + first, end: from + last }), res, () => {})
   }
 
   /** The pack lies here, whole; fetched if not, once for all who ask at the same time. */

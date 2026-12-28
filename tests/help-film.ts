@@ -8,9 +8,10 @@ import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import type { Page } from 'playwright-core'
+import type { CDPSession, Locator, Page } from 'playwright-core'
 import { pieces, stepsOf, TOPICS } from '../src/help/topics.ts'
 import { CARD, type Card } from './help-walk-kit.ts'
+import { ACTS, BEFORE, LAST, type Actor } from './help-acts.ts'
 import { startHelpWindows, type Screen } from './help-window.ts'
 
 const FPS = 60, FRAME = 1000 / FPS
@@ -21,7 +22,7 @@ type Box = Point & { w: number; h: number }
 const CLOCK = `globalThis.__name ??= (f) => f;(() => {
   const real = { now: performance.now.bind(performance), date: Date, set: setTimeout.bind(window), clear: clearTimeout.bind(window), every: setInterval.bind(window), stop: clearInterval.bind(window), raf: requestAnimationFrame.bind(window), cancel: cancelAnimationFrame.bind(window) }
   let held = false, now = 0, day = 0, id = 1e9
-  const timers = new Map(), frames = new Map(), mine = new WeakMap()
+  const timers = new Map(), frames = new Map(), mine = new Set()
   performance.now = () => held ? now : real.now()
   Date.now = () => held ? Math.round(day + now) : new real.date().getTime()
   window.Date = new Proxy(real.date, { construct: (D, a, N) => Reflect.construct(D, a.length || !held ? a : [Date.now()], N === window.Date ? D : N), apply: () => new real.date(Date.now()).toString() })
@@ -37,8 +38,14 @@ const CLOCK = `globalThis.__name ??= (f) => f;(() => {
   const call = (f, a) => { try { typeof f === 'function' ? f(...a) : (0, eval)(f) } catch (e) { console.error(e) } }
   const settle = () => new Promise((d) => real.set(d, 0))
   // What moves is held where it is, and moved on by hand.
-  const moving = () => document.getAnimations().filter((a) => a.timeline === document.timeline && (mine.has(a) ? a.playState === 'paused' : a.playState === 'running'))
-  const hold = () => { for (const a of moving()) if (!mine.has(a)) { const at = a.currentTime ?? 0; a.pause(); a.currentTime = at < 90 ? 0 : at; mine.set(a, true) } }
+  // Also what is no longer in the page: the app may wait for its end.
+  const moving = () => [...mine].filter((a) => a.playState === 'paused' || (mine.delete(a), false))
+  const hold = () => { for (const a of document.getAnimations()) if (a.timeline === document.timeline && a.playState === 'running') { const at = a.currentTime ?? 0; a.pause(); a.currentTime = at < 90 ? 0 : at; mine.add(a) } }
+  // Whether anything may look different: a picture of the same again costs as much as a new one.
+  let fresh = true
+  const touched = () => { fresh = true }
+  new MutationObserver(touched).observe(document, { subtree: true, childList: true, attributes: true, characterData: true })
+  for (const kind of ['scroll', 'load', 'input', 'focus', 'blur']) addEventListener(kind, touched, { capture: true, passive: true })
   window.zzFilm = {
     hold() { now = real.now(); day = real.date.now() - now; held = true; hold() },
     async step(ms) {
@@ -60,7 +67,9 @@ const CLOCK = `globalThis.__name ??= (f) => f;(() => {
       for (const f of run) call(f, [now])
       await settle(); await settle()
       hold()
-      return moved
+      const is = moved || fresh || document.querySelector('iframe') !== null
+      fresh = false
+      return is
     },
   }
   // A headless window is never in front, and what moves by itself rests in one that is not.
@@ -92,19 +101,16 @@ const FINGER = `((phase, x, y) => {
 
 const ease = (t: number) => (t < 0.5 ? 4 * t ** 3 : 1 - (-2 * t + 2) ** 3 / 2)
 
-/** What a film is made of: its pictures, and when each step of the walk began. */
-type Taken = { frames: string[]; steps: Array<{ at: number; text: string; names: string[] }> }
 /** The part of the window a film shows; it goes along with what it is about. Without one, the whole window. */
 type Cut = { w: number; h: number }
 
-/** Goes the walk of the topic that is open, from "Show me" on. `words`: with its ring and bubble, as a person sees the walk; without, the app alone. */
-async function takeFilm(p: Page, dir: string, { touch, words = false, stills = false, text, cut, behind }: { behind?: string; touch: boolean; words?: boolean; stills?: boolean; text?: string; cut?: Cut }): Promise<Taken> {
+export type Camera = ReturnType<typeof cameraOn>
+/** The camera and the hand before it. */
+function cameraOn(p: Page, dir: string, { touch, stills = false, cut }: { touch: boolean; stills?: boolean; cut?: Cut }) {
   fs.rmSync(dir, { recursive: true, force: true })
   fs.mkdirSync(dir, { recursive: true })
-  const view = p.viewportSize()!, frames: string[] = [], steps: Taken['steps'] = []
-  await p.evaluate(HAND(touch))
-  if (!words) await p.addStyleTag({ content: '.walk-ring, .walk-card { opacity: 0 !important; }' })
-  let hand = { x: view.width * 0.62, y: view.height * 0.6, o: touch ? 0 : 1, s: 1 }, on = false, last: Buffer | null = null
+  const view = p.viewportSize()!, frames: string[] = [], steps: Array<{ at: number; text: string; names: string[] }> = []
+  let hand = { x: view.width * 0.62, y: view.height * 0.6, o: touch ? 0 : 1, s: 1 }, on = false, last: Buffer | null = null, line: CDPSession | null | undefined, shown = ''
   // Where the cut lies: as it was, if what the step is about lies inside; else on its way there.
   let lies: Point | null = null, goes: { from: Point; to: Point; at: number } | null = null
   const turnTo = (r: Box) => {
@@ -115,14 +121,19 @@ async function takeFilm(p: Page, dir: string, { touch, words = false, stills = f
     if (lies) goes = { from: lies, to, at: frames.length }
     else lies = to
   }
-  const shoot = async (skip = stills) => {
+  const shoot = async (skip = stills, same = false) => {
+    if (same && !goes && !skip && frames.at(-1)) return frames.push(frames.at(-1)!)
     if (goes) {
       const { from, to, at } = goes, t = Math.min(1, (frames.length - at) / FPS / 0.6), e = ease(t)
       lies = { x: Math.round(from.x + (to.x - from.x) * e), y: Math.round(from.y + (to.y - from.y) * e) }
       if (t === 1) goes = null
     }
     if (skip) return frames.push('')
-    const shot = await p.screenshot({ type: 'jpeg', quality: 97, scale: 'device', caret: 'initial', ...(cut && lies && { clip: { ...lies, width: cut.w, height: cut.h } }) })
+    const clip = cut && lies && { ...lies, width: cut.w, height: cut.h }
+    // Chrome's own way takes a sixth of the time.
+    line ??= p.context().browser()!.browserType().name() === 'chromium' ? await p.context().newCDPSession(p) : null
+    const shot = line ? Buffer.from((await line.send('Page.captureScreenshot', { format: 'jpeg', quality: 97, ...(clip && { clip: { ...clip, scale: 1 } }) })).data, 'base64')
+      : await p.screenshot({ type: 'jpeg', quality: 97, scale: 'device', caret: 'initial', ...(clip && { clip }) })
     if (last?.equals(shot)) return frames.push(frames.at(-1)!)
     last = shot
     const file = path.join(dir, `${String(frames.length).padStart(5, '0')}.jpg`)
@@ -131,8 +142,10 @@ async function takeFilm(p: Page, dir: string, { touch, words = false, stills = f
   }
   /** One picture further. */
   const frame = async () => {
-    await p.evaluate(`(zzHand(${hand.x}, ${hand.y}, ${hand.o}, ${hand.s}), zzFilm.step(${FRAME}))`)
-    if (on) await shoot()
+    const at = JSON.stringify(hand), changed = await p.evaluate(`(${at === shown ? '' : `zzHand(${hand.x}, ${hand.y}, ${hand.o}, ${hand.s}), `}zzFilm.step(${FRAME}))`)
+    // Now and then all the same, for what tells nobody that it changed.
+    if (on) await shoot(stills, !changed && at === shown && frames.length % 6 > 0)
+    shown = at
   }
   const wait = async (ms: number) => { for (let n = Math.round(ms / FRAME); n > 0; n--) await frame() }
   const glide = async (to: Partial<typeof hand>, ms: number, each?: () => Promise<unknown>) => {
@@ -158,11 +171,29 @@ async function takeFilm(p: Page, dir: string, { touch, words = false, stills = f
     await glide({ s: 1 }, 90)
     if (touch) await glide({ o: 0 }, 160)
   }
-  await p.evaluate('zzFilm.hold()')
+  const type = async (text: string) => { for (const c of text) { await p.keyboard.type(c); await wait(c === ' ' ? 84 : 50) } }
+  return {
+    frames, steps, wait, glide, finger, reach, press, turnTo, frame, type,
+    /** From here on it films; before, only time goes by. */
+    begin: async () => { await wait(700); on = true },
+    on: () => on,
+    step: async (text: string, names: string[] = []) => { if (!frames.length) await shoot(false); steps.push({ at: frames.length / FPS, text, names }) },
+    /** The picture of now. */
+    now: async () => { await shoot(false); return frames.at(-1)! },
+    end: async () => { await wait(900); if (stills) await shoot(false) },
+  }
+}
+
+const TYPED: Record<string, string> = { project: 'garden-app', 'first-job': 'Add a dark mode', jump: 'shell', find: 'links', schedule: 'Check all links', fork: 'And try it with one hub for all', add: 'Skip the slow ones for now' }
+
+/** Goes the walk of the topic that is open, from "Show me" on. `words`: with its ring and bubble, as a person sees the walk; without, the app alone. */
+async function goWalk(p: Page, c: Camera, dir: string, id: string, { touch, words = false, behind }: { touch: boolean; words?: boolean; behind: string }) {
+  const { frame, wait, reach, glide, press, finger } = c
+  if (!words) await p.addStyleTag({ content: '.walk-ring, .walk-card { opacity: 0 !important; }' })
   await p.evaluate(`document.querySelector('.help-show').click()`)
   // Behind a walk that begins at the list lies a chat, not Help itself.
   await wait(100)
-  if (behind && await p.locator('.help').isVisible() && view.width > 767) await p.evaluate((hash) => { location.hash = hash }, behind)
+  if (await p.locator('.help').isVisible() && p.viewportSize()!.width > 767) await p.evaluate((hash) => { globalThis.location.hash = hash }, behind)
   let was = ''
   for (let n = 0; n < 9; n++) {
     let card: Card | null = null, place = '', still = 0
@@ -175,16 +206,15 @@ async function takeFilm(p: Page, dir: string, { touch, words = false, stills = f
       place = now ? now.place : ''
     }
     if (!card) break
-    if (!card.ring) throw new Error(`nothing to point at: ${card.text}`)
+    if (!card.ring && !card.keys[0]) throw new Error(`nothing to point at: ${card.text}`)
     // The film begins on a page that stands.
-    if (!on) await wait(700)
-    turnTo(card.box!)
-    if (!on) { on = true; await shoot(false) }
+    if (!c.on()) await c.begin()
+    if (card.box) c.turnTo(card.box)
     was = card.text
-    steps.push({ at: frames.length / FPS, text: card.text, names: card.names })
+    await c.step(card.text, card.names)
     await wait(words ? 700 : 260)
-    const at = card.ring, say = card.text
-    if (card.over) { if (!touch) await reach(at); await wait(words ? 1500 : 1300); break }
+    const at = card.ring!, say = card.text
+    if (card.over) { if (!touch && at) await reach(at); await wait(words ? 1500 : 1300); break }
     if (/^Right-click /.test(say)) await press(at, { button: 'right' })
     else if (/^Hold Ctrl and press /.test(say)) { await p.keyboard.down('Control'); await press(at); await p.keyboard.up('Control') }
     else if (/^Hold Send/.test(say)) { await reach(at); await glide({ s: 0.84 }, 70); await finger('down'); await wait(900) }
@@ -192,31 +222,28 @@ async function takeFilm(p: Page, dir: string, { touch, words = false, stills = f
     else if (/^Hold /.test(say)) { await reach(at); await glide({ s: 0.84 }, 70); await finger('down'); await wait(650); await finger('up'); await glide({ o: 0, s: 1 }, 180) }
     else if (/^Write /.test(say)) {
       await press(at)
-      for (const c of card.keys[0] && card.keys[0].length === 1 ? card.keys[0] : text ?? 'Then write the release notes') { await p.keyboard.type(c); await wait(c === ' ' ? 84 : 50) }
+      await c.type(card.keys[0]?.length === 1 ? card.keys[0] : TYPED[id] ?? (card.keys[0] ? `${card.keys[0]} test` : 'Then write the release notes'))
     }
     else if (card.keys[0] && /^Press /.test(say)) { await p.keyboard.press(card.keys[0].replace('Ctrl', 'Control')); await wait(300) }
     else if (/(^|\. )(Press|Tap) /.test(say)) await press(at)
     else throw new Error(`“${say}” begins with no word for what to do`)
   }
-  if (!steps.length) { await p.screenshot({ path: path.join(dir, 'nothing.png') }); throw new Error(`the walk did not begin: ${await p.locator('.help-missing').textContent({ timeout: 100 }).catch(() => dir)}`) }
-  await wait(900)
-  if (stills) await shoot(false)
-  return { frames, steps }
+  if (!was) { await p.screenshot({ path: path.join(dir, 'nothing.png') }); throw new Error(`the walk did not begin: ${await p.locator('.help-missing').textContent({ timeout: 100 }).catch(() => dir)}`) }
 }
 
-/** The film and its two stills. WebM is for the app on Linux, which may play no H.264. */
-function cutFilm(frames: string[], out: string, { width, webm }: { width: number; webm?: boolean }) {
+/** The film and its two stills. WebM is for the app on Linux, which may play no H.264. FILM_ROUGH: large and quick, to be made small elsewhere. */
+function cutFilm(frames: string[], out: string, { width, webm, end = frames.at(-1)! }: { width: number; webm?: boolean; end?: string }) {
   const shape = `scale=${width}:-2:flags=lanczos:out_color_matrix=bt709:out_range=tv,format=yuv420p`
-  const still = (name: string, from: string[]) => execFileSync('ffmpeg', ['-v', 'error', '-y', ...from, '-vf', shape, '-frames:v', '1', '-c:v', 'libwebp', '-quality', '80', `${out}${name}.webp`])
+  const still = (name: string, from: string[]) => execFileSync('ffmpeg', ['-v', 'error', '-y', ...from, '-vf', shape, '-frames:v', '1', '-c:v', 'libwebp', '-quality', '45', '-compression_level', '6', `${out}${name}.webp`])
   still('', ['-i', frames[0]!])
-  still('-end', ['-i', frames.at(-1)!])
+  still('-end', ['-i', end])
   if (frames.includes('')) return 0
   const list = path.join(path.dirname(frames[0]!), 'list.txt')
   fs.writeFileSync(list, frames.map((f) => `file '${f}'\nduration ${1 / FPS}`).join('\n') + '\n')
   const source = ['-v', 'error', '-y', '-r', String(FPS), '-f', 'concat', '-safe', '0', '-i', list, '-vf', shape]
   const colours = ['-an', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-g', '600']
-  execFileSync('ffmpeg', [...source, ...colours, '-c:v', 'libx264', '-preset', 'veryslow', '-tune', 'animation', '-bf', '8', '-crf', '28', '-movflags', '+faststart', `${out}.mp4`])
-  if (webm) execFileSync('ffmpeg', [...source, ...colours, '-c:v', 'libvpx-vp9', '-crf', '42', '-b:v', '0', '-row-mt', '1', '-cpu-used', '2', `${out}.webm`])
+  execFileSync('ffmpeg', [...source, ...colours, '-c:v', 'libx264', ...(process.env['FILM_ROUGH'] ? ['-preset', 'veryfast', '-crf', '18'] : ['-preset', 'veryslow', '-tune', 'animation', '-bf', '8', '-crf', '34']), '-movflags', '+faststart', `${out}.mp4`])
+  if (webm) execFileSync('ffmpeg', [...source, ...colours, '-c:v', 'libvpx-vp9', '-crf', '52', '-b:v', '0', '-row-mt', '1', '-cpu-used', '2', `${out}.webm`])
   return frames.length / FPS
 }
 
@@ -235,32 +262,70 @@ function beginsOf(steps: string[], walk: Array<{ at: number; text: string; names
   return begins.map((at, i) => Number((at ?? begins.slice(i).find((x) => x !== null) ?? walk.at(-1)!.at).toFixed(2)))
 }
 
+/** What an act (help-acts.ts) does with the hand: by the control, not by a point. */
+const actor = (p: Page, c: Camera): Pick<Actor, 'until' | 'see' | 'tap'> => {
+  const until = async (there: () => Promise<unknown>, what = 'what was to come') => {
+    for (let n = 0; n < 12 * FPS; n++) { if (await there()) return; await c.frame(); await new Promise((d) => setTimeout(d, 30)) }
+    throw new Error(`${what} did not come`)
+  }
+  const box = async (at: Locator) => {
+    await until(() => at.first().isVisible(), String(at))
+    const b = (await at.first().boundingBox())!
+    return { x: b.x, y: b.y, w: b.width, h: b.height }
+  }
+  return {
+    until,
+    see: async (at) => { c.turnTo(await box(at)) },
+    tap: async (at) => { const b = await box(at); c.turnTo(b); await c.press({ x: b.x + b.w / 2, y: b.y + b.h / 2 }) },
+  }
+}
+
 /** How each device is filmed: how large its window, how sharp, and what of it a film shows. The computer's window is as small as the
  *  place of the film allows to be read. */
 const SHAPE: Record<Screen, { engine: 'chromium' | 'webkit'; size?: { width: number; height: number }; scale: number; cut?: Cut; width: number; webm?: boolean }> = {
   computer: { engine: 'chromium', size: { width: 1120, height: 700 }, scale: 2, width: 1680, webm: true },
-  iPhone: { engine: 'webkit', scale: 3, cut: { w: 440, h: 440 }, width: 1320 },
-  iPad: { engine: 'webkit', scale: 2, cut: { w: 760, h: 475 }, width: 1520 },
+  iPhone: { engine: 'chromium', scale: 3, cut: { w: 440, h: 440 }, width: 1320 },
+  iPad: { engine: 'chromium', scale: 2, cut: { w: 1194, h: 746 }, width: 1680 },
 }
 
 const KIND: Record<Screen, string> = { computer: 'computer', iPhone: 'phone', iPad: 'tablet' }
 
 if (import.meta.main) {
-  const [to, id, device] = process.argv.slice(2) as [string, string, Screen], words = process.argv.includes('--words'), stills = process.argv.includes('--stills'), how = SHAPE[device]
+  const [to, id, device] = process.argv.slice(2) as [string, string, Screen], words = process.argv.includes('--words'), stills = process.argv.includes('--stills'), how = SHAPE[device], act = ACTS[id]
   const on = await startHelpWindows(how.engine), keep = process.env['FILM_FRAMES'], dir = keep ?? fs.mkdtempSync(path.join(os.tmpdir(), 'vocorum-film-'))
   try {
-    const p = await on.open(device, { size: how.size, scale: how.scale, moves: true, first: CLOCK })
-    await on.topic(p, id)
+    const p = await on.open(device, { size: how.size, scale: how.scale, moves: true, app: !act?.browser, first: CLOCK })
+    const touch = device !== 'computer', camera = cameraOn(p, dir, { touch, stills, cut: words ? undefined : how.cut })
+    const scene = act && await act.set(on.hub, p, touch)
+    if (scene && act?.play) await on.go(p, `#/c/${scene}`)
+    else await on.topic(p, id)
     // Its pictures are there before the film begins.
     await p.waitForTimeout(2500)
-    const taken = await takeFilm(p, dir, { touch: device !== 'computer', words, stills, behind: `#/c/${on.hub.busy.id}`, cut: words ? undefined : how.cut })
+    await p.evaluate(HAND(touch))
+    // This engine's finger leaves a mouse behind, and that one brings up names no finger ever sees.
+    if (touch) await p.addStyleTag({ content: '.tip-layer { display: none !important; }' })
+    await p.evaluate('zzFilm.hold()')
+    const begun = Date.now(); if (process.env['FILM_TIME']) console.log('kB ready after', process.uptime().toFixed(0))
+    const played: Actor = { p, hub: on.hub, touch, ...camera, ...actor(p, camera) }
+    if (act?.play) await act.play(played)
+    else await goWalk(p, camera, dir, id, { touch, words, behind: `#/c/${on.hub.busy.id}` })
+    if (process.env['FILM_TIME']) console.log('kB played', process.uptime().toFixed(0))
+    const ends = BEFORE.has(id) ? await camera.now() : undefined
+    if (!words) await LAST[id]?.(played)
+    await camera.end()
     const made = path.join(dir, 'made'), out = path.join(made, `${KIND[device]}${words ? '-words' : ''}`)
     fs.mkdirSync(made)
-    const seconds = cutFilm(taken.frames, out, how), steps = taken.steps.map(({ at, text, names }) => ({ at, text, names }))
-    if (!stills) fs.writeFileSync(`${out}.json`, JSON.stringify({ seconds, at: beginsOf(stepsOf(TOPICS.find((t) => t.id === id)!, device === 'computer' ? 'computer' : 'touch'), steps), walk: steps }, null, 1))
+    if (process.env['FILM_TIME']) console.log(`kB filmed ${camera.frames.length} pictures, ${new Set(camera.frames).size} of their own, in ${((Date.now() - begun) / 1000).toFixed(0)} s`)
+    const seconds = cutFilm(camera.frames, out, { ...how, end: ends }), steps = camera.steps
+    if (!stills) fs.writeFileSync(`${out}.json`, JSON.stringify({ seconds, at: act?.play ? steps.map((s) => Number(s.at.toFixed(2))) : beginsOf(stepsOf(TOPICS.find((t) => t.id === id)!, device === 'computer' ? 'computer' : 'touch'), steps), walk: steps }, null, 1))
     // All of it at once, so that nobody packs half a film.
     for (const name of fs.readdirSync(made)) fs.cpSync(path.join(made, name), path.join(to, id, name))
     console.log(`${id} ${path.basename(out)}: ${seconds.toFixed(1)} s, ${['mp4', 'webm', 'webp'].filter((k) => fs.existsSync(`${out}.${k}`)).map((k) => `${k} ${Math.round(fs.statSync(`${out}.${k}`).size / 1000)} kB`).join(', ')}`)
+  } catch (e) {
+    // What it looked like when it did not go on.
+    const p = on.pages().at(-1), wrong = path.join(os.tmpdir(), `vocorum-film-wrong-${id}-${device}.png`)
+    await p?.screenshot({ path: wrong }).then(() => console.log(`Error: ${wrong}`), () => {})
+    throw e
   } finally {
     await on.stop()
     if (keep === undefined) fs.rmSync(dir, { recursive: true, force: true })

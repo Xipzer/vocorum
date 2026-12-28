@@ -1,1 +1,5 @@
-{ "release": "help", "packs": {} }
+{
+  "release": "help",
+  "seen": [],
+  "packs": {}
+}

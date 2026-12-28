@@ -69,8 +69,11 @@ const REST_MS = 1200
 const moving = (el: HTMLElement) => { for (let e: Element | null = el; e; e = e.parentElement) if (e.getAnimations().some((a) => a.playState === 'running' && a.effect?.getTiming().iterations !== Infinity)) return true; return false }
 /** Into view, where a list or a page has it further down. */
 function bring(el: HTMLElement) {
-  const r = el.getBoundingClientRect(), top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)
-  if (!top || !(el.contains(top) || top.contains(el))) el.scrollIntoView({ block: 'center' })
+  const r = el.getBoundingClientRect(), y = r.top + r.height / 2, top = document.elementFromPoint(r.left + r.width / 2, y)
+  // Under the foot of its list lies what the list is in, which has the control in it too.
+  let cut = false
+  for (let e = el.parentElement; e && !cut; e = e.parentElement) if (e.scrollHeight > e.clientHeight && getComputedStyle(e).overflowY !== 'visible') { const list = e.getBoundingClientRect(); cut = y < list.top || y > list.bottom }
+  if (cut || !top || !(el.contains(top) || top.contains(el))) el.scrollIntoView({ block: 'center' })
   // A menu at half height comes up for a choice that has the focus (Sheet.tsx).
   if (el.getBoundingClientRect().bottom > innerHeight) el.focus({ preventScroll: true })
 }
