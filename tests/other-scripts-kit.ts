@@ -291,7 +291,11 @@ const readPage = (): Wrong[] => {
         const text = node.data.slice(a, z)
         if (!text.trim()) continue
         const i = before ? a + text.trimEnd().length - 1 : a + text.length - text.trimStart().length, at = spot(node, i)
-        if (at.width > 0.4 && Math.abs(at.top - whole.top) < at.height / 2 && (before === ltr ? at.left > whole.left + 1 : at.right < whole.right - 1)) add('order', el, node.data, 0, `“${text.trim()}” stands on the other side`, r)
+        // (In what one person wrote, letters on both sides of the seam that run the other way than the line are one run, and go on
+        // in their own way. A name in a sentence of the app's is no such: it stays whole.)
+        const near = [...node.data.slice(from, to)].filter((c) => /\p{L}/u.test(c)).at(before ? 0 : -1), beside = [...text].filter((c) => /\p{L}/u.test(c)).at(before ? -1 : 0)
+        const run = near && beside && el.closest(`${LINED}, .step-line em`) && RTL.test(near) === RTL.test(beside) && RTL.test(near) === ltr, seam = run ? spot(node, before ? node.data.indexOf(near, from) : node.data.lastIndexOf(near, to - 1)) : whole
+        if (at.width > 0.4 && Math.abs(at.top - whole.top) < at.height / 2 && (before === (run ? !ltr : ltr) ? at.left > seam.left + 1 : at.right < seam.right - 1)) add('order', el, node.data, 0, `“${text.trim()}” stands on the other side`, r)
       }
     }
     // The box that cuts it: the first letters stay, and so do the marks above and below.
