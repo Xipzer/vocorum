@@ -129,9 +129,6 @@
   text-align: left;
   cursor: pointer;
 }
-.open-here > svg {
-  color: var(--text-muted);
-}
 @media (hover: none) {
   .open-here .notice-close {
     display: grid;

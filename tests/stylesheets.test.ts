@@ -649,6 +649,15 @@ test('how something stands has one sign and one colour on every page of Settings
   expect(coloured.map(([, of]) => of!.trim()).sort()).toEqual(['.state-sign.danger', '.state-sign.info', '.state-sign.ok', '.state-sign.warn'])
 })
 
+// It was white in Devices, and in Updates, in a notice and in docked chats each page gave it a grey of its own.
+test('the sign of a device is drawn in one place, in one colour', () => {
+  const said = (file: string) => fs.readFileSync(path.join(dir, file), 'utf8')
+  // Its name alone goes further, into a menu or a button.
+  expect(files.filter((file) => file.endsWith('.tsx') && /<Icon\s[^>]*name=\{deviceIcon\(/.test(said(file)))).toEqual(['device-sign.tsx'])
+  const rules = listed.flatMap((file) => [...said(file).replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^{}]*)\}/g)])
+  expect(rules.filter(([, of, says]) => /\.device-sign(?!\))/.test(of!) && /(^|[\s;])(color|fill|stroke|opacity):/.test(says!)).map(([, of]) => of!.trim())).toEqual(['.device-sign'])
+})
+
 // The pale amber is lost on a light card, and that of words is brown there: what is thin and warns, a dot, a line or a bar, is
 // drawn in --warn-icon.
 test('no words are in the pale amber, and nothing thin is drawn in it or in that of words', () => {

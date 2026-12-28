@@ -3,7 +3,7 @@
 // And what this device cannot confirm: the button that asks for it on those of his devices that can.
 import { useEffect, useRef, useState } from 'react'
 import { api, type AskedOn, type ConfirmHere, type OpenHere } from './api.ts'
-import { deviceIcon } from './device-icon.ts'
+import { deviceIcon, DeviceSign } from './device-sign.tsx'
 import { Icon } from './icons.tsx'
 import { goTo } from './layers.ts'
 import { FormError } from './ErrorNote.tsx'
@@ -120,7 +120,7 @@ export function ConfirmHereNotice() {
   const close = () => setOffer(null)
   return (
     <div key={offer.key} className="notice open-here" {...focusHome} data-row-action="" data-edge="waiting" role="status" aria-live="polite">
-      <Icon name={deviceIcon(from.name, from.platform)} size={24} />
+      <DeviceSign name={from.name} platform={from.platform} size={24} />
       <button type="button" className="notice-body" onClick={() => { close(); goTo(url) }}>
         <span className="notice-head"><b>From {inSentence(from.name)}</b></span>
         <span className="notice-text" dir="ltr">{kind === 'request' ? `Approve: ${inSentence(plain(title))}` : `Open ${inSentence(title)}`}</span>
@@ -148,7 +148,7 @@ export function OpenHereNotice() {
   const close = () => setOffer(null)
   return (
     <div key={offer.key} className="notice open-here" {...focusHome} data-row-action="" data-edge="info" role="status" aria-live="polite">
-      <Icon name={deviceIcon(from.name, from.platform)} size={24} />
+      <DeviceSign name={from.name} platform={from.platform} size={24} />
       <button type="button" className="notice-body" onClick={() => { close(); goTo(url) }}>
         <span className="notice-head"><b>From {inSentence(from.name)}</b></span>
         <span className="notice-text" dir="ltr">Open {kind === 'message' && 'a message in '}{inSentence(name)}</span>

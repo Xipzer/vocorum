@@ -101,7 +101,7 @@ const Health = ({ i }: { i: number }) => (
     <div className="settings-list-row settings-health-row"><Sign size={20} /><div className="settings-item-text"><div className="settings-label">{name(i)}</div><div className="settings-item-note">{said(i + 1)}</div></div></div>
   </div></section>
 )
-const Updated = ({ i }: { i: number }) => <details><summary><Sign size={24} /><span className="update-name">{one(['Workstation', 'Phone'], i)}</span><span className="update-state"><Unread of="Current" /></span><Sign size={16} /></summary></details>
+const Updated = ({ i }: { i: number }) => <details><summary><Sign size={20} /><span className="update-name">{one(['Workstation', 'Phone'], i)}</span><span className="update-state"><Unread of="Current" /></span><Sign size={16} /></summary></details>
 const Way = ({ i }: { i: number }) => <div className="settings-radio"><i className="settings-dot" /><span className="settings-radio-text"><span>{one(['Same as the channel', 'On', 'Off'], i)}</span>{!i && <small><Unread of="Currently on" /></small>}</span></div>
 const Thread = ({ i }: { i: number }) => <div className="settings-radio modal-check"><i className="settings-dot" /><span className="settings-radio-text"><span>{i ? name(i) : <Unread of="All 12 selected" />}</span>{i > 0 && <small><Unread of="#harbour · 4m" /></small>}</span></div>
 const Model = ({ i }: { i: number }) => <div className="bulk-model-row"><Sign size={18} /><span className="bulk-model-name">{one(['Large model', 'Small model', 'A quick one'], i)}</span><span className="bulk-model-tick" /></div>

@@ -29,11 +29,15 @@
 .settings-device.on > svg {
   mask: radial-gradient(circle calc(var(--dot) / 2 + var(--dot-cut)) at calc(100% + var(--dot-inset) - var(--dot-x) - var(--dot) / 2) calc(100% + var(--dot-inset) - var(--dot-y) - var(--dot) / 2), transparent 98%, #000 100%);
 }
-/* What a device is, in Settings, and at its corner the dot of one in use now. */
+/* What a device is (device-sign.tsx): white, as the signs in the list of Settings. */
+.device-sign {
+  flex: none;
+  color: var(--text-strong);
+}
+/* Where a page says who is in use, the dot of that at its corner. */
 .settings-device {
   position: relative;
   flex: none;
-  color: var(--text-strong);
   --dot: 8px;
   --dot-cut: 2px;
 }

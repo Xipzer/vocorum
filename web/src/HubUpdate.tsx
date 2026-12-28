@@ -5,7 +5,7 @@ import { api, type DeviceInfo, type HubUpdate } from './api.ts'
 import { ErrorPill } from './ErrorPill.tsx'
 import { Folds } from './Fold.tsx'
 import { NotLoaded } from './NotLoaded.tsx'
-import { deviceIcon } from './device-icon.ts'
+import { DeviceSign } from './device-sign.tsx'
 import { couldNotRead } from './failure.ts'
 import { Icon } from './icons.tsx'
 import { knownDevices, useKnown } from './known.ts'
@@ -283,7 +283,7 @@ function Devices({ status }: { status: Updates }) {
         const state = standing[label], open = lastOpen(d)
         return <details key={d.id}>
           <summary>
-            <Icon name={deviceIcon(d.name, d.app?.platform)} />
+            <DeviceSign name={d.name} platform={d.app?.platform} />
             <span className="update-name"><bdi>{d.name}</bdi>{d.current && <small>This device</small>}{open && <small className="update-last">Last open {relative(open)}</small>}</span>
             <span className="update-state" data-tone={state ? STATE_SIGNS[state][1] : 'muted'}>{state && <StateSign state={state} size={16} />}{label}</span>
             <Icon name="chevron" size={16} />

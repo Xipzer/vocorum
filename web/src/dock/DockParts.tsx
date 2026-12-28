@@ -1,12 +1,10 @@
 // The parts the docked chats' screens share: the codes, who can read, a device's row.
 
-import { Icon, type IconName } from '../icons.tsx'
+import { DeviceSign } from '../device-sign.tsx'
 import { dateTime } from '../text.ts'
 import { deviceName, KINDS, nameOf, readsAlong, SAS } from './dock.ts'
 import type { Codes, Device, Dock } from './shapes.ts'
 import { inSentence } from '../direction.ts'
-
-const FACES: Record<string, IconName> = { iphone: 'handset', android: 'handset', ipad: 'tablet' }
 
 /** The seven emoji with their names, and the numbers for reading aloud. */
 export function CodeGrid({ codes }: { codes: Codes }) {
@@ -23,7 +21,7 @@ export function DeviceRow({ device, dock, first, children }: { device: Device; d
   const facts = [kind, device.me && 'this device', device.since && `since ${dateTime(device.since)}`, dock && nameOf(dock, device.approvedBy) && `approved on ${inSentence(nameOf(dock, device.approvedBy))}`, first]
   return (
     <li className="dock-device">
-      <Icon name={FACES[device.kind ?? ''] ?? 'monitor'} size={20} />
+      <DeviceSign name={device.kind ?? ''} />
       <span><b dir="auto">{deviceName(device)}</b><span>{facts.filter(Boolean).join(' · ')}</span></span>
       {children}
     </li>

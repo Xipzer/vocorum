@@ -38,7 +38,7 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!behaviour)(`${siz
   const p = await f.page(size)
   try {
     await p.route('**/client/devices', (r) => r.fulfill({ json: { devices: [device('Sam’s iPhone', 'ios', true, true), device('Studio', 'macos', true), device('Attic', 'windows', false), device('Kitchen iPad', 'ios', false)] } }))
-    const s = await settings(p, size)
+    const s = await settings(p, size), white = await s.row('Devices').locator('svg').first().evaluate((el) => getComputedStyle(el).color)
     await s.to('Devices')
     await s.page.locator('.settings-device').nth(3).waitFor()
     const seen = await s.page.locator('.settings-device').evaluateAll((all) => all.map((el) => {
@@ -53,6 +53,15 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!behaviour)(`${siz
     const [phone, mac, pc, pad] = seen.map((d) => d.is)
     expect(mac).toBe(pc)
     expect(new Set([phone, mac, pad]).size).toBe(3)
+    // White, as the signs of the list. Updates has the same ones, and says nothing of who is in use.
+    const signs = () => s.page.locator('.device-sign').evaluateAll((all) => all.map((el) => [el.querySelector('path')!.getAttribute('d'), getComputedStyle(el).color]))
+    const here = await signs()
+    expect(here.map(([, colour]) => colour)).toEqual(Array(4).fill(white))
+    await s.back()
+    await s.to('Updates')
+    await s.page.locator('.update-devices .device-sign').nth(3).waitFor()
+    expect(await signs()).toEqual(here)
+    expect(await s.page.locator('.presence').count()).toBe(0)
   } finally { await p.context().close() }
 }, 60_000)
 
@@ -264,6 +273,6 @@ test.skipIf(!behaviour)('phone: the line between two rows starts where the words
     await p.locator('.settings-phone-row').first().waitFor()
     await every()
     expect([...seen].sort()).toEqual(['extra-row: svg', 'settings-channel: settings-role-dot', 'settings-channel: svg', 'settings-item: state-sign', 'settings-item: words', 'settings-list-row: avatar', 'settings-list-row: settings-device',
-      'settings-list-row: settings-role-dot', 'settings-list-row: state-sign', 'settings-member: member-avatar', 'settings-phone-row: svg', 'summary: svg'])
+      'settings-list-row: settings-role-dot', 'settings-list-row: state-sign', 'settings-member: member-avatar', 'settings-phone-row: svg', 'summary: device-sign'])
   } finally { await p.context().close() }
 }, 150_000)

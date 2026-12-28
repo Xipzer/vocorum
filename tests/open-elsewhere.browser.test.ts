@@ -30,6 +30,8 @@ test.skipIf(!behaviour)('a chat goes from the phone to the computer, and opens t
   await phone.getByText('Sent to desktop').waitFor()
   await offer(desk).waitFor()
   expect(await offer(desk).innerText()).toMatch(/From phone\s+Open website/)
+  // The sign of the device beside its name, in the colour of that, as in Settings.
+  expect(await offer(desk).evaluate((el) => getComputedStyle(el.querySelector('.device-sign')!).color === getComputedStyle(el.querySelector('.notice-head')!).color)).toBe(true)
   if (process.env['LOOK']) { await desk.waitForTimeout(400); await desk.screenshot({ path: `${process.env['LOOK']}/offer-1440.png` }) }
   // It takes nothing over, and it stays longer than a message's notice would.
   await desk.waitForTimeout(5500)

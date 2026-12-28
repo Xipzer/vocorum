@@ -88,7 +88,7 @@ import { W } from './menu-words.ts'
 import { tipsOn } from './tips.tsx'
 import { E } from './emoji.tsx'
 import { firstSign } from '../../src/signs.ts'
-import { deviceIcon } from './device-icon.ts'
+import { DeviceSign } from './device-sign.tsx'
 import { directionOf, inSentence, sideBySide } from './direction.ts'
 
 const LEVELS: Array<{ id: NotifyLevel; label: string; note: string }> = [
@@ -997,7 +997,7 @@ function DevicesPage({ add }: { add?: { current: boolean } }) {
       ) : (
         <>
           <span className={`settings-device${d.online ? ' on' : ''}`} role="img" aria-label={d.online ? 'Online' : 'Offline'}>
-            <Icon name={deviceIcon(d.name, d.app?.platform)} size={24} />
+            <DeviceSign name={d.name} platform={d.app?.platform} size={24} />
             {d.online && <i className="presence online" />}
           </span>
           <div className="settings-item-text">

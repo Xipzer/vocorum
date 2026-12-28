@@ -45,7 +45,7 @@
   border-radius: var(--r-card);
 }
 .updates-page summary::-webkit-details-marker { display: none; }
-.updates-page summary > svg { color: var(--text-muted); }
+.updates-page summary > svg:not(.device-sign) { color: var(--text-muted); }
 .updates-page details[open] > summary > svg:last-child { transform: rotate(90deg); }
 .updates-page summary > svg:last-child { transition: transform var(--move) var(--ease-out); }
 /* What a row holds comes out from under it and goes back, and the rows below go with it; pressed again on the way, it turns round. */
