@@ -23,7 +23,9 @@ export type HealthState = 'done' | 'todo' | 'problem'
 // discord-server-import: bring that server over with the bot of this computer that is in it).
 // ignorable: he may hide it (a computer that is no machine, a server he does not want); ignored: he did.
 // commands: what only the hub's own computer can do, to run there; with run beside them, where the app cannot do that.
-export type HealthRow = { id: string; group: HealthGroup; state: HealthState; title: string; line: string; ignorable?: true; ignored?: true; open?: { section: string; label: string }; run?: { id: 'discord-servers-check'; label: string } | { id: 'discord-server-import'; label: string; server: string } | { id: 'discord-account-confirm'; label: string; account: string } | { id: 'project-new' | 'project-folders'; label: string; machine: string } | { id: 'cure' | 'close-local-access'; label: string; of?: string }; alt?: { id: 'discord-servers-check'; label: string }; root?: { machine: string; path: string }; commands?: string[] }
+export type HealthRow = { id: string; group: HealthGroup; state: HealthState; title: string; line: string; ignorable?: true; ignored?: true; open?: { section: string; label: string }; run?: { id: 'discord-servers-check'; label: string } | { id: 'discord-server-import'; label: string; server: string } | { id: 'discord-account-confirm'; label: string; account: string } | { id: 'project-new' | 'project-folders'; label: string; machine: string } | { id: 'cure' | 'close-local-access'; label: string; of?: string }; alt?: { id: 'discord-servers-check'; label: string }; root?: { machine: string; path: string }; commands?: string[]; projects?: MachineFolders }
+// projects: the same as `line` in numbers, for a page that draws them.
+export type MachineFolders = { machine: string; /** Where new ones go; null: no folder yet, or the machine did not say. */ path: string | null; connected: number; /** More folders there that look like projects. */ more: number }
 // servers_checked_at: when his Discord server list was last read (the app tells a sign-in that came
 // back with nothing from one that worked).
 export type Health = { checked_at: number; servers_checked_at: string | null; rows: HealthRow[] }
@@ -42,44 +44,44 @@ type Words = { title: string; line?: (c: Check) => string | null; open?: { secti
 const number = (text: string) => /\d+/.exec(text)?.[0] ?? ''
 const WORDS: Record<string, Words> = {
   node: { title: 'Node.js', line: (c) => `Node.js ${/\d+\.\d+\.\d+/.exec(c.detail)?.[0] ?? ''} is too old for Vocorum.` },
-  openssl: { title: 'Certificates', line: (c) => (c.status === 'ok' ? null : "OpenSSL is missing, so the hub cannot make its own certificates.") },
-  ffmpeg: { title: 'Voice notes', line: (c) => (c.status === 'ok' ? 'Voice notes from phones play everywhere.' : 'ffmpeg is missing, so some voice notes from phones may not play.') },
+  openssl: { title: 'Certificates', line: (c) => (c.status === 'ok' ? null : "OpenSSL is missing. The hub cannot make its own certificates without it.") },
+  ffmpeg: { title: 'Voice notes', line: (c) => (c.status === 'ok' ? 'Voice notes from phones play everywhere.' : 'ffmpeg is missing. Some voice notes from phones may not play.') },
   build: { title: 'Version', open: { section: 'updates', label: 'Update' }, line: (c) => (c.status === 'ok' ? 'The hub runs the newest build.' : c.status === 'warn' ? 'The hub runs older code than it has on disk.' : 'The hub or the app is not built.') },
   update: { title: 'Last update', open: { section: 'updates', label: 'Open' }, line: () => 'It did not go in. The version before still runs.' },
   publisher: { title: 'Updates', open: { section: 'updates', label: 'Open' }, line: () => 'No word from the publisher for 30 days. Is the hub’s computer online?' },
   config: { title: 'Hub', line: () => 'No hub is set up on this computer.' },
-  permissions: { title: 'Hub files', line: (c) => (c.status === 'ok' ? "Only you can read the hub's files." : 'Other users on this computer can read some hub files.') },
+  permissions: { title: 'Hub files', line: (c) => (c.status === 'ok' ? "Only you can read the hub's files." : 'Others on this computer can read hub files.') },
   service: { title: 'Hub running', line: () => 'The hub is not running as a service.' },
-  hub: { title: 'Hub running', line: (c) => (c.status === 'ok' ? `Answers in ${number(c.detail)} ms.` : /^starting/.test(c.detail) ? 'Starting.' : /answers in/.test(c.detail) ? `Answers slowly (${number(c.detail)} ms), often while an import runs.` : /held by something else/.test(c.detail) ? 'Another program holds its port.' : 'The hub does not answer.') },
-  clock: { title: 'Clock', line: () => 'The newest message is from later than the clock of the hub’s computer says. See that the clock is right.' },
+  hub: { title: 'Hub running', line: (c) => (c.status === 'ok' ? `Answers in ${number(c.detail)} ms.` : /^starting/.test(c.detail) ? 'Starting.' : /answers in/.test(c.detail) ? `Answers slowly (${number(c.detail)} ms). Often while an import runs.` : /held by something else/.test(c.detail) ? 'Another program holds its port.' : 'The hub does not answer.') },
+  clock: { title: 'Clock', line: () => 'The clock of the hub’s computer looks wrong. The newest message is from later than it says.' },
   disk: { title: 'Disk', line: (c) => `${number(c.detail)} MB free on the hub computer. When its disk is full, no message can be saved.` },
   memory: { title: 'Memory', line: (c) => `Uses ${number(c.detail)} MB, more than usual.` },
-  'security-level': { title: 'Security level', line: (c) => LEVELS[level(c)] ?? 'Nobody can get in yet: nothing is open and no device can connect.', next: (c) => NEXT_LEVEL[level(c)] },
+  'security-level': { title: 'Security level', line: (c) => LEVELS[level(c)] ?? 'Nobody can get in yet. Nothing is open and no device can connect.', next: (c) => NEXT_LEVEL[level(c)] },
   'local-access': { title: 'This computer', line: () => 'Opens the app with no sign-in.' },
   'private-listener': { title: 'Other devices', line: (c) => (c.status === 'ok' ? 'Only this computer can open the hub.' : 'No phone or other computer can connect yet.') },
-  'listen-address': { title: 'Private network', line: (c) => (c.status === 'ok' ? 'The hub listens only on your private address.' : 'The hub is not listening on your private address as it should.') },
-  certificate: { title: 'Certificate', line: (c) => (c.status === 'ok' ? `Valid ${number(c.detail)} more days.` : /no server certificate/.test(c.detail) ? 'No certificate yet.' : "The hub's certificate runs out soon or lacks one of its names.") },
+  'listen-address': { title: 'Private network', line: (c) => (c.status === 'ok' ? 'The hub listens only on your private address.' : 'It does not listen on your private address.') },
+  certificate: { title: 'Certificate', line: (c) => (c.status === 'ok' ? `Valid ${number(c.detail)} more days.` : /no server certificate/.test(c.detail) ? 'No certificate yet.' : "It runs out soon, or lacks one of its names.") },
   https: { title: 'Secure connection', line: (c) => (c.status === 'ok' ? 'Devices reach the hub over HTTPS.' : 'Devices cannot reach the hub over HTTPS.') },
   name: { title: 'Hub name', line: () => 'Devices may not find the hub by its name.' },
-  'public-url': { title: 'Hub address', line: () => "The hub's address in links is not its private address." },
+  'public-url': { title: 'Hub address', line: () => "Links do not use its private address." },
   bots: { title: 'Machines', line: (c) => (c.status === 'ok' ? `Connected: ${(c.detail.replace(/^active: /, '').match(/[a-z0-9][a-z0-9-]*/g) ?? []).map(machineLabel).join(', ')}.` : /but \S+ is not connected/.test(c.detail) ? `The agent on ${machineLabel(/but (\S+) is/.exec(c.detail)![1]!)} is not running.` : 'No machine is connected yet.') },
-  devices: { title: 'Your devices', open: { section: 'devices', label: 'Add a device' }, line: (c) => (/needs no pairing/.test(c.detail) ? 'This computer needs no pairing.' : c.status === 'ok' ? `${number(c.detail)} paired.` : 'No phone or other device is paired yet.') },
-  'agent-access': { title: 'Who can drive agents', line: (c) => (c.status === 'ok' ? 'Only you can drive agents.' : 'Other people can drive agents on your machines.') },
-  'kimaki-projects': { title: 'Project folders', line: (c) => (c.status === 'ok' ? `All ${number(c.detail)} project folders exist.` : `Missing project folders: ${c.detail.replace(/^[^:]*: /, '').split(', ').map((p) => path.basename(p)).join(', ')}. Move them back, or delete their channels.`) },
+  devices: { title: 'Your devices', open: { section: 'devices', label: 'Add a device' }, line: (c) => (/needs no pairing/.test(c.detail) ? 'This computer needs no pairing.' : c.status === 'ok' ? `${number(c.detail)} paired.` : 'No other device is paired yet.') },
+  'agent-access': { title: 'Who can drive agents', line: (c) => (c.status === 'ok' ? 'Only you can drive agents.' : 'Others can drive agents on your machines.') },
+  'kimaki-projects': { title: 'Project folders', line: (c) => (c.status === 'ok' ? `All ${number(c.detail)} project folders exist.` : `Missing: ${c.detail.replace(/^[^:]*: /, '').split(', ').map((p) => path.basename(p)).join(', ')}. Move them back, or delete their channels.`) },
   'discord-import': { title: 'Discord history', line: (c) => importLine(c) },
   'tailscale-funnel': { title: 'Published by Tailscale', line: ({ detail }) => (/whole internet/.test(detail) ? 'The whole internet can reach this hub. Turn Tailscale Funnel off.' : [/Serve/.test(detail) && 'Tailscale Serve is publishing this hub. It has a private address of its own.', /to the internet/.test(detail) && 'Tailscale is publishing something else from this computer to the internet.'].filter(Boolean).join(' ')) },
   'admin-members': { title: 'Admin server', line: (c) => (c.status === 'ok' ? 'Only you are in the Admin server.' : 'Other people are in the Admin server.') },
-  'admin-bots': { title: 'Other bots', line: (c) => (c.status === 'ok' ? 'Only the admin bot is in the Admin server.' : 'Other bots are set to join the Admin server; the hub refuses them.') },
+  'admin-bots': { title: 'Other bots', line: (c) => (c.status === 'ok' ? 'Only the admin bot is in the Admin server.' : 'Other bots are set to join it. The hub refuses them.') },
   'admin-bot': { title: 'Admin bot', line: (c) => (c.status === 'ok' ? 'The admin bot is in the Admin server.' : 'There is no admin bot.') },
-  'admin-limits': { title: 'Admin limits', line: (c) => (c.status === 'ok' ? "The admin agent's limits are as setup wrote them." : "The admin agent's limits were changed.") },
+  'admin-limits': { title: 'Admin limits', line: (c) => (c.status === 'ok' ? "Its limits are as setup wrote them." : "The admin agent's limits were changed.") },
   'admin-agent': { title: 'Admin agent', line: (c) => (c.status === 'ok' ? 'The admin agent is running.' : 'The admin agent is not running.') },
 }
 const level = (c: Check) => /^level (\d) of 4/.exec(c.detail)?.[1] ?? ''
 const LEVELS: Record<string, string> = {
-  '1': 'Level 1 of 4: open on this computer, and no other device can connect.',
-  '2': "Level 2 of 4: your paired devices, and the hub's own computer with no sign-in. At level 3 that one has to pair as well.",
-  '3': 'Level 3 of 4: every browser pairs.',
-  '4': 'Level 4 of 4: paired devices that are also on your Tailscale account.',
+  '1': 'Level 1 of 4. Open on this computer, and no other device can connect.',
+  '2': "Level 2 of 4. Your paired devices, and the hub's own computer with no sign-in. At level 3 that one has to pair as well.",
+  '3': 'Level 3 of 4. Every browser pairs.',
+  '4': 'Level 4 of 4. Paired devices that are also on your Tailscale account.',
 }
 const NEXT_LEVEL: Record<string, Pick<HealthRow, 'open' | 'commands' | 'run'>> = {
   '1': { open: { section: 'devices', label: 'Add a device' } },
@@ -156,11 +158,11 @@ export function discordServerRows(inventory: ServerInventory, here: { bot: strin
       const { run: _, ...row } = serverRow(g, here)
       return row
     })
-    if (!as) return [{ id: 'discord-servers', group: 'discord', state: 'todo', title, line: 'Read your server list again, so the hub knows it is yours.', run: { id: 'discord-servers-check', label: 'Check again' } }, ...held]
+    if (!as) return [{ id: 'discord-servers', group: 'discord', state: 'todo', title, line: 'Read your server list again. Then the hub knows it is yours.', run: { id: 'discord-servers-check', label: 'Check again' } }, ...held]
     // Asked only of a list read just now: an old one is read again, on the device that answers.
-    if (!fresh(inventory.checked_at)) return [{ id: 'discord-servers', group: 'discord', state: 'todo', title, line: 'Read your server list again, so the hub knows it is yours.', run: { id: 'discord-servers-check', label: 'Check again' } }, ...held]
+    if (!fresh(inventory.checked_at)) return [{ id: 'discord-servers', group: 'discord', state: 'todo', title, line: 'Read your server list again. Then the hub knows it is yours.', run: { id: 'discord-servers-check', label: 'Check again' } }, ...held]
     const who = as.handle ? `@${plain(as.handle)}${plain(as.name) !== plain(as.handle) ? ` (${plain(as.name)})` : ''}` : plain(as.name)
-    return [{ id: 'discord-servers', group: 'discord', state: 'todo', title, line: `Your server list was read from the Discord account ${who}. Is that you? Yes makes that account count as you.`, run: { id: 'discord-account-confirm', label: "Yes, that's me", account: as.id }, alt: { id: 'discord-servers-check', label: 'Check with mine' } }, ...held]
+    return [{ id: 'discord-servers', group: 'discord', state: 'todo', title, line: `Read from the Discord account ${who}. Is that you? Yes makes that account count as you.`, run: { id: 'discord-account-confirm', label: "Yes, that's me", account: as.id }, alt: { id: 'discord-servers-check', label: 'Check with mine' } }, ...held]
   }
   const his = servers.filter((g) => g.owner !== null)
   const missing = his.filter((g) => g.state === 'missing').length
@@ -183,10 +185,10 @@ function serverRow(g: ServerRow, here: { bot: string | null; importing: boolean 
   const bots = g.reach.map((r) => ({ id: r.bot.id, name: plain(r.bot.name) }))
   const line =
     g.state === 'missing' ? (bots.length ? `Not in Vocorum. ${and(bots.map((b) => b.name))} ${bots.length === 1 ? 'is' : 'are'} in it.` : 'Not in Vocorum. None of your bots is in this server yet.')
-    : g.state === 'live-only' ? 'In Vocorum, but its history from before was never brought over.'
-    : g.state === 'importing' ? (g.channels_hub !== null && g.channels_discord ? `Being brought over: ${g.channels_hub} of ${g.channels_discord} channels and threads so far.` : 'Being brought over to Vocorum.')
+    : g.state === 'live-only' ? 'Its history from before is not here yet.'
+    : g.state === 'importing' ? (g.channels_hub !== null && g.channels_discord ? `Coming over: ${g.channels_hub} of ${g.channels_discord} channels and threads.` : 'Being brought over to Vocorum.')
     : g.state === 'stopped' ? 'Bringing it over stopped part way.'
-    : `In Vocorum, ${[g.gaps ? `${count(g.gaps, 'channel')} missing messages` : '', g.files_left ? `${count(g.files_left, 'file')} not copied yet` : ''].filter(Boolean).join(', ') || 'with something missing'}.`
+    : `${[g.gaps ? `${count(g.gaps, 'channel')} missing messages` : '', g.files_left ? `${count(g.files_left, 'file')} not copied yet` : ''].filter(Boolean).join(', ') || 'Something is missing'}.`
   const row: HealthRow = { id: `discord-server ${g.id}`, group: 'discord', state: 'todo', title: plain(g.name), line, ...((g.state === 'missing' || g.state === 'live-only') && { ignorable: true as const }) }
   const label = ACTION[g.state]
   if (!label || here.importing || !here.bot || !bots.some((b) => b.id === here.bot)) return row
@@ -215,9 +217,9 @@ export function tailnetRows(peers: TailnetPeer[], nodes: MachineNode[]): HealthR
 
 // Alerts to an iPhone or iPad whose app is asleep: only once such an app has asked for them.
 const APPLE_KEY: Record<Exclude<AppleKeyState, 'ready'>, Pick<HealthRow, 'state' | 'line'>> = {
-  none: { state: 'todo', line: "Apple's key is not on the hub yet, so alerts stop when the app goes to sleep." },
-  'open to others': { state: 'problem', line: "Other users on this computer can read Apple's key, so the hub does not use it." },
-  unreadable: { state: 'problem', line: "Apple's key on the hub is not one it can use. Add it again." },
+  none: { state: 'todo', line: "Apple's key is not on the hub yet. Alerts stop when the app goes to sleep." },
+  'open to others': { state: 'problem', line: "Others on this computer can read Apple's key. The hub does not use it." },
+  unreadable: { state: 'problem', line: "The hub cannot use Apple's key. Add it again." },
   refused: { state: 'problem', line: 'Apple refused the key. Make a new one and add it again.' },
 }
 export function appleRows(states: AppleKeyState[]): HealthRow[] {
@@ -234,15 +236,16 @@ export type MachineProjectsList = { root: { path: string; how: string } | null; 
 export function projectRows(machines: Array<{ machine: string; list: MachineProjectsList | null; /** Its projects folder can be changed from here. */ movable?: boolean }>): HealthRow[] {
   return machines.map(({ machine, list, movable }): HealthRow => {
     const base = { id: `projects ${plain(machine).replace(/\s+/g, '-')}`, group: 'machines' as const, title: `Projects on ${machineLabel(plain(machine))}` }
-    if (!list) return { ...base, state: 'problem', line: `${machineLabel(plain(machine))} didn't say where its projects are. Check now asks again.` }
+    const projects: MachineFolders = { machine, path: list?.root ? plain(list.root.path) : null, connected: list?.projects.length ?? 0, more: list?.candidates?.length ?? 0 }
+    if (!list) return { ...base, projects, state: 'problem', line: `${machineLabel(plain(machine))} didn't say where its projects are. Check now asks again.` }
     const create = { id: 'project-new' as const, label: 'New project', machine }
-    if (!list.root) return { ...base, state: 'todo', line: 'No projects folder yet: the first new project makes one.', run: create }
+    if (!list.root) return { ...base, projects, state: 'todo', line: 'No projects folder yet: the first new project makes one.', run: create }
     const connected = list.projects.length ? `${list.projects.length} connected` : 'None connected yet'
-    const more = list.candidates?.length ?? 0
+    const { more } = projects
     const root = movable ? { root: { machine, path: list.root.path } } : {}
     const where = `New projects go in ${plain(list.root.path)}.`
-    if (!more) return { ...base, state: 'done', line: `${where} ${connected}.`, run: create, ...root }
-    return { ...base, state: 'todo', line: `${where} ${connected}. ${more} more ${more === 1 ? 'folder there looks like a project' : 'folders there look like projects'}.`, run: { id: 'project-folders', label: 'Add folders', machine }, ...root }
+    if (!more) return { ...base, projects, state: 'done', line: `${where} ${connected}.`, run: create, ...root }
+    return { ...base, projects, state: 'todo', line: `${where} ${connected}. ${more} more ${more === 1 ? 'folder there looks like a project' : 'folders there look like projects'}.`, run: { id: 'project-folders', label: 'Add folders', machine }, ...root }
   })
 }
 

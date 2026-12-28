@@ -150,6 +150,25 @@ export const settings = async (at: Walk) => {
   if (at.screen === 'computer') { await at.press(at.p.locator('.user-panel').getByRole('button', { name: 'Settings', exact: true })); await at.press(at.p.getByRole('button', { name: 'User settings' })) }
   else { await at.press(at.p.locator('.user-panel-me')); await at.press(at.p.locator('.profile-dock button').first()) }
 }
+/** A row with a page behind it, where the page it stands on is too narrow for all it can do (SettingsKit.tsx, Behind). */
+const OPENS = '.settings-item.opens:has(> .settings-item-text ~ svg)'
+/** The pages behind the rows of the one he is on, and behind theirs. Of a card with many, the first four. */
+const behindRows = async (at: Walk, where: string, page: Locator, depth = 0): Promise<void> => {
+  const { p, press, look } = at, cards = page.locator('.settings-group')
+  for (let card = 0, all = await cards.count(); card < all; card++) {
+    const rows = cards.nth(card).locator(OPENS)
+    for (let i = 0, n = Math.min(await rows.count(), 4); i < n; i++) {
+      const name = `${where}, ${(await rows.nth(i).locator('.settings-label').innerText()).split('\n')[0]!.trim()}`, next = p.locator('.settings-behind > .behind').nth(depth)
+      await press(rows.nth(i))
+      await next.waitFor()
+      await look(name)
+      if (!depth) await behindRows(at, name, next, 1)
+      await atRest(p)
+      await p.getByRole('button', { name: 'Back' }).last().tap()
+      await next.waitFor({ state: 'detached' })
+    }
+  }
+}
 /** Every page of a settings window, one after the other. */
 const pages = async (at: Walk, title: string, inPage: Record<string, (body: Locator) => Promise<unknown>> = {}) => {
   const { p, screen, press, look } = at, phone = screen === 'phone'
@@ -162,6 +181,7 @@ const pages = async (at: Walk, title: string, inPage: Record<string, (body: Loca
     const body = p.locator(phone ? '.settings-push.page .settings-content' : '.settings-content').last()
     await body.locator('.settings-group, .settings-item, .settings-profile').first().waitFor()
     await look(`${title}, ${name}`)
+    if (phone) await behindRows(at, `${title}, ${name}`, body)
     await inPage[name]?.(body)
     // What was opened on the page is one step back, the list one more.
     for (let step = 0; phone && step < 3 && !(await rows.first().isVisible()); step++) { await atRest(p); await p.getByRole('button', { name: 'Back' }).last().tap(); await p.waitForTimeout(500) }
@@ -643,9 +663,10 @@ export const SURFACES: Surface[] = [
     await settings(at)
     await pages(at, 'Settings', {
       Devices: async (body) => {
-        await press(body.getByRole('button', { name: 'Make a code', exact: true }).first()); await p.waitForTimeout(400); await look('Settings, Devices, a new one')
+        if (at.screen === 'phone') await press(body.getByRole('button', { name: 'Add a device' }))
+        await press(p.getByRole('button', { name: 'Make a code', exact: true }).first()); await p.waitForTimeout(400); await look('Settings, Devices, a new one')
       },
-      Secrets: async (body) => { await body.locator('input').first().waitFor().catch(() => {}); await look('Settings, Secrets') },
+      Secrets: async (body) => { await body.locator('input, .settings-item').first().waitFor().catch(() => {}); await look('Settings, Secrets') },
       Appearance: async (body) => {
         await body.getByLabel('Wallpaper picture').setInputFiles(PICTURE); await body.locator('.wallpaper-preview').waitFor(); await look('Settings, Appearance, a wallpaper')
         await press(body.getByRole('button', { name: 'Remove', exact: true })); await body.locator('.wallpaper-preview').waitFor({ state: 'detached' })

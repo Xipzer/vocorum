@@ -9,10 +9,9 @@ import { Dialog } from './Dialog.tsx'
 import type { IconName } from './icons.tsx'
 import { PressButton } from './PressButton.tsx'
 import { initials } from './ServerRail.tsx'
-import { Radios } from './SettingsKit.tsx'
+import { DoesButtons, Radios, type Does } from './SettingsKit.tsx'
 import { sessionActions } from './Sheet.tsx'
 import { StateSign } from './state-sign.tsx'
-import { StopButton } from './StopButton.tsx'
 import { machineName, store, useStore } from './store.ts'
 import { numberText } from './time-format.ts'
 import { E } from './emoji.tsx'
@@ -32,7 +31,7 @@ const some = (all: string[]) => (all.length > 4 ? `${sideBySide(all.slice(0, 3),
 /** What another run may still get. */
 export const notCome = ({ messages, files }: Lacks) => `${[messages && count(messages, 'message'), files && count(files, 'file')].filter(Boolean).join(' and ')} did not come over`
 
-export type Row = { id: string; title: string; line: string; icon: IconName; state: 'done' | 'todo' | 'problem'; /** Nothing to see to: among the fine ones. */ quiet?: boolean; actions: ReactNode }
+export type Row = { id: string; title: string; line: string; icon: IconName; state: 'done' | 'todo' | 'problem'; /** Nothing to see to: among the fine ones. */ quiet?: boolean; does: Does[] }
 export type Moving = { /** For the first steps. */ line: string; /** Under way, or stopped half-way. */ now: boolean; press: (() => void) | null; rows: Row[]; needs: number; servers: string[]; question: ReactNode }
 
 let heard: { move: Move; viewer: () => boolean } | null = null
@@ -72,7 +71,7 @@ export function useMove(): Moving | null {
   const line = working ? STAGE[move.stage as keyof typeof STAGE]
     : failed ? (move.failed ?? 'It stopped half-way.')
     : move.on ? 'Discord and Vocorum work together.'
-    : `${whole} on this computer.${move.here ? '' : ` ${elsewhere}`}`
+    : move.here ? `${whole} on this computer.` : `${elsewhere} ${whole} there.`
   const rows: Row[] = move.on && !working
     ? move.servers.map((g): Row => ({
         id: `discord-side ${g.id}`,
@@ -81,12 +80,12 @@ export function useMove(): Moving | null {
         icon: g.state === 'step' ? 'tick' : g.state === 'reading' ? 'download' : 'warn',
         state: g.state === 'step' || g.state === 'reading' ? 'done' : g.state === 'off' ? 'problem' : 'todo',
         line: { step: 'In step with Discord', off: 'Discord side is not running', reading: g.left ? `Bringing its history over, about ${count(g.left, 'minute')} left` : g.of ? `Bringing its history over: ${g.read} of ${count(g.of, 'channel')}` : 'Bringing its history over', behind: g.lacks ? notCome(g.lacks) : 'Discord has newer messages', unknown: 'Discord did not answer' }[g.state],
-        actions: <>
-          <StopButton onClick={() => setAsking('stop')} />
-          {(g.state === 'off' || g.state === 'behind') && <PressButton className="button" onPress={() => tell(api.mendMove)}>{g.state === 'off' ? 'Start' : 'Catch up'}</PressButton>}
-        </>,
-      })).concat(alone ? [{ id: 'discord-phone', title: 'Add your phone', icon: 'handset' as const, state: 'done' as const, line: 'Use Vocorum on another device too', actions: <button className="button" onClick={() => sessionActions.settings?.('add-device')}>Add</button> }] : [])
-    : [{ id: 'discord-move', title: 'Move from Discord', icon: failed ? 'warn' : 'download', state: failed ? 'todo' : 'done', line, actions: press && <button className="button success" onClick={press}>{failed ? 'Try again' : 'Move'}</button> }]
+        does: [
+          { label: 'Stop', icon: 'stop', last: true, press: () => setAsking('stop') },
+          ...(g.state === 'off' || g.state === 'behind' ? [{ label: g.state === 'off' ? 'Start' : 'Catch up', icon: 'retry' as const, press: () => tell(api.mendMove) }] : []),
+        ],
+      })).concat(alone ? [{ id: 'discord-phone', title: 'Add your phone', icon: 'handset' as const, state: 'done' as const, line: 'Use Vocorum on another device too', does: [{ label: 'Add', icon: 'plus' as const, press: () => sessionActions.settings?.('add-device') }] }] : [])
+    : [{ id: 'discord-move', title: 'Move from Discord', icon: failed ? 'warn' : 'download', state: failed ? 'todo' : 'done', line: press && !failed ? whole : line, does: press ? [{ label: failed ? 'Try again' : 'Move', icon: 'download', main: true, press }] : [] }]
   return {
     line, press, rows, now: working || failed,
     needs: rows.filter((r) => r.state !== 'done').length,
@@ -131,6 +130,6 @@ export const MoveRows = ({ rows }: { rows: Row[] }) => rows.map((r) => (
       <div className="settings-label">{r.title}</div>
       <div className="settings-item-note" role="status">{r.line}</div>
     </div>
-    <div className="settings-actions">{r.actions}</div>
+    <div className="settings-actions"><DoesButtons of={r.does} /></div>
   </div>
 ))

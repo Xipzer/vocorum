@@ -6,8 +6,9 @@ import { useEffect, useState } from 'react'
 import { api, type SecretInfo } from './api.ts'
 import { ConfirmElsewhere, useConfirmers } from './elsewhere.tsx'
 import { confirmSecret } from './secret-confirm.ts'
-import { Confirm, Feedback, Group, Item, Page, useFeedback } from './SettingsKit.tsx'
+import { Act, Behind, Confirm, Feedback, Group, Item, Page, Thing, ThingSign, useFeedback, useRoomy } from './SettingsKit.tsx'
 import { useWhenCut } from './hub-away.ts'
+import { MachineFace, MachineFaces } from './MachineFace.tsx'
 import { NotLoaded } from './NotLoaded.tsx'
 import { couldNotRead } from './failure.ts'
 import { knownSecrets, useKnown } from './known.ts'
@@ -16,6 +17,7 @@ import { PasteField } from './PasteField.tsx'
 import { PressButton } from './PressButton.tsx'
 import { Switch } from './Switch.tsx'
 import { machineName, store, useStore } from './store.ts'
+import { ageIn, dayMonth } from './time-format.ts'
 import { dateTime } from './text.ts'
 
 const NAME = /^[A-Z][A-Z0-9_]{0,63}$/
@@ -23,13 +25,14 @@ const ago = (ms: number) => dateTime(ms)
 
 // `had`: what the secret allows already, so that one that is gone can be taken off.
 function Machines({ all, had = [], picked, onChange }: { all: string[]; had?: string[]; picked: string[]; onChange: (machines: string[]) => void }) {
+  const roomy = useRoomy()
   const gone = had.filter((m) => !all.some((a) => a.toLowerCase() === m))
   if (all.length + gone.length === 0) return <div className="settings-item-note">No machines yet: add one, then allow it here.</div>
   return (
     <>
       {[...all, ...gone].map((m) => {
         const label = `Agents on ${machineName(m)} may use it`
-        return <Item key={m} label={label} note={gone.includes(m) ? 'No longer connected to this hub' : undefined}>
+        return <Item key={m} label={roomy ? label : machineName(m)} lead={!roomy && <MachineFace machine={m} named />} note={gone.includes(m) ? 'No longer connected to this hub' : undefined}>
           <Switch label={label} checked={picked.includes(m.toLowerCase())} onChange={(on) => onChange(on ? [...picked, m.toLowerCase()] : picked.filter((p) => p !== m.toLowerCase()))} />
         </Item>
       })}
@@ -37,10 +40,10 @@ function Machines({ all, had = [], picked, onChange }: { all: string[]; had?: st
   )
 }
 
-function SecretRow({ secret, machines, onChanged }: { secret: SecretInfo; machines: string[]; onChanged: (list?: SecretInfo) => void }) {
+type SecretProps = { secret: SecretInfo; machines: string[]; onChanged: (list?: SecretInfo) => void }
+/** What can be done with one, wherever it is drawn. */
+function useSecret({ secret, onChanged }: Pick<SecretProps, 'secret' | 'onChanged'>) {
   const [shown, setShown] = useState<string | null>(null)
-  const [editing, setEditing] = useState(false)
-  const [removing, setRemoving] = useState(false)
   const [value, setValue] = useState('')
   const [allowed, setAllowed] = useState(secret.machines)
   const feedback = useFeedback()
@@ -52,12 +55,29 @@ function SecretRow({ secret, machines, onChanged }: { secret: SecretInfo; machin
     document.addEventListener('visibilitychange', cover)
     return () => document.removeEventListener('visibilitychange', cover)
   }, [shown])
+  return {
+    shown, value, setValue, allowed, setAllowed, feedback, here,
+    show: () => (shown !== null ? setShown(null) : feedback.run(async () => setShown((await confirmSecret<{ value: string }>(secret.name, 'reveal')).value))),
+    save: (done?: () => void) => feedback.run(async () => {
+      onChanged(await confirmSecret<SecretInfo>(secret.name, 'change', { ...(value && { value }), machines: allowed }))
+      setValue('')
+      done?.()
+    }, 'Saved.'),
+    remove: () => feedback.run(() => api.removeSecret(secret.name).then(() => onChanged())),
+  }
+}
+const gone = (name: string) => `Remove ${name}? Agents can no longer use it.`
+
+function SecretRow({ secret, machines, onChanged }: SecretProps) {
+  const { shown, value, setValue, allowed, setAllowed, feedback, here, show, save, remove } = useSecret({ secret, onChanged })
+  const [editing, setEditing] = useState(false)
+  const [removing, setRemoving] = useState(false)
   const last = secret.last_used ? `Last used ${ago(secret.last_used.at)} on ${machineName(secret.last_used.machine)}` : 'Never used'
   const where = secret.machines.length ? `Agents on ${secret.machines.map(machineName).join(', ')}` : 'No agent may use it yet'
   if (removing)
     return (
       <div className="settings-list-row">
-        <Confirm text={`Remove ${secret.name}? Agents can no longer use it.`} action="Remove" onCancel={() => setRemoving(false)} onConfirm={() => feedback.run(() => api.removeSecret(secret.name).then(() => onChanged()))} />
+        <Confirm text={gone(secret.name)} action="Remove" onCancel={() => setRemoving(false)} onConfirm={remove} />
       </div>
     )
   return (
@@ -82,16 +102,7 @@ function SecretRow({ secret, machines, onChanged }: { secret: SecretInfo; machin
               <button className="button" onClick={() => setEditing(false)}>
                 Cancel
               </button>
-              <PressButton
-                className="button success"
-                onPress={() =>
-                  feedback.run(async () => {
-                    onChanged(await confirmSecret<SecretInfo>(secret.name, 'change', { ...(value && { value }), machines: allowed }))
-                    setEditing(false)
-                    setValue('')
-                  }, 'Saved.')
-                }
-              >
+              <PressButton className="button success" onPress={() => save(() => setEditing(false))}>
                 Save
               </PressButton>
             </div>
@@ -101,7 +112,7 @@ function SecretRow({ secret, machines, onChanged }: { secret: SecretInfo; machin
       </div>
       {!editing && (
         <div className="settings-actions">
-          {here && <><PressButton className="button" onPress={() => (shown !== null ? setShown(null) : feedback.run(async () => setShown((await confirmSecret<{ value: string }>(secret.name, 'reveal')).value)))}>
+          {here && <><PressButton className="button" onPress={show}>
             {shown !== null ? 'Hide' : 'Show'}
           </PressButton>
           <button className="button" onClick={() => (setAllowed(secret.machines), setEditing(true))}>
@@ -116,7 +127,48 @@ function SecretRow({ secret, machines, onChanged }: { secret: SecretInfo; machin
   )
 }
 
-function AddSecret({ machines, onAdded }: { machines: string[]; onAdded: () => void }) {
+/** The page behind its row. */
+function SecretPage({ secret, machines, onChanged, onBack }: SecretProps & { onBack: () => void }) {
+  const { shown, value, setValue, allowed, setAllowed, feedback, here, show, save, remove } = useSecret({ secret, onChanged })
+  const [changing, setChanging] = useState(false)
+  const [removing, setRemoving] = useState(false)
+  const used = secret.last_used
+  const picked = [...allowed].sort().join() !== [...secret.machines].sort().join()
+  return (
+    <Behind title="Secret" onBack={onBack}>
+      <Thing picture={<ThingSign name="key" />} name={<code>{secret.name}</code>} />
+      <Group>
+        <Item label="Last used" value={used ? <><MachineFace machine={used.machine} taps />{ago(used.at)}</> : 'Never'} />
+        <Item label="Added" value={dayMonth(secret.created_at)} />
+      </Group>
+      {here ? (
+        <Group>
+          <Act icon="eye" onPress={show}>{shown !== null ? 'Hide' : 'Show'}</Act>
+          {shown !== null && <Item label={<code>{shown}</code>} />}
+          <Act icon="pencil" opens onPress={() => setChanging(true)}>Change</Act>
+        </Group>
+      ) : <div className="settings-actions confirm-elsewhere"><ConfirmElsewhere url="#/settings/secrets" verb="Show or change" className="button" /></div>}
+      <Group title="Allowed on">
+        <Machines all={machines} had={secret.machines} picked={allowed} onChange={setAllowed} />
+        {picked && <div className="settings-actions end"><PressButton className="button success" onPress={() => save()}>Save</PressButton></div>}
+      </Group>
+      <Feedback text={feedback.text} />
+      {removing
+        ? <Confirm text={gone(secret.name)} action="Remove" onCancel={() => setRemoving(false)} onConfirm={remove} />
+        : <Group><Act last icon="trash" onPress={() => setRemoving(true)}>Remove</Act></Group>}
+      {changing && (
+        <Behind title="New value" onBack={() => { setChanging(false); setValue('') }}>
+          <Group>
+            <PasteField className="settings-input" type="password" autoComplete="off" autoFocus placeholder="New value" aria-label={`New value for ${secret.name}`} value={value} onChange={(e) => setValue(e.target.value)} />
+            <div className="settings-actions end"><PressButton className="button success" disabled={!value} onPress={() => save(() => setChanging(false))}>Save</PressButton></div>
+          </Group>
+        </Behind>
+      )}
+    </Behind>
+  )
+}
+
+function useNewSecret(machines: string[], onAdded: () => void) {
   const [name, setName] = useState('')
   const [value, setValue] = useState('')
   const [allowed, setAllowed] = useState<string[]>(machines.length === 1 ? [machines[0]!.toLowerCase()] : [])
@@ -129,6 +181,11 @@ function AddSecret({ machines, onAdded }: { machines: string[]; onAdded: () => v
       setValue('')
       onAdded()
     }, `${clean} is in the vault.`)
+  return { name, setName, value, setValue, allowed, setAllowed, feedback, ready: NAME.test(clean) && !!value, add }
+}
+
+function AddSecret({ machines, onAdded }: { machines: string[]; onAdded: () => void }) {
+  const { name, setName, value, setValue, allowed, setAllowed, feedback, ready, add } = useNewSecret(machines, onAdded)
   return (
     <Group title="Add a secret" note="Use the name your tools expect, like GITHUB_TOKEN.">
       <div className="settings-secret-edit">
@@ -136,13 +193,29 @@ function AddSecret({ machines, onAdded }: { machines: string[]; onAdded: () => v
         <PasteField className="settings-input" type="password" autoComplete="off" placeholder="Value" aria-label="Value" value={value} onChange={(e) => setValue(e.target.value)} />
         <Machines all={machines} picked={allowed} onChange={setAllowed} />
         <div className="settings-actions">
-          <PressButton className="button success" disabled={!NAME.test(clean) || !value} onPress={add}>
+          <PressButton className="button success" disabled={!ready} onPress={add}>
             Add
           </PressButton>
         </div>
       </div>
       <Feedback text={feedback.text} />
     </Group>
+  )
+}
+
+/** The same page as one that is there has, empty. */
+function NewSecretPage({ machines, onAdded, onBack }: { machines: string[]; onAdded: () => void; onBack: () => void }) {
+  const { name, setName, value, setValue, allowed, setAllowed, feedback, ready, add } = useNewSecret(machines, onAdded)
+  return (
+    <Behind title="New secret" onBack={onBack}>
+      <Group><div className="settings-secret-edit">
+        <input dir="auto" className="settings-input" autoComplete="off" autoCapitalize="characters" spellCheck={false} placeholder="Name, like GITHUB_TOKEN" aria-label="Name" value={name} onChange={(e) => setName(e.target.value)} />
+        <PasteField className="settings-input" type="password" autoComplete="off" placeholder="Value" aria-label="Value" value={value} onChange={(e) => setValue(e.target.value)} />
+      </div></Group>
+      <Group title="Allowed on"><Machines all={machines} picked={allowed} onChange={setAllowed} /></Group>
+      <Feedback text={feedback.text} />
+      <div className="settings-actions end"><PressButton className="button success" disabled={!ready} onPress={add}>Add</PressButton></div>
+    </Behind>
   )
 }
 
@@ -157,9 +230,29 @@ export function SecretsPage() {
     return api.secrets().then((r) => { if (viewer()) (setSecrets(r.secrets), setUnread(null)) }, (e) => setUnread(couldNotRead("Couldn't load your secrets.", e)))
   }
   const { here } = useConfirmers()
+  const roomy = useRoomy()
+  // The page behind a row that is open: a secret's, or that of a new one.
+  const [behind, setBehind] = useState<{ secret: string } | 'new' | null>(null)
+  const opened = behind !== null && behind !== 'new' ? secrets?.find((s) => s.name === behind.secret) : undefined
+  const changed = (one?: SecretInfo) => (one ? setSecrets((list) => list?.map((x) => (x.name === one.name ? one : x)) ?? null) : load())
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => void load(), [])
   useWhenCut(load)
+  if (!roomy)
+    return (
+      <Page title="Secrets">
+        <Group note="Agents use these without seeing them.">
+          {unread && <NotLoaded line reads={load} meanwhile={secrets ? null : <Outlines of="secret" label="Loading your secrets" />}>{unread}</NotLoaded>}
+          {!secrets && !unread && <Outlines of="secret" label="Loading your secrets" />}
+          {secrets?.map((s) => (
+            <Item key={s.name} label={<code>{s.name}</code>} when={s.last_used && ageIn(Date.now() - s.last_used.at)} note={s.machines.length ? <MachineFaces of={s.machines} /> : 'No agent may use it'} opens={() => setBehind({ secret: s.name })} />
+          ))}
+        </Group>
+        <Group><Act icon="plus" opens onPress={() => setBehind('new')}>Add a secret</Act></Group>
+        {opened && <SecretPage secret={opened} machines={machines} onChanged={changed} onBack={() => setBehind(null)} />}
+        {behind === 'new' && <NewSecretPage machines={machines} onAdded={load} onBack={() => setBehind(null)} />}
+      </Page>
+    )
   return (
     <Page title="Secrets">
       <Group note="Your agents use these without seeing them. Stored encrypted on your hub.">
@@ -168,7 +261,7 @@ export function SecretsPage() {
         {secrets?.length === 0 && <div className="settings-item-note">No secrets yet.</div>}
         <div className="settings-list">
           {secrets?.map((s) => (
-            <SecretRow key={s.name} secret={s} machines={machines} onChanged={(changed) => (changed ? setSecrets((list) => list?.map((x) => (x.name === changed.name ? changed : x)) ?? null) : load())} />
+            <SecretRow key={s.name} secret={s} machines={machines} onChanged={changed} />
           ))}
         </div>
         {!here && !!secrets?.length && <div className="settings-actions confirm-elsewhere"><ConfirmElsewhere url="#/settings/secrets" verb="Show or change" className="button" /></div>}

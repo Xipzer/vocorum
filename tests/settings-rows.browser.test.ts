@@ -36,9 +36,11 @@ test.skipIf(!behaviour)("Secrets says in words what each machine's switch gives"
     await p.locator('.user-panel-me').tap()
     await p.locator('.profile-dock button').tap()
     await p.locator('.settings-phone-row', { hasText: /^Secrets$/ }).tap()
-    const rows = p.locator('.settings-secret-edit .settings-item')
+    await p.getByRole('button', { name: 'Add a secret' }).tap()
+    const rows = p.locator('.settings-behind .settings-item')
     await rows.first().waitFor()
     const said = await rows.evaluateAll((all) => all.map((row) => [row.querySelector('.settings-label')!.textContent, row.querySelector('[role="switch"]')!.getAttribute('aria-label')]))
-    for (const [words, name] of said) expect([words, name]).toEqual([expect.stringMatching(/^Agents on .+ may use it$/), words])
+    expect(said.length).toBeGreaterThan(0)
+    for (const [machine, name] of said) expect(name).toBe(`Agents on ${machine} may use it`)
   } finally { await p.context().close() }
 }, 60_000)

@@ -88,7 +88,8 @@ test.skipIf(!ready)('turning the phone and back keeps where he was reading, not 
   const { p, content } = await back(40)
   try {
     await expect.poll(() => content.evaluate(el => el.scrollTop)).toBeCloseTo(600, -1)
-    await p.touchscreen.tap(195, 600)
+    // Beside the rows: one of them would open its page.
+    await p.touchscreen.tap(8, 600)
     await content.evaluate(el => { el.scrollTop = 1500 })
     await p.waitForTimeout(200)
     await p.setViewportSize({ width: 844, height: 390 })

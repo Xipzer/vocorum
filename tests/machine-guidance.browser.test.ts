@@ -63,7 +63,6 @@ for (const phone of [false, true]) {
       const touched: string[] = []
       const box = p.locator('.composer textarea')
       const step = p.locator('.welcome-step:has(.welcome-text b)').first()
-      const bots = p.locator('[data-check="bots"]')
       const machine = (name: string, online: boolean | null) => ({ name, online, waiting: 0, running: 0, failed: 0 })
       let machines: ReturnType<typeof machine>[] = []
       const announce = (...list: typeof machines) => {
@@ -75,6 +74,8 @@ for (const phone of [false, true]) {
       let assigned = false
       await rewriteState(p, state => ({ ...state, features: older(state.features), machines: machines.map(m => m.name), agent: machines.length ? 'away' : 'none',
         general_agent: assigned ? { channel_id: home, machine: 'desk' } : null,
+        // As on a hub that is just being set up, whichever of these tests' devices came first.
+        first_steps: true,
       }))
       await p.route('**/client/setup/health*', r => r.fulfill({ json: {
         checked_at: Date.now(),
@@ -93,22 +94,25 @@ for (const phone of [false, true]) {
       expect.soft(await p.locator('.welcome-step', { hasText: phone ? 'Add a device' : 'Add your phone' }).innerText()).toContain('another device')
       if (phone) await step.tap()
       else await step.click()
+      // On a phone the row has its first words, and the page behind it all of them.
+      const row = p.locator('[data-check="bots"]'), bots = phone ? p.locator('.settings-behind > .behind') : row
+      if (phone) await row.tap()
       // Until the live connection is up, the row says it waits for the hub.
       await expect.poll(() => bots.innerText()).toContain('Kimaki')
       expect.soft(await bots.innerText()).toContain('Set up Kimaki on the hub computer')
       expect.soft(await bots.innerText()).toContain('hub computer')
       expect.soft(await bots.innerText()).toContain('Check now')
       registered = true
-      const check = p.getByRole('button', { name: 'Check now' })
+      const check = (phone ? bots : p).getByRole('button', { name: 'Check now' })
       await check.click()
       await expect.poll(() => check.isEnabled()).toBe(true)
       expect.soft(await bots.innerText()).not.toMatch(/Connected:|helper/)
-      expect.soft(await bots.getByRole('button').count()).toBe(0)
+      expect.soft(await bots.getByRole('button').count()).toBe(phone ? 2 : 0)
       expect(await p.locator('[data-check="future"] button').count()).toBe(0)
       announce(machine('desk', null))
       await expect.poll(() => bots.innerText()).toContain('If Kimaki is starting')
       announce(machine('desk', false), machine('other', true))
-      await expect.poll(() => bots.innerText()).toContain('None is assigned to Home yet')
+      await expect.poll(() => bots.innerText()).toContain('Its setup is not finished yet')
       await step.waitFor({ state: 'detached' })
       // A machine can finish setup without supporting project creation.
       assigned = true
@@ -121,8 +125,10 @@ for (const phone of [false, true]) {
       expect(await bots.innerText()).toContain('#general')
       expect(await bots.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
       if (phone) {
-        await p.goBack()
-        await bots.waitFor({ state: 'detached' })
+        for (const gone of [bots, row]) {
+          await p.goBack()
+          await gone.waitFor({ state: 'detached' })
+        }
         await p.goBack()
       } else await p.keyboard.press('Escape')
       await p.locator('.settings-layer').waitFor({ state: 'detached' })
@@ -138,9 +144,9 @@ for (const phone of [false, true]) {
       await p.route('**/client/setup/health*', r => r.fulfill({ json: { checked_at: Date.now(), rows: [] } }))
       await f.go(p, `#/c/${home}`)
       await p.locator('.welcome-step', { hasText: 'Machine setup' }).click()
-      await p.locator('.settings-note').first().filter({ hasText: 'Checked' }).waitFor()
-      expect(await p.locator('.settings-content').last().innerText()).not.toContain('All set.')
-      await p.locator('[data-check="bots"]').getByText(/Kimaki/).waitFor()
+      await p.locator(phone ? '.settings-item-note' : '.settings-note').first().filter({ hasText: 'Checked' }).waitFor()
+      expect(await p.locator('.settings-content').last().innerText()).not.toContain('All set')
+      await p.locator('[data-check="bots"]').getByText(phone ? 'No machine is connected yet.' : /Kimaki/).waitFor()
     } finally { await p.context().close() }
   }, 30_000)
 

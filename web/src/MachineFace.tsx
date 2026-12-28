@@ -14,3 +14,9 @@ export function MachineFace({ machine, taps, named }: { machine: string; taps?: 
     </span>
   )
 }
+
+/** Some machines by their pictures, side by side: their names are said to who hears the page. */
+export function MachineFaces({ of }: { of: string[] }) {
+  const named = useMachineName()
+  return <span className="db-faces" role="img" aria-label={of.map(named).join(', ')}>{of.map((machine) => <MachineFace key={machine} machine={machine} named />)}</span>
+}

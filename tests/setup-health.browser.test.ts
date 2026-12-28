@@ -52,47 +52,92 @@ async function open(p: Page, size: 'desktop' | 'phone') {
   return p.locator(size === 'phone' ? '.settings-push.page .settings-content' : '.settings-content')
 }
 
-for (const size of ['desktop', 'phone'] as const)
-  test.skipIf(!behaviour)(`${size}: the owner's Setup and health lists the checks, grouped, what needs him first`, async () => {
-    const p = await f.page(size)
-    try {
-      const fail = { now: false }
-      const asked = await answer(p, fail)
-      const content = await open(p, size)
-      await content.locator('.settings-health-row').first().waitFor()
-      // Where the computer of the test cannot run Talk, its reason stands there too.
-      await expect.poll(async () => (await shownTexts(content.locator('.settings-heading'))).filter((name) => name !== 'Talk')).toEqual(['Discord', 'Security', 'Hub', 'Not on yet'])
-      const checks = () => content.locator('.settings-health-row').evaluateAll((els) => els.map((el) => el.getAttribute('data-check')))
-      // Those that are fine are one line, until he wants them.
-      expect(await checks()).toEqual(['discord-import', 'devices', 'service'])
-      const rest = content.getByRole('button', { name: '4 fine', exact: true })
-      expect((await rest.boundingBox())!.height).toBeGreaterThanOrEqual(44)
-      await rest.click()
-      await expect.poll(checks).toEqual(['discord-import', 'devices', 'service', 'discord-bring', 'bots', 'security-level', 'hub'])
-      expect(await rest.getAttribute('aria-expanded')).toBe('true')
-      await rest.click()
-      await expect.poll(checks).toEqual(['discord-import', 'devices', 'service'])
-      await expect.poll(() => content.locator('.settings-note').first().textContent()).toMatch(/^3 things need you\. Checked /)
-      expect(asked).toEqual([''])
-      await content.getByRole('button', { name: 'Check now' }).click()
-      await expect.poll(() => asked).toEqual(['', '?fresh=1'])
-      fail.now = true
-      await content.getByRole('button', { name: 'Check now' }).click()
-      // What is known stands, and says itself how old it is: one quiet line beside it.
-      const error = content.locator('.not-loaded.line')
-      await error.getByText("Couldn't check the hub.", { exact: true }).waitFor()
-      expect(await p.locator('.error-pill').count()).toBe(0)
-      expect(await content.locator('.settings-health-row').count()).toBeGreaterThan(0)
-      fail.now = false
-      await error.getByRole('button', { name: 'Retry' }).click()
-      await expect.poll(() => error.count()).toBe(0)
-      // A fix that is a page of the app's own opens it.
-      await content.getByRole('button', { name: 'Add a device' }).click()
-      await expect.poll(() => shownTexts(p.locator('.settings-title'))).toContain('Devices')
-    } finally {
-      await p.context().close()
-    }
-  }, 60_000)
+/** The page behind a row, on a page too narrow for all that can be done about it. */
+const behind = (p: Page) => p.locator('.settings-behind > .behind')
+
+test.skipIf(!behaviour)('phone: what needs him is first, a line each; what is fine is one row that opens to its list', async () => {
+  const p = await f.page('phone')
+  try {
+    const fail = { now: false }, asked = await answer(p, fail), content = await open(p, 'phone'), over = behind(p)
+    const checks = (at = content) => at.locator('[data-check]').evaluateAll((els) => els.map((el) => el.getAttribute('data-check')))
+    await content.locator('[data-check]').first().waitFor()
+    expect(await checks()).toEqual(['discord-import', 'devices', 'service', 'fine'])
+    for (const row of await content.locator('[data-check]').all()) expect((await row.boundingBox())!.height).toBeLessThanOrEqual(64)
+    await expect.poll(() => content.locator('.settings-item').first().innerText()).toMatch(/^3 things need you\nChecked /)
+    await content.getByRole('button', { name: '4 fine' }).tap()
+    await expect.poll(() => checks(over)).toEqual(['discord-bring', 'bots', 'security-level', 'hub'])
+    expect(await shownTexts(over.locator('.settings-heading'))).toEqual(['Discord', 'Security', 'Hub'])
+    await p.goBack()
+    await over.waitFor({ state: 'detached' })
+    expect(asked).toEqual([''])
+    await content.getByRole('button', { name: 'Check now' }).tap()
+    await expect.poll(() => asked).toEqual(['', '?fresh=1'])
+    fail.now = true
+    await content.getByRole('button', { name: 'Check now' }).tap()
+    const error = content.locator('.not-loaded.line')
+    await error.getByText("Couldn't check the hub.", { exact: true }).waitFor()
+    expect(await p.locator('.error-pill').count()).toBe(0)
+    expect(await checks()).toHaveLength(4)
+    fail.now = false
+    await error.getByRole('button', { name: 'Retry' }).tap()
+    await expect.poll(() => error.count()).toBe(0)
+    // A fix that is a page of the app's own opens it.
+    await content.locator('[data-check="devices"]').tap()
+    const made = p.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/client/devices/pair'))
+    await over.getByRole('button', { name: 'Add a device' }).tap()
+    // Not the list of his devices, but what adds one, and its code is made at once.
+    await over.getByRole('heading', { name: 'Add a device', level: 1 }).waitFor()
+    await made
+    await over.getByRole('button', { name: 'Back' }).tap()
+    await over.waitFor({ state: 'detached' })
+    await expect.poll(() => shownTexts(p.locator('.settings-push.page h1'))).toEqual(['Devices'])
+  } finally {
+    await p.context().close()
+  }
+}, 60_000)
+
+test.skipIf(!behaviour)("desktop: the owner's Setup and health lists the checks, grouped, what needs him first", async () => {
+  const p = await f.page('desktop')
+  try {
+    const fail = { now: false }
+    const asked = await answer(p, fail)
+    const content = await open(p, 'desktop')
+    await content.locator('.settings-health-row').first().waitFor()
+    // Where the computer of the test cannot run Talk, its reason stands there too.
+    await expect.poll(async () => (await shownTexts(content.locator('.settings-heading'))).filter((name) => name !== 'Talk')).toEqual(['Discord', 'Security', 'Hub', 'Not on yet'])
+    const checks = () => content.locator('.settings-health-row').evaluateAll((els) => els.map((el) => el.getAttribute('data-check')))
+    // Those that are fine are one line, until he wants them.
+    expect(await checks()).toEqual(['discord-import', 'devices', 'service'])
+    const rest = content.getByRole('button', { name: '4 fine', exact: true })
+    expect((await rest.boundingBox())!.height).toBeGreaterThanOrEqual(44)
+    await rest.click()
+    await expect.poll(checks).toEqual(['discord-import', 'devices', 'service', 'discord-bring', 'bots', 'security-level', 'hub'])
+    expect(await rest.getAttribute('aria-expanded')).toBe('true')
+    await rest.click()
+    await expect.poll(checks).toEqual(['discord-import', 'devices', 'service'])
+    await expect.poll(() => content.locator('.settings-note').first().textContent()).toMatch(/^3 things need you\. Checked /)
+    expect(asked).toEqual([''])
+    await content.getByRole('button', { name: 'Check now' }).click()
+    await expect.poll(() => asked).toEqual(['', '?fresh=1'])
+    fail.now = true
+    await content.getByRole('button', { name: 'Check now' }).click()
+    // What is known stands, and says itself how old it is: one quiet line beside it.
+    const error = content.locator('.not-loaded.line')
+    await error.getByText("Couldn't check the hub.", { exact: true }).waitFor()
+    expect(await p.locator('.error-pill').count()).toBe(0)
+    expect(await content.locator('.settings-health-row').count()).toBeGreaterThan(0)
+    fail.now = false
+    await error.getByRole('button', { name: 'Retry' }).click()
+    await expect.poll(() => error.count()).toBe(0)
+    // A fix that is a page of the app's own opens it.
+    const made = p.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/client/devices/pair'))
+    await content.getByRole('button', { name: 'Add a device' }).click()
+    await expect.poll(() => shownTexts(p.locator('.settings-title'))).toContain('Devices')
+    await made
+  } finally {
+    await p.context().close()
+  }
+}, 60_000)
 
 for (const size of ['desktop', 'phone'] as const) test.skipIf(!behaviour)(`${size}: checks that never came are a quiet line with Retry, not the red pill`, async () => {
   const p = await f.page(size)
@@ -104,7 +149,7 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!behaviour)(`${siz
     expect(await p.locator('.error-pill').count()).toBe(0)
     fail.now = false
     await line.getByRole('button', { name: 'Retry' }).click()
-    await content.locator('.settings-health-row').first().waitFor()
+    await content.locator('[data-check]').first().waitFor()
     expect(await line.count()).toBe(0)
   } finally {
     await p.context().close()
@@ -204,32 +249,47 @@ test.skipIf(!behaviour)('a machine\'s projects row opens Add folders, or New pro
   }
 }, 60_000)
 
-test.skipIf(!behaviour)('phone: a row\u2019s sign stands beside its words, and its buttons at its right by the middle of them, also two', async () => {
+test.skipIf(!behaviour)('phone: a hub from before the numbers says the projects of a computer in words, with no bar and nothing in its place', async () => {
+  const p = await f.page('phone'), errors: string[] = []
+  p.on('pageerror', (e) => errors.push(String(e)))
+  try {
+    const projects = { id: 'projects desk', group: 'machines', state: 'todo', title: 'Projects on desk', line: 'New projects go in /srv/work. 1 connected. 1 more folder there looks like a project.', root: { machine: 'desk', path: '/srv/work' } }
+    await p.route('**/client/setup/health*', (r) => r.fulfill({ json: { ...HEALTH, rows: [projects, ...HEALTH.rows] } }))
+    const content = await open(p, 'phone'), over = behind(p), row = content.locator('[data-check="projects desk"]')
+    expect((await row.innerText()).trim()).toBe('Projects on desk\nNew projects go in /srv/work.')
+    await row.tap()
+    await over.getByText('1 more folder there looks like a project.').waitFor()
+    expect(await shownTexts(over.locator('.act'))).toEqual(['Change folder', 'Check now'])
+    expect(await p.locator('.measure-bar').count()).toBe(0)
+    expect(errors).toEqual([])
+  } finally {
+    await p.context().close()
+  }
+}, 60_000)
+
+test.skipIf(!behaviour)('phone: a check has one button by the middle of its words, or the arrow to the page that has them all', async () => {
   const p = await f.page('phone')
   try {
-    const row = { id: 'tailnet workshop', group: 'machines', state: 'todo', title: 'workshop', line: 'On your network, not connected to Vocorum. It was last seen there a week ago, by its own name.', ignorable: true }
+    const row = { id: 'tailnet workshop', group: 'machines', state: 'todo', title: 'workshop', line: 'Not connected.', ignorable: true }
     const two = { ...row, id: 'tailnet desk', title: 'desk', open: { label: 'Open', section: 'devices' } }
-    await p.route('**/client/setup/health*', (r) => r.fulfill({ json: { ...HEALTH, rows: [row, two, ...HEALTH.rows] } }))
-    const content = await open(p, 'phone')
-    const places = async (id: string) => {
-      const at = content.locator(`[data-check="${id}"]`)
-      await at.waitFor()
-      const box = async (s: string) => (await at.locator(s).first().boundingBox())!
-      const [sign, words, note] = [await box('svg'), await box('.settings-item-text'), await box('.settings-item-note')]
-      const buttons = await Promise.all((await at.locator('.settings-actions > .button').all()).map(async (b) => (await b.boundingBox())!))
-      expect(sign.x + sign.width).toBeLessThan(words.x)
-      expect(sign.y).toBeGreaterThanOrEqual(words.y)
-      expect(sign.y + sign.height).toBeLessThanOrEqual(words.y + words.height)
-      expect(note.height).toBeGreaterThanOrEqual(3 * 18)
-      for (const b of buttons) expect(b.x).toBeGreaterThanOrEqual(words.x + words.width)
-      const [top, bottom] = [Math.min(...buttons.map((b) => b.y)), Math.max(...buttons.map((b) => b.y + b.height))]
-      expect(Math.abs((top + bottom) / 2 - (words.y + words.height / 2))).toBeLessThanOrEqual(1)
-      return { words, buttons }
+    const long = { ...row, id: 'tailnet attic', title: 'attic', line: 'On your network, not connected to Vocorum. It was last seen there a week ago.' }
+    await p.route('**/client/setup/health*', (r) => r.fulfill({ json: { ...HEALTH, rows: [row, two, long, ...HEALTH.rows] } }))
+    const content = await open(p, 'phone'), over = behind(p), at = (id: string) => content.locator(`[data-check="tailnet ${id}"]`)
+    const box = async (id: string, of: string) => (await at(id).locator(of).first().boundingBox())!
+    await at('workshop').waitFor()
+    const [sign, words, button] = [await box('workshop', 'svg'), await box('workshop', '.settings-item-text'), await box('workshop', '.button')]
+    expect(sign.x + sign.width).toBeLessThan(words.x)
+    expect(button.x).toBeGreaterThanOrEqual(words.x + words.width)
+    expect(Math.abs(button.y + button.height / 2 - (words.y + words.height / 2))).toBeLessThanOrEqual(1)
+    expect(await at('desk').locator('.button').count()).toBe(0)
+    expect(await at('attic').locator('.settings-item-note').innerText()).toBe('On your network, not connected to Vocorum.')
+    for (const [id, can] of [['desk', ['Open', 'Ignore', 'Check now']], ['attic', ['Ignore', 'Check now']]] as const) {
+      await at(id).tap()
+      expect(await shownTexts(over.locator('.act'))).toEqual(can)
+      if (id === 'attic') expect(await over.innerText()).toContain('It was last seen there a week ago.')
+      await over.getByRole('button', { name: 'Back' }).tap()
+      await over.waitFor({ state: 'detached' })
     }
-    expect((await places('tailnet workshop')).buttons).toHaveLength(1)
-    const { words, buttons } = await places('tailnet desk')
-    expect(buttons).toHaveLength(2)
-    expect(words.width).toBeGreaterThanOrEqual(120)
   } finally {
     await p.context().close()
   }
@@ -371,18 +431,19 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!behaviour)(`${siz
     let held: Promise<void> | null = null
     await p.route('**/client/setup/health*', async (r) => { await held; await r.fulfill({ json: found }).catch(() => {}) })
     const first = await open(p, size)
-    await first.locator('.settings-health-row').first().waitFor()
+    await first.locator('[data-check]').first().waitFor()
     held = new Promise((done) => { letGo = done })
     found = { checked_at: Date.now(), rows: HEALTH.rows.map((r) => (r.id === 'service' ? { ...r, state: 'done', line: 'All of it comes back by itself.' } : r)) }
     await p.reload()
-    const content = await open(p, size), row = content.locator('[data-check="service"]'), note = content.locator('.settings-note').first()
+    const content = await open(p, size), row = content.locator('[data-check="service"]')
+    const said = async () => size === 'phone' ? `${(await content.locator('.settings-item-text').first().innerText()).trim().replace('\n', '. ')}.` : content.locator('.settings-note').first().textContent()
     await row.getByText('The hub does not come back by itself.').waitFor()
-    expect(await note.textContent()).toBe('3 things need you. Checked 3 h ago.')
+    expect(await said()).toBe('3 things need you. Checked 3 h ago.')
     expect(await content.locator('[aria-label="Checking setup and health"]').count()).toBe(0)
     const at = (await row.boundingBox())!.y
     letGo()
     await row.getByText('All of it comes back by itself.').waitFor()
-    expect(await note.textContent()).toBe('2 things need you. Checked just now.')
+    expect(await said()).toBe('2 things need you. Checked just now.')
     expect(Math.abs((await row.boundingBox())!.y - at)).toBeLessThanOrEqual(1)
   } finally {
     await p.context().close()

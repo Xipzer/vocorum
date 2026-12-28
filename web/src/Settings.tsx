@@ -54,11 +54,11 @@ import { agentless } from './ConnectComputer.tsx'
 import { isGuest, parentName } from './guests/frames.ts'
 import { machineName, byChannelOrder, byId, grantGuard, store, THREAD_TYPES, useGrant, useLifecycle, useStore } from './store.ts'
 import { orNotDone } from './hub-away.ts'
-import { clock, clockSeconds, dayMonth, leave, machineLabel, motion, plain, relative, saveTimeFormat, shortDate, topicText, useTimeFormat } from './text.ts'
+import { ageIn, clock, clockSeconds, dayMonth, leave, machineLabel, motion, plain, relative, saveTimeFormat, shortDate, topicText, useTimeFormat } from './text.ts'
 import { LIFECYCLE_NOTE, LIFECYCLE_TEXT, wasTitle } from './thread-names.ts'
 import { unheardWords } from './unheard.ts'
 import { AppLock, canLock } from './AppLock.tsx'
-import { IMAGE_LIMIT, ColourChoice, Confirm, currentGuild, Feedback, Group, hex, ImagePicker, Item, message, mutedText, Page, PageHead, Radios, Slider, Switch, TextSetting, useFeedback } from './SettingsKit.tsx'
+import { Act, Behind, BehindAt, IMAGE_LIMIT, PictureAct, takeBehind, Thing, ThingSign, useRoomy, ColourChoice, Confirm, currentGuild, Feedback, Group, hex, ImagePicker, Item, message, mutedText, Page, PageHead, PageRoom, Radios, Slider, Switch, TextSetting, useFeedback } from './SettingsKit.tsx'
 import { NotLoaded } from './NotLoaded.tsx'
 import { openTimeline } from './usage/state.ts'
 import { hasTimeline } from './usage/timeline.tsx'
@@ -88,7 +88,8 @@ import { W } from './menu-words.ts'
 import { tipsOn } from './tips.tsx'
 import { E } from './emoji.tsx'
 import { firstSign } from '../../src/signs.ts'
-import { DeviceSign } from './device-sign.tsx'
+import { deviceIcon, DeviceSign } from './device-sign.tsx'
+import { MachineFace } from './MachineFace.tsx'
 import { directionOf, inSentence, sideBySide } from './direction.ts'
 
 const LEVELS: Array<{ id: NotifyLevel; label: string; note: string }> = [
@@ -134,6 +135,22 @@ function SubNav({ label, names, at, still, go }: { label: string; names: string[
       ))}
     </div>
   </Fold>
+}
+
+/** From this width on a page has room for two buttons beside the words of a row. */
+const ROOMY = 560
+/** A phone's page, which says whether there is that room (PageRoom). */
+function Content({ children }: { children: ReactNode }) {
+  const page = useRef<HTMLDivElement>(null)
+  const [roomy, setRoomy] = useState(() => window.innerWidth >= ROOMY)
+  useLayoutEffect(() => {
+    const read = () => setRoomy(page.current!.clientWidth >= ROOMY)
+    read()
+    const seen = new ResizeObserver(read)
+    seen.observe(page.current!)
+    return () => seen.disconnect()
+  }, [])
+  return <div ref={page} className="settings-content"><PageRoom.Provider value={roomy}>{children}</PageRoom.Provider></div>
 }
 
 function Shell({ label, groups, section, onSection, title, onClose, dialog, footer, sheet, from, children }: { label: string; groups: NavGroup[]; section: string | null; onSection: (id: string | null) => void; title: string; onClose: () => void; dialog?: boolean; footer?: ReactNode; /** Phones: one pull down takes it away (a channel's settings, as Discord's sheet). */ sheet?: boolean; /** What it was opened from (a channel's page): a pull down takes that away with it. */ from?: () => void; children: ReactNode }) {
@@ -262,6 +279,7 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, foot
   }, [phone, section])
   const pageEntry = useBackEntry(stacked, returnToList)
   const [inner, setInner] = useState<string | null>(null)
+  const [behind, setBehind] = useState<HTMLElement | null>(null)
 
   // Modal: the app behind is inert, phone Back and Esc (as the top layer) leave, focus comes back after.
   // In the search field Esc clears what was typed first.
@@ -285,6 +303,8 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, foot
       opener.current = null
       return
     }
+    // Opened to write in one of its fields, it has the cursor there already.
+    if (section && document.activeElement?.closest('.settings-content')) return
     // A phone's head: its way out, or its title where a touch screen's drawer draws none (SheetDismiss).
     const head = '.settings-push:not([data-away]) .settings-phone-head'
     const target = (phone ? el.querySelector<HTMLElement>(`${head} button`) ?? el.querySelector<HTMLElement>(`${head} h1`) : el.querySelector<HTMLElement>('[aria-current="page"]')) ?? el.querySelector<HTMLElement>('button')
@@ -453,7 +473,12 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, foot
     // Where a let-go is taking it: caught on its way back by the next finger, not on its way off.
     let going: { off: boolean; runs: Animation[] } | null = null
     const list = el.querySelector<HTMLElement>('.settings-push.list')
-    const parts = () => section !== null ? [el.querySelector<HTMLElement>('.settings-push.page'), list] as const : [list, modal.below()] as const
+    // The pages behind its rows, the last on top (SettingsKit.tsx).
+    const behind = () => [...el.querySelectorAll<HTMLElement>('.settings-behind > .behind:not([data-leaving])')]
+    const parts = () => {
+      const over = behind(), own = el.querySelector<HTMLElement>('.settings-push.page')
+      return over.length ? [over.at(-1)!, over.at(-2) ?? own] as const : section !== null ? [own, list] as const : [list, modal.below()] as const
+    }
     // How bright the list is with the page this much of the way off it (--list-under, settings.css).
     const lit = (off: number) => `brightness(calc(var(--list-under) + (1 - var(--list-under)) * ${off}))`
     const width = () => el.clientWidth || 1
@@ -465,6 +490,8 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, foot
     }
     const clear = () => { lower(...parts()); for (const p of parts()) if (p) p.style.transform = p.style.visibility = p.style.filter = '' }
     const off = () => {
+      const over = behind().at(-1)
+      if (over) return takeBehind(over)
       swiped.current = true
       if (section === null) close()
       else returnToList()
@@ -482,7 +509,7 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, foot
       going = { off: gone, runs }
       const rest = () => { for (const a of runs) a.cancel() }
       // A section: the app hears it as the page sets off, so the list is his at once, as after Back.
-      const kept = gone && section !== null, shield = gone && !kept && page ? goingShield(page, list) : null
+      const kept = gone && section !== null && !behind().length, shield = gone && !kept && page ? goingShield(page, list) : null
       if (kept) off()
       void Promise.all(runs.map((a) => a.finished)).then(() => {
         if (!gone) return going = null, rest()
@@ -506,7 +533,7 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, foot
         way: 1,
         past: el.clientWidth / 3,
         take() {
-          if (going?.off) return false
+          if (going?.off || el.querySelector('.behind[data-leaving]')) return false
           // Caught wherever it is on its way, in or back.
           const moving = parts().flatMap((p) => p?.getAnimations() ?? [])
           const at = moving.length ? asSeen(parts()[0] ?? el, (style) => new DOMMatrix(style.transform).m41) : 0
@@ -637,10 +664,11 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, foot
                 {compactFrame ? dismiss : <span />}
               </header>
               <PageHead.Provider value={setInner}>
-                <div className="settings-content">{going ? page.current?.body : children}</div>
+                <BehindAt.Provider value={behind}><Content>{going ? page.current?.body : children}</Content></BehindAt.Provider>
               </PageHead.Provider>
             </div>
           )}
+          <div ref={setBehind} className="settings-behind" />
         </div>
         {rises && <div ref={dimmed} className="settings-dim" />}
       </>,
@@ -775,7 +803,7 @@ async function saveDeviceName(id: string, name: string, current: boolean) {
   for (const update of renamed) update(id, name)
 }
 
-function AccountPage({ state }: { state: HubState }) {
+function AccountPage({ state, write }: { state: HubState; /** Opened to write about himself, the first time only. */ write: { current: boolean } }) {
   const me = state.users.find((u) => u.id === state.me.id)
   const name = me?.global_name ?? me?.username ?? 'You'
   // The picked colour before it is saved; null when untouched.
@@ -793,6 +821,50 @@ function AccountPage({ state }: { state: HubState }) {
     if (file.size > IMAGE_LIMIT) return void avatar.set({ ok: false, text: 'Pick an image under 4 MB.' })
     return setAvatar(file)
   }
+  const roomy = useRoomy()
+  const displayName = <TextSetting label="Display Name" saveMode="recover" latestOnly note={roomy && 'What people and bots see. Leave it empty to show your username.'} value={me?.global_name ?? ''} placeholder={me?.username} max={32} allowEmpty onSave={(v) => saveProfile(state.me.id, 'global_name', v || null, () => api.patchMe({ global_name: v || null }))} />
+  const bio = state.features?.includes(BIO_FEATURE) && <TextSetting label="Bio" first={write} saveMode="recover" latestOnly counted allowEmpty note={roomy && 'On your profile, for everyone who can open it. Links can be pressed.'} placeholder={roomy ? undefined : 'Something about you. Links can be pressed.'} value={me?.bio ?? ''} max={BIO_MAX} onSave={(v) => saveProfile(state.me.id, 'bio', bioText(v) || null, () => api.patchMe({ bio: bioText(v) || null }))} />
+  const deviceName = <TextSetting label="Device name" target={state.device.id} saveMode="recover" latestOnly value={state.device.name} max={64} onSave={(v) => saveDeviceName(state.device.id, v, true)} />
+  // The page behind the picture or the row of his colour, open.
+  const [behind, setBehind] = useState<'avatar' | 'colour' | null>(null)
+  if (!roomy) {
+    const back = () => setBehind(null)
+    const face = <span className="settings-profile-avatar"><Avatar id={state.me.id} name={name} size="panel" version={me?.avatar} immediate /></span>
+    return (
+      <Page title="My Account">
+        <div className="settings-profile">
+          <button type="button" className="settings-profile-edit" aria-label="Change your picture" onClick={() => setBehind('avatar')}>
+            {face}
+            <span className="settings-profile-pen"><Icon name="pencil" size={16} /></span>
+          </button>
+          <span className="settings-profile-name">
+            <b dir="auto" style={me?.color != null ? { color: hex(me.color) } : undefined}>{name}</b>
+            <small dir="auto">{me?.username}</small>
+          </span>
+        </div>
+        <Group>
+          {displayName}
+          {bio}
+          <Item label="Name colour" value={current ? <span className="settings-value-colour" style={{ background: current }} role="img" aria-label={current} /> : 'Default'} opens={() => setBehind('colour')} />
+          {deviceName}
+        </Group>
+        {behind === 'avatar' && (
+          <Behind title="Picture" onBack={back}>
+            <Thing picture={face} name={name} />
+            <Group><PictureAct onPick={upload} /></Group>
+            <Feedback text={avatar.text} />
+            {me?.avatar && <Group><Act last icon="trash" onPress={() => setAvatar(null)}>Remove</Act></Group>}
+          </Behind>
+        )}
+        {behind === 'colour' && (
+          <Behind title="Name colour" onBack={back}>
+            <Thing picture={face} name={<span dir="auto" style={current ? { color: current } : undefined}>{name}</span>} />
+            <Group><ColourChoice target="me" label="Name colour" value={current} onSave={(next) => saveProfile(state.me.id, 'color', next, () => api.patchMe({ color: next }))} /></Group>
+          </Behind>
+        )}
+      </Page>
+    )
+  }
   return (
     <Page title="My Account">
       <div className="settings-profile">
@@ -807,8 +879,8 @@ function AccountPage({ state }: { state: HubState }) {
         </span>
       </div>
       <Group title="Profile">
-        <TextSetting label="Display Name" saveMode="recover" latestOnly note="What people and bots see. Leave it empty to show your username." value={me?.global_name ?? ''} placeholder={me?.username} max={32} allowEmpty onSave={(v) => saveProfile(state.me.id, 'global_name', v || null, () => api.patchMe({ global_name: v || null }))} />
-        {state.features?.includes(BIO_FEATURE) && <TextSetting label="Bio" saveMode="recover" latestOnly counted allowEmpty note="On your profile, for everyone who can open it. Links can be pressed." value={me?.bio ?? ''} max={BIO_MAX} onSave={(v) => saveProfile(state.me.id, 'bio', bioText(v) || null, () => api.patchMe({ bio: bioText(v) || null }))} />}
+        {displayName}
+        {bio}
         <Item label="Avatar" note="PNG, JPEG, GIF or WebP, up to 4 MB.">
           <div className="settings-actions">
             {me?.avatar && (
@@ -831,17 +903,28 @@ function AccountPage({ state }: { state: HubState }) {
         </Item>
         <Feedback text={colour.text} />
       </Group>
-      <Group title="This device">
-        <TextSetting label="Device name" target={state.device.id} saveMode="recover" latestOnly note="How this device appears in Devices and to others on the hub." value={state.device.name} max={64} onSave={(v) => saveDeviceName(state.device.id, v, true)} />
-      </Group>
+      <Group title="This device">{deviceName}</Group>
     </Page>
   )
 }
 
-// One machine: its name and the colour it has, with the colours to choose from folded under it.
+// One machine: its name and the colour it has, with the colours to choose from folded under it, or on its page where there is no room.
 function MachineColour({ name, machine, colour, children }: { name: string; machine: string; colour: string | null; children: ReactNode }) {
   const [open, setOpen] = useState(false)
-  const choice = useId()
+  const choice = useId(), roomy = useRoomy()
+  // The dot at its right is the colour: the name is white, as in every other row.
+  if (!roomy)
+    return (
+      <>
+        <Item lead={<MachineFace machine={machine} named />} label={name} value={<span className="settings-value-colour" style={{ background: colour ?? '#99aab5' }} role="img" aria-label={colour ?? 'Default colour'} />} opens={() => setOpen(true)} />
+        {open && (
+          <Behind title="Name colour" onBack={() => setOpen(false)}>
+            <Thing picture={<MachineFace machine={machine} named />} name={name}>A role’s colour comes first</Thing>
+            <Group>{children}</Group>
+          </Behind>
+        )}
+      </>
+    )
   return (
     <div className="settings-machine">
       <Item label={<span dir="auto" style={colour ? { color: colour } : undefined}>{name}</span>} note={machineLabel(machine)}>
@@ -860,7 +943,7 @@ function MachineColour({ name, machine, colour, children }: { name: string; mach
 function MachineColours() {
   const owner = useStore((d) => d.state?.hub_owner === true)
   const bots = useStore((d) => d.state?.machine_bots)
-  const machines = Object.entries(bots ?? {})
+  const machines = Object.entries(bots ?? {}), roomy = useRoomy()
   if (!owner || !machines.length) return null
   const save = async (machine: string, id: string, color: number | null, active: () => boolean) => {
     const changed = new Error('Machine changed. Check the current colour and try again.')
@@ -879,20 +962,19 @@ function MachineColours() {
     if (live.color !== before.color) throw changed
     store.apply('MACHINE_BOTS_UPDATE', { machine, ...live, color })
   }
-  return (
-    <Group title="Machines" note="A role's colour comes first.">
-      <div className="settings-list">{machines.map(([machine, bot]) => {
-        const current = bot.color != null ? hex(bot.color) : null
-        return (
-          <MachineColour key={`${machine}:${bot.discord_user_id}`} name={bot.name} machine={machine} colour={current}>
-            <ColourChoice target={`machine:${machine}`} machine={{ name: machine, id: bot.discord_user_id }} label={`${bot.name} colour`} value={current} onSave={(color, active) => save(machine, bot.discord_user_id, color, active)} />
-          </MachineColour>
-        )
-      })}</div>
-    </Group>
-  )
+  const list = machines.map(([machine, bot]) => {
+    const current = bot.color != null ? hex(bot.color) : null
+    return (
+      <MachineColour key={`${machine}:${bot.discord_user_id}`} name={bot.name} machine={machine} colour={current}>
+        <ColourChoice target={`machine:${machine}`} machine={{ name: machine, id: bot.discord_user_id }} label={`${bot.name} colour`} value={current} onSave={(color, active) => save(machine, bot.discord_user_id, color, active)} />
+      </MachineColour>
+    )
+  })
+  return roomy ? <Group title="Machines" note="A role's colour comes first."><div className="settings-list">{list}</div></Group> : <Group title="Machines">{list}</Group>
 }
 
+/** The page behind the row that adds one. */
+const NEW = 'new device'
 function DevicesPage({ add }: { add?: { current: boolean } }) {
   const [devices, setDevices] = useState<DeviceInfo[] | null>(() => knownDevices.get('') ?? null)
   useKnown(knownDevices, '', devices)
@@ -973,45 +1055,66 @@ function DevicesPage({ add }: { add?: { current: boolean } }) {
     return (names.length ? ` ${named(names)} invited on ${on}: if that wasn’t you, remove them.` : '') +
       (passes ? ` ${passes === 1 ? 'A pass was' : `${passes} passes were`} made on ${on}: if that wasn’t you, end ${passes === 1 ? 'it' : 'them'} in Passes.` : '')
   }
+  const facts = (d: DeviceInfo) => [d.open ? 'No sign-in needed: any browser on this computer opens the hub' : d.online ? 'Online now' : d.last_seen_at ? `Last seen ${relative(d.last_seen_at)}` : 'Not used yet',
+    d.push ? 'Notifications on' : 'Notifications off', ...(d.open ? [] : [`Added ${relative(d.created_at)}${from(d)}`])]
+  const rename = (d: DeviceInfo) => { dismiss(); setRenaming(d.id) }
+  const asksOut = (d: DeviceInfo) => (
+    <Confirm text={d.current ? only ? `Log out your only device? To come back, ${owner ? 'run this on the hub’s computer:' : 'ask whoever runs this hub for a new code.'}` : 'Log out this device? You will need a new pairing code.' : `Log out ${inSentence(d.name)}? It will need a new pairing code.`} action="Log Out" onCancel={dismiss} onConfirm={() => revoke([d], `${inSentence(d.name)} is logged out.${letIn(d)}${invited([d])}`)} >
+      {d.current && only && owner && <CommandLine text={`vocorum pair ${d.name.replace(/[^\p{L}\p{N} ._-]/gu, '')}`} />}
+    </Confirm>
+  )
+  const nameField = (d: DeviceInfo) => <TextSetting target={d.id} saveMode="explicit" latestOnly label="Device name" value={d.name} max={64} disabled={busy} onSave={(v) => saveDeviceName(d.id, v, d.current)} onSaved={dismiss} />
+  const sign = (d: DeviceInfo, size: number) => (
+    <span className={`settings-device${d.online ? ' on' : ''}`} role="img" aria-label={d.online ? 'Online' : 'Offline'}>
+      <DeviceSign name={d.name} platform={d.app?.platform} size={size} />
+      {d.online && <i className="presence online" />}
+    </span>
+  )
+  const roomy = useRoomy()
+  const [behind, setBehind] = useState<string | null>(() => (add?.current && !roomy ? NEW : null))
+  const opened = devices?.find((d) => d.id === behind)
+  // One line each: the page behind it says the rest, and is where it is renamed and logged out.
+  const line = (d: DeviceInfo) => (
+    <Item key={d.id} check={d.current ? undefined : 'other-device'} lead={sign(d, 24)} label={d.name} when={!d.online && d.last_seen_at ? ageIn(Date.now() - new Date(d.last_seen_at).getTime()) : undefined} opens={() => { dismiss(); setBehind(d.id) }} />
+  )
+  const page = (d: DeviceInfo) => {
+    const by = devices?.find((x) => x.id === d.added_on)
+    return (
+      <Behind title="Device" onBack={() => { dismiss(); setBehind(null) }}>
+        <Thing picture={<ThingSign name={deviceIcon(d.name, d.app?.platform)} />} name={d.name}>{d.online ? <><i className="presence online" />Online</> : d.last_seen_at ? `Last seen ${relative(d.last_seen_at)}` : 'Not used yet'}</Thing>
+        <Group>
+          <Item label="Notifications" value={d.push ? 'On' : 'Off'} />
+          {d.open ? <Item label="Sign-in" value="Not needed" /> : <Item label="Added" value={dayMonth(d.created_at)} />}
+          {by && <Item label="Added on" value={by.name} />}
+        </Group>
+        {!d.open && <Group>{renaming === d.id ? nameField(d) : <Act icon="pencil" onPress={() => rename(d)}>Rename</Act>}</Group>}
+        {!d.open && (revoking === d.id ? asksOut(d) : <Group><Act last icon="signout" disabled={busy} onPress={() => { dismiss(); setRevoking(d.id) }}>Log Out</Act></Group>)}
+        <Feedback text={feedback.text} />
+      </Behind>
+    )
+  }
   const row = (d: NonNullable<typeof devices>[number]) => (
     <div key={d.id} className="settings-list-row">
       {renaming === d.id ? (
         <div className="settings-list-edit">
-          <TextSetting
-            target={d.id}
-            saveMode="explicit"
-            latestOnly
-            label="Device name"
-            value={d.name}
-            max={64}
-            disabled={busy}
-            onSave={(v) => saveDeviceName(d.id, v, d.current)}
-            onSaved={dismiss}
-          />
+          {nameField(d)}
           <button className="button" onClick={() => setRenaming(null)}>
             Cancel
           </button>
         </div>
       ) : revoking === d.id ? (
-        <Confirm text={d.current ? only ? `Log out your only device? To come back, ${owner ? 'run this on the hub’s computer:' : 'ask whoever runs this hub for a new code.'}` : 'Log out this device? You will need a new pairing code.' : `Log out ${inSentence(d.name)}? It will need a new pairing code.`} action="Log Out" onCancel={dismiss} onConfirm={() => revoke([d], `${inSentence(d.name)} is logged out.${letIn(d)}${invited([d])}`)} >
-          {d.current && only && owner && <CommandLine text={`vocorum pair ${d.name.replace(/[^\p{L}\p{N} ._-]/gu, '')}`} />}
-        </Confirm>
+        asksOut(d)
       ) : (
         <>
-          <span className={`settings-device${d.online ? ' on' : ''}`} role="img" aria-label={d.online ? 'Online' : 'Offline'}>
-            <DeviceSign name={d.name} platform={d.app?.platform} size={24} />
-            {d.online && <i className="presence online" />}
-          </span>
+          {sign(d, 24)}
           <div className="settings-item-text">
             <div className="settings-label" dir="auto">{d.name}</div>
-            <div className="settings-item-note">
-              {d.open ? 'No sign-in needed: any browser on this computer opens the hub' : d.online ? 'Online now' : d.last_seen_at ? `Last seen ${relative(d.last_seen_at)}` : 'Not used yet'} · {d.push ? 'Notifications on' : 'Notifications off'}{!d.open && ` · Added ${relative(d.created_at)}${from(d)}`}
-            </div>
+            <div className="settings-item-note">{facts(d).join(' · ')}</div>
           </div>
           {/* Open access signs in again at once, and finds this row by its name. */}
           {!d.open && (
             <div className="settings-actions">
-              <button className="button" disabled={busy} onClick={() => { dismiss(); setRenaming(d.id) }}>
+              <button className="button" disabled={busy} onClick={() => rename(d)}>
                 Rename
               </button>
               <button className="button soft-danger" disabled={busy} onClick={() => { dismiss(); setRevoking(d.id) }}>
@@ -1023,6 +1126,23 @@ function DevicesPage({ add }: { add?: { current: boolean } }) {
       )}
     </div>
   )
+  const outOthers = <Confirm text={`Log out ${others.length} other ${others.length === 1 ? 'device' : 'devices'}? Each will need a new pairing code.`} action="Log Out" onCancel={() => setRevokingOthers(false)} onConfirm={revokeOthers} />
+  if (!roomy) {
+    const lists = [['Current Device', devices?.filter((d) => d.current)], ['Other Devices', devices?.filter((d) => !d.current)]] as const
+    return (
+      <Page title="Devices">
+        {unread && <NotLoaded line reads={reload} meanwhile={devices ? null : <Outlines of="device" label="Loading your devices" />}>{unread}</NotLoaded>}
+        {!devices && !unread && <Outlines of="device" label="Loading your devices" />}
+        {lists.map(([title, list]) => !!list?.length && <Group key={title} title={title}>{list.map(line)}</Group>)}
+        <Group><Act icon="plus" opens onPress={() => { dismiss(); setBehind(NEW) }}>Add a device</Act></Group>
+        <MachineColours />
+        {others.length > 0 && (revokingOthers ? outOthers : <Group><Act last icon="signout" disabled={busy} onPress={() => { dismiss(); setRevokingOthers(true) }}>Log Out All Other Devices</Act></Group>)}
+        {!opened && <Feedback text={feedback.text} />}
+        {opened && page(opened)}
+        {behind === NEW && <Behind title="Add a device" root={add?.current} onBack={() => setBehind(null)}><AddDevice onAdded={reload} first={add} titled /></Behind>}
+      </Page>
+    )
+  }
   return (
     <Page title="Devices">
       <Group note="A device you log out needs a new pairing code to come back.">
@@ -1040,7 +1160,7 @@ function DevicesPage({ add }: { add?: { current: boolean } }) {
         })}
         {others.length > 0 &&
           (revokingOthers ? (
-            <Confirm text={`Log out ${others.length} other ${others.length === 1 ? 'device' : 'devices'}? Each will need a new pairing code.`} action="Log Out" onCancel={() => setRevokingOthers(false)} onConfirm={revokeOthers} />
+            outOthers
           ) : (
             <div className="settings-actions">
               <button className="button soft-danger" disabled={busy} onClick={() => { dismiss(); setRevokingOthers(true) }}>
@@ -2002,7 +2122,7 @@ const SERVER_SECTIONS: NavItem[] = [
 ]
 // What a guest has settings for: his device and what he sees. The rest asks the hub for things it keeps from him.
 const GUEST_SECTIONS = new Set(['devices', 'appearance', 'accessibility', 'notifications', 'advanced', 'keybinds', 'updates', 'server-notifications'])
-const ALIASES: Record<string, string> = { overview: 'server', profile: 'account', 'my-account': 'account', invite: 'members', 'add-device': 'devices' }
+const ALIASES: Record<string, string> = { overview: 'server', profile: 'account', 'my-account': 'account', invite: 'members', 'add-device': 'devices', bio: 'account' }
 const toSection = (id?: string) => {
   const s = id ? (ALIASES[id] ?? id) : undefined
   return s && [...USER_SECTIONS, ...APP_SECTIONS, ...SERVER_SECTIONS].some((i) => i.id === s) ? s : null
@@ -2022,6 +2142,8 @@ export function Settings({ initial, onClose }: { initial?: string; onClose: () =
   const invite = useRef(initial === 'invite')
   // Opened to add a device: its code or this computer's download is there at once, too.
   const add = useRef(initial === 'add-device')
+  // And to write about himself.
+  const bio = useRef(initial === 'bio')
   // Windows share the persisted server selection. Never retarget an open
   // Members layer to the server another window has just selected.
   const [origin] = useState(() => ({ viewer: navigationViewer(state), guild: state && currentGuild(state).id }))
@@ -2063,7 +2185,7 @@ export function Settings({ initial, onClose }: { initial?: string; onClose: () =
   const serverSection = SERVER_SECTIONS.some((i) => i.id === section)
   const groups: NavGroup[] = phone ? (serverList ? [server] : [user[0]!, user[1]!, server, ...user.slice(2)]) : serverSection ? [server] : user
   const page =
-    section === 'account' ? <AccountPage state={state} />
+    section === 'account' ? <AccountPage state={state} write={bio} />
     : section === 'devices' ? <DevicesPage key={access} add={add} />
     : section === 'notifications' ? <NotificationsPage state={state} />
     : section === 'appearance' ? <AppearancePage />
@@ -2075,7 +2197,7 @@ export function Settings({ initial, onClose }: { initial?: string; onClose: () =
     : section === 'secrets' ? <SecretsPage />
     : section === 'passes' ? <PassesPage />
     : section === 'backup' ? <BackupPage />
-    : section === 'health' ? <SetupHealthPage onOpen={setPicked} onNeeds={setNeeds} />
+    : section === 'health' ? <SetupHealthPage onOpen={(id) => { add.current = id === 'devices'; setPicked(id) }} onNeeds={setNeeds} />
     : section === 'advanced' ? <AdvancedPage />
     : section === 'server' ? <ServerPage key={guild.id} state={state} />
     : section === 'channels' ? <ChannelsPage key={guild.id} state={state} />

@@ -36,7 +36,7 @@ export type Walk = { from: Start; steps: (d: Device) => WalkStep[]; end?: string
 
 const COMPOSER = '.app > .chat .composer', FIELD = `${COMPOSER} textarea`, MENU = '.sheet-item', DIALOG = '[role=dialog]'
 const mouse = (d: Device) => d === 'computer'
-const press = (d: Device, name: string, css: string, seen: At): WalkStep => ({ say: `${mouse(d) ? 'Press' : 'Tap'} **${name}**.`, at: `${css}|${name}`, done: { seen } })
+const press = (d: Device, name: string, css: string, seen: At, lacks?: string): WalkStep => ({ say: `${mouse(d) ? 'Press' : 'Tap'} **${name}**.`, at: `${css}|${name}`, done: { seen }, ...(lacks && { lacks }) })
 const that = (d: Device, what: string, at: At, seen: At, lacks?: string): WalkStep => ({ say: `${mouse(d) ? 'Press' : 'Tap'} ${what}.`, at, done: { seen }, ...(lacks && { lacks }) })
 const menu = (d: Device, what: string, at: At, lacks?: string): WalkStep => ({ say: `${mouse(d) ? 'Right-click' : 'Hold'} ${what}.`, at, done: { seen: MENU }, ...(lacks && { lacks }) })
 const item = (d: Device, name: string, seen: At) => press(d, name, MENU, seen)
@@ -49,7 +49,9 @@ const more = (d: Device, seen: At): WalkStep[] => (mouse(d) ? [] : [item(d, 'Mor
 
 const PAGE = '.settings-layer :is(h1, h2)'
 /** What a page of Settings names in it. */
-const ROWS = '.settings-layer :is(.settings-list-row, .extra-row, .settings-heading)'
+const ROWS = '.settings-layer :is(.settings-item, .settings-list-row, .extra-row, .settings-heading)'
+/** A row with its page behind it. */
+const OPENS = '.settings-layer .settings-item.opens'
 /** Its list on a phone, and beside the page on an iPad. */
 const TOUCHED = ':is(.settings-phone-row, .settings-nav-item)'
 const settings = (d: Device, page: string): WalkStep[] => mouse(d)
@@ -60,6 +62,8 @@ const server = (d: Device, page: string): WalkStep[] => [
   item(d, W.serverSettings, mouse(d) ? '.settings-nav-item' : TOUCHED),
   press(d, page, mouse(d) ? '.settings-nav-item' : TOUCHED, `${PAGE}, h1|${page}`),
 ]
+/** A phone has it on the page behind a row. Where the page has room for it, it stands there already, and the step is over as it begins. */
+const behind = (d: Device, step: WalkStep) => (mouse(d) ? [] : [step])
 const agents = (d: Device, tab: string): WalkStep[] => [that(d, 'the robot', '.agents-button', '.agents-panel [role=tab]'), press(d, tab, '.agents-panel [role=tab]', `.agents-panel [role=tab][aria-selected=true]|${tab}`)]
 const machines = (d: Device): WalkStep => that(d, 'the two bars', '.machines-button', '.machines-panel [role=tab]')
 const machineTab = (d: Device, tab: string) => press(d, tab, '.machines-panel [role=tab]', `.machines-panel [role=tab][aria-selected=true]|${tab}`)
@@ -79,6 +83,9 @@ const sendAs = (name: 'Queue' | 'Add' | 'Fork', why: string, done: Done) => (d: 
 const LAST = '.app > .chat .message:not(:has(~ .message ~ .message))'
 const INBOX = ['[role=tab]|Bookmarks', '.side-panel button|Bookmarks', 'button|Bookmarks']
 const EMPTY = 'No picture is here yet. Ask for one, then come back.'
+const ADDS = '.settings-layer button.success|Add', PAIRS = '.settings-layer .every-browser button|Ask every browser to pair', NO_PAIRS = 'Every browser pairs already, or no other device is signed in yet.', NO_OTHER = 'No other device is signed in.'
+/** Beside another device, or on that one's page. */
+const OUT = ['.settings-layer [data-others] .button|Log Out', '.settings-layer .behind .act|Log Out']
 
 export const WALKS: Record<string, Walk> = {
   'first-job': { from: 'project', steps: (d) => [write('Write here what you want, as you would to a person.'), mouse(d) ? { say: 'Press `Enter`.', at: COMPOSER, done: { sent: FIELD } } : { say: 'Tap Send.', at: `${COMPOSER} .send`, near: COMPOSER, done: { sent: FIELD } }], end: 'The agent has it. It answers in a thread.', endAt: COMPOSER },
@@ -104,28 +111,28 @@ export const WALKS: Record<string, Walk> = {
   bulk: { from: 'thread-list', steps: (d) => [menu(d, 'this channel', CHANNEL), item(d, MANY, `${DIALOG} .select-trigger`)], end: '**Show** says which threads it counts.', endAt: `${DIALOG} .select-trigger|Show` },
   'bulk-threads': { from: 'thread-list', steps: (d) => (mouse(d) ? [{ say: 'Hold `Ctrl` and press this thread.', at: THREAD, done: { seen: '.bulk-bar' } }] : [threadMenu(d), item(d, 'More', `${MENU}|Select`), item(d, 'Select', '.bulk-bar')]), end: 'Pick more, then say here what to do with all.', endAt: '.bulk-bar' },
   talk: { from: 'thread', steps: () => [], end: 'Press the headphones, then just speak.', endAt: '.app > .chat .talk-button' },
-  'talk-setup': { from: 'list', steps: (d) => settings(d, 'Setup and health'), end: '**Talk** is turned on here, once.', endAt: `${ROWS}|Talk` },
+  'talk-setup': { from: 'list', steps: (d) => [...settings(d, 'Setup and health'), ...behind(d, press(d, 'Not on yet', OPENS, `${ROWS}|Talk`))], end: '**Talk** is turned on here, once.', endAt: `${ROWS}|Talk` },
   'add-computer': { from: 'list', steps: (d) => [machines(d), machineTab(d, 'Stats'), press(d, 'Add a computer', '.db-add-computer', `${DIALOG} h2|Add a computer`)], end: 'It says here what to do on the other one.', endAt: `${DIALOG} h2|Add a computer` },
   plan: { from: 'list', steps: (d) => [machines(d), machineTab(d, 'Usage')], end: 'Each account of yours, and what it has left.', endAt: '.machines-panel [role=tab]|Usage' },
   load: { from: 'list', steps: (d) => [machines(d), machineTab(d, 'Stats')], end: 'How busy each one is. **Logs** says what happened.', endAt: '.machines-panel [role=tab]|Logs' },
   services: { from: 'list', steps: (d) => [machines(d), machineTab(d, 'Services')], end: 'Press one for its log, Restart and Stop.', endAt: '.machines-panel [role=tab]|Services' },
   terminal: { from: 'list', steps: (d) => [machines(d), machineTab(d, 'Stats')], end: 'This sign opens a shell on that computer.', endAt: '.machines-panel [aria-label^="Terminal on"]' },
-  stuck: { from: 'list', steps: (d) => settings(d, 'Setup and health'), end: 'What is orange has a button that cures it.', endAt: `${PAGE}, h1|Setup and health` },
-  'add-phone': { from: 'list', steps: (d) => settings(d, 'Devices'), end: '**Make a code**, and scan it with the phone.', endAt: 'button|Make a code' },
+  stuck: { from: 'list', steps: (d) => settings(d, 'Setup and health'), end: 'What is orange can be cured here.', endAt: `${PAGE}, h1|Setup and health` },
+  'add-phone': { from: 'list', steps: (d) => [...settings(d, 'Devices'), ...behind(d, press(d, 'Add a device', OPENS, 'button|Make a code'))], end: '**Make a code**, and scan it with the phone.', endAt: 'button|Make a code' },
   'open-elsewhere': { from: 'thread-list', steps: (d) => [threadMenu(d), ...more(d, `${MENU}|Open on Another Device`)], end: '**Open on Another Device** lists those that have Vocorum open.', endAt: `${MENU}|Open on Another Device` },
   alerts: { from: 'list', steps: (d) => settings(d, 'Notifications'), end: 'This turns them on, for this device alone.', endAt: '.settings-switch|Push notifications on this device' },
   hold: { from: 'thread', steps: (d) => (mouse(d) ? [] : [menu(d, 'this message', '.app > .chat .message')]), end: 'That is its menu. Nearly everything has one.', endAt: `${MENU}|Reply` },
   quiet: { from: 'thread-list', steps: (d) => [threadMenu(d), item(d, W.mute('Thread'), `${MENU}|For 1 Hour`)], end: 'Say for how long.', endAt: `${MENU}|For 1 Hour` },
-  secrets: { from: 'list', steps: (d) => settings(d, 'Secrets'), end: 'Name it, paste it, say who may use it, then **Add**.', endAt: '.settings-layer button.success|Add' },
+  secrets: { from: 'list', steps: (d) => [...settings(d, 'Secrets'), ...behind(d, press(d, 'Add a secret', OPENS, ADDS))], end: 'Name it, paste it, say who may use it, then **Add**.', endAt: ADDS },
   backup: { from: 'list', steps: (d) => settings(d, 'Backup'), end: '**Also in a folder I choose** puts it on a drive too.', endAt: 'label|Also in a folder I choose' },
-  'lost-phone': { from: 'list', steps: (d) => settings(d, 'Devices'), end: '**Log Out** signs out the device beside it.', endAt: '.settings-layer [data-others] .button|Log Out', lacks: 'No other device is signed in.' },
-  'every-browser': { from: 'list', steps: (d) => settings(d, 'Setup and health'), end: '**Ask every browser to pair** closes it. This computer then needs a code too.', lacks: 'Every browser pairs already, or no other device is signed in yet.', endAt: '.settings-layer .every-browser button|Ask every browser to pair' },
+  'lost-phone': { from: 'list', steps: (d) => [...settings(d, 'Devices'), ...behind(d, that(d, 'the lost one', `${OPENS}[data-check=other-device]`, OUT, NO_OTHER))], end: '**Log Out** signs that device out.', endAt: OUT, lacks: NO_OTHER },
+  'every-browser': { from: 'list', steps: (d) => [...settings(d, 'Setup and health'), ...behind(d, press(d, 'Security level', OPENS, PAIRS, NO_PAIRS))], end: '**Ask every browser to pair** closes it. This computer then needs a code too.', lacks: NO_PAIRS, endAt: PAIRS },
   lock: { from: 'list', steps: (d) => settings(d, 'Privacy'), end: 'Say here when it locks.', endAt: 'select[aria-label="Lock Vocorum"]' },
   invite: { from: 'list', steps: (d) => server(d, 'Members'), end: '**Invite** makes a link for them.', endAt: 'button|Invite' },
   share: { from: 'thread-list', steps: (d) => [threadMenu(d), ...more(d, `${MENU}|${SHARE_WITH}`), item(d, SHARE_WITH, `${DIALOG} :is(h1, h2)|Share`)], end: 'Say who, and from where on.', endAt: ['.share-people', `${DIALOG} :is(h1, h2)|Share`] },
   connect: { from: 'list', steps: (d) => [that(d, 'Direct Messages', '.rail-item|Direct Messages', '.dm-new, .dm-start'), press(d, 'New Message', '.dm-new, .dm-start', `button|Connect with Someone`)], end: '**Connect with Someone** makes the link, or takes one.', endAt: 'button|Connect with Someone' },
   pass: { from: 'thread-list', steps: (d) => [threadMenu(d), ...more(d, `${MENU}|Copy Pass`)], end: '**Copy Pass** makes the link for this thread.', endAt: `${MENU}|Copy Pass` },
-  move: { from: 'list', steps: (d) => [...settings(d, 'Setup and health'), that(d, 'here for the rest', '.settings-health-rest', `${ROWS}|Move from Discord`)], end: '**Move from Discord** begins here.', lacks: 'Nothing can be brought over here. Your agent knows more.', endAt: `${ROWS}|Move from Discord` },
+  move: { from: 'list', steps: (d) => [...settings(d, 'Setup and health'), that(d, 'here for the rest', ['.settings-health-rest', `${OPENS}[data-check=fine]`], `${ROWS}|Move from Discord`)], end: '**Move from Discord** begins here.', lacks: 'Nothing can be brought over here. Your agent knows more.', endAt: `${ROWS}|Move from Discord` },
   jump: { from: 'list', steps: (d) => [mouse(d) ? { say: 'Press `Ctrl+K`.', at: '', done: { seen: '.switcher-item' } } : { say: 'Write a few letters here.', at: '.sidebar input', done: { typed: '.sidebar input' } }], end: (d) => (mouse(d) ? 'A few letters, then `Enter`.' : 'Tap the chat you want.'), endAt: (d) => (mouse(d) ? '.switcher-item' : '.sidebar .channel') },
   find: { from: 'thread', steps: (d) => [searching(d)], end: (d) => `**${mouse(d) ? 'Filters' : 'Search options'}** narrow it: who, where, when.`, endAt: ['.search-panel button|Filters', 'button|Search options'] },
   'search-author': { from: 'thread', steps: (d) => [searching(d), { say: 'Write `from:me` and a word.', at: SEARCH, near: '.search-panel', done: { typed: SEARCH } }], end: 'It finds only what you wrote.', endAt: '.search-panel' },

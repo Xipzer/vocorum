@@ -60,3 +60,13 @@ test.skipIf(!ready)('the words lie on no row of the menu that a row opens beside
   await expect.poll(apart, { timeout: 5000 }).toBe(true)
   await p.context().close()
 }, 60_000)
+
+// The list a phone's page came from still lies under it: that is no way back to the step before.
+test.skipIf(!ready)('what this hub has no more is said in words, also a step further in', async () => {
+  const p = await on.open('iPhone')
+  try {
+    await p.context().route('**/client/setup/health*', (r) => r.fulfill({ json: { checked_at: Date.now(), servers_checked_at: null, rows: [{ id: 'security-level', group: 'security', state: 'done', title: 'Security level', line: 'Level 3 of 4. Every browser pairs.' }] } }))
+    await on.topic(p, 'every-browser')
+    expect((await goThrough(p, 'every-browser', { touch: true, names: [] })).trail.at(-1)).toBe('Every browser pairs already, or no other device is signed in yet.')
+  } finally { await p.context().close() }
+}, 120_000)

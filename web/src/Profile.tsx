@@ -230,7 +230,7 @@ function ProfileCard({ of, channelId, finish, self, current }: { of: ProfileOf; 
           )}
           {(user.bio || writes) && <div className="profile-heading">Bio</div>}
           {user.bio ? <div className="profile-bio" dir="auto"><WordsWithLinks text={user.bio} /></div>
-            : writes && <button className="profile-write" onClick={() => { const go = () => sessionActions.settings?.('account'); if (chrome) finish(go); else go() }}>Write something about yourself</button>}
+            : writes && <button className="profile-write" onClick={() => { const go = () => sessionActions.settings?.('bio'); if (chrome) finish(go); else go() }}>Write something about yourself</button>}
           {machine && <><div className="profile-heading">Machine</div><div className="profile-user">{machineLabel(machine)} · {STATUS_TEXT[status]}</div></>}
           {since && <div className="profile-since">
             <div className="profile-heading">Member Since</div>

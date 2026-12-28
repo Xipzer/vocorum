@@ -186,6 +186,9 @@ export function agentWords(content: string, notes = false): string {
   return [lines.slice(0, words).map((line) => line.replace(/^-# /, '')).join('\n').replace(/^» (\*\*[^*\n]+:\*\*)?\s*/, ''), ...(notes ? lines.slice(words) : [])].join('\n')
 }
 
+/** A folder as it is said: from the home of the computer it is on, which begins with `~`. */
+export const fromHome = (path: string) => path.replace(/^(?:\/(?:home|Users)\/[^/]+|[a-z]:\\Users\\[^\\]+)(?=[\\/]|$)/i, '~')
+
 /** The words of a message for one line: what an agent asks to be allowed as its card says it, another agent's without the marks of the bot that wrote them out, also when it is not known which one it was. */
 export const lineWords = (content: string, writer?: object) => permissionWords(content) ?? (writer || WRITTEN.test(content) ? agentWords(content) : content)
 

@@ -11,7 +11,7 @@ import { refused } from './known.ts'
 import { PressButton } from './PressButton.tsx'
 import { LoginContext } from './login.tsx'
 import type { Unheard } from './resume.ts'
-import { Confirm, Feedback, Group, useFeedback } from './SettingsKit.tsx'
+import { Act, Behind, Confirm, Feedback, Group, Item, Thing, ThingSign, useFeedback } from './SettingsKit.tsx'
 import { refold } from './unfold.ts'
 import { hubAway } from './writes.ts'
 
@@ -119,5 +119,29 @@ export function VoiceNotesGroup() {
       {asked && <Confirm text="Voice notes then need an AI plan that can listen." action={going ? 'Stop' : 'Remove'} onConfirm={async () => { await feedback.run(() => choose(false)); setAsked(false) }} onCancel={() => setAsked(false)} />}
       <Feedback text={feedback.text} />
     </Group>
+  )
+}
+
+/** The same on a page with no room for it: one quiet row, and the rest on the page behind. */
+export function VoiceNotesRow() {
+  const { now, choose } = useVoiceNotes()
+  const [open, setOpen] = useState(false)
+  const [asked, setAsked] = useState(false)
+  const feedback = useFeedback({ latestOnly: true, target: 'voice-notes' })
+  if (!now || now.state === 'none') return null
+  const going = now.state === 'loading', off = going ? 'Stop' : 'Remove'
+  return (
+    <>
+      <Item lead={<Icon name="mic" size={26} />} label="Voice notes" value={going ? `${now.percent ?? 0}%` : now.state === 'failed' ? 'Not working' : 'On'} opens={() => setOpen(true)} />
+      {open && (
+        <Behind title="Voice notes" onBack={() => setOpen(false)}>
+          <Thing picture={<ThingSign name="mic" />} name="Voice notes">{going ? getting(now) : now.state === 'failed' ? now.why : 'Written out on the hub’s computer'}</Thing>
+          {asked
+            ? <Confirm text="Voice notes then need an AI plan that can listen." action={off} onConfirm={async () => { await feedback.run(() => choose(false)); setAsked(false) }} onCancel={() => setAsked(false)} />
+            : <Group><Act last icon="trash" onPress={() => setAsked(true)}>{off}</Act></Group>}
+          <Feedback text={feedback.text} />
+        </Behind>
+      )}
+    </>
   )
 }

@@ -1616,7 +1616,7 @@ function ThisComputerOnly({ link, downloads, onOpen }: { link: string | null; do
   )
 }
 
-export function AddDevice({ onAdded, inline, first }: { onAdded?: () => void; /** Settings was opened for this: it asks for its code at once, one time. */ first?: { current: boolean }; inline?: { name: string; onClose: () => void } }) {
+export function AddDevice({ onAdded, inline, first, titled }: { onAdded?: () => void; /** The head of its page says what it is. */ titled?: boolean; /** Settings was opened for this: it asks for its code at once, one time. */ first?: { current: boolean }; inline?: { name: string; onClose: () => void } }) {
   const [code, setCode] = useState<Awaited<ReturnType<typeof api.pairDevice>> | null>(null)
   const [added, setAdded] = useState<string | null>(null)
   const [taken, setTaken] = useState<MadeCode['taken']>([])
@@ -1742,7 +1742,7 @@ export function AddDevice({ onAdded, inline, first }: { onAdded?: () => void; /*
     )
   return (
     <Group
-      title="Add a device"
+      title={titled ? undefined : 'Add a device'}
       note={code ? undefined : 'It is signed in as you.'}
     >
       {added && <p className="settings-added" role="status">{added} was added.</p>}

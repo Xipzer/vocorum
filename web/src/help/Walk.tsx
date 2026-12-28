@@ -119,8 +119,8 @@ function Steps({ run, walk }: { run: Running; walk: Walk }) {
       if (el && !moved && performance.now() - from < SETTLE_MS && ++looks % 12 === 1) bring(el)
       if (shown.at.length && !been && performance.now() - from > LATE_MS) setLacks(true)
       else if (been) setLacks(false)
-      // Its control went, and the one before is there again: that step is to be done anew.
-      if (!el && step && run.step > 0) { if (++gone > 30 && findAt(steps[run.step - 1]!.at, goes)) return to(run.step - 1) } else gone = 0
+      // Its control went with what the step before brought, and that one's is there again: it is to be done anew.
+      if (!el && step && run.step > 0) { const prior = steps[run.step - 1]!; if (++gone > 30 && findAt(prior.at, goes) && !('seen' in prior.done && findAt(prior.done.seen, goes))) return to(run.step - 1) } else gone = 0
       // What it belongs to: the words lie on none of a menu's choices, nor on those of the menu a row opens beside it.
       const list = el?.closest('.hold-ways, .welcome-steps, [role=menu], .settings-nav, .sidebar'), all = list?.matches('.hold-ways, .welcome-steps') ? [...list.querySelectorAll('.hold-way, .welcome-step')] : list ? [list, ...(list.closest('.sheet-layer')?.querySelectorAll('.sheet-fly') ?? [])] : el ? [el.closest('.wait-panel') ?? el] : []
       const rects = all.map((one) => one.getBoundingClientRect()), top = Math.min(...rects.map((one) => one.top)), bottom = Math.max(...rects.map((one) => one.bottom)), right = Math.max(...rects.map((one) => one.right))

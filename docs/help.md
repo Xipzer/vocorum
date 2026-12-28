@@ -416,7 +416,7 @@ A real shell of your computer, opened with your passkey.
 What does not run, in plain words, with the button that cures it.
 
 1. Open **Settings**, **Setup and health**.
-2. Press the button beside what is orange.
+2. Press what is orange, or the button beside it.
 3. Not there? Ask your agent: it can look.
 
 ## On the phone
@@ -487,7 +487,7 @@ On a phone or tablet:
 It uses the password without ever seeing it, and it never stands in a chat.
 
 1. Open **Settings**, **Secrets**.
-2. Name it, paste it, choose who may use it, and press **Add**.
+2. Under **Add a secret**, name it, paste it, choose who may use it, and press **Add**.
 3. Tell the agent its name.
 
 ### Back everything up
@@ -503,7 +503,7 @@ Every night, by itself. Also to a drive or your cloud folder.
 It gets nothing new from then on. What it loaded stays on it.
 
 1. Open **Settings**, **Devices**.
-2. Press **Log Out** beside the phone.
+2. Choose the lost phone, and press **Log Out**.
 
 ### Ask for a code on your computer too
 
@@ -512,7 +512,7 @@ Until then, whoever sits at the hub’s computer can open Vocorum there.
 Another device must be signed in first, so that you get back in.
 
 1. Open **Settings**, **Setup and health**.
-2. Press **Ask every browser to pair**.
+2. At **Security level**, press **Ask every browser to pair**.
 
 ### Lock the app with your face
 

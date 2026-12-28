@@ -1,6 +1,6 @@
 // Move from Discord on desktop and phone (web/src/MoveFromDiscord.tsx): the row, the sheet with its one choice, how
 // far it is, a row for each server with its one button, and Stop. The hub's half is tests/discord-connect.test.ts.
-import type { Page } from 'playwright-core'
+import type { Locator, Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { behaviour, ready, startFold, type Fold } from './fold-kit.ts'
 import { rewriteState } from './helpers.ts'
@@ -51,8 +51,15 @@ for (const size of ['desktop', 'phone'] as const)
     const p = await f.page(size), now = { say: NOW }
     try {
       const asked = await hub(p, now), content = await open(p, size)
-      const row = content.locator('[data-check="discord-move"]')
-      await expect.poll(() => row.locator('.settings-item-note').textContent()).toBe('2 servers, 412 threads on this computer.')
+      const row = content.locator('[data-check="discord-move"]'), over = p.locator('.settings-behind > .behind')
+      // A phone has one thing at the right of a row: where there are two, or the words take the room, they are on its page.
+      const press = async (of: Locator, name: string) => {
+        const paged = await of.evaluate((el) => el.tagName === 'BUTTON')
+        if (paged) await of.click()
+        await (paged ? over : of).getByRole('button', { name }).click()
+        return async () => { if (paged) { await over.getByRole('button', { name: 'Back' }).click(); await over.waitFor({ state: 'detached' }) } }
+      }
+      await expect.poll(() => row.locator('.settings-item-note').textContent()).toBe('2 servers, 412 threads')
       await shot(p, `${size}-1-row`)
       await row.getByRole('button', { name: 'Move' }).click()
       const sheet = p.getByRole('dialog', { name: 'Move from Discord' }), move = sheet.getByRole('button', { name: 'Move', exact: true })
@@ -77,15 +84,16 @@ for (const size of ['desktop', 'phone'] as const)
       now.say = side('step', 'off')
       await expect.poll(() => weather.locator('.settings-item-note').textContent(), { timeout: 15_000 }).toBe('Discord side is not running')
       await shot(p, `${size}-6-off`)
-      await weather.getByRole('button', { name: 'Start' }).click()
+      const back = await press(weather, 'Start')
       await expect.poll(() => weather.locator('.settings-item-note').textContent()).toBe('In step with Discord')
-      await garden.getByRole('button', { name: 'Stop' }).click()
+      await back()
+      await press(garden, 'Stop')
       await shot(p, `${size}-7-stop`)
       await p.locator('.confirm-card').getByRole('button', { name: 'Stop' }).click()
       await expect.poll(() => row.locator('.settings-item-note').textContent()).toBe('Starting your own Kimaki on Discord again.')
       expect(asked).toEqual(['POST {"copy":true}', 'PATCH {}', 'DELETE'])
       now.say = { ...NOW, here: false }
-      await expect.poll(() => row.locator('.settings-item-note').textContent()).toBe('2 servers, 412 threads on this computer. Open Vocorum on Studio to move.')
+      await expect.poll(() => row.locator('.settings-item-note').textContent()).toBe(`Open Vocorum on Studio to move.${size === 'phone' ? '' : ' 2 servers, 412 threads there.'}`)
       expect(await row.getByRole('button').count()).toBe(0)
     } finally {
       await p.context().close()

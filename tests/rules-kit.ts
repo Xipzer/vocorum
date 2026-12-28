@@ -76,3 +76,49 @@ export const rows = async (p: Page) => [
   ...await askew(p, PLACES),
   ...await grown(p, PLACES, () => askew(p, PLACES, `${BARS}, ${SAID}`)),
 ].map((x) => `${{ middle: 'is not in the middle of its row', field: 'is not on the middle of the field beside it', end: 'does not end where the others do', height: 'are not of one height', heading: 'is not as far from its heading as the others' }[x.rule]}, by ${x.off}: ${x.what}`)
+
+// On a phone a row has one thing at its right: what it is set to, a switch, one button, or the arrow to the page where the rest of
+// it stands (SettingsKit.tsx, Behind). What picks, plays, counts or answers is a bar of its own, and a choice of three is one thing.
+const NO_ROW = '.message, .composer, .chat-header, .panel-head, .panel-tabs, .user-panel, .settings-phone-head, .sheet-head, .lightbox, .search-filter-field, .tl-lane, .colour-choice, .emoji-picker, .keyboard-bar, .reactions, [role=tablist], [role=radiogroup], ' +
+  '.selection-controls, .run-bar, .voice-strip, .reply-bar, .log-picked, .service-search, .audio-player, .choice-foot, .oneoff-row, .secret-machines'
+/** Pages still to be drawn so. One that is goes from this list. */
+const LATER = new RegExp(`^(${[
+  '(Server )?Settings, (Channels|Roles|Members)', 'Server settings, Members, an invite', 'Forum settings, Overview', 'Settings, Appearance, a wallpaper', 'Settings, Backup, another folder',
+  // Drawn by Theme: the pages outside Settings.
+  'Machines, (Stats|a new computer)', 'Usage, limits of every kind', 'Inbox, Bookmarks', 'Dialog, what is shared with Sam',
+].join('|')})$`)
+export const oneThing = async (p: Page, where: string) => LATER.test(where) ? [] : p.evaluate((apart) => {
+  const PRESS = 'button, a[href], [role=button], [role=switch], select, summary, .button, input:is([type=color], [type=checkbox])', wide = innerWidth * 0.62
+  const shown = (el: Element) => el.checkVisibility({ visibilityProperty: true, opacityProperty: true }) && el.getBoundingClientRect().width > 0
+  const onTop = (el: Element) => {
+    const { left, right, top, width, height } = el.getBoundingClientRect(), y = top + height / 2
+    if (y < 0 || y > innerHeight || right < 1 || left > innerWidth - 1) return false
+    const there = document.elementFromPoint(Math.min(innerWidth - 2, Math.max(1, left + width / 2)), y)
+    return Boolean(there && (el.contains(there) || there.contains(el)))
+  }
+  const says = (el: Element, n: number) => (el.getAttribute('aria-label') ?? el.textContent ?? '').trim().replace(/\s+/g, ' ').slice(0, n)
+  const presses = [...document.querySelectorAll(PRESS)].filter((el) => shown(el) && !el.parentElement!.closest(PRESS) && !el.closest(apart) && onTop(el)), small = presses.filter((el) => el.getBoundingClientRect().width <= wide)
+  /** Where the words of a row stand, but for those on what is pressed in it. */
+  const words = (row: Element) => {
+    const all: DOMRect[] = [], walk = document.createTreeWalker(row, NodeFilter.SHOW_TEXT)
+    while (walk.nextNode()) {
+      const on = walk.currentNode.parentElement!
+      if (!walk.currentNode.textContent!.trim() || !shown(on) || on.closest('.visually-hidden, svg') || small.some((el) => el !== row && el.contains(on))) continue
+      const range = document.createRange()
+      range.selectNodeContents(walk.currentNode)
+      all.push(...[...range.getClientRects()].filter((r) => r.width > 1 && r.height > 4))
+    }
+    return all
+  }
+  const rows = new Map<Element, Element[]>()
+  for (const el of small) {
+    const { left, top, bottom } = el.getBoundingClientRect()
+    for (let row = el.parentElement; row && row !== document.body && row.getBoundingClientRect().height <= 300; row = row.parentElement) {
+      const its = words(row)
+      if (!its.some((w) => w.right <= left + 2) || Math.min(...its.map((w) => w.top)) >= bottom || Math.max(...its.map((w) => w.bottom)) <= top) continue
+      rows.set(row, [...(rows.get(row) ?? []), el])
+      break
+    }
+  }
+  return [...rows].filter(([, all]) => all.length > 1).map(([row, all]) => `${all.length} things at the right of "${says(row, 40)}": ${all.map((el) => says(el, 20)).join(', ')}`)
+}, NO_ROW)

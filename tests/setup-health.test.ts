@@ -71,7 +71,7 @@ test('every row is plain words in its group, with no command to type', () => {
   expect(published('Tailscale Funnel lets the whole internet reach this hub')).toBe('The whole internet can reach this hub. Turn Tailscale Funnel off.')
   expect(published(`Tailscale Serve is publishing this hub; ${rest}`)).toBe('Tailscale Serve is publishing this hub. It has a private address of its own. Tailscale is publishing something else from this computer to the internet.')
   expect(published(rest)).toBe('Tailscale is publishing something else from this computer to the internet.')
-  expect(said('behind', 'fail', 'clock')).toMatch(/See that the clock is right/)
+  expect(said('behind', 'fail', 'clock')).toMatch(/clock of the hub’s computer looks wrong/)
   expect(by['hub']).toMatchObject({ group: 'hub', state: 'done' })
   expect(by['security-level']).toMatchObject({ group: 'security', state: 'done' })
   expect(by['security-level']!.line).toMatch(/^Level 1 of 4/)
@@ -104,10 +104,10 @@ test('every row is plain words in its group, with no command to type', () => {
   ])
   expect(own.map((r) => [r.id, r.title, r.line])).toEqual([
     ['future-check', 'Check', 'Not set up yet.'],
-    ['kimaki-projects', 'Project folders', 'Missing project folders: repo, other. Move them back, or delete their channels.'],
+    ['kimaki-projects', 'Project folders', 'Missing: repo, other. Move them back, or delete their channels.'],
     ['name', 'Hub name', 'Devices may not find the hub by its name.'],
     ['name 1', 'Hub name', 'Devices may not find the hub by its name.'],
-    ['agent-access', 'Who can drive agents', 'Other people can drive agents on your machines.'],
+    ['agent-access', 'Who can drive agents', 'Others can drive agents on your machines.'],
     ['admin-limits', 'Admin limits', "The admin agent's limits were changed."],
   ])
   expect(JSON.stringify(own)).not.toMatch(/abc123|\/data\/|\/srv\/|tail1a2b3c|someone/)
@@ -145,10 +145,10 @@ test('his Discord servers: one row for the comparison, one for each server that 
     { id: 'discord-servers', group: 'discord', state: 'todo', title: 'Your Discord servers', line: '2 of your 8 servers are not in Vocorum.', run: { id: 'discord-servers-check', label: 'Check again' } },
     { id: 'discord-server 3', group: 'discord', state: 'todo', title: 'Family', ignorable: true, line: 'Not in Vocorum. None of your bots is in this server yet.' },
     { id: 'discord-server 4', group: 'discord', state: 'todo', title: 'Friends', ignorable: true, line: 'Not in Vocorum. office-bot and desk-bot are in it.', ...run('Bring over', '4') },
-    { id: 'discord-server 2', group: 'discord', state: 'todo', title: 'Workshop', ignorable: true, line: 'In Vocorum, but its history from before was never brought over.', ...run('Bring history', '2') },
+    { id: 'discord-server 2', group: 'discord', state: 'todo', title: 'Workshop', ignorable: true, line: 'Its history from before is not here yet.', ...run('Bring history', '2') },
     { id: 'discord-server 5', group: 'discord', state: 'todo', title: 'Old', line: 'Bringing it over stopped part way.', ...run('Resume', '5') },
-    { id: 'discord-server 6', group: 'discord', state: 'todo', title: 'Notes', line: 'In Vocorum, 2 channels missing messages, 377 files not copied yet.', ...run('Resume', '6') },
-    { id: 'discord-server 7', group: 'discord', state: 'todo', title: 'Moving', line: 'Being brought over: 40 of 180 channels and threads so far.' },
+    { id: 'discord-server 6', group: 'discord', state: 'todo', title: 'Notes', line: '2 channels missing messages, 377 files not copied yet.', ...run('Resume', '6') },
+    { id: 'discord-server 7', group: 'discord', state: 'todo', title: 'Moving', line: 'Coming over: 40 of 180 channels and threads.' },
   ])
   for (const row of rows) expect(row.line).not.toMatch(COMMAND)
   // A name is shown as plain text: no control or direction marks from whoever named it.
@@ -158,13 +158,13 @@ test('his Discord servers: one row for the comparison, one for each server that 
   // not drawn as his: it asks whether that account is his, and no server of it shows or is offered.
   const planted = server('13', 'Your hub needs re-pairing at evil.example', 'missing', { reach: [bot('9', 'office-bot')] })
   const unsure = discordServerRows({ ...NO_SERVERS, checked_at: new Date().toISOString(), checked_as: { id: '140000000000000066', name: 'some\u202Eone', confirmed: false }, servers: [planted, ...servers] }, here)
-  expect(unsure[0]).toEqual({ id: 'discord-servers', group: 'discord', state: 'todo', title: 'Your Discord servers', line: 'Your server list was read from the Discord account someone. Is that you? Yes makes that account count as you.', run: { id: 'discord-account-confirm', label: "Yes, that's me", account: '140000000000000066' }, alt: { id: 'discord-servers-check', label: 'Check with mine' } })
+  expect(unsure[0]).toEqual({ id: 'discord-servers', group: 'discord', state: 'todo', title: 'Your Discord servers', line: 'Read from the Discord account someone. Is that you? Yes makes that account count as you.', run: { id: 'discord-account-confirm', label: "Yes, that's me", account: '140000000000000066' }, alt: { id: 'discord-servers-check', label: 'Check with mine' } })
   expect(JSON.stringify(unsure)).not.toMatch(/evil\.example|Family|Friends/)
   expect(unsure.filter((r) => r.run?.id === 'discord-server-import')).toEqual([])
   // What the hub holds itself still shows, with nothing to start until he answers.
   expect(unsure.slice(1).map((r) => r.id)).toEqual(['discord-server 2', 'discord-server 5', 'discord-server 6', 'discord-server 7'])
   // A list read before the hub kept whose it was: read again.
-  expect(discordServerRows({ ...NO_SERVERS, checked_at: 'x', checked_as: null, servers: [planted] }, here)).toEqual([{ id: 'discord-servers', group: 'discord', state: 'todo', title: 'Your Discord servers', line: 'Read your server list again, so the hub knows it is yours.', run: { id: 'discord-servers-check', label: 'Check again' } }])
+  expect(discordServerRows({ ...NO_SERVERS, checked_at: 'x', checked_as: null, servers: [planted] }, here)).toEqual([{ id: 'discord-servers', group: 'discord', state: 'todo', title: 'Your Discord servers', line: 'Read your server list again. Then the hub knows it is yours.', run: { id: 'discord-servers-check', label: 'Check again' } }])
   // While an import runs no second one is offered; a bot of another computer offers none either.
   expect(discordServerRows({ ...NO_SERVERS, checked_at: 'x', servers }, { bot: '9', importing: true }).filter((r) => r.run?.id === 'discord-server-import')).toEqual([])
   expect(discordServerRows({ ...NO_SERVERS, checked_at: 'x', servers }, { bot: '55', importing: false }).filter((r) => r.run?.id === 'discord-server-import')).toEqual([])
@@ -300,7 +300,7 @@ test('a list from an account not known to be his: no server of it shows, nothing
     const discord = async () => (await owner.json<Health>('/client/setup/health')).rows.filter((r) => r.group === 'discord' && r.id !== 'discord-import')
     const [ask] = await discord()
     // The unique handle, not only the display name anyone can choose, and what Yes does.
-    expect(ask).toMatchObject({ id: 'discord-servers', line: 'Your server list was read from the Discord account @someone_else (Someone Else). Is that you? Yes makes that account count as you.', run: { id: 'discord-account-confirm' } })
+    expect(ask).toMatchObject({ id: 'discord-servers', line: 'Read from the Discord account @someone_else (Someone Else). Is that you? Yes makes that account count as you.', run: { id: 'discord-account-confirm' } })
     expect((await discord()).map((r) => r.id)).toEqual(['discord-servers'])
     const bring = () => owner.fetch('/client/setup/health/import', { method: 'POST', json: { server: '140000000000000013' } })
     expect((await bring()).status).toBe(409)
@@ -363,15 +363,15 @@ test('each machine that makes projects says where new ones go, and offers the fo
     candidates: candidates === null ? null : Array.from({ length: candidates }, (_, i) => ({ path: `/srv/old/tool${i}`, name: `tool${i}`, kind: 'git', under_root: false })),
   })
   expect(projectRows([{ machine: 'desk', list: list(0) }])).toEqual([
-    { id: 'projects desk', group: 'machines', state: 'done', title: 'Projects on Desk', line: 'New projects go in /srv/work. 1 connected.', run: { id: 'project-new', label: 'New project', machine: 'desk' } },
+    { id: 'projects desk', group: 'machines', state: 'done', title: 'Projects on Desk', line: 'New projects go in /srv/work. 1 connected.', run: { id: 'project-new', label: 'New project', machine: 'desk' }, projects: { machine: 'desk', path: '/srv/work', connected: 1, more: 0 } },
   ])
-  expect(projectRows([{ machine: 'desk', list: list(2) }])[0]).toMatchObject({ state: 'todo', line: 'New projects go in /srv/work. 1 connected. 2 more folders there look like projects.', run: { id: 'project-folders', label: 'Add folders', machine: 'desk' } })
+  expect(projectRows([{ machine: 'desk', list: list(2) }])[0]).toMatchObject({ state: 'todo', line: 'New projects go in /srv/work. 1 connected. 2 more folders there look like projects.', run: { id: 'project-folders', label: 'Add folders', machine: 'desk' }, projects: { path: '/srv/work', connected: 1, more: 2 } })
   expect(projectRows([{ machine: 'desk', list: list(1) }])[0]!.line).toBe('New projects go in /srv/work. 1 connected. 1 more folder there looks like a project.')
   // Still looking for folders: what is known, nothing offered yet.
   expect(projectRows([{ machine: 'desk', list: list(null) }])[0]).toMatchObject({ state: 'done', line: 'New projects go in /srv/work. 1 connected.' })
   expect(projectRows([{ machine: 'desk', list: list(0, null) }])[0]).toMatchObject({ state: 'todo', line: 'No projects folder yet: the first new project makes one.', run: { id: 'project-new', label: 'New project', machine: 'desk' } })
   expect(projectRows([{ machine: 'desk', list: null }])).toEqual([
-    { id: 'projects desk', group: 'machines', state: 'problem', title: 'Projects on Desk', line: "Desk didn't say where its projects are. Check now asks again." },
+    { id: 'projects desk', group: 'machines', state: 'problem', title: 'Projects on Desk', line: "Desk didn't say where its projects are. Check now asks again.", projects: { machine: 'desk', path: null, connected: 0, more: 0 } },
   ])
   for (const row of projectRows([{ machine: 'desk', list: list(2) }, { machine: 'desk', list: null }])) expect(row.line).not.toMatch(COMMAND)
 })
@@ -395,7 +395,7 @@ test('the hub asks each machine that makes projects, and only those', async () =
     expect(await rows()).toEqual([])
     const hello = await fetch(`${t.hub.localUrl}/hub/hello`, { method: 'POST', headers: { authorization: `Bot ${credential}`, 'content-type': 'application/json' }, body: JSON.stringify({ features: ['projects'] }) })
     expect(hello.status).toBe(200)
-    expect(await rows()).toEqual([{ id: 'projects bench', group: 'machines', state: 'done', title: 'Projects on Bench', line: 'New projects go in /srv/work. None connected yet.', run: { id: 'project-new', label: 'New project', machine: 'bench' } }])
+    expect(await rows()).toEqual([{ id: 'projects bench', group: 'machines', state: 'done', title: 'Projects on Bench', line: 'New projects go in /srv/work. None connected yet.', run: { id: 'project-new', label: 'New project', machine: 'bench' }, projects: { machine: 'bench', path: '/srv/work', connected: 0, more: 0 } }])
   } finally {
     await client.destroy()
   }

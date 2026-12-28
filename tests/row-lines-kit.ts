@@ -118,7 +118,8 @@ export const askew = (p: Page, scope: string, apart = BARS): Promise<Askew[]> =>
             const bare = !el.matches('svg') && !el.matches('.button, [role=switch], select, input') ? el.querySelector('svg') ?? null : el
             return bare ? { el, right: bare.getBoundingClientRect().right } : null
           }).filter((x) => x !== null)
-          for (const l of linesOf(row)) at.push({ el: l.node as HTMLElement, right: l.right })
+          // Words that are cut end with the dots that say so, at the end of what holds them.
+          for (const l of linesOf(row)) at.push({ el: l.node as HTMLElement, right: l.node.scrollWidth > l.node.clientWidth && getComputedStyle(l.node).textOverflow === 'ellipsis' ? l.node.getBoundingClientRect().right : l.right })
           const last = at.reduce<{ el: HTMLElement; right: number } | null>((m, x) => (!m || x.right > m.right ? x : m), null)
           // Buttons that wrap end where they end.
           if (new Set([...row.children].filter((c) => c.matches('.button')).map((c) => c.getBoundingClientRect().top)).size > 1) return []

@@ -63,7 +63,7 @@ for (const step of cases) test.skipIf(!behaviour)(`device rename: ${step}`, asyn
     await expect.poll(() => writes).toEqual([patch('First')])
   }
   const done = async (name: string) => {
-    await profile.filter({ hasText: name }).waitFor()
+    await (phone ? expect.poll(() => field.inputValue()).toBe(name) : profile.filter({ hasText: name }).waitFor())
     // The profile can carry the name already, from a read before this save: Save goes when the save is confirmed.
     await expect.poll(() => save.count()).toBe(0)
     await frames()

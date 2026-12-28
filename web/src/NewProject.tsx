@@ -9,6 +9,11 @@ import { api, ApiError, type MachineProjects, type ProjectFolder, type ProjectMa
 import { PageWaits } from './LoadingRows.tsx'
 import { Dialog } from './Dialog.tsx'
 import { goTo } from './layers.ts'
+import { MachineFace } from './MachineFace.tsx'
+import { MeasureBar } from './Measure.tsx'
+import { PressButton } from './PressButton.tsx'
+import { Act, Behind, Group, Item, Thing, ThingSign } from './SettingsKit.tsx'
+import { fromHome } from './text.ts'
 import { CreateChannelDialog } from './CreateChannel.tsx'
 import { plansAgents } from './home-machine.ts'
 import { failureText } from './failure.ts'
@@ -274,7 +279,8 @@ function NewProjectDialog({ machine, selection, onClose, onExisting }: ProjectPr
   )
 }
 
-function ExistingFoldersDialog({ machine, selection, onClose }: ProjectProps) {
+/** The folders on a computer that look like projects and are none here yet, and what adds one. */
+function useFolders({ machine, selection }: Pick<ProjectProps, 'machine' | 'selection'>) {
   const { target, current, available, refused } = selection
   const { list, failed, retry } = useProjects(selection, true)
   const [done, setDone] = useState<Record<string, { channel: string; grant: string }>>({})
@@ -288,7 +294,7 @@ function ExistingFoldersDialog({ machine, selection, onClose }: ProjectProps) {
     setBusy(folder.path)
     setMoving(move)
     setError(null)
-    api.connectFolder(target, folder.path, move).then(
+    return api.connectFolder(target, folder.path, move).then(
       ({ channel_id }) => {
         if (current()) setDone(d => ({ ...d, [folder.path]: { channel: channel_id, grant } }))
       },
@@ -308,7 +314,12 @@ function ExistingFoldersDialog({ machine, selection, onClose }: ProjectProps) {
       },
     ).finally(() => setBusy(null))
   }
-  const folders = target && available ? list?.candidates ?? [] : []
+  return { list, failed, retry, folders: target && available ? list?.candidates ?? [] : [], root, done, busy, moving, error, connect }
+}
+
+function ExistingFoldersDialog({ machine, selection, onClose }: ProjectProps) {
+  const { target, current, available } = selection
+  const { list, failed, retry, folders, root, done, busy, moving, error, connect } = useFolders({ machine, selection })
   const connected = ({ channel, grant }: { channel: string; grant: string }) => {
     if (!canOpen(store.data, channel, grant)) return <span>Check the project channels.</span>
     return <button type="button" className="button" onClick={() => {
@@ -352,6 +363,55 @@ function ExistingFoldersDialog({ machine, selection, onClose }: ProjectProps) {
       ))}
       <FormError>{error}</FormError>
     </Dialog>
+  )
+}
+
+/** The page behind a computer's row in Setup and health: where its projects are, and the folders on it that could be ones. `known`: what
+ *  the check said, until the computer itself has. */
+export function ProjectsPage({ machine, known, onFolder, onNew, onBack }: { machine: string; known: { path: string | null; connected: number; more: number }; /** Its projects folder can be changed from here. */ onFolder?: () => void; onNew?: () => void; onBack: () => void }) {
+  const selection = useProjectMachine(machine)
+  const { target, current, available } = selection
+  const { list, failed, retry, folders, root, done, busy, error, connect } = useFolders({ machine, selection })
+  const [picked, setPicked] = useState<ProjectFolder | null>(null)
+  const path = root ?? known.path, on = list?.projects.length ?? known.connected, all = on + (list?.candidates ? folders.length : known.more)
+  const open = ({ channel, grant }: { channel: string; grant: string }) => {
+    if (!current() || !canOpen(store.data, channel, grant)) return
+    onBack()
+    goTo(`#/c/${channel}`)
+  }
+  return (
+    <Behind title="Projects" onBack={onBack}>
+      <Thing picture={<MachineFace machine={machine} named />} name={machineName(machine)} />
+      <Group>
+        <Item label="Connected" value={<span className="num">{`${on} / ${all}`}</span>} note={<MeasureBar thin of="disk" part={all ? on / all : null} />} />
+        {path && <Item label="Folder" value={fromHome(path)} opens={onFolder} />}
+      </Group>
+      {onNew && <Group><Act icon="plus" onPress={onNew}>New project</Act></Group>}
+      {!target && <p className="settings-note" role="alert">{changedComputer}</p>}
+      {target && failed && <FormError retry={retry}>{failed}</FormError>}
+      <FormError>{error}</FormError>
+      {target && available && !failed && (!list || list.candidates === null) && <PageWaits label={`Looking for folders on ${machineName(machine)}`} />}
+      {folders.length > 0 && (
+        <Group title={`${folders.length} more ${folders.length === 1 ? 'folder' : 'folders'}`}>
+          {folders.map((folder) => {
+            const its = done[folder.path]
+            // Outside that folder there are two ways, so they stand behind it.
+            return folder.under_root || !root || its
+              ? <Item key={folder.path} label={folder.name}><PressButton className="button" busy={busy !== null} onPress={() => (its ? open(its) : connect(folder, false))}>{its ? 'Open' : 'Add'}</PressButton></Item>
+              : <Item key={folder.path} label={folder.name} note={fromHome(folder.path)} opens={() => setPicked(folder)} />
+          })}
+        </Group>
+      )}
+      {picked && root && (
+        <Behind title="Folder" onBack={() => setPicked(null)}>
+          <Thing picture={<ThingSign name="folder" />} name={picked.name}>{fromHome(picked.path)}</Thing>
+          <Group>
+            <Act icon="plus" onPress={async () => { await connect(picked, false); setPicked(null) }}>Add it where it is</Act>
+            <Act icon="forward" onPress={async () => { await connect(picked, true); setPicked(null) }}>{`Move it into ${fromHome(root)}`}</Act>
+          </Group>
+        </Behind>
+      )}
+    </Behind>
   )
 }
 

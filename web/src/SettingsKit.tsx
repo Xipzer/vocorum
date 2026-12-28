@@ -1,7 +1,8 @@
 // Building blocks for the settings layers: pages, groups, rows, fields, switches,
 // radios and confirms, in one look.
 
-import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type Ref } from 'react'
+import { createPortal } from 'react-dom'
 import { ApiError, type HubState } from './api.ts'
 import { FormError } from './ErrorNote.tsx'
 import { Icon, type IconName } from './icons.tsx'
@@ -10,14 +11,18 @@ import { cardGrows } from './card-grows.ts'
 import { useRowsGlide } from './rows-glide.ts'
 import { scrollerOf } from './scroller.ts'
 import { focusNow, openerNow, useBackEntry } from './layers.ts'
+import { away } from './gesture.ts'
+import { motionAt } from './motion.ts'
 import { ItemNote, useItemNote } from './item-note.ts'
 import { forever } from './notify.ts'
 import { store } from './store.ts'
-import { weekdayTime } from './text.ts'
+import { leave, weekdayTime } from './text.ts'
 import { haptic } from './haptics.ts'
 import { useWish } from './wish.ts'
 import { PressButton, usePressed } from './PressButton.tsx'
+import { SheetDismiss } from './SheetDismiss.tsx'
 import { StateSign, type Standing } from './state-sign.tsx'
+import { StopButton } from './StopButton.tsx'
 import { Waits } from './WaitRing.tsx'
 export { Switch } from './Switch.tsx'
 
@@ -219,18 +224,111 @@ export function ColourChoice({ target, label, value: saved, onSave, disabled, gr
   )
 }
 
-export function Item({ label, note, children, stack, foot, state, edge }: { label: ReactNode; note?: ReactNode; children?: ReactNode; stack?: boolean; /** A bar for what is under way in it (Fold), along its foot. */ foot?: ReactNode; /** How it stands: its sign, before the words. */ state?: Standing; /** A catch he has to know before he goes on, at most one a page: the card's edge (card-edges.css). */ edge?: 'info' | 'warn' }) {
+/** Whether what a row can do fits beside its words: by the width of the page it stands on, whatever the device. Where it does not, a row
+ *  has one thing at its right, and what more there is to do stands on the page behind it (Behind). */
+export const PageRoom = createContext(true)
+export const useRoomy = () => useContext(PageRoom)
+
+type ItemProps = { label: ReactNode; note?: ReactNode; children?: ReactNode; stack?: boolean; /** A bar for what is under way in it (Fold), along its foot. */ foot?: ReactNode; /** How it stands: its sign, before the words. */ state?: Standing; /** A catch he has to know before he goes on, at most one a page: the card's edge (card-edges.css). */ edge?: 'info' | 'warn'
+  /** Its picture or sign, before the words. */ lead?: ReactNode; /** Its time, after the name. */ when?: ReactNode; /** What it is set to, or how much of it there is, at its right. */ value?: ReactNode; /** Said of it to who hears the page, where pictures or a bar say it. */ says?: string
+  /** Its own page opens at a press anywhere on it: it ends with the arrow, and its words stay on one line. */ opens?: () => void; /** Its words stay on one line each, though it opens nothing. */ line?: boolean; /** Which one it is, for what looks for it. */ check?: string; own?: Ref<HTMLElement> }
+export function Item({ label, note, children, stack, foot, state, edge, lead, when, value, says, opens, line, check, own }: ItemProps) {
   const id = useId()
-  return (
-    <div className={`settings-item${stack ? ' stack' : ''}`} data-edge={edge}>
+  const inner = (
+    <>
       {state && <StateSign state={state} />}
+      {lead}
       <div className="settings-item-text">
-        <div className="settings-label" dir="auto">{label}</div>
+        <div className="settings-label" dir="auto">{opens || line || when ? <><span className="settings-name">{label}</span>{when && <span className="settings-when num">{when}</span>}</> : label}</div>
         {note && <div className="settings-item-note" id={id}>{note}</div>}
       </div>
+      {value != null && <span className="settings-value" dir="auto">{value}</span>}
       {children && <div className="settings-item-control"><ItemNote value={note ? id : undefined}>{children}</ItemNote></div>}
+      {opens && <Icon name="chevron" size={18} />}
       {foot && <div className="settings-item-foot">{foot}</div>}
-    </div>
+    </>
+  )
+  const of = `settings-item${stack ? ' stack' : ''}${lead ? ' with-lead' : ''}${line || opens ? ' line' : ''}`
+  return opens
+    ? <button ref={own as Ref<HTMLButtonElement>} type="button" className={`${of} opens`} data-edge={edge} data-check={check} aria-description={says} onClick={opens}>{inner}</button>
+    : <div ref={own as Ref<HTMLDivElement>} className={of} data-edge={edge} data-check={check}>{inner}</div>
+}
+
+/** Something he can do about a row: a button in it, or a row on the page behind it where there is no room for all. */
+export type Does = { label: string; icon: IconName; press: () => unknown; /** Under way already. */ busy?: boolean; /** The one that is meant to be pressed. */ main?: boolean; /** It ends it. */ last?: boolean }
+export const DoesButtons = ({ of }: { of: Does[] }) => of.map((one) => one.icon === 'stop' ? <StopButton key={one.label} onClick={() => void one.press()} /> : <PressButton key={one.label} className={`button${one.main ? ' success' : ''}`} busy={one.busy} onPress={one.press}>{one.label}</PressButton>)
+/** On its page: what ends it stands on its own, last. */
+export const DoesActs = ({ of }: { of: Does[] }) => {
+  const act = (one: Does) => <Act key={one.label} icon={one.icon} last={one.last} disabled={one.busy} onPress={one.press}>{one.label}</Act>
+  const most = of.filter((one) => !one.last), ends = of.filter((one) => one.last)
+  return <>{most.length > 0 && <Group>{most.map(act)}</Group>}{ends.length > 0 && <Group>{ends.map(act)}</Group>}</>
+}
+
+/** What the page behind a row is about: its picture, its name, and at most one short line. */
+export function Thing({ picture, name, children }: { picture: ReactNode; name: ReactNode; children?: ReactNode }) {
+  return <header className="settings-thing">{picture}<h3 dir="auto">{name}</h3>{children && <p>{children}</p>}</header>
+}
+
+/** A sign as large as a picture, on a round ground, for what has none of its own. */
+export const ThingSign = ({ name }: { name: IconName }) => <span className="settings-thing-sign"><Icon name={name} size={34} /></span>
+
+/** What can be done with it, a row: a white sign and its word. `last`: it ends or removes it, so it stands on its own, in red. */
+export function Act({ icon, children, onPress, last, opens, disabled }: { icon: IconName; children: ReactNode; onPress: () => unknown; last?: boolean; /** To a page of its own. */ opens?: boolean; disabled?: boolean }) {
+  const { on, failed, press } = usePressed()
+  return (
+    <button type="button" className={`settings-item with-lead line opens act${last ? ' red' : ''}`} disabled={!on && disabled} aria-disabled={on || undefined} onClick={() => void press(onPress)}>
+      <Icon name={icon} size={26} />
+      <span className="settings-item-text"><span className="settings-label"><Waits on={on} failed={failed}>{children}</Waits></span></span>
+      {opens && <Icon name="chevron" size={18} />}
+    </button>
+  )
+}
+
+/** Where the pages behind rows are pushed in: over their section, as the section is over the list (Settings.tsx). */
+export const BehindAt = createContext<HTMLElement | null>(null)
+/** How each is taken off by a finger, which has already moved it to where Back would leave it. */
+const taken = new WeakMap<Element, () => void>()
+export const takeBehind = (page: Element) => taken.get(page)?.()
+/** The page behind a row. What it lies over keeps its place, and gives way beneath it; Back takes it off again. */
+export function Behind({ title, root, onBack, children }: { title: string; /** Settings opened on it: it comes with the page it lies over, not after it. */ root?: boolean; onBack: () => void; children: ReactNode }) {
+  const at = useContext(BehindAt), [came] = useState(root)
+  const page = useRef<HTMLDivElement>(null)
+  const uncover = useRef((_still: boolean) => {})
+  const swiped = useRef(false)
+  const entry = useBackEntry(at !== null, () => {
+    uncover.current(swiped.current)
+    if (swiped.current) return onBack()
+    leave(page.current, onBack, motionAt(page.current!, '--page', '--page-ease').ms, true)
+  })
+  useLayoutEffect(() => {
+    const own = page.current
+    const beneath = own && (own.previousElementSibling ?? at!.parentElement!.querySelector(':scope > .settings-push.page')) as HTMLElement | null
+    if (!beneath) return
+    const opener = focusNow()
+    const release = away(beneath)
+    let over = false
+    uncover.current = (still) => {
+      if (over) return
+      over = true
+      beneath.dataset['uncovered'] = still ? 'still' : ''
+      release()
+      if (opener?.isConnected) opener.focus({ preventScroll: true })
+    }
+    own.querySelector('button')?.focus({ preventScroll: true })
+    taken.set(own, () => { swiped.current = true; entry.back() })
+    return () => uncover.current(false)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [at])
+  return at && createPortal(
+    <div ref={page} className={`settings-push page behind${came ? ' root' : ''}`}>
+      <header className="settings-phone-head">
+        <SheetDismiss mode="pushed" onClick={entry.back} label="Back" />
+        <h1 dir="auto">{title}</h1>
+        <span />
+      </header>
+      <div className="settings-content">{children}</div>
+    </div>,
+    at,
   )
 }
 
@@ -386,7 +484,7 @@ export function Slider({ label, value, stops, unit = 'px', onChange }: { label: 
 // confirmed. Keep the draft's identity across remounts, even for equal text.
 type TextDraft = { value: string }
 const interruptedFields = new Map<string, TextDraft>()
-type TextProps = { label: string; note?: ReactNode; value: string; max: number; placeholder?: string; allowEmpty?: boolean; multiline?: boolean; /** Several lines, with what is left of `max` in the corner, as Discord's Bio. */ counted?: boolean; disabled?: boolean; onSave: (value: string) => Promise<unknown>; onSaved?: () => void; target?: string; grantGuild?: string; saveMode?: 'recover' | 'explicit'; latestOnly?: boolean }
+type TextProps = { label: string; note?: ReactNode; value: string; max: number; placeholder?: string; allowEmpty?: boolean; multiline?: boolean; /** Several lines, with what is left of `max` in the corner, as Discord's Bio. */ counted?: boolean; disabled?: boolean; onSave: (value: string) => Promise<unknown>; onSaved?: () => void; target?: string; grantGuild?: string; saveMode?: 'recover' | 'explicit'; latestOnly?: boolean; /** Settings was opened to write in it: it has the cursor, one time. */ first?: { current: boolean } }
 type TextWrites = {
   pending: string | null
   queued: { value: string; save: TextProps['onSave']; grantGuild?: string; replaces?: TextDraft } | null
@@ -431,7 +529,7 @@ export function TextSetting(props: TextProps) {
   return <TextEditor key={field} {...props} viewer={viewer} field={field} />
 }
 
-function TextEditor({ label, note, value, max, placeholder, allowEmpty, multiline, counted, disabled, onSave, onSaved, saveMode, latestOnly, grantGuild, viewer, field }: TextProps & { viewer: string; field: string }) {
+function TextEditor({ label, note, value, max, placeholder, allowEmpty, multiline, counted, disabled, onSave, onSaved, saveMode, latestOnly, first, grantGuild, viewer, field }: TextProps & { viewer: string; field: string }) {
   const recover = saveMode === 'recover'
   const explicit = saveMode === 'explicit'
   const current = store.viewerGuard()
@@ -477,6 +575,11 @@ function TextEditor({ label, note, value, max, placeholder, allowEmpty, multilin
     return () => { writes.listeners.delete(update) }
   }, [writes, recover, explicit, onSaved])
   const id = useRef(`settings-${Math.random().toString(36).slice(2)}`).current
+  useLayoutEffect(() => {
+    if (!first?.current) return
+    first.current = false
+    document.getElementById(id)?.focus({ preventScroll: true })
+  }, [])
   // An event with the same name cannot substitute for a rejected receipt.
   const unconfirmed = latestOnly && retry.current && pending === null
   const changed = edit !== null && (unconfirmed || draft.trim() !== (pending ?? value.trim()))
@@ -607,13 +710,18 @@ export function Confirm({ text, children, action, harmless, onConfirm, onCancel 
 export const IMAGE_LIMIT = 4 * 1024 * 1024
 export const IMAGE_TYPES = 'image/png,image/jpeg,image/gif,image/webp'
 export function ImagePicker({ label, onPick, disabled }: { label: string; onPick: (file: File) => unknown; disabled?: boolean }) {
+  return <PicksImage onPick={onPick}>{(pick, on, failed) => <button className="button" disabled={disabled} aria-disabled={on || undefined} onClick={pick}><Waits on={on} failed={failed}>{label}</Waits></button>}</PicksImage>
+}
+/** The same as a row of what can be done with a thing. */
+export function PictureAct({ onPick }: { onPick: (file: File) => unknown }) {
+  return <PicksImage onPick={onPick}>{(pick) => <Act icon="image" onPress={pick}>Choose a picture</Act>}</PicksImage>
+}
+function PicksImage({ onPick, children }: { onPick: (file: File) => unknown; children: (pick: () => void, on: boolean, failed: boolean | null) => ReactNode }) {
   const input = useRef<HTMLInputElement>(null)
   const { on, failed, press } = usePressed()
   return (
     <>
-      <button className="button" disabled={disabled} aria-disabled={on || undefined} onClick={() => !on && input.current?.click()}>
-        <Waits on={on} failed={failed}>{label}</Waits>
-      </button>
+      {children(() => { if (!on) input.current?.click() }, on, failed)}
       <input
         ref={input}
         type="file"

@@ -112,20 +112,23 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!ready)(`one press
 }, 90_000)
 
 for (const size of ['desktop', 'phone'] as const) test.skipIf(!ready)(`Setup and health lists what is not on, and nothing twice: ${size}`, async () => {
-  const { p, given, row } = await page(size, NEW, true)
+  const { p, given } = await page(size, NEW, true)
   await health(p, size)
-  const group = p.locator('.settings-group', { has: p.getByRole('heading', { name: 'Not on yet' }) })
+  // A phone has them behind one row.
+  const over = p.locator('.settings-behind > .behind'), group = size === 'phone' ? over : p.locator('.settings-group', { has: p.getByRole('heading', { name: 'Not on yet' }) })
+  if (size === 'phone') await p.getByRole('button', { name: 'Not on yet' }).tap()
   await group.waitFor()
-  await p.locator('.settings-health-row').last().waitFor()
-  expect(await group.locator('.extra-row b').allInnerTexts()).toEqual(['Talk', 'Voice notes', 'Updates'])
+  if (size === 'desktop') await p.locator('.settings-health-row').last().waitFor()
+  const turnOn = (name: string) => group.getByRole('button', { name: `${name}: Turn on`, exact: true })
+  expect(await group.locator('.settings-item, .extra-row').getByRole('button').evaluateAll((all) => all.map((b) => b.getAttribute('aria-label')))).toEqual(['Talk', 'Voice notes', 'Updates'].map((name) => `${name}: Turn on`))
   expect(await p.getByRole('radiogroup', { name: 'Talk', exact: true }).count()).toBe(0)
   await still(p, `extras-health-${size}`)
   // One alone: no question where nothing is downloaded, and it keeps its place.
-  await row('updates').getByRole('button').click()
+  await turnOn('Updates').click()
   await expect.poll(() => given.pressed).toEqual([['updates']])
-  await row('updates').getByText('On', { exact: true }).waitFor({ state: 'attached' })
+  await group.getByText('On', { exact: true }).waitFor({ state: 'attached' })
   // Talk has two strengths to choose from.
-  await row('talk').getByRole('button').click()
+  await turnOn('Talk').click()
   const choice = p.getByRole('dialog', { name: 'Talk' })
   await choice.getByText('Best (recommended)').waitFor()
   // The window lies over its row, on a phone over all of it: it says itself how it stands.

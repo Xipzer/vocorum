@@ -256,6 +256,8 @@ for (const phone of [true, false]) for (const theme of ['vocorum', 'dark']) {
       let attempts = 0
       await p.route('**/client/me/avatar', r => r.fulfill(++attempts === 1 ? { status: 503, json: { error: 'Retry picture' } } : { json: { user: { id: f.owner, global_name: name, avatar: 'updated' } } }))
       const file = { name: 'sample.png', mimeType: 'image/png', buffer: await account.screenshot() }
+      // On a phone it is chosen on the page behind his picture.
+      if (phone) await account.getByRole('button').tap()
       const picker = p.locator('.settings-layer input[type=file]').first()
       await picker.setInputFiles(file)
       await p.getByText('Retry picture').waitFor()

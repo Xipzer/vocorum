@@ -44,8 +44,10 @@ async function page(size: 'desktop' | 'phone', first: object, before: (p: Page) 
   })
   await f.go(p, `#/c/${f.demo.kimaki.id}`)
   await health(p, size)
+  // A phone has the choices on the page behind its row.
+  if (size === 'phone') await p.locator('.settings-item.opens', { hasText: /^Talk/ }).tap()
+  else await p.locator('.settings-health-row').last().waitFor()
   const group = 'by_hand' in first ? p.locator('.settings-group', { has: p.getByRole('heading', { name: 'Talk', exact: true }) }) : p.getByRole('radiogroup', { name: 'Talk', exact: true })
-  await p.locator('.settings-health-row').last().waitFor()
   await p.waitForTimeout(700)
   await group.evaluate((el) => el.scrollIntoView({ block: 'center' }))
   return { p, group, chosen, pick: (name: string) => group.getByText(name).click(), layer: p.locator('.settings-layer') }
@@ -114,7 +116,7 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!ready)(`the voice
     await group.getByRole('button', { name: 'Hear Wendy' }).click()
     await expect.poll(async () => (await playing()).length).toBe(1)
     const sound = await p.locator('audio').elementHandle()
-    if (size === 'phone') await p.getByRole('button', { name: 'Back', exact: true }).first().click()
+    if (size === 'phone') await p.getByRole('button', { name: 'Back', exact: true }).last().click()
     else await p.locator('.settings-nav-item', { hasText: /^My Account$|^Profiles?$|^Appearance$/ }).first().click()
     await group.waitFor({ state: 'detached' })
     expect(await sound!.evaluate((el) => (el as HTMLAudioElement).paused)).toBe(true)
@@ -213,6 +215,7 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!ready)(`what he h
   const waits = await page(size, { state: 'failed', strength: 'light', waits: 'net', percent: 40, why: 'Waits for the internet, then goes on.', options: [best, light] })
   await waits.layer.getByText('Waits for the internet, then goes on.').waitFor()
   expect([await waits.layer.getByText(/not working/i).count(), await waits.layer.getByRole('button', { name: 'Download' }).count()]).toEqual([0, 0])
+  if (size === 'phone') expect(await waits.p.locator('.settings-item.opens', { hasText: /^Talk/ }).textContent()).toBe('TalkWaiting')
   await waits.p.context().close()
 }, 60_000)
 

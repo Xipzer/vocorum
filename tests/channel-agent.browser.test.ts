@@ -334,7 +334,7 @@ test.skipIf(!behaviour)('the projects folder of a computer is changed in Setup a
     await d.getByLabel('New projects go in').fill('/srv/Code')
     await d.getByRole('button', { name: 'Save' }).click()
     await expect.poll(() => d.count()).toBe(0)
-    await expect.poll(() => shownText(row)).toContain('New projects go in /srv/Code.')
+    await expect.poll(() => shownText(row)).toContain('/srv/Code')
     expect(maple.root).toBe('/srv/Code')
   } finally {
     maple.root = '/srv/Projects'

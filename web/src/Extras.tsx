@@ -14,7 +14,8 @@ import { lastRead } from './last-read.ts'
 import { useSignInAt } from './login.tsx'
 import { alertsUnwanted, enablePush, pushSupported } from './notify.ts'
 import { PressButton } from './PressButton.tsx'
-import { Feedback, Group, useFeedback } from './SettingsKit.tsx'
+import { MeasureBar } from './Measure.tsx'
+import { Behind, Feedback, Group, Item, useFeedback } from './SettingsKit.tsx'
 import { store, useStore } from './store.ts'
 import { TalkChoice, TalkTerms, useTalkSetup } from './TalkSetup.tsx'
 
@@ -161,5 +162,39 @@ export function ExtrasGroup({ shown }: { shown: boolean }) {
       </div>
       {extras.under}
     </Group>)}</Fold>
+  )
+}
+
+/** The same on a page with no room for it: one quiet row, and all of it on the page behind. */
+export function ExtrasRow() {
+  const extras = useExtras()
+  const [open, setOpen] = useState(false)
+  const kept = useRef(new Set<string>()).current
+  for (const r of extras?.all ?? []) if (r.state !== 'on') kept.add(r.id)
+  const rows = extras?.all.filter((r) => kept.has(r.id)) ?? []
+  if (!extras || !rows.length) return null
+  const going = rows.find((r) => r.percent !== undefined)
+  return (
+    <>
+      <Item lead={<Icon name="apps" size={26} />} label="Not on yet" value={going ? `${going.percent ?? 0}%` : extras.missing.length || 'All on'} opens={() => setOpen(true)} />
+      {open && (
+        <Behind title="Not on yet" onBack={() => setOpen(false)}>
+          <Group>
+            {rows.map((row) => {
+              const { icon, title, press = 'Turn on' } = LOOKS[row.id]
+              return (
+                <Item key={row.id} lead={<Icon name={icon} size={26} />} label={title} when={row.gb && row.state !== 'on' ? size(row.gb) : undefined} note={row.percent === undefined ? row.line : <MeasureBar thin of="disk" part={row.percent / 100} />}>
+                  {row.state === 'on' ? <span className="extra-on"><Icon name="tick" size={20} /><span className="visually-hidden">On</span></span>
+                    : row.percent !== undefined ? <PressButton className="button" aria-label={`${title}: Cancel`} onPress={async () => { await extras.cancel(row) }}>Cancel</PressButton>
+                    : row.state !== 'loading' && row.state !== 'waiting' && <PressButton className="button" aria-label={`${title}: ${press}`} onPress={async () => { await extras.press(row) }}>{row.state === 'failed' ? 'Try again' : press}</PressButton>}
+                </Item>
+              )
+            })}
+          </Group>
+          {extras.under}
+          {extras.pressAll && <div className="settings-actions end"><PressButton className="button success" onPress={async () => { await extras.pressAll?.() }}>Turn on all{extras.gb ? `, ${size(extras.gb)}` : ''}</PressButton></div>}
+        </Behind>
+      )}
+    </>
   )
 }

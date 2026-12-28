@@ -127,13 +127,15 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!behaviour)(`${siz
     await expect.poll(() => ends(updates)).toEqual({ drawn: '"Ready"', says: 'Ready', tone: 'ok' })
     expect(asked).toBe(0)
 
-    const rest = s.page.locator('.settings-health-rest'), note = s.page.locator('.settings-note').first()
+    // A phone has each in a row.
+    const phone = size === 'phone', rest = phone ? s.page.getByRole('button', { name: / fine$/ }) : s.page.locator('.settings-health-rest'), note = s.page.locator(phone ? '.settings-item' : '.settings-note').first()
+    const said = async () => (await note.innerText()).replace(phone ? '\n' : /$/, phone ? '. ' : '')
     await s.to('Setup and health')
     await rest.waitFor()
     expect(await rest.locator('.state-sign.ok').count()).toBe(1)
     expect(await note.locator('.state-sign').count()).toBe(0)
     await s.back()
-    const three = { drawn: size === 'phone' ? '"3 need you"' : '"3"', says: '3 need you', tone: 'warn' }
+    const three = { drawn: phone ? '"3 need you"' : '"3"', says: '3 need you', tone: 'warn' }
     await expect.poll(() => ends(health)).toEqual(three)
     // The page's name keeps its whole room.
     expect(await health.locator('span').evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0)
@@ -152,7 +154,7 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!behaviour)(`${siz
 
     rows = FINE
     await s.to('Setup and health')
-    await expect.poll(() => note.innerText()).toMatch(/^All set\. Checked /)
+    await expect.poll(said).toMatch(/^All set\. Checked /)
     expect(await note.locator('.state-sign.ok').count()).toBe(1)
     await s.back()
     expect(await ends(health)).toEqual(NOTHING)
@@ -161,7 +163,7 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!behaviour)(`${siz
     rows = OPEN; checked = Date.now() - DAY - HOUR
     await s.to('Setup and health')
     if (size === 'desktop') { await s.to('My Account'); await s.to('Setup and health') }
-    await expect.poll(() => note.innerText()).toMatch(/^3 things need you\. /)
+    await expect.poll(said).toMatch(/^3 things need you\. /)
     await s.back()
     expect(await ends(health)).toEqual(NOTHING)
   } finally { await p.context().close() }
@@ -263,12 +265,22 @@ test.skipIf(!behaviour)('phone: a line stands under the bar of every page, and t
       await read('the list', list)
       // The list itself has none.
       expect((await bar(list))[1]).toBe(0)
-      for (const name of await list.locator('.settings-phone-row:not(.red) > span').allInnerTexts()) {
+      // Help leads out of Settings.
+      for (const name of (await list.locator('.settings-phone-row:not(.red) > span').allInnerTexts()).filter((name) => name !== 'Help')) {
         await s.to(name)
         await s.page.waitFor()
         await read(name, s.page)
         expect(await bar(p.locator('.settings-push.page')), name).toEqual([74, 1])
-        if (name === 'Setup and health') { await s.page.locator('.settings-health-rest').tap(); await read('the checks that are fine', s.page) }
+        const behind = async (row: Locator, what: string) => {
+          const over = p.locator('.settings-behind > .behind')
+          await row.tap()
+          await read(what, over.locator('.settings-content'))
+          expect(await bar(over), what).toEqual([74, 1])
+          await over.getByRole('button', { name: 'Back' }).tap()
+          await over.waitFor({ state: 'detached' })
+        }
+        if (name === 'Setup and health') { await behind(s.page.getByRole('button', { name: / fine$/ }), 'the checks that are fine'); await behind(s.page.getByRole('button', { name: /^Not on yet/ }), 'what is not on yet') }
+        if (name === 'Devices') await behind(s.page.locator('.settings-item.opens:has(.settings-device)').first(), 'a device')
         if (name === 'Roles') { await s.page.getByRole('button', { name: 'Edit Keepers' }).tap(); await s.page.getByText(/^Members · \d/).waitFor(); await read('a role', s.page); await p.locator('.settings-push.page .settings-phone-head button').first().tap(); await s.page.getByRole('button', { name: 'Edit Keepers' }).waitFor() }
         await s.back()
       }
@@ -279,8 +291,8 @@ test.skipIf(!behaviour)('phone: a line stands under the bar of every page, and t
     await p.locator('.sheet-item', { hasText: 'Server Settings' }).tap()
     await p.locator('.settings-phone-row').first().waitFor()
     await every()
-    expect([...seen].sort()).toEqual(['extra-row: svg', 'settings-channel: settings-role-dot', 'settings-channel: svg', 'settings-item: state-sign', 'settings-item: words', 'settings-list-row: avatar', 'settings-list-row: settings-device',
-      'settings-list-row: settings-role-dot', 'settings-list-row: state-sign', 'settings-member: member-avatar', 'settings-phone-row: svg', 'settings-radio: words', 'summary: device-sign'])
+    expect([...seen].sort()).toEqual(['settings-channel: settings-role-dot', 'settings-channel: svg', 'settings-item: settings-device', 'settings-item: state-sign', 'settings-item: svg', 'settings-item: words', 'settings-list-row: avatar',
+      'settings-list-row: settings-role-dot', 'settings-member: member-avatar', 'settings-phone-row: svg', 'settings-radio: words', 'summary: device-sign'])
   } finally { await p.context().close() }
 }, 150_000)
 

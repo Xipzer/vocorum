@@ -66,14 +66,14 @@ export function useBring(task?: string) {
     needs: begun.filter((g) => g.state === 'stopped').length,
     servers: begun.map((g) => g.id),
     // Skipped tips do not take it away.
-    rows: !begun.length ? [{ id: 'discord-bring', title: 'Move from Discord', quiet: true, icon: 'download', state: 'done', line: 'Channels, messages and people come here', actions: <button className="button" onClick={press}>Bring your server over</button> } satisfies HealthRow] : begun.map((g): HealthRow => ({
+    rows: !begun.length ? [{ id: 'discord-bring', title: 'Move from Discord', quiet: true, icon: 'download', state: 'done', line: 'Channels, messages and people come here', does: [{ label: 'Bring over', icon: 'download', press }] } satisfies HealthRow] : begun.map((g): HealthRow => ({
       id: `discord-server ${g.id}`, title: g.name, quiet: g.state === 'here' && !short(g),
       icon: short(g) ? 'warn' : g.state === 'here' ? 'tick' : g.state === 'reading' ? 'download' : 'warn', state: g.state === 'stopped' ? 'todo' : 'done',
       line: g.state === 'here' && !short(g) ? 'Came over from Discord' : said(g).replace(/^./, (c) => c.toUpperCase()),
-      actions: g.state === 'reading' || (g.state === 'here' && reading) ? null : <>
-        {!reading && <button className="button" onClick={() => setEnding(true)}>Done with Discord</button>}
-        <PressButton className="button" onPress={() => tell(() => api.bringServer(g.id)).catch((e) => { store.fail(failureText(e)); return false })}>{short(g) ? 'Try again' : g.state === 'here' ? 'Bring what is new' : 'Go on'}</PressButton>
-      </>,
+      does: g.state === 'reading' || (g.state === 'here' && reading) ? [] : [
+        ...(!reading ? [{ label: 'Done with Discord', icon: 'check' as const, press: () => setEnding(true) }] : []),
+        { label: short(g) ? 'Try again' : g.state === 'here' ? 'Bring what is new' : 'Go on', icon: 'download', press: () => tell(() => api.bringServer(g.id)).catch((e) => { store.fail(failureText(e)); return false }) },
+      ],
     })),
     sheet: open ? now && <BringSheet now={now} tell={tell} task={task} onClose={() => setOpen(false)} />
       : ending && <Confirm title="Done with Discord?" action="Done" onCancel={() => setEnding(false)} onConfirm={() => tell(api.bringDone).then(() => setEnding(false))}>

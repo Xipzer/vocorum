@@ -149,7 +149,8 @@
   flex: none;
   white-space: nowrap;
 }
-.extra-row > .extra-on {
+.extra-row > .extra-on,
+.settings-item-control > .extra-on {
   color: var(--ok-text);
 }
 .extras-head > .button,

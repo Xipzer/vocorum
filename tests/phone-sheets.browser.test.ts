@@ -544,8 +544,9 @@ test.skipIf(!ready)('a phone: the channel list in settings has 44pt up, down and
   await page.context().close()
 }, 60_000)
 
-test.skipIf(!ready)('a phone: the name colour swatch takes a finger\'s 44pt and looks the same', async () => {
-  const { page } = await phone({ width: 390, height: 844 })
+// Upright it is a row, with the colours on the page behind it (settings-behind.browser.test.ts).
+test.skipIf(!ready)('a phone on its side: the name colour swatch takes a finger\'s 44pt and looks the same', async () => {
+  const { page } = await phone({ width: 844, height: 390 })
   await page.getByRole('button', { name: 'Channels' }).first().tap()
   await page.locator('.user-panel-me').tap()
   await page.locator('.profile-dock button').tap()

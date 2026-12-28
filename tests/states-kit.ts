@@ -360,6 +360,12 @@ export const STATES: Surface[] = [
     await settings(at)
     await press(p.locator(screen === 'phone' ? '.settings-phone-row' : '.settings-nav-item').filter({ hasText: /^Devices/ }).first())
     const body = p.locator(screen === 'phone' ? '.settings-push.page .settings-content' : '.settings-content').last(), button = (name: string | RegExp) => body.getByRole('button', { name }).first()
+    if (screen === 'phone') {
+      const over = p.locator('.settings-behind > .behind')
+      await press(button('desktop')); await press(over.getByRole('button', { name: 'Rename' })); await over.getByRole('textbox', { name: 'Device name' }).fill('Desk upstairs'); await p.waitForTimeout(300); await look('Settings, Devices, another name')
+      await press(over.getByRole('button', { name: 'Log Out' })); await p.waitForTimeout(300); await look('Settings, Devices, one to be signed out')
+      return
+    }
     await button('Rename').waitFor(); await button(/change colour$/).click(); await p.waitForTimeout(300); await look('Settings, Devices, a colour of a machine')
     await button('Rename').click(); await body.getByRole('textbox', { name: 'Device name' }).first().fill('Desk upstairs'); await p.waitForTimeout(300); await look('Settings, Devices, another name'); await body.getByRole('button', { name: 'Cancel' }).first().click()
     await button('Log Out').click(); await p.waitForTimeout(300); await look('Settings, Devices, one to be signed out')

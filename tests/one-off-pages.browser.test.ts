@@ -48,6 +48,7 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!ready)(`a code fo
     // As a new start: Settings is closed.
     const again = async () => { await p.goto('about:blank'); await f.go(p, `#/c/${f.demo.kimaki.id}`) }
     await open('Devices')
+    if (phone) await page.getByRole('button', { name: 'Add a device' }).tap()
     await page.getByRole('button', { name: 'Make a code' }).waitFor()
     for (let n = 0; n < 2; n++) await page.getByRole('button', { name: 'One more' }).click()
     await page.getByRole('button', { name: 'Make a code' }).click()

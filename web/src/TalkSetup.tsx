@@ -8,7 +8,7 @@ import { api, type TalkSetup as Setup, type TalkStrength } from './api.ts'
 import { refused, useWhenBack } from './known.ts'
 import { navigationViewer } from './navigation-viewer.ts'
 import { Icon } from './icons.tsx'
-import { Confirm, Feedback, Group, Item, Radios, useFeedback } from './SettingsKit.tsx'
+import { Behind, Confirm, Feedback, Group, Item, Radios, useFeedback } from './SettingsKit.tsx'
 import { SendMark } from './SendMark.tsx'
 import { useSoundWaits } from './sound-waits.ts'
 import { store, useStore } from './store.ts'
@@ -70,6 +70,21 @@ export function TalkSetup() {
     <>
       <Group title="Talk" note={never ?? setup.line}>{!setup.now.by_hand && !never && <TalkChoice setup={setup} />}</Group>
       {setup.now.voice && <Group title="Talk voice"><VoiceChoice now={setup.now.voice} choose={setup.chooseVoice} /></Group>}
+    </>
+  )
+}
+
+/** The same on a page with no room for it: one quiet row, and the choices on the page behind. */
+export function TalkRow() {
+  const setup = useTalkSetup()
+  const [open, setOpen] = useState(false)
+  const listed = useStore((d) => d.state?.features?.includes('extras') === true)
+  if (!setup || (listed && offered(setup.now))) return null
+  const { state, strength } = setup.now
+  return (
+    <>
+      <Item lead={<Icon name="headphones" size={26} />} label="Talk" value={setup.percent !== null ? `${setup.percent}%` : state === 'failed' ? (setup.now.waits ? 'Waiting' : 'Not working') : strength ? NAME[strength] : 'Off'} opens={() => setOpen(true)} />
+      {open && <Behind title="Talk" onBack={() => setOpen(false)}><TalkSetup /></Behind>}
     </>
   )
 }

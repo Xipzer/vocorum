@@ -1400,12 +1400,94 @@ select.settings-input {
 /* --words: where a row's words start, behind the sign, the dot or the face it begins with. */
 .settings-layer.phone {
   & .settings-phone-row[data-icon] { --words: 56px; }
-  & :is(.settings-list > :has(> svg:first-child), .settings-group:has(> .settings-item > .state-sign) > .settings-item) { --words: 48px; }
+  & :is(.settings-list > :has(> svg:first-child), .settings-group:has(> .settings-item > .state-sign) > .settings-item:not(.with-lead)) { --words: 48px; }
   & .settings-list-row:has(> .settings-device) { --words: 52px; }
+  & .settings-item.with-lead { --words: 56px; }
   & :is(.settings-member, .settings-list-row:has(> .avatar)) { --words: 60px; }
   & .settings-list-row:has(> .settings-role-dot) { --words: 40px; }
   & .settings-channel { --words: 42px; }
   & .update-devices summary { --words: 40px; }
+}
+/* A page too narrow for two buttons beside the words (PageRoom, SettingsKit.tsx): a row says one thing on one line, its time after the
+   name, at most one short grey line under it, and has one thing at its right. What more there is stands on the page behind it. */
+.settings-item.line, .settings-layer.phone .settings-item.line { flex-wrap: nowrap; }
+.settings-item.line :is(.settings-name, .settings-item-note), .settings-item.line > .settings-value { min-width: 0; overflow: clip visible; text-overflow: ellipsis; white-space: nowrap; }
+.settings-item.opens {
+  width: 100%;
+  text-align: left;
+  & > svg:last-child:not(:first-child) { flex: none; color: var(--text-muted); }
+  & > .settings-value + svg:last-child { margin-left: -9px; }
+  &:active { background: var(--active); }
+}
+.settings-name > code { font: 500 14px/22px var(--mono); }
+.settings-when { flex: none; font: 400 14px/20px var(--font); color: var(--text-muted); }
+.settings-value {
+  flex: 0 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font: 400 14px/20px var(--font);
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+/* What it is set to is cut before what it is called, and a long name before the arrow is pushed off. */
+.settings-item:not(:has(.settings-item-note)) > .settings-item-text:has(+ .settings-value) { flex: 1 1 auto; }
+.settings-item.opens > .settings-value { flex-shrink: 1000; }
+.settings-item.opens > .settings-value:has(*) { flex: none; }
+.settings-item.opens > .settings-value:not(:has(*)) { display: block; }
+.settings-value-colour { width: 24px; height: 24px; border-radius: 50%; }
+/* A bar under the name, and its number at the right, as wide in every row, so that the bars are too. */
+.settings-item-note > .measure-bar { margin: 6px 0 4px; }
+.settings-item.opens:has(.measure-bar) > .settings-value { min-width: 68px; justify-content: flex-end; text-align: right; }
+.settings-item-note > .db-faces { vertical-align: top; }
+/* On a page with room it stands over its number. */
+.settings-value > .measure-bar { width: 96px; }
+.settings-value:has(> .measure-bar) { min-width: 172px; justify-content: space-between; }
+/* Its sign, its picture or its device stands in a column as wide as the signs of the list of Settings, and a sign is white. */
+.settings-item.with-lead {
+  gap: 14px;
+  color: var(--text-strong);
+  & > :first-child { flex: none; }
+  & > .db-face { --face: 26px; }
+  & > .settings-device { margin-inline: 1px; }
+  & > .state-sign { margin-inline: 3px; }
+  &.act.red { color: var(--danger-text); }
+  &.act .settings-label { color: inherit; }
+}
+/* The colours to choose from take the width there is. */
+.behind .settings-group:has(> .colour-choice) { container-type: inline-size; }
+/* The page behind a row begins with what it is about. */
+.settings-thing {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  padding: 0 16px 20px;
+  text-align: center;
+  & > :first-child { margin-bottom: 8px; }
+  & > .db-face { --face: 72px; }
+  & > h3 { margin: 0; font: 600 20px/24px var(--font); color: var(--text-strong); overflow-wrap: anywhere; }
+  & > h3 > code { font: 600 17px/24px var(--mono); }
+  & > p { display: flex; align-items: center; gap: 8px; margin: 0; font: 400 14px/20px var(--font); color: var(--text-muted); text-wrap: balance; }
+  & .presence { position: static; }
+}
+.settings-thing-sign { display: grid; place-items: center; width: 72px; height: 72px; border-radius: 50%; background: var(--group); color: var(--text-strong); }
+.settings-actions.end { justify-content: flex-end; margin-top: 16px; }
+/* His picture is pressed to change it, as the pencil on it shows. */
+.settings-profile-edit { position: relative; flex: none; border-radius: 50%; }
+.settings-profile > .settings-profile-edit > .settings-profile-avatar { box-shadow: 0 0 0 6px var(--bg-3); }
+.settings-profile-pen {
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: linear-gradient(var(--fill-selected) 0 0) var(--bg-3);
+  color: var(--text-strong);
+  box-shadow: 0 0 0 4px var(--bg-3);
 }
 /* A card keeps clear of what is no row: a field, a choice, a line of buttons. */
 .settings-layer.phone :is(.settings-field, .settings-radios, .settings-list, .settings-actions, .settings-feedback, .settings-said:not(:empty), .settings-input, .paste-field) + .settings-item,
@@ -1450,6 +1532,16 @@ select.settings-input {
   visibility: hidden;
   animation: settings-list-under var(--page) var(--page-ease);
 }
+/* The page behind a row is pushed over its section in the same way, and one more over that. */
+.settings-behind { display: contents; }
+.settings-push.behind.root { animation: none; }
+.settings-push.behind[data-leaving] { animation: settings-page-out var(--page) var(--page-ease) forwards; }
+.settings-push.page[data-uncovered] { animation: settings-list-back var(--page) var(--page-ease); }
+.settings-push.page[data-uncovered='still'] { animation: none; }
+.settings-push.page:has(+ .settings-behind > .behind:not([data-leaving])), .settings-push.behind:has(+ .behind:not([data-leaving])) {
+  visibility: hidden;
+  animation: settings-list-under var(--page) var(--page-ease);
+}
 .settings-push:is(.list, .page).still {
   animation: none;
 }
@@ -1485,7 +1577,7 @@ select.settings-input {
 :where([data-motion='reduce']) .settings-push.list,
 :where([data-motion='reduce']) .settings-push.list:is(.under, .back),
 :where([data-motion='reduce']) .settings-push.page,
-:where([data-motion='reduce']) .settings-push.page.off {
+:where([data-motion='reduce']) .settings-push.page:is(.off, .behind, [data-uncovered], :has(+ .settings-behind > .behind)) {
   animation: none;
 }
 .settings-phone-head {
@@ -1666,10 +1758,13 @@ select.settings-input {
 .settings-phone-row:active {
   background: var(--active);
 }
+/* As the phone turns, a page whose rows take another form (PageRoom) is laid out once in the old one: a browser that holds a row in
+   its place then moved the page for good. */
 .settings-layer.phone .settings-content {
   flex: 1;
   max-width: none;
   overflow-y: var(--lane-y);
+  overflow-anchor: none;
   padding: 16px calc(16px - var(--lane)) var(--page-foot) 16px;
 }
 /* The bar ends at its line, and a page begins as far from the title as it would without one. */
@@ -2622,7 +2717,7 @@ select.settings-input {
 .settings-item > .state-sign {
   margin-right: -4px;
 }
-.settings-group:has(> .settings-item > .state-sign) > .settings-item:not(:has(> .state-sign)) > .settings-item-text {
+.settings-group:has(> .settings-item > .state-sign) > .settings-item:not(.with-lead, :has(> .state-sign)) > .settings-item-text {
   margin-left: 32px;
 }
 /* The error style: red tint and border on the thing that failed, its Retry inside. */

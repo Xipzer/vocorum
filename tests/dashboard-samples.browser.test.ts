@@ -181,9 +181,15 @@ for (const loss of ['registration', 'disappearance'] as const) {
       await p.locator('.sidebar.open .user-panel-me').click()
       await p.locator('.profile-dock button').click()
       await p.locator('.settings-phone-row', { hasText: /^Devices$/ }).click()
-      await p.getByRole('button', { name: 'Maple: change colour' }).click()
-      await p.getByRole('button', { name: 'Cedar: change colour' }).click()
-      await picker('Maple').waitFor()
+    }
+    // The colours of each stand on the page behind its row.
+    const over = p.locator('.settings-behind > .behind')
+    const at = async (name: string, look: () => Promise<unknown>) => {
+      await p.locator('.settings-push.page .settings-item.opens', { hasText: name }).click()
+      await picker(name).waitFor()
+      await look()
+      await over.getByRole('button', { name: 'Back' }).click()
+      await over.waitFor({ state: 'detached' })
     }
     try {
       s.fresh.resolve()
@@ -198,11 +204,11 @@ for (const loss of ['registration', 'disappearance'] as const) {
       })
       await p.locator('.chat-header .menu').click()
       await open()
-      for (const name of ['Maple', 'Cedar']) {
+      for (const name of ['Maple', 'Cedar']) await at(name, async () => {
         await picker(name).getByRole('button', { name: '#9b59b6' }).click()
         await picker(name).getByRole('button', { name: '#1abc9c' }).click()
         expect(await picker(name).getByLabel(`${name} colour: hex`).inputValue()).toBe('1abc9c')
-      }
+      })
       await p.locator('body[data-held="2"]').waitFor({ state: 'attached' })
       await p.locator('.settings-push.page .settings-phone-head').getByRole('button', { name: 'Back' }).click()
       await p.locator('.settings-push.page').waitFor({ state: 'detached' })
@@ -226,9 +232,11 @@ for (const loss of ['registration', 'disappearance'] as const) {
       await s.release()
       await expect.poll(() => writes.cedar).toEqual([0x9b59b6, 0x1abc9c])
       await open()
-      await expect.poll(() => picker('Cedar').getByLabel('Cedar colour: hex').inputValue()).toBe('1abc9c')
-      expect(await picker('Maple').getByLabel('Maple colour: hex').inputValue()).toBe('e74c3c')
-      expect(await picker('Maple').getByRole('alert').count()).toBe(0)
+      await at('Cedar', () => expect.poll(() => picker('Cedar').getByLabel('Cedar colour: hex').inputValue()).toBe('1abc9c'))
+      await at('Maple', async () => {
+        expect(await picker('Maple').getByLabel('Maple colour: hex').inputValue()).toBe('e74c3c')
+        expect(await picker('Maple').getByRole('alert').count()).toBe(0)
+      })
       expect(writes.maple).toEqual([0x9b59b6])
       expect(s.errors).toEqual([])
     } finally {
