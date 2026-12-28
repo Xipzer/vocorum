@@ -121,13 +121,13 @@
 }
 
 /* What another agent wrote here: five lines of a long one, and all of it after a press. */
-.agent-words:not(.open) .agent-words-text {
+.agent-words:not(.open) .agent-words-text:not([data-gone]) {
   margin-top: calc(-1 * var(--marks));
   padding-top: var(--marks);
   max-height: calc(var(--chat-font, 16px) * 1.375 * 5 + var(--marks));
   overflow: hidden;
 }
-.agent-words.long:not(.open) .agent-words-text {
+.agent-words.long:not(.open) .agent-words-text:not([data-gone]) {
   -webkit-mask-image: linear-gradient(#000 calc(100% - 32px), transparent);
   mask-image: linear-gradient(#000 calc(100% - 32px), transparent);
 }
@@ -479,7 +479,7 @@ img.emoji.jumbo {
   background: var(--code-tool-press);
   color: var(--text-strong);
 }
-.codeblock.folded pre {
+.codeblock.folded pre:not([data-gone] *) {
   max-height: calc(24 * 20px + 16px);
   overflow: hidden;
   -webkit-mask-image: linear-gradient(#000 calc(100% - 48px), transparent);

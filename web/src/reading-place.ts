@@ -148,8 +148,8 @@ export class ReadingPlace {
     const found = this.atLine(el), { rows, line, lo } = found
     let row: Element | undefined
     for (let i = lo; i < rows.length && !row; i++) if (rows[i]!.id.startsWith('m-')) row = rows[i]
-    const box = row?.getBoundingClientRect()
-    this.across = row && box ? { id: row.id, at: box.top - line, share: box.top <= line && box.height ? (line - box.top) / box.height : null, width: el.clientWidth } : null
+    const at = row ? this.topOf(row) - line : 0, height = row?.getBoundingClientRect().height
+    this.across = row ? { id: row.id, at, share: at <= 0 && height ? -at / height : null, width: el.clientWidth } : null
     this.stand(el, found)
   }
   private stand(el: HTMLElement, { rows, line, lo }: ReturnType<ReadingPlace['atLine']>) {
@@ -211,8 +211,7 @@ export class ReadingPlace {
     if (was && was.width !== el.clientWidth && this.follow.state === 'free' && !this.follow.reading(el)) {
       const row = el.ownerDocument.getElementById(was.id)
       if (row && el.contains(row)) {
-        const box = row.getBoundingClientRect()
-        this.follow.scroll(el, el.scrollTop + box.top - readingLine(el) - (was.share === null ? was.at : -was.share * box.height))
+        this.follow.scroll(el, el.scrollTop + this.topOf(row) - readingLine(el) - (was.share === null ? was.at : -was.share * row.getBoundingClientRect().height))
         this.follow.settle(el, 'free')
         put = true
       }

@@ -159,7 +159,7 @@ export function BackgroundWords({ sleep, ends }: { sleep: Sleep | null; ends: En
   const { text } = useRan(timed?.from, timed?.to), { says, open } = useContext(Count)
   const [words] = useSlides<HTMLButtonElement>(`${text} ${wakes?.until} ${says}`, (strip) => strip.closest<HTMLElement>('.footer-line')!, giveWay)
   return <button ref={words} type="button" className="strip-open num run-words" onClick={open}>
-    <strong>In the background</strong>
+    <strong><span>In the background</span></strong>
     {timed && <span ref={time} className="fades" data-gone={!ends || undefined}><RunTime {...timed} /></span>}
     {wakes && <span ref={moon} className="fades" data-gone={!sleep || undefined}><Wakes sleep={wakes} /></span>}
   </button>

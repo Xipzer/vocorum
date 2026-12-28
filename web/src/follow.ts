@@ -55,12 +55,20 @@ export function bringIntoView(target: Element, glides = false) {
   if (f) f.bring(list, target, glides)
   else target.scrollIntoView({ block: 'nearest', inline: 'nearest' })
 }
-/** How far below its place a thing in a chat is drawn now, while what came at the end glides in. */
+const goes = (run: Animation) => (run.effect as KeyframeEffect | null)?.getKeyframes().some((k) => 'transform' in k)
+/** How far below its place a thing in a chat's list is drawn now: its row can be on its way, and what it is in there (rows-go.ts). */
+function offPlace(el: HTMLElement, at: Element) {
+  const row = [...el.firstElementChild?.children ?? []].find((r) => r.contains(at)) as HTMLElement | undefined
+  if (!row) return 0
+  // Read off the row itself: by the animation's clock WebKit's answer can be a frame off what it measures.
+  let off = row.getBoundingClientRect().top - (el.getBoundingClientRect().top + row.offsetTop - el.scrollTop)
+  for (let e: Element | null = at; e && e !== row; e = e.parentElement) if (e.getAnimations().some(goes)) off += new DOMMatrix(getComputedStyle(e).transform).m42
+  return off
+}
+/** The same, while what came at the end glides in. */
 export function loweredIn(at: Element) {
   const el = at.closest<HTMLElement>('.chat-history')
-  const row = el && readers.get(el)?.lowered ? [...el.firstElementChild!.children].find((r) => r.contains(at)) as HTMLElement | undefined : undefined
-  // Read off the row itself: by the animation's clock WebKit's answer can be a frame off what it measures.
-  return row ? row.getBoundingClientRect().top - (el!.getBoundingClientRect().top + row.offsetTop - el!.scrollTop) : 0
+  return el && readers.get(el)?.lowered ? offPlace(el, at) : 0
 }
 /** What hangs from a thing in a chat (its menu) stands at that thing's own place, and goes there with the rows. */
 export const goesWith = (at: Element, el: HTMLElement) => { const list = at.closest('.chat-history'); if (list) readers.get(list as HTMLElement)?.along(el) }
@@ -70,8 +78,7 @@ export const followed = (el: Element) => readers.get(el as HTMLElement)?.state =
 export function outOfView(el: HTMLElement, field: Element) {
   const view = el.getBoundingClientRect(), top = view.top + (readers.get(el)?.lift?.px ?? 0), box = (field.closest('.edit-box') ?? field).getBoundingClientRect()
   // Its row may still be on its way (the field opened just before): it is measured where it comes to stand.
-  const row = [...el.firstElementChild?.children ?? []].find((r) => r.contains(field)) as HTMLElement | undefined
-  const off = row ? row.getBoundingClientRect().top - (view.top + row.offsetTop - el.scrollTop) : 0, y = box.top - off, end = box.bottom - off
+  const off = offPlace(el, field), y = box.top - off, end = box.bottom - off
   if (y < top) return Math.round(y - top) - 8
   return end > view.bottom ? Math.round(Math.min(end - view.bottom, y - top)) + 8 : 0
 }
@@ -580,9 +587,10 @@ export class Following {
     const over = this.lift?.px ?? 0, most = el.clientHeight - over, way = Math.max(-most, Math.min(left + by, most)), view = el.getBoundingClientRect()
     if (Math.abs(way) < 1) return false
     const moves: Element[] = []
-    for (let row = rows.lastElementChild; row; row = row.previousElementSibling) {
-      const box = row.getBoundingClientRect()
-      if (box.bottom < view.top + over - Math.max(way, 0)) break
+    for (let row = rows.lastElementChild as HTMLElement | null; row; row = row.previousElementSibling as HTMLElement | null) {
+      // One that still grows is drawn to its foot of now alone (rows-go.ts).
+      const foot = Math.max(row.getBoundingClientRect().bottom - view.top, row.offsetTop + row.offsetHeight - el.scrollTop)
+      if (foot < over - Math.max(way, 0)) break
       moves.push(row)
     }
     if (!moves.length) return false

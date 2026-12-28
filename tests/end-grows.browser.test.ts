@@ -22,7 +22,7 @@ const HELD = `(() => {
   }
 })()`
 type Held = { moves: Animation[] }
-/** Where the rows and the box stand, with what moves them that far into its time (1: at its end, not over yet). */
+/** Where the words of a row and the box stand, with what moves them that far into its time (1: at its end, not over yet). */
 const stands = (p: Page, id: string, part?: number) => p.evaluate(async ([id, part]) => {
   const running = (window as unknown as Held).moves.filter((m) => m.playState === 'paused')
   if (part !== null) for (const m of running) m.currentTime = Number(m.effect!.getComputedTiming().duration) * Number(part)
@@ -32,7 +32,7 @@ const stands = (p: Page, id: string, part?: number) => p.evaluate(async ([id, pa
   const box = (el: Element | null | undefined) => el?.getBoundingClientRect()
   return {
     moving: running.length, for: running.map((m) => Number(m.effect!.getComputedTiming().duration)), short: list.scrollHeight - list.clientHeight - list.scrollTop,
-    row: box(document.getElementById(`m-${id}`))?.top ?? NaN, end: box(list)!.bottom, foot: box(foot)!.top, words: box(foot.querySelector('.composer textarea'))?.bottom ?? NaN,
+    row: box(document.querySelector(`#m-${id} .markdown`))?.top ?? NaN, end: box(list)!.bottom, foot: box(foot)!.top, words: box(foot.querySelector('.composer textarea'))?.bottom ?? NaN,
   }
 }, [id, part ?? null] as const)
 const finish = async (p: Page) => {

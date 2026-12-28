@@ -73,3 +73,44 @@ test.skipIf(!ready || engine !== 'webkit')('a chat grows past its pane for the f
     expect(await y(p, first) - was).toBeCloseTo(0, 0)
   } finally { await p.context().close() }
 }, 60_000)
+
+// While it grows a row is drawn as far up as it is still cut at its foot: that is no place of his. `at`: where it stands under the view's top.
+const THEN: Record<string, { at: number; does: (p: Page, open: (id: string) => Promise<void>, row: string, chat: string) => Promise<void> }> = {
+  'leaves the chat and comes back': { at: 2, does: async (p, open, row, chat) => {
+    await open(f.demo.kimaki.id)
+    await p.locator(row).waitFor({ state: 'detached' })
+    await open(chat)
+    await p.locator(row).waitFor()
+  } },
+  'scrolls, and makes the window narrower': { at: -6, does: async (p) => {
+    await p.mouse.wheel(0, 3)
+    await p.waitForTimeout(500)
+    await p.evaluate(() => { for (const run of document.getAnimations()) if (!run.playbackRate) { run.playbackRate = 1; run.finish() } })
+    await p.waitForTimeout(300)
+    await p.setViewportSize({ width: 1300, height: 900 })
+  } },
+}
+for (const [what, { at, does }] of Object.entries(THEN)) test.skipIf(!ready)(`he ${what} as the first message he sees grows: he reads on where he was`, async () => {
+  const thread = await f.demo.kimaki.threads.create({ name: 'Draw the mill' }), said = []
+  for (let i = 0; i < 80; i++) said.push(await thread.send(`Line ${i} of the drawing.`))
+  const p = await f.page('desktop', {}, { motion: true }), grows = said[20]!, row = `#m-${grows.id}`, words = `${row} .markdown`
+  try {
+    await f.go(p, `#/c/${thread.id}`)
+    await p.locator(row).waitFor()
+    await p.locator('.chat-history').hover()
+    await p.mouse.wheel(0, -200)
+    await p.waitForTimeout(800)
+    await p.evaluate(([row, at]) => { const el = document.querySelector(row)!, pane = el.closest('.chat-history')!; pane.scrollTop += el.getBoundingClientRect().top - pane.getBoundingClientRect().top - at }, [row, at] as const)
+    await p.waitForTimeout(800)
+    const was = await y(p, words)
+    await held(p)
+    await grows.edit({ embeds: [{ title: 'The mill on the hill', description: 'Nine sails, all of them white.\n\n\nAnd a door.' }] })
+    await p.locator(`${row} .embed-card`).waitFor({ state: 'attached' })
+    await p.waitForTimeout(200)
+    expect(Math.abs(await y(p, words) - was), 'its words stay').toBeLessThanOrEqual(1)
+    await does(p, (id) => p.locator(`.sidebar [data-nav="${id}"]`).first().click(), row, thread.id)
+    await p.waitForTimeout(800)
+    // Less the 3 px he scrolled.
+    expect(Math.abs(await y(p, words) - was), 'and are where he left them').toBeLessThanOrEqual(4)
+  } finally { await p.context().close() }
+}, 60_000)

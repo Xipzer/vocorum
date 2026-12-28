@@ -3517,13 +3517,14 @@ export function Chat({
     const { row, until } = pressedIn.current, by = !moves && row && performance.now() < until ? el.querySelector(`#${CSS.escape(row)}`) : null
     const end = follow.toEnd || isEnd(el)
     if (end && !by) return
-    const view = el.getBoundingClientRect(), saved: ReadingRow[] = []
+    // Where they stand, not where a way of theirs has them drawn.
+    const view = el.getBoundingClientRect(), saved: ReadingRow[] = [], placed = (row: Element) => ({ id: row.id.slice(2), y: row.getBoundingClientRect().top - view.top - (go.current?.off(row) ?? 0) })
     for (const row of el.querySelectorAll<HTMLElement>('[id^="m-"]')) {
-      const box = row.getBoundingClientRect()
-      if (box.height && box.top >= view.top) saved.push({ id: row.id.slice(2), y: box.top - view.top })
+      const at = placed(row)
+      if (row.offsetHeight && at.y >= 0) saved.push(at)
       if (saved.length === 3) break
     }
-    const from = by ? { id: by.id.slice(2), y: by.getBoundingClientRect().top - view.top } : undefined
+    const from = by ? placed(by) : undefined
     // It can be the last one, and begin above the view.
     if (from && !saved.length) saved.push(from)
     const open = [...el.querySelectorAll('.message-body > .steps.open')].map((line) => line.closest('[id^="m-"]')!.id.slice(2))

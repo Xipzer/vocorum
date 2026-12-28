@@ -4,28 +4,27 @@
 // stands under the change. Its new room opens as they go. At the end of the chat the last rows' own way is follow.ts's
 // (rise), in `translate`: here is only how the others move against them, in `transform`, so the two add up.
 import { TAP_GLIDE } from './text.ts'
-import { reducedMotion } from './motion.ts'
-import { unfolding, whole } from './unfold.ts'
+import { FREE, reducedMotion } from './motion.ts'
+import { unfolding, unseen, whole } from './unfold.ts'
 
 type Part = { y: number; h: number }
 type Inside = { h: number; w: number; parts: Map<Element, Part> }
 type Note = { rows: Array<{ row: HTMLElement; y: number; h: number }>; tall: number; scroll: number; width: number; height: number }
-/** `by`: how far off its place it starts; `opens`: how much of its foot is still covered then. */
-type Move = { el: Element; by: number; opens: number; row?: true }
-/** `row`: a row's own; else that of a part in one. */
-type Way = { el: Element; run: Animation; row?: true }
+/** `by`: how far off its place it starts; `opens`: how much of its foot is still covered then. `seen`: how far it is to be seen,
+ *  what comes only once others have gone from there. `row`: a row's own; else that of a part in one. */
+type Move = { el: Element; by: number; opens: number; seen?: number | undefined; row?: true | undefined }
+/** `sets`: how far off they set out. `ends`: what takes off all that was put on for them. */
+type Way = { moves: Move[]; runs: Animation[]; sets: Map<Element, number>; ends: () => void }
 
 // What is inside the rows is read once the chat has been still for this long.
 const STILL = 200
 // Its pieces have a way of their own (slides.ts).
 const OWN = '.reactions'
-// The hover's bar of buttons hangs over its row's top and sides: only the foot is cut.
-const cut = (foot: number) => `inset(-60px -60px ${foot}px -60px)`
 
 export class RowsGo {
   private note?: Note
   private inside = new WeakMap<Element, Inside>()
-  private running?: { ways: Way[]; runs: Animation[] }
+  private running?: Way
   private timer = 0
   // What is on a way of its own to another height, and how tall it was when last seen.
   private growing = new Map<HTMLElement, number>()
@@ -98,8 +97,13 @@ export class RowsGo {
   }
   /** How far from its place the row that holds `el` is drawn now. */
   off(el: Element) {
-    const way = this.running?.ways.find((w) => w.row && (w.el === el || w.el.contains(el)))
-    return way ? left(way) : 0
+    const way = this.running?.moves.find((m) => m.row && m.el.contains(el))
+    return way ? drawnAt(way.el) : 0
+  }
+  // How much of the way is left. They all go by one clock.
+  private left({ sets, runs }: Way) {
+    const on = runs.map((run) => (run.effect as KeyframeEffect | null)?.target).find((el) => el && sets.has(el))
+    return on ? drawnAt(on) / sets.get(on)! : 0
   }
   // His finger is down: what is under it stays there, and goes on as he lifts.
   hold(down: boolean) {
@@ -109,6 +113,7 @@ export class RowsGo {
     const was = this.running
     this.running = undefined
     was?.runs.forEach((run) => run.cancel())
+    was?.ends()
     delete this.rows.dataset['goes']
   }
   gone() {
@@ -179,14 +184,15 @@ export class RowsGo {
       return before && !this.growing.size ? this.scrolled() : this.stands()
     }
     // On its way already: from where it is drawn now.
-    const drawn = new Map<Element, number>(before?.ways.map((w) => [w.el, left(w)]))
+    const left = before ? this.left(before) : 0, drawn = new Map(before?.moves.map((m): [Element, Move] =>
+      [m.el, { ...m, by: m.by * left, opens: m.opens * left, seen: m.seen === undefined ? m.seen : Math.max(m.seen, 1 - left / (1 - FREE)) }]))
     this.stop()
     const most = pane.clientHeight, from = pane.scrollTop - most, to = pane.scrollTop + 2 * most
     const clock = { duration: TAP_GLIDE.ms, easing: before ? 'ease-out' : 'ease-in-out', fill: 'backwards' as const }
     const tall = new Map(grown.map(({ row, h }) => [row, row.offsetHeight - h]))
     // All of it is read before anything is moved.
     const moves: Move[] = []
-    const wayOf = (row: HTMLElement) => ways.get(row)! + (drawn.get(row) ?? 0), after = new Map(kept.map(({ row }, i) => [row, kept[i + 1]?.row]))
+    const wayOf = (row: HTMLElement) => ways.get(row)! + (drawn.get(row)?.by ?? 0), after = new Map(kept.map(({ row }, i) => [row, kept[i + 1]?.row]))
     let lead = wayOf(kept[0]!.row)
     for (let row = this.rows.firstElementChild; row; row = row.nextElementSibling) {
       if (!(row instanceof HTMLElement)) continue
@@ -199,33 +205,52 @@ export class RowsGo {
       }
       if (y + row.offsetHeight < from) continue
       if (y > to) break
-      moves.push({ el: row, by: Math.max(-most, Math.min(way, most)), opens: Math.max(more, 0), row: true })
+      moves.push({ el: row, by: Math.max(-most, Math.min(way, most)), opens: Math.max(more + (drawn.get(row)?.opens ?? 0), 0), row: true })
       if (more) this.within(row, more, moves)
     }
     // So do the parts of a row, whether it has changed again or not.
-    for (const { el, row } of before?.ways ?? []) {
-      const by = drawn.get(el)!
-      if (row || !el.isConnected || Math.abs(by) < 0.5) continue
-      const known = moves.find((m) => m.el === el)
-      if (known) known.by += by
-      else moves.push({ el, by, opens: 0 })
+    for (const part of drawn.values()) {
+      if (part.row || !part.el.isConnected) continue
+      const known = moves.find((m) => m.el === part.el)
+      if (known) {
+        known.by += part.by
+        known.opens += part.opens
+        known.seen ??= part.seen
+      } else moves.push(part)
     }
     this.stands()
-    const next = { ways: [] as Way[], runs: [] as Animation[] }
-    for (const { el, by, opens, row } of moves) {
-      const from: Keyframe = {}, to: Keyframe = {}
-      if (Math.abs(by) >= 0.5) { from['transform'] = `translateY(${by}px)`; to['transform'] = 'translateY(0)' }
-      if (opens) { from['clipPath'] = cut(opens); to['clipPath'] = cut(0) }
-      if (!Object.keys(from).length) continue
-      const run = el.animate([from, to], clock)
-      next.runs.push(run)
-      next.ways.push({ el, run, row })
+    const sets = new Map<Element, number>(), set = (el: Element, by: number) => sets.set(el, (sets.get(el) ?? 0) + by), covered: Cut[] = []
+    for (const { el, by, opens } of moves) {
+      const cut = opens >= 0.5 && parted(el) && cutOf(el as HTMLElement, opens)
+      set(el, cut ? by - opens : by)
+      if (!cut) continue
+      for (const part of cut.parts) set(part, opens)
+      covered.push(cut)
     }
-    if (!next.runs.length) return
+    const runs: Animation[] = [], go = (el: Element, by: number, more?: KeyframeAnimationOptions) => runs.push(el.animate([{ transform: `translateY(${by}px)` }, { transform: 'translateY(0)' }], { ...clock, ...more }))
+    for (const [el, by] of sets) {
+      if (Math.abs(by) < 0.5) sets.delete(el)
+      else go(el, by)
+    }
+    if (!runs.length) return
+    for (const { el, opens, ground, drawn } of covered) {
+      el.dataset['cut'] = ground ? 'ground' : ''
+      if (ground) {
+        el.append(ground)
+        go(ground, opens)
+      }
+      for (const pseudoElement of drawn) go(el, opens, { pseudoElement })
+    }
+    for (const { el, seen } of moves) if (seen !== undefined) runs.push(el.animate([{ opacity: seen }, { opacity: seen, offset: FREE }, {}], clock))
     // A row drawn past the list's end would make the list longer.
     this.rows.dataset['goes'] = ''
-    this.running = next
-    void Promise.allSettled(next.runs.map((run) => run.finished)).then(() => { if (this.running === next) this.stop() })
+    const next = this.running = { moves, runs, sets, ends: () => {
+      for (const { el, ground } of covered) {
+        delete el.dataset['cut']
+        ground?.remove()
+      }
+    } }
+    void Promise.allSettled(runs.map((run) => run.finished)).then(() => { if (this.running === next) this.stop() })
   }
   // In the row that changed: what stands under the change comes from where it was, and what is new among it is uncovered.
   private within(row: HTMLElement, more: number, moves: Move[]) {
@@ -239,7 +264,7 @@ export class RowsGo {
         if (part.matches('svg *')) continue
         const box = part.getBoundingClientRect(), was = known.parts.get(part), y = box.top - top
         if (!was?.h) {
-          if (more > 0 && box.height && y + box.height < row.offsetHeight - 8 && !/absolute|fixed/.test(getComputedStyle(part).position)) moves.push({ el: part, by: 0, opens: Math.min(box.height, more) })
+          if (more > 0 && box.height && y + box.height < row.offsetHeight - 8 && !/absolute|fixed/.test(getComputedStyle(part).position)) moves.push({ el: part, by: 0, ...(parted(part) && whole(part)[0] === part && !groundOf(part) ? { opens: Math.min(box.height, more) } : { opens: 0, seen: 0 }) })
           continue
         }
         const by = was.y - y, opens = Math.abs(was.h - box.height) >= 1 && part.childElementCount > 0 && !part.matches(OWN), pieces = whole(part)
@@ -254,4 +279,23 @@ export class RowsGo {
   }
 }
 // As it is drawn, which is what the rows are measured by: in WebKit its clock is ahead of that, most as it ends.
-const left = ({ el, run }: Way) => run.effect ? new DOMMatrix(getComputedStyle(el).transform).m42 : 0
+const drawnAt = (el: Element) => new DOMMatrix(getComputedStyle(el).transform).m42
+
+/** Whether all he sees of it is of parts that can be moved in it: words by themselves cannot, nor what stands in line with them. */
+const parted = (el: Element): boolean => [...el.childNodes].every((n) => n instanceof Text ? !n.data.trim() : !(n instanceof Element) || (!/^(inline|contents)$/.test(getComputedStyle(n).display) && (whole(n)[0] === n || parted(n))))
+/** What it draws itself under all that is in it. */
+function groundOf(el: Element) {
+  const { backgroundColor, backgroundImage, boxShadow } = getComputedStyle(el)
+  return unseen(backgroundColor) && backgroundImage === 'none' && boxShadow === 'none' ? undefined : { backgroundColor, backgroundImage, boxShadow }
+}
+/** What is covered at its foot by `opens`: it is cut there (05-messages.css) by going with what stands below it, and all that is
+ *  in it as far against that (unfold.ts, between). So does its ground, for that long a part of its own, and what it draws itself. */
+type Cut = { el: HTMLElement; opens: number; parts: Element[]; ground?: HTMLElement | undefined; drawn: string[] }
+function cutOf(el: HTMLElement, opens: number): Cut {
+  const its = groundOf(el), ground = its && document.createElement('i')
+  if (ground) {
+    ground.className = 'moving-ground'
+    Object.assign(ground.style, its)
+  }
+  return { el, opens, ground, parts: [...el.children].flatMap(whole), drawn: ['::before', '::after'].filter((of) => getComputedStyle(el, of).content !== 'none') }
+}

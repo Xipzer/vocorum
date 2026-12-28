@@ -51,7 +51,8 @@
 /* As tall as the line to press, and in its place. Where it has no room for all it says the words go first (giveWay in
    SendWay.tsx), and only what still has none goes into a row above, in one piece: what stands stays, the dots and the count too. */
 .strip-open { position: relative; flex: 0 1 auto; display: flex; flex-wrap: wrap-reverse; align-items: baseline; gap: 0 8px; min-width: 0; padding-block: 3px; border-radius: var(--r-inline); text-align: left; }
-.strip-open > strong { flex: none; white-space: nowrap; }
+.strip-open > strong { flex: none; white-space: nowrap; overflow-x: clip; }
+.strip-open > strong > span { display: block; }
 /* Who hears the line still has them. */
 .strip-open > [data-out] { position: absolute; inset: auto auto 3px 0; opacity: 0; pointer-events: none; }
 .send-strip:has(> .line-part[data-says='background']), .line-part[data-says='background'] > span { align-items: flex-end; }

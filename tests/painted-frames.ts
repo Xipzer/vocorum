@@ -3,11 +3,12 @@
 // Chromium's screencast comes over CDP, WebKit's over the protocol its Playwright speaks.
 import type { Page } from 'playwright-core'
 import sharp from 'sharp'
-import { vi } from 'vitest'
+import { expect, vi } from 'vitest'
 import { engine } from './fold-kit.ts'
 
 /** `at`: when it was painted, in ms. */
 export type Painted = { png: Buffer; at: number }
+type Area = { x: number; y: number; width: number; height: number }
 type Session = { on(event: string, heard: (e: never) => void): void; off(event: string, heard: (e: never) => void): void; send(method: string, params?: object): Promise<{ generation: number }> }
 
 /** Every frame from now until `stop`, in the order in which they were painted. A frame shorter than the recorder's own pace is
@@ -53,7 +54,7 @@ export function more(film: { all: Painted[] }, n: number) {
 
 /** Which pictures of one colour each are in sight in an area of the page in that frame, and from where to where across it in
  *  px, however dim: a picture's edge is half dark. */
-export async function inSight<T extends string>(p: Page, { png }: Painted, area: { x: number; y: number; width: number; height: number }, colours: Record<T, readonly number[]>) {
+export async function inSight<T extends string>(p: Page, { png }: Painted, area: Area, colours: Record<T, readonly number[]>) {
   const scale = (await sharp(png).metadata()).width! / p.viewportSize()!.width, wide = Math.round(area.width)
   const [left, top, width, height] = [area.x, area.y, area.width, area.height].map((v) => Math.round(v * scale)) as [number, number, number, number]
   const px = await sharp(png).extract({ left, top, width, height }).resize({ width: wide, height: 9, fit: 'fill', kernel: 'nearest' }).removeAlpha().raw().toBuffer()
@@ -67,4 +68,55 @@ export async function inSight<T extends string>(p: Page, { png }: Painted, area:
     seen.set(name, at ? [Math.min(at[0], x), Math.max(at[1], x)] : [x, x])
   }
   return new Map([...seen].sort(([, a], [, b]) => a[0] - b[0]))
+}
+
+/** The page is busy for a tenth of a second and more once the first frame of a move is out: what a message that comes gives it to
+ *  do. What the browser moves by itself goes on, and what the page draws stands until then. */
+const BUSY = `(() => {
+  const { animate } = Element.prototype
+  let on = false
+  Element.prototype.animate = function (...how) {
+    if (!on) {
+      on = true
+      requestAnimationFrame(() => setTimeout(() => {
+        for (const t = performance.now(); performance.now() - t < 120;);
+        setTimeout(() => { on = false }, 600)
+      }))
+    }
+    return animate.apply(this, how)
+  }
+})()`
+
+/** How many rows of px hold something red in that frame, and how many of those something green too. `columns`: columns of px. */
+async function overEachOther(p: Page, { png }: Painted, area: Area, columns: boolean) {
+  const scale = (await sharp(png).metadata()).width! / p.viewportSize()!.width
+  const [left, top, width, height] = [area.x, area.y, area.width, area.height].map((v) => Math.round(v * scale)) as [number, number, number, number]
+  const px = await sharp(png).extract({ left, top, width, height }).removeAlpha().raw().toBuffer(), red = new Set<number>(), green = new Set<number>()
+  for (let i = 0; i < px.length; i += 3) {
+    const [r, g, b] = [px[i]!, px[i + 1]!, px[i + 2]!], at = columns ? (i / 3) % width : Math.floor(i / 3 / width)
+    if (r > 90 && r > 1.7 * Math.max(g, b)) red.add(at)
+    else if (g > 90 && g > 1.7 * Math.max(r, b)) green.add(at)
+  }
+  return { red: red.size, both: [...red].filter((at) => green.has(at)).length }
+}
+
+/** On a busy page `change`, there (`on`) and back in turn, never has what is red painted over what is green. Both are filmed twice,
+ *  and again until each was painted on its way: of a move a loaded computer can paint the end alone. It ends as it began.
+ *  `before`: before each film. `columns`: they stand side by side. `there`: back, it is gone at once. */
+export async function neverOver(p: Page, area: Area, change: (on: boolean) => Promise<unknown>, { before, columns = false, there = false }: { before?: () => Promise<unknown>; columns?: boolean; there?: boolean } = {}) {
+  const unseen = new Set(there ? ['there'] : ['there', 'back'])
+  await p.evaluate(BUSY)
+  for (let i = 0; i < 4 || i % 2 || (unseen.size && i < 20); i++) {
+    const way = i % 2 ? 'back' : 'there'
+    await before?.()
+    const film = await paintedFrames(p)
+    await p.waitForTimeout(150)
+    await change(way === 'there')
+    await p.waitForTimeout(1000)
+    await film.stop()
+    const seen = await Promise.all(film.all.map((frame) => overEachOther(p, frame, area, columns)))
+    expect(Math.max(0, ...seen.map(({ both }) => both)), `${way}, its size in each frame: ${seen.map(({ red, both }) => `${red}${both ? ` (${both} over the other)` : ''}`).join(' ')}`).toBe(0)
+    if (new Set(seen.map(({ red }) => red)).size > 2) unseen.delete(way)
+  }
+  expect([...unseen], 'not once painted on its way').toEqual([])
 }

@@ -1,4 +1,4 @@
-// What is folded to its first lines in a chat (a message from another agent, a long code block) opens and closes on the
+// What is folded to its first lines in a chat (a message from another agent, short or long, a long code block) opens and closes on the
 // way, as an agent's steps do (web/src/unfold.ts refold): it threw the whole chat up in one frame, by all it had gained.
 // Opened at the end of a chat it is read from its start, also where it is taller than there is room for.
 import type { Page } from 'playwright-core'
@@ -13,8 +13,11 @@ const relay = (lines: number) => ['-# » **Harbour office:** The soundings are i
 const code = (lines: number) => `\`\`\`txt\n${Array.from({ length: lines }, (_, i) => `mark ${i} ${i + 3} fathoms`).join('\n')}\n\`\`\``
 const KINDS = {
   relay: { press: '.relay-toggle', words: '.relay-text', body: relay },
-  code: { press: '.codeblock-fold', words: '.codeblock pre', body: code },
+  code: { press: '.codeblock-fold', words: '.codeblock > div', body: code },
+  agent: { press: '.agent-words-fold', words: '.agent-words-text', body: (lines: number) => `-# » **CLI:** <@${f.hub.options.config.ownerUserId}> The tide tables are drawn.\n${Array.from({ length: lines }, (_, i) => `\nSheet ${i} lies in the drawer under the window.`).join('')}\n-# from demo · thread ${f.demo.thread.id}` },
 }
+// Pressed at its foot, below what he has read of it.
+const atFoot = (name: string) => name !== 'relay'
 const talk = async (name: string, body: string, after: number) => {
   const thread = await f.demo.kimaki.threads.create({ name })
   for (let i = 0; i < 14; i++) await thread.send(`Entry ${i} of the harbour log.\n\nThe tide stood at mark ${i} and the wind had gone round to the west.`)
@@ -22,18 +25,28 @@ const talk = async (name: string, body: string, after: number) => {
   for (let i = 0; i < after; i++) await thread.send(`The chart is drawn, sheet ${i}.\n\nIt lies in the drawer under the window.`)
   return thread
 }
-type Place = { top: number; foot: number; press: number; above: number; next: number | null; end: number; height: number; moving: number }
+/** `top`: of its first words; `box`: of what holds them. */
+type Place = { top: number; box: number; foot: number; press: number; above: number; next: number | null; end: number; height: number; moving: number }
 /** Presses, and holds the motion: where everything is seen, at each of `at` ms, and once it is over. */
 const press = (p: Page, sel: { press: string; words: string }, at: number[]) => p.evaluate(async ({ sel, at }) => {
   const pane = document.querySelector<HTMLElement>('.chat-history')!, button = pane.querySelector<HTMLElement>(sel.press)!, row = button.closest('.message')!
   const y = (n: number) => n - pane.getBoundingClientRect().top, top = (e: Element) => y(e.getBoundingClientRect().top)
+  // Not of the element they are in, which can have room for the marks over their letters.
+  const said = (e: Element) => {
+    const range = document.createRange(), texts = document.createTreeWalker(e, NodeFilter.SHOW_TEXT)
+    for (let text = texts.nextNode(); text; text = texts.nextNode()) {
+      range.selectNodeContents(text)
+      const [first] = range.getClientRects()
+      if (first) return y(first.top)
+    }
+    return NaN
+  }
   const ours = () => pane.getAnimations({ subtree: true }).filter((a) => !(a instanceof CSSTransition) && !(a instanceof CSSAnimation))
   const place = () => {
-    // Closing, what is seen of it is its picture, cut at the foot.
-    const words = pane.querySelector<HTMLElement>(`${sel.words}[data-gone]`) ?? pane.querySelector<HTMLElement>(sel.words)!, r = words.getBoundingClientRect()
-    const cut = /inset\(([^)]*)\)/.exec(getComputedStyle(words).clipPath)?.[1]?.split(' ').map(parseFloat) ?? [0]
+    // Closing, what is seen of it is its picture. It is cut at its own foot, and what it says is in there.
+    const words = pane.querySelector<HTMLElement>(`${sel.words}[data-gone]`) ?? pane.querySelector<HTMLElement>(sel.words)!
     const next = row.nextElementSibling?.matches('.message') ? row.nextElementSibling : null
-    return { top: y(r.top), foot: y(r.bottom) - (cut[2] ?? 0), press: top(button), above: top(row.previousElementSibling!), next: next && top(next), end: pane.scrollHeight - pane.clientHeight - pane.scrollTop, height: pane.scrollHeight, moving: ours().length }
+    return { top: said(words), box: top(words), foot: y(words.getBoundingClientRect().bottom), press: top(button), above: top(row.previousElementSibling!), next: next && top(next), end: pane.scrollHeight - pane.clientHeight - pane.scrollTop, height: pane.scrollHeight, moving: ours().length }
   }
   const before = place()
   button.click()
@@ -88,8 +101,9 @@ for (const size of ['desktop', 'phone'] as const) for (const [name, kind] of Obj
         expect(so, `${way}: half way`).toBeLessThan(full * 0.98)
         // The list has its new height at once and is no longer for what goes.
         for (const s of seen.way) near(s.height, seen.after.height, `${way}: the list's height`)
+        const pressed = atFoot(name) && way === 'closes' ? 'press' : 'top'
         if (where === 'at the end') near(seen.after.end, 0, `${way}: still at the end`)
-        else near(seen.after[name === 'code' && way === 'closes' ? 'press' : 'top'], seen.before[name === 'code' && way === 'closes' ? 'press' : 'top'], `${way}: what he pressed stays`)
+        else near(seen.after[pressed], seen.before[pressed], `${way}: what he pressed stays`)
       }
     } finally { await p.context().close() }
   }, 60_000)
@@ -103,14 +117,14 @@ for (const size of ['desktop', 'phone'] as const) for (const [name, kind] of Obj
       expect(way[0]!.moving > 0, 'on the way').toBe(!motion)
       if (!motion) for (const k of ['top', 'press', 'above'] as const) near(way[0]![k], before[k], `${k} at the start`)
       // A message begins at the top of the view; code goes on from what he had read of it.
-      if (name === 'relay') near(after.top, 8, 'its start')
-      else near(after.top + before.foot - before.top - 36, Math.min(8, before.foot - 36), 'its next lines')
+      if (name !== 'code') near(after.box, 8, 'its start')
+      else near(after.box + before.foot - before.box - 36, Math.min(8, before.foot - 36), 'its next lines')
       expect(after.end, 'and the rest is further down').toBeGreaterThan(60)
       // It stays there: he is reading.
       await p.waitForTimeout(500)
       near((await press(p, { ...kind, press: '.chat-history .message' }, [])).after.top, after.top, 'and stays')
-      // Closed again he is where he was, at the end: code by the button at its foot, which he has come to.
-      if (name === 'code') { await p.evaluate(() => { const pane = document.querySelector('.chat-history')!; pane.scrollTop = pane.scrollHeight }); await p.waitForTimeout(300) }
+      // Closed again he is where he was, at the end: by the button at its foot, which he has come to.
+      if (atFoot(name)) { await p.evaluate(() => { const pane = document.querySelector('.chat-history')!; pane.scrollTop = pane.scrollHeight }); await p.waitForTimeout(300) }
       const shut = await press(p, kind, [])
       near(shut.after.end, 0, 'the end again')
     } finally { await p.context().close() }

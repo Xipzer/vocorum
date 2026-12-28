@@ -68,6 +68,9 @@ export function motionAt(el: Element, length: string, curve: string): Clock {
   return { ms: reducedMotion() ? 0 : ms(style.getPropertyValue(length).trim(), 0), ease: style.getPropertyValue(curve).trim() || 'ease' }
 }
 
+/** What is new where something else stood is not to be seen until that has gone so much of its way. */
+export const FREE = 0.9
+
 /** What `read` finds with `runs` at their places by the clock. He sees a move go on without the page, which on a busy phone
  *  draws its next frame late, and what the page can say of it until then is old: where it was in the last frame, and once its
  *  time is up WebKit even tells how the thing stood long before, up to its whole way off. That it is late cannot be asked:

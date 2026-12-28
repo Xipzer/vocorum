@@ -280,18 +280,23 @@ div.steps {
 .unfolds:not([data-gone]) + .steps-live {
   padding-bottom: 4px;
 }
-/* What a line opens, while it comes out from under it or goes back (unfold.ts): cut at its foot, where what stands below
-   it is. Gone, it is a picture of itself, drawn above the place where it was so that the list is no longer for it. */
-.unfolds[data-moving] {
+/* What a press opens, while it comes out from under what stands above it or goes back (unfold.ts): cut at its foot, where
+   what stands below it is. Gone, it is a picture of itself, drawn above the place where it was so that the list is no
+   longer for it. */
+.chat-history [data-moving] {
   overflow-y: clip;
 }
-.unfolds[data-gone] {
+.chat-history [data-moving][data-gone] {
   position: absolute;
   translate: 0 -100%;
   pointer-events: none;
 }
 /* While its rows go to a new place (rows-go.ts) none of them is drawn past its end. */
 .chat-history > [data-goes] { overflow-y: clip; }
+/* What has grown in it is cut at its foot for that long. The hover's bar of buttons hangs over a row's top and sides. */
+.chat-history [data-cut] { clip-path: inset(-60px -60px 0); }
+.chat-history [data-cut='ground'] { background: none !important; box-shadow: none !important; }
+.moving-ground { position: absolute; inset: 0; z-index: -1; pointer-events: none; }
 /* A card that folds to its first line: its outline and ground are a layer of their own, which goes along (unfold.ts). */
 .fold-frame {
   position: relative;

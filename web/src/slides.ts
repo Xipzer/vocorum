@@ -1,21 +1,21 @@
 // A strip whose pieces make room for each other (a message's reactions, the buttons over it): one comes or goes and the
 // others go to their new place, in the next line too, where they stood there at once.
 import { useEffect, useLayoutEffect, useRef } from 'react'
-import { asSeen, motionAt } from './motion.ts'
+import { asSeen, FREE, motionAt } from './motion.ts'
 
 type Place = { x: number; y: number; out: boolean }
 type Stood = { strip: HTMLElement; wide: number; at: Map<HTMLElement, Place> }
-const HERE = { opacity: 1, clipPath: 'inset(0 0 0 0)' }, GONE = { opacity: 0, clipPath: 'inset(0 100% 0 0)' }
 /** How far in it is laid out: what holds it is another offsetParent while it moves. */
 const across = (e: HTMLElement): number => { const on = e.offsetParent as HTMLElement | null; return e.offsetLeft + (on ? on.clientLeft + across(on) : 0) }
 
 /** For the strip that holds what `of` tells: read only when that changes. A strip that came since then has not been read:
  *  whoever changes it calls the second before. `room`: what it stands in, by whose width it knows a window resized. `fit`
- *  marks what has no room in it (data-out): asked each time before it is read. */
+ *  marks what has no room in it (data-out): asked each time before it is read. Such a piece cuts what leaves it, and has all it
+ *  says in one element. */
 export function useSlides<T extends HTMLElement>(of: unknown, room = (strip: T): HTMLElement => strip.parentElement!, fit?: (strip: T) => void) {
   const strip = useRef<T>(null)
   const stood = useRef<Stood | null>(null)
-  const runs = useRef(new WeakMap<HTMLElement, Animation>())
+  const runs = useRef(new WeakMap<Element, Animation>())
   const note = (): Stood | null => {
     const el = strip.current
     if (!el) return stood.current = null
@@ -32,16 +32,30 @@ export function useSlides<T extends HTMLElement>(of: unknown, room = (strip: T):
   const slide = (was: Stood, { strip: el, at }: Stood) => {
     const { ms, ease } = motionAt(el, '--move', '--ease-out')
     if (!ms || document.hidden) return
-    const clock = { duration: ms, easing: ease }
-    for (const [e, now] of at) {
-      const old = was.at.get(e)
-      if (!old) { e.animate([{ opacity: 0 }, {}], clock); continue }
-      // The one after it wipes it off as it comes, and uncovers it as it goes.
-      if (old.out !== now.out) { e.animate(now.out ? [HERE, GONE] : [GONE, HERE], clock); continue }
-      if (Math.abs(old.x - now.x) < 1 && Math.abs(old.y - now.y) < 1) continue
-      const [x, y] = asSeen(e, (style) => style.translate).split(' ').map((v) => parseFloat(v) || 0)
+    const clock = { duration: ms, easing: ease, fill: 'backwards' as const }
+    const go = (e: Element, from: Keyframe, to: Keyframe) => {
       runs.current.get(e)?.cancel()
-      runs.current.set(e, e.animate([{ translate: `${old.x - now.x + (x ?? 0)}px ${old.y - now.y + (y ?? 0)}px` }, { translate: '0 0' }], clock))
+      runs.current.set(e, e.animate([from, to], clock))
+    }
+    const seen = (e: Element) => asSeen(e, ({ translate, opacity }) => ({ at: translate.split(' ').map((v) => parseFloat(v) || 0), opacity: Number(opacity) }))
+    const all = [...at]
+    for (const [i, [e, now]] of all.entries()) {
+      const old = was.at.get(e)
+      if (!old) { e.animate([{ opacity: 0 }, { opacity: 0, offset: FREE }, {}], clock); continue }
+      if (old.out !== now.out) {
+        // The one after it wipes it off as it comes, and uncovers it as it goes: its edge goes that way with it, and what it
+        // says as far against it and stays. Both are moves, as the other's is, and all go on together while the page is busy.
+        // A clip-path is drawn by the page: late, and one lay over the other.
+        const [after, stands] = all[i + 1] ?? [], stood = after && was.at.get(after)
+        const far = Math.max(e.offsetWidth, stood && stands ? Math.abs(stood.x - stands.x) : 0), turned = runs.current.get(e)?.playState === 'running' && seen(e)
+        const from = turned ? turned.at[0]! : old.out ? -far : 0, to = now.out ? -far : 0
+        go(e, { translate: `${from}px`, opacity: turned ? turned.opacity : Number(!old.out) }, { translate: `${to}px`, opacity: Number(!now.out) })
+        go(e.firstElementChild!, { translate: `${-from}px` }, { translate: `${-to}px` })
+        continue
+      }
+      if (Math.abs(old.x - now.x) < 1 && Math.abs(old.y - now.y) < 1) continue
+      const [x, y] = seen(e).at
+      go(e, { translate: `${old.x - now.x + (x ?? 0)}px ${old.y - now.y + (y ?? 0)}px` }, { translate: '0 0' })
     }
   }
   useLayoutEffect(() => {

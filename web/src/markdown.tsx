@@ -531,25 +531,27 @@ function CodeBlock({ lang, code }: { lang: string; code: string }) {
   const [open, setOpen] = useFold(lines <= FOLD)
   return (
     <div className={`codeblock${open ? '' : ' folded'}${/^(diff|patch)$/i.test(lang) ? ' diff' : ''}`}>
-      <pre>
-        {/* Floated inside the card so the first lines wrap around it instead of under it. */}
-        <div className="codeblock-tools" data-failed={result === 'failed' || undefined}>
-          {result === 'failed' ? <span role="alert">Copy failed</span> : lang && <span className="codeblock-lang">{lang}</span>}
-          <button
-            className="codeblock-copy"
-            aria-label={result === 'copied' ? 'Copied' : 'Copy code'}
-            onClick={copy}
-          >
-            <Icon name={result === 'copied' ? 'check' : 'copy'} size={16} />
-          </button>
-        </div>
-        <code>{withHidden(highlight(lang, code))}</code>
-      </pre>
+      <div>
+        <pre>
+          {/* Floated inside the card so the first lines wrap around it instead of under it. */}
+          <div className="codeblock-tools" data-failed={result === 'failed' || undefined}>
+            {result === 'failed' ? <span role="alert">Copy failed</span> : lang && <span className="codeblock-lang">{lang}</span>}
+            <button
+              className="codeblock-copy"
+              aria-label={result === 'copied' ? 'Copied' : 'Copy code'}
+              onClick={copy}
+            >
+              <Icon name={result === 'copied' ? 'check' : 'copy'} size={16} />
+            </button>
+          </div>
+          <code>{withHidden(highlight(lang, code))}</code>
+        </pre>
+      </div>
       {lines > FOLD && (
         <button className="codeblock-fold" aria-expanded={open} onClick={(e) => {
-          const pre = e.currentTarget.parentElement!.querySelector('pre')!
+          const words = e.currentTarget.previousElementSibling as HTMLElement
           // He has read to its foot: opened, he goes on from there.
-          refold(pre, () => setOpen(!open), open ? 'foot' : pre.offsetHeight - 36)
+          refold(words, () => setOpen(!open), open ? 'foot' : words.offsetHeight - 36)
         }}>
           {open ? 'Show less' : `${lines - FOLD} more lines`}
         </button>

@@ -104,11 +104,8 @@ export function unfold(head: HTMLElement, change: () => void, stay = false) {
   const now = foldAfter(head)
   // Something else than its own fold came or went (the messages themselves, while some are picked).
   if (Boolean(now) === Boolean(was)) return
-  const a = stood - topOf(head)
-  const below = from.down.find((e) => e.isConnected && !placed(e))
-  const size = (now ?? was)!
-  const b = below ? before.get(below)!.top - topOf(below) : a + (now ? -size.offsetHeight : old ? old.end - old.top : 0)
-  const timing = { duration: ms, easing: ease }, { runs, move, go } = moves(before, timing)
+  const size = (now ?? was)!, timing = { duration: ms, easing: ease, fill: 'backwards' as const }, { runs, go, off, between } = moves(before, timing)
+  const a = stood - topOf(head), b = off(from.down) ?? a + (now ? -size.offsetHeight : old ? old.end - old.top : 0)
   const to = around(head, pane, Math.max(Math.abs(a), Math.abs(b)))
   // A card with more room round its words when it is open: what stands above it goes with its edge, not with the line in it.
   const edge = frame && framed ? framed.top - topOf(frame) : a
@@ -125,24 +122,13 @@ export function unfold(head: HTMLElement, change: () => void, stay = false) {
   }
   let ghost: HTMLElement | undefined
   if (now) {
-    now.dataset['moving'] = ''
-    move(now, b, 0)
-    move(now.firstElementChild!, a - b, 0)
+    between(now, a, b)
     lit(head, a, b, timing, runs)
   } else if (old) {
-    ghost = old.copy
-    ghost.dataset['moving'] = ghost.dataset['gone'] = ''
-    ghost.inert = true
-    ghost.setAttribute('aria-hidden', 'true')
-    ghost.style.width = `${old.width}px`
-    for (const e of ghost.querySelectorAll('[id]')) e.removeAttribute('id')
+    ghost = pictured(old.copy, old.width)
     box.after(ghost)
-    const inner = ghost.firstElementChild!
     ;[...ghost.querySelectorAll('.step-text')].forEach((e, i) => { e.scrollTop = scrolled[i] ?? 0 })
-    // Placed over where it stood: its foot goes with what stands below, its words with their line.
-    const foot = old.end - ghost.getBoundingClientRect().bottom, words = old.top - topOf(inner)
-    move(ghost, foot, foot - b)
-    move(inner, words - foot, words - a - (foot - b))
+    between(ghost, a, b, old)
   }
   until(pane, runs, () => {
     if (now) delete now.dataset['moving']
@@ -169,7 +155,8 @@ export function byWords(e: ReactMouseEvent<HTMLElement>) {
 
 /** Makes `change`, which gives `words`, there before and after, another height, and shows the way there: what it gains comes
  *  out from under it, what it loses goes back. Read from `from` px below its top: at the end of a chat, taller than there
- *  is room for, it begins at the top of the view, and what is below it is further down. `foot`: pressed at its foot, which stays. */
+ *  is room for, it begins at the top of the view, and what is below it is further down. `foot`: pressed at its foot, which
+ *  stays. All that is drawn of it is of the parts in it: it has no ground of its own. */
 export function refold(words: HTMLElement, change: () => void, from: number | 'foot' = 0) {
   const pane = words.closest<HTMLElement>('.chat-history'), list = pane && lists.get(pane)
   if (!pane || !list) return change()
@@ -179,7 +166,7 @@ export function refold(words: HTMLElement, change: () => void, from: number | 'f
   }
   const was = words.getBoundingClientRect(), before = new Map<Element, DOMRect>(), side = around(words, pane, 0, false)
   for (const e of [...side.up, ...side.down]) before.set(e, e.getBoundingClientRect())
-  const copy = words.cloneNode(true) as HTMLElement
+  const old = { end: was.bottom, top: topOf(words.firstElementChild!) }, copy = words.cloneNode(true) as HTMLElement
   running.get(pane)?.()
   flushSync(change)
   list.placed()
@@ -188,34 +175,24 @@ export function refold(words: HTMLElement, change: () => void, from: number | 'f
   if (short > 1) list.placed(short)
   const { ms, ease } = motionAt(words, '--move', '--ease-out')
   if (Math.abs(more) < 1 || !ms || document.hidden || framed(words)) return
-  const now = words.getBoundingClientRect(), a = was.top - now.top, b = was.bottom - now.bottom
-  const timing = { duration: ms, easing: ease }, { runs, go } = moves(before, timing)
+  const now = words.getBoundingClientRect(), timing = { duration: ms, easing: ease, fill: 'backwards' as const }, { runs, go, off, between } = moves(before, timing)
+  const a = off(side.up) ?? was.top - now.top, b = off(side.down) ?? was.bottom - now.bottom
   const to = around(words, pane, Math.max(Math.abs(a), Math.abs(b)), false)
   go(to.up, a)
   go(to.down, b)
-  // On its way it reaches under the list's end, which would make the list longer: it is cut there (as follow.ts rise does).
-  const rows = pane.firstElementChild as HTMLElement
-  rows.style.overflowY = 'clip'
-  // Cut at its foot, where what stands below it is; at its sides nothing is.
-  const cut = (y: number, foot: number) => ({ transform: `translateY(${y}px)`, clipPath: `inset(-4px -32px ${foot}px)` })
   if (more > 0) {
-    runs.push(words.animate([cut(a, more), cut(0, 0)], timing))
+    between(words, a, b)
     lit(words, a, b, timing, runs)
   } else {
-    // A picture of all it was, over what is left of it.
-    copy.dataset['gone'] = ''
-    copy.inert = true
-    copy.setAttribute('aria-hidden', 'true')
-    for (const e of copy.querySelectorAll('[id]')) e.removeAttribute('id')
-    Object.assign(copy.style, { position: 'absolute', width: `${was.width}px`, height: `${was.height}px`, maxHeight: 'none', margin: '0', pointerEvents: 'none' })
-    words.after(copy)
-    const at = copy.getBoundingClientRect()
-    copy.style.translate = `${was.left - at.left}px ${now.top - at.top}px`
-    runs.push(copy.animate([cut(a, 0), cut(0, -more)], timing), words.animate([{ opacity: 0 }, { opacity: 0 }], timing))
+    // Over what is left of it.
+    words.after(pictured(copy, was.width))
+    copy.style.translate = `${was.left - copy.getBoundingClientRect().left}px -100%`
+    between(copy, a, b, old)
+    runs.push(words.animate([{ opacity: 0 }, { opacity: 0 }], timing))
   }
   until(pane, runs, () => {
-    rows.style.overflowY = ''
     if (more < 0) copy.remove()
+    else delete words.dataset['moving']
   })
 }
 // How far under the view's top he begins to read.
@@ -228,11 +205,20 @@ function framed(words: Element) {
   }
   return false
 }
-const unseen = (colour: string) => /^(transparent|rgba\(.*, 0\))$/.test(colour)
+export const unseen = (colour: string) => /^(transparent|rgba\(.*, 0\))$/.test(colour)
+/** All it was, for as long as it goes. */
+function pictured(copy: HTMLElement, width: number) {
+  copy.dataset['moving'] = copy.dataset['gone'] = ''
+  copy.inert = true
+  copy.setAttribute('aria-hidden', 'true')
+  copy.style.width = `${width}px`
+  for (const e of copy.querySelectorAll('[id]')) e.removeAttribute('id')
+  return copy
+}
 
 function moves(before: Map<Element, DOMRect>, timing: KeyframeAnimationOptions) {
   const runs: Animation[] = []
-  const move = (e: Element, y0: number, y1: number) => { if (Math.abs(y0 - y1) > 0.5) runs.push(e.animate([{ transform: `translateY(${y0}px)` }, { transform: `translateY(${y1}px)` }], timing)) }
+  const move = (e: Element, y0: number, y1: number) => { if (Math.abs(y0) > 0.5 || Math.abs(y1) > 0.5) runs.push(e.animate([{ transform: `translateY(${y0}px)` }, { transform: `translateY(${y1}px)` }], timing)) }
   // What is placed goes from where it was itself: the toolbar hangs from its row's top, the spine from its top to its foot.
   const go = (side: Element[], by: number) => {
     for (const e of side) {
@@ -242,7 +228,18 @@ function moves(before: Map<Element, DOMRect>, timing: KeyframeAnimationOptions) 
       else runs.push(e.animate([{ transform: `translateY(${old.top - at.top}px)`, height: `${old.height}px` }, { transform: 'none', height: `${at.height}px` }], timing))
     }
   }
-  return { runs, move, go }
+  /** How far from its place the nearest of a side was seen. */
+  const off = (side: Element[]) => { const e = side.find((e) => e.isConnected && !placed(e)); return e && before.get(e)!.top - topOf(e) }
+  // `box` lies between them: what it says goes with what stands above, by `a`, and its foot, where it is cut, with what stands
+  // below, by `b`; `old`: where both were seen, if it goes. For that all of it goes with its foot, and what is in it as far
+  // against that. A clip-path would be drawn by the page, which on a busy phone is late, and he saw words over words.
+  const between = (box: HTMLElement, a: number, b: number, old?: { top: number; end: number }) => {
+    box.dataset['moving'] = ''
+    const foot = old ? old.end - box.getBoundingClientRect().bottom : b, words = old ? old.top - topOf(box.firstElementChild!) : a
+    move(box, foot, foot - b)
+    for (const e of box.children) move(e, words - foot, words - a - (foot - b))
+  }
+  return { runs, go, off, between }
 }
 /** A row that is lit (the pointer is on it) is lit as far as it has come. */
 function lit(within: Element, a: number, b: number, timing: KeyframeAnimationOptions, runs: Animation[]) {
