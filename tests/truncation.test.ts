@@ -178,6 +178,7 @@ const CONTENT_WIDE: Record<string, string> = {
   'styles/08-composer.css: .snackbar.over-layer, .said-head': 'capped at min(480px, the window less 32px); its words wrap (.snackbar span)',
   'styles/23-metrics-desktop.css: .sheet': 'a menu as wide as its longest label, 160 to 320 (.sheet); a label wraps, and breaks a word longer than the menu (.sheet-item-text)',
   'styles/28-tooltip.css: .tip': 'capped at 190px and wraps',
+  'styles/15-side-panels.css: .panel-tabs.inner': 'one of a few of the app\'s own short words, capped at its box',
   'styles/02-rail-sidebar.css: .sidebar [data-older-only] > .tree .channel.older': 'a count and the word older in the automatic track; the adjacent channel name gives way',
   'styles/39-threads-popout-relay.css: .threads-popout': 'capped by --threads-popout-max; its names give way (.threads-popout-name)',
   'styles/41-tables-block-rhythm.css: .md-table-card.boxed': 'a table\'s card, as wide as the table; the wrapper inside scrolls',

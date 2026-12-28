@@ -69,7 +69,7 @@ test.skipIf(!behaviour)('small controls answer a finger 44 tall: a forum\'s tags
     expect(await tall(link), 'the thread\'s channel').toBeGreaterThanOrEqual(30)
     await p.goto(`${f.origin}/#/x/usage`)
     await p.reload()
-    const views = p.locator('.us-views .segment')
+    const views = p.locator('.us-views .tab')
     await views.first().waitFor()
     for (const i of [0, 1]) expect(await tall(views.nth(i)), 'a view of Usage').toBeGreaterThanOrEqual(42)
   } finally { await p.context().close() }

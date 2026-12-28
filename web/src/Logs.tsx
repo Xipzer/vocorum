@@ -239,7 +239,7 @@ export function Logs({ logs, of }: { logs: MachineLog[]; of?: { threads: string[
             <button type="button" className="icon-button" aria-label="Newer" title="Newer" onClick={() => step(1)}><Icon name="arrowDown" /></button>
           </>}
         </label>
-        {(bad > 0 || problems) && <button type="button" className="service-filter" aria-pressed={problems} onClick={() => setProblems(!problems)}><b className="num">{bad}</b> {bad === 1 ? 'problem' : 'problems'}</button>}
+        {(bad > 0 || problems) && <button type="button" className="filter-chip" aria-pressed={problems} onClick={() => setProblems(!problems)}><b className="num">{bad}</b> {bad === 1 ? 'problem' : 'problems'}</button>}
       </div>}
       {none && !failed && <Empty icon="feed" title={quiet.length === 1 ? quiet[0]!.replace(/\.$/, '') : 'No logs now'}>{quiet.length > 1 && quiet.map((why) => <span key={why} className="log-why">{logs.filter((l) => l.quiet === why).map((l) => machineName(l.machine)).join(', ')}: {why}</span>)}</Empty>}
       {failed && <NotLoaded reads={() => { for (const l of logs) l.retry?.() }} meanwhile={<PageWaits label="Loading the log" />}>Couldn't load the log.</NotLoaded>}

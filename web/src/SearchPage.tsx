@@ -20,7 +20,8 @@ import { TextRow, wordsOf } from './copy-menu.tsx'
 import { CHANNEL_TABS as CHANNEL_ORDER, EMPTY, FileRows, hasOf as findsHas, LinkRows, MediaGrid, ResultPages, SearchPaging, tilesOf, useFinds, useMediaSearch, useResultAuthor } from './Finds.tsx'
 import { SearchFilters, filterValue, hasSearchWords, searchPlaces, searchWords } from './SearchFilters.tsx'
 import { Empty } from './Empty.tsx'
-import { memberGroup, memberName, memberStatus, Panel, revealTab, Snippet, RosterNote, useThreadRoster, useWhere, when, withMachines, type Jump, type MemberRow } from './Panels.tsx'
+import { memberGroup, memberName, memberStatus, Panel, Snippet, RosterNote, useThreadRoster, useWhere, when, withMachines, type Jump, type MemberRow } from './Panels.tsx'
+import { PanelTabs, revealTab } from './PanelTabs.tsx'
 import { STATUS_TEXT } from './Status.tsx'
 import { messageAuthorColor, peopleIn } from './scope.ts'
 import { parentName } from './guests/frames.ts'
@@ -904,14 +905,7 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
           <>
             {!desktop && <div className="panel-meta">
               <span className="num">{count}</span>
-              <span className="panel-tabs">
-                {(['newest', 'oldest'] as const).map((o) => (
-                  <button key={o} className={`tab${order === o ? ' on' : ''}`} onClick={() => setSort(o)}>
-                    {o === 'newest' ? 'Newest' : 'Oldest'}
-                    <i className="reach" aria-hidden="true" />
-                  </button>
-                ))}
-              </span>
+              <PanelTabs radio label="Order" value={order} onChange={setSort} tabs={[{ id: 'newest', label: 'Newest' }, { id: 'oldest', label: 'Oldest' }]} />
             </div>}
             {tab === 'media' ? (
               grid(tilesOf(results))

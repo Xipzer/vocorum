@@ -186,7 +186,7 @@ test.skipIf(!behaviour && !stills)('a phone: the site fills the sheet under its 
   const p = await f.page('phone')
   await open(p, [site('importer', 'Importer', 'running', 5173, `${SITE}/?cap=three`)], 'importer')
   await inSite(p).getByRole('heading', { name: 'Importer' }).waitFor()
-  expect(await pop(p).locator('.wss-width').count()).toBe(0)
+  expect(await pop(p).getByRole('radiogroup', { name: 'Width' }).count()).toBe(0)
   const [body, frame] = await Promise.all([pop(p).locator('.wsp-body').boundingBox(), pop(p).locator('.wss-frame').boundingBox()])
   expect([Math.round(frame!.width), Math.round(frame!.height)]).toEqual([Math.round(body!.width), Math.round(body!.height)])
   await pop(p).getByRole('button', { name: 'Full screen' }).click()

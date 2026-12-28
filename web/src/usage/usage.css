@@ -15,7 +15,7 @@
 }
 :is(.us-views, .us-range) + .not-loaded { margin-top: 12px; }
 .us-range {
-  margin: 8px 0 0;
+  margin: 12px 0 0;
 }
 .us-note {
   margin: 0 0 8px;

@@ -63,7 +63,7 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!behaviour)(`the U
     expect(await note.count()).toBe(0)
     // Another range that cannot be read does not stand there with the numbers of this one.
     answer = 'fail'
-    await page.getByRole('button', { name: '30 days' }).click()
+    await page.getByRole('radio', { name: '30 days' }).click()
     await note.waitFor()
     expect(await off.count()).toBe(0)
     await f.go(p, `#/c/${f.demo.kimaki.id}`)

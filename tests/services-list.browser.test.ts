@@ -140,7 +140,7 @@ test.skipIf(!ready)('a search and the counts narrow the list, whatever is folded
   try {
     const shown = () => panel(p).locator('.service-line > b').allInnerTexts()
     const count = (name: string) => panel(p).getByRole('button', { name, exact: true })
-    expect((await panel(p).locator('.service-filter').allInnerTexts()).map((t) => t.replace(/\s+/g, ' ').trim())).toEqual(['3 failed', '2 scheduled', '1 stopped'])
+    expect((await panel(p).locator('.filter-chip').allInnerTexts()).map((t) => t.replace(/\s+/g, ' ').trim())).toEqual(['3 failed', '2 scheduled', '1 stopped'])
     const search = panel(p).getByRole('textbox', { name: 'Find a service' })
     // By name, description, project, and the agent's thread.
     await search.fill('voice')

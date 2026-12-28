@@ -79,8 +79,8 @@ html[data-desktop] .side-panel.inbox-panel.popout {
   & .panel-count { display: none; }
   & .inbox-read-all { background: var(--fill-hover); color: var(--text-strong); }
   & .inbox-tabs { height: 42px; flex: none; padding: 0; box-shadow: inset 0 -1px var(--line-raised); }
-  & .panel-tabs { width: 100%; height: 100%; gap: 8px; }
-  & .panel-tabs .tab { flex: 1; min-width: 0; font: 600 14px/20px var(--font); padding: 0 0 8px; }
+  & .inbox-tabs .panel-tabs { width: 100%; height: 100%; gap: 8px; }
+  & .inbox-tabs .tab { flex: 1; min-width: 0; font: 600 15px/20px var(--font); padding: 0 0 8px; }
   & .inbox-read-all[aria-pressed=true] { color: var(--tab-accent, var(--accent-mark)); }
   & .panel-body { padding: 16px calc(var(--panel-inset) - var(--lane)) var(--foot-room) var(--panel-inset); }
   & .panel-body > .panel-section:first-child { margin-top: 0; }

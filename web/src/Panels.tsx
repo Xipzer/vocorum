@@ -40,7 +40,7 @@ import { focusWhenBack, MentionNotification, NotificationItem, Previewed, readOr
 import { focusBack, focusNow, holdAround, keepTab, leadsAway, marked, openerNow, pressesKept, underShields, useBackEntry, useLayer, useFocusKept } from './layers.ts'
 import { Dialog } from './Dialog.tsx'
 import { fitX } from './place.ts'
-import { useLineGlide } from './line-glide.ts'
+import { PanelTabs } from './PanelTabs.tsx'
 import { AgentCards } from './AgentCards.tsx'
 import { E } from './emoji.tsx'
 import { Markdown, type MarkdownContext } from './markdown.tsx'
@@ -91,7 +91,6 @@ import { Outline, Unread } from './LoadingRows.tsx'
 import { HeadUnread, Outlines, type OutlineOf } from './Outlines.tsx'
 import { known, refused } from './known.ts'
 import { readItem, W } from './menu-words.ts'
-import { haptic } from './haptics.ts'
 import { FormError } from './ErrorNote.tsx'
 import { NotLoaded } from './NotLoaded.tsx'
 import { Waits } from './WaitRing.tsx'
@@ -307,73 +306,6 @@ export const pageOverAll = () => [...covering].reverse().find((el) => {
   const box = el.isConnected && el.getBoundingClientRect()
   return box && box.left <= 0 && box.top <= 0 && box.right >= innerWidth && box.bottom >= document.documentElement.clientHeight
 })
-
-// A panel's tabs, as Discord's: the words, and under the chosen one a line that slides to the next
-// (on the compositor; at once with reduced motion). Arrow keys, Home and End move between them.
-/** Scrolls a strip of tabs (or the scroller it is in) just enough that its chosen tab is wholly in view. */
-export function revealTab(strip: HTMLElement) {
-  const on = strip.querySelector<HTMLElement>('[aria-selected="true"]')
-  for (let el = on?.parentElement; on && el && el !== strip.parentElement; el = el.parentElement) {
-    if (el.scrollWidth <= el.clientWidth) continue
-    // With the strip's own room beside it: flush at the edge it looks cut off, and as if nothing came after it.
-    // Where it stands in the strip, not where it is drawn: it may be on its way there (line-glide.ts).
-    let left = 0
-    for (let at: Element | null = on; at instanceof HTMLElement && at !== el; at = at.offsetParent) {
-      left += at.offsetLeft
-      if (at.offsetParent === el.offsetParent) { left -= el.offsetLeft; break }
-    }
-    const room = parseFloat(getComputedStyle(el).paddingInlineStart) || 0
-    if (left - room < el.scrollLeft) el.scrollLeft = left - room
-    else if (left + on.offsetWidth + room > el.scrollLeft + el.clientWidth) el.scrollLeft = left + on.offsetWidth + room - el.clientWidth
-    return
-  }
-}
-
-export function PanelTabs<T extends string>({ tabs, value, onChange, label, instant = false }: { tabs: Array<{ id: T; label: ReactNode }>; value: T; onChange: (id: T) => void; label: string; instant?: boolean }) {
-  const list = useRef<HTMLSpanElement>(null)
-  const [placed, setPlaced] = useState(false)
-  useLayoutEffect(() => { if (list.current) revealTab(list.current) }, [value, tabs.length])
-  // A count that comes or goes, or gets wider, moves the tabs beside it on to their new places.
-  useLineGlide(list, '.tab')
-  useLayoutEffect(() => {
-    if (instant) return
-    const el = list.current
-    const on = el?.querySelector<HTMLElement>('[aria-selected="true"]')
-    if (!el || !on) return
-    const place = () => {
-      // Measure both before writing either. A layout read between writes starts a
-      // slide at the old width, then cancels it to start another at the new width.
-      const { offsetLeft, offsetWidth } = on
-      el.style.setProperty('--beam-x', `${offsetLeft}px`)
-      el.style.setProperty('--beam-w', `${offsetWidth}`)
-    }
-    place()
-    setPlaced(true)
-    const observer = new ResizeObserver(place)
-    // The row too: its gaps follow the window, and move a tab that keeps its own width.
-    for (const part of [el, ...el.querySelectorAll('[role=tab]')]) observer.observe(part)
-    return () => observer.disconnect()
-  }, [value, tabs.length, instant])
-  const key = (e: React.KeyboardEvent, i: number) => {
-    const next = e.key === 'ArrowRight' ? i + 1 : e.key === 'ArrowLeft' ? i - 1 : e.key === 'Home' ? 0 : e.key === 'End' ? tabs.length - 1 : null
-    if (next === null) return
-    e.preventDefault()
-    const t = tabs[(next + tabs.length) % tabs.length]!
-    onChange(t.id)
-    list.current?.querySelectorAll<HTMLElement>('[role=tab]')[tabs.indexOf(t)]?.focus()
-  }
-  return (
-    <span ref={list} className="panel-tabs" role="tablist" aria-label={label} data-instant={instant || undefined} data-placed={(!instant && placed) || undefined}>
-      {tabs.map((t, i) => (
-        <button key={t.id} type="button" role="tab" aria-selected={value === t.id} tabIndex={value === t.id ? 0 : -1} className={`tab${value === t.id ? ' on' : ''}`} onClick={() => onChange(t.id)} onKeyDown={(e) => key(e, i)}>
-          {t.label}
-          <i className="reach" aria-hidden="true" />
-        </button>
-      ))}
-      {!instant && <i className="panel-tab-beam" aria-hidden="true" />}
-    </span>
-  )
-}
 
 // A panel shown as a tab of a page (ChannelPage): only what it holds. The page is its frame, its
 // head, its way in and out and its place on the layer stack, so Members, Pins and Threads are the
@@ -1198,28 +1130,6 @@ function useDensity(): [Density, (d: Density) => void] {
   return [d, (next) => { localStorage.setItem(DENSITY_KEY, next); set(next) }]
 }
 
-// All · Hide routine · Focus, as a radio group the arrows move along.
-function DensitySwitch({ value, onChange }: { value: Density; onChange: (d: Density) => void }) {
-  const buttons = useRef<Array<HTMLButtonElement | null>>([])
-  const step = (e: React.KeyboardEvent, i: number) => {
-    const by = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0
-    if (!by) return
-    e.preventDefault()
-    const to = (i + by + DENSITIES.length) % DENSITIES.length
-    onChange(DENSITIES[to]!.id)
-    buttons.current[to]?.focus()
-  }
-  return (
-    <div className="segmented cm-density" role="radiogroup" aria-label="Show">
-      {DENSITIES.map((d, i) => (
-        <button key={d.id} ref={(el) => { buttons.current[i] = el }} type="button" role="radio" aria-checked={d.id === value} tabIndex={d.id === value ? 0 : -1} className="segment" onClick={() => { if (d.id !== value) haptic('selection'); onChange(d.id) }} onKeyDown={(e) => step(e, i)}>
-          {d.label}
-        </button>
-      ))}
-    </div>
-  )
-}
-
 // The places the grouped view can be limited to: his servers, and his DMs when he has any.
 const mentionPlaces = (dms: boolean) => [...store.guilds().map((g) => ({ id: g.id, name: g.name })), ...(dms ? [{ id: DM_GUILD, name: 'Direct Messages' }] : [])]
 
@@ -1336,7 +1246,7 @@ function CompactMentions({ source, onJump, only, setOnly, hidden: filteredOut }:
           {error && <InboxRead line error={error} retry={source.retry} />}
           {(list?.length ?? 0) > 0 && (
             <div className="cm-bar">
-              <DensitySwitch value={density} onChange={setDensity} />
+              <PanelTabs radio label="Show" value={density} onChange={setDensity} tabs={DENSITIES} />
               {plan.cleared.length > 0 ? (
                 <button className="button cm-clear" onClick={clearOld} title={`Mark read every mention older than ${OLD_DAYS} days that asks nothing; questions and failures stay`}>
                   Clear old FYI <span className="num">{plan.cleared.length}</span>

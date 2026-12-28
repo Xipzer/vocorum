@@ -2,7 +2,7 @@
 // And the line above his own card that tells of a computer that was added, or can be now, on every device of his: it is
 // what says so if it was not he.
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { api, type AddedComputer, type ComputerLine, type ComputersPage } from './api.ts'
 import { CommandLine } from './CommandLine.tsx'
 import { Confirm } from './Confirm.tsx'
@@ -21,6 +21,7 @@ import { clock, clockLeft, dateTime, machineLabel } from './text.ts'
 import { isMobile } from './viewport.ts'
 import { Waits, WaitLine } from './WaitRing.tsx'
 import { every } from './seconds.ts'
+import { PanelTabs } from './PanelTabs.tsx'
 
 export const ADD_COMPUTER_FEATURE = 'add-computer-v1'
 const NONE = { line: null, added: [] }
@@ -46,19 +47,6 @@ function Remove({ name, onClose }: { name: string; onClose: () => void }) {
       <p>To remove the programs too, run on that computer:</p>
       <CommandLine text="vocorum uninstall --yes" />
     </Confirm>
-  )
-}
-
-function Choice<T extends string>({ label, all, value, onChange }: { label: string; all: Array<{ id: T; label: string }>; value: T; onChange: (id: T) => void }) {
-  const buttons = useRef<Array<HTMLButtonElement | null>>([])
-  const move = (to: number) => { const next = (to + all.length) % all.length; onChange(all[next]!.id); buttons.current[next]?.focus() }
-  return (
-    <div className="segmented add-system" role="radiogroup" aria-label={label}>
-      {all.map((o, i) => (
-        <button key={o.id} ref={(el) => { buttons.current[i] = el }} type="button" role="radio" aria-checked={o.id === value} tabIndex={o.id === value ? 0 : -1} className="segment" onClick={() => onChange(o.id)}
-          onKeyDown={(e) => { if (e.key === 'ArrowRight') move(i + 1); else if (e.key === 'ArrowLeft') move(i - 1) }}>{o.label}</button>
-      ))}
-    </div>
   )
 }
 
@@ -118,7 +106,7 @@ export function AddComputer({ onClose }: { onClose: () => void }) {
         : came ? (
           <p className="add-computer-came" role="status">{came.connected ? <WaitLine done>{machineLabel(came.name)} is connected.</WaitLine> : <WaitLine>{machineLabel(came.name)} was added. Its agent is starting</WaitLine>}</p>
         ) : open ? <>
-          <Choice label="Its system" all={[{ id: 'windows', label: 'Windows' }, { id: 'unix', label: 'Mac or Linux' }]} value={system} onChange={setSystem} />
+          <PanelTabs radio label="Its system" tabs={[{ id: 'windows', label: 'Windows' }, { id: 'unix', label: 'Mac or Linux' }]} value={system} onChange={setSystem} />
           <p>Run this in {system === 'windows' ? 'PowerShell' : 'the terminal'} on the other computer.</p>
           <CommandLine text={command!} />
           {isMobile() && typeof navigator.share === 'function' && <>

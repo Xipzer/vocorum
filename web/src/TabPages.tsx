@@ -5,7 +5,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 import { followSwipe, scrollsAcross } from './gesture.ts'
 import { motionAt, reducedMotion } from './motion.ts'
-import { PanelTabs } from './Panels.tsx'
+import { PanelTabs } from './PanelTabs.tsx'
 import { listen } from './perf.ts'
 import { offTop, roomIn } from './scroller.ts'
 

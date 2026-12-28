@@ -219,7 +219,7 @@ export function WorkspaceList({ rows, before, after, finish }: { rows: ListRow[]
           {query && <button className="icon-button" onClick={() => { setQuery(''); field.current?.focus({ preventScroll: true }) }} aria-label="Clear search"><Icon name="close" /></button>}
         </label>
         {kinds.length > 1 && <div className="wsl-kinds" role="group" aria-label="Kind">
-          {kinds.map((k) => <button key={k} className="wsl-kind" aria-pressed={kind === k} onClick={() => setOnly(kind === k ? null : k)}>{KINDS[k][1]}</button>)}
+          {kinds.map((k) => <button key={k} className="filter-chip" aria-pressed={kind === k} onClick={() => setOnly(kind === k ? null : k)}>{KINDS[k][1]}</button>)}
         </div>}
       </div>}
       <div className="wsl-scroll" role="menu" aria-label="Workspace" tabIndex={-1} data-autofocus data-rows>

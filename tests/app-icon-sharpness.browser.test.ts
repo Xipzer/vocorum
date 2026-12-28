@@ -43,7 +43,7 @@ const picker = async (p: Page) => {
   await p.getByRole('dialog', { name: 'Settings' }).getByRole('button', { name: /Appearance/ }).first().click()
   const group = p.getByRole('radiogroup', { name: 'App icon' })
   await group.waitFor()
-  await p.getByRole('group', { name: 'Icon location' }).getByRole('button', { name: 'In app' }).click()
+  await p.getByRole('radiogroup', { name: 'Icon location' }).getByRole('radio', { name: 'In app' }).click()
   return group
 }
 

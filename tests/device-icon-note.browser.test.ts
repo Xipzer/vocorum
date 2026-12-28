@@ -32,7 +32,7 @@ const picker = async (p: Page) => {
   await group.waitFor()
   return group
 }
-const location = (p: Page, name: 'In app' | 'On device') => p.getByRole('group', { name: 'Icon location' }).getByRole('button', { name }).click()
+const location = (p: Page, name: 'In app' | 'On device') => p.getByRole('radiogroup', { name: 'Icon location' }).getByRole('radio', { name }).click()
 const choices = (p: Page) => p.locator('input[name="app-icon"]').evaluateAll(inputs => inputs.map(i => (i as HTMLInputElement).value))
 
 for (const [shell, supported] of Object.entries(SHELLS))
@@ -63,7 +63,7 @@ for (const [shell, supported] of Object.entries(SHELLS))
       if (fewer) {
         // Under the grid, in the muted note colour, and nothing to press.
         const where = await line.evaluate((el) => {
-          const grid = el.parentElement!.querySelector('[role="radiogroup"]')!
+          const grid = el.parentElement!.querySelector('[role="radiogroup"][aria-label="App icon"]')!
           const probe = document.createElement('i')
           probe.style.color = 'var(--text-muted)'
           el.parentElement!.append(probe)

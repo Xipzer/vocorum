@@ -582,7 +582,7 @@ test.skipIf(!ready)('settings: the app icon row is the set drawn from the logo (
   await openSettings(page)
   await dialog(page).getByRole('button', { name: 'Appearance', exact: true }).click()
   const row = (p: Page) => dialog(p).getByRole('radiogroup', { name: 'App icon' })
-  const onDevice = (p: Page) => dialog(p).getByRole('button', { name: 'On device', exact: true }).click()
+  const onDevice = (p: Page) => dialog(p).getByRole('radio', { name: 'On device', exact: true }).click()
   await onDevice(page)
   const icons = row(page)
   await icons.scrollIntoViewIfNeeded()

@@ -22,7 +22,7 @@ const picker = async (p: Page) => {
   return group
 }
 
-const location = (p: Page, name: 'In app' | 'On device') => p.getByRole('group', { name: 'Icon location' }).getByRole('button', { name }).click()
+const location = (p: Page, name: 'In app' | 'On device') => p.getByRole('radiogroup', { name: 'Icon location' }).getByRole('radio', { name }).click()
 // Glass is iOS's to draw: the Home Screen has it, our own button does not.
 const ids = icons.map(i => i.id), own = icons.filter(i => !('only' in i)).map(i => i.id)
 const legacy = ['vocorum', 'pink', 'blurple', 'cyan', 'paper', 'onyx']

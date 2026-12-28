@@ -62,7 +62,7 @@ for (const size of ['desktop', 'phone'] as const) {
       expect(await p.locator('.services-button, .scheduled-button').count()).toBe(0)
       const tab = await openDashboardTab(p, 'Services', size === 'phone')
       const counts = tab.locator('.service-counts')
-      const filters = async () => (await counts.locator('.service-filter').allInnerTexts()).map((t) => t.replace(/\s+/g, ' ').trim())
+      const filters = async () => (await counts.locator('.filter-chip').allInnerTexts()).map((t) => t.replace(/\s+/g, ' ').trim())
       expect(await filters()).toEqual(['2 failed'])
       expect(await counts.getAttribute('aria-label')).toBe('Services: 2 failed, 3 healthy')
       expect(await tab.locator('.service-broken .service-line > b').allInnerTexts()).toEqual(['backfill', 'price-feed'])

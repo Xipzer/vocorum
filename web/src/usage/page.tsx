@@ -22,12 +22,13 @@ import { PushesHere } from '../PushesHere.tsx'
 import { onUsageView, setCounting, takeUsageView, useUsageState } from './state.ts'
 import { hasSpeed, Speed } from './speed.tsx'
 import { hasTimeline, Timeline } from './timeline.tsx'
+import { PanelTabs } from '../PanelTabs.tsx'
 
 type Range = (typeof RANGES)[number]
 
 // Limits first: what the page is for. What the owner uses of the app itself is its second view.
-const VIEWS = [['plans', 'Limits'], ['activity', 'Activity'], ['timeline', 'Timeline'], ['speed', 'Speed']] as const
-type View = (typeof VIEWS)[number][0]
+const VIEWS = [{ id: 'plans', label: 'Limits' }, { id: 'activity', label: 'Activity' }, { id: 'timeline', label: 'Timeline' }, { id: 'speed', label: 'Speed' }] as const
+type View = (typeof VIEWS)[number]['id']
 
 const kept = known<UsageReport>()
 
@@ -210,13 +211,7 @@ export function UsagePage({ onMenu, onOpen }: { onMenu: () => void; onOpen: (id:
       </header>
       <div ref={body} className="messages">
         <div className={`ov us${view === 'activity' ? '' : ` ${view}`}`}>
-          <div className="us-views segmented" role="tablist" aria-label="Usage">
-            {VIEWS.filter(([id]) => offered(id)).map(([id, label]) => (
-              <button key={id} role="tab" aria-selected={view === id} className="segment" onClick={() => setView(id)}>
-                {label}
-              </button>
-            ))}
-          </div>
+          <div className="us-views"><PanelTabs label="Usage" value={view} onChange={setView} tabs={VIEWS.filter(({ id }) => offered(id))} /></div>
           {view === 'plans' ? (
             <Plans onOpen={onOpen} />
           ) : view === 'timeline' ? (
@@ -225,13 +220,7 @@ export function UsagePage({ onMenu, onOpen }: { onMenu: () => void; onOpen: (id:
             <Speed />
           ) : (
             <>
-              <div className="us-range panel-tabs" role="group" aria-label="Range">
-                {RANGES.map((r) => (
-                  <button key={r} className={`tab${days === r ? ' on' : ''}`} aria-pressed={days === r} onClick={() => setDays(r)}>
-                    {r} days
-                  </button>
-                ))}
-              </div>
+              <div className="us-range"><PanelTabs radio label="Range" value={days} onChange={setDays} tabs={RANGES.map((r) => ({ id: r, label: `${r} days` }))} /></div>
               {error && unread ? <NotLoaded line={Boolean(report)} retry={() => setAgain((n) => n + 1)} meanwhile={report ? null : <Outlines of="counted" label="Loading the counts" />}>{error}</NotLoaded> : <FormError>{error}</FormError>}
               {!report && !error && <Outlines of="counted" label="Loading the counts" />}
               {report && report.total.rows === 0 && (

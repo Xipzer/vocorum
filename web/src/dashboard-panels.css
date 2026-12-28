@@ -11,7 +11,7 @@
   & .panel-close { display: inline-grid; }
   & .dashboard-tabs { flex: none; height: 44px; padding: 0; box-shadow: inset 0 -1px var(--line-raised); }
   & .dashboard-tabs .panel-tabs { width: 100%; height: 100%; gap: 8px; }
-  & .dashboard-tabs .tab { flex: 1; min-width: 0; padding: 0 0 6px; font: 600 14px/20px var(--font); }
+  & .dashboard-tabs .tab { flex: 1; min-width: 0; padding: 0 0 6px; font: 600 15px/20px var(--font); }
   & .dashboard-tabs .tab:has(.count-badge) { flex: 1.25; display: flex; align-items: center; justify-content: center; gap: 4px; }
   & .panel-body { flex: 1 1 auto; min-height: 0; overflow-y: var(--lane-y); padding: 8px calc(var(--panel-inset) - var(--lane)) var(--foot-room) var(--panel-inset); }
   & .services-tabs { padding-inline: var(--panel-inset); }
@@ -34,7 +34,6 @@
   width: min(100%, var(--pop-w)); height: min(90dvh, 820px); max-height: none;
   border-radius: var(--r-sheet-top) var(--r-sheet-top) 0 0; padding-bottom: env(safe-area-inset-bottom);
   &::before { content: ''; display: block; position: relative; inset: auto; flex: none; margin: 8px auto 0; width: 36px; height: 4px; border-radius: 4px; background: var(--fill-press); }
-  & .dashboard-tabs .tab { font-size: 13px; }
   & .panel-subhead { padding-inline: var(--panel-inset); }
   /* Back's arrow stands where the words under it begin; its box stays inside the sheet. */
   & .panel-subhead .panel-here { margin-left: -12px; }

@@ -90,6 +90,20 @@
 .panel-tabs[data-placed] > .panel-tab-beam {
   display: block;
 }
+/* A choice within a page: smaller than the page's own tabs, and no rule under its row. */
+.panel-tabs.inner {
+  flex: none;
+  gap: 20px;
+  width: max-content;
+  max-width: 100%;
+}
+.panel-tabs.inner > .tab {
+  flex: none;
+  height: 32px;
+  padding: 0;
+  font: 500 14px/20px var(--font);
+  white-space: nowrap;
+}
 /* Under a finger it goes with the pages (TabPages.tsx). */
 .panel-tabs[data-held] > .panel-tab-beam {
   transition: none;
@@ -118,14 +132,14 @@
 .panel-tabs > .tab {
   transition: color var(--t-fast);
 }
-.panel-tabs[role=tablist] > .tab.on {
+.panel-tabs > .tab.on {
   color: var(--tab-ink);
 }
 @media (hover: hover) {
-  .panel-tabs[role=tablist] > .tab:hover {
+  .panel-tabs > .tab:not(.on):hover {
     color: var(--text-strong);
   }
-  .panel-tabs[role=tablist]:not([data-instant]) > .tab:not(.on):hover {
+  .panel-tabs:not([data-instant]) > .tab:not(.on):hover {
     box-shadow: inset 0 -2px var(--tab-ink);
   }
 }

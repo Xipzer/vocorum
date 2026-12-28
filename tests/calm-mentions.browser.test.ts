@@ -244,9 +244,9 @@ test.skipIf(!behaviour)('density: Hide routine by default, Focus only what needs
   const p = await open(undefined, {})
   const density = p.getByRole('radiogroup', { name: 'Show' })
   expect(await density.getByRole('radio', { checked: true }).textContent()).toBe('Hide routine')
-  // The chosen one is raised: a fill the others do not have.
-  const fill = (name: string) => density.getByRole('radio', { name }).evaluate((e) => getComputedStyle(e).backgroundColor)
-  expect(await fill('Hide routine')).not.toBe(await fill('All'))
+  // The chosen one has the accent, over its line.
+  const ink = (name: string) => density.getByRole('radio', { name }).evaluate((e) => getComputedStyle(e).color)
+  expect(await ink('Hide routine')).not.toBe(await ink('All'))
   // The daily alert (15) and the watcher (7) are routine; the rest shows.
   expect(await row(p, 'Tide board health').count()).toBe(0)
   expect(await row(p, 'Watcher alert').count()).toBe(0)

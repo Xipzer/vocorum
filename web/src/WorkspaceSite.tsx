@@ -13,7 +13,7 @@ import { appCan, appReady, native, siteFrame } from './native.ts'
 import { isPhone } from './viewport.ts'
 import type { WorkspaceItem } from './workspace-items.ts'
 import { WorkspaceLink } from './WorkspaceAction.tsx'
-import { haptic } from './haptics.ts'
+import { PanelTabs } from './PanelTabs.tsx'
 import { PageWaits } from './LoadingRows.tsx'
 import { store, useStore } from './store.ts'
 import { noMessageBox } from './takes-message.ts'
@@ -166,13 +166,7 @@ export function useSite({ thread, item, onCompose }: { thread: string; item: Wor
         <Icon name="retry" />
       </button>
       {!phone && (
-        <div className="segmented wss-width" role="radiogroup" aria-label="Width">
-          {WIDTHS.map((w) => (
-            <button key={w.id} type="button" role="radio" aria-checked={w.id === width} className="segment num" onClick={() => { if (w.id !== width) haptic('selection'); setWidth(w.id) }}>
-              {w.label}
-            </button>
-          ))}
-        </div>
+        <PanelTabs radio label="Width" value={width} onChange={setWidth} tabs={WIDTHS} />
       )}
     </div>
   )

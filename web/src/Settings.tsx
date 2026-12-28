@@ -94,6 +94,7 @@ import { firstSign } from '../../src/signs.ts'
 import { deviceIcon, DeviceSign } from './device-sign.tsx'
 import { MachineFace } from './MachineFace.tsx'
 import { directionOf, inSentence, sideBySide } from './direction.ts'
+import { PanelTabs } from './PanelTabs.tsx'
 
 const LEVELS: Array<{ id: NotifyLevel; label: string; note: string }> = [
   { id: 'all', label: LEVEL_TEXT.all, note: 'Every new message notifies you.' },
@@ -1308,10 +1309,7 @@ function AppIcons() {
     device.scope === 'home' ? 'The icon on your Home Screen.' : device.scope === 'running' ? 'The icon in the Dock or taskbar while Vocorum is open.' : native ? 'The device icon is unavailable in this app.' : 'The icon in this browser’s tab.'
   return (
     <Group title="App icon" note={note}>
-      <div className="settings-icon-target" role="group" aria-label="Icon location">
-        <button type="button" aria-pressed={inApp} onClick={() => setInApp(true)}>In app</button>
-        <button type="button" aria-pressed={!inApp} onClick={() => setInApp(false)}>On device</button>
-      </div>
+      <PanelTabs radio label="Icon location" value={inApp ? 'app' : 'device'} onChange={(to) => setInApp(to === 'app')} tabs={[{ id: 'app', label: 'In app' }, { id: 'device', label: 'On device' }]} />
       <div className="settings-themes icons" role="radiogroup" aria-label="App icon">
         {offered.map((i) => (
           <label key={i.id} className={`settings-theme${current === i.id ? ' on' : ''}`}>

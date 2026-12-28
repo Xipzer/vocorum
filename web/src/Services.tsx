@@ -19,7 +19,8 @@ import { Logs } from './Logs.tsx'
 import { askAboutOther, LOOK_MS, OtherServices, useMachinesOff, useOtherServices, useUnplaced } from './MachineServices.tsx'
 import { SERVICE_LOG_FEATURE, useServiceLog } from './service-log.ts'
 import { Empty } from './Empty.tsx'
-import { Panel, PanelTabs } from './Panels.tsx'
+import { Panel } from './Panels.tsx'
+import { PanelTabs } from './PanelTabs.tsx'
 import { ServiceLine } from './ServiceLine.tsx'
 import { room, SERVICE_DOT, SERVICE_LABEL, serviceBroken, short } from './service-words.ts'
 import { lastRead } from './last-read.ts'
@@ -445,7 +446,7 @@ export function ServicesPanel({ onClose, onOpen, scope }: { onClose: () => void;
     <Panel title="Services" icon="service" count={[...list.filter((s) => s.kind === 'service'), ...(mine?.services ?? [])].filter((s) => s.status === 'running').length} onClose={onClose}>
       {offered && (
         <div className="panel-meta services-tabs">
-          <PanelTabs label="Services" value={tab} onChange={pick} tabs={[{ id: 'thread', label: 'thread' in offered ? 'This thread' : 'This agent' }, { id: 'all', label: 'All' }]} />
+          <PanelTabs inner label="Services" value={tab} onChange={pick} tabs={[{ id: 'thread', label: 'thread' in offered ? 'This thread' : 'This agent' }, { id: 'all', label: 'All' }]} />
         </div>
       )}
       <div ref={listBox} className="panel-body services-list" {...liveRows}>
@@ -457,9 +458,9 @@ export function ServicesPanel({ onClose, onOpen, scope }: { onClose: () => void;
             <label className="service-search"><Icon name="search" size={18} /><input dir="auto" value={query} placeholder="Find a service" aria-label="Find a service" spellCheck={false} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape' && query) { e.stopPropagation(); setQuery('') } }} /></label>
             <div className="service-counts" role="group" aria-label={`Services: ${[failing && `${failing} failed`, healthy && `${healthy} healthy`].filter(Boolean).join(', ') || 'none running'}`}>
               {FILTERS.filter((f) => counts[f] > 0).map((f) => (
-                <button type="button" key={f} className={`service-filter ${f.replace(' ', '-')}`} aria-pressed={chosen === f} onClick={() => setFilter(chosen === f ? null : f)}><b className="num">{counts[f]}</b> {f}</button>
+                <button type="button" key={f} className={`filter-chip ${f.replace(' ', '-')}`} aria-pressed={chosen === f} onClick={() => setFilter(chosen === f ? null : f)}><b className="num">{counts[f]}</b> {f}</button>
               ))}
-              {unread && UNREAD_COUNTS.map((of) => <span key={of} className="service-filter" aria-hidden="true"><Unread of={of} /></span>)}
+              {unread && UNREAD_COUNTS.map((of) => <span key={of} className="filter-chip" aria-hidden="true"><Unread of={of} /></span>)}
             </div>
           </div>
         )}

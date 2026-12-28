@@ -9,6 +9,7 @@ import { Dialog } from '../Dialog.tsx'
 import { FormError } from '../ErrorNote.tsx'
 import { NotLoaded } from '../NotLoaded.tsx'
 import { haptic } from '../haptics.ts'
+import { PanelTabs } from '../PanelTabs.tsx'
 import { useWhenBack } from '../hub-away.ts'
 import { Icon } from '../icons.tsx'
 import { PageWaits } from '../LoadingRows.tsx'
@@ -154,14 +155,7 @@ function Choices({ target, title, look, userId, onClose }: { target: ShareTarget
           )}
           <div className="share-part">
             <h3>Starting</h3>
-            <div className="segmented share-from" role="radiogroup" aria-label="Starting">
-              {([['now', 'From now on'], ['start', 'Everything so far']] as const).map(([id, label]) => (
-                <label key={id} className="segment">
-                  <input type="radio" name="share-from" value={id} checked={from === id} onChange={() => { haptic('selection'); setFrom(id) }} />
-                  <span>{label}</span>
-                </label>
-              ))}
-            </div>
+            <PanelTabs radio label="Starting" value={from} onChange={setFrom} tabs={[{ id: 'now', label: 'From now on' }, { id: 'start', label: 'Everything so far' }]} />
             {from === 'start' && <InIt found={inIt} who={person.name} messages={messages} onLook={() => setLooking(true)} onAgain={search} />}
           </div>
           <div className="share-row">
