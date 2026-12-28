@@ -6,15 +6,9 @@
 .sheet-item > :has(.of-limits) { flex: 1; min-width: 0; }
 .sheet-sub-label:has(> .of-limits) { display: block; width: 100%; }
 .settings-thing > .db-account-mark { place-items: center; }
-:is(.side-panel, .panel-sheet) .pushes-here > .behind { background: var(--sheet); }
 .chat .pushes-here > .behind { background: var(--bg-2); }
 /* On a page of the app the head is as high as the page's own, which stands under the status bar. */
 .settings-layer.phone.pushes-here:is(.chat *) .settings-phone-head { height: calc(var(--header) + var(--screen-top)); padding-top: var(--screen-top); }
-/* Three measures side by side, each its name and its number over a thin bar. */
-.db-mini { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; padding-top: 6px; }
-.db-mini > span { display: grid; grid-template-columns: 1fr auto; gap: 4px; font: 400 12px/16px var(--font); color: var(--text-muted); }
-.db-mini b { font-weight: 500; color: var(--text); }
-.db-mini .measure-bar { grid-column: 1 / -1; height: 4px; }
 /* A login: its plan and its computers, its number at the end, and the bar of that under both, as wide as they are. */
 .of-limits { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 6px 12px; min-height: 18px; padding-top: 2px; }
 /* One without a limit keeps the room of its bar: the rows are all of one height, as their outlines are. */
@@ -23,17 +17,5 @@
 .of-limits > .usage-bar { grid-column: 1 / -1; height: 4px; margin: 0; }
 .of-limits > small { min-width: 0; white-space: nowrap; overflow: clip visible; text-overflow: ellipsis; font: 400 13px/18px var(--font); text-align: right; }
 .pl > .cards { margin-top: 24px; }
-.side-panel .cards > .settings-group { margin-bottom: 12px; }
 .settings-item.with-lead > .db-account-mark { grid-area: auto; width: 26px; }
 .settings-thing > .db-account-mark { width: 72px; height: 72px; border-radius: 50%; background: var(--group); grid-area: auto; }
-/* Computers in Machines, beside Services: one card for the list, 44 for one line and 52 for two; one with meters is as tall as they need. */
-.in-lines > .settings-group { overflow: clip; border: 1px solid var(--line-raised); border-radius: var(--r-group); }
-.settings-layer.phone.in-lines > .settings-group > .settings-item { min-height: 44px; padding: 0 12px; gap: 12px; --words: 0px; }
-.settings-layer.phone.in-lines > .settings-group > .settings-item:has(.settings-item-note) { min-height: 52px; padding-block: 8px; }
-.in-lines .settings-item > .db-face { --face: 24px; }
-.in-lines .settings-name { font: 600 14px/18px var(--font); }
-.in-lines > .db-copy { padding-inline: 12px; }
-.pushes-here .behind .db-copy { padding-inline: 16px; }
-/* Numbers as wide in every row, so that what is drawn beside them ends at one edge. */
-.pushes-here .settings-item:has(.measure-bar, .db-spark) > .settings-value { min-width: 100px; justify-content: flex-end; text-align: right; }
-.settings-item-note .db-spark { display: block; margin: 8px 0 4px; }

@@ -263,6 +263,7 @@ for (const phone of ['browser', 'app'] as const) for (const tab of TABS) {
       const { p, panel, reads } = s
       await s.poll(22)
       await s.shown(22)
+      if (tab === 'Stats') expect(await s.history()).toEqual([2, 2])
       await s.poll(77, code, true)
       const before = { ...reads }
       await pauseBack(s)
@@ -314,10 +315,12 @@ for (const phone of ['browser', 'app'] as const) for (const tab of TABS) {
       if (tab === 'Stats') {
         expect.soft(await panel.locator('[aria-label="CPU"]').evaluateAll(nodes => nodes.map(n => n.getAttribute('aria-valuenow'))))
           .toEqual(again ? ['44', '45'] : ['77', '78'])
+        expect.soft(await s.history()).toEqual(loss === 'machine-stats' ? [] : again ? [3] : [3, 3])
         expect(reads).toEqual({ ...before, live: before.live + Number(again) })
       }
       await s.poll(88)
       await s.shown(88)
+      if (tab === 'Stats') expect(await s.history()).toEqual(removed ? [2, 4] : loss === 'sibling' ? [4, 2] : again ? [2, 2] : [4, 4])
     }, 15000])
   }
 }
@@ -353,7 +356,9 @@ for (const who of ['owner', 'device']) for (const tab of ['Stats', 'Usage'] as c
   await s.state(who)
   await s.shown(44)
   await s.release()
+  expect(await s.history()).toEqual([])
   await s.poll(55); await s.shown(55)
+  if (tab === 'Stats') expect(await s.history()).toEqual([2])
   const result = await s.p.evaluate(() => { document.body.dataset.done = 'yes'; return { ...document.body.dataset } })
   expect(result.started).toBe('true')
   expect(Number(result.frames)).toBeGreaterThan(1)

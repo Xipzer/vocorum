@@ -17,7 +17,7 @@ const surfaces = [
   // A phone's Inbox is Discord's Notifications page: its rows are `.notif-open`, with no swipe.
   ['Notifications', 'inbox', '.notif-open'],
   ['Agents', 'agents', '.today-main'],
-  ['Machines', 'machines', '.in-lines .settings-name'],
+  ['Machines', 'machines', '.db-machine-words'],
 ] as const
 const proof = process.env['DRAWER_PROOF']
 for (const [title, key, selector] of surfaces) for (const theme of ['vocorum', 'dark']) {
@@ -116,7 +116,7 @@ for (const [title, key, selector] of surfaces) for (const theme of ['vocorum', '
       if (closed) await trigger.tap()
       await row.waitFor()
       await settled()
-      const tapTarget = key === 'machines' ? drawer.locator('[role=tab]:not([aria-selected=true])').first() : row
+      const tapTarget = key === 'machines' ? drawer.locator('.db-machine-acts button, [role=tab]:not([aria-selected=true])').first() : row
       await tapTarget.evaluate(el => el.addEventListener('click', () => sessionStorage.setItem('drawer-tap', 'yes'), { once: true }))
       await tapTarget.tap()
       expect(await p.evaluate(() => sessionStorage.getItem('drawer-tap'))).toBe('yes')

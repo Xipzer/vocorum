@@ -45,9 +45,9 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!behaviour)(`${siz
     if (size === 'phone') await p.locator('.chat-header .menu').first().tap()
     const panel = await openDashboardTab(p, 'Stats', size === 'phone')
     await panel.locator('.db-meter[role=meter]').nth(8).waitFor()
-    // The line of a processor needs two readings. On a phone it stands on the computer's page, and in the list is a bar.
-    if (size === 'desktop') await expect.poll(() => panel.locator('.db-spark-line').count(), { timeout: 30_000 }).toBe(3)
-    expect(await read(panel.locator('.measure-bar:not([data-none])'))).toEqual(asFull(...(size === 'phone' ? [97, 90, 89, 75, 74, 74, 40, 2] : [97, 89, 74, 40, 2])))
+    // The line of a processor needs two readings.
+    await expect.poll(() => panel.locator('.db-spark-line').count(), { timeout: 30_000 }).toBe(3)
+    expect(await read(panel.locator('.measure-bar:not([data-none])'))).toEqual(asFull(97, 89, 74, 40, 2))
     await openDashboardTab(p, 'Usage', size === 'phone')
     await panel.locator('.db-account').nth(6).waitFor()
     expect(await read(panel.locator('.db-account .usage-bar'))).toEqual(asFull(100, 100, 82, 80, 79, 36, 9))

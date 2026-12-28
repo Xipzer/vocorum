@@ -230,7 +230,7 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!ready)(`Machines 
     await f.go(p, `#/c/${f.demo.kimaki.id}`)
     if (size === 'phone') await p.locator('.chat-header .menu').first().tap()
     await p.locator('.machines-button').first().click()
-    await p.locator('.machines-panel :is(.db-machine, .in-lines .settings-item)').first().waitFor()
+    await p.locator('.machines-panel .db-machine').first().waitFor()
   }
   await machines()
   const line = p.locator('.machines-panel .db-copy')

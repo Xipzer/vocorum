@@ -32,8 +32,6 @@ import { Outlines } from './Outlines.tsx'
 import { because, couldNotRead } from './failure.ts'
 import { Waits, WaitsLink } from './WaitRing.tsx'
 import { every } from './seconds.ts'
-import { Item } from './SettingsKit.tsx'
-import { Switch } from './Switch.tsx'
 
 type Status = { hub_on: boolean; machine_on: boolean; /** The machine's own switch is turned from here. */ switches?: boolean; /** Why there can be none on it. */ missing?: string; online: boolean; level_ok: boolean; /** What brings the hub to that level, run on its own computer. */ level_commands?: string[]; session: { opened_at: number; device: string; /** This device's own, waiting for it. */ left?: boolean } | null }
 type Entry = { session: string; kind: 'open' | 'command' | 'note' | 'close'; text: string | null; device: string; at: number }
@@ -131,22 +129,6 @@ function Setup({ machine, onLevel }: { machine: string; onLevel: (lacks: string[
       {problem?.unread ? <NotLoaded line className="tm-problem" reads={() => void read()} meanwhile={null}>{problem.words}</NotLoaded> : <FormError>{problem?.words}</FormError>}
     </li>
   )
-}
-
-/** Whether a computer has a terminal, on its own page: turning it on asks for his passkey. */
-export function TerminalSwitch({ machine }: { machine: string }) {
-  const { status, problem, setProblem, read } = useStatus(machine, false)
-  const [doing, setDoing] = useState(false), { here } = useConfirmers()
-  const url = terminalUrl(machine)
-  const turn = async (on: boolean) => {
-    setDoing(true)
-    setProblem(null)
-    try {
-      await (on ? confirmed(`${url}/confirm`, { action: 'switch' }, { route: url, method: 'PUT', body: { on } }) : call(url, { method: 'PUT', json: { on } }))
-    } catch (e) { const words = said(on ? 'Not turned on.' : 'Not turned off.', e); setProblem(words ? { words } : null) } finally { setDoing(false); void read() }
-  }
-  const on = Boolean(status?.hub_on)
-  return <><Item label="Allow terminal" note="Ends after 2 hours. What ran is kept."><Switch label="Terminal" checked={on} saving={doing} disabled={!status || Boolean(status.missing) || (!on && (!here || !canConfirm()))} onChange={(next) => void turn(next)} /></Item><FormError>{problem?.words}</FormError></>
 }
 
 /** Asked before what ran in one session is gone. */

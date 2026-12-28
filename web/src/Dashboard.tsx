@@ -11,11 +11,6 @@ import { Empty } from './Empty.tsx'
 import { EmbeddedPanels, InboxRead, Panel, ScheduledPanel, type Jump } from './Panels.tsx'
 import { PanelTabs } from './PanelTabs.tsx'
 import { useKeepTab } from './tab-memory.ts'
-import { Act, Behind, Group, Item, Thing } from './SettingsKit.tsx'
-import { Cards, PushesHere } from './PushesHere.tsx'
-import { MachineFace } from './MachineFace.tsx'
-import { TerminalSwitch } from './TerminalPage.tsx'
-import { PHONE, useMediaQuery } from './viewport.ts'
 import { Icon } from './icons.tsx'
 import { OverviewBody, useNeedsYou, useWaits } from './Overview.tsx'
 import { AskedBody, hasAsked } from './Asked.tsx'
@@ -49,8 +44,6 @@ const useFeature = (name: string) => useStore((d) => d.state?.features?.includes
 
 // ---- small parts ----
 const gb = (bytes: number) => (bytes >= 1e12 ? `${+(bytes / 1e12).toFixed(1)} TB` : `${Math.round(bytes / 1e9)} GB`)
-/** What is used of what there is, its unit said once where both have the same. */
-const usedOf = ({ used, total }: { used: number; total: number }) => { const one = gb(used), all = gb(total); return `${one.slice(-2) === all.slice(-2) ? one.slice(0, -3) : one} of ${all}` }
 const pct = (used: number, total: number) => (total ? Math.round((used / total) * 100) : 0)
 
 // What the hub said within this time is as good as now.
@@ -86,12 +79,6 @@ function Meter({ label, of, value, detail, children }: { label: string; of: Meas
   )
 }
 
-/** A third of a row's line: its name and its number over a thin bar. */
-function Mini({ label, of, value }: { label: string; of: Measure; value: number | null }) {
-  if (value === null) return <span className="db-meter" aria-hidden="true"><span className="db-meter-label">{label}</span><b className="num"><Unread of="62%" /></b><MeasureBar part={null} /></span>
-  return <span className="db-meter" data-measure={of} role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={value}><span className="db-meter-label">{label}</span><b className="num">{value}%</b><MeasureBar part={value / 100} /></span>
-}
-
 // ---- machines ----
 function Machines({ machines, state: fleet, earlier, live, onLog, onOpen }: { machines: ReturnType<typeof useFleet>['machines']; /** What they do: read, on its way, or not to be had. */ state: 'read' | 'unread' | 'failed'; earlier: boolean; live: Record<string, Machine>; onLog: Open; onOpen: Open }) {
   const liveOn = useFeature(MACHINE_LIVE_FEATURE)
@@ -103,57 +90,7 @@ function Machines({ machines, state: fleet, earlier, live, onLog, onOpen }: { ma
   const machineName = useMachineName()
   const { dismissed } = useNeedsYou()
   const asking = useMachinesAsked(), noAnswer = useMachinesFailed()
-  const phone = useMediaQuery(PHONE), [open, setOpen] = useState<string | null>(null)
   if (!machines.length) return null
-  const marks = (m: (typeof machines)[number]) => {
-    const n = (state: 'waiting' | 'failed') => Math.max(0, m[state] - dismissed.filter((d) => d.state === state && d.machine?.toLowerCase() === m.name.toLowerCase()).length)
-    const waiting = n('waiting'), failed = n('failed')
-    if (fleet !== 'read' || m.online === false || !(m.running || waiting || failed)) return null
-    return <span className="db-machine-state">{m.running > 0 && <Tally of="running" n={m.running} />}{waiting > 0 && <Tally of="waiting" n={waiting} />}{failed > 0 && <span className="db-failed"><Tally of="failed" n={failed} /></span>}</span>
-  }
-  const says = (m: (typeof machines)[number]) => (fleet !== 'read' ? null : m.online === false ? awaySince(m) : m.online === null ? 'No agent' : null)
-  if (phone) {
-    const one = machines.find((m) => m.name === open), s = one && live[one.name]
-    return (
-      <Cards className={`in-lines now-or-earlier${earlier ? ' earlier' : ''}`}>
-        <Group>
-          {machines.map((m) => {
-            const s = live[m.name]
-            return <Item key={m.name} lead={<MachineFace machine={m.name} named />} label={machineName(m.name)} when={marks(m)} value={says(m)} opens={() => setOpen(m.name)}
-              note={m.online !== false && (s || (asking && !noAnswer)) && <span className="db-mini">
-                <Mini label="CPU" of="cpu" value={s ? Math.round(s.load.at(-1) ?? 0) : null} />
-                <Mini label="Memory" of="memory" value={s ? pct(s.mem.used, s.mem.total) : null} />
-                <Mini label="Disk" of="disk" value={s ? pct(s.disk.used, s.disk.total) : null} />
-              </span>} />
-          })}
-        </Group>
-        <FailedBackup />
-        <HubCopies wrong />
-        {one && (
-          <Behind title="Machines" onBack={() => setOpen(null)}>
-            <Thing picture={<MachineFace machine={one.name} named />} name={machineName(one.name)}>{marks(one) ?? says(one) ?? 'Idle'}</Thing>
-            {s && one.online !== false && (
-              <Group>
-                <Item label="CPU" note={<span data-measure="cpu"><Spark values={s.load} /></span>} value={`${Math.round(s.load.at(-1) ?? 0)}% of ${s.cpu.length} ${s.cpu.length === 1 ? 'core' : 'cores'}`} />
-                <Item label="Memory" note={<MeasureBar of="memory" part={s.mem.used / s.mem.total} />} value={usedOf(s.mem)} />
-                <Item label="Disk" note={<MeasureBar of="disk" part={s.disk.used / s.disk.total} />} value={usedOf(s.disk)} />
-              </Group>
-            )}
-            {!s && one.online !== false && liveOn && !asking && !noAnswer && <p className="db-quiet">Not measured.</p>}
-            {(logOn || terminalOn) && (
-              <Group>
-                {terminalOn && one.online !== false && <Act icon="terminal" opens onPress={() => { pickShell(one.name); onOpen(TERMINAL_ROUTE) }}>Open terminal</Act>}
-                {logOn && <Act icon="feed" opens onPress={() => onLog(one.name)}>Log</Act>}
-              </Group>
-            )}
-            {terminalOn && <Group><TerminalSwitch machine={one.name} /></Group>}
-            <HubCopies machine={one.name} />
-            {one.online === false && liveOn && <StartsHere machine={one.name}><p className="db-quiet">No numbers while it is offline.</p></StartsHere>}
-          </Behind>
-        )}
-      </Cards>
-    )
-  }
   return (
     <section className="db-panel" aria-label="Machines">
       <div className="db-machines">
@@ -256,14 +193,14 @@ export const MACHINE_TABS: readonly MachineTab[] = ['stats', 'services', 'logs',
 type Open = (id: string) => void
 
 function Stats({ onLog, onOpen }: { onLog: Open; onOpen: Open }) {
-  const { machines, read } = useFleet(), phone = useMediaQuery(PHONE)
+  const { machines, read } = useFleet()
   const live = useMachineLive(), earlier = useFrom(useMachinesEarlier()), numbers = useMachinesFailed(), fleet = useFleetFailed()
   if (!machines.length && read !== 'not yet') return <Empty icon="server" title="No machines connected" />
   const online = machines.filter(m => m.online).length
   return <>
     {/* One line for both, and its Retry reads both. */}
     {(fleet || numbers) && <InboxRead line error={fleet ? "Couldn't load the machines." : "Couldn't load the numbers."} retry={() => { if (fleet) readFleetAgain(); if (numbers) readMachinesAgain() }} />}
-    {!(fleet && read === 'not yet') && <h3 className={phone ? 'db-list-head' : 'db-h'}>{read === 'not yet' ? <Unread of={`${machines.length} of ${machines.length} online`} /> : `${online} of ${machines.length} online`}{earlier && <span className="db-list-says db-from num">from {fromTime(earlier)}</span>}</h3>}
+    {!(fleet && read === 'not yet') && <h3 className="db-h">{read === 'not yet' ? <Unread of={`${machines.length} of ${machines.length} online`} /> : `${online} of ${machines.length} online`}{earlier && <span className="db-list-says db-from num">from {fromTime(earlier)}</span>}</h3>}
     <Machines machines={machines} state={read !== 'not yet' ? 'read' : fleet ? 'failed' : 'unread'} earlier={earlier !== undefined} live={live} onLog={onLog} onOpen={onOpen} />
     <AddsComputer />
   </>
@@ -343,7 +280,7 @@ export function DashboardPanel({ view, services, ...actions }: DashboardActions 
   return (
     <Panel key={viewer} title={agents ? 'Agents' : 'Machines'} icon={agents ? 'robot' : 'server'} kind={view.kind} anchor={`.${view.kind}-button, .user-panel-more`} onClose={actions.onClose}>
       {view.kind === 'agents' ? <AgentTabs {...actions} view={view} />
-        : <PushesHere><MachineTabs tab={view.tab} setTab={tab => actions.show({ kind: 'machines', tab })} onOpen={actions.onOpen} services={services} /></PushesHere>}
+        : <MachineTabs tab={view.tab} setTab={tab => actions.show({ kind: 'machines', tab })} onOpen={actions.onOpen} services={services} />}
     </Panel>
   )
 }

@@ -10,4 +10,4 @@ export function PushesHere({ children }: { children: ReactNode }) {
 }
 
 /** Rows as those of Settings on a phone. */
-export const Cards = ({ children, className = '' }: { children: ReactNode; className?: string }) => <div className={`settings-layer phone cards ${className}`}>{children}</div>
+export const Cards = ({ children }: { children: ReactNode }) => <div className="settings-layer phone cards">{children}</div>
