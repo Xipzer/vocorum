@@ -94,9 +94,10 @@ describe('a start', () => {
   afterAll(async () => { await f?.stop() })
 
   const ONCE = ['/client/state', '/client/overview', '/client/schedules', '/client/bookmarks', '/client/routines', '/client/services', '/client/requests', '/client/hub/update', '/messages']
-  const asks = (p: Page) => {
+  /** Of messages those of the chat he opens: the next unread ones are read behind it (next-chats.ts). */
+  const asks = (p: Page, { id }: TextChannel) => {
     const all: string[] = []
-    p.on('request', (r) => { const { pathname } = new URL(r.url()); if (r.method() === 'GET') all.push(ONCE.find((one) => (one.startsWith('/client') ? pathname === one : pathname.endsWith(one))) ?? '') })
+    p.on('request', (r) => { const { pathname } = new URL(r.url()); if (r.method() === 'GET' && (!pathname.endsWith('/messages') || pathname.includes(id))) all.push(ONCE.find((one) => (one.startsWith('/client') ? pathname === one : pathname.endsWith(one))) ?? '') })
     return () => ONCE.map((one) => `${one} ${all.filter((a) => a === one).length}`)
   }
   /** The line, not open before `open`. In an app it is the shell's: `long` open before its page, which it greets by itself,
@@ -135,7 +136,7 @@ describe('a start', () => {
     const at = await channel('Before the start'), p = await f.page('desktop'), others = await p.context().newPage()
     await others.goto(`${f.origin}/theme.js`)
     await others.evaluate(`Promise.all(Array.from({ length: 6 }, () => new Promise((open) => { new WebSocket(location.origin.replace('http', 'ws') + '/client/events').onmessage = open })))`)
-    const asked = asks(p), state = p.waitForResponse((r) => r.url().endsWith('/client/state'))
+    const asked = asks(p, at), state = p.waitForResponse((r) => r.url().endsWith('/client/state'))
     await p.goto(`${f.origin}/#/c/${at.id}`)
     // So many are said as a piece of the state, not beside it.
     expect(Object.keys((await (await state).json()).checkpoint.pieces.lines[0][1]).length).toBeGreaterThan(6)
@@ -152,7 +153,7 @@ describe('a start', () => {
       ;(await stream(p, long))()
       // The first start of a device, and one that knows what to ask before its script is read.
       for (const start of [() => p.goto(`${f.origin}/#/c/${at.id}`), () => p.reload()]) {
-        const asked = asks(p)
+        const asked = asks(p, at)
         await start()
         await said(p, 'Before the start').waitFor()
         await p.waitForTimeout(2500)
@@ -167,7 +168,7 @@ describe('a start', () => {
 
     test.skipIf(!behaviour)(`${mode}: what happens between its state and its line is there, and counted once`, async () => {
       const at = await channel('Before the start'), other = await channel('Read'), p = await f.page('desktop', {}, app)
-      const open = await stream(p, long), asked = asks(p), state = p.waitForResponse((r) => r.url().endsWith('/client/state'))
+      const open = await stream(p, long), asked = asks(p, at), state = p.waitForResponse((r) => r.url().endsWith('/client/state'))
       await p.goto(`${f.origin}/#/c/${at.id}`)
       await state
       await said(p, 'Before the start').waitFor()

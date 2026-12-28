@@ -1,19 +1,23 @@
 // Unread chats are opened one after the other, each for a second or two, and the next is nearly always a row or two from
 // the last. So once a chat stands, the newest messages of the unread ones nearest to it in the list are asked for, by the
 // same question the press on them asks (App.tsx): pressed, they are there, with what came since the device kept them.
+import { asking, FIRST_MS, whenQuiet } from './api.ts'
+import { hubUpAt } from './event-sequence.ts'
 import { readJobsAhead } from './jobs.ts'
 import { whenStill } from './nav-slide.ts'
-import { store } from './store.ts'
+import { firstPageIn, store } from './store.ts'
 
 const NEAREST = 4
 // On a phone network, where the browser tells it.
 const NEAREST_MOBILE = 2
 // Nothing asked and nothing on its way for so long.
 const REST_MS = 300
-// A line that has just come up brings everything missed: the hub has enough to do for all who come back.
-const LINE_MS = 10_000
+// A hub that has just come up has enough to do for all who come back. One that was there while he was away has not.
+const HUB_MS = 10_000
 
 const idle = () => new Promise<void>((done) => (typeof requestIdleCallback === 'function' ? requestIdleCallback(() => done(), { timeout: 1000 }) : setTimeout(done, 30)))
+// The lists of a start go first.
+const quiet = () => new Promise<void>((done) => (asking() ? void whenQuiet(done, FIRST_MS) : done()))
 
 function nearest(chat: string) {
   const line = (navigator as { connection?: { type?: string; saveData?: boolean } }).connection
@@ -28,10 +32,12 @@ function nearest(chat: string) {
   return ids.slice(0, most)
 }
 
+const unread = (id: string) => document.querySelector(`.channel-list .channel.unread[data-nav="${id}"]`) !== null
+
 // The opened chat has all of its own.
 function settled(chat: string) {
   const page = store.data.messages[chat]
-  return store.data.online && document.visibilityState === 'visible' && !!page && !page.loading && !page.staleFrom
+  return store.data.online && document.visibilityState === 'visible' && firstPageIn(page) && !page.loading && !page.staleFrom
 }
 
 // Since when the chat last opened is settled: the list coming before him does not begin that anew.
@@ -42,10 +48,13 @@ export function readNearest(chat: string): () => void {
   let on = true, timer = 0
   const read = async () => {
     deaf()
+    await quiet()
     let stretch: Promise<void> | undefined
     for (const id of nearest(chat)) {
       await idle()
       if (!on || !settled(chat)) return
+      // Read meanwhile, here or on another device.
+      if (!unread(id)) continue
       readJobsAhead(id)
       // A slow line is no reason to leave the hub idle: the next page goes out beside the stretch before it.
       const [got] = await Promise.all([store.chatAhead(id).catch(() => undefined), stretch])
@@ -57,7 +66,7 @@ export function readNearest(chat: string): () => void {
     if (!settled(chat)) { rest.since = 0; window.clearTimeout(timer); timer = 0; return }
     const now = performance.now()
     rest.since ||= now
-    timer ||= window.setTimeout(() => void read(), Math.max(rest.since + REST_MS, store.onlineAt + LINE_MS) - now)
+    timer ||= window.setTimeout(() => void read(), Math.max(rest.since + REST_MS, hubUpAt() + HUB_MS) - now)
   }
   let deaf = () => {}
   const still = whenStill(() => {

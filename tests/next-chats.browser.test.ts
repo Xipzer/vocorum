@@ -1,7 +1,7 @@
 // The unread chats nearest to the one he opened are read before he presses them: pressed, one stands there with its newest
 // message at once, however slow the hub is, and is not asked for again.
 import type { ThreadChannel } from 'discord.js'
-import { afterAll, beforeAll, expect, test } from 'vitest'
+import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 import { behaviour, startFold, type Fold } from './fold-kit.ts'
 
 let f: Fold
@@ -36,18 +36,19 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!behaviour)(`the n
   for (const i of [3, 6]) await p.locator(`.sidebar .channel:not(.unread)[data-nav="${threads[i]!.id}"]`).first().waitFor()
   const order = await p.locator('.sidebar .channel[data-nav]').evaluateAll((rows) => rows.map((r) => [r.getAttribute('data-nav'), r.classList.contains('unread')] as const))
   const of = new Set(threads.map((t) => t.id)), mine = order.filter(([id]) => of.has(id!)), at = threads[2]!
-  await p.waitForTimeout(800)
+  // From here on as he finds the list when he comes back.
   asked.length = 0
+  await p.reload()
+  if (size === 'phone') await list()
+  await row(at).waitFor()
   await press(at)
   await p.locator('.app > .chat').getByText('A ship is at berth 2.').waitFor()
   const here = mine.findIndex(([id]) => id === at.id)
   const near = mine.map(([id, unread], i) => ({ id: id!, unread, far: Math.abs(i - here) })).filter((r) => r.unread && r.far).sort((a, b) => a.far - b.far)
-  // A line is left alone for its first ten seconds.
-  await expect.poll(() => new Set(asked).size, { timeout: 20_000 }).toBeGreaterThanOrEqual(4)
+  await expect.poll(() => asked, { timeout: 20_000 }).toContain(near[0]!.id)
   await p.waitForTimeout(700)
-  // Never one that has nothing new.
+  // Never one that has nothing new. (Ten seconds after a start the device reads what it keeps of every chat, last-screens.ts.)
   for (const i of [3, 6]) expect(asked).not.toContain(threads[i]!.id)
-  expect(asked).toContain(near[0]!.id)
   const next = threads.find((t) => t.id === near[0]!.id)!, words = `A ship is at berth ${threads.indexOf(next)}.`
   late = 2500
   asked.length = 0
@@ -81,3 +82,32 @@ test.skipIf(!behaviour)('while the hub is away nothing asks for its return', asy
   expect(Object.entries(fired).reduce((sum, [ms, n]) => sum + (Number(ms) <= 500 ? n : 0), 0), JSON.stringify(fired)).toBeLessThan(10)
   await p.context().close()
 }, 40_000)
+
+// He goes from one unread chat to the next as he comes back to the app. Only a hub that has just come up is left alone.
+test.skipIf(!behaviour)('the first chats after a start are read at once, but not from a hub that has just come up', async () => {
+  const threads: ThreadChannel[] = []
+  for (let i = 0; i < 4; i++) {
+    const t = await f.demo.kimaki.threads.create({ name: `Pier ${i}` }) as ThreadChannel
+    await t.send(`Pier ${i} is closed.`)
+    threads.push(t)
+  }
+  const mine = new Set(threads.map((t) => t.id))
+  const uptime = vi.spyOn(process, 'uptime')
+  for (const [up, early] of [[3600, true], [1, false]] as const) {
+    uptime.mockReturnValue(up)
+    const p = await f.page('desktop'), read: number[] = []
+    let from = Infinity
+    p.on('request', (r) => { const id = /channels\/(\d+)\/messages\?/.exec(r.url())?.[1]; if (id && mine.has(id) && id !== threads[1]!.id) read.push(Date.now() - from) })
+    await f.go(p, `#/c/${threads[1]!.id}`)
+    from = Date.now()
+    await p.locator('.app > .chat').getByText('Pier 1 is closed.').waitFor()
+    if (early) await expect.poll(() => read.length, { timeout: 8000 }).toBeGreaterThan(0)
+    else {
+      await p.waitForTimeout(6000)
+      expect(read).toEqual([])
+      await expect.poll(() => read.length, { timeout: 15_000 }).toBeGreaterThan(0)
+    }
+    await p.context().close()
+  }
+  uptime.mockRestore()
+}, 90_000)

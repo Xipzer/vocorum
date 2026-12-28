@@ -416,7 +416,7 @@ export class ClientEvents {
   }
 
   private hello(ws: WebSocket, { deviceId, userId }: DeviceConnection, held = 0) {
-    const frame = this.asGiven({ ...this.sockets.get(ws)! }, JSON.stringify({ t: 'HELLO', d: { deviceId, userId, pulse: true, answers: true, line: this.sockets.get(ws)!.line, ...(held && { held }) } }))
+    const frame = this.asGiven({ ...this.sockets.get(ws)! }, JSON.stringify({ t: 'HELLO', d: { deviceId, userId, pulse: true, answers: true, up: Math.round(process.uptime()), line: this.sockets.get(ws)!.line, ...(held && { held }) } }))
     if (frame) ws.send(`${frame.slice(0, -1)},"s":0}`)
   }
 
