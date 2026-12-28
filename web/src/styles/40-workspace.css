@@ -833,6 +833,14 @@ html:not([data-desktop]) {
   /* It comes and goes as a page in a drawer does (13-sheets-menus.css, .panel-sheet). */
   animation: sheet-in var(--sheet-move) var(--sheet-ease);
 }
+/* With the keyboard under a field in it, the sheet ends at the keyboard's top by a margin (composer.css). It has a height of
+   its own, so it gives that room out of it: else it went up by the whole keyboard, its head and the field out of view. */
+.workspace-pop.wsp-sheet[data-kb-room] {
+  max-height: calc(90% - var(--kb-up, 0px));
+}
+.workspace-pop.wsp-sheet:is(.at-full, .at-moving)[data-kb-room] {
+  max-height: calc(100% - var(--kb-up, 0px));
+}
 .workspace-pop.wsp-sheet[data-dragging] {
   transition: none;
 }

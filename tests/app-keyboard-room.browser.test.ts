@@ -319,3 +319,37 @@ test.skipIf(!behaviour)('opening the server menu from search does not rise past 
     expect(await draft.inputValue()).toBe('Keep the draft')
   } finally { await p.context().close() }
 }, 30_000)
+
+test.skipIf(!behaviour)('as the app on a phone: the Workspace ends at the keyboard and its head stays in view, at each height, and so does the field he types in', async () => {
+  const work = await f.demo.kimaki.threads.create({ name: 'A form to fill in' }), field = '<input style="display:block;height:40px;margin:16px">'
+  const put = await fetch(`${f.hub.localUrl}/hub/workspace/${work.id}/items/form`, {
+    method: 'PUT', headers: { authorization: `Bot ${f.demo.credential}`, 'content-type': 'text/html', 'x-ws-kind': 'html', 'x-ws-title': 'Form' },
+    body: `<!doctype html><meta name="viewport" content="width=device-width"><link rel="stylesheet" href="/kit/v3/kit.css"><script type="module" src="/kit/v3/kit.js"></script><body style="margin:0">${field.repeat(30)}`,
+  })
+  expect(put.status).toBe(200)
+  const p = await app('phone')
+  try {
+    await f.go(p, `#/c/${work.id}?w=form`)
+    const sheet = p.locator('.workspace-pop'), page = p.frameLocator('.wsp-frame'), high = await p.evaluate(() => innerHeight)
+    const at = () => sheet.evaluate((el) => { const r = el.getBoundingClientRect(); return [Math.round(r.top), Math.round(r.bottom)] })
+    await page.locator('input').first().waitFor()
+    for (const size of ['peek', 'full']) {
+      if (size === 'full') await sheet.getByRole('button', { name: 'Full screen' }).tap()
+      await p.waitForTimeout(500)
+      const rest = await at()
+      // The last field that is wholly in view: the keyboard would lie over it.
+      const frame = await p.locator('.wsp-frame').evaluate((el) => el.clientHeight), low = page.locator('input').nth(Math.floor((frame - 56) / 56))
+      await low.tap(); await say(p, 336); await p.waitForTimeout(400)
+      if (size === 'full') await still(p, 'workspace-full', 336)
+      const [top, bottom] = await at() as [number, number]
+      expect([size, bottom]).toEqual([size, high - 336])
+      expect(top).toBeGreaterThanOrEqual(0)
+      if (size === 'full') expect(top).toBe(rest[0])
+      const seen = await low.boundingBox()
+      expect(seen!.y).toBeGreaterThan(top + 40)
+      expect(seen!.y + seen!.height).toBeLessThanOrEqual(high - 336 + 1)
+      await low.evaluate((el: HTMLElement) => el.blur()); await say(p, 0)
+      await expect.poll(at).toEqual(rest)
+    }
+  } finally { await p.context().close() }
+}, 60_000)
