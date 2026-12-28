@@ -22,6 +22,7 @@ const kept = (p: Page) => p.evaluate(async () => {
     }
   })
 }) as Promise<Kept | null>
+const hidden = (p: Page) => p.evaluate(() => void window.dispatchEvent(new Event('pagehide')))
 const putAway = (p: Page) => p.evaluate(() => {
   const now = performance.now.bind(performance)
   performance.now = () => now() + 120_000
@@ -47,11 +48,15 @@ test.skipIf(!behaviour)('phone: a chat he never opened here opens with what was 
   const lamps = await thread('Harbour lamps', 'The first lamp is lit', 'The second lamp is out', 'A word too many')
   const closed = await thread('An old one', 'Long over')
   await closed.t.setArchived(true)
+  const pinned = await thread('Closed and pinned', 'Always at hand')
+  await pinned.t.setArchived(true)
   const wiped = await thread('Taken back', 'Never mind')
   await wiped.sent[0]!.delete()
   const { p, lose, back } = await opened('phone')
   try {
+    expect(await p.evaluate((id) => fetch(`/client/favourites/${id}`, { method: 'PUT' }).then((r) => r.ok), pinned.t.id)).toBe(true)
     await expect.poll(async () => (await kept(p))?.[lamps.t.id]?.length, { timeout: 40_000 }).toBeGreaterThan(2)
+    await expect.poll(async () => (await kept(p))?.[pinned.t.id], { timeout: 20_000 }).toContain('Always at hand')
     expect((await kept(p))![closed.t.id], 'a closed thread is not asked for').toBeUndefined()
     // Told over the line: nothing is asked again.
     let asked = 0
@@ -61,7 +66,8 @@ test.skipIf(!behaviour)('phone: a chat he never opened here opens with what was 
     await lamps.t.send('All of them are lit')
     await p.waitForTimeout(1500)
     await putAway(p)
-    await expect.poll(async () => (await kept(p))![lamps.t.id]!.filter((line) => /lamp|lit|many/.test(line))).toEqual(['The first lamp is lit', 'The second lamp is lit too', 'All of them are lit'])
+    // A slow line tells of the last one only after that.
+    await expect.poll(async () => { await hidden(p); return (await kept(p))![lamps.t.id]!.filter((line) => /lamp|lit|many/.test(line)) }, { timeout: 15_000 }).toEqual(['The first lamp is lit', 'The second lamp is lit too', 'All of them are lit'])
     expect(asked).toBe(0)
     await p.waitForTimeout(1500)
     await lose()

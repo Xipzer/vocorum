@@ -63,6 +63,9 @@ export function indexThreads(threads: Channel[], lasts: Record<string, string>, 
   }
   return { byParent, visible, nextExpiry }
 }
+/** Whether a thread has a row under its channel: `visible` as above, pinned by him, or closed while something in it waits for him. */
+export const inList = (t: Channel, visible: ReadonlySet<string>, pinned: { has(id: string): boolean }, waits: (thread: Channel) => boolean) =>
+  pinned.has(t.id) || visible.has(t.id) || Boolean(t.thread_metadata?.archived && waits(t))
 /** Each channel's threads, and those not archived. A message or a read changes none of it: worked out once for each list. */
 const places = new WeakMap<Channel[], { byParent: Map<string, Channel[]>; open: Channel[] }>()
 function placed(threads: Channel[]) {

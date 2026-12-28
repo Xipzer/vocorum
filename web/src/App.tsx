@@ -157,7 +157,7 @@ import { TalkCall } from './Talk.tsx'
 import { toggleDeaf, toggleMute, useRoom } from './voice.ts'
 import { takenOff } from './taken-off.ts'
 import { foldEnded, lineText, plain, displayName, motion, topicText, useTimeFormat } from './text.ts'
-import { activeThreads, indexThreads, isActiveThread, newestThreadFirst, snowflakeTime, needyThreads } from './thread-list.ts'
+import { activeThreads, indexThreads, inList, isActiveThread, newestThreadFirst, snowflakeTime, needyThreads } from './thread-list.ts'
 import { useMessageAge, useThreadAge } from './message-age.ts'
 import { useLinkedList } from './linked-list.ts'
 import { drawn, handling, listen, rendered } from './perf.ts'
@@ -2547,7 +2547,7 @@ function SidebarView({ state, current, coming, open, onOpen: openLatest, ctx, gu
             if (filtering && !matching.length) return []
             if (q && !hit(channel) && matching.length === 0) return []
             if (hidden && (kept(channel) || matching.length)) foldedMatch = true
-            const shown = (t: Channel) => pins.rank.has(t.id) || threadList.visible.has(t.id) || Boolean(t.thread_metadata?.archived && waits(t)) || (filtering && markBit(states[t.id],unread(t)) !== 16)
+            const shown = (t: Channel) => inList(t, threadList.visible, pins.rank, waits) || (filtering && markBit(states[t.id],unread(t)) !== 16)
             const listed = (t: Channel) => t.id === current || threadList.opened.has(t.id) || threadList.closed.has(t.id) || shown(t)
             const live = q ? matching : matching.filter(listed)
             const older = q ? [] : matching.filter((t) => !listed(t))

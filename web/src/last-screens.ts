@@ -7,9 +7,10 @@ import { changeScreens, keepEmpty, keepScreen, keepScreensOf, readScreen, screen
 import { KEEP_DAYS } from './kept-owner.ts'
 import { keepable } from './message-cache.ts'
 import { whenStill } from './nav-slide.ts'
+import { effective } from './notify.ts'
 import { onMobileData } from './photo-size.ts'
 import { givenBack, snowflakeGt, store } from './store.ts'
-import { activeThreads, indexThreads, snowflakeTime } from './thread-list.ts'
+import { activeThreads, indexThreads, inList, snowflakeTime } from './thread-list.ts'
 
 // A line that has just come up brings everything missed first, and what he opens then.
 const LINE_MS = 10_000
@@ -47,12 +48,13 @@ const who = () => { const { state, keptAt, pendingAccess } = store.data; return 
 const TEXT = new Set([0, 1, 2, 3, 5])
 /** What stands in the lists of all his servers and among his direct messages, newest first. */
 export function listedChats(): string[] {
-  const { state, sessions, seen, mentions } = store.data, { lasts } = store
+  const { state, sessions, seen, mentions, favourites } = store.data, { lasts } = store
   if (!state) return []
   const working = new Set(activeThreads(sessions).split(' '))
-  const { visible } = indexThreads(state.threads, lasts, Date.now(), (t) => working.has(t.id) || snowflakeGt(lasts[t.id], seen[t.id]) || (mentions[t.id] ?? 0) > 0)
+  const waits = (t: Channel) => (snowflakeGt(lasts[t.id], seen[t.id]) && effective(state, t).mutedUntil === null) || (mentions[t.id] ?? 0) > 0, pinned = new Set(favourites)
+  const { visible } = indexThreads(state.threads, lasts, Date.now(), (t) => working.has(t.id) || waits(t))
   const has = (c: Channel | undefined) => Boolean(c && lasts[c.id] && givenBack(c))
-  return [...state.channels.filter((c) => TEXT.has(c.type) && has(c)).map((c) => c.id), ...[...visible].filter((id) => has(store.channel(id)))]
+  return [...state.channels.filter((c) => TEXT.has(c.type) && has(c)).map((c) => c.id), ...state.threads.filter((t) => inList(t, visible, pinned, waits) && has(t)).map((t) => t.id)]
     .sort((a, b) => (snowflakeGt(lasts[a], lasts[b]) ? -1 : 1))
 }
 
@@ -164,6 +166,8 @@ function heard(id: string, messageId: string, message: Message | null) {
 /** Kept from now on. Once, as the app starts. */
 export function keepLastScreens() {
   store.onEvent((type, d) => {
+    // A start whose state came before its line, with nothing in between: no other state follows.
+    if (type === 'GREETED') return back()
     // How far he read is no change of the chat, for the hub neither.
     if (type.startsWith('MESSAGE_') && type !== 'MESSAGE_ACK' && d?.channel_id && line === store.onlineAt && performance.now() > counted.from) counted.told.set(d.channel_id, (counted.told.get(d.channel_id) ?? 0) + 1)
     if (type === 'MESSAGE_CREATE' || type === 'MESSAGE_UPDATE') {
