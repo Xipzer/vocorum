@@ -212,6 +212,20 @@ test.skipIf(process.platform !== 'linux')('the hub finds it by itself, one that 
   expect(started().findLast((s) => s.side === 'discord')).toMatchObject({ theirs: false, key: 'only-in-that-terminal', garden: 'a b' })
   await expect.poll(async () => (await jobs(t.paths)).some((job) => job.running), { timeout: 40_000 }).toBe(false)
 
+  // Cut off once it was written down how his was started, and before that one was stopped: it came up again with the computer.
+  process.kill(discordPid())
+  await expect.poll(() => whoAnswers().catch(() => 0), { timeout: 20_000 }).toBe(0)
+  await startTheirs()
+  const again = await whoAnswers()
+  fs.rmSync(at('discord-side.settings'))
+  side({ job: true, settled: true })
+  await moveGoesOn(t.paths)
+  await expect.poll(() => readSide(t.paths)!.stage, { timeout: 90_000, interval: 500 }).toMatch(/ready|failed/)
+  expect(readSide(t.paths)).toMatchObject({ stage: 'ready', was: { how: 'command' } })
+  expect(() => process.kill(again, 0)).toThrow()
+  expect(started().findLast((s) => s.side === 'discord')).toMatchObject({ theirs: false, key: 'only-in-that-terminal', garden: 'a b' })
+  await expect.poll(async () => (await jobs(t.paths)).some((job) => job.running), { timeout: 40_000 }).toBe(false)
+
   await vi.waitFor(async () => expect((await inStep(t.paths))[0]!.state).toBe('step'), 40_000)
   expect(await disconnectDiscord(t.paths)).toBe(true)
   await expect.poll(() => whoAnswers().catch(() => 0), { timeout: 20_000 }).toBeGreaterThan(0)
@@ -220,4 +234,4 @@ test.skipIf(process.platform !== 'linux')('the hub finds it by itself, one that 
   expect(fs.readFileSync(at(`${(await t.hub.store.listBots())[0]!.machine}.env`), 'utf8')).not.toMatch(/GARDEN_TOKEN|only-in-that/)
   for (const file of ['discord-side.json', 'discord-side.settings', 'discord-side.kept']) expect(fs.existsSync(at(file)), file).toBe(false)
   expect(await disconnectDiscord(t.paths)).toBe(false)
-}, 240_000)
+}, 400_000)

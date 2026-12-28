@@ -161,13 +161,18 @@ export async function commandOf(pid: number): Promise<{ command: string[] | null
 const alive = (pid: number) => { try { process.kill(pid, 0); return true } catch { return false } }
 const ended = async (pid: number, ms: number) => { for (const until = Date.now() + ms; alive(pid); await wait(200)) if (Date.now() > until) return false; return true }
 
-async function stopTheirs(was: Was, at: Running) {
+/** Its service ends, and does not come up with the computer any more. */
+async function serviceOff(was: Was) {
   if (was.how === 'systemd') await run('systemctl', ['--user', 'disable', '--now', was.name], { timeout: 120_000 })
-  else if (was.how === 'launchd') {
-    const target = `gui/${process.getuid?.()}/${was.name}`
-    await text('launchctl', ['disable', target])
-    await text('launchctl', ['bootout', target])
-  } else try { process.kill(at.wrapper ?? at.pid) } catch {}
+  if (was.how !== 'launchd') return
+  const target = `gui/${process.getuid?.()}/${was.name}`
+  await text('launchctl', ['disable', target])
+  await text('launchctl', ['bootout', target])
+}
+
+async function stopTheirs(was: Was, at: Running) {
+  if (was.how === 'systemd' || was.how === 'launchd') await serviceOff(was)
+  else try { process.kill(at.wrapper ?? at.pid) } catch {}
   if (await ended(at.pid, 30_000)) return
   for (const pid of [at.wrapper, at.pid]) try { if (pid) process.kill(pid, 'SIGKILL') } catch {}
   if (!(await ended(at.pid, 5000))) throw new Error('Kimaki on Discord does not stop')
@@ -367,15 +372,15 @@ export async function ableAgent(paths: HubPaths, copy: boolean): Promise<{ machi
 
 /** Theirs stops, and both sides start with the hub's Kimaki. `online`: whether this computer's agent is on the hub. Answers whether it is still ours that talks to Discord. */
 export async function switchOver(paths: HubPaths, { side, say, log }: Move, { machine, env, online }: { machine: string; env: string; online: () => Promise<boolean> }): Promise<{ ours: () => Promise<boolean>; agentBack: (online: () => Promise<boolean>) => Promise<void> }> {
-  const { dataDir } = side()
+  const { dataDir } = side(), before = side().was, at = await running(portOf(dataDir), dataDir)
   let keys: Keys | undefined
-  if (!side().was) {
-    const at = await running(portOf(dataDir), dataDir)
+  // Cut off before theirs was stopped, it is there again with the computer.
+  if (!before || (at && (await commandOf(at.pid)).command?.includes(KNOWS_PEERS) === false)) {
     const was: Was = at ? await startedBy(at.wrapper ?? at.pid) : { how: 'off' }
+    if (at) keys = { ...(before && keptKeys(paths)), ...(await terminalKeys(at.pid, (name) => log(`${name} has a line break in it and could not come along.`))) }
     say({ stage: 'switch', was, since: Date.now() })
     log('Stopping Kimaki on Discord...')
-    if (at) {
-      keys = await terminalKeys(at.pid, (name) => log(`${name} has a line break in it and could not come along.`))
+    if (at && keys) {
       // Nothing else has them once it is stopped, and the computer may go off before ours has started with them.
       if (Object.keys(keys).length) writeWhole(settingsFile(paths), withKeys('', keys))
       await stopTheirs(was, at)
@@ -384,7 +389,11 @@ export async function switchOver(paths: HubPaths, { side, say, log }: Move, { ma
       // Two with one login would answer everything twice.
       if (was.how === 'command' && (await comesBack(dataDir, stopped))) throw new Error(STARTED_AGAIN)
     }
-  } else say({ stage: 'switch' })
+  } else {
+    say({ stage: 'switch' })
+    // Or it is only about to come up. One that is gone meanwhile needs no end.
+    await serviceOff(before).catch(() => {})
+  }
   await keepTheirs(paths, dataDir)
   log('Starting both together...')
   keys ??= keptKeys(paths)
@@ -414,10 +423,11 @@ async function goBack(paths: HubPaths, side: DiscordSide, { agent = true, later 
   await stopAgent(ours)
   await removeService(ours.name, paths)
   const keys = keptKeys(paths)
-  fs.rmSync(settingsFile(paths), { force: true })
   await giveBackTheirs(paths, side.dataDir)
   if (later) later(() => startTheirs(side.was!, side.dataDir, keys, paths.root))
   else await startTheirs(side.was!, side.dataDir, keys, paths.root)
+  // Only now: cut off before, the next try has them from here.
+  fs.rmSync(settingsFile(paths), { force: true })
   const { was: _, ...left } = side
   writeJson(sideFile(paths), left)
   const machine = await agentHere(paths).catch(() => null)

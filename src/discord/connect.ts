@@ -42,7 +42,7 @@ export async function togetherByHand(paths: HubPaths, dataDir: string): Promise<
 
 /** Once the person's devices come in, the hub names its files by another address: started again, it can read them. */
 export async function trustNow(paths: HubPaths) {
-  if (!discordPeer(paths) || !fs.existsSync(settingsFile(paths)) || (readEnv(settingsFile(paths))[TRUSTED] ?? null) === certificate(paths)) return
+  if (!discordPeer(paths) || readSide(paths)!.stage !== 'ready' || !fs.existsSync(settingsFile(paths)) || (readEnv(settingsFile(paths))[TRUSTED] ?? null) === certificate(paths)) return
   if (await notWhileUpdating(paths).then(() => false, () => true)) return
   await stopDiscordSide(paths)
   await startDiscordSide(paths)
