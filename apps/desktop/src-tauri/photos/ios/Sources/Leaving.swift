@@ -61,11 +61,15 @@ final class Leaving: NSObject {
     DispatchQueue.main.asyncAfter(deadline: .now() + Still.longest + 0.1) { [weak self] in
       if let self = self, self.still.late(at: CACurrentMediaTime()) { self.ends("its time was over") }
     }
-    // A film is known only by asking: the picture goes with the answer. Its sound goes on under it.
-    webview.requestMediaPlaybackState { [weak self, weak picture] state in
-      if state == .playing, let picture = picture, self?.picture === picture { self?.ends("a film") }
+    // A film is known only by asking the page: the picture goes with the answer. Not requestMediaPlaybackState: to WebKit all
+    // plays as long as one film or sound is there and none is paused, also one that was never begun, or a call that is over
+    // (MediaSessionManagerInterface.cpp). A GIF, which loops without sound, may stand still.
+    webview.evaluateJavaScript(Leaving.plays, in: nil, in: .defaultClient) { [weak self, weak picture] answer in
+      if case .success(let plays) = answer, plays as? Bool == true, let picture = picture, self?.picture === picture { self?.ends("a film") }
     }
   }
+
+  private static let plays = "[...document.querySelectorAll('video, audio')].some((m) => !m.paused && !m.ended && m.readyState > 2 && !(m.loop && m.muted))"
 
   func ends(_ why: String) {
     guard still.ends() else { return }
