@@ -3,7 +3,7 @@
 // true by what the hub tells anyway: that costs nothing over the line. The hub counts the changes of each chat, and
 // so does this: after a gap only those are asked about again of which the numbers differ, and as a rule only for what is new.
 import { api, type Channel, type Message } from './api.ts'
-import { changeScreens, keepEmpty, keepScreen, keepScreensOf, readScreen, screensOf, type Change } from './kept-screens.ts'
+import { changeScreens, keepEmpty, keepScreen, keepScreensOf, noneKept, readScreen, screensOf, type Change } from './kept-screens.ts'
 import { KEEP_DAYS } from './kept-owner.ts'
 import { keepable } from './message-cache.ts'
 import { whenStill } from './nav-slide.ts'
@@ -63,22 +63,28 @@ const quiet = () => store.upToDate() && document.visibilityState === 'visible' &
 const pause = (ms: number) => new Promise<void>((done) => setTimeout(done, ms))
 const still = () => new Promise<void>((done) => void whenStill(() => (typeof requestIdleCallback === 'function' ? requestIdleCallback(() => done(), { timeout: 1000 }) : done())))
 
-// A chat was just being read, or he had only just come back: that is over in a moment. Where it is not, each look comes twice as late as the
-// one before, up to the usual five minutes. A new line and a page seen again look by themselves.
+// A chat was just being read, or he had only just come back: that is over in a moment. Where it is not, or a chat could not be had or kept,
+// each look comes twice as late as the one before, up to the usual five minutes. Only a chat that was kept has them begin anew: with a
+// device that takes nothing the same chats would be asked for every three seconds. A new line and a page seen again look by themselves.
 let tries = 0
 const soon = () => { if (store.data.online && !document.hidden) look(Math.min(SOON_MS * 2 ** tries++, LOOK_MS)) }
 
 async function fill() {
   const me = who()
-  if (running) return
+  if (running || noneKept()) return
   if (!me || !quiet()) return soon()
   running = true
+  // One of the chats did not come, or the device did not take it. The next look is then a further step, whatever else was kept.
+  let missed = false
+  const step = tries, again = () => { if (missed) tries = step; soon() }
   try {
     const listed = listedChats(), kept = await screensOf(new Set(listed))
     for (const id of current) if (!kept.has(id)) current.delete(id)
     // Over a phone network only what he is likely to open and has nothing of: the rest waits for a better line.
     const mobile = onMobileData()
     for (const id of listed) {
+      // Taken from him since the list was made.
+      if (!givenBack(store.channel(id))) continue
       const head = kept.get(id), last = store.last(id)
       if (current.has(id) || (bare.has(id) && bare.get(id) === last)) continue
       // By the hub's own count nothing changed there. One that was started anew counts from nought.
@@ -89,23 +95,30 @@ async function fill() {
       const here = store.data.messages[id]
       if (here && !here.loading && !here.staleFrom && !here.kept && !here.gaps?.length && here.list.findLast((m) => !m.local)?.id === last) {
         current.add(id)
-        await keepScreen(me, id, here.list.filter(keepable).slice(-50), !here.hasMore && here.list.length <= 50, as(id))
+        const taken = await keepScreen(me, id, here.list.filter(keepable).slice(-50), !here.hasMore && here.list.length <= 50, as(id)).catch(() => undefined)
+        if (taken === false) bare.set(id, last)
+        if (taken) tries = 0
+        else current.delete(id)
+        if (taken === undefined) missed = true
         continue
       }
       if (mobile && head) continue
       await still()
-      if (who() !== me || !quiet()) return soon()
-      await ask(me, id, head && head.at > Date.now() - RENEW_MS ? { changed: same ? numberOf(as(id)) - numberOf(head.as) : undefined } : undefined)
-      tries = 0
+      if (who() !== me || !quiet()) return again()
+      const taken = await ask(me, id, head && head.at > Date.now() - RENEW_MS ? { changed: same ? numberOf(as(id)) - numberOf(head.as) : undefined } : undefined)
+      if (noneKept()) return
+      if (taken) tries = 0
+      else missed = true
       await pause(NEXT_MS)
     }
-    tries = 0
   } finally { running = false }
+  if (missed) again()
+  else tries = 0
 }
 
 const numberOf = (count: string) => Number(count.slice(count.lastIndexOf(':') + 1))
 /** `known`: there is a screen of it, and only what came since is asked for, unless that fills one by itself. `changed`: how much
- *  changed there by the hub's count; where that is more than what is new, something was edited or taken away as well. */
+ *  changed there by the hub's count; where that is more than what is new, something was edited or taken away as well. False: it is not kept. */
 async function ask(me: string, id: string, known?: { changed: number | undefined }) {
   // What is told while the answer is on its way goes over it.
   const change: Change = new Map(), line = store.onlineAt, last = store.last(id), count = as(id)
@@ -119,12 +132,15 @@ async function ask(me: string, id: string, known?: { changed: number | undefined
     if (screen && page && !page.hasMore && (known?.changed === undefined || known.changed === page.messages.length)) page = { messages: [...screen.messages.filter((m) => !snowflakeGt(m.id, after)), ...page.messages], hasMore: !screen.start && !screen.empty }
     else page = await api.newest(id, 50)
     if (who() !== me || line !== store.onlineAt || !store.data.online || !givenBack(store.channel(id))) throw new Error('Not his to keep now')
-    if (last && !page.messages.length && !page.hasMore) await keepEmpty(me, id, last, count)
-    else if (await keepScreen(me, id, page.messages.filter(keepable), !page.hasMore, count) === false) bare.set(id, last)
+    const taken = last && !page.messages.length && !page.hasMore ? await keepEmpty(me, id, last, count) : await keepScreen(me, id, page.messages.filter(keepable), !page.hasMore, count)
+    if (taken === undefined) throw new Error('The device keeps nothing now')
+    if (!taken) bare.set(id, last)
     apart.delete(id)
+    return true
   } catch {
     current.delete(id)
     if (changes.get(id) === change) changes.delete(id)
+    return false
   } finally {
     asked = undefined
     if (!change.size && changes.get(id) === change) changes.delete(id)
@@ -160,6 +176,7 @@ function writeIn(ms: number) {
 }
 
 function heard(id: string, messageId: string, message: Message | null) {
+  if (noneKept()) return
   // On a line that is only just back the state is still to come, and with it what was written in the gap.
   const known = current.has(id) && line === store.onlineAt, all = known ? changes : apart
   let change = all.get(id)

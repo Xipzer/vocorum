@@ -21,6 +21,8 @@ let owner: string | null = null
 let full = false
 
 const available = () => typeof indexedDB !== 'undefined'
+/** Nothing more is kept here until the app is started again: what would be asked for that alone need not be. */
+export const noneKept = () => full || !available()
 const { open: database, drop } = keptDb(DB, 1, (r) => {
   r.result.createObjectStore(STORE, { keyPath: ['owner', 'channelId'] }).createIndex('heads', ['owner', 'channelId', 'last', 'at', 'bytes', 'as'])
 })
@@ -93,7 +95,7 @@ function put(store: IDBObjectStore, who: string, channelId: string, messages: Me
   store.put({ owner: who, channelId, last: screen.at(-1)!.id, at, as, bytes: JSON.stringify(screen).length, messages: screen, ...(start === screen[0]!.id && { start }) } satisfies Screen)
 }
 
-/** The hub's newest page of a chat. `whole`: it has nothing earlier. False: there is nothing in it to keep. */
+/** The hub's newest page of a chat. `whole`: it has nothing earlier. True: it is kept. False: there is nothing in it to keep. */
 export async function keepScreen(who: string, channelId: string, messages: Message[], whole: boolean, as: string) {
   if (!available() || full || owner !== who) return
   const tx = (await database()).transaction(STORE, 'readwrite')
@@ -110,6 +112,7 @@ export async function keepEmpty(who: string, channelId: string, last: string, as
   if (owner !== who) return
   tx.objectStore(STORE).put({ owner: who, channelId, last, at: Date.now(), as, bytes: 0, messages: [], empty: true } satisfies Screen)
   await done(tx)
+  return true
 }
 
 /** What was written, edited (all of it) and taken away (null) since, in one go. `at`: when the last of it was told. None: more
