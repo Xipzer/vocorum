@@ -1,6 +1,6 @@
 // Paging is armed by input, not by scroll events alone: the browser also fires those
 // when we open a channel, append messages, restore an anchor or resize a pane.
-import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
+import { Component, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { snowflakeGt, store, type ChannelMessages } from './store.ts'
 import { hubAway } from './writes.ts'
 import { onBack, useHubGone } from './hub-away.ts'
@@ -8,6 +8,14 @@ import { historyLanded, historyMoved } from './history-record.ts'
 import { isEnd, SYSTEM_GLIDE, type Following } from './follow.ts'
 import { inView, type Held, type ReadingPlace } from './reading-place.ts'
 import { travellingList } from './scroll-anchor.ts'
+
+/** Reads the list in the last moment before a render changes the page. What goes in and out in one render can leave it too
+ *  short for a moment, and a browser takes the list to its top then. */
+export class JustBefore extends Component<{ read: () => void }> {
+  override getSnapshotBeforeUpdate() { this.props.read(); return null }
+  override componentDidUpdate() { /* the snapshot asks for one */ }
+  override render() { return null }
+}
 
 // Older history is asked for while the reader is still this far from the top (as Discord
 // does), so a page is usually in before they reach the edge: no stop and bounce at the top,
@@ -261,10 +269,7 @@ export function useMessageHistory(channel: string, entry: ChannelMessages | unde
       return () => { current = false }
     }
     const own = a.above !== undefined
-    if (own) {
-      follow.above(el)
-      a.scroll = undefined
-    }
+    if (own) follow.above(el)
     spot.put(a, el, entry.loading, !entry.loading || own || !follow.holding(el))
     if (own ? a.above === above : entry.loading) return
     if (a.arrived) historyLanded(el, follow.cut ? 'edge' : 'rest', entry.list.length - (a.count ?? entry.list.length))
@@ -481,6 +486,8 @@ export function useMessageHistory(channel: string, entry: ChannelMessages | unde
     // A gap whose page failed: its line offers to try again, which clears it, and it loads.
     failed, retry: () => { landing.current = false; stay(); setFailed(undefined) },
     older: () => older(false, true),
+    // As the rows are about to change. A render that waited its turn (late-rows.ts) can be older than a move of his since.
+    before: () => { if (spot.page && scroller.current) spot.page.scroll = scroller.current.scrollTop },
     // The pane is still being filled: no "Load earlier messages" yet.
     filling: filling && Boolean(entry?.hasMore),
     onWheel: (e: React.WheelEvent) => { if (e.deltaY) input(e.deltaY < 0, true) },

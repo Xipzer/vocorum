@@ -101,7 +101,7 @@ import { shareOrigin } from './native.ts'
 import { remindSaid, remindSheet, remindTime } from './remind.ts'
 import { levelSheet, modelSheet } from './ModelMenus.tsx'
 import { switchesDirect } from './models.ts'
-import { oldestNeeded, useMessageHistory } from './useMessageHistory.ts'
+import { JustBefore, oldestNeeded, useMessageHistory } from './useMessageHistory.ts'
 import { useMessageToolbar, useShiftHeld } from './useMessageToolbar.ts'
 import { deleteAfterUndo, showInlineUndo, undoDelete, useDeleteState } from './deferred-delete.ts'
 import { LineRow, MessageRow, Picking, SelectionDock, useMessageSelection } from './MessageSelection.tsx'
@@ -4512,6 +4512,7 @@ export function Chat({
         <div ref={content} className={entry?.initialFailed && !gone ? 'chat-unread' : undefined}>
           {/* A chat opened for the first time shows its messages' outlines until they come, as
               Discord's (MES0011). */}
+          <JustBefore read={history.before} />
           {(placeholder || (gone && entry?.initialFailed)) && <HistorySkeleton label="Loading messages" what="This chat is" />}
           {entry?.initialFailed && !gone && <div ref={retryFirst}><NotLoaded retry={readFirst}>Couldn't load the messages.</NotLoaded></div>}
           {!veiled && <>
