@@ -321,8 +321,9 @@ impl SignIn {
       *self.last() = Some(Call { page: page.into(), what: what.clone(), answer: answer.clone() });
     }
     let came = does.await;
-    // The maker's answer may have come while the call was broken. The rest the page has heard, and he may ask for it again.
-    if !matches!(came, Ok(Came::Address(_) | Came::Refused(_) | Came::Ended("stopped"))) {
+    // The maker's answer, or the end of the time, may have come while the call was broken. The rest the page has heard, and he
+    // may ask for it again.
+    if !matches!(came, Ok(Came::Address(_) | Came::Refused(_) | Came::Ended(_))) {
       self.last().take_if(|call| call.answer.same_channel(&answer));
     }
     tell.send_replace(Some(came.clone()));
@@ -517,23 +518,24 @@ fn from_page(home: &Home, url: &str) -> Result<Asked, &'static str> {
   Ok(found)
 }
 
-/// Tauri's own header, which only its first way has.
-fn first_way(request: &tauri::ipc::Request<'_>) -> bool {
-  request.headers().contains_key("Tauri-Callback")
+/// The one way in for a page: nothing begins before `from_page` has said yes. A call sent once more begins nothing and is not
+/// asked that again, as another hub may be in front by then; it is known by its page, so none hears another's answer.
+async fn asks<F: Future<Output = Answer>>(home: &Home, request: &tauri::ipc::Request<'_>, what: &str, url: &str, begins: impl FnOnce(Asked) -> F) -> Result<Value, String> {
+  // Tauri's own header, which only its first way has.
+  let first_way = request.headers().contains_key("Tauri-Callback");
+  let does = async { begins(from_page(home, url)?).await };
+  Ok(SIGN_IN.once(&home.label, format!("{what} {url}"), first_way, does).await?.said())
 }
 
 #[tauri::command]
 pub async fn sign_in_page(home: Home, request: tauri::ipc::Request<'_>, url: String, computer: String) -> Result<Value, String> {
-  let asked = from_page(&home, &url)?;
   let (opens, shuts) = (home.app.clone(), home.app.clone());
-  let begins = SIGN_IN.begin(&home.label, asked, computer, |id, url| open(opens, id, url), move |id| shut(&shuts, id));
-  Ok(SIGN_IN.once(&home.label, format!("page {url}"), first_way(&request), begins).await?.said())
+  asks(&home, &request, "page", &url, |asked| SIGN_IN.begin(&home.label, asked, computer, |id, url| open(opens, id, url), move |id| shut(&shuts, id))).await
 }
 
 #[tauri::command]
 pub async fn sign_in_next(home: Home, request: tauri::ipc::Request<'_>, url: String, computer: String) -> Result<Value, String> {
-  let asked = from_page(&home, &url)?;
-  Ok(SIGN_IN.once(&home.label, format!("next {url}"), first_way(&request), SIGN_IN.next(&home.label, asked, computer)).await?.said())
+  asks(&home, &request, "next", &url, |asked| SIGN_IN.next(&home.label, asked, computer)).await
 }
 
 #[tauri::command]
@@ -682,12 +684,16 @@ mod tests {
     assert_eq!(may(true, true), Ok(()));
     assert_eq!(may(true, false), Err("NOT_IN_FRONT"));
     assert_eq!((may(false, true), may(false, false)), (Err("NOT_HERE"), Err("NOT_HERE")));
-    // Each way in asks that first.
+    // Each way in goes by the one that asks that before anything begins.
     let (code, _) = include_str!("sign_in.rs").split_once("\nmod tests {").unwrap();
-    for name in ["sign_in_page", "sign_in_next"] {
-      let body = code.split_once(&format!("pub async fn {name}(")).unwrap().1.split_once("{\n").unwrap().1;
-      assert!(body.starts_with("  let asked = from_page(&home, &url)?;\n"), "{name}");
+    let body = |name: &str| code.split_once(&format!("async fn {name}")).unwrap().1.split_once("{\n").unwrap().1.split_once("\n}\n").unwrap().0;
+    assert!(body("asks<").contains("  let does = async { begins(from_page(home, url)?).await };\n"));
+    for (name, begins) in [("sign_in_page(", "SIGN_IN.begin("), ("sign_in_next(", "SIGN_IN.next(")] {
+      let (before, _) = body(name).split_once(begins).unwrap();
+      assert!(before.lines().last().unwrap().starts_with("  asks(&home, &request, ") && before.ends_with("|asked| "), "{name}");
+      assert_eq!(code.matches(begins).count(), 1, "{name}");
     }
+    assert_eq!((code.matches("begins(").count(), code.matches("SIGN_IN.once(").count()), (1, 1));
   }
 
   /// Which hub is his own is the place it was given here when it was added. No answer of a hub and no word of a page has a
@@ -917,6 +923,15 @@ mod tests {
   #[tokio::test]
   async fn a_call_sent_once_more_begins_nothing_and_gets_the_same_answer() {
     let address = || Ok(Came::Address("http://127.0.0.1/".into()));
+    // After ten minutes in another app the page has not heard of that either.
+    for late in [Ok(Came::Address("http://127.0.0.1/".into())), Ok(Came::Refused("http://127.0.0.1/".into())), Ok(Came::Ended("time"))] {
+      let (sign, began) = (quick(), Arc::new(AtomicUsize::new(0)));
+      let (one, tell) = made(sign, "main", "page a", true, &began);
+      tell.send(late.clone()).unwrap();
+      assert_eq!(one.await.unwrap(), late);
+      let again = timeout(Duration::from_secs(2), made(sign, "main", "page a", false, &began).0).await;
+      assert_eq!((again.ok().map(|again| again.unwrap()), began.load(Ordering::SeqCst)), (Some(late), 1));
+    }
     for late in [false, true] {
       let (sign, began) = (quick(), Arc::new(AtomicUsize::new(0)));
       let (one, tell) = made(sign, "main", "page a", true, &began);
@@ -960,7 +975,7 @@ mod tests {
       assert_eq!(began.load(Ordering::SeqCst), count + 1, "{page} {what} {first_way}");
     }
     // The page has heard how this one ended.
-    for came in [Ok(Came::Closed), Ok(Came::Ended("time")), Ok(Came::Taken), Err("NO_BROWSER")] {
+    for came in [Ok(Came::Closed), Ok(Came::Taken), Err("NO_BROWSER")] {
       let before = began.load(Ordering::SeqCst);
       let (one, tell) = made(sign, "main", "page c", true, &began);
       tell.send(came).unwrap_or_default();

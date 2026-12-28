@@ -325,6 +325,24 @@ export async function signIn({ A, B, on, until, state, list, seen, sleep, check,
     await invoke('own', 'sign_in_stop')
   })
 
+  await check('the call breaks off while the other hub is in front: his own still gets the answer', async () => {
+    const port = newPort()
+    await breaks()
+    await opens('own', port)
+    await invoke('own', 'hub_show', { id: (await list()).find((h) => !h.own)!.id })
+    await until('the other one in front', async () => (await seen('further')) === 'visible')
+    await on('own', '(window.__break(), 1)')
+    await until('it broke', () => on('own', 'window.__broke'))
+    await sleep(1000)
+    assert.deepEqual([await on('own', 'window.__s'), await heard(port)], [null, true])
+    const tab = answer(port, `code=CODE-ONE&state=${STATE}`)
+    assert.deepEqual(await said('own'), { v: { address: `http://127.0.0.1:${port}/auth/callback?code=CODE-ONE&state=${STATE}` } })
+    await tab
+    await invoke('further', 'hub_show', { id: 'own' })
+    await until('his own in front', async () => (await seen('own')) === 'visible')
+    await anew()
+  })
+
   await check("his own left and only the friend's there: still not, also at the next start", async () => {
     await logOut('own')
     await until('the other one shows', async () => (await seen('further')) === 'visible')
