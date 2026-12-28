@@ -75,6 +75,9 @@
   --danger-icon: #d22d39;
   --danger-fill: #d22d39;
   --warn: #faaa00;
+  /* Drawn, as a bar that is nearly full: 3:1 on that bar's own track, a breath of the amber. The amber itself is lost on white, and
+     the brown of its words is no warning. */
+  --warn-icon: #c46f00;
   /* Role colours Discord gives their own value (Vocorum derives these from the tokens above). */
   --frame-line: #d9d9dc;
   --rail-button: var(--bg-3);
@@ -215,7 +218,6 @@
   --step-web: #8e6606;
   --step-agent: #d60064;
   /* What is measured, each in a hue of its own (styles/68-measures.css), darkened to 3:1 on a card. */
-  --measure-deep: #4450dc;
   --measure-speed: #0a9bd0;
   --measure-context: #7d5bdc;
   --measure-memory: #0a9181;
@@ -224,6 +226,9 @@
   --measure-disk: #5f6ce0;
   --measure-first: #bf3fa2;
   --measure-cache: #2961ce;
+  --measure-session: #037a84;
+  --measure-week: #3070c7;
+  --measure-spend: #a646ad;
   /* Native controls, scrollbars and form fields draw for a light page. */
   color-scheme: light;
 }

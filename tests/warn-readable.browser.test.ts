@@ -1,5 +1,5 @@
-// Amber words and thin bars are read on a light card too: the pale --warn is for fills and edges,
-// --warn-text for what is read.
+// Amber words and thin bars are read on a light card too: the pale --warn is for fills and edges, --warn-icon for what is
+// drawn thin, --warn-text for what is read.
 
 import fs from 'node:fs'
 import path from 'node:path'

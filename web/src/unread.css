@@ -1,4 +1,4 @@
 /* What this device read before, until the hub says it anew. Its words stay as readable as ever: only the marks and graphs, which say how it is now, stand back; the mark of an agent nobody hears of says no such thing. */
-.now-or-earlier :is(.st:not(.unheard), .db-meter-track, .db-spark, .usage-bar) { transition: opacity var(--fast); }
-.earlier :is(.st:not(.unheard), .db-meter-track, .db-spark, .usage-bar) { opacity: 0.35; }
+.now-or-earlier :is(.st:not(.unheard), .db-meter > .measure-bar, .db-spark, .usage-bar) { transition: opacity var(--fast); }
+.earlier :is(.st:not(.unheard), .db-meter > .measure-bar, .db-spark, .usage-bar) { opacity: 0.35; }
 .db-from { font-weight: 400; font-size: 13px; color: var(--text-faint); }

@@ -68,7 +68,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.agent-context { display: grid; grid-template-columns: 1fr auto; gap: 8px; padding-bottom: 12px; }
+.agent-context { display: grid; grid-template-columns: 1fr auto; gap: 7px 8px; padding-bottom: 11px; }
 .agent-context:has(.button) { grid-template-columns: 1fr auto auto; }
 .agent-context .usage-bar { grid-column: 1 / -1; }
 .agent-context .agent-value { max-width: none; }

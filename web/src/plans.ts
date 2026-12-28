@@ -81,6 +81,9 @@ export const CLOSE = 80
 
 export const share = (l: PlanLimit) => Math.max(0, Math.min(100, l.limit ? (l.used / l.limit) * 100 : l.used))
 
+/** What a limit measures, for its hue: one for some hours or a day, or the long one, which one that does not say its length counts as. */
+export const limitMeasure = (l: PlanLimit) => (l.window && l.window < 2 * 86_400_000 ? 'session' : 'week')
+
 /** The limit nearest its end, or null when the account reports none. */
 export const tightest = (a: PlanAccount) => a.limits.reduce<PlanLimit | null>((best, l) => (!best || share(l) > share(best) ? l : best), null)
 

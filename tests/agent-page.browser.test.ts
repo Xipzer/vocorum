@@ -409,8 +409,8 @@ test.skipIf(!behaviour)('what is not known is no row, what cannot be compacted n
 const paint = (drawn: Locator) => drawn.evaluate((el) => {
   const probe = document.body.appendChild(document.createElement('i'))
   const colour = (name: string) => { probe.style.color = `var(${name})`; return getComputedStyle(probe).color }
-  const own = el.matches('svg') ? getComputedStyle(el).stroke : getComputedStyle(el.querySelector('i')!).backgroundImage
-  const names = ['--measure-context', '--warn-text', '--danger-icon', '--text-muted'].filter((name) => own.includes(colour(name)))
+  const own = el.matches('svg') ? getComputedStyle(el).stroke : getComputedStyle(el.querySelector('i')!).backgroundColor
+  const names = ['--measure-context', '--warn-icon', '--danger-icon', '--text-muted'].filter((name) => own === colour(name))
   probe.remove()
   return names
 })
@@ -431,7 +431,7 @@ test.skipIf(!behaviour)('how full a context is has one colour on the phone and i
         seen.push([await paint(row(p, 'Context').locator('.usage-bar')), await inkOf(row(p, 'Context').locator('.agent-value')) === await inkOf(row(p, 'Model').locator('.agent-value'))])
       }
     } finally { await p.context().close() }
-    expect(seen).toEqual([[['--measure-context'], true], [['--warn-text'], true], [['--danger-icon'], true]])
+    expect(seen).toEqual([[['--measure-context'], true], [['--warn-icon'], true], [['--danger-icon'], true]])
     const q = await f.page('desktop', theme), menus: typeof seen = []
     try {
       for (const [id, newest] of [[pier, 'All lit.'], [long, 'Nearly there.'], [full.id, 'No more room.']] as const) {

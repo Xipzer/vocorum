@@ -107,7 +107,7 @@ export function UsageLimit({ account, name, onClose }: { account: PlanAccount; n
       <div className="field usage-limit">
         <div className="usage-limit-now">
           <span>Used this week</span><b className="num">{used === null ? '' : `${Math.round(used)}%`}</b>
-          <UsageBar value={used} tone="ok" marks={[...new Set(each.length > 1 ? each.flatMap(([, v]) => v ?? every ?? []) : every ? [every] : [])]} label="Used this week" />
+          <UsageBar value={used} measure="week" tone="ok" marks={[...new Set(each.length > 1 ? each.flatMap(([, v]) => v ?? every ?? []) : every ? [every] : [])]} label="Used this week" />
         </div>
         <label className="usage-limit-row"><span>{several ? 'All computers' : 'Use up to'}</span>{field(several ? 'All computers' : 'Use up to', all, setAll, several ? 'None' : '70', true)}</label>
         {several && machines.map((m) => (

@@ -30,7 +30,7 @@ import { Tally } from './Tally.tsx'
 import { fromTime } from './text.ts'
 import { CountBadge } from './CountBadge.tsx'
 import { Logs } from './Logs.tsx'
-import { Spark } from './Measure.tsx'
+import { MeasureBar, Spark, type Measure } from './Measure.tsx'
 import { selectLogs, useLogAccess, useMachineLogs } from './machine-log.ts'
 import { MACHINE_LIVE_FEATURE, useMachineLive, useMachinesAsked, useMachinesEarlier, useMachinesFailed, readMachinesAgain, usePlans, usePlansAsked, usePlansEarlier, usePlansFailed, usePlansSilent, readPlansAgain, type Machine } from './dashboard-reports.ts'
 import { every } from './seconds.ts'
@@ -46,7 +46,7 @@ const useFeature = (name: string) => useStore((d) => d.state?.features?.includes
 // ---- small parts ----
 const gb = (bytes: number) => (bytes >= 1e12 ? `${+(bytes / 1e12).toFixed(1)} TB` : `${Math.round(bytes / 1e9)} GB`)
 const pct = (used: number, total: number) => (total ? Math.round((used / total) * 100) : 0)
-const tone = (p: number) => (p >= 90 ? 'bad' : p >= 75 ? 'warn' : 'ok')
+const wrong = (p: number) => (p >= 90 ? 'full' : p >= 75 ? 'warn' : undefined)
 
 // What the hub said within this time is as good as now.
 const NOW_MS = 30_000
@@ -62,24 +62,20 @@ function useFrom(earlier: number | undefined) {
 }
 
 // `value` null: not known yet, `detail` is then as long as what comes. The row stands as it will, so nothing moves when the number comes.
-function Meter({ label, value, detail, children }: { label: string; value: number | null; detail: string; children?: React.ReactNode }) {
+function Meter({ label, of, value, detail, children }: { label: string; of: Measure; value: number | null; detail: string; children?: React.ReactNode }) {
   if (value === null) return (
     <div className="db-meter" aria-hidden="true">
       <span className="db-meter-label">{label}</span>
       <span className="db-meter-value num"><Unread of="62%" /></span>
-      {children ?? <span className="db-meter-track" />}
+      {children ?? <MeasureBar part={null} />}
       <span className="db-meter-detail num"><Unread of={detail} /></span>
     </div>
   )
   return (
-    <div className={`db-meter ${tone(value)}`} role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={value} aria-valuetext={`${value}%, ${detail}`}>
+    <div className="db-meter" data-measure={of} data-wrong={wrong(value)} role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={value} aria-valuetext={`${value}%, ${detail}`}>
       <span className="db-meter-label">{label}</span>
       <span className="db-meter-value num">{value}%</span>
-      {children ?? (
-        <span className="db-meter-track">
-          <i style={{ width: `${value}%` }} />
-        </span>
-      )}
+      {children ?? <MeasureBar part={value / 100} />}
       <span className="db-meter-detail num">{detail}</span>
     </div>
   )
@@ -142,19 +138,19 @@ function Machines({ machines, state: fleet, earlier, live, onLog, onOpen }: { ma
               </div>
               {s && !off ? (
                 <div className={`db-meters now-or-earlier${earlier ? ' earlier' : ''}`}>
-                  <Meter label="CPU" value={cpu!} detail={`${s.cpu.length} ${s.cpu.length === 1 ? 'core' : 'cores'}`}>
+                  <Meter label="CPU" of="cpu" value={cpu!} detail={`${s.cpu.length} ${s.cpu.length === 1 ? 'core' : 'cores'}`}>
                     <Spark values={s.load} />
                   </Meter>
-                  <Meter label="Memory" value={pct(s.mem.used, s.mem.total)} detail={`${gb(s.mem.used)} of ${gb(s.mem.total)}`} />
-                  <Meter label="Disk" value={pct(s.disk.used, s.disk.total)} detail={`${gb(s.disk.total - s.disk.used)} free`} />
+                  <Meter label="Memory" of="memory" value={pct(s.mem.used, s.mem.total)} detail={`${gb(s.mem.used)} of ${gb(s.mem.total)}`} />
+                  <Meter label="Disk" of="disk" value={pct(s.disk.used, s.disk.total)} detail={`${gb(s.disk.total - s.disk.used)} free`} />
                 </div>
               ) : off && liveOn ? (
                 <StartsHere machine={m.name}><p className="db-quiet">No numbers while it is offline.</p></StartsHere>
               ) : noAnswer ? null : asking ? (
                 <div className="db-meters">
-                  <Meter label="CPU" value={null} detail="16 cores"><i className="db-spark to-come" /></Meter>
-                  <Meter label="Memory" value={null} detail="18 of 64 GB" />
-                  <Meter label="Disk" value={null} detail="420 GB free" />
+                  <Meter label="CPU" of="cpu" value={null} detail="16 cores"><i className="db-spark to-come" /></Meter>
+                  <Meter label="Memory" of="memory" value={null} detail="18 of 64 GB" />
+                  <Meter label="Disk" of="disk" value={null} detail="420 GB free" />
                 </div>
               ) : liveOn ? (
                 <p className="db-quiet">Not measured.</p>

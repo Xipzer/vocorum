@@ -191,6 +191,7 @@
   /* Discord's filled buttons carry a 1px inner ring: the fill plus 8% white. */
   --button-ring: inset 0 0 0 1px rgb(255 255 255 / 0.08);
   --warn: #e5a50a;
+  --warn-icon: var(--warn); /* where a warning is drawn (3:1), as --danger-icon */
   --danger: #ff4d5e;
   /* Red as a glyph's ink, on the page or on its own tint: --danger is a fill, too dark for that in some themes. */
   --danger-icon: var(--danger);
@@ -266,16 +267,20 @@
   --step-read: #8ab4ff;
   --step-web: #e5a50a;
   --step-agent: #ff7ab8;
-  /* What is measured, each in a hue of its own (styles/68-measures.css); every one of them begins in the deep one. */
-  --measure-deep: #5562f5;
-  --measure-speed: #56d9ff;
-  --measure-context: #ae90ff;
-  --measure-memory: #2bd3b5;
-  --measure-cpu: #4ab6ff;
-  --measure-gpu: #d68af2;
-  --measure-disk: #97a5ff;
-  --measure-first: #f285d6;
-  --measure-cache: #6aa2ff;
+  /* What is measured, and its hue: the same wherever it stands, so take it from this list. The hue says what is measured, not whose
+     it is: nine logins are not nine colours. For a new measure, a line here, its shade in every theme file, and its name in
+     styles/68-measures.css, which has the rules. */
+  --measure-speed: #56d9ff; /* how fast a model writes */
+  --measure-context: #ae90ff; /* how much of a model's context is used */
+  --measure-memory: #2bd3b5; /* memory, a computer's or a graphics card's */
+  --measure-cpu: #4ab6ff; /* a processor */
+  --measure-gpu: #d68af2; /* a graphics card: its work, its power */
+  --measure-disk: #97a5ff; /* a disk */
+  --measure-first: #f285d6; /* how long until the first word */
+  --measure-cache: #6aa2ff; /* how much came from the cache */
+  --measure-session: #6fdcdb; /* a plan's limit for some hours or a day */
+  --measure-week: #80b2ff; /* a plan's limit for a week or longer */
+  --measure-spend: #e59de8; /* money, of what a month may cost */
   --emoji-font: 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', Twemoji;
   --font: 'Inter Variable', Inter, system-ui, -apple-system, 'Segoe UI', Roboto, var(--emoji-font), sans-serif;
   --font-glyph: 'Inter Glyph', var(--font);

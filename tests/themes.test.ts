@@ -44,6 +44,18 @@ function contrast(a: string, b: string): number | null {
 
 const dark = declarations('theme-discord-dark.css', 'dark').map(([name]) => name)
 
+const read = (file: string) => fs.readFileSync(path.join(dir, file), 'utf8')
+/** The list of what is measured: a line each, which says what it stands for. */
+const MEASURES = [...read('styles/01-tokens-base.css').matchAll(/^  --measure-([a-z]+): #[0-9a-f]{6}; \/\* .+ \*\/$/gm)].map((m) => m[1]!)
+
+test('a measure stands in one list: with the tokens, in the rules that give it its hue, and by name for the code', () => {
+  const sheet = read('styles/68-measures.css')
+  // A part that names none of the others is a speed.
+  expect([...sheet.matchAll(/^\[data-measure(?:='([a-z]+)')?\] \{ --hue: var\(--measure-([a-z]+)\); \}$/gm)].map((m) => [m[1] ?? 'speed', m[2]])).toEqual(MEASURES.map((name) => [name, name]))
+  expect([.../type Measure = (.+)/.exec(read('Measure.tsx'))![1]!.matchAll(/'([a-z]+)'/g)].map((m) => m[1])).toEqual(MEASURES)
+  for (const { file, id } of THEMES) expect(declarations(file, id).flatMap(([token]) => /^--measure-([a-z]+)$/.exec(token)?.[1] ?? []), file).toEqual(MEASURES)
+})
+
 test('Vocorum supplies the shared quote, control and label colours', () => {
   const base = new Map(declarations('styles/01-tokens-base.css'))
   for (const token of ['--quote-bar', '--radio-ring', '--on-accent', '--on-ok']) {
@@ -106,12 +118,16 @@ for (const { id, name, file } of THEMES) {
   // styles/68-measures.css: a measure is known by its hue, so each has its own, and amber and red are left to what is wrong.
   test(`${name}: each measure has a cool hue of its own, seen on a card`, () => {
     const v = values(file, id), hues = [...v].filter(([token]) => token.startsWith('--measure-'))
-    expect(new Set(hues.map(([, hue]) => hue)).size).toBe(9)
+    expect(new Set(hues.map(([, hue]) => hue)).size).toBe(MEASURES.length)
     for (const [token, hue] of hues) {
       expect(contrast(hue, v.get('--group')!)!, `${token} ${hue} on --group ${v.get('--group')}`).toBeGreaterThanOrEqual(3)
       const [r, g, b] = [1, 3, 5].map((i) => parseInt(hue.slice(i, i + 2), 16))
       expect(b! / Math.max(r!, g!), `${token} ${hue} is a warm one`).toBeGreaterThan(0.8)
     }
+    // What takes the place of a hue is seen as well, and on the track of its bar too, where a breath of it lies.
+    const plain = (token: string) => v.get(token)!.replace(/^var\((.+)\)$/, (_, name: string) => v.get(name)!), group = v.get('--group')!
+    const track = (hue: string) => `#${[1, 3, 5].map((i) => Math.round(parseInt(group.slice(i, i + 2), 16) * 0.83 + parseInt(hue.slice(i, i + 2), 16) * 0.17).toString(16).padStart(2, '0')).join('')}`
+    for (const [token, breath] of [['--warn-icon', '--warn'], ['--danger-icon', '--danger-icon']] as const) expect(contrast(plain(token), track(plain(breath)))!, token).toBeGreaterThanOrEqual(3)
   })
 
   // Code colours: readable on the code block, comments aside (Discord draws them quieter).

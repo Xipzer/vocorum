@@ -1,9 +1,11 @@
 /* What is measured, wherever a page tells of it: how fast, how full, how long. One language of colour for every number.
-   1. A measure has a hue of its own, the same on every page (--measure-*, in every theme file), and all are cool: warm ones
-      warn. Amber and red are no measure's hue; they take its place where something is wrong and one can or must do something.
-   2. Colour does not go out at rest. That something is past is said in words, and by its light going out.
-   3. Grey is what is off, empty or not known.
-   4. All begin in one deep blue and run to their own hue. A speed goes by its scale: as far along in colour as in length.
+   1. A measure has a hue of its own, the same on every page, and all are cool: warm ones warn. The list of them stands with the
+      tokens (styles/01-tokens-base.css). Amber and red are no measure's hue; they take its place where something is wrong and
+      one can or must do something, so that they are the loudest.
+   2. The hue is in the drawing alone, a bar, a line or a dial, and flat: what is filled in the hue itself, the track under it in a
+      breath of it. No run of colour, no glow, and no ground, outline or sign of a hue.
+   3. Colour does not go out at rest. That something is past is said in words.
+   4. Grey is what is off, empty or not known.
    5. No colour says a thing alone, and no word is in a measure's hue. */
 [data-measure] { --hue: var(--measure-speed); }
 [data-measure='context'] { --hue: var(--measure-context); }
@@ -13,32 +15,31 @@
 [data-measure='disk'] { --hue: var(--measure-disk); }
 [data-measure='first'] { --hue: var(--measure-first); }
 [data-measure='cache'] { --hue: var(--measure-cache); }
-/* A speed (--part of its scale) by the colour of its place on that. */
-[data-measure='speed'][data-scale] { --hue: color-mix(in oklab, var(--measure-speed) calc(var(--part, 0) * 100%), var(--measure-deep)); }
+[data-measure='session'] { --hue: var(--measure-session); }
+[data-measure='week'] { --hue: var(--measure-week); }
+[data-measure='spend'] { --hue: var(--measure-spend); }
+/* The track is a breath of the same hue, where --breath is no other. */
+[data-measure] { --breath: initial; }
 /* Something is wrong, or soon will be (`warn`): all that tells of it is of that one colour. */
-[data-measure][data-wrong] { --hue: var(--danger-icon); --measure-deep: var(--hue); }
-[data-measure][data-wrong='warn'] { --hue: var(--warn-text); }
+[data-wrong]:is([data-measure], .usage-bar) { --hue: var(--danger-icon); }
+[data-wrong='warn']:is([data-measure], .usage-bar) { --hue: var(--warn-icon); --breath: var(--warn); }
 
-/* How much of something, lying: a drawing (--part, 0 to 1), or the bar of a limit that says what it measures (UsageBar.tsx).
-   Its track has a breath of the hue. */
-.measure-bar { position: relative; display: block; height: 6px; border-radius: 3px; overflow: hidden; }
-.measure-bar, .usage-bar[data-measure] { background: color-mix(in srgb, var(--hue) 17%, transparent); }
+/* How much of something, lying: a drawing (--part, 0 to 1; Measure.tsx), or the bar of a limit (UsageBar.tsx). */
+.measure-bar, .usage-bar { position: relative; display: block; height: 6px; border-radius: 3px; background: color-mix(in srgb, var(--breath, var(--hue)) 17%, transparent); overflow: hidden; }
+:is(.measure-bar, .usage-bar) > i { position: absolute; inset: 0 auto 0 0; border-radius: inherit; background: var(--hue); }
+.measure-bar > i { width: calc(var(--part, 0) * 100%); min-width: 6px; transition: width calc(var(--move) * 3) ease-out; }
 .measure-bar[data-thin] { height: 3px; border-radius: 2px; }
-.measure-bar > i { position: absolute; inset: 0 auto 0 0; width: calc(var(--part, 0) * 100%); min-width: 6px; border-radius: inherit; background: var(--hue); transition: width calc(var(--move) * 3) ease-out; }
-.usage-bar[data-measure] > i { background: linear-gradient(90deg, color-mix(in oklab, var(--hue) 38%, var(--measure-deep)), var(--hue)); }
+/* A little used is seen as a little. */
+.usage-bar > i { min-width: 4px; }
+/* It does not say what it measures: grey. */
+.usage-bar:not([data-measure], [data-wrong]) { --hue: var(--text-muted); }
+.usage-bar:not([data-measure]) { height: 4px; border-radius: 2px; background: var(--fill-control-hover); }
 :is(.measure-bar, .usage-bar)[data-none] { background: var(--fill-control-hover); }
-.measure-bar[data-none] > i { display: none; }
+:is(.measure-bar, .usage-bar)[data-none] > i { display: none; }
+/* His own limit on it, over both its edges. */
+.usage-bar:has(> b) { overflow: visible; }
+.usage-bar > b { position: absolute; inset: -3px auto; width: 2px; margin-left: -1px; border-radius: 1px; background: var(--text-strong); }
 /* The same in an icon's place, as heavy as the icons over it. */
 .usage-ring { flex: none; stroke: var(--hue); stroke-width: 3.5; }
-.usage-ring > :first-child { opacity: 0.26; }
+.usage-ring > :first-child { stroke: var(--breath, var(--hue)); opacity: 0.26; }
 .usage-ring[data-none] { --hue: var(--text-faint); }
-/* By the scale of a speed: the colour of a place on it is that place's own, however much of it is filled. */
-.measure-bar[data-scale] > i { background: linear-gradient(90deg, var(--measure-deep), var(--hue)) 0 / calc(100% / max(var(--part, 0), 0.01)) 100%; }
-
-/* A sign or a number drawn small, on a tile of its hue (Measure.tsx). */
-.measure-tile { display: grid; place-items: center; flex: none; width: 40px; height: 40px; border-radius: 12px; color: var(--hue); background: color-mix(in srgb, var(--hue) 14%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--hue) 20%, transparent); }
-.measure-tile[data-none] { --hue: var(--text-faint); }
-.measure-tile > .drawn { display: block; width: 100%; height: 100%; fill: currentColor; }
-.measure-tile :is(.track, .part) { fill: none; stroke: currentColor; stroke-width: 4; stroke-linecap: round; }
-.measure-tile :is(.track, .well) { opacity: 0.26; }
-.measure-tile .part { transition: stroke-dasharray calc(var(--move) * 3) ease-out; }

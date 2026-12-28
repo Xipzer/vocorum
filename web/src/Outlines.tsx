@@ -121,7 +121,7 @@ const Counted = ({ i }: { i: number }) => <tr><th scope="row">{name(i)}</th><td 
 const Plan = ({ i }: { i: number }) => (
   <li className="pl-account"><div className="pl-head"><span className="pl-mark"><Sign size={18} /></span><h3 className="pl-name">{one(['Claude Max', 'ChatGPT Pro'], i)}</h3><span className="pl-state"><Unread of="Ready" /></span></div>
     <div className="pl-who"><span className="pl-kind"><Unread of="Subscription" /></span><ul className="pl-rows"><li><span className="db-face"><Face /></span><span className="pl-row-name"><Unread of="Workstation" /></span><span className="pl-uses none"><Unread of="2 threads" /></span></li></ul></div>
-    <div className="pl-limits">{['Session', 'Week'].map((l) => <div key={l} className="pl-limit"><span className="pl-label"><Unread of={l} /></span><span className="pl-track" /><span className="pl-numbers num"><Unread of="62% · 38% left" /></span><span className="pl-when"><Unread of="in 4 h" /></span></div>)}</div></li>
+    <div className="pl-limits">{['Session', 'Week'].map((l) => <div key={l} className="pl-limit"><span className="pl-label"><Unread of={l} /></span><span className="measure-bar pl-track" data-none="" /><span className="pl-numbers num"><Unread of="62% · 38% left" /></span><span className="pl-when"><Unread of="in 4 h" /></span></div>)}</div></li>
 )
 
 /** `rows`: as many as there are, where nobody says how many come. `box`: what holds them. `long`: it fades towards its foot. */

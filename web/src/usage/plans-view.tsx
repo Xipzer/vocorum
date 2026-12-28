@@ -19,12 +19,16 @@ import { couldNotRead } from '../failure.ts'
 import { ProviderMark } from '../providers.tsx'
 import { below, Sheet, type SheetSpec } from '../Sheet.tsx'
 import { store, useMachineName, useStore } from '../store.ts'
-import { activeOn, asOf, balanceText, device as deviceOf, elapsed, headline, inOrder, kindLine, lastLimited, limitState, moment, named, ownLimits, pastOwnLimits, placed, resets, rolling, runsOutAt, share, signedOutOn, stateOf, stateText, usedLeft, week, type PlanAccount, type PlanLimit } from '../plans.ts'
+import { UsageBar } from '../UsageBar.tsx'
+import { activeOn, asOf, balanceText, device as deviceOf, elapsed, headline, inOrder, kindLine, lastLimited, limitMeasure, limitState, moment, named, ownLimits, pastOwnLimits, placed, resets, rolling, runsOutAt, share, signedOutOn, stateOf, stateText, usedLeft, week, type PlanAccount, type PlanLimit } from '../plans.ts'
 import { InRows, SideBySide, threadCount } from './computers.tsx'
 
 type Answer = { accounts: PlanAccount[]; silent?: string[] }
 
 const kept = known<PlanAccount[]>()
+
+// One that is used up comes back by itself: it warns, and is not the red of what he has to see to.
+const frees = (l: PlanLimit) => (limitState(l) === 'ok' ? 'ok' : 'close')
 
 function Limit({ limit, own, now, runs }: { limit: PlanLimit; /** His own limits on it, in per cent. */ own?: number[]; now: number; runs: boolean }) {
   const used = share(limit)
@@ -41,10 +45,7 @@ function Limit({ limit, own, now, runs }: { limit: PlanLimit; /** His own limits
       <span className="pl-label" title={limit.label}>
         {limit.label}
       </span>
-      <span className="pl-track" title={pace} role="meter" aria-label={`${limit.label} used`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(used)} aria-valuetext={`${text.used}, ${text.left}`}>
-        <i style={{ width: `${used}%` }} />
-        {own?.map((at) => <b key={at} style={{ left: `${at}%` }} />)}
-      </span>
+      <UsageBar className="pl-track" value={used} measure={limitMeasure(limit)} tone={frees(limit)} marks={own} label={`${limit.label} used`} said={`${text.used}, ${text.left}`} title={pace} />
       <span className="pl-numbers num">
         <b>{text.used}</b>
         <span className="pl-left"> · {text.left}</span>
@@ -76,11 +77,9 @@ function Extra({ extra }: { extra: NonNullable<PlanAccount['extra']> }) {
 // A month's use against its cap, as a bar like the limits'.
 function Month({ label, limit, used, left, title, past }: { label: string; limit: PlanLimit; used: string; left: string; title?: string; past?: boolean }) {
   return (
-    <div className={`pl-limit ${limitState(limit)}${past ? ' past' : ''}`} role="listitem">
+    <div className={`pl-limit ${limitState(limit)}`} role="listitem">
       <span className="pl-label" title={title}>{label}</span>
-      <span className="pl-track" title={used} role="meter" aria-label={`${label} used`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(share(limit))} aria-valuetext={`${used}, ${left}`}>
-        <i style={{ width: `${share(limit)}%` }} />
-      </span>
+      <UsageBar className="pl-track" value={share(limit)} measure="spend" tone={past ? 'stopped' : frees(limit)} label={`${label} used`} said={`${used}, ${left}`} title={used} />
       <span className="pl-numbers num">
         <b>{used}</b>
         <span className="pl-left"> · {left}</span>

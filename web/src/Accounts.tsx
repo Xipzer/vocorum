@@ -14,7 +14,7 @@ import { canLimitKeys, KeyLimit, UsageLimit } from './KeyLimit.tsx'
 import { useSignInAt } from './login.tsx'
 import { signInWhere } from './SignInAll.tsx'
 import { MachineFace } from './MachineFace.tsx'
-import { activeOn, AT_OWN_LIMIT, atOwnLimit, byUse, ownLimit, ownLimits, pastOwnLimits, capShare, CLOSE, endsText, endWords, hasRoom, kindLine, lineName, makerOfAccount, makerTitle, modelWord, named, onMachine, partly, resets, share, shortMoment, signedOutOn, slots, stateOf, stateText, tightest, title, usedLeft, week, type PlanAccount, type PlanLimit, type Slot } from './plans.ts'
+import { activeOn, AT_OWN_LIMIT, atOwnLimit, byUse, ownLimit, ownLimits, pastOwnLimits, capShare, CLOSE, endsText, endWords, hasRoom, kindLine, limitMeasure, lineName, makerOfAccount, makerTitle, modelWord, named, onMachine, partly, resets, share, shortMoment, signedOutOn, slots, stateOf, stateText, tightest, title, usedLeft, week, type PlanAccount, type PlanLimit, type Slot } from './plans.ts'
 import { ProviderMark } from './providers.tsx'
 import { below, Sheet, usePress, type SheetAt } from './Sheet.tsx'
 import { machineName, useStore } from './store.ts'
@@ -127,7 +127,7 @@ export function AccountLine({ a, name, label, now, open, machine, on, said, onOp
       <span className="db-account-mark" aria-hidden="true"><ProviderMark model={{ id: a.provider.toLowerCase(), provider: a.provider.toLowerCase() }} size={16} /></span>
       <span className="db-account-name" dir="auto">{name}</span>
       {on && <MachineFaces machines={on} />}
-      <UsageBar value={used} tone={toneOf(a)} marks={l && l === week(a) ? (machine ? [ownLimit(a, machine) ?? []].flat() : ownLimits(a)) : undefined} className="db-account-track" />
+      <UsageBar value={used} measure={l ? limitMeasure(l) : 'spend'} tone={toneOf(a)} marks={l && l === week(a) ? (machine ? [ownLimit(a, machine) ?? []].flat() : ownLimits(a)) : undefined} className="db-account-track" />
       {amount && <span className={`db-account-num num${used === null ? ' wide' : ''}`}>{amount}</span>}
       <span className={`db-account-when num${amount ? '' : ' wide'}`}>{when.back && <span className="db-account-back">Back </span>}{when.text}</span>
       {onOpen && <Icon name={open} size={14} className="db-account-open" />}
