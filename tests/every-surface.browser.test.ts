@@ -29,7 +29,7 @@ const settingsPage = (p: Page, phone: boolean) => p.locator('.settings-content')
   const card = getComputedStyle(probe).backgroundColor
   probe.remove()
   const on = (e: Element | null): boolean => Boolean(e && e !== page) && (getComputedStyle(e!).backgroundColor === card || on(e!.parentElement))
-  return [...out, ...[...page.querySelectorAll('.settings-item, .settings-list > *, .settings-channel:not(.category)')].filter((e) => drawn(e) && !on(e)).map((e) => `no card under "${e.textContent!.trim().slice(0, 30)}"`)]
+  return [...out, ...[...page.querySelectorAll('.settings-item, .settings-radio, .settings-list > *, .settings-channel:not(.category)')].filter((e) => drawn(e) && !on(e)).map((e) => `no card under "${e.textContent!.trim().slice(0, 30)}"`)]
 }, phone)
 let all: Promise<{ f: Fold; s: Filled }> | undefined
 afterAll(async () => { await (await all)?.f.stop() })

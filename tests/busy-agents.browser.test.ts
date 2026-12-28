@@ -1214,7 +1214,7 @@ test.skipIf(!after)('merge: Merge with its count with two or more waiting, a swi
       expect(await shownText(list.locator('.queue-auto-label'))).toBe('Merge by themselves')
       // The switch at the row's right edge, under the list.
       const [t, row] = [await box(toggle), await box(list.locator('.queue-auto'))]
-      expect([t.width, t.height]).toEqual([40, 24])
+      expect([t.width, t.height]).toEqual(phone ? [56, 28] : [40, 24])
       expect(Math.abs(row.right - t.right - 8)).toBeLessThanOrEqual(1)
       expect(t.y).toBeGreaterThan((await box(list.locator('.queue-rows'))).bottom - 1)
       await page.mouse.move(0, 0)

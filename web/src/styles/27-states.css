@@ -264,27 +264,27 @@ html[data-desktop] .sheet-layer:not(.phone) .sheet[role='menu']:has(> .sheet-gro
   --quiet: var(--disabled-opacity);
   opacity: var(--quiet);
 }
-/* One radio: 20px. Off is a thin ring over a slightly sunk well; on is a filled accent
+/* One radio (--choice-mark). Off is a thin ring over a slightly sunk well; on is a filled accent
    disc with an 8px dark centre. */
 .sheet-item .sheet-radio {
-  width: 20px;
-  height: 20px;
+  width: var(--choice-mark);
+  height: var(--choice-mark);
   border: 0;
   box-shadow: inset 0 0 0 1px var(--radio-ring);
   background: var(--radio-well);
 }
 .sheet-item .sheet-radio.on {
   background: var(--accent-mark);
-  box-shadow: inset 0 0 0 6px var(--accent-mark), inset 0 0 0 10px var(--accent-ink);
+  box-shadow: inset 0 0 0 calc(var(--choice-mark) / 2 - 4px) var(--accent-mark), inset 0 0 0 calc(var(--choice-mark) / 2) var(--accent-ink);
 }
-/* A checkbox row (Hide muted channels): a 20px rounded square, filled accent with a tick when on. */
+/* A checkbox row (Hide muted channels): a rounded square as wide, filled accent with a tick when on. */
 .sheet-item .sheet-check {
   display: grid;
   place-items: center;
   margin-left: auto;
   flex: none;
-  width: 20px;
-  height: 20px;
+  width: var(--choice-mark);
+  height: var(--choice-mark);
   border-radius: var(--r-inline);
   box-shadow: inset 0 0 0 1px var(--radio-ring);
   background: var(--radio-well);
@@ -299,7 +299,7 @@ html[data-desktop] .sheet-layer:not(.phone) .sheet[role='menu']:has(> .sheet-gro
 }
 /* Some of what it stands for is on. */
 .sheet-check-some {
-  width: 10px;
+  width: calc(var(--choice-mark) / 2);
   height: 2px;
   border-radius: 1px;
   background: currentColor;

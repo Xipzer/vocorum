@@ -170,7 +170,7 @@
   font: var(--button-font);
   cursor: pointer;
 }
-/* A bot modal's checkbox: the settings radio row with a 20px rounded square. */
+/* A bot modal's checkbox: the settings radio row with a rounded square. */
 .modal-check .settings-dot {
   display: grid;
   place-items: center;
@@ -185,6 +185,11 @@
 .settings-radio.modal-check.on .settings-dot {
   background: var(--accent-mark);
   box-shadow: none;
+}
+/* The tick takes the same part of its square at every size: 14 in 20. */
+:is(.settings-dot, .sheet-check, .forward-check) > svg {
+  width: calc(var(--choice-mark) * 0.7);
+  height: calc(var(--choice-mark) * 0.7);
 }
 .modal-footer {
   display: flex;
@@ -324,8 +329,8 @@
   display: grid;
   flex: none;
   place-items: center;
-  width: 20px;
-  height: 20px;
+  width: var(--choice-mark);
+  height: var(--choice-mark);
   margin-left: auto;
   border: 1.5px solid var(--text-faint);
   border-radius: var(--r-inline);
@@ -428,7 +433,9 @@
   gap: 8px;
 }
 /* Manage Threads (ManageThreads.tsx): whether a message to several arrived, a row for each. */
-.many-threads > :first-child { border-bottom: 1px solid var(--line); }
+@media (min-width: 768px) and (min-height: 600px), (min-width: 768px) and (pointer: fine), (min-width: 768px) and (pointer: none) {
+  .many-threads > :first-child { border-bottom: 1px solid var(--line); }
+}
 .many-posts { list-style: none; margin: 0; padding: 0; }
 .many-posts li { display: flex; align-items: center; gap: 12px; min-height: 56px; color: var(--text-muted); }
 .many-posts li[data-state='arrived'], .many-posts li[data-state='queued'] { color: var(--ok); }

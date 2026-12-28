@@ -227,3 +227,12 @@
     --group-line: #4e4f56;
   }
 }
+/* A phone's own: a switch that is off, a well in the card it stands on, and the ring of a choice still open, as faint as is
+   seen on a card (3 to 1), as in Dark. */
+@media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
+  :root[data-theme='ash'] {
+    --switch-off: rgb(0 0 0 / 0.12);
+    --switch-line: rgb(255 255 255 / 0.08);
+    --radio-ring: #929399;
+  }
+}

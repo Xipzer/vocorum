@@ -220,6 +220,8 @@
      and pressed; the emoji picker's category icons at rest; the disc behind a letter avatar. */
   --switch-knob: #ffffff;
   --radio-well: rgb(0 0 0 / 0.15);
+  /* How wide the mark of a choice is, a round one of one and a square one of several, on a page, in a form and in a menu. */
+  --choice-mark: 20px;
   --radio-ring: #63636b;
   --button-fill-hover: rgb(255 255 255 / 0.14);
   --button-fill-press: rgb(255 255 255 / 0.18);
@@ -791,6 +793,11 @@ html:root[data-accent] {
     --hit: 44px;
     --control: 44px;
     --control-pad: 16px;
+    /* As the themes have them on a phone: a switch that is off, and the ring of a choice still open. */
+    --switch-off: rgb(0 0 0 / 0.12);
+    --switch-line: rgb(255 255 255 / 0.08);
+    --radio-ring: #66666e;
+    --choice-mark: 24px;
     /* Discord's iPhone list panel (1943/001): raised with a 24pt top-left corner. */
     --list-panel: var(--bg-2);
     --list-panel-r: 24px;
@@ -808,7 +815,8 @@ html:root[data-accent] {
        top, the list's panel: --r-sheet-top, --list-panel-r).
        Sizes: 32 a button and a small control beside a field (--button-h-inline, --phone-tool), 40 one that
        stands alone (--button-h-md), 48 a round or square mark (a server, a reaction: --phone-mark), 56 a
-       row of a list one acts on and a floating bar (--sheet-row-h, --panel-h).
+       row of a list one acts on and a floating bar (--sheet-row-h, --panel-h), 24 the mark of a choice
+       (--choice-mark), 56 by 28 a switch.
        Gaps: 12 between controls side by side and from a picture to its words (--phone-gap), 24
        between groups (--phone-group-gap). A sheet's grabber is 36 by 4 (--grab-w, --grab-h). */
     --float-edge: 24px;

@@ -257,9 +257,13 @@
     --composer-line: #28282d;
   }
 }
-/* A phone's own: its list without a card, its search fields and its panels' pages. */
+/* A phone's own: its list without a card, its search fields and its panels' pages; a switch that is off, a well in the card
+   it stands on, and the ring of a choice still open, as faint as is seen on a card (3 to 1). */
 @media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
   :root[data-theme='dark'] {
+    --switch-off: rgb(0 0 0 / 0.12);
+    --switch-line: rgb(255 255 255 / 0.08);
+    --radio-ring: #77777d;
     --search-bg: var(--list-search-bg);
     --search-line: var(--list-search-line);
     --search-text: #fbfbfb;

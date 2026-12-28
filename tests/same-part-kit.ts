@@ -2,11 +2,16 @@
 import type { Page } from 'playwright-core'
 import type { Screen } from './surfaces-kit.ts'
 
-type Look = { part: string; /** Where it stands. */ of: string; css: 'font' | 'borderRadius' | 'textTransform'; look: string; phone?: string }
+type Look = { part: string; /** Where it stands. */ of: string; css: 'font' | 'borderRadius' | 'textTransform' | 'size'; look?: string; phone?: string }
+/** What says which of a choice is chosen, a round one of one and a square one of several. */
+const MARKS = '.settings-dot, .sheet-radio, .sheet-check, .forward-check'
 /** A part that more than one surface draws, and the one look it has. */
 const PARTS: Look[] = [
   { part: 'the title of a dialog', of: '.modal-header h2, .ask-title, .give-head h2', css: 'font', look: '20px/600/24px', phone: '17px/600/22px' },
   { part: 'a card in a list of the Inbox', of: '.inbox-panel .panel-body :is(.request-card, .reminder-row.due, .inbox-card)', css: 'borderRadius', look: '12px' },
+  // On a phone both are those of Discord's iPhone app.
+  { part: 'a switch', of: '.settings-switch', css: 'size', phone: '56 by 28' },
+  { part: 'the mark of a choice', of: MARKS, css: 'size', look: '20 by 20', phone: '24 by 24' },
 ]
 
 /** What looks another way than the same part does elsewhere:
@@ -14,16 +19,22 @@ const PARTS: Look[] = [
  *  - words of weight 900, which no rule asks for: a <b> in a title that is bold already;
  *  - a bot without the tag BOT;
  *  - the dot of a state beside another line of its row than the first;
+ *  - on a phone the mark of a choice anywhere else than at the end of its row;
  *  - a question whose lines stand as close as the browser sets them. */
-export const sameParts = (p: Page, screen: Screen): Promise<string[]> => p.evaluate(({ parts, phone }) => {
+export const sameParts = (p: Page, screen: Screen): Promise<string[]> => p.evaluate(({ parts, marks, phone }) => {
   const out: string[] = []
   const shown = (el: Element) => el.checkVisibility({ visibilityProperty: true, opacityProperty: true }) && el.getBoundingClientRect().width > 0
   const words = (el: Element) => (el.textContent ?? '').trim().replace(/\s+/g, ' ').slice(0, 30)
   const name = (el: Element) => `${el.localName}${[...el.classList].slice(0, 2).map((c) => `.${c}`).join('')}`
-  for (const { part, of, css, look, phone: onPhone } of parts) for (const el of document.querySelectorAll(of)) {
-    if (!shown(el)) continue
-    const style = getComputedStyle(el), is = css === 'font' ? `${style.fontSize}/${style.fontWeight}/${style.lineHeight}` : style[css], want = (phone && onPhone) || look
+  for (const { part, of, css, look, phone: onPhone } of parts) for (const el of document.querySelectorAll<HTMLElement>(of)) {
+    const want = (phone && onPhone) || look
+    if (!want || !shown(el)) continue
+    const style = getComputedStyle(el), is = css === 'font' ? `${style.fontSize}/${style.fontWeight}/${style.lineHeight}` : css === 'size' ? `${el.offsetWidth} by ${el.offsetHeight}` : style[css]
     if (is !== want) out.push(`${part}: ${name(el)} "${words(el)}" is ${is}, not ${want}`)
+  }
+  if (phone) for (const mark of document.querySelectorAll(marks)) {
+    const row = mark.parentElement!, from = mark.getBoundingClientRect().left
+    if (shown(mark) && [...row.children].some((el) => el !== mark && shown(el) && el.getBoundingClientRect().right > from)) out.push(`the mark of "${words(row)}" does not end its row`)
   }
   for (const el of document.querySelectorAll<HTMLElement>('.avatar:not(img)')) {
     const wide = el.offsetWidth, is = parseFloat(getComputedStyle(el).fontSize), want = Math.max(wide * 0.4, wide / 4 + 6)
@@ -57,4 +68,4 @@ export const sameParts = (p: Page, screen: Screen): Promise<string[]> => p.evalu
     lines = []
   }
   return [...new Set(out)]
-}, { parts: PARTS, phone: screen === 'phone' })
+}, { parts: PARTS, marks: MARKS, phone: screen === 'phone' })

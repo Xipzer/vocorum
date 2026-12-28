@@ -130,12 +130,13 @@ function Hidden({ friend, folder, onClose }: { friend: Friend; folder: Folder; o
   const say = (next?: string[]) => { setError(null); return workApi.share(friend.user_id, { machine: folder.machine, folder: folder.folder, name: folder.name, ...(next && { show: next }) }).then((now) => { keep(friend.user_id, now); setFound(now); return true }, (e: unknown) => { setError(why(e)); return false }) }
   useEffect(() => { void say() }, [])
   const row = (file: string) => <Check key={file} label={file} checked={!show.includes(file)} onChange={() => void say(show.includes(file) ? show.filter((f) => f !== file) : [...show, file])} />
+  const rows = (files: string[], label: string) => files.length > 0 && <div className="settings-radios" role="group" aria-label={label}>{files.map(row)}</div>
   return (
     <Dialog title={`Hidden in ${inSentence(folder.name)}`} className="friend-agents" onClose={onClose}>
       {!found && !error && <PageWaits label="Looking for secrets" />}
       {found && (show.length + found.hidden.length + found.keys.length ? <p>They look like secrets. Those with a tick are empty for <bdi>{friend.name}</bdi>’s agents.</p> : <p>Nothing in it looks like a secret.</p>)}
-      {found && [...new Set([...show, ...found.hidden])].filter((f) => !found.keys.includes(f)).map(row)}
-      {found && found.keys.length > 0 && <><h3>With a key in the text</h3>{found.keys.map(row)}</>}
+      {found && rows([...new Set([...show, ...found.hidden])].filter((f) => !found.keys.includes(f)), 'By name')}
+      {found && found.keys.length > 0 && <><h3>With a key in the text</h3>{rows(found.keys, 'With a key in the text')}</>}
       <FormError>{error}</FormError>
     </Dialog>
   )

@@ -63,7 +63,7 @@ for (const size of ['phone', 'desktop'] as const) test.skipIf(!behaviour)(`${siz
         const label = el.querySelector('.forward-label')!, mark = el.querySelector('.forward-check')!.getBoundingClientRect(), r = el.getBoundingClientRect()
         return { cut: label.scrollWidth > label.clientWidth, box: mark.width, over: mark.left < label.getBoundingClientRect().right || mark.right > r.right || el.scrollWidth > el.clientWidth }
       })
-      expect({ cut: size === 'phone' ? cut : true, box, over }).toEqual({ cut: true, box: 20, over: false })
+      expect({ cut: size === 'phone' ? cut : true, box, over }).toEqual({ cut: true, box: size === 'phone' ? 24 : 20, over: false })
     }
   } finally { await a.context().close(); await b.context().close() }
 }, 90_000)

@@ -209,5 +209,9 @@ for (const { id, file } of THEMES) {
     expect(contrast(card, rule)!).toBeGreaterThanOrEqual(1.1)
     if (id !== 'light') expect(luminance(card)!).toBeGreaterThan(luminance(sheet)!)
     for (const ink of ['--text-strong', '--text', '--text-muted']) expect(contrast(on.get(ink)!, card)!, ink).toBeGreaterThanOrEqual(4.5)
+    // The ring of a choice that is still open is seen, and is no louder than that: what is chosen stands out by its fill.
+    const ring = /@media \(max-width: 767px\), \(pointer: coarse\) and \(max-height: 599px\) \{[\s\S]*?--radio-ring: (#[0-9a-f]{6});/.exec(css)![1]!
+    expect(contrast(ring, card)!, 'the ring of a choice').toBeGreaterThanOrEqual(3)
+    expect(contrast(ring, card)!, 'the ring of a choice').toBeLessThan(3.3)
   })
 }

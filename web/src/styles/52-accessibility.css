@@ -260,10 +260,10 @@ html[data-motion='reduce'] .message.highlight::before {
 }
 /* Rows that are placed anyway have a placed reach, an inset from the inside of their line, under their own words and
    buttons (isolated, so "under" is inside the row). */
-:where(.settings-layer.phone .settings-radio, .steps > button, .rail-item) {
+:where(.steps > button, .rail-item) {
   isolation: isolate;
 }
-:where(.settings-layer.phone .settings-radio, .steps > button)::after,
+:where(.steps > button)::after,
 :where(.rail-item:not([data-drop]))::before {
   content: '';
   position: absolute;

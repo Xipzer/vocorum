@@ -383,14 +383,14 @@ test.skipIf(!ready)('a phone: a settings switch answers a finger within 44pt of 
   const sw = page.getByRole('switch').first()
   await sw.waitFor()
   const b = (await sw.boundingBox())!
-  expect([b.width, b.height]).toEqual([40, 24])
+  expect([b.width, b.height]).toEqual([56, 28])
   const before = await sw.getAttribute('aria-checked')
-  // 9pt above the switch: still the switch.
+  // 7pt above the switch: still the switch.
   await sw.scrollIntoViewIfNeeded()
   const c = (await sw.boundingBox())!
-  await page.touchscreen.tap(c.x + c.width / 2, c.y - 9)
+  await page.touchscreen.tap(c.x + c.width / 2, c.y - 7)
   await expect.poll(() => sw.getAttribute('aria-checked')).not.toBe(before)
-  for (const [x, y] of [[c.x - 7, c.y + 12], [c.x + c.width + 7, c.y + 12], [c.x + 20, c.y + c.height + 9]]) expect(await page.evaluate(([x, y]) => document.elementFromPoint(x!, y!)?.getAttribute('role'), [x, y])).toBe('switch')
+  for (const [x, y] of [[c.x - 7, c.y + 14], [c.x + c.width + 7, c.y + 14], [c.x + 20, c.y + c.height + 7]]) expect(await page.evaluate(([x, y]) => document.elementFromPoint(x!, y!)?.getAttribute('role'), [x, y])).toBe('switch')
   await page.context().close()
 }, 60_000)
 

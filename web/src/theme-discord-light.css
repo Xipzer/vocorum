@@ -243,9 +243,11 @@
     --group-line: #d9d9db;
   }
 }
-/* And white on a phone's first screens: those have the frame's grey under them, not a sheet. */
+/* And white on a phone's first screens: those have the frame's grey under them, not a sheet. The ring of a choice still open
+   as in Dark. */
 @media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
   :root[data-theme='light'] {
+    --radio-ring: #8a8b93;
     --first-card: var(--bg-4);
   }
 }

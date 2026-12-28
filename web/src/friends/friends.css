@@ -90,6 +90,10 @@ html[data-motion='reduce'] .voice-tile.ringing .avatar { animation: none; }
 .friend-agents .modal-body p { margin: 0; font: 400 14px/20px var(--font); color: var(--text-muted); }
 .friend-agents h3 { margin: 8px 0 0; font: 600 14px/20px var(--font); color: var(--text-strong); }
 .friend-agents .modal-body > .button { align-self: flex-start; }
+/* What is hidden from them, a tick each: on a phone the rows of one card (settings.css). */
+@media (min-width: 768px) and (min-height: 600px), (min-width: 768px) and (pointer: fine), (min-width: 768px) and (pointer: none) {
+  .friend-agents .settings-radios[role='group'] { gap: 12px; }
+}
 .friend-adds { display: flex; flex-wrap: wrap; gap: 8px; }
 .friend-folder { display: flex; align-items: center; gap: 12px; min-height: 44px; }
 .friend-folder > div { flex: 1; min-width: 0; }

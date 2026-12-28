@@ -227,15 +227,19 @@ test.skipIf(!behaviour)('everyone an administrator is such a catch while it is o
 }, 60_000)
 
 /** The lines between two rows in sight: what the row under one begins with, and how far from where its words start it begins. */
-const lines = (page: Locator) => page.locator('.settings-phone-row, .settings-item, .settings-channel, .settings-list > *, .update-devices summary').evaluateAll((rows) => rows.flatMap((row) => {
-  const line = getComputedStyle(row, '::before'), holds = row.matches('.settings-member') ? row.firstElementChild! : row, first = holds.firstElementChild!
+const lines = (page: Locator) => page.locator('.settings-phone-row, .settings-item, .settings-radio, .settings-channel, .settings-list > *, .update-devices summary').evaluateAll((rows) => rows.flatMap((row) => {
+  // The mark of a choice stands at the end of its row, though it is written first.
+  const line = getComputedStyle(row, '::before'), holds = row.matches('.settings-member') ? row.firstElementChild! : row, first = [...holds.children].find((el) => !el.matches('input, .settings-dot'))!
   if (line.content === 'none' || line.height !== '1px' || !row.getClientRects().length) return []
-  const words = holds.querySelector(':scope > :is(.settings-item-text, .welcome-text, .update-name)') ?? (row.matches('.settings-phone-row') ? holds.querySelector('span')! : first)
+  const words = holds.querySelector(':scope > :is(.settings-item-text, .settings-radio-text, .welcome-text, .update-name)') ?? (row.matches('.settings-phone-row') ? holds.querySelector('span')! : first)
   const sign = first === words ? 'words' : (first.getAttribute('class') ?? '').split(' ')[0] || first.localName
   return [{ row: `${row.classList[0] ?? row.localName}: ${sign}`, off: Math.round((row.getBoundingClientRect().left + parseFloat(line.left) - words.getBoundingClientRect().left) * 10) / 10 }]
 }))
 
-test.skipIf(!behaviour)('phone: the line between two rows starts where the words do on every page, whatever the row begins with', async () => {
+/** How tall the bar over a page is, and the line under it. */
+const bar = (push: Locator) => push.locator('.settings-phone-head').evaluate((el) => [el.getBoundingClientRect().height, parseFloat(getComputedStyle(el).borderBottomWidth)])
+
+test.skipIf(!behaviour)('phone: a line stands under the bar of every page, and the line between two rows starts where the words do, whatever the row begins with', async () => {
   const p = await f.page('phone')
   try {
     // Two of all that a row can begin with.
@@ -257,10 +261,13 @@ test.skipIf(!behaviour)('phone: the line between two rows starts where the words
     const every = async () => {
       const list = p.locator('.settings-push.list')
       await read('the list', list)
+      // The list itself has none.
+      expect((await bar(list))[1]).toBe(0)
       for (const name of await list.locator('.settings-phone-row:not(.red) > span').allInnerTexts()) {
         await s.to(name)
         await s.page.waitFor()
         await read(name, s.page)
+        expect(await bar(p.locator('.settings-push.page')), name).toEqual([74, 1])
         if (name === 'Setup and health') { await s.page.locator('.settings-health-rest').tap(); await read('the checks that are fine', s.page) }
         if (name === 'Roles') { await s.page.getByRole('button', { name: 'Edit Keepers' }).tap(); await s.page.getByText(/^Members · \d/).waitFor(); await read('a role', s.page); await p.locator('.settings-push.page .settings-phone-head button').first().tap(); await s.page.getByRole('button', { name: 'Edit Keepers' }).waitFor() }
         await s.back()
@@ -273,6 +280,22 @@ test.skipIf(!behaviour)('phone: the line between two rows starts where the words
     await p.locator('.settings-phone-row').first().waitFor()
     await every()
     expect([...seen].sort()).toEqual(['extra-row: svg', 'settings-channel: settings-role-dot', 'settings-channel: svg', 'settings-item: state-sign', 'settings-item: words', 'settings-list-row: avatar', 'settings-list-row: settings-device',
-      'settings-list-row: settings-role-dot', 'settings-list-row: state-sign', 'settings-member: member-avatar', 'settings-phone-row: svg', 'summary: device-sign'])
+      'settings-list-row: settings-role-dot', 'settings-list-row: state-sign', 'settings-member: member-avatar', 'settings-phone-row: svg', 'settings-radio: words', 'summary: device-sign'])
   } finally { await p.context().close() }
 }, 150_000)
+
+test.skipIf(!behaviour)('phone: a choice is one card, and only its mark at the right says what is chosen', async () => {
+  const p = await f.page('phone')
+  try {
+    const s = await settings(p, 'phone')
+    await s.to('Notifications')
+    const rows = s.page.locator('.settings-radio')
+    await rows.nth(2).waitFor()
+    const read = await rows.evaluateAll((all) => all.map((row) => {
+      const { backgroundColor, boxShadow } = getComputedStyle(row), at = row.getBoundingClientRect(), card = row.parentElement!.getBoundingClientRect()
+      return { chosen: row.matches('.on'), look: [backgroundColor, boxShadow], from: at.top - (row.previousElementSibling?.getBoundingClientRect().bottom ?? card.top), end: at.right - row.querySelector('.settings-dot')!.getBoundingClientRect().right }
+    }))
+    expect(read.filter((row) => row.chosen)).toHaveLength(1)
+    for (const { look, from, end } of read) expect({ look, from, end }).toEqual({ look: ['rgba(0, 0, 0, 0)', 'none'], from: 0, end: 16 })
+  } finally { await p.context().close() }
+}, 60_000)

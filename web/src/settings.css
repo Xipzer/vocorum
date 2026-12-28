@@ -745,12 +745,15 @@ select.settings-input {
 /* Switch: the accent fill means on. Off is a field: dark fill, 1px line, white knob. Its size has a
    default here, so a switch outside Settings draws without its surface naming the size again. */
 .settings-switch {
-  --knob-near: calc((24px - var(--set-knob, 16px)) / 2);
-  --knob-far: calc(var(--set-switch, 48px) - var(--set-knob, 16px) - var(--knob-near));
+  --switch-w: var(--set-switch, 48px);
+  --switch-h: 24px;
+  --knob: var(--set-knob, 16px);
+  --knob-near: calc((var(--switch-h) - var(--knob)) / 2);
+  --knob-far: calc(var(--switch-w) - var(--knob) - var(--knob-near));
   position: relative;
-  width: var(--set-switch, 48px);
-  height: 24px;
-  border-radius: 12px;
+  width: var(--switch-w);
+  height: var(--switch-h);
+  border-radius: calc(var(--switch-h) / 2);
   background: var(--switch-off, var(--bg-0));
   box-shadow: inset 0 0 0 1px var(--switch-line, var(--line-raised));
   transition: background var(--fast), opacity var(--fast);
@@ -764,11 +767,11 @@ select.settings-input {
 .settings-switch::after {
   content: '';
   position: absolute;
-  top: calc((24px - var(--set-knob, 16px)) / 2);
+  top: var(--knob-near);
   left: var(--knob-near);
   right: var(--knob-far);
-  height: var(--set-knob, 16px);
-  border-radius: calc(var(--set-knob, 16px) / 2);
+  height: var(--knob);
+  border-radius: calc(var(--knob) / 2);
   background: var(--switch-knob);
   /* The edge in front leaves first and the other follows, so the knob stretches on its way, as Discord's. */
   transition: left var(--fast) var(--ease-out), right var(--move) var(--ease-out), background var(--fast);
@@ -795,11 +798,19 @@ select.settings-input {
   .settings-switch::before {
     content: '';
     position: absolute;
-    inset: -10px -8px;
+    inset: calc((var(--switch-h) - 44px) / 2) -8px;
+  }
+}
+/* On a phone it is that of Discord's iPhone app, on a page, a sheet and a form alike. */
+@media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
+  .settings-switch {
+    --switch-w: 56px;
+    --switch-h: 28px;
+    --knob: 20px;
   }
 }
 
-/* Radio rows: plain rows, 36px for a label and 58px with a note. Phones keep filled rows (below). */
+/* Radio rows: plain rows, 36px for a label and 58px with a note. On a phone they are a card's rows (below). */
 .settings-radios {
   display: flex;
   flex-direction: column;
@@ -839,8 +850,8 @@ select.settings-input {
 .settings-dot {
   position: relative;
   flex: none;
-  width: 20px;
-  height: 20px;
+  width: var(--choice-mark);
+  height: var(--choice-mark);
   border-radius: 50%;
   background: var(--bg-0);
   box-shadow: inset 0 0 0 2px var(--text-faint);
@@ -856,7 +867,7 @@ select.settings-input {
   transition: transform var(--fast) var(--ease-out);
 }
 .settings-dot::after {
-  inset: 6px;
+  inset: calc(var(--choice-mark) / 2 - 4px);
   background: var(--accent-ink);
 }
 :is(.settings-radio.on, [role='radio'][aria-checked='true']) .settings-dot {
@@ -1334,8 +1345,6 @@ select.settings-input {
   --set-field-pad: 10px;
   --set-area-pad: 6px;
   --set-gap: 24px;
-  --set-switch: 40px;
-  --set-knob: 18px;
 }
 /* A page's rows stand in cards, as the list's do and as Discord's iPhone app draws every page of its settings: the
    section's name over the card, no rule between two sections, a hair between two rows from where the words start to the edge.
@@ -1486,7 +1495,7 @@ select.settings-input {
   align-items: center;
   height: calc(var(--header) + var(--screen-top));
   padding: var(--screen-top) 4px 0;
-  border-bottom: 1px solid var(--line-strong);
+  border-bottom: 1px solid var(--settings-rule, var(--line-strong));
 }
 .settings-phone-head h1 {
   margin: 0;
@@ -1611,11 +1620,15 @@ select.settings-input {
   border: 0;
 }
 .menu-drawer .settings-phone-head h1 { font-size: 18px; }
-/* A section's title stands beside its arrow. That of the list, which has none, stands in the middle, as on every drawer
-   titled in words alone; the X, where one is drawn (SheetDismiss: not on a touch screen), ends the head. */
+/* A section's title stands beside its arrow, over its line, as a channel's settings have them (.as-sheet): 74 from the top. That of
+   the list, which has neither, stands in the middle, as on every drawer titled in words alone; the X, where one is drawn
+   (SheetDismiss: not on a touch screen), ends the head. */
 .menu-drawer .settings-push.page .settings-phone-head {
+  height: 74px;
+  padding-top: 19px;
   gap: 20px;
   grid-template-columns: 44px minmax(0, 1fr) 0;
+  border-bottom: 1px solid var(--settings-rule, var(--line-strong));
 }
 .menu-drawer .settings-push.page .settings-phone-head h1 { text-align: left; }
 .menu-drawer .settings-push.list .settings-phone-head { padding-inline: 16px; }
@@ -1658,6 +1671,10 @@ select.settings-input {
   max-width: none;
   overflow-y: var(--lane-y);
   padding: 16px calc(16px - var(--lane)) var(--page-foot) 16px;
+}
+/* The bar ends at its line, and a page begins as far from the title as it would without one. */
+.settings-layer.phone.menu-drawer .settings-content {
+  padding-top: 26px;
 }
 .settings-layer.phone .settings-title {
   display: none;
@@ -1943,25 +1960,63 @@ select.settings-input {
 :is(.settings-switch, .settings-radio)[data-saving='sure'] {
   transition-delay: 0s;
 }
-/* Phones: radio rows stay filled, 8px apart, a full-width touch target. */
-.settings-layer.phone .settings-radios {
-  gap: 8px;
-  --row-reach: -4px 0;
-}
-.settings-layer.phone .settings-radio {
-  min-height: 40px;
-  padding: 10px 12px;
-  border-radius: var(--r-group);
-  background: var(--group);
-  transition: background var(--fast);
-}
-.settings-layer.phone .settings-radio.on {
-  background: var(--fill-selected);
-  box-shadow: inset 0 0 0 1px rgb(var(--accent-rgb) / 0.5);
-}
-@media (hover: none) {
-  .settings-layer.phone .settings-radio:not(.disabled):not(.on):active {
-    background: var(--active);
+/* On a phone the rows of a choice are one card, as every other row there and as in Discord's iPhone app: what each says from
+   the left, its mark at the right, a hair between two from where the words start. The mark alone says which is chosen. */
+@media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
+  .settings-radios {
+    overflow: clip;
+    border-radius: var(--r-group);
+    background: var(--group);
+  }
+  :is(.settings-radio, .settings-radio:has(small)) {
+    min-height: var(--sheet-row-h);
+    padding: 10px 16px;
+  }
+  .settings-radio + .settings-radio::before {
+    content: '';
+    position: absolute;
+    inset: 0 0 auto var(--words, 16px);
+    height: 1px;
+    background: var(--group-line);
+  }
+  /* One that stands alone, not among the rows of a choice, is a card by itself. */
+  :is(.field, .friend-change) > .settings-radio {
+    border-radius: var(--r-group);
+    background: var(--group);
+  }
+  .settings-radio-text {
+    flex: 1;
+    min-width: 0;
+    gap: 2px;
+  }
+  .settings-radio > .settings-dot {
+    order: 1;
+  }
+  /* Not chosen it is a thin ring, in a sheet too. */
+  :is(.settings-dot, .sheet-item :is(.sheet-radio, .sheet-check)) {
+    background: none;
+    box-shadow: inset 0 0 0 1.5px var(--radio-ring);
+  }
+  .forward-item:not(.on) > .forward-check {
+    border-color: var(--radio-ring);
+  }
+  .settings-radio:has(input:focus-visible) {
+    outline-offset: -2px;
+  }
+  /* A choice within a row of a card is that card's own rows, under what it is about. */
+  .settings-layer.phone .settings-group .settings-item:has(> .settings-item-control > .settings-radios) {
+    gap: 0;
+    padding-bottom: 0;
+  }
+  .settings-item .settings-radios {
+    margin-inline: -16px;
+    border-radius: 0;
+    background: none;
+  }
+  @media (hover: none) {
+    .settings-radio:not(.disabled):not(.on):active {
+      background: var(--active);
+    }
   }
 }
 
