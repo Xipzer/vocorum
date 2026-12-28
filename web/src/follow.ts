@@ -32,6 +32,9 @@ const atEdge = (el: HTMLElement) => !SYSTEM_GLIDE && el.scrollTop <= 0
 // While such moves keep coming it stays so, for no longer than TAKEN_MOST from the press.
 const TAKEN = 1000
 const TAKEN_MOST = 3000
+// A list that sprang back over a page's place: how soon after, and from what height of the page on.
+const SPRING_MS = 500
+const SPRING_PX = 96
 // A jump in Discord, film by film (on a computer and on an iPhone). From near, it glides all
 // the way. From further, the view is put a little short of where it is going in one frame and glides the
 // last of the way: on a computer 2020 px in a pane of 842; on a phone 62 pt to the newest message, half
@@ -481,6 +484,30 @@ export class Following {
     this.look(el)
   }
 
+  // An iPhone's list goes on past its top and springs back, and tells nothing of that way. What goes in above meanwhile finds
+  // it at rest, and the spring then writes its own offset over the place the page has just given it: he was a page further
+  // up, at the top once more, and that asked for the next.
+  private put?: { from: number; to: number; hands: number; at: number }
+  /** Older messages went in: the list stands this much further down. */
+  landed(el: HTMLElement, by: number) {
+    const at = el.scrollTop, before = this.put
+    this.scroll(el, at + by)
+    // One right after another: the spring takes them back together.
+    const from = before && before.to === at && before.hands === this.hands && performance.now() - before.at < SPRING_MS ? before.from : at
+    this.put = SYSTEM_GLIDE && !this.held ? { from, to: this.at, hands: this.hands, at: performance.now() } : undefined
+  }
+  /** The place of what went in is given again, and the way of the list's own ends here. */
+  private putAgain(el: HTMLElement) {
+    const put = this.put
+    if (!put || this.held || this.hands !== put.hands || performance.now() - put.at > SPRING_MS) return false
+    // In one step, and nearly all of the way back: no finger does that.
+    const by = put.to - put.from
+    if (this.at !== put.to || by < SPRING_PX || el.scrollTop > put.from + by / 4) return false
+    this.still(el, true)
+    this.landed(el, by)
+    return true
+  }
+
   // The view is the reader's or the list's by where it is now, or as the caller knows it to be.
   settle(el: HTMLElement, state: 'end' | 'free' = isEnd(el) ? 'end' : 'free') {
     this.risen()
@@ -660,6 +687,7 @@ export class Following {
   // A glide to a place is nobody's until it ends. Returns the touchmove that began his finger's
   // drag, on the first scroll that drag makes.
   scrolled(el: HTMLElement) {
+    if (this.putAgain(el)) return
     // Only a scroll with nothing laid out anew is the drag's: the page changing under a finger
     // that is down (the box fitting itself, the keyboard) scrolls the list without the finger.
     const laid = el.clientHeight !== this.size.pane || el.scrollHeight !== this.size.content

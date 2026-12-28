@@ -189,8 +189,9 @@ export class ReadingPlace {
 
   // Every write of this file but a new width's. The next comparison can come in the same commit: it starts from
   // here, even before the browser reports the scroll.
-  private move(el: HTMLElement, by: number, settle = false) {
-    this.follow.scroll(el, el.scrollTop + by)
+  private move(el: HTMLElement, by: number, settle = false, landed = false) {
+    if (landed) this.follow.landed(el, by)
+    else this.follow.scroll(el, el.scrollTop + by)
     this.echo = true
     // Put back where he reads, even if that is now the end: it is not his arrival at the end.
     if (settle) this.follow.settle(el, 'free')
@@ -365,7 +366,7 @@ export class ReadingPlace {
     }
     // Removing the placeholder can clamp scrollTop inside this commit, in WebKit even when
     // the page that replaces it ends up taller. Correct from the offset before the commit.
-    if (delta && adjust) this.move(el, delta + Math.max(0, (a.scroll ?? 0) - el.scrollTop))
+    if (delta && adjust) this.move(el, delta + Math.max(0, (a.scroll ?? 0) - el.scrollTop), false, !loading)
     if (loading) a.scroll = el.scrollTop
   }
   /** What he reads has been moved by so much. */
