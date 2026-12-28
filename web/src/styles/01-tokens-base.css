@@ -181,11 +181,14 @@
   --busy-rgb: 255 46 136;
   --needs-bar: var(--warn);
   --waiting: var(--needs-bar);
-  /* An agent nobody hears of (unheard.css): how bright its colours are, all alike, and how strong; then of a name he has read. */
-  --rainbow-y: 0.68;
-  --rainbow-k: 0.32;
-  --rainbow-quiet-y: 0.57;
-  --rainbow-quiet-k: 0.24;
+  /* An agent nobody hears of (unheard.css): how bright its light is, how bright its tints are, all alike, and how strong; then
+     of a name he has read. */
+  --pearl-light: 1;
+  --pearl-y: 0.74;
+  --pearl-k: 0.18;
+  --pearl-quiet-light: 0.84;
+  --pearl-quiet-y: 0.57;
+  --pearl-quiet-k: 0.15;
   --cyan-mark: var(--cyan);
   --blurple-mark: #5865f2;
   --link: #ff7ab8;

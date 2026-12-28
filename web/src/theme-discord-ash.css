@@ -63,10 +63,12 @@
   --on-ok: #ffffff;
   --busy: var(--pink);
   --busy-rgb: 255 46 136;
-  --rainbow-y: 0.76;
-  --rainbow-k: 0.24;
-  --rainbow-quiet-y: 0.68;
-  --rainbow-quiet-k: 0.2;
+  --pearl-light: 1;
+  --pearl-y: 0.78;
+  --pearl-k: 0.17;
+  --pearl-quiet-light: 0.9;
+  --pearl-quiet-y: 0.68;
+  --pearl-quiet-k: 0.14;
   --link: #76aff6;
   --ok: #3d9e60;
   --success-button: #008545;

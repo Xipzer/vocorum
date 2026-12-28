@@ -1,40 +1,42 @@
-/* An agent nobody hears of (unheard.ts): its mark and its name, and the words for it, are one rainbow that goes slowly up
-   through them, of colours that stand for nothing else.
-   It is painted once. Its colours are one colour on its way round as hue-rotate turns it: all as bright as each other, and
-   each, turned a little, is the one beside it. So to turn them all is to move them on, and nothing is painted or laid out
-   again: one layer for each row, turned twelve times a second. Moved by its place it was painted anew at each frame
-   (thirty rows: half a core, against 8% of one turned like this, and 10% for thirty that work).
-   How bright they are and how strong is the theme's, --rainbow-y and --rainbow-k, and less of both for a name he has read
-   (--rainbow-quiet-…). tests/unheard.browser.test.ts measures each colour on each ground of every theme. */
+/* An agent nobody hears of (unheard.ts): its mark and its name, and the words for it, are of flowing pearl. Silver with a little
+   lilac, ice blue and blush in it drifts along the letters, and a white light goes over that, three times as quick: two that
+   move apart from each other look like something liquid, one alone like a printed ribbon. (All hues beside each other, as
+   strong as each other, are a rainbow: that is not what it is.)
+   Its light, its tints and how strong they are, all as bright as each other, are the theme's: --pearl-light, --pearl-y and
+   --pearl-k, and less of each for a name he has read (--pearl-quiet-…). On a light ground it is a black pearl: its light is
+   the darkest of it. tests/unheard.browser.test.ts measures each colour on each ground of every theme.
+   Each step is painted, which no filter and no slide of a layer can do for it: letters are cut out of what stands still. So it
+   has twelve steps a second, which nobody sees in anything as soft, and only while the hub is away and it is in view. */
+@property --sheen { syntax: '<number>'; inherits: false; initial-value: 0; }
 @property --shine { syntax: '<number>'; inherits: false; initial-value: 0; }
 @property --vivid { syntax: '<number>'; inherits: false; initial-value: 0; }
-.name-rainbow,
-.name-rainbow::before,
-.rainbow-words,
-.rainbow-words::before,
+.name-pearl,
+.name-pearl::before,
+.pearl-words,
+.pearl-words::before,
 .st.unheard,
 .panel-thread[data-edge='unheard']::before {
-  --shine: var(--rainbow-y);
-  --vivid: var(--rainbow-k);
-  --first: color(srgb calc(var(--shine) + 0.971 * var(--vivid)) calc(var(--shine) - 0.313 * var(--vivid)) calc(var(--shine) + 0.24 * var(--vivid)));
-  --round: var(--first),
-    color(srgb calc(var(--shine) + 0.693 * var(--vivid)) calc(var(--shine) - 0.133 * var(--vivid)) calc(var(--shine) - 0.721 * var(--vivid))),
-    color(srgb calc(var(--shine) - 0.278 * var(--vivid)) calc(var(--shine) + 0.18 * var(--vivid)) calc(var(--shine) - 0.961 * var(--vivid))),
-    color(srgb calc(var(--shine) - 0.971 * var(--vivid)) calc(var(--shine) + 0.313 * var(--vivid)) calc(var(--shine) - 0.24 * var(--vivid))),
-    color(srgb calc(var(--shine) - 0.693 * var(--vivid)) calc(var(--shine) + 0.133 * var(--vivid)) calc(var(--shine) + 0.721 * var(--vivid))),
-    color(srgb calc(var(--shine) + 0.278 * var(--vivid)) calc(var(--shine) - 0.18 * var(--vivid)) calc(var(--shine) + 0.961 * var(--vivid)));
-  /* Two rounds from corner to corner, so the piece goes on beside and under itself without a seam. Its middle is the
-     row's: a mark and a name have the same colour at the same height. */
-  background: linear-gradient(to bottom left, var(--round), var(--round), var(--first)) 0 50% / 120px 24px;
+  --sheen: var(--pearl-light);
+  --shine: var(--pearl-y);
+  --vivid: var(--pearl-k);
+  --half: calc((var(--sheen) + var(--shine)) / 2);
+  --bright: color(srgb var(--sheen) var(--sheen) var(--sheen));
+  --silver: color(srgb var(--half) var(--half) var(--half));
+  --lilac: color(srgb calc(var(--shine) + 0.05 * var(--vivid)) calc(var(--shine) - 0.12 * var(--vivid)) calc(var(--shine) + 1 * var(--vivid)));
+  --ice: color(srgb calc(var(--shine) - 0.69 * var(--vivid)) calc(var(--shine) + 0.13 * var(--vivid)) calc(var(--shine) + 0.72 * var(--vivid)));
+  --blush: color(srgb calc(var(--shine) + 1 * var(--vivid)) calc(var(--shine) - 0.3 * var(--vivid)) calc(var(--shine) + 0.07 * var(--vivid)));
+  --round: var(--lilac), var(--silver), var(--ice), var(--silver), var(--blush), var(--silver);
+  --flow: 520px 0, 180px 50%;
+  /* Two rounds from corner to corner, so the piece goes on beside and under itself without a seam. */
+  background: linear-gradient(105deg, transparent 24%, var(--bright) 50%, transparent 76%) 0 0 / 260px 100%, linear-gradient(to bottom left, var(--round), var(--round), var(--lilac)) 0 50% / 180px 96px;
 }
-:where(html:not([data-motion='reduce'])) :is(.name-rainbow, .rainbow-words, .st.unheard),
-:where(html:not([data-motion='reduce'])) .panel-thread[data-edge='unheard']::before {
-  animation: rainbow 7s steps(84) infinite;
+:where(html:not([data-motion='reduce'])) :is(.name-pearl, .pearl-words, .st.unheard),
+:where(html:not([data-motion='reduce'])) :is(.name-pearl, .pearl-words[data-dot], .panel-thread[data-edge='unheard'])::before {
+  animation: pearl 8s steps(96) infinite;
   animation-play-state: var(--ambient, running);
 }
-@keyframes rainbow {
-  from { filter: hue-rotate(0deg); }
-  to { filter: hue-rotate(360deg); }
+@keyframes pearl {
+  to { background-position: var(--flow); }
 }
 
 /* A row's name reaches out to the row's mark meanwhile, so that one layer holds both: over an icon before the name, the
@@ -59,8 +61,8 @@
   -webkit-text-fill-color: currentcolor;
   transition-delay: 0s;
 }
-/* As tall as letters that stand over the line or hang under it, and no wider than the name: the smaller, the cheaper to turn. */
-.name-rainbow {
+/* As tall as letters that stand over the line or hang under it, and no wider than the name: the smaller, the cheaper to paint. */
+.name-pearl {
   position: absolute;
   z-index: 1;
   inset: -4px auto -4px 0;
@@ -74,32 +76,34 @@
   -webkit-text-fill-color: transparent;
   -webkit-user-select: none;
   user-select: none;
-  transition: opacity var(--light), --shine var(--t-fast), --vivid var(--t-fast);
+  transition: opacity var(--light), --sheen var(--t-fast), --shine var(--t-fast), --vivid var(--t-fast);
 }
-.name-rainbow:dir(rtl) { right: 0; }
-.channel:not(.unread, .active) .name-rainbow {
-  --shine: var(--rainbow-quiet-y);
-  --vivid: var(--rainbow-quiet-k);
+.name-pearl:dir(rtl) { right: 0; }
+.channel:not(.unread, .active) .name-pearl {
+  --sheen: var(--pearl-quiet-light);
+  --shine: var(--pearl-quiet-y);
+  --vivid: var(--pearl-quiet-k);
 }
 /* Any name in the list is brighter under the pointer. */
 @media (hover: hover) {
-  .channel:hover .name-rainbow {
-    --shine: var(--rainbow-y);
-    --vivid: var(--rainbow-k);
+  .channel:hover .name-pearl {
+    --sheen: var(--pearl-light);
+    --shine: var(--pearl-y);
+    --vivid: var(--pearl-k);
   }
 }
 /* Of a row that stood there. One that is drawn anew is what it is from its first moment. */
 @starting-style {
-  .name-rainbow[data-comes] { opacity: 0; }
+  .name-pearl[data-comes] { opacity: 0; }
 }
-.name-rainbow[data-gone] {
+.name-pearl[data-gone] {
   opacity: 0;
 }
-.name-rainbow .emoji {
+.name-pearl .emoji {
   visibility: hidden;
 }
 /* The mark of a row and its ring (02-rail-sidebar.css), a hair apart. */
-.name-rainbow::before {
+.name-pearl::before {
   content: '';
   position: absolute;
   left: 0;
@@ -107,6 +111,8 @@
   width: 7px;
   height: 14px;
   margin-top: -7px;
+  --flow: 0 56px;
+  background: linear-gradient(to bottom, var(--round), var(--lilac)) 0 0 / 100% 28px;
   -webkit-mask: radial-gradient(circle at left center, #000 3.95px, transparent 4.05px, rgb(0 0 0 / 0.5) 4.6px, rgb(0 0 0 / 0.5) 6.9px, transparent 7px);
   mask: radial-gradient(circle at left center, #000 3.95px, transparent 4.05px, rgb(0 0 0 / 0.5) 4.6px, rgb(0 0 0 / 0.5) 6.9px, transparent 7px);
 }
@@ -116,7 +122,7 @@
 }
 
 /* The words for it, one line that ends in dots where it has no room; before them, where no dot of its own stands there, a dot. */
-.rainbow-words {
+.pearl-words {
   display: inline-block;
   min-width: 0;
   max-width: 100%;
@@ -129,11 +135,11 @@
   -webkit-text-fill-color: transparent;
 }
 /* The line over the message box is never cut (send-way.css): what has no room goes on under it. */
-.line-part .rainbow-words {
+.line-part .pearl-words {
   display: inline;
   white-space: normal;
 }
-.rainbow-words[data-dot]::before {
+.pearl-words[data-dot]::before {
   content: '';
   display: inline-block;
   width: 8px;
@@ -141,13 +147,14 @@
   margin-inline-end: 6px;
   border-radius: 50%;
 }
-/* A dot of it, as large as the others. */
+/* A dot of it, as large as the others, is a pearl by itself, its light at the upper left. */
 .st.unheard,
-.rainbow-words[data-dot]::before {
-  background-size: 60px 12px;
-  background-position: 50% 50%;
+.pearl-words[data-dot]::before {
+  --flow: 0 0, 48px 0;
+  background: radial-gradient(circle at 36% 30%, var(--bright) 12%, transparent 65%), linear-gradient(to bottom left, var(--round), var(--round), var(--lilac)) 0 0 / 24px 24px;
 }
-/* A card's edge (card-edges.css), once round on its way down. */
+/* A card's edge (card-edges.css): it flows down. */
 .panel-thread[data-edge='unheard']::before {
-  background: linear-gradient(to bottom, var(--round), var(--first)) 0 0 / 4px 100% no-repeat padding-box;
+  --flow: 0 240px;
+  background: linear-gradient(to bottom, var(--round), var(--lilac)) 0 0 / 4px 120px repeat-y padding-box;
 }

@@ -96,10 +96,10 @@ test.skipIf(!behaviour)('opened with no hub in reach, each row has the colour an
     expect(await order(p)).toEqual(before.order)
     // What it did, and when it was last heard of; not that a run goes on, and none is offered to be stopped.
     expect(await row(p, ids[0]!).getAttribute('aria-description')).toMatch(/^was working, last heard of (yesterday at|on) /)
-    expect(await p.locator('.status-line .rainbow-words').innerText()).toMatch(/^Was working, last heard of (yesterday at|on) /)
+    expect(await p.locator('.status-line .pearl-words').innerText()).toMatch(/^Was working, last heard of (yesterday at|on) /)
     expect(await halo.count()).toBe(0)
     // With motion reduced its colours stand still.
-    expect(await row(p, ids[0]!).locator('.name-rainbow').evaluate((el) => { const s = getComputedStyle(el); return [s.animationName, s.backgroundImage.split('(')[0]] })).toEqual(['none', 'linear-gradient'])
+    expect(await row(p, ids[0]!).locator('.name-pearl').evaluate((el) => { const s = getComputedStyle(el); return [s.animationName, s.backgroundImage.split('(')[0]] })).toEqual(['none', 'linear-gradient'])
     await row(p, ids[0]!).click({ button: 'right' })
     await p.getByRole('menuitem', { name: 'Mute Thread' }).waitFor()
     expect(await p.getByRole('menuitem', { name: 'Stop the Run' }).count()).toBe(0)
@@ -186,7 +186,7 @@ test.skipIf(!behaviour)('a computer the hub has not heard of for too long: its a
     await expect.poll(() => marks(p), { timeout: 15_000 }).toEqual(unheard(LAST))
     expect(await row(p, ids[0]!).getAttribute('aria-description')).toMatch(new RegExp(`^was working, ${HEARD.source}`))
     expect(await row(p, ids[1]!).getAttribute('aria-description')).toMatch(new RegExp(`^was working in the background, ${HEARD.source}`))
-    expect(await p.locator('.status-line .rainbow-words').innerText()).toMatch(/^Was working in the background, last heard of at /)
+    expect(await p.locator('.status-line .pearl-words').innerText()).toMatch(/^Was working in the background, last heard of at /)
     Object.assign(limits, had)
     epoch = feed().hello('workstation')
     report()

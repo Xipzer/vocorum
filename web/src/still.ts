@@ -185,7 +185,7 @@ export function installStill(root: HTMLElement = document.documentElement) {
   }
   // The colours of all that nobody hears of go round as one (unheard.css): what begins, or moves again after it stood out
   // of view or with the window, goes on where the one is that has moved the longest.
-  const round = (a: Animation) => a instanceof CSSAnimation && a.animationName === 'rainbow'
+  const round = (a: Animation) => a instanceof CSSAnimation && a.animationName === 'pearl'
   const inStep = (animations: Animation[]) => {
     const own = animations.filter(round)
     if (own.length) void Promise.allSettled(own.map((a) => a.ready)).then(() => {

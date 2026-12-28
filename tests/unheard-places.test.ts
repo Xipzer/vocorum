@@ -9,11 +9,11 @@ const code = (name: string) => read(name).replace(/^import .*$/gm, '').replace(/
 
 /** By file, one line for each time it asks shownState for the state to show. */
 const SHOWS: Record<string, string[]> = {
-  'AgentCards.tsx': ['an agent\'s page: its title is the rainbow, under it when it was last heard of', 'whom it works with: the dot and the word'],
+  'AgentCards.tsx': ['an agent\'s page: its title is the pearl, under it when it was last heard of', 'whom it works with: the dot and the word'],
   'App.tsx': ['a thread\'s row: the mark and the name', 'the pop-up of linked sessions: the dot', 'a linked row: the mark and the name', 'a channel that is one conversation: the mark and the name'],
   'Chat.tsx': ['a thread\'s card in the chat: the dot, which says itself what it means', 'the line over the message box: a dot and the words, and which computer is out of reach'],
   'Overview.tsx': ['a row of Agents: the dot', 'a row under "In the background": the dot, and no number of what goes on'],
-  'Panels.tsx': ['linked sessions: the dot; the line in the rainbow, under a heading of its own', 'a card in Threads: the edge and the line, and no running time'],
+  'Panels.tsx': ['linked sessions: the dot; the line in the pearl, under a heading of its own', 'a card in Threads: the edge and the line, and no running time'],
   'Running.tsx': ['a run: the dot and the line, and no running time', 'the heading over them'],
   'Settings.tsx': ['a thread\'s facts: in words'],
   'Switcher.tsx': ['a chat to go to: the dot'],
@@ -46,5 +46,5 @@ test('wherever a working agent has a sign, one nobody hears of has its own', () 
   const own = read('unheard.css')
   for (const sign of ['.st.unheard', ".channel[data-thread-activity='unheard']", ".panel-thread[data-edge='unheard']"]) expect(own, sign).toContain(sign)
   // The chip of the card beside a row has its dot from the words (Said, dot).
-  expect(own).toContain('.rainbow-words[data-dot]::before')
+  expect(own).toContain('.pearl-words[data-dot]::before')
 })
