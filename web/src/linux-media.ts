@@ -46,14 +46,26 @@ export function playFromBlobs() {
     }
   }
 
+  const set = (player: HTMLMediaElement, blob: string, time: number) => {
+    player.src = blob
+    if (time) player.currentTime = time
+  }
+
   // The player has its length, or an error of its own, or another file by now.
-  const opened = (player: HTMLMediaElement, blob: string) => new Promise<void>((done) => {
+  // `late`: it was still loading its own address. WebKit can tell the failure of that one only now and holds it for the file's:
+  // the file loads all the same, but play() is refused from then on. Given once more, the file has no error.
+  const opened = (player: HTMLMediaElement, blob: string, time: number, late: boolean) => new Promise<void>((done) => {
     const see = (e: Event) => {
-      if (e.type === 'emptied' && player.getAttribute('src') === blob) return
-      for (const type of ['loadedmetadata', 'error', 'emptied']) player.removeEventListener(type, see)
+      if (e.target !== player || (e.type === 'emptied' && player.getAttribute('src') === blob)) return
+      if (e.type === 'error' && late && player.getAttribute('src') === blob) {
+        late = false
+        e.stopImmediatePropagation()
+        return set(player, blob, time)
+      }
+      for (const type of ['loadedmetadata', 'error', 'emptied']) player.removeEventListener(type, see, true)
       done()
     }
-    for (const type of ['loadedmetadata', 'error', 'emptied']) player.addEventListener(type, see)
+    for (const type of ['loadedmetadata', 'error', 'emptied']) player.addEventListener(type, see, true)
   })
 
   const fetched = async (player: HTMLMediaElement, src: string, url: URL) => {
@@ -66,13 +78,12 @@ export function playFromBlobs() {
     }
     const blob = URL.createObjectURL(file)
     given.add({ player: new WeakRef(player), from: src, blob, shown: player.isConnected })
-    const { autoplay } = player, preload = player.getAttribute('preload')
+    const { autoplay } = player, preload = player.getAttribute('preload'), late = player.networkState === HTMLMediaElement.NETWORK_LOADING
     player.autoplay = false
     player.preload = 'metadata'
-    player.src = blob + url.hash
-    if (time) player.currentTime = time
+    set(player, blob + url.hash, time)
     free()
-    await opened(player, blob + url.hash)
+    await opened(player, blob + url.hash, time, late)
     const now = player.getAttribute('src')
     // With another file it has been told anew how to load.
     if (now !== null && now !== blob + url.hash) return true

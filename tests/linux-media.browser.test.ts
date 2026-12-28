@@ -139,6 +139,29 @@ check('a file is opened for its length first, whatever its player asks for, and 
   await p.close()
 })
 
+// WebKitGTK tells the failure of the page's own address late: the file is there by then, and is held for the one that failed.
+check('an error of the address before it is not the file\'s: it loads, plays, and nobody hears of one', async () => {
+  const { p } = await open('?bare')
+  // The page's own address is still being loaded as the file comes.
+  await p.route('**/film.wav', (r) => (r.request().resourceType() === 'media' ? undefined : r.fallback()))
+  await p.addInitScript(() => {
+    const proto = HTMLMediaElement.prototype, { play } = proto, src = Object.getOwnPropertyDescriptor(proto, 'src')!, failed = new WeakSet<HTMLMediaElement>()
+    let late = true
+    Object.defineProperty(proto, 'src', { ...src, set(this: HTMLMediaElement, to: string) {
+      src.set!.call(this, to)
+      failed.delete(this)
+      if (late) queueMicrotask(() => { failed.add(this); this.dispatchEvent(new Event('error')) })
+      late = false
+    } })
+    proto.play = function () { return failed.has(this) ? Promise.reject(new DOMException('', 'NotSupportedError')) : play.call(this) }
+  })
+  await p.goto(origin)
+  await player(p, 'preload="auto" src="/help/1/film.wav"')
+  expect(await p.evaluate(() => document.querySelector('audio')!.play().then(() => 'played', (e) => e.name))).toBe('played')
+  await expect.poll(() => now(p)).toEqual({ blob: true, length: 3, playing: true, errors: 0 })
+  await p.close()
+})
+
 check('a pause, or its row gone, while the file is on its way: it does not start', async () => {
   const { p } = await open()
   for (const end of ['pause', 'remove'] as const) {
