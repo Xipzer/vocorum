@@ -41,7 +41,7 @@
   padding: 16px 0 18px 14px;
   border-top: 1px solid var(--line-card);
 }
-/* An account that cannot be used: a 2px rule down its left edge, and nothing else. */
+/* An account he has to see to: a 2px rule down its left edge. */
 .pl-account[data-action]::before {
   content: '';
   position: absolute;

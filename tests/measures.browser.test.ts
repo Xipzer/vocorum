@@ -95,6 +95,7 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!behaviour)(`${siz
     expect(await words(page.locator('.pl-limit', { hasText: 'runs out about' }), '.pl-label', '.pl-at')).toEqual({ '5-hour limit': [expect.stringMatching(/^runs out about /), white] })
     expect(await hued(page)).toEqual([])
     expect(await bars(page.locator('.pl-account'))).toEqual(seen)
+    expect((await page.locator('.pl-account[data-action] .pl-name').allInnerTexts()).sort()).toEqual(['Spare key', 'robin@example.test'])
   } finally { await p.context().close() }
 }, 90_000)
 

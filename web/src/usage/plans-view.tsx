@@ -96,7 +96,7 @@ function Month({ label, limit, used, left, title, wrong }: Wrong & { label: stri
 function Account({ account, all, now, away, onOpen, onLimit }: { account: PlanAccount; all: PlanAccount[]; now: number; away?: boolean; onOpen: (id: string) => void; onLimit: (a: PlanAccount) => void }) {
   const [menu, setMenu] = useState<SheetSpec | null>(null)
   const name = named(account, all), device = deviceOf(account, all), machineName = useMachineName()
-  const state = stateOf(account)
+  const state = stateOf(account), wrong = actionNeeded(account)
   const spent = account.kind === 'key' && account.spend?.month !== undefined ? spendText(account) : '', cap = capped(account)
   const on = account.machines.map(machineName).join(', ')
   // Each computer's row has its own; what an older hub does not place stands with what the account is.
@@ -110,7 +110,7 @@ function Account({ account, all, now, away, onOpen, onLimit }: { account: PlanAc
     return { label: t.name, ...(sub && { sub }), icon: 'thread' as const, run: () => onOpen(t.id) }
   })] })
   return (
-    <li className={`pl-account ${state}`} data-action={account.status === 'credit' || undefined}>
+    <li className={`pl-account ${state}`} data-action={wrong || undefined}>
       <div className="pl-head">
         <span className="pl-mark" aria-hidden="true">
           <ProviderMark model={{ id: account.provider.toLowerCase(), provider: account.provider.toLowerCase() }} size={18} />
@@ -136,9 +136,9 @@ function Account({ account, all, now, away, onOpen, onLimit }: { account: PlanAc
       </div>
       <div className="pl-limits" role="list" aria-label={`${name}${device ? ` on ${on}` : ''} limits`}>
         {account.limits.map((l) => (
-          <Limit key={l.id} limit={l} own={l === week(account) ? ownLimits(account) : undefined} now={now} wrong={actionNeeded(account)} runs={account.threads.length > 0 || account.active === true || activeOn(account).length > 0} />
+          <Limit key={l.id} limit={l} own={l === week(account) ? ownLimits(account) : undefined} now={now} wrong={wrong} runs={account.threads.length > 0 || account.active === true || activeOn(account).length > 0} />
         ))}
-        {account.extra && <Extra extra={account.extra} wrong={actionNeeded(account)} />}
+        {account.extra && <Extra extra={account.extra} wrong={wrong} />}
         {account.balance && (
           <div className="pl-limit pl-plain" role="listitem">
             <span className="pl-label">Credit</span>
@@ -147,7 +147,7 @@ function Account({ account, all, now, away, onOpen, onLimit }: { account: PlanAc
             </span>
           </div>
         )}
-        {cap && <Month label="Spent" title="Counted from your agents' own runs" limit={cap.limit} used={cap.used} left={cap.left} wrong={actionNeeded(account)} />}
+        {cap && <Month label="Spent" title="Counted from your agents' own runs" limit={cap.limit} used={cap.used} left={cap.left} wrong={wrong} />}
         {spent && !cap && (
           <div className="pl-limit pl-plain" role="listitem">
             <span className="pl-label">Spent</span>
