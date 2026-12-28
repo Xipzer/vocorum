@@ -653,15 +653,16 @@ export const SURFACES: Surface[] = [
   // --- settings
   { name: 'settings', walk: async (at) => {
     const { p, press, look } = at
-    // An update waits on the hub: its page has its button. Of his devices with the app one is up to date, one is closed and one is too old.
+    // An update waits on the hub, with more in it than its page shows at once. Of his devices with the app one is up to date, one is closed and one is too old.
     const ui = { seq: 12, commit: 'c'.repeat(40) }, since = Date.now()
     const app = (name: string, platform: string, version: string, at = since, more: object = {}) => ({ id: `app-${name}`, name, created_at: since - 40 * DAY, last_seen_at: at, current: false, online: at === since, push: true, kind: 'app', app: { version, build: null, platform, ui: { ...ui, source: 'bundle' }, at }, ...more })
     await p.route('**/client/devices', async (r) => {
       const response = await r.fetch(), { devices } = await response.json() as { devices: object[] }
       await r.fulfill({ response, json: { devices: [...devices, app('Studio', 'macos', '0.2.114', since, { loaded: { ...ui, at: since } }), app('Kitchen iPad', 'ios', '0.2.114', since - 3 * DAY), app('Attic', 'windows', '0.2.50')] } })
     })
-    const change = (n: number, title: string) => ({ commit: String(n).repeat(40), date: '2026-11-29T10:00:00Z', title, notes: [] })
-    await p.route('**/client/hub/update', (r) => r.fulfill({ json: { reach: { pages: true, apps: 'bundles', ui: { ...ui, least: '0.2.100' } }, supported: true, mode: 'notify', checked: null, checked_at: Date.now() - 240_000, current: change(9, 'Queued messages wait their turn'), available: [change(1, 'A clearer voice')], blocked: null, run: null } }))
+    const change = (n: number, title: string, day = 29) => ({ commit: String(n).repeat(40), date: `2026-11-${day}T10:00:00Z`, title, notes: [] })
+    const available = [change(1, 'A clearer voice', 30), change(2, 'The tide table opens at the hour it is now, also on a phone that was asleep since the day before', 30), change(3, 'Boats go by the day they were last out'), change(4, 'Pier notes can be searched'), change(5, 'The lamps can be dimmed', 28)]
+    await p.route('**/client/hub/update', (r) => r.fulfill({ json: { reach: { pages: true, apps: 'bundles', ui: { ...ui, least: '0.2.100' } }, mode: 'notify', run: null, checked: { supported: true, checked_at: Date.now() - 240_000, current: change(9, 'Queued messages wait their turn', 27), target: '1'.repeat(40), available, blocked: null } } }))
     const strength = { recommended: false, off: null, download_gb: 1.1, memory_gb: 2.5 }
     await p.route('**/client/talk/setup', (r) => r.fulfill({ json: { state: 'on', strength: 'light', voice: 'af_heart', options: [{ ...strength, id: 'best', recommended: true, card_gb: 2.8 }, { ...strength, id: 'light' }] } }))
     await p.route('**/client/secrets', (r) => r.fulfill({ json: { secrets: [{ name: 'HARBOUR_TOKEN', machines: ['studio'], created_at: Date.now() - 9 * DAY, updated_at: Date.now() - 9 * DAY, last_used: null }] } }))
@@ -681,7 +682,7 @@ export const SURFACES: Surface[] = [
       },
       Updates: async (body) => {
         if (at.screen === 'phone') return
-        for (const fold of ['.update-auto', '.update-devices']) await press(body.locator(`${fold} summary`).first())
+        for (const fold of ['.changelog-more', '.update-auto summary', '.update-devices summary']) await press(body.locator(fold).first())
         await p.waitForTimeout(400); await look('Settings, Updates, unfolded')
       },
     })

@@ -15,6 +15,9 @@ export type Back = {
   /** How far Updates was scrolled, and whether its list of what is new was open whole. */
   top: number
   all: boolean
+  /** The pages that lay over it (pagesOpen), and how far the last of them was scrolled. */
+  pages: string[]
+  read: number
   /** What the page had heard, so that all of it stands at once. */
   hub: HubUpdate | null
   devices: DeviceInfo[] | null
@@ -64,6 +67,9 @@ export function keepPress(press: UpdatePress | null) {
   } catch { /* it lasts as long as this page */ }
 }
 
+/** The pages open behind rows of Settings, by their names (usePageOpen, SettingsKit.tsx). */
+export const pagesOpen = new Set<string>()
+
 /** How much of a bar is drawn (percent). */
 export const drawn = (fill: HTMLElement) => fill.offsetWidth / (fill.parentElement!.clientWidth || 1) * 100
 /** Where he is now, and how far the bar is, if there is one. */
@@ -72,7 +78,7 @@ export function placeNow(): { back: Omit<Back, 'hub' | 'devices' | 'version' | '
   let top = 0
   for (let el: Element | null = page; el && !top; el = el.parentElement) top = el.scrollTop
   return {
-    back: { in: document.querySelector('.update-check') ? 'dialog' : page ? 'updates' : null, self: document.querySelector('.self-sheet') !== null, installed: appVersion() ?? '', top, all: document.querySelector('.changelog[data-all]') !== null, url: location.href },
+    back: { in: document.querySelector('.update-check') ? 'dialog' : page ? 'updates' : null, self: document.querySelector('.self-sheet') !== null, installed: appVersion() ?? '', top, all: document.querySelector('.changelog[data-all]') !== null, pages: [...pagesOpen], read: [...document.querySelectorAll('.settings-behind > .behind > .settings-content')].at(-1)?.scrollTop ?? 0, url: location.href },
     drawn: bar && drawn(bar),
   }
 }

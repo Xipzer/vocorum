@@ -42,22 +42,38 @@ export function HubUpdateBadge() {
   )
 }
 
-function ChangeList({ days }: { days: ChangeDay[] }) {
+const WHATS_NEW = "What's New"
+const Lines = ({ of }: { of: ChangeDay['lines'] }) => <ul className="changelog-lines">{of.map(l => <li key={l.id} dir="auto">{l.text}</li>)}</ul>
+function ChangeList({ days, onAll }: { days: ChangeDay[]; /** All of them stand on a page of their own. */ onAll?: () => void }) {
   const [all, setAll] = useState(cameBack?.all ?? false)
-  const total = days.reduce((n, d) => n + d.lines.length, 0)
+  const total = days.reduce((n, d) => n + d.lines.length, 0), whole = all && !onAll
   if (!total) return null
-  const shown = all ? days : [{ key: 'preview', label: "What's New", lines: topLines(days, 3) }]
+  const shown = whole ? days : [{ key: 'preview', label: WHATS_NEW, lines: topLines(days, 3) }]
   return (
-    <section className="changelog" data-all={all || undefined} aria-label="What's New">
+    <section className="changelog" data-all={whole || undefined} aria-label={WHATS_NEW}>
       {shown.map(d => (
         <div key={d.key} className="changelog-day">
           <h4 className="changelog-date">{d.label}</h4>
-          <ul className="changelog-lines">{d.lines.map(l => <li key={l.id}>{l.text}</li>)}</ul>
+          <Lines of={d.lines} />
         </div>
       ))}
-      {total > 3 && <button className="link-button changelog-more" onClick={() => setAll(!all)}>{all ? 'Show fewer' : `Show all ${total} changes`}</button>}
+      {total > 3 && (onAll ? <Item label={`Show all ${total} changes`} opens={onAll} />
+        : <button className="link-button changelog-more" onClick={() => setAll(!all)}>{all ? 'Show fewer' : `Show all ${total} changes`}</button>)}
     </section>
   )
+}
+/** What matters most of what is new. The rest unfolds under it, or on a phone has a page of its own, with a card for each day. */
+function News({ days }: { days: ChangeDay[] }) {
+  const roomy = useRoomy(), [open, setOpen] = usePageOpen('what is new')
+  // An update that is done takes the list away, but not from under his eyes.
+  const read = useRef(days)
+  if (days.length) read.current = days
+  return <>
+    <Folds>{days.length > 0 && <ChangeList days={days} onAll={roomy ? undefined : () => setOpen(true)} />}</Folds>
+    {open && !roomy && <Behind title={WHATS_NEW} onBack={() => setOpen(false)}>
+      {read.current.map(d => <Group key={d.key} title={d.label}><Lines of={d.lines} /></Group>)}
+    </Behind>}
+  </>
 }
 
 // The agent the hub installed on its own computer follows the hub's version (src/agent-update.ts).
@@ -168,7 +184,7 @@ export function useUpdateView() {
     bar: <Folds>{shows && <Bar {...bar.current!} />}</Folds>,
     // Retry is the button again, but a look that failed installs nothing that stands there.
     pill: wrong && !on && <ErrorPill retry={unread && waiting ? () => void checkUpdates() : act} busy={checking} detail={unread ? wrong : undefined}>{unread ? "Couldn't check for updates." : wrong}</ErrorPill>,
-    news: <Folds>{news.current.length > 0 && <ChangeList days={news.current} />}</Folds>,
+    news: <News days={news.current} />,
   }
 }
 

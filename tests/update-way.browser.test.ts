@@ -70,7 +70,7 @@ const film = () => {
     place('bar', fill)
     place('news', view?.querySelector('.changelog'))
     // The automatic updates: a part that unfolds, or on a phone a row with a page behind it.
-    place('next', view?.querySelector('.update-auto, .settings-item.opens'))
+    place('next', view?.querySelector('.update-auto, .settings-group > .settings-item.opens'))
     let clear = 1
     for (let el: Element | null | undefined = fill; el && el !== row; el = el.parentElement) clear *= Number(getComputedStyle(el).opacity)
     const now = JSON.stringify({
@@ -542,14 +542,14 @@ turn('the page is back at the place it was scrolled to, and Back leads on from t
   const { page } = await open('phone')
   await openUpdates(page)
   await page.setViewportSize({ width: 393, height: 420 })
-  await page.locator('.changelog-more').click()
   await rests()
   const scrolled = () => shell.page.evaluate(() => { for (let el = document.querySelector('.updates-page'); el; el = el.parentElement) if (el.scrollTop) return Math.round(el.scrollTop); return 0 })
   await press('Update now')
   await says('Installing.')
   await page.evaluate(() => { for (let el = document.querySelector('.updates-page'); el; el = el.parentElement) el.scrollTop = 90 })
   expect(await scrolled()).toBe(90)
-  await page.waitForTimeout(200)
+  // His own scrolling is told as a leap too, on a busy computer a good while after it.
+  await expect.poll(() => leapt.map((l) => l.y)).toContain(-90)
   leapt.length = 0
   await expect.poll(() => shell.loads, { timeout: 40_000 }).toBe(1)
   await says(/^(Updating Vocorum|Vocorum is up to date)\n/)
@@ -558,6 +558,43 @@ turn('the page is back at the place it was scrolled to, and Back leads on from t
   await rests()
   await noLeap()
   expect(await scrolled()).toBe(90)
+  await page.goBack()
+  await page.locator('.updates-page').waitFor({ state: 'detached' })
+  await page.locator('.settings-phone-list').waitFor()
+})
+
+turn('what he reads behind the page is there again where he was in it, stays when the update is done, and Back leads on from there', async () => {
+  const { page } = await open('phone')
+  await openUpdates(page)
+  await page.setViewportSize({ width: 393, height: 300 })
+  await press('Update now')
+  await says('Installing.')
+  await page.getByRole('button', { name: /^Show all 5 / }).click()
+  const reads = () => shell.page.evaluate(() => {
+    const el = document.querySelector('.settings-behind > .behind')
+    return el && [el.querySelector('h1')!.textContent, el.querySelectorAll('li').length, Math.round(el.querySelector('.settings-content')!.scrollTop), Math.round(el.getBoundingClientRect().left)]
+  })
+  await rests()
+  await page.locator('.behind .settings-content').evaluate((el) => { el.scrollTop = 40 })
+  expect(await reads()).toEqual(["What's New", 5, 40, 0])
+  // Each drawing of the next page, once it is seen: it does not come in again.
+  await page.context().addInitScript(() => {
+    const seen: unknown[] = Object.assign(window, { seen: [] }).seen
+    const look = () => {
+      const el = document.querySelector('.updates-page') && document.documentElement.dataset['back'] === undefined && (document.querySelector('.settings-behind > .behind') ?? 'gone')
+      if (el) seen.push(el === 'gone' ? el : Math.round((el as Element).getBoundingClientRect().left))
+      requestAnimationFrame(look)
+    }
+    requestAnimationFrame(look)
+  })
+  await expect.poll(() => shell.loads, { timeout: 40_000 }).toBe(1)
+  // (The page under it is not drawn, and says nothing to who reads what is seen.)
+  await expect.poll(() => page.locator('.updates-page .settings-item-text').first().textContent(), { timeout: 40_000 }).toMatch(/^Vocorum is up to date/)
+  await rests()
+  expect([await reads(), await page.evaluate(() => [...new Set((window as unknown as { seen: unknown[] }).seen)])]).toEqual([["What's New", 5, 40, 0], [0]])
+  await page.goBack()
+  await page.locator('.settings-behind > .behind').waitFor({ state: 'detached' })
+  expect(await page.locator('.updates-page .changelog').count()).toBe(0)
   await page.goBack()
   await page.locator('.updates-page').waitFor({ state: 'detached' })
   await page.locator('.settings-phone-list').waitFor()

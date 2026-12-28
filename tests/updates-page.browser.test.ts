@@ -168,12 +168,13 @@ const behind = (p: Page) => p.locator('.settings-behind > .behind')
 const calls = (p: Page, name: string) => p.evaluate(name => (window as any).calls.filter((c: string) => c === name).length, name)
 const check = test.skipIf(!ready)
 
+const said = (n: number, date: string, ...news: Array<{ text: string; top?: true }>) => ({ ...release(n, date, `Inner work ${n}`), news })
+const SAID = [
+  said(1, '2026-11-30T12:00:00Z', { text: 'The clock shows seconds' }), said(2, '2026-11-30T11:00:00Z'),
+  said(3, '2026-11-29T12:00:00Z', { text: 'You can search in pictures', top: true }, { text: 'A chat opens at once' }), said(4, '2026-11-28T12:00:00Z'), said(5, '2026-11-27T12:00:00Z', { text: 'Pins keep their place' }),
+]
 check('the news of a version, what matters most on top, and only that is counted', async () => {
-  const said = (n: number, date: string, ...news: Array<{ text: string; top?: true }>) => ({ ...release(n, date, `Inner work ${n}`), news })
-  const p = await open({ checked: checked([
-    said(1, '2026-11-30T12:00:00Z', { text: 'The clock shows seconds' }), said(2, '2026-11-30T11:00:00Z'),
-    said(3, '2026-11-29T12:00:00Z', { text: 'You can search in pictures', top: true }, { text: 'A chat opens at once' }), said(4, '2026-11-28T12:00:00Z'), said(5, '2026-11-27T12:00:00Z', { text: 'Pins keep their place' }),
-  ]) })
+  const p = await open({ checked: checked(SAID) })
   const lines = p.locator('.changelog-lines li')
   await expect.poll(() => lines.allInnerTexts()).toEqual(['You can search in pictures', 'The clock shows seconds', 'A chat opens at once'])
   await p.getByRole('button', { name: 'Show all 4 changes' }).click()
@@ -184,6 +185,41 @@ check('the news of a version, what matters most on top, and only that is counted
   const q = await open({ checked: checked([said(1, '2026-11-30T12:00:00Z')]) })
   await actionsAre(q, ['Update now'])
   expect(await q.locator('.changelog').count()).toBe(0)
+  await q.context().close()
+})
+
+check('on a phone all that is new is on a page of its own, a card for each day, and stays there until he leaves it', async () => {
+  let answer: object = { checked: checked(SAID) }
+  const p = await open(() => answer, { phone: true })
+  try {
+    const card = p.locator('.updates-page .changelog'), row = card.locator('.settings-item')
+    await expect.poll(() => card.locator('li').allInnerTexts()).toEqual(['You can search in pictures', 'The clock shows seconds', 'A chat opens at once'])
+    expect([await row.innerText(), await p.locator('.updates-page details, .updates-page .link-button').count()]).toEqual(['Show all 4 changes', 0])
+    // A row as the ones under it: as high, from edge to edge, its arrow over theirs, and its words where those of the card begin.
+    const at = await p.locator('.updates-page').evaluate((el) => {
+      const box = (s: string) => el.querySelector(s)!.getBoundingClientRect(), row = box('.changelog > .settings-item'), card = box('.changelog')
+      return { high: row.height, edges: [row.left - card.left, card.right - row.right, card.bottom - row.bottom], words: box('.changelog .settings-name').left - box('.changelog-date').left, arrow: box('.changelog > .settings-item > svg').left - box('.settings-group > .settings-item.opens > svg:last-child').left }
+    })
+    expect(at).toEqual({ high: 56, edges: [0, 0, 0], words: 0, arrow: 0 })
+    await row.tap()
+    await expect.poll(() => behind(p).locator('.settings-heading').allInnerTexts()).toEqual(['30 November 2026', '29 November 2026', '27 November 2026'])
+    expect(await p.locator('.settings-behind h1').innerText()).toBe("What's New")
+    const cards = () => behind(p).locator('.changelog-lines').evaluateAll((all) => all.map((ul) => [...ul.children].map((li) => li.textContent)))
+    const days = [['The clock shows seconds'], ['You can search in pictures', 'A chat opens at once'], ['Pins keep their place']]
+    expect(await cards()).toEqual(days)
+    // The update is in: he reads on, and finds the page before without the list.
+    answer = { checked: checked([]), run: run('done', 'restart') }
+    await p.evaluate((detail) => { window.dispatchEvent(new CustomEvent('vocorum-hub-update', { detail })) }, { mode: 'notify', ...answer })
+    await card.waitFor({ state: 'detached' })
+    expect(await cards()).toEqual(days)
+    await behind(p).getByRole('button', { name: 'Back' }).tap()
+    await behind(p).waitFor({ state: 'detached' })
+    await expect.poll(() => status(p)).toBe('Vocorum is up to date\nUpdated 1 min ago.')
+  } finally { await p.context().close() }
+  // What fits the card has no page.
+  const q = await open({ checked: checked(SAID.slice(0, 3)) }, { phone: true })
+  await expect.poll(() => q.locator('.changelog li').count()).toBe(3)
+  expect(await q.locator('.changelog .settings-item').count()).toBe(0)
   await q.context().close()
 })
 
@@ -703,10 +739,26 @@ for (const [name, phone, ios] of inTurn([['desktop', false, false], ['phone brow
   check(`one list of short and long changes with unclipped controls on ${name}`, async () => {
     const page = await open({ checked: checked(), reach }, { devices, phone, app: ios ? { ...APP, ready: null, platform: 'ios' } : phone ? undefined : APP })
     await actionsAre(page, ['Update now'])
-    await page.locator('.changelog-more').click()
-    if (phone) { await page.getByRole('button', { name: /^Automatic updates/ }).tap(); await behind(page).getByRole('switch').waitFor() } else await page.locator('.update-auto summary').click()
+    if (phone) {
+      await page.getByRole('button', { name: /^Show all 6 / }).tap()
+      const lines = behind(page).locator('.changelog-lines')
+      await expect.poll(() => lines.count()).toBe(3)
+      // A card a day: in each the words begin on one line, as far apart as in the others, and none goes past its edge.
+      const cards = await lines.evaluateAll((all) => all.map((ul) => {
+        const card = ul.getBoundingClientRect(), rows = [...ul.children].map((li) => li.getBoundingClientRect())
+        return { edges: [card.left, innerWidth - card.right], begins: [...new Set(rows.map((r) => r.left - card.left))], over: [rows[0]!.top - card.top, card.bottom - rows.at(-1)!.bottom], gaps: rows.slice(1).map((r, i) => r.top - rows[i]!.bottom), wide: ul.scrollWidth - ul.clientWidth }
+      }))
+      expect(cards).toEqual([2, 0, 1].map((gaps) => ({ edges: [16, 16], begins: [36], over: [16, 16], gaps: Array(gaps).fill(6), wide: 0 })))
+      await behind(page).getByRole('button', { name: 'Back' }).tap()
+      await behind(page).waitFor({ state: 'detached' })
+      await page.getByRole('button', { name: /^Automatic updates/ }).tap()
+      await behind(page).getByRole('switch').waitFor()
+    } else {
+      await page.locator('.changelog-more').click()
+      await page.locator('.update-auto summary').click()
+    }
     const l = await layout(page)
-    expect(l.lines).toHaveLength(phone ? 6 : 7)
+    expect(l.lines).toHaveLength(phone ? 3 : 7)
     expect(l.controls).toBe(phone ? 2 : 3)
     expect(l.under).toEqual([])
     expect(l.pads.length).toBeGreaterThan(0)

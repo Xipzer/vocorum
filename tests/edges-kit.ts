@@ -375,7 +375,7 @@ export const unfolded = async (p: Page): Promise<number> => {
   // What one of them brings can have folds of its own.
   for (let round = 0; round < 3; round++) {
     const more = await p.evaluate(() => {
-      const NOT = '[aria-haspopup], [role=menuitem], .composer *, .user-panel *, .side-title, .side-title *, .rail *, .call-bubble *, .strip-count, .preview-info-dot, .channel, .category *, .chat-header *, :disabled'
+      const NOT = '[aria-haspopup], [role=menuitem], .composer *, .user-panel *, .side-title, .side-title *, .rail *, .call-bubble *, .strip-count, .preview-info-dot, .channel, .category *, .chat-header *, .settings-item.opens, :disabled'
       const kept = ((window as unknown as { unfoldedHere?: Element[] }).unfoldedHere ??= [])
       const shown = (el: Element) => el.checkVisibility({ visibilityProperty: true, opacityProperty: true })
       const folds = [...document.querySelectorAll<HTMLElement>('details:not([open]) > summary, [aria-expanded=false], button')].filter((el) => {

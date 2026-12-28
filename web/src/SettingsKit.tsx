@@ -16,6 +16,7 @@ import { motionAt } from './motion.ts'
 import { ItemNote, useItemNote } from './item-note.ts'
 import { forever } from './notify.ts'
 import { store } from './store.ts'
+import { cameBack, pagesOpen } from './update-press.ts'
 import { leave, weekdayTime } from './text.ts'
 import { haptic } from './haptics.ts'
 import { useWish } from './wish.ts'
@@ -232,10 +233,16 @@ export const useRoomy = () => useContext(PageRoom)
 /** Which of its rows have their page open, kept by the page they stand on (Settings.tsx, Content). */
 export const PagesOpen = createContext<{ roomy: boolean; open: Set<string> } | null>(null)
 /** Whether the page behind a row is open. A phone laid on its side has the room, and the rows are drawn another way:
- *  turned back, the page he was on is there again. A row that goes by itself takes its page with it. */
+ *  turned back, the page he was on is there again, as it is after an update that ended this page. A row that goes by itself
+ *  takes its page with it. */
 export function usePageOpen(id: string): [boolean, (open: boolean) => void] {
   const kept = useContext(PagesOpen), roomy = useRoomy()
-  const [open, setOpen] = useState(() => kept?.open.has(id) === true)
+  const [open, setOpen] = useState(() => kept?.open.has(id) === true || cameBack?.pages?.includes(id) === true)
+  useEffect(() => {
+    if (!open) return
+    pagesOpen.add(id)
+    return () => void pagesOpen.delete(id)
+  }, [open, id])
   useEffect(() => () => { if (kept?.roomy === roomy) kept.open.delete(id) }, [kept, roomy, id])
   return [open, (on) => {
     if (on) kept?.open.add(id)
@@ -306,7 +313,8 @@ const taken = new WeakMap<Element, () => void>()
 export const takeBehind = (page: Element) => taken.get(page)?.()
 /** The page behind a row. What it lies over keeps its place, and gives way beneath it; Back takes it off again. */
 export function Behind({ title, root, onBack, children }: { title: string; /** Settings opened on it: it comes with the page it lies over, not after it. */ root?: boolean; onBack: () => void; children: ReactNode }) {
-  const at = useContext(BehindAt), [came] = useState(root)
+  // The page before this one ended for an update as he read here: it stands there again at once, where he was in it.
+  const at = useContext(BehindAt), [again] = useState(cameBack), [came] = useState(root || again !== null)
   const page = useRef<HTMLDivElement>(null)
   const uncover = useRef((_still: boolean) => {})
   const swiped = useRef(false)
@@ -330,6 +338,7 @@ export function Behind({ title, root, onBack, children }: { title: string; /** S
       if (opener?.isConnected) opener.focus({ preventScroll: true })
     }
     own.querySelector('button')?.focus({ preventScroll: true })
+    if (again) own.querySelector('.settings-content')!.scrollTop = again.read
     taken.set(own, () => { swiped.current = true; entry.back() })
     return () => uncover.current(false)
     // eslint-disable-next-line react-hooks/exhaustive-deps
