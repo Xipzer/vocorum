@@ -238,7 +238,7 @@ test.skipIf(!ready)('a red note tells that it came up, by itself or after a pres
     const card = p.getByRole('dialog', { name: 'Create Channel' })
     await card.getByPlaceholder('new-channel').fill('plans')
     await card.getByRole('button', { name: 'Create Channel' }).click()
-    await p.locator(`.error-pill [data-words="${full}"]`).waitFor()
+    await p.locator(`.error-pill [data-words="${full.slice(0, -1)}"]`).waitFor() // A note of one sentence has no full stop.
     await p.waitForTimeout(3100)
     // A turn of the wheel is no press.
     await p.mouse.wheel(0, 40)
