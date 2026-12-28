@@ -1275,8 +1275,23 @@ mod tests {
   use super::*;
   use crate::parts::End;
 
+  /// What the test that is alone puts on the disk: in one folder, which goes with it.
+  fn on_disk(name: &str) -> PathBuf {
+    std::env::temp_dir().join(format!("vocorum-away-tests-{}", std::process::id())).join(name)
+  }
+
+  struct Alone {
+    _one: tokio::sync::MutexGuard<'static, ()>,
+  }
+
+  impl Drop for Alone {
+    fn drop(&mut self) {
+      let _ = std::fs::remove_dir_all(on_disk(""));
+    }
+  }
+
   /// He leaves and comes back for the whole app: one test at a time.
-  async fn alone() -> tokio::sync::MutexGuard<'static, ()> {
+  async fn alone() -> Alone {
     static ONE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
     let one = ONE.lock().await;
     back();
@@ -1284,7 +1299,7 @@ mod tests {
     ups().clear();
     *LAST.lock().unwrap() = None;
     system::SAID.lock().unwrap().clear();
-    one
+    Alone { _one: one }
   }
 
   fn over(which: &str, status: u16) {
@@ -1318,7 +1333,7 @@ mod tests {
 
   /// An upload of ten bytes of which the hub has four.
   fn film(name: &str) -> Going {
-    let folder = std::env::temp_dir().join(format!("vocorum-leaves-{}-{name}", std::process::id()));
+    let folder = on_disk(&format!("leaves {name}"));
     std::fs::create_dir_all(&folder).unwrap();
     std::fs::write(folder.join("film"), b"0123456789").unwrap();
     let ask: Ask = Box::new({
@@ -1347,6 +1362,8 @@ mod tests {
     unknown: AtomicBool,
     /// That word stays on its way.
     hangs: AtomicBool,
+    /// One does.
+    hanging: AtomicBool,
     /// It has let go of it since it began.
     gone: AtomicBool,
     /// No more than so many bytes get there yet.
@@ -1366,19 +1383,19 @@ mod tests {
 
   impl Weak {
     fn new(name: &str) -> Weak {
-      let dir = std::env::temp_dir().join(format!("vocorum-weak-{}-{name}", std::process::id()));
+      let dir = on_disk(&format!("weak {name}"));
       let _ = std::fs::remove_dir_all(&dir);
       std::fs::create_dir_all(&dir).unwrap();
       let whole: Vec<u8> = (0..3_000_000u32).map(|i| (i * 31 % 251) as u8).collect();
       std::fs::write(dir.join("photo"), &whole).unwrap();
       Weak(Arc::new(WeakHub {
-        name: name.into(), whole, back: crate::taken_back::TakenBack::new(&dir), kept: Default::default(), dead: false.into(), unknown: false.into(), hangs: false.into(), gone: false.into(), most: usize::MAX.into(), slow: 3.into(), arrived: 0.into(),
+        name: name.into(), whole, back: crate::taken_back::TakenBack::new(&dir), kept: Default::default(), dead: false.into(), unknown: false.into(), hangs: false.into(), hanging: false.into(), gone: false.into(), most: usize::MAX.into(), slow: 3.into(), arrived: 0.into(),
         begun: 0.into(), beginning: 0.into(), at_once: 0.into(), last: 0.into(), alone: Default::default(), heard: Default::default(),
       }))
     }
 
     fn dir(&self) -> PathBuf {
-      std::env::temp_dir().join(format!("vocorum-weak-{}-{}", std::process::id(), self.0.name))
+      on_disk(&format!("weak {}", self.0.name))
     }
 
     fn kept(&self) -> usize {
@@ -1438,6 +1455,7 @@ mod tests {
       tokio::spawn(async move {
         way.0.back.say(|_| async {
           if way.0.hangs.load(Ordering::SeqCst) {
+            way.0.hanging.store(true, Ordering::SeqCst);
             std::future::pending::<()>().await;
           }
           forget_left(&way.up());
@@ -1560,7 +1578,6 @@ mod tests {
     assert_eq!((hub.0.arrived.load(Ordering::SeqCst), hub.0.at_once.load(Ordering::SeqCst)), (hub.0.whole.len() as u64, 1));
     assert!(ups().is_empty() && !hub.heard().contains(&"let go"));
     assert_eq!((BUSY.load(Ordering::SeqCst), BEGINS.load(Ordering::SeqCst)), (0, 0));
-    std::fs::remove_dir_all(hub.dir()).unwrap();
   }
 
   #[tokio::test(flavor = "multi_thread")]
@@ -1595,7 +1612,6 @@ mod tests {
     done(hub.try_it("4")).await.unwrap();
     assert!(*hub.0.kept.lock().unwrap() == hub.0.whole);
     assert_eq!((hub.0.arrived.load(Ordering::SeqCst), hub.0.at_once.load(Ordering::SeqCst), sends()), (hub.0.whole.len() as u64, 1, 1));
-    std::fs::remove_dir_all(hub.dir()).unwrap();
   }
 
   #[tokio::test(flavor = "multi_thread")]
@@ -1632,7 +1648,6 @@ mod tests {
     done(hub.try_it("3")).await.unwrap();
     assert!(*hub.0.kept.lock().unwrap() == hub.0.whole);
     assert_eq!((hub.0.arrived.load(Ordering::SeqCst), hub.heard()), (hub.0.whole.len() as u64, vec!["begun"; 3]));
-    std::fs::remove_dir_all(hub.dir()).unwrap();
   }
 
   #[tokio::test(flavor = "multi_thread")]
@@ -1656,7 +1671,6 @@ mod tests {
     back();
     done(next).await.unwrap();
     assert!(ups().is_empty() && hub.0.arrived.load(Ordering::SeqCst) < hub.0.whole.len() as u64);
-    std::fs::remove_dir_all(hub.dir()).unwrap();
   }
 
   #[tokio::test(flavor = "multi_thread")]
@@ -1668,6 +1682,8 @@ mod tests {
     hub.0.hangs.store(true, Ordering::SeqCst);
     hub.end("1", false);
     done(first).await.unwrap_err();
+    // A next try that begins before that would take the word back, and none would hang.
+    within(2, || hub.0.hanging.load(Ordering::SeqCst)).await;
     let next = hub.try_it("2");
     within(3, || hub.0.begun.load(Ordering::SeqCst) == 2).await;
     let had = hub.kept();
@@ -1681,7 +1697,6 @@ mod tests {
     done(next).await.unwrap();
     assert!(*hub.0.kept.lock().unwrap() == hub.0.whole);
     assert_eq!(hub.heard(), ["begun"; 3]);
-    std::fs::remove_dir_all(hub.dir()).unwrap();
   }
 
   #[tokio::test(flavor = "multi_thread")]
@@ -1717,7 +1732,6 @@ mod tests {
     tokio::time::sleep(Duration::from_millis(100)).await;
     assert_eq!(hub.heard(), ["begun", "let go", "begun", "let go", "begun"]);
     assert!(*hub.0.kept.lock().unwrap() == hub.0.whole);
-    std::fs::remove_dir_all(hub.dir()).unwrap();
   }
 
   #[tokio::test(flavor = "multi_thread")]
@@ -1797,9 +1811,6 @@ mod tests {
     hub.end("1", false);
     within(2, || hub.heard() == ["begun", "let go"]).await;
     assert!(ups().is_empty() && has(&format!("stop {}", hub.up())));
-    for n in 1..=7 {
-      let _ = std::fs::remove_dir_all(Weak::new(&format!("back {n}")).dir());
-    }
   }
 
   /// He left so long ago that iOS begins at once what it is given.
@@ -2406,7 +2417,7 @@ mod tests {
 
   /// What the page left behind, of ten bytes: each request of the app's own for it is one of `answers` (0: none).
   async fn leave_behind(of: &str, version: u64, answers: &Arc<Mutex<Vec<u16>>>) -> Result<(), String> {
-    let folder = std::env::temp_dir().join(format!("vocorum-behind-{}-{of}", std::process::id()));
+    let folder = on_disk(&format!("behind {of}"));
     let up = |file: &Path| {
       let (name, rest, answers) = (of.to_string(), (folder.clone(), BEHIND.to_string()), answers.clone());
       let (named, of_own) = (name.clone(), name.clone());
@@ -2436,7 +2447,7 @@ mod tests {
   }
 
   fn behind_files(of: &str) -> Vec<Vec<u8>> {
-    let folder = std::env::temp_dir().join(format!("vocorum-behind-{}-{of}", std::process::id()));
+    let folder = on_disk(&format!("behind {of}"));
     std::fs::read_dir(folder).into_iter().flatten().flatten().filter(|f| f.path().extension().is_some_and(|e| e == "kept")).map(|f| std::fs::read(f.path()).unwrap()).collect()
   }
 
