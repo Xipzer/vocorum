@@ -226,7 +226,7 @@ test.skipIf(!behaviour)('the hub away, or saying no: the order he made stays sho
     await p.route('**/client/server-order', (route) => route.fulfill({ status: 500, json: { error: 'Not now' } }))
     await drag('Bravo', 'Delta', -14)
     await expect.poll(() => shown(p)).toBe('Delta Cedar Alpha Bravo')
-    await p.getByText('The server was not moved.').first().waitFor()
+    await p.getByText('The server was not moved').first().waitFor()
   } finally { await p.context().close() }
 }, 90_000)
 
