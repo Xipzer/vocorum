@@ -65,6 +65,6 @@ test('no line: with no places set, or where the folder cannot be used, a file be
 })
 
 test('half of the cores have a place, a quarter when the computer is overloaded, never fewer than two', () => {
-  const cores = os.availableParallelism()
+  const cores = os.cpus().length
   expect([placesAt(0), placesAt(2 * cores), placesAt(2 * cores + 1)]).toEqual([2, 2, 4].map((part) => Math.max(2, Math.floor(cores / part))))
 })

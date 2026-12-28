@@ -14,7 +14,9 @@ const FOLDER = path.join(process.platform === 'win32' ? os.tmpdir() : '/tmp', `v
 // How long a ticket counts: one that hangs, or one of another sandbox, whose process cannot be asked.
 const HUNG = 60 * 60_000, OTHER = 10 * 60_000
 
-const cores = os.availableParallelism()
+// The computer's own, not this run's: one that is held to a part of the processor (CPUQuota) is told fewer. It counted two places
+// for all runs, and never had one while others stood in line.
+const cores = os.cpus().length
 /** The places there are now: a file that runs keeps its own when they become fewer. */
 export const placesAt = (load: number) => Math.max(2, Math.floor(cores / (load > 2 * cores ? 4 : 2)))
 
