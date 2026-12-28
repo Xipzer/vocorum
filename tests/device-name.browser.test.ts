@@ -21,7 +21,7 @@ for (const step of cases) test.skipIf(!behaviour)(`device rename: ${step}`, asyn
   const row = layer.locator('.settings-field', { has: field })
   const save = row.getByRole('button', { name: 'Save' })
   const alert = row.getByRole('alert')
-  const profile = layer.locator('.settings-profile-name')
+  const profile = layer.locator('.settings-profile-name'), told = p.locator('.user-panel-me small')
   const account = layer.locator('.settings-nav-item', { hasText: /^My Account$/ })
   const devices = layer.locator('.settings-nav-item', { hasText: /^Devices$/ })
   const list = layer.locator('.settings-phone-row', { hasText: /^My Account$/ })
@@ -63,8 +63,8 @@ for (const step of cases) test.skipIf(!behaviour)(`device rename: ${step}`, asyn
     await expect.poll(() => writes).toEqual([patch('First')])
   }
   const done = async (name: string) => {
-    await (phone ? expect.poll(() => field.inputValue()).toBe(name) : profile.filter({ hasText: name }).waitFor())
-    // The profile can carry the name already, from a read before this save: Save goes when the save is confirmed.
+    await (phone ? expect.poll(() => field.inputValue()).toBe(name) : told.filter({ hasText: name }).waitFor())
+    // The app can say the name already, from a read before this save: Save goes when the save is confirmed.
     await expect.poll(() => save.count()).toBe(0)
     await frames()
     expect(await field.inputValue()).toBe(name)
@@ -220,7 +220,7 @@ for (const step of cases) test.skipIf(!behaviour)(`device rename: ${step}`, asyn
     }
     if (step === 'wrong row after matching state') {
       await refresh()
-      await profile.filter({ hasText: 'First' }).waitFor()
+      await told.filter({ hasText: 'First' }).waitFor()
     }
     if (step === 'newer snapshot wins') holdRead = true
     await release()
@@ -230,7 +230,7 @@ for (const step of cases) test.skipIf(!behaviour)(`device rename: ${step}`, asyn
         await reading.promise
         names.desk = 'Remote'
         await refresh()
-        await profile.filter({ hasText: 'Remote' }).waitFor()
+        await told.filter({ hasText: 'Remote' }).waitFor()
       }
       const delayed = p.waitForResponse('**/client/state')
       read.resolve()
@@ -241,7 +241,7 @@ for (const step of cases) test.skipIf(!behaviour)(`device rename: ${step}`, asyn
         expect(writes).toEqual([patch('First')])
         return
       }
-      expect(await profile.innerText()).toContain('Remote')
+      expect(await told.innerText()).toBe('Remote')
     }
     await alert.waitFor()
     expect(await field.inputValue()).toBe('First')

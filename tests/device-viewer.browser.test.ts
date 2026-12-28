@@ -16,7 +16,7 @@ for (const status of [200, 403]) test.skipIf(!behaviour)(`device rename: returni
   const layer = p.locator('.settings-layer')
   const field = p.getByRole('textbox', { name: 'Device name', exact: true })
   const row = layer.locator('.settings-field', { has: field })
-  const title = layer.locator('.settings-profile-name')
+  const told = p.locator('.user-panel-me small')
   const writes: unknown[] = []
   const names = { original: 'Desktop', other: 'Studio' }
   let active: keyof typeof names = 'original'
@@ -30,7 +30,7 @@ for (const status of [200, 403]) test.skipIf(!behaviour)(`device rename: returni
     f.hub.events.send('GUILD_CREATE', { id: f.demo.website.guildId })
     expect((await (await reply).json()).device.name).toBe(names[to])
     await layer.waitFor({ state: 'detached' })
-    await expect.poll(() => p.locator('.user-panel-me small').innerText()).toBe(names[to])
+    await expect.poll(() => told.innerText()).toBe(names[to])
     await open()
   }
   try {
@@ -61,7 +61,7 @@ for (const status of [200, 403]) test.skipIf(!behaviour)(`device rename: returni
     expect(await field.inputValue()).toBe('Studio')
     await field.fill('Other choice')
     await field.press('Enter')
-    await title.filter({ hasText: 'Other choice' }).waitFor()
+    await told.filter({ hasText: 'Other choice' }).waitFor()
     await handoff('original')
     expect(await field.inputValue()).toBe('Queued')
     const reply = p.waitForResponse('**/client/devices/shared-id')
@@ -76,7 +76,7 @@ for (const status of [200, 403]) test.skipIf(!behaviour)(`device rename: returni
     const expected = [['original', 'PATCH', '/client/devices/shared-id', 'First'], ['other', 'PATCH', '/client/devices/shared-id', 'Other choice']]
     expect(writes).toEqual(expected)
     await row.getByRole('button', { name: 'Save' }).click()
-    await title.filter({ hasText: 'Queued' }).waitFor()
+    await told.filter({ hasText: 'Queued' }).waitFor()
     expect(writes).toEqual([...expected, ['original', 'PATCH', '/client/devices/shared-id', 'Queued']])
   } finally {
     first.resolve()

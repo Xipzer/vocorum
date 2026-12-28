@@ -25,7 +25,7 @@ for (const step of cases) test.skipIf(!behaviour)(`device draft across editors: 
   const save = row.getByRole('button', { name: 'Save', exact: true })
   const account = layer.locator('.settings-nav-item', { hasText: /^My Account$/ })
   const cancel = layer.locator('.settings-list-edit').getByRole('button', { name: 'Cancel' })
-  const profile = layer.locator('.settings-profile-name')
+  const told = p.locator('.user-panel-me small')
   const open = async () => {
     await p.locator('.user-audio').getByRole('button', { name: 'Open settings' }).click()
     await field.waitFor()
@@ -146,7 +146,7 @@ for (const step of cases) test.skipIf(!behaviour)(`device draft across editors: 
           await frame()
           await open()
         } else if (!denied && !newer) {
-          await profile.filter({ hasText: b }).waitFor()
+          await told.filter({ hasText: b }).waitFor()
           expected = b
           retry = false
         }
