@@ -36,10 +36,10 @@ export function unvouched(s: SessionSummary, at: number): SessionSummary {
  *  beside it: only its colour and its place in a list are what it had last. */
 export const toldSession = ({ sessions }: { sessions: Record<string, SessionSummary> }, id: string) => (sessions[id]?.kept ? undefined : sessions[id])
 
-/** `now`: written as it stands, also where nobody does anything else than when it was written last. */
-export function keepFleet(owner: string, { at, sessions, machines }: KeptFleet, now = false) {
+/** `may`: whether he may read this chat. `now`: written as it stands, also where nobody does anything else than when it was written last. */
+export function keepFleet(owner: string, { at, sessions, machines }: KeptFleet, may: (id: string) => boolean, now = false) {
   if (over) return
-  const busy = Object.values(sessions).filter((s) => doing(s))
+  const busy = Object.values(sessions).filter((s) => doing(s) && may(s.id))
   const says = [owner, ...busy.map(doing).sort(), ...machines.map((m) => `${m.name},${m.online}`)].join('\n')
   if (!now && says === written) return
   written = says
@@ -62,6 +62,19 @@ export function keptFleet(owner: string): KeptFleet | undefined {
     } catch { /* Nothing usable was kept. */ }
   }
   return held.fleet
+}
+
+/** The hub has said anew what he may read: the rest goes at once, and not only with its next list of the agents, which can be
+ *  long in coming. */
+export function onlyReadable(owner: string, may: (id: string) => boolean) {
+  const fleet = keptFleet(owner), left = fleet && Object.entries(fleet.sessions).filter(([id]) => may(id))
+  if (!left || left.length === Object.keys(fleet.sessions).length) return
+  held = { owner, fleet: { ...fleet, sessions: Object.fromEntries(left) } }
+  written = ''
+  try {
+    // Signed out in another window: nothing of him is written again.
+    if (localStorage.getItem(KEY) !== null) localStorage.setItem(KEY, JSON.stringify({ owner, at: fleet.at, value: { sessions: held.fleet!.sessions, machines: fleet.machines } }))
+  } catch { forgetFleet() }
 }
 
 /** `forGood`: the app could not be drawn, and this may be why. Nor does this page write it again. */

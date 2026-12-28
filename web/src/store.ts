@@ -17,7 +17,7 @@ import { KEEP_DAYS, lastOwner } from './kept-owner.ts'
 import { KEEP_CHATS, editKeptMessage, flushKept, keepPage, keptPage, keptRead, keptWhole, messagesRead, openMessages, reconcileKeptPage, removeKeptMessages } from './message-cache.ts'
 import { takesPlace } from './row-key.ts'
 import { hasStart, keepStart, keptStart, type KeptStart } from './kept-start.ts'
-import { doing, keepFleet, keptFleet, unvouched } from './kept-fleet.ts'
+import { doing, keepFleet, keptFleet, onlyReadable, unvouched } from './kept-fleet.ts'
 import { bits, can, canSend, P } from './perms.ts'
 import { frameOf, isGuest } from './guests/frames.ts'
 import { unclear } from './guests/unclear.ts'
@@ -975,17 +975,20 @@ class Store {
     const { state, sessions, machines, sessionsRead, pendingAccess } = this.data
     const owner = state && `${state.bot.id}:${state.me.id}`
     // Signed out in another window: nothing of him is written again.
-    if (owner && sessionsRead && !pendingAccess && lastOwner() === owner) keepFleet(owner, { at: this.heardAt, sessions, machines }, now)
+    if (owner && sessionsRead && !pendingAccess && lastOwner() === owner) keepFleet(owner, { at: this.heardAt, sessions, machines }, this.mayRead, now)
   }
+  private mayRead = (id: string) => readable(this.channel(id))
   private fleetMoved() { this.fleetTimer ??= setTimeout(() => this.saveFleet(), FLEET_KEPT_MS) }
   // The hub's own list of the agents is on the page, also while it is asked again (`sessionsRead`).
   private fleetTold = false
+  // Of which the hub has said something before its list came, also that an agent is gone: what was kept of them is over.
+  private fleetHeard = new Set<string>()
   /** Until the hub has said what the agents do, it stands as this device kept it: a row opens in its colour and its place.
    *  The computers do not stand here: what is offered there, or said of one that is away, is by the hub's word alone. */
   private openFleet(owner: string) {
     const kept = this.fleetTold || !this.data.state || isGuest(this.data.state) ? undefined : keptFleet(owner)
     if (!kept) return
-    const known = Object.values(kept.sessions).filter((s) => readable(this.channel(s.id))).map((s) => [s.id, { ...unvouched(s, kept.at), kept: true as const }])
+    const known = Object.values(kept.sessions).filter((s) => !this.fleetHeard.has(s.id) && this.mayRead(s.id)).map((s) => [s.id, { ...unvouched(s, kept.at), kept: true as const }])
     this.set({ sessions: { ...Object.fromEntries(known), ...this.data.sessions }, sessionsKept: true })
   }
 
@@ -1189,6 +1192,7 @@ class Store {
         this.set({ privacyDraft: {} })
         this.loadingOverview = null
         this.fleetTold = false
+        this.fleetHeard.clear()
         this.servicesHeard++
         this.replicasHeard++
         this.set({ accessVersion: (this.data.accessVersion ?? 0) + 1, viewerVersion: (this.data.viewerVersion ?? 0) + 1,
@@ -1258,6 +1262,7 @@ class Store {
         forgetRuns()
         for (const reset of this.viewerCaches) reset()
       }
+      if (!kept) onlyReadable(owner, this.mayRead)
       this.openFleet(owner)
       // The chats this device kept for this person on this hub (message-cache.ts): its bot is the hub's own.
       void openMessages(`${state.bot.id}:${state.me.id}`)
@@ -1399,7 +1404,7 @@ class Store {
     for (const id in kept) if (kept[id] !== sessions![id]) keepRunClock(kept[id]!, sessions![id]!)
     this.batch(() => {
       this.land({ machines, ...(kept && { sessions: kept, sessionsRead: true, sessionsKept: undefined, sessionsFailed: false }) })
-      this.fleetTold ||= Boolean(kept)
+      if (kept) { this.fleetTold = true; this.fleetHeard.clear() }
       this.fleetMoved()
       if (machines === before || !this.fleetListeners.size || !this.ownsFleet()) return
       const next = new Map(machines.map(m => [m.name, m.registration_id]))
@@ -1449,6 +1454,7 @@ class Store {
 
   private updateSession(id: string, session?: SessionSummary) {
     this.loadingOverview?.add(id)
+    if (!this.fleetTold) this.fleetHeard.add(id)
     const prior = this.data.sessions[id]
     if (!session && !prior) return
     watchRun(id, session)

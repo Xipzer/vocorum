@@ -99,6 +99,33 @@ test('of a chat he may no longer read nothing is shown, nor anything to another 
   expect([other.store.data.sessions, other.store.data.sessionsKept]).toEqual([{}, undefined])
 })
 
+test('a chat he may no longer read goes from the device with that word, though the list of the agents does not come', async () => {
+  await before()
+  await start(state({ threads: [chat('82'), chat('83', { permissions: '0' })] }))
+  expect(Object.keys(kept()!.value.sessions)).toEqual(['82'])
+  // Nor is one written that the hub's list names all the same.
+  await before(state({ threads: [chat('81'), chat('82'), chat('83', { permissions: '0' })] }))
+  expect(Object.keys(kept()!.value.sessions)).toEqual(['81', '82'])
+})
+
+test('an agent the hub says is gone does not come back from what was kept, though the list is still to come', async () => {
+  await before()
+  const { store } = await start()
+  ;(store as unknown as { updateSession: (id: string) => void }).updateSession('81')
+  await store.loadState()
+  expect(Object.keys(store.data.sessions)).toEqual(['82', '83'])
+})
+
+test('signed out in another window, a page still open does not write it again', async () => {
+  await before()
+  const page = await start()
+  localStorage.removeItem('lastRead:fleet')
+  localStorage.removeItem('messagesOwner')
+  vi.spyOn(page.api, 'state').mockImplementation(async () => structuredClone(state({ threads: [chat('82')] })))
+  await page.store.loadState()
+  expect(kept()).toBe(null)
+})
+
 test('it goes with a sign-out, and is not written again by the page that did it', async () => {
   await before()
   const page = await start()
