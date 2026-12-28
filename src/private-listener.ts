@@ -287,7 +287,7 @@ all.forEach(function(i){i.at=i.src;i.style.visibility='hidden';i.onload=function
 ask();setInterval(ask,3000);document.addEventListener('visibilitychange',ask);addEventListener('pageshow',ask)})()`
 export const TICKS_CSP = `'sha256-${crypto.createHash('sha256').update(TICKS).digest('base64')}'`
 
-export function enrolPage({ appUrl, fingerprint: fp, hostsLine, code, userAgent = '', installers = [], downloads, appLink = null, guest = false }: { appUrl: string; fingerprint: string; hostsLine: string; code: string | null; userAgent?: string; installers?: Installer[]; /** What the app is installed from (app-releases.ts downloads); the hub's installers when absent. */ downloads?: Download[]; appLink?: string | null; guest?: boolean }) {
+export function enrolPage({ appUrl, fingerprint: fp, hostsLine, code, userAgent = '', installers = [], downloads, appLink = null, guest = false, trusted = false }: { /** Its certificate is one that browsers know: nothing to install. */ trusted?: boolean; appUrl: string; fingerprint: string; hostsLine: string; code: string | null; userAgent?: string; installers?: Installer[]; /** What the app is installed from (app-releases.ts downloads); the hub's installers when absent. */ downloads?: Download[]; appLink?: string | null; guest?: boolean }) {
   const named = tailnetName(hostsLine.split(' ')[1] ?? '')
   const tick = `<img class="ok" src="${xml(appUrl)}/setup/ok.svg" alt="" width="20" height="20">`
   const check = `<p class="check"><span class="dot">${tick}</span>A green tick here means this device now trusts the hub.</p>`
@@ -347,12 +347,12 @@ ${terminal}</ol>${check}`,
     let buttons = 0
     return `<h1>Set up this device</h1>
 ${first || (appLink && !phone ? `<div class="lead">${opens(`With the app on this device, that is all: it adds this device in one step. ${guest ? `${OWN_HUB} below.` : 'To use a browser instead, follow the steps below.'}`)}</div>` : '')}<p class="sub">Once per device. Then you sign in with a passkey.</p>
-<p class="fine">Before you install anything, check that this hub certificate fingerprint matches the one the hub's owner gave you:<code class="cmd">${xml(fp)}</code>${mine === 'android' ? '' : "The certificate can only vouch for this hub's own names, never for any other site."}</p>
+${trusted ? '' : `<p class="fine">Before you install anything, check that this hub certificate fingerprint matches the one the hub's owner gave you:<code class="cmd">${xml(fp)}</code>${mine === 'android' ? '' : "The certificate can only vouch for this hub's own names, never for any other site."}</p>
 ${section(mine)}
 <h2>Then</h2>
-${code ? `<a class="button" href="${xml(openApp)}">Open Vocorum</a><p class="code">${code}</p><p class="sub">Your pairing code is filled in. Create the passkey when asked.</p>` : `<a class="button" href="${xml(appUrl)}">Open Vocorum</a><p class="sub">Choose <b>Pair this device</b>, enter the code from the hub, and create the passkey.</p>`}
+`}${code ? `<a class="button" href="${xml(openApp)}">Open Vocorum</a><p class="code">${code}</p><p class="sub">Your pairing code is filled in. Create the passkey when asked.</p>` : `<a class="button" href="${xml(appUrl)}">Open Vocorum</a><p class="sub">Choose <b>Pair this device</b>, enter the code from the hub, and create the passkey.</p>`}
 ${mine === 'ios' && appLink ? `<h2>With the Vocorum app on this device</h2>${opens(`It adds this device in one step.${guest ? ` ${OWN_HUB} above.` : ''}`)}` : ''}${code ? installersSection(code, installers, agent) : ''}
-<details><summary>Setting up a different kind of device</summary>${others.map(section).join('')}</details>`
+${trusted ? '' : `<details><summary>Setting up a different kind of device</summary>${others.map(section).join('')}</details>`}`
     // One green button, the first to press; what comes after it is grey.
     .replace(/class="button"/g, (it) => (buttons++ ? 'class="button second"' : it))
   }
@@ -418,7 +418,7 @@ export class PrivateListener {
       forGuest?(code: string): Promise<boolean>
       sendInstaller?(req: http.IncomingMessage, res: http.ServerResponse, file: string): boolean
       // Where `config.own` says so: the hub's own device in Tailscale, which listens in place of this computer.
-      own?: { listen(server: net.Server, port: number): Promise<void>; close(port: number): void; up(): boolean }
+      own?: { listen(server: net.Server, port: number): Promise<void>; close(port: number): void; reaches(): boolean }
     },
   ) {
     assertSpecificAddress(config.address)
@@ -426,7 +426,7 @@ export class PrivateListener {
   }
 
   get appOrigins() {
-    return this.config.names.map((name) => `https://${name}:${this.port}`)
+    return [...this.config.names.map((name) => `https://${name}:${this.port}`), ...(this.trusted ? [this.trusted.origin] : [])]
   }
 
   get port() {
@@ -536,6 +536,24 @@ export class PrivateListener {
       const contexts = { legacy: createSecureContext({ ...legacy, minVersion: 'TLSv1.2' }), current: createSecureContext({ ...current, minVersion: 'TLSv1.2' }) }
       options = { ...(legacyByAddress ? legacy : current), minVersion: 'TLSv1.2', SNICallback: (name, done) => done(null, legacyNames.has(name.toLowerCase()) ? contexts.legacy : contexts.current) }
     }
+    const tls = this.front(options)
+    this.unbound.push({ server: tls, port: this.config.port })
+    if (this.config.httpPort !== null) {
+      const plain = http.createServer({ keepAliveTimeout: KEEP_ALIVE_MS }, (req, res) => {
+        this.enrol(req, res).catch((error: { status?: number }) => {
+          if (!res.headersSent) res.writeHead(typeof error?.status === 'number' ? error.status : 500).end()
+        })
+      })
+      this.guard(plain)
+      this.unbound.push({ server: plain, port: this.config.httpPort ?? 0 })
+    }
+    const servers = [...this.unbound]
+    await this.bind()
+    if (!['127.0.0.1', '::1'].includes(this.config.address)) await this.onLoopback(servers)
+  }
+
+  // One way in for the apps and pages, with this certificate.
+  private front(options: https.ServerOptions) {
     // HTTP/2 for the apps that offer it in ALPN, HTTP/1.1 for everything else (WebSockets too).
     // The compatibility request and response stand in for http's, so every handler is the same.
     // Node stops a whole connection once 10 MB of it lie in memory, messages too: more than all its uploads may leave there.
@@ -574,19 +592,19 @@ export class PrivateListener {
       asSaid(req)
       relay.emit('upgrade', req, socket, head)
     })
-    this.unbound.push({ server: tls, port: this.config.port })
-    if (this.config.httpPort !== null) {
-      const plain = http.createServer({ keepAliveTimeout: KEEP_ALIVE_MS }, (req, res) => {
-        this.enrol(req, res).catch((error: { status?: number }) => {
-          if (!res.headersSent) res.writeHead(typeof error?.status === 'number' ? error.status : 500).end()
-        })
-      })
-      this.guard(plain)
-      this.unbound.push({ server: plain, port: this.config.httpPort ?? 0 })
-    }
-    const servers = [...this.unbound]
-    await this.bind()
-    if (!['127.0.0.1', '::1'].includes(this.config.address)) await this.onLoopback(servers)
+    return tls
+  }
+
+  /** The hub's own name in Tailscale with a certificate that every browser knows, at its usual port: nothing to install on a phone. The
+   *  apps check the hub by its own authority and stay where they are. Again with a renewed one. */
+  private trusted: { server: http2.Http2SecureServer; origin: string } | null = null
+  async trust({ name, cert, key }: { name: string; cert: string; key: string }) {
+    if (!this.config.own || name !== this.config.names[0] || this.config.port === 443) return
+    if (this.trusted) return this.trusted.server.setSecureContext({ cert, key, minVersion: 'TLSv1.2' })
+    const server = this.front({ cert, key, minVersion: 'TLSv1.2' })
+    await this.listenOn(server, 443)
+    this.servers.push(server)
+    this.trusted = { server, origin: `https://${name}` }
   }
 
   private async onLoopback(servers: Array<{ server: net.Server; port: number }>) {
@@ -641,7 +659,7 @@ export class PrivateListener {
    *  computer. Tailscale turned off later takes the address away and tells no server. */
   async reachable() {
     if (this.waiting || !this.servers.length) return false
-    if (this.config.own) return this.hooks.own?.up() === true
+    if (this.config.own) return this.hooks.own?.reaches() === true
     const probe = net.createServer()
     return listenAt(probe, 0, this.config.address).then(() => { probe.close(); return true }, () => false)
   }
@@ -687,7 +705,7 @@ export class PrivateListener {
     if (this.retry) clearTimeout(this.retry)
     this.retry = null
     this.unbound = []
-    if (this.config.own) for (const port of [this.config.port, this.config.httpPort]) if (port !== null) this.hooks.own?.close(port)
+    if (this.config.own) for (const port of [this.config.port, this.config.httpPort, this.trusted ? 443 : null]) if (port !== null) this.hooks.own?.close(port)
     this.closed ??= Promise.all([...this.servers, ...this.loopback].map((server) => new Promise<void>((resolve) => server.close(() => resolve()))))
     for (const server of this.servers) if ('closeIdleConnections' in server) server.closeIdleConnections()
     for (const session of this.sessions) session.close()
@@ -707,6 +725,7 @@ export class PrivateListener {
     await this.closed
     this.closed = null
     this.servers = []
+    this.trusted = null
     this.loopback = []
     this.requests = []
   }
@@ -777,11 +796,14 @@ export class PrivateListener {
       // ?code= from Add a device or vocorum pair: the final link opens the app with it filled in.
       const raw = new URL(req.url ?? '/', 'http://x').searchParams.get('code')?.toUpperCase()
       const code = raw && /^([A-Z0-9]{6}|[A-Z0-9]{10})$/.test(raw) ? raw : null
-      const appUrl = this.appOrigins[0] ?? ''
+      // Nothing to set up on a phone: it is in at once. A computer has the app to get first.
+      const trusted = this.trusted?.origin, agent = req.headers['user-agent'] ?? ''
+      if (trusted && systemOf(agent) === null) return res.writeHead(302, { ...headers, location: code ? `${trusted}/#pair=${code}` : `${trusted}/` }).end()
+      const appUrl = trusted ?? this.appOrigins[0] ?? ''
       const listed = code && this.hooks.installers ? await this.hooks.installers(code, req.socket.remoteAddress ?? '') : null
       const installers = listed ?? []
       const downloads = listed && this.hooks.downloads ? this.hooks.downloads() : undefined
-      const body = enrolPage({ appUrl, fingerprint: fingerprint(this.files.caCert), hostsLine: `${this.config.address} ${this.config.names.join(' ')}`, code, userAgent: req.headers['user-agent'] ?? '', installers, downloads, appLink: code ? this.pairingLinks(code).app : null, guest: Boolean(listed && code && (await this.hooks.forGuest?.(code))) })
+      const body = enrolPage({ appUrl, fingerprint: fingerprint(this.files.caCert), trusted: !!trusted, hostsLine: `${this.config.address} ${this.config.names.join(' ')}`, code, userAgent: req.headers['user-agent'] ?? '', installers, downloads, appLink: code ? this.pairingLinks(code).app : null, guest: Boolean(listed && code && (await this.hooks.forGuest?.(code))) })
       return res.writeHead(200, { ...headers, 'content-type': 'text/html; charset=utf-8', 'content-security-policy': `default-src 'none'; style-src 'unsafe-inline'; img-src ${appUrl}; script-src ${TICKS_CSP}` }).end(body)
     }
     res.writeHead(404, headers).end()

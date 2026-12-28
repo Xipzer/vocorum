@@ -212,7 +212,88 @@ func TestWay(t *testing.T) {
 		}
 	}
 	t.Log("answers again after", time.Since(at))
-	r.tell(order{Do: "leave"})
-	r.until(t, func(m map[string]any) bool { return m["is"] == "left" })
-	r.until(t, func(m map[string]any) bool { return m["state"] == "NeedsLogin" })
+
+	// He signs in again before it runs out: what is connected stays, and so do its name and address.
+	hears := func(c net.Conn) error {
+		c.SetDeadline(time.Now().Add(5 * time.Second))
+		c.Write([]byte("hello"))
+		_, err := io.ReadFull(c, b)
+		return err
+	}
+	w.control.RequireAuth = true
+	r.tell(order{Do: "sign-in"})
+	url = r.until(t, func(m map[string]any) bool { return m["is"] == "sign-in" })["url"].(string)
+	time.Sleep(3 * time.Second)
+	if err := hears(c); err != nil {
+		t.Fatal("cut while he signs in: ", err)
+	}
+	if n, err := call("47443"); err != nil || hears(n) != nil {
+		t.Fatal("shut while he signs in: ", err)
+	}
+	if !w.control.CompleteAuth(url) {
+		t.Fatal("not signed in again")
+	}
+	time.Sleep(3 * time.Second)
+	at = time.Now()
+	for hears(c) != nil {
+		if time.Since(at) > 30*time.Second {
+			t.Fatal("cut after he signed in again")
+		}
+	}
+	t.Log("an open connection goes on", time.Since(at))
+	for {
+		if n, err := call("47443"); err == nil && hears(n) == nil {
+			break
+		}
+		if time.Since(at) > 60*time.Second {
+			t.Fatal("shut after he signed in again")
+		}
+	}
+	t.Log("a new one", time.Since(at))
+	// The hub shuts its ports at any other word.
+	for {
+		select {
+		case m := <-r.said:
+			if m["is"] == "state" && !on(m) {
+				t.Fatal(m)
+			}
+			continue
+		default:
+		}
+		break
+	}
+}
+
+// The hub has closed; the device sleeps and never does.
+func TestAsleep(t *testing.T) {
+	last = 100 * time.Millisecond
+	pair := func() (net.Conn, net.Conn) {
+		l, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer l.Close()
+		out, err := net.Dial("tcp", l.Addr().String())
+		if err != nil {
+			t.Fatal(err)
+		}
+		in, _ := l.Accept()
+		return in, out
+	}
+	c, device := pair()
+	d, hub := pair()
+	defer device.Close()
+	over := make(chan struct{})
+	go func() { join(c, d); close(over) }()
+	hub.Write([]byte("bye"))
+	hub.Close()
+	b := make([]byte, 3)
+	if _, err := io.ReadFull(device, b); err != nil || string(b) != "bye" {
+		t.Fatal(string(b), err)
+	}
+	select {
+	case <-over:
+	case <-time.After(5 * time.Second):
+		t.Fatal("still open")
+	}
 }

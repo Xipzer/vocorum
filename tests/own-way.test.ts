@@ -3,6 +3,7 @@
 
 import { once } from 'node:events'
 import fs from 'node:fs'
+import http from 'node:http'
 import http2 from 'node:http2'
 import https from 'node:https'
 import net from 'node:net'
@@ -12,8 +13,11 @@ import tls from 'node:tls'
 import { ChannelType, Client, Events, GatewayIntentBits } from 'discord.js'
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest'
 import { backup } from '../src/backup.ts'
+import { caFiles, ensureCa, ensureServerCert } from '../src/ca.ts'
 import { initHub } from '../src/config.ts'
+import { cure, live } from '../src/gets.ts'
 import { Hub } from '../src/hub.ts'
+import { OwnDoor } from '../src/own-door.ts'
 import { OwnWay, keptWay, wayDir } from '../src/own-way.ts'
 import { LOGIN, startTestHub } from './helpers.ts'
 
@@ -22,7 +26,7 @@ const STAND_IN = path.join(import.meta.dirname, 'own-way-stand-in.mjs')
 let t: Awaited<ReturnType<typeof startTestHub>>
 let hub: Hub, box: string, ca: Buffer
 
-const signedIn = (login: string) => fs.writeFileSync(path.join(box, 'in.json'), JSON.stringify({ login }))
+const signedIn = (login: string, more = {}) => fs.writeFileSync(path.join(box, 'in.json'), JSON.stringify({ login, ...more }))
 const start = () => JSON.parse(fs.readFileSync(path.join(box, 'start.json'), 'utf8')) as { door: string; secret: string; dir: string }
 const orders = () => fs.readFileSync(path.join(box, 'orders'), 'utf8').trim().split('\n').map((l) => JSON.parse(l) as { do: string; port: number })
 const program = async () => [process.execPath, STAND_IN, box]
@@ -51,7 +55,7 @@ async function comes({ login = LOGIN as string | null, port = PORT, secret = sta
   const yes = await new Promise<boolean>((done) => { socket.once('data', (b) => done(b.toString() === '+')); socket.once('close', () => done(false)) })
   return yes ? socket : null
 }
-const secure = (socket: net.Socket, ALPNProtocols: string[]) => tls.connect({ socket, ca, servername: NAME, ALPNProtocols })
+const secure = (socket: net.Socket, ALPNProtocols: string[], by = ca) => tls.connect({ socket, ca: by, servername: NAME, ALPNProtocols })
 
 const old = async (pathname: string, who: Parameters<typeof comes>[0] = {}, headers: Record<string, string> = {}, port = PORT) => {
   const socket = secure((await comes({ ...who, port }))!, ['http/1.1'])
@@ -175,6 +179,77 @@ describe('the door', () => {
   }, 20_000)
 })
 
+// Somebody else's authority stands in for the one that browsers know.
+const known = async (name: string) => {
+  const dir = fs.mkdtempSync(path.join(box, 'known-')), files = caFiles(dir)
+  await ensureCa(files, { names: [NAME], ips: [] })
+  await ensureServerCert(files, { names: [NAME], ips: [] })
+  fs.writeFileSync(path.join(box, 'cert.json'), JSON.stringify({ cert: fs.readFileSync(files.cert, 'utf8'), key: fs.readFileSync(files.key, 'utf8') }))
+  return { name, ca: fs.readFileSync(files.caCert) }
+}
+const atName = async (pathname: string, by: Buffer, { login = LOGIN as string | null, headers = {}, method = 'GET', body = '' }: { login?: string | null; headers?: Record<string, string>; method?: string; body?: string } = {}) => {
+  const raw = await comes({ port: 443, login })
+  if (!raw) return null
+  return new Promise<{ status: number; location?: string; by: string }>((done, failed) => {
+    const socket = secure(raw, ['http/1.1'], by), req = https.request({ createConnection: () => socket, method, path: pathname, headers: { host: NAME, ...headers } }, (res) => {
+      res.resume().on('end', () => { const at = socket.getPeerCertificate().fingerprint256; socket.destroy(); done({ status: res.statusCode!, by: at }) })
+    })
+    req.on('error', failed)
+    req.end(body)
+  })
+}
+const PHONE_SAYS = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1'
+const setupPage = async (agent: string) => {
+  const socket = (await comes({ port: SETUP }))!
+  return new Promise<{ status: number; location: string | undefined; body: string }>((done, failed) => {
+    const req = http.request({ createConnection: () => socket, path: '/?code=ABC234', headers: { host: `${ADDRESS}:${SETUP}`, 'user-agent': agent } }, (res) => {
+      let body = ''
+      res.on('data', (b) => (body += b)).on('end', () => { socket.destroy(); done({ status: res.statusCode!, location: res.headers.location, body }) })
+    })
+    req.on('error', failed)
+    req.end()
+  })
+}
+
+test('its name goes into the public list only after his word; then a phone has nothing to install', async () => {
+  signedIn(LOGIN, { certs: [`${NAME}.`] })
+  await expect.poll(() => hub.ownWay.now.certs).toBe(true)
+  const first = await known('first')
+  // No word yet: nobody is asked for a certificate, the name's usual port is shut, and a phone gets the steps.
+  hub.ownWay['askCert']()
+  await new Promise((done) => setTimeout(done, 200))
+  expect(orders().filter((o) => o.do === 'cert')).toEqual([])
+  expect(await atName('/client/state', first.ca)).toBeNull()
+  expect((await setupPage(PHONE_SAYS)).body).toContain('certificate')
+
+  hub.ownWay.mayList()
+  await expect.poll(() => hub.privateListener!.appOrigins).toContain(`https://${NAME}`)
+  expect(orders().filter((o) => o.do === 'cert')).toHaveLength(1)
+  expect(keptWay(t.paths)).toMatchObject({ login: LOGIN, listed: true })
+  expect(await setupPage(PHONE_SAYS)).toMatchObject({ status: 302, location: `https://${NAME}/#pair=ABC234` })
+  const computer = await setupPage('Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/130.0')
+  expect(computer).toMatchObject({ status: 200 })
+  expect(computer.body).not.toMatch(/fingerprint|vocorum-ca/)
+
+  // The same lock as on the hub's own port, and the apps find that one as before.
+  const at = await atName('/client/state', first.ca)
+  expect(at!.status).toBe(401)
+  expect((await atName('/client/state', first.ca, { login: 'kim@example.com' }))!.status).toBe(403)
+  expect((await atName('/client/state', first.ca, { login: null }))!.status).toBe(503)
+  expect((await atName('/client/state', first.ca, { headers: { host: 'other.example.com' } }))!.status).toBeGreaterThanOrEqual(400)
+  expect((await h2('/client/state')).status).toBe(401)
+  // A page there is the hub's own page; one of another name is not.
+  const begins = (origin: string) => atName('/client/auth/login/options', first.ca, { method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: '{}' })
+  expect((await begins(`https://${NAME}`))!.status).toBe(200)
+  expect((await begins('https://other.example.com'))!.status).toBe(403)
+
+  // A renewed one is served to the next who comes, and the open connections stay.
+  const next = await known('next')
+  hub.ownWay['askCert']()
+  await expect.poll(async () => (await atName('/client/state', next.ca).catch(() => null))?.status).toBe(401)
+  expect((await atName('/client/state', next.ca))!.by).not.toBe(at!.by)
+}, 30_000)
+
 test('no backup of the hub has the device or its key', async () => {
   fs.mkdirSync(path.join(wayDir(t.paths), 'device'), { recursive: true })
   fs.writeFileSync(path.join(wayDir(t.paths), 'device', 'tailscaled.state'), 'the key')
@@ -195,12 +270,114 @@ test('another account that signs in there gets nothing: the ports are shut, and 
   expect((await h2('/client/state')).status).toBe(401)
 })
 
+test('before his sign-in there runs out he is told once, and signs in again with a press from any device', async () => {
+  const told: string[] = [], before = hub.ownWay.ending, soon = new Date(Date.now() + 9 * 86_400_000).toISOString()
+  hub.ownWay.ending = (at) => told.push(at)
+  try {
+    signedIn(LOGIN, { expires: new Date(Date.now() + 100 * 86_400_000).toISOString() })
+    await new Promise((done) => setTimeout(done, 200))
+    expect([hub.ownWay.ends(), told]).toEqual([null, []])
+    signedIn(LOGIN, { expires: soon })
+    await expect.poll(() => told).toEqual([soon])
+    signedIn(LOGIN, { expires: soon, phones: ['pixel'] })
+    await expect.poll(() => hub.ownWay.now.phones).toEqual(['pixel'])
+    expect(told).toEqual([soon])
+    expect(keptWay(t.paths)).toMatchObject({ login: LOGIN, told: soon })
+    expect((await live(hub)).ends).toBe(soon)
+    expect(await cure(hub, 'tailscale-ends')).toBe('https://login.example.com/a/1')
+    // It stays up meanwhile.
+    expect((await h2('/client/state')).status).toBe(401)
+    signedIn(LOGIN, { expires: new Date(Date.now() + 180 * 86_400_000).toISOString() })
+    await expect.poll(() => hub.ownWay.ends()).toBeNull()
+    expect(hub.ownWay.now.url).toBeNull()
+  } finally { hub.ownWay.ending = before }
+})
+
 test('a program that falls over is started again, behind a new door', async () => {
   const before = start().door
   hub.ownWay['child']!.kill('SIGKILL')
   await expect.poll(() => hub.ownWay.up() && start().door !== before, { timeout: 10_000 }).toBe(true)
   expect(fs.existsSync(before)).toBe(false)
   expect((await old('/client/state')).status).toBe(401)
+}, 20_000)
+
+test('a port that does not open is no way in, and is tried again by itself', async () => {
+  fs.writeFileSync(path.join(box, 'shut'), '')
+  try {
+    hub.ownWay['child']!.kill('SIGKILL')
+    await expect.poll(() => hub.ownWay.up(), { timeout: 10_000 }).toBe(true)
+    await new Promise((done) => setTimeout(done, 200))
+    expect(await hub.privateListener!.reachable()).toBe(false)
+  } finally { fs.rmSync(path.join(box, 'shut')) }
+  await expect.poll(() => hub.privateListener!.reachable(), { timeout: 10_000 }).toBe(true)
+}, 30_000)
+
+test('a newer program that came late is started at once, and the ports are open again', async () => {
+  const before = start().door
+  let newer = () => {}, busy = true
+  const real = hub.ownWay['program']
+  Object.assign(hub.ownWay, { program: async (_: string, how: { newer: () => void }) => { newer = how.newer; return program() } })
+  const calm = hub.ownWay.quiet
+  hub.ownWay.quiet = async () => !busy
+  try {
+    busy = false
+    await hub.ownWay['anew']()
+    await expect.poll(() => hub.privateListener!.reachable()).toBe(true)
+    const between = start().door
+    expect(between).not.toBe(before)
+    // In a call: not now.
+    busy = true
+    vi.useFakeTimers({ toFake: ['setTimeout'] })
+    newer()
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(start().door).toBe(between)
+    busy = false
+    await vi.advanceTimersByTimeAsync(10_000)
+    vi.useRealTimers()
+    await expect.poll(async () => start().door !== between && await hub.privateListener!.reachable()).toBe(true)
+    expect((await h2('/client/state')).status).toBe(401)
+  } finally { vi.useRealTimers(); Object.assign(hub.ownWay, { program: real, quiet: calm }) }
+}, 20_000)
+
+test('stopped in the middle of its start, no program is left running', async () => {
+  const root = fs.mkdtempSync(path.join(process.platform === 'win32' ? os.tmpdir() : '/tmp', 'way-')), way = new OwnWay({ root }, { tailscaleLogin: null }, program), open = OwnDoor.prototype.open
+  let opened = () => {}
+  const opening = new Promise<void>((done) => { opened = done })
+  OwnDoor.prototype.open = async function () { await open.call(this); opened(); await new Promise((done) => setTimeout(done, 200)) }
+  try {
+    const began = way.start()
+    await opening
+    await way.stop()
+    await began
+    expect([way['child'], way.now.is]).toEqual([null, 'off'])
+    expect(fs.readdirSync(wayDir({ root })).filter((f) => f.startsWith('door-'))).toEqual([])
+  } finally { OwnDoor.prototype.open = open; fs.rmSync(root, { recursive: true, force: true }) }
+})
+
+test('a newer program that falls over here before it was in: the one from before goes on', async () => {
+  const root = fs.mkdtempSync(path.join(box, 'former-')), asked: boolean[] = []
+  const way = new OwnWay({ root }, { tailscaleLogin: null }, async (_, { former }) => { asked.push(former); return former ? program() : [process.execPath, '-e', 'process.exit(1)'] })
+  try {
+    await way.start()
+    await expect.poll(() => way.up(), { timeout: 10_000 }).toBe(true)
+    expect(asked).toEqual([false, true])
+  } finally { await way.stop() }
+}, 20_000)
+
+test('a network that asks about each device, and a program that does not start here: each said in plain words', async () => {
+  const { reach } = await import('../src/reach.ts')
+  const at = async (way: OwnWay) => (await reach({ ...t.paths, root }, { ...hub.options.config, privateListener: null }, hub.store, way)).tailscale
+  const root = fs.mkdtempSync(path.join(box, 'plain-'))
+  signedIn(LOGIN, { state: 'NeedsMachineAuth' })
+  const way = new OwnWay({ root }, { tailscaleLogin: null }, program), none = new OwnWay({ root }, { tailscaleLogin: null }, async () => [path.join(box, 'not-there')])
+  try {
+    await way.start()
+    await expect.poll(() => way.now.is).toBe('asks')
+    expect(await at(way)).toMatchObject({ own: true, asks: true, is: 'signed-out', sign_in: 'https://login.tailscale.com/admin/machines' })
+    await none.start()
+    await expect.poll(() => none.now).toMatchObject({ is: 'failed', why: "It didn't start on this computer. It is tried again." })
+  } finally { await way.stop(); await none.stop(); signedIn(LOGIN) }
+  await expect.poll(() => hub.ownWay.up()).toBe(true)
 }, 20_000)
 
 test('the door is not among the temporary files, which a system clears out, and one left behind goes', async () => {
@@ -218,7 +395,7 @@ test('the door is not among the temporary files, which a system clears out, and 
   }
 })
 
-test('the first time: his page to sign in, then its name; leaving ends it', async () => {
+test('the first time: his page to sign in, then its name', async () => {
   fs.rmSync(path.join(box, 'in.json'))
   const root = fs.mkdtempSync(path.join(box, 'root-')), way = new OwnWay({ root }, { tailscaleLogin: null }, program)
   try {
@@ -228,15 +405,12 @@ test('the first time: his page to sign in, then its name; leaving ends it', asyn
     await expect.poll(() => way.now).toMatchObject({ is: 'on', name: NAME, login: 'sam@example.com', url: null })
     expect(keptWay({ root })).toEqual({ address: ADDRESS, name: NAME, login: 'sam@example.com' })
     if (process.platform !== 'win32') expect(fs.statSync(wayDir({ root })).mode & 0o777).toBe(0o700)
-    await way.leave()
-    expect(way.now.is).toBe('off')
-    // It does not come back by itself, and comes back as the same.
-    await way.resume()
-    expect(way.now.is).toBe('off')
-    expect(keptWay({ root })).toMatchObject({ name: NAME, stopped: true })
-    await way.signIn()
-    signedIn('sam@example.com')
-    await expect.poll(() => way.up()).toBe(true)
-    expect(keptWay({ root })).toEqual({ address: ADDRESS, name: NAME, login: 'sam@example.com' })
+    // Another account of his: only the one that is signed in there now, and only at his word.
+    signedIn('kim@example.com')
+    await expect.poll(() => way.now.is).toBe('other')
+    way.take('sam@example.com')
+    expect([way.now.is, keptWay({ root })?.login]).toEqual(['other', 'sam@example.com'])
+    way.take('kim@example.com')
+    expect([way.now.is, keptWay({ root })?.login]).toEqual(['on', 'kim@example.com'])
   } finally { await way.stop(); signedIn(LOGIN) }
 })

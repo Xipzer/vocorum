@@ -110,12 +110,6 @@ func (w *way) do(c order) {
 			}
 			say(map[string]any{"is": "cert", "name": c.Name, "cert": string(cert), "key": string(key)})
 		}()
-	case "leave":
-		if err := lc.Logout(ctx); err != nil {
-			fail(c.Do, err)
-			return
-		}
-		say(map[string]any{"is": "left"})
 	}
 }
 
@@ -248,6 +242,14 @@ func (w *way) pass(c net.Conn, port int) {
 	if d == nil {
 		return
 	}
+	join(c, d)
+}
+
+// How long a device may still write after the hub has closed. One that sleeps never closes its side.
+var last = time.Minute
+
+func join(c, d net.Conn) {
+	defer c.Close()
 	defer d.Close()
 	done := make(chan struct{})
 	go func() {
@@ -261,6 +263,7 @@ func (w *way) pass(c net.Conn, port int) {
 	if h, ok := c.(interface{ CloseWrite() error }); ok {
 		h.CloseWrite()
 	}
+	c.SetReadDeadline(time.Now().Add(last))
 	<-done
 }
 
@@ -269,12 +272,13 @@ func (w *way) knock(c net.Conn, port int) net.Conn {
 	ctx, stop := context.WithTimeout(context.Background(), 5*time.Second)
 	defer stop()
 	h := hello{Secret: w.o.Secret, Port: port, From: c.RemoteAddr().String(), To: c.LocalAddr().String()}
-	if lc, err := w.s.LocalClient(); err == nil {
-		if who, err := lc.WhoIs(ctx, h.From); err == nil && who.UserProfile != nil {
-			h.Login = who.UserProfile.LoginName
-			if who.Node != nil && who.Node.IsTagged() {
-				h.Login = "tagged-devices"
-			}
+	// Asked until there is a name. Handed on without one, a phone would hear "try again" for as long as it keeps this connection; closed,
+	// it comes anew by itself.
+	for h.Login = w.whose(ctx, h.From); h.Login == ""; h.Login = w.whose(ctx, h.From) {
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-time.After(250 * time.Millisecond):
 		}
 	}
 	d, err := dial(ctx, w.o.Door)
@@ -294,4 +298,22 @@ func (w *way) knock(c net.Conn, port int) net.Conn {
 	}
 	d.SetDeadline(time.Time{})
 	return d
+}
+
+func (w *way) whose(ctx context.Context, from string) string {
+	lc, err := w.s.LocalClient()
+	if err != nil {
+		return ""
+	}
+	who, err := lc.WhoIs(ctx, from)
+	if err != nil {
+		return ""
+	}
+	if who.Node != nil && who.Node.IsTagged() {
+		return "tagged-devices"
+	}
+	if who.UserProfile == nil {
+		return ""
+	}
+	return who.UserProfile.LoginName
 }

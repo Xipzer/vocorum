@@ -176,7 +176,7 @@ export function SetupHealthPage({ onOpen, onNeeds }: { onOpen: (section: string)
     setRunning(row.id)
     setFailed(null)
     if (action.id === 'discord-account-confirm') return void api.confirmDiscordAccount(action.account).then(() => check(false), () => setFailed({ text: "Couldn't confirm your Discord account. Read your server list again on this device, then confirm.", retry: servers })).finally(() => setRunning(null))
-    if (action.id === 'cure') return void api.cureHealth(action.of ?? row.id).then(() => check(true), (e) => setFailed({ text: message(e), retry: () => run(row) })).finally(() => setRunning(null))
+    if (action.id === 'cure') return void api.cureHealth(action.of ?? row.id).then((now) => { if (now) openOutside(now.opens); check(true) }, (e) => setFailed({ text: message(e), retry: () => run(row) })).finally(() => setRunning(null))
     if (action.id !== 'discord-server-import') return
     api.bringServerOver(action.server).then(() => check(false), () => setFailed({ text: `Couldn't start bringing ${row.title} over.`, retry: () => run(row) })).finally(() => setRunning(null))
   }

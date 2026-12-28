@@ -20,27 +20,35 @@ const sumOf = (b: Buffer) => crypto.createHash('sha256').update(b).digest('hex')
 export const canWay = (sums = WAY_SUMS, system = SYSTEM) => sums[system] !== undefined
 
 const coming = new Map<string, Promise<void>>()
-/** Where the program lies, fetched if it is not there, once for all who ask at the same time. `from`: the folder of the release. */
-export async function wayProgram(root: string, { sums = WAY_SUMS, system = SYSTEM, from = WAYS } = {}): Promise<string> {
+/** Where the program lies, fetched if it is not there, once for all who ask at the same time. `from`: the folder of the release. `newer`: the one that the hub names came
+ *  after the one from before was given. `former`: the one that worked before, where the named one falls over on this computer. */
+export async function wayProgram(root: string, { sums = WAY_SUMS, system = SYSTEM, from = WAYS, newer = undefined as (() => void) | undefined, former = false } = {}): Promise<string> {
   const sum = sums[system]
   if (!sum) throw new HttpError(409, 'This computer cannot do that by itself. Install Tailscale on it.')
   const dir = path.join(root, 'own-way', 'program'), name = `way-${system}-${sum.slice(0, 12)}`, file = path.join(dir, `${name}${system.startsWith('win32') ? '.exe' : ''}`)
+  const last = former && checked(dir)
+  if (last) return last
   const there = () => { try { return sumOf(fs.readFileSync(file)) === sum } catch { return false } }
   if (!there()) {
     const get = coming.get(file) ?? fetchWay(`${from}${name}.gz`, file, sum).finally(() => coming.delete(file))
     coming.set(file, get)
     // An update of the hub names a newer one: the one that was checked before goes on, and nobody waits outside for a slow line.
-    // The newer one is there for the next start.
     const before = checked(dir)
     if (before) {
-      get.catch((error) => console.error('[own way] the newer program did not come, so the one from before goes on:', (error as Error).message))
+      get.then(newer, (error) => console.error('[own way] the newer program did not come, so the one from before goes on:', (error as Error).message))
       return before
     }
     await get
   }
-  if (noted(dir)?.sum !== sum) writeWhole(path.join(dir, 'checked.json'), `${JSON.stringify({ file: path.basename(file), sum })}\n`)
-  for (const other of fs.readdirSync(dir)) if (other.startsWith('way-') && other !== path.basename(file)) try { fs.rmSync(path.join(dir, other)) } catch {}
   return file
+}
+
+/** This one got in: from now on it is the one to go back to, and the one from before goes. */
+export function wayProved(root: string, file: string) {
+  const dir = path.join(root, 'own-way', 'program'), name = path.basename(file)
+  if (path.dirname(file) !== dir || noted(dir)?.file === name) return
+  writeWhole(path.join(dir, 'checked.json'), `${JSON.stringify({ file: name, sum: sumOf(fs.readFileSync(file)) })}\n`)
+  for (const other of fs.readdirSync(dir)) if (other.startsWith('way-') && other !== name) try { fs.rmSync(path.join(dir, other)) } catch {}
 }
 
 function noted(dir: string): { file: string; sum: string } | null {

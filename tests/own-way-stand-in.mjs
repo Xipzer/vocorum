@@ -23,6 +23,7 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
   }
   fs.appendFileSync(at('orders'), `${line}\n`)
   if (order.do === 'sign-in') say({ is: 'sign-in', url: 'https://login.example.com/a/1' })
-  if (order.do === 'listen') say({ is: 'listening', port: order.port })
+  if (order.do === 'listen') say(fs.existsSync(at('shut')) ? { is: 'shut', port: order.port, why: 'taken' } : { is: 'listening', port: order.port })
+  if (order.do === 'cert') say(fs.existsSync(at('cert.json')) ? { is: 'cert', name: order.name, ...JSON.parse(fs.readFileSync(at('cert.json'), 'utf8')) } : { is: 'failed', at: 'cert', why: 'not yet' })
   if (order.do === 'leave') { fs.rmSync(at('in.json'), { force: true }); say({ is: 'left' }) }
 }).on('close', () => process.exit(0))

@@ -30,7 +30,7 @@ const IN_USE_MS = 30 * DAY
 const QUIET_MS = 2 * DAY
 
 export type Phone = AlertProof & { id: string; name: string; /** There is a way to it: Apple's, or its browser's. */ on: boolean }
-export type Live = { answered: number; unanswered: string[]; /** Computers that are here now with a Kimaki that is not ours. */ plain: string[]; agent: AgentUpdateState; phones: Phone[]; /** The hub's computer goes to sleep, or is kept from it. */ rests?: Awake & { kind: HubComputer['kind'] } }
+export type Live = { answered: number; unanswered: string[]; /** Computers that are here now with a Kimaki that is not ours. */ plain: string[]; agent: AgentUpdateState; phones: Phone[]; /** When the hub's own sign-in to Tailscale runs out, once that is near (own-way.ts). */ ends?: string; /** The hub's computer goes to sleep, or is kept from it. */ rests?: Awake & { kind: HubComputer['kind'] } }
 
 export async function live(hub: Hub): Promise<Live> {
   const [machines, channels, bots, devices, apps, routes, proofs] = await Promise.all([hub.sessions.machines(), hub.twin.channels.all(), hub.twin.prisma.user.findMany({ where: { bot: true }, select: { id: true } }),
@@ -52,6 +52,7 @@ export async function live(hub: Hub): Promise<Live> {
     plain: machines.filter((m) => m.online && !hub.queues.connected(m.name) && ![ADMIN_MACHINE, TALK_MACHINE].includes(m.name.toLowerCase())).map((m) => m.name),
     agent: hub.agentUpdate.summary(),
     ...(rests && { rests: { ...held, kind } }),
+    ...(hub.ownWay.ends() && { ends: hub.ownWay.ends()! }),
     // The hub's own computer is no phone, though a browser there can look like one.
     phones: devices.filter((d) => !d.revokedAt && !d.local && hub.userOf(d) === owner && (d.lastSeenAt ?? d.createdAt) > Date.now() - IN_USE_MS && phone(d.id))
       .map((d) => ({ ...proofs.get(d.id), id: d.id, name: d.name, on: on.has(d.id) })),
@@ -67,10 +68,14 @@ export function ago(at: number, now = Date.now()): string {
   return minutes < 48 * 60 ? `${plural(Math.floor(minutes / 60), 'hour')} ago` : `${plural(Math.floor(minutes / 1440), 'day')} ago`
 }
 
+/** "12 January". */
+export const dayOf = (at: string) => new Date(at).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' })
+
 const row = (id: string, status: 'ok' | 'warn' | 'fail', detail: string, said: NonNullable<Check['said']>, fix?: string): Check => ({ id, status, detail, said, ...(fix && status !== 'ok' && { fix }) })
 
-export function liveChecks({ answered, unanswered, plain, agent, phones, rests }: Live, now = Date.now()): Check[] {
+export function liveChecks({ answered, unanswered, plain, agent, phones, rests, ends }: Live, now = Date.now()): Check[] {
   const out: Check[] = []
+  if (ends) out.push(row('tailscale-ends', 'warn', `Sign in again by ${dayOf(ends)}, or your devices lose this hub.`, { title: 'Tailscale', group: 'hub', cure: 'Sign in to Tailscale' }, 'Settings, Setup and health: Sign in to Tailscale'))
   if (unanswered.length) out.push(row('answers', 'warn', `No agent answers in ${and(unanswered)}.`, { title: 'Agents in your servers', group: 'machines' }, 'vocorum bots guilds <machine> <all its servers, with this one>'))
   else if (answered) out.push(row('answers', 'ok', answered === 1 ? 'An agent answers in your server.' : `An agent answers in all ${answered} servers.`, { title: 'Agents in your servers', group: 'machines' }))
 
@@ -200,8 +205,14 @@ async function comesBackFromNow(paths: HubPaths) {
 }
 
 const ARRIVES_MS = 8000
-/** The press beside a line. */
-export async function cure(hub: Hub, id: string): Promise<void> {
+/** The press beside a line. Gives the page outside where it goes on, where there is one. */
+export async function cure(hub: Hub, id: string): Promise<string | void> {
+  if (id === 'tailscale-ends') {
+    // Whoever signs in there: only the account it belongs to is let in (own-way.ts).
+    const { url, why } = await hub.ownWay.signIn()
+    if (!url) throw new HttpError(409, why ?? 'Tailscale has not answered yet. Try again.')
+    return url
+  }
   if (id === 'agent') return hub.agentUpdate.now()
   if (id === 'agent-files') return opensFiles(hub.options.config, hub.options.paths)
   if (id.startsWith('discord-side ')) return mend(hub.options.paths)

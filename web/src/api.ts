@@ -913,7 +913,7 @@ export type AppDownload = { platform: string; file: string; url?: string; versio
 // The hub's own computer as a machine (src/connect-machine.ts).
 /** Whether his other devices can connect to this hub (src/reach.ts). */
 /** How far Tailscale is on the hub's computer. `sign_in`: its page for that. `phones`: those of the same account. */
-export type Tailscale = { /** The hub gets in by itself: nothing to install on its computer. */ own?: true; /** Who signed in there, where the hub's devices are on another account. */ other?: string; why?: string; is: 'missing' | 'off' | 'signed-out' | 'on'; account: string | null; sign_in: string | null; phones: string[] }
+export type Tailscale = { /** The hub gets in by itself: nothing to install on its computer. */ own?: true; /** He is in, and his network waits for his yes to this device, on the page at `sign_in`. */ asks?: true; /** Its name there, which its certificate puts into a public list. */ listed?: string; /** Who signed in there, where the hub's devices are on another account. */ other?: string; why?: string; is: 'missing' | 'off' | 'signed-out' | 'on'; account: string | null; sign_in: string | null; phones: string[] }
 export type Reach = { /** Missing from an older hub. */ tailscale?: Tailscale | null; state: 'here' | 'opening' | 'open'; network: 'tailscale' | 'wireguard' | null; again: boolean; failed: string | null; browser: string | null }
 /** Whether the browser on the hub's computer still opens it with no sign-in, and what the press that ends that needs (src/local-access.ts). */
 export type LocalAccess = { state: 'open' | 'closing' | 'closed'; here: boolean; confirm: boolean; restarts: boolean; needs: 'address' | 'network' | 'device' | null; device: { id: string; name: string } | null; opens_at: string | null }
@@ -1203,7 +1203,8 @@ export const api = {
   /** Whether other devices can connect, and the press that lets them (src/reach.ts): only on the hub's own computer. */
   reach: () => call<Reach>('/client/setup/reach'),
   wakeTailscale: () => call<Tailscale>('/client/setup/reach', { method: 'PUT', json: {} }),
-  openToDevices: () => call<Reach>('/client/setup/reach', { method: 'POST', json: {} }),
+  /** `account`: the one that signed in instead of the hub's own, which is his too. */
+  openToDevices: (account?: string) => call<Reach>('/client/setup/reach', { method: 'POST', json: { account } }),
   localAccess: () => call<LocalAccess>('/client/setup/local-access'),
   /** From that browser itself, which has no passkey. `device`: what he was told he gets back in with. */
   closeLocalAccess: (device: string) => call<LocalAccess>('/client/setup/local-access/close', { method: 'POST', json: { device } }),
@@ -1220,7 +1221,8 @@ export const api = {
   ignoreHealthRow: (id: string, ignored: boolean) => call<{ id: string; ignored: boolean }>('/client/setup/health/ignore', { method: 'POST', json: { id, ignored } }),
   confirmDiscordAccount: (account: string) => call<{ account: string }>('/client/setup/health/confirm-account', { method: 'POST', json: { account } }),
   bringServerOver: (server: string) => call<{ started: string }>('/client/setup/health/import', { method: 'POST', json: { server } }),
-  cureHealth: (id: string) => call<void>('/client/setup/health/cure', { method: 'POST', json: { id } }),
+  /** `opens`: the page outside where it goes on. */
+  cureHealth: (id: string) => call<{ opens: string } | undefined>('/client/setup/health/cure', { method: 'POST', json: { id } }),
   discordServersCheck: () => call<{ url: string }>('/client/setup/discord-servers/check', { method: 'POST', json: {} }),
   // The secrets vault (docs/secrets-vault.md).
   secrets: () => call<{ secrets: SecretInfo[] }>('/client/secrets'),

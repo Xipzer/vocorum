@@ -81,7 +81,7 @@ import { AddComputer } from './add-computer.ts'
 import { LocalAccessRoutes } from './local-access.ts'
 import { AgentCertificates } from './agent-cert.ts'
 import { AgentUpdate } from './agent-update.ts'
-import { live, startsWithComputer } from './gets.ts'
+import { dayOf, live, startsWithComputer } from './gets.ts'
 import { othersStay } from './memory-short.ts'
 import { watchPort } from './opencode-port.ts'
 import { UiBundles } from './ui-bundles.ts'
@@ -591,6 +591,9 @@ export class Hub {
       }
     }
     this.ownWay = new OwnWay(paths, config, options.ownWayProgram)
+    this.ownWay.certified = (one) => void this.privateListener?.trust(one).catch((error) => console.error('[own way] its certificate:', error))
+    this.ownWay.quiet = () => this.lastCall(undefined, true).then(({ left, calls }) => !left && !calls)
+    this.ownWay.ending = (at) => void this.notifications.tellOwner({ title: 'Sign in to Tailscale again', body: `By ${dayOf(at)}, or your devices lose this hub.`, tag: 'tailscale', url: '/#/settings/health' }, () => this.ownWay.ends() === at).catch((error) => console.error('[own way] its end was not told:', error))
     this.privateListener = config.privateListener
       ? new PrivateListener(config.privateListener, paths.ca, {
           attach: (server) => this.twin.attachServer(server),
@@ -644,6 +647,7 @@ export class Hub {
     }
     const listener = this.privateListener
     if (listener) {
+      for (const origin of listener.appOrigins) hosts.add(new URL(origin).host)
       const address = listener.config.address.includes(':') ? `[${listener.config.address}]` : listener.config.address
       for (const name of [...listener.config.names, address]) {
         hosts.add(`${name}:${listener.port}`.toLowerCase())
@@ -792,7 +796,7 @@ export class Hub {
     void rebuildOldWaveforms(this).catch((error) => console.error('[voice]', error))
     await timed('private listener', () => this.privateListener?.start())
     // Without the net it comes later by itself: the hub does not wait for it.
-    if (this.options.config.privateListener?.own) void this.ownWay.resume()
+    if (this.options.config.privateListener?.own) void this.ownWay.start()
     // After it: it may have made a new certificate.
     void this.agentCertificates.start().catch((error) => console.error('[agents]', error))
     await timed('workspace sites', () => this.workspace.sites.start())

@@ -16,6 +16,7 @@ import { because } from './failure.ts'
 import { api, ApiError, within, type AppDownload, type CodeWays, type MadeCode, type Reach, type SignInCode, type Channel, type Guild, type GuildMember, type HubState, type Overwrite, type Presence, type Role, type User } from './api.ts'
 import { hubAway, orNotDone } from './writes.ts'
 import { native, ownComputer, shareOrigin } from './native.ts'
+import { openOutside } from './outside.ts'
 import { Avatar } from './Avatar.tsx'
 import { BotTag } from './BotTag.tsx'
 import { Icon } from './icons.tsx'
@@ -1694,10 +1695,10 @@ function LetDevicesIn({ onOpen, second, onNear }: { onOpen: () => void; /** The 
   useEffect(() => { onNear(near) }, [near, onNear])
   if (!at || (native && !at.browser)) return <p className="settings-item-note">{ONLY_HERE}</p>
   const opening = pressed || at.state === 'opening'
-  const open = () => {
+  const open = (account?: string) => {
     setPressed(true)
     setRefused(null)
-    api.openToDevices().then(setAt, (error) => setRefused(because('Your devices cannot connect yet.', error))).finally(() => setPressed(false))
+    api.openToDevices(account).then(setAt, (error) => setRefused(because('Your devices cannot connect yet.', error))).finally(() => setPressed(false))
   }
   const wrong = opening ? null : (refused ?? at.failed)
   const look = `button${second ? '' : ' success'}`, { tailscale } = at
@@ -1707,7 +1708,7 @@ function LetDevicesIn({ onOpen, second, onNear }: { onOpen: () => void; /** The 
       Open in Browser <Icon name="external" size={16} />
     </a>
   ) : (
-    <button className={look} disabled={opening || !at.network} onClick={open}>
+    <button className={look} disabled={opening || !at.network} onClick={() => open()}>
       <Waits on={opening} failed={!!wrong}>Let my devices connect</Waits>
     </button>
   )
@@ -1735,7 +1736,7 @@ function LetDevicesIn({ onOpen, second, onNear }: { onOpen: () => void; /** The 
   // A page that opens by itself after a press may be held back by the browser: its link stands there then.
   const wake = () => (setAsleep(null), api.wakeTailscale()).then((now) => {
     setAt((was) => was && { ...was, tailscale: now })
-    if (now.sign_in) window.open(now.sign_in, '_blank', 'noopener')
+    if (now.sign_in) openOutside(now.sign_in)
   }, (error) => { setAsleep(failureText(error, 'Tailscale was not turned on.')); return false })
   return (
     <>
@@ -1744,9 +1745,9 @@ function LetDevicesIn({ onOpen, second, onNear }: { onOpen: () => void; /** The 
         <Step n={1} done={on}>
           {on ? <p>{tailscale.account ? <>Tailscale is on here, as <b>{inSentence(tailscale.account)}</b>.</> : 'Tailscale is on here.'}</p>
             : tailscale.is === 'missing' && !tailscale.own ? <><Outside to={GET_TAILSCALE} className={look}>Get Tailscale <Icon name="external" size={16} /></Outside><p>Free. It joins your own devices, wherever they are.</p></>
-            : tailscale.sign_in ? <Outside to={tailscale.sign_in} className={look}>Sign in to Tailscale <Icon name="external" size={16} /></Outside>
+            : tailscale.sign_in ? <Outside to={tailscale.sign_in} className={look}>{tailscale.asks ? 'Approve in Tailscale' : 'Sign in to Tailscale'} <Icon name="external" size={16} /></Outside>
             : <PressButton className={look} onPress={wake}>{tailscale.is === 'off' ? 'Turn on Tailscale' : 'Sign in to Tailscale'}</PressButton>}
-          {!on && tailscale.own && (tailscale.other ? <p><b>{inSentence(tailscale.other)}</b> signed in there. Your devices are on another account.</p> : <p>Free. It joins your own devices, wherever they are. Nothing to install here.</p>)}
+          {!on && tailscale.own && (tailscale.other ? <><p><b>{inSentence(tailscale.other)}</b> signed in there. Your devices are on another account.</p><button className="button" disabled={opening} onClick={() => open(tailscale.other)}><Waits on={opening} failed={!!wrong}>Use this account</Waits></button></> : <p>{tailscale.asks ? 'Your Tailscale asks you about each new device. This one is called vocorum.' : 'Free. It joins your own devices, wherever they are. Nothing to install here.'}</p>)}
           {!on && <FormError>{asleep ?? tailscale.why}</FormError>}
         </Step>
         <Step n={2} done={!!phone}>
@@ -1757,7 +1758,7 @@ function LetDevicesIn({ onOpen, second, onNear }: { onOpen: () => void; /** The 
         </Step>
         <Step n={3}>
           {press(near ? 'button success' : 'button')}
-          <p>Then a code for your phone comes here.</p>
+          <p>Then a code for your phone comes here.{tailscale.listed && <> The hub's name goes into a public list: {inSentence(tailscale.listed)}</>}</p>
           {again}
           {said}
         </Step>

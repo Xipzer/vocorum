@@ -892,7 +892,8 @@ export class ClientApi {
       const { paths, config } = this.hub.options
       if (method === 'PUT') return send(200, await wakeTailscale(paths, this.hub.ownWay))
       if (method === 'GET') return send(200, await reach(paths, config, this.hub.store, this.hub.ownWay))
-      return send(202, await openToDevices(paths, config, this.hub.store, path.resolve(import.meta.dirname, '..'), this.hub.ownWay))
+      const { account } = await readJson<{ account?: unknown }>(req)
+      return send(202, await openToDevices(paths, config, this.hub.store, path.resolve(import.meta.dirname, '..'), this.hub.ownWay, typeof account === 'string' ? account : undefined))
     }
     // Every browser pairs, also the one on the hub's computer (local-access.ts).
     const closed = await this.hub.localAccess.handleClient(req, pathname, v, typeof req.headers.origin === 'string' ? req.headers.origin : null)
@@ -950,8 +951,8 @@ export class ClientApi {
     }
     if (method === 'POST' && pathname === '/client/setup/health/cure') {
       if (!this.hub.access.isHubOwner(v.userId)) throw new HttpError(403, 'Only the hub owner changes setup and health')
-      await cure(this.hub, String((await readJson<{ id?: unknown }>(req)).id ?? '')).finally(() => this.health.changed())
-      return send(204, undefined)
+      const opens = await cure(this.hub, String((await readJson<{ id?: unknown }>(req)).id ?? '')).finally(() => this.health.changed())
+      return opens ? send(200, { opens }) : send(204, undefined)
     }
     if (method === 'POST' && pathname === '/client/setup/health/confirm-account') {
       if (!this.hub.access.isHubOwner(v.userId)) throw new HttpError(403, 'Only the hub owner confirms his Discord account')

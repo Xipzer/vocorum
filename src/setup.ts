@@ -372,6 +372,8 @@ export async function setup(paths: HubPaths, asked: SetupOptions): Promise<{ ste
   if (options.address && detected.address !== options.address && !options.names) network.names = ['hub.home.arpa']
   const existing = loadConfig(paths)
   const open = options.open === true || existing?.localAccess === 'open'
+  // Its own device is in the account that he named there (own-way.ts), whichever this hub had before.
+  const login = network.own ? network.login : existing?.tailscaleLogin ?? network.login
   // Its own device in Tailscale has a new address or name after he took it out there and signed in again.
   const moved = network.own && existing?.privateListener?.own && (existing.privateListener.address !== network.address || existing.privateListener.names[0] !== network.names[0])
   // A running hub keeps its listener unless told otherwise: a new first name means a new
@@ -420,7 +422,7 @@ export async function setup(paths: HubPaths, asked: SetupOptions): Promise<{ ste
     forDevices ? `app address ${publicUrl}` : '',
     open ? `open on this computer: http://localhost:${hubPort} needs no code or passkey. Anyone and any program on this computer can read and post${forDevices ? '' : '; nothing off this computer can connect'}. Do not forward this port to other machines` : '',
     better ? `kept your current names (${kept!.names.join(', ')}). ${better} would need no DNS step on devices, but switching means reinstalling the certificate and new passkeys on every device: vocorum setup --name ${better},${kept!.names.join(',')}` : '',
-    (existing?.tailscaleLogin ?? network.login) ? `extra check: devices must be on the Tailscale account ${existing?.tailscaleLogin ?? network.login}` : '',
+    login ? `extra check: devices must be on the Tailscale account ${login}` : '',
     options.service && (await serviceManager()) ? `service: ${process.platform === 'darwin' ? `launchd agent dev.${serviceName(paths)}` : WINDOWS ? `Task Scheduler task Vocorum\\${serviceName(paths)}, at logon` : `systemd user unit ${serviceName(paths)}.service`}` : `no service${options.service ? ' manager here' : ''}: the hub runs in the background and does not start after a reboot by itself`,
   ].filter(Boolean)
   if (!options.json && (!options.again || options.dryRun)) {
@@ -443,7 +445,7 @@ export async function setup(paths: HubPaths, asked: SetupOptions): Promise<{ ste
   // Where new projects go: chosen once here by the rule in machine-projects.ts, kept after.
   const config = initHub(paths, {
     ...(!existing?.projectsRoot && { projectsRoot: projectsRootFor() }),
-    ...(!existing && { port: hubPort }), ...(options.open && { localAccess: 'open' as const }), ...(network.login && !existing?.tailscaleLogin && { tailscaleLogin: network.login }), ...(publicUrl && (!existing?.publicUrl || moved) && { publicUrl }) })
+    ...(!existing && { port: hubPort }), ...(options.open && { localAccess: 'open' as const }), ...(network.login && (network.own || !existing?.tailscaleLogin) && { tailscaleLogin: network.login }), ...(publicUrl && (!existing?.publicUrl || moved) && { publicUrl }) })
   log({ step: 'state', status: existing ? 'already' : 'done', detail: `${paths.root} (owner ${config.ownerUsername}, port ${config.port})` })
 
   // 4. private listener (same as `vocorum private setup`)

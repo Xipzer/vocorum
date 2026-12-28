@@ -8,7 +8,7 @@ import os from 'node:os'
 import path from 'node:path'
 import zlib from 'node:zlib'
 import { afterAll, beforeAll, expect, test } from 'vitest'
-import { canWay, WAY_SUMS, wayProgram } from '../src/own-way-fetch.ts'
+import { canWay, WAY_SUMS, wayProgram, wayProved } from '../src/own-way-fetch.ts'
 
 const sum = (b: string) => crypto.createHash('sha256').update(b).digest('hex'), system = 'linux-x64', FIRST = 'the first program', NEXT = 'the next program'
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'way-fetch-')), files = new Map<string, Buffer>()
@@ -52,6 +52,7 @@ test('it is fetched once for all who ask, for this user alone, and again when so
 
 test('after an update of the hub the program from before goes on until the newer one is there', async () => {
   const before = await get(FIRST)
+  wayProved(root, before)
   expect(await get(NEXT)).toBe(before)
   // But not when it is no longer what was checked.
   fs.writeFileSync(before, 'changed')
@@ -61,12 +62,20 @@ test('after an update of the hub the program from before goes on until the newer
   // A slow line holds nobody up.
   slow = Promise.withResolvers<void>()
   lies(NEXT)
-  expect(await get(NEXT)).toBe(before)
+  let came = 0
+  expect(await wayProgram(root, { sums: { [system]: sum(NEXT) }, system, from, newer: () => came++ })).toBe(before)
+  expect(came).toBe(0)
   slow.resolve()
   const next = path.join(path.dirname(before), `way-${system}-${sum(NEXT).slice(0, 12)}`)
-  await expect.poll(() => fs.existsSync(next)).toBe(true)
+  await expect.poll(() => came).toBe(1)
+  expect(fs.existsSync(next)).toBe(true)
   const now = await get(NEXT)
   expect(fs.readFileSync(now, 'utf8')).toBe(NEXT)
+  // Until it was in once, the one from before is there to go back to.
+  const former = () => wayProgram(root, { sums: { [system]: sum(NEXT) }, system, from, former: true })
+  expect(await former()).toBe(before)
+  wayProved(root, now)
+  expect(await former()).toBe(now)
   expect(fs.readdirSync(path.dirname(now)).sort()).toEqual(['checked.json', path.basename(now)])
 })
 

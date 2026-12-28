@@ -8,7 +8,8 @@ the hub's ports there goes to a door that only the two know (`src/own-door.ts`),
 The hub ends the encryption of its pages itself; this program sees none of them.
 
 `LEFT-OUT.txt` names the parts of the library that are not built in: no Funnel, no SSH, no exit node, no routes, no file taking, no log server.
-`SUMS.txt` has the sums of what is built.
+`SUMS.txt` has the sums of what is built, and `build.sh` writes the licenses of every part to `NOTICES.txt`, which lies beside the program where it is
+downloaded.
 
 ## The same bytes, made by you
 

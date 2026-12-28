@@ -469,6 +469,23 @@ test.skipIf(!behaviour)('a press whose answer was lost asks for the same again, 
   }
 }, 60_000)
 
+test.skipIf(!behaviour)('a press that goes on at a page outside opens it, on a phone too', async () => {
+  const p = await f.page('phone')
+  try {
+    const row = { id: 'tailscale-ends', group: 'hub', state: 'todo', title: 'Tailscale', line: 'Sign in again by 12 January, or your devices lose this hub.', run: { id: 'cure', label: 'Sign in to Tailscale' } }
+    await p.route('**/client/setup/health*', (r) => r.fulfill({ json: { ...HEALTH, rows: [row] } }))
+    await p.route('**/client/setup/health/cure', (r) => r.fulfill({ json: { opens: 'https://login.example.com/a/1' } }))
+    await p.context().route('https://login.example.com/**', (r) => r.fulfill({ contentType: 'text/html', body: 'Sign in' }))
+    // As the notification about it opens it.
+    await f.go(p, `#/c/${f.demo.website.id}`)
+    await p.evaluate(() => { location.hash = '#/settings/health' })
+    const came = p.context().waitForEvent('page')
+    await p.locator('.settings-layer [data-check="tailscale-ends"]').click()
+    await p.locator('.settings-layer').getByRole('button', { name: 'Sign in to Tailscale' }).last().click()
+    await (await came).waitForURL('https://login.example.com/a/1')
+  } finally { await p.context().close() }
+}, 60_000)
+
 // The page as it reads on a hub long in use, both themes, both sizes.
 const HIS = { checked_at: Date.now(), rows: [
   { id: 'answers', group: 'machines', state: 'todo', title: 'Agents in your servers', line: 'No agent answers in Club.' },

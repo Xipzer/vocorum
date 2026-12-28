@@ -26,6 +26,7 @@ vi.mock('../src/keep-awake.ts', () => ({ awake: async () => ({ can, on: kept.at(
 
 test('servers, agents and phones: each a line of what was measured, with the press that cures it', () => {
   expect(said({})).toEqual([])
+  expect(said({ ends: '2027-01-12T10:00:00Z' })).toEqual([['tailscale-ends', 'warn', 'Sign in again by 12 January, or your devices lose this hub.', 'Sign in to Tailscale']])
   expect(said({ answered: 3 })).toEqual([['answers', 'ok', 'An agent answers in all 3 servers.', null]])
   expect(said({ answered: 1, unanswered: ['Garden', 'Club'] })).toEqual([['answers', 'warn', 'No agent answers in Garden and Club.', null]])
   // The hub's own agent gets ours without anybody: that is no line.
