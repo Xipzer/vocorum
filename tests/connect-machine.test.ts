@@ -9,7 +9,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 import { loadConfig } from '../src/config.ts'
-import { cancelConnect, connectAtInstall, connectMachine, localMachine, promised, runsByHand, setsUpHere, startConnect, surelyAway } from '../src/connect-machine.ts'
+import { cancelConnect, connectAtInstall, connectMachine, connectStands, localMachine, promised, runsByHand, setsUpHere, startConnect, surelyAway } from '../src/connect-machine.ts'
 import { machineName } from '../src/machine-names.ts'
 import { portInTheWay } from '../src/opencode-free-port.ts'
 import { runningPid } from '../src/platform.ts'
@@ -380,6 +380,37 @@ test('a try that is going on is not started twice; one whose process is gone has
     // The computer was turned off half-way: it says so, and offers to go on.
     put({ pid: 2 ** 22 + 1 })
     expect(await local()).toMatchObject({ stage: 'failed', failed: 'start' })
+    // Asked for in the app, the hub goes on with it by itself, and the page says how far it was. Cut a second time, it has its button meanwhile.
+    for (const stage of ['setup', 'start']) {
+      put({ pid: 2 ** 22 + 1, app: true, stage })
+      expect(connectStands(t.paths)).toBe('cut')
+      expect(await local()).toMatchObject({ stage, failed: null })
+    }
+    put({ pid: 2 ** 22 + 1, app: true, cuts: 1 })
+    expect(connectStands(t.paths)).toBe('cut')
+    expect(await local()).toMatchObject({ stage: 'failed', failed: 'start' })
+    put({ pid: 2 ** 22 + 1, app: true, cuts: 5 })
+    expect(connectStands(t.paths)).toBe(false)
+    // One that ran before comes by itself with its computer: it is not ended under its own start.
+    put({ pid: 2 ** 22 + 1, app: true, ran: true })
+    expect(connectStands(t.paths)).toBe(false)
+    // Gone on with, the page does not go back to the download.
+    const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'vocorum-job-'))
+    try {
+      fs.mkdirSync(path.join(repo, 'bin'))
+      fs.writeFileSync(path.join(repo, 'bin/vocorum.js'), '')
+      put({ pid: 2 ** 22 + 1, app: true })
+      await startConnect(t.paths, repo, { again: true })
+      expect(JSON.parse(fs.readFileSync(file, 'utf8'))).toMatchObject({ stage: 'start', cuts: 1, app: true })
+      // Nor does the download count from nothing again.
+      put({ pid: 2 ** 22 + 1, app: true, stage: 'install', gotMb: 123 })
+      expect(await local()).toMatchObject({ stage: 'install', gotMb: 123 })
+      await startConnect(t.paths, repo, { again: true })
+      expect(JSON.parse(fs.readFileSync(file, 'utf8'))).toMatchObject({ stage: 'install', gotMb: 123, had: 123 })
+    } finally {
+      for (const name of ['connect.log', 'jobs.json']) fs.rmSync(path.join(t.paths.root, name), { force: true })
+      fs.rmSync(repo, { recursive: true, force: true })
+    }
     // A process id that something else got since.
     put({ pid: process.ppid, at: new Date(Date.now() - 60 * 60_000).toISOString() })
     expect(await local()).toMatchObject({ stage: 'failed', failed: 'start' })

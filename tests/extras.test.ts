@@ -143,8 +143,10 @@ test('which ones stand still: cut off by the computer, or waiting; never one tha
   expect(said({ failed: 'fetch failed', waits: 'net' })).toEqual(['net', 'net', 'net'])
   expect(said({ failed: 'Another file.' })).toEqual([false, false, false])
   expect(said({ at: long })).toEqual([false, false, false])
-  // What comes after the download has its button.
+  // Cut after the download, it is gone on with too; what failed there has its button.
   fs.writeFileSync(connect, JSON.stringify({ app: true, machine: 'desk', stage: 'start', at: now, ...gone }))
+  expect(connectStands(t.paths)).toBe('cut')
+  fs.writeFileSync(connect, JSON.stringify({ app: true, machine: 'desk', stage: 'failed', failed: 'start', at: now, ...gone }))
   expect(connectStands(t.paths)).toBe(false)
   // It goes on from where it was, in the strength he chose, and taken back it stays away.
   said({ failed: 'fetch failed', waits: 'net' })

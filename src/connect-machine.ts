@@ -64,11 +64,12 @@ export async function otherTry(paths: HubPaths, log: (line: string) => void = ()
   }
 }
 
-/** For goes-on.ts: its download stands still. What comes after that has its button. */
+/** For goes-on.ts: it stands still. What failed after the download has its button; an agent that ran here before comes by itself with its computer. */
 export function connectStands(paths: HubPaths): Waits | 'cut' | false {
   const progress = readProgress(paths)
   if (!progress?.app || going(progress) || !worthIt(progress) || fs.existsSync(cancelFile(paths))) return false
-  return progress.stage === 'install' ? 'cut' : (progress.stage === 'failed' && progress.waits) || false
+  if (busy(progress.stage)) return progress.stage === 'install' || !progress.ran ? 'cut' : false
+  return (progress.stage === 'failed' && progress.waits) || false
 }
 
 /** The machine this computer becomes, while a try is going on or stopped half-way. Null: none, or it answers in Home since. */
@@ -188,8 +189,10 @@ export async function connectMachine(config: HubConfig, paths: HubPaths, options
   if (other?.pid && other.pid !== process.pid && going(other)) throw new Error('This computer is being connected already.')
   // One from an earlier try; the hub's own job may have been cancelled before it got here.
   if (!going(other)) fs.rmSync(cancelFile(paths), { force: true })
+  // The hub goes on with one that was cut after its download: the page stays where it was.
+  const past = going(other) && (other!.stage === 'setup' || other!.stage === 'start') ? other!.stage : null
   try {
-    say({ stage })
+    say({ stage: past ?? stage, ...(!past && pressed.had && { gotMb: pressed.had }) })
     if (!(await hasPrograms(paths, kept))) {
       log('Getting Kimaki and OpenCode into the hub\'s folder...')
       await installPrograms(paths, (gotMb, saved) => say({ stage, gotMb, saved }), () => fs.existsSync(cancelFile(paths)))
@@ -197,7 +200,7 @@ export async function connectMachine(config: HubConfig, paths: HubPaths, options
     // Another computer may have taken the name while it downloaded.
     machine = before.here ?? options.machine ?? (await known(paths)).free
     stage = 'setup'
-    say({ stage })
+    say({ stage: past ?? stage })
     const logFile = path.join(paths.root, 'kimaki.log')
     logged = logSize(paths)
     const hangs = before.here !== null && other?.ran === true && await surelyAway(config, paths, machine)
@@ -255,7 +258,8 @@ export async function localMachine(paths: HubPaths, here: boolean, { states }: P
   const said = readJson<Progress | null>(progressFile(paths), null)
   // Its agent came after all: that a try had failed is over.
   const progress = said && states[said.machine] === 'connected' && !going(said) && said.stage !== 'ready' ? null : said
-  const stopped = progress !== null && busy(progress.stage) && !going(progress)
+  // Cut for the first time, the hub is about to go on with it: nothing to press.
+  const stopped = progress !== null && busy(progress.stage) && !going(progress) && !(connectStands(paths) === 'cut' && !progress.cuts)
   const { here: already, byHand } = await known(paths)
   const machine = !byHand && progress && progress.stage !== 'ready' ? progress.machine : already
   // Not looked for at each look at a job that is going on.
@@ -346,7 +350,8 @@ export async function startConnect(paths: HubPaths, repo: string, { again = fals
   if (going(last) || (again && !connectStands(paths))) return
   const ran = here !== null && (last ? last.stage === 'ready' || last.ran === true : !unfinished(paths, loadConfig(paths)?.generalAgent))
   fs.rmSync(cancelFile(paths), { force: true })
-  writeJson(progressFile(paths), { ...(again && keptOn(last!, last!.gotMb ?? 0)), app: true, machine, stage: 'install', at: new Date().toISOString(), began: new Date().toISOString(), ...(ran && { ran }) } satisfies Progress)
+  const kept = again ? keptOn(last!, last!.gotMb ?? 0) : null, stage = again && last!.stage !== 'failed' ? last!.stage : 'install'
+  writeJson(progressFile(paths), { ...kept, ...(kept?.had && stage === 'install' && { gotMb: kept.had }), app: true, machine, stage, at: new Date().toISOString(), began: new Date().toISOString(), ...(ran && { ran }) } satisfies Progress)
   // Without a service manager the job starts Kimaki itself, so it must not be a unit that ends with it.
   const { serviceManager } = await import('./platform.ts')
   await detach(paths, JOB, ['kimaki', JOB], { cli: path.join(repo, 'bin', 'vocorum.js'), unit: (await serviceManager()) !== null })
