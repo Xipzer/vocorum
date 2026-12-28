@@ -6,8 +6,8 @@ import type http from 'node:http'
 import { AT, others, OWN, SIGNS, TILE, V, WAY, type Device } from './first-drawing.ts'
 
 /** The app's Dark and Light (web/src/theme-discord-*.css). */
-export const DARK = { 'bg-1': '#121214', 'bg-2': '#1a1a1e', group: '#2d2d32', 'group-line': '#3a3a3f', 'line-raised': '#35353b', accent: '#5865f2', text: '#efeff1', 'text-strong': '#fbfbfb', 'text-muted': '#abacb2', 'field-bg': '#1c1c20', link: '#4d96ee' }
-export const LIGHT: typeof DARK = { 'bg-1': '#f3f3f4', 'bg-2': '#fbfbfb', group: '#fbfbfb', 'group-line': '#ceced2', 'line-raised': '#e2e2e4', accent: '#5865f2', text: '#2e2e34', 'text-strong': '#28282d', 'text-muted': '#595a63', 'field-bg': '#f6f6f6', link: '#006dd4' }
+export const DARK = { 'bg-1': '#121214', 'bg-2': '#1a1a1e', group: '#2d2d32', 'group-line': '#3a3a3f', 'line-raised': '#35353b', accent: '#5865f2', text: '#efeff1', 'text-strong': '#fbfbfb', 'text-muted': '#abacb2', 'field-bg': '#1f1f24', link: '#4d96ee' }
+export const LIGHT: typeof DARK = { 'bg-1': '#f3f3f4', 'bg-2': '#fbfbfb', group: '#fbfbfb', 'group-line': '#ceced2', 'line-raised': '#e2e2e4', accent: '#5865f2', text: '#2e2e34', 'text-strong': '#28282d', 'text-muted': '#595a63', 'field-bg': '#fafafa', link: '#006dd4' }
 const inks = (of: typeof DARK) => Object.entries(of).map(([name, ink]) => `--${name}:${ink}`).join(';')
 
 function whose(userAgent: string): Device {
