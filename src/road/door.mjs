@@ -185,6 +185,8 @@ function mouth(l) {
   async function flush() {
     if (!s) {
       s = await l.line.open()
+      // He has hung up meanwhile.
+      if (l.mouth !== m) return s.cut()
       await s.write(Uint8Array.of(0))
       void (async () => { for (let told; (told = await s.some()); ) for (const n of told) out = Math.max(0, out - n) })().catch(() => {}).finally(() => m.end())
     }
@@ -253,10 +255,11 @@ heard.ask = async ({ n, to, first, q }) => {
       l = await coming.get(to)
     }
     if (!q) return tell({ t: 'say', n, a: l.said ?? { ok: true } })
-    // Fewer than are heard over there: asking whether the line stands needs room as well.
-    if (l.out >= MINE) await new Promise((go) => l.turns.push(go))
+    // Fewer than are heard over there: asking whether the line stands needs room as well, and so does the word of a call, which
+    // is one at a time and must not stand behind files that go slowly for it.
+    if (q.op !== 'call' && l.out >= MINE) await new Promise((go) => l.turns.push(go))
     l.out++
-    try { tell({ t: 'say', n, a: fits(await within(late(), Promise.race([ask(l.line, q, ANSWER), watch(l)]), 'away')) }) } finally { l.out--; l.turns.shift()?.() }
+    try { tell({ t: 'say', n, a: fits(await within(late(), Promise.race([ask(l.line, q, ANSWER), watch(l)]), 'away')) }) } finally { if (--l.out < MINE) l.turns.shift()?.() }
   } catch (e) {
     tell({ t: 'no', n, why: e.message === 'refused' ? 'refused' : 'away', ...(e.a && { a: e.a }) })
   }

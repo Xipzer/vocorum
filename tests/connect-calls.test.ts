@@ -142,6 +142,10 @@ test('what a hub may not: ring without end, speak while it is not in the room, o
     const b = await join(robin); await waitFor(() => people(sam).join() === 'friend')
     sam.hub.friends.sound(f, packet(5))
     b.ws.close(); await waitFor(() => !now(robin))
+    // Nor does speech on a line that is just over end the program, and with it the lines of all other friends.
+    const way = robin.hub.friends['way']!, by = Buffer.from(robin.friend().peer, 'hex')
+    way.open.delete(robin.friend().peer)
+    try { expect(() => way['spoke'](Buffer.concat([by, packet(6)]))).not.toThrow() } finally { way.open.add(robin.friend().peer) }
     CALLS.rings = 3
     let taken = 0
     for (let n = 0; n < 8; n++) { if ((await call({ on: true, ring: true, n: k + 2 * n })).ok) taken++; await call({ on: false, n: k + 2 * n + 1 }) }

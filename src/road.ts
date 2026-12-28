@@ -111,8 +111,9 @@ export class Road {
   }
   private spoke(body: Buffer) {
     const by = body.toString('hex', 0, 32), now = performance.now()
-    if (body.length < 33 || body.length > 32 + MOST_SOUND || !this.open.has(by)) throw new Error('no sound')
-    if (!this.calls.has(by)) return
+    if (body.length < 33 || body.length > 32 + MOST_SOUND) throw new Error('no sound')
+    // Of a line that is just over, or an older one that a friend's hub still speaks on: that is no fault of the program.
+    if (!this.open.has(by) || !this.calls.has(by)) return
     let one = this.sounds.get(by)
     if (!one || now - one.since > 1_000) this.sounds.set(by, (one = { since: now, n: 0 }))
     if (++one.n <= SOUNDS) this.o.sound?.(by, body.subarray(32))
