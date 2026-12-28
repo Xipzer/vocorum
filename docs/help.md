@@ -66,9 +66,17 @@ On a phone or tablet:
 
 Say “this one”: it knows which of your pictures you meant, and when.
 
+On a computer:
+
 1. Put the pictures into the message box.
 2. Press the microphone and speak.
 3. Press the picture you speak about, each time.
+
+On a phone or tablet:
+
+1. Put the pictures into the message box.
+2. Hold the microphone and speak.
+3. With another finger, tap the picture you speak about.
 
 ### Draw on a picture it made
 

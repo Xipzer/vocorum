@@ -40,7 +40,7 @@ test('#general of an agent set up before is told of the guide; words somebody wr
   const before = read('tests/fixtures/general-notes-first.md')
   expect(renewed(before)).toContain('`vocorum guide`')
   // A text changed again: put the sum it had into BEFORE, then this one.
-  expect(createHash('sha256').update(renewed(before)).digest('hex')).toBe('13e668c10b976354f73b1726d3cb9c063518aa25474f1c91951da519797ccae0')
+  expect(createHash('sha256').update(renewed(before)).digest('hex')).toBe('537e8d48fce5e854ea02fb4d76506ef2f996871e11968f3d85758b5f834f6840')
   expect(renewed(before + 'Answer in French.\n')).toBe(before + 'Answer in French.\n')
   fs.rmSync(root, { recursive: true })
 })
