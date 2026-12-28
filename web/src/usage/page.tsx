@@ -4,7 +4,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useStore } from '../store.ts'
 import { call } from '../api.ts'
-import { Dialog } from '../Dialog.tsx'
+import { Confirm } from '../Confirm.tsx'
 import { FormError } from '../ErrorNote.tsx'
 import { NotLoaded } from '../NotLoaded.tsx'
 import { known, refused, useWhenBack } from '../known.ts'
@@ -14,7 +14,6 @@ import { Icon, type IconName } from '../icons.tsx'
 import { ChannelsButton } from '../ChannelsButton.tsx'
 import { useRowsGlide } from '../rows-glide.ts'
 import { Switch } from '../Switch.tsx'
-import { Waits } from '../WaitRing.tsx'
 import { RANGES, type UsageReport } from '../../../src/usage/allow.ts'
 import { actionName, perDay, share, spent, startedText, surfaceName } from '../../../src/usage/report.ts'
 import { addedSurfaces, flushNow } from './observer.ts'
@@ -195,12 +194,8 @@ export function UsagePage({ onMenu, onOpen }: { onMenu: () => void; onOpen: (id:
       .then(() => (setError(null), setAgain((n) => n + 1)), (e: unknown) => (setUnread(false), setError(failureText(e))))
       .finally(() => setBusy(false))
   }
-  const clear = (close: () => void) => {
-    setBusy(true)
-    call('/client/x/usage/counts', { method: 'DELETE' })
-      .then(() => (setError(null), setAgain((n) => n + 1), close()), (e: unknown) => (setUnread(false), setError(failureText(e)), close()))
-      .finally(() => setBusy(false))
-  }
+  const clear = () => call('/client/x/usage/counts', { method: 'DELETE' })
+    .then(() => (setError(null), setAgain((n) => n + 1)), (e: unknown) => (setUnread(false), setError(failureText(e))))
   return (
     <section className="chat overview usage"><PushesHere>
       <header className="chat-header">
@@ -272,25 +267,7 @@ export function UsagePage({ onMenu, onOpen }: { onMenu: () => void; onOpen: (id:
           )}
         </div>
       </div>
-      {clearing && (
-        <Dialog
-          title="Clear usage data?"
-          onClose={() => setClearing(false)}
-          onSubmit={clear}
-          footer={(close) => (
-            <>
-              <button type="button" className="button" onClick={close}>
-                Cancel
-              </button>
-              <button type="submit" className="button danger" disabled={busy}>
-                <Waits on={busy} failed={null}>Clear usage data</Waits>
-              </button>
-            </>
-          )}
-        >
-          <p className="us-confirm">This cannot be undone.</p>
-        </Dialog>
-      )}
+      {clearing && <Confirm title="Clear usage data?" line="This can’t be undone." action="Clear" icon="clear" danger onClose={() => setClearing(false)} onConfirm={clear} />}
     </PushesHere></section>
   )
 }

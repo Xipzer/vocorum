@@ -216,7 +216,7 @@ test.skipIf(!on)('from set-up to undocked, all of it on the page', async () => {
   await shot(c.page, 'taken-out')
   // Its copy is his to delete there.
   await c.press('Delete chat')
-  await c.page.getByRole('dialog').getByRole('button', { name: 'Delete', exact: true }).click()
+  await c.page.getByRole('alertdialog').getByRole('button', { name: 'Delete', exact: true }).click()
   await expect.poll(() => c.page.locator('.dock-row', { hasText: 'Sam' }).count(), { timeout: 20_000 }).toBe(0)
 
   // Made anew, then undocked by the friend.

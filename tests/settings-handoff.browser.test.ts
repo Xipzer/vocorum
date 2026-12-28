@@ -196,7 +196,7 @@ test.skipIf(!ready)('Back dismisses only the session confirmation; a pending bul
     await p.getByRole('button', { name: 'User settings' }).click()
     await p.locator('.settings-nav-item', { hasText: /^Devices$/ }).click()
     const bulk = p.getByRole('button', { name: 'Log Out All Other Devices' })
-    const prompt = p.getByRole('alertdialog', { name: 'Log Out' })
+    const prompt = p.getByRole('alertdialog', { name: /^Log out/ })
     await bulk.click()
     await prompt.waitFor()
     await p.evaluate(() => history.back())
@@ -388,9 +388,9 @@ for (const theme of ['vocorum', 'dark']) for (const mode of ['privacy', 'status'
         const panel = await openDashboardTab(p, 'Services')
         await panel.locator('.service-row').first().click()
         await panel.getByRole('button', { name: 'Stop', exact: true }).click()
-        await p.getByRole('menuitem', { name: 'Stop' }).waitFor()
+        await p.getByRole('alertdialog').getByRole('button', { name: 'Stop' }).waitFor()
         await switchTo(true)
-        expect(await p.getByRole('menuitem', { name: 'Stop' }).count()).toBe(0)
+        expect(await p.getByRole('alertdialog').getByRole('button', { name: 'Stop' }).count()).toBe(0)
         return
       }
       if (mode === 'profile') {

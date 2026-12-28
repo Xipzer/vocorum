@@ -34,19 +34,17 @@ function useRemoval() {
     busy, failed: feedback.text,
     remove: (name: string, then: () => void = () => {}) => {
       setBusy(true)
-      void feedback.run(async () => { await api.removeComputer(name); then() }).finally(() => setBusy(false))
+      return feedback.run(async () => { await api.removeComputer(name); then() }).finally(() => setBusy(false))
     },
   }
 }
 
 function Remove({ name, onClose }: { name: string; onClose: () => void }) {
-  const { busy, failed, remove } = useRemoval()
+  const { failed, remove } = useRemoval()
   return (
-    <Confirm title={`Remove ${machineLabel(name)}?`} action={busy ? 'Removing' : 'Remove'} danger onCancel={onClose} onConfirm={() => { if (!busy) remove(name, onClose) }}>
-      <p>Its agent gets no messages and is cut off from your other computers. Its chats stay.</p>
+    <Confirm title={`Remove ${machineLabel(name)}?`} line="Its agent gets no messages and is cut off from your other computers. Its chats stay." action="Remove" danger wrong={failed?.ok === false ? failed.text : null} onClose={onClose} onConfirm={() => remove(name)}>
       <p>To remove the programs too, run on that computer:</p>
       <CommandLine text="vocorum uninstall --yes" />
-      <Feedback text={failed} />
     </Confirm>
   )
 }
@@ -197,7 +195,7 @@ function News({ computer, onClose }: { computer: AddedComputer; onClose: () => v
   const keep = () => { void api.seenComputer(computer.name).catch(() => {}); onClose() }
   return (
     <Dialog title="New computer" className="access-sheet" onClose={onClose} footer={<>
-      <button type="button" className="button danger" disabled={busy} onClick={() => remove(computer.name, onClose)}><Waits on={busy} failed={!!failed}>Remove</Waits></button>
+      <button type="button" className="button danger" disabled={busy} onClick={() => void remove(computer.name, onClose)}><Waits on={busy} failed={!!failed}>Remove</Waits></button>
       <button type="button" className="button success" disabled={busy} onClick={keep}>Yes, that was me</button>
     </>}>
       <p><b>{machineLabel(computer.name)}</b>{computer.system && ` (${computer.system})`} was added, {dateTime(computer.at)}. Its agents can run commands on your other computers.</p>

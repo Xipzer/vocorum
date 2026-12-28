@@ -441,7 +441,7 @@ for (const theme of ['dark', 'vocorum']) {
       for (const item of [edit, remove]) expect((await item.boundingBox())!.height).toBeGreaterThanOrEqual(44)
       await shot('shown')
       await remove.tap()
-      await confirm.getByRole('menuitem', { name: 'Delete', exact: true }).waitFor()
+      await confirm.getByRole('button', { name: 'Delete', exact: true }).waitFor()
       await shot('confirm')
       // Put away, the question sends nothing.
       await p.keyboard.press('Escape')
@@ -470,7 +470,7 @@ for (const theme of ['dark', 'vocorum']) {
       await holdRow(row.locator('.hold-row'))
       await remove.tap()
       expect(calls).toEqual([])
-      await confirm.getByRole('menuitem', { name: 'Delete', exact: true }).tap()
+      await confirm.getByRole('button', { name: 'Delete', exact: true }).tap()
       await expect.poll(() => calls).toEqual([{ item: 'choice', action: 'remove' }])
     } finally { await p.context().close(); await report([merged(Date.now())]) }
   }, 35_000)

@@ -343,16 +343,16 @@ for (const size of ['desktop', 'phone'] as const) for (const theme of ['vocorum'
     expect.soft(await layer.locator('.settings-member .danger, .settings-member .soft-danger').count()).toBe(0)
     if (!phone) await junior.getByRole('button', { name: 'More for Junior' }).click()
     await (phone ? behind.getByRole('button', { name: 'Remove from Server' }) : p.getByRole('menuitem', { name: 'Remove from Server', exact: true })).click()
-    await junior.getByRole('alertdialog').waitFor()
-    const oldRemove = await junior.getByRole('alertdialog').getByRole('button', { name: 'Remove' }).elementHandle()
+    await p.getByRole('alertdialog').waitFor()
+    const oldRemove = await p.getByRole('alertdialog').getByRole('button', { name: 'Remove' }).elementHandle()
     manage = false
     f.hub.events.send('ACCESS_CHANGED', { guild_id: f.demo.website.guildId })
     await layer.getByLabel('Add a role to Junior').waitFor({ state: 'detached' })
-    expect.soft(await junior.getByRole('alertdialog').count()).toBe(0)
+    expect.soft(await p.getByRole('alertdialog').count()).toBe(0)
     manage = true
     f.hub.events.send('ACCESS_CHANGED', { guild_id: f.demo.website.guildId })
     await layer.getByLabel('Add a role to Junior').waitFor()
-    expect.soft(await junior.getByRole('alertdialog').count()).toBe(0)
+    expect.soft(await p.getByRole('alertdialog').count()).toBe(0)
     await oldRemove!.evaluate((el) => (el as HTMLElement).click())
     await back()
     for (const name of ['Peer', 'Founder']) {
@@ -386,17 +386,17 @@ for (const size of ['desktop', 'phone'] as const) for (const theme of ['vocorum'
     await add.waitFor()
     expect(await add.locator('option').evaluateAll((options) => options.map((o) => o.getAttribute('value')).sort())).toEqual(['', '103', f.owner].sort())
     await layer.locator('.button, .act').and(layer.getByRole('button', { name: 'Delete Role', exact: true })).click()
-    await layer.getByRole('alertdialog').waitFor()
+    await p.getByRole('alertdialog').waitFor()
     const field = layer.getByRole('textbox', { name: 'Role name' })
     await field.fill('Draft name')
     manage = false
     f.hub.events.send('ACCESS_CHANGED', { guild_id: f.demo.website.guildId })
     await expect.poll(() => field.isDisabled()).toBe(true)
-    expect(await layer.getByRole('alertdialog').count()).toBe(0)
+    expect(await p.getByRole('alertdialog').count()).toBe(0)
     manage = true
     f.hub.events.send('ACCESS_CHANGED', { guild_id: f.demo.website.guildId })
     await expect.poll(() => field.isEnabled()).toBe(true)
-    expect(await layer.getByRole('alertdialog').count()).toBe(0)
+    expect(await p.getByRole('alertdialog').count()).toBe(0)
     expect(await field.inputValue()).toBe('Draft name')
     expect(writes).toEqual([])
   } finally {

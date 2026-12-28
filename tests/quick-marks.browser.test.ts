@@ -153,7 +153,7 @@ for (const [name, size] of [['a phone', { width: 390, height: 844 }], ['an iPad'
       await p.locator('.sheet-layer').waitFor({ state: 'detached' })
       expect(await reminder.count()).toBe(1)
       await tapQuick(reminder, 'cancel')
-      await p.locator('.sheet-layer .sheet-item', { hasText: 'Cancel Reminder' }).tap()
+      await p.locator('.sheet-layer .sheet-answer', { hasText: 'Cancel Reminder' }).tap()
       await reminder.waitFor({ state: 'detached' })
       expect(await inbox.locator('.hold-row[data-hold]', { hasText: 'Renew the certificate' }).count()).toBe(1)
     } finally { await p.context().close() }
@@ -240,8 +240,9 @@ for (const [name, size] of [['a phone', { width: 390, height: 844 }], ['an iPad'
         await tapQuick(job, 'cancel')
         await p.locator('.sheet-layer').getByText('Cancel this job?').waitFor()
         expect(asked).toEqual([])
-        expect(await item.getAttribute('data-costly')).toBe('')
-        await item.tap()
+        const answer = p.locator('.sheet-layer .sheet-answer', { hasText: 'Cancel Job' })
+        expect(await answer.getAttribute('data-costly')).toBe('')
+        await answer.tap()
         await p.locator('.wait-panel[data-open] .waiting-jobs').locator('.job-cancel [data-on]').waitFor()
         expect(asked).toEqual([{ run_id: `only_${report.id}` }])
       } finally { await p.context().close() }

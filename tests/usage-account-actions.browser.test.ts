@@ -51,7 +51,7 @@ async function usage(p: Page) {
   await p.locator('.machines-panel .db-account-row', { hasText: 'Agents key' }).waitFor()
 }
 
-const items = (p: Page) => p.locator('.sheet-layer .sheet-item').allInnerTexts().then((all) => all.map((t) => t.trim().split('\n')[0]!))
+const items = (p: Page) => p.locator('.sheet-layer :is(.sheet-item, .sheet-answer)').allInnerTexts().then((all) => all.map((t) => t.trim().split('\n')[0]!))
 
 test.skipIf(!ready)('desktop: a press or a right click opens the row\'s actions; removing asks which machines first', async () => {
   const p = await f.page({ width: 1440, height: 900 }, { theme: 'dark' })
@@ -198,7 +198,7 @@ test.skipIf(!ready)('phone: a login signed out on another machine is fine on its
     await p.locator('.sheet-layer', { hasText: 'Remove someone@example.test on Laptop?' }).waitFor()
     // Not in use there: nothing takes over from it.
     expect(await shownText(p.locator('.sheet-layer'))).not.toMatch(/takes over|running/)
-    await p.locator('.sheet-layer .sheet-item', { hasText: /^Remove$/ }).tap()
+    await p.locator('.sheet-layer .sheet-answer', { hasText: /^Remove$/ }).tap()
     await expect.poll(() => asked.at(-1)).toEqual({ method: 'DELETE', path: '/client/usage/plans/claude:someone@example.test', body: { machines: ['laptop'] } })
 
     // In use there: that line says what to do, with the account's own number, and nothing of it is cut.
@@ -228,7 +228,7 @@ test.skipIf(!ready)('touch: a hold on the row opens the same actions', async () 
     await p.locator('.sheet-layer', { hasText: 'Remove Agents key?' }).waitFor()
     expect(await p.locator('.sheet-layer').innerText()).toContain('revoked on the provider')
     expect(await p.locator('.sheet-layer').innerText()).toContain('Another one saved for this provider takes over')
-    await p.locator('.sheet-layer .sheet-item', { hasText: /^Remove$/ }).tap()
+    await p.locator('.sheet-layer .sheet-answer', { hasText: /^Remove$/ }).tap()
     await expect.poll(() => asked).toEqual([{ method: 'DELETE', path: '/client/usage/plans/claude:key:4f2a00000000', body: { machines: ['desk'] } }])
   } finally { await p.context().close() }
 }, 90_000)

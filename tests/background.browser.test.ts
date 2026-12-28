@@ -171,7 +171,7 @@ for (const mode of ['desktop', 'phone', 'tablet'] as const) test.skipIf(!ready)(
     await p.getByText('Stop “Make small copies for the map”?').waitFor()
     await still(p, `${mode}-asks`)
     if (touch) await p.getByText('Stop', { exact: true }).last().tap()
-    else await p.getByRole('menuitem', { name: 'Stop', exact: true }).click()
+    else await p.getByRole('alertdialog').getByRole('button', { name: 'Stop', exact: true }).click()
     await expect.poll(() => asked.slice(before).some((q) => q.stop === 'sh_small')).toBe(true)
     await expect.poll(() => rows.count()).toBe(3)
     await expect.poll(() => heardText(p.locator('.strip-count'))).toBe('3 running')

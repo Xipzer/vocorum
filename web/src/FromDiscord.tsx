@@ -76,9 +76,7 @@ export function useBring(task?: string) {
       ],
     })),
     sheet: open ? now && <BringSheet now={now} tell={tell} task={task} onClose={() => setOpen(false)} />
-      : ending && <Confirm title="Done with Discord?" action="Done" onCancel={() => setEnding(false)} onConfirm={() => tell(api.bringDone).then(() => setEnding(false))}>
-        <p>Vocorum forgets the token of your bot. What came over stays.</p>
-      </Confirm>,
+      : ending && <Confirm title="Done with Discord?" line="Vocorum forgets the token of your bot. What came over stays." action="Done" icon="check" onClose={() => setEnding(false)} onConfirm={() => tell(api.bringDone)} />,
   }
 }
 

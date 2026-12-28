@@ -155,14 +155,10 @@ function Removing({ of, onClose }: { of: Entry & { machine: string }; onClose: (
   const [problem, setProblem] = useState<string | null>(null)
   const remove = () => {
     setProblem(null)
-    return call(`${terminalUrl(of.machine)}/history/${encodeURIComponent(of.session)}`, { method: 'DELETE' }).then(onClose, (e) => { setProblem(because('Not removed.', e)); return false })
+    return call(`${terminalUrl(of.machine)}/history/${encodeURIComponent(of.session)}`, { method: 'DELETE' }).then(() => {}, (e) => { setProblem(because('Not removed.', e)); return false })
   }
   return (
-    <Confirm title="Remove this session?" action="Remove" danger onCancel={onClose} onConfirm={remove}>
-      <p>What ran goes from the hub. Its nightly backups can keep it up to five weeks.</p>
-      <p>The shell's own history on {name} stays.</p>
-      <FormError>{problem}</FormError>
-    </Confirm>
+    <Confirm title="Remove this session?" line={`Its backups on the hub keep it up to five weeks, the shell on ${name} its own history.`} action="Remove" icon="trash" danger wrong={problem} onClose={onClose} onConfirm={remove} />
   )
 }
 

@@ -184,11 +184,9 @@ export function Disconnect({ userId, wide, onDone }: { userId: string; wide: boo
   const friend = useStore(() => friendBy(userId))
   const [asks, setAsks] = useState(false)
   if (friend?.state !== 'on') return null
-  const end = () => connectApi.end(userId).then((now) => { keepFriend(now); setAsks(false); onDone() }, (e: unknown) => { setAsks(false); store.fail(why(e)) })
+  const end = () => connectApi.end(userId).then((now) => { keepFriend(now); onDone() }, (e: unknown) => store.fail(why(e)))
   return <>
     <StopButton className={wide ? 'wide' : undefined} aria-haspopup="dialog" onClick={() => setAsks(true)}>Disconnect</StopButton>
-    {asks && <Confirm title={`Disconnect from ${inSentence(friend.name)}?`} action="Disconnect" danger onCancel={() => setAsks(false)} onConfirm={end}>
-      <p>You can still read the chat. To write again, send a new link.</p>
-    </Confirm>}
+    {asks && <Confirm title={`Disconnect from ${inSentence(friend.name)}?`} line="You can still read the chat. To write again, send a new link." action="Disconnect" icon="stop" danger onClose={() => setAsks(false)} onConfirm={end} />}
   </>
 }

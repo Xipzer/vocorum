@@ -81,7 +81,7 @@ for (const [mode, app] of MODES) for (const [width, height] of [[440, 956], [320
       await expect.poll(() => reachable(remove)).toBe(true)
       await remove.tap()
       const confirm = p.locator('.sheet.confirm')
-      await confirm.getByRole('menuitem', { name: 'Delete', exact: true }).waitFor()
+      await confirm.getByRole('button', { name: 'Delete', exact: true }).waitFor()
       await p.locator('.sheet-layer').tap({ position: { x: 20, y: 20 } })
       await confirm.waitFor({ state: 'detached' })
       expect(await heardText(count)).toBe('1 running 1 queued')

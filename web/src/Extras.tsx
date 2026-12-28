@@ -88,8 +88,7 @@ function useExtras() {
       <Feedback text={feedback.text} />
       {asking === 'talk' && talk && <Dialog title="Talk" sub={talk.line} onClose={() => setAsking(null)}><TalkChoice setup={talk} /></Dialog>}
       {asking === 'all' && (
-        <Confirm title="Turn on all" action={gb ? 'Download' : 'Turn on'} onCancel={() => setAsking(null)} onConfirm={() => turnOn(one).then(() => setAsking(null))}>
-          <p>{gb ? `${size(gb)} go to the hub's computer. You can go on meanwhile.` : 'You can go on meanwhile.'}</p>
+        <Confirm title="Turn on all" line={gb ? `${size(gb)} go to the hub's computer. You can go on meanwhile.` : 'You can go on meanwhile.'} action={gb ? 'Download' : 'Turn on'} onClose={() => setAsking(null)} onConfirm={() => turnOn(one)}>
           <TalkTerms />
         </Confirm>
       )}

@@ -168,7 +168,7 @@ test.skipIf(!behaviour)('a role goes past several at once, in one request, and i
     await expect.poll(() => over.count()).toBe(1)
     await over.getByRole('img', { name: '#3498db' }).waitFor()
     await over.getByRole('button', { name: 'Delete Role' }).tap()
-    await over.getByRole('alertdialog').getByRole('button', { name: 'Delete Role' }).tap()
+    await p.getByRole('alertdialog').getByRole('button', { name: 'Delete Role' }).tap()
     await over.waitFor({ state: 'detached' })
     await expect.poll(list).toBe('Keepers Crew Guests')
   } finally { await p.context().close() }

@@ -37,7 +37,14 @@ export async function signOut() {
     throw e
   }
   await clearDevice()
+  return startAnew()
+}
+
+/** The page starts anew. What waits for this waits until it is gone: a question that closed meanwhile would take its step
+ *  out of the history, and that ends the reload. */
+export function startAnew(): Promise<never> {
   location.reload()
+  return new Promise(() => {})
 }
 
 /** What this device kept for the account goes, all of it. */

@@ -20,7 +20,7 @@ for (const theme of ['vocorum', 'dark']) test.skipIf(!behaviour)(`only the autho
     const box = p.locator('.composer textarea').first()
     const action = { name: 'Remove link previews', exact: true }
     const remove = row.getByRole('button', action)
-    const accept = p.getByRole('menuitem', { name: 'Remove Previews', exact: true })
+    const accept = p.getByRole('button', { name: 'Remove Previews', exact: true })
     const shot = async (name: string) => {
       const dir = process.env['HUB_SCREENSHOTS']
       if (dir) await p.screenshot({ path: `${dir}/${name}-${theme}.png`, animations: 'disabled' })

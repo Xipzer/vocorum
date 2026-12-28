@@ -278,7 +278,7 @@ for (const theme of ['vocorum', 'dark']) {
       await holdRow(row.locator('xpath=descendant-or-self::*[@data-hold]').first())
       await item(p, 'Cancel Reminder').tap()
       // A cancelled reminder is gone for good, so it asks first; the answer cancels it, once.
-      await p.locator('.sheet.confirm').getByRole('menuitem', { name: 'Cancel Reminder', exact: true }).tap()
+      await p.locator('.sheet.confirm').getByRole('button', { name: 'Cancel Reminder', exact: true }).tap()
       await expect.poll(() => deletes).toBe(1)
     } finally { await p.context().close() }
   }, 45_000)

@@ -91,7 +91,9 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!behaviour)(`a res
     const restart = panel(p).locator('.service-actions').getByRole('button', { name: /^Restart/ })
     const ask = async () => {
       await press(p, size, restart)
-      await press(p, size, p.getByRole('menuitem', { name: /^Restart/ }))
+      // The second press of a double one does not answer.
+      await p.waitForTimeout(600)
+      await press(p, size, p.getByRole('alertdialog').getByRole('button', { name: /^Restart/ }))
       await expect.poll(() => waiting.length).toBe(1)
     }
     await press(p, size, row(p, 'shop-worker-03'))

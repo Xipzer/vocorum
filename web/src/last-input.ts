@@ -39,6 +39,10 @@ let key = false
 export const rests = (e: PointerEvent) => last?.x === e.clientX && last.y === e.clientY
 type Point = { x: number; y: number }
 let last: Point | null = null
+/** Where the pointer last was, and what it last pressed. */
+export const lastPlace = () => last
+export const lastPressed = () => pressed
+let pressed: Element | null = null
 
 // On a Mac and an iPad Tab alone stops at fields, and Option with it at every control: that is Tab there.
 // Moves the focus from anywhere, or from anywhere but a field, where it moves the caret.
@@ -58,6 +62,7 @@ if (root) {
   addEventListener('pointerdown', (e) => {
     key = false
     last = { x: e.clientX, y: e.clientY }
+    pressed = e.target instanceof Element ? e.target.closest('button, a, [role]') : null
     hover(e.pointerType === 'mouse')
     keys(false)
   }, heard)

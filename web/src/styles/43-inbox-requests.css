@@ -63,11 +63,16 @@
     display: flex;
     max-width: 280px;
   }
-  /* Discord's delete confirmation: in as its modal card, out over ~120 ms shrinking to 0.9. */
+  /* The small card by what was pressed: in as Discord's modal card, out over ~120 ms shrinking to 0.9. */
   .sheet.confirm:not(:where(.sheet-layer.phone .sheet)) {
     animation: card-in var(--card-in) var(--pop-ease);
   }
 }
+/* What a question does, over the whole width of a drawer, or as rows in a card (Sheet.tsx ANSWERS). */
+.sheet-answers { position: relative; display: grid; gap: 8px; margin-top: 4px; }
+.sheet-layer:not(.phone) .sheet-answers { padding: 8px; }
+.sheet-item > .waits svg { width: 20px; height: 20px; }
+.sheet-item:has(> .waits[data-on]) { opacity: 1; }
 .sheet-layer[data-leaving] {
   pointer-events: none;
 }

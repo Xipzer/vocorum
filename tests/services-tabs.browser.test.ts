@@ -48,7 +48,7 @@ test.skipIf(!ready)('removing a service invalidates its open confirmation', asyn
     await openDashboardTab(p, 'Services')
     await panel(p).locator('.service-row', { hasText: 'web-api' }).click()
     await panel(p).getByRole('button', { name: 'Stop', exact: true }).click()
-    const action = p.getByRole('menuitem', { name: 'Stop', exact: true })
+    const action = p.getByRole('alertdialog').getByRole('button', { name: 'Stop', exact: true })
     await action.waitFor()
     f.hub.events.send('SERVICES', { services: [] })
     await panel(p).getByText('Service removed').waitFor()

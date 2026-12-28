@@ -26,8 +26,10 @@ import { bits, can, isPrivate, permissionsIn, P, PERMISSION_GROUPS } from './per
 import { ReadersRows } from './guests/ReadersMark.tsx'
 import { below, Sheet, sessionActions, usePress, type SheetAt, type SheetSpec } from './Sheet.tsx'
 import { isPhone } from './viewport.ts'
+import { startAnew } from './signout.ts'
 import { machineName, store, THREAD_TYPES, unnamed, usePresence, usePresences, useStore } from './store.ts'
-import { Act, Behind, ColourChoice, Confirm, currentGuild, Feedback, Group, hex, Item, Page, Switch, TextSetting, Thing, ThingSign, Unfolds, useEditorReturn, useFeedback, useInnerPage, useKept, useRoomy, usePageOpen } from './SettingsKit.tsx'
+import { Act, Behind, ColourChoice, currentGuild, Feedback, Group, hex, Item, Page, Switch, TextSetting, Thing, ThingSign, Unfolds, useEditorReturn, useFeedback, useInnerPage, useKept, useRoomy, usePageOpen } from './SettingsKit.tsx'
+import { Confirm } from './Confirm.tsx'
 import { PressButton, usePressed } from './PressButton.tsx'
 import { useWish } from './wish.ts'
 import { clockLeft, dayTime } from './text.ts'
@@ -415,16 +417,13 @@ function RoleEditor({ state, ctx, role, onBack }: { state: HubState; ctx: GuildC
           </Group>
         )}
         {!everyone && editable && (
-          !roomy && !deleting ? <Group><Act last icon="trash" onPress={() => setDeleting(role)}>Delete Role</Act></Group> : <Group title={roomy ? 'Delete Role' : undefined} note="Members lose what this role gave them. Channel overrides for it go too.">
-            {deleting ? (
-              <Confirm text={`Delete ${inSentence(role.name)}? This can’t be undone.`} action="Delete Role" onCancel={() => setDeleting(null)} onConfirm={() => feedback.run(() => ctx.removeRole(role)).finally(() => setDeleting(null))} />
-            ) : (
-              <button className="button soft-danger" onClick={() => setDeleting(role)}>
-                Delete Role
-              </button>
-            )}
+          !roomy ? <Group><Act last icon="trash" onPress={() => setDeleting(role)}>Delete Role</Act></Group> : <Group title="Delete Role" note="Members lose what this role gave them. Channel overrides for it go too.">
+            <button className="button soft-danger" onClick={() => setDeleting(role)}>
+              Delete Role
+            </button>
           </Group>
         )}
+        {!everyone && editable && deleting && <Confirm title={`Delete ${inSentence(role.name)}?`} line="This can’t be undone." action="Delete Role" icon="trash" danger onClose={() => setDeleting(null)} onConfirm={() => feedback.run(() => ctx.removeRole(role))} />}
         {choosing && !roomy && (
           <Behind title="Role Colour" onBack={() => setChoosing(false)}>
             <Thing picture={picture} name={name}>Members use the colour of their highest role.</Thing>
@@ -571,7 +570,7 @@ export function RolesPage({ state }: { state: HubState }) {
   }
   const says = (r: Role) => `${count(r)} ${count(r) === 1 ? 'member' : 'members'}${(bits(r.permissions) & P.ADMINISTRATOR) !== 0n ? ' · Administrator' : ''}`
   const dot = (r: Role) => <i className="settings-role-dot" style={{ background: roleColor(r) ?? 'var(--text-faint)' }} aria-hidden="true" />
-  const asks = (r: Role) => deleting === r && <Confirm text={`Delete ${inSentence(r.name)}? This can’t be undone.`} action="Delete Role" onCancel={() => setDeleting(null)} onConfirm={() => feedback.run(() => ctx.removeRole(r)).finally(() => setDeleting(null))} />
+  const asks = (r: Role) => deleting === r && <Confirm title={`Delete ${inSentence(r.name)}?`} line="This can’t be undone." action="Delete Role" icon="trash" danger onClose={() => setDeleting(null)} onConfirm={() => feedback.run(() => ctx.removeRole(r))} />
   if (!roomy) return (
     <Page title="Roles">
       <Group note={ctx.owner ? 'A role decides what the people who have it may do.' : 'You can manage the roles below your own highest role.'}>
@@ -1047,7 +1046,7 @@ function MemberRow({ state, ctx, member }: { state: HubState; ctx: GuildCtx; mem
         return null
       })
       if (!removing.current() || result?.removed !== member.user_id) return
-      if (me) return location.reload()
+      if (me) return startAnew()
       store.apply('GUILD_MEMBER_REMOVE', { guild_id: ctx.guild.id, user })
     })
   if (removing && (!canRemove || !removing.current())) setRemoving(null)
@@ -1055,7 +1054,7 @@ function MemberRow({ state, ctx, member }: { state: HubState; ctx: GuildCtx; mem
   // What ends a membership is behind the row, as Discord's: never a red button in the open beside every name.
   const [menu, setMenu] = useState<SheetAt | null>(null)
   if (menu && !canRemove && !canCode) setMenu(null)
-  const more = (at: SheetAt) => (canRemove || canCode) && !removing && setMenu(at)
+  const more = (at: SheetAt) => (canRemove || canCode) && setMenu(at)
   const press = usePress(more)
   // The owner sends anyone a code for their next device: who never had one is asked in the open, the rest is behind the
   // row (signed out everywhere, or the only phone is lost). Where they are still signed in, it takes those devices' place.
@@ -1100,13 +1099,16 @@ function MemberRow({ state, ctx, member }: { state: HubState; ctx: GuildCtx; mem
   const says = user?.pending ? `${inSentence(user.username)} · Not yet on Vocorum` : agents.length > 1 ? agents.map((m) => machineName(m.machine)).join(', ') : user?.username
   const asked = <>
     {welcome && <CodeCard current={welcome.current} code={welcome.code} expires={welcome.expires_at} ways={welcome.ways} to={name} onAnew={() => sendCode()} />}
-    {stillOn !== null && <Confirm text={`${inSentence(name)} is signed in on ${stillOn} device${stillOn === 1 ? '' : 's'}. A new code signs ${stillOn === 1 ? 'it' : 'them'} out.`} action="New code" onCancel={() => setStillOn(null)} onConfirm={() => sendCode(true)} />}
+    {stillOn !== null && <Confirm title={`New code for ${inSentence(name)}?`} line={`It signs out the ${stillOn === 1 ? 'device' : `${stillOn} devices`} they are signed in on.`} action="New code" icon="key" danger onClose={() => setStillOn(null)} onConfirm={() => sendCode(true)} />}
   </>
   const asksOut = removing && (
     <Confirm
-      text={me ? `Leave ${inSentence(ctx.guild.name)}? You will need an invite to come back.` : `Remove ${inSentence(name)} from ${inSentence(ctx.guild.name)}? They lose access to its channels.`}
+      title={me ? `Leave ${inSentence(ctx.guild.name)}?` : `Remove ${inSentence(name)} from ${inSentence(ctx.guild.name)}?`}
+      line={me ? 'You will need an invite to come back.' : 'They lose access to its channels.'}
+      danger
       action={me ? 'Leave' : 'Remove'}
-      onCancel={() => setRemoving(null)}
+      icon={me ? 'signout' : 'close'}
+      onClose={() => setRemoving(null)}
       onConfirm={remove}
     />
   )
@@ -1131,7 +1133,8 @@ function MemberRow({ state, ctx, member }: { state: HubState; ctx: GuildCtx; mem
               </Group>
             )}
             {asked}
-            {canRemove && (removing ? asksOut : <Group><Act last icon={me ? 'signout' : 'close'} onPress={() => setRemoving({ current: stillAllowed })}>{me ? W.leaveServer : W.removeFromServer}</Act></Group>)}
+            {canRemove && <Group><Act last icon={me ? 'signout' : 'close'} onPress={() => setRemoving({ current: stillAllowed })}>{me ? W.leaveServer : W.removeFromServer}</Act></Group>}
+            {canRemove && asksOut}
             <Feedback text={feedback.text} />
           </Behind>
         )}
@@ -1156,7 +1159,7 @@ function MemberRow({ state, ctx, member }: { state: HubState; ctx: GuildCtx; mem
             Welcome
           </button>
         )}
-        {(canRemove || canCode) && !removing && (
+        {(canRemove || canCode) && (
           <button className="icon-button" aria-haspopup="menu" aria-label={`More for ${name}`} title="More" onClick={(e) => more(below(e.currentTarget))}>
             <Icon name="more" />
           </button>
@@ -1500,10 +1503,8 @@ export function ChannelPermissionsPage({ state, channel }: { state: HubState; ch
     <Page title="Permissions">
       <ReadersRows id={channel.id} />
       {canSync && <Group title="Category permissions" note={matches ? `Permissions match ${inSentence(category.name)}. Future changes are separate.` : `Copy permissions from ${inSentence(category.name)} to ${inSentence(`#${channel.name}`)} once. Future changes are separate.`}>
-        {!matches && (review && review.current() && editable ? <>
-          {changes()}
-          <Confirm text={`Replace all overrides on ${inSentence(`#${channel.name}`)}? People may gain access to it and its history.`} action="Sync permissions" onCancel={() => setReview(null)} onConfirm={() => sync(true)} />
-        </> : <button className="button" disabled={!editable} onClick={() => sync(false)}>Review permissions</button>)}
+        {!matches && <button className="button" disabled={!editable} onClick={() => sync(false)}>Review permissions</button>}
+        {!matches && review && review.current() && editable && <Confirm title={`Replace all overrides on ${inSentence(`#${channel.name}`)}?`} line="People may gain access to it and its history." action="Sync permissions" danger onClose={() => setReview(null)} onConfirm={() => sync(true)}><div className="settings-changes">{changes()}</div></Confirm>}
       </Group>}
       <Group>
         <Item label="Private Channel" note={channel.type === 4 ? 'This changes the category only. Sync individual channels from their Permissions page.' : 'Only roles and members you pick see it.'}>

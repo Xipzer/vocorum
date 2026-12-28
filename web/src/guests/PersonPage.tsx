@@ -14,7 +14,7 @@ import { Icon } from '../icons.tsx'
 import { focusHome } from '../live-rows.ts'
 import { PageWaits } from '../LoadingRows.tsx'
 import { sessionActions } from '../session-actions.ts'
-import { Confirm } from '../SettingsKit.tsx'
+import { Confirm } from '../Confirm.tsx'
 import { nameOfUser, store, useStore } from '../store.ts'
 import { dayMonth, headTime, nearDay } from '../text.ts'
 import { StopButton } from '../StopButton.tsx'
@@ -115,7 +115,7 @@ function Person({ id, onClose }: { id: string; onClose: () => void }) {
         {guest && <button type="button" className="button" disabled={making === true} onClick={() => { if (!devices.length) return void make(); setMaking(false); setStillOn(devices.length) }}><Waits on={making === true} failed={null}>New code</Waits></button>}
         <StopButton disabled={ending} on={ending} onClick={() => void end(person)}>End access</StopButton>
       </div>
-      {stillOn !== null && <Confirm text={`${inSentence(name)} is signed in on ${count(stillOn, 'device')}. A new code signs ${stillOn === 1 ? 'it' : 'them'} out.`} action="New code" onConfirm={() => void make(true)} onCancel={() => setStillOn(null)} />}
+      {stillOn !== null && <Confirm title={`New code for ${inSentence(name)}?`} line={`It signs out the ${stillOn === 1 ? 'device' : count(stillOn, 'device')} they are signed in on.`} action="New code" icon="key" danger onConfirm={() => void make(true)} onClose={() => setStillOn(null)} />}
       {making === null && <FormError>There is no new code. Try again.</FormError>}
       {person.later.length > 0 && <New id={id} later={person.later} onDone={read} />}
       {/* Drawn for an empty list too: the last line he stopped still offers Undo in it. */}

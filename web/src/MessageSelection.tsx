@@ -146,7 +146,7 @@ function Choice({ message, checked, selection }: { message: Message; checked: bo
 // The final action sits away from the button that opened it (including a double click or tap).
 function DeleteReview({ count, back, submit }: { count: number; back: () => void; submit: () => void }) {
   const title = `Delete ${count} ${count === 1 ? 'message' : 'messages'}?`
-  return <Confirm title={title} action="Delete" danger onCancel={back} onConfirm={submit}><p>This cannot be undone.</p></Confirm>
+  return <Confirm title={title} line="This can’t be undone." action="Delete" icon="trash" danger onClose={back} onConfirm={submit} />
 }
 
 export function SelectionDock({ selection: s }: { selection: Selection }) {

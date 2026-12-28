@@ -80,7 +80,7 @@ function menu(list: RowAction[], title: string, headless: boolean, at: SheetAt, 
 // the row up to 44, on a card's first line (hold-row.css): a tap runs that one
 // alone, through its question when it asks first, and a hold begun on one is not the row's. A keyboard or VoiceOver
 // opens the same menu from the row's hidden Actions button. On a desktop the actions stand beside
-// the row as buttons, each drawn once, with a question in place when one asks first. A disabled
+// the row as buttons, each drawn once. A disabled
 // row (one being edited, a selection under way) has no actions on touch.
 export function HoldRow({ children, actions, label, title, headless = false, card, disabled, className }: HoldRowProps) {
   const desktop = useDesktop()
@@ -90,13 +90,6 @@ export function HoldRow({ children, actions, label, title, headless = false, car
   // The menu open on touch: where, and the action whose question it asks, if one. What it offers is
   // read from the row's actions as they are now (one in flight turns off), never kept from when it opened.
   const [opened, setOpened] = useState<{ at: SheetAt; words: Words | LateWords | null; asking?: string } | null>(null)
-  // A desktop's question, asked in place of the row's buttons: the action's id, read live the same way.
-  const [askingId, setAskingId] = useState<string | undefined>(undefined)
-  const asking = askingId ? list.find(a => a.id === askingId && a.confirm) : undefined
-  // A press that began before the question showed cannot answer it: the pointer that asked may
-  // still be over where its answer now stands.
-  const pressed = useRef(0), askedAt = useRef(0)
-  const fresh = (e: { detail: number }) => !e.detail || pressed.current > askedAt.current
 
   const { on: waiting, failed: refused, press: ask } = usePressed()
   const [ran, setRan] = useState<string>()
@@ -112,13 +105,12 @@ export function HoldRow({ children, actions, label, title, headless = false, car
   const asked = opened?.asking ? list.find(a => a.id === opened.asking && a.confirm) : undefined
   // A question is asked once the menu has gone, at the same place; one whose action has left the row goes with it.
   const sheet: SheetSpec | null = !opened ? null
-    : asked?.confirm ? { at: opened.at, title: asked.confirm.title, confirm: true, groups: [[{ label: asked.confirm.label, icon: asked.icon, red: asked.tone === 'destructive', disabled: asked.disabled, costly: asked.costly, run: () => run(asked) }]] }
+    : asked?.confirm ? { at: opened.at, title: asked.confirm.title, confirm: true, groups: [[{ label: asked.confirm.label, red: asked.tone === 'destructive', disabled: asked.disabled, costly: asked.costly, icon: asked.icon, run: () => run(asked) }]] }
       : opened.asking ? null
         : menu(list, title ?? label, headless, opened.at, opened.words, a => { if (a.confirm) setOpened({ ...opened, asking: a.id }); else run(a) })
-  // A row that can no longer be held (disabled, no actions left, a desktop now) lets go of its menu, and
-  // one no longer on a desktop of its question: neither comes back, as it was, when the row does.
-  useLayoutEffect(() => { if (!hold || (opened?.asking && !asked)) setOpened(null) }, [hold, opened, asked])
-  useLayoutEffect(() => { if (!desktop || disabled || (askingId && !asking)) setAskingId(undefined) }, [desktop, disabled, askingId, asking])
+  // A row that can no longer be held (disabled, no actions left, a desktop now) lets go of its menu, and one that is
+  // disabled or has lost the action of its question: neither comes back, as it was, when the row does.
+  useLayoutEffect(() => { if (disabled || (opened?.asking ? !asked : !hold)) setOpened(null) }, [disabled, hold, opened, asked])
   // A hold moves the focus to the row before its menu opens: the menu's way back is then the row, or
   // its list once the row has gone (below), never what had the focus before (the bell behind a page).
   const held = (at: SheetAt) => {
@@ -162,32 +154,20 @@ export function HoldRow({ children, actions, label, title, headless = false, car
       queueMicrotask(() => parkOnList(list))
     }
   }, [])
-  const choose = (a: RowAction) => {
-    if (a.disabled) return
-    if (a.confirm && askingId !== a.id) {
-      askedAt.current = performance.now()
-      return setAskingId(a.id)
-    }
-    setAskingId(undefined)
-    run(a)
-  }
 
   const name = `hold-row${className ? ` ${className}` : ''}`
-  if (!hold) return <div ref={row} className={name} onPointerDownCapture={() => { pressed.current = performance.now() }}>
+  const drawn = sheet && opened && <HoldsLayers.Provider value><Sheet spec={sheet} opening={opened} onClose={() => setOpened(null)} /></HoldsLayers.Provider>
+  if (!hold) return <><div ref={row} className={name}>
     <div className="hold-row-content">{children}</div>
-    {desktop && list.length > 0 && <div className="hold-row-inline" data-row-action="" role="group" aria-label={asking?.confirm?.title ?? label}>
-      {asking?.confirm ? <>
-        <span className="hold-row-question">{asking.confirm.title}</span>
-        <button type="button" className="button" onClick={e => fresh(e) && setAskingId(undefined)}>Cancel</button>
-        <button type="button" className="button danger" onClick={e => fresh(e) && choose(asking)}>{asking.confirm.label}</button>
-      </> : list.map(a => (
+    {desktop && list.length > 0 && <div className="hold-row-inline" data-row-action="" role="group" aria-label={label}>
+      {list.map(a => (
         <button key={a.id} type="button" className={look(a)} data-action={a.id} disabled={a.disabled}
-          aria-label={a.name ?? a.label} title={a.why ?? a.label} onClick={() => choose(a)}>
+          aria-label={a.name ?? a.label} title={a.why ?? a.label} onClick={e => tap(a, e.currentTarget)}>
           {a.icon ? <Icon name={a.icon} /> : a.label}
         </button>
       ))}
     </div>}
-  </div>
+  </div>{drawn}</>
 
   // The menu is the screen's, never the row's: a row may sit in something that clips or fades what
   // it holds (the wait panel's clip-path, a faded old mention's opacity), so it is drawn over the
@@ -207,6 +187,6 @@ export function HoldRow({ children, actions, label, title, headless = false, car
     <button type="button" className="hold-row-a11y visually-hidden" aria-label={`Actions for ${label}`} aria-haspopup="menu" aria-expanded={Boolean(sheet)}
       onClick={e => { e.stopPropagation(); if (row.current) open(below(row.current)) }}><Icon name="more" size={20} /></button>
   </div>
-  {sheet && opened && <HoldsLayers.Provider value><Sheet spec={sheet} opening={opened} onClose={() => setOpened(null)} /></HoldsLayers.Provider>}
+  {drawn}
   </>
 }

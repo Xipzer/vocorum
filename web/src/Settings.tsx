@@ -52,13 +52,15 @@ import { PressButton, usePressed } from './PressButton.tsx'
 import { arranged, holdMoves, useArranged } from './arrange.ts'
 import { agentless } from './ConnectComputer.tsx'
 import { isGuest, parentName } from './guests/frames.ts'
+import { startAnew } from './signout.ts'
 import { machineName, byChannelOrder, byId, grantGuard, isDm, store, THREAD_TYPES, useGrant, useLifecycle, useStore } from './store.ts'
 import { orNotDone } from './hub-away.ts'
 import { ageIn, clock, clockSeconds, dayMonth, leave, machineLabel, motion, plain, relative, saveTimeFormat, shortDate, topicText, useTimeFormat } from './text.ts'
 import { LIFECYCLE_NOTE, LIFECYCLE_TEXT, wasTitle } from './thread-names.ts'
 import { unheardWords } from './unheard.ts'
 import { AppLock, canLock } from './AppLock.tsx'
-import { Act, Behind, BehindAt, Held, PageHolds, IMAGE_LIMIT, PictureEdit, takeBehind, Thing, ThingSign, useRoomy, ColourChoice, Confirm, currentGuild, Feedback, Group, hex, Item, message, mutedText, Page, PageHead, PageRoom, Radios, Slider, Switch, TextSetting, useFeedback } from './SettingsKit.tsx'
+import { Act, Behind, BehindAt, Held, PageHolds, IMAGE_LIMIT, PictureEdit, takeBehind, Thing, ThingSign, useRoomy, ColourChoice, currentGuild, Feedback, Group, hex, Item, message, mutedText, Page, PageHead, PageRoom, Radios, Slider, Switch, TextSetting, useFeedback } from './SettingsKit.tsx'
+import { Confirm } from './Confirm.tsx'
 import { NotLoaded } from './NotLoaded.tsx'
 import { openTimeline } from './usage/state.ts'
 import { hasTimeline } from './usage/timeline.tsx'
@@ -961,9 +963,8 @@ function DevicesPage({ add }: { add?: { current: boolean } }) {
     setRevoking(null)
     setRevokingOthers(false)
   }
-  const nested = Boolean(renaming || revoking || revokingOthers)
-  const entry = useBackEntry(nested, dismiss)
-  useLayer(nested, entry.back)
+  const entry = useBackEntry(renaming !== null, dismiss)
+  useLayer(renaming !== null, entry.back)
   // A new list invalidates confirmations, including an unchanged count with
   // different devices. A late list must not reinstate a removed session.
   const [unread, setUnread] = useState<string | null>(null)
@@ -1003,7 +1004,7 @@ function DevicesPage({ add }: { add?: { current: boolean } }) {
         if (!current() || revision.current !== request) return
         const result = await api.revokeDevice(device.id)
         if (!current() || revision.current !== request) return
-        if (result.signed_out && device.current) return location.reload()
+        if (result.signed_out && device.current) return startAnew()
         setDevices(list => list?.filter(d => d.id !== device.id) ?? null)
       }
     }, done).finally(() => { if (current() && revision.current === request) dismiss(); setBusy(false) })
@@ -1028,7 +1029,7 @@ function DevicesPage({ add }: { add?: { current: boolean } }) {
     d.push ? 'Notifications on' : 'Notifications off', ...(d.open ? [] : [`Added ${day(d.created_at)}${from(d)}`])]
   const rename = (d: DeviceInfo) => { dismiss(); setRenaming(d.id) }
   const asksOut = (d: DeviceInfo) => (
-    <Confirm text={d.current ? only ? `Log out your only device? To come back, ${owner ? 'run this on the hub’s computer:' : 'ask whoever runs this hub for a new code.'}` : 'Log out this device? You will need a new pairing code.' : `Log out ${inSentence(d.name)}? It will need a new pairing code.`} action="Log Out" onCancel={dismiss} onConfirm={() => revoke([d], `${inSentence(d.name)} is logged out.${letIn(d)}${invited([d])}`)} >
+    <Confirm title={d.current ? only ? 'Log out your only device?' : 'Log out this device?' : `Log out ${inSentence(d.name)}?`} line={d.current ? only ? `To come back, ${owner ? 'run this on the hub’s computer:' : 'ask whoever runs this hub for a new code.'}` : 'You will need a new pairing code.' : 'It will need a new pairing code.'} action="Log Out" icon="signout" danger onClose={dismiss} onConfirm={() => revoke([d], `${inSentence(d.name)} is logged out.${letIn(d)}${invited([d])}`)} >
       {d.current && only && owner && <CommandLine text={`vocorum pair ${d.name.replace(/[^\p{L}\p{N} ._-]/gu, '')}`} />}
     </Confirm>
   )
@@ -1057,7 +1058,8 @@ function DevicesPage({ add }: { add?: { current: boolean } }) {
           {by && <Item label="Added on" value={by.name} />}
         </Group>
         {!d.open && <Group>{renaming === d.id ? nameField(d) : <Act icon="pencil" onPress={() => rename(d)}>Rename</Act>}</Group>}
-        {!d.open && (revoking === d.id ? asksOut(d) : <Group><Act last icon="signout" disabled={busy} onPress={() => { dismiss(); setRevoking(d.id) }}>Log Out</Act></Group>)}
+        {!d.open && <Group><Act last icon="signout" disabled={busy} onPress={() => { dismiss(); setRevoking(d.id) }}>Log Out</Act></Group>}
+        {revoking === d.id && asksOut(d)}
         <Feedback text={feedback.text} />
       </Behind>
     )
@@ -1071,10 +1073,9 @@ function DevicesPage({ add }: { add?: { current: boolean } }) {
             Cancel
           </button>
         </div>
-      ) : revoking === d.id ? (
-        asksOut(d)
       ) : (
         <>
+          {revoking === d.id && asksOut(d)}
           {sign(d, 24)}
           <div className="settings-item-text">
             <div className="settings-label" dir="auto">{d.name}</div>
@@ -1095,7 +1096,7 @@ function DevicesPage({ add }: { add?: { current: boolean } }) {
       )}
     </div>
   )
-  const outOthers = <Confirm text={`Log out ${others.length} other ${others.length === 1 ? 'device' : 'devices'}? Each will need a new pairing code.`} action="Log Out" onCancel={() => setRevokingOthers(false)} onConfirm={revokeOthers} />
+  const outOthers = <Confirm title={`Log out ${others.length} other ${others.length === 1 ? 'device' : 'devices'}?`} line="Each will need a new pairing code." action="Log Out" icon="signout" danger onClose={() => setRevokingOthers(false)} onConfirm={revokeOthers} />
   if (!roomy) {
     const here = devices?.filter((d) => d.current), rest = devices?.filter((d) => !d.current)
     return (
@@ -1109,7 +1110,8 @@ function DevicesPage({ add }: { add?: { current: boolean } }) {
         {!!rest?.length && <Group title="Other Devices">{rest.map(line)}</Group>}
         {/* These come with the devices: how many stand above them is not known before. */}
         {(devices || unread) && <><Group><Act icon="plus" opens onPress={() => { dismiss(); setBehind(NEW) }}>Add a device</Act></Group><MachineColours /></>}
-        {others.length > 0 && (revokingOthers ? outOthers : <Group><Act last icon="signout" disabled={busy} onPress={() => { dismiss(); setRevokingOthers(true) }}>Log Out All Other Devices</Act></Group>)}
+        {others.length > 0 && <Group><Act last icon="signout" disabled={busy} onPress={() => { dismiss(); setRevokingOthers(true) }}>Log Out All Other Devices</Act></Group>}
+        {revokingOthers && outOthers}
         {!opened && <Feedback text={feedback.text} />}
         {opened && page(opened)}
         {behind === NEW && <Behind title="Add a device" root={add?.current} onBack={() => setBehind(null)}><AddDevice onAdded={reload} first={add} titled /></Behind>}
@@ -1132,15 +1134,12 @@ function DevicesPage({ add }: { add?: { current: boolean } }) {
           ) : null
         })}
         {others.length > 0 &&
-          (revokingOthers ? (
-            outOthers
-          ) : (
-            <div className="settings-actions">
-              <button className="button soft-danger" disabled={busy} onClick={() => { dismiss(); setRevokingOthers(true) }}>
-                Log Out All Other Devices
-              </button>
-            </div>
-          ))}
+          <div className="settings-actions">
+            <button className="button soft-danger" disabled={busy} onClick={() => { dismiss(); setRevokingOthers(true) }}>
+              Log Out All Other Devices
+            </button>
+          </div>}
+        {revokingOthers && outOthers}
         <Feedback text={feedback.text} />
       </Group>
       {/* A phone turned upright has the code he made here on the page it has for that. */}
@@ -1693,18 +1692,12 @@ function UseRecording({ state, onLeave }: { state: HubState; onLeave: () => void
         </button>
       )}
       {state.telemetry === true && <TouchDisplay />}
-      {erasing ? (
-        <Confirm text="Erase everything recorded so far? This can’t be undone." action="Erase" onCancel={() => setErasing(false)} onConfirm={() => feedback.run(async () => {
-          await api.eraseTelemetry()
-          setErasing(false)
-        }, 'What was recorded is erased.')} />
-      ) : (
-        <Item label="Erase what was recorded">
-          <button className="button soft-danger" onClick={() => setErasing(true)}>
-            Erase
-          </button>
-        </Item>
-      )}
+      <Item label="Erase what was recorded">
+        <button className="button soft-danger" onClick={() => setErasing(true)}>
+          Erase
+        </button>
+      </Item>
+      {erasing && <Confirm title="Erase everything recorded so far?" line="This can’t be undone." action="Erase" icon="trash" danger onClose={() => setErasing(false)} onConfirm={() => feedback.run(() => api.eraseTelemetry(), 'What was recorded is erased.')} />}
       <Feedback text={feedback.text} />
     </Group>
   )

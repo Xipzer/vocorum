@@ -2,8 +2,10 @@
 
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { CountBadge } from '../CountBadge.tsx'
+import { Confirm } from '../Confirm.tsx'
 import { Dialog } from '../Dialog.tsx'
 import { FormError } from '../ErrorNote.tsx'
+import { because } from '../failure.ts'
 import { Row, Rows } from '../first/First.tsx'
 import { Icon, type IconName } from '../icons.tsx'
 import { appCan, appInfo } from '../native.ts'
@@ -73,17 +75,10 @@ function HubTile({ hub: h, onPress }: { hub: HubPlace; onPress: (el: HTMLElement
 /** Takes the hub of this page out of the app. The log out of today, for this place alone. */
 function RemoveHub({ onClose }: { onClose: () => void }) {
   const here = useHubs().find((h) => h.here)
-  const { busy, error, run } = useAsk('It was not removed.')
+  const [wrong, setWrong] = useState<string | null>(null)
   if (!here) return null
-  return (
-    <Dialog title={`Remove ${inSentence(here.name)}?`} className="hub-name" onClose={onClose} footer={(close) => <>
-      <button type="button" className="button" onClick={close}>Cancel</button>
-      <button type="button" className="button danger" disabled={busy} onClick={() => void run(signOut, () => {})}><Waits on={busy} failed={!!error}>Remove</Waits></button>
-    </>}>
-      <p>Only this app forgets it. Drafts you have not sent go with it.{here.own && ' This app also gets its updates from it.'}</p>
-      <FormError>{error}</FormError>
-    </Dialog>
-  )
+  return <Confirm title={`Remove ${inSentence(here.name)}?`} line={`Only this app forgets it. Drafts you have not sent go with it.${here.own ? ' This app also gets its updates from it.' : ''}`} action="Remove" icon="signout" danger wrong={wrong} onClose={onClose}
+    onConfirm={() => { setWrong(null); return signOut().catch((e: unknown) => { setWrong(because('It was not removed.', e)); return false }) }} />
 }
 
 /** A way out on a page with no rail, where no notice is drawn either: what failed is said here. A row of a card, or a button of its own. */

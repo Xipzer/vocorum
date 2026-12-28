@@ -83,7 +83,7 @@ test.skipIf(!behaviour)('another account is signed in here: a refused delete is 
     const reads: string[] = []
     p.on('request', (r) => { if (r.url().includes(`/channels/${f.demo.website.id}/messages`)) reads.push(r.url()) })
     await p.getByRole('region', { name: 'Message selection' }).getByRole('button', { name: 'Delete', exact: true }).click()
-    await p.getByRole('dialog').getByRole('button', { name: 'Delete', exact: true }).click()
+    await p.getByRole('alertdialog').getByRole('button', { name: 'Delete', exact: true }).click()
     await p.getByRole('region', { name: 'Message selection' }).getByRole('alert').filter({ hasText: 'Another account is signed in here now.' }).waitFor()
     await p.waitForTimeout(500)
     expect(reads).toEqual([])
@@ -102,7 +102,7 @@ test.skipIf(!behaviour)('messages that are gone on the hub leave the selection b
     // Gone behind the page's back: no event tells it.
     await f.hub.twin.prisma.message.delete({ where: { id: mine[1]! } })
     await p.getByRole('region', { name: 'Message selection' }).getByRole('button', { name: 'Delete', exact: true }).click()
-    await p.getByRole('dialog').getByRole('button', { name: 'Delete', exact: true }).click()
+    await p.getByRole('alertdialog').getByRole('button', { name: 'Delete', exact: true }).click()
     await expect.poll(() => reads.length).toBeGreaterThan(0)
     await p.locator(`[data-pick-id="${mine[1]}"]`).waitFor({ state: 'detached' })
     await p.getByRole('region', { name: 'Message selection' }).getByRole('alert').filter({ hasText: 'The selection changed. Review the remaining messages.' }).waitFor()

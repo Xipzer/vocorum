@@ -227,7 +227,7 @@ test.skipIf(!ready)('discard after a failed recording save removes the interrupt
     await kept.getByRole('link', { name: 'Save audio' }).waitFor()
     expect(uploads).toEqual([])
     await kept.getByRole('button', { name: 'Discard', exact: true }).click()
-    await page.getByRole('menuitem', { name: 'Discard' }).click()
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Discard' }).click()
     await kept.waitFor({ state: 'detached' })
     expect(await page.evaluate(() => new Promise<number>((resolve, reject) => {
       const db = indexedDB.open('vocorum-voice-drafts')
@@ -270,7 +270,7 @@ test.skipIf(!ready)('closing a recording tab recovers playable audio in its own 
     await link.waitFor()
     expect(uploads).toEqual([])
     await draft.getByRole('button', { name: 'Discard', exact: true }).click()
-    await other.getByRole('menuitem', { name: 'Discard' }).click()
+    await other.getByRole('alertdialog').getByRole('button', { name: 'Discard' }).click()
     await draft.waitFor({ state: 'detached' })
     // The menu goes with a step back, which would break the reload off.
     await other.waitForFunction(() => !history.state?.layers?.length)
@@ -302,7 +302,7 @@ test.skipIf(!ready)('leaving the channel keeps the recording there and lets go o
     await back()
     await draft.getByRole('link', { name: 'Save audio' }).waitFor()
     await draft.getByRole('button', { name: 'Discard', exact: true }).click()
-    await page.getByRole('menuitem', { name: 'Discard' }).click()
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Discard' }).click()
     await draft.waitFor({ state: 'detached' })
 
     // The microphone opens after the chat has gone: closed at once, and never recorded from.
@@ -472,7 +472,7 @@ test.skipIf(!ready)('the microphone going away mid-recording sends nothing: the 
     await draft.getByRole('button', { name: 'Discard', exact: true }).click()
     expect(await draft.count()).toBe(1)
     await expect.poll(kept).toBe(1)
-    await page.getByRole('menuitem', { name: 'Discard' }).click()
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Discard' }).click()
     await draft.waitFor({ state: 'detached' })
     expect(await kept()).toBe(0)
     expect(await voiceNotes(page).count()).toBe(before + 1)

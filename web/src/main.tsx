@@ -12,6 +12,7 @@ import { call } from './api.ts'
 import { applyDisplay, savedDisplay } from './display.ts'
 import { First, Head } from './first/First.tsx'
 import { Icon } from './icons.tsx'
+import { Questions } from './Confirm.tsx'
 import { installCopy } from './copy-selection.ts'
 import { keepFresh, uiMounted } from './fresh.ts'
 import { forgetLastRead } from './last-read.ts'
@@ -123,6 +124,7 @@ createRoot(document.getElementById('root')!).render(
       <Profiler id="app" onRender={rendered}>
         <App />
       </Profiler>
+      <Questions />
       <UpdateCheck />
       <ErrorPills />
       <Mounted />

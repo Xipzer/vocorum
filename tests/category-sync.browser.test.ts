@@ -17,7 +17,7 @@ for (const theme of ['vocorum', 'dark']) test.skipIf(!ready)(`review, cancel, re
   const category = await create('Studio', P.SEND_MESSAGES), name = `plans-${theme}`
   const channel = await create(name, P.VIEW_CHANNEL, category.id)
   const button = (name: string) => p.locator('.settings-layer').getByRole('button', { name, exact: true })
-  const review = button('Review permissions'), sync = button('Sync permissions')
+  const review = button('Review permissions'), sync = p.getByRole('button', { name: 'Sync permissions', exact: true })
   const shots = process.env['HUB_SCREENSHOTS']
   const shot = async (step: string) => { if (shots) await p.screenshot({ path: `${shots}/${theme}-${step}.png` }) }
   const writes: string[][] = []
@@ -39,7 +39,7 @@ for (const theme of ['vocorum', 'dark']) test.skipIf(!ready)(`review, cancel, re
     await button('Permissions').click()
     await review.click()
     await sync.waitFor()
-    const group = p.locator('.settings-group').filter({ has: p.getByRole('alertdialog', { name: 'Sync permissions' }) })
+    const group = p.locator('.confirm-card')
     expect(await group.innerText()).toContain('View Channels: Deny → Inherit')
     expect(await group.innerText()).toContain('Send Messages: Inherit → Deny')
     await shot('review')

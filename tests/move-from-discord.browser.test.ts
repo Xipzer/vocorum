@@ -89,7 +89,7 @@ for (const size of ['desktop', 'phone'] as const)
       await back()
       await press(garden, 'Stop')
       await shot(p, `${size}-7-stop`)
-      await p.locator('.confirm-card').getByRole('button', { name: 'Stop' }).click()
+      await p.getByRole('alertdialog').getByRole('button', { name: 'Stop' }).click()
       await expect.poll(() => row.locator('.settings-item-note').textContent()).toBe('Starting your own Kimaki on Discord again.')
       expect(asked).toEqual(['POST {"copy":true}', 'PATCH {}', 'DELETE'])
       now.say = { ...NOW, here: false }

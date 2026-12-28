@@ -4,14 +4,17 @@
 import { Outlines } from './Outlines.tsx'
 import { NotLoaded } from './NotLoaded.tsx'
 import { SheetDismiss } from './SheetDismiss.tsx'
-import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useReducer, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from 'react'
+import { FormError } from './ErrorNote.tsx'
+import { PressButton, usePressed } from './PressButton.tsx'
+import { Waits } from './WaitRing.tsx'
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useId, useReducer, useRef, useState, useSyncExternalStore, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject } from 'react'
 import { createPortal, flushSync } from 'react-dom'
 import { Icon, Tick, type IconName } from './icons.tsx'
 import { useBackEntry, useModal } from './layers.ts'
 import { beside as placedBeside, dropped, fitX, fitY, safe } from './place.ts'
 import { leave } from './text.ts'
 import { strayPress } from './own-press.ts'
-import { byKey } from './last-input.ts'
+import { byKey, lastPlace, lastPressed } from './last-input.ts'
 import { Switch } from './Switch.tsx'
 import { DESKTOP, isDesktop, keyboardGoing, onceLetGo, PHONE, useMediaQuery } from './viewport.ts'
 import { goesWith, loweredIn } from './follow.ts'
@@ -41,7 +44,7 @@ export type SheetAt = { x: number; y: number } | ({ rect: DOMRect; align: 'start
   /** Where the anchor is now, or null once it is gone: a window resized under an open sheet moves what it opened from. */
   measure?: () => DOMRect | null
 }
-export type SheetSpec = { /** The chat or server whose menu it is: it closes once his rights there are others than as it opened. */ of?: string; /** What it shows once the rest has loaded: it opens at once on what is known and fills in place (a thread's Model, while its bot answers). Never rejects. */ later?: Promise<SheetSpec>; /** The same sheet read anew, for Retry on a `failed` row. */ again?: () => SheetSpec; /** What the sheet is, the same each time it is drawn: one that goes for a rotation comes back in its place on the stack and in history (layers.ts). */ place?: string; /** A phone: the sheet has a half height it opens at, showing `shown` of the screen's height with what is under it in view above (0.6: its top 40% down, the message sheet as Discord's); drawn up it stands at its whole height. `from`: the parts a finger moves it by when what is inside scrolls by itself (the emoji picker's head); without it a finger moves it from anywhere on it, a row included. */ half?: { shown: number; from?: string }; /** A touch tablet (an iPad) shows it as a phone does: a sheet from the bottom, centred (a file's options, as Discord's). One opened at a point (a long press) is shown so there without asking. */ tablet?: boolean; /** It is what a chat's name opens (a direct message's person): a touch tablet shows it as a whole page, as any chat's. */ page?: boolean; /** An iPad shows it as a form sheet: a card in the middle of the dimmed app, Discord iPad's 936pt wide and 32pt from the top and the foot (his own profile, from the user bar). */ form?: boolean; title: string; subtitle?: string; badge?: ReactNode; /** Phones: shown under the title, before the actions (a file's picture). */ preview?: ReactNode; /** Phones: one action as a full-width button under the rest (Remove file). */ wide?: SheetAction; groups: SheetAction[][]; /** Phones: a heading over each group, by index. */ headings?: Array<string | undefined>; at?: SheetAt; plain?: boolean; /** A question before an action: the title stays on desktop too. */ confirm?: boolean; /** A card (a profile) in place of the title and actions. Focus starts on its `data-autofocus` element, else on the card. */ card?: (finish: (run: () => void) => void) => ReactNode; /** A bar that stands at a card's foot, which what it holds scrolls under. */ foot?: (finish: (run: () => void) => void) => ReactNode; cardClass?: string; /** The rows a card draws, when it is a list: a touch that began before they changed presses none of them. */ rows?: unknown; /** It floats at its anchor on phones too, not a bottom sheet: a card (the emoji picker), or a phone's small menu beside what was held (a server's icon). */ popover?: boolean; /** A row over the items (the message menu's quick reactions); `phone`: in the bottom sheet. */ lead?: (finish: (run: () => void) => void, phone: boolean) => ReactNode; /** Phones: no title over the items (the message is in view, as in Discord's iPhone sheet). */ headless?: boolean; }
+export type SheetSpec = { /** The chat or server whose menu it is: it closes once his rights there are others than as it opened. */ of?: string; /** What it shows once the rest has loaded: it opens at once on what is known and fills in place (a thread's Model, while its bot answers). Never rejects. */ later?: Promise<SheetSpec>; /** The same sheet read anew, for Retry on a `failed` row. */ again?: () => SheetSpec; /** What the sheet is, the same each time it is drawn: one that goes for a rotation comes back in its place on the stack and in history (layers.ts). */ place?: string; /** A phone: the sheet has a half height it opens at, showing `shown` of the screen's height with what is under it in view above (0.6: its top 40% down, the message sheet as Discord's); drawn up it stands at its whole height. `from`: the parts a finger moves it by when what is inside scrolls by itself (the emoji picker's head); without it a finger moves it from anywhere on it, a row included. */ half?: { shown: number; from?: string }; /** A touch tablet (an iPad) shows it as a phone does: a sheet from the bottom, centred (a file's options, as Discord's). One opened at a point (a long press) is shown so there without asking. */ tablet?: boolean; /** It is what a chat's name opens (a direct message's person): a touch tablet shows it as a whole page, as any chat's. */ page?: boolean; /** An iPad shows it as a form sheet: a card in the middle of the dimmed app, Discord iPad's 936pt wide and 32pt from the top and the foot (his own profile, from the user bar). */ form?: boolean; title: string; subtitle?: string; badge?: ReactNode; /** Phones: shown under the title, before the actions (a file's picture). */ preview?: ReactNode; /** Phones: one action as a full-width button under the rest (Remove file). */ wide?: SheetAction; groups: SheetAction[][]; /** Phones: a heading over each group, by index. */ headings?: Array<string | undefined>; at?: SheetAt; plain?: boolean; /** A question before an action: its title, a grey line at most, and what it does as a button over its whole width. Leaving it is Cancel. */ confirm?: boolean; /** Of a question: why its act did not go, under the line. */ wrong?: ReactNode; /** A card (a profile) in place of the title and actions. Focus starts on its `data-autofocus` element, else on the card. */ card?: (finish: (run: () => void) => void) => ReactNode; /** A bar that stands at a card's foot, which what it holds scrolls under. */ foot?: (finish: (run: () => void) => void) => ReactNode; cardClass?: string; /** The rows a card draws, when it is a list: a touch that began before they changed presses none of them. */ rows?: unknown; /** It floats at its anchor on phones too, not a bottom sheet: a card (the emoji picker), or a phone's small menu beside what was held (a server's icon). */ popover?: boolean; /** A row over the items (the message menu's quick reactions); `phone`: in the bottom sheet. */ lead?: (finish: (run: () => void) => void, phone: boolean) => ReactNode; /** Phones: no title over the items (the message is in view, as in Discord's iPhone sheet). */ headless?: boolean; }
 
 /** A menu that drops from the clicked control. */
 /** An anchor's live box, or null while it is gone or not laid out (an element hidden by a layout change). */
@@ -50,6 +53,13 @@ export const measured = (rect: () => DOMRect | null) => () => {
   return r && (r.width || r.height) ? r : null
 }
 export const below = (el: Element, align: 'start' | 'end' = 'end'): SheetAt => ({ rect: el.getBoundingClientRect(), align, measure: measured(() => el.isConnected ? el.getBoundingClientRect() : null) })
+/** Where a question opens that was given no place: under what was just pressed, or where that was if it has gone (a menu's row). */
+export function belowPressed(): SheetAt | undefined {
+  const el = byKey() ? document.activeElement : lastPressed()
+  if (!el || el === document.body || !el.getClientRects().length) return lastPlace() ?? undefined
+  const { left, right } = el.getBoundingClientRect()
+  return below(el, left + right < window.innerWidth ? 'start' : 'end')
+}
 /** One that drops from a control in a chat: up, where down would cover the message box. */
 export const belowInChat = (el: Element): SheetAt => ({ rect: el.getBoundingClientRect(), align: 'start', measure: measured(() => el.isConnected ? el.getBoundingClientRect() : null), floor: () => el.closest('.chat-history')?.getBoundingClientRect().bottom })
 /** A popout beside the clicked control, its top level with the control's. */
@@ -65,8 +75,9 @@ export const useBackCloses = (open: boolean, onBack: () => void) => void useBack
 const TOUCH = '(hover: none) and (pointer: coarse)'
 
 /** Where the keyboard comes into a menu: its first row, or the menu itself where a row is costly, with nothing to press under it. */
-const firstStop = (menu: HTMLElement | null | undefined) => (menu?.querySelector('[data-costly]') ? menu : menu?.querySelector<HTMLElement>('.sheet-item:not(:disabled)'))
-const costs = (spec: SheetSpec) => spec.groups.some((g) => g.some((a) => a.costly))
+const firstStop = (menu: HTMLElement | null | undefined) => (menu?.querySelector('[data-costly]') ? menu : menu?.querySelector<HTMLElement>(ACTS))
+const ACTS = ':is(.sheet-item, .sheet-answer):not(:disabled)'
+const costs = (spec: SheetSpec) => spec.groups.some((g) => g.some((a) => a.costly || (spec.confirm && a.red)))
 
 /** The rows of an open menu whose cause is gone. By the clock too: a sleep ends with nothing coming in. */
 function useOver(spec: SheetSpec) {
@@ -90,7 +101,7 @@ type Picker = { trigger: HTMLButtonElement; body: (finish: (run: () => void) => 
 
 /** `opening`: what stays the same from an opening to its end. Needed wherever the spec is made anew at each draw: without it
  *  a draw that comes while the sheet leaves counts as the next opening, and the sheet comes back. */
-type SheetProps = { spec: SheetSpec & { signal?: AbortSignal }; onClose: () => void; picker?: Picker; opening?: object }
+type SheetProps = { spec: SheetSpec & { signal?: AbortSignal }; onClose: () => void; /** It starts to go: `onClose` comes once it is out of sight. */ onLeave?: () => void; picker?: Picker; opening?: object }
 
 /** Inside something that holds fixed layers to its own box: a phone's sheet (a page held in a
  *  drawer, ChannelPage), which a finger moves and which scrolls, or the computer's channel column,
@@ -116,7 +127,7 @@ const LIST = 680
 
 /** One sheet at a time, but one opened while the last still slides away (a quick second tap)
  *  is a new sheet over it: the leaving one ends only itself, and the new one stays open. */
-export function Sheet({ spec, onClose, picker, opening = spec }: SheetProps) {
+export function Sheet({ spec, onClose, onLeave, picker, opening = spec }: SheetProps) {
   const nested = useContext(HoldsLayers)
   const [key, setKey] = useState(0)
   const [gone, setGone] = useState<Array<{ key: number; spec: SheetSpec; picker?: Picker }>>([])
@@ -158,6 +169,7 @@ export function Sheet({ spec, onClose, picker, opening = spec }: SheetProps) {
   const leavingOf = (k: number) => (leaves: boolean) => {
     if (k !== current.current) return
     leaving.current = leaves ? latest.current : null
+    if (leaves) onLeave?.()
     // Not gone after all: it takes what came meanwhile.
     if (!leaves && drawn.current !== latest.current.spec) { fills.current?.(); redraw() }
   }
@@ -190,7 +202,20 @@ function wordsOver(field: Element, top: number) {
   return at && at.top < top && top - at.top <= NEAR_WORDS ? at.top : top
 }
 
-function SheetCard({ spec, onClose, picker, onLeaving, onAgain, onStep, fills }: SheetProps & { fills?: RefObject<(() => void) | null>; onLeaving: (leaves: boolean) => void; onAgain: () => void; onStep: (to: SheetSpec) => void }) {
+type Place = { left: number; top: number; maxHeight?: number; transformOrigin?: string } | { left: number; bottom: number; maxHeight?: number } | null
+/** A question near an edge moves over the pointer that asked it: there its answer would be under the second press of a double one.
+ *  It then stands over the pointer, or beside it. */
+function clearOf(pointer: { x: number; y: number } | null, el: HTMLElement, at: Place): Place {
+  const acts = el.querySelector<HTMLElement>(':scope > :is(.sheet-answers, .sheet-rows)')
+  if (!pointer || !acts || !at) return at
+  const { offsetWidth: width, offsetHeight: height } = el, top = 'top' in at ? at.top : window.innerHeight - at.bottom - height
+  if (pointer.x < at.left || pointer.x > at.left + width || pointer.y < top + acts.offsetTop || pointer.y > top + height) return at
+  const over = pointer.y - 8 - height
+  if (over >= 8 + safe().top) return { left: at.left, top: over }
+  return { left: pointer.x - 8 - width >= 8 ? pointer.x - 8 - width : fitX(pointer.x + 8, width), top }
+}
+
+function SheetCard({ spec, onClose, picker, onLeaving, onAgain, onStep, fills }: Omit<SheetProps, 'onLeave'> & { fills?: RefObject<(() => void) | null>; onLeaving: (leaves: boolean) => void; onAgain: () => void; onStep: (to: SheetSpec) => void }) {
   const panel = useRef<HTMLDivElement>(null)
   const layer = useRef<HTMLDivElement>(null)
   const press = useLayerPress(spec.signal ?? (spec.card ? spec.rows ?? spec.title : spec))
@@ -230,7 +255,7 @@ function SheetCard({ spec, onClose, picker, onLeaving, onAgain, onStep, fills }:
   const room = useRef(0)
   // How it felt (perf.ts): from the touch that opened it to its first frame.
   useLayoutEffect(() => mark('sheet-open', { shown: true }), [])
-  const [pos, setPos] = useState<{ left: number; top: number; maxHeight?: number; transformOrigin?: string } | { left: number; bottom: number; maxHeight?: number } | null>(null)
+  const [pos, setPos] = useState<Place>(null)
   // A picked action runs once the Back that closes this sheet has landed, so an action
   // that navigates (or opens another sheet) is not undone by it.
   const after = useRef<(() => void) | null>(null)
@@ -252,7 +277,7 @@ function SheetCard({ spec, onClose, picker, onLeaving, onAgain, onStep, fills }:
   // does, whoever opens it, and so does a card with no shape of its own there (a person's); what a
   // long press opens there is still the sheet card.
   const paged = (useContext(PageMenus) || Boolean(spec.page)) && !pressed && !spec.form && !(spec.card && spec.tablet) && !spec.confirm && !picker
-  const isPhone = (narrow || ((Boolean(spec.tablet) || paged || Boolean(spec.form) || pressed) && touchWide)) && !spec.popover
+  const isPhone = (narrow || ((Boolean(spec.tablet) || Boolean(spec.confirm) || paged || Boolean(spec.form) || pressed) && touchWide)) && !spec.popover
   // A small menu beside what was held (a server's icon), on a touch screen: it grows from there.
   const pop = Boolean(spec.popover) && (narrow || (touchWide && !spec.card))
   const formCard = Boolean(spec.form) && touchWide && !spec.popover
@@ -351,7 +376,7 @@ function SheetCard({ spec, onClose, picker, onLeaving, onAgain, onStep, fills }:
         return
       }
       if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
-      const items = [...((depth ? panels.current[depth - 1] : panel.current)?.querySelectorAll<HTMLElement>(':scope > .sheet-group > .sheet-item:not(:disabled)') ?? [])]
+      const items = [...((depth ? panels.current[depth - 1] : panel.current)?.querySelectorAll<HTMLElement>(`:scope > :is(.sheet-group, .sheet-answers) > ${ACTS}`) ?? [])]
       if (!items.length) return
       e.preventDefault()
       e.stopPropagation()
@@ -513,6 +538,8 @@ function SheetCard({ spec, onClose, picker, onLeaving, onAgain, onStep, fills }:
   useEffect(() => {
     if (!placed || focused.current) return
     focused.current = true
+    // A question takes the focus itself: it is read out, and nothing in it is under the key that asked.
+    if (spec.confirm) return onceLetGo(() => panel.current?.focus({ preventScroll: true }))
     if (!picker && (spec.card || !byKey())) {
       // Opened by a finger, a text field is left for the finger: focused, it raises the keyboard over the card.
       const start = panel.current?.querySelector<HTMLElement>('[data-autofocus]')
@@ -585,6 +612,7 @@ function SheetCard({ spec, onClose, picker, onLeaving, onAgain, onStep, fills }:
       // Still loading, it takes the room it is about to need, and does not change sides once filled.
       else if ('rect' in at) setPos((was) => dropped(at.rect, width, spec.later ? Math.max(height, FILLED) : height, at.align, at.pane, { floor: at.floor?.(), up: Boolean(was && 'bottom' in was), scrolls }))
       else setPos({ left: fitX(at.x, width), top: fitY(at.y, offsetHeight) })
+      if (spec.confirm) setPos((was) => clearOf(lastPlace(), el, was))
     }
     place()
     again.current = place
@@ -671,13 +699,21 @@ function SheetCard({ spec, onClose, picker, onLeaving, onAgain, onStep, fills }:
   }
   const finish = (run: () => void, duringTap = false) => {
     if (closing.current || ended.current || spec.signal?.aborted) return
-    // A confirmed action happens as the question starts to leave, not after it; a small menu's too,
-    // whose rows open the next sheet over it as it goes.
-    if (spec.confirm || pop || duringTap) { run(); close(); return }
+    // A small menu's happens as it starts to leave, not after: its rows open the next sheet over it as it goes.
+    if (pop || duringTap) { run(); close(); return }
     const act = spec.signal ? () => { if (!spec.signal?.aborted) run() } : run
     if (entry.isTop()) after.current = act
     else window.setTimeout(act, 0)
     close()
+  }
+
+  // What was asked happens as the question starts to leave. Where it goes to the hub, the question stays until that has
+  // answered; after a refusal (`false`), and once he called it off himself (`null`), it stands.
+  const answer = (run: () => unknown) => {
+    if (closing.current || ended.current || spec.signal?.aborted) return
+    const said = run()
+    if (!(said instanceof Promise)) return close()
+    return said.then((is: unknown) => { if (panel.current && !ended.current && is !== false && is !== null) close(); return is })
   }
 
   // One column of words: where a group has icons, a row without one keeps its place free. And one of values before the chevrons.
@@ -741,12 +777,25 @@ function SheetCard({ spec, onClose, picker, onLeaving, onAgain, onStep, fills }:
     )
   }
 
+  const said = useId()
   const titles = (spec: SheetSpec) => (
     <div className="sheet-titles">
       <div className="sheet-title" dir="auto">{spec.title}</div>
-      {spec.subtitle && <div className="sheet-sub" dir="auto">{spec.subtitle}</div>}
+      {spec.subtitle && <div className="sheet-sub" id={spec.confirm ? said : undefined} dir="auto">{spec.subtitle}</div>}
+      {spec.wrong && <FormError>{spec.wrong}</FormError>}
     </div>
   )
+  // An act that says something of itself is one of a few to pick from: a row, as in a menu.
+  const answers = (spec: SheetSpec, depth: number) => {
+    const [first] = spec.groups.flat(), row = ANSWERS[isPhone ? 'drawer' : 'card'] === 'row'
+    return first && spec.confirm && !first.sub && <div className={row ? 'sheet-group sheet-rows' : 'sheet-answers'}>
+      {spec.groups.flat().map((a) => {
+        const it = { act: a, gone: depth === 0 && over.includes(a.label), press: () => answer(a.run) }
+        return row ? <AnswerRow key={a.itemKey ?? a.label} {...it} /> : <Answer key={a.itemKey ?? a.label} {...it} first={a === first} />
+      })}
+      <button type="button" className="visually-hidden" tabIndex={-1} onClick={close} aria-label="Cancel" />
+    </div>
+  }
   const grab = isPhone && !whole && !formCard && <div className="grab" />
   const card = spec.card && <HoldsLayers.Provider value={isPhone}>{spec.card(finish)}</HoldsLayers.Provider>
 
@@ -803,7 +852,7 @@ function SheetCard({ spec, onClose, picker, onLeaving, onAgain, onStep, fills }:
           if (from instanceof Element && offTop(from) && (from === e.currentTarget || (picker && from.matches('.choice-options')))) setHalf(false)
         } : undefined)}
         className={`sheet${atHalf ? ` half${resting?.from ? '' : ' grip'}` : ''}${spec.plain && !isPhone ? ' plain' : ''}${spec.confirm ? ' confirm' : ''}${picker ? ' choice-sheet' : ''}${spec.card ? ` ${spec.cardClass ?? 'profile-sheet'}` : ''}${spec.foot ? ' footed' : ''}`}
-        role={picker || spec.card ? 'dialog' : 'menu'} aria-modal={picker || spec.card ? true : undefined} aria-label={spec.title || undefined} tabIndex={picker || spec.card || costs(spec) ? -1 : undefined}
+        role={picker || spec.card ? 'dialog' : spec.confirm ? 'alertdialog' : 'menu'} aria-modal={picker || spec.card || spec.confirm ? true : undefined} aria-label={spec.title || undefined} aria-describedby={spec.confirm && spec.subtitle ? said : undefined} tabIndex={picker || spec.card || spec.confirm || costs(spec) ? -1 : undefined}
         onPointerDownCapture={press}
         style={isPhone ? (shown ? { '--half-rise': `${shown * 100}dvh` } as React.CSSProperties : undefined) : (pos ?? { visibility: 'hidden' })}
         onPointerDown={(e) => {
@@ -871,7 +920,7 @@ function SheetCard({ spec, onClose, picker, onLeaving, onAgain, onStep, fills }:
         </div>}
         {!picker && spec.lead && <div className="sheet-lead">{spec.lead(finish, isPhone)}</div>}
         {isPhone && !picker && spec.preview && <div className="sheet-preview">{spec.preview}</div>}
-        {picker ? picker.body(finish, close) : spec.groups
+        {picker ? picker.body(finish, close) : answers(spec, 0) || spec.groups
           .map((group, i) => ({ group, heading: isPhone ? spec.headings?.[i] : undefined }))
           .filter(({ group }) => group.length)
           .map(({ group, heading }, i) => [
@@ -887,9 +936,9 @@ function SheetCard({ spec, onClose, picker, onLeaving, onAgain, onStep, fills }:
           </button>
         )}
         {path.map((fly, i) => (
-          <div key={`${i}:${fly.label}`} ref={el => { panels.current[i] = el }} className="sheet plain sheet-fly" role="menu" aria-label={fly.spec.title} tabIndex={costs(fly.spec) ? -1 : undefined} onPointerEnter={() => window.clearTimeout(flyTimer.current)}>
+          <div key={`${i}:${fly.label}`} ref={el => { panels.current[i] = el }} className="sheet plain sheet-fly" role={fly.spec.confirm ? 'alertdialog' : 'menu'} aria-label={fly.spec.title} tabIndex={costs(fly.spec) ? -1 : undefined} onPointerEnter={() => window.clearTimeout(flyTimer.current)}>
             {fly.spec.confirm && <div className="sheet-head">{titles(fly.spec)}</div>}
-            {fly.spec.groups.filter((group) => group.length).map((group, g) => (
+            {answers(fly.spec, i + 1) || fly.spec.groups.filter((group) => group.length).map((group, g) => (
               <div key={g} className="sheet-group">{items(group, i + 1)}</div>
             ))}
           </div>
@@ -897,6 +946,30 @@ function SheetCard({ spec, onClose, picker, onLeaving, onAgain, onStep, fills }:
       </div>
     </div>
   )
+}
+
+/** How a question draws what it does: `button`, over its whole width, red where something is lost and green where it only goes
+ *  on, or `row`, as in a menu, with its sign and in red words. For the drawer from below, and for the card on a computer. */
+const ANSWERS: Record<'drawer' | 'card', 'button' | 'row'> = { drawer: 'button', card: 'row' }
+
+type Answers = { act: SheetAction; gone: boolean; press: () => unknown }
+/** The second press of a double click, which asked, does not answer. A finger comes back to the same place on purpose. */
+const asked = (e: ReactMouseEvent) => strayPress(e) || (e.detail > 1 && (e.nativeEvent as PointerEvent).pointerType !== 'touch')
+
+/** The first of several is the full one. */
+function Answer({ act, first, gone, press }: Answers & { first: boolean }) {
+  const look = act.red ? (first ? 'danger' : 'soft-danger') : first ? 'success' : ''
+  return <PressButton className={`button wide sheet-answer ${look}`} data-costly={act.red || act.costly ? '' : undefined} disabled={act.disabled || gone}
+    onPress={press} stray={asked}>{act.label}</PressButton>
+}
+
+/** While it is under way the ring stands in the place of its sign. */
+function AnswerRow({ act, gone, press }: Answers) {
+  const { on, failed, press: go } = usePressed()
+  return <button type="button" className={`sheet-item sheet-answer${act.red ? ' red' : ''}`} data-costly={act.red || act.costly ? '' : undefined} aria-label={on ? `${act.label}, waiting` : undefined} disabled={act.disabled} aria-disabled={on || gone || undefined}
+    onClick={(e) => { if (!asked(e) && !gone) void go(press) }}>
+    <Waits icon={act.icon ?? (act.red ? 'warn' : 'check')} size={20} on={on} failed={failed} /><span className="sheet-item-text" dir="auto">{act.label}</span>
+  </button>
 }
 
 // A touch belongs to the control and layout it began on. If the surface

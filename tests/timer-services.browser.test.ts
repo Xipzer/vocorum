@@ -66,16 +66,22 @@ test.skipIf(!behaviour)('a timer reads how often it runs and why its last run fa
   expect(rows.some((r) => r.includes('New version'))).toBe(false)
   // Run now starts the job once; the schedule stays.
   await panel(p).getByRole('button', { name: 'Run now' }).click()
-  await p.locator('.sheet').getByRole('menuitem', { name: 'Run now' }).click()
+  // The second press of a double one does not answer.
+  await p.waitForTimeout(600)
+  await p.getByRole('alertdialog').getByRole('button', { name: 'Run now' }).click()
   await expect.poll(said).toBe('Runs every 2 hours · running now')
   expect(await panel(p).getByRole('button', { name: 'Running' }).isDisabled()).toBe(true)
   // Pause stops the timer, not the job, and the page says the schedule is paused; Resume starts it.
   await panel(p).getByRole('button', { name: 'Pause schedule' }).click()
-  await p.locator('.sheet').getByRole('menuitem', { name: 'Pause schedule' }).click()
+  // The second press of a double one does not answer.
+  await p.waitForTimeout(600)
+  await p.getByRole('alertdialog').getByRole('button', { name: 'Pause schedule' }).click()
   await expect.poll(said).toBe('Schedule paused · running now')
   expect(await panel(p).locator('dd').first().innerText()).toBe('paused')
   await panel(p).getByRole('button', { name: 'Resume schedule' }).click()
-  await p.locator('.sheet').getByRole('menuitem', { name: 'Resume schedule' }).click()
+  // The second press of a double one does not answer.
+  await p.waitForTimeout(600)
+  await p.getByRole('alertdialog').getByRole('button', { name: 'Resume schedule' }).click()
   await expect.poll(said).toBe('Runs every 2 hours · running now')
   fs.writeFileSync(state, JSON.stringify({ ...JSON.parse(fs.readFileSync(state, 'utf8')), units: units() }))
   await f.hub.sessions.services.poll()

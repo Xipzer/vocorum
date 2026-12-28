@@ -173,7 +173,7 @@ test.skipIf(!ready)('Restart from the list asks first, and the service says what
     const question = p.locator('.sheet-layer')
     expect(await words(question.locator('.sheet-head'))).toBe('Restart price-feed? It keeps crashing.')
     expect(asked).toEqual([])
-    await question.getByRole('menuitem', { name: 'Restart' }).click()
+    await question.getByRole('button', { name: 'Restart' }).click()
     const done = panel(p).locator('.service-outcome')
     await done.waitFor()
     expect(asked).toEqual(['restart price-feed.service'])
@@ -192,7 +192,7 @@ test.skipIf(!ready)('a run that fails again says so, with why', async () => {
   const { p, asked } = await open()
   try {
     await broken(p, 'site-nightly').getByRole('button', { name: 'Run now: site-nightly' }).click()
-    await p.locator('.sheet-layer').getByRole('menuitem', { name: 'Run now' }).click()
+    await p.locator('.sheet-layer').getByRole('button', { name: 'Run now' }).click()
     const done = panel(p).locator('.service-outcome.bad')
     await done.waitFor()
     expect(asked).toEqual(['start site-nightly.service'])
@@ -206,7 +206,7 @@ test.skipIf(!ready)('Clear takes a one-off that failed off the list; one that is
     await broken(p, 'bench-h102').getByRole('button', { name: 'Clear' }).click()
     const question = p.locator('.sheet-layer')
     expect(await words(question.locator('.sheet-head'))).toBe('Clear bench-h102? Only takes it off this list.')
-    await question.getByRole('menuitem', { name: 'Clear' }).click()
+    await question.getByRole('button', { name: 'Clear' }).click()
     await broken(p, 'bench-h102').waitFor({ state: 'detached' })
     // The question went with the row it was about, and does not come back.
     await question.waitFor({ state: 'detached' })
@@ -216,7 +216,7 @@ test.skipIf(!ready)('Clear takes a one-off that failed off the list; one that is
   const no = await open({ fail: 'systemd said no' })
   try {
     await broken(no.p, 'bench-h102').getByRole('button', { name: 'Clear' }).click()
-    await no.p.locator('.sheet-layer').getByRole('menuitem', { name: 'Clear' }).click()
+    await no.p.locator('.sheet-layer').getByRole('button', { name: 'Clear' }).click()
     await no.p.getByText('bench-h102 was not cleared', { exact: true }).waitFor()
     expect(await broken(no.p, 'bench-h102').count()).toBe(1)
   } finally { await no.p.context().close() }
@@ -401,7 +401,7 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!ready)(`${size}: 
     await layer.locator('.sheet-head', { hasText: title }).waitFor()
     expect(await words(layer.locator('.sheet-head').last())).toBe(`${title} ${says}`)
     if (stills && title.includes('vite')) await still(p, `services-stop-${size}`)
-    await layer.locator('.sheet-item', { hasText: 'Stop' }).last().click()
+    await layer.locator('.sheet-answer', { hasText: 'Stop' }).last().click()
     await layer.waitFor({ state: 'detached' })
   }
   try {
@@ -473,7 +473,7 @@ for (const theme of ['vocorum', 'dark', 'light'] as const) for (const size of ['
       await press(panel(p).locator('.service-actions').getByRole('button', { name: 'Restart' }))
       await p.locator('.sheet-layer .sheet-item').first().waitFor()
       await still(p, `services-question-${size}-${theme}`)
-      await press(p.locator('.sheet-layer').getByRole('menuitem', { name: 'Restart' }))
+      await press(p.locator('.sheet-layer').getByRole('button', { name: 'Restart' }))
       await panel(p).locator('.service-outcome').waitFor()
       await still(p, `services-one-${size}-${theme}`)
       await press(panel(p).getByRole('button', { name: 'All services' }))

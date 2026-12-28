@@ -233,14 +233,13 @@ test.skipIf(!behaviour)('Erase what was recorded asks first: Cancel keeps it, Er
   const erase = layer.getByRole('button', { name: 'Erase', exact: true })
   expect(await erase.getAttribute('class')).toContain('soft-danger')
   await erase.click()
-  const ask = layer.getByRole('alertdialog', { name: 'Erase' })
-  expect(await ask.locator('span').first().innerText()).toBe('Erase everything recorded so far? This can’t be undone.')
-  await ask.getByRole('button', { name: 'Cancel' }).click()
+  const ask = p.getByRole('alertdialog', { name: 'Erase' })
+  expect(await ask.locator('.sheet-titles').innerText()).toBe('Erase everything recorded so far?\nThis can’t be undone.')
+  await p.keyboard.press('Escape')
   await expect.poll(() => ask.count()).toBe(0)
   expect(fs.existsSync(kept())).toBe(true)
   expect(calls).toEqual([])
   await erase.click()
-  expect(await ask.getByRole('button', { name: 'Erase', exact: true }).getAttribute('class')).toContain('danger')
   await ask.getByRole('button', { name: 'Erase', exact: true }).click()
   await layer.getByRole('status').filter({ hasText: 'What was recorded is erased.' }).waitFor()
   expect(calls).toEqual(['DELETE /client/telemetry'])
@@ -249,6 +248,24 @@ test.skipIf(!behaviour)('Erase what was recorded asks first: Cancel keeps it, Er
   expect(await ask.count()).toBe(0)
   expect(await erase.count()).toBe(1)
   await p.context().close()
+}, 60_000)
+
+// Either form can become the other by one word (web/src/Sheet.tsx ANSWERS), and this with it.
+for (const [size, form] of [['phone', 'button'], ['desktop', 'row']] as const) test.skipIf(!behaviour)(`${size}: what a question does is a ${form}, ${form === 'row' ? 'its sign and its words red on no ground' : 'red over the whole width'}`, async () => {
+  await f.hub.telemetry.set(false)
+  const { p, layer } = await privacy({ size })
+  try {
+    await layer.getByRole('button', { name: 'Erase', exact: true }).click()
+    const act = p.getByRole('alertdialog').getByRole('button', { name: 'Erase', exact: true })
+    await act.waitFor()
+    if (size === 'desktop') await p.mouse.move(2, 2)
+    expect(await act.evaluate((el) => {
+      const probe = document.body.appendChild(document.createElement('i')), is = (value: string) => { probe.style.color = `var(${value})`; return getComputedStyle(probe).color }
+      const [fill, red] = [is('--danger-fill'), is('--danger-text')], own = getComputedStyle(el), at = el.getBoundingClientRect(), sign = el.querySelector('svg')
+      probe.remove()
+      return { ground: own.backgroundColor === fill ? 'red' : own.backgroundColor, words: own.color === red ? 'red' : own.color, sign: sign && [getComputedStyle(sign).color === red, sign.getBoundingClientRect().left - at.left < 20], whole: el.closest('.sheet')!.clientWidth - at.width <= 40 }
+    })).toEqual(form === 'button' ? { ground: 'red', words: 'rgb(255, 255, 255)', sign: null, whole: true } : { ground: 'rgba(0, 0, 0, 0)', words: 'red', sign: [true, true], whole: true })
+  } finally { await p.context().close() }
 }, 60_000)
 
 test.skipIf(!behaviour)('his search finds it under Privacy; someone else, or a hub without it, sees no row and no such search word', async () => {
@@ -299,7 +316,7 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!behaviour)(`Priva
   const why = 'The recording could not be erased because the disk of the hub is full. Make room on it and try again.'
   await p.route('**/client/telemetry', (r) => r.request().method() === 'DELETE' ? r.fulfill({ status: 507, json: { message: why } }) : r.fallback())
   await layer.getByRole('button', { name: 'Erase', exact: true }).click()
-  await layer.getByRole('alertdialog', { name: 'Erase' }).getByRole('button', { name: 'Erase' }).click()
+  await p.getByRole('alertdialog', { name: 'Erase' }).getByRole('button', { name: 'Erase' }).click()
   await layer.getByRole('alert').filter({ hasText: why }).waitFor()
   const note = layer.locator('.error-pill')
   await note.waitFor()
@@ -321,7 +338,7 @@ for (const theme of ['vocorum', 'dark'] as const)
       await expect.poll(() => layer.getByRole('switch', { name: LABEL }).getAttribute('aria-checked')).toBe('true')
       await still(p, name)
       await erase.click()
-      await layer.getByRole('alertdialog', { name: 'Erase' }).waitFor()
+      await p.getByRole('alertdialog', { name: 'Erase' }).waitFor()
       await still(p, `${name}-erase`)
       await p.context().close()
       await f.hub.telemetry.set(false)

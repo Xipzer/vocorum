@@ -409,7 +409,7 @@ test.skipIf(!ready)('the delete confirmation opens and leaves as Discord\'s; the
   expect((await opening()).seen.open).toEqual(['card-in 120 '])
   const confirm = page.locator('.sheet.confirm')
   const stop = await record(page, { layer: '.sheet-layer', leaving: '.sheet-layer[data-leaving]', card: '.sheet-layer[data-leaving] .sheet.confirm', row: `#${id}` }, { layer: 0, row: 0 })
-  await confirm.locator('.sheet-item', { hasText: 'Delete' }).click()
+  await confirm.locator('.sheet-answer', { hasText: 'Delete' }).click()
   const { frames, seen } = await stop()
   // Out over 120 ms on the page's clock, shrinking to 0.9: from the last frame before it began
   // leaving to the first frame without it.

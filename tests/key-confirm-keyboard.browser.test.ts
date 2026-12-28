@@ -34,7 +34,7 @@ async function machinesAnswer(p: Page) {
 // Where the keyboard is: on a sheet's own card, or on one of its items (by its words).
 const focus = (p: Page) => p.evaluate(() => {
   const at = document.activeElement
-  return { card: Boolean(at?.classList.contains('sheet')), item: at?.classList.contains('sheet-item') ? (at.querySelector('.sheet-item-text')?.firstChild?.textContent ?? '') : null }
+  return { card: Boolean(at?.classList.contains('sheet')), item: at?.matches('.sheet-item, .sheet-answer') ? ((at.querySelector('.sheet-item-text')?.firstChild ?? at).textContent ?? '') : null }
 })
 
 test.skipIf(!ready)('an iPad with a keyboard: the key question opens on its card, and a second or held Enter sends nothing', async () => {
@@ -54,7 +54,7 @@ test.skipIf(!ready)('an iPad with a keyboard: the key question opens on its card
     await p.keyboard.press('Enter')
     const question = p.locator('.sheet-layer', { hasText: 'Use Anthropic on Beta?' })
     await question.waitFor()
-    await question.locator('.sheet-item', { hasText: 'Use this API key on Beta' }).waitFor()
+    await question.locator('.sheet-answer', { hasText: 'Use this API key on Beta' }).waitFor()
     await expect.poll(() => focus(p)).toEqual({ card: true, item: null })
     // Enter again, then held: nothing is sent, and the question is still there.
     await p.keyboard.press('Enter')

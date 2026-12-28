@@ -109,7 +109,7 @@ test.skipIf(!ready)('the chat: a message deleted by the keyboard gives the focus
     await row.waitFor()
     await row.focus()
     await p.keyboard.press('Delete')
-    const sure = p.locator('.sheet').getByRole('menuitem', { name: 'Delete', exact: true })
+    const sure = p.locator('.sheet.confirm').getByRole('button', { name: 'Delete', exact: true })
     expect(await goneBy(p, sure, row, 0)).toBe('list messages')
   } finally { await p.context().close() }
 }, 60_000)
@@ -207,7 +207,7 @@ test.skipIf(!ready)('by the mouse: a message deleted from its menu shows no ring
     await row.waitFor()
     await row.click({ button: 'right' })
     await p.getByRole('menuitem', { name: 'Delete Message' }).or(p.getByRole('menuitem', { name: 'Delete', exact: true })).first().click()
-    const sure = p.locator('.sheet, [role=dialog]').getByRole('menuitem', { name: 'Delete', exact: true }).or(p.locator('[role=dialog]').getByRole('button', { name: 'Delete', exact: true }))
+    const sure = p.locator('.sheet.confirm').getByRole('button', { name: 'Delete', exact: true }).or(p.locator('[role=dialog]').getByRole('button', { name: 'Delete', exact: true }))
     await sure.first().waitFor()
     expect(await clickedAway(p, sure.first(), row, 0)).toBe('none')
   } finally { await p.context().close() }

@@ -19,10 +19,10 @@ export const drawnStops = (p: Page): Promise<Stop[]> => p.evaluate(({ sign, word
     const stops = [name, text].some((one) => new RegExp(words).test(one)) || el.closest('.job-cancel') || [...el.querySelectorAll('path')].some((x) => x.getAttribute('d') === sign)
     if (!stops || !el.checkVisibility({ visibilityProperty: true, opacityProperty: true }) || !el.offsetWidth || el.closest('[role^=menuitem]') || new RegExp(elsewhere).test(el.className)) return []
     // The answer to its question is filled red.
-    if (el.matches('.danger') && el.closest('.confirm-card, .settings-confirm, .hold-row-inline')) return []
+    if (el.matches('.danger') && el.closest('.confirm-card, .sheet.confirm')) return []
     const as = el.matches('.icon-button') ? 'sign' as const : el.matches('.button') ? 'button' as const : 'word' as const, want = as === 'sign' && !el.closest('.run-tools') ? soft : red
     const says = `"${name}" (${el.localName}${[...el.classList].map((c) => `.${c}`).join('')})`, wrong: string[] = []
-    const row = el.matches('.settings-item.act')
+    const row = el.matches('.settings-item.act, .sheet-answer')
     if (as === 'word' && !row && !el.matches('.link-button, .line-link, .job-row .job-stop')) wrong.push(`${says} is no button of the app`)
     for (const part of [el, ...el.querySelectorAll<HTMLElement>('*')]) {
       if (part.localName === 'svg' ? part.matches('.send-mark') : part.matches('.visually-hidden') || ![...part.childNodes].some((n) => n.nodeType === 3 && n.textContent!.trim())) continue

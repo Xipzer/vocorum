@@ -66,7 +66,7 @@ for (const mode of ['desktop', 'phone', 'phone-app', 'tablet', 'tablet-app']) {
       if (touch) {
         // A cancelled job is gone for good, so on touch it asks first (the quick button and the menu's item alike); the answer sends it.
         await stop.tap()
-        const answer = p.locator('.sheet.confirm').getByRole('menuitem', { name: 'Cancel Job', exact: true })
+        const answer = p.locator('.sheet.confirm').getByRole('button', { name: 'Cancel Job', exact: true })
         await answer.waitFor()
         expect(requests).toHaveLength(0)
         await answer.tap()
@@ -107,7 +107,7 @@ for (const mode of ['desktop', 'phone'] as const) test.skipIf(!ready)(`${mode}: 
       await p.locator('.strip-count').tap()
       const list = p.locator('.waiting-jobs')
       await list.getByRole('button', { name: 'Cancel Review files' }).tap()
-      const answer = p.locator('.sheet.confirm').getByRole('menuitem', { name: 'Cancel Job', exact: true })
+      const answer = p.locator('.sheet.confirm').getByRole('button', { name: 'Cancel Job', exact: true })
       await answer.waitFor()
       const said = await hub.watch('.sheet.confirm')
       await hub.away({ update: true })

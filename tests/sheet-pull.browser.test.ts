@@ -62,7 +62,7 @@ async function run(theme: string, c: Case) {
         await p.locator('.sheet-layer .sheet-item', { hasText: /^Delete Message$/ }).tap({ timeout: 4000 }).catch(async () => { await p.locator('.sheet-layer .sheet-item', { hasText: 'Delete' }).first().tap() })
         await p.locator('.sheet.confirm').waitFor()
         await settled(p)
-        const btn = (await p.locator('.sheet.confirm .sheet-item, .sheet.confirm button').first().boundingBox())!
+        const btn = (await p.locator('.sheet.confirm .sheet-answer, .sheet.confirm button').first().boundingBox())!
         start = { x: Math.round(btn.x + btn.width / 2), y: Math.round(btn.y + btn.height / 2) }
       } else {
         const item = p.locator('.sheet-layer .sheet-item').nth(2)

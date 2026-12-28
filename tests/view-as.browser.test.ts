@@ -169,7 +169,7 @@ check('Log Out ends also when the device never says that what it kept is gone', 
   await p.locator('.user-panel-me').click()
   await p.getByText('Log Out', { exact: true }).click()
   const again = p.waitForEvent('load', { timeout: 15_000 })
-  await p.locator('.log-out button', { hasText: 'Log Out' }).click()
+  await p.getByRole('alertdialog').getByRole('button', { name: 'Log Out' }).click()
   await again
   await p.context().close()
 }, 60_000)

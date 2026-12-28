@@ -1069,28 +1069,6 @@ select.settings-input {
 .settings-list-edit > .button {
   margin-bottom: calc(8px + (var(--set-field, 40px) - 32px) / 2);
 }
-.settings-confirm {
-  flex: 1;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 8px 12px;
-  border-radius: var(--r-control);
-  background: var(--bg-3);
-  font: 500 14px/18px var(--font);
-}
-/* Asked, and on its way: it cannot be taken back, which shows only where the answer takes long. */
-.settings-confirm .button[aria-disabled='true']:first-child {
-  opacity: var(--disabled-opacity);
-  transition: opacity var(--fast) 1s;
-}
-/* A phone: the question takes the width, its buttons a row under it. */
-.settings-layer.phone .settings-confirm > span {
-  flex-basis: 100%;
-}
-
 /* Profile and server identity */
 /* His own card, as Discord's My Account: a banner in the accent (as his card in the bar has), the picture over its edge, the name beside it. */
 .settings-profile {

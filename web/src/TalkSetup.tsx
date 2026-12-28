@@ -8,7 +8,8 @@ import { api, type TalkSetup as Setup, type TalkStrength } from './api.ts'
 import { refused, useWhenBack } from './known.ts'
 import { navigationViewer } from './navigation-viewer.ts'
 import { Icon } from './icons.tsx'
-import { Behind, Confirm, Feedback, Group, Item, Radios, useFeedback, usePageOpen } from './SettingsKit.tsx'
+import { Behind, Feedback, Group, Item, Radios, useFeedback, usePageOpen } from './SettingsKit.tsx'
+import { Confirm } from './Confirm.tsx'
 import { SendMark } from './SendMark.tsx'
 import { useSoundWaits } from './sound-waits.ts'
 import { store, useStore } from './store.ts'
@@ -197,7 +198,7 @@ export function TalkChoice({ setup: { now, choose } }: { setup: NonNullable<Retu
           <button className="button" onClick={() => ask(again)}>{of(again).download_gb ? 'Download' : 'Try again'}</button>
         </Item>
       )}
-      {asked && <Confirm text={`${NAME[asked]} downloads ${gb(of(asked).download_gb)} to the hub's computer.`} action="Download" harmless onConfirm={() => void pick(asked)} onCancel={() => setAsked(null)}><TalkTerms /></Confirm>}
+      {asked && <Confirm title={`${NAME[asked]}?`} line={`It downloads ${gb(of(asked).download_gb)} to the hub's computer.`} action="Download" onConfirm={() => void pick(asked)} onClose={() => setAsked(null)}><TalkTerms /></Confirm>}
       <Feedback text={feedback.text} />
     </>
   )

@@ -221,7 +221,7 @@ test.skipIf(!ready)('a press whose key-up never came stops counting: a later pre
     const press = (el: Element) => el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 0 }))
     await item.evaluate(press)
     await p.locator('.sheet-layer .sheet-title', { hasText: 'Delete from queue?' }).waitFor()
-    await p.locator('.sheet-layer', { has: p.locator('.sheet-title', { hasText: 'Delete from queue?' }) }).locator('.sheet-item', { hasText: 'Delete' }).evaluate(press)
+    await p.locator('.sheet-layer', { has: p.locator('.sheet-title', { hasText: 'Delete from queue?' }) }).locator('.sheet-answer', { hasText: 'Delete' }).evaluate(press)
     await expect.poll(() => sent).toEqual(['remove q-2'])
   } finally { await p.context().close() }
 }, 90_000)

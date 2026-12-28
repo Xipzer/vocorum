@@ -157,24 +157,22 @@ test.skipIf(!behaviour)('a button that asks the hub: under way in the button, on
   const p = await f.page('desktop')
   const rings = (b: Locator) => b.locator('.waits-ring').count()
   try {
-    // A question stays until the hub has answered it, and cannot be called off by then.
+    // A question stays until the hub has answered it. A refusal closes it: the page under it says why.
     const erase = await door(p, '**/client/telemetry')
     await f.go(p, `#/c/${f.demo.website.id}`)
     await p.getByRole('button', { name: 'Open settings' }).click()
     await p.locator('.settings-nav-item', { hasText: /^Privacy$/ }).click()
     const told = async (list: Door) => list.writes.filter((w) => !w.startsWith('POST'))
     await p.getByRole('button', { name: 'Erase', exact: true }).click()
-    const ask = p.getByRole('alertdialog', { name: 'Erase' }), yes = ask.locator('.button.danger')
+    const ask = p.getByRole('alertdialog', { name: 'Erase' }), yes = ask.getByRole('button', { name: /^Erase/ })
     await yes.click()
-    await expect.poll(() => rings(yes)).toBe(1)
+    await expect.poll(() => yes.locator('.send-mark').count()).toBe(1)
     await yes.click({ force: true })
-    await ask.getByRole('button', { name: 'Cancel' }).click({ force: true })
     expect(await ask.count()).toBe(1)
     expect(await told(erase)).toHaveLength(1)
     await erase.answer('refuse')
     await p.locator('.settings-layer').getByRole('alert').filter({ hasText: 'Refused here.' }).waitFor()
-    expect(await ask.count()).toBe(1)
-    await expect.poll(() => yes.getAttribute('aria-disabled')).toBe(null)
+    await ask.waitFor({ state: 'detached' })
     // Save goes only once it is saved.
     const me = await door(p, '**/client/me')
     await p.locator('.settings-nav-item', { hasText: /^My Account$/ }).click()
@@ -236,7 +234,7 @@ test.skipIf(!behaviour)('in the menu of a message: a bookmark stands there at on
 
     const gone = await door(p, '**/client/channels/*/messages/*'), id = await last.getAttribute('id')
     await row(p, 'Delete Message').click()
-    await row(p, 'Delete').click()
+    await p.getByRole('alertdialog').getByRole('button', { name: 'Delete', exact: true }).click()
     const it = p.locator(`#${id}`), dim = () => it.evaluate((e) => Number(getComputedStyle(e).opacity))
     await expect.poll(dim).toBeLessThan(0.6)
     await gone.answer('refuse')

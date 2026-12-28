@@ -33,7 +33,7 @@
   box-shadow: var(--shadow-float);
   padding: 4px;
 }
-.sheet-layer:not(.phone) .sheet[role='menu'] {
+.sheet-layer:not(.phone) .sheet:is([role='menu'], [role='alertdialog']) {
   /* Match the two 8px gaps and the usable screen that place.ts fits the menu into. */
   max-height: calc(100dvh - max(var(--window-top, 0px), var(--screen-top)) - env(safe-area-inset-bottom) - 16px);
   overflow-y: auto;
@@ -465,11 +465,11 @@ button.sheet-way-out:focus-visible {
   color: var(--text-muted);
 }
 @media (pointer: coarse) {
-  .sheet-layer:not(.phone) .sheet[role='menu'] .sheet-item {
+  .sheet-layer:not(.phone) .sheet:is([role='menu'], [role='alertdialog']) .sheet-item {
     min-height: 44px;
   }
   /* Inside the row at either scroll edge. */
-  .sheet-layer .sheet[role='menu'] .sheet-item:focus-visible {
+  .sheet-layer .sheet:is([role='menu'], [role='alertdialog']) .sheet-item:focus-visible {
     outline: 2px solid var(--accent-mark);
     outline-offset: -2px;
   }

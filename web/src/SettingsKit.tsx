@@ -734,28 +734,6 @@ function TextEditor({ label, note, value, max, placeholder, allowEmpty, multilin
   )
 }
 
-// `harmless`: it takes nothing away. Where `onConfirm` returns a promise the question stays, with the ring in its button,
-// until the hub has answered.
-export function Confirm({ text, children, action, harmless, onConfirm, onCancel }: { text: string; children?: ReactNode; action: string; harmless?: boolean; onConfirm: () => unknown; onCancel: () => void }) {
-  const { on, failed, press } = usePressed()
-  const ref = useRef<HTMLButtonElement>(null)
-  useEffect(() => ref.current?.focus(), [])
-  return (
-    <div className="settings-confirm" role="alertdialog" aria-label={action}>
-      <span>{text}</span>
-      {children}
-      <div className="settings-actions">
-        <button ref={ref} className="button" aria-disabled={on || undefined} onClick={() => !on && onCancel()}>
-          Cancel
-        </button>
-        <button className={`button ${harmless ? 'success' : 'danger'}`} aria-disabled={on || undefined} onClick={() => void press(onConfirm)}>
-          <Waits on={on} failed={failed}>{action}</Waits>
-        </button>
-      </div>
-    </div>
-  )
-}
-
 export const IMAGE_LIMIT = 4 * 1024 * 1024
 export const IMAGE_TYPES = 'image/png,image/jpeg,image/gif,image/webp'
 /** A picture he can change, as the pencil on it says. What can be done with it is a small menu where the page has room, else the page

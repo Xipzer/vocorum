@@ -111,19 +111,6 @@ const scenes: Array<{ name: string; open: (p: Page, size: Size) => Promise<void>
     crop: (p) => device(p),
   },
   {
-    name: 'sign-out-confirm',
-    open: async (p, size) => {
-      await settings(p, size, 'Devices')
-      if (size === 'phone') await p.locator('.settings-push.page .settings-item.opens:has(.settings-device)').first().tap()
-      const out = (size === 'phone' ? p.locator('.settings-behind') : device(p)).getByRole('button', { name: 'Log Out' })
-      await out.waitFor()
-      await (size === 'phone' ? out.tap() : out.click())
-    },
-    buttons: (p) => p.locator('.settings-confirm .button'),
-    text: (p) => p.locator('.settings-confirm > span'),
-    crop: (p) => p.locator('.settings-confirm'),
-  },
-  {
     name: 'column-widths',
     // A phone has no columns, so no row to reset them.
     only: 'desktop',
@@ -173,14 +160,10 @@ test.skipIf(!behaviour)('buttons share a line with their text on a desktop and o
       for (const b of drawn) expect(b.height, `${s.name} ${size}`).toBe(32)
       if (s.text) {
         const text = await boxes(s.text(p))
-        if (s.name === 'resume' || (size === 'phone' && s.name === 'sign-out-confirm')) {
+        if (s.name === 'resume') {
           // Under the text: every button starts below the text's last line, the row's buttons side by
-          // side (a failed run's stacked at full width on a phone), lined up with the text's start.
+          // side (a failed run's stacked at full width on a phone).
           for (const b of drawn) expect(b.top, `${s.name} ${size}: under its text`).toBeGreaterThanOrEqual(Math.max(...text.map((t) => t.bottom)))
-          if (s.name !== 'resume') {
-            for (const b of drawn) expect(Math.round(b.top), `${s.name} ${size}: one row`).toBe(Math.round(drawn[0]!.top))
-            expect(Math.abs(drawn[0]!.left - Math.min(...text.map((t) => t.left))), `${s.name} ${size}: at the text's start`).toBeLessThanOrEqual(1)
-          }
         } else {
           // On the text's line: some line of the text overlaps the button, and the button ends the line.
           expect(text.some((t) => t.top < drawn[0]!.bottom && t.bottom > drawn[0]!.top), `${s.name} ${size}: on its text's line`).toBe(true)

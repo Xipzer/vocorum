@@ -120,7 +120,7 @@ for (const theme of ['vocorum', 'dark']) {
     try {
       x.state.result = { deleted: x.a.id }
       await x.menu('Delete')
-      await x.layer.getByRole('alertdialog').getByRole('button', { name: 'Delete role' }).click()
+      await x.p.getByRole('alertdialog').getByRole('button', { name: 'Delete role' }).click()
       await x.sent()
       await x.finish()
       await x.capture('deleted')
@@ -135,7 +135,7 @@ for (const theme of ['vocorum', 'dark']) {
       const x = await scene(theme, 'Members')
       try {
         const row = x.layer.locator('.settings-member', { hasText: 'Sample' })
-        const confirm = row.getByRole('alertdialog', { name: 'Remove' })
+        const confirm = x.p.getByRole('alertdialog', { name: /^Remove/ })
         if (change === 'owner') { x.state.owner = true; await x.refresh() }
         await x.remove()
         await confirm.waitFor()
@@ -170,14 +170,14 @@ for (const theme of ['vocorum', 'dark']) {
         if (action === 'change role') await x.layer.getByLabel('Add a role to Sample').selectOption(x.a.id)
         else {
           await x.remove()
-          await row.getByRole('alertdialog').getByRole('button', { name: 'Remove' }).click()
+          await x.p.getByRole('alertdialog').getByRole('button', { name: 'Remove' }).click()
         }
         await x.sent()
         f.hub.events.send('GUILD_MEMBER_UPDATE', { guild_id: x.guild, user: x.person, roles: [x.b.id] })
         await x.button('Remove Meadow from Sample').waitFor()
         await x.finish()
         expect(await row.getByText('Previous member refused').count()).toBe(0)
-        expect(await row.getByRole('alertdialog').count()).toBe(0)
+        expect(await x.p.getByRole('alertdialog').count()).toBe(0)
         expect(await x.button('Remove Meadow from Sample').count()).toBe(1)
       } finally { await x.close() }
     }, 30_000)
@@ -204,13 +204,13 @@ for (const theme of ['vocorum', 'dark']) {
       const row = x.layer.locator('.settings-member', { hasText: 'Sample' })
       x.state.result = { removed: x.person.id }
       await x.remove()
-      await row.getByRole('alertdialog').getByRole('button', { name: 'Remove' }).click()
+      await x.p.getByRole('alertdialog').getByRole('button', { name: 'Remove' }).click()
       await x.sent()
       f.hub.events.send('GUILD_MEMBER_UPDATE', { guild_id: x.guild, user: x.person, roles: [x.b.id] })
       await x.button('Remove Meadow from Sample').waitFor()
       await x.finish()
       expect(await row.count()).toBe(1)
-      expect(await row.getByRole('alertdialog').count()).toBe(0)
+      expect(await x.p.getByRole('alertdialog').count()).toBe(0)
     } finally { await x.close() }
   }, 30_000)
 
@@ -283,7 +283,7 @@ for (const theme of ['vocorum', 'dark']) {
         await x.button('Edit Orchard').click()
         await x.layer.locator('.button.soft-danger', { hasText: 'Delete role' }).click()
       }
-      const prompt = x.layer.getByRole('alertdialog')
+      const prompt = x.p.getByRole('alertdialog')
       await prompt.waitFor()
       await x.send('UPDATE', { ...x.a, position: 4 })
       await x.capture(`rank-${where}`)
@@ -298,9 +298,11 @@ for (const theme of ['vocorum', 'dark']) {
       x.state.result = { deleted: x.a.id }
       await x.button('Edit Orchard').click()
       await x.layer.locator('.button.soft-danger', { hasText: 'Delete role' }).click()
-      await x.layer.getByRole('alertdialog').getByRole('button', { name: 'Delete role' }).click()
+      await x.p.getByRole('alertdialog').getByRole('button', { name: 'Delete role' }).click()
       await x.sent()
       await x.send('UPDATE', { ...x.a, name: 'Autumn', position: 4 })
+      // The question waits for the hub. He does not have to.
+      await x.p.keyboard.press('Escape')
       await x.layer.locator('.settings-back').click()
       await x.button('Edit Meadow').click()
       await x.finish()
@@ -321,7 +323,7 @@ for (const theme of ['vocorum', 'dark']) {
         const select = x.layer.getByLabel('Add a role to Sample')
         if (await select.isVisible() && await select.isEnabled()) await select.selectOption(x.a.id)
       } else {
-        expect.soft(await x.layer.getByRole('alertdialog').count()).toBe(0)
+        expect.soft(await x.p.getByRole('alertdialog').count()).toBe(0)
         if (await x.button('Create Role').isEnabled()) await x.button('Create Role').click()
       }
       await x.capture(`guard-${page}`)
@@ -358,7 +360,7 @@ for (const theme of ['vocorum', 'dark']) {
     try {
       await x.button('Edit Orchard').click()
       await x.layer.locator('.button.soft-danger', { hasText: 'Delete role' }).click()
-      await x.button('Cancel').click()
+      await x.p.keyboard.press('Escape')
       const name = x.layer.getByRole('textbox', { name: 'Role name' })
       await name.fill('Winter notes')
       x.state.allowed = false
@@ -368,7 +370,7 @@ for (const theme of ['vocorum', 'dark']) {
       x.state.allowed = true
       await x.refresh()
       expect(await name.inputValue()).toBe('Winter notes')
-      expect(await x.layer.getByRole('alertdialog').count()).toBe(0)
+      expect(await x.p.getByRole('alertdialog').count()).toBe(0)
       expect(x.writes).toEqual([])
       await name.fill('Orchard')
     } finally { await x.close() }
@@ -417,7 +419,7 @@ test.skipIf(!ready)('a second permission switched before the first answers canno
 for (const where of ['menu', 'question', 'editor'] as const) test.skipIf(!ready)(`a read of the state leaves a role's ${where} open while the role is as it was, and closes it when it is not`, async () => {
   const x = await scene('vocorum')
   try {
-    const item = x.p.getByRole('menuitem', { name: 'Delete', exact: true }), prompt = x.layer.getByRole('alertdialog')
+    const item = x.p.getByRole('menuitem', { name: 'Delete', exact: true }), prompt = x.p.getByRole('alertdialog')
     const rename = (id: string, name: string) => { x.state.roles = x.state.roles.map(r => r.id === id ? { ...r, name } : r) }
     const joins = async (username: string) => {
       x.state.joined = [...x.state.joined, { id: snowflake(), username }]
@@ -461,7 +463,7 @@ test.skipIf(!ready)('a role Delete question that stayed open through a read dele
     x.state.roles = x.state.roles.map(r => r.id === x.b.id ? { ...r, name: 'Pasture' } : r)
     await x.reload()
     await x.button('Edit Pasture').waitFor()
-    await x.layer.getByRole('alertdialog').getByRole('button', { name: 'Delete role' }).click()
+    await x.p.getByRole('alertdialog').getByRole('button', { name: 'Delete role' }).click()
     await x.sent()
     await x.finish()
     expect(await x.button('Edit Orchard').count()).toBe(0)

@@ -126,7 +126,7 @@ async function scene(app: boolean, entry: Entry = 'agents') {
   const rows = p.locator('.scheduled-list .reminder-row.scheduled')
   const row = rows.filter({ hasText: target.content }), other = rows.filter({ hasText: sibling.content })
   const cancel = row.locator(desktop ? '.reminder-cancel' : '.hold-row-quick [data-action=cancel]')
-  const confirm = p.locator('.sheet.confirm .sheet-item', { hasText: 'Cancel Message' })
+  const confirm = p.locator('.sheet.confirm .sheet-answer', { hasText: 'Cancel Message' })
   const notice = p.getByText(posted, { exact: true })
   const error = row.locator('[role=alert], .reminder-error, .error-row')
   await p.goto(`${origin}/#/c/${chat.id}`)

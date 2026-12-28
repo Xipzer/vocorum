@@ -118,7 +118,7 @@ async function scene(timer: boolean, app: boolean, delayed = '') {
   const panel = p.locator('.machines-panel'), detail = panel.locator('.service-detail')
   const row = panel.locator('.service-row').filter({ hasText: timer ? 'Sample' : 'Alpha' })
   const button = detail.locator('.service-actions button', { hasText: timer ? 'Run now' : 'Stop' })
-  const confirm = p.locator('.sheet-layer .sheet-item', { hasText: timer ? 'Run now' : 'Stop' })
+  const confirm = p.locator('.sheet-layer .sheet-answer', { hasText: timer ? 'Run now' : 'Stop' })
   const history = detail.locator('.history')
   // The original inline error and the shared ErrorRow (including ListFailure).
   // Count even a hidden note when an old reply should have been discarded.
@@ -401,7 +401,7 @@ for (const app of [false, true]) {
     check(`service slide: ${mode} pause interrupted by ${change}`, async () => {
       const s = await scene(true, app)
       const pause = s.detail.getByRole('button', { name: 'Pause schedule' })
-      const confirm = s.p.locator('.sheet-item', { hasText: 'Pause schedule' })
+      const confirm = s.p.locator('.sheet-answer', { hasText: 'Pause schedule' })
       await pause.click()
       const old = await confirm.elementHandle()
       const finish = await s.slide(change)

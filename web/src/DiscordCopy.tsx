@@ -4,6 +4,7 @@
 // there then also goes to a third party. It is a machine's Kimaki that copies: a hub with no agent yet,
 // or with nothing of Discord on it, has nothing to copy with, and does not show the switch unless something is on.
 
+import { Confirm } from './Confirm.tsx'
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { api, type Channel, type HubState } from './api.ts'
 import { noAgentYet } from './ConnectComputer.tsx'
@@ -94,24 +95,10 @@ function useCopy(owner: boolean, scope: string) {
   return { copy: owner && !idle ? copy : null, asked: owner && unread !== 'none' && !idle, lost, saving, choose, result }
 }
 
-// Turning it on asks first: a soft red Turn on beside Cancel, under the setting.
-function AskOn({ follow, onYes, onNo }: { follow: boolean; onYes: () => void; onNo: () => void }) {
-  return (
-    <div className="settings-confirm" role="alertdialog" aria-label="Copy to Discord">
-      <span>{follow
-        ? 'Follow the parent setting? When it copies, Discord also stores these messages, pasted passwords included.'
-        : 'Copy conversations to Discord? Discord then stores every new message here, pasted passwords included.'}</span>
-      <div className="settings-actions">
-        <button className="button" autoFocus onClick={onNo}>
-          Cancel
-        </button>
-        <button className="button soft-danger" onClick={onYes}>
-          {follow ? 'Follow' : 'Turn on'}
-        </button>
-      </div>
-    </div>
-  )
-}
+// Turning it on asks first.
+const AskOn = ({ follow, onYes, onNo }: { follow: boolean; onYes: () => void; onNo: () => void }) => <Confirm danger onClose={onNo} onConfirm={onYes}
+  title={follow ? 'Follow the parent setting?' : 'Copy conversations to Discord?'} action={follow ? 'Follow' : 'Turn on'} icon={follow ? 'linked' : 'share'}
+  line={follow ? 'When it copies, Discord also stores these messages, pasted passwords included.' : 'Discord then stores every new message here, pasted passwords included.'} />
 
 /** Server settings: the setting for the whole hub. */
 export function HubDiscordCopy({ state }: { state: HubState }) {

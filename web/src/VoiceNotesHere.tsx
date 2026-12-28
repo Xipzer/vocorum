@@ -11,7 +11,8 @@ import { refused } from './known.ts'
 import { PressButton } from './PressButton.tsx'
 import { LoginContext } from './login.tsx'
 import type { Unheard } from './resume.ts'
-import { Act, Behind, Confirm, Feedback, Group, Item, Thing, ThingSign, useFeedback, usePageOpen } from './SettingsKit.tsx'
+import { Act, Behind, Feedback, Group, Item, Thing, ThingSign, useFeedback, usePageOpen } from './SettingsKit.tsx'
+import { Confirm } from './Confirm.tsx'
 import { refold } from './unfold.ts'
 import { hubAway } from './writes.ts'
 
@@ -105,6 +106,9 @@ export function VoiceNoteRow({ note, said, retry, offer, why, comes, interact, o
   )
 }
 
+const LeaveOff = ({ going, ...end }: { going: boolean; onConfirm: () => unknown; onClose: () => void }) =>
+  <Confirm title={going ? 'Stop setting up voice notes?' : 'Remove voice notes?'} line="They then need an AI plan that can listen." action={going ? 'Stop' : 'Remove'} icon={going ? 'stop' : 'trash'} danger {...end} />
+
 /** Setup and health: only where it was chosen. */
 export function VoiceNotesGroup() {
   const { now, lost, choose } = useVoiceNotes()
@@ -114,9 +118,9 @@ export function VoiceNotesGroup() {
   const going = now.state === 'loading'
   const line = lost ? "The hub doesn't answer." : going ? getting(now) : now.state === 'failed' ? `Not working: ${now.why}` : "Where no AI plan listens, the hub's computer writes them out. Those recordings stay there."
   return (
-    <Group title="Voice notes" note={line} action={!asked && <button type="button" className="button" onClick={() => setAsked(true)}>{going ? 'Cancel' : 'Remove'}</button>}>
+    <Group title="Voice notes" note={line} action={<button type="button" className="button" onClick={() => setAsked(true)}>{going ? 'Cancel' : 'Remove'}</button>}>
       {going && <Bar percent={now.percent} />}
-      {asked && <Confirm text="Voice notes then need an AI plan that can listen." action={going ? 'Stop' : 'Remove'} onConfirm={async () => { await feedback.run(() => choose(false)); setAsked(false) }} onCancel={() => setAsked(false)} />}
+      {asked && <LeaveOff going={going} onConfirm={() => feedback.run(() => choose(false))} onClose={() => setAsked(false)} />}
       <Feedback text={feedback.text} />
     </Group>
   )
@@ -129,16 +133,15 @@ export function VoiceNotesRow() {
   const [asked, setAsked] = useState(false)
   const feedback = useFeedback({ latestOnly: true, target: 'voice-notes' })
   if (!now || now.state === 'none') return null
-  const going = now.state === 'loading', off = going ? 'Stop' : 'Remove'
+  const going = now.state === 'loading'
   return (
     <>
       <Item lead={<Icon name="mic" size={26} />} label="Voice notes" value={going ? `${now.percent ?? 0}%` : now.state === 'failed' ? 'Not working' : 'On'} opens={() => setOpen(true)} />
       {open && (
         <Behind title="Voice notes" onBack={() => setOpen(false)}>
           <Thing picture={<ThingSign name="mic" />} name="Voice notes">{going ? getting(now) : now.state === 'failed' ? now.why : 'Written out on the hub’s computer'}</Thing>
-          {asked
-            ? <Confirm text="Voice notes then need an AI plan that can listen." action={off} onConfirm={async () => { await feedback.run(() => choose(false)); setAsked(false) }} onCancel={() => setAsked(false)} />
-            : <Group><Act last icon="trash" onPress={() => setAsked(true)}>{off}</Act></Group>}
+          <Group><Act last icon="trash" onPress={() => setAsked(true)}>{going ? 'Stop' : 'Remove'}</Act></Group>
+          {asked && <LeaveOff going={going} onConfirm={() => feedback.run(() => choose(false))} onClose={() => setAsked(false)} />}
           <Feedback text={feedback.text} />
         </Behind>
       )}

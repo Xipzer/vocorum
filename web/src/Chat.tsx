@@ -1632,7 +1632,7 @@ const MessageItem = memo(function MessageItem({
       title: 'Pin message?',
       confirm: true,
       subtitle: cutTo(plain(messageWords(message), ctx.userName, ctx.channelName), 80) || `Message from ${name}`,
-      groups: [[{ label: 'Pin', icon: 'pin', run: apply }, { label: 'Cancel', icon: 'close', run: () => {} }]],
+      groups: [[{ label: 'Pin', icon: 'pin', run: apply }]],
     })
   }
   const pinAction = (at: SheetAt) => pinOk ? [{ label: message.pinned ? W.unpinMessage : W.pinMessage, icon: 'pin' as const, run: () => changePin(at), shift: () => changePin(null) }] : []
@@ -1654,7 +1654,7 @@ const MessageItem = memo(function MessageItem({
         onSheet({
           at: below(button), title: 'Remove link previews?', confirm: true,
           subtitle: 'This hides the previews for everyone. The message and its links stay.',
-          groups: [[{ label: 'Remove Previews', icon: 'close', red: true, run: () => void remove() }, { label: 'Cancel', run: () => {} }]],
+          groups: [[{ label: 'Remove Previews', icon: 'close', red: true, run: () => void remove() }]],
         })
       }
     : undefined

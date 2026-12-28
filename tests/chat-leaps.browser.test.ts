@@ -192,7 +192,7 @@ for (const { size, place, from, split } of inTurn(WAYS, 4)) test.skipIf(!behavio
     const room = (await box.boundingBox())!.height, under = kept.rows[kept.rows.findIndex(({ id }) => id === `m-${long.id}`) + 1]!
     const now = await does('deletes', async () => {
       await press(dock.getByRole('button', { name: 'Delete' }))
-      await press(p.getByRole('dialog').getByRole('button', { name: 'Delete', exact: true }))
+      await press(p.getByRole('alertdialog').getByRole('button', { name: 'Delete', exact: true }))
     }, false, [`m-${long.id}`])
     expect(now.end).toBe(atEnd)
     expect(Math.abs(now.rows.find(({ id }) => id === under.id)!.y - under.y)).toBeLessThanOrEqual(room + 44)

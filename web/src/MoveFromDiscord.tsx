@@ -91,9 +91,7 @@ export function useMove(): Moving | null {
     needs: rows.filter((r) => r.state !== 'done').length,
     servers: move.on ? move.servers.map((g) => g.id) : [],
     question: asking === 'move' && move.found ? <MoveSheet found={move.found} onClose={() => setAsking(null)} onMove={(copy) => tell(() => api.moveFromDiscord(copy)).then(() => setAsking(null))} />
-      : asking === 'stop' && <Confirm title="Stop working with Discord?" action="Stop" danger onCancel={() => setAsking(null)} onConfirm={() => tell(api.stopMove).then(() => setAsking(null))}>
-        <p>Your own Kimaki runs on Discord again. Nothing is deleted, here or there.</p>
-      </Confirm>,
+      : asking === 'stop' && <Confirm title="Stop working with Discord?" line="Your own Kimaki runs on Discord again. Nothing is deleted, here or there." action="Stop" icon="stop" danger onClose={() => setAsking(null)} onConfirm={() => tell(api.stopMove)} />,
   }
 }
 

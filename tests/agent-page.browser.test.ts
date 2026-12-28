@@ -213,7 +213,7 @@ test.skipIf(!behaviour)('a computer: no button and no column; model, reasoning a
 
 test.skipIf(!behaviour)('a computer: the question stands beside Context; by the keyboard Escape closes it first, then the menu, and "…" has the focus again', async () => {
   const p = await computer()
-  const focus = () => p.evaluate(() => { const el = document.activeElement!; return el.querySelector('.sheet-item-text')?.textContent && !el.matches('.sheet') ? el.querySelector('.sheet-item-text')!.textContent : el.getAttribute('aria-label') })
+  const focus = () => p.evaluate(() => { const el = document.activeElement!; return el.querySelector('.sheet-item-text')?.textContent && !el.matches('.sheet') ? el.querySelector('.sheet-item-text')!.textContent : el.getAttribute('aria-label') ?? (el.matches('.sheet-answer') ? el.textContent : null) })
   try {
     await open(p, pier)
     await bar(p, 'More').focus()
@@ -245,7 +245,7 @@ test.skipIf(!behaviour)('a computer: the question stands beside Context; by the 
     await menu(p).waitFor({ state: 'detached' })
     await bar(p, 'More').click()
     await item(p, 'Context').hover()
-    await beside(p).getByRole('menuitem', { name: 'Compact' }).click()
+    await beside(p).getByRole('button', { name: 'Compact' }).click()
     await expect.poll(() => ran.splice(0)).toEqual([`compact ${pier}`])
   } finally { await p.context().close() }
 }, 60_000)

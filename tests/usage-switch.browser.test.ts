@@ -221,7 +221,7 @@ test.skipIf(!ready)('phone: an API key is never suggested, says it is pay per us
     await question.waitFor()
     expect(await question.innerText()).toContain('API key, pay per use')
     expect(asked).toEqual([])
-    await question.locator('.sheet-item', { hasText: 'Use this API key on Beta' }).tap()
+    await question.locator('.sheet-answer', { hasText: 'Use this API key on Beta' }).tap()
     // Only this question says the person confirmed a key billed by use; the hub makes none active without it.
     await expect.poll(() => asked).toEqual([{ path: '/client/usage/plans/anthropic:key:rqaa/activate', body: { machines: ['beta'], confirmed_paid: true } }])
 
@@ -234,7 +234,7 @@ test.skipIf(!ready)('phone: an API key is never suggested, says it is pay per us
     await make.tap()
     await p.locator('.sheet-layer', { hasText: 'Use Anthropic on Beta?' }).waitFor()
     expect(asked.length).toBe(1)
-    await p.locator('.sheet-layer .sheet-item', { hasText: 'Use this API key on Beta' }).tap()
+    await p.locator('.sheet-layer .sheet-answer', { hasText: 'Use this API key on Beta' }).tap()
     await expect.poll(() => asked.length).toBe(2)
     expect(asked[1]).toEqual({ path: '/client/usage/plans/anthropic:key:rqaa/activate', body: { machines: ['beta'], confirmed_paid: true } })
   } finally {

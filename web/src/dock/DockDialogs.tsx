@@ -29,9 +29,7 @@ export function DockDialogs({ onOpen }: { onOpen: (route: string) => void }) {
   if (!there) return null
   if (!ask) return <DigitsDialog />
   if (ask.kind === 'anew') return (
-    <Confirm title="Start again on this device?" action="Start again" danger onCancel={close} onConfirm={() => { close(); void startAnew() }}>
-      <p>The docked chats on this device are deleted. It joins them again as a new device.</p>
-    </Confirm>
+    <Confirm title="Start again on this device?" action="Start again" icon="retry" danger line="The docked chats on this device are deleted. It joins them again as a new device." onClose={close} onConfirm={() => void startAnew()} />
   )
   if (!open) return null
   if (ask.kind === 'link') return <OpenLink url={ask.url} />
@@ -41,18 +39,12 @@ export function DockDialogs({ onOpen }: { onOpen: (route: string) => void }) {
   if (ask.kind === 'people') return <PeopleDialog dock={dock} />
   if (ask.kind === 'repair') return <RepairDialog dock={dock} />
   if (ask.kind === 'forget') return (
-    <Confirm title="Delete this chat?" action="Delete" danger onCancel={close} onConfirm={() => { close(); void run('forget', { dock: dock.id }, () => pick(null)) }}>
-      <p>It is deleted on this device only.</p>
-    </Confirm>
+    <Confirm title="Delete this chat?" action="Delete" icon="trash" danger line="It is deleted on this device only." onClose={close} onConfirm={() => void run('forget', { dock: dock.id }, () => pick(null))} />
   )
   return dock.compared ? (
-    <Confirm title={`Undock from ${inSentence(personOf(dock))}?`} action="Undock" danger onCancel={close} onConfirm={() => { close(); void run('undock', { dock: dock.id }) }}>
-      <p>Nobody can write here after that. What was written stays on your devices and on theirs.</p>
-    </Confirm>
+    <Confirm title={`Undock from ${inSentence(personOf(dock))}?`} action="Undock" icon="leave" danger line="Nobody can write here after that. What was written stays on your devices and on theirs." onClose={close} onConfirm={() => void run('undock', { dock: dock.id })} />
   ) : (
-    <Confirm title="End this link?" action="End link" danger onCancel={close} onConfirm={() => { close(); void run('undock', { dock: dock.id }, () => pick(null)) }}>
-      <p>You can make a new one at any time.</p>
-    </Confirm>
+    <Confirm title="End this link?" action="End link" icon="close" danger line="You can make a new one at any time." onClose={close} onConfirm={() => void run('undock', { dock: dock.id }, () => pick(null))} />
   )
 }
 
@@ -163,8 +155,7 @@ function RepairDialog({ dock }: { dock: Dock }) {
   const [without, setWithout] = useState<string[]>(() => mine.filter((d) => d.id === dock.fault?.by).map((d) => d.id))
   const toggle = (id: string) => setWithout((w) => w.includes(id) ? w.filter((x) => x !== id) : [...w, id])
   return (
-    <Confirm title="Make this chat anew?" action="Make anew" onCancel={close} onConfirm={() => { close(); void run('repair', { dock: dock.id, without }) }}>
-      <p>What was written stays. No new code is needed.</p>
+    <Confirm title="Make this chat anew?" action="Make anew" line="What was written stays. No new code is needed." onClose={close} onConfirm={() => void run('repair', { dock: dock.id, without })}>
       {mine.length > 0 && <div className="dock-without">{mine.map((d) => <Check key={d.id} label={`Keep ${inSentence(deviceName(d))} in it`} checked={!without.includes(d.id)} onChange={() => toggle(d.id)} />)}</div>}
     </Confirm>
   )
@@ -174,7 +165,7 @@ function OpenLink({ url }: { url: string }) {
   // The site's name in plain letters: a look-alike in foreign ones shows as xn--.
   const { hostname, href } = new URL(url)
   return (
-    <Confirm title={`Open ${hostname}?`} action="Open" onCancel={close} onConfirm={() => { close(); openOutside(href) }}>
+    <Confirm title={`Open ${hostname}?`} action="Open" onClose={close} onConfirm={() => openOutside(href)}>
       <p className="dock-url">{url}</p>
       <p>The site will see that you visited it.</p>
     </Confirm>

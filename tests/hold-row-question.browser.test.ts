@@ -7,7 +7,7 @@ for (const app of [false, true]) {
     const s = await scene(app, 'reminder')
     const reminder = s.p.locator('.scheduled-list .reminder-row', { hasText: 'Reminder draft' })
     await reminder.locator('[data-action=cancel]').tap()
-    const question = s.p.locator('.sheet.confirm .sheet-item', { hasText: 'Cancel Reminder' })
+    const question = s.p.locator('.sheet.confirm .sheet-answer', { hasText: 'Cancel Reminder' })
     await question.tap()
     await reminder.locator('.reminder-error').waitFor({ state: 'attached' })
     await s.p.locator('.sheet-layer[data-leaving]').first().waitFor({ state: 'detached' })

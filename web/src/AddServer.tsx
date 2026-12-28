@@ -88,11 +88,9 @@ export function AddServer({ onMade, onClose }: { onMade: (id: string) => void; o
 export function LeaveServer({ guild, onClose }: { guild: { id: string; name: string }; onClose: () => void }) {
   const leave = () => {
     const me = store.data.state?.me.id
-    return me ? orNotDone(api.removeMember(guild.id, me), `You did not leave ${guild.name}.`).catch(store.failed).finally(onClose) : onClose()
+    return me ? orNotDone(api.removeMember(guild.id, me), `You did not leave ${guild.name}.`).catch(store.failed) : undefined
   }
   return (
-    <Confirm title={`Leave '${inSentence(guild.name)}'`} action="Leave Server" danger onCancel={onClose} onConfirm={leave}>
-      <p>You need a new invite to come back.</p>
-    </Confirm>
+    <Confirm title={`Leave ${inSentence(guild.name)}?`} line="You need a new invite to come back." action="Leave Server" icon="signout" danger onClose={onClose} onConfirm={leave} />
   )
 }

@@ -4,7 +4,6 @@
 .hold-row-content { flex: 1; min-width: 0; }
 :where(.hold-row-content) { display: flex; align-items: center; }
 .hold-row-inline { display: flex; flex: none; align-items: center; gap: 2px; }
-.hold-row-inline .hold-row-question { padding: 0 8px; color: var(--text-muted); }
 /* A finger held on the row: it lights, as a held message does (05-messages.css), from 230 ms of
    the hold until the finger lifts (usePress), on at once. */
 .hold-row[data-hold] { position: relative; border-radius: var(--r-control); }

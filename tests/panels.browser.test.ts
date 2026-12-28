@@ -60,7 +60,7 @@ test.skipIf(!ready)('pins: pin from the More menu, see it in the panel, unpin', 
   await message.locator('.message-actions').getByRole('button', { name: 'More' }).click()
   await page.getByRole('menuitem', { name: 'Pin Message', exact: true }).click()
   const confirmation = page.locator('.sheet.confirm')
-  await confirmation.getByRole('menuitem', { name: 'Cancel' }).click()
+  await page.keyboard.press('Escape')
   await confirmation.waitFor({ state: 'detached' })
   expect(await page.locator('.message.system', { hasText: 'pinned' }).count()).toBe(0)
   await message.focus()
@@ -72,7 +72,7 @@ test.skipIf(!ready)('pins: pin from the More menu, see it in the panel, unpin', 
     const r = el.getBoundingClientRect()
     return r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight
   })).toBe(true)
-  await confirmation.getByRole('menuitem', { name: 'Pin', exact: true }).click()
+  await confirmation.getByRole('button', { name: 'Pin', exact: true }).click()
   await page.locator('.message.system', { hasText: 'pinned' }).waitFor()
   await page.getByRole('button', { name: 'Pinned Messages', exact: true }).click()
   const pin = page.locator('.pin', { hasText: 'Found it' })
@@ -273,14 +273,14 @@ test.skipIf(!ready)('services: Machines flags a failure, the panel groups units,
     await hub.sessions.services.start()
   }
   await panel.getByRole('button', { name: 'Restart', exact: true }).click()
-  await page.locator('.sheet').getByRole('menuitem', { name: 'Restart' }).click()
+  await page.locator('.sheet').getByRole('button', { name: 'Restart' }).click()
   await panel.locator('.history li', { hasText: 'Restart requested' }).waitFor()
   await panel.locator('.history li', { hasText: 'Restarted' }).waitFor()
   await page.screenshot({ path: path.join(shots, 'service-detail.png') })
   // Stop is reversible and asks first: only its word is red, its ground is that of Restart beside it.
   await expectFill(panel.getByRole('button', { name: 'Stop' }), NEUTRAL)
   await panel.getByRole('button', { name: 'Stop' }).click()
-  await page.locator('.sheet').getByRole('menuitem', { name: 'Stop' }).click()
+  await page.locator('.sheet').getByRole('button', { name: 'Stop' }).click()
   await panel.getByRole('button', { name: 'Start' }).waitFor()
   // Start runs it: the green of a go action, in both themes.
   await expectFill(panel.getByRole('button', { name: 'Start' }), 'var(--success-button)')
@@ -654,7 +654,7 @@ test.skipIf(!ready)('deleting a message asks first, as in Discord', async () => 
   await expect(msg.count()).resolves.toBe(1)
   await del()
   await page.locator('.sheet').screenshot({ path: path.join(shots, 'delete-confirm.png') })
-  await page.locator('.sheet-item', { hasText: 'Delete' }).click()
+  await page.locator('.sheet-answer', { hasText: 'Delete' }).click()
   await msg.waitFor({ state: 'detached' })
 }, 60_000)
 

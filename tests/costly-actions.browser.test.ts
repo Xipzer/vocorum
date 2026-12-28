@@ -23,7 +23,7 @@ afterAll(async () => { if (f) await f.stop() })
 // Where the keyboard is: on a sheet's own card, or on one of its items (by its words).
 const focus = (p: Page) => p.evaluate(() => {
   const at = document.activeElement
-  return { card: Boolean(at?.classList.contains('sheet')), item: at?.classList.contains('sheet-item') ? (at.querySelector('.sheet-item-text')?.firstChild?.textContent ?? '') : null }
+  return { card: Boolean(at?.classList.contains('sheet')), item: at?.matches('.sheet-item, .sheet-answer') ? ((at.querySelector('.sheet-item-text')?.firstChild ?? at).textContent ?? '') : null }
 })
 // Enter pressed again, then held (the repeats a held key sends), then let go.
 async function enterAgainAndHeld(p: Page) {
@@ -162,7 +162,7 @@ test.skipIf(!ready)('an iPad with a keyboard: a job\'s menu never opens under th
   } finally { await p.context().close() }
 }, 90_000)
 
-test.skipIf(!ready)('Delete message: the Enter that picks it does not answer the question, and a second Enter does', async () => {
+test.skipIf(!ready)('Delete message: the Enter that picks it does not answer the question, nor does a second one, until the keyboard is on Delete', async () => {
   const p = await f.page({ width: 1440, height: 900 }, { theme: 'dark' })
   try {
     await f.go(p, `#/c/${f.demo.thread.id}`)
@@ -173,16 +173,17 @@ test.skipIf(!ready)('Delete message: the Enter that picks it does not answer the
     await msg.click({ button: 'right' })
     await p.locator('.sheet[role=menu] .sheet-item').first().waitFor()
     await down(p, 'Delete Message')
-    // Enter held on Delete Message: the question opens with the keyboard on Delete, and the repeats do not press it.
+    // Enter held on Delete Message: the question opens with the keyboard on its card.
     await p.keyboard.down('Enter')
     const q = question(p, 'Delete message?')
     await q.waitFor()
-    await expect.poll(() => focus(p)).toEqual({ card: false, item: 'Delete' })
     await held(p)
     await p.keyboard.up('Enter')
+    await expect.poll(() => focus(p)).toEqual({ card: true, item: null })
+    await enterAgainAndHeld(p)
     await q.waitFor()
     expect(await msg.count()).toBe(1)
-    // A second press of Enter answers it, as on Discord.
+    await down(p, 'Delete')
     await p.keyboard.press('Enter')
     await msg.waitFor({ state: 'detached' })
   } finally { await p.context().close() }

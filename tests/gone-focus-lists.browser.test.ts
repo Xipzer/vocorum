@@ -165,7 +165,7 @@ test.skipIf(!ready)("a phone's jobs: Cancel Job chosen by the keyboard from a ro
     // question too, and the focus goes to the queue all the same.
     await stop.focus()
     await p.keyboard.press('Enter')
-    const yes = p.locator('.sheet.confirm').getByRole('menuitem', { name: 'Cancel Job', exact: true })
+    const yes = p.locator('.sheet.confirm').getByRole('button', { name: 'Cancel Job', exact: true })
     expect(await goneBy(p, yes, rows, 0)).toBe('list wait-panel')
   } finally { await p.context().close() }
 }, 90_000)

@@ -140,7 +140,7 @@ test.skipIf(!ready)('Setup and health says that it is on and takes it away, afte
   if (behaviour) {
     await group.getByRole('button', { name: 'Remove' }).click()
     expect(hub.puts).toEqual([])
-    await group.getByRole('alertdialog').getByRole('button', { name: 'Remove' }).click()
+    await p.getByRole('alertdialog').getByRole('button', { name: 'Remove' }).click()
     await expect.poll(() => hub.puts).toEqual([{ on: false }])
     await group.waitFor({ state: 'detached' })
   }

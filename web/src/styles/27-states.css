@@ -167,7 +167,7 @@ html[data-desktop] :is(.self-group, .sheet-layer:not(.phone) .sheet:has(> .sheet
   border-radius: calc(var(--menu-row-radius) + var(--menu-inset));
 }
 /* The bar of a menu longer than the window stands in that gutter, as every list's (--lane). */
-html[data-desktop] .sheet-layer:not(.phone) .sheet[role='menu']:has(> .sheet-group) {
+html[data-desktop] .sheet-layer:not(.phone) .sheet:is([role='menu'], [role='alertdialog']):has(> .sheet-group) {
   padding-inline-end: calc(var(--menu-inset) - var(--lane));
   overflow-y: var(--lane-y);
 }
