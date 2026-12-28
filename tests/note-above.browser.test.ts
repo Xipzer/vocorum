@@ -26,10 +26,21 @@ const PLACES: Record<string, Way> = {
     open: async (p) => { await header(p).getByRole('button', { name: 'Notification Settings', exact: true }).click(); await p.getByRole('menuitem', { name: 'Mentions in this chat' }).click() },
     close: (p) => p.locator('.side-panel').getByRole('button', { name: 'Close' }).click(), row: '.mention-row',
   },
+  // One tab, drawn in two ways: as cards nothing was said, and as lines it was the red pill of what somebody did that failed.
+  'mentions, as cards': {
+    url: /\/client\/inbox(\?|$)/, json: () => null, hash: () => `#/c/${f.demo.website.id}`,
+    open: async (p) => { await p.locator('.inbox-button').click(); await p.locator('.inbox-panel').getByRole('tab', { name: 'Mentions' }).click() },
+    close: (p) => p.keyboard.press('Escape'), row: '.inbox-panel .cm-group',
+  },
+  'mentions, as lines': {
+    url: /\/client\/inbox(\?|$)/, json: () => null, hash: () => `#/c/${f.demo.website.id}`,
+    open: async (p) => { await p.locator('.inbox-button').click(); await p.locator('.inbox-panel').getByRole('tab', { name: 'Mentions' }).click(); await p.getByRole('button', { name: 'Group mentions' }).click() },
+    close: (p) => p.keyboard.press('Escape'), row: '.mentions-page :is(.cm-row, .mention-row)',
+  },
 }
 
 for (const [name, at] of Object.entries(PLACES)) for (const size of name === 'the backup' ? ['desktop', 'phone'] as const : ['desktop'] as const) test.skipIf(!behaviour)(`${name}, ${size}: a note above what is known comes, stays and goes with no leap`, async () => {
-  if (name.startsWith('mentions')) await f.demo.website.send(`<@${f.hub.options.config.ownerUserId}> Look at the harbour lights.`)
+  if (name.startsWith('mentions')) await f.demo.website.send(`<@${f.hub.options.config.ownerUserId}> Look at the harbour lights, please: ${name}?`)
   const p = await f.page(size)
   try {
     let down = false
@@ -56,8 +67,9 @@ for (const [name, at] of Object.entries(PLACES)) for (const size of name === 'th
     // Three tries of a page that asks every two seconds.
     await p.waitForTimeout(name === 'the backup' ? 7000 : 700)
     expect(await p.evaluate(() => (window as unknown as { goes: number }).goes)).toBe(0)
+    expect(await p.locator('.error-pill').count(), 'nothing he did failed').toBe(0)
     // A try he asks for is under way until its answer, which takes longer here than a press is lit at the least.
-    if (name !== 'mentions of one chat') {
+    if (!name.startsWith('mentions')) {
       await note.getByRole('button', { name: 'Retry' }).click()
       await p.waitForTimeout(650)
       expect(await note.locator('.send-mark.pending').count()).toBe(1)

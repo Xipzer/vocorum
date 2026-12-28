@@ -829,10 +829,12 @@ function useMentions(guildId?: string, channelId?: string) {
     let live = true
     // What the hub has not taken yet, a list read now still holds.
     const dismissed = dismissedDuringRead.current = new Set([...queued.current.keys(), ...sending.current])
-    setError(null)
+    if (!listed.current) setError(null)
     const current = () => live && access === store.data.accessVersion
     api.inbox(channelId ? { channelId } : guildId ? { guildId } : undefined).then(r => {
-      if (current()) setMentions(had => asHad(had, r.mentions.filter(m => !dismissed.has(m.message.id))))
+      if (!current()) return
+      setMentions(had => asHad(had, r.mentions.filter(m => !dismissed.has(m.message.id))))
+      setError(null)
     }, (e: Error) => { if (current()) setError(couldNotRead("Couldn't load your mentions.", e)) }).finally(() => {
       if (dismissedDuringRead.current === dismissed) dismissedDuringRead.current = null
     })
@@ -1332,7 +1334,7 @@ function CompactMentions({ source, onJump, only, setOnly, hidden: filteredOut }:
           </div>
       <StillRows className="panel-body" ref={scroller} {...liveRows}>
         <div className="ov mentions-page">
-          <FormError>{error}</FormError>
+          {error && <InboxRead line error={error} retry={source.retry} />}
           {(list?.length ?? 0) > 0 && (
             <div className="cm-bar">
               <DensitySwitch value={density} onChange={setDensity} />
@@ -2027,7 +2029,7 @@ export function InboxPanel({ onClose, onJump, onOpen, onForm, guildId, start, op
       : tab === 'reminders' ? <StillRows className="panel-body" {...inboxRows}>{reminders.length ? [...due, ...upcoming].map(r => <ReminderRow key={r.id} reminder={r} due={isDue(r)} fullText onJump={onJump} onOpen={onOpen} />) : listStatus('reminders') ?? <Empty icon="clock" title="No reminders" />}</StillRows>
       : tab === 'mentions' && !visible ? <div className="panel-body" {...liveRows}><InboxRead error={error} retry={source.retry} /></div>
       : tab === 'mentions' && compact ? <CompactMentions source={{ ...source, list: visible }} only={only} setOnly={setOnly} onJump={onJump} hidden={hidden} />
-        : tab === 'mentions' ? <StillRows className="panel-body" ref={mentionBody} {...inboxRows}>{hidden ? <Empty icon="at" title="No mentions match your filters" /> : <MentionCards list={visible ?? []} place={returning.current?.id} onJump={jumpFromCard} unread={unread} onDismiss={canDismiss ? dismiss : undefined} />}</StillRows> : tab === 'unreads' ? (
+        : tab === 'mentions' ? <StillRows className="panel-body" ref={mentionBody} {...inboxRows}>{error && <InboxRead line error={error} retry={source.retry} />}{hidden ? <Empty icon="at" title="No mentions match your filters" /> : <MentionCards list={visible ?? []} place={returning.current?.id} onJump={jumpFromCard} unread={unread} onDismiss={canDismiss ? dismiss : undefined} />}</StillRows> : tab === 'unreads' ? (
           <StillRows className="panel-body" {...inboxRows}>
           <Unreads chats={chats} onJump={onJump} />
         </StillRows>

@@ -112,7 +112,7 @@ export function SetupHealthPage({ onOpen, onNeeds }: { onOpen: (section: string)
   useKnown(knownHealth, '', health)
   const latest = useRef<SetupHealth | null>(health)
   const [checking, setChecking] = useState(true)
-  const [failed, setFailed] = useState<{ text: string; retry: () => void; unread?: boolean } | null>(null)
+  const [failed, setFailed] = useState<{ text: string; retry: () => unknown; unread?: boolean } | null>(null)
   const [back] = useState(() => {
     const r = returned
     returned = null
@@ -132,12 +132,14 @@ export function SetupHealthPage({ onOpen, onNeeds }: { onOpen: (section: string)
       openOutside(url)
     }, () => setFailed({ text: "Couldn't open Discord's sign-in.", retry: servers }))
   }, [])
-  const check = useCallback((fresh: boolean, returning = false) => {
+  const check = useCallback((fresh: boolean, returning = false): Promise<void> => {
     setChecking(true)
-    setFailed(null)
+    // Beside what is known the note stands until an answer comes.
+    setFailed((had) => (had?.unread && latest.current ? had : null))
     const viewer = store.viewerGuard()
-    api.setupHealth(fresh).then((next) => {
+    return api.setupHealth(fresh).then((next) => {
       if (!viewer()) return
+      setFailed((had) => (had?.unread ? null : had))
       latest.current = next
       setHealth(next)
       lastHealth.set(next, next.checked_at)
@@ -157,8 +159,8 @@ export function SetupHealthPage({ onOpen, onNeeds }: { onOpen: (section: string)
       setFailed({ text: "Discord didn't come back. Try from a browser that trusts your hub.", retry: servers })
     }, () => setFailed({ text: "Couldn't check the hub.", retry: () => check(true), unread: true })).finally(() => setChecking(false))
   }, [servers])
-  useWhenBack(!!failed?.unread && !health, () => check(false))
-  useWhenCut(() => check(false))
+  useWhenBack(!!failed?.unread, () => void check(false))
+  useWhenCut(() => void check(false))
   const [running, setRunning] = useState<string | null>(null)
   const [root, setRoot] = useState<{ machine: string; path: string } | null>(null)
   const [projects, setProjects] = useState<{ machine: string; existing: boolean } | null>(null)
@@ -283,10 +285,11 @@ export function SetupHealthPage({ onOpen, onNeeds }: { onOpen: (section: string)
             <Waits on={checking && !!health} failed={!!failed}>Check now</Waits>
           </button>
         }
-      />
-      {failed && (failed.unread && !health
-        ? <NotLoaded line retry={failed.retry} meanwhile={<Outlines of="health" label="Checking setup and health" />}>{failed.text}</NotLoaded>
-        : <FormError retry={failed.retry}>{failed.text}</FormError>)}
+      >
+        {failed && (failed.unread
+          ? <NotLoaded line retry={failed.retry} meanwhile={health ? undefined : <Outlines of="health" label="Checking setup and health" />}>{failed.text}</NotLoaded>
+          : <FormError retry={() => void failed.retry()}>{failed.text}</FormError>)}
+      </Group>
       {!health && checking && <Outlines of="health" label="Checking setup and health" />}
       {health && groups((r) => !r.ignored && needed.has(r.id), true)}
       <ExtrasGroup shown={!!health} />

@@ -78,10 +78,13 @@ for (const size of ['desktop', 'phone'] as const)
       await expect.poll(() => asked).toEqual(['', '?fresh=1'])
       fail.now = true
       await content.getByRole('button', { name: 'Check now' }).click()
-      const error = content.getByRole('alert')
-      await expect.poll(() => error.textContent()).toBe("Couldn't check the hub.")
+      // What is known stands, and says itself how old it is: one quiet line beside it.
+      const error = content.locator('.not-loaded.line')
+      await error.getByText("Couldn't check the hub.", { exact: true }).waitFor()
+      expect(await p.locator('.error-pill').count()).toBe(0)
+      expect(await content.locator('.settings-health-row').count()).toBeGreaterThan(0)
       fail.now = false
-      await p.locator('.error-pill').getByRole('button', { name: 'Retry' }).click()
+      await error.getByRole('button', { name: 'Retry' }).click()
       await expect.poll(() => error.count()).toBe(0)
       // A fix that is a page of the app's own opens it.
       await content.getByRole('button', { name: 'Add a device' }).click()
