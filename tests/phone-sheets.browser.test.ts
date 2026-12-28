@@ -281,6 +281,30 @@ test.skipIf(!ready)('a phone: the emoji picker opens on its grid without raising
   await page.context().close()
 }, 60_000)
 
+test.skipIf(!ready)('a phone: a reaction just put on, held before the hub has answered, opens its list, and the name comes with the answer', async () => {
+  const { page, cdp } = await phone({ width: 390, height: 844 })
+  const last = page.locator('.messages .message').last()
+  let answer = () => {}
+  const said = new Promise<void>((done) => { answer = done })
+  await page.route('**/reactions/**', async (route) => { if (route.request().method() === 'PUT') await said; await route.continue() })
+  const had = await last.locator('.reaction:not(.add)').count()
+  await hold(page, cdp)
+  await page.locator('.sheet-layer.phone .sheet-quick:not(.add)').nth(1).tap()
+  await expect.poll(() => last.locator('.reaction:not(.add)').count()).toBe(had + 1)
+  await page.locator('.messages').first().evaluate((el) => Promise.allSettled(el.getAnimations({ subtree: true }).map((a) => a.finished)))
+  const b = (await last.locator('.reaction:not(.add)').last().boundingBox())!
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: b.x + b.width / 2, y: b.y + b.height / 2 }] })
+  const sheet = page.locator('.sheet.reactions-sheet')
+  await sheet.waitFor()
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+  expect(await sheet.locator('.reactions-tab').count()).toBe(had + 1)
+  expect(await sheet.locator('.reactions-tab.on .num').innerText()).toBe('1')
+  answer()
+  await sheet.locator('.reactions-name').first().waitFor()
+  expect(await sheet.locator('.reactions-tab').count()).toBe(had + 1)
+  await page.context().close()
+}, 60_000)
+
 test.skipIf(!ready)('a phone: the reactions sheet\'s emoji tabs take a finger\'s 44pt, edge to edge, and look as before', async () => {
   const { page, cdp } = await phone({ width: 390, height: 844 })
   const last = page.locator('.messages .message').last()

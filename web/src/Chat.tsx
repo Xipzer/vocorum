@@ -1743,7 +1743,7 @@ const MessageItem = memo(function MessageItem({
           { label: W.markUnread, icon: 'markUnread', run: () => store.markUnread(channelId, message.id) },
           { label: W.copyMessageLink, icon: 'link', run: () => void copyText(`${shareOrigin()}/#/c/${channelId}/${message.id}`) },
           // Vocorum's own, after Discord's.
-          ...(!reads && message.reactions_summary?.length ? [{ label: 'Reactions', icon: 'smile' as const, leads: true, run: () => showReactions(message.reactions_summary![0]!.emoji) }] : []),
+          ...(!reads && reactionsShown?.length ? [{ label: 'Reactions', icon: 'smile' as const, leads: true, run: () => showReactions(reactionsShown[0]!.emoji) }] : []),
           ...(onSelect ? [{ label: 'Select Messages', icon: 'check' as const, run: () => onSelect(message.id) }] : []),
         ],
         !reads && (mine || canManage) ? [{ label: W.deleteMessage, icon: 'trash', red: true, leads: true, run: () => confirmDelete(at), shift: quickDelete }] : [],
@@ -1763,7 +1763,7 @@ const MessageItem = memo(function MessageItem({
       subtitle: cutTo(plain(messageWords(message), ctx.userName, ctx.channelName), 80) || undefined,
       groups: [[{ label: 'Delete', icon: 'trash', red: true, run: () => { setGoing(true); void orNotDone(api.remove(channelId, message.id), 'The message was not deleted.').catch((e: Error) => { setGoing(false); onError(e) }) } }]],
     })
-  const showReactions = (emoji: string) => message.reactions_summary?.length && onSheet(reactionsSheet(channelId, message.id, emoji))
+  const showReactions = (emoji: string) => reactionsShown?.length && onSheet(reactionsSheet(channelId, message.id, emoji, reactionsShown))
   const held = usePress(openMenu, actionSignal)
   // A picture's own menu (image-menu.tsx), and anything drawn outside the row (the viewer), are not the row's.
   const press = { ...held, onContextMenu: (e: React.MouseEvent<HTMLElement>) => {

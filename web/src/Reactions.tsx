@@ -91,22 +91,25 @@ export function ReactionTip({ channelId, messageId, reaction, anchor }: { channe
   )
 }
 
-export function reactionsSheet(channelId: string, messageId: string, first: string): SheetSpec {
+/** `shown`: the reactions as the message shows them, with one just pressed that the hub has not told of. */
+export function reactionsSheet(channelId: string, messageId: string, first: string, shown: ReactionSummary[]): SheetSpec {
   return {
     title: 'Reactions',
     groups: [],
     cardClass: 'reactions-sheet',
     at: isPhone() ? undefined : { x: window.innerWidth / 2 - 220, y: window.innerHeight / 2 - 200 },
-    card: () => <ReactionsList channelId={channelId} messageId={messageId} first={first} />,
+    card: () => <ReactionsList channelId={channelId} messageId={messageId} first={first} shown={shown} />,
   }
 }
 
 const NONE: ReactionSummary[] = []
 
-function ReactionsList({ channelId, messageId, first }: { channelId: string; messageId: string; first: string }) {
+function ReactionsList({ channelId, messageId, first, shown: pressed }: { channelId: string; messageId: string; first: string; shown: ReactionSummary[] }) {
   const who = useWho()
   // From the store, so the tabs and counts follow reactions as they change.
-  const reactions = useStore((d) => d.messages[channelId]?.list.find((m) => m.id === messageId)?.reactions_summary) ?? NONE
+  const told = useStore((d) => d.messages[channelId]?.list.find((m) => m.id === messageId)?.reactions_summary) ?? NONE
+  const [atOpen] = useState(told)
+  const reactions = told === atOpen ? pressed : told
   const [picked, setPicked] = useState(first)
   const current = reactions.find((r) => r.emoji === picked) ?? reactions[0]
   const [shown, setShown] = useState<{ of: string; emoji: string; users: User[] } | null>(null)
