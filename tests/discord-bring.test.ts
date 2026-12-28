@@ -62,7 +62,8 @@ afterAll(async () => {
   fake?.close()
   await t?.cleanup()
 })
-beforeEach(() => { Object.assign(routes, was); answers = gives = true; asked = []; flags = 0 })
+// The hub has been up for a while, whenever a test begins: in its first seconds it says of what was cut off that it goes on.
+beforeEach(() => { vi.spyOn(process, 'uptime').mockReturnValue(600); Object.assign(routes, was); answers = gives = true; asked = []; flags = 0 })
 
 test('the hub finds its own program from the source and from the one file it is built into', () => {
   for (const dir of ['/srv/vocorum/src/discord', '/srv/vocorum/dist']) expect(programFrom(dir)).toBe(path.resolve('/srv/vocorum/bin/vocorum.js'))
