@@ -6,7 +6,7 @@ import { createContext, useContext, useEffect, useId, useLayoutEffect, useMemo, 
 import { createPortal } from 'react-dom'
 import type { Attachment, Component } from './api.ts'
 import { sameFile } from '../../src/spoiler-files.ts'
-import { saysFailed } from './says-failed.ts'
+import { redCard } from './says-failed.ts'
 import { Markdown, MdTable, keyValueBlock, type MarkdownContext } from './markdown.tsx'
 import { tableShape } from './table-columns.ts'
 import { Icon, type IconName } from './icons.tsx'
@@ -21,6 +21,9 @@ import { useGuest } from './guests/frames.ts'
 export type Interact = (body: { type: 'button' | 'select'; customId: string; values?: string[] }, current?: () => boolean) => Promise<void | false>
 
 const BUTTON_STYLES: Record<number, string> = { 1: 'primary', 2: 'secondary', 3: 'success', 4: 'danger', 5: 'link', 6: 'primary' }
+
+/** All it says, each of its texts a paragraph. */
+const wordsIn = (c: Component): string => [c['content'], ...(c['components'] ?? []).map(wordsIn)].filter(Boolean).join('\n\n')
 
 export function accentColor(value: number | null | undefined) {
   return value == null ? undefined : `#${value.toString(16).padStart(6, '0')}`
@@ -419,7 +422,7 @@ function ComponentView({ c, ctx, interact, disabled, channelId, files }: { c: Co
     case 14:
       return <div className={`separator${c['divider'] === false ? ' invisible' : ''}${c['spacing'] === 2 ? ' large' : ''}`} />
     case 17: {
-      const bar = accentBar(c['accent_color'])
+      const bar = accentBar(c['accent_color']), red = redCard(c['accent_color'], wordsIn(c))
       const table = comparison(c['components'] ?? [])
       // A table sent as a container (Kimaki's tables, which Discord cannot draw) is drawn as the
       // markdown table it was: the same layout, the message's lane, cards when narrow. Only a
@@ -432,8 +435,8 @@ function ComponentView({ c, ctx, interact, disabled, channelId, files }: { c: Co
       if (drawn && !bar && !c['spoiler']) return drawn
       return (
         <SpoilerCover key={c['spoiler'] ? 'covered' : 'open'} spoiler={Boolean(c['spoiler'])} className="words">
-          <div className={`container${saysFailed(c['accent_color']) ? ' red' : bar ? ' accented' : ''}`} style={bar ? ({ '--bar': bar } as CSSProperties) : undefined}>
-            {saysFailed(c['accent_color']) && <Icon name="error" size={16} />}
+          <div className={`container ${red || (bar ? 'accented' : '')}`.trim()} style={bar ? ({ '--bar': bar } as CSSProperties) : undefined}>
+            {red && <Icon name="error" size={16} />}
             {drawn || <ComponentList components={c['components'] ?? []} ctx={ctx} interact={interact} disabled={disabled} channelId={channelId} files={files} />}
           </div>
         </SpoilerCover>

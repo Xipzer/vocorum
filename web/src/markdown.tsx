@@ -2,7 +2,7 @@
 // headings, -# subtext, quotes (> and >>>), lists, code blocks, inline code,
 // bold/italic/underline/strike/spoiler, links, mentions, timestamps, emoji.
 
-import { saysFailed } from './says-failed.ts'
+import { redCard } from './says-failed.ts'
 import { Failsafe } from './Failsafe.tsx'
 import { highlight } from './highlight.tsx'
 import { cloneElement, createContext, isValidElement, memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
@@ -1276,10 +1276,10 @@ function MarkdownBody({ text, ctx, runFooter, limit, under, depth = 0, document 
             )
           }
           case 'callout': {
-            const hex = block.accent
+            const hex = block.accent, red = redCard(hex ? parseInt(hex, 16) : null, block.text)
             return (
-              <div key={key} className={`container${hex && saysFailed(parseInt(hex, 16)) ? ' red' : hex ? ' accented' : ''}`} style={hex ? ({ '--bar': `#${hex}` } as React.CSSProperties) : undefined}>
-                {hex && saysFailed(parseInt(hex, 16)) && <Icon name="error" size={16} />}
+              <div key={key} className={`container ${red || (hex ? 'accented' : '')}`.trim()} style={hex ? ({ '--bar': `#${hex}` } as React.CSSProperties) : undefined}>
+                {red && <Icon name="error" size={16} />}
                 <Markdown text={block.text} ctx={ctx} runFooter={runFooter} />
               </div>
             )

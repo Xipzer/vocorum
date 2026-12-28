@@ -126,3 +126,39 @@ test.skipIf(!behaviour)('the hub out of reach: one small pill on one line, and i
     expect(Date.now() - at).toBeLessThan(2_500)
   } finally { await p.context().close() }
 }, 90_000)
+
+for (const size of ['desktop', 'phone'] as const) test.skipIf(!behaviour)(`${size}: a short red card is red as a whole, a long one only in the bold words it begins with, both ways a bot writes one`, async () => {
+  const t = await f.demo.kimaki.threads.create({ name: `Red cards ${size}` })
+  const brief = 'The step **Build** failed: see [the log](https://example.com/log) and `make all`.'
+  const long = '**The pier is not painted.** The paint of [the shop](https://example.com/shop) is too thin, so `coat two` ran down the rail.\n\nThe rail needs **a day** to dry before anybody paints it again.'
+  const late = `The trial showed that **the paint is too thin**, ${'and the rail is wet '.repeat(8)}today.`
+  const ids: string[][] = []
+  for (const words of [brief, long, late]) {
+    const card = await t.send({ flags: 32768, components: [{ type: 17, accent_color: 0xed4245, components: [{ type: 10, content: words }] }] } as never)
+    const written = await t.send(`<callout accent="#ed4245">\n${words}\n</callout>`)
+    ids.push([card.id, written.id])
+  }
+  for (const theme of ['dark', 'light', 'ash', 'onyx', 'vocorum']) {
+    const p = await f.page(size === 'desktop' ? { width: 1280, height: 800 } : 'phone', { theme }, { touch: size === 'phone' })
+    try {
+      await f.go(p, `#/c/${t.id}`)
+      const colours = async (id: string) => {
+        const card = p.locator(`#m-${id} .container.red`)
+        await card.waitFor()
+        return card.evaluate((el) => {
+          const name = new Map<string, string>()
+          for (const token of ['--text-strong', '--text', '--danger-text']) { const i = el.appendChild(document.createElement('i')); i.style.color = `var(${token})`; name.set(getComputedStyle(i).color, token); i.remove() }
+          const of = (at: Element | null | undefined) => at ? name.get(getComputedStyle(at).color) ?? 'its own' : 'none'
+          const plain = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, (n) => n.parentElement!.closest('strong, a, code') || !n.textContent!.trim() ? NodeFilter.FILTER_SKIP : NodeFilter.FILTER_ACCEPT)
+          const words = new Set<string>(); while (plain.nextNode()) words.add(of(plain.currentNode.parentElement))
+          return { sign: of(el.querySelector(':scope > svg')), words: [...words], bold: [...el.querySelectorAll('strong')].map((b) => of(b) === '--danger-text' ? 'red' : 'as in a message'), apart: ['a', 'code'].every((q) => !el.querySelector(q) || of(el.querySelector(q)) !== '--danger-text') }
+        })
+      }
+      const [short, lead, wall] = ids as [string[], string[], string[]]
+      for (const id of short) expect(await colours(id), theme).toEqual({ sign: '--danger-text', words: ['--danger-text'], bold: ['red'], apart: true })
+      for (const id of lead) expect(await colours(id), theme).toEqual({ sign: '--danger-text', words: ['--text'], bold: ['red', 'as in a message'], apart: true })
+      for (const id of wall) expect(await colours(id), theme).toEqual({ sign: '--danger-text', words: ['--text'], bold: ['as in a message'], apart: true })
+      if (process.env['RED_CARDS']) await p.screenshot({ path: `${process.env['RED_CARDS']}/${size}-${theme}.png` })
+    } finally { await p.context().close() }
+  }
+}, 120_000)

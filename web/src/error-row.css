@@ -70,7 +70,8 @@
 :where(html:not([data-motion='reduce'])) .error-row.strip { animation: strip-in var(--move) var(--ease-out); }
 @keyframes strip-in { from { opacity: 0; } }
 
-/* A bot's red card: the same row, across the message from its edge, what it says first in the red and the rest plain. */
+/* A bot's red card: the same row, across the message from its edge. A short one is red as a whole, a longer one only in the
+   bold words it begins with (says-failed.ts). */
 .container.red {
   --row-in: var(--gutter);
   width: auto;
@@ -84,4 +85,5 @@
 .container.red > svg { position: absolute; left: var(--row-in); top: 10px; color: var(--danger-text); }
 /* One that waits for him is red as a whole, not amber round it. */
 .message.needs .container.red { background: none; box-shadow: none; }
-.container.red > .markdown:first-of-type > :first-child { color: var(--danger-text); }
+.container.red.brief > .markdown, .container.red.brief > .markdown strong { color: var(--danger-text); }
+.container.red.led > .markdown:first-of-type > :first-child:is(h1, h2, h3), .container.red.led > .markdown:first-of-type > :first-child > strong:first-child { color: var(--danger-text); }
