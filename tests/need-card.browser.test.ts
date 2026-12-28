@@ -40,14 +40,14 @@ test.skipIf(!behaviour)('a computer: the card of the Inbox is that of Agents, pa
     await p.keyboard.press('Escape')
     const panel = await inbox(p)
     for (const title of titles) expect(await parts(panel.locator('.need-card', { hasText: title })), title).toEqual(seen[title])
-    // The time straight after the title, the place under it, the X at the upper right, on the first line.
+    // The time straight after the title, the place under it, the X at the upper right, on the first line, as far in as the crosses of the rows on a card.
     const at = await panel.locator('.need-card', { hasText: 'Harbour guide' }).evaluate((card) => {
       const of = (s: string) => card.querySelector(s)!.getBoundingClientRect(), c = card.getBoundingClientRect(), title = of('.ov-title'), age = of('.ov-age'), where = of('.ov-where'), x = of('.ov-dismiss svg'), first = document.createRange()
       first.selectNodeContents(card.querySelector('.ov-title')!)
       const line = first.getClientRects()[0]!
       return { time: Math.round(age.left - title.right), under: where.top >= line.bottom - 4, start: where.left - title.left, x: Math.abs(x.top + x.height / 2 - line.top - line.height / 2) <= 1.5, end: Math.round(c.right - x.right) }
     })
-    expect(at).toEqual({ time: 8, under: true, start: 0, x: true, end: 14 })
+    expect(at).toEqual({ time: 8, under: true, start: 0, x: true, end: 15 })
   } finally { await p.context().close() }
 }, 90_000)
 
