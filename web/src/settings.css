@@ -1450,7 +1450,7 @@ button.settings-channel.category {
   & > .settings-value + svg:last-child { margin-left: -9px; }
   &:active { background: var(--active); }
 }
-.settings-name > code { font: 500 14px/22px var(--mono); }
+.settings-name > code { font: 500 14px/20px var(--mono); }
 .settings-when { flex: none; font: 400 14px/20px var(--font); color: var(--text-muted); }
 .settings-value {
   flex: 0 1 auto;

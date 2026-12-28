@@ -242,8 +242,8 @@ export function SecretsPage() {
     return (
       <Page title="Secrets">
         <Group note="Agents use these without seeing them.">
-          {unread && <NotLoaded line reads={load} meanwhile={secrets ? null : <Outlines of="secret" label="Loading your secrets" />}>{unread}</NotLoaded>}
-          {!secrets && !unread && <Outlines of="secret" label="Loading your secrets" />}
+          {unread && <NotLoaded line reads={load} meanwhile={secrets ? null : <Outlines of="secret line" label="Loading your secrets" />}>{unread}</NotLoaded>}
+          {!secrets && !unread && <Outlines of="secret line" label="Loading your secrets" />}
           {secrets?.map((s) => (
             <Item key={s.name} label={<code>{s.name}</code>} when={s.last_used && ageIn(Date.now() - s.last_used.at)} note={s.machines.length ? <MachineFaces of={s.machines} /> : 'No agent may use it'} opens={() => setBehind({ secret: s.name })} />
           ))}

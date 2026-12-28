@@ -658,6 +658,7 @@ export const SURFACES: Surface[] = [
     await p.route('**/client/hub/update', (r) => r.fulfill({ json: { supported: true, mode: 'notify', checked: null, checked_at: Date.now() - 240_000, current: change(9, 'Queued messages wait their turn'), available: [change(1, 'A clearer voice')], blocked: null, run: null } }))
     const strength = { recommended: false, off: null, download_gb: 1.1, memory_gb: 2.5 }
     await p.route('**/client/talk/setup', (r) => r.fulfill({ json: { state: 'on', strength: 'light', voice: 'af_heart', options: [{ ...strength, id: 'best', recommended: true, card_gb: 2.8 }, { ...strength, id: 'light' }] } }))
+    await p.route('**/client/secrets', (r) => r.fulfill({ json: { secrets: [{ name: 'HARBOUR_TOKEN', machines: ['studio'], created_at: Date.now() - 9 * DAY, updated_at: Date.now() - 9 * DAY, last_used: null }] } }))
     await fleet(at)
     await passes(at)
     await settings(at)
