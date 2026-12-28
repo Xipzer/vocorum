@@ -73,7 +73,6 @@ html:not([data-desktop]) {
   & .inbox-card .inbox-title { white-space: normal; }
   & .inbox-card .cm-server { overflow: clip visible; min-width: 0; text-overflow: ellipsis; }
   & .reminder-when { flex-wrap: wrap; }
-  & .reminder-when :is(svg, time) { flex: none; white-space: nowrap; }
   & .reminder-where { max-width: 100%; }
   & .reminder-text, & .reminder-error { overflow-wrap: anywhere; }
 }
