@@ -208,6 +208,8 @@ test.skipIf(!behaviour)('the numbers of its steps, and a server without a pictur
       const sheet = await ground('.bring-sheet')
       expect(await ground('.bring-n'), theme).not.toBe(sheet)
       await paste(p, 'a'.repeat(70))
+      // Its answer to the token, or that comes after what is said next.
+      await p.getByRole('link', { name: 'Choose your server' }).waitFor()
       now.say = has({})
       await p.locator('.move-server-icon').waitFor()
       expect(await ground('.move-server-icon'), theme).not.toBe(sheet)
