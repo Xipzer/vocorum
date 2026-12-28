@@ -846,17 +846,23 @@ impl Events {
   /// it stands ready for the next `first`. With no word from either the stream ends,
   /// but a hub that stands still looks the same, and what it was asked is not cut: its answers still come, or line.rs
   /// (`died`) ends it once the hub is there again.
+  /// The stream may be next in line for a lock with a frame it brought. It is run while one is waited for here, or it is gone:
+  /// else that one would wait for it, and with it all that asks for the lock.
   async fn held<F: std::future::Future<Output = Result<Opened, No>>>(&self, carried: impl std::future::Future<Output = Result<(), String>>, doubt: &Notify, heard: &Heard, other: impl Fn() -> F) -> Result<(), String> {
-    tokio::pin!(carried);
+    let mut carried = Box::pin(carried);
     loop {
       tokio::select! {
         ended = &mut carried => return ended,
         () = doubt.notified() => {}
       }
       let (began, clock) = (std::time::Instant::now(), std::time::SystemTime::now());
-      let (tries, patience) = {
+      let known = async {
         let inner = self.0.lock().await;
         (inner.tries.clone(), inner.patience * 3)
+      };
+      let (tries, patience) = tokio::select! {
+        ended = &mut carried => return ended,
+        known = known => known,
       };
       let lives = async {
         while heard.quiet() >= began.elapsed() && !heard.is_going_up() {
@@ -877,16 +883,29 @@ impl Events {
         opened = other => Some((Err(DEAD.into()), opened)),
         () = tokio::time::sleep(patience) => (!held_up(began, clock, patience)).then(|| (Err(SILENT.into()), None)),
       };
-      let mut tries = tries.lock().await;
-      tries.stand.clear();
-      if let Some((ended, opened)) = ended {
+      let ends = |opened: Option<Opened>| async {
+        let mut tries = tries.lock().await;
+        tries.stand.clear();
         tries.stand.extend(opened.map(|opened| Try::begin(async { Ok(opened) })));
+      };
+      if let Some((ended, opened)) = ended {
+        drop(carried);
+        ends(opened).await;
         return ended;
       }
-      drop(tries);
-      // It can be silent for that long and live.
-      let mut inner = self.0.lock().await;
-      inner.patience = (inner.patience + began.elapsed() + Duration::from_secs(1)).min(GREETING);
+      let goes_on = async {
+        ends(None).await;
+        // It can be silent for that long and live.
+        let mut inner = self.0.lock().await;
+        inner.patience = (inner.patience + began.elapsed() + Duration::from_secs(1)).min(GREETING);
+      };
+      tokio::select! {
+        ended = &mut carried => {
+          ends(None).await;
+          return ended;
+        }
+        () = goes_on => {}
+      }
     }
   }
 
@@ -1655,6 +1674,40 @@ mod tests {
     // A try was under way: it is not followed by another at once.
     events.hurry().await;
     assert!(tokio::time::timeout(Duration::from_millis(100), wait()).await.is_err());
+  }
+
+  // The stream was not run while `held` waited for the lock behind it: neither had it then, nor anybody else of the app.
+  #[tokio::test]
+  async fn a_stream_in_doubt_that_is_next_in_line_for_the_lock_does_not_hold_up_the_app() {
+    // A frame that comes as the doubt is raised, and one that ends it.
+    for ends in [false, true].repeat(10) {
+      let (events, heard, doubt, frame) = (Events::default(), Heard::new(), Notify::new(), Notify::new());
+      events.0.lock().await.patience = Duration::from_secs(2);
+      let carried = async {
+        loop {
+          frame.notified().await;
+          heard.now();
+          drop(events.0.lock().await);
+        }
+      };
+      let app = async {
+        if ends {
+          doubt.notify_one();
+          tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        let known = events.0.lock().await;
+        frame.notify_one();
+        tokio::task::yield_now().await;
+        doubt.notify_one();
+        tokio::time::sleep(Duration::from_millis(80)).await;
+        drop(known);
+        tokio::time::timeout(Duration::from_secs(1), events.wanted()).await
+      };
+      tokio::select! {
+        ended = events.held(carried, &doubt, &heard, std::future::pending) => panic!("{ended:?}"),
+        free = app => assert!(free.is_ok(), "the lock is given to a stream that nobody runs: {ends}"),
+      }
+    }
   }
 
   #[tokio::test]
