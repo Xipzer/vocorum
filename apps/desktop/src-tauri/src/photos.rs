@@ -343,10 +343,7 @@ mod ios {
     let (token, place, name, turns) = (own_token(home, &token), crate::away::place(&home.label), parts.clone(), turns(&home.label));
     let run = |stop: Arc<Stop>| async {
       let stop = stop;
-      let _turn = tokio::select! {
-        turn = turns.acquire() => turn.map_err(|_| UploadFailure::from(CANCELLED))?,
-        _ = stop.ended() => return Err(CANCELLED.into()),
-      };
+      let _turn = stop.waits(turns.acquire()).await?.map_err(|_| UploadFailure::from(CANCELLED))?;
       let _busy = crate::away::busy();
       send(home, &id, form, filename, &token, &progress, parts, &place, &stop).await
     };
@@ -358,10 +355,7 @@ mod ios {
     let Some(hub) = home.signed_in() else { return Err("Not signed in".into()) };
     let forms = &home.taken_back.forms;
     let form = shown().form(id, parts.as_ref().map_or(form, |name| forms.goes(name, form)));
-    let (file, _room) = tokio::select! {
-      file = file(home, id, form, filename.as_deref(), token, parts.is_some()) => file?,
-      _ = stop.ended() => return Err(CANCELLED.into()),
-    };
+    let (file, _room) = stop.waits(file(home, id, form, filename.as_deref(), token, parts.is_some())).await??;
     // Not before the file is there: a long film can take minutes, and he who leaves would wait for it each time.
     let begins = parts.is_some().then(crate::away::begins);
     let export = &file.export;

@@ -85,6 +85,16 @@ impl Stop {
     self.told.notified().await;
     *self.how.lock().unwrap_or_else(|e| e.into_inner())
   }
+
+  /// What `of` brings, unless the upload is ended first. The end is looked at first: with both there, chance would let one that
+  /// was ended before it began begin all the same.
+  pub async fn waits<T>(&self, of: impl Future<Output = T>) -> Result<T, UploadFailure> {
+    tokio::select! {
+      biased;
+      _ = self.ended() => Err(CANCELLED.into()),
+      got = of => Ok(got),
+    }
+  }
 }
 
 /// The tries that run, by their token. `none`: the last ones that were ended and did not run, for a try and its end can come
@@ -210,17 +220,12 @@ async fn goes(way: &impl Way, file: &mut File<'_>, sent: &impl Fn(&str, Option<u
   }
   named(&mut headers, file.key);
   let key = format!("sha256-{key}");
-  // The end first, here and below: one that was ended before it began must not begin at the hub by chance.
-  let turn = tokio::select! {
-    biased;
-    _ = stop.ended() => return Err(CANCELLED.into()),
-    turn = async {
-      let turn = way.back().begins(file.key).await;
-      away::may_begin(way.label(), &key).await;
-      *late = way.back().wanted(&key).await;
-      turn
-    } => turn,
-  };
+  let turn = stop.waits(async {
+    let turn = way.back().begins(file.key).await;
+    away::may_begin(way.label(), &key).await;
+    *late = way.back().wanted(&key).await;
+    turn
+  }).await?;
   // Not dropped with this try: it may have begun at the hub, and only the answer says under which id.
   let begins = tokio::spawn({
     let (way, name, key) = (way.clone(), file.key.to_string(), key.clone());
@@ -232,11 +237,7 @@ async fn goes(way: &impl Way, file: &mut File<'_>, sent: &impl Fn(&str, Option<u
       (begun, turn)
     }
   });
-  let (begun, turn) = tokio::select! {
-    biased;
-    _ = stop.ended() => return Err(CANCELLED.into()),
-    begun = begins => begun.map_err(|e| e.to_string())?,
-  };
+  let (begun, turn) = stop.waits(begins).await?.map_err(|e| e.to_string())?;
   let begun = begun?;
   let id = id_of(&begun).ok_or("The hub answered with no upload.")?;
   let at = format!("/client/uploads/parts/{id}");
@@ -563,6 +564,23 @@ mod tests {
       stop.end(how);
       assert_eq!(stop.ended().await, how);
     }
+  }
+
+  /// As a photo of the library waits for its turn, and then for its file (photos.rs), which only the phone's app is built with.
+  #[tokio::test]
+  async fn one_that_was_ended_before_its_turn_begins_nothing() {
+    let turns = tokio::sync::Semaphore::new(1);
+    for how in [End::GoesOn, End::Rests, End::Unwanted].repeat(20) {
+      let (stop, began) = (Stop::default(), AtomicBool::new(false));
+      stop.end(how);
+      let turn = async {
+        began.store(true, Ordering::SeqCst);
+        turns.acquire().await
+      };
+      let ended = stop.waits(turn).await.err().map(|e| e.message);
+      assert_eq!((ended.as_deref(), began.load(Ordering::SeqCst)), (Some(CANCELLED), false));
+    }
+    assert!(Stop::default().waits(turns.acquire()).await.is_ok());
   }
 
   #[tokio::test]
