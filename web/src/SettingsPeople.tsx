@@ -10,7 +10,7 @@ import { listed, OneOff, OneOffRow, Places } from './OneOff.tsx'
 import { QrCode } from './QrCode.tsx'
 import { remindSaid } from './remind.ts'
 import { copyText, useCopyMark } from './clipboard.tsx'
-import { createContext, Fragment, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { createContext, Fragment, useContext, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { FormError } from './ErrorNote.tsx'
 import { because } from './failure.ts'
 import { api, ApiError, within, type AppDownload, type CodeWays, type MadeCode, type Reach, type SignInCode, type Channel, type Guild, type GuildMember, type HubState, type Overwrite, type Presence, type Role, type User } from './api.ts'
@@ -27,8 +27,8 @@ import { ReadersRows } from './guests/ReadersMark.tsx'
 import { below, Sheet, sessionActions, usePress, type SheetAt, type SheetSpec } from './Sheet.tsx'
 import { isPhone } from './viewport.ts'
 import { machineName, store, THREAD_TYPES, unnamed, usePresence, usePresences, useStore } from './store.ts'
-import { Act, Behind, ColourChoice, Confirm, currentGuild, Feedback, Group, hex, Item, Page, Switch, TextSetting, Thing, ThingSign, useEditorReturn, useFeedback, useInnerPage, useRoomy, usePageOpen } from './SettingsKit.tsx'
-import { PressButton } from './PressButton.tsx'
+import { Act, Behind, ColourChoice, Confirm, currentGuild, Feedback, Group, hex, Item, Page, Switch, TextSetting, Thing, ThingSign, Unfolds, useEditorReturn, useFeedback, useInnerPage, useRoomy, usePageOpen } from './SettingsKit.tsx'
+import { PressButton, usePressed } from './PressButton.tsx'
 import { useWish } from './wish.ts'
 import { clockLeft, dayTime } from './text.ts'
 import { useBackEntry, useLayer } from './layers.ts'
@@ -1576,45 +1576,55 @@ export function ChannelPermissionsPage({ state, channel }: { state: HubState; ch
 
 // --- this person's other devices
 
-// Add a device's advanced view: what a device set up by hand needs (the same facts as the QR code),
-// the whole pairing link to copy, and a name for the new device.
-function AdvancedPairing({ qr, name, setName, copied, onCopy, onRename }: { qr: string; name: string; setName: (name: string) => void; copied: boolean; onCopy: () => void; onRename: () => void }) {
-  const url = new URL(qr)
-  const q = url.searchParams
+// Under a code: what a device set up by hand needs (the same facts as the QR code), the whole pairing link to copy, and a name
+// for the new device. It unfolds there, or on a phone has a page of its own. `said`: how the last code came out.
+function AdvancedSetup({ code: { qr, app_link, places }, open, onOpen, name, setName, onRename, said }: { code: { qr: string; app_link: string | null; places: number }; open: boolean; onOpen: (open: boolean) => void; name: string; setName: (name: string) => void; onRename: () => Promise<boolean> | undefined; said: ReturnType<typeof useFeedback>['text'] }) {
+  const id = useId(), roomy = useRoomy()
+  const { copied, copy } = useCopyMark(), { on, failed, press } = usePressed()
+  const url = new URL(qr), q = url.searchParams, link = app_link ?? qr
   const facts: Array<[string, string]> = [
     ['Hub address', `${q.get('h') ?? ''} (${url.hostname.replace(/^\[|\]$/g, '')})`],
     ['Port', q.get('p') ?? ''],
     ['Setup port', url.port],
     ['Certificate fingerprint', (q.get('fp') ?? '').toUpperCase().replace(/(..)(?!$)/g, '$1:')],
   ]
-  return (
-    <div className="settings-add-more">
-      {facts.map(([label, value]) => (
-        <Item key={label} label={label} note={<code>{value}</code>} />
-      ))}
-      <Item label="Pairing link" note="For Advanced setup on the new device.">
-        <button className="button" onClick={onCopy}>
-          <Icon name="copy" size={16} />
-          {copied ? 'Copied' : 'Copy'}
-        </button>
-      </Item>
-      <Item label="Device name" note="Empty: the new device names itself. A new name makes a new code.">
-        <form
-          className="settings-field-row"
-          onSubmit={(e) => {
-            e.preventDefault()
-            onRename()
-          }}
-        >
-          <input dir="auto" className="settings-input" value={name} maxLength={64} placeholder="Like Kitchen iPad" aria-label="Device name" onChange={(e) => setName(e.target.value)} />
-          <button type="submit" className="button" disabled={!name.trim()}>
-            Use this name
-          </button>
-        </form>
-      </Item>
-      <p className="settings-item-note">For someone else's device, invite them instead: Members, Invite.</p>
-    </div>
+  const rows = <>
+    {facts.map(([label, value]) => (
+      <Item key={label} label={label} note={<code>{value}</code>} />
+    ))}
+    <Item label="Pairing link" note="For Advanced setup on the new device.">
+      <button className="button" onClick={() => void copy(link)}>
+        <Icon name="copy" size={16} />
+        {copied === link ? 'Copied' : 'Copy'}
+      </button>
+    </Item>
+  </>
+  // The new code is on the page this one lies over.
+  const use = async () => { if (await onRename() && !roomy) onOpen(false) }
+  // One name would be on all of several.
+  const naming = places === 1 && (
+    <form className="settings-field" onSubmit={(e) => { e.preventDefault(); void press(use) }}>
+      <label className="settings-label" htmlFor={id}>Device name</label>
+      <div className="settings-item-note" id={`${id}-note`}>Empty: the new device names itself. A new name makes a new code.</div>
+      <div className="settings-field-row">
+        <input dir="auto" id={id} className="settings-input" value={name} maxLength={64} placeholder="Like Kitchen iPad" aria-describedby={`${id}-note`} onChange={(e) => setName(e.target.value)} />
+        <button type="submit" className="button" disabled={!name.trim()} aria-disabled={on || undefined}><Waits on={on} failed={failed}>Use this name</Waits></button>
+      </div>
+    </form>
   )
+  const theirs = <p className="settings-item-note">For someone else's device, invite them instead: Members, Invite.</p>
+  if (roomy) return <Unfolds label="Advanced setup" open={open} onOpen={onOpen}><div className="settings-add-more">{rows}{naming}{theirs}</div></Unfolds>
+  return <>
+    <Item label="Advanced setup" opens={() => onOpen(true)} />
+    {open && <Behind title="Advanced setup" onBack={() => onOpen(false)}>
+      <div className="settings-add-more">
+        <Group>{rows}</Group>
+        {naming && <Group>{naming}</Group>}
+        {theirs}
+      </div>
+      <Feedback text={said} />
+    </Behind>}
+  </>
 }
 
 // Add a device: a QR code and a short code the new device scans or types. It needs no name (the
@@ -1730,13 +1740,12 @@ export function AddDevice({ onAdded, inline, first, titled }: { onAdded?: () => 
   const [code, setCode] = useState<Awaited<ReturnType<typeof api.pairDevice>> | null>(null)
   const [added, setAdded] = useState<string | null>(null)
   const [taken, setTaken] = useState<MadeCode['taken']>([])
-  // Advanced: every detail by hand (a hub the new device cannot find, or a check of its
-  // certificate), and a name for the device chosen here. Kept while the code lives.
-  const [more, setMore] = useState(false)
+  // Advanced setup, with a name for the device chosen here, and the one the code was made with.
+  const roomy = useRoomy(), [more, setMore] = usePageOpen('advanced setup')
   const [name, setName] = useState(inline?.name ?? '')
+  const [given, setGiven] = useState('')
   // A code was made at least once: when none is shown now, it expired or was cancelled.
   const [made, setMade] = useState(false)
-  const { copied, copy } = useCopyMark()
   const [now, setNow] = useState(Date.now())
   const feedback = useFeedback()
   const [making, setMaking] = useState(false)
@@ -1751,7 +1760,9 @@ export function AddDevice({ onAdded, inline, first, titled }: { onAdded?: () => 
       setDismissed(false)
       setTaken([])
       // One name would be on all of them.
-      setCode(await api.pairDevice(places > 1 ? '' : named, places))
+      const own = places > 1 ? '' : named
+      setCode(await api.pairDevice(own, places))
+      setGiven(own)
       setMade(true)
       setNow(Date.now())
     }).finally(() => setMaking(false))
@@ -1760,6 +1771,8 @@ export function AddDevice({ onAdded, inline, first, titled }: { onAdded?: () => 
   const over = (came: MadeCode['taken']) => {
     setCode(null)
     setTaken([])
+    // A page goes with what it is about; a fold stays as he left it, for the next one.
+    if (!roomy) setMore(false)
     if (!came.length) return
     setAdded(listed(came.map((d) => d.name || 'The new device')))
     onAdded?.()
@@ -1804,6 +1817,7 @@ export function AddDevice({ onAdded, inline, first, titled }: { onAdded?: () => 
   useEffect(() => { if (asked.current && code) end.current?.scrollIntoView({ block: 'nearest' }) }, [code])
   const left = code ? Math.max(0, code.expires_at - now) : 0
   const shown = code ? `${code.code.slice(0, 3)} ${code.code.slice(3)}` : ''
+  const advanced = code?.qr && <AdvancedSetup code={{ ...code, qr: code.qr }} open={more} onOpen={setMore} name={name} setName={setName} onRename={() => start()} said={feedback.text} />
   const cancel = inline && code && <button className="link-button settings-quiet" onClick={() => { void orNotDone(api.endCode(code.id), 'The code was not ended, so it still works.').catch(store.failed); inline.onClose() }}>Cancel</button>
   if (inline)
     return (
@@ -1826,15 +1840,10 @@ export function AddDevice({ onAdded, inline, first, titled }: { onAdded?: () => 
               {code.hub && ` Hub: ${code.hub.short}.`}
             </p>
             {!native && code.app_link ? <ThisComputerApp link={code.app_link} downloads={code.downloads ?? []}>{cancel}</ThisComputerApp> : <div className="settings-add-actions">{cancel}</div>}
-            {!more && (
-              <button className="link-button settings-item-note" onClick={() => setMore(true)}>
-                Advanced setup
-              </button>
-            )}
           </div>
         </div>
       )}
-      {code?.qr && more && <AdvancedPairing qr={code.qr} name={name} setName={setName} copied={copied === (code.app_link ?? code.qr)} onCopy={() => void copy(code.app_link ?? code.qr!)} onRename={() => start(name.trim())} />}
+      {advanced}
         {!code && (added || made || feedback.text) && (
           <div className="settings-add-actions">
             {!added && (
@@ -1858,13 +1867,12 @@ export function AddDevice({ onAdded, inline, first, titled }: { onAdded?: () => 
       {added && <p className="settings-added" role="status">{added} was added.</p>}
       {!added && !code && made && !making && !dismissed && <p className="settings-item-note" role="status">The code expired.</p>}
       {code && !code.qr && <ThisComputerOnly link={native ? null : code.app_link} downloads={code.downloads ?? []} onOpen={() => start()} />}
-      {(!code || code.qr) && <OneOff of="device" scan="Scan it with the new device’s camera." way={code?.qr ? { link: code.qr, until: code.expires_at, places: code.places, taken } : null} until={`${clockLeft(left)} left`}
+      {(!code || code.qr) && <OneOff of="device" to={given} scan="Scan it with the new device’s camera." way={code?.qr ? { link: code.qr, until: code.expires_at, places: code.places, taken } : null} until={`${clockLeft(left)} left`}
         code={<TypedCode code={shown} label="Code" hub={code?.hub?.short} />} onMake={async (places) => start(undefined, places) ?? null} onEnd={async () => { const ended = await api.endCode(code!.id); setDismissed(true); over(ended.taken) }} />}
       {code?.qr && !native && code.app_link && <>
         <ThisComputerApp link={code.app_link} downloads={code.downloads ?? []} />
       </>}
-      {code?.qr && !more && <button className="link-button settings-item-note" onClick={() => setMore(true)}>Advanced setup</button>}
-      {code?.qr && more && <AdvancedPairing qr={code.qr} name={name} setName={setName} copied={copied === (code.app_link ?? code.qr)} onCopy={() => void copy(code.app_link ?? code.qr!)} onRename={() => start(name.trim())} />}
+      {advanced}
       <Feedback text={feedback.text} />
       <div ref={end} />
     </Group>

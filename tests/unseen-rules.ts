@@ -119,7 +119,6 @@ export const UNSEEN: Unseen[] = [
   ['friend-record', 'what a friend’s agent did (friend-agents)'],
   [/\.relayed > \.approval-actions/, 'an answer for a friend’s agent, unfolded (friend-agents)'],
   [/\.share-row(:is\(:has| > \.settings-dot)|\.share-row\):is\(:has/, 'who may see a page, one of them picked (share-with)'],
-  [/\.oneoff \+ \.link-button/, 'a link for one person, with another way under it'],
   // --- the Dashboard: Agents, Machines, the Inbox
   ['cm-toast', 'a mention put away, for as long as it can be undone (panels)'],
   ['db-account-facts', 'a login unfolded (usage-switch)'],

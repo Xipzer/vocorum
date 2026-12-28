@@ -673,6 +673,11 @@ export const SURFACES: Surface[] = [
       Devices: async (body) => {
         if (at.screen === 'phone') await press(body.getByRole('button', { name: 'Add a device' }))
         await press(p.getByRole('button', { name: 'Make a code', exact: true }).first()); await p.waitForTimeout(400); await look('Settings, Devices, a new one')
+        // His other devices can connect from now on, and the page has a code that they read.
+        await p.route('**/client/devices/pair', (r) => r.fulfill({ json: { id: 'a', places: 1, taken: [], code: 'K7M2QX', expires_at: Date.now() + 600_000, hub: { name: 'lighthouse.example.com', short: 'lighthouse' }, qr: `http://203.0.113.7:47080/?code=ABCDEFGHJK&h=lighthouse.example.com&p=47443&fp=${'ab12'.repeat(16)}`, app_link: 'vocorum://pair?code=ABCDEFGHJK', downloads: [] } }))
+        await p.route('**/client/setup/reach', (r) => r.fulfill({ json: { state: 'open', network: 'tailscale', again: false, failed: null, browser: null } }))
+        await p.getByRole('img', { name: 'Pairing QR code' }).waitFor(); await look('Settings, Devices, a code')
+        await press(p.getByRole('button', { name: 'Advanced setup' })); await p.waitForTimeout(400); await look('Settings, Devices, a code, Advanced setup')
       },
       Secrets: async (body) => { await body.locator('input, .settings-item').first().waitFor().catch(() => {}); await look('Settings, Secrets') },
       Appearance: async (body) => {

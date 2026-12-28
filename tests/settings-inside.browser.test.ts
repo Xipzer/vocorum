@@ -128,7 +128,7 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!behaviour)(`${siz
     expect(asked).toBe(0)
 
     // A phone has each in a row.
-    const phone = size === 'phone', rest = phone ? s.page.getByRole('button', { name: / fine$/ }) : s.page.locator('.settings-health-rest'), note = s.page.locator(phone ? '.settings-item' : '.settings-note').first()
+    const phone = size === 'phone', rest = phone ? s.page.getByRole('button', { name: / fine$/ }) : s.page.locator('.settings-unfolds'), note = s.page.locator(phone ? '.settings-item' : '.settings-note').first()
     const said = async () => (await note.innerText()).replace(phone ? '\n' : /$/, phone ? '. ' : '')
     await s.to('Setup and health')
     await rest.waitFor()

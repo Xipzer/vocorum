@@ -85,6 +85,63 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!ready)(`a code fo
   } finally { await f.stop() }
 }, 120_000)
 
+test.skipIf(!behaviour)('what a device set up by hand needs has a page of its own on a phone, and folds back on a computer; a name for it makes another code', async () => {
+  const f = await startFold()
+  try {
+    for (const size of ['phone', 'desktop'] as const) {
+      const phone = size === 'phone', p = await f.page(size), named: string[] = []
+      let refuses = false, open = true
+      await p.route('**/client/devices/pair', (r) => {
+        if (refuses) return r.fulfill({ status: 429, json: { error: 'Too many codes. Wait a minute.' } })
+        const code = `ABCDE${named.push(r.request().postDataJSON().name ?? '')}`
+        return r.fulfill({ json: { id: 'device', until: Date.now() + 600_000, places: 1, taken: [], open: true, code, expires_at: Date.now() + 600_000, qr: LINK(code), hub: { name: 'hub.example.test', short: 'desk' }, app_link: null } })
+      })
+      await p.route('**/client/codes/*', (r) => r.fulfill({ json: { id: 'device', until: Date.now() + 600_000, places: 1, taken: open ? [] : [{ id: 'a', name: 'Kitchen iPad' }], open } }))
+      await f.go(p, '#/settings/add-device')
+      const page = p.locator('.settings-content').last(), over = p.locator('.settings-behind > .behind', { has: p.getByRole('heading', { name: 'Advanced setup' }) })
+      const more = p.getByRole('button', { name: 'Advanced setup' }), field = p.getByRole('textbox', { name: 'Device name' }), use = p.getByRole('button', { name: 'Use this name' })
+      await page.getByText('ABC DE1').waitFor()
+      expect(await field.count()).toBe(0)
+      await more.click()
+      await field.waitFor()
+      if (phone) await over.waitFor()
+      else expect(await more.getAttribute('aria-expanded')).toBe('true')
+      const all = p.locator('.settings-add-more')
+      for (const fact of ['hub.example.test (hub.example.test)', '47443', '47080', Array(32).fill('AB').join(':')]) expect(await all.getByText(fact, { exact: true }).count(), fact).toBe(1)
+      expect((await field.boundingBox())!.width / (await all.boundingBox())!.width, 'the field has the width that the button leaves').toBeGreaterThan(phone ? 0.6 : 0.25)
+      if (shots) await p.screenshot({ path: `${shots}/advanced-${size}.png`, animations: 'disabled' })
+      // Refused: why stands where he pressed.
+      refuses = true
+      await field.fill('Kitchen iPad'); await use.click()
+      await (phone ? over : page).getByText('Too many codes. Wait a minute.').waitFor()
+      refuses = false
+      await use.click()
+      if (phone) await over.waitFor({ state: 'detached' })
+      await page.getByText('ABC DE2').waitFor()
+      await page.getByText('For Kitchen iPad').waitFor()
+      expect(named).toEqual(['', 'Kitchen iPad'])
+      if (phone) {
+        // Come in, the code is over, and its page with it. The next one does not bring it back.
+        await more.click(); await over.waitFor()
+        open = false
+        await over.waitFor({ state: 'detached' })
+      } else {
+        await more.click()
+        await field.waitFor({ state: 'detached' })
+        expect(await more.getAttribute('aria-expanded')).toBe('false')
+        await more.click(); await field.waitFor()
+        open = false
+      }
+      await page.getByText('Kitchen iPad was added.').waitFor()
+      open = true
+      await page.getByRole('button', { name: 'Make a code' }).click()
+      await page.getByText('ABC DE3').waitFor()
+      expect(await field.count()).toBe(phone ? 0 : 1)
+      await p.context().close()
+    }
+  } finally { await f.stop() }
+}, 120_000)
+
 test.skipIf(!behaviour)('who came by an invite for several is asked for a name, once', async () => {
   const f = await startFold()
   try {

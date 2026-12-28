@@ -5,6 +5,7 @@ import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, u
 import { createPortal } from 'react-dom'
 import { ApiError, type HubState } from './api.ts'
 import { FormError } from './ErrorNote.tsx'
+import { Fold } from './Fold.tsx'
 import { Icon, type IconName } from './icons.tsx'
 import { accentInk } from './accent.ts'
 import { cardGrows } from './card-grows.ts'
@@ -274,6 +275,15 @@ export function Item({ label, note, children, stack, foot, state, edge, lead, wh
   return opens
     ? <button ref={own as Ref<HTMLButtonElement>} type="button" className={`${of} opens`} data-edge={edge} data-check={check} aria-description={says} onClick={opens} {...hears}>{inner}</button>
     : <div ref={own as Ref<HTMLDivElement>} className={of} data-edge={edge} data-check={check} {...hears}>{inner}</div>
+}
+
+/** What more there is on a page with the room for it, folded under a line: a press on that opens it there, the next one folds it back. */
+export function Unfolds({ label, open, onOpen, children }: { label: ReactNode; open: boolean; onOpen: (open: boolean) => void; children: ReactNode }) {
+  const id = useId()
+  return <>
+    <button type="button" className="settings-unfolds" aria-expanded={open} aria-controls={id} onClick={() => onOpen(!open)}><Icon name="down" size={18} />{label}</button>
+    <Fold open={open} id={id}>{children}</Fold>
+  </>
 }
 
 /** Something he can do about a row: a button in it, or a row on the page behind it where there is no room for all. */

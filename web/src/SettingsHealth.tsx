@@ -22,12 +22,11 @@ import { writeEntry } from './layers.ts'
 import { native } from './native.ts'
 import { ProjectDialogs, ProjectsPage, ProjectsRootDialog } from './NewProject.tsx'
 import { store, useMachineName, useStore } from './store.ts'
-import { Behind, DoesActs, DoesButtons, Group, Item, message, Page, Thing, useRoomy, type Does } from './SettingsKit.tsx'
+import { Behind, DoesActs, DoesButtons, Group, Item, message, Page, Thing, Unfolds, useRoomy, type Does } from './SettingsKit.tsx'
 import { MachineFace, MachineFaces } from './MachineFace.tsx'
 import { MeasureBar } from './Measure.tsx'
 import { ExtrasGroup, ExtrasRow, offersAlerts } from './Extras.tsx'
 import { FormError } from './ErrorNote.tsx'
-import { Fold } from './Fold.tsx'
 import { useBring } from './FromDiscord.tsx'
 import { MoveRows, useMove } from './MoveFromDiscord.tsx'
 import { NotLoaded } from './NotLoaded.tsx'
@@ -373,12 +372,7 @@ export function SetupHealthPage({ onOpen, onNeeds }: { onOpen: (section: string)
       <ExtrasGroup shown={!!health} />
       {health && fine + hidden > 0 && (
         <Group>
-          <button type="button" className="settings-health-rest" aria-expanded={showAll} aria-controls="settings-health-rest" onClick={() => setShowAll(!showAll)}>
-            <Icon name="down" size={18} />
-            {fine > 0 && <StateSign state="done" size={16} />}
-            {rest}
-          </button>
-          <Fold open={showAll} id="settings-health-rest">{groups((r) => r.ignored || !needed.has(r.id), false)}</Fold>
+          <Unfolds label={<>{fine > 0 && <StateSign state="done" size={16} />}{rest}</>} open={showAll} onOpen={setShowAll}>{groups((r) => r.ignored || !needed.has(r.id), false)}</Unfolds>
         </Group>
       )}
       {/* What stands under the checks comes with them: their number is not known before, and they pushed it down. */}

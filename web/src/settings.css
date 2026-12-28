@@ -1537,7 +1537,7 @@ button.settings-channel.category {
   box-shadow: 0 0 0 4px var(--ground);
 }
 /* A card keeps clear of what is no row: a field, a choice, a line of buttons. */
-.settings-layer.phone :is(.settings-field, .settings-radios, .settings-list, .settings-actions, .settings-feedback, .settings-said:not(:empty), .settings-input, .paste-field) + .settings-item,
+.settings-layer.phone :is(.settings-field, .settings-radios, .settings-list, .settings-actions, .settings-feedback, .settings-said:not(:empty), .settings-input, .paste-field, .oneoff, .settings-add-actions) + .settings-item,
 .settings-layer.phone .settings-item + :is(.settings-field, .settings-radios, .settings-list, .settings-actions) {
   margin-top: 16px;
 }
@@ -2481,9 +2481,6 @@ button.settings-channel.category {
     align-self: center;
   }
 }
-.settings-add-more {
-  margin-top: var(--control-pad);
-}
 .settings-add-more code {
   font: 400 var(--body) / var(--body-line) var(--mono);
   color: var(--text);
@@ -2502,6 +2499,10 @@ button.settings-channel.category {
   border: 1px solid var(--line-card);
   border-radius: var(--r-control);
   background: var(--bg-2);
+  /* The settings rows' own measures, as in Settings. */
+  --set-row: 40px;
+  --set-row-pad: 8px;
+  --set-note-gap: 2px;
 }
 .add-device-card-head {
   display: flex;
@@ -2790,9 +2791,8 @@ button.settings-channel.category {
 .settings-group:has(> .settings-item > .state-sign) > .settings-item:not(.with-lead, :has(> .state-sign)) > .settings-item-text {
   margin-left: 32px;
 }
-/* The error style: red tint and border on the thing that failed, its Retry inside. */
-/* "12 fine", what stands folded at the end: the whole line opens it. */
-.settings-health-rest {
+/* What stands folded at the end ("12 fine", Advanced setup): the whole line opens it (Unfolds, SettingsKit.tsx). */
+.settings-unfolds {
   display: flex;
   align-items: center;
   gap: 12px;
@@ -2801,11 +2801,11 @@ button.settings-channel.category {
   color: var(--text-muted);
   text-align: left;
 }
-.settings-health-rest > svg:first-child { transition: rotate var(--fold-turn) ease; }
-.settings-health-rest[aria-expanded='false'] > svg:first-child { rotate: -90deg; }
-.settings-health-rest > .state-sign { margin-right: -6px; }
+.settings-unfolds > svg:first-child { transition: rotate var(--fold-turn) ease; }
+.settings-unfolds[aria-expanded='false'] > svg:first-child { rotate: -90deg; }
+.settings-unfolds > .state-sign { margin-right: -6px; }
 @media (hover: hover) {
-  .settings-health-rest:hover { color: var(--text-strong); }
+  .settings-unfolds:hover { color: var(--text-strong); }
 }
 
 /* Move from Discord: the servers found, then the one choice. */
