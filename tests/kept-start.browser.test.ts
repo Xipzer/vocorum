@@ -32,6 +32,14 @@ const start = (p: Page, put?: Kept) => p.evaluate(async (put) => {
     }
   })
 }, put)
+/** What lies beside it: when that was, the names of threads that are new or other ones, and the ids of those that went. */
+const since = (p: Page) => p.evaluate(() => new Promise<{ write: string; at: number; names: string[]; gone: string[] } | null>((done) => {
+  const open = indexedDB.open('vocorum-start')
+  open.onsuccess = () => {
+    const row = open.result.transaction('start').objectStore('start').get('since')
+    row.onsuccess = () => { open.result.close(); done(row.result ? { write: row.result.write, at: row.result.at, names: row.result.rows.threads.map((t: { name: string }) => t.name), gone: row.result.gone.threads } : null) }
+  }
+}))
 /** Whether every piece the head names is there. */
 const whole = (p: Page) => p.evaluate(() => new Promise<boolean>((done) => {
   const open = indexedDB.open('vocorum-start')
@@ -124,6 +132,59 @@ for (const size of inTurn(['desktop', 'phone'] as const, 1)) test.skipIf(!behavi
   expect(await p.locator('.message').filter({ hasText: words }).count()).toBeGreaterThan(0)
   await p.context().close()
 }, 90_000)
+
+// A window closed at once, a crash, a power cut: the page is not asked to keep anything any more.
+test.skipIf(!behaviour)('a thread made a moment ago is in the list without the hub, one deleted is not, and nothing waits for the window to be put away', async () => {
+  const gone = await f.demo.kimaki.threads.create({ name: 'Deleted in the meantime' })
+  const { p, lose } = await kept('desktop', true)
+  const row = (name: string) => p.locator('.channel-list [data-nav]').filter({ hasText: name })
+  // The app started again: it goes on from what it finds, as all of it is ten megabytes on the disk.
+  const first = (await start(p))!.write
+  await p.reload()
+  await expect.poll(async () => (await since(p))?.write, { timeout: 12_000 }).toBe(first)
+  const made = await f.demo.kimaki.threads.create({ name: 'Made a moment ago' })
+  await made.send('Its first words')
+  await gone.delete()
+  await expect.poll(async () => (await since(p))?.names, { timeout: 8000 }).toContain('Made a moment ago')
+  await expect.poll(async () => (await since(p))?.gone, { timeout: 8000 }).toEqual([gone.id])
+  expect((await start(p))!.write, 'the start it lies beside').toBe(first)
+  await lose()
+  await p.reload()
+  await chat(p).waitFor({ timeout: 6000 })
+  await row('Made a moment ago').first().waitFor({ timeout: 6000 })
+  expect(await row('Deleted in the meantime').count()).toBe(0)
+  await p.context().close()
+}, 60_000)
+
+test.skipIf(!behaviour)('a start kept whole over a day ago is kept whole anew by the next one: what was taken away since is off the disk then', async () => {
+  const { p } = await kept()
+  const was = (await start(p))! as Kept & { at: number }
+  await start(p, { ...was, at: Date.now() - 2 * 86_400_000 })
+  await p.reload()
+  await expect.poll(async () => (await start(p))!.write, { timeout: 12_000 }).not.toBe(was.write)
+  expect([await whole(p), await since(p)]).toEqual([true, null])
+  await p.context().close()
+}, 60_000)
+
+test.skipIf(!behaviour)('a device that is full is asked once at each leave, not again and again', async () => {
+  const { p } = await kept()
+  await p.evaluate(() => {
+    const put = IDBObjectStore.prototype.put
+    ;(window as any).__asked = 0
+    IDBObjectStore.prototype.put = function (value: unknown, key?: IDBValidKey) {
+      if (key !== 'since') return put.call(this, value, key)
+      ;(window as any).__asked++
+      this.transaction.abort()
+      throw new DOMException('Full', 'QuotaExceededError')
+    }
+  })
+  await putAway(p)
+  await p.waitForTimeout(2000)
+  const asked = await p.evaluate(() => (window as any).__asked as number)
+  expect(asked).toBeGreaterThan(0)
+  expect(asked).toBeLessThan(4)
+  await p.context().close()
+}, 60_000)
 
 test.skipIf(!behaviour)('a line that says nothing is not waited for: what is kept is there within a second or so, and after 2 s says that the connection is slow', async () => {
   const { p } = await kept()
@@ -339,17 +400,19 @@ test.skipIf(!behaviour)('a refusal that can pass, and a hub that is away, take n
 
 test.skipIf(!behaviour)('a window left open after a sign-out in another writes nothing back', async () => {
   const { p } = await kept()
-  // Put away later it is written anew; signed out, it is not.
-  const { write } = (await start(p))!
+  // Put away later, what changed since is kept; signed out, nothing is.
+  expect(await since(p)).toBe(null)
   await putAway(p)
-  await expect.poll(async () => (await start(p))!.write).not.toBe(write)
+  await expect.poll(async () => (await since(p))?.write).toBe((await start(p))!.write)
   await p.evaluate(() => {
     localStorage.removeItem('messagesOwner')
     return new Promise((done) => { const r = indexedDB.deleteDatabase('vocorum-start'); r.onsuccess = r.onerror = r.onblocked = done })
   })
   await putAway(p)
   await p.waitForTimeout(800)
+  // The whole one and what lies beside it are one database: it is not there at all.
   expect(await start(p)).toBe(null)
+  expect(await p.evaluate(async () => (await indexedDB.databases()).map((d) => d.name))).not.toContain('vocorum-start')
   await p.context().close()
 }, 60_000)
 
@@ -487,11 +550,10 @@ test.skipIf(!behaviour)('what he read after the last save is still read, and is 
 test.skipIf(!behaviour)('what it was last told is as old as the hub\'s last word, not as the moment the app was put away', async () => {
   const { p, lose } = await kept()
   await lose()
-  const { write } = (await start(p))!
   await p.evaluate(() => { const now = Date.now; Date.now = () => now() + 3 * 3_600_000 })
   await putAway(p)
-  await expect.poll(async () => (await start(p))!.write).not.toBe(write)
-  expect((await start(p))!.at - Date.now()).toBeLessThan(60_000)
+  await expect.poll(async () => (await since(p))?.write).toBe((await start(p))!.write)
+  expect((await since(p))!.at - Date.now()).toBeLessThan(60_000)
   await p.context().close()
 }, 60_000)
 
@@ -516,10 +578,16 @@ test.skipIf(!behaviour)('two windows put away at the same moment leave one whole
   try {
     await f.go(other, `#/c/${f.demo.thread.id}`)
     await chat(other).waitFor()
+    // Of what changed since: both go on from the same one.
+    const { write } = (await start(p))!
+    await Promise.all([putAway(p), putAway(other)])
+    await expect.poll(async () => (await since(p))?.write).toBe(write)
+    expect([(await start(p))!.write, await whole(p)]).toEqual([write, true])
     for (let n = 0; n < 4; n++) {
-      const before = (await start(p))!.write
+      // The device let go of it: both keep all of it anew.
+      await p.evaluate(() => new Promise<void>((done) => { const open = indexedDB.open('vocorum-start'); open.onsuccess = () => { const tx = open.result.transaction('start', 'readwrite'); tx.objectStore('start').clear(); tx.oncomplete = () => { open.result.close(); done() } } }))
       await Promise.all([putAway(p), putAway(other)])
-      await expect.poll(async () => (await start(p))!.write !== before, { timeout: 10_000 }).toBe(true)
+      await expect.poll(async () => Boolean(await start(p)), { timeout: 10_000 }).toBe(true)
       await p.waitForTimeout(1500)
       expect(await whole(p), `round ${n}`).toBe(true)
     }

@@ -16,7 +16,7 @@ import { recentUntil } from './thread-list.ts'
 import { KEEP_DAYS, lastOwner } from './kept-owner.ts'
 import { KEEP_CHATS, editKeptMessage, flushKept, keepPage, keptEmpty, keptPage, keptRead, keptWhole, lendScreen, messagesRead, openMessages, reconcileKeptPage, removeKeptMessages } from './message-cache.ts'
 import { takesPlace } from './row-key.ts'
-import { hasStart, keepStart, keptStart, type KeptStart } from './kept-start.ts'
+import { hasStart, keepSince, keepStart, keptStart, isOld, sinceThen, startHere, type KeptStart, type StartHeld, type StartNow } from './kept-start.ts'
 import { doing, keepFleet, keptFleet, onlyReadable, unvouched } from './kept-fleet.ts'
 import { bits, can, canSend, P } from './perms.ts'
 import { frameOf, isGuest } from './guests/frames.ts'
@@ -613,6 +613,7 @@ class Store {
     if (patch.accessVersion !== undefined) this.dropAllAhead()
     if (patch.scheduled || patch.opened || patch.pendingAccess) for (const check of this.scheduleListeners) check()
     if (patch.services !== undefined) for (const check of this.serviceListeners) check()
+    if (patch.state) this.listsMoved()
     this.untold = true
     if (this.quietly) return
     if (this.burst) this.endBurst()
@@ -1008,25 +1009,76 @@ class Store {
     this.set({ sessions: { ...Object.fromEntries(known), ...this.data.sessions }, sessionsKept: true })
   }
 
-  private startTimer: ReturnType<typeof setTimeout> | undefined
+  private startDue: { timer: ReturnType<typeof setTimeout>; at: number } | undefined
   private startSaved = -Infinity
+  // What the device has whole, once this page has kept it or looked for it, and the lists as they were when what changed since was kept.
+  private startKept: StartHeld | undefined
+  private startLook: 'due' | 'on' | 'done' = 'due'
+  private listsKept: Pick<HubState, 'channels' | 'threads'> | undefined
   // When the hub last told this window something: what is kept is as old as that, not as the moment it is kept.
   private heardAt = 0
-  /** What the app shows now, as the hub would tell it, for a start without the hub (kept-start.ts). */
-  saveStart() {
-    clearTimeout(this.startTimer)
-    this.startTimer = undefined
+  private saveStartIn(ms: number) {
+    const at = performance.now() + ms
+    if (this.startDue && this.startDue.at <= at) return
+    clearTimeout(this.startDue?.timer)
+    this.startDue = { at, timer: setTimeout(() => this.saveStart(), ms) }
+  }
+  /** What the app shows now, for a start without the hub (kept-start.ts): all of it, or what changed since the device has that.
+   *  `leaving`: the app is being put away. */
+  saveStart(leaving = false): void {
+    clearTimeout(this.startDue?.timer)
+    this.startDue = undefined
+    const now = this.startNow()
+    // Signed out in another window: nothing of him is written again.
+    const still = () => lastOwner() === now?.owner
+    if (!now || !still() || this.startLook === 'on') return
+    const { channels, threads } = this.data.state!
+    const base = this.startKept?.owner === now.owner ? this.startKept : undefined
+    // All of it takes its time: not as he leaves.
+    const since = base && (leaving || !isOld(base, now)) ? sinceThen(base, now) : undefined
+    if (base && since) {
+      this.listsKept = { channels, threads }
+      void keepSince(now.owner, { write: base.write, ...since }, still).then((stands) => {
+        if (stands !== false || this.startKept !== base) return
+        this.startKept = undefined
+        this.startLook = 'due'
+        this.saveStart(leaving)
+      })
+      return
+    }
+    if (!base && this.startLook === 'due') {
+      this.startLook = 'on'
+      void startHere(now, () => document.hidden, still).then((kept) => {
+        this.startKept = kept
+        this.startLook = 'done'
+        this.saveStart(leaving)
+      })
+      return
+    }
+    // Not all of it at each look at another app.
+    const wait = this.startSaved + (leaving ? 60_000 : 600_000) - performance.now()
+    if (wait > 0) return this.saveStartIn(wait)
+    this.startSaved = performance.now()
+    void keepStart(now, () => document.hidden, still).then((write) => {
+      if (!write) return
+      this.startKept = { ...now, write, wholeAt: now.at }
+      this.listsKept = { channels, threads }
+      this.listsMoved()
+    })
+  }
+  /** Soon after a thread or a channel came or went, and now and then for one that has another name or was closed. */
+  private listsMoved() {
+    const was = this.listsKept, now = this.data.state
+    if (!this.startKept || !was || !now || (now.threads === was.threads && now.channels === was.channels)) return
+    this.saveStartIn(now.threads.length !== was.threads.length || now.channels.length !== was.channels.length ? 2_000 : 60_000)
+  }
+  /** As the hub would tell it. */
+  private startNow(): StartNow | undefined {
     const { state, keptAt, pendingAccess, mentions, links, output, favourites, serverOrder, closedDms } = this.data
     if (!state?.guild || keptAt !== undefined || pendingAccess) return
-    const owner = `${state.bot.id}:${state.me.id}`
-    // Signed out in another window: nothing of him is written again. Nor is all of it at each look at another app.
-    if (lastOwner() !== owner || performance.now() - this.startSaved < 60_000) return
-    this.startSaved = performance.now()
     const { channels, threads, users, ...rest } = state
     const newest = this.newest.all, writers = this.writers.all, previews = this.previews.all
     const counts = this.counts.all, lives = this.lives.all
-    const whole = (c: Channel): ChannelIn => ({ ...c, last_message_id: newest[c.id] ?? null, last_author_id: writers[c.id], last_message: previews[c.id],
-      lifecycle: lives[c.id], message_count: counts[c.id]?.count, count_epoch: counts[c.id]?.epoch, count_revision: counts[c.id]?.revision })
     // A closed thread is kept by its name and place, so a link to it reads as it should: a hub has thousands, and
     // without the hub only one whose messages this device has can be read. One whose card stands in a chat kept here is
     // whole too: the card says who wrote last in it. A thread has the id of the message it was started from, or is named by
@@ -1037,13 +1089,15 @@ class Store {
       if (!started.has(parent)) started.set(parent, new Set(keptPage(parent)?.flatMap((m) => [m.id, m.message_reference?.channel_id])))
       return started.get(parent)!.has(id)
     }
-    const brief = (c: Channel): ChannelIn => (!c.thread_metadata?.archived || keptPage(c.id) || card(c) ? whole(c) : {
+    const closed = new Set(threads.filter((c) => c.thread_metadata?.archived && !keptPage(c.id) && !card(c)).map((c) => c.id))
+    const row = (c: Channel): ChannelIn => (closed.has(c.id) ? {
       id: c.id, type: c.type, guild_id: c.guild_id, parent_id: c.parent_id, name: c.name, owner_id: c.owner_id, permissions: c.permissions,
       thread_metadata: c.thread_metadata, last_message_id: newest[c.id] ?? null,
-    })
-    void keepStart(owner, {
-      count: { channels: channels.length, threads: threads.length, users: users.length },
-      rows: (list, from, to) => (list === 'users' ? users.slice(from, to) : list === 'threads' ? threads.slice(from, to).map(brief) : channels.slice(from, to).map(whole)),
+    } : { ...c, last_message_id: newest[c.id] ?? null, last_author_id: writers[c.id], last_message: previews[c.id],
+      lifecycle: lives[c.id], message_count: counts[c.id]?.count, count_epoch: counts[c.id]?.epoch, count_revision: counts[c.id]?.revision })
+    return {
+      owner: `${state.bot.id}:${state.me.id}`, at: this.heardAt, lists: { channels, threads, users }, beside: [newest, writers, previews, counts, lives], brief: closed,
+      row: (list, one) => (list === 'users' ? one : row(one as Channel)),
       rest: {
         ...rest,
         // Direct messages stand among the channels already (loadState): only that there are any is said here. Who is in a call is not kept: it is over by then.
@@ -1051,7 +1105,7 @@ class Store {
         // Only what the hub confirmed: a read it has not had yet is still to be told.
         read: { ...this.remote }, mentions, links, output, favourites, closed_dms: closedDms, server_order: serverOrder?.kept,
       },
-    }, this.heardAt, () => document.hidden, () => lastOwner() === owner)
+    }
   }
 
   // The row made of each row of the hub's answer. A resumed answer brings the rows that did not change
@@ -1211,6 +1265,9 @@ class Store {
         this.privacyWrites.clear()
         this.set({ privacyDraft: {} })
         this.loadingOverview = null
+        this.startKept = this.listsKept = undefined
+        this.startLook = 'due'
+        this.startSaved = -Infinity
         this.fleetTold = false
         this.fleetHeard.clear()
         this.servicesHeard++
@@ -1327,7 +1384,7 @@ class Store {
     this.seenTimer = null
     try { localStorage.setItem(`seen:${owner}`, JSON.stringify(this.data.seen)) } catch { /* the hub still holds its copy */ }
     // A power cut puts no app away: while it is open it is kept now and then too.
-    if (!kept && performance.now() - this.startSaved > 600_000) this.startTimer ??= setTimeout(() => this.saveStart(), 5000)
+    if (!kept && !this.startKept) this.saveStartIn(5000)
     if (switched || firstSight) this.flushReads()
     if (switched || handoff) {
       for (const id of this.shown.keys()) if (this.channel(id)) void this.loadMessages(id).catch(() => {})
@@ -5208,10 +5265,10 @@ nameWith({ user: nameOfUser, channel: (id) => nameOfChannel(id) ?? passIn(store.
 if (typeof document !== 'undefined') {
   // First of all that hear of it: he sees the page as it is now.
   document.addEventListener('visibilitychange', () => { if (!document.hidden) store.endBurst() })
-  document.addEventListener('visibilitychange', () => { if (document.hidden) { store.saveSeen(); store.saveStart(); store.saveFleet(true); flushKept() } })
+  document.addEventListener('visibilitychange', () => { if (document.hidden) { store.saveSeen(); store.saveStart(true); store.saveFleet(true); flushKept() } })
   document.addEventListener('visibilitychange', store.typingShown)
   document.addEventListener('visibilitychange', () => { if (!document.hidden) store.front() })
-  window.addEventListener('pagehide', () => { store.saveSeen(); store.saveStart(); store.saveFleet(true); flushKept() })
+  window.addEventListener('pagehide', () => { store.saveSeen(); store.saveStart(true); store.saveFleet(true); flushKept() })
 }
 
 // The names of chats something was told, and a number that changes only when one of them is another now, or gone: whoever
