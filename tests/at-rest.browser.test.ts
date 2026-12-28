@@ -191,9 +191,16 @@ test.skipIf(!behaviour)('the page wakes by itself no more than it must: with not
     return await p.evaluate(() => (window as any).__ran as Record<string, number>)
   }
   const all = (ran: Record<string, number>) => Object.values(ran).reduce((a, b) => a + b, 0)
+  let asked = 0
+  p.on('request', (r) => { if (/\/messages\?/.test(r.url())) asked++ })
   try {
     // The start is over: what it reads ahead too.
     await p.waitForTimeout(12_000)
+    // On a device that has nothing yet that is the last screen of each chat in his lists, one every 250 ms (last-screens.ts):
+    // with as many as here two minutes, so that wait is none here.
+    await p.evaluate(() => { const w = window as any, later = w.setTimeout; w.setTimeout = (run: any, ms?: number, ...a: unknown[]) => later.call(w, run, ms === 250 ? 1 : ms, ...a); w.__asBefore = () => { w.setTimeout = later } })
+    await expect.poll(async () => { const was = asked; await p.waitForTimeout(1500); return asked - was }, { timeout: 60_000 }).toBe(0)
+    await p.evaluate(() => (window as any).__asBefore())
     // Is the line to the hub alive (every 5 s), what he did (every 10 s), what the page holds (every 30 s).
     const still = await wakes(10)
     expect(all(still), JSON.stringify(still)).toBeLessThanOrEqual(6)
@@ -209,4 +216,4 @@ test.skipIf(!behaviour)('the page wakes by itself no more than it must: with not
     expect(unseen['second'] ?? 0, JSON.stringify(unseen)).toBe(0)
     expect(all(unseen), JSON.stringify(unseen)).toBeLessThanOrEqual(3)
   } finally { await p.context().close() }
-}, 60_000)
+}, 120_000)
