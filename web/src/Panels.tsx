@@ -2700,7 +2700,7 @@ function fetchStarter(threadId: string, channelId: string) {
   return job
 }
 function useStarter(card: React.RefObject<HTMLElement | null>, threadId: string, loaded: Message | undefined, from: string | null) {
-  const [fetched, setFetched] = useState<Message | null>()
+  const [fetched, setFetched] = useState<Message | null | 'missed'>()
   const wanted = !loaded && from
   useEffect(() => {
     const el = card.current
@@ -2711,7 +2711,7 @@ function useStarter(card: React.RefObject<HTMLElement | null>, threadId: string,
       if (!live) return
       // Not kept: it could not be read, which is not a thread without one.
       missed = !starters.has(threadId)
-      setFetched(m)
+      setFetched(missed ? 'missed' : m)
     })
     const off = onBack(() => { if (missed) load() })
     const near = typeof IntersectionObserver === 'undefined' ? null : new IntersectionObserver((entries) => entries.some((e) => e.isIntersecting) && (near?.disconnect(), load()), { rootMargin: '400px' })
@@ -2723,7 +2723,7 @@ function useStarter(card: React.RefObject<HTMLElement | null>, threadId: string,
       near?.disconnect()
     }
   }, [card, threadId, wanted])
-  // Still undefined: its words are to come.
+  // Still undefined: its words are to come. 'missed': they could not be read, and their line stays empty.
   return loaded ?? (wanted ? fetched : null)
 }
 
@@ -2773,7 +2773,7 @@ const RANK: Partial<Record<StateWord, number>> = { waiting: 0, failed: 1, busy: 
 // for unread when nothing is active. The title is bright only when unread.
 function ThreadCard({ thread, session, unread, starter, from, names, onOpen }: { thread: Channel; session?: SessionSummary; unread: boolean; starter?: Message; from: string | null; names: (text: string) => string; onOpen: (id: string) => void }) {
   const root = useRef<HTMLDivElement>(null)
-  const first = useStarter(root, thread.id, starter, from)
+  const starts = useStarter(root, thread.id, starter, from), first = starts === 'missed' ? null : starts
   const newest = useLast(thread.id), count = useMessageCount(thread.id), life = lifeOf(useLifecycle(thread.id), session)
   const state = session?.state
   const shown = shownState(session), rests = shown === 'idle' || shown === 'done'
@@ -2793,6 +2793,7 @@ function ThreadCard({ thread, session, unread, starter, from, names, onOpen }: {
       </button>
       {thread.role_line && <span className="ov-line thread-role" dir="auto">{thread.role_line}</span>}
       {line ? <span className="ov-line" dir="auto"><Said state={shown}>{line}</Said></span> : !raw && first === undefined && <Outline label="Loading its first message" className="ov-line"><Unread of="What it was asked to do at first" /></Outline>}
+      {!line && !raw && starts === 'missed' && <span className="ov-line" aria-hidden="true">{'\u00a0'}</span>}
       {session?.state === 'waiting' && <ThreadAnswer key={session.ask?.messageId} session={session} onOpen={onOpen} />}
       <span className="result-where">
         <span className="thread-count num">
