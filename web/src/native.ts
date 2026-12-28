@@ -155,6 +155,8 @@ export const alertsAway = (ids: string[]) => invoke('alerts_over', { ids }).catc
 export const pairApp = (link: string) => invoke('pair', { link })
 /** Why the link the app paired from by itself came to nothing, said once. Null when there is nothing to say, and from an app that does not keep it. */
 export const linkFailure = () => invoke<string | null>('link_failed').catch(() => null)
+/** He answered what was asked about a link, with yes or no: the app need not keep it. */
+export const linkAnswered = (link: string) => invoke('link_answered', { link }).catch(() => {})
 // A code typed from another device's screen (app feature "pair-code"). hub: the name shown under the
 // code, when the app found no hub by itself (its error then starts with NO_HUB). Errors start with a
 // fixed word: NO_HUB, BAD_CODE, NO_NETWORK.

@@ -12,7 +12,7 @@ import { haptic } from './haptics.ts'
 import { loginError } from './login.ts'
 import { ADD_HUB, HubLink, LeaveFirstScreen } from './hubs/Hubs.tsx'
 import { hubFailure, hubsReady, nameHub, useHubName, useOtherHubs } from './hubs/hubs.ts'
-import { appCan, appInfo, appPlatform, appVersion, canScan, linkFailure, pairApp, pairAppAdvanced, pairAppByCode, scanQr, signInApp } from './native.ts'
+import { appCan, appInfo, appPlatform, appVersion, canScan, linkAnswered, linkFailure, pairApp, pairAppAdvanced, pairAppByCode, scanQr, signInApp } from './native.ts'
 import { canBeCode, hubAddressOf, linkSign, pairLinkOf, usualPort, withPort } from './pair-link.ts'
 import { PasteField } from './PasteField.tsx'
 import { FormError } from './ErrorNote.tsx'
@@ -333,7 +333,7 @@ export function NativeLogin({ again, onBack, onDone, gone, onGone }: { again?: b
       gone={gone}
       onGone={onGone}
       over={asked && beside && (
-        <HubLink link={asked} beside={beside.name} onClose={() => setAsked(null)} add={async (name) => {
+        <HubLink link={asked} beside={beside.name} onClose={() => { void linkAnswered(asked); setAsked(null) }} add={async (name) => {
           await nameHub(name)
           sessionStorage.setItem(YES_LINK, linkSign(asked))
           void run(`Adding ${name}`, () => pairApp(asked))

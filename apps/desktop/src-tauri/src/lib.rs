@@ -760,6 +760,14 @@ fn link_failed(home: Home) -> Option<String> {
   home.handed.failure()
 }
 
+/// The page asked him about this link and he said yes, no, or shut it: it waits no longer. A newer one still does.
+#[tauri::command]
+fn link_answered(home: Home, link: String) {
+  if let Ok(mut pending) = home.pending_link.lock() {
+    pending.take_if(|waits| *waits == link);
+  }
+}
+
 #[tauri::command]
 async fn pair(home: Home, link: String) -> Result<Paired, String> {
   let link = hub::parse_link(&link)?;
@@ -1604,6 +1612,7 @@ pub fn run() {
       waits::set_badge,
       pair,
       link_failed,
+      link_answered,
       pair_by_code,
       pair_advanced,
       photos::scan_qr,

@@ -6,7 +6,7 @@ import { useEffect, useState } from 'react'
 import { Dialog } from './Dialog.tsx'
 import { HubLink } from './hubs/Hubs.tsx'
 import { addHub } from './hubs/hubs.ts'
-import { appCan, appInfo, native } from './native.ts'
+import { appCan, appInfo, linkAnswered, native } from './native.ts'
 import { openOutside } from './outside.ts'
 import { linkSign } from './pair-link.ts'
 
@@ -33,7 +33,7 @@ const setupPage = (link: string) => {
 const short = (name: string) => (name.endsWith('.ts.net') ? name.split('.')[0]! : name)
 
 export function PairLinkHost() {
-  const [told, setTold] = useState<{ here: string; there: string | null; page: string | null } | null>(null)
+  const [told, setTold] = useState<{ link: string; here: string; there: string | null; page: string | null } | null>(null)
   const [add, setAdd] = useState<{ link: string; here: string } | null>(null)
   useEffect(() => {
     if (!native) return
@@ -41,26 +41,26 @@ export function PairLinkHost() {
       void appInfo()
         .then((i) => {
           const link = i.pendingLink
-          // Once per link: the app keeps it until it is used or the app closes.
+          // Once per link: the app keeps it until it is answered, and an older app until it closes.
           if (!link || !i.paired || sessionStorage.getItem(SAID) === linkSign(link)) return
           sessionStorage.setItem(SAID, linkSign(link))
           const here = hostOf(i.origin)
           const there = hostOf(link, 'h')
           if (here && appCan('two-hubs')) return setAdd({ link, here: i.place?.name ?? short(here) })
-          if (here) setTold({ here: short(here), there: there && there !== here ? short(there) : null, page: setupPage(link) })
+          if (here) setTold({ link, here: short(here), there: there && there !== here ? short(there) : null, page: setupPage(link) })
         })
         .catch(() => {})
     look()
     window.addEventListener('vocorum-pair-link', look)
     return () => window.removeEventListener('vocorum-pair-link', look)
   }, [])
-  if (add) return <HubLink key={add.link} link={add.link} beside={add.here} add={(name) => addHub({ link: add.link, name })} mine={() => { setAdd(null); setTold({ here: add.here, there: null, page: null }) }} onClose={() => setAdd(null)} />
+  if (add) return <HubLink key={add.link} link={add.link} beside={add.here} add={(name) => addHub({ link: add.link, name })} mine={() => { setAdd(null); setTold({ link: add.link, here: add.here, there: null, page: null }) }} onClose={() => { void linkAnswered(add.link); setAdd(null) }} />
   if (!told) return null
   return (
     <Dialog
       title={told.there ? `This app is on ${told.here}` : 'Already added'}
       className="pair-link-notice"
-      onClose={() => setTold(null)}
+      onClose={() => { void linkAnswered(told.link); setTold(null) }}
       footer={(close) => (
         <>
           <button type="button" className="button" onClick={close}>

@@ -176,6 +176,13 @@ pub fn words() -> Vec<String> {
   std::env::args_os().skip(1).map(|word| word.to_string_lossy().into_owned()).collect()
 }
 
+/// What is written down of the words the app was started with: nothing that will match them while a link among them still
+/// waits for his answer, so that it is asked again after the restart. `waits`: the links the pages have not had answered.
+fn taken(words: &[String], waits: &[String]) -> String {
+  let unanswered = words.iter().filter_map(|word| tauri::Url::parse(word).ok()).any(|link| waits.iter().any(|w| w == link.as_str()));
+  if unanswered { String::new() } else { hashed(words) }
+}
+
 fn hashed(words: &[String]) -> String {
   use sha2::Digest;
   crate::bundles::hex(&sha2::Sha256::digest(words.join("\0")))
@@ -205,7 +212,8 @@ impl Resume {
 
   fn save(app: &AppHandle, focus: bool, to: &str) {
     let main = app.get_webview_window(crate::MAIN);
-    let resume = Resume { shut: lock_is_shut(app), to: Some(to.into()), words: Some(hashed(&words())), ..Self::of(main.as_ref(), focus) };
+    let waits: Vec<String> = shell(app).all().iter().filter_map(|home| home.pending_link.lock().ok()?.clone()).collect();
+    let resume = Resume { shut: lock_is_shut(app), to: Some(to.into()), words: Some(taken(&words(), &waits)), ..Self::of(main.as_ref(), focus) };
     let resume = if main.is_some_and(|w| w.is_fullscreen().unwrap_or(false)) { resume.filled() } else { resume };
     if let Ok(bytes) = serde_json::to_vec(&resume) {
       let _ = std::fs::write(Self::file(&shell(app).dir), bytes);
@@ -595,7 +603,7 @@ pub fn install_in_background(app: &AppHandle, focus: bool) {
 
 #[cfg(test)]
 mod tests {
-  use super::{hashed, overdue, restart_keeps_hub, Resume, DAY};
+  use super::{hashed, overdue, taken, restart_keeps_hub, Resume, DAY};
 
   #[test]
   fn the_old_app_started_again_after_an_install_knows_that_it_failed() {
@@ -620,6 +628,19 @@ mod tests {
     assert!(!had(Some(&[])).repeats_link(&[]));
     // An app from before this did not say what it was started with.
     assert!(had(None).repeats_link(&first));
+  }
+
+  #[test]
+  fn a_link_he_has_not_answered_is_asked_again_after_the_update() {
+    let words = vec!["--hidden".to_string(), "vocorum://pair?h=attic&c=AAAA".to_string()];
+    let again = |waits: &[&str]| {
+      let waits: Vec<String> = waits.iter().map(|w| w.to_string()).collect();
+      !Resume { words: Some(taken(&words, &waits)), ..Resume::with(None, Some(Default::default())).unwrap() }.repeats_link(&words)
+    };
+    assert!(again(&["vocorum://pair?h=attic&c=AAAA"]));
+    // Answered; also when one he pressed later still waits: that one is not among the words, and this one is done with.
+    assert!(!again(&[]));
+    assert!(!again(&["vocorum://pair?h=shed&c=BBBB"]));
   }
 
   #[test]
