@@ -1,7 +1,7 @@
 // Buttons sit where Discord puts them on a desktop: on the line of the text they act on, at its
 // right edge, or in a row of buttons. On a phone they stay there too, one or two, in the middle of their text however
-// many lines that has, and the text wraps; those of a question, those beside a server's picture, and a failed run's Resume at
-// every width take their own row under the text. They are drawn 32px tall on both, on a phone with a 44pt touch area round them.
+// many lines that has, and the text wraps; those of a question, and a failed run's Resume at every width take their own row under
+// the text. They are drawn 32px tall on both, on a phone with a 44pt touch area round them.
 // FOLD_SHOTS=before|after takes cropped stills for the pairs instead (fold-kit.ts).
 
 import fs from 'node:fs'
@@ -89,23 +89,8 @@ const scenes: Array<{ name: string; open: (p: Page, size: Size) => Promise<void>
     crop: (p) => p.locator('.settings-group', { has: p.getByRole('button', { name: 'Invite a person' }) }),
   },
   {
-    name: 'server-icon',
-    open: (p, size) => settings(p, size, 'Overview', true),
-    buttons: (p) => p.locator('.settings-server .button'),
-    text: (p) => p.locator('.settings-server .settings-item-note'),
-    crop: (p) => p.locator('.settings-server'),
-  },
-  {
-    name: 'avatar-row',
-    // On a phone it is the pencil on the picture, and what can be done with a device is on its page (settings-behind.browser.test.ts).
-    only: 'desktop',
-    open: (p, size) => settings(p, size, 'My Account'),
-    buttons: (p) => p.getByRole('button', { name: 'Change Avatar' }),
-    text: (p) => p.locator('.settings-item', { hasText: 'PNG, JPEG' }).locator('.settings-label'),
-    crop: (p) => p.locator('.settings-item', { hasText: 'PNG, JPEG' }),
-  },
-  {
     name: 'device-row',
+    // On a phone what can be done with a device is on its page (settings-behind.browser.test.ts).
     only: 'desktop',
     open: (p, size) => settings(p, size, 'Devices'),
     buttons: (p) => device(p).locator('.settings-actions .button'),
@@ -175,7 +160,7 @@ test.skipIf(!behaviour)('buttons share a line with their text on a desktop and o
       for (const b of drawn) expect(b.height, `${s.name} ${size}`).toBe(32)
       if (s.text) {
         const text = await boxes(s.text(p))
-        if (s.name === 'resume' || (size === 'phone' && (s.name === 'sign-out-confirm' || s.name === 'server-icon'))) {
+        if (s.name === 'resume' || (size === 'phone' && s.name === 'sign-out-confirm')) {
           // Under the text: every button starts below the text's last line, the row's buttons side by
           // side (a failed run's stacked at full width on a phone), lined up with the text's start.
           for (const b of drawn) expect(b.top, `${s.name} ${size}: under its text`).toBeGreaterThanOrEqual(Math.max(...text.map((t) => t.bottom)))

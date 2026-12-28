@@ -7,6 +7,7 @@ export type Askew = { /** Which rule. */ rule: 'middle' | 'field' | 'end' | 'hei
 export const BARS = [
   '.chat-header, .panel-head, .panel-tabs, .user-panel, .voice-strip, .shell-mark, .access-line, .locked-banner, .archived-bar, .selection-controls, .offline-pill', // a bar along an edge, as high as its controls
   '.select-trigger, .search-filter-field, .wsl-item', // a field, and a row round a large picture
+  '.settings-picture', // a picture he can change: its pencil lies on its edge
   '.file-row, .text-file-foot, .message .section, .run-row, .channel-page-id', // a card round a large sign, and one whose tools are for all of it
   '.tl-lane', // a drawing of a day: a mark is at its hour
   '.welcome-connect', // grows at its foot while an agent connects: its arrow stays beside its picture

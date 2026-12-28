@@ -94,8 +94,9 @@ for (const theme of ['vocorum', 'dark']) {
       await field.fill('Pending rename')
       await field.evaluate(el => (el as HTMLInputElement).setSelectionRange(2, 7))
       name = 'Remote name'
+      const told = p.waitForResponse('**/client/state')
       f.hub.events.send('ACCESS_CHANGED', { guild_id: f.demo.website.guildId })
-      await p.locator('.settings-profile-name', { hasText: name }).waitFor()
+      await (await told).finished()
       for (const [width, height] of [[1194, 834], [834, 1194]] as const) {
         await p.setViewportSize({ width, height })
         await expect.poll(() => p.evaluate(() => innerWidth)).toBe(width)

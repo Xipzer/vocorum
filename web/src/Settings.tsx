@@ -58,7 +58,7 @@ import { ageIn, clock, clockSeconds, dayMonth, leave, machineLabel, motion, plai
 import { LIFECYCLE_NOTE, LIFECYCLE_TEXT, wasTitle } from './thread-names.ts'
 import { unheardWords } from './unheard.ts'
 import { AppLock, canLock } from './AppLock.tsx'
-import { Act, Behind, BehindAt, IMAGE_LIMIT, PictureAct, takeBehind, Thing, ThingSign, useRoomy, ColourChoice, Confirm, currentGuild, Feedback, Group, hex, ImagePicker, Item, message, mutedText, Page, PageHead, PageRoom, Radios, Slider, Switch, TextSetting, useFeedback } from './SettingsKit.tsx'
+import { Act, Behind, BehindAt, IMAGE_LIMIT, PictureEdit, takeBehind, Thing, ThingSign, useRoomy, ColourChoice, Confirm, currentGuild, Feedback, Group, hex, Item, message, mutedText, Page, PageHead, PageRoom, Radios, Slider, Switch, TextSetting, useFeedback } from './SettingsKit.tsx'
 import { NotLoaded } from './NotLoaded.tsx'
 import { openTimeline } from './usage/state.ts'
 import { hasTimeline } from './usage/timeline.tsx'
@@ -823,89 +823,44 @@ function AccountPage({ state, write }: { state: HubState; /** Opened to write ab
     if (file.size > IMAGE_LIMIT) return void avatar.set({ ok: false, text: 'Pick an image under 4 MB.' })
     return setAvatar(file)
   }
-  const roomy = useRoomy()
-  const displayName = <TextSetting label="Display Name" saveMode="recover" latestOnly note={roomy && 'What people and bots see. Leave it empty to show your username.'} value={me?.global_name ?? ''} placeholder={me?.username} max={32} allowEmpty onSave={(v) => saveProfile(state.me.id, 'global_name', v || null, () => api.patchMe({ global_name: v || null }))} />
-  const bio = state.features?.includes(BIO_FEATURE) && <TextSetting label="Bio" first={write} saveMode="recover" latestOnly counted allowEmpty note={roomy && 'On your profile, for everyone who can open it. Links can be pressed.'} placeholder={roomy ? undefined : 'Something about you. Links can be pressed.'} value={me?.bio ?? ''} max={BIO_MAX} onSave={(v) => saveProfile(state.me.id, 'bio', bioText(v) || null, () => api.patchMe({ bio: bioText(v) || null }))} />
-  const deviceName = <TextSetting label="Device name" target={state.device.id} saveMode="recover" latestOnly value={state.device.name} max={64} onSave={(v) => saveDeviceName(state.device.id, v, true)} />
-  // The page behind the picture or the row of his colour, open.
-  const [behind, setBehind] = useState<'avatar' | 'colour' | null>(null)
-  if (!roomy) {
-    const back = () => setBehind(null)
-    const face = <span className="settings-profile-avatar"><Avatar id={state.me.id} name={name} size="panel" version={me?.avatar} immediate /></span>
-    return (
-      <Page title="My Account">
-        <div className="settings-profile">
-          <button type="button" className="settings-profile-edit" aria-label="Change your picture" onClick={() => setBehind('avatar')}>
-            {face}
-            <span className="settings-profile-pen"><Icon name="pencil" size={16} /></span>
-          </button>
-          <span className="settings-profile-name">
-            <b dir="auto" style={me?.color != null ? { color: hex(me.color) } : undefined}>{name}</b>
-            <small dir="auto">{me?.username}</small>
-          </span>
-        </div>
-        <Group>
-          {displayName}
-          {bio}
-          <Item label="Name colour" value={current ? <span className="settings-value-colour" style={{ background: current }} role="img" aria-label={current} /> : 'Default'} opens={() => setBehind('colour')} />
-          {deviceName}
-        </Group>
-        {behind === 'avatar' && (
-          <Behind title="Picture" onBack={back}>
-            <Thing picture={face} name={name} />
-            <Group><PictureAct onPick={upload} /></Group>
-            <Feedback text={avatar.text} />
-            {me?.avatar && <Group><Act last icon="trash" onPress={() => setAvatar(null)}>Remove</Act></Group>}
-          </Behind>
-        )}
-        {behind === 'colour' && (
-          <Behind title="Name colour" onBack={back}>
-            <Thing picture={face} name={<span dir="auto" style={current ? { color: current } : undefined}>{name}</span>} />
-            <Group><ColourChoice target="me" label="Name colour" value={current} onSave={(next) => saveProfile(state.me.id, 'color', next, () => api.patchMe({ color: next }))} /></Group>
-          </Behind>
-        )}
-      </Page>
-    )
-  }
+  const roomy = useRoomy(), [choosing, setChoosing] = useState(false)
+  const device = <TextSetting label="Device name" target={state.device.id} saveMode="recover" latestOnly value={state.device.name} max={64} onSave={(v) => saveDeviceName(state.device.id, v, true)} />
+  const face = <span className="settings-profile-avatar"><Avatar id={state.me.id} name={name} size="panel" version={me?.avatar} immediate /></span>
   return (
     <Page title="My Account">
       <div className="settings-profile">
-        <span className="settings-profile-avatar">
-          <Avatar id={state.me.id} name={name} size="panel" version={me?.avatar} immediate />
-        </span>
+        <PictureEdit word="Avatar" name={name} has={!!me?.avatar} said={avatar.text} onPick={upload} onRemove={() => setAvatar(null)}>{face}</PictureEdit>
         <span className="settings-profile-name">
-          <b dir="auto" style={me?.color != null ? { color: hex(me.color) } : undefined}>{name}</b>
-          <small>
-            {sideBySide([me?.username, state.device.name])}
-          </small>
+          <b dir="auto" style={current ? { color: current } : undefined}>{name}</b>
+          <small dir="auto">{me?.username}</small>
         </span>
       </div>
-      <Group title="Profile">
-        {displayName}
-        {bio}
-        <Item label="Avatar" note="PNG, JPEG, GIF or WebP, up to 4 MB.">
-          <div className="settings-actions">
-            {me?.avatar && (
-              <PressButton className="button soft-danger" onPress={() => setAvatar(null)}>Remove</PressButton>
-            )}
-            <ImagePicker label="Change Avatar" onPick={upload} />
-          </div>
-        </Item>
-        <Feedback text={avatar.text} />
-        <Item label="Name colour">
-          <div className="settings-actions">
-            <input className="settings-color" type="color" value={color ?? current ?? '#e3e3e9'} aria-label="Name colour" onChange={(e) => setColor(e.target.value)} />
-            {color !== null && color !== current && (
-              <PressButton className="button success" onPress={() => setNameColour(color)}>Save colour</PressButton>
-            )}
-            {current && (
-              <PressButton className="button" onPress={() => setNameColour(null)}>Reset</PressButton>
-            )}
-          </div>
-        </Item>
-        <Feedback text={colour.text} />
+      {roomy && <Feedback text={avatar.text} />}
+      <Group title={roomy ? 'Profile' : undefined}>
+        <TextSetting label="Display Name" saveMode="recover" latestOnly value={me?.global_name ?? ''} placeholder={me?.username} max={32} allowEmpty onSave={(v) => saveProfile(state.me.id, 'global_name', v || null, () => api.patchMe({ global_name: v || null }))} />
+        {state.features?.includes(BIO_FEATURE) && <TextSetting label="Bio" first={write} saveMode="recover" latestOnly counted allowEmpty placeholder="Something about you. Links can be pressed." value={me?.bio ?? ''} max={BIO_MAX} onSave={(v) => saveProfile(state.me.id, 'bio', bioText(v) || null, () => api.patchMe({ bio: bioText(v) || null }))} />}
+        {roomy ? (
+          <Item label="Name colour">
+            <div className="settings-actions">
+              <input className="settings-color" type="color" value={color ?? current ?? '#e3e3e9'} aria-label="Name colour" onChange={(e) => setColor(e.target.value)} />
+              {color !== null && color !== current && (
+                <PressButton className="button success" onPress={() => setNameColour(color)}>Save colour</PressButton>
+              )}
+              {current && (
+                <PressButton className="button" onPress={() => setNameColour(null)}>Reset</PressButton>
+              )}
+            </div>
+          </Item>
+        ) : <Item label="Name colour" value={current ? <span className="settings-value-colour" style={{ background: current }} role="img" aria-label={current} /> : 'Default'} opens={() => setChoosing(true)} />}
+        {roomy ? <Feedback text={colour.text} /> : device}
       </Group>
-      <Group title="This device">{deviceName}</Group>
+      {roomy && <Group title="This device">{device}</Group>}
+      {choosing && !roomy && (
+        <Behind title="Name colour" onBack={() => setChoosing(false)}>
+          <Thing picture={face} name={<span dir="auto" style={current ? { color: current } : undefined}>{name}</span>} />
+          <Group><ColourChoice target="me" label="Name colour" value={current} onSave={(next) => saveProfile(state.me.id, 'color', next, () => api.patchMe({ color: next }))} /></Group>
+        </Behind>
+      )}
     </Page>
   )
 }
@@ -1772,7 +1727,7 @@ function ServerPage({ state }: { state: HubState }) {
   const checking = useStore(d => d.pendingAccess?.has('*') || d.pendingAccess?.has(guild.id))
   const allowed = !checking && can(P.MANAGE_GUILD, null, guild.id)
   const icon = useFeedback({ latestOnly: true, target: `icon:${guild.id}` })
-  const imageRequest = useRef(0)
+  const imageRequest = useRef(0), roomy = useRoomy()
   const viewer = store.viewerGuard()
   const changed = () => new Error('Server settings changed. Check the current value and try again.')
   // Queued names belong to this server, even when another server is open by
@@ -1813,19 +1768,12 @@ function ServerPage({ state }: { state: HubState }) {
     <Page title="Overview">
       <Group note={allowed ? undefined : 'You need Manage Server to change these.'}>
         <div className="settings-server">
-          <span className="settings-server-icon"><GuildPicture guild={guild}><span><E>{firstSign(guild.name)}</E></span></GuildPicture></span>
-          <div className="settings-item-text">
-            <div className="settings-label">Server Icon</div>
-            <div className="settings-item-note">PNG, JPEG, GIF or WebP, up to 4 MB. Square works best.</div>
-          </div>
-          <div className="settings-actions">
-            {guild.icon && allowed && (
-              <PressButton className="button soft-danger" onPress={() => setIcon(null)}>Remove</PressButton>
-            )}
-            <ImagePicker label={guild.icon ? 'Change icon' : 'Upload icon'} onPick={upload} disabled={!allowed} />
-          </div>
+          <PictureEdit word="Icon" name={guild.name} has={!!guild.icon} said={icon.text} disabled={!allowed} onPick={upload} onRemove={() => setIcon(null)}>
+            <span className="settings-server-icon"><GuildPicture guild={guild}><span><E>{firstSign(guild.name)}</E></span></GuildPicture></span>
+          </PictureEdit>
+          <span className="settings-profile-name"><b dir="auto">{guild.name}</b></span>
         </div>
-        <Feedback text={icon.text} />
+        {roomy && <Feedback text={icon.text} />}
         <TextSetting target={guild.id} grantGuild={guild.id} saveMode="recover" label="Server Name" value={guild.name} max={100} disabled={!allowed} onSave={rename} />
       </Group>
       <HubDiscordCopy state={state} />

@@ -274,7 +274,8 @@ test.skipIf(!ready)('an old avatar response cannot replace a newer picture or di
     await p.locator('.user-panel-me').click()
     await p.getByRole('button', { name: 'User settings' }).click()
     const pending = p.waitForRequest('**/client/me/avatar')
-    await p.getByRole('button', { name: 'Remove', exact: true }).first().click()
+    await p.getByRole('button', { name: 'Change Avatar' }).click()
+    await p.getByRole('menuitem', { name: 'Remove Avatar' }).click()
     await pending
     f.hub.events.send('USER_UPDATE', { ...original, global_name: 'Updated', avatar: 'newer' })
     const image = p.locator('.settings-profile img.avatar')

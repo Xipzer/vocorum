@@ -3,7 +3,7 @@
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
 import { behaviour, engine, startFold, type Fold } from './fold-kit.ts'
-import { shownTexts } from './helpers.ts'
+import { rewriteState, shownTexts } from './helpers.ts'
 
 let f: Fold
 beforeAll(async () => { if (behaviour) f = await startFold() }, 120_000)
@@ -85,8 +85,42 @@ test.skipIf(!behaviour)('My Account: what he types stays open on the page; the p
     await over.getByRole('button', { name: 'Back' }).tap()
     await over.waitFor({ state: 'detached' })
     await content.getByRole('img', { name: '#3498db' }).waitFor()
-    await content.locator('.settings-profile-edit').tap()
+    await content.getByRole('button', { name: 'Change Avatar' }).tap()
     await over.getByRole('button', { name: 'Choose a picture' }).waitFor()
+  } finally { await p.context().close() }
+}, 60_000)
+
+// Whatever its picture stands on, a pencil on it: where the page has room a small menu, else the page behind.
+for (const size of ['desktop', 'phone'] as const) test.skipIf(!behaviour)(`a server's picture is changed and removed at the picture: ${size}`, async () => {
+  const p = await f.page(size), wrote: string[] = []
+  try {
+    await rewriteState(p, (s) => ({ ...s, guild: { ...s.guild, icon: 'made-up' }, guilds: s.guilds.map((g) => ({ ...g, icon: 'made-up' })) }))
+    await p.route('**/client/guild-icons/**', (r) => r.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8"><rect width="8" height="8" fill="teal"/></svg>' }))
+    await p.route('**/client/guilds/*/icon', (r) => { wrote.push(r.request().method()); return r.fulfill({ status: 503, json: { error: 'Not now' } }) })
+    await f.go(p, `#/c/${f.demo.kimaki.id}`)
+    if (size === 'phone') {
+      await p.getByRole('button', { name: 'Channels' }).first().tap()
+      await p.locator('.user-panel-me').tap()
+      await p.locator('.profile-dock button').tap()
+      await p.locator('.settings-phone-row', { hasText: /^Overview$/ }).first().tap()
+      await p.locator(`${page} .settings-server`).waitFor()
+      await still(p)
+    } else {
+      await p.locator('.side-title').first().click()
+      await p.getByRole('menuitem', { name: /Server Settings/ }).click()
+    }
+    const picture = p.getByRole('button', { name: 'Change Icon' })
+    await picture.click()
+    const rows = size === 'phone' ? p.locator(`${behind} .act`) : p.getByRole('menuitem')
+    await rows.first().waitFor()
+    expect(await shownTexts(rows)).toEqual(size === 'phone' ? ['Choose a picture', 'Remove'] : ['Change Icon', 'Remove Icon'])
+    const picks = p.waitForEvent('filechooser')
+    await rows.first().click()
+    await picks
+    if (size === 'desktop') await picture.click()
+    await rows.last().click()
+    await p.getByText('Not now').waitFor()
+    expect(wrote).toEqual(['DELETE'])
   } finally { await p.context().close() }
 }, 60_000)
 

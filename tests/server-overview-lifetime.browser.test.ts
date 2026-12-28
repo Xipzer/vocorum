@@ -65,7 +65,10 @@ async function overview(theme: string) {
   const sent = () => expect.poll(() => writes.length).toBe(1)
   const rename = async () => { await name.fill('Local rename'); await name.press('Enter'); await sent() }
   const upload = () => layer.locator('.settings-server input[type=file]').setInputFiles({ name: 'studio.png', mimeType: 'image/png', buffer: png })
-  const remove = () => layer.locator('.settings-server').getByRole('button', { name: 'Remove' }).click()
+  const remove = async () => {
+    await layer.getByRole('button', { name: 'Change Icon' }).click()
+    await p.getByRole('menuitem', { name: 'Remove Icon' }).click()
+  }
   const finish = async (reply: typeof original) => {
     const answered = p.waitForResponse(r => r.request().method() !== 'GET' && r.url().includes('/client/guilds/'))
     response.resolve(reply)
@@ -127,7 +130,7 @@ for (const theme of ['vocorum', 'dark']) {
         if (mode === 'viewer') { await x.layer.waitFor({ state: 'detached' }); await x.open() }
       } else if (mode === 'second') {
         // The button opens nothing while the first is under way. With the settings opened anew another can be picked.
-        expect(await x.layer.getByRole('button', { name: 'Change icon' }).getAttribute('aria-disabled')).toBe('true')
+        expect(await x.layer.getByRole('button', { name: 'Change Icon' }).getAttribute('aria-disabled')).toBe('true')
         await x.p.keyboard.press('Escape')
         await x.layer.waitFor({ state: 'detached' })
         await x.open()
@@ -157,7 +160,7 @@ for (const theme of ['vocorum', 'dark']) {
       await x.refresh(true)
       await x.shot('pending')
       expect(await x.name.isDisabled()).toBe(true)
-      expect(await x.layer.getByRole('button', { name: 'Change icon' }).isDisabled()).toBe(true)
+      expect(await x.layer.getByRole('button', { name: 'Change Icon' }).isDisabled()).toBe(true)
       expect(x.writes).toEqual([])
     } finally { await x.close() }
   })

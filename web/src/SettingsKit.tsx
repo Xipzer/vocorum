@@ -20,6 +20,7 @@ import { leave, weekdayTime } from './text.ts'
 import { haptic } from './haptics.ts'
 import { useWish } from './wish.ts'
 import { PressButton, usePressed } from './PressButton.tsx'
+import { below, Sheet, type SheetAt } from './Sheet.tsx'
 import { SheetDismiss } from './SheetDismiss.tsx'
 import { StateSign, type Standing } from './state-sign.tsx'
 import { StopButton } from './StopButton.tsx'
@@ -273,8 +274,8 @@ export function Thing({ picture, name, children }: { picture: ReactNode; name: R
 export const ThingSign = ({ name }: { name: IconName }) => <span className="settings-thing-sign"><Icon name={name} size={34} /></span>
 
 /** What can be done with it, a row: a white sign and its word. `last`: it ends or removes it, so it stands on its own, in red. */
-export function Act({ icon, children, onPress, last, opens, disabled }: { icon: IconName; children: ReactNode; onPress: () => unknown; last?: boolean; /** To a page of its own. */ opens?: boolean; disabled?: boolean }) {
-  const { on, failed, press } = usePressed()
+export function Act({ icon, children, onPress, last, opens, disabled, waits }: { icon: IconName; children: ReactNode; onPress: () => unknown; last?: boolean; /** To a page of its own. */ opens?: boolean; disabled?: boolean; /** What it led to is under way: a picture he chose. */ waits?: { on: boolean; failed: boolean | null } }) {
+  const own = usePressed(), { on, failed } = waits ?? own, { press } = own
   return (
     <button type="button" className={`settings-item with-lead line opens act${last ? ' red' : ''}`} disabled={!on && disabled} aria-disabled={on || undefined} onClick={() => void press(onPress)}>
       <Icon name={icon} size={26} />
@@ -709,30 +710,36 @@ export function Confirm({ text, children, action, harmless, onConfirm, onCancel 
 
 export const IMAGE_LIMIT = 4 * 1024 * 1024
 export const IMAGE_TYPES = 'image/png,image/jpeg,image/gif,image/webp'
-export function ImagePicker({ label, onPick, disabled }: { label: string; onPick: (file: File) => unknown; disabled?: boolean }) {
-  return <PicksImage onPick={onPick}>{(pick, on, failed) => <button className="button" disabled={disabled} aria-disabled={on || undefined} onClick={pick}><Waits on={on} failed={failed}>{label}</Waits></button>}</PicksImage>
-}
-/** The same as a row of what can be done with a thing. */
-export function PictureAct({ onPick }: { onPick: (file: File) => unknown }) {
-  return <PicksImage onPick={onPick}>{(pick) => <Act icon="image" onPress={pick}>Choose a picture</Act>}</PicksImage>
-}
-function PicksImage({ onPick, children }: { onPick: (file: File) => unknown; children: (pick: () => void, on: boolean, failed: boolean | null) => ReactNode }) {
-  const input = useRef<HTMLInputElement>(null)
+/** A picture he can change, as the pencil on it says. What can be done with it is a small menu where the page has room, else the page
+ *  behind it. */
+export function PictureEdit({ children, name, word, has, said, disabled, onPick, onRemove }: { children: ReactNode; /** Whose it is. */ name: string; word: 'Avatar' | 'Icon'; /** There is one to remove. */ has: boolean; said: Said | null; disabled?: boolean; onPick: (file: File) => unknown; onRemove: () => unknown }) {
+  const roomy = useRoomy(), input = useRef<HTMLInputElement>(null)
   const { on, failed, press } = usePressed()
+  const [menu, setMenu] = useState<SheetAt | null>(null), [behind, setBehind] = useState(false)
+  const pick = () => input.current?.click()
   return (
     <>
-      {children(() => { if (!on) input.current?.click() }, on, failed)}
-      <input
-        ref={input}
-        type="file"
-        accept={IMAGE_TYPES}
-        hidden
-        onChange={(e) => {
-          const file = e.target.files?.[0]
-          e.target.value = ''
-          if (file) void press(() => onPick(file))
-        }}
-      />
+      <button type="button" className="settings-picture" aria-label={`Change ${word}`} aria-haspopup={roomy ? 'menu' : undefined} disabled={!on && disabled} aria-disabled={on || undefined} onClick={(e) => { if (!on) roomy ? setMenu(below(e.currentTarget, 'start')) : setBehind(true) }}>
+        {children}
+        <span className="settings-picture-pen"><Waits on={on} failed={failed}><Icon name="pencil" size={16} /></Waits></span>
+      </button>
+      {menu && roomy && !disabled && <Sheet opening={menu} onClose={() => setMenu(null)} spec={{ at: menu, title: word, groups: [[
+        { label: `Change ${word}`, icon: 'image', duringTap: true, run: pick },
+        ...(has ? [{ label: `Remove ${word}`, icon: 'trash' as const, red: true, run: () => void press(onRemove) }] : []),
+      ]] }} />}
+      {behind && !roomy && (
+        <Behind title="Picture" onBack={() => setBehind(false)}>
+          <Thing picture={children} name={name} />
+          <Group><Act icon="image" disabled={disabled} waits={{ on, failed }} onPress={pick}>Choose a picture</Act></Group>
+          <Feedback text={said} />
+          {has && <Group><Act last icon="trash" disabled={disabled || on} onPress={onRemove}>Remove</Act></Group>}
+        </Behind>
+      )}
+      <input ref={input} type="file" accept={IMAGE_TYPES} hidden onChange={(e) => {
+        const file = e.target.files?.[0]
+        e.target.value = ''
+        if (file) void press(() => onPick(file))
+      }} />
     </>
   )
 }

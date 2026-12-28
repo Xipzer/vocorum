@@ -1170,29 +1170,6 @@ select.settings-input {
   gap: 16px;
   padding: 8px 0 16px;
 }
-.settings-server > .settings-item-text {
-  flex: 1;
-}
-.settings-server > .settings-actions {
-  flex: none;
-  flex-wrap: nowrap;
-}
-/* A phone: the buttons go under the label and note, beside the icon. */
-.settings-layer.phone .settings-server {
-  display: grid;
-  grid-template-columns: 80px minmax(0, 1fr);
-  gap: 12px 16px;
-}
-.settings-layer.phone .settings-server > .settings-server-icon {
-  grid-row: span 2;
-}
-.settings-layer.phone .settings-server > .settings-item-text {
-  align-self: end;
-}
-.settings-layer.phone .settings-server > .settings-actions {
-  grid-column: 2;
-  align-self: start;
-}
 
 /* Channels */
 .settings-create {
@@ -1473,10 +1450,17 @@ select.settings-input {
 }
 .settings-thing-sign { display: grid; place-items: center; width: 72px; height: 72px; border-radius: 50%; background: var(--group); color: var(--text-strong); }
 .settings-actions.end { justify-content: flex-end; margin-top: 16px; }
-/* His picture is pressed to change it, as the pencil on it shows. */
-.settings-profile-edit { position: relative; flex: none; border-radius: 50%; }
-.settings-profile > .settings-profile-edit > .settings-profile-avatar { box-shadow: 0 0 0 6px var(--bg-3); }
-.settings-profile-pen {
+/* A picture is pressed to change it, as the pencil on it shows. --ground: what it stands on, which is seen round the pencil. */
+.settings-picture { position: relative; flex: none; border-radius: 50%; --ground: var(--settings-bg, var(--bg-2)); }
+.menu-drawer .settings-picture { --ground: var(--sheet); }
+.settings-profile > .settings-picture { --ground: var(--bg-3); }
+.settings-profile > .settings-picture > .settings-profile-avatar { box-shadow: 0 0 0 6px var(--ground); }
+.settings-server > .settings-picture { border-radius: 20px; }
+.settings-picture:disabled > .settings-picture-pen > * { opacity: var(--disabled-opacity); }
+@media (hover: hover) {
+  .settings-picture:hover:not(:disabled) > .settings-picture-pen { --fill: var(--fill-control-press); }
+}
+.settings-picture-pen {
   position: absolute;
   right: -2px;
   bottom: -2px;
@@ -1485,9 +1469,9 @@ select.settings-input {
   width: 32px;
   height: 32px;
   border-radius: 50%;
-  background: linear-gradient(var(--fill-selected) 0 0) var(--bg-3);
+  background: linear-gradient(var(--fill, var(--fill-selected)) 0 0) var(--ground);
   color: var(--text-strong);
-  box-shadow: 0 0 0 4px var(--bg-3);
+  box-shadow: 0 0 0 4px var(--ground);
 }
 /* A card keeps clear of what is no row: a field, a choice, a line of buttons. */
 .settings-layer.phone :is(.settings-field, .settings-radios, .settings-list, .settings-actions, .settings-feedback, .settings-said:not(:empty), .settings-input, .paste-field) + .settings-item,
