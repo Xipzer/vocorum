@@ -1,5 +1,5 @@
 /* The Mentions page: one reading column, a group per chat, one line per mention.
-   What asks him something sits first, in a card with the accent edge. Read lines are faded. */
+   What asks him something sits first, in a card with the edge of what waits for him. Read lines are faded. */
 .mentions-page {
   --cm-ground: var(--float-bg, var(--bg-3));
   /* One width, as one rule: 760px up to a 1920px window, then it grows with the window in a

@@ -38,7 +38,7 @@ try {
   } else if (localStorage.getItem('accent') === 'pink') root.dataset.accent = 'pink'
   // The activity colours he picked (activity-colours.ts); none: the usual ones.
   var activity = localStorage.getItem('activityColours')
-  if (activity === 'blurple-pink' || activity === 'pink-cyan') root.dataset.activity = activity
+  if (activity === 'pink-blurple' || activity === 'blurple-pink' || activity === 'pink-cyan') root.dataset.activity = activity
   // Reduced motion, from the switch or the system (motion.ts).
   if (localStorage.getItem('reduce-motion') === 'on' || (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches)) root.dataset.motion = 'reduce'
   if (localStorage.getItem('chatDots') === 'on') root.dataset.dots = 'on'

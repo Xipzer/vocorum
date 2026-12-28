@@ -1,6 +1,6 @@
 // The colours of an agent at work and of what waits for him: a pair he picked, saved on this device, or
-// null, the usual pink and accent (01-tokens-base.css). /theme.js sets it before the first paint.
-export const ACTIVITY_PAIRS = { 'blurple-pink': 'Blurple and pink', 'pink-cyan': 'Pink and cyan' } as const
+// null, the usual pink and amber (01-tokens-base.css). /theme.js sets it before the first paint.
+export const ACTIVITY_PAIRS = { 'pink-blurple': 'Pink and blurple', 'blurple-pink': 'Blurple and pink', 'pink-cyan': 'Pink and cyan' } as const
 export type ActivityPair = keyof typeof ACTIVITY_PAIRS
 const KEY = 'activityColours'
 

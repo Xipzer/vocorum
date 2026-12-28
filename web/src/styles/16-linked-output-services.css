@@ -88,7 +88,7 @@
   margin-left: 1px;
 }
 .link-chip[data-needs='waiting'] {
-  color: var(--accent-text);
+  color: var(--waiting-text);
 }
 .link-chip[data-needs='failed'] {
   color: var(--danger-text);

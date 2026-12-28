@@ -4,7 +4,7 @@
 }
 .message.needs {
   background: var(--needs-bg, linear-gradient(90deg, color-mix(in srgb, var(--waiting) 9%, transparent), transparent 85%));
-  box-shadow: inset 2px 0 0 var(--needs-bar, var(--waiting));
+  box-shadow: inset 2px 0 0 var(--waiting);
   --row-pad: 8px;
   padding-block: var(--row-pad);
 }

@@ -174,17 +174,20 @@
   --accent-mark-dark: 0.57;
   --accent-mark-light: 1;
   --on-accent: #001018;
-  /* Activity colours: an agent at work, and what waits for him (a question, an approval). The usual
-     pair is pink and the accent; Appearance offers two more (activity-colours.ts). */
+  /* Activity colours: an agent at work, and what waits for him (a question, an approval). The second is the colour of the
+     message that asks (--needs-bar, a theme's own), wherever else it is said: its thread's dot in the list, a card's edge, the
+     words of the Agents page. The usual pair is pink and that amber; Appearance offers three more (activity-colours.ts). */
   --busy: var(--pink);
   --busy-rgb: 255 46 136;
-  --waiting: var(--accent-mark);
+  --needs-bar: var(--warn);
+  --waiting: var(--needs-bar);
   /* An agent nobody hears of (unheard.css): how bright its colours are, all alike, and how strong; then of a name he has read. */
   --rainbow-y: 0.68;
   --rainbow-k: 0.32;
   --rainbow-quiet-y: 0.57;
   --rainbow-quiet-k: 0.24;
   --cyan-mark: var(--cyan);
+  --blurple-mark: #5865f2;
   --link: #ff7ab8;
   --ok: #3fb68b;
   --on-ok: #04130d;
@@ -707,8 +710,14 @@
   --busy-rgb: 0 210 255;
   --link: #6fdcff;
 }
-/* The two pairs picked in Appearance, over any theme and any accent (a pink accent sets --busy on
+/* The pairs picked in Appearance, over any theme and any accent (a pink accent sets --busy on
    the element itself, accent.ts). */
+html:root[data-activity='pink-blurple'],
+.activity-pair[data-pair='pink-blurple'] {
+  --busy: var(--pink) !important;
+  --busy-rgb: 255 46 136 !important;
+  --waiting: var(--blurple-mark);
+}
 html:root[data-activity='blurple-pink'],
 .activity-pair[data-pair='blurple-pink'] {
   --busy: #5865f2 !important;
@@ -721,9 +730,11 @@ html:root[data-activity='pink-cyan'],
   --busy-rgb: 255 46 136 !important;
   --waiting: var(--cyan-mark);
 }
+/* A theme's own ground for a message that asks is of its amber. */
+html:root[data-theme][data-activity] { --needs-bg: color-mix(in srgb, var(--waiting) 8%, transparent); }
 .activity-pair[data-pair='usual'] {
   --busy: var(--pink);
-  --waiting: var(--accent-mark);
+  --waiting: var(--needs-bar);
 }
 :root[data-accent='pink'] .activity-pair[data-pair='usual'] { --busy: var(--cyan); }
 :root[data-theme='light'] {
@@ -747,6 +758,7 @@ html:root[data-activity='pink-cyan'],
   /* As light or dark as the theme's surfaces need, as the accent's marks. */
   :root {
     --cyan-mark: oklch(from var(--cyan) clamp(var(--accent-mark-dark), l, var(--accent-mark-light)) c h);
+    --blurple-mark: oklch(from #5865f2 clamp(var(--accent-mark-dark), l, var(--accent-mark-light)) c h);
   }
   :root[data-accent] {
     --accent-mark: oklch(from var(--accent) clamp(var(--accent-mark-dark), l, var(--accent-mark-light)) c h);
