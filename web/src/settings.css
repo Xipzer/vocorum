@@ -1459,7 +1459,7 @@ button.settings-channel.category {
 .settings-thing-sign > .emoji { width: 40px; height: 40px; }
 .settings-value-colour { width: 24px; height: 24px; border-radius: 50%; }
 /* A bar under the name, and its number at the right, as wide in every row, so that the bars are too. */
-.settings-item-note > .measure-bar { margin: 6px 0 4px; }
+.settings-item-note > :is(.measure-bar, .connect-progress) { margin: 6px 0 4px; }
 .settings-item.opens:has(.measure-bar) > .settings-value { min-width: 68px; justify-content: flex-end; text-align: right; }
 .settings-item-note > .db-faces { vertical-align: top; }
 /* On a page with room it stands over its number. */

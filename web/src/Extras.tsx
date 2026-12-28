@@ -14,7 +14,6 @@ import { lastRead } from './last-read.ts'
 import { useSignInAt } from './login.tsx'
 import { alertsUnwanted, enablePush, pushSupported } from './notify.ts'
 import { PressButton } from './PressButton.tsx'
-import { MeasureBar } from './Measure.tsx'
 import { Behind, Feedback, Group, Item, useFeedback, usePageOpen } from './SettingsKit.tsx'
 import { store, useStore } from './store.ts'
 import { TalkChoice, TalkTerms, useTalkSetup } from './TalkSetup.tsx'
@@ -98,6 +97,9 @@ function useExtras() {
   }
 }
 
+/** How far it has come, one drawing for every page: what is under way is no measure. The words with it say the number. */
+const Got = ({ percent = 0 }: { percent?: number }) => <span className="connect-progress" aria-hidden="true"><i style={{ width: `${percent}%` }} /></span>
+
 function ExtraRow({ row, onPress, onCancel }: { row: Extra; onPress: () => unknown; onCancel: () => unknown }) {
   const { icon, title, press = 'Turn on' } = LOOKS[row.id]
   return (
@@ -106,7 +108,7 @@ function ExtraRow({ row, onPress, onCancel }: { row: Extra; onPress: () => unkno
       <span className="welcome-text">
         <b>{title}</b>
         <span role="status">{row.line}{row.gb && row.state !== 'on' ? <span className="extra-size"> · {size(row.gb)}</span> : null}</span>
-        {(row.state === 'loading' || row.percent !== undefined) && <span className="connect-progress" aria-hidden="true"><i style={{ width: `${row.percent ?? 0}%` }} /></span>}
+        {(row.state === 'loading' || row.percent !== undefined) && <Got percent={row.percent} />}
       </span>
       {row.state === 'on' ? <><Icon name="tick" size={20} className="extra-on" /><span className="visually-hidden">On</span></>
         : row.percent !== undefined ? <PressButton className="button" aria-label={`${title}: Cancel`} onPress={async () => { await onCancel() }}>Cancel</PressButton>
@@ -183,7 +185,7 @@ export function ExtrasRow() {
             {rows.map((row) => {
               const { icon, title, press = 'Turn on' } = LOOKS[row.id]
               return (
-                <Item key={row.id} lead={<Icon name={icon} size={26} />} label={title} when={row.gb && row.state !== 'on' ? size(row.gb) : undefined} note={row.percent === undefined ? row.line : <MeasureBar thin of="share" part={row.percent / 100} />}>
+                <Item key={row.id} lead={<Icon name={icon} size={26} />} label={title} when={row.gb && row.state !== 'on' ? size(row.gb) : undefined} note={row.state === 'loading' ? <><span className="visually-hidden">{row.line}</span><Got percent={row.percent} /></> : row.line}>
                   {row.state === 'on' ? <span className="extra-on"><Icon name="tick" size={20} /><span className="visually-hidden">On</span></span>
                     : row.percent !== undefined ? <PressButton className="button" aria-label={`${title}: Cancel`} onPress={async () => { await extras.cancel(row) }}>Cancel</PressButton>
                     : row.state !== 'loading' && row.state !== 'waiting' && <PressButton className="button" aria-label={`${title}: ${press}`} onPress={async () => { await extras.press(row) }}>{row.state === 'failed' ? 'Try again' : press}</PressButton>}

@@ -136,6 +136,18 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!ready)(`Setup and
   await p.context().close()
 }, 90_000)
 
+for (const size of ['desktop', 'phone'] as const) test.skipIf(!ready)(`what is being fetched has the bar of every download, and what waits says why: ${size}`, async () => {
+  const { p } = await page(size, [{ id: 'talk', state: 'loading', line: 'Getting it ready, 12%', percent: 12 }, { id: 'voice-notes', state: 'waiting', line: 'Waits for the internet, then goes on', percent: 40 }, usage, backup, updates], true)
+  await health(p, size)
+  if (size === 'phone') await p.getByRole('button', { name: 'Not on yet' }).tap()
+  const its = (name: string) => p.locator('.settings-item, .extra-row').filter({ has: p.getByRole('button', { name: `${name}: Cancel` }) }).last()
+  // The colours of a measure say how full something is.
+  expect(await its('Talk').locator('[data-measure]').count()).toBe(0)
+  await its('Talk').locator('.connect-progress').waitFor({ timeout: 5000 })
+  expect((await its('Voice notes').getByText('Waits for the internet, then goes on').boundingBox({ timeout: 5000 }))!.width).toBeGreaterThan(100)
+  await p.context().close()
+}, 60_000)
+
 // Playwright's WebKit on Linux has no push, so there is no row.
 test.skipIf(!behaviour || engine === 'webkit')('alerts the system refuses: its row says so, the others go on; turned off by himself they are not offered', async () => {
   const { p, given, card, row } = await page('desktop', [on(talk), on(notes), usage, backup, updates])
