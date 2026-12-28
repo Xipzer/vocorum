@@ -24,7 +24,8 @@ import { backgroundOf } from './background.ts'
 import { live, type Job } from './jobs.ts'
 import { placeInFoot } from './foot-grows.ts'
 import { FOOT, KEYBOARD_EVENT, keyboardLift } from './keyboard.ts'
-import { motionAt, settleAtOnce } from './motion.ts'
+import { GrowsOut, type Shape } from './grows-out.ts'
+import { motionAt } from './motion.ts'
 import { queueName, queueAct, queueMark, queueMerge, rereadQueue, useThreadQueue } from './queue.ts'
 import { Switch } from './Switch.tsx'
 import { TextRow, wholeWords, wordsIn } from './copy-menu.tsx'
@@ -191,6 +192,9 @@ export function SendStrip({ channelId, busy, children, jobs = [], onJump, onEdit
   const [open, setOpen] = useState(false)
   const [shown, setShown] = useState(false)
   const panel = useRef<HTMLDivElement>(null)
+  const lift = useRef<HTMLDivElement>(null)
+  const grows = useRef<GrowsOut | null>(null)
+  const counted = useRef<Shape | null>(null)
   const says = `${label} ${asOf}`
   const [countButton] = useSlides<HTMLButtonElement>(says)
   const tally = useFades(Boolean(label), countButton)
@@ -201,8 +205,8 @@ export function SendStrip({ channelId, busy, children, jobs = [], onJump, onEdit
   // Where the panel lies (its right edge on the box's, its bottom just under the count) and the
   // count's place in it, which is where it grows from and goes back to.
   const place = () => {
-    const el = panel.current, line = root.current, label = countButton.current
-    if (!el || !line || !label) return
+    const el = panel.current, over = lift.current, line = root.current, label = countButton.current
+    if (!el || !over || !line || !label) return
     const footer = line.closest<HTMLElement>('.footer')
     const box = ((isPhone ? footer?.querySelector<HTMLElement>('.composer-box') : footer) ?? line).getBoundingClientRect()
     const s = placeInFoot(line), l = placeInFoot(label)
@@ -217,12 +221,10 @@ export function SendStrip({ channelId, busy, children, jobs = [], onJump, onEdit
     let right = box.right
     if (l.left - PAD < right - width) right = Math.max(box.left, l.left - PAD) + width
     right = Math.min(right, box.right)
-    // The lift is the panel's actual box, not the short status strip. Its
-    // shadow and the two clips share a single measured reveal rectangle.
-    const lift = el.parentElement!
-    lift.style.width = `${width}px`
-    lift.style.right = `${s.right - right}px`
-    lift.style.bottom = `${s.bottom - bottom}px`
+    // The lift is the panel's actual box, not the short status strip.
+    over.style.width = `${width}px`
+    over.style.right = `${s.right - right}px`
+    over.style.bottom = `${s.bottom - bottom}px`
     // A single phone list leaves half the chat visible. Several have the room up to the header.
     const pane = line.closest<HTMLElement>('.chat')
     if (pane) {
@@ -237,25 +239,17 @@ export function SendStrip({ channelId, busy, children, jobs = [], onJump, onEdit
       el.style.setProperty('--wait-room', `max(0px, ${Math.floor(room)}px - var(--notice-room, 0px))`)
     }
     el.style.setProperty('--label-h', `${bottom - l.top + PAD}px`)
-    const p = placeInFoot(el)
-    const cut = (v: number) => Math.max(0, v)
-    const from = `${cut(l.top - PAD - p.top)}px ${cut(p.right - l.right - PAD)}px ${cut(p.bottom - bottom)}px ${cut(l.left - PAD - p.left)}px`
-    lift.style.setProperty('--wait-cut', from)
+    const p = placeInFoot(over)
+    counted.current = { left: Math.max(0, l.left - PAD - p.left), top: Math.max(0, l.top - PAD - p.top), right: Math.max(0, p.right - l.right - PAD) }
   }
   useLayoutEffect(() => {
-    const el = panel.current
-    if (!shown || !el) return
-    // Drawn at the count first, then let go to where it is going: the transition runs from there.
-    // Put at the count at once: placing it reads its box, which drew it once without its place, cut
-    // at its own bottom right corner, and it slid from there to the count while it was let go, so
-    // it grew from the panel's corner, not from the count, and its first frame jumped.
-    settleAtOnce(el.parentElement!, place)
-    void el.getBoundingClientRect()
-    el.toggleAttribute('data-open', want.current)
-    if (want.current) el.querySelector<HTMLElement>('[data-autofocus]')?.focus({ preventScroll: true })
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    if (!shown || !lift.current) return
+    const made = grows.current = new GrowsOut(lift.current)
+    panel.current?.querySelector<HTMLElement>('[data-autofocus]')?.focus({ preventScroll: true })
+    return () => made.stop()
   }, [shown])
-  useEffect(() => {
+  // From where it stands to where it is wanted: before it is drawn there.
+  useLayoutEffect(() => {
     const el = panel.current
     if (!el || !shown) return
     // A height easing when it is put away stays where it stands, so it shrinks from there.
@@ -263,14 +257,12 @@ export function SendStrip({ channelId, busy, children, jobs = [], onJump, onEdit
     else growth.current?.anim.pause()
     place()
     el.toggleAttribute('data-open', open)
+    if (!counted.current) return
+    const there = grows.current!.go(open, counted.current, motionAt(el, open ? '--wait-t' : '--wait-out-t', open ? '--wait-ease' : '--wait-out-ease'))
     if (open) return
     if (el.contains(document.activeElement)) countButton.current?.focus({ preventScroll: true })
     // Gone once it is back at the count; with no motion, at once.
-    const still = !parseFloat(getComputedStyle(el).transitionDuration)
-    if (still) return void setShown(false)
-    const done = (e: TransitionEvent) => { if (e.target === el && e.propertyName === 'clip-path' && !want.current) setShown(false) }
-    el.addEventListener('transitionend', done)
-    return () => el.removeEventListener('transitionend', done)
+    void there.then(() => setShown(false))
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, shown])
   // What it holds changing while it is open (the rows merged into one, a row gone, a merged item's
@@ -368,13 +360,15 @@ export function SendStrip({ channelId, busy, children, jobs = [], onJump, onEdit
           </button>
         )}
         {shown && (
-          <div className="wait-lift">
+          <div ref={lift} className="wait-lift">
+            <div className="wait-shadow" aria-hidden="true" />
+            <div className="wait-cut"><div className="wait-cut"><div className="wait-cut"><div className="wait-cut wait-rim">
             <div ref={panel} id={`wait-${channelId}`} className="wait-panel" {...liveRows} data-phone={isPhone || undefined} role="dialog" aria-label={count ? 'Prompt queue' : 'Running'}>
               <div className="wait-body">
                 <WaitLists channelId={channelId} jobs={running} waiting={count > 0} phone={isPhone} onTotal={tell} onSections={place} onJump={jump} onEdit={onEdit && (id => { setOpen(false); onEdit(id) })} />
               </div>
             </div>
-            <div className="wait-shadow" aria-hidden="true" />
+            </div></div></div></div>
           </div>
         )}
       </div>

@@ -12,8 +12,10 @@
 
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
-import { behaviour, ready, startFold, still, stills, type Fold } from './fold-kit.ts'
+import { behaviour, engine, ready, startFold, still, stills, type Fold } from './fold-kit.ts'
 import { waitFor } from './helpers.ts'
+import { pairedEvents } from './paired-events.ts'
+import { longer, whileBusy } from './painted-frames.ts'
 
 const MIN = 60_000
 // The most the panel's top may move in one frame at 60 fps: past that, it reads as a jump.
@@ -56,7 +58,7 @@ afterAll(async () => { if (ready) await f.stop() })
 type Frame = { t: number; panels: number; lists: number; switches: number; top: number | null; opacity: number; moved: boolean; chip: number; rows: Record<string, number> }
 
 // Every animation frame while `act` runs and for `ms` after: how many panels, lists and switches
-// are drawn; where the panel's top is as drawn (its box cut by its clip); how opaque its rows are
+// are drawn; where the panel's top is as drawn (its box cut by the windows round it); how opaque its rows are
 // (the product of their own and every box's around them); whether they are moved apart from it;
 // and where each row's top is, by its words.
 async function film(p: Page, act: () => Promise<void>, ms: number): Promise<Frame[]> {
@@ -70,10 +72,8 @@ async function film(p: Page, act: () => Promise<void>, ms: number): Promise<Fram
       const list = panel?.querySelector<HTMLElement>('.queue-list')
       let top: number | null = null, opacity = 1, moved = false
       if (panel) {
-        const box = panel.getBoundingClientRect()
-        const clip = /inset\((-?[\d.]+)(px|%)?/.exec(getComputedStyle(panel).clipPath)
-        top = box.top + (clip ? parseFloat(clip[1]!) * (clip[2] === '%' ? box.height / 100 : 1) : 0)
-        for (let el: HTMLElement | null = list ?? panel; el && el !== panel.parentElement; el = el.parentElement) opacity *= parseFloat(getComputedStyle(el).opacity)
+        top = Math.max(...[panel, ...document.querySelectorAll('.wait-cut')].map((el) => el.getBoundingClientRect().top))
+        for (let el: HTMLElement | null = list ?? panel; el && !el.matches('.send-strip'); el = el.parentElement) opacity *= parseFloat(getComputedStyle(el).opacity)
         moved = Boolean(list && getComputedStyle(list).transform !== 'none')
       }
       const chip = document.querySelector('.send-strip .strip-count')?.getBoundingClientRect().top ?? 0
@@ -259,18 +259,22 @@ test.skipIf(!behaviour)('phone, as the app: pressing Merge says it waits for the
   }
 }, 120_000)
 
-// One shape, frame to frame: the panel's box as drawn (cut by its clip), its body's, where it ends
-// (the box round the count it goes back into) and whether its clip is still moving.
+// One shape, frame to frame: the panel's box as drawn (cut by the windows round it), its shade's, where it ends
+// (the box round the count it goes back into) and whether the windows are still moving.
 type Box = [number, number, number, number]
-type Shape = { t: number; panel: Box | null; body: Box | null; moving: boolean }
+type Shape = { t: number; panel: Box | null; shade: Box | null; moving: boolean }
 async function filmShape(p: Page, act: () => Promise<void>, ms: number): Promise<Shape[]> {
   await p.evaluate(() => {
     const w = window as unknown as { shapes: Shape[]; shaping: number }
-    const drawn = (el: Element) => {
-      const b = el.getBoundingClientRect()
-      const m = /inset\(([^)]*?)(?: round [^)]*)?\)/.exec(getComputedStyle(el).clipPath)
-      const [top = 0, right = top, bottom = top, left = right] = (m?.[1] ?? '0px').trim().split(/\s+/).map(parseFloat)
-      return [b.left + left, b.top + top, b.right - right, b.bottom - bottom] as Box
+    const drawn = (all: Element[]) => {
+      const rects = all.map((el) => el.getBoundingClientRect())
+      return [Math.max(...rects.map((r) => r.left)), Math.max(...rects.map((r) => r.top)), Math.min(...rects.map((r) => r.right)), Math.min(...rects.map((r) => r.bottom))] as Box
+    }
+    // As it is drawn: from a box further in, by as much as it spreads.
+    const shadeOf = (el: HTMLElement): Box => {
+      const { left, top, right, bottom, width, height } = el.getBoundingClientRect(), spread = parseFloat(getComputedStyle(el).boxShadow.split(' ').at(-1)!)
+      const x = spread * width / el.offsetWidth, y = spread * height / el.offsetHeight
+      return [left - x, top - y, right + x, bottom + y]
     }
     // A film of its own: the last frame of one before it, still to come, ends there.
     const film = (w.shaping ?? 0) + 1
@@ -278,8 +282,8 @@ async function filmShape(p: Page, act: () => Promise<void>, ms: number): Promise
     w.shaping = film
     const look = (t: number) => {
       if (w.shaping !== film) return
-      const panel = document.querySelector('.wait-panel'), body = panel?.querySelector('.wait-body')
-      w.shapes.push({ t, panel: panel ? drawn(panel) : null, body: body ? drawn(body) : null, moving: Boolean(panel?.getAnimations().some((a) => a.playState === 'running')) })
+      const panel = document.querySelector('.wait-panel'), shade = document.querySelector<HTMLElement>('.wait-shadow')
+      w.shapes.push({ t, panel: panel ? drawn([panel, ...document.querySelectorAll('.wait-cut')]) : null, shade: shade ? shadeOf(shade) : null, moving: Boolean(shade?.getAnimations().some((a) => a.playState === 'running')) })
       requestAnimationFrame(look)
     }
     requestAnimationFrame(look)
@@ -315,21 +319,21 @@ test.skipIf(!behaviour)('phone, as the app: one waiting item goes back into the 
     await atRest(p)
     const open = await filmShape(p, () => chip.tap(), 700)
     const opening = open.filter((s) => s.panel)
-    // It still answers the tap: its top has moved by the second frame it is drawn in.
-    expect(opening[0]!.panel![1]! - opening[Math.min(2, opening.length - 1)]!.panel![1]!).toBeGreaterThan(10)
+    // It still answers the tap: its top is well on its way soon after. (Chromium moves it by itself from its first frame on, and
+    // tells the page of it some frames later.)
+    const soon = opening.find((s) => s.t >= opening[0]!.t + 150)!
+    expect(opening[0]!.panel![1]! - soon.panel![1]!, JSON.stringify(opening.slice(0, 12).map((s) => [Math.round(s.t - opening[0]!.t), Math.round(s.panel![1])]))).toBeGreaterThan(10)
     expect(await p.locator('.wait-panel[data-open] .queue-row').count()).toBe(1)
 
     const close = await filmShape(p, () => chip.tap(), 700)
     expect(close.at(-1)!.panel).toBeNull()
     const closing = close.filter((s) => s.panel)
     expect(closing.length).toBeGreaterThan(5)
-    // In every frame the ground lies a pixel inside the rule, edge for edge: one container.
-    const apart = closing.filter((s) => {
-      const [pl, pt, pr, pb] = s.panel!, [bl, bt, br, bb] = s.body!
-      return [bl - pl, bt - pt, pr - br, pb - bb].some((d) => d < -0.5 || d > 1.5)
-    })
-    expect.soft(apart.map((s) => Math.round(s.t - closing[0]!.t)), 'closing: the body drawn apart from the panel').toEqual([])
-    // Its end is the box round the count. While its clip still moves it is never drawn as that box
+    // In every frame its shade lies where it is itself, edge for edge: one container. (They are read one after the other while they
+    // go some 2 px a ms: held still, they are the same to half a px, in waiting-shadow.)
+    const apart = closing.filter((s) => s.panel!.some((v, i) => Math.abs(v - s.shade![i]!) > 1.5))
+    expect.soft(apart.map((s) => ({ at: Math.round(s.t - closing[0]!.t), panel: s.panel, shade: s.shade })), 'closing: its shade drawn apart from it').toEqual([])
+    // Its end is the box round the count. While it still moves it is never drawn as that box
     // standing still for more than a frame: it goes into the count still moving and is gone (on an
     // ease-out it came to rest round the count for 100 ms, "1 waiting" in a container of its own).
     const end = closing.at(-1)!.panel!
@@ -340,6 +344,29 @@ test.skipIf(!behaviour)('phone, as the app: one waiting item goes back into the 
     await p.context().close()
   }
 }, 120_000)
+
+// What the page has to draw stands still while it is busy, and is then at its end: the browser grows this by itself.
+test.skipIf(!behaviour)('phone, as the app: the waiting panel grows, and goes back into the count, also while the page has no time for it', async () => {
+  await report(three(Date.now()), false)
+  const p = await f.page('phone', { theme: 'dark' }, { touch: true, ios: true })
+  await p.emulateMedia({ reducedMotion: 'no-preference' })
+  try {
+    if (engine === 'webkit') await pairedEvents(f, p)
+    await openThread(p)
+    await atRest(p)
+    await p.addStyleTag({ content: '.wait-body { background: #f00 !important } .wait-body > * { visibility: hidden }' })
+    await longer(p, 5)
+    const chip = p.locator('.send-strip .strip-count'), { y, height } = (await chip.boundingBox())!
+    // Each way again until it was painted on its way: of a move a loaded computer can paint the end alone.
+    const painted = { up: 0, back: 0 }
+    for (let i = 0; i < 8 && (i % 2 || Math.min(painted.up, painted.back) <= 5); i++) {
+      const way = i % 2 ? 'back' : 'up', { places } = await whileBusy(p, { x: 150, y: y - 300, width: 40, height: 300 + height }, '.wait-cut', () => chip.tap())
+      painted[way] = Math.max(painted[way], places)
+    }
+    expect(Math.min(painted.up, painted.back), JSON.stringify(painted)).toBeGreaterThan(5)
+    await p.locator('.wait-panel').waitFor({ state: 'detached' })
+  } finally { await p.context().close() }
+}, 90_000)
 
 // The pair for the report: the panel open with three rows, and merged, as the app, Vocorum and Dark.
 for (const theme of ['vocorum', 'dark']) {

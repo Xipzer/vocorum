@@ -2,6 +2,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
+import sharp from 'sharp'
 import { behaviour, engine, startFold, type Fold } from './fold-kit.ts'
 import { rewriteState } from './helpers.ts'
 
@@ -18,6 +19,7 @@ beforeAll(async () => {
 afterAll(async () => { if (f) await f.stop() })
 
 const settle = (p: Page) => p.evaluate(() => new Promise<void>(done => requestAnimationFrame(() => requestAnimationFrame(() => done()))))
+const grown = (p: Page) => p.evaluate(() => Promise.all(document.querySelector('.wait-lift')!.getAnimations({ subtree: true }).map(a => a.finished)).then(() => {}))
 
 // Separate from the seekable stills: an uninterrupted tap, sampled by the
 // browser itself, so a missing layer or a discontinuity isn't hidden by a seek.
@@ -28,7 +30,7 @@ async function motion(p: Page, dir: string, stage: string) {
     const tick = (t: number) => {
       if (!began) began = t
       const panel = document.querySelector('.wait-panel')
-      steps.push({ t, clip: panel && getComputedStyle(panel).clipPath, count: document.querySelectorAll('.wait-panel').length,
+      steps.push({ t, cuts: [...document.querySelectorAll('.wait-cut')].map(el => el.getBoundingClientRect().toJSON()), count: document.querySelectorAll('.wait-panel').length,
         open: panel?.hasAttribute('data-open'), rows: panel?.querySelectorAll('.queue-row').length,
         chip: document.querySelector('.strip-count')?.getBoundingClientRect().top })
       if (t - began > 600) resolve(steps)
@@ -45,16 +47,28 @@ async function motion(p: Page, dir: string, stage: string) {
   fs.writeFileSync(path.join(dir, `${stage}.json`), JSON.stringify({ frames, trace: await trace }))
 }
 
-// Seek the native transitions, including the very first sliver. This measures
+type Box = [left: number, top: number, width: number, height: number]
+/** The sides of a shape along which its rule is painted, looked for in the middle of each. (It is green.) */
+async function ruled(p: Page, [left, top, width, height]: Box) {
+  const png = await p.screenshot({ caret: 'hide' }), scale = (await sharp(png).metadata()).width! / p.viewportSize()!.width
+  const middle = [left + width / 2 - 1, top + height / 2 - 1] as const
+  const sides: Record<string, Box> = { left: [left - 1, middle[1], 3, 2], top: [middle[0], top - 1, 2, 3], right: [left + width - 2, middle[1], 3, 2], foot: [middle[0], top + height - 2, 2, 3] }
+  const seen = await Promise.all(Object.entries(sides).map(async ([side, area]) => {
+    const [x, y, w, h] = area.map((v) => Math.round(v * scale)) as Box
+    const px = await sharp(png).extract({ left: x, top: y, width: w, height: h }).removeAlpha().raw().toBuffer()
+    return Array.from({ length: px.length / 3 }, (_, i) => px.subarray(3 * i, 3 * i + 3)).some(([r, g, b]) => g! > 90 && g! > 1.7 * Math.max(r!, b!)) ? [side] : []
+  }))
+  return seen.flat()
+}
+
+// Seek its own moves, including the very first sliver. This measures
 // their real easing without changing the duration to suit the capture rate.
 async function frames(p: Page, opening: boolean, dir?: string) {
   const chip = p.locator('.send-strip .strip-count')
   const panel = p.locator('.wait-panel')
   await p.evaluate(() => {
     const watch = new MutationObserver(() => {
-      const el = document.querySelector('.wait-panel')
-      if (!el) return
-      const anims = el.parentElement!.getAnimations({ subtree: true }).filter(a => a instanceof CSSTransition && a.playState === 'running')
+      const anims = document.querySelector('.wait-lift')?.getAnimations({ subtree: true }).filter(a => a.playState === 'running') ?? []
       if (!anims.length) return
       for (const a of anims) a.pause()
       watch.disconnect()
@@ -64,40 +78,44 @@ async function frames(p: Page, opening: boolean, dir?: string) {
   await chip.tap()
   await panel.waitFor({ state: 'attached' })
   await settle(p)
-  const samples = []
+  const samples = [], rules: string[][] = []
   const stage = opening ? 'open' : 'close'
+  const green = await p.addStyleTag({ content: '.wait-lift { --line-raised: #0f0 }' })
   for (const fraction of dir ? [0, .04, .1, .2, .35, .5, .65, .8, .9, .96, .99] : [.1, .5, .9]) {
     const geometry = await panel.evaluate(async (el, t) => {
-      const animations = el.parentElement!.getAnimations({ subtree: true }).filter(a => a.playState === 'paused')
+      const lift = el.closest('.wait-lift')!, body = el.querySelector('.wait-body')!
+      const animations = lift.getAnimations({ subtree: true }).filter(a => a.playState === 'paused')
       for (const a of animations) a.currentTime = Number(a.effect!.getTiming().duration) * t
       await new Promise<void>(done => requestAnimationFrame(() => requestAnimationFrame(() => done())))
-      const r = (node: Element) => { const { left, top, width, height } = node.getBoundingClientRect(); return [left, top, width, height] }
-      const lift = el.closest('.wait-lift')!, body = el.querySelector('.wait-body')!
-      const css = getComputedStyle(el)
-      const shade = lift.querySelector('.wait-shadow')!
-      // Chromium serialises sub-pixel distances near the endpoint as 4e-5px.
-      const [top, right, bottom, left] = css.clipPath.slice(6).split(' round')[0]!.split(/\s+/).map(parseFloat)
-      const panel = el.getBoundingClientRect(), shadow = shade.getBoundingClientRect()
-      const delta = Math.max(Math.abs(panel.top + top! - shadow.top), Math.abs(panel.left + (left ?? right ?? top)! - shadow.left),
-        Math.abs(panel.bottom - (bottom ?? top)! - shadow.bottom), Math.abs(panel.right - (right ?? top)! - shadow.right))
-      const radiusDelta = Math.abs(parseFloat(css.clipPath.split(' round ')[1]!) - parseFloat(getComputedStyle(shade).borderTopLeftRadius))
+      const r = (node: Element) => { const { left, top, width, height } = node.getBoundingClientRect(); return [left, top, width, height] as [number, number, number, number] }
+      const shade = lift.querySelector<HTMLElement>('.wait-shadow')!, cuts = [...lift.querySelectorAll('.wait-cut')].map(c => c.getBoundingClientRect())
+      // What all the windows round it let show.
+      const left = Math.max(...cuts.map(c => c.left)), top = Math.max(...cuts.map(c => c.top))
+      // It is drawn from a box further in, by as much as it spreads.
+      const of = r(shade), spread = parseFloat(getComputedStyle(shade).boxShadow.split(' ').at(-1)!), [x, y] = [spread * of[2] / shade.offsetWidth, spread * of[3] / shade.offsetHeight]
+      const shadow = [of[0] - x, of[1] - y, of[2] + 2 * x, of[3] + 2 * y]
+      const shape = [left, top, Math.min(...cuts.map(c => c.right)) - left, Math.min(...cuts.map(c => c.bottom)) - top] as [number, number, number, number]
       return { t, durations: animations.map(a => Number(a.effect!.getTiming().duration)),
-        delta, radiusDelta, shadow: r(shade), hit: getComputedStyle(shade).pointerEvents,
+        delta: Math.max(...shape.map((v, i) => Math.abs(v - shadow[i]!))), shape, shadow, hit: getComputedStyle(shade).pointerEvents,
         panel: r(el), lift: r(lift), chip: r(document.querySelector('.strip-count')!), field: r(document.querySelector('.composer textarea')!),
-        clip: css.clipPath, filter: getComputedStyle(lift).filter, body: getComputedStyle(body).clipPath, radius: css.borderRadius,
+        filter: getComputedStyle(lift).filter,
         opacity: getComputedStyle(body).opacity, rows: el.querySelectorAll('.queue-row').length }
     }, fraction)
     samples.push(geometry)
+    rules.push(await ruled(p, geometry.shape))
     if (dir) await p.screenshot({ path: path.join(dir, `${stage}-${Math.round(fraction * 100)}.png`), caret: 'hide' })
   }
   if (dir) fs.writeFileSync(path.join(dir, `${stage}.json`), JSON.stringify(samples, null, 2))
-  await panel.evaluate(el => { for (const a of el.parentElement!.getAnimations({ subtree: true })) if (a.playState === 'paused') a.play() })
-  if (opening) await panel.evaluate(el => Promise.all(el.getAnimations({ subtree: true }).filter(a => a instanceof CSSTransition).map(a => a.finished)))
+  await green.evaluate((el: Element) => el.remove())
+  await p.evaluate(() => { for (const a of document.querySelector('.wait-lift')!.getAnimations({ subtree: true })) if (a.playState === 'paused') a.play() })
+  if (opening) await grown(p)
   else await panel.waitFor({ state: 'detached' })
-  for (const row of samples) {
+  for (const [i, row] of samples.entries()) {
     expect(row.durations.length).toBeGreaterThan(0)
     expect(row.delta).toBeLessThan(0.5)
-    expect(row.radiusDelta).toBeLessThan(0.1)
+    expect(rules[i], `${stage}, ${row.t} of its way`).toEqual(['left', 'top', 'right', 'foot'])
+    // Nothing in it moves.
+    expect(row.panel.map((v, n) => Math.round(v - row.lift[n]!))).toEqual([0, 0, 0, 0])
     expect(row.hit).toBe('none')
     expect(row.filter).toBe('none')
     expect(row.chip).toEqual(samples[0]!.chip)
@@ -162,14 +180,14 @@ for (const theme of ['vocorum', 'dark']) for (const reduced of [false, true]) {
       if (dir) await p.screenshot({ path: path.join(dir, 'full.png') })
       expect(await panel.locator('.queue-row').count()).toBe(3)
       if (reduced) {
-        expect(await panel.evaluate(el => el.parentElement!.getAnimations({ subtree: true }).filter(a => a instanceof CSSTransition).length)).toBe(0)
+        expect(await p.evaluate(() => document.querySelector('.wait-lift')!.getAnimations({ subtree: true }).length)).toBe(0)
         await chip.tap()
       } else await frames(p, false, dir || undefined)
       await panel.waitFor({ state: 'detached' })
       if (dir) await p.screenshot({ path: path.join(dir, 'rest.png') })
       if (dir && !reduced) await motion(p, dir, 'tap-open')
       else await chip.tap()
-      await panel.evaluate(el => Promise.all(el.getAnimations({ subtree: true }).filter(a => a instanceof CSSTransition).map(a => a.finished)))
+      await grown(p)
       const toggle = panel.locator('.queue-auto [role="switch"]')
       await toggle.tap()
       await expect.poll(() => actions, { timeout: 2000 }).toEqual(['merge:auto-on'])

@@ -1331,16 +1331,16 @@ test.skipIf(!full)('waiting: the count has no ground, its chevron turns, the lis
         continue
       }
       const panel = page.locator('.wait-panel')
-      const shape = () => panel.evaluate((el) => ({ clip: getComputedStyle(el).clipPath, opacity: getComputedStyle(el).opacity }))
-      expect(await shape()).toEqual({ clip: 'inset(0px round 10px)', opacity: '1' })
-      // Its rule is the panel itself, a pixel around its ground: both are cut to the growing shape,
-      // so the rule and the corners travel with the edge instead of waiting at the full size.
-      const ground = page.locator('.wait-panel > .wait-body')
-      expect(await ground.evaluate((el) => getComputedStyle(el).clipPath)).toBe('inset(0px round 9px)')
-      const [rim, inner] = [await box(panel), await box(ground)]
+      // How much of it the windows round it cut, whose corners are its own.
+      const shape = () => panel.evaluate((el) => {
+        const cuts = [...document.querySelectorAll('.wait-cut')], all = cuts.map((c) => c.getBoundingClientRect()), r = el.getBoundingClientRect()
+        return { cut: [Math.max(...all.map((c) => c.left)) - r.left, Math.max(...all.map((c) => c.top)) - r.top, r.right - Math.min(...all.map((c) => c.right)), r.bottom - Math.min(...all.map((c) => c.bottom))].map(Math.round), round: [...new Set([el, ...cuts].map((c) => getComputedStyle(c).borderRadius))], opacity: getComputedStyle(el).opacity }
+      })
+      const whole = { cut: [0, 0, 0, 0], round: ['10px'], opacity: '1' }
+      expect(await shape()).toEqual(whole)
+      // Its rule is the panel itself, a pixel around its ground.
+      const [rim, inner] = [await box(panel), await box(page.locator('.wait-panel > .wait-body'))]
       expect([inner.x - rim.x, inner.y - rim.y, rim.right - inner.right, rim.bottom - inner.bottom].map(Math.round)).toEqual([1, 1, 1, 1])
-      const cuts = await panel.evaluate((el) => [el.style.getPropertyValue('--from'), el.style.getPropertyValue('--from-in')].map((c) => c.replace(/ round .*/, '')))
-      expect(cuts[0]).toBe(cuts[1])
       expect(await label().evaluate((el) => getComputedStyle(el.querySelector('svg')!).rotate)).toBe('180deg')
       expect(await label().getAttribute('aria-expanded')).toBe('true')
       // The container wraps the count.
@@ -1352,21 +1352,16 @@ test.skipIf(!full)('waiting: the count has no ground, its chevron turns, the lis
       expect(await label().getAttribute('aria-expanded')).toBe('false')
 
       // Ten fast presses. Each turn starts the container's new motion from where it was at the press
-      // (read from the transition the browser makes, against the edge at the pointer going down),
+      // (its edge as the new motion begins, against the edge at the pointer going down),
       // never from either end, and the tenth leaves it closed and gone.
       await page.evaluate(() => {
         const w = window as unknown as { flips: Array<[number | null, number]> }
-        const edge = (clip: string, el: Element) => parseFloat(/inset\(([\d.-]+)px/.exec(clip)?.[1] ?? '0') / el.getBoundingClientRect().height
+        const edge = (el: Element) => { const r = el.getBoundingClientRect(); return (document.querySelector('.wait-cut')!.getBoundingClientRect().top - r.top) / r.height }
         let down: number | null = null
         w.flips = []
-        document.addEventListener('pointerdown', () => { const el = document.querySelector('.wait-panel'); down = el ? edge(getComputedStyle(el).clipPath, el) : null }, true)
+        document.addEventListener('pointerdown', () => { const el = document.querySelector('.wait-panel'); down = el && edge(el) }, true)
         new MutationObserver((list) => {
-          for (const m of list) {
-            const el = m.target as HTMLElement
-            const run = el.getAnimations().find((a) => (a as CSSTransition).transitionProperty === 'clip-path') as CSSTransition | undefined
-            const from = run ? String((run.effect as KeyframeEffect).getKeyframes()[0]!['clipPath']) : getComputedStyle(el).clipPath
-            w.flips.push([down, edge(from, el)])
-          }
+          for (const m of list) w.flips.push([down, edge(m.target as Element)])
         }).observe(document.body, { attributes: true, subtree: true, attributeFilter: ['data-open'] })
       })
       for (let i = 0; i < 10; i++) { await press(); await page.waitForTimeout(45) }
@@ -1377,7 +1372,7 @@ test.skipIf(!full)('waiting: the count has no ground, its chevron turns, the lis
       expect(await label().getAttribute('aria-expanded')).toBe('false')
       // Pressed an odd number of times it stays open, its rows there as before.
       for (let i = 0; i < 9; i++) { await press(); await page.waitForTimeout(45) }
-      await expect.poll(() => shape(), { timeout: 3000 }).toEqual({ clip: 'inset(0px round 10px)', opacity: '1' })
+      await expect.poll(() => shape(), { timeout: 3000 }).toEqual(whole)
       expect(await page.locator('.wait-panel .queue-row').count()).toBe(4)
       // A press elsewhere puts it away.
       await page.mouse.click(phone ? 200 : 700, 300)
@@ -1385,9 +1380,8 @@ test.skipIf(!full)('waiting: the count has no ground, its chevron turns, the lis
       // With motion reduced it is there or not there, at once: nothing grows or turns.
       await page.emulateMedia({ reducedMotion: 'reduce' })
       await press()
-      expect(await shape()).toEqual({ clip: 'inset(0px round 10px)', opacity: '1' })
-      expect(await panel.evaluate((el) => el.getAnimations({ subtree: true }).length + (el.closest('.send-strip')!.querySelector('.strip-count svg')!.getAnimations().length))).toBe(0)
-      expect(await panel.evaluate((el) => parseFloat(getComputedStyle(el).transitionDuration))).toBe(0)
+      expect(await shape()).toEqual(whole)
+      expect(await panel.evaluate((el) => el.closest('.wait-lift')!.getAnimations({ subtree: true }).length + (el.closest('.send-strip')!.querySelector('.strip-count svg')!.getAnimations().length))).toBe(0)
       await press()
       await panel.waitFor({ state: 'detached' })
     } finally {

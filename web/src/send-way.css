@@ -94,9 +94,7 @@
 .strip-count:active, .strip-count[aria-expanded='true'] { color: var(--text-strong); }
 
 /* The open list: one container that grows out of the count, up and to the left, and wraps the
-   count at its bottom right. Its rule and its ground travel with the growing edge: the panel is
-   the rule's colour, cut to the growing shape, and its body is the ground, cut to the same shape
-   a pixel inside it; the lift around it holds the shadow, which follows that shape too. Its rows
+   count at its bottom right (grows-out.ts). Its rule and its shadow travel with the growing edge. Its rows
    are drawn with it from its first frame, cut by the same edge: nothing in it fades or moves on a
    clock of its own (it did: the box came first, empty and see-through, and the rows faded in after
    it, which read on a phone as a second, faded copy of the panel). No row changes position,
@@ -111,22 +109,32 @@
   position: absolute;
   z-index: 0;
   pointer-events: none;
-  --wait-cut: 100% 0 0 100%;
 }
 /* Paint only the rounded outline's shadow. Filtering the strip and all its
    clipped descendants creates a rectangular offscreen surface during motion.
-   A box-shadow blur radius is twice the drop-shadow standard deviation. */
+   A box-shadow blur radius is twice the drop-shadow standard deviation.
+   It is not drawn under the box it is of: that one lies so far in that the
+   panel's corners are over it also where it is drawn small. */
 .wait-shadow {
   position: absolute;
-  z-index: -1;
-  inset: var(--wait-cut);
-  border-radius: 6px;
-  box-shadow: 0 12px 56px rgb(0 0 0 / calc(0.55 * var(--shade)));
-  transition: inset var(--wait-out-t) var(--wait-out-ease), border-radius var(--wait-out-t) var(--wait-out-ease);
+  inset: 26px;
+  transform-origin: -26px -26px;
+  box-shadow: 0 12px 56px 26px rgb(0 0 0 / calc(0.55 * var(--shade)));
 }
-.wait-panel[data-open] + .wait-shadow {
-  inset: 0;
+.wait-cut {
+  position: relative;
   border-radius: 10px;
+  overflow: clip;
+}
+/* The rule round the shape while it grows: at each of its corners a whole one, cut as all it holds. */
+.wait-lift[data-going] :is(.wait-panel, .wait-rim)::before, .wait-lift[data-going] :is(.wait-panel, .wait-rim)::after {
+  content: '';
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  border: 1px solid var(--line-raised);
+  border-radius: 10px;
+  pointer-events: none;
 }
 .wait-panel {
   position: relative;
@@ -139,15 +147,6 @@
   pointer-events: auto;
   /* SendWay measures the room above the composer, up to the chat header. */
   max-height: var(--wait-room, none);
-  clip-path: inset(var(--wait-cut) round 6px);
-  transition: clip-path var(--wait-out-t) var(--wait-out-ease);
-}
-.wait-panel[data-open] {
-  clip-path: inset(0 round 10px);
-}
-.wait-panel[data-open], .wait-panel[data-open] + .wait-shadow {
-  transition-duration: var(--wait-t);
-  transition-timing-function: var(--wait-ease);
 }
 /* While its height eases (SendWay.tsx), the head stays at its top and the switch row at its
    bottom; the rows between take the difference, cut or with room under them, never moved. */
@@ -165,14 +164,11 @@
   padding-bottom: var(--wait-foot);
   background: var(--sheet);
   border-radius: 9px;
-  clip-path: inset(var(--wait-cut) round 5px);
-  transition: clip-path var(--wait-out-t) var(--wait-out-ease);
 }
 @media (pointer: coarse) { .wait-body { --wait-row: 44px; } }
 .wait-panel[data-phone] > .wait-body { --wait-row: 48px; }
 /* The count stands under the times as their sum: the rule over it says where the rows end. */
 .wait-body::after { content: ''; position: absolute; inset: auto 1px var(--wait-foot); height: 1px; background: var(--line-card); }
-.wait-panel[data-open] > .wait-body { clip-path: inset(0 round 9px); transition-duration: var(--wait-t); transition-timing-function: var(--wait-ease); }
 /* All it holds is one list that scrolls as one. The list is as tall as it will be from its first frame, and the panel's
    moving edge shows more or less of it: only the room there is bounds it, never a height on the way. */
 .wait-view { flex: 0 1 auto; min-height: 0; overflow: clip; border-radius: 9px 9px 0 0; }
