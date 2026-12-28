@@ -23,7 +23,7 @@
 .dot.off {
   background: var(--text-faint);
 }
-.ov-section h3 {
+.ov-section h3:not(.db-list-head) {
   font: 600 14px/20px var(--font);
   color: var(--text-strong);
   margin: 20px 0 4px;
@@ -31,20 +31,6 @@
 .ov-section h3 .num {
   color: var(--text-muted);
   font-weight: 400;
-}
-/* A glyph per section, muted; only Failed takes its colour. */
-.ov-section-icon {
-  margin-right: 8px;
-  vertical-align: -3px;
-  color: var(--text-muted);
-}
-/* A ring in the room of the other sections' glyphs. */
-.st.ov-section-icon {
-  margin: 0 12px 0 4px;
-  vertical-align: 1px;
-}
-.ov-section.failed .ov-section-icon {
-  color: var(--danger-text);
 }
 /* Rows sit on the page's own ground, a hairline between them (no box per section). The line is the row's own
    shadow, so a row has round corners only under a pointer, where the line is gone: they bent its ends. */
@@ -67,7 +53,7 @@
 .today { container: today / inline-size; }
 .today section + section, .today > div + section:not(:empty) { margin-top: 20px; }
 .today > div:empty + section { margin-top: 0; }
-.today-row { display: flex; align-items: baseline; min-width: 0; position: relative; }
+.today-row { display: flex; align-items: center; min-width: 0; position: relative; }
 .today-main { flex: 1; min-width: 0; min-height: 40px; display: grid; align-items: baseline; align-content: center; gap: 1px 12px; padding: 6px 12px; text-align: left; font: 400 14px/18px var(--font); color: var(--text-muted);
   grid-template-columns: 8px 30cqi minmax(0, 1fr) auto; grid-template-areas: 'dot title text time'; }
 .today-main > .st { grid-area: dot; align-self: start; margin-top: 5px; }
@@ -83,10 +69,7 @@
 .today-tag.live { background: color-mix(in srgb, var(--ok) 20%, transparent); }
 /* Over the line's own end, so that the times stand in one column also where a thread has nothing earlier. */
 section[aria-label='Done today'] > .db-card .today-main { padding-right: 40px; }
-.today-more { position: static; margin: -8px 4px -8px -36px; color: var(--text-faint); }
-/* On the middle of the time beside it, however many lines the row has: it stands on that line's baseline. */
-.today-more::after { content: '\200b'; grid-area: 1/1; order: -1; font: 400 12px/18px var(--font); }
-.today-more > svg { grid-area: 1/1; }
+.today-more { position: static; margin: 0 4px 0 -36px; color: var(--text-faint); }
 /* A finger's size, the end of the line itself: the arrow is drawn as it is. The time stands straight after the name, on its line
    and never at the row's far edge, as in every row of ours (running.css). */
 @media (pointer: coarse) {
@@ -116,27 +99,29 @@ section[aria-label='Done today'] > .db-card .today-main { padding-right: 40px; }
 .asked-find > svg { position: absolute; left: 10px; top: 50%; translate: 0 -50%; color: var(--text-faint); pointer-events: none; }
 .asked-find > .settings-input { width: 100%; padding-left: 34px; }
 @media (pointer: coarse) { .asked-settle::before { inset: -1px -6px -11px; } }
-/* What is from before today keeps its own rows (Overview.tsx), in this list's sizes and columns. */
+/* What is from before today (Overview.tsx) ends the list. */
 .agents-panel .today > .ov:not(:empty) { margin-top: 20px; }
 .agents-panel .today > div:empty + .ov:not(:empty) { margin-top: 0; }
-.today .ov-section > h3 { margin: 0 0 8px; font: 600 13px/18px var(--font); color: var(--text-muted); }
-.today .ov-item .ov-title { font: 600 14px/18px var(--font); color: var(--text); }
-.today .ov-item .ov-age { font-size: 12px; line-height: 18px; color: var(--note-text); }
-.agents-panel .today .ov-main { grid-template-columns: 8px minmax(0, 1fr) auto; }
-.agents-panel .today .ov-item > .ov-hold .ov-main { grid-template-columns: 8px minmax(0, max-content) max-content minmax(calc(var(--quick-room, 0px) - 12px), 1fr); column-gap: 12px; }
-.agents-panel .today .ov-hold { --card-mid: 9px; }
-.agents-panel .today .ov-main > .st { margin-left: 0; }
-.today .link-button.ov-more { margin-left: 33px; }
 /* Where the rows' titles start. */
 .link-button.today-all { margin: 8px 0 0 33px; }
+/* One line is one line: what goes on after its end is in the thread. */
+.today-row:not(.asked-row) .today-text { display: block; min-width: 0; margin: 0; padding: 0; overflow: clip visible; text-overflow: ellipsis; white-space: nowrap; }
+/* In two lines, what was done, and on a phone every one: its name, what it says on a line of its own, and the mark and the time on
+   the middle of both. */
+.today-row.two > .today-main { min-height: var(--row-two); gap: 2px 12px; padding-block: 7px; grid-template-columns: 8px minmax(0, 1fr) auto; grid-template-areas: 'dot title time' 'dot text time'; }
+.today-row.two :is(.st, .today-time) { align-self: center; margin-block: 0; }
+.today-row.two .today-text { font-size: 13px; }
+@media (pointer: coarse) { .today-row.two > .today-main { grid-template-columns: 8px minmax(0, 1fr); grid-template-areas: 'dot title' 'dot text'; } }
 @container today (max-width: 480px) {
-  .today-main { min-height: 52px; padding-block: 8px; grid-template-columns: 8px minmax(0, 1fr) auto; grid-template-areas: 'dot title time' '. text text'; }
   .today-earlier .today-main { min-height: 44px; }
-  @media (pointer: coarse) { .today-main { grid-template-columns: 8px minmax(0, 1fr); grid-template-areas: 'dot title' '. text'; } }
+  .today-row:not(.asked-row) > .today-main { min-height: var(--row-two); gap: 2px 12px; padding-block: 7px; grid-template-columns: 8px minmax(0, 1fr) auto; grid-template-areas: 'dot title time' 'dot text time'; }
+  .today-row:not(.asked-row) :is(.st, .today-time) { align-self: center; margin-block: 0; }
+  .today-row:not(.asked-row) .today-text { font-size: 13px; }
+  @media (pointer: coarse) { .today-row:not(.asked-row) > .today-main { grid-template-columns: 8px minmax(0, 1fr); grid-template-areas: 'dot title' 'dot text'; } }
 }
 /* Under the rows' words: a card's outline and inset, their mark's column and its gap. */
 .link-button.ov-more {
-  margin: 8px 0 0 41px;
+  margin: 8px 0 0 33px;
   padding: 0;
 }
 .ov-item.arriving {
@@ -163,8 +148,6 @@ section[aria-label='Done today'] > .db-card .today-main { padding-right: 40px; }
 .ov-main .st {
   transform: translateY(-1px);
 }
-/* Under the middle of a running row's mark, which shares its place with a checkbox (.run-pick). */
-.agents-panel .ov-main > .st { margin-left: 6px; }
 .ov-title {
   font: 600 16px/20px var(--font);
   color: var(--text-strong);
@@ -182,11 +165,6 @@ section[aria-label='Done today'] > .db-card .today-main { padding-right: 40px; }
   font: 400 12px/16px var(--font);
   color: var(--note-text);
 }
-/* A computer's time has the room of "35 mins / ~2 hrs" at the end of the name's last line, or under it: the clocks stand in one
-   column, and the name and the place after it stand where they stand as one comes, grows and goes. */
-.ov-words { display: block; }
-.ov-words > .tally { float: right; min-width: 9em; margin-left: 8px; font: 400 12px/16px var(--font); color: var(--text-muted); }
-.ov-words:has(> .tally)::after { content: ''; display: block; clear: both; }
 .ov-line {
   margin: 2px 0 0 28px;
   font: 400 14px/18px var(--font);

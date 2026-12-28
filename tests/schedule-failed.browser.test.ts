@@ -82,7 +82,7 @@ test.skipIf(!behaviour)('Send now posts a failed message once and its row goes; 
   await it.getByRole('button', { name: 'Send later' }).click()
   await p.getByRole('menuitem', { name: /Tomorrow/ }).click()
   await it.getByText(/Tomorrow 0?9:00/).waitFor()
-  expect(await it.getByRole('button', { name: /^Send/ }).count()).toBe(0)
+  expect(await it.getByRole('button', { name: /^Send (now|later)$/ }).count()).toBe(0)
   expect(await posted('Send me later')).toBe(0)
   await p.context().close()
 }, 60_000)

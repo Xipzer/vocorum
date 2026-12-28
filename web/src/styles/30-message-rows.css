@@ -43,32 +43,9 @@
     margin-bottom: 2px;
   }
 }
-/* The rows of Agents can be dismissed. */
+/* What a row's own tools and marks are placed by. */
 .ov-item {
   position: relative;
-}
-.ov-dismiss {
-  position: absolute;
-  top: 4px;
-  right: 4px;
-  opacity: 0;
-}
-.ov-dismiss:focus-visible {
-  opacity: 1;
-}
-/* Hovering brings Dismiss up where a pointer hovers, in place of the row's age; a touch screen shows it at rest (or swipes the row). */
-@media (hover: hover) {
-  .ov-item:hover .ov-dismiss {
-    opacity: 1;
-  }
-  .ov-item:where(:has(> .ov-dismiss)):hover .ov-age {
-    visibility: hidden;
-  }
-}
-@media (hover: none) {
-  .ov-dismiss {
-    opacity: 1;
-  }
 }
 
 /* A first message is never shorter than its avatar: the band always holds the 40px

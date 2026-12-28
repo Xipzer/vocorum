@@ -1,0 +1,46 @@
+/* The card of what waits for him (NeedCard.tsx): one for Agents and the Inbox, on every screen. Its mark, its title and its words
+   stand where those of the two-line rows do (.run-row). The time stands straight after the title's words, the place under them,
+   and the X at the upper right, on the middle of the first line. Its ground is that of the list's other cards. */
+.side-panel .need-card {
+  margin: 0;
+  padding: 12px;
+  border: 1px solid var(--line-raised);
+  border-radius: var(--r-group);
+  background: var(--inbox-row, var(--dashboard-card, color-mix(in srgb, var(--bg-3), var(--text-strong) 4%)));
+  box-shadow: none;
+  & + .need-card { margin-top: 8px; }
+  & .ov-main { min-width: 0; grid-template-columns: 8px minmax(0, max-content) max-content minmax(var(--x-room, 0px), 1fr); gap: 0 12px; }
+  & .ov-title { font: 600 14px/18px var(--font); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; white-space: normal; overflow-wrap: anywhere; margin-top: calc(-1 * var(--marks)); padding-top: var(--marks); }
+  & .ov-age { align-self: start; margin-inline-start: -4px; line-height: 18px; visibility: visible; }
+  & .ov-where { grid-column: 2 / -1; display: block; margin: 2px 0 0; min-width: 0; overflow-wrap: anywhere; white-space: normal; font: 400 13px/16px var(--font); color: var(--text-muted); }
+  & .ov-line { margin: 6px 0 2px 20px; font-size: 14px; line-height: 20px; color: var(--text); }
+  & .ov-main > .ov-line { grid-column: 2 / -1; margin-inline-start: 0; }
+  & .ov-line.error { color: var(--danger-text); }
+  & > .ov-line:not(.error) { cursor: pointer; }
+  & :is(.ov-choices, .ov-open) { margin-inline-start: 20px; }
+  & .ov-form { padding-inline-start: 20px; }
+  & .ov-open { font-weight: 600; }
+  /* A computer's X, in the column of the reminders' crosses; under a finger it is the row's quick button (hold-row.css). */
+  &:has(> .ov-dismiss) { --x-room: 18px; }
+  & > .ov-dismiss { position: absolute; top: 5px; right: 7px; }
+}
+@media (hover: hover) {
+  .side-panel .need-card:hover { background: var(--fill-hover); }
+}
+/* Under a finger: the place begins beside what is left of the X's reach and goes on under it, and a form's arrow ends where the X does. */
+.ov-hold {
+  --card-top: 12px; --card-end: 12px; --card-mid: 9px;
+  & .hold-row-content { display: grid; grid-template-columns: minmax(0, 1fr); }
+  & .ov-main { --x-room: calc(var(--quick-room, 0px) - 12px); }
+  & .ov-where::before { content: ''; float: right; width: var(--quick-room, 0); height: calc(var(--quick-under, 0px) - 2 * var(--card-mid) - 2px); }
+  & .ov-form > small { margin-left: auto; }
+  & .ov-form > svg { margin-right: -1px; }
+}
+@media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
+  /* Open to answer has its own 44px row instead of sharing the question's. */
+  .ov-hold .ov-open { min-height: 44px; margin-block: 0 -10px; }
+  .ov-hold .ov-open::after { content: none; }
+  /* Keep the last choice's hit extension above the disclosed controls. */
+  .ov-hold .ov-choices { margin-bottom: 6px; }
+  .ov-hold:has(.ov-choices) { margin-bottom: -6px; }
+}

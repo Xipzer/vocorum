@@ -1,5 +1,6 @@
 // The running threads (Agents, Running). A selection belongs to this list, never the sidebar.
-import { Fragment, memo, useEffect, useRef, useState } from 'react'
+import { Fragment, memo, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import type { SessionSummary } from './api.ts'
 import { FormError } from './ErrorNote.tsx'
 import { extensions } from './extensions.tsx'
@@ -11,7 +12,6 @@ import { choices, stopRun, levelName, runKey, supportsStop, type Apply, type Run
 import { useRunAge } from './message-age.ts'
 import { below, Sheet, usePress, type SheetAction, type SheetSpec } from './Sheet.tsx'
 import { useStable } from './stable.ts'
-import { STATE_WORDS } from './state-words.ts'
 import { StopButton } from './StopButton.tsx'
 import { store, useMachineName, useStore } from './store.ts'
 import { HoldRow } from './HoldRow.tsx'
@@ -44,38 +44,49 @@ const Run = memo(function Run({ s, names, onOpen, onDismiss, age, selected, sele
   const dismiss = <button className="icon-button" aria-label="Dismiss" title="Hide this row without stopping the run" onClick={() => onDismiss(s, true)}>
     <Icon name="close" />
   </button>
-  // On touch the clock stands straight after the title, in the row's own line (running.css); a desktop keeps it at the row's end, where its tools come.
+  // On touch the clock stands straight after the title; a desktop keeps it at the row's end, where its tools come.
   const clock = <span className="ov-age num">{elapsed}</span>
+  const named = <WaitsLink on={doing === 'Model'} failed={null}>{model && <ProviderMark model={model} size={12} />}<span>{model ? `${model.next ? 'Next: ' : ''}${modelName(model)}` : 'Choose model'}</span></WaitsLink>
+  const level = model && <WaitsLink on={doing === 'Reasoning'} failed={null}>{levelName(model.effort)}</WaitsLink>
   const body = (
     <>
       <button className="run-pick" role="checkbox" aria-label={`Select ${title}`} aria-checked={selected} onClick={() => toggle([s])}>
         <i className={`st ${shown}`} /><span className="run-box">{selected && <Icon name="tick" size={14} />}</span>
       </button>
-      <button className="ov-main" data-opens={selecting ? undefined : s.id} {...(desktop ? press : {})} onClick={() => selecting ? toggle([s]) : onOpen(s.id)}>
-        <span className="ov-title" dir="auto">{title}</span>
-        {!desktop && clock}
-        <span className="ov-line" dir="auto">{shown === 'unheard' ? <Said state={shown}>{unheardWords(s)}</Said> : s.lastStep ? names(s.lastStep) : 'Working'}</span>
-      </button>
-      <div className="run-model">
-        <button aria-label={`Change model for ${title}`} title="Change model" disabled={busy} onClick={e => act('Model', [s], e.currentTarget)}>
-          <WaitsLink on={doing === 'Model'} failed={null}>{model && <ProviderMark model={model} size={14} />}<span>{model ? `${model.next ? 'Next: ' : ''}${modelName(model)}` : 'Choose model'}</span></WaitsLink>
-        </button>
-        {model && <><span>·</span><button aria-label={`Change reasoning for ${title}`} title="Change reasoning" disabled={busy} onClick={e => act('Reasoning', [s], e.currentTarget)}><WaitsLink on={doing === 'Reasoning'} failed={null}>{levelName(model.effort)}</WaitsLink></button></>}
+      <div className="run-two">
+        <div className="run-name">
+          {/* What it takes of a press is the whole row (running.css), under the row's other controls. */}
+          <button className="ov-main" data-opens={selecting ? undefined : s.id} {...(desktop ? press : {})} onClick={() => selecting ? toggle([s]) : onOpen(s.id)}>
+            <span className="ov-title" dir="auto">{title}</span>
+          </button>
+          {!desktop && clock}
+        </div>
+        <div className="run-says">
+          <span className="ov-line" dir="auto">{shown === 'unheard' ? <Said state={shown}>{unheardWords(s)}</Said> : s.lastStep ? names(s.lastStep) : 'Working'}</span>
+          {/* On touch both are changed from the menu a hold opens: two targets a finger can take have no room in the line. */}
+          {(desktop || model) && <span className="run-model">
+            <span aria-hidden="true">·</span>
+            {desktop ? <button aria-label={`Change model for ${title}`} title="Change model" disabled={busy} onClick={e => act('Model', [s], e.currentTarget)}>{named}</button> : named}
+            {model && <><span aria-hidden="true">·</span>{desktop ? <button aria-label={`Change reasoning for ${title}`} title="Change reasoning" disabled={busy} onClick={e => act('Reasoning', [s], e.currentTarget)}>{level}</button> : level}</>}
+          </span>}
+        </div>
+        {extensions.map(e => e.OverviewNote && <e.OverviewNote key={e.id} session={s} />)}
       </div>
       {desktop && clock}
       {!selecting && <div className="run-tools">
-        <StopRuns runs={[s]} act={act} busy={busy} on={doing === 'Stop'} square={desktop ? 'alone' : undefined} />
+        <StopRuns runs={[s]} act={act} busy={busy} on={doing === 'Stop'} square="alone" />
         {desktop && dismiss}
       </div>}
-      {extensions.map(e => e.OverviewNote && <e.OverviewNote key={e.id} session={s} />)}
     </>
   )
-  const row = `ov-item run-row${fade ? ' arriving' : ''}`
+  const row = `run-row${fade ? ' arriving' : ''}`
   if (desktop) return <div className={row} data-row-action="" data-selected={selected} data-doing={doing ?? undefined}>{body}</div>
   return <div className={`${row} run-touch`} data-row-action="" data-selected={selected} data-doing={doing ?? undefined}>
-    {/* A hold opens the run's menu: Select starts a selection with it (Stop and the model stay on the row). */}
-    <HoldRow card className="ov-hold" label={title} title={title} actions={!selecting && [
+    {/* A hold opens the run's menu: Select starts a selection with it (Stop stays on the row). */}
+    <HoldRow className="run-hold" label={title} title={title} actions={!selecting && [
       { id: 'select', label: 'Select', icon: 'tick', run: () => toggle([s]) },
+      { id: 'model', label: 'Change Model', icon: 'model', disabled: busy, run: (row) => act('Model', [s], row) },
+      model && { id: 'reasoning', label: 'Change Reasoning', icon: 'bulb', disabled: busy, run: (row) => act('Reasoning', [s], row) },
       { id: 'dismiss', label: 'Dismiss', icon: 'close', tone: 'destructive', why: 'Hide this row without stopping the run', run: () => onDismiss(s, true) },
     ]} disabled={selecting}>{body}</HoldRow>
   </div>
@@ -152,31 +163,40 @@ export function Running({ items, known, ...row }: Props) {
       void choices(kind, runs, execute => void apply(runs, kind, execute)).then(show, e => show([info(failureText(e))]))
     },
   })
-  return <>
-    <div className="run-head" data-selecting={selecting}>
-      <h3><Icon name="running" size={16} className="ov-section-icon" />{selecting ? `${selected.length} selected` : <>{items.every((s) => shownState(s) === 'unheard') ? STATE_WORDS.unheard : 'Running'} <span className="num">{items.length}</span></>}</h3>
-      {selecting && <div className="run-bar">
-        <button disabled={busy || !selected.length} aria-label="Change model" onClick={e => act('Model', selected, e.currentTarget)}><Waits on={doing?.kind === 'Model'} failed={null}>Model</Waits></button>
-        <button disabled={busy || !selected.length} aria-label="Change reasoning" onClick={e => act('Reasoning', selected, e.currentTarget)}><Waits on={doing?.kind === 'Reasoning'} failed={null}>Reasoning</Waits></button>
-        <StopRuns runs={selected} act={act} busy={busy || !selected.length} on={doing?.kind === 'Stop'} />
-      </div>}
-      <button className="link-button run-select" onClick={() => selecting ? clear() : setMode(true)}>{selecting ? 'Cancel' : 'Select'}</button>
-    </div>
-    {[...groups].map(([key, runs]) => {
+  // While runs are picked their bar stands over the tabs: nothing in the list moves for it, and it is there however far he scrolls.
+  const list = useRef<HTMLDivElement>(null), bar = useRef<HTMLButtonElement>(null), start = useRef<HTMLButtonElement>(null)
+  const was = useRef(false)
+  useLayoutEffect(() => {
+    if (was.current !== selecting && document.activeElement === document.body) (selecting ? bar : start).current?.focus({ preventScroll: true })
+    was.current = selecting
+  }, [selecting])
+  const over = selecting && list.current?.closest('.side-panel')?.querySelector('.dashboard-tabs')
+  return <div ref={list} className="run-list" data-selecting={selecting}>
+    {over && createPortal(<div className="run-bar" role="toolbar" aria-label="Selected runs">
+      <b className="num">{selected.length}<span> selected</span></b>
+      <button disabled={busy || !selected.length} aria-label="Change model" onClick={e => act('Model', selected, e.currentTarget)}><Waits on={doing?.kind === 'Model'} failed={null}>Model</Waits></button>
+      <button disabled={busy || !selected.length} aria-label="Change reasoning" onClick={e => act('Reasoning', selected, e.currentTarget)}><Waits on={doing?.kind === 'Reasoning'} failed={null}>Reasoning</Waits></button>
+      <StopRuns runs={selected} act={act} busy={busy || !selected.length} on={doing?.kind === 'Stop'} />
+      <button ref={bar} className="run-select" onClick={clear}>Cancel</button>
+    </div>, over)}
+    {[...groups].map(([key, runs], i) => {
       const first = runs[0]!
       const project = first.project || 'Other'
-      const count = runs.filter(s => picked.has(runKey(s))).length
+      const count = runs.filter(s => picked.has(runKey(s))).length, all = count === runs.length
       return <Fragment key={key}>
-        <button className="run-group" role="checkbox" aria-label={`Select ${project} group`} aria-checked={count === runs.length ? true : count ? 'mixed' : false} onClick={() => toggle(runs)}>
-          {selecting ? <span className="run-box">{count > 0 && (count === runs.length ? <Icon name="tick" size={14} /> : '−')}</span> : <Icon name="hash" size={16} />}
-          <b dir="auto">{project}</b><span>{runs.length}</span>{first.machine && <span>{machine(first.machine)}</span>}
-        </button>
-        {runs.map(s => <Fragment key={runKey(s)}>
-          <Run {...row} s={s} selected={picked.has(runKey(s))} selecting={selecting} busy={busy} doing={doing?.runs.has(runKey(s)) ? doing.kind : null} toggle={toggle} act={act} arriving={known !== null && !known.has(s.id)} />
-          {failed.filter(f => f.key === runKey(s)).map(f => <FormError key={f.key} retry={f.retry} busy={busy} onDismiss={() => setFailed(all => all.filter(x => x !== f))}>{f.why}</FormError>)}
-        </Fragment>)}
+        <h3 className="db-list-head run-head">
+          <button className="run-group" role="checkbox" aria-label={`Select ${project} group`} aria-checked={all ? true : count ? 'mixed' : false} onClick={() => toggle(runs)}>
+            <b dir="auto">{project}</b><span className="num">{runs.length}</span>{first.machine && <span className="run-on">{machine(first.machine)}</span>}
+            {selecting && <span className="run-all">{all ? 'Clear' : 'Select all'}</span>}
+          </button>
+          {!i && !selecting && <button ref={start} className="run-select" onClick={() => setMode(true)}>Select</button>}
+        </h3>
+        <div className="db-card" role="group" aria-label={project}>
+          {runs.map(s => <Run key={runKey(s)} {...row} s={s} selected={picked.has(runKey(s))} selecting={selecting} busy={busy} doing={doing?.runs.has(runKey(s)) ? doing.kind : null} toggle={toggle} act={act} arriving={known !== null && !known.has(s.id)} />)}
+        </div>
+        {runs.flatMap(s => failed.filter(f => f.key === runKey(s))).map(f => <FormError key={f.key} retry={f.retry} busy={busy} onDismiss={() => setFailed(all => all.filter(x => x !== f))}>{f.why}</FormError>)}
       </Fragment>
     })}
     {menu && <Sheet spec={menu} onClose={() => setMenu(null)} />}
-  </>
+  </div>
 }

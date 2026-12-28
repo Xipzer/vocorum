@@ -47,10 +47,10 @@ const open = async (size: { width: number; height: number }, touch: boolean, but
 const INBOX = SIZES.flatMap(([name, size, touch]) => [sessions, sessions.slice(0, 2)].map((rows) => ({ name, size, touch, rows })))
 for (const { name, size, touch, rows } of inTurn(INBOX, 4)) check(`the Inbox, ${rows.length} alerts, ${name}: dismissed is said whole at its foot, and Undo brings the alert back`, async () => {
   const { p, press } = await open(size, touch, '.inbox-button', rows)
-  const panel = p.locator('.inbox-panel'), row = panel.locator('.inbox-alert, .notif', { hasText: 'Check 2 of' })
+  const panel = p.locator('.inbox-panel'), row = panel.locator('.need-card, .notif', { hasText: 'Check 2 of' })
   await row.first().waitFor()
   await p.waitForTimeout(400)
-  if (await row.locator('.alert-dismiss').filter({ visible: true }).count()) await press(row.locator('.alert-dismiss').first())
+  if (await row.locator('.ov-dismiss').filter({ visible: true }).count()) await press(row.locator('.ov-dismiss').first())
   else {
     await holdRow(row.first().locator('.hold-row[data-hold]').or(row.first().locator('xpath=self::*[@data-hold]')).first())
     await press(p.locator('.sheet-layer .sheet-item').filter({ hasText: /Dismiss|Remove/ }).first())
@@ -71,7 +71,7 @@ for (const [name, size, touch] of inTurn(SIZES, 2)) check(`Agents, ${name}: the 
   const { p, press } = await open(size, touch, '.agents-button')
   const panel = p.locator('.agents-panel')
   await press(panel.getByRole('tab', { name: /^Failed/ }))
-  const row = panel.locator('.ov-item', { hasText: 'Check 2 of' })
+  const row = panel.locator(':is(.ov-item, .run-row)', { hasText: 'Check 2 of' })
   await row.waitFor()
   if (!touch) await row.hover()
   await press(touch ? row.locator('[data-action="dismiss"]').first() : row.getByRole('button', { name: 'Dismiss' }))

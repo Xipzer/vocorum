@@ -1,6 +1,6 @@
 // The Scheduled drawer for every server, as it is laid out today: a section per kind (messages,
-// reminders, then each machine's routines), one row each with when and where on the first line
-// and what under it. Seeded with one of each state: a one-off, a repeat, a reminder, a message
+// reminders, then each machine's routines), one row of two lines each: what is
+// written, and when and where under it. Seeded with one of each state: a one-off, a repeat, a reminder, a message
 // that could not be sent, routines on two machines, one of them paused.
 // FOLD_SHOTS=before|after takes the stills for the pair (fold-kit.ts).
 
@@ -70,33 +70,34 @@ async function drawer(p: Page, phone = false) {
 }
 const rows = (p: Page) => p.locator('.scheduled-list .reminder-row')
 
-test.skipIf(!behaviour)('the drawer keeps its layout: sections, one row each, when and where on top, what under it', async () => {
+test.skipIf(!behaviour)('the drawer keeps its layout: sections, one row of two lines each: what is written, and when and where', async () => {
   const p = await open()
   await drawer(p)
-  expect(await p.locator('.scheduled-list .panel-section').allTextContents()).toEqual(['Messages 3', 'Reminders 1', 'Routines on Buildbox 1', 'Routines on Workstation 4'])
+  expect(await p.locator('.scheduled-list .db-list-head').allTextContents()).toEqual(['Messages 3', 'Reminders 1', 'Routines on Buildbox 1', 'Routines on Workstation 4'])
   expect(await rows(p).count()).toBe(9)
-  // Every row starts its text on the same left edge, and its when line above it.
+  // Every row starts both its lines on the same left edge, and all are as high as one another.
   const lefts = await p.locator('.scheduled-list .reminder-text').evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().left)))
   expect(new Set(lefts).size).toBe(1)
   const whens = await p.locator('.scheduled-list .reminder-when').evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().left)))
   expect(new Set(whens).size).toBe(1)
-  // Every row's text ends on one right edge, routines (no cross) too.
-  const rights = await p.locator('.scheduled-list .reminder-main').evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().right)))
-  expect(new Set(rights).size).toBe(1)
+  expect(new Set([...lefts, ...whens]).size).toBe(1)
+  // (Why one was not sent is read to its end.)
+  expect(new Set(await rows(p).evaluateAll((els) => els.filter((e) => !e.querySelector('.reminder-error')).map((e) => Math.round(e.getBoundingClientRect().height))))).toEqual(new Set([52]))
   // How often in words, the schedule as written on hover; Kimaki's usual "planned" is not said.
   const meta = (text: string) => rows(p).filter({ hasText: text }).locator('.routine-meta')
   expect(await meta('Weekly summary').textContent()).toMatch(/^(Mon|Sun|Tues)days at \d\d:\d\d$/)
   expect(await meta('Weekly summary').getAttribute('title')).toBe('0 9 * * 1 (UTC)')
   expect(await meta('heartbeat').textContent()).toBe('Every 30 minutes')
-  expect(await meta('rerun the slow').textContent()).toMatch(/^Once, \d+ \w+ \d\d:\d\dpaused$/)
+  expect(await meta('rerun the slow').textContent()).toMatch(/^Once, \d+ \w+ \d\d:\d\d$/)
   // Paused: a quiet pill with the pause mark, and the row in the muted colour.
   const paused = rows(p).filter({ hasText: 'rerun the slow' })
   expect(await paused.getAttribute('class')).toContain('paused')
   expect(await paused.locator('.routine-state svg').count()).toBe(1)
-  // In every row the when line is above the text, the reminder's too.
+  // What is written stands first, and what does not fit its line is there on a hover.
   for (const r of await rows(p).all()) {
     const [w, t] = await Promise.all([r.locator('.reminder-when').boundingBox(), r.locator('.reminder-text').boundingBox()])
-    expect(w!.y).toBeLessThan(t!.y)
+    expect(t!.y).toBeLessThan(w!.y)
+    expect(await r.locator('.reminder-text').getAttribute('title')).toBeTruthy()
   }
   await p.context().close()
 }, 60_000)

@@ -39,7 +39,7 @@ for (const [size, touch] of [['desktop', false], ['phone', true], ['wide phone',
     }
     expect(at).toEqual({ Today: 31, Running: 31, Waiting: 31, Failed: 31, Scheduled: 31 })
     const room = async (tab: 'Today' | 'Running', name: string) => (await openDashboardTab(p, tab, touch)).locator('h3', { hasText: name }).evaluate((el) => {
-      const top = el.getBoundingClientRect().top, over = [...el.closest('.panel-body')!.querySelectorAll('.db-card, .ov-item')].map((card) => card.getBoundingClientRect().bottom).filter((bottom) => bottom <= top)
+      const top = el.getBoundingClientRect().top, over = [...el.closest('.panel-body')!.querySelectorAll('.db-card, :is(.ov-item, .run-row)')].map((card) => card.getBoundingClientRect().bottom).filter((bottom) => bottom <= top)
       return Math.round(top - Math.max(...over))
     })
     expect([await room('Today', 'Working now'), await room('Running', 'In the background')]).toEqual([20, 20])

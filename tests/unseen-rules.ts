@@ -126,7 +126,7 @@ export const UNSEEN: Unseen[] = [
   ['empty-action', 'no plan connected yet, where he can connect one'],
   ['queue-merge-note', 'two messages that wait, made one by their agent (queue-panel-phone)'],
   ['request-outcome', 'an invitation he said yes to, taken already'],
-  [/\.run-touch \.hold-row-content/, 'a run on a phone that says why it waits'],
+  [/\.run-list( \+ section| > \.run-head:not\(:first)/, 'runs in two channels, and what goes on beside them (holds-place)'],
   [/\.request-card.*(\.settings-code|:not\(\.request-actions\))/, 'an invitation he said yes to, its code (panels)'],
   [/\.usage-limit-row > \.db-face/, 'a limit for one machine alone (own-limit)'],
   [/\.log-new > span/, 'new lines while he reads older ones (logs)'],

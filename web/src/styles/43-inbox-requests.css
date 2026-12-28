@@ -50,27 +50,6 @@
   color: var(--text);
 }
 
-/* A session that needs him, in the inbox: its question (or what failed) in up to two lines under
-   its name, in the body colour; where it is (channel, machine) is the quiet line under that. */
-:is(.side-panel, .threads-modal) .thread-row .needs-ask {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  overflow: hidden;
-  padding-left: 16px;
-  font: 400 14px/18px var(--font);
-  color: var(--text);
-  overflow-wrap: anywhere;
-  margin-top: calc(-1 * var(--marks));
-  padding-top: var(--marks);
-}
-:is(.side-panel, .threads-modal) .thread-row .needs-ask.failed {
-  color: var(--danger-text);
-}
-:is(.side-panel, .threads-modal) .thread-row .needs-ask + .result-where {
-  color: var(--text-muted);
-}
-
 /* A preview can be a filename or a single long link. */
 :is(.sheet.confirm, .sheet-fly) .sheet-sub {
   white-space: normal;

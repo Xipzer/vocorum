@@ -86,7 +86,7 @@ for (const theme of ['vocorum', 'dark']) test.skipIf(!ready)(`saved, permission 
       // Reopened within minutes, the Inbox comes back on the tab it was left on (tab-memory.ts):
       // Reminders after the first round. The permission ask is under For you.
       await inbox.getByRole('tab', { name: /^For you/ }).click()
-      const ask = inbox.locator('.needs-ask')
+      const ask = inbox.locator('.need-card .ov-line')
       await ask.waitFor()
       await capture('permission')
       expect.soft(await ask.innerText()).toBe(`Permission: ${named}`)

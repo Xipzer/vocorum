@@ -28,12 +28,12 @@ beforeAll(async () => {
 }, 120_000)
 afterAll(async () => { await f?.stop() })
 
-const rows = (p: Page) => p.locator('.agents-panel .ov-item')
+const rows = (p: Page) => p.locator('.agents-panel :is(.ov-item, .run-row)')
 const row = (p: Page, title: string) => rows(p).filter({ has: p.locator('.ov-title', { hasText: title }) })
 const forms = (r: ReturnType<typeof row>) => r.locator('.ov-form').evaluateAll((all) => all.map((el) => el.textContent!.replace(/\s+/g, ' ').trim()))
 const counts = (p: Page) => p.evaluate(() => {
   const n = (s: string) => Number(document.querySelector(s)?.textContent || 0)
-  return { button: n('.agents-button .count-badge'), tab: n('.agents-panel [role=tab] .count-badge'), head: n('.agents-panel .ov-section h3 .num'), rows: document.querySelectorAll('.agents-panel .ov-item').length }
+  return { button: n('.agents-button .count-badge'), tab: n('.agents-panel [role=tab] .count-badge'), head: n('.agents-panel .ov-section h3 .num'), rows: document.querySelectorAll('.agents-panel :is(.ov-item, .run-row)').length }
 })
 const all = (n: number) => ({ button: n, tab: n, head: n, rows: n })
 
@@ -95,11 +95,12 @@ for (const [name, size, touch] of [['desktop', { width: 1440, height: 900 }, fal
       const before = await expect.poll(badges).not.toEqual(['', '']).then(badges)
       await press(p.locator('.inbox-button').first())
       const inbox = p.locator('.inbox-panel')
-      const form = (title: string) => inbox.locator(touch ? '.notif' : '.inbox-alert').filter({ hasText: title })
+      // A finger's Notifications say each form by itself; a computer's Inbox has the thread's card, with its forms on it.
+      const form = (title: string) => inbox.locator(touch ? '.notif' : '.need-card').filter({ hasText: title })
       await form('The gate').waitFor()
       const words = (await form('The gate').innerText()).replace(/\s+/g, ' ').trim()
       if (touch) expect(words).toMatch(/\bWorkstation has 3 questions for you in Fence and gate: .* The gate$/)
-      else expect(words).toMatch(/Fence and gate .+ The gate · 3 questions .*Workstation$/)
+      else expect(words).toMatch(/^Fence and gate .+Workstation (The gate 3 questions The posts 1 question|The posts 1 question The gate 3 questions)$/)
       for (const title of ['The posts', 'The colours']) expect(await form(title).count()).toBe(1)
       // What waits is counted where it belongs, once: the bell does not count it again.
       expect(await badges()).toEqual(before)
@@ -125,9 +126,10 @@ for (const [name, size, touch] of [['desktop', { width: 1440, height: 900 }, fal
       await form('The gate').waitFor()
       await settle('posts', 'closed')
       await form('The posts').waitFor({ state: 'detached' })
+      await form('The gate').waitFor()
       await settle('posts', 'open')
       await form('The posts').waitFor()
-      await press(form('The gate').locator(touch ? '.notif-open' : '.thread-row'))
+      await press(form('The gate').locator(touch ? '.notif-open' : '.ov-form', touch ? {} : { hasText: 'The gate' }))
       await expect.poll(() => p.locator('.wsp-title .look-name').innerText().catch(() => '')).toBe('The gate')
       expect(await p.evaluate(() => location.hash)).toContain(work.id)
       await inbox.waitFor({ state: 'detached' })

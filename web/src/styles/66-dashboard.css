@@ -36,6 +36,9 @@
 .db-list-head > .num { font-weight: 400; }
 .db-list-says { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; }
 .db-card + :is(.db-list-head, .db-card) { margin-top: 20px; }
+/* A row in it has one of two heights: one line, or two. */
+.db-card { --row-one: 40px; --row-two: 52px; }
+@media (pointer: coarse) { .db-card { --row-one: 44px; } }
 .db-card { --avatar-bg: var(--avatar-raised); list-style: none; margin: 0; padding: 0; background: var(--dashboard-card, var(--group)); border: 1px solid var(--line-raised); border-radius: var(--r-group); overflow: hidden; }
 .db-card > :where(:not(:first-child)) { box-shadow: inset 0 1px 0 var(--line-raised); }
 /* In a card a row has no corners of its own: they would bend the line between two rows. */

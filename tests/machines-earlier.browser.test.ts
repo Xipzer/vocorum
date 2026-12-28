@@ -87,7 +87,7 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!ready)(`${size}: 
     expect(await panel(p).innerText()).not.toMatch(/No agents/)
     // A pointer that rests on the list holds its rows, not that they are still to come.
     if (size === 'desktop') await panel(p).locator('.ov').hover()
-    const cardLeft = () => panel(p).locator('.ov-item').first().evaluate((el) => { const b = el.getBoundingClientRect(); return [b.left, b.width].map(Math.round) })
+    const cardLeft = () => panel(p).locator('.run-row').first().evaluate((el) => { const b = el.getBoundingClientRect(); return [b.left, b.width].map(Math.round) })
     const room = await cardLeft()
     await still(p, `earlier-none-running-${size}`)
     it.release()

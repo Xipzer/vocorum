@@ -33,13 +33,6 @@
 .inbox-card .inbox-words .cm-text[data-expanded=false] { max-height: 640px; overflow: hidden; }
 .inbox-file { color: var(--text-muted); overflow-wrap: anywhere; }
 
-.inbox-alert {
-  position: relative;
-  & .result.thread-row { width: 100%; }
-  & > .result.thread-row { padding-right: 48px; --row-end: 48px; }
-  & > .alert-dismiss { position: absolute; right: 8px; top: 8px; margin: 0; }
-}
-
 /* Touch rows: their actions stand behind them (HoldRow). The timestamp (and repeat count)
    keeps its own width. */
 .notification-hold {
@@ -91,7 +84,7 @@ html[data-desktop] .side-panel.inbox-panel.popout {
   & .inbox-read-all[aria-pressed=true] { color: var(--tab-accent, var(--accent-mark)); }
   & .panel-body { padding: 16px calc(var(--panel-inset) - var(--lane)) var(--foot-room) var(--panel-inset); }
   & .panel-body > .panel-section:first-child { margin-top: 0; }
-  & :is(.inbox-card,.result.thread-row) { border-radius: var(--r-group); background: var(--inbox-row); border: 1px solid var(--line-raised); }
+  & .inbox-card { border-radius: var(--r-group); background: var(--inbox-row); border: 1px solid var(--line-raised); }
   & .inbox-card { --words: 72px; margin: 0 0 16px; padding: 0; }
   & .inbox-card .unread-more { margin: 0 16px 16px var(--words); }
   & .inbox-card .cm-group-head { padding: 12px; min-height: 62px; margin: 0; }

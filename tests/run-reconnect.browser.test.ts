@@ -39,20 +39,21 @@ async function agents() {
 
 check('what he selected stays selected', async () => {
   const { p, list, hub } = await agents()
+  const bar = p.locator('.run-bar')
   try {
     await list.getByRole('checkbox', { name: 'Select light group' }).click()
-    await list.getByText('2 selected').waitFor()
+    await bar.getByText('2 selected').waitFor()
     // Under the pointer the list stands still.
     await p.mouse.move(700, 5)
     const row = await list.locator('.run-row').first().elementHandle()
     await hub.away()
     await p.locator('.offline-notice').waitFor()
     await p.waitForTimeout(300)
-    expect(await list.getByText('2 selected').count(), 'without the hub').toBe(1)
+    expect(await bar.getByText('2 selected').count(), 'without the hub').toBe(1)
     await hub.back()
     await p.locator('.offline-notice').waitFor({ state: 'detached' })
     await p.waitForTimeout(500)
-    expect(await list.getByText('2 selected').count(), 'back').toBe(1)
+    expect(await bar.getByText('2 selected').count(), 'back').toBe(1)
     expect(await row!.evaluate((el) => el.isConnected), 'the same row').toBe(true)
   } finally { await p.context().close() }
 }, 60_000)

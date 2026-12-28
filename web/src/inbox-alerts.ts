@@ -60,6 +60,20 @@ export function useNeeds(): Need[] {
 }
 export const needAt = (need: Need) => String(need.kind === 'form' ? need.form.at : need.session.since)
 
+/** One card of what waits: a chat, with its agent's question (or what failed), the forms he has not sent, or both. */
+export type Wait = { id: string; at: string; session?: SessionSummary; forms: OpenForm[] }
+export const NO_FORMS: OpenForm[] = []
+/** The cards, each where the first of its parts stood: a chat is one card in every list, and counted once. */
+export function byChat<T extends Need>(needs: T[]): Array<Wait & { parts: T[] }> {
+  const cards = new Map<string, Wait & { parts: T[] }>()
+  for (const need of needs) {
+    const id = need.kind === 'form' ? need.form.thread_id : need.session.id, at = needAt(need)
+    const card = cards.get(id) ?? { id, at, forms: NO_FORMS, parts: [] }
+    cards.set(id, { ...card, ...(need.kind === 'form' ? { forms: [...card.forms, need.form] } : { session: need.session }), at: card.at < at ? card.at : at, parts: [...card.parts, need] })
+  }
+  return [...cards.values()]
+}
+
 // The bell, phone back badge and panel must all use the same filtered rows.
 // Agent state, Agents and unresolved requests still describe live work.
 export function useInboxAlerts() {

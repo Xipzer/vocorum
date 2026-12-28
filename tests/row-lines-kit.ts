@@ -17,7 +17,7 @@ export const BARS = [
 /** Cards of several lines: what acts on one stands at its upper right corner, in line with its first words, and all that is
  *  under them has the whole width (hold-row.css, `card`). Everywhere else it stands in the middle of its row. */
 export const CARDS = [
-  '[data-card], .job-row, .today-row, .inbox-alert, .inbox-by',
+  '[data-card], .job-row, .today-row, .need-card, .inbox-by',
   '.category, .run-head', // the heading of a list, and what is under it
   '.help-row', // a title that is pressed, in columns beside others
 ].join()

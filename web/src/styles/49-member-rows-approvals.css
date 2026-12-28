@@ -78,22 +78,40 @@
 .reminder-row.routine.paused .reminder-text {
   color: var(--text-muted);
 }
-.routine-meta:empty {
-  display: none;
+/* Scheduled (Panels.tsx): a card for each kind, a row in two lines: what is written, and when and where. */
+.scheduled-list { container: scheduled / inline-size; }
+.scheduled-list section { margin-top: 14px; }
+.scheduled-list section ~ section { margin-top: 20px; }
+.scheduled-list > .panel-note { margin: 12px 0 0; padding-inline: 32px 0; }
+.db-card > .reminder-row { margin: 0; padding: 0 8px; border-radius: 0; min-height: var(--row-two); }
+.db-card > .reminder-row .reminder-main { align-self: stretch; padding-block: 8px; }
+.reminder-main.planned { display: grid; grid-template-columns: 16px minmax(0, 1fr); align-content: center; gap: 2px 8px; }
+.planned > :not(.plan-sign) { grid-column: 2; }
+/* The sign, and what acts on the row, stand on the middle of the two lines, also where the row has more. */
+.plan-sign { grid-area: 1/1 / span 2; align-self: start; margin-top: 10px; color: var(--text-muted); }
+.db-card > .reminder-row > .icon-button { align-self: flex-start; margin-top: calc((var(--row-two) - var(--hit)) / 2); }
+.plan-hold > .hold-row-quick { align-self: flex-start; height: var(--row-two); }
+.planned > .reminder-text { display: block; min-width: 0; font: 600 14px/18px var(--font); color: var(--text-strong); overflow: clip visible; text-overflow: ellipsis; white-space: nowrap; margin: 0; padding: 0; }
+.planned > .reminder-when { display: block; min-width: 0; font: 400 13px/16px var(--font); overflow: clip visible; text-overflow: ellipsis; white-space: nowrap; }
+.planned > .reminder-when > * { font: inherit; color: inherit; }
+.planned > .reminder-when > :not(.routine-state) + :is(.reminder-error, .reminder-where, .routine-meta, .scheduled-file)::before { content: '·'; margin-inline: 4px; }
+.planned > .reminder-when > .routine-state { margin-inline-end: 6px; height: 16px; font: 600 11px/16px var(--font); vertical-align: top; }
+.planned .routine-meta { display: inline; margin: 0; }
+.scheduled-file { display: inline-flex; align-items: baseline; gap: 4px; }
+.reminder-text > .scheduled-file + .scheduled-file { margin-inline-start: 8px; }
+.scheduled-file > svg { align-self: center; }
+/* Why it was not sent is read to its end. */
+.db-card > .reminder-row.failed { background: linear-gradient(90deg, color-mix(in srgb, var(--danger) 14%, transparent), transparent 60%); }
+.db-card > .reminder-row.failed :is(.plan-sign, .reminder-when) { color: var(--danger-text); }
+.db-card > .reminder-row.failed .reminder-when { white-space: normal; overflow-wrap: anywhere; }
+.plan-hold { flex: 1; align-self: stretch; }
+.db-card > .reminder-row:has(> .plan-hold) { padding-inline: 0; }
+.plan-hold > .hold-row-content { align-self: stretch; padding-inline-start: 8px; }
+@container scheduled (width < 460px) {
+  .db-card > .reminder-row.failed, .plan-hold > .hold-row-content { flex-wrap: wrap; }
+  .db-card > .reminder-row.failed .reminder-main { flex-basis: 60%; }
+  .db-card > .reminder-row .reminder-actions { order: 1; flex-basis: 100%; padding: 0 0 8px 24px; }
 }
-.scheduled-list .reminder-when { flex-wrap: wrap; }
-.scheduled-list .reminder-where,
-.scheduled-list .reminder-text {
-  display: block;
-  overflow: visible;
-  overflow-wrap: anywhere;
-  white-space: normal;
-}
-.scheduled-list .reminder-text { white-space: pre-wrap; -webkit-line-clamp: unset; }
-.scheduled-file { display: flex; align-items: center; gap: 6px; margin-top: 2px; font: 400 13px/18px var(--font); color: var(--text-muted); }
-.scheduled-file > span { min-width: 0; overflow: clip visible; text-overflow: ellipsis; white-space: nowrap; }
-.scheduled-list .routine-meta:empty { display: none; }
-.scheduled-list .routine-meta { margin-top: 2px; }
 
 /* An agent's permission prompt: a solid card with the ask in words, the exact command,
    and Discord's buttons; amber while it waits, quiet once decided. */
@@ -194,21 +212,5 @@
 .inline-requests .request-actions {
   justify-content: flex-start;
 }
-/* In Scheduled a reminder reads as every other row there: when and where first, what under it. */
-.scheduled-list .reminder-main > .reminder-when { order: -1; padding-right: var(--quick-room, 0); }
-.scheduled-list .notification-hold { --card-mid: 8px; }
-/* The words under it begin beside what is left of the button's reach, and go on under it. */
-.scheduled-list .notification-hold .reminder-text { padding-right: 0; }
-.scheduled-list .notification-hold .reminder-text::before { content: ''; float: right; width: var(--quick-room, 0); height: calc(var(--quick-under, 0px) - 2 * var(--card-mid) - 2px); }
-/* A routine has no cancel cross (it is changed in Kimaki). On a computer it keeps the column of the rows that have one, while
-   there are such: every row's text ends on the same edge. On touch the words of a row go on under its button. */
-.scheduled-list { --row-ends: var(--hit); }
-/* A message has a pencil beside its cross: the rows with one button, or none, keep that place free too. */
-.scheduled-list.edits { --row-ends: calc(var(--hit) * 2 + 8px); }
-.scheduled-list.edits .reminder-row:not(.scheduled) > .reminder-cancel { margin-left: calc(var(--hit) + 8px); }
-html[data-desktop] .scheduled-list.crossed .reminder-row.routine { padding-right: calc(8px + var(--row-ends) + 8px); }
-/* What heads its lists stands where it does in the other lists of Agents, the note under them where their words do. */
-.agents-panel .scheduled-list .panel-section { padding-inline: 0; }
-.scheduled-list .panel-note { margin-inline: 8px; padding-inline: 12px; }
 /* A computer's drawers have an inset of their own: a row ends where the cards beside it end. */
-html[data-desktop] :is(.inbox-panel, .agents-panel) .panel-body > :is(.reminder-row, .panel-note) { margin-inline: 0; }
+html[data-desktop] .inbox-panel .panel-body > .reminder-row { margin-inline: 0; }

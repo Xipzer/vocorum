@@ -19,7 +19,7 @@ beforeAll(async () => {
 }, 90_000)
 afterAll(async () => { await f?.stop() })
 
-const ROWS = '.inbox-panel .panel-body :is(.notif, .thread-row, .mention-row):not(.outlines *)'
+const ROWS = '.inbox-panel .panel-body :is(.notif, .need-card, .mention-row):not(.outlines *)'
 const still = (p: Page) => p.evaluate(rows => {
   const first = new Map<string, number>(), moved: string[] = []
   Object.assign(window, { moved })
@@ -181,7 +181,7 @@ for (const size of ['phone', 'desktop'] as const) {
 test.skipIf(!ready)('a press lets go on the row it went down on, though a new one came meanwhile', async () => {
   const { p } = await opened('desktop', null)
   try {
-    const agent = p.locator('.inbox-panel .thread-row').filter({ hasText: 'Garden plan' })
+    const agent = p.locator('.inbox-panel .need-card').filter({ hasText: 'Garden plan' })
     await agent.waitFor()
     await agent.hover()
     await p.mouse.down()

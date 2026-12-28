@@ -97,7 +97,7 @@ for (const [name, size] of [['a phone', { width: 390, height: 844 }], ['an iPad'
       for (const tab of [/^Waiting/, /^Failed/, /^Today/]) {
         await panel.getByRole('tab', { name: tab }).tap()
         await rows.first().waitFor()
-        await expect.poll(() => quick(rows.first()), { message: String(tab) }).toEqual([button('dismiss', 'Dismiss', String(tab) === '/^Today/' ? 26 : 28)])
+        await expect.poll(() => quick(rows.first()), { message: String(tab) }).toEqual([button('dismiss', 'Dismiss', 26)])
       }
       await panel.getByRole('tab', { name: /^Running/ }).tap()
       await rows.first().waitFor()

@@ -1,6 +1,6 @@
 // What stops or ends something is drawn one way on every surface (web/src/StopButton.tsx): on the neutral ground, with its word in
 // red. In a line of text, and in a job's row on a computer, only the word is red; its sign alone, on a row of signs, is a softer
-// red. Read on the page (every-surface.browser.test.ts, stop-buttons.browser.test.ts), and in the sources (stop-source-kit.ts).
+// red, and on a run in Agents, where it stands for the word, the same. Read on the page (every-surface.browser.test.ts, stop-buttons.browser.test.ts), and in the sources (stop-source-kit.ts).
 import fs from 'node:fs'
 import path from 'node:path'
 import type { Locator, Page } from 'playwright-core'
@@ -20,7 +20,7 @@ export const drawnStops = (p: Page): Promise<Stop[]> => p.evaluate(({ sign, word
     if (!stops || !el.checkVisibility({ visibilityProperty: true, opacityProperty: true }) || !el.offsetWidth || el.closest('[role^=menuitem]') || new RegExp(elsewhere).test(el.className)) return []
     // The answer to its question is filled red.
     if (el.matches('.danger') && el.closest('.confirm-card, .settings-confirm, .hold-row-inline')) return []
-    const as = el.matches('.icon-button') ? 'sign' as const : el.matches('.button') ? 'button' as const : 'word' as const, want = as === 'sign' ? soft : red
+    const as = el.matches('.icon-button') ? 'sign' as const : el.matches('.button') ? 'button' as const : 'word' as const, want = as === 'sign' && !el.closest('.run-tools') ? soft : red
     const says = `"${name}" (${el.localName}${[...el.classList].map((c) => `.${c}`).join('')})`, wrong: string[] = []
     if (as === 'word' && !el.matches('.link-button, .line-link, .job-row .job-stop')) wrong.push(`${says} is no button of the app`)
     for (const part of [el, ...el.querySelectorAll<HTMLElement>('*')]) {

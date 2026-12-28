@@ -1,8 +1,9 @@
 // A card of several lines has its quick button on its first line, at its upper right corner, in line with the words there;
 // what stands under it (place, words, choices, a form's line) has the card's whole width, and a form's arrow ends where the
 // cross does. It used to stand in a column of its own in the middle of the card's height, beside no line, and every line
-// ended 44 px early for it. Agents (Waiting, Failed, Today's older ones, Scheduled), the Inbox's bookmarks and reminders, a
-// queued message and a job, on a phone and an iPad. Nothing of it moves when a row's words come later.
+// ended 44 px early for it. Agents (Waiting), the Inbox's bookmarks and reminders, a
+// queued message and a job, on a phone and an iPad. (A row of two lines, as in Agents' other lists, has it on the middle of both.)
+// Nothing of it moves when a row's words come later.
 
 import type { Locator, Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
@@ -75,6 +76,11 @@ const card = (row: Locator, first: string, under: string) => row.evaluate((el, [
   }
 }, [first, under] as const)
 const good = (n: number, arrow: true | null = null) => ({ off: [], meet: 0, finger: Array(n).fill([44, 44, true]), arrow, whole: true })
+const both = { off: 0, tall: 52, meet: 0, finger: good(1).finger }
+const two = async (row: Locator, first: string) => {
+  const { meet, finger } = await card(row, first, first)
+  return { ...await row.evaluate((el) => { const r = el.getBoundingClientRect(), s = el.querySelector('.hold-row-quick svg')!.getBoundingClientRect(); return { off: Math.round(s.top + s.height / 2 - r.top - r.height / 2), tall: Math.round(r.height) } }), meet, finger }
+}
 
 for (const [name, size] of [['a phone', { width: 390, height: 844 }], ['a narrow phone', { width: 320, height: 640 }], ['an iPad', { width: 820, height: 1180 }]] as const)
   test.skipIf(!behaviour)(`${name}: a card's buttons stand on its first line, and what is under them has its whole width`, async () => {
@@ -93,7 +99,7 @@ for (const [name, size] of [['a phone', { width: 390, height: 844 }], ['a narrow
       const panel = p.locator('.agents-panel')
       const tab = async (which: string) => { await panel.getByRole('tab', { name: new RegExp(`^${which}`) }).tap(); await panel.locator('.hold-row[data-quick]').first().waitFor() }
       await tab('Waiting')
-      const waiting = panel.locator('.ov-item').filter({ hasText: 'Pick the cover' })
+      const waiting = panel.locator(':is(.ov-item, .run-row)').filter({ hasText: 'Pick the cover' })
       await waiting.locator('.ov-form').waitFor()
       const place = () => waiting.evaluate((el) => { const top = el.getBoundingClientRect(), at = (s: string) => { const b = el.querySelector(s)!.getBoundingClientRect(); return [b.left - top.left, b.top - top.top].map(Math.round) }; return [at('.hold-row-quick svg'), at('.ov-title'), at('.ov-age'), at('.ov-where')] })
       if (!words) { before = await place(); continue }
@@ -101,12 +107,12 @@ for (const [name, size] of [['a phone', { width: 390, height: 844 }], ['a narrow
       await expect.poll(place).toEqual(before)
       await expect.poll(() => card(waiting, '.ov-title', '.ov-line, .ov-form')).toEqual(good(1, true))
       await tab('Failed')
-      await expect.poll(() => card(panel.locator('.ov-item').first(), '.ov-title', '.ov-line')).toEqual(good(1))
+      await expect.poll(() => two(panel.locator('.run-row').first(), '.ov-title')).toEqual(both)
       await tab('Today')
-      await expect.poll(() => card(panel.locator('.ov-item').first(), '.ov-title', '.ov-where')).toEqual(good(1))
+      await expect.poll(() => two(panel.locator('.run-row').first(), '.ov-title')).toEqual(both)
       await tab('Scheduled')
-      await expect.poll(() => card(panel.locator('.reminder-row', { hasText: '#website' }), 'time', '.reminder-text')).toEqual(good(1))
-      await expect.poll(() => card(panel.locator('.reminder-row', { hasText: '#kimaki' }), 'time', '.reminder-text')).toEqual(good(1))
+      await expect.poll(() => two(panel.locator('.reminder-row', { hasText: '#website' }), '.reminder-text')).toEqual(both)
+      await expect.poll(() => two(panel.locator('.reminder-row', { hasText: '#kimaki' }), '.reminder-text')).toEqual(both)
     } finally { await p.context().close() } }
     for (const [what, n] of [['Bookmarks', 2], ['Reminders', 1]] as const) {
       p = await open(`#/c/${f.demo.website.id}`)

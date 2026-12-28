@@ -109,14 +109,14 @@ test.skipIf(!behaviour)('a mention, a session that needs him and an unread line 
   expect(await shownText(mention.locator('.bot-tag'))).toBe('BOT')
   expect(await shownText(mention.locator('.title-age'))).toMatch(/^\d{2}:\d{2}$/)
   expect(await p.locator('.inbox-card .cm-server').first().innerText()).toContain('Home')
-  const needs = p.locator('.thread-row').first()
+  const needs = p.locator('.need-card').first()
   await needs.waitFor()
-  expect(await gap(needs.locator('.link-title b'), needs.locator('.title-age'))).toBeLessThanOrEqual(12)
-  // What it asks is on lines of its own (up to two), whole where it fits; channel and machine are under it, not before it.
-  expect(await needs.locator('.needs-ask').innerText()).toContain('Which strategy should I use for the migration?')
-  expect(await needs.locator('.needs-ask').evaluate((el) => [getComputedStyle(el).webkitLineClamp, el.scrollHeight <= el.clientHeight])).toEqual(['2', true])
-  expect(await needs.locator('.result-where').innerText()).not.toContain('strategy')
-  expect(await needs.evaluate((row) => { const ask = row.querySelector('.needs-ask')!.getBoundingClientRect(), where = row.querySelector('.result-where')!.getBoundingClientRect(); return ask.bottom <= where.top + 0.5 })).toBe(true)
+  expect(await gap(needs.locator('.ov-title'), needs.locator('.ov-age'))).toBeLessThanOrEqual(12)
+  // What it asks is on lines of its own and whole; project and machine are a line of their own over it.
+  expect(await needs.locator('.ov-line').innerText()).toContain('Which strategy should I use for the migration?')
+  expect(await needs.locator('.ov-line').evaluate((el) => [getComputedStyle(el).webkitLineClamp, el.scrollHeight <= el.clientHeight])).toEqual(['none', true])
+  expect(await needs.locator('.ov-where').innerText()).not.toContain('strategy')
+  expect(await needs.evaluate((card) => { const ask = card.querySelector('.ov-line')!.getBoundingClientRect(), where = card.querySelector('.ov-where')!.getBoundingClientRect(); return where.bottom <= ask.top + 0.5 })).toBe(true)
   // Hovered, the mention keeps its age (the dismiss button no longer sits on it).
   await mention.hover()
   expect(await mention.locator('.title-age').isVisible()).toBe(true)

@@ -1008,4 +1008,3 @@ a {
 .led > .led-lead, .led > .led-by { flex: none; white-space: pre; }
 .led > .led-by { max-width: 60%; }
 /* A title from right to left before the app's words (Led.tsx): its lines end in a box of their own, cut after as many as its row's. */
-.leads { display: -webkit-inline-box; max-width: 100%; -webkit-box-orient: vertical; -webkit-line-clamp: inherit; overflow: hidden; vertical-align: top; margin-top: calc(-1 * var(--marks)); padding-top: var(--marks); }

@@ -197,11 +197,12 @@ for (const theme of ['vocorum', 'dark']) {
       await panel.getByRole('tab', { name: 'Running' }).tap()
       const run = panel.locator('.run-touch')
       await run.waitFor()
-      expect(await fits(run, '.ov-title,.ov-age')).toBe(true)
-      // Stop stays on the row; a hold offers Select and Dismiss.
+      // Its name has one line and ends in dots; its time is whole.
+      expect(await fits(run, '.ov-age')).toBe(true)
+      // Stop stays on the row; a hold offers Select, the model and Dismiss.
       await holdRow(face(run))
-      expect((await menu(p).getByRole('menuitem').allInnerTexts()).map(t => t.trim())).toEqual(['Select', 'Dismiss'])
-      expect.soft(await fits(run, '.ov-title,.ov-age')).toBe(true)
+      expect((await menu(p).getByRole('menuitem').allInnerTexts()).map(t => t.trim())).toEqual(['Select', 'Change Model', 'Dismiss'])
+      expect.soft(await fits(run, '.ov-age')).toBe(true)
       await p.keyboard.press('Escape')
       await expect.poll(() => menu(p).count()).toBe(0)
       expect(await hit(run.getByRole('button', { name: 'Stop', exact: true }))).toBe(true)

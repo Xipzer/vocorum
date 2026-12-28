@@ -65,7 +65,7 @@ const box = (name: string, there: string, only?: string): Surface => ({ name: `i
   else if (name !== 'For you') await panel.getByRole('button', { name, exact: true }).tap()
 } })
 const SURFACES: Surface[] = [
-  tab('Today', '.today-row'), tab('Asked', '.asked-row'), tab('Running', '.agents-panel .ov-section'), tab('Waiting', '.agents-panel .ov-item'), tab('Failed', '.agents-panel .ov-item'), tab('Scheduled', '.scheduled-list'),
+  tab('Today', '.today-row'), tab('Asked', '.asked-row'), tab('Running', '.agents-panel .ov-section'), tab('Waiting', '.agents-panel :is(.ov-item, .run-row)'), tab('Failed', '.agents-panel :is(.ov-item, .run-row)'), tab('Scheduled', '.scheduled-list'),
   tab('Stats', '.db-meter[role=meter]'), tab('Logs', '.log-row'), tab('Services', '.machines-panel button.service-row'), tab('accounts', '.machines-panel .db-account', 'Usage'),
   view('Limits', '.pl-account'), view('Activity', '.us-table'), view('Timeline', '.tl-lane'), view('Speed', '.sp-rows'),
   box('For you', '.inbox-panel :is(.notif, .mention-row)'), box('Unreads', '.inbox-panel .cm-jump', 'computer'), box('Mentions', '.inbox-panel .mention-row', 'computer'), box('Bookmarks', '.inbox-panel .reminder-row'), box('Reminders', '.inbox-panel .reminder-row'),
@@ -222,7 +222,7 @@ for (const size of SIZES) test.skipIf(!ready)(`${size.id}: rows are dismissed on
   const p = await app(size)
   try {
     const panel = await openDashboardTab(p, 'Waiting', size.touch), notice = panel.locator('.cm-toast'), dismiss = size.touch ? panel.locator('[data-action="dismiss"]') : panel.getByRole('button', { name: 'Dismiss' })
-    await panel.locator('.ov-item').nth(1).waitFor()
+    await panel.locator(':is(.ov-item, .run-row)').nth(1).waitFor()
     await p.waitForTimeout(900)
     for (const says of [/^Row dismissed/, /^2 rows dismissed/]) {
       await watchLeaps(p)
@@ -243,7 +243,7 @@ test.skipIf(!ready)('computer: a menu opens as tall as its rows, a press never m
     await panel.waitFor({ state: 'detached' })
     await p.locator('.agents-button:visible').first().click()
     const box = async () => (await panel.boundingBox())!
-    await panel.locator('.ov-item').nth(1).waitFor()
+    await panel.locator(':is(.ov-item, .run-row)').nth(1).waitFor()
     await p.waitForTimeout(700)
     const low = await box(), tab = (name: string) => panel.getByRole('tab', { name: new RegExp(`^${name}`) })
     expect(low.height).toBeLessThan(400)
@@ -255,6 +255,7 @@ test.skipIf(!ready)('computer: a menu opens as tall as its rows, a press never m
     await tab('Failed').click()
     await p.waitForTimeout(700)
     expect(await box()).toEqual(high)
+    await panel.locator('.run-row').first().hover()
     await panel.getByRole('button', { name: 'Dismiss' }).first().click()
     await p.waitForTimeout(700)
     expect(await box()).toEqual(high)
@@ -265,7 +266,7 @@ test.skipIf(!ready)('computer: a menu opens as tall as its rows, a press never m
     await p.keyboard.press('Escape')
     await p.setViewportSize({ width: 1440, height: 900 })
     await p.locator('.agents-button:visible').first().click()
-    await panel.locator('.ov-item').first().waitFor()
+    await panel.locator(':is(.ov-item, .run-row)').first().waitFor()
     await p.waitForTimeout(700)
     expect((await box()).height).toBeLessThan(400)
   } finally { await p.context().close() }

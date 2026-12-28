@@ -41,9 +41,6 @@
   box-shadow: none;
   padding-left: 11px;
 }
-/* A failed scheduled message or routine stays a row of its list, its text on the same left edge as the
-   rows around it: the edge is drawn on the row itself, inside its own left padding, with no card round it. */
-.reminder-row[data-edge]:not(.due) { --edge-at: 0px; }
 /* On a computer a setting is a row on the page itself, with no card: the edge stands beside its words, which stay in line with the rest. */
 .settings-layer:not(.phone) .settings-item[data-edge]::before { left: -16px; }
 /* The in-app notification's outline is an inset shadow. */

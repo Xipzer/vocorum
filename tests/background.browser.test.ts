@@ -447,7 +447,7 @@ for (const mode of ['desktop', 'phone', 'tablet'] as const) test.skipIf(!ready)(
       await expect.poll(time, { message: where }).toEqual([[true, seen, heard]])
       expect(await stands(), `${where}, ${seen}`).toEqual(before)
       // Seen whole, wherever it stands.
-      expect(await place.locator('.tally').evaluateAll((all) => all.map((el) => { const r = el.getBoundingClientRect(), box = el.closest('.ov-age, .ov-where, .ov-words, .today-time, .today-text, .agent-under, .thread-peek-step')!.getBoundingClientRect(); return r.width > 0 && r.left >= box.left - 0.5 && r.right <= box.right + 0.5 })), where).toEqual([true, true])
+      expect(await place.locator('.tally').evaluateAll((all) => all.map((el) => { const r = el.getBoundingClientRect(), box = el.closest('.ov-line, .ov-age, .today-time, .today-text, .agent-under, .thread-peek-step')!.getBoundingClientRect(); return r.width > 0 && r.left >= box.left - 0.5 && r.right <= box.right + 0.5 })), where).toEqual([true, true])
       await still(p, `${mode}-${where}-${began}`)
     }
     expect((await bot(`/hub/jobs/${at}/copy`, 'DELETE', undefined)).ok).toBe(true)
@@ -465,12 +465,12 @@ for (const mode of ['desktop', 'phone', 'tablet'] as const) test.skipIf(!ready)(
       await p.locator('.agents-button').waitFor()
     }
     await openDashboardTab(p, 'Running', touch)
-    const row = p.locator('.agents-panel .ov-item', { hasText: thread.name })
-    await says('agents', row, ['.ov-title', '.ov-age .tally'])
+    const row = p.locator('.agents-panel :is(.ov-item, .run-row)', { hasText: thread.name })
+    await says('agents', row, ['.ov-title', '.ov-line .tally'])
     if (mode === 'desktop') {
       // Under the pointer it still says all of it, and the tip has the words.
       await row.locator('.tally').hover()
-      expect(await row.locator('.ov-age').evaluate((el) => getComputedStyle(el).visibility)).toBe('visible')
+      expect(await row.locator('.ov-line').evaluate((el) => getComputedStyle(el).visibility)).toBe('visible')
       await expect.poll(() => p.getByRole('tooltip').innerText().catch(() => '')).toBe('2 running')
     }
     await openDashboardTab(p, 'Today', touch)
@@ -500,7 +500,7 @@ for (const mode of ['desktop', 'phone', 'tablet'] as const) test.skipIf(!ready)(
   const touch = mode !== 'desktop', p = await f.page(mode === 'tablet' ? { width: 1024, height: 768 } : mode, {}, { touch, ios: touch, motion: true })
   try {
     await f.go(p, '#/channels')
-    for (const [tab, row, parts] of [['Running', '.ov-item', ['.ov-title', '.ov-age .tally', '.ov-where']], ['Today', '.today-row', ['.today-title', '.today-text .tally']]] as const) {
+    for (const [tab, row, parts] of [['Running', ':is(.ov-item, .run-row)', ['.ov-title', '.ov-line .tally', '.ov-where']], ['Today', '.today-row', ['.today-title', '.today-text .tally']]] as const) {
       await openDashboardTab(p, tab, touch)
       const rows = p.locator(`.agents-panel ${row}`, { has: p.locator('.tally') })
       await expect.poll(() => rows.count()).toBe(5)
@@ -516,13 +516,10 @@ for (const mode of ['desktop', 'phone', 'tablet'] as const) test.skipIf(!ready)(
         await p.waitForTimeout(500)
         if (began === 35.05) await still(p, `${mode}-names-${tab}`)
         const now = await stands()
-        // The line that ends with the place gives a time that has no room there a line of its own.
-        const full = { desktop: [0, 2], phone: [0], tablet: [] }[mode]
-        if (tab === 'Running' && n) for (const i of full) (now[i]![3] as number) -= 16
         expect(now, `${tab} ${began}`).toEqual(before)
       }
-      // In Today a time ends at the row's edge, as every age there: its own clock alone goes along with figures that grow.
-      expect((await leaps(p)).found.filter(({ what }) => tab !== 'Today' || what.split(' | ').some((one) => one !== 'svg "" in span.tally')), tab).toEqual([])
+      // On a computer a time ends at the row's edge, as every age there: its own clock alone goes along with figures that grow.
+      expect((await leaps(p)).found.filter(({ what }) => what.split(' | ').some((one) => one !== 'svg "" in span.tally')), tab).toEqual([])
     }
   } finally { await p.context().close() }
 }, 90_000)
@@ -583,9 +580,9 @@ test.skipIf(!ready)('the thread list, Agents and the footer say it; an agent at 
     await p.getByRole('button', { name: /^Agents/ }).first().click()
     await p.getByRole('tab', { name: /^Running/ }).click()
     const agents = p.locator('.agents-panel .ov-section')
-    await expect.poll(() => agents.innerText()).toMatch(/In the background 1[\s\S]*Trip to the coast[\s\S]*4 running/)
+    await expect.poll(() => agents.innerText()).toMatch(/In the background\s1[\s\S]*Trip to the coast[\s\S]*4 running/)
     // It is not one of those at work, and counts as none.
-    expect(await agents.locator('.run-row').count()).toBe(0)
+    expect(await agents.locator('.run-list .run-row').count()).toBe(0)
     await still(p, 'desktop-agents')
     await p.keyboard.press('Escape')
     await report({ running: true })
@@ -643,11 +640,10 @@ for (const mode of ['phone', 'tablet'] as const) test.skipIf(!ready)(`${mode}: i
     await f.go(p, `#/c/${at}`)
     if (mode === 'phone') await p.getByRole('button', { name: 'Channels' }).first().tap()
     await openDashboardTab(p, 'Running', true)
-    const row = p.locator('.agents-panel .ov-item', { hasText: thread.name })
-    await expect.poll(() => heardText(row.locator('.ov-age'))).toBe('4 running')
-    const [name, count, where] = await row.evaluate((el) => ['.ov-title', '.ov-age', '.ov-where'].map((s) => el.querySelector(s)!.getBoundingClientRect().toJSON() as DOMRect))
-    expect(count!.left).toBeGreaterThanOrEqual(name!.right)
-    expect([Math.round(where!.left - name!.left), where!.top >= name!.bottom - 1, where!.height < 24]).toEqual([0, true, true])
+    const row = p.locator('.agents-panel :is(.ov-item, .run-row)', { hasText: thread.name })
+    await expect.poll(() => heardText(row.locator('.ov-line'))).toBe('4 running')
+    const [name, count, where] = await row.evaluate((el) => ['.ov-title', '.ov-line', '.ov-where'].map((s) => el.querySelector(s)!.getBoundingClientRect().toJSON() as DOMRect))
+    expect([Math.round(count!.left - name!.left), count!.top >= name!.bottom - 1, where!.left > count!.right, Math.abs(where!.top - count!.top) <= 1, where!.height < 24]).toEqual([0, true, true, true, true])
     await still(p, `${mode}-agents`)
   } finally { await p.context().close() }
 })

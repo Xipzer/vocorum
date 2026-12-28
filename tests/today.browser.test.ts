@@ -52,8 +52,9 @@ for (const [size, touch] of [['desktop', false], ['phone', true]] as const) test
     // The sessions and the day are two answers.
     await expect.poll(() => lines(p, 'Working now'), { timeout: 10_000 }).toEqual(['Letter layout | edit letter.css', 'Shop search | Filter stays after Back: 41 of 60 tests'])
     expect(await lines(p, 'Done today')).toEqual(['Shop checkout | liveThe total no longer jumps when a coupon is added', 'Site speed | Pictures load only when they come into view', expect.stringMatching(/^Photo library \| Two pictures/), 'Nightly copy | The copy of last night is whole and was read back once'])
-    const old = p.locator('.today .ov-item')
+    const old = p.locator('.today :is(.ov-item, .run-row)')
     expect(await old.locator('.ov-title').evaluateAll((all) => all.map((e) => e.firstChild!.textContent))).toEqual(['Tidy the changelog'])
+    if (!touch) await old.hover()
     await press(p, touch, old.getByRole('button', { name: 'Dismiss' }).first())
     await old.waitFor({ state: 'detached' })
     await press(p, touch, p.locator('.agents-panel .cm-toast').getByRole('button', { name: 'Undo' }))
@@ -61,8 +62,8 @@ for (const [size, touch] of [['desktop', false], ['phone', true]] as const) test
     // Nothing on a phone's width is wider than the panel.
     expect(await p.locator('.agents-panel .panel-body').evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true)
     const row = p.locator('.today-row', { hasText: 'Shop checkout' }), more = row.getByRole('button', { name: 'Earlier today in Shop checkout' })
-    // The arrow stands on the middle of the time beside it, also on a line of two rows.
-    expect(await row.evaluate((e) => { const mid = (q: string) => { const b = e.querySelector(q)!.getBoundingClientRect(); return b.top + b.height / 2 }; return Math.abs(mid('.today-more svg') - mid('.today-time')) })).toBeLessThan(1.6)
+    // The arrow, the mark and, at the row's end, the time stand on the middle of its two lines.
+    expect(await row.evaluate((e) => { const mid = (el: Element) => { const b = el.getBoundingClientRect(); return b.top + b.height / 2 }; return ['.today-more svg', '.st', ...(matchMedia('(pointer: coarse)').matches ? [] : ['.today-time'])].filter((q) => Math.abs(mid(e.querySelector(q)!) - mid(e)) > 1.1) })).toEqual([])
     // The arrow is a finger's size: 44 by 44, and nothing of the line's own press in it.
     if (touch) expect(await more.evaluate((e) => { const r = e.closest('.today-row')!.getBoundingClientRect(), x = r.right, y = r.top; return [[1, 22], [43, 22], [22, 1], [22, 43]].map(([l, t]) => document.elementFromPoint(x - l!, y + t!) === e) })).toEqual([true, true, true, true])
     await press(p, touch, more)
@@ -92,7 +93,7 @@ test.skipIf(!behaviour)('a wait is as old as the question on its line, on Today 
     await p.getByRole('tab', { name: 'Today' }).click()
     await expect.poll(() => section(p, 'Needs you').locator('.today-time').allTextContents()).toEqual(['1h'])
     await p.getByRole('tab', { name: 'Waiting' }).click()
-    await expect.poll(() => p.locator('.agents-panel .ov-item .ov-age').allTextContents()).toEqual(['1h'])
+    await expect.poll(() => p.locator('.agents-panel :is(.ov-item, .run-row) .ov-age').allTextContents()).toEqual(['1h'])
   } finally { await p.context().close() }
 }, 60_000)
 

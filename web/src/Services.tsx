@@ -20,6 +20,7 @@ import { askAboutOther, LOOK_MS, OtherServices, useMachinesOff, useOtherServices
 import { SERVICE_LOG_FEATURE, useServiceLog } from './service-log.ts'
 import { Empty } from './Empty.tsx'
 import { Panel, PanelTabs } from './Panels.tsx'
+import { ServiceLine } from './ServiceLine.tsx'
 import { room, SERVICE_DOT, SERVICE_LABEL, serviceBroken, short } from './service-words.ts'
 import { lastRead } from './last-read.ts'
 import { Outline, Unread } from './LoadingRows.tsx'
@@ -137,13 +138,9 @@ function SiteRow({ site }: { site: LaunchedSite }) {
   const machineName = useMachineName()
   const state = site.site.status === 'running' ? 'Running' : site.site.status === 'stopped' ? 'Stopped' : 'Not checked'
   return (
-    <button className="result service-row" onClick={() => openSiteInWorkspace(site.thread, site.id)}>
-      <span className="link-title">
-        <i className={`st ${site.site.status === 'running' ? 'ok' : 'idle'}`} role="img" aria-label={state} />
-        <b dir="auto">{site.title}</b>
-        <span className="service-meta num">{state.toLowerCase()} · port {site.site.port}</span>
-      </span>
-      <span className="result-where" dir="auto">{sideBySide([site.thread_name, site.machine && machineName(site.machine)])}</span>
+    <button type="button" className="service-row two" onClick={() => openSiteInWorkspace(site.thread, site.id)}>
+      <ServiceLine dot={site.site.status === 'running' ? 'ok' : 'idle'} state={state} name={site.title} end={`${state.toLowerCase()} · port ${site.site.port}`}
+        under={<span className="service-from" dir="auto">{sideBySide([site.thread_name, site.machine && machineName(site.machine)])}</span>} />
     </button>
   )
 }
@@ -206,9 +203,9 @@ function BrokenService({ service: s, status, tools }: { service: Service; status
   const [first] = doings(s, tools.all, tools.clears)
   return (
     <div className="service-broken" data-only={oneOff(s) || undefined}>
-      <button type="button" className="service-row" onClick={() => tools.open(s.unit)}>
-        <span className="service-line"><i className="st failed" role="img" aria-label={SERVICE_LABEL[status]} /><b>{short(s.unit)}</b><span className="service-meta num">{whenOf(s, status, tools)}</span></span>
-        {(why ?? s.description) && <span className={why ? 'service-why' : 'service-about'} dir="auto">{why ?? s.description}</span>}
+      <button type="button" className={`service-row${why ?? s.description ? ' two' : ''}`} onClick={() => tools.open(s.unit)}>
+        <ServiceLine dot="failed" state={SERVICE_LABEL[status]} name={short(s.unit)} meta={whenOf(s, status, tools)}
+          under={(why ?? s.description) && <span className={why ? 'service-why' : 'service-from'} dir="auto">{why ?? s.description}</span>} />
       </button>
       <span className="service-does" data-row-action="">
         {first && (oneOff(s)
@@ -229,13 +226,7 @@ function ServiceRow({ service: s, status, tools }: { service: Service; status: S
   return (
     <HoldRow className="service-hold" label={short(s.unit)} actions={actions}>
       <button type="button" className="service-row" onClick={() => tools.open(s.unit)}>
-        <span className="service-line">
-          <i className={`st ${SERVICE_DOT[status]}`} role="img" aria-label={SERVICE_LABEL[status]} />
-          <b>{short(s.unit)}</b>
-          <span className="service-meta num">{whenOf(s, status, tools)}</span>
-          <span className="service-about" dir="auto">{s.description}</span>
-          {memory ? <span className="service-memory num">{room(memory)}</span> : null}
-        </span>
+        <ServiceLine dot={SERVICE_DOT[status]} state={SERVICE_LABEL[status]} name={short(s.unit)} meta={whenOf(s, status, tools)} about={s.description} end={memory ? room(memory) : null} />
       </button>
     </HoldRow>
   )
@@ -261,7 +252,7 @@ function ServicesUnread() {
       <h3 className="db-list-head service-head" aria-hidden="true"><Unread of="Running and scheduled" /></h3>
       <div className="db-card" aria-hidden="true">
         {UNREAD.map(([name, about]) => (
-          <div key={name} className="service-row"><span className="service-line"><i className="st idle" /><b><Unread of={name} /></b><span className="service-about"><Unread of={about} /></span><span className="service-memory num"><Unread of="412 MB" /></span></span></div>
+          <div key={name} className="service-row"><ServiceLine dot="idle" name={<Unread of={name} />} about={<Unread of={about} />} end={<Unread of="412 MB" />} /></div>
         ))}
       </div>
     </Outline>
@@ -400,9 +391,16 @@ export function ServicesPanel({ onClose, onOpen, scope }: { onClose: () => void;
   const healthy = services?.filter((s) => s.status === 'running' || s.status === 'waiting').length ?? 0
   const failing = services?.filter((s) => serviceBroken(s.status)).length ?? 0
   const rows = (items: Service[]) => items.map((s) => <ServiceRow key={s.unit} service={s} status={status(s)} tools={tools} />)
+  // Found or filtered, what is broken still comes first; what it is he asked for himself.
+  const broken = (items: Service[], found = false) => items.length > 0 && (
+    <>
+      {!found && <h3 className="db-list-head service-head">Failed <span className="num">{items.length}</span></h3>}
+      <div className="db-card">{items.map((s) => <BrokenService key={s.unit} service={s} status={status(s)} tools={tools} />)}</div>
+    </>
+  )
   const card = (items: Service[]) => (
     <>
-      {items.filter((s) => serviceBroken(status(s))).map((s) => <BrokenService key={s.unit} service={s} status={status(s)} tools={tools} />)}
+      {broken(items.filter((s) => serviceBroken(status(s))), true)}
       {items.some((s) => !serviceBroken(status(s))) && <div className="db-card">{rows(items.filter((s) => !serviceBroken(status(s))).sort(order))}</div>}
     </>
   )
@@ -467,7 +465,7 @@ export function ServicesPanel({ onClose, onOpen, scope }: { onClose: () => void;
         )}
         {unread ? <ServicesUnread /> : flat ? (flat.length + startedFound.length + othersFound.length ? <>{card(flat)}{byAgents(startedFound)}{elsewhere}</> : <Empty icon="search" title="No service matches" />) : (
           <>
-            {attention.map((s) => <BrokenService key={s.unit} service={s} status={status(s)} tools={tools} />)}
+            {broken(attention)}
             {sites && sites.length > 0 && (
               <>
                 <h3 className="db-list-head service-head">Sites <span className="num">{sites.length}</span></h3>

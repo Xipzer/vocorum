@@ -109,7 +109,7 @@ type RowProps = { dot: string; title: string; text: ReactNode; time: ReactNode; 
 const Row = memo(function Row({ dot, title, text, time, tag, unread, opens, onOpen, more }: RowProps) {
   drawn('today-row')
   return (
-    <div className="today-row" data-row-action="" data-unread={unread ? '' : undefined}>
+    <div className={`today-row${dot === 'done' ? ' two' : ''}`} data-row-action="" data-unread={unread ? '' : undefined}>
       <button className="today-main" data-opens={opens} onClick={onOpen}>
         <i className={`st ${dot}`} aria-hidden="true" />
         <span className="today-head"><span className="today-title" dir="auto">{title}</span><span className="today-time num">{time}</span></span>

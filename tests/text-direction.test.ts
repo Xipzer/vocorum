@@ -56,13 +56,13 @@ test('only a message begins at the side it is read from', () => {
 const CUT = new Set([...ellipsis, ...clamped].flatMap((r) => r.selector.split(/,(?![^(]*\))/).flatMap((one) => [...(one.replace(/:(not|has|nth-[\w-]+)\((?:[^()]|\([^()]*\))*\)|::?[\w-]+$|\[[^\]]*\]/g, '').trim().split(/[\s>+~]+/).pop() ?? '').matchAll(/\.([\w-]+)/g)].map((m) => m[1]!))))
 /** Cut, but never by somebody: numbers and times (`num`) are left out by themselves. */
 const OWN = new Set(Object.entries({
-  'the app\'s own words, a name in them by inSentence()': ['App.tsx: .channel-name', 'Forum.tsx: .forum-tag-name', 'MoveFromDiscord.tsx: .settings-item-note', 'Overview.tsx: .ov-line',
-    'Panels.tsx: .ov-line', 'Settings.tsx: .settings-item-note', 'SettingsKit.tsx: .settings-item-note', 'SettingsPeople.tsx: .settings-item-note', 'TerminalPage.tsx: .chat-sub', 'TerminalPage.tsx: .tm-left', 'TerminalPage.tsx: .title-text',
+  'the app\'s own words, a name in them by inSentence()': ['App.tsx: .channel-name', 'Forum.tsx: .forum-tag-name', 'MoveFromDiscord.tsx: .settings-item-note', 'NeedCard.tsx: .ov-line',
+    'Settings.tsx: .settings-item-note', 'SettingsKit.tsx: .settings-item-note', 'SettingsPeople.tsx: .settings-item-note', 'TerminalPage.tsx: .chat-sub', 'TerminalPage.tsx: .tm-left', 'TerminalPage.tsx: .title-text',
     'ThreadCard.tsx: .thread-peek-when', 'Unheard.tsx: .pearl-words', 'Voice.tsx: .chat-sub', 'WorkspaceList.tsx: .sheet-item-text', 'usage/plans-view.tsx: .pl-kind', 'usage/plans-view.tsx: .pl-label', 'vocorum-commands.tsx: .vcard-title'],
   'what a program answered, in English': ['Composer.tsx: .upload-reason', 'Resume.tsx: .resume-error-text', 'Resume.tsx: .what'],
-  'a name in plain letters: a computer, a service, a model, an address': ['Finds.tsx: .find-sub', 'Logs.tsx: .log-source', 'NewThreadModel.tsx: .model-pill-name', 'NewThreadModel.tsx: .new-thread-model-note',
+  'a name in plain letters: a computer, a service, a model, an address': ['Finds.tsx: .find-sub', 'Logs.tsx: .log-source', 'Running.tsx: .run-on', 'NewThreadModel.tsx: .model-pill-name', 'NewThreadModel.tsx: .new-thread-model-note',
     'TerminalPage.tsx: .tm-record-machine', 'ThreadCard.tsx: .thread-peek-model-name', 'vocorum-commands.tsx: .vcard-name'],
-  'its parts have a direction each': ['SearchPage.tsx: .result-where', 'dock/DockList.tsx: .dm-last'],
+  'its parts have a direction each': ['NeedCard.tsx: .ov-where', 'Overview.tsx: .ov-where', 'Panels.tsx: .ov-where', 'SearchPage.tsx: .result-where', 'dock/DockList.tsx: .dm-last'],
 }).flatMap(([, list]) => list))
 test('what cuts a name takes its direction from it', () => {
   const open = new Set<string>()

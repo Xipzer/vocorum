@@ -229,7 +229,7 @@ export const STATES: Surface[] = [
   { name: 'agents at rest', walk: async (at) => {
     await resting(at)
     await channels(at, at.s.mill.id); await openDashboardTab(at.p, 'Running', at.touch)
-    await at.p.locator('.agents-panel .ov-item .tally').nth(1).waitFor(); await at.look('Agents, one at rest and how far its work is')
+    await at.p.locator('.agents-panel :is(.ov-item, .run-row) .tally').nth(1).waitFor(); await at.look('Agents, one at rest and how far its work is')
   } },
   { name: 'an agent that sleeps', walk: async (at) => {
     const { p, press, look, s, screen } = at
@@ -294,7 +294,9 @@ export const STATES: Surface[] = [
     }
   } },
   { name: 'the model of a run', walk: async (at) => {
-    await panel(at, 'Running'); await at.press(at.p.locator('.run-model button').first()); await at.p.waitForTimeout(500); await at.look('Menu, the model of a run')
+    await panel(at, 'Running'); 
+    if (at.touch) { await menu(at, at.p.locator('.run-row .run-hold').first()); await at.press(at.p.getByRole('menuitem', { name: 'Change Model' })) } else await at.press(at.p.locator('.run-model button').first())
+     await at.p.waitForTimeout(500); await at.look('Menu, the model of a run')
   } },
   { name: 'his status', walk: async (at) => {
     const { p, press, look } = at

@@ -44,7 +44,7 @@ const OWN: Surface[] = [
 const BOTH = { 'One service, its history': 'button', 'One service, what a restart did': 'button', 'Settings, Setup and health, together with Discord': 'button' }
 const SEEN = {
   computer: { ...BOTH, 'Agents, five at work': 'sign', 'Services, a row': 'sign', 'Services, a program an agent started': 'sign', 'At work, all of it': 'button' },
-  phone: { ...BOTH, 'Page of a thread, its agent at work': 'button', 'Agents, five at work': 'button', 'At work, all of it': 'button sign' },
+  phone: { ...BOTH, 'Page of a thread, its agent at work': 'button', 'Agents, five at work': 'sign', 'At work, all of it': 'button sign' },
 }
 for (const screen of ['computer', 'phone'] as const) check.concurrent(`what stops something has one look, also where it comes and goes: ${screen}`, async () => {
   const { f, s } = await filled(), wrong: Record<string, string[]> = {}, seen: Record<string, string> = {}
@@ -64,14 +64,14 @@ check('on a phone the Stop of each running agent takes no room of its own', asyn
   let read: unknown
   await walkSurfaces(f, s, 'phone', async (p) => {
     read = await p.locator('.run-row').evaluateAll((rows) => {
-      const tall = () => rows.map((row) => row.getBoundingClientRect().height), buttons = rows.map((row) => row.querySelector<HTMLElement>('.run-tools .button')!)
-      const at = buttons.map((one, i) => { const r = one.getBoundingClientRect(), row = rows[i]!.getBoundingClientRect(), words = rows[i]!.querySelector('.ov-main')!.getBoundingClientRect(); return [r.height, Math.round(r.right - words.right), r.bottom < row.bottom - 6 && r.right < row.right - 6].join() })
+      const tall = () => rows.map((row) => row.getBoundingClientRect().height), buttons = rows.map((row) => row.querySelector<HTMLElement>('.run-tools .soft-danger')!)
+      const at = buttons.map((one, i) => { const r = one.getBoundingClientRect(), sign = one.querySelector('svg')!.getBoundingClientRect(), row = rows[i]!.getBoundingClientRect(); return [Math.min(r.width, 44), Math.round(row.right - sign.right), Math.round(sign.top + sign.height / 2 - row.top - row.height / 2)].join() })
       const withIt = tall()
       for (const one of buttons) one.style.display = 'none'
       return { at: [...new Set(at)], same: withIt.join() === tall().join(), rows: rows.length }
     })
   }, /^five agents$/, undefined, OWN)
-  expect(read).toEqual({ at: ['32,0,true'], same: true, rows: 5 })
+  expect(read).toEqual({ at: ['32,12,0'], same: true, rows: 5 })
 }, 120_000)
 
 check('one that is drawn another way is found', async () => {

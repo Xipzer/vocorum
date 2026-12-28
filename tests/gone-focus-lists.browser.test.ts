@@ -52,7 +52,7 @@ test.skipIf(!ready)('Agents, Waiting: a request dismissed by the keyboard gives 
     await p.route('**/client/overview*', (r) => r.fulfill({ json: { machines: [], sessions: asks(), server_time_ms: Date.now() } }))
     await f.go(p, `#/c/${f.demo.kimaki.id}`)
     await openDashboardTab(p, 'Waiting')
-    const asked = p.locator('.agents-panel .ov-item')
+    const asked = p.locator('.agents-panel :is(.ov-item, .run-row)')
     await asked.first().hover()
     expect(await goneBy(p, asked.first().getByRole('button', { name: 'Dismiss' }), asked, 1)).toBe('list panel-body')
   } finally { await p.context().close() }
@@ -184,7 +184,7 @@ test.skipIf(!ready)("a phone: a request answered by a finger's tap on its choice
     await p.getByRole('button', { name: 'Channels' }).first().tap()
     await p.locator('.user-panel > .agents-button').tap()
     await p.locator('.agents-panel').getByRole('tab', { name: /^Waiting/ }).tap()
-    const rows = p.locator('.agents-panel .ov-item')
+    const rows = p.locator('.agents-panel :is(.ov-item, .run-row)')
     await expect.poll(() => rows.count()).toBe(2)
     await rows.first().getByRole('button', { name: 'Alpha', exact: true }).tap()
     await expect.poll(() => rows.count()).toBe(1)

@@ -10,6 +10,3 @@ export function Led({ by = '', lead, text, children = text }: { by?: string; lea
   if (way !== 'rtl' && his !== 'rtl') return <>{by && <E>{by}</E>}{lead}{children}</>
   return <span className="led">{by && <span className="led-by" dir={his}><E>{by}</E></span>}<span className="led-lead">{lead}</span><span dir={way}>{children}</span></span>
 }
-
-/** Somebody's title and then the app's words on the same line: the title keeps its place at the row's icon. */
-export const Leads = ({ text }: { text: string }) => directionOf(text) === 'rtl' ? <bdi dir="rtl" className="leads">{text}</bdi> : <>{text}</>

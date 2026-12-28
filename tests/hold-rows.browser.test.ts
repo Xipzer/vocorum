@@ -72,7 +72,7 @@ const strip = async (p: Page, hash: string, panel: string) => {
 }
 
 const SURFACES: Surface[] = [
-  { name: 'running', menu: ['Select', 'Dismiss'], never: /^(Dismiss|Actions for|More)\b/, open: async (p, phone) => (await agentsList(p, phone, 'Running')).locator('.run-row', { hasText: 'Check tabs' }) },
+  { name: 'running', menu: ['Select', 'Change Model', 'Change Reasoning', 'Dismiss'], never: /^(Dismiss|Actions for|More)\b/, open: async (p, phone) => (await agentsList(p, phone, 'Running')).locator('.run-row', { hasText: 'Check tabs' }) },
   { name: 'waiting', menu: ['Dismiss'], never: /^(Dismiss|Actions for|More)\b/, quick: ['Dismiss'], open: async (p, phone) => (await agentsList(p, phone, 'Waiting')).locator('.ov-item', { hasText: 'Review the cover' }) },
   // A phone's and an iPad's Inbox is Discord's Notifications page: a mention is a notification row.
   { name: 'mention', menu: ['Remove Notification'], never: /^(Remove|Mark|Dismiss|Jump|Actions for|More)\b/, open: async (p, phone) => {

@@ -50,12 +50,12 @@ const CHANGES: Record<string, { act: () => void; is: (rows: string[]) => boolean
   'the last one of the background ends': { act: () => tell(rests('Shell counts', 42, 0)), is: (r) => !r.includes('Shell counts') },
 }
 for (const where of ['end', 'middle'] as const) check(`a phone, Running scrolled to its ${where}: all he sees stays by the pixel as agents start and end`, async () => {
-  const p = await running()
+  const p = await running({ width: 390, height: 600 })
   const found: Record<string, unknown> = {}
   try {
     for (const [name, { act, is }] of Object.entries(CHANGES)) {
       const at = await scrollList(p, LIST, where)
-      expect(at, 'the list scrolls').toBeGreaterThan(200)
+      expect(at, 'the list scrolls').toBeGreaterThan(100)
       await watchHeld(p, LIST)
       act()
       await expect.poll(async () => is(await rows(p)), { timeout: 5000 }).toBe(true)
@@ -78,17 +78,17 @@ check('one that ends in view: what stands above it stays, and what is below clos
       const w = window as unknown as { sets: string[] }, { animate } = Element.prototype
       w.sets = []
       Element.prototype.animate = function (...how) {
-        if (this.closest(list) && this.matches('.ov-item')) w.sets.push(`${this.querySelector('.ov-title')?.textContent}: ${(how[0] as Keyframe[])[0]!['transform']}`)
+        if (this.closest(list) && this.matches(':is(.ov-item, .run-row)')) w.sets.push(`${this.querySelector('.ov-title')?.textContent}: ${(how[0] as Keyframe[])[0]!['transform']}`)
         return animate.apply(this, how)
       }
     }, LIST)
-    const above = p.locator(`${LIST} .ov-item`, { hasText: 'Rope lengths' }), below = p.locator(`${LIST} .ov-item`, { hasText: 'Buoy lights' }), before = (await above.boundingBox())!.y, under = (await below.boundingBox())!.y
+    const above = p.locator(`${LIST} :is(.ov-item, .run-row)`, { hasText: 'Rope lengths' }), below = p.locator(`${LIST} :is(.ov-item, .run-row)`, { hasText: 'Buoy lights' }), before = (await above.boundingBox())!.y, under = (await below.boundingBox())!.y
     tell(rests('Chart copies', 6, 0))
     await expect.poll(async () => (await rows(p)).includes('Chart copies')).toBe(false)
     await p.waitForTimeout(700)
     expect(Math.abs((await above.boundingBox())!.y - before)).toBeLessThan(1)
     const gap = Math.round(under - (await below.boundingBox())!.y)
-    expect(gap).toBeGreaterThan(60)
+    expect(gap).toBe(52)
     const sets = await p.evaluate(() => (window as unknown as { sets: string[] }).sets)
     expect(sets[0]).toBe(`Buoy lights: translate(0px, ${gap}px)`)
     expect(new Set(sets).size, 'each goes once').toBe(sets.length)
@@ -98,7 +98,7 @@ check('one that ends in view: what stands above it stays, and what is below clos
 check('at the very top a new one pushes the others down; under his finger nothing moves until he lets go', async () => {
   const p = await running()
   try {
-    const row = p.locator(`${LIST} .ov-item`, { hasText: 'Lamp list' }), at = (await row.boundingBox())!, before = at.y
+    const row = p.locator(`${LIST} :is(.ov-item, .run-row)`, { hasText: 'Lamp list' }), at = (await row.boundingBox())!, before = at.y
     const finger = (type: 'touchstart' | 'touchend') => row.evaluate((el, type) => {
       const target = el.querySelector('.ov-title')!, make = document as unknown as { createTouch?: (...a: unknown[]) => Touch; createTouchList?: (...t: Touch[]) => TouchList }
       const old = (() => { try { new Touch({ identifier: 1, target, clientX: 0, clientY: 0 }); return false } catch { return true } })(), { left, top } = target.getBoundingClientRect()
@@ -114,7 +114,7 @@ check('at the very top a new one pushes the others down; under his finger nothin
     expect(await rows(p)).toEqual([...AT_WORK, ...AT_REST])
     await finger('touchend')
     await expect.poll(async () => (await rows(p))[0]).toBe('New sails')
-    await expect.poll(async () => Math.round((await row.boundingBox())!.y - before)).toBeGreaterThan(80)
+    await expect.poll(async () => Math.round((await row.boundingBox())!.y - before)).toBe(52)
   } finally { await p.context().close() }
 }, 60_000)
 

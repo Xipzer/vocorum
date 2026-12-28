@@ -29,7 +29,7 @@ const state = (p: Page) => p.locator('.machines-panel .db-machine-state')
 test.skipIf(!behaviour)('a dismissed question or failure leaves the numbers with its row, and Undo brings it back', async () => {
   const p = await page()
   const dismiss = async (title: string) => {
-    const row = p.locator('.agents-panel .ov-item', { hasText: title })
+    const row = p.locator('.agents-panel :is(.ov-item, .run-row)', { hasText: title })
     await row.hover()
     await row.getByRole('button', { name: 'Dismiss' }).click()
     await row.waitFor({ state: 'detached' })
@@ -40,7 +40,7 @@ test.skipIf(!behaviour)('a dismissed question or failure leaves the numbers with
     await openDashboardTab(p, 'Failed')
     await dismiss('Publish the preview')
     await openDashboardTab(p, 'Waiting')
-    expect(await p.locator('.agents-panel h3').innerText()).toMatch(/^Needs you 1$/i)
+    expect((await p.locator('.agents-panel h3').innerText()).trim()).toMatch(/^Needs you\s1$/i)
     await dismiss('Review the cover')
     await badge.waitFor({ state: 'detached' })
     await p.getByRole('button', { name: 'Undo' }).click()

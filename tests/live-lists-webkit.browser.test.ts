@@ -85,13 +85,13 @@ test.skipIf(!ready)('WebKit: Agents keeps its place when a question arrives abov
   await steady(
     p,
     p.locator('.agents-panel .panel-body'),
-    p.locator('.agents-panel .ov-item', { hasText: 'Task 03' }),
+    p.locator('.agents-panel :is(.ov-item, .run-row)', { hasText: 'Task 03' }),
     async () => {
       const starter = await say(demo.kimaki.id, 'One more question, please')
       const asked = await demo.kimaki.threads.create({ name: 'Arrived question', startMessage: starter.id })
       await asked.send('**Question:** Left or right?')
     },
-    p.locator('.agents-panel .ov-item', { hasText: 'Arrived question' }),
+    p.locator('.agents-panel :is(.ov-item, .run-row)', { hasText: 'Arrived question' }),
   )
   await p.context().close()
 }, 60_000)

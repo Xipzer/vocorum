@@ -92,7 +92,7 @@ async function fixture(theme: string, phone: boolean) {
   // buttons on it, a question's named after its message); a hold opens its sheet, Remove Notification first, and More has Mark All as Read.
   const row = (title: string) => panel.locator(`.notif-open[aria-label*=" in ${title},"]`)
   const count = async (n: number) => {
-    await expect.poll(() => panel.locator(phone ? '.notif[data-mention]' : '.result.thread-row').count(), { timeout: 3200 }).toBe(n)
+    await expect.poll(() => panel.locator(phone ? '.notif[data-mention]' : '.need-card').count(), { timeout: 3200 }).toBe(n)
     // The bell counts each thing once, where it belongs (lesser point 2): a session waiting on
     // him is on the Agents icon, so the bell counts the listed sessions that are not waiting (the failed one).
     const listed = phone
@@ -100,7 +100,7 @@ async function fixture(theme: string, phone: boolean) {
       : null
     const waiting = phone
       ? listed!.filter(id => sessions.some(s => s.state === 'waiting' && 'ask' in s && s.ask?.messageId === id)).length
-      : await panel.locator('.result.thread-row .st.waiting').count()
+      : await panel.locator('.need-card .st.waiting').count()
     const bellCount = n - waiting
     await expect.poll(() => bell.getAttribute('aria-label'), { timeout: 3200 }).toBe(bellCount ? `Inbox: ${bellCount} waiting for you` : 'Inbox')
   }

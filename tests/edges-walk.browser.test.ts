@@ -55,7 +55,6 @@ const MEANT: Array<[place: RegExp, px: number, why: string]> = [
   [/^near (top|bottom) .* in div\.message(\.[\w-]+)*, pressed$/, 1, 'the lines of a chat stand as close as that'],
   [/^near (top|bottom) .* in div\.log-row(\.\w+)*(, pressed)?$/, 1, 'the lines of a log stand as close as that, and one of them is picked'],
   [/^near (left|right) .* in button\.(vcard-row|voice-mini-source), pressed$/, 4, 'a small row over the messages'],
-  [/^near (left|right) .* in \.run-model > button, pressed$/, 6, 'a button as wide as its words'],
   [/^near top \.day-divider > span in div\.cm-row\.aged, pressed$/, 1, 'the day over its first row lights with it'],
   [/^near right span\.num in button\.link-chip(, pressed)?$/, 4, 'a pill'],
   [/^near (left|right) \.tm-keys > button in \.tm-keys > button(, pressed)?$/, 3, 'as many keys as fit the narrowest phone'],

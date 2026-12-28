@@ -61,7 +61,9 @@ export const sameParts = (p: Page, screen: Screen): Promise<string[]> => p.evalu
         lines.push(...[...range.getClientRects()].filter((r) => r.width > 1 && r.height > 4 && r.left >= box.right - 1 && r.left - box.right < 40))
       }
       if (lines.length) {
-        const first = lines.reduce((a, b) => (b.top < a.top ? b : a)), off = Math.abs(first.top + first.height / 2 - box.top - box.height / 2)
+        // (A row of two lines has it on the middle of both.)
+        const first = lines.reduce((a, b) => (b.top < a.top ? b : a)), last = lines.reduce((a, b) => (b.bottom > a.bottom ? b : a)), middle = box.top + box.height / 2, two = row.closest('.run-row, .today-row, .service-row.two')
+        const off = Math.min(Math.abs(first.top + first.height / 2 - middle), two ? Math.abs((first.top + last.bottom) / 2 - middle) : Infinity)
         if (off > 2.5) out.push(`the dot of ${name(row)} "${words(row)}" is ${Math.round(off)} beside its first line`)
       }
     }

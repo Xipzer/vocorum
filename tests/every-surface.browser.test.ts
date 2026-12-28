@@ -68,8 +68,8 @@ test.skipIf(!classic).concurrent('one left and one right edge for all that stand
     read[where] = await p.locator('.self-flyout, .side-panel.popout').last().evaluate((panel) => {
       const all = (of: string) => [...panel.querySelectorAll<HTMLElement>(of)].filter((e) => e.checkVisibility()).map((e) => e.getBoundingClientRect())
       const at = (of: string, side: 'left' | 'right') => [...new Set(all(of).map((r) => Math.round(r[side])))].length
-      const rows = '.reminder-row, .inbox-alert, .inbox-card'
-      return { rows: all(rows).length > 3, left: at(rows, 'left'), right: at(rows, 'right'), words: at('.reminder-main', 'left'), crosses: at('.reminder-cancel:last-of-type svg, .alert-dismiss svg', 'right') }
+      const rows = '.reminder-row, .need-card, .inbox-card'
+      return { rows: all(rows).length > 3, left: at(rows, 'left'), right: at(rows, 'right'), words: at('.reminder-main', 'left'), crosses: at('.reminder-cancel:last-of-type svg, .need-card > .ov-dismiss svg', 'right') }
     })
   }, /^(inbox|agents)$/)
   expect(read).toEqual(Object.fromEntries(['Inbox, For you', 'Agents, Scheduled'].map((where) => [where, { rows: true, left: 1, right: 1, words: 1, crosses: 1 }])))
@@ -114,26 +114,20 @@ for (const screen of ['computer', 'phone'] as const) test.skipIf(!classic).concu
   expect(beside).toEqual({ Search: 0, 'Search, what it found': 0, Media: 0, Links: 0, Files: 0 })
 }, 300_000)
 
-// The head of the runs is his while he picks: it stays under the tabs as they scroll, and it went down by its own margin as
-// Select was pressed.
-for (const screen of ['computer', 'phone'] as const) test.skipIf(!classic).concurrent(`the head of the running threads keeps its place while some are picked: ${screen}`, async () => {
+// What he can do with the runs he picks stands over the tabs, in their place: nothing in the list moves as Select is pressed, and
+// it is there however far the list is scrolled.
+for (const screen of ['computer', 'phone'] as const) test.skipIf(!classic).concurrent(`the running threads keep their place while some are picked: ${screen}`, async () => {
   const { f, s } = await (all ??= startFold().then(async (f) => ({ f, s: await fillSurfaces(f) })))
-  const tops: number[] = []
-  let stuck: unknown
+  const tops: number[][] = []
+  let bar: unknown
   await walkSurfaces(f, s, screen, async (p, where) => {
     if (where !== 'Agents, Running' && where !== 'Agents, runs picked') return
-    tops.push(await p.locator('.run-head h3').evaluate((el) => Math.round(el.getBoundingClientRect().top)))
-    if (where === 'Agents, runs picked') stuck = await p.locator('.run-head').evaluate((head) => {
-      const body = head.closest<HTMLElement>('.panel-body')!
-      body.style.cssText = 'flex: none; height: 120px'
-      body.scrollTop = 40
-      const by = [body.scrollTop, Math.round(head.getBoundingClientRect().top - body.getBoundingClientRect().top)]
-      body.style.cssText = ''
-      return by
-    })
+    tops.push(await p.locator('.agents-panel :is(.run-head, .run-row)').evaluateAll((all) => all.map((el) => Math.round(el.getBoundingClientRect().top))))
+    if (where === 'Agents, runs picked') bar = await p.locator('.run-bar').evaluate((el) => { const a = el.getBoundingClientRect(), b = el.closest('.dashboard-tabs')!.getBoundingClientRect(); return [a.left - b.left, a.top - b.top, a.right - b.right, a.bottom - b.bottom].map(Math.round) })
   }, /^agents$/)
+  expect(tops[0]!.length).toBeGreaterThan(1)
   expect(tops).toEqual([tops[0], tops[0]])
-  expect(stuck).toEqual([40, 0])
+  expect(bar).toEqual([0, 0, 0, 0])
 }, 300_000)
 
 // A computer's list of members is a column under the chat's own head, with none of its own and a line at its edge. An iPad's is a

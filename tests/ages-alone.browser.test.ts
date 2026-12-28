@@ -21,8 +21,8 @@ test.skipIf(!behaviour)('ages and the run clock move, and only the rows that say
     await openDashboardTab(p, 'Failed')
     // Off the rows: under the pointer a row's age gives its place to Dismiss.
     await p.mouse.move(2, 400)
-    const age = (title: string) => p.locator('.ov-item', { hasText: title }).locator('.ov-age').innerText()
-    await p.locator('.ov-item', { hasText: 'Just failed' }).waitFor()
+    const age = (title: string) => p.locator(':is(.ov-item, .run-row)', { hasText: title }).locator('.ov-age').innerText()
+    await p.locator(':is(.ov-item, .run-row)', { hasText: 'Just failed' }).waitFor()
     const ages = async () => [await age('Just failed'), await age('Failed this morning'), await age('Failed two days ago')]
     await expect.poll(ages).toEqual(['now', '2h', '2d'])
     const draws = () => p.evaluate(() => (window as unknown as { perfLog: () => { draws: Record<string, number> } }).perfLog().draws)
@@ -53,7 +53,7 @@ test.skipIf(!behaviour)('a run keeps its clock while the pointer rests on it and
     await p.route('**/client/overview*', (r) => r.fulfill({ json: { machines: [], sessions: [run], server_time_ms: Date.now() } }))
     await f.go(p, NO_CHAT)
     await openDashboardTab(p, 'Running')
-    const row = p.locator('.ov-item', { hasText: 'A run' })
+    const row = p.locator(':is(.ov-item, .run-row)', { hasText: 'A run' })
     await row.hover()
     expect(await row.locator('.ov-age').textContent()).toBe('5m')
     f.hub.events.send('SESSION_STATE', { ...run, lastStep: 'Writing', server_time_ms: Date.now() }, { channelId: id })

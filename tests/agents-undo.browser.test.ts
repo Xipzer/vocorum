@@ -28,7 +28,7 @@ const open = async (size: { width: number; height: number }, touch: boolean) => 
   await (touch ? button.tap() : button.click())
   return p
 }
-const titles = (p: Page) => p.locator('.agents-panel .ov-item .ov-title').evaluateAll((all) => all.map((t) => t.firstChild?.textContent?.trim() ?? ''))
+const titles = (p: Page) => p.locator('.agents-panel :is(.ov-item, .run-row) .ov-title').evaluateAll((all) => all.map((t) => t.firstChild?.textContent?.trim() ?? ''))
 const strip = (p: Page) => p.locator('.agents-panel .cm-toast')
 const undo = (p: Page) => strip(p).getByRole('button', { name: 'Undo' })
 
@@ -37,9 +37,9 @@ test.skipIf(!behaviour)('a desktop: Dismiss offers Undo, which brings every row 
   try {
     const panel = p.locator('.agents-panel')
     await panel.getByRole('tab', { name: /^Waiting/ }).click()
-    await panel.locator('.ov-item', { hasText: 'Pick the cover art' }).waitFor()
+    await panel.locator(':is(.ov-item, .run-row)', { hasText: 'Pick the cover art' }).waitFor()
     for (const title of ['Release notes for 2.4', 'Pick the cover art']) {
-      const row = panel.locator('.ov-item', { hasText: title })
+      const row = panel.locator(':is(.ov-item, .run-row)', { hasText: title })
       await row.hover()
       await row.getByRole('button', { name: 'Dismiss' }).click()
       await row.waitFor({ state: 'detached' })
@@ -55,7 +55,7 @@ test.skipIf(!behaviour)('a desktop: Dismiss offers Undo, which brings every row 
     await expect.poll(() => titles(p)).toEqual(['Release notes for 2.4', 'Pick the cover art'])
     // A run finished before today: Dismiss also reads it; Undo puts its row back.
     await panel.getByRole('tab', { name: /^Today/ }).click()
-    const done = panel.locator('.ov-item', { hasText: 'Tidy the changelog' })
+    const done = panel.locator(':is(.ov-item, .run-row)', { hasText: 'Tidy the changelog' })
     await done.hover()
     await done.getByRole('button', { name: 'Dismiss' }).click()
     await done.waitFor({ state: 'detached' })
@@ -69,7 +69,7 @@ test.skipIf(!behaviour)('a desktop: Undo stays while the pointer is on it, and g
   try {
     const panel = p.locator('.agents-panel')
     await panel.getByRole('tab', { name: /^Waiting/ }).click()
-    const row = panel.locator('.ov-item', { hasText: 'Pick the cover art' })
+    const row = panel.locator(':is(.ov-item, .run-row)', { hasText: 'Pick the cover art' })
     await row.hover()
     await row.getByRole('button', { name: 'Dismiss' }).click()
     await undo(p).hover()
@@ -87,7 +87,7 @@ for (const [name, size] of [['a phone', { width: 390, height: 844 }], ['an iPad'
     try {
       const panel = p.locator('.agents-panel')
       await panel.getByRole('tab', { name: /^Waiting/ }).tap()
-      const row = panel.locator('.ov-item', { hasText: 'Release notes for 2.4' })
+      const row = panel.locator(':is(.ov-item, .run-row)', { hasText: 'Release notes for 2.4' })
       await row.locator('.hold-row-quick > button[data-action="dismiss"]').tap()
       await row.waitFor({ state: 'detached' })
       await expect.poll(() => strip(p).textContent()).toMatch(/^Row dismissed/)
@@ -95,7 +95,7 @@ for (const [name, size] of [['a phone', { width: 390, height: 844 }], ['an iPad'
       await row.waitFor()
       // A running row has no quick Dismiss: its hold menu's Dismiss offers the same Undo.
       await panel.getByRole('tab', { name: /^Running/ }).tap()
-      const run = panel.locator('.ov-item', { hasText: 'Fix the flaky gateway test' })
+      const run = panel.locator(':is(.ov-item, .run-row)', { hasText: 'Fix the flaky gateway test' })
       await holdRow(run.locator('.hold-row[data-hold]'))
       await p.locator('.sheet-layer .sheet-item', { hasText: 'Dismiss' }).tap()
       await run.waitFor({ state: 'detached' })

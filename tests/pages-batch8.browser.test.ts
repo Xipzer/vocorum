@@ -36,7 +36,7 @@ test.skipIf(!behaviour)('Ctrl+Shift+E in the open Inbox marks its top entry read
     // For you: the top entry first. The demo session waits on a question, so its Needs you alert
     // heads the tab; one press reads it and leaves the mention unread, the next reads the mention.
     const mention = p.locator('.inbox-panel .mention-row', { hasText: 'lighthouse survey' })
-    const alert = p.locator('.inbox-panel .inbox-alert')
+    const alert = p.locator('.inbox-panel .need-card')
     await expect.poll(() => mention.getAttribute('class')).toContain('unread')
     await alert.first().waitFor()
     await p.keyboard.press('Control+Shift+E')

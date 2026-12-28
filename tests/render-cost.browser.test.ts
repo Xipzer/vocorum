@@ -326,7 +326,7 @@ test.skipIf(!ready)('an agent working in another thread does not draw the open W
 test.skipIf(!ready)('with the Agents menu open, messages elsewhere and other people\'s presence draw no row of it or of the channel list', async () => {
   await visit(page, `${origin}/${NO_CHAT}`)
   await openDashboardTab(page, 'Waiting')
-  await page.locator('.agents-panel .ov-item').first().waitFor()
+  await page.locator('.agents-panel :is(.ov-item, .run-row)').first().waitFor()
   await quiet()
   const before = { rows: await draws('overview-row'), list: await draws('sidebar') }
   expect(before.rows).toBeGreaterThan(0)

@@ -7,6 +7,7 @@ import type { Ask } from './AskAgent.tsx'
 import { useFleet } from './fleet.ts'
 import { HoldRow } from './HoldRow.tsx'
 import { lastRead } from './last-read.ts'
+import { ServiceLine } from './ServiceLine.tsx'
 import { room, SERVICE_DOT, SERVICE_LABEL, serviceBroken, short } from './service-words.ts'
 import { store, useStore } from './store.ts'
 import { ageIn } from './time-format.ts'
@@ -126,15 +127,9 @@ export function OtherServices({ name, services, earlier, all, onAsk }: { name: s
       <div className="db-card">
         {rows.map((s) => (
           <HoldRow key={s.unit} className="service-hold" label={short(s.unit)} actions={[{ id: 'ask', label: 'Ask Agent', name: `Ask agent about ${short(s.unit)}`, icon: 'robot', run: (row) => onAsk(s, row) }]}>
-            <div className="service-row">
-              <span className="service-line">
-                <i className={`st ${SERVICE_DOT[s.status]}`} role="img" aria-label={SERVICE_LABEL[s.status]} />
-                <b>{short(s.unit)}</b>
-                <span className="service-meta num">{whenOf(s)}</span>
-                <span className="service-about" dir="auto">{s.description}</span>
-                {s.memory ? <span className="service-memory num">{room(s.memory)}</span> : null}
-              </span>
-              {s.error && serviceBroken(s.status) && <span className="service-why" dir="auto">{s.error}</span>}
+            <div className={`service-row${s.error && serviceBroken(s.status) ? ' two' : ''}`}>
+              <ServiceLine dot={SERVICE_DOT[s.status]} state={SERVICE_LABEL[s.status]} name={short(s.unit)} meta={whenOf(s)} about={s.description} end={s.memory ? room(s.memory) : null}
+                under={s.error && serviceBroken(s.status) && <span className="service-why" dir="auto">{s.error}</span>} />
             </div>
           </HoldRow>
         ))}

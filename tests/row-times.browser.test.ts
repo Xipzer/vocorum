@@ -83,13 +83,13 @@ for (const [name, size] of [['a phone', { width: 390, height: 844 }], ['an iPad'
       if (size.width < 768) await p.getByRole('button', { name: 'Channels' }).first().tap()
       await p.locator('.user-panel > .agents-button').tap()
       const panel = p.locator('.agents-panel')
-      const tab = async (which: RegExp) => { await panel.getByRole('tab', { name: which }).tap(); await rest(p, panel.locator('.ov-item')) }
+      const tab = async (which: RegExp) => { await panel.getByRole('tab', { name: which }).tap(); await rest(p, panel.locator(':is(.ov-item, .run-row)')) }
       await tab(/^Waiting/)
-      expect(await times(panel.locator('.ov-item'), '.ov-title', '.ov-age')).toEqual([beside('Fix'), beside('Release notes for 2.4')])
+      expect(await times(panel.locator(':is(.ov-item, .run-row)'), '.ov-title', '.ov-age')).toEqual([beside('Fix'), beside('Release notes for 2.4')])
       await tab(/^Failed/)
-      expect(await times(panel.locator('.ov-item'), '.ov-title', '.ov-age')).toEqual([beside('Move site to static hosting')])
+      expect(await times(panel.locator(':is(.ov-item, .run-row)'), '.ov-title', '.ov-age')).toEqual([beside('Move site to static hosting')])
       await tab(/^Today/)
-      expect(await times(panel.locator('.ov-item'), '.ov-title', '.ov-age')).toEqual([beside('Tidy the changelog')])
+      expect(await times(panel.locator(':is(.ov-item, .run-row)'), '.ov-title', '.ov-age')).toEqual([beside('Tidy the changelog')])
       expect(await times(panel.locator('.today-row'), '.today-title', '.today-time')).toEqual(['Fix', 'Fix the flaky gateway test', 'Move site to static hosting', 'Release notes for 2.4'].map(beside))
       await panel.getByRole('tab', { name: /^Asked/ }).tap()
       await rest(p, panel.locator('.asked-row'))

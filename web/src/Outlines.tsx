@@ -67,7 +67,10 @@ function Found({ i }: { i: number }) {
   </div>
 }
 const Kept = ({ i }: { i: number }) => (
-  <div className="reminder-row scheduled"><span className="reminder-main"><span className="reminder-when num"><Sign size={14} /><Unread of="Tomorrow at 09:00" /></span><span className="reminder-text">{said(i)}</span></span></div>
+  <div className="reminder-row scheduled"><span className="reminder-main planned"><i className="shape-to-come plan-sign" style={{ width: 16, height: 16 }} /><span className="reminder-text">{cut(i)}</span><span className="reminder-when num"><Unread of="Tomorrow at 09:00 · #harbour" /></span></span></div>
+)
+const Run = ({ i }: { i: number }) => (
+  <div className="run-row"><span className="run-pick"><Dot /></span><div className="run-two"><div className="run-name"><span className="ov-title">{name(i)}</span></div><div className="run-says"><span className="ov-line"><Unread of="Working · Large model · High" /></span></div></div><span className="ov-age num"><Unread of="4m" /></span></div>
 )
 const Linked = ({ i }: { i: number }) => (
   <div className="result link-item"><span className="link-open"><span className="link-title"><Dot /><b>{name(i)}</b></span><span className="link-where"><Unread of="#harbour · Studio" /></span><span className="link-last">{cut(i)}</span></span></div>
@@ -82,10 +85,9 @@ const Reactor = ({ i }: { i: number }) => <li className="reactions-user"><Face /
 const Find = ({ i }: { i: number }) => <div className="find-row"><span className="find-mark shape-to-come" /><span className="find-text"><b>{name(i)}</b><span className="find-sub"><Unread of="example.com/harbour/times" /></span></span></div>
 const Tile = () => <div className="search-media-tile shape-to-come" />
 const Session = ({ i }: { i: number }) => (
-  <div className="ov-item"><span className="ov-main"><Dot /><span className="ov-title">{name(i)}{' '}<span className="ov-where"><Unread of="harbour · Studio" /></span></span><span className="ov-age num"><Unread of="4m" /></span></span><div className="ov-line">{cut(i)}</div></div>
+  <div className="ov-item need-card"><span className="ov-main"><Dot /><span className="ov-title">{name(i)}</span><span className="ov-age num"><Unread of="4m" /></span><span className="ov-where"><Unread of="harbour · Studio" /></span></span><div className="ov-line">{cut(i)}</div></div>
 )
-// Its last answer takes two lines nearly always; beside a name in the middle of its row, one line fewer put the name lower.
-const Done = ({ i }: { i: number }) => <div className="today-row"><span className="today-main"><Dot /><span className="today-head"><span className="today-title">{name(i)}</span><span className="today-time num"><Unread of="12:41" /></span></span><span className="today-text">{said(0)}</span></span></div>
+const Done = ({ i }: { i: number }) => <div className="today-row two"><span className="today-main"><Dot /><span className="today-head"><span className="today-title">{name(i)}</span><span className="today-time num"><Unread of="12:41" /></span></span><span className="today-text">{cut(i)}</span></span></div>
 const Earlier = ({ i }: { i: number }) => <div className="today-main"><span className="today-text">{said(i + 1)}</span><span className="today-time num"><Unread of="12:41" /></span></div>
 const Ask = ({ i }: { i: number }) => (
   <section><h3 className="db-list-head"><Unread of="Needs you 3" /></h3><div className="db-card"><div className="today-row asked-row">
@@ -149,14 +151,15 @@ const LISTS = {
   'inbox mentions': { row: Chat, rows: 3, box: (rows) => <><Head of="Mentions 3" />{rows}</>, long: true },
   saved: { row: Saved, rows: 3, long: true },
   found: { row: Found, rows: 8, long: true },
-  scheduled: { row: Kept, rows: 3, box: (rows) => <><Head of="Messages 3" />{rows}</>, long: true },
+  scheduled: { row: Kept, rows: 3, box: (rows) => <section><h3 className="db-list-head"><Unread of="Messages 3" /></h3><div className="db-card">{rows}</div></section>, long: true },
   linked: { row: Linked, rows: 3, box: (rows) => <><Head of="Working 3" />{rows}</>, long: true },
   notice: { row: Notice, rows: 8, box: (rows) => <><Head of="Recent Activity" className="notif-section" />{rows}</>, long: true },
   member: { row: Member, rows: 4 },
   reactor: { row: Reactor, rows: 3 },
   find: { row: Find, rows: 8, box: (rows) => <div className="find-rows">{rows}</div>, long: true },
   tile: { row: Tile, rows: 12, box: (rows) => <div className="search-media">{rows}</div>, long: true },
-  session: { row: Session, rows: 3, box: (rows) => <div className="ov-section"><h3><Unread of="Needs you 3" /></h3>{rows}</div>, long: true },
+  session: { row: Session, rows: 3, box: (rows) => <div className="ov-section"><h3 className="db-list-head"><Unread of="Needs you 3" /></h3>{rows}</div>, long: true },
+  run: { row: Run, rows: 3, box: (rows) => <div className="run-list"><h3 className="db-list-head"><Unread of="harbour 3 Studio" /></h3><div className="db-card">{rows}</div></div>, long: true },
   done: { row: Done, rows: 4 },
   earlier: { row: Earlier, rows: 2 },
   ask: { row: Ask, rows: 4, long: true },

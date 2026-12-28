@@ -91,7 +91,7 @@ test.skipIf(!behaviour)('panels and an old Mentions link preserve the selected c
   await p.keyboard.press('Escape')
   // Scheduled lives in Agents; the rail keeps its pick.
   await openDashboardTab(p, 'Scheduled')
-  await p.locator('.panel-section', { hasText: 'Routines on Workstation' }).waitFor()
+  await p.locator('.db-list-head', { hasText: 'Routines on Workstation' }).waitFor()
   await p.keyboard.press('Escape')
   await expect.poll(active).toMatch(new RegExp(`^${f.hub.options.config.guildName}`))
   // Ctrl+I still opens the inbox; Ctrl+Alt+Down still walks the servers only.
@@ -186,7 +186,7 @@ test.skipIf(!behaviour)('Scheduled from a channel keeps that scope in Agents unt
 // The pair: the same moments on main and on this branch.
 async function scheduled(p: Page) {
   await openDashboardTab(p, 'Scheduled')
-  await p.locator('.panel-section', { hasText: 'Routines on Workstation' }).waitFor()
+  await p.locator('.db-list-head', { hasText: 'Routines on Workstation' }).waitFor()
 }
 
 test.skipIf(!stills)('stills at 1440', async () => {

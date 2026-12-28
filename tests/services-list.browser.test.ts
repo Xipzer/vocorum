@@ -105,7 +105,8 @@ test.skipIf(!ready)('what is broken stands first with its reason; the rest is fo
   try {
     expect(await panel(p).locator('.service-broken .service-line').evaluateAll((all) => all.map((el) => el.textContent))).toEqual(['price-feedcrashed 14 times', 'site-nightlyfailed 18 h ago', 'bench-h102one-off, failed 9 days ago'])
     expect(await panel(p).locator('.service-why').allInnerTexts()).toEqual(['connect ECONNREFUSED 127.0.0.1:5432', 'the search page keeps its filter after Back'])
-    expect(await words(panel(p).locator('.service-head'))).toBe('On Workstation 11 3.1 GB of 62 GB')
+    expect(await words(panel(p).locator('.service-head').first())).toBe('Failed 3')
+    expect(await words(panel(p).locator('.service-head').last())).toBe('On Workstation 11 3.1 GB of 62 GB')
     // The most memory first; what no project claims, last.
     expect((await panel(p).locator('.service-project').allInnerTexts()).map((t) => t.replace(/\s+/g, ' ').trim())).toEqual(['speech 3 2.2 GB', 'shop 4 673 MB', 'trading 2 179 MB', 'Other 2 35 MB'])
     expect(await panel(p).locator('.service-hold').count()).toBe(0)
@@ -128,7 +129,7 @@ test.skipIf(!ready)('a few services stand open, and an older hub offers no Clear
   const { p } = await open({ services: fleet('').filter((s) => /shop-web|stt|bench/.test(s.unit)), host: null })
   try {
     expect(await panel(p).locator('.service-hold .service-line > b').allInnerTexts()).toEqual(['stt', 'shop-web'])
-    expect(await words(panel(p).locator('.service-head'))).toBe('Running and scheduled 2 1.7 GB')
+    expect(await words(panel(p).locator('.service-head').last())).toBe('Running and scheduled 2 1.7 GB')
     expect(await broken(p, 'bench-h102').getByRole('button', { name: 'Clear' }).count()).toBe(0)
     expect(await broken(p, 'bench-h102').getByRole('button', { name: 'Ask agent' }).count()).toBe(1)
   } finally { await p.context().close() }
@@ -349,11 +350,11 @@ test.skipIf(!ready || stills)('started by agents: the last group, what a closed 
   const { p } = await open({ programs: await leftRunning() })
   try {
     await expect.poll(() => group(p).count()).toBe(5)
-    expect(await words(group(p).nth(0))).toBe('vite port 4183 · 2d 300 MB Closed thread · Shop pictures')
+    expect(await words(group(p).nth(0))).toBe('vite port 4183 · 2d Closed thread · Shop pictures 300 MB')
     expect(await group(p).nth(0).getByRole('img').getAttribute('aria-label')).toBe('Left running')
-    expect(await words(group(p).nth(1))).toContain('http-server port 5188 · 3d 40 MB')
-    expect(await words(group(p).nth(2))).toContain('Shell command 2× · 2h 80 MB')
-    expect(await words(group(p).nth(3))).toBe('train.py 1h 2.1 GB A thread that is not in your list')
+    expect(await words(group(p).nth(1))).toMatch(/^http-server port 5188 · 3d .* 40 MB$/)
+    expect(await words(group(p).nth(2))).toMatch(/^Shell command 2× · 2h .* 80 MB$/)
+    expect(await words(group(p).nth(3))).toBe('train.py 1h A thread that is not in your list 2.1 GB')
     // One of a thread he does not have opens nothing.
     expect(await group(p).nth(3).isDisabled()).toBe(true)
     // The last of the list, and the rest behind its own filter.
@@ -558,7 +559,7 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!ready)(`${size}: 
     expect(await rows.count()).toBe(8)
     expect(await rows.last().locator('b').innerText()).toBe('old-site')
     await panel(p).getByRole('textbox', { name: 'Find a service' }).fill('photo')
-    await expect.poll(() => panel(p).locator('.service-hold b').allInnerTexts()).toEqual(['photo-index'])
+    await expect.poll(() => panel(p).locator('.service-hold b').allTextContents()).toEqual(['photo-index'])
     expect(await panel(p).locator('.services-list').evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0)
   } finally { await p.context().close() }
 }, 60_000)

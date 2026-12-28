@@ -9,8 +9,8 @@ import { BotTag, GuestTag } from './BotTag.tsx'
 import { usePins, usePinNews } from './pin-news.ts'
 import { isMac } from './columns.ts'
 import { extensions } from './extensions.tsx'
-import { acknowledge, needAt, useInboxAlerts, type Need } from './inbox-alerts.ts'
-import { formAsks, formDid, formThread } from './open-forms.ts'
+import { acknowledge, byChat, useInboxAlerts, type Need } from './inbox-alerts.ts'
+import { formDid, formThread } from './open-forms.ts'
 import type { OpenForm } from '../../src/form-types.ts'
 import { createContext, Fragment, useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type CSSProperties, type ReactNode, type Ref } from 'react'
 import { cancellingSchedule, staysWhenRead, useScheduledCancellation, useScheduledEdits, type ScheduledWords } from './scheduled-cancel.ts'
@@ -70,7 +70,8 @@ import { approvalError } from './login.ts'
 import { CodeCard } from './SettingsPeople.tsx'
 import { goingShield, pageDrawn, pageLeaves, pageRests, pageSlide } from './nav-slide.ts'
 import { readFleetAgain, useFleetFailed } from './fleet.ts'
-import { STYLE } from './Overview.tsx'
+import { answered } from './Overview.tsx'
+import { FormCard, NeedCard, useAnswers, WaitingCard } from './NeedCard.tsx'
 import { elapsedRun } from './run-clock.ts'
 import { useMessageAge, useRunAge } from './message-age.ts'
 import { lifeOf, placedAs, shownState } from './background.ts'
@@ -91,11 +92,9 @@ import { HeadUnread, Outlines, type OutlineOf } from './Outlines.tsx'
 import { known, refused } from './known.ts'
 import { readItem, W } from './menu-words.ts'
 import { haptic } from './haptics.ts'
-import { pressControl } from './press.ts'
-import { PressesWaiting } from './Waits.tsx'
 import { FormError } from './ErrorNote.tsx'
 import { NotLoaded } from './NotLoaded.tsx'
-import { ANSWER_AFTER, Waits } from './WaitRing.tsx'
+import { Waits } from './WaitRing.tsx'
 import { Tally, Wakes } from './Tally.tsx'
 import { PressButton, usePressed } from './PressButton.tsx'
 import { useTip } from './tips.tsx'
@@ -992,10 +991,10 @@ function mentionMenu(m: Mention, unread: boolean, at: SheetAt, jump: () => void,
 // on the row and its other actions (`held`) open in the menu a hold on it brings, drawn nowhere
 // else. A channel or schedule can outlive the action that was shown: the row's controls (and
 // keyboard focus) are retired when their target changes.
-function NotificationRow({ label, title, target, desk, held, children }: { label: string; title?: string; target?: string; desk?: ReactNode; held?: ReadonlyArray<RowAction | false | null | undefined>; children: ReactNode }) {
+function NotificationRow({ label, title, target, desk, held, lined = false, children }: { label: string; title?: string; target?: string; desk?: ReactNode; /** A row of a list on a card: its button stands on its middle. */ lined?: boolean; held?: ReadonlyArray<RowAction | false | null | undefined>; children: ReactNode }) {
   const desktop = useDesktop()
   return desktop || !held?.some(Boolean) ? <>{children}{desktop && desk}</> : (
-    <HoldRow key={target} card className="notification-hold" label={label} title={title} actions={held}>{children}</HoldRow>
+    <HoldRow key={target} card={!lined} className={lined ? 'plan-hold' : 'notification-hold'} label={label} title={title} actions={held}>{children}</HoldRow>
   )
 }
 
@@ -1598,18 +1597,6 @@ export function InboxPanel({ onClose, onJump, onOpen, onForm, guildId, start, op
     if (marking || !ids.length || !ids.every(id => alerts.digests.has(id))) return
     void write(ids.map(id => alerts.digests.get(id)!), undefined, row, mention)
   }
-  const alertRow = (identity: string, title: string, says: Says, content: ReactNode) => {
-    if (!alerts.supported) return <Fragment key={identity}>{content}</Fragment>
-    const action = <button type="button" className="icon-button alert-dismiss" disabled={marking || !alerts.digests.has(identity)}
-      aria-label={`Dismiss ${title} from Inbox`} title="Dismiss from Inbox" onClick={() => void mark([identity])}>
-      <Icon name="close" />
-    </button>
-    return <TextRow says={says} className="inbox-alert" key={`${alerts.viewer}:${identity}`}>
-      <NotificationRow label={title} desk={action} held={[
-        { id: 'dismiss', label: 'Dismiss', icon: 'close', tone: 'destructive', disabled: marking || !alerts.digests.has(identity), run: () => void mark([identity]) },
-      ]}>{content}</NotificationRow>
-    </TextRow>
-  }
   const unreadCount = list?.filter(unread).length ?? 0
   // Agents' requests: pending first, then what was decided in the last 15 minutes.
   const allRequests = useStore((d) => d.requests)
@@ -1845,7 +1832,7 @@ export function InboxPanel({ onClose, onJump, onOpen, onForm, guildId, start, op
   top.current = () => {
     if (!messageTab) return
     if (tab === 'unreads') return chats[0] && store.markSeen(chats[0].id)
-    if (readAlerts.length) return void mark([readAlerts[0]!])
+    if (readAlerts.length) return void mark(cards[0]?.parts.map(p => p.identity) ?? [readAlerts[0]!])
     const m = visible?.find(unread)
     if (m) store.markSeen(m.channel.id, m.message.id)
   }
@@ -1884,18 +1871,17 @@ export function InboxPanel({ onClose, onJump, onOpen, onForm, guildId, start, op
     return m ? [[s!.id, m] as const] : []
   }))
   const askedIds = new Set([...asked.values()].map(m => m.message.id))
-  const whereOf = (project: string | null | undefined, machine: string | null | undefined) => sideBySide([project && `#${project}`, machine && machineName(machine)])
-  const needRow = (need: Need): { title: string; state: SessionSummary['state']; asks: string; says: Says; failed?: boolean; where: string; opens?: string; open: () => void } => {
-    switch (need.kind) {
-    case 'session': {
-      const s = need.session
-      return { title: plain(s.title), state: s.state, asks: askWords(s.ask) || s.error ? plain(askWords(s.ask) || failureLine(s, s.error) || '') : '', says: () => wordsIn(askWords(s.ask) || failureLine(s, s.error)), failed: !s.ask, where: whereOf(s.project, s.machine), opens: s.id, open: () => onOpen(s.id) }
-    }
-    case 'form': {
-      const { form } = need, asks = [form.title, formAsks(form)]
-      return { title: plain(formThread(store.data, form)), state: 'waiting', asks: sideBySide(asks), says: () => justText(asks.join(' · ')), where: whereOf(store.data.sessions[form.thread_id]?.project, form.machine), open: () => onForm(form) }
-    }
-    }
+  // What waits for him, on the card Agents has. Its X takes it off the Inbox, on every device of his; what he answers here goes
+  // without a word, from Agents too.
+  const cards = desktop ? byChat(needs) : []
+  const needCard = ({ session, parts, ...wait }: typeof cards[number]): ReactNode => {
+    const ids = parts.map(p => p.identity), key = `${alerts.viewer}:${ids.join('\n')}`, card = { names: plain, from: 'Inbox', off: marking || !ids.every(id => alerts.digests.has(id)), onOpen, onForm,
+      ...(alerts.supported && { onDismiss: (s: SessionSummary, undo?: boolean) => {
+        if (undo) return mark(ids)
+        answered(s)
+        void acknowledge(alerts.viewer, parts.flatMap(p => p.kind === 'session' ? [alerts.digests.get(p.identity)!] : []))
+      } }) }
+    return session ? <NeedCard key={key} session={session} forms={wait.forms} {...card} /> : <FormCard key={key} wait={wait} {...card} />
   }
   const machineFace = (machine: string | undefined | null, name: string, id: string) => <Avatar id={(state && machineBotId(state, machine)) ?? id} name={name} size="panel" machine={machine} />
   const needNotice = (need: Need & { identity: string }): { at: number; id: string; node: ReactNode } => {
@@ -2054,31 +2040,16 @@ export function InboxPanel({ onClose, onJump, onOpen, onForm, guildId, start, op
         ))}
         {drawn.agents && <>
         {agentsNote}
-        {needs.length > 0 && (
+        {cards.length > 0 && (
           <div className="panel-section">
-            {STATE_WORDS.waiting} <span className="num">{needs.length}</span>
+            {STATE_WORDS.waiting} <span className="num">{cards.length}</span>
           </div>
         )}
-        {needs.map((need) => { const n = needRow(need); return alertRow(need.identity, n.title, n.says,
-          <button className="result thread-row" data-opens={n.opens} onClick={n.open}>
-            <span className="link-title">
-              <i className={`st ${n.state}`} />
-              <b dir="auto">{n.title}</b>
-              <span className="ov-age title-age num">{ageIn(Date.now() - Date.parse(needAt(need)))}</span>
-            </span>
-            {/* What it needs of him comes first, in up to two lines; where it is, under that. */}
-            {n.asks && <span className={`needs-ask${n.failed ? ' failed' : ''}`} dir={directionOf(n.asks)}>{n.asks}</span>}
-            <span className="result-where" dir="auto">{n.where}</span>
-          </button>
-        ) })}
+        {cards.map(needCard)}
         {alerts.sections.map(section => section.rows.length > 0 && <Fragment key={section.id}>
           <div className="panel-section">{section.title} <span className="num">{section.rows.length}</span></div>
-          {section.rows.map(a => alertRow(a.identity, a.title, () => (a.text ? justText(a.text) : null),
-            <button className="result thread-row" onClick={() => onOpen(`x:${section.id}`)}>
-              <span className="link-title"><i className={`st ${a.failed ? 'failed' : 'waiting'}`} /><b dir="auto">{a.title}</b></span>
-              <span className="result-where" dir="auto">{a.text}</span>
-            </button>
-          ))}
+          {section.rows.map(a => <WaitingCard key={`${alerts.viewer}:${a.identity}`} dot={<i className={`st ${a.failed ? 'failed' : 'waiting'}`} />} title={a.title} line={a.text} says={() => (a.text ? justText(a.text) : null)}
+            onOpen={() => onOpen(`x:${section.id}`)} away={alerts.supported && (() => mark([a.identity]))} from="Inbox" off={marking || !alerts.digests.has(a.identity)} />)}
         </Fragment>)}
           {extensions.map((e) => e.InboxSection && <e.InboxSection key={e.id} onOpen={onOpen} />)}
         </>}
@@ -2181,7 +2152,16 @@ function BookmarkRow({ bookmark: b, onJump }: { bookmark: Bookmark; onJump: Jump
 }
 
 // A reminder: due ones lead with Done and Later; upcoming ones say when, and can go.
-function ReminderRow({ reminder: r, due, onJump, onOpen, fullText = false }: { reminder: Reminder; due: boolean; onJump: Jump; onOpen: (id: string) => void; fullText?: boolean }) {
+/** What a row of Scheduled says: what is written, on one line, and under it when and where. */
+function Planned({ icon, text, whole, children }: { icon: IconName; text: ReactNode; /** All of it, where a pointer rests on it. */ whole?: string; children: ReactNode }) {
+  return <>
+    <Icon name={icon} size={16} className="plan-sign" />
+    <span className="reminder-text" dir={whole ? directionOf(whole) : 'auto'} title={whole}>{text}</span>
+    <span className="reminder-when num">{children}</span>
+  </>
+}
+
+function ReminderRow({ reminder: r, due, onJump, onOpen, fullText = false, planned = false }: { reminder: Reminder; due: boolean; onJump: Jump; onOpen: (id: string) => void; fullText?: boolean; /** In Scheduled. */ planned?: boolean }) {
   const { row, current, sheet, setSheet, setError } = useSavedRow(r)
   const busy = useStore(d => !!d.changingReminders?.[r.id])
   const note = useStore(d => d.reminderNotes?.[r.id]?.row === r ? d.reminderNotes[r.id]! : null)
@@ -2191,6 +2171,7 @@ function ReminderRow({ reminder: r, due, onJump, onOpen, fullText = false }: { r
   const loaded = r.message_id ? store.data.messages[r.channel_id]?.list.find((m) => m.id === r.message_id) : undefined
   const message = r.message ?? (loaded ? { content: runWords(loaded.components, loaded.content), author: loaded.author } : null)
   const text = r.note != null ? displayText(r.note) : message ? plain(message.content) : ''
+  const says = <>{message?.author && !r.note ? <b>{inSentence(authorName(store.data.state?.machine_bots, message.author, machineOf(store.data.state, channel)))}: </b> : null}{fullText || planned ? text : cutTo(text, 140)}</>
   const go = () => current() && (r.message_id ? onJump(r.channel_id, r.message_id) : onOpen(r.channel_id))
   // Done dismisses a fired one on every device; the cross cancels an upcoming one.
   const done = () => {
@@ -2203,16 +2184,18 @@ function ReminderRow({ reminder: r, due, onJump, onOpen, fullText = false }: { r
   )
   return (
     <TextRow ref={row} says={() => (r.note === null && r.message_id ? wholeWords(r.channel_id, r.message_id, text) : wordsIn(r.note))} className={`reminder-row${due ? ' due' : ''}`} data-row-action="" data-edge={due ? 'info' : undefined}>
-      <NotificationRow target={JSON.stringify([r.channel_id, r.message_id, r.at, r.note])} label={`reminder ${remindSaid(r.at)} in ${where}`} title="Reminder" desk={cancel} held={[
+      <NotificationRow target={JSON.stringify([r.channel_id, r.message_id, r.at, r.note])} label={`reminder ${remindSaid(r.at)} in ${where}`} title="Reminder" lined={planned} desk={cancel} held={[
         !due && { id: 'cancel', label: 'Cancel Reminder', icon: 'close', tone: 'destructive', quick: true, confirm: { title: 'Cancel this reminder?', label: 'Cancel Reminder' }, disabled: busy, run: done },
       ]}>
-        <button className="reminder-main" data-opens={r.channel_id} disabled={!channel} onClick={go}>
-          {text && <span className="reminder-text" dir={directionOf(text)}>{message?.author && !r.note ? <b>{inSentence(authorName(store.data.state?.machine_bots, message.author, machineOf(store.data.state, channel)))}: </b> : null}{fullText ? text : cutTo(text, 140)}</span>}
-          <span className="reminder-when num">
-            <Icon name="bell" size={14} />
-            <time dateTime={new Date(r.at).toISOString()}>{remindTime(r.at)}</time>
-            <span className="reminder-where" dir="auto">{where}</span>
-          </span>
+        <button className={`reminder-main${planned ? ' planned' : ''}`} data-opens={r.channel_id} disabled={!channel} onClick={go}>
+          {planned ? <Planned icon="bell" text={says} whole={text}><time dateTime={new Date(r.at).toISOString()}>{remindTime(r.at)}</time><span className="reminder-where" dir="auto">{where}</span></Planned> : <>
+            {text && <span className="reminder-text" dir={directionOf(text)}>{says}</span>}
+            <span className="reminder-when num">
+              <Icon name="bell" size={14} />
+              <time dateTime={new Date(r.at).toISOString()}>{remindTime(r.at)}</time>
+              <span className="reminder-where" dir="auto">{where}</span>
+            </span>
+          </>}
           {note && (note.changed ? <span className="reminder-note" role="status">{note.text}</span> : <span className="reminder-error">{note.text}</span>)}
         </button>
       </NotificationRow>
@@ -2282,10 +2265,8 @@ export function ScheduledPanel({ channelId, opening, onClose, onOpen, onJump }: 
   const routineCount = routines.reduce((n, m) => n + m.routines.length, 0)
   const cached = list.length + reminders.length > 0
   // What a row has at its end, the others keep room for as long as the list is open: taking the last one away moves no words.
-  const ends = useRef({ cross: false, pencil: false }).current
-  ends.cross ||= cached
-  ends.pencil ||= desktop && editable && list.length > 0
   const status = checkingAccess ? 'loading' : read
+  const gone = status === 'ready' ? edits.gone().filter(e => !channelId || e.channel === channelId) : []
   const never = useStore((d) => d.reminders === null)
   const first = never && !cached && status !== 'ready' && status !== 'failed'
   const where = (id: string) => {
@@ -2294,7 +2275,7 @@ export function ScheduledPanel({ channelId, opening, onClose, onOpen, onJump }: 
   }
   return (
     <Panel title="Scheduled" icon="calendar" count={list.length + reminders.length + routineCount} onClose={onClose}>
-      <div ref={body} className={`panel-body scheduled-list${ends.cross ? ' crossed' : ''}${ends.pencil ? ' edits' : ''}`} {...liveRows}>
+      <div ref={body} className="panel-body scheduled-list" {...liveRows}>
         {channelId && <div className="panel-section schedule-scope">{where(channelId)}<button className="link-button" onClick={() => sessionActions.scheduled?.()}>All scheduled</button></div>}
         {status === 'failed' ? <InboxRead line={cached || routineCount > 0} wait={<Outlines of="scheduled" label="Loading scheduled messages and reminders" />}
           error={`Couldn't load scheduled messages and reminders.${cached ? ' Showing previously loaded items.' : ''}`}
@@ -2303,74 +2284,67 @@ export function ScheduledPanel({ channelId, opening, onClose, onOpen, onJump }: 
           ? <Outlines of="scheduled" label="Loading scheduled messages and reminders" />
           // Read again under what stands: heard, and it takes no room that the rows would then give back.
           : <span role="status" className="visually-hidden">{cached ? 'Updating' : 'Loading'} scheduled messages and reminders</span>)}
-        {list.length > 0 && (
-          <div className="panel-section">
-            Messages <span className="num">{list.length}</span>
+        {list.length + gone.length > 0 && <section aria-label="Messages">
+          <h3 className="db-list-head">Messages {list.length > 0 && <span className="num">{list.length}</span>}</h3>
+          <div className="db-card">
+            {/* Sent or cancelled while he was typing: his words stay until he puts them away. */}
+            {gone.map(e => <div key={e.id} className="reminder-row scheduled">
+              <div className="reminder-main">
+                <span className="reminder-when"><span>No longer scheduled</span>{!channelId && <span className="reminder-where" dir="auto">{where(e.channel)}</span>}</span>
+                <ScheduledEdit edit={e} canSave={false} />
+              </div>
+            </div>)}
+            {list.map((s) => {
+              const action = cancellation(s), edit = edits.of(s.id), broken = s.status === 'failed'
+              const files = s.files?.map((f) => <span key={f.id} className="scheduled-file"><Icon name="paperclip" size={12} /><span dir="auto">{f.filename.replace(/^SPOILER_/, '')}</span></span>)
+              const when = <>
+                {broken ? <span>Not sent</span> : s.cron ? <span>{cronLabel(s.cron, s.next_at)}</span> : s.next_at ? <time dateTime={new Date(s.next_at).toISOString()}>{remindTime(s.next_at)}</time> : null}
+                {broken && s.last_result && <span className="reminder-error">{s.last_result}</span>}
+                {!channelId && <span className="reminder-where" dir="auto">{where(s.channel_id)}</span>}
+                {s.content && files}
+              </>
+              if (edit) return <div key={s.id} className="reminder-row scheduled">
+                <div className="reminder-main">
+                  <span className="reminder-when num">{when}</span>
+                  <ScheduledEdit edit={edit} canSave={!!(edit.text.trim() || s.files)} />
+                  {edit.error && <span className="reminder-error" role="alert">{edit.error}</span>}
+                </div>
+              </div>
+              return <TextRow key={s.id} says={() => wordsIn(s.content) ?? (s.files?.length ? justText(s.files.map(shownFileName).join('\n')) : null)} className={`reminder-row scheduled${broken ? ' failed' : ''}`} data-row-action="" data-edge={broken ? 'failed' : undefined}>
+                <NotificationRow key={action.key} lined label={`scheduled message in ${where(s.channel_id)}`} title="Scheduled message" desk={<>
+                  {editable && <button className="icon-button" disabled={action.busy} onClick={() => edits.start(s)} aria-label="Edit scheduled message" title="Edit">
+                    <Icon name="pencil" />
+                  </button>}
+                  <PressButton icon="close" className="icon-button reminder-cancel" busy={action.busy} onPress={action.cancel} aria-label={broken ? 'Dismiss' : 'Cancel scheduled message'} title={broken ? 'Dismiss' : 'Cancel'} />
+                </>} held={[
+                  editable && { id: 'edit', label: W.editMessage, icon: 'pencil', disabled: action.busy, run: () => edits.start(s) },
+                  broken ? { id: 'cancel', label: 'Dismiss', icon: 'close', quick: true, disabled: action.busy, run: action.cancel }
+                    : { id: 'cancel', label: 'Cancel Message', icon: 'close', tone: 'destructive', quick: true, confirm: { title: 'Cancel this message?', label: 'Cancel Message' }, disabled: action.busy, run: action.cancel },
+                ]}>
+                  <button className="reminder-main planned" data-opens={s.channel_id} disabled={!store.channel(s.channel_id)} onClick={() => onOpen(s.channel_id)}>
+                    <Planned icon={s.cron ? 'repeat' : 'clock'} text={s.content ? plain(s.content) : files} whole={s.content ? plain(s.content) : undefined}>{when}</Planned>
+                    {missed(s) && <span className="reminder-error">Not sent {remindSaid(s.last_run_at!)}: {inSentence(s.last_result)}</span>}
+                    {action.error && <span className="reminder-error" role="alert">{action.error}</span>}
+                  </button>
+                  {/* It goes again only when he says so; where it may be in the chat already, that opens first. */}
+                  {broken && store.channel(s.channel_id) && <span className="reminder-actions">
+                    <button className="button" disabled={action.busy} onClick={() => void action.resend('now', () => onOpen(s.channel_id))}><Waits on={action.sending} failed={!!action.error}>{action.asked ? 'Send again' : 'Send now'}</Waits></button>
+                    <button className="button" disabled={action.busy} onClick={(e) => setTimes(timesSheet(below(e.currentTarget), { pick: async ({ at }) => action.resend(at, () => onOpen(s.channel_id)), onError: () => {} }))}>Send later</button>
+                  </span>}
+                </NotificationRow>
+              </TextRow>
+            })}
           </div>
-        )}
-        {/* Sent or cancelled while he was typing: his words stay until he puts them away. */}
-        {status === 'ready' && edits.gone().filter(e => !channelId || e.channel === channelId).map(e => <div key={e.id} className="reminder-row scheduled">
-          <div className="reminder-main">
-            <span className="reminder-when">No longer scheduled{!channelId && <span className="reminder-where" dir="auto">{where(e.channel)}</span>}</span>
-            <ScheduledEdit edit={e} canSave={false} />
-          </div>
-        </div>)}
-        {list.map((s) => {
-          const action = cancellation(s), edit = edits.of(s.id)
-          const head = <span className="reminder-when num">
-            <Icon name={s.cron ? 'repeat' : 'clock'} size={14} />
-            {s.status === 'failed' ? 'Not sent' : s.cron ? cronLabel(s.cron, s.next_at) : s.next_at ? <time dateTime={new Date(s.next_at).toISOString()}>{remindTime(s.next_at)}</time> : ''}
-            {!channelId && <span className="reminder-where" dir="auto">{where(s.channel_id)}</span>}
-          </span>
-          if (edit) return <div key={s.id} className="reminder-row scheduled">
-            <div className="reminder-main">
-              {head}
-              <ScheduledEdit edit={edit} canSave={!!(edit.text.trim() || s.files)} />
-              {edit.error && <span className="reminder-error" role="alert">{edit.error}</span>}
-            </div>
-          </div>
-          return <TextRow key={s.id} says={() => wordsIn(s.content) ?? (s.files?.length ? justText(s.files.map(shownFileName).join('\n')) : null)} className={`reminder-row scheduled${s.status === 'failed' ? ' failed' : ''}`} data-row-action="" data-edge={s.status === 'failed' ? 'failed' : undefined}>
-            <NotificationRow key={action.key} label={`scheduled message in ${where(s.channel_id)}`} title="Scheduled message" desk={<>
-              {editable && <button className="icon-button" disabled={action.busy} onClick={() => edits.start(s)} aria-label="Edit scheduled message" title="Edit">
-                <Icon name="pencil" />
-              </button>}
-              <PressButton icon="close" className="icon-button reminder-cancel" busy={action.busy} onPress={action.cancel} aria-label={s.status === 'failed' ? 'Dismiss' : 'Cancel scheduled message'} title={s.status === 'failed' ? 'Dismiss' : 'Cancel'} />
-            </>} held={[
-              editable && { id: 'edit', label: W.editMessage, icon: 'pencil', disabled: action.busy, run: () => edits.start(s) },
-              s.status === 'failed' ? { id: 'cancel', label: 'Dismiss', icon: 'close', quick: true, disabled: action.busy, run: action.cancel }
-                : { id: 'cancel', label: 'Cancel Message', icon: 'close', tone: 'destructive', quick: true, confirm: { title: 'Cancel this message?', label: 'Cancel Message' }, disabled: action.busy, run: action.cancel },
-            ]}>
-              <button className="reminder-main" data-opens={s.channel_id} disabled={!store.channel(s.channel_id)} onClick={() => onOpen(s.channel_id)}>
-                {head}
-                {s.content && <span className="reminder-text" dir="auto">{plain(s.content)}</span>}
-                {s.files?.map((f) => <span key={f.id} className="scheduled-file"><Icon name="paperclip" size={14} /><span dir="auto">{f.filename.replace(/^SPOILER_/, '')}</span></span>)}
-                {s.status === 'failed' && s.last_result && <span className="reminder-error">{s.last_result}</span>}
-                {missed(s) && <span className="reminder-error">Not sent {remindSaid(s.last_run_at!)}: {inSentence(s.last_result)}</span>}
-                {action.error && <span className="reminder-error" role="alert">{action.error}</span>}
-              </button>
-            </NotificationRow>
-            {/* It goes again only when he says so; where it may be in the chat already, that opens first. */}
-            {s.status === 'failed' && store.channel(s.channel_id) && <span className="reminder-actions">
-              <button className="button" disabled={action.busy} onClick={() => void action.resend('now', () => onOpen(s.channel_id))}><Waits on={action.sending} failed={!!action.error}>{action.asked ? 'Send again' : 'Send now'}</Waits></button>
-              <button className="button" disabled={action.busy} onClick={(e) => setTimes(timesSheet(below(e.currentTarget), { pick: async ({ at }) => action.resend(at, () => onOpen(s.channel_id)), onError: () => {} }))}>Send later</button>
-            </span>}
-          </TextRow>
-        })}
-        {reminders.length > 0 && (
-          <div className="panel-section">
-            Reminders <span className="num">{reminders.length}</span>
-          </div>
-        )}
-        {reminders.map((r) => (
-          <ReminderRow key={r.id} reminder={r} due={false} fullText onJump={onJump} onOpen={onOpen} />
-        ))}
+        </section>}
+        {reminders.length > 0 && <section aria-label="Reminders">
+          <h3 className="db-list-head">Reminders <span className="num">{reminders.length}</span></h3>
+          <div className="db-card">{reminders.map((r) => <ReminderRow key={r.id} reminder={r} due={false} planned onJump={onJump} onOpen={onOpen} />)}</div>
+        </section>}
         {/* Below what is read for the first time, they would jump to where that ends. */}
         {!first && routines.map((m) => (
-          <Fragment key={m.machine}>
-            <div className="panel-section">
-              Routines on {machineName(m.machine)}<AwayAside machine={m.machine} fleet={fleet} /> <span className="num">{m.routines.length}</span>
-            </div>
-            {m.routines.map((r) => {
+          <section key={m.machine} aria-label={`Routines on ${machineName(m.machine)}`}>
+            <h3 className="db-list-head"><span>Routines on {machineName(m.machine)}<AwayAside machine={m.machine} fleet={fleet} /></span> <span className="num">{m.routines.length}</span></h3>
+            <div className="db-card">{m.routines.map((r) => {
               const target = r.thread_id ?? r.channel_id
               const next = r.next_run ? Date.parse(r.next_run) : NaN
               // Kimaki's usual states say nothing; any other (paused, failed…) is said on the row.
@@ -2379,27 +2353,18 @@ export function ScheduledPanel({ channelId, opening, onClose, onOpen, onJump }: 
               const broken = state !== null && state !== 'paused' && !off.includes(m.machine.toLowerCase())
               return (
                 <TextRow key={r.id} says={() => justText(r.prompt)} className={`reminder-row routine${state === 'paused' ? ' paused' : broken ? ' flagged' : ''}`} data-edge={broken ? 'failed' : undefined}>
-                  <button className="reminder-main" data-opens={target} onClick={() => target && onOpen(target)} disabled={!target}>
-                    <span className="reminder-when num">
-                      <Icon name={r.schedule.startsWith('at ') ? 'clock' : 'repeat'} size={14} />
-                      {Number.isFinite(next) ? <time dateTime={new Date(next).toISOString()}>{remindTime(next)}</time> : cadence(r.schedule)}
+                  <button className="reminder-main planned" data-opens={target} onClick={() => target && onOpen(target)} disabled={!target}>
+                    <Planned icon={r.schedule.startsWith('at ') ? 'clock' : 'repeat'} text={r.prompt} whole={r.prompt}>
+                      {state && <span className="routine-state">{state === 'paused' && <Icon name="pause" size={10} />}{state}</span>}
+                      {Number.isFinite(next) ? <time dateTime={new Date(next).toISOString()}>{remindTime(next)}</time> : <span>{cadence(r.schedule)}</span>}
                       {!channelId && target && <span className="reminder-where" dir="auto">{where(target)}</span>}
-                    </span>
-                    <span className="reminder-text" dir="auto">{r.prompt}</span>
-                    <span className="routine-meta" title={r.schedule}>
-                      {Number.isFinite(next) && cadence(r.schedule, undefined, next)}
-                      {state && (
-                        <span className="routine-state">
-                          {state === 'paused' && <Icon name="pause" size={10} />}
-                          {state}
-                        </span>
-                      )}
-                    </span>
+                      {Number.isFinite(next) && <span className="routine-meta" title={r.schedule}>{cadence(r.schedule, undefined, next)}</span>}
+                    </Planned>
                   </button>
                 </TextRow>
               )
-            })}
-          </Fragment>
+            })}</div>
+          </section>
         ))}
         {!first && routineCount > 0 && <p className="panel-note">Routines are edited in Kimaki.</p>}
         {status === 'ready' && !cached && routineCount === 0 && (
@@ -2732,41 +2697,8 @@ function useStarter(card: React.RefObject<HTMLElement | null>, threadId: string,
 // The buttons of a mirrored question, as in Agents: the answer goes without opening.
 function ThreadAnswer({ session, onOpen }: { session: SessionSummary; onOpen: (id: string) => void }) {
   const [chose, setChose] = useState<string | null>(null)
-  const [busy, setBusy] = useState(false)
-  const [failed, setFailed] = useState<string | null>(null)
-  const [pressed, setPressed] = useState<string | null>(null)
-  const ask = session.ask
-  if (chose) return <span className="ov-line num">{chose}</span>
-  if (!ask?.choices) return null
-  const choose = async (customId: string, label: string) => {
-    if (busy) return
-    setBusy(true)
-    setPressed(customId)
-    setFailed(null)
-    try {
-      const result = await pressControl({ type: 'button', customId, channelId: session.id, messageId: ask.messageId })
-      if (result.type === 9) onOpen(session.id)
-      else if (!result.acknowledged) setFailed("The bot didn't answer. Try again, or type your reply.")
-      else setChose(`Chose ${label} · ${clock(new Date().toISOString())}`)
-    } catch (e) {
-      setFailed(failureText(e))
-    } finally {
-      setBusy(false)
-    }
-  }
-  return (
-    <>
-      <div className="action-row">
-        {ask.choices.map((c) => (
-          <button key={c.customId} className={`button${STYLE[c.style] ?? ''}`} disabled={busy} onClick={() => void choose(c.customId, c.label)}>
-            <Waits on={busy && pressed === c.customId} failed={!!failed} after={ANSWER_AFTER}>{c.label}</Waits>
-          </button>
-        ))}
-      </div>
-      <PressesWaiting channelId={session.id} messageId={ask.messageId} />
-      {failed && <span className="ov-line error">{failed}</span>}
-    </>
-  )
+  const { answers } = useAnswers(session, onOpen, (label) => setChose(`Chose ${label} · ${clock(new Date().toISOString())}`))
+  return chose ? <span className="ov-line num">{chose}</span> : answers
 }
 
 const RANK: Partial<Record<StateWord, number>> = { waiting: 0, failed: 1, busy: 2 }

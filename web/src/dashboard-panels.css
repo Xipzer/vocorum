@@ -17,30 +17,9 @@
   & .services-tabs { padding-inline: var(--panel-inset); }
   & .ov { margin: 0; padding: 0; }
   & .ov-section { margin: 0; }
-  & .run-group { margin: 8px 0 4px; }
-  & .run-head[data-selecting=true] { background: var(--bg-3); }
-  & .ov-item { margin: 0; padding: 12px; background: var(--dashboard-card); border: 1px solid var(--line-raised); border-radius: var(--r-group); }
-  & .ov-item + .ov-item { margin-top: 8px; box-shadow: none; }
-  & .ov-item[data-selected=true] { background: var(--fill-selected); }
-  & .ov-line { margin-block: 6px 2px; color: var(--text); font-size: 14px; line-height: 20px; }
-  & .ov-title { white-space: normal; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; margin-top: calc(-1 * var(--marks)); padding-top: var(--marks); overflow: hidden; }
-  & .ov-title:has(> .ov-words > .tally) { -webkit-line-clamp: 3; }
-  & .ov-where { color: var(--text-muted); }
-  & .ov-open { font-weight: 600; }
-  & .ov-main { min-width: 0; }
-  & .ov-age { align-self: start; }
 }
-/* The first heading of every tab of Agents stands where Scheduled has its own: the body's 8 and a list heading's 14.
-   Running's shares its line with a button, 36 tall and 44 under a finger; its words stay at the same height. */
+/* The first heading of every tab of Agents stands where Scheduled has its own: the body's 8 and a list heading's 14. */
 .agents-panel .panel-body:has(> :is(.today, .ov) h3) { padding-top: 22px; }
-/* While runs are picked it stays under the tabs. A browser counts that place from inside the padding: from 0 the head went
-   down by its own margin as Select was pressed, and rows went by over it. */
-.agents-panel .run-head[data-selecting=true] { top: -22px; }
-.agents-panel .run-head:first-child { margin-top: -8px; }
-@media (pointer: coarse) { .agents-panel .run-head:first-child { margin-top: -12px; } }
-@media (hover: hover) {
-  .dashboard-panel .ov-item:hover { background: var(--fill-hover); }
-}
 .panel-shield, .going-shield {
   position: fixed; inset: var(--window-top, 0px) 0 0; z-index: var(--z-panel-under);
   touch-action: none;
@@ -59,7 +38,6 @@
   & .panel-subhead { padding-inline: var(--panel-inset); }
   /* Back's arrow stands where the words under it begin; its box stays inside the sheet. */
   & .panel-subhead .panel-here { margin-left: -12px; }
-  & .run-row { padding-bottom: 2px; }
   & .panel-body .empty { margin-block: 22dvh 0; }
 }
 .inbox-panel .compact-scope { justify-content: flex-start; padding: 8px var(--panel-inset); }
