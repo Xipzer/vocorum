@@ -5,6 +5,7 @@
 
 import type { ReactNode } from 'react'
 import { Unread } from './LoadingRows.tsx'
+import { NotHere, useNotHere } from './NotHere.tsx'
 import { useDesktop } from './viewport.ts'
 
 const NAMES = ['Harbour timetable', 'Release notes', 'Sort the pictures', 'The old mill']
@@ -179,17 +180,19 @@ const LISTS = {
 export type OutlineOf = keyof typeof LISTS
 
 /** What stands in a list's place while it is read: nothing for a moment, then its rows in outline. An empty list says so only
- *  once it was read. `label` is only heard; without one it is part of an outline that has it. */
+ *  once it was read; without a connection, that it is not here. `label` is only heard; without one it is part of an outline
+ *  that has it. */
 export function Outlines({ of, label, rows, bare }: { of: OutlineOf; label?: string; rows?: number; /** Its rows alone: their heading, and what holds them, stand there already. */ bare?: boolean }) {
   const list: List = LISTS[of], Row = list.row
+  const empty = useNotHere()
   const all = Array.from({ length: rows ?? list.rows }, (_, i) => <Row key={i} i={i} />)
   return (
-    <div className="outlines" data-of={of} data-long={list.long && !bare ? '' : undefined} {...(label ? { role: 'status', 'aria-label': label } : {})}>
-      {label && <span className="visually-hidden">{label}</span>}
+    <div className="outlines" data-of={of} data-long={list.long && !bare ? '' : undefined} data-not-here={empty} {...(label ? { role: 'status', 'aria-label': label } : {})}>
+      {label && (empty ? <NotHere /> : <span className="visually-hidden">{label}</span>)}
       <div className="outline-rows" aria-hidden="true">{list.box && !bare ? list.box(<>{all}</>) : all}</div>
     </div>
   )
 }
 
 /** The heading of a list in a panel, on its way. */
-export const HeadUnread = () => <div aria-hidden="true"><Head of="Online 3" /></div>
+export const HeadUnread = () => <div aria-hidden="true" data-not-here={useNotHere()}><Head of="Online 3" /></div>

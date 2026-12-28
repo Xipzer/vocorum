@@ -498,7 +498,7 @@ store.onViewerChange(() => places.clear())
 
 // Where a page of the chat could not be read.
 const PageFailed = ({ what, retry }: { what: string; retry: () => void }) => <div className="history-edge"><NotLoaded line retry={retry}>{what}</NotLoaded></div>
-const HistorySkeleton = ({ label = 'Loading earlier messages' }: { label?: string }) => <LoadingRows className="history-skeleton" rows={EARLIER} label={label} />
+const HistorySkeleton = ({ label = 'Loading earlier messages', what = 'Earlier messages are' }: { label?: string; what?: string }) => <LoadingRows className="history-skeleton" rows={EARLIER} label={label} what={what} />
 // The same, of messages between or above those he reads.
 const HistoryRoom = ({ page, label }: { page: string; label?: string }) => <div ref={useWait<HTMLDivElement>(page)}><HistorySkeleton label={label} /></div>
 // The newest run of steps at the bottom of a chat whose agent is still working keeps its
@@ -4504,7 +4504,7 @@ export function Chat({
         <div ref={content} className={entry?.initialFailed && !gone ? 'chat-unread' : undefined}>
           {/* A chat opened for the first time shows its messages' outlines until they come, as
               Discord's (MES0011). */}
-          {(placeholder || (gone && entry?.initialFailed)) && <HistorySkeleton label="Loading messages" />}
+          {(placeholder || (gone && entry?.initialFailed)) && <HistorySkeleton label="Loading messages" what="This chat is" />}
           {entry?.initialFailed && !gone && <div ref={retryFirst}><NotLoaded retry={readFirst}>Couldn't load the messages.</NotLoaded></div>}
           {!veiled && <>
           {/* While earlier pages load by themselves as he scrolls up, the button is not shown (still

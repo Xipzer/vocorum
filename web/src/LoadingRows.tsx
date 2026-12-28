@@ -2,6 +2,7 @@ import { WaitLine } from './WaitRing.tsx'
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { waitSeen } from './history-record.ts'
 import { leaveV } from './first/the-v.ts'
+import { NotHere, useNotHere } from './NotHere.tsx'
 
 // Discord's placeholder for messages on their way (f-09): an avatar, a name, lines of text and now and
 // then a picture. A width is in px, or a share of the row where the panel is narrow.
@@ -9,11 +10,12 @@ type Line = number | `${number}%` | 'block'
 export type OutlineRow = { name: number; lines: readonly Line[] }
 
 /** `label` is what a screen reader hears: it is text, for a label alone is not read out when the
- *  rows arrive. */
-export function LoadingRows({ rows, label, className = '' }: { rows: readonly OutlineRow[]; label: string; className?: string }) {
+ *  rows arrive. `what`: what is not here without a connection. */
+export function LoadingRows({ rows, label, what, className = '' }: { rows: readonly OutlineRow[]; label: string; what?: string; className?: string }) {
+  const empty = useNotHere()
   return (
-    <div className={`loading-rows ${className}`.trim()} role="status" aria-label={label}>
-      <span className="visually-hidden">{label}</span>
+    <div className={`loading-rows ${className}`.trim()} role="status" aria-label={label} data-not-here={empty}>
+      {empty ? <NotHere what={what} /> : <span className="visually-hidden">{label}</span>}
       {rows.map((row, i) => (
         <div key={i} className="skeleton-message" aria-hidden="true">
           <i className="skeleton-avatar" />
@@ -28,9 +30,10 @@ export function LoadingRows({ rows, label, className = '' }: { rows: readonly Ou
 }
 
 /** The outline of a part on its way, drawn with Unread; `label` is only heard. */
-export const Outline = ({ label, className, children }: { label: string; className?: string; children: ReactNode }) => (
-  <div className={className} role="status" aria-label={label}><span className="visually-hidden">{label}</span>{children}</div>
-)
+export const Outline = ({ label, className, children }: { label: string; className?: string; children: ReactNode }) => {
+  const empty = useNotHere()
+  return <div className={className} role="status" aria-label={label} data-not-here={empty}>{empty ? <NotHere /> : <span className="visually-hidden">{label}</span>}{children}</div>
+}
 
 /** The place of a number or a word on its way: as large as `of`, which stands for it and is never said. */
 export const Unread = ({ of }: { of: string }) => <i className="to-come" data-of={of} aria-hidden="true" />
@@ -54,7 +57,7 @@ const V = () => <svg className="mark" viewBox="0 0 48 48" aria-hidden="true"><pa
 export function PageWaits({ label }: { label: string }) {
   const box = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => fillsRoom(box.current!), [])
-  return <div ref={box} className="page-waits"><LoadingMark label={label} /></div>
+  return <div ref={box} className="page-waits">{useNotHere() ? <NotHere /> : <LoadingMark label={label} />}</div>
 }
 /** As high as what is left of the box it scrolls in, or of the window it stands in, from where it begins to the very foot. */
 function fillsRoom(el: HTMLElement) {

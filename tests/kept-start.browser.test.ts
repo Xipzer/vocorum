@@ -5,6 +5,7 @@
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
 import { behaviour, ready, startFold, type Fold } from './fold-kit.ts'
+import { openDashboardTab } from './dashboard-tab.ts'
 import { pairedDevice, NO_CHAT, inTurn } from './helpers.ts'
 import { leaps, watchOpening } from './leaps-kit.ts'
 
@@ -198,6 +199,53 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!behaviour)(`a hub
     expect((await leaps(p)).found).toEqual([])
   } finally { await p.context().close() }
 }, 60_000)
+
+// Outlines say that something is on its way. With no hub in reach they stood for as long as he looked, and nothing came.
+const shapes = (p: Page) => p.evaluate(() => [...document.querySelectorAll('.to-come, .shape-to-come, .skeleton-bar, .skeleton-avatar, .skeleton-block, .loading-mark')]
+  .filter((e) => e.checkVisibility({ visibilityProperty: true }) && e.getBoundingClientRect().height > 0).map((e) => `${e.className} in ${e.closest('[class*="panel"], .chat, .main-page')?.className}`))
+const notHere = (p: Page) => p.locator('.not-here:visible')
+
+test.skipIf(!behaviour)('phone: with no hub in reach a chat that is not kept says so in one line where its messages come, and they come by themselves', async () => {
+  await f.demo.website.send('The tide turns at nine')
+  const { p, lose, back } = await kept('phone')
+  try {
+    await lose()
+    await p.reload()
+    await chat(p).waitFor({ timeout: 6000 })
+    await f.go(p, `#/c/${f.demo.website.id}`)
+    const line = p.locator('.app > .chat').last().getByText('This chat is not on this device yet.')
+    await line.waitFor()
+    expect(await shapes(p)).toEqual([])
+    const at = await line.evaluate((e) => { const box = e.getBoundingClientRect(), list = e.closest('.chat-history')!.getBoundingClientRect(); return { inside: box.top >= list.top && box.bottom <= list.bottom + 1, fromFoot: Math.round(list.bottom - box.bottom) } })
+    expect(at.inside).toBe(true)
+    expect(at.fromFoot).toBeLessThan(60)
+    await back()
+    await p.getByText('The tide turns at nine').waitFor({ timeout: 20_000 })
+    await expect.poll(() => notHere(p).count()).toBe(0)
+  } finally { await p.context().close() }
+}, 60_000)
+
+test.skipIf(!behaviour)('computer: with no hub in reach no page stands in outlines that nothing can fill', async () => {
+  const { p, lose, back } = await kept()
+  try {
+    await lose()
+    await p.reload()
+    await note(p).waitFor({ timeout: 15_000 })
+    const left: Record<string, unknown> = {}, look = async (where: string) => { await p.waitForTimeout(700); const found = await shapes(p); if (found.length) left[where] = found }
+    for (const tab of ['Stats', 'Services', 'Logs', 'Usage', 'Running', 'Today', 'Scheduled'] as const) { await openDashboardTab(p, tab); await look(tab) }
+    await p.keyboard.press('Escape')
+    await p.locator('.inbox-button:visible').first().click()
+    await look('Notifications')
+    expect(await notHere(p).count()).toBeGreaterThan(0)
+    await p.keyboard.press('Escape')
+    await p.keyboard.press('Control+Shift+F')
+    await p.locator('.search-page-field input').fill('tide')
+    await look('Search')
+    expect(left).toEqual({})
+    await back()
+    await expect.poll(() => notHere(p).count(), { timeout: 20_000 }).toBe(0)
+  } finally { await p.context().close() }
+}, 90_000)
 
 test.skipIf(!behaviour)('a device signed out meanwhile shows it no longer than until the hub says so, and keeps none of it', async () => {
   const { p, lose, back } = await kept()

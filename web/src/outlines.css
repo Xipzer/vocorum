@@ -27,3 +27,10 @@ html .outlines.outlines :is(.to-come, .shape-to-come) { animation: none; }
 .outlines, .loading-mark.quiet { animation: loading-wait 1ms var(--mark-wait, 200ms) step-end backwards; }
 :where(html:not([data-motion='reduce'])) .outlines { animation: skeleton-breathe 1.6s ease-in-out 200ms infinite, loading-wait 1ms 200ms step-end backwards; animation-play-state: var(--ambient, running), running; }
 @keyframes loading-wait { from { visibility: hidden; } }
+
+/* An outline that nothing can fill (NotHere.tsx): one line in its room. In a chat it stands where the next message comes. */
+[data-not-here][data-not-here] { position: relative; animation: none; -webkit-mask-image: none; mask-image: none; }
+[data-not-here] > :not(.not-here), [data-not-here] > :not(.not-here) * { visibility: hidden; }
+.not-here { position: absolute; z-index: 1; inset: 0 0 auto; margin: 0; padding: 12px 16px; font: 500 14px/20px var(--font); color: var(--text-muted); }
+.loading-rows > .not-here { inset: auto 0 0; }
+.page-waits > .not-here { position: static; text-align: center; }
