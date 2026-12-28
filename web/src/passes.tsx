@@ -219,7 +219,7 @@ export function PassesPage() {
   const row = (p: Pass) => <Item key={p.id} label={p.name} note={p.ended_at ? `Ended ${fromTime(p.ended_at)}: ${WHY[p.why ?? ''] ?? 'it is over'}` : p.used_at ? used(p) : `Not used yet. It lasts until ${untilTime(p.unused_until)}`}>
     {!p.ended_at && <StopButton onPress={() => feedback.run(() => end(p.id), 'Ended.')}>End</StopButton>}
   </Item>
-  const friend = (f: FriendPass) => <Item key={f.id} label={f.kind && f.owner ? `${inSentence(f.owner)}’s ${f.name}` : `${f.name}${f.owner ? `, at ${inSentence(f.owner)}’s` : ''}`} note={f.state === 'ended' ? `Ended: ${WHY[f.why ?? ''] ?? 'it is over'}` : f.state === 'reaching' ? 'Can’t be reached yet' : f.kind ? `A model your agents can use while free. What they send goes to ${inSentence(f.owner || 'your friend')}’s computer.` : `Until ${untilTime(f.ends_at)}`}>
+  const friend = (f: FriendPass) => <Item key={f.id} label={!f.owner ? f.name : f.kind ? <span><bdi>{f.owner}</bdi>’s <bdi>{f.name}</bdi></span> : <span><bdi>{f.name}</bdi>, at <bdi>{f.owner}</bdi>’s</span>} note={f.state === 'ended' ? `Ended: ${WHY[f.why ?? ''] ?? 'it is over'}` : f.state === 'reaching' ? 'Can’t be reached yet' : f.kind ? `A model your agents can use while free. What they send goes to ${inSentence(f.owner || 'your friend')}’s computer.` : `Until ${untilTime(f.ends_at)}`}>
     {f.state !== 'ended' && <StopButton onPress={() => feedback.run(() => end(f.id), 'Stopped.')} />}
   </Item>
   return (
