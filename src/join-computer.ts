@@ -194,7 +194,7 @@ export async function join(paths: HubPaths, line: string | null, repo: string, {
   return { machine, online: await comesOnline(paths, () => call('GET', '/hub/computer', undefined, readEnv(envFile())['KIMAKI_BOT_TOKEN']), log, logged) }
 }
 
-const at = ({ address, port }: { address: string; port: number }) => `https://${address.includes(':') ? `[${address}]` : address}:${port}`
+export const at = ({ address, port }: { address: string; port: number }) => `https://${address.includes(':') ? `[${address}]` : address}:${port}`
 const kimaki = async (paths: HubPaths) => kimakiCommand((await findKimaki(paths)) ?? '')
 
 /** Kimaki and OpenCode as this Vocorum names them. The ones that run are stopped only when the new ones are there. */

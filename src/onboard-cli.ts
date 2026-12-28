@@ -32,7 +32,7 @@ import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { deviceListener, hubPaths, initHub, loadConfig, type HubConfig } from './config.ts'
+import { DEFAULT_PORT, deviceListener, hubPaths, initHub, loadConfig, type HubConfig } from './config.ts'
 import type { Release } from './release-types.ts'
 
 const paths = hubPaths()
@@ -821,7 +821,7 @@ export async function onboardCommand(argv: string[]): Promise<boolean> {
     const { guide } = await import('./guide.ts'), { doctor } = await import('./doctor.ts')
     const config = loadConfig(paths), asked = [sub, ...rest].join(' ').trim()
     if (asked) {
-      console.log((await import('./help/say.ts')).howTo(asked, `http://localhost:${config?.port ?? 0}`))
+      console.log((await import('./help/say.ts')).howTo(asked, `http://localhost:${config?.port ?? DEFAULT_PORT}`))
       return true
     }
     const checks = await doctor(paths, { repo }).catch(() => null)

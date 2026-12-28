@@ -4,7 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { hubPaths } from './config.ts'
 import { withOwnGit } from './git.ts'
-import { AGAIN, join, joined, leave } from './join-computer.ts'
+import { AGAIN, at, join, joined, leave } from './join-computer.ts'
 import { WINDOWS } from './platform.ts'
 
 process.env['PATH'] = withOwnGit(process.env['PATH'] ?? '')
@@ -43,7 +43,7 @@ async function main() {
   }
   if (command === 'guide' && state) {
     if (args.length) {
-      console.log((await import('./help/say.ts')).howTo(args.join(' '), state.address))
+      console.log((await import('./help/say.ts')).howTo(args.join(' '), at(state)))
       return
     }
     console.log((await import('./guide.ts')).guide({ repo, root: paths.root, here: null, wrong: null, added: { machine: state.machine ?? 'a new computer', hub: state.hub } }))
