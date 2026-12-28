@@ -48,6 +48,8 @@ function watchKeyboard(change: () => void) {
 // Users, channels, roles and mentionables are picked from the list; typing only filters it.
 const PICKED_TYPES = new Set([6, 7, 8, 9])
 type Choice = { name: string; value: string | number; hint?: string; glyph?: ReactNode }
+// Nothing filled in: always the same one, so a box that starts clean is not drawn a second time for it.
+const NO_FORMS: RecoveredCommand[] = [], NO_CHOICES: Choice[] = [], NO_PICKS: CommandForm['picked'] = {}, NO_FILES: Record<string, Upload> = {}
 
 // Discord's words when a required option is empty and the command is sent.
 export const REQUIRED = 'This option is required. Specify a value.'
@@ -291,13 +293,13 @@ export function useSlashCommand({
 
   // A picked choice stands in the box by its name, and the bot gets what it stands for. One he wrote over, or whose chip is
   // gone, is none.
-  const [picks, setPicks] = useState<CommandForm['picked']>({})
+  const [picks, setPicks] = useState(NO_PICKS)
   const held = JSON.stringify(options.flatMap((o) => (picks[o.name] && picks[o.name]!.label === segment(o.name)?.value ? [[o.name, picks[o.name]]] : [])))
   const picked = useMemo((): CommandForm['picked'] => Object.fromEntries(JSON.parse(held)), [held])
-  const [files, setFiles] = useState<Record<string, Upload>>({})
+  const [files, setFiles] = useState(NO_FILES)
   // Generated option names alone are empty. Keep even unfinished values and uploads.
   const populated = segments.some(s => s.value) || Object.keys(files).length > 0 || Boolean(loose)
-  const [found, setFound] = useState<Choice[]>([])
+  const [found, setFound] = useState(NO_CHOICES)
   // The bot's choices, while asked for and when it did not answer; Retry asks again.
   const [asking, setAsking] = useState<'waiting' | 'failed' | null>(null)
   const [asked, askAgain] = useReducer((n: number) => n + 1, 0)
@@ -315,7 +317,7 @@ export function useSlashCommand({
   const timer = useRef<number | undefined>(undefined)
   const listId = useId()
   const hub = useStore((d) => d.state)
-  const [pending, setPending] = useState<RecoveredCommand[]>([])
+  const [pending, setPending] = useState(NO_FORMS)
   const scope = `${hub?.bot.id}:${hub?.guild.id}:${hub?.me.id}:${channelId}`
   const currentScope = useRef(scope)
   currentScope.current = scope
@@ -330,11 +332,11 @@ export function useSlashCommand({
     if (currentScope.current !== scope) return
     const mine = ++reading.current
     const forms = await commandDrafts(channelId).read()
-    if (mine === reading.current && currentScope.current === scope) setPending(forms)
+    if (mine === reading.current && currentScope.current === scope) setPending((was) => (was.length || forms.length ? forms : was))
   }, [channelId, scope])
   useLayoutEffect(() => { restoring.current = null }, [refresh])
   useEffect(() => {
-    setPending([])
+    setPending(NO_FORMS)
     void refresh()
     return () => { reading.current++ }
   }, [refresh])
@@ -356,9 +358,9 @@ export function useSlashCommand({
   useEffect(() => {
     const restored = command && restoring.current
     if (command) restoring.current = null
-    setPicks(restored?.picked ?? {})
-    setFiles(restored?.files ?? {})
-    setFound([])
+    setPicks(restored?.picked ?? NO_PICKS)
+    setFiles(restored?.files ?? NO_FILES)
+    setFound(NO_CHOICES)
     setMiss(null)
     setError(restored && 'saved' in restored ? MAY_HAVE_RUN : null)
     setBack(Boolean(restored) && !('saved' in restored!))
@@ -425,7 +427,7 @@ export function useSlashCommand({
   useEffect(() => {
     window.clearTimeout(timer.current)
     setAsking(null)
-    if (catalogue) setFound([])
+    if (catalogue) setFound(NO_CHOICES)
     if (!focused?.autocomplete || !base) return
     if (catalogue && store.data.pendingAccess) return
     const option = focused, value = query

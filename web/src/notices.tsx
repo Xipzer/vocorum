@@ -90,7 +90,8 @@ export function Notices() {
   const notice = useStore((d) => d.notice)
   const phone = useMediaQuery(PHONE)
   const layer = useLayerOpen()
-  const now = useSyncExternalStore(watch, () => feet)
+  // With nothing to say it is all the same where the feet are.
+  const now = useSyncExternalStore(watch, () => (store.data.notice ? feet : 0))
   // Null until looked for, so a notice is never drawn in two places.
   const [place, setPlace] = useState<{ notice: unknown; foot: HTMLElement | null } | null>(null)
   useLayoutEffect(() => {

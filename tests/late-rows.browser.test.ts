@@ -85,8 +85,9 @@ test.skipIf(!behaviour)('phone: a chat comes in with what he sees of it, and the
       expect(moving.length).toBeGreaterThan(0)
       // Of short ones as many as fill the view.
       if (th === long) expect(Math.max(...moving.map((s) => s.rows)), 'rows drawn while it slides').toBeLessThanOrEqual(24)
-      // A flick as it comes in has a screen to go.
-      expect(Math.min(...seen.map((s) => s.above)), 'screens above him').toBeGreaterThanOrEqual(1)
+      // A flick as it comes in has a screen to go: from the second picture on, as the first waits for no row he does not see.
+      // (Each is looked at just before the rows go in.)
+      expect(Math.min(...seen.slice(2).map((s) => s.above)), 'screens above him').toBeGreaterThanOrEqual(1)
       expect(seen.at(-1)!.rows, 'rows in the end').toBe(COUNT)
       expect(seen.at(-1)!.fromEnd).toBe(0)
       still(seen)
@@ -339,6 +340,24 @@ test.skipIf(!behaviour)('a computer draws what he sees of a chat first, and all 
     expect(seen.at(-1)!.rows, 'and in the last').toBe(COUNT)
     expect(seen.at(-1)!.fromEnd).toBe(0)
     still(seen as Frame[])
+  } finally { await p.context().close() }
+}, 60_000)
+
+test.skipIf(!behaviour)('on his way to the top right after the first picture all of it is drawn, and none of it goes again under him', async () => {
+  const p = await desk()
+  try {
+    await p.evaluate(() => { (window as unknown as { act(): void }).act = () => void window.dispatchEvent(new Event('vocorum:status-tap')) })
+    const seen = await press(p, long.id)
+    expect(seen.slice(1).map((s) => s.rows), 'rows in each frame after').toEqual(seen.slice(1).map(() => COUNT))
+    const pane = p.locator('.app > .chat .chat-history')
+    // What was still to go in waited for the end of his run.
+    const fewer = pane.evaluate((el, all) => new Promise<number>((done) => {
+      let least = all
+      const look = (left: number) => { least = Math.min(least, el.querySelectorAll('.message').length); if (left) requestAnimationFrame(() => look(left - (el.scrollTop < 1 ? 1 : 0))); else done(least) }
+      look(20)
+    }), COUNT)
+    expect(await fewer, 'fewest rows until he has stood at the top for a while').toBe(COUNT)
+    expect(await pane.locator('.message', { hasText: 'Message 0.' }).isVisible()).toBe(true)
   } finally { await p.context().close() }
 }, 60_000)
 

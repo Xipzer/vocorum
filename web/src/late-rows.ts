@@ -39,10 +39,18 @@ export function useLateRows(scroller: RefObject<HTMLElement | null>, follow: Fol
   const full = useRef(false)
   const box = useRef<HTMLDivElement>(null)
   // A box less than a screen below him: what is missing there.
+  const room = (el: HTMLElement) => (box.current ? box.current.getBoundingClientRect().top - el.getBoundingClientRect().bottom : Infinity)
   const near = (el: HTMLElement) => {
-    const room = box.current ? box.current.getBoundingClientRect().top - el.getBoundingClientRect().bottom : Infinity
-    return room < el.clientHeight ? Math.ceil((el.clientHeight - room) / GUESS) : 0
+    const is = room(el)
+    return is < el.clientHeight ? Math.ceil((el.clientHeight - is) / GUESS) : 0
   }
+  // How much of the chat stands above what he sees: by the rows, as room can be made for them there before the offset tells.
+  const over = (el: HTMLElement) => el.getBoundingClientRect().top - el.firstElementChild!.getBoundingClientRect().top
+  // More than FEW where rows are low: as many as fill what he sees, or a second draw comes before the first picture.
+  const more = useRef<number>(undefined)
+  // The first picture with rows in it, and what goes in once it is drawn.
+  const first = useRef<'waits' | 'drawn'>(undefined)
+  const beyond = useRef(() => {})
   return {
     /** Rows are held back. */
     on,
@@ -53,22 +61,29 @@ export function useLateRows(scroller: RefObject<HTMLElement | null>, follow: Fol
     /** All of them now, for a move of his that can end among them. */
     whole: () => { if (on) flushSync(() => { setFew(0); setBelow(0) }) },
     /** The rows to draw, with some held back: from `from` to before `to`, and how tall those below are taken to be.
-     * `at`: the row his place is at, or their number for the end. */
-    part<T>(rows: T[], id: (row: T) => string, at: number) {
+     * `at`: the row his place is at, or their number for the end. `low`: the least a row can be tall, in px. */
+    part<T>(rows: T[], id: (row: T) => string, at: number, low: (row: T) => number) {
       const row = (key?: string) => (key === undefined ? -1 : rows.findIndex((row) => id(row) === key))
       // His place as it came in: the message that was new is no more a render later. And the one that is told only then.
       if (!placed.current || at < rows.length) place.current = rows[at] && id(rows[at])
       const mine = row(place.current)
+      if (more.current === undefined && rows.length) {
+        const by = mine < 0 ? -1 : 1
+        let fill = 0
+        for (let i = mine < 0 ? rows.length - 1 : mine, px = 0; rows[i] !== undefined && px < innerHeight; i += by, fill++) px += low(rows[i]!)
+        more.current = Math.max(0, fill - FEW)
+      }
+      const fills = more.current ?? 0
       let n = 0
       if (few) {
         const had = row(start.current)
-        n = mine < 0 ? rows.length - few : mine - (ABOVE + few - FEW)
+        n = mine < 0 ? rows.length - few - fills : mine - (ABOVE + few - FEW)
         // Once drawn a row stays, whatever comes in below.
         if (had >= 0) n = Math.min(n, had)
         if (n < LEAST) n = 0
         start.current = rows[n] && id(rows[n])
       }
-      const to = full.current || mine < 0 || rows.length - mine - below < LEAST ? rows.length : mine + below
+      const to = full.current || mine < 0 || rows.length - mine - below - fills < LEAST ? rows.length : mine + below + fills
       left.current = rows.length - to
       count.current = rows.length - n
       return { from: (from.current = n), to, height: left.current * GUESS }
@@ -90,22 +105,39 @@ export function useLateRows(scroller: RefObject<HTMLElement | null>, follow: Fol
       }, [on])
       useLayoutEffect(() => {
         const el = scroller.current
+        // All are drawn, by a move of his too: what was still to go in is over with it.
+        beyond.current = () => {}
         if (!on || !shown || !el) return
         if (!el.clientHeight) { setFew(0); setBelow(0); return }
-        // Before the first frame, and with every one after it: a screen below him.
-        const more = left.current ? near(el) : 0
         placed.current = true
         full.current = !left.current
-        if (more) setBelow(below + more)
-        if (!from.current) {
-          ready.current = true
-          setFew(0)
-          if (full.current) setBelow(0)
-          return
+        beyond.current = () => {
+          // With every frame: a screen below him.
+          const more = left.current ? near(el) : 0
+          if (more) setBelow(below + more)
+          if (!from.current) {
+            ready.current = true
+            setFew(0)
+            if (full.current) setBelow(0)
+            return
+          }
+          // A screen above him, for a flick as it comes in.
+          const short = el.clientHeight - over(el)
+          if (!ready.current && !(ready.current = short <= 0)) setFew(few + LEAST + Math.ceil((short * count.current) / el.scrollHeight))
         }
-        // Before the first frame: a screen above him, for a flick as it comes in.
-        const short = el.clientHeight - el.scrollTop
-        if (!ready.current && !(ready.current = short <= 0)) setFew(few + LEAST + Math.ceil((short * count.current) / el.scrollHeight))
+        // He sees rows from edge to edge: those beyond go in with the second picture. The first one waited for them, and
+        // most chats were drawn twice before it. (A hidden window draws none: they wait for his return, or for the rest.)
+        if (first.current === 'drawn' || room(el) < 0 || (from.current && over(el) <= 0)) return beyond.current()
+        if (first.current) return
+        first.current = 'waits'
+        const go = () => flushSync(() => beyond.current())
+        requestAnimationFrame(() => requestAnimationFrame(() => {
+          first.current = 'drawn'
+          if (!el.isConnected) return
+          const moves = follow.beforePrepend(el)
+          if (moves) void moves.then(go)
+          else go()
+        }))
       })
       useEffect(() => {
         if (!on) return

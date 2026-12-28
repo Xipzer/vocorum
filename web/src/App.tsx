@@ -3200,7 +3200,8 @@ function Main() {
   const linkOnly = Boolean(current && destination && opened[current] === destination)
   useEffect(() => {
     if (!openGuild || !current || current === 'inbox') return
-    setGuildPick(openGuild)
+    // Said only where it is another: React draws once more for a word that says the same.
+    if (guildPick !== openGuild) setGuildPick(openGuild)
     localStorage.setItem(guildKey, openGuild)
     // Link-only chats do not replace the last selectable row on the rail.
     // Nor does a chat opened from a rail entry's column: it was opened as that entry's place, not the server's.
@@ -3438,6 +3439,8 @@ function Main() {
   const sheetWithChat = useCallback(() => setSheetUnder((was) => (listIn.current && isPhone() ? (was.at ? was : { ...was, at: 'goes' }) : was.at ? { at: null, turn: was.turn + 1 } : was)), [])
   useLayoutEffect(() => {
     listIn.current = drawer
+    // With no Workspace open nothing on the screen hangs on it, and the chat that slides in is not drawn again for it.
+    if (panel?.kind !== 'workspace') return whenStill(sheetWithChat)
     sheetWithChat()
   }, [drawer, sheetWithChat])
   const back = () => {
@@ -3532,7 +3535,7 @@ function Main() {
     else sessionStorage.removeItem(SCHEDULED_KEY)
   }, [scheduledOpen])
   // A channel's own page is about the chat that is open: it goes when another one opens.
-  useEffect(() => askPanel((p) => (p?.kind === 'channel' && p.channelId !== current ? null : p?.from && p.from !== current ? { ...p, from: undefined } : p)), [current])
+  useEffect(() => { if (asked) askPanel((p) => (p?.kind === 'channel' && p.channelId !== current ? null : p?.from && p.from !== current ? { ...p, from: undefined } : p)) }, [current])
   // The phone sheet restores its trigger itself. The full tablet page has
   // no sheet, so give an explicit Back its original title, without scrolling.
   const returnTitle = useRef<HTMLElement | null>(null)
@@ -3603,7 +3606,7 @@ function Main() {
   }, [workspaceOpen])
   // Channel panels follow the open channel, and close on pages that aren't channels.
   useEffect(() => {
-    setPanel((p) => {
+    if (asked) setPanel((p) => {
       if (!p || !('channelId' in p) || p.kind === 'threads' || p.kind === 'workspace' || p.kind === 'search') return p
       if (!current || current === 'inbox') return null
       return p.kind === 'split' ? (p.channelId === current ? null : p) : { ...p, channelId: current }

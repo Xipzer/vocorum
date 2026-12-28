@@ -2175,7 +2175,7 @@ function MissingEdits({ channel, messages, loading }: { channel: Channel; messag
   const [ids, setIds] = useState(() => editIds(channel.id))
   const [open, setOpen] = useState<{ id: string; saved: EditProposal | null; unfinished: EditProposal | null; failed?: 'changed' | 'kept' } | null>(null)
   useEffect(() => {
-    const refresh = () => setIds(editIds(channel.id))
+    const refresh = () => setIds((was) => { const now = editIds(channel.id); return now.size === was.size && [...now].every((id) => was.has(id)) ? was : now })
     refresh()
     const off = store.onEvent((type, data) => {
       if ((type === 'MESSAGE_DELETE' || type === 'MESSAGE_DELETE_BULK') && data.channel_id === channel.id) refresh()
@@ -2540,6 +2540,8 @@ function items(list: Message[], over: ReadonlySet<string>, gaps?: Gap[], reveal?
 
 type FeedItem = Item | { kind: 'run'; id: string; messages: Message[] }
 const rowId = (item: FeedItem) => (item.kind === 'message' ? item.message.id : item.id)
+// The least it can be tall (late-rows.ts): its lines of words, with no picture, card or name over them.
+const rowLow = (item: FeedItem) => (item.kind === 'message' ? 22 * item.message.content.split('\n').reduce((n, line) => n + 1 + Math.floor((line.length * 6) / innerWidth), 0) : 24)
 
 // The headline shape of a post, numbers and hashes blanked: "Deployed build #".
 function signature(m: Message): string {
@@ -4261,7 +4263,7 @@ export function Chat({
   const lastRead = readRow?.kind === 'message' ? readRow.message.id : undefined
   // On a phone what lies round his place is drawn first, the rest once the chat has slid in.
   const his = !late.on ? 0 : atMessage ? rowOf(atMessage) : place.current ? place.current.map((p) => rowOf(p.id)).find((at) => at >= 0) ?? 0 : entering.current && newAt >= 0 ? readAt : rows.length
-  const part = late.on ? late.part(rows, rowId, his) : undefined
+  const part = late.on ? late.part(rows, rowId, his, rowLow) : undefined
   late.useRest(!placeholder && rows.length > 0)
   // Nor is every row an agent wrote below him while he reads further up. A gap keeps the rows round it.
   const rowIds = useMemo(() => rows.map((item) => item.kind === 'message' ? item.message.id : undefined), [rows])
