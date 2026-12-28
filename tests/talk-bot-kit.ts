@@ -27,6 +27,8 @@ export let thread = ''
 export let ears: EarsEvents | null = null
 export let earsClosed = 0
 export let finishes = 0
+/** How much of his voice reached the hearing, in ms. */
+export let loudMs = 0
 export const said: string[] = []
 export const order: string[] = []
 const VOICE_KEY = 'voice-key'
@@ -134,10 +136,11 @@ beforeAll(async () => {
     voice: lightVoice({ url: `http://127.0.0.1:${(voice.address() as AddressInfo).port}`, key: VOICE_KEY }),
     hearing: (on) => {
       ears = on
+      on.hears?.('yes')
       order.push('listens')
       let ms = 0
       let at = 0
-      const push = (sound: Float32Array) => (at = Date.now(), on.speaking((ms = Math.max(...sound) > 0.1 ? ms + (sound.length / 16_000) * 1000 : 0)))
+      const push = (sound: Float32Array) => (at = Date.now(), loudMs += Math.max(...sound) > 0.1 ? sound.length / 16 : 0, on.speaking((ms = Math.max(...sound) > 0.1 ? ms + (sound.length / 16_000) * 1000 : 0)))
       // In silence it goes on telling that he is silent.
       const quiet = setInterval(() => { if (Date.now() - at > 320) on.speaking((ms = 0)) }, 80)
       return { push, finish: () => { finishes++; on.over() }, goOn: () => {}, close: () => { clearInterval(quiet); earsClosed++; ears = null } }

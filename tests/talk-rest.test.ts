@@ -129,7 +129,7 @@ function hears(name: string, log: string[]) {
       end: () => void log.push(`${name} ends`),
       hearing: (on) => {
         made.on = on
-        return { push: (sound) => void log.push(`${name}: ${[...new Set(sound)].map((n) => n || '.').join(' ')}`), finish: () => void log.push(`${name} finishes`), goOn: () => void log.push(`${name} goes on`), close() {} }
+        return { push: (sound) => void log.push(`${name}: ${[...sound].filter((n, i) => n !== sound[i - 1]).map((n) => n || '.').join(' ')}`), finish: () => void log.push(`${name} finishes`), goOn: () => void log.push(`${name} goes on`), close() {} }
       },
     }
     return (now = made)
@@ -168,7 +168,7 @@ test('what he says while it loads again is heard whole and in order, with his pa
   expect([log, states, ears.behind!()]).toEqual([['light loads'], ['soon'], true])
   go()
   await settle()
-  expect(log).toEqual(['light loads', 'light: 1 2 . 3', 'light finishes'])
+  expect(log).toEqual(['light loads', 'light: . 1 2 . 3', 'light finishes'])
   expect(states).toEqual(['soon', 'yes'])
   // Until the last of it is spelled.
   expect(ears.behind!()).toBe(true)
@@ -191,7 +191,7 @@ test('a hearing that never comes does not fill the memory: after a minute of his
   expect([states, ears.behind!()]).toEqual([['soon', 'not'], false])
   go()
   await settle()
-  expect([states.at(-1), log]).toEqual(['yes', ['light loads', 'light: 1 2']])
+  expect([states.at(-1), log]).toEqual(['yes', ['light loads', 'light: . 1 2']])
 })
 
 test('Light breaks off in the middle of a talk: it starts anew and hears on, and is given up when it does so again and again', async () => {
@@ -203,7 +203,7 @@ test('Light breaks off in the middle of a talk: it starts anew and hears on, and
   light.now.over('killed')
   ears.push(said(1))
   await settle()
-  expect([states, log.at(-1), lost]).toEqual([['yes', 'soon', 'yes'], 'light: 1', []])
+  expect([states, log.at(-1), lost]).toEqual([['yes', 'soon', 'yes'], 'light: . 1', []])
   for (let i = 0; i < 3; i++) {
     light.now.over('killed')
     await settle()
@@ -310,11 +310,11 @@ test('after a rest Light comes where it stood in before, also while a Best hangs
   const talk = opens()
   talk.push(said(1))
   await settle()
-  expect([log, talk.states]).toEqual([['light loads', 'light: 1'], ['soon', 'yes']])
+  expect([log, talk.states]).toEqual([['light loads', 'light: . 1'], ['soon', 'yes']])
   talk.close()
   await vi.advanceTimersByTimeAsync(2 * MIN)
   // One that hangs is not joined by a second.
-  expect([log, parts.loads()]).toEqual([['light loads', 'light: 1'], false])
+  expect([log, parts.loads()]).toEqual([['light loads', 'light: . 1'], false])
 })
 
 test('after a rest Best has 20 s while he waits, then Light hears all he said; at the start of Talk it has 90', async () => {
@@ -336,7 +336,7 @@ test('after a rest Best has 20 s while he waits, then Light hears all he said; a
   await vi.advanceTimersByTimeAsync(19_000)
   expect([log, states]).toEqual([['best loads'], ['soon']])
   await vi.advanceTimersByTimeAsync(1000)
-  expect([log, states, why]).toEqual([['best loads', 'best is let go', 'light loads', 'light: 1'], ['soon', 'yes'], ['it was not ready after 20 seconds']])
+  expect([log, states, why]).toEqual([['best loads', 'best is let go', 'light loads', 'light: . 1'], ['soon', 'yes'], ['it was not ready after 20 seconds']])
 })
 
 test('Light breaks off while Best is tried again: the try is let go, Light starts anew, and one hearing is left', async () => {

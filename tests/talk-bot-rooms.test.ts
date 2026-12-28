@@ -6,21 +6,23 @@ import WebSocket from 'ws'
 import type { Client } from 'discord.js'
 import type { VoiceConnection } from '@discordjs/voice'
 import { memberDevice, waitFor } from './helpers.ts'
-import { answers, bot, comesIn, ears, earsClosed, finishes, FOOTER, messages, newBot, options, order, owner, posted, said, says, t, talk, thread, wait } from './talk-bot-kit.ts'
+import { answers, bot, comesIn, ears, earsClosed, finishes, FOOTER, loudMs, messages, newBot, options, order, owner, posted, said, says, t, talk, thread, wait } from './talk-bot-kit.ts'
 
 test('what the talk needs is sent for as he comes in; his device is told while it does not hear him, and once it does', async () => {
   order.length = 0
   const room = await talk()
   expect(order).toEqual(['opens', 'listens'])
   expect(bot.inUse).toBe(true)
-  ears!.hears!('yes')
-  ears!.hears!('soon')
-  await waitFor(() => room.heard.hears.length === 1)
-  ears!.hears!('not')
+  // Until the bot is there, and then what it says.
   await waitFor(() => room.heard.hears.length === 2)
   ears!.hears!('yes')
+  ears!.hears!('soon')
   await waitFor(() => room.heard.hears.length === 3)
-  expect(room.heard.hears).toEqual(['soon', 'not', 'yes'])
+  ears!.hears!('not')
+  await waitFor(() => room.heard.hears.length === 4)
+  ears!.hears!('yes')
+  await waitFor(() => room.heard.hears.length === 5)
+  expect(room.heard.hears).toEqual(['soon', 'yes', 'soon', 'not', 'yes'])
   await room.leave()
   expect(bot.inUse).toBe(false)
 }, 60_000)
@@ -64,6 +66,30 @@ test('a bot that starts while he waits in his room joins him there', async () =>
   await waitFor(() => bot.openRooms.includes(thread) && ears)
   says('Are you back again?')
   await posted('Are you back again?')
+  await room.leave()
+}, 60_000)
+
+test('what he says while the bot is not there is kept, and heard once it is; until then he is told that it gets ready', async () => {
+  const room = await talk()
+  await waitFor(() => room.heard.hears.at(-1) === 'yes')
+  await bot.stop()
+  const before = loudMs
+  room.send({ op: 'keep', on: true })
+  await room.loud(1500)
+  expect(room.heard.hears).toEqual(['soon', 'yes', 'soon'])
+  await wait(1200)
+  expect(loudMs).toBe(before)
+  await newBot()
+  await waitFor(() => loudMs - before > 1400)
+  expect(room.heard.hears).toEqual(['soon', 'yes', 'soon', 'yes'])
+  // He held his sentence open meanwhile: it is held here too.
+  says('Do not send this')
+  await wait(500)
+  expect((await messages()).some((m) => m.content === 'Do not send this')).toBe(false)
+  room.send({ op: 'keep', on: false })
+  await wait(100)
+  says('after all')
+  await posted('Do not send this after all')
   await room.leave()
 }, 60_000)
 
@@ -281,6 +307,8 @@ test('the bot\'s connection breaks while he holds: Resume in the break counts, a
     expect(await mine()).toEqual(['Glue the chair.'])
     // What another left open here is not his.
     await broken()
+    room.send({ op: 'keep', on: false })
+    while (inside.holds.has(thread)) await wait(2)
     inside.broken.set(thread, { userId: '1', words: ['Another', 'person'] })
     inside.holds.set(thread, '1')
     await back()

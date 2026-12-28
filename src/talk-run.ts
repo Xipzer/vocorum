@@ -57,7 +57,7 @@ export async function talkRun(config: HubConfig, paths: HubPaths) {
   // Its task there is the launcher's: by this it is found and ended.
   if (WINDOWS) writePid(at.pid, process.pid)
 
-  let ending = false
+  let ending = false, ready = false
   let bot: TalkBot | null = null
   const end = async (code: number, why: string) => {
     if (ending) return
@@ -119,7 +119,7 @@ export async function talkRun(config: HubConfig, paths: HubPaths) {
   }, (why) => void end(1, `there is no hearing: ${why}`))
   const onProcessor = restingVoice(startVoice)
   void onProcessor.wake()
-  await parts.start(strengthOf(at), async (hearing) => {
+  const starts = parts.start(strengthOf(at), async (hearing) => {
     // Once after a setup; with this computer's work of the moment it would be another number each time.
     if (ending || fs.existsSync(at.speed)) return null
     const speed = await tryOut(hearing, onProcessor.voice)
@@ -127,15 +127,15 @@ export async function talkRun(config: HubConfig, paths: HubPaths) {
     fs.writeFileSync(at.speed, JSON.stringify(speed))
     // Only its hearing is Best's: a slow voice is as slow in Light.
     return talkSlow({ ...speed, made: 0 })
-  })
-  await onProcessor.wake()
+  }).then(() => onProcessor.wake())
+  // Its first start after a setup: there is nothing to talk to before it was tried out.
+  const first = !fs.existsSync(at.speed)
+  if (first) await starts
   if (ending) return
 
   const address = process.env['VOCORUM_TALK_VOICE']
   const own = address ? ownVoice(address, onProcessor.voice, () => !!bot?.openRooms.length, () => chosenVoice(at)) : null
   const onCard = strengthOf(at) === 'best' && !own ? cardFirst(() => startCardVoice(at.best, at.programs, card, startVoice), onProcessor.voice) : null
-  void onCard?.start()
-  // Best's hearing first: what it leaves of the card decides whether the voice has room there.
   const cardNow = watchCard(), fallen = falls()
   let power = { battery: false, at: -Infinity }, grewAt = -Infinity
   const rule = rests({
@@ -149,7 +149,7 @@ export async function talkRun(config: HubConfig, paths: HubPaths) {
       return (['none', 'some'] as const).find((one) => there.includes(one)) ?? 'plenty'
     },
     always: readEnv(at.env)['VOCORUM_TALK_READY'] === 'always',
-    inUse: () => ending || !!bot?.inUse || parts.loads() || settingUp(paths),
+    inUse: () => ending || !ready || !!bot?.inUse || parts.loads() || settingUp(paths),
     tookMs: parts.tookMs,
     wake: () => Promise.all([onProcessor.wake(), parts.wake().then(() => void onCard?.start())]),
     rest: () => (cardNow.stop(), Promise.all([onProcessor.rest(), parts.rest(), onCard?.rest()])),
@@ -175,7 +175,11 @@ export async function talkRun(config: HubConfig, paths: HubPaths) {
   bot.client.on('shardReady', () => {
     if (managed && talkVersion(program) !== started && !talkReadiness(paths, path.join(path.dirname(program), '../src/talk-programs'))) void end(1, 'Vocorum was updated')
   })
-  await bot.login()
+  // Each later one is in the hub at once: what he says while the hearing is on its way is kept (talk/strengths.ts).
+  await Promise.all([starts, bot.login()])
+  // Best's hearing first: what it leaves of the card decides whether the voice has room there.
+  void onCard?.start()
+  ready = true
   fs.writeFileSync(at.ready, `${process.pid}\n`)
   log('talk: ready')
 }

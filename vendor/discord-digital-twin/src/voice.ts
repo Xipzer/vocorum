@@ -304,6 +304,11 @@ export class DiscordVoiceServer {
     }
   }
 
+  // Whether a client is in that channel that sound can be sent to: it has joined, and its line for sound stands.
+  listens({ guildId, channelId, userId }: { guildId: string; channelId: string; userId: string }): boolean {
+    return [...this.connections].some(({ grant, secretKey, udp, ws }) => grant?.guildId === guildId && grant.channelId === channelId && grant.userId === userId && secretKey !== null && udp !== null && ws.readyState === WebSocket.OPEN)
+  }
+
   // One opus frame (20 ms) from a live sender to every client in that channel,
   // sent at once. After a pause the sender starts a new talk spurt (Speaking
   // again, new RTP sequence), as a real client does.

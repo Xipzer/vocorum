@@ -45,6 +45,9 @@ export async function startTestHub({ tailscaleLogin = LOGIN, push, extensions, g
 }
 
 // A browser on a paired device: Tailscale header, same-origin, session cookie.
+/** The Talk bot of this hub is only a name: it is taken to be in every talk, and to hear. */
+export const talkBotHears = (hub: Hub) => void (hub.twin.voice!.listens = () => true)
+
 export class TestDevice {
   cookie: string | null = null
   readonly authenticator = new SoftAuthenticator()

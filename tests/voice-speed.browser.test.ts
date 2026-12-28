@@ -11,7 +11,7 @@ import { afterAll, beforeAll, expect, test } from 'vitest'
 import { chromium, type Browser } from 'playwright-core'
 import { ChannelType, Client, GatewayIntentBits } from 'discord.js'
 import { generateSnowflake } from 'discord-digital-twin/src'
-import { LOGIN, startTestHub, visit, waitFor } from './helpers.ts'
+import { LOGIN, startTestHub, talkBotHears, visit, waitFor } from './helpers.ts'
 import { startDemoBot } from './demo-bot.ts'
 import { Hub } from '../src/hub.ts'
 
@@ -38,6 +38,7 @@ beforeAll(async () => {
   await hub.store.addBot('talk')
   await hub.store.setBotUser('talk', 'Talk', generateSnowflake)
   await hub.reload()
+  talkBotHears(hub)
   hub.voice.speed.offered()
   browser = await chromium.launch({ executablePath, args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--autoplay-policy=no-user-gesture-required'] })
   origin = `http://localhost:${hub.port}`

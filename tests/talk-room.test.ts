@@ -169,25 +169,66 @@ test('losing the thread closes his talk room', async () => {
   await owner.fetch(`/client/channels/${general}/permissions/${samId}`, { method: 'DELETE' })
 })
 
-test('it does not hear him yet: told on every device he goes on with, by the Talk bot alone, and over by itself when that is gone', async () => {
+test('a Talk bot that goes again as it gets what was kept: the next one gets the rest, and no new minute begins', async () => {
+  const say = (hears: string) => fetch(`${t.hub.localUrl}/hub/talk/hears`, { method: 'POST', headers: { authorization: `Bot ${talk.clientId}:${talk.secret}`, 'content-type': 'application/json' }, body: JSON.stringify({ channel_id: thread, hears }) }).then((r) => r.status)
+  const voice = t.hub.twin.voice!, { listens, sendFrame } = voice, now = performance.now.bind(performance)
+  const got: Buffer[] = []
+  let there = false, later = 0
+  voice.listens = () => there
+  voice.sendFrame = ({ opus }) => { if (there) got.push(opus) }
+  performance.now = () => now() + later
+  try {
+    const a = await open(owner, thread)
+    const states = () => a.text.filter((m) => m.op === 'hears').map((m) => m.hears)
+    const words = Array.from({ length: 300 }, (_, i) => Buffer.from([0xf8, i >> 8, i & 255, 1]))
+    for (const word of words) a.ws.send(opusFrame(word))
+    await waitFor(() => states().length === 1)
+    await new Promise((r) => setTimeout(r, 300))
+    there = true
+    expect(await say('soon')).toBe(200)
+    await waitFor(() => got.length > 60)
+    there = false
+    await new Promise((r) => setTimeout(r, 300))
+    expect(got.length).toBeLessThan(300)
+    there = true
+    expect(await say('soon')).toBe(200)
+    await waitFor(() => got.some((opus) => opus.equals(words.at(-1)!)))
+    expect(got.filter((opus) => opus.length === 4)).toEqual(words)
+    // It goes and comes for a minute, and never hears him.
+    there = false
+    later = 61_000
+    a.ws.send(opusFrame(words[0]!))
+    await waitFor(() => states().includes('not'))
+    expect(states()).toEqual(['soon', 'not'])
+    a.ws.close()
+    await a.closed
+  } finally {
+    Object.assign(voice, { listens, sendFrame })
+    performance.now = now
+  }
+}, 60_000)
+
+test('until the Talk bot is there he is told on every device he goes on with; the bot alone says that it hears him', async () => {
   const say = (hears: unknown, bot = talk) => fetch(`${t.hub.localUrl}/hub/talk/hears`, { method: 'POST', headers: { authorization: `Bot ${bot.clientId}:${bot.secret}`, 'content-type': 'application/json' }, body: JSON.stringify({ channel_id: thread, hears }) }).then((r) => r.status)
   const states = (s: Socket) => s.text.filter((m) => m.op === 'hears').map((m) => m.hears)
   const a = await open(owner, thread)
-  expect([await say('soon', other), await say('perhaps'), await say('soon'), await say('soon')]).toEqual([403, 400, 200, 200])
   await waitFor(() => states(a).length === 1)
-  // It is on its way still as he goes on with another device.
+  expect([await say('soon', other), await say('perhaps')]).toEqual([403, 400])
   const b = await open(await pairedDevice(t.hub, 'owner-phone'), thread)
   await waitFor(() => states(b).length === 1)
   expect([states(a), states(b)]).toEqual([['soon'], ['soon']])
-  // And nothing more from the bot.
-  await waitFor(() => states(b).length === 2, { timeout: 20_000 })
-  expect(states(b)).toEqual(['soon', 'yes'])
+  // More than half a minute of what he says is not kept: he is told that it is lost.
+  for (let i = 0; i < 1600; i++) b.ws.send(opusFrame(packets[i % packets.length]!))
+  await waitFor(() => states(b).length === 2)
+  expect(await say('yes')).toBe(200)
+  await waitFor(() => states(b).length === 3)
+  expect(states(b)).toEqual(['soon', 'not', 'yes'])
   b.ws.close()
   await b.closed
-  expect(await say('soon')).toBe(200)
+  // The next talk knows nothing of it.
   const c = await open(owner, thread)
-  await new Promise((r) => setTimeout(r, 300))
-  expect(states(c)).toEqual([])
+  await waitFor(() => states(c).length === 1)
+  expect(states(c)).toEqual(['soon'])
   c.ws.close()
   await c.closed
 }, 60_000)

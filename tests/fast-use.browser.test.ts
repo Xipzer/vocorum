@@ -10,7 +10,7 @@ import type { Message } from 'discord.js'
 import type { CDPSession, Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { generateSnowflake } from 'discord-digital-twin/src'
-import { waitFor } from './helpers.ts'
+import { talkBotHears, waitFor } from './helpers.ts'
 import { appKeyboard, behaviour, engine, startFold, type Fold } from './fold-kit.ts'
 import { kimakiModel } from './kimaki-model-bot.ts'
 
@@ -38,6 +38,7 @@ beforeAll(async () => {
   talkBot = await f.hub.store.addBot('talk')
   await f.hub.store.setBotUser('talk', 'Talk', generateSnowflake)
   await f.hub.reload()
+  talkBotHears(f.hub)
 }, 120_000)
 afterAll(async () => { if (f) await f.stop() })
 

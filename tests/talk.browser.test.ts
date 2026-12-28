@@ -20,7 +20,7 @@ import { afterAll, beforeAll, expect, onTestFinished, test, vi } from 'vitest'
 import { chromium, type Browser } from 'playwright-core'
 import { webkit } from 'playwright-webkit'
 import { generateSnowflake } from 'discord-digital-twin/src'
-import { LOGIN, pairedDevice, startTestHub, visit, waitFor } from './helpers.ts'
+import { LOGIN, pairedDevice, startTestHub, talkBotHears, visit, waitFor } from './helpers.ts'
 import { signedContext, webkitRun } from './fold-kit.ts'
 import { startDemoBot } from './demo-bot.ts'
 import { Hub } from '../src/hub.ts'
@@ -53,6 +53,7 @@ beforeAll(async () => {
   talkBot = await hub.store.addBot('talk')
   await hub.store.setBotUser('talk', 'Talk', generateSnowflake)
   await hub.reload()
+  talkBotHears(hub)
   browser = await chromium.launch({ executablePath, args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--autoplay-policy=no-user-gesture-required'] })
   origin = `http://localhost:${hub.port}`
 }, 90_000)
@@ -965,9 +966,51 @@ for (const [view, engine] of engines) {
   }, 90_000)
 }
 
+test.skipIf(!ready)('pressed before the Talk bot is there: "Getting ready", and nothing moves as if it heard him', async () => {
+  const listens = hub.twin.voice!.listens
+  hub.twin.voice!.listens = () => false
+  const { context, page } = await open('phone')
+  try {
+    // From the press on: the ring is that of a call that connects.
+    await page.evaluate(() => {
+      const seen = ((window as unknown as { rings: string[] }).rings = [] as string[])
+      const look = () => { const at = document.querySelector('.voice-bubble-figure')?.getAttribute('data-phase'); if (at && at !== seen.at(-1)) seen.push(at); requestAnimationFrame(look) }
+      look()
+    })
+    const { face } = await talkTo(page)
+    await page.waitForTimeout(1500)
+    expect(await page.evaluate(() => (window as unknown as { rings: string[] }).rings)).toEqual(['offline'])
+    await face.click()
+    await page.getByRole('button', { name: /Open|Return|Show/ }).first().click()
+    const stage = page.locator('.talk-stage')
+    await expect.poll(() => stage.locator('b').first().textContent()).toBe('Getting ready')
+    // The microphone of this browser beeps every second.
+    const phases = await stage.evaluate(async (el) => {
+      const seen = new Set<string>()
+      for (const end = performance.now() + 2500; performance.now() < end; await new Promise(requestAnimationFrame)) seen.add(`${el.getAttribute('data-phase')} ${el.querySelector('b')!.textContent}`)
+      return [...seen]
+    })
+    expect(phases).toEqual(['offline Getting ready'])
+    if (shots) await page.screenshot({ path: path.join(shots, 'phone-not-there-yet.png') })
+    hub.voice.talkHears(demo.thread.id, 'yes')
+    hub.twin.voice!.listens = listens
+    await expect.poll(() => stage.locator('b').first().textContent()).toMatch(/Listening|Hearing you/)
+  } finally {
+    hub.twin.voice!.listens = listens
+    await context.close()
+  }
+}, 60_000)
+
 test.skipIf(!ready)('"Getting ready" shows only when it does not hear him a second into the call, and goes by itself', async () => {
   const { context, page } = await open('phone')
   const { face } = await talkTo(page)
+  // Beside the circle, which has no words of its own.
+  const lost = page.getByText('Talk did not start, so it does not hear you')
+  hub.voice.talkHears(demo.thread.id, 'not')
+  await lost.waitFor()
+  if (shots) await page.screenshot({ path: path.join(shots, 'phone-lost.png') })
+  hub.voice.talkHears(demo.thread.id, 'yes')
+  await lost.waitFor({ state: 'detached' })
   const label = async () => (await page.locator('.talk-stage b').first().textContent())!
   await face.click()
   await page.getByRole('button', { name: /Open|Return|Show/ }).first().click()

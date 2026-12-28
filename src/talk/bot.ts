@@ -38,6 +38,8 @@ type Room = {
   presence: NodeJS.Timeout
   /** While it does not hear him yet: his device is told so. */
   deaf?: NodeJS.Timeout | undefined
+  /** The hub was told once how it is: until then it keeps what he says (voice.ts). */
+  told?: true
   over: AbortController
   reply: Sentences | null
   /** He spoke over the reply: the rest of it is not said. */
@@ -295,7 +297,8 @@ export class TalkBot {
       },
       // Again and again, or the hub takes it that this bot is gone (voice.ts talkHears).
       onHears: (hears) => {
-        if (hears === 'yes' && !room.deaf) return
+        if (hears === 'yes' && !room.deaf && room.told) return
+        room.told = true
         clearInterval(room.deaf)
         const say = () => (room.telling = room.telling.then(() => this.tell('hears', { channel_id: threadId, hears })))
         room.deaf = hears === 'yes' ? undefined : setInterval(say, HEARS_AGAIN_MS)

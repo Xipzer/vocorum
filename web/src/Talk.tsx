@@ -203,7 +203,8 @@ export function TalkCall({ state, onOpen }: { state: HubState; onOpen: (id: stri
         circle.current = atRest(document.querySelector<HTMLElement>('.call-bubble-face img'))
         setFull(true)
       }} />
-      <TalkError voice={call.voice} />
+      {/* The screen says it in its own words. */}
+      <TalkError voice={call.voice} lost={call.voice.hears === 'not'} />
     </>
   )
 }
@@ -216,13 +217,13 @@ function atRest(face: HTMLElement | null) {
 }
 
 // What is wrong in a talk that goes on, most often that no microphone opened, with its Retry. Beside the circle too: that shows only a mark.
-function TalkError({ voice }: { voice: VoiceUi }) {
+function TalkError({ voice, lost }: { voice: VoiceUi; lost?: boolean }) {
   const [trying, setTrying] = useState(false)
   const retry = () => {
     setTrying(true)
     void retryMicrophone().finally(() => setTrying(false))
   }
-  return <FormError busy={trying} {...(voice.listenOnly && { retry })}>{voice.error}</FormError>
+  return <FormError busy={trying} {...(voice.listenOnly && { retry })}>{voice.error ?? (lost ? 'Talk did not start, so it does not hear you' : null)}</FormError>
 }
 
 // Why the talk ended, when the hub or the network ended it: until he dismisses it or calls again.

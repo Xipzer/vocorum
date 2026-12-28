@@ -54,6 +54,7 @@ test('until it hears him it says so, unless he is muted, holds, or hears it spea
   expect(talkView({ ...base, messages: [], hears: 'soon', connecting: true }).label).toBe('Connecting')
   expect(talkView({ ...base, messages: [], hears: 'soon' })).toMatchObject({ phase: 'offline', label: 'Getting ready', sub: null })
   expect(talkView({ ...base, messages: [], hears: 'soon', meSpeaking: true }).label).toBe('Getting ready')
+  expect(talkView({ ...base, messages: [], hears: 'opens', meSpeaking: true })).toMatchObject({ phase: 'offline', label: 'Connecting' })
   expect(talkView({ ...base, messages: [], hears: 'soon', mute: true }).label).toBe('Muted')
   expect(talkView({ ...base, messages: [], hears: 'soon', open: { text: 'And', held: true } }).label).toBe('On hold')
   expect(talkView({ ...base, messages: [], hears: 'soon', botSpeaking: true }).label).toBe('Speaking')

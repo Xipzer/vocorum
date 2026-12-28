@@ -38,7 +38,9 @@ graphics card:
 the graphics card, has plenty of memory left. When another program takes that, a game for example, Talk gives its own back
 within a second or two. With less to spare, or on battery, it rests after 15 minutes without a talk, or after an hour on a
 computer that needs 4 seconds or more to get ready again. It gets ready as you press the button. Begin to speak at once:
-what you say meanwhile is kept, up to a minute of it. The call shows "Getting ready" if that takes longer than a second. To
+what you say meanwhile is kept, up to a minute of it. The call shows "Getting ready" if that takes longer than a second. It
+is the same when you press just after the computer or Vocorum has started, only that up to half a minute is kept until Talk
+itself has started. To
 keep Talk ready all the time, add the line `VOCORUM_TALK_READY=always` to `~/.vocorum/talk/talk.env` and run `vocorum talk
 setup` again.
 

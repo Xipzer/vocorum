@@ -41,8 +41,8 @@ export type VoiceUi = {
   open: { text: string; held: boolean } | null
   // Someone in this call tells it (a talk's bot, or a bot in the voice room that can).
   opens: boolean
-  // Whether the agent hears him yet: until then what he says is kept (`soon`), or lost (`not`).
-  hears: 'yes' | 'soon' | 'not'
+  // Whether the agent hears him yet: until then what he says is kept (`soon`, `opens` as the call has just begun), or lost (`not`).
+  hears: 'yes' | 'opens' | 'soon' | 'not'
   // How fast the agent talks to him: his speed, the speed while he holds, and whether he holds
   // one. Null until the hub says that this agent's can be changed, so no control shows before.
   speed: { rate: number; holdRate: number; hold: boolean } | null
@@ -120,7 +120,7 @@ let session: Session | null = null
 type Output = Pick<Session, 'ctx' | 'player' | 'audio'>
 let pending: { output?: Output } | null = null
 type Closed = Pick<CloseEvent, 'code' | 'reason'>
-// So long into a call he is not told that the agent does not hear him yet.
+// So long into a call that the agent does not hear him yet is part of connecting.
 const HEARS_WITHIN_MS = 1000
 // As long as any other question to the hub may take.
 const OPEN_MS = 15_000
@@ -581,7 +581,7 @@ export async function join(channelId: string, meId: string, live?: { title: stri
   if (!leaveOther && asksToLeaveCall(() => void join(channelId, meId, live, true))) return
   leave()
   // Talking is the point of a talk: it opens with the mic live, and so does a call to a person.
-  set({ channelId, status: 'connecting', error: null, talk, person, talkEnded: null, open: null, hears: 'yes', ...(live && { mute: false }) })
+  set({ channelId, status: 'connecting', error: null, talk, person, talkEnded: null, open: null, hears: talk ? 'opens' : 'yes', ...(live && { mute: false }) })
   if (live) background(live.title)
   const attempt: { output?: Output } = {}
   pending = attempt
@@ -657,6 +657,8 @@ export async function join(channelId: string, meId: string, live?: { title: stri
       untold = pressed !== null
       if (ui.status !== 'connected') set({ status: 'connected', since: Date.now(), elapsedSince: performance.now() })
       sendState()
+      // An older hub does not say it.
+      if (ui.hears === 'opens') unheard ??= setTimeout(() => { if (session === s && s.ws === ws) set({ hears: 'yes' }) }, HEARS_WITHIN_MS)
     }
     ws.onclose = (e) => {
       clearTimeout(late)
@@ -665,7 +667,7 @@ export async function join(channelId: string, meId: string, live?: { title: stri
       // An update restarted the hub under a room nobody else was in (one with people in it holds the update): the
       // microphone and the sound stay, and the room is opened again on the new hub. A call to a person would ring him.
       if (opened && !person && performance.now() < hubBackBy) {
-        set({ speaking: {}, open: null, hears: 'yes' })
+        set({ speaking: {}, open: null, hears: ui.talk ? 'soon' : 'yes' })
         const end = () => { if (session !== s) return; leave(); ended(e, opened) }
         const timer = window.setTimeout(end, hubBackBy - performance.now())
         awaited = () => {
@@ -706,10 +708,9 @@ export async function join(channelId: string, meId: string, live?: { title: stri
         if (msg.op === 'hears' && msg.hears) {
           const hears = msg.hears
           clearTimeout(unheard)
-          // It mostly hears him before he has begun.
           const early = hears === 'yes' ? 0 : HEARS_WITHIN_MS - (performance.now() - ui.elapsedSince)
           if (early <= 0) set({ hears })
-          else unheard = setTimeout(() => { if (session === s && s.ws === ws) set({ hears }) }, early)
+          else set({ hears: 'opens' }), unheard = setTimeout(() => { if (session === s && s.ws === ws) set({ hears }) }, early)
         }
         if (msg.op === 'speaking' && msg.user_id) set({ speaking: { ...ui.speaking, [msg.user_id]: Boolean(msg.speaking) } })
         if (msg.op === 'voice' && msg.user_id) {

@@ -63,6 +63,24 @@ const ASKED_MS = 3_600_000
 // The Talk bot says every 5 s that it does not hear yet.
 const HEARS_MS = 12_000
 
+// A talk opens at once, and the Talk bot may still be on its way (its program has just started, or the hub has): what he
+// says until then is kept here, in memory alone, and goes to it once it hears. After so long without it, or so much of
+// it, he is told that it does not hear him, and nothing is kept any more.
+const AWAY_MS = 60_000
+const KEPT_FRAMES = 30_000 / FRAME_MS
+// A pause of his sends no sound. So much of it is kept as silence, enough to hear that it was one.
+const PAUSE_FRAMES = 1000 / FRAME_MS
+const SILENCE = Buffer.from([0xf8, 0xff, 0xfe])
+// Kept sound goes out so much faster than he spoke: all at once would be more than the line for sound takes.
+const FASTER = 5
+// It learns on another line whose sound this is: silence goes first, for so long, or his first word would lose its beginning.
+const LEAD_FRAMES = 200 / FRAME_MS
+// One of before it said that it hears is taken to hear so long after it is there.
+const SAYS_MS = 3000
+
+/** Until the Talk bot is there and hears him. */
+type Away = { /** Null once nothing is kept any more. */ since: number | null; there: number | null; kept: Buffer[]; lastAt: number; flows: boolean; timer: NodeJS.Timeout }
+
 /** `soon`: what he says is kept until then. `not`: it is lost. */
 export type Hears = 'yes' | 'soon' | 'not'
 
@@ -80,7 +98,7 @@ type Connection = {
   selfDeaf: boolean
   canSpeak: boolean
   talk: boolean
-  // He holds his sentence open in a voice channel (a talk's bot leaves with him).
+  // He holds his sentence open.
   holds: boolean
   // When he last heard another here, or somebody came or went, himself too (the monotonic clock).
   company: number
@@ -107,7 +125,7 @@ export class VoiceRooms {
   private rechecking: Promise<void> | null = null
   private changedAgain = false
   // Open talk rooms: the thread, and the person whose room it is.
-  private talkRooms = new Map<string, { userId: string; guildId: string; seen: Set<string>; readTo: bigint; deaf: { hears: Hears; until: number } | null }>()
+  private talkRooms = new Map<string, { userId: string; guildId: string; seen: Set<string>; readTo: bigint; deaf: { hears: Hears; until: number } | null; away: Away | null; /** Since when he was not heard. */ unheard: number | null }>()
   // The Talk bot's user (hub.ts sets it from the bots), or none.
   talkBot: string | null = null
   readonly speed: VoiceSpeed
@@ -162,13 +180,86 @@ export class VoiceRooms {
   talkHears(channelId: string, hears: Hears) {
     const room = this.talkRooms.get(channelId)
     if (!room) return
+    // Whatever it says, it is there, and keeps by itself what it does not hear yet.
+    this.isThere(channelId)
+    // Unless it went again as it said so.
+    if (!room.away || room.away.flows) this.heard(channelId, hears)
+  }
+
+  private heard(channelId: string, hears: Hears) {
+    const room = this.talkRooms.get(channelId)
+    if (!room) return
     const before = room.deaf?.hears ?? 'yes'
     room.deaf = hears === 'yes' ? null : { hears, until: performance.now() + HEARS_MS }
+    room.unheard = hears === 'yes' ? null : room.unheard ?? performance.now()
     if (hears !== before) this.tellHears(channelId)
     if (room.deaf) setTimeout(() => {
       const now = this.talkRooms.get(channelId)
-      if (now?.deaf && now.deaf.until <= performance.now()) this.talkHears(channelId, 'yes')
+      if (!now?.deaf || now.away || now.deaf.until > performance.now()) return
+      if (this.listens(channelId)) this.heard(channelId, 'yes')
+      else this.isAway(channelId)
     }, HEARS_MS + 50).unref()
+  }
+
+  private listens(channelId: string) {
+    const room = this.talkRooms.get(channelId)
+    return Boolean(room && this.talkBot && this.hub.twin.voice?.listens({ guildId: room.guildId, channelId, userId: this.talkBot }))
+  }
+
+  /** The Talk bot is not in his room yet, or not any more. `kept`: what the one before did not get. One that comes and goes
+   *  again without hearing him begins no new minute. */
+  private isAway(channelId: string, kept: Buffer[] = []) {
+    const room = this.talkRooms.get(channelId)
+    if (!room || room.away || !this.talkBot) return
+    const away: Away = (room.away = { since: room.unheard ?? performance.now(), there: null, kept, lastAt: 0, flows: false, timer: setInterval(() => {
+      const now = performance.now()
+      if (!this.listens(channelId)) away.there = null
+      else if (now - (away.there ??= now) >= SAYS_MS) return this.isThere(channelId), this.heard(channelId, 'yes')
+      if (away.since !== null && now - away.since >= AWAY_MS) this.lost(channelId, away)
+    }, 500) })
+    away.timer.unref()
+    this.heard(channelId, 'soon')
+  }
+
+  private lost(channelId: string, away: Away) {
+    away.kept = []
+    away.since = null
+    this.heard(channelId, 'not')
+  }
+
+  private keep(channelId: string, away: Away, opus: Buffer) {
+    if (away.since === null) return
+    const now = performance.now(), pause = away.lastAt && !away.flows ? Math.round((now - away.lastAt) / FRAME_MS) - 1 : 0
+    if (pause > 5) for (let i = 0; i < Math.min(pause, PAUSE_FRAMES); i++) away.kept.push(SILENCE)
+    away.lastAt = now
+    away.kept.push(opus)
+    if (!away.flows && away.kept.length > KEPT_FRAMES) this.lost(channelId, away)
+  }
+
+  /** What was kept goes first, and what he says meanwhile after it. */
+  private isThere(channelId: string) {
+    const room = this.talkRooms.get(channelId), away = room?.away, c = room && this.byUser.get(room.userId)
+    if (!away || away.flows) return
+    clearInterval(away.timer)
+    // It was not there as he pressed Hold.
+    if (c?.talk && c.channelId === channelId && c.holds) this.tellHold(c, true)
+    away.flows = true
+    let lead = away.kept.length ? LEAD_FRAMES : 0
+    const flow = () => {
+      const now = this.talkRooms.get(channelId)
+      if (now?.away !== away) return clearInterval(away.timer)
+      if (away.kept.length && !this.listens(channelId)) {
+        clearInterval(away.timer)
+        now.away = null
+        return this.isAway(channelId, away.kept)
+      }
+      for (const opus of lead-- > 0 ? [SILENCE] : away.kept.splice(0, FASTER)) this.hub.twin.voice?.sendFrame({ guildId: room!.guildId, channelId, userId: room!.userId, opus })
+      if (away.kept.length) return
+      clearInterval(away.timer)
+      now.away = null
+    }
+    away.timer = setInterval(flow, FRAME_MS)
+    flow()
   }
 
   private tellHears(channelId: string) {
@@ -380,8 +471,10 @@ export class VoiceRooms {
   // His talk room opens: a bot already sitting in that thread (none is let in while it is closed,
   // but one may have joined before) that is not the Talk bot is put out.
   private openTalk(c: Connection) {
-    this.talkRooms.set(c.channelId, { userId: c.userId, guildId: c.guildId!, seen: new Set(), readTo: 0n, deaf: this.talkRooms.get(c.channelId)?.deaf ?? null })
-    if (this.talkRooms.get(c.channelId)!.deaf) this.tellHears(c.channelId)
+    this.talkRooms.set(c.channelId, { userId: c.userId, guildId: c.guildId!, seen: new Set(), readTo: 0n, deaf: this.talkRooms.get(c.channelId)?.deaf ?? null, away: this.talkRooms.get(c.channelId)?.away ?? null, unheard: this.talkRooms.get(c.channelId)?.unheard ?? null })
+    // Told each time: a device that lost its hub waits for it.
+    if (this.talkRooms.get(c.channelId)!.deaf || !this.talkBot || this.listens(c.channelId)) this.tellHears(c.channelId)
+    else this.isAway(c.channelId)
     readyNames(this.hub, { channelId: c.channelId, userId: c.userId })
     for (const s of this.hub.twin.voiceStates()) {
       if (s.channel_id === c.channelId && s.user_id !== c.userId && s.user_id !== this.talkBot && s.guild_id) this.putOut(s.guild_id, s.user_id)
@@ -397,6 +490,7 @@ export class VoiceRooms {
     for (const s of this.hub.twin.voiceStates()) {
       if (s.channel_id === c.channelId && s.user_id !== c.userId && s.guild_id) this.putOut(s.guild_id, s.user_id)
     }
+    clearInterval(this.talkRooms.get(c.channelId)!.away?.timer)
     this.talkRooms.delete(c.channelId)
   }
 
@@ -423,12 +517,13 @@ export class VoiceRooms {
   // open before is in his message box, or gone. None is ever in a direct message.
   private tellHold(c: Connection, on: boolean, fresh = false) {
     if (!c.guildId) return
-    c.holds = on && !c.talk
+    c.holds = on
     for (const token of c.talk ? this.talkTokens() : this.hub.botTokensIn(c.channelId)) this.hub.twin.sendToGatewayToken(token, 'TALK_HOLD', { channel_id: c.channelId, user_id: c.userId, on, ...(fresh && { fresh }) })
   }
 
   private endHold(c: Connection) {
-    if (c.holds) this.tellHold(c, false, true)
+    // A talk's bot leaves with him.
+    if (c.holds && !c.talk) this.tellHold(c, false, true)
   }
 
   private control(c: Connection, text: string) {
@@ -501,7 +596,11 @@ export class VoiceRooms {
       c.ws.send(out)
     }
     // Bots in the channel hear people; a bot's own audio is not sent back to bots.
-    if (!fromBot && guildId) this.hub.twin.voice?.sendFrame({ guildId, channelId, userId, opus })
+    const room = fromBot ? undefined : this.talkRooms.get(channelId)
+    // It went in the middle of a talk: its program ended, or is started anew.
+    if (room && !room.away && !this.listens(channelId)) this.isAway(channelId)
+    if (room?.away) this.keep(channelId, room.away, opus)
+    else if (!fromBot && guildId) this.hub.twin.voice?.sendFrame({ guildId, channelId, userId, opus })
     this.setSpeaking(userId, channelId, true)
   }
 

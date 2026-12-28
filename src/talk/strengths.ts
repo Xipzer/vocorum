@@ -16,6 +16,8 @@ export type Opens = (ended: (why: string) => void, stop: AbortSignal) => Promise
 const KEEPS_S = 60
 /** No sound comes while he is silent. So much of a pause is put in again: enough to hear that it was one. */
 const PAUSE_S = 1
+/** A hearing that begins in the middle of a word takes it for another ("Oh" for "Hello"): so much silence goes before what was kept. */
+const BEFORE_S = 0.5
 const SPELLS_MS = 2500
 /** So often within so long Light may break off, or not start, before it is given up. */
 const TRIES = 3
@@ -41,7 +43,7 @@ class Talk implements EarsLike {
     this.ears?.close()
     this.ears = hearing?.(this.on) ?? null
     if (!this.ears) return this.on.hears?.('soon')
-    let sound: Float32Array[] = []
+    let sound: Float32Array[] = this.samples ? [new Float32Array(BEFORE_S * RATE)] : []
     const heard = () => {
       if (sound.length) this.ears!.push(joined(sound))
       sound = []
