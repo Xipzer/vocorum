@@ -7,6 +7,7 @@
 // The two hubs tell each other one thing, `call`: whether their own person is in the room, muted, deafened. It is said at every
 // change and every few seconds of a call, so one that vanished is out of the room soon, and nothing needs to be undone.
 import type { Friend, Friends } from './connect.ts'
+import { cannotCall } from './connect-words.ts'
 import type { Hub } from './hub.ts'
 import type { Answer } from './road.ts'
 import type { Guest } from './voice.ts'
@@ -41,7 +42,7 @@ export class FriendCalls {
   /** Why he can't be called in this chat now, or null. */
   note(channelId: string): string | null {
     const f = this.friends.inChat(channelId), s = f && this.state(f)
-    return !s || s === 'yes' || this.of(f).guest ? null : s === 'away' ? `${f.name} can’t be reached right now.` : `${f.name}’s Vocorum can’t take calls yet.`
+    return !s || s === 'yes' || this.of(f).guest ? null : cannotCall(f.name, s)
   }
 
   knows(f: Friend, can: unknown) {

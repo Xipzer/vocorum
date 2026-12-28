@@ -1,5 +1,6 @@
 // What a call's line says of it: how long, and whether he missed it (web/src/friends/call-words.ts).
 import { expect, test } from 'vitest'
+import { cannotCall } from '../src/connect-words.ts'
 import { lasted, missed } from '../web/src/friends/call-words.ts'
 
 test('how long a call was, in Discord’s words', () => {
@@ -14,4 +15,9 @@ test('missed: over, and he was never in it', () => {
   expect(missed({ participants: ['1', '2'], ended_timestamp: over }, '2')).toBe(false)
   expect(missed({ participants: ['1'], ended_timestamp: null }, '2')).toBe(false)
   expect(missed(undefined, '2')).toBe(false)
+})
+
+test('why a friend can’t be called: a name that runs from right to left stays at the beginning of it', () => {
+  expect([cannotCall('Robin', 'away'), cannotCall('Robin', 'old')]).toEqual(['Robin can’t be reached right now.', 'Robin’s Vocorum can’t take calls yet.'])
+  for (const why of ['away', 'old'] as const) expect(cannotCall('שרה', why)).toMatch(/^\u200e\u2067שרה\u2069/)
 })

@@ -49,7 +49,8 @@ Whether a message is there already is told by its writer's own number of it. Wha
 
 ## A call
 
-The telephone of a direct message, as between two people of one Vocorum: it rings on all devices, and leaves one line in each chat.
+The telephone of a direct message, as between two people of one Vocorum: it rings in every open window, is one
+alert if none is in front, and leaves one line in each chat. A phone whose app is closed, or that is locked, does not ring.
 
 - **Each side has its own room** (`src/voice.ts`), and in it a guest who stands for the other (`src/connect-calls.ts`). Ringing, alerts,
   Do Not Disturb and the line in the chat are therefore the ordinary ones, and each hub decides them for its own person.

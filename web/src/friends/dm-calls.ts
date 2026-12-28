@@ -2,6 +2,7 @@
 // is a voice channel's (voice.ts, Voice.tsx); here is only what a voice channel has not.
 
 import type { Channel, DmCall, HubState, VoiceState } from '../api.ts'
+import { cannotCall } from '../../../src/connect-words.ts'
 import { dmName, dmUser, isDm, store } from '../store.ts'
 import { join } from '../voice.ts'
 import { friendIn } from './connect.ts'
@@ -32,7 +33,7 @@ export function canCall(state: HubState, channel: Channel) {
 export function noCall(channelId: string): string | null {
   const f = friendIn(channelId), now = store.data.state && callIn(store.data.state, channelId)
   if (!f?.call || f.call === 'yes' || now?.people.some((p) => p.user_id === f.user_id)) return null
-  return f.call === 'away' ? `${f.name} can’t be reached right now.` : `${f.name}’s Vocorum can’t take calls yet.`
+  return cannotCall(f.name, f.call)
 }
 
 /** Starts the call, or answers: in a press, so an iPhone plays its sound. The microphone is on, as in any call to a person. */
