@@ -4,12 +4,12 @@
 .sheet-layer.phone .sheet.give-sheet { padding-top: 0; }
 .sheet-layer:not(.phone) .give-sheet .drawer-close { display: none; }
 .give-card { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
-.give-head { display: grid; gap: 2px; margin-bottom: 4px; }
+.give-head { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; margin-bottom: 4px; }
 .give-head h2 { margin: 0; font: var(--dialog-title-font); color: var(--text-strong); }
 .give-head p { display: flex; align-items: center; gap: 6px; margin: 0; min-width: 0; font: 400 13px/18px var(--font); color: var(--text-muted); }
 .give-head p > svg { flex: none; }
 .give-head p > span { min-width: 0; overflow: clip visible; text-overflow: ellipsis; white-space: nowrap; }
-@media (pointer: coarse), (max-width: 767px), (pointer: coarse) and (max-height: 599px) { .give-head { justify-items: center; text-align: center; } }
+@media (pointer: coarse), (max-width: 767px), (pointer: coarse) and (max-height: 599px) { .give-head { text-align: center; } .give-head p { justify-content: center; } }
 .give-card .forward-search { width: 100%; }
 .give-back { display: flex; align-items: center; gap: 8px; min-height: var(--hit); padding: 0 12px; border-radius: var(--r-control); font: 600 14px/20px var(--font); color: var(--text-strong); text-align: left; }
 /* As high as what it holds, and once grown it stays (GiveCard measures --tall): nothing moves on the way in and back out. */
