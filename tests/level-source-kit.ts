@@ -55,8 +55,8 @@ export const levelsIn = (dir: string, none = NO_MEASURE) => (fs.readdirSync(dir,
   .flatMap((f) => writtenLevels(fs.readFileSync(path.join(dir, f), 'utf8'), f.split(path.sep).join('/'), none))
 
 /** Where the sheets of a folder give a colour of a measure to more than a drawing: a bar, a ring, a dial or a line is filled with it, or
- *  with the same, dimmer. The scale and the pink themselves are named in the one sheet that has the rule. */
+ *  with the same, dimmer. The scale itself is named in the one sheet that has the rule. */
 export const looseHues = (dir: string) => (fs.readdirSync(dir, { recursive: true }) as string[]).filter((f) => f.endsWith('.css')).sort().flatMap((f) =>
-  [...fs.readFileSync(path.join(dir, f), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([\w-]+):\s*([^;{}]*var\(--(?:hue|dim|colours|low|mid|high|graph|level-[a-z]+)\b[^;{}]*)/g)]
+  [...fs.readFileSync(path.join(dir, f), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([\w-]+):\s*([^;{}]*var\(--(?:hue|dim|colours|low|mid|high|level-[a-z]+)\b[^;{}]*)/g)]
     .filter(([, of, is]) => !(f.endsWith('68-measures.css') ? /^(?:--[\w-]+|background|stroke|fill|stop-color)$/.test(of!) : /^(?:background|stroke|fill)$/.test(of!) && /^var\(--(?:hue|dim)\)$/.test(is!.trim())))
     .map(([, of, is]) => `${f.split(path.sep).join('/')}: ${of}: ${is!.trim()}`))

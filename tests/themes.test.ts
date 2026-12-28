@@ -56,16 +56,15 @@ const onPages = (token: string) => [undefined, ...THEMES].map((t) => new Map(dec
 /** What there is to measure, by its name in code. */
 const MEASURES = [.../type Measure = (.+)/.exec(read('Measure.tsx'))![1]!.matchAll(/'([a-z]+)'/g)].map((m) => m[1]!)
 
-// styles/68-measures.css: colour says how full something is, and all else that is measured has one pink.
-test('what fills up towards something bad is named in the sheet, all else that is measured has the pink, and nothing has a hue of its own', () => {
-  const named = [...new Set([...SHEET.matchAll(/\[data-measure='([a-z]+)'\]/g)].map((m) => m[1]!))]
-  expect(MEASURES.filter((name) => named.includes(name))).toEqual(named)
-  expect(MEASURES.filter((name) => !named.includes(name))).toEqual(['speed', 'first', 'cache', 'share', 'use'])
+// styles/68-measures.css: colour says how full something is, the accent how much there was of it, and all else that is measured is white.
+test('what fills up towards something bad is named in the sheet, what is counted has the accent, all else that is measured is white, and nothing has a hue of its own', () => {
+  const having = (low: string) => new Set(SHEET.split('\n').filter((line) => line.includes(`{ --low: var(${low});`)).flatMap((line) => [...line.matchAll(/\[data-measure='([a-z]+)'\]/g)].map((m) => m[1]!)))
+  const scale = having('--level-ok'), accent = having('--accent-mark')
+  expect(MEASURES.filter((name) => scale.has(name))).toEqual(['context', 'memory', 'cpu', 'gpu', 'disk', 'session', 'week', 'spend'])
+  expect(MEASURES.filter((name) => accent.has(name))).toEqual(['share', 'use'])
+  expect(MEASURES.filter((name) => !scale.has(name) && !accent.has(name))).toEqual(['speed', 'first', 'cache'])
+  expect([scale.size, accent.size]).toEqual([8, 2])
   for (const file of ['styles/01-tokens-base.css', ...THEMES.map((t) => t.file)]) expect([...read(file).matchAll(/--measure-(?!wide\b)[a-z]+/g)].map(String), file).toEqual([])
-  // The pink is written where each theme has its colours, and an agent's page has the same.
-  const written = (fs.readdirSync(dir, { recursive: true }) as string[]).filter((f) => /\.(?:css|tsx?)$/.test(f)).map((f) => f.split(path.sep).join('/')).sort().flatMap((f) => [...read(f).matchAll(/.*(?:hotpink|#ff69b4|#d92a8e).*/gi)].map((m) => `${f}: ${m[0].trim()}`))
-  expect(written).toEqual(['styles/01-tokens-base.css', ...THEMES.map((t) => t.file).sort()].map((f) => `${f}: --graph: ${new Map(declarations(f, THEMES.find((t) => t.file === f)?.id)).get('--graph')};`))
-  expect(onPages('--vk-graph')).toEqual(inApp('--graph'))
 })
 
 test('what waits has the same amber on an agent\'s page as in the app', () => {
@@ -207,11 +206,11 @@ for (const { id, name, file } of THEMES) {
     expect(new Set(['--step-write', '--step-read', '--step-web', '--step-agent'].map((step) => v[step])).size).toBe(4)
   })
 
-  test(`${name}: a bar is seen at each step of the scale and in the pink, on its track and on all it lies on`, () => {
-    const { at, pink, grounds } = scaleOf(file), steps = Array.from({ length: 101 }, (_, i) => at(i / 100))
+  test(`${name}: a bar is seen at each step of the scale and in white, on its track and on all it lies on`, () => {
+    const { at, white, grounds } = scaleOf(file), steps = Array.from({ length: 101 }, (_, i) => at(i / 100))
     for (const { ground, track } of grounds) for (const [what, under] of [['ground', ground], ['track', track]] as const) {
-      const weak = [...steps, pink].map((c, i) => [contrastOf(c, under), i] as const).sort((a, b) => a[0] - b[0])[0]!
-      expect(weak[0], `${weak[1] > 100 ? 'the pink' : `${weak[1]}%, ${hexOf(steps[weak[1]]!)}`} on the ${what} ${hexOf(under)}`).toBeGreaterThanOrEqual(3)
+      const weak = [...steps, white].map((c, i) => [contrastOf(c, under), i] as const).sort((a, b) => a[0] - b[0])[0]!
+      expect(weak[0], `${weak[1] > 100 ? 'white' : `${weak[1]}%, ${hexOf(steps[weak[1]]!)}`} on the ${what} ${hexOf(under)}`).toBeGreaterThanOrEqual(3)
     }
   })
 

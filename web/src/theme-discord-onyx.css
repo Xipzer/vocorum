@@ -209,7 +209,6 @@
   --level-ok: var(--ok);
   --level-warn: #ffc04e;
   --level-danger: #de4247;
-  --graph: #ff69b4;
 }
 /* On a phone and an iPad a sheet, the cards on it, their rules and a field on it: measured in the Settings of Discord's
    iPhone app in this theme. */

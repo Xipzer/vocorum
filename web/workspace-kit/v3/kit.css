@@ -67,10 +67,10 @@
   --vk-zebra: rgb(var(--vk-overlay-rgb) / 0.025);
   --vk-secondary-fill: rgb(255 255 255 / 0.08);
   --vk-secondary-hover: rgb(255 255 255 / 0.12);
-  /* What is counted or timed, drawn: the app's pink (--graph). */
-  --vk-graph: #ff69b4;
+  /* What is counted or timed, drawn: the accent, as in the app. */
+  --vk-graph: var(--vk-accent);
   --vk-series-1: var(--vk-graph);
-  --vk-series-2: var(--vk-accent);
+  --vk-series-2: var(--vk-pink);
   --vk-series-3: var(--vk-warn);
   --vk-grid-line: rgb(var(--vk-overlay-rgb) / 0.07);
   /* Shape and type, the app's scale. */
@@ -135,7 +135,6 @@
   --vk-overlay-rgb: 151 151 159;
   --vk-danger-ink: #ffffff;
   --vk-shadow-float: 0 1px 4px rgb(0 0 0 / 0.08), 0 12px 36px rgb(0 0 0 / 0.12);
-  --vk-graph: #d92a8e;
   --vk-series-3: var(--vk-ok);
   color-scheme: light;
 }
@@ -174,7 +173,6 @@
   --vk-secondary-hover: rgb(151 151 159 / 0.161);
   --vk-accent-text: #949cf7;
   --vk-overlay-rgb: 151 151 159;
-  --vk-graph: #ff69b4;
   --vk-series-3: var(--vk-ok);
   color-scheme: dark;
 }
@@ -212,7 +210,6 @@
   --vk-secondary-fill: rgb(255 255 255 / 0.066);
   --vk-secondary-hover: rgb(255 255 255 / 0.1);
   --vk-accent-text: #949cf7;
-  --vk-graph: #ff69b4;
   --vk-series-3: var(--vk-ok);
   color-scheme: dark;
 }
@@ -251,7 +248,6 @@
   --vk-secondary-hover: rgb(151 151 159 / 0.2);
   --vk-accent-text: #949cf7;
   --vk-overlay-rgb: 151 151 159;
-  --vk-graph: #ff69b4;
   --vk-series-3: var(--vk-ok);
   color-scheme: dark;
 }

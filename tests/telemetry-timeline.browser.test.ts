@@ -86,7 +86,7 @@ for (const [size, touch] of [['desktop', false], ['phone', true]] as const) test
     expect(await p.locator('.tl-key').innerText()).toMatch(/Felt wrong\s*Slow\s*Offline/)
     const phone = p.getByRole('group', { name: 'Pocket phone' })
     expect(await phone.locator('.tl-used').count()).toBe(5)
-    // His days and hours are drawn in the pink of all that is measured: the one that is picked whole, the others dimmer.
+    // The days and hours are drawn in one colour, the accent: the one that is picked whole, the others dimmer.
     const drawn = (all: Locator) => all.evaluateAll((all) => [...new Set(all.map((el) => { const own = getComputedStyle(el), made = (name: string) => { const probe = el.parentElement!.appendChild(document.createElement('i')); probe.style.background = own.getPropertyValue(name); const is = getComputedStyle(probe).backgroundColor; probe.remove(); return is }; return ['--hue', '--dim'].find((name) => made(name) === own.backgroundColor) ?? own.backgroundColor }))])
     expect(await drawn(p.locator('.tl-strip [aria-checked=true] i'))).toEqual(['--hue'])
     expect(await drawn(p.locator('.tl-strip [aria-checked=false] i'))).toEqual(['--dim'])

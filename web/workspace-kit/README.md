@@ -67,8 +67,8 @@ preference is ignored.
 | `--vk-accent`, `--vk-accent-rgb`, `--vk-accent-ink`, `--vk-accent-text` | Brand fill, as `r g b`, text on it, accent as text |
 | `--vk-ok`, `--vk-warn`, `--vk-danger`, `--vk-danger-text`, `--vk-link`, `--vk-pink`, `--vk-cyan` | Signals |
 | `--vk-waiting` (v3) | What waits for an answer: the app's amber for it |
-| `--vk-graph` (v3) | What is counted or timed, drawn: the app's pink |
-| `--vk-series-1`, `--vk-series-2`, `--vk-series-3` | Chart series: in v3 that pink first, then the accent |
+| `--vk-graph` (v3) | What is counted or timed, drawn: the accent |
+| `--vk-series-1`, `--vk-series-2`, `--vk-series-3` | Chart series, the accent first |
 | `--vk-fill-hover`, `--vk-fill-selected`, `--vk-fill-press` | State overlays |
 | `--vk-r-inline` (4), `--vk-r-control` (8), `--vk-r-card` (8), `--vk-r-float` (12) | Radii |
 | `--vk-font`, `--vk-mono`, `--vk-control` (32) | Type and control height |

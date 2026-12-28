@@ -1,16 +1,19 @@
 /* What is measured, wherever a page tells of it: how full, how fast, how long.
-   1. What is drawn has a colour. Its track has the grey of a control, and the words and numbers around it are white or grey.
+   1. The colour is in what is drawn. Its track has the grey of a control, and the words and numbers around it are white or grey.
    2. Of what fills up towards something bad the colour says how it stands: green while much is left, amber as it comes close, red as
       nearly nothing is. One scale for a bar, a ring, a dial and a line, worked out here from one number, --part (0 to 1).
    3. Where a level is reached all of a bar or a ring has its one colour. Only on the way between two the colours run to the tip. From
       --end on, and for what is wrong, it is red and nothing else.
    4. A line has the colour of its value now, and so has what is under it, quiet, running out towards the foot.
    5. Where to be full is normal the scale turns later: data-late. Who knows better than the number wins: data-wrong.
-   6. All else has one pink, --graph: how fast, how long, how often, which part of a whole.
-   7. Grey is what is off, empty or not known. No word is in a colour of the scale or in the pink, and no colour says a thing alone. */
+   6. What has no place on it is neither good nor bad: how long, how often and which part of a whole have the accent, and all else is
+      white.
+   7. Grey is what is off, empty or not known. No word is in the colour of what is drawn beside it, and no colour says a thing alone. */
 /* A number to the browser too, so the drawing and its colour go to the next one together. */
 @property --part { syntax: '<number>'; inherits: true; initial-value: 0; }
-[data-measure] { --low: var(--graph); --mid: var(--graph); --high: var(--graph); --well: 0.65; --turn: 0.8; --end: 0.95; --least: 0; --strength: 42%; }
+[data-measure] { --low: var(--text); --mid: var(--text); --high: var(--text); --well: 0.65; --turn: 0.8; --end: 0.95; --least: 0; --strength: 42%; }
+/* How long, how often, which part of a whole. */
+[data-measure='use'], [data-measure='share'] { --low: var(--accent-mark); --mid: var(--accent-mark); --high: var(--accent-mark); }
 /* What fills up, and whatever something is wrong with. */
 [data-measure]:is([data-measure='context'], [data-measure='memory'], [data-measure='cpu'], [data-measure='gpu'], [data-measure='disk'], [data-measure='session'], [data-measure='week'], [data-measure='spend'], [data-wrong]) { --low: var(--level-ok); --mid: var(--level-warn); --high: var(--level-danger); }
 :is([data-measure], .measure-bar)[data-late] { --well: 0.9; --turn: 0.96; --end: 1; }

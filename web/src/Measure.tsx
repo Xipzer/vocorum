@@ -1,6 +1,6 @@
-// How much of something, drawn: on the one scale of green, amber and red where it fills up towards something bad, else pink.
-// styles/68-measures.css has the rules of the colours and works them out. What stands around it says the number, so none of
-// these is heard.
+// How much of something, drawn: on the one scale of green, amber and red where it fills up towards something bad, else in the
+// accent or in white. styles/68-measures.css has the rules of the colours and works them out. What stands around it says the
+// number, so none of these is heard.
 
 import { useId, type CSSProperties } from 'react'
 
