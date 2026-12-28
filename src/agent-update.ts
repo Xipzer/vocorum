@@ -325,7 +325,7 @@ export class AgentUpdate {
   private machine: string | null = null
   private shown = 'null'
 
-  constructor(private readonly hub: Hub, private readonly everyMs = 60_000) {}
+  constructor(private readonly hub: Hub, private readonly everyMs = 60_000, private readonly beginsMs = 10_000) {}
 
   private get paths() {
     return this.hub.options.paths
@@ -364,7 +364,7 @@ export class AgentUpdate {
     const works = agentUpdating(this.paths)
     if (ours?.step === 'switch' && works) return { machine: this.machine, state: 'working' }
     if (ours?.failed) return { machine: this.machine, state: 'failed' }
-    return { machine: this.machine, state: 'waiting', ...(ours && !ours.step && !works && { since: Date.parse(ours.at) }) }
+    return { machine: this.machine, state: 'waiting', ...(ours && !ours.step && !works && this.atWork() && { since: Date.parse(ours.at) }) }
   }
 
   private tell() {
@@ -409,11 +409,13 @@ export class AgentUpdate {
     if (this.following) clearInterval(this.following)
     const began = performance.now()
     this.following = setInterval(() => {
-      const over = !agentUpdating(this.paths) && performance.now() - began > 10_000
+      const over = !agentUpdating(this.paths) && performance.now() - began > this.beginsMs
       if (over) {
         clearInterval(this.following!)
         this.following = null
         this.look()
+        // They are here: an agent that rests gets them now, not at the next look. A job that never came that far waits for that one.
+        if (flags.includes('--download') && downloaded(this.paths)) void this.tick().catch(() => {})
       }
       this.tell()
     }, 1000).unref()

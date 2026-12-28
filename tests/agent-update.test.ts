@@ -322,6 +322,33 @@ test.skipIf(!linux)('one that waits for an agent that is never idle says since w
   } finally { list.mockRestore(); hub.close() }
 }, 60_000)
 
+test.skipIf(!linux)('an agent that rests gets the new versions as soon as they are here, and nothing says that it is waited for', async () => {
+  const kept = fs.readFileSync(at('agent-update.json'), 'utf8')
+  const { version } = saves()
+  const list = vi.spyOn(t.hub.sessions, 'list').mockReturnValue([])
+  const hub = new Noted(t.hub, 3_600_000, 0)
+  fs.renameSync(at('kimaki.next'), at('aside'))
+  try {
+    fs.rmSync(at('agent-update.json'))
+    hub.start()
+    await hub.tick()
+    expect(hub.begun).toEqual([['--download']])
+    // One that could not even begin leaves nothing: no next one until the next look.
+    await new Promise((r) => setTimeout(r, 2500))
+    expect(hub.begun).toEqual([['--download']])
+    await hub.tick()
+    fs.renameSync(at('aside'), at('kimaki.next'))
+    fs.writeFileSync(at('agent-update.json'), JSON.stringify({ version, at: new Date().toISOString() }))
+    expect(hub.summary()).toEqual({ machine: 'desk', state: 'waiting' })
+    await expect.poll(() => hub.begun, { timeout: 5000 }).toEqual([['--download'], ['--download'], ['--when-idle']])
+  } finally {
+    hub.close()
+    list.mockRestore()
+    if (fs.existsSync(at('aside'))) fs.renameSync(at('aside'), at('kimaki.next'))
+    fs.writeFileSync(at('agent-update.json'), kept)
+  }
+}, 60_000)
+
 test.skipIf(!linux)('a hub that starts while the new versions are being got still puts them in', async () => {
   const kept = fs.readFileSync(at('agent-update.json'), 'utf8')
   const { version } = saves()
