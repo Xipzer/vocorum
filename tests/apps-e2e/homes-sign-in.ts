@@ -126,13 +126,20 @@ export async function signIn({ A, B, on, until, state, list, seen, sleep, check,
       picture('8-upright')
     })
     await check("he closes Safari's page with a finger", async () => {
-      const port = newPort()
+      const [port, next] = [newPort(), newPort()]
       await opens('own', port)
       const pressed = await hands('testDone')
       picture('9-finger')
       if (!pressed) { await invoke('own', 'sign_in_stop'); return 'left out, no button to close it was found' }
       assert.deepEqual(await said('own'), { v: { closed: true } })
       assert.equal(await heard(port), false)
+      // Our page opens the next one in the moment it hears of that, while iOS still closes the first.
+      await on('own', `(window.__s = null, ((ask) => ask(${JSON.stringify(page(port))}).then(() => ask(${JSON.stringify(page(next))})).then((v) => { window.__s = { v } }, (e) => { window.__s = { e: String(e) } }))((url) => window.__TAURI_INTERNALS__.invoke('sign_in_page', { url, computer: 'garden-pc' })), 1)`)
+      await until('the browser', () => opened().at(-1) === page(port), 20)
+      assert.ok(await hands('testDone'))
+      picture('10-next')
+      assert.deepEqual([await on('own', 'window.__s'), await heard(next), opened().at(-1)], [null, true, page(next)])
+      await invoke('own', 'sign_in_stop')
     })
     return
   }
@@ -164,8 +171,12 @@ export async function signIn({ A, B, on, until, state, list, seen, sleep, check,
     await opens('own', one)
     await invoke('own', 'sign_in_stop')
     assert.deepEqual(await said('own'), { v: { ended: 'stopped' } })
-    await on('own', `(window.__first = window.__TAURI_INTERNALS__.invoke('sign_in_page', ${JSON.stringify({ url: page(two), computer: 'garden-pc' })}), 1)`)
-    await until('it listens', () => heard(two), 20)
+    // At once: on an iPhone the page he stopped is still closing.
+    await on('own', `(window.__over = null, window.__first = window.__TAURI_INTERNALS__.invoke('sign_in_page', ${JSON.stringify({ url: page(two), computer: 'garden-pc' })}).catch((e) => ({ e: String(e) })), window.__first.then((over) => { window.__over = over }), 1)`)
+    await until('it listens', async () => {
+      if (await heard(two)) return true
+      throw new Error(`the app said ${JSON.stringify(await on('own', 'window.__over'))}`)
+    }, 20)
     await opens('own', three)
     assert.deepEqual(await on('own', 'window.__first'), { ended: 'replaced' })
     assert.deepEqual([await heard(two), await heard(three)], [false, true])

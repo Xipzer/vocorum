@@ -21,7 +21,7 @@ final class SignIn: NSObject, SFSafariViewControllerDelegate {
   private var closedByHim = false
 
   func open(_ url: URL, id: Int, from parent: UIViewController, done: @escaping (Bool) -> Void) {
-    end(byHim: false) {
+    end(byHim: false) { self.onceClosed(over: parent) {
       // Something else stands over the app: iOS would show nothing, and say nothing.
       guard parent.presentedViewController == nil else { return done(false) }
       let page = SFSafariViewController(url: url)
@@ -31,7 +31,16 @@ final class SignIn: NSObject, SFSafariViewControllerDelegate {
       page.modalPresentationStyle = .overFullScreen
       (self.id, self.page, self.closedByHim) = (id, page, false)
       parent.present(page, animated: true) { done(true) }
-    }
+    } }
+  }
+
+  /// What was over the app may still be closing, the page before too, which he or we have just closed: iOS shows no other
+  /// until it is gone.
+  private func onceClosed(over parent: UIViewController, _ then: @escaping () -> Void) {
+    guard let closing = parent.presentedViewController, closing.isBeingDismissed, let moves = closing.transitionCoordinator else { return then() }
+    // It is gone once iOS has done all that ends with the movement.
+    let waits = moves.animate(alongsideTransition: nil) { _ in DispatchQueue.main.async(execute: then) }
+    if !waits { then() }
   }
 
   /// `done` once this page is closed: true when he did it.

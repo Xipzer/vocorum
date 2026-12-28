@@ -299,32 +299,33 @@ impl SignIn {
   /// Opens the page and waits for its answer. `open` and `shut` get this sign-in's number.
   async fn begin<F: Future<Output = Result<(), &'static str>>>(&'static self, page: &str, asked: Asked, computer: String, open: impl FnOnce(u64, Url) -> F, shut: impl Fn(u64) + Send + Sync + 'static) -> Result<Came, &'static str> {
     let (tell, mut stop) = oneshot::channel();
-    let id = {
+    let (id, shut) = {
       let mut now = self.now();
       now.0 += 1;
       let id = now.0;
-      if let Some(Now { stage: Stage::Waits(before), .. }) = now.1.replace(Now { id, page: page.into(), stage: Stage::Waits(tell), shut: Arc::new(move || shut(id)) }) {
+      let shut: Shut = Arc::new(move || shut(id));
+      if let Some(Now { stage: Stage::Waits(before), .. }) = now.1.replace(Now { id, page: page.into(), stage: Stage::Waits(tell), shut: shut.clone() }) {
         let _ = before.send(Came::Ended("replaced"));
       }
-      id
+      (id, shut)
     };
     let turn = self.ears.lock().await;
     let ears = listen(&asked.to).await;
     if let Ok(ended) = stop.try_recv() {
-      return Ok(self.over(id, ended));
+      return Ok(self.over(id, ended, &shut));
     }
     if let Err(why) = open(id, asked.url).await {
-      self.over(id, Came::Ended("stopped"));
+      self.over(id, Came::Ended("stopped"), &shut);
       return Err(why);
     }
-    let Some(ears) = ears else { return Ok(self.over(id, Came::Taken)) };
-    Ok(self.wait(id, asked.to, computer, ears, stop, turn).await)
+    let Some(ears) = ears else { return Ok(self.over(id, Came::Taken, &shut)) };
+    Ok(self.wait(id, shut, asked.to, computer, ears, stop, turn).await)
   }
 
   /// The same tab goes on to this page.
   async fn next(&'static self, page: &str, asked: Asked, computer: String) -> Result<Came, &'static str> {
     let (tell, stop) = oneshot::channel();
-    let (id, tab) = {
+    let (id, shut, tab) = {
       let mut now = self.now();
       let Some(now) = now.1.as_mut().filter(|now| now.page == page) else { return Ok(Came::Ended("stopped")) };
       match &now.stage {
@@ -337,18 +338,18 @@ impl SignIn {
         Stage::Held(_) => {}
       }
       let Stage::Held(tab) = std::mem::replace(&mut now.stage, Stage::Waits(tell)) else { unreachable!() };
-      (now.id, tab)
+      (now.id, now.shut.clone(), tab)
     };
     let turn = self.ears.lock().await;
     let ears = listen(&asked.to).await;
     if tab.send(asked.url).is_err() {
-      return Ok(self.over(id, Came::Ended("time")));
+      return Ok(self.over(id, Came::Ended("time"), &shut));
     }
-    let Some(ears) = ears else { return Ok(self.over(id, Came::Taken)) };
-    Ok(self.wait(id, asked.to, computer, ears, stop, turn).await)
+    let Some(ears) = ears else { return Ok(self.over(id, Came::Taken, &shut)) };
+    Ok(self.wait(id, shut, asked.to, computer, ears, stop, turn).await)
   }
 
-  async fn wait(&'static self, id: u64, to: Answers, computer: String, mut ears: Vec<TcpListener>, mut stop: oneshot::Receiver<Came>, turn: tokio::sync::MutexGuard<'static, ()>) -> Came {
+  async fn wait(&'static self, id: u64, shut: Shut, to: Answers, computer: String, mut ears: Vec<TcpListener>, mut stop: oneshot::Receiver<Came>, turn: tokio::sync::MutexGuard<'static, ()>) -> Came {
     let end = Instant::now() + self.limits.whole;
     let mut heard = JoinSet::new();
     let (tab, came) = loop {
@@ -369,27 +370,24 @@ impl SignIn {
       }
     };
     drop((ears, heard, turn));
-    let Some(tab) = tab else { return self.over(id, came) };
+    let Some(tab) = tab else { return self.over(id, came, &shut) };
     if matches!(came, Came::Refused(_)) {
       write(tab, page("Not approved. Back to Vocorum.")).await;
-      return self.over(id, came);
+      return self.over(id, came, &shut);
     }
     let (tell, next) = oneshot::channel();
-    let shut = {
-      let mut now = self.now();
-      match now.1.as_mut().filter(|now| now.id == id && matches!(now.stage, Stage::Waits(_))) {
-        Some(now) => {
-          now.stage = Stage::Held(tell);
-          Some(now.shut.clone())
-        }
-        None => None,
+    let held = match self.now().1.as_mut().filter(|now| now.id == id && matches!(now.stage, Stage::Waits(_))) {
+      Some(now) => {
+        now.stage = Stage::Held(tell);
+        true
       }
+      None => false,
     };
     // Ended in the same moment: the page that asked hears that, and the code goes nowhere.
-    let Some(shut) = shut else {
+    if !held {
       write(tab, page("This sign-in is over. Back to Vocorum.")).await;
-      return stop.try_recv().unwrap_or(Came::Ended("stopped"));
-    };
+      return self.over(id, stop.try_recv().unwrap_or(Came::Ended("stopped")), &shut);
+    }
     tauri::async_runtime::spawn(async move {
       match timeout(self.limits.next, next).await {
         Ok(Ok(url)) => write(tab, reply("302 Found", &format!("location: {url}\r\n"), "")).await,
@@ -403,20 +401,22 @@ impl SignIn {
     came
   }
 
-  fn over(&'static self, id: u64, came: Came) -> Came {
-    let mut now = self.now();
-    let ours = now.1.as_mut().filter(|now| now.id == id);
-    if let Some(now) = ours {
+  /// Said by whoever waited, who also closes the maker's page. Nobody else does while one is waited for: the page may still be
+  /// coming up, and iOS does not close it then.
+  fn over(&'static self, id: u64, came: Came, shut: &Shut) -> Came {
+    if let Some(now) = self.now().1.as_mut().filter(|now| now.id == id) {
       now.stage = Stage::Over(came.clone());
-      let shut = now.shut.clone();
-      match came {
-        Came::Ended(_) => shut(),
-        Came::Refused(_) => drop(tauri::async_runtime::spawn(async move {
+    }
+    match came {
+      Came::Ended(_) => shut(),
+      Came::Refused(_) => {
+        let shut = shut.clone();
+        tauri::async_runtime::spawn(async move {
           sleep(self.limits.reads).await;
           shut();
-        })),
-        _ => {}
+        });
       }
+      _ => {}
     }
     came
   }
@@ -425,10 +425,7 @@ impl SignIn {
   fn stop(&self, page: &str) {
     let Some(now) = self.now().1.take_if(|now| now.page == page) else { return };
     match now.stage {
-      Stage::Waits(tell) => {
-        let _ = tell.send(Came::Ended("stopped"));
-        (now.shut)();
-      }
+      Stage::Waits(tell) => drop(tell.send(Came::Ended("stopped"))),
       // The tab says its last line at once, and then it closes.
       Stage::Held(_) => {}
       Stage::Over(_) => (now.shut)(),
@@ -810,6 +807,28 @@ mod tests {
     assert_eq!(shuts.load(Ordering::SeqCst), 1);
   }
 
+  /// iOS does not close a page that it is still bringing up: it would stand there with nobody listening.
+  #[tokio::test]
+  async fn one_stopped_while_its_page_comes_up_is_closed_once_it_is_there() {
+    let sign = quick();
+    let (there, closed) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
+    let (up, comes) = oneshot::channel::<()>();
+    let (opened, seen, count) = (there.clone(), there.clone(), closed.clone());
+    let open = move |_, _| async move {
+      let _ = comes.await;
+      opened.store(1, Ordering::SeqCst);
+      Ok(())
+    };
+    let task = tokio::spawn(sign.begin("main", page_for("127.0.0.1").0, "garden-pc".into(), open, move |_| {
+      count.fetch_add(seen.load(Ordering::SeqCst), Ordering::SeqCst);
+    }));
+    sleep(Duration::from_millis(700)).await;
+    sign.stop("main");
+    up.send(()).unwrap();
+    assert_eq!(task.await.unwrap(), Ok(Came::Ended("stopped")));
+    assert_eq!(closed.load(Ordering::SeqCst), 1);
+  }
+
   #[tokio::test]
   async fn it_ends_after_its_time() {
     let ms = Duration::from_millis;
@@ -826,9 +845,11 @@ mod tests {
   async fn a_second_one_takes_the_place_of_the_first_at_the_same_port() {
     let sign = quick();
     let (first, port) = page_for("localhost");
-    let (one, _) = begun(sign, "main", first).await;
+    let (one, shuts) = begun(sign, "main", first).await;
     let (two, _) = begun(sign, "main", at("localhost", port)).await;
     assert_eq!(one.await.unwrap(), Ok(Came::Ended("replaced")));
+    // The second may end before it opens anything: then nobody else closes the first one's page.
+    assert_eq!(shuts.load(Ordering::SeqCst), 1);
     let tab = tokio::spawn(async move { ask("localhost", port, &format!("GET /callback?code=x&state={STATE}")).await });
     assert!(matches!(two.await.unwrap(), Ok(Came::Address(_))));
     tab.abort();
