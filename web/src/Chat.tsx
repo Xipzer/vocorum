@@ -1444,7 +1444,13 @@ const MessageItem = memo(function MessageItem({
     const open = kept.filter(({ emoji, on }) => mineIn(asIs.current.reactions_summary, emoji) !== on), [one] = open
     if (one) store.fail(open.length > 1 ? `${open.length} reactions were not changed.` : `${one.emoji} was not ${one.on ? 'added' : 'removed'}.`, { chat: channelId, action: { label: 'Retry', run: () => open.forEach(({ emoji, on }) => void react(emoji, on)) } })
   }
-  useEffect(() => { try { notTaken(reactions.read()) } catch { /* This device's storage does not answer. */ } }, [reactions])
+  useEffect(() => {
+    try {
+      const kept = reactions.read(), old = kept.filter((r) => pressedLongAgo(r.nonce))
+      for (const { nonce } of old) void reactions.forget(nonce).catch(() => {})
+      notTaken(kept.filter((r) => !old.includes(r)))
+    } catch { /* This device's storage does not answer. */ }
+  }, [reactions])
   // The answer: whether the hub refused it.
   const changeReaction = async (action: Promise<unknown>, emoji: string): Promise<boolean> => {
     let failed: unknown = null
@@ -2373,6 +2379,8 @@ function ThreadCard({ id, name, thread, ctx }: { id: string; name: string; threa
     </>
   )
 }
+/** More than a day ago: he no longer waits for it, and a pill about it would come out of nothing. Its nonce carries the time. */
+const pressedLongAgo = (nonce: string) => /^\d{15,20}$/.test(nonce) && Date.now() - Date.parse(snowflakeDate(nonce)) > 86_400_000
 const snowflakeDate = (id: string) => new Date(Number((BigInt(id) >> 22n) + 1420070400000n)).toISOString()
 
 // Desktop search: a field-shaped button in the header, like Discord's, that opens the search panel.

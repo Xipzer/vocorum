@@ -83,6 +83,38 @@ check('a removal cut off by a reload is said when its message is drawn again, an
   await retry.waitFor({ state: 'detached' })
 })
 
+check('a kept reaction of more than a day ago goes without a word, one of an hour ago is said', async () => {
+  const p = await view()
+  const asked: string[] = []
+  await p.route(`**/messages/${message}/reactions/*`, route => { asked.push(route.request().method()); return route.fulfill({ status: 503 }) })
+  const row = p.locator(`#m-${message}`), thumb = row.locator('.reaction', { has: p.locator('img[alt="👍"]') })
+  // Kept as the app itself keeps one, then made older.
+  const keptSince = async (hours: number) => {
+    await p.evaluate((of) => { for (const key of Object.keys(localStorage)) if (key.startsWith('outbox:react:') && key.endsWith(of)) localStorage.removeItem(key) }, message)
+    const key = await p.evaluate(async (of) => {
+      const set = Storage.prototype.setItem
+      return new Promise<string>((done) => {
+        Storage.prototype.setItem = function (key, value) { set.call(this, key, value); if (key.startsWith('outbox:react:') && key.endsWith(of)) { Storage.prototype.setItem = set; done(key) } }
+        document.querySelector<HTMLElement>(`#m-${of} .reaction:has(img[alt="👍"])`)!.click()
+      })
+    }, message)
+    await expect.poll(() => p.evaluate((key) => localStorage.getItem(key), key)).toBeNull()
+    await p.evaluate(([key, hours]) => localStorage.setItem(key, JSON.stringify([{ emoji: '👍', on: false, nonce: String((BigInt(Date.now() - hours * 3_600_000) - 1420070400000n) << 22n) }])), [key, hours] as const)
+    asked.length = 0
+    await p.reload()
+    await thumb.waitFor()
+    return key
+  }
+  const said = p.locator('.snackbar.bad:not([data-gone])')
+  const old = await keptSince(25)
+  await expect.poll(() => p.evaluate((key) => localStorage.getItem(key), old)).toBeNull()
+  await p.waitForTimeout(500)
+  expect([await said.count(), asked]).toEqual([0, []])
+  await keptSince(1)
+  await said.getByText('👍 was not removed.').waitFor()
+  expect(asked).toEqual([])
+})
+
 for (const theme of ['vocorum', 'dark']) check(`installed reaction retries stay with their viewer and latest direction ${theme}`, async () => {
   const p = await view()
   const methods: string[] = []
