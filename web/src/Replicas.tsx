@@ -94,13 +94,13 @@ function CopyLine({ name, copy, online, away, named }: { name: string; copy: Cop
 }
 
 const holders = lastRead<string[]>('copies', () => (store.data.replicas ? Object.keys(store.data.replicas) : undefined))
-/** The copy a machine holds, on its card; without `machine`, those on machines the list does not have. */
-export function HubCopies({ machine }: { machine?: string }) {
+/** The copy a machine holds, on its card; without `machine`, those on machines the list does not have, and with `wrong` each that is in trouble. */
+export function HubCopies({ machine, wrong }: { machine?: string; wrong?: boolean }) {
   const replicas = useStore((d) => d.replicas)
   const machines = useStore((d) => d.machines)
-  const away = useStore((d) => Boolean(d.eventsClosed) && !d.online)
+  const away = useStore((d) => Boolean(d.eventsClosed) && !d.online), trouble = useCopyTrouble()
   const [, redraw] = useReducer((n: number) => n + 1, 0)
-  const names = machine ? Object.keys(replicas ?? {}).filter((name) => same(name, machine)) : elsewhere(replicas, machines)
+  const names = machine ? Object.keys(replicas ?? {}).filter((name) => same(name, machine)) : [...new Set([...elsewhere(replicas, machines), ...(wrong ? trouble : [])])]
   const active = names.length > 0
   useEffect(() => active ? watch(redraw) : undefined, [active])
   // A machine that held one keeps the room of its line until the hub says how old it is.

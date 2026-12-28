@@ -15,7 +15,7 @@ import { useSignInAt } from './login.tsx'
 import { signInWhere } from './SignInAll.tsx'
 import { MachineFace } from './MachineFace.tsx'
 import { MeasureBar } from './Measure.tsx'
-import { activeOn, AT_OWN_LIMIT, atOwnLimit, byUse, ownLimit, ownLimits, pastOwnLimits, capShare, CLOSE, endsText, endWords, hasRoom, kindLine, limitMeasure, lineName, makerOfAccount, makerTitle, modelWord, named, onMachine, partly, resets, share, shortMoment, signedOutOn, slots, stateOf, stateText, tightest, title, usedLeft, week, type PlanAccount, type PlanLimit, type Slot } from './plans.ts'
+import { activeOn, AT_OWN_LIMIT, atOwnLimit, byUse, ownLimit, ownLimits, pastOwnLimits, planWord, capShare, CLOSE, endsText, endWords, hasRoom, kindLine, limitMeasure, lineName, makerOfAccount, makerTitle, modelWord, named, onMachine, partly, resets, share, shortMoment, signedOutOn, slots, stateOf, stateText, tightest, title, usedLeft, week, type PlanAccount, type PlanLimit, type Slot } from './plans.ts'
 import { ProviderMark } from './providers.tsx'
 import { below, Sheet, usePress, type SheetAt } from './Sheet.tsx'
 import { machineName, useStore } from './store.ts'
@@ -103,16 +103,37 @@ function details(a: PlanAccount, all: PlanAccount[], now: number, machine?: stri
 }
 
 const FACES = 5
-/** The machines something is on, by their pictures. However many they are, they take the room of five, on a phone of two:
+/** The machines something is on, by their pictures. However many they are, they take the room of five, of three beside a long name and of two on a phone:
  *  the last is then the number of the others (66-dashboard.css). Its line says all of them in words, in its menu and to a screen reader. */
-function MachineFaces({ machines }: { machines: string[] }) {
+export function MachineFaces({ machines }: { machines: string[] }) {
   const n = machines.length, wide = n > FACES ? FACES - 1 : n
   const more = (shown: number, room: string) => n > shown && <span className={`db-face db-more num ${room}`} title={listed(machines.slice(shown))}>+{n - shown}</span>
   return (
-    <span className="db-faces" data-many={n > 2 || undefined}>
+    <span className="db-faces" data-many={n > 2 || undefined} data-most={n > 3 || undefined}>
       {machines.slice(0, wide).map((m) => <MachineFace key={m} machine={m} />)}
       {more(wide, 'wide')}
+      {n > 3 && more(2, 'some')}
       {n > 2 && more(1, 'narrow')}
+    </span>
+  )
+}
+
+/** Which plan it is, small and quiet, wherever a login stands in a list. */
+export function PlanBadge({ a }: { a: PlanAccount }) {
+  const word = planWord(a)
+  return word ? <span className="plan-badge" dir="auto">{word}</span> : null
+}
+
+/** Which plan it is and where it is (`on`), how near its nearest limit or what stops it, and under them the thin bar of that limit. */
+export function LoginMeasure({ a, now, machine, on }: { a: PlanAccount; now: number; machine?: string; on?: string[] }) {
+  const l = a.kind === 'key' ? null : tightest(a), cap = capShare(a), used = measured(l) ? share(l) : cap, when = whenOf(a, now, machine)
+  const amount = a.kind === 'key' ? (a.spend?.month === undefined ? '' : cap === null ? money(a.spend.month) : shortMoney(a.spend.month)) : measured(l) ? `${Math.round(share(l))}%` : ''
+  const alone = a.status !== 'ok' || when.back
+  return (
+    <span className="of-limits">
+      <span className="of-plan"><PlanBadge a={a} />{on && <MachineFaces machines={on} />}</span>
+      <small className="num" data-stands={when.back ? 'held' : stands(a)}>{(alone || /^Ends/.test(when.text) ? [when.back ? `Back ${when.text}` : when.text] : [amount, when.text]).filter(Boolean).join(' · ')}</small>
+      {used !== null && <UsageBar value={used} measure={l ? limitMeasure(l) : 'spend'} tone={toneOf(a)} marks={l && l === week(a) ? (machine ? [ownLimit(a, machine) ?? []].flat() : ownLimits(a)) : undefined} />}
     </span>
   )
 }
@@ -129,6 +150,7 @@ export function AccountLine({ a, name, label, now, open, machine, on, said, onOp
     <>
       <span className="db-account-mark" aria-hidden="true"><ProviderMark model={{ id: a.provider.toLowerCase(), provider: a.provider.toLowerCase() }} size={16} /></span>
       <span className="db-account-name" dir="auto">{name}</span>
+      <PlanBadge a={a} />
       {on && <MachineFaces machines={on} />}
       <UsageBar value={used} measure={l ? limitMeasure(l) : 'spend'} tone={toneOf(a)} marks={l && l === week(a) ? (machine ? [ownLimit(a, machine) ?? []].flat() : ownLimits(a)) : undefined} className="db-account-track" />
       {amount && <span className={`db-account-num num${used === null ? ' wide' : ''}`}>{amount}</span>}
@@ -192,6 +214,7 @@ export function AccountsUnread() {
               <li key={name} className="db-account-row"><div className="db-account">
                 <span className="db-account-mark"><i className="shape-to-come" style={{ width: 16, height: 16 }} /></span>
                 <span className="db-account-name"><Unread of={name} /></span>
+                <span className="plan-badge"><Unread of="Max 20x" /></span>
                 <span className="db-account-track"><MeasureBar part={null} /></span>
                 <span className="db-account-num num"><Unread of="62%" /></span>
                 <span className="db-account-when num"><Unread of="in 4 h" /></span>
@@ -248,6 +271,7 @@ function AccountList({ accounts, now, onOpen }: { accounts: PlanAccount[]; now: 
           art: <ProviderMark model={{ id: c.provider.toLowerCase(), provider: c.provider.toLowerCase() }} size={18} />,
           // All there is to know of the one in use; of the others, what the choice needs.
           sub: c === a ? details(whole, accounts, now, machine) : brief(c, now, machine),
+          subArt: <LoginMeasure a={onMachine(c, machine)} now={now} machine={machine} />,
           disabled: c.status === 'login',
           run: () => { if (!s.using.includes(c)) use(row, c, machine, at) },
         })),

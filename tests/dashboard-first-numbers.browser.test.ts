@@ -21,7 +21,7 @@ async function machines(size: 'desktop' | 'phone', theme = 'vocorum') {
   await f.go(p, `#/c/${f.demo.kimaki.id}`)
   if (size === 'phone') await p.getByRole('button', { name: 'Channels' }).first().tap()
   await p.locator('.machines-button').first().click()
-  const card = p.locator('.machines-panel .db-machine').first()
+  const card = p.locator('.machines-panel :is(.db-machine, .in-lines .settings-item)').first()
   await card.waitFor()
   return { p, card, go: go.resolve }
 }

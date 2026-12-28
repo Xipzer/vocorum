@@ -6,6 +6,7 @@
 import type { ReactNode } from 'react'
 import { Unread } from './LoadingRows.tsx'
 import { NotHere, useNotHere } from './NotHere.tsx'
+import { UsageBar } from './UsageBar.tsx'
 import { useDesktop } from './viewport.ts'
 
 const NAMES = ['Harbour timetable', 'Release notes', 'Sort the pictures', 'The old mill']
@@ -108,6 +109,7 @@ const Opens = ({ picture, name, note, value }: { picture?: number; name: ReactNo
 const DeviceLine = ({ i }: { i: number }) => <Opens picture={24} name={one(['Workstation', 'Phone'], i)} />
 const UpdatedLine = ({ i }: { i: number }) => <Opens picture={24} name={one(['Workstation', 'Phone'], i)} value={<Unread of="Current" />} />
 const CheckLine = ({ i }: { i: number }) => <Opens picture={20} name={name(i)} note={cut(i + 1)} />
+const PlanLine = ({ i }: { i: number }) => <Opens picture={22} name={one(['sam@example.com', 'studio@example.com'], i)} note={<span className="of-limits"><span className="of-plan"><span className="plan-badge"><Unread of={['Max 20x', 'Pro'][i % 2]!} /></span></span><small className="num"><Unread of="84% · 2h" /></small><UsageBar value={null} measure="week" /></span>} />
 const token = <code><Unread of="HARBOUR_TOKEN" /></code>
 /** Under it the faces of the machines it is on. */
 const SecretLine = () => <Opens name={token} note={<span className="db-faces"><span className="db-face"><i className="avatar inline shape-to-come" /></span></span>} />
@@ -201,6 +203,7 @@ const LISTS = {
   quick: { row: Quick, rows: 6, box: (rows) => <><p className="us-note"><Unread of="The last 7 days" /></p><section className="ov-section"><h3><Unread of="Workstation" /></h3><ul className="sp-rows">{rows}</ul></section></> },
   counted: { row: Counted, rows: 6, box: (rows) => <div className="ov-section"><h3><Unread of="Where the time goes" /></h3>{rows}</div> },
   plan: { row: Plan, rows: 3, box: (rows) => <div className="pl"><p className="pl-headline"><i className="to-come said" data-of="All of the accounts have room now. The next limit comes free again on Wednesday evening" /></p><ul className="pl-list">{rows}</ul></div>, long: true },
+  'plan line': { row: PlanLine, rows: 4, box: (rows) => <div className="pl"><div className="settings-layer phone cards"><section className="settings-group"><h3 className="settings-heading"><Unread of="3 of 5 have room" /></h3>{rows}</section></div></div>, long: true },
 } satisfies Record<string, List>
 export type OutlineOf = keyof typeof LISTS
 

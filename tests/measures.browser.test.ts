@@ -45,16 +45,18 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!behaviour)(`${siz
     if (size === 'phone') await p.locator('.chat-header .menu').first().tap()
     const panel = await openDashboardTab(p, 'Stats', size === 'phone')
     await panel.locator('.db-meter[role=meter]').nth(8).waitFor()
-    // The line of a processor needs two readings.
-    await expect.poll(() => panel.locator('.db-spark-line').count(), { timeout: 30_000 }).toBe(3)
-    expect(await read(panel.locator('.measure-bar:not([data-none])'))).toEqual(asFull(97, 89, 74, 40, 2))
+    // The line of a processor needs two readings. On a phone it stands on the computer's page, and in the list is a bar.
+    if (size === 'desktop') await expect.poll(() => panel.locator('.db-spark-line').count(), { timeout: 30_000 }).toBe(3)
+    expect(await read(panel.locator('.measure-bar:not([data-none])'))).toEqual(asFull(...(size === 'phone' ? [97, 90, 89, 75, 74, 74, 40, 2] : [97, 89, 74, 40, 2])))
     await openDashboardTab(p, 'Usage', size === 'phone')
     await panel.locator('.db-account').nth(6).waitFor()
     expect(await read(panel.locator('.db-account .usage-bar'))).toEqual(asFull(100, 100, 82, 80, 79, 36, 9))
     await f.go(p, '#/x/usage')
-    await p.locator('.pl-limit .usage-bar').nth(7).waitFor()
-    expect(await read(p.locator('.pl-limit .usage-bar'))).toEqual(asFull(100, 100, 82, 80, 79, 36, 12, 9))
-    expect(await p.locator('.usage-bar').evaluateAll((all) => [...new Set(all.map((el) => el.getBoundingClientRect().height))])).toEqual([6])
+    // A phone's line has its nearest limit alone, and the rest on the page behind it.
+    const bars = p.locator(size === 'phone' ? '.pl .usage-bar' : '.pl-limit .usage-bar')
+    await bars.nth(size === 'phone' ? 6 : 7).waitFor()
+    expect(await read(bars)).toEqual(size === 'phone' ? asFull(100, 100, 82, 80, 79, 36, 9) : asFull(100, 100, 82, 80, 79, 36, 12, 9))
+    expect(await bars.evaluateAll((all) => [...new Set(all.map((el) => el.getBoundingClientRect().height))])).toEqual([size === 'phone' ? 4 : 6])
   } finally { await p.context().close() }
 }, 90_000)
 
@@ -86,6 +88,16 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!behaviour)(`${siz
     expect(await bars(panel.locator('.db-account'))).toEqual(seen)
     await f.go(p, '#/x/usage')
     const page = p.locator('.pl')
+    if (size === 'phone') {
+      const lines = page.locator('.settings-item.opens')
+      await lines.nth(8).waitFor()
+      expect(await words(lines, '.settings-label', '.of-limits > small')).toEqual({
+        casey: [expect.stringMatching(/^12% · /), grey], jamie: [expect.stringMatching(/^86% · /), grey], noor: [expect.stringMatching(/^Back /), white], sasha: ['Opus limited', white], robin: ['Sign in again', red], kim: ['Not reachable', white],
+        lee: ['Signed out', grey], 'Shop key': ['$60.00 · of $50', grey], 'Spare key': ['Out of credit', red],
+      })
+      expect(await hued(page)).toEqual([])
+      return
+    }
     await page.locator('.pl-away summary').click()
     await page.locator('.pl-account').nth(8).waitFor()
     expect(await words(page.locator('.pl-account'), '.pl-name', '.pl-state')).toEqual({

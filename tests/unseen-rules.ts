@@ -205,4 +205,5 @@ export const UNSEEN: Unseen[] = [
   [/\.secret-ask\.saved/, 'keys that were just saved (secret-ask)'],
   [/\.pushes/, 'settings that slide in over a channel’s page (phone-views)'],
   [/\.waits-ring/, 'a button that waits for the hub (wait-ring)'],
+  [/^\.sheet-layer\.phone:not\(\.pop\) \.sheet-item > \.usage-ring$/, 'an agent’s menu on a phone, how full its context is (agent-page)'],
 ]

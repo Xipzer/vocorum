@@ -19,6 +19,7 @@ import { RANGES, type UsageReport } from '../../../src/usage/allow.ts'
 import { actionName, perDay, share, spent, startedText, surfaceName } from '../../../src/usage/report.ts'
 import { addedSurfaces, flushNow } from './observer.ts'
 import { Plans } from './plans-view.tsx'
+import { PushesHere } from '../PushesHere.tsx'
 import { onUsageView, setCounting, takeUsageView, useUsageState } from './state.ts'
 import { hasSpeed, Speed } from './speed.tsx'
 import { hasTimeline, Timeline } from './timeline.tsx'
@@ -201,7 +202,7 @@ export function UsagePage({ onMenu, onOpen }: { onMenu: () => void; onOpen: (id:
       .finally(() => setBusy(false))
   }
   return (
-    <section className="chat overview usage">
+    <section className="chat overview usage"><PushesHere>
       <header className="chat-header">
         <ChannelsButton onMenu={onMenu} />
         <div className="chat-titles">
@@ -290,6 +291,6 @@ export function UsagePage({ onMenu, onOpen }: { onMenu: () => void; onOpen: (id:
           <p className="us-confirm">This cannot be undone.</p>
         </Dialog>
       )}
-    </section>
+    </PushesHere></section>
   )
 }

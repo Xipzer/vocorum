@@ -31,7 +31,7 @@ const SURFACES: Surface[] = [
   // so its head's More and Bookmarks stand for the control and the tab.
   { name: 'inbox', open: user('inbox'), host: '.inbox-panel', row: '.notif-open', control: '.inbox-panel .panel-head [aria-label="More"]', tab: '.inbox-panel .panel-head [aria-label="Bookmarks"]' },
   { name: 'agents', open: async (p) => { await user('agents')(p); await p.getByRole('tab', { name: 'Running' }).tap() }, host: '.agents-panel', row: '.ov-main', control: '.agents-panel .run-tools .soft-danger', tab: '.agents-panel [role=tab]:not([aria-selected=true])' },
-  { name: 'machines', open: user('machines'), host: '.machines-panel', row: '.db-machine-words', control: '.db-machine-acts button', tab: '.machines-panel [role=tab]:not([aria-selected=true])' },
+  { name: 'machines', open: user('machines'), host: '.machines-panel', row: '.in-lines .settings-name', control: '.in-lines .settings-item > svg', tab: '.machines-panel [role=tab]:not([aria-selected=true])' },
   { name: 'threads', open: page('Threads'), host: '.sheet-layer .sheet', row: '.thread-open', control: '.create-thread', tab: '.sheet-layer [role=tab]:not([aria-selected=true])' },
   { name: 'members', open: page(), host: '.sheet-layer .sheet', row: '.sheet-layer .member', control: '.invite-row', tab: '.sheet-layer [role=tab]:not([aria-selected=true])' },
   { name: 'search', open: async (p) => { await p.locator('.phone-only-button[aria-label="Search messages"]').tap() }, host: '.search-panel', row: '.search-panel .member', control: '.search-options', tab: '.search-panel .search-tab:not(.on)', full: true },

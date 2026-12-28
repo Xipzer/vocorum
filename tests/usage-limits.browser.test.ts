@@ -91,7 +91,7 @@ async function open(phone = false, theme?: string) {
   page.setDefaultTimeout(10_000)
   await page.clock.setFixedTime(NOW)
   await visit(page, `${origin}/#/x/usage`)
-  await page.locator('.pl-account').first().waitFor()
+  await page.locator('.pl-account, .pl .settings-item').first().waitFor()
   return page
 }
 // An account's row group, by the words under its name.
@@ -166,24 +166,25 @@ test.skipIf(!ready)('a ledger: what cannot be used first, three columns that lin
   await page.context().close()
 }, 60_000)
 
-test.skipIf(!ready)('a phone: the name with its state, what it is, then each limit as its name and "84% · resets in 2h" above its bar', async () => {
+test.skipIf(!ready)('a phone: a line for each login with its nearest limit, and all its limits on the page behind it', async () => {
   const page = await open(true)
-  const group = account(page, 'Atelier Pro')
-  const [name, state] = await Promise.all([group.locator('.pl-name').boundingBox(), group.locator('.pl-state').boundingBox()])
-  expect(Math.abs(name!.y + name!.height / 2 - (state!.y + state!.height / 2))).toBeLessThanOrEqual(1)
-  const limit = group.locator('.pl-limit', { hasText: '5-hour' })
-  expect(await limit.locator('.pl-reset').evaluate((el) => `${getComputedStyle(el, '::before').content.replace(/"/g, '')}${el.textContent}`)).toBe('84% · resets in 2h')
-  const [label, when, track, out] = await Promise.all(['.pl-label', '.pl-reset', '.pl-track', '.pl-at.ahead'].map((s) => limit.locator(s).boundingBox()))
-  expect(Math.abs(label!.y - when!.y)).toBeLessThanOrEqual(1)
-  expect(track!.y).toBeGreaterThan(label!.y + label!.height - 1)
-  expect(out!.y).toBeGreaterThan(track!.y + track!.height - 1)
-  expect(Math.round(track!.x + track!.width)).toBe(Math.round(when!.x + when!.width))
-  // The state ends on the bars' right edge.
-  expect(Math.round(state!.x + state!.width)).toBe(Math.round(track!.x + track!.width))
-  // Every bar on the same two edges here too.
-  expect(await edges(page, '.pl-track', 'left')).toHaveLength(1)
-  expect(await edges(page, '.pl-track', 'right')).toHaveLength(1)
+  await expect.poll(() => page.locator('.pl .settings-heading').innerText()).toBe('5 of 7 have room')
+  const line = page.locator('.pl .settings-item.opens', { hasText: '84%' })
+  expect(await line.locator('.settings-item-note').innerText()).toMatch(/^Pro\n84% · 2h$/)
+  // Every bar on the same two edges.
+  expect(await edges(page, '.pl .of-limits > .usage-bar', 'left')).toHaveLength(1)
+  expect(await edges(page, '.pl .of-limits > .usage-bar', 'right')).toHaveLength(1)
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth && [...document.querySelectorAll('.pl *')].every((e) => e.getBoundingClientRect().right <= window.innerWidth + 0.5))).toBe(true)
+  await line.tap()
+  const behind = page.locator('.behind')
+  await behind.getByText('5-hour').waitFor()
+  expect(await behind.locator('.settings-value').allInnerTexts()).toEqual(['84% · 2h', '47% · 2d', '1,240 credits', '5 threads'])
+  await behind.locator('.settings-item.opens', { hasText: '5 threads' }).tap()
+  expect(await page.locator('.sheet-item .sheet-item-text').allInnerTexts()).toEqual(['One thread', 'Two thread', 'Three thread', 'Four thread', 'Five thread'])
+  await page.keyboard.press('Escape')
+  await page.locator('.sheet-item').first().waitFor({ state: 'detached' })
+  await behind.locator('.settings-phone-head button').tap()
+  await behind.waitFor({ state: 'detached' })
   // The other view is a tap away.
   await page.getByRole('tab', { name: 'Activity' }).tap()
   await page.getByRole('switch', { name: 'Count what I use' }).waitFor()
@@ -204,6 +205,17 @@ test.skipIf(!ready)('one email on two machines is one login; its machine tells o
     expect((await fromMac([away('studio:pat-2', 'pat@example.com (2)', NOW - DAY), away('studio:shop-2', 'Shop (2)', NOW - DAY), away('studio:film', 'Film', NOW - DAY), away('studio:film-2', 'Film (2)', NOW - DAY), away('studio:other', 'other@example.com', NOW - DAY)])).ok).toBe(true)
     for (const phone of [false, true]) for (const theme of ['vocorum', 'dark']) {
       const page = await open(phone, theme)
+      if (phone) {
+        // A line for each, where it is saved on the page behind it.
+        const lines = page.locator('.pl .settings-item.opens')
+        await expect.poll(() => lines.count()).toBe(12)
+        expect((await lines.locator('.settings-name').allInnerTexts()).slice(-5).sort()).toEqual(['Film', 'Film (2)', 'Shop', 'Shop', 'pat@example.com'])
+        await lines.filter({ hasText: 'pat@example.com' }).tap()
+        await expect.poll(() => page.locator('.behind .settings-name').allInnerTexts()).toEqual(expect.arrayContaining(['Workstation', 'Mac']))
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+        await page.context().close()
+        continue
+      }
       const rows = page.locator('.pl-away summary')
       await expect.poll(() => rows.count()).toBe(5)
       const said = await rows.evaluateAll((all) => all.map((r) => [r.querySelector('b')!.textContent, ...[...r.querySelectorAll('.pl-side > li')].map((li) => li.lastChild!.textContent)]))
@@ -241,7 +253,7 @@ test.skipIf(!ready)('limits that could not be read say so once, in plain words, 
     if (process.env['ERROR_SHOTS']) await page.screenshot({ path: path.join(process.env['ERROR_SHOTS'], 'usage-limits.png') })
     await page.unroute('**/client/usage/plans')
     await error.getByRole('button', { name: 'Retry' }).click()
-    await page.locator('.pl-account').first().waitFor()
+    await page.locator('.pl .settings-item').first().waitFor()
     expect(await error.count()).toBe(0)
   } finally { await page.context().close() }
 }, 60_000)

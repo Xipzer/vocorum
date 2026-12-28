@@ -65,12 +65,13 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!ready)(`${size}: 
     for (const name of ['fleet', 'live', 'services', 'plans']) it.holds.add(name)
     await it.start()
     await it.show('Stats')
-    await panel(p).locator('.db-meters .to-come').first().waitFor()
+    const phone = size === 'phone', machine = phone ? '.in-lines .settings-item' : '.db-machine'
+    await panel(p).locator(':is(.db-meters, .db-mini) .to-come').first().waitFor()
     // Each number and the graph under CPU have their place, drawn as such.
-    expect(await panel(p).locator('.db-machine:first-of-type .db-spark').evaluate((el) => getComputedStyle(el).backgroundColor)).not.toBe('rgba(0, 0, 0, 0)')
+    if (!phone) expect(await panel(p).locator('.db-machine:first-of-type .db-spark').evaluate((el) => getComputedStyle(el).backgroundColor)).not.toBe('rgba(0, 0, 0, 0)')
     expect(await panel(p).innerText()).not.toMatch(/–|No machines|Idle|Offline|undefined/)
     // Of the first machine: how many there are is part of what is not read yet.
-    const heights = async () => (await boxes(p, '.db-machine')).slice(0, 1).concat((await boxes(p, '.db-machine:first-of-type :is(.db-meters, .db-meter-value, .db-meter-detail)')).slice(0, 7)).map((b) => b.split('+')[1])
+    const heights = async () => (await boxes(p, machine)).slice(0, 1).concat((await boxes(p, `${machine}:first-of-type :is(.db-meters, .db-meter, .db-meter-value, .db-meter-detail)`)).slice(0, 10)).map((b) => b.split('+')[1])
     const before = await heights()
     await still(p, `earlier-none-stats-${size}`)
     await it.show('Services')
@@ -101,7 +102,7 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!ready)(`${size}: 
     expect(await panel(p).locator('.to-come').count()).toBe(0)
     expect(await heights()).toEqual(before)
     // The three names stand on one line, and so do the words under them.
-    for (const part of ['label', 'detail']) expect(new Set(await boxes(p, `.db-machine:first-of-type .db-meter-${part}`)).size).toBe(1)
+    for (const part of phone ? ['.db-meter'] : ['.db-meter-label', '.db-meter-detail']) expect(new Set(await boxes(p, `${machine}:first-of-type ${part}`)).size).toBe(1)
   } finally { it.release(); await p.context().close() }
 }, 90_000)
 
@@ -110,7 +111,7 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!ready)(`${size}: 
   const { p } = it
   try {
     await it.start()
-    for (const tab of ['Stats', 'Usage', 'Services'] as const) { await it.show(tab); await panel(p).locator('.db-meter-value, .db-account, .service-row, .service-project').first().waitFor() }
+    for (const tab of ['Stats', 'Usage', 'Services'] as const) { await it.show(tab); await panel(p).locator('.db-meter, .db-account, .service-row, .service-project').first().waitFor() }
     await panel(p).getByText('On Laptop').waitFor()
     await again(it)
     for (const name of ['fleet', 'live', 'services', 'elsewhere', 'plans']) it.holds.add(name)
@@ -121,9 +122,9 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!ready)(`${size}: 
     const cpu = panel(p).getByRole('meter', { name: 'CPU' }).first()
     await cpu.waitFor()
     expect(await cpu.getAttribute('aria-valuenow')).toBe('20')
-    expect(await panel(p).locator('.db-meters.earlier').count()).toBe(2)
-    expect(await panel(p).locator('.db-h').innerText()).toMatch(/2 of 2 online\s*from /)
-    const before = await boxes(p, '.db-machine, .db-meters')
+    expect(await panel(p).locator('.earlier .db-meter').count()).toBe(6)
+    expect(await panel(p).locator('.db-h, .db-list-head').first().innerText()).toMatch(/2 of 2 online\s*from /)
+    const before = await boxes(p, '.db-machine, .db-meters, .in-lines .settings-item, .db-mini')
     await still(p, `earlier-kept-stats-${size}`)
     // What is done to a service is done to what runs now.
     await it.show('Services')
@@ -138,7 +139,7 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!ready)(`${size}: 
     it.release()
     await expect.poll(() => cpu.getAttribute('aria-valuenow'), { timeout: 15_000 }).toBe('80')
     expect(await panel(p).locator('.earlier, .db-from').count()).toBe(0)
-    expect(await boxes(p, '.db-machine, .db-meters')).toEqual(before)
+    expect(await boxes(p, '.db-machine, .db-meters, .in-lines .settings-item, .db-mini')).toEqual(before)
     await still(p, `earlier-now-stats-${size}`)
     await it.show('Services')
     await panel(p).locator('.service-elsewhere:not(.earlier)').getByText('backup').waitFor()
@@ -276,8 +277,14 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!ready)(`${size}: 
     await p.clock.install()
     await start()
     await show('Stats')
+    // On a phone it is on the machine's own page, in the place of the bar.
+    if (size === 'phone') await panel(p).locator('.in-lines .settings-item').first().click()
     // It is drawn from the second look on; with one load all along it lies flat, which a browser calls hidden.
-    await expect.poll(async () => { await p.clock.runFor(5000); return panel(p).locator('.db-spark-line').count() }).toBe(2)
+    await expect.poll(async () => { await p.clock.runFor(5000); return panel(p).locator('.db-spark-line').count() }).toBe(size === 'phone' ? 1 : 2)
+    if (size === 'phone') {
+      const [line, words] = await panel(p).locator('.behind .settings-item').first().evaluate((el) => ['.db-spark-line', '.settings-item-text'].map((one) => el.querySelector(one)!.getBoundingClientRect().width))
+      return expect(Math.abs(line! - words!)).toBeLessThanOrEqual(2)
+    }
     // Its two ends against the column's own.
     const sides = await panel(p).locator('.db-machine').evaluateAll((all) => all.map((m) => {
       const line = m.querySelector('.db-spark-line')!.getBoundingClientRect(), [cpu, memory] = [...m.querySelectorAll('.db-meter')].map((el) => el.getBoundingClientRect())

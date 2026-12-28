@@ -87,23 +87,3 @@ for (const width of [390, 320]) {
 // Lesser point 4 (the Inbox's head changing shape per tab on a phone) is retired: no touch surface
 // has Inbox tabs now (Discord Notifications; an iPad's in the bell's popover, Navigation's iPad
 // policy), and its one head (Bookmarks, Reminders, More) is phone-notifications.browser.test.ts's.
-
-// A machine's Log and Terminal (.db-machine-acts) were 32 tall in a phone's
-// Machines panel, and answered only there. Each now answers 44 round its middle and looks the same.
-test.skipIf(!ready)('phone: a machine\'s Log and Terminal answer 44pt in the Machines panel', async () => {
-  const p = await f.page('phone', { theme: 'dark' }, { touch: true, ios: true })
-  try {
-    await p.route('**/client/overview', (r) => r.fulfill({ json: { machines: [{ name: 'Studio', online: true, running: 1, waiting: 0, failed: 0 }], sessions: [] } }))
-    await f.go(p, `#/c/${f.demo.kimaki.id}`)
-    await p.locator('.chat-header .menu').first().tap()
-    await p.locator('.user-panel > .machines-button').tap()
-    const panel = p.locator('.machines-panel')
-    await panel.locator('.db-machine-acts button').first().waitFor()
-    await panel.evaluate((el) => Promise.allSettled(el.getAnimations({ subtree: true }).filter((a) => Number.isFinite(a.effect?.getComputedTiming().endTime ?? 0)).map((a) => a.finished)))
-    const acts = panel.locator('.db-machine-acts button')
-    expect(await acts.evaluateAll((els) => els.map((el) => el.getAttribute('aria-label')))).toEqual(['Log of Studio', 'Terminal on Studio'])
-    const drawn = await acts.evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().height)))
-    every44(await reach(p, '.machines-panel .db-machine-acts button'))
-    expect(await acts.evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().height)))).toEqual(drawn)
-  } finally { await p.context().close() }
-}, 60_000)

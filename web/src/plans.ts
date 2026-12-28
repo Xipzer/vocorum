@@ -382,6 +382,13 @@ export function lineName(a: PlanAccount, all: PlanAccount[]) {
   const other = all.some((b) => makerOfAccount(b) === makerOfAccount(a) && shortName(b) === shortName(a) && login(b) !== login(a))
   return a.kind === 'key' || other ? full : shortName(a) + (COPY.exec(full)?.[0] ?? '')
 }
+/** What plan it is, in the one or two words the provider has for it: "Max 20x", "Pro", "API key". Empty where nobody said. */
+export function planWord(a: PlanAccount) {
+  if (a.kind === 'key') return 'API key'
+  if (a.name === a.account || a.name === a.hint) return ''
+  const own = a.name.toLowerCase().startsWith(`${a.provider} `.toLowerCase()) ? a.name.slice(a.provider.length + 1) : a.name
+  return own.charAt(0).toUpperCase() + own.slice(1)
+}
 /** Under the name: what kind of account it is. */
 export const kindLine = (a: PlanAccount) => (a.kind === 'key' ? `${a.provider} API key${a.hint ? ` · ${a.hint}` : ''}` : (a.account ?? a.hint) ? `${plain(a)} login` : 'Login')
 

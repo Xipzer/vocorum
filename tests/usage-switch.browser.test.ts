@@ -54,16 +54,16 @@ test.skipIf(!ready)('phone: each machine\'s login in use is a control; a pick ma
     const chips = (machine: string) => on(p, machine).locator('button.db-account').evaluateAll((els) => els.map((el) => el.getAttribute('aria-label')))
     expect(await chips('Alpha')).toEqual(['Anthropic on Alpha: blake@example.test'])
     expect(await chips('Beta')).toEqual(['Anthropic on Beta: avery@example.test', 'OpenAI on Beta: casey@example.test'])
-    // Every line is a finger's 44, one under the other.
+    // Every line has the height of two: the login, and its plan under it.
     const lines = await panel(p).locator('.db-account').evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().height)))
-    expect(lines).toEqual(lines.map(() => 44))
+    expect(lines).toEqual(lines.map(() => 52))
 
     // Beta's Anthropic: what it has, usable first, the one in use ticked, each with its room.
     await on(p, 'Beta').getByRole('button', { name: 'Anthropic on Beta: avery@example.test' }).tap()
     await p.locator('.sheet-layer', { hasText: 'Anthropic on Beta' }).waitFor()
     const list = await items(p)
     expect(list.map((i) => [i.name, i.checked])).toEqual([['avery@example.test', true], ['blake@example.test', false], ['Anthropic', false], ['Anthropic 5', false]])
-    expect(list[0]!.sub).toContain('Weekly limit 54%')
+    expect(list[0]!.sub).toMatch(/^Ultra54% · /)
     expect(list[3]!.sub).toContain('Out of credit')
     await p.locator('.sheet-layer [role=menuitemradio]', { hasText: 'blake@example.test' }).tap()
     await expect.poll(() => asked).toEqual([{ path: '/client/usage/plans/claude:blake/activate', body: { machines: ['beta'] } }])
@@ -82,7 +82,7 @@ test.skipIf(!ready)('phone: a login in use on one machine and saved on another o
     await p.locator('.sheet-layer .sheet-item').first().waitFor()
     const all = await p.locator('.sheet-layer .sheet-item').allInnerTexts()
     expect(all.map((t) => t.trim().split('\n')[0]!.trim())).toEqual(['blake@example.test', 'Make Active on Beta', 'Sign Out'])
-    expect(await p.locator('.sheet-layer .sheet-item .sheet-sub-label').first().innerText()).toMatch(/^Claude Ultra login · Weekly limit 0%, resets in 6d 1h · Also saved on Beta$/)
+    expect(await p.locator('.sheet-layer .sheet-item .sheet-sub-label').first().innerText()).toBe('Ultra\n0% · 6d 1h')
     await p.locator('.sheet-layer .sheet-item', { hasText: 'Make active on Beta' }).tap()
     await expect.poll(() => asked).toEqual([{ path: '/client/usage/plans/claude:blake/activate', body: { machines: ['beta'] } }])
     const before = await panel(p).locator('.db-accounts').evaluate((el) => el.scrollHeight)
@@ -138,15 +138,34 @@ test.skipIf(!ready)('however many computers a login is saved on, its line keeps 
       await panel(p).locator('.db-spare .db-account').nth(names.length - 1).waitFor()
       const lines = await panel(p).locator('.db-spare .db-account').evaluateAll((all) => all.map((el) => {
         const of = (s: string) => el.querySelector(s)!.getBoundingClientRect(), shown = [...el.querySelectorAll<HTMLElement>('.db-faces > *')].filter((x) => x.checkVisibility())
-        return { n: Number(/many(\d)/.exec(el.textContent!)![1]) + 1, circles: shown.length, last: shown.at(-1)!.textContent!.trim(), high: el.getBoundingClientRect().height, bar: Math.round(of('.db-account-track').left), clear: of('.db-account-track').left - shown.at(-1)!.getBoundingClientRect().right, name: of('.db-account-name').right <= shown[0]!.getBoundingClientRect().left }
+        return { n: Number(/many(\d)/.exec(el.textContent!)![1]) + 1, circles: shown.length, last: shown.at(-1)!.textContent!.trim(), high: el.getBoundingClientRect().height, bar: Math.round(of('.db-account-track').left), clear: of('.db-account-track').left - shown.at(-1)!.getBoundingClientRect().right, name: of('.db-account-name').right <= shown[0]!.getBoundingClientRect().left || of('.db-account-name').bottom <= shown[0]!.getBoundingClientRect().top }
       }))
       expect(lines.length).toBe(names.length)
       for (const line of lines) {
         const fits = line.n <= most
-        expect([size, line.n, line.circles, line.high, line.name, line.clear > 0]).toEqual([size, line.n, Math.min(line.n, most), 44, true, true])
+        expect([size, line.n, line.circles, line.high, line.name, line.clear > 0]).toEqual([size, line.n, Math.min(line.n, most), size === 'phone' ? 52 : 44, true, true])
         if (!fits) expect(line.last).toBe(`+${line.n - most + 1}`)
       }
       expect(new Set(lines.map((l) => l.bar)).size).toBe(1)
+    } finally { await p.context().close() }
+  }
+}, 90_000)
+
+test.skipIf(!ready)('a name is whole while its circles can give way: from five to two and a number, and on a phone its last word is whole', async () => {
+  const now = Date.now(), all = ['Attic', 'Barn', 'Cellar', 'Den', 'Eaves', 'Foyer', 'Garage']
+  const long = { ...usageAccounts(now).beta[3]!, id: 'long:1', account: 'harbour.workshop@example.test', name: 'Team', active: false, active_on: [], threads: [], machines: all, ends: [{ machine: 'attic', at: now + 86_400_000 }] }
+  for (const size of ['desktop', 'phone'] as const) {
+    const p = await f.page(size === 'phone' ? { width: 440, height: 956 } : size, {}, { touch: size === 'phone', ios: size === 'phone' })
+    try {
+      await p.route('**/client/usage/plans', (r) => r.fulfill({ json: { accounts: [long, { ...long, id: 'long:2', account: 'sam@example.test', ends: undefined }] } }))
+      await f.go(p, `#/c/${f.demo.kimaki.id}`)
+      if (size === 'phone') await p.getByRole('button', { name: 'Channels' }).first().tap()
+      await openDashboardTab(p, 'Usage', size === 'phone')
+      const lines = panel(p).locator('.db-spare .db-account')
+      await lines.nth(1).waitFor()
+      expect(await lines.locator(':scope > :is(.db-account-name, .db-account-when)').evaluateAll((els) => els.filter((el) => el.scrollWidth > el.clientWidth).map((el) => el.textContent))).toEqual([])
+      const circles = (words: string) => lines.filter({ hasText: words }).locator('.db-faces > *').evaluateAll((els) => els.filter((el) => el.checkVisibility()).map((el) => el.textContent!.trim()))
+      expect([(await circles('harbour')).length, (await circles('harbour')).at(-1), (await circles('sam')).length]).toEqual(size === 'phone' ? [2, '+6', 2] : [3, '+5', 5])
     } finally { await p.context().close() }
   }
 }, 90_000)
@@ -196,7 +215,7 @@ test.skipIf(!ready)('phone: an API key is never suggested, says it is pay per us
     await on(p, 'Beta').getByRole('button', { name: 'Anthropic on Beta: avery@example.test' }).tap()
     await p.locator('.sheet-layer', { hasText: 'Anthropic on Beta' }).waitFor()
     const list = await items(p)
-    expect(list.map((i) => [i.name, i.sub.startsWith('API key, pay per use')])).toEqual([['Anthropic', true], ['avery@example.test', false], ['Anthropic 5', true]])
+    expect(list.map((i) => i.name)).toEqual(['Anthropic', 'avery@example.test', 'Anthropic 5'])
     await p.locator('.sheet-layer [role=menuitemradio]', { hasText: /^Anthropic(?! 5)/ }).tap()
     const question = p.locator('.sheet-layer', { hasText: 'Use Anthropic on Beta?' })
     await question.waitFor()

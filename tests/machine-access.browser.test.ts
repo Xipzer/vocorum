@@ -133,9 +133,9 @@ for (const size of ['desktop', 'phone'] as const) for (const theme of ['vocorum'
       await expect.poll(dashboard).toEqual([...restricted, '1 running'])
       send('SESSION_STATE', { ...hidden, state: 'busy' })
       send('SESSION_STATE', { ...visible, state: 'busy', activity: { working: false, workers: false, source: 'agent' } })
-      await expect.poll(dashboard).toEqual([...restricted, 'Idle'])
+      await expect.poll(dashboard).toEqual(size === 'phone' ? restricted : [...restricted, 'Idle'])
       send('SESSION_STATE', { ...visible, state: 'failed' })
-      await expect.poll(said).toEqual(['Idle 1 failed'])
+      await expect.poll(said).toEqual([size === 'phone' ? '1 failed' : 'Idle 1 failed'])
       send('SESSION_STATE', { id: visible.id, removed: true })
       await expect.poll(dashboard).toEqual(restricted)
       send('SESSION_STATE', { ...visible, state: 'busy' })
@@ -145,7 +145,8 @@ for (const size of ['desktop', 'phone'] as const) for (const theme of ['vocorum'
       await expect.poll(() => mark.getAttribute('aria-label')).toBe('Machines: 1 failed')
       await expect.poll(said).toEqual(['1 needs you'])
       send('MACHINES_UPDATE', [{ ...machines[0], online: false }])
-      await expect.poll(() => stats.allInnerTexts()).toEqual(['Offline'])
+      // On a phone's line what it does goes, and that it is away stands at the right.
+      await expect.poll(() => (size === 'phone' ? p.locator('.machines-panel .settings-item .settings-value') : stats).allInnerTexts()).toEqual(['Offline'])
     } finally { confirm.resolve(); release.resolve(); await p.context().close() }
   }, 30_000)
 }

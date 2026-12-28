@@ -4,7 +4,7 @@
 .usage .us {
   --us-side: max(var(--page-inset, 16px), 2%);
   padding: 8px calc(var(--us-side) - var(--lane)) 0 var(--us-side);
-  container-type: inline-size;
+  container: logins / inline-size;
   max-width: var(--measure-wide);
   /* The settings rows' own measures, as in the settings dialog. */
   --set-row: 40px;

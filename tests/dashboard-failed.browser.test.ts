@@ -56,12 +56,12 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!behaviour)(`${siz
     const stats = await show('Stats')
     // One line for both reads; what the machines do is neither guessed nor drawn as still coming.
     await expect.poll(() => stats.getByRole('alert').allInnerTexts()).toEqual([expect.stringContaining("Couldn't load the machines.")])
-    expect(await stats.locator('.db-machine-name').allInnerTexts()).toEqual(['Studio', 'Laptop'])
+    expect(await stats.locator('.db-machine-name, .in-lines .settings-name').allInnerTexts()).toEqual(['Studio', 'Laptop'])
     expect(await stats.locator('.to-come').count()).toBe(0)
     expect(await stats.innerText()).not.toMatch(/online|Idle|Offline/i)
     // The line stands where the cards under it do.
     const left = (sel: string) => stats.locator(sel).first().evaluate((el) => el.getBoundingClientRect().left)
-    expect(await left('.not-loaded')).toBe(await left('.db-machine'))
+    expect(await left('.not-loaded')).toBe(await left('.db-machine, .in-lines > .settings-group'))
     // The logs too: no machine answered, so there is one line and no box.
     const logs = await show('Logs')
     await expect.poll(() => logs.getByRole('alert').allInnerTexts()).toEqual([expect.stringContaining("Couldn't load the log.")])

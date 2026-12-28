@@ -101,9 +101,12 @@ export const STATES: Surface[] = [
     await p.route('**/client/x/usage/report*', (r) => r.fulfill({ json: COUNTS }))
     await p.route('**/client/telemetry/timeline/speed', (r) => r.fulfill({ json: SPEED }))
     await at.f.go(p, '#/x/usage')
-    await p.locator('.pl-list').waitFor(); await look('Usage, limits of every kind')
-    const more = p.locator('.pl-uses[aria-haspopup]').first()
+    await p.locator('.pl-list, .pl > .cards').first().waitFor(); await look('Usage, limits of every kind')
+    if (await p.locator('.pl > .cards').count()) { await press(p.locator('.pl .settings-item.opens', { hasText: 'sam@example.com' })); await p.locator('.behind').waitFor(); await look('Usage, a login on its page') }
+    const paged = await p.locator('.behind').count() > 0
+    const more = paged ? p.locator('.behind .settings-item.opens', { hasText: 'Threads' }) : p.locator('.pl-uses[aria-haspopup]').first()
     await press(more); await p.waitForTimeout(400); await look('Usage, who uses a login'); await p.keyboard.press('Escape')
+    if (paged) { await p.waitForTimeout(400); await press(p.locator('.behind .settings-phone-head button')); await p.locator('.behind').waitFor({ state: 'detached' }) }
     await press(view('Activity')); await p.locator('.us-table').first().waitFor(); await look('Usage, activity')
     await press(p.getByRole('button', { name: 'Clear usage data' })); await p.waitForTimeout(400); await look('Dialog, clear usage data'); await p.keyboard.press('Escape')
     await press(view('Speed')); await p.locator('.sp-rows').first().waitFor(); await look('Usage, speed')

@@ -34,8 +34,17 @@ for (const [name, size] of [['a phone', { width: 390, height: 844 }], ['an iPad'
   test.skipIf(!behaviour)(`${name}: Machines' Log, Terminal, and the machines of Logs have a 44pt reach`, async () => {
     const { p, panel } = await open(size)
     try {
-      const acts = panel.locator('.db-machine-acts').first()
-      for (const label of ['Log', 'Terminal']) expect([label, await reach(acts.getByRole('button', { name: new RegExp(`^${label} `) }))]).toEqual([label, [true, true, true]])
+      // On a phone they are rows of the page behind the machine's line.
+      if (size.width < 768) {
+        await panel.locator('.settings-item.opens', { hasText: 'Studio' }).tap()
+        const behind = panel.locator('.behind')
+        for (const label of ['Open terminal', 'Log']) expect([label, await reach(behind.getByRole('button', { name: label, exact: true }))]).toEqual([label, [true, true, true]])
+        await behind.locator('.settings-phone-head button').tap()
+        await behind.waitFor({ state: 'detached' })
+      } else {
+        const acts = panel.locator('.db-machine-acts').first()
+        for (const label of ['Log', 'Terminal']) expect([label, await reach(acts.getByRole('button', { name: new RegExp(`^${label} `) }))]).toEqual([label, [true, true, true]])
+      }
       await panel.getByRole('tab', { name: 'Logs', exact: true }).tap()
       const chips = panel.getByRole('group', { name: 'Machines' })
       await chips.waitFor()

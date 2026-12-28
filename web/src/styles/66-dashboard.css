@@ -49,21 +49,32 @@
 .db-faces { display: inline-flex; }
 .db-faces .db-face + .db-face { margin-left: -3px; }
 /* The next one stands free of it: its edge is cut out, so the row's own ground is between them, pressed or not. */
-.db-faces .db-face:has(+ .db-face:not(.narrow)) { mask: radial-gradient(circle 11px at 24px 50%, #0000 calc(100% - 0.5px), #000); }
+.db-faces .db-face:has(+ .db-face:not(.some, .narrow)) { mask: radial-gradient(circle 11px at 24px 50%, #0000 calc(100% - 0.5px), #000); }
 .db-more { display: grid; place-items: center; background: var(--avatar-bg); color: var(--text); font: 600 10px/18px var(--font); }
-.db-more.narrow { display: none; }
+.db-more:is(.narrow, .some) { display: none; }
 /* The accounts (Accounts.tsx): a machine, then a line for each account it runs on. */
-.db-accounts { container-type: inline-size; padding-top: 8px; }
+.db-accounts { container: logins / inline-size; padding-top: 8px; }
 .db-runs { display: grid; grid-template-columns: 44px minmax(0, 1fr); }
 .db-runs ul { list-style: none; margin: 0; padding: 0; min-width: 0; }
 .db-runs > .db-face { --face: 24px; margin: 10px 0 0 12px; }
 .db-account-row { position: relative; }
 .db-account { width: 100%; min-height: 44px; display: grid; align-items: center; column-gap: 8px; padding: 0 12px; text-align: left; font: 500 13px/18px var(--font); color: var(--text-muted);
-  grid-template-columns: 18px minmax(0, 1fr) auto 56px 46px 92px 14px; grid-template-areas: 'mark name faces track num when open'; }
+  grid-template-columns: 18px minmax(0, max-content) auto minmax(var(--circles, 0px), 1fr) 56px 46px 92px 14px; grid-template-areas: 'mark name plan faces track num when open'; }
 .db-runs .db-account { padding-left: 4px; }
 .db-account-mark { grid-area: mark; display: grid; place-items: center; color: var(--text); }
 .db-account-name { grid-area: name; min-width: 0; font: 600 14px/20px var(--font); color: var(--text-strong); white-space: nowrap; overflow: clip visible; text-overflow: ellipsis; }
-.db-account .db-faces { grid-area: faces; }
+/* The circles have what the name leaves, five of them or two and a number. Only then is the name cut. */
+.db-account:has(> .db-faces) { --circles: 33px; }
+.db-account:has(> .db-faces[data-many]) { --circles: 48px; }
+.db-account > .db-faces { grid-area: faces; container: circles / inline-size; justify-content: flex-end; }
+@container circles (max-width: 77px) {
+  .db-faces[data-most] > .db-face:not(:first-child, :nth-child(2), .some) { display: none; }
+  .db-faces[data-most] > .some { display: grid; }
+  .db-faces[data-most] > :nth-child(2) { mask: radial-gradient(circle 11px at 24px 50%, #0000 calc(100% - 0.5px), #000); }
+}
+/* Which plan it is, as small and quiet as a tag: beside the name, or under it where a row is narrow. */
+.plan-badge { flex: none; justify-self: start; max-width: 96px; padding: 0 6px; border-radius: var(--r-inline); background: var(--fill-control-hover); font: 600 11px/16px var(--font); color: var(--text); white-space: nowrap; overflow: clip visible; text-overflow: ellipsis; }
+.db-account > .plan-badge { grid-area: plan; }
 .db-account-track { grid-area: track; }
 .db-account-num { grid-area: num; min-width: 0; text-align: right; color: var(--text-strong); font-weight: 600; white-space: nowrap; overflow: clip visible; text-overflow: ellipsis; }
 /* Nothing beside it: an amount without a bar, a state without a number. */
@@ -94,8 +105,10 @@ button.db-account[data-pressing] { background: var(--fill-press); }
 .usage-limit-field > span { position: absolute; right: 12px; top: 50%; translate: 0 -50%; color: var(--text-muted); pointer-events: none; }
 .usage-limit > .field-description { margin-top: 8px; }
 .db-switch { max-width: calc(100% - 42px); margin: 0 12px 10px 30px; }
-@container (max-width: 440px) {
-  .db-account { grid-template-columns: 18px minmax(0, 1fr) auto 28px 41px 79px 14px; column-gap: 6px; }
+@container logins (max-width: 440px) {
+  .db-account > .db-faces { container-type: normal; justify-content: flex-start; }
+  .db-account { min-height: 52px; align-content: center; grid-template: 'mark name name track num when open' 20px 'mark plan faces track num when open' 18px / 18px auto minmax(0, 1fr) 28px 41px 88px 14px; gap: 2px 6px; }
+  .db-runs > .db-face { margin-top: 14px; }
   .db-account-back { display: none; }
   .db-faces[data-many] > .db-face:not(:first-child, .narrow) { display: none; }
   .db-faces[data-many] > .narrow { display: grid; }
@@ -103,8 +116,8 @@ button.db-account[data-pressing] { background: var(--fill-press); }
   .db-usage { gap: 6px; }
 }
 /* On the narrowest phone the name has the bar's room; the number says the same. */
-@container (max-width: 352px) {
-  .db-account { grid-template-columns: 18px minmax(0, 1fr) auto 0 minmax(41px, auto) minmax(70px, max-content) 14px; }
+@container logins (max-width: 352px) {
+  .db-account { grid-template-columns: 18px auto minmax(0, 1fr) 0 minmax(41px, auto) minmax(70px, max-content) 14px; }
   .db-account-track { visibility: hidden; }
 }
 /* The way to the page with all of it: a row of its own, as the lines over it. */

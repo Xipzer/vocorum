@@ -38,10 +38,10 @@ for (const size of ['desktop', 'phone'] as const) {
       else await button.click()
       const panel = p.locator('.machines-panel')
       await panel.getByText('2 of 3 online').waitFor()
-      expect(await panel.locator('.db-machine-name').allInnerTexts()).toEqual(['Studio PC', 'Workshop', 'Notebook'])
-      expect(await heardTexts(panel.locator('.db-machine-state'))).toEqual(['4 running', 'Idle', 'Offline'])
+      expect(await panel.locator(phone ? '.in-lines .settings-name' : '.db-machine-name').allInnerTexts()).toEqual(['Studio PC', 'Workshop', 'Notebook'])
+      expect(await heardTexts(panel.locator('.db-machine-state'))).toEqual(phone ? ['4 running'] : ['4 running', 'Idle', 'Offline'])
       if (stage !== 'before') {
-        const icons = panel.locator('.db-machine-icon')
+        const icons = panel.locator(phone ? '.in-lines .settings-item > .db-face' : '.db-machine-icon')
         await expect.poll(() => icons.locator('img').evaluateAll(images => images.map(img => img instanceof HTMLImageElement && img.naturalWidth > 0 && img.getAttribute('src')!.split('#').at(-1)))).toEqual([
           '/client/machine-icons/Studio/avatar?v=custom', '/client/avatars/702?v=profile',
         ])

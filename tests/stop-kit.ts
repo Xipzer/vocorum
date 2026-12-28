@@ -1,6 +1,6 @@
 // What stops or ends something is drawn one way on every surface (web/src/StopButton.tsx): on the neutral ground, with its word in
 // red. In a line of text, and in a job's row on a computer, only the word is red; its sign alone, on a row of signs, is a softer
-// red, and on a run in Agents, where it stands for the word, the same. Read on the page (every-surface.browser.test.ts, stop-buttons.browser.test.ts), and in the sources (stop-source-kit.ts).
+// red, and on a run in Agents, where it stands for the word, the same. A row of a card that ends something has its words in red, on the ground of the card. Read on the page (every-surface.browser.test.ts, stop-buttons.browser.test.ts), and in the sources (stop-source-kit.ts).
 import fs from 'node:fs'
 import path from 'node:path'
 import type { Locator, Page } from 'playwright-core'
@@ -22,7 +22,8 @@ export const drawnStops = (p: Page): Promise<Stop[]> => p.evaluate(({ sign, word
     if (el.matches('.danger') && el.closest('.confirm-card, .settings-confirm, .hold-row-inline')) return []
     const as = el.matches('.icon-button') ? 'sign' as const : el.matches('.button') ? 'button' as const : 'word' as const, want = as === 'sign' && !el.closest('.run-tools') ? soft : red
     const says = `"${name}" (${el.localName}${[...el.classList].map((c) => `.${c}`).join('')})`, wrong: string[] = []
-    if (as === 'word' && !el.matches('.link-button, .line-link, .job-row .job-stop')) wrong.push(`${says} is no button of the app`)
+    const row = el.matches('.settings-item.act')
+    if (as === 'word' && !row && !el.matches('.link-button, .line-link, .job-row .job-stop')) wrong.push(`${says} is no button of the app`)
     for (const part of [el, ...el.querySelectorAll<HTMLElement>('*')]) {
       if (part.localName === 'svg' ? part.matches('.send-mark') : part.matches('.visually-hidden') || ![...part.childNodes].some((n) => n.nodeType === 3 && n.textContent!.trim())) continue
       const is = getComputedStyle(part).color
@@ -30,7 +31,7 @@ export const drawnStops = (p: Page): Promise<Stop[]> => p.evaluate(({ sign, word
     }
     // One cell of a joined strip stands on the ground of that.
     const strip = getComputedStyle(el.parentElement!), own = getComputedStyle(el).backgroundColor, ground = as === 'button' && own === none && strip.overflow !== 'visible' ? strip.backgroundColor : own
-    if (as === 'button' ? !grey(ground) : ground !== none) wrong.push(`${says} stands on ${ground}, ${as === 'button' ? 'not on the ground of a button' : 'and has no ground of its own elsewhere'}`)
+    if (!row && (as === 'button' ? !grey(ground) : ground !== none)) wrong.push(`${says} stands on ${ground}, ${as === 'button' ? 'not on the ground of a button' : 'and has no ground of its own elsewhere'}`)
     return [{ name, as, wrong: [...new Set(wrong)] }]
   })
 }, { sign: SIGN, words: STOPS.source, elsewhere: ELSEWHERE.source })

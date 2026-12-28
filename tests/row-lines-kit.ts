@@ -45,16 +45,18 @@ export const askew = (p: Page, scope: string, apart = BARS): Promise<Askew[]> =>
       const node = walk.currentNode, on = node.parentElement!
       if (!node.textContent!.trim() || not?.contains(on) || !shown(on) || on.closest('.visually-hidden, svg')) continue
       // Lines of long words that what holds them cuts off are not there to see.
-      let from = -Infinity, to = Infinity
+      let from = -Infinity, to = Infinity, start = -Infinity, end = Infinity
       for (let box: Element | null = on; box && box !== el.parentElement; box = box.parentElement) if (getComputedStyle(box).overflowY !== 'visible') { const b = box.getBoundingClientRect(); from = Math.max(from, b.top); to = Math.min(to, b.bottom) }
+      // Words that are cut end where they are cut.
+      for (let box: Element | null = on; box && box !== el.parentElement; box = box.parentElement) if (getComputedStyle(box).overflowX !== 'visible') { const b = box.getBoundingClientRect(); start = Math.max(start, b.left); end = Math.min(end, b.right) }
       const range = document.createRange()
       range.selectNodeContents(node)
-      for (const r of range.getClientRects()) if (r.width > 1 && r.height > 4 && r.top + r.height / 2 > from && r.top + r.height / 2 < to) all.push({ left: r.left, right: r.right, top: r.top, bottom: r.bottom, mid: r.top + r.height / 2, node: on })
+      for (const r of range.getClientRects()) if (r.width > 1 && r.height > 4 && r.top + r.height / 2 > from && r.top + r.height / 2 < to) all.push({ left: Math.max(r.left, start), right: Math.min(r.right, end), top: r.top, bottom: r.bottom, mid: r.top + r.height / 2, node: on })
     }
     return all
   }
-  // Computers by their small pictures stand where words would.
-  const facesOf = (el: Element): Line[] => [...el.querySelectorAll('.db-faces')].filter(shown).map((node) => { const r = node.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, mid: r.top + r.height / 2, node } })
+  // Computers by their small pictures stand where words would, and so do the bars under the words of a measure.
+  const facesOf = (el: Element): Line[] => [...el.querySelectorAll('.db-faces, .db-meter > .measure-bar')].filter(shown).map((node) => { const r = node.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, mid: r.top + r.height / 2, node } })
   const roots = [...document.querySelectorAll(scope)].filter((el) => shown(el) && el.getBoundingClientRect().width > 0)
   const top = roots.filter((el) => !roots.some((other) => other !== el && other.contains(el)))
   const SIGNS = 'svg, [role=switch], input[type=checkbox], input[type=radio], button, .button, .icon-button, select'
@@ -172,7 +174,7 @@ export async function grown<T>(p: Page, scope: string, run: () => Promise<T>): P
       const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
       while (walk.nextNode()) {
         const node = walk.currentNode as Text, on = node.parentElement!
-        if (!/\p{L}{3}/u.test(node.data) || made.some(([n]) => n === node) || on.closest('button:not([class*=row], [class*=item], [class*=card]), .button, .icon-button, time, [role=tab], [role=switch], select, option, h1, h2, h3, h4, .badge, svg, code, pre, .visually-hidden, [class*=title], [class*=time], [class*=count], [class*=state], [class*=status]')) continue
+        if (!/\p{L}{3}/u.test(node.data) || made.some(([n]) => n === node) || on.closest('button:not([class*=row], [class*=item], [class*=card]), .button, .icon-button, time, [role=tab], [role=switch], select, option, h1, h2, h3, h4, .badge, .db-meter-label, svg, code, pre, .visually-hidden, [class*=title], [class*=time], [class*=count], [class*=state], [class*=status]')) continue
         made.push([node, node.data])
         node.data += tail
       }
