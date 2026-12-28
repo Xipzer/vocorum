@@ -296,22 +296,127 @@ test.skipIf(!behaviour)('phone: a tap on the status bar as it comes in goes to t
   } finally { await p.context().close() }
 }, 90_000)
 
-test.skipIf(!behaviour)('a computer draws the whole chat at once, as before', async () => {
+// A computer has no slide to wait for, and the same rows to draw: there too he sees the chat before the rest of it is made.
+const desk = async () => {
   const p = await f.page('desktop')
+  await p.emulateMedia({ reducedMotion: 'no-preference' })
+  for (const th of [long, other]) {
+    await f.go(p, `#/c/${th.id}`)
+    await p.locator('.chat-history .message', { hasText: th === long ? `Message ${COUNT - 1}.` : 'Elsewhere 2' }).waitFor()
+    await p.waitForTimeout(600)
+  }
+  return p
+}
+// Every frame from the first with the chat's messages: what `film` tells, and what he sees of each message. `window.act` runs in the first.
+const press = (p: Page, id: string, frames = 60) => p.evaluate(async ([id, frames]) => {
+  const pane = () => document.querySelector<HTMLElement>('.app > .chat .chat-history')!, seen: Array<{ rows: number; full: boolean; fromEnd: number; at: Record<string, number> }> = []
+  const old = new Set([...pane().querySelectorAll('.message')].map((m) => m.id))
+  document.querySelector<HTMLElement>(`.sidebar [data-nav="${id}"]`)!.click()
+  let begun = false
+  while (seen.length < frames) await new Promise<void>((done) => requestAnimationFrame(() => {
+    const line = new MessageChannel()
+    line.port1.onmessage = () => {
+      const el = pane(), rows = el ? [...el.querySelectorAll<HTMLElement>('.message')] : []
+      if (rows.length > 5 && !old.has(rows.at(-1)!.id)) {
+        if (!begun) (window as unknown as { act?(): void }).act?.()
+        begun = true
+        const box = el.getBoundingClientRect(), at: Record<string, number> = {}
+        for (const r of rows) { const b = r.getBoundingClientRect(); if (b.bottom > box.top && b.top < box.bottom) at[r.id] = Math.round(b.top - box.top) }
+        seen.push({ rows: rows.length, full: rows[0]!.getBoundingClientRect().top <= box.top, fromEnd: Math.round(el.scrollHeight - el.clientHeight - el.scrollTop), at })
+      }
+      done()
+    }
+    line.port2.postMessage(0)
+  }))
+  return seen
+}, [id, frames] as const)
+
+test.skipIf(!behaviour)('a computer draws what he sees of a chat first, and all of it a moment later', async () => {
+  const p = await desk()
   try {
-    await f.go(p, `#/c/${long.id}`)
-    await expect.poll(() => p.locator('.chat-history .message').count()).toBe(COUNT)
+    const seen = await press(p, long.id)
+    expect(seen[0]!.rows, 'rows in the first frame').toBeLessThan(COUNT)
+    expect(seen.at(-1)!.rows, 'and in the last').toBe(COUNT)
+    expect(seen.at(-1)!.fromEnd).toBe(0)
+    still(seen as Frame[])
+  } finally { await p.context().close() }
+}, 60_000)
+
+test.skipIf(!behaviour || engine !== 'chromium')('a computer: the wheel right after the press goes on over the rows that come in above', async () => {
+  const p = await desk()
+  try {
+    const pane = p.locator('.app > .chat .chat-history'), box = (await pane.boundingBox())!
+    await p.mouse.move(box.x + 300, box.y + 300)
+    const filmed = press(p, long.id, 90)
+    await p.waitForFunction((id) => location.hash.includes(id), long.id)
+    for (let i = 0; i < 12; i++) { await p.mouse.wheel(0, -120); await p.waitForTimeout(16) }
+    const seen = await filmed
+    expect(seen.filter((s) => !s.full).length, 'frames with nothing at the top of the view').toBe(0)
+    // Up only: a message that was in view goes down with the wheel, and is never thrown back.
+    const back = seen.slice(1).flatMap((s, i) => Object.entries(s.at).filter(([id, y]) => id in seen[i]!.at && y < seen[i]!.at[id]! - 1).map(([id, y]) => `${id} ${seen[i]!.at[id]} to ${y}`))
+    expect(back, 'messages that went the other way').toEqual([])
+    await expect.poll(() => pane.locator('.message').count()).toBe(COUNT)
+    expect(seen.at(-1)!.fromEnd, 'all twelve turns of it').toBeGreaterThan(1200)
+  } finally { await p.context().close() }
+}, 60_000)
+
+test.skipIf(!behaviour)('a computer: words he selects right after the press stay selected and where they are as the rest comes in', async () => {
+  const p = await desk()
+  try {
+    // A hand is not that quick: the words are selected in the very first frame.
+    await p.evaluate(() => {
+      const w = window as unknown as { act(): void; chosen: string }
+      w.act = () => {
+        const rows = [...document.querySelectorAll('.app > .chat .chat-history .message')], range = document.createRange()
+        const words = (m: Element) => document.createTreeWalker(m.querySelector('.markdown') ?? m, NodeFilter.SHOW_TEXT).nextNode()!
+        range.setStart(words(rows.at(-3)!), 0)
+        range.setEnd(words(rows.at(-2)!), 9)
+        getSelection()!.removeAllRanges()
+        getSelection()!.addRange(range)
+        w.chosen = String(getSelection())
+      }
+    })
+    const seen = await press(p, long.id)
+    still(seen as Frame[])
+    expect(seen.at(-1)!.rows).toBe(COUNT)
+    const [was, is] = await p.evaluate(() => [(window as unknown as { chosen: string }).chosen, String(getSelection())])
+    expect(was!.length).toBeGreaterThan(20)
+    expect(is).toBe(was)
+  } finally { await p.context().close() }
+}, 60_000)
+
+test.skipIf(!behaviour)('a computer: with something new he is at the message he read last from the first frame on', async () => {
+  const th = await f.demo.kimaki.threads.create({ name: 'Moved on, on a computer' })
+  for (let i = 0; i < COUNT; i++) await th.send(text(i))
+  const p = await desk()
+  try {
+    await f.go(p, `#/c/${th.id}`)
+    await p.locator('.chat-history .message', { hasText: `Message ${COUNT - 1}.` }).waitFor()
+    await p.waitForTimeout(1500)
     await f.go(p, `#/c/${other.id}`)
     await p.locator('.chat-history .message', { hasText: 'Elsewhere 2' }).waitFor()
-    const rows = await p.evaluate(async (id) => {
-      location.hash = `#/c/${id}`
-      for (let i = 0; i < 60; i++) {
-        await new Promise((r) => requestAnimationFrame(r))
-        const n = document.querySelectorAll('.chat-history .message').length
-        if (n > 5) return n
-      }
-      return 0
-    }, long.id)
-    expect(rows).toBe(COUNT)
+    for (let i = 0; i < 40; i++) await th.send(`New ${text(i)}`)
+    await p.waitForTimeout(1500)
+    const seen = await press(p, th.id, 90)
+    expect(seen[0]!.rows, 'rows in the first frame').toBeLessThan(COUNT + 10)
+    expect(seen.at(-1)!.rows).toBeGreaterThanOrEqual(COUNT + 40)
+    expect(seen.at(-1)!.fromEnd, 'not at the newest').toBeGreaterThan(1000)
+    expect(await p.locator('.app > .chat .new-divider').count()).toBe(1)
+    still(seen as Frame[])
+  } finally { await p.context().close() }
+}, 120_000)
+
+test.skipIf(!behaviour)('a computer: a jump to a message not drawn yet lands on it', async () => {
+  const p = await desk()
+  try {
+    const first = await p.evaluate(async (id) => (await (await fetch(`/client/channels/${id}/messages?limit=100`)).json()).messages?.map((m: { id: string }) => m.id) ?? [], long.id) as string[]
+    const target = [...first].sort((a, b) => a.length - b.length || (a < b ? -1 : 1))[4]!
+    await p.evaluate((to) => { (window as unknown as { act(): void }).act = () => { location.hash = to } }, `#/c/${long.id}/${target}`)
+    await press(p, long.id, 5)
+    await p.waitForFunction((id) => {
+      const row = document.getElementById(`m-${id}`)?.getBoundingClientRect(), box = document.querySelector('.app > .chat .chat-history')!.getBoundingClientRect()
+      return row && row.top >= box.top && row.bottom <= box.bottom
+    }, target, { timeout: 5000 })
+    expect(await p.locator('.app > .chat .chat-history .message').count()).toBe(COUNT)
   } finally { await p.context().close() }
 }, 60_000)

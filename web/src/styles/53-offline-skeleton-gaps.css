@@ -8,7 +8,7 @@
      narrower from its first scroll on. */
   @supports (hanging-punctuation: first) { .chat-history { overflow-y: scroll; } }
 }
-.chat-history:is([data-prepending], [data-held]) { overflow-anchor: none; }
+.chat-history:is([data-prepending], [data-held], [data-late]) { overflow-anchor: none; }
 /* Bottom-anchored, as in Discord: a history shorter than the pane stacks up from the message
    box, the empty room above its start. */
 .chat-history { display: flex; flex-direction: column; }

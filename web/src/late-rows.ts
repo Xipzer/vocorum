@@ -7,7 +7,6 @@ import { startTransition, useEffect, useLayoutEffect, useRef, useState, type Ref
 import { flushSync } from 'react-dom'
 import type { Following } from './follow.ts'
 import { whenStill } from './nav-slide.ts'
-import { isPhone } from './viewport.ts'
 
 const FEW = 12
 // Above a place that is not the end: enough for the row that the view's top cuts.
@@ -21,7 +20,7 @@ const GUESS = 64
 
 /** `all`: he goes to a message of his choice, or does something with the list: every row is drawn, as anywhere but a phone. */
 export function useLateRows(scroller: RefObject<HTMLElement | null>, follow: Following, all: boolean) {
-  const [few, setFew] = useState(() => (isPhone() ? FEW : 0))
+  const [few, setFew] = useState(FEW)
   // Those below his place, his own among them. 0: all.
   const [below, setBelow] = useState(few)
   // For good: the message he went to is no destination any more once he is there.
@@ -57,8 +56,8 @@ export function useLateRows(scroller: RefObject<HTMLElement | null>, follow: Fol
      * `at`: the row his place is at, or their number for the end. */
     part<T>(rows: T[], id: (row: T) => string, at: number) {
       const row = (key?: string) => (key === undefined ? -1 : rows.findIndex((row) => id(row) === key))
-      // His place as it came in: the message that was new is no more a render later.
-      if (!placed.current) place.current = rows[at] && id(rows[at])
+      // His place as it came in: the message that was new is no more a render later. And the one that is told only then.
+      if (!placed.current || at < rows.length) place.current = rows[at] && id(rows[at])
       const mine = row(place.current)
       let n = 0
       if (few) {
@@ -81,6 +80,14 @@ export function useLateRows(scroller: RefObject<HTMLElement | null>, follow: Fol
     },
     /** `shown`: the rows are in the page. His view is held while more go in (useMessageHistory). */
     useRest(shown: boolean) {
+      // A computer's browser holds the view by itself, which would move it twice. It does so as it draws the frame, so not
+      // until the one with the last of them is drawn.
+      useLayoutEffect(() => {
+        const el = scroller.current
+        if (!on || !el) return
+        el.toggleAttribute('data-late', true)
+        return () => { requestAnimationFrame(() => requestAnimationFrame(() => el.removeAttribute('data-late'))) }
+      }, [on])
       useLayoutEffect(() => {
         const el = scroller.current
         if (!on || !shown || !el) return
