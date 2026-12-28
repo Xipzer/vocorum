@@ -86,7 +86,9 @@ test.skipIf(!behaviour)('a thread that already waited as the app starts is not l
   const thread = await talk('Already asked')
   await thread.send(question('Asked before the start?'))
   const p = await f.page('desktop', {}, { motion: true })
-  await p.route('**/client/overview*', async (r) => { await new Promise((d) => setTimeout(d, 800)); await r.continue() })
+  let answer = () => {}
+  const held = new Promise<void>((done) => { answer = done })
+  await p.route('**/client/overview*', async (r) => { await held; await r.continue() })
   await p.addInitScript(() => {
     const lit: string[] = []
     Object.assign(window, { lit })
@@ -100,6 +102,7 @@ test.skipIf(!behaviour)('a thread that already waited as the app starts is not l
     const row = p.locator(`.channel-list [data-nav="${thread.id}"]`)
     await row.waitFor()
     expect(await row.getAttribute('data-thread-activity')).not.toBe('waiting')
+    answer()
     await expect.poll(() => row.getAttribute('data-thread-activity')).toBe('waiting')
     await p.waitForTimeout(300)
     expect(await lit()).toEqual([])
