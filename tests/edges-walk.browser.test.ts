@@ -47,7 +47,6 @@ const MEANT: Array<[place: RegExp, px: number, why: string]> = [
   [/^beside start svg\.flip in div\.wsp-grab-area$/, 4, 'the arrow to an older version stands before the title, with a finger’s room'],
   [/^beside start div\.selection-dock\.bulk-bar /, 4, 'the bar of picked rows is a card of its own over the list'],
   [/^beside start \.footer-line > span in div\.composer-box$/, 4, 'words under the model, whose mark has a round ground'],
-  [/^beside start \.settings-radio-text > span in div\.composer-box$/, 4, 'the buttons under the names of computers stand at the end of the card, as wide as their words'],
   [/^beside (start|end) \.icon-button > svg in (aside\.side-panel\.channel-panel|div\.(footer|modal\.dock-dialog|settings-layer\.phone|sheet\.panel-sheet))$/, 6.3, 'the icon of a round button: its ground stands on the line, or its middle does'],
   [/^beside start button\.commands-tab\.on /, 6, 'a round tab, over rows with an icon'],
   [/^beside start \.wsl-scroll > h3 /, 3, 'over the pictures of its rows; the way out above them has an icon'],
@@ -64,7 +63,6 @@ const MEANT: Array<[place: RegExp, px: number, why: string]> = [
   [/^near left button\.icon-button in aside\.side-panel\.machines-panel, pressed$/, 0, 'the way back: its arrow stands where the words under it begin'],
   // Looked at, and they stay: another place for them would be another look.
   [/^near (left|right) button\.tab(\.on)? in aside\.side-panel\.agents-panel$/, 4.2, 'six tabs just fit the narrowest phone'],
-  [/^near top button\.icon-button\.(today-more|asked-settle) in div\.db-card(, pressed)?$/, 1, 'a button is 32 high everywhere, and here on the first of two lines, which is nearer to the edge than half of that'],
 ]
 const placeOf = (one: Near & { rule: 'near' } | Beside & { rule: 'beside' }) => one.rule === 'near' ? `near ${one.side} ${one.what} in ${one.card}${one.lit ? ', pressed' : ''}` : `beside ${one.line} ${one.what} in ${one.card}`
 const used = new Set<RegExp>()

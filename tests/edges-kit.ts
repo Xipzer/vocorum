@@ -187,6 +187,8 @@ export const readEdges = (): { near: Near[]; beside: Beside[] } => {
   const things: Thing[] = []
   /** Under another layer: a page behind a dialog, a row under a sheet. */
   const lost = new Map<Element, boolean>()
+  // A ground can be a piece of its own, as large as what stands on it.
+  const filled = (el: Element) => { const s = getComputedStyle(el, '::before'); return s.content !== 'none' && s.position === 'absolute' && [s.top, s.right, s.bottom, s.left].every((v) => px(v) === 0) && rgba(s.backgroundColor)[3]! > 0.9 && Number(s.opacity) > 0.9 }
   const covered = (el: Element, r: DOMRect): boolean => {
     const x = (Math.max(0, r.left) + Math.min(innerWidth, r.right)) / 2, y = (Math.max(0, r.top) + Math.min(innerHeight, r.bottom)) / 2
     if (r.right <= 0 || r.left >= innerWidth || r.bottom <= 0 || r.top >= innerHeight || x < 0 || y < 0) {
@@ -199,7 +201,7 @@ export const readEdges = (): { near: Near[]; beside: Beside[] } => {
     }
     const top = document.elementFromPoint(x, y)
     if (!top || top === el || top.contains(el) || el.contains(top)) return false
-    for (let up: Element | null = top; up && !up.contains(el); up = up.parentElement) if (hasGround(up) || up.matches('img, video, canvas')) return true
+    for (let up: Element | null = top; up && !up.contains(el); up = up.parentElement) if (hasGround(up) || filled(up) || up.matches('img, video, canvas')) return true
     return false
   }
   const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT)
@@ -326,10 +328,12 @@ export const readEdges = (): { near: Near[]; beside: Beside[] } => {
     const flush = (o: Row, side: 'left' | 'right') => { const own = o.t.el.closest('button, a, [role=tab], [role=button]'); return own && card.contains(own) && Math.abs(rect(own)[side] - box[side]) < 3 }
     // Words side by side that go on in a next line end where they end, also where one line is enough.
     const broken = (o: Row) => { const strip = o.t.el.closest('button, a, [role=tab], [role=radio]')?.parentElement, s = strip && css(strip); return !!s && s.flexWrap === 'wrap' && /^(normal|flex-start|start)$/.test(s.justifyContent) }
+    // And what stands at the end of its row begins where its length leaves it.
+    const atEnd = (o: Row) => { const strip = o.t.el.closest('button, a')?.parentElement, s = strip && css(strip), round = strip?.parentElement; if (!s || !round || !/flex$/.test(s.display)) return false; const a = rect(strip), b = rect(round); return /^(flex-)?end$/.test(s.justifyContent) || (b.right - px(css(round).paddingRight) - a.right < 0.9 && a.left - b.left - px(css(round).paddingLeft) > 0.9 && a.left - b.left > b.right - a.right) }
     for (const row of rows) {
       row.sort((a, b) => a.t.r.left - b.t.r.left)
       const first = row[0]!, last = row.reduce((m, o) => (o.t.r.right > m.t.r.right ? o : m))
-      if (first.t.r.left - box.left < 80 && !flush(first, 'left') && !centred(first)) starts.push(first)
+      if (first.t.r.left - box.left < 80 && !flush(first, 'left') && !centred(first) && !atEnd(first)) starts.push(first)
       const next = first.t.kind === 'words' ? undefined : row.find((o) => o.t.kind === 'words' && o.t.r.left >= first.t.r.right - 1)
       if (next && next.t.r.left - first.t.r.right < 40) words.push({ ...next, icon: first })
       const before = row.filter((o) => o !== last && o.t.r.right <= last.t.r.left + 1).reduce((m, o) => Math.max(m, o.t.r.right), -Infinity)
