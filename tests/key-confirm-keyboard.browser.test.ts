@@ -1,7 +1,7 @@
 // The question before an API key is made active (account-actions.ts activate), on an iPad with a keyboard
 // attached. A touch sheet shows no X: a finger leaves by the dim or a pull, a keyboard by Escape. Opened from
 // the keyboard, the question starts on its own card, never on the action that spends money (Sheet.tsx
-// `costly`), so the Enter that opened it, pressed again or held, sends nothing.
+// `costly`, `spends`), so the Enter that opened it, pressed again or held, sends nothing.
 import type { Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { ready, startFold, type Fold } from './fold-kit.ts'

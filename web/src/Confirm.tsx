@@ -2,10 +2,10 @@
 // app, a sheet's (Sheet.tsx `confirm`): its title, a grey line at most, and what it does. From below on a phone and a tablet,
 // with one button over its whole width; on a computer a small card by what was pressed, with a row (Sheet.tsx ANSWERS). Leaving it is Cancel.
 //
-// With more to read or to type (`children`) it is a card in the middle with its own Cancel. Focus starts there.
+// With more to read or to type (`children`) it is a card in the middle with its own Cancel.
 //
 // Where `onConfirm` returns a promise the question stays, with the ring in its button, until the hub has answered. Then it
-// closes itself. A refusal (`false`) closes it too, as the page under it says why, unless it says so itself (`wrong`).
+// closes itself. The question has the keyboard, and a new Enter answers it, as in Discord. A refusal (`false`) closes it too, as the page under it says why, unless it says so itself (`wrong`).
 
 import { useLayoutEffect, useMemo, useRef, useSyncExternalStore, type ReactNode } from 'react'
 import { Dialog } from './Dialog.tsx'
@@ -78,7 +78,7 @@ function Shown({ one, title, line, action, icon, danger = false, wrong }: Questi
 }
 
 function Card({ title, line, action, danger, wrong, children, onClose, onConfirm }: Question) {
-  return <Dialog title={title} bare className="confirm-card" layer="confirm-layer" exit={120} onClose={onClose}>{(close) => <>
+  return <Dialog title={title} bare className="confirm-card" layer="confirm-layer" exit={120} onClose={onClose} onEnter={(card) => card.querySelector<HTMLElement>('.modal-footer > :last-child')!.click()}>{(close) => <>
     <h2 dir="auto">{title}</h2>{line && <p>{line}</p>}{children}<FormError>{wrong}</FormError>
     <div className="modal-footer"><button type="button" className="button" onClick={close}>Cancel</button><PressButton className={`button ${danger ? 'danger' : 'success'}`} onPress={() => {
       const said = onConfirm()

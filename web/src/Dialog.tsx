@@ -6,13 +6,13 @@
 // Back closes it too, as it closes every layer that takes Back. On a phone, where it is a sheet
 // with a grab bar and no X, a pull down puts it away as every phone sheet's (sheet-move.ts).
 
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type SyntheticEvent } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type SyntheticEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { SheetDismiss } from './SheetDismiss.tsx'
 import { cardGrows } from './card-grows.ts'
 import { swallowRelease } from './gesture.ts'
 import { tabbable, useBackEntry, useModal } from './layers.ts'
-import { pressOnce } from './own-press.ts'
+import { answersWith, pressOnce } from './own-press.ts'
 import { pullsAway } from './sheet-move.ts'
 import { leave } from './text.ts'
 import { isPhone } from './viewport.ts'
@@ -49,7 +49,7 @@ function goesOn(card: HTMLElement) {
 type Part = ReactNode | ((close: () => void) => ReactNode)
 const part = (p: Part, close: () => void) => (typeof p === 'function' ? p(close) : p)
 
-export function Dialog({ title, heading, sub, className, layer, bare, grab = true, exit = 100, onClose, onSubmit, footer, children }: {
+export function Dialog({ title, heading, sub, className, layer, bare, grab = true, exit = 100, onClose, onSubmit, onEnter, footer, children }: {
   /** The dialog's name, and its heading unless `heading` gives another. */
   title: string
   heading?: ReactNode
@@ -67,9 +67,12 @@ export function Dialog({ title, heading, sub, className, layer, bare, grab = tru
   onClose: () => void
   /** Makes the card a form. `close` leaves with the exit; `onClose` itself is at once. */
   onSubmit?: (close: () => void) => void
+  /** A question: the focus starts on the card, and a new Enter there answers it. */
+  onEnter?: (card: HTMLElement) => void
   footer?: Part
   children: Part
 }) {
+  const [since] = useState(() => performance.now())
   const overlay = useRef<HTMLDivElement>(null)
   const card = useRef<HTMLElement>(null)
   // Opened from a sheet that stays, it stands over it, and one opened from there over that, whether the sheet is
@@ -114,8 +117,8 @@ export function Dialog({ title, heading, sub, className, layer, bare, grab = tru
     const el = card.current
     if (!el || el.contains(document.activeElement)) return
     const first = tabbable(el).find((c) => !c.closest('.modal-header'))
-    const typing = first?.matches('input, textarea, select') && fits('(pointer: coarse)')
-    ;(first && !typing ? first : el).focus({ preventScroll: true })
+    const field = first?.matches('input, textarea, select')
+    ;(first && !(field ? fits('(pointer: coarse)') : onEnter) ? first : el).focus({ preventScroll: true })
   }, [])
   const Card = onSubmit ? 'form' : 'div'
   return createPortal(
@@ -127,6 +130,7 @@ export function Dialog({ title, heading, sub, className, layer, bare, grab = tru
         aria-modal="true"
         aria-label={title}
         tabIndex={-1}
+        onKeyDown={onEnter && ((e: ReactKeyboardEvent<HTMLElement>) => { if (answersWith(e, since)) { e.preventDefault(); onEnter(e.currentTarget) } })}
         onSubmit={onSubmit && ((e) => (e.preventDefault(), onSubmit(close)))}
       >
         {bare ? part(children, close) : (

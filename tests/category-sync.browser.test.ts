@@ -57,8 +57,11 @@ for (const theme of ['vocorum', 'dark']) test.skipIf(!ready)(`review, cancel, re
     await shot('refused')
     expect(await current()).toEqual(before)
     expect(writes).toEqual([['revision']])
+    // A card with more to read has the keyboard too: a new Enter answers it.
     await review.click()
-    await sync.click()
+    await sync.waitFor()
+    await p.waitForTimeout(300)
+    await p.keyboard.press('Enter')
     await p.getByText('Permissions match Studio.', { exact: false }).waitFor()
     await shot('matched')
     expect(writes).toEqual([['revision'], ['revision']])

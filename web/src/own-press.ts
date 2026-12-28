@@ -59,6 +59,12 @@ export function pressOnce(e: ReactKeyboardEvent | KeyboardEvent) {
 /** In onClick: whether the click is a key's (no pointer made it) whose press began on another control. */
 export const strayPress = (e: ReactMouseEvent | MouseEvent) => e.detail === 0 && pressOn !== null && pressOn !== e.currentTarget && performance.now() - pressAt < STRAY_MS
 
+/** A new Enter on a question itself does what it asks, as in Discord: on its card, not on a control in it, and not in the
+ *  moment it came up, when the press may still be meant for what stood there before. A held key is no new one. */
+export const answersWith = (e: ReactKeyboardEvent, since: number) =>
+  e.key === 'Enter' && !e.repeat && !e.nativeEvent.isComposing && !(e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) && e.target === e.currentTarget && performance.now() - since >= ANSWER_AFTER
+const ANSWER_AFTER = 300
+
 /** Runs `then` once no Enter or Space is down: at once, or when it comes up. A field given the focus
  *  under a held key would take its repeats as typing (a held Enter would send the composer). */
 export function afterPress(then: () => void) {

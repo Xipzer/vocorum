@@ -7,13 +7,13 @@ import { SheetDismiss } from './SheetDismiss.tsx'
 import { FormError } from './ErrorNote.tsx'
 import { PressButton, usePressed } from './PressButton.tsx'
 import { Waits } from './WaitRing.tsx'
-import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useId, useReducer, useRef, useState, useSyncExternalStore, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject } from 'react'
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useId, useReducer, useRef, useState, useSyncExternalStore, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject } from 'react'
 import { createPortal, flushSync } from 'react-dom'
 import { Icon, Tick, type IconName } from './icons.tsx'
 import { useBackEntry, useModal } from './layers.ts'
 import { beside as placedBeside, dropped, fitX, fitY, safe } from './place.ts'
 import { leave } from './text.ts'
-import { strayPress } from './own-press.ts'
+import { answersWith, strayPress } from './own-press.ts'
 import { byKey, lastPlace, lastPressed } from './last-input.ts'
 import { Switch } from './Switch.tsx'
 import { DESKTOP, isDesktop, keyboardGoing, onceLetGo, PHONE, useMediaQuery } from './viewport.ts'
@@ -37,7 +37,7 @@ export { sessionActions } from './session-actions.ts'
 /** `more`: the item opens a second menu, with a chevron on desktop. Given the menu, desktop opens it
  *  beside the item and keeps this one open (null: none now, so a click runs `run`); on a phone the menu takes
  *  this one's place in the same sheet, where it is one of rows too (else `run`). */
-export type SheetAction = { /** Same label, different target: never inherit a held key or mouse press. */ itemKey?: string; label: string; icon?: IconName; run: () => void; /** What a press with Shift held does instead: the same, without asking first. */ shift?: () => void; /** Needs the original tap's permission, e.g. the clipboard. */ duringTap?: boolean; /** It opens a dialog or a sheet of its own: on a phone that comes as this one goes. Closed first, the chat flashed bright between the two. */ leads?: boolean; red?: boolean; /** A go action (Add file): the theme's green. */ green?: boolean; radio?: boolean; toggle?: boolean; check?: boolean; checked?: boolean | 'mixed'; /** The menu stays when it is pressed: one of several he sets in a row (a filter's). */ stays?: boolean; sub?: string; /** A phone has this in its place: how much of it, drawn. */ subArt?: ReactNode; /** What it is set to (a thread's model): at its end in a computer's menu, under its label on a phone. */ value?: ReactNode; more?: true | (() => SheetSpec | null | Promise<SheetSpec | null>); /** Shown but not pressable (a list still loading). */ disabled?: boolean; /** Whether what it is for goes on (the run it stops), asked for as long as the menu stands: no longer, it keeps its place, faint. */ still?: () => boolean; /** A picture in the icon's place (a model maker's mark). */ art?: ReactNode; /** A chevron at its end: it opens something of its own. */ chevron?: boolean; /** An icon at its end (Open Media Link's arrow, as on Discord). */ end?: IconName; /** It spends money, or acts on a machine or an account in a way this app cannot take back (an API key billed by use, a sign-out on the machines, a service stopped, a job cancelled): its sheet never opens with the keyboard on it. */ costly?: boolean; /** What the menu is waiting for: the outline of its rows, its label only heard. */ loading?: boolean; /** Its rows could not be read: `label` says so, with Retry where the sheet can be read `again`. */ failed?: boolean }
+export type SheetAction = { /** Same label, different target: never inherit a held key or mouse press. */ itemKey?: string; label: string; icon?: IconName; run: () => void; /** What a press with Shift held does instead: the same, without asking first. */ shift?: () => void; /** Needs the original tap's permission, e.g. the clipboard. */ duringTap?: boolean; /** It opens a dialog or a sheet of its own: on a phone that comes as this one goes. Closed first, the chat flashed bright between the two. */ leads?: boolean; red?: boolean; /** A go action (Add file): the theme's green. */ green?: boolean; radio?: boolean; toggle?: boolean; check?: boolean; checked?: boolean | 'mixed'; /** The menu stays when it is pressed: one of several he sets in a row (a filter's). */ stays?: boolean; sub?: string; /** A phone has this in its place: how much of it, drawn. */ subArt?: ReactNode; /** What it is set to (a thread's model): at its end in a computer's menu, under its label on a phone. */ value?: ReactNode; more?: true | (() => SheetSpec | null | Promise<SheetSpec | null>); /** Shown but not pressable (a list still loading). */ disabled?: boolean; /** Whether what it is for goes on (the run it stops), asked for as long as the menu stands: no longer, it keeps its place, faint. */ still?: () => boolean; /** A picture in the icon's place (a model maker's mark). */ art?: ReactNode; /** A chevron at its end: it opens something of its own. */ chevron?: boolean; /** An icon at its end (Open Media Link's arrow, as on Discord). */ end?: IconName; /** It spends money, or acts on a machine or an account in a way this app cannot take back (an API key billed by use, a sign-out on the machines, a service stopped, a job cancelled): its sheet never opens with the keyboard on it. */ costly?: boolean; /** It costs money from then on: Enter on its question does not do it, only a press on itself. */ spends?: boolean; /** What the menu is waiting for: the outline of its rows, its label only heard. */ loading?: boolean; /** Its rows could not be read: `label` says so, with Retry where the sheet can be read `again`. */ failed?: boolean }
 /** Where a menu opens: at a point (right-click, long press) or dropped from a control,
  *  8px below it and aligned to its start or end edge, like Discord's. */
 export type SheetAt = { x: number; y: number } | ({ rect: DOMRect; align: 'start' | 'end'; /** The column to stay over while the window has room. */ pane?: { left: number; right: number } | null; /** What it does not cover while there is room over the control. */ floor?: () => number | undefined } | { rect: DOMRect; side: 'left' | 'right' } | { rect: DOMRect; /** Over the control and held by its bottom edge, so a list that grows or shrinks stays on it. */ above: 'start' | 'end' }) & {
@@ -301,6 +301,17 @@ function SheetCard({ spec, onClose, picker, onLeaving, onAgain, onStep, fills }:
   type Branch = { label: string; spec: SheetSpec; item: HTMLElement; keyed: boolean; /** The side it opened on, which it keeps. */ side?: 'left' | 'right' }
   const [path, setPath] = useState<Branch[]>([])
   const panels = useRef<Array<HTMLDivElement | null>>([])
+  // When each question came up, and whether the press on its answer is the Enter of its card.
+  const came = useRef(new WeakMap<SheetSpec, number>()), entered = useRef(false)
+  useLayoutEffect(() => { for (const one of [spec, ...path.map((fly) => fly.spec)]) if (one.confirm && !came.current.has(one)) came.current.set(one, performance.now()) }, [spec, path])
+  // With several answers none is the one, and what spends money is never an Enter too many: the arrows go to them.
+  const enters = (one: SheetSpec) => one.confirm ? (e: ReactKeyboardEvent<HTMLElement>) => {
+    const all = e.currentTarget.querySelectorAll<HTMLButtonElement>('.sheet-answer')
+    if (all.length !== 1 || one.groups.flat()[0]!.spends || !answersWith(e, came.current.get(one) ?? Infinity)) return
+    e.preventDefault()
+    entered.current = true
+    try { all[0]!.click() } finally { entered.current = false }
+  } : undefined
   const refocus = useRef(-1)
   const flyTimer = useRef<number | undefined>(undefined)
   useEffect(() => () => window.clearTimeout(flyTimer.current), [])
@@ -790,7 +801,7 @@ function SheetCard({ spec, onClose, picker, onLeaving, onAgain, onStep, fills }:
     const [first] = spec.groups.flat(), row = ANSWERS[isPhone ? 'drawer' : 'card'] === 'row'
     return first && spec.confirm && !first.sub && <div className={row ? 'sheet-group sheet-rows' : 'sheet-answers'}>
       {spec.groups.flat().map((a) => {
-        const it = { act: a, gone: depth === 0 && over.includes(a.label), press: () => answer(a.run) }
+        const it = { act: a, gone: depth === 0 && over.includes(a.label), press: () => answer(a.run), stray: (e: ReactMouseEvent) => !entered.current && asked(e) }
         return row ? <AnswerRow key={a.itemKey ?? a.label} {...it} /> : <Answer key={a.itemKey ?? a.label} {...it} first={a === first} />
       })}
       <button type="button" className="visually-hidden" tabIndex={-1} onClick={close} aria-label="Cancel" />
@@ -854,6 +865,7 @@ function SheetCard({ spec, onClose, picker, onLeaving, onAgain, onStep, fills }:
         className={`sheet${atHalf ? ` half${resting?.from ? '' : ' grip'}` : ''}${spec.plain && !isPhone ? ' plain' : ''}${spec.confirm ? ' confirm' : ''}${picker ? ' choice-sheet' : ''}${spec.card ? ` ${spec.cardClass ?? 'profile-sheet'}` : ''}${spec.foot ? ' footed' : ''}`}
         role={picker || spec.card ? 'dialog' : spec.confirm ? 'alertdialog' : 'menu'} aria-modal={picker || spec.card || spec.confirm ? true : undefined} aria-label={spec.title || undefined} aria-describedby={spec.confirm && spec.subtitle ? said : undefined} tabIndex={picker || spec.card || spec.confirm || costs(spec) ? -1 : undefined}
         onPointerDownCapture={press}
+        onKeyDown={enters(spec)}
         style={isPhone ? (shown ? { '--half-rise': `${shown * 100}dvh` } as React.CSSProperties : undefined) : (pos ?? { visibility: 'hidden' })}
         onPointerDown={(e) => {
           if (!isPhone || whole || formCard || e.pointerType === 'touch') return
@@ -936,7 +948,7 @@ function SheetCard({ spec, onClose, picker, onLeaving, onAgain, onStep, fills }:
           </button>
         )}
         {path.map((fly, i) => (
-          <div key={`${i}:${fly.label}`} ref={el => { panels.current[i] = el }} className="sheet plain sheet-fly" role={fly.spec.confirm ? 'alertdialog' : 'menu'} aria-label={fly.spec.title} tabIndex={costs(fly.spec) ? -1 : undefined} onPointerEnter={() => window.clearTimeout(flyTimer.current)}>
+          <div key={`${i}:${fly.label}`} ref={el => { panels.current[i] = el }} className="sheet plain sheet-fly" role={fly.spec.confirm ? 'alertdialog' : 'menu'} aria-label={fly.spec.title} tabIndex={costs(fly.spec) ? -1 : undefined} onKeyDown={enters(fly.spec)} onPointerEnter={() => window.clearTimeout(flyTimer.current)}>
             {fly.spec.confirm && <div className="sheet-head">{titles(fly.spec)}</div>}
             {answers(fly.spec, i + 1) || fly.spec.groups.filter((group) => group.length).map((group, g) => (
               <div key={g} className="sheet-group">{items(group, i + 1)}</div>
@@ -952,22 +964,22 @@ function SheetCard({ spec, onClose, picker, onLeaving, onAgain, onStep, fills }:
  *  on, or `row`, as in a menu, with its sign and in red words. For the drawer from below, and for the card on a computer. */
 const ANSWERS: Record<'drawer' | 'card', 'button' | 'row'> = { drawer: 'button', card: 'row' }
 
-type Answers = { act: SheetAction; gone: boolean; press: () => unknown }
+type Answers = { act: SheetAction; gone: boolean; press: () => unknown; stray: (e: ReactMouseEvent) => boolean }
 /** The second press of a double click, which asked, does not answer. A finger comes back to the same place on purpose. */
 const asked = (e: ReactMouseEvent) => strayPress(e) || (e.detail > 1 && (e.nativeEvent as PointerEvent).pointerType !== 'touch')
 
 /** The first of several is the full one. */
-function Answer({ act, first, gone, press }: Answers & { first: boolean }) {
+function Answer({ act, first, gone, press, stray }: Answers & { first: boolean }) {
   const look = act.red ? (first ? 'danger' : 'soft-danger') : first ? 'success' : ''
   return <PressButton className={`button wide sheet-answer ${look}`} data-costly={act.red || act.costly ? '' : undefined} disabled={act.disabled || gone}
-    onPress={press} stray={asked}>{act.label}</PressButton>
+    onPress={press} stray={stray}>{act.label}</PressButton>
 }
 
 /** While it is under way the ring stands in the place of its sign. */
-function AnswerRow({ act, gone, press }: Answers) {
+function AnswerRow({ act, gone, press, stray }: Answers) {
   const { on, failed, press: go } = usePressed()
   return <button type="button" className={`sheet-item sheet-answer${act.red ? ' red' : ''}`} data-costly={act.red || act.costly ? '' : undefined} aria-label={on ? `${act.label}, waiting` : undefined} disabled={act.disabled} aria-disabled={on || gone || undefined}
-    onClick={(e) => { if (!asked(e) && !gone) void go(press) }}>
+    onClick={(e) => { if (!stray(e) && !gone) void go(press) }}>
     <Waits icon={act.icon ?? (act.red ? 'warn' : 'check')} size={20} on={on} failed={failed} /><span className="sheet-item-text" dir="auto">{act.label}</span>
   </button>
 }

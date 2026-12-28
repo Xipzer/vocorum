@@ -2,9 +2,9 @@
 // 1. The key that opened a sheet never presses what the sheet holds: a held Enter on the button that opens a
 //    menu is not a press on the menu's first item, and the Enter that asks a question is not its answer.
 // 2. A sheet with a costly action (it spends money, or acts on a machine or an account in a way this app
-//    cannot take back) never opens with the keyboard on that action: it starts on its own card, and the
-//    action is pressed only once the keyboard was moved onto it.
-// A question whose answer stays inside the app (Delete message?) still takes a second Enter, as Discord's.
+//    cannot take back) never opens with the keyboard on that action: it starts on its own card.
+// A question takes a new Enter on its card, as Discord's: once the one that asked is up, and not within 300 ms. A held one
+// does nothing. With several answers, or where it spends money, the keyboard has to be moved onto the one he means.
 import path from 'node:path'
 import type { Locator, Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
@@ -115,11 +115,11 @@ test.skipIf(!ready)('a service: Restart asks, and its answer never opens under t
     const [from, card] = [await restart.boundingBox(), await q.locator('.sheet').boundingBox()]
     const apart = Math.max(card!.y - (from!.y + from!.height), from!.y - (card!.y + card!.height))
     expect({ under: apart >= 0 && apart <= 16, inLine: Math.abs(card!.x - from!.x) <= 16 }).toEqual({ under: true, inLine: true })
-    await enterAgainAndHeld(p)
+    await p.waitForTimeout(300)
     expect(asked).toEqual([])
-    await q.waitFor()
-    await down(p, 'Restart')
-    await p.keyboard.press('Enter')
+    await held(p)
+    await p.keyboard.up('Enter')
+    await q.waitFor({ state: 'detached' })
     await expect.poll(() => asked).toEqual(['POST /client/services/sample.service/restart'])
   } finally { await p.context().close() }
 }, 90_000)
@@ -154,15 +154,14 @@ test.skipIf(!ready)('an iPad with a keyboard: a job\'s menu never opens under th
     // starts on its card too.
     await question(p, 'Cancel this job?').waitFor()
     await expect.poll(() => focus(p)).toEqual({ card: true, item: null })
-    await enterAgainAndHeld(p)
     expect(asked).toEqual([])
-    await down(p, 'Cancel Job')
+    await p.waitForTimeout(300)
     await p.keyboard.press('Enter')
     await expect.poll(() => asked).toEqual(['POST'])
   } finally { await p.context().close() }
 }, 90_000)
 
-test.skipIf(!ready)('Delete message: the Enter that picks it does not answer the question, nor does a second one, until the keyboard is on Delete', async () => {
+test.skipIf(!ready)('Delete message: the Enter that picks it does not answer the question, however long it is held; a new one does', async () => {
   const p = await f.page({ width: 1440, height: 900 }, { theme: 'dark' })
   try {
     await f.go(p, `#/c/${f.demo.thread.id}`)
@@ -180,10 +179,8 @@ test.skipIf(!ready)('Delete message: the Enter that picks it does not answer the
     await held(p)
     await p.keyboard.up('Enter')
     await expect.poll(() => focus(p)).toEqual({ card: true, item: null })
-    await enterAgainAndHeld(p)
     await q.waitFor()
     expect(await msg.count()).toBe(1)
-    await down(p, 'Delete')
     await p.keyboard.press('Enter')
     await msg.waitFor({ state: 'detached' })
   } finally { await p.context().close() }

@@ -203,7 +203,7 @@ export function activate(a: PlanAccount, machines: string[], at: SheetAt | undef
     title: `Use ${a.name} on ${where}?`,
     subtitle: `${[PAID_KEY, hint(a)].filter(Boolean).join(' · ')}. Agents on ${where} will run on this key, and its provider bills what they use`,
     confirm: true,
-    groups: [[{ label: `Use This API Key on ${where}`, icon: 'key', costly: true, run: () => run(a, 'activate', machines, true) }]],
+    groups: [[{ label: `Use This API Key on ${where}`, icon: 'key', costly: true, spends: true, run: () => run(a, 'activate', machines, true) }]],
   })
 }
 
