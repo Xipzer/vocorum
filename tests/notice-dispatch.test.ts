@@ -162,7 +162,7 @@ test('ordinary dispatch hides spoilers and notifies each device just once', asyn
   expect(bodies()).toEqual(['@you read Spoiler', '@you read Spoiler'])
   expect(web.mock.calls[0]![0].deviceId === browser).toBe(true)
   for (const notice of [local[0]!.notice, web.mock.calls[0]![1]]) {
-    expect(Object.keys(notice).sort()).toEqual(['alert_id', 'body', 'channel_id', 'guild_id', 'kind', 'message_id', 'tag', 'title', 'url'])
+    expect(Object.keys(notice).sort()).toEqual(['alert_id', 'body', 'channel_id', 'guild_id', 'kind', 'message_id', 'picture', 'tag', 'title', 'url'])
   }
 })
 test('only the device now reading is quiet; a sibling and the browser remain eligible', async () => {

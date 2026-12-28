@@ -20,6 +20,7 @@ import { agentAsk } from './channel-agent.ts'
 import type { ChosenStatus, Overwrite } from './store.ts'
 import type { Viewer } from './client-api.ts'
 import { withoutPlace } from './photo-place.ts'
+import { PLAIN_FACES } from './plain-faces.ts'
 import { writeWhole } from './whole-file.ts'
 import { cutTo } from './signs.ts'
 
@@ -115,6 +116,13 @@ export class Settings {
       return null
     }
     if ((params = match('/client/guilds/:id/emojis', pathname)) && method === 'GET') return this.hub.community.emojiOf(await this.guild(v, params['id']!))
+    // The face of whoever has none, for an alert (alert-face.ts). They are the same six on every hub and say nothing of anybody.
+    if ((params = match('/client/plain-faces/:number', pathname)) && method === 'GET') {
+      const face = /^\d$/.test(params['number']!) && PLAIN_FACES[Number(params['number'])]
+      if (!face) throw new HttpError(404, 'No image')
+      this.sendImage(req, res, face)
+      return null
+    }
     if ((params = match('/client/guild-icons/:id', pathname)) && method === 'GET') {
       this.serveImage(req, res, this.mediaFile('guild-icon', await this.guild(v, params['id']!)))
       return null
@@ -127,7 +135,10 @@ export class Settings {
   // of the bytes the device has (`have`), and unchanged it is not sent again.
   serveImage(req: http.IncomingMessage, res: http.ServerResponse, file: string) {
     if (!fs.existsSync(file)) throw new HttpError(404, 'No image')
-    const data = fs.readFileSync(file)
+    this.sendImage(req, res, fs.readFileSync(file))
+  }
+
+  private sendImage(req: http.IncomingMessage, res: http.ServerResponse, data: Buffer) {
     const asked = new URL(req.url ?? '/', 'http://localhost').searchParams, v = asked.get('v')
     const hash = imageHash(data), etag = `"${hash}"`
     const headers = { etag, 'cache-control': `private, max-age=${v === hash ? '31536000, immutable' : '86400'}`, 'x-content-type-options': 'nosniff' }

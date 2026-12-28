@@ -1,6 +1,8 @@
 // The picture an alert names: that of the message in the app, only for who may see it, and none where the title keeps the writer back.
 import { afterAll, afterEach, beforeAll, expect, test, vi } from 'vitest'
 import type { PushPayload } from '../src/notifications.ts'
+import { ownNumber } from '../src/own-colour.ts'
+import { PLAIN_FACES } from '../src/plain-faces.ts'
 import { memberDevice, pairedDevice, startTestHub, type TestDevice } from './helpers.ts'
 
 let t: Awaited<ReturnType<typeof startTestHub>>, owner: TestDevice, friend: Awaited<ReturnType<typeof memberDevice>>
@@ -64,13 +66,30 @@ test('an agent of a computer a reader does not know is "Another agent" to them, 
   expect(alerts[friend.userId]).not.toHaveProperty('picture')
 })
 
-test('a person has their own, and none before they chose one', async () => {
+test('a person has their own, and before they chose one the colour the app gives them', async () => {
   const say = () => told(() => t.hub.twin.simulateUserMessage({ channelId: shop, userId: friend.userId, content: `<@${me}> hello` }))
-  expect((await say())[me]).not.toHaveProperty('picture')
+  const before = (await say())[me]!.picture!
+  expect(before).toMatch(new RegExp(`^/client/plain-faces/${ownNumber(friend.userId)}\\?v=\\w+$`))
+  const face = await owner.fetch(before)
+  expect([face.status, face.headers.get('content-type'), face.headers.get('cache-control')]).toEqual([200, 'image/png', 'private, max-age=31536000, immutable'])
+  expect(Buffer.from(await face.arrayBuffer()).equals(PLAIN_FACES[ownNumber(friend.userId)]!)).toBe(true)
   expect((await friend.device.fetch('/client/me/avatar', { method: 'PUT', body: PNG })).status).toBeLessThan(300)
   const alert = (await say())[me]!
   expect(alert.picture).toMatch(new RegExp(`^/client/avatars/${friend.userId}\\?v=`))
   expect(await picture(owner, alert.picture)).toBe(200)
+})
+
+test('a computer without a picture has the colour of its name, for who sees that computer', async () => {
+  await t.hub.machineIcons.set('laptop', 'avatar', null)
+  const alerts = await told(() => call(laptop, `/channels/${shop}/messages`, { content: both(), embeds: [{ footer: { text: `kimaki-send-v2:${JSON.stringify({ requestId: 'ab', options: { threadId: shop } })}` } }] }))
+  expect(alerts[me]!.picture).toMatch(new RegExp(`^/client/plain-faces/${ownNumber('laptop')}\\?v=`))
+  expect(alerts[friend.userId]).not.toHaveProperty('picture')
+  await t.hub.machineIcons.set('laptop', 'avatar', PNG)
+})
+
+test('there are six plain faces and no seventh, and only for who is signed in', async () => {
+  for (const asked of ['6', '-1', '1.5', 'length', '']) expect((await owner.fetch(`/client/plain-faces/${asked}`)).status, asked).toBe(404)
+  expect((await fetch(`${t.hub.localUrl}/client/plain-faces/0`)).status).toBeGreaterThanOrEqual(401)
 })
 
 test('of several unread messages told as one, only the newest is looked up for its picture', async () => {
