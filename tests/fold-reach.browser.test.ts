@@ -62,7 +62,8 @@ for (const [name, size] of SIZES) {
       const reach = await p.evaluate(() => [...document.querySelectorAll<HTMLElement>('.relay-toggle, button.steps')].map((e) => {
         const line = e.closest('.relay') ?? e, b = line.getBoundingClientRect(), x = b.right - 30, out = { steps: line === e, over: 0, under: 0, own: true }
         const on = (y: number) => line.contains(document.elementFromPoint(x, y))
-        for (let y = b.top + 1; y < b.bottom; y++) if (!on(y)) out.own = false
+        // A list held at its end stands on half pixels: the outermost one is either line's.
+        for (let y = b.top + 1; y < b.bottom - 1; y++) if (!on(y)) out.own = false
         while (out.over < 40 && on(b.top - out.over - 1)) out.over++
         while (out.under < 40 && on(b.bottom + out.under + 1)) out.under++
         return out
