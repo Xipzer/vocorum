@@ -18,6 +18,7 @@ import type { Hub } from './hub.ts'
 import type { DeviceRow, DeviceUi } from './store.ts'
 import { VIEW_HELLO_MS } from './guest-view.ts'
 import { APP_LINE, HeldLine, isHeld } from './held-line.ts'
+import { PackedLine, packs } from './packed-line.ts'
 import { handUntil } from './hand.ts'
 import { traceInteraction } from './interaction-trace.ts'
 import { PLATFORMS } from './telemetry.ts'
@@ -145,7 +146,7 @@ export type Audience = {
 type Data = { id?: string; type?: number; added_members?: Array<{ user_id?: string }>; channel_id?: string; parent_id?: string; guild_id?: string; user?: { id?: string }; author?: { id: string; bot?: boolean }; attachments?: Array<{ filename?: string }>; board_carrier?: true; last_message?: unknown; name?: string; thread_metadata?: { archived?: boolean } }
 type ChannelWrites = Map<string, { event: string; data: Data }>
 
-type Peer = DeviceConnection & { sequence: number; since: number; line: string }
+type Peer = DeviceConnection & { sequence: number; since: number; line: string; packed?: PackedLine }
 
 export class ClientEvents {
   // A cheap invalidation frontier. Rotation or hub restart forces a fresh read.
@@ -257,7 +258,7 @@ export class ClientEvents {
     if (!peer || socket.readyState !== WebSocket.OPEN) return
     const own = this.asGiven(peer, frame)
     // The JSON envelope is already encoded once for all eligible windows.
-    if (own) socket.send(`{"s":${++peer.sequence},${own.slice(1)}`)
+    if (own) (peer.packed ?? socket).send(`{"s":${++peer.sequence},${own.slice(1)}`)
   }
   private platforms = new Map<string, string>()
   private kindOf(connection: DeviceConnection) {
@@ -1008,7 +1009,7 @@ export class ClientEvents {
     const userId = this.hub.userOf(device)
     const guest = this.hub.guests.is(userId)
     const held = pass === undefined ? this.heldFor(device, req.headers['sec-websocket-protocol']) : undefined
-    const connection = { ...this.peer(req, device, userId, pass), ...(held && { sequence: held.peer.sequence, since: held.peer.since, line: held.peer.line }) }
+    const connection: Peer = { ...this.peer(req, device, userId, pass), ...(held && { sequence: held.peer.sequence, since: held.peer.since, line: held.peer.line }), ...(packs(req.headers['x-vocorum-packed']) && { packed: new PackedLine(ws) }) }
     if (held) this.sockets.delete(held.socket)
     else this.knows(userId)
     this.sockets.set(ws, connection)
@@ -1097,7 +1098,7 @@ export class ClientEvents {
     const auto = rest.map((part) => /^auto-update\s+(on|off)$/i.exec(part)?.[1]?.toLowerCase()).find(Boolean)
     if (version) this.noteApp(connection, { version, build: rest.find((part) => /^build\s/i.test(part))?.replace(/^build\s+/i, ''), platform: rest.find((part) => part && !/^(build|ui|auto-update)\s/i.test(part)), ui, ...(auto && { autoUpdate: auto === 'on' }) })
     this.hello(ws, connection, connection.sequence)
-    for (const frame of held?.socket.taken(ws) ?? []) ws.send(frame)
+    for (const frame of held?.socket.taken(ws) ?? []) (connection.packed ?? ws).send(frame)
     // What was taken from him while he was away is still on his device: he always reads his state again.
     if (guest) this.write(ws, JSON.stringify({ t: 'ACCESS_CHANGED', d: { guild_id: this.hub.options.config.guildId } }))
   }
