@@ -235,7 +235,7 @@ impl Signs {
   fn begins(&self, sign_in: impl std::future::Future<Output = Result<Session, HubError>> + Send + 'static) -> watch::Receiver<Option<Result<String, HubError>>> {
     let (signs, (tell, comes)) = (self.clone(), watch::channel(None));
     tokio::spawn(async move {
-      let said = sign_in.await;
+      let said = tokio::time::timeout(SIGN_IN_LIMIT, sign_in).await.unwrap_or_else(|_| Err(no_way()));
       let mut now = signs.now();
       now.comes = None;
       let said = said.map(|session| now.session.insert(session).token.clone());
@@ -938,6 +938,9 @@ pub async fn greeted(request: tokio_tungstenite::tungstenite::handshake::client:
   Ok(tokio::time::timeout(within, greeting).await.map_err(|_| "greeting timed out")?.map(|(socket, _)| socket))
 }
 
+// The end of a sign-in that nobody may be waiting for any more: against a hub that says nothing it begins one try after
+// another, and each renewal of the connections would leave one such behind. Long enough for its two questions, 20 s each.
+const SIGN_IN_LIMIT: Duration = Duration::from_secs(45);
 // How long a request of the app waits for a renewal, at most: a hub that takes the connection and then says nothing would hold
 // all of them, with a token that is still good for minutes.
 const RENEWAL_LIMIT: Duration = Duration::from_secs(10);
@@ -1034,7 +1037,7 @@ mod socket_tests {
 
 #[cfg(test)]
 mod session_tests {
-  use super::{renew_at, session_ended, HubError, Session, Signs};
+  use super::{renew_at, session_ended, HubError, Session, Signs, SIGN_IN_LIMIT};
   use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
   use std::time::Duration;
   use tokio::time::{sleep, timeout};
@@ -1098,6 +1101,27 @@ mod session_tests {
     assert!(others.expect("nobody waits for those").into_iter().all(|token| token.unwrap() == "new"));
     assert_eq!((first.await.unwrap(), second.await.unwrap()), ("new".into(), "new".into()));
     assert_eq!(times.load(SeqCst), 1, "one sign-in for all");
+  }
+
+  #[tokio::test(start_paused = true)]
+  async fn a_sign_in_that_the_hub_never_answers_ends_also_with_nobody_waiting() {
+    let signs = Signs::default();
+    let goes_on = std::sync::Arc::new(());
+    let silent = || {
+      let goes_on = goes_on.clone();
+      async move {
+        let _it = goes_on;
+        std::future::pending::<Signed>().await
+      }
+    };
+    assert!(timeout(Duration::from_secs(1), signs.token(LIMIT, silent)).await.is_err());
+    sleep(SIGN_IN_LIMIT - Duration::from_secs(2)).await;
+    assert!(signs.now().comes.is_some(), "it has its time");
+    sleep(Duration::from_secs(2)).await;
+    assert!(signs.now().comes.is_none() && std::sync::Arc::strong_count(&goes_on) == 1, "nothing of it is left");
+    // Who waits hears of it, and the next one begins anew.
+    assert!(matches!(signs.token(LIMIT, silent).await, Err(HubError::Unreachable(_))));
+    assert_eq!(signs.token(LIMIT, || async { new() }).await.unwrap(), "new");
   }
 
   #[tokio::test(start_paused = true)]
