@@ -63,16 +63,6 @@
   flex-wrap: wrap;
   gap: var(--r-control);
 }
-.vcard-choice {
-  gap: var(--r-control);
-  border: 1px solid var(--line-strong);
-  background: var(--bg-2);
-  color: var(--text);
-}
-.vcard-choice.on {
-  border-color: var(--accent-mark);
-  color: var(--text-strong);
-}
 .vcard-swatch {
   width: var(--control-pad);
   height: var(--control-pad);

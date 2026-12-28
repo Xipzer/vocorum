@@ -40,6 +40,7 @@ const NONE: Record<string, string> = {
   'TabPages.tsx: --beam-w': 'the short line under a tab, over its own strip',
   'PanelTabs.tsx: --beam-x': 'the short line under a tab, by a transition',
   'PanelTabs.tsx: --beam-w': 'the short line under a tab, by a transition',
+  'PanelTabs.tsx: --beam-y': 'the short line under a tab, by a transition',
   'Composer.tsx: lockPart.current': 'moved by whole px',
   'Composer.tsx: trash.current': 'grows in its place, nothing of it at its edge',
   'Composer.tsx: row.current': 'the wave by the clock, on a layer (composer.css)',

@@ -12,6 +12,7 @@ import { FormError } from './ErrorNote.tsx'
 import { Icon } from './icons.tsx'
 import { useModal } from './layers.ts'
 import { handling } from './perf.ts'
+import { PanelTabs } from './PanelTabs.tsx'
 import { readyPictures } from './ready-pictures.ts'
 import { Waits } from './WaitRing.tsx'
 
@@ -336,10 +337,8 @@ export function ImageEditor({ file, seen, natural, load, start = 'crop', onDone,
         </div>
         <div className="image-editor-tools" inert={saving}>
           {mode === 'crop' ? (
-            <div className="image-editor-row" role="radiogroup" aria-label="Shape">
-              {RATIOS.map((r) => (
-                <button key={r.label} role="radio" aria-checked={ratio.label === r.label} className={`image-editor-chip${ratio.label === r.label ? ' on' : ''}`} onClick={() => pickRatio(r)}>{r.label}</button>
-              ))}
+            <div className="image-editor-row">
+              <PanelTabs radio label="Shape" value={ratio.label} onChange={(to) => pickRatio(RATIOS.find((r) => r.label === to)!)} tabs={RATIOS.map((r) => ({ id: r.label, label: r.label }))} />
             </div>
           ) : (
             <>

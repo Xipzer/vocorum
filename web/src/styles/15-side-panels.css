@@ -81,7 +81,7 @@
   background: var(--tab-ink);
   pointer-events: none;
   transform-origin: 0 0;
-  transform: translateX(var(--beam-x, 0)) scaleX(var(--beam-w, 0));
+  transform: translate(var(--beam-x, 0), var(--beam-y, 0)) scaleX(var(--beam-w, 0));
   transition: transform calc(var(--fast) * 1.75) var(--ease-out);
   /* Measuring the tabs forces layout. Keep the line out of it until both coordinates
      are set, or its first visible frame starts a transition from zero width at x=0. */
@@ -93,16 +93,26 @@
 /* A choice within a page: smaller than the page's own tabs, and no rule under its row. */
 .panel-tabs.inner {
   flex: none;
-  gap: 20px;
+  flex-wrap: wrap;
+  gap: 4px 20px;
   width: max-content;
   max-width: 100%;
 }
 .panel-tabs.inner > .tab {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   flex: none;
   height: 32px;
   padding: 0;
   font: 500 14px/20px var(--font);
   white-space: nowrap;
+}
+@media (pointer: coarse) {
+  /* 44 from line to line, each with its own reach. */
+  .panel-tabs.inner {
+    row-gap: 12px;
+  }
 }
 /* Under a finger it goes with the pages (TabPages.tsx). */
 .panel-tabs[data-held] > .panel-tab-beam {

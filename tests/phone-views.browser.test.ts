@@ -362,7 +362,7 @@ test.skipIf(!behaviour)('the shapes of the picture editor each take a finger 44 
     await p.locator('.composer > input[type=file]').first().setInputFiles({ name: 'gate.png', mimeType: 'image/png', buffer })
     await p.locator('.upload-thumb:not(.busy) .upload-thumb-open').first().tap()
     await p.getByRole('menuitem', { name: 'Edit Image' }).tap()
-    const shapes = p.locator('.image-editor-chip')
+    const shapes = p.locator('.image-editor .panel-tabs .tab')
     await p.locator('.image-editor canvas').waitFor()
     await p.waitForTimeout(400)
     for (let i = 0; i < await shapes.count(); i++) expect(await tall(shapes.nth(i))).toBeGreaterThanOrEqual(43)

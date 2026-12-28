@@ -26,7 +26,7 @@ export function revealTab(strip: HTMLElement) {
 /** One of a few, a word each, the chosen one in the accent over a line that slides to the next: the tabs of a page, and with
  *  `inner` a choice within one, which is smaller and has no rule under its row. `radio` is an inner one that sets something
  *  instead of showing a page. Every such choice is this one (tests/one-choice.test.ts). */
-export function PanelTabs<T extends string | number>({ tabs, value, onChange, label, instant = false, radio = false, inner = radio }: { tabs: readonly { id: T; label: ReactNode }[]; value: T; onChange: (id: T) => void; label: string; instant?: boolean; radio?: boolean; inner?: boolean }) {
+export function PanelTabs<T extends string | number>({ tabs, value, onChange, label, instant = false, radio = false, inner = radio, disabled = false }: { tabs: readonly { id: T; label: ReactNode }[]; value: T; onChange: (id: T) => void; label: string; instant?: boolean; radio?: boolean; inner?: boolean; disabled?: boolean }) {
   const list = useRef<HTMLSpanElement>(null)
   const [placed, setPlaced] = useState(false)
   useLayoutEffect(() => { if (list.current) revealTab(list.current) }, [value, tabs.length])
@@ -36,13 +36,15 @@ export function PanelTabs<T extends string | number>({ tabs, value, onChange, la
     if (instant) return
     const el = list.current
     const on = el?.querySelector<HTMLElement>('.tab.on')
-    if (!el || !on) return
+    if (!el || !on) return setPlaced(false)
     const place = () => {
       // Measure both before writing either. A layout read between writes starts a
       // slide at the old width, then cancels it to start another at the new width.
-      const { offsetLeft, offsetWidth } = on
+      const { offsetLeft, offsetTop, offsetWidth, offsetHeight } = on, up = el.clientHeight - offsetTop - offsetHeight
       el.style.setProperty('--beam-x', `${offsetLeft}px`)
       el.style.setProperty('--beam-w', `${offsetWidth}`)
+      // Up from the foot, where the words take more than one line.
+      el.style.setProperty('--beam-y', `${-up}px`)
     }
     place()
     setPlaced(true)
@@ -62,7 +64,7 @@ export function PanelTabs<T extends string | number>({ tabs, value, onChange, la
   return (
     <span ref={list} className={`panel-tabs${inner ? ' inner' : ''}`} role={radio ? 'radiogroup' : 'tablist'} aria-label={label} data-instant={instant || undefined} data-placed={(!instant && placed) || undefined}>
       {tabs.map((t, i) => (
-        <button key={t.id} type="button" role={radio ? 'radio' : 'tab'} aria-selected={radio ? undefined : value === t.id} aria-checked={radio ? value === t.id : undefined} tabIndex={value === t.id ? 0 : -1} className={`tab${value === t.id ? ' on' : ''}`} onClick={() => { if (radio && value !== t.id) haptic('selection'); onChange(t.id) }} onKeyDown={(e) => key(e, i)}>
+        <button key={t.id} type="button" role={radio ? 'radio' : 'tab'} aria-selected={radio ? undefined : value === t.id} aria-checked={radio ? value === t.id : undefined} disabled={disabled} tabIndex={value === t.id || (!i && !tabs.some((o) => o.id === value)) ? 0 : -1} className={`tab${value === t.id ? ' on' : ''}`} onClick={() => { if (radio && value !== t.id) haptic('selection'); onChange(t.id) }} onKeyDown={(e) => key(e, i)}>
           {t.label}
           <i className="reach" aria-hidden="true" />
         </button>

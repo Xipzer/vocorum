@@ -123,7 +123,7 @@ const Updated = ({ i }: { i: number }) => <details><summary><Sign size={20} /><s
 const Way = ({ i }: { i: number }) => <div className="settings-radio"><i className="settings-dot" /><span className="settings-radio-text"><span>{one(['Same as the channel', 'On', 'Off'], i)}</span>{!i && <small><Unread of="Currently on" /></small>}</span></div>
 const Thread = ({ i }: { i: number }) => <div className="settings-radio modal-check"><i className="settings-dot" /><span className="settings-radio-text"><span>{i ? name(i) : <Unread of="All 12 selected" />}</span>{i > 0 && <small><Unread of="#harbour · 4m" /></small>}</span></div>
 const Model = ({ i }: { i: number }) => <div className="bulk-model-row"><Sign size={18} /><span className="bulk-model-name">{one(['Large model', 'Small model', 'A quick one'], i)}</span><span className="bulk-model-tick" /></div>
-const Level = ({ i }: { i: number }) => <span className="button bulk-level">{one(['Low', 'Medium', 'High'], i)}</span>
+const Level = ({ i }: { i: number }) => <span className="tab">{one(['Low', 'Medium', 'High'], i)}</span>
 const Option = ({ i }: { i: number }) => <div className="slash-item"><span className="slash-name">{name(i)}</span></div>
 const Choice = ({ i }: { i: number }) => <div className="sheet-item"><span className="sheet-item-text">{name(i)}</span></div>
 const PinLine = ({ i }: { i: number }) => <li><span className="vcard-row"><b className="vcard-name">{one(['Harbour', 'Sam'], i)}</b><span className="vcard-text">{cut(i)}</span></span></li>
@@ -181,7 +181,7 @@ const LISTS = {
   way: { row: Way, rows: 3, box: (rows) => <div className="settings-radios">{rows}</div> },
   thread: { row: Thread, rows: 5, box: (rows) => <><div className="field"><span className="field-label"><Unread of="Show" /></span><div className="select"><div className="select-trigger"><Unread of="All open threads" /></div></div></div><div className="settings-radios many-threads">{rows}</div></> },
   model: { row: Model, rows: 4 },
-  level: { row: Level, rows: 3 },
+  level: { row: Level, rows: 3, box: (rows) => <span className="panel-tabs inner">{rows}</span> },
   option: { row: Option, rows: 3 },
   choice: { row: Choice, rows: 3 },
   'pin line': { row: PinLine, rows: 3, box: (rows) => <ul className="vcard-list">{rows}</ul> },

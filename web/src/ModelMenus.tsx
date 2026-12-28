@@ -16,6 +16,7 @@ import { store, useStore } from './store.ts'
 import { plain } from './text.ts'
 import { accessName } from './model-order.ts'
 import { FormError } from './ErrorNote.tsx'
+import { PanelTabs } from './PanelTabs.tsx'
 import { NotLoaded } from './NotLoaded.tsx'
 import { Waits } from './WaitRing.tsx'
 
@@ -322,16 +323,12 @@ function BulkModelDialog({ ids, onClose }: { ids: string[]; onClose: () => void 
       </div>
       </div>
       <div className="field">
-      <div className="field-label" id="bulk-model-level">Reasoning</div>
-      <div className="bulk-levels" role="radiogroup" aria-labelledby="bulk-model-level">
+      <div className="field-label">Reasoning</div>
+      <div className="bulk-levels">
         {!pick && <span className="field-description">Pick a model first.</span>}
         {pick && !pick.levels && !pick.error && <Outlines of="level" label="Loading reasoning levels" />}
         {pick?.error && <NotLoaded line retry={() => void choose(pick.model)}>{pick.error}</NotLoaded>}
-        {pick?.levels?.map((l) => (
-          <button key={l.value} type="button" role="radio" aria-checked={pick.level === l.value} className={`button bulk-level${pick.level === l.value ? ' on' : ''}`} onClick={() => setPick({ ...pick, level: l.value })} disabled={locked}>
-            {levelName(l.value)}
-          </button>
-        ))}
+        {pick?.levels && <PanelTabs radio disabled={locked} label="Reasoning" value={pick.level ?? ''} onChange={(level) => setPick({ ...pick, level })} tabs={pick.levels.map((l) => ({ id: l.value, label: levelName(l.value) }))} />}
       </div>
       </div>
       {failures.length > 0 && (

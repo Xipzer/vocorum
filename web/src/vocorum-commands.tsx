@@ -31,6 +31,7 @@ import { agentTalks, authorName, machineOf, snowflakeGt, store, THREAD_TYPES, us
 import { toReminder, type NotifyLevel } from './api.ts'
 import { useWorkspaceItems, useWorkspaceRead, type WorkspaceItem } from './workspace-items.ts'
 import { openItemInWorkspace, openSiteInWorkspace } from './board-route.ts'
+import { PanelTabs } from './PanelTabs.tsx'
 import { clock, lineOf, summary, untilTime } from './text.ts'
 import { inSentence } from './direction.ts'
 
@@ -53,19 +54,18 @@ export type VocorumCommand = Command & {
 const define = (c: Omit<VocorumCommand, 'id' | 'options' | 'vocorum'>): VocorumCommand => ({ ...c, id: `vocorum:${c.name}`, options: [], vocorum: true })
 export const isVocorum = (c: Command): c is VocorumCommand => 'vocorum' in c
 
-// A row of choices, one of them on: the card's main control.
+/** One of a few that holds from now on: the card's main control. */
 function Choices<T extends string>({ value, options, onPick, label }: { value: T; options: Array<{ id: T; label: string; swatch?: string; dot?: string }>; onPick: (id: T) => void; label: string }) {
-  return (
-    <div className="vcard-choices" role="radiogroup" aria-label={label}>
-      {options.map((o) => (
-        <button key={o.id} type="button" role="radio" aria-checked={value === o.id} className={`button vcard-choice${value === o.id ? ' on' : ''}`} onClick={() => onPick(o.id)}>
-          {o.swatch && <i className="vcard-swatch" style={{ background: o.swatch }} />}
-          {o.dot && <i className={`status-icon ${o.dot}`} />}
-          {o.label}
-        </button>
-      ))}
-    </div>
-  )
+  return <PanelTabs radio label={label} value={value} onChange={onPick} tabs={options.map((o) => ({ id: o.id, label: <>
+    {o.swatch && <i className="vcard-swatch" style={{ background: o.swatch }} />}
+    {o.dot && <i className={`status-icon ${o.dot}`} />}
+    {o.label}
+  </> }))} />
+}
+
+/** Each of these does something at once: none of them is the chosen one. */
+function Acts({ label, acts }: { label: string; acts: Array<{ label: string; run: () => void }> }) {
+  return <div className="vcard-choices" role="group" aria-label={label}>{acts.map((a) => <button key={a.label} type="button" className="button" onClick={a.run}>{a.label}</button>)}</div>
 }
 
 function ThemeCard({ args }: Ctx) {
@@ -210,7 +210,7 @@ function SettingsCard({ close }: Ctx) {
   return (
     <div className="vcard-choices">
       {SETTINGS.map((s) => (
-        <button key={s.id} type="button" className="button vcard-choice" onClick={() => (close(), sessionActions.settings?.(s.id))}>
+        <button key={s.id} type="button" className="button" onClick={() => (close(), sessionActions.settings?.(s.id))}>
           {s.label}
         </button>
       ))}
@@ -303,7 +303,7 @@ function MuteCard({ channelId, close }: Ctx) {
       </>
     )
   }
-  return <Choices label="Mute for" value={'' as string} options={MUTES.map((m) => ({ id: m.id, label: m.label }))} onPick={(id) => { const m = MUTES.find((x) => x.id === id)!; set(Date.now() + m.ms, `Muted ${untilText(Date.now() + m.ms)}`) }} />
+  return <Acts label="Mute for" acts={MUTES.map((m) => ({ label: m.label, run: () => set(Date.now() + m.ms, `Muted ${untilText(Date.now() + m.ms)}`) }))} />
 }
 
 function NotificationsCard({ channelId }: Ctx) {
@@ -339,7 +339,7 @@ function RemindCard({ channelId, close }: Ctx) {
       },
       store.failed,
     )
-  return <Choices label="Remind me" value={'' as string} options={options.map((o) => ({ id: o.label, label: `${o.label} · ${remindTime(o.at).replace(/^Tomorrow /, '')}` }))} onPick={(id) => set(options.find((o) => o.label === id)!.at)} />
+  return <Acts label="Remind me" acts={options.map((o) => ({ label: `${o.label} · ${remindTime(o.at).replace(/^Tomorrow /, '')}`, run: () => set(o.at) }))} />
 }
 
 // A thread's own channel: in a thread, its parent's threads.
