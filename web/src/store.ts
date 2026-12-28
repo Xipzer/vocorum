@@ -2371,7 +2371,10 @@ class Store {
       let page = above ? await this.landing(channelId, above, epoch) : await (asked ? asked.page.catch(ask) : ready ? ready.page.catch(() => { sinceState = true; return ask() }) : ask())
       // The state names a newer message, and the line has told of none: one that is not in any page, or that this page came
       // too early for. Asked for after the state, the page answers for it.
-      if (told && snowflakeGt(told, page.messages.at(-1)?.id) && !history.changed.has(`${channelId}:${told}`)) {
+      const word = told ? history.changed.get(`${channelId}:${told}`) : null, open = this.data.messages[channelId]
+      // Told of is not held: a message that also changed (a link's preview) before its chat was open is in no list.
+      const held = word && [...open?.list ?? [], ...open?.waiting ?? []].some((m) => m.id === told)
+      if (told && snowflakeGt(told, page.messages.at(-1)?.id) && word !== null && !held) {
         sinceState = true
         readAt = historyVersion(this.data.state, channelId)
         through = told

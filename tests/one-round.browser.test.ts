@@ -56,6 +56,23 @@ describe('the page asked for with the first state', () => {
     await vi.waitFor(() => expect(shows()).toEqual(['before', 'since']))
     expect(again).toHaveBeenCalledTimes(1)
   })
+  test('told and changed before he opened the chat, a message is in it too, and one deleted asks for nothing', async () => {
+    let again = start(1, 1)
+    greet()
+    store.apply('MESSAGE_CREATE', row(2, 'sinc'))
+    store.apply('MESSAGE_UPDATE', { ...row(2, 'since'), edited_timestamp: new Date(3).toISOString() })
+    await store.loadMessages(id)
+    await vi.waitFor(() => expect(shows()).toEqual(['before', 'since']))
+    expect(again).toHaveBeenCalledTimes(1)
+    vi.restoreAllMocks()
+    again = start(1, 1)
+    greet()
+    store.apply('MESSAGE_CREATE', row(2, 'since'))
+    store.apply('MESSAGE_DELETE', { id: at(2), channel_id: id })
+    await store.loadMessages(id)
+    expect(shows()).toEqual(['before'])
+    expect(again).toHaveBeenCalledTimes(0)
+  })
   for (const [when, first] of [['before he opened the chat', true], ['after it', false]] as const) {
     test(`the line greeted ${when}: read again only where the state counts what the page does not have`, async () => {
       for (const [page, asks] of [[1, 0], [0, 1]] as const) {
