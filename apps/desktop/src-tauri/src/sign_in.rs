@@ -590,9 +590,12 @@ mod tests {
     Box::leak(Box::new(SignIn::new(Limits { whole: ms(20_000), next: ms(2_000), reads: ms(1), head: ms(400) })))
   }
 
-  /// A maker's page that answers to `host` at a port nobody has.
+  /// A maker's page that answers to `host` at a port nobody has. Below those a system gives out by itself: a test beside this
+  /// one would get it before the app listens there.
   fn page_for(host: &str) -> (Asked, u16) {
-    let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    let first = 20_000 + std::process::id() as usize % 100 * 100;
+    let port = std::iter::repeat_with(|| (first + NEXT.fetch_add(1, Ordering::SeqCst) % 100) as u16).find(|port| std::net::TcpListener::bind(("127.0.0.1", *port)).is_ok()).unwrap();
     (at(host, port), port)
   }
 
