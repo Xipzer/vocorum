@@ -10,11 +10,20 @@ beforeAll(async () => { if (behaviour) f = await startFold({ motion: true }) }, 
 afterAll(async () => { await f?.stop() })
 
 type Way = { url: RegExp; json: (r: Route) => unknown; hash: () => string; open: (p: Page) => Promise<unknown>; close: (p: Page) => Promise<unknown>; row: string }
+const onPhone = (p: Page) => p.locator('.settings-layer.phone').count()
+const back = (p: Page) => p.getByRole('button', { name: 'Back' }).last().click()
+const page = (p: Page, name: string) => p.locator('.settings-nav-item, .settings-phone-row').filter({ hasText: name }).first().click()
 const header = (p: Page) => p.locator('.chat-header')
 const PLACES: Record<string, Way> = {
   'the backup': {
     url: /\/client\/backup(\?|$)/, json: () => ({ choice: 'off', running: false, looking: true, found: [] }), hash: () => `#/c/${f.demo.website.id}`,
     open: (p) => p.evaluate(() => { location.hash = '#/settings/backup' }), close: (p) => p.evaluate(() => history.back()), row: '.settings-layer .settings-item',
+  },
+  // On a phone the note stood over the groups, in none of them.
+  'his devices': {
+    url: /\/client\/devices(\?|$)/, json: () => null, hash: () => `#/c/${f.demo.website.id}`,
+    open: async (p) => { if (!(await p.locator('.settings-layer').count())) { await p.evaluate(() => { location.hash = '#/settings/backup' }); await p.locator('.settings-layer .settings-content .settings-group').first().waitFor(); if (await onPhone(p)) await back(p) } await page(p, 'Devices') },
+    close: async (p) => ((await onPhone(p)) ? back(p) : page(p, 'Backup')), row: '.settings-layer .settings-device',
   },
   'linked sessions': {
     url: /\/client\/channels\/\d+\/links/, json: () => ({ links: [{ id: f.demo.thread.id, name: 'Harbour lights', count: 3, last: new Date().toISOString() }] }), hash: () => `#/c/${f.demo.website.id}`,
@@ -39,7 +48,7 @@ const PLACES: Record<string, Way> = {
   },
 }
 
-for (const [name, at] of Object.entries(PLACES)) for (const size of name === 'the backup' ? ['desktop', 'phone'] as const : ['desktop'] as const) test.skipIf(!behaviour)(`${name}, ${size}: a note above what is known comes, stays and goes with no leap`, async () => {
+for (const [name, at] of Object.entries(PLACES)) for (const size of /^(the backup|his devices)$/.test(name) ? ['desktop', 'phone'] as const : ['desktop'] as const) test.skipIf(!behaviour)(`${name}, ${size}: a note above what is known comes, stays and goes with no leap`, async () => {
   if (name.startsWith('mentions')) await f.demo.website.send(`<@${f.hub.options.config.ownerUserId}> Look at the harbour lights, please: ${name}?`)
   const p = await f.page(size)
   try {

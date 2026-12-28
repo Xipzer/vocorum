@@ -1086,12 +1086,16 @@ function DevicesPage({ add }: { add?: { current: boolean } }) {
   )
   const outOthers = <Confirm text={`Log out ${others.length} other ${others.length === 1 ? 'device' : 'devices'}? Each will need a new pairing code.`} action="Log Out" onCancel={() => setRevokingOthers(false)} onConfirm={revokeOthers} />
   if (!roomy) {
-    const lists = [['Current Device', devices?.filter((d) => d.current)], ['Other Devices', devices?.filter((d) => !d.current)]] as const
+    const here = devices?.filter((d) => d.current), rest = devices?.filter((d) => !d.current)
     return (
       <Page title="Devices">
-        {unread && <NotLoaded line reads={reload} meanwhile={devices ? null : <Outlines of="device" label="Loading your devices" />}>{unread}</NotLoaded>}
-        {!devices && !unread && <Outlines of="device" label="Loading your devices" />}
-        {lists.map(([title, list]) => !!list?.length && <Group key={title} title={title}>{list.map(line)}</Group>)}
+        {/* The note comes and goes in the group of the first, which moves what is below it along. */}
+        <Group {...(here?.length && { title: 'Current Device' })}>
+          {unread && <NotLoaded line reads={reload} meanwhile={devices ? null : <Outlines of="device" label="Loading your devices" />}>{unread}</NotLoaded>}
+          {!devices && !unread && <Outlines of="device" label="Loading your devices" />}
+          {here?.map(line)}
+        </Group>
+        {!!rest?.length && <Group title="Other Devices">{rest.map(line)}</Group>}
         <Group><Act icon="plus" opens onPress={() => { dismiss(); setBehind(NEW) }}>Add a device</Act></Group>
         <MachineColours />
         {others.length > 0 && (revokingOthers ? outOthers : <Group><Act last icon="signout" disabled={busy} onPress={() => { dismiss(); setRevokingOthers(true) }}>Log Out All Other Devices</Act></Group>)}

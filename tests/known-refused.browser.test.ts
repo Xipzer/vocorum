@@ -28,6 +28,13 @@ const again = (p: Page) => new Proxy(p, { get: (page, key) => {
   return typeof it === 'function' ? (it as (...a: unknown[]) => unknown).bind(page) : it
 } })
 
+/** It goes on in the same page, as he does. In WebKit an address opened that is open already loads the page anew, and what it
+ *  knew is gone. */
+const stays = () => Object.create(f, { go: { value: async (p: Page, hash: string) => {
+  await p.evaluate((to) => { location.hash = to }, hash)
+  await p.locator('.sidebar .channel').first().waitFor({ state: 'attached' })
+} } }) as Fold
+
 async function walkTwice(one: Surface, screen: Screen) {
   const touch = screen !== 'computer', p = await f.page(SCREENS[screen], { theme: 'dark', ...one.kept }, { touch, ios: touch && !one.browser })
   p.setDefaultTimeout(15_000)
@@ -51,7 +58,7 @@ async function walkTwice(one: Surface, screen: Screen) {
     const from = /^(friends|share)$/.test(one.name) ? f.demo.thread.id : f.demo.website.id
     for (let i = 0; i < 3; i++) { await p.keyboard.press('Escape'); await p.waitForTimeout(250) }
     if (!(await p.locator('.sidebar .channel').count())) await press(p.locator('.rail [data-server]').first())
-    await f.go(p, `#/c/${from}`)
+    await stays().go(p, `#/c/${from}`)
     if (screen === 'phone') {
       for (let i = 0; i < 8 && !(await p.locator('.sidebar.open').count()); i++) { await p.getByRole('button', { name: 'Channels' }).first().tap(); await p.waitForTimeout(700) }
       await p.locator(`.sidebar [data-nav="${from}"]`).first().tap()
@@ -65,7 +72,7 @@ async function walkTwice(one: Surface, screen: Screen) {
     })
     refuses = true
     await watchLeaps(p)
-    await one.walk({ p: again(p), f, s, screen, touch, press, look }).catch((e: unknown) => { if (!ENDS.test(one.name)) throw e })
+    await one.walk({ p: again(p), f: stays(), s, screen, touch, press, look }).catch((e: unknown) => { if (!ENDS.test(one.name)) throw e })
   } catch (e) { wrong.push(`${one.name}, ${refuses ? 'the second time' : 'the first time'}, after ${last}: ${String(e).split('\n').slice(0, 5).join(' ')}`) } finally { await p.context().close() }
   return { wrong, refused }
 }
