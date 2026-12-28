@@ -4537,7 +4537,7 @@ export function Chat({
             </div>
           )}
           {entry && !entry.initialPending && !entry.initialFailed && !entry.hasMore && !dm && (
-            <ChannelStart channel={channel} title={title} topic={topic} parentName={inName ?? undefined} firstRun={firstRun && !split?.headless}
+            <ChannelStart key={channel.id} channel={channel} title={title} topic={topic} parentName={inName ?? undefined} firstRun={firstRun && !split?.headless}
               started={list[0] && !owner ? when(list[0].timestamp) : undefined}
               startedBy={owner && <b dir="auto" style={{ color: facts.nameColor(owner.id, writerMachine(owner, botName)) ?? undefined }}>{authorName(state.machine_bots, owner, botName)}</b>} />
           )}

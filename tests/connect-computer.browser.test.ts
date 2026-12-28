@@ -142,7 +142,9 @@ test.skipIf(!behaviour)('a step that copies says so where it was pressed, and sa
   for (const size of ['desktop', 'phone'] as const) {
     const p = await f.page(size)
     try {
-      await machine(p, { here: false })
+      // Of a hub that cannot do it itself yet.
+      const { local } = await machine(p, { here: false })
+      await rewriteState(p, (state) => ({ ...state, local_machine: local, features: state.features?.filter((x) => x !== 'discord-bring') }))
       await p.addInitScript(() => {
         const clipboard = { text: '', refuse: false }
         Object.assign(window, { clipboard })
@@ -190,8 +192,8 @@ test.skipIf(!behaviour)('the first steps have their full height from their first
       })
       await f.go(p, `#/c/${home}`)
       await p.locator('.welcome-steps').waitFor()
-      // This hub has no Discord app: Setup and health could not bring his servers over, an agent can.
-      expect(await p.locator('.welcome-step', { hasText: 'Move from Discord' }).innerText()).toContain('Copy instructions for your AI agent')
+      // This hub has no Discord app: a bot of his own brings them over.
+      expect(await p.locator('.welcome-step', { hasText: 'Move from Discord' }).innerText()).toContain('Bring your server over')
       expect(await p.locator('.welcome-steps').getByRole('switch').count()).toBe(0)
       const before = states
       f.hub.events.send('ACCESS_CHANGED', { guild_id: f.hub.options.config.guildId })

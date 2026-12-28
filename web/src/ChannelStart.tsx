@@ -36,7 +36,11 @@ export function ChannelStart({ channel, title, topic, startedBy, started, parent
     return general.machine
   })
   // The hub's first steps stay in Home #general after the first agent, until he has a second device.
-  const steps = useStore((d) => firstRun || (machine !== null && d.state?.first_steps === true))
+  // His first agent is told of before the place it answers in: until that is known they stand on, and with them a window
+  // opened from one of them.
+  const placed = useStore((d) => visibleHome(d.state) !== null), stood = useRef(false)
+  const steps = useStore((d) => firstRun || (d.state?.first_steps === true && (machine !== null || (stood.current && !placed))))
+  useLayoutEffect(() => { stood.current = steps }, [steps])
   const alone = useStore((d) => (thread || firstRun ? null : homeFromAlone(d, channel.guild_id)))
   const finger = useMediaQuery('(pointer: coarse)')
   // A phone and an iPad, as Discord's iPhone app: a small link worded "Edit channel" (24-metrics-phone.css).

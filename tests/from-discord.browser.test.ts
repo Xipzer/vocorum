@@ -90,9 +90,9 @@ for (const size of ['desktop', 'phone'] as const) {
       await sheet.getByRole('button', { name: 'Done' }).click()
       await sheet.waitFor({ state: 'detached' })
       await expect.poll(() => step.innerText()).toMatch(/Garden Club.*: 5 of 12 channels/)
-      now.say = has({ state: 'here' })
+      now.say = has({ state: 'here', closed: ['money'] })
       await step.click()
-      await expect.poll(() => row.getByRole('status').textContent(), { timeout: 10_000 }).toBe('Here, with 12 channels')
+      await expect.poll(() => row.getByRole('status').textContent(), { timeout: 10_000 }).toBe('Here, with 11 channels')
       expect(await row.innerText()).toContain('13 people came along as names. Invite them')
       await shot(p, `${size}-6-here`)
     } finally { await p.context().close() }
@@ -123,6 +123,30 @@ for (const size of ['desktop', 'phone'] as const) {
     } finally { await p.context().close() }
   }, 120_000)
 }
+
+test.skipIf(!behaviour)('a window opened while the first agent is still being set up stays when that agent is there', async () => {
+  const p = await f.page('desktop'), now = { say: TOKEN }
+  // As the hub says it: its agent first, then where it answers.
+  let agent = 'setup', known = false
+  try {
+    await hub(p, now)
+    await rewriteState(p, (s) => ({ ...s, features: [...(s.features ?? []).filter((x: string) => x !== 'discord-move'), 'discord-bring'], first_steps: true, agent, machines: known ? ['studio-pc'] : [], general_agent: known ? { channel_id: home, machine: 'studio-pc' } : null }) as never)
+    await f.go(p, `#/c/${home}`)
+    await p.locator('.welcome-step', { hasText: 'Move from Discord' }).click()
+    const field = p.getByLabel('Bot token')
+    await field.fill('half')
+    await field.evaluate((el) => { (window as never as { field: Element }).field = el })
+    const same = () => p.evaluate(() => (window as never as { field: Element }).field.isConnected && (window as never as { field: HTMLInputElement }).field.value)
+    agent = 'connected'
+    f.hub.events.send('HOME_AGENT', { agent }, { guildId: f.hub.options.config.guildId })
+    await p.getByText('Connect an agent').waitFor({ state: 'detached' })
+    expect(await same()).toBe('half')
+    known = true
+    f.hub.events.send('GENERAL_AGENT_CHANGED', {}, { hubOwner: true })
+    await p.locator('.welcome-step', { hasText: 'Everything it can do' }).waitFor({ state: 'attached' })
+    expect(await same()).toBe('half')
+  } finally { await p.context().close() }
+}, 90_000)
 
 test.skipIf(!behaviour)('his agent gets the task in one press, only where one is there; Setup and health has it too, and lets go of the bot', async () => {
   const p = await f.page('desktop'), now = { say: TOKEN }

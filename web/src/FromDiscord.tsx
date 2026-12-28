@@ -124,7 +124,7 @@ function TokenSteps({ failed, tell }: { failed: string | null; tell: Tell }) {
   const wrong = bad ?? (token ? null : failed)
   return (
     <ol className="bring-steps">
-      <Step n={1}><Outside to={NEW_BOT} className="button success">Open Discord <Icon name="external" size={16} /></Outside><p>Give it a name and press <b>Create</b>.</p></Step>
+      <Step n={1}><Outside to={NEW_BOT} className="button success">Open Discord <Icon name="external" size={16} /></Outside><p>Type any name and press <b>Create</b>.</p></Step>
       <Step n={2}><p>Open <b>Bot</b>, press <b>Reset Token</b>, then <b>Copy</b>.</p></Step>
       <Step n={3}>
         <PasteField className="settings-input" type="password" autoComplete="off" aria-label="Bot token" placeholder="Paste the token here" readOnly={busy} value={token}
@@ -140,7 +140,7 @@ function ServerRow({ server: g, link, tell }: { server: Server; link: string; te
   const [bad, setBad] = useState<string | null>(null)
   const shut = g.state === 'found' && g.channels > 0 && g.closed.length === g.channels
   const line = g.state === 'reading' || g.state === 'stopped' ? said(g).replace(/^./, (c) => c.toUpperCase())
-    : g.state === 'here' ? `Here, with ${count(g.channels, 'channel')}`
+    : g.state === 'here' ? `Here, with ${count(g.channels - g.closed.length, 'channel')}`
     : [count(g.channels, 'channel'), g.people && count(g.people, 'person', 'people'), !g.written && 'nothing written yet'].filter(Boolean).join(' · ')
   const go = () => { setBad(null); return tell(() => api.bringServer(g.id)).catch((e) => { setBad(failureText(e, 'It did not begin.')); return false }) }
   return (
