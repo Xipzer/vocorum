@@ -95,6 +95,20 @@ test.skipIf(!behaviour)('phone: a chat comes in with what he sees of it, and the
   } finally { await p.context().close() }
 }, 90_000)
 
+test.skipIf(!behaviour)('phone: a chat he comes back to is drawn at first with the rows he sees and hardly more', async () => {
+  const p = await phone()
+  try {
+    await listOver(p, long.id)
+    await listOver(p, other.id)
+    const [first, ...seen] = await film(p, long.id)
+    // One may be cut by the edge, and the list is a little lower than the window.
+    expect(first!.rows - Object.keys(first!.at).length, 'rows out of sight in the first picture').toBeLessThanOrEqual(3)
+    expect(first!.full).toBe(true)
+    expect(seen.at(-1)!.rows).toBe(COUNT)
+    still([first!, ...seen])
+  } finally { await p.context().close() }
+}, 90_000)
+
 test.skipIf(!behaviour)('phone: at the place he left a chat it is the same, and he stays there', async () => {
   const p = await phone()
   try {

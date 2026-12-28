@@ -18,6 +18,19 @@ const STEP = 6
 // A row not drawn yet counts as so many px.
 const GUESS = 64
 
+// How tall each message stood the last time its chat was whole on the page, at this width. A chat he comes back to is drawn
+// with the rows that fill what he sees and no more: told by their words alone, half of them and most of their letters lay
+// out of sight above.
+const TALL = 5000
+const tall = new Map<string, number>()
+let width = 0
+const known = (id: string) => (width === innerWidth ? tall.get(id) : undefined)
+function keepTall(rows: Iterable<HTMLElement>) {
+  if (width !== innerWidth || tall.size > TALL) tall.clear()
+  width = innerWidth
+  for (const row of rows) tall.set(row.id.slice(2), row.offsetHeight)
+}
+
 /** `all`: he goes to a message of his choice, or does something with the list: every row is drawn. */
 export function useLateRows(scroller: RefObject<HTMLElement | null>, follow: Following, all: boolean) {
   const [few, setFew] = useState(FEW)
@@ -66,16 +79,17 @@ export function useLateRows(scroller: RefObject<HTMLElement | null>, follow: Fol
      * `at`: the row his place is at, or their number for the end. `low`: the least a row can be tall, in px. */
     part<T>(rows: T[], id: (row: T) => string, at: number, low: (row: T) => number) {
       const row = (key?: string) => (key === undefined ? -1 : rows.findIndex((row) => id(row) === key))
+      const least = (row: T) => known(id(row)) ?? low(row)
       // His place as it came in: the message that was new is no more a render later. And the one that is told only then.
       if (!placed.current || at < rows.length) place.current = rows[at] && id(rows[at])
       const mine = row(place.current)
       if (more.current === undefined && rows.length) {
         const by = mine < 0 ? -1 : 1
         let fill = 0, px = 0
-        for (let i = mine < 0 ? rows.length - 1 : mine; rows[i] !== undefined && px < innerHeight; i += by, fill++) px += low(rows[i]!)
+        for (let i = mine < 0 ? rows.length - 1 : mine; rows[i] !== undefined && px < innerHeight; i += by, fill++) px += least(rows[i]!)
         more.current = fill - FEW
         let up = 0
-        if (mine >= 0) for (let i = mine - 1; i >= 0 && px < innerHeight; i--, up++) px += low(rows[i]!)
+        if (mine >= 0) for (let i = mine - 1; i >= 0 && px < innerHeight; i--, up++) px += least(rows[i]!)
         high.current = Math.max(0, up - ABOVE)
       }
       const fills = more.current ?? 0
@@ -144,6 +158,13 @@ export function useLateRows(scroller: RefObject<HTMLElement | null>, follow: Fol
           else go()
         }))
       })
+      useEffect(() => {
+        if (on || !shown) return
+        return whenStill(() => {
+          const el = scroller.current
+          if (el?.clientHeight) keepTall(el.querySelectorAll<HTMLElement>('.message[id^="m-"]'))
+        })
+      }, [on, shown])
       useEffect(() => {
         if (!on) return
         // First what he reads on to.
