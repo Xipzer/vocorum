@@ -113,7 +113,7 @@ for (const [size, touch] of [['desktop', false], ['phone', true]] as const) test
     await expect.poll(() => did.locator('h3').innerText()).toContain('12:24 to 12:59')
     // What was slow is grey, all else white; red is what he said was wrong, and nothing has another colour.
     const quiet = async () => (await inked(did.locator('.tl-lines > li > span'))).filter(([, colour]) => colour !== '--text')
-    expect(await quiet()).toEqual([['Slow, 140 ms', '--text-muted']])
+    await expect.poll(quiet).toEqual([['Slow, 140 ms', '--text-muted']])
     expect(await hued(p.locator('.tl'))).toEqual([])
     await press(touch, phone.locator('.tl-wrong'))
     await expect.poll(() => did.locator('h3').innerText()).toContain('Felt wrong at 12:48')
