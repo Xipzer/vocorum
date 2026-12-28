@@ -861,6 +861,10 @@ html[data-motion='reduce'] .workspace-pop.wsp-sheet {
 .workspace-pop.wsp-sheet.at-full .wsp-grab-area {
   padding-top: var(--screen-top);
 }
+/* In his finger its head stays under the clock until the edge of the sheet is there. */
+.workspace-pop.wsp-sheet.at-moving .wsp-grab-area {
+  padding-top: max(0px, var(--screen-top) - var(--from-top, 100vh));
+}
 .wsp-grab-area {
   flex: none;
   touch-action: none;

@@ -610,7 +610,7 @@ const Popover = memo(function Popover({ channelId, ctx, leaves = false, onGone, 
   const sheetAt = held ? 'moving' : ['peek', 'tall', 'full'][stop]
 
   const geometry: CSSProperties = phone
-    ? { height: pull ?? ['clamp(40%, var(--wsp-peek-min, 0px), 90%)', '90%', '100%'][stop] }
+    ? pull === null ? { height: ['clamp(40%, var(--wsp-peek-min, 0px), 90%)', '90%', '100%'][stop] } : { height: pull, '--from-top': `${window.innerHeight - pull}px` } as CSSProperties
     : mode === 'full' || !room
       ? {}
       : mode === 'cover'

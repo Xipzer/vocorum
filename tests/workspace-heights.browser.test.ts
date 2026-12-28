@@ -11,6 +11,7 @@ import { waitFor } from './helpers.ts'
 import { leaps, watchLeaps } from './leaps-kit.ts'
 import { whileBusy } from './painted-frames.ts'
 import { pairedEvents } from './paired-events.ts'
+import { liftOff, moveOn, stroke } from './touch-kit.ts'
 
 let f: Fold
 beforeAll(async () => { if (behaviour) f = await startFold() }, 90_000)
@@ -122,5 +123,28 @@ test.skipIf(!behaviour)('the sheet goes up and down while the page has no time f
       expect(places, way).toBeGreaterThan(5)
       expect(open, way).toBe(0)
     }
+  } finally { await p.context().close() }
+}, 60_000)
+
+test.skipIf(!behaviour)('drawn down from the whole screen its head stays under the clock until the edge of the sheet is there', async () => {
+  const p = await charts(60)
+  try {
+    await p.locator('.look-doc').waitFor()
+    await press(p, 'Full screen')
+    await p.waitForTimeout(900)
+    const at = () => p.locator('.workspace-pop').evaluate((el) => [el, el.querySelector('.wsp-title')!].map((part) => Math.round(part.getBoundingClientRect().top)) as [edge: number, head: number])
+    const [, under] = await at(), name = (await p.locator('.wsp-title').boundingBox())!, seen: Array<[edge: number, off: number]> = []
+    await stroke(p, { x: name.x + 20, y: name.y + name.height / 2 }, 'down', [[14, 16]], true)
+    for (const to of [20, 34, 50, 70, 120, 40, 16]) {
+      await moveOn(p, to)
+      await p.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
+      const [edge, head] = await at()
+      seen.push([edge, head - under - Math.max(0, edge - 59)])
+    }
+    // Its edge has a rule of a px there, and none at the top of the screen.
+    expect(seen.map(([, off]) => Math.abs(off) <= 1), JSON.stringify(seen)).toEqual(seen.map(() => true))
+    expect(Math.min(...seen.map(([edge]) => edge)), JSON.stringify(seen)).toBeLessThan(40)
+    expect(Math.max(...seen.map(([edge]) => edge)), JSON.stringify(seen)).toBeGreaterThan(80)
+    await liftOff(p)
   } finally { await p.context().close() }
 }, 60_000)
