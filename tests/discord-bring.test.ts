@@ -8,7 +8,7 @@ import path from 'node:path'
 import { afterAll, beforeAll, beforeEach, expect, test } from 'vitest'
 import { initHub, loadConfig } from '../src/config.ts'
 import { readsOf } from '../src/discord/connect.ts'
-import { programFrom } from '../src/discord/local.ts'
+import { jobs, programFrom } from '../src/discord/local.ts'
 import { goOnBringing, type Bring } from '../src/discord/bring.ts'
 import { memberDevice, pairedDevice, startTestHub } from './helpers.ts'
 import { BOT, G, GENERAL, routes, SAM, SHED, madeUpDiscord } from './move-kit.ts'
@@ -18,6 +18,11 @@ let t: Awaited<ReturnType<typeof startTestHub>>, sam: Awaited<ReturnType<typeof 
 const saved = { ...process.env }, was = { ...routes }
 const file = () => path.join(t.paths.root, 'discord-bring.json')
 const now = () => sam.json<Bring>('/client/setup/bring')
+// All of it is read a moment before its process ends, and until then that writes the report too.
+const isHere = async () => {
+  await expect.poll(async () => (await now()).servers[0]!.state, { timeout: 90_000, interval: 500 }).toBe('here')
+  await expect.poll(async () => (await jobs(t.paths)).filter((job) => job.running), { timeout: 60_000 }).toEqual([])
+}
 const paste = async (token: unknown) => { const r = await sam.fetch('/client/setup/bring', { method: 'POST', json: { token } }); return { status: r.status, body: (await r.json()) as Bring & { error?: string } } }
 
 beforeAll(async () => {
@@ -118,7 +123,7 @@ test('it comes over in a process of its own, and nothing is written on Discord',
   asked = []
   const begun = (await (await sam.fetch(`/client/setup/bring/${G}`, { method: 'POST', json: {} })).json()) as Bring
   expect(begun.servers).toMatchObject([{ id: G, state: 'reading' }])
-  await expect.poll(async () => (await now()).servers[0]!.state, { timeout: 90_000, interval: 500 }).toBe('here')
+  await isHere()
   expect(readsOf(t.paths)[G]).toMatchObject({ whole: true, messages_created: 3, channels: 3, unreadable: ['money'] })
   const here = async () => (await t.hub.twin.prisma.channel.findMany({ where: { guildId: G, type: { in: [0, 4] } } })).map((c) => c.name).sort()
   // An empty one would say that its messages are lost.
@@ -136,7 +141,7 @@ test('a channel the bot was let into later comes with what is new', async () => 
   await expect.poll(async () => (await now()).servers[0]!.closed, { timeout: 15_000 }).toEqual([])
   expect((await sam.fetch(`/client/setup/bring/${G}`, { method: 'POST', json: {} })).status).toBe(200)
   await expect.poll(async () => (await t.hub.twin.prisma.message.findMany({ where: { channelId: MONEY } })).map((m) => m.content), { timeout: 90_000, interval: 500 }).toEqual(['Two pounds left'])
-  await expect.poll(async () => (await now()).servers[0]!.state, { timeout: 90_000, interval: 500 }).toBe('here')
+  await isHere()
   expect((await t.hub.twin.prisma.channel.findUniqueOrThrow({ where: { id: MONEY } })).parentId).toBe(BOARD)
 }, 120_000)
 
@@ -157,7 +162,7 @@ test('what was cut off with the computer goes on by itself', async () => {
   fs.writeFileSync(report, JSON.stringify(cut))
   await goOnBringing(t.paths, at + 90_000)
   expect((await now()).servers[0]!.state).toBe('reading')
-  await expect.poll(async () => (await now()).servers[0]!.state, { timeout: 90_000, interval: 500 }).toBe('here')
+  await isHere()
 }, 120_000)
 test('a server the bot was put out of stays named, and does not keep the next one from coming', async () => {
   const login = JSON.parse(fs.readFileSync(file(), 'utf8')), gone = { id: '1500000000000000777', name: 'Old Shed' }
