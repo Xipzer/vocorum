@@ -4,6 +4,7 @@ import { createContext, useContext, useEffect, useSyncExternalStore } from 'reac
 import { liveFleet, onlineHome } from './home-machine.ts'
 import { goTo } from './layers.ts'
 import { can, P } from './perms.ts'
+import { sessionActions } from './session-actions.ts'
 import { machineOf, store, useStore } from './store.ts'
 
 /** Absent where he may not run it. */
@@ -30,7 +31,11 @@ const channelFor = (d: typeof store.data, machine?: string): string | null => {
   if (!machine || !liveFleet(d) || !d.machines.some((m) => m.name === machine && m.online)) return null
   return d.state?.channels.find((c) => c.type === 0 && machineOf(d.state, c) === machine && takes(c.id))?.id ?? null
 }
-const goes = (channel: string | null) => (channel ? () => goTo(`#/c/${channel}`, () => ask(channel)) : undefined)
+// Its answer is a question in that chat: Machines, where he may have pressed, would lie over it.
+const goes = (channel: string | null) => (channel ? () => {
+  sessionActions.leaveFor?.(channel)
+  goTo(`#/c/${channel}`, () => ask(channel))
+} : undefined)
 
 /** Opens a channel whose agent runs on that computer (Home's without one) and runs the agent's /login there; undefined where
  *  he may not, or the agent is away or has no such command. */

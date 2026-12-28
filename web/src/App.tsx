@@ -3660,6 +3660,10 @@ function Main() {
       setPanel({ kind: 'split', channelId: id })
     }
   }
+  // A computer's column beside the chat stays.
+  sessionActions.leaveFor = (id) => {
+    if (panel && (isPhone() || panelCoversChat() || panel.kind === 'agents' || panel.kind === 'machines')) closeFor(id)
+  }
   sessionActions.services = () => setPanel({ kind: 'machines', tab: 'services' })
   sessionActions.inbox = () => setPanel((p) => (p?.kind === 'inbox' ? null : { kind: 'inbox' }))
   sessionActions.search = (channelId, q) => setPanel({ kind: 'search', ...(channelId && { channelId }), ...(q && { q }) })

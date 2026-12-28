@@ -67,6 +67,7 @@ for (const [size, touch] of [['phone', true], ['desktop', false]] as const) test
 for (const [size, touch] of [['phone', true], ['desktop', false]] as const) test.skipIf(!behaviour)(`${size}: signing in again starts with one press, at the computer it is for; with no account at all, at Home`, async () => {
   const p = await f.page(size, {}, { ios: touch }), press = (l: ReturnType<Page['locator']>) => (touch ? l.tap() : l.click())
   const started = async (what: string) => { await expect.poll(() => ran, { message: what }).toEqual([`login in ${attic}`]); expect(p.url()).toContain(attic); await p.waitForTimeout(500); expect(ran.splice(0)).toHaveLength(1) }
+  const gone = async () => { await expect.poll(() => p.getByRole('tab', { name: 'Usage' }).count()).toBe(0); expect(await p.locator('.app > .chat').isVisible()).toBe(true) }
   try {
     await reports.get('Attic')!(data['Attic']!)
     await rewriteState(p, (state) => ({ ...state, general_agent: { machine: 'Attic', channel_id: attic } }))
@@ -76,8 +77,8 @@ for (const [size, touch] of [['phone', true], ['desktop', false]] as const) test
     await press(p.getByRole('group', { name: 'Attic', exact: true }).locator('.db-account-row').getByRole('button').first())
     await press(p.getByRole('menuitem', { name: 'Sign in again on Attic' }))
     await started('from its menu')
-    // The panel beside the page would lie over it.
-    if (!touch) await press(p.locator('.machines-button:visible').first())
+    // The question comes in that chat, which the panel lay over.
+    await gone()
     await f.go(p, '#/x/usage')
     const card = p.locator('.pl-account', { hasText: 'lantern@' })
     await press(card.getByRole('button', { name: 'Sign in again' }))
@@ -86,6 +87,11 @@ for (const [size, touch] of [['phone', true], ['desktop', false]] as const) test
     await f.go(p, '#/x/usage')
     await press(p.getByRole('button', { name: 'Connect a plan' }))
     await started('with no account')
+    if (touch) { await p.locator('.chat-header .menu').first().tap(); await p.waitForTimeout(700) }
+    await press(p.locator('.machines-button:visible').first()); await press(p.getByRole('tab', { name: 'Usage' }))
+    await press(p.locator('.machines-panel').getByRole('button', { name: 'Connect a plan' }))
+    await started('with no account, from Machines, with its chat behind it')
+    await gone()
   } finally { await p.context().close() }
 }, 120_000)
 
