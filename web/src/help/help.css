@@ -129,6 +129,8 @@
 .hs-talk[data-loud] .hs-voice > i:not(.hs-face) { height: 2.8em; animation: hs-voice .7s ease-in-out infinite alternate; animation-play-state: var(--ambient, running); }
 .hs-voice > i:nth-child(2n) { animation-delay: -.35s !important; }
 .hs-voice > i:nth-child(3n) { animation-delay: -.55s !important; }
+.help-stage:not([data-runs]) .hs-voice > i:is(:first-child, :last-child) { scale: 1 .4; }
+.help-stage:not([data-runs]) .hs-voice > i:is(:nth-child(2), :nth-last-child(2)) { scale: 1 .75; }
 @keyframes hs-voice { from { transform: scaleY(.35); } to { transform: scaleY(1.2); } }
 .hs-split { flex-direction: row; }
 .hs-split .hs-chat { position: relative; flex: 1; min-width: 0; }
@@ -421,6 +423,9 @@ html[data-walk] :is(.tip-layer, .tip-line) { visibility: hidden; }
   .help-show { width: 100%; }
 }
 /* Less motion: the picture stands on the beat that says the most (Scene.tsx), and the ring is there without coming. */
+/* A picture that stands draws nothing. */
+.help-stage:not([data-runs]) .hs-voice > i:not(.hs-face),
+.help-stage:not([data-runs]) .working-dots i,
 html[data-motion='reduce'] .walk-ring::after,
 html[data-motion='reduce'] .hs-shake[data-now] svg,
 html[data-motion='reduce'] .hs-talk[data-loud] .hs-voice > i:not(.hs-face),

@@ -1,8 +1,8 @@
 // The small moving pictures of Help, drawn from the app's own parts: sharp at any size, in the person's theme, and never of an
 // older version than the app. A picture is a row of beats; each belongs to a step of its topic, so the two go together.
-// It runs only while it is seen. With motion reduced it stands, and a press on a step shows that step.
+// It runs only while it is seen, in the window that is in use (still.ts). With motion reduced it stands, and a press on a step shows that step.
 
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { forDevice, type Device, type Per } from '../../../src/help/topics.ts'
 import { useReducedMotion } from '../viewport.ts'
 
@@ -10,16 +10,20 @@ import { useReducedMotion } from '../viewport.ts'
 export type Beat = { stay: number; step: number; at?: string; press?: true }
 export type Scene = { beats: Per<Beat[]>; /** The beat that says the most, where the picture stands. */ rest: Per<number>; Draw: (p: { n: number; device: Device }) => ReactNode }
 
+/** Another window is in use, or none: nothing moves meanwhile (still.ts). */
+const isStill = () => 'still' in document.documentElement.dataset
+const onStill = (heard: () => void) => { const watch = new MutationObserver(heard); watch.observe(document.documentElement, { attributeFilter: ['data-still'] }); return () => watch.disconnect() }
+
 /** `step`: the one he picked, or null: all in turn. */
 export function ScenePlayer({ scene, device, playing, step = null, onStep, small }: { scene: Scene; device: Device; playing: boolean; step?: number | null; onStep?: (step: number) => void; small?: boolean }) {
   const beats = forDevice(scene.beats, device), rest = forDevice(scene.rest, device)
-  const still = useReducedMotion(), stage = useRef<HTMLDivElement>(null)
+  const still = useReducedMotion(), rests = useSyncExternalStore(onStill, isStill), stage = useRef<HTMLDivElement>(null)
   const [seen, setSeen] = useState(false)
-  const runs = playing && seen && !still
+  const runs = playing && seen && !still && !rests
   const lastOf = (s: number) => beats.findLastIndex((b) => b.step === s)
   const [n, setN] = useState(runs ? 0 : rest)
   useEffect(() => {
-    const watch = new IntersectionObserver(([e]) => setSeen(e!.isIntersecting && document.visibilityState === 'visible'), { threshold: 0.3 })
+    const watch = new IntersectionObserver(([e]) => setSeen(e!.isIntersecting), { threshold: 0.3 })
     watch.observe(stage.current!)
     return () => watch.disconnect()
   }, [])
