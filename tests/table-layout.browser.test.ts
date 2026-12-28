@@ -215,6 +215,8 @@ test.skipIf(!ready)('in a narrow message on a wide screen, each row of a table i
       expect(wide).toBe('table-row')
       // A narrow pane: the message is 380px wide while the screen stays 1440px.
       await p.addStyleTag({ content: '.message > .message-body { width: 380px; max-width: 380px; }' })
+      // Whether it fits is asked anew in the next picture, before that is drawn.
+      await p.evaluate(() => new Promise((drawn) => requestAnimationFrame(() => requestAnimationFrame(drawn))))
       const m = await p.locator('.md-table-wrap').first().evaluate((el) => {
         const tr = el.querySelector('tbody tr')!
         const title = tr.querySelector('th > .md-cell')!.getBoundingClientRect()
