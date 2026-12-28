@@ -185,7 +185,7 @@ export const FELT = new Set(['wrong'])
 export type Spot = { f?: string; l: number; c: number }
 export type Cause = { w: (typeof WHYS)[number]; a: number; c: number; at?: Spot[] }
 export type TelemetryEvent = { k: Kind; t: number; m: number; v?: string; n?: string; s?: string; x?: number; y?: number; dx?: number; dy?: number; ms?: number; c?: number; frames?: number; late?: number; longestMs?: number; hz?: number; sp?: number; gap?: number; moves?: number; e?: string; at?: Spot[]; in?: Spot[]; ask?: number; wait?: number; tail?: number; up?: number; down?: number; fine?: number; sets?: number; by?: Cause[]; took?: Partial<Record<(typeof MIC_STEPS | typeof FILM_STEPS)[number], number>> }
-// ui: the commit of the screens the device ran, as its app told the hub (events.ts), never as the batch says.
+// ui: the commit of the screens the device ran, as its app told the hub (drawn), never as the batch says.
 // felt: the batch is a "felt wrong" mark (FELT).
 export type TelemetryBatch = { at: number; sent: number; session: string; size: [number, number]; app: string; ui?: string; dropped: number; felt?: 'wrong'; events: TelemetryEvent[] }
 
@@ -481,6 +481,14 @@ export class Telemetry {
     }
   }
 
+  // The app names its screens as it connects, and each page as it has drawn: a page that moves to newer ones on a line that
+  // stands is heard of by the second alone, and screens built into an app by the first alone. The later word holds.
+  private async drawn(device: string): Promise<string | undefined> {
+    const app = (await this.hub.store.deviceApps()).get(device), page = (await this.hub.store.deviceLoaded()).get(device)
+    // As short as an app says it.
+    return page?.commit && !(app?.ui && app.at > page.at) ? page.commit.slice(0, 12) : app?.ui?.commit
+  }
+
   private add(v: Viewer, body: Record<string, unknown>, agent: string, ui: string | undefined) {
     const events = (Array.isArray(body['events']) ? body['events'].slice(0, BATCH_EVENTS) : []).map((e) => cleanEvent(e, this.classes, this.pages, this.ours)).filter((e): e is TelemetryEvent => e !== null)
     const felt = typeof body['felt'] === 'string' && FELT.has(body['felt']) ? (body['felt'] as 'wrong') : undefined
@@ -518,7 +526,7 @@ export class Telemetry {
       // Turned off since the page last heard: it stops on this answer.
       if (!this.on) return { on: false, gen: this.gen }
       const body = await readJson(req, BATCH_BYTES)
-      const ui = (await this.hub.store.deviceApps()).get(v.device.id)?.ui?.commit
+      const ui = await this.drawn(v.device.id)
       // Checked after the body is read, the instant before it is written: a batch from before an erase
       // (held by another device, or on its way while Erase was pressed) is dropped, and its page told.
       if (this.on && body['gen'] === this.gen) this.add(v, body, String(req.headers['user-agent'] ?? ''), ui)

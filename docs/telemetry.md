@@ -26,7 +26,7 @@ What is recorded stays on the hub and is never sent anywhere else.
   What comes beside the events is rebuilt the same way: the app's label from a version, a build
   number and a platform out of a list (or a browser's family), and the page's session as a short
   mark the hub makes itself. The commit of the screens the device runs (`ui`) is added by the hub
-  from what the app told it when it connected, never taken from the batch.
+  from what the app told it, when it connected or when its page had drawn, whichever was later, never taken from the batch.
 - **When his devices connect:** while it records, and only with `VOCORUM_DEBUG=1` on the hub, the hub
   itself keeps when a socket of one of his own devices opens and closes: the kind of device, the close
   code, how long it was open (only when all of that time was recorded) and how many of his were open.

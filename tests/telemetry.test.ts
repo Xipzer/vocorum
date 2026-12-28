@@ -339,6 +339,32 @@ describe('on a hub', () => {
     await second.json('/client/telemetry', { method: 'POST', json: batch([event()]) })
   })
 
+  test('a batch names the screens its page drew, also after a move that the app has not connected again since', async () => {
+    const phone = await pairedDevice(t.hub, 'moved')
+    const id = (await t.hub.store.listDevices()).find((d) => d.name === 'moved')!.id
+    const app = (commit: string, seq: number) => t.hub.store.setDeviceApp(id, { version: '0.2.71', build: '5', platform: 'ios', ui: { commit, source: 'bundle', seq } })
+    const drew = (commit: string, seq: number, ago = 0) => phone.json('/client/ui/report', { method: 'POST', json: { status: 'loaded', seq, commit, ago } })
+    const said = async () => {
+      await phone.json('/client/telemetry', { method: 'POST', json: batch([event()]) })
+      const file = fs.readdirSync(path.join(dir(), id)).find((f) => !f.endsWith('.hub.jsonl'))!
+      return JSON.parse(fs.readFileSync(path.join(dir(), id, file), 'utf8').trim().split('\n').at(-1)!).ui
+    }
+    const [first, second, builtIn] = ['a'.repeat(12), 'b'.repeat(12), 'c'.repeat(12)]
+    await app(first, 3)
+    expect(await said()).toBe(first)
+    // He comes back: the app connects with the screens he left, and its page moves to the ones it had kept.
+    await drew(second.padEnd(40, 'b'), 4)
+    expect(await said()).toBe(second)
+    // A report that waited on the device is of before that.
+    await drew(first.padEnd(40, 'a'), 3, 3600)
+    expect(await said()).toBe(second)
+    // A new app draws its own screens, of which no page tells.
+    await new Promise((r) => setTimeout(r, 5))
+    await t.hub.store.setDeviceApp(id, { version: '0.2.72', build: '6', platform: 'ios', ui: { commit: builtIn, source: 'built-in', seq: 5 } })
+    expect(await said()).toBe(builtIn)
+    fs.rmSync(path.join(dir(), id), { recursive: true, force: true })
+  })
+
   test('a "felt wrong" mark is kept as one flagged batch with the screens the device runs, and listed for the owner', async () => {
     const phone = await pairedDevice(t.hub, 'felt')
     const id = (await t.hub.store.listDevices()).find((d) => d.name === 'felt')!.id
