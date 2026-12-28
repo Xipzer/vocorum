@@ -3,7 +3,7 @@
 // first steps; afterwards a row for each server, with what is wrong and its one button.
 
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
-import { api, type Move } from './api.ts'
+import { api, type Lacks, type Move } from './api.ts'
 import { Confirm } from './Confirm.tsx'
 import { Dialog } from './Dialog.tsx'
 import type { IconName } from './icons.tsx'
@@ -28,6 +28,9 @@ const STAGE = {
 const count = (n: number, one: string) => `${numberText(n)} ${one}${n === 1 ? '' : 's'}`
 
 const some = (all: string[]) => (all.length > 4 ? `${sideBySide(all.slice(0, 3), ', ')} and ${all.length - 3} more` : sideBySide(all, ', '))
+
+/** What another run may still get. */
+export const notCome = ({ messages, files }: Lacks) => `${[messages && count(messages, 'message'), files && count(files, 'file')].filter(Boolean).join(' and ')} did not come over`
 
 export type Row = { id: string; title: string; line: string; icon: IconName; state: 'done' | 'todo' | 'problem'; /** Nothing to see to: among the fine ones. */ quiet?: boolean; actions: ReactNode }
 export type Moving = { /** For the first steps. */ line: string; /** Under way, or stopped half-way. */ now: boolean; press: (() => void) | null; rows: Row[]; needs: number; servers: string[]; question: ReactNode }
@@ -77,7 +80,7 @@ export function useMove(): Moving | null {
         quiet: g.state === 'step',
         icon: g.state === 'step' ? 'tick' : g.state === 'reading' ? 'download' : 'warn',
         state: g.state === 'step' || g.state === 'reading' ? 'done' : g.state === 'off' ? 'problem' : 'todo',
-        line: { step: 'In step with Discord', off: 'Discord side is not running', reading: g.left ? `Bringing its history over, about ${count(g.left, 'minute')} left` : g.of ? `Bringing its history over: ${g.read} of ${count(g.of, 'channel')}` : 'Bringing its history over', behind: 'Discord has newer messages', unknown: 'Discord did not answer' }[g.state],
+        line: { step: 'In step with Discord', off: 'Discord side is not running', reading: g.left ? `Bringing its history over, about ${count(g.left, 'minute')} left` : g.of ? `Bringing its history over: ${g.read} of ${count(g.of, 'channel')}` : 'Bringing its history over', behind: g.lacks ? notCome(g.lacks) : 'Discord has newer messages', unknown: 'Discord did not answer' }[g.state],
         actions: <>
           <StopButton onClick={() => setAsking('stop')} />
           {(g.state === 'off' || g.state === 'behind') && <PressButton className="button" onPress={() => tell(api.mendMove)}>{g.state === 'off' ? 'Start' : 'Catch up'}</PressButton>}

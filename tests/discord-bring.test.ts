@@ -14,7 +14,7 @@ import { memberDevice, pairedDevice, startTestHub } from './helpers.ts'
 import { BOT, G, GENERAL, routes, SAM, SHED, madeUpDiscord } from './move-kit.ts'
 
 const TOKEN = `${'a'.repeat(26)}.bbbbbb.${'c'.repeat(38)}`, APP = '1500000000000000098', BOARD = '1500000000000000104', MONEY = '1500000000000000105'
-let t: Awaited<ReturnType<typeof startTestHub>>, sam: Awaited<ReturnType<typeof pairedDevice>>, fake: http.Server, answers = true, asked: Array<{ method: string; path: string; body: unknown }> = [], flags = 0, gives = true
+let t: Awaited<ReturnType<typeof startTestHub>>, sam: Awaited<ReturnType<typeof pairedDevice>>, fake: http.Server, answers = true, asked: Array<{ method: string; path: string; body: unknown }> = [], flags = 0, gives = true, files = 200
 const saved = { ...process.env }, was = { ...routes }
 const file = () => path.join(t.paths.root, 'discord-bring.json')
 const now = () => sam.json<Bring>('/client/setup/bring')
@@ -28,6 +28,8 @@ const paste = async (token: unknown) => { const r = await sam.fetch('/client/set
 beforeAll(async () => {
   const inner = madeUpDiscord()
   fake = http.createServer((req, res) => {
+    // Discord's file server, which knows no bot.
+    if (req.url!.startsWith('/files/')) return void res.writeHead(files, { 'content-type': 'text/plain' }).end('Roses, then beans')
     if (!answers) return void res.writeHead(503).end()
     if (req.headers.authorization !== `Bot ${TOKEN}`) return void res.writeHead(401, { 'content-type': 'application/json' }).end('{"code":0}')
     let body = ''
@@ -164,6 +166,40 @@ test('what was cut off with the computer goes on by itself', async () => {
   expect((await now()).servers[0]!.state).toBe('reading')
   await isHere()
 }, 120_000)
+
+test('a file that did not come is said, and comes by itself once Discord gives it', async () => {
+  const at = `/channels/${GENERAL}/messages`, url = `${new URL(process.env['VOCORUM_DISCORD_API']!).origin}/files/plan.txt`, id = '1500000000000001301'
+  const channels = `/guilds/${G}/channels`, one = { id: '1500000000000001302', filename: 'plan.txt', size: 17, content_type: 'text/plain', url }
+  routes[at] = [...(was[at] as object[]), { ...(was[at] as object[])[0], id, content: 'The plan', attachments: [one] }]
+  routes[channels] = (was[channels] as Array<{ id: string }>).map((c) => (c.id === GENERAL ? { ...c, last_message_id: id } : c))
+  routes[`${at}/${id}`] = (routes[at] as object[]).at(-1)
+  const lacks = async () => (await now()).servers[0]!.lacks, run = () => JSON.parse(fs.readFileSync(file(), 'utf8')).run as { at: string; tries?: number }
+  const bring = async () => { expect((await sam.fetch(`/client/setup/bring/${G}`, { method: 'POST', json: {} })).status).toBe(200); await isHere() }
+  files = 503
+  await bring()
+  expect(await lacks()).toEqual({ messages: 0, files: 1, refused: 0 })
+  const first = run()
+  await goOnBringing(t.paths, Date.parse(first.at) + 9 * 60_000)
+  expect(run()).toEqual(first)
+  await goOnBringing(t.paths, Date.parse(first.at) + 11 * 60_000)
+  expect(run().tries).toBe(1)
+  await isHere()
+  // Each time it waits twice as long.
+  const second = run()
+  await goOnBringing(t.paths, Date.parse(second.at) + 11 * 60_000)
+  expect(run()).toEqual(second)
+  // Named and not given out: nobody gets it, and nothing asks for it again.
+  files = 404
+  await bring()
+  expect(await lacks()).toEqual({ messages: 0, files: 0, refused: 1 })
+  const third = run()
+  await goOnBringing(t.paths, Date.parse(third.at) + 25 * 3600_000)
+  expect(run()).toEqual(third)
+  files = 200
+  await bring()
+  expect(await lacks()).toBeUndefined()
+}, 240_000)
+
 test('a server the bot was put out of stays named, and does not keep the next one from coming', async () => {
   const login = JSON.parse(fs.readFileSync(file(), 'utf8')), gone = { id: '1500000000000000777', name: 'Old Shed' }
   fs.writeFileSync(file(), JSON.stringify({ ...login, asked: [gone, ...login.asked] }))

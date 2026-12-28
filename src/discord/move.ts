@@ -4,7 +4,7 @@
 import path from 'node:path'
 import type { HubPaths } from '../config.ts'
 import type { Check } from '../doctor.ts'
-import { startDiscordJob, notWhileUpdating, readsOf, startHistory, namesFromTerminal, togetherByHand, trustNow, withoutCopy } from './connect.ts'
+import { againAfter, comesAgain, lacksOf, startDiscordJob, notWhileUpdating, readsOf, startHistory, namesFromTerminal, togetherByHand, trustNow, withoutCopy, type Lacks } from './connect.ts'
 import { discordRuns, lookAtDiscord, startDiscordSide, type Found } from './theirs.ts'
 import { machineName } from '../machine-names.ts'
 import { jobs, openHubDb, readJson } from './local.ts'
@@ -18,7 +18,7 @@ import { discordPeer, going, readSide, type ConnectStage } from './side.ts'
 export const DISCORD_MOVE_FEATURE = 'discord-move'
 
 /** off: the Discord side does not run. reading: the history is on its way. behind: Discord has something newer than is here. */
-export type InStep = { id: string; name: string; state: 'step' | 'off' | 'reading' | 'behind' | 'unknown'; read?: number; of?: number; /** Minutes left, at the pace since it was first asked. */ left?: number }
+export type InStep = { id: string; name: string; state: 'step' | 'off' | 'reading' | 'behind' | 'unknown'; read?: number; of?: number; /** Minutes left, at the pace since it was first asked. */ left?: number; /** Of one that is behind: messages and files that did not come. */ lacks?: Lacks }
 export type Move = {
   /** Asked for at the hub's own computer: only there it is begun. */
   here: boolean
@@ -116,7 +116,8 @@ export async function inStep(paths: HubPaths): Promise<InStep[]> {
         // Also one that was deleted here has come.
         if (last && !(await hub.execute({ sql: 'SELECT 1 FROM message_origins WHERE message_id = CAST(? AS INTEGER)', args: [last.id] })).rows.length) return { ...g, state: 'behind' }
       }
-      return { ...g, state: 'step' }
+      const lacks = lacksOf(reads[g.id])
+      return comesAgain(lacks) ? { ...g, state: 'behind', lacks: lacks! } : { ...g, state: 'step' }
     }))
   } finally {
     hub.close()
@@ -127,7 +128,7 @@ const LINE: Record<InStep['state'], (g: InStep) => string> = {
   step: () => 'In step with Discord',
   off: () => 'Discord side is not running',
   reading: (g) => (g.of ? `History: ${g.read} of ${g.of} channels and threads` : 'History is on its way'),
-  behind: () => 'Discord has newer messages',
+  behind: (g) => (g.lacks ? `${g.lacks.messages + g.lacks.files} of its messages or files did not come over` : 'Discord has newer messages'),
   unknown: () => 'Discord did not answer',
 }
 
@@ -160,6 +161,7 @@ export class CatchUp {
   private last = 0
   private seen = 0
   private ran: boolean | null = null
+  private tries = 0
 
   constructor(private readonly paths: HubPaths) {}
 
@@ -181,7 +183,11 @@ export class CatchUp {
     await trustNow(this.paths)
     const runs = await discordRuns(this.paths), back = runs && this.ran !== true
     this.ran = runs
-    if (!runs || !(slept || back || now - this.last > DAY || (now - this.last > 5 * LOOK_MS && this.waits()))) return
+    const reads = readsOf(this.paths), short = (readSide(this.paths)?.servers ?? []).some((g) => comesAgain(lacksOf(reads[g.id])))
+    if (!short) this.tries = 0
+    const again = short && now - this.last > againAfter(this.tries)
+    if (!runs || !(slept || back || again || now - this.last > DAY || (now - this.last > 5 * LOOK_MS && this.waits()))) return
+    if (again) this.tries++
     this.last = now
     await startHistory(this.paths, dataDir, { quick: true })
   }

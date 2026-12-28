@@ -95,6 +95,16 @@ for (const size of ['desktop', 'phone'] as const) {
       await expect.poll(() => row.getByRole('status').textContent(), { timeout: 10_000 }).toBe('Here, with 11 channels')
       expect(await row.innerText()).toContain('13 people came along as names. Invite them')
       await shot(p, `${size}-6-here`)
+      // A bad line for a minute: it is said there, not in the hub's log alone.
+      now.say = has({ state: 'here', people: 1, lacks: { messages: 0, files: 3, refused: 1 } })
+      await expect.poll(() => row.innerText(), { timeout: 70_000, interval: 1_000 }).toMatch(/Here, with 12 channels\s+Try again\s+3 files did not come over\./)
+      await shot(p, `${size}-9-lacks`)
+      await row.getByRole('button', { name: 'Try again' }).click()
+      await expect.poll(() => asked.at(-1)).toBe(`POST ${G.id}`)
+      now.say = has({ state: 'here', people: 1, lacks: { messages: 0, files: 0, refused: 1 } })
+      await expect.poll(() => row.innerText(), { timeout: 10_000 }).toContain('Discord did not give 1 file.')
+      expect(await row.getByRole('button').count()).toBe(0)
+      await shot(p, `${size}-10-refused`)
     } finally { await p.context().close() }
   }, 120_000)
 

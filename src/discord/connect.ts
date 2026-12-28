@@ -119,9 +119,23 @@ async function joinServers(config: HubConfig, paths: HubPaths, machine: string, 
   }
 }
 
-type Reads = Record<string, { channels: number; threads: number; complete: number; whole?: boolean; unreadable?: string[] } | undefined>
+export type Read = { channels: number; threads: number; complete: number; whole?: boolean; unreadable?: string[]; files_failed?: number; files_refused?: number; gaps?: Record<string, { missing: number }> }
+type Reads = Record<string, Read | undefined>
 /** How far each server was read, from the import's report. */
 export const readsOf = (paths: HubPaths) => readJson<{ guilds?: Reads }>(path.join(paths.root, 'import', 'report.json'), {}).guilds ?? {}
+
+/** What the last run could not get of a server. `refused`: files Discord names and does not give out, whoever asks again. */
+export type Lacks = { messages: number; files: number; refused: number }
+export function lacksOf(read: Read | undefined): Lacks | null {
+  const refused = read?.files_refused ?? 0, files = Math.max(0, (read?.files_failed ?? 0) - refused), messages = Object.values(read?.gaps ?? {}).reduce((n, g) => n + g.missing, 0)
+  return messages + files + refused ? { messages, files, refused } : null
+}
+/** Another run may get it. */
+export const comesAgain = (lacks: Lacks | null) => lacks !== null && lacks.messages + lacks.files > 0
+
+/** When what did not come is asked for again: after ten minutes, then each time twice as long, for some two days. */
+export const AGAIN_MS = 10 * 60_000
+export const againAfter = (tries: number) => (tries < 8 ? AGAIN_MS * 2 ** tries : Infinity)
 
 /** What Discord has and the hub lacks. `quick`: only the chats with something newer than the last run read, once all was read. */
 export async function startHistory(paths: HubPaths, dataDir: string, { quick: wanted = false } = {}) {

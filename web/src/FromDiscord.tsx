@@ -11,7 +11,7 @@ import { failureText } from './failure.ts'
 import { onlineHome } from './home-machine.ts'
 import { goTo } from './layers.ts'
 import { Icon } from './icons.tsx'
-import type { Row as HealthRow } from './MoveFromDiscord.tsx'
+import { notCome, type Row as HealthRow } from './MoveFromDiscord.tsx'
 import * as outbox from './outbox.ts'
 import { PasteField } from './PasteField.tsx'
 import { PressButton } from './PressButton.tsx'
@@ -53,7 +53,7 @@ export function useBring(task?: string) {
     return () => { clearInterval(timer); document.removeEventListener('visibilitychange', read) }
   }, [offered, online, pace, tell])
   if (!offered || now?.offered === false) return null
-  const begun = (now?.servers ?? []).filter((g) => g.state !== 'found'), one = begun.find((g) => g.state === 'reading') ?? begun.find((g) => g.state === 'stopped')
+  const begun = (now?.servers ?? []).filter((g) => g.state !== 'found'), one = begun.find((g) => g.state === 'reading') ?? begun.find((g) => g.state === 'stopped') ?? begun.find(short)
   const press = () => {
     setOpen(true)
     // The first look at it failed, or is on its way.
@@ -67,12 +67,12 @@ export function useBring(task?: string) {
     servers: begun.map((g) => g.id),
     // Skipped tips do not take it away.
     rows: !begun.length ? [{ id: 'discord-bring', title: 'Move from Discord', quiet: true, icon: 'download', state: 'done', line: 'Channels, messages and people come here', actions: <button className="button" onClick={press}>Bring your server over</button> } satisfies HealthRow] : begun.map((g): HealthRow => ({
-      id: `discord-server ${g.id}`, title: g.name, quiet: g.state === 'here',
-      icon: g.state === 'here' ? 'tick' : g.state === 'reading' ? 'download' : 'warn', state: g.state === 'stopped' ? 'todo' : 'done',
-      line: g.state === 'here' ? 'Came over from Discord' : said(g).replace(/^./, (c) => c.toUpperCase()),
+      id: `discord-server ${g.id}`, title: g.name, quiet: g.state === 'here' && !short(g),
+      icon: short(g) ? 'warn' : g.state === 'here' ? 'tick' : g.state === 'reading' ? 'download' : 'warn', state: g.state === 'stopped' ? 'todo' : 'done',
+      line: g.state === 'here' && !short(g) ? 'Came over from Discord' : said(g).replace(/^./, (c) => c.toUpperCase()),
       actions: g.state === 'reading' || (g.state === 'here' && reading) ? null : <>
         {!reading && <button className="button" onClick={() => setEnding(true)}>Done with Discord</button>}
-        <PressButton className="button" onPress={() => tell(() => api.bringServer(g.id)).catch((e) => { store.fail(failureText(e)); return false })}>{g.state === 'here' ? 'Bring what is new' : 'Go on'}</PressButton>
+        <PressButton className="button" onPress={() => tell(() => api.bringServer(g.id)).catch((e) => { store.fail(failureText(e)); return false })}>{short(g) ? 'Try again' : g.state === 'here' ? 'Bring what is new' : 'Go on'}</PressButton>
       </>,
     })),
     sheet: open ? now && <BringSheet now={now} tell={tell} task={task} onClose={() => setOpen(false)} />
@@ -82,7 +82,8 @@ export function useBring(task?: string) {
   }
 }
 
-const said = (g: Server) => g.state === 'stopped' ? 'stopped half-way' : g.left ? `about ${count(g.left, 'minute')} left` : g.of ? `${numberText(g.read ?? 0)} of ${g.of > g.channels ? `${numberText(g.of)} channels and threads` : count(g.of, 'channel')}` : 'reading its channels'
+const short = (g: Server) => g.state === 'here' && !!g.lacks && g.lacks.messages + g.lacks.files > 0
+const said = (g: Server) => short(g) ? notCome(g.lacks!) : g.state === 'stopped' ? 'stopped half-way' : g.left ? `about ${count(g.left, 'minute')} left` : g.of ? `${numberText(g.read ?? 0)} of ${g.of > g.channels ? `${numberText(g.of)} channels and threads` : count(g.of, 'channel')}` : 'reading its channels'
 
 const Step = ({ n, children }: { n: number; children: ReactNode }) => <li><span className="bring-n" aria-hidden="true">{n}</span><div>{children}</div></li>
 const Outside = ({ to, className, children }: { to: string; className: string; children: ReactNode }) => <a className={className} href={to} target="_blank" rel="noreferrer noopener">{children}</a>
@@ -152,10 +153,11 @@ function ServerRow({ server: g, link, tell }: { server: Server; link: string; te
         {g.state === 'reading' && <span className="connect-progress" aria-hidden="true"><i style={{ width: `${100 * (g.read ?? 0) / (g.of || 1)}%` }} /></span>}
       </div>
       {(g.state === 'found' || g.state === 'stopped') && !shut && <PressButton className="button success" onPress={go}>{g.state === 'found' ? 'Bring it over' : 'Go on'}</PressButton>}
-      {g.state === 'here' && <Icon name="check" size={20} />}
+      {short(g) ? <PressButton className="button" onPress={go}>Try again</PressButton> : g.state === 'here' && <Icon name="check" size={20} />}
       {bad ? <p className="bring-bad" role="alert">{bad}</p>
         : shut ? <p>The bot may not read anything there. <Outside to={link} className="link-button">Add it again</Outside></p>
         : g.closed.length > 0 && g.state !== 'reading' && <p>The bot may not see {inSentence(some(g.closed.map((c) => `#${c}`)))}. {g.closed.length === 1 ? 'It stays' : 'They stay'} on Discord.</p>}
+      {short(g) ? <p>{notCome(g.lacks!)}.</p> : g.state === 'here' && !!g.lacks && <p>Discord did not give {count(g.lacks.refused, 'file')}.</p>}
       {g.state === 'here' && !!g.people && g.people > 1 && <p>{count(g.people - 1, 'person', 'people')} came along as names. <button className="link-button" onClick={() => sessionActions.settings?.('invite')}>Invite them</button></p>}
     </div>
   )

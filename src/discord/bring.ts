@@ -8,7 +8,7 @@ import { P } from '../access.ts'
 import { HttpError } from '../auth.ts'
 import type { HubPaths } from '../config.ts'
 import type { Overwrite } from '../store.ts'
-import { readsOf } from './connect.ts'
+import { AGAIN_MS, againAfter, comesAgain, lacksOf, readsOf, type Lacks } from './connect.ts'
 import { detach, jobs, readJson, writeJson } from './local.ts'
 import { iconOf, minutesLeft } from './icons.ts'
 import { DiscordRest, restOf, TEXT_TYPES } from './rest.ts'
@@ -21,10 +21,10 @@ import { theirsHere } from './move.ts'
 export const DISCORD_BRING_FEATURE = 'discord-bring'
 
 /** `closed`: its channels the bot may not read, by name. stopped: begun, and nothing works on it now. */
-export type BringServer = { id: string; name: string; icon: string | null; channels: number; people: number | null; written: boolean; closed: string[]; state: 'found' | 'reading' | 'here' | 'stopped'; read?: number; of?: number; left?: number }
+export type BringServer = { id: string; name: string; icon: string | null; channels: number; people: number | null; written: boolean; closed: string[]; state: 'found' | 'reading' | 'here' | 'stopped'; read?: number; of?: number; left?: number; /** Of one that is here: what did not come. */ lacks?: Lacks }
 export type Bring = { /** Not beside a Kimaki on Discord: that way is better (move.ts). */ offered: boolean; /** The agent of the hub's computer, which can do all this too. */ agent: string | null; /** What comes next: its token, the bot's server, or what to bring. */ stage: 'token' | 'server' | 'ready'; link: string | null; failed: string | null; servers: BringServer[] }
 
-type Run = { at: string; servers: string[] }
+type Run = { at: string; servers: string[]; /** Runs of its own accord, one after another, for what did not come. */ tries?: number }
 type Kept = { token: string; bot: Named; /** Its number in a link: an old bot's own is another. */ app: string; asked: Named[]; run?: Run; /** Whose bot it is, where that made the account the owner's. */ owner?: string }
 
 const file = (paths: HubPaths) => path.join(paths.root, 'discord-bring.json')
@@ -166,7 +166,8 @@ export async function bringNow(paths: HubPaths): Promise<Bring> {
         const left = read ? minutesLeft(g.id, got, of) : null
         return { ...g, state: 'reading', ...(of > 0 && { read: got, of }), ...(left !== null && { left }) }
       }
-      return { ...g, state: read?.whole ? 'here' : 'stopped' }
+      const lacks = read?.whole ? lacksOf(read) : null
+      return { ...g, state: read?.whole ? 'here' : 'stopped', ...(lacks && { lacks }) }
     }),
   }
 }
@@ -184,25 +185,31 @@ export async function bringServer(paths: HubPaths, id: string): Promise<void> {
 
 const left = (paths: HubPaths, asked: Named[]) => { const report = readsOf(paths); return asked.filter((g) => !report[g.id]?.whole).map((g) => g.id) }
 
-async function read(paths: HubPaths, servers: string[], quick: boolean) {
-  keep(paths, { ...kept(paths)!, run: { at: new Date().toISOString(), servers } })
+async function read(paths: HubPaths, servers: string[], quick: boolean, tries = 0) {
+  keep(paths, { ...kept(paths)!, run: { at: new Date().toISOString(), servers, ...(tries && { tries }) } })
   await detach(paths, 'import', ['discord', 'import', ...servers, '--bring', ...(quick ? ['--quick'] : [])])
 }
 
 // One that failed ends in its own words, and gets time. One that was cut off has none.
-const AGAIN_MS = 10 * 60_000, CUT_OFF_MS = 60_000
-/** What was cut off (the computer went off), and what waited for another server, goes on by itself. */
+const CUT_OFF_MS = 60_000
+/** What was cut off (the computer went off), what waited for another server, and what did not come, goes on by itself. */
 export async function goOnBringing(paths: HubPaths, now = Date.now()): Promise<void> {
   const login = kept(paths)
-  if (!login || !left(paths, login.asked).length || (await running(paths))) return
+  if (!login) return
+  const before = login.run, at = Date.parse(before?.at ?? '') || 0, tries = before?.tries ?? 0, report = readsOf(paths)
+  const lacking = now - at < againAfter(tries) ? [] : login.asked.filter((g) => comesAgain(lacksOf(report[g.id]))).map((g) => g.id)
+  if ((!left(paths, login.asked).length && !lacking.length) || (await running(paths))) return
   const there = await serversOf(login)
   if (!Array.isArray(there)) return
   // One the bot was put out of ends a run where it stands, and those after it would never come.
-  const servers = left(paths, login.asked).filter((id) => there.some((g) => g.id === id))
-  const before = login.run, same = before && servers.every((id) => before.servers.includes(id))
-  if (!servers.length) return
-  if (same) {
-    const at = Date.parse(before.at), last = lastRun(paths), cutOff = Date.parse(last.started ?? '') >= at && !last.finished
+  const open = (ids: string[]) => ids.filter((id) => there.some((g) => g.id === id))
+  const servers = open(left(paths, login.asked)), short = open(lacking)
+  if (!servers.length) {
+    if (short.length) await read(paths, short, true, tries + 1)
+    return
+  }
+  if (before && servers.every((id) => before.servers.includes(id))) {
+    const last = lastRun(paths), cutOff = Date.parse(last.started ?? '') >= at && !last.finished
     if (now - at < (cutOff ? CUT_OFF_MS : AGAIN_MS)) return
   }
   await read(paths, servers, false)
