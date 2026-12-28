@@ -542,7 +542,7 @@ export class HubStore {
     await this.addColumn('pairings', 'created_at', 'INTEGER')
     // The device a code was asked for on (Add a device): signed out, its open codes go with it.
     await this.addColumn('pairings', 'made_by', 'TEXT')
-    // Where Apple rings the app for a call. A hub before it writes a row without one: then a call comes as an alert.
+    // Where Apple rings the app for a call. A new row of a hub before it has none: then a call comes as an alert.
     await this.addColumn('push_subscriptions', 'calls', 'TEXT')
     // How many a code lets in, each once. used_at is set with the last one, so what is used up reads as it always did.
     await this.addColumn('pairings', 'places', 'INTEGER NOT NULL DEFAULT 1')

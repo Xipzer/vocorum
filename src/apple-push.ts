@@ -83,11 +83,12 @@ export class ApplePush {
     }
     if (answer.status === 410 || answer.reason === 'BadDeviceToken' || answer.reason === 'DeviceTokenNotForTopic') return 'gone'
     if (answer.status === 403) {
+      // A key may be good for alerts alone. The alert that follows says whether it is good at all, signed in with the same token:
+      // Apple takes no new one at every call.
+      if (headers['apns-push-type'] === 'voip' && answer.reason !== 'ExpiredProviderToken') return 'refused'
       key.token = null
       // The clock moved, or the token grew old on the way: a new one is made for the next try.
       if (answer.reason === 'ExpiredProviderToken') return 'later'
-      // A key may be good for alerts alone. The alert that follows says whether it is good at all.
-      if (headers['apns-push-type'] === 'voip') return 'refused'
       if (key.state !== 'refused') console.error(`[apple push] Apple refused the ${service} key (${answer.reason}): it is tried again every hour, or at once when it is replaced`)
       Object.assign(key, { state: 'refused', refusedAt: Date.now() })
       return 'refused'

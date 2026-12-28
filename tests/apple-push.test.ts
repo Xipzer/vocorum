@@ -261,7 +261,8 @@ test('a call rings an app that is closed the way Apple has for calls, with not a
 
   // Apple's key is not good for calls: this one comes as an alert, and so does all else after it.
   answers = [{ status: 403, reason: 'Forbidden' }]
-  expect((await rung()).first.map((x) => x.path)).toEqual([`/3/device/${token()}`])
+  const signedIn = taken[0]!.headers.authorization, alert = (await rung()).first
+  expect(alert.map((x) => [x.path, x.headers.authorization])).toEqual([[`/3/device/${token()}`, signedIn]])
   expect(await t.hub.notifications.appleHealth()).toEqual(['ready'])
 
   // The same iPhone, signed in again under a new address for its alerts: it rings once, for whoever is in now.
