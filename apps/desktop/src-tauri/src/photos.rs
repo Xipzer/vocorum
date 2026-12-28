@@ -710,8 +710,9 @@ mod ios {
     tauri::async_runtime::spawn(async move {
       let result = async {
         let _turn = tokio::select! {
-          turn = video_turn().acquire() => turn.map_err(|_| CANCELLED.to_string())?,
+          biased;
           _ = stop.notified() => return Err(CANCELLED.to_string()),
+          turn = video_turn().acquire() => turn.map_err(|_| CANCELLED.to_string())?,
         };
         let made = call::<VideoFile>(&app, "videoPrepare", json!({ "id": id, "job": number }));
         tokio::pin!(made);
