@@ -199,3 +199,39 @@ test.skipIf(!ready)('turning the phone keeps a secret he is writing', async () =
     expect(await written()).toEqual(['', ''])
   } finally { await p.context().close() }
 }, 60_000)
+
+// So narrow that it is drawn as a phone's, all of Settings is drawn anew (an iPad's half of the screen, a small window).
+test.skipIf(!ready)('making the window narrow and wide again keeps the code he made and the name he typed; leaving the page does not', async () => {
+  const p = await f.page('desktop'), over = p.locator('.settings-behind > .behind'), name = p.getByLabel('Device name', { exact: true })
+  const code = (n: number) => p.locator('.settings-layer').getByText(`K7M 2Q${n}`, { exact: true }), row = (label: RegExp) => p.locator('.settings-nav-item', { hasText: label })
+  let made = 0
+  await p.route('**/client/devices/pair', (r) => r.fulfill({ json: { id: `c${++made}`, places: 1, taken: [], code: `K7M2Q${made}`, expires_at: Date.now() + 600_000, hub: null, qr: `http://203.0.113.7:47080/?code=ABCDEFGHJ${made}`, app_link: null, downloads: [] } }))
+  await p.route('**/client/codes/*', (r) => r.fulfill({ json: { open: true, taken: [], places: 1 } }))
+  try {
+    await f.go(p, `#/c/${f.demo.kimaki.id}`)
+    await p.locator('.user-audio').getByRole('button', { name: 'Open settings' }).click()
+    await row(/^Devices$/).click()
+    await p.getByRole('button', { name: 'Make a code' }).click()
+    await code(1).waitFor()
+    await p.getByRole('button', { name: 'Advanced setup' }).click()
+    await name.fill('Kitchen iPad')
+    // With room for a computer's rows still, and without.
+    for (const width of [720, 390]) {
+      await p.setViewportSize({ width, height: 700 })
+      await p.locator('.settings-layer.phone').waitFor()
+      // (Upright its page lies under that of the name, out of sight.)
+      await code(1).waitFor({ state: 'attached' })
+      if (width === 390) await over.last().getByRole('heading', { name: 'Advanced setup' }).waitFor()
+      expect(await name.inputValue()).toBe('Kitchen iPad')
+    }
+    await p.setViewportSize({ width: 1280, height: 800 })
+    await row(/^Devices$/).waitFor()
+    await code(1).waitFor()
+    expect(await name.inputValue()).toBe('Kitchen iPad')
+    expect(made).toBe(1)
+    await row(/^Privacy$/).click()
+    await row(/^Devices$/).click()
+    await p.getByRole('button', { name: 'Make a code' }).waitFor()
+    expect(await code(1).count()).toBe(0)
+  } finally { await p.context().close() }
+}, 60_000)

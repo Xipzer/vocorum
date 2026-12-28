@@ -141,7 +141,7 @@ function SubNav({ label, names, at, still, go }: { label: string; names: string[
 /** From this width on a page has room for two buttons beside the words of a row. */
 const ROOMY = 560
 /** A phone's page, which says whether there is that room (PageRoom). */
-function Content({ children }: { children: ReactNode }) {
+function Content({ holds, children }: { holds: Held | null; children: ReactNode }) {
   const page = useRef<HTMLDivElement>(null)
   const [roomy, setRoomy] = useState(() => window.innerWidth >= ROOMY)
   useLayoutEffect(() => {
@@ -151,8 +151,7 @@ function Content({ children }: { children: ReactNode }) {
     seen.observe(page.current!)
     return () => seen.disconnect()
   }, [])
-  const [holds] = useState(() => new Held(roomy))
-  holds.roomy = roomy
+  if (holds) holds.drawn = roomy ? 'phone, roomy' : 'phone'
   return <div ref={page} className="settings-content"><PageRoom.Provider value={roomy}><PageHolds.Provider value={holds}>{children}</PageHolds.Provider></PageRoom.Provider></div>
 }
 
@@ -617,8 +616,16 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, foot
     return () => window.clearTimeout(timer)
   }, [off])
 
+  // What its open page holds goes along as a window made narrow or wide draws all of it another way (useKept),
+  // from a phone's to a computer's by way of an iPad's, until he leaves that page.
+  const holds = useRef<{ id: string; of: Held } | null>(null), open = section ?? off
+  if (open !== null && holds.current?.id !== open) holds.current = { id: open, of: new Held() }
+  // Not as it is drawn: for a moment there neither he nor the page going off is in it.
+  useEffect(() => { if (open === null) holds.current = null }, [open])
+  if (holds.current && !phone) holds.current.of.drawn = dialog ? 'dialog' : 'window'
+
   if (phone) {
-    const top = section ?? off
+    const top = open
     const going = section === null
     // Opened from a channel's page, it was pushed over it and goes Back; otherwise it closes (SheetDismiss).
     const goesBack = Boolean(from) && !compactFrame
@@ -669,7 +676,7 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, foot
                 {compactFrame ? dismiss : <span />}
               </header>
               <PageHead.Provider value={setInner}>
-                <BehindAt.Provider value={behind}><Content>{going ? page.current?.body : children}</Content></BehindAt.Provider>
+                <BehindAt.Provider value={behind}><Content holds={holds.current?.of ?? null}>{going ? page.current?.body : children}</Content></BehindAt.Provider>
               </PageHead.Provider>
             </div>
           )}
@@ -719,7 +726,7 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, foot
               </button>
             </header>
             <div className="settings-body" key={section}>
-              <div className="settings-content">{children}</div>
+              <div className="settings-content"><PageHolds.Provider value={holds.current?.of ?? null}>{children}</PageHolds.Provider></div>
             </div>
           </div>
         </div>
@@ -732,7 +739,7 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, foot
       {side}
       <div className="settings-main">
         <div className="settings-content" key={section}>
-          {children}
+          <PageHolds.Provider value={holds.current?.of ?? null}>{children}</PageHolds.Provider>
         </div>
         <div className="settings-tools">
           <button className="settings-close" onClick={close} aria-label={`Close ${label.toLowerCase()}`} title="Close (Esc)">

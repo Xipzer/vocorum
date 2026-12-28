@@ -231,23 +231,26 @@ export function ColourChoice({ target, label, value: saved, onSave, disabled, gr
  *  has one thing at its right, and what more there is to do stands on the page behind it (Behind). */
 export const PageRoom = createContext(true)
 export const useRoomy = () => useContext(PageRoom)
-/** What the parts of a page hold (useKept), kept by the page they stand on (Settings.tsx, Content). */
+/** What the parts of a page hold (useKept), kept by the settings that page is in (Settings.tsx, Shell). `drawn`: how the page is
+ *  drawn now, in a dialog, a window of its own, or a phone's with room or without. */
 export class Held {
-  roomy: boolean
+  drawn = ''
   values = new Map<string, unknown>()
   private told = new Set<() => void>()
-  constructor(roomy: boolean) { this.roomy = roomy }
   hear = (tell: () => void) => { this.told.add(tell); return () => void this.told.delete(tell) }
   put(id: string, value: unknown) { this.values.set(id, value); for (const tell of [...this.told]) tell() }
 }
 export const PageHolds = createContext<Held | null>(null)
 /** As useState, for what he made, typed or opened in a part of a page. A phone laid on its side has the room, and draws such a part
- *  another way: the one that stands there then goes on with it, and so does the first as he turns it back. One that goes by itself
- *  takes it along. `id`: the same in both, and in no other. */
+ *  another way, as does a window made narrow or wide: the one that stands there then goes on with it, and so does the first as he
+ *  turns it back. One that goes by itself takes it along. `id`: the same in both, and in no other. */
 export function useKept<T>(id: string, first: T | (() => T)): [T, (next: SetStateAction<T>) => void] {
-  const page = useContext(PageHolds), roomy = useRoomy(), [own] = useState(() => new Held(roomy)), held = page ?? own, [began] = useState(first)
+  const page = useContext(PageHolds), roomy = useRoomy(), [own] = useState(() => new Held()), held = page ?? own, [began] = useState(first)
   const read = () => (held.values.has(id) ? held.values.get(id) as T : began), value = useSyncExternalStore(held.hear, read)
-  useEffect(() => () => { if (held.roomy === roomy) held.values.delete(id) }, [held, roomy, id])
+  useEffect(() => {
+    const drawn = held.drawn
+    return () => { if (held.drawn === drawn) held.values.delete(id) }
+  }, [held, roomy, id])
   return [value, (next) => held.put(id, next instanceof Function ? next(read()) : next)]
 }
 /** Whether the page behind a row is open: after a turn there and back it is there again, as it is after an update that ended this page. */
