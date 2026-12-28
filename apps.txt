@@ -1,42 +1,30 @@
 vocorum-app-list-v1
 {
  "source": "vocorum",
- "hub_number": 12,
- "app_number": 12,
- "at": "2026-12-28T05:13:26.460Z",
- "version": "0.2.111",
- "notes": "- Windows: the app opens its window in under a second, also right after a new version came out.\n- Windows: the app no longer stands still for a moment while it stores a new version of its pages.\n- Your chats open quicker while the app fetches something new: it waits until nothing of yours is on its way.\n- Alerts on Windows, Mac and Linux show the picture of who wrote.\n- iPhone and iPad: what you send also goes on when you leave the app twice within a few seconds.",
- "pub_date": "2026-12-26T14:50:37Z",
+ "hub_number": 13,
+ "app_number": 13,
+ "at": "2026-12-28T20:58:47.809Z",
+ "version": "0.2.115",
+ "notes": "- The first screens are new: adding a device, scanning or typing the code, and what you see when your hub cannot be reached.\n- Mac: on a 120 Hz screen everything moves at 120 pictures a second, twice as smooth as before. Linux moves at your screen's full rate too.\n- iPhone and iPad: on a device set to light, the app opens dark at once and no longer white first.\n- iPhone and iPad: on mobile data large photos go up at about 1 MB, so several arrive in seconds. You can choose Best quality in Settings.\n- iPhone and iPad: a photo you have not sent stops uploading when you leave the app, and goes on where it stopped.\n- What you send or press without a connection arrives a moment after it is back, and only once.\n- When you open Vocorum before your hub is running, for example after your computer restarted, it connects by itself as soon as the hub is there.\n- A new version of the pages takes about a sixth of the space on your phone or computer, and writes far less to its disk.\n- Windows and Linux: a pairing link you have not answered yet is asked about again after an update.\n- When your hub stands still for a moment, a change you made goes on instead of ending with \"was not changed\".\n- Mac: Vocorum no longer says \"Unlock your Mac\" while your Mac is unlocked, and it stays connected.\n- A new Mac finds your hub by itself also when Vocorum was opened from the Dock.\n- Windows, Mac and Linux: a typed pairing code also finds a hub on the same computer. When two hubs answer, Vocorum asks which one is yours.\n- Windows, Mac and Linux: the red number on the icon also goes down with the window closed, when you read something on another device.\n- An alert that is about no chat, such as \"Sign in to Claude again\", opens the page where you can do it.\n- A pairing link that no longer works now says why, also when Vocorum was closed as you opened it.\n- Linux: \"Open in app\" in your browser also opens the AppImage, once you have started it one time (tried on GNOME).\n- Signing in to Claude or ChatGPT for one of your computers: the app opens the page and hears the answer by itself, so there is no address to copy. Only your own hub can ask for it.\n- iPhone: when you leave Vocorum, your iPhone has far less to move: one still picture in place of the whole page.\n- iPhone and iPad: a tap on the clock takes you to the top of the list.\n- iPhone and iPad: logging out now also stops files that were still being sent from before the app was last restarted.\n- Linux: after the update from 0.2.111 the window can go dark once. Close Vocorum and open it again.\n- Talk told Microsoft about its use, in versions 0.2.103 to 0.2.107, and we had not said so. A library in it does that by itself. It sent a number for the computer, what kind of computer it is, the names of the speech models, how often and how long they ran, and its error messages. No words and no sound. It is off since 0.2.108. In full: https://github.com/Xipzer/vocorum/blob/main/docs/contacts.md\n- Kimaki, which connects your agents to the hub, told its makers about its use, up to version 0.2.107, and we had not said so. It sent a lasting number for the installation, its version, the kind of system, how many servers and projects there were, the model and its provider, how many tokens and what they cost, how long an answer took, and when it started and sessions and projects began. No words and no files. Vocorum starts it with that off since 0.2.108. In full: https://github.com/Xipzer/vocorum/blob/main/docs/contacts.md",
+ "pub_date": "2026-12-28T13:20:52Z",
  "files": {
   "windows-x86_64": {
-   "name": "Vocorum_0.2.111_x64-setup.exe",
-   "size": 10808408,
-   "sha256": "201bd387fa0f7bc2509925a3cd7273fa22cbbcadac3c729508becfd58a7f9d69",
-   "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUQ3VoVFQzSVZJemI2OStWR3MzQXJhYmwrVHdWTTFFSDZFbzU1aklPdnNXVDJydi9wQjNGZFFHcmo5NVJJVy9ER0NETGt6UjRwYW5TTFlvZTVOWjUxcHg0RXVyTUY5WkFRPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4Mjk2NjMzCWZpbGU6Vm9jb3J1bV8wLjIuMTExX3g2NC1zZXR1cC5leGUJdmVyc2lvbjowLjIuMTExClI0ZmVocVpmWUtVd1VEN3hMWHlocnhHRzJvdDV3RjljN0IyQTNDVWE3U25MTHN1V2YxTFcyc0pJaWpRQWZPcEJoL3NhYnJGa3Z4RTZ4andEQ21uQkJnPT0K"
+   "name": "Vocorum_0.2.115_x64-setup.exe",
+   "size": 11171734,
+   "sha256": "d64d5a8b91491903d2140b2c312815d93faff7df4111225a960e5afac47fe232",
+   "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUQ3VoVFQzSVZJelhjb0E4cjhaVzlqZTRWSlkwcEgrS1BvVGdpOVNTeTdoTG5iTmFlVXgwaXJOUEJweW5UK2lVdE05TFc5L2VVNEVzNVk4RXhVY0kzdTNSTUlQNlg3RWdvPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4NDY0MDQ2CWZpbGU6Vm9jb3J1bV8wLjIuMTE1X3g2NC1zZXR1cC5leGUJdmVyc2lvbjowLjIuMTE1Cnc5ZzRKdG1jTnZzRkt2RDhqbEJ3WVg5d3dOVHNpYUlOdmFRdis4eTFjRGh1T3NWRlBsK3ZGWmY5UW1mMzFsWlR3K0dqcjkrdHVIUG9EOFlVNEVqSENBPT0K"
   },
   "linux-x86_64-appimage": {
-   "name": "Vocorum_0.2.111_amd64.AppImage",
-   "size": 97225208,
-   "sha256": "c75f65b4ce4e69fbd0eebe804e89a3a7fbf78a1c4d15d5d9325604fd027b9fbd",
-   "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUQ3VoVFQzSVZJelIrY3NsSlBiYmErdlpCQmZaWXkzUVMvZVBtQkdrcWVOTWdZNHAyTmZnN1A5bWdtTm04ajdaQ2h0YjE2U0thMkNGWU41SERMcUx2bmZXbHNUaXRMOVFBPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4Mjk2Mzg2CWZpbGU6Vm9jb3J1bV8wLjIuMTExX2FtZDY0LkFwcEltYWdlCXZlcnNpb246MC4yLjExMQpDU3JLeWlSQkorSlM0S2J0RVN1ZUpvVDlmemltVGtNTHdzTWtoNUNJSkZWZXpEd3ZxRUJnY0NQVTBRZS9mTERpdTh3azJ0Qk5jSC92SmRURDU2Nk9EQT09Cg=="
+   "name": "Vocorum_0.2.115_amd64.AppImage",
+   "size": 97602040,
+   "sha256": "4fc55fe9acfccf7b43ecf537bf124e09b3ac6c54057c68426150fc2d00663356",
+   "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUQ3VoVFQzSVZJemJmaGQyVVAybkdrWmpRYlRxOGRJYjVWMUhsaFdEVlZ2Y24rajQrenhXdUJiejA5TnlrbC9YSXJxNmNGL2ZzVTNpVGNXZUI4WU5YVlU2dFEyV1JsVEFzPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4NDYzNzgyCWZpbGU6Vm9jb3J1bV8wLjIuMTE1X2FtZDY0LkFwcEltYWdlCXZlcnNpb246MC4yLjExNQpab3ZtZjV1RkUrUk11ZTEwWmV4V29xcGdwUW8yUDZ0YisvVjNHZVl0Q21jV0ladEszMEQvRXJRWGtWRTBuK3ZaV1prSmJodHRVQTJWN2lqYkNwVGRDUT09Cg=="
   },
   "linux-x86_64-deb": {
-   "name": "Vocorum_0.2.111_amd64.deb",
-   "size": 13156764,
-   "sha256": "e610e2f306c13f32de7dd19a3de160c6cf0c0b3fece9a7c78d1b0ef77eef20f6",
-   "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUQ3VoVFQzSVZJelhzN2oxREYrSmJZampaUEFFNUoreDM4M1RSSHBtNGRKbXBKODhvc2pmOGdMbmpXV0NTK1h0MS9ZTG5nOUZnc1NHNGVZODR3WGVjajV6eGpWQWhLc0FVPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4Mjk2Mzg2CWZpbGU6Vm9jb3J1bV8wLjIuMTExX2FtZDY0LmRlYgl2ZXJzaW9uOjAuMi4xMTEKYjVGMmswQW4zYXRQcTlPUW45RzVxa1VJc1FjR3lxTGxRL1dsa2xINFB6UGZjckFnYmNkNG1wZ0t0UmhJZXBzck43TjM3Q0lHT255cC92UnpGaEhIQ0E9PQo="
-  },
-  "darwin-aarch64": {
-   "name": "Vocorum_0.2.111_universal.app.tar.gz",
-   "size": 24386146,
-   "sha256": "5e7c184071eb863fe2f9b65c1a65fce9963005bcfa2733fbfc3a57c5497b0ecb",
-   "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUQ3VoVFQzSVZJemFWWmxvSkVsNWlqMzA5RE5vTmFXQVNmM2VmNlpLUExFdFZYL29QckJFTFR4dEpvSVI1ZzFKWVRkWTdRYjQyZ0cybWRDRXcyL0Jud3p3bjZBZmJzU2dnPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4Mjk3ODg1CWZpbGU6Vm9jb3J1bV8wLjIuMTExX3VuaXZlcnNhbC5hcHAudGFyLmd6CXZlcnNpb246MC4yLjExMQo3Wmc3M0wwUHpJbldEK2pnNzR1VHFvODc2TmlINjlvUEI5dHcxYndHSllLSDUwK1BMYW5hSTMrS3AyM1Q1T2VacXBTSUZ3eE9JRFQ2bUhwY2tnUjdCdz09Cg=="
-  },
-  "darwin-x86_64": {
-   "name": "Vocorum_0.2.111_universal.app.tar.gz",
-   "size": 24386146,
-   "sha256": "5e7c184071eb863fe2f9b65c1a65fce9963005bcfa2733fbfc3a57c5497b0ecb",
-   "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUQ3VoVFQzSVZJemFWWmxvSkVsNWlqMzA5RE5vTmFXQVNmM2VmNlpLUExFdFZYL29QckJFTFR4dEpvSVI1ZzFKWVRkWTdRYjQyZ0cybWRDRXcyL0Jud3p3bjZBZmJzU2dnPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4Mjk3ODg1CWZpbGU6Vm9jb3J1bV8wLjIuMTExX3VuaXZlcnNhbC5hcHAudGFyLmd6CXZlcnNpb246MC4yLjExMQo3Wmc3M0wwUHpJbldEK2pnNzR1VHFvODc2TmlINjlvUEI5dHcxYndHSllLSDUwK1BMYW5hSTMrS3AyM1Q1T2VacXBTSUZ3eE9JRFQ2bUhwY2tnUjdCdz09Cg=="
+   "name": "Vocorum_0.2.115_amd64.deb",
+   "size": 13577692,
+   "sha256": "6550c896ab5765f71e3216f2118ab7b9c833d324b02ad29cc086769e97f6f202",
+   "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUQ3VoVFQzSVZJelc3dnpNYlhQODN6N3UyUTRHaGNvYXJUdUVIemdkZGphOW5BdEErREpQMHBtZ2hla3dzVFhnVG5taVJLRzBxemhseGRFYW1vNWxDTGpZZVo1V1EyOGdBPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4NDYzNzgyCWZpbGU6Vm9jb3J1bV8wLjIuMTE1X2FtZDY0LmRlYgl2ZXJzaW9uOjAuMi4xMTUKTFNUVEg1Ukw5LzUrdmVhdnhEb0hHQUFOUHJRVmEvQ0dWWVp2WWJBR0doL1lvU2pkU3VKQ0RZU3p4SEl0ZklPV0hqc3BKNUxLSzV1YjNIYUkwNkV1QkE9PQo="
   }
  },
  "withdrawn": []
