@@ -46,5 +46,7 @@ export const going = (side: DiscordSide | null) => side?.by !== undefined && sti
 export function cutOff(side: DiscordSide | null): side is DiscordSide {
   return side !== null && side.job === true && side.by !== undefined && !going(side) && side.stage !== 'ready' && side.stage !== 'failed' && worthIt(side)
 }
+/** Another try counts once it comes as far as doing something: without the internet none does, for as long as that takes. */
+export const cutsOf = (before: DiscordSide | null) => (cutOff(before) ? { cuts: (before.cuts ?? 0) + 1 } : {})
 /** The folder of the Discord Kimaki this hub runs. Null: none. */
 export const discordPeer = (paths: HubPaths) => { const side = readSide(paths); return side?.was ? side.dataDir : null }

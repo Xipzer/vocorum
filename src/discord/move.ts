@@ -7,12 +7,12 @@ import type { Check } from '../doctor.ts'
 import { againAfter, comesAgain, lacksOf, startDiscordJob, notWhileUpdating, readsOf, startHistory, namesFromTerminal, togetherByHand, trustNow, withoutCopy, type Lacks } from './connect.ts'
 import { discordRuns, lookAtDiscord, startDiscordSide, type Found } from './theirs.ts'
 import { machineName } from '../machine-names.ts'
-import { jobs, openHubDb, readJson, writeJson } from './local.ts'
+import { jobs, openHubDb, readJson } from './local.ts'
 import { iconOf, minutesLeft } from './icons.ts'
 import { kimakiLogin } from './login.ts'
 import { goOnBringing, lastRun, running, WAKES_MS } from './bring.ts'
 import { restOf, snowflakeTime, TEXT_TYPES } from './rest.ts'
-import { cutOff, discordPeer, going, readSide, sideFile, type ConnectStage } from './side.ts'
+import { cutOff, discordPeer, going, readSide, type ConnectStage } from './side.ts'
 
 // In /client/state features, to the hub's owner.
 export const DISCORD_MOVE_FEATURE = 'discord-move'
@@ -52,13 +52,13 @@ export async function begin(paths: HubPaths, copy: boolean | null) {
   })
 }
 
+// The page says that long that a move cut off is at work, then what it is, with its button. Tried again it still is.
+const SOON_MS = 5 * 60_000
 /** For goes-on.ts. */
 export const moveStands = (paths: HubPaths) => (cutOff(readSide(paths)) ? 'cut' as const : false)
 export async function moveGoesOn(paths: HubPaths) {
   const side = readSide(paths)
   if (!cutOff(side)) return
-  await notWhileUpdating(paths)
-  writeJson(sideFile(paths), { ...side, cuts: (side.cuts ?? 0) + 1 })
   await startDiscordJob(paths, side.stage === 'back' ? ['disconnect'] : ['connect', side.copy ? '--copy' : '--no-copy'])
 }
 
@@ -66,7 +66,7 @@ export async function moveNow(paths: HubPaths, here: boolean): Promise<Move> {
   const side = readSide(paths)
   if (pressed && (Date.now() - pressed.at > BEGINS_MS || going(side) || (pressed.stage === 'back' ? !side : Date.parse(side?.at ?? '') > pressed.at))) pressed = null
   if (pressed) return { here, computer: machineName(), found: null, stage: pressed.stage, failed: null, on: false, servers: [] }
-  const on = side?.was !== undefined && side.stage !== 'failed', begins = cutOff(side) && (!side.cuts || Date.parse(side.at) < Date.now() - process.uptime() * 1000), working = going(side) || begins
+  const on = side?.was !== undefined && side.stage !== 'failed', begins = cutOff(side) && Math.min(Date.now() - Date.parse(side.at), process.uptime() * 1000) < SOON_MS, working = going(side) || begins
   const found = on || working ? null : await look(paths)
   return {
     here,

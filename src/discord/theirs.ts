@@ -19,7 +19,7 @@ import { startApart } from '../start-apart.ts'
 import { flushNames, writeJson, writeWhole } from '../whole-file.ts'
 import { kimakiLogin, openTheirs } from './login.ts'
 import { restOf, type DiscordRest } from './rest.ts'
-import { discordPeer, going, readSide, sideFile, type DiscordSide, type Named, type Was } from './side.ts'
+import { cutsOf, discordPeer, going, readSide, sideFile, type DiscordSide, type Named, type Was } from './side.ts'
 import { keysIn, terminalKeys, withKeys, type Keys } from './terminal-keys.ts'
 
 const run = promisify(execFile)
@@ -329,7 +329,7 @@ export const isSettled = (side: DiscordSide | null) => side?.was !== undefined &
 /** The move of this Kimaki, written down at each step. One that fails goes back to how it was. */
 export async function move(paths: HubPaths, found: Found, { copy, log, job }: { copy: boolean; log: (line: string) => void; job?: boolean }, work: (at: Move) => Promise<void>): Promise<DiscordSide> {
   const before = readSide(paths)
-  let side: DiscordSide = { dataDir: found.dataDir, bot: found.bot, you: found.you, servers: found.servers.map(({ id, name }) => ({ id, name })), copy, stage: 'look', at: '', since: before?.was ? before.since : Date.now(), ...(before?.was && { was: before.was, ...(isSettled(before) && { settled: true }) }), ...(job && { job, ...(before?.cuts && { cuts: before.cuts }) }) }
+  let side: DiscordSide = { dataDir: found.dataDir, bot: found.bot, you: found.you, servers: found.servers.map(({ id, name }) => ({ id, name })), copy, stage: 'look', at: '', since: before?.was ? before.since : Date.now(), ...(before?.was && { was: before.was, ...(isSettled(before) && { settled: true }) }), ...(job && { job, ...cutsOf(before) }) }
   const say: Say = (next) => writeJson(sideFile(paths), (side = { ...side, ...next, at: new Date().toISOString(), by: thisProcess() }))
   const rest = () => { const { by: _, ...now } = side; writeJson(sideFile(paths), (side = now)) }
   try {
@@ -455,7 +455,7 @@ type Back = { agent?: boolean; later?: (start: () => Promise<void>) => void }
 
 /** The person's own Kimaki runs as before; what was copied stays in Vocorum. False: nothing was connected. */
 export async function disconnectDiscord(paths: HubPaths, { job, ...back }: Back & { job?: boolean } = {}): Promise<boolean> {
-  const side = readSide(paths)
+  const now = readSide(paths), side = now && { ...now, ...cutsOf(now) }
   if (going(side)) throw new Error('Discord is being connected. Try again in a moment.')
   if (side?.was) {
     writeJson(sideFile(paths), { ...side, stage: 'back', at: new Date().toISOString(), by: thisProcess(), ...(job && { job }) })

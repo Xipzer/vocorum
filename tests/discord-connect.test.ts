@@ -202,8 +202,17 @@ test.skipIf(process.platform !== 'linux')('the hub finds it by itself, one that 
   expect([moveStands(t.paths), (await moveNow(t.paths, true)).stage]).toEqual([false, 'failed'])
   side({ job: true })
   expect([moveStands(t.paths), (await moveNow(t.paths, true)).stage]).toEqual(['cut', 'switch'])
+  // With the internet gone nothing is done, and no try is used up.
+  const discord = process.env['VOCORUM_DISCORD_API']
+  process.env['VOCORUM_DISCORD_API'] = 'http://127.0.0.1:9/api/v10'
   await moveGoesOn(t.paths)
-  expect(readSide(t.paths)!.cuts).toBe(1)
+  const waits = (await jobs(t.paths)).find((job) => job.name === 'discord-connect')!
+  await new Promise((resolve) => setTimeout(resolve, 6_000))
+  expect([readSide(t.paths)!.stage, readSide(t.paths)!.cuts, moveStands(t.paths)]).toEqual(['switch', undefined, 'cut'])
+  try { process.kill(-waits.pid!) } catch {}
+  process.env['VOCORUM_DISCORD_API'] = discord
+  await moveGoesOn(t.paths)
+  await expect.poll(() => readSide(t.paths)!.cuts, { timeout: 60_000 }).toBe(1)
   await expect.poll(() => readSide(t.paths)!.stage, { timeout: 90_000, interval: 500 }).toBe('ready')
   expect(readSide(t.paths)).toMatchObject({ settled: true, was: { how: 'command' } })
   expect(readSide(t.paths)).not.toHaveProperty('cuts')
