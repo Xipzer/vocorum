@@ -4,7 +4,7 @@
 // stands under the change. Its new room opens as they go. At the end of the chat the last rows' own way is follow.ts's
 // (rise), in `translate`: here is only how the others move against them, in `transform`, so the two add up.
 import { TAP_GLIDE } from './text.ts'
-import { FREE, reducedMotion } from './motion.ts'
+import { begin, FREE, reducedMotion, stillToGo, type Pace } from './motion.ts'
 import { unfolding, unseen, whole } from './unfold.ts'
 
 type Part = { y: number; h: number }
@@ -13,8 +13,8 @@ type Note = { rows: Array<{ row: HTMLElement; y: number; h: number }>; tall: num
 /** `by`: how far off its place it starts; `opens`: how much of its foot is still covered then. `seen`: how far it is to be seen,
  *  what comes only once others have gone from there. `row`: a row's own; else that of a part in one. */
 type Move = { el: Element; by: number; opens: number; seen?: number | undefined; row?: true | undefined }
-/** `sets`: how far off they set out. `ends`: what takes off all that was put on for them. */
-type Way = { moves: Move[]; runs: Animation[]; sets: Map<Element, number>; ends: () => void }
+/** `ends`: what takes off all that was put on for them. */
+type Way = { moves: Move[]; runs: Animation[]; ends: () => void }
 
 // What is inside the rows is read once the chat has been still for this long.
 const STILL = 200
@@ -100,11 +100,6 @@ export class RowsGo {
     const way = this.running?.moves.find((m) => m.row && m.el.contains(el))
     return way ? drawnAt(way.el) : 0
   }
-  // How much of the way is left. They all go by one clock.
-  private left({ sets, runs }: Way) {
-    const on = runs.map((run) => (run.effect as KeyframeEffect | null)?.target).find((el) => el && sets.has(el))
-    return on ? drawnAt(on) / sets.get(on)! : 0
-  }
   // His finger is down: what is under it stays there, and goes on as he lifts.
   hold(down: boolean) {
     this.running?.runs.forEach((run) => (down ? run.pause() : run.play()))
@@ -161,8 +156,9 @@ export class RowsGo {
 
   /** The list has just been laid out anew and stands at its place. `rose`: how far its last rows go up by a way of their
    *  own (rise), kept at the end; null: he is not at the end, and the way is what the screen shows. `turned`: all of it went
-   *  into another state, its foot too (reading-place.ts): the way is what the screen shows, wherever he is. */
-  go(rose: number | null, turned = false) {
+   *  into another state, its foot too (reading-place.ts): the way is what the screen shows, wherever he is. `pace`: the last
+   *  rows' own. */
+  go(rose: number | null, { turned = false, pace }: { turned?: boolean; pace?: Pace | undefined } = {}) {
     const was = this.note, { pane } = this
     if (!was || was.width !== pane.clientWidth || (rose === null && !turned && was.height !== pane.clientHeight)) return this.stands()
     // Two heights rounded to a pixel each.
@@ -183,12 +179,13 @@ export class RowsGo {
     if (!grown.length && ![...ways.values()].some((way) => Math.abs(way) >= least)) {
       return before && !this.growing.size ? this.scrolled() : this.stands()
     }
-    // On its way already: from where it is drawn now.
-    const left = before ? this.left(before) : 0, drawn = new Map(before?.moves.map((m): [Element, Move] =>
+    // On its way already: from where it is now, all of them by one clock (motion.ts, goesOn).
+    const run = before?.runs.find((one) => one.effect), { left, now } = run ? stillToGo(run) : { left: 0, now: null }
+    const drawn = new Map(before?.moves.map((m): [Element, Move] =>
       [m.el, { ...m, by: m.by * left, opens: m.opens * left, seen: m.seen === undefined ? m.seen : Math.max(m.seen, 1 - left / (1 - FREE)) }]))
     this.stop()
     const most = pane.clientHeight, from = pane.scrollTop - most, to = pane.scrollTop + 2 * most
-    const clock = { duration: TAP_GLIDE.ms, easing: before ? 'ease-out' : 'ease-in-out', fill: 'backwards' as const }
+    const clock = { ...(pace ?? { duration: TAP_GLIDE.ms, easing: left ? 'ease-out' : 'ease-in-out', began: left ? now : null }), fill: 'backwards' as const }
     const tall = new Map(grown.map(({ row, h }) => [row, row.offsetHeight - h]))
     // All of it is read before anything is moved.
     const moves: Move[] = []
@@ -242,9 +239,10 @@ export class RowsGo {
       for (const pseudoElement of drawn) go(el, opens, { pseudoElement })
     }
     for (const { el, seen } of moves) if (seen !== undefined) runs.push(el.animate([{ opacity: seen }, { opacity: seen, offset: FREE }, {}], clock))
+    begin(runs, clock.began)
     // A row drawn past the list's end would make the list longer.
     this.rows.dataset['goes'] = ''
-    const next = this.running = { moves, runs, sets, ends: () => {
+    const next = this.running = { moves, runs, ends: () => {
       for (const { el, ground } of covered) {
         delete el.dataset['cut']
         ground?.remove()

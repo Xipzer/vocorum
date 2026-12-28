@@ -100,15 +100,21 @@ async function redAndGreen(p: Page, { png }: Painted, area: Area, columns = fals
   return { red, green }
 }
 
-/** What is red goes its way in an area, as it is painted until `ms` after `change`: at how many places (its topmost row), and in how
- *  many frames something green was below it. */
-export async function seenGoing(p: Page, area: Area, change: () => Promise<unknown>, ms = 600) {
+/** Every frame painted from just before `change` until `ms` after it in which something red is to be seen in an area. */
+async function redFrames(p: Page, area: Area, change: () => Promise<unknown>, ms: number) {
   const film = await paintedFrames(p)
   await p.waitForTimeout(150)
   await change()
   await p.waitForTimeout(ms)
   await film.stop()
-  const seen = (await Promise.all(film.all.map((frame) => redAndGreen(p, frame, area)))).filter(({ red }) => red.size)
+  return (await Promise.all(film.all.map((frame) => redAndGreen(p, frame, area)))).filter(({ red }) => red.size)
+}
+/** The topmost row of what is red in an area, frame by frame, as it is painted until `ms` after `change`. */
+export const wayOf = async (p: Page, area: Area, change: () => Promise<unknown>, ms = 600) => (await redFrames(p, area, change, ms)).map(({ red }) => Math.min(...red))
+/** What is red goes its way in an area, as it is painted until `ms` after `change`: at how many places (its topmost row), and in how
+ *  many frames something green was below it. */
+export async function seenGoing(p: Page, area: Area, change: () => Promise<unknown>, ms = 600) {
+  const seen = await redFrames(p, area, change, ms)
   return { places: new Set(seen.map(({ red }) => Math.min(...red))).size, open: seen.filter(({ red, green }) => Math.max(...green) > Math.max(...red)).length }
 }
 
@@ -118,10 +124,11 @@ export async function seenGoing(p: Page, area: Area, change: () => Promise<unkno
 export async function whileBusy(p: Page, area: Area, moves: string, change: () => Promise<unknown>, ms = 1300) {
   await p.evaluate(`(() => {
     const before = new Set(document.getAnimations())
-    const look = () => requestAnimationFrame(document.getAnimations().some((a) => !before.has(a) && a.effect.target?.matches(${JSON.stringify(moves)})) ? () => setTimeout(() => { for (const t = performance.now(); performance.now() - t < ${ms};); }) : look)
+    window.wasBusy = false
+    const look = () => requestAnimationFrame(document.getAnimations().some((a) => !before.has(a) && a.effect.target?.matches(${JSON.stringify(moves)})) ? () => setTimeout(() => { for (const t = performance.now(); performance.now() - t < ${ms};); window.wasBusy = true }) : look)
     look()
   })()`)
-  return seenGoing(p, area, change, ms + 500)
+  return seenGoing(p, area, async () => { await change(); await expect.poll(() => p.evaluate('window.wasBusy'), { timeout: 15_000 }).toBe(true) }, 500)
 }
 
 /** On a busy page `change`, there (`on`) and back in turn, never has what is red painted over what is green. Both are filmed twice,

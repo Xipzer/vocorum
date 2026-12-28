@@ -1,3 +1,4 @@
+import { setsOff } from './nav-motion.ts'
 import { fits } from './window-fits.ts'
 // Reduced motion is asked for by the system's setting or by the switch in Accessibility (kept on
 // this device), and is one answer for the whole app: reducedMotion() for code, and
@@ -86,6 +87,41 @@ export function byTheClock<T>(runs: Animation[], read: () => T, at = performance
     return [() => { run.startTime = began }]
   })
   try { return read() } finally { for (const back of held) back() }
+}
+/** The time and curve of a move, and when it is to have begun: null, with the frame that shows it first. */
+export type Pace = { duration: number; easing: string; began: number | null }
+// When that frame was, for as long as the browser does not tell. Chromium moves a thing by itself from then on, and says so to the page
+// some time later: on a busy one, after the next change.
+const shown = new WeakMap<Animation, number>()
+/** Sets moves off that something may go on from (goesOn). */
+export function begin(runs: Animation[], began: number | null) {
+  if (began !== null) for (const run of runs) run.startTime = began
+  const el = began === null && (runs[0]?.effect as KeyframeEffect | null | undefined)?.target
+  if (!el) return
+  // Told of in the frame that shows them, just before: also where that is this one.
+  const first = new ResizeObserver(() => {
+    first.disconnect()
+    for (const run of runs) shown.set(run, performance.now())
+  })
+  first.observe(el)
+}
+/** How much of its way `run` still has to go, from 1 to 0, `later` ms from now by the clock, and when now is: null, it has not been
+ *  seen to go, or is held. */
+export function stillToGo(run: Animation, later = 0): { left: number; now: number | null } {
+  const began = run.startTime ?? (run.playState === 'running' && !run.currentTime ? shown.get(run) : undefined)
+  const now = began === undefined ? null : Math.max(Number(document.timeline.currentTime), Number(began))
+  // Asked of its like: what the page can say of a move that the browser has is old.
+  const like = new Animation(new KeyframeEffect(null, null, run.effect!.getTiming()))
+  like.currentTime = now === null ? run.currentTime : (now + later - Number(began)) * run.playbackRate
+  return { left: 1 - (like.effect!.getComputedTiming().progress ?? 1), now }
+}
+/** What was `from` px off its place as `run` began to take it there, and has `by` px more to go now: from where it is by the clock, as fast
+ *  as it goes there, and from this moment on. Undefined: it is there. A busy page shows the change late, and `run` goes on until then:
+ *  begun where the page last drew it, or with the page's next frame, all he sees went back by as much. */
+export function goesOn(run: Animation, from: number, by: number, ms: number): (Pace & { way: number }) | undefined {
+  const step = 8, { left, now } = stillToGo(run), at = from * left, way = at + by, speed = (at - from * stillToGo(run, step).left) / step * Math.sign(way)
+  if (!at) return undefined
+  return { way, ...(speed > 0 ? setsOff(Math.abs(way), speed, ms, 0.58) : { duration: ms, easing: 'ease-in-out' }), began: now }
 }
 /** `el` as he sees it at this moment, for what goes on from there. */
 export const asSeen = <T>(el: Element, read: (style: CSSStyleDeclaration) => T): T => byTheClock(el.getAnimations(), () => read(getComputedStyle(el)))

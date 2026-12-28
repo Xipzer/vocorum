@@ -2,7 +2,7 @@
 // into steps) and the footer, which is the whole input area.
 
 import { developerMode, idItems } from './developer.ts'
-import { asSeen, motionAt, reducedMotion } from './motion.ts'
+import { begin, goesOn, motionAt, reducedMotion } from './motion.ts'
 import { chatStack } from './chat-stack.ts'
 import { copyText } from './clipboard.tsx'
 import { copyItem, copyMessage, drawnWords, quoteOf, selectionMenu, TextRow } from './copy-menu.tsx'
@@ -596,7 +596,7 @@ function LiveText({ text, live, className = 'step-text' }: { text: string; live?
   const box = useRef<HTMLDivElement>(null), lines = useRef<HTMLDivElement>(null)
   const [follow] = useState(() => new Following())
   const [reveal] = useState(() => new Reveal())
-  const most = useRef(0), goes = useRef<Animation | null>(null)
+  const most = useRef(0), goes = useRef<{ run: Animation; from: number } | null>(null)
   useEffect(() => () => reveal.end(), [reveal])
   useLayoutEffect(() => {
     const el = box.current
@@ -614,15 +614,17 @@ function LiveText({ text, live, className = 'step-text' }: { text: string; live?
     if (el.offsetHeight < Math.min(whole, most.current)) return
     const was = el.scrollTop
     follow.keep(el)
-    // At its full height the lines go up by the new one in the same time, and with it by what is left of the last one's way.
+    // At its full height the lines go up by the new one, and with it by what is left of the last one's way.
     // (One move, not one added to another by `composite`: such a one only the page can draw, and it stands while that is busy.)
     const up = el.scrollTop - was, all = lines.current!
     if (!live || up <= 0) return
     const { ms, ease } = motionAt(el, '--move', '--ease-out')
     if (!ms) return
-    const left = asSeen(all, (style) => new DOMMatrix(style.transform).m42)
-    goes.current?.cancel()
-    goes.current = all.animate([{ transform: `translateY(${left + up}px)` }, { transform: 'none' }], { duration: ms, easing: ease })
+    const { current } = goes, { way, duration, easing, began } = (current && goesOn(current.run, current.from, up, ms)) ?? { way: up, duration: ms, easing: ease, began: null }
+    current?.run.cancel()
+    const run = all.animate([{ transform: `translateY(${way}px)` }, { transform: 'none' }], { duration, easing })
+    begin([run], began)
+    goes.current = { run, from: way }
   }, [text, follow, live, reveal])
   return (
     <div ref={box} className={`${className}${live ? ' live' : ''}`} tabIndex={0}
@@ -3117,7 +3119,7 @@ export function Chat({
     picked.current = picks
     spot.turned(el, picks)
     noteLast(el)
-    if (performance.now() - openedAt.current > OPENING_MS) go.current?.go(null, true)
+    if (performance.now() - openedAt.current > OPENING_MS) go.current?.go(null, { turned: true })
     else go.current?.stands()
   }, [picks])
   const history = useMessageHistory(channel.id, entry, scroller, follow, spot, () => late.on || veiled || isWaiting(entry), late.few)
@@ -3870,7 +3872,7 @@ export function Chat({
       if (own) {
         going.stop()
         going.stands()
-      } else going.go(follow.state === 'end' && before.rows.length ? risen : null)
+      } else going.go(follow.state === 'end' && before.rows.length ? risen : null, { pace: risen ? follow.pace : undefined })
     }
     const moved = watch.current = new ReadWatch(el, inner, follow, () => spot.kept, () => !drawn.current || placing.current(el))
     fit.current = () => { if (going.tall === inner.offsetHeight) fitted() }

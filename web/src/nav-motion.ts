@@ -33,6 +33,13 @@ export function edgeFrames(from: number, to: number, width: number): Array<{ off
   return frames
 }
 
+/** A move of `ms` for what goes at `speed` already (what `left` is counted in, a ms) and has `left` to go: it sets off as fast as that and
+ *  slows into place. Where that needs more than the curve can start with, the move is shortened to match it. */
+export function setsOff(left: number, speed: number, ms: number, tail = 0.3): { duration: number; easing: string } {
+  // The curve starts at slope y1 / x1 (progress per unit of time, over the whole move).
+  const x1 = 0.2, duration = Math.min(ms, Math.max(80, left / speed / x1))
+  return { duration, easing: `cubic-bezier(${x1}, ${Math.min(1, speed * duration / left * x1).toFixed(3)}, ${tail}, 1)` }
+}
 
 /** How a push or pop runs from `from` to `to` (0 to 1 of the screen's width), taken over from a
  *  finger moving at `velocity` (screen widths per ms, positive to the right). Discord's iPhone app
@@ -45,13 +52,7 @@ export function navTiming(navMs: number, ease: string, from: number, to: number,
   const left = Math.abs(to - from)
   const base = navMs * Math.max(0.5, left)
   const speed = velocity * Math.sign(to - from)
-  if (!(left > 0) || !(speed > 0)) return { duration: base, easing: ease }
-  // The curve starts at slope y1 / x1 (progress per unit of time, over the whole slide).
-  const x1 = 0.2
-  let duration = base
-  let slope = (speed * duration) / left
-  if (slope > 1 / x1) { duration = Math.max(80, (left / speed) / x1); slope = (speed * duration) / left }
   // Slower than the push's own start: the push's own curve.
-  if (slope * x1 < 0.05) return { duration: base, easing: ease }
-  return { duration, easing: `cubic-bezier(${x1}, ${Math.min(1, slope * x1).toFixed(3)}, 0.3, 1)` }
+  if (!(left > 0) || !(speed * base / left >= 0.25)) return { duration: base, easing: ease }
+  return setsOff(left, speed, base)
 }

@@ -4,7 +4,7 @@
 //   'free'  the reader: they are somewhere else, and only they move the view
 //   glide   a glide under way (paging keys, Jump to present), to the end or to a place
 import { SLOP } from './gesture.ts'
-import { reducedMotion } from './motion.ts'
+import { begin, goesOn, reducedMotion, type Pace } from './motion.ts'
 import { unfolding } from './unfold.ts'
 import { travelOver } from './scroll-anchor.ts'
 import { glide, TAP_GLIDE, type Glide } from './text.ts'
@@ -562,7 +562,7 @@ export class Following {
   // kept there: only the picture of the rows in view comes up to it, from where they stood. The next one on the way
   // goes on from where they are, so many are one move, never from further than the pane is tall: what is higher comes in whole.
   // `waits`: held where they are under his finger (takeOver).
-  private rising?: { by: number; runs: Animation[]; clock: KeyframeAnimationOptions; end: () => void; waits?: true }
+  private rising?: { by: number; runs: Animation[]; clock: KeyframeAnimationOptions & Pace; end: () => void; waits?: true }
   private hung = new Set<HTMLElement>()
   /** How far below their place the rows are drawn now. */
   get lowered() {
@@ -572,6 +572,8 @@ export class Following {
     const row = on && (on as KeyframeEffect).target
     return row ? parseFloat(getComputedStyle(row).translate.split(' ')[1] ?? '') || 0 : 0
   }
+  /** The clock they go by, for what goes against them (rows-go.ts). */
+  get pace(): Pace | undefined { return this.rising?.clock }
   /** Whether what comes at the end glides in now: not under his hand, nor where nobody sees it. */
   rises(el: HTMLElement) {
     return this.state === 'end' && !this.moves && !this.reading(el) && !reducedMotion() && document.visibilityState === 'visible' && !el.closest('[aria-hidden="true"], [data-covered]') && !unfolding(el)
@@ -582,9 +584,9 @@ export class Following {
     const rows = el.firstElementChild
     if (this.rising?.waits) this.risen()
     if (Math.abs(by) < 1 || fromEnd(el) > 1 || !(rows instanceof HTMLElement) || !this.rises(el)) return false
-    const left = this.lowered
+    const before = this.rising?.runs.find((run) => run.effect), on = (before && goesOn(before, this.rising!.by, by, TAP_GLIDE.ms)) ?? { way: by, duration: TAP_GLIDE.ms, easing: 'ease-in-out', began: null }
     this.risen()
-    const over = this.lift?.px ?? 0, most = el.clientHeight - over, way = Math.max(-most, Math.min(left + by, most)), view = el.getBoundingClientRect()
+    const over = this.lift?.px ?? 0, most = el.clientHeight - over, way = Math.max(-most, Math.min(on.way, most)), view = el.getBoundingClientRect()
     if (Math.abs(way) < 1) return false
     const moves: Element[] = []
     for (let row = rows.lastElementChild as HTMLElement | null; row; row = row.previousElementSibling as HTMLElement | null) {
@@ -605,12 +607,12 @@ export class Following {
     }
     // Firefox holds the row one reads by where it is drawn: one that changes on the way took the list along by the way left.
     el.style.overflowAnchor = 'none'
-    // One that is on its way already does not start from rest again. An iPhone can draw a frame before the move's own
-    // time begins: without the fill every row stood at the end in that one.
-    const clock = { duration: TAP_GLIDE.ms, easing: left ? 'ease-out' : 'ease-in-out', fill: 'backwards' as const }
+    // An iPhone can draw a frame before the move's own time begins: without the fill every row stood at the end in that one.
+    const { duration, easing, began } = on, clock = { duration, easing, began, fill: 'backwards' as const }
     const runs = moves.map((row) => row.animate([{ translate: `0 ${way}px` }, { translate: '0 0' }], clock))
     const other = beside?.(way, clock)
     if (other) runs.push(other)
+    begin(runs, began)
     const end = () => {
       if (this.rising?.runs !== runs) return
       this.rising = undefined

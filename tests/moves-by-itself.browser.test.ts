@@ -6,7 +6,7 @@ import { afterAll, beforeAll, expect, test } from 'vitest'
 import { behaviour, engine, startFold, type Fold } from './fold-kit.ts'
 import { kimakiModel, seedThreads } from './kimaki-model-bot.ts'
 import { pairedEvents } from './paired-events.ts'
-import { seenGoing, whileBusy } from './painted-frames.ts'
+import { seenGoing, wayOf, whileBusy } from './painted-frames.ts'
 import { liftOff, stroke } from './touch-kit.ts'
 
 let f: Fold, onModel: string
@@ -21,6 +21,48 @@ afterAll(async () => { if (f) await f.stop() })
 const phone = () => f.page('phone', { theme: 'dark', 'vocorum.steps.reasoning': '1' }, { touch: true, ios: true })
 /** The moves take longer than they do, so that a loaded computer paints enough of them. */
 const slowly = (p: Page, more: string, ms = 1200) => p.addStyleTag({ content: `:root { ${['--move', '--sheet-move', '--popsheet-out'].map((name) => `${name}: ${ms}ms !important`).join('; ')} } ${more}` })
+
+// A busy Chromium tells the page long after a move has set out that it did, and by chance alone in a test: here it tells so late each time.
+for (const late of [false, true]) test.skipIf(!behaviour)(`what comes while another is still on its way carries the chat on from where he sees it, and never back${late ? ', also where the page is not told yet that it has set out' : ''}`, async () => {
+  const thread = await f.demo.kimaki.threads.create({ name: 'Report by report' }), p = await phone()
+  try {
+    for (let i = 0; i < 16; i++) await thread.send(`Note ${i}\nA second line of it.`)
+    const row = `#m-${(await thread.send('The one that is watched')).id}`
+    if (engine === 'webkit') await pairedEvents(f, p)
+    await f.go(p, `#/c/${thread.id}`)
+    await p.locator(row).waitFor()
+    await p.waitForTimeout(1500)
+    await p.addStyleTag({ content: `${row} { background: linear-gradient(#f00, #f00) 0 0 / 100% 4px no-repeat !important }` })
+    // The page has more to do before what it has just reckoned is seen, as on a phone: the move before goes on until then.
+    await p.evaluate(`(() => {
+      const { animate } = Element.prototype, untold = new WeakMap()
+      let on = false
+      Element.prototype.animate = function (...how) {
+        const run = animate.apply(this, how)
+        if (!this.closest('.chat-history')) return run
+        if (${late}) untold.set(run, performance.now() + 250)
+        if (!on) {
+          on = true
+          queueMicrotask(() => { for (const t = performance.now(); performance.now() - t < 90;); on = false })
+        }
+        return run
+      }
+      for (const [name, before] of [['startTime', null], ['currentTime', 0]]) {
+        const own = Object.getOwnPropertyDescriptor(Animation.prototype, name)
+        Object.defineProperty(Animation.prototype, name, { ...own, get() { return performance.now() < (untold.get(this) ?? 0) ? before : own.get.call(this) }, set(to) { if (to !== null) untold.delete(this); own.set.call(this, to) } })
+      }
+    })()`)
+    const { x, y } = (await p.locator(row).boundingBox())!
+    const way = await wayOf(p, { x: x + 200, y: y - 520, width: 60, height: 540 }, async () => {
+      for (let i = 0; i < 4; i++) {
+        await thread.send(`Report ${i}${'\nA line of it.'.repeat(4)}`)
+        await p.waitForTimeout(110)
+      }
+    }, 900)
+    expect(way.at(0)! - way.at(-1)!).toBeGreaterThan(300)
+    expect(Math.max(...way.map((at, i) => at - (way[i - 1] ?? at))), way.join(' ')).toBeLessThanOrEqual(1)
+  } finally { await p.context().close() }
+}, 90_000)
 
 test.skipIf(!behaviour)('the lines of a thought go up as it grows, and on from where they are as the next one comes', async () => {
   const thread = await f.demo.kimaki.threads.create({ name: 'Speed up the docs build' }), p = await phone(), words = 'The docs build spends most of its time in the image step. '
