@@ -167,8 +167,8 @@
      and pressed; the emoji picker's category icons at rest; the disc behind a letter avatar. */
   --switch-knob: #ffffff;
   --radio-well: rgb(0 0 0 / 0.15);
-  --button-fill-hover: rgb(255 255 255 / 0.14);
-  --button-fill-press: rgb(255 255 255 / 0.18);
+  --button-fill-hover: rgb(151 151 159 / 0.2);
+  --button-fill-press: rgb(151 151 159 / 0.239);
   --emoji-rail-filter: grayscale(1);
   --emoji-rail-opacity: 0.6;
   --avatar-bg: var(--bg-4);
@@ -225,6 +225,28 @@
     --group-line: #2f2e32;
     --field-bg: #09090b;
     --field-line: #2b2a2d;
+    --menu-bg: #17181b;
+    --menu-rule: #313135;
+    --panel-bg: #0a0a0c;
+    --panel-line: #212124;
+    --composer-bg: #19191c;
+    --composer-placeholder: var(--text-faint);
+    --time-text: var(--text-faint);
+    --members-head: var(--text-muted);
+    --channel-link: var(--tab-accent);
+    --message-text: var(--text-strong);
+    --list-panel: #000000;
+    --list-search-bg: #121213;
+    --list-search-line: #27272a;
+    --list-selected: var(--fill-selected);
+    --list-text: var(--text-faint);
+    --category-text: var(--text-muted);
+  }
+}
+/* An iPad's own: the line of his panel and the message box. */
+@media (min-width: 768px) and (min-height: 600px) and (pointer: coarse), (min-width: 768px) and (pointer: fine) and (pointer: coarse), (min-width: 768px) and (pointer: none) and (pointer: coarse) {
+  :root[data-theme='onyx'] {
+    --composer-line: #2d2d2f;
   }
 }
 /* A phone's own: a switch that is off, a well in the card it stands on, and the ring of a choice still open, as faint as is
@@ -234,5 +256,14 @@
     --switch-off: rgb(0 0 0 / 0.12);
     --switch-line: rgb(255 255 255 / 0.08);
     --radio-ring: #68686c;
+    --search-bg: var(--list-search-bg);
+    --search-line: var(--list-search-line);
+    --search-text: var(--text-strong);
+    --composer-line: #2d2d2f;
+    --list-panel-line: var(--line);
+    --page-bg: #000000;
+    --picker-field: var(--switcher-field-bg);
+    --picker-field-line: var(--switcher-field-line);
+    --picker-line: var(--line-card);
   }
 }

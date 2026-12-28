@@ -1812,18 +1812,14 @@ html[data-desktop] .embed-card:is(.hugs-image, .has-video) {
     height: 23px;
   }
 }
-@media (pointer: coarse) and (max-width: 767px), (pointer: coarse) and (pointer: coarse) and (max-height: 599px) {
+@media (pointer: coarse) {
   .present-button {
-    right: 16px;
     background: var(--composer-bg, color-mix(in srgb, var(--backdrop), #fff 5%));
     border-color: var(--composer-line, color-mix(in srgb, var(--backdrop), #fff 9%));
   }
 }
-@media (pointer: coarse) and (min-width: 768px) and (min-height: 600px), (pointer: coarse) and (min-width: 768px) and (pointer: fine), (pointer: coarse) and (min-width: 768px) and (pointer: none) {
-  .present-button {
-    background: color-mix(in srgb, var(--backdrop), rgb(var(--tint-rgb)) 5%);
-    border-color: color-mix(in srgb, var(--backdrop), rgb(var(--tint-rgb)) 9%);
-  }
+@media (pointer: coarse) and (max-width: 767px), (pointer: coarse) and (pointer: coarse) and (max-height: 599px) {
+  .present-button { right: 16px; }
 }
 @keyframes present-fade {
   from {

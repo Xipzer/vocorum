@@ -159,7 +159,7 @@ test.skipIf(!ready)('a tablet gradient keeps the wide search tools over its tran
     expect(await p.locator('html').getAttribute('data-theme-gradient')).toBe('aurora')
     const colours = (selector: string) => p.locator(selector).evaluate(el =>
       ['--search-bg', '--search-line'].map(token => getComputedStyle(el).getPropertyValue(token).trim()))
-    expect(await colours('.side-head .search')).toEqual(await colours('html'))
+    expect(await colours('.side-head .search')).toEqual(await colours('body'))
   } finally { await p.context().close() }
 })
 

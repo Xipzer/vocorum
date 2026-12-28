@@ -284,7 +284,7 @@
     height: 42px;
     padding-inline: 12px 4px;
     border-color: var(--line-strong);
-    background: color-mix(in srgb, var(--sheet), #000 14%);
+    background: var(--field-bg, color-mix(in srgb, var(--sheet), #000 14%));
   }
   .search-panel.whole-page .search-page-field:focus-within { border-color: var(--accent); box-shadow: none; }
   .search-panel.whole-page .search-chip { padding-block: 4px; }

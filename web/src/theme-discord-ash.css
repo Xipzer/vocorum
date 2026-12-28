@@ -156,7 +156,7 @@
   --tint-rgb: 255 255 255;
   /* A code block's hovered copy button, one solid step up; a hidden spoiler's bar and its hover. */
   --spoiler-bg: var(--bg-4);
-  --spoiler-bg-hover: #23232a;
+  --spoiler-bg-hover: #36373e;
   /* The dim behind a dialog, a sheet and Settings, and words drawn on it (the quick switcher's title). */
   --scrim: rgb(0 0 0 / 0.72);
   --sheet-scrim: rgb(0 0 0 / 0.8);
@@ -167,8 +167,8 @@
      and pressed; the emoji picker's category icons at rest; the disc behind a letter avatar. */
   --switch-knob: #ffffff;
   --radio-well: rgb(0 0 0 / 0.15);
-  --button-fill-hover: rgb(255 255 255 / 0.14);
-  --button-fill-press: rgb(255 255 255 / 0.18);
+  --button-fill-hover: rgb(151 151 159 / 0.2);
+  --button-fill-press: rgb(151 151 159 / 0.239);
   --emoji-rail-filter: grayscale(1);
   --emoji-rail-opacity: 0.6;
   --avatar-bg: var(--bg-4);
@@ -182,7 +182,7 @@
   --busy-text: color-mix(in oklab, var(--busy) 85%, var(--text-strong));
   --info-text: var(--link);
   --ok-ink: #0a0a0d;
-  --text-file-bg: #050507;
+  --text-file-bg: var(--code-bg);
   /* Code colours: keywords, literals, strings, numbers, comments, functions, types, properties, tags and
      attributes, and a diff's added and removed lines with their tints. */
   --code-kw: #5ee3ff;
@@ -223,8 +223,32 @@
 @media (max-width: 767px), (pointer: coarse) and (max-height: 599px), (pointer: coarse) and (min-height: 600px) {
   :root[data-theme='ash'] {
     --sheet: #393a41;
-    --group: #44454c;
-    --group-line: #4e4f56;
+    --group: #414149;
+    --group-line: #4b4b53;
+    --field-bg: var(--switcher-field-bg);
+    --field-line: var(--switcher-field-line);
+    --menu-bg: #3f4048;
+    --menu-rule: #4a4b53;
+    --panel-bg: #393a41;
+    --panel-line: #3d3e45;
+    --composer-bg: #393a41;
+    --composer-placeholder: var(--text-faint);
+    --time-text: var(--text-faint);
+    --members-head: var(--text-muted);
+    --channel-link: var(--tab-accent);
+    --message-text: var(--text-strong);
+    --list-panel: #323339;
+    --list-search-bg: #3e3f45;
+    --list-search-line: #424349;
+    --list-selected: var(--fill-selected);
+    --list-text: var(--text-faint);
+    --category-text: var(--text-muted);
+  }
+}
+/* An iPad's own: the line of his panel and the message box. */
+@media (min-width: 768px) and (min-height: 600px) and (pointer: coarse), (min-width: 768px) and (pointer: fine) and (pointer: coarse), (min-width: 768px) and (pointer: none) and (pointer: coarse) {
+  :root[data-theme='ash'] {
+    --composer-line: #3d3e45;
   }
 }
 /* A phone's own: a switch that is off, a well in the card it stands on, and the ring of a choice still open, as faint as is
@@ -233,6 +257,15 @@
   :root[data-theme='ash'] {
     --switch-off: rgb(0 0 0 / 0.12);
     --switch-line: rgb(255 255 255 / 0.08);
-    --radio-ring: #929399;
+    --radio-ring: #8f9096;
+    --search-bg: var(--list-search-bg);
+    --search-line: var(--list-search-line);
+    --search-text: var(--text-strong);
+    --composer-line: #3d3e45;
+    --list-panel-line: var(--line);
+    --page-bg: #36373e;
+    --picker-field: var(--switcher-field-bg);
+    --picker-field-line: var(--switcher-field-line);
+    --picker-line: var(--line-card);
   }
 }

@@ -26,6 +26,10 @@ function declarations(file: string, id?: string): [string, string][] {
 // The value each name ends with: the last one written wins.
 const values = (file: string, id: string) => new Map(declarations(file, id))
 
+/** What a theme sets for some devices alone: the query, and the names in the order written. */
+const devices = (file: string): Array<[string, string[]]> =>
+  [...fs.readFileSync(path.join(dir, file), 'utf8').matchAll(/^@media (.+) \{\n([\s\S]*?)^\}/gm)].map((m) => [m[1]!, [...m[2]!.matchAll(/^ +(--[a-z0-9-]+):/gm)].map((n) => n[1]!)])
+
 // WCAG contrast of two solid colours; null when either is not a six-digit hex (a translucent value).
 function luminance(hex: string): number | null {
   const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex)
@@ -94,12 +98,88 @@ test('the stylesheet list ends with the themes, Dark first', () => {
   expect(listed.slice(-THEMES.length)).toEqual(THEMES.map((t) => t.file))
 })
 
+// Discord builds each theme on a few greys and lays one grey over them, thinner or thicker, for cards, fields and
+// lines. A colour that is none of these stands out among the rest, or two heights look like one.
+const STEPS: Record<string, string[]> = {
+  dark: ['#121214', '#1a1a1e', '#202024', '#242429', '#28282d', '#2c2d32', '#2e2e33'],
+  ash: ['#2c2d32', '#323339', '#36373e', '#393a41', '#3c3d45', '#3f4048'],
+  onyx: ['#000000', '#0a0a0c', '#121214', '#17181b'],
+  light: ['#f3f3f4', '#fbfbfb', '#ffffff'],
+}
+const OVER = [151, 151, 159], THICK = [0, 0.04, 0.08, 0.122, 0.161, 0.2, 0.239, 0.28]
+/** Greys that are no ground and no line: what is written or drawn on one. */
+const DRAWN = /ink$|text|^--on-|-sub$|placeholder|members-head|quote-bar|^--spine$|scrollbar|radio-ring|ansi|switch-knob|code-com|spoiler/
+/** What other things lie on is a step itself; a card, a field or a line is the grey laid over one. */
+const GROUND = /^--(bg-\d|sheet|panel-bg|page-bg|menu-bg|list-panel|float-bg|float-well|composer-bg|card-surface)$/
+/** Code has a tint of its own in every theme. */
+const CODE = /^--code-(bg|line)$/
+for (const { id, name, file } of THEMES) test(`${name}: every ground and line it sets is one of its own steps`, () => {
+  const rgb = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16))
+  const lay = (from: number[][]) => from.flatMap((c) => THICK.map((a) => c.map((v, i) => v + a * (OVER[i]! - v))))
+  const grounds = STEPS[id]!.map(rgb), laid = lay(lay(grounds))
+  const off = [...read(file).matchAll(/^\s*(--[a-z0-9-]+): (#[0-9a-f]{6});/gm)].filter(([, token, hex]) => {
+    const c = rgb(hex!)
+    if (DRAWN.test(token!) || CODE.test(token!) || Math.max(...c) - Math.min(...c) > 16) return false
+    return !(GROUND.test(token!) ? grounds : laid).some((step) => step.every((v, i) => Math.abs(v - c[i]!) <= 2.4))
+  })
+  expect(off.map(([, token, hex]) => `${token} ${hex}`)).toEqual([])
+})
+
+/** A grey a rule may write itself, by file, with the reason: everything else a rule fills or lines comes from a token. */
+const WRITTEN: Record<string, Array<[string, string]>> = {
+  'attach-sheet.css': [['#fff', 'the mark on a chosen photo']],
+  'composer.css': [['#fff', 'the knob of a slider'], ['#000', 'a press darkens the accent']],
+  'image-editor.css': [['#fff', 'the crop, over a picture'], ['rgb(255 255 255', 'a ring round a colour to draw with']],
+  'media.css': [['#000', 'behind a picture or a film'], ['#141414', 'the strip under a picture'], ['rgb(255 255 255', 'the track of a film'], ['rgb(152 152 160', "the line of the strip of new messages, over the accent's own fill"]],
+  'profile.css': [['rgb(255 255 255', "a ring over the person's own colour"]],
+  'settings.css': [['#fff', 'paper under a code, and a knob'], ['#99aab5', 'a role without a colour']],
+  'styles/21-members-presence.css': [['#fff', 'the picture of a sign']],
+  'styles/27-states.css': [['#000', 'a press darkens the accent']],
+  'styles/29-panel-head-empty-states.css': [['#000', 'a press darkens the green']],
+  'styles/34-warnings-inbox-errors.css': [['#000', 'a press darkens the red']],
+  'styles/52-accessibility.css': [['#000', 'a press darkens the red']],
+  'styles/53-offline-skeleton-gaps.css': [['#e9fff4', 'the light as the hub comes back'], ['rgb(255 255 255', 'the light as the hub comes back']],
+  'terminal.css': [['#000', 'a press darkens the red']],
+  'voice-note.css': [['#fff', 'the number on a picture']],
+  'wait-ring.css': [['#000', 'the red while it waits'], ['#fff', 'the light that runs over it']],
+}
+test('a rule takes its grounds and lines from the theme, never a grey of its own', () => {
+  const files = [...fs.readdirSync(dir), ...fs.readdirSync(path.join(dir, 'styles')).map((name) => `styles/${name}`)]
+    .filter((name) => name.endsWith('.css') && !/theme-discord|colour-themes|01-tokens-base/.test(name))
+  const own: string[] = [], used = new Set<string>()
+  for (const file of files) for (const [line, prop, value] of read(file).replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/(?<=[{;\s])(background(?:-color)?|border(?:-[a-z]+)*|box-shadow|--[a-z-]+):\s*([^;{}]+)/g)) {
+    if (/mask|^--(end|list-ends)$/.test(prop!) || prop === 'border-radius') continue
+    // Shades: a shadow, and a veil behind a dialog or under words on a picture.
+    let left = value!.replace(/rgb\(0 0 0 \/ (?:calc\([^)]*(?:\([^)]*\))?[^)]*\)|[^)]*)\)/g, '')
+    // What stands behind a token's name is for Vocorum's own theme, which sets no such token.
+const NAMED = /var\((--[a-z0-9-]+), ((?:[^()]|\((?:[^()]|\([^()]*\))*\))*)\)/
+    while (NAMED.test(left)) left = left.replace(NAMED, (_, token: string, or: string) => (dark.includes(token) ? '' : or))
+    for (const [grey] of left.matchAll(/#[0-9a-f]{3,8}\b|\bwhite\b|\bblack\b|rgba?\((?=\d)[^/)]*/g)) {
+      const hex = grey.startsWith('#') ? (grey.length < 6 ? [...grey.slice(1, 4)].map((c) => parseInt(c + c, 16)) : [1, 3, 5].map((i) => parseInt(grey.slice(i, i + 2), 16))) : /\d/.test(grey) ? grey.match(/\d+/g)!.map(Number) : [0, 0, 0]
+      if (Math.max(...hex) - Math.min(...hex) > 28) continue
+      const known = WRITTEN[file]?.find(([start]) => grey.startsWith(start))
+      if (known) used.add(`${file} ${known[0]}`)
+      else own.push(`${file}: ${line!.replace(/\s+/g, ' ').slice(0, 120)}`)
+    }
+  }
+  expect(own).toEqual([])
+  expect(Object.entries(WRITTEN).flatMap(([file, list]) => list.map(([start]) => `${file} ${start}`)).filter((one) => !used.has(one)), 'named, but written no longer').toEqual([])
+})
+
 for (const { id, name, file } of THEMES) {
   test(`${name}: sets exactly the tokens Dark sets, in Dark's order`, () => {
     const own = declarations(file, id).map(([token]) => token)
     expect(dark.filter((token) => !own.includes(token)), 'missing').toEqual([])
     expect(own.filter((token) => !dark.includes(token)), 'extra').toEqual([])
     expect(own).toEqual(dark)
+  })
+
+  // Told in one theme alone, a phone showed a computer's colours in the others.
+  test(`${name}: says for a phone and an iPad what Dark says for them`, () => {
+    // White under the first screens' cards on a phone: they lie on the frame's grey there.
+    const alone = id === 'light' ? ['--first-card'] : []
+    const own = devices(file).map(([at, tokens]) => [at, tokens.filter((token) => !alone.includes(token))])
+    expect(own).toEqual(devices('theme-discord-dark.css'))
   })
 
   test(`${name}: the browser bar takes the frame's colour`, () => {

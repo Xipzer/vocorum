@@ -212,6 +212,10 @@
   --colour-tile: color-mix(in oklab, var(--upload-tile-fill) 67%, var(--theme-tint));
   --colour-menu-group: color-mix(in oklab, var(--menu-group-bg) 67%, var(--theme-tint));
   --colour-menu-group-hover: color-mix(in oklab, var(--menu-group-hover) 67%, var(--theme-tint));
+  --colour-page: color-mix(in oklab, var(--page-bg) 67%, var(--theme-tint));
+  --colour-search: color-mix(in oklab, var(--search-bg) 67%, var(--theme-tint));
+  --colour-list-search: color-mix(in oklab, var(--list-search-bg) 67%, var(--theme-tint));
+  --colour-picker-field: color-mix(in oklab, var(--picker-field, var(--field-bg)) 67%, var(--theme-tint));
   --colour-surface-line: color-mix(in oklab, var(--card-surface-line) 67%, var(--theme-tint));
   --colour-line-raised: color-mix(in oklab, var(--line-raised) 67%, var(--theme-tint));
   --colour-line-card: color-mix(in oklab, var(--line-card) 67%, var(--theme-tint));
@@ -220,6 +224,9 @@
   --colour-text-muted: color-mix(in oklab, var(--text-muted) 72.5%, var(--theme-ink));
   --colour-text-faint: color-mix(in oklab, var(--text-faint) 72.5%, var(--theme-ink));
   --colour-text-quiet: color-mix(in oklab, var(--text-quiet) 72.5%, var(--theme-ink));
+  --colour-message: color-mix(in oklab, var(--message-text) 72.5%, var(--theme-ink));
+  --colour-list-text: color-mix(in oklab, var(--list-text) 72.5%, var(--theme-ink));
+  --colour-category: color-mix(in oklab, var(--category-text) 72.5%, var(--theme-ink));
   --colour-time: color-mix(in oklab, var(--time-text) 72.5%, var(--theme-ink));
   --colour-panel-sub: color-mix(in oklab, var(--panel-sub) 72.5%, var(--theme-ink));
   --colour-members-head: color-mix(in oklab, var(--members-head) 72.5%, var(--theme-ink));
@@ -286,6 +293,10 @@
   --upload-tile-fill: var(--colour-tile);
   --menu-group-bg: var(--colour-menu-group);
   --menu-group-hover: var(--colour-menu-group-hover);
+  --page-bg: var(--colour-page);
+  --search-bg: var(--colour-search);
+  --list-search-bg: var(--colour-list-search);
+  --picker-field: var(--colour-picker-field);
   --card-surface-line: var(--colour-surface-line);
   --line-raised: var(--colour-line-raised);
   --line-card: var(--colour-line-card);
@@ -294,6 +305,9 @@
   --text-muted: var(--colour-text-muted);
   --text-faint: var(--colour-text-faint);
   --text-quiet: var(--colour-text-quiet);
+  --message-text: var(--colour-message);
+  --list-text: var(--colour-list-text);
+  --category-text: var(--colour-category);
   --time-text: var(--colour-time);
   --panel-sub: var(--colour-panel-sub);
   --members-head: var(--colour-members-head);

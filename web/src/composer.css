@@ -307,7 +307,7 @@
   height: 100%;
   overflow: hidden;
   border-radius: 16px;
-  background: var(--bg-4);
+  background: var(--fill-hover);
 }
 .upload-thumb-open img,
 .upload-thumb-open video {
