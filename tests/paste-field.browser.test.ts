@@ -207,6 +207,7 @@ check('a secret in Settings has it for the value, not for the name', async () =>
   const p = await f.page('phone', {}, { touch: true })
   await p.addInitScript(CLIPBOARD)
   await f.go(p, '#/settings/secrets')
+  await p.getByRole('button', { name: 'Add a secret' }).tap()
   const value = p.getByLabel('Value', { exact: true })
   await value.waitFor()
   expect([await paste(p).count(), await its(value).count()]).toEqual([1, 1])
