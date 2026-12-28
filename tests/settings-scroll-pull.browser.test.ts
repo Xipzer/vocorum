@@ -211,8 +211,20 @@ for (const theme of ['vocorum', 'dark']) {
     await position(q, 96)
     const move = await finger(q)
     await move(54); await move(268)
+    // Where he sees it as his finger comes down: by the clock. The page itself says where it stood at its last frame, which on a busy
+    // computer is a good way back. The clock stands still while the page hears of that finger, so both read one moment.
     await p.evaluate(() => document.addEventListener('touchstart', () => {
-      document.body.dataset.caught = String(document.querySelector('.settings-layer')!.getBoundingClientRect().top)
+      const layer = document.querySelector('.settings-layer')!, now = performance.now()
+      performance.now = () => now
+      setTimeout(() => { Reflect.deleteProperty(performance, 'now') })
+      const back = layer.getAnimations().filter(a => a.startTime !== null).map(a => {
+        const began = Number(a.startTime)
+        a.pause()
+        a.currentTime = now - began
+        return () => { a.play(); a.startTime = began }
+      })
+      document.body.dataset.caught = String(layer.getBoundingClientRect().top)
+      for (const go of back) go()
     }, { capture: true, once: true }))
     await client.send('Input.dispatchTouchEvent', { type: 'touchCancel', touchPoints: [] })
     const next = await finger(q)
