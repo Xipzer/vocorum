@@ -195,3 +195,22 @@ test.skipIf(!behaviour)('his agent gets the task in one press, only where one is
     await expect.poll(() => f.hub.twin.prisma.message.count({ where: { channelId: home, content: { startsWith: 'Move my Discord history into my Vocorum hub.' } } })).toBe(1)
   } finally { await p.context().close() }
 }, 150_000)
+
+test.skipIf(!behaviour)('the numbers of its steps, and a server without a picture, stand out in every theme', async () => {
+  for (const theme of ['dark', 'light', 'ash', 'onyx', 'vocorum']) {
+    const p = await f.page('phone', { theme }), now = { say: TOKEN }
+    try {
+      await hub(p, now)
+      await f.go(p, `#/c/${home}`)
+      await p.locator('.welcome-step', { hasText: 'Move from Discord' }).click()
+      const ground = (of: string) => p.locator(of).first().evaluate((el) => getComputedStyle(el).backgroundColor)
+      await p.locator('.bring-n').first().waitFor()
+      const sheet = await ground('.bring-sheet')
+      expect(await ground('.bring-n'), theme).not.toBe(sheet)
+      await paste(p, 'a'.repeat(70))
+      now.say = has({})
+      await p.locator('.move-server-icon').waitFor()
+      expect(await ground('.move-server-icon'), theme).not.toBe(sheet)
+    } finally { await p.context().close() }
+  }
+}, 120_000)
