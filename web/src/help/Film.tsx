@@ -11,9 +11,13 @@ export type Kind = 'phone' | 'tablet' | 'computer'
 type Film = { kind: Kind; at: number[]; part: (name: string) => string | undefined }
 const packs = FILMS.packs as unknown as Record<string, Pack>
 
+let mp4: boolean | undefined
+/** The app on a Linux without H.264 cannot play what a phone and an iPad have: only the computer's film is there in another form too. */
+const plays = () => (mp4 ??= document.createElement('video').canPlayType('video/mp4; codecs="avc1.42E01E"') !== '')
+
 /** What was filmed on such a device, or on the one most like it. */
-export function filmOf(id: string, kind: Kind): Film | undefined {
-  const pack = Object.hasOwn(packs, id) ? packs[id]! : undefined
+export function filmOf(id: string, wanted: Kind): Film | undefined {
+  const pack = Object.hasOwn(packs, id) ? packs[id]! : undefined, kind = pack?.parts['computer.webm'] && !plays() ? 'computer' : wanted
   const has = pack && [kind, ...(kind === 'computer' ? [] : ['phone', 'tablet'] as const)].find((k) => pack.parts[`${k}.webp`])
   return has && { kind: has, at: pack.at[has] ?? [], part: (name) => pack.parts[`${has}${name}`] && `/client/help/${pack.sum.slice(0, 12)}/${has}${name}` }
 }

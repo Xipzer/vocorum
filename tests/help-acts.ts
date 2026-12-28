@@ -504,9 +504,10 @@ export const LAST: Record<string, (a: Actor) => Promise<void>> = {
     await wait(900)
   },
   look: async ({ p, tap, wait }) => { const tiles = p.getByRole('radiogroup', { name: 'Colour theme', exact: true }).getByRole('radio'); await tap(tiles.nth(6)); await wait(900); await tap(tiles.nth(9)); await wait(1100) },
-  bulk: async ({ p, tap, wait }) => { await tap(p.getByRole('dialog').getByRole('button', { name: /^Continue/ })); await wait(1300) },
-  'open-elsewhere': async ({ p, tap, wait, touch, see }) => {
+  bulk: async ({ p, tap, wait, step }) => { await wait(500); await step('Continue, Close or Message for all of them.'); await tap(p.getByRole('dialog').getByRole('button', { name: /^Continue/ })); await wait(1300) },
+  'open-elsewhere': async ({ p, tap, wait, touch, see, step }) => {
     if (touch) { await tap(p.getByRole('menuitem', { name: 'Open on Another Device' }).last()); await wait(600) }
+    await step('Pick the device.')
     await tap(p.getByRole('menuitem', { name: touch ? 'Desktop' : 'iPhone', exact: true }).last())
     await see(p.getByText('Sent to').last())
     await wait(1400)
@@ -517,7 +518,7 @@ export const LAST: Record<string, (a: Actor) => Promise<void>> = {
     if (!touch) await p.keyboard.up('Control')
     await wait(1000)
   },
-  secrets: async ({ p, tap, type, wait, see }) => {
+  secrets: async ({ p, tap, type, wait, see, step }) => {
     const page = p.locator('.settings-layer')
     await tap(page.getByRole('textbox', { name: 'Name', exact: true }))
     await type('GITHUB_TOKEN')
@@ -527,6 +528,7 @@ export const LAST: Record<string, (a: Actor) => Promise<void>> = {
     await tap(page.getByRole('button', { name: 'Add', exact: true }))
     await wait(700)
     await see(page.getByText('GITHUB_TOKEN is in the vault').last())
+    await step('Tell the agent its name.')
     await wait(1100)
   },
   bookmark: async ({ p, tap, wait, touch }) => { if (touch) await tap(p.getByRole('tab', { name: 'Bookmarks' }).or(p.getByRole('button', { name: 'Bookmarks' })).last()); await wait(1300) },

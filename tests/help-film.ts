@@ -10,8 +10,9 @@ import os from 'node:os'
 import path from 'node:path'
 import type { CDPSession, Locator, Page } from 'playwright-core'
 import sharp from 'sharp'
-import { pieces, stepsOf, TOPICS } from '../src/help/topics.ts'
+import { stepsOf, TOPICS } from '../src/help/topics.ts'
 import { CARD, type Card } from './help-walk-kit.ts'
+import { beginsOf } from './help-begins.ts'
 import { ACTS, BEFORE, LAST, type Actor } from './help-acts.ts'
 import { startHelpWindows, type Screen } from './help-window.ts'
 
@@ -248,21 +249,6 @@ async function cutFilm(frames: string[], out: string, { width, webm, end = frame
   return frames.length / FPS
 }
 
-/** When each step of the topic begins: the steps of the walk are more and shorter, so each goes to the words it shares most with. */
-function beginsOf(steps: string[], walk: Array<{ at: number; text: string; names: string[] }>): number[] {
-  const words = (s: string) => new Set(s.toLowerCase().match(/[a-z’]{4,}/g) ?? []), named = steps.map((s) => pieces(s).flatMap((x) => ('name' in x ? [x.name] : [])))
-  const alike = walk.map((w) => steps.map((s, i) => [...words(w.text)].filter((x) => words(s).has(x)).length + 2 * w.names.filter((n) => named[i]!.includes(n)).length))
-  let best = -1, way: number[] = []
-  const go = (n: number, taken: number[], score: number) => {
-    if (n === walk.length) { const all = score + 1.5 * new Set(taken).size + (taken.at(-1) === steps.length - 1 ? 1 : 0); if (all > best) { best = all; way = taken } return }
-    for (let i = taken.at(-1) ?? 0; i < (n ? steps.length : 1); i++) go(n + 1, [...taken, i], score + alike[n]![i]!)
-  }
-  go(0, [], 0)
-  const begins = steps.map((_, i) => { const n = way.indexOf(i); return n < 0 ? null : walk[n]!.at })
-  // A step the walk says nothing of begins with the one after it, or stays the last.
-  return begins.map((at, i) => Number((at ?? begins.slice(i).find((x) => x !== null) ?? walk.at(-1)!.at).toFixed(2)))
-}
-
 /** What an act (help-acts.ts) does with the hand: by the control, not by a point. */
 const actor = (p: Page, c: Camera): Pick<Actor, 'until' | 'see' | 'tap'> => {
   const until = async (there: () => Promise<unknown>, what = 'what was to come') => {
@@ -318,7 +304,7 @@ if (import.meta.main) {
     fs.mkdirSync(made)
     if (process.env['FILM_TIME']) console.log(`kB filmed ${camera.frames.length} pictures, ${new Set(camera.frames).size} of their own, in ${((Date.now() - begun) / 1000).toFixed(0)} s`)
     const seconds = await cutFilm(camera.frames, out, { ...how, end: ends }), steps = camera.steps
-    if (!stills) fs.writeFileSync(`${out}.json`, JSON.stringify({ seconds, at: act?.play ? steps.map((s) => Number(s.at.toFixed(2))) : beginsOf(stepsOf(TOPICS.find((t) => t.id === id)!, device === 'computer' ? 'computer' : 'touch'), steps), walk: steps }, null, 1))
+    if (!stills) fs.writeFileSync(`${out}.json`, JSON.stringify({ seconds, at: act?.play ? steps.map((s) => Number(s.at.toFixed(2))) : beginsOf(stepsOf(TOPICS.find((t) => t.id === id)!, device === 'computer' ? 'computer' : 'touch'), steps, seconds), walk: steps }, null, 1))
     // All of it at once, so that nobody packs half a film.
     for (const name of fs.readdirSync(made)) fs.cpSync(path.join(made, name), path.join(to, id, name))
     console.log(`${id} ${path.basename(out)}: ${seconds.toFixed(1)} s, ${['mp4', 'webm', 'webp'].filter((k) => fs.existsSync(`${out}.${k}`)).map((k) => `${k} ${Math.round(fs.statSync(`${out}.${k}`).size / 1000)} kB`).join(', ')}`)

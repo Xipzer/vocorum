@@ -50,7 +50,11 @@ test('a film is of a topic that is there, its steps are the topic’s, and its p
       expect(end = to!, id).toBeGreaterThan(from!)
     }
     expect(end, id).toBe(pack.size)
-    for (const [kind, at] of Object.entries(pack.at)) expect(at.length, `${id} ${kind}`).toBe(stepsOf(topic, kind === 'computer' ? 'computer' : 'touch').length)
+    for (const [kind, at] of Object.entries(pack.at)) {
+      expect(at.length, `${id} ${kind}`).toBe(stepsOf(topic, kind === 'computer' ? 'computer' : 'touch').length)
+      // One that begins with the next is never lit.
+      expect(at.every((one, i) => !i || one > at[i - 1]!), `${id} ${kind}: ${at}`).toBe(true)
+    }
   }
 })
 
@@ -60,7 +64,7 @@ test('docs/help.md is what the topics say (after a change: node scripts/help-doc
 
 test('a question in his own words finds its topic, and what an agent answers with leads there', () => {
   const first = (words: string) => searchTopics(words)[0]?.id
-  expect([first('stop'), first('lost phone'), first('theme'), first('send later tomorrow'), first('side question')]).toEqual(['stop', 'lost-phone', 'look', 'schedule', 'fork'])
+  expect([first('stop'), first('lost phone'), first('theme'), first('send later tomorrow'), first('side question'), first('send a photo')]).toEqual(['stop', 'lost-phone', 'look', 'schedule', 'fork', 'files'])
   expect(searchTopics('how can I see how slow my computer is right now')).toEqual([])
   expect(searchTopics('how can I see how slow my computer is right now', undefined, true)[0]!.id).toBe('load')
   const said = howTo('how do I stop it', 'http://localhost:17100'), link = helpAddress('http://localhost:17100', 'stop')

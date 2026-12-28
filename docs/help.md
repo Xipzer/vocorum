@@ -194,7 +194,7 @@ On a phone or tablet:
 
 ### Send several messages as one
 
-Text, then a photo: it waits for both, and is not stopped twice.
+Text, then a picture: it waits for both, and is not stopped twice.
 
 1. Open **Settings**, **Advanced**.
 2. Turn on **Join messages sent within seconds**.
