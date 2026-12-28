@@ -62,7 +62,7 @@ new Client({ intents: [1], rest: { api: '${t.hub.localUrl}/api' } }).login(proce
 echo "${version} $*" >> "${at('opencode-said')}"
 case "$*" in
   "debug paths") echo "data       ${t.paths.root}"; echo "db         ${at('opencode.db')}" ;;
-  api*) ${answers === 'late' || answers === 'ends once' ? `mkdir -p ${at('state/opencode')}; echo "{\\"id\\":\\"n$(cat ${at('over')} 2>/dev/null | wc -l)\\"}" > ${at('state/opencode/service.json')}; [ "$2" = delete ] ${answers === 'late' ? '' : `&& [ ! -f ${at('over')} ] `}&& echo >> ${at('over')}` : answers === 'again' ? `mkdir -p ${at('state/opencode')}; [ -f ${at('state/opencode/service.json')} ] || echo "{\\"id\\":\\"$$\\"}" > ${at('state/opencode/service.json')}; [ "$2" = delete ] && (sleep 1; rm ${at('state/opencode/service.json')}) > /dev/null 2>&1 &` : answers === true ? '' : answers === 'once' ? `[ -f ${at('over')} ] && exit 1; [ "$2" = delete ] && touch ${at('over')}` : 'exit 1'}
+  api*) ${answers === 'late' || answers === 'ends once' ? `mkdir -p ${at('state/opencode')}; echo "{\\"id\\":\\"n$(cat ${at('over')} 2>/dev/null | wc -l)\\"}" > ${at('state/opencode/service.json')}; [ "$2" = delete ] ${answers === 'late' ? '' : `&& [ ! -f ${at('over')} ] `}&& echo >> ${at('over')}${answers === 'late' ? '' : `; [ -f ${at('over')} ] && [ "$2" != delete ] && [ ! -f ${at('cut')} ] && touch ${at('cut')} && exit 1`}` : answers === 'again' ? `mkdir -p ${at('state/opencode')}; [ -f ${at('state/opencode/service.json')} ] || echo "{\\"id\\":\\"$$\\"}" > ${at('state/opencode/service.json')}; [ "$2" = delete ] && (sleep 1; rm ${at('state/opencode/service.json')}) > /dev/null 2>&1 &` : answers === true ? '' : answers === 'once' ? `[ -f ${at('over')} ] && exit 1; [ "$2" = delete ] && touch ${at('over')}` : 'exit 1'}
     case "$2" in
       get) echo '{"data":[{"type":"shell","output":{"output":"it-works"}}]}' ;;
       *) echo '{"data":{"id":"ses_look"}}' ;;
@@ -228,7 +228,7 @@ test('what new versions were writing when they ended is not read into the databa
 
 test.skipIf(!linux)('new versions that run take their place; OpenCode is stopped too and found under a new name', async () => {
   fs.rmSync(at('kimaki.next'), { recursive: true, force: true })
-  // Its OpenCode ends once, as a slow one is ended by its own client, and the next one stays.
+  // Its OpenCode ends once in a look, as a slow one is ended by its own client, and the next one stays.
   fs.rmSync(at('over'), { force: true })
   programs(at('kimaki.next'), 'second', { lock: shipped(), opencode: 'cli-linux-x64', answers: 'ends once' })
   // A message came between the look of the hub and this job: its run is not cut, and the hub looks again.
@@ -244,7 +244,7 @@ test.skipIf(!linux)('new versions that run take their place; OpenCode is stopped
   expect(said('ran')).toHaveLength(ran)
   expect(await updateAgent(config(), t.paths, { whenIdle: true, steadyMs: 200 })).toBe(true)
   works.mockRestore()
-  expect(fs.existsSync(at('over'))).toBe(true)
+  for (const did of ['over', 'cut']) expect(fs.existsSync(at(did))).toBe(true)
   const opencode = path.join(own, 'node_modules/@opencode/cli-linux-x64/bin/opencode')
   expect(said('ran').at(-1)).toBe(`second ${opencode}`)
   expect(readEnv(at('desk.env'))['OPENCODE_PATH']).toBe(opencode)

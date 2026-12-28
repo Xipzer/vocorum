@@ -278,9 +278,13 @@ async function swap(config: HubConfig, paths: HubPaths, { log, waitMs, steadyMs,
       const first = opencodeRun()
       await new Promise((resolve) => setTimeout(resolve, steadyMs))
       if (!(await online())) throw new Error('It did not stay online with the new versions.')
-      if (!(await works())) throw new Error('OpenCode did not go on working with the new versions.')
-      // After the look, which starts one that is not there: so one that ended before it or in it is seen too.
-      if (!first || !ownOne() || opencodeRun() === first) break
+      const good = await works()
+      // After the look, which starts one that is not there: so one that ended before it or in it is seen too. One that ends in it
+      // takes the look's own question with it, and that says nothing of the next one either.
+      if (!ownOne() || opencodeRun() === first) {
+        if (good) break
+        throw new Error('OpenCode did not go on working with the new versions.')
+      }
       if (--left === 0) throw new Error('OpenCode keeps ending with the new versions.')
     }
   } catch (error) {
