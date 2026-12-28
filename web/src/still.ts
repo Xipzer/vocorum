@@ -160,8 +160,14 @@ export function installStill(root: HTMLElement = document.documentElement) {
   // Those that belong together (a run's three dots, rising from behind the box) come into sight a few frames apart: one
   // that stood for a moment only goes on where it would be had it not, so they stay in step.
   const stood = new WeakMap<Animation, { began: CSSNumberish; from: number }>()
+  // WebKit gives a shape inside a picture no size and the corner of the picture as its place, which may be out of view
+  // though all of the picture is seen: its breath stood still for good. So the picture is looked at for each shape in it.
+  const shapes = new WeakMap<Element, Set<Element>>()
   const view = new IntersectionObserver((entries) => {
-    for (const { target, isIntersecting } of entries) {
+    for (const { target: seen, isIntersecting } of entries) for (const target of [seen, ...(shapes.get(seen) ?? [])]) {
+      if (!watched.has(target)) continue
+      // One that is gone would be kept by its picture.
+      if (target !== seen && !target.isConnected) { shapes.get(seen)!.delete(target); watched.delete(target); continue }
       const all = target.getAnimations({ subtree: true }).filter((a) => targetOf(a) === target && endless(a))
       const own = all.filter((a) => !(a.effect as KeyframeEffect).pseudoElement)
       if (!isIntersecting) for (const a of own) if (a.playState === 'running' && a.startTime !== null) stood.set(a, { began: a.startTime, from: performance.now() })
@@ -180,7 +186,11 @@ export function installStill(root: HTMLElement = document.documentElement) {
       const el = endless(a) ? targetOf(a) : undefined
       if (!el || watched.has(el)) continue
       watched.add(el)
-      view.observe(el)
+      const picture = (el as Partial<SVGElement>).ownerSVGElement
+      if (picture) shapes.set(picture, (shapes.get(picture) ?? new Set()).add(el))
+      // Looked at already, it says again where it is.
+      if (picture) view.unobserve(picture)
+      view.observe(picture ?? el)
     }
   }
   // The colours of all that nobody hears of go round as one (unheard.css): what begins, or moves again after it stood out
