@@ -779,15 +779,18 @@ impl Events {
         }
       };
       async move {
-        tokio::pin!(stood);
-        let by_answer = loop {
-          let by_answer = tokio::select! {
-            () = hurry.notified() => false,
-            _ = again.changed() => true,
-            () = &mut stood => break false,
-          };
-          if standing < 2 || !good() {
-            break by_answer;
+        // Let go of before anything else is waited for: it may stand in the line for the lock.
+        let by_answer = {
+          tokio::pin!(stood);
+          loop {
+            let by_answer = tokio::select! {
+              () = hurry.notified() => false,
+              _ = again.changed() => true,
+              () = &mut stood => break false,
+            };
+            if standing < 2 || !good() {
+              break by_answer;
+            }
           }
         };
         // One begun this moment is as good as another.
