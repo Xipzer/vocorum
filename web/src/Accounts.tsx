@@ -14,6 +14,7 @@ import { canLimitKeys, KeyLimit, UsageLimit } from './KeyLimit.tsx'
 import { useSignInAt } from './login.tsx'
 import { signInWhere } from './SignInAll.tsx'
 import { MachineFace } from './MachineFace.tsx'
+import { MeasureBar } from './Measure.tsx'
 import { activeOn, AT_OWN_LIMIT, atOwnLimit, byUse, ownLimit, ownLimits, pastOwnLimits, capShare, CLOSE, endsText, endWords, hasRoom, kindLine, limitMeasure, lineName, makerOfAccount, makerTitle, modelWord, named, onMachine, partly, resets, share, shortMoment, signedOutOn, slots, stateOf, stateText, tightest, title, usedLeft, week, type PlanAccount, type PlanLimit, type Slot } from './plans.ts'
 import { ProviderMark } from './providers.tsx'
 import { below, Sheet, usePress, type SheetAt } from './Sheet.tsx'
@@ -189,7 +190,7 @@ export function AccountsUnread() {
               <li key={name} className="db-account-row"><div className="db-account">
                 <span className="db-account-mark"><i className="shape-to-come" style={{ width: 16, height: 16 }} /></span>
                 <span className="db-account-name"><Unread of={name} /></span>
-                <UsageBar value={null} tone="ok" className="db-account-track" />
+                <span className="db-account-track"><MeasureBar part={null} /></span>
                 <span className="db-account-num num"><Unread of="62%" /></span>
                 <span className="db-account-when num"><Unread of="in 4 h" /></span>
               </div></li>

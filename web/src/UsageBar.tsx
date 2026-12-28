@@ -5,13 +5,13 @@ import type { Measure } from './Measure.tsx'
 import { stateAt, type PlanState } from './plans.ts'
 
 /** In the hue of what it measures, amber and red in its place from where it turns. */
-const hued = (measure: Measure | undefined, share: number, state: PlanState) => ({ 'data-measure': measure, 'data-none': !share || undefined, 'data-wrong': state === 'ok' ? undefined : state === 'close' ? 'warn' : '' })
+const hued = (measure: Measure, share: number, state: PlanState) => ({ 'data-measure': measure, 'data-none': !share || undefined, 'data-wrong': state === 'ok' ? undefined : state === 'close' ? 'warn' : '' })
 
 /** `value` of `max` (a percentage without one). `value: null` is not measured, and draws nothing: an empty bar means
- *  none of it is used. It has the hue of what it measures (`measure`; grey without one), amber from 80%, and red only at the
+ *  none of it is used. It has the hue of what it measures (`measure`), amber from 80%, and red only at the
  *  end; `tone` is for a caller that knows better (a login may be stopped at 40%). `label` says what it measures where the
  *  words beside it do not, `said` how much of it, `title` more of that. */
-export function UsageBar({ value, max = 100, measure, tone, marks, label, said, title, className }: { value: number | null; max?: number; measure?: Measure; /** Where his own limits stand. */ marks?: number[] | undefined; tone?: PlanState; label?: string; said?: string; title?: string; className?: string }) {
+export function UsageBar({ value, max = 100, measure, tone, marks, label, said, title, className }: { value: number | null; max?: number; measure: Measure; /** Where his own limits stand. */ marks?: number[] | undefined; tone?: PlanState; label?: string; said?: string; title?: string; className?: string }) {
   if (value === null || !Number.isFinite(value) || !(max > 0)) return null
   const share = Math.max(0, Math.min(100, (value / max) * 100)), state = tone ?? stateAt(share)
   return (

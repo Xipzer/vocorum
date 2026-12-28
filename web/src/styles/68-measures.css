@@ -21,8 +21,8 @@
 /* The track is a breath of the same hue, where --breath is no other. */
 [data-measure] { --breath: initial; }
 /* Something is wrong, or soon will be (`warn`): all that tells of it is of that one colour. */
-[data-wrong]:is([data-measure], .usage-bar) { --hue: var(--danger-icon); }
-[data-wrong='warn']:is([data-measure], .usage-bar) { --hue: var(--warn-icon); --breath: var(--warn); }
+[data-measure][data-wrong] { --hue: var(--danger-icon); }
+[data-measure][data-wrong='warn'] { --hue: var(--warn-icon); --breath: var(--warn); }
 
 /* How much of something, lying: a drawing (--part, 0 to 1; Measure.tsx), or the bar of a limit (UsageBar.tsx). */
 .measure-bar, .usage-bar { position: relative; display: block; height: 6px; border-radius: 3px; background: color-mix(in srgb, var(--breath, var(--hue)) 17%, transparent); overflow: hidden; }
@@ -31,9 +31,6 @@
 .measure-bar[data-thin] { height: 3px; border-radius: 2px; }
 /* A little used is seen as a little. */
 .usage-bar > i { min-width: 4px; }
-/* It does not say what it measures: grey. */
-.usage-bar:not([data-measure], [data-wrong]) { --hue: var(--text-muted); }
-.usage-bar:not([data-measure]) { height: 4px; border-radius: 2px; background: var(--fill-control-hover); }
 :is(.measure-bar, .usage-bar)[data-none] { background: var(--fill-control-hover); }
 :is(.measure-bar, .usage-bar)[data-none] > i { display: none; }
 /* His own limit on it, over both its edges. */
