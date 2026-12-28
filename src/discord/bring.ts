@@ -4,7 +4,7 @@
 
 import fs from 'node:fs'
 import path from 'node:path'
-import { applyOverwrites, P } from '../access.ts'
+import { P } from '../access.ts'
 import { HttpError } from '../auth.ts'
 import type { HubPaths } from '../config.ts'
 import type { Overwrite } from '../store.ts'
@@ -12,6 +12,7 @@ import { readsOf } from './connect.ts'
 import { detach, jobs, readJson, writeJson } from './local.ts'
 import { iconOf, minutesLeft } from './icons.ts'
 import { DiscordRest, restOf, TEXT_TYPES } from './rest.ts'
+import { READS, shutTo } from './rights.ts'
 import type { Named } from './side.ts'
 import { agentHere, ownerOf, type DiscordUser } from './theirs.ts'
 import { theirsHere } from './move.ts'
@@ -84,9 +85,8 @@ async function reads(rest: DiscordRest, flags: number): Promise<boolean> {
   return Boolean((now.data?.flags ?? flags) & HAS.content)
 }
 
-const RIGHTS = P.VIEW_CHANNEL | P.READ_MESSAGE_HISTORY
 // View Channels and Read Message History, and nothing else.
-const linkFor = (app: string) => `https://discord.com/oauth2/authorize?client_id=${app}&scope=bot&permissions=${RIGHTS}`
+const linkFor = (app: string) => `https://discord.com/oauth2/authorize?client_id=${app}&scope=bot&permissions=${READS}`
 
 // --- its servers
 
@@ -97,19 +97,16 @@ type Looked = Pick<BringServer, 'channels' | 'people' | 'written' | 'closed'>
 
 const MOST = 1000
 async function lookAt(rest: DiscordRest, guild: Guild, bot: string): Promise<Looked> {
-  const [whole, channels, me, members] = await Promise.all([
+  const [whole, channels, members] = await Promise.all([
     rest.maybe<Whole>(`/guilds/${guild.id}?with_counts=true`), rest.maybe<Channel[]>(`/guilds/${guild.id}/channels`),
-    rest.maybe<{ roles: string[] }>(`/guilds/${guild.id}/members/${bot}`), rest.maybe<Array<{ user: { bot?: boolean } }>>(`/guilds/${guild.id}/members?limit=${MOST}`),
+    rest.maybe<Array<{ user: { bot?: boolean } }>>(`/guilds/${guild.id}/members?limit=${MOST}`),
   ])
-  const chats = (channels ?? []).filter((c) => TEXT_TYPES.has(c.type)), roles = me?.roles ?? []
-  const base = (whole?.roles ?? []).filter((r) => r.id === guild.id || roles.includes(r.id)).reduce((all, r) => all | BigInt(r.permissions), 0n)
-  const may = (c: Channel) => (base & P.ADMINISTRATOR) !== 0n || (applyOverwrites(base, c.permission_overwrites ?? [], { guildId: guild.id, roles, userId: bot }) & RIGHTS) === RIGHTS
+  const chats = (channels ?? []).filter((c) => TEXT_TYPES.has(c.type)), shut = await shutTo(rest, whole, chats, bot)
   return {
     channels: chats.length,
     people: members && members.length < MOST ? members.filter((m) => !m.user.bot).length : (whole?.approximate_member_count ?? null),
     written: chats.some((c) => c.last_message_id),
-    // Where Discord does not say what the bot may, the import finds out.
-    closed: whole?.roles && me ? chats.filter((c) => !may(c)).map((c) => c.name ?? c.id) : [],
+    closed: chats.filter((c) => shut.has(c.id)).map((c) => c.name ?? c.id),
   }
 }
 

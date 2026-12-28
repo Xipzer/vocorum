@@ -52,7 +52,7 @@ You bring a server over with a bot of your own. It only reads, it posts nothing,
 step. It takes a few minutes, on any of your devices.
 
 1. Press **Move from Discord** on the first page, or at **Settings, Setup and health**.
-2. Press **Open Discord**. Give the bot a name and press **Create**. Open **Bot**, press **Reset Token**, then
+2. Press **Open Discord**. Type any name and press **Create**. Open **Bot**, press **Reset Token**, then
    **Copy**.
 3. Paste the token into Vocorum, then press **Choose your server** and pick it.
 4. Your server shows by itself. Press **Bring it over**.

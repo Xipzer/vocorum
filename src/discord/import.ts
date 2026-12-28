@@ -16,6 +16,7 @@ import type { HubConfig, HubPaths } from '../config.ts'
 import { isDiscordCdn, withComponentFiles } from '../mirror-files.ts'
 import { findSecrets, HubAdmin, HubRefused, jobDir, mask, openHubDb, openTwin, readJson, writeJson } from './local.ts'
 import { alreadyDrawn, type Drawn, LATE, REPLY_WINDOW } from './replies.ts'
+import { shutTo } from './rights.ts'
 import { DiscordRest, snowflakeAt, snowflakeTime, TEXT_TYPES } from './rest.ts'
 import { THREAD_TYPES } from '../access.ts'
 import { readSide } from './side.ts'
@@ -29,7 +30,7 @@ type Member = { user: User; nick?: string | null; roles: string[]; joined_at?: s
 type Emoji = { id: string; name: string; animated?: boolean; available?: boolean }
 type Attachment = { id: string; filename: string; url?: string; size?: number }
 type Message = { id: string; channel_id: string; author: User; content?: string; timestamp?: string; type?: number; attachments?: Attachment[]; embeds?: unknown[]; components?: unknown[]; reactions?: Array<{ emoji: { id: string | null; name: string | null; animated?: boolean }; count: number }>; sticker_items?: unknown[] }
-type Guild = { id: string; name: string; icon?: string | null; owner_id?: string }
+type Guild = { id: string; name: string; icon?: string | null; owner_id?: string; roles?: Array<{ id: string; permissions: string }> }
 
 // Message Content intent (or its limited form): without it Discord sends empty text for other people's messages.
 const MESSAGE_CONTENT = (1 << 18) | (1 << 19)
@@ -232,7 +233,13 @@ export async function importDiscord(rest: DiscordRest, config: HubConfig, paths:
       const listed = await guildChannels(rest, guildId, { every: true })
       // Voice channels come across as channels (the hub has voice); their text chat does not.
       const usable = listed.filter((c) => c.type === 4 || c.type === 2 || TEXT_TYPES.has(c.type))
-      const wanted = only ? usable.filter((c) => only.has(c.id) || (c.type === 4 && usable.some((x) => only.has(x.id) && x.parent_id === c.id))) : usable
+      const asked = only ? usable.filter((c) => only.has(c.id) || (c.type === 4 && usable.some((x) => only.has(x.id) && x.parent_id === c.id))) : usable
+      // A chat the bot may not read would stand here empty, as if its messages were lost. It comes with the run that may read
+      // it, and its category with the first of its channels. One that is here already goes on.
+      const shut = me && !options.archive && !options.layout ? await shutTo(rest, guild, asked, me.id) : new Set<string>()
+      if (shut.size) for (const { id } of (await twin.execute({ sql: 'SELECT id FROM Channel WHERE guildId = ?', args: [guildId] })).rows) shut.delete(String(id))
+      const outside = asked.filter((c) => shut.has(c.id)), comes = asked.filter((c) => !shut.has(c.id))
+      const wanted = comes.filter((c) => c.type !== 4 || !outside.some((x) => x.parent_id === c.id) || comes.some((x) => x.parent_id === c.id))
       if (only && !wanted.some((c) => only.has(c.id))) throw new Error(`None of ${[...only].join(', ')} is a text channel the bot can see in ${guild.name}`)
       // What somebody deleted in the hub is not made again: the hub names it, and the run leaves it alone. A channel
       // asked for by its id is wanted again.
@@ -254,7 +261,7 @@ export async function importDiscord(rest: DiscordRest, config: HubConfig, paths:
       const done = new Set(progress[guildId] ?? [])
       const { community, listed: inServer } = await importStructure(rest, hub, guildId, guild, listed, channels, threads, config.ownerDiscordIds ?? [], log)
       if (options.layout) continue
-      const stats: ImportReport['guilds'][string] = { name: guild.name, channels: channels.filter((c) => c.type !== 4 && c.type !== 2).length, threads: threads.length, complete: 0, messages_created: 0, files_copied: 0, files_missing: 0, files_failed: 0, gaps: {}, unreadable: [], community }
+      const stats: ImportReport['guilds'][string] = { name: guild.name, channels: channels.filter((c) => c.type !== 4 && c.type !== 2).length + outside.length, threads: threads.length, complete: 0, messages_created: 0, files_copied: 0, files_missing: 0, files_failed: 0, gaps: {}, unreadable: outside.map((c) => c.name ?? c.id), community }
       stats.whole = readJson<Partial<ImportReport>>(reportFile, {}).guilds?.[guildId]?.whole === true
       report.guilds[guildId] = stats
       // The chats people are in first: a whole history can take hours.
