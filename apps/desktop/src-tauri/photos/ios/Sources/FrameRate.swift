@@ -17,6 +17,7 @@ enum FrameRate {
   static var hooked = false
   static var reads = 0
   static func beforeWebViews() {
+    Signs.tell = signs
     guard !hooked, let method = class_getInstanceMethod(WKWebViewConfiguration.self, #selector(getter: WKWebViewConfiguration.preferences)) else { return }
     hooked = true
     typealias Getter = @convention(c) (AnyObject, Selector) -> Unmanaged<WKPreferences>
@@ -58,8 +59,21 @@ enum FrameRate {
   }
 
   // Each page load is told what happened (the page is often loaded before the plugin runs, and loads again).
-  static func report(_ webview: WKWebView, _ result: String) {
-    let script = "document.documentElement.dataset.fullRate = \(String(reflecting: result))"
+  static func report(_ webview: WKWebView, _ result: String) { write(webview, "fullRate", result) }
+
+  // A small sign was slowed (Signs.swift): data-slow-signs says it once. Where a sign runs and nothing says it, this WebKit
+  // gave the app none to slow.
+  private static func signs(_ layer: CALayer) {
+    // The layer comes into the window after its animation.
+    DispatchQueue.main.async {
+      guard Signs.tell != nil, let webview = sequence(first: layer, next: \.superlayer).lazy.compactMap({ $0.delegate as? WKWebView }).first else { return }
+      Signs.tell = nil
+      write(webview, "slowSigns", "on")
+    }
+  }
+
+  private static func write(_ webview: WKWebView, _ name: String, _ value: String) {
+    let script = "document.documentElement.dataset.\(name) = \(String(reflecting: value))"
     webview.configuration.userContentController.addUserScript(WKUserScript(source: script, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
     webview.evaluateJavaScript(script, completionHandler: nil)
   }

@@ -5,6 +5,8 @@
 //
 // What ends (a slide, a fade) and what moves on anything larger, where so few pictures would be seen, keeps the rate WebKit asked
 // for, and with it the screen while it runs. Only WebKit's own class of layer is met, by its name: a WebKit without it changes nothing.
+// Nor does one that moves the page's animations by itself, as later ones do, and gives a layer none: `tell` hears of the first that
+// was slowed, so that the page can say it (FrameRate.swift).
 
 import QuartzCore
 
@@ -13,6 +15,7 @@ enum Signs {
   /// The longest side of a sign, in points: dots, rings and a turning mark are under it, the V of a page that loads is over it.
   static let small: CGFloat = 32
   private static var met = false
+  static var tell: ((CALayer) -> Void)?
 
   static func beforeWebViews() { meet(NSClassFromString("WKCompositingLayer")) }
 
@@ -23,7 +26,9 @@ enum Signs {
     typealias Add = @convention(c) (AnyObject, Selector, CAAnimation, NSString?) -> Void
     let original = unsafeBitCast(method_getImplementation(method), to: Add.self)
     let replacement: @convention(block) (CALayer, CAAnimation, NSString?) -> Void = { layer, animation, key in
-      original(layer, add, paced(animation, on: layer.bounds.size), key)
+      let given = paced(animation, on: layer.bounds.size)
+      original(layer, add, given, key)
+      if given !== animation { tell?(layer) }
     }
     let made = imp_implementationWithBlock(replacement)
     if !class_addMethod(kind, add, made, method_getTypeEncoding(method)) { method_setImplementation(method, made) }

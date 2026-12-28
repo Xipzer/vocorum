@@ -61,6 +61,8 @@ final class PageLayer: CALayer {}
 Signs.meet(nil)
 Signs.meet(PageLayer.self)
 Signs.meet(PageLayer.self)
+var told = 0
+Signs.tell = { _ in told += 1 }
 let mine = PageLayer(), other = CALayer()
 for layer in [mine, other] {
   layer.bounds.size = dot
@@ -69,6 +71,7 @@ for layer in [mine, other] {
 }
 let onLayer = { (layer: CALayer, key: String) in layer.animation(forKey: key).map(rates) ?? [] }
 check("on WebKit's layer the endless one is slower", onLayer(mine, "sign") == [30] && onLayer(mine, "fade") == [120])
+check("only a slowed one is told of", told == 1)
 check("no other layer is met", onLayer(other, "sign") == [120] && onLayer(other, "fade") == [120])
 
 print(failed == 0 ? "all ok" : "\(failed) FAILED")
