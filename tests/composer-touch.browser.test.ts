@@ -97,6 +97,40 @@ test.skipIf(!behaviour)('phone: a thumb on the rim of the message box writes, an
   } finally { await p.context().close() }
 }, 60_000)
 
+test.skipIf(!behaviour)('phone: with the keyboard up, a press beside a line of the draft brings the caret to that line', async () => {
+  const p = await f.page('phone', {}, { touch: true })
+  try {
+    await f.go(p, `#/c/${f.demo.website.id}`)
+    const long = 'and a third line that is so long that the box has to wrap it once more at the least'
+    const words = `First line\nthe second\n${long}\nlast`
+    await box(p).fill(words)
+    await box(p).focus()
+    const edge = (await p.locator('.composer-box').boundingBox())!, text = (await box(p).boundingBox())!
+    const top = text.y + await box(p).evaluate((el) => parseFloat(getComputedStyle(el).paddingTop)), left = edge.x + 24, right = edge.x + edge.width - 20
+    const caret = () => box(p).evaluate((el) => [(el as HTMLTextAreaElement).selectionStart, (el as HTMLTextAreaElement).selectionEnd, el === document.activeElement])
+    const press = async (x: number, line: number) => {
+      const y = top + line * 22 + 11
+      expect(await p.evaluate(([x, y]) => document.elementFromPoint(x!, y!)?.className, [x, y])).toMatch(/^composer/)
+      await p.mouse.click(x, y)
+      return caret()
+    }
+    const second = words.indexOf('the second'), third = words.indexOf(long)
+    expect(await press(left, 0)).toEqual([0, 0, true])
+    expect(await press(left, 1)).toEqual([second, second, true])
+    expect(await press(right, 0)).toEqual([10, 10, true])
+    expect(await press(right, 1)).toEqual([second + 10, second + 10, true])
+    expect(await press(left, 2)).toEqual([third, third, true])
+    // At the end of a line that wraps, and not at the start of the next.
+    const [end] = await press(right, 2), [next] = await press(left, 3)
+    expect(Number(end)).toBeGreaterThan(third + 20)
+    expect(Number(next) - Number(end)).toBe(1)
+    expect(words[Number(end)]).toBe(' ')
+    // Without the keyboard it comes back where it stood.
+    await box(p).evaluate((el) => el.blur())
+    expect(await press(left, 0)).toEqual([next, next, true])
+  } finally { await p.context().close() }
+}, 60_000)
+
 for (const [why, name, says] of [
   ['a page that may not record', null, 'Microphone unavailable: it needs the app, or an https address.'],
   ['access refused', 'NotAllowedError', 'Microphone unavailable: access is off. Allow it beside the address of this page.'],

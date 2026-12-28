@@ -44,8 +44,59 @@ export function focusBox(box: HTMLTextAreaElement) {
   if (fresh) box.setSelectionRange(box.value.length, box.value.length)
 }
 
+/** A box over the page with the field's shape and words, up to `end`. */
+function mirrorOf(el: HTMLTextAreaElement, end?: number) {
+  const style = getComputedStyle(el)
+  const mirror = document.createElement('div')
+  for (const prop of ['boxSizing', 'width', 'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft', 'borderTopWidth', 'borderLeftWidth', 'fontFamily', 'fontSize', 'fontWeight', 'lineHeight', 'letterSpacing', 'wordSpacing', 'tabSize', 'direction', 'textAlign'] as const) mirror.style[prop] = style[prop]
+  mirror.style.position = 'absolute'
+  mirror.style.whiteSpace = 'pre-wrap'
+  mirror.style.overflowWrap = 'break-word'
+  mirror.textContent = el.value.slice(0, end)
+  return mirror
+}
+
+// Pixel position of a caret offset inside a textarea (a mirror element with the same box).
+export function caretPoint(el: HTMLTextAreaElement, offset: number) {
+  const mirror = mirrorOf(el, offset)
+  mirror.style.visibility = 'hidden'
+  const mark = document.createElement('span')
+  mark.textContent = '\u200b'
+  mirror.appendChild(mark)
+  document.body.appendChild(mirror)
+  const r = el.getBoundingClientRect()
+  const x = r.left + mark.offsetLeft - el.scrollLeft
+  const y = r.top + mark.offsetTop - el.scrollTop
+  mirror.remove()
+  return { x, y }
+}
+
+/** The place in the field's words nearest to a point beside them, as the browser finds it for a press on them. */
+function caretNear(el: HTMLTextAreaElement, x: number, y: number) {
+  const r = el.getBoundingClientRect(), { paddingTop, paddingBottom } = getComputedStyle(el)
+  const top = r.top + parseFloat(paddingTop), foot = r.bottom - parseFloat(paddingBottom)
+  const px = Math.min(Math.max(x, r.left + 1), r.right - 1), py = Math.min(Math.max(y, top + 1), Math.max(top + 1, foot - 1))
+  const mirror = mirrorOf(el)
+  Object.assign(mirror.style, { position: 'fixed', left: `${r.left - el.scrollLeft}px`, top: `${r.top - el.scrollTop}px`, zIndex: '2147483647', opacity: '0', userSelect: 'text', webkitUserSelect: 'text' })
+  document.body.appendChild(mirror)
+  const spot = 'caretPositionFromPoint' in document ? document.caretPositionFromPoint(px, py) : null
+  const range = spot ? null : (document as Document).caretRangeFromPoint?.(px, py)
+  const node = spot?.offsetNode ?? range?.startContainer, words = mirror.firstChild
+  let at = spot?.offset ?? range?.startOffset ?? 0
+  if (node && node === words && at > 0 && at < el.value.length) {
+    // The end of a line that wraps is also the start of the next, and there the field would draw the caret.
+    const next = document.createRange()
+    next.setStart(node, at)
+    next.setEnd(node, at + 1)
+    if (([...next.getClientRects()].at(-1)?.top ?? 0) > py) at--
+  }
+  mirror.remove()
+  return node && node === words ? at : null
+}
+
 // What is empty round the field is the field's: a press there puts the caret where it stood, or at the end of the words. A
-// mouse has the whole foot for that. Under a finger it is the box as it is drawn, and the chat's edge round it stays empty.
+// mouse has the whole foot for that. Under a finger it is the box as it is drawn, and the chat's edge round it stays empty;
+// where the caret is in the field already, it goes to the words beside the finger, as a press on them would take it.
 // Only the ground itself counts, never what stands on it (a button, a line, a file), and only a press that began there.
 const FOOT = '.chat-foot, .dock-foot', BOX = '.composer-box, .composer, .inline-ways'
 // On a wide screen the box is drawn round the files too; on a phone they stand over it.
@@ -59,19 +110,23 @@ function fieldRound(on: EventTarget | null) {
 }
 if (typeof document !== 'undefined') {
   const SLOP = 10
-  let began: MouseEvent | null = null
+  let began: MouseEvent | null = null, wrote = false
   document.addEventListener('mousedown', (e) => {
     // With Shift it is the end of the words he picks.
     began = e.button === 0 && !e.shiftKey && fieldRound(e.target) ? e : null
     // Under a finger the caret stays, and its keyboard. With a mouse words can be picked from here on, so the browser has its
     // way: the caret goes, and comes back with the click.
+    wrote = began !== null && !isDesktop() && document.activeElement === fieldRound(e.target)
     if (began && !isDesktop()) keepCaret(e)
   })
   document.addEventListener('click', (e) => {
     const from = began
     began = null
     const field = from && !e.defaultPrevented && Math.hypot(e.clientX - from.clientX, e.clientY - from.clientY) <= SLOP && fieldRound(e.target)
-    if (field) focusBox(field)
+    if (!field) return
+    focusBox(field)
+    const at = wrote && field.value && field.dataset['composing'] === undefined ? caretNear(field, e.clientX, e.clientY) : null
+    if (at !== null) field.setSelectionRange(at, at)
   })
   takesTaps((on) => fieldRound(on) !== null)
 }

@@ -66,7 +66,7 @@ import { KEYBOARD_EVENT, keyboardLift, keyboardOverlay, keyboardShell, keyboardS
 import { useLayer } from './layers.ts'
 import { boxWords, sentWords, tidyNames } from './box-names.ts'
 import { pastedWords } from './clipboard.tsx'
-import { editBox, insertedInput, keepSelection, takesCommands } from './message-box.ts'
+import { caretPoint, editBox, insertedInput, keepSelection, takesCommands } from './message-box.ts'
 import { levelByte, liveHeight } from './waveform.ts'
 import { CommandCard, inviteCommand, isVocorum, vocorumCommandsFor, type VocorumCommand } from './vocorum-commands.tsx'
 import { CommandPicker, noteUsed, pickerRows, revealChoice, typedCommands, useSlashCommand, type Listed } from './SlashCommand.tsx'
@@ -515,27 +515,6 @@ function tokenAt(text: string, caret: number): { trigger: '@' | '#' | ':'; query
   if (!m) return null
   const query = m[2] ?? m[3]!
   return { trigger: (m[1] ?? ':') as '@' | '#' | ':', query: query.toLowerCase(), start: caret - query.length - 1 }
-}
-
-// Pixel position of a caret offset inside a textarea (a mirror element with the same box).
-function caretPoint(el: HTMLTextAreaElement, offset: number) {
-  const style = getComputedStyle(el)
-  const mirror = document.createElement('div')
-  for (const prop of ['boxSizing', 'width', 'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft', 'borderTopWidth', 'borderLeftWidth', 'fontFamily', 'fontSize', 'fontWeight', 'lineHeight', 'letterSpacing', 'wordSpacing', 'tabSize'] as const) mirror.style[prop] = style[prop]
-  mirror.style.position = 'absolute'
-  mirror.style.visibility = 'hidden'
-  mirror.style.whiteSpace = 'pre-wrap'
-  mirror.style.overflowWrap = 'break-word'
-  mirror.textContent = el.value.slice(0, offset)
-  const mark = document.createElement('span')
-  mark.textContent = '\u200b'
-  mirror.appendChild(mark)
-  document.body.appendChild(mirror)
-  const r = el.getBoundingClientRect()
-  const x = r.left + mark.offsetLeft - el.scrollLeft
-  const y = r.top + mark.offsetTop - el.scrollTop
-  mirror.remove()
-  return { x, y }
 }
 
 // The message box's line height (styles/08-composer.css).
