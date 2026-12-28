@@ -1300,8 +1300,8 @@ export function reportHand() {
   if (recording !== toldRecording || (touched - told >= HAND_EVERY_MS && (recording || (focus.visible && focus.front)))) sendFocus()
 }
 const soonAt = new Map<string, number>()
-/** He writes to an agent, which gets ready meanwhile (src/agent-soon.ts). At each key; the hub is asked at the first, and
- *  after five minutes again. */
+/** A message to an agent may be on its way, and it gets ready meanwhile (src/agent-soon.ts). At each key, file or press on the
+ *  microphone; the hub is asked at the first, and after five minutes again. */
 export function agentSoon(channel: string) {
   const now = performance.now()
   if (now - (soonAt.get(channel) ?? -Infinity) < 5 * 60_000) return

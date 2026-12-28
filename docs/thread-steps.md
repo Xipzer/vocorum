@@ -52,7 +52,8 @@ before it answers. A bot that says `soon` in its hello is told when a message ma
 ```
 
 - `thread` is the chat: a thread, or a channel of a project, where a message begins one. Never who writes, or what.
-- It comes with the first key pressed in the box there (`POST /client/channels/{channel}/soon`) and as somebody presses to
+- It comes with the first key pressed in the box there, as the + is opened, a file is added or a voice note is begun
+  (`POST /client/channels/{channel}/soon`), and as somebody presses to
   talk (`POST /client/threads/{thread}/talk-soon`), only to the machine whose agent would get the message, at most once in five
   minutes for each chat, and only from who may write there and sees that machine.
 - The bot has its program load that folder, and does nothing else: often no message follows.

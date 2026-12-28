@@ -1,6 +1,6 @@
 // After an hour without a word OpenCode has let go of a project's folder, and loads it again before the agent answers: three
-// seconds, typed or spoken. So its machine is told at the first sign of a message, a key pressed in the box or a finger on
-// the button to talk (docs/thread-steps.md, "Soon"). It then only gets ready: it starts nothing, and shows nothing.
+// seconds, typed or spoken. So its machine is told at the first sign of a message, a key pressed in the box, a file
+// for it, a hand on the microphone or on the button to talk (docs/thread-steps.md, "Soon"). It then only gets ready: it starts nothing, and shows nothing.
 //
 // It names the chat, never the person: that somebody types is told to people alone (writing.ts), and this says no more than
 // that a message may come, to the one agent that would get it.

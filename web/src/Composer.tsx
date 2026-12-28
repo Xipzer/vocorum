@@ -1196,7 +1196,9 @@ export function Composer({
     return true
   }
   const startRecording = () => {
-    if (mayRecord()) recorder.start()
+    if (!mayRecord()) return
+    recorder.start()
+    soon()
   }
   // Until the field has a selection, a pick goes after the restored draft,
   // just like typing or pasting with no field focused.
@@ -1576,11 +1578,13 @@ export function Composer({
   // Who else reads this chat sees that he types here (writing.ts): at his own keys only, never for a draft
   // that comes back or words put in for him, and over as soon as he sends, empties or leaves the box.
   const writer = !target && !recording && !editingInvite && !card && !command ? hub?.me.id : undefined
+  // A message may be on its way: a key, the + or its sheet, a file, or a hand on the microphone.
+  const soon = () => { if (machine) agentSoon(channelId) }
   const typed = (box: HTMLTextAreaElement, value: string) => {
     if (!writer || !sameViewer() || box !== textarea.current || box !== document.activeElement || insertedInput(box)) return
     if (!value.trim() || fromSlash(value)) return
     reportWriting(channelId, writer)
-    if (machine) agentSoon(channelId)
+    soon()
   }
   useLayoutEffect(() => {
     if (!writer) return
@@ -1886,6 +1890,7 @@ export function Composer({
     if (!takesFiles) return void store.fail(`${NO_FILES}.`)
     glideRow.current = true
     draftFiles.add(draftKey, files, preview)
+    soon()
   }
   const addRef = useRef(addFiles)
   addRef.current = addFiles
@@ -2034,6 +2039,7 @@ export function Composer({
     setSheet(scheduleSheet(at, origin))
   }
   const openPlusMenu = () => {
+    soon()
     const at = below(attach.current!, 'start')
     const revision = textRevision.current
     const origin = canSchedule && (uploads.length ? schedulesFiles : text.trim()) ? scheduleOrigin() : undefined
@@ -2118,6 +2124,7 @@ export function Composer({
   const canOpenDrawer = !desktop && !command && !recording
   const addingNow = canOpenDrawer ? adding : null
   const openAdding = (kind: 'attach' | 'emoji' = 'attach') => {
+    soon()
     const keyboard = keyboardUp()
     const shell = keyboardShell()
     // As tall as the keyboard it takes over from, so the box does not move. On a short screen (a
@@ -2506,6 +2513,7 @@ export function Composer({
     // Asked for before the microphone, which the app opens at once.
     if (e.pointerType !== 'mouse') haptic('medium')
     recorder.press(e)
+    soon()
   }
   // Let go (or locked, sent, dropped): the parts go back where they rest.
   const holding = rec.held
