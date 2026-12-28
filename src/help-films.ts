@@ -1,6 +1,7 @@
 // The films of Help (help/films.json): real recordings of the app, too heavy for the source. Each topic has a pack, a file of the
 // release `help` on GitHub, named by its sum; its parts lie one after the other, and only the list here says where each begins and
-// ends. A pack is fetched as its topic is opened, the others quietly behind it, so that Help works without a connection too.
+// ends. A pack is fetched as its topic is opened, the others quietly behind it, so that Help works without a connection too. Where
+// GitHub refuses or does not answer, it is left alone for a while: whoever goes on asking is refused for longer.
 // How they are made: tests/help-film.ts.
 import crypto from 'node:crypto'
 import fs from 'node:fs'
@@ -18,6 +19,10 @@ export type Films = { release: string; packs: Record<string, Pack> }
 
 const RELEASES = 'https://github.com/Xipzer/vocorum/releases/download/'
 const MOST = 8_000_000, PATIENCE = 60_000
+/** How long nobody is asked after that, and the longest that an answer can make of it. */
+const REST = 600_000, LONGEST = 86_400_000
+/** Retry-After: seconds, or the time from which on. */
+const askedToWait = (said: string | null) => { const ms = !said ? 0 : /^\d+$/.test(said) ? Number(said) * 1000 : Date.parse(said) - Date.now(); return ms > 0 ? Math.min(ms, LONGEST) : 0 }
 const TYPES: Record<string, string> = { mp4: 'video/mp4', webm: 'video/webm', webp: 'image/webp' }
 export const packFile = (sum: string) => `help-${sum.slice(0, 12)}.pack`
 
@@ -28,8 +33,10 @@ export class HelpFilms {
   /** Read once and found whole. */
   private readonly whole = new Set<string>()
   private rest: Promise<void> | null = null
+  /** Until then no pack is asked for. */
+  private quiet = 0
 
-  constructor(root: string, films: Films = FILMS, private readonly from = `${RELEASES}${films.release}/`) {
+  constructor(root: string, films: Films = FILMS, private readonly from = `${RELEASES}${films.release}/`, private readonly now = () => performance.now()) {
     this.dir = path.join(root, 'help')
     this.packs = new Map(Object.values(films.packs).map((p) => [p.sum.slice(0, 12), p]))
   }
@@ -73,8 +80,13 @@ export class HelpFilms {
     const here = await fs.promises.readFile(file).catch(() => null)
     if (!here || !isIt(here)) {
       const none = () => new HttpError(502, "Couldn't download the film. Try again.")
-      const answer = await fetch(this.from + packFile(pack.sum), { signal: AbortSignal.timeout(PATIENCE) }).catch(() => { throw none() })
-      if (!answer.ok || !answer.body) throw none()
+      if (this.now() < this.quiet) throw none()
+      const leave = (ms = 0) => { this.quiet = Math.max(this.quiet, this.now() + Math.max(REST, ms)); return none() }
+      const answer = await fetch(this.from + packFile(pack.sum), { signal: AbortSignal.timeout(PATIENCE) }).catch(() => { throw leave() })
+      if (!answer.ok || !answer.body) {
+        void answer.body?.cancel().catch(() => {})
+        throw answer.status === 403 || answer.status === 429 || answer.status >= 500 ? leave(askedToWait(answer.headers.get('retry-after'))) : none()
+      }
       const parts: Uint8Array[] = []
       let size = 0
       try {
@@ -82,7 +94,7 @@ export class HelpFilms {
           if ((size += part.length) > Math.min(MOST, pack.size)) break
           parts.push(part)
         }
-      } catch { throw none() }
+      } catch { throw leave() }
       const data = Buffer.concat(parts)
       if (!isIt(data)) throw new HttpError(502, 'The download was damaged, so it was not used. Try again.')
       fs.mkdirSync(this.dir, { recursive: true, mode: 0o700 })
