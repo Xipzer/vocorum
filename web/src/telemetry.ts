@@ -152,7 +152,7 @@ export const FELT_MS = 10_000
 const felt = (r: FeltRecord): Omit<Ev, 'v'> =>
   'left' in r ? { k: r.kind, t: r.at, m: r.m, s: r.out, dy: r.left } :
   'out' in r ? { k: r.kind, t: r.at, m: r.m, s: r.out, dy: r.dy, sp: r.v, gap: r.gap, moves: r.moves } :
-  'lost' in r ? { k: r.kind, t: r.at, m: r.m, ...(r.ms !== undefined && { ms: r.ms }), c: r.lost } : { k: r.kind, t: r.at, m: r.m, ms: r.ms, frames: r.frames, late: r.late, longestMs: r.longestMs, hz: r.hz }
+  'lost' in r ? { k: r.kind, t: r.at, m: r.m, ...(r.ms !== undefined && { ms: r.ms }), c: r.lost } : { k: r.kind, t: r.at, m: r.m, ms: r.ms, frames: r.frames, late: r.late, longestMs: r.longestMs, hz: r.hz, ...(r.held && { s: r.held }) }
 
 /** A place in the app's own code: the script's name as built, its line and column. */
 export type Spot = { f: string; l: number; c: number }

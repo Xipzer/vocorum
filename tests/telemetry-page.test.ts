@@ -2,14 +2,14 @@
 // source calls it, a view by its kind, and raw touches sort into taps, holds and swipes. What the
 // hub keeps of it: tests/telemetry.test.ts.
 import { expect, test, vi } from 'vitest'
-import { cleanEvent, cleanName, FILM_PLACES as HUB_PLACES, FILM_STEPS as HUB_STEPS, GESTURES, LANDING as HUB_LANDING, LANDING_STATES, LOST_STEPS, NATIVE, OPEN_STATES as HUB_OPEN, RELEASE, READ_STATES, RELEASE_STATES, START_STATES as HUB_START } from '../src/telemetry.ts'
+import { cleanEvent, cleanName, FILM_PLACES as HUB_PLACES, FILM_STEPS as HUB_STEPS, GESTURES, LANDING as HUB_LANDING, LANDING_STATES, LOST_STEPS, NATIVE, NATIVE_STATES, OPEN_STATES as HUB_OPEN, RELEASE, READ_STATES, RELEASE_STATES, START_STATES as HUB_START } from '../src/telemetry.ts'
 import { OPEN_STATES, START_STATES } from '../web/src/chat-open.ts'
 import { FILM_PLACES, FILM_STEPS } from '../web/src/film-watch.ts'
 import { GAP_STEPS } from '../web/src/load-record.ts'
 import { join, leave, sinceCall } from '../web/src/voice.ts'
 import { HELD_AT, MOVED_BY } from '../web/src/read-moved.ts'
 import { noteNumber, onRedNote, redNote } from '../web/src/red-notes.ts'
-import { GESTURE_KINDS, landed, LANDING, LANDING_OUTCOMES, NATIVE_KINDS, onFeel, perfLog, RELEASE_KINDS, RELEASE_OUTCOMES, released, type FeltRecord } from '../web/src/perf.ts'
+import { GESTURE_KINDS, HELD, landed, LANDING, LANDING_OUTCOMES, NATIVE_KINDS, onFeel, perfLog, RELEASE_KINDS, RELEASE_OUTCOMES, released, type FeltRecord } from '../web/src/perf.ts'
 import { faultOf, faultText, Gestures, nameOf, viewOf, type Named } from '../web/src/telemetry.ts'
 
 const el = (tagName: string, attrs: Record<string, string> = {}, parentElement: Named | null = null): Named => ({ tagName, className: attrs['class'] ?? '', getAttribute: (name) => attrs[name] ?? null, parentElement })
@@ -68,6 +68,7 @@ test('raw touches sort into taps, holds and swipes', () => {
 test("the gestures the page times are the hub's kinds, one list", () => {
   expect([...GESTURE_KINDS]).toEqual([...GESTURES])
   expect([...NATIVE_KINDS]).toEqual([...NATIVE])
+  expect(new Set(HELD)).toEqual(NATIVE_STATES)
   expect([...RELEASE_KINDS]).toEqual([...RELEASE])
   expect([...RELEASE_OUTCOMES]).toEqual([...RELEASE_STATES])
   expect([...LANDING]).toEqual([...HUB_LANDING])

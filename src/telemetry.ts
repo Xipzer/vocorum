@@ -54,6 +54,8 @@ export const GESTURES = ['mic-hold', 'mic-lock', 'mic-cancel', 'drawer-open', 'd
 // thread against the screen: how long (ms), the frames it drew, those late, the longest gap and the
 // screen's rate. Nothing else is kept of them.
 export const NATIVE = ['native-keyboard', 'native-touch'] as const
+// What iOS says holds the screen well under the rate it can do (s): Low Power Mode, the device's heat, or neither.
+export const NATIVE_STATES = new Set(['saving', 'hot', 'warm', 'none'])
 // A sheet let go of (web/src/perf.ts RELEASE_KINDS): what the page decided on as the touch ended.
 // What the sheet did (s, one of RELEASE_STATES), how far it had come (dy), the speed of the last move
 // (sp, px/ms), the time from that move to the end of the touch (gap) and the moves the page saw.
@@ -314,7 +316,7 @@ export function cleanEvent(raw: unknown, classes: Set<string> = new Set(), pages
   if (v) out.v = v
   if (n) out.n = n
   // A state word of the kind's own vocabulary: what a sheet did is not a word of the other events, nor theirs of it.
-  if (!gesture && !native && !stroke && !cut && !move && typeof e['s'] === 'string' && (release ? RELEASE_STATES : landing ? LANDING_STATES : line ? LINE_STATES : tap ? HAPTIC_STATES : mic ? MIC_STATES : gap ? GAP_STATES : history ? HISTORY_STATES : read ? READ_STATES : load ? LOAD_STATES : lost ? LOST_STATES : dead ? DEAD_STATES : open ? OPEN_STATES : start ? START_STATES : film ? FILM_PLACES : glide ? GLIDE_STATES : fault ? FAULT_STATES : notice ? NOTICE_STATES : STATES).has(e['s'])) out.s = e['s']
+  if (!gesture && !stroke && !cut && !move && typeof e['s'] === 'string' && (native ? NATIVE_STATES : release ? RELEASE_STATES : landing ? LANDING_STATES : line ? LINE_STATES : tap ? HAPTIC_STATES : mic ? MIC_STATES : gap ? GAP_STATES : history ? HISTORY_STATES : read ? READ_STATES : load ? LOAD_STATES : lost ? LOST_STATES : dead ? DEAD_STATES : open ? OPEN_STATES : start ? START_STATES : film ? FILM_PLACES : glide ? GLIDE_STATES : fault ? FAULT_STATES : notice ? NOTICE_STATES : STATES).has(e['s'])) out.s = e['s']
   const fields = release ? RELEASE_FIELDS : landing ? LANDING_FIELDS : read ? READ_FIELDS : fault ? FAULT_FIELDS : notice ? NOTICE_FIELDS : stroke ? STROKE_FIELDS : glide ? GLIDE_FIELDS : native ? NATIVE_FIELDS : gesture || line || tap || mic || cut || gap || history || load || dead || open ? GESTURE_FIELDS : start || lost || move ? START_FIELDS : film ? FILM_FIELDS : EVENT_FIELDS
   for (const [field, min, max] of FIELDS) {
     if (!fields.has(field)) continue

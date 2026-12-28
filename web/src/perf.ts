@@ -534,8 +534,11 @@ export const NATIVE_KINDS = ['native-keyboard', 'native-touch'] as const
 export type NativeKind = (typeof NATIVE_KINDS)[number]
 /** One move of the app's, as it told it. `ms`: how long it lasted; `frames`: the frames the app's
  *  display link gave; `late`: the gaps over a frame and a half; `longestMs`: the longest gap, never
- *  more than `ms`; `hz`: the screen's rate. `at` and `m`: when it began, as a gesture's touch. */
-export type NativeRecord = { kind: NativeKind; at: number; m: number; ms: number; frames: number; late: number; longestMs: number; hz: number }
+ *  more than `ms`; `hz`: the screen's rate, and `held`, when that is well under what the screen can do, what
+ *  iOS says holds it down. `at` and `m`: when it began, as a gesture's touch. */
+export type NativeRecord = { kind: NativeKind; at: number; m: number; ms: number; frames: number; late: number; longestMs: number; hz: number; held?: Held }
+export const HELD = ['saving', 'hot', 'warm', 'none'] as const
+export type Held = (typeof HELD)[number]
 // A sheet let go of (Sheet.tsx): what the page decided on as the touch ended, so that a sheet that
 // stayed after a flick on a phone is read from the phone's own record and not from a film. Kept
 // here beside the gestures and sent the same way: numbers and one word, never what was touched.
@@ -591,7 +594,7 @@ function kept(r: FeltRecord) {
   for (const fn of feelers) fn(r)
 }
 
-/** A move the app timed (NativeRecord), from the event's detail: numbers only, or nothing when one is not a number it could have measured. */
+/** A move the app timed (NativeRecord), from the event's detail: numbers and one word of HELD, or nothing when one is not a number it could have measured. */
 export function nativeMove(detail: unknown) {
   if (!detail || typeof detail !== 'object') return
   const d = detail as Record<string, unknown>
@@ -599,9 +602,10 @@ export function nativeMove(detail: unknown) {
   const count = (value: unknown) => (typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null)
   const ms = count(d['ms']), frames = count(d['frames']), late = count(d['late']), longest = count(d['longestMs']), hz = count(d['hz'])
   if (!kind || ms === null || frames === null || late === null || longest === null || hz === null || hz === 0) return
+  const held = HELD.find((word) => word === d['held'])
   // A move that began before the page loaded (the keyboard rising as the app opens) is put at its load.
   const now = clock()
-  kept({ kind, at: Math.round(Date.now() - ms), m: Math.max(0, Math.round(now - ms)), ms: Math.round(ms), frames: Math.round(frames), late: Math.round(late), longestMs: Math.round(Math.min(longest, ms)), hz: Math.round(hz * 10) / 10 })
+  kept({ kind, at: Math.round(Date.now() - ms), m: Math.max(0, Math.round(now - ms)), ms: Math.round(ms), frames: Math.round(frames), late: Math.round(late), longestMs: Math.round(Math.min(longest, ms)), hz: Math.round(hz * 10) / 10, ...(held && { held }) })
 }
 if (typeof window !== 'undefined') window.addEventListener('vocorum:native-move', (e) => nativeMove((e as CustomEvent).detail))
 

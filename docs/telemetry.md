@@ -44,8 +44,11 @@ What is recorded stays on the hub and is never sent anywhere else.
 - **The app's own moves:** the iPhone and iPad app (feature `native-moves`) tells the page of each
   finished keyboard move and touch it timed on its main thread against the screen (window event
   `vocorum:native-move`). The page keeps each beside its gestures as `native-keyboard` or `native-touch`
-  with `ms`, `frames`, `late` (gaps over a frame and a half), `longestMs` and `hz`, numbers only, and
-  sends them the same way, felt-wrong marks included. The hub keeps those fields, bounded, and nothing
+  with `ms`, `frames`, `late` (gaps over a frame and a half), `longestMs` and `hz`, and, when the screen
+  gave far fewer pictures than it can, `s`: what iOS says holds it down (`saving` for Low Power Mode, `hot`
+  or `warm` for the device's heat, `none` when it names neither, as with Limit Frame Rate in the settings
+  for Accessibility, of which iOS tells an app nothing). Numbers and that one word only; the page sends
+  them the same way, felt-wrong marks included. The hub keeps those fields, bounded, and nothing
   else of them. The page's own timings of the same touch stay: this is a second source.
 - **A sheet let go of:** when a finger (or a pen) that had drawn a sheet lets it go, one event
   `sheet-release` (`web/src/perf.ts` `RELEASE_KINDS`) with what the page decided on: `s`, what the sheet

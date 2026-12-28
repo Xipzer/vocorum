@@ -5,7 +5,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest'
-import { DEAD_STATES, classVocabulary, cleanApp, cleanEvent, cleanName, cleanSession, cleanView, FILM_PLACES, GESTURES, HAPTIC_STATES, KEEP_DAYS, KINDS, LINE_STATES, NATIVE, OPEN_STATES, RELEASE, RELEASE_STATES, START_STATES, STROKE, Telemetry } from '../src/telemetry.ts'
+import { DEAD_STATES, classVocabulary, cleanApp, cleanEvent, cleanName, cleanSession, cleanView, FILM_PLACES, GESTURES, HAPTIC_STATES, KEEP_DAYS, KINDS, LINE_STATES, NATIVE, NATIVE_STATES, OPEN_STATES, RELEASE, RELEASE_STATES, START_STATES, STROKE, Telemetry } from '../src/telemetry.ts'
 import { LOGIN, TestDevice, pairedDevice, startTestHub } from './helpers.ts'
 
 test("a name is a path of known words: tags, the app's own class names, roles; a label or a sentence never passes", () => {
@@ -79,7 +79,7 @@ test("a gesture's feel keeps its kind, its time to the first change and its fram
   expect(cleanEvent({ k: 'sheet-wobble', t, m: 5, ms: 3 })).toBeNull()
 })
 
-test("an app's own move keeps its kind and its numbers (ms, frames, late, longest, rate) within bounds, and nothing else", () => {
+test("an app's own move keeps its kind, its numbers (ms, frames, late, longest, rate) within bounds and what holds the rate down, and nothing else", () => {
   const t = Date.now()
   const classes = new Set(['composer', 'mic'])
   expect([...NATIVE]).toEqual(['native-keyboard', 'native-touch'])
@@ -89,6 +89,9 @@ test("an app's own move keeps its kind and its numbers (ms, frames, late, longes
   }
   // Out of bounds or not numbers: left out, one by one.
   expect(cleanEvent({ k: 'native-touch', t, m: 5, ms: -1, frames: 'many', late: Infinity, longestMs: 4e6, hz: 0 })).toEqual({ k: 'native-touch', t, m: 5 })
+  // Why the screen gave fewer pictures than it can: one word of its own.
+  for (const s of NATIVE_STATES) expect(cleanEvent({ k: 'native-touch', t, m: 5, ms: 90, hz: 60, s })).toEqual({ k: 'native-touch', t, m: 5, ms: 90, hz: 60, s })
+  expect(cleanEvent({ k: 'tap', t, m: 5, s: 'saving' })).toEqual({ k: 'tap', t, m: 5 })
   // The app's numbers belong to its moves only.
   expect(cleanEvent({ k: 'list-scroll', t, m: 5, ms: 30, c: 0, frames: 26, hz: 60 })).toEqual({ k: 'list-scroll', t, m: 5, ms: 30, c: 0 })
   expect(cleanEvent({ k: 'tap', t, m: 5, ms: 30, late: 1, longestMs: 9 })).toEqual({ k: 'tap', t, m: 5, ms: 30 })

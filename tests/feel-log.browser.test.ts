@@ -284,7 +284,8 @@ test.skipIf(!behaviour)("in the app: its own moves go with a felt-wrong mark wit
     await p.evaluate(() => {
       const move = (detail: unknown) => window.dispatchEvent(new CustomEvent('vocorum:native-move', { detail }))
       move({ kind: 'keyboard', ms: 480, frames: 26, late: 1, longestMs: 58, hz: 60, text: 'hello' })
-      move({ kind: 'touch', ms: 210, frames: 25, late: 0, longestMs: 9, hz: 120 })
+      move({ kind: 'touch', ms: 210, frames: 25, late: 0, longestMs: 9, hz: 120, held: 'a word' })
+      move({ kind: 'touch', ms: 90, frames: 5, late: 0, longestMs: 17, hz: 60, held: 'saving' })
       move({ kind: 'touch', ms: 'long', frames: 3, late: 0, longestMs: 9, hz: 120 })
       move({ kind: 'wobble', ms: 10, frames: 1, late: 0, longestMs: 9, hz: 60 })
       window.dispatchEvent(new Event('vocorum:felt-wrong'))
@@ -293,14 +294,15 @@ test.skipIf(!behaviour)("in the app: its own moves go with a felt-wrong mark wit
     // The newest mark: the files are read device by device, not in the order they were written.
     const mark = batches().filter((b) => b.felt === 'wrong').sort((a, b) => a.at - b.at).at(-1)!
     const moves = mark.events.filter((e) => e.k.startsWith('native-'))
-    expect(moves.map(({ k, ms, frames, late, longestMs, hz }) => ({ k, ms, frames, late, longestMs, hz }))).toEqual([
-      { k: 'native-keyboard', ms: 480, frames: 26, late: 1, longestMs: 58, hz: 60 },
-      { k: 'native-touch', ms: 210, frames: 25, late: 0, longestMs: 9, hz: 120 },
+    expect(moves.map(({ k, ms, frames, late, longestMs, hz, s }) => ({ k, ms, frames, late, longestMs, hz, s }))).toEqual([
+      { k: 'native-keyboard', ms: 480, frames: 26, late: 1, longestMs: 58, hz: 60, s: undefined },
+      { k: 'native-touch', ms: 210, frames: 25, late: 0, longestMs: 9, hz: 120, s: undefined },
+      { k: 'native-touch', ms: 90, frames: 5, late: 0, longestMs: 17, hz: 60, s: 'saving' },
     ])
-    for (const e of moves) expect(Object.keys(e).sort(), e.k).toEqual(['frames', 'hz', 'k', 'late', 'longestMs', 'm', 'ms', 't', 'v'])
+    for (const e of moves.slice(0, 2)) expect(Object.keys(e).sort(), e.k).toEqual(['frames', 'hz', 'k', 'late', 'longestMs', 'm', 'ms', 't', 'v'])
     // Sent as they are done too, as the gestures are.
     await sendNow(p)
-    await waitFor(() => batches().filter((b) => !b.felt).flatMap((b) => b.events).filter((e) => e.k.startsWith('native-')).length === 2)
+    await waitFor(() => batches().filter((b) => !b.felt).flatMap((b) => b.events).filter((e) => e.k.startsWith('native-')).length === 3)
     expect(raw()).not.toContain('hello')
   } finally {
     await p.context().close()
@@ -312,7 +314,7 @@ test.skipIf(!behaviour)("in the app: its own moves go with a felt-wrong mark wit
     await d.getByRole('button', { name: 'User settings' }).click()
     await d.getByRole('dialog', { name: 'Settings' }).getByText('Privacy', { exact: true }).first().click()
     const group = d.locator('.settings-group', { has: d.getByRole('heading', { name: 'Felt wrong' }) })
-    await expect.poll(() => group.locator('.settings-item-note').first().locator('> div').allInnerTexts()).toEqual(['native keyboard: 480 ms, 26 frames, 1 late, longest 58 ms at 60 Hz', 'native touch: 210 ms, 25 frames, 0 late, longest 9 ms at 120 Hz'])
+    await expect.poll(() => group.locator('.settings-item-note').first().locator('> div').allInnerTexts()).toEqual(['native keyboard: 480 ms, 26 frames, 1 late, longest 58 ms at 60 Hz', 'native touch: 210 ms, 25 frames, 0 late, longest 9 ms at 120 Hz', 'native touch: 90 ms, 5 frames, 0 late, longest 17 ms at 60 Hz'])
   } finally {
     await d.context().close()
   }
