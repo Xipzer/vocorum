@@ -153,7 +153,7 @@ export const settings = async (at: Walk) => {
 /** Every page of a settings window, one after the other. */
 const pages = async (at: Walk, title: string, inPage: Record<string, (body: Locator) => Promise<unknown>> = {}) => {
   const { p, screen, press, look } = at, phone = screen === 'phone'
-  const rows = p.locator(phone ? '.settings-phone-row' : '.settings-nav-item').filter({ hasNotText: /^(Log Out|Delete)/ })
+  const rows = p.locator(phone ? '.settings-phone-row' : '.settings-nav-item').filter({ hasNotText: /^(Log Out|Delete|Help)/ })
   await rows.first().waitFor()
   await look(title)
   for (let i = 0, n = await rows.count(); i < n; i++) {
@@ -818,7 +818,7 @@ export const drawnButtons = (p: Page, places: string): Promise<Drawn[]> => p.eva
   const out = []
   for (const el of document.querySelectorAll<HTMLElement>('button, a[href], [role=button], .button')) {
     if (!shown(el) || el.matches('.visually-hidden, [role=tab], [role=radio], [role=checkbox], [role=switch], [role=option], [role^=menuitem]')) continue
-    const s = getComputedStyle(el), words = el.innerText.trim().replace(/\s+/g, ' ').slice(0, 40), svg = el.querySelector('svg'), r = el.getBoundingClientRect()
+    const s = getComputedStyle(el), words = el.innerText.trim().replace(/\s+/g, ' ').slice(0, 40), svg = el.querySelector('svg:not(.avatar svg)'), r = el.getBoundingClientRect()
     const kind = el.matches('.button') && words ? 'button' : el.matches('.icon-button, .button') || (!words && svg && r.width <= 64 && r.height <= 64) ? 'icon' : el.matches('.link-button') && s.display !== 'inline-block' ? 'link' : null
     if (!kind) continue
     const line = px(s.lineHeight) || px(s.fontSize) * 1.3, range = document.createRange()

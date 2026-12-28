@@ -58,7 +58,8 @@ export const largeIcons = (p: Page, most: number) => p.evaluate(({ most, places 
   const shown = (el: Element) => el.checkVisibility({ visibilityProperty: true, opacityProperty: true })
   const top = (word: Node) => { const range = document.createRange(); range.selectNodeContents(word); return range.getBoundingClientRect().top }
   const size = (el: Element) => parseFloat(getComputedStyle(el).fontSize)
-  for (const svg of document.querySelectorAll('svg')) {
+  // A face of ours is a picture, not an icon.
+  for (const svg of document.querySelectorAll('svg:not(.avatar svg)')) {
     const row = svg.closest('button, a, summary, h1, h2, h3, h4, label, [role=menuitem]')
     // An icon button's number is a badge on it, not its words; over its word, as a tab's, an icon is not beside it.
     if (!row || row.matches('.icon-button') || row.closest(places) || !shown(svg)) continue
