@@ -10,7 +10,7 @@ import { machineName } from '../machine-names.ts'
 import { jobs, openHubDb, readJson } from './local.ts'
 import { iconOf, minutesLeft } from './icons.ts'
 import { kimakiLogin } from './login.ts'
-import { goOnBringing, lastRun, running } from './bring.ts'
+import { goOnBringing, lastRun, running, WAKES_MS } from './bring.ts'
 import { restOf, snowflakeTime, TEXT_TYPES } from './rest.ts'
 import { discordPeer, going, readSide, type ConnectStage } from './side.ts'
 
@@ -158,6 +158,7 @@ const DAY = 24 * 3600_000
 /** What Discord got while this computer slept or a side was off comes by itself: at the hub's start, when the Discord side is back, after a sleep, once a day, and when a run left something for the next. */
 export class CatchUp {
   private timer: NodeJS.Timeout | null = null
+  private first: NodeJS.Timeout | null = null
   private last = 0
   private seen = 0
   private ran: boolean | null = null
@@ -166,16 +167,22 @@ export class CatchUp {
   constructor(private readonly paths: HubPaths) {}
 
   start(everyMs = LOOK_MS) {
+    this.first = setTimeout(() => void this.bring(), WAKES_MS).unref()
     this.timer = setInterval(() => void this.look().catch((error) => console.warn(`vocorum: catching up with Discord (${(error as Error).message})`)), everyMs)
     this.timer.unref()
   }
 
   stop() {
     if (this.timer) clearInterval(this.timer)
+    if (this.first) clearTimeout(this.first)
+  }
+
+  private bring() {
+    return goOnBringing(this.paths).catch((error) => console.warn(`vocorum: a server from Discord did not go on (${(error as Error).message})`))
   }
 
   async look(now = Date.now()) {
-    await goOnBringing(this.paths).catch((error) => console.warn(`vocorum: a server from Discord did not go on (${(error as Error).message})`))
+    await this.bring()
     const slept = this.seen > 0 && now - this.seen > 3 * LOOK_MS
     this.seen = now
     const dataDir = discordPeer(this.paths)

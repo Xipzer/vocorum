@@ -9,6 +9,7 @@ import { afterAll, beforeAll, beforeEach, expect, test } from 'vitest'
 import { initHub, loadConfig } from '../src/config.ts'
 import { readsOf } from '../src/discord/connect.ts'
 import { jobs, programFrom } from '../src/discord/local.ts'
+import { CatchUp } from '../src/discord/move.ts'
 import { goOnBringing, type Bring } from '../src/discord/bring.ts'
 import { memberDevice, pairedDevice, startTestHub } from './helpers.ts'
 import { BOT, G, GENERAL, routes, SAM, SHED, madeUpDiscord } from './move-kit.ts'
@@ -164,6 +165,18 @@ test('what was cut off with the computer goes on by itself', async () => {
   fs.writeFileSync(report, JSON.stringify(cut))
   await goOnBringing(t.paths, at + 90_000)
   expect((await now()).servers[0]!.state).toBe('reading')
+  await isHere()
+}, 120_000)
+
+test('one cut off before its first word goes on as soon as the hub is there again', async () => {
+  fs.rmSync(path.join(t.paths.root, 'import', 'report.json'))
+  const login = JSON.parse(fs.readFileSync(file(), 'utf8')), before = Date.now() - process.uptime() * 1000 - 5_000
+  fs.writeFileSync(file(), JSON.stringify({ ...login, run: { ...login.run, at: new Date(before).toISOString() } }))
+  expect((await now()).servers[0]!.state).toBe('stopped')
+  // The hub looks at it seconds after its start, not at its first round a minute later.
+  const hub = new CatchUp(t.paths)
+  hub.start()
+  try { await expect.poll(async () => (await now()).servers[0]!.state, { timeout: 12_000 }).not.toBe('stopped') } finally { hub.stop() }
   await isHere()
 }, 120_000)
 

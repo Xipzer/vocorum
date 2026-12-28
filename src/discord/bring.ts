@@ -140,6 +140,10 @@ export const lastRun = (paths: HubPaths) => readJson<{ started?: string; finishe
 export const running = async (paths: HubPaths) => (await jobs(paths)).some((job) => job.name === 'import' && job.running)
 // Between the press and the job's first word.
 const BEGINS_MS = 15_000
+/** How long after its start the hub goes on with what was cut off. */
+export const WAKES_MS = 5_000
+// Begun before this hub was started, and not at work now: it was cut off with it, or gets another try.
+const before = (at: number) => at < Date.now() - process.uptime() * 1000
 
 export async function bringNow(paths: HubPaths): Promise<Bring> {
   const login = kept(paths), agent = (await agentHere(paths).catch(() => null))?.machine ?? null
@@ -151,7 +155,7 @@ export async function bringNow(paths: HubPaths): Promise<Bring> {
   const there = Array.isArray(found) ? found : []
   const servers = [...there, ...login.asked.filter((g) => !there.some((s) => s.id === g.id)).map((g) => ({ ...g, icon: null, channels: 0, people: null, written: true, closed: [] }))]
   const works = await running(paths), report = readsOf(paths), at = Date.parse(login.run?.at ?? '') || 0
-  const begins = Date.now() - at < BEGINS_MS, begun = Date.parse(lastRun(paths).started ?? '') >= at
+  const begins = Date.now() - at < BEGINS_MS || (before(at) && process.uptime() * 1000 < WAKES_MS + BEGINS_MS), begun = Date.parse(lastRun(paths).started ?? '') >= at
   return {
     offered: true,
     agent,
@@ -198,7 +202,7 @@ const CUT_OFF_MS = 60_000
 export async function goOnBringing(paths: HubPaths, now = Date.now()): Promise<void> {
   const login = kept(paths)
   if (!login) return
-  const before = login.run, at = Date.parse(before?.at ?? '') || 0, tries = before?.tries ?? 0, report = readsOf(paths)
+  const last = login.run, at = Date.parse(last?.at ?? '') || 0, tries = last?.tries ?? 0, report = readsOf(paths)
   // Counted from its end: a long one would be followed at once.
   const ended = Math.max(at, Date.parse(lastRun(paths).finished ?? '') || 0)
   const lacking = now - ended < againAfter(tries) ? [] : login.asked.filter((g) => comesAgain(lacksOf(report[g.id]))).map((g) => g.id)
@@ -212,8 +216,8 @@ export async function goOnBringing(paths: HubPaths, now = Date.now()): Promise<v
     if (short.length) await read(paths, short, true, tries + 1)
     return
   }
-  if (before && servers.every((id) => before.servers.includes(id))) {
-    const last = lastRun(paths), cutOff = Date.parse(last.started ?? '') >= at && !last.finished
+  if (last && !before(at) && servers.every((id) => last.servers.includes(id))) {
+    const said = lastRun(paths), cutOff = Date.parse(said.started ?? '') >= at && !said.finished
     if (now - at < (cutOff ? CUT_OFF_MS : AGAIN_MS)) return
   }
   await read(paths, servers, false)
