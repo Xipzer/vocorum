@@ -41,8 +41,9 @@ test.skipIf(!behaviour)('a secret has one line in the list; its page has the res
     // What it lies over is not read out, and has no press.
     expect(await p.locator(page).getAttribute('aria-hidden')).toBe('true')
     await over.getByRole('button', { name: 'Remove' }).tap()
-    await over.getByText('Agents can no longer use it.').waitFor()
-    await over.getByRole('button', { name: 'Remove' }).tap()
+    const ask = p.getByRole('alertdialog')
+    await ask.getByText('Agents can no longer use it.').waitFor()
+    await ask.getByRole('button', { name: 'Remove' }).tap()
     await over.waitFor({ state: 'detached' })
     await expect.poll(() => shownTexts(rows.locator('.settings-name'))).toEqual(['LIGHTHOUSE_API_KEY'])
     expect(await p.locator(page).getAttribute('aria-hidden')).toBeNull()

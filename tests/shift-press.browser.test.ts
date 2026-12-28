@@ -38,7 +38,7 @@ test.skipIf(!behaviour)(`Shift with a right click, or on a control, selects no t
     ['a channel', p.locator('.channel-list .channel:visible').first(), right],
     ['the title', p.locator('.chat-title:visible'), right],
     ['a server', p.locator('.rail [data-press]:visible').first(), right],
-    ['a button of the header', p.locator('.chat-header button:visible').nth(2), left],
+    ['a button of the header', p.locator('.chat-header').getByRole('button', { name: 'Notification Settings' }), left],
   ] as const
   const lit: string[] = []
   for (const [name, at, how] of places) {

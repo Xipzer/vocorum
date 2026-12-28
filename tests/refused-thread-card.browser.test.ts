@@ -60,7 +60,7 @@ for (const scenario of ['missing middle', 'missing tail', 'missing at write'] as
       expect((await refused).status()).toBe(404)
       await row.waitFor({ state: 'detached' })
       const alert = p.locator('.snackbar.bad[role=alert]')
-      await alert.getByText('Couldn’t delete the message.').waitFor()
+      await alert.getByText('Couldn’t delete the message').waitFor()
       await alert.getByRole('button', { name: 'Dismiss' }).click()
       await go(parent.id)
       await card.waitFor()

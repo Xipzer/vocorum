@@ -61,9 +61,12 @@ test.skipIf(!ready || Boolean(stills))('a window as narrow as a phone: Delete st
     await sheet.locator('.sheet-item.red').hover()
     await expect.poll(colour).toBe(red)
     await sheet.locator('.sheet-item.red').click()
-    await sheet.getByText('Delete message?').waitFor()
-    await sheet.locator('.sheet-item.red').hover()
-    await expect.poll(colour).toBe(red)
+    const answer = p.getByRole('alertdialog', { name: 'Delete message?' }).getByRole('button', { name: 'Delete' })
+    await answer.hover()
+    // Solid red there, and a little darker under the mouse.
+    await p.waitForTimeout(300)
+    const [r = 0, g = 0, b = 0] = (await answer.evaluate((el) => getComputedStyle(el).backgroundColor)).match(/[\d.]+/g)!.map(Number)
+    expect(r).toBeGreaterThan(2 * Math.max(g, b))
   } finally {
     await p.context().close()
   }
