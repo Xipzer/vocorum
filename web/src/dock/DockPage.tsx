@@ -20,8 +20,7 @@ import { isDesktop } from '../viewport.ts'
 import { CodeGrid, DeviceRow, whoReads } from './DockParts.tsx'
 import { deviceName, gone, keepDraft, KINDS, nameOf, openAsk, OWN, parts, personOf, pick, read, readOlder, rename, run, said as why, send, standing, stillHere, theirs, unlock, useDock } from './dock.ts'
 import type { Device, Dock, Job, Kind, Line, Message, Said } from './shapes.ts'
-import { E } from '../emoji.tsx'
-import { firstSign } from '../../../src/signs.ts'
+import { PlainFace } from '../Avatar.tsx'
 import { directionOf, inSentence, sideBySide } from '../direction.ts'
 
 export function DockPage({ onMenu }: { onMenu: () => void }) {
@@ -271,7 +270,7 @@ function Messages({ dock, said, onSheet }: { dock: Dock; said: Said | undefined;
       if (el.scrollTop < 400) void readOlder(dock.id)
       seen()
     })}>
-      {!said.more && <div className="dock-start"><span className="avatar panel" aria-hidden="true"><E>{firstSign(person)}</E></span><h1 dir="auto">{person}</h1><p>Only your devices and theirs can read this chat.</p></div>}
+      {!said.more && <div className="dock-start"><PlainFace of={person} size="panel" /><h1 dir="auto">{person}</h1><p>Only your devices and theirs can read this chat.</p></div>}
       {rows}
       {missing > 0 && <p className="dock-note" role="status">{missing === 1 ? 'A message is missing. It was asked for again.' : `${missing} messages are missing. They were asked for again.`}</p>}
       {dock.hidden > 0 && <p className="dock-note">{`${dock.hidden} ${dock.hidden === 1 ? 'message' : 'messages'} from a removed device not shown`}</p>}
@@ -313,7 +312,7 @@ function Row({ dock, message, name, compact, onSheet }: { dock: Dock; message: M
       <div className="message-body">
         {!compact && (
           <div className="message-head">
-            <span className="author-avatar"><span className="avatar inline" aria-hidden="true"><E>{firstSign(name)}</E></span></span>
+            <span className="author-avatar"><PlainFace of={name} size="inline" /></span>
             <span className="author" dir="auto" title={device}>{name}</span>
             <span className="message-time"><span className="head-day">{headDay(stamp)}</span>{clock(message.at)}</span>
           </div>

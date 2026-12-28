@@ -109,8 +109,8 @@ test.skipIf(!behaviour)('the list, the picked command and its answer in #general
     await p.locator('.slash-item').first().waitFor()
     expect(await p.locator('.palette.commands .commands-head').allTextContents()).toEqual(['Garden-mac'])
     expect(await p.locator('.command-app').allTextContents()).toEqual(['Garden-mac'])
-    // No picture of its own yet: its initial, not the shared bot's.
-    expect(await p.locator('.slash-item .avatar').allTextContents()).toEqual(['G'])
+    // No picture of its own yet: its own colour, not the shared bot's.
+    expect(await p.locator('.slash-item .avatar').evaluateAll((all) => all.map((el) => el.classList.contains('plain')))).toEqual([true])
     await input.press('Enter')
     await p.locator('.palette.commands').waitFor({ state: 'detached' })
     await p.keyboard.press('Enter')

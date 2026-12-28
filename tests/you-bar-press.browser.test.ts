@@ -232,7 +232,8 @@ for (const phone of [true, false]) for (const theme of ['vocorum', 'dark']) {
       f.hub.events.send('ACCESS_CHANGED', { guild_id: f.demo.kimaki.guildId })
       await expect.poll(() => trigger.locator('small').textContent()).toBe(device)
       await capture('waiting')
-      expect.soft(await trigger.locator('.member-avatar').innerText()).toContain('A')
+      // It is slower than anyone would wait for: a colour stands in for it.
+      await expect.poll(() => trigger.locator('.member-avatar .avatar.plain').count(), { timeout: 8_000 }).toBe(1)
       await trigger.click()
       const card = p.locator(phone ? '.self-sheet' : '.self-card')
       await card.waitFor()

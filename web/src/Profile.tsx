@@ -11,7 +11,7 @@ import { E } from './emoji.tsx'
 import { haptic } from './haptics.ts'
 import { Icon, type IconName } from './icons.tsx'
 import { DrawerClose, sessionActions, type SheetAt, type SheetSpec } from './Sheet.tsx'
-import { longDay, machineLabel, plain, wallHue } from './text.ts'
+import { longDay, machineLabel, plain } from './text.ts'
 import { awaySince, useComputer } from './computer-away.ts'
 import { authorName, store, usePresence, useStore, useTyping } from './store.ts'
 import { goTo } from './layers.ts'
@@ -27,6 +27,7 @@ import { chrome } from './TitleBar.tsx'
 import { idItems } from './developer.ts'
 import { W } from './menu-words.ts'
 import { send } from './outbox.ts'
+import { ownColour } from '../../src/own-colour.ts'
 import { friendBy } from './friends/connect.ts'
 import { Disconnect } from './friends/Connect.tsx'
 import { AgentsButton } from './friends/FriendAgents.tsx'
@@ -118,7 +119,7 @@ function ProfileCard({ of, channelId, finish, self, current }: { of: ProfileOf; 
   const friend = user.bot ? undefined : friendBy(user.id)
   const writes = self && state.features?.includes(BIO_FEATURE)
   // His own is the accent he picked, wherever his card is opened.
-  const hue = me ? 'var(--accent)' : user.color != null && !machine ? `#${user.color.toString(16).padStart(6, '0')}` : `rgb(${wallHue(machine ?? user.username)})`
+  const hue = me ? 'var(--accent)' : user.color != null && !machine ? `#${user.color.toString(16).padStart(6, '0')}` : ownColour(machine ?? user.id)
   const where = (id: string | null) => {
     if (!id) return ''
     if (id === channelId) return 'here'

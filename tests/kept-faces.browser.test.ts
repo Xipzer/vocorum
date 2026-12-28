@@ -191,7 +191,7 @@ test.skipIf(!behaviour)('a member keeps only the faces he may see, and none afte
 }, 90_000)
 
 // An iPhone on a train in a tunnel: the hub is not refused, it never answers.
-for (const size of ['desktop', 'phone'] as const) test.skipIf(!behaviour)(`${size}: with a hub that never answers, a face the device has is drawn and one it lacks is a letter, never an empty circle`, async () => {
+for (const size of ['desktop', 'phone'] as const) test.skipIf(!behaviour)(`${size}: with a hub that never answers, a face the device has is drawn and one it lacks is a colour with the sign, never an empty circle`, async () => {
   const p = await f.page(size)
   try {
     let away = false
@@ -204,7 +204,7 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!behaviour)(`${siz
     await p.waitForTimeout(1800) // the chat's own page (message-cache.ts)
     away = true
     await p.route('**/client/**', () => {})
-    const state = () => face.evaluate((el) => (el.matches('img') ? ((el as HTMLImageElement).naturalWidth ? 'picture' : 'empty') : el.textContent!.trim() ? 'letter' : 'empty'))
+    const state = () => face.evaluate((el) => (el.matches('img') ? ((el as HTMLImageElement).naturalWidth ? 'picture' : 'empty') : el.matches('.plain') ? 'plain' : 'empty'))
     await p.reload()
     await face.waitFor({ timeout: 15_000 })
     expect(await state()).toBe('picture')
@@ -215,7 +215,7 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!behaviour)(`${siz
     }))
     await p.reload()
     await face.waitFor({ timeout: 15_000 })
-    expect(await state()).toBe('letter')
+    expect(await state()).toBe('plain')
   } finally { await p.context().close() }
 }, 90_000)
 

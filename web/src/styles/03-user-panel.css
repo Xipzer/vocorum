@@ -151,15 +151,15 @@ html[data-desktop] .sidebar.with-rail::before {
   place-items: center;
   flex: none;
   background: var(--avatar-bg);
-  color: var(--text-strong);
-  font-weight: var(--fw-semibold);
   overflow: hidden;
   object-fit: cover;
-  /* Whoever wants another size says --face, and the letter of somebody without a picture goes with it: two fifths of the
-     circle, and more in a small one, so that it can be read. */
+  /* Whoever wants another size says --face. */
   width: var(--face);
   height: var(--face);
-  font-size: max(var(--face) * 0.4, var(--face) / 4 + 6px);
+}
+/* Whoever has no picture: the app's sign in white on their own colour (own-colour.ts), in every theme. */
+.avatar.plain {
+  color: #fff;
 }
 .avatar.panel {
   --face: 32px;

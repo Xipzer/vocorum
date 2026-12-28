@@ -225,3 +225,24 @@ test.skipIf(!ready)('desktop: the chat is laid out as before', async () => {
   }
   await page.context().close()
 }, 60_000)
+
+// The scene above has nobody with a picture: with one, the line above a reply was 4 px higher, and so above every agent's.
+test.skipIf(!ready)('phone chat: the line above a reply is as high with a picture as without', async () => {
+  const ch = await demo.website.guild.channels.create({ name: 'pictures', parent: demo.website.parentId }), long = 'A long line of words that goes on for two lines on a phone, so that the line above its reply has two lines as well.'
+  for (const [id, name, avatar] of [['970000000000000001', 'Sam', null], ['970000000000000002', 'Mia', 'h4sh']] as const) {
+    await t.hub.twin.mirrorUser({ id, username: name.toLowerCase(), globalName: name, avatar })
+    await t.hub.twin.mirrorMember({ guildId: t.hub.options.config.guildId, userId: id })
+    if (avatar) await t.hub.settings.setMirroredAvatar(id, png(64, 64, [40, 110, 170]))
+    const asked = await t.hub.twin.simulateUserMessage({ channelId: ch.id, userId: id, content: long })
+    await ch.send({ content: `An answer to ${name}`, reply: { messageReference: asked.id } })
+  }
+  const p = await open(`#/c/${ch.id}`)
+  try {
+    const reads = (name: string) => p.locator('.message', { hasText: `An answer to ${name}` }).locator('.reply-preview').evaluate((el) => {
+      const face = el.querySelector('.avatar')!, own = el.getBoundingClientRect(), at = face.getBoundingClientRect()
+      return { picture: face instanceof HTMLImageElement && face.naturalWidth > 0, height: own.height, face: [at.top - own.top, at.height] }
+    })
+    await expect.poll(() => reads('Mia')).toEqual({ picture: true, height: 38, face: [-0.5, 18] })
+    expect(await reads('Sam')).toEqual({ picture: false, height: 38, face: [-0.5, 18] })
+  } finally { await p.context().close() }
+}, 60_000)

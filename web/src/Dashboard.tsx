@@ -19,7 +19,7 @@ import { StillRows } from './StillRows.tsx'
 import { useRowsGlide } from './rows-glide.ts'
 import { pickShell, TERMINAL_FEATURE, TERMINAL_ROUTE, useShells } from './terminal-live.ts'
 import { FailedBackup, HubCopies, useCopyTrouble } from './Replicas.tsx'
-import { Avatar, machinePicture } from './Avatar.tsx'
+import { Avatar } from './Avatar.tsx'
 import { authorColor, machineBotId } from './scope.ts'
 import { awaySince } from './computer-away.ts'
 import { useMachineName, useStore } from './store.ts'
@@ -34,8 +34,6 @@ import { MeasureBar, Spark, type Measure } from './Measure.tsx'
 import { selectLogs, useLogAccess, useMachineLogs } from './machine-log.ts'
 import { MACHINE_LIVE_FEATURE, useMachineLive, useMachinesAsked, useMachinesEarlier, useMachinesFailed, readMachinesAgain, usePlans, usePlansAsked, usePlansEarlier, usePlansFailed, usePlansSilent, readPlansAgain, type Machine } from './dashboard-reports.ts'
 import { every } from './seconds.ts'
-import { E } from './emoji.tsx'
-import { firstSign } from '../../src/signs.ts'
 export { MACHINE_LOG_FEATURE, type LogLine } from './machine-log.ts'
 export { MACHINE_LIVE_FEATURE, type MachineLive } from './dashboard-reports.ts'
 
@@ -99,8 +97,6 @@ function Machines({ machines, state: fleet, earlier, live, onLog, onOpen }: { ma
         {machines.map((m) => {
           const s = live[m.name]
           const name = machineName(m.name)
-          const bot = state && machineBotId(state, m.name)
-          const picture = machinePicture(state, m.name)
           const off = m.online === false
           // The hub counts every wait and failure on the machine; what he dismissed is his own.
           const left = (state: 'waiting' | 'failed') => Math.max(0, m[state] - dismissed.filter((d) => d.state === state && d.machine?.toLowerCase() === m.name.toLowerCase()).length)
@@ -111,11 +107,7 @@ function Machines({ machines, state: fleet, earlier, live, onLog, onOpen }: { ma
             <div key={m.name} className={`db-machine ${cls}`}>
               <div className="db-machine-head">
                 <span className="db-machine-icon" aria-hidden="true">
-                  {bot || picture ? (
-                    <Avatar id={bot ?? `machine:${m.name}`} name={name} size="panel" src={picture} />
-                  ) : (
-                    <span className="avatar panel"><E>{firstSign(name)}</E></span>
-                  )}
+                  <Avatar id={(state && machineBotId(state, m.name)) ?? m.name} name={name} size="panel" machine={m.name} />
                 </span>
                 <span className="db-machine-words">
                   <b className="db-machine-name" dir="auto" style={{ color: state ? authorColor(state, undefined, '', m.name) : undefined }}>

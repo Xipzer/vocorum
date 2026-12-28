@@ -140,10 +140,10 @@
     line-height: 19px;
     overflow-wrap: anywhere;
   }
+  /* As high as the picture in it: on a line of its own it made the reply's first line 4 px higher. */
   .reply-line > .reply-avatar {
-    display: inline-block;
     position: relative;
-    top: -1.5px;
+    top: -0.5px;
     vertical-align: top;
     margin-right: 5px;
   }

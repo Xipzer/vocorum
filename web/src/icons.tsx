@@ -3,7 +3,7 @@
 // fills once something is saved. No emoji or text glyphs in chrome. One icon, one meaning: a new meaning gets a drawing of
 // its own, never the nearest one here (tests/icon-meaning.test.ts).
 
-import { SIGNS } from '../../src/first-drawing.ts'
+import { SIGNS, V } from '../../src/first-drawing.ts'
 
 // 1.75px lines with round ends.
 const LINES = {
@@ -207,11 +207,11 @@ export const Tick = () => (
 /** The arrow a swipe to reply draws outside React (swipe-reply.ts): solid, to be read while it moves. */
 export const REPLY_ARROW = 'M11 3.8a1 1 0 0 0-1.7-.7l-7 7a1.3 1.3 0 0 0 0 1.8l7 7a1 1 0 0 0 1.7-.7V14c5 0 8.2 2.4 10.2 6.3.2.5 1 .3 1-.3C22.2 12 18.5 7.6 11 7z'
 
-/** Vocorum's own mark, the V of the app icon (scripts/app-icons.mjs MARK), for commands. */
-export function VocorumGlyph({ size }: { size: number }) {
+/** Vocorum's own mark, the V of the app icon (scripts/app-icons.mjs MARK), in a box of 48. */
+export function VocorumGlyph({ size }: { size: number | string }) {
   return (
     <svg width={size} height={size} viewBox="0 0 48 48" aria-hidden="true">
-      <path d="M12 14 24 34 36 14" fill="none" stroke="currentColor" strokeWidth="4.5" strokeLinecap="round" strokeLinejoin="round" />
+      <path d={V} fill="none" stroke="currentColor" strokeWidth="4.5" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   )
 }

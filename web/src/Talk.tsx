@@ -31,7 +31,7 @@ import { SpeedButton } from './VoiceSpeed.tsx'
 import { useGuest } from './guests/frames.ts'
 import { refusesMessage } from './takes-message.ts'
 import { Tip } from './tips.tsx'
-import { firstSign } from '../../src/signs.ts'
+import { ownPicture } from '../../src/own-colour.ts'
 
 const NONE: Message[] = []
 
@@ -66,10 +66,6 @@ export function TalkButton({ channel }: { channel: Channel }) {
     </button>
   )
 }
-
-// A face for a thread's agent with no picture of its own: its initial on the call's grey.
-const initial = (name: string) =>
-  `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48"><rect width="48" height="48" fill="#2e2e35"/><text x="24" y="31" text-anchor="middle" font-family="sans-serif" font-size="20" font-weight="600" fill="#dbdee1">${(firstSign(name) || '?').replace(/[<&>]/g, '')}</text></svg>`)}`
 
 // Hold to talk while muted (voice.ts holdTalk): on while the mic is held, off again when let go.
 const holdToTalk = { down: () => { store.countTip('talk', true); holdTalk(true) }, up: () => holdTalk(false) }
@@ -108,7 +104,7 @@ function useTalkCall(state: HubState) {
   // A bot no longer listed goes by the name its messages carry.
   const caller = agent ? authorName(state.machine_bots, agent, machine) : machine ? agentName(state.machine_bots, machine) : (view.agentName ?? 'Agent')
   const picture = machinePicture(state, machine) ?? (agent?.avatar ? avatarSrc(agent.id, agent.avatar) : null)
-  return { id, name, voice, view, botId, agentName: caller, picture }
+  return { id, name, voice, view, botId, agentName: caller, who: machine ?? agent?.id ?? caller, picture }
 }
 
 type Call = NonNullable<ReturnType<typeof useTalkCall>> & { face: string; faceFailed: () => void }
@@ -129,7 +125,7 @@ function speakerAction(voice: VoiceUi): CallBubbleAction {
 export function TalkCall({ state, onOpen }: { state: HubState; onOpen: (id: string) => void }) {
   const now = useTalkCall(state)
   const [picture, faceFailed] = usePicture(now?.picture)
-  const call: Call | null = now && { ...now, face: picture ?? initial(now.agentName), faceFailed }
+  const call: Call | null = now && { ...now, face: picture ?? ownPicture(now.who), faceFailed }
   const [full, setFull] = useState(false)
   const id = call?.id ?? null
   // A new talk starts as the circle. One that ends takes its screen away with it: drawn as it last was until it is gone.

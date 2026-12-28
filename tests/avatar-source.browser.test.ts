@@ -1,6 +1,6 @@
 // One source for a person's picture: every surface reads the picture's version from the hub's
 // state, and a picture brought over from Discord after the person was (their bytes arriving after
-// the hub already knew their hash) shows everywhere at once, where it used to stay an initial in
+// the hub already knew their hash) shows everywhere at once, where it used to stay without one in
 // the places that asked too early until he set it again by hand.
 
 import { afterAll, beforeAll, expect, test } from 'vitest'
@@ -30,10 +30,10 @@ beforeAll(async () => {
 }, 120_000)
 afterAll(async () => { if (f) await f.stop() })
 
-// Each surface's picture of Sam: 'img' once it loaded, 'initial' while it is the letter.
+// Each surface's picture of Sam: 'img' once it loaded, 'plain' while there is none.
 const pictures = (p: Page) =>
   p.evaluate((id) => {
-    const of = (el: Element | null) => (!el ? null : el.tagName === 'IMG' ? ((el as HTMLImageElement).complete && (el as HTMLImageElement).naturalWidth > 0 ? 'img' : 'loading') : 'initial')
+    const of = (el: Element | null) => (!el ? null : el.tagName === 'IMG' ? ((el as HTMLImageElement).complete && (el as HTMLImageElement).naturalWidth > 0 ? 'img' : 'loading') : 'plain')
     const message = [...document.querySelectorAll('.message')].find((m) => m.textContent?.includes('Morning, Sam here.'))
     const member = [...document.querySelectorAll('.members-panel .member')].find((m) => m.textContent?.includes('Sam'))
     return { message: of(message?.querySelector('.avatar') ?? null), member: of(member?.querySelector('.avatar') ?? null), id }
@@ -45,8 +45,8 @@ test.skipIf(!behaviour)('a picture from Discord that arrives after the person sh
   await p.locator('.message', { hasText: 'Morning, Sam here.' }).waitFor()
   await p.getByRole('button', { name: 'Members', exact: true }).click()
   await p.locator('.members-panel .member', { hasText: 'Sam' }).waitFor()
-  // Asked before the bytes came: the letter, in both places.
-  await expect.poll(() => pictures(p).then((x) => [x.message, x.member])).toEqual(['initial', 'initial'])
+  // Asked before the bytes came: none, in both places.
+  await expect.poll(() => pictures(p).then((x) => [x.message, x.member])).toEqual(['plain', 'plain'])
   // The machine sends the bytes: both show the picture, with no reload and no reconnect.
   await f.hub.settings.setMirroredAvatar(SAM, PNG)
   await expect.poll(() => pictures(p).then((x) => [x.message, x.member]), { timeout: 5000 }).toEqual(['img', 'img'])
@@ -78,7 +78,7 @@ test.skipIf(!behaviour)('a machine and its Discord bot in one row keep the bot\'
   const row = p.locator('.members-panel .member', { hasText: 'Workstation PC' })
   await row.waitFor()
   expect(await row.count()).toBe(1)
-  // The bot's own picture, not a letter (the machine has no icon of its own here), on its row and its messages alike.
+  // The bot's own picture (the machine has no icon of its own here), on its row and its messages alike.
   const pictureOf = (l: ReturnType<Page['locator']>) => l.evaluate((el) => (el instanceof HTMLImageElement ? new URL(el.src.split('#').at(-1)!, location.href).pathname : el.textContent))
   await expect.poll(() => pictureOf(row.locator('.avatar'))).toBe(`/client/avatars/${BOT}`)
   await expect.poll(() => pictureOf(p.locator('.message', { hasText: 'Deployed' }).locator('.message-head .avatar'))).toBe(`/client/avatars/${BOT}`)
@@ -101,10 +101,10 @@ for (const theme of ['vocorum', 'dark'] as const)
     await p.context().close()
   }, 60_000)
 
-// His own picture shows the letter only when the hub says he has none: a picture that would not
+// His own is without a picture only when the hub says he has none: a picture that would not
 // load once (the hub restarting under a deploy, a proxy's 502) loads again by itself, in the user
 // panel and his messages at once, with no reconnect. A 404 is remembered and not asked again.
-test.skipIf(!behaviour)('a picture that fails to load once comes back by itself; one the hub does not have stays a letter', async () => {
+test.skipIf(!behaviour)('a picture that fails to load once comes back by itself; one the hub does not have stays away', async () => {
   const p = await f.page()
   await f.go(p, `#/c/${f.demo.website.id}`)
   const me = f.owner
@@ -124,10 +124,10 @@ test.skipIf(!behaviour)('a picture that fails to load once comes back by itself;
   await p.reload()
   await p.locator('.sidebar .channel').first().waitFor()
   const panel = p.locator('.user-panel-me .avatar')
-  // The letter for a moment, then his picture, with no reconnect.
+  // None for a moment, then his picture, with no reconnect.
   await expect.poll(() => panel.evaluate((el) => el.tagName), { timeout: 10_000 }).toBe('IMG')
   await expect.poll(() => panel.evaluate((el) => (el as HTMLImageElement).complete && (el as HTMLImageElement).naturalWidth > 0), { timeout: 10_000 }).toBe(true)
-  // Sam's: a letter, asked about once, not again and again.
+  // Sam's: none, asked about once, not again and again.
   await p.unroute(`**/client/avatars/${me}*`)
   samAsks = 0
   await p.getByRole('button', { name: 'Members', exact: true }).click()
@@ -167,8 +167,8 @@ test.skipIf(!behaviour)('a picture the hub does not have: one check, which ends,
 }, 60_000)
 
 // The tries have an end too: a picture that will not load (not a 404: the hub has it, it never
-// arrives) is tried again after 2, 5, 15 and 60 s, and then left as the letter, as a 404 is.
-test.skipIf(!behaviour)('a picture that never loads is tried four more times, then left as a letter', async () => {
+// arrives) is tried again after 2, 5, 15 and 60 s, and then left, as a 404 is.
+test.skipIf(!behaviour)('a picture that never loads is tried four more times, then left', async () => {
   const p = await f.page()
   await f.go(p, `#/c/${f.demo.website.id}`)
   const me = f.owner

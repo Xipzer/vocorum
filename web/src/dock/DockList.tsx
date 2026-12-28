@@ -6,8 +6,7 @@ import { below, type SheetSpec } from '../Sheet.tsx'
 import { chats, DOCK_ROUTE, lock, openAsk, OWN, personOf, show, standing, useDock, useDocked } from './dock.ts'
 import type { Dock } from './shapes.ts'
 import { listAgo } from '../time-format.ts'
-import { E } from '../emoji.tsx'
-import { firstSign } from '../../../src/signs.ts'
+import { PlainFace } from '../Avatar.tsx'
 import { Led } from '../Led.tsx'
 
 /** What stands between him and writing there, in a word or two for the row. */
@@ -59,7 +58,7 @@ export function DockList({ current, touch, onOpen, onSheet }: { current: string 
         const word = waits(d), last = d.last
         return (
           <button key={d.id} className={`channel dm-row dock-row${here(d.id) ? ' active' : ''}${d.unread && !here(d.id) ? ' unread' : ''}`} onClick={() => show(d.id, onOpen)}>
-            <span className="avatar panel" aria-hidden="true"><E>{firstSign(personOf(d))}</E></span>
+            <PlainFace of={personOf(d)} size="panel" />
             {touch ? (
               <span className="dm-text">
                 <span className="dm-line">

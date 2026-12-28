@@ -1,9 +1,9 @@
-// A user's picture from the hub (/client/avatars/:id), or their initial when there is none.
+// A user's picture from the hub (/client/avatars/:id), or a colour of their own with the app's sign when there is none.
 // One source for every surface: the picture's version is the user's avatar hash as the hub's
 // state has it now (a new one refetches), so a picture set once, here or brought over from
 // Discord, shows the same in the member list, messages, the user panel, profiles, mentions and
 // DMs. `version` is only for a user the state does not list. Without a hash (pictures set before
-// the hub kept hashes) it still tries, and falls back to the initial on a 404; the hub saying the
+// the hub kept hashes) it still tries, and falls back to that on a 404; the hub saying the
 // user changed (their picture arrived) asks again.
 
 import { friendIn } from './friends/connect.ts'
@@ -14,11 +14,15 @@ import { machineBotId } from './scope.ts'
 import { LETTER_MS, usePicture } from './picture.ts'
 import { keepOnly } from './message-cache.ts'
 import { faceChanged, faceLost, keepFace, nameFaces, retryFaces, useFace } from './kept-faces.ts'
-import { E } from './emoji.tsx'
-import { firstSign } from '../../src/signs.ts'
+import { VocorumGlyph } from './icons.tsx'
+import { ownColour } from '../../src/own-colour.ts'
+
+/** Whoever has no picture: a colour of their own (own-colour.ts) with the app's sign on it. */
+export const PlainFace = ({ of, size }: { of: string; size: 'inline' | 'panel' }) =>
+  <span className={`avatar ${size} plain`} style={{ background: ownColour(of) }} aria-hidden="true"><VocorumGlyph size="100%" /></span>
 
 // Pictures the hub said are not there (404), or that would not load however often they were asked
-// for, by user, so they show initials without asking again. Cleared on reconnect (a request that
+// for, by user, so they are not asked for again. Cleared on reconnect (a request that
 // failed while the hub restarted deserves another go), and for one user when the hub says that
 // user changed.
 const missing = new Map<string, Set<string>>()
@@ -40,7 +44,7 @@ export function forgetMissingImages() {
   tell()
 }
 // An access refresh may restore a picture without changing its hash. Leave
-// ordinary 404s alone so a permission change doesn't reload every initial.
+// ordinary 404s alone so a permission change doesn't ask for every one again.
 export function retryForbiddenPictures() {
   for (const id of forbidden) forgetPicture(id)
 }
@@ -65,7 +69,7 @@ export function forgetPicture(id: string) {
 
 // Missing or forbidden images wait for a fresh grant, update or reconnect.
 // Anything else (the hub restarting under a deploy, a proxy's 502, a dropped request, a
-// window waking from sleep) left the letter in its place everywhere that picture shows, the user
+// window waking from sleep) left none in its place everywhere that picture shows, the user
 // panel and every message of his, until the app reconnected, which a short blip never makes it do.
 // So a failure is asked about once: 401/403/404 wait for an update; anything else tries again a
 // little later, every place at once, waiting longer each time. Both have an end. The check takes
@@ -137,14 +141,17 @@ export function machinePicture(state: HubState | null | undefined, machine: stri
   return own?.avatar ? avatarSrc(own.id, own.avatar) : null
 }
 
+/** A picture the hub names has this long before a colour stands in for it, which would say that there is none. */
+const NAMED_MS = 3_000
+
 /** `machine`: a bot's picture as that machine (machinePicture), where it has one. */
-export function Avatar({ id, name, size, version, src: given, machine, immediate }: { id: string; name: string; size: 'inline' | 'panel'; version?: string | null; src?: string | null; machine?: string | null; immediate?: boolean }) {
-  const pictured = useStore((d) => machinePicture(d.state, machine))
-  const override = given ?? pictured
+export function Avatar({ id, size, version, machine, immediate }: { id: string; name: string; size: 'inline' | 'panel'; version?: string | null; machine?: string | null; immediate?: boolean }) {
+  const override = useStore((d) => machinePicture(d.state, machine))
   const mine = useKnownPicture(id)
   const listed = useStore((d) => (d.state ? userById(d.state.users, id)?.avatar : undefined))
   const again = useAsked(id)
   const src = override ?? mine ?? avatarSrc(id, listed !== undefined ? listed : version)
+  const named = src !== avatarSrc(id, null)
   const [failed, setFailed] = useState<string | null>(null)
   const [picture, setPicture] = useState<string>()
   const kept = useFace(src)!, here = kept !== src
@@ -162,29 +169,29 @@ export function Avatar({ id, name, size, version, src: given, machine, immediate
   useEffect(() => onceHeld((d) => d.online, () => back.current()), [])
   useEffect(() => {
     if (loaded) return setLate(false)
-    const timer = window.setTimeout(() => setLate(true), LETTER_MS)
+    const timer = window.setTimeout(() => setLate(true), named ? NAMED_MS : LETTER_MS)
     return () => window.clearTimeout(timer)
-  }, [loaded, src])
-  // A letter says nothing: the name stands beside it, as beside a picture.
-  const initial = () => <span className={`avatar ${size}`} aria-hidden="true"><E>{firstSign(name)}</E></span>
+  }, [loaded, src, named])
+  const standIn = () => <PlainFace of={machine ?? id} size={size} />
   if (here) return <img className={`avatar ${size}`} src={kept} alt="" decoding="sync" onError={() => faceLost(kept)} />
-  if (failed === `${src}#${again}` || missing.get(id)?.has(src)) return initial()
+  // A computer or a friend known by name alone has no picture to ask the hub for.
+  if (failed === `${src}#${again}` || missing.get(id)?.has(src) || (!override && !mine && !/^\d+$/.test(id))) return standIn()
   // Asked again (back online, or the hub said the user changed): past the browser's memory of it.
   const n = retry + (asked.get(id) ?? 0)
   const url = n > 1 || asked.has(id) ? `${src}${src.includes('?') ? '&' : '?'}r=${n}` : src
-  // Someone the hub names no picture for has their letter from the first frame, not an empty circle until it says so.
+  // Someone the hub names no picture for has their colour from the first frame, not an empty circle until it says so.
   // So has everyone whose picture the device lacks, with no hub in reach or one that is slow to send it.
-  const first = immediate || away || late || (listed === null && src === avatarSrc(id, null))
+  const first = away || late || (!named && (immediate || listed === null))
   const pending = first && !loaded
   return <>
-    {pending && initial()}
+    {pending && standIn()}
     <img
       className={pending ? undefined : `avatar ${size}${loaded ? '' : ' loading'}`}
       hidden={pending}
       src={url}
       alt=""
       decoding="async"
-      loading={!first && size === 'inline' ? 'lazy' : 'eager'}
+      loading={!first && !immediate && size === 'inline' ? 'lazy' : 'eager'}
       onLoad={() => {
         settling.delete(src)
         blips.delete(src)
