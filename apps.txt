@@ -1,9 +1,9 @@
 vocorum-app-list-v1
 {
  "source": "vocorum",
- "hub_number": 13,
- "app_number": 13,
- "at": "2026-12-28T20:58:47.809Z",
+ "hub_number": 14,
+ "app_number": 14,
+ "at": "2026-12-28T22:46:36.386Z",
  "version": "0.2.115",
  "notes": "- The first screens are new: adding a device, scanning or typing the code, and what you see when your hub cannot be reached.\n- Mac: on a 120 Hz screen everything moves at 120 pictures a second, twice as smooth as before. Linux moves at your screen's full rate too.\n- iPhone and iPad: on a device set to light, the app opens dark at once and no longer white first.\n- iPhone and iPad: on mobile data large photos go up at about 1 MB, so several arrive in seconds. You can choose Best quality in Settings.\n- iPhone and iPad: a photo you have not sent stops uploading when you leave the app, and goes on where it stopped.\n- What you send or press without a connection arrives a moment after it is back, and only once.\n- When you open Vocorum before your hub is running, for example after your computer restarted, it connects by itself as soon as the hub is there.\n- A new version of the pages takes about a sixth of the space on your phone or computer, and writes far less to its disk.\n- Windows and Linux: a pairing link you have not answered yet is asked about again after an update.\n- When your hub stands still for a moment, a change you made goes on instead of ending with \"was not changed\".\n- Mac: Vocorum no longer says \"Unlock your Mac\" while your Mac is unlocked, and it stays connected.\n- A new Mac finds your hub by itself also when Vocorum was opened from the Dock.\n- Windows, Mac and Linux: a typed pairing code also finds a hub on the same computer. When two hubs answer, Vocorum asks which one is yours.\n- Windows, Mac and Linux: the red number on the icon also goes down with the window closed, when you read something on another device.\n- An alert that is about no chat, such as \"Sign in to Claude again\", opens the page where you can do it.\n- A pairing link that no longer works now says why, also when Vocorum was closed as you opened it.\n- Linux: \"Open in app\" in your browser also opens the AppImage, once you have started it one time (tried on GNOME).\n- Signing in to Claude or ChatGPT for one of your computers: the app opens the page and hears the answer by itself, so there is no address to copy. Only your own hub can ask for it.\n- iPhone: when you leave Vocorum, your iPhone has far less to move: one still picture in place of the whole page.\n- iPhone and iPad: a tap on the clock takes you to the top of the list.\n- iPhone and iPad: logging out now also stops files that were still being sent from before the app was last restarted.\n- Linux: after the update from 0.2.111 the window can go dark once. Close Vocorum and open it again.\n- Talk told Microsoft about its use, in versions 0.2.103 to 0.2.107, and we had not said so. A library in it does that by itself. It sent a number for the computer, what kind of computer it is, the names of the speech models, how often and how long they ran, and its error messages. No words and no sound. It is off since 0.2.108. In full: https://github.com/Xipzer/vocorum/blob/main/docs/contacts.md\n- Kimaki, which connects your agents to the hub, told its makers about its use, up to version 0.2.107, and we had not said so. It sent a lasting number for the installation, its version, the kind of system, how many servers and projects there were, the model and its provider, how many tokens and what they cost, how long an answer took, and when it started and sessions and projects began. No words and no files. Vocorum starts it with that off since 0.2.108. In full: https://github.com/Xipzer/vocorum/blob/main/docs/contacts.md",
  "pub_date": "2026-12-28T13:20:52Z",
@@ -25,6 +25,18 @@ vocorum-app-list-v1
    "size": 13577692,
    "sha256": "6550c896ab5765f71e3216f2118ab7b9c833d324b02ad29cc086769e97f6f202",
    "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUQ3VoVFQzSVZJelc3dnpNYlhQODN6N3UyUTRHaGNvYXJUdUVIemdkZGphOW5BdEErREpQMHBtZ2hla3dzVFhnVG5taVJLRzBxemhseGRFYW1vNWxDTGpZZVo1V1EyOGdBPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4NDYzNzgyCWZpbGU6Vm9jb3J1bV8wLjIuMTE1X2FtZDY0LmRlYgl2ZXJzaW9uOjAuMi4xMTUKTFNUVEg1Ukw5LzUrdmVhdnhEb0hHQUFOUHJRVmEvQ0dWWVp2WWJBR0doL1lvU2pkU3VKQ0RZU3p4SEl0ZklPV0hqc3BKNUxLSzV1YjNIYUkwNkV1QkE9PQo="
+  },
+  "darwin-aarch64": {
+   "name": "Vocorum_0.2.115_universal.app.tar.gz",
+   "size": 25178034,
+   "sha256": "2a3d4b76d850207beebede1d49b92d1e98e3f5c7134be7c1e09e8daa247476c2",
+   "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUQ3VoVFQzSVZJelpyQUxMV2tNckd3UW9lVFZvSVJUTDhibm9RQXJERFpVdEV6V1pXUFlqbU5BMjVydG8zQlVKbUhhcXpRRkhwM3pTTHgyVTEveXlNbzNFQW9sRFBIMXdnPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4NDk2MTU4CWZpbGU6Vm9jb3J1bV8wLjIuMTE1X3VuaXZlcnNhbC5hcHAudGFyLmd6CXZlcnNpb246MC4yLjExNQprMVhVR2w0SEdUL1pHWGVYUHNTZVRIczNhL0t3d09sNUI2dnlZOHNWNzJwcXlBREhoR3Y1bEM1WTZQSVNnVDJuZFRLZlhFRktZRS9QN1FTazgwL3VCdz09Cg=="
+  },
+  "darwin-x86_64": {
+   "name": "Vocorum_0.2.115_universal.app.tar.gz",
+   "size": 25178034,
+   "sha256": "2a3d4b76d850207beebede1d49b92d1e98e3f5c7134be7c1e09e8daa247476c2",
+   "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUQ3VoVFQzSVZJelpyQUxMV2tNckd3UW9lVFZvSVJUTDhibm9RQXJERFpVdEV6V1pXUFlqbU5BMjVydG8zQlVKbUhhcXpRRkhwM3pTTHgyVTEveXlNbzNFQW9sRFBIMXdnPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4NDk2MTU4CWZpbGU6Vm9jb3J1bV8wLjIuMTE1X3VuaXZlcnNhbC5hcHAudGFyLmd6CXZlcnNpb246MC4yLjExNQprMVhVR2w0SEdUL1pHWGVYUHNTZVRIczNhL0t3d09sNUI2dnlZOHNWNzJwcXlBREhoR3Y1bEM1WTZQSVNnVDJuZFRLZlhFRktZRS9QN1FTazgwL3VCdz09Cg=="
   }
  },
  "withdrawn": []
