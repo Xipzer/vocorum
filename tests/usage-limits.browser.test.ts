@@ -135,11 +135,11 @@ test.skipIf(!ready)('a ledger: what cannot be used first, three columns that lin
   // The bar says its pace on hover: how much is used against how much of the window has passed.
   expect(await row('Atelier Pro', '5-hour').getByRole('meter').getAttribute('title')).toBe('84% used, 60% of the window gone')
   expect(await signedIn(page, 'Agents key').locator('.pl-limit', { hasText: 'Requests' }).getByRole('meter').getAttribute('title')).toBe('12 of 50')
-  expect(await account(page, 'Studio Team').locator('.pl-who').innerText()).toBe('Studio Team login\nW\nWorkstation\nSaved')
+  expect(await account(page, 'Studio Team').locator('.pl-who').innerText()).toBe('Studio Team login\nWorkstation\nSaved')
   // Refused for one model only: the state names it in the warning colour, with no rule on the left; a window not yet used says so.
   const other = signedIn(page, 'other@example.com')
   expect(await other.locator('.pl-state').getAttribute('class')).toBe('pl-state close')
-  expect(await other.locator('.pl-who').innerText()).toBe('Studio Max login\nW\nWorkstation\nIn use')
+  expect(await other.locator('.pl-who').innerText()).toBe('Studio Max login\nWorkstation\nIn use')
   expect(await other.locator('.pl-limit', { hasText: 'Weekly Sonnet' }).innerText()).toBe('Weekly Sonnet\n0% used · 100% left\nnot used yet')
   // Paid use beyond the plan as a bar of its own, or a word when it is off; a login's credit as a plain line.
   expect(await account(page, 'Studio Max').locator('.pl-limit', { hasText: 'Extra usage' }).innerText()).toBe('Extra usage\n12 of 50 · 38 left\nthis month')
