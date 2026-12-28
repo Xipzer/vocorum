@@ -17,6 +17,7 @@ import { HttpError } from './auth.ts'
 import { LOCAL_COOKIE, SESSION_COOKIE } from './auth.ts'
 import { REFUSAL_HEADERS, refusalPage } from './first-page.ts'
 import type { Hub } from './hub.ts'
+import { give } from './let-go.ts'
 
 export type SiteStatus = 'running' | 'stopped' | 'unknown'
 export type SiteInfo = { status: SiteStatus; port: number; path: string; url: string | null; checked_at: string | null }
@@ -256,7 +257,7 @@ export class WorkspaceSites {
     await this.mark(row, answer === 'refused' ? 'stopped' : 'running')
     if (answer === 'refused') return this.fail(res, 502, `Nothing answers on port ${row.target} on the agent machine: the site is stopped`, true)
     res.writeHead(answer.status, returned(answer.headers))
-    answer.body.on('error', () => res.destroy()).pipe(res)
+    give(answer.body, res)
   }
 
   private async upgrade(port: number, req: http.IncomingMessage, socket: Duplex, head: Buffer) {

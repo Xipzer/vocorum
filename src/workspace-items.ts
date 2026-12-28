@@ -27,6 +27,7 @@ import { readJson } from './http.ts'
 import { packedFile } from './static.ts'
 import { signed } from './page-sign.ts'
 import { askItems, BRIEFING_CAPS, briefingPage, checkBriefing, type Answer, type Picks } from './briefing.ts'
+import { give } from './let-go.ts'
 
 export const WORKSPACE_FEATURE = 'workspace-items'
 export const SITES_FEATURE = 'workspace-sites'
@@ -597,7 +598,7 @@ export class WorkspaceItems {
         'cache-control': 'private, max-age=31536000, immutable',
       })
       if (req.method === 'HEAD') return void res.end()
-      return void fs.createReadStream(part.file, { start: from, end: to }).on('error', () => res.destroy()).pipe(res)
+      return give(fs.createReadStream(part.file, { start: from, end: to }), res)
     }
     const small = of ? null : await pages.small(row)
     const data = of ? await fs.promises.readFile(path.join(this.hub.api.webDir, 'page-frame.js'), 'utf8').then((lines) => Buffer.from(`<!doctype html><meta charset="utf-8"><title></title><script>${lines}</script>`), () => null)

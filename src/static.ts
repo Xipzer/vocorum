@@ -5,6 +5,7 @@ import path from 'node:path'
 import { promisify } from 'node:util'
 import zlib from 'node:zlib'
 import type http from 'node:http'
+import { give } from './let-go.ts'
 
 const TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
@@ -95,7 +96,7 @@ export async function serveStatic(req: http.IncomingMessage, res: http.ServerRes
     res.end()
     return
   }
-  fs.createReadStream(file).pipe(res)
+  give(fs.createReadStream(file), res)
 }
 
 const COMPRESSIBLE = new Set(['.js', '.mjs', '.css', '.html', '.svg', '.json', '.webmanifest', '.txt', '.map'])

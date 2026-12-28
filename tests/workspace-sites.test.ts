@@ -26,6 +26,7 @@ const seen: http.IncomingHttpHeaders[] = []
 let site: http.Server, sitePort: number
 const answers: { policy?: string | string[]; status?: number } = {}
 const injected: Array<string | null> = []
+let live = 0
 const first = 40000 + Math.floor(Math.random() * 20000)
 
 const put = (thread: string, id: string, body: unknown) =>
@@ -100,6 +101,12 @@ beforeAll(async () => {
   parent = (await guild.channels.create({ name: 'sample-project', type: ChannelType.GuildText, parent: category.id })) as TextChannel
   site = http.createServer((req, res) => {
     seen.push(req.headers)
+    // What changes, told for as long as somebody listens.
+    if (req.url === '/live') {
+      live++
+      res.on('close', () => live--)
+      return void res.writeHead(200, { 'content-type': 'text/event-stream' }).write('data: 1\n\n')
+    }
     // Answers once the whole body is in, as an upload handler does, and says how much came.
     let received = 0
     req.on('data', (chunk: Buffer) => (received += chunk.length))
@@ -345,11 +352,14 @@ function botSide() {
         target?.write(raw.subarray(4))
         return
       }
-      const { t, d } = JSON.parse(String(raw)) as { t: string; d: { stream: number; port: number; method: string; path: string; headers: Record<string, string> } }
+      const { t, d } = JSON.parse(String(raw)) as { t: string; d: { stream: number; port: number; method: string; path: string; headers: Record<string, string>; error?: string } }
       if (t === 'SITE_END') {
         const target = bodies.get(d.stream)
-        bodies.delete(d.stream)
-        target?.end()
+        // With a word why, nobody waits for the answer any more.
+        if (d.error) {
+          bodies.delete(d.stream)
+          target?.destroy()
+        } else target?.end()
       } else if (t === 'SITE_OPEN') {
         const out = http.request({ host: '127.0.0.1', port: d.port, method: d.method, path: d.path, headers: d.headers }, (res) => {
           send('SITE_HEAD', { stream: d.stream, status: res.statusCode, headers: res.headers })
@@ -419,6 +429,9 @@ test('through the relay: the hub asks the bot to connect, and pages and sockets 
     dropped.terminate()
     const after = await get(url)
     expect(after.status).toBe(200)
+    // Who listens to it without an end, and goes: the site hears that too.
+    await new Promise<void>((resolve) => { const asked = https.get(new URL('/live', url), { ca: ca(), agent: false }, (res) => void res.once('data', () => { asked.destroy(); resolve() })) })
+    await expect.poll(() => live).toBe(0)
     // Nothing on the port: refused by the bot, and the site reads as stopped.
     await put(thread.id, 'relayed', { port: 1 })
     expect((await get(url)).status).toBe(502)

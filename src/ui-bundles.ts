@@ -21,6 +21,7 @@ import { match, readJson } from './http.ts'
 import type { Hub } from './hub.ts'
 import type { Viewer } from './client-api.ts'
 import { UiDifferences, type Side } from './ui-differences.ts'
+import { give } from './let-go.ts'
 
 // The client routes a UI can count on, as one number: raised whenever a change to them would break
 // a UI built before it. A bundle names the one it needs (hub_api) and the app compares it with this.
@@ -237,7 +238,7 @@ export class UiBundles {
     if (!of) throw new HttpError(404, 'No such file')
     // Again, for the app: what unpacks an answer takes the word of its length away.
     res.writeHead(status, { 'content-type': 'application/octet-stream', 'content-length': of.size, 'x-vocorum-size': of.size, 'cache-control': 'private, max-age=31536000, immutable', ...headers })
-    fs.createReadStream(of.file).on('error', () => res.destroy()).pipe(res)
+    give(fs.createReadStream(of.file), res)
     return null
   }
 

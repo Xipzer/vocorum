@@ -15,6 +15,7 @@ import type http from 'node:http'
 import path from 'node:path'
 import { HttpError } from './auth.ts'
 import { writeWhole } from './whole-file.ts'
+import { give } from './let-go.ts'
 
 export type Release = {
   version: string
@@ -279,10 +280,10 @@ export function sendDownload(req: http.IncomingMessage, res: http.ServerResponse
     }
     res.writeHead(206, { ...headers, 'content-range': `bytes ${start}-${end}/${file.size}`, 'content-length': String(end - start + 1) })
     if (req.method === 'HEAD') return void res.end()
-    fs.createReadStream(file.path, { start, end }).on('error', () => res.destroy()).pipe(res)
+    give(fs.createReadStream(file.path, { start, end }), res)
     return
   }
   res.writeHead(200, { ...headers, 'content-length': String(file.size) })
   if (req.method === 'HEAD') return void res.end()
-  fs.createReadStream(file.path).on('error', () => res.destroy()).pipe(res)
+  give(fs.createReadStream(file.path), res)
 }

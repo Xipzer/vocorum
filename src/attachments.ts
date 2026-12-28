@@ -24,6 +24,7 @@ import { COPY_TYPE, VIDEO_FORMATS, videoFormat, VideoCopies } from './video-copi
 import { Pages } from './page-parts.ts'
 import type { AttachmentRow, HubStore } from './store.ts'
 import { cutTo } from './signs.ts'
+import { give } from './let-go.ts'
 
 // Sized previews (?width=), like Discord's media proxy: a 4000 px photo shown at
 // 400 px need not be decoded at full size by every client. Widths round up to
@@ -536,7 +537,7 @@ export class AttachmentStore {
       res.end()
       return
     }
-    fs.createReadStream(file, range ? { start: range[0], end: range[1] } : {}).on('error', () => res.destroy()).pipe(res)
+    give(fs.createReadStream(file, range ? { start: range[0], end: range[1] } : {}), res)
   }
 }
 

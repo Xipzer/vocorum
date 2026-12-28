@@ -114,8 +114,9 @@ export class WorkspaceRelay implements SiteRelay {
         chunk.copy(frame, 4)
         link.ws.send(frame)
       },
-      end: () => {
-        if (link.ws.readyState === link.ws.OPEN) link.ws.send(JSON.stringify({ t: 'SITE_END', d: { stream: id } }))
+      /** `error`: nobody waits for the answer any more, and the bot stops. Without it only what is sent up is whole. */
+      end: (error?: string) => {
+        if (link.ws.readyState === link.ws.OPEN) link.ws.send(JSON.stringify({ t: 'SITE_END', d: { stream: id, ...(error && { error }) } }))
       },
       forget: () => link.streams.delete(id),
     }
@@ -142,13 +143,13 @@ export class WorkspaceRelay implements SiteRelay {
       body.on('data', (chunk: Buffer) => sending.data(chunk))
       body.on('end', () => sending.end())
       body.on('error', () => {
-        sending.end()
+        sending.end('gone')
         sending.forget()
       })
       // The browser went away before the end: the bot stops too.
       out.on('close', () => {
         if (!out.writableFinished) {
-          sending.end()
+          sending.end('gone')
           sending.forget()
         }
       })
