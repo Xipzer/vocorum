@@ -16,7 +16,7 @@ import { lettingGo } from './when-uploaded.ts'
 
 /** The app's word for it (/app/info), and the hub's among its features. */
 const APP = 'away-left', HUB = 'left-behind'
-/** A piece can be named by its place in the version the app has whole, instead of being handed over again (`x-keep`). */
+/** A piece can be named by its place in the version the app has whole, instead of being handed over again (the header x-keep, for the app alone). */
 const KEEPS = 'left-keep'
 const PIECE = 1024 * 1024
 // He waits for none of this, but the phone writes it down at each Send. A larger file goes on when he is back, unless its
