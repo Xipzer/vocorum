@@ -4,6 +4,7 @@
 // and goes by itself: Fold.tsx.
 import { useCallback } from 'react'
 import { reducedMotion } from './motion.ts'
+import { outOfSight, putRight, scrollerOf } from './scroller.ts'
 import { TAP_GLIDE } from './text.ts'
 
 const EASE = 'cubic-bezier(0.42, 0, 0.58, 1)'
@@ -28,12 +29,21 @@ export function cardGrows(card: HTMLElement, placed?: (card: HTMLElement) => voi
   // What folds or glides in it takes the card along by itself, and its height on the way is not the one it goes to.
   const led = () => card.querySelector('[data-grows]') !== null || card.getAnimations({ subtree: true }).some((a) => a instanceof CSSTransition && /^(grid-template-rows|padding-bottom)$/.test(a.transitionProperty))
   const changed = () => {
-    const from = run ? card.offsetHeight : stood, kept = run ? free() : apart
+    const had = run ? card.offsetHeight : stood, kept = run ? free() : apart
     // Changed twice before it was drawn: measured without the height it was held at, or it stayed there and leapt a frame later.
-    if (run) { run.onfinish = run.oncancel = null; run.cancel(); cancelAnimationFrame(held); card.style.height = card.style.marginBottom = ''; over() }
+    if (run) {
+      const list = scrollerOf(card)
+      run.onfinish = run.oncancel = null; run.cancel(); cancelAnimationFrame(held); card.style.height = card.style.marginBottom = ''
+      // Lower for as long as it is measured: at the end of a list that needs its room first, or the browser fits the list to that.
+      putRight.get(list)?.(true)
+      over()
+    }
     const to = card.offsetHeight
     rests()
-    if (typed || Math.abs(to - from) < 1 || !from || document.hidden || reducedMotion() || led()) return placed?.(card)
+    if (typed || Math.abs(to - had) < 1 || !had || document.hidden || reducedMotion() || led()) return placed?.(card)
+    // What of it he does not see is there at once.
+    const from = had + outOfSight(card, to - had)
+    if (Math.abs(to - from) < 1) return placed?.(card)
     const body = card.querySelector<HTMLElement>(':scope > :is(.modal-body, .panel-body)')
     // On the way it is lower than it will be: a bar only where there will be one.
     card.dataset['grows'] = body && body.scrollHeight > body.clientHeight ? 'bar' : ''

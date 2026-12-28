@@ -6,6 +6,7 @@ import type { Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { atRest, behaviour, engine, ready, startFold, type Fold } from './fold-kit.ts'
 import { rewriteState } from './helpers.ts'
+import { held, watchHeld } from './holds-kit.ts'
 import { hubGap } from './hub-gap.ts'
 import { isFolder } from '../src/server-order.ts'
 
@@ -260,10 +261,16 @@ test.skipIf(!behaviour)('a picture of the hub taken before his move, that comes 
   } finally { await p.context().close() }
 }, 90_000)
 
+let longer: Promise<string[]> | undefined
+const long = () => longer ??= (async () => {
+  const more: string[] = []
+  for (let i = 0; i < 8; i++) more.push((await f.hub.store.addGuild(`More ${i}`)).id)
+  await f.hub.reload()
+  return more
+})()
 test.skipIf(!behaviour)('a rail longer than the window scrolls as a server is held near its end', async () => {
   await order('Alpha', 'Bravo', 'Cedar', 'Delta')
-  for (let i = 0; i < 8; i++) await f.hub.store.addGuild(`More ${i}`)
-  await f.hub.reload()
+  await long()
   const p = await open({ width: 1200, height: 640 })
   try {
     const rail = p.locator('.rail')
@@ -490,4 +497,39 @@ for (const motion of [true, 'reduced'] as const) test.skipIf(!behaviour)(`a serv
     if (motion === true) { expect(gone.length).toBeGreaterThan(0); for (const y of gone) expect(Math.abs(y - stood)).toBeLessThan(1) } else expect(gone).toEqual([])
     expect(await p.locator('.rail .rail-item[inert]').count()).toBe(0)
   } finally { delete id['Echo']; await p.context().close() }
+}, 60_000)
+
+// (The last one: it puts the further servers into his order.)
+test.skipIf(!behaviour)('of a long rail what he sees stays as a server joins at its top, is put at its end on another device, and leaves', async () => {
+  const more = await long()
+  await order('Alpha', 'Bravo', 'Cedar', 'Delta')
+  // (One that is not in his order yet stands first.)
+  await f.hub.store.changeServerOrder(owner(), (items) => [...items.filter((x) => isFolder(x) || !more.includes(x)), ...more])
+  const p = await open({ width: 1200, height: 360 }), other = await open({ width: 1200, height: 900 })
+  const stays = async (what: () => Promise<unknown>) => {
+    await watchHeld(p, '.rail')
+    await what()
+    expect(await held(p)).toMatchObject({ moved: [], went: [] })
+  }
+  const ends = (id: string) => p.locator('.rail [data-server]').evaluateAll((all, id) => all.findIndex((el) => el.getAttribute('data-server') === id) - all.length, id)
+  try {
+    await p.locator('.rail').evaluate((el) => { el.scrollTop = 200 })
+    await p.waitForTimeout(400)
+    await stays(async () => {
+      id['Echo'] = (await f.hub.store.addGuild('Echo')).id
+      await f.hub.reload()
+      await expect.poll(() => shown(p)).toBe('Echo Alpha Bravo Cedar Delta')
+    })
+    await stays(async () => {
+      await tile(other, 'Echo').focus()
+      await other.keyboard.press('Control+d')
+      for (let i = 0; i < 40 && !(await other.locator('.rail-said').innerText()).startsWith('after '); i++) await other.keyboard.press('ArrowDown')
+      await other.keyboard.press('Space')
+      await expect.poll(() => ends(id['Echo']!)).toBe(-1)
+    })
+    await stays(async () => {
+      await (f.hub as unknown as { removeGuild: (id: string) => Promise<unknown> }).removeGuild(id['Echo']!)
+      await expect.poll(() => tile(p, 'Echo').count()).toBe(0)
+    })
+  } finally { delete id['Echo']; await p.context().close(); await other.context().close() }
 }, 60_000)

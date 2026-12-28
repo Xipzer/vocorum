@@ -45,7 +45,7 @@ import { agentTabs, DashboardPanel, firstAgentTab, MACHINE_TABS, useServiceCount
 import { addShortcut, byKey, hovers, ringed } from './last-input.ts'
 import { useRowLight } from './arrivals.ts'
 import { keptTab } from './tab-memory.ts'
-import { scrollList, useScrollAnchor } from './scroll-anchor.ts'
+import { scrollList, useOtherList } from './scroll-anchor.ts'
 import { restTop, useRowsGlide } from './rows-glide.ts'
 import { extensions, type ClientExtension, type RailEntry } from './extensions.tsx'
 import { pageAt } from './pages.tsx'
@@ -2096,8 +2096,7 @@ function SidebarView({ state, current, coming, open, onOpen: openLatest, ctx, gu
   useLayoutEffect(() => {
     if (selection.get().kind === 'threads') selection.clear()
   }, [scope])
-  // Threads rise and arrive by themselves: what he is looking at stays where it is.
-  useScrollAnchor(listRef, `${scope}:${q}`)
+  useOtherList(listRef, `${scope}:${q}`)
   useRowsGlide(listRef, `${scope}:${q}`)
   useOpenRowInSight(listRef, scope, current, Boolean(q), searchState.stood)
   drawn('sidebar')

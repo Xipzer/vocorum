@@ -237,9 +237,10 @@ export function glide(el: HTMLElement, to: number | (() => number), g: Glide, do
 // The browser's (and Discord's) page step: 87.5% of the view.
 export const pageStep = (el: HTMLElement) => el.clientHeight * 0.875
 
+/** It folds or unfolds still. What else is on it (a glide with its list, room that is kept in it) is no part of that. */
+export const folding = (box: Element) => box.getAnimations().some((a) => a instanceof CSSTransition)
 /** A fold's own transition ended or was cut short, and none took its place (folded and unfolded again half way). */
-export const foldEnded = ({ target, currentTarget }: { target: EventTarget; currentTarget: Element }) =>
-  target === currentTarget && !currentTarget.getAnimations().some((a) => a instanceof CSSTransition)
+export const foldEnded = ({ target, currentTarget }: { target: EventTarget; currentTarget: Element }) => target === currentTarget && !folding(currentTarget)
 
 // Closes a dialog after its exit animation (Discord's modal and settings close).
 // Phones close at once unless the same layer animates there too (`phones`).

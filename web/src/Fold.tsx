@@ -2,7 +2,7 @@
 // It stays drawn while it folds away, then leaves the tree. What only changes in a place that stays: card-grows.ts.
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { useGrows } from './card-grows.ts'
-import { foldEnded } from './text.ts'
+import { foldEnded, folding } from './text.ts'
 
 export function Fold({ open, id, labelledBy, still, onOpened, onGrows, children }: { open: boolean; id?: string; labelledBy?: string; /** There, or gone, at once. */ still?: boolean; onOpened?: (el: Element) => void; /** Each frame in which it stands taller, on its way open. */ onGrows?: (el: Element) => void; children: ReactNode }) {
   const [leaving, setLeaving] = useState(false)
@@ -19,7 +19,7 @@ export function Fold({ open, id, labelledBy, still, onOpened, onGrows, children 
     if (rest) setRest(false)
   }
   // With no motion nothing tells that it has ended.
-  useLayoutEffect(() => { if (open && !box.current!.getAnimations().length) setRest(true) }, [open])
+  useLayoutEffect(() => { if (open && !folding(box.current!)) setRest(true) }, [open])
   const grows = useRef(onGrows)
   grows.current = onGrows
   useEffect(() => {
@@ -32,8 +32,7 @@ export function Fold({ open, id, labelledBy, still, onOpened, onGrows, children 
   const settle = (e: React.TransitionEvent) => {
     if (!foldEnded(e)) return
     opening.current = false
-    // (Turned round on its way, the one before ends too.)
-    if (open) (setRest(!e.currentTarget.getAnimations().length), onOpened?.(e.currentTarget))
+    if (open) (setRest(true), onOpened?.(e.currentTarget))
     else setLeaving(false)
   }
   return (

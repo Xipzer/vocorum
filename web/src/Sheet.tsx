@@ -27,7 +27,6 @@ import { dragging, longPress, SLOP, swallowRelease } from './gesture.ts'
 import { cardMove, HEIGHT, pullsAway } from './sheet-move.ts'
 import { byTheClock, motionAt, popSheetMotion, settleAtOnce } from './motion.ts'
 import { grantGuard, store, useGrant } from './store.ts'
-import { keepPlace } from './sheet-place.ts'
 import { fits } from './window-fits.ts'
 import { every } from './seconds.ts'
 import { offTop } from './scroller.ts'
@@ -396,9 +395,6 @@ function SheetCard({ spec, onClose, picker, onLeaving, onAgain, onStep, fills }:
       items[i < 0 ? 0 : (i + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length]!.focus()
     },
   })
-
-  // What he reads in a sheet stays in place when its width changes (sheet-place.ts).
-  useEffect(() => (panel.current ? keepPlace(panel.current.querySelector<HTMLElement>(':scope > .sheet-scroll') ?? panel.current) : undefined), [])
 
   const atHalf = half && isPhone
   useEffect(() => {

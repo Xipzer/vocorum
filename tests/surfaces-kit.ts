@@ -459,9 +459,14 @@ export const SURFACES: Surface[] = [
     await press(p.getByRole('button', { name: 'New post' }).first()); await p.waitForTimeout(300); await look('Forum, a new post')
   } },
   { name: 'voice', walk: async (at) => {
-    const { p, press, look, s } = at
+    const { p, press, look, s, touch } = at
     await p.routeWebSocket(/\/client\/voice/, () => {})
     await at.f.go(p, `#/c/${s.lounge.id}`)
+    // The app has a call's line itself: it opens here too, and nobody speaks on it. (One that does not open the page gives up after 15 s.)
+    if (touch) await p.evaluate(() => {
+      const app = (window as unknown as { __TAURI_INTERNALS__: { invoke: (cmd: string, args: { channel: { onmessage: (said: object) => void } }) => Promise<unknown> } }).__TAURI_INTERNALS__, { invoke } = app
+      app.invoke = async (cmd, args) => (cmd === 'voice_open' ? args.channel.onmessage({ __voice: 'open' }) : invoke(cmd, args))
+    })
     const join = p.getByRole('button', { name: 'Join voice' })
     await join.waitFor(); await look('Voice room')
     await press(join); await p.locator('.voice-controls').first().waitFor(); await look('In a call')
@@ -908,15 +913,18 @@ export const drawnButtons = (p: Page, places: string): Promise<Drawn[]> => p.eva
   return out
 }, places)
 
+/** The system's own spring and glide, as the app asks for them on an iPhone and an iPad. Before the page is opened. */
+export const apple = (p: Page) => p.addInitScript(() => { const own = CSS.supports.bind(CSS) as (...a: string[]) => boolean; CSS.supports = ((...a: string[]) => a[0] === '-webkit-touch-callout' || own(...a)) as typeof CSS.supports })
+
 /** Every surface on one screen, a few at a time: `read` is called on each. What could not be reached is said by name, for it was not read. */
-export async function walkSurfaces(f: Fold, s: Filled, screen: Screen, read: (p: Page, where: string) => Promise<unknown>, only = process.env['SURFACES'] ? new RegExp(process.env['SURFACES']) : null, size = SCREENS[screen], surfaces = SURFACES, first?: /** Before anything is opened on a page. */ (p: Page) => Promise<unknown>) {
+export async function walkSurfaces(f: Fold, s: Filled, screen: Screen, read: (p: Page, where: string, surface: string) => Promise<unknown>, only = process.env['SURFACES'] ? new RegExp(process.env['SURFACES']) : null, size = SCREENS[screen], surfaces = SURFACES, first?: /** Before anything is opened on a page. */ (p: Page) => Promise<unknown>) {
   const touch = screen !== 'computer', again: Surface[] = []
   const left = surfaces.filter((one) => (!one.on || one.on.includes(screen)) && (!only || only.test(one.name)))
   const walk = async (one: Surface) => {
     const p = await f.page(size, { theme: 'dark', ...one.kept }, { touch, ios: touch && !one.browser })
     await first?.(p)
     let last = 'its start'
-    const look = async (where: string) => { await atRest(p, '.app, .sheet, [role="dialog"], .side-panel, .wait-panel'); await read(p, where); last = where }
+    const look = async (where: string) => { await atRest(p, '.app, .sheet, [role="dialog"], .side-panel, .wait-panel'); await read(p, where, one.name); last = where }
     // A mouse that stays where it pressed would bring up the card of what comes to lie under it.
     const press = async (at: Locator) => { await at.waitFor(); await atRest(p); await (touch ? at.tap() : at.click()); if (!touch) await p.mouse.move(SCREENS[screen].width / 2, 2) }
     try { await one.walk({ p, f, s, screen, touch, press, look }) } catch (error) { return `${one.name}, after ${last}: ${String(error).split('\n')[0]}` } finally { await p.context().close() }

@@ -182,6 +182,23 @@ test.skipIf(!ready)('while the list still runs, a new line leaves its position a
   } finally { await p.context().close() }
 })
 
+test.skipIf(!ready)('at its end it shows the newest line, also when that is one from further up that says itself again', async () => {
+  const many = { studio: Array.from({ length: 180 }, (_, i) => line(i, `[STEP] step ${letters(i)} taken`)), laptop: [line(1, '[EVENTS] up')] }
+  const { p, more } = await open('desktop', 'dark', many)
+  try {
+    const body = panel(p).getByRole('log'), last = async () => ({ gap: await body.evaluate((el) => Math.round(el.scrollHeight - el.scrollTop - el.clientHeight)), text: await words(rows(p).last()) })
+    // The list is as long as before: the row only goes from the middle to the end.
+    for (const i of [90, 91, 176]) {
+      const text = `[STEP] step ${letters(i)} taken`
+      await more('studio', line(181 + i, text))
+      await expect.poll(async () => (await last()).text).toContain(`step ${letters(i)} taken`)
+      await p.waitForTimeout(300)
+      expect((await last()).gap, text).toBeLessThanOrEqual(1)
+    }
+    expect(await panel(p).locator('.log-new').count()).toBe(0)
+  } finally { await p.context().close() }
+}, 60_000)
+
 test.skipIf(!ready)('less room for the lines is not his way up; his way up counts before the scroll event that tells it', async () => {
   const many = { studio: Array.from({ length: 180 }, (_, i) => line(i, `[STEP] step ${letters(i)} taken`)), laptop: [line(1, '[EVENTS] up')] }
   const { p, more } = await open('desktop', 'dark', many)

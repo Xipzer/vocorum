@@ -9,7 +9,7 @@ import { haptic } from './haptics.ts'
 import { useLift, type Carry } from './lift.ts'
 import { reducedMotion } from './motion.ts'
 import { GLIDE, restTop } from './rows-glide.ts'
-import { scrollerOf } from './scroller.ts'
+import { putRight, scrollerOf } from './scroller.ts'
 import { usePress, type SheetAction } from './Sheet.tsx'
 
 /** One it can stand beside. `whole`: with all that is under it (a category); `into`: only first in it. */
@@ -91,6 +91,7 @@ export function useRowOrder(list: RefObject<HTMLElement | null>, given: {
         if (!here || reducedMotion()) return end()
         // Drawn anew in another category it is another row: that one's place stays empty as well until it has come down.
         here.dataset['lifted'] = ''
+        putRight.get(scrollerOf(list.current!))?.()
         const down = ghost.animate([{}, { transform: `translate(${x}px, ${restTop(here) - zero.top}px)` }], { ...GLIDE, fill: 'forwards' })
         down.finished.then(end, end)
       },

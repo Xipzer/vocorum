@@ -15,7 +15,6 @@ import type { OpenForm } from '../../src/form-types.ts'
 import { createContext, Fragment, useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type CSSProperties, type ReactNode, type Ref } from 'react'
 import { cancellingSchedule, staysWhenRead, useScheduledCancellation, useScheduledEdits, type ScheduledWords } from './scheduled-cancel.ts'
 import { EditBox } from './EditBox.tsx'
-import { anchorScroll } from './scroll-anchor.ts'
 import { cardGrows } from './card-grows.ts'
 import { useRowsGlide } from './rows-glide.ts'
 import { below, measured, nameMenu, sessionActions, Sheet, useLayerPress, usePress, type SheetAt, type SheetSpec } from './Sheet.tsx'
@@ -376,24 +375,9 @@ function PanelBack({ onClick }: { onClick: () => void }) {
   return <SheetDismiss mode="pushed" className="panel-back" onClick={onClick} label="Close panel" />
 }
 
-// Live lists (Services, Scheduled, the inbox, threads): rows that change by themselves keep
-// what he is looking at where it is, on every engine and in every form a panel has.
-// A body is held from when it appears until it goes, not redone on every draw.
-function useHeldBodies(box: React.RefObject<HTMLElement | null>) {
-  const held = useRef(new Map<HTMLElement, () => void>())
-  useEffect(() => {
-    const bodies = new Set(box.current?.querySelectorAll<HTMLElement>(':scope > .panel-body') ?? [])
-    for (const [body, stop] of held.current) if (!bodies.has(body)) (stop(), held.current.delete(body))
-    for (const body of bodies) if (!held.current.has(body)) held.current.set(body, anchorScroll(body))
-  })
-  useEffect(() => () => held.current.forEach((stop) => stop()), [])
-}
-
 function DrawerPanel({ title, icon, count, children, extra, kind, close }: Parameters<typeof PanelFrame>[0] & { close: () => void }) {
-  const box = useRef<HTMLDivElement>(null)
-  useHeldBodies(box)
   return (
-    <div ref={box} className={`side-panel${kind ? ` ${kind}-panel` : ''}`}>
+    <div className={`side-panel${kind ? ` ${kind}-panel` : ''}`}>
       <header className="panel-head">
         <PanelBack onClick={close} />
         {icon && <Icon name={icon} size={20} className="panel-icon" />}
@@ -535,7 +519,6 @@ function PanelFrame({ title, icon, count, children, onClose, extra, kind, action
     // To the mouse it is no place to put the focus.
     el.addEventListener('blur', () => el.removeAttribute('tabindex'), { once: true })
   }, [covers, placed, byKeys, !popout])
-  useHeldBodies(box)
   // As tall as what it holds: a list that arrives, or another tab, takes it there in one glide.
   useLayoutEffect(() => (popout && placed && box.current ? cardGrows(box.current) : undefined), [!popout, placed])
   // It hangs from its foot, so whatever made it lower took its tabs and rows from under the press: from a press on it keeps

@@ -2,7 +2,7 @@
 // the list stops when its last row reaches the room the You bar needs, as Discord's does. It kept
 // room at its foot as tall as it had ever been (scroll-anchor.ts), so after rows left while he was
 // scrolled down (threads going quiet into "N older") it scrolled on past its end by up to a screen.
-// The room is now only what holds the view where it is when rows leave, until he next scrolls.
+// The room is now only what holds the view where it is when rows leave, and gets less by as much as he scrolls up.
 // The NEW pill at the top floats over the rows as Discord's does (items 104 and 106): it takes no room,
 // so no row moves as it comes and goes; it lies inside the list's panel (item 102); it springs in when
 // unread rows lie above the view, goes by itself after its hold, and comes back for a row that turns
@@ -101,6 +101,14 @@ const scrollBy = async (p: Page, by: number | 'end') => {
   await p.locator('.channel-list').locator('visible=true').first().evaluate((el, d) => { el.scrollTop = d === 'end' ? el.scrollHeight : el.scrollTop + d }, by)
   await painted(p)
 }
+/** A list rests this long after it last moved (scroll-anchor.ts), on a busy computer too. */
+const RESTS = 600
+/** Up by so much, and all he sees goes by that much: what is empty under the last row is no reason to go further. */
+const scrolledBy = async (p: Page, up: number) => {
+  const before = (await measure(p)).tops
+  await scrollBy(p, -up)
+  sameTops(Object.fromEntries(Object.entries(before).map(([key, top]) => [key, Math.round((top + up) * 10) / 10])), (await measure(p)).tops)
+}
 // Only an absence check needs to wait out the entire decision window.
 const FRAMES = 67 // commit and two frames, plus a frame's slack on a loaded machine
 async function staysHidden(p: Page) {
@@ -148,15 +156,45 @@ for (const w of WHERE)
     await painted(p)
     m = await measure(p)
     sameTops(before, m.tops)
-    // The room that held them is never more than what showed under the last row, and goes as soon as he
-    // scrolls: up a little (less than that room) and back to the end, the list ends at its last row and the bar's room.
+    // The room that held them is never more than what showed under the last row, and goes as he scrolls: up a little, and all
+    // goes by as much and no further; up by all of it, and back at the end the list ends at its last row and the bar's room.
     expect(m.beyond).toBeLessThanOrEqual(m.client)
     expect(m.beyond).toBeGreaterThan(foot + 60)
-    await scrollBy(p, -60)
+    const room = m.beyond - foot
+    await scrolledBy(p, 60)
+    await p.waitForTimeout(RESTS)
+    m = await measure(p)
+    expect([m.beyond, m.atEnd]).toEqual([foot + room - 60, true])
+    await scrolledBy(p, room)
+    await p.waitForTimeout(RESTS)
     await scrollBy(p, 'end')
     m = await measure(p)
     expect(m.atEnd).toBe(true)
     expect([m.beyond, m.toFoot, m.toBar]).toEqual([foot, foot, TO_BAR])
+  }, 120_000)
+
+for (const w of [WHERE.find((one) => one.phone && one.app?.ios)!, WHERE.at(-1)!])
+  test.skipIf(!behaviour)(`${w.name}: rows that leave while the list is still on its way to its end leave the view where it is too`, async () => {
+    const ids = await tail(8)
+    const p = await open(w)
+    await p.locator('.channel-list .channel', { hasText: `tail-${made - 1}-7` }).waitFor({ state: 'attached' })
+    await scrollBy(p, 'end')
+    // Told of its scroll again and again it is on its way until they have left: on a slow computer they came after it.
+    const list = p.locator('.channel-list').locator('visible=true').first()
+    await list.evaluate((el) => { const tell = () => el.dispatchEvent(new Event('scroll')); tell(); (window as unknown as { goes: number }).goes = window.setInterval(tell, 30) })
+    const before = (await measure(p)).tops
+    for (const id of ids.slice(3)) await f.hub.twin.simulateChannelDelete({ channelId: id })
+    await p.locator('.channel-list .channel', { hasText: `tail-${made - 1}-7` }).waitFor({ state: 'detached' })
+    await painted(p)
+    sameTops(before, (await measure(p)).tops)
+    await p.evaluate(() => clearInterval((window as unknown as { goes: number }).goes))
+    await p.waitForTimeout(500)
+    sameTops(before, (await measure(p)).tops)
+    await scrolledBy(p, 60)
+    await scrollBy(p, -600)
+    await p.waitForTimeout(RESTS)
+    await scrollBy(p, 'end')
+    expect((await measure(p)).toBar).toBe(TO_BAR)
   }, 120_000)
 
 const PILL = '.list-pill-dock.top .list-pill'

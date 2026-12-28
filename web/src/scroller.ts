@@ -42,6 +42,22 @@ export function scrollerOf(list: HTMLElement): HTMLElement {
  *  whose event may be still to come: it moved nothing in the list. */
 export const stoodAt = new WeakMap<Element, number>()
 
+/** What is held stands within this of where it stood: a list goes by whole pixels, and what is in it is not as tall as that. */
+export const HELD = 2
+
+/** Puts a held list right for what came or went above what he sees in it (scroll-anchor.ts). Whoever has just changed it himself, and
+ *  measures its rows in the same step, asks first: until then they stand where they do not stay. `sized`: what he has changed is a
+ *  height, which nobody else is told of before it is drawn. */
+export const putRight = new WeakMap<Element, (sized?: boolean) => void>()
+/** So much of that change of `by` in the height of a box in it is above what he sees, and the list was put right for it in this step. */
+export const changedAbove = new WeakMap<Element, (box: HTMLElement, by: number) => number>()
+/** So much of that change of `by` in the height of `el` lies out of his sight: what of it is above what he sees, where what is drawn on
+ *  its way would take along what stays, or all of it, below that with its foot. */
+export const outOfSight = (el: HTMLElement, by: number) => {
+  const box = scrollerOf(el), foot = el.getBoundingClientRect().bottom, above = Math.round(changedAbove.get(box)?.(el, by) ?? 0)
+  return Math.abs(above - by) < HELD || Math.min(foot, foot - by) > Math.min(box.getBoundingClientRect().bottom, innerHeight) ? by : above
+}
+
 const word = () => {
   const told = new Set<(el: Element) => void>()
   return [(f: (el: Element) => void) => { told.add(f); return () => void told.delete(f) }, (el: Element) => { for (const f of told) f(el) }] as const

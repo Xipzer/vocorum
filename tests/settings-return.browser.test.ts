@@ -40,6 +40,25 @@ for (const motion of ['no-preference', 'reduce'] as const) test.skipIf(!ready)(`
   } finally { await p.context().close() }
 }, 40_000)
 
+test.skipIf(!ready)('Server Settings on a computer: another page opens at its top, however far down he was on the one before', async () => {
+  const p = await f.page({ width: 1440, height: 420 })
+  try {
+    await f.go(p, '#/channels')
+    await p.locator('.side-title').click()
+    await p.getByRole('menuitem', { name: 'Server Settings' }).click()
+    const main = p.locator('.settings-layer > .settings-main'), picked = p.locator('.settings-nav-item[aria-current="page"]')
+    for (const name of ['Members', 'Permissions', 'Members']) {
+      await p.locator('.settings-nav-item', { hasText: name }).first().click()
+      await expect.poll(() => picked.innerText()).toContain(name)
+      await p.waitForTimeout(500)
+      expect(await main.evaluate((el) => el.scrollTop), name).toBe(0)
+      await main.evaluate((el) => { el.scrollTop = 300 })
+      await p.waitForTimeout(300)
+      expect(await main.evaluate((el) => el.scrollTop), name).toBeGreaterThan(60)
+    }
+  } finally { await p.context().close() }
+}, 40_000)
+
 // Back to Devices, answered late with `rows` rows; the page is where his place is being kept.
 async function back(rows: number) {
   const p = await f.page('phone')

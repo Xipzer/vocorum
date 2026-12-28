@@ -102,9 +102,8 @@ export function Logs({ logs, of }: { logs: MachineLog[]; of?: { threads: string[
   const newest = all.at(-1)?.at ?? 0
   const fresh = away === null ? 0 : rows.reduce((sum, r) => sum + (r.at > away ? r.lines.filter((l) => l.at > away).length : 0), 0)
 
-  // Where the lines in view stand in the list, so that a new line, or one that moved down as it repeated, moves none of them.
-  const held = useRef<Array<{ key: string; at: string; top: number }>>([])
-  // Whether he is at the newest line, and where the list stood when it was last seen or put there.
+  // Whether he is at the newest line, and where the list stood when it was last seen or put there. Anywhere else the lines he
+  // sees stay as new ones come (scroll-anchor.ts).
   const end = useRef(true), stood = useRef(0)
   const look = useCallback(() => {
     const el = body.current
@@ -112,26 +111,11 @@ export function Logs({ logs, of }: { logs: MachineLog[]; of?: { threads: string[
     // Short of its end where it stood before: the room for it changed, and he did not go up.
     end.current = el.scrollHeight - el.scrollTop - el.clientHeight < AWAY || (end.current && el.scrollTop === stood.current)
     stood.current = el.scrollTop
-    const top = el.getBoundingClientRect().top, up = el.scrollTop, seen = []
-    for (const row of el.querySelectorAll<HTMLElement>('.log-row[data-key]')) {
-      const box = row.getBoundingClientRect()
-      if (box.bottom <= top) continue
-      if (box.top >= top + el.clientHeight) break
-      seen.push({ key: row.dataset.key!, at: row.dataset.at!, top: box.top - top + up })
-    }
-    held.current = seen
   }, [])
   useLayoutEffect(() => {
     const el = body.current
     if (!el) return
     if (end.current) el.scrollTop = el.scrollHeight
-    else {
-      const now = new Map([...el.querySelectorAll<HTMLElement>('.log-row[data-key]')].map((row) => [row.dataset.key!, row]))
-      const same = held.current.find((h) => now.get(h.key)?.dataset.at === h.at)
-      const by = same ? now.get(same.key)!.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop - same.top : 0
-      // Written, the same place too, it ends an iPhone's glide.
-      if (Math.abs(by) >= 1) el.scrollTop += by
-    }
     look()
   }, [rows, look])
   const scrolled = () => {

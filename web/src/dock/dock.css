@@ -7,7 +7,7 @@
 .dock-word.over { color: var(--note-text); }
 
 /* One thing to do, or a code, in the middle of the pane. */
-.dock-step { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; padding: 24px 16px var(--page-foot); text-align: center; }
+.dock-step { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; align-items: center; justify-content: safe center; gap: 16px; padding: 24px 16px var(--page-foot); text-align: center; }
 .dock-step > .empty { margin: 0; max-width: 340px; }
 .dock-step-foot { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
 .dock-compare > h2 { margin: 0; font: 600 20px/24px var(--font); color: var(--text-strong); text-wrap: balance; }

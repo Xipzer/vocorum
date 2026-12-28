@@ -26,7 +26,12 @@ export const standIn = (is: Fake) => `(() => {
   window.dockTell = tell
   const acts = {
     list: () => app.list,
-    messages: (w) => app.said[w.dock] ?? { messages: [], lines: [], more: false },
+    messages: (w) => {
+      const all = app.said[w.dock] ?? { messages: [], lines: [], more: false }
+      if (!w.before && !(all.messages.length > w.limit)) return all
+      const end = w.before ? all.messages.findIndex((m) => m.id === w.before) : all.messages.length, from = Math.max(0, end - w.limit)
+      return { messages: all.messages.slice(from, end), lines: [], more: from > 0 }
+    },
     send: (w) => {
       const id = 'sent-' + Date.now() + Math.random()
       ;(app.said[w.dock] ??= { messages: [], lines: [], more: false }).messages.push({ id, device: app.list.me, mine: true, text: w.text, at: Date.now(), copiedFrom: null })

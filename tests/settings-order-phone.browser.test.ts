@@ -28,8 +28,8 @@ const kept = async (p: Page) => {
 const shown = (p: Page) => p.locator('.settings-channel-group').evaluateAll((all) => all.filter((g) => ['Harbour', 'Quiet rooms'].includes(g.getAttribute('aria-label')!))
   .map((g) => `${g.getAttribute('aria-label')}: ${[...g.querySelectorAll('.settings-name')].map((n) => n.textContent).join(' ')}`).join(', '))
 
-async function open(section: 'Channels' | 'Roles') {
-  const p = await f.page('phone')
+async function open(section: 'Channels' | 'Roles', motion?: true) {
+  const p = await f.page('phone', {}, { motion })
   await f.go(p, `#/c/${f.demo.kimaki.id}`)
   await p.getByRole('button', { name: 'Channels' }).first().tap()
   await p.locator('.side-title').first().tap()
@@ -138,6 +138,40 @@ test.skipIf(!behaviour)('a channel held shows its menu, and moved on from there 
     await drag('tides', 'boats', -12, () => p.goBack())
     expect(await p.locator('.settings-channel-group').count()).toBe(0)
     expect(await kept(p)).toBe('Quiet rooms: boats, Harbour: tides')
+  } finally { await p.context().close() }
+}, 120_000)
+
+test.skipIf(!behaviour)('let go, a row comes down where it then stands, also where what he sees was held as it left its place', async () => {
+  const guildId = f.demo.website.guildId, quay = await f.hub.twin.simulateChannelCreate({ guildId, name: 'Quay', type: 4, position: 30 })
+  for (let n = 0; n < 16; n++) await f.hub.twin.simulateChannelCreate({ guildId, name: `berth-${n}`, type: 0, position: n, parentId: quay.id })
+  const { p, touch, row, menu, middle, rest } = await open('Channels', true)
+  try {
+    // The first one he sees goes past the next three: those stay where they are, and what is under them makes room.
+    await row('berth-1').evaluate((el) => {
+      let box = el.parentElement!
+      while (!(/auto|scroll/.test(getComputedStyle(box).overflowY) && box.scrollHeight > box.clientHeight + 1)) box = box.parentElement!
+      box.scrollTop += el.getBoundingClientRect().top - box.getBoundingClientRect().top - 4
+    })
+    await p.waitForTimeout(400)
+    const from = await middle(row('berth-1')), to = await middle(row('berth-4')), next = (await middle(row('berth-2'))).y
+    await touch('touchStart', from.x, from.y)
+    await menu.waitFor()
+    for (let i = 1; i <= 8; i++) await touch('touchMove', from.x, from.y + ((to.y + 12 - from.y) * i) / 8)
+    await p.locator('.row-line:not([hidden])').waitFor()
+    await expect.poll(() => menu.count()).toBe(0)
+    await touch('touchEnd')
+    const lands = await p.waitForFunction(() => {
+      const ghost = document.querySelector('.row-ghost'), down = ghost?.getAnimations()[0]
+      if (!down) return false
+      down.pause()
+      down.currentTime = Number(down.effect!.getComputedTiming().endTime)
+      const { top } = ghost!.firstElementChild!.getBoundingClientRect()
+      down.play()
+      return { top }
+    }).then((at) => at.jsonValue()) as { top: number }
+    await rest()
+    expect(Math.abs((await middle(row('berth-2'))).y - next)).toBeLessThan(1.5)
+    expect(Math.abs((await row('berth-1').boundingBox())!.y - lands.top)).toBeLessThan(1.5)
   } finally { await p.context().close() }
 }, 120_000)
 

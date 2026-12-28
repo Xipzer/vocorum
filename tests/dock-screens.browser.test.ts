@@ -298,6 +298,53 @@ test.skipIf(!ready)('words sent just before he left the chat, and refused, wait 
   await page.context().close()
 }, 60_000)
 
+test.skipIf(!ready)('older messages come in above what he reads, on his way up and at the very top too; at its end it shows the newest', async () => {
+  const many = Array.from({ length: 260 }, (_, i) => ({ id: `n${i}`, device: samsMac.id, mine: false, text: `Note ${i}`, at: at - (260 - i) * 60_000, copiedFrom: null }))
+  const page = await open(fake({ list: list([dock({ label: 'Sam' })]), said: { 'dock-sam': words(many) } }), { shape: PHONE, platform: 'ios', at: '#/dms' })
+  await row(page, 'Sam').click()
+  await page.locator('.dock-messages .message', { hasText: 'Note 259' }).waitFor()
+  await page.waitForTimeout(500)
+  const goes = await page.locator('.dock-messages').evaluate(async (el) => {
+    const frame = () => new Promise(requestAnimationFrame), wait = (ms: number) => new Promise((done) => setTimeout(done, ms))
+    const rows = () => [...el.querySelectorAll<HTMLElement>('.message')], top = (row: Element) => row.getBoundingClientRect().top
+    const seen = () => rows().find((row) => top(row) > el.getBoundingClientRect().top)!
+    const out: Array<{ rows: number; jumped: number }> = []
+    const ended = el.scrollHeight - el.scrollTop - el.clientHeight
+    // On his way up, and it goes on for a while after they came.
+    const had = rows().length
+    let jumped = 0
+    for (let went = 0; went < 12;) {
+      const row = seen(), was = top(row)
+      if (rows().length > had) went++
+      if (el.scrollTop < 60) break
+      el.scrollTop -= 30
+      await frame()
+      await frame()
+      jumped = Math.max(jumped, Math.abs(top(row) - was - 30))
+    }
+    const row = seen(), stood = top(row)
+    await wait(700)
+    out.push({ rows: rows().length - had, jumped: Math.max(jumped, Math.abs(top(row) - stood)) })
+    // At the very top of what is there.
+    const now = rows().length, first = rows()[0]!
+    el.scrollTop = 0
+    // By its foot: with older ones of the same person above it, it needs no name of its own.
+    const foot = () => first.getBoundingClientRect().bottom, at = foot()
+    for (let i = 0; i < 100 && rows().length === now; i++) await wait(20)
+    await wait(300)
+    out.push({ rows: rows().length - now, jumped: Math.abs(foot() - at) })
+    return { ended, out }
+  })
+  expect(Math.abs(goes.ended)).toBeLessThanOrEqual(1)
+  for (const { rows, jumped } of goes.out) { expect(rows).toBeGreaterThan(20); expect(jumped, JSON.stringify(goes)).toBeLessThanOrEqual(1) }
+  await page.locator('.dock-messages').evaluate((el) => { el.scrollTop = el.scrollHeight })
+  await page.waitForTimeout(500)
+  await change(page, { said: { 'dock-sam': words([...many, { ...many[0]!, id: 'new', text: 'The newest', at: at + 1000 }]) } })
+  await page.locator('.dock-messages .message', { hasText: 'The newest' }).waitFor()
+  expect(await page.locator('.dock-messages').evaluate((el) => Math.round(el.scrollHeight - el.scrollTop - el.clientHeight))).toBeLessThanOrEqual(1)
+  await page.context().close()
+}, 60_000)
+
 test.skipIf(!ready)('a message deleted on this device is gone at once, also one above the newest page', async () => {
   const page = await open(fake({ list: list([dock({ label: 'Sam' })]), said: { 'dock-sam': SAID } }))
   await row(page, 'Sam').click()

@@ -345,6 +345,10 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, foot
   useLayoutEffect(() => {
     if (cameBack && !phone) scroller()!.scrollTop = cameBack.top
   }, [])
+  // Another page begins at its top: the main column stays as its page changes.
+  useLayoutEffect(() => {
+    if (!phone && section !== firstSection.current) scroller()?.scrollTo(0, 0)
+  }, [section])
   useEffect(() => {
     const root = layer.current?.querySelector('.settings-content')
     const box = scroller()

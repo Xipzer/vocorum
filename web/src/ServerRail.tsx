@@ -17,6 +17,7 @@ import { effective } from './notify.ts'
 import { toggleFolder, useOpenFolders } from './open-folders.ts'
 import { usePicture } from './picture.ts'
 import { markOf, useRailDrag } from './rail-drag.ts'
+import { putRight } from './scroller.ts'
 import { hex } from './SettingsKit.tsx'
 import { usePress } from './Sheet.tsx'
 import { byId, callersIn, nameOfUser, sameShown, sameValues, store, useStore, useWithLasts } from './store.ts'
@@ -62,23 +63,23 @@ function shrinkAway(rail: HTMLElement, { el, top, left }: Stood, run: KeyframeAn
   gone.removeAttribute('data-server')
   gone.inert = true
   // Placed from what the rail's own places are counted from, which scrolls with it only where that is the rail itself.
-  const scrolled = getComputedStyle(rail).position === 'static' ? rail.scrollTop : 0
-  Object.assign(gone.style, { position: 'absolute', top: `${top - scrolled}px`, left: `${left}px` })
+  const scrolled = getComputedStyle(rail).position === 'static' ? 0 : rail.scrollTop
+  Object.assign(gone.style, { position: 'absolute', top: `${top + scrolled}px`, left: `${left}px` })
   rail.append(gone)
   const over = () => gone.remove()
   gone.animate([{}, { transform: 'scale(0.5)', opacity: 0 }], { ...run, fill: 'forwards' }).finished.then(over, over)
 }
 
-type Stood = { el: HTMLElement; top: number; left: number; height: number; folder?: string }
+type Stood = { el: HTMLElement; /** As he sees it, with the rail scrolled as it is. */ top: number; left: number; height: number; folder?: string }
 /** Once the order has changed, here or on another device, or a folder has opened or closed, each server and folder
  *  glides from where it stood. The one he let go of comes down from his pointer instead (Ghost). A server that joins
  *  grows into its place, and one that leaves shrinks where it stood; `known` tells it from one a folder shows or hides. */
 class Glide extends Component<{ order: string; known: string[]; rail: RefObject<HTMLElement | null>; but: string | undefined; children: ReactNode }> {
   private places() {
-    const found = new Map<string, Stood>()
-    for (const el of this.props.rail.current?.querySelectorAll<HTMLElement>('[data-server], [data-folder], [data-foot]') ?? []) {
+    const found = new Map<string, Stood>(), rail = this.props.rail.current, scrolled = rail?.scrollTop ?? 0
+    for (const el of rail?.querySelectorAll<HTMLElement>('[data-server], [data-folder], [data-foot]') ?? []) {
       const folder = el.dataset['server'] ? el.closest<HTMLElement>('[data-folder]') : null
-      found.set(el.dataset['server'] ?? el.dataset['folder'] ?? el.dataset['foot']!, { el, top: el.offsetTop + (folder?.offsetTop ?? 0), left: el.offsetLeft + (folder?.offsetLeft ?? 0), height: el.offsetHeight, folder: folder?.dataset['folder'] })
+      found.set(el.dataset['server'] ?? el.dataset['folder'] ?? el.dataset['foot']!, { el, top: el.offsetTop + (folder?.offsetTop ?? 0) - scrolled, left: el.offsetLeft + (folder?.offsetLeft ?? 0), height: el.offsetHeight, folder: folder?.dataset['folder'] })
     }
     return found
   }
@@ -90,6 +91,7 @@ class Glide extends Component<{ order: string; known: string[]; rail: RefObject<
     if (!was || !rail) return
     const { ms, ease } = motionAt(rail, '--move', '--ease-out')
     if (!ms) return
+    putRight.get(rail)?.()
     const now = this.places(), run = { duration: ms, easing: ease }
     const spring = motionAt(rail, '--spring-in', '--spring'), fade = motionAt(rail, '--fast', '--ease-out')
     // Another hub's list, or the first one: nobody joined or left.
@@ -97,9 +99,11 @@ class Glide extends Component<{ order: string; known: string[]; rail: RefObject<
     const joined = (id: string) => same && !before.known.includes(id) && this.props.known.includes(id)
     if (same) for (const [id, stood] of was) if (before.known.includes(id) && !this.props.known.includes(id)) shrinkAway(rail, stood, run)
     const by = (id: string) => (was.get(id)?.top ?? now.get(id)!.top) - now.get(id)!.top
-    for (const [id, { el, height, folder }] of now) {
-      if (id === this.props.but) continue
-      const old = was.get(id), way = by(id) - (folder ? by(folder) : 0)
+    const sees = ({ top, height }: Stood) => top < rail.clientHeight && top + height > 0
+    for (const [id, stands] of now) {
+      const { el, height, folder } = stands, old = was.get(id), way = by(id) - (folder ? by(folder) : 0)
+      // One he sees neither where it stood nor where it stands does not fly past those he sees.
+      if (id === this.props.but || (old && !sees(old) && !sees(stands))) continue
       if (!old && joined(id)) {
         el.animate([{ transform: 'scale(0.5)' }, { transform: 'none' }], { duration: spring.ms, easing: spring.ease })
         el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: fade.ms, easing: fade.ease })
@@ -107,7 +111,7 @@ class Glide extends Component<{ order: string; known: string[]; rail: RefObject<
       }
       // Out of the folder that has just opened.
       if (!old && folder) el.animate([{ transform: 'translateY(-12px)', opacity: 0 }, { transform: 'none', opacity: 1 }], run)
-      else if (way) el.animate([{ transform: `translateY(${way}px)` }, { transform: 'none' }], run)
+      else if (Math.abs(way) >= 1) el.animate([{ transform: `translateY(${way}px)` }, { transform: 'none' }], run)
       const ground = old && old.height !== height && el.querySelector<HTMLElement>(':scope > .rail-ground')
       if (ground) ground.animate([{ height: `${old.height}px` }, { height: `${height}px` }], run)
     }
@@ -121,6 +125,7 @@ function Ghost({ id, into, self, spot, landing, rail, onLanded, children }: { id
   useLayoutEffect(() => {
     if (!landing) return
     const el = self.current!, box = rail.current, tile = box && markOf(box, id)
+    if (box) putRight.get(box)?.()
     const to = (tile ?? (box && into ? markOf(box, into) : null))?.getBoundingClientRect()
     const { ms, ease } = motionAt(el, '--move', '--ease-out')
     if (!to || !ms) return onLanded()

@@ -41,7 +41,7 @@
 }
 .chat.no-channel {
   align-items: center;
-  justify-content: center;
+  justify-content: safe center;
   overflow-y: auto;
 }
 /* No header here: the back button sits where the header's would. */

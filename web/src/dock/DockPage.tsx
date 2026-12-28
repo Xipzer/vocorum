@@ -15,6 +15,7 @@ import { appPlatform } from '../native.ts'
 import { handling } from '../perf.ts'
 import { below, Sheet, usePress, type SheetAt, type SheetSpec } from '../Sheet.tsx'
 import { clock, dayLine, displayName, fullStamp, headDay, shortDate } from '../text.ts'
+import { offTop } from '../scroller.ts'
 import { useStore } from '../store.ts'
 import { isDesktop } from '../viewport.ts'
 import { CodeGrid, DeviceRow, whoReads } from './DockParts.tsx'
@@ -224,8 +225,8 @@ function Messages({ dock, said, onSheet }: { dock: Dock; said: Said | undefined;
   useLayoutEffect(() => {
     const el = scroller.current
     if (!el) return
-    // Older ones came in above: what he reads stays where it was.
-    if (was.current.first !== first && !atEnd.current) el.scrollTop += el.scrollHeight - was.current.height
+    // Older ones came in above as he stands at the very top: what he reads stays where it was. (Further down scroll-anchor.ts holds it.)
+    if (was.current.first !== first && !atEnd.current && !offTop(el)) el.scrollTop = el.scrollHeight - was.current.height
     if (atEnd.current) el.scrollTop = el.scrollHeight
     was.current = { first, height: el.scrollHeight }
   }, [said, first, dock.undelivered.length])
@@ -267,7 +268,8 @@ function Messages({ dock, said, onSheet }: { dock: Dock; said: Said | undefined;
     <div className="dock-messages" ref={scroller} role="log" aria-label={`Chat with ${person}`} tabIndex={0} onScroll={handling('scroll', (e) => {
       const el = e.currentTarget
       atEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40
-      if (el.scrollTop < 400) void readOlder(dock.id)
+      // By what there is above him, not by its place: as he flicks through it, what came in above is not in that yet (scroll-anchor.ts).
+      if (el.getBoundingClientRect().top - el.firstElementChild!.getBoundingClientRect().top < 400) void readOlder(dock.id)
       seen()
     })}>
       {!said.more && <div className="dock-start"><PlainFace of={person} size="panel" /><h1 dir="auto">{person}</h1><p>Only your devices and theirs can read this chat.</p></div>}

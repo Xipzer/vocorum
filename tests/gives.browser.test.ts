@@ -2,16 +2,13 @@
 // page: one that scrolls and is not in that sheet's rule stands rigid, and one that is in it inside another that scrolls would
 // take the finger from it.
 import { afterAll, beforeAll, expect, test } from 'vitest'
-import type { Page } from 'playwright-core'
 import { behaviour, startFold, type Fold } from './fold-kit.ts'
-import { fillSurfaces, walkSurfaces, type Filled } from './surfaces-kit.ts'
+import { apple, fillSurfaces, walkSurfaces, type Filled } from './surfaces-kit.ts'
 
 let f: Fold, s: Filled
 beforeAll(async () => { if (!behaviour) return; process.env['VOCORUM_DOCK'] = '1'; f = await startFold({ motion: true }); s = await fillSurfaces(f) }, 180_000)
 afterAll(async () => { delete process.env['VOCORUM_DOCK']; await f?.stop() })
 
-/** The system's own spring, as the app asks for it. */
-const apple = (p: Page) => p.addInitScript(() => { const own = CSS.supports.bind(CSS) as (...a: string[]) => boolean; CSS.supports = ((...a: string[]) => a[0] === '-webkit-touch-callout' || own(...a)) as typeof CSS.supports })
 /** These move as a whole, stand in a line, or are a box inside something that gives. */
 const NOT = '.sheet:not(.whole), .modal-body, .choice-options, .give-list, .wait-sections, .composer, .talk-stage, .emoji-rail, .help-cards, pre, textarea, .pin-body, .xterm-viewport'
 
