@@ -602,9 +602,11 @@ function LiveText({ text, live, className = 'step-text' }: { text: string; live?
     const el = box.current
     if (!el) return
     if (live) reveal.grew(el)
-    // Grow to the text's height (the stylesheet caps it and eases the change), from where it was.
-    const stood = el.offsetHeight, whole = el.scrollHeight + (stood - el.clientHeight)
-    most.current ||= parseFloat(getComputedStyle(el).maxHeight)
+    // Go to the text's height (the stylesheet caps it and eases the change), from where it was. Of the text itself: a box that is
+    // taller than the next thought in it would say its own.
+    const { paddingTop, paddingBottom, maxHeight } = getComputedStyle(el)
+    const stood = el.offsetHeight, whole = lines.current!.offsetHeight + parseFloat(paddingTop) + parseFloat(paddingBottom) + (stood - el.clientHeight)
+    most.current ||= parseFloat(maxHeight)
     el.style.height = `${stood}px`
     el.style.height = `${whole}px`
     // While it grows its first line keeps its place and the newest comes up at the foot. Held at the newest at once,

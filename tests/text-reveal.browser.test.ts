@@ -87,6 +87,8 @@ test.skipIf(!ready)('a new line takes no line out of sight while the box grows, 
   await reason('c', 0, EACH)
   const box = p.locator('.steps-live .step-reasoning.live')
   await box.waitFor()
+  // It opened with all of the last thought in it, and is as tall as the first words of this one.
+  await expect.poll(() => box.evaluate((el) => el.clientHeight)).toBeLessThan(60)
   await p.evaluate(() => {
     const seen = { lost: 0, growing: 0, ups: [] as number[] }
     Object.assign(window, { lines: seen })
