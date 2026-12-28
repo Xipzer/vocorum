@@ -80,3 +80,12 @@ test.skipIf(!behaviour)('a film that cannot come leaves the words of its topic, 
   await expect.poll(() => p.locator('.help-stage').count()).toBe(0)
   await p.context().close()
 })
+
+test.skipIf(!ready)('a browser has no title bar with the question mark in it: Help is in his own card there', async () => {
+  const p = await f.page('desktop')
+  expect(await p.locator('.help-button').count()).toBe(0)
+  await p.locator('.user-panel-me').click()
+  await p.locator('.menu-item').getByText('Help', { exact: true }).click()
+  await p.locator('.help-home').waitFor()
+  await p.context().close()
+})

@@ -26,8 +26,9 @@ function usePlace() {
 }
 const to = (id: string) => goTo(id ? `${HOME}/${id}` : HOME)
 
+export const goHelp = () => goTo(HOME)
 export function HelpButton() {
-  return <button className="icon-button help-button" title="Help" aria-label="Help" onClick={() => goTo(HOME)}><Icon name="help" /></button>
+  return <button className="icon-button help-button" title="Help" aria-label="Help" onClick={goHelp}><Icon name="help" /></button>
 }
 
 const Row = ({ t }: { t: Pick<Found, 'id' | 'title'> }) => (

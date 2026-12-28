@@ -49,7 +49,7 @@ import { scrollList, useScrollAnchor } from './scroll-anchor.ts'
 import { restTop, useRowsGlide } from './rows-glide.ts'
 import { extensions, type ClientExtension, type RailEntry } from './extensions.tsx'
 import { pageAt } from './pages.tsx'
-import { HelpButton } from './help/HelpPage.tsx'
+import { goHelp, HelpButton } from './help/HelpPage.tsx'
 import { WalkHost } from './help/Walk.tsx'
 import { ShellMark, useLeftShells } from './TerminalPage.tsx'
 import { inShell } from './terminal-live.ts'
@@ -657,6 +657,10 @@ function UserPanel({ state }: { state: HubState }) {
           <button className="menu-item" onClick={() => (close(), sessionActions.settings?.('add-device'))}>
             <Icon name="handset" size={20} /> Add a Device
           </button>
+          {/* The app has it in its title bar, a browser has none. */}
+          {!alerts && <button className="menu-item" onClick={() => (close(), goHelp())}>
+            <Icon name="help" size={20} /> Help
+          </button>}
           <button className="menu-item" onClick={() => (close(), void copyUserId(state.me.id))}>
             <Icon name="copy" size={20} /> {W.copyUserId}
           </button>
