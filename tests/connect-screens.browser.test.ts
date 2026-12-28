@@ -1,7 +1,7 @@
 // Connect's three screens (web/src/friends/Connect.tsx), on a phone and a computer: a link made and copied, whose link it
 // is and Yes, and the chat with what is not over there yet, until one of the two disconnects.
 import { afterAll, beforeAll, expect, test } from 'vitest'
-import { atRest, IOS_APP_FEATURES, ready, startFold, still, type Fold } from './fold-kit.ts'
+import { atRest, backToList, IOS_APP_FEATURES, ready, startFold, still, type Fold } from './fold-kit.ts'
 import { side, type Side } from './connect-kit.ts'
 import { fakeRelay } from './pass-kit.ts'
 import { rewriteState } from './helpers.ts'
@@ -47,7 +47,7 @@ test.skipIf(!ready).each([['phone', 'Sam'], ['desktop', 'Robin']] as const)('on 
   const paste = (link: string) => p.getByLabel('Got a link?').fill(link)
   try {
     await f.go(p, `#/c/${f.demo.website.id}`)
-    if (phone) await p.locator('.chat-header button').first().tap()
+    if (phone) await backToList(p)
     const rail = p.getByRole('button', { name: 'Direct Messages' })
     await (phone ? rail.tap() : rail.click())
     if (phone) {
@@ -168,7 +168,7 @@ test.skipIf(!ready)('one link for two: who comes in is seen at once, also after 
   const press = (name: string) => p.getByRole('button', { name, exact: true }).last().tap()
   const open = async () => {
     await f.go(p, `#/c/${f.demo.website.id}`)
-    await p.locator('.chat-header button').first().tap()
+    await backToList(p)
     await press('Direct Messages')
     await press('New Message')
     await p.locator('.sheet-item').filter({ hasText: 'Connect with someone' }).tap()
@@ -235,7 +235,7 @@ test.skipIf(!ready).each([['phone', 'link'], ['desktop', 'yes']] as const)('on a
   const p = await f.page(size, { theme: process.env['CONNECT_THEME'] ?? 'dark' }, phone ? { ios: true, touch: true } : {})
   try {
     await f.go(p, `#/c/${f.demo.website.id}`)
-    if (phone) await p.locator('.chat-header button').first().tap()
+    if (phone) await backToList(p)
     await p.getByRole('button', { name: 'Direct Messages' }).click()
     await p.getByRole('button', { name: 'New Message', exact: true }).last().click()
     await p.locator('.sheet-item, .menu-item, [role=menuitem]').filter({ hasText: 'Connect with someone' }).last().click()
