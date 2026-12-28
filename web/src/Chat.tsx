@@ -3099,8 +3099,10 @@ export function Chat({
   const inSight = useRef(false), readEnd = useRef(() => {})
   const comesInSight = () => requestAnimationFrame(() => requestAnimationFrame(() => {
     inSight.current = !scroller.current?.closest('[data-covered]')
-    readEnd.current()
+    if (lineDue.current !== entryDrawn.current) readEnd.current()
   }))
+  // Back in a chat with something new its line is drawn first: read before that, there would be none. That drawing reads by itself.
+  const entryDrawn = useRef(onEntry), lineDue = useRef<typeof onEntry>(undefined)
   const veiled = !drawn.current && !entry?.overdue && (isWaiting(entry) || Boolean(bound && entry?.list.length && beyond(entry, bound) && !entry.list.some((m) => m.id === bound)))
   // Nothing older or missing is asked for until he is at his place.
   // The message he opens the chat at, where it is in what is here: the rows round it are drawn first, as round any place.
@@ -3281,6 +3283,7 @@ export function Chat({
         if (follow.state === 'end' && snowflakeGt(last, read)) {
           entering.current = true
           alone.current = false
+          lineDue.current = entryDrawn.current
           setOnEntry({ after: read, through: last })
           setCaughtUp(false)
         } else readVisibleEnd()
@@ -3476,6 +3479,7 @@ export function Chat({
     // With the hub away newer ones may be missing, and those come at once; what the app itself says there glides all the same.
     noteLast(el, stands)
     measure(el, before?.channel_id === channel.id)
+    entryDrawn.current = onEntry
     readVisibleEnd()
     if (entry && before && before.id !== renderedTail.current?.id && before.channel_id === channel.id) {
       for (const m of entry.list) if (snowflakeGt(m.id, before.id) && startsQueued(m)) comesFromQueue(el, m.id)

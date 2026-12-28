@@ -115,3 +115,31 @@ test.skipIf(!behaviour || engine !== 'chromium')('phone: a chat he presses is la
     expect(mid(1), `rounds of layout: ${JSON.stringify(times)}`).toBeLessThanOrEqual(3)
   } finally { await p.context().close() }
 }, 90_000)
+
+// He goes back to the list, three come, and he presses the same chat: its line is drawn only then. On a busy phone two frames can
+// pass before that, and the chat is read once a frame of it was seen: it was read before it had its line, and got none.
+test.skipIf(!behaviour)('phone: a chat he comes back to has the line of what is new, however late it is drawn', async () => {
+  const p = await f.page('phone', {}, { touch: true, ios: true }), chat = chats[1]!
+  try {
+    await f.go(p, `#/c/${chat.id}`)
+    await p.locator('.chat-history .message').last().waitFor()
+    await p.waitForTimeout(700)
+    await back(p)
+    for (let n = 0; n < 3; n++) await chat.send(`Meanwhile ${n}`)
+    const row = p.locator(`.channel-list .unread[data-nav="${chat.id}"]`).first()
+    await row.waitFor()
+    await p.waitForTimeout(700)
+    await row.evaluate((row) => {
+      const frame = window.requestAnimationFrame
+      let left = 60
+      window.requestAnimationFrame = (run) => { if (left-- <= 0) return frame(run); queueMicrotask(() => run(performance.now())); return 0 }
+      ;(row as HTMLElement).click()
+      setTimeout(() => { window.requestAnimationFrame = frame }, 50)
+    })
+    await p.locator('.chat-history .message', { hasText: 'Meanwhile 2' }).last().waitFor()
+    await p.waitForTimeout(700)
+    expect(await p.locator('.chat-history .new-divider').count(), 'the line of what is new').toBe(1)
+    // And then he has read it.
+    await expect.poll(() => p.evaluate((id) => document.querySelector(`.channel-list .unread[data-nav="${id}"]`), chat.id)).toBe(null)
+  } finally { await p.context().close() }
+}, 60_000)
