@@ -1600,23 +1600,17 @@ select.settings-input {
 .menu-drawer .settings-phone-head {
   height: 84px;
   padding: 8px var(--head-inset) 0;
-  gap: 20px;
-  grid-template-columns: 44px minmax(0, 1fr) 0;
   border: 0;
 }
-.menu-drawer .settings-phone-head h1 {
-  font-size: 18px;
-  text-align: left;
+.menu-drawer .settings-phone-head h1 { font-size: 18px; }
+/* A section's title stands beside its arrow. That of the list, which has none, stands in the middle, as on every drawer
+   titled in words alone; the X, where one is drawn (SheetDismiss: not on a touch screen), ends the head. */
+.menu-drawer .settings-push.page .settings-phone-head {
+  gap: 20px;
+  grid-template-columns: 44px minmax(0, 1fr) 0;
 }
-/* Its list, and the section it opened on (the root of its stack), end their head with the X where one
-   is drawn (SheetDismiss: not on a touch screen); the title starts where the rows do. */
-.menu-drawer .settings-push.list .settings-phone-head {
-  grid-template-columns: minmax(0, 1fr) 44px;
-  padding-inline: 16px;
-}
-.menu-drawer .settings-push.list .settings-phone-head > span:first-child {
-  display: none;
-}
+.menu-drawer .settings-push.page .settings-phone-head h1 { text-align: left; }
+.menu-drawer .settings-push.list .settings-phone-head { padding-inline: 16px; }
 .menu-drawer .settings-phone-list > .settings-search { height: 40px; }
 /* A channel's settings on a phone are a sheet, as Discord's Thread Settings: the sheets' surface,
    its top a little way under the status bar with the sheets' rounded corners, and what it was

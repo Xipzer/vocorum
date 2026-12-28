@@ -9,6 +9,7 @@
 .give-head p { display: flex; align-items: center; gap: 6px; margin: 0; min-width: 0; font: 400 13px/18px var(--font); color: var(--text-muted); }
 .give-head p > svg { flex: none; }
 .give-head p > span { min-width: 0; overflow: clip visible; text-overflow: ellipsis; white-space: nowrap; }
+@media (pointer: coarse), (max-width: 767px), (pointer: coarse) and (max-height: 599px) { .give-head { justify-items: center; text-align: center; } }
 .give-card .forward-search { width: 100%; }
 .give-back { display: flex; align-items: center; gap: 8px; min-height: var(--hit); padding: 0 12px; border-radius: var(--r-control); font: 600 14px/20px var(--font); color: var(--text-strong); text-align: left; }
 /* As high as what it holds, and once grown it stays (GiveCard measures --tall): nothing moves on the way in and back out. */

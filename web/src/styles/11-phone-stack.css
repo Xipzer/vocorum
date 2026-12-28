@@ -142,7 +142,7 @@
   html[data-kb-overlay] .overlay[data-kb-room] > .modal { box-shadow: 0 34px var(--float-bg, var(--sheet)); }
   /* The sheet keeps its own compact metrics; the centred dialog above follows Discord's. */
   .modal-header {
-    padding: 14px 12px 4px 16px;
+    padding: 14px 16px 4px;
   }
   .modal-header .icon-button {
     display: none;

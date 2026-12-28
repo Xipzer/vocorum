@@ -208,6 +208,12 @@
   line-height: 18px;
   color: var(--text-muted);
 }
+/* A touch screen draws no X (SheetDismiss): a title alone in its head stands in the middle, and what is said under it, as on
+   every sheet there (13-sheets-menus.css). So does a question that is all its body says. */
+@media (pointer: coarse), (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
+  .modal-header { justify-content: center; }
+  .modal-header > h2, .modal-sub, .modal-body > p:only-child { text-align: center; }
+}
 .message-quote {
   display: flex;
   gap: 6px;

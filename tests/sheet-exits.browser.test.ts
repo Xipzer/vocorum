@@ -1,10 +1,10 @@
 // The way out of a phone panel gives focus back to what opened it, whichever way it is taken (a pull,
 // Back, its arrow); and the server menu's Server settings opens that server's own list as the root of
 // its stack, which one Back closes, with its sections pushed over it. A touch screen's drawer
-// draws no X (SheetDismiss). Synthetic channels on a test hub; the phone opened as the iPhone app,
+// draws no X (SheetDismiss), and a title with nothing beside it stands in the middle. Synthetic channels on a test hub; the phone opened as the iPhone app,
 // Discord Dark, both engines.
 import { afterAll, beforeAll, expect, test } from 'vitest'
-import type { Page } from 'playwright-core'
+import type { Locator, Page } from 'playwright-core'
 import { ready, startFold, type Fold } from './fold-kit.ts'
 
 let f: Fold
@@ -23,6 +23,12 @@ const phone = async () => {
   await p.waitForTimeout(400)
   return p
 }
+/** How much more room the words have on one side of their drawer than on the other. */
+const aslant = (title: Locator) => title.evaluate((el) => {
+  const words = document.createRange(); words.selectNodeContents(el)
+  const at = words.getBoundingClientRect(), drawer = el.closest('[role=dialog]')!.getBoundingClientRect()
+  return Math.round(Math.abs(at.left - drawer.left - (drawer.right - at.right)))
+})
 const tap = (p: Page, sel: string) => p.locator(sel).filter({ visible: true }).first().tap()
 const focused = (p: Page) => p.evaluate(() => {
   const a = document.activeElement as HTMLElement | null
@@ -91,6 +97,7 @@ test.skipIf(!ready)("a phone: Server settings opens on the server's own list, th
     expect(rows).not.toContain('Appearance')
     // No back arrow on the root, and no X on a touch screen's drawer.
     expect(await list.locator('.settings-phone-head .sheet-dismiss').count()).toBe(0)
+    expect(await aslant(list.locator('.settings-phone-head h1')), 'the title stands in the middle').toBeLessThanOrEqual(1)
     // A section pushes over it with its arrow back to the list, as on Discord.
     await list.locator('.settings-phone-row', { hasText: /^Members$/ }).tap()
     const page = p.locator('.settings-push.page')
@@ -131,6 +138,7 @@ test.skipIf(!ready)("a phone: a dialog's grab bar follows a pull: a short one sp
     // No X on a touch screen's sheet: its grab bar is the way out it shows.
     expect(await dialog.locator('.grab').isVisible()).toBe(true)
     expect(await dialog.locator('.sheet-dismiss').count()).toBe(0)
+    expect(await aslant(dialog.locator('.modal-header h2')), 'the title stands in the middle').toBeLessThanOrEqual(1)
     await pull(p, '[role=dialog] .grab', 40)
     await p.waitForTimeout(600)
     expect(await dialog.isVisible()).toBe(true)
