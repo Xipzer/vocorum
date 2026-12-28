@@ -153,6 +153,8 @@ type NoticeMore = { chat?: string; here?: boolean; pill?: boolean; going?: boole
 export type Notice = NoticeMore & { text: string; bad?: boolean; action?: NoticeAction }
 
 type InboxList = 'bookmarks' | 'reminders' | 'requests'
+/** Those that one person has: what waits for his word is the hub owner's alone. */
+const inboxOf = (state: HubState): readonly InboxList[] => (state.hub_owner !== false ? ['reminders', 'bookmarks', 'requests'] : ['reminders', 'bookmarks'])
 type Data = {
   inboxReads?: Partial<Record<InboxList, 'loading' | 'failed' | 'ready'>>
   state: HubState | null
@@ -1330,10 +1332,20 @@ class Store {
     if (switched || handoff) {
       for (const id of this.shown.keys()) if (this.channel(id)) void this.loadMessages(id).catch(() => {})
     }
+    // Opened on what the device kept, with the hub's own state on its way: that one brings them. Asked for here as well, all of them came twice.
+    const coming = kept && this.firstState
+    if (!coming) return this.loadBeside(state)
+    const { viewerVersion } = this.data
+    if (!isGuest(state)) this.set({ inboxReads: { ...this.data.inboxReads, ...Object.fromEntries(inboxOf(state).map((list) => [list, 'loading'])) } })
+    void coming.then(() => { if (this.data.state && this.data.keptAt !== undefined && this.data.viewerVersion === viewerVersion) this.loadBeside(this.data.state) })
+  }
+
+  /** What the app shows beside the chats, asked for with each state. */
+  private loadBeside(state: HubState) {
     // A guest has no machines, sessions, reminders or bookmarks to ask for.
     if (isGuest(state)) return
     void this.loadOverview()
-    this.batch(() => { for (const list of ['reminders', 'bookmarks', ...(state.hub_owner !== false ? ['requests'] as const : [])] as const) void this.loadInboxList(list).catch(() => {}) })
+    this.batch(() => { for (const list of inboxOf(state)) void this.loadInboxList(list).catch(() => {}) })
     const viewer = this.data.viewerVersion
     void this.insist(() => api.routines().then(({ machines }) => {
       if (viewer === this.data.viewerVersion) this.land({ routines: machines })

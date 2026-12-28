@@ -174,6 +174,32 @@ test.skipIf(!behaviour)('a slow start on what is kept: the hub\'s own is there w
   } finally { await p.context().close() }
 }, 60_000)
 
+for (const answers of [true, false]) test.skipIf(!behaviour)(`a start on the kept list asks once for all that stands beside the chats, ${answers ? 'with the hub\'s own state' : 'also where that state does not come'}`, async () => {
+  const { p } = await kept('phone')
+  try {
+    await p.goto('about:blank')
+    let early: string[] | undefined
+    const asked: Record<string, number> = {}, lists = ['overview', 'schedules', 'bookmarks', 'requests', 'routines', 'services']
+    await p.route(HUB, async (r) => {
+      const list = new URL(r.request().url()).pathname.replace('/client/', '')
+      if (lists.includes(list)) asked[list] = (asked[list] ?? 0) + 1
+      if (list === 'state') {
+        // What is kept stands by then.
+        await p.locator('.offline-age, .sidebar [data-nav]').first().waitFor()
+        await p.waitForTimeout(500)
+        early ??= Object.keys(asked)
+        if (!answers) return r.fulfill({ status: 500, json: { error: 'Not now' } })
+      }
+      await r.fallback()
+    })
+    await p.goto(f.origin)
+    await expect.poll(() => Object.keys(asked).sort()).toEqual(lists.toSorted())
+    expect(early, 'before the state came').toEqual([])
+    await p.waitForTimeout(1000)
+    if (answers) expect(asked).toEqual(Object.fromEntries(lists.map((list) => [list, 1])))
+  } finally { await p.context().close() }
+}, 60_000)
+
 for (const size of ['desktop', 'phone'] as const) test.skipIf(!behaviour)(`a hub whose first word comes just after what is kept: nothing says it is slow, and nothing moves as its own is there (${size})`, async () => {
   const { p } = await kept(size)
   try {
