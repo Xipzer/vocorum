@@ -129,6 +129,15 @@ const wheelOn = (p: Page) => { p.mouse.wheel = (x, y) => p.evaluate(`(() => {
 export const keyboardSaid = (height: number) => `(() => { const r = document.documentElement; r.dataset.kbAt = String(Date.now()); r.style.setProperty('--kb-duration', '60ms'); r.style.setProperty('--kb-height', '${height}px'); r.style.setProperty('--kb-cover', '${height}px'); r.dataset.kb = ${height} ? 'open' : 'closed'; window.dispatchEvent(new Event('vocorum:viewport')) })()`
 /** His own profile longer than any screen: a Bio of ninety lines. For what is about a card that scrolls. */
 export const longProfile = (hub: Hub) => hub.store.setProfile(hub.options.config.ownerUserId, { bio: Array.from({ length: 90 }, (_, i) => i % 10).join('\n') })
+/** The page's date stands still, and what moves goes by its own time. The test's clock takes `performance.now` too, and counted from the
+ *  held date: a motion the app began by it stood in its first frame for as long as today is after that date. */
+export async function holdDate(p: Page, at: number) {
+  await p.clock.setFixedTime(at)
+  await p.addInitScript(() => {
+    const { PerformanceMark: Mark } = globalThis as unknown as { PerformanceMark: new (name: string) => { startTime: number } }
+    performance.now = () => new Mark('').startTime
+  })
+}
 export const appKeyboard = (p: Page, height: number) => p.evaluate(keyboardSaid(height))
 /** The screen's status bar and home bar: the page's safe-area insets (env(safe-area-inset-*)), in px. A test window has none
  *  until it is given them, so what would lie under a bar is not seen. Chromium only. */

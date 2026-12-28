@@ -3,7 +3,7 @@
 import type { Locator, Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 import type { Fold } from './fold-kit.ts'
-import { behaviour } from './fold-kit.ts'
+import { behaviour, holdDate } from './fold-kit.ts'
 import { foldsWithScenes, NOW, SIZES, type Seed } from './scenes-kit.ts'
 
 let fold: { f: Fold; s: Seed }
@@ -48,7 +48,7 @@ for (const id of ['desktop', 'tablet', 'phone-390']) for (const late of [0, 450]
   const open = async (channel: string) => {
     const size = SIZES.find((x) => x.id === id)!, { f } = fold
     const p = await f.page({ width: size.width, height: size.height }, {}, { touch: size.touch, motion: true })
-    await p.clock.setFixedTime(NOW)
+    await holdDate(p, NOW)
     // The hub's answers after its events, as over a slow line, and before them.
     if (late) await p.route('**/client/**', async (r) => { await new Promise((done) => setTimeout(done, late)); await r.fallback().catch(() => {}) })
     await f.go(p, `#/c/${channel}`)

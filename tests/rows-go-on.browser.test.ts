@@ -2,7 +2,7 @@
 // goes on from where it is drawn (rows-go.ts).
 import type { Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test, vi } from 'vitest'
-import { engine, ready, type Fold } from './fold-kit.ts'
+import { engine, holdDate, ready, type Fold } from './fold-kit.ts'
 import { foldsWithScenes, NOW, type Seed } from './scenes-kit.ts'
 
 let f: Fold, s: Seed
@@ -24,7 +24,7 @@ const y = (p: Page, css: string) => p.evaluate((css) => Math.round(document.quer
 test.skipIf(!ready)('Commit changes, and the next message comes at once: the words of the question stay, then glide', async () => {
   const p = await f.page('desktop', {}, { motion: true })
   // The answer can have the time of the scenes: what is not news stands there at once.
-  await p.clock.setFixedTime(NOW)
+  await holdDate(p, NOW)
   try {
     await f.go(p, `#/c/${f.demo.thread.id}`)
     const press = p.getByRole('button', { name: 'Commit changes' })
