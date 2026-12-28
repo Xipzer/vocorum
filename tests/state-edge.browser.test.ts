@@ -12,7 +12,7 @@ import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Locator, Page } from 'playwright-core'
 import { behaviour, ready, startFold, still, stills, type Fold } from './fold-kit.ts'
 
-const TOKEN: Record<string, string> = { info: '--accent-mark', running: '--accent-mark', waiting: '--warn', stale: '--warn', done: '--ok', failed: '--danger', idle: '--line-raised' }
+const TOKEN: Record<string, string> = { info: '--accent-mark', running: '--accent-mark', waiting: '--waiting', stale: '--warn', done: '--ok', failed: '--danger', idle: '--line-raised' }
 const JOBS = { running: 'stale-run', stalled: 'stale-stalled', done: 'stale-done', failed: 'stale-failed' } as const
 type JobState = keyof typeof JOBS
 
