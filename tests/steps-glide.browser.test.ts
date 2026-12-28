@@ -1,6 +1,6 @@
 // What a working agent adds at the end of a chat carries it up as a new message does, once:
-// its next step, several, a tool as it runs, the run as it folds. A thought grows by its own lines, and the chat goes
-// with them without a move of its own (web/src/Chat.tsx goes, web/src/follow.ts rise).
+// its next step, several, a tool as it runs, each line of a thought, the run as it folds (web/src/Chat.tsx goes,
+// web/src/follow.ts rise).
 import type { Page } from 'playwright-core'
 import type { ThreadChannel } from 'discord.js'
 import { afterAll, beforeAll, expect, test } from 'vitest'
@@ -91,7 +91,7 @@ for (const size of ['phone', 'desktop'] as const) {
     } finally { await p.context().close() }
   }, 60_000)
 
-  test.skipIf(!behaviour)(`a tool as it runs and the end of the run glide once each; a thought's growing words are moved by nothing else, on a ${size}`, async () => {
+  test.skipIf(!behaviour)(`a tool as it runs, each line of a thought and the end of the run glide once each, on a ${size}`, async () => {
     const { p, thread, id } = await work(`As it runs ${size}`, size, { 'vocorum.steps.reasoning': '1' })
     let seq = 0, held = ''
     const put = async (body: object) => expect((await fetch(`${f.hub.localUrl}/hub/live/${thread.id}`, { method: 'PUT', headers: { authorization: `Bot ${f.demo.credential}`, 'content-type': 'application/json' }, body: JSON.stringify({ seq: ++seq, run: 'run-1', ...body }) })).status).toBe(200)
@@ -119,14 +119,15 @@ for (const size of ['phone', 'desktop'] as const) {
       await p.locator('.steps-live .step-thought.live').waitFor()
       await expect.poll(async () => { await finish(p); return p.evaluate(() => (window as unknown as Held).moves.every((m) => m.playState !== 'paused')) }).toBe(true)
       await once('its words come', () => reason('The entries are in order.'), -1)
-      // Line by line, by the box's own way: the chat goes up with it and never back.
+      // Line by line, from where it is by then: the chat only ever goes up.
       const count = await glides(p), box = p.locator('.steps-live .step-reasoning.live')
       await hold(p, false)
       const low = (await stands(p, id)).row, small = await box.evaluate((el) => (el as HTMLElement).offsetHeight)
       await p.evaluate((id) => {
         const rows: number[] = []
         Object.assign(window, { rows })
-        const go = () => { rows.push(document.getElementById(`m-${id}`)!.getBoundingClientRect().top); requestAnimationFrame(go) }
+        // As the frame was drawn: in it the list is put at its end first, and only then sent on its way there.
+        const go = () => setTimeout(() => { rows.push(document.getElementById(`m-${id}`)!.getBoundingClientRect().top); requestAnimationFrame(go) })
         requestAnimationFrame(go)
       }, id)
       for (let i = 1; i <= 5; i++) {
@@ -135,7 +136,9 @@ for (const size of ['phone', 'desktop'] as const) {
       }
       await expect.poll(() => box.evaluate((el) => (el as HTMLElement).offsetHeight)).toBeGreaterThan(small + 40)
       await p.waitForTimeout(400)
-      expect(await glides(p)).toBe(count)
+      const lines = await glides(p)
+      expect(lines).toBeGreaterThan(count)
+      expect(lines).toBeLessThanOrEqual(count + 5)
       const rows = await p.evaluate(() => (window as unknown as { rows: number[] }).rows)
       expect(rows.at(-1)!).toBeLessThan(low - 40)
       for (const [i, row] of rows.entries()) if (i) expect(row).toBeLessThanOrEqual(rows[i - 1]! + 1)
@@ -144,11 +147,11 @@ for (const size of ['phone', 'desktop'] as const) {
       const was = await stands(p, id)
       await thread.send('Every entry is where it was.\n-# *kimaki ⋅ main ⋅ 12s ⋅ 9% ⋅ claude-opus-5-5*')
       await p.locator('.steps-live').waitFor({ state: 'detached' })
-      await expect.poll(() => glides(p)).toBeGreaterThan(count)
+      await expect.poll(() => glides(p)).toBeGreaterThan(lines)
       expect(Math.abs((await stands(p, id, 0)).row - was.row)).toBeLessThanOrEqual(1)
       await finish(p)
       expect((await stands(p, id)).short).toBeLessThanOrEqual(1)
-      expect(await glides(p)).toBe(count + 1)
+      expect(await glides(p)).toBe(lines + 1)
     } finally { await p.context().close() }
   }, 60_000)
 }

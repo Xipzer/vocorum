@@ -596,22 +596,13 @@ function LiveText({ text, live, className = 'step-text' }: { text: string; live?
   const box = useRef<HTMLDivElement>(null), lines = useRef<HTMLDivElement>(null)
   const [follow] = useState(() => new Following())
   const [reveal] = useState(() => new Reveal())
-  const most = useRef(0), goes = useRef<{ run: Animation; from: number } | null>(null)
+  const goes = useRef<{ run: Animation; from: number } | null>(null)
   useEffect(() => () => reveal.end(), [reveal])
   useLayoutEffect(() => {
     const el = box.current
     if (!el) return
     if (live) reveal.grew(el)
-    // Go to the text's height (the stylesheet caps it and eases the change), from where it was. Of the text itself: a box that is
-    // taller than the next thought in it would say its own.
-    const { paddingTop, paddingBottom, maxHeight } = getComputedStyle(el)
-    const stood = el.offsetHeight, whole = lines.current!.offsetHeight + parseFloat(paddingTop) + parseFloat(paddingBottom) + (stood - el.clientHeight)
-    most.current ||= parseFloat(maxHeight)
-    el.style.height = `${stood}px`
-    el.style.height = `${whole}px`
-    // While it grows its first line keeps its place and the newest comes up at the foot. Held at the newest at once,
-    // the lines above went out of sight at each new line and slid back in as the box grew.
-    if (el.offsetHeight < Math.min(whole, most.current)) return
+    // While it grows it is as tall as its text at once, and the chat goes there as for anything that comes in it.
     const was = el.scrollTop
     follow.keep(el)
     // At its full height the lines go up by the new one, and with it by what is left of the last one's way.
@@ -630,7 +621,6 @@ function LiveText({ text, live, className = 'step-text' }: { text: string; live?
     <div ref={box} className={`${className}${live ? ' live' : ''}`} tabIndex={0}
       onWheel={handling('wheel', e => { if (!e.ctrlKey && e.deltaY) follow.nudge(e.deltaY < 0 || 'down') })}
       onScroll={handling('scroll', e => { follow.scrolled(e.currentTarget) })}
-      onTransitionEnd={() => follow.keep(box.current!)}
     ><div className="step-lines"><div ref={lines}>{className.includes('step-reasoning') ? prose(text) : text}</div></div></div>
   )
 }
@@ -3344,8 +3334,8 @@ export function Chat({
     for (const part of ways.current.keys()) ways.current.set(part, part.offsetHeight)
   }
   // What in the last row, or under it, is on a way of its own to another height (buttons that fold to his answer, the line
-  // under what he sent, a job's card, a thought as it is written), and how tall it was drawn last: the chat goes with that
-  // as it is, frame by frame, its last one too.
+  // under what he sent, a job's card), and how tall it was drawn last: the chat goes with that as it is, frame by frame, its
+  // last one too.
   const ways = useRef(new Map<HTMLElement, number>())
   const growing = (el: HTMLElement, row?: Element) => {
     const parts = new Set<HTMLElement>()

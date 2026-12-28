@@ -6,7 +6,7 @@ import { afterAll, beforeAll, expect, test } from 'vitest'
 import { behaviour, engine, startFold, type Fold } from './fold-kit.ts'
 import { kimakiModel, seedThreads } from './kimaki-model-bot.ts'
 import { pairedEvents } from './paired-events.ts'
-import { seenGoing, wayOf, whileBusy } from './painted-frames.ts'
+import { longer, seenGoing, wayOf, whileBusy } from './painted-frames.ts'
 import { liftOff, stroke } from './touch-kit.ts'
 
 let f: Fold, onModel: string
@@ -64,8 +64,9 @@ for (const late of [false, true]) test.skipIf(!behaviour)(`what comes while anot
   } finally { await p.context().close() }
 }, 90_000)
 
-test.skipIf(!behaviour)('the lines of a thought go up as it grows, and on from where they are as the next one comes', async () => {
-  const thread = await f.demo.kimaki.threads.create({ name: 'Speed up the docs build' }), p = await phone(), words = 'The docs build spends most of its time in the image step. '
+/** An agent thinks in a chat that fills the phone: the box of its thought, and more of it. */
+async function thinking(p: Page) {
+  const thread = await f.demo.kimaki.threads.create({ name: 'Speed up the docs build' }), words = 'The docs build spends most of its time in the image step. '
   let seq = 0, said = 0
   const thinks = async (times: number) => {
     const reasoning = { block: 'b1', offset: said, text: words.repeat(times) }
@@ -73,14 +74,38 @@ test.skipIf(!behaviour)('the lines of a thought go up as it grows, and on from w
     expect(r.status).toBe(200)
     said += reasoning.text.length
   }
+  for (let i = 0; i < 12; i++) await thread.send(`Note ${i}\nA second line of it.`)
+  await thread.send('-# thinking \u00b7 12s \u00b7 Resize the images before the build')
+  if (engine === 'webkit') await pairedEvents(f, p)
+  await f.go(p, `#/c/${thread.id}`)
+  await p.locator('.message').first().waitFor()
+  await thread.sendTyping()
+  await thinks(1)
+  return { box: p.locator('.steps-live .step-reasoning.live'), thinks }
+}
+
+test.skipIf(!behaviour)('the chat goes up by each line of a thought in it, as anything that comes there', async () => {
+  const p = await phone()
   try {
-    await thread.send('-# thinking \u00b7 12s \u00b7 Resize the images before the build')
-    if (engine === 'webkit') await pairedEvents(f, p)
-    await f.go(p, `#/c/${thread.id}`)
-    await p.locator('.message').first().waitFor()
-    await thread.sendTyping()
-    await thinks(12)
-    const box = p.locator('.steps-live .step-reasoning.live')
+    const { box, thinks } = await thinking(p)
+    await box.waitFor()
+    await p.waitForTimeout(1500)
+    await slowly(p, '.step-text.live { background: linear-gradient(#f00, #f00) 0 0 / 100% 4px no-repeat }')
+    await longer(p)
+    const { x, y } = (await box.boundingBox())!
+    // Beside the bulb over it, which is red too.
+    const { places } = await whileBusy(p, { x: x + 100, y: y - 100, width: 100, height: 120 }, '.chat-history *', () => thinks(2))
+    expect(places).toBeGreaterThan(5)
+    // As tall as its text at once: nothing in it is laid out anew on the way.
+    expect(await box.evaluate((el) => el.getAnimations().length)).toBe(0)
+  } finally { await p.context().close() }
+}, 90_000)
+
+test.skipIf(!behaviour)('the lines of a thought go up as it grows, and on from where they are as the next one comes', async () => {
+  const p = await phone()
+  try {
+    const { box, thinks } = await thinking(p)
+    await thinks(11)
     await expect.poll(() => box.evaluate((el) => [el.clientHeight, Math.round(el.scrollHeight - el.scrollTop - el.clientHeight)])).toEqual([162, 0])
     await p.waitForTimeout(1000)
     await slowly(p, '.step-lines > div { background: linear-gradient(#f00, #f00) 0 calc(100% - 80px) / 100% 4px no-repeat }')

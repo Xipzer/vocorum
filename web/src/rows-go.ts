@@ -18,8 +18,8 @@ type Way = { moves: Move[]; runs: Animation[]; ends: () => void }
 
 // What is inside the rows is read once the chat has been still for this long.
 const STILL = 200
-// Its pieces have a way of their own (slides.ts).
-const OWN = '.reactions'
+// Their pieces have a way of their own (slides.ts), the lines of a thought too (Chat.tsx, LiveText).
+const OWN = '.reactions, .step-text.live'
 
 export class RowsGo {
   private note?: Note

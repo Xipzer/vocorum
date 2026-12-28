@@ -350,7 +350,6 @@ div.steps {
   overflow-wrap: anywhere;
   font: 400 13px/18px var(--font);
   color: var(--text-muted);
-  transition: height var(--move) var(--ease-out);
 }
 /* Lines on their way up do not make the box any longer. */
 .step-lines {

@@ -131,6 +131,12 @@ export async function whileBusy(p: Page, area: Area, moves: string, change: () =
   return seenGoing(p, area, async () => { await change(); await expect.poll(() => p.evaluate('window.wasBusy'), { timeout: 15_000 }).toBe(true) }, 500)
 }
 
+/** What the page moves by script takes so many times longer, so that a loaded computer paints enough of it. */
+export const longer = (p: Page, times = 4) => p.evaluate(`(() => {
+  const { animate } = Element.prototype
+  Element.prototype.animate = function (frames, how) { return animate.call(this, frames, { ...how, duration: how.duration * ${times} }) }
+})()`)
+
 /** On a busy page `change`, there (`on`) and back in turn, never has what is red painted over what is green. Both are filmed twice,
  *  and again until each was painted on its way: of a move a loaded computer can paint the end alone. It ends as it began.
  *  `before`: before each film. `columns`: they stand side by side. `there`: back, it is gone at once. */
