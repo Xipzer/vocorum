@@ -211,6 +211,27 @@ for (const size of ['desktop', 'phone'] as const) {
     } finally { held?.release(); await p.context().close() }
   }, 60_000)
 
+  test.skipIf(!behaviour)(`${size}: a reminder says nothing of a message in a chat that was taken while he was in it`, async () => {
+    const thread = await asking(`what did I read as it closed on a ${size}?`), words = `what did I read as it closed on a ${size}`
+    const message = (await thread.messages.fetch()).first()!
+    const p = await f.page(size)
+    try {
+      await f.go(p, `#/c/${thread.id}`)
+      await p.locator('.app > .chat .message').getByText(words).waitFor()
+      expect(await p.evaluate(async ([c, m]) => (await fetch('/client/schedules', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ kind: 'reminder', channel_id: c, message_id: m, at: Date.now() + 3_600_000 }) })).ok, [thread.id, message.id] as const)).toBe(true)
+      await taken(p, thread.id)
+      await expect.poll(() => p.locator('.app > .chat .message').getByText(words).count()).toBe(0)
+      // It closed to the channel it was in, which slides in on a phone.
+      await p.waitForTimeout(1000)
+      if (phone) await p.locator('.chat-header .menu').first().tap()
+      await p.locator('.user-panel .inbox-button').click()
+      if (phone) await p.locator('.inbox-panel').getByRole('button', { name: 'Reminders', exact: true }).tap()
+      else await p.getByRole('tab', { name: /^Reminders/ }).click()
+      await p.waitForTimeout(1500)
+      expect(await p.locator('.inbox-panel').getByText(words).count()).toBe(0)
+    } finally { await p.context().close() }
+  }, 60_000)
+
   for (const heard of ['at once', 'after a lost connection'] as const) test.skipIf(!behaviour)(`${size}: what he had read in a chat goes as he leaves it once he may no longer read back, heard of ${heard}, and his draft stays`, async () => {
     const thread = await asking(`what was said on a ${size} ${heard}?`), guildId = f.demo.website.guildId
     const said = () => p.locator('.app > .chat .message').getByText(`what was said on a ${size} ${heard}`)

@@ -1364,6 +1364,7 @@ class Store {
       // now. Against the state with what landed during the check put back (a thread made while it
       // was on its way is in no answer to it), and only in the servers it checked.
       if (previous && !handoff && pending && this.data.state) this.withdraw(previous, this.data.state, pending)
+      for (const c of previous ? [...previous.channels, ...previous.threads] : []) if (!this.channel(c.id)) this.gone.add(c.id)
       for (const id of Object.keys(this.data.messages)) this.forgetHistory(id)
       // What agents do in a chat goes with the chat: their own list is read apart, and can be long in coming.
       if (previous && this.data.state) {
@@ -1372,11 +1373,6 @@ class Store {
         if (left.length < sessions.length) this.set({ sessions: Object.fromEntries(left) })
         // Nor do the words of a message he saved or set a reminder on: both lists are read apart too.
         const may = (id: string) => (this.channel(id) ? givenBack(this.channel(id)) : !was.has(id))
-        // A chat that left the lists has no rights to look at, so forgetHistory() lets it be: what was read of it goes here.
-        for (const [id, page] of Object.entries(this.data.messages)) if (!this.channel(id) && !may(id) && !this.shown.has(id)) {
-          const { [id]: _gone, ...messages } = this.data.messages, left = this.withoutHistory(page)
-          this.set({ messages: left ? { ...messages, [id]: left } : messages })
-        }
         this.forgetSaved(may)
       }
       for (const listener of this.snapshotListeners) listener()
@@ -2872,11 +2868,14 @@ class Store {
     return { rows, holes: gaps.length > 0, page: { ...page, list, hasMore: gap ? page.hasMore : older.hasMore, gaps: openGaps(list, gaps) } }
   }
 
-  /** He may see this chat but not its history, and no pane shows it (opened again it would show him none of it) or it shows
-   *  only what the device kept, which the hub has not given him this time. */
+  /** The chats that stood in the lists and left them: there are no rights of theirs to look at. One that is back has some. */
+  private gone = new Set<string>()
+  /** The chat was taken from him, or he may see it but not its history, and no pane shows it (opened again it would show him
+   *  none of it) or it shows only what the device kept, which the hub has not given him this time. */
   private closedToHim(channelId: string) {
-    const channel = this.shown.has(channelId) && !this.data.messages[channelId]?.kept ? undefined : this.channel(channelId)
-    return !!channel && !givenBack(channel)
+    const channel = this.channel(channelId)
+    if (this.shown.has(channelId) && !(channel && this.data.messages[channelId]?.kept)) return false
+    return channel ? !givenBack(channel) : this.gone.has(channelId)
   }
   // What he had read stays while he is in the chat, and goes with it. A read under way keeps its page, empty, until it
   // ends. What he wrote and has not gone stands over a page still to be read (staleFrom), so opening the chat asks for it.
