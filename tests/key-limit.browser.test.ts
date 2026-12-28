@@ -19,7 +19,7 @@ afterAll(async () => { if (f) await f.stop() })
 
 const row = (p: Page, name: string) => p.locator('.machines-panel .db-account-row', { hasText: name })
 const line = (p: Page, name: string) => row(p, name).locator('.db-account').evaluate((e) => ['num', 'when'].map((c) => e.querySelector(`.db-account-${c}`)?.textContent ?? '').join(' '))
-const bar = (p: Page, name: string) => row(p, name).locator('.usage-bar i').evaluateAll((all) => all.map((e) => (e as HTMLElement).style.width))
+const bar = (p: Page, name: string) => row(p, name).locator('.usage-bar i').evaluateAll((all) => all.map((e) => getComputedStyle(e).getPropertyValue('--part')))
 const press = async (p: Page, touch: boolean, sel: ReturnType<Page['locator']>) => (touch ? sel.tap() : sel.click())
 async function usage(p: Page, touch: boolean) {
   await f.go(p, touch ? `#/c/${f.demo.kimaki.id}` : NO_CHAT)
@@ -49,7 +49,7 @@ for (const [size, touch] of [['desktop', false], ['phone', true]] as const) test
     await save(p, touch)
     await p.locator('.key-limit').waitFor({ state: 'detached' })
     for (const at of [p, other]) await expect.poll(() => line(at, 'Shop key')).toBe('$18.40 of $25')
-    expect(await bar(p, 'Shop key')).toEqual(['73.6%'])
+    expect(await bar(p, 'Shop key')).toEqual(['0.736'])
     expect(await p.locator('.machines-panel').count()).toBe(1)
     // Near it amber, past it red: it is only shown, the key stays as usable as it was.
     await ask(p, touch, 'Shop key')

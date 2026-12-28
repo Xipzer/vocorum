@@ -44,7 +44,6 @@ const useFeature = (name: string) => useStore((d) => d.state?.features?.includes
 // ---- small parts ----
 const gb = (bytes: number) => (bytes >= 1e12 ? `${+(bytes / 1e12).toFixed(1)} TB` : `${Math.round(bytes / 1e9)} GB`)
 const pct = (used: number, total: number) => (total ? Math.round((used / total) * 100) : 0)
-const wrong = (p: number) => (p >= 90 ? 'full' : p >= 75 ? 'warn' : undefined)
 
 // What the hub said within this time is as good as now.
 const NOW_MS = 30_000
@@ -70,7 +69,7 @@ function Meter({ label, of, value, detail, children }: { label: string; of: Meas
     </div>
   )
   return (
-    <div className="db-meter" data-measure={of} data-wrong={wrong(value)} role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={value} aria-valuetext={`${value}%, ${detail}`}>
+    <div className="db-meter" data-measure={of} role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={value} aria-valuetext={`${value}%, ${detail}`}>
       <span className="db-meter-label">{label}</span>
       <span className="db-meter-value num">{value}%</span>
       {children ?? <MeasureBar part={value / 100} />}

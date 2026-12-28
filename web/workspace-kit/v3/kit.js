@@ -274,12 +274,10 @@ function scale(values, zero) {
 
 const compact = new Intl.NumberFormat(undefined, { notation: 'compact', maximumFractionDigits: 1 })
 const plain = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 })
-/** What a series can measure in the hue the app has for it (README, "Charts"). */
-const MEASURES = ['speed', 'context', 'memory', 'cpu', 'gpu', 'disk', 'first', 'cache', 'session', 'week', 'spend']
 
 /**
  * Draws a bar or line chart into `target` (an element or a selector) and redraws it when it resizes.
- * spec: { type: 'bar' | 'line', labels: string[], series: [{ name, values: number[], measure?: one of MEASURES }] (up to 3),
+ * spec: { type: 'bar' | 'line', labels: string[], series: [{ name, values: number[] }] (up to 3),
  *         height?: number, format?: (value) => string, axisFormat?: (value) => string, title?: string }
  */
 function chart(target, spec) {
@@ -287,15 +285,11 @@ function chart(target, spec) {
   if (!root) throw new Error(`vk.chart: nothing matches ${target}`)
   const type = spec.type === 'line' ? 'line' : 'bar'
   const labels = (spec.labels ?? []).map(String)
-  const asked = (spec.series ?? []).slice(0, 3)
-  // Two of one measure would look the same: those keep the colours that tell series apart.
-  const hue = ({ measure }) => (MEASURES.includes(measure) && asked.filter((other) => other.measure === measure).length === 1 ? { 'data-vk-measure': measure } : {})
-  const series = asked.map((entry, index) => ({ name: String(entry.name ?? `Series ${index + 1}`), values: labels.map((_, at) => Number(entry.values?.[at])), hue: hue(entry) }))
+  const series = (spec.series ?? []).slice(0, 3).map((entry, index) => ({ name: String(entry.name ?? `Series ${index + 1}`), values: labels.map((_, at) => Number(entry.values?.[at])) }))
   /** Its name beside its colour, in the legend and in the tip. */
   const keyOf = (entry, index) => {
     const key = document.createElement('span')
     key.className = `vk-chart-key vk-s${index + 1}`
-    for (const [name, value] of Object.entries(entry.hue)) key.setAttribute(name, value)
     const name = document.createElement('span')
     name.textContent = entry.name
     key.append(name)
@@ -362,7 +356,7 @@ function chart(target, spec) {
           const x = left + slot * index + (slot - group) / 2 + s * (barW + gap)
           const top = Math.min(y(value), base)
           const h = Math.max(1, Math.abs(y(value) - base))
-          const bar = el('rect', { class: `vk-chart-bar vk-s${s + 1}`, ...entry.hue, x: x.toFixed(2), y: top.toFixed(2), width: barW.toFixed(2), height: h.toFixed(2), rx: Math.min(3, barW / 3) }, svg)
+          const bar = el('rect', { class: `vk-chart-bar vk-s${s + 1}`, x: x.toFixed(2), y: top.toFixed(2), width: barW.toFixed(2), height: h.toFixed(2), rx: Math.min(3, barW / 3) }, svg)
           marks.push(bar)
         })
       })
@@ -377,12 +371,12 @@ function chart(target, spec) {
           d += `${pen ? 'L' : 'M'}${xAt(index).toFixed(2)} ${y(value).toFixed(2)}`
           pen = true
         })
-        el('path', { class: `vk-chart-line vk-s${s + 1}`, ...entry.hue, d }, svg)
+        el('path', { class: `vk-chart-line vk-s${s + 1}`, d }, svg)
       })
       series.forEach((entry, s) => {
         entry.values.forEach((value, index) => {
           if (!Number.isFinite(value)) return
-          const point = el('circle', { class: `vk-chart-point vk-s${s + 1}`, ...entry.hue, cx: xAt(index).toFixed(2), cy: y(value).toFixed(2), r: count > 40 ? 0 : 3, 'data-index': index }, svg)
+          const point = el('circle', { class: `vk-chart-point vk-s${s + 1}`, cx: xAt(index).toFixed(2), cy: y(value).toFixed(2), r: count > 40 ? 0 : 3, 'data-index': index }, svg)
           marks.push(point)
         })
       })

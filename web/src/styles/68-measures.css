@@ -1,42 +1,52 @@
-/* What is measured, wherever a page tells of it: how fast, how full, how long. One language of colour for every number.
-   1. A measure has a hue of its own, the same on every page, and all are cool: warm ones warn. The list of them stands with the
-      tokens (styles/01-tokens-base.css). Amber and red are no measure's hue; they take its place where something is wrong and
-      one can or must do something, so that they are the loudest.
-   2. The hue is in the drawing alone, a bar, a line or a dial, and flat: what is filled in the hue itself, the track under it in a
-      breath of it. No run of colour, no glow, and no ground, outline or sign of a hue.
-   3. Colour does not go out at rest. That something is past is said in words.
+/* What is measured, wherever a page tells of it: how full, how fast, how long.
+   1. White is the rule. What is drawn has the white of the text and its track the grey of a control: no measure has a colour of its own.
+   2. Colour says how it stands, and only of what fills up towards something bad: green while much is left, then over amber to red as
+      nearly nothing is. One scale for a bar, a ring, a dial and a line, worked out here from one number, --part (0 to 1).
+   3. Where to be full is normal the scale turns later: data-late. Who knows better than the number wins: data-wrong.
    4. Grey is what is off, empty or not known.
-   5. No colour says a thing alone, and no word is in a measure's hue. */
-[data-measure] { --hue: var(--measure-speed); }
-[data-measure='context'] { --hue: var(--measure-context); }
-[data-measure='memory'] { --hue: var(--measure-memory); }
-[data-measure='cpu'] { --hue: var(--measure-cpu); }
-[data-measure='gpu'] { --hue: var(--measure-gpu); }
-[data-measure='disk'] { --hue: var(--measure-disk); }
-[data-measure='first'] { --hue: var(--measure-first); }
-[data-measure='cache'] { --hue: var(--measure-cache); }
-[data-measure='session'] { --hue: var(--measure-session); }
-[data-measure='week'] { --hue: var(--measure-week); }
-[data-measure='spend'] { --hue: var(--measure-spend); }
-/* The track is a breath of the same hue, where --breath is no other. */
-[data-measure] { --breath: initial; }
-/* Something is wrong, or soon will be (`warn`): all that tells of it is of that one colour. */
-[data-measure][data-wrong] { --hue: var(--danger-icon); }
-[data-measure][data-wrong='warn'] { --hue: var(--warn-icon); --breath: var(--warn); }
+   5. No word and no number has a colour of the scale, and no colour says a thing alone. */
+/* A number to the browser too, so the drawing and its colour go to the next one together. */
+@property --part { syntax: '<number>'; inherits: true; initial-value: 0; }
+[data-measure] { --low: var(--text); --mid: var(--text); --high: var(--text); --well: 0.65; --turn: 0.8; --end: 0.95; --least: 0; }
+/* What fills up, and whatever something is wrong with. */
+[data-measure]:is([data-measure='context'], [data-measure='memory'], [data-measure='cpu'], [data-measure='gpu'], [data-measure='disk'], [data-measure='session'], [data-measure='week'], [data-measure='spend'], [data-wrong]) { --low: var(--level-ok); --mid: var(--level-warn); --high: var(--level-danger); }
+:is([data-measure], .measure-bar)[data-late] { --well: 0.9; --turn: 0.96; --end: 1; }
+/* It counts as full, or as close to it (`warn`), however little the number says. */
+[data-measure][data-wrong] { --least: 1; }
+[data-measure][data-wrong='warn'] { --least: var(--turn); }
 
-/* How much of something, lying: a drawing (--part, 0 to 1; Measure.tsx), or the bar of a limit (UsageBar.tsx). */
-.measure-bar, .usage-bar { position: relative; display: block; height: 6px; border-radius: 3px; background: color-mix(in srgb, var(--breath, var(--hue)) 17%, transparent); overflow: hidden; }
-:is(.measure-bar, .usage-bar) > i { position: absolute; inset: 0 auto 0 0; border-radius: inherit; background: var(--hue); }
-.measure-bar > i { width: calc(var(--part, 0) * 100%); min-width: 6px; transition: width calc(var(--move) * 3) ease-out; }
+/* The scale: --level is a place on it, --hue the colour there. Whatever says data-measure has both from its own --part, and so has
+   the filled part of a bar and of a ring. */
+[data-measure], :is(.measure-bar, .usage-bar, .usage-ring) > i {
+  --level: max(var(--part), var(--least));
+  --hue: color-mix(in oklch, color-mix(in oklch, var(--low), var(--mid) calc(clamp(0, (var(--level) - var(--well)) / (var(--turn) - var(--well)), 1) * 100%)), var(--high) calc(clamp(0, (var(--level) - var(--turn)) / (var(--end) - var(--turn)), 1) * 100%));
+}
+/* How a bar and a ring are filled: the tip has the colour of its level, and the colours run to it from a little earlier on the
+   scale. --run is how much of the scale that is, --long how far the filled part goes. */
+:is(.measure-bar, .usage-bar, .usage-ring) > i {
+  --run: 0.15;
+  --long: 100%;
+  --colours: var(--low) calc((1 - (var(--level) - var(--well)) / var(--run)) * var(--long)), var(--mid) calc((1 - (var(--level) - var(--turn)) / var(--run)) * var(--long)), var(--high) calc((1 - (var(--level) - var(--end)) / var(--run)) * var(--long));
+  transition: --part calc(var(--move) * 3) ease-out;
+}
+
+/* How much of something, lying: a drawing (Measure.tsx), or the bar of a limit (UsageBar.tsx). */
+.measure-bar, .usage-bar { position: relative; display: block; height: 6px; border-radius: 3px; background: var(--fill-control-hover); overflow: hidden; }
+:is(.measure-bar, .usage-bar) > i { position: absolute; inset: 0 auto 0 0; width: calc(var(--part) * 100%); min-width: 6px; border-radius: inherit; background: linear-gradient(90deg in oklch, var(--colours)); }
 .measure-bar[data-thin] { height: 3px; border-radius: 2px; }
 /* A little used is seen as a little. */
 .usage-bar > i { min-width: 4px; }
-:is(.measure-bar, .usage-bar)[data-none] { background: var(--fill-control-hover); }
-:is(.measure-bar, .usage-bar)[data-none] > i { display: none; }
+:is(.measure-bar, .usage-bar, .usage-ring)[data-none] > i { display: none; }
 /* His own limit on it, over both its edges. */
 .usage-bar:has(> b) { overflow: visible; }
 .usage-bar > b { position: absolute; inset: -3px auto; width: 2px; margin-left: -1px; border-radius: 1px; background: var(--text-strong); }
-/* The same in an icon's place, as heavy as the icons over it. */
-.usage-ring { flex: none; stroke: var(--hue); stroke-width: 3.5; }
-.usage-ring > :first-child { stroke: var(--breath, var(--hue)); opacity: 0.26; }
-.usage-ring[data-none] { --hue: var(--text-faint); }
+/* The same in an icon's place, as heavy as the icons over it. A larger one has its own --size, --hole and --rim. */
+.usage-ring { --size: 20px; --hole: 50%; --rim: 79%; flex: none; display: block; width: var(--size); height: var(--size); background: var(--fill-control-hover); mask: radial-gradient(closest-side, #0000 calc(var(--hole) - 0.4px), #000 var(--hole) var(--rim), #0000 calc(var(--rim) + 0.4px)); }
+.usage-ring > i { --long: calc(var(--part) * 100%); display: block; height: 100%; background: conic-gradient(in oklch, var(--colours)); mask: conic-gradient(#000 calc(var(--part) * 100%), #0000 calc(var(--part) * 100% + 0.5%)); }
+.sheet-layer.phone:not(.pop) .sheet-item > .usage-ring { --size: 26px; }
+/* A line, by height: white while it is well, and what stands higher has the colour of its level (Measure.tsx). */
+.db-spark-line { fill: none; stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.db-spark-fill { fill-opacity: 0.17; stroke: none; }
+.db-spark stop { stop-color: var(--text); }
+.db-spark stop:nth-child(2) { stop-color: var(--mid, var(--text)); }
+.db-spark stop:nth-child(3) { stop-color: var(--high, var(--text)); }

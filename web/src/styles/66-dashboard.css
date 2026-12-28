@@ -25,8 +25,6 @@
 .db-meter > :is(.measure-bar, .db-meter-detail) { flex-basis: 100%; }
 .db-meter-detail { white-space: nowrap; color: var(--note-text); }
 .db-spark { width: 100%; height: 20px; overflow: visible; }
-.db-spark-line { fill: none; stroke: var(--hue); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
-.db-spark-fill { fill: color-mix(in srgb, var(--breath, var(--hue)) 17%, transparent); stroke: none; }
 .db-machine-acts { display: flex; flex: none; gap: 4px; margin: 0 -4px 0 auto; }
 .db-starts { display: flex; align-items: center; justify-content: space-between; gap: 12px; font: 400 13px/18px var(--font); color: var(--text-muted); }
 .db-starts .button { flex: none; }

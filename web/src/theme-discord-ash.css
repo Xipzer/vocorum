@@ -206,18 +206,10 @@
   --step-read: #8ab4ff;
   --step-web: #e5a50a;
   --step-agent: #ff7ab8;
-  /* What is measured, each in a hue of its own (styles/68-measures.css). */
-  --measure-speed: #56d9ff;
-  --measure-context: #ae90ff;
-  --measure-memory: #2bd3b5;
-  --measure-cpu: #4ab6ff;
-  --measure-gpu: #d68af2;
-  --measure-disk: #97a5ff;
-  --measure-first: #f285d6;
-  --measure-cache: #6aa2ff;
-  --measure-session: #6fdcdb;
-  --measure-week: #80b2ff;
-  --measure-spend: #e59de8;
+  /* The scale of how full something is (styles/68-measures.css), 3:1 on the track of a bar. */
+  --level-ok: #53b273;
+  --level-warn: #ffc04e;
+  --level-danger: #ff7575;
 }
 /* On a phone and an iPad a sheet and the cards on it are one step apart, by the same two steps as in Dark
    (theme-discord-dark.css), where they are measured: the card is the hover's fill on the sheet, its rule Discord's

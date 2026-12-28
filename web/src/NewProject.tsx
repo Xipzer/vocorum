@@ -383,7 +383,7 @@ export function ProjectsPage({ machine, known, onFolder, onNew, onBack }: { mach
     <Behind title="Projects" onBack={onBack}>
       <Thing picture={<MachineFace machine={machine} named />} name={machineName(machine)} />
       <Group>
-        <Item label="Connected" value={<span className="num">{`${on} / ${all}`}</span>} note={<MeasureBar thin of="disk" part={all ? on / all : null} />} />
+        <Item label="Connected" value={<span className="num">{`${on} / ${all}`}</span>} note={<MeasureBar thin of="share" part={all ? on / all : null} />} />
         {path && <Item label="Folder" value={fromHome(path)} opens={onFolder} />}
       </Group>
       {onNew && <Group><Act icon="plus" onPress={onNew}>New project</Act></Group>}

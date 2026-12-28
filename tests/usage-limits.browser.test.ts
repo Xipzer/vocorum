@@ -15,6 +15,7 @@ import { chromium, type Browser, type Page } from 'playwright-core'
 import type { ThreadChannel } from 'discord.js'
 import { LOGIN, pairedDevice, startTestHub, visit } from './helpers.ts'
 import { startDemoBot } from './demo-bot.ts'
+import { about, says } from './scale-page-kit.ts'
 import { Hub } from '../src/hub.ts'
 import { usage } from '../src/usage/server.ts'
 
@@ -116,13 +117,9 @@ test.skipIf(!ready)('a ledger: what cannot be used first, three columns that lin
   expect(await edges(page, '.pl-when', 'right')).toEqual(await edges(page, '.pl-state', 'right'))
   const [head, limits] = await Promise.all([page.locator('.pl-account').first().boundingBox(), page.locator('.pl-limits').first().boundingBox()])
   expect(Math.round(limits!.x - head!.x)).toBe(14 + 276 + 24)
-  // A bar is 6px, in the hue of what it measures, and in the warning colour from 80% on: never the accent.
-  const bar = (kind: string, label: string) => account(page, kind).locator('.pl-limit', { hasText: label }).locator('.pl-track > i')
-  const colour = (kind: string, label: string) => bar(kind, label).evaluate((el) => getComputedStyle(el).backgroundColor)
-  const token = (name: string) => page.evaluate((name) => { const i = document.createElement('i'); i.style.color = `var(${name})`; document.body.append(i); const c = getComputedStyle(i).color; i.remove(); return c }, name)
-  expect(await colour('Studio Team', '5-hour')).toBe(await token('--measure-session'))
-  expect(await colour('Atelier Pro', '5-hour')).toBe(await token('--warn'))
-  expect(await colour('Studio Max', '5-hour')).toBe(await token('--warn'))
+  // A bar is 6px, and its colour says how full it is: never the accent.
+  const bar = (kind: string, label: string) => says(account(page, kind).locator('.pl-limit', { hasText: label }).locator('.pl-track'))
+  for (const [kind, used] of [['Studio Team', 22], ['Atelier Pro', 84], ['Studio Max', 100]] as const) expect(await bar(kind, '5-hour'), kind).toSatisfy(about(used))
   expect(Math.round((await page.locator('.pl-track').first().boundingBox())!.height)).toBe(6)
   // Each limit: how much is used and left, when it resets in words, the clock time under it.
   const row = (kind: string, label: string) => account(page, kind).locator('.pl-limit', { hasText: label })

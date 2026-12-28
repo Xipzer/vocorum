@@ -7,6 +7,7 @@ import { afterAll, beforeAll, expect, test } from 'vitest'
 import { behaviour, ready, startFold, type Fold } from './fold-kit.ts'
 import { heardText, pairedDevice, rewriteState, seenText, shownText, shownTexts, waitFor } from './helpers.ts'
 import { kimakiModel, MODELS } from './kimaki-model-bot.ts'
+import { about, says } from './scale-page-kit.ts'
 
 let f: Fold, pier = '', mill = '', plain = '', bare = '', fresh = '', long = '', dm = '', epoch = '', seq = 0
 /** The commands its bot was given. */
@@ -196,8 +197,9 @@ test.skipIf(!behaviour)('a computer: no button and no column; model, reasoning a
     expect(new Set(agent.map((r) => r.more!.right)).size).toBe(1)
     for (const r of agent) expect(Math.abs(r.value!.middle - r.words.middle)).toBeLessThan(1)
     expect(agent.map((r) => r.cut)).toEqual([false, false, false])
-    // Its sign is full to that share.
-    expect(await item(p, 'Context').locator('.usage-ring circle').last().getAttribute('stroke-dasharray')).toBe('62 100')
+    // Its sign is full to that share, and as large as the others.
+    expect(await item(p, 'Context').locator('.usage-ring > i').evaluate((el) => getComputedStyle(el).getPropertyValue('--part'))).toBe('0.62')
+    expect(await menu(p).locator('.sheet-item > :first-child:is(svg, .usage-ring)').evaluateAll((all) => [...new Set(all.map((el) => { const r = el.getBoundingClientRect(); return `${r.width} by ${r.height}` }))])).toEqual(['20 by 20'])
     await p.waitForTimeout(700)
     expect(await stands(p)).toEqual(opened)
     await p.keyboard.press('Escape')
@@ -405,45 +407,37 @@ test.skipIf(!behaviour)('what is not known is no row, what cannot be compacted n
   } finally { await q.context().close() }
 }, 90_000)
 
-/** What a share is drawn in, by the name of that colour in the theme. */
-const paint = (drawn: Locator) => drawn.evaluate((el) => {
-  const probe = document.body.appendChild(document.createElement('i'))
-  const colour = (name: string) => { probe.style.color = `var(${name})`; return getComputedStyle(probe).color }
-  const own = el.matches('svg') ? getComputedStyle(el).stroke : getComputedStyle(el.querySelector('i')!).backgroundColor
-  const names = ['--measure-context', '--warn-icon', '--danger-icon', '--text-muted'].filter((name) => own === colour(name))
-  probe.remove()
-  return names
-})
 const inkOf = (words: Locator) => words.evaluate((el) => getComputedStyle(el).color)
 
-test.skipIf(!behaviour)('how full a context is has one colour on the phone and in the menu: its own, amber near the end, red at it; its words keep theirs', async () => {
+test.skipIf(!behaviour)('how full a context is has one colour on the phone and in the menu, by how full it is; its words keep theirs', async () => {
   const full = await f.demo.kimaki.threads.create({ name: 'The last lamp' })
   await full.send('-# *using anthropic/claude-opus-5-6 high ⋅ build*')
   await full.send('No more room.\n-# *harbour ⋅ main ⋅ 52m 8s ⋅ 100% ⋅ claude-opus-5-6#high ⋅ build*')
   await waitFor(() => f.hub.sessions.summaryOf(full.id)?.machine)
   for (const theme of [{}, { theme: 'light' }] as Array<Record<string, string>>) {
-    const p = await f.page('phone', theme, { touch: true }), seen: Array<[string[], boolean]> = []
+    const p = await f.page('phone', theme, { touch: true }), seen: Array<[number | 'white', boolean]> = []
     try {
       for (const id of [pier, long, full.id]) {
         await f.go(p, `#/c/${id}`)
         await p.locator('.chat-header .chat-title').tap()
         await row(p, 'Context').waitFor()
-        seen.push([await paint(row(p, 'Context').locator('.usage-bar')), await inkOf(row(p, 'Context').locator('.agent-value')) === await inkOf(row(p, 'Model').locator('.agent-value'))])
+        seen.push([await says(row(p, 'Context').locator('.usage-bar')), await inkOf(row(p, 'Context').locator('.agent-value')) === await inkOf(row(p, 'Model').locator('.agent-value'))])
       }
     } finally { await p.context().close() }
-    expect(seen).toEqual([[['--measure-context'], true], [['--warn-icon'], true], [['--danger-icon'], true]])
+    const by = [62, 91, 100].map((percent) => [expect.toSatisfy(about(percent), `the colour of ${percent}%`), true])
+    expect(seen).toEqual(by)
     const q = await f.page('desktop', theme), menus: typeof seen = []
     try {
       for (const [id, newest] of [[pier, 'All lit.'], [long, 'Nearly there.'], [full.id, 'No more room.']] as const) {
         await open(q, id, newest)
         await bar(q, 'More').click()
         await item(q, 'Context').waitFor()
-        menus.push([await paint(item(q, 'Context').locator('.usage-ring')), await inkOf(item(q, 'Context').locator('.sheet-value')) === await inkOf(item(q, 'Model').locator('.sheet-value'))])
+        menus.push([await says(item(q, 'Context').locator('.usage-ring')), await inkOf(item(q, 'Context').locator('.sheet-value')) === await inkOf(item(q, 'Model').locator('.sheet-value'))])
         await q.keyboard.press('Escape')
         await menu(q).waitFor({ state: 'detached' })
       }
     } finally { await q.context().close() }
-    expect(menus).toEqual(seen)
+    expect(menus).toEqual(by)
   }
 }, 120_000)
 

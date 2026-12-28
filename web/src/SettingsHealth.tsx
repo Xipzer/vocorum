@@ -261,7 +261,7 @@ export function SetupHealthPage({ onOpen, onNeeds }: { onOpen: (section: string)
   const online = useStore(d => d.machines.filter((m) => m.online).map((m) => m.name).join())
   /** A computer's projects: how many of the folders on it that could be ones are. */
   const projectsOn = (r: SetupHealthRow, open?: () => void) => {
-    const { machine: on, connected, more, path } = r.projects!, all = connected + more, its = available?.find((m) => m.name === on), bar = all > 0 && <MeasureBar thin of="disk" part={connected / all} />
+    const { machine: on, connected, more, path } = r.projects!, all = connected + more, its = available?.find((m) => m.name === on), bar = all > 0 && <MeasureBar thin of="share" part={connected / all} />
     return (
       <Item key={r.id} check={r.id} lead={<MachineFace machine={on} named />} label={named(on)} opens={open} says={open && all ? 'folders connected' : undefined}
         value={path || all ? <>{!open && bar}<span className="num">{`${connected} / ${all}`}</span></> : its?.online ? 'No answer' : awayState(its)} note={open ? bar : path && fromHome(path)}>

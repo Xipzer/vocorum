@@ -6,6 +6,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { expect, test } from 'vitest'
+import { contrast as contrastOf, hex as hexOf, scaleOf, SHEET, TURNS } from './scale-kit.ts'
 
 const dir = path.resolve(import.meta.dirname, '../web/src')
 const THEMES = [
@@ -49,28 +50,17 @@ function contrast(a: string, b: string): number | null {
 const dark = declarations('theme-discord-dark.css', 'dark').map(([name]) => name)
 
 const read = (file: string) => fs.readFileSync(path.join(dir, file), 'utf8')
-/** The list of what is measured: a line each, which says what it stands for. */
-const MEASURES = [...read('styles/01-tokens-base.css').matchAll(/^  --measure-([a-z]+): #[0-9a-f]{6}; \/\* .+ \*\/$/gm)].map((m) => m[1]!)
+/** What there is to measure, by its name in code. */
+const MEASURES = [.../type Measure = (.+)/.exec(read('Measure.tsx'))![1]!.matchAll(/'([a-z]+)'/g)].map((m) => m[1]!)
 
-test('a measure stands in one list: with the tokens, in the rules that give it its hue, and by name for the code', () => {
-  const sheet = read('styles/68-measures.css')
-  // A part that names none of the others is a speed.
-  expect([...sheet.matchAll(/^\[data-measure(?:='([a-z]+)')?\] \{ --hue: var\(--measure-([a-z]+)\); \}$/gm)].map((m) => [m[1] ?? 'speed', m[2]])).toEqual(MEASURES.map((name) => [name, name]))
-  expect([.../type Measure = (.+)/.exec(read('Measure.tsx'))![1]!.matchAll(/'([a-z]+)'/g)].map((m) => m[1])).toEqual(MEASURES)
-  for (const { file, id } of THEMES) expect(declarations(file, id).flatMap(([token]) => /^--measure-([a-z]+)$/.exec(token)?.[1] ?? []), file).toEqual(MEASURES)
-})
-
-// A chart in a page that an agent made (web/workspace-kit, `measure`).
-test('what a page in the Workspace measures has the hue it has in the app, in every theme', () => {
-  const kit = '../workspace-kit/v3/kit.css', ours = new Map(declarations(kit))
-  const hues = (own: Map<string, string>, token: string) => MEASURES.map((name) => own.get(`${token}${name}`) ?? ours.get(`${token}${name}`))
-  expect(hues(ours, '--vk-measure-')).toEqual(hues(new Map(declarations('styles/01-tokens-base.css')), '--measure-'))
-  for (const { id, file } of THEMES) expect(hues(values(kit, id), '--vk-measure-'), id).toEqual(hues(values(file, id), '--measure-'))
-  expect([...read(kit).matchAll(/^\[data-vk-measure='([a-z]+)'\] \{ --vk-hue: var\(--vk-measure-([a-z]+)\); \}$/gm)].map((m) => [m[1], m[2]])).toEqual(MEASURES.map((name) => [name, name]))
-  expect([.../const MEASURES = \[(.+)\]/.exec(read('../workspace-kit/v3/kit.js'))![1]!.matchAll(/'([a-z]+)'/g)].map((m) => m[1])).toEqual(MEASURES)
-  // And whoever makes a page can read which there are.
-  const told = /\*\*What a series measures\*\*[\s\S]*?\n\n/.exec(read('../workspace-kit/README.md'))![0]
-  expect([...told.matchAll(/`([a-z]+)`/g)].map((m) => m[1]).filter((word) => word !== 'measure')).toEqual(MEASURES)
+// styles/68-measures.css: white is the rule, and colour says how full something is.
+test('what fills up towards something bad is named in the sheet, all else that is measured is white, and nothing has a hue of its own', () => {
+  const named = [...new Set([...SHEET.matchAll(/\[data-measure='([a-z]+)'\]/g)].map((m) => m[1]!))]
+  expect(MEASURES.filter((name) => named.includes(name))).toEqual(named)
+  expect(MEASURES.filter((name) => !named.includes(name))).toEqual(['speed', 'first', 'cache', 'share'])
+  for (const file of ['styles/01-tokens-base.css', ...THEMES.map((t) => t.file)]) expect([...read(file).matchAll(/--measure-(?!wide\b)[a-z]+/g)].map(String), file).toEqual([])
+  // A line's colours go by height, in a picture, which cannot read where the sheet turns.
+  expect(/const TURNS = \[(.+)\]/.exec(read('Measure.tsx'))![1]!.split(', ').map(Number)).toEqual(TURNS)
 })
 
 test('Vocorum supplies the shared quote, control and label colours', () => {
@@ -208,19 +198,12 @@ for (const { id, name, file } of THEMES) {
     expect(new Set(['--step-write', '--step-read', '--step-web', '--step-agent'].map((step) => v[step])).size).toBe(4)
   })
 
-  // styles/68-measures.css: a measure is known by its hue, so each has its own, and amber and red are left to what is wrong.
-  test(`${name}: each measure has a cool hue of its own, seen on a card`, () => {
-    const v = values(file, id), hues = [...v].filter(([token]) => token.startsWith('--measure-'))
-    expect(new Set(hues.map(([, hue]) => hue)).size).toBe(MEASURES.length)
-    for (const [token, hue] of hues) {
-      expect(contrast(hue, v.get('--group')!)!, `${token} ${hue} on --group ${v.get('--group')}`).toBeGreaterThanOrEqual(3)
-      const [r, g, b] = [1, 3, 5].map((i) => parseInt(hue.slice(i, i + 2), 16))
-      expect(b! / Math.max(r!, g!), `${token} ${hue} is a warm one`).toBeGreaterThan(0.8)
+  test(`${name}: a bar is seen at each step of the scale and in white, on its track and on all it lies on`, () => {
+    const { at, white, grounds } = scaleOf(file), steps = Array.from({ length: 101 }, (_, i) => at(i / 100))
+    for (const { ground, track } of grounds) for (const [what, under] of [['ground', ground], ['track', track]] as const) {
+      const weak = [...steps, white].map((c, i) => [contrastOf(c, under), i] as const).sort((a, b) => a[0] - b[0])[0]!
+      expect(weak[0], `${weak[1] > 100 ? 'white' : `${weak[1]}%, ${hexOf(steps[weak[1]]!)}`} on the ${what} ${hexOf(under)}`).toBeGreaterThanOrEqual(3)
     }
-    // What takes the place of a hue is seen as well, and on the track of its bar too, where a breath of it lies.
-    const plain = (token: string) => v.get(token)!.replace(/^var\((.+)\)$/, (_, name: string) => v.get(name)!), group = v.get('--group')!
-    const track = (hue: string) => `#${[1, 3, 5].map((i) => Math.round(parseInt(group.slice(i, i + 2), 16) * 0.83 + parseInt(hue.slice(i, i + 2), 16) * 0.17).toString(16).padStart(2, '0')).join('')}`
-    for (const [token, breath] of [['--warn-icon', '--warn'], ['--danger-icon', '--danger-icon']] as const) expect(contrast(plain(token), track(plain(breath)))!, token).toBeGreaterThanOrEqual(3)
   })
 
   // Code colours: readable on the code block, comments aside (Discord draws them quieter).

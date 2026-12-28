@@ -1,6 +1,6 @@
-// Whatever is drawn by a number, a share, a level, a count over time, says what it measures (data-measure), and so has that hue on
-// every page (web/src/styles/68-measures.css), or stands here with the reason why not. And the hue is in that drawing alone, and flat.
-// Read in the sources, and on the page (level-kit.ts).
+// Whatever is drawn by a number, a share, a level, a count over time, says what it measures (data-measure), and so is drawn as that is
+// on every page (web/src/styles/68-measures.css), or stands here with the reason why not. And the colours of the scale are in that
+// drawing alone. Read in the sources, and on the page (level-kit.ts).
 import fs from 'node:fs'
 import path from 'node:path'
 import ts from 'typescript-ast'
@@ -55,9 +55,9 @@ export function writtenLevels(text: string, file: string, none = NO_MEASURE): st
 export const levelsIn = (dir: string, none = NO_MEASURE) => (fs.readdirSync(dir, { recursive: true }) as string[]).filter((f) => f.endsWith('.tsx') && f !== 'Measure.tsx').sort()
   .flatMap((f) => writtenLevels(fs.readFileSync(path.join(dir, f), 'utf8'), f.split(path.sep).join('/'), none))
 
-/** Where the sheets of a folder give the hue of a measure to more than a drawing: what is filled has the hue itself, the track or the
- *  room under it a breath of it. */
+/** Where the sheets of a folder give a colour of the scale to more than a drawing: a bar, a ring, a dial or a line is filled with it.
+ *  How they run into each other is said in the one sheet that has the scale. */
 export const looseHues = (dir: string) => (fs.readdirSync(dir, { recursive: true }) as string[]).filter((f) => f.endsWith('.css')).sort().flatMap((f) =>
-  [...fs.readFileSync(path.join(dir, f), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([\w-]+):\s*([^;{}]*var\(--(?:hue|measure-(?!wide\b)[a-z]+)\b[^;{}]*)/g)]
-    .filter(([, of, is]) => !(of === '--hue' && /^var\(--measure-[a-z]+\)$/.test(is!.trim())) && !(/^(?:background|stroke|fill)$/.test(of!) && /^(?:var\(--hue\)|var\(--breath, var\(--hue\)\)|color-mix\(in srgb, (?:var\(--breath, )?var\(--hue\)\)? 17%, transparent\))$/.test(is!.trim())))
+  [...fs.readFileSync(path.join(dir, f), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([\w-]+):\s*([^;{}]*var\(--(?:hue|colours|low|mid|high|level-[a-z]+)\b[^;{}]*)/g)]
+    .filter(([, of, is]) => !(f.endsWith('68-measures.css') ? /^(?:--[\w-]+|background|stroke|fill|stop-color)$/.test(of!) : /^(?:background|stroke|fill)$/.test(of!) && is!.trim() === 'var(--hue)'))
     .map(([, of, is]) => `${f.split(path.sep).join('/')}: ${of}: ${is!.trim()}`))

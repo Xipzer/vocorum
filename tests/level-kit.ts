@@ -1,9 +1,9 @@
 // What level-source-kit.ts asks of the sources, asked of the page (every-surface.browser.test.ts): a bar in its track, a ring drawn in part
-// and a row of columns stand in something that says what it measures, and have its hue, however they are made.
+// and a row of columns stand in something that says what it measures, however they are made, and what fills up has its colour.
 import type { Page } from 'playwright-core'
 import { NO_MEASURE } from './level-source-kit.ts'
 
-export type Level = { is: string; as: 'bar' | 'ring' | 'columns'; named: boolean; grey: boolean }
+export type Level = { is: string; as: 'bar' | 'ring' | 'columns'; named: boolean; /** On the scale of green, amber and red, and drawn in none of them. */ grey: boolean }
 /** Every level drawn on the page that is not one of `none`. */
 export const drawnLevels = (p: Page, none = NO_MEASURE): Promise<Level[]> => p.evaluate((none) => {
   const seen = (el: Element) => el.checkVisibility({ visibilityProperty: true, opacityProperty: true }), on = (el: Element) => el.getBoundingClientRect()
@@ -13,10 +13,12 @@ export const drawnLevels = (p: Page, none = NO_MEASURE): Promise<Level[]> => p.e
   const rgba = (colour: string) => { paint.clearRect(0, 0, 1, 1); paint.fillStyle = colour; paint.fillRect(0, 0, 1, 1); return paint.getImageData(0, 0, 1, 1).data }
   const painted = (el: Element) => colours(el).some((one) => rgba(one)[3]! > 8)
   const isGrey = (el: Element) => colours(el).every((one) => { const [r, g, b, a] = rgba(one) as unknown as [number, number, number, number]; return a <= 8 || Math.max(r, g, b) - Math.min(r, g, b) <= 24 })
+  const scaled = (of: Element) => { const s = getComputedStyle(of); return s.getPropertyValue('--low') !== s.getPropertyValue('--high') }
   const out: Level[] = [], add = (as: Level['as'], whole: Element, drawn: Element) => {
     if (drawn.closest(none) || whole.querySelector(none)) return
     const says = [drawn.parentElement?.parentElement, drawn.parentElement, drawn].flatMap((el) => (el ? `${el.localName}${[...el.classList].map((c) => `.${c}`).join('')}` : [])).join(' > ')
-    out.push({ is: says, as, named: !!drawn.closest('[data-measure]'), grey: !drawn.closest('[data-none]') && isGrey(drawn) })
+    const of = drawn.closest('[data-measure]')
+    out.push({ is: says, as, named: !!of, grey: !!of && scaled(of) && !drawn.closest('[data-none]') && isGrey(drawn) })
   }
   for (const whole of document.querySelectorAll('body *')) {
     if (!seen(whole)) continue
@@ -39,27 +41,26 @@ export const drawnLevels = (p: Page, none = NO_MEASURE): Promise<Level[]> => p.e
   }
   return out
 }, Object.values(none).flat().map((one) => `.${one}`).join())
-/** What has a hue and is no drawing of the number: a run of colour, a glow or an outline, a ground, a word. What is wrong is of the
- *  colour of that, in words too. */
+/** What has a colour of the scale and is no drawing of the number: a glow or an outline, a ground, a word. What is wrong has the
+ *  colour of that in words too. */
 const elsewhere = (p: Page, none = NO_MEASURE) => p.evaluate((none) => {
   const paint = document.createElement('canvas').getContext('2d', { willReadFrequently: true })!
   const rgb = (colour: string) => { paint.clearRect(0, 0, 1, 1); paint.fillStyle = colour; paint.fillRect(0, 0, 1, 1); return [...paint.getImageData(0, 0, 1, 1).data] }
   const out: string[] = []
   for (const el of document.querySelectorAll('[data-measure], [data-measure] *')) {
     if (el.closest(`[data-wrong], [data-none], ${none}`) || !el.checkVisibility({ visibilityProperty: true, opacityProperty: true })) continue
-    const s = getComputedStyle(el), hue = rgb(s.getPropertyValue('--hue')), says = [...el.childNodes].some((one) => one.nodeType === 3 && one.textContent!.trim())
+    const s = getComputedStyle(el), hue = rgb(s.getPropertyValue('--hue')), white = s.getPropertyValue('--low') === s.getPropertyValue('--high'), says = [...el.childNodes].some((one) => one.nodeType === 3 && one.textContent!.trim())
     // A breath of it is not quite the same three numbers.
     const has = (css: string) => (css.match(/(?:rgba?|color|oklab|oklch)\([^()]*\)/g) ?? []).some((one) => { const is = rgb(one); return is[3]! > 8 && [0, 1, 2].every((i) => Math.abs(is[i]! - hue[i]!) <= 6) })
     const wrong = [
-      s.backgroundImage.includes('gradient') && 'a run of colour',
       (has(s.boxShadow) || has(s.filter) || (s.outlineStyle !== 'none' && has(s.outlineColor)) || (parseFloat(s.borderTopWidth) > 0 && has(s.borderTopColor))) && 'a glow or an outline in it',
       has(s.backgroundColor) && (el.getBoundingClientRect().height > 16 || !!el.textContent!.trim()) && 'a ground in it',
       says && has(s.color) && 'words in it',
     ].filter(Boolean)
-    if (wrong.length) out.push(`${el.localName}${[...el.classList].map((c) => `.${c}`).join('')}: the hue of a measure is in the drawing alone, and flat, not ${wrong.join(' and ')}`)
+    if (!white && wrong.length) out.push(`${el.localName}${[...el.classList].map((c) => `.${c}`).join('')}: the colour of a measure is in the drawing alone, not ${wrong.join(' and ')}`)
   }
   return out
 }, Object.values(none).flat().map((one) => `.${one}`).join())
-/** Those that say of no measure, or say it and are grey all the same, and what has a hue without being one. */
+/** Those that say of no measure, or fill up and are grey all the same, and what has their colour without being one. */
 export const levels = async (p: Page, none = NO_MEASURE) => [...new Set([...(await drawnLevels(p, none)).flatMap(({ is, as, named, grey }) =>
-  !named ? [`${as === 'columns' ? 'columns' : `a ${as}`} (${is}) that does not say what it measures: data-measure, or a line with the reason in NO_MEASURE`] : grey ? [`a ${as} (${is}) without the hue of what it measures`] : []), ...await elsewhere(p, none)])]
+  !named ? [`${as === 'columns' ? 'columns' : `a ${as}`} (${is}) that does not say what it measures: data-measure, or a line with the reason in NO_MEASURE`] : grey ? [`a ${as} (${is}) without the colour of its level`] : []), ...await elsewhere(p, none)])]

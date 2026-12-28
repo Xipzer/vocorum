@@ -279,20 +279,11 @@
   --step-read: #8ab4ff;
   --step-web: #e5a50a;
   --step-agent: #ff7ab8;
-  /* What is measured, and its hue: the same wherever it stands, so take it from this list. The hue says what is measured, not whose
-     it is: nine logins are not nine colours. For a new measure, a line here, its shade in every theme file, and its name in
-     styles/68-measures.css, which has the rules. */
-  --measure-speed: #56d9ff; /* how fast a model writes */
-  --measure-context: #ae90ff; /* how much of a model's context is used */
-  --measure-memory: #2bd3b5; /* memory, a computer's or a graphics card's */
-  --measure-cpu: #4ab6ff; /* a processor */
-  --measure-gpu: #d68af2; /* a graphics card: its work, its power */
-  --measure-disk: #97a5ff; /* a disk */
-  --measure-first: #f285d6; /* how long until the first word */
-  --measure-cache: #6aa2ff; /* how much came from the cache */
-  --measure-session: #6fdcdb; /* a plan's limit for some hours or a day */
-  --measure-week: #80b2ff; /* a plan's limit for a week or longer */
-  --measure-spend: #e59de8; /* money, of what a month may cost */
+  /* How full something is, drawn: the ends and the middle of the one scale (styles/68-measures.css), while much is left, close to
+     the end and at it. The colours of the state, a step lighter or darker where a theme's own were lost on the track of a bar (3:1). */
+  --level-ok: var(--ok);
+  --level-warn: var(--warn-icon);
+  --level-danger: var(--danger-icon);
   --emoji-font: 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', Twemoji;
   --font: 'Inter Variable', Inter, system-ui, -apple-system, 'Segoe UI', Roboto, var(--emoji-font), sans-serif;
   --font-glyph: 'Inter Glyph', var(--font);

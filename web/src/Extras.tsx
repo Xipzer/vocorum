@@ -183,7 +183,7 @@ export function ExtrasRow() {
             {rows.map((row) => {
               const { icon, title, press = 'Turn on' } = LOOKS[row.id]
               return (
-                <Item key={row.id} lead={<Icon name={icon} size={26} />} label={title} when={row.gb && row.state !== 'on' ? size(row.gb) : undefined} note={row.percent === undefined ? row.line : <MeasureBar thin of="disk" part={row.percent / 100} />}>
+                <Item key={row.id} lead={<Icon name={icon} size={26} />} label={title} when={row.gb && row.state !== 'on' ? size(row.gb) : undefined} note={row.percent === undefined ? row.line : <MeasureBar thin of="share" part={row.percent / 100} />}>
                   {row.state === 'on' ? <span className="extra-on"><Icon name="tick" size={20} /><span className="visually-hidden">On</span></span>
                     : row.percent !== undefined ? <PressButton className="button" aria-label={`${title}: Cancel`} onPress={async () => { await extras.cancel(row) }}>Cancel</PressButton>
                     : row.state !== 'loading' && row.state !== 'waiting' && <PressButton className="button" aria-label={`${title}: ${press}`} onPress={async () => { await extras.press(row) }}>{row.state === 'failed' ? 'Try again' : press}</PressButton>}

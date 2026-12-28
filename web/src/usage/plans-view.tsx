@@ -27,9 +27,6 @@ type Answer = { accounts: PlanAccount[]; silent?: string[] }
 
 const kept = known<PlanAccount[]>()
 
-// One that is used up comes back by itself: it warns, and is not the red of what he has to see to.
-const frees = (l: PlanLimit) => (limitState(l) === 'ok' ? 'ok' : 'close')
-
 function Limit({ limit, own, now, runs }: { limit: PlanLimit; /** His own limits on it, in per cent. */ own?: number[]; now: number; runs: boolean }) {
   const used = share(limit)
   const state = limitState(limit)
@@ -45,7 +42,7 @@ function Limit({ limit, own, now, runs }: { limit: PlanLimit; /** His own limits
       <span className="pl-label" title={limit.label}>
         {limit.label}
       </span>
-      <UsageBar className="pl-track" value={used} measure={limitMeasure(limit)} tone={frees(limit)} marks={own} label={`${limit.label} used`} said={`${text.used}, ${text.left}`} title={pace} />
+      <UsageBar className="pl-track" value={used} measure={limitMeasure(limit)} marks={own} label={`${limit.label} used`} said={`${text.used}, ${text.left}`} title={pace} />
       <span className="pl-numbers num">
         <b>{text.used}</b>
         <span className="pl-left"> · {text.left}</span>
@@ -75,11 +72,11 @@ function Extra({ extra }: { extra: NonNullable<PlanAccount['extra']> }) {
 }
 
 // A month's use against its cap, as a bar like the limits'.
-function Month({ label, limit, used, left, title, past }: { label: string; limit: PlanLimit; used: string; left: string; title?: string; past?: boolean }) {
+function Month({ label, limit, used, left, title }: { label: string; limit: PlanLimit; used: string; left: string; title?: string }) {
   return (
     <div className={`pl-limit ${limitState(limit)}`} role="listitem">
       <span className="pl-label" title={title}>{label}</span>
-      <UsageBar className="pl-track" value={share(limit)} measure="spend" tone={past ? 'stopped' : frees(limit)} label={`${label} used`} said={`${used}, ${left}`} title={used} />
+      <UsageBar className="pl-track" value={share(limit)} measure="spend" label={`${label} used`} said={`${used}, ${left}`} title={used} />
       <span className="pl-numbers num">
         <b>{used}</b>
         <span className="pl-left"> · {left}</span>
@@ -148,7 +145,7 @@ function Account({ account, all, now, away, onOpen, onLimit }: { account: PlanAc
             </span>
           </div>
         )}
-        {cap && <Month label="Spent" title="Counted from your agents' own runs" limit={cap.limit} used={cap.used} left={cap.left} past={share(cap.limit) >= 100} />}
+        {cap && <Month label="Spent" title="Counted from your agents' own runs" limit={cap.limit} used={cap.used} left={cap.left} />}
         {spent && !cap && (
           <div className="pl-limit pl-plain" role="listitem">
             <span className="pl-label">Spent</span>

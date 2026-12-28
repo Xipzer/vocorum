@@ -69,18 +69,6 @@
   --vk-series-1: var(--vk-accent);
   --vk-series-2: var(--vk-pink);
   --vk-series-3: var(--vk-warn);
-  /* What a series measures: the app's hues (`measure`, README). */
-  --vk-measure-speed: #56d9ff;
-  --vk-measure-context: #ae90ff;
-  --vk-measure-memory: #2bd3b5;
-  --vk-measure-cpu: #4ab6ff;
-  --vk-measure-gpu: #d68af2;
-  --vk-measure-disk: #97a5ff;
-  --vk-measure-first: #f285d6;
-  --vk-measure-cache: #6aa2ff;
-  --vk-measure-session: #6fdcdb;
-  --vk-measure-week: #80b2ff;
-  --vk-measure-spend: #e59de8;
   --vk-grid-line: rgb(var(--vk-overlay-rgb) / 0.07);
   /* Shape and type, the app's scale. */
   --vk-r-inline: 4px;
@@ -144,17 +132,6 @@
   --vk-danger-ink: #ffffff;
   --vk-shadow-float: 0 1px 4px rgb(0 0 0 / 0.08), 0 12px 36px rgb(0 0 0 / 0.12);
   --vk-series-3: var(--vk-ok);
-  --vk-measure-speed: #0a9bd0;
-  --vk-measure-context: #7d5bdc;
-  --vk-measure-memory: #0a9181;
-  --vk-measure-cpu: #0f82cc;
-  --vk-measure-gpu: #9d3fbe;
-  --vk-measure-disk: #5f6ce0;
-  --vk-measure-first: #bf3fa2;
-  --vk-measure-cache: #2961ce;
-  --vk-measure-session: #037a84;
-  --vk-measure-week: #3070c7;
-  --vk-measure-spend: #a646ad;
   color-scheme: light;
 }
 :root[data-theme='ash'] {
@@ -782,20 +759,9 @@ th[aria-sort='ascending'] > .vk-sort::after { border-top-width: 0; border-top-co
 .vk-chart-bar { transition: opacity var(--vk-fast); }
 .vk-chart-line { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
 .vk-chart-point { stroke: var(--vk-card); stroke-width: 2; }
-[data-vk-measure='speed'] { --vk-hue: var(--vk-measure-speed); }
-[data-vk-measure='context'] { --vk-hue: var(--vk-measure-context); }
-[data-vk-measure='memory'] { --vk-hue: var(--vk-measure-memory); }
-[data-vk-measure='cpu'] { --vk-hue: var(--vk-measure-cpu); }
-[data-vk-measure='gpu'] { --vk-hue: var(--vk-measure-gpu); }
-[data-vk-measure='disk'] { --vk-hue: var(--vk-measure-disk); }
-[data-vk-measure='first'] { --vk-hue: var(--vk-measure-first); }
-[data-vk-measure='cache'] { --vk-hue: var(--vk-measure-cache); }
-[data-vk-measure='session'] { --vk-hue: var(--vk-measure-session); }
-[data-vk-measure='week'] { --vk-hue: var(--vk-measure-week); }
-[data-vk-measure='spend'] { --vk-hue: var(--vk-measure-spend); }
-.vk-s1 { --vk-is: var(--vk-hue, var(--vk-series-1)); fill: var(--vk-is); stroke: var(--vk-is); color: var(--vk-is); }
-.vk-s2 { --vk-is: var(--vk-hue, var(--vk-series-2)); fill: var(--vk-is); stroke: var(--vk-is); color: var(--vk-is); }
-.vk-s3 { --vk-is: var(--vk-hue, var(--vk-series-3)); fill: var(--vk-is); stroke: var(--vk-is); color: var(--vk-is); }
+.vk-s1 { fill: var(--vk-series-1); stroke: var(--vk-series-1); color: var(--vk-series-1); }
+.vk-s2 { fill: var(--vk-series-2); stroke: var(--vk-series-2); color: var(--vk-series-2); }
+.vk-s3 { fill: var(--vk-series-3); stroke: var(--vk-series-3); color: var(--vk-series-3); }
 .vk-chart-line.vk-s1,
 .vk-chart-line.vk-s2,
 .vk-chart-line.vk-s3 { fill: none; }

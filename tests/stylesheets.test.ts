@@ -389,14 +389,13 @@ test('what is drawn by a number says what it measures, or has a reason not to', 
   expect(levelsIn(dir)).toEqual([])
 })
 
-// A page of bars had a run of colour in each, a glow behind the dial and a tile in the hue under every sign: nothing on it stood out.
-test("a measure's hue is in the drawing alone, and flat", () => {
+// Colour says how full something is. In a tile, a glow or a word beside the bar it would be said again, and nothing on the page stood out.
+test('the colours of the scale are in the drawing alone, and one sheet has them', () => {
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'hues-'))
-  fs.writeFileSync(path.join(folder, 'x.css'), `[data-measure='cpu'] { --hue: var(--measure-cpu); } .page { max-width: var(--measure-wide); } /* color: var(--hue) */
-    .bar { background: color-mix(in srgb, var(--breath, var(--hue)) 17%, transparent); } .bar > i { background: var(--hue); } .line { stroke: var(--hue); }
-    .run { background: linear-gradient(90deg, #000, var(--hue)); } .tile { background: color-mix(in srgb, var(--hue) 14%, transparent); }
-    .glow { box-shadow: 0 0 24px var(--hue); } .word { color: var(--measure-cpu); }`)
-  expect(looseHues(folder)).toEqual(['x.css: background: linear-gradient(90deg, #000, var(--hue))', 'x.css: background: color-mix(in srgb, var(--hue) 14%, transparent)', 'x.css: box-shadow: 0 0 24px var(--hue)', 'x.css: color: var(--measure-cpu)'])
+  fs.writeFileSync(path.join(folder, 'x.css'), `.page { max-width: var(--measure-wide); } /* color: var(--hue) */ .dial { stroke: var(--hue); } .bar > i { background: var(--hue); }
+    .own { background: linear-gradient(90deg, var(--level-ok), var(--level-danger)); } .tile { background: color-mix(in srgb, var(--hue) 14%, transparent); }
+    .glow { box-shadow: 0 0 24px var(--hue); } .word { color: var(--level-warn); }`)
+  expect(looseHues(folder)).toEqual(['x.css: background: linear-gradient(90deg, var(--level-ok), var(--level-danger))', 'x.css: background: color-mix(in srgb, var(--hue) 14%, transparent)', 'x.css: box-shadow: 0 0 24px var(--hue)', 'x.css: color: var(--level-warn)'])
   fs.rmSync(folder, { recursive: true })
   expect(looseHues(dir)).toEqual([])
 })

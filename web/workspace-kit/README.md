@@ -67,7 +67,6 @@ preference is ignored.
 | `--vk-accent`, `--vk-accent-rgb`, `--vk-accent-ink`, `--vk-accent-text` | Brand fill, as `r g b`, text on it, accent as text |
 | `--vk-ok`, `--vk-warn`, `--vk-danger`, `--vk-danger-text`, `--vk-link`, `--vk-pink`, `--vk-cyan` | Signals |
 | `--vk-series-1`, `--vk-series-2`, `--vk-series-3` | Chart series |
-| `--vk-measure-memory`, `--vk-measure-cpu`, … (v3) | What is measured, in the app's hues ("Charts" has the list) |
 | `--vk-fill-hover`, `--vk-fill-selected`, `--vk-fill-press` | State overlays |
 | `--vk-r-inline` (4), `--vk-r-control` (8), `--vk-r-card` (8), `--vk-r-float` (12) | Radii |
 | `--vk-font`, `--vk-mono`, `--vk-control` (32) | Type and control height |
@@ -149,18 +148,6 @@ script, put the spec in the element:
   <script type="application/json">{ "type": "bar", "labels": ["A", "B"], "series": [{ "name": "n", "values": [1, 2] }] }</script>
 </div>
 ```
-
-**What a series measures** (v3 on): with `measure` it has the hue the app gives that on every page, in every theme:
-`speed` (how fast a model writes), `context`, `memory`, `cpu`, `gpu`, `disk`, `first` (the time to the first word),
-`cache` (what came from it), `session` (a plan's limit for hours or a day), `week` (one for a week or longer) and
-`spend` (money).
-
-```js
-series: [{ name: 'Memory', measure: 'memory', values: [41, 44, 52] }]
-```
-
-Leave it out for anything else. Two series of one measure, the memory of two computers, keep the series colours: in one
-hue nobody could tell them apart.
 
 Tables can also be wired by hand: `vk.sortable(table)`, `vk.sortTable(table, column, 'ascending' | 'descending')`.
 For content added after load, call `vk.init(element)`.

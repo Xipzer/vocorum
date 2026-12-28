@@ -1,10 +1,15 @@
-// What is measured has a hue of its own, the same on every page that tells of it, and a warning takes the hue's place at the
-// share it always did (web/src/styles/68-measures.css). A page of nine logins is not a page of nine colours.
+// The one scale of how full something is (web/src/styles/68-measures.css): the parts themselves in every theme, and two pages of them.
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Locator, Page } from 'playwright-core'
+import { createElement as h, type ReactElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { MeasureBar, Spark, type Measure } from '../web/src/Measure.tsx'
+import { UsageBar, UsageRing } from '../web/src/UsageBar.tsx'
 import { openDashboardTab } from './dashboard-tab.ts'
 import { behaviour, startFold, type Fold } from './fold-kit.ts'
 import { rewriteState } from './helpers.ts'
+import { apart, scaleOf, themeFile } from './scale-kit.ts'
+import { about, picture, says } from './scale-page-kit.ts'
 
 let f: Fold
 beforeAll(async () => { if (behaviour) f = await startFold() }, 120_000)
@@ -16,18 +21,15 @@ const limit = (id: string, label: string, used: number, hours: number) => ({ id,
 const login = (who: string, ...limits: object[]) => ({ id: `claude:${who}`, provider: 'Claude', kind: 'plan', name: 'Max', account: `${who}@example.test`, status: 'ok', active: true, active_on: ['studio'], machines: ['studio'], limits, threads: [], read_at: Date.now() })
 const key = (name: string, month: number) => ({ id: `or:${name}`, provider: 'OpenRouter', kind: 'key', name, status: 'ok', active: false, machines: ['studio'], limits: [], spend: { today: 1, month }, spend_limit: { month: 50 }, threads: [], read_at: Date.now() })
 
-/** The one colour each of them is drawn in, by what stands beside it: the name of a token. */
-const hues = (all: Locator, name: string) => all.evaluateAll((all, name) => {
-  const style = getComputedStyle(document.documentElement), plain = (colour: string) => { const i = document.createElement('i'); i.style.color = colour; document.body.append(i); const c = getComputedStyle(i).color; i.remove(); return c }
-  const names = new Map(['--warn-icon', '--danger-icon', ...['cpu', 'memory', 'disk', 'session', 'week', 'spend'].map((m) => `--measure-${m}`)].map((token) => [plain(style.getPropertyValue(token)), token.replace(/^--(measure-)?/, '')]))
-  return all.map((el) => {
-    const drawn = el.querySelector('.db-spark-line, :scope .measure-bar > i, :scope .usage-bar > i')!, look = getComputedStyle(drawn)
-    const at = look.backgroundImage !== 'none' ? 'a run of colour' : look.stroke !== 'none' ? look.stroke : look.backgroundColor
-    return `${el.querySelector(name)!.textContent} ${names.get(at) ?? at}`
-  })
-}, name)
+/** Each of them, the fullest first: how much it is, and what its colour says of that. */
+const read = async (all: Locator) => {
+  const out: Array<[number, number | 'white']> = []
+  for (const one of await all.all()) out.push([Math.round(await one.locator('i').evaluate((el) => Number(getComputedStyle(el).getPropertyValue('--part'))) * 100), await says(one)])
+  return out.sort(([a], [b]) => b - a)
+}
+const asFull = (...all: number[]) => all.map((percent) => [percent, expect.toSatisfy(about(percent), `the colour of ${percent}%`)])
 
-for (const size of ['desktop', 'phone'] as const) test.skipIf(!behaviour)(`${size}: Machines and Usage give one measure one hue, and warn where they always did`, async () => {
+for (const size of ['desktop', 'phone'] as const) test.skipIf(!behaviour)(`${size}: on Machines and on Usage each bar has the colour of how full it is`, async () => {
   const p: Page = await f.page(size)
   await rewriteState(p, (s) => ({ ...s, features: [...new Set([...(s.features ?? []), 'machine-stats', 'plan-usage'])], machines: ['studio', 'laptop', 'shed'], hub_owner: true }))
   await p.route('**/client/overview*', (r) => r.fulfill({ json: { machines: ['studio', 'laptop', 'shed'].map((name) => ({ name, online: true, waiting: 0, running: 0, failed: 0 })), sessions: [], server_time_ms: Date.now() } }))
@@ -43,15 +45,77 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!behaviour)(`${siz
     await panel.locator('.db-meter[role=meter]').nth(8).waitFor()
     // The line of a processor needs two readings.
     await expect.poll(() => panel.locator('.db-spark-line').count(), { timeout: 30_000 }).toBe(3)
-    expect(await hues(panel.locator('.db-meter'), '.db-meter-value')).toEqual(['74% cpu', '40% memory', '2% disk', '75% warn-icon', '89% warn-icon', '74% disk', '90% danger-icon', '0% memory', '97% danger-icon'])
+    expect(await read(panel.locator('.measure-bar:not([data-none])'))).toEqual(asFull(97, 89, 74, 40, 2))
     await openDashboardTab(p, 'Usage', size === 'phone')
     await panel.locator('.db-account').nth(6).waitFor()
-    expect((await hues(panel.locator('.db-account'), '.db-account-name')).sort()).toEqual(['Old key danger-icon', 'Shop key spend', 'Test key warn-icon', 'casey week', 'jamie warn-icon', 'robin session', 'sasha warn-icon'])
+    expect(await read(panel.locator('.db-account .usage-bar'))).toEqual(asFull(100, 100, 82, 80, 79, 36, 9))
     await f.go(p, '#/x/usage')
     await p.locator('.pl-limit .usage-bar').nth(7).waitFor()
-    const page = await hues(p.locator('.pl-limit:has(.usage-bar)'), '.pl-reset')
-    expect((await p.locator('.pl-limit:has(.usage-bar)').evaluateAll((all) => all.map((el) => `${el.closest('.pl-account')!.querySelector('.pl-name')!.textContent!.split('@')[0]}, ${el.querySelector('.pl-label')!.textContent}`))).map((said, i) => `${said}: ${page[i]!.split(' ').at(-1)}`).sort())
-      .toEqual(['Old key, Spent: danger-icon', 'Shop key, Spent: spend', 'Test key, Spent: warn-icon', 'casey, 5-hour limit: session', 'casey, Weekly limit: week', 'jamie, 5-hour limit: warn-icon', 'robin, Daily limit: session', 'sasha, Weekly limit: warn-icon'])
+    expect(await read(p.locator('.pl-limit .usage-bar'))).toEqual(asFull(100, 100, 82, 80, 79, 36, 12, 9))
     expect(await p.locator('.usage-bar').evaluateAll((all) => [...new Set(all.map((el) => el.getBoundingClientRect().height))])).toEqual([6])
   } finally { await p.context().close() }
 }, 90_000)
+
+/** The parts as the app draws them, on a page of it with nothing else, in a theme. */
+async function drawn(p: Page, theme: string | undefined, all: Record<string, ReactElement>) {
+  await p.evaluate(([theme, html]) => {
+    if (theme) document.documentElement.dataset['theme'] = theme
+    else delete document.documentElement.dataset['theme']
+    document.body.innerHTML = html!
+  }, [theme, renderToStaticMarkup(h('div', { style: { position: 'fixed', inset: 0, padding: 20, display: 'grid', gridTemplateColumns: '300px', alignContent: 'start', gap: 8, background: 'var(--bg-2)' } }, Object.entries(all).map(([name, part]) => h('div', { key: name, 'data-part': name }, part))))] as const)
+  return (name: string) => p.locator(`[data-part="${name}"] > *`)
+}
+const bar = (of: Measure, percent: number, late?: boolean) => h(MeasureBar, { of, part: percent / 100, ...(late && { late }) })
+const THEMES = [undefined, 'dark', 'ash', 'onyx', 'light']
+
+test.skipIf(!behaviour)('in every theme: green, over amber to red by how full it is, white where that says nothing, and one step is no jump from the next', async () => {
+  const p = await f.page('desktop', {}, { scale: 2 })
+  try {
+    await f.go(p, `#/c/${f.demo.kimaki.id}`)
+    for (const theme of THEMES) {
+      const { at, white } = scaleOf(themeFile(theme)), steps = Array.from({ length: 101 }, (_, i) => i)
+      const part = await drawn(p, theme, {
+        ...Object.fromEntries([30, 85, 97].flatMap((n) => [[`context ${n}`, bar('context', n)], [`week ${n}`, h(UsageBar, { measure: 'week', value: n })], [`ring ${n}`, h(UsageRing, { measure: 'context', value: n })]])),
+        ...Object.fromEntries((['speed', 'first', 'cache', 'share'] as const).map((of) => [of, bar(of, 97)])),
+        'late 88': bar('memory', 88, true), 'late 96': bar('memory', 96, true), 'late 100': bar('memory', 100, true),
+        close: h(UsageBar, { measure: 'week', value: 20, tone: 'close' }), stopped: h(UsageBar, { measure: 'week', value: 40, tone: 'stopped' }), 'close at 90': h(UsageBar, { measure: 'week', value: 90, tone: 'close' }),
+        ...Object.fromEntries([30, 80, 95].map((n) => [`line ${n}`, h('div', { 'data-measure': 'cpu' }, h(Spark, { values: [n, n] }))])), 'line of speed': h('div', { 'data-measure': 'speed' }, h(Spark, { values: [95, 95] })),
+        scale: h('div', { style: { display: 'flex' } }, steps.map((n) => h('i', { key: n, 'data-measure': 'context', style: { flex: 'none', width: 2, height: 4, background: 'var(--hue)', '--part': n / 100 } }))),
+      })
+      const said: Record<string, unknown> = {}, colour = (percent: number) => expect.toSatisfy(about(percent), `the colour of ${percent}%`)
+      for (const name of [...[30, 85, 97].flatMap((n) => [`context ${n}`, `week ${n}`, `ring ${n}`]), 'speed', 'first', 'cache', 'share', 'late 88', 'late 96', 'late 100', 'close', 'stopped', 'close at 90']) said[name] = await says(part(name))
+      expect(said, theme).toEqual({
+        ...Object.fromEntries([30, 85, 97].flatMap((n) => ['context', 'week', 'ring'].map((of) => [`${of} ${n}`, colour(n)]))),
+        speed: 'white', first: 'white', cache: 'white', share: 'white', 'late 88': colour(30), 'late 96': colour(80), 'late 100': colour(100), close: colour(80), stopped: colour(100), 'close at 90': colour(90),
+      })
+      // A line's colour goes by height: a peak is seen as one.
+      for (const [name, is] of [['line 30', white], ['line 80', at(0.8)], ['line 95', at(0.95)], ['line of speed', white]] as const) {
+        const line = part(name).locator('svg'), seen = await picture(line), high = 1 - Number(/\d+/.exec(name)?.[0] ?? 95) / 100
+        expect(apart(seen.at(seen.width / 2, high * seen.height), is), `${theme}: ${name}`).toBeLessThan(0.04)
+      }
+      const scale = await picture(part('scale')), seen = steps.map((n) => scale.at(n * 4 + 2, 4))
+      expect(Math.max(...seen.map((c, n) => apart(c, at(n / 100)))), `${theme}: as the sheet's numbers say`).toBeLessThan(0.01)
+      expect(Math.max(...seen.slice(1).map((c, n) => apart(c, seen[n]!))), `${theme}: from one hundredth to the next`).toBeLessThan(0.025)
+    }
+  } finally { await p.context().close() }
+}, 120_000)
+
+test.skipIf(!behaviour)('a bar that fills up takes its colour along on the way, and at rest nothing of it runs', async () => {
+  const p = await f.page('desktop', {}, { motion: true, scale: 2 })
+  try {
+    await f.go(p, `#/c/${f.demo.kimaki.id}`)
+    const part = await drawn(p, undefined, { bar: bar('memory', 20), ring: h(UsageRing, { measure: 'memory', value: 20 }) })
+    for (const name of ['bar', 'ring']) {
+      const on = (percent: number) => part(name).evaluate((el, to) => {
+        const drawn = el.querySelector('i')!
+        drawn.style.setProperty('--part', String(to))
+        const [way, ...more] = drawn.getAnimations() as CSSTransition[]
+        way!.pause(); way!.currentTime = Number(way!.effect!.getComputedTiming().duration) / 4
+        return [way!.transitionProperty, more.length, Number(getComputedStyle(drawn).getPropertyValue('--part'))] as const
+      }, percent / 100)
+      const [property, more, now] = await on(97)
+      expect([property, more], name).toEqual(['--part', 0])
+      expect(now, name).toBeGreaterThan(0.21); expect(now, name).toBeLessThan(0.96)
+    }
+  } finally { await p.context().close() }
+}, 60_000)
