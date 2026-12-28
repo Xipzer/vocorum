@@ -48,6 +48,8 @@ pub mod page {
     fn vocorum_page_front(webview: *const c_void);
     fn vocorum_page_leaves(webview: *const c_void);
     fn vocorum_page_gone(webview: *const c_void);
+    #[cfg(target_abi = "sim")]
+    fn vocorum_layers(webview: *const c_void, what: *const std::ffi::c_char, to: *const std::ffi::c_char);
   }
 
   /// # Safety
@@ -66,6 +68,15 @@ pub mod page {
   /// `webview` is a living WKWebView.
   pub unsafe fn gone(webview: *const c_void) {
     vocorum_page_gone(webview)
+  }
+
+  /// For a test: the window's layers, or what a picture of it costs, written to the file `to` (Layers.swift).
+  ///
+  /// # Safety
+  /// `webview` is a living WKWebView.
+  #[cfg(target_abi = "sim")]
+  pub unsafe fn layers(webview: *const c_void, what: &std::ffi::CStr, to: &std::ffi::CStr) {
+    vocorum_layers(webview, what.as_ptr(), to.as_ptr())
   }
 }
 

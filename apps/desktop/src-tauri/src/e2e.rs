@@ -5,7 +5,8 @@
 //! the page runs it and posts what came out to /app/e2e/answer/<n>, which is `answer-<n>.json` there. More words:
 //! "app" shows the window, "link" gives the app the address in the second line, "rested" says that the pages which only
 //! rest have done so for long enough, "leave" is his leaving the computer (lock.rs), "face" with "yes" or "no" is his
-//! answer to the lock's question from then on (at first "yes"), "tray" with a row's id chooses it in the tray's menu, "keys" asks an iPhone or iPad whether the page in front has the keyboard.
+//! answer to the lock's question from then on (at first "yes"), "tray" with a row's id chooses it in the tray's menu, "keys" asks an iPhone or iPad whether the page in front has the keyboard,
+//! "layers" with "read" what the system must draw of the window there, and with "cost" what a picture of it takes (Layers.swift).
 
 use std::path::PathBuf;
 use std::time::Duration;
@@ -55,6 +56,14 @@ pub fn start(app: &AppHandle) {
         }).is_ok());
         if !told {
           eprintln!("[vocorum] no page is in front");
+        }
+        continue;
+      }
+      #[cfg(all(target_os = "ios", target_abi = "sim"))]
+      if page == "layers" {
+        let (what, to) = (std::ffi::CString::new(script.trim()), std::ffi::CString::new(dir.join(format!("answer-{n}.json")).to_string_lossy().as_bytes()));
+        if let (Ok(what), Ok(to), Some(window)) = (what, to, shell(&app).front().window()) {
+          let _ = window.with_webview(move |web| unsafe { vocorum_photos::page::layers(web.inner().cast_const(), &what, &to) });
         }
         continue;
       }
