@@ -136,8 +136,12 @@
   border-color: var(--accent-mark);
 }
 
-/* Phones: the existing bottom sheet, the banner along its top under the grab. */
+/* Phones: the existing bottom sheet, the banner along its top under the grab. It lies on the frame's own ground, not on a
+   sheet's, as Discord's does in Dark and in Onyx; what stands on it is one step off that. */
 .sheet-layer.phone .sheet.profile-sheet {
+  --sheet: var(--bg-1);
+  --group: var(--ground-card);
+  --group-line: var(--line);
   max-width: none;
   padding: 0 0 var(--sheet-foot);
 }
@@ -162,7 +166,7 @@
   margin-top: 9px;
   padding: 0 16px;
   gap: 24px;
-  box-shadow: inset 0 -1px var(--line-raised);
+  box-shadow: inset 0 -1px var(--line);
 }
 .sheet-layer.phone .profile-body .tab {
   flex: 1 1 auto;
@@ -281,8 +285,8 @@
   min-height: 42px;
   padding: 0 13px;
   border-radius: 16px;
-  background: var(--bg-4);
-  box-shadow: inset 0 0 0 1px var(--line-raised), var(--shadow-float);
+  background: var(--bg-3);
+  box-shadow: inset 0 0 0 1px var(--line-card), var(--shadow-float);
   color: var(--text);
   font: italic 400 16px/20px var(--font);
   text-align: left;
@@ -293,7 +297,7 @@
   position: absolute;
   border-radius: 50%;
   background: inherit;
-  box-shadow: inset 0 0 0 1px var(--line-raised);
+  box-shadow: inset 0 0 0 1px var(--line-card);
 }
 .self-sheet .profile-bubble::before {
   top: -16px;
@@ -317,24 +321,22 @@
   height: 16px;
   border-radius: 50%;
   background: var(--text-strong);
-  color: var(--bg-4);
+  color: var(--bg-3);
 }
 /* An iPad's banner and picture are the small card's. */
 .sheet-layer.tablet .self-sheet .profile-bubble {
   top: 97px;
   left: 106px;
 }
-.self-sheet .profile-bubble span,
-.self-sheet .profile-bubble {
+/* Its words give way, not the bubble: a round box that clips one way only clips the other as well on an iPhone, and the discs
+   over it were gone there. With room for the last slanted letter, which leans over its end. */
+.self-sheet .profile-bubble span {
+  min-width: 0;
+  padding-right: 3px;
+  margin-right: -3px;
   overflow: clip visible;
   text-overflow: ellipsis;
   white-space: nowrap;
-  min-width: 0;
-}
-/* Room for the last slanted letter, which leans over its end. */
-.self-sheet .profile-bubble span {
-  padding-right: 3px;
-  margin-right: -3px;
 }
 .sheet-layer.phone:not(.tablet) .profile-sheet .profile-body {
   padding-top: 62px;
@@ -429,8 +431,8 @@
   z-index: -1;
   inset: 0;
   border-radius: 16px;
-  background: var(--bg-4);
-  box-shadow: inset 0 0 0 1px var(--line-raised), var(--shadow-float);
+  background: var(--group);
+  box-shadow: inset 0 0 0 1px var(--line), var(--shadow-float);
 }
 /* The page darkens to its foot, edge to edge: from 10 above the bar evenly down to the screen's
    edge, so that a row beside the bar is still there and goes with it (Discord: 91% of a card's own

@@ -14,6 +14,7 @@
   --sheet: #121214;
   --group: #000000;
   --group-line: #242426;
+  --ground-card: #0c0c0d;
   --first-card: var(--bg-4);
   /* A voice message's pill as Discord draws it: #121213 with a #2d2d2f edge, the speed key #222224. */
   --voice-pill: #121213;
@@ -215,13 +216,14 @@
   --measure-week: #80b2ff;
   --measure-spend: #e59de8;
 }
-/* On a phone and an iPad a sheet and the cards on it are one step apart, by the same two steps as in Dark
-   (theme-discord-dark.css), where they are measured: the card is the hover's fill on the sheet, its rule Discord's
-   faintest on the card. */
+/* On a phone and an iPad a sheet, the cards on it, their rules and a field on it: measured in the Settings of Discord's
+   iPhone app in this theme. */
 @media (max-width: 767px), (pointer: coarse) and (max-height: 599px), (pointer: coarse) and (min-height: 600px) {
   :root[data-theme='onyx'] {
     --sheet: #0a0a0c;
-    --group: #1b1b1e;
-    --group-line: #2a2a2d;
+    --group: #151517;
+    --group-line: #2f2e32;
+    --field-bg: #09090b;
+    --field-line: #2b2a2d;
   }
 }

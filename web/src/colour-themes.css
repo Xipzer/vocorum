@@ -196,6 +196,7 @@
   --colour-raised: color-mix(in oklab, var(--bg-4) 67%, var(--theme-tint));
   --colour-sheet: color-mix(in oklab, var(--sheet) 67%, var(--theme-tint));
   --colour-group: color-mix(in oklab, var(--group) 67%, var(--theme-tint));
+  --colour-ground-card: color-mix(in oklab, var(--ground-card) 67%, var(--theme-tint));
   --colour-surface: color-mix(in oklab, var(--card-surface) 67%, var(--theme-tint));
   --colour-menu: color-mix(in oklab, var(--menu-bg) 67%, var(--theme-tint));
   --colour-float: color-mix(in oklab, var(--float-bg) 67%, var(--theme-tint));
@@ -269,6 +270,7 @@
   --bg-4: var(--colour-raised);
   --sheet: var(--colour-sheet);
   --group: var(--colour-group);
+  --ground-card: var(--colour-ground-card);
   --card-surface: var(--colour-surface);
   --menu-bg: var(--colour-menu);
   --float-bg: var(--colour-float);
