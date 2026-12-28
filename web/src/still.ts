@@ -19,6 +19,11 @@
 // Nor does it run where it is out of view: the outlines above nearly every chat, which stand for the page before the
 // one that is loaded, a busy thread further down the list. Its element carries data-unseen meanwhile. Under a phone's
 // other pane (pane-rest.ts) it carries data-rests.
+//
+// Paused is not enough on Apple's systems. What moves or grows there without end is moved by the system, on a layer of its
+// own, and for as long as a layer has such a motion the whole screen is drawn anew at its full rate, though all of them are
+// paused: 60 pictures a second of a chat in which nothing moved. In steps a motion is the page's own and on no layer. So it
+// goes in steps while it is paused (pace): it stands as it stood, no picture is drawn, and it goes on from there by the system.
 
 export const AMBIENT_HZ = 60
 export const FAST_HZ = 120
@@ -38,20 +43,59 @@ const ROUND_MS = 60_000
 const MOVES = ['transform', 'translate', 'rotate', 'scale', 'offsetDistance']
 
 const endless = (a: Animation) => (a.effect?.getComputedTiming().iterations ?? 1) === Infinity
+const targetOf = (a: Animation) => (a.effect as KeyframeEffect | null)?.target
+/** Paused by the stylesheet (--ambient). */
+const paused = (a: Animation) => 'still' in document.documentElement.dataset || Boolean(targetOf(a)?.matches('[data-unseen], [data-rests]'))
+// The display is faster than FAST_HZ.
+let fast = false
+// Each that goes in steps, by this.
+const stepped = new WeakSet<Animation>()
+/** In steps while it is paused, or while the display is a fast one; else as it was made. */
+function pace(animations: Iterable<Animation>) {
+  const change: Array<[a: Animation, easing: string]> = []
+  for (const a of animations) {
+    if ((fast || paused(a)) === stepped.has(a)) continue
+    if (stepped.has(a)) change.push([a, 'linear'])
+    else {
+      // Every motion of a stylesheet has its curve in its keyframes. One made with a curve of its own keeps it.
+      const { iterations, duration, easing } = a.effect!.getComputedTiming()
+      if (iterations === Infinity && easing === 'linear' && a.playState !== 'idle') change.push([a, `steps(${Math.max(1, Math.round(Number(duration) / BEAT))})`])
+    }
+  }
+  // All are read before one is written: what is read of the next would have the page's styles worked out anew.
+  for (const [a, easing] of change) {
+    if (!stepped.delete(a)) stepped.add(a)
+    a.effect?.updateTiming({ easing })
+    if (fast) together(a)
+  }
+}
+// All change on the same beat, or two that change by turns would draw twice as often.
+const together = (a: Animation) => void a.ready.then(() => {
+  if (a.playState === 'running') a.startTime = Math.round(Number(a.startTime) / BEAT) * BEAT
+}, () => {})
 
 // Said on each that moves and not on the pane: --ambient is inherited, and all in the pane would be styled anew for it
 // as he opens or leaves a chat.
-const under = new WeakSet<Element>()
-const goUnder = (animations: Animation[]) => { for (const a of animations) if (endless(a)) (a.effect as KeyframeEffect | null)?.target?.setAttribute('data-rests', '') }
+const under = new WeakMap<Element, Set<Animation>>()
+const goUnder = (pane: Element, animations: Animation[]) => {
+  const own = animations.filter(endless)
+  for (const a of own) {
+    targetOf(a)?.setAttribute('data-rests', '')
+    under.get(pane)!.add(a)
+  }
+  pace(own)
+}
 /** Endless motion in `pane` stands still, also what starts there meanwhile. */
 export function stillIn(pane: Element, on: boolean) {
   if (under.has(pane) === on) return
   if (on) {
-    under.add(pane)
-    goUnder(pane.getAnimations({ subtree: true }))
+    under.set(pane, new Set())
+    goUnder(pane, pane.getAnimations({ subtree: true }))
   } else {
+    const rested = under.get(pane)!
     under.delete(pane)
     for (const el of pane.querySelectorAll('[data-rests]')) el.removeAttribute('data-rests')
+    pace(rested)
   }
 }
 
@@ -80,9 +124,6 @@ export function playOver(el: Element, frames: Keyframe[], timing: KeyframeAnimat
 }
 
 export function installStill(root: HTMLElement = document.documentElement) {
-  // Each animation held to the pace.
-  const paced = new WeakSet<Animation>()
-  let fast = false
   let measuring = 0
   const still = () => 'still' in root.dataset
   const watched = new WeakSet<Element>()
@@ -111,7 +152,7 @@ export function installStill(root: HTMLElement = document.documentElement) {
         effect.updateTiming({ duration: Number(duration) * rounds })
       })
     }
-    // All are read before one is written: what is read of the next would have the page's styles worked out anew.
+    // As in pace: all are read before one is written.
     for (const write of longer) write()
   }
   // Those that belong together (a run's three dots, rising from behind the box) come into sight a few frames apart: one
@@ -119,20 +160,22 @@ export function installStill(root: HTMLElement = document.documentElement) {
   const stood = new WeakMap<Animation, { began: CSSNumberish; from: number }>()
   const view = new IntersectionObserver((entries) => {
     for (const { target, isIntersecting } of entries) {
-      const own = target.getAnimations().filter(endless)
+      const all = target.getAnimations({ subtree: true }).filter((a) => targetOf(a) === target && endless(a))
+      const own = all.filter((a) => !(a.effect as KeyframeEffect).pseudoElement)
       if (!isIntersecting) for (const a of own) if (a.playState === 'running' && a.startTime !== null) stood.set(a, { began: a.startTime, from: performance.now() })
       target.toggleAttribute('data-unseen', !isIntersecting)
+      pace(all)
       if (isIntersecting) for (const a of own) {
         const was = stood.get(a)
         if (was && performance.now() - was.from < MOMENT_MS) void a.ready.then(() => { if (a.playState === 'running') a.startTime = was.began }, () => {})
       }
-      if (fast && isIntersecting) for (const a of target.getAnimations({ subtree: true })) if (paced.has(a)) together(a)
+      if (fast && isIntersecting) for (const a of all) if (stepped.has(a)) together(a)
       if (isIntersecting) inStep(own)
     }
   }, { rootMargin: NEAR, scrollMargin: NEAR } as IntersectionObserverInit)
   const watch = (animations: Animation[]) => {
     for (const a of animations) {
-      const el = endless(a) ? (a.effect as KeyframeEffect | null)?.target : undefined
+      const el = endless(a) ? targetOf(a) : undefined
       if (!el || watched.has(el)) continue
       watched.add(el)
       view.observe(el)
@@ -149,25 +192,6 @@ export function installStill(root: HTMLElement = document.documentElement) {
       for (const a of all) if (a.startTime !== first) a.startTime = first
     })
   }
-  // All change on the same beat, or two that change by turns would draw twice as often.
-  const together = (a: Animation) => void a.ready.then(() => {
-    if (a.playState === 'running') a.startTime = Math.round(Number(a.startTime) / BEAT) * BEAT
-  }, () => {})
-  const take = (animations: Animation[]) => {
-    if (!fast) return
-    for (const a of animations) {
-      if (paced.has(a) || !endless(a) || a.playState === 'idle') continue
-      const { duration, easing } = a.effect!.getComputedTiming()
-      // Every motion of a stylesheet has its curve in its keyframes. One made with a curve of its own keeps it.
-      if (easing !== 'linear') continue
-      paced.add(a)
-      a.effect!.updateTiming({ easing: `steps(${Math.max(1, Math.round(Number(duration) / BEAT))})` })
-      together(a)
-    }
-  }
-  const release = () => {
-    for (const a of document.getAnimations()) if (paced.delete(a)) a.effect!.updateTiming({ easing: 'linear' })
-  }
   // A CSS animation announces itself when it starts, paused or not; its element's own animations
   // and its pseudo-elements' are taken then.
   // Rows that load start theirs by the dozen in one frame. They are taken together at the end of the events, before it is drawn.
@@ -181,13 +205,13 @@ export function installStill(root: HTMLElement = document.documentElement) {
       const all = new Set<Animation>()
       for (const el of begun) {
         const animations = el.getAnimations({ subtree: true }), pane = el.closest('[data-covered]')
-        if (pane && under.has(pane)) goUnder(animations)
+        if (pane && under.has(pane)) goUnder(pane, animations)
         for (const a of animations) all.add(a)
       }
       begun.clear()
       watch([...all])
       lengthen([...all])
-      take([...all])
+      pace(all)
       inStep([...all])
     })
   }
@@ -207,8 +231,7 @@ export function installStill(root: HTMLElement = document.documentElement) {
       if (gaps.length < LOOK) return
       const wasFast = fast
       fast = fastDisplay(gaps)
-      if (fast && !wasFast) take(document.getAnimations())
-      else if (!fast && wasFast) release()
+      if (fast !== wasFast) pace(document.getAnimations())
     }
     measuring = requestAnimationFrame(frame)
   }
@@ -216,11 +239,13 @@ export function installStill(root: HTMLElement = document.documentElement) {
   const update = () => {
     if (document.visibilityState !== 'visible' || !document.hasFocus()) {
       root.dataset['still'] = ''
+      pace(document.getAnimations())
       return
     }
     delete root.dataset['still']
     const all = document.getAnimations()
-    if (fast) for (const a of all) if (paced.has(a)) together(a)
+    pace(all)
+    if (fast) for (const a of all) if (stepped.has(a)) together(a)
     inStep(all)
     measure()
   }
@@ -233,7 +258,6 @@ export function installStill(root: HTMLElement = document.documentElement) {
   document.addEventListener('visibilitychange', update)
   return () => {
     if (measuring) cancelAnimationFrame(measuring)
-    release()
     view.disconnect()
     document.removeEventListener('animationstart', started, true)
     cancelAnimationFrame(taking)
@@ -241,5 +265,7 @@ export function installStill(root: HTMLElement = document.documentElement) {
     window.removeEventListener('blur', update)
     document.removeEventListener('visibilitychange', update)
     delete root.dataset['still']
+    fast = false
+    pace(document.getAnimations())
   }
 }

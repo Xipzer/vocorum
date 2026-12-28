@@ -72,6 +72,9 @@ test.skipIf(!behaviour)('what goes on for ever in the pane beneath rests: signs,
     const goes = (pane: string) => p.evaluate((pane) => {
       const all = document.querySelector(`.app > ${pane}`)!.getAnimations({ subtree: true }).filter((a) => a.effect!.getComputedTiming().iterations === Infinity && !(a.effect as KeyframeEffect).target!.hasAttribute('data-unseen'))
       const on = all.filter((a) => a.playState === 'running').length
+      // Paused on its layer, Apple's systems draw the whole screen for it at the full rate (still.ts).
+      const held = all.find((a) => (a.playState === 'paused') !== a.effect!.getTiming().easing!.startsWith('steps('))
+      if (held) return `${(held as CSSAnimation).animationName} ${held.playState} ${held.effect!.getTiming().easing}`
       return all.length < 3 ? 'none there' : on === all.length ? 'all' : on ? `${on} of ${all.length}` : 'none'
     }, pane)
     const seconds = () => p.evaluate(() => ['.working-for', '.job-card .job-fresh'].map((s) => document.querySelector(`.app > .chat ${s}`)!.textContent!))

@@ -50,6 +50,9 @@ async function open(f: Fold, busy: ThreadChannel): Promise<Page> {
 const ran = (p: Page) => p.evaluate(() => document.getAnimations().filter((a) => (a.effect?.getComputedTiming().iterations ?? 1) === Infinity).reduce((t, a) => t + Number(a.currentTime ?? 0), 0))
 const states = (p: Page) => p.evaluate(() => [...new Set(document.getAnimations().filter((a) => (a.effect?.getComputedTiming().iterations ?? 1) === Infinity).map((a) => a.playState))])
 const steps = (p: Page) => p.evaluate(() => [...new Set(document.getAnimations().filter((a) => a.effect?.getTiming().iterations === Infinity).map((a) => String(a.effect!.getTiming().easing).split('(')[0]))])
+// Apple's systems draw the whole screen at its full rate for a layer with an endless motion, paused or not (still.ts). In steps
+// it is on none. Those that are otherwise:
+const misplaced = (p: Page) => p.evaluate(() => document.getAnimations().filter((a) => a.effect?.getTiming().iterations === Infinity && (a.playState === 'paused') !== a.effect!.getTiming().easing!.startsWith('steps(')).map((a) => `${(a as CSSAnimation).animationName} ${a.playState} ${a.effect!.getTiming().easing}`))
 const recalcs = async (p: Page) => {
   const cdp = await p.context().newCDPSession(p)
   await cdp.send('Performance.enable')
@@ -70,6 +73,27 @@ async function frames(p: Page) {
   await cdp.detach()
   return drawn.length
 }
+
+test.skipIf(!behaviour)('paused, endless motion is on no layer; it looks as it did, and goes on from there on its own', async () => {
+  const p = await open(f, busy)
+  try {
+    await focus(p, true)
+    expect(await states(p)).toEqual(['running'])
+    expect(await misplaced(p)).toEqual([])
+    const looks = () => p.evaluate(() => [...document.querySelectorAll('.working-dots i')].map((el) => { const { opacity, transform } = getComputedStyle(el); return [Number(opacity), ...(transform.match(/-?[\d.]+(?=[,)])/g) ?? []).map(Number)] }))
+    // Paused by the page's own hand first, so that what it shows is known before the window is left.
+    await focus(p, false)
+    expect(await states(p)).toEqual(['paused'])
+    expect(await misplaced(p)).toEqual([])
+    const held = await looks(), at = await ran(p)
+    await p.evaluate(() => { for (const a of document.getAnimations()) if (a.effect?.getTiming().iterations === Infinity) a.effect.updateTiming({ easing: 'linear' }) })
+    for (const [i, own] of (await looks()).entries()) for (const [n, x] of own.entries()) expect(Math.abs(x - held[i]![n]!)).toBeLessThan(0.1)
+    await focus(p, true)
+    expect(await states(p)).toEqual(['running'])
+    expect(await misplaced(p)).toEqual([])
+    expect(await ran(p)).toBeGreaterThanOrEqual(at)
+  } finally { await p.context().close() }
+})
 
 test.skipIf(!behaviour)('endless motion holds still while the window is not in use, and moves again when it is', async () => {
   const p = await open(f, busy)
@@ -150,8 +174,11 @@ test.skipIf(!behaviour).each(['60 Hz', 'fast'])('endless motion out of view hold
   const time = () => p.evaluate(() => Number(document.querySelector('#probe > i')!.getAnimations()[0]!.currentTime))
   const runs = async () => { const was = await time(); await p.waitForTimeout(300); return (await time()) - was }
   await expect.poll(runs).toBe(0)
+  const inSteps = () => p.evaluate(() => document.querySelector('#probe > i')!.getAnimations()[0]!.effect!.getTiming().easing!.startsWith('steps('))
+  expect(await inSteps()).toBe(true)
   await p.evaluate(() => { document.getElementById('probe')!.scrollTop = 5000 })
   await expect.poll(runs).toBeGreaterThan(150)
+  if (rate !== 'fast') expect(await inSteps()).toBe(false)
   const on = await time()
   await p.evaluate(() => { document.getElementById('probe')!.scrollTop = 0 })
   await expect.poll(runs).toBe(0)
