@@ -305,11 +305,11 @@ async function starts(size: Size, had = 30) {
   await p.waitForTimeout(2500)
   const line = Promise.withResolvers<void>(), page = Promise.withResolvers<void>(), again = Promise.withResolvers<void>()
   const asked: string[] = []
-  let states = 0, sent = 0
+  let states = 0, sent = 0, heard = 0
   await p.routeWebSocket('**/client/events', async (client) => {
     await line.promise
     const server = client.connectToServer()
-    server.onMessage((raw) => client.send(raw))
+    server.onMessage((raw) => { client.send(raw); heard++ })
   })
   await p.route(`**/client/channels/${th.id}/messages?*`, async (route) => {
     const q = new URL(route.request().url()).searchParams
@@ -325,17 +325,17 @@ async function starts(size: Size, had = 30) {
     await again.promise
     await route.fulfill({ response }).catch(() => {})
   })
-  return { ...at, later, asked, states: () => states, line: line.resolve, page: page.resolve, again: again.resolve, end: async () => { line.resolve(); page.resolve(); again.resolve(); await p.context().close() } }
+  return { ...at, later, asked, greeted: () => heard > 0, line: line.resolve, page: page.resolve, again: again.resolve, end: async () => { line.resolve(); page.resolve(); again.resolve(); await p.context().close() } }
 }
 const stands = (p: Page, last: string, newest: string) => expect.poll(() => view(p, last, newest), { timeout: 5000 }).toMatchObject({ off: 0, line: true, newest: false })
 
 for (const [size, greets] of inTurn((['phone', 'desktop'] as const).flatMap((size) => [false, true].map((greets) => [size, greets] as const)), 2))
   test.skipIf(!behaviour)(`${size}: a start into a chat with more new than one page is at his place with the first answer, ${greets ? 'the greeting before it' : 'before the greeting'}`, async () => {
-    const { p, last, later, asked, states, line, page, end } = await starts(size)
+    const { p, last, later, asked, greeted, line, page, end } = await starts(size)
     try {
       if (greets) line()
       await p.reload()
-      if (greets) await expect.poll(states).toBe(2)
+      if (greets) await expect.poll(greeted).toBe(true)
       else await expect.poll(() => asked.length).toBe(1)
       await p.waitForTimeout(500)
       expect(asked).toEqual(['newest, with his place'])
@@ -344,6 +344,21 @@ for (const [size, greets] of inTurn((['phone', 'desktop'] as const).flatMap((siz
       expect(asked).toEqual(['newest, with his place'])
     } finally { await end() }
   }, 90_000)
+
+test.skipIf(!behaviour)('phone: opened on what it kept, the hub slow with its state, the chat is asked for once', async () => {
+  const { p, last, later, asked, line, page, end } = await starts('phone'), state = Promise.withResolvers<void>()
+  try {
+    await p.route(/\/client\/state$/, async (r) => { await state.promise; await r.fallback() })
+    page()
+    await p.reload()
+    await expect.poll(() => asked.length).toBe(1)
+    await p.waitForTimeout(3000)
+    state.resolve()
+    line()
+    await stands(p, last, later.at(-1)!)
+    expect(asked).toEqual(['newest, with his place'])
+  } finally { await end() }
+}, 90_000)
 
 test.skipIf(!behaviour)('phone: what is deleted and edited before the greeting, which nobody told the app, is so once the greeting is there', async () => {
   const { th, p, last, later, line, page, again, end } = await starts('phone')
@@ -361,11 +376,11 @@ test.skipIf(!behaviour)('phone: what is deleted and edited before the greeting, 
 }, 90_000)
 
 test.skipIf(!behaviour)('phone: what is deleted while that answer is on its way is not drawn', async () => {
-  const { th, p, last, later, states, line, page, end } = await starts('phone')
+  const { th, p, last, later, greeted, line, page, end } = await starts('phone')
   try {
     line()
     await p.reload()
-    await expect.poll(states).toBe(2)
+    await expect.poll(greeted).toBe(true)
     await (await th.messages.fetch(later[2]!)).delete()
     await f.hub.events.flush()
     await p.waitForTimeout(500)
@@ -389,7 +404,7 @@ test.skipIf(!behaviour)('phone: he read on elsewhere: the start is at the place 
 }, 90_000)
 
 for (const moves of [false, true]) test.skipIf(!behaviour)(`phone: read on elsewhere between the first answer and the greeting: ${moves ? 'he has moved' : 'he is at his place'}, and nothing moves under him`, async () => {
-  const { th, p, last, later, states, line, page, again, end } = await starts('phone')
+  const { th, p, last, later, greeted, line, page, again, end } = await starts('phone')
   try {
     await p.reload()
     page()
@@ -399,7 +414,7 @@ for (const moves of [false, true]) test.skipIf(!behaviour)(`phone: read on elsew
     const top = () => pane(p).locator(`#m-${later[3]}`).evaluate((el) => Math.round(el.getBoundingClientRect().top)), at = await top()
     await f.hub.store.setRead(f.owner, [[th.id, later[60]!]])
     line()
-    await expect.poll(states).toBe(2)
+    await expect.poll(greeted).toBe(true)
     again()
     await p.waitForTimeout(1500)
     expect(Math.abs(await top() - at)).toBeLessThanOrEqual(1)

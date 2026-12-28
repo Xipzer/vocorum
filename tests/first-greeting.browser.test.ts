@@ -7,6 +7,7 @@ import type { Page } from 'playwright-core'
 import type { TextChannel } from 'discord.js'
 import { api, type HubState, type HubStateIn, type Message } from '../web/src/api.ts'
 import { store } from '../web/src/store.ts'
+import { isHeld } from '../src/held-line.ts'
 import { behaviour, MODES, startFold, type Fold } from './fold-kit.ts'
 
 describe('the store', () => {
@@ -322,12 +323,16 @@ describe('the app', () => {
     })
     return { asked: () => asked, read: () => read, release: () => go.resolve() }
   }
-  /** The event connection, not open before `open`. In the app its shell had it open already, and greets the page with no number. */
+  /** The event connection, not open before `open`. In the app its shell had it open already, and greets the page with no number.
+   *  The hub kept nothing for it meanwhile (held-line.ts), as one that started again in between: all is read again. */
   async function stream(p: Page, shell: boolean) {
-    const go = Promise.withResolvers<void>()
+    const go = Promise.withResolvers<void>(), state = p.waitForResponse(/\/client\/state$/)
     let greeted = 0
     await p.routeWebSocket('**/client/events', async (client) => {
       await go.promise
+      // A state answered after it would count this line, and nothing would be read again.
+      await state
+      for (const [socket] of f.hub.events['sockets']) if (isHeld(socket)) socket.terminate()
       const server = client.connectToServer()
       server.onMessage((raw) => {
         const hello = String(raw).startsWith('{"t":"HELLO"')
@@ -380,6 +385,8 @@ describe('the app', () => {
         await expect.poll(first.read).toBe(1)
         events.open()
         await expect.poll(state.read).toBe(1)
+        // Open on the first state. A chat that opens after the one read at the greeting asks anew.
+        await p.locator('.chat').waitFor()
         first.release()
         state.release()
         await said(p, 'Before the start').waitFor()

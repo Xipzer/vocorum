@@ -17,6 +17,7 @@ import { snowflakeTime } from './discord/rest.ts'
 import type { Hub } from './hub.ts'
 import type { DeviceRow, DeviceUi } from './store.ts'
 import { VIEW_HELLO_MS } from './guest-view.ts'
+import { APP_LINE, HeldLine, isHeld } from './held-line.ts'
 import { handUntil } from './hand.ts'
 import { traceInteraction } from './interaction-trace.ts'
 import { PLATFORMS } from './telemetry.ts'
@@ -144,6 +145,8 @@ export type Audience = {
 type Data = { id?: string; type?: number; added_members?: Array<{ user_id?: string }>; channel_id?: string; parent_id?: string; guild_id?: string; user?: { id?: string }; author?: { id: string; bot?: boolean }; attachments?: Array<{ filename?: string }>; board_carrier?: true; last_message?: unknown; name?: string; thread_metadata?: { archived?: boolean } }
 type ChannelWrites = Map<string, { event: string; data: Data }>
 
+type Peer = DeviceConnection & { sequence: number; since: number; line: string }
+
 export class ClientEvents {
   // A cheap invalidation frontier. Rotation or hub restart forces a fresh read.
   private historyInstance = randomUUID()
@@ -234,7 +237,7 @@ export class ClientEvents {
     }).catch((error) => console.error('[thread counts]', error))
   }
   private wss = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024 })
-  private sockets = new Map<WebSocket, DeviceConnection & { sequence: number; since: number }>()
+  private sockets = new Map<WebSocket, Peer>()
 
   // A guest hears what stands in his list and as he may have it (guests.ts), whoever sends it and by whichever way.
   private asGiven(peer: DeviceConnection, frame: string) {
@@ -249,8 +252,8 @@ export class ClientEvents {
   // Number only frames actually delivered to this window, after all viewer,
   // fixture and focus checks. A new socket has its own sequence starting at
   // HELLO. Native-only notifications and restart control are out of band.
-  private write(socket: WebSocket, frame: string) {
-    const peer = this.sockets.get(socket)
+  private write(to: WebSocket, frame: string) {
+    const socket = (to as { to?: WebSocket }).to ?? to, peer = this.sockets.get(socket)
     if (!peer || socket.readyState !== WebSocket.OPEN) return
     const own = this.asGiven(peer, frame)
     // The JSON envelope is already encoded once for all eligible windows.
@@ -411,8 +414,8 @@ export class ClientEvents {
     this.wss.close()
   }
 
-  private hello(ws: WebSocket, { deviceId, userId }: DeviceConnection) {
-    const frame = this.asGiven({ ...this.sockets.get(ws)! }, JSON.stringify({ t: 'HELLO', d: { deviceId, userId, pulse: true, answers: true } }))
+  private hello(ws: WebSocket, { deviceId, userId }: DeviceConnection, held = 0) {
+    const frame = this.asGiven({ ...this.sockets.get(ws)! }, JSON.stringify({ t: 'HELLO', d: { deviceId, userId, pulse: true, answers: true, line: this.sockets.get(ws)!.line, ...(held && { held }) } }))
     if (frame) ws.send(`${frame.slice(0, -1)},"s":0}`)
   }
 
@@ -484,7 +487,7 @@ export class ClientEvents {
     const notified = new Set<string>()
     const seen = new Set<string>()
     for (const [ws, c] of [...this.sockets].reverse()) {
-      if (c.kind !== 'app' || (only.userId && c.userId !== only.userId) || !only.devices.has(c.deviceId)) continue
+      if (c.kind !== 'app' || isHeld(ws) || (only.userId && c.userId !== only.userId) || !only.devices.has(c.deviceId)) continue
       if (ws.readyState !== WebSocket.OPEN || seen.has(c.deviceId) || viaApple.has(c.deviceId)) continue
       if (!this.hub.store.currentAppSession(c.deviceId, c.userId, this.hub.options.config.ownerUserId, c.session)) continue
       seen.add(c.deviceId)
@@ -499,7 +502,7 @@ export class ClientEvents {
 
   /** A frame for the app itself, not its page. False when it is not connected. */
   toApp(deviceId: string, userId: string, event: string, data: unknown): boolean {
-    const [ws, c] = [...this.sockets].reverse().find(([ws, c]) => c.kind === 'app' && c.deviceId === deviceId && c.userId === userId && ws.readyState === WebSocket.OPEN) ?? []
+    const [ws, c] = [...this.sockets].reverse().find(([ws, c]) => c.kind === 'app' && !isHeld(ws) && c.deviceId === deviceId && c.userId === userId && ws.readyState === WebSocket.OPEN) ?? []
     if (!ws || !c || !this.hub.store.currentAppSession(deviceId, userId, this.hub.options.config.ownerUserId, c.session)) return false
     this.aside(ws, c, event, data)
     return true
@@ -521,7 +524,7 @@ export class ClientEvents {
 
   // Whether the device has the app open in front, as far as its newest connection says.
   inFront(deviceId: string) {
-    return [...this.sockets].reverse().find(([ws, c]) => c.deviceId === deviceId && ws.readyState === WebSocket.OPEN)?.[1].visible ?? false
+    return [...this.sockets].reverse().find(([ws, c]) => !isHeld(ws) && c.deviceId === deviceId && ws.readyState === WebSocket.OPEN)?.[1].visible ?? false
   }
 
   // Asks an app to answer for the alerts it was just sent. A ping behind them does that with every
@@ -609,7 +612,7 @@ export class ClientEvents {
   // Hub-originated events can finish their visibility checks out of order. Socket
   // sequence numbers are assigned *after* those checks. Track only overlapping
   // sends, per thread and stream, so a slow reader cannot rewind a newer state.
-  private streams = new Map<string, { issued: number; pending: number; written: WeakMap<WebSocket, number> }>()
+  private streams = new Map<string, { issued: number; pending: number; written: Map<string, number> }>()
   private async deliver(event: string, data: unknown, audience: Audience) {
     let id = event === 'SESSION_STATE' ? (data as Data).id : event === 'THREAD_LIVE' ? audience.live : event === 'DM_CALL' ? (data as Data).channel_id : undefined
     if (event === 'THREAD_JOB') {
@@ -621,14 +624,14 @@ export class ClientEvents {
     }
     if (!id) return this.deliverToReaders(event, data, audience)
     const key = `${event}:${id}`
-    const stream = this.streams.get(key) ?? { issued: 0, pending: 0, written: new WeakMap<WebSocket, number>() }
+    const stream = this.streams.get(key) ?? { issued: 0, pending: 0, written: new Map<string, number>() }
     this.streams.set(key, stream)
     const sequence = ++stream.issued
     stream.pending++
     try {
-      await this.deliverToReaders(event, data, audience, socket => {
-        if ((stream.written.get(socket) ?? 0) > sequence) return false
-        stream.written.set(socket, sequence)
+      await this.deliverToReaders(event, data, audience, line => {
+        if ((stream.written.get(line) ?? 0) > sequence) return false
+        stream.written.set(line, sequence)
         return true
       })
     } finally {
@@ -636,7 +639,7 @@ export class ClientEvents {
     }
   }
 
-  private async deliverToReaders(event: string, data: unknown, audience: Audience, current?: (socket: WebSocket) => boolean) {
+  private async deliverToReaders(event: string, data: unknown, audience: Audience, current?: (line: string) => boolean) {
     const message = event === 'SAVED_MESSAGE_CREATE' || event === 'MESSAGE_CREATE' || event === 'MESSAGE_UPDATE'
     if (event === 'MESSAGE_UPDATE') data = await this.hub.merged.told(data as Data)
     // A job belongs to the grant at issue, even for a reader reached after a slow first window.
@@ -645,7 +648,8 @@ export class ClientEvents {
     const decisions = new Map<string, unknown | null>()
     const to = event === 'MESSAGE_UPDATE' && tracing() ? new Map<string, number>() : undefined
     let sent = 0
-    for (const [socket, connection] of this.sockets) {
+    // Those of now, as in dispatch().
+    for (const [socket, connection] of [...this.sockets]) {
       const userId = connection.userId
       if (audience.live && connection.live && !connection.live.has(audience.live)) continue
       if (audience.takes && !connection.takes.has(audience.takes)) continue
@@ -668,7 +672,7 @@ export class ClientEvents {
           if (payload == null || next !== this.hub.access.generation) continue
         }
         if (audience.live && connection.live && !connection.live.has(audience.live)) continue
-        if (current && !current(socket)) continue
+        if (current && !current(connection.line)) continue
         const frame = this.hub.relativize(JSON.stringify({ t: event, d: payload }))
         this.count(event, frame.length)
         this.write(socket, frame)
@@ -838,7 +842,8 @@ export class ClientEvents {
     const channelChange = CHANNEL_WRITES.has(event)
     const to = event === 'MESSAGE_UPDATE' && tracing() ? new Map<string, number>() : undefined
     let sent = 0
-    for (const [socket, connection] of this.sockets) {
+    // Those of now: a page's own line takes the place of the one held for it while this waits, and `write` finds it (HeldLine.to).
+    for (const [socket, connection] of [...this.sockets]) {
       if (event === 'TYPING_START' && connection.typing && !connection.typing.has(data.channel_id ?? '')) continue
       if (channelChange && data.id) {
         const view = await this.hub.access.view(connection.userId)
@@ -956,13 +961,57 @@ export class ClientEvents {
     })
   }
 
+  private peer(req: http.IncomingMessage, device: DeviceRow, userId: string, pass?: string): Peer {
+    return { sequence: 0, since: snowflakeTime(generateSnowflake()), line: randomUUID(), deviceId: device.id, userId, name: device.name, kind: device.kind, channelId: null, visible: true, front: true, live: null, typing: null, takes: new Set(), session: this.hub.auth.session(req) ?? undefined, ...(pass !== undefined && { view: { pass, deviceId: device.viewedBy!.deviceId } }) }
+  }
+
+  /** His page asks for the state, and its line of this name is on its way: from here on what it would hear is kept for it
+   *  (held-line.ts). The line of an app is the shell's, and mostly open long before its page: that one is told which it is. */
+  begins(req: http.IncomingMessage, device: DeviceRow, name: string) {
+    if (device.viewedBy) return
+    let kept = false
+    for (const [socket, peer] of this.sockets) if (peer.deviceId === device.id) {
+      if (isHeld(socket)) {
+        if (socket.name === name) kept = true
+        // That of a page before it is nobody's.
+        else socket.terminate()
+      }
+      // Asked a second time, with its line open since the first.
+      else if (peer.line === name) kept = true
+      // Its page joined it with no greeting of ours: this tells it which line that is, and from which number on it hears. It
+      // may also be dead with the app of before, and a new one on its way.
+      else if (name === APP_LINE) this.write(socket, JSON.stringify({ t: 'LINE', d: { line: peer.line } }))
+    }
+    if (kept) return
+    const socket = new HeldLine(name) as HeldLine & WebSocket, userId = this.hub.userOf(device)
+    this.knows(userId)
+    socket.once('close', () => {
+      if (this.sockets.delete(socket)) this.hub.presence.changed()
+    })
+    this.sockets.set(socket, { ...this.peer(req, device, userId), visible: false, front: false, ...(name !== APP_LINE && { line: name }) })
+  }
+  private heldFor(device: DeviceRow, name: string | undefined) {
+    for (const [socket, peer] of this.sockets) if (isHeld(socket) && peer.deviceId === device.id && peer.userId === this.hub.userOf(device) && socket.name === (name ?? APP_LINE)) return { socket, peer }
+    return undefined
+  }
+  // A line of his begins: what he may open now is what his windows know from here on.
+  private knows(userId: string) {
+    const only = ![...this.sockets.values()].some((other) => other.userId === userId)
+    void this.accessNews.connected(userId, only).catch((error) => console.error('[access news]', error))
+  }
+  /** His lines as they are now, with the number of the last frame written to each: a state read from here on leaves out nothing that they do not say. */
+  lines(userId: string) {
+    return [...this.sockets.values()].filter((c) => c.userId === userId && !c.view).map(({ deviceId, line, sequence }) => ({ deviceId, line, sequence }))
+  }
+
   private opened(ws: WebSocket, req: http.IncomingMessage, device: DeviceRow, pass?: string) {
     const userId = this.hub.userOf(device)
     const guest = this.hub.guests.is(userId)
-    const connection: DeviceConnection & { sequence: number; since: number } = { sequence: 0, since: snowflakeTime(generateSnowflake()), deviceId: device.id, userId, name: device.name, kind: device.kind, channelId: null, visible: true, front: true, live: null, typing: null, takes: new Set(), session: this.hub.auth.session(req) ?? undefined, ...(pass !== undefined && { view: { pass, deviceId: device.viewedBy!.deviceId } }) }
-    const only = ![...this.sockets.values()].some((other) => other.userId === userId)
+    const held = pass === undefined ? this.heldFor(device, req.headers['sec-websocket-protocol']) : undefined
+    const connection = { ...this.peer(req, device, userId, pass), ...(held && { sequence: held.peer.sequence, since: held.peer.since, line: held.peer.line }) }
+    if (held) this.sockets.delete(held.socket)
+    else this.knows(userId)
     this.sockets.set(ws, connection)
-    void this.accessNews.connected(userId, only).catch((error) => console.error('[access news]', error))
     this.used.set(ws, ++this.uses)
     keepPulse(ws, () => {
       ws.ping()
@@ -1000,6 +1049,9 @@ export class ClientEvents {
       else if (guest) return
       if (typeof message?.op === 'string' && message.op.startsWith('alerts.') && connection.kind === 'app') return void this.hub.notifications.fromApp(connection, message.op, message.d).catch((error) => console.error('[owed]', error))
       if (message?.op !== 'focus' || !message.d) return
+      // An app's page stands, on this line: no other is on its way.
+      const other = this.heldFor(device, undefined)
+      if (other) other.socket.terminate()
       this.used.set(ws, ++this.uses)
       this.noteApp(connection, message.d.app)
       if (Array.isArray(message.d.takes)) connection.takes = new Set(message.d.takes.filter((t): t is string => typeof t === 'string' && /^[a-z0-9-]{1,32}$/.test(t)).slice(0, 16))
@@ -1044,7 +1096,8 @@ export class ClientEvents {
     const ui = commit ? { commit: commit.toLowerCase(), source: source!.toLowerCase(), ...(seq && { seq: Number(seq) }) } : undefined
     const auto = rest.map((part) => /^auto-update\s+(on|off)$/i.exec(part)?.[1]?.toLowerCase()).find(Boolean)
     if (version) this.noteApp(connection, { version, build: rest.find((part) => /^build\s/i.test(part))?.replace(/^build\s+/i, ''), platform: rest.find((part) => part && !/^(build|ui|auto-update)\s/i.test(part)), ui, ...(auto && { autoUpdate: auto === 'on' }) })
-    this.hello(ws, connection)
+    this.hello(ws, connection, connection.sequence)
+    for (const frame of held?.socket.taken(ws) ?? []) ws.send(frame)
     // What was taken from him while he was away is still on his device: he always reads his state again.
     if (guest) this.write(ws, JSON.stringify({ t: 'ACCESS_CHANGED', d: { guild_id: this.hub.options.config.guildId } }))
   }

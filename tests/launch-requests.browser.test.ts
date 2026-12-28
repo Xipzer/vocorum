@@ -1,8 +1,7 @@
 // What the app asks the hub at launch, and when: from the navigation to the first list of chats,
 // then until the event connection has greeted and nothing more is asked. The state is asked for
-// together with the sign-in check, not after its answer, so the two cost one wait. It is asked a
-// second time when the event connection greets, and that one is needed: the first snapshot was taken
-// before the connection could carry anything (the last test here holds that).
+// together with the sign-in check, not after its answer, so the two cost one wait. It is asked once:
+// what happens after that snapshot the hub keeps for the event connection (the last test here holds that).
 // The log of each launch goes to $HUB_SCREENSHOTS/launch-requests.txt.
 
 import fs from 'node:fs'
@@ -140,9 +139,8 @@ for (const size of ['desktop', 'phone'] as Size[])
     const status = w.status()[0]!
     const states = w.states()
     expect(states[0]!.start, 'the state is asked before the sign-in check has answered').toBeLessThan(status.end!)
-    // Once for the launch and once when the event connection greets (see the last test): no more.
-    expect(states.length).toBe(2)
-    expect(states[1]!.start).toBeGreaterThanOrEqual(w.sockets()[0]!.end!)
+    // Once: what happens after it was read is told by the event connection that opens beside it (src/held-line.ts).
+    expect(states.length).toBe(1)
     await p.context().close()
   }, 60_000)
 
@@ -174,7 +172,7 @@ test.skipIf(!ready)('a launch with nothing slow', async () => {
   await waitFor(() => w.sockets().some((s) => s.end !== undefined))
   await w.quiet()
   note(`launch, nothing delayed (phone): list after ${list} ms`, w)
-  expect(w.states().length).toBe(2)
+  expect(w.states().length).toBe(1)
   expect(w.status().length).toBe(1)
   await p.context().close()
 }, 60_000)
@@ -191,16 +189,18 @@ test.skipIf(!ready)('a signed-out device lands on the sign-in screen: the hub re
   await p.getByLabel('Pairing code').waitFor()
   await w.quiet()
   note('launch, signed out, sign-in check delayed 400 ms (phone)', w)
-  // The state asked with the check is refused; what follows a state that landed (the overview, the lists) is never asked.
+  // The state asked with the check is refused, and so is the event connection beside it; what follows a state that landed (the
+  // overview, the lists) is never asked.
   expect(w.states().map((r) => r.status)).toEqual([401])
-  expect(w.rows.map((r) => r.what).sort()).toEqual(['GET /client/auth/status', 'GET /client/state'])
+  expect(w.rows.map((r) => r.what).filter((what) => !what.startsWith('WS ')).sort()).toEqual(['GET /client/auth/status', 'GET /client/state'])
+  expect(w.sockets().length).toBeLessThanOrEqual(1)
   expect(await p.locator('.sidebar').count()).toBe(0)
   expect(await p.getByText("Can't reach the hub").count()).toBe(0)
   await context.close()
 }, 60_000)
 
-// Why the state is asked again when the event connection greets: the launch's snapshot is taken before
-// the connection exists, so what happens in between is in neither. Without the second ask this fails.
+// The launch's snapshot is taken before the event connection exists. What happens in between the hub keeps for that connection
+// (src/held-line.ts): without that it is in neither, and this fails.
 test.skipIf(!ready)('what happens while the state is on its way at launch is there once the app is up: a new thread, and a mention counted once', async () => {
   const general = f.demo.kimaki as TextChannel
   const quiet = (await general.guild.channels.create({ name: 'launch-notes' })) as TextChannel

@@ -124,6 +124,8 @@ check('an old account’s held search response cannot repopulate a new viewer’
     const change = { guild_id: other.guildId }
     let invalidate = () => { f.hub.events.send('ACCESS_CHANGED', change) }
     if (engine === 'webkit') await p.routeWebSocket('**/client/events*', socket => {
+      // Nothing is heard on a line before its greeting.
+      setTimeout(() => socket.send(JSON.stringify({ t: 'HELLO', s: 0, d: {} })), 50)
       invalidate = () => socket.send(JSON.stringify({ t: 'ACCESS_CHANGED', d: change }))
     })
     await rewriteState(p, state => switched ? { ...state, me: { ...state.me, id: '391' },

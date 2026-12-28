@@ -3,6 +3,7 @@
 // answer for the newest messages that was read before the send does not take it away.
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { behaviour, startFold, type Fold } from './fold-kit.ts'
+import { wholeState } from './helpers.ts'
 
 let f: Fold
 beforeAll(async () => { if (behaviour) f = await startFold() }, 120_000)
@@ -20,7 +21,11 @@ test.skipIf(!behaviour).each([1, 2])('what he sent stays in the window that sent
       const hub = ws.connectToServer()
       hub.onMessage((m) => { if (!String(m).includes('"MESSAGE_CREATE"')) ws.send(m) })
     })
-    // The first is asked beside the state, the second as the line greets the page.
+    // The first is asked beside the state, the second as the line greets a page whose hub kept nothing for it.
+    if (nth === 2) await p.route('**/client/state', async (r) => {
+      const response = await wholeState(r), { lines: _, ...state } = await response.json()
+      await r.fulfill({ response, json: state })
+    })
     await p.route(/\/messages\?limit=50(&read=\d+)?(&jobs=1)?$/, async (r) => {
       if (++asked !== nth) return r.fallback()
       const response = await r.fetch()

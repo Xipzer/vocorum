@@ -4,6 +4,7 @@
 // app so alerts arrive with the window closed. In a browser none of this loads.
 
 import { eventSequence } from './event-sequence.ts'
+import type { Line } from './api.ts'
 import { lets, view } from './guests/view.ts'
 
 type Frame = { t: string; d: any; s?: number }
@@ -64,7 +65,10 @@ export function shareOrigin(): string {
 /** Whether a name leads to the very computer that asks for it. */
 export const ownComputer = (hostname: string) => /^(localhost|127(\.\d+){3}|\[::1\])$/.test(hostname)
 
-export function connectNativeEvents(onEvent: (t: string, d: any) => void, onOpen: (focus?: boolean) => void, onStatus: (online: boolean) => void): () => void {
+// As the app hands a page what comes on a channel: in any order, each with its place.
+type Told = { index: number; message?: Frame }
+
+export function connectNativeEvents(onEvent: (t: string, d: any) => void, onOpen: (focus?: boolean, line?: Line) => void, onStatus: (online: boolean) => void): () => void {
   let closed = false
   void core().then(({ Channel, invoke }) => {
     if (closed) return
@@ -89,11 +93,20 @@ export function connectNativeEvents(onEvent: (t: string, d: any) => void, onOpen
         onStatus(true)
         // The hub's own greeting (numbered): the shell sent this page's focus on the new connection.
         // A page joining an open socket gets the shell's unnumbered one, and no focus reply.
-        onOpen(frame.s === 0)
+        onOpen(frame.s === 0, { id: d?.line, held: d?.held ?? 0, last: accept.last, whole: accept.whole })
       } else if (t === 'CLOSED') onStatus(false)
       else onEvent(t, d)
     }
-    void invoke('events_subscribe', { channel, pieces: /Windows/.test(navigator.userAgent) })
+    // The small script in the head joined the line before this one was read (public/theme.js), and has what came since.
+    const joined = (globalThis as { lineAhead?: { heard: Told[]; take?: (raw: Told) => void } }).lineAhead
+    if (!joined || joined.take) return void invoke('events_subscribe', { channel, pieces: /Windows/.test(navigator.userAgent) })
+    let next = 0
+    const early = new Map<number, Frame>()
+    joined.take = ({ index, message }) => {
+      if (message) early.set(index, message)
+      for (let frame = early.get(next); frame; frame = early.get(next)) { early.delete(next++); channel.onmessage(frame) }
+    }
+    for (const raw of joined.heard.splice(0)) joined.take(raw)
   })
   return () => {
     closed = true

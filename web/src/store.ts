@@ -45,7 +45,7 @@ import { goTo } from './layers.ts'
 import { leave as leaveCall } from './voice.ts'
 import { forkThreadOf, QUEUE_EVENT, withDelivery, type Delivery } from './busy-contract.ts'
 import { sessionActions } from './session-actions.ts'
-import { api, reportTyping, type ServiceOutcome, type ServicesHost, type ServiceVerb, type Bookmark, type HubRequest, type MachineRoutines, type Reminder, type Schedule, toReminder, type Channel, type ChannelIn, type DmPreview, type ThreadCardSummary, type Stretch, type HubState, type HubStateIn, type Presence, type MachineSummary, type Message, type Command, type Guild, type Service, type SessionLink, type SessionSummary, type User, type Writer, type Role, type GuildMember, type Overwrite, type ChosenStatus, type CustomStatus, type NotifySetting } from './api.ts'
+import { api, connectEvents, reportTyping, type Line, type ServiceOutcome, type ServicesHost, type ServiceVerb, type Bookmark, type HubRequest, type MachineRoutines, type Reminder, type Schedule, toReminder, type Channel, type ChannelIn, type DmPreview, type ThreadCardSummary, type Stretch, type HubState, type HubStateIn, type Presence, type MachineSummary, type Message, type Command, type Guild, type Service, type SessionLink, type SessionSummary, type User, type Writer, type Role, type GuildMember, type Overwrite, type ChosenStatus, type CustomStatus, type NotifySetting } from './api.ts'
 import { callOff } from './writes.ts'
 
 // Messages not loaded between two loaded ones: more than a page arrived while this view slept,
@@ -94,6 +94,8 @@ const CATCH_UP_MS = 10_000
 const FIRST_STATE_MS = 5000
 // What his agents do is kept on the device so long after it changed, with all that changes until then.
 const FLEET_KEPT_MS = 3000
+// And how long an app's line, open before the page, waits to hear what the hub calls it (hearLine).
+const LINE_NAMED_MS = 1000
 const RETRY_MS = [2000, 30_000] as const
 
 // Messages a channel keeps once no view shows it, and once its reader is back at the newest.
@@ -565,7 +567,7 @@ class Store {
     return () => { off(); this.fleetListeners.delete(listener) }
   }
 
-  // Every hub event after the store applied it; 'RESYNC' after a reconnect.
+  // Every hub event after the store applied it; 'RESYNC' after a reconnect, 'GREETED' for a start that had missed nothing (hearLine).
   onEvent = (listener: (t: string, d: any) => void) => {
     this.eventListeners.add(listener)
     return () => this.eventListeners.delete(listener)
@@ -963,6 +965,8 @@ class Store {
       const first: Promise<void> = this.firstState = Promise.race([state.catch(() => {}), new Promise((done) => setTimeout(done, FIRST_STATE_MS))]).then(() => { if (this.firstState === first) this.firstState = undefined })
     }
     await this.loadState(false, undefined, kept)
+    // The page stands on it, and a state that takes long does not keep the line's word from it.
+    setTimeout(() => this.hearLine(undefined, true), FIRST_STATE_MS)
     return true
   }
 
@@ -1053,6 +1057,7 @@ class Store {
     } catch (error) {
       this.stateLoads.delete(asked)
       this.reads.fail(asked)
+      if (this.data.state) this.hearLine(undefined, true)
       throw error
     }
     // Supersede older responses only on success. A failed second request
@@ -1068,6 +1073,8 @@ class Store {
     }
     if (typeof window !== 'undefined' && !bindInput(state)) return
     this.stateLoads.delete(asked)
+    const lines = state.lines
+    delete state.lines
     // What the device kept is no answer: one of the hub still on its way takes its place.
     if (!kept) for (const pending of this.stateLoads.keys()) if (pending < asked) {
       this.stateLoads.delete(pending)
@@ -1175,6 +1182,7 @@ class Store {
         this.firstReads.clear()
         for (const id of this.pendingEarlier.keys()) this.cancelEarlier(id)
         this.refreshAfter.clear()
+        this.withState.clear()
         this.currentReads.clear()
         this.catchUpReads.clear()
         this.above.clear()
@@ -1297,6 +1305,7 @@ class Store {
       }
       for (const listener of this.snapshotListeners) listener()
     })
+    if (!kept) this.hearLine(lines ?? {})
     if (pending && !this.data.pendingAccess) {
       retryForbiddenPictures()
       if (previous && !handoff && !resume) this.readChanged(previous, state)
@@ -1840,6 +1849,87 @@ class Store {
     return d.online && d.keptAt === undefined && !d.presencePending && !d.pendingAccess && !this.loadingOverview && !d.sessionsFailed
   }
 
+  // Opened with the app's first questions. What it says before the hub's first state is in waits here: that state names the
+  // lines that were there as it began to be read. Where ours is one, nothing fell between the two, and nothing is asked again.
+  private line?: { close: () => void; waits: boolean; /** Each with its number. */ heard: Array<[string, any, number]>; greeted?: { focus?: boolean; line?: Line }; lines?: Record<string, number> }
+  /** `first`: before anything is known of the hub. A page that stands opens it only where it is not open. */
+  openLine(first = false) {
+    if (this.line) return
+    const line: NonNullable<Store['line']> = this.line = { close: () => {}, waits: first, heard: [] }
+    line.close = connectEvents((t, d) => {
+      if (!line.waits) return this.apply(t, d)
+      if (!line.greeted) return
+      if (t === 'LINE') line.greeted.line = { ...line.greeted.line!, id: d.line }
+      else line.heard.push([t, d, line.greeted.line?.last() ?? 0])
+      this.hearLine()
+    }, (focus, hello) => {
+      if (!line.waits) return void this.resync(focus)
+      // A greeting, or a hole in what it said since.
+      if (hello) line.heard = []
+      line.greeted = { focus: focus || line.greeted?.focus, line: hello }
+      this.hearLine()
+    }, (online) => {
+      if (line.waits && online) return
+      line.waits = false
+      this.setOnline(online)
+    }, first)
+  }
+  closeLine() {
+    this.line?.close()
+    this.line = undefined
+  }
+  /** What waited is said, less what that state was read after, once greeting and state are both in. `lines`: as the hub's first state has them. `late`: that
+   *  state did not come, or not soon. */
+  private hearLine(lines?: Record<string, number>, late = false) {
+    const line = this.line
+    if (!line?.waits) return
+    line.lines ??= lines
+    const { greeted, heard } = line, hello = greeted?.line
+    if (!late) {
+      if (!line.lines || !greeted) return
+      // The apps' shell greets a page by itself, and the hub says on that line what it is called.
+      if (hello && !hello.id && Object.keys(line.lines).length) return void setTimeout(() => this.hearLine(undefined, true), LINE_NAMED_MS)
+      // What the hub kept for this line until it was open comes behind its greeting.
+      if (hello && hello.last() < hello.held) return
+    }
+    line.waits = false
+    if (!greeted) return
+    const since = hello?.id ? line.lines?.[hello.id] : undefined
+    const whole = since !== undefined && hello!.whole(since) && !heard.some(([t]) => RIGHTS.has(t))
+    this.setOnline(true)
+    if (!whole) void this.resync(greeted.focus)
+    else {
+      this.first = false
+      this.wholeStart = this.connection
+      this.settled = { connection: this.connection, snapshot: this.snapshots }
+      this.set({ presencePending: false, quiet: false })
+      for (const id of this.withState.keys()) {
+        this.readWithState(id)
+        this.refreshQueued(id)
+      }
+      this.emit('GREETED', {})
+      this.flushReads()
+    }
+    for (const [t, d, s] of heard) {
+      // The state counted it. What it does not hold (a job, a run) may be asked for longer ago than that: it is said.
+      if (whole && s <= since && (REPLAYED.has(t) || t.startsWith('MESSAGE_'))) continue
+      if (whole && REPLAYED.has(t)) this.batch(() => this.applyEvent(t, d, true))
+      // The state counted it. A page of its chat without it is read again (readMessages).
+      else if (!whole || t !== 'MESSAGE_CREATE' || snowflakeGt(d.id, this.last(d.channel_id))) this.apply(t, d)
+    }
+  }
+  // The connection on which what the app asked for as it started counts as asked for after the greeting.
+  private wholeStart?: number
+  // The pages asked for with the first state, by how many changes of their chat the hub had counted. Where nothing is asked
+  // again, one holds what the state counts only if both counted as many; any other is read again.
+  private withState = new Map<string, string>()
+  private readWithState(channelId: string) {
+    const counted = this.withState.get(channelId)
+    this.withState.delete(channelId)
+    if (counted && counted === changesOf(this.data.state?.history, channelId)) return historyVersion(this.data.state, channelId)
+    this.refreshAfter.add(channelId)
+  }
+
   /** When the line to the hub last came up. */
   onlineAt = 0
   setOnline(online: boolean) {
@@ -2095,7 +2185,9 @@ class Store {
   // space between them is a gap, which the open chat then loads by itself (fillGap).
   loadMessages(channelId: string, options: { older?: boolean; refresh?: boolean; inPlace?: boolean } = {}): Promise<void> {
     const first = !options.older && !options.refresh
-    const waits = first ? this.firstState : undefined
+    // Asked for once: neither again while its answer is on its way, nor where that is in and has replaced the kept page.
+    const now = this.data.messages[channelId], asked = now?.loading || (now?.list.length && !now.kept)
+    const waits = first && !asked ? this.firstState : undefined
     if (waits && (this.early.has(channelId) || keptPage(channelId))) {
       if (!this.early.has(channelId)) void this.askEarly(channelId, this.data.seen[channelId])
       // Its kept page is drawn with the chat (Chat.tsx) where it is in memory by then, else as soon as it is. One of which
@@ -2212,7 +2304,7 @@ class Store {
     if (reading) this.currentReads.set(channelId, reading)
     const above = older && current?.list[0] ? this.pageBefore(channelId, current.list[0].id) : undefined
     // Asked for as the app started, unless the state read at the greeting is in: all was asked for again with that.
-    if (this.data.presencePending === false) for (const [id, early] of this.early) if (early.begun) this.dropEarly(id)
+    if (this.data.presencePending === false && this.wholeStart !== this.connection) for (const [id, early] of this.early) if (early.begun) this.dropEarly(id)
     const asked = older ? undefined : this.early.get(channelId)
     if (asked) this.early.delete(channelId)
     // Opened with something new in it, it opens at the message he read last. Where that lies above the newest page, the
@@ -2262,23 +2354,27 @@ class Store {
       const before = older ? current?.list[0]?.id : undefined
       const priorPrivate = this.data.privateReplies[channelId]
       // The state that lists the chat may know of more than a page asked for beside it (askFirst).
-      const readAt = asked ? undefined : historyVersion(this.data.state, channelId)
+      let readAt = asked ? undefined : historyVersion(this.data.state, channelId)
       const scope = !older ? this.channel(channelId) : undefined
       const saved = readable(scope) ? keptPage(channelId) : undefined
       const { state: account, viewerVersion } = this.data
-      const through = older || asked ? undefined : this.last(channelId)
+      let through = older || asked ? undefined : this.last(channelId)
+      // Asked for with the first state, and by nothing again (hearLine): what the line told since, before he opened it, is in no page.
+      const told = asked && this.wholeStart === this.connection ? this.last(channelId) : ready && through
       // Check the pan at arrival: another may have started since the request.
       // Even a failed read removes the loading rows above the reader.
       const signal = (catchUp ?? initial)?.signal
       const ask = () => api.messages(channelId, before, signal, false, undefined, read, Boolean(read && cards))
       if (asked) signal?.addEventListener('abort', () => asked.stop.abort(), { once: true })
       if (ready) signal?.addEventListener('abort', () => ready.stop.abort(), { once: true })
-      let sinceState = !ready
+      let sinceState = !ready && !asked
       let page = above ? await this.landing(channelId, above, epoch) : await (asked ? asked.page.catch(ask) : ready ? ready.page.catch(() => { sinceState = true; return ask() }) : ask())
       // The state names a newer message, and the line has told of none: one that is not in any page, or that this page came
       // too early for. Asked for after the state, the page answers for it.
-      if (ready && snowflakeGt(through, page.messages.at(-1)?.id) && !history.changed.has(`${channelId}:${through}`)) {
+      if (told && snowflakeGt(told, page.messages.at(-1)?.id) && !history.changed.has(`${channelId}:${told}`)) {
         sinceState = true
+        readAt = historyVersion(this.data.state, channelId)
+        through = told
         page = await ask()
       }
       // Native transports may complete a cancelled request. It no longer
@@ -2346,7 +2442,11 @@ class Store {
         }
       }
       // Asked for beside the state, it may be from before a change the state counts and no event tells (an import).
-      const version = sinceState ? readAt : undefined
+      let version = sinceState ? readAt : undefined
+      if (asked && !sinceState) {
+        this.withState.set(channelId, changesOf(page.history ?? page.read?.history, channelId))
+        if (this.wholeStart === this.connection) version = this.readWithState(channelId)
+      }
       cards?.land(page.jobs)
       if (!keep || !first) this.setMessages(channelId, entered({ list: reuseHistory(latest, mergeById(rows, newer)), hasMore: page.hasMore, loading: false, staleFrom, readAt: version, through }), save)
       else {
@@ -4842,6 +4942,8 @@ class Store {
   async resync(focus = false) {
     const start = this.first
     this.first = false
+    this.wholeStart = undefined
+    this.withState.clear()
     this.gaps++
     // HELLO can invalidate the first link read before a row has ever been
     // cached. Its mounted view won't run its channel-change effect again.
@@ -4919,6 +5021,8 @@ export const onIncoming = (listener: (message: Message) => void) => {
   return () => void incoming.delete(listener)
 }
 
+// What may change what he may read: then everything is asked for again.
+const RIGHTS = new Set(['ACCESS_CHANGED', 'CHANNEL_PERMISSIONS_UPDATE', 'GUILD_MEMBER_REMOVE'])
 const REPLAYED = new Set(['WORKSPACE_FORM', 'LOGIN_NEWS', 'HOME_AGENT', 'GUILD_AGENTS', 'TALK_BOT', 'MESSAGE_ACK', 'THREAD_CREATE', 'THREAD_UPDATE', 'THREAD_COUNT', 'THREAD_DELETE', 'CHANNEL_CREATE', 'CHANNEL_UPDATE', 'CHANNEL_DELETE', 'CHANNEL_PERMISSIONS_UPDATE', 'GUILD_UPDATE', 'GUILD_ROLE_CREATE', 'GUILD_ROLE_UPDATE', 'GUILD_ROLE_DELETE', 'GUILD_MEMBER_ADD', 'GUILD_MEMBER_UPDATE', 'GUILD_MEMBER_REMOVE', 'MACHINE_ICONS_UPDATE', 'USER_UPDATE', 'OUTPUT_VIEW', 'OPEN_LISTS', 'TIPS', 'FAVOURITES_UPDATE', 'CLOSED_DMS_UPDATE', 'SESSION_LINKS', 'NOTIFICATION_SETTINGS_UPDATE', 'USER_GUILD_SETTINGS_UPDATE', 'USER_SETTINGS_UPDATE', 'PRESENCE_UPDATE', 'VOICE_STATE_UPDATE', 'DM_CALL', 'FULL_ACCESS'])
 
 const sortReminders = (list: Reminder[]) => [...list].sort((a, b) => a.at - b.at)

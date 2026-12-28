@@ -36,6 +36,8 @@ async function scene(theme: string, size: Size, content: string, extra: Record<s
   // socket. Deliver the same synthetic update frame over its local route.
   let frame: ((data: unknown) => void) | undefined
   if (engine === 'webkit') await p.routeWebSocket('**/client/events', ws => {
+    // Nothing is heard on a line before its greeting.
+    setTimeout(() => ws.send(JSON.stringify({ t: 'HELLO', s: 0, d: {} })), 50)
     frame = data => ws.send(JSON.stringify({ t: 'MESSAGE_UPDATE', d: data }))
   })
   await p.route(`**/client/channels/${thread.id}/messages?*`, async r => {

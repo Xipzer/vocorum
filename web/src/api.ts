@@ -209,7 +209,7 @@ export const toReminder = (s: Schedule): Reminder => ({ id: s.id, channel_id: s.
 export type VoiceState = { guild_id?: string; channel_id: string | null; user_id: string; self_mute?: boolean; self_deaf?: boolean }
 // The state as the hub sends it: with everyone's presence, which the store keeps apart from it
 // (store.presences, usePresence, usePresences), since it moves whenever anyone's does.
-export type HubStateIn = HubState & { presence?: Record<string, Presence>; /** Messages `mentions` has counted that may be told only now. */ mentions_just_counted?: string[]
+export type HubStateIn = HubState & { /** This device's lines as the state began to be read, each with the number of the last thing said on it. */ lines?: Record<string, number>; presence?: Record<string, Presence>; /** Messages `mentions` has counted that may be told only now. */ mentions_just_counted?: string[]
   /** The Hub's order for every thread's message_count here (src/thread-counts.ts); absent from an older hub, whose rows say it each. */ thread_counts?: { epoch: string; revision: number } }
 export type LoginNews = { id: string; provider: string; name: string; machines: string[]; at: number; ends_at?: number; ends_about?: boolean; stays?: boolean }
 export type InboxAlerts = { revision: number; keys: string[] }
@@ -891,10 +891,14 @@ function post<T>(path: string, headers: Record<string, string>, body: Blob | Arr
 // Signed in by an open hub's local access: there is no session to sign out of, it opens again.
 export const signedIn = { local: false }
 
+// How this page's line is called in its first question for the state, before it is open (src/held-line.ts): the small script in
+// the head may have asked already (public/theme.js). `ahead`: until the page stands, which has the line then.
+const LINE = native ? 'app' : (globalThis as { lineName?: string }).lineName ?? crypto.getRandomValues(new Uint32Array(3)).join('-')
+let ahead = false
 const states = new StateReader(keptAnswer)
 const readState = (resume?: boolean, signal?: AbortSignal) => stateFrom(resume, signal).then(guestOrNothing)
 const stateFrom = (resume?: boolean, signal?: AbortSignal) => resume === undefined ? call<HubStateIn>('/client/state', { signal })
-  : states.read(resume, (since, began) => call('/client/state', { signal, began, headers: { 'x-vocorum-state': since } }))
+  : states.read(resume, (since, began) => call('/client/state', { signal, began, headers: { 'x-vocorum-state': since, ...(ahead && { 'x-vocorum-line': LINE }) } }))
 
 export type SetupHealthRow = { id: string; group: 'hub' | 'security' | 'machines' | 'discord'; state: 'done' | 'todo' | 'problem'; title: string; line: string; ignorable?: true; ignored?: true; open?: { section: string; label: string }; run?: { id: 'discord-servers-check'; label: string } | { id: 'discord-server-import'; label: string; server: string } | { id: 'discord-account-confirm'; label: string; account: string } | { id: 'project-new' | 'project-folders'; label: string; machine: string } | { id: 'cure' | 'close-local-access'; label: string; of?: string }; alt?: { id: 'discord-servers-check'; label: string }; root?: { machine: string; path: string }; commands?: string[] }
 // What the app is installed from (app-releases.ts downloads): a public file (url), or one the hub
@@ -957,7 +961,7 @@ export const api = {
   /** `read`: how far he has read, 0 for what the hub knows. Where that lies above the newest page, the stretch round it
    *  comes with it. `jobs`: and the jobs whose cards stand on these messages. */
   messages: (channelId: string, before?: string, signal?: AbortSignal, threadCard = false, limit = 50, read?: string, jobs = false) =>
-    waits(call<Stretch & { privateReplies?: Message[]; thread_card?: ThreadCardSummary; read_to?: string; read?: { id: string; newer: Stretch; older: Stretch; history: NonNullable<HubState['history']> }; jobs?: Job[] }>(
+    waits(call<Stretch & { privateReplies?: Message[]; thread_card?: ThreadCardSummary; read_to?: string; history?: NonNullable<HubState['history']>; read?: { id: string; newer: Stretch; older: Stretch; history: NonNullable<HubState['history']> }; jobs?: Job[] }>(
       `/client/channels/${channelId}/messages?limit=${limit}${before ? `&before=${before}` : ''}${threadCard ? '&thread_card=1' : ''}${read ? `&read=${read}` : ''}${jobs ? '&jobs=1' : ''}`,
       { signal, ...(threadCard && { cache: 'no-store' }) }, 200)),
   newest: (channelId: string, limit: number) =>
@@ -1273,6 +1277,7 @@ const writing = new WritingOut(() => sendFocus())
 let touched = -Infinity, told = -Infinity, toldRecording = false
 const sendFocus = () => {
   const ago = performance.now() - touched, recording = busy.has('recording')
+  if (ahead) return
   const d = { ...focus, hand: ago === Infinity ? null : Math.floor(ago / 1000), recording: recording || undefined, writing: writing.signal() }
   if (native) sendNativeFocus(d)
   else if (liveSocket?.readyState === WebSocket.OPEN) liveSocket.send(JSON.stringify({ op: 'focus', d }))
@@ -1368,9 +1373,19 @@ const LOOK_MS = 5_000
 const DOUBTS_MS = 4_000
 const ANSWERS_MS = 2_000
 
+/** The line as it greets: how the hub calls it, where the greeting is the hub's own; the number of the last thing it kept
+ *  for this line, of the last heard here, and whether all it said since a number was. */
+export type Line = { id?: string; held: number; last: () => number; whole: (since: number) => boolean }
+export function windowStands() {
+  if (!ahead) return
+  ahead = false
+  sendFocus()
+}
 // Reconnecting event socket. `onOpen` runs after every (re)connect so the app can resync; `focus`
 // when the hub has just accepted the connection and is answering this window's focus, live runs included.
-export function connectEvents(onEvent: (t: string, d: any) => void, onOpen: (focus?: boolean) => void, onStatus: (online: boolean) => void): () => void {
+// `first`: opened beside the app's first questions; what this window shows is said once the page stands (windowStands).
+export function connectEvents(onEvent: (t: string, d: any) => void, onOpen: (focus?: boolean, line?: Line) => void, onStatus: (online: boolean) => void, first = false): () => void {
+  ahead = first
   const receive = (t: string, d: any) => {
     if (t !== 'WRITING_READY') return onEvent(t, d)
     if (focus.visible && focus.channel_id === d?.channel_id && typeof d?.scope === 'string') writing.accept(d)
@@ -1428,7 +1443,7 @@ export function connectEvents(onEvent: (t: string, d: any) => void, onOpen: (foc
     socket = dial()
   }
   const dial = () => {
-    const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/client/events`), dialled = performance.now()
+    const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/client/events`, ahead ? [LINE] : []), dialled = performance.now()
     const accept = eventSequence(onOpen)
     ws.onmessage = (message) => {
       if (beside === ws) {
@@ -1457,7 +1472,7 @@ export function connectEvents(onEvent: (t: string, d: any) => void, onOpen: (foc
         liveSocket = ws
         sendFocus()
         status(true)
-        onOpen(frame.s === 0)
+        onOpen(frame.s === 0, { id: d?.line, held: d?.held ?? 0, last: accept.last, whole: accept.whole })
         return
       }
       if (t === 'HUB_RESTARTING') restarting = performance.now() + RESTART_MS

@@ -92,8 +92,7 @@ const moments: Record<string, Moment> = {
 for (const [name, { note = '.not-loaded', back, route, status = 503, open }] of Object.entries(moments)) test.skipIf(!behaviour || (name === 'a video' && engine === 'webkit'))(`${name}: read again also when the hub is back as the note is drawn`, async () => {
   const p = await f.page('desktop')
   try {
-    let states = 0, again = 0
-    p.on('response', (r) => { if (r.url().endsWith('/client/state')) states++ })
+    let again = 0
     await p.addInitScript(({ note, back }) => {
       const w = window as Told, Native = window.WebSocket
       let hello = () => {}
@@ -122,9 +121,8 @@ for (const [name, { note = '.not-loaded', back, route, status = 503, open }] of 
       return status ? r.fulfill({ status, json: { error: 'busy' } }) : r.abort()
     })
     await f.go(p, `#/c/${channel}`)
-    // What the start asks for twice would be a second read of its own.
-    await expect.poll(() => states).toBeGreaterThan(1)
-    expect(await p.evaluate(() => (window as Told).heard)).toBe(true)
+    // The greeting of the start would be a second read of its own.
+    await expect.poll(() => p.evaluate(() => (window as Told).heard)).toBe(true)
     await open(p)
     await expect.poll(() => p.evaluate(() => (window as Told).told)).toBe(true)
     await expect.poll(() => again).toBeGreaterThan(0)

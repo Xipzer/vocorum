@@ -70,10 +70,21 @@ if (!guest) (function () {
     asked[path] = { headers: headers, answer: answer, stop: stop }
   }
   try {
+    // The line to the hub before them: what it says from here on waits for the page, so nothing falls between the state and
+    // the line, and nothing is asked twice. In the apps it is the shell's, mostly open before (native.ts takes over what it
+    // said); in a browser the hub keeps it under this name until the page opens it (src/held-line.ts).
+    var app = window.__TAURI_INTERNALS__, line = 'app'
+    if (app) {
+      var joined = window.lineAhead = { heard: [] }
+      joined.id = app.transformCallback(function (raw) { joined.take ? joined.take(raw) : joined.heard.push(raw) })
+      app.invoke('events_subscribe', { channel: { id: joined.id, toJSON: function () { return '__CHANNEL__:' + joined.id } }, pieces: /Windows/.test(navigator.userAgent) })
+        .catch(function () { delete window.lineAhead })
+    }
     var owner = localStorage.getItem('messagesOwner'), next = JSON.parse(localStorage.getItem('askAhead'))
     if (!owner || !next || next.owner !== owner) return
+    if (!('__TAURI_INTERNALS__' in window)) line = window.lineName = Array.prototype.join.call(crypto.getRandomValues(new Uint32Array(3)), '-')
     ask('/client/auth/status', {})
-    ask('/client/state', { 'x-vocorum-state': next.state })
+    ask('/client/state', { 'x-vocorum-state': next.state, 'x-vocorum-line': line })
     var chat = /^#\/c\/(\d+)$/.exec(location.hash), seen = JSON.parse(localStorage.getItem('seen:' + owner)) || {}
     if (chat) ask('/client/channels/' + chat[1] + '/messages?limit=50&read=' + (seen[chat[1]] || '0') + (next.more || ''), { 'x-vocorum-had': '' })
     // What nobody has taken by then (ahead.ts) holds none of the browser's few connections any longer.

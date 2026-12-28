@@ -29,6 +29,8 @@ async function start(destination: Destination, filtered = false, via: 'more' | '
   // socket. Deliver the refresh signal there, still reading the actual hub.
   let refresh: (() => void) | undefined
   if (filtered && engine === 'webkit') await p.routeWebSocket('**/client/events*', socket => {
+    // Nothing is heard on a line before its greeting.
+    setTimeout(() => socket.send(JSON.stringify({ t: 'HELLO', s: 0, d: {} })), 50)
     refresh = () => socket.send(JSON.stringify({ t: 'MENTIONS_RESTORED', d: { message_ids: [target] } }))
   })
   if (filtered) await p.route('**/client/inbox', async route => {

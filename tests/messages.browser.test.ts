@@ -1551,6 +1551,11 @@ test.skipIf(!ready)('a channel or DM made while the app reloads its state is kep
   await p.route('**/client/state', async (r) => {
     const n = ++calls
     const res = await wholeState(r)
+    // A hub that kept nothing for the line: the state is read again as the line greets.
+    if (n === 1) {
+      const { lines: _, ...state } = await res.json()
+      return r.fulfill({ response: res, json: state })
+    }
     if (n === 2) {
       snapshot = true
       await held

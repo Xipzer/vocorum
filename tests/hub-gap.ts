@@ -26,12 +26,15 @@ import { LOGIN, waitFor, withNetwork } from './helpers.ts'
  * `says`: by the name of an event, what the hub tells instead of its own: a page over a state that a test makes up hears nothing else.
  */
 export async function hubGap(f: Fold, p: Page, ios?: boolean | string[], { refuse = false, door = false, says = {}, answer }: { refuse?: boolean; door?: boolean; says?: Record<string, unknown>; answer?: (r: Route) => unknown } = {}) {
-  let gate = Promise.resolve(), resume = () => {}, cut = async () => {}, rejoin = () => {}, hellos = 0
+  let gate = Promise.resolve(), resume = () => {}, cut = async () => {}, rejoin = () => {}, hellos = 0, line = '', covered: Record<string, number> = {}
   let tell = (_frame: string) => {}, down = false
   const tries: number[] = []
   const told = (raw: string | Buffer) => {
-    const event = JSON.parse(String(raw)) as { t: string }
-    if (event.t === 'HELLO') hellos++
+    const event = JSON.parse(String(raw)) as { t: string; d: { line?: string } }
+    if (event.t === 'HELLO') {
+      hellos++
+      line = event.d.line ?? ''
+    }
     return event.t in says ? JSON.stringify({ ...event, d: says[event.t] }) : String(raw)
   }
   if (ios) {
@@ -75,11 +78,19 @@ export async function hubGap(f: Fold, p: Page, ios?: boolean | string[], { refus
     open?.()
     open = undefined
   }
-  // The greeting after which the page has read what the hub knows.
+  // The greeting after which the page has read what the hub knows. At a start the state asked before it can cover it: it names
+  // the line then (src/held-line.ts), and nothing is asked again.
   let read = 0
   const asked = new Map<Request, number>()
   p.on('request', (r) => { if (new URL(r.url()).pathname === '/client/state') asked.set(r, hellos) })
-  p.on('requestfinished', (r) => { read = Math.max(read, asked.get(r) ?? 0) })
+  p.on('requestfinished', async (r) => {
+    read = Math.max(read, asked.get(r) ?? 0)
+    if (asked.get(r) !== 0) return
+    // As long as those of several windows are, they come as a piece of the state (src/state-checkpoints.ts).
+    type Told = { lines?: Record<string, number>; checkpoint?: { pieces?: { lines?: Array<[print: string, piece: Record<string, number>]> } } }
+    const state = await r.response().then((answer) => answer?.json() as Promise<Told>).catch((): Told => ({}))
+    covered = state.lines ?? state.checkpoint?.pieces?.lines?.[0]?.[1] ?? covered
+  })
   const away = async (notice?: { update: boolean }) => {
     gate = new Promise<void>((r) => (resume = r))
     down = true
@@ -107,7 +118,7 @@ export async function hubGap(f: Fold, p: Page, ios?: boolean | string[], { refus
     })()`)
     return () => p.evaluate('[window.said, window.said = null][0]')
   }
-  const known = () => hellos > 0 && read === hellos
+  const known = () => hellos > 0 && (read === hellos || (hellos === 1 && line in covered))
   const restart = async (selector: string, shut?: () => unknown): Promise<Array<string | null>> => {
     await waitFor(known, { timeout: 20_000 })
     await p.evaluate('new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))')

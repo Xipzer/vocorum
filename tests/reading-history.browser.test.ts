@@ -36,7 +36,11 @@ for (const theme of capture ? ['vocorum', 'dark'] : ['vocorum']) for (const size
       ] },
       { content: '>5\n>>\n>\tplain\n> first quote\n>\n> second quote\n>x\n>>> last paragraph' },
     ]
-    if (engine === 'webkit') await p.routeWebSocket('**/client/events', ws => { frame = d => ws.send(JSON.stringify({ t: 'MESSAGE_UPDATE', d })) })
+    if (engine === 'webkit') await p.routeWebSocket('**/client/events', ws => {
+      // Nothing is heard on a line before its greeting.
+      setTimeout(() => ws.send(JSON.stringify({ t: 'HELLO', s: 0, d: {} })), 50)
+      frame = d => ws.send(JSON.stringify({ t: 'MESSAGE_UPDATE', d }))
+    })
     await p.route(`**/client/channels/${channel}/messages?*`, async r => {
       const json = await (await r.fetch()).json()
       for (const m of json.messages) {

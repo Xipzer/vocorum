@@ -56,6 +56,8 @@ import { DEFAULT_LEVEL } from './notifications.ts'
 import { GUESTS_FEATURE } from './guests.ts'
 import { readable, P, THREAD_TYPES } from './access.ts'
 import { SharedReads } from './shared-reads.ts'
+import { lineName } from './held-line.ts'
+import type { ClientEvents } from './events.ts'
 import { StateCheckpoints } from './state-checkpoints.ts'
 import { StateRows } from './state-rows.ts'
 import type { Pieces } from './state-pieces.ts'
@@ -250,7 +252,7 @@ function requireMessageDelete(userId: string, authorId: string, permissions: big
 export class ClientApi {
   readonly checkpoints: StateCheckpoints
   private readonly rows = new StateRows()
-  private readonly states = new SharedReads<{ view: View } & Awaited<ReturnType<ClientApi['readState']>>>()
+  private readonly states = new SharedReads<{ view: View; lines: ReturnType<ClientEvents['lines']> } & Awaited<ReturnType<ClientApi['readState']>>>()
   private setupHealth: SetupHealth | null = null
   get health() {
     return (this.setupHealth ??= new SetupHealth(this.hub.options.paths, () => this.hub.discordServers.inventory(), {
@@ -353,12 +355,16 @@ export class ClientApi {
     if (method === 'GET' && pathname === '/client/state') {
       const since = req.headers['x-vocorum-state']
       const pieces = typeof since === 'string' && /^v3(?:$|[-.])/.test(since) ? since : undefined
+      // The line of the page that asks (held-line.ts): begun here, before anything is read, also where it has to ask again.
+      const line = lineName(req.headers['x-vocorum-line'])
+      if (line) this.hub.events.begins(req, device, line)
       // Nothing of the state is in this: only that its last answer is not known here.
       if (pieces && this.checkpoints.lost(pieces, v.userId, v.device.id)) return sendJson(res, 200, { checkpoint: { v: 3, lost: true } satisfies Pieces })
       if (/iPhone|iPad|Android/.test(req.headers['user-agent'] ?? '')) void this.hub.store.proveAlert(v.device.id, 'handheld').catch(() => {})
       const shared = await this.sharedState(v, this.hub.atThisComputer(req), () => this.hub.auth.requireDevice(req))
       const { state } = shared, pages_origin = this.hub.workspace.pages.originFor(req)
-      const own = { ...shared.own, ...(pages_origin && { pages_origin }) }
+      const lines = line && Object.fromEntries(shared.lines.filter((one) => one.deviceId === v.device.id).map((one) => [one.line, one.sequence]))
+      const own = { ...shared.own, ...(pages_origin && { pages_origin }), ...(lines && { lines }) }
       if (pieces) return endJson(res, 200, this.checkpoints.replyPieces(state, own, v.userId, v.device.id, pieces))
       return endJson(res, 200, this.checkpoints.reply(state, own, v.userId, v.device.id, typeof since === 'string' && /^v[12](?:-|$)/.test(since) ? since : undefined))
     }
@@ -1234,9 +1240,9 @@ export class ClientApi {
   // between the check and its answer: signed in still, and no access changed since the build.
   private async sharedState(v: Viewer, here: boolean, signedIn: () => Promise<DeviceRow>) {
     for (let attempt = 0; attempt < 3; attempt++) {
-      const { view, state, computers } = await this.states.read(v.userId, async () => {
-        const view = await this.hub.access.view(v.userId)
-        return { view, ...(await this.readState(v.userId, view)) }
+      const { view, lines, state, computers } = await this.states.read(v.userId, async () => {
+        const lines = this.hub.events.lines(v.userId), view = await this.hub.access.view(v.userId)
+        return { lines, view, ...(await this.readState(v.userId, view)) }
       })
       const push_subscribed = await this.pushSubscribed(v)
       // Where this person can confirm what needs a passkey or the key of an app: this device or others.
@@ -1251,7 +1257,7 @@ export class ClientApi {
       const who = this.hub.access.isHubOwner(v.userId) ? null : await this.hub.twin.prisma.user.findUnique({ where: { id: v.userId }, select: { username: true, globalName: true } })
       const nameless = who && !who.globalName && NAMELESS.test(who.username)
       // `here`: he sits at the hub's own computer, where something else keeps him from the hub than on another device (web/src/why-away.ts).
-      if (this.hub.access.isCurrent(view)) return { state, own: { device: { id: device.id, name: device.name, ...(here && { here }) }, confirm_on, notifications: { ...state.notifications, push_subscribed }, ...(local_machine && { local_machine }), ...(nameless && { nameless }) } }
+      if (this.hub.access.isCurrent(view)) return { state, lines, own: { device: { id: device.id, name: device.name, ...(here && { here }) }, confirm_on, notifications: { ...state.notifications, push_subscribed }, ...(local_machine && { local_machine }), ...(nameless && { nameless }) } }
     }
     throw new HttpError(503, 'Channel access is changing. Try again.')
   }
@@ -1784,8 +1790,8 @@ export class ClientApi {
     if (!/^\d{1,20}$/.test(told)) throw new HttpError(400, 'read must be a message id')
     const history = this.hub.events.history((id) => id === channelId, v.userId), page = await this.filled(v, channelId, query)
     const kept = (await this.hub.store.readIn(v.userId, channelId)) ?? '0', read = compareSnowflakes(kept, told) > 0 ? kept : told
-    if (BigInt(read) === 0n) return page
-    if (!page.hasMore || compareSnowflakes(page.messages[0]?.id ?? read, read) <= 0) return { ...page, read_to: read }
+    if (BigInt(read) === 0n) return { ...page, history }
+    if (!page.hasMore || compareSnowflakes(page.messages[0]?.id ?? read, read) <= 0) return { ...page, read_to: read, history }
     const side = async (query: Record<string, string>) => {
       const { messages, hasMore } = await this.page(v, channelId, new URLSearchParams(query))
       return { messages, hasMore }

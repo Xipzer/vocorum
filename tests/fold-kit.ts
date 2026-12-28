@@ -6,7 +6,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { chromium, firefox, type Browser, type BrowserContext, type Locator, type Page, type Route, type WebSocketRoute } from 'playwright-core'
+import { chromium, firefox, type Browser, type BrowserContext, type Locator, type Page, type Request, type Route, type WebSocketRoute } from 'playwright-core'
 import { webkit } from 'playwright-webkit'
 import WebSocket from 'ws'
 import { Hub } from '../src/hub.ts'
@@ -151,8 +151,18 @@ export const overlayOn = (p: Page) => p.waitForFunction("'kbOverlay' in document
 // shaped as Playwright's WebSocketRoute.connectToServer() is, so a test's own socket route works as on
 // Chromium. Frames go straight through unless a side has its own onMessage; watchSockets hears them.
 type Frame = string | Buffer
+// This Playwright does not say under which name the page opens its line: it is the one of its question for the state, asked
+// beside it. Only the first line of a page has it, not one that comes back later.
+const lines = new WeakMap<BrowserContext, { opened?: boolean; name?: string }>()
+function named(context: BrowserContext, request: Request) {
+  const name = request.headers()['x-vocorum-line']
+  if (request.isNavigationRequest()) lines.set(context, {})
+  else if (name && !lines.get(context)?.opened) lines.set(context, { name })
+}
 function hubSocket(client: WebSocketRoute, cookie: string, origin: string, context: BrowserContext, login = LOGIN) {
-  const server = new WebSocket(client.url(), { headers: { cookie, origin, 'tailscale-user-login': login } })
+  const name = lines.get(context)?.name
+  lines.set(context, { opened: true })
+  const server = new WebSocket(client.url(), name && name !== 'app' ? [name] : [], { headers: { cookie, origin, 'tailscale-user-login': login } })
   const watchers = () => contextWatchers.get(context) ?? []
   let fromClient: ((frame: Frame) => void) | null = null, fromServer: ((frame: Frame) => void) | null = null
   let clientClosed: ((code?: number, reason?: string) => void) | null = null, serverClosed: ((code?: number, reason?: string) => void) | null = null
@@ -273,6 +283,7 @@ export async function signedContext(context: BrowserContext, cookie: string, ori
     // test's own socket route, on the page, answers first where it is used; see carrySession.)
     await context.routeWebSocket((url) => url.origin === origin.replace('http:', 'ws:'), (client) => void hubSocket(client, cookie, origin, context, login))
     carrySession(context, cookie, origin, login)
+    context.on('request', (r) => named(context, r))
     for (const page of context.pages()) carrySession(page, cookie, origin, login)
     context.on('page', (page) => carrySession(page, cookie, origin, login))
   }

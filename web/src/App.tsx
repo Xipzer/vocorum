@@ -16,7 +16,7 @@ import { createPortal, flushSync } from 'react-dom'
 import { startAuthentication, startRegistration } from '@simplewebauthn/browser'
 import { ErrorNote, FormError } from './ErrorNote.tsx'
 import { undoDelete, useDeletes } from './deferred-delete.ts'
-import { api, ApiError, connectEvents, onTryFailed, reconnectNow, reportWaits, signedIn, type Channel, type Guild, type HubState, type LinkKind, type PresenceStatus, type SessionSummary, type User } from './api.ts'
+import { api, ApiError, connectEvents, onTryFailed, windowStands, reconnectNow, reportWaits, signedIn, type Channel, type Guild, type HubState, type LinkKind, type PresenceStatus, type SessionSummary, type User } from './api.ts'
 import { hubAway } from './writes.ts'
 import { remindSaid } from './remind.ts'
 import { PillBody, useConnectionSays, useFlash, usePillSize } from './ConnectionSays.tsx'
@@ -3897,7 +3897,11 @@ function Main() {
     return () => window.removeEventListener('keydown', onKey, { capture: true })
   }, [])
 
-  useEffect(() => connectEvents((t, d) => store.apply(t, d), (focus) => void store.resync(focus), (online) => store.setOnline(online)), [])
+  useEffect(() => {
+    store.openLine()
+    windowStands()
+    return () => store.closeLine()
+  }, [])
   useFocusReporting(current && current !== 'inbox' ? current : null)
   // A chat opened from outside the list. The chat a phone keeps under its list is already the
   // route, so no hashchange comes to close the list over it.
@@ -4398,6 +4402,7 @@ export function App() {
       // The state is asked for with the sign-in check, not after its answer: nothing in the request
       // depends on it, and the hub refuses a device that is not signed in (so nothing of the hub's
       // reaches a signed-out one; the check then says which screen to show).
+      if (!store.data.state) store.openLine(true)
       let state = coming.current = store.loadState()
       state.catch(() => {})
       refused.current = false
@@ -4428,7 +4433,10 @@ export function App() {
         if (gone) setWhyOut('You no longer have access here.')
         else if (away || store.data.state) setWhyOut('This device was signed out.')
         refused.current = true
-        if (!store.data.state) return setPhase('login')
+        if (!store.data.state) {
+          store.closeLine()
+          return setPhase('login')
+        }
         // Nor are they left on the screen.
         await cleared
         return location.reload()
@@ -4450,6 +4458,7 @@ export function App() {
       if (!key && !strange(e) && hubAway(e) && (store.data.keptAt !== undefined || await openKept())) return
       if (hubAway(e)) unanswered(e instanceof ApiError ? e.why : null, performance.now() - began)
       refused.current = true
+      if (!store.data.state) store.closeLine()
       setError(failureText(e))
       setKeyKept(key)
       setNewCert(strange(e))
@@ -4523,6 +4532,7 @@ export function App() {
       if (checking.current) timer = window.setTimeout(look, 300)
       else void check()
     }
+    store.closeLine()
     const close = connectEvents((t) => { if (t === 'ACCESS_CHANGED' || t === 'GUILD_CREATE') look() }, () => {}, (online) => { if (!online) look() })
     return () => { window.clearTimeout(timer); close() }
   }, [noServer, phase, kept])

@@ -31,7 +31,8 @@ async function scene(size: Size, theme: string, data: object, localEvents = fals
   let original: object, frame: ((t: string, d: object) => void) | undefined
   if (engine === 'webkit' || localEvents) await p.routeWebSocket('**/client/events', ws => {
     frame = (t, d) => ws.send(JSON.stringify({ t, d }))
-    if (localEvents) frame('HELLO', {})
+    // One the hub's state does not name: what the page asked for as it started is asked for again at once.
+    frame('HELLO', { line: 'made-up' })
   })
   p.on('pageerror', e => errors.push(e.name))
   await p.route(`**/client/channels/${channel}/messages?*`, async r => {

@@ -494,12 +494,13 @@ for (const theme of ['vocorum', 'dark']) test.skipIf(!behaviour)(`opening handsh
   let unblock!: () => void, release!: () => void
   const handshake = new Promise<void>(resolve => { unblock = resolve })
   const reply = new Promise<void>(resolve => { release = resolve })
+  const greeted = Promise.withResolvers<void>()
   let reads = 0
   try {
     await p.addInitScript(value => { localStorage.setItem('linkedList', 'shown'); localStorage.setItem('theme', value) }, theme)
     await p.routeWebSocket('**/client/events', client => {
       const server = client.connectToServer()
-      server.onMessage(async frame => { await handshake; client.send(frame) })
+      server.onMessage(async frame => { await handshake; client.send(frame); greeted.resolve() })
     })
     await p.route(`**/channels/${id}/links`, async route => {
       const response = await route.fetch()
@@ -510,9 +511,9 @@ for (const theme of ['vocorum', 'dark']) test.skipIf(!behaviour)(`opening handsh
     await expect.poll(() => reads).toBe(1)
     const box = p.locator('.composer textarea').first()
     await box.fill('Keep during reconnect')
-    const refreshed = p.waitForResponse(r => new URL(r.url()).pathname === '/client/state')
     unblock()
-    await refreshed
+    await greeted.promise
+    await p.evaluate(() => new Promise(requestAnimationFrame))
     release()
     await p.setViewportSize({width:1140,height:740})
     try {
