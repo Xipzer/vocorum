@@ -30,6 +30,34 @@
   gap: var(--r-control);
   padding-top: var(--r-control);
 }
+/* One higher than the place between the chat's head and the message box scrolls under its own head: that box and what
+   closes the card stay in sight. Each box from the chat down to the card gives way for it. */
+.chat-foot:has(.vcard),
+.footer:has(.vcard),
+.footer > .composer-box > .vcard {
+  flex: 0 1 auto;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.vcard-body {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.vcard-body > * { flex: none; }
+@media (min-width: 768px) and (min-height: 600px), (min-width: 768px) and (pointer: fine), (min-width: 768px) and (pointer: none) {
+  .footer:has(.vcard) { max-height: 75vh; }
+}
+@media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
+  .composer-box:has(> .vcard) {
+    flex: 0 1 auto;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+  .vcard ~ .composer { flex: none; }
+}
 .vcard-choices {
   display: flex;
   flex-wrap: wrap;

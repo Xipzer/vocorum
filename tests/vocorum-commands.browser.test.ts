@@ -5,7 +5,7 @@
 // services) is left out. FOLD_SHOTS takes the list and two cards in both themes, desktop and phone.
 
 import { afterAll, beforeAll, expect, test } from 'vitest'
-import type { Page } from 'playwright-core'
+import type { Locator, Page } from 'playwright-core'
 import { behaviour, ready, startFold, still, stills, type Fold } from './fold-kit.ts'
 
 let f: Fold
@@ -289,4 +289,26 @@ for (const size of ['desktop', 'phone'] as const)
     }
     for (const [name, off] of Object.entries(seen)) expect.soft(off, name).toBeLessThanOrEqual(1)
     await p.context().close()
+  }, 60_000)
+
+for (const size of ['desktop', 'phone'] as const)
+  test.skipIf(!behaviour)(`a card higher than the place over the message box scrolls under its own head, ${size}`, async () => {
+    const p = await chat(size)
+    try {
+      await p.route('**/client/devices/pair', (r) => r.fulfill({ json: { id: 'a', places: 1, taken: [], code: 'ABC123', expires_at: Date.now() + 600_000, hub: { name: 'hub.example.test', short: 'hub' }, qr: `http://hub.example.test:47080/?code=ABC123&h=hub.example.test&p=47443&fp=${'ab'.repeat(32)}`, app_link: null } }))
+      await box(p).fill('/add-device')
+      await box(p).press('Enter')
+      const card = p.locator('.vcard'), last = card.getByText('invite them instead')
+      // In sight and with nothing over it.
+      const seen = (of: Locator) => of.evaluate((el) => { const r = el.getBoundingClientRect(), at = document.elementFromPoint(r.x + r.width / 2, r.bottom - 2); return r.top >= 0 && at !== null && (at === el || el.contains(at)) })
+      const both = async (when: string) => { for (const one of [card.getByRole('button', { name: 'Close' }), box(p)]) await expect.poll(() => seen(one), { message: when }).toBe(true) }
+      await card.getByText('Waiting for the device').waitFor()
+      await both('as it comes')
+      await card.getByRole('button', { name: 'Advanced setup' }).click()
+      await last.waitFor()
+      await both('unfolded')
+      await last.scrollIntoViewIfNeeded()
+      await expect.poll(() => seen(last)).toBe(true)
+      await both('at its end')
+    } finally { await p.context().close() }
   }, 60_000)
