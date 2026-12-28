@@ -12,7 +12,7 @@ export async function startHelpHub(webDir?: string) {
   await desk.guild.commands.set([...(await desk.guild.commands.fetch()).map((c) => c.toJSON() as { name: string; description: string }), { name: 'compact', description: 'Compact the session context' }])
   const s = await say(vocorum.id, 'Speed up the test suite')
   const busy = await vocorum.threads.create({ name: 'Speed up the test suite', startMessage: s.id })
-  await busy.send({ content: 'Where the time goes, file by file:', files: [{ attachment: shieldPng(320), name: 'where-the-time-goes.png' }] })
+  await busy.send({ content: 'Where the time goes, file by file:', files: [{ attachment: shieldPng(96), name: 'where-the-time-goes.png' }] })
   await busy.send(`Most of it goes to starting a new hub for every file.\n${FOOTER('2m 04s', 62)}`)
   await busy.send('-# ┣ read _tests/helpers.ts_')
   await busy.send('One hub for each worker would do. I am trying that now.')

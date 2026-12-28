@@ -79,7 +79,7 @@ export function nameOf(target: Named | null): string | undefined {
 /** The kind of place a page address is: never which channel, thread or person. */
 export function viewOf(hash: string, kindOf: (id: string) => string | undefined = () => undefined): string {
   if (hash === '#/inbox') return 'mentions'
-  const page = /^#\/x\/([\w-]+)$/.exec(hash)?.[1]
+  const page = /^#\/x\/([\w-]+)(?:\/[a-z-]+)?$/.exec(hash)?.[1]
   if (page) return `page:${token(page) ?? 'other'}`
   const chat = /^#\/c\/(\d+)(\?[^#]*)?$/.exec(hash)
   if (chat) return (kindOf(chat[1]!) ?? 'chat') + (chat[2]?.includes('board') ? ':board' : '')

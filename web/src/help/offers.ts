@@ -27,7 +27,7 @@ const OFFERED: Record<string, () => boolean> = {
   talk: () => Boolean(store.data.state?.talk) || (owner() && runs?.talk !== false),
   'talk-away': () => OFFERED['talk']!(), speed: () => OFFERED['talk']!(),
   'add-computer': () => has('add-computer-v1') && owner(), terminal: () => has(TERMINAL_FEATURE) && owner(), services: () => owner() && runs?.services !== false,
-  plan: owner, load: owner, stuck: owner, backup: owner, secrets: owner, 'every-browser': owner, move: () => owner() && (has('discord-bring') || has('discord-move')), both: () => owner() && has('discord-servers'),
+  project: owner, invite: owner, leave: owner, plan: owner, load: owner, stuck: owner, backup: owner, secrets: owner, 'every-browser': owner, move: () => owner() && (has('discord-bring') || has('discord-move')), both: () => owner() && has('discord-servers'),
   'open-elsewhere': () => has('open-elsewhere'), lock: canLock, 'felt-wrong': () => owner() && has('telemetry'), 'on-this-computer': owner,
 }
 export const offered = (id: string) => OFFERED[id]?.() ?? true

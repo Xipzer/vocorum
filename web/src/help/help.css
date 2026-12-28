@@ -124,13 +124,13 @@
 .hs-talk p { min-height: 2.8em; margin: 0; font-size: 1.15em; line-height: 1.4; font-weight: 500; color: var(--text-strong); }
 .hs-voice { display: flex; align-items: center; gap: .5em; height: 6em; }
 .hs-voice .hs-face { width: 4.4em; height: 4.4em; margin: 0 .6em; font-size: 1.1em; }
-.hs-voice > i:not(.hs-face) { width: .38em; height: .8em; border-radius: 1em; background: var(--accent); transition: height var(--move); }
+.hs-voice > i:not(.hs-face) { width: .38em; height: .8em; border-radius: 1em; --hue: var(--measure-speed); background: var(--hue); transition: height var(--move); }
 .hs-talk[data-mine] .hs-voice > i:not(.hs-face) { background: var(--text-muted); }
 .hs-talk[data-loud] .hs-voice > i:not(.hs-face) { height: 2.8em; animation: hs-voice .7s ease-in-out infinite alternate; animation-play-state: var(--ambient, running); }
 .hs-voice > i:nth-child(2n) { animation-delay: -.35s !important; }
 .hs-voice > i:nth-child(3n) { animation-delay: -.55s !important; }
 .help-stage:not([data-runs]) .hs-voice > i:is(:first-child, :last-child) { scale: 1 .4; }
-.help-stage:not([data-runs]) .hs-voice > i:is(:nth-child(2), :nth-last-child(2)) { scale: 1 .75; }
+.help-stage:not([data-runs]) .hs-voice > i:is(:nth-child(2), :nth-child(6)) { scale: 1 .75; }
 @keyframes hs-voice { from { transform: scaleY(.35); } to { transform: scaleY(1.2); } }
 .hs-split { flex-direction: row; }
 .hs-split .hs-chat { position: relative; flex: 1; min-width: 0; }
@@ -143,7 +143,7 @@
 .hs-page td:nth-child(n+2) { text-align: right; }
 .hs-page td[data-lit] { color: var(--text-strong); background: rgb(var(--accent-rgb) / .3); }
 .hs-bars { display: flex; align-items: flex-end; gap: .45em; flex: 1; min-height: 0; max-height: 9em; margin: auto 1.2em 1.2em; }
-.hs-bars i { flex: 1; border-radius: .25em .25em 0 0; background: var(--accent); }
+.hs-bars i { flex: 1; border-radius: .25em .25em 0 0; --hue: var(--measure-memory); background: var(--hue); opacity: .62; }
 .hs-card { display: flex; align-items: center; gap: .6em; margin: .3em 0 .5em 3.5em; padding: .5em .6em .5em .8em; border-radius: .6em; background: var(--bg-3); box-shadow: inset 0 0 0 1px var(--line-card); color: var(--text-muted); }
 .hs-card b { flex: 1; min-width: 0; overflow: clip; text-overflow: ellipsis; font-weight: 600; color: var(--text-strong); white-space: nowrap; }
 .hs-card span { padding: .25em .8em; border-radius: .4em; font-weight: 500; color: var(--text); background: var(--fill-control-hover); }
