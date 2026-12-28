@@ -1139,7 +1139,7 @@ function ServerDefault({ state, guildId, guildName }: { state: HubState; guildId
   const feedback = useFeedback({ latestOnly: true, target: `level:${guildId}` })
   const level = n?.settings[guildId]?.level ?? n?.default_level ?? 'mentions'
   return (
-    <Group title="Server default" note={`Channels and threads in ${inSentence(guildName)} without their own setting use this.`}>
+    <Group title="Server default" note={`For chats in ${inSentence(guildName)} without their own setting.`}>
       <Radios name={`level-${guildId}`} label="Server default" value={level} options={LEVELS} onChange={(l) => void feedback.run(() => store.setNotification(guildId, { level: l }))} disabled={!n} />
       <Feedback text={feedback.text} />
     </Group>
@@ -1397,7 +1397,7 @@ function AppearancePage() {
     <Page title="Appearance">
       <Group title="Themes">
         {offered.some((t) => t.light) && (
-          <Item label="Same as Device Theme" note="Light in its light mode, otherwise the theme picked below.">
+          <Item label="Same as Device Theme" note="Light in light mode, else the theme below.">
             <Switch label="Same as Device Theme" checked={auto} onChange={(on) => { setAuto(on); setSameAsDevice(on); setGradient(savedGradient()) }} />
           </Item>
         )}
@@ -1529,7 +1529,7 @@ function TipsSwitch({ state }: { state: HubState }) {
   const feedback = useFeedback()
   return (
     <Group>
-      <Item label="Tips" note="Short lines that show how something is done, three times at most.">
+      <Item label="Tips" note="How things work, three times at most.">
         <Switch label="Tips" checked={tipsOn(state)} onChange={(on) => void feedback.run(() => store.setTips(on))} />
       </Item>
       <Feedback text={feedback.text} />
@@ -1561,7 +1561,7 @@ function AccessibilityPage({ state }: { state: HubState }) {
       <Haptics />
       {state.tips && <TipsSwitch state={state} />}
       <Group title="Visual Density">
-        <Item stack label="Chat Message Display" note="Compact hides avatars and puts the name on the line of the text.">
+        <Item stack label="Chat Message Display" note="Compact hides avatars and has names in the line.">
           <Radios
             name="message-display"
             label="Chat Message Display"
@@ -1587,11 +1587,11 @@ function PrivacyPage({ state, server, onLeave }: { state: HubState; server?: str
   const feedback = useFeedback()
   return (
     <Page title={server ? W.privacySettings : 'Privacy'}>
-      <Group note={server ? `These apply on every server on this hub, ${inSentence(server)} included.` : 'For other people on this hub. Bots and the hub owner’s services are not affected.'}>
+      <Group note={server ? `These apply on every server on this hub, ${inSentence(server)} included.` : 'For people on this hub, not its bots or its owner’s services.'}>
         <Item label="Show my status" note="Off, you always look offline.">
           <Switch label="Show my status" checked={privacy.show_presence} saving={draft?.show_presence !== undefined} disabled={!state.privacy} onChange={(v) => void feedback.run(() => store.setPrivacy('show_presence', v))} />
         </Item>
-        <Item label="Show where I am" note="Others see it only for channels they can see themselves.">
+        <Item label="Show where I am" note="Only for channels they can see too.">
           <Switch label="Show where I am" checked={privacy.show_activity} saving={draft?.show_activity !== undefined} disabled={!state.privacy || !privacy.show_presence} onChange={(v) => void feedback.run(() => store.setPrivacy('show_activity', v))} />
         </Item>
         <Feedback text={feedback.text} />
@@ -1614,7 +1614,7 @@ const recordsUse = (state: HubState) => state.hub_owner === true && state.featur
 function TouchDisplay() {
   const [shown, setShown] = useState(showingTouches)
   return (
-    <Item label="Show touches" note="For screen recordings. Turns off when you reload or stop recording.">
+    <Item label="Show touches" note="For screen recordings, until you reload.">
       <Switch label="Show touches" checked={shown} onChange={(on) => { setShowTouches(on); setShown(showingTouches()) }} />
     </Item>
   )
@@ -1626,7 +1626,7 @@ function UseRecording({ state, onLeave }: { state: HubState; onLeave: () => void
   if (!recordsUse(state)) return null
   return (
     <Group title="How you use the app">
-      <Item label="Record how I use the app" note="Taps, scrolls, screens and connections, on your hub only. Never typed text, messages or which thread.">
+      <Item label="Record how I use the app" note="Taps and scrolls, on your hub. Never text.">
         <Switch label="Record how I use the app" checked={state.telemetry === true} onChange={(on) => feedback.run(() => api.setTelemetry(on).then((answer) => store.apply('TELEMETRY', answer)))} />
       </Item>
       {hasTimeline() && (
@@ -1704,7 +1704,7 @@ function LinkPreviews({ state }: { state: HubState }) {
   return (
     <Group>
       {hubSide && (
-        <Item label="Link previews" note="For every server on this hub. Your hub visits the page, never your devices.">
+        <Item label="Link previews" note="Your hub visits the page, not your device.">
           <Switch label="Link previews" checked={state.link_previews !== false} onChange={(v) => feedback.run(() => api.setLinkPreviews(v).then(() => store.loadState()))} />
         </Item>
       )}
@@ -1920,7 +1920,7 @@ function ReduceMotion() {
   const system = useReducedMotion() && !on
   return (
     <Group>
-      <Item label="Reduce motion" note={on ? 'Animations and glides are off.' : system ? 'Your system asks for reduced motion, so animations are off anyway.' : 'Follows your system setting, which allows animations.'}>
+      <Item label="Reduce motion" note={on ? 'Animations and glides are off.' : system ? 'Your system asks for it already.' : 'Your system allows animations.'}>
         <Switch label="Reduce motion" checked={on} onChange={(v) => { setReduceMotion(v); setOn(v) }} />
       </Item>
     </Group>
@@ -2020,19 +2020,19 @@ function AdvancedPage() {
   return (
     <Page title="Advanced">
       <Group>
-        <Item label="Send unsent messages when the hub is back" note={holds ? 'They wait in their chats until you press Retry or Send all.' : 'They go by themselves, in the order you wrote them.'}>
-          <Switch label="Send unsent messages when the hub is back" checked={!holds} onChange={(v) => { setHoldsUnsent(!v); setHolds(!v) }} />
+        <Item label="Send when the hub is back" note={holds ? 'Unsent messages wait for you.' : 'Unsent messages go by themselves.'}>
+          <Switch label="Send when the hub is back" checked={!holds} onChange={(v) => { setHoldsUnsent(!v); setHolds(!v) }} />
         </Item>
         {held > 0 && <Item label={held === 1 ? '1 message is waiting to send' : `${held} messages are waiting to send`}>
           <button className="button" onClick={sendHeld}>{held === 1 ? 'Send' : 'Send all'}</button>
         </Item>}
-        {joining && !noAgents && <Item label="Join messages sent within seconds" note="Read together after the agent’s current step. Only the Stop button stops it at once.">
+        {joining && !noAgents && <Item label="Join messages sent within seconds" note="Read together after the current step.">
           <Switch label="Join messages sent within seconds" checked={joins} onChange={(v) => { setJoinsSends(v); setJoins(v) }} />
         </Item>}
-        {touch && <Item stack label="Image Upload Quality" note="Automatic sends large photos smaller on mobile data, and as they are on Wi-Fi.">
+        {touch && <Item stack label="Image Upload Quality" note="Automatic: smaller on mobile data, whole on Wi-Fi.">
           <Radios name="image-quality" label="Image Upload Quality" value={quality} options={UPLOAD_QUALITIES} onChange={(q) => { setUploadQuality(q); setQuality(q) }} />
         </Item>}
-        <Item label="Developer Mode" note="Adds Copy Message ID and the like to menus.">
+        <Item label="Developer Mode" note="Copy Message ID and more in menus.">
           <Switch label="Developer Mode" checked={on} onChange={(v) => { setDeveloperMode(v); setOn(v) }} />
         </Item>
       </Group>
@@ -2646,7 +2646,7 @@ function ChannelOutput({ channel }: { channel: Channel }) {
   const output = useStore(() => store.isOutput(channel))
   return (
     <Page title="Output view">
-      <Group note={'On every device. Output feed has no message box and compact rows.'}>
+      <Group note="On every device. A feed is compact, with no message box.">
         <Radios
           name="output"
           label="Output view"

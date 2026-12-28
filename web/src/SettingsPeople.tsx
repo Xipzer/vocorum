@@ -1396,7 +1396,7 @@ export function ChannelPermissionsPage({ state, channel }: { state: HubState; ch
         </> : <button className="button" disabled={!editable} onClick={() => sync(false)}>Review permissions</button>)}
       </Group>}
       <Group>
-        <Item label="Private Channel" note={channel.type === 4 ? 'This changes the category only. Sync individual channels from their Permissions page.' : 'Only the roles and members you pick can see this channel.'}>
+        <Item label="Private Channel" note={channel.type === 4 ? 'This changes the category only. Sync individual channels from their Permissions page.' : 'Only roles and members you pick see it.'}>
           <Switch label="Private Channel" sure checked={privateNow} disabled={!scope.editable || !scope.grant(P.VIEW_CHANNEL)} saving={!editable} onChange={setPrivate} />
         </Item>
         {!scope.editable && <p className="settings-note">You need Manage Roles in this channel to change its permissions.</p>}

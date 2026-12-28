@@ -16,7 +16,7 @@ import { NotLoaded } from './NotLoaded.tsx'
 import { hubAway } from './writes.ts'
 
 type Copy = { hub: boolean; channels: Record<string, boolean> }
-const NOTE = 'On, Discord also stores every message here, pasted passwords included.'
+const NOTE = 'Discord then keeps it all, passwords too.'
 
 // Every place that shows it has the last confirmed value, and a read started before a write cannot replace its result.
 // `none`: the hub was asked and has none to give (an older one). `lost`: it did not answer.

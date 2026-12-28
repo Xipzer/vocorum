@@ -36,8 +36,8 @@ export const PERMISSION_GROUPS: Array<{ title: string; items: Array<{ bit: bigin
     items: [
       { bit: P.VIEW_CHANNEL, label: 'View Channels', note: 'See channels and read what is in them.', channel: true },
       { bit: P.MANAGE_CHANNELS, label: 'Manage Channels', note: 'Create, edit and delete channels.', channel: true },
-      { bit: P.MANAGE_ROLES, label: 'Manage Roles', note: 'Create and edit roles below their own, and set channel permissions.', channel: true },
-      { bit: P.MANAGE_GUILD, label: 'Manage Server', note: 'Rename the server, change its icon, invite and remove people.' },
+      { bit: P.MANAGE_ROLES, label: 'Manage Roles', note: 'Edit lower roles and channel access.', channel: true },
+      { bit: P.MANAGE_GUILD, label: 'Manage Server', note: 'Its name and icon, and who is in it.' },
       { bit: P.CREATE_INSTANT_INVITE, label: 'Create Invite', note: 'Invite people to the server.', channel: true },
     ],
   },
@@ -47,10 +47,10 @@ export const PERMISSION_GROUPS: Array<{ title: string; items: Array<{ bit: bigin
       { bit: P.SEND_MESSAGES, label: 'Send Messages', note: 'Post in channels.', channel: true },
       { bit: P.ADD_REACTIONS, label: 'Add Reactions', note: 'React to messages with emoji.', channel: true },
       { bit: P.ATTACH_FILES, label: 'Attach Files', note: 'Upload files and voice notes.', channel: true },
-      { bit: P.READ_MESSAGE_HISTORY, label: 'Read Message History', note: 'See messages sent before they opened the channel.', channel: true },
-      { bit: P.MENTION_EVERYONE, label: 'Mention @everyone, @here, and All Roles', note: 'Notify everyone in a channel at once, and mention any role.', channel: true },
+      { bit: P.READ_MESSAGE_HISTORY, label: 'Read Message History', note: 'See what was sent before they came.', channel: true },
+      { bit: P.MENTION_EVERYONE, label: 'Mention @everyone, @here, and All Roles', note: 'Notify everyone, and any role.', channel: true },
       { bit: P.PIN_MESSAGES, label: 'Pin Messages', note: 'Pin and unpin messages.', channel: true },
-      { bit: P.MANAGE_MESSAGES, label: 'Manage Messages', note: 'Delete and pin other people’s messages.', channel: true },
+      { bit: P.MANAGE_MESSAGES, label: 'Manage Messages', note: 'Delete and pin others’ messages.', channel: true },
       { bit: P.USE_APPLICATION_COMMANDS, label: 'Use Application Commands', note: 'Run slash commands from bots.', channel: true },
     ],
   },
@@ -58,20 +58,20 @@ export const PERMISSION_GROUPS: Array<{ title: string; items: Array<{ bit: bigin
     title: 'Threads',
     items: [
       { bit: P.CREATE_PUBLIC_THREADS, label: 'Create Threads', note: 'Start threads from channels.', channel: true },
-      { bit: P.SEND_MESSAGES_IN_THREADS, label: 'Send Messages in Threads', note: 'Post in threads, including agent sessions.', channel: true },
+      { bit: P.SEND_MESSAGES_IN_THREADS, label: 'Send Messages in Threads', note: 'Post in threads, agents’ too.', channel: true },
       { bit: P.MANAGE_THREADS, label: 'Manage Threads', note: 'Rename, archive and delete any thread.', channel: true },
     ],
   },
   {
     title: 'Voice',
     items: [
-      { bit: P.CONNECT, label: 'Connect', note: 'Join voice channels and hear who is talking.', channel: true },
+      { bit: P.CONNECT, label: 'Connect', note: 'Join voice channels and listen.', channel: true },
       { bit: P.SPEAK, label: 'Speak', note: 'Talk in voice channels.', channel: true },
     ],
   },
   {
     title: 'Advanced',
-    items: [{ bit: P.ADMINISTRATOR, label: 'Administrator', note: 'Every permission, and every channel whatever its overrides. Grant with care.' }],
+    items: [{ bit: P.ADMINISTRATOR, label: 'Administrator', note: 'Every permission, in every channel.' }],
   },
 ]
 

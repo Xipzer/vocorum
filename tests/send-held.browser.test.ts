@@ -97,7 +97,7 @@ test.skipIf(!behaviour)('the choice is in Settings: Send all beside it, and turn
   const site = f.demo.website.id
   try {
     await advanced(p)
-    const choice = p.getByRole('switch', { name: 'Send unsent messages when the hub is back' })
+    const choice = p.getByRole('switch', { name: 'Send when the hub is back' })
     await choice.waitFor()
     expect(await choice.getAttribute('aria-checked')).toBe('true')
     await choice.click()

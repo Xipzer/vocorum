@@ -225,10 +225,10 @@ export function PassesPage() {
   return (
     <Page title="Passes">
       <Group>
-        <Item label="Passes" note={all.on || all.switched ? 'Friends with a link reach the one thread you chose. Off ends them all.' : 'Off. Nobody can use a pass.'}>
+        <Item label="Passes" note={all.on || all.switched ? 'One thread for one friend. Off ends all.' : 'Off. Nobody can use a pass.'}>
           <Switch label="Passes" checked={all.on} onChange={(on) => feedback.run(async () => { await call('/client/passes', { method: 'PUT', body: JSON.stringify({ on }) }); await Promise.all([loadPasses(), store.loadState(false)]) }, on ? 'On.' : 'Off. All passes have ended.')} />
         </Item>
-        {all.on && all.lends && <Item label={`Lend ${inSentence(all.lends.name)}`} note={`One friend, ${all.lends.minutes} minutes a day, while you don’t need it. You see how much, not what.`}>
+        {all.on && all.lends && <Item label={`Lend ${inSentence(all.lends.name)}`} note={`One friend, ${all.lends.minutes} minutes a day.`}>
           <PressButton className="button" onPress={() => feedback.run(copyModelPass, 'Pass copied. Send it to one friend.')}>Copy pass</PressButton>
         </Item>}
         <Feedback text={feedback.text} />

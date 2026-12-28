@@ -17,7 +17,7 @@ import { hubAway } from './writes.ts'
 
 type Choice = TalkStrength | 'none'
 const NAME = { best: 'Best', light: 'Light' }
-const GOOD = { best: 'Hears you sooner, and answers sooner.', light: 'Runs without a graphics card.' }
+const GOOD = { best: 'Faster.', light: 'Needs no graphics card.' }
 
 /** What the hub says of Talk, read again while it loads, and once it stopped, as most goes on by itself; null before its first answer and on a hub without it. */
 // What this hub said last: where it stood before it stands from the first frame, and is asked again.
@@ -61,14 +61,14 @@ export function useTalkSetup() {
 /** Never on, and it can be, or only the room for it is missing: it stands among what is not on yet (Extras.tsx). */
 const offered = (now: Setup) => now.state === 'none' && !now.unwanted && now.options.some((o) => o.off === null || /GB are free\.$/.test(o.off))
 
-export function TalkSetup() {
+export function TalkSetup({ titled = true }: { /** The page is not called so itself. */ titled?: boolean }) {
   const setup = useTalkSetup()
   const listed = useStore((d) => d.state?.features?.includes('extras') === true)
   // A hub that can run neither, for the same reason: it is said once, with nothing to choose.
   const [best, light] = setup?.now.options ?? [], never = setup?.now.state === 'none' && best?.off && best.off === light?.off ? best.off : null
   return setup && !(listed && offered(setup.now)) && (
     <>
-      <Group title="Talk" note={never ?? setup.line}>{!setup.now.by_hand && !never && <TalkChoice setup={setup} />}</Group>
+      <Group title={titled ? 'Talk' : undefined} note={never ?? setup.line}>{!setup.now.by_hand && !never && <TalkChoice setup={setup} />}</Group>
       {setup.now.voice && <Group title="Talk voice"><VoiceChoice now={setup.now.voice} choose={setup.chooseVoice} /></Group>}
     </>
   )
@@ -84,7 +84,7 @@ export function TalkRow() {
   return (
     <>
       <Item lead={<Icon name="headphones" size={26} />} label="Talk" value={setup.percent !== null ? `${setup.percent}%` : state === 'failed' ? (setup.now.waits ? 'Waiting' : 'Not working') : strength ? NAME[strength] : 'Off'} opens={() => setOpen(true)} />
-      {open && <Behind title="Talk" onBack={() => setOpen(false)}><TalkSetup /></Behind>}
+      {open && <Behind title="Talk" onBack={() => setOpen(false)}><TalkSetup titled={false} /></Behind>}
     </>
   )
 }
@@ -186,8 +186,8 @@ export function TalkChoice({ setup: { now, choose } }: { setup: NonNullable<Retu
         onChange={(to) => (to === 'none' ? void pick(to) : ask(to))}
         options={[
           ...(['best', 'light'] as const).map((id) => {
-            const { recommended, off, download_gb, memory_gb, card_gb } = of(id)
-            return { id, label: recommended ? `${NAME[id]} (recommended)` : NAME[id], off, note: `${GOOD[id]} ${download_gb ? `${gb(download_gb)} download, ` : ''}${card_gb ? `${card_gb} GB on the NVIDIA card and ` : ''}${memory_gb} GB of memory while you talk.` }
+            const { recommended, off, memory_gb, card_gb } = of(id)
+            return { id, label: recommended ? `${NAME[id]} (recommended)` : NAME[id], off, note: `${GOOD[id]} ${card_gb ? `${card_gb} GB of the card, ` : ''}${memory_gb} GB of memory.` }
           }),
           { id: 'none' as const, label: 'Off', off: null },
         ]}

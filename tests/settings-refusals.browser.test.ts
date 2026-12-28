@@ -293,7 +293,7 @@ test.skipIf(!behaviour)('settings refusal: one already shown stays with its serv
     await p.evaluate(value => localStorage.setItem(Object.keys(localStorage).find(k => k.startsWith('guild:'))!, value), other)
     f.hub.events.send('GUILD_UPDATE', { id: other, name: 'Garden', icon: null })
     await f.hub.events.flush()
-    await server.getByText('Channels and threads in Garden without their own setting use this.').waitFor()
+    await server.getByText('For chats in Garden without their own setting.').waitFor()
     await settle(p)
     expect(await server.getByRole('alert').allTextContents()).toEqual([])
   } finally {
