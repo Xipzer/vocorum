@@ -864,12 +864,6 @@ html[data-motion='reduce'] .workspace-pop.wsp-sheet {
 
 /* The card of something the agent published and asked him to look at: a file's row in the chat,
    its name opening it, Open on the row's right edge. */
-.ws-card .file-link {
-  padding: 0;
-  text-align: left;
-  font: inherit;
-  cursor: pointer;
-}
 .ws-card-open {
   flex: none;
   margin-left: 8px;

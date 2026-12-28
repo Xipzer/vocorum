@@ -47,6 +47,8 @@ for (const [name, size] of [['phone', 'phone'], ['iPad', { width: 1376, height: 
       expect(at.w).toBeGreaterThanOrEqual(43)
       expect(at.h).toBeGreaterThanOrEqual(43)
     }
+    // As low as Discord's on a phone, with its square sign: ours was the computer's card, 74 high.
+    expect(await row('zip').locator('.file-box').evaluate((box) => [(box as HTMLElement).offsetHeight, box.querySelector('.file-glyph svg')!.getBoundingClientRect().height])).toEqual([56, 32])
     // The card's corner, its glyph and the line of its size all belong to its name.
     for (const [id, card, link] of [['zip', '.file-box', '.file-link'], ['pdf', '.file-box', '.file-link'], ['md', '.text-file-foot', '.text-file-name']] as const) {
       const hits = await row(id).locator(card).evaluate((box, link) => {

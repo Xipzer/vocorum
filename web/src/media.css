@@ -504,9 +504,10 @@ img:not([src]) {
 /* Files: Discord's card, 432 wide, with a download button. */
 /* 17px: Discord's 16 plus the 1px rule it draws as a border; ours is an inner ring. */
 .file-box {
+  --pad: 17px;
   width: 432px;
   max-width: 100%;
-  padding: 17px;
+  padding: var(--pad);
   border-radius: var(--r-control);
   background: var(--card-bg);
   box-shadow: inset 0 0 0 1px var(--card-line);
@@ -568,7 +569,7 @@ button.file-link {
     inset: 0;
   }
   .file-box:not(.audio) .file-link::after {
-    inset: -17px;
+    inset: calc(-1 * var(--pad));
   }
   .file-row > :is(a, button),
   .text-file-foot > :is(a, button) {
@@ -576,7 +577,7 @@ button.file-link {
     z-index: 1;
   }
   .file-row > .file-download {
-    margin: 4px -4px 4px 6px;
+    margin: 0 -4px 0 6px;
   }
   .text-file-foot {
     --hit: 44px;
@@ -594,6 +595,29 @@ button.file-link {
   display: flex;
   flex-direction: column;
   gap: 10px;
+}
+/* On a phone and an iPad the card is as low as Discord's there, 56. */
+@media (pointer: coarse), (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
+  .file-box {
+    --pad: 12px;
+  }
+  .file-box.audio {
+    padding: var(--pad);
+  }
+  .file-glyph {
+    width: 32px;
+  }
+  .file-link {
+    font: 400 14px/18px var(--font);
+  }
+  .file-row .file-bytes {
+    line-height: 14px;
+  }
+  .spoiler-file {
+    gap: 8px;
+    min-height: 56px;
+    padding: 12px;
+  }
 }
 .audio-player {
   display: flex;

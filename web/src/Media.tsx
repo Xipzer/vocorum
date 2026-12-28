@@ -1502,12 +1502,20 @@ function WorkspaceButton({ run }: { run: () => void }) {
 }
 const workspaceRun = (a: Attachment) => (showsInWorkspace(a.filename, a.content_type) ? () => openInWorkspace(a.id) : undefined)
 
+// A sheet with a folded corner; on a phone and an iPad a square with three lines, as Discord has each.
 export function FileGlyph({ kind }: { kind: string }) {
+  const lines = useMobile()
   return (
     <span className={`file-glyph ${kind}`} aria-hidden="true">
-      <svg width="30" height="40" viewBox="0 0 24 32" fill="currentColor">
-        <path d="M4.6.6h8.3v6.9a2.6 2.6 0 0 0 2.6 2.6h6.9v18.3a3 3 0 0 1-3 3H4.6a3 3 0 0 1-3-3V3.6a3 3 0 0 1 3-3zM14.9 1.1l7 7h-5.8a1.2 1.2 0 0 1-1.2-1.2z" />
-      </svg>
+      {lines ? (
+        <svg width="32" height="32" viewBox="0 0 24 24" fill="currentColor" fillRule="evenodd">
+          <path d="M4 0h16a4 4 0 0 1 4 4v16a4 4 0 0 1-4 4H4a4 4 0 0 1-4-4V4a4 4 0 0 1 4-4zM4.5 4.25a1.25 1.25 0 0 0 0 2.5h6.25a1.25 1.25 0 0 0 0-2.5zM4.5 10.5a1.25 1.25 0 0 0 0 2.5h15a1.25 1.25 0 0 0 0-2.5zM4.5 16.75a1.25 1.25 0 0 0 0 2.5h15a1.25 1.25 0 0 0 0-2.5z" />
+        </svg>
+      ) : (
+        <svg width="30" height="40" viewBox="0 0 24 32" fill="currentColor">
+          <path d="M4.6.6h8.3v6.9a2.6 2.6 0 0 0 2.6 2.6h6.9v18.3a3 3 0 0 1-3 3H4.6a3 3 0 0 1-3-3V3.6a3 3 0 0 1 3-3zM14.9 1.1l7 7h-5.8a1.2 1.2 0 0 1-1.2-1.2z" />
+        </svg>
+      )}
     </span>
   )
 }
