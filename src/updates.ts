@@ -35,7 +35,7 @@ import { forgetCompressed } from './static.ts'
 import { copyWhole, keptIn, OUTPUTS, putInPlace, switchBegins, switchEnded, undoCut, undone } from './update-cut.ts'
 import { failureOutput, UpdateFailed, updateSaid, whyFailed } from './update-failure.ts'
 import { handOver, SIGNED_BRANCH, signedFiles, signedVersion, trust } from './update-trust.ts'
-import { writeWhole } from './whole-file.ts'
+import { flushTree, writeWhole } from './whole-file.ts'
 
 // pid and beat_at: the updater process and its last heartbeat, so a run whose updater died reads as ended.
 export type Run = { from: string; to: string; started_at: number; finished_at: number | null; status: 'running' | 'done' | 'failed'; step: string; error: string | null; pid?: number; beat_at?: number }
@@ -358,6 +358,8 @@ const gitCheckout: UpdateSource = {
       const calls = performance.now()
       for (let last; config && (last = await lastCall(paths, config, undefined, true))?.calls && !last.hand && performance.now() - calls < 15 * 60_000;);
       for (const out of OUTPUTS) await putInPlace(path.join(repo, out))
+      // Checkout and packages were written by others and are perhaps not on the disk yet: on Linux this brings all of it there.
+      await flushTree(path.join(repo, 'dist'))
       // From here on the new version stands whole, and starts by itself.
       switchEnded(paths)
       endSwitch(paths)

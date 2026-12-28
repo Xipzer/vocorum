@@ -85,10 +85,12 @@ async function alone(paths: HubPaths): Promise<() => void> {
 async function undo(paths: HubPaths, repo: string, note: Note, changed: () => boolean, install: (repo: string) => Promise<unknown>) {
   // Git was stopped too, and holds nothing any more.
   fs.rmSync(path.resolve(repo, await git(repo, ['rev-parse', '--git-path', 'index.lock'])), { force: true })
-  const stood = await keep(repo, note).catch(() => null)
   // Git's own list of the files may be empty now, or not know those of the new version that it had written already: it is
   // made anew, so that they go. One that still cannot be read is none.
   await git(repo, ['read-tree', note.to]).catch(async () => fs.rmSync(path.resolve(repo, await git(repo, ['rev-parse', '--git-path', 'index'])), { force: true }))
+  // Only now: a list that cannot be read hides what somebody changed, and a file of his by the name of a new one was in none.
+  await git(repo, ['update-index', '-q', '--refresh']).catch(() => {})
+  const stood = await keep(repo, note).catch(() => null)
   await git(repo, ['reset', '--hard', '--quiet', note.from])
   // The program before the packages: those may have to come over a network that is not there yet.
   for (const out of note.outs) {
@@ -107,6 +109,7 @@ async function undo(paths: HubPaths, repo: string, note: Note, changed: () => bo
   } catch (error) {
     return { again, stood, missing: (error as Error).message }
   }
+  await flushTree(path.join(repo, 'dist'))
   switchEnded(paths)
   // What cannot go yet (Windows, a file still open) is in nobody's way.
   for (const left of [...(note.previous ? [keptIn(paths)] : []), ...note.outs.flatMap((out) => ['next', 'old'].map((name) => path.join(repo, `${out}.${name}`)))]) try { fs.rmSync(left, { recursive: true, force: true }) } catch {}
