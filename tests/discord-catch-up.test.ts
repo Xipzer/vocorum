@@ -4,10 +4,10 @@ import os from 'node:os'
 import path from 'node:path'
 import { expect, test, vi } from 'vitest'
 
-const run = vi.hoisted(() => ({ works: false, at: 0, begun: [] as number[] }))
+const run = vi.hoisted(() => ({ works: false, job: true, at: 0, begun: [] as number[] }))
 vi.mock('../src/discord/side.ts', async (real) => ({ ...(await real<object>()), discordPeer: () => '/made-up', readSide: () => ({ servers: [{ id: '1', name: 'Shed' }] }), going: () => false }))
 vi.mock('../src/discord/theirs.ts', async (real) => ({ ...(await real<object>()), discordRuns: async () => true }))
-vi.mock('../src/discord/bring.ts', async (real) => ({ ...(await real<object>()), goOnBringing: async () => {}, running: async () => run.works }))
+vi.mock('../src/discord/bring.ts', async (real) => ({ ...(await real<object>()), goOnBringing: async () => {}, running: async () => run.works && run.job }))
 vi.mock('../src/discord/connect.ts', async (real) => ({
   ...(await real<object>()),
   trustNow: async () => {},
@@ -15,12 +15,12 @@ vi.mock('../src/discord/connect.ts', async (real) => ({
 }))
 const { CatchUp } = await import('../src/discord/move.ts')
 
-test.each([1, 3, 39])('a file that never comes is asked for a few times in a day, with runs of %i minutes', async (long) => {
+test.each([[1, true], [3, true], [39, true], [39, false]])('a file that never comes is asked for a few times in a day, with runs of %i minutes (a job of the hub: %s)', async (long, job) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'catch-up-')), file = path.join(root, 'import', 'report.json')
   fs.mkdirSync(path.dirname(file))
   // A run writes its report anew from its start, and comes to the file at its end.
   const say = (files_failed: number, minute: number | null) => fs.writeFileSync(file, JSON.stringify({ finished: minute === null ? null : new Date(minute * 60_000).toISOString(), guilds: { 1: { whole: true, files_failed, gaps: {} } } }))
-  Object.assign(run, { works: false, begun: [] })
+  Object.assign(run, { works: false, job, begun: [] })
   say(1, 0)
   const catchUp = new CatchUp({ root } as never)
   for (let minute = 1; minute < 24 * 60; minute++) {

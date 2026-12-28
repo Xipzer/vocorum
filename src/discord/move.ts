@@ -183,11 +183,12 @@ export class CatchUp {
     await trustNow(this.paths)
     const runs = await discordRuns(this.paths), back = runs && this.ran !== true
     this.ran = runs
+    // A run writes its report anew as it goes: before it comes to what failed, nothing seems to be missing. One begun by hand or
+    // by a timer is no job of the hub's, and only its report tells that it works.
+    const works = (await running(this.paths)) || !lastRun(this.paths).finished
     const reads = readsOf(this.paths), short = (readSide(this.paths)?.servers ?? []).some((g) => comesAgain(lacksOf(reads[g.id])))
-    // A run writes its report anew as it goes: before it comes to what failed, nothing seems to be missing.
-    const works = (short || this.tries > 0) && (await running(this.paths))
     if (!short && !works) this.tries = 0
-    const again = short && !works && now - Math.max(this.last, Date.parse(lastRun(this.paths).finished ?? '') || 0) > againAfter(this.tries)
+    const again = short && !works && now - Math.max(this.last, Date.parse(lastRun(this.paths).finished!)) > againAfter(this.tries)
     if (!runs || !(slept || back || again || now - this.last > DAY || (now - this.last > 5 * LOOK_MS && this.waits()))) return
     if (again) this.tries++
     this.last = now
