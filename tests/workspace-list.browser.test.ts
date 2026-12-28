@@ -201,6 +201,18 @@ test.skipIf(!behaviour)('a closed thread marks nothing; opened again, its form w
   } finally { await p.context().close() }
 }, 60_000)
 
+for (const [name, size, touch] of [['desktop', { width: 1440, height: 900 }, false], ['phone', { width: 440, height: 956 }, true], ['iPad', { width: 1180, height: 820 }, true]] as const)
+  test.skipIf(!behaviour)(`${name}: a row not drawn yet holds the height it has once drawn, so the list does not grow as it comes in`, async () => {
+    const p = await f.page(size, { theme: 'dark' }, touch ? { touch: true, ios: true } : {})
+    try {
+      await f.go(p, `#/c/${work.id}?w=board`)
+      await openList(p, touch)
+      const rows = () => list(p).locator('.wsl-row').evaluateAll((all) => all.map((el) => [getComputedStyle(el).containIntrinsicHeight.replace('auto ', ''), `${el.getBoundingClientRect().height}px`]))
+      await expect.poll(async () => (await rows()).length).toBeGreaterThan(3)
+      await expect.poll(async () => (await rows()).filter(([held, is]) => held !== is), { timeout: 3000 }).toEqual([])
+    } finally { await p.context().close() }
+  }, 60_000)
+
 test.skipIf(!behaviour)('an iPad: the list stands between the edges of the panel it hangs in', async () => {
   const p = await f.page({ width: 1180, height: 820 }, { theme: 'dark' }, { touch: true, ios: true })
   try {

@@ -1021,6 +1021,9 @@ html[data-motion='reduce'] .workspace-pop.wsp-sheet {
   content-visibility: auto;
   contain-intrinsic-height: auto 68px;
 }
+.sheet-layer.phone .wsl-row {
+  contain-intrinsic-height: auto 72px;
+}
 .sheet .wsl-item {
   height: auto;
   min-height: 68px;
