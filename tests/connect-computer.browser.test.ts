@@ -28,6 +28,13 @@ beforeAll(async () => {
 }, 90_000)
 afterAll(async () => { await f?.stop() })
 
+/** The hub's own events say the same of its agent as the state such a page reads: another word of theirs, sent whenever a computer is looked at, came over it. */
+const answers = async <T>(agent: 'connected' | 'none', of: () => Promise<T>) => {
+  const { sessions } = f.hub, own = sessions.computers
+  if (agent !== 'none') sessions.computers = async () => ({ agent, states: { 'studio-pc': agent } })
+  try { return await of() } finally { sessions.computers = own }
+}
+
 const machine = async (p: Page, first: Partial<Local>) => {
   const s = { local: { computer: 'studio-pc', needs: { downloadMb: 190, diskMb: 600 }, gotMb: null, saved: null, ofMb: 190, here: true, machine: null, state: 'none', byHand: false, general: home, stage: null, failed: null, ...first } as Local, posts: 0, cancels: 0 }
   await p.route('**/client/setup/machine', (r) => {
@@ -219,7 +226,7 @@ test.skipIf(!behaviour)('the first steps have their full height from their first
   }
 }, 60_000)
 
-for (const size of ['desktop', 'phone'] as const) test.skipIf(!behaviour)(`the list of what else is possible comes in one move, and stands there at once the next time: ${size}`, async () => {
+for (const size of ['desktop', 'phone'] as const) test.skipIf(!behaviour)(`the list of what else is possible comes in one move, and stands there at once the next time: ${size}`, () => answers('connected', async () => {
   const other = (await f.hub.twin.simulateChannelCreate({ guildId: f.hub.options.config.guildId, name: `side-${size}`, type: 0 })).id
   const p = await f.page(size, {}, { motion: true })
   try {
@@ -261,11 +268,11 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!behaviour)(`the l
     await p.locator('.welcome-step').first().waitFor()
     expect(await talk.count()).toBe(1)
   } finally { await p.context().close(); await f.hub.twin.prisma.channel.delete({ where: { id: other } }) }
-}, 60_000)
+}), 60_000)
 
 // The computers are read a moment after the chat. What needs them pushed all that stands over it up in one frame, at every
 // start: what changes in a chat's first second is there at once. What else the hub can do is read as late, and opened anew each time.
-for (const size of ['desktop', 'phone'] as const) test.skipIf(!behaviour)(`the step for a project opens as the computers are read, and is there from the first frame the next time, with all else that was: ${size}`, async () => {
+for (const size of ['desktop', 'phone'] as const) test.skipIf(!behaviour)(`the step for a project opens as the computers are read, and is there from the first frame the next time, with all else that was: ${size}`, () => answers('connected', async () => {
   const p = await f.page(size, {}, { motion: true }), { sessions } = f.hub, none = sessions.machines
   try {
     await rewriteState(p, (state) => ({ ...state, first_steps: true, agent: 'connected', machines: ['studio-pc'], general_agent: { channel_id: home, machine: 'studio-pc' }, local_machine: undefined }))
@@ -311,11 +318,11 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!behaviour)(`the s
     expect(first!.line).toContain('New project')
     expect(Math.abs(first!.top - after), `${first!.top}, and ${after} before`).toBeLessThan(2)
   } finally { sessions.machines = none; await p.context().close() }
-}, 60_000)
+}), 60_000)
 
 // All that changes in a chat's first second is there at once. What began to open in it goes on past it, and was taken for something
 // that sets out then: the whole page sprang up by as much as was open by that time, and glided back.
-for (const size of ['desktop', 'phone'] as const) test.skipIf(!behaviour)(`a step that opens as the chat has just come moves the page once: ${size}`, async () => {
+for (const size of ['desktop', 'phone'] as const) test.skipIf(!behaviour)(`a step that opens as the chat has just come moves the page once: ${size}`, () => answers('connected', async () => {
   const p = await f.page(size, {}, { motion: true })
   try {
     await rewriteState(p, (state) => ({ ...state, first_steps: true, agent: 'connected', machines: ['studio-pc'], general_agent: { channel_id: home, machine: 'studio-pc' }, local_machine: undefined }))
@@ -330,7 +337,7 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!behaviour)(`a ste
     await p.waitForTimeout(500)
     expect((await leaps(p)).found).toEqual([])
   } finally { await p.context().close() }
-}, 60_000)
+}), 60_000)
 
 test.skipIf(!behaviour)('what the agent writes while it is still set up has its computer\'s name from the first moment', async () => {
   const owner = await pairedDevice(f.hub, 'desk')
@@ -355,9 +362,9 @@ test.skipIf(!behaviour)('a chat stands still from its first frame, before, while
   const sent: string[] = []
   for (const n of [1, 2, 3]) sent.push((await owner.json(`/client/channels/${home}/messages`, { method: 'POST', json: { content: `Note ${n}` } }) as { id: string }).id)
   const said: Partial<Local>[] = [{ here: false, computer: 'desk' }, { here: false, computer: 'a-computer-with-a-long-name' }, { here: true }, { here: true, state: 'away', machine: 'studio-pc' }, { here: false, state: 'away', machine: 'pc', byHand: true }]
-  const cases = [...said.flatMap((local) => (['phone', 'desktop'] as const).flatMap((size) => (size === 'phone' ? [390, 440] : [390, 1280]).map((width) => ({ size, width, local, agent: 'none' })))),
-    { size: 'phone' as const, width: 390, local: {}, agent: 'connected' }]
-  for (const { size, width, local, agent } of cases) {
+  const cases = [...said.flatMap((local) => (['phone', 'desktop'] as const).flatMap((size) => (size === 'phone' ? [390, 440] : [390, 1280]).map((width) => ({ size, width, local, agent: 'none' as const })))),
+    { size: 'phone' as const, width: 390, local: {}, agent: 'connected' as const }]
+  for (const { size, width, local, agent } of cases) await answers(agent, async () => {
     const p = await f.page(size)
     try {
       await p.setViewportSize({ width, height: 844 })
@@ -387,7 +394,7 @@ test.skipIf(!behaviour)('a chat stands still from its first frame, before, while
       expect(await p.locator('.nobody-answers').count()).toBe(agent === 'none' ? 1 : 0)
       expect(s.posts).toBe(0)
     } finally { await p.context().close() }
-  }
+  })
   await f.hub.twin.prisma.message.deleteMany({ where: { channelId: home } })
   fs.rmSync(path.join(f.hub.options.paths.root, 'promised.json'), { force: true })
 }, 150_000)
