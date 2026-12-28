@@ -23,4 +23,7 @@ export const WAY = { from: 36, far: 112, size: 40 }
 export const OWN = { from: 38, far: 120, size: 52 }
 /** The V, in a square of 48, and how large its tile is. */
 export const V = 'M12 14 24 34 36 14'
+/** The same in a circle, a little lower: its arms end near the rim there and its point far from it, so that in the middle by the
+ *  ruler it looks too high. */
+export const ROUND_V = 'M12 16 24 36 36 16'
 export const TILE = 76

@@ -99,7 +99,7 @@ export function pickerRows<T extends Command>(rows: T[], query: string | false |
 export function VocorumMark({ size = 32 }: { size?: number }) {
   return (
     <span className="command-mark" style={{ width: size, height: size }} aria-hidden="true">
-      <VocorumGlyph size={size * 0.62} />
+      <VocorumGlyph size={size * 0.62} round />
     </span>
   )
 }

@@ -19,7 +19,7 @@ import { ownColour } from '../../src/own-colour.ts'
 
 /** Whoever has no picture: a colour of their own (own-colour.ts) with the app's sign on it. */
 export const PlainFace = ({ of, size }: { of: string; size: 'inline' | 'panel' }) =>
-  <span className={`avatar ${size} plain`} style={{ background: ownColour(of) }} aria-hidden="true"><VocorumGlyph size="100%" /></span>
+  <span className={`avatar ${size} plain`} style={{ background: ownColour(of) }} aria-hidden="true"><VocorumGlyph size="100%" round /></span>
 
 // Pictures the hub said are not there (404), or that would not load however often they were asked
 // for, by user, so they are not asked for again. Cleared on reconnect (a request that

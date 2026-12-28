@@ -27,11 +27,13 @@ const face = (l: Locator) => l.locator('.avatar').first().evaluate((el) => {
   const sign = el.querySelector('svg'), at = el.getBoundingClientRect(), mark = sign?.querySelector('path')?.getBoundingClientRect()
   return {
     ground: getComputedStyle(el).backgroundColor, words: el.textContent, sign: sign && getComputedStyle(sign).color,
-    middle: mark && Math.abs(mark.x + mark.width / 2 - at.x - at.width / 2) < 1 && Math.abs(mark.y + mark.height / 2 - at.y - at.height / 2) < 1,
+    middle: mark && Math.abs(mark.x + mark.width / 2 - at.x - at.width / 2) < 1,
+    // As far below the middle as the eye wants in a circle (ROUND_V).
+    low: mark && Math.round(((mark.y + mark.height / 2 - at.y - at.height / 2) / at.height) * 48),
     wide: mark && mark.width > at.width * 0.4 && mark.width < at.width * 0.7,
   }
 })
-const plain = (of: string) => ({ ground: rgb(of), words: '', sign: 'rgb(255, 255, 255)', middle: true, wide: true })
+const plain = (of: string) => ({ ground: rgb(of), words: '', sign: 'rgb(255, 255, 255)', middle: true, low: 2, wide: true })
 const said = (p: Page, words: string) => p.locator('.chat-history .message', { hasText: words }).first()
 
 for (const size of ['desktop', 'phone'] as const) for (const theme of ['dark', 'light'] as const)
