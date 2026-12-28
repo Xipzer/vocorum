@@ -51,8 +51,10 @@ export function reasonOf(error: unknown): string {
  *  can be copied") or its machinery's ("error sending request for url (…)"). The second is not his to read. */
 export const appSaid = (why: unknown) => (typeof why !== 'string' ? undefined : SENTENCE.test(why.trim()) ? why.trim() : reasonFor(why))
 
-// He called it off himself (writes.ts): there is nothing to say.
-const calledOff = (error: unknown) => stopped(error) && !(error as Error).message
+/** What the desktop app answers when he cancelled an update where the system asks for his password (not_installed.rs). */
+export const UPDATE_CANCELLED = 'The update was cancelled and stays ready.'
+// He called it off himself (writes.ts, or in the system's own window): there is nothing to say.
+const calledOff = (error: unknown) => error === UPDATE_CANCELLED || (stopped(error) && !(error as Error).message)
 // One that stopped on its way, or was never answered, says itself what became of it.
 const stopped = (error: unknown) => error instanceof Error && ((error as { reason?: unknown }).reason === 'called-off' || error.message === UNSURE)
 

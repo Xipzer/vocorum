@@ -21,14 +21,14 @@ let server: http.Server, browser: Browser, context: BrowserContext
 let waiting: string | null = '9.9.9'
 // A page of the app whose "Update automatically" switch is `auto`. It keeps what the
 // page asked of the app in window.calls.
-async function open(auto: boolean, before?: (page: Page) => Promise<void>) {
+async function open(auto: boolean, before?: (page: Page) => Promise<void>, says = FAILED) {
   const page = await context.newPage()
   page.setDefaultTimeout(6000)
   await before?.(page)
   await page.addInitScript(`window.calls = []; window.__TAURI_INTERNALS__ = { transformCallback: () => 0, invoke: async (cmd, args) => {
     window.calls.push([cmd, args])
     if (cmd === 'check_app_update') return { version: '9.9.9', notes: ${JSON.stringify(NOTES)} }
-    if (cmd === 'install_app_update') throw ${JSON.stringify(FAILED)}
+    if (cmd === 'install_app_update') throw ${JSON.stringify(says)}
     return cmd === 'auto_update' ? ${auto} : cmd === 'take_update_check' || cmd === 'window_maximized' ? false : null
   } }`)
   await page.goto(`http://127.0.0.1:${(server.address() as AddressInfo).port}/`)
@@ -84,6 +84,35 @@ check('a waiting update shows in the title bar, and a failed install leaves the 
   await page.evaluate(() => window.dispatchEvent(new Event('vocorum-update')))
   await button.waitFor({ state: 'detached' })
   waiting = '9.9.9'
+})
+
+// Up to 0.2.115 an app calls the row of its menu "Restart to update".
+for (const name of ['Restart to update', 'Update now']) check(`an app that says "Choose ${name}" is quoted without it, as the button stands beside the words`, async () => {
+  const page = await open(false, undefined, `The update didn't install. Choose ${name} to try again.`)
+  await page.getByRole('button', { name: 'Update to version 9.9.9', exact: true }).click()
+  await page.getByRole('dialog', { name: 'Vocorum updates', exact: true }).getByText(/^The update didn't install\.?$/).waitFor()
+  await page.close()
+})
+
+check('an update he cancelled leaves the page as it was, also when the app tries by itself later', async () => {
+  const page = await open(true, (p) => p.clock.install(), 'The update was cancelled and stays ready.')
+  await page.getByRole('button', { name: 'Update to version 9.9.9', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: 'Vocorum updates', exact: true }), again = dialog.getByRole('button', { name: 'Update now', exact: true })
+  const asBefore = async () => {
+    await expect.poll(() => again.isEnabled()).toBe(true)
+    await dialog.getByText('Update available', { exact: true }).waitFor()
+    expect(await page.locator('.error-pill, .error-row').count()).toBe(0)
+    expect(await page.getByText(/cancelled|didn.t install/).count()).toBe(0)
+  }
+  await expect.poll(() => installs(page)).toHaveLength(1)
+  await page.clock.runFor(2000)
+  await asBefore()
+  await page.clock.runFor('07:00')
+  await expect.poll(() => installs(page)).toHaveLength(2)
+  await asBefore()
+  await again.click()
+  await expect.poll(() => installs(page)).toHaveLength(3)
+  await page.close()
 })
 
 check('the key that starts the update, held, starts it once', async () => {

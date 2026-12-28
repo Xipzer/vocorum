@@ -63,6 +63,8 @@ mod sites;
 #[cfg(desktop)]
 mod tray_call;
 #[cfg(desktop)]
+mod not_installed;
+#[cfg(desktop)]
 mod updates;
 mod uploads;
 mod sockets;
@@ -1237,7 +1239,7 @@ fn tray_row(app: &AppHandle, row: &str) {
 #[cfg(desktop)]
 pub fn set_update_item(app: &AppHandle, version: Option<&str>) {
   if let Some(menu) = app.try_state::<UpdateMenu>() {
-    let _ = menu.check.set_text(version.map_or_else(|| "Check for Updates…".into(), |v| format!("Restart to update ({v})")));
+    let _ = menu.check.set_text(version.map_or_else(|| "Check for Updates…".into(), |v| format!("Update now ({v})")));
   }
   // The page shows a waiting update in its title bar; it reads which from /app/info.
   for home in shell(app).all() {
@@ -1312,7 +1314,7 @@ async fn check_app_update(app: AppHandle) -> Result<Value, String> {
   { let _ = app; Err("Check for updates in the App Store.".into()) }
 }
 
-// "Restart to update" in the update dialog, or (`quiet`) the page installing by itself
+// "Update now" in the update dialog, or (`quiet`) the page installing by itself
 // while the person is away. It answers only when the update failed.
 #[tauri::command]
 async fn install_app_update(app: AppHandle, quiet: Option<bool>) -> Result<(), String> {

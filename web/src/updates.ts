@@ -6,7 +6,7 @@ import { useEffect, useSyncExternalStore } from 'react'
 import { api, ApiError, type HubUpdate } from './api.ts'
 import { busy, onBusyChange } from './busy.ts'
 import { changesOf } from './changelog.ts'
-import { appSaid, failureText } from './failure.ts'
+import { appSaid, failureText, UPDATE_CANCELLED } from './failure.ts'
 import { moveTo, otherScreens, typing } from './fresh.ts'
 import { inputOwner } from './input-owner.ts'
 import { knownDevices } from './known.ts'
@@ -47,8 +47,8 @@ function set(patch: Partial<Updates>) {
 }
 const owner = () => store.data.state?.hub_owner === true
 const whose = () => (store.data.state ? inputOwner(store.data.state) : null)
-// An app's own words name the button of its menu. Here it is the one beside them.
-const errorText = (e: unknown, instead?: string) => (typeof e === 'string' ? appSaid(e)?.replace(' Choose Restart to update to try again.', '') ?? failureText(undefined, instead) : failureText(e, instead))
+// An app's own words name the button of its menu, up to 0.2.115 by another name. Here it is the one beside them.
+const errorText = (e: unknown, instead?: string) => (typeof e === 'string' && e !== UPDATE_CANCELLED ? appSaid(e)?.replace(/ Choose (Restart to update|Update now) to try again\.$/, '') ?? failureText(undefined, instead) : failureText(e, instead))
 export const pending = (hub: HubUpdate | null) => hub?.checked?.supported && !hub.checked.blocked ? hub.checked.available : []
 /** Whether the hub's last update failed and its version still waits: one put in another way, or no longer offered, is past. */
 export const updateFailed = (hub: HubUpdate | null) => hub?.run?.status === 'failed' && hub.checked?.supported === true && hub.run.to === hub.checked.target

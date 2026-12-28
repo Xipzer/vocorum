@@ -63,6 +63,8 @@ webkit2gtk = { version = "2", features = ["v2_40"] }
 gtk = "0.18"
 open = "5"
 libc = "0.2"
+# The one the updater brings along.
+tempfile = "3"
 zbus-secret-service-keyring-store = { version = "1", features = ["crypto-rust"] }
 # The one the keyring above brings along: hears the screen lock and the computer go to sleep (screen.rs, dock/away.rs).
 zbus = { version = "=5.19.0", default-features = false, features = ["async-io", "blocking-api"] }

@@ -11,6 +11,7 @@ use tauri_plugin_updater::{Update, UpdaterExt};
 
 use crate::hub::Hub;
 use crate::homes::{own, shell};
+use crate::not_installed;
 
 pub const PUBKEY: Option<&str> = option_env!("VOCORUM_UPDATER_PUBKEY");
 
@@ -94,7 +95,7 @@ async fn ask(app: &AppHandle, hub: &Arc<Hub>, now: bool) -> Result<Option<Update
 
 // Checks shortly after start and then every hour: one small request to the paired
 // hub over the connection the app already has. A found update shows in the title bar
-// and the tray menu and waits for the person to choose "Restart to update", unless
+// and the tray menu and waits for the person to choose "Update now", unless
 // they turned automatic updates on.
 pub fn start(app: AppHandle) {
   after_failure(&app);
@@ -111,7 +112,7 @@ pub fn start(app: AppHandle) {
         match check(&app, &hub, false).await {
           Ok(Some(update)) => {
             let fresh = offer(&app, update);
-            if !install_if_automatic(&app) && fresh && !just_failed(&app) {
+            if !install_if_automatic(&app) && fresh && just_failed(&app).is_none() {
               announce(&app);
             }
           }
@@ -351,7 +352,7 @@ pub fn set_automatic(app: &AppHandle, on: bool) -> Result<(), String> {
 // window open the page installs it once the person has been away from it for a while
 // (UpdateCheck.tsx), so a restart never interrupts someone. True when an install started.
 pub fn install_if_automatic(app: &AppHandle) -> bool {
-  if waiting(app).is_none() || just_failed(app) {
+  if waiting(app).is_none() || just_failed(app).is_some() {
     return false;
   }
   let unattended = std::env::var("VOCORUM_UPDATE_AUTO").is_ok_and(|v| v == "1");
@@ -391,7 +392,7 @@ pub async fn report(app: &AppHandle) -> Result<serde_json::Value, String> {
   }
 }
 
-// Keeps the update for "Restart to update". True when this version was not offered before.
+// Keeps the update for "Update now". True when this version was not offered before.
 fn offer(app: &AppHandle, update: Update) -> bool {
   let shell = shell(app);
   let Ok(mut pending) = shell.update.lock() else { return false };
@@ -415,35 +416,55 @@ fn take_back(app: &AppHandle) {
 fn announce(app: &AppHandle) {
   let Some(version) = waiting(app) else { return };
   let place = if cfg!(target_os = "macos") { "menu bar" } else { "tray" };
-  crate::events::say(app, "Update ready", format!("Vocorum {version} is ready. Choose Restart to update in the app or its {place} menu."));
+  crate::events::say(app, "Update ready", format!("Vocorum {version} is ready. Choose Update now in the app or its {place} menu."));
 }
 
-// The version that waits for "Restart to update".
+// The version that waits for "Update now".
 pub fn waiting(app: &AppHandle) -> Option<String> {
   shell(app).update.lock().ok().and_then(|p| p.as_ref().map(|u| u.version.clone()))
 }
 
-/// The version whose install ended with the old app starting again (on Windows the installer runs once the app has ended,
-/// windows/hooks.nsh), and since when. A person may try again at once; the app does not end itself for it over and over.
-static FAILED: std::sync::Mutex<Option<(String, std::time::Instant)>> = std::sync::Mutex::new(None);
+/// An install that failed, and since when: the old app started again (on Windows the installer runs once the app has
+/// ended, windows/hooks.nsh), or the password for it was not given. A person may try again at once; the app does not end
+/// itself for it, nor ask for the password, over and over. `said`: what came of it.
+struct Failure {
+  version: String,
+  at: std::time::Instant,
+  said: String,
+}
+static FAILED: std::sync::Mutex<Option<Failure>> = std::sync::Mutex::new(None);
+
+impl Failure {
+  fn keep(version: String, said: String) {
+    *FAILED.lock().unwrap_or_else(|e| e.into_inner()) = Some(Failure { version, at: std::time::Instant::now(), said });
+  }
+
+  /// One that nobody asked for waits, this long after it (`since`).
+  fn holds(&self, waiting: &str, since: Duration) -> bool {
+    since < AGAIN && self.version == waiting
+  }
+}
 
 fn after_failure(app: &AppHandle) {
   let running = app.package_info().version.to_string();
   let Some(to) = shell(app).resume.lock().ok().and_then(|r| r.as_ref()?.failed(&running).map(String::from)) else { return };
   crate::hub::note(&shell(app).dir, &format!("the update to {to} did not install: {running} started again"));
-  crate::events::say(app, "Update didn't install", format!("Vocorum is still on version {running}. Choose Restart to update to try again."));
-  *FAILED.lock().unwrap_or_else(|e| e.into_inner()) = Some((to, std::time::Instant::now()));
+  crate::events::say(app, "Update didn't install", format!("Vocorum is still on version {running}. Choose Update now to try again."));
+  Failure::keep(to, "The update didn't install. Choose Update now to try again.".into());
 }
 
-fn just_failed(app: &AppHandle) -> bool {
+/// What came of the last install, while one that nobody asked for waits after it.
+fn just_failed(app: &AppHandle) -> Option<String> {
+  let waiting = waiting(app)?;
   let failed = FAILED.lock().unwrap_or_else(|e| e.into_inner());
-  failed.as_ref().is_some_and(|(version, at)| at.elapsed() < AGAIN && waiting(app).is_some_and(|w| w == *version))
+  failed.as_ref().filter(|f| f.holds(&waiting, f.at.elapsed())).map(|f| f.said.clone())
 }
 
 /// After a failed install, one that nobody asked for waits this long.
 const AGAIN: Duration = Duration::from_secs(24 * 3600);
 
-const NOT_INSTALLED: &str = "The update didn't install. Check the connection to your hub and try again.";
+// The hub could not be asked once more just before an install.
+const NOT_ASKED: &str = "The update didn't install. Check the connection to your hub and try again.";
 
 // What an install nobody asked for answers while the key store refuses.
 const WAITS_FOR_KEY: &str = "The update waits until this device is unlocked.";
@@ -510,8 +531,8 @@ pub async fn install(app: &AppHandle, focus: bool) -> Result<(), String> {
     return Err(WAITS_FOR_KEY.into());
   }
   *WAITED.lock().unwrap_or_else(|e| e.into_inner()) = None;
-  if !focus && just_failed(app) {
-    return Err("The update didn't install. Choose Restart to update to try again.".into());
+  if let Some(said) = just_failed(app).filter(|_| !focus) {
+    return Err(said);
   }
   let Some(update) = shell(app).update.lock().ok().and_then(|mut p| p.take()) else {
     return Err("No update is waiting. Check again.".into());
@@ -533,12 +554,12 @@ pub async fn install(app: &AppHandle, focus: bool) -> Result<(), String> {
       if matches!(no, No::Fetching(_)) {
         SOON.notify_one();
       }
-      return Err(no.said(NOT_INSTALLED));
+      return Err(no.said(NOT_ASKED));
     }
   };
-  // A .deb installs as root, so the system asks for a password: say why first.
+  // The system asks for a password: say why first.
   #[cfg(target_os = "linux")]
-  if matches!(tauri::utils::platform::bundle_type(), Some(tauri::utils::config::BundleType::Deb)) {
+  if not_installed::is_deb() {
     crate::events::say(app, "Vocorum", format!("Vocorum needs your password to install version {}.", update.version));
   }
   Resume::save(app, focus, &update.version);
@@ -556,7 +577,8 @@ pub async fn install(app: &AppHandle, focus: bool) -> Result<(), String> {
     }
     (keys, tauri::process::current_binary(&app.env()))
   };
-  match update.download_and_install(|_, _| {}, || {}).await {
+  let fetched = update.download(|_, _| {}, || {}).await.map_err(not_installed::Why::from);
+  match fetched.and_then(|file| not_installed::install(app, &update, &file)) {
     Ok(()) => {
       #[cfg(target_os = "macos")]
       if let Ok(new_build) = new_build {
@@ -576,11 +598,14 @@ pub async fn install(app: &AppHandle, focus: bool) -> Result<(), String> {
       }
       app.restart()
     }
-    Err(error) => {
-      eprintln!("[vocorum] update failed: {error}");
+    Err(why) => {
+      eprintln!("[vocorum] update failed: {why}");
       let _ = Resume::take(&shell(app).dir);
+      if why.asked() {
+        Failure::keep(update.version.clone(), why.said().into());
+      }
       offer(app, update);
-      Err(NOT_INSTALLED.into())
+      Err(why.said().into())
     }
   }
 }
@@ -596,14 +621,17 @@ pub fn install_in_background(app: &AppHandle, focus: bool) {
         eprintln!("[vocorum] update waits: the key store does not give the device key now");
         return;
       }
-      crate::events::say(&app, "Update didn't install", message);
+      // He called it off himself: there is nothing to say.
+      if message != not_installed::CANCELLED {
+        crate::events::say(&app, "Update didn't install", message);
+      }
     }
   });
 }
 
 #[cfg(test)]
 mod tests {
-  use super::{hashed, overdue, taken, restart_keeps_hub, Resume, DAY};
+  use super::{Duration, Failure, AGAIN, hashed, overdue, taken, restart_keeps_hub, Resume, DAY};
 
   #[test]
   fn the_old_app_started_again_after_an_install_knows_that_it_failed() {
@@ -614,6 +642,14 @@ mod tests {
     assert_eq!(read(r#","to":"0.3.1""#).failed("0.3.2"), None);
     // Written by a version that did not say it.
     assert_eq!(read("").failed("0.3.0"), None);
+  }
+
+  #[test]
+  fn after_a_failed_install_one_nobody_asked_for_waits_a_day_or_for_the_next_version() {
+    let failed = Failure { version: "0.3.1".into(), at: std::time::Instant::now(), said: String::new() };
+    assert!(failed.holds("0.3.1", Duration::from_secs(5 * 60)) && failed.holds("0.3.1", AGAIN - Duration::from_secs(1)));
+    assert!(!failed.holds("0.3.1", AGAIN));
+    assert!(!failed.holds("0.3.2", Duration::from_secs(5 * 60)));
   }
 
   #[test]

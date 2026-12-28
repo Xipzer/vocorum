@@ -2,7 +2,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { expect, test } from 'vitest'
-import { appSaid, because, couldNotRead, failureText, reasonFor, saidAlone, UNSURE } from '../web/src/failure.ts'
+import { appSaid, because, couldNotRead, failureText, reasonFor, saidAlone, UNSURE, UPDATE_CANCELLED } from '../web/src/failure.ts'
 import { ApiError } from '../web/src/api.ts'
 import { notDoneFor } from '../web/src/writes.ts'
 import { loginError } from '../web/src/login.ts'
@@ -78,6 +78,16 @@ test('what the app itself answers is said when it is a sentence, never its machi
   expect(appSaid('Unknown error while interacting with the clipboard: X11 error')).toBeUndefined()
   expect(appSaid('No such file or directory (os error 2)')).toBeUndefined()
   expect(appSaid(new Error('Only attachments can be copied'))).toBeUndefined()
+})
+
+test('why the app did not install an update is said as the app says it', () => {
+  const source = fs.readFileSync(path.resolve(import.meta.dirname, '../apps/desktop/src-tauri/src/not_installed.rs'), 'utf8').split('#[cfg(test)]')[0]!
+  const reasons = [...source.matchAll(/^(?:pub )?const \w+: &str = (.+);$/gm)].flatMap(([, words]) => [...words!.matchAll(/"([^"]+)"/g)].map(([, said]) => said!))
+  expect(reasons).toHaveLength(8)
+  for (const said of reasons) expect(appSaid(said)).toBe(said)
+  // By the same words on both sides: one he cancelled himself is not said at all.
+  expect(source).toContain(`pub const CANCELLED: &str = "${UPDATE_CANCELLED}";`)
+  expect(failureText(UPDATE_CANCELLED, 'The update didn’t install.')).toBe('')
 })
 
 // It stands alone under the button, with no title above it.
