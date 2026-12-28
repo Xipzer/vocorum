@@ -186,24 +186,23 @@ async function windows(views: Where[], row: string, reduce = true) {
   }))
 }
 
-// Start sampling before the message so even a short fade can't finish during a round trip.
-// Keep the actual Web Animations: the browser can still tell us their keyframes after removal.
+// Start sampling before the message so even a short fade can't finish during a round trip. Each run is
+// read as it begins: off the page it gives up its effect a second or two later (let-go.ts).
 const watchPill = (p: Page) => p.evaluateHandle((sel) => {
-  const runs = new Map<string, Animation>()
+  const runs = new Map<string, { phase: string; keys: string[]; easing: string; duration: EffectTiming['duration'] }>()
   const sample = () => {
     const pill = document.querySelector(sel)
     const phase = pill?.getAttribute('data-phase'), run = pill?.getAnimations()[0]
-    if (phase && run && !runs.has(phase)) runs.set(phase, run)
+    if (!phase || !run || runs.has(phase)) return
+    const effect = run.effect as KeyframeEffect, { easing = '', duration } = effect.getTiming()
+    const keys = effect.getKeyframes().flatMap((k) => Object.keys(k).filter((n) => !['offset', 'computedOffset', 'easing', 'composite'].includes(n)))
+    runs.set(phase, { phase, keys, easing, duration })
   }
   const frames = () => { sample(); if (!runs.has('out')) requestAnimationFrame(frames) }
   frames()
   // On a busy computer a whole fade can lie between two frames.
   new MutationObserver(sample).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['data-phase'] })
-  return () => Array.from(runs, ([phase, run]) => {
-    const effect = run.effect as KeyframeEffect
-    const keys = effect.getKeyframes().flatMap((k) => Object.keys(k).filter((n) => !['offset', 'computedOffset', 'easing', 'composite'].includes(n)))
-    return { phase, keys, easing: effect.getTiming().easing ?? '', duration: effect.getTiming().duration }
-  })
+  return () => [...runs.values()]
 }, PILL)
 
 const fullyShown = (p: Page) => p.locator(PILL).evaluate(async (el) => {
