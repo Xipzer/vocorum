@@ -1034,7 +1034,7 @@ function DevicesPage({ add }: { add?: { current: boolean } }) {
           return list?.length ? (
             <Fragment key={title}>
               <h4 className="settings-subhead">{title}</h4>
-              <div className="settings-list">{list.map(row)}</div>
+              <div className="settings-list" data-others={!current || undefined}>{list.map(row)}</div>
             </Fragment>
           ) : null
         })}

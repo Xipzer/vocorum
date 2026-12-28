@@ -32,6 +32,12 @@ test('every topic has a way on the screen or the reason why not', () => {
   for (const id of Object.keys(NO_WALK)) expect(TOPICS.some((t) => t.id === id), id).toBe(true)
 })
 
+/** Not switched on for anybody yet, so their films are not public yet. */
+const NO_FILM = ['friend-agents', 'connect', 'pass', 'docked']
+test('every topic has its film, but for what is not switched on', () => {
+  expect(TOPICS.map((t) => t.id).filter((id) => !(id in FILMS.packs)).sort()).toEqual([...NO_FILM].sort())
+})
+
 test('a film is of a topic that is there, its steps are the topic’s, and its parts fill the pack', () => {
   const packs = Object.entries(FILMS.packs as Record<string, { sum: string; size: number; parts: Record<string, number[]>; at: Record<string, number[]> }>)
   for (const [id, pack] of packs) {

@@ -16,7 +16,8 @@ const SIZE = { computer: { width: 1440, height: 900 }, iPhone: { width: 440, hei
 export async function startHelpWindows(engine: typeof ENGINE) {
   const hub = await startHelpHub(), origin = `http://localhost:${hub.hub.port}`, cookies = {} as Record<Screen, string>
   const browser = engine === 'webkit' ? await webkit.launch({ executablePath: webkitRun, env: webkitEnv }) as unknown as Browser : await chromium.launch({ executablePath })
-  for (const device of SCREENS) {
+  // The iPhone first, so that it is the first of the other devices.
+  for (const device of ['iPhone', 'iPad', 'computer'] as const) {
     const paired = new TestDevice(hub.hub, { 'tailscale-user-login': LOGIN })
     await paired.pair(await hub.hub.store.createPairing({ computer: 'Desktop', iPhone: 'iPhone', iPad: 'iPad' }[device]))
     cookies[device] = paired.cookie!

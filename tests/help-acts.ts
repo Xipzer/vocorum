@@ -117,6 +117,7 @@ export const ACTS: Record<string, Act> = {
       await until(() => last(p, 'Fern, ivy').isVisible(), 'the answer')
       await see(last(p, 'Fern, ivy'))
       await wait(1300)
+      await step('Press the line to read it, or the name to go there.')
       await send('Fern, ivy and holly stand under the basket now.')
       await wait(1900)
     },
@@ -139,12 +140,17 @@ export const ACTS: Record<string, Act> = {
     },
   },
   briefing: {
-    set: async (hub) => {
+    set: async (hub, p) => {
       const t = await thread(hub, 'Where the shop stands', 'Give me a briefing')
       await hub.tell('PUT', `workspace/${t.id}/items/stand`, { title: 'Where the shop stands', sections: [{ title: 'Needs you', items: [
         { id: 'blue', title: 'Which blue for the buttons?', text: ['Both are drawn. The dark one reads better.'], choices: [{ label: 'The dark one', primary: true }, { label: 'The light one' }] },
         { id: 'day', title: 'When does it go out?', text: ['All tests pass.'], choices: [{ label: 'Today', primary: true }, { label: 'Monday' }] },
       ] }] }, { 'x-ws-kind': 'briefing', 'x-ws-title': encodeURIComponent('Where the shop stands'), 'x-ws-show': '1' })
+      // Its agent takes the answers.
+      await p.route('**/client/threads/*/workspace/*/actions', async (r) => {
+        const { v, data } = r.request().postDataJSON() as { v: number; data: { picks: unknown } }
+        await r.fulfill({ json: { result: 'done', sent: { v, at: new Date().toISOString(), picks: data.picks, user_id: hub.owner } } })
+      })
       return t.id
     },
     play: async ({ p, step, begin, tap, wait, see, until, touch }) => {

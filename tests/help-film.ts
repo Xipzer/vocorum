@@ -9,6 +9,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import type { CDPSession, Locator, Page } from 'playwright-core'
+import sharp from 'sharp'
 import { pieces, stepsOf, TOPICS } from '../src/help/topics.ts'
 import { CARD, type Card } from './help-walk-kit.ts'
 import { ACTS, BEFORE, LAST, type Actor } from './help-acts.ts'
@@ -232,11 +233,11 @@ async function goWalk(p: Page, c: Camera, dir: string, id: string, { touch, word
 }
 
 /** The film and its two stills. WebM is for the app on Linux, which may play no H.264. FILM_ROUGH: large and quick, to be made small elsewhere. */
-function cutFilm(frames: string[], out: string, { width, webm, end = frames.at(-1)! }: { width: number; webm?: boolean; end?: string }) {
+async function cutFilm(frames: string[], out: string, { width, webm, end = frames.at(-1)! }: { width: number; webm?: boolean; end?: string }) {
   const shape = `scale=${width}:-2:flags=lanczos:out_color_matrix=bt709:out_range=tv,format=yuv420p`
-  const still = (name: string, from: string[]) => execFileSync('ffmpeg', ['-v', 'error', '-y', ...from, '-vf', shape, '-frames:v', '1', '-c:v', 'libwebp', '-quality', '45', '-compression_level', '6', `${out}${name}.webp`])
-  still('', ['-i', frames[0]!])
-  still('-end', ['-i', end])
+  const still = (name: string, from: string) => sharp(from).resize(width).webp({ quality: 50, effort: 6 }).toFile(`${out}${name}.webp`)
+  await still('', frames[0]!)
+  await still('-end', end)
   if (frames.includes('')) return 0
   const list = path.join(path.dirname(frames[0]!), 'list.txt')
   fs.writeFileSync(list, frames.map((f) => `file '${f}'\nduration ${1 / FPS}`).join('\n') + '\n')
@@ -316,7 +317,7 @@ if (import.meta.main) {
     const made = path.join(dir, 'made'), out = path.join(made, `${KIND[device]}${words ? '-words' : ''}`)
     fs.mkdirSync(made)
     if (process.env['FILM_TIME']) console.log(`kB filmed ${camera.frames.length} pictures, ${new Set(camera.frames).size} of their own, in ${((Date.now() - begun) / 1000).toFixed(0)} s`)
-    const seconds = cutFilm(camera.frames, out, { ...how, end: ends }), steps = camera.steps
+    const seconds = await cutFilm(camera.frames, out, { ...how, end: ends }), steps = camera.steps
     if (!stills) fs.writeFileSync(`${out}.json`, JSON.stringify({ seconds, at: act?.play ? steps.map((s) => Number(s.at.toFixed(2))) : beginsOf(stepsOf(TOPICS.find((t) => t.id === id)!, device === 'computer' ? 'computer' : 'touch'), steps), walk: steps }, null, 1))
     // All of it at once, so that nobody packs half a film.
     for (const name of fs.readdirSync(made)) fs.cpSync(path.join(made, name), path.join(to, id, name))
