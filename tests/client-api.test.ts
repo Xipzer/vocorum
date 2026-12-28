@@ -22,6 +22,7 @@ import {
 } from 'discord.js'
 import { botTokenKey } from '../src/store.ts'
 import { LOGIN, pairedDevice, startTestHub, waitFor, type TestDevice } from './helpers.ts'
+import { withChanges } from '../src/changes.ts'
 
 let t: Awaited<ReturnType<typeof startTestHub>>
 let bot: Client
@@ -594,6 +595,49 @@ test('an answer the page has already is not sent again, one that changed is, and
   expect(next.text).toContain('Something new')
   // What is no answer (a refusal) is said each time.
   expect((await phone.fetch('/client/channels/1/messages?limit=50', { headers: { 'x-vocorum-had': first.tag! } })).ok).toBe(false)
+})
+
+test('a page that asks for what differs gets that, and makes the whole answer of it', async () => {
+  const route = `/client/channels/${general}/messages?limit=30`, say = (content: string) => phone.json(`/client/channels/${general}/messages`, { method: 'POST', json: { content } })
+  for (let i = 0; i < 30; i++) await say(`A line about the lighthouse, number ${i}`)
+  // As the line carries it: what a browser unpacks by itself, and what a page in an app does.
+  const get = (headers: Record<string, string>) => new Promise<{ kind: string | undefined; tag: string | undefined; bytes: number; text: string }>((resolve, reject) => {
+    http.get(`${t.hub.localUrl}${route}`, { headers: { cookie: phone.cookie!, 'tailscale-user-login': LOGIN, origin: phone.origin, ...headers } }, (res) => {
+      const chunks: Buffer[] = []
+      res.on('data', (c: Buffer) => chunks.push(c)).on('end', () => {
+        const body = Buffer.concat(chunks), kind = res.headers['content-type'], how = res.headers['content-encoding']
+        resolve({ kind, tag: res.headers.etag, bytes: body.length, text: String(how === 'br' ? zlib.brotliDecompressSync(body) : how === 'gzip' || kind?.endsWith('gzip') ? zlib.gunzipSync(body) : body) })
+      })
+    }).on('error', reject)
+  })
+  const BROWSER = { 'accept-encoding': 'gzip, deflate, br' }, SAFARI = { 'accept-encoding': 'gzip, deflate' }, APP = { 'x-vocorum-packed': 'gzip' }, asks = { 'x-vocorum-changes': '1' }
+  for (const [as, whole, changed] of [
+    [BROWSER, 'application/json', 'application/vnd.vocorum.changes'], [SAFARI, 'application/json', 'application/vnd.vocorum.changes'], [APP, 'application/gzip', 'application/vnd.vocorum.changes+gzip'],
+  ] as const) {
+    const first = await get({ ...as, 'x-vocorum-had': '' })
+    expect(first.kind).toBe(whole)
+    await say('A ship, at last 🚢')
+    const less = await get({ ...as, ...asks, 'x-vocorum-had': first.tag! }), all = await get({ ...as, 'x-vocorum-had': '' })
+    expect([less.kind, less.tag, all.kind]).toEqual([changed, all.tag, whole])
+    expect(less.bytes).toBeLessThan(all.bytes / 2)
+    expect(all.text).toContain('A ship, at last 🚢')
+    expect(withChanges(first.text, JSON.parse(less.text))).toBe(all.text)
+    // Whoever packed it for the last one: a browser's answer and an app's are of the same sum.
+    await say('And gone')
+    const next = await get({ ...(as === APP ? BROWSER : APP), ...asks, 'x-vocorum-had': all.tag! })
+    expect(next.kind).toMatch(/changes/)
+    expect(withChanges(all.text, JSON.parse(next.text))).toBe((await get({ ...as, 'x-vocorum-had': '' })).text)
+    // A page of before, one that has an answer the hub does not know, and one that has none get the whole one.
+    for (const headers of [{ 'x-vocorum-had': first.tag! }, { ...asks, 'x-vocorum-had': '"of-another-hub"' }, { ...asks, 'x-vocorum-had': '' }]) expect(await get({ ...as, ...headers })).toMatchObject({ kind: whole, tag: next.tag })
+    expect(await get({ ...as, ...asks })).toMatchObject({ kind: whole, tag: undefined })
+    expect(await get({ ...as, ...asks, 'x-vocorum-had': next.tag! })).toMatchObject({ kind: 'application/vnd.vocorum.same', text: 'same' })
+  }
+  // Who unpacks nothing is told nothing in pieces, and a very long answer is none that either side keeps.
+  const { tag } = await get({ ...BROWSER, 'x-vocorum-had': '' })
+  await say('One more')
+  expect((await get({ ...asks, 'x-vocorum-had': tag! })).kind).toBe('application/json')
+  await say('a'.repeat(400_000))
+  expect((await get({ ...BROWSER, ...asks, 'x-vocorum-had': tag! })).kind).toBe('application/json')
 })
 
 test('a body that is not a JSON object and a path with a broken percent-escape get 400', async () => {

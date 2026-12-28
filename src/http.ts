@@ -6,6 +6,7 @@ import zlib from 'node:zlib'
 import { settled } from 'discord-digital-twin/src/log-sync'
 import { writeRefused } from 'discord-digital-twin/src/may-write'
 import { HttpError } from './auth.ts'
+import { changesOf, LONGEST } from './changes.ts'
 import { diskFull, FULL } from './disk-room.ts'
 
 export const JSON_LIMIT = 1024 * 1024
@@ -68,15 +69,49 @@ export function sendUnkept(res: http.ServerResponse, status: number, value: unkn
 export const PACKED = 'application/gzip'
 /** The type of an answer that is the one the page named: it has it still (web/src/held-answers.ts). */
 export const SAME = 'application/vnd.vocorum.same'
+/** The type of an answer that says what differs from the one the page named (changes.ts), for a page that asks so. */
+export const CHANGED = 'application/vnd.vocorum.changes'
+/** The same, packed for a page that unpacks it for itself. */
+export const CHANGED_PACKED = `${CHANGED}+gzip`
+
+type Packing = 'br' | 'gzip'
+const pack = (text: string, how: Packing, done: (error: Error | null, data: Buffer) => void) => how === 'br'
+  ? zlib.brotliCompress(text, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 5, [zlib.constants.BROTLI_PARAM_SIZE_HINT]: text.length } }, done)
+  : zlib.gzip(text, { level: 6 }, done)
+
+// The answers the pages have, packed as they went out, by their sum: who names one has it. The longest unused go first.
+const SENT = 8_000_000
+const sent = new Map<string, { how: Packing; data: Uint8Array }>()
+let room = SENT
+const forget = (tag: string) => { room += sent.get(tag)?.data.length ?? 0; sent.delete(tag) }
+function keep(tag: string, how: Packing, data: Uint8Array) {
+  forget(tag)
+  sent.set(tag, { how, data })
+  room -= data.length
+  for (const oldest of sent.keys()) if (room < 0) forget(oldest); else break
+}
+function known(tag: string) {
+  const one = sent.get(tag)
+  if (one) { sent.delete(tag); sent.set(tag, one) }
+  return one
+}
+/** What differs from the answer of that sum, if it is known still and little differs. */
+function changesSince(tag: string, body: string): string | null {
+  const before = known(tag)
+  if (!before) return null
+  const changes = JSON.stringify(changesOf(String((before.how === 'br' ? zlib.brotliDecompressSync : zlib.gunzipSync)(before.data)), body))
+  return changes.length < body.length / 2 ? changes : null
+}
 
 function writeJson(res: http.ServerResponse, status: number, body: string, headers: Record<string, string>) {
   const base: Record<string, string> = { 'content-type': 'application/json', 'cache-control': 'no-store', ...headers }
   // The answer is made first, for who asks now: only then is it told from the one the page has.
   const had = status === 200 && body.length >= 1400 ? res.req?.headers['x-vocorum-had'] : undefined
-  if (had !== undefined) {
-    const tag = createHash('sha256').update(body).digest('base64url').slice(0, 22)
-    base['etag'] = `"${tag}"`
-    if (had === base['etag']) {
+  const tag = had === undefined ? '' : `"${createHash('sha256').update(body).digest('base64url').slice(0, 22)}"`
+  if (tag) {
+    base['etag'] = tag
+    if (had === tag) {
+      known(tag)
       res.writeHead(200, { ...base, 'content-type': SAME })
       res.end('same')
       return
@@ -91,17 +126,25 @@ function writeJson(res: http.ServerResponse, status: number, body: string, heade
     res.end(body)
     return
   }
-  const done = (error: Error | null, data: Buffer) => {
+  const send = (data: Buffer, changes = false) => {
+    if (byPage) base['content-type'] = changes ? CHANGED_PACKED : PACKED
+    else Object.assign(base, { 'content-encoding': encoding, vary: 'Accept-Encoding' }, changes && { 'content-type': CHANGED })
+    res.writeHead(status, { ...base, 'content-length': String(data.length) })
+    res.end(data)
+  }
+  pack(body, encoding, (error, data) => {
     if (error) {
       res.writeHead(status, base)
       res.end(body)
       return
     }
-    res.writeHead(status, { ...base, ...(byPage ? { 'content-type': PACKED } : { 'content-encoding': encoding, vary: 'Accept-Encoding' }), 'content-length': String(data.length) })
-    res.end(data)
-  }
-  if (encoding === 'br') zlib.brotliCompress(body, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 5, [zlib.constants.BROTLI_PARAM_SIZE_HINT]: body.length } }, done)
-  else zlib.gzip(body, { level: 6 }, done)
+    const held = tag && body.length <= LONGEST
+    const changes = held && had && res.req.headers['x-vocorum-changes'] === '1' ? changesSince(String(had), body) : null
+    // A copy of its own: a short one is a piece of the 64 KB it was packed in, and would hold them all.
+    if (held) keep(tag, encoding, new Uint8Array(data))
+    if (changes === null) send(data)
+    else pack(changes, encoding, (error, less) => (error || less.length >= data.length ? send(data) : send(less, true)))
+  })
 }
 
 export function sendError(res: http.ServerResponse, error: unknown) {

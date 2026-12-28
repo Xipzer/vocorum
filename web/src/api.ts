@@ -503,6 +503,7 @@ const UPLOAD_PIECE = 1024 * 1024
 import { itsTurn } from './chat-first.ts'
 import { askedAhead } from './ahead.ts'
 import { heldAnswer, hold, holds } from './held-answers.ts'
+import { withChanges } from '../../src/changes.ts'
 import { currentInput, refusedInput, writer } from './input-owner.ts'
 import { UNSURE } from './failure.ts'
 import { notDone } from './not-done.ts'
@@ -743,6 +744,7 @@ async function askNow<T>(path: string, { began, ...init }: Omit<Asks, 'limit'>, 
   if (asksPacked) headers.set('x-vocorum-packed', 'gzip')
   const reads = (init.method ?? 'GET') === 'GET', keeps = reads && holds(path), had = keeps ? heldAnswer(path) : undefined
   if (keeps) headers.set('x-vocorum-had', had?.tag ?? '')
+  if (had) headers.set('x-vocorum-changes', '1')
   const lost = () => { throw new ApiError(0, LOST) }
   const send = () => fetch(path, { ...init, headers, body, credentials: 'same-origin' })
   const asked = performance.now()
@@ -750,26 +752,28 @@ async function askNow<T>(path: string, { began, ...init }: Omit<Asks, 'limit'>, 
   if (response.ok) for (const heard of answered) heard(asked)
   began?.()
   // The connection can also drop, or the request be ended, part of the way through the answer.
-  const kind = response.headers.get('content-type'), same = had && kind === 'application/vnd.vocorum.same', packed = kind === 'application/gzip'
+  const kind = response.headers.get('content-type'), same = had && kind === 'application/vnd.vocorum.same', packed = kind?.endsWith('gzip')
+  const changed = had && kind?.startsWith('application/vnd.vocorum.changes')
   const came = packed ? await response.arrayBuffer().catch(lost) : await response.text().catch(lost)
-  const text = same ? had.text : typeof came === 'string' ? came : await unpacked(came).catch(() => null)
-  if (text === null) {
+  const sent = typeof came === 'string' ? came : await unpacked(came).catch(() => null)
+  if (sent === null) {
     unpacks = false
     return asksPacked && (init.method ?? 'GET') === 'GET' ? askNow<T>(path, { began, ...init }, expectedStatus) : lost()
   }
   // Broken off within its headers, which Chromium takes for whole: the hub answers no question with a 200 and no word.
-  if (reads && response.status === 200 && !text) lost()
+  if (reads && response.status === 200 && !sent && !same) lost()
   // A matching body alone cannot turn an accepted or partial response into a receipt.
   if (response.ok && expectedStatus !== undefined && response.status !== expectedStatus) {
     throw new ApiError(response.status, `Unexpected HTTP ${response.status}`)
   }
   try {
+    const text = same ? had.text : changed ? withChanges(had.text, JSON.parse(sent)) : sent
     const said = answer<T>(response.status, response.ok, text), tag = keeps && response.status === 200 && response.headers.get('etag')
     if (tag) hold(path, tag, text, owner)
     return said
   } catch (error) {
     // An app may hand on half an answer as if it were whole. A page of HTML is something else in the hub's place.
-    if (error instanceof SyntaxError && reads && !text.trimStart().startsWith('<')) lost()
+    if (error instanceof SyntaxError && reads && !sent.trimStart().startsWith('<')) lost()
     if (error instanceof ApiError) error.why = whyNone(response)
     throw error
   }

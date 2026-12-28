@@ -1,6 +1,8 @@
 // The page names the answer it has, and the hub says that it still holds (held-answers.ts): what is kept, and for whom.
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { gzipSync } from 'node:zlib'
 import type { HubState } from '../web/src/api.ts'
+import { changesOf } from '../src/changes.ts'
 
 let hub: Map<string, { tag: string; text: string }>, had: Array<[string, string | null]>
 beforeEach(() => {
@@ -63,4 +65,36 @@ test('no more is kept than a million and a half letters, the longest unused goes
   had.length = 0
   await links(1)
   expect(had).toEqual([['/client/channels/1/links', '']])
+})
+
+test('what differs is put together with the answer it has, and the next change is told from that one', async () => {
+  const path = '/client/channels/1/messages', rows = (from: number) => JSON.stringify({ messages: Array.from({ length: 20 }, (_, i) => ({ id: String(from + i), content: `Line ${from + i}, 🌊`, pinned: false })) })
+  const texts = [rows(1), rows(3), rows(4), rows(9)], asked: Array<[string | null, string | null]> = []
+  let now = 0, way: (changes: string) => [BodyInit, string] = (changes) => [changes, 'application/vnd.vocorum.changes']
+  vi.stubGlobal('fetch', async (_: string, init: RequestInit) => {
+    const headers = new Headers(init.headers), had = headers.get('x-vocorum-had')
+    asked.push([had, headers.get('x-vocorum-changes')])
+    const [body, kind] = had ? way(JSON.stringify(changesOf(texts[Number(had.slice(1, -1))]!, texts[now]!))) : [texts[now]!, 'application/json']
+    return new Response(body, { headers: { 'content-type': kind, etag: `"${now}"` } })
+  })
+  const { call } = await page()
+  expect(await call(path)).toEqual(JSON.parse(texts[0]!))
+  now = 1
+  expect(await call(path)).toEqual(JSON.parse(texts[1]!))
+  // The answer of an app that hands it on packed.
+  way = (changes) => [new Uint8Array(gzipSync(changes)), 'application/vnd.vocorum.changes+gzip']
+  now = 2
+  expect(await call(path)).toEqual(JSON.parse(texts[2]!))
+  // Broken off on its way and handed on as if it were whole: no answer, and the one it has stays.
+  const { ApiError } = await import('../web/src/api.ts')
+  now = 3
+  for (const cut of [0, 1, 20]) {
+    way = (changes) => [changes.slice(0, cut), 'application/vnd.vocorum.changes']
+    const refused = await call(path).then(() => null, (error: unknown) => error)
+    expect(refused).toBeInstanceOf(ApiError)
+    expect((refused as InstanceType<typeof ApiError>).status).toBe(0)
+  }
+  way = (changes) => [changes, 'application/vnd.vocorum.changes']
+  expect(await call(path)).toEqual(JSON.parse(texts[3]!))
+  expect(asked).toEqual([['', null], ['"0"', '1'], ['"1"', '1'], ['"2"', '1'], ['"2"', '1'], ['"2"', '1'], ['"2"', '1']])
 })
