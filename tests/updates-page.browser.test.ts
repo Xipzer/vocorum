@@ -512,7 +512,7 @@ check('failed hub and app checks both surface; a failed hub install can be retri
   let p = await open({ checked: checked([]) }, { app: { ...APP, ready: null }, check: { status: 502, json: { error: 'Cannot check the hub.' } } })
   await p.evaluate(() => { (window as any).failCheck = true })
   await button(p).click()
-  await pill(p, "Couldn't check for updates.").waitFor()
+  await pill(p, "Couldn't check for updates").waitFor()
   // One pill for both, and what the page last knew stands.
   expect(await pill(p).count()).toBe(1)
   expect(await status(p)).toMatch(/^Vocorum is up to date\n/)
@@ -686,7 +686,7 @@ check('on a phone the switches of automatic updates are on the page behind their
     expect(await behind(p).locator('.settings-item-note').evaluateAll((all) => all.map((el) => el.getBoundingClientRect().height))).toEqual([18, 18])
     await switches.nth(1).tap()
     await expect.poll(values).toEqual(['true', 'false'])
-    expect(await row.locator('.settings-value').textContent()).toBe('On')
+    await expect.poll(() => row.locator('.settings-value').textContent()).toBe('On')
     // Refused, it is said on the page that is open.
     await p.route('**/client/hub/update', (r) => (r.request().method() === 'PUT' ? r.fulfill({ status: 409, json: { error: 'Not saved' } }) : r.fallback()))
     await switches.first().tap()
@@ -866,7 +866,7 @@ for (const phone of inTurn([false, true], 1)) check(`a check moves nothing on th
   expect(await status(page)).toBe('Vocorum is up to date\nChecked just now.')
   await press({ error: 'The release server did not answer.' }, 502)
   // It could not check: the pill floats over the page, which stays as it was.
-  await pill(page, "Couldn't check for updates.").waitFor()
+  await pill(page, "Couldn't check for updates").waitFor()
   await actionsAre(page, ['Check now'])
   await press({ error: 'The release server did not answer.' }, 502)
   await press(hub({ checked: checked([], { checked_at: NOW }) }))
