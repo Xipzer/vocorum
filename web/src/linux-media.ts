@@ -10,11 +10,15 @@
 
 type Given = { player: WeakRef<HTMLMediaElement>; from: string; blob: string; shown: boolean }
 
+/** The file it is told to play, where that is the page's own. One that names several forms of it (`<source>`) is told the first that
+ *  can be played here: from then on it is as any other. */
 const own = (player: HTMLMediaElement) => {
-  const src = player.getAttribute('src')
+  const named = player.getAttribute('src'), src = named ?? [...player.querySelectorAll<HTMLSourceElement>(':scope > source')].find((one) => !one.type || player.canPlayType(one.type))?.getAttribute('src')
   if (!src) return null
   const url = new URL(src, location.href)
-  return url.protocol === location.protocol && url.host === location.host ? { src, url } : null
+  if (url.protocol !== location.protocol || url.host !== location.host) return null
+  if (named === null) player.setAttribute('src', src)
+  return { src, url }
 }
 
 export function playFromBlobs() {
@@ -102,7 +106,8 @@ export function playFromBlobs() {
   }
   // Loaded by itself, or played by its own controls: it has just failed, and gets the file now.
   window.addEventListener('error', (e) => {
-    const player = e.target
+    // Of several forms each says for itself that it failed.
+    const player = e.target instanceof HTMLSourceElement ? e.target.parentElement : e.target
     if (!(player instanceof HTMLMediaElement)) return
     const file = own(player)
     if (!file) return

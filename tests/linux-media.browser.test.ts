@@ -88,6 +88,20 @@ check('one that loads or plays by itself gets it too, from where it was to start
   await p.close()
 })
 
+check('one that names several forms of its film gets the first that plays here, told to play or not', async () => {
+  const { p, read } = await open()
+  const forms = (attributes: string) => p.evaluate((a) => document.body.insertAdjacentHTML('beforeend', `<audio ${a}><source src="/help/1/film.none" type="video/none"><source src="/help/1/film.wav" type="audio/wav"></audio>`), attributes)
+  const state = () => p.evaluate(() => { const a = document.querySelector('audio')!; return { blob: a.src.startsWith('blob:'), length: a.duration || 0, playing: !a.paused && a.currentTime > 0 } })
+  await forms('preload="auto"')
+  await expect.poll(state).toEqual({ blob: true, length: 3, playing: false })
+  await p.evaluate(() => document.querySelector('audio')!.remove())
+  await forms('preload="none"')
+  await p.evaluate(() => document.querySelector('audio')!.play())
+  await expect.poll(state).toEqual({ blob: true, length: 3, playing: true })
+  expect(read).toEqual(['/help/1/film.wav', '/help/1/film.wav'])
+  await p.close()
+})
+
 // WebKitGTK's player loses its place in a file it was told to load whole (linux-media.ts says why).
 check('a file is opened for its length first, whatever its player asks for, and is played after that', async () => {
   const { p } = await open('?bare')
