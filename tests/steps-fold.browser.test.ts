@@ -96,3 +96,26 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!behaviour)(`all o
     }
   } finally { await p.context().close() }
 }, 90_000)
+
+for (const size of ['desktop', 'phone'] as const) test.skipIf(!behaviour)(`that his Kimaki was found is seen without a press: ${size}`, async () => {
+  await f.hub.store.setOpenList(f.owner, 'extras', false)
+  await f.hub.store.setOpenList(f.owner, 'steps', false)
+  const p = await f.page(size)
+  try {
+    await p.setViewportSize(SIZES[size])
+    await rewriteState(p, (state) => ({ ...state, features: [...new Set([...(state.features ?? []), 'discord-move', 'discord-bring'])], first_steps: true, agent: 'connected', machines: ['studio-pc'], general_agent: { channel_id: home, machine: 'studio-pc' }, local_machine: undefined }))
+    await p.route('**/client/talk/setup', (r) => r.fulfill({ status: 404, json: {} }))
+    await p.route('**/client/setup/extras', (r) => r.fulfill({ json: ['talk', 'voice-notes', 'usage', 'backup', 'updates'].map((id) => ({ id, state: id === 'backup' ? 'on' : 'off', line: 'What it is, in a few words' })) }))
+    await p.route('**/client/setup/bring', (r) => r.fulfill({ json: { offered: false, agent: null, stage: 'token', link: null, failed: null, servers: [] } }))
+    await p.route('**/client/setup/discord', (r) => r.fulfill({ json: { here: true, computer: 'studio-pc', found: { bot: 'Helper', you: 'sam', threads: 412, without: true, servers: [{ id: '900000000000000001', name: 'Garden Club', icon: null }] }, stage: null, failed: null, on: false, servers: [] } }))
+    await f.go(p, `#/c/${home}`)
+    const found = p.locator('.welcome-step', { hasText: 'Move from Discord' })
+    await expect.poll(() => found.innerText()).toContain('1 server, 412 threads on this computer.')
+    await p.waitForTimeout(700)
+    expect(await p.locator('.welcome-more').getAttribute('aria-expanded')).toBe('false')
+    expect(await p.locator('.welcome-more').innerText()).not.toContain('Discord')
+    const all = ['.channel-start h2', '.welcome-step', '.extras-head .button', '.welcome-more']
+    expect(await seen(p, all)).toEqual(all)
+    await still(p, `first-look-kimaki-${size}`)
+  } finally { await p.context().close() }
+}, 60_000)

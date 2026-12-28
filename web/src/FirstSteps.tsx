@@ -121,8 +121,9 @@ export function FirstSteps({ connected = false, folds = false, home = null }: { 
       <Icon name={!s.copies ? 'chevron' : copied === s.copies ? 'check' : 'copy'} size={16} />
     </button>
   )
-  // What makes an agent answer is never folded away.
-  const now = steps.filter((s, n) => n === 0 || !s.short), rest = steps.filter((s) => !now.includes(s))
+  // What makes an agent answer is never folded away, nor that his Kimaki was found: with it he came.
+  const kimaki = move ? steps.find((s) => s.icon === 'download') : undefined
+  const now = steps.filter((s, n) => n === 0 || !s.short), rest = steps.filter((s) => s !== kimaki && !now.includes(s))
   const [first, ...others] = now, line = folds && rest.length > 1
   // The computers are read after the chat: what they can do comes in one move.
   const made = rest.find((s) => s.icon === 'folder')
@@ -149,12 +150,13 @@ export function FirstSteps({ connected = false, folds = false, home = null }: { 
       {connected && owner && <ExtrasCard />}
       <AwakeStep />
       {others.map(step)}
+      <Fold open={!!kimaki} onGrows={endKept}>{kimaki && step(kimaki)}</Fold>
       {!line ? later : <>
         <button ref={head} type="button" className="welcome-step welcome-more" aria-expanded={all} onClick={() => open(!all)}>
           <span className="welcome-icon"><Icon name="more" size={20} /></span>
           <span className="welcome-text">
             <b>{rest.length} more steps</b>
-            <span>{(move ?? bring)?.now ? (move ?? bring)!.line : rest.map((s) => s.short).join(', ').replace(/^./, (c) => c.toUpperCase())}</span>
+            <span>{!move && bring?.now ? bring.line : rest.map((s) => s.short).join(', ').replace(/^./, (c) => c.toUpperCase())}</span>
           </span>
           <Icon name="chevron" size={16} />
         </button>
