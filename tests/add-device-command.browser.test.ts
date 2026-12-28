@@ -79,6 +79,11 @@ test.skipIf(!ready)('/add-device shows a card only you see, and says when the de
   await p.route('**/client/codes/*', (r) => (r.request().method() === 'DELETE' ? r.fulfill({ status: 500, json: {} }) : r.fallback()))
   await box.fill('/add-device')
   await box.press('Enter')
+  // Another name makes another code, and the one before goes on letting a device in.
+  await card.getByRole('button', { name: 'Advanced setup' }).click()
+  await card.getByLabel('Device name').fill('Attic tablet')
+  await card.getByRole('button', { name: 'Use this name' }).click()
+  await p.locator('.snackbar.bad', { hasText: 'The code before was not ended, so it still works.' }).waitFor()
   await card.getByRole('button', { name: 'Cancel' }).click()
   await p.locator('.snackbar.bad', { hasText: 'The code was not ended, so it still works.' }).waitFor()
   await context.close()

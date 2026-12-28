@@ -1636,8 +1636,8 @@ export function AddDevice({ onAdded, inline, first }: { onAdded?: () => void; /*
   const [dismissed, setDismissed] = useState(false)
   const start = (named = name.trim(), places = code?.places ?? 1) => {
     if (making) return
-    // The one that stood here lets nobody in any more.
-    if (code) void api.endCode(code.id).catch(() => {})
+    // The one that stood here lets nobody in any more. One whose time ran out does not anyway.
+    if (code) void orNotDone(api.endCode(code.id), 'The code before was not ended, so it still works.').catch((error: unknown) => { if (Date.now() < code.expires_at) store.failed(error) })
     setMaking(true)
     return feedback.run(async () => {
       setAdded(null)
