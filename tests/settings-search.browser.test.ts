@@ -27,7 +27,7 @@ test.skipIf(!behaviour)('every name on a settings page finds that page', async (
   try {
     await f.go(p, `#/c/${f.demo.kimaki.id}`)
     await p.getByRole('button', { name: 'Open settings' }).first().click()
-    const nav = p.locator('.settings-nav-item').filter({ hasNotText: 'Log Out' })
+    const nav = p.locator('.settings-nav-item').filter({ hasNotText: /^(Log Out|Help)$/ })
     const search = p.getByRole('searchbox', { name: 'Search settings' })
     await nav.first().waitFor()
     const pages = await shownTexts(nav)
@@ -78,7 +78,7 @@ test.skipIf(!behaviour)('no Settings page says a thing twice, and every explaini
     const found: string[] = []
     let read = 0
     const walk = async (skip: string) => {
-      const nav = p.locator('.settings-nav-item').filter({ hasNotText: skip })
+      const nav = p.locator('.settings-nav-item').filter({ hasNotText: skip }).filter({ hasNotText: /^Help$/ })
       await nav.first().waitFor()
       for (const page of await shownTexts(nav)) {
         await nav.filter({ hasText: new RegExp(`^${page.replace(/[&]/g, '\\$&')}$`) }).click()

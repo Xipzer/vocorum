@@ -20,7 +20,8 @@ afterAll(async () => { await f?.stop() })
 // The only buttons in the accent (`primary`). Whatever else starts, saves, adds or confirms something is `success`.
 const ACCENT = [/^Send\b/, /^Ask the agent$/, /^(Done|Close)$/, /^(Open|Invite someone$)/, /^(Go to|View as)\b/, /^To the newest line$/]
 // What a bot asked for, not a button of ours; and the shared Send, whose words are its caller's.
-const NOT_OURS = ['components.tsx BUTTON_STYLES', 'Overview.tsx STYLE', 'Chat.tsx CLICKED_TONE', 'SendButton.tsx SendButton']
+// Edit Profile goes to its page in Settings: on a phone it has the accent, as in Discord's app.
+const NOT_OURS = ['Profile.tsx buttons', 'components.tsx BUTTON_STYLES', 'Overview.tsx STYLE', 'Chat.tsx CLICKED_TONE', 'SendButton.tsx SendButton']
 
 /** Every `primary` in the text of a source: where it stands, and what its button says. */
 function accents(file: string, text: string) {

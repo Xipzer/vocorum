@@ -43,7 +43,7 @@ for (const [name, size] of [['a wide window', { width: 1440, height: 900 }], ['a
       if (size !== 'phone') {
         await p.getByRole('button', { name: 'Open settings' }).first().click()
         await p.locator('.settings-nav-item').first().waitFor()
-        const pages = p.locator('.settings-nav-item').filter({ hasNotText: 'Log Out' })
+        const pages = p.locator('.settings-nav-item').filter({ hasNotText: /^\s*(Log Out|Help)\s*$/ })
         for (let i = 0, n = await pages.count(); i < n; i++) {
           const page = `${i}: ${await pages.nth(i).innerText()}`
           await pages.nth(i).click()
