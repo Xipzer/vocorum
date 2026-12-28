@@ -4,7 +4,7 @@ import path from 'node:path'
 import { expect, test, vi } from 'vitest'
 import { helpAddress, helpLink } from '../src/help/link.ts'
 import { helpDoc, howTo } from '../src/help/say.ts'
-import { GROUPS, plainly, searchTopics, stepsOf, TOPICS } from '../src/help/topics.ts'
+import { forDevice, GROUPS, plainly, searchTopics, stepsOf, TOPICS } from '../src/help/topics.ts'
 
 // The pictures and the ways are the page's own modules: what those ask of a page as they load, and no more.
 const any: unknown = new Proxy(function () {}, { get: (_, key) => (key === Symbol.toPrimitive ? () => '' : key === Symbol.iterator ? () => [][Symbol.iterator]() : key === 'length' ? 0 : any), apply: () => any, construct: () => any as object, set: () => true, deleteProperty: () => true })
@@ -14,7 +14,7 @@ const { SCENES } = await import('../web/src/help/scenes.tsx'), { NO_WALK, WALKS 
 const icons = fs.readFileSync(path.join(import.meta.dirname, '../web/src/icons.tsx'), 'utf8')
 
 const both = ['computer', 'touch'] as const
-const beats = (id: string, d: (typeof both)[number]) => { const b = SCENES[id]!.beats; return typeof b === 'function' ? b(d) : b }
+const beats = (id: string, d: (typeof both)[number]) => forDevice(SCENES[id]!.beats, d)
 const all = (what: (t: (typeof TOPICS)[number]) => unknown) => TOPICS.filter((t) => what(t)).map((t) => t.id)
 
 test('every topic is short: a title, one sentence, at most three steps, no text over 16 words', () => {
