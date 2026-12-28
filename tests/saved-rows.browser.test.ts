@@ -66,10 +66,10 @@ for (const [name, size, touch] of [['computer', 'desktop', false], ['ipad', { wi
       expect(plain.map((r) => r.height)).toEqual([52, 52, 52, 52])
       for (const part of ['sign', 'words', 'when'] as const) expect(new Set(plain.map((r) => `${r[part]!.x} ${r[part]!.y}`)).size, part).toBe(1)
       expect([due!.due, due!.sign!.x, due!.words!.x]).toEqual([true, plain[0]!.sign!.x, plain[0]!.words!.x])
-      // Done and Later beside the words where there is room, else under them, from where the words begin.
+      // Done and Later beside the words where there is room, ending where the crosses do, else under them, from where the words begin.
       const { does, when } = due!
-      if (name === 'computer') expect(does!.end).toBeLessThanOrEqual(8)
-      else if (name === 'phone') expect([does!.y > when!.bottom, due!.height > 52]).toEqual([true, true])
+      if (name !== 'phone') expect(does!.end).toBe(14)
+      else expect([does!.y > when!.bottom, due!.height > 52]).toEqual([true, true])
     } finally { await p.context().close() }
   }, 90_000)
 }

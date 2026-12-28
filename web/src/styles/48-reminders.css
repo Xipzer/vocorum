@@ -18,7 +18,8 @@
 .reminder-when > :not(.routine-state) + :is(.reminder-error, .reminder-where, .routine-meta, .scheduled-file)::before { content: '·'; margin-inline: 4px; }
 .reminder-error { font: 400 12px/16px var(--font); color: var(--danger-text); overflow-wrap: anywhere; }
 .reminder-note { font: 400 12px/16px var(--font); color: var(--text-muted); }
-.reminder-actions { flex: none; display: flex; gap: 8px; }
+/* Later and Done end where the crosses of the other rows do. */
+.reminder-actions { flex: none; display: flex; gap: 8px; margin-inline-end: 6px; }
 .plan-hold { flex: 1; align-self: stretch; }
 .reminder-row:has(> .plan-hold) { padding-inline: 0; }
 .plan-hold > .hold-row-content { align-self: stretch; padding-inline-start: 8px; }
@@ -31,7 +32,7 @@
 @container plan-list (width < 460px) {
   .reminder-row:is(.failed, .due), .plan-hold > .hold-row-content { flex-wrap: wrap; row-gap: 0; }
   .reminder-row:is(.failed, .due) .reminder-main { flex-basis: 60%; }
-  .reminder-row .reminder-actions { order: 1; flex-basis: 100%; padding: 0 0 8px 24px; }
+  .reminder-row .reminder-actions { order: 1; flex-basis: 100%; margin: 0; padding: 0 0 8px 24px; }
 }
 .scheduled-link {
   display: inline-flex;
