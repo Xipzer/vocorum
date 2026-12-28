@@ -56,12 +56,19 @@ export function scrollList(el: Element, run: () => void, target?: Element) {
     // events it held up; they come with the next frame, ahead of its callbacks.
     timer = window.setTimeout(() => { frame = requestAnimationFrame(settle) }, 160)
   }
+  // The end of what moved it before can be told only now, as this run sets out: it is over if it then stands still.
+  const stopped = () => {
+    const was = el.scrollTop
+    clearTimeout(timer)
+    cancelAnimationFrame(frame)
+    frame = requestAnimationFrame(() => { frame = requestAnimationFrame(() => (el.scrollTop === was ? settle() : moving())) })
+  }
   travelling.set(el, { done, over })
   const interrupt = { signal: listeners.signal, capture: true, passive: true }
   document.addEventListener('pointerdown', done, interrupt)
   listen(document, 'wheel', done, interrupt)
   document.addEventListener('keydown', done, interrupt)
-  el.addEventListener('scrollend', settle, { signal: listeners.signal })
+  el.addEventListener('scrollend', stopped, { signal: listeners.signal })
   listen(el, 'scroll', moving, { signal: listeners.signal, passive: true })
   moving()
   run()

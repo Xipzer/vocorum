@@ -361,6 +361,26 @@ test.skipIf(!behaviour)('on his way to the top right after the first picture all
   } finally { await p.context().close() }
 }, 60_000)
 
+// A message that grows as the run sets out: the list, at its newest message until then, was put back there and the run was over.
+test.skipIf(!behaviour)('on his way to the top a message that grows does not take him back to the end', async () => {
+  const p = await desk()
+  try {
+    await f.go(p, `#/c/${long.id}`)
+    const pane = p.locator('.app > .chat .chat-history')
+    await expect.poll(() => pane.locator('.message').count()).toBe(COUNT)
+    await p.waitForTimeout(1500)
+    expect(await pane.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop)).toBeLessThanOrEqual(1)
+    await pane.evaluate((el) => {
+      window.dispatchEvent(new Event('vocorum:status-tap'))
+      // In the first frames, with the list hardly off its end.
+      let left = 4
+      const grow = () => { [...el.querySelectorAll<HTMLElement>('.message')].at(-3)!.style.paddingBottom = `${(5 - left) * 3}px`; if (--left) requestAnimationFrame(grow) }
+      grow()
+    })
+    await expect.poll(() => pane.evaluate((el) => el.scrollTop), { timeout: 6000 }).toBe(0)
+  } finally { await p.context().close() }
+}, 60_000)
+
 test.skipIf(!behaviour || engine !== 'chromium')('a computer: the wheel right after the press goes on over the rows that come in above', async () => {
   const p = await desk()
   try {

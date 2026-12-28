@@ -6,7 +6,7 @@
 import { SLOP } from './gesture.ts'
 import { begin, goesOn, reducedMotion, type Pace } from './motion.ts'
 import { unfolding } from './unfold.ts'
-import { travelOver } from './scroll-anchor.ts'
+import { travellingList, travelOver } from './scroll-anchor.ts'
 import { glide, TAP_GLIDE, type Glide } from './text.ts'
 import { fits } from './window-fits.ts'
 import { offTop, roomIn } from './scroller.ts'
@@ -593,7 +593,8 @@ export class Following {
       }
     }
     if (typeof this.state === 'object' && this.state.waits) return this.lastOfTheWay(el)
-    if (this.state !== 'end') return
+    // On its run to the top (his tap on the status bar) nothing holds it at the end it is just leaving.
+    if (this.state !== 'end' || travellingList(el)) return
     const from = fromEnd(el)
     // A resize can see even a fractional departure before the browser sends
     // scroll. Never record that new position as our own before yielding it.
