@@ -80,6 +80,10 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!behaviour)(`${siz
       lee: ['Signed out', grey], 'Shop key': ['of $50', grey], 'Spare key': ['Out of credit', red],
     })
     expect(await hued(panel)).toEqual([])
+    // Whoever he has to see to has red bars on both pages, however little of a limit is used.
+    const bars = async (rows: Locator) => Promise.all(['robin', 'Spare key', 'casey'].map((who) => says(rows.filter({ hasText: who }).locator('.usage-bar').first())))
+    const seen = [100, 100, 12].map((percent) => expect.toSatisfy(about(percent), `the colour of ${percent}%`))
+    expect(await bars(panel.locator('.db-account'))).toEqual(seen)
     await f.go(p, '#/x/usage')
     const page = p.locator('.pl')
     await page.locator('.pl-away summary').click()
@@ -90,6 +94,7 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!behaviour)(`${siz
     })
     expect(await words(page.locator('.pl-limit', { hasText: 'runs out about' }), '.pl-label', '.pl-at')).toEqual({ '5-hour limit': [expect.stringMatching(/^runs out about /), white] })
     expect(await hued(page)).toEqual([])
+    expect(await bars(page.locator('.pl-account'))).toEqual(seen)
   } finally { await p.context().close() }
 }, 90_000)
 

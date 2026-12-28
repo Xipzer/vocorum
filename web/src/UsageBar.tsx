@@ -10,7 +10,7 @@ const drawn = (measure: Measure, share: number, late?: boolean, tone?: PlanState
  *  none of it is used. Its colour goes by how full it is; `tone` is for a caller that knows it stands worse than that (a login
  *  may be stopped at 40%), `late` for one where to be full is normal. `label` says what it measures where the words beside it do
  *  not, `said` how much of it, `title` more of that. */
-export function UsageBar({ value, max = 100, measure, tone, late, marks, label, said, title, className }: { value: number | null; max?: number; measure: Measure; /** Where his own limits stand. */ marks?: number[] | undefined; tone?: PlanState; late?: boolean; label?: string; said?: string; title?: string; className?: string }) {
+export function UsageBar({ value, max = 100, measure, tone, late, marks, label, said, title, className }: { value: number | null; max?: number; measure: Measure; /** Where his own limits stand. */ marks?: number[] | undefined; tone?: PlanState | undefined; late?: boolean; label?: string; said?: string; title?: string; className?: string }) {
   if (value === null || !Number.isFinite(value) || !(max > 0)) return null
   const share = Math.max(0, Math.min(100, (value / max) * 100))
   return (
