@@ -52,7 +52,8 @@ export async function live(hub: Hub): Promise<Live> {
     plain: machines.filter((m) => m.online && !hub.queues.connected(m.name) && ![ADMIN_MACHINE, TALK_MACHINE].includes(m.name.toLowerCase())).map((m) => m.name),
     agent: hub.agentUpdate.summary(),
     ...(rests && { rests: { ...held, kind } }),
-    phones: devices.filter((d) => !d.revokedAt && hub.userOf(d) === owner && (d.lastSeenAt ?? d.createdAt) > Date.now() - IN_USE_MS && phone(d.id))
+    // The hub's own computer is no phone, though a browser there can look like one.
+    phones: devices.filter((d) => !d.revokedAt && !d.local && hub.userOf(d) === owner && (d.lastSeenAt ?? d.createdAt) > Date.now() - IN_USE_MS && phone(d.id))
       .map((d) => ({ ...proofs.get(d.id), id: d.id, name: d.name, on: on.has(d.id) })),
   }
 }

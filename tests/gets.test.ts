@@ -195,6 +195,9 @@ describe('in a running hub', () => {
     const earlier = Date.now() - 3 * 60 * MINUTE
     expect((await owner.fetch('/client/push/arrived', { method: 'POST', json: { at: earlier } })).status).toBe(204)
     await vi.waitFor(async () => expect((await phones())[0]!.arrivedAt).toBe(earlier))
+    const here = await t.hub.store.createDevice('This computer', t.hub.options.config.ownerUserId, 'web', true)
+    await t.hub.store.proveAlert(here.id, 'handheld')
+    expect((await phones()).map((d) => d.id)).toEqual([id])
     // Our own app there: it has no such way until it asks for one, so nothing is asked of him.
     await t.hub.store.setDeviceApp(id, { version: '1.0.0', build: null, platform: 'ios' })
     expect(await phones()).toEqual([])
