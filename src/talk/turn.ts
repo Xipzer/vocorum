@@ -135,10 +135,16 @@ class Speech {
   private began = 0
   private ended = 0
   private quiet = 0
+  private lastSound = -Infinity
   private vad: Model
 
   constructor(vad: Model) {
     this.vad = vad
+  }
+
+  /** Not even a sound that may become speech, for as long as the last frame. */
+  get still() {
+    return !this.speaking && !this.began && this.at - this.lastSound >= FRAME
   }
 
   async step(sound: Float32Array) {
@@ -153,6 +159,7 @@ class Speech {
     this.state = out['stateN']!.data as Float32Array
     this.at += VAD_STEP
     const p = out['output']!.data[0] as number
+    if (p > 0.35) this.lastSound = this.at
     this.quiet = this.speaking || p > 0.35 ? 0 : this.quiet + VAD_STEP
     if (this.quiet >= ANEW) {
       this.state = new Float32Array(2 * 128)
@@ -193,6 +200,10 @@ export class Turn {
 
   get speaking() {
     return this.speech.speaking
+  }
+
+  get still() {
+    return this.speech.still
   }
 
   get silence() {
@@ -240,7 +251,7 @@ export class Turn {
   }
 }
 
-function joined(parts: Float32Array[]): Float32Array {
+export function joined(parts: Float32Array[]): Float32Array {
   const out = new Float32Array(parts.reduce((n, p) => n + p.length, 0))
   let at = 0
   for (const p of parts) {

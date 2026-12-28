@@ -43,11 +43,12 @@ export async function recognizerModels(files: { encoder: string; decoder: string
 
 const bands = mel(MELS, FFT, RATE)
 const hann = Float64Array.from({ length: WINDOW }, (_, i) => 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / (WINDOW - 1)))
+const BEFORE_FIRST = new Float32Array(WINDOW / 2 - HOP / 2)
 
 export class Recognizer implements Words {
   private models: RecognizerModels
   // Sound not yet made into frames; it begins with the half window before the first one.
-  private sound = new Float32Array(WINDOW / 2 - HOP / 2)
+  private sound = BEFORE_FIRST
   private frames: Float32Array[] = []
   private memory: { channel: Data; time: Data; length: Data }
   private state!: { out: Data; a: Data; b: Data }
@@ -66,6 +67,12 @@ export class Recognizer implements Words {
 
   reset() {
     this.fresh = true
+  }
+
+  skipTo(at: number) {
+    this.at = at
+    this.sound = BEFORE_FIRST
+    this.frames = []
   }
 
   close() {}

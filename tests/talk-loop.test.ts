@@ -212,6 +212,53 @@ test('a word spelled again after his turn is forgotten does not begin his next o
   expect(heard).toEqual(['No', 'Go', 'on'])
 })
 
+test('while nobody speaks no words are looked for, and what he says is read from before its first sound on', async () => {
+  const vad = { run: async (f: Record<string, { data: Float32Array }>) => ({ output: { data: Float32Array.of(Math.abs(f['input']!.data[100]!) > 0.1 ? 0.9 : 0.1), dims: [1, 1] }, stateN: { data: new Float32Array(256), dims: [2, 1, 128] } }) }
+  // Each frame carries its own number, so that what is read is known: under 0.1 is silence.
+  const read: number[] = []
+  const left: Array<[number, number]> = []
+  const words = {
+    at: 0, close() {}, reset() {},
+    skipTo(at: number) { left.push([this.at, at]), (this.at = at) },
+    async read(sound: Float32Array) {
+      for (let i = 0; i < sound.length; i += 1280) read.push(Math.round((sound[i]! % 0.5) * 10_000))
+      this.at += sound.length / 16_000
+      return read.length === 20 ? [' Yes'] : []
+    },
+  }
+  const ears = new Ears({ words: () => words, turn: { vad: vad as never, finished: async () => 1 } }, { word() {}, finished() {}, speaking() {}, over() {} })
+  ears.close()
+  const step = (ears as unknown as { step(f: Float32Array): Promise<void> }).step.bind(ears)
+  // 8 s of nothing, 0.8 s of voice, 16 s of nothing, voice again.
+  const speaks = (n: number) => (n >= 100 && n < 110) || n >= 310
+  for (let n = 0; n < 320; n++) await step(new Float32Array(1280).fill((speaks(n) ? 0.5 : 0) + n / 10_000))
+  const run = (from: number, to: number) => Array.from({ length: to - from }, (_, i) => from + i)
+  const first = read.slice(0, read.indexOf(304))
+  expect(first).toEqual(run(94, 94 + first.length))
+  // A soft last word is spelled only a second later.
+  expect(first.at(-1)! - 109).toBeGreaterThanOrEqual(12)
+  expect(first.at(-1)! - 109).toBeLessThan(20)
+  expect(read.slice(first.length)).toEqual(run(304, 320))
+  expect(left.map(([, to]) => Math.round(to / 0.08))).toEqual([94, 304])
+  expect(words.at).toBeCloseTo(320 * 0.08, 5)
+})
+
+test('a word said alone after a pause is read for as long as it is in doubt, though he had said others before', async () => {
+  const vad = { run: async (f: Record<string, { data: Float32Array }>) => ({ output: { data: Float32Array.of(Math.abs(f['input']!.data[100]!) > 0.1 ? 0.9 : 0.1), dims: [1, 1] }, stateN: { data: new Float32Array(256), dims: [2, 1, 128] } }) }
+  let n = 0
+  // Spelled 2.4 s after it was said; the first ones at once.
+  const words = {
+    at: 0, close() {}, reset() {}, skipTo(at: number) { this.at = at },
+    async read(sound: Float32Array) { this.at += sound.length / 16_000; return n === 8 ? [' Lights'] : n === 20 ? [' on'] : n === 80 ? [' Right'] : [] },
+  }
+  const heard: string[] = []
+  const ears = new Ears({ words: () => words, turn: { vad: vad as never, finished: async () => 0 } }, { word: (w) => void heard.push(w), finished() {}, speaking() {}, over() {} })
+  ears.close()
+  const step = (ears as unknown as { step(f: Float32Array): Promise<void> }).step.bind(ears)
+  for (; n < 100; n++) await step(new Float32Array(1280).fill(n < 15 || (n >= 45 && n < 50) ? 0.5 : 0))
+  expect(heard).toEqual(['Lights', 'on', 'Right'])
+})
+
 test('where the words hang, or a cough has none, his turn is forgotten all the same and the words begin anew', async () => {
   const vad = { run: async (f: Record<string, { data: Float32Array }>) => ({ output: { data: Float32Array.of(Math.abs(f['input']!.data[100]!) > 0.1 ? 0.9 : 0.1), dims: [1, 1] }, stateN: { data: new Float32Array(256), dims: [2, 1, 128] } }) }
   const words = { at: 0, close() {}, reset: () => void anew.push(frame), read: async () => [] }

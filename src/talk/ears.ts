@@ -2,7 +2,7 @@
 // One stream for the whole talk: silence fills the gaps, so both go on in real time.
 
 import { log } from './libs.ts'
-import { FRAME, LAST_WORD_S, NEW_TURN_AFTER_S, RATE, Turn, type TurnModels } from './turn.ts'
+import { FRAME, joined, LAST_WORD_S, NEW_TURN_AFTER_S, RATE, Turn, type TurnModels } from './turn.ts'
 
 /** The words of one talk. Its two makers: recognizer.ts on the processor, nemo.ts on a graphics card. */
 export type Words = {
@@ -11,6 +11,8 @@ export type Words = {
   read(sound: Float32Array, must: boolean): Promise<string[]>
   /** Seconds of sound the words are read from so far. */
   readonly at: number
+  /** The sound up to there is left out: nobody spoke. Without it all of it is read. */
+  skipTo?(at: number): void
   /** A new turn: what is spelled next does not lean on the last one. */
   reset(): void
   close(): void
@@ -50,6 +52,9 @@ const UNREAD_S = 0.72
 /** Where a word is spelled already, a slow hearing does not read that whole second. */
 const LAST_WORD_MUTED_MS = 450
 const SILENCE = new Float32Array(FRAME)
+/** While nobody speaks no words are looked for: that takes half a processor, all through a talk. So much of the sound
+ *  before his voice is noticed is read with it, for a soft beginning: 0.48 s. */
+const BEFORE = 6
 
 export class Ears {
   private hearing: HearingModels
@@ -64,6 +69,12 @@ export class Ears {
   private quiet = 0
   private word = ''
   private spelled = false
+  /** The last sound while nobody speaks, and whether some before it is left out. */
+  private unread: Float32Array[] = []
+  private skips = false
+  /** Seconds into the stream: when he last began to speak, and how far the words were read when the last one was spelled. */
+  private beganAt = 0
+  private spelledAt = -1
   private speakingMs = 0
   /** Seconds into the stream at which the silence that `finish` put in ends. */
   private finishing: number | null = null
@@ -145,7 +156,10 @@ export class Ears {
       this.recognizer = this.hearing.words()
       this.turn = new Turn(this.hearing.turn)
       this.endWord()
-      this.spelled = false
+      this.spelled = this.skips = false
+      this.unread = []
+      this.beganAt = 0
+      this.spelledAt = -1
     }
     if (!this.busy) void this.listen()
   }
@@ -168,8 +182,11 @@ export class Ears {
     const p = known ? 0 : await turn.step(frame)
     this.speakingMs = turn.speaking ? this.speakingMs + FRAME_MS : 0
     this.on.speaking(this.speakingMs)
-    const pieces = await recognizer.read(frame, turn.silence > 0 && !this.spelled)
     if (turn !== this.turn) return
+    if (this.speakingMs === FRAME_MS) this.beganAt = turn.at
+    const pieces = await this.words(frame)
+    if (turn !== this.turn) return
+    if (pieces.length) this.spelledAt = recognizer.at
     // Without his voice there is no word: after a turn is forgotten its last one is sometimes spelled again.
     if (!turn.spoke) pieces.length = 0
     if (pieces.length) this.spelled = true
@@ -195,6 +212,21 @@ export class Ears {
       recognizer.reset()
       this.spelled = false
     }
+  }
+
+  private async words(frame: Float32Array): Promise<string[]> {
+    const { recognizer, turn, unread } = this
+    unread.push(frame)
+    // A word said alone after a pause is as long in doubt as one that begins his turn: one of before the pause says nothing of it.
+    const spelled = !turn.spoke || (this.spelledAt >= this.beganAt && recognizer.at >= turn.lastSpeech + LAST_WORD_MUTED_S)
+    if (recognizer.skipTo && turn.still && spelled && this.finishing === null) {
+      if (unread.length > BEFORE) this.skips = !!unread.shift()
+      return []
+    }
+    if (this.skips) recognizer.skipTo!(turn.at - (unread.length * FRAME) / RATE)
+    this.skips = false
+    this.unread = []
+    return recognizer.read(joined(unread), turn.silence > 0 && !this.spelled)
   }
 
   private isOver(end: number) {

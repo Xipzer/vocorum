@@ -39,7 +39,9 @@ function stylesOf(voice) {
   return known.get(voice)
 }
 // A quarter of a large processor: a sentence of 5 s took 0.62 s with 8 threads and 0.72 s with 4.
-const threads = Math.min(8, Math.max(4, os.availableParallelism() >> 2))
+// More of them than there are processors only cost time.
+const cores = os.availableParallelism()
+const threads = Math.min(8, cores, Math.max(4, cores >> 2))
 const open = (file) => ort.InferenceSession.create(file, {
   ...(card && { executionProviders: ['cuda', 'cpu'], enableMemPattern: false, logSeverityLevel: 4 }),
   intraOpNumThreads: threads,
