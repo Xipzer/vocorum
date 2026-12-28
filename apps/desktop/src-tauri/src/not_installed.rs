@@ -97,7 +97,9 @@ mod deb {
   pub enum Answer {
     Installed,
     Cancelled,
-    /// There is no pkexec, no window of the desktop that asks for it, or it allows this person nothing.
+    /// The window asked, and got no password that is right.
+    Refused,
+    /// There is no pkexec, or no window of the desktop that asks for it.
     NotGiven,
     /// The password was given, and dpkg failed.
     Failed,
@@ -112,11 +114,13 @@ mod deb {
   }
 
   /// `others`: the updater's own ways to ask, a small window of zenity's or kdialog's and sudo in a terminal. Whoever gets
-  /// no answer from pkexec still has them; someone who cancelled is not asked again. `window`: there is one of the two.
+  /// no question from pkexec still has them. They begin with pkexec once more, so someone it has asked would see the same
+  /// window again, and after a Cancel there still the next one. `window`: there is one of the two.
   pub fn by_password(pkexec: Command, places: &[PathBuf], file: &[u8], others: impl FnOnce() -> Result<(), Error>, window: impl FnOnce() -> bool) -> Result<(), Why> {
     match ask(pkexec, places, file).map_err(Error::Io)? {
       Answer::Installed => Ok(()),
       Answer::Cancelled => Err(Why::Cancelled),
+      Answer::Refused => Err(Why::NoPassword),
       Answer::NotGiven => others().map_err(|error| if window() { error.into() } else { Why::NoPassword }),
       Answer::Failed => Err(Error::PackageInstallFailed.into()),
     }
@@ -159,10 +163,12 @@ mod deb {
     if !answer.status.success() {
       eprintln!("[vocorum] installing the package: {}: {}", answer.status, String::from_utf8_lossy(&answer.stderr).trim());
     }
-    // pkexec(1): 126 is a request that was dismissed, 127 one that got no permission; every other number is dpkg's.
+    // pkexec(1): 126 is a request that was dismissed, 127 one that got no permission; every other number is dpkg's. Whether
+    // anybody was asked it says in words alone, which it does not translate.
     Ok(match answer.status.code() {
       Some(0) => Answer::Installed,
       Some(126) => Answer::Cancelled,
+      Some(127) if String::from_utf8_lossy(&answer.stderr).contains("Not authorized") => Answer::Refused,
       Some(127) | None => Answer::NotGiven,
       Some(_) => Answer::Failed,
     })
@@ -264,6 +270,7 @@ mod tests {
     }
     const NOT_AUTHORIZED: &str = "echo 'Error executing command as another user: Not authorized' >&2; exit 127";
     const NO_AGENT: &str = "echo 'Error executing command as another user: No authentication agent found.' >&2; exit 127";
+    const NO_TERMINAL: &str = "echo 'Error creating textual authentication agent: Error opening current controlling terminal' >&2; exit 127";
 
     #[test]
     fn a_password_that_was_given_installs_it() {
@@ -276,8 +283,13 @@ mod tests {
     }
 
     #[test]
-    fn who_gets_no_answer_from_pkexec_still_has_the_other_ways() {
-      let ways = || [pkexec(NOT_AUTHORIZED), pkexec(NO_AGENT), pkexec("kill -9 $$"), Command::new("/nowhere/pkexec"), Command::new("/dev/null")];
+    fn someone_whose_password_was_wrong_is_not_asked_again_in_another_window() {
+      assert_eq!(install(pkexec(NOT_AUTHORIZED), Ok(()), true), (Err(NO_PASSWORD), false));
+    }
+
+    #[test]
+    fn who_was_not_asked_by_pkexec_still_has_the_other_ways() {
+      let ways = || [pkexec(NO_AGENT), pkexec(NO_TERMINAL), pkexec("kill -9 $$"), Command::new("/nowhere/pkexec"), Command::new("/dev/null")];
       for pkexec in ways() {
         assert_eq!(install(pkexec, Ok(()), true), (Ok(()), true));
       }
