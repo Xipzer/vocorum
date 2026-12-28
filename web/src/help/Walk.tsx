@@ -87,7 +87,7 @@ export function WalkHost({ open, list, chat }: Way & { chat: string | null | und
 
 function Steps({ run, walk }: { run: Running; walk: Walk }) {
   // The words of the step are enough: a tip of the app's own would lie over or under them (help.css).
-  useEffect(() => { document.documentElement.dataset['walk'] = ''; return () => { delete document.documentElement.dataset['walk'] } }, [])
+  useEffect(() => { document.documentElement.dataset['walk'] = walk.end ? 'ends' : ''; return () => { delete document.documentElement.dataset['walk'] } }, [walk])
   const device: Device = useDesktop() ? 'computer' : 'touch', steps = useMemo(() => walk.steps(device), [walk, device]), goes = run.goes
   const last = typeof walk.end === 'function' ? walk.end(device) : walk.end, endAt = typeof walk.endAt === 'function' ? walk.endAt(device) : walk.endAt
   const step = steps[run.step], over = !step, shown = step ?? { ...steps.at(-1), at: endAt ?? steps.at(-1)!.at, lacks: walk.lacks }

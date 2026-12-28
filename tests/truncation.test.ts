@@ -143,18 +143,6 @@ const ONE_LINE: Array<[why: string, rules: string[]]> = [
     'usage/plans.css: .pl-numbers',
     'usage/plans.css: .pl-when',
   ]],
-  ['the pictures of Help: a few short words of the app\'s own, drawn small in a box that cuts them, and read by nobody (aria-hidden)', [
-    'help/help.css: .hs-box > span:not(.hs-ways)',
-    'help/help.css: .hs-thread b, .hs-link b',
-    'help/help.css: .hs-card small, .hs-row small, .hs-dlg small, .hs-body small, .hs-page-of small',
-    'help/help.css: .hs-names div:not(.hs-grow, .hs-grow > div)',
-    'help/help.css: .hs-menu div',
-    'help/help.css: .hs-row b',
-    'help/help.css: .hs-field',
-    'help/help.css: .hs-log code, .hs-line code',
-    'help/help.css: .hs-set > nav div',
-    'help/help.css: .hs-pills i',
-  ]],
   ['a placeholder: its field clips it, and a pseudo-element takes no min-width', [
     'styles/08-composer.css: .composer textarea::placeholder',
   ]],

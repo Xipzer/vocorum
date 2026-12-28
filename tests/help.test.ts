@@ -4,19 +4,19 @@ import path from 'node:path'
 import { expect, test, vi } from 'vitest'
 import { helpAddress, helpLink } from '../src/help/link.ts'
 import { helpDoc, howTo } from '../src/help/say.ts'
-import { forDevice, GROUPS, plainly, searchTopics, stepsOf, TOPICS, type Per } from '../src/help/topics.ts'
+import FILMS from '../src/help/films.json' with { type: 'json' }
+import { GROUPS, plainly, searchTopics, stepsOf, TOPICS } from '../src/help/topics.ts'
 
-// The pictures and the ways are the page's own modules: what those ask of a page as they load, and no more.
+// The ways are the page's own module: what that asks of a page as it loads, and no more.
 const any: unknown = new Proxy(function () {}, { get: (_, key) => (key === Symbol.toPrimitive ? () => '' : key === Symbol.iterator ? () => [][Symbol.iterator]() : key === 'length' ? 0 : any), apply: () => any, construct: () => any as object, set: () => true, deleteProperty: () => true })
 for (const name of ['window', 'document', 'location', 'history', 'matchMedia', 'addEventListener', 'MutationObserver', 'ResizeObserver', 'HTMLElement', 'screen', 'visualViewport', 'indexedDB', 'caches']) vi.stubGlobal(name, any)
 for (const name of ['localStorage', 'sessionStorage']) vi.stubGlobal(name, { getItem: () => null, setItem() {}, removeItem() {}, length: 0, key: () => null })
 // By name, so that the whole app is not type-checked once more with the tests.
 const page = (name: string) => import(/* @vite-ignore */ `../web/src/help/${name}`)
-const { SCENES } = await page('scenes.tsx') as { SCENES: Record<string, { beats: Per<Array<{ step: number }>> }> }, { NO_WALK, WALKS } = await page('walks.ts') as Record<'NO_WALK' | 'WALKS', Record<string, unknown>>
+const { NO_WALK, WALKS } = await page('walks.ts') as Record<'NO_WALK' | 'WALKS', Record<string, unknown>>
 const icons = fs.readFileSync(path.join(import.meta.dirname, '../web/src/icons.tsx'), 'utf8')
 
 const both = ['computer', 'touch'] as const
-const beats = (id: string, d: (typeof both)[number]) => forDevice(SCENES[id]!.beats, d)
 const all = (what: (t: (typeof TOPICS)[number]) => unknown) => TOPICS.filter((t) => what(t)).map((t) => t.id)
 
 test('every topic is short: a title, one sentence, at most three steps, no text over 16 words', () => {
@@ -27,11 +27,25 @@ test('every topic is short: a title, one sentence, at most three steps, no text 
   expect(all((t) => !new RegExp(`^  '?${t.icon}'?: `, 'm').test(icons))).toEqual([])
 })
 
-test('every topic has a picture, whose steps are the topic’s, and a way on the screen or the reason why not', () => {
-  expect(all((t) => !SCENES[t.id])).toEqual([])
-  expect(all((t) => both.some((d) => beats(t.id, d).some((b) => b.step >= stepsOf(t, d).length)))).toEqual([])
+test('every topic has a way on the screen or the reason why not', () => {
   expect(all((t) => Boolean(WALKS[t.id]) === Boolean(NO_WALK[t.id]))).toEqual([])
-  for (const id of [...Object.keys(SCENES), ...Object.keys(NO_WALK)]) expect(TOPICS.some((t) => t.id === id), id).toBe(true)
+  for (const id of Object.keys(NO_WALK)) expect(TOPICS.some((t) => t.id === id), id).toBe(true)
+})
+
+test('a film is of a topic that is there, its steps are the topic’s, and its parts fill the pack', () => {
+  const packs = Object.entries(FILMS.packs as Record<string, { sum: string; size: number; parts: Record<string, number[]>; at: Record<string, number[]> }>)
+  for (const [id, pack] of packs) {
+    const topic = TOPICS.find((t) => t.id === id)!
+    expect(topic, id).toBeDefined()
+    expect(pack.sum, id).toMatch(/^[0-9a-f]{64}$/)
+    let end = 0
+    for (const [from, to] of Object.values(pack.parts).sort((a, b) => a[0]! - b[0]!)) {
+      expect(from, id).toBe(end)
+      expect(end = to!, id).toBeGreaterThan(from!)
+    }
+    expect(end, id).toBe(pack.size)
+    for (const [kind, at] of Object.entries(pack.at)) expect(at.length, `${id} ${kind}`).toBe(stepsOf(topic, kind === 'computer' ? 'computer' : 'touch').length)
+  }
 })
 
 test('docs/help.md is what the topics say (after a change: node scripts/help-doc.ts)', () => {

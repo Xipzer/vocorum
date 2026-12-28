@@ -50,13 +50,15 @@ const more = (d: Device, seen: At): WalkStep[] => (mouse(d) ? [] : [item(d, 'Mor
 const PAGE = '.settings-layer :is(h1, h2)'
 /** What a page of Settings names in it. */
 const ROWS = '.settings-layer :is(.settings-list-row, .extra-row, .settings-heading)'
+/** Its list on a phone, and beside the page on an iPad. */
+const TOUCHED = ':is(.settings-phone-row, .settings-nav-item)'
 const settings = (d: Device, page: string): WalkStep[] => mouse(d)
   ? [that(d, 'the gear', '.you-settings', '.settings-nav-item'), press(d, page, '.settings-nav-item', `${PAGE}|${page}`)]
-  : [that(d, 'your name', '.user-panel-me', `${DIALOG} button|Settings`), press(d, 'Settings', `${DIALOG} button`, '.settings-phone-row'), press(d, page, '.settings-phone-row', `h1|${page}`)]
+  : [that(d, 'your name', '.user-panel-me', `${DIALOG} button|Settings`), press(d, 'Settings', `${DIALOG} button`, TOUCHED), press(d, page, TOUCHED, `${PAGE}, h1|${page}`)]
 const server = (d: Device, page: string): WalkStep[] => [
   that(d, 'the server’s name', '.side-title', `${MENU}|${W.serverSettings}`),
-  item(d, W.serverSettings, mouse(d) ? '.settings-nav-item' : '.settings-phone-row'),
-  press(d, page, mouse(d) ? '.settings-nav-item' : '.settings-phone-row', mouse(d) ? `${PAGE}|${page}` : `h1|${page}`),
+  item(d, W.serverSettings, mouse(d) ? '.settings-nav-item' : TOUCHED),
+  press(d, page, mouse(d) ? '.settings-nav-item' : TOUCHED, `${PAGE}, h1|${page}`),
 ]
 const agents = (d: Device, tab: string): WalkStep[] => [that(d, 'the robot', '.agents-button', '.agents-panel [role=tab]'), press(d, tab, '.agents-panel [role=tab]', `.agents-panel [role=tab][aria-selected=true]|${tab}`)]
 const machines = (d: Device): WalkStep => that(d, 'the two bars', '.machines-button', '.machines-panel [role=tab]')

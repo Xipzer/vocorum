@@ -84,6 +84,7 @@ import { TODAY_FEATURE } from './today.ts'
 import { ASKS_FEATURE } from './asks.ts'
 import { cure } from './gets.ts'
 import { subscriptionKeys } from './push.ts'
+import { HelpFilms } from './help-films.ts'
 import { SETUP_HEALTH_FEATURE, SetupHealth } from './setup-health.ts'
 import { extras, EXTRAS_FEATURE, turnOn } from './extras.ts'
 import { cancelFfmpeg } from './ffmpeg.ts'
@@ -253,6 +254,8 @@ export class ClientApi {
   readonly checkpoints: StateCheckpoints
   private readonly rows = new StateRows()
   private readonly states = new SharedReads<{ view: View; lines: ReturnType<ClientEvents['lines']> } & Awaited<ReturnType<ClientApi['readState']>>>()
+  private helpFilms: HelpFilms | null = null
+  private get films() { return (this.helpFilms ??= new HelpFilms(this.hub.options.paths.root)) }
   private setupHealth: SetupHealth | null = null
   get health() {
     return (this.setupHealth ??= new SetupHealth(this.hub.options.paths, () => this.hub.discordServers.inventory(), {
@@ -812,6 +815,9 @@ export class ClientApi {
       if (method === 'GET' && pathname === '/client/setup/discord-servers') return send(200, await this.hub.discordServers.inventory())
       if (method === 'POST' && pathname === '/client/setup/discord-servers/check') return send(200, this.hub.discordServers.begin(v.device.id))
     }
+    // The films of Help (help-films.ts): the same for everybody, and nothing of anybody's.
+    const film = method === 'GET' ? /^\/client\/help\/([0-9a-f]{12})\/([a-z-]+\.[a-z0-9]+)$/.exec(pathname) : null
+    if (film) return this.films.serve(req, res, film[1]!, film[2]!)
     // Settings, Setup and health (setup-health.ts): what is set up on the hub machine, the owner's alone.
     if (method === 'GET' && pathname === '/client/setup/health') {
       if (!this.hub.access.isHubOwner(v.userId)) throw new HttpError(403, 'Only the hub owner sees setup and health')

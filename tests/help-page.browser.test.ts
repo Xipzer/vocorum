@@ -1,6 +1,8 @@
 // The page of Help itself: what this hub does not have is not listed and a search says so, the address of a topic in a chat opens it
-// here, and its pictures move only while somebody looks. The ways on the screen: help-walks.browser.test.ts.
+// here, and its films move only while somebody looks. The ways on the screen: help-walks.browser.test.ts.
+import { execFileSync } from 'node:child_process'
 import type { Page } from 'playwright-core'
+import sharp from 'sharp'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { behaviour, ready, startFold, type Fold } from './fold-kit.ts'
 
@@ -8,7 +10,6 @@ let f: Fold
 beforeAll(async () => { if (ready) f = await startFold() }, 240_000)
 afterAll(async () => { await f?.stop() })
 
-const moves = (p: Page) => p.evaluate(() => document.getAnimations().filter((a) => a.playState === 'running' && a.effect?.getTiming().iterations === Infinity && (a.effect as KeyframeEffect).target?.closest('.help')).length)
 const inUse = (p: Page, on: boolean) => p.evaluate((on) => { Object.defineProperty(document, 'hasFocus', { configurable: true, value: () => on }); window.dispatchEvent(new Event(on ? 'focus' : 'blur')) }, on)
 
 test.skipIf(!ready)('a topic this hub cannot do is not listed, and a search for it says so', async () => {
@@ -37,23 +38,45 @@ test.skipIf(!ready)('the address of a topic opens it here, whatever address of t
   await p.context().close()
 })
 
-test.skipIf(!behaviour)('a picture moves only while somebody looks at it', async () => {
-  const p = await f.page('desktop')
+/** Films come from a release (src/help-films.ts), and no test reaches one: every topic gets the same six seconds here. */
+async function films(p: Page) {
+  const film = execFileSync('ffmpeg', ['-nostdin', '-v', 'error', '-f', 'lavfi', '-i', 'testsrc=size=320x200:rate=10', '-t', '6', '-c:v', 'libvpx-vp9', '-g', '10', '-cpu-used', '8', '-f', 'webm', 'pipe:1'], { maxBuffer: 2 ** 26 })
+  const still = await sharp({ create: { width: 320, height: 200, channels: 3, background: '#335577' } }).webp().toBuffer(), asked: string[] = []
+  await p.route('**/client/help/**', (r) => {
+    const name = r.request().url().split('/').at(-1)!, body = name.endsWith('.webp') ? still : film
+    asked.push(name)
+    const range = /bytes=(\d+)-(\d*)/.exec(r.request().headers()['range'] ?? ''), from = Number(range?.[1] ?? 0), to = Math.min(Number(range?.[2] || Infinity), body.length - 1)
+    return r.fulfill({ status: range ? 206 : 200, contentType: name.endsWith('.webp') ? 'image/webp' : 'video/webm', headers: { 'accept-ranges': 'bytes', ...(range && { 'content-range': `bytes ${from}-${to}/${body.length}` }) }, body: body.subarray(from, to + 1) })
+  })
+  return asked
+}
+const plays = (p: Page) => p.evaluate(() => { const v = document.querySelector('video'); return v ? !v.paused && v.currentTime > 0 : null })
+
+test.skipIf(!behaviour)('a film comes with its topic, moves only while somebody looks, and lights the step it is at', async () => {
+  const p = await f.page('desktop'), asked = await films(p)
   await p.emulateMedia({ reducedMotion: 'no-preference' })
   await f.go(p, '#/x/help')
   await inUse(p, true)
-  await p.locator('.help-card').nth(3).waitFor()
-  await expect.poll(() => moves(p)).toBe(0)
-  expect(await p.locator('.help-stage[data-runs]').count()).toBe(0)
-  await f.go(p, '#/x/help/talk')
-  const runs = p.locator('.help-stage[data-runs]')
-  await runs.waitFor()
+  await p.locator('.help-card img').first().waitFor()
+  expect([await plays(p), asked.filter((name) => !name.endsWith('.webp'))]).toEqual([null, []])
+  await f.go(p, '#/x/help/queue')
+  await expect.poll(() => plays(p), { timeout: 15_000 }).toBe(true)
   await inUse(p, false)
-  await runs.waitFor({ state: 'detached' })
-  expect(await moves(p)).toBe(0)
+  await expect.poll(() => plays(p)).toBe(false)
   await inUse(p, true)
-  await runs.waitFor()
+  await expect.poll(() => plays(p)).toBe(true)
+  await p.locator('.help-steps li').nth(1).locator('button').click()
+  await expect.poll(() => p.locator('.help-steps li').nth(1).getAttribute('aria-current')).toBe('step')
   await p.emulateMedia({ reducedMotion: 'reduce' })
-  await runs.waitFor({ state: 'detached' })
+  await expect.poll(() => plays(p)).toBe(false)
+  await p.context().close()
+})
+
+test.skipIf(!behaviour)('a film that cannot come leaves the words of its topic, and no hole', async () => {
+  const p = await f.page('desktop')
+  await p.route('**/client/help/**', (r) => r.fulfill({ status: 502, body: '' }))
+  await f.go(p, '#/x/help/queue')
+  await p.locator('.help-words h1').getByText('Line up the next job').waitFor()
+  await expect.poll(() => p.locator('.help-stage').count()).toBe(0)
   await p.context().close()
 })

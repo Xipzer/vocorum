@@ -7,9 +7,8 @@ const files = readdirSync(SRC, { recursive: true, encoding: 'utf8' }).filter((f)
 const having = (what: RegExp) => files.filter((f) => what.test(readFileSync(path.join(SRC, f), 'utf8'))).sort()
 
 // One icon, one meaning: a new surface takes a drawing of its own, not the nearest one of these.
-// Help draws the app's own menus and pages as they are, with their signs.
 test('the bolt is Interrupt, and nothing else wears it', () => {
-  expect(having(/['"]bolt['"]/)).toEqual(['SendWay.tsx', 'help/scenes-more.tsx'])
+  expect(having(/['"]bolt['"]/)).toEqual(['SendWay.tsx'])
 })
 
 test('the server is a machine: a place that is not about a computer does not wear it', () => {
@@ -24,7 +23,7 @@ test('an item that marks as read has the eye, whatever menu it is in, and no oth
 })
 
 test('privacy has one sign, in the settings and in a menu that leads there', () => {
-  expect(having(/(icon|name)(=|: )[^\n]*['"]privacy['"]/)).toEqual(['App.tsx', 'Settings.tsx', 'help/scenes-more.tsx'])
+  expect(having(/(icon|name)(=|: )[^\n]*['"]privacy['"]/)).toEqual(['App.tsx', 'Settings.tsx'])
 })
 
 test('no two names in the set are one drawing', () => {

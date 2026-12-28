@@ -90,7 +90,7 @@ test('what cuts a name takes its direction from it', () => {
 
 /** By itself, and not somebody's. */
 const PLAIN = new Set(Object.entries({
-  'a name in Help, whose words are all the app\'s own': ['help/HelpPage.tsx: t.name', 'help/Words.tsx: p.name', 'help/parts.tsx: name', 'help/scenes-more.tsx: name'],
+  'a name in Help, whose words are all the app\'s own': ['help/HelpPage.tsx: t.name', 'help/Words.tsx: p.name'],
   'a name the app gave: of an emoji group, a colour, a list, a page of settings, a tool': ['Accounts.tsx: name', 'App.tsx: c.name', 'App.tsx: i.name', 'Chat.tsx: t.name', 'Dashboard.tsx: detail', 'EmojiPicker.tsx: g.name', 'Media.tsx: a.poll_media.emoji.name',
     'Profile.tsx: i.name', 'RenameThread.tsx: suggester.name', 'Settings.tsx: i.name', 'WaitSection.tsx: name', 'usage/speed.tsx: name', 'vocorum-commands.tsx: command.description'],
   'a name in plain letters: a computer, a service, a model, a command, a username': ['Logs.tsx: name', 'MachineServices.tsx: name', 'NewThreadModel.tsx: name', 'SendWay.tsx: name', 'Services.tsx: name', 'SettingsPeople.tsx: user?.username',

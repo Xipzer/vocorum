@@ -17,10 +17,10 @@ export async function hasAll(context: BrowserContext) {
 }
 
 export type Gone = { id: string; wrong: string[]; trail: string[] }
-type Card = { text: string; names: string[]; keys: string[]; over: boolean; ring: { x: number; y: number } | null; said: string[]; covers: string }
+export type Card = { ends: boolean; place: string; box: { x: number; y: number; w: number; h: number } | null; text: string; names: string[]; keys: string[]; over: boolean; ring: { x: number; y: number } | null; said: string[]; covers: string }
 
 // Read in one go. As text: a bundler's helpers are not there in the page.
-const CARD = `(() => {
+export const CARD = `(() => {
   const card = document.querySelector('.walk-card'), ring = document.querySelector('.walk-ring')
   if (!card || getComputedStyle(card).visibility === 'hidden') return null
   const r = ring && ring.getBoundingClientRect(), at = r && { x: r.left + r.width / 2, y: r.top + r.height / 2 }, c = card.getBoundingClientRect()
@@ -38,7 +38,7 @@ const CARD = `(() => {
   }
   const all = (s) => [...card.querySelectorAll('p ' + s)].map((e) => e.textContent)
   const covers = at && at.x > c.left && at.x < c.right && at.y > c.top && at.y < c.bottom ? 'the middle of its own control' : c.left < 0 || c.top < 0 || c.right > innerWidth + 1 || c.bottom > innerHeight + 1 ? 'the edge of the window' : ''
-  return { text: card.querySelector('p').textContent, names: all('b'), keys: all('kbd'), over: Boolean(card.querySelector('button')), ring: at, said, covers, place: r && [r.left, r.top, c.left, c.top].map(Math.round).join() }
+  return { ends: document.documentElement.dataset.walk === 'ends', text: card.querySelector('p').textContent, names: all('b'), keys: all('kbd'), over: Boolean(card.querySelector('button')), ring: at, box: r && { x: r.left, y: r.top, w: r.width, h: r.height }, said, covers, place: r && [r.left, r.top, c.left, c.top].map(Math.round).join() }
 })()`
 // All that can be read or heard on the screen now, as whole texts.
 const SCREEN = `[...document.querySelectorAll('button, a, input, select, textarea, label, h1, h2, h3, h4, legend, summary, [role], [class*=title], [class*=head], [class*=label], b, strong')]
@@ -53,13 +53,13 @@ export async function goThrough(p: Page, id: string, { touch, names, shot }: { t
   const missing = await p.locator('.help-missing').textContent({ timeout: 200 }).catch(() => null)
   if (missing) return { id, wrong: [`cannot begin: ${missing}`], trail }
   const view = p.viewportSize()!
-  let finger: Awaited<ReturnType<typeof fingerDown>> | null = null, was = ''
+  let finger: Awaited<ReturnType<typeof fingerDown>> | null = null, was = '', ends = false, ended = false
   for (let n = 1; n <= 9; n++) {
     // The next words, once they and the ring have come to rest.
-    let card: (Card & { place: string }) | null = null, place = '', still = 0
+    let card: Card | null = null, place = '', still = 0
     const until = Date.now() + 9000
     for (;;) {
-      const now = await p.evaluate(CARD) as (Card & { place: string }) | null
+      const now = await p.evaluate(CARD) as Card | null
       still = now && now.place === place ? still + 1 : 0
       // At rest, and what it names is where it points: a page that still fills moves its controls on.
       const apart = now?.names.some((name) => !now.said.some((s) => s.startsWith(name)))
@@ -70,6 +70,7 @@ export async function goThrough(p: Page, id: string, { touch, names, shot }: { t
     }
     if (!card) { if (await p.evaluate(`!document.querySelector('.walk-card')`)) break; wrong.push(`stays at “${was}”`); break }
     was = card.text
+    ends = card.ends
     trail.push(card.text)
     await read()
     await shot?.(n)
@@ -77,7 +78,7 @@ export async function goThrough(p: Page, id: string, { touch, names, shot }: { t
     if (card.ring && (card.ring.y > view.height || card.ring.y < 0)) { wrong.push(`“${was}” points outside the window`); break }
     if (card.covers) wrong.push(`“${card.text}” covers ${card.covers}`)
     for (const name of card.names) if (!card.said.some((s) => s.startsWith(name))) wrong.push(`“${name}” is not what the ring is around: ${card.said.filter(Boolean).slice(0, 3).join(' / ').slice(0, 120)}`)
-    if (card.over) break
+    if (card.over) { ended = true; break }
     const at = card.ring!, say = card.text
     if (/^Right-click /.test(say)) await p.mouse.click(at.x, at.y, { button: 'right' })
     else if (/^Hold Ctrl and press /.test(say)) { await p.keyboard.down('Control'); await p.mouse.click(at.x, at.y); await p.keyboard.up('Control') }
@@ -89,6 +90,8 @@ export async function goThrough(p: Page, id: string, { touch, names, shot }: { t
     else if (/(^|\. )(Press|Tap) /.test(say)) await (touch ? p.touchscreen.tap(at.x, at.y) : p.mouse.click(at.x, at.y))
     else { wrong.push(`“${say}” begins with no word for what to do`); break }
   }
+  // One with last words has said them: a walkthrough that is lost on the way is gone too.
+  if (ends && !wrong.length && !ended) wrong.push(`is gone before its last words, after “${was}”`)
   await p.waitForTimeout(300)
   await read()
   const has = (name: string) => [...seen].some((t) => t === name || t.startsWith(name))

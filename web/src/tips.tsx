@@ -9,11 +9,11 @@ import { store } from './store.ts'
 
 export const tipsOn = (state: HubState) => !state.tips?.[TIPS_OFF]
 
-/** Whether the tip shows while `on`. Its showing is counted. */
+/** Whether the tip shows while `on`. Its showing is counted. Not during a walkthrough of Help (help/Walk.tsx), whose words are enough. */
 export function useTip(id: Id, on = true): boolean {
   const [shown, setShown] = useState(false)
   useLayoutEffect(() => {
-    const due = on && tipDue(store.data.state?.tips, id)
+    const due = on && !('walk' in document.documentElement.dataset) && tipDue(store.data.state?.tips, id)
     setShown(due)
     if (due) store.countTip(id)
   }, [id, on])

@@ -7,8 +7,7 @@ import { ChannelsButton } from '../ChannelsButton.tsx'
 import { Icon, type IconName } from '../icons.tsx'
 import { goTo } from '../layers.ts'
 import { PHONE, useDesktop, useMediaQuery } from '../viewport.ts'
-import { ScenePlayer } from './Scene.tsx'
-import { SCENES } from './scenes.tsx'
+import { filmOf, FilmPlayer, type Kind } from './Film.tsx'
 import { startWalk, type Missing } from './Walk.tsx'
 import { offered, useHelp } from './offers.ts'
 import { walkOf } from './walks.ts'
@@ -38,11 +37,11 @@ const Sign = ({ g }: { g: Group }) => <Icon name={g.icon as IconName} size={20} 
 
 // The four that nobody meets by himself. Each stands still until it is pointed at.
 const FIRST = ['queue', 'talk', 'pages', 'ask']
-function Card({ id, device }: { id: string; device: Device }) {
-  const t = topicOf(id)!, [on, setOn] = useState(false)
+function Card({ id, kind }: { id: string; kind: Kind }) {
+  const t = topicOf(id)!, film = filmOf(id, kind), [on, setOn] = useState(false)
   return (
     <button className="help-card" onClick={() => to(id)} onPointerEnter={(e) => e.pointerType === 'mouse' && setOn(true)} onPointerLeave={() => setOn(false)} onFocus={() => setOn(true)} onBlur={() => setOn(false)}>
-      <ScenePlayer scene={SCENES[id]!} device={device} playing={on} small />
+      {film && <FilmPlayer film={film} playing={on} small />}
       <span className="help-card-foot"><span>{t.title}</span></span>
     </button>
   )
@@ -64,7 +63,7 @@ function Home({ device, phone }: { device: Device; phone: boolean }) {
           {found.map((t) => <button key={t.id} role="listitem" className="help-hit" onClick={() => to(t.id)}><Sign g={groupOf(t.group)} /><span><b>{t.title}</b><small>{t.says}</small></span></button>)}
         </div>
       ) : <>
-        <div className="help-cards">{FIRST.filter((id) => topics.some((t) => t.id === id)).map((id) => <Card key={id} id={id} device={device} />)}</div>
+        <div className="help-cards">{FIRST.filter((id) => topics.some((t) => t.id === id)).map((id) => <Card key={id} id={id} kind={device === 'computer' ? device : phone ? 'phone' : 'tablet'} />)}</div>
         {phone
           ? <div className="help-groups list">{groups.map((g) => <button key={g.id} className="help-into" onClick={() => to(g.id)}><Sign g={g} /><span>{g.title}</span><Icon name="chevron" size={18} /></button>)}</div>
           : <div className="help-groups">{groups.map((g) => <section key={g.id}><h2><Sign g={g} />{g.title}</h2>{g.topics.map((t) => <Row key={t.id} t={t} />)}</section>)}</div>}
@@ -73,21 +72,21 @@ function Home({ device, phone }: { device: Device; phone: boolean }) {
   )
 }
 
-function Topic({ t, device: own }: { t: Found; device: Device }) {
+function Topic({ t, device: own, phone }: { t: Found; device: Device; phone: boolean }) {
   // What a finger can do is shown with a finger, also on a computer.
   const device: Device = t.id === 'hold' ? 'touch' : own
   const [now, setNow] = useState(0), [picked, setPicked] = useState<number | null>(null), [missing, setMissing] = useState<Missing | null>(null)
-  const scene = SCENES[t.id], steps = stepsOf(t, device), g = groupOf(t.group), others = g.topics.filter((o) => o.id !== t.id && offered(o.id))
+  const film = filmOf(t.id, device === 'computer' ? device : phone || own === 'computer' ? 'phone' : 'tablet'), moves = film?.part('.mp4'), steps = stepsOf(t, device), g = groupOf(t.group), others = g.topics.filter((o) => o.id !== t.id && offered(o.id))
   const hear = useCallback((n: number) => setNow(n), [])
   return (
     <article className="help-topic">
-      {scene && <ScenePlayer scene={scene} device={device} playing step={picked} onStep={hear} />}
+      {film && <FilmPlayer film={film} playing step={picked} onStep={hear} />}
       <div className="help-words">
         <p className="help-name"><Icon name={t.icon as IconName} size={16} />{t.name}</p>
         <h1>{t.title}</h1>
         <p className="help-says">{t.says}</p>
         <ol className="help-steps">
-          {steps.map((s, i) => <li key={i} aria-current={(scene && now === i) ? 'step' : undefined}>{scene ? <button onClick={() => setPicked(picked === i ? null : i)} aria-pressed={picked === i}><i>{i + 1}</i><span><Words of={s} /></span></button> : <div><i>{i + 1}</i><span><Words of={s} /></span></div>}</li>)}
+          {steps.map((s, i) => <li key={i} aria-current={(moves && now === i) ? 'step' : undefined}>{moves ? <button onClick={() => setPicked(picked === i ? null : i)} aria-pressed={picked === i}><i>{i + 1}</i><span><Words of={s} /></span></button> : <div><i>{i + 1}</i><span><Words of={s} /></span></div>}</li>)}
         </ol>
         {t.needs && <p className="help-needs"><Icon name="info" size={16} />{t.needs}</p>}
         {missing && <p className="help-missing" role="status">{missing.say}</p>}
@@ -114,7 +113,7 @@ export function HelpPage({ onMenu }: { onMenu: () => void }) {
         </span></div>
       </header>
       <div ref={body} className="messages">
-        {topic ? <Topic key={topic.id} t={topic} device={device} />
+        {topic ? <Topic key={topic.id} t={topic} device={device} phone={phone} />
           : group ? <div className="help-home"><div className="help-groups one"><section>{group.topics.filter((t) => offered(t.id)).map((t) => <Row key={t.id} t={t} />)}</section></div></div>
           : <Home device={device} phone={phone} />}
       </div>
