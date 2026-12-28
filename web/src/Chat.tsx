@@ -3957,7 +3957,7 @@ export function Chat({
   const underLine = (el: HTMLDivElement) => {
     const line = lineOver(el)
     const value = String(Math.round(Math.min(1, Math.max(0, fromEnd(el) / UNDER_PX)) * 100) / 100)
-    if (line && line.style.getPropertyValue('--under') !== value) line.style.setProperty('--under', value)
+    if (line && (line.style.getPropertyValue('--under') || '0') !== value) line.style.setProperty('--under', value)
   }
   const onResult = (result: InteractionResult, messageId?: string) => {
     if (result.acknowledged && !started.current.has(result.interactionId)) {
@@ -4495,6 +4495,7 @@ export function Chat({
       </div>
       <div
         className={`messages chat-history${output ? ' feed' : ''}`}
+        data-late={late.begun}
         ref={scroller}
         {...focusHome}
         tabIndex={0}

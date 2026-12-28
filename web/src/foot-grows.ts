@@ -82,7 +82,8 @@ export function footGrows(foot: HTMLElement, glides: () => boolean, list: {
   there: () => void
 }): () => void {
   // As last laid out: all of it, and how tall it was.
-  let stood = measure(foot), high = foot.offsetHeight
+  // First noted with the picture that shows it, where nothing has to be laid out for it.
+  let stood: Stands | undefined, high = 0
   const note = () => { stood = measure(foot); high = foot.offsetHeight }
   const sizes = new ResizeObserver(note)
   sizes.observe(foot)

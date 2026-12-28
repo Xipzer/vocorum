@@ -40,6 +40,7 @@ export function useLateRows(scroller: RefObject<HTMLElement | null>, follow: Fol
   const every = useRef(all)
   if (all) every.current = true
   const on = (few > 0 || below > 0) && !every.current
+  const [begun] = useState(on ? '' : undefined)
   const start = useRef<string>(undefined)
   const from = useRef(0)
   const count = useRef(0)
@@ -69,6 +70,8 @@ export function useLateRows(scroller: RefObject<HTMLElement | null>, follow: Fol
   return {
     /** Rows are held back. */
     on,
+    /** The list says so (`data-late`) from the start, and by itself from then on. */
+    begun,
     /** Changes as rows go in above. */
     few: on ? few : 0,
     /** Stands for the rows held back below. */
@@ -119,7 +122,7 @@ export function useLateRows(scroller: RefObject<HTMLElement | null>, follow: Fol
       useLayoutEffect(() => {
         const el = scroller.current
         if (!on || !el) return
-        el.toggleAttribute('data-late', true)
+        if (!el.hasAttribute('data-late')) el.toggleAttribute('data-late', true)
         return () => { requestAnimationFrame(() => requestAnimationFrame(() => el.removeAttribute('data-late'))) }
       }, [on])
       useLayoutEffect(() => {

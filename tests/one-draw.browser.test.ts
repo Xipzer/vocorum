@@ -3,7 +3,7 @@
 import type { Page } from 'playwright-core'
 import type { ThreadChannel } from 'discord.js'
 import { afterAll, beforeAll, expect, test } from 'vitest'
-import { behaviour, startFold, type Fold } from './fold-kit.ts'
+import { behaviour, engine, startFold, type Fold } from './fold-kit.ts'
 
 let f: Fold
 const chats: ThreadChannel[] = []
@@ -83,3 +83,35 @@ for (const size of ['phone', 'desktop'] as const)
       expect(middle, JSON.stringify(seen)).toEqual(Object.fromEntries(chats.map((c) => [c.name, 1])))
     } finally { await p.context().close() }
   }, 90_000)
+
+// What is written on the page after something was measured has all of it styled and laid out once more, for each such pair:
+// fourteen times for one press, a third of the time to its first picture.
+test.skipIf(!behaviour || engine !== 'chromium')('phone: a chat he presses is laid out for its first picture, and not for each thing it measures', async () => {
+  const p = await f.page('phone', {}, { touch: true })
+  try {
+    await p.emulateMedia({ reducedMotion: 'no-preference' })
+    for (const chat of chats) {
+      await f.go(p, `#/c/${chat.id}`)
+      await p.locator('.chat-history .message').last().waitFor()
+      await p.waitForTimeout(400)
+    }
+    const cdp = await p.context().newCDPSession(p)
+    await cdp.send('Performance.enable')
+    const count = async () => Object.fromEntries((await cdp.send('Performance.getMetrics')).metrics.map((m) => [m.name, m.value]))
+    const times: Array<[styles: number, layouts: number]> = []
+    for (let i = 0; i < 8; i++) {
+      const chat = chats[i % chats.length]!
+      await back(p)
+      await p.waitForTimeout(600)
+      const before = await count()
+      await draws(p, chat.id)
+      const after = await count()
+      times.push([after['RecalcStyleCount']! - before['RecalcStyleCount']!, after['LayoutCount']! - before['LayoutCount']!])
+      await p.locator('.chat-history .message').last().waitFor()
+    }
+    // The first press leaves what the page itself put there. What is new is styled and laid out, and the slide's own words are.
+    const mid = (at: 0 | 1) => times.slice(1).map((t) => t[at]).sort((a, b) => a - b)[3]
+    expect(mid(0), `rounds of styles: ${JSON.stringify(times)}`).toBeLessThanOrEqual(5)
+    expect(mid(1), `rounds of layout: ${JSON.stringify(times)}`).toBeLessThanOrEqual(3)
+  } finally { await p.context().close() }
+}, 90_000)

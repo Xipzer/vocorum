@@ -5,7 +5,7 @@
 
 import { currentInput, draftOf, inputGeneration, inputHub } from './input-owner.ts'
 import { beforeInvite, hasInvite, inviteOption, invitePrefix, inviteReplacement, type DraftRange } from './invite-input.ts'
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type CSSProperties } from 'react'
 import { createPortal, flushSync } from 'react-dom'
 import { hold } from './busy.ts'
 import { Dialog } from './Dialog.tsx'
@@ -694,6 +694,9 @@ export type ComposerTarget = SendTarget & {
 function restoredDraft(key: string) {
   return { key, text: beforeInvite(readDraft(key)), revision: 0 }
 }
+
+// How the last box with nothing in it stood: the next chat's is drawn so from its first frame, and measured all the same.
+const emptyBox: { height?: string; above?: string } = {}
 
 export function Composer({
   channelId,
@@ -1443,6 +1446,13 @@ export function Composer({
   // draft alone, the box kept its height while a composition's text grew or went.)
   const shown = preedit ?? text
   const fit = useRef((_typed?: boolean) => {})
+  // Said only where it is another height: the whole page's styles are gone through for what is written here.
+  const tall = (el: HTMLTextAreaElement, px: number) => {
+    const height = `${px}px`
+    if (el.style.height !== height) el.style.height = height
+    if (!shown) emptyBox.height = height
+  }
+  const [stands] = useState(() => (shown ? undefined : { ...emptyBox }))
   const previousText = useRef('')
   fit.current = (typed) => {
     const el = textarea.current
@@ -1457,9 +1467,9 @@ export function Composer({
       // A desktop, as Discord's: the text is as tall as it is, and the box grows with it to half the
       // window, then scrolls as one (08-composer.css), keeping where it was and the caret in view.
       const scroller = el.closest<HTMLElement>('.composer'), kept = scroller?.scrollTop ?? 0
-      el.style.height = `${textHeight(el)}px`
+      tall(el, textHeight(el))
       if (scroller) {
-        scroller.scrollTop = kept
+        if (scroller.scrollTop !== kept) scroller.scrollTop = kept
         if (document.activeElement === el) {
           const view = scroller.getBoundingClientRect(), y = caretPoint(el, el.selectionEnd).y
           if (y + LINE + 13 > view.bottom) scroller.scrollTop += y + LINE + 13 - view.bottom
@@ -1469,7 +1479,7 @@ export function Composer({
       return
     }
     if (!touchPhone) {
-      el.style.height = `${Math.min(textHeight(el), Math.round(window.innerHeight / 3))}px`
+      tall(el, Math.min(textHeight(el), Math.round(window.innerHeight / 3)))
       return
     }
     const footer = el.closest<HTMLElement>('.footer'), app = el.closest<HTMLElement>('.app'), box = el.closest<HTMLElement>('.composer-box')
@@ -1488,14 +1498,18 @@ export function Composer({
       room = Math.floor(visible * 0.45 - (bottom - top - el.offsetHeight) - under)
     }
     const height = Math.max(Math.min(full, room), Math.min(full, LINE + parseFloat(getComputedStyle(el).paddingTop) + parseFloat(getComputedStyle(el).paddingBottom)))
-    el.style.height = `${height}px`
-    el.scrollTop = scroll
+    tall(el, height)
+    if (el.scrollTop !== scroll) el.scrollTop = scroll
     if (document.activeElement === el && (height !== had || full > height)) showCaret(el)
     // The suggestions open above the box, or above the files' row and the line under it, and stop
     // 8pt short of the header.
     const header = el.closest('.chat')?.querySelector('.chat-header')
     const highest = footer?.querySelector(':scope > .upload-row:not(.going)') ? footer.getBoundingClientRect().top : box?.getBoundingClientRect().top
-    if (box && header && highest !== undefined) box.style.setProperty('--above-box', `${Math.max(120, Math.floor(highest - header.getBoundingClientRect().bottom - 16))}px`)
+    if (box && header && highest !== undefined) {
+      const above = `${Math.max(120, Math.floor(highest - header.getBoundingClientRect().bottom - 16))}px`
+      if (box.style.getPropertyValue('--above-box') !== above) box.style.setProperty('--above-box', above)
+      if (!shown) emptyBox.above = above
+    }
   }
   // Once for all that changed: both ways of it as a chat opened measured the box twice.
   const fittedIn = useRef<string>(undefined)
@@ -2565,7 +2579,7 @@ export function Composer({
           ))}
         </ul>
       )}
-      <div className="composer-box">
+      <div className="composer-box" style={stands?.above ? { '--above-box': stands.above } as CSSProperties : undefined}>
         {target && heldTarget && !(targetGoing ? targetGoing.first && targetGoing.id === heldTarget.id : heldTarget.during) && (
           <ErrorRow strip className="target-note" detail={targetFailed instanceof Error ? targetFailed.message : undefined} busy={!!targetGoing} retry={() => void retryTarget(heldTarget)}
             actions={[{ label: 'Discard', danger: true, disabled: !!targetGoing, run: e => setSheet({
@@ -2768,6 +2782,7 @@ export function Composer({
               <textarea
                 dir="auto"
                 ref={textarea}
+                style={stands?.height ? { height: stands.height } : undefined}
                 data-guild={guildId}
                 data-recording={recording || undefined}
                 aria-hidden={recording || undefined}

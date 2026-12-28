@@ -782,7 +782,13 @@ function WaitingCount({ title }: { title: string }) {
   const waits = useInboxCount(), count = waits.all
   useAppBadge(useIconCounts() ? count : null)
   useWaitsTold(waits)
-  useEffect(() => { document.title = count ? `(${count}) ${title}` : title }, [count, title])
+  useEffect(() => {
+    // The window's own name goes to the system: after the picture that a press waits for.
+    const put = () => { document.title = count ? `(${count}) ${title}` : title }
+    if (document.hidden) return put()
+    const soon = window.setTimeout(put, 50)
+    return () => window.clearTimeout(soon)
+  }, [count, title])
   return null
 }
 
@@ -1142,6 +1148,8 @@ function usePeek(enabled: boolean, anchor: () => Element | null | undefined) {
 // behind a count on the thread's row, so opening a thread moves no row. The count unfolds them
 // under the row, and a resting pointer peeks at them in a popout. With "Always shown" in
 // Settings they unfold with the thread and there is no count.
+type ChipAt = { margin: string; left: string; top: string }
+const chipAt = new Map<string, ChipAt>()
 function LinkedRows({ threadId, title, unread, onOpen, mask }: { mask:number; threadId: string; title: (t: Channel) => string; unread: (t: Channel) => boolean; onOpen: (id: string) => void }) {
   const always = useLinkedList() === 'shown'
   const links = useStore((d) => d.linked[threadId])
@@ -1155,9 +1163,7 @@ function LinkedRows({ threadId, title, unread, onOpen, mask }: { mask:number; th
   const box = useRef<HTMLDivElement>(null)
   const chip = useRef<HTMLButtonElement>(null)
   const rowsId = useId()
-  useEffect(() => {
-    void store.loadLinks(threadId).catch(() => {})
-  }, [threadId])
+  useEffect(() => whenStill(() => void store.loadLinks(threadId).catch(() => {})), [threadId])
   const eligible = !links ? [] : mask === ALL_MARKS ? links : links.filter(l => { const t = threads?.find(x => x.id === l.id); return t && (mask & markBit(placedAs(store.data.sessions[t.id]),unread(t))) })
   const count = links ? eligible.length : mask === ALL_MARKS ? known : 0
   const counted = count > 0 && !always
@@ -1169,15 +1175,27 @@ function LinkedRows({ threadId, title, unread, onOpen, mask }: { mask:number; th
     const row = box.current?.previousElementSibling
     const name = row?.querySelector<HTMLElement>('.channel-name')
     if (!counted || !chip.current || !(row instanceof HTMLElement) || !name) return
+    // Where it stood is said first, and then measured: what is written after a measure has all of the page laid out once more.
+    const put = (at: ChipAt) => {
+      if (name.style.marginRight !== at.margin) name.style.marginRight = at.margin
+      const { style } = chip.current!
+      if (style.left !== at.left) style.left = at.left
+      if (style.top !== at.top) style.top = at.top
+    }
+    const stood = chipAt.get(threadId)
+    if (stood) put(stood)
     const place = () => {
       if (!box.current || !chip.current) return
       const gap = parseFloat(getComputedStyle(row).columnGap) || 0
       const { offsetWidth: wide, offsetHeight: tall } = chip.current
-      name.style.marginRight = `${wide + gap}px`
+      const margin = `${wide + gap}px`
+      if (name.style.marginRight !== margin) name.style.marginRight = margin
       const left = name.getBoundingClientRect().right + gap - box.current.getBoundingClientRect().left
       // By where they stand, not where they are drawn: a row that grows sends what is below it on its way (rows-glide.ts).
       const top = row.offsetTop - box.current.offsetTop + (row.offsetHeight - tall) / 2
-      Object.assign(chip.current.style, { left: `${left}px`, top: `${top}px` })
+      const at = { margin, left: `${left}px`, top: `${top}px` }
+      put(at)
+      chipAt.set(threadId, at)
     }
     place()
     const observer = new ResizeObserver(place)
