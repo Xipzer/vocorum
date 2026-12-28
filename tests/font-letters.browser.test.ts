@@ -38,3 +38,26 @@ test.skipIf(!behaviour)(`each part of the font comes with the first letter that 
     }
   } finally { await p.context().close() }
 }, 60_000)
+
+// Safari's engine on a Mac measured the space of equal digits, which was narrower, and drew the usual one: twenty words on, the last
+// letter stood half outside its box.
+test.skipIf(!behaviour)('equal digits are of one width and leave the space between two words as it is', async () => {
+  const p = await f.page('desktop')
+  try {
+    await f.go(p, `#/c/${f.demo.website.id}`)
+    const wide = await p.evaluate(async () => {
+      await document.fonts.ready
+      const probe = document.createElement('span')
+      document.body.append(probe)
+      const of = (text: string, digits: string) => {
+        probe.style.cssText = `position: absolute; white-space: pre; font: 400 12px var(--font); font-variant-numeric: ${digits}`
+        probe.textContent = text
+        return probe.getBoundingClientRect().width
+      }
+      const space = (digits: string) => (of('a a a a a a a a a', digits) - of('aaaaaaaaa', digits)) / 8
+      return { equal: space('tabular-nums'), usual: space('normal'), one: of('1111', 'tabular-nums'), zero: of('0000', 'tabular-nums') }
+    })
+    expect(wide.equal).toBeCloseTo(wide.usual, 2)
+    expect(wide.one).toBeCloseTo(wide.zero, 2)
+  } finally { await p.context().close() }
+}, 60_000)

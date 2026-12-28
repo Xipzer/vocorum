@@ -5,13 +5,15 @@
    widths land within 2% of Discord's at every size and weight in use. Done on the face, not
    with font-size-adjust: the font shorthand resets that property on every rule that uses it.
    It reaches every Inter run and nothing else: code, emoji and system fallback faces keep their
-   own size. Engines without size-adjust ignore the descriptor and draw Inter as before. */
+   own size. Engines without size-adjust ignore the descriptor and draw Inter as before.
+   Of the file itself one thing is changed: equal digits (tabular-nums) no longer narrow the space. Safari's engine measured
+   the narrow one and drew the usual, so a long line ended past its own box and lost half its last letter. */
 @font-face {
   font-family: 'Inter Variable';
   font-style: normal;
   font-display: swap;
   font-weight: 100 900;
-  src: url('/fonts/inter-latin-wght.woff2') format('woff2-variations');
+  src: url('/fonts/inter-latin-wght-2.woff2') format('woff2-variations');
   size-adjust: 88.6%;
 }
 /* Its other letters, so that a word in Polish, Turkish, Vietnamese, Russian or Greek is of one font: made from the same Inter
@@ -58,7 +60,7 @@
   font-style: normal;
   font-display: swap;
   font-weight: 100 900;
-  src: url('/fonts/inter-latin-wght.woff2') format('woff2-variations');
+  src: url('/fonts/inter-latin-wght-2.woff2') format('woff2-variations');
 }
 /* Emoji in form fields, where images can't go, on systems without an emoji font. Listed
    after the system emoji fonts, so it is only fetched when none of them has the glyph. */
