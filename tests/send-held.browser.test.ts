@@ -81,6 +81,30 @@ test.skipIf(!behaviour)('held: nothing goes until he sends it, in every chat, al
   } finally { await p.context().close() }
 }, 90_000)
 
+test.skipIf(!behaviour)('held: what met no hub before the app was closed waits too, and what is written after it goes', async () => {
+  const { p, hub } = await open('phone', true)
+  const site = f.demo.website.id
+  try {
+    await write(p, 'zz-shut 1')
+    await write(p, 'zz-shut 2')
+    await expect.poll(() => hub.tries).toBeGreaterThan(0)
+    await p.waitForTimeout(300)
+    expect(await p.getByText('Waiting to send').count()).toBe(0)
+    hub.away = false
+    const tries = hub.tries
+    await p.reload()
+    await row(p, 'zz-shut 1').getByText('Waiting to send').waitFor()
+    await row(p, 'zz-shut 2').getByText('Waiting to send').waitFor()
+    await p.waitForTimeout(2_000)
+    expect(hub.tries, 'none went by itself').toBe(tries)
+    await write(p, 'zz-shut 3')
+    await expect.poll(() => onHub(p, site, 'zz-shut')).toEqual(['zz-shut 3'])
+    await p.locator('.snackbar').getByText('Connected. 2 messages are waiting to send.').waitFor()
+    await p.locator('.snackbar').getByRole('button', { name: 'Send all' }).click()
+    await expect.poll(() => onHub(p, site, 'zz-shut')).toEqual(['zz-shut 3', 'zz-shut 1', 'zz-shut 2'])
+  } finally { await p.context().close() }
+}, 60_000)
+
 test.skipIf(!behaviour)('held: a moment without the hub is not an outage', async () => {
   const { p, hub } = await open('phone', true)
   try {

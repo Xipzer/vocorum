@@ -70,6 +70,8 @@ export type Outgoing = Going & {
   final?: boolean
   /** The hub was not reached, and he chose to send such messages himself (unsent.ts). */
   held?: boolean
+  /** A try of it met no hub, where he sends what waits himself. */
+  missed?: boolean
   /** The files it was sent with, in order, kept under `fileKey`. Until all are at the hub (`attachments`) it
    *  goes nowhere, and its row says how far they are. */
   files?: SentFile[]
@@ -124,7 +126,7 @@ function complete(o: Outgoing | null): o is Outgoing {
   if (o.flags !== undefined && !Number.isSafeInteger(o.flags)) return false
   if (o.reply !== undefined && (!id(o.reply?.id) || typeof o.reply.ping !== 'boolean')) return false
   if (o.marks !== undefined && !(Array.isArray(o.marks) && o.marks.every((m) => Number.isFinite(m?.at) && Number.isInteger(m.n)))) return false
-  if ([o.final, o.secretOk, o.tried, o.held, o.stalled, o.back, o.spoken].some(v => v !== undefined && typeof v !== 'boolean')) return false
+  if ([o.final, o.secretOk, o.tried, o.held, o.missed, o.stalled, o.back, o.spoken].some(v => v !== undefined && typeof v !== 'boolean')) return false
   if (o.final && !o.failed || o.failed !== undefined && (typeof o.failed !== 'string' || !o.failed)) return false
   const files = o.attachments
   if (files !== undefined && (!Array.isArray(files) || files.some(a => !id(a?.id) || typeof a.filename !== 'string' || !a.filename || !Number.isFinite(a.size) || typeof a.url !== 'string'))) return false
@@ -941,9 +943,18 @@ export function waitsBehind(nonce: string) {
 function hold() {
   for (const o of mine()) if (!o.held && update(o.nonce, (x) => (sameAttempt(x, o) ? { ...x, held: true } : undefined))) store.waitNonce(o.channelId, o.nonce, true)
 }
+// The page before ended in the first tries of one that met no hub: it and what was written behind it wait for him, as they
+// would have a few seconds on. One cut off before its answer goes again: the hub may have it.
+const looked = new Set<string>()
+function heldOver() {
+  const owner = sender()
+  if (!owner || looked.has(owner)) return
+  looked.add(owner)
+  if (holdsUnsent() && mine().some((o) => o.missed)) hold()
+}
 /** He sends what waits: in the order it was written. */
 function release() {
-  for (const o of mine()) if (o.held && update(o.nonce, ({ held: _, ...x }) => x)) store.waitNonce(o.channelId, o.nonce, false)
+  for (const o of mine()) if (o.held && update(o.nonce, ({ held: _, missed: __, ...x }) => x)) store.waitNonce(o.channelId, o.nonce, false)
   failures = 0
   void drain()
 }
@@ -999,6 +1010,7 @@ async function sendAll() {
   for (;;) {
     const me = store.data.state?.me.id
     if (!me) return
+    heldOver()
     const generation = inputGeneration()
     const rows = read()
     const ready = rows.filter((o) => o.author === me && !o.failed && !o.back && !isHeld(o) && !goingUp(o) && !behind(o, rows))
@@ -1052,6 +1064,7 @@ async function sendAll() {
       if (!pending(next)) { settle(next, new Gone('This send was cancelled.')); return }
       if (unreached(e)) {
         interrupted.add(next.nonce)
+        if (holdsUnsent()) update(next.nonce, (o) => (!o.missed && sameAttempt(o, next) ? { ...o, missed: true } : undefined))
         retryLater()
         return
       }
@@ -1277,7 +1290,7 @@ function act(o: Outgoing, generation: number, retrying: boolean) {
   const applied = update(o.nonce, x => {
     if (!sameIntent(x, o) || x.failed !== o.failed || x.final !== o.final || x.tried !== o.tried) return
     if (!retrying) return null
-    const { failed: _, final: __, held: ___, ...rest } = x
+    const { failed: _, final: __, held: ___, missed: ____, ...rest } = x
     return rest
   })
   if (!applied) return
