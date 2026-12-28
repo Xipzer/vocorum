@@ -2061,10 +2061,12 @@ button.settings-channel.category {
     min-height: var(--sheet-row-h);
     padding: 10px 16px;
     font: var(--settings-label-font);
-    &:not(:is(.access-list, .oneoff-rows) > *) {
-      border-radius: var(--r-group);
-      background: var(--group);
-    }
+  }
+  :is(.modal-body > .settings-item, .oneoff-row:not(.settings-code *, .oneoff-rows > *)) {
+    border-radius: var(--r-group);
+    background: var(--group);
+  }
+  :is(.access-list > li, .oneoff-row:not(.settings-code *)) {
     & b {
       font-weight: inherit;
       color: inherit;
