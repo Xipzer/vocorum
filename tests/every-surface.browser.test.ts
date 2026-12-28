@@ -59,8 +59,8 @@ test.skipIf(!classic).concurrent('one left and one right edge for all that stand
     read[where] = await p.locator('.self-flyout, .side-panel.popout').last().evaluate((panel) => {
       const all = (of: string) => [...panel.querySelectorAll<HTMLElement>(of)].filter((e) => e.checkVisibility()).map((e) => e.getBoundingClientRect())
       const at = (of: string, side: 'left' | 'right') => [...new Set(all(of).map((r) => Math.round(r[side])))].length
-      const rows = '.reminder-row, .need-card, .inbox-card'
-      return { rows: all(rows).length > 3, left: at(rows, 'left'), right: at(rows, 'right'), words: at('.reminder-main', 'left'), crosses: at('.reminder-cancel:last-of-type svg, .need-card > .ov-dismiss svg', 'right') }
+      const rows = '.reminder-row, .need-card, .inbox-card', cards = '.plan-list .db-card, .need-card, .inbox-card'
+      return { rows: all(rows).length > 3, left: at(cards, 'left'), right: at(cards, 'right'), words: at('.reminder-main', 'left'), crosses: at('.reminder-cancel:last-of-type svg, .need-card > .ov-dismiss svg', 'right') }
     })
   }, /^(inbox|agents)$/)
   expect(read).toEqual(Object.fromEntries(['Inbox, For you', 'Agents, Scheduled'].map((where) => [where, { rows: true, left: 1, right: 1, words: 1, crosses: 1 }])))
@@ -75,7 +75,7 @@ test.skipIf(!classic).concurrent('a phone: one inset on a page and in a list, an
     const sides = (of: string) => p.locator(of).filter({ visible: true }).first().evaluate((el) => { const r = el.getBoundingClientRect(); return [r.left, innerWidth - r.right].map(Math.round) })
     if (where === 'Page of a channel, Threads') read[where] = [await sides('.create-thread'), (await sides('.panel-search .search'))[0]]
     if (where === 'Workspace, its list') read[where] = [await sides('.wsl-tools .search'), await sides('.wsl-item[aria-checked=true]'), await p.locator('.wsl-item[aria-checked=true]').evaluate((el) => getComputedStyle(el).borderRadius), await p.locator('.wsl-scroll').evaluate((el) => Math.round(innerHeight - el.getBoundingClientRect().bottom))]
-    if (/^Inbox(, Reminders|, an agent that asks)?$/.test(where)) read[where] = await p.locator('.reminder-row.due, .request-card').first().evaluate((el) => { const r = el.getBoundingClientRect(), body = el.closest('.panel-body')!.getBoundingClientRect(); return [r.left, innerWidth - r.right, r.top - body.top].map(Math.round) })
+    if (/^Inbox(, Reminders|, an agent that asks)?$/.test(where)) read[where] = await p.locator('.reminder-row.due, .request-card').first().evaluate((el) => { const r = (el.closest('.db-card') ?? el).getBoundingClientRect(), body = el.closest('.panel-body')!.getBoundingClientRect(); return [r.left, innerWidth - r.right, r.top - body.top].map(Math.round) })
     if (where === 'In a call, its chat') read[where] = await p.locator('.voice-chat .channel-start h2').innerText()
   }, /^(inbox|page of a thread|workspace|voice|an agent that asks for something)$/, undefined, [...SURFACES, ...STATES])
   expect(read).toEqual({
