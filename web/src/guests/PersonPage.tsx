@@ -15,7 +15,7 @@ import { focusHome } from '../live-rows.ts'
 import { PageWaits } from '../LoadingRows.tsx'
 import { sessionActions } from '../session-actions.ts'
 import { Confirm } from '../SettingsKit.tsx'
-import { store } from '../store.ts'
+import { nameOfUser, store, useStore } from '../store.ts'
 import { dayMonth, headTime, nearDay } from '../text.ts'
 import { StopButton } from '../StopButton.tsx'
 import { Waits } from '../WaitRing.tsx'
@@ -60,8 +60,15 @@ function usePerson(id: string) {
   return [person, () => { setPerson(null); void read() }, read] as const
 }
 
+const Head = ({ id, name, children }: { id: string; name: string; children: ReactNode }) => <span className="person-head">
+  <Avatar id={id} name={name} size="panel" />
+  <span><bdi>{name}</bdi><small>{children}</small></span>
+</span>
+
 function Person({ id, onClose }: { id: string; onClose: () => void }) {
   const [person, again, read] = usePerson(id)
+  // Whose page it is stands there from the start, as tall as with what the hub says of him.
+  const known = useStore(() => nameOfUser(id))
   const [ending, setEnding] = useState(false)
   const talking = useVoice().status !== 'idle'
   const [ended, setEnded] = useState<{ who: PersonShares; ended: EndedAccess | null; undoBy: number } | null>(null)
@@ -92,7 +99,7 @@ function Person({ id, onClose }: { id: string; onClose: () => void }) {
   // It stays until he leaves it: closed, Undo would have no place.
   if (ended) return <Ended {...ended} guest={ended.who.guest} busy={ending} onAgain={() => void end(ended.who)} onClose={onClose} />
   if (!person || person === 'gone') return (
-    <Dialog title="Shared" className="person-page" onClose={onClose} footer={(close) => person !== null && <button type="button" className="button" onClick={close}>Close</button>}>
+    <Dialog title={known ?? 'Shared'} heading={known && person !== 'gone' ? <Head id={id} name={known}>{'\u00a0'}</Head> : undefined} className="person-page" onClose={onClose} footer={(close) => person !== null && <button type="button" className="button" onClick={close}>Close</button>}>
       {person === null ? <PageWaits label="Loading" /> : person === false ? <NotLoaded retry={again} meanwhile={<PageWaits label="Loading" />}>Couldn’t load what is shared.</NotLoaded> : <p>This person is no longer here.</p>}
     </Dialog>
   )
@@ -101,10 +108,7 @@ function Person({ id, onClose }: { id: string; onClose: () => void }) {
   const here = devices.length ? `signed in on ${count(devices.length, 'device')}` : code && code.expires_at < Date.now() ? 'the code has run out' : 'not signed in yet'
   return (
     <Dialog title={name} className="person-page" onClose={onClose} heading={
-      <span className="person-head">
-        <Avatar id={id} name={name} size="panel" />
-        <span><bdi>{name}</bdi><small>{[guest ? 'Guest' : 'Member', here, last_seen !== null && `last here\u00a0${headTime(new Date(last_seen).toISOString())}`].filter(Boolean).join(' · ')}</small></span>
-      </span>
+      <Head id={id} name={name}>{[guest ? 'Guest' : 'Member', here, last_seen !== null && `last here\u00a0${headTime(new Date(last_seen).toISOString())}`].filter(Boolean).join(' · ')}</Head>
     }>
       <div className="person-does">
         {guest && <button type="button" className="button primary" onClick={() => void looksAway().then(() => viewAs(id, readsHere(id)))}>View as {inSentence(name)}{talking && ' (ends your call)'}</button>}

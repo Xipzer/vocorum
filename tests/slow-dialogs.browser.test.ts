@@ -1,7 +1,9 @@
-// A link put into Connect with someone, on a line that is slow or gone: the field says that it is being read, and what did
-// not reach the hub is tried again with a press, not by putting the link in a second time.
+// Dialogs that ask the hub as they open or as something is put in, on a line that is slow or gone: what is known stands from
+// the start, what is on its way says so, and what did not reach the hub is tried again with a press.
+import type { Locator } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { backToList, behaviour, startFold, type Fold } from './fold-kit.ts'
+import { friendly } from './friends-kit.ts'
 import { rewriteState } from './helpers.ts'
 
 let f: Fold
@@ -41,5 +43,29 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!behaviour)(`${siz
     await ring.waitFor({ timeout: 900 })
     await p.getByRole('dialog', { name: 'Connect with Robin?' }).waitFor()
     expect(asked).toBe(2)
+  } finally { await p.context().close() }
+}, 60_000)
+
+for (const size of ['desktop', 'phone'] as const) test.skipIf(!behaviour)(`${size}: a person's page has the name from the start, and its head stays as tall as the rest comes`, async () => {
+  const phone = size === 'phone', p = await f.page(size, {}, phone ? { ios: true, touch: true } : {})
+  try {
+    await friendly(p, ['guests-v1'], { hub_owner: true })
+    let answer = () => {}
+    const asked = new Promise<void>((done) => { answer = done })
+    await p.route(/\/client\/(people|shares)\//, async (r) => {
+      if (r.request().url().endsWith('/readers')) return r.fulfill({ json: { [f.demo.thread.id]: [{ user_id: f.owner, name: 'owner', share: 's1' }] } })
+      await asked
+      await r.fulfill({ json: { id: f.owner, name: 'owner', guest: true, devices: [{}], last_seen: Date.now() - 60_000, code: null, shares: [], later: [] } })
+    })
+    await f.go(p, `#/c/${f.demo.thread.id}`)
+    const press = (l: Locator) => (phone ? l.tap() : l.click())
+    await press(p.getByRole('button', { name: 'owner reads this' }))
+    await press(p.getByRole('menuitem').filter({ hasNotText: 'Stop' }).first())
+    const head = p.locator('.person-page .modal-header, .person-page .sheet-head').first(), tall = () => head.evaluate((el) => (el as HTMLElement).offsetHeight)
+    await head.getByText('owner', { exact: true }).waitFor({ timeout: 3000 })
+    const before = await tall()
+    answer()
+    await head.getByText(/^Guest · signed in on 1 device/).waitFor()
+    expect(await tall()).toBe(before)
   } finally { await p.context().close() }
 }, 60_000)
