@@ -283,17 +283,31 @@ struct SignIn {
   now: Mutex<(u64, Option<Now>)>,
   /// Held by whoever listens: the next one begins once the port is free.
   ears: tokio::sync::Mutex<()>,
+  /// The page that asked last, and for which address.
+  last: Mutex<Option<(String, String)>>,
   back: Notify,
   limits: Limits,
 }
 
 impl SignIn {
   fn new(limits: Limits) -> SignIn {
-    SignIn { now: Default::default(), ears: Default::default(), back: Notify::new(), limits }
+    SignIn { now: Default::default(), ears: Default::default(), last: Default::default(), back: Notify::new(), limits }
   }
 
   fn now(&self) -> MutexGuard<'_, (u64, Option<Now>)> {
     self.now.lock().unwrap_or_else(|e| e.into_inner())
+  }
+
+  /// A page that loads anew cuts off the call it waits for, and Tauri takes that for a blocked channel and sends the call once
+  /// more another way (its ipc-protocol.js). The maker's page would open a second time with nobody to hear its answer.
+  /// He may well open the same address again himself: that call comes the first way.
+  fn sent_again(&self, page: &str, url: &str, first_way: bool) -> bool {
+    let mut last = self.last.lock().unwrap_or_else(|e| e.into_inner());
+    if first_way {
+      *last = Some((page.into(), url.into()));
+      return false;
+    }
+    last.take_if(|(asked, of)| asked == page && of == url).is_some()
   }
 
   /// Opens the page and waits for its answer. `open` and `shut` get this sign-in's number.
@@ -481,8 +495,13 @@ fn from_page(home: &Home, url: &str) -> Result<Asked, &'static str> {
 }
 
 #[tauri::command]
-pub async fn sign_in_page(home: Home, url: String, computer: String) -> Result<Value, String> {
+pub async fn sign_in_page(home: Home, request: tauri::ipc::Request<'_>, url: String, computer: String) -> Result<Value, String> {
   let asked = from_page(&home, &url)?;
+  // Tauri's own header, which only its first way has.
+  if SIGN_IN.sent_again(&home.label, &url, request.headers().contains_key("Tauri-Callback")) {
+    SIGN_IN.stop(&home.label);
+    return Ok(Came::Ended("stopped").said());
+  }
   let (opens, shuts) = (home.app.clone(), home.app.clone());
   Ok(SIGN_IN.begin(&home.label, asked, computer, |id, url| open(opens, id, url), move |id| shut(&shuts, id)).await?.said())
 }
@@ -858,6 +877,22 @@ mod tests {
     assert!(tab.await.unwrap().contains("Approved for garden-pc."));
     sleep(Duration::from_millis(200)).await;
     assert_eq!(shuts.load(Ordering::SeqCst), 1);
+  }
+
+  #[test]
+  fn only_the_same_call_sent_once_more_is_not_opened() {
+    let sign = quick();
+    let (one, two) = ("https://maker.example/authorize?state=1", "https://maker.example/authorize?state=2");
+    // Where the first way is not there at all every call comes the other.
+    assert!(!sign.sent_again("main", one, false));
+    assert!(!sign.sent_again("main", one, true));
+    // "Open again".
+    assert!(!sign.sent_again("main", one, true));
+    assert!(!sign.sent_again("main", two, false));
+    assert!(!sign.sent_again("hub-1", one, false));
+    assert!(sign.sent_again("main", one, false));
+    // Tauri sends a call again only once: this one he asked for.
+    assert!(!sign.sent_again("main", one, false));
   }
 
   #[tokio::test]

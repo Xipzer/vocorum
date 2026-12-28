@@ -182,9 +182,31 @@ export async function signIn({ A, B, on, until, state, list, seen, sleep, check,
     await until('the third page', () => opened().at(-1) === page(three), 20)
     assert.deepEqual(await on('own', 'window.__first'), { ended: 'replaced' })
     assert.deepEqual([await heard(two), await heard(three)], [false, true])
+    const before = opened().length
     await on('own', '(setTimeout(() => location.reload(), 50), 1)')
     await until('nobody listens for a page that is gone', async () => !(await heard(three)), 20)
     await signedIn()
+    // Tauri sends the call the reload cut off once more: the app does not open the page for that.
+    await sleep(3000)
+    assert.deepEqual([opened().length, await heard(three)], [before, false], 'nothing opens again')
+  })
+
+  await check('he opens the same page again while it is waited for: it opens', async () => {
+    const port = newPort()
+    await opens('own', port)
+    await opens('own', port)
+    assert.equal(await heard(port), true)
+    await invoke('own', 'sign_in_stop')
+  })
+
+  await check('he takes more than a minute at the maker: the answer comes all the same', async () => {
+    const port = newPort(), before = opened().length
+    await opens('own', port)
+    await sleep(75_000)
+    assert.deepEqual([await on('own', 'window.__s'), opened().length], [null, before + 1])
+    const tab = answer(port, `code=CODE-ONE&state=${STATE}`)
+    assert.deepEqual(await said('own'), { v: { address: `http://127.0.0.1:${port}/auth/callback?code=CODE-ONE&state=${STATE}` } })
+    assert.ok((await tab).body.includes('Approved for garden-pc.'))
   })
 
   await check('only a maker the app knows, only back to this device', async () => {
