@@ -3,7 +3,7 @@
 //!
 //! In the folder of `VOCORUM_E2E_DOOR` the test puts `ask-<n>.js`, whose first line names the page ("own", "further");
 //! the page runs it and posts what came out to /app/e2e/answer/<n>, which is `answer-<n>.json` there. More words:
-//! "app" shows the window, "link" gives the app the address in the second line, "rested" says that the pages which only
+//! "app" shows the window, "close" is the button that closes it, "link" gives the app the address in the second line, "rested" says that the pages which only
 //! rest have done so for long enough, "leave" is his leaving the computer (lock.rs), "face" with "yes" or "no" is his
 //! answer to the lock's question from then on (at first "yes"), "tray" with a row's id chooses it in the tray's menu,
 //! "windows" tells what windows the app has and which of them are in sight, "keys" asks an iPhone or iPad whether the page in front has the keyboard,
@@ -90,6 +90,14 @@ pub fn start(app: &AppHandle) {
       if page == "app" || page == "link" {
         let (app, link) = (app.clone(), tauri::Url::parse(script).ok());
         let _ = app.clone().run_on_main_thread(move || if let Some(link) = link { crate::take_link(&app, [link]) } else { crate::show_main(&app) });
+        answer(n, b"{}");
+        continue;
+      }
+      #[cfg(desktop)]
+      if page == "close" {
+        if let Some(window) = tauri::Manager::get_webview_window(&app, crate::MAIN) {
+          let _ = window.close();
+        }
         answer(n, b"{}");
         continue;
       }

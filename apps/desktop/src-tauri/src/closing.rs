@@ -5,6 +5,9 @@
 //!
 //! The page hears of it as of any other time it is out of sight (`visibilitychange`) and says `page_kept` when it is done
 //! (feature "close-keeps"). Of a page from before that word nothing is heard, nor of one that hangs: each has `LIMIT`.
+//!
+//! He opens the app again meanwhile, and the page is there as it was. One that hangs he does not get back: a page that answers
+//! nothing at all is waited for out of sight, and at `LIMIT` it goes with its window, and a new one opens.
 
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::{LazyLock, Mutex, MutexGuard};
@@ -14,7 +17,7 @@ use tauri::{AppHandle, CloseRequestApi, ExitRequestApi, Manager};
 use tokio::sync::watch;
 
 use crate::homes::{shell, Home};
-use crate::{hubs, MAIN};
+use crate::{hubs, page, MAIN};
 
 /// Some Linux desktops have no tray, so an app whose window he closed goes on with nothing that could end it: Ctrl+Q does, as
 /// in other programs there. The page hears it, as WebKitGTK has no hook for the app's keys.
@@ -51,14 +54,19 @@ struct Closing {
   then: Option<Then>,
   /// The app ends, and its pages are waited for no more: all have kept what they keep, or he asked twice.
   over: bool,
+  /// He opened the app again, and a page has not answered yet: it is shown once it does, or a new one in its place.
+  wanted: bool,
 }
 
 impl Closing {
+  const NONE: Closing = Closing { turn: 0, then: None, over: false, wanted: false };
+
   fn asks(&mut self, then: Then) -> Asked {
     match (self.then, then) {
       (None, _) => {
         self.turn += 1;
         self.then = Some(then);
+        self.wanted = false;
         Asked::Begins(self.turn)
       }
       (Some(Then::End(_)), Then::End(_)) => {
@@ -67,6 +75,7 @@ impl Closing {
       }
       (Some(Then::Window), Then::End(_)) => {
         self.then = Some(then);
+        self.wanted = false;
         Asked::Goes
       }
       (Some(_), Then::Window) => Asked::Goes,
@@ -78,7 +87,14 @@ impl Closing {
   }
 
   fn off(&mut self) -> bool {
+    self.wanted = false;
     self.then.take().is_some()
+  }
+
+  /// He opens the app again. True when he has to wait, for a page that has not answered.
+  fn waits(&mut self, silent: bool) -> bool {
+    self.wanted = silent && self.then.is_some();
+    self.wanted
   }
 
   /// The app does not end. Its window may still go.
@@ -90,7 +106,7 @@ impl Closing {
   }
 }
 
-static CLOSING: Mutex<Closing> = Mutex::new(Closing { turn: 0, then: None, over: false });
+static CLOSING: Mutex<Closing> = Mutex::new(Closing::NONE);
 
 fn closing() -> MutexGuard<'static, Closing> {
   CLOSING.lock().unwrap_or_else(|e| e.into_inner())
@@ -168,22 +184,52 @@ pub fn page_sends(home: Home, on: bool) {
 pub fn page_kept(home: Home) {
   home.kept_all.store(true, Ordering::SeqCst);
   told();
+  answers(&home);
 }
 
 /// The page is gone, or its process: it sends nothing and keeps nothing any more.
 pub fn page_gone(home: &Home) {
+  home.silent.store(false, Ordering::SeqCst);
   home.sends.store(false, Ordering::Relaxed);
   home.kept_all.store(true, Ordering::SeqCst);
   told();
 }
 
+/// The page lives. He may be waiting for that.
+pub fn answers(home: &Home) {
+  home.silent.store(false, Ordering::SeqCst);
+  let app = home.app.clone();
+  let _ = home.app.run_on_main_thread(move || {
+    let wanted = closing().wanted;
+    if wanted && !silent(&app) {
+      crate::show_main(&app);
+    }
+  });
+}
+
+/// Asked as the app or its window goes, a page has not answered yet.
+pub fn silent(app: &AppHandle) -> bool {
+  closing().then.is_some() && shell(app).all().iter().any(|home| home.silent.load(Ordering::SeqCst))
+}
+
 /// Every page there is keeps what it keeps now. One that was out of sight before (minimised, in the tray for a call, behind
-/// another hub's) hears nothing of the window: it is sent the event it would hear.
+/// another hub's) hears nothing of the window: it is sent the event it would hear. That a page answers at all is heard at once,
+/// also of one that has long to do, is older than `page_kept`, or was shown again before it knew that it was hidden. One without
+/// a process that was left (page.rs) is not waited for.
 fn ask(app: &AppHandle) -> Vec<Home> {
   let homes: Vec<_> = shell(app).all().into_iter().filter(|home| home.window().is_some()).collect();
   for home in &homes {
-    home.kept_all.store(false, Ordering::SeqCst);
-    home.eval("if (document.hidden) document.dispatchEvent(new Event('visibilitychange'))");
+    let left = page::left(home);
+    home.kept_all.store(left, Ordering::SeqCst);
+    home.silent.store(!left, Ordering::SeqCst);
+    let Some(window) = home.window().filter(|_| !left) else { continue };
+    let page = home.clone();
+    let heard = move |said: String| {
+      if said == "1" {
+        answers(&page);
+      }
+    };
+    let _ = window.eval_with_callback("if (document.hidden) document.dispatchEvent(new Event('visibilitychange')); 1", heard);
   }
   homes
 }
@@ -232,7 +278,7 @@ async fn goes(app: AppHandle, turn: u64) {
     }
     let homes = ask(&app);
     until(|| now().is_none() || kept(&homes), LIMIT).await;
-    if now() == Some(Then::Window) && runs(&app) {
+    if now() == Some(Then::Window) && !closing().wanted && runs(&app) {
       quiet = 0;
       let on = app.clone();
       let _ = app.run_on_main_thread(move || {
@@ -247,9 +293,14 @@ async fn goes(app: AppHandle, turn: u64) {
       let then = closing().now(turn);
       match then {
         Some(Then::Window) => {
+          let wanted = closing().wanted;
           closing().off();
           if let Some(main) = on.get_webview_window(MAIN) {
             LEAVES.goes();
+            // Asked for already: a new window comes after it.
+            if wanted {
+              LEAVES.wanted();
+            }
             // The further pages stand in this window: they go first.
             hubs::close_pages(&on);
             let _ = main.destroy();
@@ -385,6 +436,12 @@ pub fn stays() {
   closing().stays();
 }
 
+/// He opens the app again, and its page has not answered yet: true, and it is shown once it does, or a new one.
+pub fn waits(app: &AppHandle) -> bool {
+  let silent = silent(app);
+  closing().waits(silent)
+}
+
 /// He opens the app again: the same page, as it was.
 pub fn back(app: &AppHandle) {
   let was = closing().off();
@@ -414,7 +471,7 @@ mod tests {
 
   #[test]
   fn the_window_closes_once_and_the_apps_end_goes_before_it() {
-    let mut closing = Closing { turn: 0, then: None, over: false };
+    let mut closing = Closing::NONE;
     assert_eq!(closing.asks(Then::Window), Asked::Begins(1));
     assert_eq!((closing.asks(Then::Window), closing.now(1)), (Asked::Goes, Some(Then::Window)));
     // He quits while the closed window's page still keeps its things, or a call runs in it.
@@ -427,7 +484,7 @@ mod tests {
 
   #[test]
   fn opened_again_the_app_stays_and_an_earlier_closing_takes_nothing_away() {
-    let mut closing = Closing { turn: 0, then: None, over: false };
+    let mut closing = Closing::NONE;
     closing.asks(Then::End(0));
     closing.asks(Then::End(0));
     // Behind the lock's question the window may go, the app may not.
@@ -438,6 +495,30 @@ mod tests {
     assert_eq!(closing.now(1), None);
     assert_eq!(closing.asks(Then::Window), Asked::Begins(2));
     assert_eq!((closing.now(1), closing.now(2)), (None, Some(Then::Window)));
+  }
+
+  #[test]
+  fn opened_again_he_waits_for_a_page_that_has_not_answered_and_quits_for_good_with_a_second_word() {
+    let mut closing = Closing::NONE;
+    // Nothing closes, whatever a page said of an earlier one.
+    assert!(!closing.waits(true));
+    closing.asks(Then::End(0));
+    closing.stays();
+    assert!(closing.waits(true));
+    assert_eq!(closing.now(1), Some(Then::Window));
+    // It answered: shown as it was.
+    assert!(!closing.waits(false) && closing.off());
+    closing.asks(Then::End(0));
+    closing.stays();
+    closing.waits(true);
+    // He quits once more: the same time runs on, and nothing opens after it.
+    assert_eq!((closing.asks(Then::End(0)), closing.now(2), closing.wanted), (Asked::Goes, Some(Then::End(0)), false));
+    // An earlier wish is none of the next closing's.
+    closing.stays();
+    closing.waits(true);
+    closing.off();
+    closing.asks(Then::Window);
+    assert!(!closing.wanted);
   }
 
   #[tokio::test(start_paused = true)]

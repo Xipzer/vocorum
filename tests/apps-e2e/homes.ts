@@ -3,7 +3,7 @@
 // whatever happens with the other; nothing of one shows, is stored or alerts at the other; a page he left draws nothing.
 // The app is a debug build with `--features two-hubs`: the pages are asked through e2e.rs, which only such a build has.
 //
-//   node --import tsx tests/apps-e2e/homes.ts --platform linux|windows|mac|ios --app <the app's program; for the Mac and iOS its .app on that Mac> [--older <program>] [--ui: by the buttons he sees, homes-ui.ts] [--window: his window closed and opened, homes-window.ts] [--over: Linux, alerts whose cause is over, homes-over.ts] [--sign-in: an AI maker's sign-in page, homes-sign-in.ts] [--calls: the page's calls to the app, homes-calls.ts] [--away: iOS, files that go on with the app away, homes-away.ts; with --box only those through the page's own message box] [--left: iOS, he leaves within a second of Send, homes-left.ts]
+//   node --import tsx tests/apps-e2e/homes.ts --platform linux|windows|mac|ios --app <the app's program; for the Mac and iOS its .app on that Mac> [--older <program>] [--ui: by the buttons he sees, homes-ui.ts] [--window: his window closed and opened, homes-window.ts] [--only <words of its checks>] [--over: Linux, alerts whose cause is over, homes-over.ts] [--sign-in: an AI maker's sign-in page, homes-sign-in.ts] [--calls: the page's calls to the app, homes-calls.ts] [--away: iOS, files that go on with the app away, homes-away.ts; with --box only those through the page's own message box] [--left: iOS, he leaves within a second of Send, homes-left.ts]
 
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
@@ -84,7 +84,7 @@ export type Page = 'own' | 'further'
 type Seen = { born: number; frames: number; size: [number, number]; seen: string; text: string }
 let run!: Pick<AppRun, 'stop' | 'notified' | 'losePage' | 'press' | 'stands' | 'crash'> & { ask(n: number, script: string): Promise<string | null>; sh(script: string): string; listed?(): number | 'locked' }
 let asked = 0
-async function on<T>(page: Page | 'app' | 'link' | 'rested' | 'leave' | 'face' | 'tray' | 'windows' | 'keys', expression: string): Promise<T | null> {
+async function on<T>(page: Page | 'app' | 'close' | 'link' | 'rested' | 'leave' | 'face' | 'tray' | 'windows' | 'keys', expression: string): Promise<T | null> {
   const n = ++asked
   const answer = await run.ask(n, page === 'link' || page === 'face' || page === 'tray' ? `${page}\n${expression}` : `${page}\n${KIT}; (async () => (${expression}))().then((v) => ({ v }), (e) => ({ e: String(e) })).then((out) => fetch('/app/e2e/answer/${n}', { method: 'POST', body: JSON.stringify(out) }))`)
   if (answer === null) throw new Error(`the ${page} page did not answer: ${expression.slice(0, 120)}`)
@@ -168,7 +168,10 @@ const phoneOf = ({ HAND, startHand }: typeof import('./ios-hand.ts')) => {
 const signedIn = () => until('his own hub signed in', async () => (await state('own'))?.text.includes('work'), 60)
 
 let failed = 0
+// --only <words>: those checks alone whose names have one of them (a regular expression).
+const only = process.argv.includes('--only') ? new RegExp(process.argv[process.argv.indexOf('--only') + 1]!) : null
 async function check(what: string, does: () => Promise<unknown>) {
+  if (only && !only.test(what)) return
   try { const said = await does(); console.log(`pass  ${what}${typeof said === 'string' ? `: ${said}` : ''}`) } catch (e) { failed++; console.log(`FAIL  ${what}: ${(e as Error).message.slice(0, 1200)}`) }
 }
 
@@ -186,7 +189,7 @@ try {
     if (frame) fs.writeFileSync(file, JSON.stringify(frame))
     return fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : null
   }, installing: (to) => fs.writeFileSync(path.join(profile!, 'config/resume.json'), JSON.stringify({ open: true, focus: false, minimized: false, maximized: false, place: null, to })),
-  listed: () => run.listed?.() ?? null,
+  listed: () => run.listed?.() ?? null, shut: win ? win.isLocked() : run.listed?.() === 'locked',
   locks: (on) => run.sh(on ? 'd=.; [ -d config ] && d=config; printf 0 > "$d/lock"' : 'rm -f lock config/lock') })
   else if (process.argv.includes('--over')) await (await import('./homes-over.ts')).over(kit)
   else if (callsOf) await callsOf.calls({ at: still!, ask: (expression) => on('own', expression), ready: signedIn, check, until, sleep })

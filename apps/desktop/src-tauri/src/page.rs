@@ -166,6 +166,12 @@ pub fn loaded(home: &Home) {
   }
 }
 
+/// Its process is gone, and nothing loads it until he comes back (`again`).
+#[cfg(desktop)]
+pub fn left(home: &Home) -> bool {
+  home.page.0.lock().is_ok_and(|losses| losses.gave_up)
+}
+
 /// He came back to the app (the window has focus again; on a phone the app is in front again): a page
 /// that was left is loaded once more.
 pub fn front(home: &Home) {

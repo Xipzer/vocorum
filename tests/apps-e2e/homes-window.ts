@@ -5,7 +5,7 @@ import type { Kit } from './homes.ts'
 
 type Frame = { maximized: boolean; place: [number, number, number, number] | null; scale?: number }
 
-export async function windows({ A, work, room, ownerUserId, notified, press, stands, on, until, state, sleep, check, open, signedIn, stop, crash, lose, kept, installing, listed, locks, linux }: Kit & { kept(frame?: Frame): Frame | null; installing(to: string): void; listed(): number | 'locked' | null; locks(on: boolean): void }) {
+export async function windows({ A, work, room, ownerUserId, notified, press, stands, on, until, state, sleep, check, open, signedIn, stop, crash, lose, kept, installing, listed, shut, locks, linux, lid }: Kit & { kept(frame?: Frame): Frame | null; installing(to: string): void; listed(): number | 'locked' | null; shut: boolean; locks(on: boolean): void }) {
   const invoke = (cmd: string, args: object = {}) => on('own', `window.__TAURI_INTERNALS__.invoke(${JSON.stringify(cmd)}, ${JSON.stringify(args)}).then((v) => v ?? null)`)
   // The answer to this one may be lost with the page.
   const close = () => on('own', `(setTimeout(() => window.__TAURI_INTERNALS__.invoke('window_control', { action: 'close' }), 50), 1)`)
@@ -15,7 +15,12 @@ export async function windows({ A, work, room, ownerUserId, notified, press, sta
   const looks = () => A.hub.events.connections().some((c) => c.kind === 'app' && c.visible)
   const join = () => on('own', `window.__TAURI_INTERNALS__.invoke('voice_open', { query: 'channel=${room}&format=opus', channel: '__CHANNEL__:' + window.__TAURI_INTERNALS__.transformCallback((m) => { const said = JSON.stringify(m); if (said.includes('__voice')) (window.__calls ??= []).push(said) }) }).then(() => 1)`)
   const calls = async () => { await until('the call', inCall).catch(async (e) => { throw new Error(`${(e as Error).message}; the app said: ${await on('own', 'window.__calls ?? null')}`) }) }
-  const back = async () => { await show(); await signedIn(); await until('the hub to see him look', looks) }
+  // Behind a locked screen nobody looks, whatever the app shows.
+  const seen = () => (shut ? sleep(500) : until('the hub to see him look', looks))
+  const unseen = () => (shut ? sleep(500) : until('the hub to see him gone', () => !looks()))
+  const back = async () => { await show(); await signedIn(); await seen() }
+  // The test copy on the Mac shows no alerts and has its window's place out of this test's reach.
+  const checkHere = async (what: string, does: () => Promise<unknown>) => (lid ? console.log(`not tried  ${what}`) : check(what, does))
 
   const inSight = async () => (await on('windows', '') as [string, boolean][]).filter(([, visible]) => visible).length
   await check('nothing runs: the page ends with its window, and a new one opens', async () => {
@@ -48,18 +53,56 @@ export async function windows({ A, work, room, ownerUserId, notified, press, sta
     await silent()
     for (const goes of [close, () => on('tray', 'quit')]) {
       await goes()
-      await until('the hub to see him gone', () => !looks())
+      await unseen()
       await back()
       await sleep(5000)
       assert.equal((await there())?.born, was, 'another page, or none')
     }
+  })
+  // It answers nothing at all, and the app is told from outside it.
+  const hangs = async () => { await on('own', '(setTimeout(() => { for (;;); }, 50), 1)'); await sleep(500) }
+  const apps = () => A.hub.events.connections().filter((c) => c.kind === 'app').length
+  for (const [how, goes] of [['closed', () => on('close', '0')], ['quit', () => on('tray', 'quit')]] as const) for (const [by, opens] of [['his icon', show], ['a link', () => on('link', 'vocorum://open/x/usage')]] as const) await check(`a page that hangs, ${how} and at once opened again by ${by}: a new page comes in its place`, async () => {
+    const was = (await state('own'))!.born, ahead = (await on<number>('own', 'Date.now()'))! - Date.now()
+    await hangs()
+    await goes()
+    await sleep(700)
+    const opened = Date.now()
+    await opens()
+    // What was asked of the page that hangs is answered by nobody, and waited for all the same.
+    await until('a new page', async () => { const now = await there(); return now && now.born !== was }, 40)
+    const after = (await on<number>('own', 'performance.timeOrigin'))! - ahead - opened
+    assert.ok(after > 0 && after < 6000, `the new page began ${after.toFixed(0)} ms after he opened the app`)
+    await signedIn()
+    await seen()
+    assert.equal(await inSight(), 1, 'not one window')
+    assert.equal(apps(), 1, 'not one app at the hub')
+    if (by === 'a link') {
+      await until('it to lead where the link does', async () => (await on<string>('own', 'location.hash'))?.startsWith('#/x/usage'), 5)
+      await on('own', `(location.hash = '#/c/${work}', 1)`)
+    }
+    return `it began ${(after / 1000).toFixed(1)} s after he opened the app`
+  })
+  await check('a page that hangs, and he quits, opens and quits again: the app ends', async () => {
+    await hangs()
+    await on('tray', 'quit')
+    await sleep(500)
+    await show()
+    await sleep(500)
+    await on('tray', 'quit').catch(() => null)
+    await until('the app gone from the hub', () => !A.hub.events.connections().some((c) => c.kind === 'app'), 10)
+    await sleep(4000)
+    assert.ok(!A.hub.events.connections().some((c) => c.kind === 'app'), 'it is there again')
+    await stop()
+    await open(true)
+    await signedIn()
   })
   await check('in a call: out of sight, the call goes on, and the hub takes him to be away', async () => {
     const was = (await state('own'))!.born
     await join()
     await calls()
     await close()
-    await until('the hub to see him gone', () => !looks())
+    await unseen()
     await sleep(8000)
     assert.ok(inCall(), 'the call ended')
     assert.equal((await there())?.born, was)
@@ -71,7 +114,7 @@ export async function windows({ A, work, room, ownerUserId, notified, press, sta
   await check('the tray says that a call runs, and ends it there with the window closed', async () => {
     assert.ok((await rows()).includes('Leave Call'), String(await rows()))
     await close()
-    await until('the hub to see him gone', () => !looks())
+    await unseen()
     await on('tray', 'leave-call')
     await until('him out of the call', () => !inCall())
     await until('the tray to say so', async () => !(await rows()).includes('Leave Call'))
@@ -83,7 +126,7 @@ export async function windows({ A, work, room, ownerUserId, notified, press, sta
   })
   await check('the call over, the window goes too', async () => {
     await close()
-    await until('the hub to see him gone', () => !looks())
+    await unseen()
     await invoke('voice_close')
     await until('the page to end', async () => !(await there()), 15)
     assert.ok(!inCall())
@@ -98,7 +141,7 @@ export async function windows({ A, work, room, ownerUserId, notified, press, sta
     await join()
     await calls()
     await close()
-    await until('the hub to see him gone', () => !looks())
+    await unseen()
     await on('leave', '0')
     await on('face', 'no')
     await show()
@@ -106,7 +149,7 @@ export async function windows({ A, work, room, ownerUserId, notified, press, sta
     assert.ok(!looks() && inCall(), 'the page shows below a shut lock, or the call ended')
     await on('face', 'yes')
     await show()
-    await until('the hub to see him look', looks)
+    await seen()
     assert.equal((await state('own'))!.born, was, 'another page')
     assert.ok(inCall(), 'the call ended')
     locks(false)
@@ -142,7 +185,7 @@ export async function windows({ A, work, room, ownerUserId, notified, press, sta
     await until('the page to end', async () => !(await there()), 15)
     await back()
   })
-  await check('an alert pressed while another chat is open leads to its own, and opening a chat takes its alerts away', async () => {
+  await checkHere('an alert pressed while another chat is open leads to its own, and opening a chat takes its alerts away', async () => {
     await on('own', `(location.hash = '#/c/${room}', 1)`)
     await alert('PRESSED ONE')
     await alert('PRESSED TWO')
@@ -153,7 +196,7 @@ export async function windows({ A, work, room, ownerUserId, notified, press, sta
     await on('own', `(Object.defineProperty(document, 'hasFocus', { configurable: true, value: () => true }), window.dispatchEvent(new Event('focus')), 1)`)
     if (linux) await until('the other one to go', () => !stands('PRESSED TWO'))
   })
-  await check('an alert that came with the window closed opens the app at its chat, a minute later too', async () => {
+  await checkHere('an alert that came with the window closed opens the app at its chat, a minute later too', async () => {
     await on('own', `(location.hash = '#/c/${room}', 1)`)
     await sleep(1000)
     await close()
@@ -164,7 +207,7 @@ export async function windows({ A, work, room, ownerUserId, notified, press, sta
     await signedIn()
     await until('its chat', async () => String(await at()).startsWith(`#/c/${work}`))
   })
-  await check('the window comes back where he left it, time after time, also after a new start', async () => {
+  await checkHere('the window comes back where he left it, time after time, also after a new start', async () => {
     await stop()
     kept({ maximized: false, place: [140, 90, 1000, 640] })
     await open(true)
@@ -180,7 +223,7 @@ export async function windows({ A, work, room, ownerUserId, notified, press, sta
     // A Linux desktop places a window itself.
     assert.ok((linux || (Math.abs(x - 140) < 3 && Math.abs(y - 90) < 3)) && width === 1000 && height === 640, `it stands at ${[x, y, width, height]}`)
   })
-  await check('from a screen of twice the scale it comes back looking as large as it did', async () => {
+  await checkHere('from a screen of twice the scale it comes back looking as large as it did', async () => {
     const { scale } = kept()!
     assert.ok(scale, 'the scale is not kept')
     await stop()
@@ -193,7 +236,7 @@ export async function windows({ A, work, room, ownerUserId, notified, press, sta
     assert.deepEqual([width, height, kept()!.scale], [1000, 640, scale])
     await back()
   })
-  await check('the old app started again after an install says that it failed', async () => {
+  await checkHere('the old app started again after an install says that it failed', async () => {
     await stop()
     installing('999.0.0')
     await open(true)
@@ -207,7 +250,7 @@ export async function windows({ A, work, room, ownerUserId, notified, press, sta
     await open(true)
     await signedIn()
   })
-  await check('one that filled the screen does so again, and gets its size back', async () => {
+  await checkHere('one that filled the screen does so again, and gets its size back', async () => {
     await invoke('window_control', { action: 'toggle_maximize' })
     await until('it to fill the screen', () => invoke('window_maximized'))
     await until('that to be noted', () => kept()?.maximized)
@@ -234,7 +277,7 @@ export async function windows({ A, work, room, ownerUserId, notified, press, sta
     await join()
     await calls()
     await close()
-    await until('the hub to see him gone', () => !looks())
+    await unseen()
     await ends()
     await until('him out of the call', () => !inCall(), 10)
     await until('the app gone from the hub', () => !A.hub.events.connections().some((c) => c.kind === 'app'), 10)

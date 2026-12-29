@@ -175,6 +175,9 @@ pub struct State {
   // Asked to, its page has all it keeps on the device (closing.rs).
   #[cfg(desktop)]
   kept_all: std::sync::atomic::AtomicBool,
+  // Asked then, its page has not answered at all yet.
+  #[cfg(desktop)]
+  silent: std::sync::atomic::AtomicBool,
   // The app itself met another certificate where this hub should be.
   other_cert: std::sync::atomic::AtomicBool,
 }
@@ -378,7 +381,7 @@ pub fn show_main(app: &AppHandle) {
     return;
   }
   #[cfg(desktop)]
-  if closing::comes_anew() {
+  if closing::comes_anew() || closing::waits(app) {
     return;
   }
   // From here a UI bundle on trial has a window to draw in (bundles.rs).
@@ -892,6 +895,8 @@ async fn ui_loaded(home: Home, place: Option<bool>) -> Result<Loaded, String> {
   // never after a request that may wait on the network (reviewer 6b, S1).
   page::loaded(&home);
   bundles::loaded(&home);
+  #[cfg(desktop)]
+  closing::answers(&home);
   Ok(Loaded { place: kept })
 }
 
@@ -1407,6 +1412,13 @@ pub(crate) fn go_to(home: &Home, channel: String, message: Option<String>) {
       *last = Some((home.label.clone(), channel, message, std::time::Instant::now()));
     }
     return show_main(&home.app);
+  }
+  // One that has not answered may never do, and a new window comes then: it finds this here.
+  #[cfg(desktop)]
+  if closing::silent(&home.app) {
+    if let Ok(mut last) = shell(&home.app).last_alert.lock() {
+      *last = Some((home.label.clone(), channel.clone(), message.clone(), std::time::Instant::now()));
+    }
   }
   if let Some(hash) = home.place.go(channel, message, home.window().is_some()) {
     go_hash(home, &hash);

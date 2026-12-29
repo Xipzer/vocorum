@@ -171,6 +171,8 @@ impl Home {
       sends: Default::default(),
       #[cfg(desktop)]
       kept_all: Default::default(),
+      #[cfg(desktop)]
+      silent: Default::default(),
       other_cert: Default::default(),
       dir,
     }));

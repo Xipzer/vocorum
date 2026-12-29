@@ -21,6 +21,8 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 export function ps(command: string): string {
   return execFileSync(POWERSHELL, ['-NoProfile', '-NonInteractive', '-Command', command], { encoding: 'utf8', cwd: '/mnt/c' }).replace(/\r/g, '').trim()
 }
+/** Behind a locked screen the app tells the hub that nobody looks. */
+export const isLocked = () => ps('@(Get-Process LogonUI -ErrorAction SilentlyContinue).Count') !== '0'
 const toWsl = (p: string) => execFileSync('wslpath', ['-u', p], { encoding: 'utf8' }).trim()
 const quote = (s: string) => `'${s.replace(/'/g, "''")}'`
 
