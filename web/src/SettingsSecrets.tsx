@@ -3,6 +3,7 @@
 // (in the app, Face ID, Touch ID or Windows Hello). See docs/secrets-vault.md.
 
 import { useEffect, useState } from 'react'
+import { useTyped } from './kept.ts'
 import { api, type SecretInfo } from './api.ts'
 import { ConfirmElsewhere, useConfirmers } from './elsewhere.tsx'
 import { confirmSecret } from './secret-confirm.ts'
@@ -41,12 +42,14 @@ function Machines({ all, had = [], picked, onChange }: { all: string[]; had?: st
   )
 }
 
+// What he typed is there as he comes back to it, a value not for longer than this many minutes: it is in this window's memory alone.
+const LIES = 10
 type SecretProps = { secret: SecretInfo; machines: string[]; onChanged: (list?: SecretInfo) => void }
 /** What can be done with one, wherever it is drawn. */
 function useSecret({ secret, onChanged }: Pick<SecretProps, 'secret' | 'onChanged'>) {
   const [shown, setShown] = useState<string | null>(null)
-  const [value, setValue] = useKept(`secret ${secret.name}, its value`, '')
-  const [allowed, setAllowed] = useKept(`secret ${secret.name}, its computers`, secret.machines)
+  const [value, setValue, doneValue] = useTyped(`secret-value:${secret.name}`, '', LIES)
+  const [allowed, setAllowed, doneAllowed] = useTyped(`secret-on:${secret.name}`, secret.machines, LIES)
   const feedback = useFeedback()
   const { here } = useConfirmers()
   // As in the card that asks for one (SecretAsk.tsx): the app put away takes it off the screen, and off the system's picture of it.
@@ -58,10 +61,12 @@ function useSecret({ secret, onChanged }: Pick<SecretProps, 'secret' | 'onChange
   }, [shown])
   return {
     shown, value, setValue, allowed, setAllowed, feedback, here,
+    drop: () => { doneValue(); doneAllowed() },
     show: () => (shown !== null ? setShown(null) : feedback.run(async () => setShown((await confirmSecret<{ value: string }>(secret.name, 'reveal')).value))),
     save: (done?: () => void) => feedback.run(async () => {
       onChanged(await confirmSecret<SecretInfo>(secret.name, 'change', { ...(value && { value }), machines: allowed }))
-      setValue('')
+      doneValue()
+      doneAllowed()
       done?.()
     }, 'Saved.'),
     remove: () => feedback.run(() => api.removeSecret(secret.name).then(() => onChanged())),
@@ -70,7 +75,7 @@ function useSecret({ secret, onChanged }: Pick<SecretProps, 'secret' | 'onChange
 const Gone = ({ name, onClose, onConfirm }: { name: string; onClose: () => void; onConfirm: () => unknown }) => <Confirm title={`Remove ${name}?`} line="Agents can no longer use it." action="Remove" icon="trash" danger onClose={onClose} onConfirm={onConfirm} />
 
 function SecretRow({ secret, machines, onChanged }: SecretProps) {
-  const { shown, value, setValue, allowed, setAllowed, feedback, here, show, save, remove } = useSecret({ secret, onChanged })
+  const { shown, value, setValue, allowed, setAllowed, feedback, here, show, save, remove, drop } = useSecret({ secret, onChanged })
   const [editing, setEditing] = useKept(`secret ${secret.name}, changed`, false)
   const [removing, setRemoving] = useState(false)
   const last = secret.last_used ? `Last used ${ago(secret.last_used.at)} on ${machineName(secret.last_used.machine)}` : 'Never used'
@@ -94,7 +99,7 @@ function SecretRow({ secret, machines, onChanged }: SecretProps) {
             <PasteField className="settings-input" type="password" autoComplete="off" placeholder="New value (leave empty to keep it)" aria-label={`New value for ${secret.name}`} value={value} onChange={(e) => setValue(e.target.value)} />
             <Machines all={machines} had={secret.machines} picked={allowed} onChange={setAllowed} />
             <div className="settings-actions">
-              <button className="button" onClick={() => setEditing(false)}>
+              <button className="button" onClick={() => (drop(), setEditing(false))}>
                 Cancel
               </button>
               <PressButton className="button success" onPress={() => save(() => setEditing(false))}>
@@ -110,7 +115,7 @@ function SecretRow({ secret, machines, onChanged }: SecretProps) {
           {here && <><PressButton className="button" onPress={show}>
             {shown !== null ? 'Hide' : 'Show'}
           </PressButton>
-          <button className="button" onClick={() => (setAllowed(secret.machines), setEditing(true))}>
+          <button className="button" onClick={() => setEditing(true)}>
             Change
           </button></>}
           <button className="button soft-danger" onClick={() => setRemoving(true)}>
@@ -152,7 +157,7 @@ function SecretPage({ secret, machines, onChanged, onBack }: SecretProps & { onB
       <Group><Act last icon="trash" onPress={() => setRemoving(true)}>Remove</Act></Group>
       {removing && <Gone name={secret.name} onClose={() => setRemoving(false)} onConfirm={remove} />}
       {changing && (
-        <Behind title="New value" onBack={() => { setChanging(false); setValue('') }}>
+        <Behind title="New value" onBack={() => setChanging(false)}>
           <Group>
             <PasteField className="settings-input" type="password" autoComplete="off" autoFocus placeholder="New value" aria-label={`New value for ${secret.name}`} value={value} onChange={(e) => setValue(e.target.value)} />
             <div className="settings-actions end"><PressButton className="button success" disabled={!value} onPress={() => save(() => setChanging(false))}>Save</PressButton></div>
@@ -164,16 +169,17 @@ function SecretPage({ secret, machines, onChanged, onBack }: SecretProps & { onB
 }
 
 function useNewSecret(machines: string[], onAdded: () => void) {
-  const [name, setName] = useKept('new secret, its name', '')
-  const [value, setValue] = useKept('new secret, its value', '')
-  const [allowed, setAllowed] = useKept<string[]>('new secret, its computers', machines.length === 1 ? [machines[0]!.toLowerCase()] : [])
+  const [name, setName, doneName] = useTyped('secret-new-name', '')
+  const [value, setValue, doneValue] = useTyped('secret-new-value', '', LIES)
+  const [allowed, setAllowed, doneAllowed] = useTyped<string[]>('secret-new-on', machines.length === 1 ? [machines[0]!.toLowerCase()] : [])
   const feedback = useFeedback()
   const clean = name.trim().toUpperCase().replace(/[^A-Z0-9_]/g, '_')
   const add = () =>
     feedback.run(async () => {
       await api.addSecret({ name: clean, value, machines: allowed })
-      setName('')
-      setValue('')
+      doneName()
+      doneValue()
+      doneAllowed()
       onAdded()
     }, `${clean} is in the vault.`)
   return { name, setName, value, setValue, allowed, setAllowed, feedback, ready: NAME.test(clean) && !!value, add }

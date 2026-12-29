@@ -64,7 +64,9 @@ export function Dialog({ title, heading, sub, className, layer, bare, grab = tru
   grab?: boolean
   /** How long the exit runs, in ms; 0 closes on the same frame. */
   exit?: number
-  onClose: () => void
+  /** `away`: left by Escape, Back, a pull down, a press beside it or its cross, which happens by mistake too, and not by a
+   *  button of its own: a form keeps what was typed for the next time (kept.ts). */
+  onClose: (away: boolean) => void
   /** Makes the card a form. `close` leaves with the exit; `onClose` itself is at once. */
   onSubmit?: (close: () => void) => void
   /** A question: the focus starts on the card, and a new Enter there answers it. */
@@ -80,15 +82,16 @@ export function Dialog({ title, heading, sub, className, layer, bare, grab = tru
   const [over] = useState(() => Boolean(document.querySelector(':is(.sheet-layer, .overlay.over-sheet):not([data-leaving])')))
   const onCloseRef = useRef(onClose)
   onCloseRef.current = onClose
-  const close = () => {
-    if (!exit) return onClose()
+  const shut = (away: boolean) => {
+    if (!exit) return onClose(away)
     // The app behind is usable, and focus back in it, as soon as the dialog starts to leave.
     modal.release()
-    leave(overlay.current, onClose, exit, isPhone(), modal.again, modal.waits)
+    leave(overlay.current, () => onClose(away), exit, isPhone(), modal.again, modal.waits)
   }
-  const modal = useModal(card, close, { hold: true, layer: overlay })
+  const close = () => shut(false), goAway = () => shut(true)
+  const modal = useModal(card, goAway, { hold: true, layer: overlay })
   // Back closes it, and it alone when it is over another layer (layers.ts).
-  useBackEntry(true, close)
+  useBackEntry(true, goAway)
   // Its grab bar is a promise: a pull down takes it away.
   const pulls = grab && !bare
   useEffect(() => {
@@ -99,7 +102,7 @@ export function Dialog({ title, heading, sub, className, layer, bare, grab = tru
       dim: () => overlay.current && { el: overlay.current, part: '::before' },
       layer: () => overlay.current,
       goes: () => modal.release(),
-      gone: () => onCloseRef.current(),
+      gone: () => onCloseRef.current(true),
       stays: modal.again,
       waits: modal.waits,
     })
@@ -122,7 +125,7 @@ export function Dialog({ title, heading, sub, className, layer, bare, grab = tru
   }, [])
   const Card = onSubmit ? 'form' : 'div'
   return createPortal(
-    <div ref={overlay} className={`overlay${over ? ' over-sheet' : ''}${layer ? ` ${layer}` : ''}`} {...contained} onMouseDown={(e) => (e.stopPropagation(), e.target === e.currentTarget && (swallowRelease(), close()))}>
+    <div ref={overlay} className={`overlay${over ? ' over-sheet' : ''}${layer ? ` ${layer}` : ''}`} {...contained} onMouseDown={(e) => (e.stopPropagation(), e.target === e.currentTarget && (swallowRelease(), goAway()))}>
       <Card
         ref={card as React.RefObject<HTMLFormElement & HTMLDivElement>}
         className={bare ? className : `modal${className ? ` ${className}` : ''}`}
@@ -138,7 +141,7 @@ export function Dialog({ title, heading, sub, className, layer, bare, grab = tru
             {grab && <div className="grab" />}
             <div className="modal-header">
               <h2 dir="auto">{heading ?? title}</h2>
-              <SheetDismiss mode="modal" onClick={close} label="Close" />
+              <SheetDismiss mode="modal" onClick={goAway} label="Close" />
             </div>
             {sub && <p className="modal-sub">{sub}</p>}
             <div className="modal-body">{part(children, close)}</div>

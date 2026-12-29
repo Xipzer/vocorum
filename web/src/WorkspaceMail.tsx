@@ -3,6 +3,7 @@
 // on screen: its version and its sum go with it.
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useTyped } from './kept.ts'
 import { MAIL_LATE_MS as LATE, MAIL_OVER_MS as OVER, type ItemMail, type MailDraft, type MailPerson } from '../../src/form-types.ts'
 import { ApiError, type Attachment } from './api.ts'
 import { FileCard } from './components.tsx'
@@ -91,7 +92,7 @@ export function MailFrame({ thread, item, v, onV, head }: { thread: string; item
   const draft = useMemo(() => read(reading.text), [reading.text])
   const mail = newest && item.mail?.v === version.v ? item.mail : null
   const [asking, setAsking] = useState(false)
-  const [words, setWords] = useState('')
+  const [words, setWords, asked] = useTyped(`mail:${thread}:${item.id}`, '')
   const [busy, setBusy] = useState<MailDecision | null>(null)
   const [problem, setProblem] = useState('')
   const key = `${version.v}:${mail?.hash ?? ''}`
@@ -132,7 +133,7 @@ export function MailFrame({ thread, item, v, onV, head }: { thread: string; item
     setProblem('')
     try {
       const taken = await decideMail(thread, item, what, said)
-      if (taken) (setAsking(false), setWords(''))
+      if (taken) (setAsking(false), asked())
       else if (what !== 'send') setProblem(`${item.machine} did not answer. Try again later.`)
     } catch (error) {
       setProblem(error instanceof ApiError ? error.message : 'The hub did not answer. What became of this draft shows here once it does.')

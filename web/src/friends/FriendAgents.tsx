@@ -236,10 +236,10 @@ function Question({ friend, job }: { friend: Friend | undefined; job: Partial<Fr
           ? <PressButton key="send" className="button success" disabled={!draft.trim()} onPress={act(() => workApi.reply(friend!.user_id, job.id, draft))}>{`Send to ${inSentence(who)}`}</PressButton>
           : <>
             {friend!.work?.answers && <PressButton key="agent" className="button success" onPress={act(() => workApi.answer(friend!.user_id, job.id, 'yes'))}>Let my agent answer</PressButton>}
-            <button type="button" className="button" onClick={() => { pressed.current = true; write('') }}>Answer</button>
+            <button type="button" className="button" onClick={() => { pressed.current = true; write(written.get(job.id) ?? '') }}>Answer</button>
           </>}
         {own && job.state === 'asked'
-          ? <button type="button" className="button" onClick={() => write(null)}>Back</button>
+          ? <button type="button" className="button" onClick={() => setText(null)}>Back</button>
           : <PressButton key="no" className="button" onPress={act(() => workApi.answer(friend!.user_id, job.id, 'no'))}>No</PressButton>}
       </div>}
       {friend && job.state === 'open' && <div className="approval-actions"><PressButton className="button soft-danger" onPress={act(() => workApi.answer(friend.user_id, job.id, 'stop'))}>Stop</PressButton></div>}

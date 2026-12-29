@@ -7,6 +7,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { api, ApiError, type MachineProjects, type ProjectFolder, type ProjectMachine } from './api.ts'
 import { PageWaits } from './LoadingRows.tsx'
+import { useTyped } from './kept.ts'
 import { Dialog } from './Dialog.tsx'
 import { goTo } from './layers.ts'
 import { MachineFace } from './MachineFace.tsx'
@@ -148,7 +149,7 @@ type ProjectProps = { machine: string; selection: Selection; onClose: () => void
 function NewProjectDialog({ machine, selection, onClose, onExisting }: ProjectProps & { onExisting: () => void }) {
   const { target, current, available, refused } = selection
   const { list, failed, retry } = useProjects(selection)
-  const [name, setName] = useState('')
+  const [name, setName, done] = useTyped(`new-project:${machine}`, '')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [pending, setPending] = useState<Unconfirmed | null>(null)
@@ -225,7 +226,7 @@ function NewProjectDialog({ machine, selection, onClose, onExisting }: ProjectPr
       title="New project"
       sub={`on ${machineName(machine)}`}
       className="new-project"
-      onClose={onClose}
+      onClose={(away) => { if (!away) done(); onClose() }}
       onSubmit={create}
       footer={(close) => (
         <>

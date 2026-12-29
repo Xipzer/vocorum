@@ -42,7 +42,7 @@ export function canStartThread(message: Message, channel: Channel | undefined) {
 
 export function CreateThreadDialog({ message, name, ctx, onClose }: { message: Message; name: string; ctx: MarkdownContext; onClose: () => void }) {
   // As Discord: the message's text names the thread until you change it.
-  const { value: { title }, change, send, cancel, waiting } = useKept(`thread:${message.id}`, () => ({ title: cutTo(plain(hideSpoilers(messageWords(message)).trim().split('\n')[0]!, ctx.userName, ctx.channelName).trim(), 100) }), threadsFrom(message.channel_id, message.id))
+  const { value: { title }, change, send, leave, waiting } = useKept(`thread:${message.id}`, () => ({ title: cutTo(plain(hideSpoilers(messageWords(message)).trim().split('\n')[0]!, ctx.userName, ctx.channelName).trim(), 100) }), threadsFrom(message.channel_id, message.id))
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   // Cancelled while the hub was still creating it: the thread exists, but nobody is taken there.
@@ -69,7 +69,7 @@ export function CreateThreadDialog({ message, name, ctx, onClose }: { message: M
   return (
     <Dialog
       title="Create Thread"
-      onClose={() => { cancel(); onClose() }}
+      onClose={(away) => { leave(away); onClose() }}
       onSubmit={create}
       footer={(close) => (
         <>

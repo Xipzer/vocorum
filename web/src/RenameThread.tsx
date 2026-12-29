@@ -32,6 +32,8 @@ export const offeredName = (id: string) => (unsaved(id).get()?.offered ? undefin
 export const nameOffered = (id: string) => { const kept = unsaved(id).get(); if (kept) kept.offered = true }
 /** He edits a name given back to him: what is kept follows it. */
 export const editUnsavedName = (id: string, name: string) => { const kept = unsaved(id).get(); if (kept) kept.name = name }
+/** He closed the dialog without saying so: his name is there as he chooses Rename again, and is offered nowhere else. */
+const keepTypedName = (id: string, name: string) => unsaved(id).set({ name, offered: true })
 export const dropUnsavedName = (id: string) => unsaved(id).drop()
 
 // The open chats' header fields, by thread: given a name that was not saved, and why, or told it is saved.
@@ -117,9 +119,10 @@ function RenameDialog({ spec, suggester, onClose }: { spec: Open; suggester: Ren
       pending.current?.abort()
     }
   }, [])
-  // Leaving the dialog cancels the name, unless its save is still out.
-  const cancel = () => {
-    if (!busy) dropUnsavedName(spec.id)
+  // Cancel drops the name, unless its save is still out.
+  const cancel = (away: boolean) => {
+    if (!busy && away && name.trim() && name !== spec.title) keepTypedName(spec.id, name)
+    else if (!busy) dropUnsavedName(spec.id)
     onClose()
   }
 

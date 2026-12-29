@@ -19,7 +19,7 @@ import { inSentence } from './direction.ts'
 export const ADD_SERVER = 'Add a Server'
 
 export function AddServer({ onMade, onClose }: { onMade: (id: string) => void; onClose: () => void }) {
-  const { value: { name }, change, send, cancel, waiting } = useKept('server', () => ({ name: `${nameOfUser(store.data.state?.me.id ?? '')}'s server` }), newServers)
+  const { value: { name }, change, send, cancel, leave, waiting } = useKept('server', () => ({ name: `${nameOfUser(store.data.state?.me.id ?? '')}'s server` }), newServers)
   const [picture, setPicture] = useState<{ file: File; src: string } | null>(null)
   useEffect(() => () => { if (picture) URL.revokeObjectURL(picture.src) }, [picture])
   const [busy, setBusy] = useState(false)
@@ -57,7 +57,7 @@ export function AddServer({ onMade, onClose }: { onMade: (id: string) => void; o
       title="Create Your Server"
       sub="You can change the name and the icon later."
       className="add-server"
-      onClose={() => { cancel(); onClose() }}
+      onClose={(away) => { leave(away); onClose() }}
       onSubmit={(close) => void create(close)}
       footer={(close) => (
         <>

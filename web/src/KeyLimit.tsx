@@ -3,6 +3,7 @@
 
 import { useRef, useState, type ReactNode } from 'react'
 import { call } from './api.ts'
+import { useTyped } from './kept.ts'
 import { Dialog } from './Dialog.tsx'
 import { FormError } from './ErrorNote.tsx'
 import { failureText } from './failure.ts'
@@ -25,7 +26,7 @@ export function dollars(typed: string): number | null {
 }
 
 /** What both have: one thing saved at a time, or taken off, and shut once the hub has it. */
-function LimitDialog({ account, title, name, set, amount, children, onClose }: { account: PlanAccount; title: string; name: string; /** What is set now; undefined: none. */ set: object | undefined; /** What is typed; null: not to be saved. */ amount: object | null; children: ReactNode; onClose: () => void }) {
+function LimitDialog({ account, title, name, set, amount, children, onClose }: { account: PlanAccount; title: string; name: string; /** What is set now; undefined: none. */ set: object | undefined; /** What is typed; null: not to be saved. */ amount: object | null; children: ReactNode; onClose: (away: boolean) => void }) {
   const [saving, setSaving] = useState<'save' | 'remove' | null>(null)
   const [error, setError] = useState<string | null>(null)
   const out = useRef(false)
@@ -70,10 +71,10 @@ function LimitDialog({ account, title, name, set, amount, children, onClose }: {
 }
 
 export function KeyLimit({ account, name, limit, onClose }: { account: PlanAccount; name: string; limit?: number; onClose: () => void }) {
-  const [typed, setTyped] = useState(limit === undefined ? '' : String(limit))
+  const [typed, setTyped, done] = useTyped(`key-limit:${account.id}`, limit === undefined ? '' : String(limit))
   const month = dollars(typed)
   return (
-    <LimitDialog account={account} title="Monthly limit" name={name} set={limit === undefined ? undefined : { month: limit }} amount={month === null ? null : { month }} onClose={onClose}>
+    <LimitDialog account={account} title="Monthly limit" name={name} set={limit === undefined ? undefined : { month: limit }} amount={month === null ? null : { month }} onClose={(away) => { if (!away) done(); onClose() }}>
       <label className="field">
         <span className="field-label">US dollars a month</span>
         <input className="num" aria-label="US dollars a month" inputMode="decimal" enterKeyHint="done" autoComplete="off" autoFocus placeholder="25" maxLength={12} value={typed} onFocus={(e) => e.target.select()} onChange={(e) => setTyped(e.target.value)} />
@@ -93,8 +94,8 @@ const percent = (typed: string) => {
 /** How much of a login's week agents may use before they go on with another: on every computer, and on one of its own. */
 export function UsageLimit({ account, name, onClose }: { account: PlanAccount; name: string; onClose: () => void }) {
   const nameOf = useMachineName(), machines = account.own_limit_on ?? [], several = machines.length > 1
-  const [all, setAll] = useState(String((several ? account.own_limit?.all : ownLimit(account, machines[0])) ?? ''))
-  const [own, setOwn] = useState<Record<string, string>>(() => Object.fromEntries(machines.map((m) => [m, String(account.own_limit?.on?.[m] ?? '')])))
+  const [all, setAll, doneAll] = useTyped(`usage-limit:${account.id}`, String((several ? account.own_limit?.all : ownLimit(account, machines[0])) ?? ''))
+  const [own, setOwn, doneOwn] = useTyped<Record<string, string>>(`usage-limit-on:${account.id}`, Object.fromEntries(machines.map((m) => [m, String(account.own_limit?.on?.[m] ?? '')])))
   const each = several ? machines.map((m) => [m, percent(own[m]!)] as const) : machines.map((m) => [m, undefined] as const)
   const every = percent(all), some = every !== undefined || each.some(([, v]) => v !== undefined)
   const amount = every === null || each.some(([, v]) => v === null) || !some ? null : { week: { ...(every !== undefined && { all: every }), on: Object.fromEntries(each.map(([m, v]) => [m, v ?? null])) } }
@@ -103,7 +104,7 @@ export function UsageLimit({ account, name, onClose }: { account: PlanAccount; n
     <span className="usage-limit-field"><input className="num" aria-label={`${label}, per cent of the week`} inputMode="numeric" enterKeyHint="done" autoComplete="off" autoFocus={first} placeholder={placeholder} maxLength={4} value={value} onFocus={(e) => e.target.select()} onChange={(e) => set(e.target.value)} /><span aria-hidden="true">%</span></span>
   )
   return (
-    <LimitDialog account={account} title="Usage limit" name={name} set={account.own_limit && { week: account.own_limit }} amount={amount} onClose={onClose}>
+    <LimitDialog account={account} title="Usage limit" name={name} set={account.own_limit && { week: account.own_limit }} amount={amount} onClose={(away) => { if (!away) (doneAll(), doneOwn()); onClose() }}>
       <div className="field usage-limit">
         <div className="usage-limit-now">
           <span>Used this week</span><b className="num">{used === null ? '' : `${Math.round(used)}%`}</b>

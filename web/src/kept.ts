@@ -1,9 +1,9 @@
 // What he typed in a form is his until he has finished with it: sent and taken, or cancelled. A form that
-// closed before that (another chat opened, or closed while the hub had yet to answer) opens again as he left
+// closed before that (another chat opened, swiped away, or closed while the hub had yet to answer) opens again as he left
 // it, and a refusal that comes once it is closed is said. Per account, in this page's memory; words worth
 // writing twice (`lasting`) also on the device, as a draft is, and gone from it at sign-out with the drafts.
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useReducer, useRef, useState, type SetStateAction } from 'react'
 import { writer } from './input-owner.ts'
 import { keepText } from './keep-text.ts'
 import { store } from './store.ts'
@@ -69,7 +69,7 @@ export function useKept<T extends object>(place: string, start: () => T, making:
   const waiting = useWaiting(making)
   const [at] = useState(() => keptAt<T>(place, lasting))
   const [value, setValue] = useState<T>(() => reopened(start(), at.get()))
-  const form = useRef({ open: false, sending: false })
+  const form = useRef({ open: false, sending: false, away: false })
   useEffect(() => {
     const it = form.current
     it.open = true
@@ -90,7 +90,7 @@ export function useKept<T extends object>(place: string, start: () => T, making:
       at.drop()
       return answer
     } catch (error) {
-      if (isCalledOff(error)) at.drop()
+      if (isCalledOff(error) && !form.current.away) at.drop()
       if (!form.current.open && at.mine()) store.fail(because(notDone, error))
       throw error
     } finally {
@@ -104,5 +104,29 @@ export function useKept<T extends object>(place: string, start: () => T, making:
     if (making) callOff(making)
     if (!form.current.sending) at.drop()
   }
-  return { value, change, send, cancel, waiting }
+  /** He closed it: with `away` (Dialog.tsx) by a swipe or a press beside it, which can be a slip. Then nothing is sent either, and
+   *  what he typed stays. */
+  const leave = (away: boolean) => {
+    if (!away) return cancel()
+    Object.assign(form.current, { open: false, away: true })
+    if (making) callOff(making)
+  }
+  return { value, change, send, cancel, leave, waiting }
+}
+
+const forgets = new Map<string, ReturnType<typeof setTimeout>>()
+/**
+ * As useState, for what he types in a form that he can leave by mistake: it is there as he opens it again, until `done` (sent,
+ * saved or cancelled). `place`: which form it is, and about what. `minutes`: for how long after he left, for what should not
+ * lie about.
+ */
+export function useTyped<T>(place: string, start: T, minutes?: number): [T, (next: SetStateAction<T>) => void, () => void] {
+  const at = useMemo(() => keptAt<{ typed: T }>(place), [place])
+  const [, drawn] = useReducer((n: number) => n + 1, 0)
+  useEffect(() => {
+    clearTimeout(forgets.get(at.key))
+    return () => { if (minutes && at.get()) forgets.set(at.key, setTimeout(at.drop, minutes * 60_000)) }
+  }, [at, minutes])
+  const read = () => { const was = at.get(); return was ? was.typed : start }
+  return [read(), (next) => { at.set({ typed: next instanceof Function ? next(read()) : next }); drawn() }, () => { at.drop(); drawn() }]
 }

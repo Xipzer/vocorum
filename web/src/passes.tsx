@@ -3,6 +3,7 @@
 // it is drawn, and it reaches the agent here only by a press.
 import { useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import type { Channel } from './api.ts'
+import { useTyped } from './kept.ts'
 import { call } from './api.ts'
 import { PressButton } from './PressButton.tsx'
 import { StopButton } from './StopButton.tsx'
@@ -127,13 +128,16 @@ function OwnPass({ pass, first, open }: { pass: Pass; first: boolean; open: (spe
 }
 
 function Question({ pass, question: q }: { pass: Pass; question: PassQuestion }) {
-  const [text, setText] = useState<string | null>(null), [busy, setBusy] = useState<string | null>(null)
+  // What he has begun to write stays his with Back and with a look at another chat.
+  const [typed, setTyped, sent] = useTyped<string | null>(`pass-answer:${q.id}`, null), [writing, setWriting] = useState(false)
+  const text = writing || q.state === 'draft' ? typed : null, setText = (next: string) => { setTyped(next); setWriting(true) }
+  const [busy, setBusy] = useState<string | null>(null)
   const card = useRef<HTMLElement>(null)
   const who = pass.calls ?? 'Your friend', draft = text ?? (q.state === 'draft' ? q.answer ?? '' : null)
-  const say = (body: { act: string; text?: string }) => { setBusy(body.act); return call(`/client/pass-questions/${q.id}`, { method: 'POST', body: JSON.stringify(body) }).then(() => { setText(null); return loadPasses() }, (e) => { orSay('That did not reach the hub.')(e); return false }).finally(() => setBusy(null)) }
+  const say = (body: { act: string; text?: string }) => { setBusy(body.act); return call(`/client/pass-questions/${q.id}`, { method: 'POST', body: JSON.stringify(body) }).then(() => { sent(); setWriting(false); return loadPasses() }, (e) => { orSay('That did not reach the hub.')(e); return false }).finally(() => setBusy(null)) }
   const beside = (act: string) => busy !== null && busy !== act
   // His own answer: the box takes the keys, and it and its Send stand whole over the message box.
-  const own = text !== null
+  const own = writing
   useLayoutEffect(() => {
     if (!own) return
     card.current!.querySelector('textarea')!.focus({ preventScroll: true })
@@ -153,8 +157,8 @@ function Question({ pass, question: q }: { pass: Pass; question: PassQuestion })
         {draft !== null
           ? <PressButton key="send" className="button primary" disabled={beside('send') || !draft.trim()} onPress={() => say({ act: 'send', text: draft })}>Send to {inSentence(who)}</PressButton>
           : q.state === 'waits' && <PressButton key="agent" className="button success" disabled={beside('agent')} onPress={() => say({ act: 'agent' })}>Let my agent answer</PressButton>}
-        {draft === null && <button className="button" disabled={busy !== null} onClick={() => setText('')}>Answer myself</button>}
-        {text !== null && q.state !== 'draft' && <button className="button" disabled={busy !== null} onClick={() => setText(null)}>Back</button>}
+        {draft === null && <button className="button" disabled={busy !== null} onClick={() => setText(typed ?? '')}>Answer myself</button>}
+        {text !== null && q.state !== 'draft' && <button className="button" disabled={busy !== null} onClick={() => setWriting(false)}>Back</button>}
         <PressButton className="button" disabled={beside('decline')} onPress={() => say({ act: 'decline' })}>Don’t answer</PressButton>
       </div>
     </section>

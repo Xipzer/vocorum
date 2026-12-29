@@ -1,12 +1,14 @@
 // What he typed in a form he left before the hub answered is still his (kept.ts): a refusal that comes after
-// is said, and the form opens again with his words. Cancelled, or taken by the hub, it opens empty.
+// is said, and the form opens again with his words, as it does when he left it by a slip. Cancelled, or taken by the hub, it
+// opens empty.
 // Both engines (FOLD_ENGINE=webkit).
 
 import { ChannelType, type ForumChannel } from 'discord.js'
 import type { Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
-import { behaviour, startFold, type Fold } from './fold-kit.ts'
+import { atRest, behaviour, startFold, type Fold } from './fold-kit.ts'
 import { waitFor } from './helpers.ts'
+import { pull } from './phone-attach-kit.ts'
 
 let f: Fold, forum: ForumChannel
 beforeAll(async () => {
@@ -109,6 +111,25 @@ for (const form of FORMS) {
     await p.context().close()
   }, 60_000)
 
+  // The agent's own form and a post are left another way (Modal.tsx, Forum.tsx).
+  if (/^Create/.test(form.name)) for (const phone of [false, true]) test.skipIf(!behaviour)(`${form.name}, ${phone ? 'a phone' : 'a computer'}: left by a slip, his words are there again`, async () => {
+    const p = await f.page('desktop', {}, { touch: phone })
+    await f.go(p, `#/c/${f.demo.kimaki.id}`)
+    const words = await typed(p, form), card = dialog(p, form.name)
+    const ways = [escape, () => p.mouse.click(4, 4), () => p.evaluate(() => history.back()), phone
+      ? async () => { const at = (await card.locator('.grab').boundingBox())!; await pull(p, [at.x + at.width / 2, at.y + at.height / 2], 300) }
+      : () => card.getByRole('button', { name: 'Close' }).click()]
+    for (const way of ways) {
+      if (phone) { await p.setViewportSize({ width: 390, height: 844 }); await atRest(p) }
+      await way(p)
+      await form.fields(p).first().waitFor({ state: 'detached' })
+      if (phone) await p.setViewportSize({ width: 1440, height: 900 })
+      await form.open(p)
+      expect(await values(p, form)).toEqual(words)
+    }
+    await p.context().close()
+  }, 60_000)
+
   test.skipIf(!behaviour)(`${form.name}: cancelled, it opens afresh`, async () => {
     const p = await f.page('desktop')
     await f.go(p, `#/c/${f.demo.kimaki.id}`)
@@ -190,4 +211,42 @@ test.skipIf(!behaviour)('a key is never written on the device, asked for in one 
   expect(await values(p, answer)).toEqual(['The long words', ''])
   expect(await key.inputValue()).toBe('prefilled-one')
   await p.context().close()
+}, 60_000)
+
+// Off the line the form waits: left by a slip nothing is sent once the hub is back, and the words are still his.
+test.skipIf(!behaviour)('Create Channel: left while it waits for the hub, it is not made, and its name is there again', async () => {
+  const form = FORMS.find((x) => x.name === 'Create Channel')!, p = await f.page('desktop')
+  await f.go(p, `#/c/${f.demo.kimaki.id}`)
+  const words = await typed(p, form)
+  let off = true, sent = 0
+  await p.route(form.route, (r) => { if (r.request().method() !== 'POST') return r.fallback(); if (off) return r.abort('internetdisconnected'); sent++; return r.fulfill({ status: 403, json: { error: 'No' } }) })
+  await form.submit(p)
+  await p.waitForTimeout(500)
+  await escape(p)
+  await form.fields(p).first().waitFor({ state: 'detached' })
+  off = false
+  await p.waitForTimeout(3000)
+  expect(sent).toBe(0)
+  await form.open(p)
+  expect(await values(p, form)).toEqual(words)
+  await p.context().close()
+}, 60_000)
+
+test.skipIf(!behaviour)('a new secret, half typed: Settings closed and opened again, all of it is there; added, it is empty', async () => {
+  const p = await f.page('desktop')
+  try {
+    await f.go(p, '#/settings/secrets')
+    const name = p.getByRole('textbox', { name: 'Name', exact: true }), value = p.getByLabel('Value', { exact: true })
+    await name.fill('OAK_KEY')
+    await value.fill('made-up-value')
+    await f.go(p, `#/c/${f.demo.kimaki.id}`)
+    await name.waitFor({ state: 'detached' })
+    await p.evaluate(() => { location.hash = '#/settings/secrets' })
+    await name.waitFor()
+    expect([await name.inputValue(), await value.inputValue()]).toEqual(['OAK_KEY', 'made-up-value'])
+    // In this window's memory alone.
+    expect(await p.evaluate(() => JSON.stringify({ ...localStorage, ...sessionStorage }).includes('made-up-value'))).toBe(false)
+    await p.getByRole('button', { name: 'Add', exact: true }).click()
+    await expect.poll(async () => [await name.inputValue(), await value.inputValue()]).toEqual(['', ''])
+  } finally { await p.context().close() }
 }, 60_000)

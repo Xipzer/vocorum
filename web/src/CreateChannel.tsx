@@ -33,7 +33,7 @@ const TYPES = [
 type TypeId = (typeof TYPES)[number]['id']
 
 export function CreateChannelDialog({ guildId, category = false, parent: given, categories, copy, machine, onClose }: { /** Server settings: which of them it goes in is chosen here, and he stays there. */ categories?: Channel[]; guildId: string; category?: boolean; /** The category the new channel goes in: its "+" opened this. */ parent?: { id: string; name?: string | null }; copy?: Channel; machine?: string; onClose: () => void }) {
-  const { value: { name, type, secret, plan, into }, change, send, cancel, waiting } = useKept(`${category ? 'category' : 'channel'}:${guildId}:${given?.id ?? ''}:${copy?.id ?? ''}${machine ? `:${machine}` : ''}`, () => ({
+  const { value: { name, type, secret, plan, into }, change, send, leave, waiting } = useKept(`${category ? 'category' : 'channel'}:${guildId}:${given?.id ?? ''}:${copy?.id ?? ''}${machine ? `:${machine}` : ''}`, () => ({
     name: copy?.name ?? '', type: TYPES.find((t) => Number(t.id) === copy?.type)?.id ?? ('0' as TypeId), secret: false, plan: null as AgentPlan, into: '',
   }), newChannelsIn(guildId))
   // Its category can be deleted meanwhile: then it is made outside of any, where the others of it went.
@@ -96,7 +96,7 @@ export function CreateChannelDialog({ guildId, category = false, parent: given, 
       title={`Create ${what}`}
       sub={under && !category ? `in ${inSentence(under.name ?? '')}` : undefined}
       className="create-channel"
-      onClose={() => { cancel(); onClose() }}
+      onClose={(away) => { leave(away); onClose() }}
       onSubmit={create}
       footer={(close) => (
         <>

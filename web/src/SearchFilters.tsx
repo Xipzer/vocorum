@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useTyped } from './kept.ts'
 import { Dialog } from './Dialog.tsx'
 import { Icon } from './icons.tsx'
 import { focusHome } from './live-rows.ts'
@@ -44,7 +45,7 @@ export function SearchFilters({ query, people, channels, advanced, media, onAppl
   onApply: (query: string) => void; onClose: () => void
 }) {
   const [original] = useState(() => split(query, advanced, media))
-  const [draft, setDraft] = useState(original.filters)
+  const [draft, setDraft, done] = useTyped(`filters:${query}`, original.filters)
   const selected = dateKeys.filter(k => draft[k]?.length)
   const update = (key: Key, values: string[]) => setDraft(old => ({ ...old, [key]: values }))
   const field = (key: Key, title: string, hint: string, choices: Choice[], placeholder: string, multiple = false) => {
@@ -66,7 +67,7 @@ export function SearchFilters({ query, people, channels, advanced, media, onAppl
   const combined = draft === original.filters ? query : [original.words, ...Object.entries(draft).flatMap(([key, values]) => values.map(v => `${key}:${filterValue(v)}`))].filter(Boolean).join(' ')
   const has = ['link', 'file', 'image', ...(media ? ['video', 'media'] : []), 'pin']
   const incomplete = selected.some(k => !draft[k]?.[0]) || combined.length > 500
-  return <Dialog title="Filters" className="search-filters" onClose={onClose} onSubmit={close => {
+  return <Dialog title="Filters" className="search-filters" onClose={(away) => { if (!away) done(); onClose() }} onSubmit={close => {
     if (!incomplete) { onApply(combined); close() }
   }} footer={close => <>
     <button type="button" className="link-button" onClick={() => setDraft({})}>Clear Filters</button>
