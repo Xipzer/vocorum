@@ -88,15 +88,15 @@ wrap(window,"fetch",(_,[to,how])=>sent(how?.method||to?.method));wrap(Navigator.
 wrap(XMLHttpRequest.prototype,"open",(ask,[how])=>asks.set(ask,how));wrap(XMLHttpRequest.prototype,"send",(ask)=>sent(asks.get(ask)));
 const kept=async()=>{const all=Uint8Array.from(atob(sessionStorage.getItem(PLACE)),(c)=>c.charCodeAt(0));return JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:SEAL,iv:all.slice(0,12)},seal,all.slice(12))))};
 const fill=(el,to)=>{if(tick(el))return el.click();Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el),"value").set.call(el,to);el.dispatchEvent(new Event("input",{bubbles:true}));if(el.options)el.dispatchEvent(new Event("change",{bubbles:true}))};
-const come=({href,scrolls,fields})=>new Promise((done)=>{from=href;rest=fields;const began=performance.now(),his=["pointerdown","wheel","keydown","touchstart"];let quiet=began,held=0,over;
+const come=({href,scrolls,fields})=>new Promise((done)=>{from=href;rest=fields;const began=performance.now(),his=["pointerdown","wheel","keydown","touchstart"];let quiet=began,held=0,met=0,moved=began,over;
 const end=()=>{over=true;watch.disconnect();for(const k of his)removeEventListener(k,end,true);done()};
 const watch=new MutationObserver(()=>{quiet=performance.now()});watch.observe(document,{childList:true,subtree:true});for(const k of his)addEventListener(k,end,true);
 const look=()=>{if(over)return;const at=performance.now();const late=at-began>4000;if(late)done();
 if(location.href===href&&document.readyState!=="loading"){if(at-quiet>500||late)rest=rest.filter(([to,kind,was,value])=>{const el=document.querySelector(to);if(!el)return true;
 if(field(el)&&el.type+"/"+el.name===kind&&!hides(el)&&!el.disabled&&!el.readOnly&&now(el)===was){typed.set(el,was);fill(el,value)}return false});
 let there=!rest.length;for(const[to,x,y]of scrolls){const el=to===":root"?document.scrollingElement:document.querySelector(to);if(el&&to!==":root")scrolled.add(el);
-if(el&&(Math.abs(el.scrollTop-y)>1||Math.abs(el.scrollLeft-x)>1))el.scrollTo({left:x,top:y,behavior:"instant"});if(!el||Math.abs(el.scrollTop-y)>1)there=false}
-held=there?held+1:0;if(held>2)return end()}if(document.readyState==="complete"&&at-quiet>1000){if(!rest.length)return end();done()}if(at-began>20000)return end();requestAnimationFrame(look)};look()});
+if(el&&(Math.abs(el.scrollTop-y)>1||Math.abs(el.scrollLeft-x)>1)){moved=at;el.scrollTo({left:x,top:y,behavior:"instant"})}if(!el||Math.abs(el.scrollTop-y)>1)there=false}
+held=there?held+1:0;if(held>2){met||=at;done();if(at-moved>600||at-met>3000)return end()}}if(!held&&document.readyState==="complete"&&at-quiet>1000){if(!rest.length)return end();done()}if(at-began>20000)return end();requestAnimationFrame(look)};look()});
 addEventListener("focusin",({target:el})=>{if(field(el)){hides(el);if(!before.has(el))before.set(el,now(el))}},true);
 for(const k of["input","change"])addEventListener(k,({target:el,isTrusted})=>{if(!isTrusted||!field(el)||(picks(el)?!sends(el)||el.options&&el.multiple:k==="change"))return;rest=rest.filter(([to])=>document.querySelector(to)!==el);if(!typed.has(el))typed.set(el,!tick(el)&&before.has(el)?before.get(el):first(el));save()},true);
 addEventListener("scroll",({target:el})=>{if(el instanceof Element)scrolled.add(el);save()},{capture:true,passive:true});
@@ -491,6 +491,20 @@ test.skipIf(!behaviour)('what was sent is not in the box again', async () => {
   await s.locator('#say').click(); await p.keyboard.type('hello there'); await p.waitForTimeout(500); await p.keyboard.press('Enter')
   await away(1500); await back(); await shown()
   expect(await s.locator('#say').inputValue()).toBe('')
+  await p.context().close()
+}, 60_000)
+test.skipIf(!behaviour)('a site that begins at its own top, again and again for a while, does not keep him there', async () => {
+  const { p, s, away, back, shown } = await half(`<div style="height:9000px"></div><script>let n = 0; const top = setInterval(() => { if (Math.abs(scrollY) < 4 ? ++n > 1 : ++n > 30) clearInterval(top); else scrollTo(0, 0) }, 50)</script>`)
+  await p.waitForTimeout(800)
+  await s.locator('body').evaluate(() => { scrollTo(0, 1300) })
+  await away(); await back(); await shown()
+  await p.waitForTimeout(2500)
+  expect(await s.locator('body').evaluate(() => Math.round(scrollY))).toBe(1300)
+  // And when he moves on himself, it lets go at once.
+  await away(); await back(); await shown()
+  await pop(p).locator('.wss-frame').hover(); await p.mouse.wheel(0, 400)
+  await p.waitForTimeout(2500)
+  expect(await s.locator('body').evaluate(() => Math.round(scrollY))).not.toBe(1300)
   await p.context().close()
 }, 60_000)
 test.skipIf(!behaviour)('he only looks in for a moment: his words stay', async () => {
