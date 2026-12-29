@@ -2,6 +2,7 @@
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
 import { ready, startFold, type Fold } from './fold-kit.ts'
+import { pairedDevice } from './helpers.ts'
 
 let f: Fold
 beforeAll(async () => { if (ready) f = await startFold() }, 90_000)
@@ -71,4 +72,38 @@ test.skipIf(!ready)('a colour theme taken back leaves the theme he had, and so d
     await swatch('Colour theme', 'None')
     expect(await shown()).toBe('ash none')
   } finally { await p.context().close() }
+}, 60_000)
+
+test.skipIf(!ready)('a page of what is his everywhere reads it anew as another of his devices sets it, and logging out all others never says more than it did', async () => {
+  const other = await pairedDevice(f.hub, 'Pier tablet'), old = await pairedDevice(f.hub, 'Old phone')
+  const p = await f.page()
+  const row = (name: string) => p.locator('.settings-content').getByText(name, { exact: true }).first()
+  const held = Promise.withResolvers<void>()
+  try {
+    await settings(p, 'Secrets')
+    await p.getByText('No secrets yet.').waitFor()
+    await other.json('/client/secrets', { method: 'POST', json: { name: 'HARBOUR_KEY', value: 'made up', machines: [] } })
+    await row('HARBOUR_KEY').waitFor()
+    await other.json('/client/secrets/HARBOUR_KEY', { method: 'DELETE' })
+    await p.getByText('No secrets yet.').waitFor()
+
+    await p.locator('.settings-nav-item', { hasText: 'Devices' }).click()
+    await row('Old phone').waitFor()
+    const { devices } = await other.json('/client/devices') as { devices: Array<{ id: string; name: string }> }, id = devices.find((d) => d.name === 'Old phone')!.id
+    await other.json(`/client/devices/${id}`, { method: 'PATCH', json: { name: 'Lamp phone' } })
+    await row('Lamp phone').waitFor()
+
+    // The list changes while he logs the others out: it stops there, and does not say they are gone.
+    let asked = 0
+    await p.route('**/client/devices/*', async (r) => { if (r.request().method() === 'DELETE' && !asked++) await held.promise; await r.continue() })
+    await p.getByRole('button', { name: 'Log Out All Other Devices' }).click()
+    await p.getByRole('alertdialog').getByRole('button', { name: /^Log Out/ }).click()
+    await expect.poll(() => asked).toBe(1)
+    await other.json(`/client/devices/${id}`, { method: 'PATCH', json: { name: 'Mill phone' } })
+    await row('Mill phone').waitFor()
+    held.resolve()
+    await p.getByText('Your devices changed. Check who is still here.').waitFor()
+    expect(await p.getByText(/logged out\./).count()).toBe(0)
+    expect(asked).toBe(1)
+  } finally { held.resolve(); await p.context().close(); void old }
 }, 60_000)

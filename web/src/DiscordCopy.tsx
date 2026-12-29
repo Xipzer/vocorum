@@ -12,6 +12,7 @@ import { Feedback, Group, Item, Radios, useFeedback } from './SettingsKit.tsx'
 import { Switch } from './Switch.tsx'
 import { store, THREAD_TYPES, useStore } from './store.ts'
 import { Outlines } from './Outlines.tsx'
+import { useWhenCut } from './hub-away.ts'
 import { refused } from './known.ts'
 import { NotLoaded } from './NotLoaded.tsx'
 import { hubAway } from './writes.ts'
@@ -59,6 +60,7 @@ function useCopy(owner: boolean, scope: string) {
     if (!owner || current.saving) return
     read(true)
   }, [owner, viewer])
+  useWhenCut(() => { if (owner && !current.saving) read() })
   const save = (value: boolean | null) => {
     setAsking(null)
     if (!copy || current.copy !== copy || current.saving || access !== store.data.viewerVersion || !store.data.state?.hub_owner) return

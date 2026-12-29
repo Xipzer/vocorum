@@ -5,7 +5,7 @@
 import { useContext, useEffect, useRef, useState } from 'react'
 import { api, type VoiceNotesHere } from './api.ts'
 import { Button, type Interact } from './components.tsx'
-import { useWhenBack } from './hub-away.ts'
+import { useWhenBack, useWhenCut } from './hub-away.ts'
 import { Icon } from './icons.tsx'
 import { refused } from './known.ts'
 import { PressButton } from './PressButton.tsx'
@@ -37,6 +37,7 @@ function useVoiceNotes(note?: Note, off = false, show: (said: VoiceNotesHere, se
     return () => { open.current = false; clearInterval(timer) }
   }, [moving, again, off])
   useWhenBack(lost && again !== null, () => setAgain((n) => (n ?? 0) + 1))
+  useWhenCut(() => setAgain((n) => n === null ? n : n + 1))
   return {
     now,
     lost,

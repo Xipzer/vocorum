@@ -174,8 +174,10 @@ onUnsure(() => {
   soon ??= setTimeout(() => { soon = undefined; readOwed() }, 1000)
 })
 onReconnect(readOwed)
+// Set on another of his devices.
+store.onEvent((type, data) => { if (type === 'SETTINGS_CHANGED' && data.by !== store.data.state?.device.id) for (const read of [...lists]) read() })
 
-/** Runs `read` once a change that got no answer may have been made. Returns the way to stop. */
+/** Runs `read` once a change that got no answer may have been made, and once one was made on another of his devices. Returns the way to stop. */
 export const onCut = (read: () => void) => {
   lists.add(read)
   return () => void lists.delete(read)

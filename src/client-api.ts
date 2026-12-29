@@ -170,6 +170,8 @@ export class NoSuchComponent extends HttpError {
 export const MESSAGE_NONCE_FEATURE = 'message-nonce'
 
 // In /client/state features: mentions can be dismissed and restored (dismissMentions).
+// What is set of all his devices on a page that reads it for itself: a page open on another of them reads it anew.
+const READ_ANEW = /^\/client\/(?:devices\/(?!pair)[^/]+|secrets(?:\/[^/]+)?|threads\/[^/]+\/secret-asks\/[^/]+|backup|talk\/setup|voice-notes\/setup|discord-copy|setup\/health\/ignore)$/
 const MENTIONS_DISMISS_FEATURE = 'mentions-dismiss'
 // In /client/state features: PATCH /client/guilds/:id/roles moves several roles at once (Members.moveRoles).
 const ROLE_POSITIONS_FEATURE = 'role-positions'
@@ -342,7 +344,10 @@ export class ClientApi {
     }
     // The one door for a guest: his short list, and nothing below is ever asked for him.
     if (this.hub.guests.is(v.userId)) return this.hub.guests.handle(req, res, pathname, v)
-    const send = (status: number, value: unknown) => endJson(res, status, value === undefined ? '' : this.hub.relativize(JSON.stringify(value)))
+    const send = (status: number, value: unknown) => {
+      if (mutating && status < 300 && READ_ANEW.test(pathname)) this.hub.events.send('SETTINGS_CHANGED', { by: device.id }, { userId: v.userId })
+      return endJson(res, status, value === undefined ? '' : this.hub.relativize(JSON.stringify(value)))
+    }
     let params: Record<string, string> | null
     if (this.hub.dock && await dockClientRoute(this.hub.dock, device.id, this.hub.access.isHubOwner(v.userId), req, method, pathname, send, async (id) => (await this.hub.store.listDevices()).some((d) => d.id === id && !d.revokedAt && this.hub.userOf(d) === v.userId), this.hub.dockListener, { options: (purpose) => this.hub.stepUp.options(v, purpose, typeof req.headers.origin === 'string' ? req.headers.origin : null), confirmed: (purpose, body) => this.hub.stepUp.confirmed(v, purpose, body, typeof req.headers.origin === 'string' ? req.headers.origin : null) }, {
       facts: async (id) => {

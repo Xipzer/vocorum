@@ -1003,11 +1003,15 @@ function DevicesPage({ add }: { add?: { current: boolean } }) {
     const request = ++revision.current
     return feedback.run(async () => {
       for (const device of targets) {
-        if (!current() || revision.current !== request) return
+        // The list came anew meanwhile: those left are still logged in, which the page must not say otherwise.
+        const same = () => { if (revision.current !== request) throw new Error('Your devices changed. Check who is still here.') }
+        if (!current()) return
+        same()
         const result = await api.revokeDevice(device.id)
-        if (!current() || revision.current !== request) return
+        if (!current()) return
         if (result.signed_out && device.current) return startAnew()
         setDevices(list => list?.filter(d => d.id !== device.id) ?? null)
+        same()
       }
     }, done).finally(() => { if (current() && revision.current === request) dismiss(); setBusy(false) })
   }

@@ -5,6 +5,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { VOICES } from '../../src/talk/voices.ts'
 import { api, type TalkSetup as Setup, type TalkStrength } from './api.ts'
+import { useWhenCut } from './hub-away.ts'
 import { refused, useWhenBack } from './known.ts'
 import { lastRead } from './last-read.ts'
 import { Icon } from './icons.tsx'
@@ -39,6 +40,7 @@ export function useTalkSetup() {
     return () => { open.current = false; clearInterval(timer) }
   }, [loading, stopped, again])
   useWhenBack(lost && again !== null, () => setAgain((n) => (n ?? 0) + 1))
+  useWhenCut(() => setAgain((n) => n === null ? n : n + 1))
   if (!now) return null
   const { strength, state, percent = 0, why } = now
   // Not known whether it was made: the hub says which it is.
