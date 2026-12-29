@@ -49,7 +49,11 @@ function goesOn(card: HTMLElement) {
 type Part = ReactNode | ((close: () => void) => ReactNode)
 const part = (p: Part, close: () => void) => (typeof p === 'function' ? p(close) : p)
 
-export function Dialog({ title, heading, sub, className, layer, bare, grab = true, exit = 100, gone = false, light, onClose, onSubmit, onEnter, footer, children }: {
+// A form and a plain card are two elements, and what a dialog does with its card (its height, a pull, the focus) begins with it.
+/** One dialog: a card over the app, and with `onSubmit` a form. */
+export const Dialog = (props: Parameters<typeof OneDialog>[0]) => <OneDialog key={props.onSubmit ? 'form' : 'card'} {...props} />
+
+function OneDialog({ title, heading, sub, className, layer, bare, grab = true, exit = 100, gone = false, light, onClose, onSubmit, onEnter, footer, children }: {
   /** The dialog's name, and its heading unless `heading` gives another. */
   title: string
   heading?: ReactNode
