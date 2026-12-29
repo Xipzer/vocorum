@@ -37,7 +37,7 @@ function why(error: unknown, on: string, name: string) {
   if (/ is inside another /.test(said)) return 'That folder is inside another project. Connect it where it is.'
   if (/^A folder named /.test(said)) return 'That name is taken in the projects folder. Connect it where it is.'
   if (status === 409) return `${machine} could not add that folder.`
-  if (status === 503) return `${machine} is offline. Start it, then try again.`
+  if (status === 503) return `${awayLine(on)}. Start it, then try again.`
   if (status === 504) return `${machine} did not answer. Try again.`
   return `Couldn't reach ${machine}. Try again.`
 }

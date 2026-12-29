@@ -2,6 +2,7 @@
 // computer whose agent works there keeps the choice, so it is read each time this opens. Last on its page, so that what
 // stands above does not move when the answer is there.
 
+import { awayLine } from './computer-away.ts'
 import { useEffect, useRef, useState } from 'react'
 import { api, type Channel, type ChannelConversation } from './api.ts'
 import { refused, useWhenBack } from './known.ts'
@@ -37,7 +38,7 @@ export function OneConversation({ channel }: { channel: Channel }) {
   useWhenCut(read)
   if (!now?.machine) return null
   const name = machineName(now.machine)
-  const why = now.state === 'away' ? `${inSentence(name)} is off or not connected.` : now.state === 'old' ? `Update ${inSentence(name)} to use this.` : null
+  const why = now.state === 'away' ? `${awayLine(now.machine)}.` : now.state === 'old' ? `Update ${inSentence(name)} to use this.` : null
   const choose = async (on: boolean) => {
     presses.current++
     setSaving(true)

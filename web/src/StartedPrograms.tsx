@@ -9,7 +9,7 @@ import { lasted } from './expected.ts'
 import { because } from './failure.ts'
 import { HoldRow } from './HoldRow.tsx'
 import { ServiceLine } from './ServiceLine.tsx'
-import { room } from './service-words.ts'
+import { memoryRoom } from './service-words.ts'
 import { lastRead } from './last-read.ts'
 import { below, Sheet, type SheetAt } from './Sheet.tsx'
 import { store, useStore } from './store.ts'
@@ -93,7 +93,7 @@ export function StartedRows({ rows, onOpen, onAsk, onStop }: { rows: Started[]; 
   return rows.map((p) => (
     <HoldRow key={p.key} className="service-hold" label={p.name} actions={[p.ids && { id: 'stop', label: 'Stop', name: `Stop ${p.name}`, icon: 'stop', tone: 'destructive', costly: true, run: (row) => onStop(p, row) }, { id: 'ask', label: 'Ask Agent', name: `Ask agent about ${p.name}`, icon: 'robot', run: (row) => onAsk(p, row) }]}>
       <button type="button" className="service-row two started" data-opens={p.thread || undefined} disabled={!p.thread} onClick={() => p.thread && onOpen(p.thread)}>
-        <ServiceLine dot={p.closed ? 'left' : 'ok'} state={p.closed ? 'Left running' : 'Running'} name={p.name} end={room(p.memory)}
+        <ServiceLine dot={p.closed ? 'left' : 'ok'} state={p.closed ? 'Left running' : 'Running'} name={p.name} end={memoryRoom(p.memory)}
           meta={[p.count > 1 && `${p.count}×`, p.ports.length > 0 && `port ${p.ports.join(', ')}`, ageIn(p.age * 1000)].filter(Boolean).join(' · ')}
           under={<span className="service-from"><Led lead={p.closed && 'Closed thread · '} text={p.from} /></span>} />
       </button>

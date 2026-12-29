@@ -9,7 +9,7 @@ import { hubNow } from './hub-clock.ts'
 import { HoldRow } from './HoldRow.tsx'
 import { lastRead } from './last-read.ts'
 import { ServiceLine } from './ServiceLine.tsx'
-import { room, SERVICE_DOT, SERVICE_LABEL, serviceBroken, short } from './service-words.ts'
+import { memoryRoom, SERVICE_DOT, SERVICE_LABEL, serviceBroken, short } from './service-words.ts'
 import { store, useStore } from './store.ts'
 import { ageIn } from './time-format.ts'
 import { whileSeen } from './while-seen.ts'
@@ -124,12 +124,12 @@ export function OtherServices({ name, services, earlier, all, onAsk }: { name: s
   const memory = services.reduce((sum, s) => sum + (s.memory ?? 0), 0)
   return (
     <div className={`service-elsewhere now-or-earlier${earlier ? ' earlier' : ''}`} inert={earlier}>
-      <h3 className="db-list-head service-head">On {name} <span className="num">{services.length}</span>{memory > 0 && <span className="db-list-says num">{room(memory)}</span>}</h3>
+      <h3 className="db-list-head service-head">On {name} <span className="num">{services.length}</span>{memory > 0 && <span className="db-list-says num">{memoryRoom(memory)}</span>}</h3>
       <div className="db-card">
         {rows.map((s) => (
           <HoldRow key={s.unit} className="service-hold" label={short(s.unit)} actions={[{ id: 'ask', label: 'Ask Agent', name: `Ask agent about ${short(s.unit)}`, icon: 'robot', run: (row) => onAsk(s, row) }]}>
             <div className={`service-row${s.error && serviceBroken(s.status) ? ' two' : ''}`}>
-              <ServiceLine dot={SERVICE_DOT[s.status]} state={SERVICE_LABEL[s.status]} name={short(s.unit)} meta={whenOf(s)} about={s.description} end={s.memory ? room(s.memory) : null}
+              <ServiceLine dot={SERVICE_DOT[s.status]} state={SERVICE_LABEL[s.status]} name={short(s.unit)} meta={whenOf(s)} about={s.description} end={s.memory ? memoryRoom(s.memory) : null}
                 under={s.error && serviceBroken(s.status) && <span className="service-why" dir="auto">{s.error}</span>} />
             </div>
           </HoldRow>

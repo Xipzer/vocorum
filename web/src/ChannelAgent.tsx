@@ -134,7 +134,7 @@ export function ChannelAgent({ agent, guildId, onChange, done }: { agent: Channe
                     <i className="settings-dot" aria-hidden="true" />
                     {m && face(m.name, 'inline')}
                     <span className="settings-radio-text"><span>{m ? machineName(m.name) : 'No agent'}</span></span>
-                    {off && <small className="channel-agent-off">Offline</small>}
+                    {off && <small className="channel-agent-off">{awayState(m)}</small>}
                   </label>
                 )
               })}

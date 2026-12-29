@@ -7,7 +7,8 @@ import { behaviour, startFold, type Fold } from './fold-kit.ts'
 
 const SHOTS = process.env['HUB_SCREENSHOTS']
 let f: Fold, away: AwayAs
-const seen = Date.parse('2026-01-05T14:02:00')
+// Some weeks ago: its day, with no year.
+const seen = new Date(Date.now() - 40 * 86_400_000).setHours(14, 2, 0, 0), DAY = new Date(seen).toLocaleDateString('en-US', { day: 'numeric', month: 'short' })
 beforeAll(async () => {
   if (!behaviour) return
   f = await startFold()
@@ -42,7 +43,7 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!behaviour)(`on a 
     if (size === 'phone') await p.getByRole('button', { name: 'Channels' }).first().click()
     await p.locator('.machines-button').first().click()
     await p.locator('.machines-panel').getByRole('tab', { name: /^Stats/ }).click()
-    await expect.poll(said, { timeout: 20_000 }).toBe('Asleep or off, last seen Jan 5')
+    await expect.poll(said, { timeout: 20_000 }).toBe(`Asleep or off, last seen ${DAY}`)
     await card.getByRole('button', { name: 'Start it' }).waitFor()
     if (SHOTS) await p.screenshot({ path: `${SHOTS}/${size}-asleep.png`, animations: 'disabled' })
     now({ why: 'stopped', since: seen })
@@ -58,6 +59,55 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!behaviour)(`on a 
   } finally {
     await p.context().close()
     await comes()
+  }
+}, 90_000)
+
+// One fact, one answer: every place that tells it is read at one moment. Whoever adds one adds it here.
+test.skipIf(!behaviour)('a computer that goes is away in every place at once, for the same reason, and back in all of them', async () => {
+  const p = await f.page('desktop'), of = f.demo.website.id
+  try {
+    away = { why: null, since: null }
+    await f.go(p, `#/c/${of}`)
+    await p.locator('.app > .chat .message').first().waitFor()
+    const member = p.locator('.member', { hasText: 'workstation' }).first()
+    const places = async () => {
+      const said: Record<string, string> = {}
+      await p.waitForTimeout(300)
+      if (!await p.locator('.member').first().isVisible()) await p.locator('.chat-header').getByRole('button', { name: /members/i }).click()
+      await member.waitFor()
+      said['light'] = (await p.locator('.system-light .sys-row', { hasText: /workstation/i }).textContent())!.replace(/^\s*workstation\s*/i, '').replace(/\d.*/, '').trim()
+      said['light, its head'] = (await p.locator('.system-light').getAttribute('aria-label'))!.split(', Online')[0]!.split(', ')[0]!
+      said['list'] = await p.locator('.category-name').first().getAttribute('title') ?? ''
+      said['members'] = await member.evaluate((el) => (el.matches('.away') ? el.textContent : 'there') ?? '')
+      await member.click()
+      await p.locator('.profile-body').first().waitFor()
+      said['profile'] = (await p.locator('.profile-chip').allInnerTexts()).map((s) => s.trim()).join(': ')
+      await p.keyboard.press('Escape')
+      await p.locator('.profile-body').first().waitFor({ state: 'detached' })
+      await p.locator('.machines-button').first().click()
+      await p.locator('.machines-panel').getByRole('tab', { name: /^Stats/ }).click()
+      said['Machines'] = (await p.locator('.db-machine-state').first().innerText()).split(',')[0]!
+      await p.keyboard.press('Escape')
+      return said
+    }
+    const there = await places()
+    expect(there).toMatchObject({ light: 'online', 'light, its head': 'Connected', list: '', members: 'there' })
+    expect(there['profile']).toBe('Workstation: Idle')
+    await (bot ?? f.demo.bot).destroy()
+    await p.waitForTimeout(2_500)
+    const gone = await places()
+    expect(gone).toMatchObject({ light: 'offline', 'light, its head': expect.stringMatching(/^workstation is offline$/i), list: expect.stringMatching(/: offline$/), Machines: 'Offline' })
+    expect(gone['members']).toMatch(/workstation/i)
+    expect(gone['profile']).toBe('Workstation: Offline')
+    now({ why: 'asleep', since: seen })
+    await expect.poll(async () => (await p.locator('.system-light').getAttribute('aria-label'))!).toMatch(/^workstation is asleep or off/i)
+    const asleep = await places()
+    expect(asleep).toMatchObject({ light: 'asleep or off', list: expect.stringMatching(/: asleep or off$/), Machines: 'Asleep or off' })
+    expect(asleep['members']).toMatch(/Asleep or off/)
+    expect(asleep['profile']).toMatch(/: Asleep or off, last seen /)
+  } finally {
+    await comes()
+    await p.context().close()
   }
 }, 90_000)
 

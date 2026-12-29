@@ -43,7 +43,7 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!behaviour)(`${siz
   }
 }, 120_000)
 
-for (const [why, stats, services] of [['stopped', 'No numbers while its agent is stopped.', 'No services while its agent is stopped'], ['asleep', 'No numbers while it is offline.', 'No services while it is offline']] as const) test.skipIf(!behaviour)(`its agent is away (${why}): an empty place says the same as its row`, async () => {
+for (const [why, stats, services] of [['stopped', 'No numbers while its agent is stopped.', 'No services while its agent is stopped'], ['asleep', 'No numbers while it is asleep or off.', 'No services while it is asleep or off']] as const) test.skipIf(!behaviour)(`its agent is away (${why}): an empty place says the same as its row`, async () => {
   const p = await f.page('desktop')
   try {
     await rewriteState(p, (s) => ({ ...s, machines: [M], hub_owner: true, features: [...new Set([...(s.features ?? []), 'machine-stats', 'machine-services'])] }))

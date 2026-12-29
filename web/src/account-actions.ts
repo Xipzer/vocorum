@@ -6,7 +6,7 @@
 
 import { useLayoutEffect, useRef, useState } from 'react'
 import { call } from './api.ts'
-import { awayNow } from './computer-away.ts'
+import { awayLine, awayNow } from './computer-away.ts'
 import { sideBySide } from './direction.ts'
 import { failureText } from './failure.ts'
 import { signInAt } from './login.tsx'
@@ -33,7 +33,7 @@ const KEY_PAGES: Record<string, string> = {
 }
 export const keyPage = (a: Pick<PlanAccount, 'provider'>) => KEY_PAGES[a.provider] ?? null
 
-const WHY: Record<string, string> = { timeout: 'did not answer', offline: 'is offline', unsupported: 'cannot do this yet', gone: 'no longer has it', 'signed-out': 'needs a new sign-in' }
+const WHY: Record<string, string> = { timeout: 'did not answer', unsupported: 'cannot do this yet', gone: 'no longer has it', 'signed-out': 'needs a new sign-in' }
 
 // The Hub deduplicates names case-insensitively, then answers in its own
 // order and spelling. A missing answer is different from a machine refusing.
@@ -66,7 +66,7 @@ function outcome(a: PlanAccount, action: Action, results: Result[]): string {
   // What a machine's bot says in a sentence of its own is said as it came, and by its machine where several were asked.
   const own = (r: Result) => (r.error && / .*[.!?]$/.test(r.error) ? r.error : '')
   if (results.length === 1 && own(failed[0]!)) return own(failed[0]!)
-  const why = failed.map((r) => `${machineName(r.machine)}${own(r) ? `: ${own(r).slice(0, -1)}` : ` ${WHY[r.error ?? ''] ?? r.error ?? 'refused'}`}`).join(', ')
+  const why = failed.map((r) => (r.error === 'offline' ? awayLine(r.machine) : `${machineName(r.machine)}${own(r) ? `: ${own(r).slice(0, -1)}` : ` ${WHY[r.error ?? ''] ?? r.error ?? 'refused'}`}`)).join(', ')
   return failed.length === results.length ? `Not done: ${why}` : `${done}, except: ${why}`
 }
 

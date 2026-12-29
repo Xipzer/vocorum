@@ -2,6 +2,7 @@
 // (OverviewBody) and what is scheduled; and each machine with its CPU, memory and disk while it is looked at, the
 // services, the Kimaki logs (Logs.tsx, read only) and the accounts and keys agents run on.
 
+import { wholeMemory } from './service-words.ts'
 import { AddComputer, useAddsComputers } from './AddComputer.tsx'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { OpenForm } from '../../src/form-types.ts'
@@ -12,7 +13,7 @@ import { EmbeddedPanels, InboxRead, Panel, ScheduledPanel, type Jump } from './P
 import { PanelTabs } from './PanelTabs.tsx'
 import { useKeepTab } from './tab-memory.ts'
 import { Icon } from './icons.tsx'
-import { OverviewBody, useNeedsYou, useWaits } from './Overview.tsx'
+import { leftOn, OverviewBody, useNeedsYou, useWaits } from './Overview.tsx'
 import { AskedBody, hasAsked } from './Asked.tsx'
 import { hasToday, TodayBody } from './Today.tsx'
 import { liveRows } from './live-rows.ts'
@@ -99,9 +100,7 @@ function Machines({ machines, state: fleet, earlier, live, onLog, onOpen }: { ma
           const s = live[m.name]
           const name = machineName(m.name)
           const off = m.online === false
-          // The hub counts every wait and failure on the machine; what he dismissed is his own.
-          const left = (state: 'waiting' | 'failed') => Math.max(0, m[state] - dismissed.filter((d) => d.state === state && d.machine?.toLowerCase() === m.name.toLowerCase()).length)
-          const waiting = left('waiting'), failed = left('failed')
+          const waiting = leftOn(m, 'waiting', dismissed), failed = leftOn(m, 'failed', dismissed)
           const cls = fleet !== 'read' ? 'unknown' : !m.online ? 'idle' : failed ? 'bad' : waiting ? 'warn' : 'ok'
           const cpu = s ? Math.round(s.load.at(-1) ?? 0) : null
           return (
@@ -134,7 +133,7 @@ function Machines({ machines, state: fleet, earlier, live, onLog, onOpen }: { ma
                   <Meter label="CPU" of="cpu" value={cpu!} detail={`${s.cpu.length} ${s.cpu.length === 1 ? 'core' : 'cores'}`}>
                     <Spark values={s.load} />
                   </Meter>
-                  <Meter label="Memory" of="memory" value={pct(s.mem.used, s.mem.total)} detail={`${gb(s.mem.used)} of ${gb(s.mem.total)}`} />
+                  <Meter label="Memory" of="memory" value={pct(s.mem.used, s.mem.total)} detail={`${wholeMemory(s.mem.used)} of ${wholeMemory(s.mem.total)}`} />
                   <Meter label="Disk" of="disk" value={pct(s.disk.used, s.disk.total)} detail={`${gb(s.disk.total - s.disk.used)} free`} />
                 </div>
               ) : off && liveOn ? (

@@ -48,7 +48,7 @@ import { E } from './emoji.tsx'
 import { Markdown, type MarkdownContext } from './markdown.tsx'
 import { Attachments, Embeds } from './Media.tsx'
 import { mayShare } from './guests/guests.ts'
-import { awayState } from './computer-away.ts'
+import { awayState, howAway } from './computer-away.ts'
 import { STATE_WORDS, stateName, type StateWord } from './state-words.ts'
 import { friendBy } from './friends/connect.ts'
 import { agentIn, authorName, chatsRead, type ListedChats, DM_GUILD, dmName, grantGuard, grantOf, isDm, machineOf, mentionsUser, nameOfChannel, nameOfUser, nameVersion, placeName, readable, rolesHere, sameShown, sameThing, shownAuthor, snowflakeGt, store, useGrant, useLast, useLasts, useLifecycle, useLinkedSessions, useMachineName, useMessageCount, usePresences, useSearchState, useStore, useTyping } from './store.ts'
@@ -3070,7 +3070,7 @@ export function MembersPanel({ channelId, onClose }: { channelId: string; onClos
     if (compact) return notes
     if (u.bot && p?.activity && !p.machines?.length) notes.push(p.activity)
     for (const d of p?.devices ?? []) notes.push(sideBySide([`${d.name}${d.visible ? '' : ' (away)'}`, where(d.channel_id)]))
-    if (u.bot && p?.machines?.length) notes.push(p.machines.map((m) => `${machineName(m.machine)}${m.online ? '' : ' (offline)'}`).join(', '))
+    if (u.bot && p?.machines?.length) notes.push(p.machines.map((m) => `${machineName(m.machine)}${m.online ? '' : ` (${howAway(m.machine).toLowerCase()})`}`).join(', '))
     return notes
   }
   const row = (u: (typeof state.users)[number]) => {

@@ -12,7 +12,7 @@ import { haptic } from './haptics.ts'
 import { Icon, type IconName } from './icons.tsx'
 import { DrawerClose, sessionActions, type SheetAt, type SheetSpec } from './Sheet.tsx'
 import { longDay, machineLabel, plain } from './text.ts'
-import { awaySince, useComputer } from './computer-away.ts'
+import { awaySince, awayState, useComputer } from './computer-away.ts'
 import { authorName, store, usePresence, useStore, useTyping } from './store.ts'
 import { goTo } from './layers.ts'
 import { liveCustom, ownStatus, STATUS_TEXT } from './Status.tsx'
@@ -115,7 +115,7 @@ function ProfileCard({ of, channelId, finish, self, current }: { of: ProfileOf; 
   const user = state.users.find(u => u.id === of.user.id) ?? of.user
   const me = user.id === state.me.id
   const running = machine ? p?.machines?.find((m) => m.machine.toLowerCase() === machine.toLowerCase()) : undefined
-  const status = machine ? (running?.online ? 'online' : 'offline') : me ? ownStatus(state, p) : (p?.status ?? 'offline')
+  const status = machine ? ((computer ? computer.online : running?.online) ? 'online' : 'offline') : me ? ownStatus(state, p) : (p?.status ?? 'offline')
   const custom = user.bot ? null : liveCustom(me ? state.user_status?.custom_status : p?.custom_status)
   const name = authorName(state.machine_bots, user, machine)
   const friend = user.bot ? undefined : friendBy(user.id)
@@ -234,7 +234,7 @@ function ProfileCard({ of, channelId, finish, self, current }: { of: ProfileOf; 
           {(user.bio || writes) && <div className="profile-heading">Bio</div>}
           {user.bio ? <div className="profile-bio" dir="auto"><WordsWithLinks text={user.bio} /></div>
             : writes && <button className="profile-write" onClick={() => { const go = () => sessionActions.settings?.('bio'); if (chrome) finish(go); else go() }}>Write something about yourself</button>}
-          {machine && <><div className="profile-heading">Machine</div><div className="profile-user">{machineLabel(machine)} · {STATUS_TEXT[status]}</div></>}
+          {machine && <><div className="profile-heading">Machine</div><div className="profile-user">{machineLabel(machine)} · {status === 'offline' ? awayState(computer) : STATUS_TEXT[status]}</div></>}
           {since && <div className="profile-since">
             <div className="profile-heading">Member Since</div>
             <time dateTime={since}>{longDay(since)}</time>

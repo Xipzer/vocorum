@@ -23,7 +23,7 @@ import { Empty } from './Empty.tsx'
 import { Panel } from './Panels.tsx'
 import { PanelTabs } from './PanelTabs.tsx'
 import { ServiceLine } from './ServiceLine.tsx'
-import { room, SERVICE_DOT, SERVICE_LABEL, serviceBroken, short } from './service-words.ts'
+import { memoryRoom, wholeMemory, SERVICE_DOT, SERVICE_LABEL, serviceBroken, short } from './service-words.ts'
 import { lastRead } from './last-read.ts'
 import { Outline, Unread } from './LoadingRows.tsx'
 import { Outlines } from './Outlines.tsx'
@@ -42,7 +42,6 @@ import { Waits } from './WaitRing.tsx'
 import { inSentence, sideBySide } from './direction.ts'
 import { hubNow } from './hub-clock.ts'
 
-const wholeGb = (bytes: number) => `${Math.round(bytes / 1e9)} GB`
 
 function until(iso: string | null): string {
   if (!iso) return ''
@@ -234,7 +233,7 @@ function ServiceRow({ service: s, status, tools }: { service: Service; status: S
   return (
     <HoldRow className="service-hold" label={short(s.unit)} actions={actions}>
       <button type="button" className="service-row" onClick={() => tools.open(s.unit)}>
-        <ServiceLine dot={SERVICE_DOT[status]} state={SERVICE_LABEL[status]} name={short(s.unit)} meta={whenOf(s, status, tools)} about={s.description} end={memory ? room(memory) : null} />
+        <ServiceLine dot={SERVICE_DOT[status]} state={SERVICE_LABEL[status]} name={short(s.unit)} meta={whenOf(s, status, tools)} about={s.description} end={memory ? memoryRoom(memory) : null} />
       </button>
     </HoldRow>
   )
@@ -418,7 +417,7 @@ export function ServicesPanel({ onClose, onOpen, scope }: { onClose: () => void;
   )
   const byAgents = (found: Started[], few = false) => found.length > 0 && (
     <>
-      <h3 className="db-list-head service-head">Started by agents <span className="num">{found.length}</span><span className="db-list-says num">{room(found.reduce((sum, p) => sum + p.memory, 0))}</span></h3>
+      <h3 className="db-list-head service-head">Started by agents <span className="num">{found.length}</span><span className="db-list-says num">{memoryRoom(found.reduce((sum, p) => sum + p.memory, 0))}</span></h3>
       <div className="db-card">
         <StartedRows rows={few ? firstOf(found) : found} onOpen={onOpen} onAsk={(p, from) => asking.ask(askAbout(p), from)} onStop={stopping.ask} />
         {few && firstOf(found).length < found.length && <button type="button" className="service-project" onClick={() => { setFilter('by agents'); listBox.current?.scrollTo(0, 0) }}><b>Show all {found.length}</b></button>}
@@ -489,7 +488,7 @@ export function ServicesPanel({ onClose, onOpen, scope }: { onClose: () => void;
               <>
                 <h3 className="db-list-head service-head">
                   {host?.machine ? `On ${machineName(host.machine)}` : 'Running and scheduled'} <span className="num">{rest.length}</span>
-                  {total > 0 && <span className="db-list-says num">{host ? `${room(total)} of ${wholeGb(host.memory)}` : room(total)}</span>}
+                  {total > 0 && <span className="db-list-says num">{host ? `${memoryRoom(total)} of ${wholeMemory(host.memory)}` : memoryRoom(total)}</span>}
                 </h3>
                 <div className="db-card">
                   {!folded ? rows(rest.sort(order)) : groups.map(({ name, items, memory }) => {
@@ -497,7 +496,7 @@ export function ServicesPanel({ onClose, onOpen, scope }: { onClose: () => void;
                     return (
                       <Fragment key={name}>
                         <button type="button" className="service-project" aria-expanded={shown} onClick={() => fold(name, shown)}>
-                          <Icon name="chevron" size={16} /><b dir="auto">{name}</b><span className="num">{items.length}</span>{memory > 0 && <span className="service-memory num">{room(memory)}</span>}
+                          <Icon name="chevron" size={16} /><b dir="auto">{name}</b><span className="num">{items.length}</span>{memory > 0 && <span className="service-memory num">{memoryRoom(memory)}</span>}
                         </button>
                         {shown && <div className="service-project-rows">{rows(items)}</div>}
                       </Fragment>
@@ -639,7 +638,7 @@ function ServiceDetail({ unit, signal, service, all, clears, outcome, doing: und
   const facts: Array<[string, ReactNode] | false | null | undefined> = !service ? [] : [
     service.kind === 'timer' && ['Next run', service.status === 'stopped' ? 'paused' : service.next ? dateTime(service.next) : 'none'],
     // Each has its place whether the service runs or not, and while it is still read: a start, a stop or an answer moves none.
-    (!!memory || service.kind === 'service') && ['Memory', memory ? room(memory) : '–'],
+    (!!memory || service.kind === 'service') && ['Memory', memory ? memoryRoom(memory) : '–'],
     service.kind === 'service' && ['CPU', !runs || (cpu === null && (events !== null || error)) ? '–' : cpu === null ? <Unread of="3%" /> : `${cpu > 0 && cpu < 0.01 ? '<1' : Math.round(cpu * 100)}%`],
     [service.kind === 'timer' ? 'Failed runs, 7 days' : 'Crashes, 7 days', crashes ?? (error ? '–' : <Unread of="0" />)],
     !!version && [newest ? `Version, ${relative(newest.at)}` : 'Version', version],

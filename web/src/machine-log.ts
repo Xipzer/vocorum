@@ -1,3 +1,4 @@
+import { awayNow, howAway, noneWhileAway } from './computer-away.ts'
 import { useEffect, useSyncExternalStore } from 'react'
 import { call } from './api.ts'
 import { onReconnect, whenMissSaid } from './hub-away.ts'
@@ -65,7 +66,7 @@ function read(machine: string) {
         return say({ lines: null, quiet: 'Log unavailable.' })
       }
       // Offline or a timeout: keep the last lines of this machine only.
-      if (status === 409) say({ lines: mine.log.lines, quiet: store.data.machines.some((m) => m.name === machine && m.online === false) ? (mine.log.lines ? 'Offline.' : 'No log while it is offline.') : 'No log from this computer yet.' })
+      if (status === 409) say({ lines: mine.log.lines, quiet: awayNow(machine) ? (mine.log.lines ? `${awayNow(machine)}.` : `${noneWhileAway('log', [howAway(machine)])}.`) : 'No log from this computer yet.' })
       else unsaid = whenMissSaid(() => say({ lines: mine.log.lines, quiet: NO_ANSWER, retry: () => void look() }))
     }
   }

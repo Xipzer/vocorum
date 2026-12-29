@@ -79,6 +79,8 @@ type Hello = { features: Set<string>; system?: string; connection: symbol; key: 
 const JOB_CANCEL_HOOK = 'job-cancel-hook'
 // How far behind "last seen" may be after a hub that ended without a word.
 const NOTE_MS = 5 * 60_000
+// A line that is taken up again is back within this.
+const BLINK_MS = 1_500
 const SPOKEN_MS = 10_000
 // One thread's report, read from a bot.
 type Report = { seq: number; items: unknown[]; left: unknown[]; sleep: unknown; mergeAuto?: boolean }
@@ -134,6 +136,7 @@ export class AgentQueues {
   private nodes = new Map<string, Omit<MachineNode, 'machine' | 'last_seen'> & { at: string }>()
   private last = new Map<string, number>()
   private noting: NodeJS.Timeout | null = null
+  private telling: NodeJS.Timeout | undefined
   // Machine (lower case) -> what its bot had said to the hub before this one, and the threads whose list it vouched for
   // (carried.ts). Drawn as it was until it says it again; no feature is used and no action taken by it.
   private drawn = new Map<string, { features: Set<string>; threads: Set<string> }>()
@@ -178,6 +181,9 @@ export class AgentQueues {
       const connected = this.hub.twin.connectedGatewayTokens()
       for (const [machine, hello] of this.hellos) if (!connected.has(hello.key)) this.forget(machine)
       this.hub.computerStates.changed()
+      // The lists of computers say it with the lists of people. One that is back within a moment was never away.
+      clearTimeout(this.telling)
+      this.telling = setTimeout(() => this.hub.sessions.checkMachines(), BLINK_MS).unref()
     })
     // For a hub that ends without a word, with its computer.
     this.noting = setInterval(() => void this.noteHeard().catch((error) => console.error('[machines]', error)), NOTE_MS)
@@ -185,6 +191,7 @@ export class AgentQueues {
   }
 
   stop() {
+    clearTimeout(this.telling)
     this.unobserve?.()
     this.unobserve = null
     if (this.noting) clearInterval(this.noting)

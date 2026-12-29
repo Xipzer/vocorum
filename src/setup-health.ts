@@ -236,11 +236,11 @@ const IGNORABLE = /^(tailnet|discord-server|alerts|plain) \S+$/
 // project folders on it not yet connected, offered (Add folders opens them in the app). list null:
 // the machine did not answer.
 export type MachineProjectsList = { root: { path: string; how: string } | null; projects: unknown[]; candidates: unknown[] | null }
-export function projectRows(machines: Array<{ machine: string; list: MachineProjectsList | null; /** Its projects folder can be changed from here. */ movable?: boolean }>): HealthRow[] {
-  return machines.map(({ machine, list, movable }): HealthRow => {
-    const base = { id: `projects ${plain(machine).replace(/\s+/g, '-')}`, group: 'machines' as const, title: `Projects on ${machineLabel(plain(machine))}` }
+export function projectRows(machines: Array<{ machine: string; list: MachineProjectsList | null; /** Its projects folder can be changed from here. */ movable?: boolean; /** What the app calls it. */ named?: string }>): HealthRow[] {
+  return machines.map(({ machine, list, movable, named = machineLabel(plain(machine)) }): HealthRow => {
+    const base = { id: `projects ${plain(machine).replace(/\s+/g, '-')}`, group: 'machines' as const, title: `Projects on ${named}` }
     const projects: MachineFolders = { machine, path: list?.root ? plain(list.root.path) : null, connected: list?.projects.length ?? 0, more: list?.candidates?.length ?? 0 }
-    if (!list) return { ...base, projects, state: 'problem', line: `${machineLabel(plain(machine))} didn't say where its projects are. Check now asks again.` }
+    if (!list) return { ...base, projects, state: 'problem', line: `${named} didn't say where its projects are. Check now asks again.` }
     const create = { id: 'project-new' as const, label: 'New project', machine }
     if (!list.root) return { ...base, projects, state: 'todo', line: 'No projects folder yet: the first new project makes one.', run: create }
     const connected = list.projects.length ? `${list.projects.length} connected` : 'None connected yet'

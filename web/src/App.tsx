@@ -1,3 +1,4 @@
+import { awayState, awayTogether } from './computer-away.ts'
 import { BotTag } from './BotTag.tsx'
 import { copyText } from './clipboard.tsx'
 import { developerMode, idItems } from './developer.ts'
@@ -35,7 +36,7 @@ import { categoryMachine } from '../../src/category-machine.ts'
 import { isFolder, type ServerFolder } from '../../src/server-order.ts'
 import { Chat } from './Chat.tsx'
 import { ChannelsButton } from './ChannelsButton.tsx'
-import { useWaits } from './Overview.tsx'
+import { leftOn, useNeedsYou, useWaits } from './Overview.tsx'
 import { openForm } from './open-forms.ts'
 import type { OpenForm } from '../../src/form-types.ts'
 import { ServicesPanel, type ServicesScope } from './Services.tsx'
@@ -705,6 +706,7 @@ function SystemLight({ status }: { status: PresenceStatus }) {
   const restarting = useHubRestarting()
   // Machine and service health are the hub owner's; others see the hub and this device.
   const machines = useStore((d) => ((!d.quiet && (!d.online || d.presencePending)) || d.state?.hub_owner === false ? NO_MACHINES : d.machines))
+  const { dismissed } = useNeedsYou()
   const push = useStore((d) => d.state?.notifications?.push_subscribed)
   const icons = useStore((d) => d.state?.machine_icons)
   const named = useMachineName()
@@ -713,7 +715,7 @@ function SystemLight({ status }: { status: PresenceStatus }) {
   const waiting = !online && (restarting || connecting)
   const level = !online ? (waiting ? 'amber' : 'red') : pending || down.length ? 'amber' : 'green'
   const headline = !online ? (waiting ? connectionText(restarting) : 'Can’t reach the hub, retrying')
-    : pending ? 'Connected, refreshing status…' : down.length ? `${down.map((m) => named(m.name)).join(', ')} offline` : 'Connected'
+    : pending ? 'Connected, refreshing status…' : down.length ? awayTogether(down, named) : 'Connected'
   return (
     <span className={`system-light ${level} ${status}`} tabIndex={0} role="status" aria-label={level === 'green' ? `${headline}, ${STATUS_TEXT[status]}` : headline}>
       <i />
@@ -727,9 +729,9 @@ function SystemLight({ status }: { status: PresenceStatus }) {
           <span key={m.name} className="sys-row">
             <i className={m.online === false ? 'bad' : m.online ? 'ok' : 'idle'} />
             <MarkIcon className="sys-icon" src={machineIcon(icons, m.name, 'avatar')} />
-            {named(m.name)} {m.online === false ? 'offline' : m.online ? 'online' : 'unknown'}
+            {named(m.name)} {m.online === false ? awayState(m).toLowerCase() : m.online ? 'online' : 'no agent'}
             {m.running > 0 && <Tally of="running" n={m.running} />}
-            {m.waiting > 0 && <Tally of="waiting" n={m.waiting} />}
+            {leftOn(m, 'waiting', dismissed) > 0 && <Tally of="waiting" n={leftOn(m, 'waiting', dismissed)} />}
           </span>
         ))}
         <span className="sys-row">
@@ -2097,7 +2099,7 @@ function SidebarView({ state, current, coming, open, onOpen: openLatest, ctx, gu
   useOpenRowInSight(listRef, scope, current, Boolean(q), searchState.stood)
   drawn('sidebar')
   // Of a machine the list shows its name and whether it is up; its session counts change with every turn.
-  const machines = useStore((d) => d.machines.map(m => ({ name: m.name, online: m.online, projects: liveFleet(d) && offersProjects(m) })), (a, b) => a.length === b.length && a.every((m, i) => m.name === b[i]!.name && m.projects === b[i]!.projects && m.online === b[i]!.online))
+  const machines = useStore((d) => d.machines.map(m => ({ name: m.name, online: m.online, away: m.away, projects: liveFleet(d) && offersProjects(m) })), (a, b) => a.length === b.length && a.every((m, i) => m.name === b[i]!.name && m.away?.why === b[i]!.away?.why && m.projects === b[i]!.projects && m.online === b[i]!.online))
   const favourites = useStore((d) => d.favourites)
   const mentionCounts = useStore((d) => d.mentions)
   const held = useStore((d) => d.held)
@@ -2656,7 +2658,7 @@ function SidebarView({ state, current, coming, open, onOpen: openLatest, ctx, gu
                   className={`category-name${hidden ? ' collapsed' : ''}${machineOf(category)?.online === false ? ' down' : ''}${drag && !drag.category ? line(category.id) : ''}`}
                   onClick={() => toggle(category.id)}
                   aria-expanded={!hidden}
-                  title={machineOf(category)?.online === false ? `${inSentence(category.name)}: machine offline` : undefined}
+                  title={machineOf(category)?.online === false ? `${inSentence(category.name)}: ${awayState(machineOf(category)).toLowerCase()}` : undefined}
                   onDragOver={drag && !drag.category ? (e) => over(e, category.id, e.currentTarget, true) : undefined}
                   {...source(category)}
                 >

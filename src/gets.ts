@@ -31,7 +31,7 @@ const IN_USE_MS = 30 * DAY
 const QUIET_MS = 2 * DAY
 
 export type Phone = AlertProof & { id: string; name: string; /** There is a way to it: Apple's, or its browser's. */ on: boolean }
-export type Live = { answered: number; unanswered: string[]; /** Computers that are here now with a Kimaki that is not ours. */ plain: string[]; agent: AgentUpdateState; phones: Phone[]; /** When the hub's own sign-in to Tailscale runs out, once that is near (own-way.ts). */ ends?: { at: string; account: string }; /** The hub's computer goes to sleep, or is kept from it. */ rests?: Awake & { kind: HubComputer['kind'] } }
+export type Live = { answered: number; unanswered: string[]; /** Computers that are here now with a Kimaki that is not ours. */ plain: string[]; /** What the app calls a computer, where that is not its own name. */ names?: Record<string, string>; agent: AgentUpdateState; phones: Phone[]; /** When the hub's own sign-in to Tailscale runs out, once that is near (own-way.ts). */ ends?: { at: string; account: string }; /** The hub's computer goes to sleep, or is kept from it. */ rests?: Awake & { kind: HubComputer['kind'] } }
 
 export async function live(hub: Hub): Promise<Live> {
   const [machines, channels, bots, devices, apps, routes, proofs] = await Promise.all([hub.sessions.machines(), hub.twin.channels.all(), hub.twin.prisma.user.findMany({ where: { bot: true }, select: { id: true } }),
@@ -51,6 +51,7 @@ export async function live(hub: Hub): Promise<Live> {
     answered: guilds.length - without.length,
     unanswered: without.map((g) => g.name),
     plain: machines.filter((m) => m.online && !hub.queues.connected(m.name) && ![ADMIN_MACHINE, TALK_MACHINE].includes(m.name.toLowerCase())).map((m) => m.name),
+    names: Object.fromEntries(Object.entries(await hub.mirror.machineBots()).map(([machine, bot]) => [machine, bot.name])),
     agent: hub.agentUpdate.summary(),
     ...(rests && { rests: { ...held, kind } }),
     ...(hub.ownWay.ends() && { ends: { at: hub.ownWay.ends()!, account: hub.ownWay.now.login! } }),
@@ -74,7 +75,8 @@ export const dayOf = (at: string) => new Date(at).toLocaleDateString('en-GB', { 
 
 const row = (id: string, status: 'ok' | 'warn' | 'fail', detail: string, said: NonNullable<Check['said']>, fix?: string): Check => ({ id, status, detail, said, ...(fix && status !== 'ok' && { fix }) })
 
-export function liveChecks({ answered, unanswered, plain, agent, phones, rests, ends }: Live, now = Date.now()): Check[] {
+export function liveChecks({ answered, unanswered, plain, names, agent, phones, rests, ends }: Live, now = Date.now()): Check[] {
+  const named = (machine: string) => names?.[machine] ?? machineLabel(machine)
   const out: Check[] = []
   // Another account of his there would shut the way in until he is at the hub's computer.
   if (ends) out.push(row('tailscale-ends', 'warn', `Sign in again as ${ends.account} by ${dayOf(ends.at)}, or your devices lose this hub.`, { title: 'Tailscale', group: 'hub', cure: 'Sign in to Tailscale' }, 'Settings, Setup and health: Sign in to Tailscale'))
@@ -84,10 +86,10 @@ export function liveChecks({ answered, unanswered, plain, agent, phones, rests, 
   for (const name of plain) {
     // The one the hub set up gets ours by itself, once it rests (agent-update.ts).
     if (agent?.machine.toLowerCase() === name.toLowerCase()) continue
-    out.push(row(`plain ${name}`, 'warn', 'Its Kimaki is not Vocorum’s, so Queue and Send are missing.', { title: `Agent on ${machineLabel(name)}`, group: 'machines', ignorable: true }, `On that computer: vocorum kimaki setup ${name}`))
+    out.push(row(`plain ${name}`, 'warn', 'Its Kimaki is not Vocorum’s, so Queue and Send are missing.', { title: `Agent on ${named(name)}`, group: 'machines', ignorable: true }, `On that computer: vocorum kimaki setup ${name}`))
   }
   if (agent?.state === 'failed')
-    out.push(row('agent', 'warn', 'Its new version did not run, so it has the one before.', { title: `Agent on ${machineLabel(agent.machine)}`, group: 'machines', cure: 'Try again' }, 'vocorum kimaki update'))
+    out.push(row('agent', 'warn', 'Its new version did not run, so it has the one before.', { title: `Agent on ${named(agent.machine)}`, group: 'machines', cure: 'Try again' }, 'vocorum kimaki update'))
 
   if (rests) {
     const said = { title: `Keep this ${rests.kind} awake`, group: 'hub' as const }

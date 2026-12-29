@@ -10,7 +10,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExterna
 import { createPortal } from 'react-dom'
 import { PanelNotice } from './notices.tsx'
 import { useOffer } from './offer.ts'
-import { api, type SessionSummary } from './api.ts'
+import { api, type MachineSummary, type SessionSummary } from './api.ts'
 import { Icon } from './icons.tsx'
 import { agentless, NoAgents } from './ConnectComputer.tsx'
 import { Empty } from './Empty.tsx'
@@ -74,6 +74,10 @@ function undismiss(done: Dismissal) {
   }
   if (done.seen) store.restoreSeen(done.id, done.seen.at)
 }
+
+/** The hub counts every wait and failure on a computer; what he dismissed is his own. */
+export const leftOn = (m: MachineSummary, state: 'waiting' | 'failed', dismissed: SessionSummary[]) =>
+  Math.max(0, m[state] - dismissed.filter((d) => d.state === state && d.machine?.toLowerCase() === m.name.toLowerCase()).length)
 
 // What needs him: waits, forms and failed runs, and the runs he dismissed. Every count of them is one of these,
 // so a number never says more than the rows under it.

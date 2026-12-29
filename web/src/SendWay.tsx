@@ -8,6 +8,7 @@
 // Offered only where the hub offers it and the thread's bot takes it (busy-contract.ts):
 // elsewhere there is nothing of this and the message box is as it always was.
 
+import { awayLine } from './computer-away.ts'
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { LoadingMark } from './LoadingRows.tsx'
 import { useFades, useKept } from './LineParts.tsx'
@@ -120,7 +121,6 @@ const LEAST = 232
 // How many of a merged item's parts show before it is opened.
 const PARTS_SHOWN = 3
 
-const UNVOUCHED = { offline: 'The machine is offline.', restarted: 'The agent runner restarted.' } as const
 
 // The line above the message box, where the working dots are: the caller's own text at its left
 // as it always was, and the count of what waits at its right end. With no agent working, the same
@@ -443,7 +443,7 @@ function QueueList({ channelId, alone, onJump, onEdit, phone }: { channelId: str
   // A row whose item has left while it still has something to say stays where it was.
   const rows = [...items]
   for (const n of Object.values(notes)) if (n.kind === 'started' && !rows.some((i) => i.id === n.item.id)) rows.splice(Math.min(n.index, rows.length), 0, n.item)
-  const stale = queue && !queue.vouched ? `Last reported ${clock(new Date(queue.reportedAt).toISOString())}. ${queue.why ? UNVOUCHED[queue.why] : 'The machine is not reporting now.'}` : null
+  const stale = queue && !queue.vouched ? `Last reported ${clock(new Date(queue.reportedAt).toISOString())}. ${queue.why === 'restarted' ? 'The agent runner restarted.' : queue.why && machine ? `${awayLine(machine)}.` : 'The machine is not reporting now.'}` : null
 
   // Every action goes through queueAct with the item's id; the row says what came back.
   const act = async (item: QueueItem, action: QueueAction, { back, revision = queue?.revision }: { back?: () => void; revision?: string } = {}) => {

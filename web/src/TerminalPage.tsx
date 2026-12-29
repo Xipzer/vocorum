@@ -15,7 +15,7 @@ import { useFleet } from './fleet.ts'
 import { sessionActions } from './Sheet.tsx'
 import { ConfirmElsewhere, useConfirmers } from './elsewhere.tsx'
 import { canConfirm, confirmed } from './step-up.ts'
-import { awaySince, useComputer } from './computer-away.ts'
+import { awayLine, awaySince, useComputer } from './computer-away.ts'
 import { store, useMachineName, useStore } from './store.ts'
 import { goTo } from './layers.ts'
 import { endShell, findShells, openShell, pickShell, pressKey, shellLeft, shellText, showShell, TERMINAL_FEATURE, TERMINAL_ROUTE, terminalUrl, usePicked, useShells, useUnheard, type Shell, type ShellKey } from './terminal-live.ts'
@@ -51,12 +51,12 @@ const ABSENT: Status = { hub_on: false, machine_on: false, online: false, sessio
 const REASON: Record<string, string> = {
   hub_off: 'The terminal is off for this computer on the hub.',
   machine_off: 'The terminal is off on the machine itself.',
-  offline: 'The machine is offline.',
   not_private: 'Open the app over your private network to use the terminal.',
 }
 // A passkey he put away himself is not a failure.
 /** `what` was not done, and why; a refusal of the hub's own says it alone, and a passkey he put away says nothing. */
-const said = (what: string, e: unknown) => (e instanceof ApiError && e.reason && REASON[e.reason]) || (e instanceof Error && /^(NotAllowed|Abort)Error$/.test(e.name) ? null : because(what, e))
+const refusal = (machine: string, e: unknown) => (e instanceof ApiError && e.reason ? (e.reason === 'offline' ? `${awayLine(machine)}.` : REASON[e.reason]) : undefined)
+const said = (machine: string, what: string, e: unknown) => refusal(machine, e) || (e instanceof Error && /^(NotAllowed|Abort)Error$/.test(e.name) ? null : because(what, e))
 
 /** What a terminal event is about, whatever the case of the machine's name. */
 const about = (machine: string, data: unknown) => (data as { machine?: string } | undefined)?.machine?.toLowerCase() === machine.toLowerCase()
@@ -69,7 +69,7 @@ function useStatus(machine: string, unheard: boolean) {
   const read = useCallback(() => call<Status>(terminalUrl(machine)).then((s) => { setStatus(s); setProblem((was) => (was?.unread ? null : was)) }, (e) => {
     // It has a category here, but no bot of it has ever come.
     if (e instanceof ApiError && e.status === 404) setStatus(ABSENT)
-    else setProblem((was) => (was && !was.unread ? was : { words: (e instanceof ApiError && e.reason && REASON[e.reason]) || couldNotRead("Couldn't load its state.", e), unread: true }))
+    else setProblem((was) => (was && !was.unread ? was : { words: refusal(machine, e) || couldNotRead("Couldn't load its state.", e), unread: true }))
   }), [machine])
   useEffect(() => {
     void read()
@@ -98,7 +98,7 @@ function Setup({ machine }: { machine: string }) {
   const act = async (undone: string, run: () => Promise<unknown>, what: 'off' | 'on' = 'on') => {
     setDoing(what)
     setProblem(null)
-    try { await run() } catch (e) { const words = said(undone, e); setProblem(words ? { words } : null) } finally { setDoing(null); void read() }
+    try { await run() } catch (e) { const words = said(machine, undone, e); setProblem(words ? { words } : null) } finally { setDoing(null); void read() }
   }
   const computer = useComputer(machine)
   const url = terminalUrl(machine)

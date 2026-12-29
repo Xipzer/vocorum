@@ -6,7 +6,7 @@
 // machine, or a server he does not want, can be ignored; ignored rows are counted in that line. A
 // machine's projects row opens New project or Add existing folders there (NewProject.tsx).
 
-import { awayAround, awayState } from './computer-away.ts'
+import { awayAround, awayState, awayTogether } from './computer-away.ts'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { CommandLine } from './CommandLine.tsx'
 import { EveryBrowser } from './EveryBrowser.tsx'
@@ -85,8 +85,8 @@ function useMachineCheck(): SetupHealthRow {
   }
   const list = (all: string[]) => all.map(named).join(', ')
   const online = machines.filter(m => m.online).map(m => m.name)
-  const offline = machines.filter(m => m.online === false).map(m => m.name)
-  if (!online.length) return row(`Offline: ${list(offline)}. Start Kimaki on the machine, then choose Check now.`)
+  const offline = machines.filter(m => m.online === false), away = `${awayTogether(offline, named)}.`
+  if (!online.length) return row(`${away} ${offline.every((m) => m.away?.why === 'asleep') ? 'Wake or start' : 'Start Kimaki on'} ${offline.length > 1 ? 'one' : 'it'}, then choose Check now.`)
   // Only the setup of a hub's first computer gives it Home, in the first minutes. Where the computers came another way, or another
   // server is the home since, none ever has it, and nothing waits for one: each channel has its own computer.
   if (!home && first) return row(`Online: ${list(online)}. Its setup is not finished yet.`)
@@ -94,7 +94,7 @@ function useMachineCheck(): SetupHealthRow {
   const others = online.filter(name => name !== home?.machine)
   const lines = !home ? [`Online: ${list(others)}.`] : [`${named(home.machine)} is online and answers in ${inSentence(`#${channel || 'general'}`)}.`]
   if (home && others.length) lines.push(`Also online: ${list(others)}.`)
-  if (offline.length) lines.push(`Offline: ${list(offline)}.`)
+  if (offline.length) lines.push(away)
   return row(lines.join(' '), 'done')
 }
 
