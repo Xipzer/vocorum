@@ -53,6 +53,7 @@ import { useGuest } from './guests/frames.ts'
 import { fits } from './window-fits.ts'
 import { inSentence } from './direction.ts'
 import { refold } from './unfold.ts'
+import { stillOpens } from './linux-media.ts'
 
 const IS_VOICE = 1 << 13
 const SUPPRESS_EMBEDS = 1 << 2
@@ -1020,7 +1021,8 @@ function playback(video: HTMLVideoElement, src: string, position: Position, { au
   }
   const release = () => {
     if (!video.hasAttribute('src')) return
-    if (video.readyState && !video.error) Object.assign(position, snapshot(video))
+    // One just paused in the Linux app has its place and nothing read yet.
+    if ((video.readyState || video.currentTime) && !video.error) Object.assign(position, snapshot(video))
     // Returning to a row must not restart a recording, a paused animation or a dismissed viewer.
     start = autoPlay && video.loop && (!video.paused || due)
     due = false
@@ -1037,6 +1039,8 @@ function playback(video: HTMLVideoElement, src: string, position: Position, { au
     if (document.hidden || !video.isConnected || root?.hasAttribute('aria-hidden') || pane?.matches('[inert], [aria-hidden="true"]') ||
         (viewers.size && Array.from(viewers).at(-1) !== viewer)) return release()
     if (video.hasAttribute('src')) return
+    const opens = stillOpens(video)
+    if (opens) return void opens.then(() => { if (players.has(refresh)) refresh() })
     // A lazy player can report the saved time without decoding it and stall on
     // Play in WebKit. Load the paused frame for a return, but only a still at first.
     if (lazy) video.preload = position.time ? 'metadata' : 'none'
