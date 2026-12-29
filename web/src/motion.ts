@@ -103,9 +103,13 @@ export type Pace = { duration: number; easing: string; began: number | null }
 // When that frame was, for as long as the browser does not tell. Chromium moves a thing by itself from then on, and says so to the page
 // some time later: on a busy one, after the next change.
 const shown = new WeakMap<Animation, number>()
-/** Sets moves off that something may go on from (goesOn). */
+/** Sets moves off that something may go on from (goesOn). One that has begun by the clock begins after the time of the frame it is first
+ *  drawn in: until then it stands where it sets out from, and not already where it ends. */
 export function begin(runs: Animation[], began: number | null) {
-  if (began !== null) for (const run of runs) run.startTime = began
+  if (began !== null) for (const run of runs) {
+    if (['auto', 'none'].includes(run.effect?.getTiming().fill ?? '')) run.effect!.updateTiming({ fill: 'backwards' })
+    run.startTime = began
+  }
   const el = began === null && (runs[0]?.effect as KeyframeEffect | null | undefined)?.target
   if (!el) return
   // Told of in the frame that shows them, just before: also where that is this one.
