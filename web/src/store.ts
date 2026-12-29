@@ -3841,7 +3841,7 @@ class Store {
     const to = gone && this.isOn(id) ? this.chatAfter({ ...gone, id } as unknown as Channel) : null
     if (gone && to) {
       this.set({ opened: { ...this.data.opened, [id]: null }, withdrawn: { [id]: to } })
-      return this.fail(`This ${THREAD_TYPES.has(gone.type) ? 'thread' : 'channel'} was deleted ${onDay(gone.at)}.`)
+      return this.fail(`This ${THREAD_TYPES.has(gone.type) ? 'thread' : 'channel'} was deleted ${onDay(gone.at)}.`, { chat: to, here: true })
     }
     if (channel.id === id) this.lives.set(id, heard.lifecycle)
     this.set({ opened: { ...this.data.opened, [id]: channel.id === id ? channel : null } })

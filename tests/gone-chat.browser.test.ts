@@ -27,5 +27,7 @@ for (const size of ['phone', 'desktop'] as const) test.skipIf(!behaviour)(`${siz
     // Back is where he came from, not the chat that is gone.
     await p.goBack()
     await expect.poll(() => open(p)).toBe(kimaki.id)
+    // It was said of that place, and does not go with him into every other chat.
+    await expect.poll(() => p.getByText('This thread was deleted today').count()).toBe(0)
   } finally { await p.context().close() }
 }, 60_000)
