@@ -82,7 +82,7 @@ test.skipIf(!ready)('phone: a login in use on one machine and saved on another o
     await p.locator('.sheet-layer .sheet-item').first().waitFor()
     const all = await p.locator('.sheet-layer .sheet-item').allInnerTexts()
     expect(all.map((t) => t.trim().split('\n')[0]!.trim())).toEqual(['blake@example.test', 'Make Active on Beta', 'Sign Out'])
-    expect(await p.locator('.sheet-layer .sheet-item .sheet-sub-label').first().innerText()).toBe('Ultra\n0% · 6d 1h')
+    expect((await p.locator('.sheet-layer .sheet-item .sheet-sub-label').first().innerText()).trim()).toBe('Ultra\n0% · 6d 1h')
     await p.locator('.sheet-layer .sheet-item', { hasText: 'Make active on Beta' }).tap()
     await expect.poll(() => asked).toEqual([{ path: '/client/usage/plans/claude:blake/activate', body: { machines: ['beta'] } }])
     const before = await panel(p).locator('.db-accounts').evaluate((el) => el.scrollHeight)
