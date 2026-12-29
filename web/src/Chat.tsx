@@ -4246,7 +4246,7 @@ export function Chat({
   const firstNewAt = cut ? cut.at : firstNew ? byId.get(firstNew)?.timestamp : undefined
   began.current = firstNew ? { id: firstNew, count: newCount, at: firstNewAt } : undefined
   const wayThere = !moreNew && !veiled && fits('(pointer: coarse)') ? firstNew : undefined
-  if (wayThere && !drawn.current && entering.current) lineSeen.start(lineTaken.current = wayThere)
+  if (wayThere && entering.current && (!drawn.current || entryDrawn.current !== onEntry)) lineSeen.start(lineTaken.current = wayThere)
   const ahead = lineAhead.current = lineTaken.current || wayThere !== lineSeen.get() ? wayThere : undefined
   // A message in view that he marks unread has its line there at once, with no move of the list: the bar blinked over it.
   useLayoutEffect(() => {
