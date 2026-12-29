@@ -141,14 +141,10 @@ html[data-side-collapsed='true'][data-rail-collapsed='true'] :is(.chat, .chat > 
   .app:has(> .chat > .chat-header) > .members-panel[data-column] {
     padding-top: var(--header);
   }
-  /* On its way out it lies over the chat (column-slides.ts), but not over that header. */
-  .app:has(> .chat > .chat-header) > .members-panel[data-column][data-leaves] {
-    clip-path: inset(var(--header) 0 0);
-  }
   .app:has(> .chat > .chat-header) > .members-panel[data-column]::before {
     top: var(--header);
   }
-  .app:has(> .members-panel[data-column]:not([data-leaves])) > .chat > .chat-header {
+  .app:has(> .members-panel[data-column]) > .chat > .chat-header {
     margin-right: -264px;
     container: chat / inline-size;
   }

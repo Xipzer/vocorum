@@ -1,7 +1,8 @@
-// A column beside the chat (Members, Search, a thread) comes in from the window's side and goes back out there, over the
+// A column beside the chat (Search, a thread) comes in from the window's side and goes back out there, over the
 // chat, in the time a new message glides in. The chat has its new width at once, one time: a chat that is wrapped anew on
 // every frame of the way cannot be followed. One column in the place of another stands there at once, and so does one that
 // comes or goes with another view. Closed while it still comes, or opened while it still goes, it goes on from where it is.
+// Members are there and gone at once, as on Discord.
 import { asSeen, reducedMotion } from './motion.ts'
 import { listen } from './perf.ts'
 import { goesFromHere } from './taken-off.ts'
@@ -10,6 +11,7 @@ import { TAP_GLIDE } from './text.ts'
 const EASE = 'cubic-bezier(0.42, 0, 0.58, 1)'
 /** One that stands there, not the picture of one that goes out. */
 const isColumn = (el: Node): el is HTMLElement => el instanceof HTMLElement && 'column' in el.dataset && !('leaves' in el.dataset)
+const snaps = (el: HTMLElement) => el.classList.contains('members-panel')
 
 /** A ref of the row that holds the chat and its column. */
 export function columnSlides(app: HTMLElement | null): (() => void) | undefined {
@@ -42,7 +44,7 @@ export function columnSlides(app: HTMLElement | null): (() => void) | undefined 
     if (!added.length && !removed.length) return
     const edge = ghost ? asSeen(ghost, () => ghost!.getBoundingClientRect().left) : undefined
     clear()
-    if (!same || (added.length && removed.length) || document.hidden || reducedMotion()) return
+    if (!same || (added.length && removed.length) || [...added, ...removed].some(snaps) || document.hidden || reducedMotion()) return
     const came = added.at(-1), went = removed.at(-1), at = went && stood.get(went)
     if (came) {
       app.dataset['columnComes'] = ''

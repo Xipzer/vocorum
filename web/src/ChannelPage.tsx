@@ -55,7 +55,7 @@ export function ChannelPage({ channelId, ctx, onClose, onJump, onOpen, onOpenThr
   if (!state || !channel) return null
   const parent = thread ? state.channels.find((c) => c.id === thread.parent_id) : undefined, inName = thread && parentName(state, thread)
   const topic = topicText(channel.topic)
-  const mark = thread ? 'threadCrumb' : channelIcon(channel)
+  const mark = thread ? 'thread' : channelIcon(channel)
   const tabs: Array<{ id: Tab; label: string }> = CHANNEL_TABS.filter((id) => !(thread && id === 'threads')).map((id) => ({ id, label: CHANNEL_TAB_LABEL[id] }))
   if (agent) tabs.unshift({ id: 'agent', label: 'Agent' })
   return (

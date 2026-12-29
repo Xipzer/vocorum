@@ -142,7 +142,7 @@ const ROOT_HAS: Record<string, string> = {
   'html:has(:is(.settings-scrim, .overlay, .image-editor-layer):not([data-leaving]))': 'ends in the title bar alone, on a computer (html[data-chrome])',
   'body:has(.delete-notices)': 'ends in the notice of a copy alone',
   '.app:has(> .chat > .chat-header)': 'direct children, and ends in the list of members alone',
-  '.app:has(> .members-panel[data-column]:not([data-leaves]))': "a direct child, and ends in the chat's header alone",
+  '.app:has(> .members-panel[data-column])': "a direct child, and ends in the chat's header alone",
   '.app:has(> .search-panel:not([data-leaves]))': "a direct child, and ends in the header's search alone",
 }
 test("no :has() hangs on the page's root but the ones here, and none inside a :not()", () => {

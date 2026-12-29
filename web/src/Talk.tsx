@@ -205,7 +205,7 @@ export function TalkCall({ state, onOpen }: { state: HubState; onOpen: (id: stri
     actions: [
       micAction(call.voice),
       speakerAction(call.voice),
-      { label: `Open ${call.name}`, icon: 'threads', run: () => onOpen(call.id) },
+      { label: `Open ${call.name}`, icon: 'thread', run: () => onOpen(call.id) },
       { label: 'Stop talking', icon: 'stop', tone: 'leave', run: leave },
     ],
   }
@@ -308,7 +308,7 @@ function TalkScreen({ call, ended, circle, onClose: closed, onThread }: { call: 
         </button>
         <span className="talk-screen-title" dir="auto">{call.name}</span>
         <button className="icon-button" onClick={() => go(true, onThread)} aria-label={`Open ${call.name}`} title="Open the thread">
-          <Icon name="threads" />
+          <Icon name="thread" />
         </button>
       </div>
       <div className="talk-stage figure-tone" data-phase={view.phase}>

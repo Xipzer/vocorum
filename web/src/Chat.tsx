@@ -2321,7 +2321,7 @@ function ThreadCreated({ message, who, ctx, lit }: { message: Message; who: Reac
   return (
     <LineRow message={message} className={`message system thread-created${lit ? ' highlight' : ''}`}>
       {/* The thread glyph a thread's header carries, as Discord's row has, not a message bubble. */}
-      <Icon name="threadCrumb" size={14} />
+      <Icon name="thread" size={14} />
       <div className="clip">
         <span>
           {who} started a thread{threadName && <>: <strong dir="auto">{threadName}</strong></>}.<SeeAll what="threads" open={() => sessionActions.threads?.(message.channel_id)} />
@@ -3061,7 +3061,7 @@ export function Chat({
         guest ? (isDesktop() || page ? [] : [{ label: 'Notifications', icon: 'bell', run: () => setSheet(bellSheet(state, channel, at, setSheet)), more: () => bellSheet(state, channel, at, setSheet) }]) : (!isDesktop()
           ? [
               // A thread's page has no Threads.
-              ...(!page || isThread ? [{ label: 'Threads', icon: 'threads', leads: true, run: onThreads }] : []),
+              ...(!page || isThread ? [{ label: 'Threads', icon: 'thread', leads: true, run: onThreads }] : []),
               ...(page ? [] : [
               { label: 'Notifications', icon: 'bell', run: () => setSheet(bellSheet(state, channel, at, setSheet)), more: () => bellSheet(state, channel, at, setSheet) },
               { label: W.pinnedMessages, icon: 'pin', run: onPins },
@@ -4478,7 +4478,7 @@ export function Chat({
                     <DmPresence channel={channel} />
                   </span>
                 ) : (
-                  <Icon name={isThread ? 'threadCrumb' : channelIcon(channel)} size={isThread ? 20 : 18} className="title-icon" />
+                  <Icon name={isThread ? 'thread' : channelIcon(channel)} size={isThread ? 20 : 18} className="title-icon" />
                 )}
                 <span className="title-text" dir="auto"><E>{title}</E></span>
                 {/* A phone's header, as Discord's: "# motion-test ›", a tap opens the options. */}
@@ -4527,7 +4527,7 @@ export function Chat({
             {/* Discord's own, in Discord's order (Threads, Notification Settings, Pinned Messages, Members); then ours. */}
             {!dm && !guest && (
               <button className="icon-button desk-only" onClick={onThreads} aria-pressed={open === 'threads'} aria-label="Threads" title="Threads">
-                <Icon name="threads" />
+                <Icon name="thread" />
               </button>
             )}
             <button className={`icon-button desk-only${muted ? ' muted-bell' : ''}`} onClick={(e) => setSheet(bellSheet(state, channel, below(e.currentTarget), setSheet, 'header'))} aria-label={W.notificationSettings} title={W.notificationSettings}>

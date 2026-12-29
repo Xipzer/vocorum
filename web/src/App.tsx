@@ -1340,7 +1340,7 @@ function readAction(id: string, threads: Channel[] = []): SheetAction {
 }
 
 // A channel row's glyph sizes, so each draws as tall as the # beside it.
-const LIST_GLYPH: Partial<Record<IconName, number>> = { threads: 18, 'threads-lock': 18, megaphone: 18, 'megaphone-lock': 18, speaker: 21, 'voice-lock': 21 }
+const LIST_GLYPH: Partial<Record<IconName, number>> = { forum: 18, 'forum-lock': 18, megaphone: 18, 'megaphone-lock': 18, speaker: 21, 'voice-lock': 21 }
 
 const newest = (list: Channel[]): Channel | undefined => [...list].sort((a, b) => (snowflakeGt(store.last(a.id) ?? a.id, store.last(b.id) ?? b.id) ? -1 : 1))[0]
 // What a server opens with: its first text channel, or for a guest who has threads alone the one written in last.
@@ -1376,12 +1376,12 @@ const ProjectRow = memo(function ProjectRow({ channel, current, unread, muted, m
     const view: SheetAction[] = [...outputActions(channel), ...elsewhereRow(`#/c/${channel.id}`, onSheet, at)]
     // Its threads (not for a voice channel, which has none).
     const inside: SheetAction[] = channel.type === 2 ? [] : [
-      { label: 'Threads', icon: 'threads', leads: true, run: () => {
+      { label: 'Threads', icon: 'thread', leads: true, run: () => {
         // Held in a phone's list: its threads come over the list, and Back leads there. Opening the chat too took them away again.
         if (!isPhone()) onOpen(channel.id)
         sessionActions.threads?.(channel.id)
       } },
-      ...(guildId && threads.length && canManageMany() ? [{ label: MANY, icon: 'threads' as const, leads: true, run: () => onMany({ guildId, channelId: channel.id }) }] : []),
+      ...(guildId && threads.length && canManageMany() ? [{ label: MANY, icon: 'thread' as const, leads: true, run: () => onMany({ guildId, channelId: channel.id }) }] : []),
     ]
     // Asks first, on the channel's own Delete page: it cannot be undone.
     const remove: SheetAction[] = manage ? [{ label: W.deleteChannel, icon: 'trash', red: true, leads: true, run: () => sessionActions.channelSettings?.(channel.id, 'delete') }] : []
@@ -1710,7 +1710,7 @@ function OlderThreads({ threads, lasts, title = 'More Threads', limit = 8, onOpe
                 wrap.current?.querySelector<HTMLElement>('.channel')?.focus({ preventScroll: true })
                 onSeeAll()
               }}>
-                <Icon name="threadCrumb" size={16} />
+                <Icon name="thread" size={16} />
                 See All
               </button>
             )}
@@ -2410,7 +2410,7 @@ function SidebarView({ state, current, coming, open, onOpen: openLatest, ctx, gu
     const alerts: SheetAction = { label: W.notificationSettings, icon: 'bell', run: () => show(notifications()), more: notifications }
     const privacy: SheetAction[] = isGuest(state) ? [] : [{ label: W.privacySettings, icon: 'privacy', leads: true, run: () => there(() => sessionActions.settings?.('server-privacy')) }]
     const read: SheetAction = readItem(() => store.readAll(ids))
-    const many: SheetAction[] = canManageMany() && state.threads.some((t) => (t.guild_id ?? state.guild.id) === gid) ? [{ label: MANY, icon: 'threads', leads: true, run: () => setMany({ guildId: gid }) }] : []
+    const many: SheetAction[] = canManageMany() && state.threads.some((t) => (t.guild_id ?? state.guild.id) === gid) ? [{ label: MANY, icon: 'thread', leads: true, run: () => setMany({ guildId: gid }) }] : []
     const collapse: SheetAction[] = cats.length ? [{ label: W.collapseAllCategories, icon: 'down', run: () => fold(Object.fromEntries(cats.map((c) => [c.id, true]))) }] : []
     const copyId = idItems({ label: W.copyServerId, icon: 'copyId' as const, run: () => void copyText(gid) })
     const it = guilds.find((x) => x.id === gid)
@@ -4058,7 +4058,7 @@ function Main() {
           const section = page !== 'customize' || !id ? null : can(P.MANAGE_CHANNELS, null, id) ? 'channels' : can(P.MANAGE_ROLES, null, id) ? 'roles' : null
           return section && (() => sessionActions.settings?.(section))
         },
-        placeIcon: (id) => { const s = live(), channel = s && byId(s.channels, id); return s && byId(s.threads, id) ? 'threadCrumb' : channel ? kindIcon(channel) : 'hash' },
+        placeIcon: (id) => { const s = live(), channel = s && byId(s.channels, id); return s && byId(s.threads, id) ? 'thread' : channel ? kindIcon(channel) : 'hash' },
         role: roleById,
         sessionThread: (sessionId) => live()?.sessionThreads?.[sessionId] ?? null,
         selectOptions: (type, channelTypes, channelId) => {
@@ -4083,7 +4083,7 @@ function Main() {
             subtitle: label ?? url,
             groups: [
               [
-                ...(channelId ? [{ label: 'Go to Channel', icon: 'thread' as const, run: () => setCurrent(channelId) }] : []),
+                ...(channelId ? [{ label: 'Go to Channel', icon: live()?.threads.some((c) => c.id === channelId) ? 'thread' as const : 'hash' as const, run: () => setCurrent(channelId) }] : []),
                 { label: W.openLink, icon: 'external' as const, run: () => void openOutside(url) },
                 { label: W.copyLink, icon: 'copy' as const, run: () => void copyText(url) },
                 ...('share' in navigator ? [{ label: 'Share Link', icon: 'share' as const, run: () => void navigator.share({ url }).catch(() => {}) }] : []),

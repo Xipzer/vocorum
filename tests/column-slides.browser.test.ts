@@ -1,5 +1,6 @@
-// A column beside the chat (Members, Search) comes in from the window's side and goes back out there in one short move. The
-// chat has its new width at once and only once. At its end the last message stays where it is; scrolled up, the line at the top.
+// A column beside the chat (Search) comes in from the window's side and goes back out there in one short move; Members are
+// there and gone at once. The chat has its new width at once and only once. At its end the last message stays where it is;
+// scrolled up, the line at the top.
 import type { Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { behaviour, startFold, type Fold } from './fold-kit.ts'
@@ -49,7 +50,7 @@ const opens = {
 }
 for (const [what, open] of Object.entries(opens))
   for (const up of [false, true])
-    test.skipIf(!behaviour)(`${what} comes and goes in one move, and the chat's words keep their place, ${up ? 'scrolled up' : 'at the end'}`, async () => {
+    test.skipIf(!behaviour)(`${what} comes and goes ${what === 'Members' ? 'at once' : 'in one move'}, and the chat's words keep their place, ${up ? 'scrolled up' : 'at the end'}`, async () => {
       const p = await f.page('desktop', {}, { motion: true })
       try {
         await f.go(p, `#/c/${chat}`)
@@ -63,8 +64,9 @@ for (const [what, open] of Object.entries(opens))
           const frames = await cut(p), all = frames.map((x) => x.left).filter((x): x is number => x !== null)
           const steps = all.slice(1).map((x, i) => x - all[i]!)
           // (A busy computer draws WebKit's page some ten times a second.)
-          expect(all.length).toBeGreaterThan(3)
-          expect(all.filter((x) => x > 1100 && x < 1420).length, 'it is seen on its way').toBeGreaterThan(1)
+          expect(all.length).toBeGreaterThan(what === 'Search' ? 3 : comes ? 0 : -1)
+          if (what === 'Members') expect(new Set(all).size, 'it stands in one place').toBeLessThanOrEqual(1)
+          else expect(all.filter((x) => x > 1100 && x < 1420).length, 'it is seen on its way').toBeGreaterThan(1)
           expect(steps.every((s) => (comes ? s <= 0.5 : s >= -0.5)), 'one way only').toBe(true)
           expect(new Set(frames.map((x) => x.chat)).size, 'the chat is wrapped anew once').toBeLessThanOrEqual(2)
           expect(frames.every((x) => x.over === 0)).toBe(true)

@@ -125,10 +125,10 @@ export function isPrivate(channel: Channel): boolean {
 // the channel is private.
 export function channelIcon(channel: Channel): IconName {
   if (!isPrivate(channel)) return kindIcon(channel)
-  return channel.type === 15 ? 'threads-lock' : channel.type === 2 ? 'voice-lock' : channel.type === 5 ? 'megaphone-lock' : 'hash-lock'
+  return channel.type === 15 ? 'forum-lock' : channel.type === 2 ? 'voice-lock' : channel.type === 5 ? 'megaphone-lock' : 'hash-lock'
 }
 /** What kind it is, without the lock: a mention in a message, as Discord's. */
-export const kindIcon = (channel: Channel): IconName => channel.type === 15 ? 'threads' : channel.type === 2 ? 'speaker' : channel.type === 5 ? 'megaphone' : 'hash'
+export const kindIcon = (channel: Channel): IconName => channel.type === 15 ? 'forum' : channel.type === 2 ? 'speaker' : channel.type === 5 ? 'megaphone' : 'hash'
 
 // Who may invite people to a server: a newcomer is a hub account made in Settings, Members, which
 // takes Manage Server. Every Invite (the server menu, a voice room, a channel page) asks this.

@@ -709,7 +709,7 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
     const thread = THREAD_TYPES.has(c.type)
     return (
       <button key={c.id} data-opens={thread ? c.id : undefined} data-chat-of={c.id} className="search-place" onClick={() => thread ? onOpen?.(c.id) : (setInChannel(c.id), setQ(''), input.current?.focus())}>
-        <Icon name={thread ? 'threadCrumb' : channelIcon(c)} />
+        <Icon name={thread ? 'thread' : channelIcon(c)} />
         <span>
           <b dir="auto">{plain(c.name ?? '')}</b>
           {lasts[c.id] && <span className="search-sub">{active(snowflakeTime(lasts[c.id]!))}</span>}

@@ -2726,7 +2726,7 @@ export function ThreadsPanel({ channelId, modal, onClose, onOpen, onCreate }: { 
         ) : q ? (
           <Empty icon="search" title="No matching threads" />
         ) : (
-          <Empty icon="threads" title="No threads yet">{noAgents ? 'Threads in this channel show here.' : `A message in ${channel ? inSentence(`#${channel.name}`) : 'this channel'} starts one.`}</Empty>
+          <Empty icon="thread" title="No threads yet">{noAgents ? 'Threads in this channel show here.' : `A message in ${channel ? inSentence(`#${channel.name}`) : 'this channel'} starts one.`}</Empty>
         ))}
       {open.length > 0 && (
         <div className="panel-section">
@@ -2748,7 +2748,7 @@ export function ThreadsPanel({ channelId, modal, onClose, onOpen, onCreate }: { 
         {(close) => (
           <>
             <header className="threads-modal-head">
-              <Icon name="threads" size={24} />
+              <Icon name="thread" size={24} />
               <h2>Threads</h2>
               <div className="panel-search" onKeyDown={threadKeys}>
                 {search}
@@ -2770,7 +2770,7 @@ export function ThreadsPanel({ channelId, modal, onClose, onOpen, onCreate }: { 
   return (
     <Panel
       title="Threads"
-      icon="threads"
+      icon="thread"
       kind="threads"
       sheet
       onClose={onClose}
@@ -2793,7 +2793,7 @@ export function ThreadsPanel({ channelId, modal, onClose, onOpen, onCreate }: { 
     >
       {creates && !desk && (
         <button className="create-thread" onClick={onCreate}>
-          <Icon name="threads" size={24} />
+          <Icon name="thread" size={24} />
           <span>Create Thread</span>
           <Icon name="chevron" size={20} />
         </button>

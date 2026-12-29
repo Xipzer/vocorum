@@ -27,7 +27,7 @@ export type Creating = { guildId: string; category: boolean; parent?: Channel; c
 const TYPES = [
   { id: '0', label: 'Text', icon: 'hash', note: 'Send messages, images, GIFs, emoji, opinions, and puns' },
   { id: '2', label: 'Voice', icon: 'speaker', note: 'Hang out together with voice, video, and screen share' },
-  { id: '15', label: 'Forum', icon: 'threads', note: 'Create a space for organized discussions' },
+  { id: '15', label: 'Forum', icon: 'forum', note: 'Create a space for organized discussions' },
   { id: '5', label: 'Announcement', icon: 'megaphone', note: 'Important updates for people in and out of the server' },
 ] as const
 type TypeId = (typeof TYPES)[number]['id']

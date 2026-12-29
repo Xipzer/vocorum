@@ -52,7 +52,7 @@ export function ChannelStart({ channel, title, topic, startedBy, started, parent
   return (
     <div className={`channel-start${thread ? ' thread-start' : locked ? ' private' : ''}`}>
       <span className="start-icon">
-        <Icon name={thread ? 'threadCrumb' : channelIcon(channel)} size={thread ? 38 : 28} />
+        <Icon name={thread ? 'thread' : channelIcon(channel)} size={thread ? 38 : 28} />
       </span>
       <h2 dir={thread ? 'auto' : undefined}>{thread ? title : <>Welcome to {inSentence(name)}!</>}</h2>
       <p>

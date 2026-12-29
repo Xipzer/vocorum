@@ -100,7 +100,7 @@ export function Forum({ channel, state, onMenu, onOpen, onSearch }: { channel: C
         <div className="chat-titles">
           <div className="crumbs">
             <span className="chat-title">
-              <Icon name="threads" size={18} className="title-icon" />
+              <Icon name="forum" size={18} className="title-icon" />
               <span className="title-text" dir="auto">
                 <E>{channel.name}</E>
               </span>
@@ -137,13 +137,13 @@ export function Forum({ channel, state, onMenu, onOpen, onSearch }: { channel: C
         {composing && <NewPost key={state.me.id} forum={channel} onOpen={onOpen} onClose={() => setComposing(false)} onAgain={() => setComposing(true)} />}
         {posts.length === 0 ? (
           filter.length ? (
-            <Empty icon="threads" title="No posts with these tags">
+            <Empty icon="forum" title="No posts with these tags">
               <button type="button" className="link-button" onClick={() => setFilter([])}>
                 Clear the tag filter
               </button>
             </Empty>
           ) : (
-            <Empty icon="threads" title="No posts yet">
+            <Empty icon="forum" title="No posts yet">
               Posts in this forum show here, each with its own conversation.
             </Empty>
           )
