@@ -500,10 +500,24 @@ test.skipIf(!ready)('the line breaks: the talk stays on his screen, says that it
   await face.tap()
   const state = page.locator('.talk-stage-state')
   await state.waitFor()
-  away = true
+  // One that is back at once shows nothing of it.
+  await page.evaluate(() => {
+    const seen: string[] = [], state = document.querySelector('.talk-stage-state')!
+    Object.assign(window, { seen })
+    new MutationObserver(() => seen.push(state.textContent!)).observe(state, { childList: true, subtree: true, characterData: true })
+  })
   await lines[0]!.route.close({ code: 1011 })
+  await expect.poll(() => lines[1]?.sound ?? 0, { timeout: 8000 }).toBeGreaterThan(20)
+  expect((await page.evaluate(() => (window as unknown as { seen: string[] }).seen)).filter((text) => text.includes('onnecting'))).toEqual([])
+  away = true
+  await lines[1]!.route.close({ code: 1011 })
   await expect.poll(() => state.textContent(), { timeout: 5000 }).toBe('ReconnectingWhat you say is kept')
   expect(hub.voice.talkOwner(demo.thread.id)).toBeDefined()
+  // Muted, nothing is kept.
+  await page.getByRole('button', { name: 'Mute', exact: true }).click()
+  await expect.poll(() => state.textContent()).toBe('Reconnecting')
+  await page.getByRole('button', { name: 'Unmute (hold to talk)', exact: true }).click()
+  await expect.poll(() => state.textContent()).toBe('ReconnectingWhat you say is kept')
   // The app's own notice of it would lie over the buttons of the call.
   for (const line of events) await line.close({ code: 1011 })
   await context.setOffline(true)
@@ -511,10 +525,10 @@ test.skipIf(!ready)('the line breaks: the talk stays on his screen, says that it
   expect(await page.locator('.offline-notice').count()).toBe(0)
   await context.setOffline(false)
   away = false
-  await expect.poll(() => lines.length, { timeout: 8000 }).toBe(2)
-  expect(new URL(lines[1]!.url).searchParams.get('back')).toBe(new URL(lines[0]!.url).searchParams.get('line'))
+  await expect.poll(() => lines.length, { timeout: 8000 }).toBe(3)
+  expect(new URL(lines[2]!.url).searchParams.get('back')).toBe(new URL(lines[1]!.url).searchParams.get('line'))
   await expect.poll(() => state.textContent()).not.toContain('Reconnecting')
-  await expect.poll(() => lines[1]!.sound).toBeGreaterThan(20)
+  await expect.poll(() => lines[2]!.sound).toBeGreaterThan(20)
   expect(await page.locator('.talk-ended').count()).toBe(0)
   await context.close()
 }, 60_000)

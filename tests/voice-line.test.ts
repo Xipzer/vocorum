@@ -177,7 +177,8 @@ async function talks() {
 test('it breaks: the talk stays, says that it connects again, and does so by itself until it is there, telling the hub which one it was', async () => {
   const first = await talks(), { since } = voice.useVoice()
   first.breaks()
-  expect(voice.useVoice()).toMatchObject({ status: 'connecting', channelId: 'thread', since, talkEnded: null })
+  // It is mostly back at once, and then nothing was shown.
+  expect(voice.useVoice()).toMatchObject({ status: 'connected', channelId: 'thread', since, talkEnded: null })
   await vi.advanceTimersByTimeAsync(10)
   const second = Line.all.at(-1)!
   expect(second).not.toBe(first)
@@ -188,8 +189,10 @@ test('it breaks: the talk stays, says that it connects again, and does so by its
   const third = Line.all.at(-1)!
   expect(third).not.toBe(second)
   expect(third.query.get('back')).toBe(first.query.get('line'))
+  await vi.advanceTimersByTimeAsync(1000)
+  expect(voice.useVoice()).toMatchObject({ status: 'connecting', channelId: 'thread', since, talkEnded: null })
   // One that swallows everything is given up, and a network that comes back is used at once.
-  await vi.advanceTimersByTimeAsync(6100)
+  await vi.advanceTimersByTimeAsync(5100)
   expect(third.readyState).toBe(3)
   online()
   const fourth = Line.all.at(-1)!
@@ -226,4 +229,23 @@ test('the hub, the app or he ends it: it is over', async () => {
     await vi.advanceTimersByTimeAsync(5000)
     expect([code, voice.useVoice().channelId, Line.all.length]).toEqual([code, null, lines])
   }
+})
+
+test('Hold pressed while the line is away stands, and so does letting go of it: the hub is told once it is back', async () => {
+  const first = await talks(), kept = (line: Line) => line.sent.filter(({ op }) => op === 'keep')
+  first.says({ op: 'open', text: 'Paint the' })
+  first.breaks()
+  voice.setHold(true)
+  expect(voice.useVoice()).toMatchObject({ mute: true, open: { text: 'Paint the', held: true } })
+  await vi.advanceTimersByTimeAsync(10)
+  const second = Line.all.at(-1)!
+  second.open(0)
+  expect(kept(second)).toEqual([{ op: 'keep', on: true }])
+  second.breaks()
+  voice.setHold(false)
+  await vi.advanceTimersByTimeAsync(1100)
+  const third = Line.all.at(-1)!
+  third.open(0)
+  expect(kept(third)).toEqual([{ op: 'keep', on: false }])
+  voice.leave()
 })

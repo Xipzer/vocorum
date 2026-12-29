@@ -25,7 +25,7 @@ import { talkView, type TalkView } from './talk-view.ts'
 import { Tail, VoiceFigure } from './VoiceFigure.tsx'
 import { HoldSentence } from './HoldSentence.tsx'
 import { wordsInto } from './outbox.ts'
-import { endedTalk, heldWords, holdTalk, join, leave, retryMicrophone, setDeaf, setMute, useVoice, type VoiceUi } from './voice.ts'
+import { endedTalk, heldWords, holdTalk, join, leave, retryMicrophone, setDeaf, setMute, useKeeps, useVoice, type VoiceUi } from './voice.ts'
 import { focusHome } from './live-rows.ts'
 import { FormError } from './ErrorNote.tsx'
 import { Dialog } from './Dialog.tsx'
@@ -121,7 +121,7 @@ function useTalkCall(state: HubState) {
   const thread = id ? (state.threads.find((c) => c.id === id) ?? state.channels.find((c) => c.id === id)) : undefined
   // Whom he called: a machine's agent by the machine's name and picture, as its messages show it.
   const machine = useStore((d) => machineOf(d.state, thread))
-  const gone = useAwayMachine(id ?? '')
+  const gone = useAwayMachine(id ?? ''), keeps = useKeeps()
   useComputer(gone)
   if (id && began?.id !== id) began = { id, after: messages.at(-1)?.id ?? null }
   if (!id) {
@@ -136,6 +136,7 @@ function useTalkCall(state: HubState) {
     botId,
     connecting: voice.status === 'connecting',
     again: voice.since !== null,
+    keeps,
     meSpeaking: Boolean(voice.speaking[state.me.id]),
     botSpeaking: Boolean(botId && voice.speaking[botId]),
     open: voice.open,

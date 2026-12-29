@@ -26,7 +26,7 @@
 //
 // The line of a talk breaks (a lift, another network) and the talk does not: his room stays for LINE_BACK_MS, the bot in it
 // with his open sentence and its answer. Each line has a name of the page's own (&line=), and his page comes back with
-// &back=<the last one's>&heard=<how many frames of the voice came on it>. The hub answers {op:'here', got} with how many of his
+// &back=<the last one's>&heard=<how many frames of the voice came on it>. The hub answers {op:'here', got, speaking} with how many of his
 // came on it, null where that is not known here, and tells the bot how much of its answer he missed (TALK_LINE). {op:'here'} on an
 // open line is answered with how many came on this one, so that a page knows of a line that died without a word; {op:'again',
 // heard}: what came after so many was too late to be played; {op:'lost'}: this one is given up for the next. Such a page also
@@ -457,7 +457,7 @@ export class VoiceRooms {
     let missed = -heard, since = false
     for (const [name, line] of lines ?? []) if ((since ||= name === back)) missed += line.said
     if (c.talk) this.openTalk(c)
-    if (c.line) c.ws.send(JSON.stringify(back === undefined ? { op: 'here', got: 0 } : { op: 'here', got: before?.got ?? null, back: true }))
+    if (c.line) c.ws.send(JSON.stringify(back === undefined ? { op: 'here', got: 0 } : { op: 'here', got: before?.got ?? null, back: true, speaking: [...this.speaking].flatMap(([id, at]) => (at.channelId === c.channelId && id !== c.userId ? [id] : [])) }))
     if (before) {
       c.holds = previous?.holds ?? false
       this.tellLine(c, true, missed)

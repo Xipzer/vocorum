@@ -18,6 +18,8 @@ export type TalkInput = {
   connecting: boolean
   /** The line broke, and comes back */
   again?: boolean
+  /** What he says meanwhile is kept for it. */
+  keeps?: boolean
   meSpeaking: boolean
   botSpeaking: boolean
   mute: boolean
@@ -85,7 +87,7 @@ export function talkView(i: TalkInput): TalkView {
   const agent = (agentId ? i.messages.findLast((m) => m.author.id === agentId) : i.messages.findLast((m) => m.author.bot && m.author.id !== i.botId))?.author
   const base = { heard, said: said || null, ended, steps, agentId: agent?.id ?? null, agentName: agent ? (agent.global_name ?? agent.username) : null }
   const waiting = heard !== null && !ended
-  if (i.connecting) return { ...base, phase: 'offline', label: i.again ? 'Reconnecting' : 'Connecting', sub: i.again && !i.mute && !i.listenOnly ? 'What you say is kept' : null }
+  if (i.connecting) return { ...base, phase: 'offline', label: i.again ? 'Reconnecting' : 'Connecting', sub: i.again && i.keeps ? 'What you say is kept' : null }
   if (i.hears && i.hears !== 'yes' && !i.open?.held && !i.botSpeaking && !i.mute && !i.listenOnly) {
     if (i.hears === 'opens') return { ...base, phase: 'offline', label: 'Connecting', sub: null }
     if (i.hears === 'soon') return { ...base, phase: 'offline', label: 'Getting ready', sub: null }

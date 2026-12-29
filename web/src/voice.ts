@@ -86,6 +86,7 @@ const set = (patch: Partial<VoiceUi>) => {
   } else releaseCall ??= hold('call')
   for (const l of listeners) l()
 }
+const tell = () => set({})
 const subscribe = (l: () => void) => (listeners.add(l), () => listeners.delete(l))
 export const useVoice = () => useSyncExternalStore(subscribe, () => ui)
 /** The room he is in or joining; a thread's talk is none. */
@@ -115,6 +116,10 @@ type Session = {
   again?: ReturnType<typeof setTimeout>
   // The hub knows of lines.
   knows?: true
+  // Until then a line that broke shows nothing: it is mostly back before.
+  quiet?: ReturnType<typeof setTimeout>
+  // Whether he holds, as the hub was told on this line or the one before.
+  held?: boolean
   // Ends what looks after the line, and the next try for one.
   line: AbortController
   ctx: AudioContext
@@ -152,6 +157,9 @@ const CLOSED: Record<number, string> = {
 }
 /** The line broke, and nobody ended the call: he, the hub or the app says so with a word of its own. */
 const broken = (code: number) => code !== 1000 && code !== 1008 && code < 4000
+const QUIET_MS = 2000
+// So long after it is back, what stood there before may be said again: who speaks.
+const SAID_AGAIN_MS = 600
 // The ring is off after 15 frames of quiet, and with it the sound.
 const PAUSED_FRAMES = 20
 // A hub that knows of lines says at once what it had of the last one.
@@ -181,7 +189,9 @@ function callClosed(e: Closed, opened: boolean): string | null {
 let heldBox: string | null = null
 let mutedBefore = false
 export function setHold(on: boolean, box?: string, to = { mute: on, deaf: on && ui.deaf }) {
-  if (!ui.open || ui.open.held === on || session?.ws.readyState !== WebSocket.OPEN) return
+  // While the line is away it is this page's own, and the hub is told once it is back.
+  const there = session?.ws.readyState === WebSocket.OPEN
+  if (!session || !ui.open || ui.open.held === on || !(there || session.unsent?.waits)) return
   if (on) {
     heldBox = box ?? ui.channelId
     mutedBefore = ui.mute
@@ -189,8 +199,13 @@ export function setHold(on: boolean, box?: string, to = { mute: on, deaf: on && 
   set({ open: { ...ui.open, held: on }, ...to })
   session.mix.gain.value = ui.deaf ? 0 : 1
   keepHeld()
-  session.ws.send(JSON.stringify({ op: 'keep', on }))
+  if (there) tellHeld(session)
   tellMute()
+}
+function tellHeld(s: Session) {
+  const on = Boolean(ui.open?.held)
+  if (on || s.held) s.ws.send(JSON.stringify({ op: 'keep', on }))
+  s.held = on
 }
 // Every window reads the same storage: the page of the hold keeps a lock for as long as it runs, which the browser lets
 // go of when the page is gone, and the others touch the words only behind it.
@@ -458,6 +473,7 @@ export function leave() {
     s.line.abort()
     s.unsent?.stop()
     clearTimeout(s.again)
+    clearTimeout(s.quiet)
     s.ws.onclose = null
     s.ws.close()
     stopCapture(s)
@@ -684,7 +700,7 @@ export async function join(channelId: string, meId: string, live?: { title: stri
   let unheard: ReturnType<typeof setTimeout> | undefined
   // The line broke, and the call did not: the microphone and the sound stay, and it is opened again until it is there.
   // A call to a person would ring him.
-  let last: { line: string; heard: number } | null = null, broke = 0, tries = 0, openAt = 0
+  let last: { line: string; heard: number } | null = null, spoken = new Set<string>(), broke = 0, tries = 0, openAt = 0
   const giveUp = (e: Closed) => {
     if (session !== s) return
     const { open, channelId } = ui
@@ -703,7 +719,10 @@ export async function join(channelId: string, meId: string, live?: { title: stri
       // One that breaks as soon as it is there is not opened again at once each time.
       if (broke - openAt > 5000) tries = 0
       s.unsent?.broke()
-      set({ status: 'connecting', speaking: {} })
+      s.quiet ??= setTimeout(() => {
+        s.quiet = undefined
+        set({ status: 'connecting', speaking: ui.speaking[meId] ? { [meId]: true } : {} })
+      }, QUIET_MS)
     }
     const announced = hubBackBy - performance.now(), wait = announced > 0 ? announced : NEXT_TRY_MS[Math.min(tries++, NEXT_TRY_MS.length - 1)]!
     const next = () => {
@@ -718,8 +737,15 @@ export async function join(channelId: string, meId: string, live?: { title: stri
     s.line.signal.addEventListener('abort', () => window.clearTimeout(timer))
     awaited = next
   }
-  const isBack = (ws: WebSocket, got: number | null) => {
+  const isBack = (ws: WebSocket, got: number | null, speaking: string[] = []) => {
     last = null
+    clearTimeout(s.quiet)
+    s.quiet = undefined
+    spoken = new Set([meId, ...speaking])
+    if (ui.status !== 'connected') set({ status: 'connected', speaking: Object.fromEntries([...spoken].filter((id) => id !== meId || ui.speaking[id]).map((id) => [id, true])) })
+    else setTimeout(() => {
+      if (session === s && s.ws === ws) set({ speaking: Object.fromEntries(Object.entries(ui.speaking).filter(([id]) => spoken.has(id))) })
+    }, SAID_AGAIN_MS)
     s.unsent?.flow(got, (frame) => ws.readyState === WebSocket.OPEN && ws.send(frame), sendState)
   }
   const listen = (ws: WebSocket) => {
@@ -753,9 +779,10 @@ export async function join(channelId: string, meId: string, live?: { title: stri
       s.heard = null
       opened = true
       openAt = performance.now()
-      set({ status: 'connected' })
+      // One that is back says so once the hub has said what it had of the last one.
+      if (!last) set({ status: 'connected' })
       sendState()
-      if (ui.open?.held) ws.send(JSON.stringify({ op: 'keep', on: true }))
+      tellHeld(s)
       // An older hub does not say it.
       if (ui.hears === 'opens') unheard ??= setTimeout(() => { if (session === s && s.ws === ws) set({ hears: 'yes' }) }, HEARS_WITHIN_MS)
     }
@@ -771,11 +798,11 @@ export async function join(channelId: string, meId: string, live?: { title: stri
       if (session !== s || s.ws !== ws) return
       line.came()
       if (typeof e.data === 'string') {
-        const msg = JSON.parse(e.data) as { op?: string; got?: number | null; back?: boolean; __voice?: string; user_id?: string; speaking?: boolean; message?: string; dropped?: number; kept?: number; rate?: number | null; hold_rate?: number; hold?: boolean; voice?: string; text?: string | null; hears?: VoiceUi['hears'] }
+        const msg = JSON.parse(e.data) as { op?: string; got?: number | null; back?: boolean; __voice?: string; user_id?: string; speaking?: boolean | string[]; message?: string; dropped?: number; kept?: number; rate?: number | null; hold_rate?: number; hold?: boolean; voice?: string; text?: string | null; hears?: VoiceUi['hears'] }
         if (msg.op === 'here') {
           line.came(true)
           s.knows = true
-          if (msg.back) isBack(ws, msg.got ?? null)
+          if (msg.back) isBack(ws, msg.got ?? null, Array.isArray(msg.speaking) ? msg.speaking : [])
           else if (typeof msg.got === 'number' && !s.unsent?.late) s.unsent?.has(msg.got)
           return
         }
@@ -809,7 +836,7 @@ export async function join(channelId: string, meId: string, live?: { title: stri
           if (early <= 0) set({ hears })
           else set({ hears: 'opens' }), unheard = setTimeout(() => { if (session === s && s.ws === ws) set({ hears }) }, early)
         }
-        if (msg.op === 'speaking' && msg.user_id) set({ speaking: { ...ui.speaking, [msg.user_id]: Boolean(msg.speaking) } })
+        if (msg.op === 'speaking' && msg.user_id) spoken.add(msg.user_id), set({ speaking: { ...ui.speaking, [msg.user_id]: Boolean(msg.speaking) } })
         if (msg.op === 'voice' && msg.user_id) {
           const { playout, out } = peerFor(s, msg.user_id)
           if (msg.voice === 'cut') {
@@ -865,6 +892,7 @@ function wakeAudio(ctx: AudioContext, signal: AbortSignal) {
 function rest(s: Session, on: boolean) {
   if (session !== s || Boolean(s.rests) === on) return
   s.rests = on
+  tell()
   if (on) {
     mic = 0
     set({ speaking: { ...ui.speaking, [s.meId]: false } })
@@ -952,8 +980,14 @@ async function startCapture(s: Session, stream: MediaStream) {
 
 // In a talk also while the line is away: then it is kept, and sent after.
 function sendSound(s: Session, frame: Uint8Array<ArrayBuffer>) {
+  const { full } = s.unsent ?? {}
   if ((s.unsent?.add(frame) ?? true) && s.ws.readyState === WebSocket.OPEN) s.ws.send(frame)
+  if (s.unsent && s.unsent.full !== full) tell()
 }
+
+/** The line is away, and what he says is kept for it: his microphone runs, and there is room. */
+const keeps = () => Boolean(session?.unsent?.waits && !session.unsent.full && session.capture && !session.rests && !ui.mute && !ui.listenOnly)
+export const useKeeps = () => useSyncExternalStore(subscribe, keeps)
 
 // One packet of someone else's audio: [id length][user id][Opus, or PCM s16 when asked for].
 function receive(s: Session, data: Uint8Array) {
