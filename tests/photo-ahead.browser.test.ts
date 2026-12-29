@@ -169,14 +169,16 @@ test.skipIf(!behaviour)('on a weak line it stops while a chat loads, and goes on
   const { p } = await open('phone', 'Weak line')
   try {
     const other = await f.demo.kimaki.threads.create({ name: 'Another chat' })
+    let let_ = () => {}, reads = 0
+    const held = new Promise<void>((done) => { let_ = done })
+    await p.route(`**/client/channels/${other.id}/messages?**`, async (r) => { reads++; await held; await r.continue() })
     await other.send('Here')
     await set(p, { pace: 600, size: 1_500_000 })
     await pick(p, 4)
     await expect.poll(async () => (await told(p)).asked).toEqual(['P4'])
     await p.waitForTimeout(1500)
-    let let_ = () => {}
-    const held = new Promise<void>((done) => { let_ = done })
-    await p.route(`**/client/channels/${other.id}/messages?**`, async (r) => { await held; await r.continue() })
+    // The app reads an unread chat beside this one by itself (web/src/next-chats.ts): the photo goes on, until that is opened.
+    expect([reads, (await told(p)).ended]).toEqual([1, []])
     const before = await atHub()
     await p.evaluate((id) => { location.hash = `#/c/${id}` }, other.id)
     await expect.poll(async () => (await told(p)).ended).toEqual([['P4', true]])

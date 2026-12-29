@@ -46,6 +46,7 @@ import { forkThreadOf, QUEUE_EVENT, withDelivery, type Delivery } from './busy-c
 import { sessionActions } from './session-actions.ts'
 import { api, connectEvents, reportTyping, type Line, type ServiceOutcome, type ServicesHost, type ServiceVerb, type Bookmark, type HubRequest, type MachineRoutines, type Reminder, type Schedule, toReminder, type Channel, type ChannelIn, type DmPreview, type ThreadCardSummary, type Stretch, type HubState, type HubStateIn, type Presence, type MachineSummary, type Message, type Command, type Guild, type Service, type SessionLink, type SessionSummary, type User, type Writer, type Role, type GuildMember, type Overwrite, type ChosenStatus, type CustomStatus, type NotifySetting } from './api.ts'
 import { callOff } from './writes.ts'
+import { readsAhead, readsForHim } from './waited-for.ts'
 
 // Messages not loaded between two loaded ones: more than a page arrived while this view slept,
 // or while the chat was closed and it opened from the page the device kept. Never left for the
@@ -3268,6 +3269,7 @@ class Store {
    *  is there; what it returns, once the stretch is too. */
   async chatAhead(channelId: string) {
     if (!this.data.online || this.data.pendingAccess || !this.channel(channelId) || this.shown.has(channelId)) return
+    readsAhead(channelId)
     // One that could not be read counts as closed too: a kept page that stands there goes with the others.
     await this.loadMessages(channelId).catch(() => {})
     const page = this.data.messages[channelId], read = this.data.seen[channelId]
@@ -3310,6 +3312,7 @@ class Store {
   sees = (channelId: string) => Boolean(this.readers.get(channelId)?.atEnd())
   show(channelId: string, beforePrepend?: BeforePrepend) {
     opens(channelId)
+    readsForHim(channelId)
     this.hidden.delete(channelId)
     const ready: BeforePrepend = gap => beforePrepend?.(gap)
     const panes = this.shown.get(channelId) ?? new Set<BeforePrepend>()
