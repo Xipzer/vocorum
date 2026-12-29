@@ -271,7 +271,7 @@ const actor = (p: Page, c: Camera): Pick<Actor, 'until' | 'see' | 'tap'> => {
  *  place of the film allows to be read. */
 const SHAPE: Record<Screen, { engine: 'chromium' | 'webkit'; size?: { width: number; height: number }; scale: number; cut?: Cut; width: number; webm?: boolean }> = {
   computer: { engine: 'chromium', size: { width: 1120, height: 700 }, scale: 2, width: 1680, webm: true },
-  iPhone: { engine: 'chromium', scale: 3, cut: { w: 440, h: 440 }, width: 1320 },
+  iPhone: { engine: 'chromium', scale: 3, cut: { w: 440, h: 440 }, width: 1320, webm: true },
   iPad: { engine: 'chromium', scale: 2, cut: { w: 1194, h: 746 }, width: 1680 },
 }
 
