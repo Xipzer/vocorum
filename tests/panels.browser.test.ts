@@ -340,7 +340,7 @@ test.skipIf(!ready)('servers: the rail lists every guild; switching shows its ch
   await page.screenshot({ path: path.join(shots, 'servers-rail.png') })
   // A mention in the first server shows on its rail icon while the second is open.
   await demo.website.send(`<@${hub.options.config.ownerUserId}> over here`)
-  await rail.getByRole('button', { name: /1 mentions/ }).waitFor()
+  await rail.getByRole('button', { name: /1 mention\b/ }).waitFor()
   expect(general.id).toBeTruthy()
 })
 
