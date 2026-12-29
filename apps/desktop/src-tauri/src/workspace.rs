@@ -383,6 +383,7 @@ mod tests {
     files: Mutex<HashMap<String, Vec<u8>>>,
     /// Address, status, and bytes there and back.
     asked: Mutex<Vec<(String, u16, usize)>>,
+    restarts: std::sync::atomic::AtomicBool,
   }
 
   impl Fake {
@@ -403,6 +404,7 @@ mod tests {
       let (mut status, mut body) = (200, Vec::new());
       let mut head;
       match self.files.lock().unwrap().get(&address).cloned() {
+        _ if self.restarts.load(std::sync::atomic::Ordering::Relaxed) => (status, head) = (503, "cache-control: no-store\r\n".to_string()),
         None => (status, head) = (404, "cache-control: no-store\r\n".to_string()),
         Some(file) if kit => {
           head = format!("cache-control: public, max-age=0, stale-while-revalidate=31536000\r\naccess-control-allow-origin: *\r\ncontent-type: text/javascript\r\netag: {}\r\n", tag(&file));
@@ -668,6 +670,16 @@ mod tests {
     // From here to the end, as a player begins: a part of it, not six megabytes at once.
     let open = device.asks(Method::GET, &at, &[("range", "bytes=0-")]).await;
     assert_eq!(open.headers()["content-range"].to_str().unwrap(), "bytes 0-4194303/6291456");
+    // A hub that restarts says nothing of the file: it still counts as played (the player's ask waits, `until_back`), and is here after.
+    device.pieces.ages();
+    device.hub.restarts.store(true, std::sync::atomic::Ordering::Relaxed);
+    assert_eq!(device.asks(Method::GET, &at, &[("range", "bytes=0-9")]).await.status(), StatusCode::SERVICE_UNAVAILABLE);
+    assert!(device.pieces.played(&at));
+    device.hub.restarts.store(false, std::sync::atomic::Ordering::Relaxed);
+    device.hub.asked();
+    assert!(device.asks(Method::GET, &at, &[("range", "bytes=0-9")]).await.body()[..] == film[..10]);
+    let asked = device.hub.asked();
+    assert!(asked.len() == 1 && asked[0].2 < 1000, "{asked:?}");
     // The link has ended: the hub's own word, and no piece of before.
     device.pieces.ages();
     device.hub.gone(&at);

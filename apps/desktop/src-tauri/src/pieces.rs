@@ -205,11 +205,14 @@ impl Pieces {
     let mut line = self.1.line.subscribe();
     let said = async {
       let mut answer = match ask(HeaderMap::from_iter([(header::RANGE, HeaderValue::from_static("bytes=0-0"))])).await {
-        Err(HubError::Unreachable(_)) => return false,
-        Err(_) => {
+        Err(HubError::Removed(_) | HubError::NotAMember(_)) => {
           self.said(path, None);
           return true;
         }
+        // No word about the file: what is here stays, and answers nothing until there is one.
+        Err(_) => return false,
+        // Of a hub that restarts, or of what stands before it.
+        Ok(answer) if matches!(answer.status(), StatusCode::BAD_GATEWAY | StatusCode::SERVICE_UNAVAILABLE | StatusCode::GATEWAY_TIMEOUT) => return false,
         Ok(answer) => answer,
       };
       self.said(path, Some(answer.headers()).filter(|_| answer.status() == StatusCode::PARTIAL_CONTENT));
@@ -489,6 +492,12 @@ mod tests {
     pieces.ages();
     let away = |_| async { Err(HubError::Unreachable("away".into())) };
     assert!(pieces.part("/a", "bytes=0-99", away).await.is_none());
+    // A hub that restarts says 502 or 503 itself, or what stands before it does: no word about the file.
+    for status in [502, 503, 504] {
+      let restarts = move |_| async move { Err(HubError::Answered(status, "restarting".into())) };
+      assert!(pieces.part("/a", "bytes=0-99", restarts).await.is_none());
+      assert!(pieces.played("/a") && pieces.old("/a", 0..=0), "{status}");
+    }
     // Many at once: the hub is asked by one of them.
     let asks = AtomicUsize::new(0);
     let slow = |_| async {
