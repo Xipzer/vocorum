@@ -571,8 +571,10 @@ export class Notifications {
   formLeft(thread: string, id: string, at: number) {
     this.enqueue(async () => {
       const where = await this.chain(thread)
-      // An agent that waits with a question in the chat as well has called him with that.
-      if (!where || this.hub.sessions.summaryOf(thread)?.state === 'waiting') return
+      if (!where) return
+      // An agent that asked in the chat as well, about as it left this, has called him with that. A question from long before has not.
+      const summary = this.hub.sessions.summaryOf(thread)
+      if (summary?.state === 'waiting' && Date.parse(summary.since) >= at - this.hub.workspace.calls.waitMs) return
       for (const userId of await this.asked(thread)) {
         const news = await this.form(userId, where, { thread, id })
         if (!news || (await this.hub.workspace.looked(userId, thread, id, news.form!.v)) || (await this.calledSince(userId, where, at))) continue

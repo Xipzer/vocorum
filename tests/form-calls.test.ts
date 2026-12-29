@@ -114,6 +114,17 @@ test('nobody is called who knows of it: named in the thread since, opened, dismi
   expect(hasQuestions()).toEqual([])
 })
 
+test('a question he left open long before does not keep it quiet', async () => {
+  const thread = await session('Still open')
+  await thread.send('**Question:** Which colour for the shed?')
+  await waitFor(() => t.hub.sessions.summaryOf(thread.id)?.state === 'waiting')
+  // Longer than the wait of this file.
+  await new Promise((r) => setTimeout(r, 900))
+  await publish(thread.id, 'plan', form('a'))
+  await over()
+  expect(hasQuestions().map((a) => a.channel_id)).toEqual([thread.id])
+})
+
 test('asked to look, with nobody called by it, he is called; where he is told of every message, the card did', async () => {
   const quiet = await session('Shown'), loud = await session('Shown where all is told')
   await set(loud.id, { level: 'all', muted_until: null })
