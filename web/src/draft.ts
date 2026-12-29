@@ -969,7 +969,10 @@ export function createDraftFiles(deps: {
       if (!elsewhere) deps.gone?.(draft, keys)
     },
     /** Every write so far has reached the keep. */
-    flushed: () => Promise.all(writes.values()).then(() => {}),
+    // A write that a newer one took over from ends without a word of what the device has: until the last is through.
+    flushed: async () => {
+      for (let seen: Array<Promise<void>> = []; [...writes.values()].some((w) => !seen.includes(w));) await Promise.all(seen = [...writes.values()])
+    },
   }
   return api
 }

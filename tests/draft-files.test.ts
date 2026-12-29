@@ -578,6 +578,16 @@ test('short of room, the bytes of files the hub does not have yet are kept befor
   expect(s.disk.get('draft:a')!.map((k) => [k.name, Boolean(k.blob)])).toEqual([['up.bin', false], ['a.bin', true], ['b.bin', true]])
 })
 
+test('who waits for the write waits for the newest one too, begun while the first ran: only that says what the device has', async () => {
+  const s = setup({ full: () => true })
+  s.files.add('draft:a', [png('shot.png')])
+  const done = s.files.flushed()
+  await Promise.resolve()
+  s.files.change('draft:a', s.files.list('draft:a')[0]!.key, { description: 'edited' })
+  await done
+  expect(s.files.list('draft:a').map((u) => u.unsaved)).toEqual([true])
+})
+
 test('a full device keeps what it already has through a reload and an edit, and says what is new is not saved', async () => {
   const s = setup({ room: async () => 20 })
   s.files.add('draft:a', [png('keep.png', 20)])
