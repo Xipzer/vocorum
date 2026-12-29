@@ -155,6 +155,15 @@ pub struct Bundles {
   broken: AtomicBool,
   /// The page loaded last has drawn.
   drawn: AtomicBool,
+  /// The web view has asked for the page since the last bundle was applied. It does so also while the old page holds it.
+  asked: AtomicBool,
+  /// It has gone over to that page: until then the bundle has no trial, which it could neither fail nor pass. At a start no
+  /// page stands before it.
+  begun: AtomicBool,
+  /// A window was on screen for it before that.
+  awaited: AtomicBool,
+  /// The bundle whose page still stands until then, `None` for the built-in files.
+  before: Mutex<Option<Active>>,
   /// It was loaded again by itself, and none has drawn since.
   again: AtomicBool,
   /// He pressed Update and waits for the next one.
@@ -371,7 +380,7 @@ impl Bundles {
     }
     let mut saved: Saved = std::fs::read(dir.join("state.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
     saved.at_start();
-    let bundles = Bundles { dir, own, key, saved: Mutex::new(saved), active: Mutex::new(None), broken: Default::default(), drawn: Default::default(), again: Default::default(), hurried: Default::default(), waits: Default::default(), checking: Default::default() };
+    let bundles = Bundles { dir, own, key, saved: Mutex::new(saved), active: Mutex::new(None), broken: Default::default(), drawn: Default::default(), asked: Default::default(), begun: AtomicBool::new(true), awaited: Default::default(), before: Default::default(), again: Default::default(), hurried: Default::default(), waits: Default::default(), checking: Default::default() };
     bundles.choose(app_version);
     bundles
   }
@@ -463,7 +472,7 @@ impl Bundles {
     let path = path.trim_start_matches('/');
     let path = if path.is_empty() { "index.html" } else { path };
     if !active.files.contains_key(path) {
-      return Some(None);
+      return Some(if self.has_begun() { None } else { self.earlier(path) });
     }
     let bytes = active.read(path, &*self.own);
     drop(now);
@@ -476,9 +485,18 @@ impl Bundles {
     Some(bytes)
   }
 
+  // The page before still stands, for as long as it holds the web view, and asks for a part it had not needed yet.
+  fn earlier(&self, path: &str) -> Option<Vec<u8>> {
+    match &*self.before.lock().unwrap() {
+      Some(before) => before.read(path, &*self.own),
+      None => self.own.read(path),
+    }
+  }
+
   /// The page is about to load: a bundle that is not whole any more is left for one that is. True: so it was.
   pub fn opens(&self, app_version: &str) -> bool {
     self.drawn.store(false, Relaxed);
+    self.asked.store(true, Relaxed);
     let _ = self.file("/");
     let broken = self.broken.swap(false, Relaxed);
     if broken {
@@ -486,6 +504,18 @@ impl Bundles {
       self.choose(app_version);
     }
     broken
+  }
+
+  /// The web view has gone over to a page, and nothing of it has run yet.
+  pub fn begins(&self) {
+    if self.asked.swap(false, Relaxed) && !self.begun.swap(true, Relaxed) && self.awaited.swap(false, Relaxed) {
+      self.shown();
+    }
+  }
+
+  /// Whether what the page says of itself is said by the bundle that runs, and not by the one before it.
+  pub fn has_begun(&self) -> bool {
+    self.begun.load(Relaxed)
   }
 
   /// The page lacks a file and has not drawn: it has nothing to lose by loading again. Said once until one draws: a file
@@ -523,6 +553,9 @@ impl Bundles {
   /// A window is on screen: the bundle on trial, if any, has its chance to draw from now. Kept on
   /// disk at once, so a page that takes the app down as it draws is not tried again at the next start.
   pub fn shown(&self) {
+    if !self.has_begun() {
+      return self.awaited.store(true, Relaxed);
+    }
     let mut saved = self.saved.lock().unwrap();
     if saved.trial.is_some() && !saved.trial_shown {
       saved.trial_shown = true;
@@ -543,12 +576,15 @@ impl Bundles {
     let mut saved = self.saved.lock().unwrap();
     let seq = saved.ready.ok_or("no UI update is ready")?;
     let active = self.load(seq, app_version)?;
+    self.asked.store(false, Relaxed);
+    self.begun.store(false, Relaxed);
+    self.awaited.store(false, Relaxed);
     saved.ready = None;
     saved.trial = Some(seq);
     saved.trial_shown = false;
     saved.current = Some(seq);
     self.save(&saved);
-    *self.active.lock().unwrap() = Some(active);
+    *self.before.lock().unwrap() = self.active.lock().unwrap().replace(active);
     Ok(seq)
   }
 
@@ -558,7 +594,7 @@ impl Bundles {
     self.again.store(false, Relaxed);
     let mut saved = self.saved.lock().unwrap();
     let running = self.running();
-    if saved.trial.is_some() && saved.trial == running {
+    if saved.trial.is_some() && saved.trial == running && self.has_begun() {
       saved.trial = None;
       saved.trial_shown = false;
       saved.ended = None;
@@ -891,7 +927,8 @@ fn watch_trial(home: &Home, seq: u64) {
       if visible {
         home.bundles.shown();
       }
-      if trial_tick(&mut shown, visible) {
+      // A page that hangs can hold the web view: the new one has its time from where it begins.
+      if trial_tick(&mut shown, visible && home.bundles.has_begun()) {
         break;
       }
     }
@@ -946,7 +983,7 @@ pub fn loaded(home: &Home) {
       home.bundles.settle(seq, &home.app.package_info().version.to_string());
     });
   }
-  if let Some(seq) = bundles.running() {
+  if let Some(seq) = bundles.running().filter(|_| bundles.has_begun()) {
     let (home, body) = (home.clone(), serde_json::json!({ "seq": seq, "commit": bundles.running_commit(), "status": "loaded" }));
     tauri::async_runtime::spawn(async move { crate::reports::send(&home, body).await });
   }
@@ -1045,7 +1082,7 @@ mod tests {
       unpack(&archive, &five, &*own(&[]), &root).unwrap();
       std::fs::write(dir.join("ui/5/manifest.json"), &manifest).unwrap();
       std::fs::write(dir.join("ui/5/manifest.sig"), &signature).unwrap();
-      let bundles = Bundles { dir: dir.join("ui"), own: own(&[]), key: None, saved: Mutex::new(Saved { current: Some(5), good: Some(5), highest: 5, ..Saved::default() }), active: Mutex::new(Some(Active { seq: 5, commit: "abc".into(), root, files })), broken: Default::default(), drawn: Default::default(), again: Default::default(), hurried: Default::default(), waits: Default::default(), checking: Default::default() };
+      let bundles = Bundles { dir: dir.join("ui"), own: own(&[]), key: None, saved: Mutex::new(Saved { current: Some(5), good: Some(5), highest: 5, ..Saved::default() }), active: Mutex::new(Some(Active { seq: 5, commit: "abc".into(), root, files })), broken: Default::default(), drawn: Default::default(), asked: Default::default(), begun: AtomicBool::new(true), awaited: Default::default(), before: Default::default(), again: Default::default(), hurried: Default::default(), waits: Default::default(), checking: Default::default() };
 
       let (archive, files) = bundle(SIX);
       let (manifest, signature) = signed(&key, 6, &archive, &files);
@@ -1630,7 +1667,7 @@ mod tests {
       std::fs::create_dir_all(dir.join("ui").join(name)).unwrap();
     }
     // The page reports it drew (or a trial ends) while bundle 3 is still being unpacked.
-    let bundles = Bundles { dir: dir.join("ui"), own: own(&[]), key: None, saved: Mutex::new(Saved::default()), active: Mutex::new(None), broken: Default::default(), drawn: Default::default(), again: Default::default(), hurried: Default::default(), waits: Default::default(), checking: Default::default() };
+    let bundles = Bundles { dir: dir.join("ui"), own: own(&[]), key: None, saved: Mutex::new(Saved::default()), active: Mutex::new(None), broken: Default::default(), drawn: Default::default(), asked: Default::default(), begun: AtomicBool::new(true), awaited: Default::default(), before: Default::default(), again: Default::default(), hurried: Default::default(), waits: Default::default(), checking: Default::default() };
     bundles.prune(&Saved { current: Some(2), good: Some(2), ..Saved::default() });
     let left = |name: &str| dir.join("ui").join(name).is_dir();
     assert!(!left("1") && left("2") && left("3.tmp/files"));
@@ -1663,11 +1700,40 @@ mod tests {
     // The new one has its trial, and is not left for itself.
     assert_eq!(pair.bundles.apply("0.3.0"), Ok(6));
     assert!(!pair.bundles.never_drew());
+    // A page whose script hangs can hold the web view too: the new one never begins, and the next start still has it to try.
+    pair.bundles.shown();
+    let next = |bundles: &Bundles| {
+      let mut saved: Saved = serde_json::from_slice(&std::fs::read(bundles.dir.join("state.json")).unwrap()).unwrap();
+      saved.at_start();
+      saved.trial
+    };
+    assert!(!pair.bundles.has_begun());
+    assert_eq!(next(&pair.bundles), Some(6));
+    // Nor has it passed as the one before it was only slow, and draws now.
+    assert_eq!((pair.bundles.loaded(), pair.bundles.trial()), (None, Some(6)));
+    // Windows' web view asks for the page though the old one holds it: that is no beginning either.
+    pair.bundles.opens("0.3.0");
+    assert_eq!((pair.bundles.loaded(), pair.bundles.trial(), next(&pair.bundles)), (None, Some(6), Some(6)));
+    // The old one goes on, and still gets what only it has: a part of it that it had not needed yet.
+    assert_eq!(pair.bundles.file("/assets/app-55555555.js"), Some(Some(b"five".to_vec())));
+    assert_eq!(pair.bundles.file("/assets/none.js"), Some(None));
+    pair.bundles.own = own(&[("assets/built-in.js", b"built in")]);
+    assert_eq!(pair.bundles.file("/assets/built-in.js"), Some(None));
+    *pair.bundles.before.lock().unwrap() = None;
+    assert_eq!(pair.bundles.file("/assets/built-in.js"), Some(Some(b"built in".to_vec())), "and where that was the one built in");
+    pair.bundles.shown();
+    // Once it has begun it has to draw. That is on the disk at once: it may take the app down with it.
+    pair.bundles.begins();
+    assert!(pair.bundles.has_begun());
+    assert_eq!(next(&pair.bundles), None);
+    assert_eq!(pair.bundles.file("/assets/app-55555555.js"), Some(None));
+    assert!(pair.bundles.fail_trial(6, "0.3.0"));
+    assert_eq!((pair.bundles.trial(), pair.bundles.ready()), (None, None));
   }
 
   #[test]
   fn a_bundle_stored_with_no_window_is_taken_at_once() {
-    let bundles = Bundles { dir: std::env::temp_dir(), own: own(&[]), key: None, saved: Mutex::new(Saved { ready: Some(9), current: Some(4), good: Some(4), ..Saved::default() }), active: Mutex::new(None), broken: Default::default(), drawn: Default::default(), again: Default::default(), hurried: Default::default(), waits: Default::default(), checking: Default::default() };
+    let bundles = Bundles { dir: std::env::temp_dir(), own: own(&[]), key: None, saved: Mutex::new(Saved { ready: Some(9), current: Some(4), good: Some(4), ..Saved::default() }), active: Mutex::new(None), broken: Default::default(), drawn: Default::default(), asked: Default::default(), begun: AtomicBool::new(true), awaited: Default::default(), before: Default::default(), again: Default::default(), hurried: Default::default(), waits: Default::default(), checking: Default::default() };
     // In the tray: nothing on screen to move, so the new UI is served now (on trial).
     assert_eq!(bundles.takes_at_once(false), Some(9));
     // A window is open: the page chooses when to move (fresh.ts), never under the person.

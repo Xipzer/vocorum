@@ -1641,6 +1641,7 @@ pub fn run() {
     .on_page_load(|webview, load| {
       let begins = load.event() == tauri::webview::PageLoadEvent::Started;
       if let Some(home) = webview.try_state::<Shell>().filter(|_| begins).and_then(|shell| shell.of(webview.label())) {
+        home.bundles.begins();
         tauri::async_runtime::spawn(async move { home.hang_up().await });
       }
     })
