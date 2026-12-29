@@ -646,6 +646,11 @@ impl Events {
           return (config, known.moved(&here, &place, &said));
         }
       }
+      if !connected {
+        if let Some((config, place, said)) = elsewhere::ask_name(&hub.config, &known, &dir).await {
+          return (config, known.moved(&here, &place, &said));
+        }
+      }
       wait = if connected { elsewhere::AGAIN_HERE } else { elsewhere::AGAIN };
     }
   }
