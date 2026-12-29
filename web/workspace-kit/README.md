@@ -46,9 +46,9 @@ hand what every page needs. So v4 takes the HTML itself:
 | `<progress>`, `<meter>` | The app's track; a meter is green, amber or red by its `low`, `high` and `optimum` |
 
 A `data-vk-action` says beside itself what became of a press ("Sent.", or why not); a page that says it in its own words calls
-`preventDefault()` on `vk:result`. What he filled in into a form with `data-vk-action` is kept on his device until it is
+`preventDefault()` on `vk:result`. `data-vk-clear` on a form empties it once it was sent, for one entry after the other. What he filled in into a form with `data-vk-action` is kept on his device until it is
 sent, over a new version of the page too; passwords (also once shown as text), codes, card numbers and files never are. Nothing is written as capitals, and a graph has
-one hue: a second and third series are white and grey.
+one hue: a second and third series are grey and white.
 
 Everything below holds for v4 as well, by the same names, but Briefings and comparisons, which the hub and Kimaki make on v3.
 

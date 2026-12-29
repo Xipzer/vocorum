@@ -89,7 +89,10 @@ window.addEventListener('vk:result', (event) => {
   line.dataset.state = ok ? 'sent' : 'failed'
   line.textContent = ok ? (again ? 'Sent again.' : 'Sent.') : error || 'Not sent.'
   const form = control.closest('form')
-  if (ok && form) kept.get(form)?.gone()
+  if (!ok || !form) return
+  // For one after the other: empty again, and kept as such.
+  if (form.matches('[data-vk-clear]')) form.reset()
+  kept.get(form)?.gone()
 })
 
 // ===== A form that is still filled in: what he typed is kept on his device, as a Briefing's answers are, until it is sent.

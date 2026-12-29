@@ -124,6 +124,27 @@ check('a form he filled in is still filled in when he comes back, but never its 
   } finally { await p.close() }
 })
 
+check('a form for one entry after the other is empty once it was sent, and a phone has two figures in a row', async () => {
+  const stat = (n: string) => `<div class="vk-card vk-stat"><span class="vk-stat-label">Orders</span><span class="vk-stat-value">${n}</span></div>`
+  const { p, page } = await open(`<div class="vk-grid">${['1,193', '10,664', '54'].map(stat).join('')}</div>${FORM.replace('<form', '<form data-vk-clear')}`)
+  try {
+    expect(await page.locator('.vk-stat').evaluateAll((all) => all.map((one) => Math.round(one.getBoundingClientRect().width)))).toEqual([200, 200, 408])
+    await page.locator('[name=name]').fill('Ada'); await page.locator('[name=swim]').check()
+    await page.locator('form > button').tap()
+    await expect.poll(() => page.locator('form > .vk-said').textContent()).toBe('Sent.')
+    expect([await page.locator('[name=name]').inputValue(), await page.locator('[name=swim]').isChecked()]).toEqual(['', false])
+    await expect.poll(() => p.evaluate(() => (window as unknown as { held: Record<string, object> }).held['form-add'])).toEqual({})
+  } finally { await p.close() }
+})
+
+check('a table too wide for the page slides in its place, from right to left too', async () => {
+  const cells = (tag: string) => Array.from({ length: 12 }, (_, i) => `<${tag}>Column ${i}</${tag}>`).join('')
+  for (const dir of ['ltr', 'rtl']) {
+    const { p, page } = await open(`<script>document.documentElement.dir = '${dir}'</script><table><thead><tr>${cells('th')}</tr></thead><tbody><tr>${cells('td')}</tr></tbody></table>`)
+    try { expect(await page.evaluate(() => [document.documentElement.scrollWidth - innerWidth, document.querySelector('table')!.scrollWidth > innerWidth]), dir).toEqual([0, true]) } finally { await p.close() }
+  }
+})
+
 check('no word is wider than the page, and a finger’s tap on a graph shows its figure and leaves it there', async () => {
   const long = 'Donaudampfschifffahrtselektrizitätenhauptbetriebswerkbauunterbeamtengesellschaft'
   const { p, page } = await open(`<h1>${long}</h1><p>${long}</p><dl><dt>${long}</dt><dd>${long}</dd></dl><ul class="vk-rows"><li><span>${long}</span><span class="vk-badge">${long}</span></li></ul><button>${long}</button>${ROWS.replace('Heron', long)}

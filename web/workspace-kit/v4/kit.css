@@ -8,11 +8,11 @@
   --vk-switch-w: 48px;
   --vk-switch-h: 24px;
   --vk-knob: 16px;
-  /* One thing drawn has the accent. What is laid beside it is white and grey: no hue that says only which it is. */
-  --vk-series-2: var(--vk-text-strong);
-  --vk-series-3: var(--vk-text-quiet);
+  /* One thing drawn has the accent. What is laid beside it is grey, then white: no hue that says only which it is. */
+  --vk-series-2: var(--vk-text-quiet);
+  --vk-series-3: var(--vk-text-strong);
 }
-:root[data-theme] { --vk-series-3: var(--vk-text-quiet); }
+:root[data-theme] { --vk-series-3: var(--vk-text-strong); }
 @media (max-width: 599px) and (pointer: coarse) {
   :root {
     --vk-body: 16px;
@@ -37,6 +37,8 @@
 :where(.vk) :is(h1, h2, h3, h4, h5, h6) + :is(h2, h3, h4) { margin-top: 12px; }
 :where(.vk) :is(p, ul:not([class]), ol, blockquote) { max-width: 72ch; }
 :where(.vk > main:not(.vk-stack), .vk section) > :where(.vk-grid, .vk-grid-2, .vk-grid-3, .vk-grid-4, .vk-chart, .vk-card, .vk-row, .vk-table-wrap, progress, meter) { margin-bottom: 16px; }
+:where(.vk) * + section { margin-top: 32px; }
+.vk-callout { max-width: none; }
 :where(.vk) hr { height: 0; border-top: 1px solid var(--vk-line-raised); background: none; }
 :where(.vk) mark { border-radius: var(--vk-r-inline); background: rgb(var(--vk-accent-rgb) / 0.3); color: inherit; }
 :where(.vk) figure { margin: 0 0 12px; }
@@ -45,6 +47,13 @@
 /* A drawing of the page's own: what names no colour is a word's colour, never black on black. */
 :where(.vk) svg:not([fill]) { fill: currentColor; }
 .vk-stat-label { font-size: 13px; line-height: 18px; font-weight: 400; letter-spacing: 0; text-transform: none; }
+/* Figures on a phone stand two in a row: one in each made a morning's numbers three screens long. */
+@media (max-width: 599px) {
+  .vk-grid:has(> .vk-stat) { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .vk-grid > .vk-stat { gap: 2px; padding: 12px; overflow-wrap: anywhere; }
+  .vk-grid > .vk-stat:last-child:nth-child(odd) { grid-column: 1 / -1; }
+  .vk-grid > .vk-stat > .vk-stat-value { font-size: 24px; line-height: 30px; }
+}
 
 /* A card: <article>, or vk-card. */
 :where(.vk) article { min-width: 0; margin: 0 0 12px; padding: 16px; border: 1px solid var(--vk-line-card); border-radius: var(--vk-r-card); background: var(--vk-card); }
@@ -144,7 +153,7 @@
 .vk-label { padding: 0; color: var(--vk-text); font-size: 14px; line-height: 18px; font-weight: 500; }
 :where(.vk) label:has(> :is([type='checkbox'], [type='radio'])) { display: flex; align-items: center; gap: 8px; min-height: 24px; font-weight: 400; cursor: pointer; }
 :where(.vk) label > small { font-weight: 400; }
-:where(.vk) fieldset { display: flex; flex-direction: column; gap: 8px; min-width: 0; margin: 0; padding: 0; border: 0; }
+:where(.vk) fieldset { display: flex; flex-direction: column; gap: 12px; min-width: 0; margin: 0; padding: 0; border: 0; }
 :where(.vk) legend { margin-bottom: 8px; }
 :where(.vk) input[type='file'] { height: auto; padding: 0; border: 0; background: none; color: var(--vk-text-muted); font-size: 14px; }
 :where(.vk) ::file-selector-button { margin-inline-end: 10px; }
@@ -165,7 +174,7 @@
 @media (pointer: coarse) {
   :where(.vk) label:has(> :is([type='checkbox'], [type='radio'])),
   .vk .vk-one-of > label { min-height: 44px; }
-  :where(.vk) fieldset { gap: 0; }
+  :where(.vk) fieldset:has(> label > :is([type='radio'], [type='checkbox'])) { gap: 0; }
   :where(.vk) label, :where(.vk) legend, .vk-label { font-size: 16px; line-height: 20px; }
 }
 /* What became of it, beside the button or at the form's foot, whose line is kept free. */
