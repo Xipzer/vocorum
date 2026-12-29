@@ -155,6 +155,13 @@ html:not([data-stack=''], [data-paging]) :not([data-swiping='']) > .offline-pill
 }
 /* Over a card it leaves over that. */
 .offline-pill[data-over] { z-index: var(--z-editor); }
+/* The window's own is a chat's too: in a narrow window, or beside a wide list, its middle lies over the list's buttons. There it
+   begins where the chat does. */
+@media (min-width: 768px) and (min-height: 600px), (min-width: 768px) and (pointer: fine), (min-width: 768px) and (pointer: none) {
+  .app > .offline-pill[data-in='window'][data-spot='head'] {
+    transform: translateX(max(-50%, calc(var(--rail-w, 72px) + var(--side-w, var(--sidebar)) + 8px - 50vw)));
+  }
+}
 /* In a phone's chat or list, or a card's layer, it is held by that, which starts under the window's own bar and may end over
    the keyboard already (composer.css). */
 .offline-pill:not([data-in='window']) {
