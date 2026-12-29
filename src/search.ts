@@ -290,6 +290,8 @@ export class SearchIndex {
 
   private pending = new Set<string>()
 
+  private left = new Set<string>()
+
   private fresh = new Map<string, { at: number; told: boolean }>()
   private timer: ReturnType<typeof setTimeout> | null = null
   private writing: Promise<void> = Promise.resolve()
@@ -318,6 +320,10 @@ export class SearchIndex {
     for (const statement of SCHEMA) await this.db.execute(statement)
     await this.db.execute(DISMISSALS)
     for (const statement of WAITS_SCHEMA) await this.hub.twin.prisma.$executeRawUnsafe(statement)
+    const [left] = await this.hub.twin.prisma.$queryRawUnsafe<Array<{ ids: string }>>(`SELECT json_group_array(message_id) AS ids FROM (SELECT message_id FROM ${WAITS} ORDER BY CAST(message_id AS INTEGER) DESC)`)
+    this.left = new Set(JSON.parse(left!.ids) as string[])
+
+    if (this.left.size <= PAGE) this.soon(this.left)
 
     this.backfilling = this.backfill().then(() => { this.filled = true }).catch((error) => console.error('[search]', error))
     this.hub.twin.watchNewMessages((id) => {
@@ -388,9 +394,34 @@ export class SearchIndex {
     if (marks!.json !== '[]') await prisma.$executeRawUnsafe(`DELETE FROM ${WAITS} WHERE (message_id, n) IN (SELECT value ->> 0, value ->> 1 FROM json_each(?))`, marks!.json)
   }
 
+  private soon(ids: Iterable<string>) {
+    for (const id of [...ids]) if (this.left.delete(id)) this.pending.add(id)
+  }
+
+  private async countsFor(userId: string, read: Record<string, string>, channels: ReadonlySet<string>) {
+    if (!this.left.size) return
+    const { rows } = await this.db.execute({ sql: 'SELECT json_group_array(message_id) AS ids FROM message_mentions WHERE user_id = ?', args: [userId] })
+    this.soon(JSON.parse(String(rows[0]!['ids'])) as string[])
+
+    const marks = JSON.stringify([...channels].map((id) => [id, (read[id]?.length ?? 0) < 19 ? '0' : read[id]]))
+    const naming = await this.hub.twin.readBeside<{ id: string }>(`SELECT m.id AS id FROM json_each(?1) c CROSS JOIN Message m ON m.channelId = c.value ->> 0 AND m.id > c.value ->> 1
+      WHERE (m.mentionEveryone OR m.mentionRoles <> '[]' OR instr(m.mentions, ?2) OR instr(m.content, ?2) OR instr(m.components, ?2)) AND EXISTS (SELECT 1 FROM ${WAITS} w WHERE w.message_id = m.id)`, [marks, userId])
+    this.soon(naming.map(({ id }) => id))
+  }
+
+  private async writeLeft(more: Iterable<string> = []) {
+    for (const id of more) this.left.add(id)
+    while (this.left.size && !this.stopped) {
+      this.soon(this.left.values().take(PAGE))
+      await this.settle()
+      await new Promise((resolve) => setImmediate(resolve))
+    }
+  }
+
   private async backfill() {
-    for (const { message_id: id } of await this.hub.twin.prisma.$queryRawUnsafe<Array<{ message_id: string }>>(`SELECT message_id FROM ${WAITS}`)) this.pending.add(id)
+    await this.writeLeft()
     await this.settle()
+    if (this.stopped) return
     const cursorRow = (await this.db.execute("SELECT value FROM search_meta WHERE key = 'cursor'")).rows[0]
     let cursor = cursorRow ? String(cursorRow['value']) : ''
     for (;;) {
@@ -442,8 +473,8 @@ export class SearchIndex {
     if ((await this.db.execute("SELECT 1 FROM search_meta WHERE key = 'thread-lines'")).rows.length) return
 
     const lines = await this.hub.twin.readBeside<{ id: string }>('SELECT id FROM Message WHERE type = ?', [MessageType.ThreadCreated])
-    for (const { id } of lines) this.pending.add(id)
-    await this.settle()
+    await this.writeLeft(lines.map(({ id }) => id))
+    if (this.stopped) return
     await this.db.execute("INSERT INTO search_meta (key, value) VALUES ('thread-lines', '1') ON CONFLICT(key) DO NOTHING")
   }
 
@@ -451,8 +482,8 @@ export class SearchIndex {
     if ((await this.db.execute("SELECT 1 FROM search_meta WHERE key = 'sounds'")).rows.length) return
 
     const { rows } = await this.db.execute('SELECT CAST(id AS TEXT) AS id FROM message_index WHERE has_video = 1')
-    for (const row of rows) this.pending.add(String(row['id']))
-    await this.settle()
+    await this.writeLeft(rows.map((row) => String(row['id'])))
+    if (this.stopped) return
     await this.db.execute("INSERT INTO search_meta (key, value) VALUES ('sounds', '1') ON CONFLICT(key) DO NOTHING")
   }
 
@@ -682,6 +713,7 @@ export class SearchIndex {
   }
 
   async mentions(userId: string, channels: Set<string>, read: Record<string, string>, { days = 14, before, through }: { days?: number;   before?: string;   through?: string } = {}) {
+    await this.countsFor(userId, read, channels)
     await this.settle()
 
     const time = async (id: string) => Number((await this.db.execute({ sql: 'SELECT ts FROM message_mentions WHERE user_id = ? AND message_id = ?', args: [userId, id] })).rows[0]?.['ts'] ?? snowflakeDate(id).getTime())
@@ -711,6 +743,7 @@ export class SearchIndex {
 
   async unread(userId: string, read: Record<string, string>, channels: Set<string>, upTo?: ReadonlyMap<string, string | null>) {
     if (upTo) for (const [id, { told }] of this.fresh) if (!told) this.pending.add(id)
+    await this.countsFor(userId, read, channels)
     await this.settle()
     const waits = (message: string, channel: string) => channels.has(channel) && compareSnowflakes(message, read[channel] ?? '') > 0
       && (upTo ? compareSnowflakes(message, upTo.get(channel) ?? '') <= 0 : this.fresh.get(message)?.told !== false)

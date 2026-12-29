@@ -149,6 +149,31 @@ test('a hub that ends before the index wrote what changed finds it after its nex
   expect(await waiting()).toBe(0)
 })
 
+test('a hub that begins with thousands to write counts his mentions right at once, and writes the rest beside that', async () => {
+  const [gone, named] = [await general.send(`<@${t.config.ownerUserId}> the avocet is gone`), await general.send('nobody yet')]
+  await t.hub.search.flush()
+  const before = (await phone.json('/client/state')).mentions[general.id]
+  const { prisma } = t.hub.twin, mark = async (sql: string, ...args: string[]) => void (await prisma.$executeRawUnsafe(sql, ...args))
+  // As an import that was cut off, a deletion and an edit leave it: the messages are as they are now, and nothing has heard of it.
+  await t.hub.search.stop()
+  await mark(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 6000)
+    INSERT INTO Message (id, channelId, authorId, content) SELECT CAST(CAST(?1 AS INTEGER) - 100000 + i AS TEXT), channelId, authorId, 'a phalarope ' || i FROM n, Message WHERE Message.id = ?1`, named.id)
+  await mark('DELETE FROM Message WHERE id = ?1', gone.id)
+  await mark(`UPDATE Message SET content = '<@${t.config.ownerUserId}> is asked', mentions = '["${t.config.ownerUserId}"]' WHERE id = ?1`, named.id)
+  const hub = t.hub as unknown as { search: SearchIndex }, now = (hub.search = new SearchIndex(t.hub)) as unknown as { index: (ids: string[]) => Promise<void> }
+  let written = 0
+  const index = now.index.bind(now)
+  now.index = async (ids) => { await index(ids); written += ids.length; await new Promise((done) => setTimeout(done, 100)) }
+  await hub.search.start()
+  // One mention left and one came.
+  expect((await phone.json('/client/state')).mentions[general.id]).toBe(before)
+  expect((await phone.json('/client/inbox')).mentions[0]).toMatchObject({ message: { id: named.id } })
+  expect(written).toBeLessThan(5000)
+  await hub.search.flush()
+  expect(await stored('phalarope')).toBe(6000)
+  expect((await phone.json('/client/state')).mentions[general.id]).toBe(before)
+})
+
 test('the words of a message that is long gone leave the index, once', async () => {
   const { db } = t.hub.store
   await db.batch([
