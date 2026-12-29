@@ -25,6 +25,9 @@ async function onLine(line: SlowLine) {
   const origin = `http://localhost:${line.port}`
   f.hub.options.config.publicUrl = origin
   const p = await f.page(PHONE, {}, { touch: true })
+  // The kit carries the sign-in of a WebKit window to the hub's own address only. Without its events the app says that it
+  // cannot reach the hub, and waits.
+  if (engine === 'webkit') await p.routeWebSocket(`ws://localhost:${line.port}/client/events`, (ws) => void ws.connectToServer())
   await p.goto(`${origin}/#/c/${home.id}`)
   await p.locator('.message', { hasText: 'Boats in the harbour' }).waitFor()
   return p
@@ -75,8 +78,7 @@ test.skipIf(!behaviour)("a text file's first lines are there although they broke
   } finally { await p.context().close(); await line.stop() }
 }, 60_000)
 
-// On WebKit the kit carries the sign-in for the hub's own address only: the events socket never opens on this line.
-test.skipIf(!behaviour || engine === 'webkit')('a chat opened while the line is gone comes by itself as it is back', async () => {
+test.skipIf(!behaviour)('a chat opened while the line is gone comes by itself as it is back', async () => {
   const line = await slowLine(f.hub.port, { rate: 250_000, delay: 100 }), p = await onLine(line)
   try {
     line.cut()
