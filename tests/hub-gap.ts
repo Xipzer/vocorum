@@ -66,7 +66,8 @@ export async function hubGap(f: Fold, p: Page, ios?: boolean | string[], { refus
     })
     rejoin = () => resume()
   }
-  const hub = (url: URL) => url.origin === f.origin && (!answer || url.pathname.startsWith('/client/'))
+  // An app brings the page's own files with it.
+  const hub = (url: URL) => url.origin === f.origin && (!(answer || ios) || url.pathname.startsWith('/client/'))
   let opened = Promise.resolve(), open: (() => void) | undefined
   const asks = (r: Route) => (answer ? answer(r) : door ? opened.then(() => r.continue()).catch(() => {}) : r.abort())
   const close = async () => {

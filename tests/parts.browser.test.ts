@@ -3,6 +3,7 @@
 import type { Page, Route } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { engine, executablePath, startFold, type Fold } from './fold-kit.ts'
+import { hubGap } from './hub-gap.ts'
 
 let f: Fold
 beforeAll(async () => { if (executablePath) f = await startFold() }, 120_000)
@@ -23,6 +24,24 @@ test.skipIf(!executablePath)('they are asked for once the first picture stands, 
   expect(first).toBeGreaterThan(stood!)
   await p.context().close()
 })
+
+// The rest would have waited for a press each, which finds nothing while the hub is away the next time.
+test.skipIf(!executablePath)('where the hub goes away meanwhile, the others come once it is back', async () => {
+  const p = await f.page('phone'), hub = await hubGap(f, p, false, { refuse: true }), part = /\/assets\/(?!index-)[\w.-]+\.js$/
+  const came = new Set<string>()
+  p.on('response', (r) => void (part.test(r.url()) && r.ok() && came.add(r.url())))
+  await p.route(part, (route) => (came.size < 5 ? route.continue() : route.abort()))
+  await f.go(p, `#/c/${f.demo.thread.id}`)
+  await p.locator('.chat-history .message').first().waitFor()
+  await expect.poll(() => came.size, { timeout: 20_000 }).toBeGreaterThan(4)
+  await hub.away()
+  await p.waitForTimeout(3000)
+  expect(came.size).toBeLessThan(12)
+  await p.unroute(part)
+  await hub.back()
+  await expect.poll(() => came.size, { timeout: 20_000 }).toBeGreaterThan(24)
+  await p.context().close()
+}, 90_000)
 
 const settings = /\/assets\/Settings-[\w-]+\.js$/
 const stands = async (p: Page) => { await f.go(p, `#/c/${f.demo.thread.id}`); await p.locator('.chat-history .message').first().waitFor() }

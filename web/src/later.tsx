@@ -8,6 +8,7 @@
 import { useLayoutEffect, useState, type FunctionComponent, type ReactNode } from 'react'
 import { busy } from './busy.ts'
 import { moveTo, onceMounted, otherScreens, wordsGo } from './fresh.ts'
+import { onBack } from './hub-away.ts'
 import { native } from './native.ts'
 import { whenStill } from './nav-slide.ts'
 import { store } from './store.ts'
@@ -68,10 +69,11 @@ async function bring() {
   for (const part of parts) {
     if (part.there()) continue
     await idle()
-    // Without an answer the rest would find none either: each comes as it is pressed then.
-    try { await part.ask() } catch { return }
+    // Without an answer the rest would find none either: they go on once there is one, or each comes as it is pressed.
+    await part.ask().catch(() => hubBack().then(part.ask)).catch(() => {})
   }
 }
+const hubBack = () => new Promise<void>((done) => { const off = onBack(() => { off(); done() }) })
 /** Not before there is something to press: a page that waits for its hub has the first picture still before it. */
 const stands = () => new Promise<void>((done) => {
   if (store.data.state) return done()
