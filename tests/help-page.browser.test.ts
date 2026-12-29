@@ -1,19 +1,19 @@
 // The page of Help itself: what this hub does not have is not listed and a search says so, the address of a topic in a chat opens it
 // here, and its films move only while somebody looks. The ways on the screen: help-walks.browser.test.ts.
-import { execFileSync } from 'node:child_process'
 import type { Page } from 'playwright-core'
-import sharp from 'sharp'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { behaviour, ready, startFold, type Fold } from './fold-kit.ts'
+import { films } from './help-films-kit.ts'
 
 let f: Fold
 beforeAll(async () => { if (ready) f = await startFold() }, 240_000)
 afterAll(async () => { await f?.stop() })
+const page = async (size: 'desktop' | 'phone') => { const p = await f.page(size); await films(p); return p }
 
 const inUse = (p: Page, on: boolean) => p.evaluate((on) => { Object.defineProperty(document, 'hasFocus', { configurable: true, value: () => on }); window.dispatchEvent(new Event(on ? 'focus' : 'blur')) }, on)
 
 test.skipIf(!ready)('a topic this hub cannot do is not listed, and a search for it says so', async () => {
-  const p = await f.page('desktop')
+  const p = await page('desktop')
   await f.go(p, '#/x/help')
   const find = p.getByRole('searchbox', { name: 'Search in Help' })
   await p.locator('.help-groups').waitFor()
@@ -29,7 +29,7 @@ test.skipIf(!ready)('a topic this hub cannot do is not listed, and a search for 
 })
 
 test.skipIf(!ready)('the address of a topic opens it here, whatever address of the hub its writer knew', async () => {
-  const p = await f.page('desktop')
+  const p = await page('desktop')
   await f.demo.thread.send('Like this: [Stop it](https://hub.example/#/x/help/stop)')
   await f.go(p, `#/c/${f.demo.thread.id}`)
   await p.locator('.app > .chat').getByRole('link', { name: 'Stop it' }).click()
@@ -38,18 +38,6 @@ test.skipIf(!ready)('the address of a topic opens it here, whatever address of t
   await p.context().close()
 })
 
-/** Films come from a release (src/help-films.ts), and no test reaches one: every topic gets the same six seconds here. */
-async function films(p: Page) {
-  const film = execFileSync('ffmpeg', ['-nostdin', '-v', 'error', '-f', 'lavfi', '-i', 'testsrc=size=320x200:rate=10', '-t', '6', '-c:v', 'libvpx-vp9', '-g', '10', '-cpu-used', '8', '-f', 'webm', 'pipe:1'], { maxBuffer: 2 ** 26 })
-  const still = await sharp({ create: { width: 320, height: 200, channels: 3, background: '#335577' } }).webp().toBuffer(), asked: string[] = []
-  await p.route('**/client/help/**', (r) => {
-    const name = r.request().url().split('/').at(-1)!, body = name.endsWith('.webp') ? still : film
-    asked.push(name)
-    const range = /bytes=(\d+)-(\d*)/.exec(r.request().headers()['range'] ?? ''), from = Number(range?.[1] ?? 0), to = Math.min(Number(range?.[2] || Infinity), body.length - 1)
-    return r.fulfill({ status: range ? 206 : 200, contentType: name.endsWith('.webp') ? 'image/webp' : 'video/webm', headers: { 'accept-ranges': 'bytes', ...(range && { 'content-range': `bytes ${from}-${to}/${body.length}` }) }, body: body.subarray(from, to + 1) })
-  })
-  return asked
-}
 const plays = (p: Page) => p.evaluate(() => { const v = document.querySelector('video'); return v ? !v.paused && v.currentTime > 0 : null })
 
 test.skipIf(!behaviour)('a film comes with its topic, moves only while somebody looks, and lights the step it is at', async () => {
@@ -73,7 +61,7 @@ test.skipIf(!behaviour)('a film comes with its topic, moves only while somebody 
 })
 
 test.skipIf(!behaviour)('a film that cannot come leaves the words of its topic, and no hole', async () => {
-  const p = await f.page('desktop')
+  const p = await page('desktop')
   await p.route('**/client/help/**', (r) => r.fulfill({ status: 502, body: '' }))
   await f.go(p, '#/x/help/queue')
   await p.locator('.help-words h1').getByText('Line up the next job').waitFor()
@@ -82,7 +70,7 @@ test.skipIf(!behaviour)('a film that cannot come leaves the words of its topic, 
 })
 
 test.skipIf(!ready)('a browser has no title bar with the question mark in it: Help is in his own card there', async () => {
-  const p = await f.page('desktop')
+  const p = await page('desktop')
   await f.go(p, '#/channels')
   await p.locator('.user-panel-me').click()
   expect(await p.locator('.help-button').count()).toBe(0)
@@ -92,7 +80,7 @@ test.skipIf(!ready)('a browser has no title bar with the question mark in it: He
 })
 
 test.skipIf(!behaviour)('on a phone the row that opened Help goes on as the same row, under the head of every whole page', async () => {
-  const p = await f.page('phone')
+  const p = await page('phone')
   const measure = (row: string, head: string, on = p) => on.evaluate(`(() => {
     const box = (e) => { const b = e.getBoundingClientRect(); return [Math.round(b.x), Math.round(b.width), Math.round(b.height)] }
     const words = (e) => { const r = document.createRange(); r.selectNodeContents(e); const s = getComputedStyle(e); return [Math.round(r.getBoundingClientRect().x), s.fontSize, s.fontWeight] }
@@ -107,7 +95,7 @@ test.skipIf(!behaviour)('on a phone the row that opened Help goes on as the same
   await p.waitForTimeout(500)
   expect(help.head).toEqual((await measure('', '.inbox-panel .panel-head')).head)
   await p.context().close()
-  const q = await f.page('phone')
+  const q = await page('phone')
   await f.go(q, '#/channels')
   await q.locator('.user-panel-me').tap()
   await q.locator('.profile-dock button').first().tap()

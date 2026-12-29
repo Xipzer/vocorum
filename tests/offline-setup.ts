@@ -9,8 +9,10 @@ import path from 'node:path'
 import { afterAll, afterEach, beforeAll, beforeEach, expect } from 'vitest'
 import { browserPlace, sayWaiting } from './browser-place.ts'
 import { watchForHangs } from './hang-watch.ts'
+import { keepHubsOffline, takeAsked } from './no-net.ts'
 
-// Hubs in tests never fetch a link preview from the internet (link-previews.ts).
+// Hubs in tests reach nothing outside of this computer (no-net.ts), and never try to for a link preview (link-previews.ts).
+keepHubsOffline()
 process.env['VOCORUM_PREVIEW_FETCH'] = 'off'
 // Nor do they read this machine's systemd units: a test that wants services names its own stand-in.
 process.env['VOCORUM_SYSTEMCTL'] ??= '/bin/false'
@@ -23,7 +25,8 @@ process.env['VOCORUM_DIR'] ??= path.join(os.tmpdir(), 'no-hub')
 
 // Here, not in a hook: a hook has a time limit, and the file's own begin after this. Of the hooks at the end the first
 // one named runs last.
-if (expect.getState().testPath?.includes('.browser.')) afterAll(await browserPlace({ wait: sayWaiting }))
+const inBrowser = expect.getState().testPath?.includes('.browser.') === true
+if (inBrowser) afterAll(await browserPlace({ wait: sayWaiting }))
 
 let browsers: () => Iterable<import('playwright-core').Browser> = () => []
 const watch = watchForHangs({ name: path.relative(process.cwd(), expect.getState().testPath ?? 'a test'), browsers: () => browsers() })
@@ -39,7 +42,7 @@ let take: (() => string[]) | undefined
 let refusedWorklets: (() => string[]) | undefined
 
 beforeAll(async () => {
-  if (!expect.getState().testPath?.includes('.browser.')) return
+  if (!inBrowser) return
   const helpers = await import('./helpers.ts')
   await helpers.keepBrowsersOffline()
   browsers = () => helpers.launched
@@ -51,6 +54,9 @@ beforeAll(async () => {
 })
 
 const check = () => {
+  const names = takeAsked()
+  // The hub of a browser's test asks as its pages are opened, and is refused as without a connection: that is said, and is no failure yet.
+  if (names.length && !inBrowser) throw new Error(`Asked for outside of the browser (refused; give its hub a stand-in): ${names.join(', ')}`)
   const urls = [...new Set(take?.() ?? [])]
   if (urls.length) throw new Error(`Asked for outside addresses (blocked; stub them or declare them with expectOutside):\n${urls.join('\n')}`)
   const worklets = refusedWorklets?.() ?? []

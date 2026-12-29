@@ -12,6 +12,7 @@ import { openDashboardTab } from './dashboard-tab.ts'
 import { change, dock, fake, list, mac, samsMac, standIn } from './dock-kit.ts'
 import { atRest, backToList, IOS_APP_FEATURES, type Fold } from './fold-kit.ts'
 import { friendly } from './friends-kit.ts'
+import { films } from './help-films-kit.ts'
 import { rewriteState, waitFor } from './helpers.ts'
 import { hubGap } from './hub-gap.ts'
 import { pdf } from './pdf-kit.ts'
@@ -701,6 +702,7 @@ export const SURFACES: Surface[] = [
   // Its row in Settings leads out of them, to a page.
   { name: 'help', walk: async (at) => {
     const { p, screen, press, look } = at, phone = screen === 'phone'
+    await films(p)
     await at.f.go(p, '#/x/help'); await p.locator('.help-cards .help-card').first().waitFor(); await look('Help')
     const search = p.getByRole('searchbox', { name: 'Search in Help' })
     await search.fill('voice'); await p.locator('.help-hit').first().waitFor(); await look('Help, what a search found')

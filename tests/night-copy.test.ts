@@ -398,6 +398,7 @@ test.skipIf(!ready || process.platform === 'win32')('what a restore that was kil
   }
   await kill()
   await restore(hubPaths(root), at('full'), { replace: true })
+  computer(root) // The one put back has not got the program, and would fetch it.
   await hubOn(root, async () => expect(left()).toEqual([]))
   await kill()
   const night = await unpack({ root }, path.join(t.paths.root, 'backups/nightly'), { ask: async () => '' })
@@ -443,6 +444,7 @@ test.skipIf(!ready || process.platform === 'win32')('ended with the hub at one m
 test.skipIf(!ready || process.platform === 'win32' || process.getuid?.() === 0)('the hub starts, and is put back, where the folder it is in may not be listed', async () => {
   const beside = at('unlisted'), root = computer(path.join(beside, 'hub'))
   await restore(hubPaths(root), at('full'), { replace: true })
+  computer(root) // The one put back has not got the program, and would fetch it.
   fs.chmodSync(beside, 0o311)
   const said = vi.spyOn(console, 'error').mockImplementation(() => {})
   try {
