@@ -891,7 +891,7 @@ function SheetCard({ spec, onClose, picker, onLeaving, onAgain, onStep, fills }:
           speed.start(e.clientY, e.timeStamp)
           drag.current = { x: e.clientX, y: e.clientY, dy: 0, control: Boolean(control), t: e.timeStamp, speed, moves: 0 }
           // Ended by anything other than its lift, it settles as the lift would (gesture.ts).
-          unDrag.current = dragging((at) => letGo(at.timeStamp))
+          unDrag.current = dragging((at) => letGo(at.timeStamp), { goes: () => Boolean(drag.current?.moved), card: e.currentTarget })
           if (!control) e.currentTarget.setPointerCapture(e.pointerId)
         }}
         onPointerMove={handling('pointermove', (e) => {

@@ -19,7 +19,7 @@ import { cardGrows } from './card-grows.ts'
 import { useRowsGlide } from './rows-glide.ts'
 import { useSeenWhole } from './scroll-anchor.ts'
 import { below, measured, nameMenu, sessionActions, Sheet, useLayerPress, usePress, type SheetAt, type SheetSpec } from './Sheet.tsx'
-import { goes } from './gesture.ts'
+import { goes, letGoOf } from './gesture.ts'
 import { pullsAway } from './sheet-move.ts'
 import { goesFromHere, takenOff } from './taken-off.ts'
 import { HoldRow, type RowAction } from './HoldRow.tsx'
@@ -275,6 +275,7 @@ function usePopout(anchor: string | undefined, box: React.RefObject<HTMLElement 
 // from goes with it (nav-slide.ts); a phone's sheet (Threads, Agents, Machines) rises from the bottom.
 // Back plays it the other way. None of it with reduced motion.
 function panelMotion(el: HTMLElement, shield: HTMLElement | null, modal: boolean, out: boolean, child: boolean, stays?: () => void): Promise<void> | null {
+  if (out) letGoOf(el)
   if (!modal) return pageSlide(el, out, child, stays)
   const style = getComputedStyle(document.documentElement)
   const token = style.getPropertyValue('--nav').trim()

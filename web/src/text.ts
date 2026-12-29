@@ -13,7 +13,7 @@ import { permissionWords } from '../../src/permission-ask.ts'
 import { modelWords } from '../../src/thread-model.ts'
 import { componentText } from '../../src/message-words.ts'
 import { NOTE, WRITTEN } from '../../src/source-line.ts'
-import { away, goes } from './gesture.ts'
+import { away, goes, letGoOf } from './gesture.ts'
 import { clock, formatted, nearDay, shortDate } from './time-format.ts'
 import { isVoiceNote, noteAttachment } from './recording.ts'
 import { media } from './breakpoints.ts'
@@ -237,6 +237,7 @@ export const foldEnded = ({ target, currentTarget }: { target: EventTarget; curr
 // `page`: one that was pushed over another, which is his again at once, also under what is left of it (nav-slide.ts).
 export function leave(el: HTMLElement | null, done: () => void, ms = 100, phones = false, stays = () => {}, waits?: () => (gone: boolean) => void, page = false) {
   if (!el || document.hidden || motion() === 'auto' || (!phones && !fits(media('(--wide)')))) return done()
+  letGoOf(el)
   if (el.dataset['leaving'] !== undefined) return
   // The stylesheet's animations and transitions: a dialog's exit is an animation, a phone's sheet
   // slides down by a transition.

@@ -72,7 +72,7 @@ export type Card = {
 /** The card itself, for whatever draws it: a finger (pullsAway), or a pen or a mouse (Sheet.tsx). */
 export function cardMove(el: HTMLElement, card: Card) {
   const root = document.documentElement
-  let going = false, shade: Animation | undefined, from = 0, held = 0, free = () => {}
+  let going = false, has = false, shade: Animation | undefined, from = 0, held = 0, free = () => {}
   const height = () => card.shows?.() || el.offsetHeight || 1
   const fade = (from: number, to: number, timing: KeyframeAnimationOptions) => {
     const dim = card.dim?.()
@@ -88,6 +88,7 @@ export function cardMove(el: HTMLElement, card: Card) {
         from = stopped(el)
       }
       // What stands over it and is no part of it goes meanwhile (the connection's pill).
+      has = true
       root.dataset['pulled'] = ''
       const dy = from + pulled, away = Math.min(1, dy / height())
       el.style.transform = `translateY(${dy}px)`
@@ -97,6 +98,7 @@ export function cardMove(el: HTMLElement, card: Card) {
     },
     end(pulled: number, velocity: number, cancelled: boolean, last?: { v: number; gap: number; moves: number }) {
       const dy = from + pulled, own = pulled - held
+      has = false
       from = held = 0
       el.style.transform = ''
       shade?.cancel()
@@ -133,7 +135,11 @@ export function cardMove(el: HTMLElement, card: Card) {
           by.end(h, 0, true)
           rest()
         }, () => served?.(true))
-      }, () => light?.cancel())
+      }, () => {
+        light?.cancel()
+        // Caught again on its way it is the finger's still; gone by itself from there, nobody's.
+        if (!has) delete root.dataset['pulled']
+      })
     },
   }
   return by

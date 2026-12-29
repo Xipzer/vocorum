@@ -12,7 +12,7 @@
 
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { fingerSpeed } from './finger-speed.ts'
-import { followTouch, goes, grasp, longPress, swallowRelease } from './gesture.ts'
+import { followTouch, goes, grasp, letGoOf, longPress, swallowRelease } from './gesture.ts'
 import { Icon, Tick, type IconName } from './icons.tsx'
 import { THUMB, type Photo, type PhotoAccess, type PhotoLibrary } from './photos.ts'
 import { KEYBOARD_EVENT, keyboardHeight, keyboardOverlay, keyboardPull, keyboardPulled, keyboardStandIn, keyboardUp, liftFor } from './keyboard.ts'
@@ -358,7 +358,11 @@ export function AttachSheet({
   }, [over, tall, height, open])
   // On its way out it takes no input, and still holds a finger that comes down on it: a tap meant
   // for it does not land on the chat behind it.
-  useLayoutEffect(() => { if (!open && panel.current) return goes(panel.current) }, [open])
+  useLayoutEffect(() => {
+    if (open || !panel.current) return
+    letGoOf(panel.current)
+    return goes(panel.current)
+  }, [open])
   // How far down from its full height the drawer stands (`limit` at half, more on its way out),
   // written on the drawer itself: the bar and the shade at its foot take it from there and stay
   // at the foot of what shows.
@@ -550,7 +554,7 @@ export function AttachSheet({
         el.setAttribute('data-dragging', '')
         show(d.p)
       }
-      free = followTouch(e, { move, end: letGo })
+      free = followTouch(e, { move, end: letGo, goes: () => Boolean(drag.current?.on || drag.current?.caught), card: el })
       drag.current!.free = free
     }
     const move = (e: TouchEvent) => {

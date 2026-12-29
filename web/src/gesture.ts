@@ -229,25 +229,36 @@ export function swallowRelease() {
 
 // --- a drag, to its end
 
-// Every drag a finger is making now, by how it ends.
-const drags = new Set<(at: { timeStamp: number }) => void>()
+type End = (at: { timeStamp: number }) => void
+type Followed = { /** Something goes with the finger by now. */ goes: () => boolean; /** The card it draws, or would. */ card?: HTMLElement | undefined }
+// Every finger that is followed now, by how that ends.
+const followed = new Map<End, Followed>()
+const endEach = (at: { timeStamp: number }, which: (f: Followed) => boolean = () => true) => {
+  const all = [...followed].filter(([, f]) => which(f))
+  for (const [end] of all) end(at)
+  return all.length > 0
+}
 /** Whatever else ends a touch ends every drag in progress, as a lift would: each finishes or goes
  *  back by where it is and how fast it was going, at once, never left where the finger was. */
-const interrupt = (at: { timeStamp: number }) => { for (const end of [...drags]) end(at) }
-/** Escape breaks off what is being dragged, and nothing else: false where nothing is. */
-export const breaksOff = (at: { timeStamp: number }) => drags.size > 0 && (interrupt(at), true)
+const interrupt = (at: { timeStamp: number }) => void endEach(at)
+/** Escape breaks off what is being dragged, and nothing else: false where nothing is. A finger that lies still or scrolls drags
+ *  nothing, whoever waits for its lift: what is open closes at the first press. */
+export const breaksOff = (at: { timeStamp: number }) => endEach(at, (f) => f.goes())
+/** `el` goes by itself, also from under a finger: that draws no card in it any more, which sets off from where he had it (goesFromHere). */
+export const letGoOf = (el: HTMLElement) => void endEach({ timeStamp: performance.now() }, ({ card }) => Boolean(card && el.contains(card)))
 
 /** A drag a finger is making (a sheet drawn down by pointer events, say): `end` is called once,
  *  by itself, when something other than the finger's own lift ends the touch: the touch or the
  *  pointer cancelled, a second finger, the page hidden, the app back from the background. Returns
- *  what the drag calls when it ends its own way (its lift), after which it is not called. */
-export function dragging(end: (at: { timeStamp: number }) => void): () => void {
-  const once = (at: { timeStamp: number }) => {
-    drags.delete(once)
+ *  what the drag calls when it ends its own way (its lift), after which it is not called.
+ *  `goes`: where nothing goes with the finger from the start. */
+export function dragging(end: End, { goes = () => true, card }: Partial<Followed> = {}): () => void {
+  const once: End = (at) => {
+    followed.delete(once)
     end(at)
   }
-  drags.add(once)
-  return () => void drags.delete(once)
+  followed.set(once, { goes, card })
+  return () => void followed.delete(once)
 }
 
 /** The rest of the touch `e` began, for a drag that follows it (a swipe between screens, a drawer
@@ -256,8 +267,9 @@ export function dragging(end: (at: { timeStamp: number }) => void): () => void {
  *  even once a render has taken that node out of the page: there the document and every box that
  *  held it hear nothing more of it, and a drag heard there stood where the finger had left it, a
  *  fifth of the way across, until another touch (on an iPhone, a message row drawn again as a banner
- *  came in, item 128). Returns what lets the touch go with no end (it was another gesture's). */
-export function followTouch(e: TouchEvent, { move, end }: { move?: (e: TouchEvent) => void; end: (at: { timeStamp: number }) => void }): () => void {
+ *  came in, item 128). Returns what lets the touch go with no end (it was another gesture's). `goes`, as for
+ *  dragging: without it nothing does, and only the lift is waited for. */
+export function followTouch(e: TouchEvent, { move, end, goes = () => false, card }: { move?: (e: TouchEvent) => void; end: End } & Partial<Followed>): () => void {
   const target = e.target instanceof Node ? e.target : document
   const unhear = () => {
     offMove?.()
@@ -279,7 +291,7 @@ export function followTouch(e: TouchEvent, { move, end }: { move?: (e: TouchEven
   const letGo = dragging((at) => {
     unhear()
     end(at)
-  })
+  }, { goes, card })
   return () => {
     unhear()
     letGo()
@@ -367,6 +379,7 @@ export function followSwipe(e: TouchEvent, { way, take, past, flick = true, move
       move(along, over)
     },
     end: ended,
+    goes: () => on,
   })
   return (settle) => {
     if (done) return
@@ -505,6 +518,8 @@ export function drawerPull(host: HTMLElement, begin: (target: Element) => {
       end(at) {
         finish(resized() || !('type' in at && at.type === 'touchend'), speed.at(at.timeStamp), at.timeStamp - t)
       },
+      goes: () => owned || caught !== 0,
+      card: host,
     })
     stop = () => { free(); finish(true, 0) }
     return true
