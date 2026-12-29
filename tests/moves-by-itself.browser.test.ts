@@ -159,13 +159,21 @@ for (const along of [false, true]) test.skipIf(!behaviour)(`on a phone no word o
       data.items.add(new File(['beans'], 'beans.txt', { type: 'text/plain' }))
       Object.assign(window, { picks: () => { input.files = data.files; input.dispatchEvent(new Event('change', { bubbles: true })) } })
       if (along) addEventListener('touchend', (e) => { if ((e.target as Element).closest('.message')) (window as unknown as { picks: () => void }).picks() })
+      // That the file is gone is said for 8 s, with Undo, and the chat makes room for that: here for one.
+      const { setTimeout: later } = window
+      window.setTimeout = ((run: () => void, ms: number) => later(run, ms === 8000 ? 1000 : ms)) as typeof setTimeout
     }, along)
     await neverOver(p, { x: 100, y: box.y - 240, width: 120, height: 238 }, async (there) => {
       if (!there) return p.locator('.chat-foot').evaluate((foot) => { for (const name of ['Cancel reply', 'Remove beans.txt']) foot.querySelector<HTMLElement>(`[aria-label="${name}"]`)?.click() })
       if (!along) return p.evaluate('window.picks()')
       await stroke(p, { x: x + 200, y: y + height / 2 }, 'left', [[20, 30], [50, 60], [90, 90], [120, 120]])
       await p.locator('.reply-bar').waitFor()
-    }, { before: async () => { await thread.sendTyping(); await p.locator('.status-line .line-part').waitFor() } })
+    }, { before: async () => {
+      await p.locator('.snackbar').waitFor({ state: 'detached' })
+      await atRest(p, '.message')
+      await thread.sendTyping()
+      await p.locator('.status-line .line-part').waitFor()
+    } })
   } finally { await p.context().close() }
 }, 120_000)
 
