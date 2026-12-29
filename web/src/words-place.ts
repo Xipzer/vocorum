@@ -25,11 +25,13 @@ function textOf(el: Element): Parts {
   texts.set(el, text)
   return text
 }
-const letter = document.createRange()
+// Made at its first use: this file is read where there is no page too.
+let range: Range | undefined
+const letter = () => (range ??= document.createRange())
 const boxOf = (node: Text, at: number) => {
-  letter.setStart(node, at)
-  letter.setEnd(node, Math.min(at + 1, node.length))
-  return letter.getBoundingClientRect()
+  letter().setStart(node, at)
+  letter().setEnd(node, Math.min(at + 1, node.length))
+  return letter().getBoundingClientRect()
 }
 /** The first in `count` that `is`: those after it are too. */
 const first = (count: number, is: (i: number) => boolean) => {
@@ -43,9 +45,9 @@ export function wordsAt(el: HTMLElement): WordsAt | undefined {
   if (el.scrollTop <= 0) return
   const { nodes, starts, of } = textOf(el), top = el.getBoundingClientRect().top + 1
   // A text with no box (the space between two blocks) stands where the next one with a box does.
-  const drawn = (i: number) => { for (; i < nodes.length; i++) { letter.selectNodeContents(nodes[i]!); const box = letter.getBoundingClientRect(); if (box.height) return box } return null }
+  const drawn = (i: number) => { for (; i < nodes.length; i++) { letter().selectNodeContents(nodes[i]!); const box = letter().getBoundingClientRect(); if (box.height) return box } return null }
   let n = first(nodes.length, (i) => (drawn(i)?.bottom ?? Infinity) > top)
-  while (n < nodes.length) { letter.selectNodeContents(nodes[n]!); if (letter.getBoundingClientRect().height) break; n++ }
+  while (n < nodes.length) { letter().selectNodeContents(nodes[n]!); if (letter().getBoundingClientRect().height) break; n++ }
   const node = nodes[n]
   if (!node) return
   const at = first(node.length - 1, (i) => boxOf(node, i).bottom > top)
