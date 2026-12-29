@@ -245,6 +245,12 @@ test.skipIf(!chrome || !fs.existsSync(path.join(webDir, 'index.html')))('the + m
     const tiles = p.locator('.composer-box .upload-tile')
     await expect.poll(() => tiles.evaluateAll((all) => all.map((e) => e.getAttribute('aria-label')))).toEqual(['message.txt'])
     expect(await box.inputValue()).toBe('')
+    // By mistake: they are words in the box again.
+    await p.locator('.snackbar', { hasText: 'Your message is a file now' }).getByRole('button', { name: 'Undo' }).click()
+    await expect.poll(() => box.inputValue()).toBe(words)
+    expect(await tiles.count()).toBe(0)
+    await items()
+    await p.getByRole('menuitem', { name: 'Upload your message as a file' }).click()
     await expect.poll(() => p.locator('.composer-box .upload-tile:not(.busy)').count()).toBe(1)
     await box.press('Enter')
     await expect.poll(() => tiles.count()).toBe(0)

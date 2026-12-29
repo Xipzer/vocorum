@@ -31,6 +31,7 @@ import { can, canSend, P } from './perms.ts'
 import { keepPicture, keptPicture } from './sent-files.ts'
 import { store, THREAD_TYPES } from './store.ts'
 import { sendFeedback } from './haptics.ts'
+import { replyIn, setReply } from './reply.ts'
 import { partsKey } from './upload-parts.ts'
 import { DROPPED } from './upload-stop.ts'
 import { letGo as hubLetGo, stillUp, VOICE_IN_PARTS, WHEN_UPLOADED } from './when-uploaded.ts'
@@ -849,12 +850,25 @@ if (typeof window !== 'undefined') {
     }
     // A newly opened window can see the durable row of a send in progress.
     // One the hub has sent asks for its message instead.
-    const discard = async () => { if (await sentThere(d)) void deliverVoice(d); else await discardVoice(d.key, reviewed) }, shown = urls.get(d.key)
+    // Under a name of its own, as one taken back (uploads.ts): the hub was told to take nothing under this one.
+    const undo = () => {
+      const box = voiceBox(d.key), again = String(BigInt(d.nonce!) + 1n), key = heldKey(box, again), { blob, name, meta, words, start } = d
+      store.notice('Message deleted', { label: 'Undo', run: () => {
+        if (!owner()) return
+        if (d.reply && !replyIn(m.channel_id)) setReply(m.channel_id, { id: d.reply, ping: d.ping ?? true })
+        void keepVoice({ key, nonce: again, blob, name, meta, words, start }).catch(store.failed)
+      } })
+    }
+    const discard = async () => {
+      if (await sentThere(d)) return void deliverVoice(d)
+      await discardVoice(d.key, reviewed)
+      if (notes.get(d.key)?.draft !== d) undo()
+    }, shown = urls.get(d.key)
     return {
       ...(!d.final && { retry: () => { void (reviewed() ? deliverVoice(d) : recheck(d)) } }),
       discard: () => {
         const going = owner() && urls.get(d.key) === shown ? stops.get(d.key) : undefined
-        if (going) return going()
+        if (going) { going(); return undo() }
         if (!reviewed()) return void recheck(d)
         const locks = navigator.locks
         void (locks ? locks.request(`vocorum-voice:${d.key}`, { ifAvailable: true }, lock => lock ? discard() : store.fail('This voice note is being sent from another window.')) : discard()).catch(notDeleted)

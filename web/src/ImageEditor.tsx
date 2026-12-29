@@ -18,6 +18,8 @@ import { Waits } from './WaitRing.tsx'
 
 type Rect = { x: number; y: number; w: number; h: number }
 type Stroke = { color: string; width: number; points: Array<[number, number]> }
+/** What he did to a picture and did not take over: the editor opens with it again. */
+export type Drawn = { shape: Shape; history: Shape[]; mode: 'crop' | 'draw' }
 type Shape = { turn: 0 | 1 | 2 | 3; crop: Rect; strokes: Stroke[] }
 type Ratio = { label: string; value: number | null | 'original' }
 
@@ -122,7 +124,7 @@ function standing(seen: string | undefined, natural: Measured | undefined) {
 
 /** `seen`: the address under which the page shows the picture. So it stands here from the first frame on, to be worked on until the
  *  file itself is decoded. `onDone` gets the new file with an address of it that can be painted at once. */
-export function ImageEditor({ file, seen, natural, load, start = 'crop', onDone, onClose }: { file?: File; seen?: string; natural?: Measured; start?: 'crop' | 'draw'; load?: () => Promise<File>; onDone: (file: File, preview: string) => void; onClose: () => void }) {
+export function ImageEditor({ file, seen, natural, load, start = 'crop', left, onDone, onClose }: { file?: File; seen?: string; natural?: Measured; start?: 'crop' | 'draw'; load?: () => Promise<File>; left?: Drawn; onDone: (file: File, preview: string) => void; /** `left`: there were changes. */ onClose: (left?: Drawn) => void }) {
   const root = useRef<HTMLDivElement>(null)
   const stage = useRef<HTMLDivElement>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
@@ -131,12 +133,12 @@ export function ImageEditor({ file, seen, natural, load, start = 'crop', onDone,
   const [ready] = useState(readyPictures)
   const [img, setImg] = useState<HTMLImageElement>()
   const [failed, setFailed] = useState(false)
-  const [shape, setShape] = useState<Shape>({ turn: 0, crop: FULL, strokes: [] })
-  const [history, setHistory] = useState<Shape[]>([])
+  const [shape, setShape] = useState<Shape>(left?.shape ?? { turn: 0, crop: FULL, strokes: [] })
+  const [history, setHistory] = useState<Shape[]>(left?.history ?? [])
   // What Undo took back, for Redo; a new change empties it.
   const [future, setFuture] = useState<Shape[]>([])
   const [pen, setPen] = useState(PEN_SIZES[1]!)
-  const [mode, setMode] = useState<'crop' | 'draw'>(start)
+  const [mode, setMode] = useState<'crop' | 'draw'>(left?.mode ?? start)
   const [ratio, setRatio] = useState<Ratio>(RATIOS[0]!)
   const [colour, setColour] = useState(PEN_COLOURS.find((c) => c.label === 'Cyan')!.value)
   const [size, setSize] = useState({ w: 0, h: 0 })
@@ -144,7 +146,7 @@ export function ImageEditor({ file, seen, natural, load, start = 'crop', onDone,
   const [saveFailed, setSaveFailed] = useState(false)
   const pending = useRef<AbortController | null>(null)
   useLayoutEffect(() => () => pending.current?.abort(), [])
-  const cancel = () => { pending.current?.abort(); onClose() }
+  const cancel = () => { pending.current?.abort(); onClose(history.length ? { shape, history, mode } : undefined) }
   const layer = useRef<HTMLDivElement>(null)
   useModal(root, cancel, { hold: true, layer })
 

@@ -28,12 +28,13 @@ import { keepCommand, keptCommand } from './command-draft.ts'
 import { fromSlash, hasName, plainText } from './command-text.ts'
 import { fadeEnds, wheelAlong } from './row-ends.ts'
 import { clearLeftDraft, clearScheduledDraft, fileKind, onOtherDraft, readDraft, savedScheduleDraft, uploading, uploadName, useDraftFiles, writeDraft, type DraftFile } from './draft.ts'
+import { keptAt } from './kept.ts'
 import { useRecorder } from './recorder.ts'
 import { handleOf, motion, plain, timeZone } from './text.ts'
 import { score } from './Switcher.tsx'
 import { earlierTitles } from './thread-names.ts'
 import { motionAt, popSheetMotion, reducedMotion, sheetMotion } from './motion.ts'
-import { ImageEditor, editable } from './ImageEditor.tsx'
+import { ImageEditor, editable, type Drawn } from './ImageEditor.tsx'
 import { pictureFile } from './image-menu.tsx'
 import { NewThreadModel } from './NewThreadModel.tsx'
 import { choiceFor, giveBack, namesAgent, setChoice, startsOnPicked, startsThreads, startWith, takesModel, type NewThreadChoice } from './new-thread-model.ts'
@@ -432,8 +433,10 @@ function FilePreview({ name, alt, image, video, from }: { name: string; alt: str
 }
 
 function UploadEditor({ upload, focus, onSave, onClose, onEditImage }: { upload: Upload; focus?: 'description'; onSave: (name: string, description: string) => void; onClose: () => void; onEditImage?: () => void }) {
-  const [name, setName] = useState(upload.name)
-  const [description, setDescription] = useState(upload.description)
+  // Closed by a pull or Escape it opens again as he left it; Cancel and Save are done with it.
+  const [left] = useState(() => keptAt<{ name: string; description: string }>(`file:${upload.key}`))
+  const [name, setName] = useState(left.get()?.name ?? upload.name)
+  const [description, setDescription] = useState(left.get()?.description ?? upload.description)
   const valid = name.trim().length > 0
   return (
     <Dialog
@@ -446,6 +449,7 @@ function UploadEditor({ upload, focus, onSave, onClose, onEditImage }: { upload:
         if (!valid) return
         // Let go of the app first: saving puts focus back in the message box.
         close()
+        left.drop()
         onSave(name.trim(), description.trim())
       }}
       footer={(close) => (
@@ -456,7 +460,7 @@ function UploadEditor({ upload, focus, onSave, onClose, onEditImage }: { upload:
               <Icon name="crop" size={18} /> Edit Image
             </button>
           )}
-          <button type="button" className="button" onClick={close}>
+          <button type="button" className="button" onClick={() => { left.drop(); close() }}>
             Cancel
           </button>
           <button type="submit" className="button success" disabled={!valid}>
@@ -476,13 +480,13 @@ function UploadEditor({ upload, focus, onSave, onClose, onEditImage }: { upload:
             const dot = e.target.value.lastIndexOf('.')
             e.target.setSelectionRange(0, dot > 0 ? dot : e.target.value.length)
           }}
-          onChange={(e) => setName(e.target.value)}
+          onChange={(e) => { setName(e.target.value); left.set({ name: e.target.value, description }) }}
         />
       </label>
       <label className="field">
         <span className="field-label">Description</span>
         <span className="field-description">Alt text for people using screen readers.</span>
-        <input dir="auto" value={description} placeholder="Add a description" autoFocus={focus === 'description'} onChange={(e) => setDescription(e.target.value)} />
+        <input dir="auto" value={description} placeholder="Add a description" autoFocus={focus === 'description'} onChange={(e) => { setDescription(e.target.value); left.set({ name, description: e.target.value }) }} />
       </label>
     </Dialog>
   )
@@ -729,8 +733,8 @@ export function Composer({
   onReplyPing: (ping: boolean) => void
   onCancelReply: () => void
   /** A picture from the chat being drawn on; Done attaches the drawing here. */
-  drawing?: ToDraw | null
-  onDrawn?: (done: boolean) => void
+  drawing?: (ToDraw & { left?: Drawn }) | null
+  onDrawn?: (done: boolean, left?: Drawn) => void
   onResult: (result: InteractionResult, name: string) => void
   onError: (why: unknown) => void
 }) {
@@ -1242,6 +1246,7 @@ export function Composer({
   const [editing, setEditing] = useState<string | null>(null)
   // The file whose picture is open in Edit Image.
   const [editingImage, setEditingImage] = useState<string | null>(null)
+  const drawn = useRef(new Map<string, Drawn>())
   const reviewing = useRef<string | null>(null)
   reviewing.current = editing ?? editingImage
   const sending = useRef(false)
@@ -1894,12 +1899,27 @@ export function Composer({
     draftFiles.add(draftKey, files, preview)
     soon()
   }
+  const wordsAsFile = () => {
+    const words = text, had = new Set(draftFiles.list(draftKey).map((u) => u.key)), mine = store.viewerGuard()
+    addFiles([new File([words], 'message.txt', { type: 'text/plain' })])
+    setText('')
+    const made = draftFiles.list(draftKey).find((u) => !had.has(u.key))
+    if (made) store.notice('Your message is a file now', { label: 'Undo', run: () => {
+      if (!mine() || !draftFiles.list(draftKey).some((u) => u.key === made.key)) return
+      draftFiles.remove(draftKey, [made.key])
+      outbox.wordsInto(channelId, words)
+    } }, { chat: channelId, here: true })
+  }
   const addRef = useRef(addFiles)
   addRef.current = addFiles
   // Files dragged anywhere over this chat, as Discord: the notice, and the drop comes here.
   const dropping = useFileDrop(textarea, (files) => addRef.current(files))
   const changeUpload = (u: Upload, patch: Pick<Partial<Upload>, 'name' | 'description' | 'spoiler'>) => draftFiles.change(draftKey, u.key, patch)
-  const removeUpload = (u: Upload) => draftFiles.remove(draftKey, [u.key])
+  const removeUpload = (u: Upload) => {
+    const at = draftFiles.list(draftKey).findIndex((x) => x.key === u.key), was = draftFiles.list(draftKey)[at], mine = store.viewerGuard()
+    draftFiles.remove(draftKey, [u.key])
+    if (was) store.notice('File removed', { label: 'Undo', run: () => { if (mine()) draftFiles.again(draftKey, was, at) } })
+  }
 
   // Right-click or hold Send: post it later instead (the hub posts it as you).
   const [sheet, setSheet] = useState<SheetSpec | null>(null)
@@ -2048,8 +2068,7 @@ export function Composer({
     const attachText = () => {
       if (generation !== inputGeneration() || !textarea.current) return
       if (revision !== textRevision.current || textarea.current.value !== text) return store.fail('The message changed. Open Add again to attach it.')
-      addFiles([new File([text], 'message.txt', { type: 'text/plain' })])
-      setText('')
+      wordsAsFile()
     }
     setPlusMenu({
       at,
@@ -2257,7 +2276,9 @@ export function Composer({
   }
   const togglePhoto = (photo: Photo) => {
     const have = uploads.find((u) => u.library?.id === photo.id)
-    if (have) removeUpload(have)
+    // A second tap on it in the grid picks it again: only what he wrote about it is gone.
+    if (have && (have.description || have.spoiler)) removeUpload(have)
+    else if (have) draftFiles.remove(draftKey, [have.key])
     else addPhotos([photo])
   }
   // Grid holds and draft taps share the same sheet and actions. Looking never
@@ -2295,7 +2316,7 @@ export function Composer({
   const addActions: AttachAction[] = [
     { key: 'files', label: 'Files', icon: 'paperclip', run: () => fileInput.current?.click() },
     // Words in the box: they go as a file instead (Discord's Upload message as file, a computer's too).
-    ...(canAttachText ? [{ key: 'as-file', label: 'As File', icon: 'file' as const, run: () => { addFiles([new File([text], 'message.txt', { type: 'text/plain' })]); setText('') } }] : []),
+    ...(canAttachText ? [{ key: 'as-file', label: 'As File', icon: 'file' as const, run: wordsAsFile }] : []),
     ...(canSchedule ? [{ key: 'schedule', label: 'Schedule', icon: 'calendar' as const, run: () => { closeAdding(); scheduleTyped(below(attach.current!, 'start')) } }] : []),
     ...(!retained && takesVoice ? [{ key: 'voice', label: 'Voice', icon: 'mic' as const, run: () => { closeAdding(); startRecording() } }] : []),
   ]
@@ -2724,9 +2745,19 @@ export function Composer({
               seen={u.library ? library?.thumb(u.library.id, 512) : u.preview}
               natural={u.library}
               load={load}
-              onClose={() => setEditingImage(null)}
+              left={drawn.current.get(u.key)}
+              onClose={(left) => {
+                setEditingImage(null)
+                drawn.current.delete(u.key)
+                if (left) store.notice('Changes discarded', { label: 'Undo', run: () => {
+                  if (!draftFiles.list(draftKey).some((x) => x.key === u.key)) return
+                  drawn.current.set(u.key, left)
+                  setEditingImage(u.key)
+                } }, { chat: channelId, here: true })
+              }}
               onDone={(file, preview) => {
                 draftFiles.replaceFile(draftKey, u.key, file, preview)
+                drawn.current.delete(u.key)
                 setEditingImage(null)
               }}
             />
@@ -2738,7 +2769,8 @@ export function Composer({
             seen={drawing.seen}
             natural={drawing}
             load={() => pictureFile(drawing.url, drawing.name)}
-            onClose={() => onDrawn(false)}
+            left={drawing.left}
+            onClose={(left) => onDrawn(false, left)}
             onDone={(file, preview) => { addFiles([file], preview); onDrawn(true) }}
           />
         )}

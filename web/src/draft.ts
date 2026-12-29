@@ -931,6 +931,21 @@ export function createDraftFiles(deps: {
       for (const u of back) if (u.attachment) jobs.set(u.key, Promise.resolve(u.attachment))
       if (back.length) set(draft, [...back, ...list(draft)])
     },
+    /** One he took out, back in its place as he had it. What went up of it was let go of, so it goes up anew, as one just
+     *  added; one whose bytes the hub alone has stayed there. */
+    again(draft: string, was: DraftFile, at: number) {
+      const files = list(draft)
+      if (files.some((u) => u.key === was.key || (was.library && u.library?.id === was.library.id))) return
+      const here = was.file || was.library
+      const back: DraftFile = {
+        ...was, missed: undefined, waiting: undefined, retryAt: undefined, progress: undefined,
+        ...(here && { attachment: undefined, upload: undefined, error: undefined, final: undefined, there: undefined }),
+        ...(was.file && visual(was.file.type) && { preview: URL.createObjectURL(was.file) }),
+      }
+      if (back.attachment) jobs.set(back.key, Promise.resolve(back.attachment))
+      set(draft, [...files.slice(0, at), back, ...files.slice(at)])
+      if (was.file && !was.library) start(draft, back.key)
+    },
     /** The upload a send waits for: the hub's file, or null if it failed or was superseded. */
     settled(key: string) {
       return jobs.get(key) ?? Promise.resolve(null)

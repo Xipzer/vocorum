@@ -188,6 +188,42 @@ test.skipIf(!behaviour)('he records again at once: Undo gives the first back und
   } finally { await p.context().close() }
 }, 90_000)
 
+for (const files of [false, true]) test.skipIf(!behaviour)(`Delete on a voice message that was not sent${files ? ', with a picture' : ''}: Undo puts it into the box, whole, and it goes once`, async () => {
+  const { p, sent } = await open('phone')
+  try {
+    let refuse = true
+    await p.route(/\/channels\/\d+\/messages(\/when-uploaded)?$/, (r) => (refuse && r.request().method() === 'POST' ? r.fulfill({ status: 500, json: { error: 'Not now' } }) : r.fallback()))
+    if (files) {
+      await p.locator('.composer > input[type=file]').first().setInputFiles(path.resolve(import.meta.dirname, '../web/public/icon-192.png'))
+      await p.locator('.upload-thumb:not(.busy)').waitFor()
+    }
+    await handsFree(p)
+    await spoke(p, 2)
+    await p.getByRole('button', { name: 'Send voice message' }).tap()
+    const row = p.locator('.message.unsent')
+    await row.locator('.error-row').waitFor({ timeout: 20_000 })
+    const given = await p.evaluate(() => Object.values(window.spoken.given)[0]!)
+    await row.getByRole('button', { name: 'Delete' }).tap()
+    await row.waitFor({ state: 'detached' })
+    await p.locator('.snackbar', { hasText: 'Message deleted' }).getByRole('button', { name: 'Undo' }).tap()
+    await kept(p).waitFor()
+    expect(await bytes(p)).toBe(given)
+    expect(await p.locator('.upload-thumb:not(.leaving)').count()).toBe(files ? 1 : 0)
+    await p.waitForTimeout(1000)
+    expect([sent.length, await row.count()]).toEqual([0, 0])
+    refuse = false
+    await p.reload()
+    await kept(p).waitFor()
+    expect(await bytes(p)).toBe(given)
+    await kept(p).getByRole('button', { name: 'Retry' }).tap()
+    await expect.poll(() => sent.length).toBe(1)
+    expect(sent[0]!.voice).toBe(true)
+    await kept(p).waitFor({ state: 'detached' })
+    await p.waitForTimeout(1000)
+    expect([sent.length, await p.locator('.upload-thumb:not(.leaving)').count()]).toEqual([1, 0])
+  } finally { await p.context().close() }
+}, 90_000)
+
 // This WebKit has no microphone for the page.
 test.skipIf(!behaviour || engine === 'webkit')('on a computer: Escape, Undo, and the note stands in its own chat also when he has gone on', async () => {
   const p = await f.page('desktop', { theme: 'dark' })

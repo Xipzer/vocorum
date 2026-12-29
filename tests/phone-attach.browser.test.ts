@@ -462,6 +462,8 @@ test.skipIf(!ready)('a phone: the line that says what waits or works is above th
       // The files gone, the line is back on the box with its room in the chat.
       for (const name of ['first.png', 'second.png']) await page.getByRole('button', { name: `Remove ${name}` }).tap()
       await expect.poll(() => page.locator('.upload-row').count()).toBe(0)
+      // What offers them back has gone too.
+      await page.locator('.snackbar', { hasText: 'File removed' }).waitFor({ state: 'detached', timeout: 12_000 })
       expect(Math.round((await rect(page, '.messages')).h)).toBe(Math.round(chatBefore))
       expect(Math.round((await rect(page, '.composer-box')).y - (await rect(page, '.footer > .status-line')).bottom)).toBe(0)
     } finally { await page.context().close() }

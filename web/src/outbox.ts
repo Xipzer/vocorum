@@ -655,7 +655,10 @@ export const showSoon = (o: Pick<Outgoing, 'nonce' | 'channelId' | 'content' | '
 
 /** Who sends the files up (uploads.ts): it lets go of a message's files before their copies here go. */
 let releases: (key: string) => Promise<void> | undefined = () => undefined
-export const onRelease = (release: typeof releases) => void (releases = release)
+/** A message's files as they are here, and all of them back into the box `draft`. */
+type Holds = { list: (key: string) => Promise<DraftFile[]>; back: (o: Outgoing, files: DraftFile[], draft: string) => Promise<unknown> }
+let holds: Holds = { list: async () => [], back: async () => {} }
+export const onRelease = (release: typeof releases, held: Holds) => { releases = release; holds = held }
 function forgetFiles(key?: string) {
   if (!key) return
   const clear = () => saveFiles(key, [])
@@ -1300,11 +1303,20 @@ function act(o: Outgoing, generation: number, retrying: boolean) {
     sendFeedback(o.nonce, 'sending')
     void drain()
   } else {
+    // Read before the device lets go of them: the Undo has them from here.
+    const files = o.fileKey ? holds.list(o.fileKey).catch(() => []) : Promise.resolve([])
     settle(o, new Gone('This send was cancelled.'))
     notSent(o)
     sendFeedback(o.nonce, 'cancel')
-    forgetFiles(o.fileKey)
+    void files.then(() => forgetFiles(o.fileKey))
     store.dropNonce(o.channelId, o.nonce)
+    // Back in the box as with Cancel, and not on its way again: that takes his Send.
+    store.notice('Message deleted', { label: 'Undo', run: () => {
+      if (!activeWriter(o.owner, generation)) return
+      answersAgain(o)
+      wordsBack(o)
+      void files.then((all) => holds.back(o, all, draftOf(o.channelId))).catch(store.failed)
+    } })
   }
 }
 

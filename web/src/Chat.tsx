@@ -157,6 +157,7 @@ import { letGo } from './let-go.ts'
 import { closeNote, noteIsIn, pausedNote, playingNote, VoiceMini } from './VoiceMini.tsx'
 import { rowKey } from './row-key.ts'
 import { EditBox } from './EditBox.tsx'
+import type { Drawn } from './ImageEditor.tsx'
 import { SecretAskCard } from './SecretAsk.tsx'
 import { heldSpans, SecretGuard, type SecretSpan } from './SecretGuard.tsx'
 import { unsentActions, useHeldCount, type UnsentActions } from './unsent.ts'
@@ -1279,6 +1280,7 @@ const MessageItem = memo(function MessageItem({
   }
   const cancelEdit = async () => {
     if (saving) return
+    const box = editIn
     const version = invalidateApproval()
     try {
       // An independent tab draft is offered first. Cancelling it reveals
@@ -1288,6 +1290,17 @@ const MessageItem = memo(function MessageItem({
       if (editVersion.current !== version) return // New typing while waiting for the draft lock.
       keepTyping(null)
       setEditing(null)
+      if (editing === null || editing === message.content) return
+      const valid = store.viewerGuard(), typed = { text: editing, stamp: editBase, queueItem, basedOn: draft?.read()?.attempt }
+      store.notice('Edit cancelled', { label: 'Undo', run: () => {
+        if (!valid()) return
+        try { draft?.typing(typed) } catch { return onError('Could not keep the edit. Keep this window open.') }
+        setUnfinished(typed)
+        setEditBase(typed.stamp)
+        setQueueItem(typed.queueItem)
+        setEditIn(box)
+        setEditing(typed.text)
+      } }, { chat: channelId, here: true })
     } catch { onError('Could not remove the saved edit. Check the other window.') }
   }
   const saveEdit = async (content: string, secretOk = false) => {
@@ -2864,7 +2877,7 @@ export function Chat({
   const { asked, waiting } = useWorkspaceWaiting(channel.id, entry?.list)
   const { replyTo, replyPing } = useReply(channel.id, entry?.list, Boolean(entry && !entry.loading && !entry.initialPending))
   // Shift-clicking Reply starts the reply without pinging the author, as on Discord.
-  const [drawing, setDrawing] = useState<(ToDraw & { message: Message }) | null>(null)
+  const [drawing, setDrawing] = useState<(ToDraw & { message: Message; left?: Drawn }) | null>(null)
   const setDrawingOn = useCallback((message: Message, { url, name, width, height, seen }: ToDraw) => setDrawing({ message, url, name, width, height, seen }), [])
   const [replies, setReplies] = useState(0)
   const startReply = useCallback((m: Message, ping = true) => { setReply(channel.id, { id: m.id, ping, message: m }); setReplies((n) => n + 1) }, [channel.id])
@@ -4769,7 +4782,11 @@ export function Chat({
                 onReplyPing={(ping) => { if (replyTo) setReply(channel.id, { id: replyTo.id, ping, message: replyTo }) }}
                 onCancelReply={() => setReply(channel.id, null)}
                 drawing={drawing}
-                onDrawn={(done) => { if (done && drawing) startReply(drawing.message); setDrawing(null) }}
+                onDrawn={(done, left) => {
+                  if (done && drawing) startReply(drawing.message)
+                  setDrawing(null)
+                  if (left && drawing) store.notice('Changes discarded', { label: 'Undo', run: () => setDrawing({ ...drawing, left }) }, { chat: channel.id, here: true })
+                }}
                 onResult={commandResult}
                 onError={fail}
               />
