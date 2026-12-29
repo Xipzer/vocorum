@@ -86,6 +86,16 @@ test.skipIf(!behaviour)('asked for a change, the draft cannot be sent; the new o
     await f.go(p, `#/c/${work.id}?w=order`)
     await button(p, 'Ask for a change').click()
     await p.keyboard.type('Say Friday')
+    // Refused: the words are there still, also after a look at another chat.
+    let refused = true
+    await p.route('**/workspace/order/email', (r) => refused && r.request().postData()?.includes('"change"') ? r.fulfill({ status: 403, json: { error: 'Not now' } }) : r.fallback())
+    await button(p, 'Ask the agent').click()
+    await expect.poll(() => pane(p).innerText()).toContain('Not now')
+    refused = false
+    await f.go(p, `#/c/${f.demo.website.id}`)
+    await f.go(p, `#/c/${work.id}?w=order`)
+    await button(p, 'Ask for a change').click()
+    expect(await p.getByLabel('What to change').inputValue()).toBe('Say Friday')
     await button(p, 'Ask the agent').click()
     await expect.poll(() => pane(p).innerText()).toContain('You asked for a change: Say Friday')
     expect([await button(p, 'Send email').count(), await button(p, 'Do not send').count()]).toEqual([0, 1])

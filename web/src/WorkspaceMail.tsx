@@ -4,6 +4,7 @@
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useTyped } from './kept.ts'
+import { hubAway } from './writes.ts'
 import { MAIL_LATE_MS as LATE, MAIL_OVER_MS as OVER, type ItemMail, type MailDraft, type MailPerson } from '../../src/form-types.ts'
 import { ApiError, type Attachment } from './api.ts'
 import { FileCard } from './components.tsx'
@@ -138,6 +139,8 @@ export function MailFrame({ thread, item, v, onV, head }: { thread: string; item
       if (taken) (setAsking(false), asked())
       else if (what !== 'send') setProblem(`${item.machine} did not answer. Try again later.`)
     } catch (error) {
+      // Refused, it asked for nothing: the words are his to change or to leave.
+      if (said && !hubAway(error)) setWords(said)
       setProblem(error instanceof ApiError ? error.message : 'The hub did not answer. What became of this draft shows here once it does.')
     } finally { setBusy(null) }
   }

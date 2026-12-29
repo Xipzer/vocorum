@@ -90,6 +90,16 @@ check('on a computer: copied from the menu, taken by a friend, his question wait
   await expect.poll(under).toBeLessThanOrEqual(-24)
   await card.getByRole('textbox').fill('One hour. Then it says so and offers a new one.')
   await still(p, 'pass-answer-desktop')
+  // Refused: what he wrote is there still, also after a look at another chat.
+  const refuse = '**/client/pass-questions/*'
+  await p.route(refuse, (r) => r.fulfill({ status: 403, json: { error: 'Not now' } }))
+  await card.getByRole('button', { name: 'Send to Mia' }).click()
+  await p.getByText('That did not reach the hub.').first().waitFor()
+  await p.unroute(refuse)
+  await f.go(p, `#/c/${f.demo.website.id}`)
+  await f.go(p, `#/c/${f.demo.thread.id}`)
+  await card.getByRole('button', { name: 'Answer myself' }).click()
+  expect(await card.getByRole('textbox').inputValue()).toBe('One hour. Then it says so and offers a new one.')
   await card.getByRole('button', { name: 'Send to Mia' }).click()
   await card.waitFor({ state: 'detached' })
   await waitFor(async () => (await mia.hub.twin.prisma.message.findMany({ where: { channelId: chat } })).some((m) => m.content.includes('One hour. Then it says so')), { timeout: 30_000 })

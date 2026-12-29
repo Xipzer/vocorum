@@ -4,6 +4,7 @@
 import { useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import type { Channel } from './api.ts'
 import { useTyped } from './kept.ts'
+import { hubAway } from './writes.ts'
 import { call } from './api.ts'
 import { PressButton } from './PressButton.tsx'
 import { StopButton } from './StopButton.tsx'
@@ -135,7 +136,7 @@ function Question({ pass, question: q }: { pass: Pass; question: PassQuestion })
   const [busy, setBusy] = useState<string | null>(null)
   const card = useRef<HTMLElement>(null)
   const who = pass.calls ?? 'Your friend', draft = text ?? (q.state === 'draft' ? q.answer ?? '' : null)
-  const say = (body: { act: string; text?: string }) => { setBusy(body.act); if (body.text) sent(); return call(`/client/pass-questions/${q.id}`, { method: 'POST', body: JSON.stringify(body) }).then(() => { answered(); setWriting(false); return loadPasses() }, (e) => { orSay('That did not reach the hub.')(e); return false }).finally(() => setBusy(null)) }
+  const say = (body: { act: string; text?: string }) => { setBusy(body.act); if (body.text) sent(); return call(`/client/pass-questions/${q.id}`, { method: 'POST', body: JSON.stringify(body) }).then(() => { answered(); setWriting(false); return loadPasses() }, (e) => { if (body.text && !hubAway(e)) setTyped(body.text); orSay('That did not reach the hub.')(e); return false }).finally(() => setBusy(null)) }
   const beside = (act: string) => busy !== null && busy !== act
   // His own answer: the box takes the keys, and it and its Send stand whole over the message box.
   const own = writing
