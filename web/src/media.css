@@ -601,7 +601,9 @@ button.file-link {
   .file-box {
     --pad: 12px;
   }
+  /* Its two rows of 32 are 12 apart: what acts in each is 44 to a finger, and neither takes the other's. */
   .file-box.audio {
+    gap: 12px;
     padding: var(--pad);
   }
   .file-glyph {
