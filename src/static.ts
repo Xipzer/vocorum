@@ -31,6 +31,8 @@ export const SECURITY_HEADERS = {
   'x-content-type-options': 'nosniff',
   'referrer-policy': 'no-referrer',
   'x-frame-options': 'DENY',
+  // A process of its own beside a web app at another port of this host, where the browser can.
+  'origin-agent-cluster': '?1',
 }
 
 // frames: more origins the page may frame (the hub's Workspace sites, on its private address).

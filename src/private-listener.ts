@@ -11,7 +11,7 @@ import http2 from 'node:http2'
 import https from 'node:https'
 import { KEEP_ALIVE_MS, trackRequests, type RequestsInFlight } from 'discord-digital-twin/src'
 import net from 'node:net'
-import { createSecureContext } from 'node:tls'
+import { createSecureContext, type SecureContext } from 'node:tls'
 import { EventEmitter } from 'node:events'
 import { paced } from './paced.ts'
 import type { Duplex } from 'node:stream'
@@ -36,6 +36,10 @@ const WHOIS_KEPT_MS = 10 * 60_000
 // VOCORUM_DEBUG_PRIVATE=1: one line per connection, request and DNS question,
 // for finding out why a device does not get through.
 const debug = process.env['VOCORUM_DEBUG_PRIVATE'] ? (line: string) => console.log(`[private] ${line}`) : () => {}
+
+// By the hub's name a browser sends the cookies of every web app at its other ports along. Node's own room for all headers, 16 KB or 128
+// of them, is less than one app with a long sign-in leaves, and past it the page and its socket would stay shut.
+const COOKIES_OF_ALL = { maxHeaderSize: 256 * 1024, maxHeaderListPairs: 1000 }
 
 // The path of a request target, or null when it cannot be parsed.
 function pathOf(url: string | undefined) {
@@ -559,7 +563,7 @@ export class PrivateListener {
     // HTTP/2 for the apps that offer it in ALPN, HTTP/1.1 for everything else (WebSockets too).
     // The compatibility request and response stand in for http's, so every handler is the same.
     // Node stops a whole connection once 10 MB of it lie in memory, messages too: more than all its uploads may leave there.
-    const tls = http2.createSecureServer({ ...options, allowHTTP1: true, maxSessionMemory: HELD_MB, settings: { initialWindowSize: WIDE, maxConcurrentStreams: AT_ONCE } })
+    const tls = http2.createSecureServer({ ...options, allowHTTP1: true, ...COOKIES_OF_ALL, maxSessionMemory: HELD_MB, settings: { initialWindowSize: WIDE, maxConcurrentStreams: AT_ONCE, maxHeaderListSize: COOKIES_OF_ALL.maxHeaderSize } })
     wideUploads(tls)
     // The way out if a line ever does worse with it: off, and one restart of the hub.
     if (process.env['VOCORUM_PACED'] !== 'off') paced(tls)
@@ -599,14 +603,19 @@ export class PrivateListener {
 
   /** The hub's own name in Tailscale with a certificate that every browser knows, at its usual port: nothing to install on a phone. The
    *  apps check the hub by its own authority and stay where they are. Again with a renewed one. */
-  private trusted: { server: http2.Http2SecureServer; origin: string } | null = null
+  private trusted: { server: http2.Http2SecureServer; origin: string; name: string; context: SecureContext } | null = null
+  get trustedName() { return this.trusted?.name ?? null }
   async trust({ name, cert, key }: { name: string; cert: string; key: string }) {
     if (!this.config.own || name !== this.config.names[0] || this.config.port === 443) return
-    if (this.trusted) return this.trusted.server.setSecureContext({ cert, key, minVersion: 'TLSv1.2' })
+    const context = createSecureContext({ cert, key, minVersion: 'TLSv1.2' })
+    if (this.trusted) {
+      this.trusted.context = context
+      return this.trusted.server.setSecureContext({ cert, key, minVersion: 'TLSv1.2' })
+    }
     const server = this.front({ cert, key, minVersion: 'TLSv1.2' })
     await this.listenOn(server, 443)
     this.servers.push(server)
-    this.trusted = { server, origin: `https://${name}` }
+    this.trusted = { server, origin: `https://${name}`, name, context }
   }
 
   private async onLoopback(servers: Array<{ server: net.Server; port: number }>) {
@@ -667,11 +676,12 @@ export class PrivateListener {
   }
 
   // A port of its own for a Workspace site, on the private address only, behind the same network
-  // gate and certificate (it names the address). Nothing on loopback. Resolves once it listens.
+  // gate and certificate (it names the address). Asked for by the hub's name, it answers with the certificate every browser knows,
+  // once there is one: a phone with nothing installed knows no other. Nothing on loopback. Resolves once it listens.
   private sites = new Map<number, https.Server>()
   async listenSite(port: number, onRequest: (req: http.IncomingMessage, res: http.ServerResponse) => void, onUpgrade: (req: http.IncomingMessage, socket: Duplex, head: Buffer) => void) {
     if (this.sites.has(port)) return
-    const server = https.createServer({ key: fs.readFileSync(this.files.key), cert: fs.readFileSync(this.files.cert), minVersion: 'TLSv1.2', keepAliveTimeout: KEEP_ALIVE_MS })
+    const server = https.createServer({ key: fs.readFileSync(this.files.key), cert: fs.readFileSync(this.files.cert), minVersion: 'TLSv1.2', keepAliveTimeout: KEEP_ALIVE_MS, maxHeaderSize: COOKIES_OF_ALL.maxHeaderSize, SNICallback: (name, done) => done(null, name.toLowerCase() === this.trusted?.name ? this.trusted.context : undefined) })
     carriesPeers(server)
     this.guard(server)
     server.on('request', asSaid).on('upgrade', asSaid)

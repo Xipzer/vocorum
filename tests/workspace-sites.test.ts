@@ -32,11 +32,11 @@ const first = 40000 + Math.floor(Math.random() * 20000)
 const put = (thread: string, id: string, body: unknown) =>
   fetch(`${hub.localUrl}/hub/workspace/${thread}/items/${id}`, { method: 'PUT', headers: { authorization: `Bot ${token}`, 'x-ws-kind': 'site', 'content-type': 'application/json' }, body: JSON.stringify(body) })
 const ca = () => fs.readFileSync(path.join(t.paths.ca, 'ca.crt'))
-function get(url: string, headers: Record<string, string> = {}) {
+function get(url: string, headers: Record<string, string> = {}, byName = false) {
   return new Promise<{ status: number; headers: http.IncomingHttpHeaders; body: string }>((resolve, reject) => {
     // A fresh connection each time: a kept-alive one the hub has just closed reads as a reset
     // when the machine is busy (seen in full runs, 1 in 6 under load; none with this in 64).
-    https.get(url, { ca: ca(), headers, agent: false }, (res) => {
+    https.get(url, { ca: ca(), headers, agent: false, ...(byName && { checkServerIdentity: () => undefined }) }, (res) => {
       let body = ''
       res.on('data', (chunk) => (body += chunk)).on('end', () => resolve({ status: res.statusCode!, headers: res.headers, body }))
     }).on('error', reject)
@@ -194,6 +194,40 @@ test('only the site itself, or a page that opens it, reaches a site from his bro
   expect(await status({ origin: own })).toBe(200)
   await fetch(`${hub.localUrl}/hub/workspace/${thread.id}/items/app`, { method: 'DELETE', headers: { authorization: `Bot ${token}` } })
   await hub.workspace.sites.removed(thread.id)
+})
+
+test('by the hub\'s name a site takes only what this host asks, not every computer of the tailnet', async () => {
+  const thread = await session('by its name'), name = 'hub.tail1.ts.net'
+  const { url, site: before } = (await (await put(thread.id, 'app', { port: sitePort, path: '/a' })).json()) as { url: string; site: { name_url?: string } }
+  expect(before.name_url).toBeUndefined()
+  const named = vi.spyOn(hub.privateListener!, 'trustedName', 'get').mockReturnValue(name)
+  try {
+    const host = `${name}:${new URL(url).port}`
+    const [item] = (await owner.json(`/client/threads/${thread.id}/workspace`)).items
+    expect(item.site).toMatchObject({ url, name_url: `https://${host}/a` })
+    expect(hub.workspace.sites.frameOrigins()).toEqual(['https://127.0.0.1:*', `https://${name}:*`])
+    const status = async (headers: Record<string, string>) => (await get(url, { host, ...headers }, true)).status
+    const near: Record<string, string> = { 'sec-fetch-site': 'same-site', 'sec-fetch-mode': 'no-cors' }
+    // Another computer of the tailnet, which says so or says nothing; a socket and a form of it.
+    for (const headers of <Array<Record<string, string>>>[{ ...near, referer: 'https://other.tail1.ts.net/' }, { ...near, origin: 'https://other.tail1.ts.net' }, near, { origin: 'null' }, {}, { 'sec-fetch-site': 'cross-site', 'sec-fetch-mode': 'cors', origin: 'https://elsewhere.example' }]) {
+      expect([headers, await status(headers)]).toEqual([headers, 403])
+    }
+    // This host at any port, the site itself, what he types, and a page opened from wherever: at the top or in a frame.
+    for (const headers of <Array<Record<string, string>>>[{ ...near, referer: `https://${name}/` }, { ...near, origin: `https://${name}:1` }, { 'sec-fetch-site': 'same-origin' }, { 'sec-fetch-site': 'none', 'sec-fetch-mode': 'navigate' }, { 'sec-fetch-site': 'same-site', 'sec-fetch-mode': 'navigate', 'sec-fetch-dest': 'iframe' }, { accept: 'text/html,*/*' }, { 'sec-fetch-site': 'same-origin', 'service-worker': 'script' }]) {
+      expect([headers, await status(headers)]).toEqual([headers, 200])
+    }
+    // The address is as it was.
+    expect((await get(url, near)).status).toBe(200)
+  } finally { named.mockRestore() }
+  await fetch(`${hub.localUrl}/hub/workspace/${thread.id}/items/app`, { method: 'DELETE', headers: { authorization: `Bot ${token}` } })
+  await hub.workspace.sites.removed(thread.id)
+})
+
+test('a passkey that was asked for at another port of this host signs nobody in', async () => {
+  const { challengeId, options } = await owner.json('/client/auth/login/options', { method: 'POST', json: {} })
+  const response = owner.authenticator.authenticate(options, 'http://localhost:47600')
+  expect((await owner.fetch('/client/auth/login/verify', { method: 'POST', json: { challengeId, response } })).status).toBeGreaterThanOrEqual(400)
+  await owner.login()
 })
 
 test("every answer of a site carries the hub's policy beside the site's own, which stays as it is", async () => {

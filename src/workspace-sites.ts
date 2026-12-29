@@ -8,7 +8,8 @@
 // request, and again for what is open whenever somebody's access changes. No cookie and no signed
 // link: the address is another site to the browser (the hub app lives at its names), which keeps
 // the hub's own cookies out of reach, and
-// WebKit sends no cookie to a cross-site frame anyway.
+// WebKit sends no cookie to a cross-site frame anyway. Only where the hub has a certificate every
+// browser knows (own-way.ts) a site answers by the hub's name too, see `named`.
 
 import type http from 'node:http'
 import type { Duplex, Readable } from 'node:stream'
@@ -20,7 +21,7 @@ import type { Hub } from './hub.ts'
 import { give } from './let-go.ts'
 
 export type SiteStatus = 'running' | 'stopped' | 'unknown'
-export type SiteInfo = { status: SiteStatus; port: number; path: string; url: string | null; checked_at: string | null }
+export type SiteInfo = { status: SiteStatus; port: number; path: string; url: string | null; name_url?: string; checked_at: string | null }
 // inject 'nav': a page shown in the Workspace's frame, where the bot adds its Back/Forward script.
 export type SiteRequest = { method: string; path: string; headers: http.IncomingHttpHeaders; inject?: 'nav' }
 export type SiteResponse = { status: number; headers: Record<string, string | string[]>; body: Readable }
@@ -143,7 +144,7 @@ export class WorkspaceSites {
   frameOrigins() {
     const listener = this.hub.privateListener
     if (!listener) return []
-    return [`https://${listener.address.includes(':') ? `[${listener.address}]` : listener.address}:*`]
+    return [`https://${listener.address.includes(':') ? `[${listener.address}]` : listener.address}:*`, ...(listener.trustedName ? [`https://${listener.trustedName}:*`] : [])]
   }
 
   url(row: { port: number; path: string }) {
@@ -153,8 +154,16 @@ export class WorkspaceSites {
     return `https://${host}:${row.port}${row.path}`
   }
 
+  // The same port by the hub's name, for a browser that has the hub itself by that name: it may know no other certificate. There a site
+  // is the same site as the hub, at another origin: what stands between them is in auth.ts (cookies), fromElsewhere and theme.js.
+  private named(row: { port: number; path: string }) {
+    const name = this.hub.privateListener?.trustedName
+    return name ? `https://${name}:${row.port}${row.path}` : null
+  }
+
   info(row: Row): SiteInfo {
-    return { status: row.status, port: row.target, path: row.path, url: this.url(row), checked_at: row.checked_at === null ? null : new Date(row.checked_at).toISOString() }
+    const named = this.named(row)
+    return { ...(named && { name_url: named }), status: row.status, port: row.target, path: row.path, url: this.url(row), checked_at: row.checked_at === null ? null : new Date(row.checked_at).toISOString() }
   }
 
   async of(thread: string, id: string): Promise<SiteInfo | null> {
@@ -244,10 +253,20 @@ export class WorkspaceSites {
   // everything else comes from the site itself, or from another site on this address.
   private fromElsewhere(req: http.IncomingMessage) {
     const from = req.headers['sec-fetch-site']
+    const name = this.hub.privateListener?.trustedName
+    if (name && URL.parse(`https://${req.headers.host}`)?.hostname === name) return this.fromAnotherHost(req, name)
     // A socket, or a browser too old to say: its Origin, which a page cannot choose.
     const origin = req.headers.origin
     const elsewhere = from !== undefined ? from === 'cross-site' : origin !== undefined && (!URL.canParse(origin) || new URL(origin).hostname !== new URL(this.url({ port: 0, path: '/' })!).hostname)
     return elsewhere && !(req.method === 'GET' && req.headers['sec-fetch-mode'] === 'navigate')
+  }
+
+  // By its name `same-site` is every computer of the tailnet: there it has to be this host, at whatever port.
+  private fromAnotherHost({ method, headers }: http.IncomingMessage, name: string) {
+    const site = headers['sec-fetch-site'], mode = headers['sec-fetch-mode']
+    if (site === 'same-origin' || site === 'none') return false
+    if (method === 'GET' && (mode === 'navigate' || (site === undefined && /\btext\/html\b/.test(headers.accept ?? '')))) return false
+    return URL.parse(headers.origin ?? headers.referer ?? '')?.hostname !== name
   }
 
   private async current(port: number, req: http.IncomingMessage) {
@@ -263,7 +282,7 @@ export class WorkspaceSites {
     this.hold(res, req, row.thread)
     // The answers a service worker makes itself come without SITE_POLICY. In an app a site has none: there it is asked for at
     // the app's own proxy. In a browser, at its own address, it keeps them.
-    if (req.headers['service-worker'] === 'script' && req.headers.host !== new URL(this.url({ port, path: '/' })!).host) return this.fail(res, 403, 'A site has no service worker in the app')
+    if (req.headers['service-worker'] === 'script' && ![this.url({ port, path: '/' }), this.named({ port, path: '/' })].some((at) => at && new URL(at).host === req.headers.host)) return this.fail(res, 403, 'A site has no service worker in the app')
     if (!this.relay) return this.fail(res, 502, 'The agent machine has not connected its sites yet')
     // A document loaded into a frame (the Workspace's): the bot adds the script that tells the view where the site is.
     const framed = req.headers['sec-fetch-dest'] === 'iframe' && req.method === 'GET'

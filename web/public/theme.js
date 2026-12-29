@@ -1,3 +1,14 @@
+// The hub's sign-in is kept where no script can read it. One that can be read was put there by another page of this host, over ours
+// when the browser had no more room: it could be somebody else's. Gone before the hub is asked anything, so this page is signed out.
+document.cookie.split(';').forEach(function (pair) {
+  var name = pair.split('=')[0].trim()
+  if (name !== '__Host-hub_session' && name !== 'hub_local_session') return
+  document.cookie = name + '=; Path=/; Max-Age=0' + (name[0] === '_' ? '; Secure' : '')
+  // An engine that takes `=name=value` keeps a cookie without a name, which is read and sent as if it had this one.
+  ;['', '; Domain=' + location.hostname, '; Domain=' + location.hostname.split('.').slice(1).join('.')].forEach(function (of) {
+    document.cookie = '=; Path=/; Secure; Max-Age=0' + of
+  })
+})
 // Applies this device's theme and accent before the first paint, so a reload never flashes the default look.
 // What a guest sees (view.js) is a page of its own: its script comes in before every other part, and only there.
 var guest = /^\/view-as\/|[?&]view=\d/.test(location.pathname + location.search)

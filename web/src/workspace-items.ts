@@ -25,7 +25,7 @@ export type WorkspaceItem = {
   versions: ItemVersion[]
   seen_v: number | null
   /** A live site: the agent's dev server on its machine, at a private address of its own that stays the same. */
-  site?: { status: 'running' | 'stopped' | 'unknown'; port: number; path: string; url: string; checked_at?: string }
+  site?: { status: 'running' | 'stopped' | 'unknown'; port: number; path: string; url: string; name_url?: string; checked_at?: string }
   /** What was sent from Briefings on this page (docs/briefing.md), oldest first: one per version and Briefing. */
   /** The questions its newest version asks (src/workspace-forms.ts); none on a page without a form and on an older hub. */
   form?: ItemForm

@@ -250,11 +250,24 @@ test('its name goes into the public list only after his word; then a phone has n
   expect((await begins(`https://${NAME}`))!.status).toBe(200)
   expect((await begins('https://other.example.com'))!.status).toBe(403)
 
+  // A web app of the Workspace, at its port: by the name with that certificate, by the address with the hub's own.
+  await hub.privateListener!.listenSite(47601, (_req, res) => void res.end('app'), () => {})
+  await expect.poll(orders).toContainEqual({ do: 'listen', port: 47601 })
+  const by = async (servername: string | undefined, authority: Buffer) => {
+    const raw = (await comes({ port: 47601 }))!, socket = tls.connect({ socket: raw, ca: authority, servername, checkServerIdentity: () => undefined })
+    try { await once(socket, 'secureConnect'); return socket.getPeerCertificate().fingerprint256 } finally { socket.destroy() }
+  }
+  expect(await by(NAME, first.ca)).toBe(at!.by)
+  expect(await by(NAME.toUpperCase(), first.ca)).toBe(at!.by)
+  expect(await by(undefined, ca)).not.toBe(at!.by)
+
   // A renewed one is served to the next who comes, and the open connections stay.
   const next = await known('next')
   hub.ownWay['askCert']()
   await expect.poll(async () => (await atName('/client/state', next.ca).catch(() => null))?.status).toBe(401)
   expect((await atName('/client/state', next.ca))!.by).not.toBe(at!.by)
+  expect(await by(NAME, next.ca)).not.toBe(at!.by)
+  await hub.privateListener!.closeSite(47601)
 }, 30_000)
 
 test('no backup of the hub has the device or its key', async () => {

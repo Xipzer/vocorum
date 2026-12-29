@@ -49,27 +49,30 @@ const BACK = 'vocorum/site-back'
 // Framed only from somewhere that is not the app: a site on the app's own origin could reach it.
 const frameable = (url: URL | null) => Boolean(url && /^https?:$/.test(url.protocol) && url.origin !== location.origin)
 
+// A browser that has the hub by its name at the usual port may know that certificate alone, and has a site there too.
+const addressOf = (site: Site) => (!native && site.name_url && new URL(site.name_url).hostname === location.hostname && location.protocol === 'https:' && !location.port ? site.name_url : site.url)
+
 /** The tools in the header, the bar and the body for a live site. `onCompose`: words went into the message box. */
 export function useSite({ thread, item, onCompose }: { thread: string; item: WorkspaceItem; onCompose: () => void }) {
-  const site = item.site!
+  const site = item.site!, address = addressOf(site)
   // Where the frame loads it from: the hub's address in a browser; in the app, its proxy on this
   // device (the app's web view does not trust the hub's CA), asked of the app for this site.
-  const [via, setVia] = useState<string | null>(native ? null : site.url)
+  const [via, setVia] = useState<string | null>(native ? null : address)
   const [frames, setFrames] = useState(() => !native || appCan('workspace-sites'))
   useEffect(() => {
-    if (!native) return setVia(site.url)
+    if (!native) return setVia(address)
     let live = true
     void appReady.then(() => {
       if (!live) return
       // An app from before it could frame sites offers the browser instead.
       if (!appCan('workspace-sites')) return setFrames(false)
       setFrames(true)
-      siteFrame(site.url).then((url) => live && setVia(url), () => live && setFrames(false))
+      siteFrame(address).then((url) => live && setVia(url), () => live && setFrames(false))
     })
     return () => {
       live = false
     }
-  }, [site.url])
+  }, [address])
   const start = via ? URL.parse(via) : null
   const [place] = useState(() => placeOf(thread, item.id, site.path || '/'))
   const [path, setPath] = useState(place.trail[place.at] ?? place.start)
@@ -210,9 +213,9 @@ export function useSite({ thread, item, onCompose }: { thread: string; item: Wor
   const there = came === key && !going
 
   // A site can keep its public address when the agent changes its origin.
-  const endpoint = JSON.stringify([item.id, item.machine, item.v, item.updated_at, site.port, site.path, site.url, site.status])
+  const endpoint = JSON.stringify([item.id, item.machine, item.v, item.updated_at, site.port, site.path, address, site.status])
   const tools = (
-    <WorkspaceLink file={endpoint} className="icon-button" href={site.url} target="_blank" rel="noopener noreferrer" aria-label="Open in the browser" title="Open in the browser">
+    <WorkspaceLink file={endpoint} className="icon-button" href={address} target="_blank" rel="noopener noreferrer" aria-label="Open in the browser" title="Open in the browser">
       <Icon name="external" />
     </WorkspaceLink>
   )
@@ -257,7 +260,7 @@ export function useSite({ thread, item, onCompose }: { thread: string; item: Wor
         <LitIcon icon="external" />
         <p>This version of the app cannot show live sites.</p>
         <p className="ws-meta">Update the app to see it here, or open it in the browser.</p>
-        <WorkspaceLink file={endpoint} className="button success wsp-download" href={site.url} target="_blank" rel="noopener noreferrer">
+        <WorkspaceLink file={endpoint} className="button success wsp-download" href={address} target="_blank" rel="noopener noreferrer">
           Open in the browser
         </WorkspaceLink>
       </div>
