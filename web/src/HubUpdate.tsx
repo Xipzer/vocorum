@@ -6,7 +6,7 @@ import { ErrorPill } from './ErrorPill.tsx'
 import { Folds } from './Fold.tsx'
 import { NotLoaded } from './NotLoaded.tsx'
 import { deviceIcon, DeviceSign } from './device-sign.tsx'
-import { couldNotRead } from './failure.ts'
+import { couldNotRead, saidAlone } from './failure.ts'
 import { Icon } from './icons.tsx'
 import { knownDevices, useKnown } from './known.ts'
 import { Unread } from './LoadingRows.tsx'
@@ -43,7 +43,7 @@ export function HubUpdateBadge() {
 }
 
 const WHATS_NEW = "What's New"
-const Lines = ({ of }: { of: ChangeDay['lines'] }) => <ul className="changelog-lines">{of.map(l => <li key={l.id} dir="auto">{l.text}</li>)}</ul>
+const Lines = ({ of }: { of: ChangeDay['lines'] }) => <ul className="changelog-lines">{of.map(l => <li key={l.id} dir="auto">{saidAlone(l.text)}</li>)}</ul>
 function ChangeList({ days, onAll }: { days: ChangeDay[]; /** All of them stand on a page of their own. */ onAll?: () => void }) {
   const [all, setAll] = useState(cameBack?.all ?? false)
   const total = days.reduce((n, d) => n + d.lines.length, 0), whole = all && !onAll

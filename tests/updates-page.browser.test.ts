@@ -170,8 +170,8 @@ const check = test.skipIf(!ready)
 
 const said = (n: number, date: string, ...news: Array<{ text: string; top?: true }>) => ({ ...release(n, date, `Inner work ${n}`), news })
 const SAID = [
-  said(1, '2026-11-30T12:00:00Z', { text: 'The clock shows seconds' }), said(2, '2026-11-30T11:00:00Z'),
-  said(3, '2026-11-29T12:00:00Z', { text: 'You can search in pictures', top: true }, { text: 'A chat opens at once' }), said(4, '2026-11-28T12:00:00Z'), said(5, '2026-11-27T12:00:00Z', { text: 'Pins keep their place' }),
+  said(1, '2026-11-30T12:00:00Z', { text: 'The clock shows seconds.' }), said(2, '2026-11-30T11:00:00Z'),
+  said(3, '2026-11-29T12:00:00Z', { text: 'You can search in pictures', top: true }, { text: 'A chat opens at once.' }), said(4, '2026-11-28T12:00:00Z'), said(5, '2026-11-27T12:00:00Z', { text: 'Pins keep their place' }),
 ]
 check('the news of a version, what matters most on top, and only that is counted', async () => {
   const p = await open({ checked: checked(SAID) })
@@ -298,7 +298,7 @@ check('Check now checks both, and what is new in the app alone goes in at once; 
   // The page says what there is, and the pill tries it again.
   await actionsAre(p, ['Update now'])
   expect(await status(p)).toBe('Update available\nVersion 0.2.25.')
-  expect(await p.locator('.changelog').innerText()).toContain('Links open in your browser again.')
+  expect(await p.locator('.changelog').innerText()).toContain('Links open in your browser again')
   await p.evaluate(() => { (window as any).failInstall = false })
   await pill(p).getByRole('button', { name: 'Retry' }).click()
   await expect.poll(() => calls(p, 'install_app_update')).toBe(2)
