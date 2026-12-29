@@ -12,6 +12,12 @@ const ssh = (script: string, input?: string) => execFileSync('ssh', [...options,
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 const RUNS = '[ -f "$T/pid" ] && kill -0 $(cat "$T/pid") 2>/dev/null'
 
+const LISTED = `import CoreGraphics
+let pid = Int(CommandLine.arguments[1])!
+let all = (CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]]) ?? []
+print(all.filter { $0["kCGWindowOwnerPID"] as? Int == pid && $0["kCGWindowLayer"] as? Int == 0 }.count)
+`
+
 let forward: ChildProcess | null = null
 
 /// `link` empty: started again on the profile that is there.
@@ -38,6 +44,11 @@ export async function launchMac({ app, link, ports }: { app: string; link: strin
     }),
     sh: (script: string) => ssh(`cd "$T/data"; ${script}`),
     log: () => ssh('tail -40 "$T/app.log"'),
+    /** How many of its windows macOS says are on the screen. */
+    listed: (): number | 'locked' => {
+      if (/ScreenIsLocked<\/key><true/.test(ssh('ioreg -n Root -d1 -a | tr -d "\\n\\t"'))) return 'locked'
+      return Number(ssh('[ -x "$T/listed" ] || { cat > "$T/listed.swift"; xcrun swiftc -suppress-warnings -o "$T/listed" "$T/listed.swift"; }; "$T/listed" $(cat "$T/pid")', LISTED))
+    },
     async stop() {
       door.kill()
       ssh(`${RUNS} && kill $(cat "$T/pid"); for i in 1 2 3 4 5 6 7 8 9 10; do ${RUNS} || break; sleep 0.3; done; ${RUNS} && kill -9 $(cat "$T/pid"); rm -f "$T/pid" "$T"/door/*; true`)

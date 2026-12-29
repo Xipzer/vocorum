@@ -5,7 +5,8 @@
 //! the page runs it and posts what came out to /app/e2e/answer/<n>, which is `answer-<n>.json` there. More words:
 //! "app" shows the window, "link" gives the app the address in the second line, "rested" says that the pages which only
 //! rest have done so for long enough, "leave" is his leaving the computer (lock.rs), "face" with "yes" or "no" is his
-//! answer to the lock's question from then on (at first "yes"), "tray" with a row's id chooses it in the tray's menu, "keys" asks an iPhone or iPad whether the page in front has the keyboard,
+//! answer to the lock's question from then on (at first "yes"), "tray" with a row's id chooses it in the tray's menu,
+//! "windows" tells what windows the app has and which of them are in sight, "keys" asks an iPhone or iPad whether the page in front has the keyboard,
 //! "layers" with "read" what the system must draw of the window there, and with "cost" what a picture of it takes (Layers.swift).
 
 use std::path::PathBuf;
@@ -79,6 +80,12 @@ pub fn start(app: &AppHandle) {
         answer(n, serde_json::json!({ "v": words }).to_string().as_bytes());
         continue;
       }
+      #[cfg(desktop)]
+      if page == "windows" {
+        let (on, n) = (app.clone(), n.to_string());
+        let _ = app.run_on_main_thread(move || answer(&n, serde_json::json!({ "v": windows(&on) }).to_string().as_bytes()));
+        continue;
+      }
       // As the tray, the Dock and an alert do it, and the system with a link he presses.
       if page == "app" || page == "link" {
         let (app, link) = (app.clone(), tauri::Url::parse(script).ok());
@@ -93,6 +100,32 @@ pub fn start(app: &AppHandle) {
       }
     }
   });
+}
+
+/// The titles of the app's windows, each with whether it is in sight.
+#[cfg(all(desktop, not(target_os = "macos")))]
+fn windows(app: &AppHandle) -> Vec<(String, bool)> {
+  tauri::Manager::webview_windows(app).values().map(|w| (w.title().unwrap_or_default(), w.is_visible().unwrap_or(false))).collect()
+}
+
+/// AppKit's own list: a window that was closed and is still held is on it, though Tauri has forgotten it. The tray's icon is one
+/// too, without a height.
+#[cfg(target_os = "macos")]
+fn windows(_: &AppHandle) -> Vec<(String, bool)> {
+  use objc2::{class, msg_send, rc::Retained, runtime::AnyObject};
+  use objc2_foundation::{NSRect, NSString};
+  unsafe {
+    let shared: Retained<AnyObject> = msg_send![class!(NSApplication), sharedApplication];
+    let all: Retained<AnyObject> = msg_send![&*shared, windows];
+    let count: usize = msg_send![&*all, count];
+    (0..count)
+      .filter_map(|i| {
+        let window: Retained<AnyObject> = msg_send![&*all, objectAtIndex: i];
+        let (title, visible, frame): (Retained<NSString>, bool, NSRect) = (msg_send![&*window, title], msg_send![&*window, isVisible], msg_send![&*window, frame]);
+        (frame.size.height > 0.0).then(|| (title.to_string(), visible))
+      })
+      .collect()
+  }
 }
 
 #[cfg(any(target_os = "macos", windows))]

@@ -82,9 +82,9 @@ const A = await serve(t.paths, token), B = await serve(hubPaths(second), token)
 const KIT = `window.__t ??= (() => { const t = { born: Date.now(), frames: 0 }; const beat = () => { t.frames++; requestAnimationFrame(beat) }; beat(); return t })()`
 export type Page = 'own' | 'further'
 type Seen = { born: number; frames: number; size: [number, number]; seen: string; text: string }
-let run!: Pick<AppRun, 'stop' | 'notified' | 'losePage' | 'press' | 'stands' | 'crash'> & { ask(n: number, script: string): Promise<string | null>; sh(script: string): string }
+let run!: Pick<AppRun, 'stop' | 'notified' | 'losePage' | 'press' | 'stands' | 'crash'> & { ask(n: number, script: string): Promise<string | null>; sh(script: string): string; listed?(): number | 'locked' }
 let asked = 0
-async function on<T>(page: Page | 'app' | 'link' | 'rested' | 'leave' | 'face' | 'tray' | 'keys', expression: string): Promise<T | null> {
+async function on<T>(page: Page | 'app' | 'link' | 'rested' | 'leave' | 'face' | 'tray' | 'windows' | 'keys', expression: string): Promise<T | null> {
   const n = ++asked
   const answer = await run.ask(n, page === 'link' || page === 'face' || page === 'tray' ? `${page}\n${expression}` : `${page}\n${KIT}; (async () => (${expression}))().then((v) => ({ v }), (e) => ({ e: String(e) })).then((out) => fetch('/app/e2e/answer/${n}', { method: 'POST', body: JSON.stringify(out) }))`)
   if (answer === null) throw new Error(`the ${page} page did not answer: ${expression.slice(0, 120)}`)
@@ -186,6 +186,7 @@ try {
     if (frame) fs.writeFileSync(file, JSON.stringify(frame))
     return fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : null
   }, installing: (to) => fs.writeFileSync(path.join(profile!, 'config/resume.json'), JSON.stringify({ open: true, focus: false, minimized: false, maximized: false, place: null, to })),
+  listed: () => run.listed?.() ?? null,
   locks: (on) => run.sh(on ? 'd=.; [ -d config ] && d=config; printf 0 > "$d/lock"' : 'rm -f lock config/lock') })
   else if (process.argv.includes('--over')) await (await import('./homes-over.ts')).over(kit)
   else if (callsOf) await callsOf.calls({ at: still!, ask: (expression) => on('own', expression), ready: signedIn, check, until, sleep })

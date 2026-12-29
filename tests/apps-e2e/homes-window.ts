@@ -5,7 +5,7 @@ import type { Kit } from './homes.ts'
 
 type Frame = { maximized: boolean; place: [number, number, number, number] | null; scale?: number }
 
-export async function windows({ A, work, room, ownerUserId, notified, press, stands, on, until, state, sleep, check, open, signedIn, stop, crash, lose, kept, installing, locks, linux }: Kit & { kept(frame?: Frame): Frame | null; installing(to: string): void; locks(on: boolean): void }) {
+export async function windows({ A, work, room, ownerUserId, notified, press, stands, on, until, state, sleep, check, open, signedIn, stop, crash, lose, kept, installing, listed, locks, linux }: Kit & { kept(frame?: Frame): Frame | null; installing(to: string): void; listed(): number | 'locked' | null; locks(on: boolean): void }) {
   const invoke = (cmd: string, args: object = {}) => on('own', `window.__TAURI_INTERNALS__.invoke(${JSON.stringify(cmd)}, ${JSON.stringify(args)}).then((v) => v ?? null)`)
   // The answer to this one may be lost with the page.
   const close = () => on('own', `(setTimeout(() => window.__TAURI_INTERNALS__.invoke('window_control', { action: 'close' }), 50), 1)`)
@@ -17,12 +17,21 @@ export async function windows({ A, work, room, ownerUserId, notified, press, sta
   const calls = async () => { await until('the call', inCall).catch(async (e) => { throw new Error(`${(e as Error).message}; the app said: ${await on('own', 'window.__calls ?? null')}`) }) }
   const back = async () => { await show(); await signedIn(); await until('the hub to see him look', looks) }
 
+  const inSight = async () => (await on('windows', '') as [string, boolean][]).filter(([, visible]) => visible).length
   await check('nothing runs: the page ends with its window, and a new one opens', async () => {
     const was = (await state('own'))!.born
     await close()
     await until('the page to end', async () => !(await there()))
+    await until('the window to be out of sight', async () => (await inSight()) === 0, 5)
+    // Behind a locked screen macOS goes on listing every window that went with its usual animation, whoever made it: only the app
+    // can tell there.
+    const system = listed()
+    if (typeof system === 'number') await until("the window to be off the system's list", () => listed() === 0, 5)
     await back()
     assert.notEqual((await state('own'))!.born, was)
+    assert.equal(await inSight(), 1, 'not one window')
+    if (typeof system === 'number') assert.equal(listed(), 1, "not one window on the system's list")
+    return `judged by the app's own windows${typeof system === 'number' ? " and the system's list" : system ? ' alone, as the screen is locked' : ''}`
   })
   // A page from before that word, or one that hangs: its step to saying it is taken away.
   const silent = () => on('own', `(window.MessageChannel = class { port1 = {}; port2 = { postMessage() {} } }, 1)`)
