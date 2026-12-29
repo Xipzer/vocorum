@@ -29,7 +29,9 @@ function regionTarget(from: Element, backwards: boolean) {
   add('.app > .chat', '.messages.chat-history')
   add('.app > .split-panel', '.messages.chat-history')
   add('.app > .members-panel', 'button.member')
-  add('.app > .search-panel', 'button.result')
+  // Until something is found the search has its field.
+  const found = document.querySelector('.app > .search-panel button.result')
+  add('.app > .search-panel', found ? 'button.result' : '.search-page-field input')
   for (const open of ['.app > .side-panel:not(.members-panel, .search-panel)', '.app > .workspace-pop']) add(open, 'button, a[href]')
   if (stops.length < 2) return
   const at = stops.findIndex(s => s.region.contains(from))
