@@ -65,7 +65,9 @@ check('one hub: the rail and the title are as without the feature, and the plus 
       const plus = p.locator('.rail').getByRole('button', { name: /^Add a/ })
       await plus.click()
       const more = p.getByRole('dialog').getByRole('button', { name: 'Add another Vocorum' })
-      if (await p.getByRole('dialog').count()) await more.click()
+      // The dialog's part is read on the press.
+      await expect.poll(async () => await more.count() + (await asked(p, 'hub_add')).length).toBe(1)
+      if (await more.count()) await more.click()
       await expect.poll(() => asked(p, 'hub_add')).toEqual([{}])
     }
     await p.context().close()
