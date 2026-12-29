@@ -452,10 +452,11 @@ export class HubAuth {
     if (!publicKey || publicKey.length !== 32) throw new HttpError(400, 'publicKey must be a raw Ed25519 key, 32 bytes base64url')
     const approvalKey = body.approvalKey === undefined || body.approvalKey === null ? null : parseApprovalKey(body.approvalKey)
     this.checkPairingLock(peer, body.code)
+    // First: a code with places left would make a second device, and with a server's code a second person.
+    const before = typeof body.code === 'string' ? await this.store.enrolledBefore(body.code, publicKey) : null
+    if (before) return { device: { id: before.device.id, name: before.device.name, userId: before.device.userId }, keyId: before.keyId }
     const pairing = typeof body.code === 'string' ? await this.store.findPairing(body.code) : null
     if (!pairing) {
-      const before = typeof body.code === 'string' ? await this.store.enrolledBefore(body.code, publicKey) : null
-      if (before) return { device: { id: before.device.id, name: before.device.name, userId: before.device.userId }, keyId: before.keyId }
       this.noteWrongCode(peer)
       throw new HttpError(403, await this.codeProblem(body.code))
     }

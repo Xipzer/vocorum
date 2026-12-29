@@ -65,7 +65,8 @@ export class Vault {
       owner TEXT NOT NULL, name TEXT NOT NULL, machine TEXT NOT NULL, thread TEXT NOT NULL, at INTEGER NOT NULL
     )`)
     await this.db.execute('CREATE INDEX IF NOT EXISTS vault_uses_by_secret ON vault_uses (owner, name, at)')
-    if (this.kept() || !(await this.db.execute('SELECT 1 FROM vault_secrets LIMIT 1')).rows.length) return
+    try { if (this.kept()) return } catch (error) { return console.error('[vault] its key cannot be read:', (error as Error).message) }
+    if (!(await this.db.execute('SELECT 1 FROM vault_secrets LIMIT 1')).rows.length) return
     // Lost for good, with its copy (last-good.ts). Once: from here on there is a new one.
     this.vaultKey()
     console.error('[vault] its key is gone: the secrets that were saved cannot be read any more')
@@ -73,12 +74,16 @@ export class Vault {
   }
 
   private kept(): Buffer | null {
+    let text: string
     try {
-      const key = Buffer.from(fs.readFileSync(this.hub.options.paths.vaultKey, 'utf8').trim(), 'hex')
-      return key.length === 32 ? key : null
-    } catch {
+      text = fs.readFileSync(this.hub.options.paths.vaultKey, 'utf8')
+    } catch (error) {
+      // There, and not to be read at this moment: another one in its place would end every secret.
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
       return null
     }
+    const key = Buffer.from(text.trim(), 'hex')
+    return key.length === 32 ? key : null
   }
 
   // Made on first use, 0600, never in the database.

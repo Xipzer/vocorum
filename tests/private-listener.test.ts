@@ -324,15 +324,11 @@ test('a hub on a Tailscale name asks for no hosts file or DNS profile step', () 
 })
 
 test('a code that did not work says why: never made here, already used, or expired', async () => {
-  const publicKey = crypto.generateKeyPairSync('ed25519').publicKey.export({ format: 'jwk' }).x as string
+  const made = () => crypto.generateKeyPairSync('ed25519').publicKey.export({ format: 'jwk' }).x as string, publicKey = made()
   await expect(hub.auth.registerApp({ code: 'QQQQQQ', publicKey }, '10.8.0.1')).rejects.toThrow('Unknown pairing code')
   const used = (await hub.store.createDevicePairing('')).short
-  const made = await hub.auth.registerApp({ code: used, publicKey }, '10.8.0.2'), devices = (await hub.store.listDevices()).length
-  // The answer was lost on the way: the same app with the same key is told once more who it is.
-  expect(await hub.auth.registerApp({ code: used, publicKey }, '10.8.0.2')).toEqual(made)
-  expect(await hub.store.listDevices()).toHaveLength(devices)
-  const others = crypto.generateKeyPairSync('ed25519').publicKey.export({ format: 'jwk' }).x as string
-  await expect(hub.auth.registerApp({ code: used, publicKey: others }, '10.8.0.3')).rejects.toThrow('Pairing code already used')
+  await hub.auth.registerApp({ code: used, publicKey }, '10.8.0.2')
+  await expect(hub.auth.registerApp({ code: used, publicKey: made() }, '10.8.0.3')).rejects.toThrow('Pairing code already used')
   const old = (await hub.store.createDevicePairing('', { ttlMs: -1 })).short
   await expect(hub.auth.registerApp({ code: old, publicKey }, '10.8.0.4')).rejects.toThrow('Pairing code expired')
 })

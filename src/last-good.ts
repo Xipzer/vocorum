@@ -57,7 +57,12 @@ const env: Kept['good'] = ([text], copies) => {
 const envs = (dir: string) => (fs.existsSync(dir) ? fs.readdirSync(dir) : []).filter((name) => name.endsWith('.env'))
 const kept = ({ root }: Root): Kept[] => [...KEPT, ...[...new Set([...envs(root), ...envs(path.join(root, COPIES))])].map((name) => ({ files: [name], good: env, comesAndGoes: true as const }))]
 
-const read = (file: string) => { try { return fs.readFileSync(file) } catch { return null } }
+// Null: it is not there. A file that is there and cannot be read now (a scanner holds it, too many are open) is neither gone nor
+// broken: undefined, and it is left alone.
+const read = (file: string) => {
+  try { return fs.readFileSync(file) } catch (error) { return (error as NodeJS.ErrnoException).code === 'ENOENT' ? null : undefined }
+}
+const known = (read: Array<Buffer | null | undefined>): read is Array<Buffer | null> => !read.includes(undefined)
 const whole = (read: Array<Buffer | null>) => (read.every((one) => one !== null) ? read as Buffer[] : null)
 
 /** Puts back what cannot be read, and keeps what can. The names of what was put back. `only`: this one, and no copy is taken. */
@@ -70,11 +75,18 @@ function look(paths: Root, { only, puts = true }: { only?: string; puts?: boolea
   for (const { files, good, comesAndGoes } of kept(paths)) {
     if (only && !files.includes(only)) continue
     const at = files.map((name) => path.join(paths.root, name)), beside = files.map((name) => path.join(paths.root, COPIES, name))
-    const now = at.map(read), all = whole(now), had = beside.map(read), taken = whole(had), copies = taken && good(taken, null) ? taken : null
+    const now = at.map(read), had = beside.map(read)
+    if (!known(now) || !known(had)) continue
+    const all = whole(now), taken = whole(had), copies = taken && good(taken, null) ? taken : null
     if (all && good(all, copies)) {
-      if (!only) for (const [i, text] of all.entries()) if (!had[i]?.equals(text)) {
-        fs.mkdirSync(path.dirname(beside[i]!), { recursive: true, mode: 0o700 })
-        writeWhole(beside[i]!, text)
+      // A copy that cannot be made (the disk is full) keeps nothing from going on: the file itself is good.
+      if (!only) try {
+        for (const [i, text] of all.entries()) if (!had[i]?.equals(text)) {
+          fs.mkdirSync(path.dirname(beside[i]!), { recursive: true, mode: 0o700 })
+          writeWhole(beside[i]!, text)
+        }
+      } catch (error) {
+        console.error(`[vocorum] no copy of ${files.join(', ')} could be kept: ${(error as Error).message}`)
       }
     } else if (comesAndGoes && now.every((one) => one === null)) for (const file of beside) fs.rmSync(file, { force: true })
     else if (copies && puts) {

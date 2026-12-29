@@ -1107,6 +1107,8 @@ export class HubStore {
     const row = { id: id ?? snowflake(), name: clean, icon: null, position }
     const made = [
       { sql: 'INSERT INTO guilds (id, name, position, created_at) VALUES (?, ?, ?, ?)', args: [row.id, row.name, row.position, Date.now()] },
+      // It is here again: what was left of its removal is not to take it at the next start.
+      { sql: 'DELETE FROM leaving_guilds WHERE guild_id = ?', args: [row.id] },
       ...(fromDiscord ? [{ sql: 'INSERT OR IGNORE INTO mirrored_channels (channel_id) VALUES (?)', args: [row.id] }] : []),
     ]
     if (joins) await this.writeBot(joins.machine, joins.guildIds, [], '', made)
@@ -1374,8 +1376,9 @@ export class HubStore {
     await this.db.execute({ sql: 'DELETE FROM push_subscriptions WHERE device_id = ?', args: [deviceId] })
   }
 
-  async deletePushSubscriptions() {
-    await this.db.execute('DELETE FROM push_subscriptions')
+  /** Those of browsers, which took the hub's key. An app's address at Apple has nothing to do with it. */
+  async deleteBrowserSubscriptions(apples: (endpoint: string) => boolean) {
+    for (const { deviceId, endpoint } of await this.pushSubscriptions()) if (!apples(endpoint)) await this.deletePushSubscription(deviceId)
   }
 
   // Subscriptions of devices that are not revoked.
@@ -1541,10 +1544,10 @@ export class HubStore {
       WHERE p.user_id LIKE 'guild:%' AND d.revoked_at IS NULL`)).flatMap((r) => { const guildId = serverOf(String(r['server'])); return guildId ? [{ userId: String(r['user_id']), guildId }] : [] })
   }
 
-  /** The device this code made for this app's key: the app asks once more, for an answer that never came. */
+  /** The device this code made for this app's key, until it has signed in: the app asks once more, for an answer that never came. */
   async enrolledBefore(code: string, publicKey: Buffer): Promise<{ keyId: string; device: DeviceRow } | null> {
     const [row] = await this.rows(`SELECT k.key_id, d.* FROM app_keys k JOIN devices d ON d.id = k.device_id JOIN pairing_uses u ON u.device_id = d.id JOIN pairings p ON p.code_hash = u.code_hash
-      WHERE k.public_key = ? AND d.revoked_at IS NULL AND p.${codeColumn(code)} = ?`, [publicKey, sha256(normalizeCode(code))])
+      WHERE k.public_key = ? AND d.revoked_at IS NULL AND d.last_seen_at IS NULL AND p.${codeColumn(code)} = ?`, [publicKey, sha256(normalizeCode(code))])
     return row ? { keyId: String(row['key_id']), device: deviceFromRow(row) } : null
   }
 

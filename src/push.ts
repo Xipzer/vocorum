@@ -5,7 +5,7 @@
 
 import crypto from 'node:crypto'
 import fs from 'node:fs'
-import { readJson, writeWhole } from './whole-file.ts'
+import { writeWhole } from './whole-file.ts'
 
 const b64u = (buf: Buffer | Uint8Array) => Buffer.from(buf).toString('base64url')
 
@@ -22,9 +22,12 @@ export function isPushEndpoint(url: URL) {
   return url.protocol === 'https:' && PUSH_HOSTS.some((host) => url.hostname === host || url.hostname.endsWith(`.${host}`))
 }
 
+const parsed = (text: string) => { try { return JSON.parse(text) as VapidKeys | null } catch { return null } }
+
 // Created once, 0600, next to the hub's other secrets. `made`: just now, so no browser knows it.
 export function loadVapidKeys(file: string): VapidKeys & { made?: true } {
-  const kept = readJson<VapidKeys | null>(file, null)
+  // Read by itself: one that is there and cannot be read now is not lost.
+  const kept = fs.existsSync(file) ? parsed(fs.readFileSync(file, 'utf8')) : null
   if (kept?.privateKey) return kept
   const ecdh = crypto.createECDH('prime256v1')
   ecdh.generateKeys()

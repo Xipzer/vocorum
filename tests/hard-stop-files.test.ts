@@ -5,10 +5,11 @@ import { spawn } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { afterAll, beforeAll, describe, expect, test } from 'vitest'
-import { initHub } from '../src/config.ts'
+import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from 'vitest'
+import { hubPaths, initHub } from '../src/config.ts'
 import { Hub } from '../src/hub.ts'
 import { mend } from '../src/last-good.ts'
+import { loadVapidKeys } from '../src/push.ts'
 import { pairedDevice, startTestHub, TestDevice, waitFor } from './helpers.ts'
 
 const DIST = path.resolve(import.meta.dirname, '../dist/hub.mjs')
@@ -130,5 +131,42 @@ describe('the last good copies', () => {
     fs.rmSync(path.join(f.root, 'laptop.env'))
     expect(mend(f)).toEqual([])
     expect([f.text('laptop.env'), f.text('last-good/laptop.env')]).toEqual([null, null])
+  })
+})
+
+describe('a file that is there, and cannot be read or copied at this moment', () => {
+  afterEach(() => void vi.restoreAllMocks())
+  const root = () => {
+    const paths = hubPaths(path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'vocorum-held-')), 'hub'))
+    initHub(paths)
+    loadVapidKeys(paths.vapid)
+    return paths
+  }
+  // As a scanner on Windows holds it.
+  const held = (file: string) => {
+    const read = fs.readFileSync
+    vi.spyOn(fs, 'readFileSync').mockImplementation(((at: fs.PathOrFileDescriptor, ...rest: []) => { if (at === file) throw Object.assign(new Error('EBUSY: resource busy or locked'), { code: 'EBUSY' }); return read(at, ...rest) }) as typeof fs.readFileSync)
+  }
+
+  test('is not taken for lost: neither another key nor an older copy takes its place', () => {
+    const paths = root()
+    mend(paths)
+    fs.writeFileSync(paths.adminToken, 'b'.repeat(64))
+    const before = [paths.vapid, paths.adminToken].map((file) => fs.readFileSync(file, 'utf8'))
+    held(paths.vapid)
+    expect(() => loadVapidKeys(paths.vapid)).toThrow('EBUSY')
+    vi.restoreAllMocks()
+    held(paths.adminToken)
+    expect(mend(paths)).toEqual([])
+    vi.restoreAllMocks()
+    expect([paths.vapid, paths.adminToken].map((file) => fs.readFileSync(file, 'utf8'))).toEqual(before)
+  })
+
+  test('on a full disk no copy is made, and the hub goes on', () => {
+    const paths = root()
+    vi.spyOn(fs, 'writeSync').mockImplementation(() => { throw Object.assign(new Error('ENOSPC: no space left on device, write'), { code: 'ENOSPC' }) })
+    const said = vi.spyOn(console, 'error').mockImplementation(() => {})
+    expect(mend(paths)).toEqual([])
+    expect(String(said.mock.calls)).toContain('no copy of')
   })
 })

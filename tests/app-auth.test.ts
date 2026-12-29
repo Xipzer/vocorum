@@ -7,6 +7,7 @@ import fs from 'node:fs'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import WebSocket from 'ws'
 import { Client, GatewayIntentBits, type TextChannel } from 'discord.js'
+import { appleAddress } from '../src/apple-push.ts'
 import { APP_APPROVE_PREFIX, APP_LOGIN_PREFIX } from '../src/auth.ts'
 import { readSecret } from '../src/config.ts'
 import { appPairLink } from '../src/private-listener.ts'
@@ -311,4 +312,35 @@ test('an app approves a request only with its approval key, signed for that requ
   const res = await app(`/client/requests/${third.id}/approve`, { token: plainToken, json: { challengeId: p.challengeId, keyId: paired.keyId, signature: crypto.sign(null, Buffer.from('x'), plain.privateKey).toString('base64url') } })
   expect(res.status).toBe(403)
   expect((await res.json()).error).toMatch(/another of your devices/)
+})
+
+test('asked once more for an answer that never came, a code gives the same device, also where it has places left, until that device signed in', async () => {
+  for (const places of [1, 3]) {
+    const key = deviceKey(), code = await t.hub.store.createPairing('lost answer', { places }), ask = () => app('/client/auth/app/register', { json: { code, publicKey: key.raw } })
+    const first = await (await ask()).json(), again = await ask()
+    expect(again.status).toBe(200)
+    expect(await again.json()).toEqual(first)
+    expect((await signIn(first.keyId, key.privateKey)).status).toBe(200)
+    const token = (await (await signIn(first.keyId, key.privateKey)).json()).token
+    expect((await app('/client/state', { token })).status).toBe(200)
+    const late = await ask()
+    if (places === 1) expect(late.status).toBe(403)
+    else expect((await late.json()).device.id).not.toBe(first.device.id)
+  }
+})
+
+test('a new key for alerts to browsers takes no address of an app at Apple away', async () => {
+  const [browser, iphone] = [await t.hub.store.createDevice('some browser'), await t.hub.store.createDevice('some phone')]
+  const target = (endpoint: string) => ({ endpoint, p256dh: 'x', auth: 'y' })
+  await t.hub.store.setPushSubscription(browser.id, target('https://fcm.googleapis.com/made-up'))
+  await t.hub.store.setPushSubscription(iphone.id, target(appleAddress('sandbox', 'ab'.repeat(32))))
+  await t.hub.store.deleteBrowserSubscriptions((endpoint) => t.hub.notifications.apple.serviceOf(endpoint) !== null)
+  expect((await t.hub.store.pushSubscriptions()).map((s) => s.deviceId)).toEqual([iphone.id])
+})
+
+test('a server that came back after its removal broke off is not removed at the next start', async () => {
+  const id = '960000000000000001'
+  await t.hub.store.guildLeaves({ id, chats: [], threads: [], messages: [] })
+  await t.hub.store.addGuild('Orchard', { id, fromDiscord: true })
+  expect(await t.hub.store.guildsLeaving()).toEqual([])
 })
