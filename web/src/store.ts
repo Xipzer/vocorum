@@ -232,6 +232,8 @@ type Data = {
   // Chats opened by their link that no list shows (a test fixture: the hub's src/fixtures.ts);
   // null: asked for, and the hub has none by that id for this person.
   opened: Record<string, Channel | null>
+  // One of them for which no answer came: whether there is such a chat is not known.
+  unanswered?: string
   // The chats the hub last took from his lists on an access check, each with where a
   // view open on it goes instead: a thread's parent channel while that is listed, else nowhere.
   // Replaced on each withdrawal, so a view reacts to the newest one (App.tsx).
@@ -3794,12 +3796,15 @@ class Store {
     }
     const access = this.data.accessVersion
     // Its newest message is not kept in `lasts`: nothing counts it unread.
-    let gone: GoneChat | undefined
+    if (this.data.unanswered) this.set({ unanswered: undefined })
+    let gone: GoneChat | undefined, silent = false
     const heard = await api.channel(id).catch((error: unknown) => {
+      silent = !(error instanceof ApiError && [401, 403, 404].includes(error.status))
       gone = error instanceof ApiError ? (error.body as { deleted?: GoneChat } | undefined)?.deleted : undefined
       return { id: '', type: -1 } as ChannelIn
     }), channel = ownRow(heard)
     if (access !== this.data.accessVersion || this.channel(id)) return
+    if (silent) return this.set({ unanswered: id })
     // Deleted while he was away: he is taken on as from one that is deleted before his eyes, and told.
     const to = gone && this.isOn(id) ? this.chatAfter({ ...gone, id } as unknown as Channel) : null
     if (gone && to) {

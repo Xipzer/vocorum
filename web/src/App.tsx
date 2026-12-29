@@ -59,6 +59,7 @@ import { currentGuild, invitesHere, showsGuild } from './SettingsKit.tsx'
 import { can, canArrange, canCopyChannel, canInvite, canMakeChannel, canSend, channelIcon, isPrivate, kindIcon, P } from './perms.ts'
 import { AskInGeneral, FirstSteps } from './FirstSteps.tsx'
 import { Empty } from './Empty.tsx'
+import { NotLoaded } from './NotLoaded.tsx'
 import { ChatMentions, InboxPanel, type InboxStart, LinksPanel, MembersPanel, OverPage, PanelDrawer, drawerGoes, PinsPanel, ThreadsPanel, pageOverAll, panelCoversChat, panelShut } from './Panels.tsx'
 import { ChannelPage } from './ChannelPage.tsx'
 import { below, beside, HoldsLayers, measured, Sheet, sessionActions, usePress, type SheetAction, type SheetAt, type SheetSpec } from './Sheet.tsx'
@@ -3159,7 +3160,7 @@ function Main() {
   useInsertionEffect(() => moveStep('dom'))
   // Without the threads' counts, which move with every message: what shows one reads it itself.
   const state = useStore((d) => d.state, sameShown)
-  const opened = useStore((d) => d.opened)
+  const opened = useStore((d) => d.opened), unanswered = useStore((d) => d.unanswered)
   const [current, setCurrent] = useRoute()
   // A phone opens on the list; on a hub with nothing in it but Home #general, on that: a list of one row says nothing.
   const [drawer, setDrawer] = useState(() => (location.hash === '#/channels' || (!location.hash && !oneChat(store.data.state))) && isPhone())
@@ -4318,7 +4319,7 @@ function Main() {
         <section className="chat no-channel">
           <ChannelsButton onMenu={showChannels} />
           {chooseChannel ? <Empty icon="hash" title="Choose a channel" /> : unshared ? <Empty icon="hash" title="This is no longer shared with you" /> : unresolved && current ? (
-            asking ? <PageWaits label="Loading" /> : <Empty icon="hash" title="Channel unavailable">
+            asking ? (unanswered === current ? <NotLoaded reads={() => store.openById(current, true)} meanwhile={<PageWaits label="Loading" />}>Couldn't load this conversation.</NotLoaded> : <PageWaits label="Loading" />) : <Empty icon="hash" title="Channel unavailable">
               Check the link or your access.{' '}
               {current.length <= 20 && <button className="link-button" onClick={() => void store.openById(current, true)}>Try again</button>}
             </Empty>
