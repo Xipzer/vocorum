@@ -2,6 +2,7 @@
 // Components V2 layout (Container with accent, TextDisplay, Section,
 // Separator, MediaGallery, File, Thumbnail).
 
+import { byName } from './by-name.ts'
 import { createContext, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import type { Attachment, Component } from './api.ts'
@@ -36,7 +37,7 @@ function emojiLabel(emoji: { name?: string } | undefined) {
 // Links from bots (embeds, buttons, media, files) open only http(s) URLs, or
 // paths on this hub (attachments), like markdown links.
 export function safeUrl(url: unknown): string | undefined {
-  return typeof url === 'string' && (/^https?:\/\//i.test(url) || /^\/(?!\/)/.test(url)) ? url : undefined
+  return typeof url === 'string' && (/^https?:\/\//i.test(url) || /^\/(?!\/)/.test(url)) ? byName(url) : undefined
 }
 
 // A press waiting for the bot, for the whole message: the pressed button shows the ring, and no other

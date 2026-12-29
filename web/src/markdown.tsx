@@ -2,6 +2,7 @@
 // headings, -# subtext, quotes (> and >>>), lists, code blocks, inline code,
 // bold/italic/underline/strike/spoiler, links, mentions, timestamps, emoji.
 
+import { byName } from './by-name.ts'
 import { redCard } from './says-failed.ts'
 import { Failsafe } from './Failsafe.tsx'
 import { highlight } from './highlight.tsx'
@@ -169,7 +170,7 @@ function Link({ url, ctx, title, children }: { url: string; ctx: MarkdownContext
   const local = url.startsWith('/attachments/')
   // The address itself is whole; only its words are dots.
   const values = useContext(Values) ?? []
-  const href = local ? new URL(url, shareOrigin()).href : uncovered(url, values)
+  const href = local ? new URL(url, shareOrigin()).href : byName(uncovered(url, values))
   const press = useLinkPress(ctx, { url: href, label: local ? 'Attachment' : undefined })
   return (
     <a href={href} target="_blank" rel="noreferrer noopener" title={local ? undefined : title} {...press}>

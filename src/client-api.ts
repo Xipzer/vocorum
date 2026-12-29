@@ -374,9 +374,9 @@ export class ClientApi {
       if (pieces && this.checkpoints.lost(pieces, v.userId, v.device.id)) return sendJson(res, 200, { checkpoint: { v: 3, lost: true } satisfies Pieces })
       if (/iPhone|iPad|Android/.test(req.headers['user-agent'] ?? '')) void this.hub.store.proveAlert(v.device.id, 'handheld').catch(() => {})
       const shared = await this.sharedState(v, this.hub.atThisComputer(req), () => this.hub.auth.requireDevice(req))
-      const { state } = shared, pages_origin = this.hub.workspace.pages.originFor(req)
+      const { state } = shared, pages_origin = this.hub.workspace.pages.originFor(req), by_name = this.hub.workspace.sites.namedFor(req)
       const lines = line && Object.fromEntries(shared.lines.filter((one) => one.deviceId === v.device.id).map((one) => [one.line, one.sequence]))
-      const own = { ...shared.own, ...(pages_origin && { pages_origin }), ...(lines && { lines }) }
+      const own = { ...shared.own, ...(pages_origin && { pages_origin }), ...(by_name && { by_name }), ...(lines && { lines }) }
       if (pieces) return endJson(res, 200, this.checkpoints.replyPieces(state, own, v.userId, v.device.id, pieces))
       return endJson(res, 200, this.checkpoints.reply(state, own, v.userId, v.device.id, typeof since === 'string' && /^v[12](?:-|$)/.test(since) ? since : undefined))
     }

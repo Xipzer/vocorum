@@ -248,6 +248,8 @@ export type HubState = {
   workspace_origin?: string
   /** The pages' own address on the private network, for a browser that came over it (page-address.ts). */
   pages_origin?: string
+  /** This browser came by the hub's name in Tailscale: the address whose ports answer by that name too (by-name.ts). */
+  by_name?: string
   /** The forms agents put beside their threads that still wait for his answers, oldest first (open-forms.ts). */
   forms?: OpenForm[]
   voice_states?: VoiceState[]

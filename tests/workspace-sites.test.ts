@@ -198,13 +198,10 @@ test('only the site itself, or a page that opens it, reaches a site from his bro
 
 test('by the hub\'s name a site takes only what this host asks, not every computer of the tailnet', async () => {
   const thread = await session('by its name'), name = 'hub.tail1.ts.net'
-  const { url, site: before } = (await (await put(thread.id, 'app', { port: sitePort, path: '/a' })).json()) as { url: string; site: { name_url?: string } }
-  expect(before.name_url).toBeUndefined()
+  const { url } = (await (await put(thread.id, 'app', { port: sitePort, path: '/a' })).json()) as { url: string }
   const named = vi.spyOn(hub.privateListener!, 'trustedName', 'get').mockReturnValue(name)
   try {
     const host = `${name}:${new URL(url).port}`
-    const [item] = (await owner.json(`/client/threads/${thread.id}/workspace`)).items
-    expect(item.site).toMatchObject({ url, name_url: `https://${host}/a` })
     expect(hub.workspace.sites.frameOrigins()).toEqual(['https://127.0.0.1:*', `https://${name}:*`])
     const status = async (headers: Record<string, string>) => (await get(url, { host, ...headers }, true)).status
     const near: Record<string, string> = { 'sec-fetch-site': 'same-site', 'sec-fetch-mode': 'no-cors' }

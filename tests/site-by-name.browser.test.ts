@@ -57,7 +57,9 @@ beforeAll(async () => {
   thread = made.id
   await waitFor(() => hub.sessions.summaryOf(thread)?.machine === 'runner')
   const put = await fetch(`${hub.localUrl}/hub/workspace/${thread}/items/app`, { method: 'PUT', headers: { authorization: `Bot ${token}`, 'x-ws-kind': 'site', 'content-type': 'application/json' }, body: JSON.stringify({ port, title: 'Dev app' }) })
-  siteAt = ((await put.json()) as { site: { name_url: string } }).site.name_url
+  const { url } = (await put.json()) as { url: string }
+  siteAt = url.replace('127.0.0.1', NAME)
+  await made.send(`It runs: ${url}runs?day=1#top`)
 
   // The way of the browser to the name: its usual port is the hub's, any other is its own.
   // WebKit for Linux tells it the cookies too.
@@ -96,6 +98,8 @@ test.skipIf(!able)('it is shown by the name, and cannot show the hub', async () 
   await frame.getByRole('heading', { name: 'dev app' }).waitFor()
   expect(await page.locator('.wss-frame').getAttribute('src')).toBe(siteAt)
   expect(await page.getByRole('link', { name: 'Open in the browser' }).getAttribute('href')).toBe(siteAt)
+  // And the link the agent wrote, which has the address.
+  expect(await page.locator('.message a', { hasText: 'runs?day=1' }).getAttribute('href')).toBe(`${siteAt}runs?day=1#top`)
   const inside = page.frames().find((f) => f.url().startsWith(new URL(siteAt).origin))!
   // The browser takes the hub's answer and shows a page of its own there: not every engine tells of either.
   const asked = page.waitForRequest(`https://${NAME}/?framed`)

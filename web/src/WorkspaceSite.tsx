@@ -8,6 +8,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from
 import { LitIcon } from './Empty.tsx'
 import { Frame } from './Frame.tsx'
 import { Icon } from './icons.tsx'
+import { byName } from './by-name.ts'
 import { typeIntoBox } from './message-box.ts'
 import { appCan, appReady, native, siteFrame } from './native.ts'
 import { isPhone } from './viewport.ts'
@@ -50,12 +51,9 @@ const BACK = 'vocorum/site-back'
 // Framed only from somewhere that is not the app: a site on the app's own origin could reach it.
 const frameable = (url: URL | null) => Boolean(url && /^https?:$/.test(url.protocol) && url.origin !== location.origin)
 
-// A browser that has the hub by its name at the usual port may know that certificate alone, and has a site there too.
-const addressOf = (site: Site) => (!native && site.name_url && new URL(site.name_url).hostname === location.hostname && location.protocol === 'https:' && !location.port ? site.name_url : site.url)
-
 /** The tools in the header, the bar and the body for a live site. `onCompose`: words went into the message box. */
 export function useSite({ thread, item, onCompose }: { thread: string; item: WorkspaceItem; onCompose: () => void }) {
-  const site = item.site!, address = addressOf(site)
+  const site = item.site!, address = byName(site.url)
   // Where the frame loads it from: the hub's address in a browser; in the app, its proxy on this
   // device (the app's web view does not trust the hub's CA), asked of the app for this site.
   const [via, setVia] = useState<string | null>(native ? null : address)
