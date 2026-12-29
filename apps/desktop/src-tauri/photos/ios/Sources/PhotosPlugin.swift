@@ -257,7 +257,7 @@ class PhotosPlugin: Plugin {
     if endings == nil {
       endings = Endings(
         tell: { [weak self] in _ = try? self?.trigger("ended", data: $0) }, day: { [weak self] in _ = try? self?.trigger("day", data: $0) },
-        front: { [weak self] in _ = try? self?.trigger("front", data: $0) })
+        strain: { [weak self] in _ = try? self?.trigger("strain", data: $0) }, front: { [weak self] in _ = try? self?.trigger("front", data: $0) })
     }
     invoke.resolve()
   }

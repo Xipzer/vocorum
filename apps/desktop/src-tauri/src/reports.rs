@@ -8,6 +8,8 @@
 //   memory-warning                                iOS said memory is short (photos.rs, MemoryWarning.swift)
 //   crash                                         the app ended in his hands (stay.rs), and what iOS knows of it (Endings.swift)
 //   day                                           what the app cost in a day, in iOS's own numbers (Endings.swift)
+//   strain                                        where the app stood when iOS found it standing still, writing or working
+//                                                 too much (Endings.swift)
 //   sent-on                                       what became of a request iOS was given for the time he is away, or why
 //                                                 there was none (away.rs, Away.swift)
 //   still-picture                                 what a picture over the page took as he left (photos.rs, Leaving.swift)
