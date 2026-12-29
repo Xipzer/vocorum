@@ -182,9 +182,9 @@ function useNewSecret(machines: string[], onAdded: () => void) {
 function AddSecret({ machines, onAdded }: { machines: string[]; onAdded: () => void }) {
   const { name, setName, value, setValue, allowed, setAllowed, feedback, ready, add } = useNewSecret(machines, onAdded)
   return (
-    <Group title="Add a secret" note="Use the name your tools expect, like GITHUB_TOKEN.">
+    <Group title="Add a secret">
       <div className="settings-secret-edit">
-        <input dir="auto" className="settings-input" autoComplete="off" spellCheck={false} placeholder="NAME" aria-label="Name" value={name} onChange={(e) => setName(e.target.value)} />
+        <input dir="auto" className="settings-input" autoComplete="off" spellCheck={false} placeholder="Name, like GITHUB_TOKEN" aria-label="Name" value={name} onChange={(e) => setName(e.target.value)} />
         <PasteField className="settings-input" type="password" autoComplete="off" placeholder="Value" aria-label="Value" value={value} onChange={(e) => setValue(e.target.value)} />
         <Machines all={machines} picked={allowed} onChange={setAllowed} />
         <div className="settings-actions">
