@@ -144,7 +144,8 @@ test('nothing is told of a message after its deletion', async () => {
 
 test('a thread started from a message does not bring back its words from before an edit', async () => {
   const { id } = await say('First')
-  const hold = holdFirst(discord.prisma.threadMember, 'create')
+  // The thread and its first member are written in one go.
+  const hold = holdFirst(discord.prisma, '$transaction')
   const started = discord.simulateUserThreadFromMessage({ channelId: CHANNEL, messageId: id, userId: USER, name: 'A thread' })
   await hold.there
   await edit(id, 'Second')
