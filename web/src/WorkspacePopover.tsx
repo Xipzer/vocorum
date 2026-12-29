@@ -326,7 +326,8 @@ const Popover = memo(function Popover({ channelId, ctx, leaves = false, onGone, 
     if (el && from) sizeGlides(el, from, el.querySelector<HTMLElement>(':scope > .wsp-body'))
   }, [mode])
   const [opener] = useState(focusNow), [by] = useState(() => backNow().pressed)
-  const focused = useRef<HTMLElement | null>(null)
+  // What had focus last, and what that stands in where it lies over the sheet: a picture opened from it keeps its own.
+  const focused = useRef<HTMLElement | null>(null), over = useRef<Element | null>(null)
   // Enter on the opener should reach the popover even when that button
   // goes away. A Workspace restored by navigation must not take the draft.
   useLayoutEffect(() => {
@@ -338,7 +339,7 @@ const Popover = memo(function Popover({ channelId, ctx, leaves = false, onGone, 
   // focus in the region, not on a different file's action or the page body.
   useLayoutEffect(() => {
     const previous = focused.current
-    if (previous && (document.activeElement === document.body || document.activeElement === previous) && !previous.getClientRects().length) {
+    if (previous && !over.current?.isConnected && (document.activeElement === document.body || document.activeElement === previous) && !previous.getClientRects().length) {
       const menu = box.current?.querySelector<HTMLElement>('.sheet-layer:not([data-leaving]) [role=menu]')
       if (menu) return parkOnList(menu)
       box.current?.focus({ preventScroll: true })
@@ -658,7 +659,7 @@ const Popover = memo(function Popover({ channelId, ctx, leaves = false, onGone, 
   )
 
   return (
-    <aside ref={box} tabIndex={-1} onFocusCapture={e => { focused.current = e.target }} onBlurCapture={e => { if (e.relatedTarget) focused.current = null }}
+    <aside ref={box} tabIndex={-1} onFocusCapture={e => { focused.current = e.target; over.current = e.currentTarget.contains(e.target) ? null : e.target.closest('[role=dialog]') }} onBlurCapture={e => { if (e.relatedTarget) focused.current = null }}
       className={`workspace-pop ${phone ? `wsp-sheet at-${sheetAt}` : mode}${!phone && mode === 'panel' && panelWidth < NARROW ? ' narrow' : ''}`} style={geometry} role="complementary" aria-label="Workspace" data-mode={phone ? sheetAt : mode} data-dragging={held || pulling ? '' : undefined}>
       {!phone && mode === 'panel' && <div className="wsp-resize" role="separator" aria-orientation="vertical" aria-label="Resize the Workspace" {...resize} />}
       {item ? (
