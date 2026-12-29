@@ -323,9 +323,10 @@ fn mime(path: &str) -> &'static str {
 // "hub-socket": hub_socket_open/send/close bridge the hub's sockets on PATHS (sockets.rs).
 // "alerts-over": alerts_there names the alerts that stand on this device and alerts_over takes away those the page says are over; window event "vocorum:alert" after each one shown (events.rs). Not on a Mac yet.
 // "alerts": the alerts_on command says whether this device shows alerts (his choice, kept by the app, and the system's permission; lib.rs, events.rs).
+// "connect-link": a link to connect with somebody waits in /app/info ("connectLink") until connect_taken; window event "vocorum-connect-link" when one came (connect.rs).
 // "line-back": while the hub's events are not there, any answer of the hub to the page has the app try for them at once (events.rs).
 // "sign-in-page": sign_in_page opens an AI maker's sign-in for one of his computers and hears the answer (sign_in.rs); only for his own hub's page.
-const EVERYWHERE: &[&str] = &["upload-pieces", "resumed", "workspace", "workspace-sites", "pair-code", "pair-advanced", "hub-fresh", "hub-socket", "alerts", "line-back", crate::sign_in::FEATURE];
+const EVERYWHERE: &[&str] = &["upload-pieces", "resumed", "workspace", "workspace-sites", "pair-code", "pair-advanced", "hub-fresh", "hub-socket", "alerts", "line-back", "connect-link", crate::sign_in::FEATURE];
 // Where the app has an approval key to answer with (approval.rs: Touch ID, Face ID, Windows Hello; Linux has none).
 // "step-up": confirm_step_up answers the hub's confirm routes (secrets, a machine's terminal) with the approval key.
 // "app-lock": lock_state, lock_set and lock_look keep the app's own lock (lock.rs).
@@ -340,7 +341,7 @@ const WITH_AN_APPROVAL_KEY: &[&str] = &["step-up", "app-lock", "dock-answer", "a
 // "keyboard-moving": every keyboard move also writes data-kb-moving, when its top first moved on screen (Keyboard.swift).
 // "status-tap": a tap on the status bar arrives as the window event "vocorum:status-tap" (StatusTap.swift).
 // "haptics": the haptic and haptic_prepare commands play taps (Haptics.swift).
-// "scan": scan_qr reads a pairing QR code with the camera (pairing.rs).
+// "scan": scan_qr reads a QR code with the camera (photos.rs).
 // "viewport": the app is the page's one source for its size and the keyboard (--app-width, --app-height, --kb-height, --kb-cover, data-kb, event vocorum:viewport; Keyboard.swift).
 // "away-files": files go on while the app is away: `away_keep`, `away_let_go`, and "upload" in photos_upload's progress (away.rs).
 // "away-left": what he sent and the hub has not heard of goes on too: `away_left` (lib.rs, away.rs).
@@ -455,6 +456,8 @@ fn info(home: &Home) -> Response<Cow<'static, [u8]>> {
     "origin": hub.as_ref().map(|h| h.config.origin()),
     "device": hub.as_ref().map(|h| h.config.device_name.clone()),
     "pendingLink": pending,
+    // A link to connect with somebody (connect.rs), until the page has taken it. Never in a log or a report.
+    "connectLink": home.connect.link(),
     // The hub's short name while the app pairs from a handed-over link, else null (NativeLogin.tsx).
     "pairing": home.handed.hub(),
     "update": update,
@@ -979,7 +982,7 @@ mod tests {
     // Nothing either list said before is gone.
     let mut ios = features_on("ios");
     ios.sort();
-    let mut was = vec!["upload-pieces", "photos", "keyboard", "status-tap", "haptics", "photos-pick", "resumed", "keyboard-overlay", "keyboard-moving", "workspace", "workspace-sites", "photos-edit", "pair-code", "pair-advanced", "scan", "viewport", "hub-fresh", "step-up", "hub-socket", "alerts", "alerts-over", "line-back", "photos-video", "native-moves", "away-files", "away-left", "left-keep", "photos-ready", "photos-keep", "photos-size", "app-icon", "add-computer", "close-local-access", "export-file", "workspace-films", "sign-in-page"];
+    let mut was = vec!["upload-pieces", "photos", "keyboard", "status-tap", "haptics", "photos-pick", "resumed", "keyboard-overlay", "keyboard-moving", "workspace", "workspace-sites", "photos-edit", "pair-code", "pair-advanced", "scan", "viewport", "hub-fresh", "step-up", "hub-socket", "alerts", "alerts-over", "line-back", "photos-video", "native-moves", "away-files", "away-left", "left-keep", "photos-ready", "photos-keep", "photos-size", "app-icon", "add-computer", "close-local-access", "export-file", "workspace-films", "sign-in-page", "connect-link"];
     was.sort();
     was.extend(["app-lock", "dock-answer"]);
     was.extend(cfg!(feature = "dock").then_some("dock"));

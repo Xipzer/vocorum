@@ -27,6 +27,7 @@ mod films;
 mod forms;
 #[cfg(desktop)]
 mod closing;
+mod connect;
 #[cfg(desktop)]
 mod frame;
 mod full_rate;
@@ -125,6 +126,7 @@ pub struct State {
   hub: RwLock<Option<Arc<Hub>>>,
   events: events::Events,
   pending_link: Mutex<Option<String>>,
+  connect: connect::Waiting,
   // The link the app pairs from by itself (/app/info "pairing", link_failed).
   handed: handed::Handed,
   // Where a link or a tapped alert takes the page, kept until it has loaded (place.rs).
@@ -1394,10 +1396,27 @@ pub(crate) fn go_to(home: &Home, channel: String, message: Option<String>) {
       *last = None;
     }
   }
+  to_front(home);
+}
+
+/// The app, with `home`'s page in front.
+fn to_front(home: &Home) {
   if !home.is_front() || (!home.is_own() && home.window().is_none()) {
     let _ = hubs::show(home);
   }
   show_main(&home.app);
+}
+
+/// His own hub's page asks him, whichever page he sees now.
+fn ask_to_connect(home: &Home, link: connect::Link) {
+  home.connect.put(link);
+  // The page there is on its way out: the one that comes after it finds the link.
+  #[cfg(desktop)]
+  if closing::comes_anew() {
+    return show_main(&home.app);
+  }
+  to_front(home);
+  home.eval("window.dispatchEvent(new Event('vocorum-connect-link'))");
 }
 
 fn go_hash(home: &Home, hash: &str) {
@@ -1472,6 +1491,10 @@ fn take_link(app: &AppHandle, urls: impl IntoIterator<Item = Url>) {
         Some(home) => go_to(&home, channel, message),
         None => show_main(app),
       }
+      continue;
+    }
+    if let Some(link) = connect::Link::of(&url) {
+      ask_to_connect(&home, link);
       continue;
     }
     if url.scheme() == "vocorum" && url.host_str() == Some("pair") {
@@ -1664,6 +1687,7 @@ pub fn run() {
       lock::lock_set,
       lock::lock_look,
       forget_hub,
+      connect::connect_taken,
       events_subscribe,
       events_unsubscribe,
       voice_open,

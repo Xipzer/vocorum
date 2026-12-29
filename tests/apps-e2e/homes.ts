@@ -412,6 +412,23 @@ try {
     assert.equal(await at('further'), `#/c/${room}`)
   })
 
+  await check('a link to connect with somebody goes to his own hub, brought to the front, and never to the other', async () => {
+    const [one, two] = ['01', '02'].map((n) => `vocorum://connect/${'Made-Up_'.repeat(11)}${n}`)
+    const waits = async (page: Page) => (JSON.parse((await get(page, '/app/info')).text) as { connectLink: string | null }).connectLink
+    await toOther()
+    for (const page of ['own', 'further'] as const) await on(page, `(window.__t.told = 0, addEventListener('vocorum-connect-link', () => { window.__t.told++ }), 1)`)
+    await on('link', one!)
+    await until('his own', async () => (await seen('own')) === 'visible' && (await waits('own')) === one)
+    assert.equal(await waits('further'), null)
+    // The other page cannot take it away.
+    assert.deepEqual(await invoke('further', 'connect_taken'), { v: null })
+    await on('link', two!)
+    await until('the newer one', async () => (await waits('own')) === two)
+    assert.deepEqual([await on('own', 'window.__t.told'), await on('further', 'window.__t.told')], [2, 0])
+    assert.deepEqual(await invoke('own', 'connect_taken'), { v: null })
+    assert.equal(await waits('own'), null)
+  })
+
   await check('one call at a time, over both', async () => {
     const query = `channel=${room}`
     assert.deepEqual(await join('own', query), { v: null })
