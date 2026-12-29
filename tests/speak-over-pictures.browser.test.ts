@@ -369,6 +369,12 @@ test.skipIf(!speaks)('the microphone gives out: pictures, recording and marks st
     await expect.poll(() => p.locator('.voice-recovery').count()).toBe(1)
     expect(await p.locator('.upload-tile').count()).toBe(2)
     expect(await p.locator('.upload-number').count()).toBe(0)
+    // Taken out by mistake and back, the picture is still the one he marked.
+    await p.locator('.upload-tile').nth(1).hover()
+    await p.locator('.upload-tile').nth(1).getByRole('button', { name: 'Remove Attachment' }).click()
+    await expect.poll(() => p.locator('.upload-tile:not(.leaving)').count()).toBe(1)
+    await p.locator('.snackbar', { hasText: 'File removed' }).getByRole('button', { name: 'Undo' }).click()
+    await expect.poll(() => p.locator('.upload-tile:not(.busy, .leaving)').count()).toBe(2)
     await p.locator('.voice-recovery').getByRole('button', { name: 'Retry' }).click()
     await expect.poll(() => sentBy(p)).toEqual(['voice', 'shot-1.png', 'shot-2.png'])
     expect((await last(p)).voice_marks!.map((m) => m.n)).toEqual([2])

@@ -23,7 +23,7 @@ import { heldKey, readable, recordVoice, STORED, targetDraft, voiceFile, voiceKe
 import { confirmedSend, setTargetSending, targetSending, useTargetSending, type SendTarget } from './target-send.ts'
 import { reasonFor } from './ErrorNote.tsx'
 import { ErrorRow } from './ErrorRow.tsx'
-import { analyse, deliverVoice as sendVoice, discardVoice as dropVoice, keepVoice, noteTaken, offerBack, onVoiceOutcome, retireSending, showSending, useVoiceNote } from './voice-outbox.ts'
+import { analyse, deliverVoice as sendVoice, discardVoice as dropVoice, keepVoice, noteTaken, offerBack, onVoiceOutcome, retireSending, sameFile, showSending, useVoiceNote } from './voice-outbox.ts'
 import { keepCommand, keptCommand } from './command-draft.ts'
 import { fromSlash, hasName, plainText } from './command-text.ts'
 import { fadeEnds, wheelAlong } from './row-ends.ts'
@@ -1918,7 +1918,12 @@ export function Composer({
   const removeUpload = (u: Upload) => {
     const at = draftFiles.list(draftKey).findIndex((x) => x.key === u.key), was = draftFiles.list(draftKey)[at], mine = store.viewerGuard()
     draftFiles.remove(draftKey, [u.key])
-    if (was) store.notice('File removed', { label: 'Undo', run: () => { if (mine()) draftFiles.again(draftKey, was, at) } })
+    if (was) store.notice('File removed', { label: 'Undo', run: () => {
+      if (!mine()) return
+      const now = draftFiles.again(draftKey, was, at)
+      marks.current = marks.current.map((m) => (m.key === was.key ? { ...m, key: now } : m))
+      sameFile(voiceKey, was.key, now)
+    } })
   }
 
   // Right-click or hold Send: post it later instead (the hub posts it as you).

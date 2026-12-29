@@ -137,6 +137,12 @@ export async function keepVoice(d: VoiceDraft) {
   if (take !== d && notes.get(d.key)?.draft === d) set(d.key, { ...NONE, draft: take })
   await saveVoice(d.key, take, undefined, ownFragments(d))
 }
+/** A file a note in the box speaks of (`was`) stands there under a key of its own since (`now`). */
+export function sameFile(box: string, was: string, now: string) {
+  for (const [id, { draft: d, sending }] of notes)
+    if (d?.marks?.some((m) => m.key === was) && !sending && (id === box || id.startsWith(heldKey(box, ''))))
+      void keepVoice({ ...d, marks: d.marks.map((m) => (m.key === was ? { ...m, key: now } : m)) }).catch(store.failed)
+}
 /** He threw it away, and may have meant something else: it comes back as one kept in the box does. */
 export function offerBack(key: string, bring: () => Promise<unknown>) {
   const mine = voiceOwner(key)
