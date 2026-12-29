@@ -202,7 +202,7 @@ export function TodayBody({ onOpen, onForm, onJump }: { onOpen: (id: string) => 
   return (
     <div className="today" onPointerEnter={(e) => e.pointerType === 'mouse' && setHolding(true)} onPointerLeave={(e) => e.pointerType === 'mouse' && setHolding(false)}>
       {noFleet && <NotLoaded line={!nothing || noDay || loading} reads={readFleetAgain} meanwhile={nothing && !loading && !noDay ? <div className="db-card"><Outlines of="done" label="Loading agents" rows={5} /></div> : null}>Couldn&apos;t load the agents.</NotLoaded>}
-      {nothing && !loading && !noDay && <Empty done icon="check" title="Nothing yet today" />}
+      {nothing && !loading && !noDay && <Empty done icon="check" title="Nothing yet today">What your agents finish today shows here.</Empty>}
       <div className={how === 'now' && !away ? undefined : 'earlier'} inert={how !== 'now'}>
         {waits.length > 0 && <section aria-label={STATE_WORDS.waiting}><Head count={waits.length} waits>{STATE_WORDS.waiting}</Head><div className="db-card">
           {waits.map((w) => { const s = w.session, form = w.forms[0], ask = (s?.ask?.text || s?.ask?.before || '').replace(/^Question: */, ''); return <WaitRow key={w.id} id={w.id} at={s?.since ?? w.at} title={names(s?.title ?? sessions[w.id]?.title ?? store.channel(w.id)?.name ?? form?.title ?? '')} text={names(ask || (form ? sideBySide([form.title, formAsks(form)]) : 'Asks you something'))} form={s ? undefined : form} go={go} /> })}

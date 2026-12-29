@@ -140,7 +140,7 @@ export function AskedBody({ thread, onOpen, onJump }: { thread?: string; onOpen:
         })}
       </div>
       {!list.length && (untold && !want ? <Empty icon="clock" title={missing.every(isOff) ? noneWhileAway('answers', missing.map(howAway)) : noneSaidYet('answers', missing.length)} />
-        : <Empty done={!want && !missing.length} icon={want ? 'search' : 'check'} title={want ? 'Nothing like that' : 'Nothing open'}>{!want && lacks}</Empty>)}
+        : <Empty done={!want && !missing.length} icon={want ? 'search' : 'check'} title={want ? 'Nothing like that' : 'Nothing open'}>{!want && (lacks || 'What you asked your agents shows here.')}</Empty>)}
       {lacks && (want || list.length > 0) && <p className="today-none">{lacks}</p>}
       {reply.more && <p className="today-none">There are more than fit here. The newest are shown.</p>}
     </div>

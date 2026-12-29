@@ -1436,7 +1436,7 @@ function MentionCards({ list, onJump, unread, onDismiss, place }: { list: Mentio
   }
   const kept = place === undefined ? 0 : Array.from(groups.values()).findIndex(messages => messages.some(m => m.message.id === place))
   const cards = useFirstRows(true, groups.size, place === undefined ? 0 : kept < 0 ? Infinity : kept + 1 + Math.ceil(innerHeight / CARD_LOW), CARD_LOW)
-  if (!groups.size) return <Empty icon="bell" title="No mentions" />
+  if (!groups.size) return <Empty icon="at" title="No mentions">Mentions from the last 14 days show here.</Empty>
   return <>{Array.from(groups).slice(0, cards).map(([id, messages]) => {
     const channel = state?.channels.find(c => c.id === id) ?? state?.threads.find(c => c.id === id)
     return channel ? <UnreadChat key={id} channel={channel} mentions={messages} onJump={onJump} unread={unread} onDismiss={onDismiss} /> : messages.map(m => <MentionRow key={m.message.id} m={m} unread={!!unread?.(m)} onJump={onJump} showServer onDismiss={onDismiss} />)
@@ -1906,8 +1906,8 @@ export function InboxPanel({ onClose, onJump, onOpen, onForm, guildId, start, op
           ...(desktop || tab === 'reminders' ? [{ id: 'reminders' as const, label: 'Reminders' }] : []),
         ]} />
       </div>}
-      {tab === 'bookmarks' ? <StillRows ref={savedBody} className="panel-body" {...inboxRows}>{bookmarks.length ? <PlanList label="Bookmarks">{bookmarks.map(b => <BookmarkRow key={b.message.id} bookmark={b} onJump={onJump} />)}</PlanList> : listStatus('bookmarks') ?? <Empty icon="bookmark" title="No bookmarks" />}</StillRows>
-      : tab === 'reminders' ? <StillRows className="panel-body" {...inboxRows}>{reminders.length ? <PlanList label="Reminders">{[...due, ...upcoming].map(r => <ReminderRow key={r.id} reminder={r} due={isDue(r)} onJump={onJump} onOpen={onOpen} />)}</PlanList> : listStatus('reminders') ?? <Empty icon="clock" title="No reminders" />}</StillRows>
+      {tab === 'bookmarks' ? <StillRows ref={savedBody} className="panel-body" {...inboxRows}>{bookmarks.length ? <PlanList label="Bookmarks">{bookmarks.map(b => <BookmarkRow key={b.message.id} bookmark={b} onJump={onJump} />)}</PlanList> : listStatus('bookmarks') ?? <Empty icon="bookmark" title="No bookmarks">Messages you bookmark show here.</Empty>}</StillRows>
+      : tab === 'reminders' ? <StillRows className="panel-body" {...inboxRows}>{reminders.length ? <PlanList label="Reminders">{[...due, ...upcoming].map(r => <ReminderRow key={r.id} reminder={r} due={isDue(r)} onJump={onJump} onOpen={onOpen} />)}</PlanList> : listStatus('reminders') ?? <Empty icon="clock" title="No reminders">Reminders you set on a message show here.</Empty>}</StillRows>
       : tab === 'mentions' && !visible ? <div className="panel-body" {...liveRows}><InboxRead error={error} retry={source.retry} /></div>
       : tab === 'mentions' && compact ? <CompactMentions source={{ ...source, list: visible }} only={only} setOnly={setOnly} onJump={onJump} hidden={hidden} />
         : tab === 'mentions' ? <StillRows className="panel-body" ref={mentionBody} {...inboxRows}>{error && <InboxRead line error={error} retry={source.retry} />}{hidden ? <Empty icon="at" title="No mentions match your filters" /> : <MentionCards list={visible ?? []} place={returning.current?.id} onJump={jumpFromCard} unread={unread} onDismiss={canDismiss ? dismiss : undefined} />}</StillRows> : tab === 'unreads' ? (

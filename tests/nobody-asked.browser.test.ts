@@ -94,7 +94,7 @@ test.skipIf(!ready)('Running: what runs on a computer that is away nobody knows'
 
 test.skipIf(!ready)('Asked: an empty list of which a computer did not tell is not "Nothing open"', async () => {
   for (const [fleet, missing, line] of [
-    [{ studio: 'none' }, [], 'Nothing open'],
+    [{ studio: 'none' }, [], 'Nothing open What you asked your agents shows here.'],
     [{ studio: 'off' }, ['studio'], 'No answers while it is offline'],
     [{ studio: 'old' }, ['studio'], 'No answers from this computer yet'],
     [{ studio: 'none', attic: 'off', porch: 'old' }, ['attic', 'porch'], 'Nothing open Something is missing: Attic is offline, Porch did not answer in full.'],
