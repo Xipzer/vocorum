@@ -595,7 +595,9 @@ test('a part takes no class name that another sheet has already', () => {
   // The numbered sheets share theirs. These parts add to them on purpose; a new part finds a name of its own.
   const known = ['author', 'button', 'channel', 'channel-start', 'composer', 'composer-box', 'dm-add', 'embed-card', 'ephemeral', 'file-link', 'footer', 'message', 'message-body', 'message-head', 'meta-line',
     'notice', 'panel-subhead', 'relay', 'sheet', 'subtext', 'text-file-body', 'titlebar-controls', 'update-progress', 'voice-strip-channel']
-  expect([...alone()].filter(([name, sheets]) => sheets.size > 1 && [...sheets].some((f) => !f.startsWith('styles/')) && !known.includes(name)).map(([name, sheets]) => `.${name} in ${[...sheets].join(', ')}`)).toEqual([])
+  // What the system asks for stands over every part, whoever's it is.
+  const parts = [...alone()].map(([name, sheets]) => [name, new Set([...sheets].filter((f) => f !== 'contrast.css'))] as const)
+  expect(parts.filter(([name, sheets]) => sheets.size > 1 && [...sheets].some((f) => !f.startsWith('styles/')) && !known.includes(name)).map(([name, sheets]) => `.${name} in ${[...sheets].join(', ')}`)).toEqual([])
 })
 
 test('the room for the clock at the top of the screen is asked for by one name', () => {

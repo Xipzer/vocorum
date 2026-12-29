@@ -51,8 +51,8 @@ export function asDiscord({ theme = '', themeGradient }: Record<string, string>)
   return (w) => known.some(({ ink, only }) => ink === w.ink && (!only || only.test(w.at)))
 }
 
-/** What stands on the page too faint to read: words under 4.5 to 1 (large ones under 3), signs under `sign`, but for what is `meant` to be faint. */
-export async function weakInk(p: Page, of: { sign?: number; meant?: string[] } = {}): Promise<Weak[]> {
+/** What stands on the page too faint to read: words under 4.5 to 1 (large ones under 3), or with `more` 7 and 4.5, signs under `sign`, but for what is `meant` to be faint. */
+export async function weakInk(p: Page, of: { sign?: number; meant?: string[]; more?: boolean } = {}): Promise<Weak[]> {
   const found = await readInk(p, of)
   if (!found.length) return found
   // A page still on its way is read over what it passes: what is faint is so a moment later too.
@@ -60,9 +60,9 @@ export async function weakInk(p: Page, of: { sign?: number; meant?: string[] } =
   const still = new Set((await readInk(p, of)).map((w) => `${w.at} ${w.ink} ${w.ground}`))
   return found.filter((w) => still.has(`${w.at} ${w.ink} ${w.ground}`))
 }
-async function readInk(p: Page, { sign = 0, meant = [] as string[] } = {}): Promise<Weak[]> {
+async function readInk(p: Page, { sign = 0, meant = [] as string[], more = false } = {}): Promise<Weak[]> {
   const { width } = p.viewportSize()!
-  const seen: Seen[] = await p.evaluate(([signs, meant]) => {
+  const seen: Seen[] = await p.evaluate(([signs, meant, more]) => {
     const c = document.createElement('canvas').getContext('2d', { willReadFrequently: true })!
     const known = new Map<string, [number, number, number, number]>()
     const rgba = (colour: string) => { let v = known.get(colour); if (!v) { c.clearRect(0, 0, 1, 1); c.fillStyle = '#000'; c.fillStyle = colour; c.fillRect(0, 0, 1, 1); const d = c.getImageData(0, 0, 1, 1).data; v = [d[0]!, d[1]!, d[2]!, d[3]! / 255]; known.set(colour, v) } return v }
@@ -85,7 +85,7 @@ async function readInk(p: Page, { sign = 0, meant = [] as string[] } = {}): Prom
       const o = through(el), v = rgba(ink), rects = boxes.map((r) => cut(el, r)).filter(([x, y, w, h]) => w > 3 && h > 5 && shows(el, x + w / 2, y + h / 2))
       if (o < 0.05 || v[3] === 0 || !rects.length) return
       const px = parseFloat(size.fontSize), large = px >= 24 || (px >= 18.6 && Number(size.fontWeight) >= 700)
-      out.push({ kind: 'words', what: what.trim().replace(/\s+/g, ' ').slice(0, 40), ink: [v[0], v[1], v[2], v[3] * o], least: large ? 3 : 4.5, rects, at: named(el) })
+      out.push({ kind: 'words', what: what.trim().replace(/\s+/g, ' ').slice(0, 40), ink: [v[0], v[1], v[2], v[3] * o], least: more ? (large ? 4.5 : 7) : large ? 3 : 4.5, rects, at: named(el) })
     }
     const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT)
     for (let n = walk.nextNode(); n; n = walk.nextNode()) {
@@ -109,7 +109,7 @@ async function readInk(p: Page, { sign = 0, meant = [] as string[] } = {}): Prom
       out.push({ kind: 'sign', what: el.closest('[aria-label]')?.getAttribute('aria-label') ?? '', ink: [0, 0, 0, 1], least: signs, rects: [[x, y, w, h]], at: named(el) })
     }
     return out
-  }, [sign, meant] as const)
+  }, [sign, meant, more] as const)
   const drawn = sign ? await shot(p, width) : null
   const bare = await p.addStyleTag({ content: '*, ::before, ::after, ::placeholder { -webkit-text-fill-color: transparent !important; text-decoration-color: transparent !important; text-shadow: none !important; transition: none !important }' })
   const ground = await shot(p, width)

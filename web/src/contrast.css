@@ -1,0 +1,169 @@
+/* What the system asks for: more contrast, and less that is seen through. Nobody else meets a rule of this sheet. It comes last,
+   and its tokens stand above every theme's (the doubled :root), so a page that takes its colours from them has nothing to add here. */
+@media (prefers-contrast: more) and (forced-colors: none) {
+  :root:root:root:root {
+    /* Words 7:1, on a raised card and a chosen row too; lines 3:1. */
+    --ask-line: color-mix(in srgb, var(--text-strong) 52%, var(--bg-2));
+    --ask-grey: color-mix(in srgb, var(--text-strong) 86%, var(--bg-2));
+    --text-muted: var(--ask-grey);
+    --text-faint: var(--ask-grey);
+    --text-quiet: var(--ask-grey);
+    --note-text: var(--ask-grey);
+    --list-text: var(--ask-grey);
+    --list-glyph: var(--ask-grey);
+    --category-text: var(--ask-grey);
+    --members-head: var(--ask-grey);
+    --time-text: var(--ask-grey);
+    --panel-sub: var(--ask-grey);
+    --search-text: var(--ask-grey);
+    --thread-count: var(--ask-grey);
+    --tip-text: var(--ask-grey);
+    --selected-thread-text: var(--text-strong);
+    --composer-placeholder: var(--ask-grey);
+    --code-com: var(--ask-grey);
+
+    --line: var(--ask-line);
+    --line-strong: var(--ask-line);
+    --line-card: var(--ask-line);
+    --line-raised: var(--ask-line);
+    --frame-line: var(--ask-line);
+    --card-line: var(--ask-line);
+    --card-surface-line: var(--ask-line);
+    --group-line: var(--ask-line);
+    --float-line: var(--ask-line);
+    --field-line: var(--ask-line);
+    --select-line: var(--ask-line);
+    --search-line: var(--ask-line);
+    --list-search-line: var(--ask-line);
+    --list-panel-line: var(--ask-line);
+    --switcher-field-line: var(--ask-line);
+    --picker-field-line: var(--ask-line);
+    --picker-line: var(--ask-line);
+    --composer-line: var(--ask-line);
+    --composer-focus-line: var(--text-strong);
+    --code-line: var(--ask-line);
+    --panel-line: var(--ask-line);
+    --popout-line: var(--ask-line);
+    --pill-line: var(--ask-line);
+    --menu-rule: var(--ask-line);
+    --settings-rule: var(--ask-line);
+    --settings-nav-rule: var(--ask-line);
+    --toolbar-line: var(--ask-line);
+    --upload-tile-line: var(--ask-line);
+    --voice-pill-line: var(--ask-line);
+    --switch-line: var(--ask-line);
+    --radio-ring: var(--ask-line);
+    --spine: var(--ask-line);
+    --quote-bar: var(--ask-line);
+    --button-ring: inset 0 0 0 1px var(--ask-line);
+
+    --danger-text: oklch(from var(--danger) var(--ask-l) calc(c * var(--ask-c)) h);
+    --danger-icon: var(--danger-text);
+    --ok-text: oklch(from var(--ok) var(--ask-l) c h);
+    --warn-text: oklch(from var(--warn) var(--ask-l) c h);
+    --busy-text: oklch(from var(--busy) var(--ask-l) c h);
+    --waiting-text: oklch(from var(--waiting) var(--ask-l) c h);
+    --accent-text: oklch(from var(--accent) var(--ask-l) c h);
+    --tab-accent: var(--accent-text);
+    --link: oklch(from #1a7fe8 var(--ask-l) c h);
+    --info-text: var(--link);
+    --mention-text: oklch(from var(--accent) var(--ask-l) calc(c * var(--ask-c)) h);
+    --ask-l: 0.86;
+    --ask-c: 0.5;
+    /* White words on a filled ground. */
+    --success-button: #006638;
+    --danger-fill: #a51f2a;
+    --shell-red: #a51f2a;
+  }
+  :root:root:root:root[data-theme='light'] { --ask-l: 0.36; --ask-c: 1; }
+  ::placeholder { color: var(--ask-grey); }
+  :is(.talk-stage-state b, .thread-peek-chip) { color: var(--text-strong); }
+  /* His accent under words goes a step away from the colour of the words, whichever of the two is the light one. */
+  :is(.button.primary, .bot-tag:not(.guest-tag), .rail-item.active .rail-guild:not(.has-icon), .hold-sentence button.on, .new-bar, .present-bar button, .search-pages button[aria-current], .slash-pill.on, .skip-link,
+      .tm-keys > button[aria-pressed='true'], .help-steps li[aria-current] i) {
+    background-color: color-mix(in oklab, var(--accent) 72%, oklch(from var(--accent-ink) calc(1 - l) 0 0));
+  }
+  /* What is chosen, and a track nothing fills yet, have an edge and not a paler ground alone. */
+  :is(.channel.active, .settings-nav-item[aria-current], .button:not(.primary, .danger, .success, .link-button), .filter-chip, .service-search, .measure-bar, .usage-bar, .us-bar):not(:focus-visible) {
+    outline: 1px solid var(--ask-line);
+    outline-offset: -1px;
+  }
+}
+
+/* A link is told by its line, not by its colour alone. */
+@media (prefers-contrast: more), (forced-colors: active) {
+  .markdown a:not([class]) { text-decoration: underline; }
+}
+/* What is seen through stands on its own ground: a control over a picture. A picture of his own behind the chat stays, as dim as
+   he may make it. */
+@media (prefers-reduced-transparency: reduce) {
+  :is(.media-play, .spoiler-pill, .media-cell .spoiler-pill, .film-waits, .video-expand, .embed-video-actions, .attach-length, .media-cell .open-in-workspace, .wsl-look > i, .voice-tile-name, .drop-notice, .video-fallback) { background: rgb(0 0 0 / 1); }
+  .lightbox::before { background: rgb(0 0 0 / 1); }
+  :root[data-wallpaper='on'] { --chat-wallpaper-dim: 95% !important; }
+}
+/* Windows' contrast themes. The system takes the colours of words and grounds from its own few, and with them goes all that was
+   said by a colour, a shadow or a gradient. The tokens become the system's colours here, which it leaves as they are, so a mark, a
+   bar and a chosen tab's line are drawn as ever; what has only a shadow for its edge gets a line. */
+@media (forced-colors: active) {
+  :root:root:root:root {
+    --bg-0: Canvas; --bg-1: Canvas; --bg-2: Canvas; --bg-3: Canvas; --bg-4: Canvas;
+    --text-strong: CanvasText; --text: CanvasText; --message-text: CanvasText; --text-muted: CanvasText; --text-faint: CanvasText; --text-quiet: CanvasText; --note-text: CanvasText;
+    --accent: Highlight !important; --accent-ink: HighlightText !important; --on-accent: HighlightText !important; --accent-glyph: HighlightText !important;
+    --accent-mark: Highlight; --accent-text: LinkText; --tab-accent: Highlight; --link: LinkText;
+    --ok: CanvasText; --warn: CanvasText; --danger: CanvasText; --busy: CanvasText !important; --waiting: CanvasText !important;
+    --warn-icon: CanvasText; --danger-icon: CanvasText;
+    --spine: CanvasText; --line: CanvasText; --line-strong: CanvasText; --line-raised: CanvasText; --line-card: CanvasText;
+    --switch-off: Canvas; --switch-knob: CanvasText;
+    --open-line: 2px;
+  }
+  /* A sign has the colour of the words beside it. */
+  svg:not(:is(.avatar, .rail-guild, .maker, .settings-theme-tile) svg) { forced-color-adjust: auto; }
+  /* Pictures, faces and what shows a colour to pick are what they are. */
+  :is(.avatar, .rail-guild.has-icon, .settings-theme-tile, .settings-swatch, .colour-swatch, .accent-swatch, .swatch, .image-editor-colour, .settings-machine-colour > span, .mark-halo, .voice-figure) { forced-color-adjust: none; }
+  /* The system lays paper under each word: not where the words stand on the colour it marks with. */
+  :is(.button.primary, .bot-tag:not(.guest-tag), .rail-item.active .rail-guild, .hold-sentence button.on, .new-bar, .present-bar button, .search-pages button[aria-current], .slash-pill.on, .skip-link,
+      .tm-keys > button[aria-pressed='true'], .help-steps li[aria-current] i):not(:disabled) { forced-color-adjust: none; background-color: Highlight; color: HighlightText; }
+  /* What had only a shadow or a ground for its edge. */
+  :is(.button, .select-trigger, .filter-chip, .settings-search, .settings-input, .settings-switch, .settings-dot, .settings-tri, .settings-theme-tile, .settings-code, .colour-hex, .colour-swatch, .accent-swatch, .swatch,
+      .field :is(input, textarea, select), .edit-box textarea, .secret-ask input, .help-search, .forward-search, .forward-note, .chat-titles .rename, .service-search, .panel-body .search, .search-field, .image-editor-size,
+      .sheet-item :is(.sheet-radio, .sheet-check), .run-box, .forward-check, .role-chip, .role-chip-add, .reaction, .poll, .poll-answer, .file-box, .file-card, .text-file, .voice-message, .spoiler, .measure-bar, .usage-bar,
+      .rail-guild, .modal, .sheet, .snackbar, .tip, .palette, .queue-panel, .notice, .offline-face, .copy-notice, .error-pill, .voice-controls, .voice-strip, .voice-tile, .incoming-call, .list-pill, .cm-toast, .thread-peek, .message-actions,
+      .composer-box, .tm-bar, .shell-mark, kbd):not(:focus-visible) {
+    outline: 1px solid ButtonBorder;
+    outline-offset: -1px;
+  }
+  /* What is chosen has a frame in the colour the system marks with; what has the focus a thicker one, in that of words. */
+  :is(.channel.active, .channel.picked, .rail-item.active .rail-guild, .settings-nav-item[aria-current], .emoji-rail-item[aria-current], [aria-pressed='true'], .choice-sheet .sheet-item[aria-selected='true'],
+      .settings-target[aria-selected='true'], .give-row.on, .slash-item.on, .switcher-item.picked, .sheet-item.open, .menu-item.on, .status-item[aria-checked='true'], .wsl-item[aria-checked='true'], .secret-ask-machine[aria-checked='true'],
+      .commands-tab.on, .reactions-tab.on, .member.open, .log-row[data-picked], .settings-theme.on .settings-theme-tile, .accent-swatch.on, .colour-swatch.on, .image-editor-tool.on, .image-editor-size.on, .poll-answer.mine, .reaction.mine,
+      .settings-tri .on, .message.mentioned, .message.needs):not(:focus-visible) {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+  :root:root :focus-visible:not(textarea, input) { outline: 3px solid CanvasText; outline-offset: -3px; }
+  .settings-subnav-item[aria-current] { text-decoration: underline 2px Highlight; text-underline-offset: 4px; }
+  :is(.settings-input, .settings-search input, .field :is(input, textarea, select), .secret-ask input, .edit-box textarea):focus { outline: 2px solid Highlight; outline-offset: -2px; }
+  :is(.badge, .count-badge) { forced-color-adjust: none; background: Highlight; color: HighlightText; }
+  /* A dot at work has its ring, open work its hole, and rest is grey: with one colour for all, the form says it. */
+  .st.busy { outline: 1px solid CanvasText; outline-offset: 2px; }
+  .st.background { border: 2px solid CanvasText; }
+  .st.idle { background: GrayText; }
+  .channel[data-thread-activity='background']::after { forced-color-adjust: none; }
+  :is(.measure-bar, .usage-bar) > i { background: CanvasText; }
+  .usage-ring { forced-color-adjust: none; background: GrayText; }
+  .usage-ring > i { background: CanvasText; }
+  .guest-tag { border: 1px solid CanvasText; }
+  .settings-slider::before { background: CanvasText; }
+  .settings-slider input::-webkit-slider-thumb { background: CanvasText; }
+  .settings-slider input::-moz-range-thumb { background: CanvasText; }
+  .db-machine-icon::after { background: CanvasText; }
+  .stage { forced-color-adjust: none; }
+  /* Usage: grey is what was, the marking colour what is looked at, a broken edge when the device was away. */
+  .us-bar { outline: 1px solid CanvasText; }
+  :is(.us-bar i, .us-key) { background: CanvasText; }
+  :is(.us-bar i, .us-key).watched, .tl-strip i, .tl-used { background: GrayText; }
+  .tl-strip > [aria-checked='true'] i, .tl-used[aria-pressed='true'] { background: Highlight; }
+  :is(.tl-slow, .tl-wrong, .tl-key > span::before) { background: CanvasText; }
+  .tl-key > .slow::before { background: CanvasText; }
+  .tl-offline, .tl-key > .offline::before { background: Canvas; border: 1px dashed CanvasText; }
+}

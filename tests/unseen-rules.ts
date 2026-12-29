@@ -42,6 +42,7 @@ export const UNSEEN: Unseen[] = [
   [/\.upload-state\.over ~ \.send-waiting/, 'files that are up while their message waits'],
   [/\.message-actions > button\.quick\.on/, 'an emoji he gave already, on the bar (keyboard-reach)'],
   [/\.embed-media > \.media-cell\.failed/, 'a picture of a bot’s card that does not come'],
+  [/^@media [^{]*\((prefers-contrast: more|prefers-reduced-transparency: reduce|forced-colors: active)\)/, 'what the system asks for (system-asks)'],
   [/\[data-shapes\]/, 'shapes for states, asked for in Accessibility (state-shapes)'],
   [/\.media-cell > \.failed-mark/, 'a picture that did not go up (phone-attach-sends)'],
   [/\.file-bytes > \.link-button/, 'an archive that did not open, on a phone (media-handoff)'],
