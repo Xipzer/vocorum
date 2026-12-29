@@ -1263,7 +1263,17 @@ fn settles(up: &Arc<Up>) {
 fn early(which: &str, news: News) {
   let up = ups().get(which).cloned();
   match (news, up) {
-    (News::Asks, up) => system::early(which, if up.is_some_and(|up| early_begins(&up)) { Do::Go } else { Do::Stop }),
+    (News::Asks, up) => {
+      let begins = up.is_some_and(|up| early_begins(&up));
+      if begins {
+        // The others go over the same line, unasked: the hub would refuse them for as long as the app sends the same file.
+        let others: Vec<_> = ups().values().filter(|up| up.early().as_ref().is_some_and(|early| early.began.is_none())).cloned().collect();
+        for up in &others {
+          early_begins(up);
+        }
+      }
+      system::early(which, if begins { Do::Go } else { Do::Stop });
+    }
     (News::Sent(bytes), Some(up)) => {
       // Over a line that is there already iOS does not ask.
       if !up.goes_early() && !early_begins(&up) {
@@ -2992,6 +3002,40 @@ mod tests {
     over(&hub.up(), 200);
     done(runs).await.unwrap();
     assert_eq!(hub.0.arrived.load(Ordering::SeqCst), arrived, "nothing of it goes a second time");
+  }
+
+  #[tokio::test(flavor = "multi_thread")]
+  async fn as_ios_asks_about_one_the_app_stops_with_those_it_will_not_ask_about() {
+    let _one = alone().await;
+    let (hub, other) = (Weak::new("early-asked"), Weak::new("early-unasked"));
+    other.0.early.store(true, Ordering::SeqCst);
+    other.0.most.store(700_000, Ordering::SeqCst);
+    let unasked = other.try_it("one");
+    other.has_more_than(600_000).await;
+    let asked = leaves_early(&hub).await;
+    assert!(has(&format!("send early {}", other.up())), "{:?}", said());
+    early(&hub.up(), News::Asks);
+    assert!(is_handed(&hub) && is_handed(&other));
+    // iOS does not come to the other: the app has it again.
+    other.0.most.store(usize::MAX, Ordering::SeqCst);
+    let mut sent = 0;
+    let from = Instant::now();
+    while !has(&format!("early Stop {}", other.up())) {
+      assert!(from.elapsed() < Duration::from_secs(6), "{:?}", said());
+      sent += 100_000;
+      early(&hub.up(), News::Sent(sent));
+      tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert!(is_handed(&hub), "the one that moves stays with iOS");
+    early(&other.up(), News::Over(0, "status 0".into()));
+    done(unasked).await.unwrap();
+    assert_eq!(*other.0.kept.lock().unwrap(), other.0.whole);
+    hub.0.most.store(usize::MAX, Ordering::SeqCst);
+    back();
+    early(&hub.up(), News::Over(0, "status 0".into()));
+    over(&hub.up(), 0);
+    done(asked).await.unwrap();
+    assert_eq!(*hub.0.kept.lock().unwrap(), hub.0.whole);
   }
 
   #[tokio::test(flavor = "multi_thread")]
