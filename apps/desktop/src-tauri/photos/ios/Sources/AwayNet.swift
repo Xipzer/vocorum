@@ -74,12 +74,14 @@ final class AwayNet: NSObject, URLSessionDataDelegate {
     task.resume()
   }
 
+  /// At once, or as soon as iOS has said which it has.
+  func onceKnown(_ run: @escaping () -> Void) { known ? run() : waiting.append(run) }
+
   /// `uploads`: none for all. Those there are now, not one that is made while iOS is still asked which it has. `done`: once
   /// iOS has let go of them.
   func drop(_ uploads: [String]?, _ why: String, _ done: @escaping () -> Void = {}) {
     let now = Set(ones.keys)
-    let run = { [self] in end(ones.filter { id, one in (now.contains(id) || !one.here) && uploads?.contains(one.upload) ?? true }, why, done) }
-    known ? run() : waiting.append(run)
+    onceKnown { [self] in end(ones.filter { id, one in (now.contains(id) || !one.here) && uploads?.contains(one.upload) ?? true }, why, done) }
   }
 
   private func end(_ those: [Int: One], _ why: String, _ done: @escaping () -> Void = {}) {
@@ -101,20 +103,22 @@ final class AwayNet: NSObject, URLSessionDataDelegate {
   /// iOS asks for the first of them: what about all that are due?
   private func decide() {
     let since = Date()
-    Away.shared.sent { before in
+    Away.shared.sent { before, _ in
       DispatchQueue.main.asyncAfter(deadline: .now() + AwayNet.look) { [self] in
-        Away.shared.sent { [self] now in
+        Away.shared.sent { [self] now, firsts in
           let answers = asked, those = due
+          // Its line broke after it took over, perhaps in an earlier start of the app: whatever moves now is of another file.
+          let alone = those.filter { Away.shared.isSecond($1.upload) || (!$1.here && !firsts.contains($1.upload)) }
           asked = []
           let moves = Away.shared.appSends || Away.shared.answeredAt >= since || now.contains { id, sent in before[id].map { sent > $0 } ?? false }
           // None of them where he was back meanwhile: what he left with since has its own time.
           if answers.contains(where: { those[$0.id] != nil }) {
-            NSLog("[vocorum] the second requests, \(Away.shared.ago(Away.shared.leftAt)) after he left: \(moves ? "dropped, the first still go" : "\(those.count) take over")")
-            moves ? end(those, "the first still goes") : Set(those.values.map(\.upload)).forEach(Away.shared.yields)
+            NSLog("[vocorum] the second requests, \(Away.shared.ago(Away.shared.leftAt)) after he left: \(!moves ? "\(those.count) take over" : alone.isEmpty ? "dropped, the first still go" : "\(alone.count) go on alone, \(those.count - alone.count) dropped")")
+            moves ? end(those.filter { alone[$0.key] == nil }, "the first still goes") : Set(those.values.map(\.upload)).forEach(Away.shared.yields)
           }
           // Only one whose first has just been ended: two would end each other at the hub, in turn.
           for one in answers {
-            !moves && those[one.id] != nil ? one.done(.useCredential, URLCredential(trust: one.trust)) : one.done(.cancelAuthenticationChallenge, nil)
+            (moves ? alone : those)[one.id] != nil ? one.done(.useCredential, URLCredential(trust: one.trust)) : one.done(.cancelAuthenticationChallenge, nil)
           }
         }
       }

@@ -289,16 +289,20 @@ final class Away: NSObject, URLSessionDataDelegate {
 
   // MARK: for the second requests
 
-  /// By request, how much of it has gone, of those that are not over.
-  func sent(_ told: @escaping ([Int: Int64]) -> Void) {
+  /// By request, how much of it has gone, of those that are not over; and which uploads they are of.
+  func sent(_ told: @escaping ([Int: Int64], Set<String>) -> Void) {
     session.getAllTasks { tasks in
-      let sent = Dictionary(uniqueKeysWithValues: tasks.filter { $0.state == .running }.map { ($0.taskIdentifier, $0.countOfBytesSent) })
-      DispatchQueue.main.async { told(sent) }
+      let run = tasks.filter { $0.state == .running }
+      let sent = Dictionary(uniqueKeysWithValues: run.map { ($0.taskIdentifier, $0.countOfBytesSent) }), of = Set(run.compactMap { Away.mark($0)?.upload })
+      DispatchQueue.main.async { told(sent, of) }
     }
   }
 
   /// The app itself still sends.
   var appSends: Bool { !standing.isEmpty }
+
+  /// The second request brings it, and no first one is there any more.
+  func isSecond(_ upload: String) -> Bool { newest[upload] == Away.second }
 
   /// The second request brings it from here on.
   func yields(_ upload: String) {
@@ -348,14 +352,27 @@ final class Away: NSObject, URLSessionDataDelegate {
   private func over(_ upload: String, _ file: String, _ status: Int, _ sent: Int64, _ waited: Double, _ line: String, _ request: Int? = nil) {
     try? FileManager.default.removeItem(atPath: file)
     if let request, let last = newest[upload], last != request { return }
-    if request != nil, isAway, status == 0, AwayNet.shared.isDue(upload) {
+    guard request != nil else { return overNow(upload, status, sent, waited, line, false) }
+    // In an app that has just started this may come before iOS has said which second ones it has, and one of them may be all
+    // that is left of the file.
+    AwayNet.shared.onceKnown { [self] in
+      // He may have left again meanwhile, and a newer one stands.
+      if let request, let last = newest[upload], last != request { return }
+      overNow(upload, status, sent, waited, line, true)
+    }
+  }
+
+  private func overNow(_ upload: String, _ status: Int, _ sent: Int64, _ waited: Double, _ line: String, _ made: Bool) {
+    // Started from behind, the app has not been told yet that he is away.
+    let away = isAway || UIApplication.shared.applicationState == .background
+    if made, away, status == 0, AwayNet.shared.isDue(upload) {
       // iOS still has it: the second one goes.
       newest[upload] = Away.second
       upload.withCString { name in line.withCString { vocorumAwayLine(name, $0) } }
       return
     }
     // The app has heard of the first in time: through, or away.rs asks for it anew.
-    if request != nil { AwayNet.shared.drop([upload], "the app heard of the first") }
+    if made { AwayNet.shared.drop([upload], "the app heard of the first") }
     newest[upload] = nil
     tell(upload, status, sent, waited, line)
   }
