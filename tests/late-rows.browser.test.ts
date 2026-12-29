@@ -352,10 +352,12 @@ const desk = async () => {
   return p
 }
 // Every frame from the first with the chat's messages: what `film` tells, and what he sees of each message. `window.act` runs in the first.
-const press = (p: Page, id: string, frames = 60) => p.evaluate(async ([id, frames]) => {
+// `to`: by an alert for that message, and not by the chat's row.
+const press = (p: Page, id: string, frames = 60, to = '') => p.evaluate(async ([id, frames, to]) => {
   const pane = () => document.querySelector<HTMLElement>('.app > .chat .chat-history')!, seen: Array<{ rows: number; full: boolean; fromEnd: number; at: Record<string, number> }> = []
   const old = new Set([...pane().querySelectorAll('.message')].map((m) => m.id))
-  document.querySelector<HTMLElement>(`.sidebar [data-nav="${id}"]`)!.click()
+  if (to) navigator.serviceWorker.dispatchEvent(new MessageEvent('message', { data: { type: 'notification-click', channel_id: id, message_id: to } }))
+  else document.querySelector<HTMLElement>(`.sidebar [data-nav="${id}"]`)!.click()
   let begun = false
   while (seen.length < frames) await new Promise<void>((done) => requestAnimationFrame(() => {
     const line = new MessageChannel()
@@ -373,7 +375,7 @@ const press = (p: Page, id: string, frames = 60) => p.evaluate(async ([id, frame
     line.port2.postMessage(0)
   }))
   return seen
-}, [id, frames] as const)
+}, [id, frames, to] as const)
 
 test.skipIf(!behaviour)('a computer draws what he sees of a chat first, and all of it a moment later', async () => {
   const p = await desk()
@@ -487,6 +489,21 @@ test.skipIf(!behaviour)('a computer: with something new he is at the message he 
     still(seen as Frame[])
   } finally { await p.context().close() }
 }, 120_000)
+
+test.skipIf(!behaviour)('a computer: an alert for a message further up: it stands in the middle from the first frame on', async () => {
+  const p = await desk()
+  try {
+    const all = await p.evaluate(async (id) => (await (await fetch(`/client/channels/${id}/messages?limit=100`)).json()).messages?.map((m: { id: string }) => m.id) ?? [], long.id) as string[]
+    const target = `m-${[...all].sort((a, b) => a.length - b.length || (a < b ? -1 : 1))[20]!}`
+    const seen = await press(p, long.id, 60, target.slice(2)), at = seen.map((s) => s.at[target])
+    expect(seen.at(-1)!.rows).toBe(COUNT)
+    const high = await p.locator('.app > .chat .chat-history').evaluate((el) => el.clientHeight)
+    expect(at.at(-1), 'the middle of the view').toBeGreaterThan(high / 4)
+    expect(at.at(-1)).toBeLessThan(high / 2)
+    expect(at.filter((y) => y === undefined || Math.abs(y - at.at(-1)!) > 1), 'frames in which it stood elsewhere').toEqual([])
+    expect(seen.filter((s) => !s.full).length, 'frames with nothing at the top of the view').toBe(0)
+  } finally { await p.context().close() }
+}, 60_000)
 
 test.skipIf(!behaviour)('a computer: a jump to a message not drawn yet lands on it', async () => {
   const p = await desk()

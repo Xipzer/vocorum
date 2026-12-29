@@ -79,8 +79,9 @@ export function useLateRows(scroller: RefObject<HTMLElement | null>, follow: Fol
     /** All of them now, for a move of his that can end among them. */
     whole: () => { if (on) flushSync(() => { setFew(0); setBelow(0) }) },
     /** The rows to draw, with some held back: from `from` to before `to`, and how tall those below are taken to be.
-     * `at`: the row his place is at, or their number for the end. `low`: the least a row can be tall, in px. */
-    part<T>(rows: T[], id: (row: T) => string, at: number, low: (row: T) => number) {
+     * `at`: the row his place is at, or their number for the end. `low`: the least a row can be tall, in px. `rest`: how far down
+     * the window that row stands as the chat comes in, in px. */
+    part<T>(rows: T[], id: (row: T) => string, at: number, low: (row: T) => number, rest = 0) {
       const row = (key?: string) => (key === undefined ? -1 : rows.findIndex((row) => id(row) === key))
       const least = (row: T) => known(id(row)) ?? low(row)
       // His place as it came in: the message that was new is no more a render later. And the one that is told only then.
@@ -88,11 +89,13 @@ export function useLateRows(scroller: RefObject<HTMLElement | null>, follow: Fol
       const mine = row(place.current)
       if (more.current === undefined && rows.length) {
         const by = mine < 0 ? -1 : 1
-        let fill = 0, px = 0
+        const above = mine < 0 ? 0 : rest
+        let fill = 0, px = above
         // (The row his place is at counts for nothing: he may stand at its foot, and a tall one would fill the window by itself.)
         for (let i = mine < 0 ? rows.length - 1 : mine; rows[i] !== undefined && px < innerHeight; i += by, fill++) px += i === mine ? 0 : least(rows[i]!)
         more.current = fill - FEW
         let up = 0
+        px = Math.min(px, innerHeight) - above
         if (mine >= 0) for (let i = mine - 1; i >= 0 && px < innerHeight; i--, up++) px += least(rows[i]!)
         high.current = Math.max(0, up - ABOVE)
       }
