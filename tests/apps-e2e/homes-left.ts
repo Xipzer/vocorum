@@ -733,8 +733,8 @@ export async function left(kit: Kit, sh: (script: string) => string) {
   if (only.some((one) => one.startsWith('early'))) {
     const FAR = 5_000_000
     let ended = false
-    /** `leaves`: after so many bytes he puts the phone away; `then`: what happens after that. */
-    const goes = async (early: boolean, kind: 'Photo' | 'Video', count: number, older: number, leaves: number, rate: number, then: () => Promise<unknown> = async () => {}) => {
+    /** `leaves`: after so many bytes he puts the phone away; `then`: what happens after that; `just`: before. */
+    const goes = async (early: boolean, kind: 'Photo' | 'Video', count: number, older: number, leaves: number, rate: number, then: () => Promise<unknown> = async () => {}, just: () => Promise<unknown> = async () => {}) => {
       const text = `EARLY ${early} ${++presses}`
       const goesOn = line.up(); await sleep(3000)
       assert.ok(line.up() - goesOn < 500_000, 'something of the case before still goes up')
@@ -749,6 +749,7 @@ export async function left(kit: Kit, sh: (script: string) => string) {
         await box.send()
         while (line.up() - from < leaves && !(await inChat(text))) await sleep(20)
         assert.ok(!(await inChat(text)), 'all of it was there before he left')
+        await just()
         sh('xcrun simctl launch "$udid" com.apple.Preferences >/dev/null')
         const away = Date.now()
         await then()
@@ -790,21 +791,40 @@ export async function left(kit: Kit, sh: (script: string) => string) {
       assert.ok(!early || (all < sum * 1.2 && /status 200.*early/.test(said) && !said.includes('status 409')), said)
       return said
     })
+    // iOS asks while the app is still in sight: under Control Centre it is, for as long as the walk likes.
+    await test('early: iOS asks before he is gone: it begins as he is', async () => {
+      let had = 0
+      const { all, sum, said } = await goes(true, 'Video', 1, 1, 10_000_000, FAR, async () => { await sleep(2000); sh(`touch ${HAND}/asks/push`) }, async () => {
+        had = words('he leaves').length
+        sh(`touch ${HAND}/asks/pull`)
+        await until('Control Centre', () => words('he leaves').length > had, 20)
+        await sleep(6000)
+      })
+      assert.ok(/early keeps it/.test(said) && all < sum * 1.35, said)
+      return said
+    })
+    // So slow a line as he leaves that an early one is worth it, and a good one after.
+    const slower = async () => { line.is(1_500_000, true, 60); await sleep(12_000) }
     await test('early: 60 MB are left, iOS ends the app after five seconds, and the early one is through before the other begins', async () => {
       let there = 0
-      const { all, sum, said } = await goes(true, 'Video', 1, 1, 140_000_000, FAR, async () => {
+      const { all, sum, said } = await goes(true, 'Video', 1, 1, 120_000_000, FAR, async () => {
+        line.is(FAR, true, 60)
         const away = Date.now(), text = `EARLY true ${presses}`
         await sleep(5000); kill(); ended = true
         await within(text, 120, () => inChat(text))
         there = Math.round((Date.now() - away) / 1000)
         // The other one's time comes and goes.
         await sleep(Math.max(0, away + 60_000 - Date.now()))
-      })
+      }, slower)
+      assert.ok(there < 28 && all < sum * 1.2 && /status 200.*early/.test(said), `in the chat ${there} s after he left; ${said}`)
+      return `in the chat ${there} s after he left, looked at until 60 s; ${said}`
+    })
     await test('early: 60 MB are left, iOS ends the app, and the hub refuses the early one: the one that waits brings them', async () => {
       const { parts } = A.hub.attachments, part = parts.part
       let refused = 0, until = Infinity
       try {
-        const { all, sum, said } = await goes(true, 'Video', 1, 1, 140_000_000, FAR, async () => {
+        const { all, sum, said } = await goes(true, 'Video', 1, 1, 120_000_000, FAR, async () => {
+          line.is(FAR, true, 60)
           parts.part = async function (...of) {
             if (!of[4] || refused) return await part.apply(this, of)
             refused = Date.now()
@@ -814,13 +834,10 @@ export async function left(kit: Kit, sh: (script: string) => string) {
           }
           await sleep(5000); kill(); ended = true
           until = Date.now() + 2000
-        })
+        }, slower)
         assert.ok(refused && /status 5\d\d.*early/.test(said) && all < sum * 1.3, said)
         return said
       } finally { parts.part = part }
-    })
-      assert.ok(there < 28 && all < sum * 1.2 && /status 200.*early/.test(said), `in the chat ${there} s after he left; ${said}`)
-      return `in the chat ${there} s after he left, looked at until 60 s; ${said}`
     })
   }
 
