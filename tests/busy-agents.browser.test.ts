@@ -1148,7 +1148,7 @@ test.skipIf(!full)('V2: the queue, the row actions, what is not delivered, the s
       if (!phone) expect(await heardText(strip(page).locator('.strip-count'))).toBe('4 queued as of 14:02')
       await openList()
       await page.waitForTimeout(350)
-      expect(await shownText(list.locator('.queue-stale'))).toBe('Last reported 14:02. The machine is offline.')
+      expect(await shownText(list.locator('.queue-stale'))).toBe('Last reported 14:02. Studio is offline.')
       if (!phone) await row('Rebase onto').hover()
       else if (!older) await holdRow(row('Rebase onto').locator('.hold-row'))
       // On touch Delete is in the menu a hold opens, and asks nothing first: its press is answered on the row.
@@ -1156,7 +1156,7 @@ test.skipIf(!full)('V2: the queue, the row actions, what is not delivered, the s
       if (phone && !older) await remove.waitFor()
       else {
         expect(await remove.getAttribute('aria-disabled')).toBe('true')
-        expect((await remove.getAttribute('title')) ?? (await remove.getAttribute('data-tip'))).toBe('Last reported 14:02. The machine is offline.')
+        expect((await remove.getAttribute('title')) ?? (await remove.getAttribute('data-tip'))).toBe('Last reported 14:02. Studio is offline.')
       }
       // Not vouched for, with no reason given: one neutral sentence.
       await fields.report(ids.queue, queueItems(), { reportedAt: NOW - 5 * MIN - 12 * SEC, unvouched: true })
@@ -1170,12 +1170,12 @@ test.skipIf(!full)('V2: the queue, the row actions, what is not delivered, the s
       if (phone && !older) expect(await page.locator('.sheet.confirm').count()).toBe(0)
       expect(await list.locator('.queue-row').count()).toBe(4)
       // The press is answered on its row: why not now (item 25). A build from before has no answer.
-      if (!older) expect(await shownText(row('Rebase onto').locator('.queue-note'))).toBe('Not now. Last reported 14:02. The machine is offline.')
+      if (!older) expect(await shownText(row('Rebase onto').locator('.queue-note'))).toBe('Not now. Last reported 14:02. Studio is offline.')
       // The switch says why too: its line, its tooltip, what a screen reader hears; a press changes nothing.
       const auto = list.getByRole('switch', { name: 'Merge by themselves' })
       if (!older) {
-        expect(await shownText(list.locator('.queue-auto-sub'))).toBe("Can't change now. Last reported 14:02. The machine is offline.")
-        expect([await auto.getAttribute('aria-disabled'), await auto.getAttribute('aria-description')]).toEqual(['true', "Can't change now. Last reported 14:02. The machine is offline."])
+        expect(await shownText(list.locator('.queue-auto-sub'))).toBe("Can't change now. Last reported 14:02. Studio is offline.")
+        expect([await auto.getAttribute('aria-disabled'), await auto.getAttribute('aria-description')]).toEqual(['true', "Can't change now. Last reported 14:02. Studio is offline."])
         const checked = await auto.getAttribute('aria-checked')
         await auto.dispatchEvent('click')
         await page.waitForTimeout(200)

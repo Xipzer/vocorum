@@ -105,7 +105,7 @@ test.skipIf(!behaviour)('a computer that went away meanwhile: the switch goes ba
 }, 60_000)
 
 test.skipIf(!behaviour)('off or too old: the row says which computer, and nothing can be pressed', async () => {
-  for (const [state, words] of [['away', 'is off or not connected.'], ['old', 'to use this.']] as const) {
+  for (const [state, words] of [['away', 'is offline.'], ['old', 'to use this.']] as const) {
     const { p, page, sw } = await edit('desktop', { answer: { machine: 'maple', state, on: null } })
     await page.getByText(words).waitFor()
     expect(await sw.isDisabled()).toBe(true)
