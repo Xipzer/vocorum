@@ -170,6 +170,8 @@ pub mod away {
     Sent(u64),
     /// It is over: the hub's answer or 0, and a line about it for the hub's log, or none.
     Over(u16, String),
+    /// Not of the early one: iOS asks for the one that waited, and the app is stopped in so many milliseconds.
+    Waits(u64),
   }
 
   /// What becomes of one.
@@ -296,6 +298,7 @@ pub mod away {
       told(News::Early(which.into(), match news {
         0 => Early::Asks,
         1 => Early::Sent(n),
+        3 => Early::Waits(n),
         _ => Early::Over(n as u16, line.into()),
       }));
     }

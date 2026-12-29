@@ -8,9 +8,9 @@
 // (https://developer.apple.com/documentation/foundation/urlsessionconfiguration/isdiscretionary).
 //
 // Until the hold ends the app sends the same thing itself, and two senders would end each other's requests at the hub. So
-// iOS's begins only when the app is not likely to run any more (`begins`: away.rs says why). Where it runs longer, as in a
-// call, iOS's stands still at its first step: iOS has to ask the app whether the hub's certificate is the right one, before a
-// byte goes, and is told only once the app has stopped (`go`).
+// iOS's begins only shortly before that (`begins`: away.rs says why), and stands still at its first step: iOS has to ask the app
+// whether the hub's certificate is the right one, before a byte goes. The app then stops, and iOS is told (`go`); only what will
+// be up before the app is stopped, or in a call, the app brings to its end, and iOS waits.
 //
 // A line that breaks under iOS's request iOS may tell the app of only when he is back, minutes later. For that there is a
 // second one (AwayNet.swift).
@@ -66,8 +66,8 @@ struct AwayMark: Codable {
   var early: Bool?
 }
 
-/// What Rust hears of an early one, by its place (photos/src/lib.rs).
-private enum EarlyNews: UInt8 { case asks, sent, over }
+/// What Rust hears of an early one, by its place (photos/src/lib.rs); `waits`: of the other one.
+private enum EarlyNews: UInt8 { case asks, sent, over, waits }
 
 final class Away: NSObject, URLSessionDataDelegate {
   static let shared = Away()
@@ -179,6 +179,8 @@ final class Away: NSObject, URLSessionDataDelegate {
     goneAt = Date()
     hold()
     vocorumAway(News.gone.rawValue)
+    // Asked under Control Centre: only now the app knows how long it has.
+    asked.keys.forEach(tellWaits)
   }
 
   @objc private func front() { vocorumAway(News.front.rawValue) }
@@ -307,6 +309,14 @@ final class Away: NSObject, URLSessionDataDelegate {
     task.resume()
     // What is asked from behind iOS puts off anyway, and a second one with it.
     if isFront, let begins = job.begins, begins > 0 { AwayNet.shared.spread(request, mark, begins) }
+  }
+
+  /// iOS asks for it, and the app decides (away.rs `waited`).
+  private func tellWaits(_ id: Int) {
+    guard let upload = newest.first(where: { $0.value == id })?.key else { return }
+    // In front there is no end to it.
+    let left = min(UIApplication.shared.backgroundTimeRemaining - Away.last, 3600)
+    tellEarly(upload, .waits, Int64(max(left, 0) * 1000))
   }
 
   // MARK: the early ones
@@ -559,6 +569,7 @@ final class Away: NSObject, URLSessionDataDelegate {
     if !ours.contains(task.taskIdentifier), let mark = Away.mark(task), mark.early != true { return unlessEarly(task, mark.upload, yes) { no("the early one goes") } }
     guard standing.contains(task.taskIdentifier) else { return yes() }
     asked[task.taskIdentifier, default: []].append(yes)
+    tellWaits(task.taskIdentifier)
   }
 
   /// None, and why.

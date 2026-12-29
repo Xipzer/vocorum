@@ -362,11 +362,13 @@ export async function left(kit: Kit, sh: (script: string) => string) {
     return `${gone}; aside as he left: ${Math.round((then?.sum ?? 0) / 1e6)} MB in ${then?.files ?? 0} files; at most ${Math.round(most / 1e6)} MB, by ${seen.find((s) => s.sum === most)!.ms} ms; in the chat after ${took} s`
   })
 
-  await test('three photos, away and back at once, and taken back: nothing of them stays with iOS', async () => {
-    const text = 'BACK SOON', way = 'another app in front'
+  // After 22 s iOS asks for them, and the app stops or has just stopped.
+  for (const [how, after] of [['at once', 0], ['after 22 s', 22_000]] as const) await test(`three photos, away and back ${how}, and taken back: nothing of them stays with iOS`, async () => {
+    const text = `BACK SOON ${after}`, way = 'another app in front'
     const open = async () => (await (A.hub.attachments.parts as unknown as { unfinished(): Promise<Map<string, string>> }).unfinished()).size, had = await open()
     line.is(125_000)
     await box.write(text); await box.library('Photo', 3, 2); await sendAndLeave(way, box.press)
+    await sleep(after)
     await back(way); await sleep(1000)
     await until('Cancel', () => box.cancel(text))
     // The words are in the box at once, the files a moment later.
@@ -730,7 +732,7 @@ export async function left(kit: Kit, sh: (script: string) => string) {
 
   // What goes up twice as iOS takes over, and how long all of it takes (`--only early`). `early`: whether the page lets iOS
   // begin at once; without that it goes as ever, and what an app that does not know the word makes of it.
-  if (only.some((one) => one.startsWith('early'))) {
+  if (only.some((one) => /^(early|waits)/.test(one))) {
     const FAR = 5_000_000
     let ended = false
     /** `leaves`: after so many bytes he puts the phone away; `then`: what happens after that; `just`: before. */
@@ -754,7 +756,16 @@ export async function left(kit: Kit, sh: (script: string) => string) {
         const away = Date.now()
         await then()
         await within(text, 400, () => inChat(text))
-        const end = Date.now(), each = Array.from({ length: Math.ceil((end - away) / 5000) }, (_, i) => { const by = (t: number) => flow.findLast(([at]) => at <= t)?.[1] ?? 0; return ((by(away + i * 5000 + 5000) - by(away + i * 5000)) / 5e6).toFixed(1) })
+        const end = Date.now()
+        // The longest time without a byte of a file: what a connection costs is a few kB.
+        let still = 0
+        for (let [since, mark] = [away, 0], i = 0; i < flow.length; i++) {
+          const [now, up] = flow[i]!
+          if (now < away || now > end) { mark = up; continue }
+          if (up > mark + 10_000) { since = now; mark = up }
+          still = Math.max(still, now - since)
+        }
+        const each = Array.from({ length: Math.ceil((end - away) / 5000) }, (_, i) => { const by = (t: number) => flow.findLast(([at]) => at <= t)?.[1] ?? 0; return ((by(away + i * 5000 + 5000) - by(away + i * 5000)) / 5e6).toFixed(1) })
         if (ended) {
           ended = false
           await stop(); await start(true); await signedIn()
@@ -763,10 +774,22 @@ export async function left(kit: Kit, sh: (script: string) => string) {
         await once(text)
         const all = line.up() - from, sum = (await came(text)).reduce((a, { size }) => a + size, 0)
         assert.equal((await files(text)).length, count)
-        return { all, sum, said: `in the chat ${((end - away) / 1000).toFixed(1)} s after he left; ${kb(all)} kB up for ${kb(sum)}, ${Math.round((all / sum - 1) * 100)} in a hundred twice; MB/s in each five seconds: ${each.join(' ')}\n        ${said().join('\n        ')}` }
+        return { all, sum, still, said: `in the chat ${((end - away) / 1000).toFixed(1)} s after he left; at most ${(still / 1000).toFixed(1)} s without a byte; ${kb(all)} kB up for ${kb(sum)}, ${Math.round((all / sum - 1) * 100)} in a hundred twice; MB/s in each five seconds: ${each.join(' ')}\n        ${said().join('\n        ')}` }
       } finally { clearInterval(look); line.newStands(false); line.is(GOOD); await on('own', '(window.fetch = window.__was ?? window.fetch, 1)').catch(() => {}) }
     }
     const film = (early: boolean, then?: () => Promise<unknown>) => goes(early, 'Video', 1, 1, 10_000_000, FAR, then)
+    // A film of 26 MB, most of it up as he leaves, and the line so slow by then that the app knows it (`--only waits`).
+    const slow = (rate: number) => async () => { line.is(rate, true, 60); await sleep(12_000) }
+    await test('waits: the app would need 45 s more: iOS goes on where the app stops, without a pause', async () => {
+      const { still, said } = await goes(false, 'Video', 1, 0, 12_000_000, FAR, undefined, slow(250_000))
+      assert.ok(still < 4000, said)
+      return said
+    })
+    await test('waits: the app needs 21 s more: it brings it to its end by itself', async () => {
+      const { all, sum, said } = await goes(false, 'Video', 1, 0, 9_500_000, FAR, undefined, slow(500_000))
+      assert.ok(all < sum * 1.08, said)
+      return said
+    })
     for (const early of [false, true]) await test(`early ${early}: a film of 200 MB, he leaves after 10 MB`, async () => {
       const { all, sum, said } = await film(early)
       assert.ok(!early || all < sum * 1.2, said)

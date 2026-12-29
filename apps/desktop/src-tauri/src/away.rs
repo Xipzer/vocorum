@@ -35,10 +35,15 @@ const BEHIND: &str = "left behind";
 /// When iOS begins what it has given up just before, in seconds: twice as long each time, or a hub that is off all night would
 /// wake the app over and over.
 const LATER: std::ops::RangeInclusive<u64> = 15..=900;
-/// When iOS begins what it is given as he leaves, in seconds from then: just after the time iOS lets the app run on. Begun at
-/// once it would stand at the certificate until the app has stopped (Away.swift), and on an iPhone it was ended there within a
-/// tenth of a second (-999); the next one was made from the background then, and that iOS sends when it sees fit.
-const FROM_IOS: u64 = 30;
+/// When iOS may begin what it is given as he leaves, in seconds from then. The app is stopped at about 25, and on an iPhone iOS
+/// began 6 s later than it might: asked for at 30, nothing went for 11 s. As it asks, the app stops (`waited`). Not at once: what
+/// began as he left and stood at the certificate was ended there within a tenth of a second (-999), and the next one was made
+/// from the background, which iOS sends when it sees fit.
+const FROM_IOS: u64 = 20;
+/// The same for what the page left behind: it is small, the app brings it by itself, and nobody can say how far it is.
+const BEHIND_FROM: u64 = 30;
+/// So much sooner than the app is stopped a file has to be up to be left to the app.
+const SPARE: Duration = Duration::from_secs(1);
 /// When iOS begins what goes to it at once (`early`), in seconds: by then a look at Control Centre and a leaving are told apart.
 const EARLY: u64 = 1;
 /// What would be up sooner than this the app brings itself: it is stopped a little later.
@@ -97,6 +102,8 @@ struct Up {
   took: AtomicBool,
   /// The early one took the other's place in this leaving.
   kept_early: AtomicBool,
+  /// The other one goes: the end of an early one does not bring the file back to the app.
+  goes: AtomicBool,
 }
 
 /// A request that iOS begins at once, beside the one that waits until the app has stopped. The app stops as iOS begins; what
@@ -209,7 +216,7 @@ impl Up {
 
   #[allow(clippy::too_many_arguments)]
   fn of(name: String, file: &Path, from: u64, size: u64, have: u64, ask: Ask, rest: (PathBuf, String), own: Option<Own>) -> Arc<Up> {
-    Arc::new(Up { name, file: file.into(), from, size, have: have.into(), ask, rest, written: None.into(), given: false.into(), handed: false.into(), tried: 0.into(), own, brings: false.into(), spare: OnceLock::new(), may_early: false, early: None.into(), took: false.into(), kept_early: false.into(), place: u64::MAX.into(), number: None, nth: OnceLock::new() })
+    Arc::new(Up { name, file: file.into(), from, size, have: have.into(), ask, rest, written: None.into(), given: false.into(), handed: false.into(), tried: 0.into(), own, brings: false.into(), spare: OnceLock::new(), may_early: false, early: None.into(), took: false.into(), kept_early: false.into(), goes: false.into(), place: u64::MAX.into(), number: None, nth: OnceLock::new() })
   }
 
   fn bytes(&self) -> &Path {
@@ -226,11 +233,24 @@ impl Up {
   /// while he is away, for in front iOS sends nothing. iOS has it from when it begins; before that nobody else would send it.
   fn give_way(&self) -> bool {
     let given = AWAY.load(Ordering::SeqCst) && self.given.load(Ordering::SeqCst);
-    if given && begins_in() == 0 && !self.handed.load(Ordering::SeqCst) {
-      self.hand(true);
-      system::go(&self.name);
+    if given && self.begins_in() == 0 && !self.handed.load(Ordering::SeqCst) {
+      self.lets_go();
     }
     given
+  }
+
+  /// From here on iOS sends it, with the request that waited.
+  fn lets_go(&self) {
+    self.goes.store(true, Ordering::SeqCst);
+    if self.early().take().is_some() {
+      system::early(&self.name, Do::Stop);
+    }
+    self.hand(true);
+    system::go(&self.name);
+  }
+
+  fn begins_in(&self) -> u64 {
+    begins_in(if self.own.is_some() { BEHIND_FROM } else { FROM_IOS })
   }
 
   fn early(&self) -> std::sync::MutexGuard<'_, Option<Early>> {
@@ -956,10 +976,16 @@ static LEFT: Mutex<Option<Instant>> = Mutex::new(None);
 
 /// In how many seconds iOS begins what it was given as he left. The clock may stand still while the phone sleeps: some seconds too
 /// many then, never too few.
-fn begins_in() -> u64 {
+fn begins_in(from: u64) -> u64 {
   let left = LEFT.lock().unwrap_or_else(|e| e.into_inner());
-  left.map_or(0, |left| FROM_IOS.saturating_sub(left.elapsed().as_secs()))
+  left.map_or(0, |left| from.saturating_sub(left.elapsed().as_secs()))
 }
+
+/// Between an early one and the one that waits is chosen before that begins: they go over one line, on which iOS does not ask.
+fn chooses() -> bool {
+  begins_in(FROM_IOS) <= 4
+}
+
 /// `awake` runs.
 static AWAKE: AtomicBool = AtomicBool::new(false);
 /// What the app writes to a hub just now, and how many of those wait because it is iOS's turn.
@@ -1141,7 +1167,10 @@ fn to_ios(which: impl Fn(&Up) -> bool) {
 
 /// The app has them again.
 fn from_ios(which: impl Fn(&Up) -> bool) {
-  ups().values().filter(|up| which(up)).for_each(|up| up.handed.store(false, Ordering::SeqCst));
+  for up in ups().values().filter(|up| which(up)) {
+    up.goes.store(false, Ordering::SeqCst);
+    up.handed.store(false, Ordering::SeqCst);
+  }
   turned();
 }
 
@@ -1167,7 +1196,7 @@ async fn hand_over(up: &Arc<Up>, leaving: u64, later: bool) -> Result<(), Option
     job["later"] = json!(waits().get(&up.name).unwrap_or(LATER.start()));
   }
   if let Ok(job) = &mut job {
-    job["begins"] = json!(begins_in());
+    job["begins"] = json!(up.begins_in());
     job["nth"] = json!(up.nth());
   }
   if let (Ok(job), Some(key)) = (&mut job, keys().get(&up.name)) {
@@ -1203,7 +1232,7 @@ async fn hand_over(up: &Arc<Up>, leaving: u64, later: bool) -> Result<(), Option
 /// iOS is about to send it, or does: the app stops, unless it is over, or he is still there or again.
 fn early_begins(up: &Arc<Up>) -> bool {
   let (leaving, have) = (LEAVINGS.load(Ordering::SeqCst), up.have.load(Ordering::SeqCst));
-  let begins = AWAY.load(Ordering::SeqCst) && GONE.load(Ordering::SeqCst) && !sleeping() && have < up.size;
+  let begins = AWAY.load(Ordering::SeqCst) && GONE.load(Ordering::SeqCst) && !sleeping() && !chooses() && have < up.size;
   match &mut *up.early() {
     Some(early) if begins && early.leaving == leaving => (early.from, early.began) = (have, Some(Instant::now())),
     _ => return false,
@@ -1228,7 +1257,7 @@ async fn look_after(up: Arc<Up>, leaving: u64, _awake: Busy) {
     if stands || crawls {
       return ends_early(&up, if stands { "stood" } else { "crawled" });
     }
-    if begins_in() <= 4 {
+    if chooses() {
       return settles(&up);
     }
   }
@@ -1250,7 +1279,7 @@ fn ends_early(up: &Arc<Up>, how: &str) {
 
 /// About to be stopped the app begins nothing more: the one that waits brings it.
 fn from_early(up: &Up) {
-  if !sleeping() {
+  if !sleeping() && !up.goes.load(Ordering::SeqCst) {
     up.hand(false);
   }
 }
@@ -1267,6 +1296,40 @@ fn settles(up: &Arc<Up>) {
   } else if up.early().is_some() {
     ends_early(up, "goes");
   }
+}
+
+/// iOS asks for one that waited, and the app would be stopped after `left`. What is up by then the app brings itself, or it would
+/// go twice: iOS waits meanwhile, for the few seconds there are. All others go, together: iOS asks once for all that go to this hub.
+fn waited(up: &Arc<Up>, left: Duration) {
+  // In a call the app runs on.
+  let (until, leaving) = (Instant::now() + left.min(Duration::from_secs(3600)), LEAVINGS.load(Ordering::SeqCst));
+  let (one, label) = (up.clone(), hub(&up.name).to_string());
+  let asked = move || {
+    let here = AWAY.load(Ordering::SeqCst) && GONE.load(Ordering::SeqCst) && !sleeping() && LEAVINGS.load(Ordering::SeqCst) == leaving;
+    here && one.own.is_none() && one.given.load(Ordering::SeqCst) && !one.handed.load(Ordering::SeqCst) && ups().get(&one.name).is_some_and(|now| Arc::ptr_eq(now, &one))
+  };
+  let goes = move || {
+    let here: Vec<_> = ups().values().filter(|up| hub(&up.name) == label && up.own.is_none() && !up.handed.load(Ordering::SeqCst)).cloned().collect();
+    let soon = one_is_soon_up(&label, &here, until.saturating_duration_since(Instant::now()));
+    if !soon {
+      here.iter().filter(|up| up.given.load(Ordering::SeqCst)).for_each(|up| up.lets_go());
+    }
+    !soon
+  };
+  if asked() && !goes() {
+    tauri::async_runtime::spawn(async move {
+      while asked() && !goes() {
+        tokio::time::sleep(Duration::from_millis(200)).await;
+      }
+    });
+  }
+}
+
+/// Whether the app brings one of these to its end within `left`, by what is missing and how fast it went of late.
+fn one_is_soon_up(label: &str, these: &[Arc<Up>], left: Duration) -> bool {
+  // The page's own files nobody sends while he is away.
+  let rests: Vec<_> = these.iter().filter(|up| up.number.is_none() && !up.waits()).map(|up| up.size.saturating_sub(up.have.load(Ordering::SeqCst))).filter(|rest| *rest > 0).collect();
+  speed(label).is_some_and(|rate| rests.iter().any(|rest| (*rest * rests.len() as u64) as f64 / rate < left.saturating_sub(SPARE).as_secs_f64()))
 }
 
 #[cfg_attr(not(target_os = "ios"), allow(dead_code))]
@@ -1316,6 +1379,7 @@ fn early(which: &str, news: News) {
         from_early(&up);
       }
     }
+    (News::Waits(left), Some(up)) => waited(&up, Duration::from_millis(left)),
     _ => {}
   }
 }
@@ -1418,7 +1482,7 @@ fn earlier(which: &str, key: &str) {
 /// iOS sends it, unasked: it had a line to the hub already.
 fn began(which: &str) {
   if let Some(up) = ups().get(which) {
-    up.hand(true);
+    up.lets_go();
   }
 }
 
@@ -1445,6 +1509,7 @@ fn over(which: &str, status: u16, sent: u64, waited: u64) {
   if let Some(up) = up {
     // One from an earlier start of the app was given to iOS as much as its own.
     let given = up.given.swap(false, Ordering::SeqCst) || earlier;
+    up.goes.store(false, Ordering::SeqCst);
     if given && up.own.is_some() && ends_it(status) {
       taken(&up);
     }
@@ -1544,6 +1609,7 @@ mod system {
     Asks,
     Sent(u64),
     Over(u16, String),
+    Waits(u64),
   }
 
   pub fn early(which: &str, what: Do) {
@@ -2147,7 +2213,7 @@ mod tests {
 
   /// He left so long ago that iOS begins at once what it is given.
   fn long_ago() {
-    *LEFT.lock().unwrap() = Instant::now().checked_sub(Duration::from_secs(FROM_IOS + 1));
+    *LEFT.lock().unwrap() = Instant::now().checked_sub(Duration::from_secs(BEHIND_FROM + 1));
   }
 
   /// The app's own request for it, which answers once it is `done`; and how often it was made.
@@ -2562,7 +2628,7 @@ mod tests {
     leaves();
     gone();
     with_ios("j").await;
-    assert!(has("begins 30"), "{:?}", said());
+    assert!(has("begins 20"), "{:?}", said());
     // The first request is lost, the second gets there.
     let (runs, made) = sends(&going, &there, true);
     assert!(!done(runs).await);
@@ -2572,7 +2638,7 @@ mod tests {
     *LEFT.lock().unwrap() = Instant::now().checked_sub(Duration::from_secs(12));
     going.0.given.store(false, Ordering::SeqCst);
     give(&going.0, LEAVINGS.load(Ordering::SeqCst), false).await;
-    assert!(has("begins 18"), "{:?}", said());
+    assert!(has("begins 8"), "{:?}", said());
   }
 
   /// Photos of the library, as `film`, in his order.
@@ -3265,6 +3331,230 @@ mod tests {
     back();
     over(&hub.up(), 0);
     done(runs).await.unwrap();
+  }
+
+  /// He puts the phone away with one that iOS gets to begin later only. As if the app sent so many bytes a second.
+  async fn leaves_slow(hub: &Weak, rate: f64) -> tokio::task::JoinHandle<Result<Value, crate::photos::UploadFailure>> {
+    hub.0.most.store(700_000, Ordering::SeqCst);
+    let runs = hub.try_it("one");
+    hub.has_more_than(600_000).await;
+    goes_at(hub, rate);
+    leaves();
+    gone();
+    assert!(has(&format!("send {}", hub.up())) && !has(&format!("send early {}", hub.up())), "{:?}", said());
+    runs
+  }
+
+  fn goes_at(hub: &Weak, rate: f64) {
+    paces().entry(hub.0.name.clone()).or_default().last = Some((Instant::now(), rate));
+  }
+
+  /// iOS asks for the one that waited: the app has so many more seconds.
+  fn asks_after(hub: &Weak, ago: u64, left: u64) {
+    left_ago(ago);
+    early(&hub.up(), News::Waits(left * 1000));
+  }
+
+  fn let_go(hub: &Weak) -> bool {
+    is_handed(hub) && has(&format!("go {}", hub.up()))
+  }
+
+  /// As iOS brings the rest of it; the app has sent nothing since `arrived`.
+  async fn ios_brings(hub: &Weak, runs: tokio::task::JoinHandle<Result<Value, crate::photos::UploadFailure>>) {
+    within(2, || hub.0.alone.try_lock().is_ok()).await;
+    let arrived = hub.0.arrived.load(Ordering::SeqCst);
+    hub.0.most.store(usize::MAX, Ordering::SeqCst);
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let whole = hub.0.whole.clone();
+    *hub.0.kept.lock().unwrap() = whole;
+    over(&hub.up(), 200);
+    done(runs).await.unwrap();
+    assert_eq!(hub.0.arrived.load(Ordering::SeqCst), arrived, "the app sent on beside iOS");
+    assert_eq!(hub.heard(), ["begun"]);
+  }
+
+  #[tokio::test(flavor = "multi_thread")]
+  async fn as_ios_asks_for_the_one_that_waited_the_app_stops_and_lets_it_go_at_once() {
+    let _one = alone().await;
+    let hub = Weak::new("waited");
+    let runs = leaves_slow(&hub, 50_000.0).await;
+    assert!(has("begins 20") && !is_handed(&hub), "{:?}", said());
+    asks_after(&hub, 21, 4);
+    assert!(let_go(&hub), "{:?}", said());
+    ios_brings(&hub, runs).await;
+  }
+
+  #[tokio::test(flavor = "multi_thread")]
+  async fn ios_gives_it_up_again_and_the_app_goes_on_while_it_still_runs() {
+    let _one = alone().await;
+    let hub = Weak::new("waited-lost");
+    let runs = leaves_slow(&hub, 50_000.0).await;
+    asks_after(&hub, 21, 4);
+    assert!(let_go(&hub), "{:?}", said());
+    hub.0.most.store(usize::MAX, Ordering::SeqCst);
+    over(&hub.up(), 0);
+    done(runs).await.unwrap();
+    assert_eq!(*hub.0.kept.lock().unwrap(), hub.0.whole);
+  }
+
+  #[tokio::test(flavor = "multi_thread")]
+  async fn ios_comes_late_or_not_at_all_and_the_app_sends_until_it_is_stopped() {
+    let _one = alone().await;
+    let hub = Weak::new("waited-late");
+    let runs = leaves_slow(&hub, 50_000.0).await;
+    left_ago(24);
+    hub.0.most.store(1_000_000, Ordering::SeqCst);
+    hub.has_more_than(900_000).await;
+    assert!(!is_handed(&hub) && !has(&format!("go {}", hub.up())), "{:?}", said());
+    ends();
+    assert!(is_handed(&hub) && has("go"), "{:?}", said());
+    // It asks after that: Away.swift answers by itself, and nothing here changes.
+    early(&hub.up(), News::Waits(0));
+    assert!(is_handed(&hub));
+    ios_brings(&hub, runs).await;
+  }
+
+  #[tokio::test(flavor = "multi_thread")]
+  async fn what_will_be_up_before_the_app_is_stopped_is_not_let_go() {
+    let _one = alone().await;
+    let hub = Weak::new("waited-soon");
+    let runs = leaves_slow(&hub, 1_000_000.0).await;
+    asks_after(&hub, 20, 5);
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert!(!is_handed(&hub) && !has(&format!("go {}", hub.up())), "{:?}", said());
+    hub.0.most.store(usize::MAX, Ordering::SeqCst);
+    done(runs).await.unwrap();
+    assert_eq!((hub.0.arrived.load(Ordering::SeqCst), hub.heard()), (hub.0.whole.len() as u64, vec!["begun"]));
+    assert!(has(&format!("stop {}", hub.up())) && !has(&format!("go {}", hub.up())), "{:?}", said());
+    back();
+
+    // It was to be, and the line stands: let go as soon as there is not enough time any more, not only as the app is stopped.
+    let hub = Weak::new("waited-stalls");
+    let runs = leaves_slow(&hub, 1_000_000.0).await;
+    asks_after(&hub, 20, 5);
+    assert!(!is_handed(&hub), "{:?}", said());
+    within(3, || let_go(&hub)).await;
+    assert!(!sleeping());
+    ios_brings(&hub, runs).await;
+  }
+
+  #[tokio::test(flavor = "multi_thread")]
+  async fn of_two_at_once_the_one_that_is_soon_up_ends_here_and_then_the_other_goes() {
+    let _one = alone().await;
+    let (soon, long, far) = (Weak::with("two", "soon"), Weak::with("two", "long"), Weak::new("two-elsewhere"));
+    soon.0.most.store(2_900_000, Ordering::SeqCst);
+    long.0.most.store(700_000, Ordering::SeqCst);
+    far.0.most.store(700_000, Ordering::SeqCst);
+    let (first, second, third) = (soon.try_it("one"), long.try_it("two"), far.try_it("one"));
+    soon.has_more_than(2_800_000).await;
+    long.has_more_than(600_000).await;
+    far.has_more_than(600_000).await;
+    goes_at(&soon, 1_000_000.0);
+    goes_at(&far, 50_000.0);
+    leaves();
+    gone();
+    asks_after(&long, 20, 5);
+    assert!(!is_handed(&soon) && !is_handed(&long), "{:?}", said());
+    soon.0.most.store(usize::MAX, Ordering::SeqCst);
+    done(first).await.unwrap();
+    assert_eq!((soon.0.arrived.load(Ordering::SeqCst), soon.heard()), (soon.0.whole.len() as u64, vec!["begun"]));
+    goes_at(&long, 50_000.0);
+    within(2, || let_go(&long)).await;
+    assert!(!has(&format!("go {}", soon.up())) && !is_handed(&far), "{:?}", said());
+    ios_brings(&long, second).await;
+    back();
+    far.0.most.store(usize::MAX, Ordering::SeqCst);
+    done(third).await.unwrap();
+  }
+
+  #[tokio::test(flavor = "multi_thread")]
+  async fn two_that_both_take_long_go_together_for_ios_asks_once_for_both() {
+    let _one = alone().await;
+    let (a, b) = (Weak::with("pair", "a"), Weak::with("pair", "b"));
+    for hub in [&a, &b] {
+      hub.0.most.store(700_000, Ordering::SeqCst);
+    }
+    let (first, second) = (a.try_it("one"), b.try_it("two"));
+    a.has_more_than(600_000).await;
+    b.has_more_than(600_000).await;
+    goes_at(&a, 100_000.0);
+    leaves();
+    gone();
+    asks_after(&b, 21, 4);
+    assert!(let_go(&a) && let_go(&b), "{:?}", said());
+    ios_brings(&a, first).await;
+    ios_brings(&b, second).await;
+  }
+
+  #[tokio::test(flavor = "multi_thread")]
+  async fn taken_back_in_those_seconds_nothing_of_it_arrives() {
+    let _one = alone().await;
+    // While iOS waits for its answer, as iOS sends, and once he is back from that.
+    for (name, rate, comes_back) in [("waited-taken", 1_000_000.0, false), ("waited-gone", 50_000.0, false), ("waited-back", 50_000.0, true)] {
+      system::SAID.lock().unwrap().clear();
+      let hub = Weak::new(name);
+      let runs = leaves_slow(&hub, rate).await;
+      asks_after(&hub, 20, 5);
+      assert_eq!(let_go(&hub), rate < 100_000.0, "{name}: {:?}", said());
+      if comes_back {
+        back();
+      }
+      hub.end("one", false);
+      over(&hub.up(), 0);
+      done(runs).await.unwrap_err();
+      within(2, || hub.heard() == ["begun", "let go"]).await;
+      let (goes, sends) = (has(&format!("go {}", hub.up())), said().iter().filter(|said| said.starts_with("send ")).count());
+      hub.0.most.store(usize::MAX, Ordering::SeqCst);
+      // Past the time at which it would have been let go.
+      tokio::time::sleep(Duration::from_secs(3)).await;
+      assert!(hub.0.kept.lock().unwrap().is_empty() && !ups().contains_key(&hub.up()) && has(&format!("stop {}", hub.up())), "{name}: {:?}", said());
+      assert_eq!((has(&format!("go {}", hub.up())), said().iter().filter(|said| said.starts_with("send ")).count()), (goes, sends), "{name}: {:?}", said());
+      back();
+    }
+  }
+
+  #[tokio::test(flavor = "multi_thread")]
+  async fn the_one_that_waited_and_the_early_one_never_both_go() {
+    let _one = alone().await;
+    // iOS has not begun the early one by then: that one ends, and the app does not take the file back as it has.
+    let hub = Weak::new("waited-early");
+    let runs = leaves_early(&hub).await;
+    asks_after(&hub, 21, 4);
+    assert!(let_go(&hub) && has(&format!("early Stop {}", hub.up())), "{:?}", said());
+    early(&hub.up(), News::Asks);
+    early(&hub.up(), News::Over(0, String::new()));
+    tokio::time::sleep(Duration::from_millis(2300)).await;
+    assert!(is_handed(&hub) && !has(&format!("early Go {}", hub.up())), "{:?}", said());
+    ios_brings(&hub, runs).await;
+    back();
+
+    // It goes: they share a line, and iOS would begin the other without asking. So the choice is made before that.
+    let hub = Weak::new("waited-early-goes");
+    let runs = leaves_early(&hub).await;
+    early(&hub.up(), News::Asks);
+    early(&hub.up(), News::Sent(100_000));
+    left_ago(17);
+    within(1, || has(&format!("early Keep {}", hub.up()))).await;
+    ios_brings(&hub, runs).await;
+  }
+
+  #[tokio::test(flavor = "multi_thread")]
+  async fn asked_under_control_centre_it_is_let_go_only_once_he_is_gone() {
+    let _one = alone().await;
+    let hub = Weak::new("waited-look");
+    hub.0.most.store(700_000, Ordering::SeqCst);
+    let runs = hub.try_it("one");
+    hub.has_more_than(600_000).await;
+    goes_at(&hub, 50_000.0);
+    leaves();
+    asks_after(&hub, 21, 3600);
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(!is_handed(&hub) && !has(&format!("go {}", hub.up())), "{:?}", said());
+    gone();
+    // Away.swift asks again then, with the time there is.
+    early(&hub.up(), News::Waits(25_000));
+    assert!(let_go(&hub), "{:?}", said());
+    ios_brings(&hub, runs).await;
   }
 
   #[tokio::test(flavor = "multi_thread")]
