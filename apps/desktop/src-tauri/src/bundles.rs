@@ -53,6 +53,10 @@ use crate::homes::Home;
 
 pub const PUBKEY: Option<&str> = option_env!("VOCORUM_UI_PUBKEY");
 const TRIAL: Duration = Duration::from_secs(20);
+/// A page that runs and was drawn before, or came with the app, has longer: it is not left for a busy computer.
+const DRAWS: Duration = Duration::from_secs(60);
+/// The tries of a page's start come a few seconds apart and end at once where the fault is its own.
+const CAUGHT_QUIET: Duration = Duration::from_millis(1500);
 /// What was written is on the disk by now, and no longer only in memory: each system writes it out within half a minute.
 const WRITTEN: Duration = Duration::from_secs(60);
 const MAX_BUNDLE: u64 = 64 * 1024 * 1024;
@@ -502,6 +506,12 @@ impl Bundles {
     self.saved.lock().unwrap().ready
   }
 
+  /// A newer bundle lies ready, and the page that would move to it has not drawn. One on trial has its own end (`watch_trial`).
+  fn never_drew(&self) -> bool {
+    let saved = self.saved.lock().unwrap();
+    saved.ready.is_some() && saved.trial.is_none() && !self.drawn.load(Relaxed)
+  }
+
   pub fn hurry(&self) {
     self.hurried.store(true, Relaxed);
   }
@@ -800,6 +810,7 @@ async fn check(home: &Home) -> Result<(), String> {
       if home.bundles.takes_at_once(home.window().is_some()).is_some() {
         apply(home)?;
       }
+      frees(home);
       Ok(())
     }
     Err(Fault::Line(error)) => Err(error),
@@ -887,7 +898,39 @@ fn watch_trial(home: &Home, seq: u64) {
     if home.bundles.fail_trial(seq, &version) {
       eprintln!("[vocorum] UI bundle {seq} did not draw within {}s; back to the last good one", TRIAL.as_secs());
       crate::reports::send(&home, serde_json::json!({ "seq": seq, "status": "fell-back", "reason": "the page did not draw within 20 s" })).await;
-      home.eval("location.reload()");
+      crate::page::anew(&home);
+    }
+  });
+}
+
+/// Nothing has stood on the page for a while. That is its own fault where the hub is there and nothing is on its way from it;
+/// a hub that is off or slow leaves the same picture, and another page would only begin anew.
+pub async fn caught(home: &Home) -> bool {
+  home.bundles.ready().is_some() && home.events.connected().await && crate::gives_way::of_his(home) >= CAUGHT_QUIET
+}
+
+/// A page moves to a newer one by itself (web/src/fresh.ts), and one that never drew cannot: it would stand there until the app
+/// is started again, with its cure lying ready. After a minute on screen, which the slowest computer does not need, the app moves it.
+fn frees(home: &Home) {
+  let home = home.clone();
+  tauri::async_runtime::spawn(async move {
+    let mut shown = Duration::ZERO;
+    while home.bundles.never_drew() {
+      tokio::time::sleep(Duration::from_secs(1)).await;
+      if home.on_screen() {
+        shown += Duration::from_secs(1);
+      }
+      if shown < DRAWS || !home.bundles.never_drew() {
+        continue;
+      }
+      match apply(&home) {
+        Ok(seq) => {
+          eprintln!("[vocorum] the page never drew; on to UI bundle {seq}");
+          crate::page::anew(&home);
+        }
+        Err(error) => eprintln!("[vocorum] the page never drew, and stays: {error}"),
+      }
+      return;
     }
   });
 }
@@ -1602,6 +1645,24 @@ mod tests {
       std::thread::sleep(Duration::from_millis(5));
     }
     let _ = std::fs::remove_dir_all(&dir);
+  }
+
+  #[tokio::test]
+  async fn a_page_that_never_drew_is_left_for_the_one_that_came() {
+    let mut pair = Pair::new("never-drew");
+    pair.bundles.key = Some(pair.public.clone().leak());
+    assert!(!pair.bundles.opens("0.3.0"));
+    assert!(!pair.bundles.never_drew(), "there is no other");
+    assert_eq!(pair.check().await, Ok(true));
+    assert!(pair.bundles.never_drew());
+    // One that drew moves when it costs him nothing.
+    pair.bundles.loaded();
+    assert!(!pair.bundles.never_drew());
+    assert!(!pair.bundles.opens("0.3.0"));
+    assert!(pair.bundles.never_drew());
+    // The new one has its trial, and is not left for itself.
+    assert_eq!(pair.bundles.apply("0.3.0"), Ok(6));
+    assert!(!pair.bundles.never_drew());
   }
 
   #[test]

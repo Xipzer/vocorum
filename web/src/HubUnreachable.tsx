@@ -4,6 +4,7 @@
 // under it. It is one layer over the window in all three states, so nothing moves when the app appears beneath.
 
 import { useRef, useState } from 'react'
+import { useBare } from './bare.ts'
 import { First, Head, Row, Rows } from './first/First.tsx'
 import { OtherHubs } from './hubs/Hubs.tsx'
 import { useOtherHubs } from './hubs/hubs.ts'
@@ -49,7 +50,9 @@ function useSilence(state: RetryState): Says {
 
 /** What it is about has its mark in the picture: `wears` on this device, which leaves the rest in sight, `hub` on the hub. With neither `title` nor `note` nothing answered. `onAdd`: the app can be paired again from here. */
 export function HubUnreachable({ state, left, whole, onTry, onGone, ...now }: Says & { state: RetryState; left: number; whole: number; onTry: () => void; onGone: () => void }) {
-  const silence = useSilence(state), back = state === 'back', others = useOtherHubs().length > 0
+  const silence = useSilence(state), back = state === 'back'
+  useBare(!back)
+  const others = useOtherHubs().length > 0
   // Who draws it has nothing to say of it any more once the hub answers: what he read last stands until the card is gone.
   const last = useRef<Says>({})
   if (!back) last.current = now.title || now.note ? now : silence

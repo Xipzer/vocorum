@@ -4719,10 +4719,14 @@ class Store {
 
   // A result belongs to the window that asked for it: with that one closed there is nowhere to say it.
   private noticeOwner = 0
+  private noticesDrawn = 0
   ownNotices() {
     this.noticeOwner++
-    return () => { this.noticeOwner++; this.dropNotices() }
+    this.noticesDrawn++
+    return () => { this.noticeOwner++; this.noticesDrawn--; this.dropNotices() }
   }
+  /** Something to press stands before him. Said while nothing draws it (a card in the app's place), it neither shows nor goes by itself. */
+  noticeStands = () => this.noticesDrawn > 0 && this.data.notice !== null && this.data.notice.action !== RELOAD
   private dropNotices() { this.covered = null; if (this.data.notice) this.set({ notice: null }) }
   noticeWindow() {
     const owner = this.noticeOwner
@@ -5257,7 +5261,7 @@ function mergeById(base: Message[], incoming: Message[]) {
 }
 
 export const store = new Store()
-lostByReload(() => store.data.notice !== null && store.data.notice.action !== RELOAD)
+lostByReload(store.noticeStands)
 
 /** A person an id in a message's words names, or null. A Discord id the mirror maps to a hub user
  *  (state.user_aliases) is that user. Read live: a view that draws the name follows the state. */

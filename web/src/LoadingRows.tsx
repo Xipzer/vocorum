@@ -1,6 +1,7 @@
 import { WaitLine } from './WaitRing.tsx'
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { waitSeen } from './history-record.ts'
+import { useBare } from './bare.ts'
 import { leaveV } from './first/the-v.ts'
 import { NotHere, useNotHere } from './NotHere.tsx'
 
@@ -88,6 +89,7 @@ function fillsRoom(el: HTMLElement) {
 /** The V of a start. The page has one before any script runs (index.html), and this one takes its place while that still
  *  draws or turns: it goes on where that one was, or the V went and was drawn anew. */
 export function Splash() {
+  useBare()
   const [since] = useState(() => {
     // The last of its moves that is listed: an arm's until it is drawn, then its turn, which may be held (still.ts).
     const run = document.querySelector('.splash .mark')?.getAnimations({ subtree: true }).at(-1)

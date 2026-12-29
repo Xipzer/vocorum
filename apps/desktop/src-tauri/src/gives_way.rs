@@ -67,7 +67,7 @@ impl<'a> GivesWay<'a> {
 }
 
 /// How long nothing of his has been on its way: no answer, nothing he sends, no call.
-fn of_his(home: &Home) -> Duration {
+pub fn of_his(home: &Home) -> Duration {
   if crate::away::on_its_way() || home.voice.busy() {
     return Duration::ZERO;
   }

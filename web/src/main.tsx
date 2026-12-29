@@ -28,6 +28,7 @@ import { markDesktop, markLane } from './viewport.ts'
 import { SYSTEM_GLIDE } from './follow.ts'
 import { installRegionFocus } from './region-focus.ts'
 import { installSpelling } from './spelling.ts'
+import { useBare } from './bare.ts'
 import { rendered } from './perf.ts'
 import { store } from './store.ts'
 import { fault, installTelemetry } from './telemetry.ts'
@@ -101,10 +102,15 @@ class AppBoundary extends Component<{ children: ReactNode }> {
     )
     return (
       <Without words={words}>
-        <First state="failed" role="alert">{words}</First>
+        <First state="failed" role="alert"><Bare />{words}</First>
       </Without>
     )
   }
+}
+// Nothing of the app stands (fresh.ts).
+function Bare() {
+  useBare()
+  return null
 }
 // What broke the app can break the picture over its words too: they stand without it then.
 class Without extends Component<{ words: ReactNode; children: ReactNode }> {

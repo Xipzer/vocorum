@@ -52,6 +52,7 @@ import { tryWords } from '../../src/run-words.ts'
 import { RUN_FOOTER } from '../../src/thread-model.ts'
 import { AddedState, AsleepPart, BackgroundWords, QueueTag, ROW_PLACE, SendStrip, useSendAgain, useSentAgain, useSleep } from './SendWay.tsx'
 import { keepsHead, queueEditKey, queueEditLive, startsQueued, useThreadQueue } from './queue.ts'
+import { useBare } from './bare.ts'
 import { deliveryOf, threadTakesDelivery } from './busy-contract.ts'
 import { isWords, SpokenWords, standsIn, withWords } from './spoken-words.tsx'
 import { AgentWords, ChatCommands, CommandName, Markdown, PlainWords, StepTitle, isRunFooter, toolKind, useLinkPress, type MarkdownContext } from './markdown.tsx'
@@ -502,6 +503,11 @@ store.onViewerChange(() => places.clear())
 // Where a page of the chat could not be read.
 const PageFailed = ({ what, retry }: { what: string; retry: () => void }) => <div className="history-edge"><NotLoaded line retry={retry}>{what}</NotLoaded></div>
 const HistorySkeleton = ({ label = 'Loading earlier messages', what = 'Earlier messages are' }: { label?: string; what?: string }) => <LoadingRows className="history-skeleton" rows={EARLIER} label={label} what={what} />
+// The outlines of a chat of which nothing has come.
+function FirstOutlines() {
+  useBare()
+  return <HistorySkeleton label="Loading messages" what="This chat is" />
+}
 // The same, of messages between or above those he reads.
 const HistoryRoom = ({ page, label }: { page: string; label?: string }) => <div ref={useWait<HTMLDivElement>(page)}><HistorySkeleton label={label} /></div>
 // The newest run of steps at the bottom of a chat whose agent is still working keeps its
@@ -4582,7 +4588,7 @@ export function Chat({
           {/* A chat opened for the first time shows its messages' outlines until they come, as
               Discord's (MES0011). */}
           <JustBefore read={history.before} />
-          {(placeholder || (gone && entry?.initialFailed)) && <HistorySkeleton label="Loading messages" what="This chat is" />}
+          {(placeholder || (gone && entry?.initialFailed)) && <FirstOutlines />}
           {entry?.initialFailed && !gone && <div ref={retryFirst}><NotLoaded retry={readFirst}>Couldn't load the messages.</NotLoaded></div>}
           {!veiled && <>
           {/* While earlier pages load by themselves as he scrolls up, the button is not shown (still

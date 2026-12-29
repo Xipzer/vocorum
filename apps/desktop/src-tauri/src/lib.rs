@@ -846,6 +846,12 @@ fn ui_pending(home: Home, now: Option<bool>) -> Option<u64> {
   home.bundles.ready()
 }
 
+/// Nothing has stood on the page since it began: whether that is its own fault (bundles.rs).
+#[tauri::command]
+async fn ui_caught(home: Home) -> bool {
+  bundles::caught(&home).await
+}
+
 #[tauri::command]
 fn ui_apply(home: Home) -> Result<u64, String> {
   let next = bundles::apply(&home)?;
@@ -1724,6 +1730,7 @@ pub fn run() {
       auto_update,
       ui_pending,
       ui_apply,
+      ui_caught,
       ui_loaded,
       photos::photos_status,
       photos::photos_request,

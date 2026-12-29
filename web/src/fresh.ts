@@ -24,9 +24,17 @@
 // On an iPhone and iPad a page that is shown again is such a return, and tells itself so: the app's word comes 0.24 s
 // after it at the middle, 0.6 s for one in ten, and until the new page stood he had the old one before him for so much longer.
 //
+// Where nothing stands there is nothing to lose: "Can't reach the hub", a failure in place of the app, a chat that stays outlines
+// (bare.ts). The newer page may be the very cure, so an app moves from there also under his eyes, after 20 s of it. The list beside
+// such a chat stands as before after the move, so it holds up nothing once he has let it be for ten seconds; what a reload would take
+// from him does (`loses`): a second chat beside it, an open panel or menu, words in a box, a sound. Once for each build. A hub that is
+// off or slow leaves the same picture and is no fault of the page: the app says which it is (`ui-caught`, bundles.rs `caught`). A page
+// that did not even draw cannot do its part: the app moves it itself (`frees` there).
+//
 // All this is for updates nobody asked for. After his own press on one the page moves at once, and the next one opens where
 // he was (updates.ts).
 
+import { isBare, onBare } from './bare.ts'
 import { busy, reloadLoses } from './busy.ts'
 import { appCan, appPlatform, appReady, invoke, iosApp, native } from './native.ts'
 import { keptPress } from './update-press.ts'
@@ -41,6 +49,12 @@ const AWAY = 1_000
 // Hidden this long, he is away and not on his way through.
 const GONE = 2_000
 const COMPUTERS = ['macos', 'windows', 'linux']
+// A page on which nothing stands for this long is caught, unless he does something there.
+const CAUGHT = 20_000
+const AT_WORK = 10_000
+// How often it is looked, and the most between two looks that count: on a busy computer they come late, and so does what is to stand.
+const LOOK = 5_000
+const LATE = 7_500
 
 /** The entry script a page's HTML names, or null (the dev server's HTML names none under /assets/). */
 export const entryOf = (html: string) => ENTRY.exec(html)?.[1] ?? null
@@ -60,6 +74,11 @@ export function mayReloadOnResume(now: { busy: boolean; typing: boolean; hiddenM
 /** Whether an app may move to a newer build while its window is hidden. `gone`: it has been for GONE. `loses`: something stands in it that a reload does not bring back. */
 export function mayReloadAway(now: { gone: boolean; busy: boolean; typing: boolean; loses: boolean }): boolean {
   return now.gone && !now.busy && !now.typing && !now.loses
+}
+
+/** Whether an app may move from a page on which nothing has stood for `bare`, while he looks at it. */
+export function mayReloadCaught(now: { bare: number; busy: boolean; typing: boolean; loses: boolean; sinceTouch: number }): boolean {
+  return now.bare >= CAUGHT - LOOK / 2 && now.sinceTouch >= AT_WORK && !now.busy && !now.typing && !now.loses
 }
 
 /** The boxes that hold text. */
@@ -184,6 +203,35 @@ export function keepFresh(onMaybeNew: (check: () => void) => void) {
     void check({ hiddenMs: typeof away === 'number' ? away : undefined })
   })
   window.setInterval(native ? () => void check() : () => move(), 60_000)
+  if (native) {
+    let bare = 0, looked = 0, looks: number | undefined
+    const look = () => {
+      const now = performance.now(), gap = now - looked
+      looked = now
+      if (!isBare()) {
+        window.clearInterval(looks)
+        looks = undefined
+        return
+      }
+      if (gap <= LATE) bare += gap
+      const caught = () => mayReloadCaught({ bare, busy: busy.size > 0, typing: typing(), loses: loses(), sinceTouch: now - touched })
+      if (!appCan('ui-caught') || !caught()) return
+      void invoke<boolean>('ui_caught').then((says) => {
+        if (!says || !isBare() || !caught()) return
+        // One that the app does not take after all is not tried at each look.
+        bare = 0
+        return check({})
+      }, () => {})
+    }
+    const begins = () => {
+      if (looks !== undefined) return
+      bare = 0
+      looked = performance.now()
+      looks = window.setInterval(look, LOOK)
+    }
+    onBare(begins)
+    if (isBare()) begins()
+  }
   onMaybeNew(() => void check())
 }
 

@@ -96,6 +96,19 @@ fn reload(webview: &Webview) -> tauri::Result<()> {
   }
 }
 
+/// The app loads the page anew, one whose script hangs too: it hears neither `eval` nor WebKit's reload, which goes through its own
+/// process. So on Linux that process is ended, and the page loaded again as any whose process is gone (`watch`, `lost`).
+pub fn anew(home: &Home) {
+  let Some(window) = home.window() else { return };
+  #[cfg(target_os = "linux")]
+  if window.with_webview(|webview| webkit2gtk::WebViewExt::terminate_web_process(&webview.inner())).is_ok() {
+    return;
+  }
+  if let Err(error) = reload(window.as_ref()) {
+    eprintln!("[vocorum] the page could not be loaded anew: {error}");
+  }
+}
+
 /// The page's process is gone (`cause`: fixed words and numbers, see reports.rs): the page is loaded
 /// again in place, or left when that was tried twice within the last minute.
 pub fn lost(webview: &Webview, cause: String) {

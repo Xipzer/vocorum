@@ -111,7 +111,7 @@ test.skipIf(!ready)('after the hub is updated, a page in use keeps its build unt
 // The app's side, played in the page: its commands, its event channel (HELLO and CLOSED, so a
 // test can drop and restore the connection) and /app/info with the features it names. Its window can be hidden, also while
 // the page loads anew: a page nobody sees gets no frame and hears of no size until it is shown again.
-async function inApp(name: string, features: string[], { refuseFirst = false, computer = false, height = 844, seq = 7 }: { refuseFirst?: boolean; computer?: boolean; height?: number; /** The build that waits in the app; 0: none yet. */ seq?: number } = {}) {
+async function inApp(name: string, features: string[], { refuseFirst = false, computer = false, height = 844, seq = 7, mute = false }: { /** Of the channel over the chat no message ever comes. */ mute?: boolean; refuseFirst?: boolean; computer?: boolean; height?: number; /** The build that waits in the app; 0: none yet. */ seq?: number } = {}) {
   const owner = await pairedDevice(hub, name)
   const ctx = await browser.newContext({ viewport: computer ? { width: 1280, height } : { width: 390, height }, hasTouch: !computer, extraHTTPHeaders: { 'tailscale-user-login': LOGIN }, serviceWorkers: 'block' })
   await signedContext(ctx, owner.cookie!, owner.origin)
@@ -144,6 +144,7 @@ async function inApp(name: string, features: string[], { refuseFirst = false, co
       invoke: async (cmd, args) => {
         if (cmd === 'events_subscribe') { channel = args.channel.id; setTimeout(() => window.emitApp('HELLO'), 0) }
         if (cmd === 'ui_pending') return Number(kept('test:seq') ?? ${seq}) || null
+        if (cmd === 'ui_caught') return kept('test:caught') === 'yes'
         if (cmd === 'ui_apply') {
           const attempt = Number(sessionStorage.getItem('applied') ?? 0) + 1
           sessionStorage.setItem('applied', String(attempt))
@@ -154,6 +155,7 @@ async function inApp(name: string, features: string[], { refuseFirst = false, co
     }
   })()`)
   await ctx.route('**/app/info', (r) => r.fulfill({ json: { version: '0.2.50', platform: computer ? 'macos' : 'ios', paired: true, signedOut: false, origin: owner.origin, device: 'Test', pendingLink: null, features } }))
+  if (mute) await ctx.route(`**/client/channels/${demo.thread.parentId}/messages**`, () => {})
   const page = await ctx.newPage()
   let loads = 0
   page.on('load', () => loads++)
@@ -474,6 +476,78 @@ test.skipIf(!ready)('on a computer a build the app does not take while he is awa
     expect(await app.applied()).toBe(2)
   } finally { await app.ctx.close() }
 }, 60_000)
+
+test.skipIf(!ready)('an app whose start never comes to stand moves to the new build while he looks at it, and one that stands does not', async () => {
+  const app = await inApp('fresh-caught', ['resumed', 'ui-caught'], { computer: true })
+  const { page } = app
+  try {
+    // It stands: nothing moves under him.
+    await page.waitForTimeout(27_000)
+    expect(await app.applied()).toBe(0)
+    // It fails once the rest of the hub's answers are there.
+    await page.route('**/client/auth/status**', (route) => void setTimeout(() => void route.abort('failed').catch(() => {}), 1_500))
+    // As the start that was caught for real: one message waits for him, and that is said though nothing is there to say it.
+    await page.evaluate(() => localStorage.setItem('send:hold', '1'))
+    await page.context().setOffline(true)
+    const box = page.locator('.composer textarea').first()
+    await box.fill('This one waits')
+    await box.press('Enter')
+    await page.waitForFunction(() => Object.keys(localStorage).some((key) => key.startsWith('outbox:send:') && JSON.parse(localStorage.getItem(key)!).held))
+    await page.context().setOffline(false)
+    await page.evaluate(async () => { for (const { name } of await indexedDB.databases()) indexedDB.deleteDatabase(name!) })
+    await page.reload()
+    await page.locator('.hub-unreachable').waitFor({ timeout: 15_000 })
+    // The app says that the hub is off or slow: it waits.
+    await page.waitForTimeout(27_000)
+    expect(await app.applied()).toBe(0)
+    await page.evaluate(() => sessionStorage.setItem('test:caught', 'yes'))
+    await expect.poll(() => app.applied(), { timeout: 40_000 }).toBe(1)
+  } finally { await app.ctx.close() }
+}, 120_000)
+
+// To the channel of which nothing comes (`mute`): outlines alone, with the list beside it on a computer.
+async function grey({ page }: Awaited<ReturnType<typeof inApp>>) {
+  await page.evaluate((id) => { location.hash = `#/c/${id}` }, demo.thread.parentId!)
+  await page.locator('.messages .history-skeleton[aria-label="Loading messages"]').waitFor()
+  await page.evaluate(() => sessionStorage.setItem('test:caught', 'yes'))
+}
+
+for (const computer of [false, true]) test.skipIf(!ready)(`a chat that stays outlines long after a good start is caught too, on a ${computer ? 'computer' : 'phone'}`, async () => {
+  const app = await inApp(`fresh-grey-${computer}`, ['resumed', 'ui-caught'], { computer, mute: true })
+  try {
+    // Longer than any look at the start.
+    await app.page.waitForTimeout(27_000)
+    await grey(app)
+    await app.page.waitForTimeout(10_000)
+    expect(await app.applied()).toBe(0)
+    await expect.poll(() => app.applied(), { timeout: 30_000 }).toBe(1)
+  } finally { await app.ctx.close() }
+}, 120_000)
+
+test.skipIf(!ready)('a chat of outlines does not move the page from under him while the app calls the hub slow, he is at work in it, or another part of it is in use', async () => {
+  const app = await inApp('fresh-grey-stays', ['resumed', 'ui-caught'], { computer: true, mute: true })
+  const { page } = app
+  try {
+    await grey(app)
+    await page.evaluate(() => sessionStorage.setItem('test:caught', 'no'))
+    await page.waitForTimeout(30_000)
+    expect(await app.applied()).toBe(0)
+    await page.evaluate(() => sessionStorage.setItem('test:caught', 'yes'))
+    // He goes through the list beside it.
+    for (let i = 0; i < 12; i++) {
+      await page.mouse.wheel(0, 10)
+      await page.waitForTimeout(2_500)
+    }
+    expect(await app.applied()).toBe(0)
+    // He reads in a panel.
+    await page.getByRole('button', { name: 'Members', exact: true }).click()
+    await page.locator('.side-panel').waitFor()
+    await page.waitForTimeout(30_000)
+    expect(await app.applied()).toBe(0)
+    await page.keyboard.press('Escape')
+    await expect.poll(() => app.applied(), { timeout: 40_000 }).toBe(1)
+  } finally { await app.ctx.close() }
+}, 240_000)
 
 test.skipIf(!ready)('on a phone the new page comes at the return, never while the app is put away', async () => {
   const app = await inApp('fresh-phone-away', ['resumed'])

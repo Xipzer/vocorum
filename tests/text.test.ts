@@ -199,6 +199,11 @@ test('a page moves to a newer build only when that costs the person nothing', as
   expect(mayReloadOnResume({ busy: false, typing: false, hiddenMs: 400 })).toBe(false)
   expect(mayReloadOnResume({ busy: false, typing: false, hiddenMs: 2_000 })).toBe(true)
   // An app on a computer whose window has been hidden for a while: yes, unless he would find something cut off or gone.
+  const { mayReloadCaught } = await import('../web/src/fresh.ts')
+  const caught = { bare: 20_000, busy: false, typing: false, loses: false, sinceTouch: 20_000 }
+  expect(mayReloadCaught(caught)).toBe(true)
+  for (const not of [{ bare: 15_000 }, { busy: true }, { typing: true }, { loses: true }, { sinceTouch: 5_000 }]) expect(mayReloadCaught({ ...caught, ...not })).toBe(false)
+
   const { mayReloadAway } = await import('../web/src/fresh.ts')
   const away = { gone: true, busy: false, typing: false, loses: false }
   expect(mayReloadAway(away)).toBe(true)
