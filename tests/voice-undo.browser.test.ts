@@ -308,6 +308,33 @@ for (const act of ['Delete', 'Retry'] as const) test.skipIf(!behaviour)(`a voice
   } finally { await p.context().close() }
 }, 60_000)
 
+for (const size of ['phone', 'an iPad'] as const) test.skipIf(!behaviour)(`${size}: the microphone held again under "Recording discarded" shows its hint and lock whole, and Undo is there after it`, async () => {
+  const { p } = await open(size)
+  try {
+    await handsFree(p)
+    await spoke(p, 2)
+    await bin(p).tap()
+    await undo(p).waitFor()
+    // It has slid in, off the microphone.
+    await expect.poll(() => clear(p)).toBe(true)
+    await p.evaluate(() => window.spoken.down())
+    await p.locator('.rec-tip').waitFor()
+    const over = () => p.evaluate(() => {
+      const n = document.querySelector('.snackbar')
+      if (!n?.checkVisibility({ visibilityProperty: true })) return []
+      const b = n.getBoundingClientRect()
+      return ['.rec-tip', '.rec-pill'].filter((s) => { const r = document.querySelector(s)!.getBoundingClientRect(); return r.top < b.bottom && r.bottom > b.top })
+    })
+    expect(await over()).toEqual([])
+    // Longer than a notice stays: its time waits with it.
+    await p.waitForTimeout(9000)
+    expect(await over()).toEqual([])
+    await p.evaluate(() => { window.spoken.to(0, -120); window.spoken.up() })
+    await p.locator('.rec-tip').waitFor({ state: 'detached' })
+    await undo(p).waitFor({ timeout: 1000 })
+  } finally { await p.context().close() }
+}, 60_000)
+
 // This WebKit has no microphone for the page.
 test.skipIf(!behaviour || engine === 'webkit')('on a computer: Escape, Undo, and the note stands in its own chat also when he has gone on', async () => {
   const p = await f.page('desktop', { theme: 'dark' })

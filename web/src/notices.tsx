@@ -141,8 +141,8 @@ export function Notices() {
 
 function Snackbar({ bar: ref, notice, gone, head }: { bar: RefObject<HTMLDivElement | null>; notice: Notice; gone: boolean; head?: boolean }) {
   // Either holds it: the pointer leaving does not let go of one with the focus in it.
-  const on = useRef({ pointer: false, focus: false })
-  const holds = (by: 'pointer' | 'focus', now: boolean) => { on.current[by] = now; hold(on.current.pointer || on.current.focus) }
+  const on = useRef({ pointer: false, focus: false, mic: false })
+  const holds = (by: 'pointer' | 'focus' | 'mic', now: boolean) => { on.current[by] = now; hold(on.current.pointer || on.current.focus || on.current.mic) }
   useEffect(() => () => hold(false), [])
   useLayoutEffect(() => {
     const bar = ref.current, footer = bar?.closest('.notice-slot')?.parentElement, foot = footer?.parentElement
@@ -178,11 +178,20 @@ function Snackbar({ bar: ref, notice, gone, head }: { bar: RefObject<HTMLDivElem
       for (const el of targets) sizes.observe(el)
       place()
     }
+    // While the microphone is held its hint and its lock stand in this place: the notice waits, its time with it.
+    const heldMic = () => {
+      const now = footer.querySelector('.rec-tip') !== null
+      if (now === on.current.mic) return
+      bar.toggleAttribute('data-waits', now)
+      holds('mic', now)
+    }
     const changes = new MutationObserver(records => {
+      heldMic()
       if (records.some(({ target }) => target === footer || (target instanceof Element && target.matches('.status-line, .send-strip')))) track()
     })
     changes.observe(foot, { childList: true, subtree: true })
     track()
+    heldMic()
     return () => { changes.disconnect(); sizes.disconnect(); setOverBox(null); foot.style.removeProperty('--notice-room'); foot.style.removeProperty('--notice-keep') }
   }, [])
   return (

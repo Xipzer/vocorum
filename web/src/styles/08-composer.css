@@ -481,6 +481,8 @@
   color: var(--text);
   z-index: var(--z-snackbar);
 }
+/* The microphone is held: its hint and lock have the place (notices.tsx). */
+.snackbar[data-waits] { visibility: hidden; }
 /* What failed: the red pill (53-offline-skeleton-gaps.css), what can be done as darker words in it, a finger's 44px each. */
 .snackbar.bad {
   width: max-content;
