@@ -72,3 +72,32 @@ test.skipIf(!behaviour)('iPad: the list ends over the keyboard, and is whole aga
     expect(await still(p)).toEqual(before)
   } finally { await p.context().close() }
 }, 60_000)
+
+// The app says that its keyboard sets off, and then that it moves; nothing else in the page changes its size or scrolls.
+test.skipIf(!behaviour)('iPad: the open page ends over the message box, and goes down with it', async () => {
+  const p = await open({ width: 1376, height: 1032 }), box = p.locator('.chat textarea').last()
+  const keys = (height: number) => p.evaluate(`(async () => {
+    const r = document.documentElement
+    r.dataset.kbAt = String(Date.now())
+    r.style.setProperty('--kb-duration', '250ms')
+    r.style.setProperty('--kb-height', '${height}px')
+    r.style.setProperty('--kb-cover', '${height}px')
+    r.dataset.kb = ${height} ? 'open' : 'closed'
+    await new Promise((done) => setTimeout(done, 40))
+    r.dataset.kbMoving = String(Date.now())
+  })()`)
+  const gap = () => p.evaluate(() => Math.round(document.querySelector('.chat .footer')!.getBoundingClientRect().top - document.querySelector('.workspace-pop')!.getBoundingClientRect().bottom))
+  try {
+    await p.keyboard.press('Escape')
+    await p.locator('.wsl-sheet').waitFor({ state: 'detached' })
+    const before = await gap()
+    await box.focus()
+    await keys(498)
+    await p.waitForTimeout(700)
+    expect(await gap()).toBe(before)
+    await box.blur()
+    await keys(0)
+    await p.waitForTimeout(700)
+    expect(await gap()).toBe(before)
+  } finally { await p.context().close() }
+}, 60_000)

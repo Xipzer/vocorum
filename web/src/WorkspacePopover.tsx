@@ -18,6 +18,7 @@ import { Failsafe } from './Failsafe.tsx'
 import { Empty, LitIcon } from './Empty.tsx'
 import { NotLoaded } from './NotLoaded.tsx'
 import { PageWaits } from './LoadingRows.tsx'
+import { onBoxRides } from './keyboard.ts'
 import { Icon, type IconName } from './icons.tsx'
 import { SheetDismiss } from './SheetDismiss.tsx'
 import { backNow, focusBack, focusNow, openerNow, pressWaits, useLayer } from './layers.ts'
@@ -185,12 +186,13 @@ function useRoom(on: boolean) {
     }
     const shape = new MutationObserver(bind)
     bind()
-    const off = listen(window, 'scroll', read, { passive: true })
+    const off = listen(window, 'scroll', read, { passive: true }), stays = onBoxRides(read)
     window.addEventListener('resize', read)
     return () => {
       sizes.disconnect()
       shape.disconnect()
       off()
+      stays()
       window.removeEventListener('resize', read)
     }
   }, [on])

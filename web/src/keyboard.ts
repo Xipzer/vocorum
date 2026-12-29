@@ -117,6 +117,18 @@ export function keyboardLift(inside: Element) {
   return chat && keyboardOverlay() ? liftFor(footOf(chat), covered(chat, overlayCover())) : 0
 }
 export const KEYBOARD_EVENT = 'vocorum:keyboard'
+/** For what stands on the message box without being in it: tells in each picture of a keyboard's move, and once the box stands. */
+export function onBoxRides(tell: () => void) {
+  let frame = 0
+  const next = () => {
+    frame = 0
+    tell()
+    if ([...document.querySelectorAll('.app > .chat')].some((chat) => footOf(chat)?.getAnimations().some((a) => a.id === KB_MOVE && a.playState !== 'finished'))) frame = requestAnimationFrame(next)
+  }
+  const sets = () => { frame ||= requestAnimationFrame(next) }
+  window.addEventListener(KEYBOARD_EVENT, sets)
+  return () => { window.removeEventListener(KEYBOARD_EVENT, sets); cancelAnimationFrame(frame) }
+}
 /** What holds a keyboard up while it has the focus. */
 export const FIELD = 'textarea, input:not([type=button]):not([type=checkbox]):not([type=radio]):not([type=file]):not([type=range]), select, [contenteditable=true]'
 // Where a phone's sheets stand over the keyboard, where it lies over the page (installKeyboardOverlay):
