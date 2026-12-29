@@ -233,6 +233,21 @@ test.skipIf(!behaviour)('a site that is open stays as it is when the hub goes an
   await p.context().close()
 }, 60_000)
 
+test.skipIf(!behaviour)('at a slow start a site that says nothing of itself is asked for once, and shown, before the event line stands', async () => {
+  const p = await f.page('desktop')
+  let line = () => {}
+  const stands = new Promise<void>((done) => { line = done })
+  await p.routeWebSocket('**/client/events', async (client) => { await stands; client.connectToServer() })
+  const asked = await open(p, [site('importer', 'Importer', 'running', 5173, `${SITE}/`)], 'importer')
+  await inSite(p).getByRole('heading', { name: 'Importer' }).waitFor()
+  await p.waitForTimeout(1500)
+  expect(await pop(p).locator('.wss-stage').getAttribute('data-waiting')).toBe(null)
+  line()
+  await p.waitForTimeout(4000)
+  expect(asked).toEqual(['/'])
+  await p.context().close()
+}, 60_000)
+
 test.skipIf(!behaviour)('a site that stopped is there again by itself once it runs', async () => {
   const p = await f.page('desktop')
   let runs = false

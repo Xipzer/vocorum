@@ -113,14 +113,16 @@ export function useSite({ thread, item, onCompose }: { thread: string; item: Wor
     began.current = performance.now()
     loaded.current = heard.current = -Infinity
   }, [key])
-  const online = useStore(() => store.data.online)
+  // Not at the page's start, before its line first stood: the hub had just told of this site.
+  const hubThere = () => store.data.online || !store.onlineAt
+  const online = useStore(hubThere)
   const nothing = () => {
     const last = Math.max(began.current, loaded.current)
     return last - heard.current > 1_000 && last > wentAway.current - 30_000
   }
   const arrived = () => {
     loaded.current = performance.now()
-    setCame(store.data.online || !nothing() ? shown.current : null)
+    setCame(hubThere() || !nothing() ? shown.current : null)
   }
   useEffect(() => {
     if (!online) {
@@ -135,7 +137,7 @@ export function useSite({ thread, item, onCompose }: { thread: string; item: Wor
   }, [online])
   useEffect(() => {
     if (!via) return
-    const timer = window.setTimeout(() => store.data.online && setCame(key), 8_000)
+    const timer = window.setTimeout(() => hubThere() && setCame(key), 8_000)
     return () => window.clearTimeout(timer)
   }, [key, via, online])
   // The hub learns that a stopped site runs again only when somebody asks for it: this does, out of sight and without its scripts.
