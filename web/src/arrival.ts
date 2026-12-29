@@ -211,6 +211,18 @@ export function arrivalOf(id: string, url: string) {
   return arrival
 }
 
+/** Asks for a file before it is shown. Resolves once it is here, or is not coming. */
+export function askAhead(id: string, url: string, signal: AbortSignal) {
+  const arrival = arrivalOf(id, url)
+  return new Promise<void>((resolve) => {
+    let leave = () => {}
+    const look = () => { if (arrival.done || arrival.problem || signal.aborted) { leave(); resolve() } }
+    leave = arrival.watch(look)
+    signal.addEventListener('abort', look, { once: true })
+    look()
+  })
+}
+
 /** So much of what nobody looks at any more stays in memory. */
 const MOST_KEPT = 8_000_000
 
@@ -218,7 +230,8 @@ const MOST_KEPT = 8_000_000
 export function useArrival(url: string | null): Arrival | null {
   const file = url?.split('?')[0] ?? null
   const [state, setState] = useState<{ file: string; arrival: Arrival } | null>(null)
-  const arrival = state && state.file === file ? state.arrival : null
+  const there = file && recent.get(file)
+  const arrival = state && state.file === file ? state.arrival : there && there.done ? there : null
   useEffect(() => {
     if (!file) return
     const now = arrivalOf(file, url!)

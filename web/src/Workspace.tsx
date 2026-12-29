@@ -1,14 +1,13 @@
 // A thread's Workspace, as the popover (WorkspacePopover.tsx) and the Workspace page draw it: its
 // outputs and their versions, one output at full size, and whether something there waits on him.
 
-import { narrowed } from '../../src/finder.ts'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { mediaType, SOUND } from '../../src/media-type.ts'
 import type { Attachment, Message } from './api.ts'
 import { AudioPlayer } from './AudioPlayer.tsx'
 import { Icon } from './icons.tsx'
 import { CodeText } from './CodeText.tsx'
-import { Markdown, type MarkdownContext } from './markdown.tsx'
+import { FileWords, Markdown, type MarkdownContext } from './markdown.tsx'
 import { Lightbox, PlainVideo, posterOf, unavailableFile } from './Media.tsx'
 import { MessagePlace } from './video-copy.ts'
 import { useArrival } from './arrival.ts'
@@ -17,12 +16,16 @@ import { Coming, PageWaits } from './LoadingRows.tsx'
 import { frameOf } from './sent-files.ts'
 import { listedFiles, shownFileName } from './spoiler-file.ts'
 import { PdfPages } from './PdfPages.tsx'
-import { listen } from './perf.ts'
 import { pressable } from './pressable.ts'
 import { readyPictures } from './ready-pictures.ts'
 import { isText, languageOf, NO_WORDS, wordsOf } from './text-files.ts'
 import { pageKnown, snowflakeGt, store, useStore } from './store.ts'
+import { readRows } from './table-text.ts'
+import { useMediaPlace, usePicturePlace } from './media-place.ts'
+import type { ItemPlace } from './item-places.ts'
+import { useWordsPlace } from './words-place.ts'
 import { VersionStep, WorkspaceLink } from './WorkspaceAction.tsx'
+import { Table } from './WorkspaceTable.tsx'
 
 export type Jump = (channelId: string, messageId: string) => void
 
@@ -108,6 +111,19 @@ export function useText(url: string | null): FileText {
   return { text, problem: whole && text === null ? NO_WORDS : file?.problem ?? null, away: file?.away ?? false, share: file?.share ?? 0, retry: () => file?.again() }
 }
 
+// So much of a text is drawn, and read of a table: more takes a phone seconds, and its memory.
+const DRAWN = 400_000, READ = 20_000_000
+const drawnOf = (text: string) => (text.length > DRAWN ? text.slice(0, DRAWN) : text)
+const Cut = ({ text }: { text: string }) => text.length > DRAWN && <p className="look-cut" role="note">This is the first part. Download the file to read all of it.</p>
+
+/** A text as it was written, in its language's colours. */
+export const SourceText = ({ lang, text }: { lang: string; text: string }) => (
+  <>
+    <pre className="look-code"><code><FileWords lang={lang} text={drawnOf(text)} /></code></pre>
+    <Cut text={text} />
+  </>
+)
+
 /** In place of a text that is not there: that it is on its way, or why it is not and the way to ask again. */
 export function TextWait({ problem, retry, away = false, share = 0 }: Pick<FileText, 'problem' | 'retry'> & { away?: boolean; share?: number }) {
   if (!problem) return (
@@ -142,26 +158,6 @@ function Picture({ a, url, name, onOpen }: { a: Attachment; url: string; name: s
   )
 }
 
-function parseCsv(text: string, sep: string) {
-  const rows: string[][] = []
-  let row: string[] = []
-  let cell = ''
-  let quoted = false
-  for (let i = 0; i < text.length; i++) {
-    const c = text[i]!
-    if (quoted) {
-      if (c === '"' && text[i + 1] === '"') (cell += '"'), i++
-      else if (c === '"') quoted = false
-      else cell += c
-    } else if (c === '"') quoted = true
-    else if (c === sep) row.push(cell), (cell = '')
-    else if (c === '\n') row.push(cell), rows.push(row), (row = []), (cell = '')
-    else if (c !== '\r') cell += c
-  }
-  if (cell || row.length) row.push(cell), rows.push(row)
-  return rows
-}
-
 function jsonRows(text: string): string[][] | null {
   const value = (() => { try { return JSON.parse(text) as unknown } catch { return null } })()
   if (!Array.isArray(value) || !value.length || value.length > 20_000 || !value.every(row => row && typeof row === 'object' && !Array.isArray(row))) return null
@@ -172,72 +168,8 @@ function jsonRows(text: string): string[][] | null {
   return [head, ...value.map(row => head.map(key => { const v = Object.hasOwn(row, key) ? row[key] : null; return v == null ? '' : typeof v === 'object' ? JSON.stringify(v) : String(v) }))]
 }
 
-function Table({ rows }: { rows: string[][] }) {
-  const [sort, setSort] = useState<{ col: number; dir: 1 | -1 } | null>(null)
-  const [query, setQuery] = useState('')
-  const head = rows[0] ?? [], body = useMemo(() => rows.slice(1), [rows])
-  const numeric = useMemo(() => head.map((_, j) => body.every(r => !r[j] || Number.isFinite(Number(r[j]!.replace(/[,%$£]/g, ''))))), [head, body])
-  const visible = useMemo(() => query.trim() ? narrowed(body, query, row => ({ names: row, also: row.join(' ') })) : body, [body, query])
-  const sorted = useMemo(() => sort ? [...visible].sort((a, b) => {
-    const x = a[sort.col] ?? ''
-    const y = b[sort.col] ?? ''
-    if (!x || !y) return Number(!x) - Number(!y)
-    return (numeric[sort.col] ? Number(x.replace(/[,%$£]/g, '')) - Number(y.replace(/[,%$£]/g, '')) : x.localeCompare(y)) * sort.dir
-  }) : visible, [visible, sort, numeric])
-  return (
-    <>
-    <div className="look-filter"><label><Icon name="search" size={16}/><input dir="auto" type="search" aria-label="Filter table rows" placeholder="Filter rows" value={query} onChange={e => setQuery(e.target.value)}/></label><span className="ws-meta num" role="status">{sorted.length > 500 ? `First 500 of ${sorted.length} rows` : `${sorted.length} of ${body.length} rows`}</span></div>
-    <div className="ws-table-wrap">
-      <table className="ws-table">
-        <thead>
-          <tr>
-            {(head ?? []).map((h, j) => (
-               <th key={j} className={numeric[j] ? 'n' : undefined} aria-sort={sort?.col === j ? (sort.dir === 1 ? 'ascending' : 'descending') : undefined}>
-                <button onClick={() => setSort(sort?.col === j ? { col: j, dir: sort.dir === 1 ? -1 : 1 } : { col: j, dir: 1 })}>
-                  {h}
-                  {sort?.col === j ? (sort.dir === 1 ? ' ↑' : ' ↓') : ''}
-                </button>
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {!sorted.length && <tr><td colSpan={head.length || 1}>No matching rows.</td></tr>}
-          {sorted.slice(0, 500).map((r, i) => (
-            <tr key={i}>
-              {r.map((c, j) => (
-                <td key={j} className={numeric[j] ? 'n num' : undefined}>
-                  {c}
-                </td>
-              ))}
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-    </>
-  )
-}
-
 // One output at full size: the tools for its header and its body, as the Workspace popover
 // (WorkspacePopover.tsx) draws it.
-// His place in each file of a thread's Workspace, per viewer and thread, the newest 20. A PDF's page
-// and a video's time outlive the Workspace closing; a document's scroll is for trips between files
-// while it is open (forgetScrolls): opened again it starts at the top, where a pull moves the sheet.
-const places = new Map<string, Map<string, number>>()
-store.onViewerChange(() => places.clear())
-export function workspacePlaces(viewer: string | undefined, channelId: string) {
-  const key = `${viewer ?? ''}:${channelId}`
-  const kept = places.get(key) ?? new Map<string, number>()
-  places.delete(key)
-  places.set(key, kept)
-  if (places.size > 20) places.delete(places.keys().next().value!)
-  return kept
-}
-export function forgetScrolls(kept: Map<string, number>) {
-  for (const key of [...kept.keys()]) if (key.startsWith('scroll:')) kept.delete(key)
-}
-
 // A file's versions, stepped through: also over a version still covered, which has no other tool.
 export function Versions({ output, v, onV }: { output: Output; v: number; onV: (v: number) => void }) {
   const n = output.versions.length
@@ -261,10 +193,12 @@ export function Versions({ output, v, onV }: { output: Output; v: number; onV: (
 
 // `covered`: a version he has not asked to see (a spoiler still covered). It is never drawn beside or
 // behind the one shown: not compared with, not in the enlarged pictures.
-export function useLook({ output, positions, v, ctx, onV, onJump, onCompose, covered }: { output: Output; positions: Map<string, number>; v: number; ctx: MarkdownContext; onV: (v: number) => void; onJump: (m: Message) => void; /** Words went into the message box. */ onCompose?: () => void; covered?: (a: Attachment) => boolean }) {
+export function useLook({ output, place, v, ctx, onV, onJump, onCompose, covered, onBusy }: { output: Output; place: ItemPlace; /** He is in the middle of a film or a sound: it is not to be taken from him. */ onBusy: (busy: boolean) => void; v: number; ctx: MarkdownContext; onV: (v: number) => void; onJump: (m: Message) => void; /** Words went into the message box. */ onCompose?: () => void; covered?: (a: Attachment) => boolean }) {
   const version = output.versions[Math.min(v, output.versions.length - 1)]!
   const { attachment, message } = version
   const url = attachment.url
+  // The hub signs a link anew each day. A film or a sound that plays goes on from the one it has.
+  const plays = useMemo(() => url, [attachment.id]) // eslint-disable-line react-hooks/exhaustive-deps
   const [compare, setCompare] = useState(false)
   const [source, setSource] = useState(false)
   const [finds, setFinds] = useState(false)
@@ -284,7 +218,8 @@ export function useLook({ output, positions, v, ctx, onV, onJump, onCompose, cov
   // The versions beside a picture are ready before he steps to one, or compares. Of a film that is its still, or what it
   // showed as he left it, where he has a place in it (`left`).
   const [ready] = useState(readyPictures), [left] = useState(() => new Map<string, string>())
-  const stillOf = ({ id, url }: Attachment) => (positions.get(`time:${id}`) ? left.get(id) : posterOf(url))
+  const [seconds] = useState(() => new Map<string, number>())
+  const stillOf = ({ id, url }: Attachment) => ((seconds.size ? seconds.get(id) : place.read('time')) ? left.get(id) : posterOf(url))
   const near = output.versions.filter((x, i) => Math.abs(i - v) < 2 && !covered?.(x.attachment)).flatMap(({ attachment: a }) => {
     const kind = kindOf(a)
     return (kind === 'image' ? a.url : kind === 'video' ? stillOf(a) : undefined) ?? []
@@ -301,64 +236,34 @@ export function useLook({ output, positions, v, ctx, onV, onJump, onCompose, cov
   const reading = useText(textKinds.includes(output.kind) ? url : null)
   const { text } = reading
   const ext = attachment.filename.split('.').pop()?.toLowerCase() ?? ''
-  const rows = useMemo(() => text == null ? null : output.kind === 'table' ? parseCsv(text, ext === 'tsv' ? '\t' : ',') : ext === 'json' ? jsonRows(text) : null, [text, ext, output.kind])
+  const table = useMemo(() => {
+    if (text === null) return null
+    if (output.kind === 'table') return readRows(text, ext === 'tsv' ? '\t' : ',', READ)
+    const rows = ext === 'json' ? jsonRows(text) : null
+    return rows && { rows, more: false }
+  }, [text, ext, output.kind])
   const find = useMemo(() => ({ open: finds, close: () => setFinds(false) }), [finds])
-  // Of a file read line by line it is the line, and it outlives the Workspace closing; another version opens at the same one, and
-  // a log he read to its end at its new end.
-  const place = useMemo(() => {
-    const own = `line:${attachment.id}`, last = `line:${output.key}`
-    return { get: () => positions.get(own) ?? positions.get(last), set: (line: number) => { positions.set(own, line); positions.set(last, line) } }
-  }, [attachment.id, output.key, positions])
-  const lined = text !== null && (output.kind === 'code' ? !rows || source : output.kind === 'markdown' && source)
+  // Of a file read line by line it is the line: each version's own while this is open, and for one he has not read that of the
+  // other, or the end where he had read to it.
+  const [lines] = useState(() => new Map<string, number>())
+  const line = useMemo(() => ({
+    get: () => lines.get(attachment.id) ?? place.read<number>('line'),
+    set: (at: number) => { lines.set(attachment.id, at); place.write('line', at) },
+  }), [attachment.id, lines, place])
   const prev = v > 0 && kindOf(output.versions[v - 1]!.attachment) === 'image' && !covered?.(output.versions[v - 1]!.attachment) ? output.versions[v - 1]! : null
-  // A document's scroll and a video's time come back when he returns to the file (positions).
   const scroller = useRef<HTMLDivElement>(null)
-  const scrollKey = `scroll:${attachment.id}:${source ? 'source' : 'shown'}`
-  // Put back once, as the file is shown: never again under him while he reads or pulls the sheet.
-  const restored = useRef<string | null>(null)
-  const drawnKey = useRef(scrollKey)
-  if (drawnKey.current !== scrollKey) {
-    // The body still holds the version that goes: its place is taken before the next one empties it.
-    const el = scroller.current?.querySelector<HTMLElement>('.ws-table-wrap') ?? scroller.current
-    if (el && restored.current === drawnKey.current) positions.set(drawnKey.current, el.scrollTop)
-    drawnKey.current = scrollKey
-  }
-  useLayoutEffect(() => {
-    const body = scroller.current
-    if (!body || text === null || lined) return
-    const el = body.querySelector<HTMLElement>('.ws-table-wrap') ?? body
-    if (restored.current !== scrollKey) {
-      // Another version of the file opens where he was reading, unless he has a place of his own in it.
-      const before = restored.current?.endsWith(source ? ':source' : ':shown') ? positions.get(restored.current) : undefined
-      restored.current = scrollKey
-      const top = positions.get(scrollKey) ?? before
-      if (top) el.scrollTop = top
-    }
-    const keep = () => positions.set(scrollKey, el.scrollTop)
-    const off = listen(el, 'scroll', keep, { passive: true })
-    // A scroll event comes a frame late: what is kept is where the body is as it goes.
-    return () => { off(); if (drawnKey.current === scrollKey) keep() }
-  }, [text, rows, scrollKey, positions, lined])
+  const asTable = table && (output.kind === 'table' || !source) ? table : null
+  const lined = text !== null && !asTable && (output.kind === 'code' || source)
+  useWordsPlace(scroller, place, text === null || asTable || lined ? null : attachment.id)
+  usePicturePlace(scroller, place, output.kind === 'image' && !compare ? attachment.id : null)
   const media = useRef<HTMLMediaElement>(null)
-  useLayoutEffect(() => {
-    const el = media.current
-    if (!el) return
-    const key = `time:${attachment.id}`
-    const at = positions.get(key)
-    if (at) el.currentTime = at
-    return () => {
-      if (el.ended) positions.delete(key)
-      else if (el.readyState) positions.set(key, el.currentTime)
-      if (!positions.get(key) || !(el instanceof HTMLVideoElement) || el.readyState < 2) return
-      void frameOf(el).then((frame) => {
-        if (!frame || !scroller.current) return
-        URL.revokeObjectURL(left.get(attachment.id) ?? '')
-        const at = URL.createObjectURL(frame)
-        left.set(attachment.id, at)
-        void ready.ask(at)
-      })
-    }
-  }, [url, attachment.id, output.kind, positions, left, ready])
+  const rate = useMediaPlace(media, place, attachment.id, seconds, (id, frame) => {
+    if (!scroller.current) return
+    URL.revokeObjectURL(left.get(id) ?? '')
+    const at = URL.createObjectURL(frame)
+    left.set(id, at)
+    void ready.ask(at)
+  }, onBusy)
   const tools = (
     <>
       <Versions output={output} v={v} onV={onV} />
@@ -372,7 +277,7 @@ export function useLook({ output, positions, v, ctx, onV, onJump, onCompose, cov
           <Icon name="compare" />
         </button>
       )}
-      {(output.kind === 'markdown' || (ext === 'json' && rows)) && (
+      {(output.kind === 'markdown' || (ext === 'json' && table)) && (
         <button className="icon-button" aria-pressed={source} onClick={() => setSource(!source)} aria-label={output.kind === 'markdown' ? 'Show the markdown source' : 'Show the JSON source'} title="Show source">
           <Icon name="file" />
         </button>
@@ -389,7 +294,7 @@ export function useLook({ output, positions, v, ctx, onV, onJump, onCompose, cov
   )
   const body = (
     <>
-      <div className="look-body" ref={scroller}>
+      <div className="look-body" ref={scroller} data-keeps-place={lined ? undefined : ''} tabIndex={0} role="region" aria-label={output.name}>
         {output.kind === 'image' &&
           (compare && prev ? (
             <div className="look-compare">
@@ -403,10 +308,10 @@ export function useLook({ output, positions, v, ctx, onV, onJump, onCompose, cov
           ) : (
             <Picture key={url} a={attachment} url={url} name={output.name} onOpen={() => enlarge(attachment)} />
           ))}
-        {output.kind === 'video' && <MessagePlace.Provider value={message ? { channelId: message.channel_id, messageId: message.id } : null}><PlainVideo key={attachment.id} a={attachment} url={url} player={media as React.RefObject<HTMLVideoElement>} stand={ready.here(stillOf(attachment) ?? '')?.src} /></MessagePlace.Provider>}
-        {output.kind === 'audio' && <div className="look-audio"><AudioPlayer key={url} url={url} name={attachment.filename} media={media} alone /></div>}
+        {output.kind === 'video' && <MessagePlace.Provider value={message ? { channelId: message.channel_id, messageId: message.id } : null}><PlainVideo key={attachment.id} a={attachment} url={plays} player={media as React.RefObject<HTMLVideoElement>} stand={ready.here(stillOf(attachment) ?? '')?.src} /></MessagePlace.Provider>}
+        {output.kind === 'audio' && <div className="look-audio"><AudioPlayer key={attachment.id} url={plays} name={attachment.filename} media={media} rate={rate} alone /></div>}
         {/* Drawn by the app itself (PdfPages, pdf.js), in the browser and the apps alike. */}
-        {output.kind === 'pdf' && <PdfPages key={attachment.id} file={attachment.id} url={url} name={output.name} download={attachment.filename} positions={positions} />}
+        {output.kind === 'pdf' && <PdfPages file={attachment.id} url={url} name={output.name} download={attachment.filename} place={place} />}
         {output.kind === 'file' && (
           <WorkspaceLink file={attachment.id} className="look-file" href={url} download={attachment.filename}>
             <Icon name="file" size={28} />
@@ -416,11 +321,12 @@ export function useLook({ output, positions, v, ctx, onV, onJump, onCompose, cov
         {text === null && textKinds.includes(output.kind) && <TextWait {...reading} />}
         {text !== null && output.kind === 'markdown' && !source && (
           <div className="look-doc">
-            <Markdown text={text.length > 400_000 ? `${text.slice(0, 400_000)}\n…` : text} ctx={ctx} document />
+            <Markdown text={drawnOf(text)} ctx={ctx} document />
+            <Cut text={text} />
           </div>
         )}
-        {rows && (output.kind === 'table' || !source) && <Table key={attachment.id} rows={rows}/>}
-        {lined && <CodeText key={attachment.id} file={attachment.id} name={attachment.filename} lang={languageOf(attachment.filename)} text={text!} find={find} place={place} onAsk={message && onCompose} />}
+        {asTable && <Table {...asTable} place={place} />}
+        {lined && <CodeText key={attachment.id} file={attachment.id} name={attachment.filename} lang={languageOf(attachment.filename)} text={text!} find={find} place={line} onAsk={message && onCompose} />}
       </div>
       {viewer && pictures && <Lightbox items={pictures} start={viewer.start} onClose={() => setViewer(null)} />}
     </>

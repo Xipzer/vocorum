@@ -19,15 +19,15 @@ import { answersOf, answersText, carryPicks, checkBriefing, checkPicks, NEWEST_O
 import { Dialog } from './Dialog.tsx'
 import { LitIcon } from './Empty.tsx'
 import { Icon } from './icons.tsx'
-import { FileWords } from './markdown.tsx'
 import { W } from './menu-words.ts'
 import { typeIntoBox } from './message-box.ts'
 import { appCan, appReady, native } from './native.ts'
 import { timeZone } from './time-format.ts'
 import { isPhone } from './viewport.ts'
 import { Coming, PageWaits } from './LoadingRows.tsx'
-import { usePageArrival } from './page-arrival.ts'
-import { TextWait, useText } from './Workspace.tsx'
+import type { ItemPlace } from './item-places.ts'
+import { usePageArrival, wordsOf } from './page-arrival.ts'
+import { SourceText, TextWait, useText } from './Workspace.tsx'
 import { VersionStep, WorkspaceLink } from './WorkspaceAction.tsx'
 import { Frame } from './Frame.tsx'
 import { answerTargetReady, pageLink, pageSrc, type ItemVersion, type WorkspaceItem } from './workspace-items.ts'
@@ -127,6 +127,8 @@ function readDraft(viewer: string, thread: string, item: WorkspaceItem, id: stri
   }
   return null
 }
+/** By what a page's words are asked for (page-arrival.ts). */
+export const pageFile = (version: ItemVersion): [string, string] => [fileId(version) ?? version.at, wordsOf(version.url)]
 /** How many of a form's questions he has picked on this device and not sent. */
 export function pickedHere(thread: string, item: WorkspaceItem, form: string): number {
   const viewer = reader(thread)
@@ -146,7 +148,7 @@ const outside = (value: unknown) => {
 }
 
 /** The header tools and the body for one version of a page. `onCompose`: words went into the message box. */
-export function usePage({ thread, item, v, display, onV, onCompose }: { thread: string; item: WorkspaceItem; v: number; display: Display; onV: (v: number) => void; onCompose: () => void }) {
+export function usePage({ thread, item, place, onBusy, v, display, onV, onCompose }: { thread: string; item: WorkspaceItem; place: ItemPlace; /** He types in it, or a film plays. */ onBusy: (busy: boolean) => void; v: number; display: Display; onV: (v: number) => void; onCompose: () => void }) {
   const version: ItemVersion = item.versions[Math.min(v, item.versions.length - 1)]!
   const link = pageLink(version)
   // An app from before it could frame pages (its policy allows no frame at all) offers the download.
@@ -189,18 +191,22 @@ export function usePage({ thread, item, v, display, onV, onCompose }: { thread: 
   useEffect(() => {
     const onMessage = (e: MessageEvent) => {
       const el = frame.current
-      const page = el?.contentWindow
-      if (!el || !page || e.source !== page) return
+      const shown = el?.contentWindow
+      if (!el || !shown || e.source !== shown) return
       const m = e.data as Rpc | null
       if (!m || typeof m !== 'object' || m.jsonrpc !== '2.0' || typeof m.method !== 'string' || m.id === undefined) return
-      const reply = (result: object) => page.postMessage({ jsonrpc: '2.0', id: m.id, result }, '*')
-      const refuse = (message: string, code = -32000) => page.postMessage({ jsonrpc: '2.0', id: m.id, error: { code, message } }, '*')
+      const reply = (result: object) => shown.postMessage({ jsonrpc: '2.0', id: m.id, result }, '*')
+      const refuse = (message: string, code = -32000) => shown.postMessage({ jsonrpc: '2.0', id: m.id, error: { code, message } }, '*')
       const state = live.current
       if (m.method === 'ui/initialize') {
         state.kit = kitOf(m.params)
         return reply({ protocolVersion: PROTOCOL, hostInfo: { name: 'Vocorum', version: '1' }, hostCapabilities: { openLinks: {}, message: { text: {} } }, hostContext: hostContext(el, state.display, { v: state.v, newest: state.newest }, state.kit) })
       }
       if (m.method === 'ping') return reply({})
+      // What it asks for after it was put as he left it, and before he presses something himself, he asked for long ago.
+      if (page.current.returns() && /^(ui\/(message|open-link)|vocorum\/(action|briefing\/send))$/.test(m.method)) { page.current.tell('asked'); return refuse('Not now.') }
+      if (/^(ui\/(message|open-link)|vocorum\/action)$/.test(m.method)) page.current.tell('asked')
+      if (m.method === 'vocorum/briefing/state') page.current.tell('answers')
       if (m.method === 'vocorum/tip') {
         const told = (m.params ?? {}) as { id?: unknown; done?: unknown }
         const id = PAGE_TIPS.find((one) => one === told.id)
@@ -215,6 +221,7 @@ export function usePage({ thread, item, v, display, onV, onCompose }: { thread: 
         if (performance.now() - state.said < MESSAGE_EVERY_MS) return refuse('Too soon after the last message.')
         // Into his message box, under the page's name; he reads it and presses Send.
         if (!typeIntoBox(`[${state.title}] ${words}`)) return refuse('There is no message box to write in here.')
+        page.current.tell('sent')
         state.said = performance.now()
         state.onCompose()
         return reply({})
@@ -250,7 +257,11 @@ export function usePage({ thread, item, v, display, onV, onCompose }: { thread: 
         lastAction.current = { attachment: state.attachment, at: performance.now() }
         // The hub hands it to the machine that published the page, and says whether its agent took it.
         return void call<{ result: 'done' | 'unanswered' }>(`/client/threads/${state.thread}/workspace/${state.item}/actions`, { method: 'POST', json: { v: state.v, attachment: state.attachment, name, data: data ?? null } }).then(
-          (answer) => (answer.result === 'done' ? reply({}) : refuse('The agent did not answer.')),
+          (answer) => {
+            if (answer.result !== 'done') return refuse('The agent did not answer.')
+            if (frame.current === el) page.current.tell('sent')
+            reply({})
+          },
           (error: unknown) => refuse(error instanceof ApiError && error.status === 404 ? 'This hub does not take actions from pages yet.' : failureText(error, 'The action could not be sent.')),
         )
       }
@@ -324,7 +335,9 @@ export function usePage({ thread, item, v, display, onV, onCompose }: { thread: 
     return () => window.removeEventListener('message', onMessage)
   }, [])
 
-  const arrival = usePageArrival(frame, { key: identity, thread, id: attachment ?? version.at, url: version.url, src, on: Boolean(src) && frames && !source })
+  const arrival = usePageArrival(frame, { key: identity, thread, id: attachment ?? version.at, url: version.url, src, on: Boolean(src) && frames && !source, place, onBusy })
+  const page = useRef(arrival)
+  page.current = arrival
 
   // The page hears when the size it is shown at, its display mode or the app's theme changes.
   useEffect(() => {
@@ -348,7 +361,12 @@ export function usePage({ thread, item, v, display, onV, onCompose }: { thread: 
     }
   }, [source, display, identity, arrival.src, item.v, tips])
 
-  const again = () => setReloads((r) => r + 1)
+  // Loaded anew it is as its agent made it, with the words he typed in it.
+  const again = () => {
+    const left = place.read<{ steps?: unknown[][] }>('page')
+    if (left?.steps) place.write('page', { ...left, steps: left.steps.filter((step) => step[1] !== 'press') })
+    setReloads((r) => r + 1)
+  }
   const n = item.versions.length
   const target = (at: number) => {
     const file = item.versions[at]
@@ -409,9 +427,7 @@ export function usePage({ thread, item, v, display, onV, onCompose }: { thread: 
           {text === null ? (
             <TextWait {...reading} />
           ) : (
-            <pre className="look-code">
-              <code><FileWords lang="html" text={text} /></code>
-            </pre>
+            <SourceText lang="html" text={text} />
           )}
         </div>
       ) : !frames ? (

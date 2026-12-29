@@ -1,5 +1,5 @@
 // The Workspace keeps his place in each file: a document's scroll and a video's time come back when
-// he switches files and back; a video's time also when he closes the Workspace and opens it again.
+// he switches files and back, and when he closes the Workspace and opens it again.
 import { execFileSync } from 'node:child_process'
 import { AttachmentBuilder, type ThreadChannel } from 'discord.js'
 import type { Page } from 'playwright-core'
@@ -64,10 +64,8 @@ test.skipIf(!enabled)('a document\'s scroll and a video\'s time come back across
     await pick(p, 'sample-report.md')
     await pop(p).getByRole('button', { name: 'Close', exact: true }).click()
     await pop(p).waitFor({ state: 'detached' })
-    // Opened again, a document starts at its top (a phone's sheet is pulled from there); a video keeps its time.
     await openWorkspace(p)
-    await p.waitForTimeout(150)
-    expect(await body(p).evaluate((el) => Math.round(el.scrollTop))).toBe(0)
+    await expect.poll(() => body(p).evaluate((el) => Math.round(el.scrollTop))).toBe(400)
     await pick(p, 'sample-clip.webm')
     await expect.poll(() => pop(p).locator('video').evaluate((el) => Math.round((el as HTMLVideoElement).currentTime * 10) / 10)).toBe(2.5)
   } finally { await p.context().close() }

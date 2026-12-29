@@ -20,6 +20,7 @@ import { forgetStart } from './kept-start.ts'
 import { forgetFleet } from './kept-fleet.ts'
 import { forgetFaces, openFaces } from './kept-faces.ts'
 import { forgetPages, keepPagesOf, openPages } from './kept-pages.ts'
+import { forgetItemPlaces, keepPlacesOf, openPlaces } from './item-places.ts'
 import { forgetScreens, openScreens, readScreen } from './kept-screens.ts'
 import { forgetPreviews, openPreviews, previewsChanged, previewsOf } from './kept-previews.ts'
 
@@ -66,6 +67,7 @@ const done = (tx: IDBTransaction) => new Promise<void>((resolve, reject) => { tx
 
 /** Signed in as `who` on this hub: this person's kept pages are read, and kept from now on. */
 export function openMessages(who: string) {
+  openPlaces(who)
   if (!available() || owner === who) return ready
   openPreviews(who)
   openPages(who)
@@ -115,6 +117,7 @@ previewsOf(() => {
 /** The chats he may read now, by the hub's word: what is kept of any other goes. */
 export function keepOnly(who: string, readable: (channelId: string) => boolean) {
   keepPagesOf(who, readable)
+  keepPlacesOf(who, readable)
   void ready.then(async () => {
     if (owner !== who) return
     const gone = [...pages.keys()].filter((id) => !readable(id))
@@ -413,6 +416,7 @@ export async function forgetMessages() {
   const start = Promise.all([forgetStart(), forgetFaces(), forgetPreviews(), forgetPages(), forgetScreens()])
   generation++
   owner = null
+  forgetItemPlaces()
   try {
     forgetLastOwner()
     forgetAhead()

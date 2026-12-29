@@ -20,6 +20,7 @@
 // Nothing is held where that would be wrong:
 // - in a chat, and in an agent's words as they come in: they follow their end by rules of their own (follow.ts);
 // - in a log at its end (role="log"): its page keeps the newest line in view;
+// - in a file of the Workspace (data-keeps-place): its reader knows his place by its words, its page or its row (item-places.ts);
 // - in a field: its browser keeps the caret in view;
 // - in code or a table that only scrolls sideways: nothing in it goes up or down;
 // - in a box that scrolls in another, by that other: it is one row there, and has a hold of its own;
@@ -162,7 +163,7 @@ type Holder = {
   atRest: (run: () => void) => void
 }
 const holders = new WeakMap<Node, Holder>()
-const CHAT = '.chat-history', OWN = `${CHAT}, textarea, [contenteditable]`
+const CHAT = '.chat-history', OWN = `${CHAT}, textarea, [contenteditable], [data-keeps-place]`
 const hasOwn = (el: Element) => followsByItself(el) || el.matches(OWN)
 /** A log keeps its newest line in view by itself. It stands at its end within this, as Logs.tsx has it. */
 const LOG = '[role="log"]', LOG_END = 24

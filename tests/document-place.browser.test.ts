@@ -24,6 +24,8 @@ for (const size of ['desktop', 'phone'] as const) {
       await body.locator('h1', { hasText: 'Pass 2' }).waitFor()
       await expect.poll(() => at()).toBe(600)
       await at(900)
+      // WebKit moves it a moment later where no finger did.
+      await p.waitForTimeout(300)
       await pop.getByRole('button', { name: 'Older version' }).click()
       await body.locator('h1', { hasText: 'Pass 1' }).waitFor()
       await expect.poll(() => at()).toBe(600)

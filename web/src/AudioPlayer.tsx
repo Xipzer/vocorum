@@ -12,7 +12,7 @@ import { handling } from './perf.ts'
 import { playingFile } from './VoiceMini.tsx'
 import { SPEEDS, voiceClock } from './waveform.ts'
 
-export function AudioPlayer({ url, name, media, alone }: { url: string; name: string; /** The element, for who keeps its place. */ media?: RefObject<HTMLMediaElement | null>; /** The one thing in its panel. */ alone?: boolean }) {
+export function AudioPlayer({ url, name, media, rate = 1, alone }: { url: string; name: string; /** The element, for who keeps its place. */ media?: RefObject<HTMLMediaElement | null>; /** The speed he had it at. */ rate?: number; /** The one thing in its panel. */ alone?: boolean }) {
   const own = useRef<HTMLAudioElement>(null)
   const audio = (media ?? own) as RefObject<HTMLAudioElement | null>
   const fill = useRef<HTMLElement>(null)
@@ -20,7 +20,7 @@ export function AudioPlayer({ url, name, media, alone }: { url: string; name: st
   // Whole seconds: the line itself is drawn each frame, without a render.
   const [at, setAt] = useState(0)
   const [total, setTotal] = useState(0)
-  const [speed, setSpeed] = useState(0)
+  const [speed, setSpeed] = useState(() => Math.max(0, SPEEDS.indexOf(rate)))
   const [muted, setMuted] = useState(false)
   const [failed, setFailed] = useFailed()
   const waits = useSoundWaits(audio, playing), file = useOwnSound(url, audio), gone = useHubGone()

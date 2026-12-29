@@ -39,12 +39,13 @@ import { popSheetMotion } from './motion.ts'
 import { arrives, heightGlides, sizeGlides, sizeOf, standing } from './size-glide.ts'
 import { leave, shortAgo } from './text.ts'
 import { PHONE, useMediaQuery } from './viewport.ts'
-import { forgetScrolls, itemId, kindOf, useLook, useOutputs, Versions, workspacePlaces, type Kind, type Output } from './Workspace.tsx'
+import { askAhead } from './arrival.ts'
+import { itemKey, placeIn, standsAt, stoodAt, type ItemPlace } from './item-places.ts'
+import { itemId, kindOf, useLook, useOutputs, Versions, type Kind, type Output } from './Workspace.tsx'
 import { WorkspaceList, type ListForm, type ListKind, type ListRow } from './WorkspaceList.tsx'
-import { pickedHere, usePage } from './WorkspacePage.tsx'
+import { pageFile, pickedHere, usePage } from './WorkspacePage.tsx'
 import { MailFrame, mailRow } from './WorkspaceMail.tsx'
 import { siteState, useSite } from './WorkspaceSite.tsx'
-import { standsAt, stoodAt } from './site-places.ts'
 import { dismissForm, firstWaiting, pageSrc, seen, setShowing, unseen, useWorkspaceItems, useWorkspaceRead, type WorkspaceItem } from './workspace-items.ts'
 import { WaitLine } from './WaitRing.tsx'
 
@@ -118,6 +119,19 @@ const versionsOf = (i: Item) => i.output?.versions.length ?? (i.hub!.site ? 1 : 
 // Published versions keep their numbers even when an earlier file is gone.
 const versionAt = (i: Item, index: number) => i.hub?.versions[index]?.v ?? index + 1
 const newest = (i: Item) => versionAt(i, versionsOf(i) - 1)
+
+// A version is fetched before it takes the place of the one he looks at. A film is not: it is long, and nothing plays.
+function ahead(i: Item, at: number, signal: AbortSignal, covered: (a: Attachment) => boolean): Promise<unknown> {
+  const a = i.output?.versions[at]?.attachment, page = i.output || i.hub?.site ? undefined : i.hub?.versions[at]
+  if (page) return askAhead(...pageFile(page), signal)
+  // Nothing of one still covered is asked for.
+  if (!a || covered(a)) return Promise.resolve()
+  switch (kindOf(a)) {
+    case 'markdown': case 'table': case 'code': return askAhead(a.url.split('?')[0]!, a.url, signal)
+    case 'image': return new Promise((here) => { const img = new Image(); img.onload = img.onerror = here; img.src = a.url })
+    default: return Promise.resolve()
+  }
+}
 
 // The menu opens the latest file. A renewed download link for the same
 // attachment is still that file. A site keeps its address across publishes.
@@ -217,10 +231,7 @@ const Popover = memo(function Popover({ channelId, ctx, leaves = false, onGone, 
   const machineName = useMachineName()
   const published = useWorkspaceItems(channelId, true)
   const itemsRead = useWorkspaceRead(channelId)
-  // Keep places, not documents, for trips between files and for the Workspace opened again.
   const viewer = useStore(d => d.state?.me.id)
-  const positions = useMemo(() => workspacePlaces(viewer, channelId), [channelId, viewer])
-  useEffect(() => () => forgetScrolls(positions), [positions])
   const items = useMemo<Item[]>(
     () => [
       ...published.filter((i) => i.versions.length || i.site).map((i) => ({ id: i.id, title: i.title, hub: i, ...(i.kind === 'doc' && { output: hubOutput(i) }) })),
@@ -294,18 +305,32 @@ const Popover = memo(function Popover({ channelId, ctx, leaves = false, onGone, 
   const show = (next: Item, nv = versionsOf(next) - 1, push = true) => setWorkspaceItem(viewer ?? '', channelId, addressOf(next, nv), push && next.id !== item?.id)
   const [menuAt, setMenuAt] = useState<SheetSpec['at'] | null>(null)
   const [other, setOther] = useState<SheetSpec | null>(null)
-  // On the newest version when a newer one arrives: that one is shown. On an older one he chose, he stays.
+  // What he left in the thing itself, and how large it stood around it (item-places.ts).
+  const itemAt = item ? itemKey(item.id, Boolean(item.hub)) : null
+  const place = useMemo(() => placeIn(channelId, itemAt ?? ''), [channelId, itemAt, viewer]) // eslint-disable-line react-hooks/exhaustive-deps
+  // On the newest version when a newer one arrives: that one is shown, once it is here to be shown, and not while he types in
+  // this one or is in the middle of a film. On an older one he chose, he stays.
+  const [busy, setBusy] = useState(false)
   const latest = item ? newest(item) : 0
   const was = useRef<{ id: string; latest: number } | null>(null)
   useEffect(() => {
     // Keep the list live, but advance the reader on its own history entry.
     // Replacing the menu's entry would undo the advance on Escape or Back.
-    if (menuAt || left) return
+    if (menuAt || left || busy) return
     const before = was.current
     was.current = item ? { id: item.id, latest } : null
-    if (item && before?.id === item.id && latest > before.latest && versionAt(item, v) === before.latest) setWorkspaceItem(viewer ?? '', channelId, addressOf(item, versionsOf(item) - 1), false)
+    if (!item || before?.id !== item.id || latest <= before.latest || versionAt(item, v) !== before.latest) return
+    const gone = new AbortController(), at = versionsOf(item) - 1
+    // Until then this one still is the newest he has: whatever ends the wait begins it anew.
+    was.current = before
+    void ahead(item, at, gone.signal, covered).then(() => {
+      if (gone.signal.aborted) return
+      was.current = { id: item.id, latest }
+      setWorkspaceItem(viewer ?? '', channelId, addressOf(item, at), false)
+    })
+    return () => gone.abort()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [item?.id, latest, menuAt])
+  }, [item?.id, latest, menuAt, busy, v])
   // The hub keeps the newest version of an agent's item he has looked at, and an agent asking
   // him to look at the one on screen marks nothing.
   const hubItem = item?.hub
@@ -566,15 +591,14 @@ const Popover = memo(function Popover({ channelId, ctx, leaves = false, onGone, 
   // the viewport, including when the open sheet rotates or changes layout.
   // An email opens high enough to be read: at the peek its Send stood there without its words.
   const [stop, setStop] = useState(kind === 'email' ? 1 : 0)
-  // A live site he comes back to stands as large as he left it.
-  const liveSite = item?.hub?.site ? item.id : null
+  // What he comes back to stands as large as he left it.
   useLayoutEffect(() => {
-    const left = liveSite && stoodAt(channelId, liveSite)
+    const left = itemAt && stoodAt(channelId, itemAt)
     if (!left) return
     setStop(left.stop)
     pickMode(left.mode)
-  }, [channelId, liveSite])
-  useEffect(() => { if (liveSite) standsAt(channelId, liveSite, { stop, mode }) }, [channelId, liveSite, stop, mode])
+  }, [channelId, itemAt])
+  useEffect(() => { if (itemAt) standsAt(channelId, itemAt, { stop, mode }) }, [channelId, itemAt, stop, mode])
   const [pull, setPull] = useState<number | null>(null)
   const stood = useRef<ReturnType<typeof standing> | null>(null)
   /** Out of the finger, to one of its heights: to its own as it is by then, unless another is given. */
@@ -683,13 +707,13 @@ const Popover = memo(function Popover({ channelId, ctx, leaves = false, onGone, 
       {item ? (
         <Failsafe of={`${item.id}@${v}`} instead={() => <>{head(null)}<div className="wsp-body"><NotLoaded>This could not be shown.</NotLoaded></div></>}>
         {item.output ? (
-          <FileFrame key={`${item.id}:${item.output.kind}`} output={item.output} positions={positions} v={v} ctx={ctx} onV={(nv) => show(item, nv, false)} onJump={(m) => onJump(channelId, m.id)} onCompose={() => (phone ? close() : setMode('panel'))} head={head} covered={covered} onAsk={(a) => { if (box.current?.contains(document.activeElement)) box.current.focus({ preventScroll: true }); setAsked(new Set(asked).add(a.id)) }} />
+          <FileFrame key={`${item.id}:${item.output.kind}`} output={item.output} place={place} onBusy={setBusy} v={v} ctx={ctx} onV={(nv) => show(item, nv, false)} onJump={(m) => onJump(channelId, m.id)} onCompose={() => (phone ? close() : setMode('panel'))} head={head} covered={covered} onAsk={(a) => { if (box.current?.contains(document.activeElement)) box.current.focus({ preventScroll: true }); setAsked(new Set(asked).add(a.id)) }} />
         ) : item.hub!.site ? (
           <SiteFrame key={item.id} thread={channelId} item={item.hub!} onCompose={() => (phone ? rests(0) : setMode('panel'))} head={head} />
         ) : item.hub!.kind === 'email' ? (
-          <MailFrame key={item.id} thread={channelId} item={item.hub!} v={v} onV={(nv) => show(item, nv, false)} head={head} />
+          <MailFrame key={item.id} thread={channelId} item={item.hub!} place={place} v={v} onV={(nv) => show(item, nv, false)} head={head} />
         ) : (
-          <PageFrame key={item.id} thread={channelId} item={item.hub!} v={v} display={phone ? (sheetAt === 'full' ? 'fullscreen' : 'inline') : mode === 'panel' ? 'inline' : 'fullscreen'} onV={(nv) => show(item, nv, false)} onCompose={() => (phone ? rests(0) : setMode('panel'))} head={head} />
+          <PageFrame key={item.id} thread={channelId} item={item.hub!} place={place} onBusy={setBusy} v={v} display={phone ? (sheetAt === 'full' ? 'fullscreen' : 'inline') : mode === 'panel' ? 'inline' : 'fullscreen'} onV={(nv) => show(item, nv, false)} onCompose={() => (phone ? rests(0) : setMode('panel'))} head={head} />
         )}
         </Failsafe>
       ) : (
@@ -714,7 +738,7 @@ const Popover = memo(function Popover({ channelId, ctx, leaves = false, onGone, 
 // asks for it: the Workspace opens on the thread's newest file by itself, and that is no asking.
 // Covered, its viewer is not there at all, so nothing of the file is drawn, linked or fetched, and the
 // header keeps only the way to its other versions. Each version is asked for by itself.
-type FrameProps = { output: Output; positions: Map<string, number>; v: number; ctx: MarkdownContext; onV: (v: number) => void; onJump: (m: Message) => void; onCompose: () => void; head: (tools: ReactNode) => ReactNode; covered: (a: Attachment) => boolean }
+type FrameProps = { output: Output; place: ItemPlace; onBusy: (busy: boolean) => void; v: number; ctx: MarkdownContext; onV: (v: number) => void; onJump: (m: Message) => void; onCompose: () => void; head: (tools: ReactNode) => ReactNode; covered: (a: Attachment) => boolean }
 function FileFrame({ onAsk, ...frame }: FrameProps & { onAsk: (a: Attachment) => void }) {
   const file = frame.output.versions[Math.min(frame.v, frame.output.versions.length - 1)]!.attachment
   if (!frame.covered(file)) return <Frame {...frame} />
@@ -731,8 +755,8 @@ function FileFrame({ onAsk, ...frame }: FrameProps & { onAsk: (a: Attachment) =>
 
 // One item: its viewer's tools in the header, its body below. Its source and compare switches start
 // afresh with each item.
-function Frame({ output, positions, v, ctx, onV, onJump, onCompose, head, covered }: FrameProps) {
-  const look = useLook({ output, positions, v, ctx, onV, onJump, onCompose, covered })
+function Frame({ output, place, onBusy, v, ctx, onV, onJump, onCompose, head, covered }: FrameProps) {
+  const look = useLook({ output, place, onBusy, v, ctx, onV, onJump, onCompose, covered })
   return (
     <>
       {head(look.tools)}
@@ -742,8 +766,8 @@ function Frame({ output, positions, v, ctx, onV, onJump, onCompose, head, covere
 }
 
 // A page an agent wrote, live: its frame fills the body, its tools the header.
-function PageFrame({ thread, item, v, display, onV, onCompose, head }: { thread: string; item: WorkspaceItem; v: number; display: 'inline' | 'fullscreen'; onV: (v: number) => void; onCompose: () => void; head: (tools: ReactNode) => ReactNode }) {
-  const page = usePage({ thread, item, v, display, onV, onCompose })
+function PageFrame({ thread, item, place, onBusy, v, display, onV, onCompose, head }: { thread: string; item: WorkspaceItem; place: ItemPlace; onBusy: (busy: boolean) => void; v: number; display: 'inline' | 'fullscreen'; onV: (v: number) => void; onCompose: () => void; head: (tools: ReactNode) => ReactNode }) {
+  const page = usePage({ thread, item, place, onBusy, v, display, onV, onCompose })
   const body = useRef<HTMLDivElement>(null)
   const phone = useMediaQuery(PHONE)
   // In a short sheet the header and version notice can take the whole

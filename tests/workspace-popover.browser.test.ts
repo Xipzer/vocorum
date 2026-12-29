@@ -281,6 +281,8 @@ for (const theme of ['vocorum', 'dark']) for (const interruption of ['resize', '
       await place.evaluate(el => { el.scrollTop = 90 })
       const top = () => place.evaluate(el => Math.round(el.scrollTop))
       expect(await top()).toBe(90)
+      // His move is known once it was drawn: WebKit tells of it late when no finger made it.
+      await expect.poll(() => p.evaluate(() => (localStorage.getItem('ws-places') ?? '').includes('"words":{'))).toBe(true)
       const edge = await rect(p, '.wsp-resize')
       const handle = pop(p).locator('.wsp-resize')
       await handle.evaluate(el => el.addEventListener('pointerdown', e => el.setAttribute('data-pointer', String((e as PointerEvent).pointerId)), { once: true }))

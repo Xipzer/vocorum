@@ -10,12 +10,30 @@ import { Icon } from './icons.tsx'
 import { Lightbox, type Viewable } from './Media.tsx'
 import { Coming, PageWaits } from './LoadingRows.tsx'
 import { useWhenBack } from './hub-away.ts'
-import { drawnPages, openPdf, type PdfDoc } from './pdf.ts'
+import type { ItemPlace } from './item-places.ts'
+import { drawnPages, openPdf, type PageSize, type PdfDoc } from './pdf.ts'
 import { listen } from './perf.ts'
 import { motion } from './text.ts'
 
 // A page that could not be drawn, for the viewer: a picture that will not load, so its name stands there.
 const NONE = 'data:,'
+
+/** The page at the top of the view, and how much of it is above that. */
+type PageAt = { page: number; share: number }
+function pageAt(el: HTMLElement): PageAt | undefined {
+  if (el.scrollTop <= 0) return
+  const top = el.getBoundingClientRect().top
+  for (const page of el.querySelectorAll<HTMLElement>('[data-page]')) {
+    const r = page.getBoundingClientRect()
+    if (r.bottom > top) return { page: Number(page.dataset['page']), share: (top - r.top) / r.height }
+  }
+  return
+}
+function goTo(el: HTMLElement, { page, share }: PageAt) {
+  const pages = el.querySelectorAll<HTMLElement>('[data-page]'), r = pages[Math.min(page, pages.length) - 1]?.getBoundingClientRect()
+  const by = r?.height ? r.top - el.getBoundingClientRect().top + share * r.height : 0
+  if (Math.abs(by) >= 1) el.scrollTop += by
+}
 
 function centre(el: HTMLElement, n: number) {
   const page = el.querySelector<HTMLElement>(`[data-page="${n}"]`)
@@ -23,11 +41,13 @@ function centre(el: HTMLElement, n: number) {
   return page
 }
 
-export function PdfPages({ file, url, name, download, positions }: { file: string; url: string; name: string; download: string; positions: Map<string, number> }) {
+export function PdfPages({ file, url, name, download, place }: { file: string; url: string; name: string; download: string; place: ItemPlace }) {
   // Keyed by immutable attachment. Renew the download link without tearing
   // down a loaded document or an enlarged page when the signature changes.
-  const [source, setSource] = useState(url)
+  const [source, setSource] = useState({ file, url })
+  if (source.file !== file) setSource({ file, url })
   const [doc, setDoc] = useState<PdfDoc | null>(null)
+  const [sizes, setSizes] = useState<PageSize[]>([])
   const [failed, setFailed] = useState(false)
   const [away, setAway] = useState(false)
   const [small, setSmall] = useState<Record<number, string>>({})
@@ -37,30 +57,35 @@ export function PdfPages({ file, url, name, download, positions }: { file: strin
   const box = useRef<HTMLDivElement>(null)
   const returning = useRef<number | null>(null)
   const [attempt, setAttempt] = useState(0)
-  const retry = useCallback(() => (setSource(url), setAttempt((n) => n + 1)), [url])
-  useEffect(() => { if (failed) setSource(url) }, [failed, url])
+  const retry = useCallback(() => (setSource({ file, url }), setAttempt((n) => n + 1)), [file, url])
+  useEffect(() => { if (failed) setSource((was) => (was.url === url ? was : { file, url })) }, [failed, file, url])
   useWhenBack(failed, retry)
 
+  // The one shown stays until the next version of the file is open.
+  const held = useRef<AbortController | null>(null)
+  useEffect(() => () => held.current?.abort(), [])
   useEffect(() => {
     let live = true
     const gone = new AbortController()
-    setDoc(null)
     setFailed(false)
-    setSmall({})
-    setBig({})
-    setViewer(null)
-    setAt(1)
-    openPdf(source, { told: (is) => live && setAway(is), gone: gone.signal }).then(
+    openPdf(source.url, { told: (is) => live && setAway(is), gone: gone.signal, sized: (all) => held.current === gone && setSizes(all) }).then(
       (d) => {
-        if (live) setDoc(d)
-        else d.close()
+        if (!live) return d.close()
+        held.current?.abort()
+        held.current = gone
+        setSmall({})
+        setBig({})
+        setViewer(null)
+        setAt((n) => Math.min(n, d.sizes.length))
+        setSizes(d.sizes)
+        setDoc(d)
       },
       () => live && setFailed(true),
     )
     return () => {
       live = false
       setAway(false)
-      gone.abort()
+      if (held.current !== gone) gone.abort()
     }
   }, [source, attempt])
 
@@ -69,6 +94,10 @@ export function PdfPages({ file, url, name, download, positions }: { file: strin
     const el = box.current
     if (!doc || !el) return
     const jobs = new Map<number, AbortController>()
+    // The page he looks at has the line to itself; its neighbours come after it.
+    let begun = () => {}
+    const sight = new Promise<void>((done) => { begun = done })
+    const inSight = (page: Element) => { const r = page.getBoundingClientRect(), of = el.getBoundingClientRect(); return !of.height || (r.bottom > of.top && r.top < of.bottom) }
     const resize = new ResizeObserver(entries => {
       for (const e of entries) {
         const n = Number((e.target as HTMLElement).dataset['page'])
@@ -76,9 +105,10 @@ export function PdfPages({ file, url, name, download, positions }: { file: strin
         jobs.get(n)?.abort()
         const job = new AbortController()
         jobs.set(n, job)
-        void doc.draw(n, e.contentRect.width * devicePixelRatio, job.signal).then(src => {
+        const looked = inSight(e.target), drawn = () => doc.draw(n, e.contentRect.width * devicePixelRatio, job.signal).then(src => {
           if (!job.signal.aborted) setSmall(s => ({ ...s, [n]: src }))
         }, () => {})
+        void (looked ? drawn().then(begun) : sight.then(() => job.signal.aborted ? undefined : drawn()))
       }
     })
     const seen = new IntersectionObserver(
@@ -104,8 +134,7 @@ export function PdfPages({ file, url, name, download, positions }: { file: strin
         if (r.bottom >= middle) return setAt(Number(page.dataset['page']))
       }
     }
-    const resume = positions.get(file)
-    if (resume && centre(el, resume)) setAt(resume)
+    track()
     const unlisten = listen(el, 'scroll', track, { passive: true })
     return () => {
       seen.disconnect()
@@ -113,11 +142,32 @@ export function PdfPages({ file, url, name, download, positions }: { file: strin
       for (const job of jobs.values()) job.abort()
       unlisten()
     }
-  }, [doc, positions, file])
+  }, [doc])
 
-  useEffect(() => {
-    if (doc) positions.set(file, at)
-  }, [doc, positions, file, at])
+  // His place, put back when the pages are drawn anew: opened again, turned, another size of page above, the next version.
+  const mine = useRef(place.read<PageAt>('pdf')), set = useRef(-1)
+  useLayoutEffect(() => {
+    const el = box.current
+    if (!doc || !el) return
+    const put = () => {
+      if (!mine.current) return
+      goTo(el, mine.current)
+      set.current = el.scrollTop
+    }
+    put()
+    let width = el.clientWidth, height = el.clientHeight
+    // Turned, or given its height: before that there is nothing to scroll.
+    const turns = new ResizeObserver(() => { if (el.clientWidth) { width = el.clientWidth; height = el.clientHeight; put() } })
+    turns.observe(el)
+    const read = () => {
+      if (el.scrollTop === set.current || el.clientWidth !== width) return
+      set.current = el.scrollTop
+      place.write('pdf', mine.current = pageAt(el))
+    }
+    const off = listen(el, 'scroll', read, { passive: true })
+    // A move can be told of a frame late: what is kept is where the pages are as they go.
+    return () => { if (el.clientHeight === height) read(); turns.disconnect(); off() }
+  }, [doc, sizes, place])
 
   // The modal releases focus on unmount. Restore the page in the same commit
   // as the pager, before the reader is visible again.
@@ -143,12 +193,12 @@ export function PdfPages({ file, url, name, download, positions }: { file: strin
         {away && <Coming share={0} away />}
       </div>
     )
-  const count = doc.sizes.length
-  const items: Viewable[] = doc.sizes.map((s, i) => ({ url: big[i + 1] ?? small[i + 1] ?? (big[i + 1] === null ? NONE : ''), small: small[i + 1], name: `${name}, page ${i + 1} of ${count}`, width: s.width, height: s.height, file: { url, name: download } }))
+  const count = sizes.length
+  const items: Viewable[] = sizes.map((s, i) => ({ url: big[i + 1] ?? small[i + 1] ?? (big[i + 1] === null ? NONE : ''), small: small[i + 1], name: `${name}, page ${i + 1} of ${count}`, width: s.width, height: s.height, file: { url, name: download } }))
   return (
     <div className="look-pdf pdf-view">
-      <div className="pdf-pages" ref={box} role="document" aria-label={name}>
-        {doc.sizes.map((s, i) => (
+      <div className="pdf-pages" ref={box} data-keeps-place="" tabIndex={0} role="document" aria-label={name}>
+        {sizes.map((s, i) => (
           <button key={i} type="button" className="pdf-page" data-page={i + 1} style={{ aspectRatio: `${s.width} / ${s.height}`, maxWidth: s.width * 2 }} onClick={() => setViewer(i)} aria-label={`Page ${i + 1} of ${count}: enlarge`}>
             {small[i + 1] && <img src={small[i + 1]} alt="" draggable={false} />}
           </button>

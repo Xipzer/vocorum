@@ -65,7 +65,7 @@
     user-select: none;
     -webkit-touch-callout: none;
   }
-  :where(.message .markdown, .step-reasoning, .text-file-body, .look-body :is(.markdown, .look-code, .ws-table), input, textarea, [contenteditable='true'], .settings-version) {
+  :where(.message .markdown, .step-reasoning, .text-file-body, .look-body :is(.markdown, .look-code, .ws-table), .wsm-scroll, input, textarea, [contenteditable='true'], .settings-version) {
     -webkit-user-select: text;
     user-select: text;
   }

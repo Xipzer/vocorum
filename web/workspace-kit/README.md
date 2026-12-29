@@ -305,6 +305,10 @@ spec's text shows a single item). The host must accept a list; the kit sends one
 It answers `ping` and `ui/resource-teardown` with `{}`. Requests the host does not answer settle
 as failed after 15 seconds (3 for the greeting). Messages are only accepted from the parent window.
 
+A page comes back as he left it: its scroll, what he typed and what he opened, by pressing the same things again
+(`web/public/page-frame.js`). Until he then presses something himself, `ui/message`, `ui/open-link`, `vocorum/action` and
+`vocorum/briefing/send` are refused with "Not now.", so a page that asks by itself has to ask again after his press.
+
 ### Serving it
 
 The content host serves `/kit/v<N>/…` with `Cache-Control: public, max-age=0,

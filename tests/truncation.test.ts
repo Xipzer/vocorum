@@ -120,6 +120,7 @@ const ONE_LINE: Array<[why: string, rules: string[]]> = [
     'styles/37-agent-markdown.css: .kv-table tbody th',
     'styles/40-workspace.css: .ws-table th button',
     'styles/40-workspace.css: .ws-table td',
+    'styles/40-workspace.css: .ws-widest',
     'styles/41-tables-block-rhythm.css: .md-table.kv-table tbody .short',
     'styles/41-tables-block-rhythm.css: .md-table .num',
     'styles/41-tables-block-rhythm.css: .md-table thead th.fit',

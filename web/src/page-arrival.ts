@@ -12,6 +12,7 @@ import { Arrival, arrivalOf } from './arrival.ts'
 import { keepWorkspacePage, readPage } from './kept-pages.ts'
 import { appCan, appPlatform, native } from './native.ts'
 import { onBack } from './hub-away.ts'
+import type { ItemPlace } from './item-places.ts'
 
 /** The few lines the frame begins with are asked for again after this. */
 const FRAME_MS = 10_000
@@ -23,6 +24,9 @@ const KEPT_MS = 700
 // until the app says that it answers for a page's films too.
 const hands = () => native && !/^(windows|android)$/.test(appPlatform() ?? '') && !appCan('workspace-films')
 
+/** What a page is asked for by, and where: its words without its films and pictures. */
+export const wordsOf = (url: string) => `${url}${url.includes('?') ? '&' : '?'}page=1`
+
 export type PageArrival = {
   /** Where the frame begins. */
   src: string | null
@@ -33,10 +37,14 @@ export type PageArrival = {
   coming: { what: 'page' | 'film'; share: number; away: boolean } | null
   onLoad: () => void
   retry: () => void
+  /** To the page: `asked`, it asked for something; `sent`, that went to its agent; `answers`, what he picks in it is kept already. */
+  tell: (what: 'asked' | 'sent' | 'answers') => void
+  /** What he did in it is done again, and he pressed nothing in it since: what it asks for now is not his asking. */
+  returns: () => boolean
 }
 
 /** The page of file `id` in `frame`. `key`: this showing of it. `url`: the file; `src`: the address it has as a page. */
-export function usePageArrival(frame: RefObject<HTMLIFrameElement | null>, { key, thread, id, url, src, on }: { key: string; thread: string; id: string; url: string; src: string | null; on: boolean }): PageArrival {
+export function usePageArrival(frame: RefObject<HTMLIFrameElement | null>, { key, thread, id, url, src, on, place, onBusy }: { key: string; thread: string; id: string; url: string; src: string | null; on: boolean; place: ItemPlace; onBusy: (busy: boolean) => void }): PageArrival {
   const [here, setHere] = useState(false)
   const [, changed] = useState(0)
   const [slow, setSlow] = useState(false)
@@ -46,15 +54,15 @@ export function usePageArrival(frame: RefObject<HTMLIFrameElement | null>, { key
   const page = useRef<Arrival | null>(null)
   const began = useRef(false)
   const wait = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
-  const live = useRef({ url, src })
-  live.current = { url, src }
+  const line = useRef<MessagePort | undefined>(undefined), returns = useRef(false)
+  const live = useRef({ url, src, onBusy })
+  live.current = { url, src, onBusy }
 
   useEffect(() => {
     if (!on || !src) return
     let current = true
     let feed: (() => void) | undefined
-    const small = `${url}${url.includes('?') ? '&' : '?'}page=1`
-    const arrival = page.current = arrivalOf(id, small)
+    const arrival = page.current = arrivalOf(id, wordsOf(url))
     const tell = () => { if (current) { feed?.(); changed((n) => n + 1) } }
     let leave = () => {}
     // What this device has kept is there before a question is asked.
@@ -90,15 +98,21 @@ export function usePageArrival(frame: RefObject<HTMLIFrameElement | null>, { key
 
     const onMessage = (e: MessageEvent) => {
       const shown = frame.current?.contentWindow
-      if (!shown || e.source !== shown || (e.data as { vocorum?: unknown } | null)?.vocorum !== 'frame') return
+      const said = e.data as { vocorum?: unknown; keeps?: unknown } | null
+      if (!shown || e.source !== shown) return
+      if (said?.vocorum === 'own') returns.current = false
+      if (said?.vocorum !== 'frame') return
       began.current = true
       clearTimeout(wait.current)
-      const line = new MessageChannel()
+      const channel = new MessageChannel()
       port?.close()
-      port = line.port1
+      line.current = port = channel.port1
       films.length = 0
       nextFilm()
-      shown.postMessage({ vocorum: 'page' }, '*', [line.port2])
+      shown.postMessage({ vocorum: 'page' }, '*', [channel.port2])
+      const left = place.read<{ steps?: unknown[] }>('page') ?? null
+      returns.current = Boolean(said.keeps && left?.steps?.length)
+      port.postMessage({ place: left })
       if (hands()) port.postMessage({ hand: true })
       const sign = new URL(src, location.href).search.slice(1)
       const words = new TextDecoder()
@@ -117,9 +131,11 @@ export function usePageArrival(frame: RefObject<HTMLIFrameElement | null>, { key
         port!.postMessage({ end: true })
         void keepWorkspacePage(thread, id, arrival.parts)
       }
-      port.onmessage = ({ data }: MessageEvent<{ drawn?: boolean; film?: unknown }>) => {
+      port.onmessage = ({ data }: MessageEvent<{ drawn?: boolean; film?: unknown; place?: object | null; busy?: unknown }>) => {
         if (!current) return
         if (data.drawn) setHere(true)
+        if (data.busy !== undefined) live.current.onBusy(data.busy === true)
+        if (data.place !== undefined) place.write('page', data.place ?? undefined)
         if (typeof data.film === 'string' && /^\d{1,4}$/.test(data.film)) {
           const { url: file } = live.current, n = data.film
           const again = films.findIndex((f) => f.n === n)
@@ -146,6 +162,9 @@ export function usePageArrival(frame: RefObject<HTMLIFrameElement | null>, { key
       leave()
       noFilm()
       port?.close()
+      line.current = undefined
+      returns.current = false
+      live.current.onBusy(false)
       film.current = null
       setHere(false)
       setSlow(false)
@@ -168,6 +187,8 @@ export function usePageArrival(frame: RefObject<HTMLIFrameElement | null>, { key
     coming: coming && (slow || coming.arrival.away || coming.what === 'film') ? { what: coming.what, share: coming.arrival.share, away: coming.arrival.away } : null,
     // Loaded, and not a word from it: what loaded was the refusal of a line that is gone.
     onLoad: () => { if (!began.current) anew(Math.min(FRAME_MS, 1000 * 2 ** turn)) },
+    tell: (what) => line.current?.postMessage({ [what]: true }),
+    returns: () => returns.current,
     retry: () => { page.current?.again(); film.current?.again(); if (!began.current) setTurn((n) => n + 1) },
   }
 }

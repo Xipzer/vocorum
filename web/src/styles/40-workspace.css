@@ -61,6 +61,15 @@ svg.flip {
   min-height: 0;
   overflow: auto;
 }
+/* Clicked or reached by Tab, the keys scroll it. */
+.look-body,
+.pdf-pages,
+.ws-table-wrap {
+  outline: none;
+}
+:is(.look-body, .pdf-pages, .ws-table-wrap):focus-visible {
+  box-shadow: inset 0 0 0 2px var(--accent-mark);
+}
 .look-image {
   display: block;
   max-width: 100%;
@@ -267,6 +276,13 @@ pre.code-text {
 .upside { rotate: 180deg; }
 .code-text::highlight(code-find), .code-text *::highlight(code-find) { background-color: rgb(var(--accent-rgb) / 0.3); }
 .code-text::highlight(code-found), .code-text *::highlight(code-found) { background-color: var(--accent); color: var(--on-accent); }
+/* The end of what is drawn of a long text. */
+.look-cut {
+  margin: 0;
+  padding: 12px 16px 24px;
+  font: 400 13px/18px var(--font);
+  color: var(--text-muted);
+}
 /* What a table shows of itself: a field over it, and how many rows are left. */
 .look-filter {
   flex: none;
@@ -351,6 +367,20 @@ pre.code-text {
 }
 .ws-table .n {
   text-align: right;
+}
+/* As wide as the longest cell of its column, also while that row is not drawn. */
+.ws-widest {
+  display: block;
+  height: 0;
+  padding: 0 12px;
+  overflow: hidden;
+  visibility: hidden;
+  font: 400 13px/18px var(--font);
+  white-space: nowrap;
+}
+.ws-table .ws-gap {
+  padding: 0;
+  border: 0;
 }
 @media (hover: hover) {
   .ws-table tbody tr:hover td {

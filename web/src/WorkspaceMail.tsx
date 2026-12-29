@@ -14,7 +14,9 @@ import { SendButton } from './SendButton.tsx'
 import { useLayerPress } from './Sheet.tsx'
 import { useStore } from './store.ts'
 import { headDay } from './text.ts'
+import type { ItemPlace } from './item-places.ts'
 import { TextWait, useText } from './Workspace.tsx'
+import { useWordsPlace } from './words-place.ts'
 import { VersionStep } from './WorkspaceAction.tsx'
 import type { ListForm } from './WorkspaceList.tsx'
 import { answerTargetReady, decideMail, type MailDecision, type WorkspaceItem } from './workspace-items.ts'
@@ -88,11 +90,13 @@ function standing(m: ItemMail, mailbox: string, now: number): { words: string; t
   }
 }
 
-export function MailFrame({ thread, item, v, onV, head }: { thread: string; item: WorkspaceItem; v: number; onV: (v: number) => void; head: (tools: ReactNode) => ReactNode }) {
+export function MailFrame({ thread, item, v, place, onV, head }: { thread: string; place: ItemPlace; item: WorkspaceItem; v: number; onV: (v: number) => void; head: (tools: ReactNode) => ReactNode }) {
   const n = item.versions.length, version = item.versions[v]!, newest = version.v === item.v
   const owner = useStore((d) => d.state?.hub_owner !== false)
   const reading = useText(version.url)
   const draft = useMemo(() => read(reading.text), [reading.text])
+  const scroller = useRef<HTMLDivElement>(null)
+  useWordsPlace(scroller, place, draft && `${version.v}`)
   const mail = newest && item.mail?.v === version.v ? item.mail : null
   const [asking, setAsking] = useState(false)
   const [words, setWords, asked, sent] = useTyped(`mail:${thread}:${item.id}`, '')
@@ -171,7 +175,7 @@ export function MailFrame({ thread, item, v, onV, head }: { thread: string; item
         )}
         {says && <p className={`wsm-says${says.tone ? ` is-${says.tone}` : ''}`} role="status">{says.waits ? <WaitLine>{says.words}</WaitLine> : says.words}</p>}
         {!draft && reading.text === null ? <TextWait {...reading} /> : !draft ? <NotLoaded>This draft could not be read, so it cannot be sent.</NotLoaded> : (
-          <div className="wsm-scroll" tabIndex={0} role="region" aria-label="The email">
+          <div className="wsm-scroll" ref={scroller} data-keeps-place="" tabIndex={0} role="region" aria-label="The email">
             {draft.why && mail?.state === 'waiting' && <p className="wsm-why"><b>Why it asks:</b> <bdi>{draft.why}</bdi></p>}
             <dl className="wsm-head">
               <dt>To</dt><dd><People people={draft.to} wrote={writer(draft)} /></dd>
