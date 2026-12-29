@@ -251,7 +251,8 @@ const SHORTCUTS: Array<[string, string]> = [
   ['↑ / ↓ in the sidebar', 'Move focus without opening a conversation. Enter opens it.'],
   [`${mod} Alt ↑ / ↓`, 'Previous or next server'],
   [`${mod} 1-9`, 'Jump by rail position, starting with Direct Messages when available'],
-  [`${mod} [ / ]`, 'Back or forward'],
+  // On many keyboards (German, French, Spanish) no key alone writes a bracket.
+  [mod === 'Ctrl' ? 'Alt ← / →' : `${mod} [ / ]`, 'Back or forward'],
   [`${mod} I`, 'Inbox'],
   [`${mod} Shift E`, 'Mark the top Inbox entry read'],
   [`${mod} P`, 'Pinned Messages'],

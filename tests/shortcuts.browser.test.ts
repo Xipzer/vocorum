@@ -130,15 +130,54 @@ test.skipIf(!ready)("Esc closes a message's menu and the arrows move through it,
   await expect(page.evaluate(() => document.activeElement?.tagName)).resolves.not.toBe('TEXTAREA')
 })
 
-// Playwright knows an English keyboard alone: the browser gets these as a Russian and an Arabic one give them.
-test.skipIf(!ready)('the keys are the same ones on a keyboard for another script', async () => {
-  await open()
+// Playwright knows an English keyboard alone: the browser gets the keys of any other as that one gives them. 2 is Ctrl, 4 Cmd, 8 Shift.
+const keyboard = async () => {
   const cdp = await page.context().newCDPSession(page)
   const press = async (key: string, code: string, modifiers = process.platform === 'darwin' ? 4 : 2) => {
     const pressed = { key, code, modifiers, windowsVirtualKeyCode: code.startsWith('Key') ? code.charCodeAt(3) : 0 }
-    await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', ...pressed, ...(modifiers ? {} : { text: key }) })
+    await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', ...pressed, ...(modifiers & 6 ? {} : { text: key }) })
     await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', ...pressed })
   }
+  return { cdp, press }
+}
+
+test.skipIf(!ready)('a German and a French keyboard: signs that need a second key, and one that waits for the next letter', async () => {
+  await open()
+  const { cdp, press } = await keyboard(), box = page.locator('.composer textarea'), sheet = page.getByRole('dialog', { name: 'Keyboard shortcuts' })
+  const chord = process.platform === 'darwin' ? 4 : 2
+  // German / is Shift+7, French / is Shift+: beside it. What the sheet names has a key on them: a bracket has none.
+  for (const code of ['Digit7', 'Period']) {
+    await press('/', code, chord | 8)
+    await sheet.waitFor()
+    if (process.platform !== 'darwin') expect(await sheet.innerText()).not.toMatch(/[[\]]/)
+    await press('/', code, chord | 8)
+    await sheet.waitFor({ state: 'detached' })
+  }
+  // A command, a person and an emoji are asked for by the sign, whatever key wrote it (@ comes with AltGr).
+  await box.fill('')
+  for (const [sign, code, shift] of [['/', 'Digit7', 8], ['@', 'KeyQ', 0]] as const) {
+    await box.focus()
+    await press(sign, code, shift)
+    await page.getByRole('option').first().waitFor()
+    await page.keyboard.press('Escape')
+    await box.fill('')
+  }
+  // The code mark waits for a space: until then it is only shown, and what is pressed meanwhile sends nothing.
+  await box.focus()
+  await cdp.send('Input.imeSetComposition', { text: '`', selectionStart: 1, selectionEnd: 1 })
+  await cdp.send('Input.insertText', { text: '`' })
+  await page.keyboard.type('ls')
+  await cdp.send('Input.imeSetComposition', { text: '`', selectionStart: 1, selectionEnd: 1 })
+  await cdp.send('Input.insertText', { text: '`' })
+  expect(await box.inputValue()).toBe('`ls`')
+  await box.fill('')
+  await cdp.detach()
+})
+
+// A Russian keyboard and an Arabic one.
+test.skipIf(!ready)('the keys are the same ones on a keyboard for another script', async () => {
+  await open()
+  const { cdp, press } = await keyboard()
   const box = page.locator('.composer textarea'), switcher = page.locator('.switcher')
   await press('л', 'KeyK')
   await switcher.waitFor()
