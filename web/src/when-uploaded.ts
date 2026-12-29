@@ -70,6 +70,11 @@ export function letGo(t: TakenBack) {
   try { keepText(PREFIX + t.nonce, JSON.stringify(t)) } catch { unkept.set(t.nonce, t) }
   return ask(t)
 }
+const WORD_WAIT = 1_500
+/** Whether it has gone out after all: its answer can have been lost on the way here. Without the hub's word it has not, and the
+ *  hub is asked on. */
+export const wentOut = async (t: TakenBack) =>
+  await Promise.race([letGo(t).catch(() => undefined), new Promise<undefined>((go) => window.setTimeout(go, store.data.online ? WORD_WAIT : 0))]) === 'sent'
 /** Whether the hub still has to answer that for this one. */
 export const lettingGo = (nonce: string) => unkept.has(nonce) || localStorage.getItem(PREFIX + nonce) !== null
 /** The hub can be reached again. `not`: those whose message is still on the list here (uploads.ts takes them back whole). */

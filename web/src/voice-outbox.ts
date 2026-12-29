@@ -34,7 +34,7 @@ import { sendFeedback } from './haptics.ts'
 import { replyIn, setReply } from './reply.ts'
 import { partsKey } from './upload-parts.ts'
 import { DROPPED } from './upload-stop.ts'
-import { letGo as hubLetGo, stillUp, VOICE_IN_PARTS, WHEN_UPLOADED } from './when-uploaded.ts'
+import { stillUp, VOICE_IN_PARTS, WHEN_UPLOADED, wentOut } from './when-uploaded.ts'
 import { HOLD_AFTER, heldChanged, holdsSends, holdsUnsent, ownsUnsent } from './unsent.ts'
 import { hubTook, onTurns, placeAtHub, takesTurns, turnsMoved, UNREAD, waitsTurn } from './turns.ts'
 import { damagedHere, UnreadableFile, unread } from './unreadable-file.ts'
@@ -224,13 +224,8 @@ function offer(kept: VoiceDraft) {
 // Sends he pressed for show as sending; one going again by itself keeps saying it waits.
 const pressed = new Set<string>()
 // He takes back one the hub was told of: it is not to send it either. Whether it has, which he is told then.
-const LET_GO_WAIT = 1_500
-const sentThere = async (d: VoiceDraft) => {
-  if (!d.handed && !mayBeThere(d.nonce!)) return false
-  const said = hubLetGo({ owner: writer()!, nonce: d.nonce!, channelId: voiceChannel(d.key), keys: [], uploads: d.handed ? [d.handed] : [] }).catch(() => undefined)
-  // Without its word it is asked on, and what he deleted goes from here.
-  return await Promise.race([said, new Promise<undefined>((go) => window.setTimeout(go, store.data.online ? LET_GO_WAIT : 0))]) === 'sent'
-}
+const sentThere = async (d: VoiceDraft, told = Boolean(d.handed || mayBeThere(d.nonce!))) =>
+  told && await wentOut({ owner: writer()!, nonce: d.nonce!, channelId: voiceChannel(d.key), keys: [], uploads: d.handed ? [d.handed] : [] })
 // Those going again by themselves, until the message is asked for: Delete, which their rows offer, ends the try and
 // takes the note out.
 const stops = new Map<string, () => void>()
@@ -854,9 +849,11 @@ if (typeof window !== 'undefined') {
     const undo = () => {
       const box = voiceBox(d.key), again = String(BigInt(d.nonce!) + 1n), key = heldKey(box, again), { blob, name, meta, words, start } = d
       store.notice('Message deleted', { label: 'Undo', run: () => {
-        if (!owner()) return
-        if (d.reply && !replyIn(m.channel_id)) setReply(m.channel_id, { id: d.reply, ping: d.ping ?? true })
-        void keepVoice({ key, nonce: again, blob, name, meta, words, start }).catch(store.failed)
+        if (owner()) void sentThere(d, true).then((sent) => {
+          if (sent || !owner()) return
+          if (d.reply && !replyIn(m.channel_id)) setReply(m.channel_id, { id: d.reply, ping: d.ping ?? true })
+          return keepVoice({ key, nonce: again, blob, name, meta, words, start })
+        }).catch(store.failed)
       } })
     }
     const discard = async () => {

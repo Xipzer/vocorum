@@ -41,7 +41,7 @@ import { sendFeedback } from './haptics.ts'
 import { cameUp, keptPicture, pictureIs, uploadId, upSince } from './sent-files.ts'
 import { currentInput, draftOf, inputGeneration, inputOwner, writer } from './input-owner.ts'
 import { UnreadableFile } from './unreadable-file.ts'
-import { letGo, uploadsOf } from './when-uploaded.ts'
+import { letGo, uploadsOf, wentOut } from './when-uploaded.ts'
 import { leftMoved, mayBeThere } from './left-behind.ts'
 import { HOLD_AFTER, heldChanged, heldCount, holdsSends, holdsUnsent, onHeld, ownsUnsent, sendHeld } from './unsent.ts'
 
@@ -1312,10 +1312,12 @@ function act(o: Outgoing, generation: number, retrying: boolean) {
     store.dropNonce(o.channelId, o.nonce)
     // Back in the box as with Cancel, and not on its way again: that takes his Send.
     store.notice('Message deleted', { label: 'Undo', run: () => {
-      if (!activeWriter(o.owner, generation)) return
-      answersAgain(o)
-      wordsBack(o)
-      void files.then((all) => holds.back(o, all, draftOf(o.channelId))).catch(store.failed)
+      if (activeWriter(o.owner, generation)) void wentOut(ofHub(o)).then((sent) => {
+        if (sent || !activeWriter(o.owner, generation)) return
+        answersAgain(o)
+        wordsBack(o)
+        return files.then((all) => holds.back(o, all, draftOf(o.channelId)))
+      }).catch(store.failed)
     } })
   }
 }

@@ -49,7 +49,7 @@ function AskCard({ ask, finish }: { ask: Ask; finish: (run: () => void) => void 
   const [picking, setPicking] = useState(false)
   // Closed before it went, the same question opens with his words.
   const [left] = useState(() => keptAt<string>(`ask:${ask.threads[0] ?? ''}:${ask.text}`))
-  const [text, setText] = useState(left.get() ?? ask.text)
+  const [text, setText] = useState(left.get() || ask.text)
   // Each time it was not sent is said anew, also with the same words.
   const [error, setError] = useState({ words: '', time: 0 })
   const id = chosen ?? own

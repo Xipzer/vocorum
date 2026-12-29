@@ -260,3 +260,62 @@ test.skipIf(!behaviour)('what he wrote beside a message to forward is there when
     expect(await note.inputValue()).toBe('Please read this')
   } finally { await p.context().close() }
 }, 60_000)
+
+test.skipIf(!behaviour)('a file taken out with no line and taken back is the hub\'s too once there is one', async () => {
+  const p = await open('desktop')
+  try {
+    const big = path.join(path.dirname(pictures[0]!), 'shot-9.bin')
+    fs.writeFileSync(big, Buffer.alloc(3_000_000, 7))
+    await attach(p, [big])
+    await p.context().setOffline(true)
+    await p.locator('.upload-tile').first().hover()
+    await p.locator('.upload-tile').first().getByRole('button', { name: 'Remove Attachment' }).click()
+    await undo(p, 'File removed').click()
+    await p.waitForTimeout(500)
+    await p.context().setOffline(false)
+    await expect.poll(() => p.locator('.upload-tile:not(.busy)').count(), { timeout: 40_000 }).toBe(1)
+    // What he took out is let go of there meanwhile.
+    await p.waitForTimeout(1500)
+    await box(p).fill('With the file')
+    await box(p).press('Enter')
+    await expect.poll(async () => (await last(p))?.attachments.map((a) => a.filename), { timeout: 15_000 }).toEqual(['shot-9.bin'])
+  } finally { await p.context().close() }
+}, 120_000)
+
+test.skipIf(!behaviour)('a message that had reached the hub and is deleted before that is heard: Undo says so, and puts nothing into the box', async () => {
+  const t = await f.demo.kimaki.threads.create({ name: 'Heard late' })
+  const p = await open('desktop', t.id)
+  try {
+    // He sends himself what waits: such a row has Delete.
+    await p.evaluate(() => localStorage.setItem('send:hold', '1'))
+    let away = false
+    const lines = new Set<() => Promise<void>>()
+    await p.routeWebSocket(/./, (line) => {
+      if (away) return void line.close()
+      line.connectToServer()
+      lines.add(() => line.close())
+    })
+    await p.route(/\/client\//, async (r) => {
+      if (away) return r.abort('connectionreset')
+      if (r.request().method() !== 'POST' || !/\/channels\/\d+\/messages$/.test(r.request().url())) return r.fallback()
+      away = true
+      for (const close of lines) await close()
+      expect((await r.fetch()).status()).toBe(200)
+      await r.abort('connectionreset')
+    })
+    await p.reload()
+    await box(p).waitFor()
+    await box(p).fill('Heard once')
+    await box(p).press('Enter')
+    await p.locator('.message.waiting').getByRole('button', { name: 'Delete' }).click({ timeout: 30_000 })
+    await undo(p, 'Message deleted').waitFor()
+    away = false
+    await p.evaluate(() => window.dispatchEvent(new Event('online')))
+    await p.locator('.message', { hasText: 'Heard once' }).waitFor({ timeout: 8_000 })
+    await undo(p, 'Message deleted').click()
+    await p.getByText('It was already sent').first().waitFor()
+    await p.waitForTimeout(1000)
+    expect(await p.locator('.message', { hasText: 'Heard once' }).count()).toBe(1)
+    expect(await box(p).inputValue()).toBe('')
+  } finally { await p.context().close() }
+}, 120_000)

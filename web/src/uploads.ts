@@ -190,8 +190,8 @@ outbox.onRelease((key) => {
   },
   back: async (o, files, box) => {
     const [note, ...rest] = files[0] && outbox.isNote(files[0].key) ? files : [undefined, ...files]
-    rest.forEach((u, i) => draftFiles.again(box, u!, i))
-    if (note?.file) await noteInto(box, o.nonce, note.file, note.note, (o.marks ?? []).flatMap(({ at, n }) => rest[n - 1] ? [{ at, key: rest[n - 1]!.key }] : []))
+    const keys = rest.map((u, i) => draftFiles.again(box, u!, i))
+    if (note?.file) await noteInto(box, o.nonce, note.file, note.note, (o.marks ?? []).flatMap(({ at, n }) => keys[n - 1] ? [{ at, key: keys[n - 1]! }] : []))
   },
 })
 
