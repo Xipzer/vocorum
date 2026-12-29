@@ -32,7 +32,7 @@ const available = () => typeof indexedDB !== 'undefined'
 const { open: database, drop } = keptDb(DB, 1, (r) => {
   r.result.createObjectStore('rows', { keyPath: ['owner', 'id'] })
   r.result.createObjectStore('bytes')
-})
+}, true)
 async function change(run: (rows: IDBObjectStore, bytes: IDBObjectStore) => void) {
   const tx = (await database()).transaction(['rows', 'bytes'], 'readwrite')
   run(tx.objectStore('rows'), tx.objectStore('bytes'))

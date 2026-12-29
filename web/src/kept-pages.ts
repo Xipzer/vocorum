@@ -15,7 +15,7 @@ const available = () => typeof indexedDB !== 'undefined'
 const { open: database, drop } = keptDb(DB, 1, (r) => {
   r.result.createObjectStore('rows', { keyPath: ['owner', 'id'] })
   r.result.createObjectStore('bytes')
-})
+}, true)
 const answered = <T>(request: IDBRequest<T>) => new Promise<T>((resolve, reject) => { request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error) })
 
 /** Every row is looked at, and goes with its bytes when `keep` says no. Newest first. */

@@ -61,7 +61,7 @@ const { open: database, drop } = keptDb(DB, 2, (r, was) => {
   if (!was) store.createIndex('owner', 'owner')
   // A save needs the age and size of the other pages, never their message bodies.
   store.createIndex('bounds', ['owner', 'channelId', 'savedAt', 'bytes'])
-})
+}, true)
 const done = (tx: IDBTransaction) => new Promise<void>((resolve, reject) => { tx.oncomplete = () => resolve(); tx.onabort = tx.onerror = () => reject(tx.error) })
 
 /** Signed in as `who` on this hub: this person's kept pages are read, and kept from now on. */

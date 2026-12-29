@@ -36,14 +36,14 @@ const MOST = 300
 
 let generation = 0
 const available = () => typeof indexedDB !== 'undefined'
-const moment = () => keeping(new Promise<void>((done) => (typeof requestIdleCallback === 'function' ? requestIdleCallback(() => done(), { timeout: 1000 }) : setTimeout(done, 30))))
+const moment = () => keeping(new Promise<void>((done) => (typeof requestIdleCallback === 'function' ? requestIdleCallback(() => done(), { timeout: 1000 }) : setTimeout(done, 30))), true)
 export const settled = <T>(r: IDBRequest<T>) => new Promise<T>((resolve, reject) => { r.onsuccess = () => resolve(r.result); r.onerror = () => reject(r.error) })
 export const written = (tx: IDBTransaction) => new Promise<void>((resolve, reject) => { tx.oncomplete = () => resolve(); tx.onabort = tx.onerror = () => reject(tx.error) })
 
 /** Also of the hub's last answer as it came (kept-answer.ts): the two go together. */
 export const ANSWER = 'answer'
 
-const { open, drop } = keptDb(DB, 2, (r, was) => { for (const name of [STORE, ANSWER].slice(was)) r.result.createObjectStore(name) })
+const { open, drop } = keptDb(DB, 2, (r, was) => { for (const name of [STORE, ANSWER].slice(was)) r.result.createObjectStore(name) }, true)
 export const database = open
 
 /** `now`: the app is being put away, so no room is left between the pieces. `still`: he is signed in here yet, asked as

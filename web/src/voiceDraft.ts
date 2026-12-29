@@ -2,7 +2,7 @@
 import { appForget, appHasMore, appLeft, appLetGo, type LeftTake } from './app-mic.ts'
 import type { Going } from './busy-contract.ts'
 import type { KeptFile } from './draft.ts'
-import { keptDb, onBytesLost, onceRead, opens } from './device-db.ts'
+import { keeping, keptDb, onBytesLost, onceRead, opens, sure } from './device-db.ts'
 import { currentInput, inputGeneration, writer } from './input-owner.ts'
 import { storable, unpack, withBlobs, type Packed } from './idb-blobs.ts'
 import { damagedHere } from './unreadable-file.ts'
@@ -85,7 +85,8 @@ export async function upgradeVoice(guild: string, user: string, hub: string) {
 // original bytes independently of the editable draft, in the same database cleared on sign-out.
 export type TargetDraft = { id: string; text: string; body: string; files: { key: string; name: string; bytes: Blob; upload: string; description: string }[] }
 const targetFrom = (t: TargetDraft | undefined) => t && { ...t, files: t.files.map((f) => ({ ...f, bytes: unpack(f.bytes) as Blob })) }
-export async function targetDraft(box: string, action?: { keep: TargetDraft } | { release: string }) {
+export const targetDraft: typeof askTarget = (...args) => surely(() => askTarget(...args))
+async function askTarget(box: string, action?: { keep: TargetDraft } | { release: string }) {
   const current = voiceOwner(box)
   const keep = action && 'keep' in action ? action.keep : undefined
   const db = await (keep ? forBytes() : database())
@@ -273,7 +274,8 @@ export async function listVoice(prepare?: (d: VoiceDraft) => boolean): Promise<V
 // `fragments`: the nonce whose encoder fragments belong to this take and go
 // with this write. A later state write never names them: a newer recording
 // can hold fragments under the same box and nonce.
-export async function saveVoice(key: string, d?: VoiceDraft, from?: string, fragments?: string, expected?: { draft: VoiceDraft; current?: () => boolean }) {
+export const saveVoice: typeof putVoice = (...args) => surely(() => putVoice(...args))
+async function putVoice(key: string, d?: VoiceDraft, from?: string, fragments?: string, expected?: { draft: VoiceDraft; current?: () => boolean }) {
   const before = expected?.draft
   const next = d && d.nonce && key === sentKey(voiceBox(key), d.nonce) ? { ...d, revision: revisionOf(d) } : d
   const db = await forBytes(), identity = await keepsIdentity(db)
@@ -333,6 +335,11 @@ const piecesOf = (db: IDBDatabase, box: string, nonce: string) => new Promise<Ma
 })
 const lockName = (box: string, nonce: string) => `vocorum-recording:${box}:${nonce}`
 let generation = 0
+// Undone as he left the app: once more, on a connection that answers (device-db.ts), and never for one who has signed out meanwhile.
+const surely = <T>(write: () => Promise<T>) => {
+  const session = generation
+  return sure(async () => { if (session !== generation) throw new Error('Signed out meanwhile.'); return write() })
+}
 const active = new Set<string>()
 /** By a take's nonce, until it is stored: what the microphone gave, in its order. Each piece as its bytes, as soon as
  *  they are read: the page loses every Blob it holds when iOS ends the process that has them (device-db.ts). */
@@ -383,7 +390,7 @@ export function recordVoice(box: string, nonce: string, warn: () => void, words?
         return unpack({ bytes, type: blob.type })
       }
       const written = chunk instanceof Blob ? read(chunk) : unpack(chunk)
-      pending = pending.then(async () => {
+      pending = keeping(pending.then(async () => {
         if (failed) return
         const piece = await written
         // The one that is being written as storage's process ends is refused; the next connection takes it.
@@ -392,7 +399,7 @@ export function recordVoice(box: string, nonce: string, warn: () => void, words?
           if (piece !== chunk) throw e
           say()
         })
-      }).catch(failure)
+      })).catch(failure)
     },
     async finish(save?: () => Promise<unknown>) {
       try {
@@ -590,7 +597,8 @@ type FileGuard = { expected: string | null; revision?: string; current: () => bo
 export class FileGuardRefused extends Error {
   constructor() { super('The saved files changed.') }
 }
-export async function saveFiles(key: string, files: KeptFile[], guard?: FileGuard, mine?: (key: string) => boolean) {
+export const saveFiles: typeof putFiles = (...args) => surely(() => putFiles(...args))
+async function putFiles(key: string, files: KeptFile[], guard?: FileGuard, mine?: (key: string) => boolean) {
   const session = generation, db = await forBytes()
   let present = files.length > 0
   let original: StoredFile[] | undefined
@@ -643,7 +651,8 @@ export async function saveFiles(key: string, files: KeptFile[], guard?: FileGuar
  * never in both or in none, however the page ends. Their bytes stay where they lie: a big file needs no room
  * twice, and one that is on its way up stays readable (WebKit's Blob from storage dies with its row).
  */
-export async function moveFiles(from: string, to: string, keys: readonly string[]) {
+export const moveFiles: typeof changeRow = (...args) => surely(() => changeRow(...args))
+async function changeRow(from: string, to: string, keys: readonly string[]) {
   const db = await database()
   let emptied = false, moved = false
   await new Promise<void>((resolve, reject) => {

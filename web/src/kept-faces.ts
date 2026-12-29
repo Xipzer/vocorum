@@ -41,7 +41,7 @@ const tell = () => { for (const l of listeners) l() }
 let ready: Promise<void> = Promise.resolve()
 
 const available = () => typeof indexedDB !== 'undefined'
-const { open: database, drop } = keptDb(DB, 1, (r) => void r.result.createObjectStore(STORE, { keyPath: ['owner', 'path'] }))
+const { open: database, drop } = keptDb(DB, 1, (r) => void r.result.createObjectStore(STORE, { keyPath: ['owner', 'path'] }), true)
 const pathOf = (src: string) => src.split('?')[0]!
 const versioned = (src: string) => src.includes('?v=')
 

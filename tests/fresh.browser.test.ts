@@ -1,6 +1,6 @@
 // An open page moves to the hub's new build by itself: after the hub is updated and the page's
 // connection comes back, a page in use stays as it is, and reloads into the new build once it
-// is hidden. An app on a computer does so while its window is hidden, and on a phone at the return.
+// is hidden. An app on a computer does so while its window is hidden, and on a phone as he leaves it.
 // Needs `pnpm build:web` and a Playwright Chromium (PLAYWRIGHT_CHROMIUM overrides). Both engines (FOLD_ENGINE=webkit).
 import fs from 'node:fs'
 import path from 'node:path'
@@ -373,7 +373,7 @@ test.skipIf(!ready)('on a computer a build the app does not take while he is awa
   } finally { await app.ctx.close() }
 }, 60_000)
 
-test.skipIf(!ready)('on a phone the new page comes at the return, never while the app is put away', async () => {
+test.skipIf(!ready)('on a phone the new page comes at the return, never while the app is put away, in an app that would count a page it does not show as one that failed', async () => {
   const app = await inApp('fresh-phone-away', ['resumed'])
   try {
     await app.hidden(true)
@@ -386,8 +386,75 @@ test.skipIf(!ready)('on a phone the new page comes at the return, never while th
   } finally { await app.ctx.close() }
 }, 60_000)
 
-test.skipIf(!ready)('on a phone the camera or a list of files over the page is no leaving: the file he chooses comes to the page that asked for it', async () => {
-  const app = await inApp('fresh-phone-file', ['resumed'])
+test.skipIf(!ready)('on a phone the new page comes as he leaves, once all he had is on the device, and he comes back to it', async () => {
+  const app = await inApp('fresh-phone-leaves', ['resumed', 'trial-in-front'])
+  const { page } = app
+  try {
+    await page.locator('.composer textarea').fill('half a thought')
+    await page.locator('.composer textarea').blur()
+    await page.evaluate(() => {
+      let open = 0
+      const begin = IDBDatabase.prototype.transaction, invoke = (window as any).__TAURI_INTERNALS__.invoke
+      IDBDatabase.prototype.transaction = function (...args) {
+        const tx = begin.apply(this, args)
+        if (tx.mode !== 'readonly') {
+          open++
+          sessionStorage.setItem('test:wrote', 'yes')
+          for (const end of ['complete', 'abort']) tx.addEventListener(end, () => open--)
+        }
+        return tx
+      };
+      (window as any).__TAURI_INTERNALS__.invoke = (cmd: string, args: unknown) => {
+        if (cmd === 'ui_apply') sessionStorage.setItem('test:open', String(open))
+        return invoke(cmd, args)
+      }
+    })
+    await app.hidden(true)
+    await expect.poll(() => app.loads(), { timeout: 10_000 }).toBe(1)
+    await page.locator('.messages .message').first().waitFor({ state: 'attached' })
+    expect(await page.evaluate(() => [sessionStorage.getItem('test:wrote'), sessionStorage.getItem('test:open')])).toEqual(['yes', '0'])
+    await page.evaluate(() => { (window as unknown as { same: boolean }).same = true })
+    await app.hidden(false)
+    await app.resumed(60_000)
+    expect([await app.applied(), app.loads(), await page.evaluate(() => (window as unknown as { same?: boolean }).same)]).toEqual([1, 1, true])
+    expect(await page.locator('.composer textarea').inputValue()).toBe('half a thought')
+    expect(page.url()).toContain(`#/c/${demo.thread.id}`)
+  } finally { await app.ctx.close() }
+}, 60_000)
+
+test.skipIf(!ready)('on a phone a page that could not go as he left does not go in his hand but the next time he leaves; at a return only after an hour', async () => {
+  const app = await inApp('fresh-phone-next', ['resumed', 'trial-in-front'])
+  const { page } = app, box = page.locator('.composer textarea')
+  // He writes as he leaves, and has put the keyboard away before the page hears that he is back.
+  const leaves = async (hours = 0) => {
+    await box.fill('half a thought')
+    await box.focus()
+    await app.hidden(true)
+    await page.waitForTimeout(500)
+    await box.evaluate((el, hours) => { const now = Date.now; Date.now = () => now() + hours * 3_600_000; el.blur() }, hours)
+    await app.hidden(false)
+    await app.resumed(60_000)
+    await page.waitForTimeout(1_000)
+  }
+  try {
+    await leaves()
+    expect([await app.applied(), app.loads()]).toEqual([0, 0])
+    await leaves(1.1)
+    await expect.poll(() => app.loads()).toBe(1)
+  } finally { await app.ctx.close() }
+  const next = await inApp('fresh-phone-next-2', ['resumed', 'trial-in-front'])
+  try {
+    await next.hidden(false)
+    await next.resumed(60_000)
+    await next.page.waitForTimeout(1_000)
+    expect([await next.applied(), next.loads()]).toEqual([0, 0])
+    await next.hidden(true)
+    await expect.poll(() => next.loads()).toBe(1)
+  } finally { await next.ctx.close() }
+}, 60_000)
+
+for (const features of [['resumed'], ['resumed', 'trial-in-front']]) test.skipIf(!ready)(`on a phone the camera or a list of files over the page is no leaving, in an app that has ${features.join(' and ')}: the file he chooses comes to the page that asked for it`, async () => {
+  const app = await inApp(`fresh-phone-file-${features.length}`, features)
   const { page } = app
   try {
     const asked = page.waitForEvent('filechooser')

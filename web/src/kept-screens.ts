@@ -25,7 +25,7 @@ const available = () => typeof indexedDB !== 'undefined'
 export const noneKept = () => full || !available()
 const { open: database, drop } = keptDb(DB, 1, (r) => {
   r.result.createObjectStore(STORE, { keyPath: ['owner', 'channelId'] }).createIndex('heads', ['owner', 'channelId', 'last', 'at', 'bytes', 'as'])
-})
+}, true)
 const answered = <T>(request: IDBRequest<T>) => new Promise<T>((resolve, reject) => { request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error) })
 const done = (tx: IDBTransaction) => new Promise<void>((resolve, reject) => { tx.oncomplete = () => resolve(); tx.onabort = tx.onerror = () => reject(tx.error) })
 

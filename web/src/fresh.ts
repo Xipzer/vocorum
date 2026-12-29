@@ -15,8 +15,12 @@
 // as he left it: with a menu, a panel, a thread beside the chat, words in another box than the message box, a sound he
 // stopped halfway or a press still on its way to the hub, it waits. Tried once for each build, never again and again.
 //
-// What did not move then moves at the return, and so does all on a phone or tablet, whose page stands still as soon as the
-// app is put away: the two seconds would end in his hand, and a move begun at once would cut off what is saved at leaving.
+// On a phone or tablet the same, but as he leaves: iOS stops the page some moments after the app was put away, and no wait
+// would end before he is back. A page that is loading by then it lets go on. So it moves as soon as what is saved at leaving
+// is on the device. Until he is back his screen and the system's picture of the app show the page before.
+//
+// What did not move then moves at the return, and so does a build that came while the app slept. Not on a phone that moves as he
+// leaves: the page would load in his hand, and he leaves again soon. Only what has waited for an hour does.
 // Not while he is typing in a box (it holds text and has focus) or chooses a file, nor during a
 // call, a recording, an upload or an open shell: then the next time it comes to the front. A return after less
 // than a second away is not one: a menu, a dialog or a picker of the system took focus for a
@@ -36,6 +40,7 @@
 
 import { isBare, onBare } from './bare.ts'
 import { busy, choosesFile, reloadLoses } from './busy.ts'
+import { kept } from './device-db.ts'
 import { appCan, appPlatform, appReady, invoke, iosApp, native } from './native.ts'
 import { keptPress } from './update-press.ts'
 
@@ -48,6 +53,10 @@ const TRIED = 'fresh:tried'
 const AWAY = 1_000
 // Hidden this long, he is away and not on his way through.
 const GONE = 2_000
+// A phone's page takes a build as he leaves. One that could not be taken so for this long is taken at a return.
+const OWED = 60 * 60_000
+// How long a move waits for copies of what the hub has that are still being written, ms.
+const COPIES = 50
 const COMPUTERS = ['macos', 'windows', 'linux']
 // A page on which nothing stands for this long is caught, unless he does something there.
 const CAUGHT = 20_000
@@ -147,7 +156,7 @@ export const moveTo = (screens: string, go = () => location.reload()): Promise<n
 export function keepFresh(onMaybeNew: (check: () => void) => void) {
   if (!loadedEntry()) return
   if (native) drawn()
-  let waiting: string | null = null
+  let waiting: string | null = null, since = 0
   let touched = performance.now()
   let shown = performance.now()
   let left = Infinity
@@ -157,11 +166,18 @@ export function keepFresh(onMaybeNew: (check: () => void) => void) {
   // `resumed`: back at the front of the app, after this long away (if the app says).
   const may = (resumed?: { hiddenMs?: number }) => {
     if (!appCan('resumed')) return mayReload({ hidden: document.visibilityState === 'hidden', busy: busy.size > 0, sinceTouch: performance.now() - touched, sinceShown: performance.now() - shown })
+    if (resumed && asHeLeaves() && waiting !== refused && !isBare() && Date.now() - since < OWED) return false
     if (resumed) return mayReloadOnResume({ busy: busy.size > 0 || choosesFile(), typing: typing(), hiddenMs: resumed.hiddenMs })
     return waiting !== refused && mayReloadAway({ gone, busy: busy.size > 0, typing: typing(), loses: loses() })
   }
-  const move = (resumed?: { hiddenMs?: number }) => {
-    if (!waiting || keptPress() || !may(resumed)) return
+  // An app of before counts a page it does not show as one that failed (`trial-in-front`, bundles.rs).
+  const asHeLeaves = () => iosApp() && appCan('trial-in-front')
+  const mayGo = (resumed?: { hiddenMs?: number }) => waiting && !keptPress() && may(resumed)
+  const move = async (resumed?: { hiddenMs?: number }) => {
+    if (!mayGo(resumed)) return
+    // Not from under what is still on its way to the device: what iOS stopped as he left is undone at his return and goes once more.
+    await kept(COPIES)
+    if (!waiting || !mayGo(resumed)) return
     const target = waiting
     void moveTo(target).catch(() => {
       refused = target
@@ -171,16 +187,21 @@ export function keepFresh(onMaybeNew: (check: () => void) => void) {
   const check = async (resumed?: { hiddenMs?: number }) => {
     const found = await otherScreens()
     // Not to be asked now: the next reconnect asks again.
+    if (found && found !== waiting) since = Date.now()
     if (found !== undefined) waiting = found
-    move(resumed)
+    void move(resumed)
+  }
+  const away = () => {
+    if (document.visibilityState !== 'hidden' || gone) return
+    gone = true
+    void check()
   }
   const leaves = () => {
-    if (document.visibilityState !== 'hidden' || gone || !appCan('resumed') || !COMPUTERS.includes(appPlatform() ?? '')) return
+    if (document.visibilityState !== 'hidden' || gone || !appCan('resumed')) return
+    if (iosApp()) return void (asHeLeaves() && away())
+    if (!COMPUTERS.includes(appPlatform() ?? '')) return
     window.clearTimeout(wait)
-    wait = window.setTimeout(() => {
-      gone = true
-      void check()
-    }, GONE)
+    wait = window.setTimeout(away, GONE)
   }
   // Opened out of sight, as after a move while he is away: a build that comes after this one is taken there too.
   void appReady.then(leaves)
@@ -195,14 +216,14 @@ export function keepFresh(onMaybeNew: (check: () => void) => void) {
       left = performance.now()
       leaves()
     }
-    move()
+    void move()
   })
   window.addEventListener('vocorum:resumed', (e) => {
     shown = performance.now()
     const away = (e as CustomEvent<{ hiddenMs?: unknown } | null>).detail?.hiddenMs
     void check({ hiddenMs: typeof away === 'number' ? away : undefined })
   })
-  window.setInterval(native ? () => void check() : () => move(), 60_000)
+  window.setInterval(native ? () => void check() : () => void move(), 60_000)
   if (native) {
     let bare = 0, looked = 0, looks: number | undefined
     const look = () => {
