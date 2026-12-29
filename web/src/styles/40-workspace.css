@@ -687,6 +687,13 @@ html:not([data-desktop]) {
   padding: 6px 8px 6px 12px;
   border-bottom: 1px solid var(--line);
 }
+/* Its computer is away: what stands below was there before. */
+.wss-away {
+  flex: none;
+  margin: 0;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--line);
+}
 /* A finger's reach of the first, a short word, ends before the button beside it. */
 .wss-bar > .panel-tabs {
   margin-inline-start: 8px;

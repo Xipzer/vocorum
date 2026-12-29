@@ -288,7 +288,13 @@ test('a machine that is away, as after a restart of the hub: the page says so an
   hub.workspace.sites.relay = { ...relay, request: async () => 'offline' }
   try {
     const away = await get(url)
-    expect([away.status, away.headers.refresh, away.body.includes('is not connected')]).toEqual([502, '3', true])
+    expect([away.status, away.headers.refresh, away.body.includes('Fixture-runner is not connected')]).toEqual([502, '3', true])
+    const said = vi.spyOn(hub.computerStates, 'away')
+    for (const [why, words] of [['asleep', 'Fixture-runner is asleep or off'], ['stopped', 'The agent on Fixture-runner has stopped']] as const) {
+      said.mockReturnValue({ why, since: null })
+      expect((await get(url)).body).toContain(words)
+    }
+    said.mockRestore()
   } finally { hub.workspace.sites.relay = mine }
   const there = await get(url)
   expect([there.status, there.headers.refresh]).toEqual([200, undefined])

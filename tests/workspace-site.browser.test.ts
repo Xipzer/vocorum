@@ -269,6 +269,58 @@ test.skipIf(!behaviour)('a site that is open stays as it is when the hub goes an
   await p.context().close()
 }, 60_000)
 
+test.skipIf(!behaviour)('its computer goes to sleep: the open page stays and a line says so; one that never comes keeps waiting', async () => {
+  const p = await f.page('phone')
+  const { sessions } = f.hub, all = sessions.machines.bind(sessions)
+  const mine = (online: boolean) => {
+    sessions.machines = online ? all : async (...of) => (await all(...of)).map((m) => ({ ...m, online: false, away: { why: 'asleep', since: Date.now() } }))
+    sessions.checkMachines()
+  }
+  let answer = () => {}, waits: Promise<void> | undefined
+  const own = (await f.hub.sessions.machines())[0]!.name
+  await open(p, [{ ...site('importer', 'Importer', 'running', 5173, `${SITE}/`), machine: own }], 'importer', { relay: true })
+  await inSite(p).getByRole('heading', { name: 'Importer' }).waitFor()
+  await inSite(p).getByRole('link', { name: 'Runs' }).click()
+  await expect.poll(() => inSite(p).locator('#where').innerText()).toBe('/runs')
+  mine(false)
+  const line = pop(p).locator('.wss-away')
+  await p.waitForTimeout(5000)
+  expect(await line.count()).toBe(0)
+  await line.waitFor({ timeout: 20_000 })
+  expect(await line.innerText()).toMatch(/ is asleep or off\. This page goes on when it is back\.$/)
+  await still(p, 'site-phone-asleep')
+  if (process.env['LOOK']) await p.screenshot({ path: `${process.env['LOOK']}/site-asleep.png` })
+  // Nothing comes from it: no empty page after eight seconds, and no line beside what says so itself.
+  await p.route(`${SITE}/**`, async (r) => { waits = new Promise((done) => { answer = done }); await waits; await r.fallback() })
+  await pop(p).getByRole('button', { name: 'Reload the site' }).tap()
+  await expect.poll(() => line.count()).toBe(0)
+  await p.waitForTimeout(9000)
+  expect(await pop(p).getByRole('status', { name: 'Opening the site' }).count()).toBe(1)
+  // Nor when he went away from it and came back.
+  await p.evaluate((to) => { location.hash = to }, `#/c/${work.id}`)
+  await expect.poll(() => p.locator('.wss-frame').count()).toBe(0)
+  await p.evaluate((to) => { location.hash = to }, `#/c/${work.id}?w=importer`)
+  await p.waitForTimeout(9500)
+  expect(await pop(p).getByRole('status', { name: 'Opening the site' }).count()).toBe(1)
+  mine(true)
+  answer()
+  await inSite(p).getByRole('heading', { name: 'Importer' }).waitFor()
+  await p.waitForTimeout(500)
+  expect(await line.count()).toBe(0)
+  await p.context().close()
+}, 90_000)
+
+test.skipIf(!behaviour)('a site that never says that it begins, and never ends loading, is shown after eight seconds', async () => {
+  const p = await f.page('desktop')
+  await p.route('http://127.0.0.1:49153/never.png', () => {})
+  await open(p, [site('importer', 'Importer', 'running', 5173, `${SITE}/`)], 'importer', { page: () => '<!doctype html><h1>Importer</h1><img src="http://127.0.0.1:49153/never.png">' })
+  const waits = () => pop(p).locator('.wss-stage').evaluate((el) => el.hasAttribute('data-waiting'))
+  await p.waitForTimeout(4000)
+  expect(await waits()).toBe(true)
+  await expect.poll(waits, { timeout: 10_000 }).toBe(false)
+  await p.context().close()
+}, 60_000)
+
 test.skipIf(!behaviour)('at a slow start a site that says nothing of itself is asked for once, and shown, before the event line stands', async () => {
   const p = await f.page('desktop')
   let line = () => {}

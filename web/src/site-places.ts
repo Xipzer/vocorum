@@ -5,7 +5,7 @@
 
 /** How large the Workspace stood around it: the sheet's stop on a phone, the panel's mode elsewhere. */
 type Stood = { stop: number; mode: 'panel' | 'cover' | 'full' }
-type Place = { key: Uint8Array; start: string; trail: string[]; at: number; top: number; stood?: Stood }
+type Place = { key: Uint8Array; start: string; trail: string[]; at: number; top: number; stood?: Stood; /** Its pages say when they begin: one that has not said so has not come. */ tells?: true }
 
 const places = new Map<string, Map<string, Place>>()
 

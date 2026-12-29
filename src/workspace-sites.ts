@@ -19,6 +19,7 @@ import { LOCAL_COOKIE, SESSION_COOKIE } from './auth.ts'
 import { REFUSAL_HEADERS, refusalPage } from './first-page.ts'
 import type { Hub } from './hub.ts'
 import { give } from './let-go.ts'
+import { machineLabel } from './shown-name.ts'
 
 export type SiteStatus = 'running' | 'stopped' | 'unknown'
 export type SiteInfo = { status: SiteStatus; port: number; path: string; url: string | null; name_url?: string; checked_at: string | null }
@@ -288,7 +289,7 @@ export class WorkspaceSites {
     const framed = req.headers['sec-fetch-dest'] === 'iframe' && req.method === 'GET'
     const answer = await this.relay.request(row.machine, row.target, { method: req.method ?? 'GET', path: req.url ?? '/', headers: sent(req.headers), ...(framed && { inject: 'nav' as const }) }, req)
     // Both may be over in a moment: after a restart of the hub each machine takes some seconds to come back.
-    if (answer === 'offline') return this.fail(res, 502, 'The agent machine is not connected', true)
+    if (answer === 'offline') return this.fail(res, 502, this.away(row.machine), true)
     await this.mark(row, answer === 'refused' ? 'stopped' : 'running')
     if (answer === 'refused') return this.fail(res, 502, `Nothing answers on port ${row.target} on the agent machine: the site is stopped`, true)
     res.writeHead(answer.status, returned(answer.headers))
@@ -319,6 +320,11 @@ export class WorkspaceSites {
     row.status = status
     row.checked_at = now
     await this.hub.workspace.siteChanged(row.thread, row.id, this.info(row))
+  }
+
+  private away(machine: string) {
+    const name = machineLabel(machine), { why } = this.hub.computerStates.away(machine)
+    return why === 'asleep' ? `${name} is asleep or off` : why === 'stopped' ? `The agent on ${name} has stopped` : `${name} is not connected`
   }
 
   /** `again`: the page asks anew by itself until the site is there. */

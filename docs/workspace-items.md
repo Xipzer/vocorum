@@ -183,7 +183,8 @@ it; publishing the same id again brings back the same link. The site port answer
 whose Tailscale login the hub knows and who can read the thread; it has no session of its own and
 needs none. Requests reach the site through the machine's bot (`sites.relay`), never anything
 else on that machine; WebSockets pass through. While the machine is not connected, or nothing answers on the port, a page
-says so and asks again every three seconds until the site is there (`Refresh`).
+says so (a computer that is asleep or off by its name) and asks again every three seconds until the site is there (`Refresh`).
+A page of it that was open stays, with a line in the Workspace that its computer is away.
 Another website open in the same browser may open the site (a link, a frame) and nothing more: its
 other requests and its WebSockets are refused (`Sec-Fetch-Site`, else `Origin`).
 Every answer of a site carries a policy of the hub's beside the site's own (`SITE_POLICY`): it may reach any

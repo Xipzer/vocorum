@@ -15,6 +15,7 @@ import type { WorkspaceItem } from './workspace-items.ts'
 import { WorkspaceLink } from './WorkspaceAction.tsx'
 import { PanelTabs } from './PanelTabs.tsx'
 import { PageWaits } from './LoadingRows.tsx'
+import { awayLine, useComputer } from './computer-away.ts'
 import { store, useStore } from './store.ts'
 import { noMessageBox } from './takes-message.ts'
 import { placeOf } from './site-places.ts'
@@ -91,6 +92,8 @@ export function useSite({ thread, item, onCompose }: { thread: string; item: Wor
       if (!frame.current || e.source !== frame.current.contentWindow) return
       const m = e.data as { type?: unknown; href?: unknown } | null
       if (m?.type === READY && start && e.origin === start.origin) {
+        begins.current = shown.current
+        place.tells = true
         frame.current.contentWindow!.postMessage({ type: KEEP, key: place.key, back: returns.current }, start.origin)
         setGoing(returns.current)
         returns.current = false
@@ -101,6 +104,7 @@ export function useSite({ thread, item, onCompose }: { thread: string; item: Wor
       const url = URL.parse(m.href)
       if (!url || url.origin !== start?.origin) return
       heard.current = performance.now()
+      setStands(true)
       setCame(shown.current)
       const here = url.pathname + url.search + url.hash
       setTyped(here)
@@ -118,11 +122,15 @@ export function useSite({ thread, item, onCompose }: { thread: string; item: Wor
     window.addEventListener('message', hear)
     return () => window.removeEventListener('message', hear)
   }, [start?.origin, place])
-  // Shown as soon as it says where it is, or has loaded. One that does neither in eight seconds is shown as it is.
+  // Shown as soon as it says where it is, or has loaded. One that does neither in eight seconds is shown as it is; but where its
+  // pages say when they begin, and this one has not, there is nothing to show.
   const key = `${path}:${loads}`
   const [came, setCame] = useState<string | null>(null)
   const shown = useRef(key)
   shown.current = key
+  const begins = useRef<string | null>(null)
+  /** What is there is the site itself, not a page that says why it is not. */
+  const [stands, setStands] = useState(false)
   // While the hub is away its place holds nothing, or the browser's own page of an error, and neither ever asks again. Such a
   // page has said nothing. It is not shown, and it is asked for anew when the hub is back: a few times, for the hub's own line
   // stands a moment before the sites' do. When it was asked for, when it loaded (WebKit says nothing of one that was refused)
@@ -131,6 +139,7 @@ export function useSite({ thread, item, onCompose }: { thread: string; item: Wor
   useLayoutEffect(() => {
     began.current = performance.now()
     loaded.current = heard.current = -Infinity
+    setStands(false)
   }, [key])
   // Not at the page's start, before its line first stood: the hub had just told of this site.
   const hubThere = () => store.data.online || !store.onlineAt
@@ -148,6 +157,7 @@ export function useSite({ thread, item, onCompose }: { thread: string; item: Wor
   }
   const arrived = () => {
     loaded.current = performance.now()
+    if (loaded.current - heard.current > 1_000) setStands(false)
     setCame(hubThere() || !nothing() ? shown.current : null)
   }
   useEffect(() => {
@@ -163,9 +173,15 @@ export function useSite({ thread, item, onCompose }: { thread: string; item: Wor
   }, [online])
   useEffect(() => {
     if (!via) return
-    const timer = window.setTimeout(() => { if (hubThere()) { setCame(key); setGoing(false) } }, 8_000)
+    const timer = window.setTimeout(() => { if (hubThere() && (begins.current === key || !place.tells)) { setCame(key); setGoing(false) } }, 8_000)
     return () => window.clearTimeout(timer)
   }, [key, via, online])
+  // Its computer went to sleep under an open page. One that is back in a moment is not said, as in a chat (useAwayMachine).
+  const away = useComputer(item.machine)?.online === false, [gone, setGone] = useState(false)
+  useEffect(() => {
+    const timer = window.setTimeout(() => setGone(away), away ? 15_000 : 0)
+    return () => window.clearTimeout(timer)
+  }, [away])
   // The hub learns that a stopped site runs again only when somebody asks for it: this does, out of sight and without its scripts.
   const [asks, setAsks] = useState(0)
   const stopped = site.status === 'stopped'
@@ -219,7 +235,7 @@ export function useSite({ thread, item, onCompose }: { thread: string; item: Wor
       <Icon name="external" />
     </WorkspaceLink>
   )
-  const bar = (
+  const bar = (<>
     <div className="wss-bar">
       {told && (
         <>
@@ -243,7 +259,8 @@ export function useSite({ thread, item, onCompose }: { thread: string; item: Wor
         <PanelTabs radio label="Width" value={width} onChange={setWidth} tabs={WIDTHS} />
       )}
     </div>
-  )
+    {away && gone && stands && <p className="wss-away ws-meta" role="status">{awayLine(item.machine)}. This page goes on when it is back.</p>}
+  </>)
   const body =
     stopped ? (
       <div className="wsp-empty">
