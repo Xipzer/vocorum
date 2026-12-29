@@ -1,0 +1,113 @@
+<!doctype html>
+<!-- The page a link to connect opens (docs/connect.md), on GitHub Pages: branch `site` holds this file alone. All of it is here: it asks
+     nobody for anything and keeps nothing. What the link can do stands behind its "#", which a browser never sends. After a change of
+     the style or the script run `node scripts/connect-page.mjs`: only what the policy names by its sum may run. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'sha256-do2xKeJ1vmHHdR3VaMMKxazU7GgetNcerGJAWUfFxSU='; script-src 'sha256-0QDzcpPAprkN+UCmUisg7gV72ogxOkI1TbTjW/7NAtA='; img-src data:; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#121214">
+<meta name="robots" content="noindex">
+<meta name="description" content="Write to each other, each from your own Vocorum.">
+<meta property="og:title" content="Connect in Vocorum">
+<meta property="og:description" content="Write to each other, each from your own Vocorum.">
+<title>Connect in Vocorum</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Crect width='48' height='48' rx='10' fill='%235865f2'/%3E%3Cpath d='M12 14 24 34 36 14' fill='none' stroke='%23fff' stroke-width='4.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<style>
+* { box-sizing: border-box; }
+html, body { margin: 0; min-height: 100%; background: #121214; }
+body { display: flex; flex-direction: column; min-height: 100vh; min-height: 100dvh; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); color: #abacb2; font: 400 14px/20px Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; -webkit-text-size-adjust: 100%; }
+header { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 24px 16px 0; font-weight: 600; font-size: 16px; color: #fbfbfb; }
+header svg { width: 28px; height: 28px; }
+main { flex: 1; display: grid; place-items: center; padding: 16px; }
+section { display: flex; flex-direction: column; width: 100%; max-width: 400px; padding: 24px; border-radius: 12px; background: #242429; box-shadow: inset 0 0 0 1px #303035, 0 8px 24px #0000003d; text-align: center; }
+[hidden] { display: none !important; }
+.face { align-self: center; display: grid; place-items: center; width: 72px; height: 72px; margin-bottom: 16px; border-radius: 50%; background: #e0793b; color: #fff; font-weight: 600; font-size: 32px; line-height: 1; }
+h1 { margin: 0; font-weight: 700; font-size: 20px; line-height: 24px; color: #fbfbfb; overflow-wrap: anywhere; }
+p { margin: 8px 0 0; text-wrap: balance; }
+b { display: block; font-weight: 600; color: #fbfbfb; }
+.button { display: block; width: 100%; height: 32px; margin: 12px 0 0; padding: 0 12px; border: 0; border-radius: 8px; background: #ffffff11; color: #fbfbfb; font: 600 14px/32px Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; text-align: center; text-decoration: none; cursor: pointer; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+.button:hover, .button:active { background: #ffffff1f; }
+.button.yes { margin-top: 24px; background: #028449; color: #fff; box-shadow: inset 0 0 0 1px #0c8950; }
+.button.yes:hover, .button.yes:active { background: #01733f; }
+.button:focus-visible { outline: 2px solid #8f9aff; outline-offset: 2px; }
+.more { margin-top: 24px; padding-top: 16px; border-top: 1px solid #ffffff14; }
+.more p { margin: 0; }
+.touch { display: none; }
+@media (pointer: coarse) { .touch { display: inline; } .mouse { display: none; } }
+</style>
+</head>
+<body>
+<header><svg viewBox="0 0 48 48" aria-hidden="true"><defs><linearGradient id="t" x1=".25" y1="0" x2=".75" y2="1"><stop offset="0" stop-color="#6c77f4"/><stop offset=".5" stop-color="#5865f2"/><stop offset="1" stop-color="#4a55cb"/></linearGradient></defs><rect width="48" height="48" rx="10" fill="url(#t)"/><path d="M12 14 24 34 36 14" fill="none" stroke="#fff" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/></svg>Vocorum</header>
+<main>
+<section>
+<div class="face" id="face" aria-hidden="true" hidden></div>
+<h1 id="title" dir="auto">Connect in Vocorum</h1>
+<p id="says">Open this page again from the link in your message.</p>
+<a class="button yes" id="open" hidden>Open in Vocorum</a>
+<div class="more" id="paste" role="status" hidden>
+<p><b>Vocorum did not ask you?</b>Paste the link there, under Messages, +, “Connect with Someone”.</p>
+<button class="button" id="copy" type="button">Copy Link</button>
+</div>
+<div class="more">
+<p><b>No Vocorum yet?</b><span class="touch">It runs on your computer. Get it there, then open this link again.</span><span class="mouse">Get it, then open this link again.</span></p>
+<a class="button" href="https://github.com/Xipzer/vocorum" rel="noreferrer">Get Vocorum</a>
+</div>
+</section>
+</main>
+<script>
+(() => {
+  // In a frame of another page it asks nothing.
+  if (top !== self) return
+  const at = (id) => document.getElementById(id), DAY = 1440
+  let link = '', pressed = false, later = 0
+  // Version, key, secret, the minute it was made in, the relay behind its length, the name (connectLink in src/connect.ts).
+  const read = (letters) => {
+    if (!/^[\w-]{90,800}$/.test(letters)) return null
+    try {
+      const b = Uint8Array.from(atob(letters.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0))
+      if (b[0] !== 1 || b.length < 70 + b[69]) return null
+      const name = new TextDecoder().decode(b.subarray(70 + b[69])).normalize('NFC').replace(/[\p{C}\p{Zl}\p{Zp}]/gu, '').replace(/\s+/g, ' ').replace(/[<>`*_~|\\[\]@#]/g, '').trim()
+      return { name: [...name].slice(0, 60).join('') || 'Somebody', until: new DataView(b.buffer).getUint32(65) + DAY }
+    } catch { return null }
+  }
+  // Used, or over: it stands in the address no longer.
+  const forget = () => { if (location.hash) history.replaceState(null, '', location.pathname) }
+  const show = () => {
+    const letters = /^#([\w-]*)/.exec(location.hash)?.[1] ?? ''
+    if (!letters && link) return
+    const it = read(letters), over = it && it.until * 60000 < Date.now()
+    link = it && !over ? 'vocorum://connect/' + letters : ''
+    pressed = false
+    clearTimeout(later)
+    at('title').textContent = !letters ? 'Connect in Vocorum' : !it ? 'This link is not whole' : over ? 'This link has expired' : it.name + ' wants to connect'
+    at('says').textContent = link ? 'You can write to each other, each from your own Vocorum.' : over ? 'Ask for a new one.' : letters ? 'Open it again from your message.' : 'Open this page again from the link in your message.'
+    at('face').textContent = it ? [...it.name][0].toUpperCase() : ''
+    at('face').hidden = at('open').hidden = !link
+    at('paste').hidden = true
+    if (link) at('open').href = link
+    else at('open').removeAttribute('href')
+    if (over) forget()
+  }
+  at('open').addEventListener('click', () => {
+    pressed = true
+    // An app too old for it comes up and says nothing, and where there is none nothing comes: no page is told which.
+    clearTimeout(later)
+    later = setTimeout(() => { at('paste').hidden = false }, 1500)
+  })
+  at('copy').addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText(link) } catch { return void (at('copy').textContent = 'Not copied, press again') }
+    pressed = true
+    at('copy').textContent = 'Copied'
+    setTimeout(() => { at('copy').textContent = 'Copy Link' }, 2000)
+  })
+  document.addEventListener('visibilitychange', () => { if (document.hidden && pressed) forget() })
+  addEventListener('hashchange', show)
+  show()
+})()
+</script>
+</body>
+</html>
