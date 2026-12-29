@@ -6,7 +6,7 @@
    default); one whose outline is an inset shadow sets --edge-at: 0. A state never colours the outline.
      info     the accent: something to know (the app's info tone is its accent; there is no other)
      running  the accent: under way
-     waiting  the colour of what waits for him, as in the list (--waiting): an approval, a decision
+     waiting  the colour of what waits for him, as in the list (--waiting): an approval, a decision, a reminder that is due
      stale    amber: no word for a while (a job with no update)
      warn     amber: a catch to know before one goes on (everyone an administrator, in Settings)
      done     green

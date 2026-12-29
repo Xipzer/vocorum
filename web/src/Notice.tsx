@@ -10,8 +10,10 @@ import type { Channel, HubState, Message } from './api.ts'
 import { SUPPRESS_NOTIFICATIONS } from './Composer.tsx'
 import { emojify } from './emoji.tsx'
 import { Icon } from './icons.tsx'
+import { actionable } from './mention-fold.ts'
 import { bellSheet, effective } from './notify.ts'
 import { can, P } from './perms.ts'
+import { saysFailed } from './says-failed.ts'
 import { Sheet, usePress, type SheetSpec } from './Sheet.tsx'
 import { frameOf } from './guests/frames.ts'
 import { authorName, byId, dmName, isDm, machineOf, mentionsUser, onIncoming, rolesHere, store, THREAD_TYPES, useStore, writerMachine } from './store.ts'
@@ -200,7 +202,7 @@ function Card({ state, channel, message, take, onOpen, onClose, onSheet }: {
       className={`notice${paused ? ' paused' : ''}`}
       {...focusHome}
       data-row-action=""
-      data-edge="info"
+      data-edge={(message.components ?? []).some((c) => saysFailed(c['accent_color'] as number | null | undefined)) ? 'failed' : actionable(message.components) ? 'waiting' : 'info'}
       role="status"
       aria-live="polite"
       style={drag ? { transform: `translate(${drag.x}px, ${Math.min(0, drag.y)}px)`, opacity: Math.max(0.2, 1 - (Math.abs(drag.x) + Math.abs(Math.min(0, drag.y))) / 200), transition: 'none', willChange: 'transform' } : undefined}

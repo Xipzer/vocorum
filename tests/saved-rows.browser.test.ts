@@ -13,7 +13,7 @@ afterAll(() => f?.stop())
 const rows = (list: Locator) => list.locator('.reminder-row').evaluateAll((all) => all.map((row) => {
   const r = row.getBoundingClientRect(), card = row.closest('.db-card')!.getBoundingClientRect()
   const at = (of: string) => { const e = row.querySelector(of)?.getBoundingClientRect(); return e && { x: Math.round(e.left - r.left), end: Math.round(r.right - e.right), y: Math.round(e.top + e.height / 2 - r.top), bottom: Math.round(e.bottom - r.top) } }
-  return { due: row.classList.contains('due'), height: Math.round(r.height), inside: r.left >= card.left && r.right <= card.right, sign: at('.plan-sign'), words: at('.reminder-text'), when: at('.reminder-when'), does: at('.reminder-actions'), acts: at('.reminder-cancel svg, .hold-row-quick svg') }
+  return { due: row.classList.contains('due'), edge: row.getAttribute('data-edge'), height: Math.round(r.height), inside: r.left >= card.left && r.right <= card.right, sign: at('.plan-sign'), words: at('.reminder-text'), when: at('.reminder-when'), does: at('.reminder-actions'), acts: at('.reminder-cancel svg, .hold-row-quick svg') }
 }))
 
 async function opened(name: string, page: Page) {
@@ -68,6 +68,8 @@ for (const [name, size, touch] of [['computer', 'desktop', false], ['ipad', { wi
         for (const part of ['sign', 'words', 'when'] as const) expect(new Set(some.map((r) => `${r[part]!.x} ${r[part]!.y}`)).size, part).toBe(1)
       for (const r of plain) expect(Math.abs(r.acts!.y - r.height / 2), 'what acts on it stands in its middle').toBeLessThanOrEqual(1)
       expect([due!.due, due!.sign!.x, due!.words!.x]).toEqual([true, plain[0]!.sign!.x, plain[0]!.words!.x])
+      // It waits for him, as a question does; what is still to come has no edge.
+      expect([due!.edge, ...plain.map((r) => r.edge)]).toEqual(['waiting', null, null, null, null])
       // Done and Later beside the words where there is room, ending where the crosses do, else under them, from where the words begin.
       const { does, when } = due!
       if (name !== 'phone') expect(does!.end).toBe(14)

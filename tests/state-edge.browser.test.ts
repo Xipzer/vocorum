@@ -160,6 +160,24 @@ for (const theme of ['vocorum', 'dark'] as const)
     }, 90_000)
 
 // The kit's copy of the formula (a Workspace page's frame has none of the app's sheets).
+test.skipIf(!behaviour)('the card that drops in at the top has the edge of what it brings: a mention, a question, a failure', async () => {
+  const p = await open('desktop'), me = `<@${f.owner}>`
+  // A failure names nobody: it is heard of where all of a channel is.
+  expect(await p.evaluate(async (id) => (await fetch(`/client/notifications/${id}`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ level: 'all' }) })).status, f.demo.website.id)).toBe(200)
+  const button = { type: 2, style: 1, label: 'The late one', custom_id: 'edge:1' }
+  for (const [words, message, state] of [
+    ['the ferry is in', { content: `${me} the ferry is in` }, 'info'],
+    ['which ferry', { content: `${me} which ferry`, components: [{ type: 1, components: [button] }] }, 'waiting'],
+    ['the ferry sank', { flags: 1 << 15, components: [{ type: 17, accent_color: 0xda373c, components: [{ type: 10, content: 'the ferry sank' }] }] }, 'failed'],
+  ] as const) {
+    await f.demo.website.send(message as never)
+    const notice = p.locator('.notice', { hasText: words })
+    await notice.waitFor()
+    expect(near((await edge(notice)).colour, await token(p, TOKEN[state]!)), words).toBe(true)
+  }
+  await p.context().close()
+})
+
 test('the Workspace kit carries the same edge formula and map, in its own tokens', () => {
   const kit = fs.readFileSync(path.resolve(import.meta.dirname, '../web/workspace-kit/v3/kit.css'), 'utf8')
   const app = fs.readFileSync(path.resolve(import.meta.dirname, '../web/src/card-edges.css'), 'utf8')

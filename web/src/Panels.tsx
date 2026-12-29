@@ -2064,7 +2064,7 @@ function ReminderRow({ reminder: r, due, onJump, onOpen }: { reminder: Reminder;
     <PressButton className="icon-button reminder-cancel" icon="close" busy={busy} onPress={done} aria-label="Cancel reminder" title="Cancel reminder" />
   )
   return (
-    <TextRow ref={row} says={() => (r.note === null && r.message_id ? wholeWords(r.channel_id, r.message_id, text) : wordsIn(r.note))} className={`reminder-row${due ? ' due' : ''}`} data-row-action="" data-edge={due ? 'info' : undefined}>
+    <TextRow ref={row} says={() => (r.note === null && r.message_id ? wholeWords(r.channel_id, r.message_id, text) : wordsIn(r.note))} className={`reminder-row${due ? ' due' : ''}`} data-row-action="" data-edge={due ? 'waiting' : undefined}>
       <NotificationRow target={JSON.stringify([r.channel_id, r.message_id, r.at, r.note])} label={`reminder ${remindSaid(r.at)} in ${where}`} title="Reminder" lined desk={cancel} held={[
         !due && { id: 'cancel', label: 'Cancel Reminder', icon: 'close', tone: 'destructive', quick: true, confirm: { title: 'Cancel this reminder?', label: 'Cancel Reminder' }, disabled: busy, run: done },
       ]}>
