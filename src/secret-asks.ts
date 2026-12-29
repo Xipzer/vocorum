@@ -45,6 +45,8 @@ export class NamesTaken extends HttpError {
 
 export class SecretAsks {
   private serials = new Map<string, Promise<unknown>>()
+  // The card that waits in a thread, if one does: at most one.
+  private readonly waiting = new Map<string, string>()
 
   constructor(private readonly hub: Hub) {}
 
@@ -59,7 +61,12 @@ export class SecretAsks {
       state TEXT NOT NULL, by_user TEXT, told INTEGER NOT NULL DEFAULT 0, at INTEGER NOT NULL
     )`)
     await this.db.execute('CREATE INDEX IF NOT EXISTS secret_asks_by_thread ON secret_asks (thread, state)')
+    for (const row of (await this.db.execute(`SELECT thread, message FROM secret_asks WHERE state = 'open'`)).rows) {
+      this.waiting.set(String(row['thread']), String(row['message']))
+      void this.hub.sessions.recompute(String(row['thread']))
+    }
   }
+  open(thread: string): string | undefined { return this.waiting.get(thread) }
 
   // One change at a time in a thread: of two devices that save, the second sees what the first did.
   private async serial<T>(thread: string, work: () => Promise<T>): Promise<T> {
@@ -87,6 +94,7 @@ export class SecretAsks {
   }
 
   private async settled(thread: string, machine: string, message: string, ask: SecretAsk) {
+    if (this.waiting.get(thread) === message) this.waiting.delete(thread)
     await this.show(message, ask)
     void this.hub.sessions.recompute(thread)
     // Only a wake: what it finds is read with its own token, and stays until it says that it took it.
@@ -204,10 +212,12 @@ export class SecretAsks {
       const bots = (await this.hub.twin.prisma.user.findMany({ where: { bot: true }, select: { id: true } })).map((u) => u.id)
       const writer = await this.hub.twin.prisma.message.findFirst({ where: { channelId: thread, type: { in: [MessageType.Default, MessageType.Reply] }, authorId: { notIn: bots } }, orderBy: { id: 'desc' }, select: { authorId: true } })
       const ask: SecretAsk = { id: crypto.randomBytes(9).toString('base64url'), machine, names, why, user_id: writer?.authorId ?? null, state: 'open', ...(body['new'] === true && { fresh: true as const }) }
-      // For a window from before this card, for his notifications and the thread's line in a list.
-      const content = `Needs ${names.length > 1 ? `${names.length} keys` : 'a key'}${why ? ` ${/^(?:for|to)\b/i.test(why) ? why : `for ${why}`}` : ''}: ${listed(names.map((n) => `\`${n}\``))}`
+      // For a window from before this card, for his notifications and the thread's line in a list. The names stand in the
+      // sentence: after "a key:" one would be taken for a key itself, and hidden.
+      const content = `Needs ${listed(names.map((n) => `\`${n}\``))}${why ? ` ${/^(?:for|to)\b/i.test(why) ? why : `for ${why}`}` : ''}`
       const sent = await this.hub.twin.simulateUserMessage({ channelId: thread, userId: this.hub.options.config.botUserId, content, extra: { secret_ask: ask } })
       await this.db.execute({ sql: `INSERT INTO secret_asks (id, thread, machine, message, json, state, at) VALUES (?, ?, ?, ?, ?, 'open', ?)`, args: [ask.id, thread, machine, sent.id, JSON.stringify(ask), Date.now()] })
+      this.waiting.set(thread, sent.id)
       for (const row of before) {
         const old = await this.find(thread, String(row['id']))
         const done: SecretAsk = { ...old.ask, state: 'replaced' }
@@ -255,6 +265,7 @@ export class SecretAsks {
 
   /** The thread is gone, and with it everything asked in it. */
   async removed(thread: string) {
+    this.waiting.delete(thread)
     await this.db.execute({ sql: 'DELETE FROM secret_asks WHERE thread = ?', args: [thread] })
   }
 }

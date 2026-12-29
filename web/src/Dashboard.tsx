@@ -90,7 +90,7 @@ function Machines({ machines, state: fleet, earlier, live, onLog, onOpen }: { ma
   const shells = useShells()
   const state = useStore((d) => d.state)
   const machineName = useMachineName()
-  const { dismissed } = useNeedsYou()
+  const needs = useNeedsYou()
   const asking = useMachinesAsked(), noAnswer = useMachinesFailed()
   if (!machines.length) return null
   return (
@@ -100,7 +100,7 @@ function Machines({ machines, state: fleet, earlier, live, onLog, onOpen }: { ma
           const s = live[m.name]
           const name = machineName(m.name)
           const off = m.online === false
-          const waiting = leftOn(m, 'waiting', dismissed), failed = leftOn(m, 'failed', dismissed)
+          const waiting = leftOn(m, 'waiting', needs), failed = leftOn(m, 'failed', needs)
           const cls = fleet !== 'read' ? 'unknown' : !m.online ? 'idle' : failed ? 'bad' : waiting ? 'warn' : 'ok'
           const cpu = s ? Math.round(s.load.at(-1) ?? 0) : null
           return (

@@ -2623,11 +2623,26 @@ export class ClientApi {
     const { guildId } = await this.channel(v, channelId)
     const attempt = attemptOf(body['attempt'])
     const trace = { channel: channelId, kind: String(body['type']) }
-    const start = () => this.startInteraction(v, guildId, channelId, customId, body)
-    if (attempt === null) return this.waitForAck((await start()).id, trace, v.userId)
+    const place = `${v.userId}:${channelId}:${typeof body['messageId'] === 'string' ? body['messageId'] : customId}`
+    const start = async () => {
+      const before = this.untaken.get(place)
+      if (before) await this.hub.twin.expireInteraction(before)
+      return this.startInteraction(v, guildId, channelId, customId, body)
+    }
+    const told = (answer: InteractionAnswer) => {
+      this.untaken.delete(place)
+      if (!answer.acknowledged) this.untaken.set(place, answer.interactionId)
+      if (this.untaken.size > 500) this.untaken.delete(this.untaken.keys().next().value!)
+      return answer
+    }
+    if (attempt === null) return told(await this.waitForAck((await start()).id, trace, v.userId))
     const asked = sha256(JSON.stringify([channelId, customId, body['type'], body['messageId'], body['values'], body['components']]))
-    return this.hub.attempts.interaction(v.userId, attempt, asked, 'action', start, this.answerOf(v, trace))
+    return told(await this.hub.attempts.interaction(v.userId, attempt, asked, 'action', start, this.answerOf(v, trace)))
   }
+
+  // The last press of each person on a message that its bot did not take in time. He was told so: once he answers anew, what he
+  // pressed before no longer counts, however late the bot comes to it.
+  private readonly untaken = new Map<string, string>()
 
   private async startInteraction(v: Viewer, guildId: string | null, channelId: string, customId: string, body: Body): Promise<{ id: string; delivered: number }> {
     const messageId = typeof body['messageId'] === 'string' ? body['messageId'] : undefined

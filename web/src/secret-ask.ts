@@ -9,6 +9,27 @@ export type AskForm = { rows: AskRow[]; machines: string[] }
 /** What he had put in, for each card, until it is saved, dismissed or somebody else signs in. */
 export const askForms = known<AskForm>(12)
 
+// The agent asked again while he was at it: what he had put in goes to the same names on the new card, which can be there
+// before the old one is told of it. For that thread and that computer alone, and once.
+const again = known<AskForm>(4), told = new Set<() => void>()
+const over = (thread: string, machine: string) => `${thread}:${machine.toLowerCase()}`
+export function askedAgain(thread: string, ask: Pick<SecretAsk, 'id' | 'machine'>) {
+  const form = askForms.get(ask.id)
+  if (!form?.rows.some((r) => r.kept || r.value)) return
+  again.set(over(thread, ask.machine), form, thread)
+  for (const one of told) one()
+}
+export const onAskedAgain = (one: () => void) => { told.add(one); return () => { told.delete(one) } }
+/** `form` with what he had put in before, where nothing stands yet; the same `form` when there is none of it. */
+export function broughtOver(thread: string, ask: Pick<SecretAsk, 'machine'>, form: AskForm): AskForm {
+  const key = over(thread, ask.machine), had = again.get(key)
+  if (!had) return form
+  again.drop(key)
+  const row = (r: AskRow) => (r.kept || r.value ? undefined : had.rows.find((o) => o.asked === r.asked && (o.kept || o.value)))
+  if (!form.rows.some(row)) return form
+  return { rows: form.rows.map((r) => { const o = row(r); return o ? { ...o } : r }), machines: [...new Set([...form.machines, ...had.machines])] }
+}
+
 export const SECRET_NAME = /^[A-Z][A-Z0-9_]{0,63}$/
 /** A name as it may be, while he types it. */
 export const nameOf = (typed: string) => typed.toUpperCase().replace(/[^A-Z0-9_]/g, '_').slice(0, 64)

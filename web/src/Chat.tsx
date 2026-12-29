@@ -61,6 +61,7 @@ import { useThreadAge } from './message-age.ts'
 import { snowflakeTime } from './thread-list.ts'
 import { Told, While } from './told.tsx'
 import { isVoiceNote, recordingOf, recoverLevels } from './recording.ts'
+import { AnswersAway } from './AnswersAway.tsx'
 import { awayAround, awayLine, useComputer } from './computer-away.ts'
 import { isModelReceipt, ModelChangeContext, modelReceipt, switchedLine, type ModelChange } from './ModelBadge.tsx'
 import { parentName, useGuest } from './guests/frames.ts'
@@ -1155,11 +1156,6 @@ function EditedMark({ at }: { at: string }) {
   return <span ref={mark} className="edited-tail" title={`Edited ${stamp(at)}`}>(edited)</span>
 }
 
-function AnswersAway({ machine }: { machine: string }) {
-  const [before, after] = awayAround(useComputer(machine))
-  return <div className="answers-away" role="status">{before}{useMachineName()(machine)}{after}</div>
-}
-
 /** The picker of a reaction goes with the words it was opened for. One who writes on in the message leaves them there. */
 function ReactionPicker({ words, ...picker }: { words: string } & Omit<Parameters<typeof EmojiPicker>[0], 'multiple'>) {
   const [seen] = useState(words), gone = !words.startsWith(seen), { onClose } = picker
@@ -1615,7 +1611,9 @@ const MessageItem = memo(function MessageItem({
   // A voice note under which he pressed: being done, it neither failed nor waits for him.
   const [chosen, setCuring] = useState(false)
   const curing = chosen || !!note?.comes
-  const needs = !(note && curing) && !reads && !ask && !used && !privateReply && current && message.author.bot && (open || message.secret_ask?.state === 'open' || speaksTo(message.content, me))
+  // The one its thread waits on, as every list has it.
+  const waitsOn = useStore((d) => { const s = toldSession(d, channelId); return s?.state === 'waiting' && s.ask?.messageId === message.id })
+  const needs = !(note && curing) && !reads && !ask && !used && !privateReply && current && message.author.bot && (open || message.secret_ask?.state === 'open' || waitsOn || speaksTo(message.content, me))
   useNeedsLight(message.id, Boolean(needs))
   // Discord's highlight on a message that mentions the reader: their name, a role of theirs or
   // everyone, as the hub counts it. Not an agent's footer, which names them only to notify.
@@ -1977,7 +1975,8 @@ const MessageItem = memo(function MessageItem({
         ) : (
           <MissingReply channelId={channelId} target={replyId} onJump={id => onJump(id, message.id)} />
         ))}
-      {(contextCommand || (!reference && used)) && (
+      {/* An answer to a press or a form (3, 5) names no command: he used none. */}
+      {(contextCommand || (!reference && used && ![3, 5].includes(message.interaction_metadata?.type ?? 0))) && (
         <div className="reply-preview interaction">
           <span className="reply-spine" />
           {actor && <>

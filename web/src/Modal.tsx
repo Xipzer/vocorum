@@ -81,8 +81,8 @@ function fields(components: Component[], row?: Component): Field[] {
 const answered = (field: Choice, count: number) => (count === 0 ? !field.required : count >= ('min' in field ? field.min : 1) && count <= ('max' in field ? field.max : 1))
 
 // Opened again it has the files he chose, and the field names them.
-function chosen(el: HTMLInputElement | null, files: File[] = []) {
-  if (!el || el.files?.length || !files.length) return
+function chosen(el: HTMLInputElement | null, files: File[] = [], anew = false) {
+  if (!el || (el.files?.length && !anew) || !files.length) return
   const had = new DataTransfer()
   for (const file of files) had.items.add(file)
   el.files = had.files
@@ -123,6 +123,14 @@ function ModalForm({ modal, ctx, onClose, onAgain, onResult }: Props) {
   const formId = useId()
   const pick = (customId: string, next: string[]) => change({ picks: { ...picks, [customId]: next } })
 
+  // More than were asked for: the field names those that go, and he is told.
+  const take = (field: Field & { kind: 'file' }, el: HTMLInputElement) => {
+    const all = [...(el.files ?? [])], some = all.slice(0, field.max)
+    if (some.length < all.length) chosen(el, some, true)
+    setError(some.length < all.length ? `Up to ${field.max} files. The first ${field.max} are chosen.` : null)
+    change({ files: { ...files, [field.customId]: some } })
+  }
+
   const submit = async () => {
     setBusy(true)
     setError(null)
@@ -147,6 +155,8 @@ function ModalForm({ modal, ctx, onClose, onAgain, onResult }: Props) {
       const result = await api.interaction({ type: 'modal', channelId: modal.channelId, messageId: modal.messageId, customId: modal.data.custom_id, components })
       // Nobody took the answers (the bot is down or slow): they stay here to send again.
       if (!result.acknowledged) throw new Error("The bot didn't answer. Try again.")
+      // Its question ended meanwhile: what he wrote or chose is still his, here and in the bot's private answer.
+      if ((result.data as { outcome?: unknown } | null)?.outcome === 'gone') throw new Error('This question is closed. Your answer was not sent.')
       return result
     }
     try {
@@ -204,7 +214,7 @@ function ModalForm({ modal, ctx, onClose, onAgain, onResult }: Props) {
           return (
             <label key={field.customId} className="field">
               {head(field)}
-              <input type="file" multiple={field.max > 1} ref={(el) => chosen(el, files[field.customId])} onChange={(e) => change({ files: { ...files, [field.customId]: [...(e.target.files ?? [])].slice(0, field.max) } })} />
+              <input type="file" multiple={field.max > 1} ref={(el) => chosen(el, files[field.customId])} onChange={(e) => take(field, e.target)} />
             </label>
           )
         if (field.kind === 'select') {

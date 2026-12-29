@@ -19,7 +19,7 @@ import { isPushEndpoint, loadVapidKeys, sendPush, subscriptionKeys, type VapidKe
 import { mentionsUser, mutedNow } from './red-number.ts'
 import { rehearsal } from './rehearsal.ts'
 import { PLAIN_MAX, plainText, type SessionSummary } from './sessions.ts'
-import { askWords } from './ask-words.ts'
+import { ASKS_BARE, askWords } from './ask-words.ts'
 import { runWords } from './run-words.ts'
 import { displayText } from './hidden-words.ts'
 import { coverBoxes, cutText, hideSpoilers } from './spoiler-text.ts'
@@ -414,7 +414,7 @@ export class Notifications {
 
   private async question(userId: string, summary: Pick<SessionSummary, 'title' | 'machine' | 'ask' | 'lastMessageId'>): Promise<News> {
     const machine = await machineTitle(this.hub, userId, summary.machine)
-    const body = clip(hideSpoilers(displayText(askWords(summary.ask) || 'Waiting for you')).replace(/\s+/g, ' ').trim(), 180)
+    const body = clip(hideSpoilers(displayText(askWords(summary.ask) || ASKS_BARE)).replace(/\s+/g, ' ').trim(), 180)
     return { kind: 'needs_you', title: `Needs you: ${inSentence(summary.title)}${machine ? ` (${machine})` : ''}`, body, message_id: summary.ask?.messageId ?? summary.lastMessageId, face: () => machineFace(this.hub, userId, summary.machine) }
   }
 

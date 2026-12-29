@@ -328,6 +328,12 @@ export function knownSender(req: http.IncomingMessage) {
 
 // An upload that sends nothing for this long is not waited for: its sender has gone.
 export const UPLOAD_STALL_MS = 10_000
+
+const outcomeOf = (data: unknown) => {
+  const outcome = data && typeof data === 'object' ? (data as { outcome?: unknown }).outcome : undefined
+  return typeof outcome === 'string' && /^[a-z]{1,20}$/.test(outcome) ? JSON.stringify({ outcome }) : null
+}
+
 // Node ends any request 5 minutes after it began, also a file that still arrives over a slow line. Here it ends one that
 // is not whole by then only when nothing new of it came for a minute, or when nobody knows who sends it.
 export const REQUEST_MS = 300_000
@@ -2194,7 +2200,8 @@ export function createServer({
             acknowledged: true,
             type: callbackType,
             messageId,
-            data: (privateResponse && !deferred) || (privateSource && callbackType === InteractionResponseType.UpdateMessage) ? null : data ? JSON.stringify(data) : null,
+            // Of a private answer nothing is kept but whether the press or form still counted (`outcome`, a hub's bots alone).
+            data: (privateResponse && !deferred) || (privateSource && callbackType === InteractionResponseType.UpdateMessage) ? outcomeOf(data) : data ? JSON.stringify(data) : null,
           },
         })
         if (!stored.count) throw unknownInteraction()

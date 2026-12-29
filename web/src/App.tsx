@@ -65,6 +65,7 @@ import { ChatMentions, InboxPanel, type InboxStart, LinksPanel, MembersPanel, Ov
 import { below, beside, HoldsLayers, measured, Sheet, sessionActions, usePress, type SheetAction, type SheetAt, type SheetSpec } from './Sheet.tsx'
 import type { MarkdownContext } from './markdown.tsx'
 import { ModalDialog, type OpenModal } from './Modal.tsx'
+import { leaveForm, useLeftForm } from './asked-form.ts'
 import { peopleIn, rolesIn, sameGuild } from './scope.ts'
 import { clearDevice, loggingOut, setWhyOut, signOut, whyOut } from './signout.ts'
 import { forgetMessages } from './message-cache.ts'
@@ -703,7 +704,7 @@ function SystemLight({ status }: { status: PresenceStatus }) {
   const restarting = useHubRestarting()
   // Machine and service health are the hub owner's; others see the hub and this device.
   const machines = useStore((d) => ((!d.quiet && (!d.online || d.presencePending)) || d.state?.hub_owner === false ? NO_MACHINES : d.machines))
-  const { dismissed } = useNeedsYou()
+  const needs = useNeedsYou()
   const push = useStore((d) => d.state?.notifications?.push_subscribed)
   const icons = useStore((d) => d.state?.machine_icons)
   const named = useMachineName()
@@ -728,7 +729,7 @@ function SystemLight({ status }: { status: PresenceStatus }) {
             <MarkIcon className="sys-icon" src={machineIcon(icons, m.name, 'avatar')} />
             {named(m.name)} {m.online === false ? awayState(m).toLowerCase() : m.online ? 'online' : 'no agent'}
             {m.running > 0 && <Tally of="running" n={m.running} />}
-            {leftOn(m, 'waiting', dismissed) > 0 && <Tally of="waiting" n={leftOn(m, 'waiting', dismissed)} />}
+            {leftOn(m, 'waiting', needs) > 0 && <Tally of="waiting" n={leftOn(m, 'waiting', needs)} />}
           </span>
         ))}
         <span className="sys-row">
@@ -4242,6 +4243,9 @@ function Main() {
   useEffect(() => setPlace({ text: placeName, mark: placeMark }), [placeName, placeKey])
   const title = here && activeGuild !== DM_GUILD ? `${here} | ${placeName}` : here ?? placeName
   useEffect(() => () => setPlace(null), [])
+  // Pressed in a list: its chat is here now, and the form stands over it.
+  const leftForm = useLeftForm(chatId ?? undefined)
+  useEffect(() => { if (leftForm) (setModal(leftForm), leaveForm(null)) }, [leftForm])
 
   return (
     <div className="app" ref={columnSlides}>

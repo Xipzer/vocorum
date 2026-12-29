@@ -11,7 +11,7 @@ import { Icon } from './icons.tsx'
 import { PasteField } from './PasteField.tsx'
 import { NO_FILL } from './save-key.ts'
 import { knownSecrets, useKnown } from './known.ts'
-import { askForms, freshForm, linesIn, nameOf, pasted, SECRET_NAME, type AskForm, type AskRow } from './secret-ask.ts'
+import { askedAgain, askForms, broughtOver, freshForm, onAskedAgain, linesIn, nameOf, pasted, SECRET_NAME, type AskForm, type AskRow } from './secret-ask.ts'
 import { confirmSecret } from './secret-confirm.ts'
 import { displayName } from './text.ts'
 import { store, useMachineName, useStore } from './store.ts'
@@ -57,6 +57,7 @@ export function SecretAskCard({ threadId, ask }: { threadId: string; ask: Secret
   // The answer to his press and the hub's word to every window both say it: a second fold would cut the first one short.
   const over = useRef(ask.state !== 'open')
   const settle = (next: SecretAsk) => {
+    if (next.state === 'replaced') askedAgain(threadId, next)
     askForms.drop(next.id)
     if (over.current) return
     over.current = true
@@ -64,7 +65,11 @@ export function SecretAskCard({ threadId, ask }: { threadId: string; ask: Secret
     if (head.current) unfold(head.current, () => setShown(next))
   }
   // Also when it ended while he was elsewhere, and nothing folds here any more.
-  useEffect(() => { if (ask.state !== 'open') askForms.drop(ask.id) }, [ask])
+  useEffect(() => {
+    if (ask.state === 'open') return
+    if (ask.state === 'replaced') askedAgain(threadId, ask)
+    askForms.drop(ask.id)
+  }, [ask])
   useEffect(() => {
     if (ask.state === shown.state) return
     if (ask.state === 'open') return
@@ -129,6 +134,13 @@ function Form({ threadId, ask, busy, error, onError, act }: { threadId: string; 
   const id = useId()
   const here1 = ask.machine.toLowerCase()
   const setForm = (next: AskForm) => { askForms.set(ask.id, next, threadId); setFormState(next); onError(null) }
+  const latest = useRef(form)
+  latest.current = form
+  useEffect(() => {
+    const take = () => { const next = broughtOver(threadId, ask, latest.current); if (next !== latest.current) setForm(next) }
+    take()
+    return onAskedAgain(take)
+  }, [ask.id])
   const setRow = (at: number, change: Partial<AskRow>) => setForm({ ...form, rows: form.rows.map((r, i) => (i === at ? { ...r, ...change } : r)) })
   const load = () => api.secrets().then((r) => (setOwn(r.secrets), r.secrets), () => null)
   useEffect(() => { void load() }, [])

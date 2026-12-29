@@ -4,6 +4,8 @@
 import { memo, useMemo, useState, type ReactNode } from 'react'
 import type { OpenForm } from '../../src/form-types.ts'
 import type { SessionSummary } from './api.ts'
+import { AnswersAway } from './AnswersAway.tsx'
+import { leaveForm } from './asked-form.ts'
 import { shownState } from './background.ts'
 import { justText, TextRow, wordsIn, type Says } from './copy-menu.tsx'
 import { directionOf, sideBySide } from './direction.ts'
@@ -14,12 +16,13 @@ import { HoldRow } from './HoldRow.tsx'
 import { Icon } from './icons.tsx'
 import { NO_FORMS, type Wait } from './inbox-alerts.ts'
 import { useMessageAge } from './message-age.ts'
+import type { OpenModal } from './Modal.tsx'
 import { formAsks, formThread } from './open-forms.ts'
 import { drawn } from './perf.ts'
 import { pressControl } from './press.ts'
 import { failureLine } from './retrying.ts'
-import { useMachineName, useStore } from './store.ts'
-import { ageIn, askWords } from './text.ts'
+import { useAwayMachine, useMachineName, useStore } from './store.ts'
+import { ageIn, ASKS_BARE, askWords } from './text.ts'
 import { StateDot } from './Unheard.tsx'
 import { useDesktop } from './viewport.ts'
 import { ANSWER_AFTER, Waits } from './WaitRing.tsx'
@@ -28,11 +31,11 @@ import { PressesWaiting } from './Waits.tsx'
 const STYLE: Record<number, string> = { 1: ' primary', 3: ' success', 4: ' danger' }
 
 /** A question's answers, pressed in a list: the one on its way has its ring, and what went wrong stands under them. */
-export function useAnswers(session: SessionSummary, onOpen: (id: string) => void, onAnswered: (label: string) => void, row = 'action-row') {
+export function useAnswers(session: SessionSummary, onOpen: (id: string, at?: string) => void, onAnswered: (label: string) => void, row = 'action-row') {
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState<string | null>(null)
   const [pressed, setPressed] = useState<string | null>(null)
-  const { ask } = session
+  const { ask } = session, away = useAwayMachine(session.id)
   const choose = async (customId: string, label: string) => {
     if (busy || !ask) return
     setBusy(true)
@@ -40,7 +43,10 @@ export function useAnswers(session: SessionSummary, onOpen: (id: string) => void
     setFailed(null)
     try {
       const result = await pressControl({ type: 'button', customId, channelId: session.id, messageId: ask.messageId })
-      if (result.type === 9) onOpen(session.id)
+      if (result.type === 9 && result.data) {
+        onOpen(session.id, ask.messageId)
+        leaveForm({ channelId: session.id, messageId: ask.messageId, data: result.data as OpenModal['data'] })
+      }
       else if (!result.acknowledged) setFailed("The bot didn't answer. Try again, or type your reply.")
       else onAnswered(label)
     } catch (e) {
@@ -53,13 +59,13 @@ export function useAnswers(session: SessionSummary, onOpen: (id: string) => void
     <>
       <div className={row}>
         {ask.choices.map((c) => (
-          <button key={c.customId} className={`button${STYLE[c.style] ?? ''}`} disabled={busy} onClick={() => void choose(c.customId, c.label)}>
+          <button key={c.customId} className={`button${STYLE[c.style] ?? ''}`} disabled={busy || away !== null} onClick={() => void choose(c.customId, c.label)}>
             <Waits on={busy && pressed === c.customId} failed={!!failed} after={ANSWER_AFTER}>{c.label}</Waits>
           </button>
         ))}
       </div>
       <PressesWaiting channelId={session.id} messageId={ask.messageId} />
-      {failed && <div className="ov-line error">{failed}</div>}
+      {away ? <AnswersAway machine={away} /> : failed && <div className="ov-line error">{failed}</div>}
     </>
   ) }
 }
@@ -114,7 +120,7 @@ export const NeedCard = memo(function NeedCard({ session, forms = NO_FORMS, form
   const machineName = useMachineName()
   const waits = session.state === 'waiting'
   const { busy, answers } = useAnswers(session, onOpen, () => onDismiss?.(session), 'action-row ov-choices')
-  const raw = waits ? session.ask?.text || session.ask?.before : failureLine(session, session.error)
+  const raw = waits ? session.ask?.text || session.ask?.before || (session.ask?.choices || formsOnly ? undefined : ASKS_BARE) : failureLine(session, session.error)
   const opens = formsOnly ? undefined : session.id, open = () => onOpen(session.id, needsAt(session))
   return (
     <WaitingCard dot={<StateDot state={shownState(session)} session={session} />} title={names(session.title)} at={session.since} where={sideBySide([session.project, session.machine && machineName(session.machine)])} line={raw && names(raw)}

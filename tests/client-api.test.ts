@@ -17,6 +17,8 @@ import {
   StringSelectMenuBuilder,
   TextInputBuilder,
   TextInputStyle,
+  type ButtonInteraction,
+  type Interaction,
   type Message,
   type TextChannel,
 } from 'discord.js'
@@ -299,6 +301,30 @@ test('a silent message keeps SUPPRESS_NOTIFICATIONS and nothing else the client 
   expect(message.flags.toArray()).toEqual(['SuppressNotifications'])
   expect((await phone.json(`/client/channels/${general}/messages`, { method: 'POST', json: { content: 'loud update' } })).flags ?? 0).toBe(0)
 })
+
+test('a press he was told nobody took no longer counts once he answers anew', async () => {
+  const held: ButtonInteraction[] = [], took: string[] = []
+  const hold = (interaction: Interaction) => { if (interaction.isButton() && interaction.customId.startsWith('late-')) held.push(interaction) }
+  bot.on('interactionCreate', hold)
+  try {
+    const channel = (await bot.channels.fetch(general)) as TextChannel
+    const button = (label: string) => new ButtonBuilder().setCustomId(`late-${label}`).setLabel(label).setStyle(ButtonStyle.Primary)
+    const { id: messageId } = await channel.send({ content: 'Shall I?', components: [new ActionRowBuilder<ButtonBuilder>().addComponents(button('yes'), button('no'))] })
+    const press = (customId: string) => phone.json('/client/interactions', { method: 'POST', json: { type: 'button', channelId: general, messageId, customId, attempt: crypto.randomUUID() } })
+    const take = (interaction: ButtonInteraction) => interaction.deferUpdate().then(() => { took.push(interaction.customId) }, () => {})
+    expect((await press('late-yes')).acknowledged).toBe(false)
+    const second = press('late-no')
+    await waitFor(() => held.length === 2)
+    await take(held[0]!)
+    await take(held[1]!)
+    expect((await second).acknowledged).toBe(true)
+    expect(took).toEqual(['late-no'])
+    // With nothing pressed after it, a bot that is only slow can still take it.
+    expect((await press('late-yes')).acknowledged).toBe(false)
+    await take(held[2]!)
+    expect(took).toEqual(['late-no', 'late-yes'])
+  } finally { bot.off('interactionCreate', hold) }
+}, 30_000)
 
 test('buttons, selects and modals round-trip through the bot', async () => {
   bot.on('interactionCreate', async (interaction) => {

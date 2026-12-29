@@ -17,7 +17,7 @@
   & .ov-main > .ov-line { grid-column: 2 / -1; margin-inline-start: 0; }
   & .ov-line.error { color: var(--danger-text); }
   & > .ov-line:not(.error) { cursor: pointer; }
-  & :is(.ov-choices, .ov-open) { margin-inline-start: 20px; }
+  & :is(.ov-choices, .ov-open, .answers-away) { margin-inline-start: 20px; }
   & .ov-form { padding-inline-start: 20px; }
   & .ov-open { font-weight: 600; }
   /* A computer's X, in the column of the crosses of the rows on a card; under a finger it is the row's quick button (hold-row.css). */

@@ -75,7 +75,7 @@ import { CodeCard } from './parts.ts'
 import { goingShield, pageDrawn, pageLeaves, pageRests, pageSlide } from './nav-slide.ts'
 import { readFleetAgain, useFleetFailed } from './fleet.ts'
 import { answered } from './Overview.tsx'
-import { FormCard, NeedCard, useAnswers, WaitingCard } from './NeedCard.tsx'
+import { FormCard, NeedCard, needsAt, useAnswers, WaitingCard } from './NeedCard.tsx'
 import { elapsedRun } from './run-clock.ts'
 import { useMessageAge, useRunAge } from './message-age.ts'
 import { asksHim, lifeOf, placedAs, shownState } from './background.ts'
@@ -1828,9 +1828,9 @@ export function InboxPanel({ onClose, onJump, onOpen, onForm, guildId, start, op
       // new row, so a sheet held open on the old one goes with it and cannot remove the new one.
       return { at: Date.parse(s.since) || 0, id: s.ask?.messageId ?? `session:${s.id}`, node: <NotificationItem key={`s:${alerts.viewer}:${identity}`} id={s.ask?.messageId ?? `session:${s.id}`} opens={m?.channel.id ?? s.id} who={who}
         avatar={machineFace(s.machine, s.id)}
-        did={s.state === 'failed' ? 'failed in' : 'is waiting for you in'} tone={s.state === 'failed' ? 'failed' : 'waits'} where={plain(s.title)} at={s.since} wordless={!(m?.message.content || askWords(s.ask) || s.error)} onOpen={() => m ? jumpFromCard(m.channel.id, m.message.id) : onOpen(s.id)}
+        did={s.state === 'failed' ? 'failed in' : 'is waiting for you in'} tone={s.state === 'failed' ? 'failed' : 'waits'} where={plain(s.title)} at={s.since} wordless={!(m?.message.content || askWords(s.ask) || s.error)} onOpen={() => m ? jumpFromCard(m.channel.id, m.message.id) : onOpen(s.id, needsAt(s))}
         says={() => (m && wordsOf(m.message)) || wordsIn(askWords(s.ask) || failureLine(s, s.error))}
-        actions={[...remove(identity, s.ask?.messageId ?? `session:${s.id}`, m), ...(m ? [readOrNot(m, unread(m))] : [{ id: 'open', label: 'Open', icon: 'chat', run: () => onOpen(s.id) } satisfies RowAction])]}>
+        actions={[...remove(identity, s.ask?.messageId ?? `session:${s.id}`, m), ...(m ? [readOrNot(m, unread(m))] : [{ id: 'open', label: 'Open', icon: 'chat', run: () => onOpen(s.id, needsAt(s)) } satisfies RowAction])]}>
         {m && <Previewed id={m.message.id} />}
         {m?.message.content || s.ask?.text || s.ask?.before ? <Markdown text={(m && (permissionWords(m.message.content) ?? m.message.content)) || s.ask!.text || s.ask!.before!} ctx={ctx} /> : askWords(s.ask) || failureLine(s, s.error)}
       </NotificationItem> }
@@ -2626,7 +2626,7 @@ function useStarter(card: React.RefObject<HTMLElement | null>, threadId: string,
 }
 
 // The buttons of a mirrored question, as in Agents: the answer goes without opening.
-function ThreadAnswer({ session, onOpen }: { session: SessionSummary; onOpen: (id: string) => void }) {
+function ThreadAnswer({ session, onOpen }: { session: SessionSummary; onOpen: (id: string, at?: string) => void }) {
   const [chose, setChose] = useState<string | null>(null)
   const { answers } = useAnswers(session, onOpen, (label) => setChose(`Chose ${label} · ${clock(new Date().toISOString())}`))
   return chose ? <span className="ov-line num">{chose}</span> : answers

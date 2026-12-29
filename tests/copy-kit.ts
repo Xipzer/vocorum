@@ -79,7 +79,7 @@ export async function fillWords(f: Fold) {
   await keep('emoji and a spoiler', said('👍 The winner is ||the small boat||.'))
   await keep('covered box', cards({ ...box(0xf59e0b, text('The small boat **won**.')), spoiler: true }))
   await keep('workspace card', room.send('Harbour plan'), { workspace: { item: 'plan', v: 2, kind: 'doc', title: 'Harbour plan' } })
-  await keep('keys asked for', room.send('Needs a key for deploying the shop: `RENDER_API_KEY`'), { secret_ask: { id: 'ask1', machine: 'studio', names: ['RENDER_API_KEY'], why: 'deploying the shop', user_id: owner, state: 'open' } })
+  await keep('keys asked for', room.send('Needs `RENDER_API_KEY` for deploying the shop'), { secret_ask: { id: 'ask1', machine: 'studio', names: ['RENDER_API_KEY'], why: 'deploying the shop', user_id: owner, state: 'open' } })
   await keep('answered question', room.send('-# clicked "Ida"'))
   await keep('model receipt', room.send('Model set for this session:\n**Anthropic** / **claude-opus-5-6** (high)\n`anthropic/claude-opus-5-6 (high)`\nIt takes effect with your next message.'), { interaction: { id: '1', name: 'model', user: { id: owner, username: 'owner' } } })
   await keep('a call', mirrored(sam, { type: 3 }), { call: { participants: [owner, sam], ended_timestamp: new Date(Date.now() + 300_000).toISOString() } })

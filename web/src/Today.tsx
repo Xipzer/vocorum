@@ -30,7 +30,7 @@ import { useStable } from './stable.ts'
 import { useStill } from './StillRows.tsx'
 import { nameVersion, readable, snowflakeGt, store, useStore } from './store.ts'
 import { RunTime, Tally } from './Tally.tsx'
-import { ageIn, plain } from './text.ts'
+import { ageIn, ASKS_BARE, plain } from './text.ts'
 import { clock } from './time-format.ts'
 import { onTimes } from './time-format.ts'
 import { whileSeen } from './while-seen.ts'
@@ -209,7 +209,7 @@ export function TodayBody({ onOpen, onForm, onJump }: { onOpen: (id: string, at?
       {nothing && !loading && !noDay && <Empty done icon="check" title="Nothing yet today">What your agents finish today shows here.</Empty>}
       <div className={how === 'now' && !away ? undefined : 'earlier'} inert={how !== 'now'}>
         {waits.length > 0 && <section aria-label={STATE_WORDS.waiting}><Head count={waits.length} waits>{STATE_WORDS.waiting}</Head><div className="db-card">
-          {waits.map((w) => { const s = w.session, form = w.forms[0], ask = (s?.ask?.text || s?.ask?.before || '').replace(/^Question: */, ''); return <WaitRow key={w.id} id={w.id} asks={s && needsAt(s)} at={s?.since ?? w.at} title={names(s?.title ?? sessions[w.id]?.title ?? store.channel(w.id)?.name ?? form?.title ?? '')} text={names(ask || (form ? sideBySide([form.title, formAsks(form)]) : 'Asks you something'))} form={s ? undefined : form} go={go} /> })}
+          {waits.map((w) => { const s = w.session, form = w.forms[0], ask = (s?.ask?.text || s?.ask?.before || '').replace(/^Question: */, ''); return <WaitRow key={w.id} id={w.id} asks={s && needsAt(s)} at={s?.since ?? w.at} title={names(s?.title ?? sessions[w.id]?.title ?? store.channel(w.id)?.name ?? form?.title ?? '')} text={names(ask || (form ? sideBySide([form.title, formAsks(form)]) : ASKS_BARE))} form={s ? undefined : form} go={go} /> })}
         </div></section>}
         {broken.length > 0 && <section aria-label="Failed"><Head count={broken.length}>Failed</Head><div className="db-card">{broken.map((s) => <FailedRow key={s.id} s={s} go={go} />)}</div></section>}
         {working.length > 0 && <section aria-label={worksNow}><Head count={working.length}>{worksNow}</Head><div className="db-card">{working.map((s) => <WorkRow key={s.id} s={s} job={day?.jobs[s.id]} go={go} />)}</div></section>}

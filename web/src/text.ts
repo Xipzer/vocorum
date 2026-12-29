@@ -97,7 +97,7 @@ export function sessionLine(text: string, here: string, userName: (id: string) =
     .replace(/#\u0001/g, 'another session')
 }
 
-export { askWords, saidIn, together } from '../../src/ask-words.ts'
+export { ASKS_BARE, askWords, saidIn, together } from '../../src/ask-words.ts'
 export { messageWords } from '../../src/message-words.ts'
 
 // What a message with no text carries, named for a one-line preview.

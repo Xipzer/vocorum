@@ -1,6 +1,6 @@
 // What a paste into the card on which an agent asks for keys makes of its rows (web/src/secret-ask.ts).
 import { expect, test } from 'vitest'
-import { linesIn, nameOf, pasted, type AskRow } from '../web/src/secret-ask.ts'
+import { askedAgain, askForms, broughtOver, freshForm, linesIn, nameOf, pasted, type AskRow } from '../web/src/secret-ask.ts'
 
 const rows = (...values: string[]): AskRow[] => ['API_KEY', 'SERVICE_ID'].map((name, i) => ({ asked: name, name, value: values[i] ?? '' }))
 const values = (list: AskRow[] | null) => list && Object.fromEntries(list.map((r) => [r.name, r.value]))
@@ -30,4 +30,17 @@ test('a key of several lines stays whole, with its last line’s end', () => {
 
 test('a name as it is typed', () => {
   expect(['render key', 'a-b.c', 'x'.repeat(80)].map(nameOf)).toEqual(['RENDER_KEY', 'A_B_C', 'X'.repeat(64)])
+})
+
+test('asked again while he was at it, what he had put in goes to the same names, once, and nowhere else', () => {
+  const ask = (id: string, names: string[], machine = 'Desk') => ({ id, machine, names, why: null, user_id: null, state: 'open' as const })
+  const old = ask('one', ['FIRST_KEY', 'SECOND_KEY']), next = ask('two', ['SECOND_KEY', 'FIRST_KEY', 'THIRD_KEY'], 'desk')
+  askForms.set('one', { machines: ['desk'], rows: [{ asked: 'FIRST_KEY', name: 'OWN_NAME', value: 'made-up' }, { asked: 'SECOND_KEY', name: 'SECOND_KEY', value: '' }] }, 'thread')
+  askedAgain('thread', old)
+  const fresh = freshForm(next)
+  expect(broughtOver('other', next, fresh)).toBe(fresh)
+  expect(broughtOver('thread', ask('three', ['FIRST_KEY'], 'attic'), fresh)).toBe(fresh)
+  const typed = { ...fresh, rows: fresh.rows.map((r) => (r.asked === 'THIRD_KEY' ? { ...r, value: 'new' } : r)) }
+  expect(broughtOver('thread', next, typed).rows.map((r) => [r.asked, r.name, r.value])).toEqual([['SECOND_KEY', 'SECOND_KEY', ''], ['FIRST_KEY', 'OWN_NAME', 'made-up'], ['THIRD_KEY', 'THIRD_KEY', 'new']])
+  expect(broughtOver('thread', next, fresh)).toBe(fresh)
 })

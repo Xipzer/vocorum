@@ -324,10 +324,17 @@ function answered(turn: LiteMessage[], ownerId: string): (m: LiteMessage) => boo
   }
 }
 
+// What still asks something of him stands in there. A card that asks for keys waits for them whatever he writes meanwhile.
+function askedTurn(messages: LiteMessage[], ownerId: string) {
+  const { lastOwner, turn } = currentTurn(messages, ownerId)
+  const keys = turn.some((m) => asks(m, ownerId)) ? -1 : messages.findLastIndex((m, i) => i < lastOwner && Boolean(m.keys) && inTurn(m))
+  return keys < 0 ? turn : messages.slice(keys).filter(inTurn)
+}
+
 // The rules, newest information first. `messages` is oldest first.
 export function deriveState(messages: LiteMessage[], ownerId: string, { typingUntil = 0, now = Date.now(), history = now - HISTORY_DAYS * 86_400_000 }: { typingUntil?: number; now?: number; /** What is from before is no longer asked of him. */ history?: number } = {}): Pick<SessionSummary, 'retrying' | 'state' | 'since' | 'ask' | 'lastStep' | 'error'> {
-  const { lastOwner, turn } = currentTurn(messages, ownerId)
-  const last = turn.at(-1)
+  const { lastOwner, turn: since } = currentTurn(messages, ownerId)
+  const turn = askedTurn(messages, ownerId), last = since.at(-1)
   const at = (m: LiteMessage | undefined) => m?.timestamp ?? messages.at(-1)?.timestamp ?? new Date(now).toISOString()
 
   // Waiting: any bot message in the current turn that still asks for the owner.
@@ -901,7 +908,7 @@ export class Sessions {
     const { ownerUserId } = this.hub.options.config, oldest = messages[0]?.id
     if (!oldest || messages.some((m) => startsTurn(m, ownerUserId))) {
       this.asked.delete(channelId)
-      return []
+      return oldest ? this.keysAbove(channelId, oldest, one) : []
     }
     const known = this.asked.get(channelId), since = idAt(this.history())
     let ids = known?.ids.filter((id) => id > since) ?? [], upTo = oldest
@@ -921,7 +928,13 @@ export class Sessions {
       if (asking?.id === id && inTurn(asking) && answerable(asking)) return above
       ids.splice(ids.indexOf(id), 1)
     }
-    return []
+    return this.keysAbove(channelId, oldest, one)
+  }
+
+  // Also from before what he wrote last.
+  private async keysAbove(channelId: string, oldest: string, one?: string): Promise<LiteMessage[]> {
+    const keys = this.hub.secretAsks.open(channelId)
+    return keys && BigInt(keys) > BigInt(idAt(this.history())) && BigInt(keys) < BigInt(oldest) && (!one || one === keys) ? this.recent(channelId, keys) : []
   }
 
   // The words of one question of a thread while it is open: null once it is answered or gone, also
@@ -930,7 +943,7 @@ export class Sessions {
     const { ownerUserId } = this.hub.options.config
     const recent = await this.recent(channelId)
     const above = recent.some((m) => m.id === messageId) ? [] : await this.askedAbove(channelId, recent, messageId)
-    const { turn } = currentTurn([...above, ...recent], ownerUserId)
+    const turn = askedTurn([...above, ...recent], ownerUserId)
     const open = turn.find((m) => m.id === messageId && asks(m, ownerUserId) && !answered(turn, ownerUserId)(m))
     if (!open) return null
     const choices = choicesOf(open)

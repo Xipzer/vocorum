@@ -75,9 +75,13 @@ function undismiss(done: Dismissal) {
   if (done.seen) store.restoreSeen(done.id, done.seen.at)
 }
 
-/** The hub counts every wait and failure on a computer; what he dismissed is his own. */
-export const leftOn = (m: MachineSummary, state: 'waiting' | 'failed', dismissed: SessionSummary[]) =>
-  Math.max(0, m[state] - dismissed.filter((d) => d.state === state && d.machine?.toLowerCase() === m.name.toLowerCase()).length)
+/** What waits for him or failed on a computer: the hub counts its agents' questions and failures. What he dismissed is his
+ *  own, and a form one of them left waits as a question does: a chat that asks as well counts once. */
+export function leftOn(m: MachineSummary, state: 'waiting' | 'failed', { dismissed, waiting, forms }: ReturnType<typeof useNeedsYou>) {
+  const here = (id: string) => store.data.sessions[id]?.machine?.toLowerCase() === m.name.toLowerCase()
+  const beside = state === 'waiting' ? new Set(forms.map((f) => f.thread_id).filter((id) => here(id) && !waiting.some((s) => s.id === id))).size : 0
+  return Math.max(0, m[state] - dismissed.filter((d) => d.state === state && here(d.id)).length) + beside
+}
 
 // What needs him: waits, forms and failed runs, and the runs he dismissed. Every count of them is one of these,
 // so a number never says more than the rows under it.

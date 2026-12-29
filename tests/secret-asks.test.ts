@@ -3,7 +3,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { once } from 'node:events'
-import { ChannelType, Client, GatewayIntentBits } from 'discord.js'
+import { ChannelType, Client, GatewayIntentBits, type ThreadChannel } from 'discord.js'
 import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 import { TestDevice, pairedDevice, startTestHub } from './helpers.ts'
 
@@ -55,10 +55,10 @@ afterAll(async () => {
 test('a card in the thread; a save puts every key in his vault, and the agent hears the names they got', async () => {
   const asked = await ask(['RENDER_API_KEY', 'RENDER_SERVICE_ID', 'RENDER_API_KEY'], { for: 'deploying  the shop' })
   expect(asked).toMatchObject({ names: ['RENDER_API_KEY', 'RENDER_SERVICE_ID'], had: [] })
-  expect(await card(asked.id)).toMatchObject({ id: asked.message_id, content: 'Needs 2 keys for deploying the shop: `RENDER_API_KEY` and `RENDER_SERVICE_ID`', secret_ask: { machine: 'fixture-runner', names: ['RENDER_API_KEY', 'RENDER_SERVICE_ID'], why: 'deploying the shop', state: 'open' } })
+  expect(await card(asked.id)).toMatchObject({ id: asked.message_id, content: 'Needs `RENDER_API_KEY` and `RENDER_SERVICE_ID` for deploying the shop', secret_ask: { machine: 'fixture-runner', names: ['RENDER_API_KEY', 'RENDER_SERVICE_ID'], why: 'deploying the shop', state: 'open' } })
   await vi.waitFor(() => expect(t.hub.sessions.summaryOf(thread)?.state).toBe('waiting'))
   // What his notification, the Dashboard and the Inbox say of it.
-  expect(t.hub.sessions.summaryOf(thread)?.ask).toMatchObject({ text: 'Needs 2 keys for deploying the shop: RENDER_API_KEY and RENDER_SERVICE_ID', messageId: asked.message_id })
+  expect(t.hub.sessions.summaryOf(thread)?.ask).toMatchObject({ text: 'Needs RENDER_API_KEY and RENDER_SERVICE_ID for deploying the shop', messageId: asked.message_id })
   expect(await ended()).toEqual([])
 
   const saved = await press(owner, asked.id, 'save', { rows: [{ asked: 'RENDER_API_KEY', name: 'RENDER_KEY', value: VALUE }], machines: ['fixture-runner'] })
@@ -119,6 +119,22 @@ test('dismissed, asked again, and what is there already', async () => {
   expect(woken).not.toContain(first.id)
   expect(await ask(['NEW_KEY'])).toEqual({ id: null, had: ['NEW_KEY'] })
 })
+
+test('a thread waits for its keys whatever he writes meanwhile, and however much comes after', async () => {
+  const state = () => { const s = t.hub.sessions.summaryOf(thread)!; return { state: s.state, at: s.ask?.messageId } }
+  const one = await ask(['PATIENT_KEY']), waits = { state: 'waiting', at: one.message_id }
+  await vi.waitFor(() => expect(state()).toEqual(waits))
+  await owner.json(`/client/channels/${thread}/messages`, { method: 'POST', json: { content: 'One moment, I have to look for it.' } })
+  const talk = agent.channels.cache.get(thread) as ThreadChannel
+  await talk.send('Take your time.')
+  await vi.waitFor(async () => expect(await t.hub.sessions.question(thread, one.message_id)).toContain('PATIENT_KEY'))
+  expect(state()).toEqual(waits)
+  for (let i = 0; i < 34; i++) await talk.send(`Meanwhile, part ${i}.`)
+  await t.hub.sessions.recompute(thread)
+  expect(state()).toEqual(waits)
+  expect((await press(owner, one.id, 'dismiss')).status).toBe(200)
+  await vi.waitFor(() => expect(state().state).not.toBe('waiting'))
+}, 40_000)
 
 test('a card that is deleted while it waits counts as dismissed: its agent does not wait for ever', async () => {
   // On a hub with a public address the agent's side has a link to the card, for Discord.
