@@ -18,6 +18,8 @@ process.env['VOCORUM_PREVIEW_FETCH'] = 'off'
 process.env['VOCORUM_SYSTEMCTL'] ??= '/bin/false'
 // Nor the programs agents left running here (started-programs.ts).
 process.env['VOCORUM_PROC'] ??= '/nonexistent'
+// Nor the person's own Kimaki: its login is a real one, and each hub of a test asked Discord with it.
+process.env['VOCORUM_THEIR_KIMAKI'] ??= '/nonexistent'
 // Nor does a command here tell the hub this machine runs to read its files again: nobody listens on port 9.
 process.env['VOCORUM_PORT'] ??= '9'
 // Nor does one that names no hub mean the hub of this computer, whose people and servers are real.

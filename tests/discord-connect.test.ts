@@ -55,7 +55,7 @@ beforeAll(async () => {
   fs.mkdirSync(at('.kimaki'))
   usedKimaki(at('.kimaki'))
   for (const name of Object.keys(process.env)) if (/^(VOCORUM_DIR|KIMAKI_|OPENCODE_|OPENAI_|GEMINI_)/.test(name)) delete process.env[name]
-  Object.assign(process.env, { PATH: `${at('bin')}${path.delimiter}${saved['PATH']}`, HOME: home, SHELL: '/bin/bash', XDG_STATE_HOME: at('state'), VOCORUM_DISCORD_API: `http://127.0.0.1:${(fake.address() as net.AddressInfo).port}/api/v10`, STAND_IN_ROOT: home, STAND_IN_PORT: String(port), STAND_IN_REPO: path.resolve(import.meta.dirname, '..'), STAND_IN_HUB: t.hub.localUrl })
+  Object.assign(process.env, { PATH: `${at('bin')}${path.delimiter}${saved['PATH']}`, HOME: home, VOCORUM_THEIR_KIMAKI: at('.kimaki'), SHELL: '/bin/bash', XDG_STATE_HOME: at('state'), VOCORUM_DISCORD_API: `http://127.0.0.1:${(fake.address() as net.AddressInfo).port}/api/v10`, STAND_IN_ROOT: home, STAND_IN_PORT: String(port), STAND_IN_REPO: path.resolve(import.meta.dirname, '..'), STAND_IN_HUB: t.hub.localUrl })
 }, 400_000)
 
 afterAll(async () => {

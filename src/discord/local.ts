@@ -3,7 +3,6 @@
 // hub's databases for verification, and job state under ~/.vocorum.
 
 import fs from 'node:fs'
-import os from 'node:os'
 import { Readable } from 'node:stream'
 import path from 'node:path'
 import { createClient, type Client } from '@libsql/client'
@@ -16,7 +15,7 @@ import { outsideWriter } from '../switch-fence.ts'
 import { readSecret, type HubConfig, type HubPaths } from '../config.ts'
 import { startApart } from '../start-apart.ts'
 import { readJson, writeJson } from '../whole-file.ts'
-import { kimakiLogin, type DiscordLogin } from './login.ts'
+import { kimakiLogin, theirKimaki, type DiscordLogin } from './login.ts'
 
 export { readJson, startApart, writeJson }
 
@@ -37,7 +36,7 @@ export async function discordLogin(source: TokenSource): Promise<DiscordLogin> {
   }
   if (process.env['DISCORD_BOT_TOKEN']) return { token: process.env['DISCORD_BOT_TOKEN'].trim() }
   if (source.kimaki) {
-    const dir = typeof source.kimaki === 'string' ? source.kimaki : path.join(os.homedir(), '.kimaki')
+    const dir = typeof source.kimaki === 'string' ? source.kimaki : theirKimaki()
     if (!fs.existsSync(path.join(dir, 'kimaki.db'))) throw new Error(`No Kimaki database at ${path.join(dir, 'kimaki.db')}`)
     const login = await kimakiLogin(dir)
     if (!login) throw new Error('Kimaki has no saved login for Discord')

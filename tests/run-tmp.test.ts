@@ -3,6 +3,9 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { expect, test, vi } from 'vitest'
+import { theirKimaki } from '../src/discord/login.ts'
+import { lookAtDiscord } from '../src/discord/theirs.ts'
+import { kimakiDirs } from '../src/links.ts'
 import { inMemory, sweepRuns } from './run-tmp.ts'
 
 const root = path.resolve(import.meta.dirname, '..')
@@ -75,6 +78,15 @@ test.skipIf(process.platform !== 'linux')('a run keeps its files in memory where
     vi.stubEnv('TMPDIR', '/somewhere')
     expect(inMemory(at, left), 'a folder was named').toBeNull()
   } finally { room.mockRestore(); may.mockRestore(); vi.unstubAllEnvs() }
+})
+
+test('no hub of a test reads the Kimaki of whoever runs it: that one has a real login for Discord', async () => {
+  expect(theirKimaki().startsWith(os.homedir())).toBe(false)
+  expect(kimakiDirs(os.tmpdir())).toEqual([])
+  expect(await lookAtDiscord()).toBeNull()
+  const src = path.join(root, 'src')
+  const named = fs.readdirSync(src, { recursive: true, encoding: 'utf8' }).filter((f) => f.endsWith('.ts') && /homedir\(\), '\.kimaki'/.test(fs.readFileSync(path.join(src, f), 'utf8')))
+  expect(named, 'theirKimaki() names it').toEqual([path.join('discord', 'login.ts')])
 })
 
 test('no test names the system\'s temporary folder itself: it would be left there', () => {

@@ -30,9 +30,9 @@
 
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 import { DEFAULT_PORT, deviceListener, hubPaths, initHub, loadConfig, type HubConfig } from './config.ts'
+import { theirKimaki } from './discord/login.ts'
 import type { Release } from './release-types.ts'
 
 const paths = hubPaths()
@@ -1073,7 +1073,7 @@ async function discordApp(flags: Record<string, string | true>): Promise<{ clien
   if (id && file) return { client_id: id, client_secret: fs.readFileSync(file, 'utf8').trim() }
   if (flags['kimaki'] === undefined) throw new Error('Pass --kimaki (this machine\'s Kimaki app) or --client-id ID --secret-file FILE')
   const { createClient } = await import('@libsql/client')
-  const db = createClient({ url: `file:${path.join(typeof flags['kimaki'] === 'string' ? flags['kimaki'] : path.join(os.homedir(), '.kimaki'), 'kimaki.db')}` })
+  const db = createClient({ url: `file:${path.join(typeof flags['kimaki'] === 'string' ? flags['kimaki'] : theirKimaki(), 'kimaki.db')}` })
   try {
     const row = (await db.execute("SELECT client_id, client_secret FROM bot_tokens WHERE client_id IS NOT NULL AND client_secret IS NOT NULL ORDER BY (bot_mode = 'self_hosted') DESC, last_used_at DESC LIMIT 1")).rows[0]
     if (!row || typeof row['client_id'] !== 'string' || typeof row['client_secret'] !== 'string') throw new Error('Kimaki has no saved app id and secret')

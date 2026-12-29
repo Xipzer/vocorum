@@ -20,6 +20,8 @@ export const LOGIN = 'owner@example.com'
 
 export async function startTestHub({ tailscaleLogin = LOGIN, push, extensions, gatewayIdentifyTimeoutMs }: { tailscaleLogin?: string | null; push?: HubOptions['push']; extensions?: HubOptions['extensions']; gatewayIdentifyTimeoutMs?: number } = {}) {
   ownTmp()
+  // As in offline-setup.ts, for one that a script starts.
+  process.env['VOCORUM_THEIR_KIMAKI'] ??= '/nonexistent'
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'vocorum-test-'))
   const paths = hubPaths(root)
   const config = initHub(paths, { tailscaleLogin })

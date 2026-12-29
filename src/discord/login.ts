@@ -11,8 +11,11 @@ export const openTheirs = (file: string) => new DatabaseSync(file, { timeout: 50
 /** `api` and `servers`: only for Kimaki's shared bot, which its makers' proxy speaks for, in the servers this person put it into. */
 export type DiscordLogin = { token: string; api?: string; servers?: string[] }
 
+/** The folder of the person's own Kimaki on this computer. Named by the tests: the one of whoever runs them is real, with a login. */
+export const theirKimaki = () => process.env['VOCORUM_THEIR_KIMAKI'] || path.join(os.homedir(), '.kimaki')
+
 /** How the Kimaki of this folder talks to Discord. Null: it has no login for Discord (one for a hub is none). */
-export async function kimakiLogin(dir = path.join(os.homedir(), '.kimaki')): Promise<DiscordLogin | null> {
+export async function kimakiLogin(dir = theirKimaki()): Promise<DiscordLogin | null> {
   const file = path.join(dir, 'kimaki.db')
   if (!fs.existsSync(file)) return null
   const db = openTheirs(file)

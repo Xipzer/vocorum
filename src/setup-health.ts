@@ -11,6 +11,7 @@ import { FETCHED } from './ffmpeg.ts'
 import type { AppleKeyState } from './apple-push.ts'
 import { HttpError } from './auth.ts'
 import type { HubPaths } from './config.ts'
+import { theirKimaki } from './discord/login.ts'
 import type { ServerInventory, ServerRow, ServerState } from './discord-servers.ts'
 import { doctor, type Check } from './doctor.ts'
 import { machineLabel } from './shown-name.ts'
@@ -257,7 +258,7 @@ export type LocalDiscord = { bot(): Promise<string | null>; start(argv: string[]
 function localDiscord(paths: HubPaths): LocalDiscord {
   return {
     async bot() {
-      const file = path.join(os.homedir(), '.kimaki', 'kimaki.db')
+      const file = path.join(theirKimaki(), 'kimaki.db')
       const { default: fs } = await import('node:fs')
       if (!fs.existsSync(file)) return null
       const { createClient } = await import('@libsql/client')

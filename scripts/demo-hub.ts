@@ -53,8 +53,9 @@ export async function machineBot(hub: Hub, name: string, guildId = hub.options.c
 const orange = (id: string) => { const at = BigInt(id) >> 22n; return String(((at - (at % 6n) + 3n) << 22n) | (BigInt(id) & 0x3fffffn)) }
 
 export async function startDemoHub(webDir = path.resolve(import.meta.dirname, '../web/dist'), { apps = false } = {}) {
-  // The demo hub never lists this machine's own services.
+  // The demo hub never lists this machine's own services, nor reads its Kimaki.
   process.env['VOCORUM_SYSTEMCTL'] = 'false'
+  process.env['VOCORUM_THEIR_KIMAKI'] = '/nonexistent'
 
   ownTmp()
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'vocorum-demo-'))

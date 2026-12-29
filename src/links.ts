@@ -5,11 +5,11 @@
 // messages, never stored, so it heals itself as history changes.
 
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { readable, THREAD_TYPES, type View } from './access.ts'
 import type { Hub } from './hub.ts'
+import { theirKimaki } from './discord/login.ts'
 import { kimakiDbMade } from './kimaki-db.ts'
 import { PLAIN_MAX, plainText } from './sessions.ts'
 import { envelopeSource, RELAY_FOOTER, sourceLines, withoutLines } from './writers.ts'
@@ -54,7 +54,7 @@ export function extractRefs(content: string, embeds: string): Ref[] {
 
 // Kimaki keeps thread ↔ session in its SQLite; read every data dir we can see.
 export function kimakiDirs(root: string): string[] {
-  return (process.env['VOCORUM_KIMAKI_DIRS']?.split(':').filter(Boolean) ?? [path.join(root, 'kimaki-data'), path.join(os.homedir(), '.kimaki')]).filter((dir) => fs.existsSync(dir))
+  return (process.env['VOCORUM_KIMAKI_DIRS']?.split(':').filter(Boolean) ?? [path.join(root, 'kimaki-data'), theirKimaki()]).filter((dir) => fs.existsSync(dir))
 }
 
 function kimakiDatabases(root: string): string[] {

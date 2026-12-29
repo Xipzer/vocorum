@@ -17,7 +17,7 @@ import { noMoreBeside } from '../memory-short.ts'
 import { agentPath, launchdFile, readEnv, runningPid, serviceManager, serviceName, startAgent, stopAgent, systemdFile, WINDOWS, type AgentService } from '../platform.ts'
 import { startApart } from '../start-apart.ts'
 import { flushNames, writeJson, writeWhole } from '../whole-file.ts'
-import { kimakiLogin, openTheirs } from './login.ts'
+import { kimakiLogin, openTheirs, theirKimaki } from './login.ts'
 import { restOf, type DiscordRest } from './rest.ts'
 import { cutsOf, discordPeer, going, readSide, sideFile, type DiscordSide, type Named, type Was } from './side.ts'
 import { keysIn, terminalKeys, withKeys, type Keys } from './terminal-keys.ts'
@@ -39,7 +39,7 @@ const called = (user: DiscordUser): Named => ({ id: user.id, name: user.global_n
 export const withPicture = (user: DiscordUser) => ({ ...called(user), ...(user.avatar && { avatar: user.avatar }) })
 
 /** The Kimaki on this computer that talks to Discord, and what Discord says of it. Null: none. */
-export async function lookAtDiscord(dataDir = path.join(os.homedir(), '.kimaki')): Promise<Found | null> {
+export async function lookAtDiscord(dataDir = theirKimaki()): Promise<Found | null> {
   const login = await kimakiLogin(dataDir)
   if (!login) return null
   const rest = restOf(login)
