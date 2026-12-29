@@ -48,7 +48,8 @@ export const misfits = (p: Page): Promise<Find[]> => p.evaluate(() => {
     range.selectNodeContents(node)
     for (const r of range.getClientRects()) if (r.width > 1 && r.height > 6 && r.right > 0 && r.left < wide && r.bottom > 0 && r.top < high) lines.push({ el, r, box: seen(r, el, true) })
   }
-  const dots = (el: Element, until: Element) => { for (let up: Element | null = el; up; up = up.parentElement) { const s = css(up); if (s.textOverflow === 'ellipsis' || (s as unknown as { webkitLineClamp: string }).webkitLineClamp !== 'none') return true; if (up === until) return false } return false }
+  // An inline box ends nothing in dots, whatever its sheet says.
+  const dots = (el: Element, until: Element) => { for (let up: Element | null = el; up; up = up.parentElement) { const s = css(up); if ((s.textOverflow === 'ellipsis' && s.display !== 'inline') || (s as unknown as { webkitLineClamp: string }).webkitLineClamp !== 'none') return true; if (up === until) return false } return false }
   const fades = (el: Element) => css(el).maskImage !== 'none' || (css(el) as unknown as { webkitMaskImage?: string }).webkitMaskImage?.includes('gradient')
   for (const { el, r, box } of lines) {
     if (box.width < 2 || box.height < 2) continue
