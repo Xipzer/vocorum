@@ -32,7 +32,7 @@ export type WalkStep = { say: string; at: At; near?: string; done: Done; lacks?:
  *  the thread is open, and a phone shows the list. Where there is none, it says so and leads there. */
 export type Start = 'list' | 'thread' | 'busy' | 'project' | 'thread-list'
 /** `end`: its last words, at `endAt` or where the last step was. Without them it is over with the last step. */
-export type Walk = { from: Start; steps: (d: Device) => WalkStep[]; end?: string | ((d: Device) => string); endAt?: At | ((d: Device) => At); /** Said where that is not there. */ lacks?: string }
+export type Walk = { from: Start; steps: (d: Device) => WalkStep[]; end?: string | ((d: Device) => string); endAt?: At | ((d: Device) => At); /** On this device he picks one of all that are at `endAt`: the ring goes round them, and the words lie on none. */ picks?: Device; /** Said where that is not there. */ lacks?: string }
 
 const COMPOSER = '.app > .chat .composer', FIELD = `${COMPOSER} textarea`, MENU = '.sheet-item', DIALOG = '[role=dialog]'
 const mouse = (d: Device) => d === 'computer'
@@ -138,7 +138,7 @@ export const WALKS: Record<string, Walk> = {
   connect: { from: 'list', steps: (d) => [that(d, 'Direct Messages', '.rail-item|Direct Messages', '.dm-new, .dm-start'), press(d, 'New Message', '.dm-new, .dm-start', `button|Connect with Someone`)], end: '**Connect with Someone** makes the link, or takes one.', endAt: 'button|Connect with Someone' },
   pass: { from: 'thread-list', steps: (d) => [threadMenu(d), ...more(d, `${MENU}|Copy Pass`)], end: '**Copy Pass** makes the link for this thread.', endAt: `${MENU}|Copy Pass` },
   move: { from: 'list', steps: (d) => [...settings(d, 'Setup and health'), that(d, 'here for the rest', ['.settings-unfolds', `${OPENS}[data-check=fine]`], `${ROWS}|Move from Discord`)], end: '**Move from Discord** begins here.', lacks: 'Nothing can be brought over here. Your agent knows more.', endAt: `${ROWS}|Move from Discord` },
-  jump: { from: 'list', steps: (d) => [mouse(d) ? { say: 'Press `Ctrl+K`.', at: '', done: { seen: '.switcher-item' } } : { say: 'Write a few letters here.', at: '.sidebar input', done: { typed: '.sidebar input' } }], end: (d) => (mouse(d) ? 'A few letters, then `Enter`.' : 'Tap the chat you want.'), endAt: (d) => (mouse(d) ? '.switcher-item' : '.sidebar .channel') },
+  jump: { from: 'list', steps: (d) => [mouse(d) ? { say: 'Press `Ctrl+K`.', at: '', done: { seen: '.switcher-item' } } : { say: 'Write a few letters here.', at: '.sidebar input', done: { typed: '.sidebar input' } }], end: (d) => (mouse(d) ? 'A few letters, then `Enter`.' : 'Tap the chat you want.'), endAt: (d) => (mouse(d) ? '.switcher-item' : '.sidebar .channel'), picks: 'touch' },
   find: { from: 'thread', steps: (d) => [searching(d)], end: (d) => `**${mouse(d) ? 'Filters' : 'Search options'}** narrow it: who, where, when.`, endAt: ['.search-panel button|Filters', 'button|Search options'] },
   'search-author': { from: 'thread', steps: (d) => [searching(d), { say: 'Write `from:me` and a word.', at: SEARCH, near: '.search-panel', done: { typed: SEARCH } }], end: 'It finds only what you wrote.', endAt: '.search-panel' },
   bookmark: { from: 'thread', steps: (d) => [menu(d, 'this message', NOT_KEPT, 'No message is here to bookmark.'), { ...item(d, 'Bookmark Message', MENU), done: { gone: MENU } }, ...(mouse(d) ? [] : [that(d, 'the arrow back', '.app > .chat .chat-header .menu', '.inbox-button')]), that(d, 'the inbox', '.inbox-button', INBOX)], end: '**Bookmarks** has it now, until you take it out.', endAt: INBOX },

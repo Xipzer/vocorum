@@ -155,6 +155,8 @@ export const ACTS: Record<string, Act> = {
     },
     play: async ({ p, step, begin, tap, wait, see, until, touch }) => {
       const page = p.frameLocator('.wsp-frame iframe, .workspace-pop iframe'), card = p.locator('.message .ws-card').last()
+      // While a part of the window is photographed, a finger may miss what stands in a page of its own: pressed once more, there.
+      const press = async (at: Locator) => { const was = await at.innerText(); await tap(at); if (await at.isVisible() && await at.isEnabled() && await at.innerText() === was) await at.evaluate((el) => (el as unknown as { click(): void }).click()) }
       await card.waitFor()
       await see(card)
       await begin()
@@ -165,9 +167,9 @@ export const ACTS: Record<string, Act> = {
       await wait(500)
       if (touch) { await tap(p.locator('.workspace-pop').getByRole('button', { name: 'Full screen' })); await wait(1100) }
       await step('Answer on the page, or skip.')
-      for (const id of ['blue', 'day']) { await tap(page.locator(`.vk-brief-item[data-item="${id}"] .vk-brief-choice`).first()); await wait(450) }
+      for (const id of ['blue', 'day']) { await press(page.locator(`.vk-brief-item[data-item="${id}"] .vk-brief-choice`).first()); await wait(450) }
       await step('Press Send once at the end.')
-      await tap(page.getByRole('button', { name: /^Send/ }).last())
+      await press(page.getByRole('button', { name: /^Send/ }).last())
       await wait(1300)
     },
   },
@@ -343,7 +345,11 @@ Object.assign(ACTS, {
   'add-computer': {
     set: async (hub, p) => {
       await p.route('**/client/computers', (r) => r.fulfill({ json: { added: [], line: null, reach: true, tailscale: true, page: 'http://100.64.0.10/add', again: [], confirm: false } }))
-      await p.route('**/client/computers/line', async (r) => r.fulfill({ json: { id: 'made-up', code: '482913', unix: 'made-up line', windows: 'made-up line', expires_at: await p.evaluate<number>('Date.now()') + 30 * 60_000 } }))
+      await p.route('**/client/computers/line', async (r) => {
+        const line = { id: 'made-up', expires_at: await p.evaluate<number>('Date.now()') + 30 * 60_000 }
+        hub.hub.events.send('COMPUTERS', { computers: { line: { ...line, made_on: 'Desktop', asking: null }, added: [] } }, { userId: hub.owner })
+        await r.fulfill({ json: { ...line, code: '482913', unix: 'made-up line', windows: 'made-up line' } })
+      })
       return hub.busy.id
     },
   },
@@ -530,7 +536,15 @@ export const LAST: Record<string, (a: Actor) => Promise<void>> = {
     await see(box.getByLabel('Code', { exact: true }))
     await wait(1300)
   },
-  'put-away': async ({ p, tap, wait }) => { await tap(p.getByRole('menuitem', { name: 'Close Thread' })); await wait(1300) },
+  'put-away': async ({ p, tap, wait, touch, see }) => {
+    await tap(p.getByRole('menuitem', { name: 'Close Thread' }))
+    await wait(500)
+    // Open, a phone's list keeps it too: the chat itself says that it is put away.
+    if (touch && p.viewportSize()!.width < 768) await tap(p.locator('.sidebar').getByText('Speed up the test suite').first())
+    await wait(400)
+    await see(p.locator('.app > .chat .chat-header'))
+    await wait(1300)
+  },
   'sign-in': async ({ p, type, wait, see }) => { await type('login'); await see(p.locator('.slash-item').first()); await wait(1200) },
   look: async ({ p, tap, wait }) => { const tiles = p.getByRole('radiogroup', { name: 'Colour theme', exact: true }).getByRole('radio'); await tap(tiles.nth(6)); await wait(900); await tap(tiles.nth(9)); await wait(1100) },
   bulk: async ({ p, tap, wait, step }) => { await wait(500); await step('Continue, Close or Message for all of them.'); await tap(p.getByRole('dialog').getByRole('button', { name: /^Continue/ })); await wait(1300) },
@@ -560,9 +574,9 @@ export const LAST: Record<string, (a: Actor) => Promise<void>> = {
     await step('Tell the agent its name.')
     await wait(1100)
   },
-  bookmark: async ({ p, tap, wait, touch }) => { if (touch) await tap(p.getByRole('tab', { name: 'Bookmarks' }).or(p.getByRole('button', { name: 'Bookmarks' })).last()); await wait(1300) },
-  quiet: async ({ p, tap, wait }) => { await tap(p.getByRole('menuitem', { name: 'For 1 Hour' })); await wait(1100) },
-  remind: async ({ p, tap, wait }) => { await tap(p.getByRole('menuitem', { name: /^Tomorrow/ })); await wait(1300) },
+  bookmark: async ({ p, tap, wait }) => { await tap(p.getByRole('tab', { name: 'Bookmarks' }).or(p.getByRole('button', { name: 'Bookmarks' })).last()); await wait(1300) },
+  quiet: async ({ p, tap, wait, see }) => { await tap(p.getByRole('menuitem', { name: 'For 1 Hour' })); await wait(300); await see(p.locator('.sidebar').getByText('Speed up the test suite').first()); await wait(1300) },
+  remind: async ({ p, tap, wait, see }) => { await tap(p.getByRole('menuitem', { name: /^Tomorrow/ })); await wait(300); await see(p.getByText(/^Reminder set/).last()); await wait(1400) },
   'join-messages': async ({ p, tap, wait }) => { await tap(p.getByRole('switch', { name: 'Join messages sent within seconds' })); await wait(900) },
   'felt-wrong': async ({ p, tap, wait }) => { await tap(p.getByRole('switch', { name: 'Record how I use the app' })); await wait(900) },
   jump: async ({ p, tap, type, wait, touch }) => { if (touch) await tap(p.locator('.sidebar').getByText('Slow shell startup').first()); else { await type('shell'); await wait(500); await p.keyboard.press('Enter') } await wait(1300) },

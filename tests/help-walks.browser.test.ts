@@ -61,6 +61,18 @@ test.skipIf(!ready)('the words lie on no row of the menu that a row opens beside
   await p.context().close()
 }, 60_000)
 
+// The last words lay on the very chat he had found, and took his tap.
+test.skipIf(!ready).each(['iPhone', 'iPad'] as const)('the words lie on none of the chats to pick from: %s', async (device) => {
+  const p = await on.open(device)
+  try {
+    await on.topic(p, 'jump')
+    await goThrough(p, 'jump', { touch: true, names: [] })
+    const row = p.locator('.sidebar').getByText('Alt text for attachments').first(), box = (await row.boundingBox())!
+    await p.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2)
+    await expect.poll(() => p.locator('.app > .chat .chat-header').textContent()).toContain('Alt text for attachments')
+  } finally { await p.context().close() }
+}, 60_000)
+
 // The list a phone's page came from still lies under it: that is no way back to the step before.
 test.skipIf(!ready)('what this hub has no more is said in words, also a step further in', async () => {
   const p = await on.open('iPhone')

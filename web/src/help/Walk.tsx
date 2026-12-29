@@ -11,7 +11,7 @@ import { agentIn, store } from '../store.ts'
 import { isDesktop, useDesktop } from '../viewport.ts'
 import { worksNow } from '../working.ts'
 import { findAt, setWalk, useWalk, type Goes, type Running } from './walk.ts'
-import { walkOf, type Done, type Walk, type WalkStep } from './walks.ts'
+import { walkOf, type At, type Done, type Walk, type WalkStep } from './walks.ts'
 import { Words } from './Words.tsx'
 
 type Seen = { count: number; at: string }
@@ -77,6 +77,12 @@ function bring(el: HTMLElement) {
   // A menu at half height comes up for a choice that has the focus (Sheet.tsx).
   if (el.getBoundingClientRect().bottom > innerHeight) el.focus({ preventScroll: true })
 }
+/** Round all of a list's rows he may pick from, as far as the list shows them. */
+function roundAll(el: HTMLElement, at: At) {
+  const list = el.closest('.sidebar, [role=dialog]')?.getBoundingClientRect(), rows = [...document.querySelectorAll<HTMLElement>([at].flat().join())].map((one) => one.getBoundingClientRect()).filter((r) => r.height > 0)
+  const top = Math.max(list?.top ?? 0, Math.min(...rows.map((r) => r.top))), left = Math.min(...rows.map((r) => r.left))
+  return new DOMRect(left, top, Math.max(...rows.map((r) => r.right)) - left, Math.min(list?.bottom ?? innerHeight, Math.max(...rows.map((r) => r.bottom))) - top)
+}
 /** `side`: beside a list, whose other rows are not to be covered. */
 type Place = { left: number; top: number; tip: number; on: 'above' | 'below' | 'right' | 'alone' }
 type Spot = { left: number; top: number; width: number; height: number; round: string }
@@ -94,6 +100,7 @@ function Steps({ run, walk }: { run: Running; walk: Walk }) {
   const device: Device = useDesktop() ? 'computer' : 'touch', steps = useMemo(() => walk.steps(device), [walk, device]), goes = run.goes
   const last = typeof walk.end === 'function' ? walk.end(device) : walk.end, endAt = typeof walk.endAt === 'function' ? walk.endAt(device) : walk.endAt
   const step = steps[run.step], over = !step, shown = step ?? { ...steps.at(-1), at: endAt ?? steps.at(-1)!.at, lacks: walk.lacks }
+  const picks = over && walk.picks === device
   const [lacks, setLacks] = useState(false)
   const [spot, setSpot] = useState<Spot | null>(null)
   const card = useRef<HTMLDivElement>(null), box = useRef<{ top: number; bottom: number; right: number; list: boolean } | null>(null)
@@ -123,8 +130,8 @@ function Steps({ run, walk }: { run: Running; walk: Walk }) {
       if (!el && step && run.step > 0) { const prior = steps[run.step - 1]!; if (++gone > 30 && findAt(prior.at, goes) && !('seen' in prior.done && findAt(prior.done.seen, goes))) return to(run.step - 1) } else gone = 0
       // What it belongs to: the words lie on none of a menu's choices, nor on those of the menu a row opens beside it.
       const list = el?.closest('.hold-ways, .welcome-steps, [role=menu], .settings-nav, .sidebar'), all = list?.matches('.hold-ways, .welcome-steps') ? [...list.querySelectorAll('.hold-way, .welcome-step')] : list ? [list, ...(list.closest('.sheet-layer')?.querySelectorAll('.sheet-fly') ?? [])] : el ? [el.closest('.wait-panel') ?? el] : []
-      const rects = all.map((one) => one.getBoundingClientRect()), top = Math.min(...rects.map((one) => one.top)), bottom = Math.max(...rects.map((one) => one.bottom)), right = Math.max(...rects.map((one) => one.right))
-      const r = el?.getBoundingClientRect(), now = r ? [r.left, r.top, r.width, r.height, top, bottom, right].map(Math.round).join() : ''
+      const r = el && (picks ? roundAll(el, shown.at) : el.getBoundingClientRect()), rects = all.map((one) => one.getBoundingClientRect()), top = picks && r ? r.top : Math.min(...rects.map((one) => one.top)), bottom = picks && r ? r.bottom : Math.max(...rects.map((one) => one.bottom)), right = Math.max(...rects.map((one) => one.right))
+      const now = r ? [r.left, r.top, r.width, r.height, top, bottom, right].map(Math.round).join() : ''
       quiet = now === stood ? quiet + 1 : 0
       stood = now
       // The ring comes once the page it is on stands, and from then on goes with it.
@@ -172,7 +179,7 @@ function Steps({ run, walk }: { run: Running; walk: Walk }) {
     }
     // A list as high as the window has no over: there its other rows give way.
     const whole = about.bottom - about.top > innerHeight - 2 * (h + GAP + EDGE), [head, foot] = whole ? [spot.top + ROOM, spot.top + spot.height - ROOM] : [about.top, about.bottom]
-    const above = (about.list && !whole) || head > innerHeight / 2 || foot + GAP + h > innerHeight
+    const above = (about.list && !whole && !picks) || head > innerHeight / 2 || foot + GAP + h > innerHeight
     const left = Math.max(EDGE, Math.min(middle - w / 2, innerWidth - w - EDGE))
     // What lies below the window (a sheet that is pulled up for the rest) is pointed at from its edge.
     setAt({ left, top: Math.min(Math.max(EDGE, above ? head - ROOM - GAP - h : foot + ROOM + GAP), innerHeight - h - GAP), tip: Math.max(16, Math.min(middle - left, w - 16)), on: above ? 'above' : 'below' })

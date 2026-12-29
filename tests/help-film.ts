@@ -119,7 +119,8 @@ function cameraOn(p: Page, dir: string, { touch, stills = false, cut }: { touch:
     if (!cut) return
     const keep = (v: number, most: number) => Math.round(Math.max(0, Math.min(v, most))), room = 24
     if (lies && r.x >= lies.x + room && r.x + r.w <= lies.x + cut.w - room && r.y >= lies.y + room && r.y + r.h <= lies.y + cut.h - room) return
-    const to = { x: keep(r.x + r.w / 2 - cut.w / 2, view.width - cut.w), y: keep(r.y + r.h / 2 - cut.h / 2, view.height - cut.h) }
+    // Of what is higher than the picture, its beginning.
+    const to = { x: keep(r.x + r.w / 2 - cut.w / 2, view.width - cut.w), y: keep(r.h > cut.h ? r.y - room : r.y + r.h / 2 - cut.h / 2, view.height - cut.h) }
     if (lies) goes = { from: lies, to, at: frames.length }
     else lies = to
   }
