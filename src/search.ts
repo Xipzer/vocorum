@@ -20,6 +20,8 @@ import { SPOILER_WORD, coverBoxes, hideSpoilers } from './spoiler-text.ts'
 import { modelWords } from './thread-model.ts'
 import { wholeAddress } from './whole-address.ts'
 import { withoutLines } from './writers.ts'
+import { nearWords } from './near-words.ts'
+import { found } from './finder.ts'
 
 const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS message_index (
@@ -42,6 +44,8 @@ const SCHEMA = [
   'CREATE INDEX IF NOT EXISTS message_index_pinned ON message_index (ts) WHERE pinned = 1',
   `CREATE VIRTUAL TABLE IF NOT EXISTS message_fts USING fts5(body, content='', contentless_delete=1, tokenize = 'unicode61 remove_diacritics 2')`,
 
+  "CREATE VIRTUAL TABLE IF NOT EXISTS message_terms USING fts5vocab(message_fts, 'row')",
+
   `CREATE TABLE IF NOT EXISTS message_mentions (message_id TEXT NOT NULL, user_id TEXT NOT NULL, ts INTEGER NOT NULL, channel_id TEXT NOT NULL, PRIMARY KEY (message_id, user_id))`,
   'CREATE INDEX IF NOT EXISTS message_mentions_user ON message_mentions (user_id, ts)',
 ]
@@ -55,9 +59,13 @@ const DISMISSALS = 'CREATE TABLE IF NOT EXISTS mention_dismissals (user_id TEXT 
 const DIRECT_AT_MOST = 1000
 const NOT_DISMISSED = 'NOT EXISTS (SELECT 1 FROM mention_dismissals d WHERE d.user_id = message_mentions.user_id AND d.message_id = message_mentions.message_id)'
 
-export const INDEX_TABLES = ['message_index', 'message_fts', 'message_mentions', 'search_meta']
+export const INDEX_TABLES = ['message_terms', 'message_index', 'message_fts', 'message_mentions', 'search_meta']
 const META = `CREATE TABLE IF NOT EXISTS search_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)`
 const TOTAL_CAP = 5000
+
+const NEAR_WORDS = 6
+const NEAR_READS = 5000
+const MANY_CHATS = 100
 
 const HAS: Record<string, string> = {
   file: 'i.has_file = 1',
@@ -103,6 +111,8 @@ type Row = {
 
 export type SearchQuery = {
   text: string[]
+
+  ways?: string[][]
   phrases: string[]
   from: string[]
   in: string[]
@@ -153,8 +163,10 @@ export function parseQuery(input: string, zone?: string | null): SearchQuery {
 
 export function ftsExpression(query: SearchQuery): string | null {
   const quote = (s: string) => `"${s.replace(/"/g, '""')}"`
-  const words = query.text.map((word) => asIndexed(word).replace(/[^\p{L}\p{N}\p{Co}_-]+/gu, ' ').trim()).filter((w) => /[\p{L}\p{N}]/u.test(w))
-  const parts = [...words.map((word) => `${quote(word)}*`), ...query.phrases.filter((p) => p.trim()).map((p) => quote(asIndexed(p)))]
+  const plain = (word: string) => asIndexed(word).replace(/[^\p{L}\p{N}\p{Co}_-]+/gu, ' ').trim()
+  const words = (query.ways ?? query.text.map((word) => [word])).map((ways) => ways.map(plain).filter((w) => /[\p{L}\p{N}]/u.test(w))).filter((ways) => ways.length)
+  const either = (ways: string[]) => ways.map((word) => `${quote(word)}*`).join(' OR ')
+  const parts = [...words.map((ways) => (ways.length > 1 ? `(${either(ways)})` : either(ways))), ...query.phrases.filter((p) => p.trim()).map((p) => quote(asIndexed(p)))]
   return parts.length ? parts.join(' AND ') : null
 }
 
@@ -218,7 +230,7 @@ export function snippet(body: string | readonly SnippetPart[], query: SearchQuer
   if (closeWritten(body.slice(0, 400))) words *= 3
   const fold = (s: string) => asTyped(asIndexed(s)).trim()
   const split = (s: string) => [...fold(s).matchAll(/[\p{L}\p{N}\p{Co}_]+/gu)].map((m) => m[0])
-  const typed = query.text.map(split).filter((w) => w.length)
+  const typed = (query.ways?.flat() ?? query.text).map(split).filter((w) => w.length)
   const phrases = query.phrases.map(split).filter((p) => p.length)
   const longest = Math.max(1, ...typed.map((p) => p.length), ...phrases.map((p) => p.length))
 
@@ -263,6 +275,8 @@ export function snippet(body: string | readonly SnippetPart[], query: SearchQuer
   return worded(out)
 }
 
+type Asked = { userId: string; channels: Set<string>; offset?: number; limit?: number; order?: 'newest' | 'oldest' | 'relevance'; context?: boolean; zone?: string | null }
+
 export class SearchIndex {
 
   private pending = new Set<string>()
@@ -271,6 +285,8 @@ export class SearchIndex {
   private timer: ReturnType<typeof setTimeout> | null = null
   private writing: Promise<void> = Promise.resolve()
   private backfilling: Promise<void> = Promise.resolve()
+
+  private filled = false
   private stopped = false
   private unobserve: (() => void) | null = null
 
@@ -285,7 +301,7 @@ export class SearchIndex {
     const version = (await this.db.execute("SELECT value FROM search_meta WHERE key = 'version'")).rows[0]
     if (String(version?.['value'] ?? '') !== INDEX_VERSION) {
 
-      for (const table of ['message_index', 'message_fts', 'message_mentions']) await this.db.execute(`DROP TABLE IF EXISTS ${table}`)
+      for (const table of ['message_terms', 'message_index', 'message_fts', 'message_mentions']) await this.db.execute(`DROP TABLE IF EXISTS ${table}`)
       await this.db.execute('VACUUM')
       await this.db.execute("DELETE FROM search_meta WHERE key = 'cursor'")
       await this.db.execute({ sql: "INSERT INTO search_meta (key, value) VALUES ('version', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", args: [INDEX_VERSION] })
@@ -293,7 +309,7 @@ export class SearchIndex {
     for (const statement of SCHEMA) await this.db.execute(statement)
     await this.db.execute(DISMISSALS)
 
-    this.backfilling = this.backfill().catch((error) => console.error('[search]', error))
+    this.backfilling = this.backfill().then(() => { this.filled = true }).catch((error) => console.error('[search]', error))
     this.hub.twin.watchNewMessages((id) => {
       if (this.stopped) return
       const now = performance.now()
@@ -477,21 +493,87 @@ export class SearchIndex {
     ]
   }
 
-  private async channelScope(names: string[]): Promise<string[] | null> {
+  private async channelScope(names: string[], readable: ReadonlySet<string>): Promise<string[] | null> {
     if (names.length === 0) return null
-    const channels = await this.hub.twin.prisma.channel.findMany({ where: { guildId: { in: [...this.hub.guildIds] } } })
+    const all = await this.hub.twin.prisma.channel.findMany({ where: { guildId: { in: [...this.hub.guildIds] } } })
+    const above = new Set(all.flatMap((c) => (c.parentId && readable.has(c.id) ? [c.parentId] : [])))
+    const channels = all.filter((c) => readable.has(c.id) || above.has(c.id))
     const picked = channels.filter((c) => names.some((n) => c.id === n || (c.name ?? '').toLowerCase() === n))
 
-    const ids = new Set([...picked.map((c) => c.id), ...names.flatMap((n) => this.hub.threadNames.everCalled(n))])
+    const ids = new Set([...picked.map((c) => c.id), ...names.flatMap((n) => this.hub.threadNames.everCalled(n)).filter((id) => readable.has(id))])
+    if (!ids.size) for (const n of names) for (const c of found(channels, n, (c) => ({ names: [c.name] }))) ids.add(c.id)
     for (const c of channels) if (c.parentId && ids.has(c.parentId)) ids.add(c.id)
     return [...ids]
   }
 
-  async search(input: string, { userId, channels, offset = 0, limit = 25, order = 'newest', context = false, zone }: { userId: string; channels: Set<string>; offset?: number; limit?: number; order?: 'newest' | 'oldest' | 'relevance'; context?: boolean; zone?: string | null }) {
+  async search(input: string, options: Asked) {
     await this.settle()
-    const query = parseQuery(input, zone)
+    const query = parseQuery(input, options.zone), one = await this.messageAt(input.trim(), options.channels)
+    if (one) return { total: 1, results: options.offset ? [] : [{ messageId: one, snippet: null }] }
+    const first = await this.run(query, options)
+
+    if (first.total || !query.text.length || !this.filled) return first
+    const ways = await this.near(query, options.channels)
+    return ways ? this.run({ ...query, ways }, options) : first
+  }
+
+  private async messageAt(input: string, channels: ReadonlySet<string>) {
+    const id = /^(?:\S+[/#]\S*\/)?(\d{17,19})\/?$/.exec(input)?.[1]
+    const row = id && (await this.db.executeAside({ sql: 'SELECT channel_id FROM message_index WHERE id = CAST(? AS INTEGER)', args: [id] })).rows[0]
+    return row && channels.has(String(row['channel_id'])) ? id : null
+  }
+
+  private async near(query: SearchQuery, channels: ReadonlySet<string>): Promise<string[][] | null> {
+    const places = JSON.stringify([...channels])
+    const held = async (way: string) => (await this.db.executeAside({
+      sql: `SELECT 1 FROM (SELECT rowid FROM message_fts WHERE message_fts MATCH ? ORDER BY rowid DESC LIMIT ${NEAR_READS}) f JOIN message_index i ON i.id = f.rowid WHERE +i.channel_id IN (SELECT value FROM json_each(?)) LIMIT 1`,
+      args: [ftsExpression({ ...query, phrases: [], text: [way] })!, places],
+    })).rows.length > 0
+    const terms = async (where: string, args: Array<string | number>, most: number) =>
+      (await this.db.executeAside({ sql: `SELECT term FROM message_terms WHERE ${where} ORDER BY doc DESC LIMIT ?`, args: [...args, most] })).rows.map((r) => String(r['term']))
+    const typed = query.text.filter((word) => ftsExpression({ ...query, phrases: [], text: [word] }))
+    if (!typed.length || typed.length > NEAR_WORDS) return null
+    const words = typed.map((word) => asTyped(asIndexed(word)).replace(/['’]/g, ' ').replace(/[^\p{L}\p{N}\p{M}_/.:]+/gu, ' ').trim())
+    const ways: string[][] = []
+    let changed = false
+    for (let i = 0; i < words.length; i++) {
+
+      const pair = i + 1 < words.length && /^\p{L}+$/u.test(words[i]! + words[i + 1]!) ? words[i]! + words[i + 1]! : ''
+      if (pair && await held(pair)) { ways.push([pair]); i++; changed = true; continue }
+      if (await held(typed[i]!)) { ways.push([typed[i]!]); continue }
+      const joined = words[i]!.replace(/ /g, '')
+      const other = joined !== words[i] && /^\p{L}+$/u.test(joined) && await held(joined) ? [joined] : await nearWords(words[i]!, terms, held)
+      if (!other.length) return null
+      ways.push(other)
+      changed = true
+    }
+    return changed ? ways : null
+  }
+
+  private async people(names: string[], userId: string, channels: ReadonlySet<string>): Promise<string[]> {
+    const users = await this.hub.twin.prisma.user.findMany(), peers = await this.hub.access.peers(userId)
+
+    const by = channels.size > MANY_CHATS ? '+' : ''
+    const wrote = async (among: string, args: InValue[]) => new Set((await this.db.executeAside({
+      sql: `SELECT DISTINCT author_id FROM message_index WHERE ${by}channel_id IN (SELECT value FROM json_each(?))${among}`,
+      args: [JSON.stringify([...channels]), ...args],
+    })).rows.map((r) => String(r['author_id'])))
+    const ids = new Set<string>()
+    for (const f of names) {
+      const exact = users.filter((u) => u.id === f || u.username.toLowerCase() === f || (u.globalName ?? '').toLowerCase() === f || (f === 'me' && u.id === userId) || (f === 'bot' && u.bot))
+      const known = exact.some((u) => peers.has(u.id) || u.id === userId) || f === 'bot'
+        || (exact.length > 0 && (await wrote(' AND author_id IN (SELECT value FROM json_each(?))', [JSON.stringify(exact.map((u) => u.id))])).size > 0)
+      const near = (of: ReadonlySet<string>) => found(users.filter((u) => of.has(u.id)), f, (u) => ({ names: [u.globalName, u.username] }))
+      let picked = known ? exact : near(peers)
+      if (!picked.length) picked = near(await wrote('', []))
+      for (const u of picked) ids.add(u.id)
+    }
+    return [...ids]
+  }
+
+  private async run(query: SearchQuery, { userId, channels, offset = 0, limit = 25, order = 'newest', context = false }: Asked) {
     const fts = ftsExpression(query)
-    const scope = await this.channelScope(query.in)
+    const scope = await this.channelScope(query.in, channels)
     const held = query.has.flatMap((has) => HAS[has] ?? [])
     const places = JSON.stringify(scope ? scope.filter((id) => channels.has(id)) : [...channels])
 
@@ -506,10 +588,7 @@ export class SearchIndex {
     const args: Array<string | number> = [places]
     if (query.author) where.push(query.author === 'bot' ? 'i.bot = 1' : 'i.bot = 0')
     if (query.from.length) {
-      const users = await this.hub.twin.prisma.user.findMany()
-      const ids = users
-        .filter((u) => query.from.some((f) => u.id === f || u.username.toLowerCase() === f || (u.globalName ?? '').toLowerCase() === f || (f === 'me' && u.id === userId) || (f === 'bot' && u.bot)))
-        .map((u) => u.id)
+      const ids = await this.people(query.from, userId, channels)
       where.push(`i.author_id IN (${ids.map(() => '?').join(',') || "''"})`)
       args.push(...ids)
     }
