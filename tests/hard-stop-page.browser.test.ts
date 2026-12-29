@@ -152,7 +152,7 @@ for (const [name, once] of [...DEEDS.map((deed) => [deed.name, (at: number) => s
   log(`== ${name}: ${steps.length}\n${steps.map((s, i) => `   ${i + 1} ${s}`).join('\n')}`)
   expect(faults).toEqual([])
   const found: string[] = [], places = steps.map((_, i) => i + 1)
-  for (const at of ALL ? places : inTurn(places, 5)) {
+  for (const at of ALL ? places : inTurn(places, 2)) {
     const { faults } = await once(at)
     if (faults.length) { found.push(`after ${at} (${steps[at - 1]}): ${faults.join('; ')}`); log(found.at(-1)!) }
   }
