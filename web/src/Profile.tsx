@@ -181,7 +181,8 @@ function ProfileCard({ of, channelId, finish, self, current }: { of: ProfileOf; 
     {!pending && (devices || <div className="profile-presence">No current activity</div>)}
   </>
   const since = joined && Number.isFinite(Date.parse(joined)) ? joined : undefined
-  // A person met in a direct message can have nothing of the first tab: then the other one stands alone, without tabs.
+  // A person met in a direct message can have nothing of the first tab: then the other one stands alone, without tabs,
+  // and only while it has something to say.
   const main = Boolean(self?.panels || user.bio || writes || machine || since || held)
   return (
     <>
@@ -216,7 +217,7 @@ function ProfileCard({ of, channelId, finish, self, current }: { of: ProfileOf; 
           {held}
           {(actions.length > 0 || friend) && buttons}
           {canMessage && <MessageField key={user.id} name={name} finish={finish} to={user.id} allowed={allowed} />}
-        </> : friend ? null : !main ? activity : <TabPages label="Profile" value={tab} onChange={setTab} tabs={[{ id: 'main', label: 'Main' }, { id: 'activity', label: 'Activity' }]} page={(id) => id === 'activity' ? activity : <>
+        </> : friend ? null : !main ? devices && activity : <TabPages label="Profile" value={tab} onChange={setTab} tabs={[{ id: 'main', label: 'Main' }, { id: 'activity', label: 'Activity' }]} page={(id) => id === 'activity' ? activity : <>
           {self?.panels && (
             <div className="profile-group">
               {self.panels.map((i) => (
