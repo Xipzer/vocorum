@@ -27,6 +27,7 @@ beforeEach(async () => {
   for (const name of ['inbox', 'markUnread', 'schedules', 'routines', 'requests', 'markRead'])
     if (typeof quiet[name] === 'function') vi.spyOn(quiet, name).mockResolvedValue({})
   vi.spyOn(api, 'overview').mockResolvedValue({ machines: [], sessions: [] } as never)
+  vi.spyOn(api, 'inbox').mockReturnValue(new Promise(() => {}))
   vi.spyOn(api, 'bookmarks').mockResolvedValue({ bookmarks: [] })
   vi.spyOn(api, 'services').mockResolvedValue({ available: true, ...list('running') })
   vi.spyOn(api, 'state').mockResolvedValue(structuredClone(state))

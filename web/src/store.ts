@@ -4200,7 +4200,8 @@ class Store {
   }
 
   // A dismissal or Undo carries the whole map. On replay it can only replace
-  // counts for chats listed both when it arrived and in the new state.
+  // counts for chats listed both when it arrived and in the new state. It can be older than
+  // that state: where the two do not agree, the hub is asked.
   private receiveMentions(counts: Data['mentions'], before?: Pick<HubState, 'channels' | 'threads'>) {
     const { state, pendingAccess, mentions: previous } = this.data
     if (!state) return
@@ -4215,6 +4216,7 @@ class Store {
       if (count) mentions[id] = count
     }
     this.set({ mentions })
+    if (before) for (const id of new Set([...Object.keys(previous), ...Object.keys(mentions)])) if (previous[id] !== mentions[id] && this.channel(id)) this.askMentions(id, this.data.seen[id] ?? '0', true)
   }
 
   /** The hub took his reaction, or had it already: its news then changes nothing, or never comes. */
@@ -4281,7 +4283,9 @@ class Store {
         break
       // Mentions he dismissed or took back, on this device or another: the unread counts as the hub has them now.
       case 'MENTIONS_DISMISSED':
-      case 'MENTIONS_RESTORED':
+      case 'MENTIONS_RESTORED': {
+        // What was being asked is asked again: its answer can be from before this.
+        const asked = [...this.asking.keys()]
         this.asking.clear()
         if (d?.mentions && typeof d.mentions === 'object') {
           if (!replay && this.stateLoads.size && this.data.state) {
@@ -4290,7 +4294,9 @@ class Store {
           }
           this.receiveMentions(d.mentions, replay ? d.before : undefined)
         }
+        for (const id of asked) if (this.channel(id)) this.askMentions(id, this.data.seen[id] ?? '0')
         break
+      }
       // Kept from while a state was read (mentionsChanged).
       case 'MENTIONS_CHANGED':
         this.mentionsChanged(d.channel_id, d.came)

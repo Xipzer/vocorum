@@ -159,6 +159,34 @@ test.runIf(ready)('a chat read elsewhere while a state is on its way keeps no me
   await p.context().close()
 }, 60_000)
 
+test.runIf(ready)('a mention that comes while a state is on its way stays, also when another chat was dismissed just before it', async () => {
+  const at = await f.demo.kimaki.threads.create({ name: 'Harbour bolts' }), beside = await f.demo.kimaki.threads.create({ name: 'Harbour nuts' })
+  await at.send('The bolts are in.')
+  await beside.send(`<@${f.owner}> which nut?`)
+  const p = await f.page('desktop'), lines = new Set<WebSocketRoute>(), other = await pairedDevice(f.hub, 'bolts')
+  await p.routeWebSocket('**/client/events', (page) => { page.connectToServer(); lines.add(page) })
+  await f.go(p, `#/c/${f.demo.thread.id}`)
+  await badge(p, beside.id).getByText('1', { exact: true }).waitFor()
+  let held = 0
+  // The hub reads the state after both have happened, and they are told while it is on its way.
+  await p.route('**/client/state*', async (route) => {
+    if (held++) return route.continue()
+    await p.waitForTimeout(500)
+    await other.json('/client/mentions/dismiss', { method: 'POST', json: { channel_id: beside.id } })
+    await at.send(`<@${f.owner}> which bolt?`)
+    const response = await route.fetch()
+    await p.waitForTimeout(1000)
+    await route.fulfill({ response })
+  })
+  for (const line of lines) await line.close({ code: 1001 })
+  await badge(p, beside.id).waitFor({ state: 'detached' })
+  await p.waitForTimeout(2500)
+  expect(held).toBeGreaterThan(0)
+  expect(await badge(p, at.id).allTextContents()).toEqual(['1'])
+  expect(await badge(p, beside.id).count()).toBe(0)
+  await p.context().close()
+}, 60_000)
+
 test.runIf(ready)('a reaction that comes while the chat is on its way is there, and once', async () => {
   const at = await f.demo.kimaki.threads.create({ name: 'Harbour boats' })
   const before = await at.send('The red boat is in.'), after = await at.send('The blue boat is in.')
