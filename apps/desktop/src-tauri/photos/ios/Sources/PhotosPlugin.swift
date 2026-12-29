@@ -81,6 +81,8 @@ struct HapticArgs: Decodable {
 /// Hears when a page takes the microphone itself, and when it loads again. `loads` is told whose page it is.
 private final class Ear {
   private(set) weak var webview: WKWebView?
+  let hub: String
+  var holds: Bool { (webview?.microphoneCaptureState ?? .none) != .none }
   private var seen: [NSKeyValueObservation] = []
 
   init(_ webview: WKWebView, holds: @escaping () -> Void, loads: @escaping (String) -> Void) {
@@ -90,6 +92,7 @@ private final class Ear {
     if #available(iOS 17, *), let id = webview.configuration.websiteDataStore.identifier {
       hub = id.uuidString.replacingOccurrences(of: "-", with: "").lowercased()
     }
+    self.hub = hub
     seen = [
       webview.observe(\.microphoneCaptureState, options: [.new]) { _, _ in holds() },
       webview.observe(\.isLoading, options: [.new]) { _, now in if now.newValue == true { loads(hub) } },
@@ -105,6 +108,7 @@ struct MicArgs: Decodable {
   let news: Channel?
   let box: String?
   let filtered: Bool?
+  let rests: Bool?
   let from: Int?
 }
 
@@ -187,7 +191,10 @@ class PhotosPlugin: Plugin {
   private var endings: Endings?
   private(set) static weak var shared: PhotosPlugin?
   private lazy var haptics = Haptics()
-  private lazy var mic = Mic()
+  private lazy var mic = Mic { [weak self] hub in
+    guard let self else { return (false, false) }
+    return (!Lock.shared.covers && self.ears.contains { $0.hub == hub && Page.isFront($0.webview) }, self.ears.contains { $0.holds })
+  }
   /// Each page's own microphone, and its loads (Mic.swift).
   private var ears: [Ear] = []
   private let previews = VideoPreviews()
@@ -208,7 +215,7 @@ class PhotosPlugin: Plugin {
       self.ears.removeAll { $0.webview == nil }
       self.ears.append(Ear(webview, holds: { [weak self] in
         guard let self else { return }
-        self.mic.page(holds: self.ears.contains { ($0.webview?.microphoneCaptureState ?? .none) != .none })
+        self.mic.page(holds: self.ears.contains { $0.holds })
       }, loads: { [weak self] in self?.mic.pageGone($0) }))
       _ = Page(webview) { [weak self] in _ = self?.haptics.play("light", intensity: nil) }
       if self.memory != nil { return }
@@ -881,7 +888,7 @@ class PhotosPlugin: Plugin {
   @objc public func micStart(_ invoke: Invoke) {
     guard let args = take(invoke) else { return }
     guard let news = args.news else { return invoke.reject("Nobody hears that recording.") }
-    mic.start(args.name, box: String((args.box ?? "").prefix(2000)), filtered: args.filtered ?? false) { news.send($0 as JsonObject) }
+    mic.start(args.name, box: String((args.box ?? "").prefix(2000)), filtered: args.filtered ?? false, rests: args.rests ?? false) { news.send($0 as JsonObject) }
     invoke.resolve()
   }
 

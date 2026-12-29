@@ -6,14 +6,16 @@
 // to the take's file before it is sent. The file stays until the page says it has the whole note (`forget`), so a
 // note outlives the page and the app. The microphone opens only at a press, and stays open a moment after a take: the
 // next one, very often right behind it, then records from its first word (opening it again takes some 480 ms).
+// One that is taken for a while (a call, an alarm) it opens again by itself, for the take that waits (MicPause.swift).
 //
 // Beside each take's file lies its box: a text of the page's (which hub, account and chat), given back as it is.
 
 import AVFoundation
+import CallKit
 import UIKit
 import UniformTypeIdentifiers
 
-final class Mic: NSObject, AVAssetWriterDelegate {
+final class Mic: NSObject, AVAssetWriterDelegate, CXCallObserverDelegate {
   // What the page hears of a take: asking, live, level, data and ended (src/mic.rs).
   typealias Say = ([String: Any]) -> Void
 
@@ -24,6 +26,8 @@ final class Mic: NSObject, AVAssetWriterDelegate {
     var started = false, ending = false, keeps = true, frames: Int64 = 0, seq = 0, bytes = 0
     // How long each step of the opening took (ms), told with `live`; `began`: when the engine ran.
     var took: [String: Int] = [:], began = DispatchTime.now()
+    // Set while the microphone is taken for a while and the take waits for it (MicPause.swift). `knows`: its page can hear of that.
+    var pause: MicPause?, knows = false
     var loud: Float = 0, heard = 0, done: [(Result<[String: Any], Refusal>) -> Void] = []
     init(nonce: String, say: @escaping Say, file: FileHandle, writer: AVAssetWriter, input: AVAssetWriterInput) {
       self.nonce = nonce; self.say = say; self.file = file; self.writer = writer; self.input = input
@@ -38,7 +42,20 @@ final class Mic: NSObject, AVAssetWriterDelegate {
   private var closed: DispatchTime?
   // Whether it runs with iOS's voice processing.
   private var filtered = false
+  // Whether the page of the take being started knows `rests`.
+  private var knows = false
   private var take: Take?
+  // The next look at whether a take that waits may go on.
+  private var watch: DispatchWorkItem?
+  // Whether a hub's page is before the person's eyes, and whether any page holds the microphone. Asked on the main thread.
+  private let pages: (String) -> (seen: Bool, holds: Bool)
+  private lazy var calls: CXCallObserver = {
+    let calls = CXCallObserver()
+    calls.setDelegate(self, queue: queue)
+    return calls
+  }()
+  // One that rings counts too.
+  private var onCall: Bool { calls.calls.contains { !$0.hasEnded } }
   // Set while the microphone is open after a take: what closes it. Anything else that wants it ends that at once.
   private var resting: DispatchWorkItem?
   private static let rest = 2.5
@@ -59,7 +76,8 @@ final class Mic: NSObject, AVAssetWriterDelegate {
   private static let sound = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 48000, channels: 1, interleaved: false)!
   private var before: (AVAudioSession.Category, AVAudioSession.Mode, AVAudioSession.CategoryOptions)?
 
-  override init() {
+  init(pages: @escaping (String) -> (seen: Bool, holds: Bool)) {
+    self.pages = pages
     super.init()
     let all = NotificationCenter.default
     all.addObserver(self, selector: #selector(interrupted), name: AVAudioSession.interruptionNotification, object: nil)
@@ -67,6 +85,7 @@ final class Mic: NSObject, AVAssetWriterDelegate {
     all.addObserver(self, selector: #selector(changed), name: .AVAudioEngineConfigurationChange, object: nil)
     all.addObserver(self, selector: #selector(hidden), name: UIApplication.didEnterBackgroundNotification, object: nil)
     all.addObserver(self, selector: #selector(shown), name: UIApplication.willEnterForegroundNotification, object: nil)
+    all.addObserver(self, selector: #selector(active), name: UIApplication.didBecomeActiveNotification, object: nil)
     all.addObserver(self, selector: #selector(screen), name: UIScreen.capturedDidChangeNotification, object: nil)
     DispatchQueue.main.async { self.screen() }
   }
@@ -80,7 +99,7 @@ final class Mic: NSObject, AVAssetWriterDelegate {
 
   // A second start ends the first take and keeps it. A name that has a take here already is refused before anything
   // is touched, so whatever carries the name after that is this start's own.
-  func start(_ nonce: String, box: String, filtered: Bool = false, say: @escaping Say) {
+  func start(_ nonce: String, box: String, filtered: Bool = false, rests: Bool = false, say: @escaping Say) {
     queue.async {
       if filtered != self.filtered, self.resting != nil { self.close() }
       let used = [Mic.url(nonce), Mic.box(nonce)].contains { FileManager.default.fileExists(atPath: $0.path) }
@@ -88,6 +107,7 @@ final class Mic: NSObject, AVAssetWriterDelegate {
       self.gone("failed")
       guard !self.away else { return say(["t": "ended", "why": "background"]) }
       self.filtered = filtered
+      self.knows = rests
       if AVAudioSession.sharedInstance().recordPermission == .granted { return self.allowed(nonce, box, say) }
       self.asked = (nonce, say)
       // The person reads iOS's question now: the page waits with him, however long.
@@ -150,7 +170,10 @@ final class Mic: NSObject, AVAssetWriterDelegate {
 
   func page(holds: Bool) {
     holding.lock(); self.holds = holds; holding.unlock()
-    if holds { queue.async { if self.take == nil { self.close() } } }
+    queue.async {
+      if !holds { return self.look() }
+      if self.take == nil { self.close() } else { self.pauses(.page) }
+    }
   }
 
   // The page loads again or lost its process: nobody is left to end the take. It ends here and stays on the disk, where
@@ -263,7 +286,10 @@ final class Mic: NSObject, AVAssetWriterDelegate {
     }
     // Sound that is there before the file waits for this queue: nothing of it is lost.
     let began = at, take = try made.get()
+    take.knows = knows
     self.take = take
+    // Made after the microphone: the press does not wait for it.
+    queue.async { _ = self.calls }
     if warm {
       take.started = true
       say(["t": "live"])
@@ -326,6 +352,10 @@ final class Mic: NSObject, AVAssetWriterDelegate {
 
   private func cold(_ step: (String) -> Void) throws {
     close()
+    try arm(step)
+  }
+
+  private func arm(_ step: (String) -> Void = { _ in }) throws {
     let session = AVAudioSession.sharedInstance()
     playing = session.isOtherAudioPlaying
     if before == nil { before = (session.category, session.mode, session.categoryOptions) }
@@ -337,6 +367,8 @@ final class Mic: NSObject, AVAssetWriterDelegate {
     try session.setCategory(.playAndRecord, mode: .default, options: options)
     // Off by default: nothing is felt while the microphone is open, not the lock, not the next hold.
     try? session.setAllowHapticsAndSystemSoundsDuringRecording(true)
+    // A call that only rings, as a banner, leaves the microphone where it is.
+    try? session.setPrefersNoInterruptionsFromSystemAlerts(true)
     try session.setActive(true)
     step("session")
     // That can hang for seconds, and the page records by itself after three.
@@ -389,6 +421,11 @@ final class Mic: NSObject, AVAssetWriterDelegate {
       take.started = true
       take.took["first"] = Int((DispatchTime.now().uptimeNanoseconds - take.began.uptimeNanoseconds) / 1_000_000)
       take.say?(["t": "live", "took": take.took])
+      // The page took it while this one still opened.
+      if paged { pauses(.page) }
+    } else if take.pause != nil {
+      take.pause = nil
+      take.say?(["t": "live"])
     }
     if let samples = sound.floatChannelData?[0] {
       for i in 0..<Int(sound.frameLength) {
@@ -452,12 +489,7 @@ final class Mic: NSObject, AVAssetWriterDelegate {
   private func close() {
     resting?.cancel()
     resting = nil
-    if let engine {
-      engine.inputNode.removeTap(onBus: 0)
-      engine.stop()
-      closed = .now()
-    }
-    engine = nil
+    letGo()
     // The session is the whole app's: ended now, it would take the microphone from the page. The next take's end puts
     // it back as it was.
     guard let before, !paged else { return }
@@ -466,6 +498,16 @@ final class Mic: NSObject, AVAssetWriterDelegate {
     try? session.setActive(false, options: .notifyOthersOnDeactivation)
     try? session.setCategory(before.0, mode: before.1, options: before.2)
     try? session.setAllowHapticsAndSystemSoundsDuringRecording(false)
+    try? session.setPrefersNoInterruptionsFromSystemAlerts(false)
+  }
+
+  private func letGo() {
+    if let engine {
+      engine.inputNode.removeTap(onBus: 0)
+      engine.stop()
+      closed = .now()
+    }
+    engine = nil
   }
 
   private static func sample(_ sound: AVAudioPCMBuffer, at: CMTime) -> CMSampleBuffer? {
@@ -488,9 +530,24 @@ final class Mic: NSObject, AVAssetWriterDelegate {
     if let take { finish(take, why: why) }
   }
   @objc private func interrupted(_ note: Notification) {
-    if note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt == AVAudioSession.InterruptionType.began.rawValue { queue.async { self.gone("call"); self.close() } }
+    let began = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt == AVAudioSession.InterruptionType.began.rawValue
+    queue.async {
+      guard began else {
+        self.take?.pause?.given(at: Mic.now())
+        return self.look()
+      }
+      if self.pauses(.taken) { return }
+      self.gone("call")
+      self.close()
+    }
   }
-  @objc private func reset() { queue.async { self.gone("failed"); self.close() } }
+  @objc private func reset() {
+    queue.async {
+      if self.take?.pause != nil, self.pauses(.taken) { return }
+      self.gone("failed")
+      self.close()
+    }
+  }
   // Another microphone (a headset put on or gone): the take goes on with it, and ends only when none answers.
   @objc private func changed(_ note: Notification) {
     queue.async {
@@ -498,9 +555,85 @@ final class Mic: NSObject, AVAssetWriterDelegate {
       guard let take = self.take, !take.ending else { return self.close() }
       old.inputNode.removeTap(onBus: 0)
       old.stop()
-      do { try self.listen() } catch { self.finish(take, why: "route") }
+      do { try self.listen() } catch { if !self.pauses(.route) { self.finish(take, why: "route") } }
     }
   }
-  @objc private func hidden() { queue.async { self.away = true; self.gone("background"); self.close() } }
+  @objc private func hidden() {
+    queue.async {
+      self.away = true
+      if self.pauses(.background) { return }
+      self.gone("background")
+      self.close()
+    }
+  }
   @objc private func shown() { queue.async { self.away = false } }
+  @objc private func active() { queue.async { self.take?.pause?.back(); self.look() } }
+  func callObserver(_ calls: CXCallObserver, callChanged call: CXCall) { look() }
+
+  // MARK: Taken for a while. All of it on `queue`.
+
+  // The take keeps its file and its writer and waits; the microphone is closed. False: it does not, and ends.
+  @discardableResult private func pauses(_ why: MicPause.Why) -> Bool {
+    guard let take, !take.ending, MicPause.fits(why, knows: take.knows, heard: take.started, paused: take.pause != nil, call: onCall) else { return false }
+    let now = Mic.now()
+    if take.pause == nil {
+      take.pause = MicPause(at: now)
+      take.say?(["t": "rests"])
+    } else { take.pause?.taken(at: now) }
+    if why == .route { take.pause?.given(at: now) }
+    // Taken by iOS, the session is left as it is: ended by the app, iOS says nothing when it gives it back.
+    // And while a page holds the microphone, the session is the page's.
+    if why == .taken || why == .page { letGo() } else { shut() }
+    look()
+    return true
+  }
+
+  // Nothing of the app's holds the microphone while a take waits.
+  private func shut() {
+    letGo()
+    if !paged { try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation) }
+  }
+
+  // Whether it may go on is looked at while the app is in front, and at once as iOS says something of it.
+  private func look(in ms: Int = 0) {
+    guard let take, take.pause != nil else { return }
+    let hub = Mic.hub(take.nonce)
+    watch?.cancel()
+    let work = DispatchWorkItem { [weak self] in
+      guard let self else { return }
+      let front = UIApplication.shared.applicationState == .active, (seen, holds) = self.pages(hub)
+      // Asked anew each time: a page that is gone does not say that it holds it no more.
+      self.holding.lock(); self.holds = holds; self.holding.unlock()
+      self.queue.async { if self.take === take { self.goOn(take, front: front && !self.away, seen: seen) } }
+    }
+    watch = work
+    DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(ms), execute: work)
+  }
+
+  private func goOn(_ take: Take, front: Bool, seen: Bool) {
+    guard let step = take.pause?.look(.init(front: front, seen: seen, call: onCall, page: paged), at: Mic.now()) else { return }
+    switch step {
+    case .waits(let ms):
+      if front { look(in: ms) }
+    case .closes:
+      shut()
+      if front { look() }
+    case .ends(let why):
+      finish(take, why: why)
+    case .opens:
+      // iOS may have ended the writer while the app was asleep: what was written until then is kept.
+      guard take.writer.status == .writing else { return finish(take, why: "failed") }
+      do {
+        try arm()
+        take.pause?.opened(at: Mic.now())
+      } catch {
+        shut()
+        take.pause?.failed(none: (error as? Refusal)?.word == "none", at: Mic.now())
+      }
+      look()
+    }
+  }
+
+  // Goes on while the device sleeps.
+  private static func now() -> Int { Int(clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW) / 1_000_000) }
 }

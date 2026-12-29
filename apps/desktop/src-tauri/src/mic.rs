@@ -6,6 +6,10 @@
 // it begins at),"bytes" (base64)} and, after the
 // last piece when the microphone went away by itself,
 // {"t":"ended","why":"call"|"route"|"background"|"none"|"denied"|"busy"|"failed"}.
+//
+// A microphone that is only taken for a while, after the first `live` (a call, an alarm, Siri, a page that holds it itself):
+// {"t":"rests"}, and {"t":"live"} again once there is sound, in the same note (MicPause.swift). No `level` comes in between.
+// Only to a page that said `rests` as it began: another would take the second `live` for a new beginning.
 
 use serde_json::{json, Value};
 use tauri::ipc::Channel;
@@ -26,9 +30,10 @@ async fn ask(_: &Home, _: &str, _: Value) -> Result<Value, String> {
 }
 
 /// `box`: a text the app keeps with the take and gives back in mic_left (which hub, account and chat).
+/// `rests`: the page knows that word. Without it a microphone that is taken ends the take (`call`).
 /// `filtered`: with iOS's voice processing, as until 0.2.96. It opens slower; a page can go back to it without a new app.
 #[tauri::command]
-pub async fn mic_start(home: Home, nonce: String, r#box: Option<String>, filtered: Option<bool>, news: Channel<Value>) -> Result<(), String> {
+pub async fn mic_start(home: Home, nonce: String, r#box: Option<String>, filtered: Option<bool>, rests: Option<bool>, news: Channel<Value>) -> Result<(), String> {
   // Nobody holds a button of a page he does not see.
   if !home.is_front() {
     return Err("This page is behind another.".into());
@@ -38,7 +43,7 @@ pub async fn mic_start(home: Home, nonce: String, r#box: Option<String>, filtere
     tauri::ipc::InvokeResponseBody::Json(text) => news.send(serde_json::from_str(&text)?),
     _ => Ok(()),
   });
-  ask(&home, "micStart", json!({ "nonce": nonce, "box": r#box, "filtered": filtered, "news": heard })).await.map(drop)
+  ask(&home, "micStart", json!({ "nonce": nonce, "box": r#box, "filtered": filtered, "rests": rests, "news": heard })).await.map(drop)
 }
 
 /// Ends the take. Answers after its last piece: {"bytes","pieces","seconds"}.
