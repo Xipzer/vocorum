@@ -455,14 +455,15 @@ function hold(el: HTMLElement): Holder {
   // `all`: also of a list that stands at its very top, where what comes in first pushes the rest down. `again`: something in it takes
   // its size from the ample room, so it is read without that (1); or from the room it needs too, so it has none (2).
   const changed = (records: MutationRecord[] = [], all = false, again = 0) => {
-    const free = travelling.has(el) || (log && below < LOG_END), before = took
+    const free = travelling.has(el) || (log && below < LOG_END), before = took, pressing = performance.now() - clickedAt < WAKE_MS
     // Where a row's look hangs on its list's width (@container) WebKit lays the list out once with the rows that went gone and
     // those that came not there yet, and fits its place to that: a row that went as another came in had the list slip by it, and
     // that looked like his own scroll. With ample room at the foot nothing is fitted, and what moved since is somebody's scroll.
-    // It comes before anything is asked of the page: with the first question all is laid out, and the place fitted.
+    // It comes before anything is asked of the page: with the first question all is laid out, and the place fitted. (Not where the end is
+    // farther off than what is in view, unless he has just pressed something: "Show fewer" can leave less than that.)
     // (Always less than its view, which is told in whole pixels: a box is at least as tall as its padding, and would stand elsewhere.)
     const ends = at + below, was = room, most = (tall: number) => Math.max(0, Math.floor(tall - 1 - head - own))
-    const ample = !free && !again && base && down && ends - shown < high ? Math.max(0, most(high) - room) : 0
+    const ample = !free && !again && base && down && (pressing || ends - shown < high) ? Math.max(0, most(high) - room) : 0
     if (ample) foot(own + room + ample, true)
     const now = el.scrollTop, tall = el.clientHeight
     // Not drawn at the moment, it has no place.
@@ -475,9 +476,12 @@ function hold(el: HTMLElement): Holder {
     }
     // How long the list is without that room. (A row on its way up, drawn past the end, is drawn within it.)
     const long = el.scrollHeight - ample - room, end = long + room - tall
-    // Laid out before this was heard, it has been fitted already: to its end, or to what that was without the rows that came.
-    // With more gone than that is, to the end of the ample room. (At its very top the page has sent it there itself, or it fits whole.)
-    const came = heights(cameIn(records)), fitted = now > GIVE && now < shown && [end, end + ample].some((e) => Math.abs(e - now) < 2 || Math.abs(e - came - now) < 24)
+    // Laid out before this was heard, it has been fitted already: to its end, or to what that was without the rows that came. (A list in a
+    // container of its page is laid out so in WebKit before the ample room is there.) With more gone than that is, to the end of that room.
+    // At 0 the page has sent it there itself. With all of it in view an iPhone's and an iPad's list stands at its unseen pixel instead
+    // (styles/69-gives.css); a computer's has none, and nothing tells the two from each other.
+    const came = heights(cameIn(records))
+    const fitted = now < shown && (now > GIVE ? [end, end + ample].some((e) => Math.abs(e - now) < 2 || Math.abs(e - came - now) < 24) : now > 0 && end - came <= GIVE)
     const across = el.clientWidth !== wide
     if (across) {
       turned = true
@@ -490,7 +494,7 @@ function hold(el: HTMLElement): Holder {
       else if (!there(drawn).length && performance.now() - turnedAt < DRAWN_MS) drawn = drawnAnew(el, homes)
     }
     const place = placeIn(el), from = (a: Mark) => place(a.row) - a.top
-    const click = !held && !moving && !across && performance.now() - clickedAt < WAKE_MS ? clicked.find(isThere) : undefined
+    const click = !held && !moving && !across && pressing ? clicked.find(isThere) : undefined
     // (Also by less than a pixel: a fold sets off by such steps.)
     const wake = click && from(click) + now - at <= -0.05 && inOrder(click, 0, [click])
     if (wake) clickedAt = performance.now()

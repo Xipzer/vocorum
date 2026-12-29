@@ -572,6 +572,35 @@ check('a little above the end of a list, what comes up under him takes nothing f
   } finally { await p.context().close() }
 }, 60_000)
 
+// Another day in Usage has less in it, and there the list is laid out before its change is heard of: by what the page measures as it is drawn,
+// or by WebKit, once without the rows that came, as a container of the page (@container) is read first. All of it was in view then, and it
+// was put to its top. That looked like a page that goes there itself, and the days went down from under his finger.
+check('a list that has all in view after his press leaves what he pressed under his pointer, also where it was laid out before that was heard', async () => {
+  const rows = (many: number) => Array.from({ length: many }, (_, i) => `<div class="row" id="r${i}"><button id="b${i}">Row ${i}</button></div>`).join('')
+  const pixel = '#list { position: relative } #list::before { content: ""; position: absolute; top: 0; left: 0; width: 1px; height: calc(100% + 1px) }'
+  const read = (p: Awaited<ReturnType<typeof bare>>) => p.evaluate(() => { const list = document.getElementById('list')!; return [list.scrollTop, (window as unknown as Bare).room(list)] })
+  // Six rows are 438 px long, in a view of 500. What was thirty rows had its end out of his sight, and no room was made ready for it.
+  for (const many of [10, 30]) for (const laid of ['', 'by("list").scrollHeight']) {
+    // A computer's list has no pixel to scroll with all of it in view: laid out before, it is as if its page had sent it up.
+    for (const gives of laid ? [true] : [true, false]) {
+      const p = await bare(`button { height: 40px } ${gives ? pixel : ''}`, rows(many)), name = `${many} rows ${laid} ${gives}`
+      try {
+        expect(await presses(p, 'b3', `for (let i = 6; i < ${many}; i++) by("r" + i).remove(); ${laid}`, ['r5'], { top: 100 }), name).toMatchObject({ off: [], went: [0, 0], scrolled: 0, room: 162 })
+        // The next day has as much in it as this one, in other rows.
+        if (gives) expect(await presses(p, 'b3', 'by("r4").remove(); by("r5").remove(); by("list").scrollHeight; by("list").append(row("n4"), row("n5"))', ['r2'], { top: 100 }), name).toMatchObject({ off: [], went: [0, 0], scrolled: 0, room: 162 })
+        // As he goes the room goes with him.
+        await p.evaluate(async () => { document.getElementById('list')!.scrollTop = 0; await (window as unknown as Bare).rests(500) })
+        expect(await read(p), name).toEqual([0, 0])
+      } finally { await p.context().close() }
+    }
+  }
+  // A page that sends its list up has its way, also where what he pressed is in it still.
+  const p = await bare(`button { height: 40px } ${pixel}`, rows(10))
+  try {
+    expect(await presses(p, 'b3', 'for (const i of [6, 7, 8, 9]) by("r" + i).remove(); by("list").scrollTop = 0; by("list").scrollHeight', [], { top: 100 })).toMatchObject({ scrolled: -100, room: 0 })
+  } finally { await p.context().close() }
+}, 90_000)
+
 // Where a login is saved (Usage) is a list of its own in a list. "Show less" at its foot has it end where it did and begin further
 // down: it was taken for one that went there as a whole, and all of it flew up from under the pointer and came back.
 check('a list in a list whose foot he presses stays there as rows of it go, and only what is over them comes down', async () => {
