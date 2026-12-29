@@ -14,7 +14,7 @@ import path from 'node:path'
 import { writesOnlyWhile } from 'discord-digital-twin/src/may-write'
 import { HttpError } from './http-error.ts'
 import { caFiles, type CaFiles } from './ca.ts'
-import { MOVED } from './charge.ts'
+import { MOVED, MOVES } from './charge.ts'
 import { deviceListener, hubPaths, loadConfig, type HubConfig, type HubPaths } from './config.ts'
 import { tailscale } from './platform.ts'
 import { rehearsal } from './rehearsal.ts'
@@ -26,11 +26,16 @@ export type Place = { address: string; port: number }
 export type Moved = { epoch: number; from?: Place; to?: Place }
 export const CAN = 'can-step-back'
 export const STEP_BACK = '/hub/step-back'
+/** Before that: it saves once more into the folder its backup is in, and takes nothing from then on, so that nothing is lost between the two. */
+export const SAVE = '/hub/step-back/save'
 
 const ANSWER_MS = 5000
 // A computer that has just been put on is told soon; one that is gone costs one attempt in two minutes.
 const TELL_MS = 20_000, TELL_LATER_MS = 120_000, SOON_MS = 10 * 60_000
 const LOOK_MS = 60 * 60_000
+// So long after it was asked last a hub that saved goes on by itself: the other one never came. And so long is waited for a
+// folder in a cloud to have it on the other computer.
+const HOLDS_MS = 5 * 60_000, ARRIVES_MS = 5 * 60_000, SAVE_MS = 30 * 60_000, FAILED_MS = 60_000, STAYS_MS = 60_000, LOOKS_MS = 30_000, SILENT_MS = 2 * 60_000
 
 const file = (paths: Root) => path.join(paths.root, 'moved.json')
 export function readMoved(paths: Root): Moved | null {
@@ -60,11 +65,11 @@ export function takeBack(paths: Root): boolean {
 
 type Answer = { status: number; body: Record<string, unknown> }
 /** Asks the hub at `place`: only one with this hub's own certificate is heard. Null: none answers. */
-function send(files: CaFiles, name: string, place: Place, at: string, body?: object): Promise<Answer | null> {
+function send(files: CaFiles, name: string, place: Place, at: string, body?: object, ca = fs.readFileSync(files.caCert), ms = ANSWER_MS): Promise<Answer | null> {
   return new Promise((resolve) => {
     const text = body && JSON.stringify(body)
     const req = https.request({
-      host: place.address, port: place.port, servername: name, path: at, method: body ? 'POST' : 'GET', ca: fs.readFileSync(files.caCert), agent: false, timeout: ANSWER_MS,
+      host: place.address, port: place.port, servername: name, path: at, method: body ? 'POST' : 'GET', ca, agent: false, timeout: ms,
       headers: { host: `${name}:${place.port}`, ...(text && { 'content-type': 'application/json', 'content-length': Buffer.byteLength(text) }) },
     }, (res) => {
       const parts: Buffer[] = []
@@ -87,10 +92,10 @@ export async function askThere(files: CaFiles, name: string, place: Place): Prom
 
 /** What is said, and asked, before a hub that was put back here runs again: the one at `place` would stop. `went`: it went there from
  *  here, so where it does not answer it may only sleep. Null: it is not in charge there, or was never told to be. */
-export function beforeItRuns(place: Place, went: boolean, there: There | null): string | null {
+export function beforeItRuns(place: Place, went: boolean, there: There | null, saves = false): string | null {
   if (!there) return went ? `The hub runs at ${place.address} now, which does not answer. It stops there once it wakes and hears that it runs here.` : null
   if (!there.in_charge) return null
-  return `The hub also runs at ${place.address}. ${there.can ? 'It stops there once it runs here.' : 'That version does not stop by itself. Stop it there first, or its agents do everything twice: vocorum uninstall --yes (its data is kept).'}`
+  return `The hub also runs at ${place.address}. ${there.can ? `It ${saves ? 'saves once more and ' : ''}stops there once it runs here.` : 'That version does not stop by itself. Stop it there first, or its agents do everything twice: vocorum uninstall --yes (its data is kept).'}`
 }
 
 /** Before the backup in `dir` takes the place of what is here: where that hub runs now, as far as this computer knows. `went`: it
@@ -107,13 +112,67 @@ export async function runsNow(paths: HubPaths, dir: string): Promise<{ place: Pl
 }
 
 type Claim = { epoch: number; to: Place }
-const words = (files: CaFiles, { epoch, to }: Claim) => Buffer.from(['vocorum: the hub is here now', new crypto.X509Certificate(fs.readFileSync(files.caCert)).fingerprint256, epoch, to.address, to.port].join('\n'))
-export const claim = (files: CaFiles, what: Claim) => ({ ...what, proof: crypto.sign('sha256', words(files, what), fs.readFileSync(files.caKey)).toString('base64') })
-function proven(files: CaFiles, said: Record<string, unknown>): Claim | null {
+const HERE = 'vocorum: the hub is here now', SAVES = 'vocorum: save once more'
+const words = (files: CaFiles, { epoch, to }: Claim, what = HERE) => Buffer.from([what, new crypto.X509Certificate(fs.readFileSync(files.caCert)).fingerprint256, epoch, to.address, to.port].join('\n'))
+export const claim = (files: CaFiles, what: Claim, says = HERE) => ({ ...what, proof: crypto.sign('sha256', words(files, what, says), fs.readFileSync(files.caKey)).toString('base64') })
+function proven(files: CaFiles, said: Record<string, unknown>, says = HERE): Claim | null {
   const { epoch, to, proof } = said as { epoch?: unknown; to?: Partial<Place>; proof?: unknown }
   if (!Number.isSafeInteger(epoch) || typeof to?.address !== 'string' || !Number.isInteger(to.port) || typeof proof !== 'string') return null
   const what = { epoch: epoch as number, to: { address: to.address, port: to.port! } }
-  return crypto.verify('sha256', words(files, what), new crypto.X509Certificate(fs.readFileSync(files.caCert)).publicKey, Buffer.from(proof, 'base64')) ? what : null
+  return crypto.verify('sha256', words(files, what, says), new crypto.X509Certificate(fs.readFileSync(files.caCert)).publicKey, Buffer.from(proof, 'base64')) ? what : null
+}
+
+/** look: whether it could. save: it does, and holds; asked again, how far it is. stay: it holds on, if it does. over: it goes on, nobody comes. */
+const DO = ['look', 'save', 'stay', 'over'] as const
+type Do = (typeof DO)[number]
+/** store: which backup it saves into, wherever its folder is. since: what it saved is from then on, by its own clock. */
+export type Saving = { can: boolean; store?: string; saved?: boolean; since?: number }
+async function saving(files: CaFiles, name: string, place: Place, does: Do): Promise<Saving | null> {
+  const answer = await send(files, name, place, SAVE, { do: does, ...claim(files, { epoch: 0, to: place }, `${SAVES}: ${does}`) }, undefined, does === 'look' ? LOOKS_MS : ANSWER_MS)
+  return answer?.status === 200 ? answer.body as Saving : null
+}
+
+/** Whether the hub at `place` can save once more into the very backup (`store`) that was opened here. */
+export const canSave = async (files: CaFiles, name: string, place: Place, store: string): Promise<boolean> => {
+  const said = await saving(files, name, place, 'look')
+  return said?.can === true && said.store === store
+}
+/** One that holds goes on doing so while its copy is laid out here, however large that is. Gives what ends it. */
+export function stays(files: CaFiles, name: string, place: Place, every = STAYS_MS): () => void {
+  // Proven once: a restore moves the folder that this is read from.
+  const ca = fs.readFileSync(files.caCert), word = { do: 'stay', ...claim(files, { epoch: 0, to: place }, `${SAVES}: stay`) }
+  const timer = setInterval(() => void send(files, name, place, SAVE, word, ca), every).unref()
+  return () => clearInterval(timer)
+}
+/** Nobody comes: it need not hold any longer. */
+export const goesOn = (files: CaFiles, name: string, place: Place) => saving(files, name, place, 'over').catch(() => null)
+/** Has it save once more. `take`: the newest night of the folder, once it is from after `since`; null as long as that is not there.
+ *  Null: it could not, or it never came here; that hub goes on then. */
+export async function savedOnceMore<T>(files: CaFiles, name: string, place: Place, { take, drop, stopped = () => false, wait = 2000, silent = SILENT_MS }: { take: (since: number) => Promise<T | null>; drop: (night: T) => void; stopped?: () => boolean; wait?: number; silent?: number }): Promise<T | null> {
+  const began = performance.now(), ends = stays(files, name, place)
+  let there = 0, heard = began
+  while (!stopped()) {
+    const said = await saving(files, name, place, 'save')
+    if (said) heard = performance.now()
+    // An answer that was lost on the way is asked for again.
+    else if (performance.now() - heard > silent) break
+    if (said && !said.can) break
+    if (said?.saved) {
+      there ||= performance.now()
+      const night = await take(said.since!)
+      if (night) {
+        // Only one that holds to this moment has nothing that is not in it.
+        const holds = await saving(files, name, place, 'stay')
+        if (holds?.can && holds.since === said.since) return ends(), night
+        drop(night)
+      }
+      if (performance.now() - there > ARRIVES_MS) break
+    } else if (performance.now() - began > SAVE_MS) break
+    await new Promise((resolve) => setTimeout(resolve, wait))
+  }
+  ends()
+  await goesOn(files, name, place)
+  return null
 }
 
 /** Who has the hub's name in Tailscale by now, when this computer has another. */
@@ -141,7 +200,24 @@ export class SteppedBack {
   }
 }
 
+/** In the place of a Charge while it saves for the last time: everything can be read, and what is sent waits (503). */
+export class Holding {
+  constructor(private readonly now: Moved | null) {}
+  refused() { return MOVES }
+  standing() { return this.now && { epoch: this.now.epoch, in_charge: true } }
+  others(): Place[] { return [] }
+  guard() {
+    writesOnlyWhile(() => MOVES)
+    return () => writesOnlyWhile(null)
+  }
+}
+
+type Held = { since: number | null; over: NodeJS.Timeout }
+
 export class Moves {
+  /** When it last could not: asked meanwhile, it says so instead of beginning anew. */
+  private failed = 0
+  private held: Held | null = null
   private timer: NodeJS.Timeout | undefined
   private looks: NodeJS.Timeout | undefined
   private again: NodeJS.Timeout | undefined
@@ -210,6 +286,42 @@ export class Moves {
     this.leaving = false
   }
 
+  /** `store`: which backup it has in a folder of his, where that can be reached. `copy`: makes one more, and says from when on a night is that one; null where that failed.
+   *  `hold`: takes no writes, until it is called with false. */
+  async saves(said: Record<string, unknown>, { store, copy, hold }: { store: () => Promise<string | null>; copy: () => Promise<number | null>; hold: (on: Holding | false) => void }): Promise<Saving> {
+    if (rehearsal()) throw new HttpError(409, 'This is a copy, to try something')
+    const does = said['do']
+    if (!DO.includes(does as Do) || !fs.existsSync(this.files.caCert) || !proven(this.files, said, `${SAVES}: ${does}`)) throw new HttpError(403, 'That is not this hub')
+    if (readMoved(this.paths)?.to) return { can: false }
+    const goesOn = () => {
+      if (!this.held) return
+      clearTimeout(this.held.over)
+      this.held = null
+      // Meanwhile it may have been told to step back: that stays.
+      if (!readMoved(this.paths)?.to) hold(false)
+    }
+    if (does === 'over') return goesOn(), { can: true }
+    if (does === 'stay') return this.held?.over.refresh(), { can: this.held !== null, since: this.held?.since ?? undefined }
+    if (does === 'look') {
+      const its = await store()
+      return its ? { can: true, store: its } : { can: false }
+    }
+    if (this.failed && performance.now() - this.failed < FAILED_MS) return { can: false }
+    if (!this.held) {
+      const held: Held = this.held = { since: null, over: setTimeout(goesOn, HOLDS_MS) }
+      hold(new Holding(readMoved(this.paths)))
+      console.log('[moved] saves once more, for another computer')
+      void copy().catch(() => null).then((since) => {
+        if (this.held !== held) return
+        if (since !== null) return void (held.since = since)
+        this.failed = performance.now()
+        goesOn()
+      })
+    }
+    this.held.over.refresh()
+    return { can: true, ...(this.held.since !== null && { saved: true, since: this.held.since }) }
+  }
+
   /** From here on the computer it came from is told, until it has heard it. `back`: the hub turns out to be elsewhere. */
   start(back: (stepped: SteppedBack) => void) {
     if (rehearsal()) return
@@ -250,5 +362,6 @@ export class Moves {
     clearTimeout(this.timer)
     clearInterval(this.looks)
     clearTimeout(this.again)
+    clearTimeout(this.held?.over)
   }
 }

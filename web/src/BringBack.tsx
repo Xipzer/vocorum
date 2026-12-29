@@ -28,7 +28,7 @@ export function useBringBack(): Bringing | null {
     const viewer = store.viewerGuard()
     return request().then((said) => { if (viewer()) setNow(said); return said })
   }, [])
-  const stage = now?.stage, soon = now?.looking === true
+  const stage = now?.stage, soon = now?.looking === true || stage === 'saving'
   useEffect(() => { if (first && online) hear(() => api.bringBack()).catch(() => {}) }, [first, online, hear])
   useEffect(() => {
     if (!soon) return
@@ -69,14 +69,21 @@ function BringBackSheet({ now, moved, hear, onClose }: { now: BackView; moved: b
       {now.port && moved ? <p>In a moment it answers at another address.</p> : <WaitLine>Your chats come here in a moment</WaitLine>}
     </Dialog>
   )
+  const beside = now.beside && machineLabel(now.beside)
+  if (stage === 'saving') return (
+    <Dialog title="Bringing it back" className="bring-back" onClose={onClose}><WaitLine>{beside} saves once more</WaitLine></Dialog>
+  )
   if (stage === 'asks') return (
     <Dialog title="Bring it back?" className="bring-back" onClose={onClose} footer={(close) => <>
       <button className="button" onClick={close}>Cancel</button>
       <PressButton className="button success" onPress={() => hear(() => api.startBack())}>Bring it back</PressButton>
     </>}>
       <p>
-        {now.at ? `It is from ${dateTime(now.at)}. What came after that is not in it.` : 'What came after it is not in it.'}
-        {now.beside && ` Your hub still runs on ${machineLabel(now.beside)}. It stops there.`}
+        {now.saves ? `Your hub still runs on ${beside}. It saves once more and stops.`
+          : now.saves === false ? `${beside} could not save once more. What came after ${now.at ? dateTime(now.at) : 'the backup'} is not in it.` : <>
+            {now.at ? `It is from ${dateTime(now.at)}. What came after that is not in it.` : 'What came after it is not in it.'}
+            {beside && ` Your hub still runs on ${beside}. It stops there.`}
+          </>}
         {now.signIn && ' This browser signs in anew afterwards.'}
       </p>
     </Dialog>

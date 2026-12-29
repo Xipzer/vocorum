@@ -1,6 +1,7 @@
 // Settings, Backup: the row says how it stands and never more than is so, a folder is chosen and its key shown only after
 // a confirm, and the key goes from the screen. The hub's answers are stood in for (tests/night-copy.test.ts has the real ones).
 
+import fs from 'node:fs'
 import os from 'node:os'
 import type { Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
@@ -142,6 +143,68 @@ test.skipIf(!ready)('a folder is chosen with a confirm, its key shown and put aw
   await page.getByRole('radio', { name: /^On the hub’s computer/ }).click({ force: true })
   await expect.poll(() => hub.asked.at(-1)).toEqual({ choice: 'here' })
   await expect.poll(() => page.getByText(KEY).count()).toBe(0)
+  await p.context().close()
+}, 60_000)
+
+for (const size of ['desktop', 'phone'] as const) test.skipIf(!ready)(`moved to a new computer, it is saved first, and then says what to do there: ${size}`, async () => {
+  const { p, hub, page } = await open(size, STATES.normal), over = p.getByRole('dialog', { name: 'Move Vocorum' })
+  const move = page.getByRole('button', { name: 'Move', exact: true })
+  await move.scrollIntoViewIfNeeded()
+  await still(p, `backup-move-${size}`)
+  await move.click()
+  await over.getByText('Saving in Dropbox').waitFor()
+  expect(hub.asked).toEqual(['now'])
+  expect(await over.locator('.command-line').count(), 'nothing to do before it is saved').toBe(0)
+  // One that failed says why, and is made again there.
+  hub.now = { ...hub.now, running: false, there: { ...STATES.normal.there, why: GONE } }
+  await over.getByText(GONE).waitFor()
+  expect(await pill(p).count(), 'said once').toBe(0)
+  expect(await over.locator('.command-line').count()).toBe(0)
+  await over.getByRole('button', { name: 'Retry' }).click()
+  await over.getByText('Saving in Dropbox').waitFor()
+  hub.now = { ...hub.now, running: false, there: { at: AT + 60_000, bytes: 6.8e9 } }
+  await over.getByText('Saved in Dropbox').waitFor()
+  const readme = fs.readFileSync(new URL('../README.md', import.meta.url), 'utf8')
+  for (const system of ['Windows', 'Mac or Linux']) {
+    await over.getByRole('radio', { name: system }).click({ force: true })
+    const line = (await over.locator('.command-line code').textContent())!
+    expect(line).toContain(system === 'Windows' ? 'install.ps1' : 'install.sh')
+    expect(readme.split('\n')).toContain(line)
+  }
+  await over.getByText('It asks for the key of your backup.').waitFor()
+  expect(await wide(p)).toBeLessThanOrEqual(0)
+  await still(p, `backup-moved-${size}`)
+  await over.getByRole('button', { name: 'Done' }).click()
+  await over.waitFor({ state: 'detached' })
+  await p.context().close()
+}, 60_000)
+
+test.skipIf(!ready)('moved where only a phone can confirm: chosen there, it goes on here by itself', async () => {
+  const { p, hub, page } = await open('desktop', STATES.never, { confirms: false }), over = p.getByRole('dialog', { name: 'Move Vocorum' })
+  await page.getByRole('button', { name: 'Move', exact: true }).click()
+  await page.getByRole('button', { name: /^Choose on/ }).waitFor()
+  hub.now = { ...hub.now, ...STATES.normal, there: undefined, running: true }
+  await over.getByText('Saving in Dropbox').waitFor()
+  hub.now = { ...hub.now, ...STATES.normal, running: false }
+  await over.getByText('Saved in Dropbox').waitFor()
+  await p.context().close()
+}, 60_000)
+
+for (const size of ['desktop', 'phone'] as const) test.skipIf(!ready)(`moved without a folder, one is chosen first, and its key stands with what to do there: ${size}`, async () => {
+  const { p, hub, page } = await open(size, STATES.never), over = p.getByRole('dialog', { name: 'Move Vocorum' })
+  await page.getByRole('button', { name: 'Move', exact: true }).click()
+  const use = page.getByRole('button', { name: 'Use Dropbox' })
+  await use.waitFor()
+  expect(await page.getByRole('radio', { name: /^Also in a folder/ }).isChecked()).toBe(true)
+  await expect.poll(() => use.evaluate((el) => { const { top, bottom } = el.getBoundingClientRect(); return top > 0 && bottom < innerHeight })).toBe(true)
+  await still(p, `backup-move-where-${size}`)
+  expect([hub.asked, await over.count()]).toEqual([[], 0])
+  await use.click()
+  await over.getByText(/^Saving in/).waitFor()
+  hub.now = { ...hub.now, running: false, name: 'Dropbox', there: { at: AT, bytes: 6.8e9 } }
+  await over.getByText('Saved in Dropbox').waitFor()
+  await over.getByText(KEY).waitFor()
+  await still(p, `backup-moved-key-${size}`)
   await p.context().close()
 }, 60_000)
 

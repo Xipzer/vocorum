@@ -43,7 +43,7 @@ vocorum restore ~/.vocorum/backups/nightly --replace
 Give it your folder instead, and it asks for the key. `--night 2030-01-31` takes an earlier night. The hub that is
 there is stopped and moved aside, never deleted, and the one from the backup is started.
 
-On another computer:
+On another computer (**Settings, Backup, Move** saves once more, and says the first two steps):
 
 1. **Install Vocorum on the new one:** use the one command from the [README](../README.md#get-started), and Tailscale if
    your devices reach the hub over it.
@@ -57,8 +57,9 @@ On another computer:
    the missing ones), and your AI plans: sign in again with `/login`. An old chat goes on in a new session, which can
    read the earlier one.
 
-**The old computer needs nothing.** If its hub still runs, or comes on again weeks later, it stops by itself: its agents end,
-and what it had can still be read there. What was written there after the backup stays there. A hub that has not been
+**The old computer needs nothing.** If its hub still runs and reaches the folder, it saves once more and stops: what is written
+meanwhile waits in your apps and goes to the new one. If it cannot reach the folder, or comes on again weeks later, it stops by
+itself: its agents end, and what it had can still be read there. What was written there after the backup stays there. A hub that has not been
 updated for long does not know this: stop it with `vocorum uninstall --yes`, which keeps its data. To have the hub on the
 old computer again, bring a new backup back there.
 

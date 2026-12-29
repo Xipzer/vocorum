@@ -218,6 +218,7 @@ trusting it, their passkeys and their sign-in, as long as its name stays the sam
 On a new address only the name has to point there (Tailscale: give this machine
 the old one's name); the Vocorum app then finds it too. Where the old computer still
 runs the hub, it stops there once it runs here: that is asked first, or said with --here.
+If it reaches the folder too, it saves once more before that, and that one is taken.
 The backup holds the CA's key, which stays valid: once the restored hub works, wipe
 the old machine's hub folder and any copy of the backup, or keep them offline.`,
   update: `vocorum update [--check] [--signed-commit] [--unsigned COMMIT] [--yes] [--json]
@@ -595,7 +596,7 @@ export async function onboardCommand(argv: string[]): Promise<boolean> {
     const stop = new AbortController()
     for (const event of ['disconnect', 'SIGTERM', 'SIGINT']) process.once(event, () => stop.abort())
     process.channel?.unref()
-    await (await import('./night-copy.ts')).tonight(paths, stop.signal)
+    await (await import('./night-copy.ts')).tonight(paths, stop.signal, flags['last'] === true)
     return true
   }
   if (command === 'backup' && flags['nightly'] !== undefined) {
@@ -641,20 +642,33 @@ export async function onboardCommand(argv: string[]): Promise<boolean> {
     if (flags['replace'] !== true) await roomForOne(paths)
     if (store) for (const event of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.once(event, () => process.exit(1))
     const { typed: question } = await import('./ask.ts')
-    const night = store ? await (await import('./night-copy.ts')).unpack(paths, store, { night: str(flags['night']), ask: () => question('Its key: ', { secret: true, output: process.stderr }) }) : null
-    const from = night?.dir ?? sub
+    let key: Promise<string> | undefined
+    const { takeOver, unpack } = await import('./night-copy.ts'), ask = () => key ??= question('Its key: ', { secret: true, output: process.stderr })
+    let night = store ? await unpack(paths, store, { night: str(flags['night']), ask }) : null, from = night?.dir ?? sub
     isBackup(from)
     // Laid out by the hub, for a press in the app (bring-back.ts).
-    const laidOut = (await import('./night-copy.ts')).takeOver(from)
+    const laidOut = takeOver(from)
     // A hub that runs here makes room, its agents too; whichever is in the folder afterwards is started.
     const ran = flags['replace'] === true && (await hubAnswers(paths))
     // Asked before anything here changes: the hub may run elsewhere now, and stops there once it runs here.
-    const { beforeItRuns, readMoved, runsNow } = await import('./moved.ts')
-    const now = ran ? await runsNow(paths, path.resolve(from)) : null, first = now && beforeItRuns(now.place, now.went, now.there)
+    const { beforeItRuns, canSave, readMoved, runsNow, stays } = await import('./moved.ts'), { caFiles } = await import('./ca.ts')
+    const now = ran ? await runsNow(paths, path.resolve(from)) : null, its = caFiles(hubPaths(path.resolve(from)).ca)
+    // Who names a night wants that one.
+    const saves = Boolean(night && !flags['night'] && now?.there?.in_charge && now.there.can && await canSave(its, now.name, now.place, night.store))
+    const first = now && beforeItRuns(now.place, now.went, now.there, saves)
     if (first && flags['here'] !== true) {
       console.error(first)
       if (json || !process.stdin.isTTY || !(await (await import('./ask.ts')).ask('Bring it back here? [y/N] '))) throw new Error('Nothing was changed. Once the person said yes: the same command with --here')
     }
+    if (now && night && store && saves) {
+      console.error('It saves once more there...')
+      const last = await (await import('./last-night.ts')).lastNight(paths, night, { folder: store, key: ask, now })
+      if (!last) throw new Error(`It could not, and goes on there. Nothing was changed. Without what was written since: the same command with --night ${night.at.toLocaleDateString('sv')}`)
+      night = last
+      from = last.dir
+    }
+    // Laid out and saved by the hub here, for a press in the app: the other one waits.
+    else if (now) stays(its, now.name, now.place)
     const cli = path.join(repo, 'bin/vocorum.js')
     // As it can be typed here: a computer that has its Node.js from the install script finds no `node`, and before setup no `vocorum`.
     const { WINDOWS } = await import('./platform.ts')

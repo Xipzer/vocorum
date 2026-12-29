@@ -19,6 +19,8 @@ type Permit = { began: Moment | null; lasts: number; why: string; holder?: strin
 
 /** For good (moved.ts): what is sent here never comes to be taken, so it is refused and not waited for. */
 export const MOVED = 'Your hub is on another computer now.'
+/** For a moment (moved.ts): it saves for the last time, and what is sent meanwhile is sent again, there or here. */
+export const MOVES = 'Your hub is moving to another computer.'
 export const OTHER = 'Another computer runs the hub now. This one keeps what it has and takes nothing new.'
 export const NOBODY = 'This computer cannot reach the others, so it cannot tell whether one of them runs the hub now. It shows what it has and takes nothing new.'
 

@@ -79,7 +79,7 @@ function room(paths: Root) {
   if (freeMb(paths.root) < LOW_MB + (2 * databases.reduce((a, b) => a + b, 0)) / 1e6) throw new StoreError('full', 'Too little room for a backup')
 }
 
-async function keep(program: string, store: Store, went: Went, cwd: string, signal: AbortSignal) {
+async function keep(program: string, store: Store, went: Went, cwd: string, signal: AbortSignal, last = false) {
   const run = (...args: string[]) => restic(program, store, args, { cwd, signal })
   // Left by one that was killed.
   await run('unlock')
@@ -88,6 +88,8 @@ async function keep(program: string, store: Store, went: Went, cwd: string, sign
   await run('backup', '.', '--host', 'vocorum', '--group-by', '', '--ignore-ctime', '--ignore-inode', '--quiet', '--json')
   went.at = Date.now()
   delete went.said
+  // Tidied by the next one, on whichever computer that is.
+  if (last) return
   await run('forget', '--group-by', '', '--keep-daily', '7', '--keep-weekly', '4', '--quiet')
   if (Date.now() - (went.tidied ?? 0) >= WEEK) {
     await run('prune', '--quiet')
@@ -99,8 +101,9 @@ async function keep(program: string, store: Store, went: Went, cwd: string, sign
 }
 
 /** `vocorum backup --job`, started by the hub. Ended by `signal`, it leaves no word of itself: it is due as before.
+ *  last: nothing is written until it is done (moved.ts), so only what must be: into his folder.
  *  Never in the hub's own process: a database opened and closed there as a file takes the locks the hub has on it. */
-export async function tonight(paths: HubPaths, signal: AbortSignal): Promise<void> {
+export async function tonight(paths: HubPaths, signal: AbortSignal, last = false): Promise<void> {
   const state = readState(paths)
   if (state.run && stillRuns(state.run)) return
   const { off, folder } = readChoice(paths)
@@ -115,7 +118,7 @@ export async function tonight(paths: HubPaths, signal: AbortSignal): Promise<voi
     try {
       if (failed) return { ...went, why: failed }
       await first()
-      await keep(program, store, went, cwd, signal)
+      await keep(program, store, went, cwd, signal, last)
       return went
     } catch (error) {
       signal.throwIfAborted()
@@ -135,7 +138,7 @@ export async function tonight(paths: HubPaths, signal: AbortSignal): Promise<voi
     }
     signal.throwIfAborted()
     const here = { at: path.join(paths.root, NIGHTLY), key: null }
-    state.here = await into(here, state.here, async () => {
+    if (!last) state.here = await into(here, state.here, async () => {
       if (fs.existsSync(path.join(here.at, 'config'))) return
       // Broken off as it was made: without its config nothing in it can be read.
       fs.rmSync(here.at, { recursive: true, force: true })
@@ -365,12 +368,32 @@ export class NightCopies {
     await this.run()
   }
 
-  /** Resolves when it has begun. */
-  run(): Promise<void> {
-    return this.starting ??= this.begin().finally(() => { this.starting = null })
+  /** Which backup is in the folder of his, where that can be reached now. */
+  async folderStore(): Promise<string | null> {
+    const { folder } = readChoice(this.paths)
+    if (!folder || (!remote(folder) && !(await isFolder(folder)))) return null
+    return fetchRestic(programs(this.paths)).then((program) => idOf(program, { at: placeIn(folder), key: keyFile(this.paths) })).catch(() => null)
   }
 
-  private async begin(): Promise<void> {
+  /** One more into his folder, with all that was written until now. From when on a night is that one; null where it did not get there. */
+  async onceMore(): Promise<number | null> {
+    // One that is under way, or about to be, began before.
+    while (this.starting || this.job) {
+      await this.starting
+      if (this.job) await once(this.job, 'exit')
+    }
+    const since = Date.now()
+    await this.run(true)
+    if (this.job) await once(this.job, 'exit')
+    return (readState(this.paths).there?.at ?? 0) >= since ? since : null
+  }
+
+  /** Resolves when it has begun. */
+  run(last = false): Promise<void> {
+    return this.starting ??= this.begin(last).finally(() => { this.starting = null })
+  }
+
+  private async begin(last: boolean): Promise<void> {
     if (this.job) return
     await this.cleared
     this.begun = Date.now()
@@ -379,7 +402,7 @@ export class NightCopies {
     for (const name of ['PATH', 'XDG_RUNTIME_DIR', 'DBUS_SESSION_BUS_ADDRESS', 'SSH_AUTH_SOCK', 'HOME', 'USERPROFILE', 'APPDATA', 'LOCALAPPDATA', 'SystemRoot', 'TEMP', 'TMP', 'TMPDIR', 'TZ', 'LANG']) if (process.env[name]) env[name] = process.env[name]
     // Last in line for processors and disk, which a low priority alone is not beside other services.
     const scope = (await serviceManager()) === 'systemd' ? ['systemd-run', '--user', '--scope', '--quiet', '--collect', '-p', 'CPUWeight=1', '-p', 'IOWeight=1'] : []
-    const [program, ...args] = [...scope, ...this.command, 'backup', '--job']
+    const [program, ...args] = [...scope, ...this.command, 'backup', '--job', ...(last ? ['--last'] : [])]
     if (this.stopping) return
     const log = fs.openSync(path.join(this.paths.root, 'backup.log'), 'w', 0o600)
     const job = spawn(program!, args, { env, stdio: ['ignore', log, log, 'ipc'], windowsHide: true, detached: process.platform !== 'win32' })
@@ -525,6 +548,9 @@ export function clearUnpacked(paths: Root) {
   }
 }
 
+/** A backup's own number: the same wherever its folder is, and seen only with its key. */
+const idOf = async (program: string, store: Store) => (JSON.parse(await restic(program, store, ['cat', 'config', '--no-lock', '--quiet'])) as { id: string }).id
+
 /** The program that puts back what another one laid out takes it over: it goes with that one. Nothing for any other folder. */
 export function takeOver(dir: string): boolean {
   const work = path.dirname(path.resolve(dir))
@@ -536,7 +562,7 @@ export function takeOver(dir: string): boolean {
 
 /** Lays a night of a store out as the backup it is, beside the hub's folder; `gone` takes it away again.
  *  night: a date (YYYY-MM-DD) or an id; the newest without one. ask: for the key, where none here opens it. */
-export async function unpack(paths: Root, from: string, { night: wanted, ask }: { night?: string; ask: () => Promise<string> }): Promise<{ dir: string; at: Date; gone: () => void; /** Another program takes it from here (takeOver). */ left: () => void }> {
+export async function unpack(paths: Root, from: string, { night: wanted, after, ask }: { night?: string; /** None from before that will do. */ after?: number; ask: () => Promise<string> }): Promise<{ dir: string; at: Date; /** Which backup it is from. */ store: string; gone: () => void; /** Another program takes it from here (takeOver). */ left: () => void }> {
   const beside = path.dirname(path.resolve(paths.root))
   fs.mkdirSync(beside, { recursive: true })
   clearUnpacked(paths)
@@ -561,11 +587,12 @@ export async function unpack(paths: Root, from: string, { night: wanted, ask }: 
     const day = (n: Date) => `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, '0')}-${String(n.getDate()).padStart(2, '0')}`
     const night = wanted ? nights.find((n) => n.id === wanted || day(n.at) === wanted) : nights[0]
     if (!night) throw new Error(nights.length ? `There is no backup of ${wanted}. There are: ${nights.map((n) => day(n.at)).join(', ')}.` : 'That backup has no night in it yet.')
+    if (after && +night.at < after) throw new Error('The last one has not arrived yet.')
     const dir = path.join(work, 'night')
     const { total_size } = JSON.parse(await restic(program, store, ['stats', night.id, '--mode', 'restore-size', '--no-lock', '--json'])) as { total_size: number }
     if (freeMb(beside) < LEAST_MB + total_size / 1e6) throw new StoreError('full', FULL)
     await restic(program, store, ['restore', night.id, '--target', dir, '--no-lock', '--quiet'])
-    return { dir, at: night.at, gone, left: () => void process.off('exit', gone) }
+    return { dir, at: night.at, store: await idOf(program, store), gone, left: () => void process.off('exit', gone) }
   } catch (error) {
     gone()
     if (!(error instanceof StoreError)) throw error

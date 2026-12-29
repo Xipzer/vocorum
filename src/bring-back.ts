@@ -11,7 +11,9 @@ import type { BackFound, BackView } from './bring-back-types.ts'
 import { firstTime, type Viewer } from './client-api.ts'
 import { hubPaths, loadConfig } from './config.ts'
 import type { Hub } from './hub.ts'
-import { beforeItRuns, readMoved, runsNow } from './moved.ts'
+import { caFiles } from './ca.ts'
+import { lastNight } from './last-night.ts'
+import { beforeItRuns, canSave, type Place, readMoved, runsNow } from './moved.ts'
 import { isFolder, keyFile, places, readChoice, unpack } from './night-copy.ts'
 import { rehearsal } from './rehearsal.ts'
 import { storeIn } from './restic.ts'
@@ -39,11 +41,14 @@ export class BringBack {
   private found: BackFound[] = []
   private looked: Promise<void> | null = null
   private looking = false
-  private now: Pick<BackView, 'stage' | 'at' | 'beside' | 'signIn' | 'port' | 'failed'> = {}
+  private now: Pick<BackView, 'stage' | 'at' | 'beside' | 'saves' | 'signIn' | 'port' | 'failed'> = {}
   private night: Awaited<ReturnType<typeof unpack>> | null = null
   /** What is put back: that night, or a whole backup where it lies. */
   private dir: string | null = null
   private closes: NodeJS.Timeout | undefined
+  private asking: Promise<unknown> | null = null
+  /** Where the hub still runs, and what opens the backup it saves into. */
+  private last: { name: string; place: Place; folder: string; key: string } | null = null
   /** Counts what was opened and left again. */
   private turn = 0
   /** Whether the job on the list is to be asked how it went: the one of this hub's last start, or the one begun now. */
@@ -58,12 +63,21 @@ export class BringBack {
     if (this.now.stage !== 'starting') this.leave()
   }
 
+  private waits() {
+    clearTimeout(this.closes)
+    this.closes = setTimeout(() => this.leave(), OPEN_MS).unref()
+  }
+
   private leave(now: BringBack['now'] = {}) {
     clearTimeout(this.closes)
     this.turn++
     this.asksJob = false
-    this.night?.gone()
+    // What still asks the other hub proves with this one's key who it is.
+    const { night } = this
+    if (this.asking) void this.asking.finally(() => night?.gone())
+    else night?.gone()
     this.night = null
+    this.last = null
     this.now = now
   }
 
@@ -122,25 +136,54 @@ export class BringBack {
       if (!config) throw new Error('That backup cannot be read.')
       const made = this.night?.at ?? readManifest(dir)?.created
       const here = { at: made ? +new Date(made) : undefined, ...(config.port !== this.hub.options.config.port && { port: config.port }) }
-      const now = await runsNow(paths, dir)
+      const now = await runsNow(paths, dir), beside = now && beforeItRuns(now.place, now.went, now.there) ? now : null
+      const saves = beside?.there?.can === true && night !== null && await canSave(caFiles(hubPaths(dir).ca), beside.name, beside.place, night.store)
       if (turn !== this.turn) return
-      this.closes = setTimeout(() => this.leave(), OPEN_MS).unref()
-      this.now = { ...here, stage: 'asks', ...(config.localAccess !== 'open' && { signIn: true as const }), ...(now && beforeItRuns(now.place, now.went, now.there) && { beside: now.name.replace(/\..*\.ts\.net$/, '') }) }
+      if (beside && saves) this.last = { name: beside.name, place: beside.place, folder, key }
+      this.waits()
+      this.now = { ...here, stage: 'asks', ...(config.localAccess !== 'open' && { signIn: true as const }), ...(beside && { beside: beside.name.replace(/\..*\.ts\.net$/, ''), ...(saves && { saves }) }) }
     } catch (error) {
       if (turn === this.turn) this.leave({ failed: (error as Error).message })
     }
   }
 
+  /** The hub that still runs saves once more and takes nothing from then on; what it saved comes in the place of what was opened. */
+  private async lastOne(v: Viewer): Promise<boolean> {
+    const { last, night } = this, turn = this.turn
+    if (!last || !night) return true
+    const came = await lastNight(this.hub.options.paths, night, { folder: last.folder, key: async () => last.key, now: last, stopped: () => turn !== this.turn })
+    if (turn !== this.turn) return came?.gone(), false
+    if (!came) return false
+    this.night = came
+    this.dir = came.dir
+    // Saving takes its time: somebody may have written here meanwhile.
+    if (await this.isNew(v).catch(() => false)) return true
+    this.leave({ failed: 'This hub is in use by now. Nothing was changed.' })
+    return false
+  }
+
+  private async begins(here: boolean) {
+    // The job takes it over; this hub ends in a moment. It asks where the hub runs once more, and stops where that is news.
+    clearTimeout(this.closes)
+    this.night?.left()
+    this.now = { ...this.now, stage: 'starting' }
+    await this.begin(this.dir!, here).then(() => { this.asksJob = true }, (error: Error) => {
+      console.error('[backup]', error.message)
+      this.leave({ failed: FAILED })
+    })
+  }
+
   async handleClient(req: http.IncomingMessage, pathname: string, v: Viewer): Promise<BackView | undefined> {
     if (pathname !== ROUTE) return undefined
     const method = req.method ?? 'GET'
-    const offered = this.hub.access.isHubOwner(v.userId) && this.hub.localOpen(req) && (this.now.stage !== undefined || await this.isNew(v))
+    const his = this.hub.access.isHubOwner(v.userId) && this.hub.localOpen(req), offered = his && (this.now.stage !== undefined || await this.isNew(v))
     if (method === 'GET') {
-      if (!offered) return { offered: false, found: [], looking: false }
+      // Why it did not come is heard also where it is offered no more.
+      if (!offered) return his && this.now.failed ? this.view() : { offered: false, found: [], looking: false }
       this.look(new URL(req.url ?? '/', 'http://hub').searchParams.has('again'))
       return this.view()
     }
-    if (!offered) throw new HttpError(403, 'Only a new hub takes a backup in its place, at its own computer')
+    if (!offered && !(his && method === 'DELETE')) throw new HttpError(403, 'Only a new hub takes a backup in its place, at its own computer')
     const { readJson } = await import('./http.ts')
     if (method === 'DELETE') {
       if (this.now.stage !== 'starting') this.leave()
@@ -150,22 +193,28 @@ export class BringBack {
     const body = await readJson(req)
     if (this.now.stage === 'asks' && body['go'] === true) {
       // Said before anything is waited for: a second press finds it on its way.
-      const asked = this.now, { beside, ...now } = asked
-      this.now = { ...now, stage: 'starting' }
+      const asked = this.now, { beside, saves, ...now } = asked
+      this.now = { ...now, beside, stage: saves ? 'saving' : 'starting' }
       if (!(await this.isNew(v).catch(() => false))) {
         this.now = asked
         throw new HttpError(409, 'This hub is in use by now. Nothing was changed.')
       }
-      // The job takes it over; this hub ends in a moment. It asks where the hub runs once more, and stops where that is news.
-      clearTimeout(this.closes)
-      this.night?.left()
-      await this.begin(this.dir!, beside !== undefined).then(() => { this.asksJob = true }, (error: Error) => {
-        console.error('[backup]', error.message)
-        this.leave({ failed: FAILED })
-      })
+      if (!saves) await this.begins(beside !== undefined)
+      else {
+        clearTimeout(this.closes)
+        const turn = this.turn, asking = this.asking = this.lastOne(v).catch((error: Error) => (console.error('[backup]', error.message), false))
+        void asking.then((came) => {
+          this.asking = null
+          if (turn !== this.turn) return
+          if (came) return this.begins(true)
+          // It goes on there. Whether what was opened before is to come all the same, he says.
+          this.now = { ...asked, saves: false }
+          this.waits()
+        })
+      }
       return this.view()
     }
-    if (this.now.stage === 'opening' || this.now.stage === 'starting') return this.view()
+    if (this.now.stage && this.now.stage !== 'asks') return this.view()
     const folder = typeof body['folder'] === 'string' ? body['folder'].trim() : '', key = typeof body['key'] === 'string' ? body['key'].trim() : ''
     if (!path.isAbsolute(folder)) throw new HttpError(400, 'Type the full path of the folder.')
     void this.open(folder, key)

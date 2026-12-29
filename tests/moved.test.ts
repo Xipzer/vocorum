@@ -4,13 +4,17 @@ import fs from 'node:fs'
 import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
+import { createClient } from '@libsql/client'
 import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 import { caFiles, ensureCa } from '../src/ca.ts'
 import { MOVED } from '../src/charge.ts'
 import { hubPaths, initHub, type HubConfig, type HubPaths } from '../src/config.ts'
 import { Hub } from '../src/hub.ts'
-import { askThere, beforeItRuns, cameFrom, claim, Moves, readMoved, settle, STEP_BACK, takeBack } from '../src/moved.ts'
+import { askThere, beforeItRuns, cameFrom, canSave, claim, Moves, readMoved, SAVE, savedOnceMore, settle, STEP_BACK, takeBack } from '../src/moved.ts'
 import { setup } from '../src/setup.ts'
+import { lastNight } from '../src/last-night.ts'
+import { chooseFolder, unpack } from '../src/night-copy.ts'
+import { RESTIC } from './global-setup.ts'
 import { pairedDevice, startTestHub, type TestDevice } from './helpers.ts'
 
 const freePort = () => new Promise<number>((resolve) => {
@@ -43,13 +47,14 @@ beforeAll(async () => {
   channel = (await t.hub.twin.simulateChannelCreate({ guildId: t.config.guildId, name: 'work', type: 0 })).id
   expect((await say('before')).status).toBe(200)
   // Another computer with the same hub, as a backup brings it.
-  there = hubPaths(fs.mkdtempSync(path.join(os.tmpdir(), 'vocorum-there-')))
+  // In a folder of its own: what is laid out beside it is told apart from what other tests lay out.
+  there = hubPaths(path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'vocorum-there-')), 'hub'))
   thereConfig = initHub(there, { privateListener: listener('127.0.0.3', port) })
   fs.cpSync(t.paths.ca, there.ca, { recursive: true })
 }, 60_000)
 afterAll(async () => {
   await t?.cleanup()
-  if (there) fs.rmSync(there.root, { recursive: true, force: true })
+  if (there) fs.rmSync(path.dirname(there.root), { recursive: true, force: true })
 })
 
 test('one that was never anywhere else says nothing of it, and that it would step back', async () => {
@@ -70,6 +75,156 @@ test('only the same hub is heard, and only one that counts higher', async () => 
   expect(await tell(claim(caFiles(stranger.ca), { epoch: 9, to }))).toBe(403)
   fs.rmSync(stranger.root, { recursive: true, force: true })
   expect([left, readMoved(t.paths), (await say('still here')).status]).toEqual([[], null, 200])
+})
+
+test('it saves once more: what is sent meanwhile waits and comes once, there or here', async () => {
+  const files = caFiles(there.ca), place = { address: '127.0.0.2', port }, nights = t.hub.nightCopies
+  const drop = (night: string) => void dropped.push(night), dropped: string[] = []
+  let made: ((since: number | null) => void) | null = null, its: string | null = null
+  Object.assign(nights, { folderStore: async () => its, onceMore: () => new Promise((done) => { made = done }) })
+  const statusOf = async (json: object) => (await device.fetch(SAVE, { method: 'POST', json })).status
+  // Only the same hub is heard, and a word for the one is none for the other.
+  expect(await statusOf({ do: 'save' })).toBe(403)
+  expect(await statusOf({ do: 'save', ...claim(files, { epoch: 0, to: place }) })).toBe(403)
+  expect(await statusOf({ do: 'save', ...claim(files, { epoch: 0, to: place }, 'vocorum: save once more: look') })).toBe(403)
+  expect(await statusOf(claim(files, { epoch: 1, to: { address: '127.0.0.3', port } }, 'vocorum: save once more: save'))).toBe(403)
+
+  // Only into the very backup that was opened there.
+  expect(await canSave(files, NAME, place, 'a-store')).toBe(false)
+  its = 'another-store'
+  expect(await canSave(files, NAME, place, 'a-store')).toBe(false)
+  its = 'a-store'
+  expect(await canSave(files, NAME, place, 'a-store')).toBe(true)
+  expect((await say('nothing has begun')).status).toBe(200)
+
+  const waits = async (content: string) => { const no = await say(content); return [no.status, (await no.json() as { reason: string }).reason] }
+  const has = async (content: string) => (await (await device.fetch(`/client/channels/${channel}/messages`)).json() as { messages?: Array<{ content: string }> } & Array<{ content: string }>)
+  const count = async (content: string) => JSON.stringify(await has(content)).split(`"${content}"`).length - 1
+
+  // It could not: it goes on by itself, and says so to who asks.
+  let tried = savedOnceMore(files, NAME, place, { take: async () => 'night', drop, wait: 50 })
+  await vi.waitFor(() => expect(made).not.toBeNull())
+  expect(await waits('sent meanwhile')).toEqual([503, 'not_in_charge'])
+  expect(await count('sent meanwhile')).toBe(0)
+  expect((await device.fetch(`/client/channels/${channel}/messages`)).status).toBe(200)
+  made!(null)
+  expect(await tried).toBeNull()
+  expect((await say('sent meanwhile')).status).toBe(200)
+  expect(await count('sent meanwhile')).toBe(1)
+  Object.assign((t.hub as unknown as { moves: object }).moves, { failed: 0 })
+
+  // It did; the folder takes its time to bring that one here, and it holds all the while.
+  made = null
+  let looks = 0
+  tried = savedOnceMore(files, NAME, place, { take: async (from) => { expect(from).toBe(since); return ++looks < 4 ? null : 'night' }, drop, wait: 50 })
+  await vi.waitFor(() => expect(made).not.toBeNull())
+  expect(looks).toBe(0)
+  const since = Date.now()
+  made!(since)
+  expect([await tried, looks]).toEqual(['night', 4])
+  expect(await waits('held')).toEqual([503, 'not_in_charge'])
+  expect(await inCharge()).toMatchObject({ reason: 'can-step-back' })
+
+  // He left it there: the old one goes on at once.
+  made = null
+  let gone = false
+  tried = savedOnceMore(files, NAME, place, { take: async () => null, drop, stopped: () => gone, wait: 50 })
+  await new Promise((done) => setTimeout(done, 300))
+  gone = true
+  expect(await tried).toBeNull()
+  expect((await say('held')).status).toBe(200)
+  expect(await count('held')).toBe(1)
+}, 60_000)
+
+test('the line between the two breaks: nothing of the old one stops, and only a copy with everything in it is taken', async () => {
+  const files = caFiles(there.ca), place = { address: '127.0.0.2', port }, dropped: number[] = []
+  const { moves } = t.hub as unknown as { moves: Moves }, whole = moves.saves.bind(moves), broken = (what: () => boolean) => { moves.saves = (said, by) => (what() ? Promise.reject(new Error('the line')) : whole(said, by)) }
+  Object.assign(t.hub.nightCopies, { folderStore: async () => 'a-store', onceMore: async () => Date.now() })
+  const statusOf = async (json: object) => (await device.fetch(SAVE, { method: 'POST', json })).status
+  const sends = async (content: string) => (await say(content)).status, goesOn = async () => { moves.saves = whole; return statusOf({ do: 'over', ...claim(files, { epoch: 0, to: place }, 'vocorum: save once more: over') }) }
+  const move = (silent: number, came: () => void = () => {}) => savedOnceMore(files, NAME, place, { take: async (since) => { came(); return since }, drop: (night) => void dropped.push(night), wait: 30, silent })
+
+  // Some answers are lost: asked again, and the same copy is taken.
+  let lost = 0
+  broken(() => lost++ < 3)
+  expect(await move(5000)).toEqual(expect.any(Number))
+  expect([dropped, await sends('one')]).toEqual([[], 503])
+  await goesOn()
+  expect(await sends('one')).toBe(200)
+
+  // It breaks as the copy arrives, and the old one goes on meanwhile and takes a message: that copy will not do, the next one has it.
+  let times = 0
+  broken(() => false)
+  const night = await move(5000, () => { if (!times++) moves.saves = async (said, by) => { moves.saves = whole; await goesOn(); expect(await sends('between')).toBe(200); return whole(said, by) } })
+  expect(times).toBe(2)
+  expect(dropped).toHaveLength(1)
+  expect(night).toBeGreaterThan(dropped[0]!)
+  await goesOn()
+
+  // It stays broken: the new one gives up, and the old one was never told to stop.
+  broken(() => false)
+  expect(await move(300, () => broken(() => true)), 'as the copy arrives').toBeNull()
+  expect(await move(300), 'before it was asked').toBeNull()
+  moves.saves = whole
+  await goesOn()
+  expect([await sends('after'), readMoved(t.paths)?.to]).toEqual([200, undefined])
+}, 60_000)
+
+test.skipIf(!fs.existsSync(RESTIC))('its last night comes in the place of the one that was opened, with what was written since', async () => {
+  const work = fs.mkdtempSync(path.join(os.tmpdir(), 'vocorum-drive-')), nights = t.hub.nightCopies as Partial<typeof t.hub.nightCopies>, place = { address: '127.0.0.2', port }
+  // As it is, without what the tests above put in their place.
+  delete nights.folderStore
+  delete nights.onceMore
+  const put = (at: string) => { fs.mkdirSync(path.join(at, 'restic'), { recursive: true }); fs.copyFileSync(RESTIC, path.join(at, 'restic', path.basename(RESTIC))) }
+  put(t.paths.root)
+  put(there.root)
+  Object.assign(t.hub.nightCopies, { command: [process.execPath, path.join(import.meta.dirname, '../bin/vocorum.js')] })
+  try {
+    const key = await chooseFolder(t.paths, work)
+    expect((await say('in the first')).status).toBe(200)
+    expect(await t.hub.nightCopies.onceMore()).toEqual(expect.any(Number))
+    expect((await say('since then')).status).toBe(200)
+    // One was under way as he pressed: it read what there was before the last message, and is not taken for the last.
+    const first = await unpack(there, work, { ask: async () => key })
+    void t.hub.nightCopies.run()
+    expect((await say('while it was made')).status).toBe(200)
+    expect(await canSave(caFiles(hubPaths(first.dir).ca), NAME, place, first.store)).toBe(true)
+    const last = (await lastNight(there, first, { folder: work, key: async () => key, now: { name: NAME, place } }))!
+    expect(fs.existsSync(first.dir)).toBe(false)
+    expect((await say('after the last')).status).toBe(503)
+    const db = createClient({ url: `file:${path.join(last.dir, 'twin.db')}` })
+    const rows = (await db.execute("SELECT content FROM Message WHERE content IN ('in the first', 'since then', 'while it was made', 'after the last')")).rows.map((r) => r['content'])
+    db.close()
+    expect(rows.sort()).toEqual(['in the first', 'since then', 'while it was made'])
+    // Left: nothing of it stays, and the old one goes on.
+    last.gone()
+    expect(fs.existsSync(last.dir)).toBe(false)
+    await vi.waitFor(async () => expect((await say('after the last')).status).toBe(200), 5000)
+  } finally {
+    fs.rmSync(work, { recursive: true, force: true })
+  }
+}, 120_000)
+
+test('it goes on by itself some minutes after the last word, and holds as long as it is told to', async () => {
+  const files = caFiles(there.ca), place = { address: '127.0.0.2', port }, held: boolean[] = []
+  const moves = new Moves(t.paths, t.hub.options.config, async () => {}), can = { store: async () => 'a-store', copy: async () => 1, hold: (on: object | false) => void held.push(on !== false) }
+  const word = (does: string) => moves.saves({ do: does, ...claim(files, { epoch: 0, to: place }, `vocorum: save once more: ${does}`) }, can)
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  try {
+    expect(await word('stay'), 'one that holds nothing begins nothing').toEqual({ can: false })
+    expect(held).toEqual([])
+    await word('save')
+    for (let i = 0; i < 5; i++) {
+      vi.advanceTimersByTime(4 * 60_000)
+      expect(await word('stay')).toMatchObject({ can: true })
+    }
+    expect(held).toEqual([true])
+    vi.advanceTimersByTime(6 * 60_000)
+    expect(held).toEqual([true, false])
+  } finally {
+    vi.useRealTimers()
+    moves.stop()
+  }
 })
 
 test('a setup on the other computer asks before it stops the one that runs, and one of an update leaves it alone', async () => {

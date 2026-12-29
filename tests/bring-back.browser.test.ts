@@ -27,7 +27,7 @@ async function hub(p: Page, now: { say: BackView }) {
     if (again) now.say = NONE
     if (body.key === 'wrong') now.say = { ...now.say, failed: NOT_IT }
     else if (body.key) now.say = { ...now.say, failed: undefined, stage: 'asks', at: NIGHT, beside: 'old-desk' }
-    if (body.go) now.say = { ...now.say, stage: 'starting', port: 47123 }
+    if (body.go) now.say = now.say.saves ? { ...now.say, stage: 'saving' } : { ...now.say, stage: 'starting', port: 47123 }
     if (method === 'DELETE') now.say = { ...NONE, found: now.say.found }
     await r.fulfill({ json: now.say })
   })
@@ -68,6 +68,19 @@ for (const size of ['desktop', 'phone'] as const) {
       await last.getByText('It stops there.').waitFor()
       expect(await last.locator('.modal-body').textContent()).toMatch(/^It is from .*3:32.*\. What came after that is not in it\. Your hub still runs on Old-desk\. It stops there\.$/)
       await shot(p, `${size}-3-asks`)
+      // One that can save once more says that instead; where it then could not, he is asked again.
+      now.say = { ...now.say, saves: true }
+      await p.reload()
+      await step.getByRole('button', { name: 'Bring it back' }).click()
+      await last.getByText('It saves once more and stops.').waitFor()
+      expect(await last.locator('.modal-body').textContent()).toBe('Your hub still runs on Old-desk. It saves once more and stops.')
+      await shot(p, `${size}-3-saves`)
+      await last.getByRole('button', { name: 'Bring it back' }).click()
+      await p.getByRole('dialog', { name: 'Bringing it back' }).getByText('Old-desk saves once more').waitFor()
+      now.say = { ...now.say, stage: 'asks', saves: false }
+      await last.getByText('Old-desk could not save once more.').waitFor()
+      await shot(p, `${size}-3-cannot`)
+      asked.splice(2)
       // Left there, nothing of it stays; asked again, it goes on.
       await last.getByRole('button', { name: 'Cancel' }).click()
       await last.waitFor({ state: 'detached' })

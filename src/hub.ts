@@ -47,7 +47,7 @@ import { closeOthers, holdDoors, listenAt } from './open-door.ts'
 import { portOpening } from './switch-fence.ts'
 import { BringBack } from './bring-back.ts'
 import { Charge } from './charge.ts'
-import { CAN, Moves, STEP_BACK, type SteppedBack } from './moved.ts'
+import { CAN, type Holding, Moves, SAVE, STEP_BACK, type SteppedBack } from './moved.ts'
 import { readJson, sendError, sendJson, sendUnkept } from './http.ts'
 import { botTokenKey, HubStore, type DeviceRow, type GuildRow } from './store.ts'
 import { VIEW_PAGE, securityHeaders, serveStatic, viewHeaders } from './static.ts'
@@ -340,7 +340,7 @@ export class Hub {
   attended?: ReadonlySet<string>
   private listeningAt = 0
   private warming: NodeJS.Timeout | undefined
-  private charge: Charge | SteppedBack | null = null
+  private charge: Charge | SteppedBack | Holding | null = null
   private moves: Moves | null = null
   private unguard: (() => void) | null = null
 
@@ -1428,6 +1428,13 @@ export class Hub {
         if (!this.moves) throw new HttpError(404, 'Not here')
         await this.moves.told(await readJson(req, 4096), (stepped) => this.goesBack(stepped))
         return sendJson(res, 200, {})
+      }
+      if (pathname === SAVE && req.method === 'POST') {
+        if (!this.moves) throw new HttpError(404, 'Not here')
+        return sendJson(res, 200, await this.moves.saves(await readJson(req, 4096), {
+          store: () => this.nightCopies.folderStore(), copy: () => this.nightCopies.onceMore(),
+          hold: (on) => { this.charge = on || null; this.unguard?.(); this.unguard = on ? on.guard() : null },
+        }))
       }
       if (/^\/hub\/lent\/\d+\/v1\//.test(pathname)) return await this.passes.handleLent(req, res, pathname)
       if (pathname === '/hub/join') return await this.addComputer.handleJoin(req, res)

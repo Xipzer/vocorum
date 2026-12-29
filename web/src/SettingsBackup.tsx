@@ -11,6 +11,8 @@ import { knownBackup, useKnown } from './known.ts'
 import { Outlines } from './Outlines.tsx'
 import { useWhenCut } from './hub-away.ts'
 import { hubNow } from './hub-clock.ts'
+import { motion } from './text.ts'
+import { MoveHub } from './MoveHub.tsx'
 import { NotLoaded } from './NotLoaded.tsx'
 import { PasteField } from './PasteField.tsx'
 import { PressButton } from './PressButton.tsx'
@@ -52,6 +54,9 @@ export function BackupPage() {
   const roomy = useRoomy(), [open, setOpen] = useState<'here' | 'there' | 'folder' | 'key' | null>(null)
   const choice = useFeedback({ latestOnly: true, target: 'backup' })
   const folder = useFeedback()
+  // To move, it is saved once more first. `folder`: he has none yet, and chooses one. Else when the last one was made before this,
+  // and whether the hub was asked by now.
+  const [moving, setMoving] = useState<'folder' | { before: number; asked: boolean } | null>(null)
   const load = (places?: boolean) => {
     const viewer = store.viewerGuard()
     // Above what is known it stands until there is an answer: it is asked every two seconds, and came and went with each.
@@ -60,10 +65,13 @@ export function BackupPage() {
   }
   const running = now?.running, looking = now?.looking
   useEffect(() => {
-    const timer = running || looking ? setInterval(() => void load(), 2000) : undefined
+    const timer = running || looking || (moving === 'folder' && !confirms) ? setInterval(() => void load(), 2000) : undefined
     return () => clearInterval(timer)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [running, looking])
+  }, [running, looking, moving, confirms])
+  // Chosen here or, where only another device can confirm it, there: the first one is on its way.
+  const chosen = now?.folder !== undefined
+  useEffect(() => { if (chosen) setMoving((was) => (was === 'folder' ? { before: 0, asked: true } : was)) }, [chosen])
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => void load(true), [])
   useWhenCut(load)
@@ -89,12 +97,25 @@ export function BackupPage() {
     const { value, ...said } = await confirmSecret<BackupView & { value: string }>(KEY, 'change', { folder: path })
     setNow(said)
     setKey(value)
-    if (!roomy && said.key_kept === false) setOpen('key')
+    if (!roomy && !moving && said.key_kept === false) setOpen('key')
     setPicking(false)
     setTyped('')
   })
   const last = (went: BackupView['there']) => running ? <WaitLine>Making one now</WaitLine> : went?.at ? `${dateTime(went.at)} · ${room(went.bytes ?? 0)}` : went?.why ? 'None yet' : 'None yet. The first comes by itself soon.'
   const again = () => choice.run(async () => setNow(await api.backUpNow()))
+  const move = async () => {
+    if (now.folder) {
+      const before = now.there?.at ?? 0
+      setMoving({ before, asked: false })
+      await again()
+      // Closed meanwhile, it stays closed.
+      return setMoving((was) => was && { before, asked: true })
+    }
+    setMoving('folder')
+    setPicking(true)
+    void load(true)
+    document.querySelector('[role=radiogroup][aria-label="Every night"]')?.scrollIntoView({ behavior: motion(), block: 'center' })
+  }
   const change = now.folder && confirms && !picking ? () => { setPicking(true); void load(true) } : undefined
   const row = (label: string, went: BackupView['there'], of: 'here' | 'there', control?: React.ReactNode) => !roomy && !running && went?.why
     ? <Item label={label} state={stands(went)} note={went.why.replace(/(?<=\.) .*/, '')} opens={() => setOpen(of)} />
@@ -113,12 +134,13 @@ export function BackupPage() {
       {roomy && take}</div>
     </form>
   )
-  const command = <p className="settings-note backup-command">For another computer, run on the hub’s computer: <code>vocorum backup --nightly sftp:attic:/folder</code></p>
+  const command = <p className="settings-note backup-command">For another computer, ask your agent, or run on the hub’s computer: <code>vocorum backup --nightly sftp:attic:/folder</code></p>
   return (
     <Page title="Backup" stacked>
       <Group title="Every night">
         <Radios name="backup" label="Every night" value={picking ? 'folder' : now.choice} onChange={(to) => {
           setPicking(to === 'folder')
+          setMoving(null)
           // A drive may have been put in since.
           if (to === 'folder') return void load(true)
           setKey(null)
@@ -146,7 +168,7 @@ export function BackupPage() {
           )
         )}
         {!picking && !places.length && <Feedback text={folder.text} />}
-        {trouble.map(({ said }) => <FormError key={said} busy={running} retry={() => void again()}>{said}</FormError>)}
+        {(moving === null || moving === 'folder') && trouble.map(({ said }) => <FormError key={said} busy={running} retry={() => void again()}>{said}</FormError>)}
       </Group>
       {(picking || places.length > 0) && (
         <Group title="Folder">
@@ -157,6 +179,12 @@ export function BackupPage() {
           {picking && roomy && command}
           <Feedback text={folder.text} />
         </Group>
+      )}
+      <Group title="New computer">
+        <Item label="Move Vocorum to another computer" note="Everything goes along. This one steps back."><PressButton className="button" onPress={move}>Move</PressButton></Item>
+      </Group>
+      {moving !== null && moving !== 'folder' && (
+        <MoveHub place={place} code={key} saved={running || !moving.asked ? null : (now.there?.at ?? 0) > moving.before && !now.there?.why} wrong={now.there?.why ?? choice.text?.text} again={() => void move()} onClose={() => setMoving(null)} />
       )}
       {!roomy && wrong?.why && (
         <Behind title="Backup" onBack={() => setOpen(null)}>

@@ -11,8 +11,10 @@ import { initHub } from '../src/config.ts'
 import { Hub } from '../src/hub.ts'
 import { restic, type Store } from '../src/restic.ts'
 import { RESTIC } from './global-setup.ts'
+import { lastNight } from '../src/last-night.ts'
 import { memberDevice, pairedDevice, startTestHub } from './helpers.ts'
 
+vi.mock('../src/last-night.ts', { spy: true })
 const ROUTE = '/client/backup/back', KEY = 'ABCDE-FGH1K', ready = fs.existsSync(RESTIC) && process.platform === 'linux'
 const work = fs.mkdtempSync(path.join(os.tmpdir(), 'vocorum-back-')), cloud = path.join(work, 'Dropbox'), HOME = process.env['HOME']
 let t: Awaited<ReturnType<typeof startTestHub>>, cookie = ''
@@ -140,6 +142,20 @@ test.skipIf(!ready)('never in the place of a hub that is in use, nor for anybody
   await pairedDevice(t.hub, 'tablet')
   const late = await ask('POST', { go: true })
   expect([late.status, late.said.error, begun]).toEqual([409, 'This hub is in use by now. Nothing was changed.', []])
+  // Or while the hub that still runs saved once more: that night goes, and he hears why.
+  const gone = vi.fn(), wait = Promise.withResolvers<void>()
+  vi.mocked(lastNight).mockImplementationOnce(async () => (await wait.promise, { dir: work, at: undefined, store: '', gone, left: () => {} } as unknown as Awaited<ReturnType<typeof lastNight>>))
+  const tablet = (await t.hub.store.listDevices()).find((d) => d.name === 'tablet')!
+  await t.hub.store.revokeDevice(tablet.id)
+  Object.assign(t.hub.bringBack, { last: { name: 'old-desk', folder: work, key: '' }, night: { dir: work, gone: () => {}, left: () => {} } })
+  Object.assign((t.hub.bringBack as unknown as { now: object }).now, { beside: 'old-desk', saves: true })
+  expect((await ask('POST', { go: true })).said).toMatchObject({ stage: 'saving' })
+  await pairedDevice(t.hub, 'tablet')
+  wait.resolve()
+  await vi.waitFor(async () => expect((await ask()).said).toMatchObject({ failed: 'This hub is in use by now. Nothing was changed.' }), 10_000)
+  expect((await ask()).said.stage).toBeUndefined()
+  await vi.waitFor(() => expect(gone).toHaveBeenCalledOnce())
+  expect(begun).toEqual([])
   await ask('DELETE')
   expect((await ask()).said).toEqual({ offered: false, found: [], looking: false })
   expect((await ask('POST', { folder: work, key: '' })).status).toBe(403)

@@ -19,6 +19,7 @@ import { readJson } from './http.ts'
 import type { Hub } from './hub.ts'
 import { ADMIN_MACHINE, machineName, TALK_MACHINE } from './machine-names.ts'
 import { machineTrust } from './machine-trust.ts'
+import { installLines } from './install-lines.ts'
 import { machineLabel } from './shown-name.ts'
 import { normalizeCode, randomCode, sha256, SHORT_CODE_LENGTH } from './store.ts'
 
@@ -26,7 +27,6 @@ export const ADD_COMPUTER_FEATURE = 'add-computer-v1'
 const LINE_MS = 30 * 60_000
 const TRIES = 5
 const LOOK_MS = 5_000
-const SCRIPTS = 'https://raw.githubusercontent.com/Xipzer/vocorum/main/scripts'
 
 /** `asking`: the computer whose code was right, and which gets its programs now. */
 export type OpenLine = { id: string; made_on: string; expires_at: number; asking: string | null }
@@ -201,10 +201,7 @@ export class AddComputer {
   // The same for every computer: where the hub is and how it is known, nothing secret.
   private lines(listener: NonNullable<ReturnType<AddComputer['listener']>>) {
     const to = `${this.at(listener)}/${fingerprint(listener.files.caCert).replace(/:/g, '').toLowerCase()}`
-    return {
-      unix: `command -v curl >/dev/null && curl -fsSLO ${SCRIPTS}/install.sh || wget -qO install.sh ${SCRIPTS}/install.sh && sh install.sh --join ${to}`,
-      windows: `irm ${SCRIPTS}/install.ps1 -OutFile install.ps1; powershell -ExecutionPolicy Bypass -File install.ps1 -Join ${to}`,
-    }
+    return installLines(to)
   }
 
   /** The line to copy, for who opens the short address on that computer. Only over Tailscale, where nobody on the way can give another
