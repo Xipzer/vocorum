@@ -98,5 +98,6 @@ test('after new names, setup names the devices that stay signed in from before',
   const devices = [{ id: 'a1', name: 'iPhone' }, { id: 'b2', name: 'Laptop' }]
   expect(stillPaired(devices, at('100.64.0.9', ['old.example']), at('100.64.0.9', ['new.example']))).toMatch(/iPhone \(a1\), Laptop \(b2\)/)
   expect(stillPaired(devices, at('100.64.0.9', ['old.example']), at('100.64.0.9', ['old.example']))).toBeNull()
+  expect(stillPaired(devices, at('100.64.0.9', ['old.example']), at('100.64.0.2', ['old.example'])), 'they find it by its name').toBeNull()
   expect(stillPaired([], at('100.64.0.9', ['old.example']), at('100.64.0.9', ['new.example']))).toBeNull()
 })

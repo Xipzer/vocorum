@@ -46,6 +46,7 @@ import { holdFolder, releaseFolder } from './folder-owner.ts'
 import { closeOthers, holdDoors, listenAt } from './open-door.ts'
 import { portOpening } from './switch-fence.ts'
 import { Charge } from './charge.ts'
+import { CAN, Moves, STEP_BACK, type SteppedBack } from './moved.ts'
 import { readJson, sendError, sendJson, sendUnkept } from './http.ts'
 import { botTokenKey, HubStore, type DeviceRow, type GuildRow } from './store.ts'
 import { VIEW_PAGE, securityHeaders, serveStatic, viewHeaders } from './static.ts'
@@ -217,6 +218,8 @@ export type HubOptions = {
   push?: { subject?: string; allowEndpoint?: (url: URL) => boolean; thinkingTtlMs?: number; appleHosts?: Record<AppleService, string>; answerMs?: number }
   // How long a bot's gateway connection may take to identify. Default: the twin's (tests pass less).
   gatewayIdentifyTimeoutMs?: number
+  // What ends the agents here once another computer has the hub (moved.ts). Tests: a stand-in.
+  stepsBack?: (restart: boolean) => Promise<unknown>
   // What is started for the hub's own device in Tailscale (tests: a stand-in).
   ownWayProgram?: (root: string) => Promise<string[]>
 }
@@ -330,7 +333,8 @@ export class Hub {
   attended?: ReadonlySet<string>
   private listeningAt = 0
   private warming: NodeJS.Timeout | undefined
-  private charge: Charge | null = null
+  private charge: Charge | SteppedBack | null = null
+  private moves: Moves | null = null
   private unguard: (() => void) | null = null
 
   /**
@@ -759,7 +763,9 @@ export class Hub {
     // During an update's switch, said on the disk first (switch-fence.ts): until a hub opens its
     // port nothing can have been taken in, and a failed switch may then be undone. If it cannot be
     // said, the port stays closed and the start fails.
-    const charge = this.charge = Charge.of(this.options.paths)
+    const taken = Charge.of(this.options.paths)
+    if (!taken) this.moves = new Moves(this.options.paths, this.options.config, this.options.stepsBack ?? ((restart) => this.stepBack(restart)))
+    const charge = this.charge = taken ?? await this.moves!.look()
     this.unguard = charge?.guard() ?? null
     this.carried.take(left)
     // Whoever comes back from an update asks at once what runs now, and for its screens.
@@ -768,6 +774,8 @@ export class Hub {
     await timed('port', () => (portOpening(this.options.paths), this.twin.listen()))
     this.listeningAt = Date.now()
     // Without it the rest would write, and tell others. He can read meanwhile.
+    // Its devices come to read, and hear where the hub is. The rest never starts.
+    if (this.moves && charge) await timed('private listener', () => this.privateListener?.start())
     if (charge) await timed('permission to write', () => charge.permitted())
     void this.store.receiptsTaken().catch((error) => console.error('[hub] receipts are compared again at the next start:', error))
     await this.dmCalls.endLeftOpen()
@@ -838,6 +846,8 @@ export class Hub {
         this.extensions = this.extensions.filter((e) => e !== extension)
       }
     }
+    // Only now: the computer this hub came from stops when it hears it, and here somebody answers.
+    this.moves?.start((stepped) => this.goesBack(stepped))
     // Neither leaves anybody a turn for some tenths of a second, and whoever is back needs one to be let in: so they come
     // a moment later. What fails in the first is read again, and told, when he asks.
     this.warming = setTimeout(() => {
@@ -845,6 +855,17 @@ export class Hub {
       void timed('session states', () => this.sessions.warm())
       void this.attachments.sizeFilms(() => !this.warming).catch((error) => console.error('[films]', error))
     }, LET_IN_MS)
+  }
+
+  // Another computer has the hub now (moved.ts): from here on it can be read, and takes nothing.
+  private goesBack(stepped: SteppedBack) {
+    this.charge = stepped
+    this.unguard = stepped.guard()
+  }
+
+  private async stepBack(restart: boolean) {
+    const { detach } = await import('./discord/local.ts'), { keptByService } = await import('./setup.ts')
+    await detach(this.options.paths, 'stepped-back', ['stepped-back', ...(restart ? ['--restart'] : [])], { unit: await keptByService(this.options.paths) })
   }
 
   // Before a restart, called by what restarts the hub (setup.ts restartHub, POST /admin/last-call):
@@ -943,6 +964,7 @@ export class Hub {
     await this.dockListener?.close()
     this.dock?.close()
     this.store.close()
+    this.moves?.stop()
     this.unguard?.()
     releaseFolder(this.options.paths)
   }
@@ -1376,11 +1398,18 @@ export class Hub {
       if (pathname === '/api/onboarding/status') throw new HttpError(503, 'Not known here')
       // Asked by an app that lost its hub, before it signs in there. Only a device of this hub hears where else it may run.
       if (pathname === '/hub/in-charge' && req.method === 'GET') {
-        if (!this.charge) throw new HttpError(404, 'No other computer can take over from this hub')
+        const standing = this.charge?.standing() ?? this.moves?.standing()
+        if (!standing) return sendJson(res, 404, { error: 'No other computer can take over from this hub', reason: CAN })
         await this.checkHuman(req, pathname)
         const device = await this.auth.device(req)
         if (device) this.checkIdentity(req, this.userOf(device))
-        return sendJson(res, 200, { ...this.charge.standing(), ...(device && { others: this.charge.others() }) })
+        return sendJson(res, 200, { ...standing, ...(device && { others: this.charge?.others() ?? [] }) })
+      }
+      // Without a sign-in: the other computer proves with the key of the certificate authority that it is this hub.
+      if (pathname === STEP_BACK && req.method === 'POST') {
+        if (!this.moves) throw new HttpError(404, 'Not here')
+        await this.moves.told(await readJson(req, 4096), (stepped) => this.goesBack(stepped))
+        return sendJson(res, 200, {})
       }
       if (/^\/hub\/lent\/\d+\/v1\//.test(pathname)) return await this.passes.handleLent(req, res, pathname)
       if (pathname === '/hub/join') return await this.addComputer.handleJoin(req, res)

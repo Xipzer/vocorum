@@ -254,7 +254,7 @@ export async function detectNetwork(): Promise<Network> {
 // again: asked by the install script, which opens a new hub and is also how one is updated: a hub whose
 // devices sign in (set up for other devices, or localAccess turned off since) stays as its owner has it. It says
 // only what went wrong or needs him; the rest is in `vocorum doctor`.
-export type SetupOptions = { port?: number; address?: string; names?: string[]; allow?: string[]; open?: boolean; again?: boolean; /** Off: no code for a first device; the app makes one. */ pair?: boolean; service: boolean; yes: boolean; dryRun: boolean; json: boolean; repo: string }
+export type SetupOptions = { port?: number; address?: string; names?: string[]; allow?: string[]; open?: boolean; again?: boolean; /** Off: no code for a first device; the app makes one. */ pair?: boolean; service: boolean; yes: boolean; /** Again the hub, where another computer has it by now (moved.ts). */ here?: boolean; dryRun: boolean; json: boolean; repo: string }
 type Step = { step: string; status: 'done' | 'already' | 'planned' | 'skipped' | 'failed'; detail: string; fix?: string }
 
 // What HUB_NODE_FLAGS was in the units of earlier versions.
@@ -324,9 +324,9 @@ function devicePaired(paths: HubPaths): boolean {
   }
 }
 
-// A device paired again under new names cannot sign its old self out: that one stays listed until it is removed.
+// They go by the name: another address costs them nothing. A device paired again under new names cannot sign its old self out: that one stays listed until it is removed.
 export function stillPaired(devices: Array<{ id: string; name: string }>, before: PrivateListenerConfig | null, now: PrivateListenerConfig | null): string | null {
-  if (!devices.length || !before || !now || (before.address === now.address && before.names.join() === now.names.join())) return null
+  if (!devices.length || !before || !now || before.names.join() === now.names.join()) return null
   return `still signed in from before the change: ${devices.map((d) => `${d.name} (${d.id})`).join(', ')}. One that you pair again is a new device`
 }
 
@@ -350,6 +350,9 @@ export async function setup(paths: HubPaths, asked: SetupOptions): Promise<{ ste
 
   // 1. preflight
   if (!nodeSupported()) throw new Error(`Vocorum needs Node.js ${NODE_MIN} or newer (this is ${process.versions.node}).`)
+  const { askThere, cameFrom, readMoved, takeBack } = await import('./moved.ts'), { caFiles } = await import('./ca.ts')
+  const gone = readMoved(paths)?.to
+  if (gone && !options.here && !options.dryRun) throw new Error(`This hub runs on another computer now, at ${gone.address}. This one keeps what it had, to be read. To have it here again, without what was written there since: vocorum setup --here`)
   // A fresh clone: setup builds it, so the first command is the only one.
   const unbuilt = !fs.existsSync(path.join(options.repo, 'dist/hub.mjs')) || !fs.existsSync(path.join(options.repo, 'web/dist/index.html'))
   // Pulled by hand without building: the running hub would keep the old code.
@@ -379,8 +382,12 @@ export async function setup(paths: HubPaths, asked: SetupOptions): Promise<{ ste
   // Put back from a backup on another computer, or this one signed in to Tailscale anew: the old address will not come here
   // again. Only within Tailscale: a WireGuard that is off for now comes back with its own. Nor by itself into another
   // account's network, where somebody signed in for an hour: his devices are not there.
-  const elsewhere = Boolean(known && !known.own && !options.address && detected.kind === 'tailscale' && detected.address !== known.address && onTailnet(known.address) && !isHere(known.address)
+  let elsewhere = Boolean(known && !known.own && !options.address && detected.kind === 'tailscale' && detected.address !== known.address && onTailnet(known.address) && !isHere(known.address)
     && (options.yes || !existing.tailscaleLogin || detected.login === existing.tailscaleLogin))
+  // The one it was on is told once this one runs, and stops. Not by itself where that one is on: this may be a copy.
+  const left = known && !known.own && !known.localApp && (elsewhere || (options.address && options.address !== known.address && !isHere(known.address))) ? known : null
+  const beside = left && fs.existsSync(caFiles(paths.ca).caCert) ? await askThere(caFiles(paths.ca), left.names[0] ?? left.address, left) : null
+  if (beside?.in_charge && options.again && !options.here) elsewhere = false
   if (options.address && !options.allow) network.allow = detected.address === options.address ? detected.allow : [`${options.address}/32`]
   if (elsewhere && !options.allow) network.allow = known!.allowedCidrs
   // The Tailscale name points at the Tailscale address only.
@@ -434,6 +441,7 @@ export async function setup(paths: HubPaths, asked: SetupOptions): Promise<{ ste
   const plan = [
     moving ? `a private network is up now (${network.kind}): the device listener moves from this computer only to ${forDevices!.address}, so your other devices can connect. Its certificate authority is new, so the Vocorum app on this computer pairs again: vocorum pair <a name for it> --app --here` : '',
     elsewhere ? `this computer has another address than the hub had: devices come in at ${forDevices!.address} now. Its name and certificate stay` : '',
+    beside?.in_charge ? beside.can ? `the hub also runs at ${left!.address}: it stops there, and goes on here` : `the hub also runs at ${left!.address}, from a version that does not stop by itself. Stop it there first, or its agents do everything twice: vocorum uninstall --yes (its data is kept)` : '',
     noNetwork ? `no private network found (no Tailscale or WireGuard address), so only this computer connects. ${OTHER_DEVICES}` : '',
     unbuilt ? 'build the app first (it has not been built in this folder yet)' : stale ? `build the app again (the code is newer than its build)${existing ? ' and restart the hub' : ''}` : '',
     `state in ${paths.root}${existing ? ' (exists, kept)' : ''}, hub port ${hubPort}`,
@@ -451,6 +459,11 @@ export async function setup(paths: HubPaths, asked: SetupOptions): Promise<{ ste
     for (const line of plan) console.log(`  - ${line}`)
   }
   if (options.dryRun) return { steps: plan.map((detail) => ({ step: 'plan', status: 'planned', detail })), checks: [], network, listener, pairing: null, open: null, devices: null }
+  // Not by --yes, which any trial with a copy has.
+  if (beside?.in_charge && !options.here && (elsewhere || options.address)) {
+    if (!process.stdin.isTTY) throw new Error(`The hub also runs at ${left!.address}, and stops there when it goes on here. Ask the person, then: vocorum setup --here`)
+    if (!(await ask('Go on here, and stop it there? [y/N] '))) throw new Error('Stopped; nothing changed.')
+  }
   // Opening a listener to other devices needs the person's yes, not just an agent's.
   if (forDevices && !options.yes && !elsewhere && !(existing?.privateListener?.address === forDevices.address)) {
     if (!process.stdin.isTTY) throw new Error('This opens the hub to your own devices on your private network. Ask the person, then run again with --yes.')
@@ -473,12 +486,19 @@ export async function setup(paths: HubPaths, asked: SetupOptions): Promise<{ ste
   // A running hub is restarted for what it only reads at start: a new build, open access
   // turned on, or a new listener.
   let restart = stale || (options.open === true && existing !== null && existing.localAccess !== 'open')
+  if (options.here && takeBack(paths)) {
+    restart = true
+    // Its service went as it stepped back: set up again, as after a restore.
+    ;(await import('./backup.ts')).agentWaits(paths)
+    log({ step: 'here again', status: 'done', detail: `the hub at ${gone!.address} stops once it hears it` })
+  }
   if (listener) {
     const same = JSON.stringify(existing?.privateListener ?? null) === JSON.stringify(listener)
     const { PrivateListener } = await import('./private-listener.ts')
     const prepared = new PrivateListener(listener, paths.ca, { attach: () => {}, tailscaleLogins: () => new Map() })
     const ca = await prepared.prepare({ reissueBroad: true })
     if (!same) initHub(paths, { privateListener: listener })
+    if (left && forDevices && listener.address !== left.address) cameFrom(paths, { address: left.address, port: left.port })
     restart ||= !same || ca.reissued
     const { fingerprint } = await import('./ca.ts')
     log({ step: 'private listener', status: same ? 'already' : 'done', detail: `https://${listener.names[0]}:${listener.port}, CA ${fingerprint(prepared.files.caCert).slice(0, 23)}…${ca.reissued ? ' (new CA: reinstall it on every device)' : ''}` })

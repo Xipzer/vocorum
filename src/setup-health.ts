@@ -50,6 +50,7 @@ const WORDS: Record<string, Words> = {
   build: { title: 'Version', open: { section: 'updates', label: 'Update' }, line: (c) => (c.status === 'ok' ? 'The hub runs the newest build.' : c.status === 'warn' ? 'The hub runs older code than it has on disk.' : 'The hub or the app is not built.') },
   update: { title: 'Last update', open: { section: 'updates', label: 'Open' }, line: () => 'It did not go in. The version before still runs.' },
   publisher: { title: 'Updates', open: { section: 'updates', label: 'Open' }, line: () => 'No word from the publisher for 30 days. Is the hub’s computer online?' },
+  elsewhere: { title: 'Another computer', line: () => 'Your hub is on another computer now. Here you can read what it had.' },
   config: { title: 'Hub', line: () => 'No hub is set up on this computer.' },
   permissions: { title: 'Hub files', line: (c) => (c.status === 'ok' ? "Only you can read the hub's files." : 'Others on this computer can read hub files.') },
   service: { title: 'Hub running', line: () => 'The hub is not running as a service.' },

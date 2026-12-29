@@ -44,20 +44,21 @@ there is stopped and moved aside, never deleted, and the one from the backup is 
 
 On another computer:
 
-1. **Stop the old hub,** if it still runs: `vocorum uninstall --yes` there keeps its data. Two hubs with the same agent
-   would run each routine twice, and what you write would be in only one of them.
-2. **Install Vocorum on the new one:** use the one command from the [README](../README.md#get-started), and Tailscale if
+1. **Install Vocorum on the new one:** use the one command from the [README](../README.md#get-started), and Tailscale if
    your devices reach the hub over it.
-3. **Restore,** from the drive or the cloud folder: `vocorum restore /media/sam/drive --replace`
-4. **Give it the old computer's name,** if other devices use your hub. They look for it by that name. In the
-   [Tailscale admin console](https://login.tailscale.com/admin/machines), remove the old computer. Then open the new one's
-   menu, "Edit machine name", and type the name the old one had.
-5. **Tell the apps too.** For the Vocorum app on other devices, choose "Edit machine IPv4" in the same menu, type the old computer's
-   address, and run `vocorum setup` once more. Or leave the address, and open a new link on each device:
-   `vocorum pair <name> --app`.
-6. **Bring what is in no backup:** your project folders, to the same place in your home folder (`vocorum doctor` names
+2. **Restore,** from the drive or the cloud folder: `vocorum restore /media/sam/drive --replace`
+3. **Give it the old computer's name,** if other devices use your hub. They look for it by that name. In the
+   [Tailscale admin console](https://login.tailscale.com/admin/machines), give the old computer another name, or remove it
+   if it is gone. Then open the new one's menu, "Edit machine name", and type the name the old one had. If a Vocorum app does
+   not come back by itself within a minute, open a new link on that device: `vocorum pair <name> --app`.
+4. **Bring what is in no backup:** your project folders, to the same place in your home folder (`vocorum doctor` names
    the missing ones), and your AI plans: sign in again with `/login`. An old chat goes on in a new session, which can
    read the earlier one.
+
+**The old computer needs nothing.** If its hub still runs, or comes on again weeks later, it stops by itself: its agents end,
+and what it had can still be read there. What was written there after the backup stays there. A hub that has not been
+updated for long does not know this: stop it with `vocorum uninstall --yes`, which keeps its data. To have the hub on the
+old computer again, bring a new backup back there.
 
 Browsers go on with nothing to redo: the hub keeps its certificate, passkeys and sign-ins, whatever address the new
 computer has. Without Tailscale, let the hub's name lead to the new address: in the DNS profile or the hosts line of each

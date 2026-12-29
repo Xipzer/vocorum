@@ -233,8 +233,13 @@ export async function stopAll(config: HubConfig | null, paths: HubPaths, repo: s
   await uninstall(config, paths, { execute: true, deleteData: false, repo, stopOnly: true })
 }
 
+/** Stops the agents of the hub in this folder: the hub is on another computer now, and here it is only read (moved.ts). */
+export async function stopAgents(config: HubConfig | null, paths: HubPaths, repo: string) {
+  await uninstall(config, paths, { execute: true, deleteData: false, repo, stopOnly: true, hubStays: true })
+}
+
 // What uninstall removes, in order. Data, and what the install script fetched, only with deleteData.
-export async function uninstall(config: HubConfig | null, paths: HubPaths, { execute, deleteData, repo, stopOnly = false }: { execute: boolean; deleteData: boolean; repo: string; /** The vocorum command and Talk's folder stay. */ stopOnly?: boolean }) {
+export async function uninstall(config: HubConfig | null, paths: HubPaths, { execute, deleteData, repo, stopOnly = false, hubStays = false }: { execute: boolean; deleteData: boolean; repo: string; /** The vocorum command and Talk's folder stay. */ stopOnly?: boolean; hubStays?: boolean }) {
   const { backgroundPid, lingerMark, serviceName, launchdFile, launchdLabel, taskName, taskState, removeTask, readEnv, stopAgent, cmdPath, deleteLater, inUserPath, WINDOWS } = await import('./platform.ts')
   const { adminPaths } = await import('./admin.ts')
   const { execFile } = await import('node:child_process')
@@ -248,12 +253,13 @@ export async function uninstall(config: HubConfig | null, paths: HubPaths, { exe
     steps.push({ step: s, detail, done: execute })
   }
   // First what sets something up: it would start what is stopped below. Its own list of agents is read after that.
-  const working = await workingJobs(paths)
+  const working = hubStays ? [] : await workingJobs(paths)
   if (working.length) await step('process', `stop what works in the background (${working.join(', ')})`, () => endJobs(paths))
   const { noMoreBeside } = await import('./memory-short.ts')
   const hubUnit = serviceName(paths)
   const units = [hubUnit, hubUnit === 'vocorum' ? 'kimaki-hub' : `kimaki-${hubUnit}`, `kimaki-${hubUnit}-admin`.replace('kimaki-vocorum-admin', 'kimaki-admin')]
   if (!stopOnly) units.push(`${hubUnit}-awake`)
+  if (hubStays) units.splice(0, 1, `${units[1]!.replace(/^kimaki-hub$/, 'kimaki')}-discord`)
   const admin = adminPaths(paths)
   const lockPort = (env?: string) => Number(env && fs.existsSync(env) ? readEnv(env)['KIMAKI_LOCK_PORT'] : 0) || 0
   const envs = fs.existsSync(paths.root) ? fs.readdirSync(paths.root).filter((f) => f.endsWith('.env')).map((f) => path.join(paths.root, f)) : []
@@ -265,7 +271,7 @@ export async function uninstall(config: HubConfig | null, paths: HubPaths, { exe
   const { discordPeer } = await import('./discord/side.ts')
   // His own Kimaki starts again once nothing here can take its OpenCode away.
   let startHis: (() => Promise<void>) | undefined
-  const moved = discordPeer(paths) !== null
+  const moved = discordPeer(paths) !== null && !hubStays
   if (moved) await step('discord', 'stop answering on Discord', async () => void (await (await import('./discord/theirs.ts')).disconnectDiscord(paths, { agent: false, later: (start) => { startHis = start } })))
   if (fs.existsSync(path.join(paths.root, 'talk'))) {
     const { talkPaths, talkRemove, talkStop } = await import('./talk-setup.ts')
@@ -318,6 +324,10 @@ export async function uninstall(config: HubConfig | null, paths: HubPaths, { exe
   })
   const plugins = stopOnly ? [] : pluginsFor(ownPrograms(paths))
   for (const dir of plugins) await step('plugin', `remove ${dir}`, () => fs.rmSync(dir, { recursive: true, force: true }))
+  if (hubStays) {
+    if (discordPeer(paths)) await (await import('./discord/theirs.ts')).stopDiscordSide(paths)
+    return { steps, by_hand: [] }
+  }
   if (moved) await step('discord', 'start your own Kimaki on Discord again, as it was', async () => startHis?.())
   const pids: Array<[string, number | null]> = [['hub', backgroundPid(paths)]]
   // A hub started by hand has the folder too (folder-owner.ts), also while it starts with its port closed.

@@ -18,6 +18,7 @@ import type { HubPaths } from './config.ts'
 import { diskFull, FULL } from './disk-room.ts'
 import type { DockStore } from './dock.ts'
 import { claimFolder, OWNER_FILE, releaseFolder } from './folder-owner.ts'
+import { settle } from './moved.ts'
 import { movePaths, type MadeIn } from './moved-paths.ts'
 
 // Never part of a backup, among what the hub keeps in its own folder: older backups, an update's
@@ -532,6 +533,7 @@ export async function restore(paths: HubPaths, dir: string, { replace = false } 
     discordComes = movedAside !== null && !same && fs.existsSync(path.join(root, 'discord-side.json'))
     // Discord is read whole again: these databases may be older than what was read into the ones before.
     fs.rmSync(path.join(root, 'import', 'read-to.json'), { force: true })
+    settle(paths, same ? { root: movedAside! } : null)
     await voidLines(root)
     now = await counts(root)
     // Without its key it would pass for one set up by hand, and Talk could not be turned on in the app.

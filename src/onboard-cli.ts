@@ -31,7 +31,7 @@
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
-import { DEFAULT_PORT, deviceListener, hubPaths, initHub, loadConfig, type HubConfig } from './config.ts'
+import { DEFAULT_PORT, deviceListener, hubPaths, initHub, loadConfig, type HubConfig, type HubPaths } from './config.ts'
 import { theirKimaki } from './discord/login.ts'
 import type { Release } from './release-types.ts'
 
@@ -85,6 +85,7 @@ Sets up the hub on this machine in one go, and is safe to run again.
                 a hub without an agent gets one (not with --no-agent), and only problems are shown
   --dry-run     show what it would do, change nothing
   --yes         go ahead without asking (agents: only after the person said yes)
+  --here        this hub again, where another computer has it by now: with what this one had, and that one stops
   --address IP  listen on this private address instead of the one found
   --name A,B    hub names, the first is the app address
   --allow CIDR  networks allowed to connect (default: the tailnet)
@@ -215,7 +216,8 @@ started). Checks the copy against the backup's manifest. Into an empty folder, t
 vocorum setup. The hub keeps its CA, so devices keep
 trusting it, their passkeys and their sign-in, as long as its name stays the same.
 On a new address only the name has to point there (Tailscale: give this machine
-the old one's name), and desktop or iPhone apps need a new link: vocorum pair <name> --app.
+the old one's name); the Vocorum app then finds it too. Where the old computer still
+runs the hub, it stops there once it runs here: that is asked first.
 The backup holds the CA's key, which stays valid: once the restored hub works, wipe
 the old machine's hub folder and any copy of the backup, or keep them offline.`,
   update: `vocorum update [--check] [--signed-commit] [--unsigned COMMIT] [--yes] [--json]
@@ -392,6 +394,13 @@ async function discordRest(flags: Record<string, string | true>) {
   return restOf(await discordLogin({ tokenFile: str(flags['token-file']), kimaki: flags['kimaki'] === true ? true : str(flags['kimaki']), stateDir: paths.root }))
 }
 
+/** Setup starts the hub and its agent, and neither of these. */
+async function stillStopped(paths: HubPaths) {
+  const { ADMIN_MACHINE } = await import('./admin.ts')
+  const off = [fs.existsSync(path.join(paths.root, 'talk')) && 'vocorum talk setup', fs.existsSync(path.join(paths.root, `${ADMIN_MACHINE}.env`)) && 'vocorum admin setup'].filter(Boolean)
+  if (off.length) console.error(`Still stopped; start with: ${off.join(', ')}`)
+}
+
 export async function onboardCommand(argv: string[]): Promise<boolean> {
   // `vocorum ... | head` closes the pipe early: that is not an error.
   process.stdout.on('error', (error: NodeJS.ErrnoException) => {
@@ -428,6 +437,7 @@ export async function onboardCommand(argv: string[]): Promise<boolean> {
       pair: flags['no-pair'] !== true,
       service: flags['no-service'] !== true,
       yes: flags['yes'] === true,
+      here: flags['here'] === true,
       dryRun: flags['dry-run'] === true,
       json,
       repo,
@@ -454,6 +464,7 @@ export async function onboardCommand(argv: string[]): Promise<boolean> {
       if (flags['no-agent'] !== true && (again || (await cameBack(paths)))) {
         if (await connectAtInstall(paths, repo).catch(() => false)) console.log('\nYour agent is being set up. The app shows how far it is.')
       }
+      if (result.steps.some((step) => step.step === 'here again') && !again) await stillStopped(paths)
       if (again && result.open) return console.log(`\nOpen ${result.open} in a browser on this computer.`)
       if (result.open) console.log(`\nOpen ${result.open} in a browser on this computer. No code or passkey is needed.${result.pairing ? '' : '\nTo add your phone or another computer later: vocorum setup'}`)
       else if (again && result.devices) console.log(`\nOpen ${result.devices} in a browser on a paired device. This computer signs in too, as before.`)
@@ -638,16 +649,11 @@ export async function onboardCommand(argv: string[]): Promise<boolean> {
     // As it can be typed here: a computer that has its Node.js from the install script finds no `node`, and before setup no `vocorum`.
     const { WINDOWS } = await import('./platform.ts')
     const typed = `${WINDOWS ? '& ' : ''}${[process.execPath, cli].map((part) => (/\s/.test(part) ? `"${part}"` : part)).join(' ')}`
-    const startAgain = () => {
-      const run = spawnSync(process.execPath, [cli, 'setup', '--open', '--again'], { stdio: ['ignore', json ? 2 : 'inherit', 'inherit'], windowsHide: true })
+    const startAgain = (here = false) => {
+      const run = spawnSync(process.execPath, [cli, 'setup', '--open', '--again', ...(here ? ['--here'] : [])], { stdio: ['ignore', json ? 2 : 'inherit', 'inherit'], windowsHide: true })
       if (run.status !== 0) process.exitCode = 1
     }
-    const { ADMIN_MACHINE } = await import('./admin.ts')
-    // Setup starts the hub and its agent, and neither of these.
-    const stayOff = () => {
-      const off = [fs.existsSync(path.join(paths.root, 'talk')) && 'vocorum talk setup', fs.existsSync(path.join(paths.root, `${ADMIN_MACHINE}.env`)) && 'vocorum admin setup'].filter(Boolean)
-      if (off.length) console.error(`Still stopped; start with: ${off.join(', ')}`)
-    }
+    const stayOff = () => stillStopped(paths)
     if (ran) {
       const { runsByHand } = await import('./connect-machine.ts')
       const byHand = await runsByHand(loadConfig(paths)!, paths)
@@ -657,16 +663,16 @@ export async function onboardCommand(argv: string[]): Promise<boolean> {
     }
     // A setup goes on without its hub.
     else if (flags['replace'] === true) await (await import('./background-jobs.ts')).endJobs(paths)
-    const result = await restore(paths, path.resolve(from), { replace: flags['replace'] === true }).catch((error: unknown) => {
+    const result = await restore(paths, path.resolve(from), { replace: flags['replace'] === true }).catch(async (error: unknown) => {
       if (ran) {
         // On a full disk the hub still starts, without its agent.
         try { agentWaits(paths) } catch {}
         startAgain()
-        stayOff()
+        await stayOff()
       }
       throw error
     })
-    const { isHere } = await import('./setup.ts')
+    const { isHere } = await import('./setup.ts'), { askThere, beforeItRuns, readMoved } = await import('./moved.ts'), { caFiles } = await import('./ca.ts')
     const elsewhere = result.address && !loadConfig(paths)?.privateListener?.own && !isHere(result.address)
     await emit({ ...result, address_on_this_machine: !elsewhere }, () => {
       if (night) console.log(`The backup of ${night.at.toLocaleString('en-GB', { dateStyle: 'long', timeStyle: 'short' })}.`)
@@ -676,18 +682,30 @@ export async function onboardCommand(argv: string[]): Promise<boolean> {
       if (result.without_files) console.log('Pictures and other files people sent are not in this backup: the one on this computer leaves them out. One in a folder of yours has them.')
       if (!night) console.log(`${result.from} still holds the hub's keys: keep it as private as the hub, or delete it once the hub runs.`)
       for (const p of result.problems) console.log(`  ! ${p}`)
-      if (!ran) console.log(`\nNext: ${typed} setup (installs the service here, starts the hub and its agent, and checks everything; it keeps the names and the certificate authority).`)
+      if (!ran) console.log(`\nNext: ${typed} setup${readMoved(paths)?.to ? ' --here' : ''} (installs the service here, starts the hub and its agent, and checks everything; it keeps the names and the certificate authority).`)
       if (elsewhere) {
         const name = result.names[0] ?? result.address!
         console.log(`\nYour devices look for ${name}, which was another computer. So that they find this one, with nothing to install:`)
-        console.log(name.endsWith('.ts.net') ? `  1. Open https://login.tailscale.com/admin/machines and remove the old computer.\n  2. In the menu of this one: Edit machine name, ${name.split('.')[0]}. For the Vocorum app also Edit machine IPv4, ${result.address}, then: ${typed} setup` : `  Let ${name} lead to this computer, in the DNS profile or the hosts line of each device.`)
-        console.log('Instead of the IPv4, an app also takes a new link: vocorum pair <name> --app')
-        console.log('The old computer must not run its hub again: vocorum uninstall --yes there keeps its data. Its folder and copies of this backup hold the certificate authority: wipe them, or keep them offline.')
+        console.log(name.endsWith('.ts.net') ? `  1. Open https://login.tailscale.com/admin/machines and give the old computer another name, or remove it.\n  2. In the menu of this one: Edit machine name, ${name.split('.')[0]}.` : `  Let ${name} lead to this computer, in the DNS profile or the hosts line of each device.`)
+        console.log('A Vocorum app that does not come back by itself within a minute takes a new link: vocorum pair <name> --app')
+        console.log('The old computer stops its hub by itself when it comes on, and keeps its data. Its folder and copies of this backup hold the certificate authority: wipe them, or keep them offline.')
       }
     })
+    // Where the hub is now, as far as this computer knows: from where the backup is, or where it went from here.
+    const restored = loadConfig(paths)?.privateListener, gone = readMoved(paths)?.to, place = gone ?? (elsewhere ? restored : null)
+    const beside = ran && place && restored ? await askThere(caFiles(paths.ca), restored.names[0] ?? restored.address, place) : null
+    const first = ran && place ? beforeItRuns(place, gone !== undefined, beside) : null
+    if (first) {
+      console.error(`\n${first}`)
+      if (json || !process.stdin.isTTY || !(await (await import('./ask.ts')).ask('Start it here? [y/N] '))) {
+        console.error(`Not started here. To start it: ${typed} setup --here`)
+        process.exitCode = 1
+        return true
+      }
+    }
     if (ran) {
-      startAgain()
-      stayOff()
+      startAgain(Boolean(gone || beside?.in_charge))
+      await stayOff()
     }
     if (result.problems.length) process.exitCode = 1
     return true
@@ -713,6 +731,17 @@ export async function onboardCommand(argv: string[]): Promise<boolean> {
       console.log('\nBy hand:')
       for (const line of result.by_hand) console.log(`  - ${line}`)
     })
+    return true
+  }
+  // Started by the hub itself, once another computer has it (moved.ts).
+  if (command === 'stepped-back') {
+    const { readMoved } = await import('./moved.ts')
+    const { updating } = await import('./background-jobs.ts')
+    while (updating(paths)) await new Promise((resolve) => setTimeout(resolve, 5000))
+    // By hand, or here again meanwhile: its agents stay.
+    if (!readMoved(paths)?.to) return true
+    await (await import('./leave.ts')).stopAgents(loadConfig(paths), paths, repo)
+    if (flags['restart'] === true) await (await import('./setup.ts')).restartHub(paths, repo)
     return true
   }
   if (command === 'restart') {
