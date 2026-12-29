@@ -2,7 +2,7 @@
 // they came whole again all the same. So it names the answer it has (by the hub's sum of it), and the hub says that it
 // still holds, in a few bytes, or what differs from it (src/changes.ts). In memory only, of one account, the longest unused
 // go first.
-import { LONGEST, withChanges } from '../../src/changes.ts'
+import { CUT, LONGEST, withChanges } from '../../src/changes.ts'
 import { inputGeneration, writer } from './input-owner.ts'
 import { lastOwner } from './kept-owner.ts'
 
@@ -58,6 +58,7 @@ export const holds = (path: string) => !/^\/client\/(state|auth)\b/.test(path)
 
 // A page that moves to a new version hands them to the one after it, which would ask for all of it again: some 200 KB each time. For
 // that moment only, in the window's own memory: the next page takes them away as it begins.
+// It is of another version, and can put together only what was cut as it cuts itself (CUT).
 const HANDED = 'held:handed'
 // In bytes, packed: what was asked for last goes first.
 const HANDS = 400_000
@@ -70,17 +71,17 @@ export function handOver() {
   if (!owner || owner !== writer()) return
   const all: Array<[path: string, tag: string, packed: string, since?: string[]]> = []
   let room = HANDS
-  for (const [path, { tag, packed, since }] of [...held].reverse()) if (packed && (room -= packed.byteLength) >= 0) all.push([path, tag, words(packed), since])
-  try { sessionStorage.setItem(HANDED, JSON.stringify([owner, all.reverse(), lastOwner()])) } catch { /* no room: the next page asks for all of it */ }
+  for (const [path, one] of [...held].reverse()) if (one.packed && (room -= sizeOf(one)) >= 0) all.push([path, one.tag, words(one.packed), one.since])
+  try { sessionStorage.setItem(HANDED, JSON.stringify([owner, all.reverse(), lastOwner(), CUT])) } catch { /* no room: the next page asks for all of it */ }
 }
-let took = false
+/** As the page begins, also where nobody is signed in by then: nothing of it stays behind. */
 function take() {
-  took = true
   try {
     const handed = sessionStorage.getItem(HANDED)
     if (!handed) return
     sessionStorage.removeItem(HANDED)
-    const [whose, all] = JSON.parse(handed) as [string, Array<[string, string, string, string[]?]>]
+    const [whose, all, , cut] = JSON.parse(handed) as [string, Array<[string, string, string, string[]?]>, string | null, string]
+    if (cut !== CUT) return
     // The first question for the chat in the address is out already (ahead.ts), and mostly named what is handed here: where it did not,
     // the page has to ask in the same words.
     const asked = Object.entries((globalThis as { askedAhead?: Record<string, { headers: Record<string, string> }> }).askedAhead ?? {})
@@ -93,11 +94,11 @@ function take() {
     }
   } catch { /* as if there were none */ }
 }
+take()
 
 // A page that begins asks before it knows whose it is. What came until then is the first account's; what it names until then is of no
 // use to anybody else: the hub tells from it only what this account may read.
 function settle() {
-  if (!took) take()
   if (!inputGeneration() || owner === writer()) return
   if (owner || inputGeneration() > 1) { held.clear(); size = 0 }
   owner = writer()
@@ -107,6 +108,9 @@ export function heldAnswer(path: string): Held | undefined {
   settle()
   return held.get(same(path))
 }
+
+/** Its copy cannot be read: the next question asks for all of it, or none would ever be answered. */
+export const unread = (path: string) => drop(same(path))
 
 /** `asker`: the account it was for, where it was known when the question went. `length`: in words. */
 export function hold(path: string, one: Held, length: number, asker: string | undefined) {

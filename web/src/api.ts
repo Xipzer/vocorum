@@ -508,8 +508,8 @@ const UPLOAD_PIECE = 1024 * 1024
 
 import { itsTurn } from './chat-first.ts'
 import { askedAhead } from './ahead.ts'
-import { heldAnswer, hold, holds, textOf, unpacked, withThese } from './held-answers.ts'
-import { withChanges } from '../../src/changes.ts'
+import { heldAnswer, hold, holds, textOf, unpacked, unread, withThese } from './held-answers.ts'
+import { CUT, withChanges } from '../../src/changes.ts'
 import { currentInput, refusedInput, writer } from './input-owner.ts'
 import { UNSURE } from './failure.ts'
 import { notDone } from './not-done.ts'
@@ -749,7 +749,7 @@ async function askNow<T>(path: string, { began, ...init }: Omit<Asks, 'limit'>, 
   if (asksPacked) headers.set('x-vocorum-packed', 'gzip')
   const reads = (init.method ?? 'GET') === 'GET', keeps = reads && holds(path), had = keeps ? heldAnswer(path) : undefined
   if (keeps) headers.set('x-vocorum-had', had?.tag ?? '')
-  if (had) headers.set('x-vocorum-changes', '1')
+  if (had) headers.set('x-vocorum-changes', CUT)
   const lost = () => { throw new ApiError(0, LOST) }
   const send = () => fetch(path, { ...init, headers, body, credentials: 'same-origin' })
   const asked = performance.now()
@@ -772,7 +772,8 @@ async function askNow<T>(path: string, { began, ...init }: Omit<Asks, 'limit'>, 
     throw new ApiError(response.status, `Unexpected HTTP ${response.status}`)
   }
   try {
-    const text = same ? await textOf(had) : changed ? withChanges(await textOf(had), JSON.parse(sent)) : sent
+    const before = same || changed ? await textOf(had).catch((e: unknown) => { unread(path); throw e }) : ''
+    const text = same ? before : changed ? withChanges(before, JSON.parse(sent)) : sent
     const said = answer<T>(response.status, response.ok, text), tag = keeps && response.status === 200 && response.headers.get('etag')
     if (tag) hold(path, same ? had : changed ? withThese(had, tag, sent, text) : typeof came === 'string' ? { tag, text } : { tag, packed: came }, text.length, owner)
     return said

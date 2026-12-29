@@ -100,7 +100,7 @@ if (!guest) (function () {
     if (chat) {
       // The page before may have handed this one what it had of that chat (held-answers.ts): then the hub tells only what differs.
       var page = '/client/channels/' + chat[1] + '/messages?limit=50', handed = JSON.parse(sessionStorage.getItem('held:handed'))
-      var had = handed && handed[2] === owner && handed[1].filter(function (one) { return one[0] === page })[0]
+      var had = handed && handed[2] === owner && handed[3] === '1' && handed[1].filter(function (one) { return one[0] === page })[0]
       ask(page + '&read=' + (seen[chat[1]] || '0') + (next.more || ''), had ? { 'x-vocorum-had': had[1], 'x-vocorum-changes': '1' } : { 'x-vocorum-had': '' })
     }
     // What nobody has taken by then (ahead.ts) holds none of the browser's few connections any longer.

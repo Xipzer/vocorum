@@ -6,7 +6,7 @@ import zlib from 'node:zlib'
 import { settled } from 'discord-digital-twin/src/log-sync'
 import { writeRefused } from 'discord-digital-twin/src/may-write'
 import { HttpError } from './auth.ts'
-import { changesOf, LONGEST } from './changes.ts'
+import { changesOf, CUT, LONGEST } from './changes.ts'
 import { diskFull, FULL } from './disk-room.ts'
 
 export const JSON_LIMIT = 1024 * 1024
@@ -139,7 +139,7 @@ function writeJson(res: http.ServerResponse, status: number, body: string, heade
       return
     }
     const held = tag && body.length <= LONGEST
-    const changes = held && had && res.req.headers['x-vocorum-changes'] === '1' ? changesSince(String(had), body) : null
+    const changes = held && had && res.req.headers['x-vocorum-changes'] === CUT ? changesSince(String(had), body) : null
     // A copy of its own: a short one is a piece of the 64 KB it was packed in, and would hold them all.
     if (held) keep(tag, encoding, new Uint8Array(data))
     if (changes === null) send(data)

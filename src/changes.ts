@@ -3,6 +3,7 @@
 //
 // Both sides cut the old text at the same places, so a stretch of it is named by its first piece and how many. A page and a
 // hub are not always of one version: cut in another way, it is another number in `x-vocorum-changes`.
+export const CUT = '1'
 
 /** In letters: a longer answer is kept by neither side, and comes whole. */
 export const LONGEST = 400_000

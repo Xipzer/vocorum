@@ -1,8 +1,9 @@
 // The page names the answer it has, and the hub says that it still holds (held-answers.ts): what is kept, and for whom.
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { readFileSync } from 'node:fs'
 import { gzipSync } from 'node:zlib'
 import type { HubState } from '../web/src/api.ts'
-import { changesOf } from '../src/changes.ts'
+import { changesOf, CUT } from '../src/changes.ts'
 
 let hub: Map<string, { tag: string; text: string }>, had: Array<[string, string | null]>
 beforeEach(() => {
@@ -208,6 +209,29 @@ test('a page that moves to a new version hands them to the next one: for the sam
   const other = await page('32')
   for (const i of [1, 2]) await other.call(chat(i))
   expect(had.map(([, tag]) => tag)).toEqual(['', ''])
+
+  await before()
+  // Taken as the page begins, also by one on which nobody is signed in.
+  expect(session.size).toBe(1)
+  vi.resetModules()
+  await import('../web/src/api.ts')
+  expect(session.size).toBe(0)
+
+  // Another version may cut a text otherwise.
+  await before()
+  session.set('held:handed', JSON.stringify([...JSON.parse(session.get('held:handed')!).slice(0, 3), '0']))
+  const newer = await page()
+  await newer.call(chat(1))
+  expect(had).toEqual([[chat(1), '']])
+  expect(readFileSync(new URL('../web/public/theme.js', import.meta.url), 'utf8')).toContain(`handed[3] === '${CUT}'`)
+
+  // One that cannot be read is asked for whole the next time.
+  await before()
+  const [whose, all, who, cut] = JSON.parse(session.get('held:handed')!)
+  session.set('held:handed', JSON.stringify([whose, all.map(([path, tag]: string[]) => [path, tag, btoa('broken')]), who, cut]))
+  const broken = await page()
+  await expect(broken.call(chat(1))).rejects.toThrow()
+  expect(await broken.call(chat(1))).toEqual(JSON.parse(text(1)))
 
   await before()
   vi.stubGlobal('askedAhead', { [`${chat(1)}&read=5&jobs=1`]: { headers: { 'x-vocorum-had': '' } }, [`${chat(2)}&read=5&jobs=1`]: { headers: { 'x-vocorum-had': '"2"' } } })
