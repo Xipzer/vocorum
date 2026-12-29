@@ -790,6 +790,19 @@ export async function left(kit: Kit, sh: (script: string) => string) {
       assert.ok(!early || (all < sum * 1.2 && /status 200.*early/.test(said) && !said.includes('status 409')), said)
       return said
     })
+    await test('early: 60 MB are left, iOS ends the app after five seconds, and the early one is through before the other begins', async () => {
+      let there = 0
+      const { all, sum, said } = await goes(true, 'Video', 1, 1, 140_000_000, FAR, async () => {
+        const away = Date.now(), text = `EARLY true ${presses}`
+        await sleep(5000); kill(); ended = true
+        await within(text, 120, () => inChat(text))
+        there = Math.round((Date.now() - away) / 1000)
+        // The other one's time comes and goes.
+        await sleep(Math.max(0, away + 60_000 - Date.now()))
+      })
+      assert.ok(there < 28 && all < sum * 1.2 && /status 200.*early/.test(said), `in the chat ${there} s after he left; ${said}`)
+      return `in the chat ${there} s after he left, looked at until 60 s; ${said}`
+    })
   }
 
   // What a phone's log has to tell apart: the app refused, or iOS ended it. Here the app refuses for certain.
