@@ -2099,7 +2099,7 @@ mod tests {
       assert_eq!(done(one).await.unwrap_err().message, crate::photos::CANCELLED);
     }
     hub.has_more_than(1_900_000).await;
-    leaves();
+    looks_away().await;
     assert!(has(&format!("send {}", hub.up())), "{:?}", said());
     hub.0.most.store(usize::MAX, Ordering::SeqCst);
     done(last).await.unwrap();
@@ -2163,12 +2163,13 @@ mod tests {
     assert_eq!((said().iter().filter(|said| said.starts_with("send")).count(), hub.kept()), (1, had));
     back();
     // Another try, which was over before the page let it rest.
+    hub.0.most.store(had + 200_000, Ordering::SeqCst);
     let second = hub.try_it("2");
     hub.has_more_than(had + 50_000).await;
-    leaves();
-    with_ios(&hub.up()).await;
+    looks_away().await;
     hub.end("2", true);
     done(second).await.unwrap_err();
+    hub.0.most.store(usize::MAX, Ordering::SeqCst);
     assert!(ups().contains_key(&hub.up()));
     hub.ends("2", End::Rests);
     assert!(ups().is_empty());
@@ -2868,7 +2869,7 @@ mod tests {
     runs.reverse();
     let made = || runs.iter().map(|(_, made)| made.load(Ordering::SeqCst)).collect::<Vec<_>>();
     within(2, || made() == [1, 1, 0, 0]).await;
-    leaves();
+    looks_away().await;
     assert_eq!((1..=4).filter(|n| has(&format!("send own {n}"))).count(), 4, "{:?}", said());
     assert!(all.iter().all(|going| going.0.nth.get().is_some_and(|nth| has(nth))), "{:?}", said());
     // The first is whole, also before the hub has put it in its place.
@@ -3242,9 +3243,14 @@ mod tests {
 
   /// `leaves` waits no longer than he would see. Under load what it gives to iOS takes longer than that.
   async fn puts_away() {
+    looks_away().await;
+    gone();
+  }
+
+  /// The same, and he may still be there.
+  async fn looks_away() {
     leaves();
     within(5, || GIVES.load(Ordering::SeqCst) == 0).await;
-    gone();
   }
 
   /// He puts the phone away with one under way whose rest takes long: iOS has both requests of it, and is about to begin the one.
@@ -3429,8 +3435,7 @@ mod tests {
     far.has_more_than(600_000).await;
     paces().entry("hub-near".into()).or_default().last = Some((Instant::now(), 5_000_000.0));
     paces().entry("hub-far".into()).or_default().last = Some((Instant::now(), 50_000.0));
-    leaves();
-    gone();
+    puts_away().await;
     assert!(has(&format!("send early {}", far.up())) && !has(&format!("send early {}", near.up())), "{:?}", said());
     early(&far.up(), News::Asks);
     assert!(is_handed(&far) && !is_handed(&near));
@@ -3457,7 +3462,7 @@ mod tests {
     let runs = hub.try_it("one");
     hub.has_more_than(600_000).await;
     paces().entry(hub.0.name.clone()).or_default().last = Some((Instant::now(), 50_000.0));
-    leaves();
+    looks_away().await;
     early(&hub.up(), News::Asks);
     assert!(!is_handed(&hub) && !has(&format!("early Go {}", hub.up())), "he may still be there: {:?}", said());
     assert!(!has(&format!("early Stop {}", hub.up())), "{:?}", said());
@@ -3481,7 +3486,7 @@ mod tests {
     let runs = hub.try_it("one");
     hub.has_more_than(600_000).await;
     paces().entry(hub.0.name.clone()).or_default().last = Some((Instant::now(), 50_000.0));
-    leaves();
+    looks_away().await;
     early(&hub.up(), News::Asks);
     assert!(!is_handed(&hub) && !has(&format!("early Go {}", hub.up())), "he is still there");
     hub.0.most.store(usize::MAX, Ordering::SeqCst);
@@ -3814,6 +3819,9 @@ mod tests {
     let _one = alone().await;
     let hub = Weak::new("waited-soon");
     let runs = leaves_slow(&hub, 1_000_000.0).await;
+    // However long the handing over took, that is none of the line's speed.
+    paces().remove(&hub.0.name);
+    goes_at(&hub, 1_000_000.0);
     asks_after(&hub, 20, 5);
     tokio::time::sleep(Duration::from_millis(500)).await;
     assert!(!is_handed(&hub) && !has(&format!("go {}", hub.up())), "{:?}", said());
@@ -3972,7 +3980,7 @@ mod tests {
     let runs = hub.try_it("one");
     hub.has_more_than(600_000).await;
     goes_at(&hub, 50_000.0);
-    leaves();
+    looks_away().await;
     asks_after(&hub, 21, 3600);
     tokio::time::sleep(Duration::from_millis(300)).await;
     assert!(!is_handed(&hub) && !has(&format!("go {}", hub.up())), "{:?}", said());
@@ -3994,8 +4002,7 @@ mod tests {
       let runs = hub.try_it("one");
       hub.has_more_than(600_000).await;
       paces().entry(hub.0.name.clone()).or_default().last = rate.map(|rate| (Instant::now(), rate));
-      leaves();
-      gone();
+      puts_away().await;
       assert!(has(&format!("send {}", hub.up())) && !has(&format!("send early {}", hub.up())), "{name}: {:?}", said());
       hub.0.most.store(usize::MAX, Ordering::SeqCst);
       done(runs).await.unwrap();
