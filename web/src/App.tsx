@@ -3141,7 +3141,7 @@ const Navigation = memo(function Navigation() {
 })
 
 // Lists a message is opened from that come back on Back (Main, leftList).
-const RETURNING = new Set(['search', 'inbox', 'pins', 'mentions', 'channel', 'threads', 'links', 'asked'])
+const RETURNING = new Set(['search', 'inbox', 'pins', 'mentions', 'channel', 'threads', 'links', 'asked', 'agents'])
 type PanelState = (({ kind: 'search'; q?: string; channelId?: string; everywhere?: boolean } | { kind: 'pins' | 'links' | 'asked' | 'threads' | 'members' | 'split' | 'mentions' | 'channel'; channelId: string; modal?: boolean } | { kind: 'workspace'; channelId: string; /** Its address is left (Back, its X): it goes on its way out, and tells when it has. */ leaves?: true; /** Opened anew while the one before was still on that way. */ anew?: number } | { kind: 'inbox'; start?: InboxStart; opened?: number } | DashboardView) & { /** The chat whose page it was opened from: that page stays under it, and is there again as it closes. */ from?: string }) | null
 // What a chat's page opens over itself. On an iPad Search alone: there the others are a card or a popover over the whole app.
 const OVER_PAGE = new Set(['search', 'threads', 'links', 'asked', 'agents', 'machines'])
@@ -3275,7 +3275,12 @@ function Main() {
   const shown = useRef(drawer)
   useLayoutEffect(() => {
     // On the list again, a page left for a chat is no longer the step before.
-    if (drawer && !panel) leftList.current = null
+    if (drawer && (!panel || panel.kind === 'workspace')) {
+      const l = leftList.current
+      leftList.current = null
+      // A sheet lay over that list (Agents): it comes up again.
+      if (l?.listed && !l.page && l.to === current && shown.current !== drawer) reopenList(l)
+    }
     if (shown.current === drawer) return
     shown.current = drawer
     if (isPhone()) navSlide(drawer ? 0 : 1, drawer ? 1 : 0)
@@ -3348,7 +3353,7 @@ function Main() {
     covered.current?.copy.remove()
     covered.current = null
   }
-  const toForm = (form: OpenForm) => { setPanel(null); setDrawer(false); openForm(form) }
+  const toForm = (form: OpenForm) => { leaveList(form.thread_id); setPanel(null); setDrawer(false); openForm(form) }
   /** Called before the address is changed: that can draw the new chat at once. */
   const closeFor = (to: string) => {
     uncover()
@@ -3980,7 +3985,8 @@ function Main() {
     panelNow.current = panel
     const l = leaving.current ?? going.current
     leaving.current = going.current = null
-    if (panel) {
+    // A form he opened from one stands in its thread's Workspace, which is no list itself.
+    if (panel && !(panel.kind === 'workspace' && panel.channelId === (l ?? leftList.current)?.to)) {
       if (leftList.current && panel !== leftList.current.panel) leftList.current = null
       return
     }
@@ -3988,12 +3994,15 @@ function Main() {
     leftList.current = l
     if (l.copy) pageCopy.set('page', l.copy, l.chats)
     else pageCopy.drop('page')
-    if (l.same) writeEntry(() => ({ push: true, url: location.hash, state: {} }), stampEntry)
+    // The Workspace has an entry of its own.
+    if (l.same && !panel) writeEntry(() => ({ push: true, url: location.hash, state: {} }), stampEntry)
   }, [panel])
   useEffect(() => { leaving.current = null })
   useEffect(() => {
     // Back through history onto the entry the list was left from, once it has landed there.
+    // Where that entry has the Workspace open, this comes: two pages at once left the chat half to the side.
     const onPop = () => afterLanding(() => {
+      if (isPhone() && boardForLocation('')) return
       const l = leftList.current
       if (l && history.state?.vocorumRoute === l.entry && routeNow() === l.route && !(history.state?.layers ?? []).length) reopenList(l)
     })
@@ -4109,6 +4118,8 @@ function Main() {
     setJumpTo({ channelId, messageId, nonce: Date.now() })
     reveal(channelId)
   }
+  const fromInbox = (channelId: string, messageId: string) => { jump(channelId, messageId); setPanel(null) }
+  const fromAgents = (channelId: string, messageId: string) => { closeFor(channelId); jump(channelId, messageId) }
   const wanted = current ?? (/^#?\/?$/.test(location.hash) ? closedAt[guildPick] : undefined)
   const routed = wanted && (byId(state.channels, wanted) ?? byId(state.threads, wanted) ?? opened[wanted])
   // An alert pressed as the app starts names a message this device has not kept: the hub is asked for it once it is
@@ -4366,10 +4377,10 @@ function Main() {
           </aside>
         )
       })()}
-      {panel?.kind === 'inbox' && <InboxPanel start={panel.start} opened={panel.opened} guildId={placeGuild?.id} onClose={() => setPanel(null)} onJump={(c, m) => { jump(c, m); setPanel(null) }} onOpen={(id) => { closeFor(id); setCurrent(id); setDrawer(false) }} onForm={toForm} />}
+      {panel?.kind === 'inbox' && <InboxPanel start={panel.start} opened={panel.opened} guildId={placeGuild?.id} onClose={() => setPanel(null)} onJump={fromInbox} onOpen={(id, at) => { if (at) return fromInbox(id, at); closeFor(id); setCurrent(id); setDrawer(false) }} onForm={toForm} />}
       {(panel?.kind === 'agents' || panel?.kind === 'machines') && (
         <DashboardPanel key={panel.kind} view={panel} show={setPanel} onClose={closeOver}
-          onOpen={id => { closeFor(id); open(id) }} onForm={toForm} onJump={(c, m) => { closeFor(c); jump(c, m) }}
+          onOpen={(id, at) => { if (at) return fromAgents(id, at); leaveList(id); closeFor(id); open(id) }} onForm={toForm} onJump={fromAgents}
           services={<ServicesForView key={page ? `x${page.id}` : 'chat'} page={page} channel={channel} onClose={() => setPanel(null)} onOpen={id => { closeFor(id); open(id) }} />} />
       )}
       {panel?.kind === 'mentions' && store.channel(panel.channelId) && can(P.READ_MESSAGE_HISTORY, panel.channelId) && <ChatMentions key={panel.channelId} channelId={panel.channelId} onClose={() => setPanel(null)} onJump={jump}/>}

@@ -1476,7 +1476,7 @@ export type InboxStart = 'you' | 'mentions'
 type AllRead = NonNullable<ReturnType<typeof store.markAllSeen>>
 // The inbox (bell in the user panel): everything that wants you, across every server:
 // sessions waiting on you or failed, then mentions.
-export function InboxPanel({ onClose, onJump, onOpen, onForm, guildId, start, opened }: { onClose: () => void; onJump: Jump; onOpen: (id: string) => void; onForm: (form: OpenForm) => void; guildId?: string; start?: InboxStart; opened?: number }) {
+export function InboxPanel({ onClose, onJump, onOpen, onForm, guildId, start, opened }: { onClose: () => void; onJump: Jump; onOpen: (id: string, at?: string) => void; onForm: (form: OpenForm) => void; guildId?: string; start?: InboxStart; opened?: number }) {
   const source = useMentions()
   const { list, error, unread, canDismiss, dismiss } = source
   const machineName = useMachineName()

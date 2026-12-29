@@ -191,7 +191,7 @@ export const useServiceCounts = () => useStore(d => countServices(d.services), (
 
 type MachineTab = 'stats' | 'services' | 'logs' | 'usage'
 export const MACHINE_TABS: readonly MachineTab[] = ['stats', 'services', 'logs', 'usage']
-type Open = (id: string) => void
+type Open = (id: string, at?: string) => void
 
 function Stats({ onLog, onOpen }: { onLog: Open; onOpen: Open }) {
   const { machines, read } = useFleet()

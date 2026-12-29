@@ -95,9 +95,13 @@ export function WaitingCard({ dot, title, ago, where, line, children, says, chat
   </TextRow>
 }
 
+/** What it asks, or where it says that it failed: a card leads there, as an alert does. */
+export const needsAt = (s: SessionSummary) => (s.state === 'waiting' ? s.ask?.messageId : s.state === 'failed' ? s.lastMessageId : undefined) ?? undefined
+
 export type NeedCardProps = Off & {
   session: SessionSummary; forms?: OpenForm[]; formsOnly?: boolean; names: (text: string) => string; arriving?: boolean
-  onOpen: (id: string) => void; onForm: (form: OpenForm) => void
+  /** `at`: the message it is about. */
+  onOpen: (id: string, at?: string) => void; onForm: (form: OpenForm) => void
   /** `undo`: his own X, which takes the card's forms with it. Without it he answered here. */
   onDismiss?: (session: SessionSummary, undo?: boolean, forms?: OpenForm[], formsOnly?: boolean) => void
 }
@@ -110,16 +114,16 @@ export const NeedCard = memo(function NeedCard({ session, forms = NO_FORMS, form
   const waits = session.state === 'waiting'
   const { busy, answers } = useAnswers(session, onOpen, () => onDismiss?.(session), 'action-row ov-choices')
   const raw = waits ? session.ask?.text || session.ask?.before : failureLine(session, session.error)
-  const opens = formsOnly ? undefined : session.id
+  const opens = formsOnly ? undefined : session.id, open = () => onOpen(session.id, needsAt(session))
   return (
     <WaitingCard dot={<StateDot state={shownState(session)} session={session} />} title={names(session.title)} ago={ago} where={sideBySide([session.project, session.machine && machineName(session.machine)])} line={raw && names(raw)}
       says={() => formsOnly ? justText(forms.map((form) => `${form.title} · ${formAsks(form)}`).join('\n')) : wordsIn(askWords(session.ask) || failureLine(session, session.error))}
-      chat={session.id} opens={opens} onOpen={() => (formsOnly ? onForm(forms[0]!) : onOpen(session.id))}
+      chat={session.id} opens={opens} onOpen={() => (formsOnly ? onForm(forms[0]!) : open())}
       away={onDismiss && (() => onDismiss(session, true, forms, formsOnly))} from={from} off={off} busy={busy} held={`${session.since}:${session.ask?.messageId ?? ''}`} arriving={fading}>
       {extensions.map((e) => e.OverviewNote && <e.OverviewNote key={e.id} session={session} />)}
       {waits && !formsOnly && (answers || (
         <>
-          <button className="ov-open" data-opens={opens} onClick={() => onOpen(session.id)}>
+          <button className="ov-open" data-opens={opens} onClick={open}>
             Open to answer <Icon name="chevron" size={14} />
           </button>
           {session.ask && <PressesWaiting channelId={session.id} messageId={session.ask.messageId} />}

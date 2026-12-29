@@ -22,7 +22,7 @@ import { Said, StateDot } from './Unheard.tsx'
 import { unheardWords } from './unheard.ts'
 import { byId, nameVersion, snowflakeGt, store, useMachineName, useStore } from './store.ts'
 import { byChat, NO_FORMS, useNeeds, type Need, type Wait } from './inbox-alerts.ts'
-import { FormCard, NeedCard, type NeedCardProps } from './NeedCard.tsx'
+import { FormCard, NeedCard, needsAt, type NeedCardProps } from './NeedCard.tsx'
 import { NotLoaded } from './NotLoaded.tsx'
 import { awayLine, awayState, noneWhileAway } from './computer-away.ts'
 import { readFleetAgain, useFleet, useFleetFailed, useSessionsRead } from './fleet.ts'
@@ -116,7 +116,7 @@ const EndedRow = memo(function EndedRow({ session, onOpen, names, onDismiss, arr
   const body = <>
     <span className="run-pick"><StateDot state={shownState(session)} session={session} /></span>
     <div className="run-two">
-      <div className="run-name"><button className="ov-main" data-opens={session.id} data-chat-of={session.id} onClick={() => onOpen(session.id)}><span className="ov-title" dir={directionOf(title)}>{title}</span></button>{!desktop && time}</div>
+      <div className="run-name"><button className="ov-main" data-opens={session.id} data-chat-of={session.id} onClick={() => onOpen(session.id, needsAt(session))}><span className="ov-title" dir={directionOf(title)}>{title}</span></button>{!desktop && time}</div>
       <div className="run-says">{why && <span className="ov-line" dir={directionOf(why)} title={desktop ? why : undefined}>{why}</span>}<span className="ov-where">{place}</span></div>
       {extensions.map((e) => e.OverviewNote && <e.OverviewNote key={e.id} session={session} />)}
     </div>
@@ -161,7 +161,7 @@ const DONE_SHOWN = 4
 
 // One list of Agents. Memoised: the panel around it is drawn again for its tabs and counts, and none of that is in these rows.
 // `before`: only what finished before then, as the last part of Today, which says itself when there is nothing.
-export const OverviewBody = memo(function OverviewBody({ onOpen: openLatest, onForm: formLatest, only, before }: { onOpen: (id: string) => void; onForm: (form: OpenForm) => void; only: List; before?: number }) {
+export const OverviewBody = memo(function OverviewBody({ onOpen: openLatest, onForm: formLatest, only, before }: { onOpen: NeedCardProps['onOpen']; onForm: (form: OpenForm) => void; only: List; before?: number }) {
   drawn('overview')
   const { sessions, read: how, failed, away, seen, waitsNow } = useStill({ ...useSessionsRead(), failed: useFleetFailed(), away: useAwaySaid(), seen: useStore((d) => d.seen), waitsNow: useWaits().rows })
   const users = useStore((d) => d.state?.users)

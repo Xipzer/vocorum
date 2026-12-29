@@ -92,13 +92,16 @@ test.skipIf(!behaviour)('a phone: "Open to answer" in the Agents drawer opens th
     await x.panel.waitFor({ state: 'detached' })
     await settle(p)
     expect(await hash(p)).toBe(x.thread)
-    // Back from the thread is the channel he was on: the drawer's entry is gone, not left under it.
+    // Back from the thread is the channel he was on: the drawer's entry is gone, not left under it. The drawer he came from is
+    // up again over it, with an entry of its own.
     expect(await p.evaluate(() => history.length)).toBe(x.entries)
     await p.goBack()
     await expect.poll(() => hash(p)).toBe(x.behind)
-    await settle(p)
+    await x.panel.waitFor()
+    await expect.poll(() => p.evaluate(() => (history.state?.layers ?? []).length)).toBe(1)
+    await p.goBack()
+    await x.panel.waitFor({ state: 'detached' })
     expect(await hash(p)).toBe(x.behind)
-    expect(await x.panel.count()).toBe(0)
   } finally { await p.context().close() }
 }, 60_000)
 
@@ -138,6 +141,9 @@ test.skipIf(!behaviour)('a phone: a step back that never lands does not hold the
     // Back steps over the entry left behind, to the channel he was on.
     await p.goBack()
     await expect.poll(() => hash(p)).toBe(x.behind)
+    await x.panel.waitFor()
+    await p.goBack()
+    await x.panel.waitFor({ state: 'detached' })
     // And a layer opened after it still takes its own Back: Back closes it and keeps the channel.
     await p.keyboard.press('Control+i')
     const inbox = p.locator('.inbox-panel')

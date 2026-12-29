@@ -306,7 +306,7 @@ test.skipIf(!ready)('what the hub sends while a chat pushes over another is draw
   await page.context().close()
 })
 
-test.skipIf(!ready)('Back returns from a thread to its channel, and from a session or Inbox jump opened on the list to that list', async () => {
+test.skipIf(!ready)('Back returns from a thread to its channel, and from a session or Inbox jump opened on the list to that list, Agents over it as it was', async () => {
   const page = await phone(demo.kimaki.id)
   // Thread card in the channel.
   await page.locator('.thread-card', { hasText: 'Fix footer on short turns' }).first().tap()
@@ -323,6 +323,12 @@ test.skipIf(!ready)('Back returns from a thread to its channel, and from a sessi
   await settled(page)
   await back(page)
   await atList(page)
+  // Agents lay over the list: it is up again, where he was in it.
+  await page.locator('.ov-main', { hasText: 'Fix footer on short turns' }).first().waitFor()
+  expect(await page.getByRole('tab', { name: 'Waiting' }).getAttribute('aria-selected')).toBe('true')
+  await page.keyboard.press('Escape')
+  await page.locator('.agents-panel').waitFor({ state: 'detached' })
+  await settled(page)
   // Notifications (on a phone one page, mentions included, as Discord iPhone's), the mention in B, Back.
   await page.locator('.user-panel .inbox-button').tap()
   await page.locator('.inbox-panel .notif', { hasText: 'a mention in B' }).first().locator('.notif-open').tap()
