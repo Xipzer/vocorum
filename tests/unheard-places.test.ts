@@ -14,7 +14,7 @@ const SHOWS: Record<string, string[]> = {
   'Chat.tsx': ['a thread\'s card in the chat: the dot, which says itself what it means', 'the line over the message box: a dot and the words, and which computer is out of reach'],
   'NeedCard.tsx': ['a card of what waits or failed: the dot'],
   'Overview.tsx': ['a row of what failed or ended: the dot', 'a row under "In the background": the dot, and no number of what goes on'],
-  'Panels.tsx': ['linked sessions: the dot; the line in the pearl, under a heading of its own', 'a card in Threads: the edge and the line, and no running time'],
+  'Panels.tsx': ['linked sessions: the dot; the line in the pearl, under a heading of its own', 'the same: whether it stands under "In the background"', 'a card in Threads: the edge and the line, and no running time'],
   'Running.tsx': ['a run: the dot and the line, and no running time'],
   'Settings.tsx': ['a thread\'s facts: in words'],
   'Switcher.tsx': ['a chat to go to: the dot'],

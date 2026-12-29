@@ -24,9 +24,8 @@ import { can, canInvite, P } from './perms.ts'
 import { STATUS_TEXT } from './Status.tsx'
 import { FOREVER, LEVEL_TEXT, MUTE_FOR, effective, forever } from './notify.ts'
 import { remindOptions, remindSaid, remindTime } from './remind.ts'
-import { STATE_WORDS } from './state-words.ts'
+import { stateName } from './state-words.ts'
 import { Said } from './Unheard.tsx'
-import { wasDoing } from './unheard.ts'
 import { agentTalks, authorName, isDm, machineOf, snowflakeGt, store, THREAD_TYPES, useLasts, useLinkedSessions, useStore } from './store.ts'
 import { toReminder, type NotifyLevel } from './api.ts'
 import { useWorkspaceItems, useWorkspaceRead, type WorkspaceItem } from './workspace-items.ts'
@@ -427,13 +426,13 @@ function LinksCard({ channelId, close }: Ctx) {
       {links.length ? (
         <ul className="vcard-list">
           {links.slice(0, 5).map((l) => {
-            const session = sessions[l.id], state = session && shownState(session)
+            const session = sessions[l.id], state = shownState(session, undefined, l.id)
             return (
               <li key={l.id}>
                 <button type="button" className="vcard-row" onClick={() => (close(), goTo(`#/c/${l.id}`))}>
-                  <i className={`st ${state ?? 'idle'}`} />
+                  <i className={`st ${state}`} />
                   <span className="vcard-text" dir="auto">{chatOf(l.id)?.name ?? 'A thread you cannot see'}</span>
-                  {state && <span className="vcard-meta"><Said state={state}>{state === 'unheard' ? wasDoing(session) : STATE_WORDS[state]}</Said></span>}
+                  {(session || state !== 'idle') && <span className="vcard-meta"><Said state={state}>{stateName(state, session)}</Said></span>}
                 </button>
               </li>
             )

@@ -177,6 +177,6 @@ export function useRowState(id: string, session: SessionSummary | undefined): Se
   const fallback = useRowBusy(active?.source === 'agent' ? '' : id, Boolean(session) && !active)
   const form = useFormWaits(id)
   const now = activityState(session?.state, active?.source === 'agent' ? active.working : fallback)
-  // A form its agent left beside it waits for him as a question does; a run and a failure say more.
+  // As shownState has it (background.ts); this one row is told as the form comes and goes.
   return form && now !== 'busy' && now !== 'failed' ? 'waiting' : now
 }

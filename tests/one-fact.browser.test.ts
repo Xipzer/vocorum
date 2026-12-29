@@ -1,0 +1,132 @@
+// One fact, one answer: what an agent does stands in many places of one page, and they say the same of it at the same
+// moment, in the same words. Whoever adds a place that shows it adds it here. The words are those of state-words.ts.
+import type { Locator, Page } from 'playwright-core'
+import type { ThreadChannel } from 'discord.js'
+import { afterAll, beforeAll, expect, test } from 'vitest'
+import type { SessionSummary } from '../src/sessions.ts'
+import { behaviour, ready, startFold, type Fold } from './fold-kit.ts'
+import { rewriteState, waitFor } from './helpers.ts'
+
+let f: Fold, home: ThreadChannel
+/** What each does, and what every place calls it. */
+const KINDS = {
+  form: ['Left a form', 'Needs you'],
+  ask: ['Asks while it works', 'Needs you'],
+  retry: ['Tries again by itself', 'Waiting to retry'],
+  back: ['Works in the background', 'In the background'],
+  work: ['At work', 'Working'],
+} as const
+type Kind = keyof typeof KINDS
+const kinds = Object.keys(KINDS) as Kind[], WORDS = Object.fromEntries(kinds.map((k) => [k, KINDS[k][1]]))
+const at = {} as Record<Kind, ThreadChannel>
+const FOOT = '-# *kimaki ⋅ main ⋅ 2m 10s ⋅ 31%*'
+const feed = () => f.hub.sessions.activity as unknown as { hello: (machine: string) => string; report: (machine: string, told: object) => void; limits: { quiet: number; gone: number } }
+beforeAll(async () => {
+  if (!ready || !behaviour) return
+  f = await startFold()
+  const { kimaki } = f.demo
+  for (const kind of kinds) {
+    at[kind] = await kimaki.threads.create({ name: KINDS[kind][0] }) as ThreadChannel
+    await at[kind].send(`Begun.\n${FOOT}`)
+  }
+  home = await kimaki.threads.create({ name: 'Home' }) as ThreadChannel
+  await home.send(`With ${kinds.map((k) => `<#${at[k].id}>`).join(' ')}.\n${FOOT}`)
+  await waitFor(() => kinds.every((k) => f.hub.sessions.summaryOf(at[k].id)?.machine))
+  feed().limits.quiet = feed().limits.gone = 3_600_000
+  const startedAt = Date.now() - 134_000, no = { running: false, workers: false, waiting: false }
+  feed().report(f.hub.sessions.summaryOf(home.id)!.machine!, { epoch: feed().hello(f.hub.sessions.summaryOf(home.id)!.machine!), seq: 1, threads: [
+    { ...no, id: at.ask.id, running: true, startedAt }, { ...no, id: at.work.id, running: true, startedAt }, { ...no, id: at.back.id, background: 2 },
+    ...[home, at.form, at.retry].map(({ id }) => ({ ...no, id })),
+  ] })
+}, 120_000)
+afterAll(async () => { await f?.stop() })
+
+async function open(size: 'desktop' | 'phone', id: string) {
+  const p = await f.page(size, {}, size === 'phone' ? { touch: true } : {})
+  await p.route('**/client/overview*', async (route) => {
+    const response = await route.fetch(), body = await response.json() as { sessions: SessionSummary[] }
+    const as: Record<string, Partial<SessionSummary>> = { [at.ask.id]: { state: 'waiting', ask: { text: 'Which lamp first?' } as never }, [at.retry.id]: { state: 'failed', retrying: true, error: 'No room' } }
+    await route.fulfill({ response, json: { ...body, sessions: body.sessions.map((s) => ({ ...s, ...as[s.id] })) } })
+  })
+  await rewriteState(p, (s) => ({ ...s, forms: [{ thread_id: at.form.id, id: 'q', title: 'Seven questions', machine: 'workstation', v: 1, asks: 7, owed: 7, at: new Date(Date.now() - 60_000).toISOString() }] as never }))
+  await f.go(p, `#/c/${id}`)
+  await p.reload()
+  await p.locator('.app > .chat .message').first().waitFor()
+  return p
+}
+/** One place, for each of them: what it says, without what else stands beside it there. */
+const places = async (read: (kind: Kind) => Promise<string | null>) => Object.fromEntries(await Promise.all(kinds.map(async (k) => [k, await read(k)] as const)))
+/** The same of a list that draws the first four of them. */
+const four = async (rows: (kind: Kind) => Locator, read: (row: Locator) => Promise<string | null>) => {
+  const said = await places(async (k) => (await rows(k).count() ? first(await read(rows(k))) : null)), drawn = kinds.filter((k) => said[k] !== null)
+  expect(drawn).toHaveLength(4)
+  return Object.fromEntries(kinds.map((k) => [k, said[k] ?? WORDS[k]]))
+}
+const first = (text: string | null | undefined) => text?.split(/[,\n]| for /)[0]?.replace(/^./, (c) => c.toUpperCase()) ?? null
+const row = (p: Page, kind: Kind) => p.locator(`.sidebar .channel[data-nav="${at[kind].id}"]`)
+
+test.skipIf(!behaviour)('a computer: the list, its cards, the threads, the linked ones and the switcher say the same of an agent', async () => {
+  const p = await open('desktop', home.id)
+  try {
+    await expect.poll(() => places(async (k) => first(await row(p, k).getAttribute('aria-description'))), { message: 'rows of the list' }).toEqual(WORDS)
+    const cards: Record<string, string | null> = {}
+    for (const k of kinds) {
+      await row(p, k).hover()
+      const card = p.locator('.thread-peek', { hasText: KINDS[k][0] })
+      await card.waitFor()
+      cards[k] = await card.locator('.thread-peek-chip').innerText()
+    }
+    expect(cards, 'the card beside a row').toEqual(WORDS)
+    await p.mouse.move(900, 400)
+    await p.locator('.link-chip').hover()
+    await p.locator('.linked-peek').waitFor()
+    expect(await four((k) => p.locator(`.linked-peek [data-opens="${at[k].id}"]`), (r) => r.locator('.st').getAttribute('aria-label', { timeout: 1000 }).catch(() => 'no mark')), 'the pop-up of linked sessions').toEqual(WORDS)
+    await p.mouse.move(900, 400)
+    await p.keyboard.press('Control+k')
+    await p.locator('.switcher-item').first().waitFor()
+    expect(await places((k) => p.locator('.switcher-item', { hasText: KINDS[k][0] }).locator('.st').getAttribute('aria-label')), 'the switcher').toEqual(WORDS)
+    expect(await p.locator('.switcher-item', { hasText: KINDS.form[0] }).locator('.switcher-why').innerText()).toBe('Seven questions')
+    await p.keyboard.press('Escape')
+    await f.go(p, `#/c/${f.demo.kimaki.id}`)
+    await p.locator('.chat-header button[aria-label="Threads"]').click()
+    await p.locator('.panel-thread').first().waitFor()
+    expect(await places(async (k) => first(await p.locator(`.panel-thread[data-thread="${at[k].id}"] .thread-open`).getAttribute('aria-description'))), 'Threads').toEqual(WORDS)
+  } finally { await p.context().close() }
+}, 120_000)
+
+test.skipIf(!behaviour)('the list shows one that waits with a form where only those that need him are shown', async () => {
+  const p = await open('desktop', home.id)
+  try {
+    await row(p, 'form').waitFor()
+    await p.evaluate(() => { for (const key of Object.keys(localStorage)) if (key.startsWith('thread-filter:')) localStorage.removeItem(key) })
+    await p.getByRole('button', { name: /filter/i }).first().click()
+    const only = p.getByRole('menuitemcheckbox').or(p.getByRole('checkbox'))
+    for (const name of ['Working', 'Failed', 'Unread', 'Quiet']) await only.filter({ hasText: name }).first().click()
+    await expect.poll(() => p.locator('.sidebar .tree .channel[data-thread-row][data-nav]:not(.active)').evaluateAll((all) => all.map((el) => el.getAttribute('data-nav')))).toEqual(expect.arrayContaining([at.form.id, at.ask.id]))
+  } finally { await p.context().close() }
+}, 60_000)
+
+test.skipIf(!behaviour)('a phone: the agent\'s own page and the linked sessions say the same as its row', async () => {
+  const p = await open('phone', home.id)
+  try {
+    const own: Record<string, string | null> = {}
+    for (const k of kinds) {
+      await f.go(p, `#/c/${at[k].id}`)
+      await p.locator('.chat-header .chat-title', { hasText: KINDS[k][0] }).tap()
+      await p.locator('.agent-now').waitFor()
+      own[k] = first(await p.locator('.agent-now b').innerText())
+    }
+    expect(own, 'its own page').toEqual(WORDS)
+    await f.go(p, `#/c/${home.id}`)
+    await p.locator('.chat-header .chat-title', { hasText: 'Home' }).tap()
+    await p.locator('.agent-row').first().waitFor()
+    await expect.poll(() => four((k) => p.locator('.agent-row', { hasText: KINDS[k][0] }), (r) => r.locator('.agent-value').innerText()), { message: 'whom it works with' }).toEqual(WORDS)
+    await p.getByRole('button', { name: 'More options' }).tap()
+    await p.locator('.sheet-item', { hasText: 'Linked sessions' }).tap()
+    await p.locator('.link-item').first().waitFor()
+    // Its heading, and the line under the name where the heading says less.
+    const under = await p.locator('.links-body').evaluate((body) => { let head = ''; const out: Record<string, string> = {}; for (const el of body.querySelectorAll('.panel-section, .link-item')) { if (el.matches('.panel-section')) head = el.firstChild!.textContent!.trim(); else out[el.querySelector('b')!.textContent!] = head } return out })
+    expect(under).toEqual({ [KINDS.form[0]]: 'Needs you', [KINDS.ask[0]]: 'Needs you', [KINDS.retry[0]]: 'Needs you', [KINDS.back[0]]: 'In the background', [KINDS.work[0]]: 'Working' })
+    expect(await p.locator('.link-item', { has: p.locator('.link-title', { hasText: KINDS.form[0] }) }).locator('.link-status').innerText()).toMatch(/^Waiting on you for .*: Seven questions$/)
+  } finally { await p.context().close() }
+}, 120_000)

@@ -41,8 +41,9 @@ function onForms(row: () => void) {
     if (!rows.size) { stop?.(); stop = undefined }
   }
 }
-/** Whether one waits in this thread. */
-export const useFormWaits = (thread: string): boolean => useSyncExternalStore(onForms, () => openForms(store.data.state).some((f) => f.thread_id === thread))
+/** The one that waits in this thread, if one does. */
+export const formIn = (thread: string | undefined) => (thread ? openForms(store.data.state).find((f) => f.thread_id === thread) : undefined)
+export const useFormWaits = (thread: string): boolean => useSyncExternalStore(onForms, () => Boolean(formIn(thread)))
 /** What it asks of him: "3 questions", or "2 new questions" once he answered the rest. */
 export const formAsks = ({ asks, owed }: Pick<OpenForm, 'asks' | 'owed'>) => `${owed}${owed < asks ? ' new' : ''} ${owed === 1 ? 'question' : 'questions'}`
 /** The same as a sentence that its thread ends: "has 3 questions for you in". */

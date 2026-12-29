@@ -1,6 +1,8 @@
 import { expect, test } from 'vitest'
 import type { Channel, SessionSummary } from '../web/src/api.ts'
-import { indexThreads, isActiveThread, needyThreads, RECENT_MINUTES } from '../web/src/thread-list.ts'
+import { placedThreads } from '../web/src/background.ts'
+import { store } from '../web/src/store.ts'
+import { indexThreads, isActiveThread, RECENT_MINUTES } from '../web/src/thread-list.ts'
 
 const hour = 3_600_000
 const now = Date.UTC(2025, 5, 1)
@@ -55,9 +57,13 @@ test('active is busy or waiting as the row reads it, not the hub guessing busy f
   expect(isActiveThread(session('busy'))).toBe(false)
 })
 
-test('a folded row asks for the threads that wait for him and those that failed, and for no others', () => {
-  const sessions = { a: session('waiting'), b: session('busy'), c: session('failed'), d: session('waiting'), e: session('idle') }
-  expect(needyThreads(sessions)).toEqual({ waiting: ['a', 'd'], failed: ['c'] })
-  expect(needyThreads(sessions)).toBe(needyThreads(sessions))
-  expect(needyThreads({ ...sessions, a: session('idle') })).toEqual({ waiting: ['d'], failed: ['c'] })
+test('what works in the background and what waits with a form stays listed, and a folded row counts those that wait or failed', () => {
+  const beside = session('idle', { working: false, workers: false, source: 'agent', background: 1 })
+  const sessions = { a: session('waiting'), b: session('busy', { working: true, workers: false, source: 'agent' }), c: session('failed'), d: beside, e: session('idle') }
+  const state = { threads: [], forms: [{ thread_id: 'e' }, { thread_id: 'f' }] } as never
+  expect(placedThreads({ sessions, state: null })).toMatchObject({ listed: 'a b d', waiting: ['a'], failed: ['c'] })
+  store.data.state = state
+  expect(placedThreads({ sessions, state })).toMatchObject({ listed: 'a b d e f', waiting: ['a', 'e', 'f'], failed: ['c'] })
+  expect(placedThreads({ sessions, state })).toBe(placedThreads({ sessions, state }))
+  store.data.state = null
 })

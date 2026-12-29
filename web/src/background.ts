@@ -5,13 +5,17 @@
 import { useEffect, useRef, useState } from 'react'
 import { api, type BackgroundItem, type SessionSummary, type ThreadBackground } from './api.ts'
 import { steadyEnds } from '../../src/ends.ts'
+import type { OpenForm } from '../../src/form-types.ts'
 import { whenMissSaid } from './hub-away.ts'
 import { toldSession } from './kept-fleet.ts'
+import { formIn, openForms } from './open-forms.ts'
 import { sameMoment } from './run-clock.ts'
 import { stateWord, type StateWord } from './state-words.ts'
 import { store, useGrant, useStore } from './store.ts'
+import { askWords } from './text.ts'
 import { isUnheard, workedLast } from './unheard.ts'
 
+type Data = typeof store.data
 const EVERY_MS = 3000
 const NONE: BackgroundItem[] = []
 
@@ -20,22 +24,39 @@ export const backgroundOf = (session: SessionSummary | undefined) => (session?.a
 /** The agent itself rests, and its work goes on. */
 export const inBackground = (session: SessionSummary | undefined) => backgroundOf(session) > 0 && !session!.activity!.working
 /** A thread's state as its dot shows it, and the words beside it: every place that shows one takes it from here. What waits
- *  for him, failed or works says more. `state`: as a row knows it, by more than the summary (working.ts). */
-export function shownState(session: SessionSummary | undefined, state = session?.state ?? 'idle'): StateWord {
+ *  for him, failed or works says more. `state`: as a row knows it, by more than the summary (working.ts). `id`: of a thread
+ *  that may have no summary. A form its agent left beside it waits for him as a question does; a run and a failure say more. */
+export function shownState(session: SessionSummary | undefined, state = session?.state ?? 'idle', id = session?.id): StateWord {
   if (state === 'waiting' || state === 'failed') return state
+  if (state !== 'busy' && formIn(id)) return 'waiting'
   if (isUnheard(session)) return 'unheard'
   return state !== 'busy' && inBackground(session) ? 'background' : state
 }
 /** Where a list, its filter and its order have it: one nobody hears of stays where it was. */
 export type Placed = Exclude<StateWord, 'unheard'>
-export function placedAs(session: SessionSummary | undefined): Placed {
-  const state = shownState(session)
+export function placedAs(session: SessionSummary | undefined, id = session?.id): Placed {
+  const state = shownState(session, undefined, id)
   return state !== 'unheard' ? state : workedLast(session!) ? 'busy' : 'background'
 }
-/** The same in a few words, of an agent he may give something to: "running", "needs you", "was working", "idle". */
+/** `of`: where each thread is placed. `listed`: those that stay in the list however old: at work, in the background too, or
+ *  waiting for him. `waiting`, `failed`: of these a folded row counts its own. Asked at every change of the store. */
+type Kept = { of: Record<string, Placed>; listed: string; waiting: string[]; failed: string[] }
+const placed = new WeakMap<Data['sessions'], { forms: OpenForm[]; kept: Kept }>()
+export function placedThreads(d: Pick<Data, 'sessions' | 'state'>): Kept {
+  const forms = openForms(d.state), was = placed.get(d.sessions)
+  if (was?.forms === forms) return was.kept
+  const all = [...new Set([...Object.keys(d.sessions), ...forms.map((f) => f.thread_id)])].sort().map((id) => [id, placedAs(d.sessions[id], id)] as const)
+  const those = (...states: Placed[]) => all.filter(([, state]) => states.includes(state)).map(([id]) => id)
+  const kept = { of: Object.fromEntries(all), listed: those('busy', 'background', 'waiting').join(' '), waiting: those('waiting'), failed: those('failed') }
+  placed.set(d.sessions, { forms, kept })
+  return kept
+}
+/** What it asks of him, in its words; the name of the form where it left one. */
+export const asksHim = (session: SessionSummary | undefined, id = session?.id) => (session?.state === 'waiting' && askWords(session.ask)) || formIn(id)?.title
+/** The same in a few words, of an agent he may give something to: "working", "needs you", "was working", "idle". */
 export function doesNow(session: SessionSummary | undefined) {
   const state = shownState(session)
-  return state === 'busy' ? 'running' : state === 'waiting' || state === 'unheard' ? stateWord(state) : 'idle'
+  return state === 'done' ? 'idle' : stateWord(state, session)
 }
 /** A thread's stage as the hub gives it. "Live" says that its agent works: not of one nobody hears of. */
 export const lifeOf = <T extends string>(stage: T | undefined, session: SessionSummary | undefined) => (stage === 'live' && shownState(session) === 'unheard' ? undefined : stage)

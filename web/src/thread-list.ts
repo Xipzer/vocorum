@@ -15,24 +15,6 @@ export function isActiveThread(session: SessionSummary | undefined) {
   const state = activityState(session?.state, isWorking(session))
   return state === 'busy' || state === 'waiting'
 }
-/** The ids of those, as one string. Asked at every change of the store: worked out once for each map of sessions. */
-const active = new WeakMap<Record<string, SessionSummary>, string>()
-export function activeThreads(sessions: Record<string, SessionSummary>) {
-  let ids = active.get(sessions)
-  if (ids === undefined) active.set(sessions, ids = Object.keys(sessions).filter((id) => isActiveThread(sessions[id])).sort().join(' '))
-  return ids
-}
-
-/** The ids of those that wait for him, or that failed: a handful, of which a folded row counts its own. */
-const needy = new WeakMap<Record<string, SessionSummary>, { waiting: string[]; failed: string[] }>()
-export function needyThreads(sessions: Record<string, SessionSummary>) {
-  let ids = needy.get(sessions)
-  if (!ids) {
-    const all = Object.keys(sessions), of = (state: SessionSummary['state']) => all.filter((id) => sessions[id]!.state === state)
-    needy.set(sessions, ids = { waiting: of('waiting'), failed: of('failed') })
-  }
-  return ids
-}
 
 // How long a thread stays listed after its last activity when it names no window of its own: a day,
 // Discord's default auto-archive duration. Discord keeps a thread in its list until it archives,

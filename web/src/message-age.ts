@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useMemo, useReducer, useSyncExternalStore } from 'react'
 import type { SessionSummary } from './api.ts'
 import { ranFor, saysNext } from './expected.ts'
 import { hubNow } from './hub-clock.ts'
@@ -79,11 +79,25 @@ export function useThreadAge(at: number | undefined) {
   return useMessageAge(at, agoIn)
 }
 
+/** Draws again whenever one of these times is a whole minute more ago, and as one that is still to come has come: for a
+ *  line that says several of them, in words of its own. */
+export function useMinutes(...at: (number | undefined)[]) {
+  const [, turn] = useReducer((n: number) => n + 1, 0), key = at.filter((time) => time && Number.isFinite(time)).join()
+  useEffect(() => {
+    if (!key) return
+    const times = key.split(',').map(Number)
+    return watch((now) => Math.min(...times.map((time) => (now < time ? time : time + (Math.floor((now - time) / minute) + 1) * minute))), turn)
+  }, [key])
+}
+
+/** When a run began. */
+export const useRunStart = (session: SessionSummary | undefined) => useMemo(() => {
+  const run = elapsedRun(session)
+  return run === null ? undefined : hubNow() - run
+}, [session])
+
 /** How long a run has gone on, by the hub's clock (run-clock.ts); empty where it was never told. */
 export function useRunAge(session: SessionSummary | undefined, format: (ms: number) => string) {
-  const started = useMemo(() => {
-    const run = elapsedRun(session)
-    return run === null ? undefined : hubNow() - run
-  }, [session])
+  const started = useRunStart(session)
   return useMessageAge(started, () => format(elapsedRun(session) ?? 0))
 }

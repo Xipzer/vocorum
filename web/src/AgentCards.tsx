@@ -6,7 +6,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import type { SessionSummary } from './api.ts'
 import { canWake, contextAction, lastFooter, wake } from './agent-actions.tsx'
-import { shownState } from './background.ts'
+import { asksHim, shownState } from './background.ts'
 import { openItemInWorkspace, openWorkspace } from './board-route.ts'
 import { sleepOf } from './busy-contract.ts'
 import { cardGrows } from './card-grows.ts'
@@ -19,21 +19,21 @@ import { selectedModel } from './models.ts'
 import { ProviderMark } from './providers.tsx'
 import { useRowsGlide } from './rows-glide.ts'
 import { offersStop, stopOrSay } from './run-actions.tsx'
-import { STATE_WORDS, stateWord } from './state-words.ts'
+import { STATE_WORDS, stateName, stateWord } from './state-words.ts'
 import { elapsedRun } from './run-clock.ts'
 import { duration } from '../../src/duration.ts'
 import { below, sessionActions, type SheetSpec } from './Sheet.tsx'
 import { StopButton } from './StopButton.tsx'
 import { agentIn, byId, sameValues, store, useLinkedSessions, useStore } from './store.ts'
-import { askWords, fromTime, linkless, plain, shortAgo, untilTime } from './text.ts'
+import { fromTime, linkless, plain, shortAgo, untilTime } from './text.ts'
 import { UsageBar } from './UsageBar.tsx'
 import { useWorkspaceItems, type WorkspaceItem } from './workspace-items.ts'
 import { useSleep } from './SendWay.tsx'
 import { Beside, Wakes } from './Tally.tsx'
 import { Said } from './Unheard.tsx'
 import { lastHeard, wasDoing } from './unheard.ts'
-import { useAgentBusy } from './working.ts'
-import { waitsToRetry } from './retrying.ts'
+import { useAgentBusy, useRowState } from './working.ts'
+import { useMinutes, useRunStart } from './message-age.ts'
 import { every } from './seconds.ts'
 
 const LINKED = 4, PAGES = 3
@@ -49,24 +49,21 @@ const words = (text: string | null | undefined) => (text ? linkless(text, (id) =
 
 /** What the agent does now, in a line, what is known of it under that, and what can be done about it. */
 function Now({ id, session, took, ended }: { id: string; session: SessionSummary; took?: string; ended?: number }) {
-  const working = useAgentBusy(id) || session.state === 'busy'
+  const working = useAgentBusy(id) || session.state === 'busy', row = useRowState(id, session)
   const sleep = useSleep(id, working)
   const speaks = useStore(() => canWake(id))
   const card = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => (card.current ? cardGrows(card.current) : undefined), [])
   useRowsGlide(card)
-  const [, tick] = useState(0)
-  useEffect(() => {
-    if (!working) return
-    return every(30_000, () => tick((n) => n + 1))
-  }, [working])
+  useMinutes(useRunStart(working ? session : undefined))
   const run = elapsedRun(session)
   const last = ended ?? session.activity?.ended?.at ?? null
   const rest = last ? `Last run ${[took, `ended ${fromTime(last)}`].filter(Boolean).join(', ')}` : null
-  const state = shownState(session, working ? 'busy' : session.state)
+  // As its row has it: what it asks says more than that it works.
+  const state = shownState(session, row === 'waiting' ? row : working ? 'busy' : row)
   const [title, under]: [ReactNode, ReactNode] = state === 'busy' ? [run !== null && run >= 60_000 ? `Working for ${duration(run, 'minute')}` : 'Working', words(session.lastStep)]
-    : state === 'waiting' ? [STATE_WORDS.waiting, words(askWords(session.ask)?.replace(/^\s*question:\s*/i, ''))]
-      : state === 'failed' ? [waitsToRetry(session) ? 'Waiting to retry' : 'Failed', words(session.error)]
+    : state === 'waiting' ? [STATE_WORDS.waiting, words(asksHim(session)?.replace(/^\s*question:\s*/i, ''))]
+      : state === 'failed' ? [stateName(state, session), words(session.error)]
         : state === 'unheard' ? [<Said state={state}>{wasDoing(session)}</Said>, lastHeard(session)?.replace('l', 'L')]
         : state === 'background' ? [STATE_WORDS.background, <><Beside session={session} />{sleep && <Wakes sleep={{ ...sleep, reason: words(sleep.reason) ?? '' }} why />}</>]
           : sleep ? [`Asleep until ${untilTime(sleep.until)}`, words(sleep.reason) ?? rest]
@@ -125,8 +122,8 @@ export function AgentCards({ id, onOpen, onSheet }: { id: string; onOpen: (threa
   const with_ = (links ?? []).flatMap((link) => {
     const thread = threads?.find((t) => t.id === link.id)
     if (!thread) return []
-    const s = linked[link.id], shown = shownState(s), state = shown === 'done' ? 'idle' : shown, asleep = (sleepOf(s)?.until ?? 0) > hubNow()
-    return [{ id: link.id, name: plain(thread.name ?? ''), state, says: state === 'idle' ? (asleep ? 'asleep' : 'quiet') : stateWord(state), last: Date.parse(link.last) || 0 }]
+    const s = linked[link.id], shown = shownState(s, undefined, link.id), state = shown === 'done' ? 'idle' : shown, asleep = (sleepOf(s)?.until ?? 0) > hubNow()
+    return [{ id: link.id, name: plain(thread.name ?? ''), state, says: state === 'idle' ? (asleep ? 'asleep' : 'quiet') : stateWord(state, s), last: Date.parse(link.last) || 0 }]
   }).sort((a, b) => place(a.state) - place(b.state) || b.last - a.last)
   const pages = [...items].sort((a, b) => b.updated_at.localeCompare(a.updated_at))
   return (

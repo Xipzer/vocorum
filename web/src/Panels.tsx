@@ -48,7 +48,7 @@ import { Markdown, type MarkdownContext } from './markdown.tsx'
 import { Attachments, Embeds } from './Media.tsx'
 import { mayShare } from './guests/guests.ts'
 import { awayState } from './computer-away.ts'
-import { STATE_WORDS, type StateWord } from './state-words.ts'
+import { STATE_WORDS, stateName, type StateWord } from './state-words.ts'
 import { friendBy } from './friends/connect.ts'
 import { agentIn, authorName, chatsRead, type ListedChats, DM_GUILD, dmName, grantGuard, grantOf, isDm, machineOf, mentionsUser, nameOfChannel, nameOfUser, nameVersion, placeName, readable, rolesHere, sameShown, sameThing, shownAuthor, snowflakeGt, store, useGrant, useLast, useLasts, useLifecycle, useLinkedSessions, useMachineName, useMessageCount, usePresences, useSearchState, useStore, useTyping } from './store.ts'
 import { because, couldNotRead, failureText } from './failure.ts'
@@ -77,7 +77,7 @@ import { answered } from './Overview.tsx'
 import { FormCard, NeedCard, useAnswers, WaitingCard } from './NeedCard.tsx'
 import { elapsedRun } from './run-clock.ts'
 import { useMessageAge, useRunAge } from './message-age.ts'
-import { lifeOf, placedAs, shownState } from './background.ts'
+import { asksHim, lifeOf, placedAs, shownState } from './background.ts'
 import { Said } from './Unheard.tsx'
 import { isUnheard, unheardWords, workedLast } from './unheard.ts'
 import { ALL_MARKS, markBit, ThreadFilter, useThreadFilter } from './ThreadFilter.tsx'
@@ -86,6 +86,7 @@ import { cadence } from './schedule-words.ts'
 import { keyOf, writes } from './shortcut-keys.ts'
 import { allLines, clearPlan, DENSITIES, firstLine, isError, isOld, mentionsOf, needsYou, OLD_DAYS, showing, splitNeeds, type Density, type Fold, type Group } from './mention-fold.ts'
 import { queuedOf, sleepOf } from './busy-contract.ts'
+import { formIn, useOpenForms } from './open-forms.ts'
 import { failureLine, waitsToRetry } from './retrying.ts'
 import { bellSheet, effective } from './notify.ts'
 import { agentless } from './ConnectComputer.tsx'
@@ -2400,11 +2401,12 @@ const KIND_TEXT: Record<LinkKind, string> = {
   mentioned: 'names this session',
 }
 
-type LinkGroup = 'you' | 'each' | 'active' | 'unheard' | 'quiet'
+type LinkGroup = 'you' | 'each' | 'active' | 'background' | 'unheard' | 'quiet'
 const LINK_GROUPS: Array<{ id: LinkGroup; title: string }> = [
   { id: 'you', title: STATE_WORDS.waiting },
   { id: 'each', title: 'Waiting on each other' },
   { id: 'active', title: STATE_WORDS.busy },
+  { id: 'background', title: STATE_WORDS.background },
   { id: 'unheard', title: STATE_WORDS.unheard },
   { id: 'quiet', title: 'Quiet' },
 ]
@@ -2419,6 +2421,8 @@ const sentAt = (id?: string | null) => (id ? Number((BigInt(id) >> 22n) + 142007
 // agent's request ledger, once it publishes one, adds what each side asked of the other.
 function linkStatus(link: SessionLink, session: SessionSummary | undefined, mine: SessionSummary | undefined, other: Channel | undefined, own: Channel | undefined, name: string, lasts: Record<string, string>) {
   if (session?.state === 'waiting') return { group: 'you' as const, tone: 'waiting', text: `Waiting on you for ${spent(session.since)}${askWords(session.ask) ? `: ${bare(askWords(session.ask)!)}` : ''}`, jump: session.ask ? { channelId: link.id, messageId: session.ask.messageId, label: 'Open to answer' } : undefined }
+  const form = session?.state === 'failed' || session?.state === 'busy' ? undefined : formIn(link.id)
+  if (form) return { group: 'you' as const, tone: 'waiting', text: `Waiting on you for ${spent(form.at)}: ${form.title}`, jump: undefined, since: form.at }
   if (session?.state === 'failed') return { group: 'you' as const, tone: 'failed', text: `${waitsToRetry(session) ? 'Waiting to retry since' : 'Failed'} ${relative(session.since)}${session.error ? `: ${bare(session.error)}` : ''}`, jump: undefined }
   const wait = link.waits?.[0]
   if (wait) return { group: 'each' as const, tone: 'each', text: wait.side === 'here' ? `This session has waited on ${name} for ${spent(wait.since)}: ${wait.text}` : `${name} has waited on this session for ${spent(wait.since)}: ${wait.text}`, ledger: true }
@@ -2427,6 +2431,7 @@ function linkStatus(link: SessionLink, session: SessionSummary | undefined, mine
     const run = elapsedRun(session)
     return { group: 'active' as const, tone: 'busy', text: [`Working${run !== null ? ` for ${lasted(run)}` : ''}`, session.lastStep].filter(Boolean).join(': ') }
   }
+  if (shownState(session) === 'background') return { group: 'background' as const, tone: '', text: '' }
   const out = msOf(link.out), back = msOf(link.in)
   // This session wrote to it last, and it has not posted anything since.
   if (out > back && sentAt(other && lasts[other.id]) <= out) return { group: 'each' as const, tone: 'each', text: `No reply yet: this session wrote to it ${relative(link.out!)}, and it has not posted since` }
@@ -2462,13 +2467,15 @@ export function LinksPanel({ channelId, onClose, onOpen, onJump }: { channelId: 
       nameOfUser,
       (id) => (threads?.find((t) => t.id === id) ?? channels?.find((c) => c.id === id))?.name ?? null,
     )
+  useOpenForms()
   const items = (links ?? []).map((link) => {
     const thread = threads?.find((t) => t.id === link.id)
     const name = thread ? plain(thread.name ?? '') : link.name ?? 'A thread not on this hub'
     const session = sessions[link.id]
     return { link, thread, name, session, status: linkStatus(link, session, mine, thread, own, name, lasts) }
   })
-  const order = (a: (typeof items)[number], b: (typeof items)[number]) => (a.status.group === 'you' ? msOf(a.session?.since) - msOf(b.session?.since) : msOf(b.link.last) - msOf(a.link.last))
+  const since = (i: (typeof items)[number]) => msOf('since' in i.status ? i.status.since : i.session?.since)
+  const order = (a: (typeof items)[number], b: (typeof items)[number]) => (a.status.group === 'you' ? since(a) - since(b) : msOf(b.link.last) - msOf(a.link.last))
   return (
     <Panel title="Linked sessions" icon="linked" count={links?.length} onClose={onClose}>
       <div ref={body} className="panel-body links-body">
@@ -2494,7 +2501,7 @@ export function LinksPanel({ channelId, onClose, onOpen, onJump }: { channelId: 
                   <div key={link.id} className="result link-item" data-tone={status.tone || undefined}>
                     <button className="link-open" data-opens={link.id} onClick={() => onOpen(link.id)}>
                       <span className="link-title">
-                        {link.kind === 'friend' ? <Icon name="linked-friend" size={14} /> : <i className={`st ${shownState(session)}`} />}
+                        {link.kind === 'friend' ? <Icon name="linked-friend" size={14} /> : <i className={`st ${shownState(session, undefined, link.id)}`} />}
                         <b dir="auto">{name}</b>
                       </span>
                       <span className="link-where">{[project && inSentence(`#${project}`), session?.machine && machineName(session.machine), KIND_TEXT[link.kind], queuedOf(session) ? <Tally of="queued" n={queuedOf(session)!} /> : null, (sleepOf(session)?.until ?? 0) > hubNow() ? <Wakes sleep={sleepOf(session)!} /> : null].filter(Boolean).map((part, i) => <Fragment key={i}>{i > 0 && ' · '}{part}</Fragment>)}</span>
@@ -2599,15 +2606,15 @@ function ThreadCard({ thread, session, unread, starter, from, names, onOpen }: {
   const starts = useStarter(root, thread.id, starter, from), first = starts === 'missed' ? null : starts
   const newest = useLast(thread.id), count = useMessageCount(thread.id), life = lifeOf(useLifecycle(thread.id), session)
   const state = session?.state
-  const shown = shownState(session), rests = shown === 'idle' || shown === 'done'
+  const shown = shownState(session, undefined, thread.id), rests = shown === 'idle' || shown === 'done'
   const edge = rests ? (unread ? 'unread' : undefined) : shown
-  const raw = shown === 'unheard' ? unheardWords(session!) : state === 'waiting' ? askWords(session?.ask) : state === 'failed' ? session?.error : state === 'busy' ? session?.lastStep : undefined
+  const raw = shown === 'unheard' ? unheardWords(session!) : shown === 'waiting' ? asksHim(session, thread.id) : state === 'failed' ? session?.error : state === 'busy' ? session?.lastStep : undefined
   const bareLine = names(raw || (first ? messageWords(first) : '')).replace(/^(question|error):\s*/i, '')
   const line = state === 'failed' ? (failureLine(session, bareLine) ?? '') : bareLine
   const run = useRunAge(shown === 'busy' ? session : undefined, ageIn)
   const at = Number((BigInt(newest ?? thread.id) >> 22n) + 1420070400000n)
   const age = useMessageAge(at, (time) => ageIn(hubNow() - time))
-  const mark = [!rests && (waitsToRetry(session) ? 'Waiting to retry' : shown === 'unheard' ? unheardWords(session!) : STATE_WORDS[shown]), unread && 'Unread messages'].filter(Boolean).join(', ')
+  const mark = [!rests && (shown === 'unheard' ? unheardWords(session!) : stateName(shown, session)), unread && 'Unread messages'].filter(Boolean).join(', ')
   return (
     <TextRow ref={root} says={() => (raw ? justText(line) : first ? wordsOf(first) : null)} className="result thread-row panel-thread" data-thread={thread.id} data-place={thread.id} data-edge={edge} data-unread={unread || undefined}>
       <button className="link-title thread-open" data-opens={thread.id} aria-description={mark || undefined} onClick={() => onOpen(thread.id)}>
@@ -2675,9 +2682,9 @@ export function ThreadsPanel({ channelId, modal, onClose, onOpen, onCreate }: { 
   const unread = (t: Channel) => snowflakeGt(lasts[t.id], seen[t.id])
   const named = narrowed((state?.threads ?? []).filter((t) => t.parent_id === channelId), q, (t) => titled(t))
   const threads = named
-    .filter((t) => mask & markBit(placedAs(sessions[t.id]), unread(t)))
+    .filter((t) => mask & markBit(placedAs(sessions[t.id], t.id), unread(t)))
     .sort((a, b) => (BigInt(lasts[b.id] ?? b.id) > BigInt(lasts[a.id] ?? a.id) ? 1 : -1))
-  const rank = (t: Channel) => RANK[placedAs(sessions[t.id])] ?? 3
+  const rank = (t: Channel) => RANK[placedAs(sessions[t.id], t.id)] ?? 3
   const open = threads.filter((t) => !t.thread_metadata?.archived).sort((a, b) => rank(a) - rank(b))
   const older = threads.filter((t) => t.thread_metadata?.archived)
   // From the state a search may show, as `threads` is.

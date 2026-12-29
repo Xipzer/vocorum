@@ -3,7 +3,7 @@ import { copyText } from './clipboard.tsx'
 import { developerMode, idItems } from './developer.ts'
 import { MediaExport } from './media-export.tsx'
 import { useHasDraft } from './draft.ts'
-import { placedAs, shownState, type Placed } from './background.ts'
+import { placedAs, placedThreads, shownState, type Placed } from './background.ts'
 import { RowName } from './Unheard.tsx'
 import { ALL_MARKS, BusyHalo, markBit, ThreadFilter, useThreadFilter } from './ThreadFilter.tsx'
 import { navigationViewer } from './navigation-viewer.ts'
@@ -160,11 +160,10 @@ import { toggleDeaf, toggleMute, useRoom } from './voice.ts'
 import { takenOff } from './taken-off.ts'
 import { foldEnded, lineText, plain, displayName, handleOf, motion, topicText } from './text.ts'
 import { useTimes } from './day-turn.ts'
-import { activeThreads, indexThreads, inList, isActiveThread, newestThreadFirst, snowflakeTime, needyThreads } from './thread-list.ts'
+import { indexThreads, inList, isActiveThread, newestThreadFirst, snowflakeTime } from './thread-list.ts'
 import { useMessageAge, useThreadAge } from './message-age.ts'
 import { useLinkedList } from './linked-list.ts'
 import { drawn, handling, listen, rendered } from './perf.ts'
-import { waitsToRetry } from './retrying.ts'
 import { useRowState } from './working.ts'
 import { askLogOut, LogOutHost } from './LogOut.tsx'
 import { DockAsks } from './dock/DockAsks.tsx'
@@ -1005,9 +1004,9 @@ function usePhoneSwipes(enabled: boolean, listed: boolean, onOpen: () => void, s
 const rowReach = <i className="row-reach" aria-hidden="true" />
 
 // Activity colours the gutter. Unread still brightens the title and both are announced.
-function threadMark(shown: StateWord | undefined, unread: boolean, retrying: boolean, session: SessionSummary | undefined) {
+function threadMark(shown: StateWord | undefined, unread: boolean, session: SessionSummary | undefined) {
   const activity = shown === 'idle' || shown === 'done' ? undefined : shown
-  const description = [activity && (retrying ? 'waiting to retry' : stateWord(activity, session)), unread && 'Unread messages'].filter(Boolean).join(', ')
+  const description = [activity && stateWord(activity, session), unread && 'Unread messages'].filter(Boolean).join(', ')
   return { 'data-thread-row': '', 'data-thread-activity': activity, 'aria-description': description || undefined }
 }
 
@@ -1028,9 +1027,8 @@ const ThreadRow = memo(function ThreadRow({ thread, title, current, unread, mute
   // Working as the chat says it (working.ts): the run, its live steps or the agent typing. The
   // summary's own busy also covers a message still unanswered, which is not an agent at work.
   const state = useRowState(thread.id, session)
-  const retrying = waitsToRetry(session)
-  const shown = shownState(session, state)
-  const mark = threadMark(shown, unread, retrying, session)
+  const shown = shownState(session, state, thread.id)
+  const mark = threadMark(shown, unread, session)
   const row = useRef<HTMLButtonElement>(null)
   useRowLight(row, session && state === 'waiting')
   const manage = can(P.MANAGE_THREADS, thread) || thread.owner_id === store.data.state?.me.id
@@ -1060,7 +1058,7 @@ const ThreadRow = memo(function ThreadRow({ thread, title, current, unread, mute
       of: thread.id,
       at,
       title,
-      subtitle: sideBySide([session?.project, session?.machine && machineName(session.machine), shown === 'idle' ? null : retrying ? 'waiting to retry' : stateWord(shown, session)]),
+      subtitle: sideBySide([session?.project, session?.machine && machineName(session.machine), shown === 'idle' ? null : stateWord(shown, session)]),
       badge: <><GuildBadge channel={thread} />{mark['data-thread-activity'] && <i className={`st ${mark['data-thread-activity']}`} />}</>,
       // A finger's sheet has what is done most, all of it in reach without a scroll, and the rest under More. Stop is
       // on top while there is something to stop, away from Delete. A finger has no Ctrl or Shift, so Select starts
@@ -1166,7 +1164,7 @@ function LinkedRows({ threadId, title, unread, onOpen, mask }: { mask:number; th
   // The hub counts a thread's links before they are fetched: the count is there with the thread.
   const known = useStore((d) => d.links[threadId] ?? 0)
   const threads = useStore((d) => d.state?.threads)
-  const states = useStore((d) => Object.fromEntries((d.linked[threadId] ?? []).map((l) => [l.id, shownState(d.sessions[l.id])])), sameValues)
+  const states = useStore((d) => Object.fromEntries((d.linked[threadId] ?? []).map((l) => [l.id, shownState(d.sessions[l.id], undefined, l.id)])), sameValues)
   const [unfolded, setUnfolded] = useState(false)
   // The rows stay drawn while the list folds away over them.
   const [leaving, setLeaving] = useState(false)
@@ -1174,7 +1172,7 @@ function LinkedRows({ threadId, title, unread, onOpen, mask }: { mask:number; th
   const chip = useRef<HTMLButtonElement>(null)
   const rowsId = useId()
   useEffect(() => whenStill(() => void store.loadLinks(threadId).catch(() => {})), [threadId])
-  const eligible = !links ? [] : mask === ALL_MARKS ? links : links.filter(l => { const t = threads?.find(x => x.id === l.id); return t && (mask & markBit(placedAs(store.data.sessions[t.id]),unread(t))) })
+  const eligible = !links ? [] : mask === ALL_MARKS ? links : links.filter(l => { const t = threads?.find(x => x.id === l.id); return t && (mask & markBit(placedAs(store.data.sessions[t.id], t.id),unread(t))) })
   const count = links ? eligible.length : mask === ALL_MARKS ? known : 0
   const counted = count > 0 && !always
   const peek = usePeek(counted && !unfolded, () => box.current?.previousElementSibling)
@@ -1271,10 +1269,10 @@ function LinkedRows({ threadId, title, unread, onOpen, mask }: { mask:number; th
               const state = states[link.id] ?? 'idle'
               const quiet = state === 'idle' || state === 'done'
               return (
-                <button key={link.id} data-opens={link.id} className="threads-popout-row" onClick={() => { peek.close(); onOpen(link.id) }} title={[LINK_LABEL[link.kind], !quiet && stateWord(state)].filter(Boolean).join('\n')}>
+                <button key={link.id} data-opens={link.id} className="threads-popout-row" onClick={() => { peek.close(); onOpen(link.id) }} title={[LINK_LABEL[link.kind], !quiet && stateWord(state, store.data.sessions[link.id])].filter(Boolean).join('\n')}>
                   <Icon name={link.kind === 'friend' ? 'linked-friend' : 'link'} size={16} />
                   <span className="threads-popout-name" dir="auto"><E>{thread ? title(thread) : link.name ?? 'A thread not on this hub'}</E></span>
-                  {quiet ? <span className="threads-popout-age">{SHORT_KIND[link.kind]}</span> : <i className={`st ${state}`} aria-label={stateWord(state)} />}
+                  {quiet ? <span className="threads-popout-age">{SHORT_KIND[link.kind]}</span> : <i className={`st ${state}`} aria-label={stateWord(state, store.data.sessions[link.id])} />}
                 </button>
               )
             })}
@@ -1295,7 +1293,7 @@ function LinkedRows({ threadId, title, unread, onOpen, mask }: { mask:number; th
 function LinkedRow({ link, name, unread, onOpen }: { link: { id: string; kind: LinkKind }; name: string; unread: boolean; onOpen: (id: string) => void }) {
   const session = useSession(link.id)
   const state = useRowState(link.id, session)
-  const shown = shownState(session, state), mark = threadMark(shown, unread, waitsToRetry(session), session)
+  const shown = shownState(session, state), mark = threadMark(shown, unread, session)
   const row = useRef<HTMLButtonElement>(null)
   useRowLight(row, session && state === 'waiting')
   return (
@@ -1424,7 +1422,7 @@ const ProjectRow = memo(function ProjectRow({ channel, current, unread, muted, m
   // Only then: a row's state watches its live run, and the hub sends those of so many places only.
   const session = useSession(channel.id)
   const state = useRowState(session ? channel.id : '', session), shown = session && shownState(session, state)
-  const { 'data-thread-row': _, ...mark } = threadMark(shown, unread, waitsToRetry(session), session)
+  const { 'data-thread-row': _, ...mark } = threadMark(shown, unread, session)
   const row = useRef<HTMLButtonElement>(null)
   useRowLight(row, session && state === 'waiting')
   return (
@@ -1744,7 +1742,7 @@ function OlderThreads({ threads, lasts, title = 'More Threads', limit = 8, onOpe
 // him or failed (the status mark), is unread (bright) or mentions him (the count).
 function OlderRow({ threads, unread, mentions, onClick, where }: { threads: Channel[]; unread: (t: Channel) => boolean; mentions: number; onClick: () => void; where?: string }) {
   const ids = useMemo(() => new Set(threads.map((t) => t.id)), [threads]), ours = (list: string[]) => list.filter((id) => ids.has(id)).length
-  const waiting = useStore((d) => ours(needyThreads(d.sessions).waiting)), failed = useStore((d) => ours(needyThreads(d.sessions).failed))
+  const waiting = useStore((d) => ours(placedThreads(d).waiting)), failed = useStore((d) => ours(placedThreads(d).failed))
   const needs = waiting ? 'waiting' : failed ? 'failed' : undefined
   const fresh = threads.filter(unread).length
   const tell = [needs && stateCount(needs, waiting || failed), fresh && `${fresh} unread`, mentions && `${mentions} ${mentions === 1 ? 'mention' : 'mentions'}`].filter(Boolean).join(', ')
@@ -2129,7 +2127,7 @@ function SidebarView({ state, current, coming, open, onOpen: openLatest, ctx, gu
   const pins = usePinnedRows(favourites, scope, !q && !filtering)
   // A session changes with every message of its agent, and each row reads its own. The list is
   // drawn again for a change of state only while a filter sorts by it.
-  const states = useStore((d) => (filtering ? Object.fromEntries(Object.entries(d.sessions).map(([id, s]) => [id, placedAs(s)])) : NO_STATES), sameValues)
+  const states = useStore((d) => (filtering ? placedThreads(d).of : NO_STATES), sameValues)
   const search = useRef<HTMLInputElement>(null)
   // If a filtered row disappears, typing on the body would continue the
   // open chat's draft. Only recover this list's focus, never a new owner's.
@@ -2255,7 +2253,7 @@ function SidebarView({ state, current, coming, open, onOpen: openLatest, ctx, gu
   const [clock, tick] = useState(0)
   // The threads whose agent works or waits for him, as one string so the list redraws only when
   // that set changes, not for every step of a run.
-  const activeIds = useStore((d) => activeThreads(d.sessions))
+  const activeIds = useStore((d) => placedThreads(d).listed)
   // Under a channel, as Discord: the threads that are recent (read or not), active or unread (or
   // mention him), and the open one. The rest are behind "N older".
   const listedNow = useMemo(() => {

@@ -4,13 +4,14 @@
 // so does this: after a gap only those are asked about again of which the numbers differ, and as a rule only for what is new.
 import { api, type Channel, type Message } from './api.ts'
 import { changeScreens, keepEmpty, keepScreen, keepScreensOf, noneKept, readScreen, screensOf, type Change } from './kept-screens.ts'
+import { placedThreads } from './background.ts'
 import { KEEP_DAYS } from './kept-owner.ts'
 import { keepable } from './message-cache.ts'
 import { whenStill } from './nav-slide.ts'
 import { effective } from './notify.ts'
 import { onMobileData } from './photo-size.ts'
 import { givenBack, snowflakeGt, store } from './store.ts'
-import { activeThreads, indexThreads, inList, snowflakeTime } from './thread-list.ts'
+import { indexThreads, inList, snowflakeTime } from './thread-list.ts'
 
 // A line that has just come up brings everything missed first, and what he opens then.
 const LINE_MS = 10_000
@@ -49,9 +50,9 @@ const who = () => { const { state, keptAt, pendingAccess } = store.data; return 
 const TEXT = new Set([0, 1, 2, 3, 5])
 /** What stands in the lists of all his servers and among his direct messages, newest first. */
 export function listedChats(): string[] {
-  const { state, sessions, seen, mentions, favourites } = store.data, { lasts } = store
+  const { state, seen, mentions, favourites } = store.data, { lasts } = store
   if (!state) return []
-  const working = new Set(activeThreads(sessions).split(' '))
+  const working = new Set(placedThreads(store.data).listed.split(' '))
   const waits = (t: Channel) => (snowflakeGt(lasts[t.id], seen[t.id]) && effective(state, t).mutedUntil === null) || (mentions[t.id] ?? 0) > 0, pinned = new Set(favourites)
   const { visible } = indexThreads(state.threads, lasts, Date.now(), (t) => working.has(t.id) || waits(t))
   const has = (c: Channel | undefined) => Boolean(c && lasts[c.id] && givenBack(c))

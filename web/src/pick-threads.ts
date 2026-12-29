@@ -4,6 +4,7 @@
 
 import type { Channel } from './api.ts'
 import { queuedOf, sleepOf, threadTakesDelivery } from './busy-contract.ts'
+import { placedAs } from './background.ts'
 import { can, P } from './perms.ts'
 import { snowflakeGt, store } from './store.ts'
 import { isActiveThread, snowflakeTime } from './thread-list.ts'
@@ -29,13 +30,13 @@ export const stopped = (id: string) => { const s = store.data.sessions[id]; retu
 export const stoppedThreads = (scope: Scope, touched: Touched): Picked[] =>
   threadsIn(scope, touched).filter((t) => stopped(t.thread.id)).map((t) => ({ ...t, why: store.data.sessions[t.thread.id]?.error }))
 
-/** Nobody wrote in them since `before`. Left out by themselves: an agent works, waits or sleeps there, he has
+/** Nobody wrote in them since `before`. Left out by themselves: an agent works (in the background too), waits or sleeps there, he has
  *  not read it, it is a favourite, he has it open, or it is not his to close. */
 export const quietThreads = (scope: Scope, touched: Touched, before: number, open: string | null): Picked[] =>
   threadsIn(scope, touched).filter(({ thread, at }) => {
     const { state, sessions, favourites, seen } = store.data, session = sessions[thread.id]
     return at < before && thread.id !== open && (can(P.MANAGE_THREADS, thread) || thread.owner_id === state?.me.id)
-      && !isActiveThread(session) && !session?.retrying && !sleepOf(session) && !queuedOf(session)
+      && ['idle', 'done', 'failed'].includes(placedAs(session, thread.id)) && !session?.retrying && !sleepOf(session) && !queuedOf(session)
       && !favourites.includes(thread.id) && !snowflakeGt(touched[thread.id], seen[thread.id])
   })
 

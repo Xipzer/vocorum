@@ -3,7 +3,7 @@
 // servers. Prefixes narrow it: # text, ! voice, * servers, @ people and bots.
 // Enter on an empty query goes back to the previous channel, unless Tab or the arrows picked a row.
 
-import { shownState } from './background.ts'
+import { asksHim, shownState } from './background.ts'
 import { Fragment, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { copyText } from './clipboard.tsx'
 import type { Channel, Guild, SessionSummary } from './api.ts'
@@ -12,11 +12,11 @@ import { Dialog } from './Dialog.tsx'
 import { Icon, type IconName } from './icons.tsx'
 import { GuildMark } from './ServerRail.tsx'
 import { channelIcon } from './perms.ts'
-import { STATE_WORDS } from './state-words.ts'
+import { STATE_WORDS, stateName } from './state-words.ts'
 import { byId, dmName, dmUser, isDm, snowflakeGt, store, THREAD_TYPES, useLasts, useSearchState, useStore } from './store.ts'
 import { earlierTitles } from './thread-names.ts'
 import { native } from './native.ts'
-import { askWords, handleOf, plain } from './text.ts'
+import { handleOf, plain } from './text.ts'
 import { failureLine } from './retrying.ts'
 import { useTip } from './tips.tsx'
 import { sideBySide } from './direction.ts'
@@ -126,15 +126,15 @@ export function QuickSwitcher({ current, onOpen, onGuild, onClose }: { current: 
         const parent = thread ? state.channels.find((p) => p.id === c.parent_id) : state.channels.find((p) => p.id === c.parent_id && p.type === 4)
         const archived = Boolean(c.thread_metadata?.archived)
         const unread = snowflakeGt(lasts[c.id], seen[c.id])
-        const session = thread ? sessions[c.id] : undefined
+        const session = sessions[c.id], now = shownState(session, undefined, c.id)
         // What needs the owner leads the list, and says why.
-        const needs = session?.state === 'waiting' || session?.state === 'failed'
-        const reason = session?.state === 'waiting' ? askWords(session.ask) : session?.state === 'failed' ? failureLine(session, session.error) : undefined
+        const needs = now === 'waiting' || now === 'failed'
+        const reason = now === 'waiting' ? asksHim(session, c.id) : now === 'failed' ? failureLine(session, session?.error) : undefined
         // As Discord: the parent beside the name in small type, the server at the right edge.
         const sub = sideBySide([voice ? 'Voice' : '', parent?.name, archived ? 'archived' : ''])
         const why = needs && reason && !q ? plain(reason, () => null, () => null).replace(/^\**(question|error)\**:\**\s*/i, '').replace(/\s+/g, ' ') : undefined
         // Navigation opens the room preview. Joining stays a separate action there.
-        add({ id: c.id, kind: thread ? 'thread' : 'channel', label: q ? name(c) : '', of: c, sub, side: guildName(c.guild_id), why, icon: thread ? 'thread' : channelIcon(c), unread, mentions: mentions[c.id] ?? 0, open: () => onOpen(c.id), state: shownState(session), needs }, recency(c.id) + (unread ? 5 : 0) + (mentions[c.id] ? 10 : 0) - (archived ? 15 : 0) + (needs ? (q ? 8 : 1000) : 0), thread ? c : undefined)
+        add({ id: c.id, kind: thread ? 'thread' : 'channel', label: q ? name(c) : '', of: c, sub, side: guildName(c.guild_id), why, icon: thread ? 'thread' : channelIcon(c), unread, mentions: mentions[c.id] ?? 0, open: () => onOpen(c.id), state: now, needs }, recency(c.id) + (unread ? 5 : 0) + (mentions[c.id] ? 10 : 0) - (archived ? 15 : 0) + (needs ? (q ? 8 : 1000) : 0), thread ? c : undefined)
       }
     }
     if ((prefix === '' && q) || prefix === '*') {
@@ -225,7 +225,7 @@ export function QuickSwitcher({ current, onOpen, onGuild, onClose }: { current: 
             {item.mentions > 0 && <span className="badge num">{item.mentions}</span>}
             {item.bot ? <BotTag /> : (item.handle || item.sub) && <span className="switcher-sub" dir="auto">{item.handle ? `@${item.handle}` : item.sub}</span>}
             {item.why ? <span className="switcher-why" dir="auto">{item.why}</span> : <span className="switcher-gap" />}
-            {item.state && item.state !== 'idle' && item.state !== 'done' && <i className={`st ${item.state}`} role="img" aria-label={STATE_WORDS[item.state]} />}
+            {item.state && item.state !== 'idle' && item.state !== 'done' && <i className={`st ${item.state}`} role="img" aria-label={stateName(item.state, sessions[item.id])} />}
             {item.side && <span className="switcher-side" dir="auto">{item.side}</span>}
           </button>
           </Fragment>

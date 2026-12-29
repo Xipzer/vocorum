@@ -33,6 +33,7 @@ import { CHAT_FONTS, GROUP_SPACES, playOnOpen, saveDisplay, savedDisplay, setPla
 import { ShortcutRows } from './Switcher.tsx'
 import { inputs, outputs, setDeaf, setInput, setMute, setNoise, setOutput, useVoice } from './voice.ts'
 import { lifeOf, shownState } from './background.ts'
+import { stateName } from './state-words.ts'
 import { saveChatBackground, savedChatBackground, type ChatBackground } from './chat-background.ts'
 import { saveLinkedList, useLinkedList } from './linked-list.ts'
 import { Icon, VocorumGlyph, type IconName } from './icons.tsx'
@@ -2672,11 +2673,12 @@ function ChannelOverview({ state, channel }: { state: HubState; channel: Channel
   const tagsFeedback = useFeedback({ target: `tags:${target}` })
   const parent = thread ? state.channels.find((c) => c.id === channel.parent_id) : undefined
   const forumPost = parent && FORUM_TYPES.has(parent.type) && parent.available_tags?.length ? parent : undefined
+  const does = shownState(session, undefined, channel.id)
   const facts = thread
     ? [
         ['Project', session?.project],
         ['Machine', session?.machine && machineName(session.machine)],
-        ['State', shownState(session) === 'unheard' ? unheardWords(session!) : session?.state],
+        ['State', session && (does === 'unheard' ? unheardWords(session) : stateName(does, session))],
         ['Lifecycle', life ? `${LIFECYCLE_TEXT[life]}: ${LIFECYCLE_NOTE[life].toLowerCase()}` : undefined],
       ]
     : category || noAgents
