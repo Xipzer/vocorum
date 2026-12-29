@@ -514,8 +514,9 @@ export function RolesPage({ state }: { state: HubState }) {
   // Of those he found here: with the second role he makes himself it would come over the list and push it down.
   const [several] = useState(() => list.filter(ctx.manageable).length > 1)
   const tip = useTip('order', !roomy && Boolean(together) && ctx.canRoles && several && list.length > 1)
-  // By the store: a role just made is open before this page is drawn with it.
-  const lost = editing !== null && !store.data.state?.roles?.[ctx.guild.id]?.some((r) => r.id === editing)
+  // By the store: a role just made is open before this page is drawn with it. Of another server he picked nothing is asked: back
+  // on this one the role is open again, and tells what was refused meanwhile.
+  const lost = editing !== null && ctx.guild.id === origin.guild && !store.data.state?.roles?.[ctx.guild.id]?.some((r) => r.id === editing)
   useLayoutEffect(() => { if (lost) { editorReturn.back(); setEditing(null) } }, [lost])
   if (ctx.guild.id !== origin.guild || !origin.viewer()) return <Page title="Roles"><p className="settings-note">Server changed. Reopen settings to manage roles.</p></Page>
   const doomed = deleting && ctx.roles.find(r => r.id === deleting.id)
