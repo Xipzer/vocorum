@@ -49,6 +49,9 @@ const touch = () => fits('(pointer: coarse)')
 // The keyboard trades list translation for scroll outside React. It must ask the
 // same reader as the chat's layout and ResizeObserver paths before doing so.
 const readers = new WeakMap<HTMLElement, Following>()
+const ruled = new WeakSet<Element>()
+/** These rules are its own (a chat, an agent's words as they come in): nothing else holds its place. */
+export const followsByItself = (el: Element) => ruled.has(el)
 export const readingList = (el: HTMLElement) => readers.get(el)?.reading(el) ?? false
 /** The room at the list's end was traded for the list's own lift (keyboard.ts): what he sees has not moved on the
  *  screen, and the offset that keeps it so is the list's, not a move of his. */
@@ -580,6 +583,7 @@ export class Following {
   // and otherwise keeps the view where it was, below the newest message with nothing drawn, until
   // the page places it. A finger or a fling that pulls the list past its end is his, and left to him.
   keep(el: HTMLElement) {
+    ruled.add(el)
     this.heard(el)
     const pressed = this.pressed
     if (pressed && el === this.pane) {

@@ -16,7 +16,7 @@
 // - While it is on its way, by his hand or as it goes on from there, nobody else writes its place.
 // Mutation and resize callbacks both run before the next paint, so a correction never shows.
 // Nothing is held where that would be wrong:
-// - in a chat: it follows its newest message by rules of its own (follow.ts);
+// - in a chat, and in an agent's words as they come in: they follow their end by rules of their own (follow.ts);
 // - in a log at its end (role="log"): its page keeps the newest line in view;
 // - in a field: its browser keeps the caret in view;
 // - in code or a table that only scrolls sideways: nothing in it goes up or down;
@@ -26,7 +26,7 @@
 // - where somebody gives it a place (a jump, the arrow keys, a page that goes on its way): that is the new one to hold.
 
 import { useLayoutEffect, type RefObject } from 'react'
-import { MOMENT } from './follow.ts'
+import { followsByItself, MOMENT } from './follow.ts'
 import { followTouch, SLOP } from './gesture.ts'
 import { listen } from './perf.ts'
 import { glidesBy, placeIn } from './rows-glide.ts'
@@ -97,6 +97,7 @@ type Holder = {
 }
 const holders = new WeakMap<Node, Holder>()
 const CHAT = '.chat-history', OWN = `${CHAT}, textarea, [contenteditable]`
+const hasOwn = (el: Element) => followsByItself(el) || el.matches(OWN)
 /** A log keeps its newest line in view by itself. It stands at its end within this, as Logs.tsx has it. */
 const LOG = '[role="log"]', LOG_END = 24
 /** Of all that is in it, the box around it sees none: it is one row there. */
@@ -119,7 +120,7 @@ const tell = (records: MutationRecord[]) => {
 const shape = typeof document === 'undefined' ? undefined : new MutationObserver(tell)
 const holderOf = (el: HTMLElement) => {
   let holder = holders.get(el)
-  if (!holder && !el.matches(OWN) && scrollsItself(el) && !sideways(el)) holders.set(el, holder = hold(el))
+  if (!holder && !hasOwn(el) && scrollsItself(el) && !sideways(el)) holders.set(el, holder = hold(el))
   return holder
 }
 /** The click a lift makes comes a moment after it, and must still find what was pressed. */
@@ -599,7 +600,7 @@ function hold(el: HTMLElement): Holder {
 
 if (typeof document !== 'undefined') {
   const on = { capture: true, passive: true }
-  listen(document, 'scroll', ({ target: el }) => { if (el instanceof HTMLElement && (holders.has(el) || (!el.matches(OWN) && goneDown(el)))) holderOf(el)?.scrolled() }, on)
+  listen(document, 'scroll', ({ target: el }) => { if (el instanceof HTMLElement && (holders.has(el) || (!hasOwn(el) && goneDown(el)))) holderOf(el)?.scrolled() }, on)
   listen(document, 'touchstart', (e) => {
     if (e.touches.length !== 1) return
     under = new Set(e.composedPath())
