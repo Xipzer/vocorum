@@ -15,7 +15,7 @@ pub const SCRIPT: &str = r#"if (window === window.top) (() => {
     voice_open: ['voice_open', 'voice_close'], voice_close: ['voice_open'],
     events_subscribe: ['events_subscribe', 'events_unsubscribe'], events_unsubscribe: ['events_subscribe'],
     dock_unlock: ['dock_shut'], dock_shut: ['dock_unlock'],
-    set_focus: ['set_focus'], set_badge: ['set_badge'], photos_ready: ['photos_ready'],
+    set_focus: ['set_focus'], set_badge: ['set_badge'], photos_ready: ['photos_ready'], page_sends: ['page_sends'],
   }
   const last = new Map()
   let open = false, said = 0

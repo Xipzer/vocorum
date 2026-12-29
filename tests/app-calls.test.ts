@@ -90,7 +90,7 @@ test('what the page asks of others is not touched', async () => {
   await expect(fetch('/gone')).rejects.toThrow('no')
 })
 
-for (const [first, then] of [['voice_open', 'voice_close'], ['voice_close', 'voice_open'], ['sign_in_page', 'sign_in_stop'], ['events_subscribe', 'events_subscribe'], ['set_focus', 'set_focus']] as const) {
+for (const [first, then] of [['voice_open', 'voice_close'], ['voice_close', 'voice_open'], ['sign_in_page', 'sign_in_stop'], ['events_subscribe', 'events_subscribe'], ['set_focus', 'set_focus'], ['page_sends', 'page_sends']] as const) {
   test(`${first} that broke off is not sent again after a ${then} since`, async () => {
     let breaks: (() => void) | undefined
     const { invoke, came, posted } = page((to) => {
