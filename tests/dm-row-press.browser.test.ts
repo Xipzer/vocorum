@@ -4,7 +4,7 @@
 
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
-import { pairedDevice, rewriteState, shownTexts } from './helpers.ts'
+import { memberDevice, pairedDevice, rewriteState, shownTexts } from './helpers.ts'
 import { backToList, behaviour, engine, ready, startFold, type Fold } from './fold-kit.ts'
 import { holdRow } from './hold-in-view.ts'
 
@@ -151,3 +151,21 @@ test.skipIf(!behaviour)('a DM rising across a hidden list keeps the same visible
     expect(await y()).toBeCloseTo(before, 0)
   } finally { await p.context().close() }
 }, 30_000)
+
+test.skipIf(!behaviour)('in a chat in which nobody ever wrote Mark As Read stands grey', async () => {
+  const other = await memberDevice(f.hub, 'quinn')
+  await owner.json('/client/dms', { method: 'POST', json: { recipient_id: other.userId } })
+  await owner.json(`/client/guilds/${f.hub.options.config.guildId}/channels`, { method: 'POST', json: { type: 0, name: 'bare' } })
+  const p = await f.page('desktop')
+  try {
+    await f.go(p, `#/c/${f.demo.kimaki.id}`)
+    await p.locator('.sidebar .channel', { hasText: 'bare' }).first().click({ button: 'right' })
+    await p.getByRole('menuitem', { name: 'Copy Link' }).waitFor()
+    expect(await p.getByRole('menuitem', { name: 'Mark As Read' }).isDisabled()).toBe(true)
+    await p.keyboard.press('Escape')
+    await p.locator('.rail-item[aria-label="Direct Messages"]').first().click()
+    await p.locator('.dm-list .dm-row', { hasText: 'quinn' }).click({ button: 'right' })
+    await p.getByRole('menuitem', { name: 'Close DM' }).waitFor()
+    expect(await p.getByRole('menuitem', { name: 'Mark As Read' }).isDisabled()).toBe(true)
+  } finally { await p.context().close() }
+}, 60_000)

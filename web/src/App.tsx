@@ -1340,10 +1340,11 @@ function moveToActions(shown: Channel, at: SheetAt, show: (spec: SheetSpec) => v
 }
 
 // A row's read item, as the Mentions page's: Mark As Read while it or a thread of it has something
-// new, else Mark Unread, from its newest message on, to come back to.
+// new, else Mark Unread, from its newest message on, to come back to. Where nothing was ever written it has nothing to do.
 function readAction(id: string, threads: Channel[] = []): SheetAction {
   const ids = [id, ...threads.map((t) => t.id)], last = store.last(id)
-  if (!last || ids.some((x) => snowflakeGt(store.last(x), store.data.seen[x]))) return readItem(() => store.markAllSeen(ids))
+  const unread = ids.some((x) => snowflakeGt(store.last(x), store.data.seen[x]))
+  if (!last || unread) return { ...readItem(() => store.markAllSeen(ids)), disabled: !unread }
   return { label: W.markUnread, icon: 'markUnread', run: () => store.markUnread(id, store.last(id) ?? last) }
 }
 
