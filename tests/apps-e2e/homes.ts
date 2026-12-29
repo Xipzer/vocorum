@@ -420,6 +420,8 @@ try {
     const waits = async (page: Page) => (JSON.parse((await get(page, '/app/info')).text) as { connectLink: string | null }).connectLink
     await toOther()
     for (const page of ['own', 'further'] as const) await on(page, `(window.__t.told = 0, addEventListener('vocorum-connect-link', () => { window.__t.told++ }), 1)`)
+    // His own page takes it as soon as it reads the app's info: that waits here, so that it can be seen where the link lies.
+    await on('own', `(() => { const f = window.fetch, held = new Promise((go) => { window.__t.go = () => { window.fetch = f; go() } }); window.fetch = (at, how) => at === '/app/info' && how ? held.then(() => f(at, how)) : f(at, how); return 1 })()`)
     await on('link', one!)
     await until('his own', async () => (await seen('own')) === 'visible' && (await waits('own')) === one)
     assert.equal(await waits('further'), null)
@@ -428,8 +430,11 @@ try {
     await on('link', two!)
     await until('the newer one', async () => (await waits('own')) === two)
     assert.deepEqual([await on('own', 'window.__t.told'), await on('further', 'window.__t.told')], [2, 0])
-    assert.deepEqual(await invoke('own', 'connect_taken'), { v: null })
-    assert.equal(await waits('own'), null)
+    // And then it takes it, and says to him what this hub, which connects with nobody, makes of it. The other says nothing.
+    const says = (page: Page) => on<boolean>(page, `document.body.innerText.includes('cannot connect with others yet')`)
+    await on('own', '(window.__t.go(), 1)')
+    await until('it says so', () => says('own'))
+    assert.deepEqual([await waits('own'), await says('further')], [null, false])
   })
 
   await check('one call at a time, over both', async () => {
