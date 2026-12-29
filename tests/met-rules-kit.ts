@@ -44,7 +44,8 @@ export const SELECTORS = `  const split = (list, by) => { const out = []; let de
         if (/^:(lang|dir|state)$/.test(called)) { part += called + '(' + args + ')'; continue }
         const all = split(args, ',')
         if (called === ':not') {
-          const left = all.filter((a) => !/^:(hover|active|focus[\\w-]*)$/.test(a) && !(still && (STATE.test(a) || /^(\\[[^\\]]*\\])+$/.test(a))) && !(loose && /^:(first|last|only|nth)-/.test(a)))
+          // The build gives the name along: \`.row:not(.row:hover)\`.
+          const left = all.filter((a) => !/^[^\\s>+~()]*:(hover|active|focus[\\w-]*)$/.test(a) && !(still && (STATE.test(a) || /^(\\[[^\\]]*\\])+$/.test(a))) && !(loose && /^:(first|last|only|nth)-/.test(a)))
           if (left.length) part += ':not(' + left.map((a) => plain(a, false, false)).join(', ') + ')'
           else part ||= '*'
           continue

@@ -209,7 +209,7 @@ test.skipIf(!behaviour || inTurn(PARTS, 2).length < PARTS.length || ['EDGES_ON',
 test.skipIf(!behaviour)('words at an edge, a row beside its line and a rule that is cut off are found', async () => {
   const { f } = hub ?? await surfaces(), own = metRules(), p = await f.browser.newPage({ viewport: { width: 400, height: 600 } })
   const sheet = `body { margin: 40px; background: #111; color: #eee; font: 14px/18px sans-serif } p { margin: 0 0 8px }
-    .card { width: 300px; margin-bottom: 40px; padding: 12px; border: 1px solid #555; border-radius: 8px; background: #222 } .card > .row { color: #fff }
+    .card { width: 300px; margin-bottom: 40px; padding: 12px; border: 1px solid #555; border-radius: 8px; background: #222 } .card > .row { color: #fff } .card:not(.card:hover) > .row { color: #eee }
     .card.bare { padding: 0 } .card.bare > .line { padding: 12px } .late { margin-left: 3px } .middle { text-align: center }`
   const page = `<!doctype html><link rel="stylesheet" href="/faults.css"><div class="card"><p class="row">One</p><p class="row">Two</p></div>
     <div class="card bare"><div><p class="line">A part came in between</p></div></div><div class="card"><p class="row">First</p><p class="row late">Second</p><p class="row">Third</p><p class="row middle"><span>In the middle</span></p></div>`

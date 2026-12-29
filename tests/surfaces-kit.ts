@@ -529,8 +529,8 @@ export const SURFACES: Surface[] = [
   { name: 'out of reach', walk: async (at) => {
     const { p, look, f, touch } = at, gap = await hubGap(f, p, touch, { refuse: true })
     await chat(at, f.demo.website.id)
-    // An emoji that was not in yet stays an empty box while the hub is away.
-    await p.waitForFunction(() => [...document.images].every((one) => one.complete))
+    // An emoji that was not in yet stays an empty box while the hub is away. What is out of sight is not asked for.
+    await p.waitForFunction(() => [...document.images].every((one) => { const { top, bottom } = one.getBoundingClientRect(); return one.complete || bottom <= 0 || top >= innerHeight }))
     await gap.away()
     await p.locator('.offline-notice').waitFor(); await look('The hub does not answer')
   } },
