@@ -68,9 +68,16 @@ export const ownComputer = (hostname: string) => /^(localhost|127(\.\d+){3}|\[::
 // As the app hands a page what comes on a channel: in any order, each with its place.
 type Told = { index: number; message?: Frame }
 
+// The app has one receiver for each hub's page, and a goodbye ends whichever line stands there, unless the app knows the line it names.
+// It takes the calls of a page in no set order, so the next join waits for the goodbye before it, but not for one without an answer:
+// less than the 2 s after which a call that broke is sent again (calls.rs), which a join since then prevents.
+const GOODBYE = 1000
+let leaving: Promise<unknown> | undefined
+
 export function connectNativeEvents(onEvent: (t: string, d: any) => void, onOpen: (focus?: boolean, line?: Line) => void, onStatus: (online: boolean) => void): () => void {
-  let closed = false
-  void core().then(({ Channel, invoke }) => {
+  let closed = false, line: number | undefined
+  void core().then(async ({ Channel, invoke }) => {
+    if (leaving) await leaving
     if (closed) return
     const channel = new Channel<Frame>()
     const accept = eventSequence(onOpen)
@@ -98,8 +105,12 @@ export function connectNativeEvents(onEvent: (t: string, d: any) => void, onOpen
       else onEvent(t, d)
     }
     // The small script in the head joined the line before this one was read (public/theme.js), and has what came since.
-    const joined = (globalThis as { lineAhead?: { heard: Told[]; take?: (raw: Told) => void } }).lineAhead
-    if (!joined || joined.take) return void invoke('events_subscribe', { channel, pieces: /Windows/.test(navigator.userAgent) })
+    const joined = (globalThis as { lineAhead?: { id: number; heard: Told[]; take?: (raw: Told) => void } }).lineAhead
+    if (!joined || joined.take) {
+      line = channel.id
+      return void invoke('events_subscribe', { channel, pieces: /Windows/.test(navigator.userAgent) })
+    }
+    line = joined.id
     let next = 0
     const early = new Map<number, Frame>()
     joined.take = ({ index, message }) => {
@@ -110,7 +121,9 @@ export function connectNativeEvents(onEvent: (t: string, d: any) => void, onOpen
   })
   return () => {
     closed = true
-    void invoke('events_unsubscribe').catch(() => {})
+    // Closed before it joined: what stands there is the head script's line, which the next one takes and does not ask for again.
+    if (line === undefined) return
+    leaving = Promise.race([invoke('events_unsubscribe', { line }).catch(() => {}), new Promise((goes) => setTimeout(goes, GOODBYE))])
   }
 }
 
