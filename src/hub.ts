@@ -1386,7 +1386,7 @@ export class Hub {
       return new Set([...bots, ...(listed ?? await this.sessions.machines()).map((m) => m.name)].map((m) => m.toLowerCase()))
     }
     const visible = await this.access.visibleChannels(userId)
-    const categories = await this.twin.prisma.channel.findMany({ where: { id: { in: [...visible] }, type: 4 }, select: { name: true, guildId: true } })
+    const categories = (await this.twin.channels.all()).filter((c) => c.type === 4 && visible.has(c.id))
     return new Set(categories.flatMap((c) => this.sessions.named(c.name ?? '', c.guildId)?.toLowerCase() ?? []))
   }
 

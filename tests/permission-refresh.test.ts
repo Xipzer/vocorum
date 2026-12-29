@@ -55,7 +55,9 @@ test('a delayed overwrite read cannot repopulate the permission cache after revo
   try {
     const pending = access.can(peer, thread, 0n)
     await entered.promise
-    await deny(child)
+
+    await t.hub.store.setOverwrite(child, { id: peer, type: 1, allow: '0', deny: String(P.VIEW_CHANNEL) })
+    access.invalidate()
     release.resolve()
     expect.soft(await pending).toBe(false)
     expect.soft(await access.can(peer, child, 0n)).toBe(false)

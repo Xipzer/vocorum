@@ -270,10 +270,20 @@ export class Presence {
       const peers = presence.machines ? null : await this.hub.access.peers(id)
       // Only to those who would see a difference: what an Invisible person does stays unseen.
       const shapes = new Map<string, UserPresence>()
+      // Of a person's presence the others differ only in the channels he has open: worked out once for all who see the same of those.
+      const open = presence.machines ? null : [...new Set([presence, before].flatMap((p) => p.devices?.flatMap((d) => d.channel_id ?? []) ?? []))]
+      const alike = new Map<string, UserPresence | null>()
       for (const viewer of viewers) {
         if (peers && viewer !== id && !peers.has(viewer)) continue
-        const shaped = await this.shape(presence, viewer, { [id]: privacy })
-        if (shaped && JSON.stringify(shaped) !== JSON.stringify(await this.shape(before, viewer, { [id]: beforePrivacy }))) shapes.set(viewer, shaped)
+        const listed = open && viewer !== id ? await this.hub.access.listedChannels(viewer) : null
+        const key = listed && open!.filter((channel) => listed.has(channel)).join()
+        let news = key === null ? undefined : alike.get(key)
+        if (news === undefined) {
+          const shaped = await this.shape(presence, viewer, { [id]: privacy })
+          news = shaped && JSON.stringify(shaped) !== JSON.stringify(await this.shape(before, viewer, { [id]: beforePrivacy })) ? shaped : null
+          if (key !== null) alike.set(key, news)
+        }
+        if (news) shapes.set(viewer, news)
       }
       if (shapes.size) this.hub.events.send('PRESENCE_UPDATE', presence, { shape: (viewer) => shapes.get(viewer) ?? null })
       // Bots are told Vocorum's own presence only: a person known only from Discord is not new to them.

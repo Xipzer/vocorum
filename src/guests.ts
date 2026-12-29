@@ -242,13 +242,12 @@ export class Guests {
   /** What Access answers for a guest: he may view what is shared and holds no other right, not even to read what was
    *  written before. Whatever asks for more than View is refused, so only the answers made here show him words. */
   async view(userId: string, version: number): Promise<View> {
-    const view: View = { version, guilds: new Map(), channels: new Map(), listed: new Map() }
+    const shown = new Map<string, bigint>(), view: View = { version, guilds: new Map(), channels: shown, listed: shown }
     if (!this.on) return view
     const mine = this.rules.get(userId)
     if (mine) for (const c of await this.hub.twin.channels.all()) {
       if (!mine.has(c.id) || !c.guildId || !this.hub.guildIds.has(c.guildId) || c.type === PRIVATE_THREAD) continue
-      view.channels.set(c.id, P.VIEW_CHANNEL)
-      view.listed.set(c.id, P.VIEW_CHANNEL)
+      shown.set(c.id, P.VIEW_CHANNEL)
     }
     return view
   }

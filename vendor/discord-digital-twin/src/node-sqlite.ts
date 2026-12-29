@@ -48,8 +48,8 @@ export function flushTogether(url: string) {
 
 // Calls `changed` with the id of each row of `table` a write adds, changes or removes, while the
 // write runs (`added`: it adds the row), and with null when another program wrote to the file. By triggers of this connection
-// alone: nothing is added to the file. False when the database is not open here.
-export function watchRows(url: string, table: string, changed: Changed): boolean {
+// alone: nothing is added to the file. False when the database is not open here. `id`: the column that names the row, one for a table.
+export function watchRows(url: string, table: string, changed: Changed, id = 'id'): boolean {
   const entry = open.get(named(url).key)
   if (!entry) return false
   if (!entry.others) {
@@ -62,7 +62,7 @@ export function watchRows(url: string, table: string, changed: Changed): boolean
   }
   if (!entry.watchers.has(table)) {
     entry.watchers.set(table, new Set())
-    for (const [when, ids] of [['INSERT', 'new.id'], ['UPDATE', 'old.id, new.id'], ['DELETE', 'old.id']] as const) {
+    for (const [when, ids] of [['INSERT', `new."${id}"`], ['UPDATE', `old."${id}", new."${id}"`], ['DELETE', `old."${id}"`]] as const) {
       entry.db.exec(`CREATE TEMP TRIGGER "${table}_${when}_told" AFTER ${when} ON main."${table}" BEGIN SELECT row_changed('${table}', '${when}', ${ids}); END`)
     }
   }
@@ -85,10 +85,11 @@ export function mayKeep(url: string): boolean {
 
 // Every row of a table as it stands in the file, or null while a transaction is open here or the database is not. Thousands of
 // them came through Prisma's plan and mapping in eighty milliseconds, in which nobody was answered; this takes ten.
-export function wholeTable(url: string, table: string, columns: string[]): Array<Record<string, unknown>> | null {
+// `where`: only the rows with this value in a column.
+export function wholeTable(url: string, table: string, columns: string[], where?: { column: string; value: string }): Array<Record<string, unknown>> | null {
   const entry = open.get(named(url).key)
   if (!entry || entry.db.isTransaction) return null
-  return entry.db.prepare(`SELECT ${columns.map((name) => `"${name}"`).join(', ')} FROM "${table}"`).all()
+  return entry.db.prepare(`SELECT ${columns.map((name) => `"${name}"`).join(', ')} FROM "${table}"${where ? ` WHERE "${where.column}" = ?` : ''}`).all(...(where ? [where.value] : []))
 }
 
 function connection(url: string) {

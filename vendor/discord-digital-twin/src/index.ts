@@ -36,6 +36,7 @@ import { createPrismaClient, MEMORY_URL, type PrismaClient } from './db.js'
 import { Prisma, type Channel, type User } from './generated/client.js'
 import { readByIdFromKept } from './kept-reads.js'
 import { NoThread, readAside } from './aside.js'
+import { KeptMembers } from './kept-members.js'
 import { KeptRows } from './kept-rows.js'
 import { flushTogether, watchRows, wholeTable } from './node-sqlite.js'
 import { generateSnowflake, idsAfter } from './snowflake.js'
@@ -300,6 +301,8 @@ export class DigitalDiscord {
   // Every channel and thread, and every person, kept until a write changes it.
   readonly channels: KeptRows<Channel>
   readonly users: KeptRows<User>
+  // Who is in which server, with their roles.
+  readonly members: KeptMembers
   private once: SendOnce
   botToken: string
   botUserId: string
@@ -323,6 +326,7 @@ export class DigitalDiscord {
     const prisma = createPrismaClient(options.dbUrl)
     this.channels = this.keep('Channel', async (ids) => (!ids && this.everyChannel()) || prisma.channel.findMany({ where: ids ? { id: { in: ids } } : {} }))
     this.users = this.keep('User', (ids) => prisma.user.findMany({ where: ids ? { id: { in: ids } } : {} }))
+    this.members = new KeptMembers(options.dbUrl ?? MEMORY_URL, (userId) => prisma.guildMember.findMany({ where: userId === null ? {} : { userId } }))
     this.prisma = readByIdFromKept(prisma, this.channels, this.users)
     this.once = new SendOnce(this.prisma, options.obligations ?? null)
     this.botUserId = options.botUser?.id ?? generateSnowflake()

@@ -793,7 +793,7 @@ export class HubStore {
   // Replace only the visible slots. Keep a hidden favourite in its original
   // position. One conditional write prevents an old drag overwriting a newer
   // order or restoring a row removed by another window.
-  async reorderFavourites(userId: string, visible: Set<string>, previous: string[], order: string[]) {
+  async reorderFavourites(userId: string, visible: ReadonlySet<string>, previous: string[], order: string[]) {
     const all = await this.favourites(userId)
     const shown = all.filter(id => visible.has(id))
     if (shown.length !== previous.length || previous.some((id, i) => id !== shown[i])) return false

@@ -128,7 +128,7 @@ type Asked = { last: number; open: Array<{ n: number; ids: string[] }>; told?: S
 // Who a hub-made event is for. Absent fields do not restrict.
 export type Audience = {
   userId?: string
-  users?: Set<string>
+  users?: ReadonlySet<string>
   guildId?: string
   channelId?: string
   hubOwner?: boolean

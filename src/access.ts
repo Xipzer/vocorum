@@ -64,21 +64,76 @@ export function applyOverwrites(base: bigint, overwrites: Overwrite[], { guildId
   return perms
 }
 
+export type Rights = ReadonlyMap<string, bigint>
 export type View = {
   version: number
   guilds: Map<string, { perms: bigint; roles: string[]; topRole: number; owner: boolean }>
 
-  channels: Map<string, bigint>
+  channels: Rights
 
-  listed: Map<string, bigint>
+  listed: Rights
 }
 
+class Joined implements Rights {
+  constructor(readonly parts: readonly Rights[]) {}
+  get size() { return this.parts.reduce((sum, part) => sum + part.size, 0) }
+  get(id: string) {
+    for (const part of this.parts) {
+      const bits = part.get(id)
+      if (bits !== undefined) return bits
+    }
+    return undefined
+  }
+  has(id: string) { return this.get(id) !== undefined }
+  *entries(): MapIterator<[string, bigint]> { for (const part of this.parts) yield* part; return undefined }
+  *keys(): MapIterator<string> { for (const part of this.parts) yield* part.keys(); return undefined }
+  *values(): MapIterator<bigint> { for (const part of this.parts) yield* part.values(); return undefined }
+  [Symbol.iterator]() { return this.entries() }
+  forEach(each: (bits: bigint, id: string, all: Rights) => void) { for (const [id, bits] of this) each(bits, id, this) }
+}
+const partsOf = (rights: Rights) => (rights instanceof Joined ? rights.parts : [rights])
+const joined = (parts: readonly Rights[]) => (parts.length === 1 ? parts[0]! : new Joined(parts))
+
+type Place = { channels: Map<string, bigint>; listed: Map<string, bigint>; closed: Array<{ id: string; ownerId: string | null; bits: bigint; listed: boolean }> }
+type Channel = Awaited<ReturnType<Hub['twin']['channels']['all']>>[number]
+
+type Server = {
+  ownerId: string
+  roles: Array<{ id: string; bits: bigint; position: number }>
+  channels: Channel[]
+  threads: Channel[]
+
+  named: Set<string>
+  places: Map<string, Place>
+}
+type Rules = { servers: Map<string, Server>; overwrites: Map<string, Overwrite[]>;   inside: Map<string, Set<string>> }
+
 export const readable = (view: View) => new Set([...view.listed].filter(([, perms]) => (perms & P.READ_MESSAGE_HISTORY) !== 0n).map(([id]) => id))
+
+const PRIVATE_THREAD = 12
+const differing = (before: Rights, now: Rights) => [...[...before].filter(([id, bits]) => now.get(id) !== bits).map(([id]) => id), ...[...now.keys()].filter((id) => !before.has(id))]
+
+const compared = new WeakMap<Rights, WeakMap<Rights, string[]>>()
+
+export function* changedRights(before: Rights, now: Rights): Iterable<string> {
+  const [a, b] = [partsOf(before), partsOf(now)]
+  if (a.length !== b.length) return yield* differing(before, now)
+  for (const [i, part] of a.entries()) {
+    if (part === b[i]) continue
+    let known = compared.get(part)
+    if (!known) compared.set(part, (known = new WeakMap()))
+    let ids = known.get(b[i]!)
+    if (!ids) known.set(b[i]!, (ids = differing(part, b[i]!)))
+    yield* ids
+  }
+}
 
 export class Access {
   private version = 0
   private views = new Map<string, View>()
   private overwriteCache: Map<string, Overwrite[]> | null = null
+  private ruled: { version: number; rules: Promise<Rules> } | null = null
+  private ids = new WeakMap<Rights, ReadonlySet<string>>()
 
   constructor(private readonly hub: Hub) {}
 
@@ -98,7 +153,7 @@ export class Access {
 
   async threadMembersChanged(threadId: string | undefined) {
     const thread = threadId ? await this.hub.twin.prisma.channel.findUnique({ where: { id: threadId }, select: { type: true } }) : null
-    if (!thread || thread.type === 12) this.invalidate()
+    if (!thread || thread.type === PRIVATE_THREAD) this.invalidate()
   }
 
   private listeners = new Set<() => void>()
@@ -139,58 +194,106 @@ export class Access {
       if (this.isCurrent(view)) this.views.set(userId, view)
       return view
     }
-    const prisma = this.hub.twin.prisma
-    const guildIds = [...this.hub.guildIds]
-    const members = await prisma.guildMember.findMany({ where: { userId, guildId: { in: guildIds } } })
-    const guildRows = await prisma.guild.findMany({ where: { id: { in: members.map((m) => m.guildId) } }, include: { roles: true } })
-    const overwrites = await this.overwrites()
-    const everyChannel = await this.hub.twin.channels.all()
+    const [rules, members] = [await this.rules(), await this.hub.twin.members.of(userId)]
     const view: View = { version, guilds: new Map(), channels: new Map(), listed: new Map() }
-    const fixtures = new Set<string>()
-    let privateThreads: Set<string> | undefined
-    for (const guild of guildRows) {
-      const member = members.find((m) => m.guildId === guild.id)!
-      const roles = JSON.parse(member.roles) as string[]
-      const owner = guild.ownerId === userId
-      const everyone = guild.roles.find((r) => r.id === guild.id)
-      let perms = BigInt(everyone?.permissions ?? '0')
-      let topRole = 0
-      for (const role of guild.roles) {
-        if (!roles.includes(role.id)) continue
-        perms |= BigInt(role.permissions)
+    const own = new Map<string, bigint>(), ownListed = new Map<string, bigint>()
+    const channels: Rights[] = [], listed: Rights[] = []
+    for (const [guildId, server] of rules.servers) {
+      const member = members.find((m) => m.guildId === guildId)
+      if (!member) continue
+      const roles = JSON.parse(member.roles) as string[], has = new Set(roles)
+      const owner = server.ownerId === userId
+      let perms = 0n, topRole = 0
+      for (const role of server.roles) {
+        if (role.id === guildId) perms |= role.bits
+        if (!has.has(role.id)) continue
+        perms |= role.bits
         topRole = Math.max(topRole, role.position)
       }
       const admin = owner || (perms & P.ADMINISTRATOR) !== 0n
-      view.guilds.set(guild.id, { perms: admin ? ALL : perms, roles, topRole: owner ? Number.MAX_SAFE_INTEGER : topRole, owner })
-      const channels = everyChannel.filter((c) => c.guildId === guild.id)
-      const byId = new Map(channels.map((c) => [c.id, c]))
-      for (const channel of channels) {
-        if (THREAD_TYPES.has(channel.type)) continue
-        const own = admin ? ALL : applyOverwrites(perms, overwrites.get(channel.id) ?? [], { guildId: guild.id, roles, userId })
-        if (own & P.VIEW_CHANNEL) view.channels.set(channel.id, own)
+      view.guilds.set(guildId, { perms: admin ? ALL : perms, roles, topRole: owner ? Number.MAX_SAFE_INTEGER : topRole, owner })
 
-        if (this.hub.fixtures.has(channel.id) || (channel.parentId && this.hub.fixtures.has(channel.parentId))) fixtures.add(channel.id)
-      }
-      for (const channel of channels) {
-        if (!THREAD_TYPES.has(channel.type)) continue
-        const parent = channel.parentId ? view.channels.get(channel.parentId) : undefined
-        if (parent === undefined || !byId.has(channel.parentId!)) continue
-
-        if (channel.type === 12 && !admin && !(parent & P.MANAGE_THREADS) && channel.ownerId !== userId && !(privateThreads ??= new Set((await prisma.threadMember.findMany({ where: { userId, channel: { type: 12 } }, select: { channelId: true } })).map((t) => t.channelId))).has(channel.id)) continue
-        view.channels.set(channel.id, parent)
-        if (fixtures.has(channel.parentId!)) fixtures.add(channel.id)
+      const alike = admin ? 'all' : [perms, ...roles.filter((id) => server.named.has(id)).sort(), server.named.has(userId) ? userId : ''].join()
+      let place = server.places.get(alike)
+      if (!place) server.places.set(alike, (place = this.place(server, rules.overwrites, { guildId, admin, perms, roles, userId })))
+      channels.push(place.channels)
+      listed.push(place.listed)
+      for (const thread of place.closed) {
+        if (thread.ownerId !== userId && !rules.inside.get(userId)?.has(thread.id)) continue
+        own.set(thread.id, thread.bits)
+        if (thread.listed) ownListed.set(thread.id, thread.bits)
       }
     }
 
     const dms = this.hub.dms.of(userId)
-    const peers = dms.some((dm) => !dm.machine) ? new Set((await prisma.guildMember.findMany({ where: { guildId: { in: [...view.guilds.keys()] } }, select: { userId: true } })).map((m) => m.userId)) : new Set<string>()
+    const peers = dms.some((dm) => !dm.machine) ? await this.hub.twin.members.in([...view.guilds.keys()]) : new Set<string>()
     for (const dm of dms) {
       const other = dm.users.find((id) => id !== userId) ?? userId
-      view.channels.set(dm.id, dm.machine ? DM_RIGHTS : this.hub.friends.open(dm.id) || peers.has(other) ? DM_RIGHTS | CALL_RIGHTS : P.VIEW_CHANNEL | P.READ_MESSAGE_HISTORY)
+      const bits = dm.machine ? DM_RIGHTS : this.hub.friends.open(dm.id) || peers.has(other) ? DM_RIGHTS | CALL_RIGHTS : P.VIEW_CHANNEL | P.READ_MESSAGE_HISTORY
+      own.set(dm.id, bits)
+      ownListed.set(dm.id, bits)
     }
-    for (const [id, bits] of view.channels) if (!fixtures.has(id)) view.listed.set(id, bits)
+    view.channels = joined(own.size || !channels.length ? [...channels, own] : channels)
+    view.listed = joined(ownListed.size || !listed.length ? [...listed, ownListed] : listed)
     if (this.isCurrent(view)) this.views.set(userId, view)
     return view
+  }
+
+  private rules(): Promise<Rules> {
+    if (this.ruled?.version === this.version) return this.ruled.rules
+    const reading = { version: this.version, rules: this.readRules() }
+    this.ruled = reading
+
+    reading.rules.catch(() => { if (this.ruled === reading) this.ruled = null })
+    return reading.rules
+  }
+
+  private async readRules(): Promise<Rules> {
+    const { prisma, channels } = this.hub.twin
+    const [guilds, overwrites, all] = [await prisma.guild.findMany({ where: { id: { in: [...this.hub.guildIds] } }, include: { roles: true } }), await this.overwrites(), await channels.all()]
+    const inside = new Map<string, Set<string>>()
+    if (all.some((c) => c.type === PRIVATE_THREAD)) for (const { userId, channelId } of await prisma.threadMember.findMany({ where: { channel: { type: PRIVATE_THREAD } }, select: { userId: true, channelId: true } })) {
+      const his = inside.get(userId)
+      if (his) his.add(channelId)
+      else inside.set(userId, new Set([channelId]))
+    }
+    const servers = new Map(guilds.map((guild): [string, Server] => [guild.id, {
+      ownerId: guild.ownerId, roles: guild.roles.map(({ id, permissions, position }) => ({ id, bits: BigInt(permissions), position })), channels: [], threads: [], named: new Set(), places: new Map(),
+    }]))
+    for (const channel of all) {
+      const server = servers.get(channel.guildId ?? '')
+      if (!server) continue
+      if (THREAD_TYPES.has(channel.type)) server.threads.push(channel)
+      else {
+        server.channels.push(channel)
+        for (const { id } of overwrites.get(channel.id) ?? []) if (id !== channel.guildId) server.named.add(id)
+      }
+    }
+    return { servers, overwrites, inside }
+  }
+
+  private place(server: Server, overwrites: Map<string, Overwrite[]>, { guildId, admin, perms, roles, userId }: { guildId: string; admin: boolean; perms: bigint; roles: string[]; userId: string }): Place {
+    const place: Place = { channels: new Map(), listed: new Map(), closed: [] }
+    const put = (id: string, bits: bigint, listed: boolean) => {
+      place.channels.set(id, bits)
+      if (listed) place.listed.set(id, bits)
+    }
+    const fixtures = new Set<string>()
+    for (const channel of server.channels) {
+
+      if (this.hub.fixtures.has(channel.id) || (channel.parentId && this.hub.fixtures.has(channel.parentId))) fixtures.add(channel.id)
+      const bits = admin ? ALL : applyOverwrites(perms, overwrites.get(channel.id) ?? [], { guildId, roles, userId })
+      if (bits & P.VIEW_CHANNEL) put(channel.id, bits, !fixtures.has(channel.id))
+    }
+    for (const thread of server.threads) {
+      const parent = thread.parentId ? place.channels.get(thread.parentId) : undefined
+      if (parent === undefined) continue
+      const listed = !fixtures.has(thread.parentId!) && !this.hub.fixtures.has(thread.id)
+
+      if (thread.type === PRIVATE_THREAD && !admin && !(parent & P.MANAGE_THREADS)) place.closed.push({ id: thread.id, ownerId: thread.ownerId, bits: parent, listed })
+      else put(thread.id, parent, listed)
+    }
+    return place
   }
 
   async channel(userId: string, channelId: string): Promise<bigint> {
@@ -219,12 +322,18 @@ export class Access {
     return Boolean(guild && (guild.perms & perm) === perm)
   }
 
-  async visibleChannels(userId: string): Promise<Set<string>> {
-    return new Set((await this.view(userId)).channels.keys())
+  async visibleChannels(userId: string): Promise<ReadonlySet<string>> {
+    return this.idsOf((await this.view(userId)).channels)
   }
 
-  async listedChannels(userId: string): Promise<Set<string>> {
-    return new Set((await this.view(userId)).listed.keys())
+  private idsOf(rights: Rights) {
+    let ids = this.ids.get(rights)
+    if (!ids) this.ids.set(rights, (ids = new Set(rights.keys())))
+    return ids
+  }
+
+  async listedChannels(userId: string): Promise<ReadonlySet<string>> {
+    return this.idsOf((await this.view(userId)).listed)
   }
 
   async listed(userId: string, channelId: string) {
@@ -240,9 +349,7 @@ export class Access {
     return this.views.get(userId)?.channels.has(channelId) ?? false
   }
 
-  async peers(userId: string): Promise<Set<string>> {
-    const guilds = [...(await this.view(userId)).guilds.keys()]
-    const members = await this.hub.twin.prisma.guildMember.findMany({ where: { guildId: { in: guilds } }, select: { userId: true } })
-    return new Set(members.map((m) => m.userId))
+  async peers(userId: string): Promise<ReadonlySet<string>> {
+    return this.hub.twin.members.in([...(await this.view(userId)).guilds.keys()])
   }
 }

@@ -6,11 +6,12 @@
 //
 // What is made has its own event, and who got it is not told twice (made); who was put in a moment after it was made is.
 // What is deleted has one too, and a change that sent ACCESS_CHANGED itself is known.
+import { changedRights, type Rights } from './access.ts'
 import type { Hub } from './hub.ts'
 
 const SETTLE_MS = 250
 
-type Known = { grants: Map<string, bigint>; made: Set<string>; /** Deleted since: it is still on his screen until he hears of it. */ gone: Set<string> }
+type Known = { grants: Rights; made: Set<string>; /** Deleted since: it is still on his screen until he hears of it. */ gone: Set<string> }
 
 export class AccessNews {
   private known = new Map<string, Known>()
@@ -74,10 +75,10 @@ export class AccessNews {
       // He came back meanwhile, or was told: what his windows know is newer than this look.
       if (this.known.get(userId) !== before) continue
       this.known.set(userId, now)
-      for (const id of [...before.grants.keys(), ...before.made, ...before.gone]) if (!there.has(id)) now.gone.add(id)
-      if (now.grants === before.grants) continue
+      const others = new Set([...changedRights(before.grants, now.grants), ...before.made])
+      for (const id of [...others, ...before.gone]) if (!there.has(id)) now.gone.add(id)
       const guilds = new Set<string>()
-      for (const id of new Set([...before.grants.keys(), ...before.made, ...now.grants.keys()])) {
+      for (const id of others) {
         const guild = guildOf.get(id)
         if (!guild) continue
         const told = before.grants.get(id) ?? (before.made.has(id) ? now.grants.get(id) ?? 0n : undefined)
