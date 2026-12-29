@@ -10,7 +10,7 @@ import type { Hub } from './hub.ts'
 
 const SETTLE_MS = 250
 
-type Known = { grants: Map<string, bigint>; made: Set<string> }
+type Known = { grants: Map<string, bigint>; made: Set<string>; /** Deleted since: it is still on his screen until he hears of it. */ gone: Set<string> }
 
 export class AccessNews {
   private known = new Map<string, Known>()
@@ -51,11 +51,19 @@ export class AccessNews {
   }
 
   private async now(userId: string): Promise<Known> {
-    return { grants: (await this.hub.access.view(userId)).listed, made: new Set() }
+    return { grants: (await this.hub.access.view(userId)).listed, made: new Set(), gone: new Set() }
+  }
+
+  /** Whether his windows show this chat. What he may open says no more of one that is deleted: with its threads, or the
+   *  channels of a category, his rights were worked out anew before its own turn came, and nobody was told that it went. */
+  shows(userId: string, chat: string) {
+    const known = this.known.get(userId)
+    return Boolean(known && (known.grants.has(chat) || known.made.has(chat) || known.gone.has(chat)))
   }
 
   private async look() {
-    const guildOf = new Map((await this.hub.twin.channels.all()).flatMap((c) => (c.guildId ? [[c.id, c.guildId] as const] : [])))
+    const all = await this.hub.twin.channels.all(), there = new Set(all.map((c) => c.id))
+    const guildOf = new Map(all.flatMap((c) => (c.guildId ? [[c.id, c.guildId] as const] : [])))
     for (const [userId, before] of this.known) {
       // Asked at each one: who connected while this look waited is there, and what his windows know stays.
       if (!this.people().has(userId)) {
@@ -66,6 +74,7 @@ export class AccessNews {
       // He came back meanwhile, or was told: what his windows know is newer than this look.
       if (this.known.get(userId) !== before) continue
       this.known.set(userId, now)
+      for (const id of [...before.grants.keys(), ...before.made, ...before.gone]) if (!there.has(id)) now.gone.add(id)
       if (now.grants === before.grants) continue
       const guilds = new Set<string>()
       for (const id of new Set([...before.grants.keys(), ...before.made, ...now.grants.keys()])) {

@@ -897,7 +897,10 @@ export class ClientEvents {
 
   private async visible(userId: string, event: string, data: Data, guildId: string | undefined) {
     const access = this.hub.access
-    if (REMOVALS.has(event)) return access.cachedCan(userId, data.id ?? '') || (event === 'THREAD_DELETE' && (data.type !== ChannelType.PrivateThread || access.isHubOwner(userId)) && access.cachedCan(userId, data.parent_id ?? ''))
+    if (REMOVALS.has(event)) {
+      const had = (id = '') => access.cachedCan(userId, id) || this.accessNews.shows(userId, id)
+      return had(data.id) || (event === 'THREAD_DELETE' && (data.type !== ChannelType.PrivateThread || access.isHubOwner(userId)) && had(data.parent_id))
+    }
     if (event.startsWith('CHANNEL_') && event !== 'CHANNEL_PINS_UPDATE') return access.can(userId, data.id ?? '', 0n)
     if (event.startsWith('THREAD_')) return access.can(userId, data.id ?? '', 0n)
     if (event.startsWith('GUILD_')) {

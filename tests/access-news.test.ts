@@ -4,17 +4,17 @@ import { AccessNews } from '../src/access-news.ts'
 import type { Hub } from '../src/hub.ts'
 
 function news() {
-  const people = new Set<string>(), sent: unknown[] = []
+  const people = new Set<string>(), sent: unknown[] = [], deleted = new Set<string>()
   let grants = new Map([['71', 1n]]), wait = Promise.resolve(), viewOnly = false
   const hub = {
     access: { view: async () => { const listed = grants; await wait; return { listed } } },
-    twin: { channels: { all: async () => { if (!viewOnly) await wait; return [{ id: '71', guildId: '12' }, { id: '72', guildId: '12' }] } } },
+    twin: { channels: { all: async () => { if (!viewOnly) await wait; return [{ id: '71', guildId: '12' }, { id: '72', guildId: '12' }].filter((c) => !deleted.has(c.id)) } } },
     events: { send: (...all: unknown[]) => void sent.push(all) },
   } as unknown as Hub
   let looked = Promise.resolve()
   const it = new AccessNews(hub, () => new Set(people), (look) => { looked = look() })
   return {
-    it, people, sent,
+    it, people, sent, deleted,
     grant: (...ids: string[]) => { grants = new Map(ids.map((id) => [id, 1n])) },
     hold: (asHeIsRead = false) => { viewOnly = asHeIsRead; let go = () => {}; wait = new Promise((r) => { go = r }); return () => { wait = Promise.resolve(); go() } },
     look: () => { it.changed(); vi.advanceTimersByTime(250) }, done: () => looked,
@@ -58,5 +58,27 @@ test('who comes back while a look waits is not told of what he reads now anyway'
     await back
     await n.done()
     expect(n.sent).toEqual([])
+  } finally { vi.useRealTimers() }
+})
+
+test('a chat that was deleted is on his screen until he has read his lists again, also after a look', async () => {
+  vi.useFakeTimers()
+  try {
+    const n = news()
+    n.grant('71', '72')
+    n.people.add('he')
+    await n.it.connected('he', true)
+    expect([n.it.shows('he', '72'), n.it.shows('he', '73'), n.it.shows('she', '72')]).toEqual([true, false, false])
+    n.grant('71')
+    n.deleted.add('72')
+    for (let i = 0; i < 2; i++) { n.look(); await n.done() }
+    expect(n.it.shows('he', '72')).toBe(true)
+    // Only taken from him: he was told with the change itself.
+    n.grant()
+    n.look()
+    await n.done()
+    expect([n.it.shows('he', '71'), n.sent.length]).toEqual([false, 1])
+    await n.it.told('he')
+    expect(n.it.shows('he', '72')).toBe(false)
   } finally { vi.useRealTimers() }
 })

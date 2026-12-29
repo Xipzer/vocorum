@@ -77,6 +77,19 @@ test.skipIf(!behaviour)('a channel is made outside of any category when its own 
   } finally { await p.context().close() }
 }, 60_000)
 
+test.skipIf(!behaviour)('a category deleted elsewhere leaves the list, with the channels in it outside of any', async () => {
+  const yard = await make('Yard', { type: 4 }), p = await f.page()
+  for (const name of ['gate', 'fence']) await make(name, { parent_id: yard.id })
+  try {
+    await f.go(p, `#/c/${f.demo.kimaki.id}`)
+    const head = p.locator('.sidebar .category-name', { hasText: 'Yard' })
+    await head.waitFor()
+    await drop(yard.id)
+    await head.waitFor({ state: 'detached' })
+    for (const name of ['gate', 'fence']) await p.locator('.sidebar .channel', { hasText: name }).waitFor()
+  } finally { await p.context().close() }
+}, 60_000)
+
 const narrow = async (p: Page) => { await p.setViewportSize({ width: 480, height: 900 }); await p.waitForTimeout(500) }
 const wide = async (p: Page) => { await p.setViewportSize({ width: 1440, height: 900 }); await p.waitForTimeout(500) }
 
