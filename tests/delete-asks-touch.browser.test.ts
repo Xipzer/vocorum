@@ -27,7 +27,7 @@ for (const [device, size] of [['phone', 'phone'], ['iPad', { width: 1032, height
       await p.locator(`#m-${table.id}`).waitFor()
       const asked = (id: string) => drawer(p).evaluate((el, id) => {
         const still = el.querySelector<HTMLElement>('.still-message')!, box = still.getBoundingClientRect(), face = still.querySelector('.avatar')!.getBoundingClientRect()
-        const [yes, no] = [...el.querySelectorAll<HTMLElement>('.sheet-answers > button')].map((b) => ({ says: b.innerText, ...b.getBoundingClientRect().toJSON() as DOMRect, back: getComputedStyle(b).backgroundColor }))
+        const [yes, no] = [...el.querySelectorAll<HTMLElement>('.sheet-answers > button')].map((b) => ({ says: b.textContent, ...b.getBoundingClientRect().toJSON() as DOMRect, back: getComputedStyle(b).backgroundColor }))
         const accent = document.createElement('i'); accent.style.color = 'var(--accent)'; el.append(accent)
         const own = getComputedStyle(accent).color; accent.remove()
         return {
@@ -63,7 +63,7 @@ for (const [device, size] of [['phone', 'phone'], ['iPad', { width: 1032, height
       await p.locator('.selection-dock .pick-delete').tap()
       await drawer(p).waitFor()
       await atRest(p)
-      expect(await drawer(p).locator('.sheet-head').innerText()).toMatch(/^Delete Messages\s+Are you sure you want to delete these 2 messages\?$/)
+      expect((await drawer(p).locator('.sheet-head').innerText()).trim()).toMatch(/^Delete Messages\s+Are you sure you want to delete these 2 messages\?$/)
       expect(await drawer(p).locator('.still-message').count()).toBe(0)
       await p.getByRole('button', { name: 'Yes', exact: true }).tap()
       await p.locator(`#m-${long.id}, #m-${table.id}`).first().waitFor({ state: 'detached' })
@@ -78,9 +78,9 @@ test.skipIf(!behaviour)('the word that leaves a question is under its answer on 
     await p.locator(`#m-${m.id}`).waitFor()
     await menu(p, m.id, 'Pin Message')
     const answers = drawer(p).locator('.sheet-answers > button')
-    expect(await answers.allInnerTexts()).toEqual([expect.stringMatching(/^Pin/), 'Cancel'])
+    expect(await answers.allTextContents()).toEqual([expect.stringMatching(/^Pin/), 'Cancel'])
     await p.keyboard.press('ArrowDown'); await p.keyboard.press('ArrowDown')
-    expect(await p.evaluate(() => (document.activeElement as HTMLElement).innerText)).toBe('Cancel')
+    expect(await p.evaluate(() => document.activeElement?.textContent)).toBe('Cancel')
     await p.keyboard.press('Enter')
     await drawer(p).waitFor({ state: 'detached' })
     expect(await at.messages.fetchPinned().then((all) => all.has(m.id))).toBe(false)
@@ -96,7 +96,7 @@ test.skipIf(!behaviour)('a computer asks as before: the words in one line, Delet
     await p.getByRole('menuitem', { name: 'Delete Message' }).click()
     const card = p.getByRole('alertdialog', { name: 'Delete message?' })
     await card.waitFor()
-    expect(await card.innerText()).toMatch(/^Delete message\?\s+Leave the lamp on\s+Delete$/)
+    expect((await card.innerText()).trim()).toMatch(/^Delete message\?\s+Leave the lamp on\s+Delete$/)
     expect(await card.locator('.sheet-no, .still-message').count()).toBe(0)
   } finally { await p.context().close() }
 }, 60_000)
