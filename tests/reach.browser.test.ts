@@ -62,6 +62,8 @@ test.skipIf(!behaviour)('the private network, one press, and the code comes by i
     expect(await press.isDisabled()).toBe(true)
     // Its phone half, before it is here too.
     await group(p).getByRole('img', { name: 'QR code for Tailscale' }).waitFor()
+    // Not ours: the code for this hub, which comes after it, has our V.
+    expect(await group(p).getByRole('img', { name: 'QR code for Tailscale' }).locator('.v-tile').count()).toBe(0)
 
     // Installed meanwhile: seen without a press. One press opens its page to sign in; where that is held back its link stands there.
     s.reach = { ...s.reach, tailscale: { ...MISSING, is: 'signed-out' } }

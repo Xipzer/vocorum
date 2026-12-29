@@ -1753,7 +1753,7 @@ function LetDevicesIn({ onOpen, second, onNear }: { onOpen: () => void; /** The 
         <Step n={2} done={!!phone}>
           {phone ? <p><b>{inSentence(phone)}</b> is in Tailscale too.</p> : <>
             <p>Scan this with your phone to get Tailscale there{tailscale.account ? <>. Sign in as <b>{inSentence(tailscale.account)}</b>.</> : ', and sign in with the same account.'}</p>
-            <QrCode text={GET_TAILSCALE} label="QR code for Tailscale" />
+            <QrCode bare text={GET_TAILSCALE} label="QR code for Tailscale" />
           </>}
         </Step>
         <Step n={3}>
