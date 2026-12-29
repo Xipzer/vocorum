@@ -21,3 +21,28 @@ export const TOO_LARGE_FOR_FRIEND = `A file for a friend can have up to ${MOST_F
 /** Why they can't be called: their computer can't be reached now, or their Vocorum knows no calls. */
 export const cannotCall = (name: string, why: 'away' | 'old') =>
   why === 'away' ? `${inSentence(name)} can’t be reached right now.` : `${inSentence(name)}’s Vocorum can’t take calls yet.`
+
+/** Version, key, secret and time, then the relay behind its length: with all that a link can be used. After it comes only the name. */
+function whole(letters: string) {
+  if (letters.length < 90 || letters.length > 800) return null
+  const bytes = atob(letters.replace(/-/g, '+').replace(/_/g, '/').slice(0, letters.length - (letters.length % 4 === 1 ? 1 : 0))), at = (i: number) => bytes.charCodeAt(i)
+  if (bytes.length < 71 || at(0) !== 1 || bytes.length < 70 + at(69)) return null
+  return { madeAt: at(65) * 2 ** 24 + at(66) * 2 ** 16 + at(67) * 2 ** 8 + at(68) }
+}
+/** The link in what somebody copied, with whatever stands round it: words, quotation marks, a line under it. A mail folds a long
+ *  line, and an answer to it puts ">" before each. Of several the newest. Null: none, or none that is whole. */
+export function connectLinkIn(text: string): string | null {
+  let best: { link: string; madeAt: number } | null = null
+  for (const [, first, more] of text.slice(0, 100_000).matchAll(/vocorum:\/\/connect\/([\w-]+)((?:[ \t]*\r?\n[ \t>]*[\w-]+(?![^\s<>"”’')\]]))*)/gi)) {
+    const lines = more!.split('\n').slice(1).map((l) => l.replace(/[\s>]/g, '')), full = 'vocorum://connect/'.length + first!.length
+    let letters = first!, is = whole(letters)
+    // Folded, every line but the last is as long as the first: the words of the next one are not taken for more of it.
+    if (!is) for (const [i, line] of lines.entries()) {
+      letters += line
+      is = whole(letters)
+      if (is && (line.length < full || !lines[i + 1])) break
+    }
+    if (is && (!best || is.madeAt > best.madeAt)) best = { link: `vocorum://connect/${letters}`, madeAt: is.madeAt }
+  }
+  return best?.link ?? null
+}

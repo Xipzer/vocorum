@@ -14,11 +14,15 @@ Off unless the config names the relay the two meet over:
 1. Sam presses Connect and sends the link to Robin. It works for one day, for the first who uses it. His hub keeps only a hash of it.
    A link can also be for up to ten people. Each has a key of their own and can be put out alone; the database counts them, nobody comes in
    twice with one link, and the time is the same day. He sees who came, and one press ends the rest.
-2. Robin pastes it and says Yes. Her hub knocks at his with it, and each hub writes down the key of the other.
+2. Robin pastes it, with whatever was copied round it: words, quotation marks, a mail's folded lines; of several links the newest counts
+   (`connectLinkIn` in `src/connect-words.ts`). She says Yes. Her hub knocks at his with it, and each hub writes down the key of the other.
 3. From then on the key alone counts. Either hub may dial, and both ask on the one line.
 
 A used link, an old one and one that was never made get the same answer. The first link or Yes fetches the program that speaks with
 other hubs (`road-….wasm`, 2 MB, from GitHub, which sees this hub's address); its sum stands in the source, and anything else is thrown away.
+
+Both may have a link of the other and say Yes at the same moment: that is one connection. Where the config has no `connect`, the hub says
+`connect-off` among its features, and who opens a link there is told so.
 
 A link that is written in a chat here is taken out before anybody reads it, as an agent could use it up.
 

@@ -195,7 +195,7 @@ test.skipIf(!ready)('one link for two: who comes in is seen at once, also after 
   }
   const comes = async (who: Side, link: string) => { await who.device.json('/client/friends', { method: 'POST', json: { link } }) }
   try {
-    const made = p.waitForResponse((r) => r.url().endsWith('/client/friends/link') && r.request().method() === 'POST')
+    const made = p.waitForResponse((r) => r.url().endsWith('/client/friends/link') && r.request().method() === 'POST', { timeout: 60_000 }) // The first one proves the lock on this computer.
     await open()
     expect(await p.getByRole('button', { name: 'One less' }).isDisabled()).toBe(true)
     await press('One more')
@@ -348,3 +348,67 @@ test.skipIf(!ready)('a link opened outside the app: whose it is, and Yes; a newe
     expect(await p.getByRole('dialog').count()).toBe(0)
   } finally { await p.context().close() }
 }, 120_000)
+
+test.skipIf(!ready).each(['phone', 'desktop'] as const)('on a %s: a link is found in whatever was copied with it', async (size) => {
+  const ivy = await side('Ivy', relay.url, folders.dir), p = await f.page(size, { theme: 'dark' }, { ...(size === 'phone' && { ios: true, touch: true }) })
+  friends.push(ivy)
+  const { link } = (await ivy.device.json('/client/friends/link', { method: 'POST', json: {} })) as { link: string }
+  await p.addInitScript(() => Object.defineProperty(navigator, 'clipboard', { value: { readText: async () => (window as any).copied, read: async () => [{ types: ['text/plain'], getType: async () => new Blob([(window as any).copied]) }], writeText: async () => {} } }))
+  const press = (name: string) => { const b = p.getByRole('button', { name }).last(); return size === 'phone' ? b.tap() : b.click() }
+  try {
+    await f.go(p, `#/c/${f.demo.website.id}`)
+    if (size === 'phone') await backToList(p)
+    await press('Direct Messages')
+    for (const text of [`Paste this in Vocorum:\n${link}\nSee you\nIvy`, `> Paste this\r\n${link.match(/.{1,72}/g)!.map((l) => `> ${l}`).join('\r\n')}\r\n\r\nSent from a phone`]) {
+      await press('New Message')
+      await p.locator('.sheet-item, .menu-item, [role=menuitem]').filter({ hasText: 'Connect with someone' }).last().click()
+      const field = p.getByLabel('Got a link?')
+      if (size === 'phone') { await p.evaluate((text) => { (window as any).copied = text }, text); await press('Paste') } else await field.evaluate((el, text) => {
+        const clipboardData = new DataTransfer()
+        clipboardData.setData('text/plain', text)
+        el.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }))
+      }, text)
+      await p.getByRole('dialog', { name: 'Connect with Ivy?', exact: true }).waitFor()
+      await press('Cancel')
+      await p.getByRole('dialog').waitFor({ state: 'detached' })
+    }
+    await press('New Message')
+    await p.locator('.sheet-item, .menu-item, [role=menuitem]').filter({ hasText: 'Connect with someone' }).last().click()
+    await p.getByLabel('Got a link?').fill('Paste this in Vocorum under Messages')
+    await p.getByText('There is no link to connect in it. Copy the whole message.').waitFor()
+  } finally { await p.context().close() }
+}, 90_000)
+
+test.skipIf(!ready).each([
+  ['off', 'Connect is off in your Vocorum. An agent on its computer can switch it on.', (s: any) => ({ ...s, features: [...s.features.filter((x: string) => x !== 'connect-v1'), 'connect-off'] })],
+  ['older than Connect', 'Update your Vocorum, then open the link again.', (s: any) => ({ ...s, features: s.features.filter((x: string) => x !== 'connect-v1') })],
+  ['another’s', 'Only the owner of this Vocorum can connect with others.', (s: any) => ({ ...s, hub_owner: false })],
+] as const)('a link opened outside the app where the hub is %s: said in one line, with what to do', async (_, words, is) => {
+  const p = await f.page('phone', { theme: 'dark' }, { ios: true, touch: true })
+  let holds: string | null = `vocorum://connect/${'Made-Up_'.repeat(14)}`
+  await p.exposeFunction('took', () => { holds = null })
+  await p.route('**/app/info', (route) => route.fulfill({ json: { version: '0.2.116', platform: 'ios', paired: true, signedOut: false, origin: f.origin, device: 'phone', pendingLink: null, connectLink: holds, features: [...IOS_APP_FEATURES, 'connect-link'] } }))
+  await p.addInitScript(() => { const app = (window as any).__TAURI_INTERNALS__, invoke = app.invoke; app.invoke = (cmd: string, args: unknown) => (cmd === 'connect_taken' ? (window as any).took() : invoke(cmd, args)) })
+  try {
+    await rewriteState(p, is as never)
+    await f.go(p, `#/c/${f.demo.website.id}`)
+    const said = p.getByText(words.replace(/\.$/, ''), { exact: false })
+    await said.waitFor()
+    await atRest(p); await still(p, `phone-opened-${_.replace(/\W/g, '')}`)
+    expect(await p.getByRole('dialog').count()).toBe(0)
+  } finally { await p.context().close() }
+}, 60_000)
+
+test.skipIf(!ready)('a Yes on one device: the chat stands in the list of the others, and theirs is told by name', async () => {
+  const eve = await side('Eve', relay.url, folders.dir), phone = await f.page('phone', { theme: 'dark' }, { ios: true, touch: true }), desk = await f.page('desktop')
+  friends.push(eve)
+  try {
+    for (const p of [phone, desk]) await f.go(p, `#/c/${f.demo.website.id}`)
+    await desk.getByRole('button', { name: 'Direct Messages' }).click()
+    await backToList(phone)
+    await phone.getByRole('button', { name: 'Direct Messages' }).tap()
+    const { link } = (await eve.device.json('/client/friends/link', { method: 'POST', json: {} })) as { link: string }
+    await phone.evaluate(async (link) => { await fetch('/client/friends', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ link }) }) }, link)
+    for (const p of [phone, desk]) await p.locator('.dm-row', { hasText: 'Eve' }).first().waitFor()
+  } finally { await phone.context().close(); await desk.context().close() }
+}, 90_000)

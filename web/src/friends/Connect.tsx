@@ -1,9 +1,10 @@
 // Connect with someone (docs/connect.md): one dialog. He makes a link and sends it, or puts in the one he was sent, sees
 // whose it is, and says yes. What went wrong is said in the hub's own words.
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ClipboardEvent } from 'react'
 import type { Message } from '../api.ts'
 import { api, ApiError } from '../api.ts'
+import { connectLinkIn } from '../../../src/connect-words.ts'
 import { Avatar } from '../Avatar.tsx'
 import { Confirm } from '../Confirm.tsx'
 import { Dialog } from '../Dialog.tsx'
@@ -38,7 +39,7 @@ export function ConnectHost() {
       if (!link) return
       await invoke('connect_taken', { link })
       if (mayConnect()) setOpen((was) => ({ link, n: (was?.n ?? 0) + 1 })) // The same one pressed again is looked at again.
-      else store.fail(store.data.state?.hub_owner ? 'Your Vocorum cannot connect with others yet.' : 'Only the owner of this Vocorum can connect with others.')
+      else store.fail(!store.data.state?.hub_owner ? 'Only the owner of this Vocorum can connect with others.' : store.data.state.features?.includes('connect-off') ? 'Connect is off in your Vocorum. An agent on its computer can switch it on.' : 'Update your Vocorum, then open the link again.')
     }).catch(() => {})
     look()
     window.addEventListener('vocorum-connect-link', look)
@@ -129,6 +130,13 @@ function Links({ link: opened, onSent, onClose }: { link: string | undefined; on
     })
   }
   useEffect(() => { if (opened) put(opened) }, [])
+  // Read before the field makes one line of it: the words under the link would become its last letters.
+  const pasted = (e: ClipboardEvent<HTMLInputElement>) => {
+    const link = connectLinkIn(e.clipboardData.getData('text/plain'))
+    if (!link) return
+    e.preventDefault()
+    put(link)
+  }
   const scan = async () => {
     const text = await scanQr('connect').catch(() => null), link = text && connectLinkOf(text)
     if (link) put(link)
@@ -143,7 +151,7 @@ function Links({ link: opened, onSent, onClose }: { link: string | undefined; on
       <OneOffRows of="person" ways={others} until={ends} onEnd={end} />
       <label className="field">
         <span className="field-label">Got a link?</span>
-        <PasteField value={text} asks={looks} placeholder="Paste it here" autoComplete="off" onChange={(e) => put(e.target.value)} />
+        <PasteField value={text} asks={looks} placeholder="Paste it here" autoComplete="off" onChange={(e) => put(e.target.value)} onPaste={pasted} />
       </label>
       {canScan() && <PressButton className="button" icon="camera" onPress={scan}>Scan QR Code</PressButton>}
       <FormError retry={refused?.retry}>{refused?.words}</FormError>

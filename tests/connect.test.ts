@@ -4,6 +4,8 @@ import fs from 'node:fs'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { connected, side, type Side } from './connect-kit.ts'
 import { P } from '../src/access.ts'
+import { connectLink } from '../src/connect.ts'
+import { connectLinkIn } from '../src/connect-words.ts'
 import { maskSecrets } from '../src/mask-secrets.ts'
 import { waitFor } from './helpers.ts'
 import { fakeRelay } from './pass-kit.ts'
@@ -45,6 +47,26 @@ test('the link is for one, for a day, and says no more than that it is over', as
     expect((await yes({ link: own.link })).status).toBe(409)
   } finally { await max.t.cleanup() }
 }, 60_000)
+
+test('the link is found in what was copied with it, and what is none says so', () => {
+  const made = (name: string, ago = 0) => connectLink({ peer: 'ab'.repeat(32), secret: crypto.randomBytes(32).toString('base64url'), madeAt: Date.now() - ago, relay: 'https://relay.example.com/', name })
+  const link = made('Sam'), folded = (n: number, before = '') => link.match(new RegExp(`.{1,${n}}`, 'g'))!.map((l) => before + l)
+  for (const text of [link, `Paste this:\n${link}\nSee you`, `“${link}”`, `‘${link}’.`, `(${link})`, `<${link}>`, link.replace('vocorum', 'Vocorum'), `${made('Sam', 3_600_000)}\n${link}`, `${link} ${made('Sam', 3_600_000)}`,
+    folded(76).join('\n'), [...folded(70, '> '), '> See you'].join('\r\n'), [...folded(64), '', 'Sent from a phone'].join('\n')]) expect(connectLinkIn(text), text).toBe(link)
+  for (const text of ['', 'Paste this in Vocorum', link.slice(0, 90), 'vocorum://pair?h=hub.example', `vocorum://connect/a${'\na'.repeat(3_000_000)}`, `https://example.com/${link.slice(18)}`]) expect(connectLinkIn(text), text.slice(0, 99)).toBeNull()
+})
+
+test('both have a link of the other and say yes at the same moment: one chat each', { timeout: 60_000 }, async () => {
+  const [ann, ben] = await Promise.all([side('Ann', relay.url, folders.dir), side('Ben', relay.url, folders.dir)])
+  try {
+    const links = await Promise.all([ann, ben].map(async (s) => (await s.device.json('/client/friends/link', { method: 'POST', json: {} })).link as string))
+    const both = await Promise.allSettled([ann.device.json('/client/friends', { method: 'POST', json: { link: links[1] } }), ben.device.json('/client/friends', { method: 'POST', json: { link: links[0] } })])
+    expect(both.map((r) => r.status)).toEqual(['fulfilled', 'fulfilled'])
+    for (const s of [ann, ben]) expect(s.hub.friends.all().map((f) => f.state)).toEqual(['on'])
+    await ann.say('both')
+    await waitFor(async () => (await ben.chat()).includes('friend: both'))
+  } finally { await Promise.all([ann.t.cleanup(), ben.t.cleanup()]) }
+})
 
 test('a new name is there at once', async () => {
   const name = async () => (await robin.device.json('/client/friends')).friends[0].name

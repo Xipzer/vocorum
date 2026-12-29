@@ -15,7 +15,7 @@ import { HttpError } from './auth.ts'
 import type { Viewer } from './client-api.ts'
 import { CAN, FriendCalls } from './connect-calls.ts'
 import { FriendBox } from './connect-box.ts'
-import { friendUsername, MOST_FILE, TOO_LARGE_FOR_FRIEND } from './connect-words.ts'
+import { connectLinkIn, friendUsername, MOST_FILE, TOO_LARGE_FOR_FRIEND } from './connect-words.ts'
 import { FriendJobs } from './connect-jobs.ts'
 import type { Hub } from './hub.ts'
 import { match, readJson } from './http.ts'
@@ -27,10 +27,11 @@ import { writeWhole } from './whole-file.ts'
 
 /** In /client/state features: this hub can connect with another now. */
 export const CONNECT_FEATURE = 'connect-v1'
+/** It knows how, and its config has it off: said to who opens a link. */
+export const CONNECT_OFF = 'connect-off'
 const DAY = 24 * 60 * 60_000, MOST_FRIENDS = 100, MOST_LINKS = 10, MOST_PLACES = 10, FIRST_AGAIN = 5_000, LAST_AGAIN = 5 * 60_000, BYE = 2_000, ANSWERS = 8_000
 /** How long the end is kept to be told to one who was away, and how long once he was: an answer may be lost, and he asks again. */
 const UNTOLD = 30 * DAY, TOLD = 3 * LAST_AGAIN
-const LINK = /vocorum:\/\/connect\/([A-Za-z0-9_-]{90,800})/
 
 /** `id`: his number here, `peer`: the key of his hub. `acked`: how far he has heard this side, `heard`: how far he was heard. `last`: the newest number in his box.
  *  `still`: messages he has heard of, whose files his hub is still fetching. `untold`: until when the end waits here to be told to him. */
@@ -51,8 +52,9 @@ export function connectLink({ peer, secret, madeAt, relay, name }: Link) {
   return `vocorum://connect/${Buffer.concat([Buffer.from([1]), Buffer.from(peer, 'hex'), Buffer.from(secret, 'base64url'), at, Buffer.from([to.length]), to, Buffer.from(called)]).toString('base64url')}`
 }
 export function readLink(text: string): Link | null {
-  const b = Buffer.from(LINK.exec(text)?.[1] ?? '', 'base64url')
-  if (b.length < 71 || b[0] !== 1 || b.length < 70 + b[69]!) return null
+  const link = connectLinkIn(text)
+  if (!link) return null
+  const b = Buffer.from(link.slice('vocorum://connect/'.length), 'base64url')
   return { peer: b.subarray(1, 33).toString('hex'), secret: b.subarray(33, 65).toString('base64url'), madeAt: b.readUInt32BE(65) * 60_000, relay: b.subarray(70, 70 + b[69]!).toString(), name: named(b.subarray(70 + b[69]!).toString()) }
 }
 
@@ -66,6 +68,7 @@ export class Friends {
   /** Said yes to just now: the other side may ask before it is written down here. */
   private saying = new Map<string, Promise<unknown>>()
   private lets: Promise<unknown> = Promise.resolve()
+  private making: Promise<unknown> = Promise.resolve()
   private started = false
   private owed: NodeJS.Timeout | null = null
   readonly box: FriendBox
@@ -172,7 +175,13 @@ export class Friends {
   }
 
   /** Both now know each other's key. One who was a friend before is the same person again, in the same chat. */
-  private async befriend(peer: string, owner: string, name: string, link?: string): Promise<Friend> {
+  private befriend(peer: string, owner: string, name: string, link?: string): Promise<Friend> {
+    // One at a time: each has a link of the other and both say yes at the same moment, so he comes in here from both ends.
+    const next = this.making.then(() => this.make(peer, owner, name, link))
+    this.making = next.catch(() => {})
+    return next
+  }
+  private async make(peer: string, owner: string, name: string, link?: string): Promise<Friend> {
     // With it goes a place of the link: stopped between the two, it would open for one more.
     const used = (id: string) => (link ? [{ sql: 'UPDATE friend_links SET used = used + 1 WHERE hash = ?', args: [link] }, { sql: 'INSERT INTO friend_link_uses (hash, peer, friend) VALUES (?, ?, ?)', args: [link, peer, id] }] : [])
     const old = this.byPeer.get(peer)
@@ -415,8 +424,8 @@ export class Friends {
   }
 
   private read(body: Record<string, unknown>) {
-    const link = readLink(typeof body['link'] === 'string' ? body['link'] : '')
-    if (!link) throw new HttpError(400, 'This link is not whole. Copy it again.')
+    const text = typeof body['link'] === 'string' ? body['link'] : '', link = readLink(text)
+    if (!link) throw new HttpError(400, /vocorum:\/\/connect\//i.test(text) ? 'This link is not whole. Copy it again.' : 'There is no link to connect in it. Copy the whole message.')
     // Only the relay this hub knows: a link sends it nowhere else.
     if (link.relay !== this.relay) throw new HttpError(409, 'This link uses a way this Vocorum does not know.')
     if (link.madeAt + DAY < Date.now()) throw new HttpError(410, 'This link has expired. Ask for a new one.')
@@ -431,12 +440,17 @@ export class Friends {
     const link = this.read(body), first: First = { secret: link.secret, name: await this.nameOf(v.userId) }
     // A line of theirs may stand from before, and it asks no secret.
     if (way.open.has(link.peer)) way.drop(link.peer)
+    const was = this.byPeer.get(link.peer)?.state === 'on'
     const both = (async () => {
       // Its road, or this one, may be coming up only now.
       let a: Answer | null
       for (const until = Date.now() + ANSWERS; ;) {
         a = await way.ask(link.peer, null, first).catch(() => null)
-        if (a?.ok || a?.why === 'over' || Date.now() > until) break
+        if (a?.ok) break
+        // They said yes to a link of his at the same moment, and are in from their side.
+        const came = this.byPeer.get(link.peer)
+        if (!was && came?.state === 'on') return came
+        if (a?.why === 'over' || Date.now() > until) break
         await new Promise((r) => setTimeout(r, 500))
       }
       if (a?.why === 'over') throw new HttpError(410, 'This link has expired. Ask for a new one.')
