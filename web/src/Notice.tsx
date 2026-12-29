@@ -16,7 +16,7 @@ import { can, P } from './perms.ts'
 import { saysFailed } from './says-failed.ts'
 import { Sheet, usePress, type SheetSpec } from './Sheet.tsx'
 import { frameOf } from './guests/frames.ts'
-import { authorName, byId, dmName, firstPageIn, isDm, machineOf, mentionsUser, onIncoming, rolesHere, stillToCome, store, THREAD_TYPES, useStore, writerMachine } from './store.ts'
+import { authorName, byId, dmName, firstPageIn, isDm, machineOf, mentionsUser, onIncoming, rolesHere, snowflakeGt, stillToCome, store, THREAD_TYPES, useStore, writerMachine } from './store.ts'
 import { carried, messageWords, plain } from './text.ts'
 import { handling } from './perf.ts'
 import { focusHome } from './live-rows.ts'
@@ -49,6 +49,8 @@ function source(shown: Shown) {
   const { state, messages } = store.data
   if (!state || !shown.viewer()) return
   const { channel_id, id } = shown.message
+  // Read meanwhile, here or on another device: it has said what it came for.
+  if (store.data.seen[channel_id] && !snowflakeGt(id, store.data.seen[channel_id])) return
   const channel = destination(state, channel_id)
   if (!channel) return
   const page = messages[channel_id]
@@ -123,7 +125,7 @@ export function Notice({ state, current, onOpen }: { state: HubState; current: s
           show({ ...item, message: data })
         }
       }
-      if (store.data.pendingAccess || type.startsWith('CHANNEL_') || type.startsWith('THREAD_')) check()
+      if (store.data.pendingAccess || type === 'MESSAGE_ACK' || type.startsWith('CHANNEL_') || type.startsWith('THREAD_')) check()
     })
     return () => { dismissPreview.delete(dismiss); incoming(); snapshot(); event() }
   }, [])
