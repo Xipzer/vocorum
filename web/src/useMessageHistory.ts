@@ -454,7 +454,7 @@ export function useMessageHistory(channel: string, entry: ChannelMessages | unde
   // The gap nearest to what he sees, no further than `within` px.
   const gapFrom = useRef((_: HTMLElement, __?: number): { after: string; distance: number; fromNewer: boolean } | undefined => undefined)
   gapFrom.current = (el, within = Infinity) => {
-    if (paused() || landing.current || !el.clientHeight || !entry?.gaps?.length || dragging.current) return undefined
+    if (!entry?.gaps?.length || paused() || landing.current || !el.clientHeight || dragging.current) return undefined
     const view = el.getBoundingClientRect()
     let nearest: { after: string; distance: number; fromNewer: boolean } | undefined
     for (const mark of el.querySelectorAll<HTMLElement>('[data-gap]')) {

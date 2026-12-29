@@ -3351,11 +3351,19 @@ export function Chat({
   // under them moves them up. The last may be the outline of what comes, and go as it does.
   const lastRows = useRef<{ whole: boolean; width: number; height: number; rows: Array<{ row: HTMLElement; y: number }> }>({ whole: false, width: 0, height: 0, rows: [] })
   const standsAt = (el: HTMLElement, row: HTMLElement) => row.offsetTop - roomIn(el)
-  const noteLast = (el: HTMLElement, whole = lastRows.current.whole) => {
+  // `go`: from where they stood before they go to where they stand. That is set off once all is measured: after it each measure has
+  // the styles of all rows on their way worked out first.
+  const noteLast = (el: HTMLElement, whole = lastRows.current.whole, go = false) => {
+    // Buttons answered in the last row he saw: what they leave and what comes under them is one way, not first down, then up.
+    // Their own way is over before anything is measured: the rows stand by it.
+    const had = go && lastRows.current.rows[0]
+    if (had && had.row.isConnected && follow.rises(el)) for (const run of had.row.getAnimations()) if (run.id === ANSWERED) run.cancel()
     const rows: Array<{ row: HTMLElement; y: number }> = []
     let row = follow.state === 'end' ? content.current?.lastElementChild : null
     for (; row && rows.length < 3; row = row.previousElementSibling) if (row instanceof HTMLElement) rows.push({ row, y: standsAt(el, row) })
-    lastRows.current = { whole, width: el.clientWidth, height: paneOf(el), rows }
+    const now = { whole, width: el.clientWidth, height: paneOf(el), rows }
+    if (go) goes(el)
+    lastRows.current = now
     for (const part of ways.current.keys()) ways.current.set(part, part.offsetHeight)
   }
   // What in the last row, or under it, is on a way of its own to another height (buttons that fold to his answer, the line
@@ -3381,8 +3389,6 @@ export function Chat({
   const goes = (el: HTMLElement) => {
     const last = lastRows.current.rows.find(({ row }) => row.isConnected)
     if (!last) return
-    // Buttons answered in the last row he saw: what they leave and what comes under them is one way, not first down, then up.
-    if (last === lastRows.current.rows[0] && follow.rises(el)) for (const run of last.row.getAnimations()) if (run.id === ANSWERED) run.cancel()
     let by = last.y - standsAt(el, last.row) - (lastRows.current.height - paneOf(el))
     if (Math.abs(by) < 1) return
     const were = ways.current, now = growing(el, last.row)
@@ -3397,7 +3403,7 @@ export function Chat({
     // Two heights rounded to a pixel each.
     if (Math.abs(by) > (were.size ? 1 : 0) && follow.rise(el, by, fadeUnder(el))) rose.current = by
   }
-  const rose = useRef(0), wasStale = useRef(false)
+  const rose = useRef(0), wasStale = useRef(false), setsOff = useRef<() => void>(undefined)
   // Whose words are being written on: a message grows with them at once, line by line, and all of the chat with it.
   const written = useRef(new Set<string>())
   const wordsOf = useRef(new Map<string, Message>())
@@ -3476,17 +3482,18 @@ export function Chat({
     const now = renderedTail.current, words = lastWords.current, stood = words && had.get(words.id), newest = entry?.list.findLast((m) => !m.board_carrier)
     lastWords.current = newest && { id: newest.id, text: newest.content }
     // What a page brings is there at once. What changes in the messages meanwhile, by his press too, goes as ever (fitted).
+    let go = false
     if (atNewest && page && lastRows.current.whole && before && now && before.channel_id === channel.id) {
       const wrote = now.author.id === state.me.id && [0, 19].includes(now.type)
       const news = snowflakeGt(now.id, before.id)
       if (news ? !wrote && !startsQueued(now) && Date.now() - new Date(snowflakeDate(now.id)).getTime() < NEWS_MS
-        : now.id !== before.id || (newest?.id === words?.id && (newest?.content === words?.text || isToolOnly(newest!) || (stood && turned(stood, newest!)) || answer))) goes(el)
+        : now.id !== before.id || (newest?.id === words?.id && (newest?.content === words?.text || isToolOnly(newest!) || (stood && turned(stood, newest!)) || answer))) go = true
     }
     // With the hub away newer ones may be missing, and those come at once; what the app itself says there glides all the same.
-    noteLast(el, stands)
     measure(el, before?.channel_id === channel.id)
     entryDrawn.current = onEntry
     readVisibleEnd()
+    setsOff.current = () => noteLast(el, stands, go)
     if (entry && before && before.id !== renderedTail.current?.id && before.channel_id === channel.id) {
       for (const m of entry.list) if (snowflakeGt(m.id, before.id) && startsQueued(m)) comesFromQueue(el, m.id)
     }
@@ -3902,11 +3909,10 @@ export function Chat({
       // Before anything is written: the list has its places.
       moved.seen(shownList.current, true)
       const last = whole ? undefined : before.rows.find(({ row }) => row.isConnected)
-      if (whole) goes(el)
-      // What set out in the chat's first moment is on its way already as that is over.
-      else if (last) ways.current = new Map(growing(el, last.row).map((part) => [part, part.offsetHeight]))
-      noteLast(el)
       underLine(el)
+      // What set out in the chat's first moment is on its way already as that is over.
+      if (last) ways.current = new Map(growing(el, last.row).map((part) => [part, part.offsetHeight]))
+      noteLast(el, undefined, whole)
       // What changes elsewhere than at the end goes there too, unless it is on a way of its own already, or his. Of a list that
       // came to its end only by the change (its last messages deleted) the last rows go so as well.
       const words = [...written.current], risen = rose.current
@@ -4247,6 +4253,11 @@ export function Chat({
     const el = scroller.current
     if (ahead && el && !placing.current(el)) measure(el)
   }, [ahead])
+  // The last of them: what is on its way costs whatever is measured after it.
+  useLayoutEffect(() => {
+    setsOff.current?.()
+    setsOff.current = undefined
+  })
   const markRead = () => {
     setCaughtUp(true)
     store.markSeen(channel.id)
