@@ -7,7 +7,7 @@
 //   went past another (a thread that rose in its list) went there on its own, and the next is asked. While he presses on
 //   something, that alone is the anchor. It still is for a moment after the click, where something above it goes: a page picked in the
 //   list at the side of Settings stays under his pointer as the parts of the one before it fold. What comes above it ("Show more") is
-//   what he pressed it for.
+//   what he pressed it for. A button that became something else ("Make a code") is none any more, and what was round it never was.
 // - A row leaving near the end cannot pull the view up under the reader: room is kept at the foot, before the browser fits the
 //   list to its new end. Only as much as holds what is in view where it is, and none where something in the box takes its size from
 //   what that leaves (it would shrink with it, and ask for more). It gets less by as much as he scrolls away from it, and none
@@ -27,12 +27,14 @@
 // - while it is pulled past an end: it springs back to where it was, and that is no scroll of his;
 // - where somebody gives it a place (a jump, the arrow keys, a page that goes on its way): that is the new one to hold.
 
-import { useLayoutEffect, type RefObject } from 'react'
+import { useLayoutEffect, useRef, type RefObject } from 'react'
 import { followsByItself, MOMENT } from './follow.ts'
 import { followTouch, SLOP } from './gesture.ts'
+import { reducedMotion } from './motion.ts'
 import { listen } from './perf.ts'
-import { glidesBy, placeIn } from './rows-glide.ts'
-import { changedAbove, changedIn, GIVE, offTop, placed, putRight, scrollerOf, scrolls, stoodAt } from './scroller.ts'
+import { GLIDE, glidesBy, placeIn } from './rows-glide.ts'
+import { changedAbove, changedIn, GIVE, offTop, placed, putRight, roomIn, scrollerOf, scrolls, stoodAt } from './scroller.ts'
+import { CONTROL } from './stray-selection.ts'
 
 // A scrollTop correction cancels a native smooth scroll, even if it only
 // adjusts for one inserted row. While travelling, remember instead of moving.
@@ -41,19 +43,30 @@ const travelling = new WeakMap<Element, { done: () => void; over: Promise<void> 
 export const travellingList = (el: Element) => travelling.has(el)
 /** That run's end, for what must wait for it. */
 export const travelOver = (el: Element) => travelling.get(el)?.over
-export function scrollList(el: Element, run: () => void, target?: Element) {
+/** `el` sets out on such a run. `stop`: what ends with it, by itself or as he presses or scrolls. */
+function setsOut(el: Element, stop: () => void) {
   travelling.get(el)?.done()
-  const listeners = new AbortController()
+  const listeners = new AbortController(), interrupt = { signal: listeners.signal, capture: true, passive: true }
   let ended = () => {}
   const over = new Promise<void>((resolve) => { ended = resolve })
-  let timer: number, frame = 0
   const done = () => {
-    clearTimeout(timer)
-    cancelAnimationFrame(frame)
+    stop()
     listeners.abort()
     travelling.delete(el)
     ended()
   }
+  travelling.set(el, { done, over })
+  document.addEventListener('pointerdown', done, interrupt)
+  listen(document, 'wheel', done, interrupt)
+  document.addEventListener('keydown', done, interrupt)
+  return { done, signal: listeners.signal }
+}
+export function scrollList(el: Element, run: () => void, target?: Element) {
+  let timer: number, frame = 0
+  const { done, signal } = setsOut(el, () => {
+    clearTimeout(timer)
+    cancelAnimationFrame(frame)
+  })
   const settle = () => {
     done()
     // A growing list can move the destination past the old scroll limit.
@@ -76,15 +89,43 @@ export function scrollList(el: Element, run: () => void, target?: Element) {
     cancelAnimationFrame(frame)
     frame = requestAnimationFrame(() => { frame = requestAnimationFrame(() => (el.scrollTop === was ? settle() : moving())) })
   }
-  travelling.set(el, { done, over })
-  const interrupt = { signal: listeners.signal, capture: true, passive: true }
-  document.addEventListener('pointerdown', done, interrupt)
-  listen(document, 'wheel', done, interrupt)
-  document.addEventListener('keydown', done, interrupt)
-  el.addEventListener('scrollend', stopped, { signal: listeners.signal })
-  listen(el, 'scroll', moving, { signal: listeners.signal, passive: true })
+  el.addEventListener('scrollend', stopped, { signal })
+  listen(el, 'scroll', moving, { signal, passive: true })
   moving()
   run()
+}
+
+/** What his press made (a code where its button stood at the foot of a page, a form) is seen whole: its page goes there by the least
+ *  way, and no way at all where it is. Of one that is taller than the view he sees the top. It goes by the clock of what grows round it
+ *  (card-grows.ts): both set off with the same frame, so all he sees goes in one move, and the page is never too short for it on its way. */
+export function showWhole(made: HTMLElement) {
+  const box = scrollerOf(made)
+  // A chat goes to its end by rules of its own. And he may have gone on from there before it came.
+  if (hasOwn(box) || holders.get(box)?.inHand()) return
+  // What went or came over it in the same step is made up for first.
+  putRight.get(box)?.()
+  made.dataset['made'] = ''
+  const { scrollMarginTop, scrollMarginBottom, backgroundColor, paddingBottom } = getComputedStyle(made), top = placeIn(box)(made) - box.clientTop
+  // It ends with its last part, or with its ground.
+  const past = top + made.offsetHeight - (/, 0\)$/.test(backgroundColor) ? px(paddingBottom) : 0) - box.clientHeight
+  if (top > -1 && past < 1) return
+  const toTop = top - px(scrollMarginTop), toFoot = past + px(scrollMarginBottom), from = box.scrollTop
+  const way = top < 0 ? toTop : Math.max(0, Math.min(toTop, toFoot)), to = Math.max(0, Math.min(roomIn(box), Math.round(from + way)))
+  if (Math.abs(to - from) < 1) return
+  if (reducedMotion() || document.hidden) return void (box.scrollTop = to)
+  const clock = new Animation(new KeyframeEffect(null, null, GLIDE))
+  let frame = 0
+  const { done } = setsOut(box, () => { cancelAnimationFrame(frame); clock.cancel() })
+  const step = () => {
+    const { progress } = clock.effect!.getComputedTiming()
+    box.scrollTop = from + (to - from) * (progress ?? 1)
+    if (progress !== null) return void (frame = requestAnimationFrame(step))
+    done()
+    // Something came in over it on the way, or it got longer yet.
+    if (made.isConnected) showWhole(made)
+  }
+  clock.play()
+  frame = requestAnimationFrame(step)
 }
 
 type Mark = { row: Element; top: number; /** What stood right over it, and over each box it is in. */ over: Element[] }
@@ -93,8 +134,10 @@ type Holder = {
   heard: (records: MutationRecord[]) => void
   /** What he presses in it, until null. */
   press: (row: Element | null) => void
-  /** What he has pressed in it just now. */
-  clicked: (row: Element) => void
+  /** What he has just clicked in it, or the part of that under his pointer. */
+  clicked: (part: Element) => void
+  /** He moves it, or it goes on from there. */
+  inHand: () => boolean
   /** What is in it is another list from now on. */
   again: () => void
   atRest: (run: () => void) => void
@@ -158,6 +201,13 @@ const inOrder = ({ row, over }: Mark, i: number, marks: Mark[]) =>
   && marks.every(({ row: other }, n) => n === i || (n < i ? precedes(other, row) : precedes(row, other)))
 
 const isThere = ({ row }: Mark) => row.isConnected
+
+const says = (control: Element) => `${control.localName} ${control.getAttribute('role')} ${(control.getAttribute('aria-label') ?? control.textContent!).trim()}`
+/** What he pressed is gone: the same control drawn anew came in with the change that took it, and no second one like it. */
+const drawnAgain = ({ row }: Mark, records: MutationRecord[]) => {
+  const same = new Set([...cameIn(records)].flatMap((box) => [box, ...box.querySelectorAll(row.localName)]).filter((one) => says(one) === says(row)))
+  return same.size === 1 ? [...same][0] : undefined
+}
 
 /** How tall the rows are that came with these changes. */
 const cameIn = (records: MutationRecord[]) => new Set(records.flatMap((r) => [...r.addedNodes]).filter((n): n is HTMLElement => n instanceof HTMLElement && n.isConnected))
@@ -251,8 +301,8 @@ const endOf = (box: Element) => {
 function hold(el: HTMLElement): Holder {
   el.style.overflowAnchor = 'none'
   // `behind`: the row over the first of them, of which he sees only the end, and how much he sees over that first one.
-  // `boxes`: where the boxes begin that these stand in. `clicked`: what he has just pressed, and each box it is in, from within: the click
-  // can draw the first of them anew.
+  // `boxes`: where the boxes begin that these stand in. `clicked`: what he has just pressed, from the part under his pointer on, which the
+  // click can draw anew, to all of it.
   let anchors: Mark[] = [], behind: Mark | undefined, sliver = 0, pressed: Mark | undefined, boxes = new Map<Element, number>()
   let clicked: Mark[] = [], clickedAt = 0
   const log = el.matches(LOG)
@@ -494,6 +544,11 @@ function hold(el: HTMLElement): Holder {
       else if (!there(drawn).length && performance.now() - turnedAt < DRAWN_MS) drawn = drawnAnew(el, homes)
     }
     const place = placeIn(el), from = (a: Mark) => place(a.row) - a.top
+    const control = clicked.at(-1)
+    if (control && !isThere(control)) {
+      const row = drawnAgain(control, records)
+      clicked = row ? [{ ...control, row }] : []
+    }
     const click = !held && !moving && !across && pressing ? clicked.find(isThere) : undefined
     // (Also by less than a pixel: a fold sets off by such steps.)
     const wake = click && from(click) + now - at <= -0.05 && inOrder(click, 0, [click])
@@ -628,12 +683,17 @@ function hold(el: HTMLElement): Holder {
       pressed = row && !pinned(row, el) ? { row, top: 0, over: [] } : undefined
       presses()
     },
-    clicked(row) {
+    clicked(part) {
       clicked = []
       clickedAt = performance.now()
-      if (!pinned(row, el)) for (let part = row; part !== el; part = part.parentElement!) clicked.push(mark(part, 0))
+      const all = part.closest(CONTROL) ?? part
+      if (!pinned(part, el)) for (let at = part; at !== el; at = at.parentElement!) {
+        clicked.push(mark(at, 0))
+        if (at === all) break
+      }
       presses()
     },
+    inHand: () => inHand(el) || (moving && byHand),
     again() {
       clicked = []
       lifts(0)
@@ -698,6 +758,16 @@ export const whenListRests = (list: HTMLElement, run: () => void) => {
   const holder = holders.get(scrollerOf(list))
   if (holder) holder.atRest(run)
   else run()
+}
+
+/** What a press makes in a page is seen whole as it comes, and as another comes in its place. `of`: which one stands there now, none for
+ *  nothing. What is there as its page opens is not of his making: that stays as it opens. */
+export function useSeenWhole(made: RefObject<HTMLElement | null>, of: unknown) {
+  const was = useRef(of)
+  useLayoutEffect(() => {
+    if (of && of !== was.current && made.current) showWhole(made.current)
+    was.current = of
+  }, [of])
 }
 
 /** Another list stands in it now, where it is to stand: nothing is held in it of where the one before stood. */

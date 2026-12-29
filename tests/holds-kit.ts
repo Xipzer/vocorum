@@ -208,3 +208,46 @@ export const heldBoxes = async (p: Page, wants: (box: string) => boolean = () =>
   }
   return out
 }
+
+type Went = { /** How far down each stood in every picture: what stands over it, and the foot of the box that grows round it, as far as it is seen. */ over: number[]; foot: number[]; /** At the end: how much of the view is over its first part, and under its last. */ room: { over: number; under: number }; /** How far the page went. */ by: number }
+/** What a press makes in a page that scrolls, in every picture from now on, until `madeWhole` asks. `first`, `last`: its first and its last part,
+ *  once it is there. `over`: something that stands over it all the while. `grows`: the box that gets taller for it. */
+export const watchMade = (p: Page, { first, last, over, grows = '' }: { first: string; last: string; over: string; grows?: string }) => p.evaluate(({ first, last, over, grows }) => {
+  const w = window as unknown as { made?: { seen: () => number; read: () => Went } }, find = (selector: string) => [...document.querySelectorAll<HTMLElement>(selector)].filter((e) => e.getClientRects().length).at(-1)
+  const mark = find(over)!
+  let view: HTMLElement = mark
+  while (view.parentElement && !/auto|scroll/.test(getComputedStyle(view).overflowY)) view = view.parentElement
+  // Slowly, all that moves alike: a busy computer draws what lies between, too.
+  const { animate } = Element.prototype, { play } = Animation.prototype, slow = (it: Animation) => { it.playbackRate = 0.25; return it }
+  Element.prototype.animate = function (...of) { return slow(animate.apply(this, of)) }
+  Animation.prototype.play = function () { play.call(slow(this)) }
+  const from = view.scrollTop, went = { over: [] as number[], foot: [] as number[] }, at = (y: number) => Math.round((y - view.getBoundingClientRect().top) * 10) / 10
+  let on = true, seen = 0
+  const look = () => {
+    if (!on) return
+    if (find(last)) seen++
+    went.over.push(at(mark.getBoundingClientRect().top))
+    if (grows) went.foot.push(Math.min(view.clientHeight, at(find(grows)!.getBoundingClientRect().bottom)))
+    next()
+  }
+  const next = () => { requestAnimationFrame(() => { const end = new ResizeObserver(() => { end.disconnect(); look() }); end.observe(document.documentElement) }) }
+  next()
+  w.made = {
+    seen: () => seen,
+    read: () => { on = false; return { ...went, room: { over: at(find(first)!.getBoundingClientRect().top), under: Math.round((view.clientHeight - at(find(last)!.getBoundingClientRect().bottom)) * 10) / 10 }, by: Math.round(view.scrollTop - from) } },
+  }
+}, { first, last, over, grows })
+export async function madeWhole(p: Page, ms = 1500): Promise<Went> {
+  await p.waitForFunction(() => (window as unknown as { made: { seen: () => number } }).made.seen() > 0)
+  await p.waitForTimeout(ms)
+  await p.waitForFunction(() => (window as unknown as { made: { seen: () => number } }).made.seen() > 6, undefined, { timeout: 20_000 })
+  return await p.evaluate(() => (window as unknown as { made: { read: () => Went } }).made.read())
+}
+/** So far one of these went back at most, on its way from the first place to the last. */
+export const wayBack = (at: number[]) => {
+  if (!at.length) return 0
+  const on = Math.sign(at.at(-1)! - at[0]!) || 1
+  let far = -Infinity, back = 0
+  for (const y of at) { far = Math.max(far, y * on); back = Math.max(back, far - y * on) }
+  return Math.round(back * 10) / 10
+}

@@ -5,7 +5,8 @@
 // Firefox opens its own menu for Shift and a right click and tells the page nothing of it: there Shift counts at the row.
 import { isMac } from './columns.ts'
 
-const CONTROL = 'button, a[href], summary, select, label, [role="button"], [role="link"], [role="tab"], [role="switch"], [role="checkbox"], [role="radio"], [role="option"], [role^="menuitem"], [role="treeitem"]'
+/** What can be pressed. */
+export const CONTROL = 'button, a[href], summary, select, label, [role="button"], [role="link"], [role="tab"], [role="switch"], [role="checkbox"], [role="radio"], [role="option"], [role^="menuitem"], [role="treeitem"]'
 let stray = false
 
 export function installStraySelection() {

@@ -10,7 +10,7 @@ import { Icon, type IconName } from './icons.tsx'
 import { accentInk } from './accent.ts'
 import { cardGrows } from './card-grows.ts'
 import { useRowsGlide } from './rows-glide.ts'
-import { otherList } from './scroll-anchor.ts'
+import { otherList, useSeenWhole } from './scroll-anchor.ts'
 import { scrollerOf } from './scroller.ts'
 import { focusNow, openerNow, useBackEntry } from './layers.ts'
 import { away } from './gesture.ts'
@@ -106,11 +106,12 @@ export function Page({ title, stacked, children }: { title: string; stacked?: bo
 
 // `action`: the section's own buttons, at the right edge beside its title and note, as Discord
 // puts them (never alone on a line under the note). What an answer or a press adds to it or
-// takes from it moves what stands below in one short glide.
-export function Group({ title, note, action, children }: { title?: string; note?: ReactNode; action?: ReactNode; children?: ReactNode }) {
+// takes from it moves what stands below in one short glide. `made`: what a press has made in it, such as a code: then it is seen whole.
+export function Group({ title, note, action, made, children }: { title?: string; note?: ReactNode; action?: ReactNode; made?: unknown; children?: ReactNode }) {
   const box = useRef<HTMLElement>(null)
   useLayoutEffect(() => (box.current ? cardGrows(box.current) : undefined), [])
   useRowsGlide(box)
+  useSeenWhole(box, made)
   const head = (
     <>
       {title && <h3 className="settings-heading">{title}</h3>}

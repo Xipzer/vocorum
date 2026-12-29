@@ -2,7 +2,7 @@
 // And the line above his own card that tells of a computer that was added, or can be now, on every device of his: it is
 // what says so if it was not he.
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { api, type AddedComputer, type ComputerLine, type ComputersPage } from './api.ts'
 import { CommandLine } from './CommandLine.tsx'
 import { Confirm } from './Confirm.tsx'
@@ -14,6 +14,7 @@ import { NotLoaded } from './NotLoaded.tsx'
 import { PressButton } from './PressButton.tsx'
 import { Feedback, Unfolds, useFeedback } from './SettingsKit.tsx'
 import { thisSystem } from './SettingsPeople.tsx'
+import { useSeenWhole } from './scroll-anchor.ts'
 import { confirmed } from './step-up.ts'
 import { sessionActions } from './session-actions.ts'
 import { store, useStore } from './store.ts'
@@ -97,6 +98,8 @@ export function AddComputer({ onClose }: { onClose: () => void }) {
   const can = !page?.confirm || !native || appCan('add-computer')
   const command = line && (system === 'windows' ? line.windows : line.unix)
   const open = line !== null && !came && !over && left > 0
+  const steps = useRef<HTMLDivElement>(null)
+  useSeenWhole(steps, open && line.code)
   const foot = came ? came.connected && ((leave: () => void) => <button type="button" className="button primary" onClick={leave}>Done</button>)
     : open ? (leave: () => void) => <button type="button" className="button" disabled={ending} onClick={() => cancel(leave)}><Waits on={ending} failed={!!feedback.text}>Cancel</Waits></button>
       : page && !page.reach ? <button type="button" className="button success" onClick={() => { onClose(); sessionActions.settings?.('add-device') }}>Let my devices connect</button>
@@ -115,7 +118,7 @@ export function AddComputer({ onClose }: { onClose: () => void }) {
       {!page ? (loading.text ? <NotLoaded reads={read} meanwhile={<PageWaits label="Loading" />}>Couldn’t load your computers.</NotLoaded> : <PageWaits label="Loading" />)
         : came ? (
           <p className="add-computer-came" role="status">{came.connected ? <WaitLine done>{machineLabel(came.name)} is connected.</WaitLine> : <WaitLine>{machineLabel(came.name)} was added. Its agent is starting</WaitLine>}</p>
-        ) : open ? <>
+        ) : open ? <div ref={steps} className="add-computer-line">
           {page.page ? <>
             <p>Open this in a browser on the other computer. It needs Tailscale too.</p>
             <CommandLine text={page.page.replace('http://', '')} />
@@ -126,7 +129,7 @@ export function AddComputer({ onClose }: { onClose: () => void }) {
           <p role="status"><WaitLine>{now.line?.asking ? `${now.line.asking} is getting its agent` : 'Waiting for the computer'}</WaitLine></p>
           {page.page && <Unfolds label="Or paste a line there" open={bare} onOpen={setBare}><div className="add-computer-line">{byLine}</div></Unfolds>}
           <Feedback text={feedback.text} />
-        </> : <>
+        </div> : <>
           <p>{WARNING}</p>
           {line && <p role="status">{left > 0 ? 'That line does not work any more.' : 'The code expired.'}</p>}
           {!page.reach ? <p>Your other computers cannot reach this hub yet.</p> : !can ? <p>Update the app to do this here, or open Vocorum in a browser.</p> : <>

@@ -9,6 +9,7 @@ import { otherLetters, projectSlug } from '../../src/project-slug.ts'
 import { Avatar } from './Avatar.tsx'
 import { folderName, shares, shortPath, taken, useFolders, type AgentPlan, type ChannelAgentPlan } from './channel-agent.ts'
 import { Icon } from './icons.tsx'
+import { useSeenWhole } from './scroll-anchor.ts'
 import { machineName, nameOfChannel } from './store.ts'
 
 const HITS = 4
@@ -39,7 +40,7 @@ export function ChannelAgent({ agent, guildId, onChange, done }: { agent: Channe
     return () => { sized.disconnect(); body.removeEventListener('focusin', show) }
   }, [line])
   const { machine, machines, folder, directory, look, refused } = agent
-  useEffect(() => { if (open) box.current?.scrollIntoView({ block: 'nearest' }) }, [open])
+  useSeenWhole(box, open)
   if (!machines.length) return null
   const face = (name: string, size: 'panel' | 'inline') => <Avatar id={name} size={size} machine={name} immediate />
 

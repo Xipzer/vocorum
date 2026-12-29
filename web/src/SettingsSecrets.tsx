@@ -2,7 +2,7 @@
 // see. Names and uses are listed freely; a value is shown or changed only after a fresh passkey
 // (in the app, Face ID, Touch ID or Windows Hello). See docs/secrets-vault.md.
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { LIES, useTyped } from './kept.ts'
 import { api, type SecretInfo } from './api.ts'
 import { ConfirmElsewhere, useConfirmers } from './elsewhere.tsx'
@@ -17,6 +17,7 @@ import { knownSecrets, useKnown } from './known.ts'
 import { Outlines } from './Outlines.tsx'
 import { PasteField } from './PasteField.tsx'
 import { PressButton } from './PressButton.tsx'
+import { useSeenWhole } from './scroll-anchor.ts'
 import { Switch } from './Switch.tsx'
 import { machineName, store, useStore } from './store.ts'
 import { ageIn, dayMonth } from './time-format.ts'
@@ -78,10 +79,12 @@ function SecretRow({ secret, machines, onChanged }: SecretProps) {
   const { shown, value, setValue, allowed, setAllowed, feedback, here, show, save, remove, drop } = useSecret({ secret, onChanged })
   const [editing, setEditing] = useKept(`secret ${secret.name}, changed`, false)
   const [removing, setRemoving] = useState(false)
+  const row = useRef<HTMLDivElement>(null)
+  useSeenWhole(row, editing || shown)
   const last = secret.last_used ? `Last used ${ago(secret.last_used.at)} on ${machineName(secret.last_used.machine)}` : 'Never used'
   const where = secret.machines.length ? `Agents on ${secret.machines.map(machineName).join(', ')}` : 'No agent may use it yet'
   return (
-    <div className="settings-list-row settings-secret">
+    <div ref={row} className="settings-list-row settings-secret">
       <div className="settings-item-text">
         <div className="settings-label">
           <code>{secret.name}</code>

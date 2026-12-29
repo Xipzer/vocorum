@@ -6,6 +6,7 @@ import { afterAll, afterEach, beforeAll, expect, test } from 'vitest'
 import { appKeyboard, behaviour, ready, startFold, type Fold, type Size } from './fold-kit.ts'
 import { folderKimaki } from './folder-kimaki.ts'
 import { memberDevice, shownText, shownTexts, waitFor } from './helpers.ts'
+import { madeWhole, watchMade, wayBack } from './holds-kit.ts'
 import { initHub } from '../src/config.ts'
 
 let f: Fold
@@ -357,4 +358,20 @@ test.skipIf(!behaviour)('a computer that is away: it is said, and the channel is
   } finally {
     await p.context().close()
   }
+}, 60_000)
+
+test.skipIf(!ready)('what the line opens on a low screen is seen whole after one move', async () => {
+  const { p, line } = await opened('desktop', { motion: true })
+  try {
+    await p.setViewportSize({ width: 1200, height: 520 })
+    await line.waitFor()
+    await p.waitForTimeout(500)
+    await watchMade(p, { first: '.channel-agent.open', last: '.channel-agent-body', over: '.modal-body .field:has(.channel-agent) > .field-label' })
+    await line.click()
+    const went = await madeWhole(p)
+    await shot(p, 'low-open')
+    expect(Math.abs(went.room.under - 24), JSON.stringify(went.room)).toBeLessThanOrEqual(1)
+    expect(went.by).toBeGreaterThan(20)
+    expect(wayBack(went.over)).toBeLessThanOrEqual(1)
+  } finally { await p.context().close() }
 }, 60_000)

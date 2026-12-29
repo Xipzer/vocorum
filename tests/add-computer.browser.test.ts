@@ -153,6 +153,24 @@ for (const size of ['desktop', 'phone'] as const) {
   }, 60_000)
 }
 
+// The button stands in the foot of the dialog, whose list he had read to its end: what came began over what he saw. And all of it was
+// squeezed into the view: the words of the command lay over the lines round them.
+test.skipIf(!ready)('what to run and its code are seen from their top on a low screen', async () => {
+  const p = (await page({ width: 1200, height: 400 }, { line: null, added: Array.from({ length: 9 }, (_, i) => laptop({ name: `box-${i}`, news: false })) }, {}, true, true)).p
+  try {
+    await machines(p)
+    await p.getByRole('button', { name: 'Add a computer' }).click()
+    await dialog(p).getByText('box-8').waitFor()
+    await dialog(p).locator('.modal-body').evaluate(async (el) => { el.scrollTop = el.scrollHeight; await new Promise((done) => setTimeout(done, 400)) })
+    await dialog(p).getByRole('button', { name: 'Get a code' }).click()
+    await dialog(p).getByLabel('Code', { exact: true }).waitFor()
+    const from = () => dialog(p).locator('.modal-body').evaluate((el) => Math.round(el.querySelector('[aria-label="Its system"]')!.getBoundingClientRect().top - el.getBoundingClientRect().top))
+    await expect.poll(from).toBeGreaterThanOrEqual(0)
+    expect(await dialog(p).locator('.modal-body').evaluate((el) => el.scrollHeight - el.clientHeight), 'not all of it fits').toBeGreaterThan(10)
+    expect(await dialog(p).locator('.command-line').evaluate((el) => el.clientHeight - el.querySelector('code')!.offsetHeight), 'the command in its box').toBeGreaterThanOrEqual(0)
+  } finally { await p.context().close() }
+}, 60_000)
+
 test.skipIf(!ready)('the added ones are listed, one is removed after a question, and a removed one can take its old place', async () => {
   const { p, asked } = await page('desktop', { line: null, added: [laptop({ news: false })] }, { again: ['tower'], tailscale: false })
   try {

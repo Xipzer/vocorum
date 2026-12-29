@@ -12,11 +12,12 @@ import { extensions } from './extensions.tsx'
 import { acknowledge, byChat, useInboxAlerts, type Need } from './inbox-alerts.ts'
 import { formDid, formThread } from './open-forms.ts'
 import type { OpenForm } from '../../src/form-types.ts'
-import { createContext, Fragment, useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type CSSProperties, type ReactNode, type Ref } from 'react'
+import { createContext, Fragment, useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type CSSProperties, type ReactNode, type Ref, type RefObject } from 'react'
 import { cancellingSchedule, staysWhenRead, useScheduledCancellation, useScheduledEdits, type ScheduledWords } from './scheduled-cancel.ts'
 import { EditBox } from './EditBox.tsx'
 import { cardGrows } from './card-grows.ts'
 import { useRowsGlide } from './rows-glide.ts'
+import { useSeenWhole } from './scroll-anchor.ts'
 import { below, measured, nameMenu, sessionActions, Sheet, useLayerPress, usePress, type SheetAt, type SheetSpec } from './Sheet.tsx'
 import { goes } from './gesture.ts'
 import { pullsAway } from './sheet-move.ts'
@@ -2277,11 +2278,11 @@ function inviteOf(request: HubRequest) {
   return (request.result as InviteResult | null) ?? null
 }
 
-function InviteOutcome({ request, invite }: { request: HubRequest; invite: InviteResult }) {
+function InviteOutcome({ code, request, invite }: { code: RefObject<HTMLDivElement | null>; request: HubRequest; invite: InviteResult }) {
   const guilds = useStore((d) => d.state?.guilds)
   const name = invite.user ? (invite.user.global_name ?? invite.user.username) : 'They'
   const guild = guilds?.find((g) => request.route?.includes(`/guilds/${g.id}/`))?.name ?? 'the server'
-  if (invite.code && invite.expires_at) return <CodeCard code={invite.code} expires={invite.expires_at} ways={invite.ways} to={name} />
+  if (invite.code && invite.expires_at) return <CodeCard ref={code} code={invite.code} expires={invite.expires_at} ways={invite.ways} to={name} />
   return (
     <div className="request-outcome">
       {invite.pairing === 'used' ? `${inSentence(name)} has joined.` : invite.pairing === 'expired' ? 'This code expired. Make a new one in Members.' : `${inSentence(name)} was added to ${inSentence(guild)}. Nothing to send.`}
@@ -2346,7 +2347,8 @@ export function RequestCard({ request: given }: { request: HubRequest }) {
     })
   }
   const pending = request.status === 'pending'
-  const invite = inviteOf(request)
+  const invite = inviteOf(request), code = useRef<HTMLDivElement>(null)
+  useSeenWhole(code, asked === 'approve' && invite?.code)
   const failure = request.status !== 'failed' ? null : typeof request.result === 'string' ? request.result : ((request.result as { error?: string } | null)?.error ?? null)
   return (
     <div className={`request-card ${request.status}`} {...focusHome} data-row-action="" data-edge={pending ? 'waiting' : request.status === 'failed' ? 'failed' : undefined}>
@@ -2363,7 +2365,7 @@ export function RequestCard({ request: given }: { request: HubRequest }) {
         {pending ? ` · expires ${expiry(request.expires_at)}` : failure ? <> · <span className="request-failure">{DECIDED[request.status]}: {failure}</span></> : ` · ${DECIDED[request.status]}`}
       </div>
       <FormError>{error}</FormError>
-      {invite && <InviteOutcome request={request} invite={invite} />}
+      {invite && <InviteOutcome code={code} request={request} invite={invite} />}
       {pending && (
         <div className="request-actions">
           <button className="button" disabled={busy} onClick={() => act('deny')}>

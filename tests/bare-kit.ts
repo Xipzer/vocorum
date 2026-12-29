@@ -10,7 +10,7 @@ let f: Fold, script: string
 export const errors: string[] = []
 export async function startBare(): Promise<Fold> {
   const resolveDir = path.resolve(import.meta.dirname, '../web/src')
-  script = (await build({ bundle: true, write: false, format: 'iife', stdin: { resolveDir, loader: 'ts', contents: `import { whenListRests } from './scroll-anchor.ts'; import { rowsGlide } from './rows-glide.ts'; import { cardGrows } from './card-grows.ts'; Object.assign(window, { whenListRests, rowsGlide, cardGrows })` } })).outputFiles[0]!.text
+  script = (await build({ bundle: true, write: false, format: 'iife', stdin: { resolveDir, loader: 'ts', contents: `import { showWhole, whenListRests } from './scroll-anchor.ts'; import { rowsGlide } from './rows-glide.ts'; import { cardGrows } from './card-grows.ts'; Object.assign(window, { showWhole, whenListRests, rowsGlide, cardGrows })` } })).outputFiles[0]!.text
   f = await startFold({ motion: true, classicScrollbars: true, args: engine === 'chromium' ? ['--disable-features=OverlayScrollbar,FluentOverlayScrollbar'] : [] })
   return f
 }

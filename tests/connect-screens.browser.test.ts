@@ -5,6 +5,7 @@ import { atRest, backToList, IOS_APP_FEATURES, ready, startFold, still, type Fol
 import { side, type Side } from './connect-kit.ts'
 import { fakeRelay } from './pass-kit.ts'
 import { rewriteState } from './helpers.ts'
+import { madeWhole, watchMade, wayBack } from './holds-kit.ts'
 import { roadFolders } from './road-kit.ts'
 
 const folders = roadFolders()
@@ -232,6 +233,25 @@ test.skipIf(!ready)('one link for two: who comes in is seen at once, also after 
     expect((await late.device.json('/client/friends/link')).links[0].taken).toEqual([])
   } finally { await p.context().close() }
 }, 240_000)
+
+test.skipIf(!ready)('a link made on a low screen is seen whole after one move', async () => {
+  const p = await f.page({ width: 1200, height: 450 }, { theme: 'dark' }, { motion: true }), dialog = p.getByRole('dialog', { name: 'Connect with someone' })
+  try {
+    await f.go(p, `#/c/${f.demo.website.id}`)
+    await p.getByRole('button', { name: 'Direct Messages' }).click()
+    await p.getByRole('button', { name: 'New Message' }).last().click()
+    await p.locator('.sheet-item, .menu-item, [role=menuitem]').filter({ hasText: 'Connect with someone' }).last().click()
+    await dialog.getByRole('button', { name: 'Make a link' }).waitFor()
+    await p.waitForTimeout(500)
+    await watchMade(p, { first: '.connect .oneoff:has(.oneoff-code)', last: '.connect .oneoff:has(.oneoff-code)', over: '.connect .modal-body > p' })
+    await dialog.getByRole('button', { name: 'Make a link' }).click()
+    const went = await madeWhole(p)
+    await still(p, 'low-link-made')
+    expect(Math.min(went.room.under, went.room.over), JSON.stringify(went.room)).toBeGreaterThanOrEqual(0)
+    expect(went.by).toBeGreaterThan(20)
+    expect(wayBack(went.over)).toBeLessThanOrEqual(1)
+  } finally { await p.context().close() }
+}, 60_000)
 
 test.skipIf(!ready)('a hub that does not offer it shows nothing of it', async () => {
   const p = await f.page('desktop')

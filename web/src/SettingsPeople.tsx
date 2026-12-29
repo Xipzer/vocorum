@@ -21,6 +21,7 @@ import { Avatar } from './Avatar.tsx'
 import { BotTag } from './BotTag.tsx'
 import { Icon } from './icons.tsx'
 import { useRowsGlide } from './rows-glide.ts'
+import { useSeenWhole } from './scroll-anchor.ts'
 import { orderActions, useOrderRow, useRowOrder, type RowOrder } from './row-order.ts'
 import { useTip } from './tips.tsx'
 import { bits, can, isPrivate, permissionsIn, P, PERMISSION_GROUPS } from './perms.ts'
@@ -256,15 +257,13 @@ const TypedCode = ({ code, label, alone, hub }: { code: string; label: string; a
 
 /** A code to send to `to`, with what brings the other device in: the hub's setup page, which the app's camera takes too,
  *  or this page's own address where the hub has no such page. `onAnew`: another, once it ran out. */
-export function CodeCard({ code, expires, ways, to, places = 1, taken = [], onEnd, onAnew, current }: { code: string; expires: number; ways?: CodeWays | null; to?: string; places?: number; taken?: MadeCode['taken']; onEnd?: () => unknown; onAnew?: () => void; current?: () => boolean }) {
+export function CodeCard({ ref, code, expires, ways, to, places = 1, taken = [], onEnd, onAnew, current }: { ref?: React.RefObject<HTMLDivElement | null>; code: string; expires: number; ways?: CodeWays | null; to?: string; places?: number; taken?: MadeCode['taken']; onEnd?: () => unknown; onAnew?: () => void; current?: () => boolean }) {
   const link = ways?.link ?? (ways === null && here(shareOrigin()) ? null : `${shareOrigin()}/#pair=${code}`)
   // A prompt may outlive this receipt. Copy and Share supersede each
   // other here, in addition to the clipboard's global latest-write check.
-  const card = useRef<HTMLDivElement>(null)
+  const own = useRef<HTMLDivElement>(null), card = ref ?? own
   const attempt = useRef(0)
   const [expired, setExpired] = useState<number>()
-  // Made from a row at the foot of a phone, it would stand below what he sees.
-  useEffect(() => { void card.current?.scrollIntoView({ block: 'nearest' }) }, [code])
   useLayoutEffect(() => {
     // An open card can outlast its pairing, including while Share is open.
     // Check the wall clock on use too: a hidden window can delay timers.
@@ -311,9 +310,10 @@ export function CodeCard({ code, expires, ways, to, places = 1, taken = [], onEn
 /** A code for someone who is signed in nowhere, where that has just been said of them. */
 export function NewCode({ who }: { who: { id: string; name: string } }) {
   const [code, setCode] = useState<SignInCode | null>(null)
-  const feedback = useFeedback()
+  const feedback = useFeedback(), card = useRef<HTMLDivElement>(null)
+  useSeenWhole(card, code?.code)
   const make = () => void feedback.run(async () => setCode(await api.welcome(who.id)))
-  return code ? <CodeCard code={code.code} expires={code.expires_at} ways={code.ways} to={who.name} onAnew={make} />
+  return code ? <CodeCard ref={card} code={code.code} expires={code.expires_at} ways={code.ways} to={who.name} onAnew={make} />
     : <><button type="button" className="button" onClick={make}>New sign-in code</button><Feedback text={feedback.text} /></>
 }
 
@@ -819,6 +819,11 @@ function InvitePerson({ ctx, state, first }: { ctx: GuildCtx; state: HubState; f
   // Where a row has room for one thing at its right it is a row, and the form and the code it makes stand on the page behind it.
   const roomy = useRoomy(), [root] = useState(() => Boolean(first?.current))
   const nested = roomy && (open || result !== null)
+  const asks = useRef<HTMLFormElement>(null), gives = useRef<HTMLDivElement>(null), field = useRef<HTMLInputElement>(null)
+  // The page goes to all of the form, not to this field.
+  useLayoutEffect(() => { if (open && typing) field.current?.focus({ preventScroll: true }) }, [open, typing])
+  useSeenWhole(asks, roomy && open)
+  useSeenWhole(gives, (confirmed && result.code) || made?.code)
   const entry = useBackEntry(nested, dismiss)
   useLayer(nested, entry.back)
   const openForm = (type = true) => {
@@ -891,12 +896,13 @@ function InvitePerson({ ctx, state, first }: { ctx: GuildCtx; state: HubState; f
     })
   }
   const codes = <>
-    {result && confirmed && (joined ? <p className="settings-added" role="status">{inSentence(result.name)} has joined.</p> : <CodeCard current={() => current() && result.sameMembers()} code={result.code} expires={result.expires} ways={result.ways} to={result.name} onEnd={result.codeId ? () => api.endCode(result.codeId!).then(() => setResult(null)) : undefined} />)}
-    {made && (made.open === false ? <OneOffRow of="person" way={made} /> : <CodeCard current={current} code={made.code} expires={made.until} ways={made.ways} places={made.places} taken={made.taken} onEnd={() => end(made.id)} />)}
+    {result && confirmed && (joined ? <p className="settings-added" role="status">{inSentence(result.name)} has joined.</p> : <CodeCard ref={gives} current={() => current() && result.sameMembers()} code={result.code} expires={result.expires} ways={result.ways} to={result.name} onEnd={result.codeId ? () => api.endCode(result.codeId!).then(() => setResult(null)) : undefined} />)}
+    {made && (made.open === false ? <OneOffRow of="person" way={made} /> : <CodeCard ref={result ? undefined : gives} current={current} code={made.code} expires={made.until} ways={made.ways} places={made.places} taken={made.taken} onEnd={() => end(made.id)} />)}
   </>
   const others = <OneOffRows of="person" ways={links} until={(at) => `Ends ${remindSaid(at)}`} onEnd={end} />
   const form = (
     <form
+      ref={asks}
       className="settings-create"
       aria-label="Invite a person"
       onSubmit={(e) => {
@@ -909,7 +915,7 @@ function InvitePerson({ ctx, state, first }: { ctx: GuildCtx; state: HubState; f
       {many > 1 ? <p className="settings-item-note">Each gives their own name as they come in.</p> : <div className="settings-two">
         <label className="settings-field">
           <span className="settings-label">Username</span>
-          <input dir="auto" className="settings-input" value={username} autoFocus={typing} maxLength={32} placeholder="sam" autoCapitalize="none" spellCheck={false} onChange={(e) => edit({ ...draft, username: e.target.value.toLowerCase() })} />
+          <input ref={field} dir="auto" className="settings-input" value={username} maxLength={32} placeholder="sam" autoCapitalize="none" spellCheck={false} onChange={(e) => edit({ ...draft, username: e.target.value.toLowerCase() })} />
           <span className="settings-item-note">Letters, digits, dots and underscores.</span>
         </label>
         <label className="settings-field">
@@ -1098,6 +1104,8 @@ function MemberRow({ state, ctx, member }: { state: HubState; ctx: GuildCtx; mem
       }
     }).finally(() => setWelcoming(false))
   }
+  const code = useRef<HTMLDivElement>(null)
+  useSeenWhole(code, welcome?.code)
   const picture = <Avatar id={member.user_id} size="panel" version={user?.avatar} machine={onlyMachine(user, presence)} />
   const face = (
     <span className="member-avatar">
@@ -1108,7 +1116,7 @@ function MemberRow({ state, ctx, member }: { state: HubState; ctx: GuildCtx; mem
   const label = <bdi>{member.nick ?? name}</bdi>, colour = { color: memberColor(ctx, member, user) }
   const says = user?.pending ? `${inSentence(user.username)} · Not yet on Vocorum` : agents.length > 1 ? agents.map((m) => machineName(m.machine)).join(', ') : user?.username
   const asked = <>
-    {welcome && <CodeCard current={welcome.current} code={welcome.code} expires={welcome.expires_at} ways={welcome.ways} to={name} onAnew={() => sendCode()} />}
+    {welcome && <CodeCard ref={code} current={welcome.current} code={welcome.code} expires={welcome.expires_at} ways={welcome.ways} to={name} onAnew={() => sendCode()} />}
     {stillOn !== null && <Confirm title={`New code for ${inSentence(name)}?`} line={`It signs out the ${stillOn === 1 ? 'device' : `${stillOn} devices`} they are signed in on.`} action="New code" icon="key" danger onClose={() => setStillOn(null)} onConfirm={() => sendCode(true)} />}
   </>
   const asksOut = removing && (
@@ -1872,9 +1880,6 @@ export function AddDevice({ onAdded, onCode, inline, first, titled }: { onAdded?
     start(inline?.name)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
-  // Below a long list of devices it would be out of sight.
-  const end = useRef<HTMLDivElement>(null)
-  useEffect(() => { if (asked.current && code) end.current?.scrollIntoView({ block: 'nearest' }) }, [code])
   const left = code ? Math.max(0, code.expires_at - now) : 0
   const shown = code ? `${code.code.slice(0, 3)} ${code.code.slice(3)}` : ''
   const advanced = code?.qr && <AdvancedSetup code={{ ...code, qr: code.qr }} open={more} onOpen={setMore} name={name} setName={setName} onRename={() => start()} said={feedback.text} />
@@ -1924,6 +1929,8 @@ export function AddDevice({ onAdded, onCode, inline, first, titled }: { onAdded?
     <Group
       title={titled ? undefined : 'Add a device'}
       note={code ? undefined : 'It is signed in as you.'}
+      // One that no other device could use yet is made again by itself.
+      made={code && (code.qr ?? true)}
     >
       {added && <p className="settings-added" role="status">{added} was added.</p>}
       {!added && !code && made && !making && !dismissed && <p className="settings-item-note" role="status">The code expired.</p>}
@@ -1935,7 +1942,6 @@ export function AddDevice({ onAdded, onCode, inline, first, titled }: { onAdded?
       </>}
       {advanced}
       <Feedback text={feedback.text} />
-      <div ref={end} />
     </Group>
   )
 }

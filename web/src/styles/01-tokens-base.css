@@ -955,6 +955,8 @@ a {
   color: var(--link);
   text-decoration: none;
 }
+/* What a press made in a page or a dialog, brought into view (showWhole, scroll-anchor.ts): it ends as far above the edge as a page does. */
+:where([data-made]) { scroll-margin-block: 16px var(--page-foot); }
 /* Read by screen readers, not shown: a live region that stays mounted while its text changes. */
 .visually-hidden {
   position: absolute;

@@ -2,12 +2,13 @@
 // First how many, then the code for a camera and the link to send, with who has come in. Each comes in on their own; the
 // hub counts the places down.
 
-import { useState, type ReactNode } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
 import { copyText } from './clipboard.tsx'
 import { FormError } from './ErrorNote.tsx'
 import { Icon } from './icons.tsx'
 import { PressButton } from './PressButton.tsx'
 import { fitsCode, QrCode } from './QrCode.tsx'
+import { useSeenWhole } from './scroll-anchor.ts'
 import { StopButton } from './StopButton.tsx'
 import { isMobile } from './viewport.ts'
 import { inSentence } from './direction.ts'
@@ -66,9 +67,10 @@ export function OneOff({ of, way, to, scan, words, until, code, send: sends, rea
   const shares = isMobile() && typeof navigator.share === 'function'
   const link = way?.link ?? null, text = link && (words?.(link) ?? link)
   const send = () => (sends ? sends(link!, shares) : shares ? navigator.share({ text: text! }).then(() => true, () => null) : copyText(text!, 'Link copied'))
-  const open = way && !isFull(way)
+  const open = way && !isFull(way), block = useRef<HTMLDivElement>(null)
+  useSeenWhole(block, open && (link ?? way.until))
   return (
-    <div className="oneoff">
+    <div ref={block} className="oneoff">
       {open ? <>
         <div className="oneoff-code">
           {/* A company's own relay can have a name that no code holds: then it is sent. */}
@@ -79,10 +81,10 @@ export function OneOff({ of, way, to, scan, words, until, code, send: sends, rea
           </div>
         </div>
         {/* Whoever has a device's code is signed in as him: it is shown, not sent. */}
-        {of === 'person' && link && <PressButton className="button success" icon={shares ? 'share' : 'copy'} onPress={send}>{shares ? 'Share Link' : 'Copy Link'}</PressButton>}
+        {of === 'person' && link && <PressButton key="send" className="button success" icon={shares ? 'share' : 'copy'} onPress={send}>{shares ? 'Share Link' : 'Copy Link'}</PressButton>}
       </> : onMake && <>
         <Places of={of} value={places} onChange={setPlaces} />
-        <PressButton className="button success" disabled={!ready} onPress={() => onMake(places)}>Make {of === 'person' ? 'a link' : 'a code'}</PressButton>
+        <PressButton key="make" className="button success" disabled={!ready} onPress={() => onMake(places)}>Make {of === 'person' ? 'a link' : 'a code'}</PressButton>
       </>}
       {way && <OneOffRow of={of} way={way} to={to} until={until} onEnd={onEnd} />}
       <FormError>{error}</FormError>

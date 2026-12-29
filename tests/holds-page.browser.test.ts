@@ -559,6 +559,35 @@ check('what he has just pressed stays under his pointer as something above it go
   }
 }, 120_000)
 
+// Settings, Devices: "Make a code" became the code, and the group round it was held at its place as the line over it went. The page went up by
+// that, and the code stood below what he saw.
+check('a button drawn anew is still what he pressed; one that became something else is not, nor is what was round it', async () => {
+  const p = await bare('button { height: 40px }', Array.from({ length: 30 }, (_, i) => `<div class="row" id="r${i}"><button id="b${i}">${i === 21 || i === 22 ? 'Rename' : `Row ${i}`}</button></div>`).join(''))
+  const anew = (id: string) => `by("${id}").replaceWith(by("${id}").cloneNode(true))`
+  try {
+    expect(await presses(p, 'b13', `${anew('r13')}; by("r11").remove()`, ['r10', 'r14']), 'with its row').toMatchObject({ off: [], went: [0, 68, 0], scrolled: -68, room: 0 })
+    expect(await presses(p, 'b17', 'by("b17").replaceWith(Object.assign(document.createElement("b"), { id: "b17", textContent: "ABC DEF" })); by("r15").remove()', ['r14', 'r18']), 'something else').toMatchObject({ went: [-68, 0, -68], scrolled: 0 })
+    // Two of them say the same: which one was his cannot be told.
+    expect(await presses(p, 'b21', `${anew('r21')}; ${anew('r22')}; by("r19").remove()`, ['r18', 'r23']), 'two alike').toMatchObject({ went: [-68, 0, -68], scrolled: 0 })
+  } finally { await p.context().close() }
+}, 60_000)
+
+// (Its places in the app: made-whole.)
+check('to what a press made the page sets out from where it stands, and it goes on as that gets taller on the way', async () => {
+  const p = await bare('button { height: 40px }', Array.from({ length: 30 }, (_, i) => `<div class="row" id="r${i}"><button id="b${i}">Row ${i}</button></div>`).join(''))
+  const makes = (speed: number, act: string) => `
+    const made = Object.assign(document.createElement("div"), { id: "made" }), { play } = Animation.prototype
+    Animation.prototype.play = function () { this.playbackRate = ${speed}; play.call(this) }
+    by("made")?.remove(); made.style.height = "200px"; by("r20").after(made); ${act}; showWhole(made); Animation.prototype.play = play`
+  const cut = () => p.evaluate(() => Math.round(document.getElementById('made')!.getBoundingClientRect().bottom - document.getElementById('list')!.getBoundingClientRect().bottom))
+  try {
+    expect(await presses(p, 'b20', makes(0.001, 'by("r2").remove()'), ['r15']), 'a row over what he sees goes').toMatchObject({ off: [], went: [0, 0], scrolled: -68 })
+    expect(await cut(), 'it has only just set out').toBeGreaterThan(90)
+    await presses(p, 'b20', makes(0.25, 'by("list").addEventListener("scroll", () => { made.style.height = "280px" }, { once: true })'))
+    await expect.poll(cut, { message: 'it got taller', timeout: 10_000 }).toBe(0)
+  } finally { await p.context().close() }
+}, 60_000)
+
 // "Earlier today" folds under what he pressed, and what stands below it is on its way up: drawn past the end, it still counted into the
 // list's length. The room that holds him there got too small by that, and what he sees went down as it came, and back.
 check('a little above the end of a list, what comes up under him takes nothing from the room that holds him there', async () => {
