@@ -36,6 +36,8 @@ export class DirectMessages {
       machine TEXT,
       created_at INTEGER NOT NULL
     )`)
+    // Once a direct chat could be set to "Nothing". It has no levels, so that is a mute until he ends it.
+    await this.hub.store.db.execute({ sql: "UPDATE notification_settings SET level = NULL, muted_until = ? WHERE level = 'nothing' AND scope_id IN (SELECT channel_id FROM dm_channels)", args: [Date.now() + 100 * 365 * 24 * 3600_000] })
     const rows = await this.hub.store.db.execute('SELECT channel_id, user_a, user_b, machine, created_at FROM dm_channels')
     this.channels = new Map(rows.rows.map((r) => [String(r['channel_id']), { id: String(r['channel_id']), users: [String(r['user_a']), String(r['user_b'])], machine: r['machine'] == null ? null : String(r['machine']), createdAt: Number(r['created_at']) }]))
   }

@@ -235,3 +235,14 @@ test('either of the two pins and unpins a message of either; neither deletes the
   expect((await owner.fetch(`${at}/pins/${mine.id}`, { method: 'PUT' })).status).toBe(404)
   expect((await robin.fetch(`${at}/messages/${mine.id}`, { method: 'DELETE' })).status).toBe(403)
 })
+
+test('a direct chat once set to Nothing stays quiet as one that is muted, which its bell can end; a channel keeps its level', async () => {
+  const dm = await sam.json('/client/dms', { method: 'POST', json: { user_id: robinId } }), { store } = t.hub
+  for (const id of [dm.id, '77']) await store.setNotificationSetting(samId, id, { level: 'nothing', muted_until: null })
+  await t.hub.dms.start()
+  const now = await store.notificationSettings(samId)
+  expect(now[dm.id]).toEqual({ level: null, muted_until: expect.any(Number) })
+  expect(now[dm.id]!.muted_until).toBeGreaterThan(Date.now() + 366 * 24 * 3600_000)
+  expect(now['77']).toEqual({ level: 'nothing', muted_until: null })
+  await store.setNotificationSetting(samId, dm.id, { level: null, muted_until: null })
+})
