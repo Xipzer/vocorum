@@ -41,6 +41,25 @@ test('the difference stands from answer to answer, and is gone once the clock is
   expect(hubNow()).toBe(Date.now())
 })
 
+test('a start without the hub counts on from what was known, so what he writes then stands after what waits already', async () => {
+  const kept = new Map<string, string>()
+  vi.stubGlobal('localStorage', { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v), removeItem: (k: string) => void kept.delete(k) })
+  const start = async () => { vi.resetModules(); return await import('../web/src/hub-clock.ts') }
+  try {
+    const first = await start()
+    vi.setSystemTime(HUB - HOUR)
+    first.heardHubTime(said(), 40)
+    const before = first.hubNow()
+    vi.setSystemTime(HUB - HOUR + MIN)
+    const next = await start()
+    expect(next.hubNow() - before).toBe(MIN)
+    // Put right since: nothing is kept any more.
+    vi.setSystemTime(HUB + 2 * MIN)
+    next.heardHubTime(said(HUB + 2 * MIN), 40)
+    expect([next.hubNow() - Date.now(), kept.size]).toEqual([0, 0])
+  } finally { vi.unstubAllGlobals() }
+})
+
 test('an answer that says no time changes nothing', () => {
   wrongBy(HOUR)
   const off = hubNow() - Date.now()
