@@ -12,7 +12,7 @@ import { ApiError, call, lineBack, lineLost, onOutlived, onUnsure, resetWriting,
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { eventApplied, eventsTold, eventsWait } from './perf.ts'
 import { afterThoseInLine } from './in-line.ts'
-import { recentUntil } from './thread-list.ts'
+import { recentUntil, snowflakeTime } from './thread-list.ts'
 import { KEEP_DAYS, lastOwner } from './kept-owner.ts'
 import { iosApp } from './native.ts'
 import { KEEP_CHATS, editKeptMessage, flushKept, keepPage, keptEmpty, keptPage, keptRead, keptWhole, lendScreen, messagesRead, openMessages, reconcileKeptPage, removeKeptMessages } from './message-cache.ts'
@@ -424,6 +424,10 @@ type Beside = { page: Promise<MessagePage>; stop: AbortController; history: Retu
 type Receipt = { at: string; base?: string; key?: string; member?: string }
 /** How long after the hub's answer its event line may still be about to speak. */
 const SILENT_AFTER = 1000
+
+/** When he sent what goes under this nonce, which was given out then (a note's as its recording began): one that still waits as
+ *  the app is opened again says that, not when it was opened. */
+const sentAt = (nonce: string | undefined, secs = 0) => Math.min(hubNow(), nonce && /^\d{15,20}$/.test(nonce) ? snowflakeTime(nonce) + secs * 1000 : Infinity)
 
 class Store {
   data: Data = { state: null, messages: {}, privateReplies: {}, typing: {}, online: false, seen: {}, sessions: {}, sessionsRead: false, machines: [], favourites: [], serverOrder: null, closedDms: {}, mentions: {}, links: {}, output: {}, services: null, linked: {}, requests: [], held: {}, reminders: null, scheduled: [], bookmarks: null, routines: [], notice: null, opened: {} }
@@ -3019,7 +3023,7 @@ class Store {
     const now = (BigInt(hubNow()) - 1420070400000n) << 22n
     const tail = BigInt(page.list.at(-1)?.id ?? '0') + 1n
     const id = String(now > tail ? now : tail)
-    const m = this.localRow(channelId, id, new Date(hubNow()).toISOString(), content, replyTo, ping, flags, delivery, voice, nonce, attachments, marks)
+    const m = this.localRow(channelId, id, new Date(sentAt(nonce, voice?.duration_secs)).toISOString(), content, replyTo, ping, flags, delivery, voice, nonce, attachments, marks)
     if (!m) return undefined
     this.setMessages(channelId, { ...page, list: [...page.list, m], sent: id })
     return id
