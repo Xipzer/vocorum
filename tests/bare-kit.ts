@@ -49,3 +49,28 @@ export const does = (p: Page, act: string, at: Record<string, number>, look: str
   await Promise.allSettled(document.getAnimations().map((a) => a.finished))
   return { went: look.map((id, i) => Math.round(by(id).getBoundingClientRect().top - stood[i]!)), scrolled: Object.keys(at).map((id, i) => Math.round(by(id).scrollTop - tops[i]!)), glides }
 }, { act, at, look })
+
+/** Presses it for real, with `act` as what that does: how far off it is drawn in each picture, and how far it and others went in the end.
+ *  It stands 400 px down in the view, or the list is where `top` says. */
+export const presses = async (p: Page, id: string, act: string, look: string[] = [], { how = 'mouse', later = 0, top }: { how?: 'mouse' | 'finger' | 'key'; later?: number; top?: number } = {}) => {
+  await p.evaluate(async ({ id, act, look, later, top }) => {
+    const by = (id: string) => document.getElementById(id)!, list = by('list'), w = window as unknown as Bare & { read: () => unknown }
+    const row = (id = 'new') => Object.assign(document.createElement('div'), { className: 'row', id, textContent: 'New' }), at = (id: string) => by(id).getBoundingClientRect().top
+    list.scrollTop = top ?? list.scrollTop + at(id) - 400
+    await w.rests(400)
+    // (A list in WebKit goes by whole pixels: less than one is none.)
+    const seen = [id, ...look], stood = seen.map(at), was = list.scrollTop, ways = seen.map(() => new Set<number>()), went = (id: string, i: number) => { const by = at(id) - stood[i]!; return Math.abs(by) < 1 ? 0 : Math.round(by) }
+    let on = true
+    by(id).onclick = () => { by(id).onclick = null; const does = () => (new Function('by', 'row', act) as (...a: unknown[]) => void)(by, row); if (later) window.setTimeout(does, later); else does() }
+    // As it is drawn: once the list has been put right for this picture.
+    const each = () => requestAnimationFrame(() => { const last = new ResizeObserver(() => { last.disconnect(); seen.forEach((id, i) => ways[i]!.add(went(id, i))); if (on) each() }); last.observe(document.documentElement) })
+    each()
+    w.read = () => { on = false; return { off: [...ways[0]!].filter(Boolean), went: seen.map(went), steps: ways.at(-1)!.size, scrolled: Math.round(list.scrollTop - was), room: w.room(list) } }
+  }, { id, act, look, later, top })
+  if (how === 'mouse') await p.locator(`#${id}`).click()
+  else if (how === 'finger') await p.locator(`#${id}`).tap()
+  else { await p.locator(`#${id}`).evaluate((el) => (el as HTMLElement).focus({ preventScroll: true })); await p.keyboard.press('Enter') }
+  await p.waitForTimeout(700 + later)
+  await p.evaluate(async () => { await Promise.allSettled(document.getAnimations().map((a) => a.finished)) })
+  return p.evaluate(() => (window as unknown as { read: () => { off: number[]; went: number[]; steps: number; scrolled: number; room: number } }).read())
+}

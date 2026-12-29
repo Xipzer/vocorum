@@ -3,6 +3,7 @@
 // the seconds a run has taken. It goes on as the pane comes back, the chat's already as a finger brings it.
 import { coverPane } from './layers.ts'
 import { navMoves, whenStill } from './nav-slide.ts'
+import { paneAway } from './scroll-anchor.ts'
 import { stillIn } from './still.ts'
 
 const covers = new WeakMap<Element, () => void>()
@@ -12,6 +13,7 @@ const rests = () => Boolean(chat?.isConnected)
 
 function rest(pane: Element, on: boolean) {
   stillIn(pane, on)
+  paneAway(pane, on)
   if (!pane.matches('section') || (chat === pane) === on) return
   if (on) chat = pane
   else if (chat === pane) chat = null

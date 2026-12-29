@@ -118,9 +118,10 @@ export const heldBoxes = async (p: Page, wants: (box: string) => boolean = () =>
     // At its foot, or in its middle where a bar lies over its foot (the emoji's kinds, a PDF's pages).
     const on = (el: Element) => { const r = el.getBoundingClientRect(), foot = Math.min(innerHeight, r.bottom); return [foot - Math.min(24, r.height / 3), (Math.max(0, r.top) + foot) / 2].some((y) => { const at = document.elementFromPoint(Math.min(innerWidth - 2, r.left + r.width / 2), y); return !!at && el.contains(at) }) }
     const scrolls = [...document.querySelectorAll<HTMLElement>('body *')].filter((el) => /auto|scroll/.test(getComputedStyle(el).overflowY) && el.clientHeight >= 120 && el.clientWidth >= 60)
-    // Things side by side, none of which fills it, are a strip that goes sideways (the files in the message box). (One whose rows are
-    // scrolled by a box in it is only the frame of that one.)
-    const strip = (el: Element) => { const { display, flexDirection } = getComputedStyle(el), parts = [...el.children].filter((part) => part.getClientRects().length); return display === 'flex' && /^row/.test(flexDirection) && parts.length > 1 && parts.every((part) => part.clientWidth < el.clientWidth / 2) }
+    // Things side by side, none of which fills it, or that it goes sideways for and not down, are a strip (the files in the message box,
+    // the cards in Help). (One whose rows are scrolled by a box in it is only the frame of that one.)
+    const sideways = (el: Element) => el.scrollWidth > el.clientWidth + 1 && el.scrollHeight <= el.clientHeight + 1
+    const strip = (el: Element) => { const { display, flexDirection } = getComputedStyle(el), parts = [...el.children].filter((part) => part.getClientRects().length); return display === 'flex' && /^row/.test(flexDirection) && parts.length > 1 && (sideways(el) || parts.every((part) => part.clientWidth < el.clientWidth / 2)) }
     return scrolls.filter((el) => !el.matches(not) && !strip(el) && !el.querySelector('.chat-history') && !scrolls.some((other) => other !== el && el.contains(other) && other.clientHeight > 0.6 * el.clientHeight) && on(el))
       .map((el, i) => { el.dataset['walked'] = String(i); return `${[...(el.parentElement?.classList ?? [])].slice(0, 2).map((c) => `.${c}`).join('')} > ${el.localName}${[...el.classList].slice(0, 3).map((c) => `.${c}`).join('')}` })
   }, not)
@@ -180,8 +181,10 @@ export const heldBoxes = async (p: Page, wants: (box: string) => boolean = () =>
       if (what === 'goes in view' && !await p.locator(`${list} .held-came`).count()) continue
       await p.waitForTimeout(260)
       await watchHeld(p, list, inView ? '[data-held-row]' : '')
-      await p.evaluate(([list, what]) => {
-        const el = document.querySelector<HTMLElement>(list!)!, { parts, ground, rowsIn } = (window as unknown as { rows: Rows }).rows, came = () => Object.assign(document.createElement('div'), { className: 'held-came', style: 'height: 90px; flex: none; grid-column: 1 / -1' })
+      await p.evaluate(([list, where, what]) => {
+        const el = document.querySelector<HTMLElement>(list!)!, { parts, ground, rowsIn } = (window as unknown as { rows: Rows }).rows
+        // At the end more comes and goes above than his view is tall: the browser moves the list for that itself.
+        const high = where === 'end' && what!.endsWith('above') ? el.clientHeight + 200 : 90, came = () => Object.assign(document.createElement('div'), { className: 'held-came', style: `height: ${high}px; flex: none; grid-column: 1 / -1` })
         if (what!.startsWith('goes')) return void el.querySelector('.held-came')?.remove()
         if (what === 'comes in view') return void el.querySelector('[data-held-row]')!.after(came())
         // Before the first row of the innermost box that began above what he sees.
@@ -193,7 +196,7 @@ export const heldBoxes = async (p: Page, wants: (box: string) => boolean = () =>
           box = rowsIn(spans, rows)
         }
         into.insertBefore(came(), before)
-      }, [list, what] as const)
+      }, [list, where, what] as const)
       const { moved, went } = await held(p, 380)
       if (moved.length || went.length) wrong.push(`${what}, at the ${where}: ${[...moved.slice(0, 3), ...went.slice(0, 2).map((one) => `goes: ${one}`)].join(' | ')}`)
       const left = await leftRoom(p, list)

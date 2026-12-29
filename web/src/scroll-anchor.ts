@@ -5,7 +5,9 @@
 //   arrives, leaves or grows), the scroll moves by as much as the first of them did, so it stays put on screen: what changes
 //   above it takes nothing along; what changes in view leaves all above that where it is, and what is below gives way. One that
 //   went past another (a thread that rose in its list) went there on its own, and the next is asked. While he presses on
-//   something, that alone is the anchor.
+//   something, that alone is the anchor. It still is for a moment after the click, where something above it goes: a page picked in the
+//   list at the side of Settings stays under his pointer as the parts of the one before it fold. What comes above it ("Show more") is
+//   what he pressed it for.
 // - A row leaving near the end cannot pull the view up under the reader: room is kept at the foot, before the browser fits the
 //   list to its new end. Only as much as holds what is in view where it is, and none where something in the box takes its size from
 //   what that leaves (it would shrink with it, and ask for more). It gets less by as much as he scrolls away from it, and none
@@ -91,6 +93,8 @@ type Holder = {
   heard: (records: MutationRecord[]) => void
   /** What he presses in it, until null. */
   press: (row: Element | null) => void
+  /** What he has pressed in it just now. */
+  clicked: (row: Element) => void
   /** What is in it is another list from now on. */
   again: () => void
   atRest: (run: () => void) => void
@@ -118,6 +122,17 @@ const tell = (records: MutationRecord[]) => {
   for (const [holder, own] of all) holder.heard(own)
 }
 const shape = typeof document === 'undefined' ? undefined : new MutationObserver(tell)
+const away = new WeakSet<Element>()
+const isAway = (el: Element) => { for (let box: Element | null = el; box; box = box.parentElement) if (away.has(box)) return true; return false }
+/** `pane` lies under another from now on, out of his sight, or is in front again (pane-rest.ts). No list in it has room at its foot
+ *  meanwhile: that holds what he sees, and he would come back to an empty band. */
+export function paneAway(pane: Element, on: boolean) {
+  if (!on) return void away.delete(pane)
+  away.add(pane)
+  for (const { id, effect } of pane.getAnimations({ subtree: true })) if (id === ROOM && effect instanceof KeyframeEffect) {
+    for (let box = effect.target; box; box = box.parentElement) holders.get(box)?.again()
+  }
+}
 const holderOf = (el: HTMLElement) => {
   let holder = holders.get(el)
   if (!holder && !hasOwn(el) && scrollsItself(el) && !sideways(el)) holders.set(el, holder = hold(el))
@@ -125,15 +140,24 @@ const holderOf = (el: HTMLElement) => {
 }
 /** The click a lift makes comes a moment after it, and must still find what was pressed. */
 export const CLICK_MS = 120
+/** So long after a click, and after the last that it took away, what he pressed stays where it is as something above it goes. */
+const WAKE_MS = 1000
 // The boxes his finger is on, and what he rolled with a wheel or two fingers, and when.
 let under: ReadonlySet<EventTarget> = new Set(), rolled: EventTarget | null = null, rolledAt = -Infinity
 const inHand = (el: Element) => under.has(el) || (performance.now() - rolledAt < MOMENT && rolled instanceof Node && el.contains(rolled))
 
+/** It stays by itself, over the rows, and holds none of them. */
+const pinned = (row: Element, list: Element) => {
+  for (let part: Element | null = row; part && part !== list; part = part.parentElement) if (/sticky|fixed/.test(getComputedStyle(part).position)) return true
+  return false
+}
 const precedes = (a: Element, b: Element) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0
 /** It stands under all it stood under, and over the others: what moved it came or went there, and it went nowhere on its own. */
 const inOrder = ({ row, over }: Mark, i: number, marks: Mark[]) =>
   over.every((other) => !other.isConnected || precedes(other, row))
   && marks.every(({ row: other }, n) => n === i || (n < i ? precedes(other, row) : precedes(row, other)))
+
+const isThere = ({ row }: Mark) => row.isConnected
 
 /** How tall the rows are that came with these changes. */
 const cameIn = (records: MutationRecord[]) => new Set(records.flatMap((r) => [...r.addedNodes]).filter((n): n is HTMLElement => n instanceof HTMLElement && n.isConnected))
@@ -182,6 +206,7 @@ const firstBelow = (rows: HTMLCollection, from: number, edge: number) => {
 }
 
 const px = (length: string) => parseFloat(length) || 0
+const ROOM = 'room'
 /** So much more room on one side of `box` than its page gives it (`whole`: all there is), as a layer of its own over that: an animation
  *  that stands still. Written in the page's own place it came only by and by where that is eased (the channel list's foot, once the
  *  keyboard has gone), was measured before it was there, and what the page gave there meanwhile counted for nothing. */
@@ -192,7 +217,7 @@ const layer = (box: HTMLElement, side: 'marginTop' | 'paddingBottom') => {
     if (now === there) return
     there = now
     run?.cancel()
-    run = more ? box.animate({ [side]: [`${more}px`, `${more}px`] }, { id: 'room', duration: 1, fill: 'both', composite: whole ? 'replace' : 'add' }) : undefined
+    run = more ? box.animate({ [side]: [`${more}px`, `${more}px`] }, { id: ROOM, duration: 1, fill: 'both', composite: whole ? 'replace' : 'add' }) : undefined
     run?.finish()
   }
 }
@@ -226,8 +251,10 @@ const endOf = (box: Element) => {
 function hold(el: HTMLElement): Holder {
   el.style.overflowAnchor = 'none'
   // `behind`: the row over the first of them, of which he sees only the end, and how much he sees over that first one.
-  // `boxes`: where the boxes begin that these stand in.
+  // `boxes`: where the boxes begin that these stand in. `clicked`: what he has just pressed, and each box it is in, from within: the click
+  // can draw the first of them anew.
   let anchors: Mark[] = [], behind: Mark | undefined, sliver = 0, pressed: Mark | undefined, boxes = new Map<Element, number>()
+  let clicked: Mark[] = [], clickedAt = 0
   const log = el.matches(LOG)
   // Where it has been put, until he scrolls it: a scroll to anywhere else is the reader's.
   let heldAt = 0
@@ -274,10 +301,19 @@ function hold(el: HTMLElement): Holder {
     if (needs < room) foot(room = needs)
   }
   const presses = () => {
-    if (!pressed) return
-    const place = placeIn(el)
-    pressed.top = place(pressed.row) - rest
-    for (let box = pressed.row.parentElement; box && box !== el; box = box.parentElement) boxes.set(box, place(box) - rest)
+    if (performance.now() - clickedAt > WAKE_MS) clicked = []
+    if (!pressed && !clicked.length) return
+    const place = placeIn(el), put = (row: Element) => { boxes.set(row, place(row) - rest); return boxes.get(row)! }
+    if (pressed) {
+      pressed.top = put(pressed.row)
+      for (let box = pressed.row.parentElement; box && box !== el; box = box.parentElement) put(box)
+    }
+    for (const one of clicked) one.top = put(one.row)
+  }
+  const mark = (row: Element, top: number): Mark => {
+    const over: Element[] = []
+    for (let part = row; part !== el; part = part.parentElement!) if (part.previousElementSibling) over.push(part.previousElementSibling)
+    return { row, top, over }
   }
   // The anchors: walking down from the list, a box wholly above the view is passed over, one that
   // starts in view is an anchor, and one that straddles the top edge is opened (what changes inside
@@ -301,11 +337,6 @@ function hold(el: HTMLElement): Holder {
     let edge = view, spanning: Mark | undefined
     anchors = []
     boxes = new Map()
-    const mark = (row: Element): Mark => {
-      const over: Element[] = []
-      for (let part = row; part !== el; part = part.parentElement!) if (part.previousElementSibling) over.push(part.previousElementSibling)
-      return { row, top: place(row) - rest, over }
-    }
     const walk = (parent: Element) => {
       const rows = parent.children
       for (let i = 0; i < rows.length && anchors.length < 3; i++) {
@@ -319,9 +350,9 @@ function hold(el: HTMLElement): Holder {
           if (position === 'sticky' && box.top <= edge + 1 && box.bottom < view + high / 2) edge = box.bottom
           continue
         }
-        if (top >= edge - 1) anchors.push(mark(row))
+        if (top >= edge - 1) anchors.push(mark(row, place(row) - rest))
         else {
-          const filled = /(^| )(size|strict)/.test(contain), begun = mark(row)
+          const filled = /(^| )(size|strict)/.test(contain), begun = mark(row, place(row) - rest)
           boxes.set(row, begun.top)
           if (!filled || !spanning) spanning = begun
           if (!filled && !scrollsItself(row)) walk(row)
@@ -339,14 +370,16 @@ function hold(el: HTMLElement): Holder {
     }
     if (!turned) far = at / Math.max(1, at + high + below)
     presses()
-    if (!moving) leaves()
+    // Until he scrolls it, it is what holds it where it was put.
+    if (!moving && heldAt < 0) leaves()
   }
 
   // What folds in it goes its next step with the picture, before the list's scroll is heard, and is told of after that. Looked at anew
-  // in between, that step would count as where he went, and half of a fold above him took him along: so that is made up for first.
+  // in between, that step would count as where he went, and half of a fold above him took him along: so that is made up for first. (What
+  // he has pressed can stand under a fold, and the first row over it.)
   const caughtUp = () => {
-    const mark = anchors.find((a) => a.row.isConnected)
-    if (mark && Math.abs(placeIn(el)(mark.row) + el.scrollTop - mark.top - at - rest) >= 0.05) changed()
+    const place = placeIn(el), now = el.scrollTop
+    if ([pressed, clicked.find(isThere), anchors.find(isThere)].some((mark) => mark && Math.abs(place(mark.row) + now - mark.top - at - rest) >= 0.05)) changed()
   }
   const look = (his: boolean) => {
     caughtUp()
@@ -450,22 +483,27 @@ function hold(el: HTMLElement): Holder {
       turned = true
       turnedAt = performance.now()
     }
-    const there = (marks: Mark[]) => marks.filter((a) => a.row.isConnected), held = pressed?.row.isConnected
+    const there = (marks: Mark[]) => marks.filter(isThere), held = pressed && isThere(pressed)
     if (homes.length && !there(homes).length) {
       if (!turned) homes = []
       // Always by those he saw: a row for the other width is a box of another kind.
       else if (!there(drawn).length && performance.now() - turnedAt < DRAWN_MS) drawn = drawnAnew(el, homes)
     }
+    const place = placeIn(el), from = (a: Mark) => place(a.row) - a.top
+    const click = !held && !moving && !across && performance.now() - clickedAt < WAKE_MS ? clicked.find(isThere) : undefined
+    // (Also by less than a pixel: a fold sets off by such steps.)
+    const wake = click && from(click) + now - at <= -0.05 && inOrder(click, 0, [click])
+    if (wake) clickedAt = performance.now()
     // What he sees now; and, once the width has changed, what he saw where he last went himself.
-    const sees = held ? [pressed!] : down || all ? there(anchors) : [], went = turned && !moving && !held ? there(there(homes).length ? homes : drawn) : []
-    const place = placeIn(el), from = (a: Mark) => place(a.row) - a.top, middle = (marks: Mark[]) => marks.map(from).sort((a, b) => a - b)[(marks.length - 1) >> 1]!
+    const sees = held ? [pressed!] : wake ? [click] : down || all ? there(anchors) : [], went = turned && !moving && !held ? there(there(homes).length ? homes : drawn) : []
+    const middle = (marks: Mark[]) => marks.map(from).sort((a, b) => a - b)[(marks.length - 1) >> 1]!
     // Told by the first that went nowhere on its own (on his way they are of a moment ago: by the first whose top he still sees). Where
     // each of them has passed another, by the one that went least.
     const told = sees.filter(inOrder), least = () => sees.reduce((a, b) => (Math.abs(from(b) + now - at) < Math.abs(from(a) + now - at) ? b : a))
     const next = told.find((a) => a.top + at - now >= -1) ?? told.at(-1) ?? (sees.length ? least() : undefined)
     // The first of them has gone from there: the gap closes from above or from below, wherever he sees less. (Of tall rows in a low view
     // the next one stands out of his sight, and took along all he saw.)
-    const gone = !held && (down || all) && told[0] !== anchors[0] && behind?.row.isConnected && sliver + at - now > (next ? tall - (next.top + at - now) : 0)
+    const gone = !held && !wake && (down || all) && told[0] !== anchors[0] && behind?.row.isConnected && sliver + at - now > (next ? tall - (next.top + at - now) : 0)
     const tells = gone ? behind : next
     // By so much what is above him got longer, and by so much of it just now. Its page has made up for that by a place of its own
     // where it has gone as far since the last picture (on its way about as far, without his own way: at most as far as for the
@@ -482,8 +520,9 @@ function hold(el: HTMLElement): Holder {
     // Once more where a margin of its own took some of it.
     else if (moving && !fitted) for (let i = 0; i < 2; i++) { const more = grown(); lift(more); takes(more, tells) }
     else if (tells && (stood || (across && went.length))) {
-      // What it has been fitted by went above too. (On its way: to where it stood in the last picture, which that has ended.)
-      if (!across && Math.abs(by) >= 1) takes(by, tells)
+      // What it has been fitted by went above too. (On its way: to where it stood in the last picture, which that has ended.) No further up
+      // than its top.
+      if (!across && Math.abs(by) >= 1) takes(Math.max(by, -at), tells)
       const off = from(tells) + shown - at
       if (Math.abs(off) >= 1) to = Math.max(0, now + off)
     }
@@ -491,8 +530,8 @@ function hold(el: HTMLElement): Holder {
     if (moving) to = Math.min(to, ends + was + (fitted ? by : 0))
     // The room that keeps a view scrolled to there where it is: what of it would lie past the list's end. (Not where the view got
     // taller, as the keyboard goes or the phone is turned: the list's end is at its foot then. Nor with nothing left of what he
-    // saw: that is another page.)
-    const rows = first ? el.scrollHeight - ample - was : long, keeps = base && again < 2 && !across && tall <= high && tells && (moving || stood)
+    // saw: that is another page. Nor where he sees nothing of it.)
+    const rows = first ? el.scrollHeight - ample - was : long, keeps = base && again < 2 && !across && tall <= high && tells && (moving || stood) && !isAway(el)
     // Back to where he last went himself only as far as the list goes: room is for what he sees, never for a way.
     if (went.length && !made && (stood || across)) to = Math.max(0, Math.min(now + middle(went), Math.max(rows - tall, keeps ? to : 0)))
     // Drawn anew for that width, and by no words to be told from each other: he stays as far down in them as he was.
@@ -567,6 +606,7 @@ function hold(el: HTMLElement): Holder {
       // Its own writing is heard too. One that goes on is on its way, whoever sent it.
       if (his) {
         heldAt = -1
+        clicked = []
         if (under.has(el)) byHand = true
         if (byHand || now - last < MOMENT) moving = true
         last = now
@@ -581,12 +621,17 @@ function hold(el: HTMLElement): Holder {
       }, LOOK_MS)
     },
     press(row) {
-      // What is pinned over the rows stays there by itself, and holds none of them.
-      for (let part = row; part && part !== el; part = part.parentElement) if (/sticky|fixed/.test(getComputedStyle(part).position)) row = null
-      pressed = row ? { row, top: 0, over: [] } : undefined
+      pressed = row && !pinned(row, el) ? { row, top: 0, over: [] } : undefined
+      presses()
+    },
+    clicked(row) {
+      clicked = []
+      clickedAt = performance.now()
+      if (!pinned(row, el)) for (let part = row; part !== el; part = part.parentElement!) clicked.push(mark(part, 0))
       presses()
     },
     again() {
+      clicked = []
       lifts(0)
       first = undefined
       foot(room = 0)
@@ -607,20 +652,28 @@ if (typeof document !== 'undefined') {
     followTouch(e, { end: () => { under = new Set() } })
   }, on)
   listen(document, 'wheel', (e) => { rolled = e.target; rolledAt = performance.now() }, on)
+  // The boxes that hold what was pressed, each with what of that stands in it. No part of a sign: an arrow turns as it folds something,
+  // and what is seen of it stands elsewhere then.
+  const pressedIn = (e: Event, tell: (holder: Holder, row: Element) => void) => {
+    const path = e.composedPath().filter((box) => box instanceof HTMLElement)
+    let row = path[0]
+    if (!row || row.closest(CHAT)) return
+    for (const box of path) {
+      const holder = holderOf(box)
+      if (!holder) continue
+      if (box !== row) tell(holder, row)
+      row = box
+    }
+  }
+  // Before the click is heard by anybody else: what it changes is told from here.
+  document.addEventListener('click', (e) => pressedIn(e, (holder, row) => holder.clicked(row)), on)
   // What he presses stays under his finger, also where there is nothing to scroll yet: until he draws it off, or the click has
-  // found it. What the click itself changes takes its place as ever.
+  // found it.
   let letGo = () => {}
   document.addEventListener('pointerdown', (e) => {
     letGo()
-    if (e.target instanceof Element && e.target.closest(CHAT)) return
     const boxes: Holder[] = []
-    let row = e.target
-    for (const box of e.composedPath()) {
-      const holder = box instanceof HTMLElement ? holderOf(box) : undefined
-      if (!holder) continue
-      if (box !== row && row instanceof Element) { holder.press(row); boxes.push(holder) }
-      row = box
-    }
+    pressedIn(e, (holder, row) => { holder.press(row); boxes.push(holder) })
     if (!boxes.length) return
     const heard = new AbortController(), until = { capture: true, signal: heard.signal }
     let timer = 0

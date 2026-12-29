@@ -1,9 +1,10 @@
 // What he sees in a list stays where it is also as the page around it changes: it is turned, drawn smaller or another way for another
 // width, it gets taller as the keyboard goes, something over the list moves it, and the cards in it fold and grow (scroll-anchor.ts,
-// rows-glide.ts, card-grows.ts). What changes in the list itself is in holds-place.
+// rows-glide.ts, card-grows.ts). And what he has pressed stays under his pointer. What changes in the list itself is in holds-place.
 import { afterAll, afterEach, beforeAll, expect, test } from 'vitest'
-import { bare, does, errors, rowsOf, startBare, type Bare } from './bare-kit.ts'
+import { bare, does, errors, presses, rowsOf, startBare, type Bare } from './bare-kit.ts'
 import { ready, type Fold } from './fold-kit.ts'
+import { inTurn } from './helpers.ts'
 import { held, scrollList, watchHeld } from './holds-kit.ts'
 
 const check = test.skipIf(!ready)
@@ -504,5 +505,79 @@ check('cards take at once what changes above him also where more than that chang
     await p.mouse.down()
     expect(await goes('by("a0").after(row("over"))', ['a3', 'a5'], 'b0'), 'over what he presses').toEqual({ stays: [0], under: still, scrolled: 68 })
     await p.mouse.up()
+  } finally { await p.context().close() }
+}, 60_000)
+
+// In the list at the side of Settings the parts of the open page fold as he picks another one below them: that went up from under his
+// pointer by as much, and the next press hit something else.
+check('what he has just pressed stays under his pointer as something above it goes; what comes above it, and one that goes itself, take their place as ever', async () => {
+  const fold = '<div class="fold" id="fold"><div>' + rowsOf(3, 'f') + '</div></div>', rows = (from: number, to: number) => Array.from({ length: to - from }, (_, i) => `<div class="row" id="r${from + i}"><button id="b${from + i}"><svg id="s${from + i}" viewBox="0 0 9 9" width="16" height="16"><path d="M0 0h9v9H0z"/></svg><i id="i${from + i}">Row ${from + i}</i></button></div>`).join('')
+  const css = '.fold { display: grid; grid-template-rows: 1fr; transition: grid-template-rows 200ms } .fold.shut { grid-template-rows: 0fr } .fold > div { overflow: hidden; min-height: 0 } button { height: 40px } #card { background: #ddd } svg { transition: rotate 200ms } .turned { rotate: 90deg }'
+  // With rows that glide to their places, and with none.
+  for (const glides of inTurn(['list', 'r0'], 1)) {
+    const p = await bare(css, `<section id="card">${rows(0, 6)}</section>` + rows(6, 9) + fold + rows(9, 30), glides)
+    try {
+      await p.evaluate(() => { (window as unknown as { cardGrows: (el: HTMLElement) => () => void }).cardGrows(document.getElementById('card')!) })
+      const stays = { off: [], room: 0 }
+      // Something above it goes, at once or by and by, and what stands over that comes down to it.
+      expect(await presses(p, 'b13', 'by("r12").remove()', ['r11', 'r14']), 'a row above it goes').toMatchObject({ ...stays, went: [0, 68, 0], scrolled: -68 })
+      expect(await presses(p, 'b13', 'by("r11").replaceWith(row("r12"))', ['r10', 'r14']), 'one for another').toMatchObject({ ...stays, went: [0, 0, 0], scrolled: 0 })
+      expect(await presses(p, 'b13', 'by("fold").classList.add("shut")', ['r8', 'r9', 'r14'], { how: 'finger' }), 'a part above it folds').toMatchObject({ ...stays, went: [0, 204, 0, 0], scrolled: -204 })
+      // What comes above it is what he pressed it for.
+      expect(await presses(p, 'b13', 'by("fold").classList.remove("shut")', ['r8', 'r9'], { how: 'finger' }), 'it unfolds').toMatchObject({ went: [204, 0, 204], scrolled: 0, room: 0 })
+      expect(await presses(p, 'b13', 'by("r10").after(row("r11"))', ['r10', 'r14']), 'a row comes above it').toMatchObject({ went: [68, 0, 68], scrolled: 0, room: 0 })
+      // The arrow he hits turns as something under it folds: on its way there its box is another one, and he went nowhere.
+      const arrow = await presses(p, 's7', 'by("s7").classList.add("turned"); by("fold").classList.add("shut")', ['r10', 'r8'])
+      expect(arrow, 'an arrow that turns').toMatchObject({ went: [0, -204, 0], steps: 1, scrolled: 0 })
+      await p.evaluate(() => { document.getElementById('fold')!.classList.remove('shut') })
+      // With a key, and where the press draws anew what was hit of it.
+      expect(await presses(p, 'b14', 'by("i14").replaceWith(Object.assign(document.createElement("i"), { textContent: "Row 14" })); by("r12").remove()', ['r15'], { how: 'key' }), 'with a key').toMatchObject({ ...stays, went: [0, 0], scrolled: -68 })
+      expect(await presses(p, 'i15', 'by("i15").replaceWith(Object.assign(document.createElement("i"), { id: "i15", textContent: "Row 15" })); by("r11").remove()', ['r16']), 'drawn anew').toMatchObject({ went: [0, 0], scrolled: -68, room: 0 })
+      // One that goes elsewhere itself is no measure: what is in view above it is.
+      expect(await presses(p, 'b16', 'by("list").prepend(by("r16")); by("r13").remove()', ['f2', 'r10', 'r17']), 'it goes itself').toMatchObject({ went: [expect.any(Number), 0, 0, -136], scrolled: 68, room: 0 })
+      // Long after the press it is as ever.
+      expect(await presses(p, 'b17', 'by("r14").remove()', ['r10', 'r18'], { later: 1500 }), 'long after it').toMatchObject({ went: [-68, 0, -68], scrolled: 0 })
+      // With what is under it going too, at the end of the list: room keeps it there. That goes with his next scroll, by as much, and moves nothing.
+      expect(await presses(p, 'b28', 'by("r26").remove(); by("r29").remove()', ['r27'], { top: 9999 }), 'at the end').toMatchObject({ off: [], went: [0, 0], scrolled: -68, room: 68 })
+      expect(await p.evaluate(async () => {
+        const list = document.getElementById('list')!, { room, rests } = window as unknown as Bare, at = () => Math.round(document.getElementById('r27')!.getBoundingClientRect().top), is: string[] = []
+        for (const by of [30, 60]) { const was = at(); list.scrollTop -= by; const now = at() - was; await rests(500); is.push(`${now} ${at() - was} room ${room(list)}`) }
+        return is
+      }), 'he scrolls away from it').toEqual(['30 30 room 38', '60 60 room 0'])
+      // In a card at the top of the list there is no way up: it folds there as ever, by and by. Scrolled, it is as it will be at once.
+      const top = await presses(p, 'b4', 'by("r2").remove()', ['r3', 'r7'], { top: 0 })
+      expect(top, 'at the top').toMatchObject({ went: [-68, -68, -68], scrolled: 0, room: 0 })
+      if (glides === 'r0') expect(top.steps, 'its card goes there').toBeGreaterThan(3)
+      expect(await presses(p, 'b5', 'by("r3").remove()', ['r4', 'r7'], { top: 100 }), 'in its card').toMatchObject({ ...stays, went: [0, 0, 0], steps: 1, scrolled: -68 })
+      // Near the top the list takes as much as it can. The rest it goes itself, from where he pressed it and only that way.
+      for (const [id, goes, look] of [['b7', 'r6', ['r8', 'r9']], ['b1', 'r0', ['r4', 'r7']]] as const) {
+        const near = await presses(p, id, `by("${goes}").remove()`, [...look], { top: 30 })
+        expect(near, `near the top, ${goes} goes`).toMatchObject({ went: [-38, -38, -38], scrolled: -30, room: 0 })
+        expect([Math.max(...near.off), Math.min(...near.off)], `on its way, ${goes} goes`).toEqual([expect.toSatisfy((off) => off <= 0), -38])
+      }
+    } finally { await p.context().close() }
+  }
+}, 120_000)
+
+// "Earlier today" folds under what he pressed, and what stands below it is on its way up: drawn past the end, it still counted into the
+// list's length. The room that holds him there got too small by that, and what he sees went down as it came, and back.
+check('a little above the end of a list, what comes up under him takes nothing from the room that holds him there', async () => {
+  const p = await bare('button { height: 40px }', Array.from({ length: 30 }, (_, i) => `<div class="row" id="r${i}"><button id="b${i}">Row ${i}</button></div>`).join(''))
+  try {
+    // It goes as far as 1570: he stands 40 px above that, and 68 go.
+    expect(await presses(p, 'b25', 'by("r28").remove()', ['r24', 'r29'], { top: 1530 })).toMatchObject({ off: [], went: [0, 0, -68], scrolled: 0, room: 28 })
+    // Once he goes, and not before, it goes with him.
+    await p.evaluate(async () => { document.getElementById('list')!.scrollTop -= 10; await (window as unknown as Bare).rests(500) })
+    expect(await p.evaluate(() => (window as unknown as Bare).room(document.getElementById('list')!))).toBe(18)
+  } finally { await p.context().close() }
+}, 60_000)
+
+// Where a login is saved (Usage) is a list of its own in a list. "Show less" at its foot has it end where it did and begin further
+// down: it was taken for one that went there as a whole, and all of it flew up from under the pointer and came back.
+check('a list in a list whose foot he presses stays there as rows of it go, and only what is over them comes down', async () => {
+  const p = await bare('button { height: 40px }', rowsOf(9, 'a') + `<section id="inner">${rowsOf(4)}<div class="row" id="more"><button id="less">Show less</button></div></section>` + rowsOf(20, 'z'))
+  try {
+    await p.evaluate(() => { (window as unknown as { rowsGlide: (el: HTMLElement) => () => void }).rowsGlide(document.getElementById('inner')!) })
+    expect(await presses(p, 'less', 'by("r2").remove(); by("r3").remove()', ['z0', 'r1', 'a8'])).toMatchObject({ off: [], went: [0, 0, 136, 136], scrolled: -136, room: 0 })
   } finally { await p.context().close() }
 }, 60_000)

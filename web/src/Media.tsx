@@ -52,6 +52,7 @@ import { SPOILER_WORD } from '../../src/spoiler-text.ts'
 import { useGuest } from './guests/frames.ts'
 import { fits } from './window-fits.ts'
 import { inSentence } from './direction.ts'
+import { refold } from './unfold.ts'
 
 const IS_VOICE = 1 << 13
 const SUPPRESS_EMBEDS = 1 << 2
@@ -1655,7 +1656,7 @@ function TextAttachment({ a, ctx = NO_CTX }: { a: Attachment; ctx?: MarkdownCont
       )}
       <div className="text-file-foot">
         {more && (
-          <button className="icon-button text-file-toggle" onClick={() => setOpen(!open)} aria-expanded={open} aria-label={open ? 'Collapse' : 'Expand'} title={open ? 'Collapse' : `Expand (${lines.length} lines)`}>
+          <button className="icon-button text-file-toggle" onClick={(e) => refold(e.currentTarget.parentElement!.previousElementSibling as HTMLElement, () => setOpen(!open), open ? 'foot' : 0)} aria-expanded={open} aria-label={open ? 'Collapse' : 'Expand'} title={open ? 'Collapse' : `Expand (${lines.length} lines)`}>
             <Icon name="down" />
           </button>
         )}

@@ -74,7 +74,8 @@ const NONE: Way = { x: 0, y: 0 }
 const comes = (a: Animation) => a instanceof CSSAnimation && a.playState === 'running' && a.effect instanceof KeyframeEffect && !a.effect.pseudoElement
   && a.effect.getComputedTiming().endTime !== Infinity && a.effect.getKeyframes().some((k) => 'transform' in k || 'translate' in k || 'scale' in k || 'rotate' in k)
 /** What is only drawn, a picture and its parts, is one thing: they move as it has them move. */
-const goesIn = (el: Element, deep: number) => deep < DEEP && !lists.has(el) && !el.matches('button, a, svg, [aria-hidden=true]')
+const isOne = (el: Element) => el.matches('button, a, svg, [aria-hidden=true]')
+const goesIn = (el: Element, deep: number) => deep < DEEP && !lists.has(el) && !isOne(el)
 
 export function rowsGlide(list: HTMLElement): () => void {
   lists.add(list)
@@ -195,11 +196,12 @@ export function rowsGlide(list: HTMLElement): () => void {
     // `y`: from the top of what he sees.
     const seen = (y: number, tall: number) => y < high && y + tall > 0
     // How far down the list what he sees begins, before and now. (Scrolled by another box from now on, it is long enough for that, it
-    // stood where it was on the screen.) It is held there where a row he sees stands where it stood. Where he sees some and none of
-    // them does, something over it has moved it whole, and that is no way of its rows.
-    const held = at - led + (scroller === by ? 0 : edgeAt - edge), after = scrolled - lead
-    const ways = [...stood].flatMap(([el, now]) => { const old = was.get(el); return old && now?.tall && !now.pinned && seen(now.y - after, now.tall) ? [Math.abs(old.y - held - now.y + after)] : [] })
-    const before = !ways.length || ways.some((way) => way < HELD) ? held : after
+    // stood where it was on the screen.) It is held there where a row he sees stands where it stood, or as near to that as the list's
+    // top let it: less far off than it went in the list. Where he sees some and none of them does, something over it has moved it whole,
+    // and that is no way of its rows.
+    const held = at - led + (scroller === by ? 0 : edgeAt - edge), after = scrolled - lead, whole = Math.abs(lead - led) >= 1
+    const ways = [...stood].flatMap(([el, now]) => { const old = was.get(el); return old && now?.tall && !now.pinned && seen(now.y - after, now.tall) ? [[Math.abs(old.y - held - now.y + after), whole ? 0 : Math.abs(old.y - now.y)] as const] : [] })
+    const before = !ways.length || ways.some(([way, own]) => way < Math.max(HELD, own)) ? held : after
     // Where one stood. Pinned it stands where he saw it, also where he has scrolled since and that is still to be heard of.
     const stoodAs = (old: Place, now: Place) => {
       const flows = old.y - before, stays = old.y - held + unheard, to = now.y - after
@@ -246,6 +248,8 @@ export function rowsGlide(list: HTMLElement): () => void {
         const moved = Math.abs(y) >= 1 || Math.abs(x) >= 1, saw = seen(from, old.tall) || seen(from + before - held, old.tall), sees = seen(to, now.tall)
         let goes = moved && (saw || sees) && !holds(el)
         if (goes && from < 0 && to < 0 && Math.abs(went(el, old, now) + off_.y - (from - to)) >= 1) goes = false
+        // Its foot stands: it got shorter or longer over what stands in it, as under a fold he has pressed. Its parts go by themselves.
+        if (goes && el.childElementCount && !isOne(el) && Math.abs(stoodAs(old, now) + old.tall - to - now.tall) < 1) goes = false
         if (goes && saw !== sees && past(el, from, to)) {
           if (sees) run(el, [{ opacity: 0 }, {}])
           continue

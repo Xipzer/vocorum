@@ -1,7 +1,8 @@
 // What is folded to its first lines in a chat (a message from another agent, short or long, a long code block) opens and closes on the
 // way, as an agent's steps do (web/src/unfold.ts refold): it threw the whole chat up in one frame, by all it had gained.
 // Opened at the end of a chat it is read from its start, also where it is taller than there is room for.
-import type { Page } from 'playwright-core'
+import type { MessageCreateOptions } from 'discord.js'
+import type { Locator, Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { behaviour, startFold, type Fold } from './fold-kit.ts'
 
@@ -18,7 +19,7 @@ const KINDS = {
 }
 // Pressed at its foot, below what he has read of it.
 const atFoot = (name: string) => name !== 'relay'
-const talk = async (name: string, body: string, after: number) => {
+const talk = async (name: string, body: string | MessageCreateOptions, after: number) => {
   const thread = await f.demo.kimaki.threads.create({ name })
   for (let i = 0; i < 14; i++) await thread.send(`Entry ${i} of the harbour log.\n\nThe tide stood at mark ${i} and the wind had gone round to the west.`)
   await thread.send(body)
@@ -63,6 +64,11 @@ const press = (p: Page, sel: { press: string; words: string }, at: number[]) => 
   await new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(d)))
   return { before, way, after: place(), left: pane.querySelectorAll('[data-gone]').length }
 }, { sel: { press: sel.press, words: sel.words }, at }) as Promise<{ before: Place; way: Place[]; after: Place; left: number }>
+/** Scrolls to where what is pressed stands in the middle. */
+const toMiddle = async (p: Page, press: string) => {
+  await p.evaluate((s) => { const pane = document.querySelector('.chat-history')!, b = pane.querySelector(s)!; pane.scrollTop += b.getBoundingClientRect().top - pane.getBoundingClientRect().top - pane.clientHeight / 2 }, press)
+  await p.waitForTimeout(400)
+}
 const near = (a: number, b: number, what: string) => expect(Math.abs(a - b), `${what}: ${a} and ${b}`).toBeLessThanOrEqual(1.5)
 const open = async (id: string, size: 'phone' | 'desktop', motion?: 'reduced') => {
   const p = await f.page(size, {}, { touch: size === 'phone', ...(motion && { motion }) })
@@ -77,10 +83,7 @@ for (const size of ['desktop', 'phone'] as const) for (const [name, kind] of Obj
     const thread = await talk(`Refold ${name} ${size} ${where}`, kind.body(name === 'code' ? 32 : 9), where === 'at the end' ? 1 : 14)
     const p = await open(thread.id, size)
     try {
-      if (where === 'further up') {
-        await p.evaluate((s) => { const pane = document.querySelector('.chat-history')!, b = pane.querySelector(s)!; pane.scrollTop += b.getBoundingClientRect().top - pane.getBoundingClientRect().top - pane.clientHeight / 2 }, kind.press)
-        await p.waitForTimeout(400)
-      }
+      if (where === 'further up') await toMiddle(p, kind.press)
       for (const way of ['opens', 'closes'] as const) {
         const seen = await press(p, kind, [0, 60, 199.9]), [first, mid, last] = seen.way as [Place, Place, Place]
         expect(first.moving, `${way}: on the way`).toBeGreaterThan(1)
@@ -129,6 +132,29 @@ for (const size of ['desktop', 'phone'] as const) for (const [name, kind] of Obj
       near(shut.after.end, 0, 'the end again')
     } finally { await p.context().close() }
   }, 60_000)
+
+// A text file lies in a card that has its new height at once, so nothing is seen on the way. It closed from its start on, and what he had
+// pressed went out from under his finger by all the file had been taller.
+const FILES = {
+  'soundings.txt': Array.from({ length: 90 }, (_, i) => `mark ${i} ${i + 3} fathoms`).join('\n'),
+  'sheets.md': Array.from({ length: 40 }, (_, i) => `The chart of sheet ${i} lies in the drawer under the window.`).join('\n\n'),
+}
+for (const size of ['desktop', 'phone'] as const) test.skipIf(!behaviour)(`a text file opens from its start and closes at its foot, where he presses it, ${size}`, async () => {
+  for (const [name, words] of Object.entries(FILES)) {
+    const thread = await talk(`Refold ${name} ${size}`, { content: 'The soundings.', files: [{ attachment: Buffer.from(words), name }] }, 14)
+    const p = await open(thread.id, size), toggle = p.locator('.text-file-toggle'), top = (l: Locator) => l.evaluate((el) => el.getBoundingClientRect().top)
+    try {
+      for (const way of ['opens', 'closes'] as const) {
+        await toMiddle(p, '.text-file-toggle')
+        const pressed = way === 'opens' ? p.locator('.text-file-body') : toggle, stood = await top(pressed), tall = (await p.locator('.text-file').boundingBox())!.height
+        await (size === 'phone' ? toggle.tap() : toggle.click())
+        await p.waitForTimeout(500)
+        expect(Math.abs((await p.locator('.text-file').boundingBox())!.height - tall), `${name} ${way}`).toBeGreaterThan(200)
+        near(await top(pressed), stood, `${name} ${way}: what he pressed stays`)
+      }
+    } finally { await p.context().close() }
+  }
+}, 60_000)
 
 // The toolbar comes last in its row and hangs from its top. Past what stood under the edge of the view it was not looked for, was
 // taken for new as that came into view, and sprang down by all the words had lost.

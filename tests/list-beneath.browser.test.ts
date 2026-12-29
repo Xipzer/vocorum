@@ -213,3 +213,43 @@ test.skipIf(!behaviour)('the app: the list opens and closes with nothing in it s
     expect(await p.evaluate(() => (window as never as { set: string[] }).set.filter((x) => x.startsWith('user-panel')))).toEqual([])
   } finally { await p.context().close() }
 }, 60_000)
+
+// Room under the last rows holds what he sees where it is as others go (scroll-anchor.ts). Left there out of his sight, he came back to a
+// list that ended in an empty band.
+test.skipIf(!behaviour)('the list he comes back to ends where its rows end, whatever has gone from it as he left and since', async () => {
+  const { website, kimaki, thread } = f.demo, guild = website.guild, group = await guild.channels.create({ name: 'garden', type: 4 })
+  const beds: (typeof website)[] = []
+  for (let i = 0; i < 18; i++) beds.push(await guild.channels.create({ name: `bed-${i}`, type: 0, parent: group.id }) as typeof website)
+  // The sessions a chat is linked with stand under it for as long as it is the open one.
+  const own = await beds[17]!.threads.create({ name: 'Glass for the frames' })
+  await own.send('Four panes are in.')
+  const p = await f.page(PHONE, {}, { touch: true })
+  try {
+    await p.emulateMedia({ reducedMotion: 'no-preference' })
+    await p.route(`**/channels/${own.id}/links`, (r) => r.fulfill({ json: { links: [thread.id, kimaki.id].map((id, i) => ({ id, kind: 'mention', message_id: String(1000 + i), at: Date.now() - i })) } }))
+    await f.go(p, `#/c/${own.id}`)
+    await p.locator('.chat-history .message').first().waitFor()
+    const back = async () => { await p.waitForTimeout(700); await p.locator('.chat-header .menu').first().tap(); await p.locator('.sidebar.open').waitFor(); await p.waitForTimeout(700) }
+    const list = p.locator('.sidebar .channel-list'), picks = async (i: number) => { await p.locator('.sidebar .channel', { hasText: `bed-${i}` }).first().tap(); await p.locator('.sidebar.open').waitFor({ state: 'detached' }) }
+    /** How much the list has under its last row, and how far it still goes. */
+    const ends = () => list.evaluate((el) => ({ under: Math.round(el.getBoundingClientRect().bottom - Math.max(...[...el.querySelectorAll('.channel')].map((row) => row.getBoundingClientRect().bottom))), further: Math.round(el.scrollHeight - el.clientHeight - el.scrollTop) }))
+    // (Under a session there are 2 px more than under a channel.)
+    const asEver = async (why: string) => { const now = await ends(); expect(now.further, why).toBe(0); expect(Math.abs(now.under - under), `${why}: ${now.under} px under it`).toBeLessThanOrEqual(2) }
+    await back()
+    await p.locator('.sidebar .link-chip').first().tap()
+    await p.waitForTimeout(600)
+    const tall = await list.evaluate((el) => { el.scrollTop = el.scrollHeight; return el.scrollHeight })
+    await p.waitForTimeout(600)
+    const { under } = await ends()
+    await picks(16)
+    await back()
+    expect(await list.evaluate((el) => el.scrollHeight), 'they have gone').toBeLessThan(tall - 60)
+    await asEver('as he left')
+    await picks(12)
+    await p.waitForTimeout(700)
+    for (const i of [14, 15, 17]) await beds[i]!.delete()
+    await p.locator('.sidebar .channel', { hasText: 'bed-17' }).waitFor({ state: 'detached' })
+    await back()
+    await asEver('since')
+  } finally { await p.context().close() }
+}, 90_000)

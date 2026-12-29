@@ -2,12 +2,13 @@
 // with motion on (scroll-anchor.ts, rows-glide.ts): in a panel, and in a phone's drawer, whose panel is scrolled whole by the sheet
 // it lies in. Under his finger nothing moves away, and while the list goes on from his finger nobody writes its place.
 import { afterAll, afterEach, beforeAll, expect, test } from 'vitest'
-import type { Page } from 'playwright-core'
+import type { Page, WebSocketRoute } from 'playwright-core'
 import { openDashboardTab } from './dashboard-tab.ts'
 import { bare, does, errors, rowsOf, startBare, type Bare } from './bare-kit.ts'
-import { ready, type Fold } from './fold-kit.ts'
-import { inTurn } from './helpers.ts'
+import { atRest, engine, ready, type Fold } from './fold-kit.ts'
+import { inTurn, rewriteState } from './helpers.ts'
 import { held, scrollList, watchHeld } from './holds-kit.ts'
+import { pairedEvents } from './paired-events.ts'
 
 const check = test.skipIf(!ready)
 const AT_WORK = ['Harbour map', 'Tide tables', 'Lamp list', 'Boat names', 'Rope lengths', 'Chart copies', 'Buoy lights', 'Ferry times', 'Quay repairs'], AT_REST = ['Net prices', 'Knot drawings', 'Shell counts']
@@ -743,6 +744,84 @@ check('a box that nobody told of, in a sheet and in a dialog, keeps what he look
     expect(found).toEqual({})
   } finally { await p.context().close() }
 }, 90_000)
+
+// What goes to its newest line by rules of its own: from a few lines on, until it is as tall as it gets and scrolls, and further.
+const FEEDS = {
+  "an agent's thoughts": '.steps-live .step-reasoning.live', 'how far a tool is': '.steps-live .step-progress.live',
+  'what a shell prints': '.work-output > pre:last-child', 'what he says in a talk': '.figure-tail',
+}
+for (const [what, box] of Object.entries(FEEDS)) check(`${what}: as line after line comes in by itself, what stands there goes up, never too far and never back`, async () => {
+  const [thinks, tool, shell, talk] = Object.keys(FEEDS).map((name) => name === what)
+  const thread = await f.demo.kimaki.threads.create({ name: `Lines of ${what}` })
+  await thread.send('-# ┣ read _Read the charts_')
+  await thread.send(thinks ? '-# thinking · 3s · The charts' : '-# ┣ shell _The charts_')
+  // In the app a talk has its line there, not on a socket of the page.
+  const p = await f.page('phone', { 'vocorum.steps.reasoning': '1', 'vocorum.steps.progress': '1', 'voice:mute': '0' }, { touch: true, ios: !talk })
+  let told = 2
+  const text = () => Array.from({ length: told }, (_, i) => `Line ${i + 1} of it${talk ? ', with as many words as one line has room for' : ''}`).join('\n')
+  const live = () => ({ thread_id: thread.id, run: 'charts', seq: told, reasoning: thinks ? { block: 'a', offset: 0, text: text() } : null, tools: !tool ? [] : [{ id: 'chart', title: 'The charts', name: 'shell', status: 'running', progress: text() }] })
+  try {
+    if (engine === 'webkit') await pairedEvents(f, p)
+    if (shell || talk) await rewriteState(p, (state) => ({ ...state, talk: '123456789012345678', features: [...new Set([...(state.features ?? []), 'thread-background'])] }))
+    // On the prototype: WebKit makes `navigator.mediaDevices` anew, without what was put on it.
+    if (talk) await p.context().addInitScript(() => { MediaDevices.prototype.getUserMedia = async () => new AudioContext().createMediaStreamDestination().stream })
+    let line: WebSocketRoute | undefined
+    await p.routeWebSocket(/\/client\/voice/, (ws) => { line = ws; ws.onMessage(() => {}) })
+    const says = () => line!.send(JSON.stringify({ op: 'open', text: text() }))
+    await p.route('**/client/overview*', (r) => r.fulfill({ json: { machines: [], server_time_ms: Date.now(), sessions: [{ id: thread.id, state: shell ? 'done' : 'busy', since: new Date().toISOString(), title: 'The charts', lastStep: 'The charts', activity: { source: 'agent', working: !shell, workers: false, ...(shell && { background: 1 }) } }] } }))
+    await p.route(`**/client/threads/${thread.id}/live`, (r) => r.fulfill({ json: live() }))
+    await p.route('**/client/threads/*/background**', (r) => r.fulfill({ json: { items: [{ id: 'sh_1', kind: 'shell', title: 'The charts', startedAt: Date.now() - 60_000, line: 'Line', lineAt: Date.now() }], ...(r.request().url().includes('open=') && { opened: { id: 'sh_1', command: 'node charts.mjs', text: text() } }) } }))
+    await f.go(p, `#/c/${thread.id}`)
+    if (shell) { await p.locator('.strip-count').tap(); await p.locator('.work-row .job-line').first().tap() }
+    if (talk) {
+      await p.locator('.talk-button').tap()
+      await expect.poll(() => line).toBeTruthy()
+      await p.locator('.call-bubble-face').tap()
+      await p.locator('.call-bubble[data-open]').waitFor()
+      await p.locator('.call-bubble-face').tap()
+      await p.locator('.talk-stage-state b', { hasText: 'Listening' }).waitFor()
+      says()
+    }
+    const list = p.locator(box)
+    await list.waitFor()
+    await atRest(p, box)
+    await list.evaluate((el) => {
+      // Of its words: each time they are other ones on the page.
+      const at = () => {
+        const texts = document.createTreeWalker(el, NodeFilter.SHOW_TEXT), range = document.createRange()
+        while (texts.nextNode()) if ((texts.currentNode as Text).data.includes('Line 1 ')) { range.setStart(texts.currentNode, 0); range.setEnd(texts.currentNode, 6); return range.getBoundingClientRect().top - el.getBoundingClientRect().top }
+        return NaN
+      }
+      const stood = at(), way = [0], leaps: number[] = []
+      let last = performance.now()
+      const each = () => requestAnimationFrame((now) => { const drawn = new ResizeObserver(() => {
+        drawn.disconnect()
+        const to = at() - stood, by = to - way.at(-1)!
+        way.push(to)
+        // By a whole line from one picture to the next. (A busy computer leaves some out.)
+        if (now - last < 25 && by < -17) leaps.push(Math.round(by))
+        last = now
+        each()
+      }); drawn.observe(document.documentElement) })
+      each()
+      Object.assign(window, { read: () => ({ end: Math.round(way.at(-1)!), least: Math.round(Math.min(...way)), most: Math.round(Math.max(...way)), back: Math.round(Math.max(...way.map((to, i) => (i ? to - way[i - 1]! : 0)))), left: Math.round(el.scrollHeight - el.clientHeight - el.scrollTop), leaps }) })
+    })
+    while (told < 18) {
+      told++
+      if (shell) await p.evaluate(() => { document.dispatchEvent(new Event('visibilitychange')) })
+      else if (talk) says()
+      else { f.hub.events.send('THREAD_LIVE', live() as never, { channelId: thread.id }); await f.hub.events.flush() }
+      await p.waitForTimeout(90)
+    }
+    await expect.poll(() => list.innerText()).toContain('Line 18 of it')
+    await p.waitForTimeout(600)
+    const { end, leaps, ...is } = await p.evaluate(() => (window as unknown as { read: () => Record<'end' | 'least' | 'most' | 'back' | 'left', number> & { leaps: number[] } }).read())
+    expect(end, 'it scrolls').toBeLessThan(-100)
+    expect(is).toEqual({ least: end, most: 0, back: 0, left: 0 })
+    // The other two go there at once.
+    if (thinks || tool) expect(leaps).toEqual([])
+  } finally { await p.context().close() }
+}, 60_000)
 
 check('it holds no chat, no field and nothing that only scrolls sideways', async () => {
   const box = (name: string, inside: string, more = '') => `<div id="${name}" ${more} style="height: 200px; overflow: auto; overflow-anchor: none">${inside}</div>`
