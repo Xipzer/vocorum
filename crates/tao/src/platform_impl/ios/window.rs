@@ -167,7 +167,9 @@ impl Inner {
         // https://developer.apple.com/documentation/uikit/uiview/1622437-setneedsdisplay?language=objc
         app_state::queue_gl_or_metal_redraw(self.window);
       } else {
-        let () = msg_send![self.view, setNeedsDisplay];
+        // To the layer: UIKit may leave out a view that has no `drawRect:`.
+        let layer: id = msg_send![self.view, layer];
+        let () = msg_send![layer, setNeedsDisplay];
       }
     }
   }

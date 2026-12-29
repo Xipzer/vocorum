@@ -112,10 +112,14 @@ unsafe fn get_view_class(root_view_class: &'static Class) -> &'static Class {
     let is_uiview: bool = msg_send![root_view_class, isSubclassOfClass: uiview_class];
     assert!(is_uiview, "`root_view_class` must inherit from `UIView`");
 
-    extern "C-unwind" fn draw_rect(object: &Object, _: Sel, rect: CGRect) {
+    // Not `drawRect:`: for that UIKit keeps a picture as large as the view, and nothing here is drawn into it.
+    extern "C-unwind" fn display_layer(object: &Object, _: Sel, _layer: id) {
       unsafe {
         let window: id = msg_send![object, window];
-        assert!(!window.is_null());
+        // A scene that goes may still ask for the layer of a view that is in no window any more.
+        if window.is_null() {
+          return;
+        }
         app_state::handle_nonuser_events(
           std::iter::once(EventWrapper::StaticEvent(Event::RedrawRequested(
             RootWindowId(window.into()),
@@ -124,8 +128,6 @@ unsafe fn get_view_class(root_view_class: &'static Class) -> &'static Class {
             Event::RedrawEventsCleared,
           ))),
         );
-        let superclass: &'static Class = msg_send![object, superclass];
-        let () = msg_send![super(object, superclass), drawRect: rect];
       }
     }
 
@@ -302,7 +304,10 @@ unsafe fn get_view_class(root_view_class: &'static Class) -> &'static Class {
     )
     .expect("Failed to declare class `TaoUIView`");
     ID += 1;
-    decl.add_method(sel!(drawRect:), draw_rect as extern "C-unwind" fn(_, _, _));
+    decl.add_method(
+      sel!(displayLayer:),
+      display_layer as extern "C-unwind" fn(_, _, _),
+    );
     decl.add_method(
       sel!(layoutSubviews),
       layout_subviews as extern "C-unwind" fn(_, _),
