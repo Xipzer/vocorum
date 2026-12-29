@@ -116,10 +116,17 @@ export const dropDb = (name: string) => ask((db) => new Promise<void>((resolve, 
 })).catch(() => {})
 
 // Counts his ways out of the app and back into it. Out of it only a moment later: what is written as he leaves has no time to ask first.
-let ways = 0
+let ways = 0, asking = 0
+const connections = new Set<() => void>()
+// Asked soon after he is back, or the next way out would have to ask first.
+const back = () => {
+  ways++
+  clearTimeout(asking)
+  asking = window.setTimeout(() => { for (const tried of connections) tried() }, 300)
+}
 if (typeof document !== 'undefined') {
-  document.addEventListener('visibilitychange', () => { if (document.hidden) setTimeout(() => { ways++ }, 1_000); else ways++ }, true)
-  window.addEventListener('vocorum:resumed', () => { ways++ }, true)
+  document.addEventListener('visibilitychange', () => { if (document.hidden) setTimeout(() => { ways++ }, 1_000); else back() }, true)
+  window.addEventListener('vocorum:resumed', back, true)
 }
 /** Whether a connection from before still answers: its process may be gone while the page has not heard of it. */
 const answers = (db: IDBDatabase) => new Promise<boolean>((done) => {
@@ -162,5 +169,6 @@ export function keptDb(name: string, version: number, upgrade: Upgrade) {
     db?.close()
     await dropDb(name)
   }
+  connections.add(() => { if (opened) void open().catch(() => {}) })
   return { open, drop }
 }

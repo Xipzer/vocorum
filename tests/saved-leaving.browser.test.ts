@@ -55,7 +55,20 @@ const leavesAndStops = (p: Page, sign: 'blur' | 'hidden') => p.evaluate(async (s
   stop()
 }, sign)
 
-for (const sign of ['blur', 'hidden'] as const) test.skipIf(!behaviour)(`iPhone: an agent's last words and the list he sees are on the device as he leaves, though the storage stops right after ${sign}`, async () => {
+/** He looks at another app for a moment and comes back. */
+const looksAway = async (p: Page) => {
+  const put = (hidden: boolean) => p.evaluate((hidden) => {
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden })
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => (hidden ? 'hidden' : 'visible') })
+    document.dispatchEvent(new Event('visibilitychange'))
+  }, hidden)
+  await put(true)
+  await p.waitForTimeout(1200)
+  await put(false)
+  await p.waitForTimeout(1200)
+}
+
+for (const [sign, again] of [['blur', false], ['hidden', false], ['blur', true]] as const) test.skipIf(!behaviour)(`iPhone: an agent's last words and the list he sees are on the device as he leaves${again ? ' a second time' : ''}, though the storage stops right after ${sign}`, async () => {
   const p = await f.page('phone', {}, { touch: true, ios: true })
   try {
     await storageStops(p)
@@ -65,7 +78,8 @@ for (const sign of ['blur', 'hidden'] as const) test.skipIf(!behaviour)(`iPhone:
     await p.evaluate(() => void window.dispatchEvent(new Event('pagehide')))
     await expect.poll(async () => { const now = await kept(p); return now.messages.length > 0 && now.start.length > 0 }, { timeout: 20_000 }).toBe(true)
     await p.waitForTimeout(1500)
-    const before = await kept(p), last = `Said just before he left, ${sign}.`
+    if (again) await looksAway(p)
+    const before = await kept(p), last = `Said just before he left${again ? ' again' : ''}, ${sign}.`
     await f.demo.thread.send(last)
     await p.locator('.chat .message', { hasText: last }).waitFor()
     expect((await kept(p)).messages).not.toContain(last)
