@@ -10,6 +10,7 @@ import { appReady, setWorkspaceOrigin, shareOrigin, workspaceUrl } from './nativ
 import { useAsked } from './board-asks.ts'
 import { openForms, useOpenForms } from './open-forms.ts'
 import { pagesOrigin } from './page-address.ts'
+import { forgetPlaces, onlyPlaces } from './site-places.ts'
 import { store } from './store.ts'
 import { orNotDone, repeated } from './writes.ts'
 
@@ -97,6 +98,7 @@ function read(thread: string) {
   if (unread.delete(thread)) tell()
   void readList<WorkspaceItem>(listPath(thread), (items) => {
     lists.set(thread, items)
+    onlyPlaces(thread, items)
     tell()
   }, () => {
     if (lists.has(thread)) return
@@ -109,6 +111,7 @@ if (typeof window !== 'undefined') store.onViewerChange(() => {
   for (const request of pending.values()) request.abort()
   pending.clear()
   lists.clear()
+  forgetPlaces()
   asked.clear()
   asks.clear()
   unread.clear()
@@ -130,6 +133,7 @@ if (typeof window !== 'undefined')
       pending.get(listPath(data.id))?.abort()
       asked.delete(data.id)
       asks.delete(data.id)
+      onlyPlaces(data.id, [])
       if (lists.delete(data.id)) tell()
     }
     // A form was sent, closed, opened or dismissed, here or on another device: its item says so.
@@ -148,6 +152,7 @@ if (typeof window !== 'undefined')
       const list = lists.get(d.thread_id)
       if (list?.some((i) => i.id === d.id)) {
         lists.set(d.thread_id, list.filter((i) => i.id !== d.id))
+        onlyPlaces(d.thread_id, lists.get(d.thread_id)!)
         tell()
       }
     }

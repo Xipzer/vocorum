@@ -10,7 +10,7 @@ import { openDashboardTab } from './dashboard-tab.ts'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { ThreadChannel } from 'discord.js'
 import type { Page } from 'playwright-core'
-import { behaviour, ready, startFold, still, stills, type Fold } from './fold-kit.ts'
+import { behaviour, IOS_APP_FEATURES, keyboardSaid, ready, startFold, still, stills, type Fold } from './fold-kit.ts'
 import { hubGap } from './hub-gap.ts'
 import { shownText, shownTexts, NO_CHAT } from './helpers.ts'
 
@@ -43,7 +43,7 @@ const inSite = (p: Page) => p.frameLocator('.wss-frame')
 const RELAY_SCRIPT = `<script>(()=>{
 let KEY="vocorum/site-steps";const doc=Math.random(),put=History.prototype.replaceState;
 for(let w=window;w!==w.parent;w=w.parent){try{if(w.parent.location.origin!==location.origin)break}catch{break}for(let i=0;i<w.parent.length;i++)if(w.parent[i]===w)KEY+="/"+i}
-const tell=()=>{try{parent.postMessage({type:"vocorum/site-location",href:location.href},"*")}catch{}};
+const tell=()=>{try{parent.postMessage({type:"vocorum/site-location",href:location.href},"*")}catch{}save()};
 let steps=[{url:location.href,state:history.state,doc}],at=0;
 const keep=(going)=>{try{sessionStorage.setItem(KEY,JSON.stringify({steps,at,going}))}catch{}};
 try{const was=JSON.parse(sessionStorage.getItem(KEY)),here=was&&was.steps[was.at];
@@ -70,11 +70,45 @@ e.preventDefault();const{url}=e.destination;setTimeout(()=>follow(url))}),naviga
 else addEventListener("click",(e)=>{const a=e.composedPath().find((el)=>el instanceof HTMLAnchorElement||el instanceof HTMLAreaElement);
 if(!a||!a.href||e.defaultPrevented||e.button||e.ctrlKey||e.metaKey||e.shiftKey||e.altKey||a.hasAttribute("download")||!/^(_self)?$/i.test(a.target)||!ours(a.href))return;e.preventDefault();follow(a.href)});
 addEventListener("pagehide",()=>{try{sessionStorage.setItem(KEY,JSON.stringify({...JSON.parse(sessionStorage.getItem(KEY)),left:Date.now()}))}catch{}});
+const PLACE="vocorum/site-place",SEAL="AES-GCM",SECRET=/pass|pwd|secret|token|otp|one-time|(^|[^a-z])pin([^a-z]|$)|cc-|card|cvc|cvv|iban|security|seed|phrase|mnemonic|recovery|private|key(?!word|board)|code/i;
+let seal,timer,going,last,rest=[],from;const typed=new Map,before=new WeakMap,hidden=new WeakSet,scrolled=new Set;
+const field=(el)=>el instanceof HTMLInputElement||el instanceof HTMLTextAreaElement||el instanceof HTMLSelectElement;
+const tick=(el)=>el.type==="checkbox"||el.type==="radio",picks=(el)=>tick(el)||el.options||el.type==="range"||el.type==="color",sends=(el)=>[...el.form?.elements||[]].some((b)=>b.type==="submit"),now=(el)=>tick(el)?el.checked:el.value;
+const first=(el)=>tick(el)?el.defaultChecked:el.options?([...el.options].find((o)=>o.defaultSelected)||el.options[0]||{value:""}).value:el.defaultValue;
+const hides=(el)=>{if(["password","file","hidden"].includes(el.type)||SECRET.test([el.name,el.id,el.autocomplete,el.placeholder,el.getAttribute("aria-label"),...[...el.labels||[]].map((l)=>l.textContent)].join(" ")))hidden.add(el);return hidden.has(el)};
+const way=(el)=>{const to=[];for(;el.parentElement;el=el.parentElement){const id=el.id&&"#"+CSS.escape(el.id);if(id&&document.querySelectorAll(id).length===1){to.unshift(id);break}to.unshift(el.localName+":nth-child("+([...el.parentElement.children].indexOf(el)+1)+")")}return to.join(">")||":root"};
+const place=()=>({href:location.href,scrolls:[[":root",scrollX,scrollY],...[...scrolled].filter((el)=>el.isConnected&&(el.scrollTop||el.scrollLeft)).map((el)=>[way(el),el.scrollLeft,el.scrollTop])],
+fields:[...typed].filter(([el,was])=>el.isConnected&&!hides(el)&&now(el)!==was).map(([el,was])=>[way(el),el.type+"/"+el.name,was,now(el)]).concat(location.href===from?rest.filter(([to])=>![...typed.keys()].includes(document.querySelector(to))):[])});
+const save=()=>{if(!seal||going||timer)return;timer=setTimeout(async()=>{timer=0;try{const all=place(),iv=crypto.getRandomValues(new Uint8Array(12));let text=JSON.stringify(all);
+if(text.length>2e5)text=JSON.stringify({...all,fields:[]});if(text===last)return;last=text;
+const sealed=new Uint8Array(await crypto.subtle.encrypt({name:SEAL,iv},seal,new TextEncoder().encode(text)));sessionStorage.setItem(PLACE,btoa(Array.from([...iv,...sealed],(b)=>String.fromCharCode(b)).join("")))}catch{}},250)};
+setInterval(()=>{if(typed.size)save()},500);
+const sent=(how)=>{if(!/^(get|head|options)$/i.test(how||"get")){typed.clear();save()}},wrap=(of,name,first)=>{const was=of?.[name];if(was)of[name]=function(...all){try{first(this,all)}catch{}return was.apply(this,all)}},asks=new WeakMap;
+wrap(window,"fetch",(_,[to,how])=>sent(how?.method||to?.method));wrap(Navigator.prototype,"sendBeacon",()=>sent("post"));
+wrap(XMLHttpRequest.prototype,"open",(ask,[how])=>asks.set(ask,how));wrap(XMLHttpRequest.prototype,"send",(ask)=>sent(asks.get(ask)));
+const kept=async()=>{const all=Uint8Array.from(atob(sessionStorage.getItem(PLACE)),(c)=>c.charCodeAt(0));return JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:SEAL,iv:all.slice(0,12)},seal,all.slice(12))))};
+const fill=(el,to)=>{if(tick(el))return el.click();Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el),"value").set.call(el,to);el.dispatchEvent(new Event("input",{bubbles:true}));if(el.options)el.dispatchEvent(new Event("change",{bubbles:true}))};
+const come=({href,scrolls,fields})=>new Promise((done)=>{from=href;rest=fields;const began=performance.now(),his=["pointerdown","wheel","keydown","touchstart"];let quiet=began,held=0,over;
+const end=()=>{over=true;watch.disconnect();for(const k of his)removeEventListener(k,end,true);done()};
+const watch=new MutationObserver(()=>{quiet=performance.now()});watch.observe(document,{childList:true,subtree:true});for(const k of his)addEventListener(k,end,true);
+const look=()=>{if(over)return;const at=performance.now();const late=at-began>4000;if(late)done();
+if(location.href===href&&document.readyState!=="loading"){if(at-quiet>500||late)rest=rest.filter(([to,kind,was,value])=>{const el=document.querySelector(to);if(!el)return true;
+if(field(el)&&el.type+"/"+el.name===kind&&!hides(el)&&!el.disabled&&!el.readOnly&&now(el)===was){typed.set(el,was);fill(el,value)}return false});
+let there=!rest.length;for(const[to,x,y]of scrolls){const el=to===":root"?document.scrollingElement:document.querySelector(to);if(el&&to!==":root")scrolled.add(el);
+if(el&&(Math.abs(el.scrollTop-y)>1||Math.abs(el.scrollLeft-x)>1))el.scrollTo({left:x,top:y,behavior:"instant"});if(!el||Math.abs(el.scrollTop-y)>1)there=false}
+held=there?held+1:0;if(held>2)return end()}if(document.readyState==="complete"&&at-quiet>1000){if(!rest.length)return end();done()}if(at-began>20000)return end();requestAnimationFrame(look)};look()});
+addEventListener("focusin",({target:el})=>{if(field(el)){hides(el);if(!before.has(el))before.set(el,now(el))}},true);
+for(const k of["input","change"])addEventListener(k,({target:el,isTrusted})=>{if(!isTrusted||!field(el)||(picks(el)?!sends(el)||el.options&&el.multiple:k==="change"))return;rest=rest.filter(([to])=>document.querySelector(to)!==el);if(!typed.has(el))typed.set(el,!tick(el)&&before.has(el)?before.get(el):first(el));save()},true);
+addEventListener("scroll",({target:el})=>{if(el instanceof Element)scrolled.add(el);save()},{capture:true,passive:true});
+const keepAt=async({key,back})=>{going=true;try{seal=await crypto.subtle.importKey("raw",key,SEAL,false,["encrypt","decrypt"]);if(back)await come(await kept());else sessionStorage.removeItem(PLACE)}catch{}
+going=false;if(back)parent.postMessage({type:"vocorum/site-back"},"*");save()};
+let high=innerHeight;addEventListener("resize",()=>{const was=high,el=document.activeElement;high=innerHeight;if(high>=was||!el||!(field(el)||el.isContentEditable))return;const{top,bottom}=el.getBoundingClientRect();if(bottom>0&&top<was)el.scrollIntoView({block:"nearest"})});
 addEventListener("load",tell);addEventListener("popstate",tell);addEventListener("hashchange",tell);
-addEventListener("message",(e)=>{if(e.source===parent&&e.data&&e.data.type==="vocorum/site-history")history.go(e.data.go)})
+addEventListener("message",(e)=>{if(e.source!==parent||!e.data)return;if(e.data.type==="vocorum/site-history")history.go(e.data.go);if(e.data.type==="vocorum/site-keep"&&!seal)keepAt(e.data)});
+if(parent!==window)parent.postMessage({type:"vocorum/site-ready"},"*")
 })()</script>`
 
-async function open(p: Page, items: unknown[], id: string, { relay = false, nested = false, answered = undefined as Promise<void> | undefined, gone = (): 'refused' | 'empty' | null => null } = {}) {
+async function open(p: Page, items: unknown[], id: string, { relay = false, nested = false, answered = undefined as Promise<void> | undefined, gone = (): 'refused' | 'empty' | null => null, page = undefined as (() => string) | undefined } = {}) {
   const asked: string[] = []
   await p.route(`**/client/threads/${work.id}/workspace`, (r) => r.fulfill({ json: { thread_id: work.id, items } }))
   await p.route(`${SITE}/**`, async (r) => {
@@ -86,7 +120,7 @@ async function open(p: Page, items: unknown[], id: string, { relay = false, nest
     if (none) return none === 'refused' ? r.abort('connectionrefused') : r.fulfill({ status: 502, body: '' })
     return r.fulfill({
       contentType: 'text/html',
-      body: `<!doctype html><meta charset="utf-8"><title>Importer</title><body style="margin:0;background:#fff;color:#111;font:16px sans-serif">
+      body: page?.() ?? `<!doctype html><meta charset="utf-8"><title>Importer</title><body style="margin:0;background:#fff;color:#111;font:16px sans-serif">
 <header style="display:flex;justify-content:space-between;padding:16px 24px;border-bottom:1px solid #ddd"><b>Importer</b><nav>Runs · Sources · Settings</nav></header>
 <main style="padding:24px"><h1>Importer</h1><p><a href="/runs">Runs</a> <a href="/sources">Sources</a></p><p>Path: <span id="where"></span></p><p>Width: <span id="wide"></span></p><p>Kept: <span id="kept"></span></p></main>
 <script>
@@ -198,7 +232,8 @@ test.skipIf(!behaviour).each(['refused', 'empty'] as const)('a page of a site as
   const p = await f.page('desktop'), hub = await hubGap(f, p)
   let gone = false
   await open(p, [site('importer', 'Importer', 'running', 5173, `${SITE}/`)], 'importer', { relay: true, gone: () => (gone ? how : null) })
-  await inSite(p).getByRole('heading', { name: 'Importer' }).waitFor()
+  await inSite(p).getByRole('link', { name: 'Runs' }).click()
+  await expect.poll(() => inSite(p).locator('#where').innerText()).toBe('/runs')
   await p.waitForTimeout(1200)
   gone = true
   await hub.away()
@@ -214,7 +249,8 @@ test.skipIf(!behaviour).each(['refused', 'empty'] as const)('a page of a site as
   gone = false
   await inSite(p).getByRole('heading', { name: 'Importer' }).waitFor()
   await expect.poll(waits).toEqual([false, 0])
-  // It is there: nothing asks again.
+  // Where he was in it, and there it stays: nothing asks again.
+  expect(await inSite(p).locator('#where').innerText()).toBe('/runs')
   const visits = await inSite(p).locator('#kept').innerText()
   await p.waitForTimeout(6500)
   expect(await inSite(p).locator('#kept').innerText()).toBe(visits)
@@ -302,16 +338,241 @@ test.skipIf(!behaviour)('a form that is sent and a site that finds its pages its
   await at('/runs')
   await back.click()
   await at('/')
-  // Closed and opened again it begins anew: what was before is no step of it.
+  // He leaves and comes back: it stands where it stood, with the steps before it.
   await inSite(p).getByRole('link', { name: 'Runs' }).click()
   await at('/runs')
   await p.evaluate((to) => { location.hash = to }, `#/c/${work.id}`)
   await expect.poll(() => p.locator('.wss-frame').count()).toBe(0)
   await p.evaluate((to) => { location.hash = to }, `#/c/${work.id}?w=importer`)
+  await at('/runs')
+  await back.click()
   await at('/')
-  expect(await inSite(p).locator('body').evaluate(() => JSON.parse(sessionStorage.getItem('vocorum/site-steps')!).steps.length)).toBe(1)
   await p.context().close()
 }, 60_000)
+
+// Six fields and a long list: what a person leaves half done.
+const ORDER = (more = '') => `<!doctype html><meta charset="utf-8">${RELAY_SCRIPT}<body style="margin:0;font:16px sans-serif">
+<input id="find" placeholder="Find a stall"><input id="live" type="checkbox">
+<form><input name="who"><textarea name="note"></textarea><select name="size"><option>Small</option><option>Large</option></select><label><input type="checkbox" name="gift">Gift</label>
+<input type="password" name="word"><input name="number" autocomplete="cc-number"><label>Card number <input name="n2"></label><button>Order</button></form>
+<div id="box" style="height:80px;overflow:auto"><div style="height:900px"></div></div>${more}
+<script>setTimeout(() => { for (let i = 0; i < 200; i++) document.body.insertAdjacentHTML('beforeend', '<p>Stall ' + i + '</p>') }, 150)
+addEventListener('change', (e) => { (window.changed ??= []).push(e.target.name || e.target.id) })</script>`
+
+test.skipIf(!behaviour)('he comes back to a site where he left it, with his words in it; never a password or a card, and nothing once it is closed', async () => {
+  const p = await f.page('desktop')
+  let more = ''
+  await p.addInitScript(() => { if (window.parent === window) { const all: unknown[] = (window as any).heard = []; addEventListener('message', (e) => all.push(e.data)) } })
+  await open(p, [site('importer', 'Importer', 'running', 5173, `${SITE}/`)], 'importer', { page: () => ORDER(more) })
+  const s = inSite(p), path = pop(p).getByRole('textbox', { name: 'Path' })
+  const away = async () => {
+    await p.waitForTimeout(600)
+    await p.evaluate((to) => { location.hash = to }, `#/c/${work.id}`)
+    await expect.poll(() => p.locator('.wss-frame').count()).toBe(0)
+  }
+  const again = async () => {
+    await p.evaluate((to) => { location.hash = to }, `#/c/${work.id}?w=importer`)
+    await expect.poll(() => pop(p).locator('.wss-stage').evaluate((el) => el.hasAttribute('data-waiting'))).toBe(false)
+  }
+  const stands = () => s.locator('body').evaluate((body) => ({
+    at: location.pathname + location.hash, scroll: Math.round(scrollY), box: document.getElementById('box')!.scrollTop,
+    fields: [...body.querySelectorAll('input,textarea,select')].map((el: any) => el.type === 'checkbox' ? el.checked : el.value),
+  }))
+  await s.getByText('Stall 199').waitFor()
+  await s.locator('body').evaluate(() => { history.pushState(null, '', '/orders#new') })
+  await expect.poll(() => path.inputValue()).toBe('/orders#new')
+  for (const [field, words] of [['#find', 'bread'], ['[name=who]', 'Sam'], ['[name=note]', 'Two boxes, please'], ['[name=word]', 'hunter2'], ['[name=number]', '4242'], ['[name=n2]', '4343']] as const) {
+    await s.locator(field).click()
+    await p.keyboard.type(words)
+  }
+  // A password he let himself see stays one.
+  await s.locator('[name=word]').evaluate((el: HTMLInputElement) => { el.type = 'text'; el.name = 'w'; el.id = 'x' })
+  await p.keyboard.press('Tab')
+  await s.locator('[name=gift]').click()
+  await s.locator('#live').click()
+  await s.locator('[name=size]').focus()
+  await p.keyboard.press('L')
+  await s.locator('#box').evaluate((el) => { el.scrollTop = 300 })
+  await s.locator('body').evaluate(() => { scrollTo(0, 2500) })
+  await away()
+  await again()
+  // Not the switch: outside a form it may have done something the moment he touched it.
+  const left = { at: '/orders#new', scroll: 2500, box: 300, fields: ['bread', false, 'Sam', 'Two boxes, please', 'Large', true, '', '', ''] }
+  await expect.poll(stands, { timeout: 15_000 }).toEqual(left)
+  // The app was never told his words, and the site's storage has them sealed.
+  expect(JSON.stringify(await p.evaluate(() => (window as any).heard))).not.toMatch(/bread|Sam|boxes|hunter2|4242/)
+  expect(JSON.stringify(await s.locator('body').evaluate(() => ({ ...sessionStorage })))).not.toMatch(/bread|Sam|boxes|hunter2|4242/)
+  // A second time, without a touch; and a field that says something else by now is left as it is.
+  await away()
+  await again()
+  await expect.poll(stands, { timeout: 15_000 }).toEqual(left)
+  await away()
+  more = '<script>document.querySelector("[name=who]").defaultValue = "Mia"</script>'
+  await again()
+  await expect.poll(async () => (await stands()).fields, { timeout: 15_000 }).toEqual(['bread', false, 'Mia', 'Two boxes, please', 'Large', true, '', '', ''])
+  more = ''
+  // Reload is a new beginning of the page.
+  await pop(p).getByRole('button', { name: 'Reload the site' }).click()
+  await expect.poll(async () => (await stands()).fields[0]).toBe('')
+  await s.locator('#find').click()
+  await p.keyboard.type('fish')
+  await away()
+  // Its agent closed it and published it again: it begins anew.
+  f.hub.events.send('WORKSPACE_ITEM_CLOSED', { thread_id: work.id, id: 'importer' }, { channelId: work.id, history: true })
+  await p.waitForTimeout(500)
+  await again()
+  expect(await stands()).toEqual({ at: '/', scroll: 0, box: 0, fields: ['', false, '', '', 'Small', false, '', '', ''] })
+  await p.context().close()
+}, 90_000)
+
+const half = async (body: string) => {
+  const p = await f.page('desktop')
+  await open(p, [site('importer', 'Importer', 'running', 5173, `${SITE}/`)], 'importer', { page: () => `<!doctype html><meta charset="utf-8">${RELAY_SCRIPT}<body>${body}` })
+  const s = inSite(p)
+  const away = async (ms = 600) => { await p.waitForTimeout(ms); await p.evaluate((to) => { location.hash = to }, `#/c/${work.id}`); await expect.poll(() => p.locator('.wss-frame').count()).toBe(0) }
+  const back = async () => { await p.evaluate((to) => { location.hash = to }, `#/c/${work.id}?w=importer`) }
+  const shown = () => expect.poll(() => pop(p).locator('.wss-stage').evaluate((el) => el.hasAttribute('data-waiting')), { timeout: 12_000 }).toBe(false)
+  return { p, s, away, back, shown }
+}
+test.skipIf(!behaviour)('what was sent is not in the box again', async () => {
+  const { p, s, away, back, shown } = await half(`<textarea id="say"></textarea><script>say.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); setTimeout(() => { say.value = '' }, 400) } }</script>`)
+  await s.locator('#say').click(); await p.keyboard.type('hello there'); await p.waitForTimeout(500); await p.keyboard.press('Enter')
+  await away(1500); await back(); await shown()
+  expect(await s.locator('#say').inputValue()).toBe('')
+  await p.context().close()
+}, 60_000)
+test.skipIf(!behaviour)('he only looks in for a moment: his words stay', async () => {
+  const { p, s, away, back, shown } = await half(`<script>setTimeout(() => document.body.insertAdjacentHTML('beforeend', '<textarea id="say"></textarea>'), 900)</script>`)
+  await s.locator('#say').click(); await p.keyboard.type('a long letter')
+  await away(); await back(); await s.locator('body').waitFor({ state: 'attached' }); await away(500); await back(); await shown()
+  await s.locator('#say').waitFor()
+  await expect.poll(() => s.locator('#say').inputValue(), { timeout: 15_000 }).toBe('a long letter')
+  await p.context().close()
+}, 60_000)
+test.skipIf(!behaviour)('what the agent wrote on meanwhile is not written over', async () => {
+  const { p, s, away, back, shown } = await half(`<textarea id="say"></textarea><script>setTimeout(() => { say.value = localStorage.text || '' }, 300); say.oninput = () => { localStorage.text = say.value }</script>`)
+  await p.waitForTimeout(600); await s.locator('#say').click(); await p.keyboard.type('bread')
+  await away()
+  await back(); await s.locator('body').waitFor({ state: 'attached' })
+  await shown()
+  const first = await s.locator('#say').inputValue()
+  await s.locator('body').evaluate(() => { localStorage.text = 'bread and milk' })
+  await away(); await back(); await shown(); await p.waitForTimeout(600)
+  expect([first, await s.locator('body').evaluate(() => localStorage.text)]).toEqual(['bread', 'bread and milk'])
+  await p.context().close()
+}, 60_000)
+test.skipIf(!behaviour)('a choice that acts is not made again', async () => {
+  const { p, s, away, back, shown } = await half(`<form><select id="size"><option>Open</option><option>Paid</option></select></form><script>size.onchange = () => { localStorage.acts = Number(localStorage.acts || 0) + 1 }</script>`)
+  await s.locator('#size').focus(); await p.keyboard.press('P')
+  const n = await s.locator('body').evaluate(() => localStorage.acts)
+  await away(); await back(); await shown(); await p.waitForTimeout(300)
+  expect([n, await s.locator('body').evaluate(() => localStorage.acts)]).toEqual(['1', '1'])
+  await p.context().close()
+}, 60_000)
+
+test.skipIf(!behaviour)('words the site has sent off are its own from then on; what he writes after that, and what only asks, stays', async () => {
+  const { p, s, away, back, shown } = await half(`<form><textarea id="note"></textarea><textarea id="old"></textarea><input id="find"><select id="many" multiple><option>A</option><option>B</option></select><input id="seedphrase"><button>Go</button></form><script>
+for (const [el, how] of [[note, 'POST'], [find, 'GET']]) el.oninput = () => { clearTimeout(el.t); el.t = setTimeout(() => fetch('/sent', { method: how }).catch(() => {}), 150) }
+old.onkeydown = (e) => { if (e.key === 'Enter') { const ask = new XMLHttpRequest(); ask.open('PUT', '/sent'); ask.send('x') } }</script>`)
+  await s.locator('#old').click(); await p.keyboard.type('sent long ago'); await p.keyboard.press('Enter')
+  await s.locator('#note').click(); const saved = p.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/sent')); await p.keyboard.type('saved by the site'); await saved
+  await s.locator('#find').click(); await p.keyboard.type('red shoes')
+  await s.locator('#seedphrase').click(); await p.keyboard.type('correct horse')
+  await s.locator('#many').focus(); await p.keyboard.press('b')
+  await away(900); await back(); await shown()
+  const all = () => s.locator('body').evaluate(() => ['old', 'note', 'find', 'seedphrase'].map((id) => (document.getElementById(id) as HTMLInputElement).value))
+  await expect.poll(all, { timeout: 15_000 }).toEqual(['', '', 'red shoes', ''])
+  // A new letter in the box whose first one was sent.
+  await s.locator('#old').click(); await p.keyboard.type('a second letter')
+  await away(900); await back(); await shown()
+  await expect.poll(async () => (await all())[0], { timeout: 15_000 }).toBe('a second letter')
+  await p.context().close()
+}, 60_000)
+test.skipIf(!behaviour)('a field that is late gets his words when it comes, and the next time where he did not wait for it', async () => {
+  const { p, s, away, back, shown } = await half(`<script>setTimeout(() => document.body.insertAdjacentHTML('beforeend', '<textarea id="say"></textarea>'), Number(localStorage.wait || 0))</script>`)
+  const next = (ms: number) => s.locator('body').evaluate((_, to) => { localStorage.wait = String(to) }, ms)
+  const has = () => expect.poll(() => s.locator('#say').inputValue(), { timeout: 15_000 }).toBe('a long letter')
+  await s.locator('#say').click(); await p.keyboard.type('a long letter')
+  await next(6000); await away()
+  await back(); await shown(); await away(500)
+  await back(); await shown(); await has()
+  await next(0); await away(1500)
+  await back(); await shown(); await has()
+  await p.context().close()
+}, 90_000)
+test.skipIf(!behaviour)('he types without a pause and leaves: his words are there', async () => {
+  const { p, s, away, back, shown } = await half('<textarea id="say"></textarea>')
+  await s.locator('#say').click(); await p.keyboard.type('one two three four five six seven', { delay: 60 })
+  await away(0); await back(); await shown()
+  await expect.poll(() => s.locator('#say').inputValue(), { timeout: 15_000 }).toMatch(/^one two three four five/)
+  await p.context().close()
+}, 60_000)
+
+test.skipIf(!behaviour)('a site that waits still for its data gets his words when the field is there', async () => {
+  const { p, s, away, back } = await half(`<p>Loading</p><script>setTimeout(() => document.body.insertAdjacentHTML('beforeend', '<textarea id="say"></textarea>'), 2500)</script>`)
+  await s.locator('#say').click(); await p.keyboard.type('a long letter')
+  for (const _ of [1, 2]) {
+    await away(); await back(); await s.locator('#say').waitFor()
+    await expect.poll(() => s.locator('#say').inputValue(), { timeout: 5_000 }).toBe('a long letter')
+  }
+  await p.context().close()
+}, 60_000)
+test.skipIf(!behaviour)('words he was quicker than, and then sent, do not come back', async () => {
+  const { p, s, away, back, shown } = await half(`<textarea id="say"></textarea><script>say.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); say.value = ''; fetch('/say', { method: 'POST' }) } }; if (localStorage.quick) setInterval(() => dispatchEvent(new Event('pointerdown')), 30)</script>`)
+  await s.locator('#say').click(); await p.keyboard.type('hello')
+  // From now on he touches the page before anything can be filled in.
+  await s.locator('body').evaluate(() => { localStorage.quick = '1' })
+  await away(); await back(); await s.locator('#say').waitFor()
+  await shown(); expect(await s.locator('#say').inputValue()).toBe('')
+  await s.locator('#say').click(); await p.keyboard.type('hello there'); await p.keyboard.press('Enter')
+  await s.locator('body').evaluate(() => { localStorage.removeItem('quick') })
+  await away(1200); await back(); await shown(); await p.waitForTimeout(1200)
+  expect(await s.locator('#say').inputValue()).toBe('')
+  await p.context().close()
+}, 60_000)
+
+test.skipIf(!behaviour)("the iPhone's keyboard: a low field of a site stands above it, under the Workspace's head", async () => {
+  const p = await f.page('phone', {}, { touch: true, ios: [...IOS_APP_FEATURES, 'workspace-sites'] })
+  // The app gives a site an address on the device: here, its own.
+  await p.addInitScript(() => { const app = (window as any).__TAURI_INTERNALS__, { invoke } = app; app.invoke = (what: string, said: any, ...more: unknown[]) => (what === 'site_frame' ? Promise.resolve(said.url) : invoke(what, said, ...more)) })
+  try {
+    await open(p, [site('importer', 'Importer', 'running', 5173, `${SITE}/`)], 'importer', { page: () => `<!doctype html><meta charset="utf-8">${RELAY_SCRIPT}<body style="margin:0">${'<input style="display:block;height:40px;margin:16px">'.repeat(30)}` })
+    await pop(p).getByRole('button', { name: 'Full screen' }).tap()
+    await p.waitForTimeout(500)
+    const low = inSite(p).locator('input').nth(await p.locator('.wss-frame').evaluate((el) => Math.floor((el.clientHeight - 56) / 56)))
+    await low.tap()
+    await p.evaluate(keyboardSaid(336))
+    const head = (await pop(p).locator('.wsp-head').boundingBox())!, high = await p.evaluate(() => innerHeight)
+    expect(head.y).toBeGreaterThanOrEqual(0)
+    await expect.poll(async () => { const at = (await low.boundingBox())!; return at.y > head.y + head.height && at.y + at.height <= high - 335 }).toBe(true)
+    // Scrolled away from it to read: no other size of the site takes him back to it, wider or shorter.
+    const read = () => inSite(p).locator('body').evaluate(() => scrollY)
+    await inSite(p).locator('body').evaluate(() => scrollTo(0, 1200))
+    for (const [width, height] of [[430, 844], [430, 780]] as const) { await p.setViewportSize({ width, height }); await p.waitForTimeout(300); expect(await read()).toBe(1200) }
+  } finally { await p.context().close() }
+}, 60_000)
+
+test.skipIf(!behaviour)('he comes back to a site as large as he left it, on a phone and on a computer; another item opens as always', async () => {
+  for (const [size, larger, smaller] of [['phone', 'Full screen', 'Smaller'], ['desktop', 'Cover the chat', 'Panel size']] as const) {
+    const p = await f.page(size)
+    await open(p, [site('importer', 'Importer', 'running', 5173, `${SITE}/`), site('other', 'Other', 'running', 5174, `${SITE}/other`)], 'importer', { relay: true })
+    const at = () => pop(p).getAttribute('data-mode'), first = await at()
+    const go = async (to: string) => { await p.evaluate((h) => { location.hash = h }, to) }
+    const leave = async () => { await go('#/c/' + work.id); await expect.poll(() => p.locator('.wss-frame').count()).toBe(0) }
+    await pop(p).getByRole('button', { name: larger }).click()
+    const large = await at()
+    expect(large).not.toBe(first)
+    await leave(); await go(`#/c/${work.id}?w=importer`)
+    await expect.poll(at).toBe(large)
+    await leave(); await go(`#/c/${work.id}?w=other`)
+    await expect.poll(at).toBe(first)
+    await leave(); await go(`#/c/${work.id}?w=importer`)
+    await pop(p).getByRole('button', { name: smaller }).click()
+    await leave(); await go(`#/c/${work.id}?w=importer`)
+    await expect.poll(at).toBe(first)
+    await p.context().close()
+  }
+}, 90_000)
 
 test.skipIf(!behaviour)('a site with a frame of its own keeps its steps over a reload, and the frame keeps its own', async () => {
   const p = await f.page('desktop')

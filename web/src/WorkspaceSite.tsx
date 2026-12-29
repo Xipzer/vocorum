@@ -17,6 +17,7 @@ import { PanelTabs } from './PanelTabs.tsx'
 import { PageWaits } from './LoadingRows.tsx'
 import { store, useStore } from './store.ts'
 import { noMessageBox } from './takes-message.ts'
+import { placeOf } from './site-places.ts'
 
 // It runs as itself on its own origin: same-origin there is its own, not the app's.
 const SANDBOX = 'allow-scripts allow-forms allow-modals allow-popups allow-downloads allow-same-origin'
@@ -39,6 +40,11 @@ const LOCATION = 'vocorum/site-location'
 const HISTORY = 'vocorum/site-history'
 // A site that has stopped is asked again this often while he looks at it.
 const ASK_EVERY_MS = 3_000
+// Each page of it asks at its start ({type}) and is told to keep his place under a key ({type, key, back}); `back` on the first
+// one after he was away: that page goes to it, and says when it is there. A relay from before this never asks.
+const READY = 'vocorum/site-ready'
+const KEEP = 'vocorum/site-keep'
+const BACK = 'vocorum/site-back'
 
 // Framed only from somewhere that is not the app: a site on the app's own origin could reach it.
 const frameable = (url: URL | null) => Boolean(url && /^https?:$/.test(url.protocol) && url.origin !== location.origin)
@@ -65,19 +71,29 @@ export function useSite({ thread, item, onCompose }: { thread: string; item: Wor
     }
   }, [site.url])
   const start = via ? URL.parse(via) : null
-  const [path, setPath] = useState(site.path || '/')
-  const [typed, setTyped] = useState(site.path || '/')
+  const [place] = useState(() => placeOf(thread, item.id, site.path || '/'))
+  const [path, setPath] = useState(place.trail[place.at] ?? place.start)
+  const [typed, setTyped] = useState(path)
   const [loads, setLoads] = useState(0)
   const [width, setWidth] = useState<Width>('fit')
   const stage = useRef<HTMLDivElement>(null)
   const frame = useRef<HTMLIFrameElement>(null)
   // Where the site says it is, and how far back and forward it can go from there.
   const [told, setTold] = useState<{ at: number; top: number } | null>(null)
-  const trail = useRef<string[]>([])
+  // Coming back: until its first page has asked, and then until that one stands where he left it.
+  const returns = useRef(place.at >= 0)
+  const [going, setGoing] = useState(false)
   useEffect(() => {
     const hear = (e: MessageEvent) => {
       if (!frame.current || e.source !== frame.current.contentWindow) return
       const m = e.data as { type?: unknown; href?: unknown } | null
+      if (m?.type === READY && start && e.origin === start.origin) {
+        frame.current.contentWindow!.postMessage({ type: KEEP, key: place.key, back: returns.current }, start.origin)
+        setGoing(returns.current)
+        returns.current = false
+        return
+      }
+      if (m?.type === BACK) return setGoing(false)
       if (!m || m.type !== LOCATION || typeof m.href !== 'string') return
       const url = URL.parse(m.href)
       if (!url || url.origin !== start?.origin) return
@@ -85,20 +101,20 @@ export function useSite({ thread, item, onCompose }: { thread: string; item: Wor
       setCame(shown.current)
       const here = url.pathname + url.search + url.hash
       setTyped(here)
-      setTold((was) => {
-        const list = trail.current
-        const at = was?.at ?? -1
-        // Where it was a step back or forward: the trail stays; anywhere else cuts what was ahead.
-        if (list[at - 1] === here) return { at: at - 1, top: was!.top }
-        if (list[at + 1] === here) return { at: at + 1, top: was!.top }
-        if (list[at] === here) return was
-        trail.current = [...list.slice(0, at + 1), here]
-        return { at: at + 1, top: at + 1 }
-      })
+      const { trail, at } = place
+      // Where it was a step back or forward: the trail stays; anywhere else cuts what was ahead.
+      if (trail[at] === here) { /* where it was */ }
+      else if (trail[at - 1] === here) place.at = at - 1
+      else if (trail[at + 1] === here) place.at = at + 1
+      else {
+        place.trail = [...trail.slice(0, at + 1), here]
+        place.at = place.top = at + 1
+      }
+      setTold({ at: place.at, top: place.top })
     }
     window.addEventListener('message', hear)
     return () => window.removeEventListener('message', hear)
-  }, [start?.origin])
+  }, [start?.origin, place])
   // Shown as soon as it says where it is, or has loaded. One that does neither in eight seconds is shown as it is.
   const key = `${path}:${loads}`
   const [came, setCame] = useState<string | null>(null)
@@ -116,6 +132,13 @@ export function useSite({ thread, item, onCompose }: { thread: string; item: Wor
   // Not at the page's start, before its line first stood: the hub had just told of this site.
   const hubThere = () => store.data.online || !store.onlineAt
   const online = useStore(hubThere)
+  /** Asked for anew by itself: where he was in it. */
+  const comeBack = () => {
+    const was = place.trail[place.at]
+    if (was) setPath(was)
+    returns.current = Boolean(was)
+    setLoads((n) => n + 1)
+  }
   const nothing = () => {
     const last = Math.max(began.current, loaded.current)
     return last - heard.current > 1_000 && last > wentAway.current - 30_000
@@ -129,7 +152,7 @@ export function useSite({ thread, item, onCompose }: { thread: string; item: Wor
       wentAway.current = performance.now()
       return void (nothing() && setCame(null))
     }
-    const ask = () => nothing() && setLoads((n) => n + 1)
+    const ask = () => nothing() && comeBack()
     ask()
     // Not one that is still on its way.
     const again = [3_000, 6_000].map((ms) => window.setTimeout(() => loaded.current > 0 && ask(), ms))
@@ -137,7 +160,7 @@ export function useSite({ thread, item, onCompose }: { thread: string; item: Wor
   }, [online])
   useEffect(() => {
     if (!via) return
-    const timer = window.setTimeout(() => hubThere() && setCame(key), 8_000)
+    const timer = window.setTimeout(() => { if (hubThere()) { setCame(key); setGoing(false) } }, 8_000)
     return () => window.clearTimeout(timer)
   }, [key, via, online])
   // The hub learns that a stopped site runs again only when somebody asks for it: this does, out of sight and without its scripts.
@@ -146,7 +169,10 @@ export function useSite({ thread, item, onCompose }: { thread: string; item: Wor
   useEffect(() => {
     if (!stopped) return
     const timer = window.setInterval(() => { if (!document.hidden) setAsks((n) => n + 1) }, ASK_EVERY_MS)
-    return () => window.clearInterval(timer)
+    return () => {
+      window.clearInterval(timer)
+      comeBack()
+    }
   }, [stopped])
   const step = (go: -1 | 1) => frame.current?.contentWindow?.postMessage({ type: HISTORY, go }, start?.origin ?? '*')
   const [room, setRoom] = useState<{ w: number; h: number } | null>(null)
@@ -161,7 +187,7 @@ export function useSite({ thread, item, onCompose }: { thread: string; item: Wor
   }, [site.status])
   // The first load is the address as given (in the app it carries the proxy's key for this site);
   // later paths are on its origin.
-  const src = start && (path === (site.path || '/') ? start.href : new URL(path, start.origin).href)
+  const src = start && (path === place.start ? start.href : new URL(path, start.origin).href)
   const go = (e: KeyboardEvent<HTMLInputElement>) => {
     if (e.key !== 'Enter') return
     const next = typed.trim() || '/'
@@ -169,7 +195,9 @@ export function useSite({ thread, item, onCompose }: { thread: string; item: Wor
     setTyped(asPath)
     setPath(asPath)
     setLoads((n) => n + 1)
-    trail.current = []
+    place.trail = []
+    place.at = place.top = -1
+    returns.current = false
     setTold(null)
   }
   const closed = useStore(() => { const chat = store.channel(thread); return chat && noMessageBox(chat)?.words })
@@ -179,6 +207,7 @@ export function useSite({ thread, item, onCompose }: { thread: string; item: Wor
   const px = WIDTHS.find((w) => w.id === width)!.px
   const scale = px && room ? Math.min(1, room.w / px) : 1
   const phone = isPhone()
+  const there = came === key && !going
 
   // A site can keep its public address when the agent changes its origin.
   const endpoint = JSON.stringify([item.id, item.machine, item.v, item.updated_at, site.port, site.path, site.url, site.status])
@@ -242,7 +271,7 @@ export function useSite({ thread, item, onCompose }: { thread: string; item: Wor
         <p className="ws-meta">The hub gave it no address of its own.</p>
       </div>
     ) : (
-      <div ref={stage} className={`wss-stage wsp-arriving${px ? ' sized' : ''}`} data-waiting={came === key ? undefined : ''}>
+      <div ref={stage} className={`wss-stage wsp-arriving${px ? ' sized' : ''}`} data-waiting={there ? undefined : ''}>
         <Frame
           key={key}
           onLoad={arrived}
@@ -255,7 +284,7 @@ export function useSite({ thread, item, onCompose }: { thread: string; item: Wor
           title={item.title}
           style={px && room ? { width: px, height: room.h / scale, transform: `scale(${scale})` } : undefined}
         />
-        {came !== key && <PageWaits label="Opening the site" />}
+        {!there && <PageWaits label="Opening the site" />}
       </div>
     )
   return { tools, bar, body }

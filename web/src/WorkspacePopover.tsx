@@ -42,6 +42,7 @@ import { WorkspaceList, type ListForm, type ListKind, type ListRow } from './Wor
 import { pickedHere, usePage } from './WorkspacePage.tsx'
 import { MailFrame, mailRow } from './WorkspaceMail.tsx'
 import { siteState, useSite } from './WorkspaceSite.tsx'
+import { standsAt, stoodAt } from './site-places.ts'
 import { dismissForm, firstWaiting, pageSrc, seen, setShowing, unseen, useWorkspaceItems, useWorkspaceRead, type WorkspaceItem } from './workspace-items.ts'
 import { WaitLine } from './WaitRing.tsx'
 
@@ -546,6 +547,15 @@ const Popover = memo(function Popover({ channelId, ctx, leaves = false, onGone, 
   // the viewport, including when the open sheet rotates or changes layout.
   // An email opens high enough to be read: at the peek its Send stood there without its words.
   const [stop, setStop] = useState(kind === 'email' ? 1 : 0)
+  // A live site he comes back to stands as large as he left it.
+  const liveSite = item?.hub?.site ? item.id : null
+  useLayoutEffect(() => {
+    const left = liveSite && stoodAt(channelId, liveSite)
+    if (!left) return
+    setStop(left.stop)
+    pickMode(left.mode)
+  }, [channelId, liveSite])
+  useEffect(() => { if (liveSite) standsAt(channelId, liveSite, { stop, mode }) }, [channelId, liveSite, stop, mode])
   const [pull, setPull] = useState<number | null>(null)
   const stood = useRef<ReturnType<typeof standing> | null>(null)
   /** Out of the finger, to one of its heights: to its own as it is by then, unless another is given. */

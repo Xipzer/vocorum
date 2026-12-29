@@ -197,6 +197,21 @@ what passes both ways). In Safari a frame of another site gets no cookies, so a 
 login in a cookie stays logged in only when opened in its own tab, or in the apps (which show it
 first-party).
 
+A site that goes off the screen is taken away whole and costs nothing; opened again it stands where he left it. The
+app remembers its address and steps, and how large the Workspace stood around it, in memory, until the item is closed, its agent gives it another `path`, his access
+ends or the app does. The relay's script does the rest inside the site: each page asks at its start
+(`vocorum/site-ready`), the app answers with a key of that item (`vocorum/site-keep`, `back: true` on the first page after he
+was away), and the page keeps how far he scrolled and what he typed in its own session storage, sealed with that key. So
+his words never reach the app's page or the hub. A field he changed gets them back only while it says what it said before he
+changed it, and once the page has been still for half a second. What the site has sent off (any request of the page but a GET)
+is the site's own from then on: a sent message or a saved note does not come back, what he writes after it does. Not seen by
+this: a site that saves over a WebSocket or with a GET. Never kept: a password, a file, a field named like a card, a code, a key
+or a secret, a rich text editor, a list of several choices, a frame inside the site, and a switch, slider or choice whose form
+has no button to send it (it may have acted when he touched it). It stands there within about four seconds or
+is shown as it is, and says `vocorum/site-back`; a field that comes later gets its words then, for
+20 seconds or until he touches the page, and after that the next time. A bot without this script, or a site whose policy forbids scripts of others: the site starts
+anew at the address last known, if any.
+
 `GET /hub/workspace/sites` (a bot): every item its machine published, in every thread,
 `{items: [{thread, id, kind, title, v, updated_at, site?}]}`, so an agent finds what it launched
 and its link after compaction. `GET /client/workspace` (a device): the same for every thread the
