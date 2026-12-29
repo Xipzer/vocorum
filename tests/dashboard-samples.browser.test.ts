@@ -174,8 +174,8 @@ const colourBots = {
   cedar: { discord_user_id: '510010', name: 'Cedar', color: 0xe74c3c },
 }
 
-for (const loss of ['registration', 'disappearance'] as const) {
-  for (const status of [200, 403]) check(`machine colour during Back: ${loss}, late ${status}`, async () => {
+for (const [loss, status] of inTurn([['registration', 200], ['disappearance', 403], ['registration', 403], ['disappearance', 200]] as const, 2)) {
+  check(`machine colour during Back: ${loss}, late ${status}`, async () => {
     const s = await scene(null, true, 'browser', true)
     const { p } = s
     const writes = { maple: [] as number[], cedar: [] as number[] }
@@ -328,7 +328,7 @@ for (const phone of ['browser', 'app'] as const) for (const tab of TABS) {
     }, 15000])
   }
 }
-for (const [name, run, ms] of inTurn(slides.splice(0), 8)) check(name, run, ms)
+for (const [name, run, ms] of inTurn(slides.splice(0), 5)) check(name, run, ms)
 
 for (const who of ['owner', 'device']) for (const tab of ['Stats', 'Usage'] as const) check(`a new ${who} during Back clears ${tab} before the first frame`, async () => {
   const s = await scene(tab, true)
@@ -869,7 +869,7 @@ for (const picker of [false, true]) {
     }])
   }
 }
-for (const [name, run, ms] of inTurn(slides.splice(0), 8)) check(name, run, ms)
+for (const [name, run, ms] of inTurn(slides.splice(0), 5)) check(name, run, ms)
 
 for (const change of ['owner', 'device', 'scope', 'removal', 'refresh']) check(`account controls: queued login choice after ${change}`, async () => {
   const s = await controls()

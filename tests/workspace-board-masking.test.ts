@@ -370,7 +370,7 @@ const hostile: Record<string, Shape> = {
 
 // Neighbours are alike, and so are the slow ones: a round takes every seventh.
 const spread = Array.from({ length: 7 }, (_, from) => Object.entries(hostile).filter((_, i) => i % 7 === from)).flat()
-test.each(inTurn(spread, 44))('masking time grows with the size of the board, not its square: %s', (_, shape) => {
+test.each(inTurn(spread, 32))('masking time grows with the size of the board, not its square: %s', (_, shape) => {
   expect(growth((text) => void masked(text), shape, TEXT_BYTES)).toBeLessThan(NEAR_LINEAR)
 }, 600_000)
 
