@@ -24,6 +24,15 @@
 // which speaks the thread's replies and posts what he says). It closes, the bot with it, when he
 // leaves.
 //
+// The line of a talk breaks (a lift, another network) and the talk does not: his room stays for LINE_BACK_MS, the bot in it
+// with his open sentence and its answer. Each line has a name of the page's own (&line=), and his page comes back with
+// &back=<the last one's>&heard=<how many frames of the voice came on it>. The hub answers {op:'here', got} with how many of his
+// came on it, null where that is not known here, and tells the bot how much of its answer he missed (TALK_LINE). {op:'here'} on an
+// open line is answered with how many came on this one, so that a page knows of a line that died without a word; {op:'again',
+// heard}: what came after so many was too late to be played; {op:'lost'}: this one is given up for the next. Such a page also
+// ends what he says with a frame of silence: where his sound stops without one it is on its way, and the bot is told the same as
+// of a line that broke.
+//
 // How fast an agent talks (voice-speed.ts): {op:'speed', rate} and {op:'hold', on} on the same socket;
 // the hub answers {op:'speed', rate, hold_rate, hold} and tells the agent's bot.
 
@@ -58,6 +67,13 @@ export const ALONE_MS = 2 * 3_600_000
 // PAUSE_MS in which nobody heard another, and after twice as long in any case.
 const WAITED_MS = 24 * 3_600_000
 const PAUSE_MS = 5 * 60_000
+/** So long a talk waits for its person after his line broke; his page tries for as long (web/src/voice-line.ts). */
+export const LINE_BACK_MS = 5 * 60_000
+/** His sound stopped in the middle of a word for so long: the line stands still. */
+const STILL_MS = 600
+/** Closed without a word: the line broke. A page that goes, or he, says so. */
+const BROKE = 1006
+const LINE = /^[\w-]{1,40}$/
 // Not asked for so long: that update waits no more (it went in another way, or was called off).
 const ASKED_MS = 3_600_000
 // The Talk bot says every 5 s that it does not hear yet.
@@ -108,6 +124,17 @@ type Connection = {
   sentFrames: number
   sentBytes: number
   dropping: { since: number; frames: number } | null
+  // Of a talk, for one that comes back: its name, his frames that came, and the voice's that went to him.
+  line: string
+  got: number
+  said: number
+  // Its line broke, and until then he may come back.
+  broke: NodeJS.Timeout | null
+  // He is in the middle of a word; and it stands still in it.
+  midWord: NodeJS.Timeout | null
+  still: boolean
+  // His page gave this one up, and comes back on another.
+  lost: boolean
 }
 
 export type VoiceState = { guild_id: string; channel_id: string | null; user_id: string; self_mute: boolean; self_deaf: boolean }
@@ -125,7 +152,9 @@ export class VoiceRooms {
   private rechecking: Promise<void> | null = null
   private changedAgain = false
   // Open talk rooms: the thread, and the person whose room it is.
-  private talkRooms = new Map<string, { userId: string; guildId: string; seen: Set<string>; readTo: bigint; deaf: { hears: Hears; until: number } | null; away: Away | null; /** Since when he was not heard. */ unheard: number | null }>()
+  private talkRooms = new Map<string, { userId: string; guildId: string; seen: Set<string>; readTo: bigint; deaf: { hears: Hears; until: number } | null; away: Away | null; /** Since when he was not heard. */ unheard: number | null; /** Of the lines he had in it, what came and went on each. */ lines: Map<string, Pick<Connection, 'got' | 'said'>> }>()
+  // Lines he left as he went on elsewhere, or began anew: one that comes back late from under a bridge opens nothing.
+  private over = new Set<string>()
   // The Talk bot's user (hub.ts sets it from the bots), or none.
   talkBot: string | null = null
   readonly speed: VoiceSpeed
@@ -330,7 +359,7 @@ export class VoiceRooms {
   holding(now = performance.now()): number {
     const within = (ms: number) => {
       // A guest is there by his own hub: alone in a room he keeps nothing waiting.
-      const rooms = new Set([...this.connections].filter((c) => c.deviceId && now - c.company < ms).map((c) => c.channelId))
+      const rooms = new Set([...this.connections].filter((c) => c.deviceId && !c.broke && now - c.company < ms).map((c) => c.channelId))
       return [...this.connections].filter((c) => rooms.has(c.channelId)).length
     }
     const held = within(ALONE_MS)
@@ -378,8 +407,10 @@ export class VoiceRooms {
       }
       const guildId = channel.guildId
       this.wss.handleUpgrade(req, socket, head, (ws) => {
-        const c: Connection = { ws, userId, deviceId: device.id, guildId, channelId, selfMute: false, selfDeaf: false, canSpeak, talk, holds: false, company: performance.now(), encoder: null, toldNoSpeak: false, sentFrames: 0, sentBytes: 0, dropping: null }
-        this.join(c)
+        const c: Connection = { ws, userId, deviceId: device.id, guildId, channelId, selfMute: false, selfDeaf: false, canSpeak, talk, holds: false, company: performance.now(), encoder: null, toldNoSpeak: false, sentFrames: 0, sentBytes: 0, dropping: null, line: LINE.exec(query.get('line') ?? '')?.[0] ?? '', got: 0, said: 0, broke: null, midWord: null, still: false, lost: false }
+        const back = LINE.exec(query.get('back') ?? '')?.[0]
+        if (back !== undefined && this.over.has(back)) return ws.close(4000, 'Moved to another voice connection')
+        this.join(c, talk ? back : undefined, Number(query.get('heard')) || 0)
         this.listen(c, ws)
       })
     } catch (error) {
@@ -388,7 +419,14 @@ export class VoiceRooms {
     }
   }
 
-  private join(c: Connection) {
+  /** `back`: he had the talk on that line, which broke, and heard so much on it. */
+  private join(c: Connection, back?: string, heard = 0) {
+    // He does not come back to that one, but begins anew or goes on elsewhere.
+    const gone = this.byUser.get(c.userId)
+    if (gone?.broke && (back === undefined || !this.talkRooms.get(gone.channelId)?.lines.has(back))) {
+      this.leave(gone)
+      this.ended(gone)
+    }
     // One voice channel per person: joining from anywhere moves them.
     const previous = this.byUser.get(c.userId)
     if (previous) {
@@ -396,6 +434,12 @@ export class VoiceRooms {
       this.connections.delete(previous)
       this.companyIn(previous.channelId)
       this.endHold(previous)
+      if (back === undefined) this.ended(previous)
+      if (previous.midWord) clearTimeout(previous.midWord)
+      if (previous.broke) {
+        clearTimeout(previous.broke)
+        this.speed.left(previous)
+      }
       previous.encoder?.delete()
       previous.ws.close(4000, 'Moved to another voice connection')
     }
@@ -408,9 +452,18 @@ export class VoiceRooms {
       this.setSpeaking(c.userId, previous.channelId, false)
       if ((previous.guildId ?? previous.channelId) !== (c.guildId ?? c.channelId)) this.publish(previous, null)
     }
+    const lines = this.talkRooms.get(c.channelId)?.lines, before = back === undefined ? undefined : lines?.get(back)
+    // What went out on one that opened after it, and broke before his page knew, he missed as well.
+    let missed = -heard, since = false
+    for (const [name, line] of lines ?? []) if ((since ||= name === back)) missed += line.said
     if (c.talk) this.openTalk(c)
-    // Whatever a bot there did not hear the end of.
-    this.tellHold(c, false, true)
+    if (c.line) c.ws.send(JSON.stringify(back === undefined ? { op: 'here', got: 0 } : { op: 'here', got: before?.got ?? null, back: true }))
+    if (before) {
+      c.holds = previous?.holds ?? false
+      this.tellLine(c, true, missed)
+    }
+    // Whatever a bot there did not hear the end of. In one he comes back to it goes on with that.
+    else this.tellHold(c, false, back === undefined)
     debug(c, `joined channel ${c.channelId}`)
     void this.publish(c)
     void this.speed.joined(c).catch((error) => console.error('[voice]', error))
@@ -419,7 +472,7 @@ export class VoiceRooms {
   private listen(c: Connection, ws: WebSocket) {
     ws.on('error', () => ws.terminate())
     keepPulse(ws)
-    ws.on('close', () => this.leave(c))
+    ws.on('close', (code) => (code === BROKE || c.lost ? this.broke(c) : this.leave(c)))
     ws.on('message', (data, isBinary) => {
       if (!isBinary) return this.control(c, String(data))
       const frame = Buffer.isBuffer(data) ? data : Buffer.concat(data as Buffer[])
@@ -431,7 +484,7 @@ export class VoiceRooms {
   guest(userId: string, channelId: string, { mute, deaf, ring }: { mute: boolean; deaf: boolean; ring: boolean }, hears: (opus: Buffer) => void): Guest {
     // The one frame that every listener gets: his number first.
     const ws = { bufferedAmount: 0, send: (data: unknown) => { if (Buffer.isBuffer(data)) hears(data.subarray(1 + data[0]!)) }, close() {}, terminate() {} } as unknown as WebSocket
-    const c: Connection = { ws, userId, deviceId: '', rings: ring, guildId: null, channelId, selfMute: mute, selfDeaf: deaf, canSpeak: true, talk: false, holds: false, company: performance.now(), encoder: null, toldNoSpeak: false, sentFrames: 0, sentBytes: 0, dropping: null }
+    const c: Connection = { ws, userId, deviceId: '', rings: ring, guildId: null, channelId, selfMute: mute, selfDeaf: deaf, canSpeak: true, talk: false, holds: false, company: performance.now(), encoder: null, toldNoSpeak: false, sentFrames: 0, sentBytes: 0, dropping: null, line: '', got: 0, said: 0, broke: null, midWord: null, still: false, lost: false }
     this.join(c)
     return {
       state: (m, d) => this.setState(c, m, d),
@@ -440,7 +493,48 @@ export class VoiceRooms {
     }
   }
 
+  /** Of a talk his room waits for him: he goes on in it once his page is back. */
+  private broke(c: Connection) {
+    if (!c.talk || !c.line || this.byUser.get(c.userId) !== c || !this.connections.has(c)) return this.leave(c)
+    debug(c, `has lost the line to channel ${c.channelId}`)
+    if (c.midWord) clearTimeout(c.midWord)
+    c.broke = setTimeout(() => this.leave(c), LINE_BACK_MS)
+    c.broke.unref()
+    this.setSpeaking(c.userId, c.channelId, false)
+    this.tellLine(c, false)
+  }
+
+  /** To the Talk bot: whether he is there to hear it, and how many frames of what it said last he did not. */
+  private tellLine(c: Connection, there: boolean, missed = 0) {
+    const ms = Math.min(LINE_BACK_MS, Math.max(0, missed) * FRAME_MS)
+    for (const token of this.talkTokens()) this.hub.twin.sendToGatewayToken(token, 'TALK_LINE', { channel_id: c.channelId, user_id: c.userId, there, held: c.holds, missed: ms })
+  }
+
+  private ended(c: Connection) {
+    if (!c.line) return
+    this.over.add(c.line)
+    setTimeout(() => this.over.delete(c.line), 2 * LINE_BACK_MS).unref()
+  }
+
+  /** Something came from him; `midWord`: a sound that is not the end of what he says. */
+  private moves(c: Connection, midWord: boolean) {
+    if (c.still) {
+      c.still = false
+      this.tellLine(c, true)
+    }
+    if (c.midWord) clearTimeout(c.midWord)
+    c.midWord = null
+    if (!midWord) return
+    c.midWord = setTimeout(() => {
+      c.still = true
+      this.tellLine(c, false)
+    }, STILL_MS)
+    c.midWord.unref()
+  }
+
   private leave(c: Connection) {
+    if (c.broke) clearTimeout(c.broke)
+    if (c.midWord) clearTimeout(c.midWord)
     if (this.connections.delete(c)) {
       this.companyIn(c.channelId)
       this.resumed(c)
@@ -471,7 +565,9 @@ export class VoiceRooms {
   // His talk room opens: a bot already sitting in that thread (none is let in while it is closed,
   // but one may have joined before) that is not the Talk bot is put out.
   private openTalk(c: Connection) {
-    this.talkRooms.set(c.channelId, { userId: c.userId, guildId: c.guildId!, seen: new Set(), readTo: 0n, deaf: this.talkRooms.get(c.channelId)?.deaf ?? null, away: this.talkRooms.get(c.channelId)?.away ?? null, unheard: this.talkRooms.get(c.channelId)?.unheard ?? null })
+    const lines = this.talkRooms.get(c.channelId)?.lines ?? new Map<string, Connection>()
+    lines.set(c.line, c)
+    this.talkRooms.set(c.channelId, { userId: c.userId, guildId: c.guildId!, lines, seen: new Set(), readTo: 0n, deaf: this.talkRooms.get(c.channelId)?.deaf ?? null, away: this.talkRooms.get(c.channelId)?.away ?? null, unheard: this.talkRooms.get(c.channelId)?.unheard ?? null })
     // Told each time: a device that lost its hub waits for it.
     if (this.talkRooms.get(c.channelId)!.deaf || !this.talkBot || this.listens(c.channelId)) this.tellHears(c.channelId)
     else this.isAway(c.channelId)
@@ -527,7 +623,7 @@ export class VoiceRooms {
   }
 
   private control(c: Connection, text: string) {
-    let message: { op?: unknown; self_mute?: unknown; self_deaf?: unknown; rate?: unknown; on?: unknown; ids?: unknown }
+    let message: { op?: unknown; self_mute?: unknown; self_deaf?: unknown; rate?: unknown; on?: unknown; ids?: unknown; heard?: unknown }
     try {
       message = JSON.parse(text)
     } catch {
@@ -544,7 +640,22 @@ export class VoiceRooms {
       if (this.byUser.get(c.userId) === c) this.tellHold(c, message.on === true)
       return
     }
+    // Older pages do not ask, and an older hub does not answer.
+    if (message.op === 'here') {
+      this.moves(c, false)
+      return c.ws.send(JSON.stringify({ op: 'here', got: c.got }))
+    }
+    if (message.op === 'lost') {
+      c.lost = true
+      return
+    }
+    if (message.op === 'again') {
+      if (c.talk && this.byUser.get(c.userId) === c && typeof message.heard === 'number') this.tellLine(c, true, c.said - message.heard)
+      return
+    }
     if (message.op !== 'state') return
+    // Muted in the middle of a word.
+    if (message.self_mute === true) this.moves(c, false)
     this.setState(c, message.self_mute === true, message.self_deaf === true)
   }
 
@@ -557,6 +668,7 @@ export class VoiceRooms {
   }
 
   private audio(c: Connection, frame: Buffer) {
+    c.got++
     if (this.byUser.get(c.userId) !== c || c.selfMute || frame.length < 2) return
     if (!c.canSpeak) {
       if (!c.toldNoSpeak) c.ws.send(JSON.stringify({ op: 'error', message: 'You cannot speak in this voice channel' }))
@@ -578,6 +690,7 @@ export class VoiceRooms {
         return
       }
     } else return
+    if (c.talk && c.line) this.moves(c, !opus.equals(SILENCE))
     this.relay(c.userId, c.guildId, c.channelId, opus, { fromBot: false })
   }
 
@@ -591,7 +704,8 @@ export class VoiceRooms {
     for (const c of this.connections) {
       if (c.channelId !== channelId || c.userId === userId) continue
       c.company = now
-      if (c.selfDeaf || this.byUser.get(c.userId) !== c) continue
+      if (c.broke || c.selfDeaf || this.byUser.get(c.userId) !== c) continue
+      c.said++
       if (!this.keepsUp(c, size)) continue
       c.ws.send(out)
     }

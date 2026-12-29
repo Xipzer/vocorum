@@ -131,6 +131,7 @@ function useTalkCall(state: HubState) {
     meId: state.me.id,
     botId,
     connecting: voice.status === 'connecting',
+    again: voice.since !== null,
     meSpeaking: Boolean(voice.speaking[state.me.id]),
     botSpeaking: Boolean(botId && voice.speaking[botId]),
     open: voice.open,
@@ -172,10 +173,10 @@ export function TalkCall({ state, onOpen }: { state: HubState; onOpen: (id: stri
   useEffect(() => { if (id) setFull(false) }, [id])
   const last = useRef(call)
   if (call) last.current = call
-  const held = useVoice().open?.held ?? false
+  const { open, talkEnded } = useVoice(), held = open?.held ?? false
   useEffect(() => {
     if (!held) void heldWords().then((left) => { if (left) wordsInto(left.channelId, left.text) }).catch(() => {})
-  }, [held])
+  }, [held, talkEnded])
   // Where the circle stood: the screen comes out of it and goes back into it.
   const circle = useRef<DOMRect | null>(null)
   // Minimised, focus goes back to the circle's face, which opened the screen.
@@ -338,7 +339,7 @@ function TalkScreen({ call, ended, circle, onClose: closed, onThread }: { call: 
 // For a screen reader: the call's lasting states once each (not its every breath: Listening and
 // Hearing you come and go with each pause), and each turn once it is whole: what it heard, then the
 // reply when it has ended. The captions themselves are read in place, not spoken again as they grow.
-const STEADY = new Set(['Connecting', 'Getting ready', 'It does not hear you', 'On hold', 'Muted', 'Speaker off', 'No microphone'])
+const STEADY = new Set(['Connecting', 'Reconnecting', 'Getting ready', 'It does not hear you', 'On hold', 'Muted', 'Speaker off', 'No microphone'])
 function Spoken({ view, agent }: { view: TalkView; agent: string }) {
   const turn = view.said && view.ended ? `${agent}: ${view.said}` : view.heard ? `You: ${view.heard}` : ''
   return (

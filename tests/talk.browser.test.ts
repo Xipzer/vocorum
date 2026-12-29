@@ -452,8 +452,8 @@ test.skipIf(!ready)('a talk the hub or another device ends says why, in the thre
   await waitFor(() => (hub.voice.talkOwner(demo.thread.id) === undefined ? true : undefined))
   await other.context.close()
   await context.close()
-  // The hub ends it with its own reason (access to the thread taken), then a dropped connection.
-  for (const [code, reason, says] of [[4003, 'No longer allowed in this thread', 'No longer allowed in this thread. The talk ended.'], [1011, '', 'The connection to the hub was lost']] as const) {
+  // The hub ends it with its own reason: access to the thread taken.
+  for (const [code, reason, says] of [[4003, 'No longer allowed in this thread', 'No longer allowed in this thread. The talk ended.']] as const) {
     const { context, page } = await open('phone')
     let route: import('playwright-core').WebSocketRoute | undefined
     await context.routeWebSocket(/\/client\/voice/, (ws) => { route = ws })
@@ -474,6 +474,37 @@ test.skipIf(!ready)('a talk the hub or another device ends says why, in the thre
     await context.close()
   }
 }, 120_000)
+
+test.skipIf(!ready)('the line breaks: the talk stays on his screen, says that it connects again and that his words are kept, and goes on by itself', async () => {
+  const { context, page } = await open('phone')
+  const lines: Array<{ url: string; route: import('playwright-core').WebSocketRoute; sound: number }> = []
+  let away = false
+  await context.routeWebSocket(/\/client\/voice/, (route) => {
+    if (away) return void route.close({ code: 1011 })
+    const line = { url: route.url(), route, sound: 0 }
+    lines.push(line)
+    const hub = route.connectToServer()
+    route.onMessage((m) => { if (typeof m !== 'string') line.sound++; hub.send(m) })
+  })
+  const { face } = await talkTo(page)
+  await expect.poll(() => lines[0]?.sound ?? 0, { timeout: 10_000 }).toBeGreaterThan(20)
+  await face.tap()
+  await page.waitForTimeout(400)
+  await face.tap()
+  const state = page.locator('.talk-stage-state')
+  await state.waitFor()
+  away = true
+  await lines[0]!.route.close({ code: 1011 })
+  await expect.poll(() => state.textContent(), { timeout: 5000 }).toBe('ReconnectingWhat you say is kept')
+  expect(hub.voice.talkOwner(demo.thread.id)).toBeDefined()
+  away = false
+  await expect.poll(() => lines.length, { timeout: 8000 }).toBe(2)
+  expect(new URL(lines[1]!.url).searchParams.get('back')).toBe(new URL(lines[0]!.url).searchParams.get('line'))
+  await expect.poll(() => state.textContent()).not.toContain('Reconnecting')
+  await expect.poll(() => lines[1]!.sound).toBeGreaterThan(20)
+  expect(await page.locator('.talk-ended').count()).toBe(0)
+  await context.close()
+}, 60_000)
 
 async function leaveTalk(page: import('playwright-core').Page) {
   const bubble = page.getByRole('group', { name: `${demo.thread.name} call` })

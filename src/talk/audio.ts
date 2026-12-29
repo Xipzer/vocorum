@@ -10,10 +10,13 @@ export const VOICE_RATE = 24_000
 
 export type HeardStats = { starts: number; packets: number; lastPacketAt: number }
 
-/** His sound, packet by packet, with its loudness (as 16 bit samples have it). Subscribes again each time
+/** What a page sends last of what he says (web/src/voice.ts), as every Discord client does. */
+const SILENCE = Buffer.from([0xf8, 0xff, 0xfe])
+
+/** His sound, packet by packet, with its loudness (as 16 bit samples have it); `ends`: he pauses after it. Subscribes again each time
  *  he starts to speak and the stream is gone or silent: after a reconnect one long subscription can stay
  *  on a dead source and give nothing. */
-export function hear(receiver: VoiceReceiver, userId: string, sink: (sound: Float32Array) => void, onLevel: (rms: number) => void, stats: HeardStats): () => void {
+export function hear(receiver: VoiceReceiver, userId: string, sink: (sound: Float32Array, ends: boolean) => void, onLevel: (rms: number) => void, stats: HeardStats): () => void {
   let opus: ReturnType<VoiceReceiver['subscribe']> | null = null
   let decoder: OpusDecoder | null = null
   let closed = false
@@ -59,7 +62,7 @@ export function hear(receiver: VoiceReceiver, userId: string, sink: (sound: Floa
         sum += v * v
       }
       onLevel(Math.sqrt(sum / Math.max(1, sound.length)) * 32768)
-      sink(sound)
+      sink(sound, packet.equals(SILENCE))
     })
     mine.on('error', (error) => log('talk: his sound broke off:', error.message))
     mine.on('close', () => setTimeout(() => { if (!closed && opus === mine) attach() }, 200))
@@ -181,9 +184,9 @@ export class SoundOut extends Readable {
     })
   }
 
-  /** More to say while this still plays goes on the same stream: a second one would cut it off. */
-  reopen(): boolean {
-    if (this.over || this.destroyed) return false
+  /** More to say while this still plays goes on the same stream: a second one would cut it off. `kept`: also where it does not. */
+  reopen(kept = false): boolean {
+    if (!kept && (this.over || this.destroyed)) return false
     this.ended = false
     return true
   }
@@ -205,16 +208,19 @@ export class SoundOut extends Readable {
     this.kick()
   }
 
-  /** What is not played yet, and `back` samples before it, as a new one. This one is then to be cut off. */
+  /** What is not played yet, and `back` samples before it, as a new one. This one is then to be cut off. It knows all that
+   *  came before as well, so that it can go back further yet. */
   rest(back: number): SoundOut {
     const rest = new SoundOut(this.pace)
     const from = Math.max(0, this.taken - this.speech.waiting - this.left.length - back)
     let at = 0
     for (const sound of this.all) {
-      if (at + sound.length > from) rest.play(sound.subarray(Math.max(0, from - at)))
+      if (at + sound.length > from) rest.speech.push(sound.subarray(Math.max(0, from - at)))
       at += sound.length
     }
-    rest.marks = this.marks.map((m) => ({ ...m, at: m.at - from }))
+    rest.all = [...this.all]
+    rest.taken = this.taken
+    rest.marks = [...this.marks]
     rest.ended = this.ended
     return rest
   }

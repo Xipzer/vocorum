@@ -27,6 +27,8 @@ export let thread = ''
 export let ears: EarsEvents | null = null
 export let earsClosed = 0
 export let finishes = 0
+/** How long the hearing was told last to wait for his sound. */
+export let waits: number | undefined
 /** How much of his voice reached the hearing, in ms. */
 export let loudMs = 0
 export const said: string[] = []
@@ -43,16 +45,17 @@ export async function newBot(its = options) {
   await bot.login()
 }
 /** His device in the talk room of the thread. */
-export const comesIn = () => new WebSocket(`ws://127.0.0.1:${t.hub.port}/client/voice?channel=${thread}&talk=1`, { headers: { origin: owner.origin, cookie: owner.cookie!, 'tailscale-user-login': LOGIN } })
+export const comesIn = (line = '') => new WebSocket(`ws://127.0.0.1:${t.hub.port}/client/voice?channel=${thread}&talk=1${line}`, { headers: { origin: owner.origin, cookie: owner.cookie!, 'tailscale-user-login': LOGIN } })
 
-export async function talk() {
+export async function talk(line = '') {
   // The run before is over.
-  await answers(FOOTER)
-  const ws = comesIn()
-  const heard = { open: [] as string[], hears: [] as string[], voice: [] as string[], frames: 0, last: 0, speed: null as null | { rate: number; hold_rate: number; hold: boolean } }
+  if (!line.includes('&back')) await answers(FOOTER)
+  const ws = comesIn(line)
+  const heard = { here: [] as Array<number | null>, open: [] as string[], hears: [] as string[], voice: [] as string[], frames: 0, last: 0, speed: null as null | { rate: number; hold_rate: number; hold: boolean } }
   ws.on('message', (data, binary) => {
     if (!binary) {
       const { op, ...rest } = JSON.parse(String(data))
+      if (op === 'here') heard.here.push(rest.got)
       if (op === 'speed') heard.speed = rest
       if (op === 'voice') heard.voice.push(rest.voice)
       if (op === 'open') heard.open.push(rest.text)
@@ -88,7 +91,12 @@ export async function talk() {
       }, 20)
     })
   }
-  return { heard, leave, loud, send: (message: object) => ws.send(JSON.stringify(message)) }
+  /** Not a word of it to the hub, as in a lift. */
+  const breaks = () => {
+    clearInterval(mic)
+    ws.terminate()
+  }
+  return { ws, mic, heard, leave, loud, breaks, send: (message: object) => ws.send(JSON.stringify(message)) }
 }
 
 export const says = (text: string) => {
@@ -143,7 +151,7 @@ beforeAll(async () => {
       const push = (sound: Float32Array) => (at = Date.now(), loudMs += Math.max(...sound) > 0.1 ? sound.length / 16 : 0, on.speaking((ms = Math.max(...sound) > 0.1 ? ms + (sound.length / 16_000) * 1000 : 0)))
       // In silence it goes on telling that he is silent.
       const quiet = setInterval(() => { if (Date.now() - at > 320) on.speaking((ms = 0)) }, 80)
-      return { push, finish: () => { finishes++; on.over() }, goOn: () => {}, close: () => { clearInterval(quiet); earsClosed++; ears = null } }
+      return { push, finish: () => { finishes++; on.over() }, goOn: () => {}, waits: (ms) => void (waits = ms), close: () => { clearInterval(quiet); earsClosed++; ears = null } }
     },
     opens: () => void order.push('opens'),
     beforeJoin: () => tls.setDefaultCACertificates([...usual, fs.readFileSync(t.hub.options.paths.voiceCert, 'utf8')]),

@@ -193,10 +193,12 @@ export const confirmSecretInApp = (name: string, action: 'reveal' | 'change', bo
 // The hub's voice socket, held by the app (voice.rs): the page's origin is the app's own, so a
 // WebSocket from the page cannot reach the hub or carry its token. This object behaves as the
 // small part of WebSocket that voice.ts uses. Frames to the hub go one at a time, in order; if more
-// than half a second of audio is waiting (a stalled link), the oldest audio is dropped.
+// than half a second of audio is waiting (a stalled link), the oldest audio is dropped; not with `keepsAll`, where each
+// frame counts (voice-line.ts).
 // The app's own late-audio notice ({__voice: 'late', user_id, dropped, kept}) is handed on as
 // text, as hub text frames are; voice.ts counts it.
-export function nativeVoiceSocket(query: string, leaveOther = false): WebSocket {
+let closing: Promise<unknown> = Promise.resolve()
+export function nativeVoiceSocket(query: string, { leaveOther = false, keepsAll = false } = {}): WebSocket {
   type Sent = string | ArrayBuffer | ArrayBufferView
   const socket = {
     readyState: 0 as number,
@@ -207,28 +209,32 @@ export function nativeVoiceSocket(query: string, leaveOther = false): WebSocket 
     send(data: Sent) {
       if (socket.readyState !== 1) return
       queue.push(data)
-      while (queue.length > 25 && typeof queue[0] !== 'string') queue.shift()
-      void drain()
+      while (!keepsAll && queue.length > 25 && typeof queue[0] !== 'string') queue.shift()
+      drained = drain()
     },
     close() {
       if (socket.readyState >= 2) return
       socket.readyState = 3
-      void invoke('voice_close').catch(() => {})
+      // What it said last goes first, and the next one is not opened before: the app would close that.
+      const last = queue.filter((data) => typeof data === 'string')
+      closing = drained.then(async () => {
+        for (const text of last) await invoke('voice_send', { text }).catch(() => {})
+        await invoke('voice_close').catch(() => {})
+      })
     },
   }
   const queue: Sent[] = []
-  let sending = false
-  const drain = async () => {
-    if (sending) return
-    sending = true
+  let sending: Promise<void> | null = null, drained: Promise<void> = Promise.resolve()
+  const drain = () => (sending ??= (async () => {
     while (queue.length && socket.readyState === 1) {
       const data = queue.shift()!
       const body = typeof data === 'string' ? { text: data } : data instanceof ArrayBuffer ? new Uint8Array(data) : new Uint8Array(data.buffer, data.byteOffset, data.byteLength)
       await invoke('voice_send', body as Record<string, unknown>).catch(() => {})
     }
-    sending = false
-  }
-  void core().then(({ Channel, invoke }) => {
+    sending = null
+  })())
+  void Promise.all([core(), closing]).then(([{ Channel, invoke }]) => {
+    if (socket.readyState === 3) return
     const channel = new Channel<unknown>()
     channel.onmessage = (frame) => {
       if (socket.readyState === 3) return

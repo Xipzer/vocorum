@@ -28,8 +28,14 @@ const SURE_MS = 500
 const NO_END_MS = 5000
 /** So long he may be silent to think in such a sentence. */
 const UNFINISHED_MS = 4200
+/** His sound stopped in the middle of a word: so long it may be on its way (the hub says after 600 ms that it is). */
+const ON_ITS_WAY_MS = 2000
 /** He goes on after a hold: he has had to find his way back into the sentence. */
 const BACK_IN_MS = 15_000
+/** His line is there again: what he said meanwhile comes now, and after that he only has to go on speaking. */
+const LINE_BACK_MS = 4000
+/** So long the reply waits for that: he may have said something else. */
+const SAID_MEANWHILE_MS = 700
 const LAST_SOUND_MS = 60
 /** A hearing that is not through by then is not waited for: what it has is his turn. */
 const SPELLS_MS = 2500
@@ -80,6 +86,12 @@ export class TalkLoop {
   private asked = false
   /** The reply is silent and waits for what he says: `left` seconds of it, where it is whole. */
   private silenced: { left: number } | null = null
+  /** His line is broken: the reply waits for him, and his sentence stays open. */
+  private away = false
+  /** His sound stopped in the middle of a word, as far as his page tells: it does where a frame of silence or two came before he went on (another client sends five, an older page none). */
+  private midWord = false
+  private tells = false
+  private silences = 0
   /** His last turn has had no sound yet. */
   private waiting = false
   private low = false
@@ -111,8 +123,16 @@ export class TalkLoop {
     if (this.stopped) return
     const on: EarsEvents = { word: (w) => this.onWord(w), finished: (p) => this.onFinished(p), speaking: (ms) => this.onSpeaking(ms), over: () => this.onOver(), hears: (state) => this.hooks.onHears?.(state) }
     this.ears = this.parts.hearing(on)
-    this.leave = hear(this.connection.receiver, this.userId, (sound) => this.ears?.push(sound), (rms) => (this.loudest = Math.max(this.loudest, rms)), this.heard)
+    this.leave = hear(this.connection.receiver, this.userId, (sound, ends) => this.onSoundOfHis(sound, ends), (rms) => (this.loudest = Math.max(this.loudest, rms)), this.heard)
     this.liveAt = Date.now()
+  }
+
+  private onSoundOfHis(sound: Float32Array, ends: boolean) {
+    this.ears?.push(sound)
+    if (!ends && this.silences > 0 && this.silences < 5) this.tells = true
+    this.silences = ends ? this.silences + 1 : 0
+    this.midWord = this.tells && !ends
+    this.ears?.waits?.(this.midWord ? ON_ITS_WAY_MS : undefined)
   }
 
   stop() {
@@ -170,13 +190,49 @@ export class TalkLoop {
   }
 
   /** On hold his sentence stays open for as long as he likes, muted as well. */
-  hold(on: boolean) {
+  hold(on: boolean, goesOnIn = BACK_IN_MS) {
     if (this.stopped || this.held === on) return
     this.held = on
     this.backIn = !on
     this.ending = false
     this.finished = 0
-    if (this.words.length) this.endIn(BACK_IN_MS)
+    if (this.words.length) this.endIn(goesOnIn)
+  }
+
+  /** His line broke: nothing is said to nobody. */
+  lineBroke() {
+    if (this.stopped || this.away) return
+    const { sounds } = this
+    this.away = true
+    this.hold(true)
+    if (this.midWord) this.ears?.waits?.(Infinity)
+    if (!sounds) return
+    this.outState = 'held'
+    this.player.stop()
+  }
+
+  /** It is there again. `held`: he holds his sentence himself. `missed`: the last ms of the reply that never reached him. */
+  lineBack(held: boolean, missed: number) {
+    this.away = false
+    this.hold(held, LINE_BACK_MS)
+    this.ears?.waits?.(this.midWord ? ON_ITS_WAY_MS : undefined)
+    this.again(missed)
+  }
+
+  /** The last `ms` of the reply did not reach him: from there it is said again. */
+  again(ms: number) {
+    const { out } = this
+    if (this.stopped || !out || (!ms && !out.seconds && !this.mouth)) return
+    const back = out.rest(ms ? ((ms / 1000) * this.pace() + AGAIN_S) * VOICE_RATE : 0)
+    const plays = this.outState === 'playing'
+    this.out = back
+    this.outState = 'held'
+    if (plays) this.player.stop()
+    out.cutOff()
+    this.low = false
+    this.hooks.onVoice?.('cut')
+    if (this.silenced) this.silenced.left = this.mouth ? Infinity : back.seconds
+    else this.playWhenFree(performance.now() + SAID_MEANWHILE_MS)
   }
 
   forget() {
@@ -293,7 +349,7 @@ export class TalkLoop {
     if (!this.silenced) return
     this.silenced = null
     this.hooks.onVoice?.('full')
-    this.play()
+    this.away ? this.playWhenFree() : this.play()
   }
 
   private cutIn() {
@@ -313,7 +369,7 @@ export class TalkLoop {
     const { Playing, Buffering } = voiceLib().AudioPlayerStatus
     const { status } = this.player.state
     // After a cut the player still sends a tenth of a second of silence.
-    return this.out !== null && !this.silenced && ((this.mouth !== null && this.outState === 'playing') || status === Playing || status === Buffering)
+    return this.out !== null && !this.silenced && !this.away && ((this.mouth !== null && this.outState === 'playing') || status === Playing || status === Buffering)
   }
 
   private get holdLeft(): number {
@@ -322,23 +378,12 @@ export class TalkLoop {
 
   private beginReply(): Mouth {
     const { AudioPlayerStatus } = voiceLib()
-    const goesOn = this.out?.reopen() ?? false
+    // While he is away, or where it still waits for him, it is one with the last: he may have missed some of that.
+    const goesOn = this.out?.reopen(this.away || this.outState === 'held') ?? false
+    if (goesOn && this.away) this.outState = 'held'
     if (!goesOn) {
       this.out = new SoundOut(this.pace)
       this.outState = 'new'
-    }
-    const start = () => {
-      if (this.outState !== 'new') return
-      // The last sound of the reply before may still be playing, although all of it is handed over.
-      const wait = () => this.holdLeft > 0 || this.goesOn || this.player.state.status !== AudioPlayerStatus.Idle
-      if (!wait()) return this.play()
-      this.outState = 'held'
-      const { out } = this
-      const poll = setInterval(() => {
-        if (wait() && this.out === out) return
-        clearInterval(poll)
-        if (this.out === out) this.play()
-      }, 20)
     }
     const mouth = new Mouth(this.parts.voice, (sound) => {
       // The agent worked for so long between two sentences that the player gave up: on a new stream.
@@ -348,10 +393,24 @@ export class TalkLoop {
         this.play()
       }
       this.out!.play(sound)
-      start()
+      if (this.outState === 'new') this.playWhenFree()
     })
     this.mouth = mouth
     return mouth
+  }
+
+  private playWhenFree(from = 0) {
+    // The last sound of the reply before may still be playing, although all of it is handed over.
+    const wait = () => this.away || (this.mouth !== null && !this.out?.seconds) || this.holdLeft > 0 || this.goesOn || performance.now() < from || this.player.state.status !== voiceLib().AudioPlayerStatus.Idle
+    if (!wait()) return this.play()
+    this.outState = 'held'
+    const { out } = this
+    const poll = setInterval(() => {
+      // Silenced meanwhile, it is played by goOn.
+      if (this.out === out && !this.silenced && wait()) return
+      clearInterval(poll)
+      if (this.out === out && !this.silenced) this.play()
+    }, 20)
   }
 
   private play() {

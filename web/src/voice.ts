@@ -9,6 +9,7 @@ import { hold } from './busy.ts'
 import { asksToLeaveCall, inWindow } from './hubs/hubs.ts'
 import { writer } from './input-owner.ts'
 import { native, nativeVoiceSocket } from './native.ts'
+import { Kept, lineName, NEXT_TRY_MS, SILENCE, TRIES_MS, TRY_MS, watch } from './voice-line.ts'
 import { cutPlayout, droppedInApp, FADE, newPlayout, playFrame, turnDown, type Gap, type Playout, type PlayoutStats } from './playout.ts'
 import { fromOtherWindow } from './other-window.ts'
 
@@ -103,8 +104,19 @@ const SPEAKING_LEVEL = 0.02
 
 type Peer = { decoder: AudioDecoder | null; playout: Playout; out: GainNode; analyser: AnalyserNode | null }
 type Session = {
-  // Replaced when the room is opened again on a hub that restarted.
+  // Replaced when the line broke and is there again.
   ws: WebSocket
+  // Of a talk: what the hub has not of him, how many frames of the voice came on this line, and how many of them he heard before
+  // some came too late to be played.
+  unsent: Kept | null
+  came: number
+  played: number
+  heard: number | null
+  again?: ReturnType<typeof setTimeout>
+  // The hub knows of lines.
+  knows?: true
+  // Ends what looks after the line, and the next try for one.
+  line: AbortController
   ctx: AudioContext
   mix: GainNode
   player: HTMLAudioElement
@@ -138,6 +150,12 @@ const CLOSED: Record<number, string> = {
   4000: 'You joined voice on another device or channel, so this one left.',
   4003: 'You no longer have access to this voice channel.',
 }
+/** The line broke, and nobody ended the call: he, the hub or the app says so with a word of its own. */
+const broken = (code: number) => code !== 1000 && code !== 1008 && code < 4000
+// The ring is off after 15 frames of quiet, and with it the sound.
+const PAUSED_FRAMES = 20
+// A hub that knows of lines says at once what it had of the last one.
+const OLD_HUB_MS = 2000
 // Why a talk ended, in a thread's words: the hub's own reason where it gave one.
 function talkClosed(e: Closed, opened: boolean): string | null {
   if (e.code === 1000) return null
@@ -185,10 +203,13 @@ function keepHeld() {
     void navigator.locks?.request(key, () => over).catch(() => {})
   }
   try {
-    if (ui.open?.held) localStorage.setItem(key, JSON.stringify({ channelId: heldBox, text: ui.open.text }))
-    else localStorage.removeItem(key)
-  } catch { /* no room: this page has it */ }
+    if (!ui.open?.held) localStorage.removeItem(key)
+  } catch { /* there is no storage */ }
+  if (ui.open?.held && heldBox) keepWords(heldBox, ui.open.text)
   if (!ui.open?.held) release()
+}
+function keepWords(channelId: string, text: string) {
+  try { localStorage.setItem(heldKey(), JSON.stringify({ channelId, text })) } catch { /* no room: this page has it */ }
 }
 function release() {
   letGo?.()
@@ -211,7 +232,8 @@ export async function heldWords(): Promise<{ channelId: string; text: string } |
 }
 
 function sendState() {
-  if (session?.ws.readyState === WebSocket.OPEN) session.ws.send(JSON.stringify({ op: 'state', self_mute: ui.mute || ui.listenOnly || (!ui.talk && Boolean(session.rests)), self_deaf: ui.deaf }))
+  // What was kept goes first: of one who is muted the hub takes nothing.
+  if (session?.ws.readyState === WebSocket.OPEN && !session.unsent?.late) session.ws.send(JSON.stringify({ op: 'state', self_mute: ui.mute || ui.listenOnly || (!ui.talk && Boolean(session.rests)), self_deaf: ui.deaf }))
 }
 
 // In a talk, muting says "that is all" (src/talk/loop.ts mute), and Hold mutes in any call: the sound of his last word
@@ -408,7 +430,7 @@ function stopOutput({ player, ctx, audio }: Output) {
   void ctx.close()
 }
 
-// The hub said it restarts: it is expected back by then (hub-away.ts). What opens the room again when it is.
+// The hub said it restarts: it is expected back by then (hub-away.ts). What opens the room again when it is, or a network.
 let hubBackBy = 0
 let awaited: (() => void) | null = null
 export function hubRestarts(backWithin: number) {
@@ -416,23 +438,26 @@ export function hubRestarts(backWithin: number) {
 }
 export function hubIsBack() {
   hubBackBy = 0
-  const again = awaited
-  awaited = null
-  again?.()
+  awaited?.()
 }
+let doubted: (() => void) | null = null
+if (typeof window !== 'undefined') window.addEventListener('online', () => (awaited ?? doubted)?.())
 
 let over: number | null = null
 /** Ms since a talk or call in this page ended, 0 while one goes on; null: there was none. */
 export const sinceCall = () => (session || pending ? 0 : over === null ? null : performance.now() - over)
 
 export function leave() {
-  awaited = null
+  awaited = doubted = null
   if (session || pending) over = performance.now()
   if (pending?.output) stopOutput(pending.output)
   pending = null
   const s = session
   session = null
   if (s) {
+    s.line.abort()
+    s.unsent?.stop()
+    clearTimeout(s.again)
     s.ws.onclose = null
     s.ws.close()
     stopCapture(s)
@@ -630,8 +655,11 @@ export async function join(channelId: string, meId: string, live?: { title: stri
   // In the Vocorum app the app holds the socket (its page cannot reach the hub itself).
   const query = `channel=${encodeURIComponent(channelId)}${talk ? '&talk=1' : ''}${hasDecoder ? '' : '&format=pcm'}`
   const proto = location.protocol === 'https:' ? 'wss:' : 'ws:'
-  const reach = () => {
-    const ws = native ? nativeVoiceSocket(query, leaveOther) : new WebSocket(`${proto}//${location.host}/client/voice?${query}`)
+  let name = lineName(), opened = false
+  /** `back`: the line that broke, to a hub that knows of lines, and how much of the voice came on it. */
+  const reach = (back?: { line: string; heard: number }) => {
+    const its = `${query}&line=${name}${back ? `&back=${back.line}&heard=${back.heard}` : ''}`
+    const ws = native ? nativeVoiceSocket(its, { leaveOther, keepsAll: talk }) : new WebSocket(`${proto}//${location.host}/client/voice?${its}`)
     ws.binaryType = 'arraybuffer'
     return ws
   }
@@ -646,7 +674,7 @@ export async function join(channelId: string, meId: string, live?: { title: stri
     set({ channelId: null, status: 'idle', talk: false, person: false, ...(live ? { talkEnded: why, mute: savedMute() } : { error: why }) })
     return
   }
-  const s: Session = { ws, ctx, mix, player, audio, stream, source: null, capture: null, encoder: null, peers: new Map(), timestamp: 0, quietFrames: 0, meId }
+  const s: Session = { ws, ctx, mix, player, audio, stream, source: null, capture: null, encoder: null, peers: new Map(), timestamp: 0, quietFrames: 0, meId, unsent: talk ? new Kept() : null, came: 0, played: 0, heard: null, line: new AbortController() }
   session = s
 
   const ended = (e: Closed, opened: boolean) => {
@@ -654,44 +682,103 @@ export async function join(channelId: string, meId: string, live?: { title: stri
     else set({ error: CLOSED[e.code] ?? (e.code === 1000 ? null : e.reason || 'Voice disconnected. Join again to reconnect.') })
   }
   let unheard: ReturnType<typeof setTimeout> | undefined
+  // The line broke, and the call did not: the microphone and the sound stay, and it is opened again until it is there.
+  // A call to a person would ring him.
+  let last: { line: string; heard: number } | null = null, broke = 0, tries = 0, openAt = 0
+  const giveUp = (e: Closed) => {
+    if (session !== s) return
+    const { open, channelId } = ui
+    leave()
+    // The rest of his sentence never came: what there is of it is his to send.
+    if (open && !open.held && channelId) keepWords(channelId, open.text)
+    ended(e, true)
+  }
+  const goesBack = (e: Closed) => {
+    s.line.abort()
+    s.line = new AbortController()
+    clearTimeout(s.again)
+    if (!last) {
+      last = { line: name, heard: s.heard ?? s.came }
+      broke = performance.now()
+      // One that breaks as soon as it is there is not opened again at once each time.
+      if (broke - openAt > 5000) tries = 0
+      s.unsent?.broke()
+      set({ status: 'connecting', speaking: {} })
+    }
+    const announced = hubBackBy - performance.now(), wait = announced > 0 ? announced : NEXT_TRY_MS[Math.min(tries++, NEXT_TRY_MS.length - 1)]!
+    const next = () => {
+      awaited = null
+      window.clearTimeout(timer)
+      if (session !== s) return
+      if (performance.now() - broke > TRIES_MS) return giveUp(e)
+      name = lineName()
+      try { listen(s.ws = reach(last!)) } catch { giveUp(e) }
+    }
+    const timer = window.setTimeout(next, wait)
+    s.line.signal.addEventListener('abort', () => window.clearTimeout(timer))
+    awaited = next
+  }
+  const isBack = (ws: WebSocket, got: number | null) => {
+    last = null
+    s.unsent?.flow(got, (frame) => ws.readyState === WebSocket.OPEN && ws.send(frame), sendState)
+  }
   const listen = (ws: WebSocket) => {
     clearTimeout(unheard)
+    const { signal } = s.line
     // A line that swallows everything opens nothing and says nothing: a browser waits minutes for it.
-    const late = setTimeout(() => { if (session !== s || s.ws !== ws) return; const opened = ui.status === 'connected'; leave(); ended({ code: 1006, reason: '' }, opened) }, OPEN_MS)
+    const late = setTimeout(() => { if (session !== s || s.ws !== ws) return; if (opened) return dead(); leave(); ended({ code: 1006, reason: '' }, false) }, opened ? TRY_MS[Math.min(tries, TRY_MS.length) - 1] ?? TRY_MS[0] : OPEN_MS)
+    const dead = () => {
+      if (session !== s || s.ws !== ws) return
+      clearTimeout(late)
+      ws.onclose = null
+      // For the case that it still gets there: this is not his end of it.
+      if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ op: 'lost' }))
+      ws.close()
+      goesBack({ code: 1006, reason: '' })
+    }
+    const line = watch(() => { if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ op: 'here' })) }, () => { if (!person) dead() }, () => Object.values(ui.speaking).some(Boolean))
+    signal.addEventListener('abort', () => (clearTimeout(late), line.end()))
     ws.onopen = () => {
       clearTimeout(late)
       if (session !== s || s.ws !== ws) return
+      line.came()
+      doubted = line.doubt
       // Whether he holds is this page's own word, and an answer on it can be older than his hand. A new line knows of no hold.
       if (ui.speed?.hold) set({ speed: { ...ui.speed, hold: false } })
       untold = pressed !== null
-      if (ui.status !== 'connected') set({ status: 'connected', since: Date.now(), elapsedSince: performance.now() })
+      if (!opened) set({ since: Date.now(), elapsedSince: performance.now() })
+      // One of a hub that says nothing of lines is a new call to it.
+      else setTimeout(() => { if (session === s && s.ws === ws && last) isBack(ws, null) }, s.unsent ? OLD_HUB_MS : 0)
+      s.came = s.played = 0
+      s.heard = null
+      opened = true
+      openAt = performance.now()
+      set({ status: 'connected' })
       sendState()
+      if (ui.open?.held) ws.send(JSON.stringify({ op: 'keep', on: true }))
       // An older hub does not say it.
       if (ui.hears === 'opens') unheard ??= setTimeout(() => { if (session === s && s.ws === ws) set({ hears: 'yes' }) }, HEARS_WITHIN_MS)
     }
     ws.onclose = (e) => {
       clearTimeout(late)
       if (session !== s || s.ws !== ws) return
-      const opened = ui.status === 'connected'
-      // An update restarted the hub under a room nobody else was in (one with people in it holds the update): the
-      // microphone and the sound stay, and the room is opened again on the new hub. A call to a person would ring him.
-      if (opened && !person && performance.now() < hubBackBy) {
-        set({ speaking: {}, open: null, hears: ui.talk ? 'soon' : 'yes' })
-        const end = () => { if (session !== s) return; leave(); ended(e, opened) }
-        const timer = window.setTimeout(end, hubBackBy - performance.now())
-        awaited = () => {
-          window.clearTimeout(timer)
-          try { listen(s.ws = reach()) } catch { end() }
-        }
-        return
-      }
+      // The app says so of any answer but a line, also where the hub is on its way back.
+      if (opened && !person && (broken(e.code) || (last && /\(5\d\d\)/.test(e.reason)))) return goesBack(e)
       leave()
       ended(e, opened)
     }
     ws.onmessage = (e) => {
       if (session !== s || s.ws !== ws) return
+      line.came()
       if (typeof e.data === 'string') {
-        const msg = JSON.parse(e.data) as { op?: string; __voice?: string; user_id?: string; speaking?: boolean; message?: string; dropped?: number; rate?: number | null; hold_rate?: number; hold?: boolean; voice?: string; text?: string | null; hears?: VoiceUi['hears'] }
+        const msg = JSON.parse(e.data) as { op?: string; got?: number | null; back?: boolean; __voice?: string; user_id?: string; speaking?: boolean; message?: string; dropped?: number; kept?: number; rate?: number | null; hold_rate?: number; hold?: boolean; voice?: string; text?: string | null; hears?: VoiceUi['hears'] }
+        if (msg.op === 'here') {
+          line.came(true)
+          s.knows = true
+          if (msg.back) isBack(ws, msg.got ?? null)
+          else if (typeof msg.got === 'number' && !s.unsent?.late) s.unsent?.has(msg.got)
+          return
+        }
         // The last agent has left the room: people alone have no speed.
         if (msg.op === 'speed' && msg.rate === null) {
           pressed = null
@@ -725,13 +812,24 @@ export async function join(channelId: string, meId: string, live?: { title: stri
         if (msg.op === 'speaking' && msg.user_id) set({ speaking: { ...ui.speaking, [msg.user_id]: Boolean(msg.speaking) } })
         if (msg.op === 'voice' && msg.user_id) {
           const { playout, out } = peerFor(s, msg.user_id)
-          if (msg.voice === 'cut') cut(s, playout, out.gain)
+          if (msg.voice === 'cut') {
+            clearTimeout(s.again)
+            s.again = undefined
+            s.heard = null
+            cut(s, playout, out.gain)
+          }
           else turnDown(s.ctx, out.gain, msg.voice === 'low')
         }
         if (msg.op === 'error') set({ error: msg.message ?? 'Voice error' })
         // From the iPhone and iPad app: it let go of a speaker's audio that came too late (once per
         // speaker per burst). Counted with that speaker's playout; there is no audio in it.
-        if (msg.__voice === 'late' && msg.user_id) droppedInApp(peerFor(s, msg.user_id).playout, Number(msg.dropped) || 0)
+        if (msg.__voice === 'late' && msg.user_id) {
+          const { playout } = peerFor(s, msg.user_id), dropped = Number(msg.dropped) || 0
+          droppedInApp(playout, dropped)
+          s.came += dropped
+          s.played += dropped
+          tooLate(s, playout, s.came - dropped - (Number(msg.kept) || 0))
+        }
         return
       }
       receive(s, new Uint8Array(e.data as ArrayBuffer))
@@ -815,7 +913,7 @@ async function startCapture(s: Session, stream: MediaStream) {
         if (session !== s || s.capture !== capture || input.readyState !== 'live' || silent()) return
         const frame = new Uint8Array(chunk.byteLength + 1)
         chunk.copyTo(frame.subarray(1))
-        if (s.ws.readyState === WebSocket.OPEN) s.ws.send(frame)
+        sendSound(s, frame)
       },
       error: () => {
         if (s.capture === capture) s.encoder = null
@@ -830,9 +928,14 @@ async function startCapture(s: Session, stream: MediaStream) {
     s.quietFrames = talking ? 0 : s.quietFrames + 1
     // The ring stays on through short pauses between words (300 ms).
     const speaking = talking || (Boolean(ui.speaking[s.meId]) && s.quietFrames < 15)
+    const began = speaking && !ui.speaking[s.meId]
     if (speaking !== Boolean(ui.speaking[s.meId])) set({ speaking: { ...ui.speaking, [s.meId]: speaking } })
     lastSoundIsOut()
-    if (silent() || !speaking || s.ws.readyState !== WebSocket.OPEN) return
+    // His last sound has left the encoder by then: the hub hears that he paused, and not the line.
+    if (s.unsent && s.quietFrames === PAUSED_FRAMES && !silent()) sendSound(s, SILENCE)
+    if (silent() || !speaking || (s.ws.readyState !== WebSocket.OPEN && !s.unsent?.waits)) return
+    // It tells of his pauses: the hearing then takes a gap for the line, from his first word on.
+    if (began && s.unsent) sendSound(s, SILENCE)
     const pcm = e.data.pcm
     if (s.encoder) {
       s.encoder.encode(new AudioData({ format: 'f32-planar', sampleRate: 48000, numberOfFrames: 960, numberOfChannels: 1, timestamp: s.timestamp, data: pcm }))
@@ -842,9 +945,14 @@ async function startCapture(s: Session, stream: MediaStream) {
       frame[0] = 1
       const view = new DataView(frame.buffer)
       for (let i = 0; i < 960; i++) view.setInt16(1 + i * 2, Math.max(-1, Math.min(1, pcm[i]!)) * 0x7fff, true)
-      s.ws.send(frame)
+      sendSound(s, frame)
     }
   }
+}
+
+// In a talk also while the line is away: then it is kept, and sent after.
+function sendSound(s: Session, frame: Uint8Array<ArrayBuffer>) {
+  if ((s.unsent?.add(frame) ?? true) && s.ws.readyState === WebSocket.OPEN) s.ws.send(frame)
 }
 
 // One packet of someone else's audio: [id length][user id][Opus, or PCM s16 when asked for].
@@ -853,6 +961,7 @@ function receive(s: Session, data: Uint8Array) {
   const userId = new TextDecoder().decode(data.subarray(1, 1 + idLength))
   const payload = data.subarray(1 + idLength)
   const peer = peerFor(s, userId)
+  s.came++
   if (peer.decoder) {
     peer.decoder.decode(new EncodedAudioChunk({ type: 'key', timestamp: 0, data: payload }))
     return
@@ -886,8 +995,25 @@ function play(s: Session, peer: Peer, audio: AudioData) {
 }
 
 function schedule(s: Session, peer: Peer, samples: Float32Array<ArrayBuffer>) {
+  const { dropped } = peer.playout.stats
   const gap = playFrame(s.ctx, peer.playout, peer.out, samples)
+  s.played++
+  if (peer.playout.stats.dropped > dropped) tooLate(s, peer.playout, s.played - (peer.playout.stats.dropped - dropped))
   if (gap) for (const fn of gapListeners) fn({ at: performance.now(), ...gap })
+}
+
+// In a talk nothing of the answer is lost with it: the hub is told how far he heard it, and it is said again from there.
+// Until that comes there is nothing to hear.
+const AGAIN_WITHIN_S = 1.5
+function tooLate(s: Session, playout: Playout, heard: number) {
+  if (!s.unsent || !s.knows) return
+  s.heard = Math.min(s.heard ?? heard, Math.max(0, heard))
+  playout.deafUntil = s.ctx.currentTime + AGAIN_WITHIN_S
+  s.again ??= setTimeout(() => {
+    s.again = undefined
+    if (session === s && s.ws.readyState === WebSocket.OPEN) s.ws.send(JSON.stringify({ op: 'again', heard: s.heard }))
+    s.heard = null
+  }, 200)
 }
 
 /** A voice in a call stood still in the middle (playout.ts Gap): when it was seen to have, on the page's clock. Kept in

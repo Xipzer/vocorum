@@ -91,6 +91,8 @@ const NONCE = 'talk-'
 const ANSWERS = /^a(\d{17,20})\./
 // The hub makes a turn of his longer for a minute (talk-post.ts); some of it goes by on the way.
 const JOINS_MS = 50_000
+/** So long a turn is tried for while the hub is away. */
+const HUB_BACK_MS = 40_000
 // What Kimaki posts as a run starts is no work yet.
 // Cut off this near its end, he has heard it.
 const REST = 60
@@ -152,6 +154,11 @@ export class TalkBot {
         else this.holds.delete(channel_id)
         const room = this.rooms.get(channel_id)
         if (room?.userId === user_id) room.loop.hold(on)
+      }
+      if (p.t === 'TALK_LINE' && p.d) {
+        const { channel_id, user_id, there, held, missed } = p.d as { channel_id: string; user_id: string; there: boolean; held: boolean; missed: number }
+        const room = this.rooms.get(channel_id)
+        if (room?.userId === user_id) there ? room.loop.lineBack(held, missed) : room.loop.lineBroke()
       }
       if (p.t === 'THREAD_ANSWER' && p.d) this.onAnswer(p.d as Answer)
     })
@@ -317,10 +324,13 @@ export class TalkBot {
     const room: Room = { threadId, guildId, userId, connection, loop, presence, over: new AbortController(), reply: null, cut: before?.threadId === threadId && before.cut, since: Date.now(), opened: Date.now(), newest: '0', before: '0', open: null, posting: Promise.resolve(), telling: Promise.resolve(), running: false, asked: 0, turn: '0', held: null, live: null, lived: [], posted: false, run: null, stopped: null, words: before?.threadId === threadId ? before.words : new Map() }
     this.rooms.set(threadId, room)
     const atWork = this.isAtWork(threadId).catch(() => true)
-    connection.on('stateChange', (_, s) => {
-      if (s.status === VoiceConnectionStatus.Destroyed) this.close(room)
-      // Cut off from the hub's voice while he is still there: a new connection, if this one does not come back.
-      if (s.status === VoiceConnectionStatus.Disconnected) void entersState(connection, VoiceConnectionStatus.Ready, 5000).catch(() => {
+    connection.on('stateChange', (was, s) => {
+      if (s.status === VoiceConnectionStatus.Destroyed) return this.close(room)
+      if (was.status !== VoiceConnectionStatus.Ready || s.status === was.status) return
+      // Cut off from the hub's voice while he is still there: a new connection, if this one does not come back. The library may
+      // take it for cut off, or wait for a word that a hub which was started anew never got.
+      loop.lineBroke()
+      void entersState(connection, VoiceConnectionStatus.Ready, 5000).then(() => loop.lineBack(this.holds.get(threadId) === userId, 0)).catch(() => {
         if (this.rooms.get(threadId) !== room) return
         if (loop.words.length) this.broken.set(threadId, { userId, words: loop.words })
         this.close(room)
@@ -555,16 +565,22 @@ class Refused extends Error {}
  *  under a line of `---` is not said here, and the agent may be told so. */
 export async function postTurn({ hub, token }: Pick<TalkOptions, 'hub' | 'token'>, { threadId, userId }: { threadId: string; userId: string }, text: string, unheard: Unheard[] = [], joins?: string): Promise<string> {
   const nonce = `${NONCE}${crypto.randomUUID().replaceAll('-', '').slice(0, 20)}`
-  const body = JSON.stringify({ channel_id: threadId, user_id: userId, content: text.slice(0, 4000), nonce, line: true, ...(unheard.length && { unheard }), ...(joins && { joins }) })
-  for (let last = false; ; last = true) {
+  const body = () => JSON.stringify({ channel_id: threadId, user_id: userId, content: text.slice(0, 4000), nonce, line: true, ...(unheard.length && { unheard }), ...(joins && { joins }) })
+  // A hub that restarts takes it once it is back, and he is in his room there again. The nonce makes it one message.
+  const until = Date.now() + HUB_BACK_MS
+  for (let gone = false; ; await new Promise((resolve) => setTimeout(resolve, 500))) {
     const response = await fetch(`${hub}/hub/talk/messages`, {
       method: 'POST',
       headers: { authorization: `Bot ${token}`, 'content-type': 'application/json' },
-      body,
+      body: body(),
       signal: AbortSignal.timeout(10_000),
     }).catch((error: Error) => error)
     if (!(response instanceof Error) && response.ok) return ((await response.json()) as { id: string }).id
-    if (!(response instanceof Error) && response.status < 500) throw new Refused(`the hub answered ${response.status}`)
-    if (last) throw response instanceof Error ? response : new Error(`the hub answered ${response.status}`)
+    const refused = !(response instanceof Error) && response.status < 500
+    if (refused && !(gone && response.status === 409)) throw new Refused(`the hub answered ${response.status}`)
+    // His page is not back in the room yet, or the half that it goes with is over.
+    if (refused) joins = undefined
+    gone = true
+    if (Date.now() > until) throw response instanceof Error ? response : new Error(`the hub answered ${response.status}`)
   }
 }

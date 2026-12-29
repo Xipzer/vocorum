@@ -88,6 +88,8 @@ the name here of its voice af_heart.
 - **Speak while the agent still works,** and it stops for your new message.
 - **How fast it speaks:** press the button with a number on the call screen. Each press is the next speed, from 1× to 2×;
   hold it to hear this part faster. Your speed is kept for next time, on every device.
+- **When the line breaks,** in a lift or between two networks, the talk goes on by itself, for up to five minutes. The call
+  shows "Reconnecting". Go on speaking: up to a minute of it is kept and heard later, and the answer goes on where it broke off.
 - **Code is not read out.** It says "Code omitted"; the thread has it.
 - **While the agent works,** the call shows it. If the agent cannot go on, you hear why.
 - **Does the answer stop by itself?** Use headphones: a loud speaker can sound like you.

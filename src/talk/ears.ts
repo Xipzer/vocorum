@@ -67,6 +67,7 @@ export class Ears {
   private most = MOST_WAITING
   private busy = false
   private quiet = 0
+  private waitsFor = QUIET_TICKS
   private word = ''
   private spelled = false
   /** The last sound while nobody speaks, and whether some before it is left out. */
@@ -97,6 +98,13 @@ export class Ears {
     // It was kept while the hearing was on its way (strengths.ts): late, not too much.
     for (; this.waiting.length >= FRAME; this.waiting = this.waiting.subarray(FRAME)) this.frames.push(this.waiting.slice(0, FRAME))
     this.most = this.frames.length + MOST_WAITING
+  }
+
+  /** So many ms may pass without his sound before that is a silence: longer where it stopped in the middle of a word, as then it
+   *  is on its way. Without them, the usual. */
+  waits(ms?: number) {
+    this.waitsFor = ms === undefined ? QUIET_TICKS : ms / FRAME_MS
+    this.quiet = 0
   }
 
   /** He has muted himself: what he said is his turn, at once. The silence that shows it is not waited for but put in. */
@@ -142,7 +150,7 @@ export class Ears {
       this.waiting = this.waiting.slice(FRAME)
     }
     this.quiet = taken ? 0 : this.quiet + 1
-    if (this.quiet > QUIET_TICKS) {
+    if (this.quiet > this.waitsFor) {
       const frame = new Float32Array(FRAME)
       frame.set(this.waiting)
       this.waiting = new Float32Array(0)

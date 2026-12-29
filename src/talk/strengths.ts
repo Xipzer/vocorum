@@ -92,6 +92,10 @@ class Talk implements EarsLike {
     this.order('goOn')
   }
 
+  waits(ms?: number) {
+    this.ears?.waits?.(ms)
+  }
+
   behind() {
     return this.ears ? performance.now() < this.spellsUntil : this.samples > 0 && this.samples <= KEEPS_S * RATE
   }

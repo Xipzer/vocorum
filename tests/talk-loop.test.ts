@@ -190,6 +190,30 @@ const doubtful = (nothing: number) => {
   return { encoder, decoder, joiner, pieces: ['\u2581No', '<blk>'] } as never
 }
 
+test('his sound stops in the middle of a word and comes late: no silence is put into it; without that it is after a quarter of a second', () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date', 'performance'] })
+  onTestFinished(() => void vi.useRealTimers())
+  const ears = new Ears({ words: () => ({ at: 0, close() {}, reset() {}, read: async () => [] }) as never, turn: { vad: null as never, finished: async () => 0 } }, { word() {}, finished() {}, speaking() {}, over() {} })
+  const inside = ears as unknown as { listen(): Promise<void>; frames: Float32Array[] }
+  inside.listen = async () => {}
+  const loud = () => ears.push(new Float32Array(1280).fill(0.5)), heard = () => inside.frames.splice(0).map((f) => (f[0] ? 'x' : '.')).join('')
+  loud()
+  ears.waits(2000)
+  vi.advanceTimersByTime(1500)
+  loud()
+  loud()
+  vi.advanceTimersByTime(80)
+  expect(heard()).toBe('xxx')
+  // It never comes: he is silent after all.
+  vi.advanceTimersByTime(2400)
+  expect(heard()).toMatch(/^\.{3,6}$/)
+  loud()
+  ears.waits()
+  vi.advanceTimersByTime(480)
+  expect(heard()).toMatch(/^x\.{2,4}$/)
+  ears.close()
+})
+
 test('a word he said on its own is heard, also when the hearing is in doubt; in silence nothing is', async () => {
   const second = new Float32Array(16_000)
   expect(await new Recognizer(doubtful(0.5)).read(second)).toEqual([])

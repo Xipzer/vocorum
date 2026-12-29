@@ -25,7 +25,7 @@ type Order = { talk: number; open?: true; sound?: Float32Array; finish?: boolean
 type Told = Exclude<keyof EarsEvents, 'hears'>
 type News = { ready: true } | { talk: number; on: Told; what: never }
 /** `behind`: he waits for the hearing itself, not for the end of his words. */
-export type EarsLike = Pick<Ears, 'push' | 'finish' | 'goOn' | 'close'> & { behind?(): boolean }
+export type EarsLike = Pick<Ears, 'push' | 'finish' | 'goOn' | 'close'> & Partial<Pick<Ears, 'waits'>> & { behind?(): boolean }
 export type Hearing = (on: EarsEvents) => EarsLike
 
 /** `ended`: the hearing broke off, and nothing more is heard. `best`: where the program on the graphics card listens. */
