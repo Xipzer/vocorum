@@ -256,6 +256,17 @@ export function effective(state: HubState, channel: Channel): { level: NotifyLev
   return { level, inherited: !own?.level, mutedUntil: muted.length ? Math.max(...muted) : null }
 }
 
+// A mute ends by itself, with no word of the hub: one timer, for the soonest of them.
+let timed: Record<string, { muted_until: number | null }> | undefined, ending: ReturnType<typeof setTimeout> | undefined
+store.subscribe(() => {
+  const settings = store.data.state?.notifications?.settings
+  if (settings === timed) return
+  timed = settings
+  clearTimeout(ending)
+  const now = Date.now(), soonest = Object.values(settings ?? {}).reduce((at, s) => (s.muted_until && s.muted_until > now ? Math.min(at, s.muted_until) : at), Infinity)
+  if (Number.isFinite(soonest)) ending = setTimeout(() => store.muteEnded(), Math.min(2_147_483_647, soonest - now + 1))
+})
+
 export const pushSupported = () => native || ('serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window && window.isSecureContext)
 
 const keyBytes = (b64: string) => {

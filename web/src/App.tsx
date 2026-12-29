@@ -2316,10 +2316,9 @@ function SidebarView({ state, current, coming, open, onOpen: openLatest, ctx, gu
     onFocus: (e: React.FocusEvent) => ringed(e.target) && setHolding(true),
     onBlur: (e: React.FocusEvent) => !e.currentTarget.contains(e.relatedTarget as Node | null) && !e.currentTarget.matches(':hover') && setHolding(false),
   }
-  // The list redraws when a recent thread stops being recent and when a mute ends: one timer for the
-  // soonest of them. Under a resting pointer the hold above keeps the rows until it leaves.
-  const settings = state.notifications?.settings
-  const nextChange = useMemo(() => Object.values(settings ?? {}).reduce((soonest, s) => (s.muted_until && s.muted_until > Date.now() ? Math.min(soonest, s.muted_until) : soonest), listedNow.nextExpiry), [settings, listedNow.nextExpiry, clock])
+  // The list redraws when the soonest of the recent threads stops being recent. Under a resting pointer the
+  // hold above keeps the rows until it leaves.
+  const nextChange = listedNow.nextExpiry
   useEffect(() => {
     if (!Number.isFinite(nextChange)) return
     const timer = window.setTimeout(() => tick((n) => n + 1), Math.max(1, Math.min(2_147_483_647, nextChange - Date.now())))

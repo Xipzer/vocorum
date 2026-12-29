@@ -1226,9 +1226,9 @@ function Overrides({ state, guildId }: { state: HubState; guildId?: string }) {
   const n = state.notifications
   const feedback = useFeedback()
   const now = Date.now()
-  // The open server's own level and mute have their own controls above.
-  const shownAbove = currentGuild(state).id
-  const entries = Object.entries(n?.settings ?? {}).filter(([id, s]) => (s.level || (s.muted_until ?? 0) > now) && id !== shownAbove && (!guildId || store.guildOf(id) === guildId))
+  // The open server's own level has its control above, and on its own page its mute as well.
+  const levelAbove = currentGuild(state).id, own = (id: string, level: NotifyLevel | null) => (id === levelAbove ? null : level)
+  const entries = Object.entries(n?.settings ?? {}).filter(([id, s]) => (own(id, s.level) || (s.muted_until ?? 0) > now) && id !== guildId && (!guildId || store.guildOf(id) === guildId))
   return (
     <Group title="Custom settings" note="Channels and threads with their own level or mute.">
       {entries.length === 0 ? (
@@ -1241,10 +1241,10 @@ function Overrides({ state, guildId }: { state: HubState; guildId?: string }) {
               <div key={id} className="settings-list-row">
                 <div className="settings-item-text">
                   <div className="settings-label" dir="auto">{scope.name}</div>
-                  <div className="settings-item-note">{sideBySide([scope.where, s.level ? LEVEL_TEXT[s.level] : null, mutedText(s.muted_until)])}</div>
+                  <div className="settings-item-note">{sideBySide([scope.where, own(id, s.level) && LEVEL_TEXT[s.level!], mutedText(s.muted_until)])}</div>
                 </div>
                 <div className="settings-actions">
-                  <button className="button" onClick={() => void feedback.run(() => store.setNotification(id, { level: null, muted_until: null }))} aria-label={`Reset ${scope.name}`}>
+                  <button className="button" onClick={() => void feedback.run(() => store.setNotification(id, { ...(id !== levelAbove && { level: null }), muted_until: null }))} aria-label={`Reset ${scope.name}`}>
                     Reset
                   </button>
                 </div>

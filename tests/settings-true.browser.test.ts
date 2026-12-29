@@ -145,3 +145,25 @@ test.skipIf(!ready)('headings and code in a message keep to the text size he cho
     } finally { await p.context().close() }
   }
 }, 60_000)
+
+test.skipIf(!ready)('a mute is said wherever its notifications are set, and is over everywhere as it ends', async () => {
+  const other = await pairedDevice(f.hub, 'Pier desk'), p = await f.page(), guild = f.demo.website.guildId, channel = f.demo.website.id
+  const mute = (id: string, until: number | null, level?: string | null) => other.json(`/client/notifications/${id}`, { method: 'PUT', json: { muted_until: until, ...(level !== undefined && { level }) } })
+  try {
+    await mute(guild, Date.now() + 3_600_000, 'all')
+    await settings(p, 'Notifications')
+    // The open server has its level above; that it is muted stands with the others, and its Reset leaves the level.
+    const row = p.locator('.settings-list-row', { hasText: 'Muted until' })
+    await expect.poll(() => row.count()).toBe(1)
+    await row.getByRole('button', { name: /^Reset/ }).click()
+    await expect.poll(() => row.count()).toBe(0)
+    expect(await p.getByRole('radio', { name: 'All Messages' }).isChecked()).toBe(true)
+
+    await mute(guild, Date.now() + 5000, null)
+    await mute(channel, Date.now() + 5000)
+    await expect.poll(() => row.count()).toBe(2)
+    const muted = () => p.evaluate(() => [document.querySelectorAll('.rail-item[data-muted]').length, document.querySelectorAll('.sidebar .channel.muted, .sidebar [data-muted]').length])
+    expect((await muted())[0]).toBe(1)
+    await expect.poll(async () => [await row.count(), (await muted())[0]], { timeout: 9000 }).toEqual([0, 0])
+  } finally { await mute(guild, null, null); await mute(channel, null); await p.context().close() }
+}, 60_000)

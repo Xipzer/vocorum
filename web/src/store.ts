@@ -1641,6 +1641,12 @@ class Store {
     if (state && n) this.set({ state: { ...state, notifications: { ...n, settings: { ...n.settings, [scopeId]: to(n.settings[scopeId] ?? { level: null, muted_until: null }) } } } })
   }
 
+  /** A mute ran out (notify.ts): all that shows one is drawn anew. */
+  muteEnded() {
+    const state = this.data.state, n = state?.notifications
+    if (state && n) this.set({ state: { ...state, notifications: { ...n, settings: { ...n.settings } } } })
+  }
+
   async setNotification(scopeId: string, body: { level?: 'all' | 'mentions' | 'nothing' | null; muted_until?: number | null }) {
     const was = this.data.state?.notifications?.settings[scopeId] ?? { level: null, muted_until: null }
     await this.notificationChoice(scopeId, () => this.notification(scopeId, current => ({ ...current, ...body })),
