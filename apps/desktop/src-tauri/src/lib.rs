@@ -1572,6 +1572,10 @@ pub fn run() {
   if !runtime::there() {
     return;
   }
+  // WebKit pauses a muted film itself as it leaves the view, by the road that can stop the whole page (web/src/linux-media.ts), and
+  // the page can do nothing there. The page lets go of one out of view anyway. Read by the page's process, which has it from here.
+  #[cfg(target_os = "linux")]
+  std::env::set_var("WEBKIT_GST_ALLOW_PLAYBACK_OF_INVISIBLE_VIDEOS", "1");
   #[cfg(target_os = "ios")]
   vocorum_photos::away::start();
   // Started by the build it replaces, to take the device key over (secrets.rs): no app, no window.
