@@ -157,6 +157,17 @@ test('a new message brings the row of its chat and its read mark, not those arou
   expect(sizes[3]).toBeLessThan(sizes[0]! / 20)
 })
 
+test.each([800, 1_530, 5_000, 12_000])('of %i threads a device can name all it holds, however many were written in lately', (n) => {
+  const at = (hoursAgo: number) => String((BigInt(Date.now() - hoursAgo * 3600_000) - 1_420_070_400_000n) << 22n)
+  for (const lately of [20, 60, 90, 100, 101, 150, 199, 200, 201, 400]) {
+    const every = Math.floor(n / lately), last = (i: number) => at(i % every ? 24 * 30 : 1)
+    const threads = rows(n).map((row, i) => ({ ...row, last_message_id: last(i) })), channels = rows(90, 100_000).map((row, i) => ({ ...row, last_message_id: at(i % 2 ? 1 : 24 * 30) }))
+    const state = { ...ids, threads, channels, users: rows(1_500, 200_000), read: Object.fromEntries([...channels, ...threads].map((r) => [r.id, r.last_message_id])) }
+    const { checkpoint } = JSON.parse(new StateCheckpoints().replyPieces(state, {}, 'me', 'phone', 'v3')) as { checkpoint: { pieces: Record<string, unknown[]> } }
+    expect(Object.values(checkpoint.pieces).flat().length, `${lately} lately`).toBeLessThanOrEqual(MAX_TAGS)
+  }
+})
+
 test.each([431, 400])('a header refused on the way (%i): everything, once, without it; so too on a return', async (status) => {
   const state = { ...ids, threads: rows(300) }
   const { keep } = shelf(), { hub, asks, fetch } = line(() => state)

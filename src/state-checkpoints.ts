@@ -17,7 +17,8 @@ const MAX_ROWS = 32_768
 // then brings the row of its chat, not all that stand around it. In steps of half a day, or they would turn quiet one by one and each
 // bring its neighbours along once more. The newest alone where there are many, as a device names every piece it holds.
 const HALF_DAY = 12 * 3600_000
-const MOST_ALONE = 200
+// Each may take four names: itself and what is cut off behind it, in its list and among the read marks. A device can say MAX_TAGS.
+const MOST_ALONE = 100
 function lately(ids: Array<string | null | undefined>, now = Date.now()) {
   const begun = Math.floor(now / HALF_DAY) * HALF_DAY
   for (const days of [3, 1, 0]) {
