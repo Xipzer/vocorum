@@ -31,7 +31,7 @@ export type Ran = { code: number; out: string; cut: boolean; why?: 'time' | 'sto
 /** Where rooms lie: a path that says nothing of him, for himself alone. `name`: of whose rooms they are, as several hubs may run here. */
 export function roomsFolder(name: string): string {
   // VOCORUM_ROOMS: another place for all of them; a run of the tests has its own, which goes with it.
-  const uid = process.getuid!(), top = path.join(fs.realpathSync(process.env['VOCORUM_ROOMS'] ?? '/var/tmp'), `vocorum-rooms-${uid}`)
+  const uid = process.getuid!(), top = path.join(fs.realpathSync(process.env['VOCORUM_ROOMS'] || '/var/tmp'), `vocorum-rooms-${uid}`)
   fs.mkdirSync(top, { mode: 0o700, recursive: true })
   const s = fs.lstatSync(top)
   // Everybody may make folders there: one that somebody else made is none of ours.
@@ -42,19 +42,25 @@ export function roomsFolder(name: string): string {
 }
 
 const LEFT_MS = 7 * 24 * 60 * 60_000
-/** Beside its rooms stands whose they are. Those of a hub or Kimaki whose folder was deleted by hand go here once nothing has opened them for a
- *  week, so that a drive that is only away for some days loses nothing. Rooms that say nothing of it stay. */
+/** Beside its rooms stands whose they are. Those of a hub or Kimaki whose folder was deleted by hand go here a week after it was first missed
+ *  (`.gone`), so that a drive that is only away for some days loses nothing, however long ago its rooms were opened. Rooms that say nothing
+ *  of it stay. */
 export async function sweepLeft(name: string, now = Date.now()) {
   const own = roomsFolder(name), top = path.dirname(own)
-  if (path.isAbsolute(name)) fs.writeFileSync(`${own}.of`, name, { mode: 0o600 })
+  // On a full disk all the more the rest of the sweep goes on.
+  try { if (path.isAbsolute(name)) fs.writeFileSync(`${own}.of`, name, { mode: 0o600 }) } catch { /* the next one writes it */ }
   for (const file of fs.readdirSync(top).filter((f) => /^[0-9a-f]{12}\.of$/.test(f))) {
-    const at = path.join(top, file), rooms = at.slice(0, -3)
+    const at = path.join(top, file), rooms = at.slice(0, -3), missed = `${rooms}.gone`
     try {
       const of = fs.readFileSync(at, 'utf8')
-      if (rooms === own || now - fs.statSync(at).mtimeMs < LEFT_MS || !path.isAbsolute(of) || fs.existsSync(of)) continue
-      if (crypto.createHash('sha256').update(of).digest('hex').slice(0, 12) !== path.basename(rooms)) continue
-      if (fs.existsSync(rooms)) await Room.remove(rooms)
-      fs.rmSync(at, { force: true })
+      if (!path.isAbsolute(of) || crypto.createHash('sha256').update(of).digest('hex').slice(0, 12) !== path.basename(rooms)) continue
+      // Only what is not there is missing: a folder that can't be looked at throws.
+      if (rooms === own || fs.statSync(of, { throwIfNoEntry: false })) { fs.rmSync(missed, { force: true }); continue }
+      const since = Number(fs.existsSync(missed) && fs.readFileSync(missed, 'utf8'))
+      if (!since) { fs.writeFileSync(missed, String(now), { mode: 0o600 }); continue }
+      if (now - since < LEFT_MS) continue
+      await Room.remove(rooms)
+      for (const note of [at, missed]) fs.rmSync(note, { force: true })
     } catch { /* another program was first; the next one tries again */ }
   }
 }

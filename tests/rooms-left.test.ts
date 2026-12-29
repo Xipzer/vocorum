@@ -15,7 +15,16 @@ test.skipIf(process.platform === 'win32')('rooms of a hub whose folder is gone g
   expect(fs.statSync(`${at[gone]}.of`).mode & 0o777).toBe(0o600)
   await sweepLeft(mine)
   expect(there()).toHaveLength(4)
-  await sweepLeft(mine, Date.now() + 8 * 86_400_000)
+  // Missed for the first time today, however long nothing had opened its rooms, and it can come back.
+  const day = 86_400_000, from = Date.now(), away = `${stands}-away`
+  fs.utimesSync(`${at[gone]}.of`, 1, 1)
+  fs.renameSync(stands, away)
+  for (const days of [0, 6]) await sweepLeft(mine, from + days * day)
+  expect(there()).toHaveLength(4)
+  fs.renameSync(away, stands)
+  await sweepLeft(mine, from + 7 * day - 1)
+  fs.renameSync(stands, away)
+  await sweepLeft(mine, from + 8 * day)
   expect(there()).toEqual([stands, mine, 'a-computer'])
-  expect(fs.existsSync(`${at[gone]}.of`)).toBe(false)
+  for (const note of ['of', 'gone']) expect(fs.existsSync(`${at[gone]}.${note}`)).toBe(false)
 })
