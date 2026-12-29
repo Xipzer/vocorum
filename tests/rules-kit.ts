@@ -151,3 +151,31 @@ export const waitsGrey = (p: Page) => p.evaluate((words) => {
   }
   return { said: out.length, wrong: out.filter(Boolean) }
 }, STATE_WORDS.waiting)
+
+/** What a reader is told of each thing that can be pressed or written in: its name, never nothing, and never the same twice in one row
+ *  with nothing between them to tell them apart. */
+export const heard = (p: Page) => p.evaluate(() => {
+  const PRESS = 'a[href], button, input:not([type=hidden]), textarea, select, summary, [role=button], [role=link], [role=tab], [role=menuitem], [role=menuitemradio], [role=menuitemcheckbox], [role=option], [role=switch], [role=checkbox], [role=radio], [role=slider]'
+  // Rows of what he named himself: two of them may have one name.
+  const NAMED = '.channel, .switcher-item, .search-place, .settings-item.opens'
+  const words = (e: Element): string => {
+    let out = ''
+    for (const n of e.childNodes) {
+      if (n instanceof Text) out += n.data
+      else if (n instanceof Element && n.getAttribute('aria-hidden') !== 'true' && n.checkVisibility()) out += ` ${n.getAttribute('aria-label') ?? n.getAttribute('alt') ?? words(n)} `
+    }
+    return out
+  }
+  const nameOf = (e: Element) => {
+    const by = e.getAttribute('aria-labelledby')?.split(' ').map((id) => document.getElementById(id)).map((x) => (x ? x.getAttribute('aria-label') ?? x.textContent : '')).join(' ')
+    const labels = [...(e as HTMLInputElement).labels ?? []].map(words).join(' ')
+    return (by || e.getAttribute('aria-label') || labels || (e instanceof HTMLInputElement || e instanceof HTMLTextAreaElement ? e.placeholder : words(e)) || e.getAttribute('title') || '').replace(/\s+/g, ' ').trim()
+  }
+  const all = [...document.querySelectorAll(PRESS)].filter((e) => e.checkVisibility({ visibilityProperty: true }) && !e.closest('[aria-hidden=true], [inert]'))
+  const at = (e: Element) => `${e.parentElement?.className ?? ''} > ${e.localName}.${e.className}`.slice(0, 90)
+  return all.flatMap((e, i) => {
+    const name = nameOf(e), before = all[i - 1]
+    if (!name) return [`no name: ${at(e)}`]
+    return before && !e.matches(NAMED) && before.parentElement === e.parentElement && nameOf(before) === name && e.textContent === before.textContent && !e.getAttribute('aria-describedby') ? [`"${name.slice(0, 40)}" twice: ${at(e)}`] : []
+  })
+})

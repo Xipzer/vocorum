@@ -8,7 +8,7 @@ import { inTurn } from './helpers.ts'
 import { STATES } from './states-kit.ts'
 import { chat, fillSurfaces, SURFACES, walkSurfaces, type Filled } from './surfaces-kit.ts'
 import { levels } from './level-kit.ts'
-import { largeIcons, noCard, oneThing, rows, sizes, waitsGrey } from './rules-kit.ts'
+import { heard, largeIcons, noCard, oneThing, rows, sizes, waitsGrey } from './rules-kit.ts'
 import { sameParts } from './same-part-kit.ts'
 import { stops } from './stop-kit.ts'
 
@@ -30,7 +30,7 @@ const smallNames = (p: Page) => p.evaluate((category) => {
   const out: string[] = [], texts = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT)
   for (let n = texts.nextNode() as Text | null; n; n = texts.nextNode() as Text | null) {
     const el = n.parentElement!
-    if (/(?<!Travel )\b(workstation|studio|laptop)\b/.test(n.data) && el.checkVisibility({ visibilityProperty: true }) && !el.closest(`code, pre, ${category}`)) out.push(`a computer named in small letters: ${el.textContent}`)
+    if (/(?<!Travel |ame as )\b(workstation|studio|laptop)\b/.test(n.data) && el.checkVisibility({ visibilityProperty: true }) && !el.closest(`code, pre, ${category}`)) out.push(`a computer named in small letters: ${el.textContent}`)
   }
   return out
 }, CATEGORY)
@@ -43,7 +43,7 @@ for (const screen of inTurn(['computer', 'iPad', 'phone'] as const, 2)) {
     const missed = await walkSurfaces(f, s, screen, async (p, where) => {
       const waits = await waitsGrey(p)
       if (waits.said) asks.push(where)
-      const wrong = [...waits.wrong, ...await sizes(p, screen), ...await largeIcons(p, screen === 'computer' ? 20 / 14 : 26 / 16), ...(/^Settings, /.test(where) ? await settingsPage(p) : []), ...(screen === 'phone' ? [...await oneThing(p, where), ...await noCard(p)] : []), ...await rows(p), ...await smallNames(p), ...await sameParts(p, screen), ...await stops(p), ...await levels(p)]
+      const wrong = [...waits.wrong, ...await heard(p), ...await sizes(p, screen), ...await largeIcons(p, screen === 'computer' ? 20 / 14 : 26 / 16), ...(/^Settings, /.test(where) ? await settingsPage(p) : []), ...(screen === 'phone' ? [...await oneThing(p, where), ...await noCard(p)] : []), ...await rows(p), ...await smallNames(p), ...await sameParts(p, screen), ...await stops(p), ...await levels(p)]
       if (wrong.length) found[where] = [...new Set(wrong)]
     })
     expect(found).toEqual({})

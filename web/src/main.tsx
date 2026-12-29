@@ -6,6 +6,7 @@ import './last-input.ts'
 import './stylesheets.ts'
 import './own-press.ts'
 import './dead-taps.ts'
+import { installAloud } from './aloud.ts'
 import { App } from './App.tsx'
 import { installAppMenu } from './app-menu.ts'
 import { call } from './api.ts'
@@ -58,6 +59,7 @@ markLane()
 // What the system springs by itself (69-gives.css).
 document.documentElement.toggleAttribute('data-gives', SYSTEM_GLIDE)
 installRegionFocus()
+installAloud()
 installSpelling()
 installCopy()
 if (linuxApp) playFromBlobs()

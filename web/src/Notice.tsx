@@ -5,9 +5,11 @@
 
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
 import { createPortal } from 'react-dom'
+import { noteSaid, say } from './aloud.ts'
 import { Avatar } from './Avatar.tsx'
 import type { Channel, HubState, Message } from './api.ts'
 import { SUPPRESS_NOTIFICATIONS } from './Composer.tsx'
+import { inSentence } from './direction.ts'
 import { emojify } from './emoji.tsx'
 import { Icon } from './icons.tsx'
 import { actionable } from './mention-fold.ts'
@@ -203,6 +205,9 @@ function Card({ state, channel, message, take, onOpen, onClose, onSheet }: {
     const live = take()
     if (live) onSheet(bellSheet(live.state, live.channel, at, onSheet))
   })
+  const elsewhere = guildName && channel.guild_id !== state.guild?.id ? guildName : ''
+  const [says] = useState(() => `${isDm(channel) ? dmName(channel, state.me.id) : `${inSentence(name)} in ${inSentence(plain(channel.name ?? ''))}`}${elsewhere && `, ${elsewhere}`}: ${text}`)
+  useEffect(() => { noteSaid(message); say(says) }, [])
   const dragged = useRef(false)
   return (
     <div
@@ -211,7 +216,7 @@ function Card({ state, channel, message, take, onOpen, onClose, onSheet }: {
       data-row-action=""
       data-edge={(message.components ?? []).some((c) => saysFailed(c['accent_color'] as number | null | undefined)) ? 'failed' : actionable(message.components) ? 'waiting' : 'info'}
       role="status"
-      aria-live="polite"
+      aria-live="off"
       style={drag ? { transform: `translate(${drag.x}px, ${Math.min(0, drag.y)}px)`, opacity: Math.max(0.2, 1 - (Math.abs(drag.x) + Math.abs(Math.min(0, drag.y))) / 200), transition: 'none', willChange: 'transform' } : overBox === null ? undefined : { '--clear-of': `${overBox}px` } as CSSProperties}
       onPointerEnter={(e) => e.pointerType === 'mouse' && setPaused(true)}
       onPointerLeave={(e) => e.pointerType === 'mouse' && setPaused(false)}

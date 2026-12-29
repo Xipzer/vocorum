@@ -1,6 +1,7 @@
 // The message pane: header, messages (grouped like Discord, tool lines folded
 // into steps) and the footer, which is the whole input area.
 
+import { Aloud, chosenWords, say, spokenMessage, useRunAloud } from './aloud.ts'
 import { developerMode, idItems } from './developer.ts'
 import { begin, goesOn, motionAt, reducedMotion, type Pace } from './motion.ts'
 import { chatStack } from './chat-stack.ts'
@@ -869,6 +870,8 @@ function unsentSheet(message: Message, actions: UnsentActions, at?: SheetAt): Sh
     ...copyItem(message),
   ], [{ label: 'Delete', icon: 'trash' as const, red: true, run: actions.discard }]] }
 }
+// As a rule an agent has it in a moment, and that it works says so.
+const LATE_MS = 3000
 // A committed message may still be waiting for the agent. Only an explicit
 // refusal ends that wait without a receipt; resending could duplicate work.
 function InboxState({ message }: { message: Message }) {
@@ -891,7 +894,8 @@ function InboxState({ message }: { message: Message }) {
   )
   const received = inbox.state === 'accepted' || answered
   return (
-    <div className="send-waiting" role="status">
+    <div className="send-waiting">
+      {!received && <Aloud after={LATE_MS}>{`Waiting for ${machine}`}</Aloud>}
       <SendMark done={received} />
       <span>{received ? 'Received by' : 'Waiting for'} {machine}{received && deliveryOf(message) === 'add' && <AddedState message={message} />}</span>
     </div>
@@ -1011,7 +1015,8 @@ function SendState({ message }: { message: Message }) {
   )
   if (message.local_failed === undefined) {
     return (
-      <div className="send-waiting" role="status">
+      <div className="send-waiting">
+        <Aloud>Waiting to send</Aloud>
         <Icon name="clock" size={14} />
         <span className="send-waiting-text">Waiting to send</span>
         {acts('send-waiting-act')}
@@ -1536,6 +1541,8 @@ const MessageItem = memo(function MessageItem({
     void store.toggleBookmark(channelId, message.id).catch(onError)
   }
   const name = authorName(bots, message.author, writerMachine(message.author, botName))
+  // What a reader is told of the row as it steps through them: who, what, when. Rows of one writer carry no name to be read.
+  const spokenName = useMemo(() => spokenMessage(message, name, ctx.userName, ctx.channelName), [message, name, ctx.userName, ctx.channelName])
   const v2 = ((message.flags ?? 0) & IS_COMPONENTS_V2) !== 0
   // type 1 references are forwards; the original rides along as a snapshot.
   const forward = message.message_reference?.type === 1 ? message.message_snapshots?.[0]?.message : undefined
@@ -1655,6 +1662,7 @@ const MessageItem = memo(function MessageItem({
         return false
       }
       onResult(result, message.id)
+      say(`Chosen: ${chosenWords(message.components, body)}`)
     } catch (e) {
       if (isCalledOff(e)) return store.failed(e), false
       if (stillCurrent && !stillCurrent()) return false
@@ -1960,7 +1968,7 @@ const MessageItem = memo(function MessageItem({
     {dialog === 'forward' && <ForwardDialog message={message} name={name} ctx={ctx} onClose={() => setDialog(null)} />}
     {inBox && createPortal(editBox, inBox)}
     <MessageRow message={message} data-kept={bookmarked || undefined} className={`message${compact || said ? ' compact' : ''}${mine ? ' you' : ''}${needs ? ' needs' : ''}${mentioned ? ' mentioned' : ''}${failed ? ' failed' : ''}${privateReply ? ' private-reply' : ''}${message.local ? (message.local_failed !== undefined ? ' unsent' : waits ? ' waiting' : goesUp ? ' uploading' : ' sending') : ''}${replying || inBox ? ' replying' : ''}${going ? ' going' : ''}${lit ? ' highlight' : ''}${lastRead ? ' last-read' : ''}`} data-agent={message.author.bot && !mine ? '' : undefined} {...focusHome} data-row-action="" {...warm}
-      acts={{ 'data-reply': !reads && !message.local && !privateReply && !closed && editing === null ? message.id : undefined, ...press, ...(!privateReply && { onKeyDown: onKey, onClick: (e) => (markOnAlt(e), tapTwice(e)) }), onPointerMove: handling('pointermove', moved), tabIndex: -1, role: 'article' }}>
+      acts={{ 'data-reply': !reads && !message.local && !privateReply && !closed && editing === null ? message.id : undefined, ...press, ...(!privateReply && { onKeyDown: onKey, onClick: (e) => (markOnAlt(e), tapTwice(e)) }), onPointerMove: handling('pointermove', moved), tabIndex: -1, role: 'article', 'aria-label': spokenName }}>
       {replyId &&
         (reference ? (
           <div className="reply-preview" {...pressable(() => onJump(reference.id))}>
@@ -2820,6 +2828,7 @@ function FooterStatus({ channelId, scheduled, unsent, next, onJump }: { channelI
     rest: work.typing.length ? 'typing' : unsent > 0 ? 'unsent' : unheard ? 'unheard' : lost !== null ? 'lost' : background ? 'background' : sleep ? 'sleep' : scheduled > 0 ? 'scheduled' : nobody ? 'nobody' : null,
   })
   const part = useLineMotion(slot, thing, says)
+  useRunAloud(channelId, says, slot, useStore((d) => (d.sessions[channelId]?.state === 'waiting' ? d.sessions[channelId]!.ask?.messageId ?? null : null)))
   return <div ref={slot} className="status-line" data-place={ROW_PLACE}>
     <SendStrip channelId={channelId} busy={work.busy} jobs={jobs} onJump={onJump} onEdit={id => editors.get(id)?.()}>
       {thing && <LinePart key={thing} part={part} says={says}>

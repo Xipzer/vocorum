@@ -1113,16 +1113,16 @@ function DevicesPage({ add }: { add?: { current: boolean } }) {
           {revoking === d.id && asksOut(d)}
           {sign(d, 24)}
           <div className="settings-item-text">
-            <div className="settings-label" dir="auto">{d.name}</div>
+            <div className="settings-label" id={`device-${d.id}`} dir="auto">{d.name}</div>
             <div className="settings-item-note">{facts(d).join(' · ')}</div>
           </div>
           {/* Open access signs in again at once, and finds this row by its name. */}
           {!d.open && (
             <div className="settings-actions">
-              <button className="button" disabled={busy} onClick={() => rename(d)}>
+              <button className="button" aria-describedby={`device-${d.id}`} disabled={busy} onClick={() => rename(d)}>
                 Rename
               </button>
-              <button className="button soft-danger" disabled={busy} onClick={() => { dismiss(); setRevoking(d.id) }}>
+              <button className="button soft-danger" aria-describedby={`device-${d.id}`} disabled={busy} onClick={() => { dismiss(); setRevoking(d.id) }}>
                 Log Out
               </button>
             </div>

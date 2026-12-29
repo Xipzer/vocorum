@@ -1,3 +1,4 @@
+import { say, usePlaceAloud } from './aloud.ts'
 import { awayState, awayTogether } from './computer-away.ts'
 import { BotTag } from './BotTag.tsx'
 import { copyText } from './clipboard.tsx'
@@ -722,7 +723,7 @@ function SystemLight({ status }: { status: PresenceStatus }) {
   const headline = !online ? (waiting ? connectionText(restarting) : 'Can’t reach the hub, retrying')
     : pending ? 'Connected, refreshing status…' : down.length ? awayTogether(down, named) : 'Connected'
   return (
-    <span className={`system-light ${level} ${status}`} tabIndex={0} role="status" aria-label={level === 'green' ? `${headline}, ${STATUS_TEXT[status]}` : headline}>
+    <span className={`system-light ${level} ${status}`} tabIndex={0} role="status" aria-live="off" aria-label={level === 'green' ? `${headline}, ${STATUS_TEXT[status]}` : headline}>
       <i />
       <span className="system-pop" role="tooltip">
         <b>{headline}</b>
@@ -3019,6 +3020,7 @@ const connectionText = (restart: { update: boolean } | null, kept = false) => re
 const standsUp = (pill: Element) => getComputedStyle(pill).getPropertyValue('--up').trim() === '1'
 // A try that fails at once still shows its ring for this long: he sees that his press did something.
 const TRY_SEEN_MS = 600
+const AWAY_ALOUD_MS = 3000
 /** Retry's own try: under way until it has ended. A press meanwhile starts nothing. `fails`: how many tries have failed, the
  *  app's own too. */
 function useHubTry() {
@@ -3075,8 +3077,19 @@ function OfflineNotice({ chat, listed, phone }: { /** Its place in what he is in
   // One pill for all of it, so it changes its words and colour in place. It tries again by itself; Retry tries now. One thing
   // said has no full stop.
   const quiet = says === 'away'
+  const line = asleep ? `${computer} seems to be asleep or off, last seen ${seenTime(lastSeen())}` : cut || (why === 'stopped' && !quiet) ? whySaid(why, computer) : quiet ? connectionText(restarting, keptAt !== undefined) : 'Couldn’t connect to the hub'
+  // Said aloud once, however its words and colour change; what is over in a moment, the grey pill, not at all. That it is back
+  // only after that.
+  const heardLost = useRef(false), stands = !gone && !back && pills.length > 0
+  useEffect(() => {
+    if (stands && !heardLost.current) {
+      const timer = window.setTimeout(() => { heardLost.current = true; say(line) }, quiet ? AWAY_ALOUD_MS : 0)
+      return () => window.clearTimeout(timer)
+    }
+    if (near && heardLost.current) { heardLost.current = false; say('Connected') }
+  }, [stands, near, quiet, line])
   const words = (tab?: number) => <>
-    <span className="offline-words">{asleep ? `${computer} seems to be asleep or off, last seen ${seenTime(lastSeen())}${stop}` : cut || (why === 'stopped' && !quiet) ? `${whySaid(why, computer)}${stop}` : quiet ? <WaitLine>{connectionText(restarting, keptAt !== undefined)}{stop}</WaitLine> : `Couldn’t connect to the hub${stop}`}{waits}</span>
+    <span className="offline-words">{quiet && !asleep && !cut ? <WaitLine>{line}{stop}</WaitLine> : `${line}${stop}`}{waits}</span>
     {waiting > 0 && <button className="offline-act" tabIndex={tab} onClick={callOffElsewhere}>Cancel</button>}
     {!quiet && !cut && <button className="offline-act round" tabIndex={tab} aria-label="Retry" title="Retry" aria-disabled={on || undefined} onClick={() => void retry()}><Waits on={on} failed={failed} soon icon="retry" size={14} /></button>}
   </>
@@ -3086,7 +3099,7 @@ function OfflineNotice({ chat, listed, phone }: { /** Its place in what he is in
   // The same pill in each of its places (notice-spot.ts); he is told of one, and a keyboard does not come to the window's own.
   return <>{pills.map(({ key, in: within, host, spot, told, up, over, bar, twin }) => {
     const pill = (
-      <div key={key} ref={twin || (!phone && !over && spot === chat) ? ruler : undefined} className={`offline-pill${told ? ' offline-notice' : ''}${says === 'away' ? ' restarting' : ''}${gone ? ' leaving' : ''}`} {...(told && !gone ? { role: 'status' } : { 'aria-hidden': true, inert: !twin })} data-says={says} data-again={again || undefined} data-in={within} data-spot={spot} data-up={up || undefined} data-over={over || undefined} data-twin={twin || undefined} data-swipe="off" style={{ ...size, ...(bar && { '--spot-bar': `${bar}px` }) } as CSSProperties}
+      <div key={key} ref={twin || (!phone && !over && spot === chat) ? ruler : undefined} className={`offline-pill${told ? ' offline-notice' : ''}${says === 'away' ? ' restarting' : ''}${gone ? ' leaving' : ''}`} {...(told && !gone ? { role: 'status', 'aria-live': 'off' } : { 'aria-hidden': true, inert: !twin })} data-says={says} data-again={again || undefined} data-in={within} data-spot={spot} data-up={up || undefined} data-over={over || undefined} data-twin={twin || undefined} data-swipe="off" style={{ ...size, ...(bar && { '--spot-bar': `${bar}px` }) } as CSSProperties}
         onTransitionRun={(e) => { if (back && e.target === e.currentTarget && e.propertyName === 'translate' && !standsUp(e.currentTarget)) end() }}>
         <PillBody says={says} gone={gone} told={told}>{last.current(twin ? -1 : undefined)}</PillBody>
       </div>
@@ -4253,6 +4266,8 @@ function Main() {
   // Pressed in a list: its chat is here now, and the form stands over it.
   const leftForm = useLeftForm(chatId ?? undefined)
   useEffect(() => { if (leftForm) (setModal(leftForm), leaveForm(null)) }, [leftForm])
+  // On a phone under the list he is at the list.
+  usePlaceAloud(drawer ? null : chatId, drawer ? 'Channels' : here ?? placeName, placeName)
 
   return (
     <div className="app" ref={columnSlides}>
@@ -4326,7 +4341,7 @@ function Main() {
           onWorkspace={() => { const open = workspaceOpen === channel.id; setBoardLocation(state.me.id, channel.id, !open) }}
         />
       ) : (
-        <section className="chat no-channel">
+        <section className="chat no-channel" role="main">
           <ChannelsButton onMenu={showChannels} />
           {chooseChannel ? <Empty icon="hash" title="Choose a channel" /> : unshared ? <Empty icon="hash" title="This is no longer shared with you" /> : unresolved && current ? (
             asking ? (unanswered === current ? <NotLoaded reads={() => store.openById(current, true)} meanwhile={<PageWaits label="Loading" />}>Couldn't load this conversation.</NotLoaded> : <PageWaits label="Loading" />) : <Empty icon="hash" title="Channel unavailable">

@@ -65,7 +65,7 @@ function Bar({ job }: { job: Progress }) {
   if (p === null || (p === 0 && !counted && job.state !== 'failed')) return null
   const fill = { '--job-at': `${p}%` } as React.CSSProperties
   return (
-    <div className="job-track" role="progressbar" aria-label={job.label} aria-valuemin={0} aria-valuemax={counted ? job.max! : 100} aria-valuenow={counted ? job.value! : p}>
+    <div className="job-track" role="progressbar" aria-label={job.label} aria-valuemin={0} aria-valuemax={counted ? job.max! : 100} aria-valuenow={counted ? job.value! : p} aria-valuetext={`${Math.round(p)}%`}>
       <i style={fill} />
     </div>
   )

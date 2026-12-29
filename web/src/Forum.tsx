@@ -16,7 +16,7 @@ import { Icon } from './icons.tsx'
 import { useKept } from './kept.ts'
 import { Switch } from './Switch.tsx'
 import { can, P } from './perms.ts'
-import { agoIn, topicText } from './text.ts'
+import { agoIn, plain, topicText } from './text.ts'
 import { shownAuthor, snowflakeGt, store, useLasts, useMessageCount, useStore } from './store.ts'
 import { focusHome } from './live-rows.ts'
 import { newPostsIn } from './api.ts'
@@ -96,7 +96,7 @@ export function Forum({ channel, state, onMenu, onOpen, onSearch }: { channel: C
     .filter((t) => t.parent_id === channel.id && (!filter.length || Boolean(t.applied_tags?.some((id) => filter.includes(id)))))
     .sort((a, b) => Number(Boolean(a.thread_metadata?.archived)) - Number(Boolean(b.thread_metadata?.archived)) || snowflakeTime(lasts[b.id] ?? b.id) - snowflakeTime(lasts[a.id] ?? a.id))
   return (
-    <section className="chat forum">
+    <section className="chat forum" role="main" aria-label={plain(channel.name ?? '')}>
       <header className="chat-header">
         <ChannelsButton onMenu={onMenu} />
         <div className="chat-titles">

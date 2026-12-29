@@ -3,6 +3,7 @@
 
 import { memo, useLayoutEffect, useMemo, useState, type ReactNode } from 'react'
 import type { OpenForm } from '../../src/form-types.ts'
+import { say } from './aloud.ts'
 import type { SessionSummary } from './api.ts'
 import { AnswersAway } from './AnswersAway.tsx'
 import { leaveForm } from './asked-form.ts'
@@ -49,7 +50,10 @@ export function useAnswers(session: SessionSummary, onOpen: (id: string, at?: st
         leaveForm({ channelId: session.id, messageId: ask.messageId, data: result.data as OpenModal['data'] })
       }
       else if (!result.acknowledged) setFailed("The bot didn't answer. Try again, or type your reply.")
-      else onAnswered(label)
+      else {
+        say(`Chosen: ${label}`)
+        onAnswered(label)
+      }
     } catch (e) {
       setFailed(failureText(e))
     } finally {

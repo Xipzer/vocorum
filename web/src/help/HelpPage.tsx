@@ -104,7 +104,7 @@ export function HelpPage({ onMenu }: { onMenu: () => void }) {
   const body = useRef<HTMLDivElement>(null)
   useEffect(() => { body.current!.scrollTop = 0 }, [place])
   return (
-    <section className="chat overview help">
+    <section className="chat overview help" role="main" aria-label="Help">
       {phone
         // A page off Settings, as Notifications is one: the same head, by the same rules.
         ? <header className="panel-head">

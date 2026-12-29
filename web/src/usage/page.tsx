@@ -201,7 +201,7 @@ export function UsagePage({ onMenu, onOpen }: { onMenu: () => void; onOpen: (id:
   const clear = () => call('/client/x/usage/counts', { method: 'DELETE' })
     .then(() => (setError(null), setAgain((n) => n + 1)), (e: unknown) => (setUnread(false), setError(failureText(e))))
   return (
-    <section className="chat overview usage"><PushesHere>
+    <section className="chat overview usage" role="main" aria-label="Usage"><PushesHere>
       <header className="chat-header">
         <ChannelsButton onMenu={onMenu} />
         <div className="chat-titles">

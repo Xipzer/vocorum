@@ -31,6 +31,7 @@ import { SpeedButton } from './VoiceSpeed.tsx'
 import { FormError } from './ErrorNote.tsx'
 import { WaitLine } from './WaitRing.tsx'
 import { sideBySide } from './direction.ts'
+import { plain } from './text.ts'
 
 export const inVoice = (state: HubState, channelId: string) => (state.voice_states ?? []).filter((v) => v.channel_id === channelId)
 const connectionLabel = (v: VoiceUi) => v.status === 'connecting' ? 'Connecting' : v.listenOnly ? 'Voice Connected · Listen-only' : 'Voice Connected'
@@ -296,7 +297,7 @@ export function VoiceView({ channel, state, onMenu, chat }: { channel: Channel; 
   const people = inVoice(state, channel.id)
   const name = roomName(channel, state.me.id)
   return (
-    <section className="chat voice-view">
+    <section className="chat voice-view" role="main" aria-label={plain(name)}>
       <header className="chat-header" ref={head}>
         <button className="icon-button menu" onClick={onMenu} aria-label="Channels">
           <Icon name="down" className="phone-only" />

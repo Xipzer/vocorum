@@ -1475,7 +1475,7 @@ test.skipIf(!ready)('scheduled messages: schedule from the + menu, the channel s
   // A repeat goes with his time zone and keeps its hour (cronFor): nothing here says otherwise.
   expect(await dialog.innerText()).not.toMatch(/UTC|clocks/)
   await dialog.getByRole('button', { name: 'Schedule' }).click()
-  await p.getByText(/^Scheduled: Weekdays at /).waitFor()
+  await p.getByText(/^Scheduled: Weekdays at /).first().waitFor()
   await expect(box.inputValue()).resolves.toBe('')
   const rows = await hub.schedules.handleClient({ method: 'GET' } as never, '/client/schedules', { userId: hub.options.config.ownerUserId } as never) as { schedules: Array<{ content: string; cron: string | null; zone: string | null; next_at: number }> }
   const made = rows.schedules.find((s) => s.content === 'zz-later-please')!

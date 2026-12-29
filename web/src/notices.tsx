@@ -10,6 +10,7 @@
 
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
+import { useAloud } from './aloud.ts'
 import { ErrorPill } from './ErrorPill.tsx'
 import { saidAlone } from './failure.ts'
 import { placeInFoot } from './foot-grows.ts'
@@ -128,12 +129,14 @@ export function Notices() {
     const timer = window.setTimeout(() => store.clearNotice(notice), !notice.pill && (notice.bad || notice.action) ? FAILED_MS : DONE_MS)
     return () => window.clearTimeout(timer)
   }, [notice, held])
+  // A failure is an alert where it stands, which every reader says.
+  useAloud(notice && !notice.bad ? [saidAlone(notice.text), notice.action?.label].filter(Boolean).join('. ') : null)
   const el = useRef<HTMLDivElement>(null)
   const said = useSaid(notice && place?.notice === notice && !place.foot ? notice : null, el)
   if (!said) return null
   const { notice: shown, gone } = said
   return createPortal(isPill(shown) ? (
-    <div ref={el} role={gone ? undefined : shown.bad ? 'alert' : 'status'} className={`copy-notice${shown.bad || shown.going ? '' : ' ok'}`} data-swipe="off" data-gone={gone || undefined} aria-hidden={gone || undefined} onClick={() => store.clearNotice(shown)}>
+    <div ref={el} role={gone ? undefined : shown.bad ? 'alert' : 'status'} aria-live={shown.bad ? undefined : 'off'} className={`copy-notice${shown.bad || shown.going ? '' : ' ok'}`} data-swipe="off" data-gone={gone || undefined} aria-hidden={gone || undefined} onClick={() => store.clearNotice(shown)}>
       {shown.going ? <WaitLine>{saidAlone(shown.text)}</WaitLine> : <>{!shown.plain && <Icon name={shown.bad ? 'error' : 'check'} size={16} />}{saidAlone(shown.text)}</>}
     </div>
   ) : <Snackbar bar={el} notice={shown} gone={gone} head />, document.body)
@@ -195,7 +198,7 @@ function Snackbar({ bar: ref, notice, gone, head }: { bar: RefObject<HTMLDivElem
     return () => { changes.disconnect(); sizes.disconnect(); setOverBox(null); foot.style.removeProperty('--notice-room'); foot.style.removeProperty('--notice-keep') }
   }, [])
   return (
-    <div ref={ref} className={`snackbar${notice.bad ? ' bad' : ' ok'}${head ? ' over-layer' : ''}`} data-row-action="" data-swipe="off" data-gone={gone || undefined} aria-hidden={gone || undefined} role={gone ? undefined : notice.bad ? 'alert' : 'status'}
+    <div ref={ref} className={`snackbar${notice.bad ? ' bad' : ' ok'}${head ? ' over-layer' : ''}`} data-row-action="" data-swipe="off" data-gone={gone || undefined} aria-hidden={gone || undefined} role={gone ? undefined : notice.bad ? 'alert' : 'status'} aria-live={notice.bad ? undefined : 'off'}
       onPointerEnter={(e) => e.pointerType === 'mouse' && holds('pointer', true)} onPointerLeave={() => holds('pointer', false)}
       onFocus={() => holds('focus', true)} onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) holds('focus', false) }}>
       {!notice.going && !notice.plain && <Icon name={notice.bad ? 'error' : 'check'} size={notice.bad ? 16 : 18} />}

@@ -34,7 +34,7 @@ export function DockPage({ onMenu }: { onMenu: () => void }) {
   const title = !open ? 'Docked chats' : picked === OWN ? 'Your devices' : dock ? personOf(dock) : 'Docked chats'
   const menu = (e: React.MouseEvent<HTMLElement>) => dock && setSheet({ at: below(e.currentTarget, 'end'), title, groups: chatMenu(dock) })
   return (
-    <section className="chat dock-page" onPointerDown={stillHere} onKeyDown={stillHere} onWheel={handling('wheel', stillHere)}>
+    <section className="chat dock-page" role="main" aria-label={title} onPointerDown={stillHere} onKeyDown={stillHere} onWheel={handling('wheel', stillHere)}>
       <header className="chat-header">
         <ChannelsButton onMenu={onMenu} />
         <div className="chat-titles"><span className="chat-title"><Icon name="shield" size={20} className="title-icon" /><span className="title-text" dir="auto">{title}</span></span></div>

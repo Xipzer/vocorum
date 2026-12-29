@@ -255,7 +255,7 @@ export function TerminalPage({ onMenu, onOpen }: { onMenu: () => void; onOpen: (
   // A phone's header is the red bar.
   const red = phone && live && !record
   return (
-    <section className={`chat terminal-page${red ? ' live' : ''}`} aria-label="Terminal">
+    <section className={`chat terminal-page${red ? ' live' : ''}`} role="main" aria-label="Terminal">
       <header className="chat-header">
         <ChannelsButton onMenu={onMenu} />
         <div className="chat-titles">
