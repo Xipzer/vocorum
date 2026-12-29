@@ -44,7 +44,7 @@ export function ErrorRow({ children, retry, actions = [], detail, strip, classNa
   })
   const all: ErrorAction[] = [...(retry ? [{ label: 'Retry', run: retry, disabled: busy }] : []), ...actions]
   return (
-    <div className={`error-row${strip ? ' strip' : ''}${className ? ` ${className}` : ''}`} data-acts={all.length || undefined} data-many={all.length > 2 || undefined} role={role} title={detail}>
+    <div className={`error-row${strip ? ' strip' : ''}${className ? ` ${className}` : ''}`} data-edge={strip ? 'failed' : undefined} data-acts={all.length || undefined} data-many={all.length > 2 || undefined} role={role} title={detail}>
       <Icon name="error" size={16} />
       <span ref={text} className="error-row-text">{plain === null ? children : saidAlone(plain)}</span>
       {all.length > 0 && (

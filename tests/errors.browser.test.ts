@@ -15,8 +15,10 @@ const drawn = (row: Locator) => row.evaluate((el) => {
   const band = el.closest<HTMLElement>('.message') && !el.matches('.strip, .container') ? el.closest<HTMLElement>('.message')! : el as HTMLElement
   const s = getComputedStyle(band), mine = getComputedStyle(el), r = band.getBoundingClientRect(), home = band.parentElement!.closest<HTMLElement>('.messages, .footer, .selection-dock')!.getBoundingClientRect()
   const text = el.querySelector<HTMLElement>('.error-row-text')
+  // A strip lies in the round corners of its box: its edge is the straight bar of the cards, cut by the corner and never bent round it.
+  const straight = (el: Element) => { const bar = getComputedStyle(el, '::before'); return bar.content !== 'none' && bar.boxShadow === 'none' && bar.backgroundImage.startsWith('linear-gradient(to right, rgb(210, 45, 57) 4px') }
   return {
-    fades: s.backgroundImage.startsWith('linear-gradient(90deg'), edge: s.boxShadow.includes('2px 0px 0px 0px inset'), from: Math.round(r.left - home.left),
+    fades: s.backgroundImage.startsWith('linear-gradient(90deg'), edge: el.matches('.strip') ? s.boxShadow === 'none' && straight(el) : s.boxShadow.includes('2px 0px 0px 0px inset'), from: Math.round(r.left - home.left),
     outline: [s.borderTopWidth, mine.borderTopWidth], lines: text ? Math.round(text.getBoundingClientRect().height / 20) : 0,
     buttons: [...el.querySelectorAll<HTMLElement>('.error-row-acts > *')].map((b) => [b.innerText.trim(), b.offsetHeight]),
   }

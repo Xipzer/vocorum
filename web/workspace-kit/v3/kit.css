@@ -466,21 +466,32 @@
   line-height: 18px;
 }
 
-/* ===== Callouts */
+/* ===== Callouts
+   Their colour is a straight bar inside the outline, cut by the round corner, as on the app's cards (web/src/card-edges.css). */
 .vk-callout {
+  --vk-edge: var(--vk-text-quiet);
+  position: relative;
   margin: 0 0 12px;
-  padding: 10px 12px;
+  padding: 10px 12px 10px 15px;
   border: 1px solid var(--vk-line-card);
-  border-left: 4px solid var(--vk-text-quiet);
   border-radius: var(--vk-r-card);
   background: var(--vk-card);
 }
+.vk-callout::before {
+  content: '';
+  position: absolute;
+  inset: -1px;
+  border: 1px solid transparent;
+  border-radius: inherit;
+  background: linear-gradient(to right, var(--vk-edge) 4px, transparent 4px) padding-box;
+  pointer-events: none;
+}
 .vk-callout > :last-child { margin-bottom: 0; }
 .vk-callout-title { display: block; margin-bottom: 2px; color: var(--vk-text-strong); font-weight: 600; }
-.vk-callout-info { border-left-color: var(--vk-accent); background: rgb(var(--vk-accent-rgb) / 0.06); }
-.vk-callout-ok { border-left-color: var(--vk-ok); background: color-mix(in srgb, var(--vk-ok) 7%, var(--vk-card)); }
-.vk-callout-warn { border-left-color: var(--vk-warn); background: color-mix(in srgb, var(--vk-warn) 8%, var(--vk-card)); }
-.vk-callout-bad { border-left-color: var(--vk-danger); background: color-mix(in srgb, var(--vk-danger) 8%, var(--vk-card)); }
+.vk-callout-info { --vk-edge: var(--vk-accent); background: rgb(var(--vk-accent-rgb) / 0.06); }
+.vk-callout-ok { --vk-edge: var(--vk-ok); background: color-mix(in srgb, var(--vk-ok) 7%, var(--vk-card)); }
+.vk-callout-warn { --vk-edge: var(--vk-warn); background: color-mix(in srgb, var(--vk-warn) 8%, var(--vk-card)); }
+.vk-callout-bad { --vk-edge: var(--vk-danger); background: color-mix(in srgb, var(--vk-danger) 8%, var(--vk-card)); }
 
 /* ===== Badges (square-cornered labels) and pills (round). */
 .vk-badge,

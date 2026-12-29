@@ -2,6 +2,10 @@
    A whole message, the strip across a message box, and a bot's own red card (components.tsx, markdown.tsx) are drawn so. */
 .message:is(.failed.needs, :has(.error-row:not(.strip))), .message .error-row:not(.strip)::before, .error-row.strip, .container.red, .message.needs:has(.container.red) {
   background: linear-gradient(90deg, color-mix(in srgb, var(--danger) 10%, transparent), transparent 85%);
+}
+/* Across the chat it is the edge of the window. A strip has the round corners of its box: its edge is the straight bar of the cards
+   (data-edge, card-edges.css), which stands inside the box's outline and is cut by the corner, never bent round it. */
+.message:is(.failed.needs, :has(.error-row:not(.strip))), .message .error-row:not(.strip)::before, .container.red, .message.needs:has(.container.red) {
   box-shadow: inset 2px 0 0 var(--danger);
 }
 /* The red reaches 8px over the words and 8 under the last button. What is over them is drawn into the gap above the row: with
@@ -66,6 +70,10 @@
   /* Over the box and not in it: on the box's own ground. */
   .footer > .error-row.strip { --strip-foot: 8px; border-radius: 16px; background-color: var(--composer-fill); }
   .footer > .composer-box > .error-row.strip:first-child, .footer > .composer-box > .footer-line:first-child > .error-row.strip { border-radius: 16px 16px 0 0; }
+  /* This box draws its outline under what stands in it: the bar leaves it free, and goes on to the end of the row. */
+  .composer-box .error-row.strip { --edge-at: 0px; }
+  .composer-box .error-row.strip::before { border-block-width: 0; }
+  .footer > .composer-box > .error-row.strip:first-child::before, .footer > .composer-box > .footer-line:first-child > .error-row.strip::before { border-top-width: 1px; }
 }
 :where(html:not([data-motion='reduce'])) .error-row.strip { animation: strip-in var(--move) var(--ease-out); }
 @keyframes strip-in { from { opacity: 0; } }

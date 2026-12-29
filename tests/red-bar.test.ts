@@ -26,12 +26,14 @@ test('no other card gets a red edge', () => {
   expect(uses(/data-edge=[^\n>]*'failed'|data-edge="failed"|\bEDGE = .*'failed'/g)).toEqual({
     // The state of a card, beside waiting and done: a job, a message sent later, a routine, a request.
     'JobCard.tsx': 1, 'Panels.tsx': 3,
+    // The row itself, across a message box: that one's edge is the cards' straight bar.
+    'ErrorRow.tsx': 1,
   })
 })
 
 // The part, and what is no message of an error: a mark on what he fills in, a zone, a light.
 const RED_EDGES = {
-  'error-row.css: .message:is(.failed.needs, :has(.error-row:not(.strip))), .message .error-row:not(.strip)::before, .error-row.strip, .container.red, .message.needs:has(.container.red)': 'the row',
+  'error-row.css: .message:is(.failed.needs, :has(.error-row:not(.strip))), .message .error-row:not(.strip)::before, .container.red, .message.needs:has(.container.red)': 'the row',
   'first/first.css: .code-field[data-bad] .code-place': 'the places of a code that was wrong',
   'settings.css: .settings-danger': 'what cannot be taken back, in Settings',
   "styles/03-user-panel.css: :root[data-recording='failed'] .recording-mark": 'the light of a recording that stopped',
