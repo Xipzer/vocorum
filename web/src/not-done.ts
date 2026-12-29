@@ -94,7 +94,7 @@ export const NOT_DONE: readonly Named[] = [
   named('PATCH', 'guilds/:id/roles', 'The roles were not moved.'),
   named('PATCH', 'guilds/:id/roles/:id', 'The role was not saved.'),
   named('DELETE', 'guilds/:id/roles/:id', 'The role was not deleted.'),
-  ['POST', /^\/client\/requests\/[^/]+\/dismiss$/, 'The request was not dismissed.'],
+  named('POST', 'requests/:id/dismiss', 'The request was not dismissed.'),
   named('POST', 'requests/:id/approve(/options)?', 'It was not approved.'),
   named('POST', 'requests/:id/deny', 'It was not denied.'),
   named('POST', 'requests/:id/undo', 'It was not undone.'),

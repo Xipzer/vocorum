@@ -1847,14 +1847,15 @@ export function InboxPanel({ onClose, onJump, onOpen, onForm, guildId, start, op
   const activity = page && tab === 'you' && drawn.mentions ? [
     ...needs.map(needNotice),
     ...(visible ?? []).filter(m => !askedIds.has(m.message.id)).map((m) => ({ at: Date.parse(m.message.timestamp) || 0, id: m.message.id, node: <MentionNotification key={m.message.id} m={m} ctx={ctx} unread={unread(m)} onOpen={openMention} onRemove={canDismiss ? removeMention : undefined} /> })),
-  ].sort((a, b) => b.at - a.at).concat(alerts.sections.flatMap(section => section.rows.map(a => ({ at: 0, id: a.identity, node: (
-    <NotificationItem key={`x:${alerts.viewer}:${a.identity}`} id={a.identity} who={a.says?.who ?? section.title ?? section.id} avatar={<span className="notif-glyph"><Icon name={a.says ? 'key' : 'apps'} size={24} /></span>}
-      did={a.says?.did ?? (a.failed ? 'flagged a failed run in' : 'flagged a question in')} tone={a.failed ? 'failed' : 'waits'} where={a.says?.where ?? a.title} onOpen={() => onOpen(`x:${section.id}`)}
+      ...alerts.sections.flatMap(section => section.rows.map(a => ({ at: a.at ?? 0, id: a.identity, node: (
+    <NotificationItem key={`x:${alerts.viewer}:${a.identity}`} id={a.identity} who={a.says?.who ?? section.title ?? section.id} avatar={<span className="notif-glyph"><Icon name={a.says ? a.says.icon ?? 'key' : 'apps'} size={24} /></span>}
+      did={a.says?.did ?? (a.failed ? 'flagged a failed run in' : 'flagged a question in')} tone={a.failed ? 'failed' : 'waits'} where={a.says?.where ?? a.title} at={a.at} onOpen={() => (a.open ? a.open() : onOpen(`x:${section.id}`))}
       says={() => (a.text ? justText(a.text) : null)}
-      actions={[...remove(a.identity, a.identity), { id: 'open', label: 'Open', icon: 'chat', run: () => onOpen(`x:${section.id}`) }]}>
+      actions={[...remove(a.identity, a.identity), { id: 'open', label: 'Open', icon: 'chat', run: () => (a.open ? a.open() : onOpen(`x:${section.id}`)) }]}>
       {a.text}
     </NotificationItem>
-  ) })))) : []
+  ) }))),
+  ].sort((a, b) => b.at - a.at) : []
   // The place he comes back to is drawn at once, with a screen below it; gone from the list, all of it is.
   const kept = returning.current ? activity.findIndex(a => a.id === returning.current!.id) : undefined
   const rows = useFirstRows(page, activity.length, kept === undefined ? 0 : kept < 0 ? Infinity : kept + 14)
@@ -1975,8 +1976,8 @@ export function InboxPanel({ onClose, onJump, onOpen, onForm, guildId, start, op
         {cards.map(needCard)}
         {alerts.sections.map(section => section.rows.length > 0 && <Fragment key={section.id}>
           <h3 className="db-list-head">{section.title} <span className="num">{section.rows.length}</span></h3>
-          {section.rows.map(a => <WaitingCard key={`${alerts.viewer}:${a.identity}`} dot={<i className={`st ${a.failed ? 'failed' : 'waiting'}`} />} title={a.title} line={a.text} says={() => (a.text ? justText(a.text) : null)}
-            onOpen={() => onOpen(`x:${section.id}`)} away={alerts.supported && (() => mark([a.identity]))} from="Inbox" off={marking || !alerts.digests.has(a.identity)} />)}
+          {section.rows.map(a => <WaitingCard key={`${alerts.viewer}:${a.identity}`} dot={<i className={`st ${a.failed ? 'failed' : 'waiting'}`} />} title={a.title} at={a.at} line={a.text} says={() => (a.text ? justText(a.text) : null)}
+            onOpen={() => (a.open ? a.open() : onOpen(`x:${section.id}`))} away={alerts.supported && (() => mark([a.identity]))} from="Inbox" off={marking || !alerts.digests.has(a.identity)} />)}
         </Fragment>)}
           {extensions.map((e) => e.InboxSection && <e.InboxSection key={e.id} onOpen={onOpen} />)}
         </>}

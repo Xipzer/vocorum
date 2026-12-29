@@ -2,25 +2,35 @@ import { useEffect, useMemo, useState } from 'react'
 import { call, type InboxAlerts, type SessionSummary } from './api.ts'
 import { extensions as installed, type ClientExtension } from './extensions.tsx'
 import { hubNow } from './hub-clock.ts'
+import type { IconName } from './icons.tsx'
 import type { OpenForm } from '../../src/form-types.ts'
 import { useOpenForms } from './open-forms.ts'
 import { moment } from './plans.ts'
+import { sessionActions } from './session-actions.ts'
 import { machineName, runRead, sessionCounts, store, useStore } from './store.ts'
 
 // The base client and extended installations share this optional projection.
 type InboxSource = ClientExtension & {
-  useInboxAlerts?: () => { occurrence: string; title: string; text: string; failed: boolean; /** For a sentence of its own: who, what of it, and where. */ says?: { who: string; did: string; where: string } }[]
+  useInboxAlerts?: () => { occurrence: string; title: string; text: string; failed: boolean; at?: number; /** For a sentence of its own: who, what of it, and where. */ says?: { who: string; did: string; where: string; icon?: IconName }; /** Where it opens, if not at the page of its source. */ open?: () => void }[]
 }
 // A login that ended, or ends within a day, with none to go on with (src/login-news.ts): the hub says which. Each of the two
 // is an occurrence of its own: who has dismissed that it will end is told that it has.
 const NO_NEWS: never[] = []
 const logins: InboxSource = { id: 'usage', title: 'Usage', useInboxAlerts: () => useStore((d) => d.state?.login_news ?? NO_NEWS).map((n) => {
   const did = n.ends_at ? `ends ${n.ends_about ? 'within a day' : moment(n.ends_at, hubNow())}` : 'has ended', where = n.machines.map(machineName).join(', ')
-  return { occurrence: `${n.id} ${n.at}${n.ends_at ? ' ends' : ''}`, title: `${n.name} ${did}`, text: n.stays ? `Sign in, or choose another login, on ${where}` : `No other ${n.provider} login on ${where}`, failed: !n.ends_at, says: { who: n.name, did: `${did} on`, where } }
+  return { occurrence: `${n.id} ${n.at}${n.ends_at ? ' ends' : ''}`, title: `${n.name} ${did}`, text: n.stays ? `Sign in, or choose another login, on ${where}` : `No other ${n.provider} login on ${where}`, failed: !n.ends_at, at: n.at, says: { who: n.name, did: `${did} on`, where } }
 }) }
+// A message he scheduled that could not be sent: he counts on it, and nothing else tells him.
+const unsent: InboxSource = { id: 'scheduled', title: 'Scheduled Messages', useInboxAlerts: () => {
+  const all = useStore((d) => d.scheduled)
+  return useMemo(() => all.filter((s) => s.kind === 'message' && s.status === 'failed').map((s) => {
+    const where = store.channel(s.channel_id)?.name ?? 'a conversation'
+    return { occurrence: `${s.id} ${s.last_run_at}`, title: `Your message in ${where} was not sent`, text: s.content ?? '', failed: true, ...(s.last_run_at && { at: s.last_run_at }), open: () => sessionActions.scheduled?.(s.channel_id), says: { who: 'Your scheduled message', did: 'was not sent in', where, icon: 'calendar' as const } }
+  }), [all])
+} }
 // Asked for once they are used: a page that begins with one of them reads this file before their list is there.
 let known: readonly InboxSource[] | undefined
-const sources = (): readonly InboxSource[] => (known ??= [logins, ...installed])
+const sources = (): readonly InboxSource[] => (known ??= [logins, unsent, ...installed])
 
 /** One thing that waits for him: an agent that asks or failed, or a form he has not sent. Agents and the Inbox both draw
  *  this list, and each names every kind: one added here does not compile until both have a row for it. */

@@ -67,13 +67,14 @@ export function useAnswers(session: SessionSummary, onOpen: (id: string) => void
 type Off = { /** The list the X takes it off, where that is not all there is of it; and whether it can now. */ from?: string; off?: boolean }
 /** The card itself, for all that waits for him: the dot, who, since when, where, its words and the X. What he can do about it
  *  stands under them. */
-export function WaitingCard({ dot, title, ago, where, line, children, says, chat, opens, onOpen, away, from, off, busy, held, arriving }: Off & {
-  dot: ReactNode; title: string; ago?: string; where?: string; line?: string; children?: ReactNode; says: Says
+export function WaitingCard({ dot, title, at, where, line, children, says, chat, opens, onOpen, away, from, off, busy, held, arriving }: Off & {
+  dot: ReactNode; title: string; /** Since when: its age stands after the title. */ at?: number | string; where?: string; line?: string; children?: ReactNode; says: Says
   chat?: string; opens?: string; onOpen: () => void; away?: (() => void) | false
   /** An answer is on its way: a finger's X is not there then. */
   busy?: boolean; /** What it asks: another question is another card under a finger. */ held?: string; arriving?: boolean
 }) {
   const desktop = useDesktop()
+  const ago = useMessageAge(at, t => ageIn(hubNow() - t))
   const body = (
     <>
       <button className="ov-main" data-opens={opens} data-chat-of={chat} onClick={onOpen}>
@@ -111,13 +112,12 @@ export const NeedCard = memo(function NeedCard({ session, forms = NO_FORMS, form
   // Fixed when the card is made: it fades in once, and a later redraw does not cut that short.
   const [fading] = useState(arriving === true)
   const machineName = useMachineName()
-  const ago = useMessageAge(session.since, at => ageIn(hubNow() - at))
   const waits = session.state === 'waiting'
   const { busy, answers } = useAnswers(session, onOpen, () => onDismiss?.(session), 'action-row ov-choices')
   const raw = waits ? session.ask?.text || session.ask?.before : failureLine(session, session.error)
   const opens = formsOnly ? undefined : session.id, open = () => onOpen(session.id, needsAt(session))
   return (
-    <WaitingCard dot={<StateDot state={shownState(session)} session={session} />} title={names(session.title)} ago={ago} where={sideBySide([session.project, session.machine && machineName(session.machine)])} line={raw && names(raw)}
+    <WaitingCard dot={<StateDot state={shownState(session)} session={session} />} title={names(session.title)} at={session.since} where={sideBySide([session.project, session.machine && machineName(session.machine)])} line={raw && names(raw)}
       says={() => formsOnly ? justText(forms.map((form) => `${form.title} · ${formAsks(form)}`).join('\n')) : wordsIn(askWords(session.ask) || failureLine(session, session.error))}
       chat={session.id} opens={opens} onOpen={() => (formsOnly ? onForm(forms[0]!) : open())}
       away={onDismiss && (() => onDismiss(session, true, forms, formsOnly))} from={from} off={off} busy={busy} held={`${session.since}:${session.ask?.messageId ?? ''}`} arriving={fading}>

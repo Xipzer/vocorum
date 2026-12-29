@@ -55,7 +55,7 @@ type Needy = { id: string; state?: string; removed?: boolean }
 type Thing = { key: string; thread?: string }
 const asleep = (userId: string, said: Said | null): Device => ({ userId, said, told: null, pushed: null, pushedAt: -Infinity, wrongAt: null, is: null, alerted: new Set(), read: new Map() })
 
-const DIRECT = new Set(['MESSAGE_ACK', 'MENTIONS_DISMISSED', 'MENTIONS_RESTORED', 'NOTIFICATION_SETTINGS_UPDATE', 'REMINDER_DUE', 'REMINDER_UPDATE', 'REMINDER_DELETE'])
+const DIRECT = new Set(['MESSAGE_ACK', 'MENTIONS_DISMISSED', 'MENTIONS_RESTORED', 'NOTIFICATION_SETTINGS_UPDATE', 'REMINDER_DUE', 'REMINDER_UPDATE', 'REMINDER_DELETE', 'SCHEDULE_UPDATE'])
 const OWNERS = new Set(['REQUEST_CREATE', 'REQUEST_UPDATE', 'LOGIN_NEWS'])
 
 export class IconNumbers {
@@ -252,6 +252,7 @@ export class IconNumbers {
     }
     for (const form of await workspace.forms.open(userId)) things.push({ thread: form.thread_id, key: `form ${form.thread_id} ${form.id} ${form.v}` })
     for (const row of (await store.db.execute({ sql: "SELECT id, last_run_at FROM schedules WHERE user_id = ? AND kind = 'reminder' AND cron IS NULL AND status = 'done'", args: [userId] })).rows) things.push({ key: `due ${row['id']} ${row['last_run_at']}` })
+    for (const row of (await store.db.execute({ sql: "SELECT id, last_run_at FROM schedules WHERE user_id = ? AND kind = 'message' AND status = 'failed'", args: [userId] })).rows) things.push({ key: `unsent ${row['id']} ${row['last_run_at']}` })
     if (access.isHubOwner(userId)) {
       for (const id of await requests.waiting()) things.push({ key: `request ${id}` })
       for (const n of planUsage.logins.current()) things.push({ key: `login ${n.id} ${n.at}` })
