@@ -14,7 +14,7 @@ beforeAll(async () => {
 afterAll(async () => { if (f) await f.stop() })
 
 const fake = `
-const asked = [], open = []
+const asked = [], open = [], noise = []
 let most = 0, wait = null
 const names = { desk: 'Desk microphone', headset: 'Wireless headset' }
 const media = new EventTarget()
@@ -25,16 +25,19 @@ const real = navigator.mediaDevices
 media.getUserMedia = async ({ audio }) => {
   const id = audio.deviceId?.exact ?? audio.deviceId ?? 'default'
   asked.push(id)
+  noise.push(audio.noiseSuppression)
   if (wait) await wait
   if (id === 'headset' && window.mics.refuse) throw new DOMException('Denied', 'NotAllowedError')
   const c = new AudioContext(), out = c.createMediaStreamDestination(), track = out.stream.getAudioTracks()[0]
+  const constrain = track.applyConstraints.bind(track)
+  track.applyConstraints = (to) => { noise.push(to.noiseSuppression); return constrain(to) }
   const live = { id, stop: track.stop.bind(track) }
   open.push(live); most = Math.max(most, open.length)
   track.stop = () => { const at = open.indexOf(live); if (at >= 0) open.splice(at, 1); live.stop() }
   return out.stream
 }
 Object.defineProperty(navigator, 'mediaDevices', { value: media })
-window.mics = { refuse: false, hold() { let go; wait = new Promise(r => { go = r }); this.release = () => { wait = null; go() } }, read: () => ({ asked: [...asked], open: open.map(o => o.id), most }) }
+window.mics = { refuse: false, noise, hold() { let go; wait = new Promise(r => { go = r }); this.release = () => { wait = null; go() } }, read: () => ({ asked: [...asked], open: open.map(o => o.id), most }) }
 `
 const mics = (p: Page) => p.evaluate(() => (Reflect.get(window, 'mics') as { read(): { asked: string[]; open: string[]; most: number } }).read())
 const start = async (theme = 'vocorum') => {
@@ -93,6 +96,33 @@ test.skipIf(!behaviour || engine !== 'chromium')('a microphone chosen before a c
     await pick(p, 'Wireless headset')
     await p.getByText(/Microphone unavailable: access is off.*You can still listen. Retry in Voice Settings/).first().waitFor()
     expect((await mics(p)).open).toEqual([])
+    await controls.getByRole('button', { name: 'Leave voice' }).click()
+  } finally { await p.context().close() }
+}, 90_000)
+
+test.skipIf(!behaviour || engine !== 'chromium')('noise suppression, mute and deafen, set in Settings during a call, are of that call at once and of the next', async () => {
+  const p = await start(), noise = () => p.evaluate(() => (Reflect.get(window, 'mics') as { noise: boolean[] }).noise)
+  try {
+    await f.go(p, `#/c/${room}`)
+    const controls = p.getByRole('toolbar', { name: 'Voice controls' }), join = async () => { await controls.getByRole('button', { name: 'Join voice' }).click(); await controls.getByRole('button', { name: 'Leave voice' }).waitFor() }
+    await join()
+    await expect.poll(noise).toEqual([true])
+    await p.keyboard.press('Control+,')
+    await p.locator('.settings-nav-item', { hasText: 'Voice & Video' }).click()
+    await p.locator('.settings-radios label', { hasText: 'None' }).click()
+    await expect.poll(noise).toEqual([true, false])
+    // He joins muted.
+    expect(await p.getByRole('switch', { name: 'Mute microphone' }).getAttribute('aria-checked')).toBe('true')
+    await p.getByRole('switch', { name: 'Deafen' }).click()
+    await p.keyboard.press('Escape')
+    await controls.getByRole('button', { name: 'Undeafen' }).waitFor()
+    // Unmuted, he hears again too.
+    await controls.getByRole('button', { name: /^Unmute/ }).click()
+    await controls.getByRole('button', { name: 'Deafen', exact: true }).waitFor()
+    await controls.getByRole('button', { name: 'Leave voice' }).click()
+    await join()
+    await expect.poll(noise).toEqual([true, false, false])
+    await controls.getByRole('button', { name: 'Mute', exact: true }).waitFor()
     await controls.getByRole('button', { name: 'Leave voice' }).click()
   } finally { await p.context().close() }
 }, 90_000)
