@@ -25,9 +25,20 @@ const lch = (c: Colour): Colour => {
 export const apart = (a: Colour, b: Colour) => { const [[l, c, h], [m, d, i]] = [lch(a), lch(b)]; return Math.hypot(l - m, c * Math.cos(h) - d * Math.cos(i), c * Math.sin(h) - d * Math.sin(i)) }
 const mixed = (from: Colour, to: Colour, part: number) => {
   const a = lch(from), b = lch(to), turn = ((b[2] - a[2] + 3 * Math.PI) % (2 * Math.PI)) - Math.PI
-  const [L, C, h] = [a[0] + (b[0] - a[0]) * part, a[1] + (b[1] - a[1]) * part, a[2] + turn * part], x = C * Math.cos(h), y = C * Math.sin(h)
+  return painted([a[0] + (b[0] - a[0]) * part, a[1] + (b[1] - a[1]) * part, a[2] + turn * part])
+}
+const painted = ([L, C, h]: Colour) => {
+  const x = C * Math.cos(h), y = C * Math.sin(h)
   const l = (L + 0.3963377774 * x + 0.2158037573 * y) ** 3, m = (L - 0.1055613458 * x - 0.0638541728 * y) ** 3, s = (L - 0.0894841775 * x - 1.291485548 * y) ** 3
   return [4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s, -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s, -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s].map((v) => Math.min(1, Math.max(0, curved(Math.max(0, v))))) as Colour
+}
+
+/** The accent as a theme draws it in a line or a sign: as light as its grounds need (--accent-mark, 01-tokens-base.css). */
+function markOf(file: string, accent: Colour): Colour {
+  const base = read('styles/01-tokens-base.css'), theme = /theme-discord-(\w+)/.exec(file)?.[1]
+  const end = (name: string) => { const all = [...base.matchAll(new RegExp(`(:root(?:\\[data-theme='(\\w+)'\\])?) \\{[^}]*?--accent-mark-${name}: ([\\d.]+)`, 'g'))]; return Number((all.find((m) => m[2] === theme) ?? all.find((m) => !m[2])!)[3]) }
+  const [l, c, h] = lch(accent)
+  return painted([Math.min(end('light'), Math.max(end('dark'), l)), c, h])
 }
 
 /** Where it turns: green to there, amber there, red from there. */
@@ -41,6 +52,6 @@ export function scaleOf(file: string) {
   // The cards of Machines are a step off --bg-3 (dashboard-panels.css).
   const card = rgb(all('--bg-3')[0]!).map((v, i) => v * 0.96 + rgb(all('--text-strong')[0]!)[i]! * 0.04) as Colour
   const grounds = [card, ...['--bg-2', '--group', '--sheet', '--menu-bg'].flatMap(all).filter((is) => is.startsWith('#')).map(rgb)]
-  return { at, white: rgb(all('--text')[0]!), accent: rgb(all('--accent')[0]!), grounds: grounds.map((ground) => ({ ground, track: over(all('--fill-control-hover')[0]!, ground) })) }
+  return { at, white: rgb(all('--text')[0]!), accent: markOf(file, rgb(all('--accent')[0]!)), grounds: grounds.map((ground) => ({ ground, track: over(all('--fill-control-hover')[0]!, ground) })) }
 }
 export const themeFile = (theme?: string) => (theme ? `theme-discord-${theme}.css` : 'styles/01-tokens-base.css')
