@@ -48,9 +48,10 @@ test.skipIf(!ready)('after the hub is updated, a page in use keeps its build unt
   await page.waitForTimeout(500)
   expect(loads).toBe(0)
 
-  // The hub gets a new build: the same script under a new name, named by its index.html.
+  // The hub gets a new build: the same script under a new name, named by its index.html. The parts of the program (web/src/parts.ts)
+  // take from the old name, so it is that one script by both: a copy would run the app twice in one page.
   const fresh = old.replace(/\.js$/, '-next.js')
-  fs.copyFileSync(path.join(webDir, old), path.join(webDir, fresh))
+  fs.writeFileSync(path.join(webDir, fresh), `import './${path.basename(old)}'\n`)
   const index = path.join(webDir, 'index.html')
   fs.writeFileSync(index, fs.readFileSync(index, 'utf8').replace(old, fresh))
 

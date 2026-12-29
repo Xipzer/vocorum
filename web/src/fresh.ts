@@ -119,7 +119,8 @@ export async function otherScreens(now = false): Promise<string | null | undefin
     if (seq) ready = `ui:${seq}`
   } else try {
     const response = await fetch('/', { cache: 'no-store', credentials: 'same-origin' })
-    const loaded = loadedEntry(), served = response.ok && loaded ? entryOf(await response.text()) : null
+    if (!response.ok) return undefined
+    const loaded = loadedEntry(), served = loaded ? entryOf(await response.text()) : null
     if (served !== loaded) ready = served
   } catch {
     return undefined

@@ -1,6 +1,6 @@
 // The parts of the app that only a press opens (web/src/later.tsx): after the first picture, there before the press, and drawn
 // as soon as they come where he was faster.
-import type { Page } from 'playwright-core'
+import type { Page, Route } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { engine, executablePath, startFold, type Fold } from './fold-kit.ts'
 
@@ -55,6 +55,23 @@ test.skipIf(!executablePath)('one the hub has no more brings a new page, once an
   await p.locator('.you-settings').click()
   await p.waitForTimeout(6000)
   expect(loads).toBe(before + 1)
+  await p.context().close()
+}, 90_000)
+
+// What stands before a hub that restarts (Tailscale) answers for it: a page loaded anew would be that answer, and no app.
+test.skipIf(!executablePath)('one that does not come while the hub restarts leaves the page as it is', async () => {
+  const p = await f.page('desktop')
+  let loads = 0
+  const restarts = (route: Route) => route.fulfill({ status: 502, contentType: 'text/plain', body: 'Bad Gateway' })
+  p.on('domcontentloaded', () => loads++)
+  await p.route(settings, restarts)
+  await stands(p)
+  await p.route((url) => url.pathname === '/', restarts)
+  const before = loads
+  await p.locator('.you-settings').click()
+  await p.waitForTimeout(6000)
+  expect(loads).toBe(before)
+  expect(await p.locator('.chat-history .message').count()).toBeGreaterThan(0)
   await p.context().close()
 }, 90_000)
 
