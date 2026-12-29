@@ -210,12 +210,12 @@ test.skipIf(!ready)('turning the phone keeps a secret he is writing', async () =
     await p.setViewportSize({ width: 390, height: 844 })
     await over.waitFor()
     expect(await written()).toEqual(['HARBOUR_TOKEN', 'made-up'])
-    // Left by him, it is gone.
+    // Left by a slip, it is there for a while (kept-forms.browser.test.ts).
     await atRest(p)
     await over.getByRole('button', { name: 'Back', exact: true }).tap()
     await over.waitFor({ state: 'detached' })
     await p.getByRole('button', { name: 'Add a secret' }).tap()
-    expect(await written()).toEqual(['', ''])
+    expect(await written()).toEqual(['HARBOUR_TOKEN', 'made-up'])
   } finally { await p.context().close() }
 }, 60_000)
 

@@ -105,3 +105,42 @@ test.skipIf(!behaviour)('a computer: one chat marked as read has no Undo, and Ma
     await expect.poll(() => count(p, 'oak')).toBe('2')
   } finally { await p.context().close() }
 }, 60_000)
+
+const press = async (p: Page, name: string, what: string) => { await row(p, name).first().click({ button: 'right' }); await p.getByRole('menuitem', { name: what }).click() }
+
+test.skipIf(!behaviour)('a computer: a category read at once, then Mark Unread on its first channel: that channel alone', async () => {
+  const { guild } = f.demo.kimaki, wood = await guild.channels.create({ name: 'wood', type: ChannelType.GuildCategory })
+  const make = async (name: string) => (await guild.channels.create({ name, type: ChannelType.GuildText, parent: wood.id })) as TextChannel
+  const ash = await make('ash'), fir = await make('fir')
+  const p = await computer()
+  try {
+    await say(ash, 'one'); await say(fir, 'two')
+    for (const c of ['ash', 'fir']) await expect.poll(() => unread(p, c)).toBe(true)
+    await p.locator('.sidebar').getByText('wood', { exact: true }).click({ button: 'right' })
+    await p.getByRole('menuitem', { name: 'Mark As Read' }).click()
+    for (const c of ['ash', 'fir']) await expect.poll(() => unread(p, c)).toBe(false)
+    await press(p, 'ash', 'Mark Unread')
+    await expect.poll(() => unread(p, 'ash')).toBe(true)
+    await p.waitForTimeout(400)
+    expect(await unread(p, 'fir')).toBe(false)
+  } finally { await p.context().close() }
+}, 60_000)
+
+test.skipIf(!behaviour)('a computer: a channel read for its thread, and written in and read since: Mark Unread is the channel\'s own', async () => {
+  const acorn = await oak.threads.create({ name: 'acorn' })
+  const p = await computer()
+  try {
+    await row(p, 'acorn').first().waitFor()
+    await acorn.send('in the thread'); await f.hub.events.flush()
+    await expect.poll(() => unread(p, 'acorn')).toBe(true)
+    await press(p, 'oak', 'Mark As Read')
+    await expect.poll(() => unread(p, 'acorn')).toBe(false)
+    await say(oak, 'after')
+    await expect.poll(() => unread(p, 'oak')).toBe(true)
+    await reset(p)
+    await expect.poll(() => unread(p, 'oak')).toBe(false)
+    await press(p, 'oak', 'Mark Unread')
+    await expect.poll(() => unread(p, 'oak')).toBe(true)
+    expect(await unread(p, 'acorn')).toBe(false)
+  } finally { await p.context().close() }
+}, 60_000)

@@ -1352,7 +1352,7 @@ function moveToActions(shown: Channel, at: SheetAt, show: (spec: SheetSpec) => v
 function readAction(id: string, threads: Channel[] = []): SheetAction {
   const ids = [id, ...threads.map((t) => t.id)], last = store.last(id)
   const unread = ids.some((x) => snowflakeGt(store.last(x), store.data.seen[x]))
-  if (!last || unread) return { ...readItem(() => store.readAll(ids)), disabled: !unread }
+  if (!last || unread) return { ...readItem(() => store.readAll(ids, id)), disabled: !unread }
   return { label: W.markUnread, icon: 'markUnread', run: () => store.unreadAgain(id, store.last(id) ?? last) }
 }
 

@@ -6,7 +6,7 @@
 import { ChannelType, type ForumChannel } from 'discord.js'
 import type { Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
-import { atRest, behaviour, startFold, type Fold } from './fold-kit.ts'
+import { atRest, behaviour, IOS_APP_FEATURES, startFold, type Fold } from './fold-kit.ts'
 import { waitFor } from './helpers.ts'
 import { pull } from './phone-attach-kit.ts'
 
@@ -248,5 +248,43 @@ test.skipIf(!behaviour)('a new secret, half typed: Settings closed and opened ag
     expect(await p.evaluate(() => JSON.stringify({ ...localStorage, ...sessionStorage }).includes('made-up-value'))).toBe(false)
     await p.getByRole('button', { name: 'Add', exact: true }).click()
     await expect.poll(async () => [await name.inputValue(), await value.inputValue()]).toEqual(['', ''])
+  } finally { await p.context().close() }
+}, 60_000)
+
+test.skipIf(!behaviour)('a phone: a secret\'s new value, half typed and left, does not go with a change of its computers', async () => {
+  const p = await f.page('phone', {}, { ios: [...new Set([...IOS_APP_FEATURES, 'step-up'])], touch: true })
+  await p.addInitScript(() => {
+    const tauri = (window as unknown as { __TAURI_INTERNALS__: { invoke: (cmd: string, args: any) => Promise<unknown> } }).__TAURI_INTERNALS__, base = tauri.invoke, said: unknown[] = []
+    ;(window as unknown as { said: unknown[] }).said = said
+    tauri.invoke = async (cmd, args) => {
+      if (cmd !== 'confirm_step_up') return base(cmd, args)
+      said.push(args.body)
+      return { name: 'ELM_KEY', machines: args.body.machines, created_at: 1, updated_at: 1, last_used: null }
+    }
+  })
+  try {
+    await f.go(p, '#/settings/secrets')
+    await p.getByRole('button', { name: 'Add a secret' }).tap()
+    await p.getByLabel('Name', { exact: true }).fill('ELM_KEY')
+    await p.getByLabel('Value', { exact: true }).fill('made-up')
+    await p.getByRole('button', { name: 'Add', exact: true }).tap()
+    await p.getByText('ELM_KEY is in the vault.').waitFor()
+    await atRest(p)
+    await p.getByRole('button', { name: 'Back', exact: true }).last().tap()
+    await p.getByLabel('Name', { exact: true }).waitFor({ state: 'detached' })
+    await p.getByText('ELM_KEY', { exact: true }).first().tap()
+    await p.getByText('Change', { exact: true }).tap()
+    const value = p.getByLabel('New value for ELM_KEY')
+    await value.fill('half')
+    await atRest(p)
+    await p.getByRole('button', { name: 'Back', exact: true }).last().tap()
+    await value.waitFor({ state: 'detached' })
+    await p.getByRole('switch', { name: /may use it/ }).first().tap()
+    await p.getByRole('button', { name: 'Save', exact: true }).tap()
+    await expect.poll(() => p.evaluate(() => (window as unknown as { said: unknown[] }).said.length)).toBe(1)
+    expect(await p.evaluate(() => Object.keys((window as unknown as { said: object[] }).said[0]!))).toEqual(['machines'])
+    // It is there still, where he left it.
+    await p.getByText('Change', { exact: true }).tap()
+    expect(await value.inputValue()).toBe('half')
   } finally { await p.context().close() }
 }, 60_000)

@@ -63,9 +63,10 @@ function useSecret({ secret, onChanged }: Pick<SecretProps, 'secret' | 'onChange
     shown, value, setValue, allowed, setAllowed, feedback, here,
     drop: () => { doneValue(); doneAllowed() },
     show: () => (shown !== null ? setShown(null) : feedback.run(async () => setShown((await confirmSecret<{ value: string }>(secret.name, 'reveal')).value))),
-    save: (done?: () => void) => feedback.run(async () => {
+    // `value`: only what stands on the page he presses Save on.
+    save: (value: string, done?: () => void) => feedback.run(async () => {
       onChanged(await confirmSecret<SecretInfo>(secret.name, 'change', { ...(value && { value }), machines: allowed }))
-      doneValue()
+      if (value) doneValue()
       doneAllowed()
       done?.()
     }, 'Saved.'),
@@ -102,7 +103,7 @@ function SecretRow({ secret, machines, onChanged }: SecretProps) {
               <button className="button" onClick={() => (drop(), setEditing(false))}>
                 Cancel
               </button>
-              <PressButton className="button success" onPress={() => save(() => setEditing(false))}>
+              <PressButton className="button success" onPress={() => save(value, () => setEditing(false))}>
                 Save
               </PressButton>
             </div>
@@ -151,7 +152,7 @@ function SecretPage({ secret, machines, onChanged, onBack }: SecretProps & { onB
       ) : <div className="settings-actions confirm-elsewhere"><ConfirmElsewhere url="#/settings/secrets" verb="Show or change" className="button" /></div>}
       <Group title="Allowed on">
         <Machines all={machines} had={secret.machines} picked={allowed} onChange={setAllowed} />
-        {picked && <div className="settings-actions end"><PressButton className="button success" onPress={() => save()}>Save</PressButton></div>}
+        {picked && <div className="settings-actions end"><PressButton className="button success" onPress={() => save('')}>Save</PressButton></div>}
       </Group>
       <Feedback text={feedback.text} />
       <Group><Act last icon="trash" onPress={() => setRemoving(true)}>Remove</Act></Group>
@@ -160,7 +161,7 @@ function SecretPage({ secret, machines, onChanged, onBack }: SecretProps & { onB
         <Behind title="New value" onBack={() => setChanging(false)}>
           <Group>
             <PasteField className="settings-input" type="password" autoComplete="off" autoFocus placeholder="New value" aria-label={`New value for ${secret.name}`} value={value} onChange={(e) => setValue(e.target.value)} />
-            <div className="settings-actions end"><PressButton className="button success" disabled={!value} onPress={() => save(() => setChanging(false))}>Save</PressButton></div>
+            <div className="settings-actions end"><PressButton className="button success" disabled={!value} onPress={() => save(value, () => setChanging(false))}>Save</PressButton></div>
           </Group>
         </Behind>
       )}

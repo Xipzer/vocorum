@@ -3622,20 +3622,21 @@ class Store {
   }
 
   // By the row it was pressed on, the way back of its last Mark As Read.
-  private readHere = new Map<string, () => boolean>()
-  /** Mark Unread of a row: what Mark As Read took there comes back as it was; else it is unread from its newest message on. */
+  private readHere = new Map<string, { last: string | undefined; undo: () => boolean }>()
+  /** Mark Unread of a row: what Mark As Read took there comes back as it was; else, or once more has been written there, it is
+   *  unread from its newest message on. */
   unreadAgain(id: string, last: string) {
-    const back = this.readHere.get(id)
+    const read = this.readHere.get(id)
     this.readHere.delete(id)
-    if (!back?.()) this.markUnread(id, last)
+    if (read?.last !== last || !read.undo()) this.markUnread(id, last)
   }
 
   /** Mark As Read of a server, a folder, a category or what he picked: what was unread is his list of things to do, so it can come
-   *  back. One chat alone has Mark Unread in the same place for that. */
-  readAll(channelIds: string[]) {
+   *  back. One chat alone has Mark Unread in the same place for that. `row`: the one row it was pressed on, with its threads. */
+  readAll(channelIds: string[], row?: string) {
     const read = this.markAllSeen(channelIds)
     if (!read) return
-    this.readHere.set(channelIds[0]!, read.undo)
+    if (row) this.readHere.set(row, { last: this.last(row), undo: read.undo })
     if (read.chats > 1) this.notice(chatsRead(read.chats), { label: 'Undo', run: read.undo })
   }
 
