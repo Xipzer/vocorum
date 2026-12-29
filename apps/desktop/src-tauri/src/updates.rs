@@ -299,7 +299,9 @@ impl Resume {
   }
 
   pub fn apply(&self, window: &tauri::WebviewWindow) {
-    // One made to fill the screen has its own size from the builder; a new one now would end that.
+    // One made to fill the screen has its own size from the builder; a new one now would end that. On Linux the builder's is
+    // all it takes, and asked for again it comes later: he may have the window in his hand by then, and it went back.
+    #[cfg(not(target_os = "linux"))]
     if let Some((x, y, width, height)) = self.place.filter(|_| !self.maximized || self.kept_back()) {
       let _ = window.set_size(tauri::PhysicalSize::new(width, height));
       if self.returns() {
