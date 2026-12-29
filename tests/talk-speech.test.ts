@@ -33,6 +33,16 @@ test('what is said at the end is not said again when its message is edited', () 
   expect(said).toEqual(['All done'])
 })
 
+test('a run that waits for its plan to start anew says until when, a try seconds away says nothing', () => {
+  const at = new Date(2027, 0, 1, 12).getTime() / 1000
+  const waits = `-# retrying <t:${at}:R>, <t:${at}:f> (attempt 3): Every login is at its limit.\n-# It retries by itself at that time. Retry now, or carry on with another model.`
+  expect(agentText(waits)).toBe('Every login is at its limit. The agent goes on by itself on Friday at 12:00.')
+  expect(spoken(agentText(waits))).toBe('Every login is at its limit. The agent goes on by itself on Friday at twelve o\'clock.')
+  expect(runEnded(waits)).toBe(false)
+  expect(agentText('-# retrying in 9s (attempt 2): The provider is busy')).toBe('')
+  expect(agentText(`-# Every login at its limit until <t:${at}:f>.`)).toBe('')
+})
+
 test('what stands under a line of --- is for the eye: not said, but for why a run could not go on', () => {
   const { said, s } = saying()
   const whole = 'Eleven bugs are open. Two lose data.\n\n---\n\n- A photo crashes it. Always.\n- The last row is missing.'

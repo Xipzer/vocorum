@@ -1,7 +1,7 @@
 // What of an agent's messages is said aloud, and when. Kimaki posts a run as messages: the agent's text,
 // tool lines and thoughts as subtext ("-# ┣ shell ...", "-# thinking"), "-# *using provider/model ⋅ agent*"
 // as it starts, and a footer ("-# *main ⋅ 2m 30s ⋅ ...*") as it ends, or
-// "-# ✗ why" when it could not go on. Only the text and such a failure are said, and code is not read out.
+// "-# ✗ why" when it could not go on. Only the text, such a failure and a long wait are said, and code is not read out.
 
 import { secretPlaces, secretsIn } from '../hidden-words.ts'
 import { hideSpoilers } from '../spoiler-text.ts'
@@ -11,6 +11,10 @@ import { sayNumbers } from './numbers.ts'
 const SUBTEXT = /^\s*-#\s/
 const TOOL = /^\s*(┣|◼︎|◼|■|⨯)\s/
 const FAILED = /^-# ✗\s+(.*)$/
+// A run that waits a minute or more for its next try, as long as a used-up plan takes: he hears until when, once, and not silence.
+const WAITS = /^-# retrying <t:(\d{1,11}):R>.*?\(attempt \d+\):\s*(.*)$/
+const first = (why: string) => /^.*?[.!?](?=\s|$)/.exec(why)?.[0] ?? why
+const at = (seconds: string, part: Intl.DateTimeFormatOptions) => new Date(Number(seconds) * 1000).toLocaleString('en-GB', part)
 
 // What an agent writes under a line of --- is to be read and not heard: it is told so with what was said aloud (Kimaki's
 // system-prompt.ts, spokenNote). Why a run could not go on may stand there too, and is said.
@@ -25,9 +29,10 @@ function forTheEar(lines: string[]): string[] {
 
 /** The agent's words in a message, '' when it has none. */
 export const agentText = (content: string) =>
-  forTheEar(content.split('\n').filter((line) => (!SUBTEXT.test(line) || FAILED.test(line)) && !TOOL.test(line)))
+  forTheEar(content.split('\n').filter((line) => (!SUBTEXT.test(line) || FAILED.test(line) || WAITS.test(line)) && !TOOL.test(line)))
     // Of a failure its first sentence: the rest is for reading.
-    .map((line) => line.replace(FAILED, (_, why: string) => `The agent could not go on: ${/^.*?[.!?](?=\s|$)/.exec(why)?.[0] ?? why}`))
+    .map((line) => line.replace(FAILED, (_, why: string) => `The agent could not go on: ${first(why)}`)
+      .replace(WAITS, (_, then: string, why: string) => `${first(why)} The agent goes on by itself on ${at(then, { weekday: 'long' })} at ${at(then, { hour: '2-digit', minute: '2-digit' })}.`))
     .join('\n')
     .trim()
 
