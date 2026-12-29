@@ -2,6 +2,7 @@
 // asks while he sends: opened again, what he sent is in the chat once and nothing of it is still under way, or his words
 // are in the box where he left them. A round tries some of the places, others each time. HARD_ALL=1: all of them.
 import fs from 'node:fs'
+import { ChannelType } from 'discord.js'
 import type { Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { behaviour, startFold, type Fold, type Size } from './fold-kit.ts'
@@ -9,8 +10,12 @@ import { inTurn } from './helpers.ts'
 
 const ALL = process.env['HARD_ALL'] === '1', LOG = process.env['HARD_LOG']
 const log = (line: string) => { if (LOG) fs.appendFileSync(LOG, `${line}\n`) }
-let f: Fold
-beforeAll(async () => { if (behaviour) f = await startFold() }, 120_000)
+let f: Fold, forum: string
+beforeAll(async () => {
+  if (!behaviour) return
+  f = await startFold()
+  forum = (await f.demo.kimaki.guild.channels.create({ name: 'questions', type: ChannelType.GuildForum })).id
+}, 120_000)
 afterAll(async () => { if (f) await f.stop() })
 
 // From `arm` on every write that this device has and every request and answer counts. After the one it is told, nothing of
@@ -68,7 +73,7 @@ const DEEDS: Deed[] = [
 ]
 
 let n = 0
-async function once(size: Size, deed: Deed, at: number) {
+async function sent(size: Size, deed: Deed, at: number) {
   const thread = await f.demo.kimaki.threads.create({ name: `Pier ${++n}` }), words = `The tide is in ${n}`
   await thread.send('Ready')
   const { id: own } = await f.hub.twin.simulateUserMessage({ channelId: thread.id, userId: f.owner, content: 'The tide is low' })
@@ -94,29 +99,61 @@ async function once(size: Size, deed: Deed, at: number) {
   const shown = () => q.locator('.message').filter({ hasText: words }).count()
   await expect.poll(async () => (await hub()).length === 1 && (await pending()).rows === 0, { timeout: 6000 }).toBe(true).catch(() => undefined)
   await q.waitForTimeout(500)
-  const sent = await hub(), drafted = await box(q).inputValue(), left = await pending()
-  if (sent.length > 1) faults.push(`${sent.length} times on the hub`)
-  if (sent.length && deed.files && JSON.parse(sent[0]!.attachments).length !== deed.files) faults.push(`with ${JSON.parse(sent[0]!.attachments).length} files`)
+  const there = await hub(), drafted = await box(q).inputValue(), left = await pending()
+  if (there.length > 1) faults.push(`${there.length} times on the hub`)
+  if (there.length && deed.files && JSON.parse(there[0]!.attachments).length !== deed.files) faults.push(`with ${JSON.parse(there[0]!.attachments).length} files`)
   const editing = deed.edit ? await q.getByRole('textbox', { name: 'Edit message' }).inputValue().catch(() => '') : ''
   // An edit is never sent by itself: somebody may have changed the message since. Its row says that it waits here.
-  if (!sent.length && !(deed.edit ? editing : drafted).includes(words) && !(deed.edit && await q.getByText('Edit saved on this device').count())) faults.push('gone: not on the hub and not in the box')
-  if (sent.length && drafted.includes(words)) faults.push('sent, and in the box once more')
-  if (!sent.length && deed.files && await filesIn(q) !== deed.files) faults.push(`in the box with ${await filesIn(q)} files`)
-  if (sent.length && await filesIn(q)) faults.push('sent, and its files in the box once more')
+  if (!there.length && !(deed.edit ? editing : drafted).includes(words) && !(deed.edit && await q.getByText('Edit saved on this device').count())) faults.push('gone: not on the hub and not in the box')
+  if (there.length && drafted.includes(words)) faults.push('sent, and in the box once more')
+  if (!there.length && deed.files && await filesIn(q) !== deed.files) faults.push(`in the box with ${await filesIn(q)} files`)
+  if (there.length && await filesIn(q)) faults.push('sent, and its files in the box once more')
   if (left.rows) faults.push(`${left.rows} still being sent`)
-  if (sent.length && await shown() !== 1) faults.push(`shown ${await shown()} times`)
+  if (there.length && await shown() !== 1) faults.push(`shown ${await shown()} times`)
   if (faults.length && process.env['HARD_SHOTS']) await q.screenshot({ path: `${process.env['HARD_SHOTS']}/${deed.name.replaceAll(' ', '-')}-${at}.png` })
   await context.close()
   return { steps, faults }
 }
 
-for (const deed of DEEDS) test.skipIf(!behaviour)(`the page ends while ${deed.name} goes out`, async () => {
-  const { steps, faults } = await once('phone', deed, 0)
-  log(`== ${deed.name}: ${steps.length}\n${steps.map((s, i) => `   ${i + 1} ${s}`).join('\n')}`)
+// A new post: made, or its words are in the form; and the form pressed again makes no second one.
+async function post(size: Size, at: number) {
+  const name = `Lamps ${++n}`, p = await f.page(size), context = p.context(), faults: string[] = []
+  const form = (p: Page) => ({ open: () => p.getByRole('button', { name: /New post/i }).first().click(), name: p.getByLabel('Post title'), text: p.getByLabel('First message'), post: p.locator('.forum-new').getByRole('button', { name: 'Post', exact: true }) })
+  const made = () => f.hub.twin.prisma.channel.count({ where: { name } })
+  await context.addInitScript(hook)
+  await f.go(p, `#/c/${forum}`)
+  await p.reload()
+  const url = p.url()
+  await form(p).open()
+  await form(p).name.fill(name)
+  await form(p).text.fill('Which lamp is out?')
+  await p.evaluate((at) => { (window as unknown as { armed: number }).armed = at }, at)
+  await form(p).post.click()
+  await p.waitForFunction((at) => (window as unknown as { dead?: boolean }).dead || !at, at, { timeout: at ? 4000 : 1 }).catch(() => undefined)
+  await p.waitForTimeout(at ? 700 : 2500)
+  const steps = await p.evaluate(() => (window as unknown as { steps: string[] }).steps)
+  await p.close()
+  const q = await context.newPage()
+  await q.goto(url)
+  await form(q).open()
+  const words = await form(q).name.inputValue()
+  if (!words && await made() !== 1) faults.push(`gone: ${await made()} posts, and nothing in the form`)
+  if (words) {
+    await form(q).post.click()
+    await form(q).post.waitFor({ state: 'detached', timeout: 8000 }).catch(() => faults.push('pressed again, the form stays'))
+    if (await made() !== 1) faults.push(`pressed again, ${await made()} posts`)
+  }
+  await context.close()
+  return { steps, faults }
+}
+
+for (const [name, once] of [...DEEDS.map((deed) => [deed.name, (at: number) => sent('phone', deed, at)] as const), ['a new post', (at: number) => post('phone', at)] as const]) test.skipIf(!behaviour)(`the page ends while ${name} goes out`, async () => {
+  const { steps, faults } = await once(0)
+  log(`== ${name}: ${steps.length}\n${steps.map((s, i) => `   ${i + 1} ${s}`).join('\n')}`)
   expect(faults).toEqual([])
   const found: string[] = [], places = steps.map((_, i) => i + 1)
   for (const at of ALL ? places : inTurn(places, 5)) {
-    const { faults } = await once('phone', deed, at)
+    const { faults } = await once(at)
     if (faults.length) { found.push(`after ${at} (${steps[at - 1]}): ${faults.join('; ')}`); log(found.at(-1)!) }
   }
   expect(found, found.join('\n')).toEqual([])

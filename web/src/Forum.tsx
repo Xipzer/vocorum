@@ -25,6 +25,7 @@ import { FormError } from './ErrorNote.tsx'
 import { PressButton } from './PressButton.tsx'
 import { Act, Behind, Group, Item, TextSetting, Thing, useRoomy } from './SettingsKit.tsx'
 import { failureText } from './failure.ts'
+import { hubAway } from './writes.ts'
 import { Waits } from './WaitRing.tsx'
 import { inSentence, sideBySide } from './direction.ts'
 import { hasNews } from './notify.ts'
@@ -191,7 +192,7 @@ export function Forum({ channel, state, onMenu, onOpen, onSearch }: { channel: C
 
 // Discord's "New post": a title, tags and a first message; posting opens the new post.
 function NewPost({ forum, onOpen, onClose, onAgain }: { forum: Channel; onOpen: (id: string) => void; onClose: () => void; onAgain: () => void }) {
-  const { value: { name, content, tags }, change, send, cancel, waiting } = useKept(`post:${forum.id}`, () => ({ name: '', content: '', tags: [] as string[] }), newPostsIn(forum.id), (post) => (post.name.trim() || post.content.trim() ? post : null))
+  const { value: { name, content, tags, went }, change, send, cancel, waiting } = useKept(`post:${forum.id}`, () => ({ name: '', content: '', tags: [] as string[], went: null as { as: string; words: string } | null }), newPostsIn(forum.id), (post) => (post.name.trim() || post.content.trim() ? post : null))
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   // Still on the forum when the hub answers: only then does the new post open. A reader who
@@ -215,7 +216,11 @@ function NewPost({ forum, onOpen, onClose, onAgain }: { forum: Channel; onOpen: 
     const viewer = store.viewerGuard()
     setBusy(true)
     setError(null)
-    send(api.newPost(forum.id, { name: name.trim(), content: content.trim(), ...(tags.length && { applied_tags: tags }) }), 'The post was not made.')
+    // Kept with the words: an app that ended before the answer finds them here again, and pressed once more it is the same post.
+    const body = { name: name.trim(), content: content.trim(), ...(tags.length && { applied_tags: tags }) }, words = JSON.stringify(body)
+    const as = went?.words === words ? went.as : crypto.randomUUID()
+    change({ went: { as, words } })
+    send(api.newPost(forum.id, body, as), 'The post was not made.')
       .then(({ thread }) => {
         if (!viewer()) return
         store.apply('THREAD_CREATE', thread)
@@ -225,6 +230,7 @@ function NewPost({ forum, onOpen, onClose, onAgain }: { forum: Channel; onOpen: 
         if (!viewer()) return
         setError(failureText(e, 'The post was not made.'))
         setBusy(false)
+        if (!hubAway(e)) change({ went: null })
       })
   }
   return (

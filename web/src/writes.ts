@@ -67,6 +67,8 @@ type Asked = {
   status?: number
   /** Told the id it goes under. */
   begun?: ((attempt: string) => void) | undefined
+  /** The id it went under before this page was opened, from a form whose words outlive the page (kept.ts). */
+  as?: string | undefined
 }
 export type Held = { again: Again; until: number; off: AbortSignal; gone?: () => string | undefined; waits: (on: boolean) => void; unsure: () => void }
 /** `send` is told whether it goes again after a lost answer. */
@@ -176,7 +178,7 @@ const unanswered = new Map<string, { id: string; until: number }>()
 export async function attempted<T>(path: string, json: object, asked: Partial<Asked> = {}): Promise<T> {
   const what = JSON.stringify([writer(), path, json, asked.apart])
   const kept = unanswered.get(what)
-  const id = kept && Date.now() < kept.until ? kept.id : crypto.randomUUID()
+  const id = kept && Date.now() < kept.until ? kept.id : asked.as ?? crypto.randomUUID()
   unanswered.set(what, { id, until: Infinity })
   asked.begun?.(id)
   try {

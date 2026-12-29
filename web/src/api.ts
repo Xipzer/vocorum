@@ -1193,7 +1193,7 @@ export const api = {
   undoEndAccess: (id: string) => call<void>(`/client/people/${id}/end/undo`, { method: 'POST', json: {} }),
   removeAdded: (id: string, a: { kind: string; id: string }) => call<void>(`/client/people/${id}/end/remove`, { method: 'POST', json: { kind: a.kind, id: a.id } }),
   revokeDevice: (id: string) => call<{ revoked: string; signed_out: boolean }>(`/client/devices/${id}`, { method: 'DELETE' }),
-  newPost: (forumId: string, body: { name: string; content: string; applied_tags?: string[] }) => attempted<{ thread: Channel; message: Message }>(newPostsIn(forumId), body),
+  newPost: (forumId: string, body: { name: string; content: string; applied_tags?: string[] }, as?: string) => attempted<{ thread: Channel; message: Message }>(newPostsIn(forumId), body, { as }),
   welcome: (userId: string, again = false) => call<SignInCode>(`/client/users/${userId}/welcome`, { method: 'POST', json: { again } }),
   guildEmojis: (id: string, signal?: AbortSignal) => call<CustomEmojiInfo[]>(`/client/guilds/${id}/emojis`, { signal }),
   patchGuild: (id: string, body: { name: string }) => repeated<Guild>(`/client/guilds/${id}`, { method: 'PATCH', json: body }),

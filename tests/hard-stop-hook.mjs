@@ -50,3 +50,5 @@ process.on('message', ({ arm, report, comes }) => {
   if (report) { on = false; process.send({ steps }) }
 })
 process.channel?.unref()
+// Who tries it is gone: it does not stay behind.
+process.on('disconnect', () => process.exit())
