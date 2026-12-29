@@ -331,9 +331,9 @@ test('what was turned off or removed while no hub ran is asked before a shell is
   }
 }, 60_000)
 
-test('a shell waits while the hub is not private enough or the machine\'s own switch is off, and goes on once both are right', async () => {
+test('a shell waits while the hub has no way to it or the machine\'s own switch is off, and goes on once both are right', async () => {
   for (const [off, on] of [
-    [() => { hub.options.config.localAccess = 'open' }, () => { hub.options.config.localAccess = undefined }],
+    [() => { hub.terminal.hasWay = () => false }, () => { delete (hub.terminal as { hasWay?: unknown }).hasWay }],
     [() => desk.hello(['terminal-switch', 'terminal-keep']), () => desk.hello()],
   ] as const) {
     await open()
@@ -351,6 +351,24 @@ test('a shell waits while the hub is not private enough or the machine\'s own sw
     await waitFor(() => desk.got.some((m) => m.t === 'TERMINAL_KEPT'))
   }
 }, 60_000)
+
+test('at a hub whose own browser is open without a sign-in the shell goes on for the paired device alone', async () => {
+  const { session } = await open()
+  hub.options.config.localAccess = 'open'
+  try {
+    desk.ws!.terminate()
+    await waitFor(async () => (await back()).status === 503)
+    desk.got = []
+    desk.dial()
+    await waitFor(() => desk.got.some((m) => m.t === 'TERMINAL_KEPT'))
+    const at = `http://localhost:${hub.port}`, headers = { origin: at, 'content-type': 'application/json' }
+    const cookie = (await fetch(`${at}/client/auth/local`, { method: 'POST', headers, body: '{}' })).headers.get('set-cookie')!.split(';')[0]!
+    const here = await fetch(`${at}${url()}/back`, { method: 'POST', headers: { ...headers, cookie }, body: '{}' })
+    expect([here.status, await here.text()]).toEqual([409, expect.stringContaining('not_private')])
+    const again = await back()
+    expect([again.status, again.json().session]).toEqual([200, session])
+  } finally { hub.options.config.localAccess = undefined }
+})
 
 test('a device that is somebody else\'s by then does not get the shell back', async () => {
   const { session } = await open()
