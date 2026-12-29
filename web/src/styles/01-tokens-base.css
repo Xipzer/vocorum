@@ -120,6 +120,7 @@
   --ground-card: #121216;
   /* The cards of the first screens (first/first.css), one step off what they lie on. */
   --first-card: var(--group);
+  --start-fill: var(--bg-3);
   /* A voice message's pill, its edge and its speed key: the group's own in this theme. */
   --voice-pill: var(--group);
   --voice-pill-line: var(--group-line);
@@ -339,6 +340,8 @@
   /* What the device keeps for itself at the top of the screen (the clock). Every part asks for it by this name, so
      that a strip laid over the whole page can be added to it here alone. */
   --screen-top: env(safe-area-inset-top, 0px);
+  /* Where the page starts: under the desktop app's title bar (51-title-bar.css), else at the top. */
+  --window-top: 0px;
   /* The foot of every page: how far its last thing ends above what covers the end of it. A page and a panel end that far above
      the home bar, or the window's edge where there is none; a sheet, a drawer and a first screen that far above the glass, or
      above the home bar where that takes more; a list in a card of its own that far above the card's edge. Every foot asks

@@ -16,6 +16,7 @@
   --group-line: #414248;
   --ground-card: #35363b;
   --first-card: var(--group);
+  --start-fill: var(--bg-3);
   /* A voice message's pill as Discord draws it: #3e3f45 with a #494a50 edge, the speed key #494a50. */
   --voice-pill: #3e3f45;
   --voice-pill-line: #494a50;
@@ -98,7 +99,8 @@
   --composer-bg: #393a41;
   --composer-line: #3d3e45;
   --composer-focus-line: #44454c;
-  --composer-placeholder: #6d6f78;
+  /* Discord's own #6d6f78 is 2.3 to 1 on this box. This one reads as well as Dark's does. */
+  --composer-placeholder: #84858e;
   --search-bg: #2e2f35;
   --search-line: #43444a;
   --search-text: #a4a5ab;

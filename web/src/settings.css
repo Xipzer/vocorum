@@ -177,7 +177,7 @@
   color: var(--text-strong);
 }
 /* But for the open page's own, which has a touch of the accent, as the beam beside its sections. */
-.settings-nav-item[aria-current='page'] > svg:first-child {
+.settings-nav-item[aria-current='page']:not(.red) > svg:first-child {
   color: var(--settings-highlight);
 }
 .settings-nav-item.red {
@@ -595,7 +595,7 @@ html[data-chrome]:has(.settings-window) .titlebar {
 .settings-tag {
   padding: 0 6px;
   border-radius: var(--r-inline);
-  background: var(--bg-4);
+  background: var(--button-fill);
   font: 600 11px/16px var(--font);
   color: var(--text-muted);
 }
@@ -2553,7 +2553,6 @@ button.settings-channel.category {
 }
 .colour-swatch.custom {
   background: var(--bg-4);
-  box-shadow: inset 0 0 0 1px var(--line-strong);
   color: var(--text-muted);
   overflow: hidden;
 }

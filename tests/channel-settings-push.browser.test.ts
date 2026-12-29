@@ -139,7 +139,8 @@ test.skipIf(!ready)('opened from the chat itself they come up from the foot and 
     expect(await names(p)).toEqual(expect.arrayContaining(['settings-rise']))
     expect(await names(p)).not.toContain('settings-push')
     await quiet(p)
-    expect(await p.locator('.settings-dim').count()).toBe(1)
+    // It lies over all of the window: a top that no theme set left it without a size.
+    expect(await p.locator('.settings-dim').evaluate((el) => [el.clientWidth - innerWidth, el.clientHeight - innerHeight])).toEqual([0, 0])
     await p.evaluate(async () => {
       history.back()
       while (!document.querySelector('.settings-layer[data-leaving]')) await new Promise(requestAnimationFrame)

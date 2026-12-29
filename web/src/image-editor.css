@@ -158,7 +158,7 @@
   height: 26px;
   border-radius: 50%;
   background: var(--pen);
-  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.3);
+  box-shadow: inset 0 0 0 1px rgb(var(--tint-rgb) / 0.3);
 }
 .image-editor-colour.on::before {
   box-shadow: 0 0 0 2px var(--bg-0), 0 0 0 4px var(--text-strong);
@@ -196,7 +196,7 @@
   height: var(--dot);
   border-radius: 50%;
   background: var(--pen);
-  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.3);
+  box-shadow: inset 0 0 0 1px rgb(var(--tint-rgb) / 0.3);
 }
 .image-editor-size.on {
   box-shadow: inset 0 0 0 2px var(--text-strong);

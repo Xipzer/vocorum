@@ -67,6 +67,7 @@
   width: var(--control-pad);
   height: var(--control-pad);
   border-radius: 50%;
+  box-shadow: inset 0 0 0 1px rgb(var(--tint-rgb) / 0.2);
 }
 .vcard-line {
   margin: 0;

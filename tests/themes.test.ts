@@ -123,11 +123,27 @@ for (const { id, name, file } of THEMES) test(`${name}: every ground and line it
   expect(off.map(([, token, hex]) => `${token} ${hex}`)).toEqual([])
 })
 
+// Light's grounds are nearly white, so a sign or a card that was white as well was not there at all.
+test('what has a ground of its own is seen on what it stands on, in every theme', () => {
+  const STANDS: Array<[what: string, on: string[]]> = [
+    ['--start-fill', ['--bg-2']], ['--first-card', ['--bg-1', '--bg-2']], ['--button-fill', ['--settings-bg', '--sheet']],
+  ]
+  for (const { id, name, file } of THEMES) {
+    const own = values(file, id)
+    const solid = (token: string): string => { const v = own.get(token)!, to = /^var\((--[a-z0-9-]+)\)$/.exec(v); return to ? solid(to[1]!) : v }
+    const over = (of: string, under: string) => {
+      const m = /^rgb\((\d+) (\d+) (\d+) \/ ([\d.]+)\)$/.exec(of)
+      return m ? `#${[1, 3, 5].map((at, i) => Math.round(Number(m[i + 1]) * Number(m[4]) + parseInt(under.slice(at, at + 2), 16) * (1 - Number(m[4]))).toString(16).padStart(2, '0')).join('')}` : of
+    }
+    for (const [what, on] of STANDS) for (const ground of on) expect(contrast(over(solid(what), solid(ground)), solid(ground)), `${name}: ${what} on ${ground}`).toBeGreaterThan(1.04)
+  }
+})
+
 /** A grey a rule may write itself, by file, with the reason: everything else a rule fills or lines comes from a token. */
 const WRITTEN: Record<string, Array<[string, string]>> = {
   'attach-sheet.css': [['#fff', 'the mark on a chosen photo']],
   'composer.css': [['#fff', 'the knob of a slider'], ['#000', 'a press darkens the accent']],
-  'image-editor.css': [['#fff', 'the crop, over a picture'], ['rgb(255 255 255', 'a ring round a colour to draw with']],
+  'image-editor.css': [['#fff', 'the crop, over a picture'], ['rgb(255 255 255', 'its thirds, over a picture']],
   'media.css': [['#000', 'behind a picture or a film'], ['#141414', 'the strip under a picture'], ['rgb(255 255 255', 'the track of a film'], ['rgb(152 152 160', "the line of the strip of new messages, over the accent's own fill"]],
   'profile.css': [['rgb(255 255 255', "a ring over the person's own colour"]],
   'settings.css': [['#fff', 'paper under a code, and a knob'], ['#99aab5', 'a role without a colour']],

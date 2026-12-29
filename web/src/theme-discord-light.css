@@ -15,7 +15,10 @@
   --group: #fbfbfb;
   --group-line: #ceced2;
   --ground-card: #ffffff;
-  --first-card: var(--bg-1);
+  /* A card on a first screen and the round sign a chat starts with stand on the frame, the chat or a card, all nearly
+     white: the grey of a plain button is seen on each. */
+  --first-card: var(--button-fill);
+  --start-fill: var(--button-fill);
   /* A voice message's pill as Discord draws it: #efeff0 with a #d6d6d9 edge, the speed key #e4e4e6. */
   --voice-pill: #efeff0;
   --voice-pill-line: #d6d6d9;

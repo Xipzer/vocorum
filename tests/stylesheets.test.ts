@@ -656,7 +656,7 @@ test('figures of one width are for numbers, never for words that run on', () => 
 test('no sign in the list of Settings has a colour of its own but the open page’s', () => {
   const rules = [...fs.readFileSync(path.join(dir, 'settings.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^{}]*)\}/g)]
   const own = rules.filter(([, of, says]) => /\.settings-(nav-item|phone-row)\b/.test(of!) && /data-icon|nth-|aria-current/.test(of!) && /svg/.test(of!) && /(^|[\s;])(color|fill|stroke|opacity):/.test(says!))
-  expect(own.map(([, of]) => of!.trim())).toEqual([".settings-nav-item[aria-current='page'] > svg:first-child"])
+  expect(own.map(([, of]) => of!.trim())).toEqual([".settings-nav-item[aria-current='page']:not(.red) > svg:first-child"])
 })
 
 // Backup, Setup and health and Updates each had a map of their own, or none, and the same tick was then another green.
