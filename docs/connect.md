@@ -47,6 +47,8 @@ Whether a message is there already is told by its writer's own number of it. Wha
 - A file is fetched in pieces and checked against its sum before the message with it appears. One with more than 300 KB comes beside the
   chat, so what is written after it does not wait, and goes on after a cut where it was. Until all of it is there the message says "Not delivered yet" to its writer. One file can have up to 500 MB, all of a friend's in a day 5 GB.
 - The box keeps 30 days. A backup older than that, put back, leaves out what was said between.
+- Two copies of one hub that are both on (an old computer beside its backup on a new one) share one key: the friend reaches the one that came
+  last. What the friend writes reaches the other when it is alone again, and what waited there goes then. Neither shows what the person wrote in the other.
 - A backup put back opens no link again. A friend you disconnected since is connected again, unless their hub has heard of it.
 
 ## A call

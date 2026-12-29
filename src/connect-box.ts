@@ -264,12 +264,25 @@ export class FriendBox {
       }
       // It has heard less than was known here (its backup came back), or more (this one's did, or an answer was lost).
       if (a.ok || a.why !== 'other' || !Number.isSafeInteger(n) || (n as number) < 0 || n === f.acked || ++back > 3) throw new Error('busy')
+      if ((n as number) > f.acked) await this.ahead(f, n as number)
       await this.friends.save(f, { acked: n as number })
     }
     if (f.state !== 'on') return
     if (f.still.length) this.later(`still ${f.id}`, LOOKS, () => { this.fresh.add(f.id); this.pump(f) })
     if (this.told.has(f.id)) await this.tell(f)
     await this.db.execute({ sql: 'DELETE FROM friend_box WHERE friend = ? AND n <= ? AND n < ?', args: [f.id, f.acked, (Date.now() - KEPT_MS) * 1000] })
+  }
+
+  /** He has heard further than what still waits here. By a number of this box he has heard that too, and the answer was lost. By any other,
+   *  a second copy of this hub spoke with him: what waits here goes behind it, and what he has already he knows by its writer's number. */
+  private ahead(f: Friend, n: number) {
+    return this.turn(f.id, async () => {
+      const [row] = (await this.db.execute({ sql: 'SELECT min(n) AS low, max(n) AS high, max(n = ?) AS ours FROM friend_box WHERE friend = ? AND n > ?', args: [n, f.id, f.acked] })).rows
+      if (row?.['low'] == null || Number(row['ours']) || Number(row['low']) > n) return
+      const on = Math.max(Date.now() * 1000, f.last + 1, n + 1) - Number(row['low'])
+      await this.db.execute({ sql: 'UPDATE friend_box SET n = n + ? WHERE friend = ? AND n > ?', args: [on, f.id, f.acked] })
+      f.last = Number(row['high']) + on
+    })
   }
 
   private async writtenAt(id: string) { return (await this.prisma.message.findUnique({ where: { id }, select: { timestamp: true } }))?.timestamp ?? Date.now() }

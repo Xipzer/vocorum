@@ -302,6 +302,22 @@ test('what was written while the other was away says when it was written, and st
   expect(first!.content).toBe('from last night')
 })
 
+test('two copies of one hub were on: what waited in the one goes, though the other has said something newer since', { timeout: 60_000 }, async () => {
+  await Promise.all([sam, robin].map((s) => s.hub.friends.stop()))
+  await sam.say('waits in this copy')
+  await sam.say('and this too')
+  // The other copy's word has come, with a number this one never gave.
+  const f = robin.friend(), there = sam.friend().last + 7
+  f.heard = there
+  await robin.hub.store.db.execute({ sql: 'UPDATE friends SET heard = ? WHERE id = ?', args: [there, f.id] })
+  await Promise.all([sam, robin].map((s) => s.hub.friends.start()))
+  await reads(robin, 'friend: and this too')
+  expect((await robin.chat()).filter((l) => /this/.test(l)).slice(-2)).toEqual(['friend: waits in this copy', 'friend: and this too'])
+  await sam.say('and on it goes')
+  await reads(robin, 'friend: and on it goes')
+  expect(await sam.hub.friends.box.waiting(sam.friend())).toEqual([])
+})
+
 test('a large file is on its way until all of it is there, also after a restart here', { timeout: 90_000 }, async () => {
   const f = () => sam.friend(), up = await put(sam, 'slow.bin', crypto.randomBytes(2_000_000)), ask = robin.hub.friends.ask.bind(robin.hub.friends)
   const waiting = async () => (await sam.device.json('/client/friends')).friends[0].waiting as string[]
