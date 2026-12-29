@@ -330,3 +330,40 @@ test.skipIf(!behaviour)('an agent\'s model, its reasoning and how full its conte
     await look(['Claude Sonnet 5', 'Low', '9% used'])
   } finally { await desk.context().close(); await phone.context().close() }
 }, 180_000)
+
+test.skipIf(!behaviour)('a login: Machines and the page of its limits say the same of it, in numbers, state and time', async () => {
+  const H = 3_600_000, now = Date.now(), bot = await f.hub.store.addBot('beta')
+  await f.hub.reload()
+  const login = (who: string, used: number, more: object = {}, resets_at = now + 3 * H) => ({ id: `claude:${who}`, provider: 'Claude', kind: 'plan', name: 'Max', account: `${who}@example.test`, status: 'ok', active: false, threads: [], read_at: now - H,
+    limits: [{ id: 'five_hour', label: '5-hour limit', used, window: 5 * H, resets_at }], ...more })
+  const told = await fetch(`${f.hub.localUrl}/hub/usage/plans`, { method: 'PUT', headers: { authorization: `Bot ${bot.clientId}:${bot.secret}`, 'content-type': 'application/json' }, body: JSON.stringify({ accounts: [
+    login('slept', 96, {}, now - H / 2), login('ended', 20, { active: true, ends_at: now - H / 2 }), login('nearly', 99.6), login('refused', 98, { status: 'limited', since: now - H, until: now - H / 2 }), login('well', 30, { ends_at: now + 2 * H }),
+  ] }) })
+  expect(told.status).toBe(200)
+  const p = await open('desktop', home.id)
+  try {
+    const panel = await openDashboardTab(p, 'Usage'), who = ['slept', 'ended', 'nearly', 'refused', 'well']
+    const line = (name: string) => panel.locator('.db-account').filter({ hasText: name })
+    await line('well').waitFor()
+    const short = Object.fromEntries(await Promise.all(who.map(async (name) => [name, [await line(name).locator('.db-account-num').textContent({ timeout: 500 }).catch(() => null), await line(name).locator('.db-account-when').textContent()]])))
+    const room = (await panel.innerText()).match(/(\d+) with room/)?.[1]
+    await f.go(p, '#/x/usage')
+    const account = (name: string) => p.locator('.pl-account').filter({ hasText: new RegExp(`^\\s*${name}`) })
+    await account('well').waitFor()
+    const long = Object.fromEntries(await Promise.all(who.map(async (name) => [name, (await account(name).innerText()).replace(/\s+/g, ' ')])))
+    expect(short['slept']).toEqual([null, 'Reset'])
+    expect(long['slept']).toMatch(/Reset · read/)
+    expect(long['slept']).not.toMatch(/%/)
+    expect(short['ended']![1]).toBe('Sign in again')
+    expect(long['ended']).toMatch(/Sign in again|Signed out/)
+    expect(long['ended']).not.toMatch(/Fine/)
+    expect(short['nearly']![0]).toBe('99%')
+    expect(long['nearly']).toMatch(/99% used · 1% left/)
+    // Two hours can lead into the next day.
+    expect(short['well']![1]).toMatch(/^Ends (\d\d:\d\d|tomorrow)$/)
+    expect(long['well']).toMatch(/Ends (tomorrow )?\d\d:\d\d/)
+    // Not the one that is signed out, nor the one refused at its last reading.
+    expect(room).toBe('3')
+    expect(await p.locator('.pl-headline').textContent()).toMatch(/^3 of (your )?5 accounts have room/)
+  } finally { await p.context().close() }
+}, 90_000)

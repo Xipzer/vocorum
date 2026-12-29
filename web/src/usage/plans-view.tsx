@@ -8,7 +8,10 @@ import { useEffect, useRef, useState } from 'react'
 import { call } from '../api.ts'
 import { actionNeeded, LoginMeasure, capped, endThere, limitMoney, LIMITS_UNKNOWN, NoPlan, ownLimitText, spendText, stands } from '../Accounts.tsx'
 import { signIns } from '../account-actions.ts'
-import { useFleetOrder } from '../dashboard-reports.ts'
+import { useStanding } from '../dashboard-reports.ts'
+import { hubNow } from '../hub-clock.ts'
+import { every } from '../seconds.ts'
+import { whileSeen } from '../while-seen.ts'
 import { UsageLimit } from '../KeyLimit.tsx'
 import { signInAt } from '../login.tsx'
 import { signInWhere } from '../SignInAll.tsx'
@@ -22,9 +25,9 @@ import { ProviderMark } from '../providers.tsx'
 import { below, Sheet, type SheetSpec } from '../Sheet.tsx'
 import { store, useMachineName, useStore } from '../store.ts'
 import { UsageBar } from '../UsageBar.tsx'
-import { activeOn, asOf, balanceText, creditPage, device as deviceOf, elapsed, headline, inOrder, kindLine, lastLimited, limitMeasure, limitState, moment, named, ownLimits, pastOwnLimits, placed, resets, rolling, runsOutAt, share, signedOutOn, stateOf, stateText, usedLeft, week, type PlanAccount, type PlanLimit } from '../plans.ts'
-import { InRows, SideBySide, threadCount } from './computers.tsx'
-import { withRoom } from '../plans.ts'
+import { activeOn, balanceText, creditPage, device as deviceOf, elapsed, headline, inOrder, kindLine, lastLimited, limitMeasure, limitState, moment, named, ownLimits, pastOwnLimits, resets, rolling, runsOutAt, share, signedOutOn, stateOf, stateText, usedLeft, week, type PlanAccount, type PlanLimit } from '../plans.ts'
+import { InRows, noteThere, SideBySide, threadCount } from './computers.tsx'
+import { whole, withRoom } from '../plans.ts'
 import { Behind, Group, Item, Thing } from '../SettingsKit.tsx'
 import { Cards } from '../PushesHere.tsx'
 import { MachineFace } from '../MachineFace.tsx'
@@ -45,19 +48,18 @@ function Limit({ limit, own, now, runs, wrong }: Wrong & { limit: PlanLimit; /**
   const out = state === 'stopped' || !runs ? null : runsOutAt(limit, now)
   // On the bar itself: how much is used against how much of its window has passed.
   const gone = rolling(limit) ? null : elapsed(limit, now)
-  const pace = gone === null ? text.used : `${text.used}, ${Math.round(gone * 100)}% of the window gone`
+  const pace = gone === null || !text.used ? text.used : `${text.used}, ${Math.round(gone * 100)}% of the window gone`
   return (
     <div className={`pl-limit ${state}`} role="listitem">
       <span className="pl-label" title={limit.label}>
         {limit.label}
       </span>
-      <UsageBar className="pl-track" value={used} measure={limitMeasure(limit)} tone={wrong ? 'stopped' : undefined} marks={own} label={`${limit.label} used`} said={`${text.used}, ${text.left}`} title={pace} />
+      <UsageBar className="pl-track" value={used} measure={limitMeasure(limit)} tone={wrong ? 'stopped' : undefined} marks={own} label={`${limit.label} used`} said={text.used ? `${text.used}, ${text.left}` : when!.words} title={pace || undefined} />
       <span className="pl-numbers num">
-        <b>{text.used}</b>
-        <span className="pl-left"> · {text.left}</span>
+        {text.used && <><b>{text.used}</b><span className="pl-left"> · {text.left}</span></>}
       </span>
       <span className="pl-when">
-        <span className="pl-reset" data-used={limit.limit ? text.used : `${Math.round(used)}%`}>
+        <span className="pl-reset" data-used={!text.used ? undefined : limit.limit ? text.used : `${whole(used)}%`}>
           {when?.words}
         </span>
         {out ? <span className="pl-at ahead">runs out about {moment(out, now)}</span> : when?.at ? <span className="pl-at num">{when.at}</span> : null}
@@ -195,7 +197,7 @@ function Login({ account, all, now, onOpen, onLimit }: { account: PlanAccount; a
         <Thing picture={<Mark of={account} size={34} />} name={name}>{kindLine(account)}</Thing>
         {state && <Group><Item label={state.replace(/ until .*| since .*/, '')} line edge="warn" value={account.until ? `until ${moment(account.until, now)}` : account.since ? moment(account.since, now) : undefined} />{more && <Item label="Add credit" opens={() => openOutside(more)} outside />}</Group>}
         {(account.limits.length > 0 || cap || account.balance) && <Group>
-          {account.limits.map((l) => limit(l.label, l, [l.limit ? usedLeft(l).used : `${Math.round(share(l))}%`, resets(l, now)?.words.replace(/^(resets|back) in /, '')].filter(Boolean).join(' · '), l === week(account) ? ownLimits(account) : undefined))}
+          {account.limits.map((l) => limit(l.label, l, [l.last_read !== undefined ? '' : l.limit ? usedLeft(l).used : `${whole(share(l))}%`, resets(l, now)?.words.replace(/^resets in /, '')].filter(Boolean).join(' · '), l === week(account) ? ownLimits(account) : undefined))}
           {cap && limit('Spent', cap.limit, cap.used)}
           {account.balance && <Item label="Credit" line value={balanceText(account.balance)} />}
         </Group>}
@@ -203,8 +205,8 @@ function Login({ account, all, now, onOpen, onLimit }: { account: PlanAccount; a
           {account.machines.map((m) => {
             const threads = account.threads.filter((t) => t.machine === m), away = account.status === 'login' || out.includes(m), again = away ? signInAt(m) : undefined, ends = endThere(account, all, now, m)
             return threads.length && !away
-              ? <Item key={m} lead={<MachineFace machine={m} named />} label={machineName(m)} note={ends} value={threadCount(threads.length)} opens={() => list(m, threads)} />
-              : <Item key={m} lead={<MachineFace machine={m} named />} label={machineName(m)} note={ends} line value={again ? undefined : away ? 'Signed out' : ends ? undefined : using.includes(m) ? 'In use' : 'Saved'}>{again && <button type="button" className="button" onClick={() => again()}>Sign in</button>}</Item>
+              ? <Item key={m} lead={<MachineFace machine={m} named />} label={machineName(m)} note={noteThere(account, m, ends)} value={threadCount(threads.length)} opens={() => list(m, threads)} />
+              : <Item key={m} lead={<MachineFace machine={m} named />} label={machineName(m)} note={noteThere(account, m, ends)} line value={again ? undefined : away ? 'Signed out' : ends ? undefined : using.includes(m) ? 'In use' : 'Saved'}>{again && <button type="button" className="button" onClick={() => again()}>Sign in</button>}</Item>
           })}
         </Group>
         {(loose.length > 0 || account.own_limit_on) && <Group>
@@ -229,12 +231,14 @@ function Away({ account, all, ...rest }: Parameters<typeof Account>[0]) {
 }
 
 export function Plans({ onOpen }: { onOpen: (id: string) => void }) {
-  const [accounts, setAccounts] = useState<PlanAccount[] | null>(() => { const was = kept.get(''); return was ? asOf(was, Date.now()) : null })
-  const fleet = useFleetOrder(), nameOf = useMachineName(), phone = useMediaQuery(PHONE)
+  const [report, setReport] = useState<PlanAccount[] | null>(() => kept.get('') ?? null), accounts = useStanding(report)
+  const nameOf = useMachineName(), phone = useMediaQuery(PHONE)
   const [error, setError] = useState<string | null>(null)
   const [again, setAgain] = useState(0)
-  const [now, setNow] = useState(Date.now()), times = useTimes()
-  useEffect(() => setNow(Date.now()), [times])
+  // Its times go on also while nothing is heard, by the hub's clock, as they do on Machines.
+  const [now, setNow] = useState(hubNow), times = useTimes()
+  useEffect(() => setNow(hubNow()), [times, accounts])
+  useEffect(() => every(30_000, () => setNow(hubNow())), [])
   // The login as it was when asked, and not with its line: that one is another as soon as another machine reads the login,
   // and what is being typed went with it.
   const [limiting, setLimiting] = useState<{ a: PlanAccount; ask: number } | null>(null)
@@ -249,21 +253,20 @@ export function Plans({ onOpen }: { onOpen: (id: string) => void }) {
             (a) => {
               kept.set('', a.accounts)
               silent.current = a.silent
-              if (live) (setAccounts(asOf(a.accounts, Date.now())), setError(null), setNow(Date.now()))
+              if (live) (setReport(a.accounts), setError(null))
             },
             (e: Error) => {
               if (refused(e)) kept.drop('')
-              if (live) (refused(e) && setAccounts(null), setError(couldNotRead('Couldn’t load the limits.', e)))
+              if (live) (refused(e) && setReport(null), setError(couldNotRead('Couldn’t load the limits.', e)))
             },
           )
-        : setAccounts([])
-    read()
+        : setReport([])
     // Limits move while agents work: read again each minute the page is in front, and on a reconnect.
-    const timer = window.setInterval(() => document.visibilityState === 'visible' && read(), 60_000)
+    const unwatch = whileSeen(read, 60_000)
     const off = store.onEvent((type) => void ((type === 'RESYNC' || type === 'USAGE_PLANS') && read()))
     return () => {
       live = false
-      window.clearInterval(timer)
+      unwatch()
       off()
     }
   }, [again])
@@ -273,7 +276,7 @@ export function Plans({ onOpen }: { onOpen: (id: string) => void }) {
   if (!accounts) return error ? failed : <Outlines of={phone ? 'plan line' : 'plan'} label="Loading the limits" />
   if (accounts.length === 0)
     return <NoPlan silent={silent.current} />
-  const all = placed(accounts, fleet), ordered = inOrder(all), past = pastOwnLimits(all, nameOf)
+  const all = accounts, ordered = inOrder(all), past = pastOwnLimits(all, nameOf)
   // One he has to sign in to again stands with the others, first of them; what nothing runs on is folded away.
   const signedOut = ordered.filter((a) => a.status === 'login' && !actionNeeded(a))
   if (phone) return (

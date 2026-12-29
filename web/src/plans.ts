@@ -84,6 +84,9 @@ export const share = (l: PlanLimit) => Math.max(0, Math.min(100, l.limit ? (l.us
 /** What a limit measures: one for some hours or a day, or the long one, which one that does not say its length counts as. */
 export const limitMeasure = (l: PlanLimit) => (l.window && l.window < 2 * 86_400_000 ? 'session' : 'week')
 
+/** A share as a whole number: 100 is said only of a limit that is reached. */
+export const whole = (used: number) => (used >= 100 ? 100 : Math.min(99, Math.round(used)))
+
 /** The limit nearest its end, or null when the account reports none. */
 export const tightest = (a: PlanAccount) => a.limits.reduce<PlanLimit | null>((best, l) => (!best || share(l) > share(best) ? l : best), null)
 
@@ -127,7 +130,7 @@ export function stateOf(a: PlanAccount): PlanState {
   if (a.status !== 'ok') return 'stopped'
   if (atOwnLimit(a)) return 'ok'
   const t = tightest(a)
-  return t && share(t) >= CLOSE ? 'close' : 'ok'
+  return t && whole(share(t)) >= CLOSE ? 'close' : 'ok'
 }
 
 /** How much of its monthly limit a key has spent, in per cent; past 100 when it is over. Nothing stops there. */
@@ -163,7 +166,7 @@ export function inFleetOrder(machines: string[], fleet: readonly string[]): stri
 export const placed = (accounts: PlanAccount[], fleet: readonly string[]) => accounts.map((a) => ({ ...a, machines: inFleetOrder(a.machines, fleet), ...(a.active_on && { active_on: inFleetOrder(a.active_on, fleet) }), ...(a.own_limit_on && { own_limit_on: inFleetOrder(a.own_limit_on, fleet) }) }))
 
 /** What a share of 100 says by itself. */
-export const stateAt = (used: number): PlanState => (used >= 100 ? 'stopped' : used >= CLOSE ? 'close' : 'ok')
+export const stateAt = (used: number): PlanState => (used >= 100 ? 'stopped' : whole(used) >= CLOSE ? 'close' : 'ok')
 export const limitState = (l: PlanLimit): PlanState => stateAt(share(l))
 
 const RANK: Record<PlanState, number> = { stopped: 0, close: 1, ok: 2 }
@@ -249,7 +252,9 @@ const short = (n: number) => (n >= 1_000_000 ? `${+(n / 1_000_000).toFixed(1)}M`
 /** How much is used and how much is left: "62% used · 38% left", or in a counted limit's own numbers. */
 export function usedLeft(l: PlanLimit): { used: string; left: string } {
   if (l.limit) return { used: `${short(l.used)} of ${short(l.limit)}`, left: `${short(Math.max(0, l.limit - l.used))} left` }
-  const used = Math.round(share(l))
+  // Its limit has reset since: nothing is known of it but that.
+  if (l.last_read !== undefined) return { used: '', left: '' }
+  const used = whole(share(l))
   return { used: `${used}% used`, left: `${100 - used}% left` }
 }
 

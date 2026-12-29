@@ -323,7 +323,7 @@ button.pl-uses {
     text-align: right;
     color: var(--text-muted);
   }
-  .pl-limit .pl-reset::before {
+  .pl-limit .pl-reset[data-used]::before {
     content: attr(data-used) ' · ';
     font-weight: 500;
     color: var(--text-strong);

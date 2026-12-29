@@ -144,3 +144,13 @@ test('the week is the longest window over every model', () => {
   expect(ownLimitOn({ all: 70, on: { desk: 50 } }, 'Desk')).toBe(50)
   expect(ownLimitOn({ on: { desk: 50 } }, 'laptop')).toBeUndefined()
 })
+
+test('a machine that is away is still at it, as agents there will find it', async () => {
+  await put(String((await line())['id']), { all: 30 })
+  await report('laptop', [login('claude:lap', 'sam', 71), login('claude:lap2', 'harbour', 20)])
+  const before = await line()
+  expect(before['at_own_limit']).toContain('laptop')
+  await bots['laptop']!.client.destroy()
+  await expect.poll(() => t.hub.queues.connected('laptop')).toBe(false)
+  expect(await line()).toMatchObject({ own_limit_on: before['own_limit_on'], at_own_limit: before['at_own_limit'] })
+})

@@ -75,6 +75,8 @@ export type PlanAccount = {
   /** Paid use beyond the plan: on or off, and this month's use against its cap. */
   extra?: { enabled: boolean; used?: number; limit?: number }
   threads: Array<{ id: string; name: string; working?: boolean }>
+  /** It had no room when it was last read, and that refusal has ended since. */
+  reset_since?: true
   /** The last refusal: when, for how long (ms, when its end is known), and what it covered. */
   last_limited?: { at: number; ms?: number; limit?: string; model?: string } | null
   read_at: number
@@ -185,6 +187,8 @@ function withAccount(a: Reported): Reported {
 const stands = (a: Reported, now: number) => a.status !== 'ok' && !(typeof a.until === 'number' && a.until <= now)
 // A key is the same one everywhere: refused on one machine, it is refused.
 const signIn = (a: Reported) => (a.kind === 'plan' ? OUT.find((status) => status === a.status) : undefined)
+// One whose own end has passed is over, before its machine finds that out (as login-news.ts tells it). By its age alone it may go on.
+const ended = (a: Reported, now: number) => a.kind === 'plan' && a.status === 'ok' && a.ends_at !== undefined && !a.ends_about && a.ends_at <= now
 
 const onEach = (held: Held[]) => Map.groupBy(held, (h) => h.machine.toLowerCase())
 const spelled = (held: Held[]) => [...new Set(held.map((h) => h.machine))].sort((a, b) => a.localeCompare(b))
@@ -351,9 +355,17 @@ export class PlanUsage {
   private lines(active: ReadonlyMap<string, string>, now: number) {
     const held = [...this.reports].flatMap(([key, { accounts, at }]): Held[] => {
       const machine = active.get(key)
-      return machine ? accounts.map(withAccount).map((a) => ({ machine, at, a, out: stands(a, now) ? signIn(a) : undefined })) : []
+      return machine ? accounts.map(withAccount).map((a): Reported => (ended(a, now) ? { ...a, status: 'login', since: a.ends_at! } : a)).map((a) => ({ machine, at, a, out: stands(a, now) ? signIn(a) : undefined })) : []
     })
     return [...Map.groupBy(held, (h) => lineOf(h.a)).values()]
+  }
+
+  // Whether a machine's agents go by his own limits. One that is away does as it did: what he set holds there when it is back.
+  private readonly goneBy = new Set<string>()
+  private goesBy(machine: string) {
+    if (this.hub.queues.shows(machine, OWN_LIMIT_FEATURE)) this.goneBy.add(machine)
+    else if (this.hub.queues.connected(machine)) this.goneBy.delete(machine)
+    return this.goneBy.has(machine)
   }
 
   // The line's id for what a machine reports under an id of its own.
@@ -394,13 +406,15 @@ export class PlanUsage {
       const out = [...onEach(held).values()].map(best).flatMap(({ machine, a, out }) => (out ? [{ machine, status: out, ...(a.since !== undefined && { since: a.since }) }] : [])).sort((a, b) => a.machine.localeCompare(b.machine))
       // No refusal stands: usable, also when the newest report is a refusal whose time has passed.
       const state: Pick<Reported, 'status' | 'since' | 'until' | 'limited_by'> = first.out ? { status: first.out, since: first.a.since } : refused ?? (last.status === 'ok' ? last : { status: 'ok' })
+      // It had no room when it was last read, and may have some since.
+      const since = !first.out && !refused && last.status === 'limited' && !lifted(last, readings)
       const month = last.kind === 'key' ? this.keyLimits.get(limitKey(last)) : undefined
       const ends = last.kind === 'plan' ? spelled(held).flatMap((machine) => {
         const end = endOn(lineOf(last), on.get(machine)!, now)
         return end ? [{ machine, ...end, ...(end.then && { then: idOf.get(end.then)! }) }] : []
       }) : []
       const own = last.kind === 'plan' ? this.ownLimits.get(limitKey(last)) : undefined, week = theWeek(last.limits)
-      const goBy = last.kind === 'plan' && week ? spelled(held).filter((m) => this.hub.queues.shows(m.toLowerCase(), OWN_LIMIT_FEATURE)) : []
+      const goBy = last.kind === 'plan' && week ? spelled(held).filter((m) => this.goesBy(m.toLowerCase())) : []
       const past = week?.resets_at && week.resets_at <= now
       const at = goBy.filter((m) => week && !past && (week.used / (week.limit || 100)) * 100 >= (ownLimitOn(own, m) ?? Infinity))
       const spent = held.flatMap(({ a, at }) => (a.spend ? [{ spend: a.spend, at }] : []))
@@ -416,6 +430,7 @@ export class PlanUsage {
         ...(goBy.length > 0 && { own_limit_on: goBy }),
         ...(at.length > 0 && { at_own_limit: at }),
         ...((using.length > 0 || last.active !== undefined) && { active: using.length > 0 }),
+        ...(since && { reset_since: true as const }),
         machines: spelled(held),
         ...((using.length > 0 || last.active !== undefined) && { active_on: spelled(using) }),
         ...(out.length > 0 && { out }),

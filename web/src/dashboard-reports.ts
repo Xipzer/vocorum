@@ -92,9 +92,8 @@ function ownerReport<Reply, Value>(name: string, feature: string, path: string, 
       if (next === allowedBy) return
       allowedBy = next
       if (allowedBy === undefined) return stop()
-      if (typeof trigger === 'number') {
-        unwatch ??= whileSeen(() => void read(), trigger)
-      } else void read()
+      if (!unwatch) unwatch = whileSeen(() => void read(), typeof trigger === 'number' ? trigger : 60_000)
+      else if (typeof trigger !== 'number') void read()
     }
     const off = store.subscribe(sync)
     const snapshots = store.onMachineSnapshot(removed => {
@@ -160,6 +159,7 @@ let silentPlans: string[] | undefined
 export const usePlansSilent = () => { usePlanReport(); return silentPlans }
 export const PLAN_ACCOUNT_FEATURE = 'plan-account'
 const { useReport: usePlanReport, useEarlier: usePlansEarlier, useAsking: usePlansAsked, useFailed: usePlansFailed, again: readPlansAgain, current: actionAccounts, guard: guardAccountAction } = ownerReport<{ accounts: PlanAccount[]; silent?: string[] }, PlanAccount[] | null>(
+  // Told of every report. What changes without one, as a day that turns or a computer that goes, is seen within a minute.
   'plans', 'plan-usage', '/client/usage/plans', 'USAGE_PLANS', null, (_, reply) => { silentPlans = reply.silent; return reply.accounts },
   (accounts, removed) => accounts?.filter(a => !a.machines.some(name => removed.has(name))) ?? null,
   () => store.data.state?.hub_owner === true && !!store.data.state.features?.includes(PLAN_ACCOUNT_FEATURE))
@@ -169,8 +169,9 @@ export { usePlansEarlier, actionAccounts, guardAccountAction, usePlansAsked, use
 export const useFleetOrder = () => useStore((d) => (d.machines.length ? d.machines.map((m) => m.name) : (d.state?.machines ?? [])), (a, b) => a.length === b.length && a.every((name, i) => name === b[i]))
 
 /** The accounts as they stand now: a report is older than the moment one of its limits resets. */
-export function usePlans() {
-  const report = usePlanReport()
+export const usePlans = () => useStanding(usePlanReport())
+/** Any report of them, by the hub's clock, and again the moment that says something else. */
+export function useStanding(report: PlanAccount[] | null) {
   const [turn, setTurn] = useState(0), fleet = useFleetOrder()
   const accounts = useMemo(() => report && placed(asOf(report, hubNow()), fleet), [report, turn, fleet])
   useEffect(() => {

@@ -9,5 +9,7 @@ const FEATURE = 'session-retrying'
 /** The failed run waits to retry by itself. */
 export const waitsToRetry = (s: SessionSummary | undefined) => s?.state === 'failed' && s.retrying === true && store.data.state?.features?.includes(FEATURE) === true
 
+// The reason can be that alone, with its time or without (run-words.ts).
+const AGAIN = /^(?:Waiting to try again\.?|Trying again)/
 /** "Waiting to retry: <why>" for such a run, the bare reason for any other failure. */
-export const failureLine = (s: SessionSummary | undefined, reason: string | undefined) => (waitsToRetry(s) ? (reason ? `Waiting to retry: ${reason}` : 'Waiting to retry') : reason)
+export const failureLine = (s: SessionSummary | undefined, reason: string | undefined) => (waitsToRetry(s) ? (reason ? `Waiting to retry${AGAIN.test(reason) ? reason.replace(AGAIN, '') : `: ${reason}`}` : 'Waiting to retry') : reason)

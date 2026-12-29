@@ -135,3 +135,19 @@ test('which logins need him, and what is gone on with', () => {
   expect(endOn('a', set({ ends_at: now + DAY }).slice(0, 1), now)).toEqual({ at: now + DAY })
   expect(needed(set({ ended: true }).slice(0, 1), now)[0]!.stays).toBe(false)
 })
+
+test('a sign-in whose end has passed is out before its machine finds that out; by its age alone it goes on', async () => {
+  const past = Date.now() - 60_000
+  await report('Desk', [plan('sam', { active: true, ends_at: past }), plan('harbour', { ends_at: past, ends_about: true })])
+  await report('laptop', [])
+  expect(await line('sam')).toMatchObject({ status: 'login', since: past })
+  expect(await line('harbour')).toMatchObject({ status: 'ok' })
+})
+
+test('a refusal that has ended since the last reading left nothing known of the room there is', async () => {
+  const until = Date.now() - 60_000
+  await report('Desk', [plan('sam', { active: true, status: 'limited', since: until - 60_000, until })])
+  expect(await line('sam')).toMatchObject({ status: 'ok', reset_since: true })
+  await report('Desk', [plan('sam', { active: true })])
+  expect(await line('sam')).not.toHaveProperty('reset_since')
+})

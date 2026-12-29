@@ -39,6 +39,9 @@ export function SideBySide({ account }: Pick<Props, 'account'>) {
 
 const FEW = 4, SHOWN = 3
 
+/** Under a computer's name: that the login is at his own limit there, and when it ends. */
+export const noteThere = (a: PlanAccount, machine: string, ends?: string) => [a.status === 'ok' && atOwnLimit(a, machine) && AT_OWN_LIMIT, ends].filter(Boolean).join(' · ') || undefined
+
 export function InRows({ account, all: accounts, now, onThreads }: Props) {
   const [all, setAll] = useState(false), list = useRef<HTMLUListElement>(null)
   // The page's own glide does not reach this deep: what "3 more" brings, and a computer whose threads end.
@@ -69,7 +72,7 @@ export function InRows({ account, all: accounts, now, onThreads }: Props) {
       {shown.map((m) => (
         <li key={m}>
           <MachineFace machine={m} named />
-          <span className="pl-row-name">{name(m)}{ends(m) && <small>{ends(m)}</small>}</span>
+          <span className="pl-row-name">{name(m)}{noteThere(account, m, ends(m)) && <small>{noteThere(account, m, ends(m))}</small>}</span>
           {does(m)}
         </li>
       ))}

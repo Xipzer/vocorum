@@ -28,8 +28,8 @@ export function resumeControl(customId: unknown): ResumeControl | null {
   return { attempt, cause: cause as ResumeCause, model: rest.join(':') || null }
 }
 
-// "-# retrying in 2m (attempt 3): …", its time written out or as <t:…> markup.
-const RETRY = /^\s*(?:-#\s+)?retrying\s+(in \d+[dhms](?: \d+[hms])?)[^(]*\(attempt #?(\d+)\)/
+// "-# retrying in 2m (attempt 3): …", its time written out or as <t:…> markup, which every line elsewhere writes out by its reader's clock.
+const RETRY = /^\s*(?:-#\s+)?retrying\s+(?:(in \d+[dhms](?: \d+[hms])?)|<t:(\d{1,11}):R>)[^(]*\(attempt #?(\d+)\)/
 
 // A try that failed, with the next one seconds away: "-# retrying in 4s (attempt 2): <the provider's words>", formerly
 // "⬦ <the provider's words> - retrying in 4s (attempt #2)". A longer wait has its time after "at" or as <t:…> markup.
@@ -61,5 +61,5 @@ function stopWords(components: unknown, content: string): string | null {
   const cause = CAUSES.find((c) => found.has(c))
   if (!cause) return null
   const retry = cause === 'wait' ? RETRY.exec(content) : null
-  return retry ? `Trying again ${retry[1]} (attempt ${retry[2]}).` : WORDS[cause]
+  return retry ? `Trying again ${retry[1] ?? `<t:${retry[2]}:f>`} (attempt ${retry[3]}).` : WORDS[cause]
 }

@@ -8,7 +8,7 @@ import { Dialog } from './Dialog.tsx'
 import { FormError } from './ErrorNote.tsx'
 import { failureText } from './failure.ts'
 import { MachineFace } from './MachineFace.tsx'
-import { ownLimit, share, week, type PlanAccount } from './plans.ts'
+import { ownLimit, share, week, whole, type PlanAccount } from './plans.ts'
 import { store, useMachineName } from './store.ts'
 import { UsageBar } from './UsageBar.tsx'
 import { Waits } from './WaitRing.tsx'
@@ -109,7 +109,7 @@ export function UsageLimit({ account, name, onClose }: { account: PlanAccount; n
     <LimitDialog account={account} title="Usage limit" name={name} set={account.own_limit && { week: account.own_limit }} amount={amount} onClose={(away) => { if (!away) (doneAll(), doneOwn()); onClose() }}>
       <div className="field usage-limit">
         <div className="usage-limit-now">
-          <span>Used this week</span><b className="num">{used === null ? '' : `${Math.round(used)}%`}</b>
+          <span>Used this week</span><b className="num">{used === null ? '' : now!.last_read === undefined ? `${whole(used)}%` : 'Reset'}</b>
           <UsageBar value={used} measure="week" marks={[...new Set(each.length > 1 ? each.flatMap(([, v]) => v ?? every ?? []) : every ? [every] : [])]} label="Used this week" />
         </div>
         <label className="usage-limit-row"><span>{several ? 'All computers' : 'Use up to'}</span>{field(several ? 'All computers' : 'Use up to', all, setAll, several ? 'None' : '70', true)}</label>

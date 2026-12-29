@@ -15,7 +15,7 @@ import { useSignInAt } from './login.tsx'
 import { signInWhere } from './SignInAll.tsx'
 import { MachineFace } from './MachineFace.tsx'
 import { MeasureBar } from './Measure.tsx'
-import { activeOn, AT_OWN_LIMIT, atOwnLimit, balanceText, byUse, ownLimit, ownLimits, pastOwnLimits, planWord, capShare, CLOSE, endsText, endWords, kindLine, limitMeasure, lineName, makerOfAccount, makerTitle, modelWord, named, onMachine, partly, resets, share, shortMoment, signedOutOn, slots, stateOf, stateText, tightest, title, usedLeft, week, type PlanAccount, type PlanLimit, type Slot, withRoom } from './plans.ts'
+import { whole, activeOn, AT_OWN_LIMIT, atOwnLimit, balanceText, byUse, ownLimit, ownLimits, pastOwnLimits, planWord, capShare, CLOSE, endsText, endWords, kindLine, limitMeasure, lineName, makerOfAccount, makerTitle, modelWord, named, onMachine, partly, resets, share, shortMoment, signedOutOn, slots, stateOf, stateText, tightest, title, usedLeft, week, type PlanAccount, type PlanLimit, type Slot, withRoom } from './plans.ts'
 import { ProviderMark } from './providers.tsx'
 import { below, Sheet, usePress, type SheetAt } from './Sheet.tsx'
 import { machineName, useStore } from './store.ts'
@@ -57,7 +57,7 @@ function whenOf(a: PlanAccount, now: number, machine?: string): { text: string; 
   if (a.status === 'limited') return a.until && a.until > now ? { text: shortMoment(a.until, now), back: true } : { text: 'Limited' }
   if (a.kind === 'key') return { text: a.spend_limit ? `${a.spend?.month === undefined ? 'limit' : 'of'} ${limitMoney(a.spend_limit.month)}` : a.spend?.month === undefined ? '' : 'this month' }
   const ends = endsText(a, now, machine), l = tightest(a)
-  if (ends && !(l && share(l) >= 100)) return { text: ends.replace(/ \d\d?[:.].*$/, '') }
+  if (ends && !(l && share(l) >= 100)) return { text: ends.replace(/^(\S+ \D\S*) \d\d?[:.].*$/, '$1') }
   if (!l) return { text: a.balance ? balanceText(a.balance) : LIMITS_UNKNOWN }
   if (l.last_read !== undefined) return { text: 'Reset' }
   if (share(l) >= 100 && l.resets_at && l.resets_at > now) return { text: shortMoment(l.resets_at, now), back: true }
@@ -130,7 +130,7 @@ export function PlanBadge({ a }: { a: PlanAccount }) {
 /** Which plan it is and where it is (`on`), how near its nearest limit or what stops it, and under them the thin bar of that limit. */
 export function LoginMeasure({ a, now, machine, on }: { a: PlanAccount; now: number; machine?: string; on?: string[] }) {
   const l = a.kind === 'key' ? null : tightest(a), cap = capShare(a), used = measured(l) ? share(l) : cap, when = whenOf(a, now, machine)
-  const amount = a.kind === 'key' ? (a.spend?.month === undefined ? '' : cap === null ? money(a.spend.month) : shortMoney(a.spend.month)) : measured(l) ? `${Math.round(share(l))}%` : ''
+  const amount = a.kind === 'key' ? (a.spend?.month === undefined ? '' : cap === null ? money(a.spend.month) : shortMoney(a.spend.month)) : measured(l) ? `${whole(share(l))}%` : ''
   const alone = a.status !== 'ok' || when.back
   return (
     <span className="of-limits">
@@ -148,7 +148,7 @@ export function AccountLine({ a, name, label, now, open, machine, on, said, onOp
   const when = whenOf(a, now, machine)
   const cap = capShare(a)
   const used = measured(l) ? share(l) : cap
-  const amount = a.kind === 'key' ? (a.spend?.month === undefined ? '' : cap === null ? money(a.spend.month) : shortMoney(a.spend.month)) : measured(l) ? `${Math.round(share(l))}%` : ''
+  const amount = a.kind === 'key' ? (a.spend?.month === undefined ? '' : cap === null ? money(a.spend.month) : shortMoney(a.spend.month)) : measured(l) ? `${whole(share(l))}%` : ''
   const inner = (
     <>
       <span className="db-account-mark" aria-hidden="true"><ProviderMark model={{ id: a.provider.toLowerCase(), provider: a.provider.toLowerCase() }} size={16} /></span>

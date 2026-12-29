@@ -62,7 +62,7 @@ export function voiceExtra(here: VoiceNotesHere, plans: PlanAccount[], env: Reco
     return { id: 'voice-notes', state: 'off', line: here.off === null ? 'To hear all that phones record' : 'To hear all that phones record. This computer cannot write them out.', gb: missing, sound: true }
   }
   if (env?.['KIMAKI_WHISPER_URL']) return on('Your own speech server writes them out')
-  if (plans.some((p) => p.provider === 'ChatGPT' && p.kind === 'plan' && p.status !== 'login')) return on('Your ChatGPT plan writes them out')
+  if (plans.some((p) => p.provider === 'ChatGPT' && p.kind === 'plan' && p.status !== 'login' && p.status !== 'credit')) return on('Your ChatGPT plan writes them out')
   if (env?.['OPENAI_API_KEY'] || env?.['GEMINI_API_KEY']) return on(`Your ${env['OPENAI_API_KEY'] ? 'OpenAI' : 'Gemini'} key writes them out`)
   if (here.state === 'on') return on('This computer writes them out')
   if (here.state === 'loading') return { id: 'voice-notes', state: 'loading', line: getting(here.percent), percent: here.percent ?? 0 }
