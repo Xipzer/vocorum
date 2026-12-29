@@ -210,3 +210,40 @@ test('the chats that are unread are known by name: one read, marked unread, or t
   await store.loadState()
   expect(['71', '81'].filter((id) => store.unread.has(id))).toEqual([])
 })
+
+test('a page that has not shown what it drew last draws what comes meanwhile with the next picture, and one that keeps up at once', async () => {
+  let picture: Array<() => void> = [], now = 1000
+  vi.stubGlobal('requestAnimationFrame', (then: () => void) => picture.push(then))
+  vi.stubGlobal('document', { hidden: false, visibilityState: 'visible', hasFocus: () => true })
+  const clock = vi.spyOn(performance, 'now').mockImplementation(() => now)
+  const shown = async () => { const all = picture; picture = []; for (const then of all) then(); await lineRun() }
+  const all = () => told.filter((what) => what === 'all').length
+  store.apply('SESSION_STATE', state('busy'))
+  await lineRun()
+  expect(all()).toBe(1)
+  // Its picture is not due yet.
+  now += 10
+  store.apply('SESSION_STATE', state('waiting'))
+  await lineRun()
+  expect(all()).toBe(2)
+  now += 50
+  store.apply('SESSION_STATE', state('busy'))
+  await lineRun()
+  store.apply('SESSION_STATE', state('waiting'))
+  await lineRun()
+  expect(store.data.sessions['81']?.state).toBe('waiting')
+  expect(all()).toBe(2)
+  await shown()
+  expect(all()).toBe(3)
+  // What he does himself waits for nothing.
+  now += 50
+  store.apply('SESSION_STATE', state('busy'))
+  await lineRun()
+  expect(all()).toBe(3)
+  store.setOnline(false)
+  expect(all()).toBeGreaterThan(3)
+  const before = all()
+  await shown()
+  expect(all()).toBe(before)
+  clock.mockRestore()
+})

@@ -11,7 +11,7 @@ import { lostByReload } from './busy.ts'
 import { ApiError, call, lineBack, lineLost, onOutlived, onUnsure, resetWriting, stopWriting } from './api.ts'
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { eventApplied, eventsTold, eventsWait } from './perf.ts'
-import { afterThoseInLine } from './in-line.ts'
+import { afterThoseInLine, behind, draws, onceShown } from './in-line.ts'
 import { recentUntil, snowflakeTime } from './thread-list.ts'
 import { KEEP_DAYS, lastOwner } from './kept-owner.ts'
 import { iosApp } from './native.ts'
@@ -646,7 +646,8 @@ class Store {
   // mention count), and thousands of parts listen: they are told once, when the event is applied.
   // What happens is seldom one event (a message, then its thread's count, then the run's state, what was
   // read, who types no more), and each used to draw the page anew. So those that already wait in line behind
-  // the first are applied too, and all of it is told at once: a burst. Nothing waits for a frame or a clock,
+  // the first are applied too, and all of it is told at once: a burst. Nothing waits for a frame or a clock but on a page that
+  // is behind with its pictures (in-line.ts),
   // and what he does himself meanwhile is told there and then.
   private applying = 0
   private untold = false
@@ -669,7 +670,11 @@ class Store {
     }
     if (this.inLine) return
     this.inLine = true
-    afterThoseInLine(this.endBurst)
+    afterThoseInLine(() => {
+      if (!this.burst || !behind()) return this.endBurst()
+      onceShown(this.endBurst)
+      eventsWait()
+    })
   }
   private heldBeside = new Set<() => void>()
   /** For what an extension keeps beside the store: told now, or where nobody sees the page, with all that waits for that. */
@@ -687,6 +692,7 @@ class Store {
     for (const tell of held) tell()
     if (!this.burst) return
     this.burst = false
+    draws()
     this.settle()
     eventsTold()
   }
