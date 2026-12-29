@@ -50,13 +50,15 @@ export const misfits = (p: Page): Promise<Find[]> => p.evaluate(() => {
   }
   // An inline box ends nothing in dots, whatever its sheet says.
   const dots = (el: Element, until: Element) => { for (let up: Element | null = el; up; up = up.parentElement) { const s = css(up); if ((s.textOverflow === 'ellipsis' && s.display !== 'inline') || (s as unknown as { webkitLineClamp: string }).webkitLineClamp !== 'none') return true; if (up === until) return false } return false }
+  // Where words go on to a next line WebKit counts the space they broke at, which is drawn over no edge.
+  const hangs = (el: Element) => !/Chrome|Firefox/.test(navigator.userAgent) && !css(el).whiteSpace.includes('nowrap') && css(el).textOverflow !== 'ellipsis'
   const fades = (el: Element) => css(el).maskImage !== 'none' || (css(el) as unknown as { webkitMaskImage?: string }).webkitMaskImage?.includes('gradient')
   for (const { el, r, box } of lines) {
     if (box.width < 2 || box.height < 2) continue
     for (const c of [...(css(el).overflowX === 'visible' ? [] : [el]), ...cutters(el)]) {
       const b = inner(c), s = css(c)
       if (fades(c)) break
-      if (s.overflowX !== 'visible' && !scrolls(c, 'x') && r.right - b.right > 2 && r.left < b.right - 2 && !dots(el, c)) { add('cut', el, r.right - b.right, r, ` in ${name1(c)}`); break }
+      if (s.overflowX !== 'visible' && !scrolls(c, 'x') && r.right - b.right > (hangs(el) ? 5 : 2) && r.left < b.right - 2 && !dots(el, c)) { add('cut', el, r.right - b.right, r, ` in ${name1(c)}`); break }
       const low = r.height * 0.2
       if (s.overflowY !== 'visible' && !scrolls(c, 'y') && r.bottom - b.bottom > low + 1 && r.top < b.bottom - 3 && !dots(el, c)) { add('cut', el, r.bottom - b.bottom, r, ` low in ${name1(c)}`); break }
       if (scrolls(c, 'x') || scrolls(c, 'y')) break

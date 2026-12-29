@@ -8,6 +8,8 @@ import { drawnButtons, type Screen } from './surfaces-kit.ts'
 /** A scrollbar for a rounding, one with nothing to scroll, and a page that also goes sideways. */
 export const needless = (p: Page) => p.evaluate(() => {
   const out: string[] = []
+  // As it is laid out: WebKit tells no width of a scrollbar's own style.
+  const lane = (el: HTMLElement, style: CSSStyleDeclaration) => el.offsetWidth - el.clientWidth - parseFloat(style.borderLeftWidth) - parseFloat(style.borderRightWidth)
   for (const el of document.querySelectorAll<HTMLElement>('body, body *')) {
     if (!el.checkVisibility({ visibilityProperty: true, opacityProperty: true }) || !el.clientWidth) continue
     const style = getComputedStyle(el), scrolls = (v: string) => v === 'auto' || v === 'scroll'
@@ -18,7 +20,8 @@ export const needless = (p: Page) => p.evaluate(() => {
     // A bar for a rounding, not for content.
     if (scrolls(style.overflowX) && wide > 0 && wide < 4) out.push(`${name}: sideways by ${wide}`)
     if (scrolls(style.overflowY) && tall > 0 && tall < 4) out.push(`${name}: down by ${tall}`)
-    if ((style.overflowX === 'scroll' && !wide || style.overflowY === 'scroll' && !tall && getComputedStyle(el, '::-webkit-scrollbar').width !== style.getPropertyValue('--lane'))) out.push(`${name}: a bar with nothing to scroll`)
+    // A chat keeps its bar's room in WebKit, unseen (53-offline-skeleton-gaps.css).
+    if ((style.overflowX === 'scroll' && !wide || style.overflowY === 'scroll' && !tall && !el.matches('.chat-history') && lane(el, style) !== parseFloat(style.getPropertyValue('--lane')))) out.push(`${name}: a bar with nothing to scroll`)
     // What scrolls down and also goes sideways is a page or a list with something too wide in it.
     if (scrolls(style.overflowX) && scrolls(style.overflowY) && wide >= 4 && tall >= 4 && !el.closest('pre, code, table, textarea')) out.push(`${name}: a page that also goes sideways, by ${wide}`)
   }
