@@ -149,9 +149,12 @@ for (const view of ['phone', 'computer'] as const) {
     for (const was of ['Mute', 'Unmute']) {
       if (await mic.getAttribute('aria-label') !== was) await mic.click()
       await says('Move the hours')
+      await sent()
       await hold.click()
       await resume.waitFor()
       expect(await mic.getAttribute('aria-label')).toBe('Unmute')
+      // Muted is told only once the last sound is out.
+      await expect.poll(() => page.evaluate(() => (window as unknown as { sent: string[] }).sent.length)).toBe(2)
       await sent()
       await says('')
       await resume.waitFor({ state: 'detached' })
