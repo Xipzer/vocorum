@@ -274,7 +274,19 @@ export async function listVoice(prepare?: (d: VoiceDraft) => boolean): Promise<V
 // `fragments`: the nonce whose encoder fragments belong to this take and go
 // with this write. A later state write never names them: a newer recording
 // can hold fragments under the same box and nonce.
-export const saveVoice: typeof putVoice = (...args) => surely(() => putVoice(...args))
+// The last write of each recording. A second try of one before it would bring back what he has thrown away or sent meanwhile: it is
+// as if that had been written and the later one over it.
+const lastVoice = new Map<string, symbol>()
+export const saveVoice: typeof putVoice = (...args) => {
+  const mine = Symbol(), rows = [args[0], args[2]].filter((key) => key !== undefined)
+  let tried = false
+  for (const key of rows) lastVoice.set(key, mine)
+  return surely(async () => {
+    if (tried && rows.some((key) => lastVoice.get(key) !== mine)) return true
+    tried = true
+    return putVoice(...args)
+  }).finally(() => { for (const key of rows) if (lastVoice.get(key) === mine) lastVoice.delete(key) })
+}
 async function putVoice(key: string, d?: VoiceDraft, from?: string, fragments?: string, expected?: { draft: VoiceDraft; current?: () => boolean }) {
   const before = expected?.draft
   const next = d && d.nonce && key === sentKey(voiceBox(key), d.nonce) ? { ...d, revision: revisionOf(d) } : d
