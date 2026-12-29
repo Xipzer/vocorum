@@ -96,6 +96,8 @@ function returned(headers: Record<string, string | string[]>) {
   return out
 }
 
+const RETRY_MS = 5000
+
 export class WorkspaceSites {
   // Set by whatever carries requests to the agents' machines (the hub bots' relay). Replaceable in tests.
   relay: SiteRelay | null = null
@@ -122,10 +124,30 @@ export class WorkspaceSites {
     line.once('close', () => this.open.delete(line))
   }
 
-  // Every open site gets its port back at start.
   async start() {
     this.hub.access.onChange(() => { if (this.open.size) void this.recheck() })
-    for (const row of await this.rows('WHERE open = 1')) await this.listen(row).catch((error) => console.error(`[workspace] site port ${row.port} could not open:`, error instanceof Error ? error.message : error))
+    await this.reopen()
+  }
+
+  stop() {
+    this.stopped = true
+    if (this.retry) clearTimeout(this.retry)
+  }
+
+  // Every open site gets its port back at start. The private network may come up after the hub: those that could not open yet
+  // are tried again until they are there.
+  private stopped = false
+  private retry: NodeJS.Timeout | null = null
+  private async reopen(said = new Set<number>()) {
+    let left = false
+    for (const row of await this.rows('WHERE open = 1')) await this.listen(row).catch((error) => {
+      left = true
+      if (!said.has(row.port)) console.error(`[workspace] site port ${row.port} could not open yet:`, error instanceof Error ? error.message : error)
+      said.add(row.port)
+    })
+    if (!left || this.stopped) return
+    this.retry = setTimeout(() => void this.reopen(said).catch((error) => console.error('[workspace]', error)), RETRY_MS)
+    this.retry.unref()
   }
 
   private async rows(where: string, args: Array<string | number> = []): Promise<Row[]> {

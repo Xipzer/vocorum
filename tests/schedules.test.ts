@@ -1,5 +1,6 @@
 // Scheduled messages (once or on a UTC cron) and reminders, per person.
 
+import os from 'node:os'
 import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 import { Client, GatewayIntentBits, type Message, type TextChannel } from 'discord.js'
 import { nextCron, parseCron } from '../src/schedules.ts'
@@ -227,3 +228,19 @@ test('the hub stops after a scheduled message was posted and before its schedule
   await owner.json(`/client/schedules/${s.id}`, { method: 'DELETE' })
 })
 
+
+// Turned on after a power cut, a computer may show any time until it has asked the network for it.
+test('a computer just turned on: what was due waits until its clock is surely right; and a clock that is set is noticed within a minute', async () => {
+  const waits = vi.spyOn(globalThis, 'setTimeout'), up = vi.spyOn(os, 'uptime')
+  const armed = async (wait: number) => {
+    waits.mockClear()
+    ;(t.hub.schedules as unknown as { arm(): void }).arm()
+    await waitFor(() => waits.mock.calls.some(([, ms]) => ms === wait))
+  }
+  up.mockReturnValue(10)
+  await armed(80_000)
+  up.mockReturnValue(100_000)
+  await armed(60_000)
+  up.mockRestore()
+  waits.mockRestore()
+})

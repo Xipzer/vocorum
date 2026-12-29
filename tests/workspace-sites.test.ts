@@ -330,6 +330,20 @@ test('the bot lists all it launched, every thread; a device lists what it can re
   expect(mine.items.map((i) => [i.id, i.machine, i.thread_name]).sort()).toEqual([['app', machine, 'dev server'], ['web', machine, 'moving server']])
 })
 
+test('the private network comes up after the hub: a site opens as soon as it is there', async () => {
+  const thread = await session('early')
+  const { url } = (await (await put(thread.id, 'app', { port: sitePort })).json()) as { url: string }
+  await hub.privateListener!.closeSite(Number(new URL(url).port))
+  const said = vi.spyOn(console, 'error').mockImplementation(() => {})
+  const listen = vi.spyOn(hub.privateListener!, 'listenSite').mockRejectedValue(Object.assign(new Error('listen EADDRNOTAVAIL'), { code: 'EADDRNOTAVAIL' }))
+  await hub.workspace.sites.start()
+  await expect(get(url)).rejects.toThrow('ECONNREFUSED')
+  listen.mockRestore()
+  await waitFor(() => get(url).then((answer) => answer.status === 200, () => false), { timeout: 15_000 })
+  said.mockRestore()
+  await hub.workspace.sites.removed(thread.id)
+})
+
 test('what is open to a site ends when the person may not open it any more', async () => {
   const thread = await session('watched')
   const { url } = (await (await put(thread.id, 'app', { port: sitePort })).json()) as { url: string }

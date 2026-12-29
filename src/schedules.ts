@@ -8,6 +8,7 @@
 
 import crypto from 'node:crypto'
 import type http from 'node:http'
+import os from 'node:os'
 import { MessageFlags } from 'discord-api-types/v10'
 import { attemptOf } from './attempts.ts'
 import { HttpError } from './auth.ts'
@@ -91,7 +92,11 @@ const unchanged = (userId: string, id: string, expect: Occurrence | null) => (re
   if (row && !occurs(row, expect)) throw new ScheduleChanged()
   return true
 }
-const MAX_WAIT_MS = 60 * 60_000
+// The wall clock is set right, or the computer slept: a wait counted before that is wrong for no longer than this.
+const MAX_WAIT_MS = 60_000
+// A computer that was just turned on may show any time until it has asked the network for it. What was due while it was off
+// waits this much longer: sent hours too early it cannot be taken back.
+const TURNED_ON_MS = 90_000
 const RETRY_MS = 5_000
 
 // The receipt written with the message identifies this occurrence, not the
@@ -216,7 +221,7 @@ export class Schedules {
   }
 
 
-  // Wakes at the next due time (at most an hour away, so clock changes are caught). After a look
+  // Wakes at the next due time (at most a minute away, so clock changes are caught). After a look
   // or a run that failed it wakes again soon, so one failure neither ends the wakes nor repeats
   // without a pause.
   private arm(pause = 0) {
@@ -226,7 +231,7 @@ export class Schedules {
     const look = ++this.look
     void this.db.execute("SELECT MIN(next_at) AS next FROM schedules WHERE status = 'pending'").then((r) => {
       const next = r.rows[0]?.['next'] == null ? null : Number(r.rows[0]!['next'])
-      return next === null ? MAX_WAIT_MS : Math.max(pause, Math.min(MAX_WAIT_MS, next - Date.now()))
+      return next === null ? MAX_WAIT_MS : Math.max(pause, TURNED_ON_MS - os.uptime() * 1000, Math.min(MAX_WAIT_MS, next - Date.now()))
     }, (error) => {
       console.error('[schedules]', error)
       return RETRY_MS

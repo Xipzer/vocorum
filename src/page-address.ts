@@ -45,8 +45,8 @@ export class PageAddress {
       await this.hub.privateListener!.listenSite(port, (req, res) => void this.answer(req, res).catch((error) => sendError(res, error)), (_req, socket) => socket.destroy())
       this.port = port
     } catch (error) {
-      // The private network may come up after the hub.
-      if ((error as NodeJS.ErrnoException).code === 'EADDRNOTAVAIL') {
+      // The private network may come up after the hub, and so may its certificates (private-listener.ts).
+      if (['EADDRNOTAVAIL', 'ENOENT'].includes((error as NodeJS.ErrnoException).code!)) {
         this.retry = setTimeout(() => void this.start(), RETRY_MS)
         this.retry.unref()
       } else console.error(`[workspace] port ${port} could not open, so pages stay on the hub's own address:`, error instanceof Error ? error.message : error)

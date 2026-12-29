@@ -2,6 +2,8 @@
 // the program without a word right after the one it is told (tests/hard-stop-kit.ts). Between any two of them is where a computer goes off.
 import fs from 'node:fs'
 import { syncBuiltinESMExports } from 'node:module'
+import { Socket } from 'node:net'
+import os from 'node:os'
 import { DatabaseSync, StatementSync } from 'node:sqlite'
 
 let on = false, at = 0
@@ -23,9 +25,28 @@ for (const name of ['rename', 'writeFile', 'rm', 'copyFile', 'mkdir']) {
   fs.promises[name] = async (...args) => { const answer = await later.apply(fs.promises, args); step(`${name} ${args[0]}`); return answer }
   fs[`${name}Sync`] = (...args) => { const answer = now.apply(fs, args); step(`${name} ${args[0]}`); return answer }
 }
+// Its computer comes back slowly: the clock is wrong (HARD_CLOCK, in ms), and nothing outside answers (HARD_NET=off), until it is told.
+let off = Number(process.env['HARD_CLOCK'] ?? 0), net = process.env['HARD_NET'] !== 'off'
+const Real = Date, now = Date.now
+globalThis.Date = class extends Real {
+  constructor(...args) { args.length ? super(...args) : super(now() + off) }
+  static now() { return now() + off }
+}
+// It was turned on so many seconds ago.
+if (process.env['HARD_UP']) os.uptime = () => Number(process.env['HARD_UP']) + process.uptime()
+const asked = [], connect = Socket.prototype.connect, own = /^(127\.|::1$|localhost$|\/)/
+Socket.prototype.connect = function (...args) {
+  const first = Array.isArray(args[0]) ? args[0][0] : args[0], host = typeof first === 'object' ? (first.path ?? first.host ?? 'localhost') : typeof args[1] === 'string' ? args[1] : String(first).startsWith('/') ? first : 'localhost'
+  if (own.test(host)) return connect.apply(this, args)
+  asked.push(`${net ? 'on' : 'off'} ${host}`)
+  if (process.env['HARD_NET'] === undefined) return connect.apply(this, args)
+  setImmediate(() => this.destroy(Object.assign(new Error(`connect ENETUNREACH ${host}`), { code: 'ENETUNREACH' })))
+  return this
+}
 syncBuiltinESMExports()
-process.on('message', ({ arm, report }) => {
+process.on('message', ({ arm, report, comes }) => {
   if (arm !== undefined) { on = true; at = arm; steps.length = 0; process.send({ armed: true }) }
+  if (comes) { off = 0; net = true; process.send({ asked }) }
   if (report) { on = false; process.send({ steps }) }
 })
 process.channel?.unref()

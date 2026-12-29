@@ -43,8 +43,8 @@ const asker = (device: () => TestDevice): Ask => async (method, at, json, header
 }
 
 type Running = { child: ChildProcess; ask: Ask; said: () => string; over: Promise<unknown>; device: TestDevice; run: Json }
-async function start(w: World, dir: string): Promise<Running> {
-  const child = spawn(process.execPath, ['--import', HOOK, DIST, 'start'], { cwd: dir, env: { ...process.env, NODE_PATH: undefined, VOCORUM_DIR: dir, VOCORUM_KIMAKI_DIRS: dir, VOCORUM_SYSTEMCTL: '/bin/false', VOCORUM_JOURNALCTL: '/bin/false', VOCORUM_PREVIEW_FETCH: 'off' }, stdio: ['ignore', 'pipe', 'pipe', 'ipc'] })
+export async function start(w: World, dir: string, env: Record<string, string> = {}): Promise<Running> {
+  const child = spawn(process.execPath, ['--import', HOOK, DIST, 'start'], { cwd: dir, env: { ...process.env, NODE_PATH: undefined, VOCORUM_DIR: dir, VOCORUM_KIMAKI_DIRS: dir, VOCORUM_SYSTEMCTL: '/bin/false', VOCORUM_JOURNALCTL: '/bin/false', VOCORUM_PREVIEW_FETCH: 'off', ...env }, stdio: ['ignore', 'pipe', 'pipe', 'ipc'] })
   const over = new Promise((resolve) => child.once('exit', resolve))
   let said = ''
   for (const out of [child.stdout!, child.stderr!]) out.setEncoding('utf8').on('data', (text) => (said += text))
@@ -56,12 +56,12 @@ async function start(w: World, dir: string): Promise<Running> {
   const run = { origin: device.origin }
   return { child, over, said: () => said, device, run, ask: asker(() => device) }
 }
-const tell = (child: ChildProcess, what: object) => new Promise<any>((resolve) => { child.once('message', resolve); child.send(what) })
-const end = async (r: Running) => { r.child.kill('SIGKILL'); await r.over }
+export const tell = (child: ChildProcess, what: object) => new Promise<any>((resolve) => { child.once('message', resolve); child.send(what) })
+export const end = async (r: Running) => { r.child.kill('SIGKILL'); await r.over }
 
 // What a hub keeps for itself: who is signed in, its search, and receipts it takes over from the other database anyway (message_nonces).
 const IDLE = /^(sessions|telemetry.*|message_terms|messages?_fts.*|.*_fts.*|sqlite_.*|_prisma.*|perf.*|receipts_taken|message_nonces|search_.*|file_index.*|fts_.*)$/i
-function rows(dir: string): Record<string, string[]> {
+export function rows(dir: string): Record<string, string[]> {
   const out: Record<string, string[]> = {}
   for (const name of ['twin.db', 'hub.db']) {
     const db = new DatabaseSync(path.join(dir, name), { readOnly: true })
@@ -76,7 +76,7 @@ function rows(dir: string): Record<string, string[]> {
   }
   return out
 }
-function plain(w: World, dir: string) {
+export function plain(w: World, dir: string) {
   const files = (fs.readdirSync(path.join(dir, 'attachments'), { recursive: true }) as string[]).filter((f) => fs.statSync(path.join(dir, 'attachments', f)).isFile()).map((f) => `file ${f}`)
   const all = rows(dir)
   all['files'] = files
@@ -92,7 +92,7 @@ export function differ(a: Rows, b: Rows): string[] {
   return [...new Set([...Object.keys(a), ...Object.keys(b)])].sort().flatMap((table) => [...only(a[table] ?? [], b[table] ?? []).map((row) => `- ${table} ${row}`), ...only(b[table] ?? [], a[table] ?? []).map((row) => `+ ${table} ${row}`)])
 }
 
-async function copy(w: World) {
+export async function copy(w: World) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vocorum-stop-'))
   fs.cpSync(w.root, dir, { recursive: true, preserveTimestamps: true })
   return dir

@@ -946,6 +946,7 @@ export class Hub {
     await this.attachments.videos.stop()
     this.siteRelay.close()
     this.workspace.pages.stop()
+    this.workspace.sites.stop()
     await this.privateListener?.stop()
     await this.ownWay.stop()
     await this.search.stop()

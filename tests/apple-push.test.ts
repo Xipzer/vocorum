@@ -383,7 +383,8 @@ test('a refused key is tried again an hour later, and one that works then is no 
   const said = vi.spyOn(console, 'error').mockImplementation(() => {})
   const start = Date.now()
   const now = vi.spyOn(Date, 'now').mockReturnValue(start)
-  const after = (minutes: number) => { now.mockReturnValue(start + minutes * 60_000); return sender.send({ endpoint: appleAddress('sandbox', token(), hosts), ...keys } as PushTarget, { body: 'x' }, 60_000) }
+  const began = performance.now(), ran = vi.spyOn(performance, 'now').mockReturnValue(began)
+  const after = (minutes: number, clock = 0) => { ran.mockReturnValue(began + minutes * 60_000); now.mockReturnValue(start + (minutes + clock) * 60_000); return sender.send({ endpoint: appleAddress('sandbox', token(), hosts), ...keys } as PushTarget, { body: 'x' }, 60_000) }
   answers = [{ status: 403, reason: 'InvalidProviderToken' }, { status: 403, reason: 'InvalidProviderToken' }]
   expect(await after(0)).toBe('refused')
   expect(await after(59)).toBe('refused')
@@ -395,8 +396,14 @@ test('a refused key is tried again an hour later, and one that works then is no 
   expect(said).toHaveBeenCalledTimes(1)
   expect(await after(122)).toBe('sent')
   expect(sender.state('sandbox')).toBe('ready')
+  // The clock is set right in the meantime: at once.
+  answers = [{ status: 403, reason: 'InvalidProviderToken' }]
+  expect(await after(123)).toBe('refused')
+  expect(await after(124)).toBe('refused')
+  expect(await after(124, -10)).toBe('sent')
   sender.close()
   now.mockRestore()
+  ran.mockRestore()
   said.mockRestore()
 })
 
