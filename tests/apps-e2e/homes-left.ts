@@ -790,6 +790,17 @@ export async function left(kit: Kit, sh: (script: string) => string) {
       assert.ok(all < sum * 1.08, said)
       return said
     })
+    // The early one's connection is there still as the other may begin, some two seconds before the app has it up. What iOS begins
+    // on it goes without a question, and carries all that was missing as he left: this says what that costs.
+    await test('waits: after an early one that stood, over its line, with a file nearly up', async () => {
+      const { said } = await goes(true, 'Video', 1, 0, 5_500_000, FAR, async () => {
+        line.is(725_000, true, 60)
+        line.newStands(true)
+        setTimeout(() => line.goesOn(), 9000)
+      }, slow(500_000))
+      assert.match(said, /early stood/)
+      return `${said.includes('unasked') ? 'iOS did not ask' : 'iOS asked, or never began it'}; ${said}`
+    })
     for (const early of [false, true]) await test(`early ${early}: a film of 200 MB, he leaves after 10 MB`, async () => {
       const { all, sum, said } = await film(early)
       assert.ok(!early || all < sum * 1.2, said)

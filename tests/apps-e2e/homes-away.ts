@@ -24,6 +24,8 @@ let stuck = false
 let newStand = false
 const BEGINNING = 20_000
 const held = new Set<() => void>()
+/** Those that stand since they began, until they go on. */
+const standing = new Set<() => void>()
 /** Where the line leads instead, for a while. */
 let elsewhere = 0
 
@@ -47,11 +49,16 @@ export async function slowed(port: number, here = 0) {
     if (dead) return void from.destroy()
     const to = net.connect(elsewhere || port, '127.0.0.1')
     open.add(from)
-    const [up, down] = [later(to), later(from)], stands = newStand
+    const [up, down] = [later(to), later(from)]
+    let stands = newStand
     let had = 0
     from.on('data', (bytes) => {
       // Nothing after its beginning gets through, and nobody is told.
-      if (stands && had > BEGINNING) return void from.pause()
+      if (stands && had > BEGINNING) {
+        from.pause()
+        from.unshift(bytes)
+        return void standing.add(() => { stands = false; from.resume() })
+      }
       if (trip) {
         flowed += bytes.length
         had += bytes.length
@@ -88,6 +95,8 @@ export const line = {
   /** Bytes a second: each connection's, or all of them together (`shared`), as on a real line. */
   is(bytes: number, shared = false, far = 0) { rate = bytes; taken = shared ? 0 : null; trip = far },
   newStands(on: boolean) { newStand = on },
+  /** Those that stood carry on, with nothing lost, and new ones do not stand. */
+  goesOn() { newStand = false; for (const on of standing) on(); standing.clear() },
   /** All that went up over it so far. */
   up: () => flowed,
   cut: cutLines,
