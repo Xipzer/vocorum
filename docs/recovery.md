@@ -53,8 +53,9 @@ On another computer (**Settings, Backup, Move** saves once more, and says the fi
    [Tailscale admin console](https://login.tailscale.com/admin/machines), give the old computer another name, or remove it
    if it is gone. Then open the new one's menu, "Edit machine name", and type the name the old one had. If a Vocorum app does
    not come back by itself within a minute, open a new link on that device: `vocorum pair <name> --app`.
-4. **Bring what is in no backup:** your project folders, to the same place in your home folder (`vocorum doctor` names
-   the missing ones), and your AI plans: sign in again with `/login`. An old chat goes on in a new session, which can
+4. **Bring what is in no backup:** your project folders. **Settings, Setup and health** names the missing ones, and clones
+   those again that came from GitHub or the like: what you had not pushed is not in them. The others go to the same place in
+   your home folder. And your AI plans: sign in again with `/login`. An old chat goes on in a new session, which can
    read the earlier one.
 
 **The old computer needs nothing.** If its hub still runs and reaches the folder, it saves once more and stops: what is written

@@ -22,6 +22,7 @@ import { ADMIN_MACHINE, TALK_MACHINE } from './machine-names.ts'
 import { readMoved } from './moved.ts'
 import { DAY, daysWithout, keyUnkept, readChoice, readState, sayHere, sayThere } from './night-copy.ts'
 import { agentServiceName, definedFor, launchdFile, lingers, lingerMark, readEnv, serviceManager, serviceName, taskState } from './platform.ts'
+import { cloneAgain } from './project-origins.ts'
 import { machineLabel } from './shown-name.ts'
 import type { AlertProof } from './store.ts'
 
@@ -225,6 +226,7 @@ export async function cure(hub: Hub, id: string): Promise<string | void> {
   if (id === 'agent') return hub.agentUpdate.now()
   if (id === 'agent-files') return opensFiles(hub.options.config, hub.options.paths)
   if (id.startsWith('discord-side ')) return mend(hub.options.paths)
+  if (id.startsWith('project ')) return cloneAgain(hub.options.paths, id.slice(8))
   if (id === 'comes-back') return comesBackFromNow(hub.options.paths)
   // Each says what it wants: a press whose answer was lost comes twice.
   if (id === 'awake' || id === 'awake off') return void (await keepAwake(hub.options.paths, id === 'awake'))

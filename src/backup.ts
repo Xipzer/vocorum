@@ -20,6 +20,7 @@ import type { DockStore } from './dock.ts'
 import { claimFolder, OWNER_FILE, releaseFolder } from './folder-owner.ts'
 import { settle } from './moved.ts'
 import { movePaths, type MadeIn } from './moved-paths.ts'
+import { noteOrigins } from './project-origins.ts'
 import { flushNames, flushTree } from './whole-file.ts'
 
 // Never part of a backup, among what the hub keeps in its own folder: older backups, an update's
@@ -308,6 +309,8 @@ async function fill(paths: HubPaths, dir: string, { files, earlier = null, link 
   const before = (to: string) => (earlier ? path.join(earlier, path.relative(dir, to)) : null)
   // Opening a database that is not there would make an empty one, here and in the copy.
   for (const name of DATABASES) if (!databaseHeader(path.join(paths.root, name))) throw new Error(`${path.join(paths.root, name)} is missing or is not a database: there is no whole hub here to back up.`)
+  // What is known of it goes along; what cannot be read keeps nothing from its backup.
+  await noteOrigins(paths).catch((error: Error) => console.error(`[projects] ${error.message}`))
   const { openSqlite } = await import('./sqlite.ts')
   const { createClient } = await import('@libsql/client')
   const count = await copyState(paths.root, dir, openSqlite, OWN, (name, from, to) => {

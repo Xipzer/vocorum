@@ -358,9 +358,13 @@ export async function doctor(paths: HubPaths, { repo = path.resolve(import.meta.
       const all = (await db.execute('SELECT channel_id, directory FROM channel_directories').catch(() => ({ rows: [] }))).rows
       // Kimaki remembers a folder also after its channel was deleted, which is how a person says he is done with it.
       const chats = await channelsHere(paths)
-      const dirs = [...new Set(all.filter((r) => !chats || chats.has(String(r['channel_id']))).map((r) => String(r['directory'])))]
-      const gone = dirs.filter((d) => !fs.existsSync(d))
-      add('kimaki-projects', gone.length ? 'warn' : 'ok', gone.length ? `project folders that no longer exist: ${gone.join(', ')}` : `${dirs.length} project folders exist`, gone.length ? 'Move the folder back, or delete its channel in the app; vocorum projects add <folder> gives it a new one' : undefined)
+      const here = all.filter((r) => !chats || chats.has(String(r['channel_id']))).map((r) => ({ id: String(r['channel_id']), dir: String(r['directory']) }))
+      const dirs = [...new Set(here.map((p) => p.dir))], missing = here.filter((p) => !fs.existsSync(p.dir))
+      // Those that a press brings back have a line each.
+      const back = (await import('./project-origins.ts')).originChecks(paths, missing), again = new Set(missing.filter((p) => back.some((c) => c.id === `project ${p.id}`)).map((p) => p.dir))
+      const gone = [...new Set(missing.map((p) => p.dir))].filter((d) => !again.has(d))
+      checks.push(...back)
+      add('kimaki-projects', gone.length ? 'warn' : 'ok', gone.length ? `project folders that no longer exist: ${gone.join(', ')}` : `${dirs.length - again.size} project folders exist`, gone.length ? 'Move the folder back, or delete its channel in the app; vocorum projects add <folder> gives it a new one' : undefined)
     } finally {
       db.close()
     }
