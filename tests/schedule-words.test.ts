@@ -1,4 +1,6 @@
 import { afterAll, afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { moment } from '../web/src/plans.ts'
+import { cronLabel } from '../web/src/remind.ts'
 import { cadence } from '../web/src/schedule-words.ts'
 import { saveTimeFormat } from '../web/src/time-format.ts'
 
@@ -61,4 +63,22 @@ test('cadence: in 12-hour time when that is the time format chosen', () => {
   expect(winter('0 9 * * 1 (UTC)')).toMatch(/^Mondays at 9:00\sAM$/)
   expect(winter('0 9,17 * * * (UTC)')).toMatch(/^Every day at 9:00\sAM and 5:00\sPM$/)
   expect(cadence(`at ${new Date(2026, 11, 2, 14, 0).toISOString()}`)).toMatch(/^Once, 2 Dec 2:00\s?PM$/i)
+})
+
+test('a repeat made in another zone is said with the days it falls on here', () => {
+  const next = Date.UTC(2026, 11, 8, 1, 0)
+  process.env['TZ'] = 'Asia/Kolkata'
+  expect(cronLabel('0 17 * * 1,2,3,4,5', next, 'America/Los_Angeles')).toBe('Tue, Wed, Thu, Fri, Sat at 06:30')
+  expect(cronLabel('0 9 * * *', next, 'Asia/Kolkata')).toBe('Every day at 09:00')
+  expect(cronLabel('0 9 1 6 *', next, 'Asia/Kolkata')).toBe('Repeats (0 9 1 6 *)')
+})
+
+test('tomorrow is the next day of the calendar, also over a night in which the clocks change', () => {
+  // The clocks go forward: the day has 23 hours, and 24 after 23:30 of the one before is the one after it.
+  const late = new Date(2027, 2, 27, 23, 30).getTime()
+  expect([28, 29].map((day) => moment(new Date(2027, 2, day, 0, 10).getTime(), late))).toEqual(['tomorrow 00:10', 'Mon 00:10'])
+  // They go back: 24 hours after its first is still that day.
+  const early = new Date(2027, 9, 31, 0, 10).getTime()
+  expect(moment(new Date(2027, 10, 1, 9).getTime(), early)).toBe('tomorrow 09:00')
+  expect(moment(new Date(2027, 9, 31, 0, 10).getTime(), new Date(2027, 10, 1, 9).getTime())).toBe('yesterday 00:10')
 })

@@ -70,7 +70,7 @@ export type PlanAccount = {
 
 import { duration } from '../../src/duration.ts'
 import { limitWords } from '../../src/limit-window.ts'
-import { agoIn, clock, dayMonth, formatted, timeLeft } from './time-format.ts'
+import { agoIn, clock, dayMonth, daysOff, formatted, timeLeft } from './time-format.ts'
 import { ownLimitOn, theWeek, type OwnLimit } from '../../src/own-limit.ts'
 import { makerName, makerOf, type Maker } from './makers.ts'
 
@@ -203,13 +203,13 @@ export function runsOutAt(l: PlanLimit, now: number): number | null {
 const sameDay = (a: number, b: number) => new Date(a).toDateString() === new Date(b).toDateString()
 
 // A weekday names one day only while it is not this day of last week or the next.
-const weekdayTells = (t: number, now: number) => Math.abs(Math.round((new Date(t).setHours(12, 0, 0, 0) - new Date(now).setHours(12, 0, 0, 0)) / 86_400_000)) < 7
+const weekdayTells = (t: number, now: number) => Math.abs(daysOff(t, now)) < 7
 
 /** A moment by the clock: "14:20" today, "tomorrow 09:00", "Mon 09:00", "12 Dec". */
 export function moment(t: number, now: number): string {
   if (sameDay(t, now)) return clock(t)
-  if (sameDay(t, now + 86_400_000)) return `tomorrow ${clock(t)}`
-  if (sameDay(t, now - 86_400_000)) return `yesterday ${clock(t)}`
+  if (daysOff(t, now) === 1) return `tomorrow ${clock(t)}`
+  if (daysOff(t, now) === -1) return `yesterday ${clock(t)}`
   const d = new Date(t)
   if (weekdayTells(t, now)) return `${formatted(d, 'weekday')} ${clock(t)}`
   return dayMonth(d)

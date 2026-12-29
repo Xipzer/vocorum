@@ -32,6 +32,7 @@ import { found as named } from '../../src/finder.ts'
 import { focusBack, focusNow } from './layers.ts'
 import { listedFiles, shownFileName } from './spoiler-file.ts'
 import { displayName, fromTime, handleOf, messageWords, numberText, plain } from './text.ts'
+import { dayKey } from './time-format.ts'
 import { useTimes } from './day-turn.ts'
 import { useDesktop } from './viewport.ts'
 import { listen } from './perf.ts'
@@ -443,7 +444,7 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
   const previewed = useFinds(previewQuery, 'newest', 0, within), preview = previewed.results.filter(destination)
 
   // Suggestions for the filter being typed: people, channels, what a message has, days.
-  const day = (back: number) => new Date(Date.now() - back * 86_400_000).toISOString().slice(0, 10)
+  const day = (back: number) => { const d = new Date(); return dayKey(new Date(d.getFullYear(), d.getMonth(), d.getDate() - back, 12)) }
   // A person (from:, mentions:) carries their id for the avatar, as Discord's rows: picture, display name, username.
   const suggestions: Array<{ value: string; label: string; hint?: string; user?: string }> = (() => {
     if (!typing) return []

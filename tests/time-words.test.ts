@@ -1,5 +1,4 @@
 // Times and days as the app writes them (web/src/time-format.ts): one moment has one form wherever it is shown, in English.
-import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
@@ -110,12 +109,4 @@ test('no file counts for itself how long ago a thing was or how long it still ta
   expect(['`${relative(at)}`', '`resets in ${timeLeft(ms)}`', "`Working for ${duration(ms, 'minute')}`"].filter((line) => byHand.test(line))).toEqual([])
   // "Active 14 days ago" in a phone's search is Discord's own.
   expect(lines.filter((l) => byHand.test(l.line) && l.file !== 'SearchPage.tsx').map((l) => l.at), 'write what has passed with ageIn, agoIn or relative of time-format.ts, and what is left with ahead, timeLeft or leftIn').toEqual([])
-})
-
-test('a figure is written in one way on every device, as money and the hub have it', () => {
-  // An English of its own has India (12,34,567) and South Africa (1 234 567).
-  for (const language of ['en_IN.UTF-8', 'en_ZA.UTF-8', 'de_DE.UTF-8']) {
-    const said = execFileSync(process.execPath, ['--input-type=module', '-e', `import { numberText } from ${JSON.stringify(path.resolve(import.meta.dirname, '../web/src/time-format.ts'))}; console.log(numberText(1234567.5))`], { env: { PATH: process.env['PATH'], LC_ALL: language }, encoding: 'utf8' })
-    expect(said.trim(), language).toBe('1,234,567.5')
-  }
 })

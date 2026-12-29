@@ -1,5 +1,5 @@
 // Somebody whose hub, phone and computer stand in three time zones, and whose device may have a clock that is wrong: what the
-// hub says of a time is held against the hub's clock (web/src/hub-clock.ts).
+// hub says of a time is held against the hub's clock (web/src/hub-clock.ts), and a day is the reader's own.
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
 import { behaviour, startFold, type Fold } from './fold-kit.ts'
@@ -52,3 +52,19 @@ for (const [name, wrong] of [['an hour ahead', HOUR], ['four minutes behind', -4
     expect(await p.getByText('The code expired', { exact: false }).count()).toBe(0)
   } finally { await p.context().close() }
 }, 90_000)
+
+test.skipIf(!behaviour)('a search for today means the day it is where he is', async () => {
+  // At any hour one of the two has another day than London.
+  for (const zone of ['Pacific/Kiritimati', 'Pacific/Pago_Pago']) {
+    const p = await f.page('desktop', {}, { zone })
+    try {
+      await f.go(p, `#/c/${f.demo.website.id}`)
+      await p.keyboard.press('Control+f')
+      await p.keyboard.type('after:')
+      const row = p.locator('.search-panel, .search-page, [role=dialog], .chat').getByText('today', { exact: true }).first()
+      await row.waitFor()
+      const day = new Intl.DateTimeFormat('en-CA', { timeZone: zone }).format(Date.now())
+      expect(await p.getByText(day, { exact: true }).count(), `${zone}: ${day}`).toBeGreaterThan(0)
+    } finally { await p.context().close() }
+  }
+}, 60_000)

@@ -2190,7 +2190,7 @@ export function ScheduledPanel({ channelId, opening, onClose, onOpen, onJump }: 
               const action = cancellation(s), edit = edits.of(s.id), broken = s.status === 'failed'
               const files = s.files?.map((f) => <span key={f.id} className="scheduled-file"><Icon name="paperclip" size={12} /><span dir="auto">{f.filename.replace(/^SPOILER_/, '')}</span></span>)
               const when = <>
-                {broken ? <span>Not sent</span> : s.cron ? <span>{cronLabel(s.cron, s.next_at)}</span> : s.next_at ? <time dateTime={new Date(s.next_at).toISOString()}>{remindTime(s.next_at)}</time> : null}
+                {broken ? <span>Not sent</span> : s.cron ? <span>{cronLabel(s.cron, s.next_at, s.zone)}</span> : s.next_at ? <time dateTime={new Date(s.next_at).toISOString()}>{remindTime(s.next_at)}</time> : null}
                 {broken && s.last_result && <span className="reminder-error">{s.last_result}</span>}
                 {!channelId && <span className="reminder-where" dir="auto">{where(s.channel_id)}</span>}
                 {s.content && files}

@@ -1,12 +1,11 @@
 // The hub's new versions as a change log: one entry per day, newest first, each with the
 // lines people read: its news. Where nobody wrote any (an older hub, a fork): its "- " notes, else its title.
 import type { News, Release } from '../../src/release-types.ts'
-import { longDay } from './time-format.ts'
+import { dayKey, longDay } from './time-format.ts'
 
 type Line = News & { id: string }
 export type ChangeDay = { key: string; label: string; lines: Line[] }
 
-const dayKey = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 
 export function changeDays(releases: Release[]): ChangeDay[] {
   const days: ChangeDay[] = []

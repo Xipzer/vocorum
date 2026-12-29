@@ -5,9 +5,10 @@ import { because, failureText } from './failure.ts'
 import { api, toReminder, type Reminder } from './api.ts'
 import { hubNow } from './hub-clock.ts'
 import type { SheetAt, SheetSpec } from './Sheet.tsx'
+import { cadence } from './schedule-words.ts'
 import { store } from './store.ts'
 import { clock } from './text.ts'
-import { dayMonth, formatted } from './time-format.ts'
+import { dayMonth, daysOff, formatted } from './time-format.ts'
 
 const at9 = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate(), 9, 0, 0, 0)
 const addDays = (d: Date, n: number) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n, d.getHours(), d.getMinutes())
@@ -16,8 +17,7 @@ const addDays = (d: Date, n: number) => new Date(d.getFullYear(), d.getMonth(), 
 export function remindTime(ms: number, now = hubNow()): string {
   const d = new Date(ms)
   const time = clock(d)
-  const today = new Date(now)
-  const days = Math.round((at9(d).getTime() - at9(today).getTime()) / 86_400_000)
+  const days = daysOff(d, now)
   if (days === 0) return time
   if (days === 1) return `Tomorrow ${time}`
   if (days === -1) return `Yesterday ${time}`
@@ -80,18 +80,11 @@ export function cronFor(local: Date, repeat: Exclude<Repeat, 'once'>): string {
   return `${local.getMinutes()} ${local.getHours()} * * ${days}`
 }
 
-const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
-// A repeat in words, in local time: "Every day at 09:00", "Weekdays at 09:00", "Mondays at 09:00".
-export function cronLabel(cron: string, nextAt: number | null): string {
-  const [m, h, dom, mon, dow] = cron.split(/\s+/)
-  if (!nextAt || dom !== '*' || mon !== '*' || !/^\d+$/.test(m ?? '') || !/^\d+$/.test(h ?? '')) return `Repeats (${cron})`
-  const next = new Date(nextAt)
-  const time = clock(next)
-  if (dow === '*') return `Every day at ${time}`
-  const days = (dow ?? '').split(',')
-  if (days.length === 5) return `Weekdays at ${time}`
-  if (days.length === 1) return `${DAYS[next.getDay()]}s at ${time}`
-  return `Repeats (${cron})`
+// A repeat in words, in the time of this device: "Every day at 09:00", "Weekdays at 09:00", "Mondays at 09:00". `zone`: whose
+// hours the cron has (none: UTC). In a zone where it falls on other days, it is said with those.
+export function cronLabel(cron: string, nextAt: number | null, zone?: string | null): string {
+  const said = cadence(cron, zone ?? undefined, nextAt ?? undefined)
+  return said === cron.trim() ? `Repeats (${cron})` : said
 }
 
 // The picker for any other time, opened from a menu; the host lives in the app shell.

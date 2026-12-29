@@ -2014,7 +2014,7 @@ export function Composer({
       started(going.start)
       if (answers && replyRevision.current === answered) onCancelReply()
       store.upsertScheduled(s)
-      store.notice('cron' in when ? `Scheduled: ${cronLabel(when.cron, s.next_at)}.` : `Message scheduled for ${remindSaid(when.at)}.`)
+      store.notice('cron' in when ? `Scheduled: ${cronLabel(when.cron, s.next_at, s.zone)}.` : `Message scheduled for ${remindSaid(when.at)}.`)
     }
     return timesSheet(at, { now: () => void send(), repeat: true, choice: scheduleChoice, pick: schedule, onError })
   }

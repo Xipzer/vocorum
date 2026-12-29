@@ -8,11 +8,10 @@ import { hubNow } from './hub-clock.ts'
 import { cronFor, remindTime, whenPicker, type Repeat, type WhenSpec } from './remind.ts'
 import { store } from './store.ts'
 import { FormError } from './ErrorNote.tsx'
-import { formatted, timeZone } from './time-format.ts'
+import { dayKey, formatted, timeZone } from './time-format.ts'
 import { Waits } from './WaitRing.tsx'
 
 const pad = (n: number) => String(n).padStart(2, '0')
-const dateValue = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
 const timeValue = (d: Date) => `${pad(d.getHours())}:${pad(d.getMinutes())}`
 
 export function WhenHost() {
@@ -29,7 +28,7 @@ export function WhenHost() {
 function WhenDialog({ spec, onClose }: { spec: WhenSpec; onClose: () => void }) {
   // An hour from now, on the next whole quarter hour.
   const start = new Date(Math.ceil((hubNow() + 3_600_000) / 900_000) * 900_000)
-  const [date, setDate] = useState(dateValue(start))
+  const [date, setDate] = useState(dayKey(start))
   const [time, setTime] = useState(timeValue(start))
   const [repeat, setRepeat] = useState<Repeat>('once')
   const [queue, setQueue] = useState(false)
@@ -77,7 +76,7 @@ function WhenDialog({ spec, onClose }: { spec: WhenSpec; onClose: () => void }) 
       <div className="when-row">
         <label className="field">
           <span className="field-label">Date</span>
-          <input type="date" value={date} min={dateValue(new Date())} onChange={(e) => setDate(e.target.value)} required />
+          <input type="date" value={date} min={dayKey(new Date())} onChange={(e) => setDate(e.target.value)} required />
         </label>
         <label className="field">
           <span className="field-label">Time</span>
