@@ -204,9 +204,10 @@ const holderOf = (el: HTMLElement) => {
 export const CLICK_MS = 120
 /** So long after a click, and after the last that it took away, what he pressed stays where it is as something above it goes. */
 const WAKE_MS = 1000
-// The boxes his finger is on, and what he rolled with a wheel or two fingers, and when.
-let under: ReadonlySet<EventTarget> = new Set(), rolled: EventTarget | null = null, rolledAt = -Infinity
-const inHand = (el: Element) => under.has(el) || (performance.now() - rolledAt < MOMENT && rolled instanceof Node && el.contains(rolled))
+// The boxes his finger is on, and what he rolled with a wheel or two fingers (held weakly, or a chat he left stays in memory
+// with all its rows until the next roll), and when.
+let under: ReadonlySet<EventTarget> = new Set(), rolled: WeakRef<Node> | undefined, rolledAt = -Infinity
+const inHand = (el: Element) => under.has(el) || (performance.now() - rolledAt < MOMENT && el.contains(rolled?.deref() ?? null))
 
 /** It stays by itself, over the rows, and holds none of them. */
 const pinned = (row: Element, list: Element) => {
@@ -748,7 +749,7 @@ if (typeof document !== 'undefined') {
     under = new Set(e.composedPath())
     followTouch(e, { end: () => { under = new Set() } })
   }, on)
-  listen(document, 'wheel', (e) => { rolled = e.target; rolledAt = performance.now() }, on)
+  listen(document, 'wheel', (e) => { rolled = e.target instanceof Node ? new WeakRef(e.target) : undefined; rolledAt = performance.now() }, on)
   // The boxes that hold what was pressed, each with what of that stands in it. No part of a sign: an arrow turns as it folds something,
   // and what is seen of it stands elsewhere then.
   const pressedIn = (e: Event, tell: (holder: Holder, row: Element) => void) => {

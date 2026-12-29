@@ -19,7 +19,8 @@ let owner: Owner | null = null
 // good part of what a scroll cost. So it is on the way of a jump or a page key, where one blinked on each message that went
 // by. A list that moves by itself, as an answer is written, takes no bar away.
 const STILL = 200
-let wheeled: { list: Element | null; at: number } = { list: null, at: 0 }
+// Held weakly: a chat he read back in and left would stay in memory with all its rows until the wheel turned over another.
+let wheeled: { list?: WeakRef<Element>; at: number } = { at: 0 }
 let moving: { list: Element; timer: number; next: Owner['set'] | null } | null = null
 function settle() {
   if (!moving) return
@@ -37,12 +38,14 @@ function give(set: Owner['set'], source: Source) {
 if (typeof document !== 'undefined' && fits('(hover: hover)')) {
   const heard = { capture: true, passive: true }
   listen(document, 'wheel', (e) => {
-    if (!e.ctrlKey && e.deltaY) wheeled = { list: e.target instanceof Element ? e.target.closest('.chat-history') : null, at: performance.now() }
+    if (e.ctrlKey || !e.deltaY) return
+    const list = e.target instanceof Element && e.target.closest('.chat-history')
+    wheeled = { ...(list && { list: new WeakRef(list) }), at: performance.now() }
   }, heard)
   listen(document, 'scroll', (e) => {
     const list = e.target
     if (!(list instanceof HTMLElement)) return
-    const wheel = list === wheeled.list && performance.now() - wheeled.at <= STILL
+    const wheel = performance.now() - wheeled.at <= STILL && list === wheeled.list?.deref()
     if (!wheel && !glides(list, moving?.list === list ? 0 : list.clientHeight / 4)) return
     if (moving?.list !== list) {
       settle()

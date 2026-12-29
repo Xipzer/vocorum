@@ -1,5 +1,6 @@
 // A chat he has left leaves nothing of itself in memory: not by a voice note never played (WebKit holds such a player, and
-// all the rows around it, unless it gives up its file), nor by an observer that every table, folded line or picture shares.
+// all the rows around it, unless it gives up its file), nor by an observer that every table, folded line or picture shares,
+// nor because his wheel turned over it last.
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
 import { behaviour, ready, startFold, type Fold } from './fold-kit.ts'
@@ -44,6 +45,11 @@ test.skipIf(!behaviour).each(['desktop', 'phone'] as const)('the rows of a chat 
         (window as unknown as { w: W }).w.lists.push(new WeakRef(list))
         return list.querySelector('audio')!.hasAttribute('src')
       })).toBe(true)
+      if (size === 'desktop') {
+        await p.locator('.messages table').first().hover()
+        await p.mouse.wheel(0, -200)
+        await p.locator('.channel-list').first().hover()
+      }
       await go(p, other, 'Another')
     }
     await expect.poll(async () => {
