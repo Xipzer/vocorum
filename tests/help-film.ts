@@ -285,7 +285,7 @@ if (import.meta.main) {
   keepHubsOffline()
   const on = await startHelpWindows(how.engine), keep = process.env['FILM_FRAMES'], dir = keep ?? fs.mkdtempSync(path.join(os.tmpdir(), 'vocorum-film-'))
   try {
-    const p = await on.open(device, { size: how.size, scale: how.scale, moves: true, app: !act?.browser, first: CLOCK })
+    const p = await on.open(device, { size: how.size, scale: how.scale, moves: true, app: !act?.browser, first: CLOCK, about: id })
     const touch = device !== 'computer', camera = cameraOn(p, dir, { touch, stills, cut: words ? undefined : how.cut })
     const scene = act && await act.set(on.hub, p, touch)
     if (scene && act?.play) await on.go(p, `#/c/${scene}`)

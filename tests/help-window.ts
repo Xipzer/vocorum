@@ -22,8 +22,8 @@ export async function startHelpWindows(engine: typeof ENGINE) {
     await paired.pair(await hub.hub.store.createPairing({ computer: 'Desktop', iPhone: 'iPhone', iPad: 'iPad' }[device]))
     cookies[device] = paired.cookie!
   }
-  /** `first`: runs in every page of it before the app does. */
-  async function open(device: Screen, { size = SIZE[device], scale = 1, moves = false, app = true, first }: { /** In the app, not the browser of a phone. */ app?: boolean; size?: { width: number; height: number }; scale?: number; moves?: boolean; first?: string } = {}) {
+  /** `first`: runs in every page of it before the app does. `about`: the topic it is filmed for (hasAll). */
+  async function open(device: Screen, { size = SIZE[device], scale = 1, moves = false, app = true, first, about }: { /** In the app, not the browser of a phone. */ app?: boolean; size?: { width: number; height: number }; scale?: number; moves?: boolean; about?: string; first?: string } = {}) {
     const touch = device !== 'computer', kind = device === 'iPhone' ? 'phone' : 'tablet'
     const context = await browser.newContext({
       viewport: size, deviceScaleFactor: scale, serviceWorkers: 'block', bypassCSP: Boolean(first), reducedMotion: moves ? 'no-preference' : 'reduce',
@@ -32,7 +32,7 @@ export async function startHelpWindows(engine: typeof ENGINE) {
     if (first) await context.addInitScript(first)
     await signedContext(context, cookies[device], origin, LOGIN, engine)
     if (touch && app) await iosApp(context, origin, kind)
-    await hasAll(context)
+    await hasAll(context, about)
     await fillLife(context, hub)
     const p = await context.newPage()
     p.setDefaultTimeout(10_000)

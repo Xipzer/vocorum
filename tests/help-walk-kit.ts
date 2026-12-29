@@ -4,9 +4,13 @@ import type { BrowserContext, Page } from 'playwright-core'
 import { rewriteState } from './helpers.ts'
 import { fingerDown } from './hold-kit.ts'
 
-/** What this hub would only have with a relay, a second device or a bot of Discord's: told to the page as such a hub tells it. */
-export async function hasAll(context: BrowserContext) {
-  await rewriteState(context, (s) => ({ ...s, features: [...new Set([...(s.features ?? []), 'asks', 'guests-v1', 'connect-v1', 'passes-v1', 'discord-bring', 'close-local-access', 'machine-stats', 'machine-log', 'plan-usage', 'terminal'])] }))
+/** Not switched on for a new hub, and the topics that are about it. */
+const NOT_YET: Record<string, string[]> = { 'guests-v1': ['share'], 'connect-v1': ['connect', 'friend-agents'], 'passes-v1': ['pass'] }
+/** What this hub would only have with a relay, a second device or a bot of Discord's: told to the page as such a hub tells it.
+ *  `topic`: only what a new hub has, and what this topic is about. */
+export async function hasAll(context: BrowserContext, topic?: string) {
+  const more = Object.keys(NOT_YET).filter((one) => !topic || NOT_YET[one]!.includes(topic))
+  await rewriteState(context, (s) => ({ ...s, features: [...new Set([...(s.features ?? []), 'asks', ...more, 'discord-bring', 'close-local-access', 'machine-stats', 'machine-log', 'plan-usage', 'terminal'])] }))
   await context.route('**/client/setup/bring', (r) => r.fulfill({ json: { offered: true, agent: null, stage: 'token', link: null, failed: null, servers: [] } }))
   await context.route('**/client/setup/health*', (r) => r.fulfill({ json: { checked_at: Date.now(), servers_checked_at: null, rows: [
     { id: 'hub', group: 'hub', state: 'done', title: 'Hub running', line: 'Answers in 18 ms.' },
