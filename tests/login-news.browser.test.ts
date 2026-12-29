@@ -12,6 +12,8 @@ const ran: string[] = []
 const bots: Client[] = [], reports = new Map<string, (accounts: unknown[]) => Promise<void>>()
 const login = (provider: string, who: string, active: boolean, used: number, hours: number, more = {}) => ({ id: `${provider.toLowerCase()}:${who}`, provider, kind: 'plan', name: provider === 'Claude' ? 'Max' : 'Pro', account: `${who}@example.com`, status: 'ok', active, limits: [{ id: 'seven_day', label: 'Weekly limit', used, window: 168 * H, resets_at: NOW + hours * H }], threads: [], read_at: NOW - 60_000, ...more })
 const day = 24 * H
+/** Each login on the Usage page: on a phone a line, with the rest of it on the page behind. */
+const logins = (p: Page) => p.locator('.pl-account, .pl .settings-item.opens')
 const data: Record<string, unknown[]> = {
   Studio: [login('Claude', 'sam', true, 34, 96, { ends_at: NOW + 2 * day }), login('Claude', 'harbour', false, 72, 40, { ends_at: NOW + 19 * day }), login('ChatGPT', 'garden', true, 41, 90)],
   Laptop: [login('Claude', 'sam', true, 34, 96, { ends_at: NOW + 2 * day + H, stays: true }), login('Claude', 'harbour', false, 72, 40)],
@@ -47,12 +49,14 @@ for (const [size, touch] of [['phone', true], ['desktop', false]] as const) test
     expect(await row('Attic', 'lantern').locator('.db-account-when').textContent()).toBe('Sign in again')
     expect(await p.locator('.db-spare .db-account-when').allTextContents()).not.toContainEqual(expect.stringMatching(/^Ends/))
     await press(row('Studio', 'sam').getByRole('button').first())
-    await expect.poll(() => p.locator('.sheet-item', { hasText: 'sam@example.com' }).innerText()).toMatch(/Ends .+ on Studio, then harbour@example\.com/)
+    await expect.poll(() => p.locator('.sheet-item', { hasText: 'sam@example.com' }).innerText()).toMatch(touch ? /\nEnds \S+\s*$/ : /Ends .+ on Studio, then harbour@example\.com/)
     await f.go(p, '#/x/usage')
     // The one he has to sign in to stands first, not folded away.
-    await expect.poll(() => p.locator('.pl-account').first().innerText()).toContain('lantern@example.com')
-    const rows = p.locator('.pl-account', { hasText: 'sam@' }).locator('.pl-rows > li')
-    expect(await rows.evaluateAll((all) => all.map((li) => [li.querySelector('.pl-row-name')!.firstChild!.textContent, li.querySelector('small')?.textContent]))).toEqual([['Studio', expect.stringMatching(/^Ends .+, then harbour@example\.com$/)], ['Laptop', expect.stringMatching(/^Ends .+, then sign in or choose another$/)]])
+    await expect.poll(() => logins(p).first().innerText()).toContain('lantern@example.com')
+    if (touch) await logins(p).filter({ hasText: 'sam@' }).tap()
+    const rows = touch ? p.locator('.behind .settings-item.with-lead') : logins(p).filter({ hasText: 'sam@' }).locator('.pl-rows > li')
+    await rows.first().waitFor()
+    expect(await rows.evaluateAll((all) => all.map((li) => [li.querySelector('.pl-row-name, .settings-name')!.firstChild!.textContent, li.querySelector('small, .settings-item-note')?.textContent]))).toEqual([['Studio', expect.stringMatching(/^Ends .+, then harbour@example\.com$/)], ['Laptop', expect.stringMatching(/^Ends .+, then sign in or choose another$/)]])
     await inbox()
     const told = p.getByText('No other Claude login on Attic')
     await told.waitFor()
@@ -80,8 +84,9 @@ for (const [size, touch] of [['phone', true], ['desktop', false]] as const) test
     // The question comes in that chat, which the panel lay over.
     await gone()
     await f.go(p, '#/x/usage')
-    const card = p.locator('.pl-account', { hasText: 'lantern@' })
-    await press(card.getByRole('button', { name: 'Sign in again' }))
+    const card = logins(p).filter({ hasText: 'lantern@' })
+    if (touch) await card.tap()
+    await press(touch ? p.locator('.behind').getByRole('button', { name: /^Sign in/i }) : card.getByRole('button', { name: 'Sign in again' }))
     await started('from the Usage page')
     await p.route('**/client/usage/plans', (r) => r.fulfill({ json: { accounts: [] } }))
     await f.go(p, '#/x/usage')
@@ -101,7 +106,7 @@ test.skipIf(!behaviour)('the notification leads to the page, also when it starts
   try {
     await f.go(p, `#/c/${f.demo.kimaki.id}`)
     await p.goto(`${new URL(p.url()).origin}/?channel=x:usage`)
-    await p.locator('.pl-account').first().waitFor()
+    await logins(p).first().waitFor()
     expect(new URL(p.url()).hash).toBe('#/x/usage')
   } finally { await p.context().close() }
 }, 60_000)

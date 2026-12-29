@@ -6,7 +6,7 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { call } from '../api.ts'
-import { actionNeeded, LoginMeasure, capped, limitMoney, LIMITS_UNKNOWN, NoPlan, ownLimitText, spendText, stands } from '../Accounts.tsx'
+import { actionNeeded, LoginMeasure, capped, endThere, limitMoney, LIMITS_UNKNOWN, NoPlan, ownLimitText, spendText, stands } from '../Accounts.tsx'
 import { signIns } from '../account-actions.ts'
 import { useFleetOrder } from '../dashboard-reports.ts'
 import { UsageLimit } from '../KeyLimit.tsx'
@@ -200,10 +200,10 @@ function Login({ account, all, now, onOpen, onLimit }: { account: PlanAccount; a
         </Group>}
         <Group title="Computers">
           {account.machines.map((m) => {
-            const threads = account.threads.filter((t) => t.machine === m), away = account.status === 'login' || out.includes(m), again = away ? signInAt(m) : undefined
+            const threads = account.threads.filter((t) => t.machine === m), away = account.status === 'login' || out.includes(m), again = away ? signInAt(m) : undefined, ends = endThere(account, all, now, m)
             return threads.length && !away
-              ? <Item key={m} lead={<MachineFace machine={m} named />} label={machineName(m)} value={threadCount(threads.length)} opens={() => list(m, threads)} />
-              : <Item key={m} lead={<MachineFace machine={m} named />} label={machineName(m)} line value={again ? undefined : away ? 'Signed out' : using.includes(m) ? 'In use' : 'Saved'}>{again && <button type="button" className="button" onClick={() => again()}>Sign in</button>}</Item>
+              ? <Item key={m} lead={<MachineFace machine={m} named />} label={machineName(m)} note={ends} value={threadCount(threads.length)} opens={() => list(m, threads)} />
+              : <Item key={m} lead={<MachineFace machine={m} named />} label={machineName(m)} note={ends} line value={again ? undefined : away ? 'Signed out' : using.includes(m) ? 'In use' : 'Saved'}>{again && <button type="button" className="button" onClick={() => again()}>Sign in</button>}</Item>
           })}
         </Group>
         {(loose.length > 0 || account.own_limit_on) && <Group>
@@ -278,7 +278,7 @@ export function Plans({ onOpen }: { onOpen: (id: string) => void }) {
     <div className="pl">
       {failed}
       <Cards>
-        <Group title={withRoom(accounts) === null ? headline(accounts, now).split('.')[0]! : `${withRoom(accounts)} of ${accounts.length} have room`}>
+        <Group title={withRoom(accounts) === null ? headline(accounts, now).split('.')[0]! : `${withRoom(accounts)} of ${accounts.length} have room`} note={past || undefined}>
           {[...ordered.filter((a) => !signedOut.includes(a)), ...signedOut].map((a) => <Login key={a.id} account={a} all={all} now={now} onOpen={onOpen} onLimit={limit} />)}
         </Group>
       </Cards>

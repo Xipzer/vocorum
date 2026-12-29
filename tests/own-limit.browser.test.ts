@@ -70,16 +70,23 @@ for (const [size, touch] of [['desktop', false], ['phone', true]] as const) test
     await ask('sam'); await field('All computers').fill('30'); await field('Laptop').fill(''); await save()
     await expect.poll(() => p.locator('.db-accounts-past').allTextContents()).toEqual(['All Claude logins are at your limit, so agents go on with sam.'])
     await f.go(p, '#/x/usage')
-    await expect.poll(() => p.locator('.pl-headline').textContent()).toContain('All Claude logins are at your limit, so agents go on with sam.')
-    const account = (who: string) => p.locator('.pl-account', { hasText: who })
-    expect(await account('sam').locator('.pl-track > b').evaluateAll((all) => all.map((e) => (e as HTMLElement).style.left))).toEqual(['30%'])
+    await expect.poll(() => p.locator(touch ? '.pl .settings-note' : '.pl-headline').textContent()).toContain('All Claude logins are at your limit, so agents go on with sam.')
+    // On a phone each is a line, and the rest of it is on the page behind.
+    const account = (who: string) => p.locator(touch ? '.pl .settings-item.opens' : '.pl-account', { hasText: who }), marked = p.locator(touch ? '.behind .usage-bar > b' : '.pl-track > b')
+    const setTo = (who: string, said: string) => (touch ? p.locator('.behind .settings-item.opens', { hasText: 'Your limit' }).filter({ hasText: said || 'Not set' }) : account(who).getByRole('button', { name: said ? `Limit ${said}` : 'Set limit' }))
+    if (!touch) expect(await account('sam').locator('.pl-track > b').evaluateAll((all) => all.map((e) => (e as HTMLElement).style.left))).toEqual(['30%'])
     // The same dialog from the page; both taken off again.
-    for (const [who, said] of [['sam', 'Limit 30%'], ['harbour', 'Limit 70%']] as const) {
-      await account(who).getByRole('button', { name: said }).evaluate((e) => (e as HTMLElement).click())
+    for (const [who, said] of [['sam', '30%'], ['harbour', '70%']] as const) {
+      if (touch) { await account(who).tap(); await setTo(who, said).waitFor(); expect(await marked.evaluateAll((all) => all.map((e) => (e as HTMLElement).style.left))).toEqual([said]) }
+      await setTo(who, said).evaluate((e) => (e as HTMLElement).click())
       await press(p.locator('.key-limit').getByRole('button', { name: 'Remove limit' }))
-      await account(who).getByRole('button', { name: 'Set limit' }).waitFor()
+      await setTo(who, '').waitFor()
+      if (!touch) continue
+      expect(await marked.count()).toBe(0)
+      await p.locator('.behind .settings-phone-head button').tap()
+      await p.locator('.behind').waitFor({ state: 'detached' })
     }
-    expect(await p.locator('.pl-track > b').count()).toBe(0)
+    expect(await p.locator('.pl .usage-bar > b').count()).toBe(0)
   } finally { await p.context().close() }
 }, 90_000)
 
