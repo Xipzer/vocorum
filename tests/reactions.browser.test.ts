@@ -6,7 +6,7 @@ import path from 'node:path'
 import { afterAll, afterEach, beforeAll, expect, test } from 'vitest'
 import { chromium, type Browser, type BrowserContext, type Page } from 'playwright-core'
 import { Hub } from '../src/hub.ts'
-import { LOGIN, pairedDevice, startTestHub, TestDevice, visit } from './helpers.ts'
+import { LOGIN, pairedDevice, rewriteState, startTestHub, TestDevice, visit } from './helpers.ts'
 
 const webDir = path.resolve(import.meta.dirname, '../web/dist')
 const shots = process.env['HUB_SCREENSHOTS'] ?? path.join(os.tmpdir(), 'hub-screenshots')
@@ -178,6 +178,19 @@ check('hovering a reaction names who reacted; the message menu lists them under 
   await expect.poll(names).toEqual(['owner'])
   await p.keyboard.press('Escape')
   await dialog.waitFor({ state: 'detached' })
+})
+
+check('a bot that two computers share reacts under its own name, not as one of the two', async () => {
+  const id = await post('Seen by a shared bot.')
+  await botReact(id, '🎉')
+  const p = await view(), pill = p.locator(`#m-${id} .reaction:not(.add)`), tip = p.locator('.reaction-tip')
+  await rewriteState(p, (s) => {
+    const bot = s.users.find((u) => u.bot && (u.global_name ?? u.username) === 'Kimaki')!, as = (name: string) => ({ discord_user_id: bot.id, name })
+    return { ...s, machine_bots: { attic: as('Attic'), cellar: as('Cellar') } } as never
+  })
+  await p.reload()
+  await pill.hover()
+  await expect.poll(() => tip.innerText().catch(() => '')).toMatch(/^Kimaki reacted with :party_popper:$/)
 })
 
 check('a long press on a reaction opens the list as a sheet on a phone', async () => {

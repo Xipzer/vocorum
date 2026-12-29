@@ -4,7 +4,7 @@ import type { Locator, Page } from 'playwright-core'
 import type { ThreadChannel } from 'discord.js'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { SessionSummary } from '../src/sessions.ts'
-import { behaviour, ready, startFold, type Fold } from './fold-kit.ts'
+import { behaviour, ready, startFold, type Fold, type Size } from './fold-kit.ts'
 import { pairedDevice, rewriteState, waitFor } from './helpers.ts'
 
 let f: Fold, home: ThreadChannel
@@ -21,6 +21,15 @@ const kinds = Object.keys(KINDS) as Kind[], WORDS = Object.fromEntries(kinds.map
 const at = {} as Record<Kind, ThreadChannel>
 const FOOT = '-# *kimaki ⋅ main ⋅ 2m 10s ⋅ 31%*'
 const feed = () => f.hub.sessions.activity as unknown as { hello: (machine: string) => string; report: (machine: string, told: object) => void; limits: { quiet: number; gone: number } }
+/** What its computer tells the hub of them, as it does again after a restart of either. */
+const report = () => {
+  feed().limits.quiet = feed().limits.gone = 3_600_000
+  const startedAt = Date.now() - 134_000, no = { running: false, workers: false, waiting: false }
+  feed().report(f.hub.sessions.summaryOf(home.id)!.machine!, { epoch: feed().hello(f.hub.sessions.summaryOf(home.id)!.machine!), seq: 1, threads: [
+    { ...no, id: at.ask.id, running: true, waiting: true, startedAt }, { ...no, id: at.work.id, running: true, startedAt }, { ...no, id: at.back.id, background: 2 },
+    ...[home, at.form, at.retry].map(({ id }) => ({ ...no, id })),
+  ] })
+}
 beforeAll(async () => {
   if (!ready || !behaviour) return
   f = await startFold()
@@ -32,17 +41,12 @@ beforeAll(async () => {
   home = await kimaki.threads.create({ name: 'Home' }) as ThreadChannel
   await home.send(`With ${kinds.map((k) => `<#${at[k].id}>`).join(' ')}.\n${FOOT}`)
   await waitFor(() => kinds.every((k) => f.hub.sessions.summaryOf(at[k].id)?.machine))
-  feed().limits.quiet = feed().limits.gone = 3_600_000
-  const startedAt = Date.now() - 134_000, no = { running: false, workers: false, waiting: false }
-  feed().report(f.hub.sessions.summaryOf(home.id)!.machine!, { epoch: feed().hello(f.hub.sessions.summaryOf(home.id)!.machine!), seq: 1, threads: [
-    { ...no, id: at.ask.id, running: true, startedAt }, { ...no, id: at.work.id, running: true, startedAt }, { ...no, id: at.back.id, background: 2 },
-    ...[home, at.form, at.retry].map(({ id }) => ({ ...no, id })),
-  ] })
+  report()
 }, 120_000)
 afterAll(async () => { await f?.stop() })
 
-async function open(size: 'desktop' | 'phone', id: string) {
-  const p = await f.page(size, {}, size === 'phone' ? { touch: true } : {})
+async function open(size: Size, id: string) {
+  const p = await f.page(size, {}, size === 'desktop' ? {} : { touch: true })
   await p.route('**/client/overview*', async (route) => {
     const response = await route.fetch(), body = await response.json() as { sessions: SessionSummary[] }
     const as: Record<string, Partial<SessionSummary>> = { [at.ask.id]: { state: 'waiting', ask: { text: 'Which lamp first?' } as never }, [at.retry.id]: { state: 'failed', retrying: true, error: 'No room' } }
@@ -243,3 +247,34 @@ test.skipIf(!behaviour)('a chat\'s list of links has one that is posted while it
     await p.locator('.side-panel', { hasText: 'example.com' }).waitFor({ timeout: 6_000 })
   } finally { await p.context().close() }
 }, 60_000)
+
+test.skipIf(!behaviour)('a tablet: after a restart of the hub a page that stayed open and a new one say the same, in every list', async () => {
+  const tablet = { width: 1376, height: 1032 }, lists = async (p: Page) => {
+    await expect.poll(() => places(async (k) => first(await row(p, k).getAttribute('aria-description'))), { message: 'rows of the list', timeout: 20_000 }).toEqual(WORDS)
+    await f.go(p, `#/c/${at.work.id}`)
+    await p.locator('.chat-header .chat-title', { hasText: KINDS.work[0] }).waitFor()
+    expect(await p.locator('.app > .chat').getByText(/working/i).count(), 'the line over the box').toBeGreaterThan(0)
+    await f.go(p, `#/c/${home.id}`)
+    await p.locator('.chat-header .chat-title', { hasText: 'Home' }).waitFor()
+    await p.keyboard.press('Control+k')
+    await p.locator('.switcher-item').first().waitFor()
+    expect(await places((k) => p.locator('.switcher-item', { hasText: KINDS[k][0] }).locator('.st').getAttribute('aria-label')), 'the switcher').toEqual(WORDS)
+    await p.keyboard.press('Escape')
+    await f.go(p, `#/c/${f.demo.kimaki.id}`)
+    if (!await p.getByRole('tab', { name: 'Threads' }).isVisible()) await p.locator('.chat-header .chat-title', { hasText: 'kimaki' }).tap()
+    await p.getByRole('tab', { name: 'Threads' }).tap()
+    await p.locator('.panel-thread').first().waitFor()
+    expect(await places(async (k) => first(await p.locator(`.panel-thread[data-thread="${at[k].id}"] .thread-open`).getAttribute('aria-description'))), 'Threads').toEqual(WORDS)
+  }
+  const old = await open(tablet, home.id)
+  try {
+    await lists(old)
+    const back = await f.restart()
+    await back()
+    await waitFor(() => kinds.every((k) => f.hub.sessions.summaryOf(at[k].id)?.machine))
+    report()
+    await lists(old)
+    const fresh = await open(tablet, home.id)
+    try { await lists(fresh) } finally { await fresh.context().close() }
+  } finally { await old.context().close() }
+}, 180_000)

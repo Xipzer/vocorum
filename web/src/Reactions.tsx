@@ -13,6 +13,7 @@ import { Avatar } from './Avatar.tsx'
 import { customName, emojify } from './emoji.tsx'
 import type { SheetSpec } from './Sheet.tsx'
 import { authorName, store, useStore } from './store.ts'
+import { botMachine } from './scope.ts'
 import { isPhone } from './viewport.ts'
 import { handling } from './perf.ts'
 import { handleOf, together } from './text.ts'
@@ -39,7 +40,7 @@ function useWho() {
   const bots = useStore((d) => d.state?.machine_bots)
   const users = useStore((d) => d.state?.users)
   return (u: User) => {
-    const machine = u.bot ? Object.keys(bots ?? {}).find((k) => bots![k]!.discord_user_id === u.id) : undefined
+    const machine = u.bot ? botMachine(store.data.state, u.id) : undefined
     const known = users?.find((x) => x.id === u.id)
     return { name: authorName(bots, known ?? u, machine), avatar: known?.avatar ?? u.avatar, machine: u.bot ? machine : null }
   }
