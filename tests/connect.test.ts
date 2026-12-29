@@ -258,7 +258,11 @@ test('Disconnect: both can still read, neither can write, and a new link opens t
   const f = sam.friend(), before = (await sam.chat()).length
   // One who heard of an end only as he asked is kept a while longer.
   for (const one of sam.hub.friends.all()) if (one !== f) await sam.hub.friends.save(one, { untold: 0 })
+  // A room of his agent over there takes longer to close than the answer may.
+  const drop = robin.hub.friends.jobs.drop.bind(robin.hub.friends.jobs)
+  robin.hub.friends.jobs.drop = async (...of) => { await new Promise((r) => setTimeout(r, 3_000)); return drop(...of) }
   await sam.device.json(`/client/friends/${f.id}`, { method: 'DELETE' })
+  robin.hub.friends.jobs.drop = drop
   await waitFor(() => robin.friend().state === 'left')
   for (const s of [sam, robin]) {
     expect((await s.device.fetch(`/client/channels/${s.friend().channel}/messages`, { method: 'POST', json: { content: 'still there?' } })).status).toBe(403)

@@ -341,19 +341,21 @@ export class Friends {
 
   private get full() { return this.all().filter((f) => f.state === 'on').length >= MOST_FRIENDS }
 
-  /** `answers`: his question is to be answered first, over the line that goes with him. */
+  /** `answers`: he asked for it, and his answer goes first, over the line that is dropped then: a room may take long to close. */
   private async left(f: Friend, answers = 0) {
     if (f.state !== 'on') return
     await this.save(f, { state: 'left' })
-    this.calls.clear(f)
-    await this.jobs.drop(f, 'You are not connected any more', true)
-    await this.box.clear(f)
     const go = async () => {
+      this.calls.clear(f)
+      // The box before the rooms: they may close only after the two are connected anew.
+      await this.box.clear(f)
+      await this.jobs.drop(f, 'You are not connected any more', true)
+      if (answers) await new Promise((r) => setTimeout(r, answers).unref())
       if (f.state === 'on' || !this.started) return
       this.way?.drop(f.peer)
       await this.rest()
     }
-    if (answers) setTimeout(() => void go().catch((error) => console.error('[connect]', error)), answers).unref()
+    if (answers) void go().catch((error) => console.error('[connect]', error))
     else await go()
   }
 
