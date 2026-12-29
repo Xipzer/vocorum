@@ -15,7 +15,7 @@ import { HttpError } from './auth.ts'
 import type { Viewer } from './client-api.ts'
 import { CAN, FriendCalls } from './connect-calls.ts'
 import { FriendBox } from './connect-box.ts'
-import { connectLinkIn, friendUsername, MOST_FILE, TOO_LARGE_FOR_FRIEND } from './connect-words.ts'
+import { CONNECT_START, connectLinkIn, friendUsername, MOST_FILE, TOO_LARGE_FOR_FRIEND } from './connect-words.ts'
 import { FriendJobs } from './connect-jobs.ts'
 import type { Hub } from './hub.ts'
 import { match, readJson } from './http.ts'
@@ -467,7 +467,7 @@ export class Friends {
 
   private read(body: Record<string, unknown>) {
     const text = typeof body['link'] === 'string' ? body['link'] : '', link = readLink(text)
-    if (!link) throw new HttpError(400, /vocorum:\/\/connect\//i.test(text) ? 'This link is not whole. Copy it again.' : 'There is no link to connect in it. Copy the whole message.')
+    if (!link) throw new HttpError(400, CONNECT_START.test(text) ? 'This link is not whole. Copy it again.' : 'There is no link to connect in it. Copy the whole message.')
     // Only the relay this hub knows: a link sends it nowhere else.
     if (link.relay !== this.relay) throw new HttpError(409, 'This link uses a way this Vocorum does not know.')
     if (link.madeAt + DAY < Date.now()) throw new HttpError(410, 'This link has expired. Ask for a new one.')

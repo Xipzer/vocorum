@@ -22,6 +22,17 @@ export const TOO_LARGE_FOR_FRIEND = `A file for a friend can have up to ${MOST_F
 export const cannotCall = (name: string, why: 'away' | 'old') =>
   why === 'away' ? `${inSentence(name)} can’t be reached right now.` : `${inSentence(name)}’s Vocorum can’t take calls yet.`
 
+/** The page that opens such a link in the app (pages/connect.html): few messengers make `vocorum://` pressable. The letters stand behind
+ *  the "#", which no browser sends. */
+export const CONNECT_PAGE = 'https://xipzer.github.io/vocorum/connect'
+/** The same link by way of that page. */
+export const connectPageLink = (link: string) => `${CONNECT_PAGE}#${link.slice('vocorum://connect/'.length)}`
+/** Where one of the two begins, whole or not. Some services put a "?" of their own before the "#". */
+export const CONNECT_START = /vocorum:\/\/connect\/|https:\/\/xipzer\.github\.io\/vocorum\/connect\/?(?:\?[^\s#]{0,300})?#/i
+const LINKS = new RegExp(`(${CONNECT_START.source})([\\w-]+)((?:[ \\t]*\\r?\\n[ \\t>]*[\\w-]+(?![^\\s<>"”’')\\]]))*)`, 'gi')
+/** Those in a text, for who takes them out of it. */
+export const CONNECT_LINKS = new RegExp(`(?:${CONNECT_START.source})[A-Za-z0-9_-]{40,}`, 'gi')
+
 /** Version, key, secret and time, then the relay behind its length: with all that a link can be used. After it comes only the name. */
 function whole(letters: string) {
   if (letters.length < 90 || letters.length > 800) return null
@@ -33,8 +44,8 @@ function whole(letters: string) {
  *  line, and an answer to it puts ">" before each. Of several the newest. Null: none, or none that is whole. */
 export function connectLinkIn(text: string): string | null {
   let best: { link: string; madeAt: number } | null = null
-  for (const [, first, more] of text.slice(0, 100_000).matchAll(/vocorum:\/\/connect\/([\w-]+)((?:[ \t]*\r?\n[ \t>]*[\w-]+(?![^\s<>"”’')\]]))*)/gi)) {
-    const lines = more!.split('\n').slice(1).map((l) => l.replace(/[\s>]/g, '')), full = 'vocorum://connect/'.length + first!.length
+  for (const [, start, first, more] of text.slice(0, 100_000).matchAll(LINKS)) {
+    const lines = more!.split('\n').slice(1).map((l) => l.replace(/[\s>]/g, '')), full = start!.length + first!.length
     let letters = first!, is = whole(letters)
     // Folded, every line but the last is as long as the first: the words of the next one are not taken for more of it.
     if (!is) for (const [i, line] of lines.entries()) {

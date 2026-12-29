@@ -21,6 +21,12 @@ fetched and no relay is spoken to. With no friend and no link that can still be 
    (`connectLinkIn` in `src/connect-words.ts`). She says Yes. Her hub knocks at his with it, and each hub writes down the key of the other.
 3. From then on the key alone counts. Either hub may dial, and both ask on the one line.
 
+Few messengers make `vocorum://` pressable, so the message names a page first, `https://xipzer.github.io/vocorum/connect#…`
+(`pages/connect.html`), which opens the same link in the app, and the link itself at the end, for who pastes. The letters stand behind the
+`#`: no browser sends them, so neither GitHub nor a messenger's preview robot asks for them. The page is one file that loads and sends
+nothing, by its own policy, and keeps nothing; the letters leave the address once the app has come up. GitHub sees the address of who opens
+the page, as every web server does. The branch `site` holds this file and nothing else.
+
 A used link, an old one and one that was never made get the same answer. The first link or Yes fetches the program that speaks with
 other hubs (`road-….wasm`, 2 MB, from GitHub, which sees this hub's address); its sum stands in the source, and anything else is thrown away.
 

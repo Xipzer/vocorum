@@ -39,7 +39,7 @@ const LONGER: Array<[why: string, texts: string[]]> = [
     'src/briefing.ts: … names a file ("path"):',
   ]],
   ['a message to somebody who does not have the page before them, sent with what it is about', [
-    'web/src/friends/Connect.tsx: Copy this whole message on your',
+    'web/src/friends/Connect.tsx: Open this within … to connect',
   ]],
   ['a warning that has to say its danger and what to do, with no control beside it that says either', [
     'web/src/NativeLogin.tsx: Something else may be answering.',

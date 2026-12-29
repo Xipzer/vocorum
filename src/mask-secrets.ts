@@ -1194,11 +1194,15 @@ function maskText(text: string, blocks?: Span[], page = false) {
   return from ? out + maskPlain(text.slice(from), from, blocks, page) : maskPlain(text, 0, blocks, page)
 }
 
+// A link to connect by way of its page (connect-words.ts). Its other form is among the scanner's patterns; this one is here, as a room and
+// Kimaki work together only while those are the same on both sides.
+const CONNECT_BY_PAGE = /https:\/\/xipzer\.github\.io\/vocorum\/connect\/?(?:\?[^\s#]{0,300})?#[A-Za-z0-9_-]{40,}/gi
 // What is a secret by its own shape, whatever stands beside it.
 export function maskShapes(text: string, at = 0, blocks?: Span[]) {
   let safe = text.replace(PEM, (block, _label, index: number) => { blocks?.push([at + index, at + index + block.length]); return hide(block) })
   // The scanner's key and token shapes. Its NAME=value rule is for its rotate list; here the rule above decides.
   for (const [kind, regex] of Object.entries(SECRET_PATTERNS)) if (kind !== 'env_secret') safe = safe.replace(regex, hide)
+  if (safe.includes('/vocorum/connect')) safe = safe.replace(CONNECT_BY_PAGE, hide)
   safe = safe.replace(AUTHORIZATION, (all, lead: string, value: string) => (secretLike(value, WEAK, false) ? lead + hide(value) : all))
   safe = safe.replace(BEARER, (all, lead: string) => lead + hide(all.slice(lead.length))).replace(URL_PASSWORD, (all, lead: string) => lead + hide(all.slice(lead.length)))
   return maskRows(maskAddresses(safe)).replace(URL_USER, (all, user: string) => all.slice(0, -user.length) + hide(user))

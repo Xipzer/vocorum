@@ -1,6 +1,7 @@
 // Connect (docs/connect.md): friends with a Vocorum of their own. What the hub says of them, and asking it. For the hub's
 // owner alone, and only where his hub offers it.
 
+import { CONNECT_START } from '../../../src/connect-words.ts'
 import { call } from '../api.ts'
 import type { Taken } from '../OneOff.tsx'
 import { store } from '../store.ts'
@@ -12,8 +13,9 @@ export type Friend = { user_id: string; name: string; channel_id: string; state:
 /** One he made, as the hub knows it afterwards: without the link itself, of which it keeps only a hash. */
 export type FriendLink = Taken & { id: string }
 
+const ONE = new RegExp(`^\\s*(?:${CONNECT_START.source})([A-Za-z0-9_-]{90,800})\\s*$`, 'i')
 /** The link in a scanned code. The app hands over whatever the camera read. */
-export const connectLinkOf = (text: string) => /^\s*(vocorum:\/\/connect\/[A-Za-z0-9_-]{90,800})\s*$/.exec(text)?.[1] ?? null
+export const connectLinkOf = (text: string) => { const letters = ONE.exec(text)?.[1]; return letters ? `vocorum://connect/${letters}` : null }
 
 const post = <T>(path: string, json: unknown, signal?: AbortSignal) => call<T>(path, { method: 'POST', json, ...(signal && { signal }) })
 export const connectApi = {

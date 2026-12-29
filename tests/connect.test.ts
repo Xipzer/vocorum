@@ -4,8 +4,9 @@ import fs from 'node:fs'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { connected, side, type Side } from './connect-kit.ts'
 import { P } from '../src/access.ts'
+import { withoutPass } from '../src/passes.ts'
 import { connectLink } from '../src/connect.ts'
-import { connectLinkIn } from '../src/connect-words.ts'
+import { connectLinkIn, connectPageLink } from '../src/connect-words.ts'
 import { maskSecrets } from '../src/mask-secrets.ts'
 import { pairedDevice, startTestHub, waitFor } from './helpers.ts'
 import { fakeRelay } from './pass-kit.ts'
@@ -53,7 +54,14 @@ test('the link is found in what was copied with it, and what is none says so', (
   const link = made('Sam'), folded = (n: number, before = '') => link.match(new RegExp(`.{1,${n}}`, 'g'))!.map((l) => before + l)
   for (const text of [link, `Paste this:\n${link}\nSee you`, `“${link}”`, `‘${link}’.`, `(${link})`, `<${link}>`, link.replace('vocorum', 'Vocorum'), `${made('Sam', 3_600_000)}\n${link}`, `${link} ${made('Sam', 3_600_000)}`,
     folded(76).join('\n'), [...folded(70, '> '), '> See you'].join('\r\n'), [...folded(64), '', 'Sent from a phone'].join('\n')]) expect(connectLinkIn(text), text).toBe(link)
-  for (const text of ['', 'Paste this in Vocorum', link.slice(0, 90), 'vocorum://pair?h=hub.example', `vocorum://connect/a${'\na'.repeat(3_000_000)}`, `https://example.com/${link.slice(18)}`]) expect(connectLinkIn(text), text.slice(0, 99)).toBeNull()
+  // By way of the page, alone and in the whole message; folded, and an older one beside it.
+  const page = connectPageLink(link)
+  for (const text of [page, page.replace('connect#', 'connect/#'), page.replace('#', '?fbclid=Ab_1&x=2#'), `Open this:\n${page}\n\nOr paste it.\n${link}`, `${page} ${made('Sam', 3_600_000)}`, `${connectPageLink(made('Sam', 3_600_000))}\n${page}`, page.match(/.{1,70}/g)!.map((l) => `> ${l}`).join('\r\n')]) expect(connectLinkIn(text), text).toBe(link)
+  for (const text of [`Here ${page} and ${link}`, page, `${page.replace('#', '?fbclid=Ab_1&x=2#')}.`]) {
+    expect(maskSecrets(text)).not.toContain(page.slice(60))
+    expect(withoutPass(text)).not.toContain(page.slice(60))
+  }
+  for (const text of ['', 'Paste this in Vocorum', page.slice(0, 110), page.replace('xipzer', 'somebody'), link.slice(0, 90), 'vocorum://pair?h=hub.example', `vocorum://connect/a${'\na'.repeat(3_000_000)}`, `https://example.com/${link.slice(18)}`]) expect(connectLinkIn(text), text.slice(0, 99)).toBeNull()
 })
 
 test('on for everybody: nothing is fetched and no relay is spoken to before he makes a link or says yes, nor after the last one is over', { timeout: 90_000 }, async () => {
@@ -118,7 +126,8 @@ test('the road does not go from under who is just coming in, or a link just bein
     await at.rest()
     at.needed = needed
     const { link } = await made!
-    expect(meets.here().length).toBe(1)
+    // A road begun anew has its line to the relay a moment after the link.
+    await waitFor(() => meets.here().length === 1)
     // And while Ben is being written down.
     at.make = async (...a) => { await over(ann); await at.rest(); return make.apply(at, a) }
     await ben.device.json('/client/friends', { method: 'POST', json: { link } })

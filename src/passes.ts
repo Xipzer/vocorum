@@ -18,6 +18,7 @@ import { ChannelType } from 'discord-api-types/v10'
 import { P, THREAD_TYPES } from './access.ts'
 import { HttpError } from './auth.ts'
 import type { Viewer } from './client-api.ts'
+import { CONNECT_LINKS } from './connect-words.ts'
 import { covered } from './guests.ts'
 import type { Hub } from './hub.ts'
 import { match, readJson, sendJson } from './http.ts'
@@ -82,7 +83,7 @@ function opened(code: string) {
 }
 
 /** A link of Connect's (connect.ts) in a chat: an agent that reads there could use it up. */
-const withoutConnect = (text: string) => (text.includes('vocorum://connect/') ? text.replace(/vocorum:\/\/connect\/[A-Za-z0-9_-]{40,}/g, '[a link to connect was taken out here: paste it under Messages, +, “Connect with someone”]') : text)
+const withoutConnect = (text: string) => text.replace(CONNECT_LINKS, '[a link to connect was taken out here: paste it under Messages, +, “Connect with someone”]')
 /** The last look at a person's words before they are kept: `take` has put a sign in the place of a link, and nothing else may keep one. */
 export const withoutPass = (text: string) => withoutConnect(text.includes('vocorum-pass:') ? text.replace(LINK, '[a pass was taken out here: paste it in a message to your agent]') : text)
 

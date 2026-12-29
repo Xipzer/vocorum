@@ -4,7 +4,7 @@
 import { useEffect, useRef, useState, type ClipboardEvent } from 'react'
 import type { Message } from '../api.ts'
 import { api, ApiError } from '../api.ts'
-import { connectLinkIn } from '../../../src/connect-words.ts'
+import { connectLinkIn, connectPageLink } from '../../../src/connect-words.ts'
 import { Avatar } from '../Avatar.tsx'
 import { Confirm } from '../Confirm.tsx'
 import { Dialog } from '../Dialog.tsx'
@@ -85,10 +85,11 @@ function useNameFirst() {
 /** The one made last, for as long as this window is open: the hub keeps only its hash, so it can be shown nowhere else. */
 let kept: { id: string; link: string } | null = null
 const ends = (until: number) => `Ends ${remindSaid(until)}`
-/** What travels with it, whole: he adds nothing. In hours, as a clock there may show another time; the computer, until every phone's app takes it. */
+/** What travels with it, whole: he adds nothing. In hours, as a clock there may show another time. The page first, as it can be pressed
+ *  everywhere; the link itself at the end, for a Vocorum that does not know the page yet and for who has no app. */
 const goesWith = (link: string, until: number) => {
   const hours = Math.max(1, Math.floor((until - hubNow()) / 3_600_000 + 0.1))
-  return `Copy this whole message on your computer, not your phone. Paste it in Vocorum within ${hours === 1 ? 'an hour' : `${hours} hours`}, under Messages, +, “Connect with Someone”.\n${link}`
+  return `Open this within ${hours === 1 ? 'an hour' : `${hours} hours`} to connect with me in Vocorum:\n${connectPageLink(link)}\n\nOr copy this whole message and paste it in Vocorum, under Messages, +, “Connect with Someone”.\n${link}`
 }
 
 function Links({ link: opened, onSent, onClose }: { link: string | undefined; onSent: (sent: Sent) => void; onClose: () => void }) {
