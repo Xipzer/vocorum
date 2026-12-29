@@ -41,7 +41,7 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!behaviour)(`the U
   const p = await f.page(size, {})
   try {
     let answer: 'fail' | 'say' | 'hold' = 'fail'
-    const page = p.locator('.chat.usage'), note = page.getByRole('alert'), row = page.locator(size === 'phone' ? '.pl .settings-item.opens:not([aria-hidden] *)' : '.pl-account'), off = page.getByText('Counting is off.')
+    const page = p.locator('.chat.usage'), note = page.getByRole('alert'), row = page.locator(size === 'phone' ? '.pl .settings-item.opens:not([aria-hidden] *)' : '.pl-account'), off = page.getByText('Counting is off', { exact: true })
     const back = () => p.evaluate(() => window.dispatchEvent(new Event('vocorum:resumed')))
     const held = async () => { while (answer === 'hold') await new Promise((d) => setTimeout(d, 50)) }
     await p.route('**/client/usage/plans', async (r) => {
@@ -52,6 +52,9 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!behaviour)(`the U
       await held()
       await (answer === 'fail' ? r.fulfill({ status: 503, json: { error: 'busy' } }) : r.continue()).catch(() => {})
     })
+    // It has counted once: a page that never did has no range to choose.
+    await f.go(p, `#/c/${f.demo.kimaki.id}`)
+    for (const on of [true, false]) expect(await p.evaluate((on) => fetch('/client/x/usage/state', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ on }) }).then((r) => r.status), on)).toBe(200)
     await f.go(p, '#/x/usage')
     await note.waitFor()
     answer = 'say'
