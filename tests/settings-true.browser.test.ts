@@ -211,3 +211,22 @@ test.skipIf(!ready)('what a shortcut opens stands in front: a menu goes for it, 
     expect(await side()).toBe('false')
   } finally { await p.context().close() }
 }, 90_000)
+
+test.skipIf(!ready)('the list of members is there again after a start, with an address and without one, until it is closed', async () => {
+  const p = await f.page('desktop'), list = p.locator('.members-panel')
+  try {
+    await f.go(p, `#/c/${f.demo.website.id}`)
+    await p.keyboard.press('Control+u')
+    await list.waitFor()
+    await p.reload()
+    await list.waitFor()
+    // As the app starts: no address, the chat he was in opens by itself.
+    await p.goto(new URL('/', p.url()).href)
+    await list.waitFor()
+    // A window without room for a column starts without them.
+    await p.setViewportSize({ width: 1000, height: 800 })
+    await p.reload()
+    await p.locator('.composer').first().waitFor()
+    expect(await list.count()).toBe(0)
+  } finally { await p.context().close() }
+}, 60_000)

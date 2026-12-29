@@ -3112,6 +3112,9 @@ const spotOf = (route: string | null): Spot => {
 const sameSpot = (copy: HTMLElement, a: string | null, b: string | null) => !('page' in copy.dataset) && spotOf(a) === spotOf(b)
 
 const SCHEDULED_KEY = 'scheduledPanel'
+// The list of members, left open on a computer, stands there again after a start, where it has a column of its own.
+const MEMBERS_KEY = 'membersList'
+const membersStood = () => isDesktop() && window.innerWidth > 1100 && localStorage.getItem(MEMBERS_KEY) === 'on'
 
 // Services narrowed to what is open: a thread, a bot's direct messages (that bot), or a page that
 // belongs to an agent (its extension says which). Anything else: no narrowing.
@@ -3564,6 +3567,14 @@ function Main() {
   // Scheduled is a popover now, not a docked column. Restore it on a desktop reload in
   // this tab only: a new window must never open covered by another window’s popover.
   const [asked, askPanel] = useState<PanelState>(() => (!isPhone() && sessionStorage.getItem(SCHEDULED_KEY) === 'on' ? { kind: 'agents', tab: 'scheduled' } : null))
+  // It waits for the chat the app opens, with an address or without one.
+  const membersWait = useRef(membersStood())
+  useLayoutEffect(() => {
+    const here = searchHere.current
+    if (!membersWait.current || !here) return
+    membersWait.current = false
+    askPanel((p) => p ?? { kind: 'members', channelId: here })
+  })
   // To a guest there is only the chat, its page and a thread beside it.
   const panel = isGuest(store.data.state) && asked && asked.kind !== 'channel' && asked.kind !== 'split' ? null : asked
   const setPanel = useCallback((next: PanelState | ((p: PanelState) => PanelState)) => askPanel((p) => {
@@ -3581,6 +3592,12 @@ function Main() {
     if (scheduledOpen) sessionStorage.setItem(SCHEDULED_KEY, 'on')
     else sessionStorage.removeItem(SCHEDULED_KEY)
   }, [scheduledOpen])
+  const membersOpen = panel?.kind === 'members'
+  useEffect(() => {
+    if (!isDesktop() || membersWait.current) return
+    if (membersOpen) localStorage.setItem(MEMBERS_KEY, 'on')
+    else localStorage.removeItem(MEMBERS_KEY)
+  }, [membersOpen])
   // A channel's own page is about the chat that is open: it goes when another one opens.
   useEffect(() => { if (asked) askPanel((p) => (p?.kind === 'channel' && p.channelId !== current ? null : p?.from && p.from !== current ? { ...p, from: undefined } : p)) }, [current])
   // The phone sheet restores its trigger itself. The full tablet page has
