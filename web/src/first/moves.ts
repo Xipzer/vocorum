@@ -12,7 +12,7 @@ import { fits } from '../window-fits.ts'
 import { takeV, type V } from './the-v.ts'
 
 // How long the V takes to draw its line, and how long that is; half a turn, and from how far away it is seen (styles/36-loading.css).
-const DRAWS = 600, INK = 52, TURNS = 630, DEEP = 160
+const DRAWS = 600, INK = 52, TURNS = 630, DEEP = 514
 
 function arrive(page: HTMLElement, tile: HTMLElement, rises: HTMLElement[], v: V) {
   const to = tile.getBoundingClientRect(), small = v.box.width / to.width, svg = tile.querySelector('svg')!

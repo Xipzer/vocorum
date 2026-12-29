@@ -10,9 +10,12 @@
   place-items: center;
   background: var(--bg-1);
 }
+/* As large as the signs other apps open with: its ink is 107 by 92 px. It is seen from as much farther away, so its turn looks as
+   that of the small ones. */
 .splash .mark {
-  width: 56px;
-  height: 56px;
+  --far: 514px;
+  width: 180px;
+  height: 180px;
 }
 /* The start after an update he pressed (public/theme.js): the picture of the page before stays over it, and gives way to where
    he was (isBack in update-press.ts) or to what else there is by then. */
@@ -94,11 +97,11 @@ li.fetching-room { grid-column: 1 / -1; height: 64px; list-style: none; }
 @keyframes mark-draw-on { from { translate: var(--before); animation-timing-function: linear; } 0.5% { translate: var(--from); } }
 /* Flip one way, rest, flip back, rest. The far side is a touch dimmer, like a card turning. */
 @keyframes mark-flip {
-  0% { transform: perspective(160px) rotateY(0deg); opacity: 1; }
-  35% { transform: perspective(160px) rotateY(180deg); opacity: 0.85; }
-  50% { transform: perspective(160px) rotateY(180deg); opacity: 0.85; }
-  85% { transform: perspective(160px) rotateY(360deg); opacity: 1; }
-  100% { transform: perspective(160px) rotateY(360deg); opacity: 1; }
+  0% { transform: perspective(var(--far, 160px)) rotateY(0deg); opacity: 1; }
+  35% { transform: perspective(var(--far, 160px)) rotateY(180deg); opacity: 0.85; }
+  50% { transform: perspective(var(--far, 160px)) rotateY(180deg); opacity: 0.85; }
+  85% { transform: perspective(var(--far, 160px)) rotateY(360deg); opacity: 1; }
+  100% { transform: perspective(var(--far, 160px)) rotateY(360deg); opacity: 1; }
 }
 :where([data-motion='reduce']) .mark { animation: none; }
 [data-motion='reduce'] :is(.mark-arm, .mark-arm > svg) { animation: none; }

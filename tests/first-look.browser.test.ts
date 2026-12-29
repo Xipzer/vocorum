@@ -148,9 +148,9 @@ for (const where of ['phone', 'computer'] as const)
     for (const side of ['x', 'y', 'size'] as const) expect(Math.abs(first[side] - mark[side]), side).toBeLessThanOrEqual(1)
     expect(first.others).toBeGreaterThan(6)
     expect(first.early).toBe(0)
-    // Then it stands in its place, larger, and nothing holds it there.
+    // Then it stands in its place, of the size it has there, and nothing holds it.
     const rest = await p.evaluate(() => { const el = document.querySelector('.v-tile')!, r = el.getBoundingClientRect(), page = document.querySelector<HTMLElement>('.first')!; return { size: r.height, moving: page.getAnimations({ subtree: true }).filter((a) => Number.isFinite(a.effect!.getComputedTiming().endTime)).length } })
-    expect(rest.size).toBeGreaterThan(mark.size * 1.4)
+    expect(rest.size).toBeLessThan(mark.size * 0.7)
     expect(rest.moving).toBe(0)
     await done(p)
   }, 60_000)

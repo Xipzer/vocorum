@@ -10,7 +10,7 @@ let f: Fold
 beforeAll(async () => { if (behaviour) f = await startFold() }, 120_000)
 afterAll(async () => { if (f) await f.stop() })
 
-type Look = { of: number; left: number; turns: number | null; x: number; y: number }
+type Look = { of: number; wide: number; left: number; turns: number | null; x: number; y: number }
 const SURFACES: Array<[string, Size, { windows?: boolean; ios?: boolean; touch?: boolean; behind?: boolean }]> = [
   ['a browser', 'desktop', {}],
   ['a browser behind another window, where its turn is held', 'desktop', { behind: true }],
@@ -41,7 +41,7 @@ for (const [name, size, app] of SURFACES) test.skipIf(!behaviour)(`the V of a st
           turned.forEach((a, i) => { a.effect = at[i]! })
           // So many ms until both its arms are there.
           const left = Math.max(0, ...[...mark.querySelectorAll('.mark-arm')].flatMap((arm) => arm.getAnimations()).map(({ effect }) => { const { endTime, localTime } = effect!.getComputedTiming(); return Number(endTime) - Number(localTime) }))
-          looks.push({ of: marks.indexOf(mark), left, turns: (mark.getAnimations()[0]?.startTime ?? null) as number | null, x: Math.round(box.x + box.width / 2), y: Math.round(box.y + box.height / 2) })
+          looks.push({ of: marks.indexOf(mark), wide: box.width, left, turns: (mark.getAnimations()[0]?.startTime ?? null) as number | null, x: Math.round(box.x + box.width / 2), y: Math.round(box.y + box.height / 2) })
         }
         requestAnimationFrame(look)
       }
@@ -58,12 +58,14 @@ for (const [name, size, app] of SURFACES) test.skipIf(!behaviour)(`the V of a st
     if (!app.behind) expect(Math.max(...turns) - Math.min(...turns)).toBeLessThan(1000 / 60)
     const { width, height } = p.viewportSize()!
     expect([...new Set(looks.map((l) => `${l.x},${l.y}`))]).toEqual([`${width / 2},${height / 2}`])
+    expect([...new Set(looks.map((l) => l.wide))]).toEqual([180])
   } finally { await p.unrouteAll({ behavior: 'ignoreErrors' }); await p.context().close() }
 }, 60_000)
 
 // Its two arms come each under a cut that goes along it (36-loading.css), and no one is to see that there are two: what is painted is
 // held against the V drawn in one line, white on black, with every size the app has and every scale a screen has, on whole px and between.
-const SIZES = [56, 48, 44, 32, 16], CELL = 80
+const most = (all: number[]) => all.reduce((a, b) => Math.max(a, b), 0)
+const SIZES = [180, 56, 48, 44, 32, 16], CELL = 204
 for (const scale of [1, 1.25, 1.5, 2, 3]) test.skipIf(!behaviour)(`the V is painted as one line paints it, at rest and in its turn, and stands where it was drawn: a screen at ${scale * 100} %`, async () => {
   const p = await f.page({ width: SIZES.length * CELL, height: 2 * CELL }, {}, { scale, motion: true })
   try {
@@ -104,10 +106,10 @@ for (const scale of [1, 1.25, 1.5, 2, 3]) test.skipIf(!behaviour)(`the V is pain
           expect(px.reduce((all, one) => all + one, 0), `${said}: what is painted`).toBeGreaterThan(wide)
           // The smoothing of one or two px at the foot, where the arms meet. An arm that is half a px off differs in dozens.
           for (const [what, far] of [['against the one line', off], ['left against right', uneven]] as const) {
-            expect(Math.max(0, ...far), `${said}, ${what}: the most that one px is off`).toBeLessThan(0.5)
-            expect(far.filter((by) => by > 0.12).length, `${said}, ${what}: px that are off`).toBeLessThan(8)
+            expect(most(far), `${said}, ${what}: the most that one px is off`).toBeLessThan(0.5)
+            expect(far.filter((by) => by > 0.12).length, `${said}, ${what}: px that are off`).toBeLessThan(8 * Math.max(1, size / 56))
           }
-          if (ms <= 601) expect(Math.max(0, ...(was[i] ?? px).map((one, k) => Math.abs(one - px[k]!))), `${said}: the most that one px is off from before`).toBeLessThan(0.5)
+          if (ms <= 601) expect(most((was[i] ?? px).map((one, k) => Math.abs(one - px[k]!))), `${said}: the most that one px is off from before`).toBeLessThan(0.5)
           there.push(px)
         }
       }
@@ -134,7 +136,7 @@ test.skipIf(!behaviour)('the V is drawn on while the page is busy', async () => 
     // Lying on its side, with its end on top: so far has it come as the topmost of it. Slower, so that a loaded computer paints enough of it.
     await p.addStyleTag({ content: '.splash .mark { rotate: -90deg; animation: none !important } .mark-v { stroke: #f00 !important }' })
     const { width, height } = p.viewportSize()!
-    const { places } = await whileBusy(p, { x: width / 2 - 28, y: height / 2 - 28, width: 56, height: 56 }, '.mark-arm', () => p.evaluate(() => {
+    const { places } = await whileBusy(p, { x: width / 2 - 90, y: height / 2 - 90, width: 180, height: 180 }, '.mark-arm', () => p.evaluate(() => {
       const mark = document.querySelector('.splash .mark')!, anew = mark.cloneNode(true) as Element
       mark.replaceWith(anew)
       for (const a of anew.getAnimations({ subtree: true })) { const { delay, duration } = a.effect!.getTiming(); a.effect!.updateTiming({ delay: delay! * 4, duration: Number(duration) * 4 }) }

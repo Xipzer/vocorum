@@ -86,6 +86,8 @@ function fillsRoom(el: HTMLElement) {
   return () => seen.disconnect()
 }
 
+/** As in 36-loading.css, where the page's own has it from. */
+const SPLASH = 180
 /** The V of a start. The page has one before any script runs (index.html), and this one takes its place while that still
  *  draws or turns: it goes on where that one was, or the V went and was drawn anew. */
 export function Splash() {
@@ -102,7 +104,7 @@ export function Splash() {
     // A first screen takes it on.
     return () => leaveV(splash)
   }, [since])
-  return <div className="splash" ref={box}><LoadingMark /></div>
+  return <div className="splash" ref={box}><LoadingMark size={SPLASH} /></div>
 }
 
 /** The same V in the empty room where more of a list is on its way: in the middle of that room, which it neither makes
