@@ -39,7 +39,7 @@ export { sessionActions } from './session-actions.ts'
 export type SheetAction = { /** Same label, different target: never inherit a held key or mouse press. */ itemKey?: string; label: string; icon?: IconName; run: () => void; /** What a press with Shift held does instead: the same, without asking first. */ shift?: () => void; /** Needs the original tap's permission, e.g. the clipboard. */ duringTap?: boolean; /** It opens a dialog or a sheet of its own: on a phone that comes as this one goes. Closed first, the chat flashed bright between the two. */ leads?: boolean; red?: boolean; /** A go action (Add file): the theme's green. */ green?: boolean; radio?: boolean; toggle?: boolean; check?: boolean; checked?: boolean | 'mixed'; /** The menu stays when it is pressed: one of several he sets in a row (a filter's). */ stays?: boolean; sub?: string; /** A phone has this in its place: how much of it, drawn. */ subArt?: ReactNode; /** What it is set to (a thread's model): at its end in a computer's menu, under its label on a phone. */ value?: ReactNode; more?: true | (() => SheetSpec | null | Promise<SheetSpec | null>); /** Shown but not pressable (a list still loading). */ disabled?: boolean; /** Whether what it is for goes on (the run it stops), asked for as long as the menu stands: no longer, it keeps its place, faint. */ still?: () => boolean; /** A picture in the icon's place (a model maker's mark). */ art?: ReactNode; /** A chevron at its end: it opens something of its own. */ chevron?: boolean; /** An icon at its end (Open Media Link's arrow, as on Discord). */ end?: IconName; /** It spends money, or acts on a machine or an account in a way this app cannot take back (an API key billed by use, a sign-out on the machines, a service stopped, a job cancelled): its sheet never opens with the keyboard on it. */ costly?: boolean; /** It costs money from then on: Enter on its question does not do it, only a press on itself. */ spends?: boolean; /** What the menu is waiting for: the outline of its rows, its label only heard. */ loading?: boolean; /** Its rows could not be read: `label` says so, with Retry where the sheet can be read `again`. */ failed?: boolean }
 /** Where a menu opens: at a point (right-click, long press) or dropped from a control,
  *  8px below it and aligned to its start or end edge, like Discord's. */
-export type SheetAt = { x: number; y: number } | ({ rect: DOMRect; align: 'start' | 'end'; /** The column to stay over while the window has room. */ pane?: { left: number; right: number } | null; /** What it does not cover while there is room over the control. */ floor?: () => number | undefined } | { rect: DOMRect; side: 'left' | 'right' } | { rect: DOMRect; /** Over the control and held by its bottom edge, so a list that grows or shrinks stays on it. */ above: 'start' | 'end' }) & {
+export type SheetAt = { x: number; y: number } | ({ rect: DOMRect; align: 'start' | 'end'; /** The column to stay over while the window has room. */ pane?: { left: number; right: number } | null; /** What it does not cover while there is room over the control. */ floor?: () => Element | null | undefined } | { rect: DOMRect; side: 'left' | 'right' } | { rect: DOMRect; /** Over the control and held by its bottom edge, so a list that grows or shrinks stays on it. */ above: 'start' | 'end' }) & {
   /** Where the anchor is now, or null once it is gone: a window resized under an open sheet moves what it opened from. */
   measure?: () => DOMRect | null
 }
@@ -60,7 +60,7 @@ export function belowPressed(): SheetAt | undefined {
   return below(el, left + right < window.innerWidth ? 'start' : 'end')
 }
 /** One that drops from a control in a chat: up, where down would cover the message box. */
-export const belowInChat = (el: Element): SheetAt => ({ rect: el.getBoundingClientRect(), align: 'start', measure: measured(() => el.isConnected ? el.getBoundingClientRect() : null), floor: () => el.closest('.chat-history')?.getBoundingClientRect().bottom })
+export const belowInChat = (el: Element): SheetAt => ({ rect: el.getBoundingClientRect(), align: 'start', measure: measured(() => el.isConnected ? el.getBoundingClientRect() : null), floor: () => el.closest('.chat-history') })
 /** A popout beside the clicked control, its top level with the control's. */
 export const beside = (el: Element, side: 'left' | 'right'): SheetAt => ({ rect: el.getBoundingClientRect(), side, measure: measured(() => el.isConnected ? el.getBoundingClientRect() : null) })
 
@@ -621,7 +621,7 @@ function SheetCard({ spec, onClose, picker, onLeaving, onAgain, onStep, fills }:
         setPos({ ...to, transformOrigin: `${at.side === 'left' ? '100%' : '0'} ${Math.min(offsetHeight, Math.max(0, at.rect.top - to.top))}px` })
       }
       // Still loading, it takes the room it is about to need, and does not change sides once filled.
-      else if ('rect' in at) setPos((was) => dropped(at.rect, width, spec.later ? Math.max(height, FILLED) : height, at.align, at.pane, { floor: at.floor?.(), up: Boolean(was && 'bottom' in was), scrolls }))
+      else if ('rect' in at) setPos((was) => dropped(at.rect, width, spec.later ? Math.max(height, FILLED) : height, at.align, at.pane, { floor: at.floor?.()?.getBoundingClientRect().bottom, up: Boolean(was && 'bottom' in was), scrolls }))
       else setPos({ left: fitX(at.x, width), top: fitY(at.y, offsetHeight) })
       if (spec.confirm) setPos((was) => clearOf(lastPlace(), el, was))
     }
@@ -630,6 +630,9 @@ function SheetCard({ spec, onClose, picker, onLeaving, onAgain, onStep, fills }:
     // In the frame it is drawn with its new size: placed a frame later, one that hangs from its right edge went out to the right first.
     const grown = new ResizeObserver(() => flushSync(place))
     grown.observe(el)
+    // A list is as tall as what it stands over lets it be, and that gets shorter for the keyboard and then taller again.
+    const floor = spec.rows && spec.at && 'floor' in spec.at ? spec.at.floor?.() : null
+    if (floor) grown.observe(floor)
     window.addEventListener('resize', place)
     return () => { again.current = null; grown.disconnect(); window.removeEventListener('resize', place) }
   }, [isPhone, spec.at, spec.later, trigger])

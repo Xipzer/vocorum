@@ -401,7 +401,7 @@ const Popover = memo(function Popover({ channelId, ctx, leaves = false, onGone, 
   const openMenu = (el: Element) => {
     choices.current.clear()
     // It stays inside the Workspace, so clear of the message box.
-    setMenuAt({ ...below(el, 'start'), floor: () => box.current?.getBoundingClientRect().bottom })
+    setMenuAt({ ...below(el, 'start'), floor: () => box.current })
   }
   const depth = workspaceDepth()
   useLayoutEffect(() => {
