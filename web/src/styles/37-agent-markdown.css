@@ -379,7 +379,8 @@ img.emoji.jumbo {
    stands 4px from the card's top, right and, on one line, foot: 24 in Discord's 34. */
 .codeblock-tools {
   float: right;
-  margin: calc(4px - var(--code-pad)) calc(4px - var(--code-pad)) calc(4px - var(--code-pad)) 4px;
+  /* In the middle of the first line, 24 tall, whatever the text size. */
+  margin: calc(var(--words, 16px) * 0.5625 - 12px) calc(4px - var(--code-pad)) calc(var(--words, 16px) * 0.5625 - 12px) 4px;
   user-select: none;
   display: flex;
   align-items: center;

@@ -141,7 +141,14 @@ test.skipIf(!ready)('headings and code in a message keep to the text size he cho
       // Half as large again, each of them.
       expect(await sizes('24px')).toEqual(usual.map((pair) => pair.map((n) => n * 1.5)))
       expect(await card()).toEqual(inCard)
+      // What copies a block of one line stands in the middle of it.
+      const off = () => p.locator('.app > .chat .message:not(:has(.embed-card)) .codeblock').last().evaluate((el) => {
+        const { top, height } = el.getBoundingClientRect(), copy = el.querySelector('.codeblock-copy')!.getBoundingClientRect()
+        return Math.abs(top + height / 2 - copy.top - copy.height / 2)
+      })
+      expect(await off()).toBeLessThan(0.6)
       expect(await sizes('12px')).toEqual(usual.map((pair) => pair.map((n) => n * 0.75)))
+      expect(await off()).toBeLessThan(0.6)
     } finally { await p.context().close() }
   }
 }, 60_000)
