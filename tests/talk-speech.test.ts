@@ -39,8 +39,10 @@ test('a run that waits for its plan to start anew says until when, a try seconds
   expect(agentText(waits)).toBe('Every login is at its limit. The agent goes on by itself on Friday at 12:00.')
   expect(spoken(agentText(waits))).toBe('Every login is at its limit. The agent goes on by itself on Friday at twelve o\'clock.')
   expect(runEnded(waits)).toBe(false)
+  // Kimaki where one login is all there is, or where nothing changes over by itself.
+  expect(agentText(waits.replace('Every login', 'The login in use'))).toBe('The login in use is at its limit. The agent goes on by itself on Friday at 12:00.')
   expect(agentText('-# retrying in 9s (attempt 2): The provider is busy')).toBe('')
-  expect(agentText(`-# Every login at its limit until <t:${at}:f>.`)).toBe('')
+  expect(agentText(`-# Every login is at its limit until <t:${at}:f>.`)).toBe('')
 })
 
 test('what stands under a line of --- is for the eye: not said, but for why a run could not go on', () => {
