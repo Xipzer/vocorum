@@ -15,7 +15,7 @@ import { writesOnlyWhile } from 'discord-digital-twin/src/may-write'
 import { HttpError } from './http-error.ts'
 import { caFiles, type CaFiles } from './ca.ts'
 import { MOVED } from './charge.ts'
-import { deviceListener, type HubConfig, type HubPaths } from './config.ts'
+import { deviceListener, hubPaths, loadConfig, type HubConfig, type HubPaths } from './config.ts'
 import { tailscale } from './platform.ts'
 import { rehearsal } from './rehearsal.ts'
 import { writeWhole } from './whole-file.ts'
@@ -91,6 +91,19 @@ export function beforeItRuns(place: Place, went: boolean, there: There | null): 
   if (!there) return went ? `The hub runs at ${place.address} now, which does not answer. It stops there once it wakes and hears that it runs here.` : null
   if (!there.in_charge) return null
   return `The hub also runs at ${place.address}. ${there.can ? 'It stops there once it runs here.' : 'That version does not stop by itself. Stop it there first, or its agents do everything twice: vocorum uninstall --yes (its data is kept).'}`
+}
+
+/** Before the backup in `dir` takes the place of what is here: where that hub runs now, as far as this computer knows. `went`: it
+ *  went there from here. Null: it was on this computer, or no other device ever came to it. */
+export async function runsNow(paths: HubPaths, dir: string): Promise<{ place: Place; name: string; went: boolean; there: There | null } | null> {
+  const from = hubPaths(dir), config = loadConfig(from), listener = config && deviceListener(config)
+  if (!listener) return null
+  const { isHere } = await import('./setup.ts'), files = caFiles(from.ca)
+  const went = loadConfig(paths)?.botUserId === config.botUserId ? readMoved(paths)?.to : undefined
+  const place = went ?? (!listener.own && !isHere(listener.address) ? { address: listener.address, port: listener.port } : null)
+  if (!place) return null
+  const name = listener.names[0] ?? listener.address
+  return { place, name, went: Boolean(went), there: fs.existsSync(files.caCert) ? await askThere(files, name, place) : null }
 }
 
 type Claim = { epoch: number; to: Place }
@@ -208,7 +221,8 @@ export class Moves {
     this.looks.unref()
     const now = readMoved(this.paths), here = deviceListener(this.config), name = this.name()
     if (!now?.from || !here || !name) return
-    const { from, epoch } = now, began = performance.now()
+    const { from } = now, began = performance.now()
+    let { epoch } = now
     const tell = async () => {
       // This computer has the old one's address by now: nobody but itself would answer.
       const answer = from.address === here.address ? { status: 200 } : await send(this.files, name, from, STEP_BACK, claim(this.files, { epoch, to: { address: here.address, port: here.port } }))
@@ -216,6 +230,14 @@ export class Moves {
       if (answer?.status === 200) {
         write(this.paths, { epoch })
         return console.log(`[moved] the hub at ${from.address} has stepped back`)
+      }
+      // Brought back from a backup made before that one had moved about: it counts higher, and still it is this one that was wanted.
+      const there = answer?.status === 409 ? await askThere(this.files, name, from) : null
+      if (this.over) return
+      if (there?.in_charge && there.epoch >= epoch) {
+        epoch = there.epoch + 1
+        write(this.paths, { epoch, from })
+        return tell()
       }
       this.timer = setTimeout(() => void tell(), performance.now() - began < SOON_MS ? TELL_MS : TELL_LATER_MS)
       this.timer.unref()

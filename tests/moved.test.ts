@@ -110,6 +110,21 @@ test('the one it came from is told: it takes nothing more, can be read, ends its
   expect(await inCharge()).toMatchObject({ epoch: 2, in_charge: false })
 }, 60_000)
 
+test('one that counts higher from earlier moves is told all the same: the backup was made before them', async () => {
+  left.length = 0
+  await t.hub.stop()
+  fs.writeFileSync(path.join(t.paths.root, 'moved.json'), JSON.stringify({ epoch: 7 }))
+  await run()
+  const moves = other()
+  cameFrom(there, { address: '127.0.0.2', port })
+  moves.start(() => {})
+  await vi.waitFor(() => expect(readMoved(there)).toEqual({ epoch: 8 }), 10_000)
+  moves.stop()
+  expect(await inCharge()).toMatchObject({ epoch: 8, in_charge: false })
+  expect(left).toEqual([true])
+  fs.writeFileSync(path.join(t.paths.root, 'moved.json'), JSON.stringify({ epoch: 2, to: { address: '127.0.0.3', port } }))
+}, 60_000)
+
 test('it does not become the hub again by a setup or an update, only by the word for it', async () => {
   const again = (more: object) => setup(t.paths, { service: false, yes: true, dryRun: false, json: true, repo: '/nonexistent', ...more })
   await expect(again({})).rejects.toThrow('runs on another computer now, at 127.0.0.3')
