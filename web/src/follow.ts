@@ -52,6 +52,8 @@ const readers = new WeakMap<HTMLElement, Following>()
 const ruled = new WeakSet<Element>()
 /** These rules are its own (a chat, an agent's words as they come in): nothing else holds its place. */
 export const followsByItself = (el: Element) => ruled.has(el)
+/** He picks messages in this list. */
+export const picking = (el: HTMLElement) => Boolean(el.parentElement?.classList.contains('picking'))
 export const readingList = (el: HTMLElement) => readers.get(el)?.reading(el) ?? false
 /** The room at the list's end was traded for the list's own lift (keyboard.ts): what he sees has not moved on the
  *  screen, and the offset that keeps it so is the list's, not a move of his. */
@@ -475,12 +477,13 @@ export class Following {
   // Under a hand that has not moved the list nothing is written, and the end stays its place (lifted).
   // Messages he picks stay under his hand too: what comes at the end does not move them. What changes above
   // them is put right as for any reader.
-  reading(el: HTMLElement) {
+  // `pane`: asked for the list's own size. A phone he turns while he picks is no hand on the list: he keeps his place in it.
+  reading(el: HTMLElement, pane = false) {
     this.heard(el)
     // A wheel can have moved before its scroll event arrives. A wheel at the lower
     // limit that did not move this list leaves it following the newest message.
     const wheeled = this.wheel && (this.state === 'free' || el.scrollTop < this.at)
-    const left = (this.held && !this.resting(el)) || this.keeping(el) || Boolean(el.parentElement?.classList.contains('picking')) || (wheeled && this.handOn())
+    const left = (this.held && !this.resting(el)) || this.keeping(el) || (!pane && picking(el)) || (wheeled && this.handOn())
     if (left && fromEnd(el) > (wheeled ? 0 : 1)) this.release('his')
     return left || this.held
   }

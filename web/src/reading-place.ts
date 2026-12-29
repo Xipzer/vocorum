@@ -1,7 +1,7 @@
 // What he reads in a chat, kept as messages and not as a pixel offset, and put back when the list changes round it.
 // The chat and its history say what happened ("the pane changed", "a page is due", "it is in"); this works out where
 // that leaves him, and follow.ts alone writes the list. It holds nothing at the newest message: that is follow.ts's.
-import { fromEnd, listTop, seenTop, SYSTEM_GLIDE, type Following } from './follow.ts'
+import { fromEnd, listTop, picking, seenTop, SYSTEM_GLIDE, type Following } from './follow.ts'
 import { travellingList } from './scroll-anchor.ts'
 import { paneOf, placed } from './scroller.ts'
 import { unfolding } from './unfold.ts'
@@ -269,10 +269,19 @@ export class ReadingPlace {
     if (!el.clientWidth || !el.clientHeight) return true
     const was = this.across
     let put = false
-    if (was && was.width !== el.clientWidth && this.follow.state === 'free' && !this.follow.reading(el)) {
+    const picks = picking(el) && typeof this.follow.state !== 'object'
+    if (was && was.width !== el.clientWidth && (picks || this.follow.state === 'free') && !this.follow.reading(el, true)) {
+      const held = this.stood?.rows[0], pick = held && this.press?.picks && held.id === this.press.id ? el.querySelector(`#${CSS.escape(held.id)}`) : null
       const row = el.ownerDocument.getElementById(was.id)
-      if (row && el.contains(row)) {
-        this.follow.scroll(el, el.scrollTop + this.topOf(row) - readingLine(el) - (was.share === null ? was.at : -was.share * row.getBoundingClientRect().height))
+      if (picks && this.follow.atEnd(this.pane.fromEnd)) {
+        // Nothing follows the end as he picks (follow.reading): it is kept here.
+        this.follow.scroll(el, el.scrollHeight)
+        this.follow.settle(el)
+        put = true
+      } else if (this.follow.state === 'free' && (pick || (row && el.contains(row)))) {
+        // What he picked stays in sight, as far down the view as it was. (By the line of a computer it went out at the foot.)
+        this.follow.scroll(el, el.scrollTop + (pick ? this.topOf(pick) - listTop(el) - held!.top * paneOf(el) / this.stood!.height
+          : this.topOf(row!) - readingLine(el) - (was.share === null ? was.at : -was.share * row!.getBoundingClientRect().height)))
         this.follow.settle(el, 'free')
         put = true
       }
@@ -289,7 +298,7 @@ export class ReadingPlace {
   private resized(el: HTMLElement, note: Stood | null) {
     const was = this.pane
     if (!was.height || paneOf(el) === was.height || typeof this.follow.state === 'object') return false
-    if (this.follow.reading(el)) return true
+    if (this.follow.reading(el, true)) return true
     // He writes in a message, and the keyboard's own move has put the list right for that (keyboard.ts). What he pressed for it
     // may have grown under his finger, with the list short of its end since: sent there now, the field would go off the top.
     const field = el.contains(document.activeElement) && document.activeElement!.matches('textarea, input, [contenteditable="true"]') ? document.activeElement! : null
