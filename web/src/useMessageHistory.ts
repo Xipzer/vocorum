@@ -418,7 +418,12 @@ export function useMessageHistory(channel: string, entry: ChannelMessages | unde
   }
   // As the chat has opened, and as each page lands.
   useEffect(() => reserve.current(), [entry, filling, state, pausing])
-  useEffect(() => () => window.clearTimeout(quiet.current), [])
+  // Nothing is asked for where nobody sees it: as he comes back to a chat that opened, or got a page, meanwhile.
+  useEffect(() => {
+    const back = () => { if (!document.hidden) reserve.current() }
+    document.addEventListener('visibilitychange', back)
+    return () => { document.removeEventListener('visibilitychange', back); window.clearTimeout(quiet.current) }
+  }, [])
 
   // Messages missing between two loaded stretches (a gap: store.ts) are never left for the reader
   // to load. A gap near the view, within the reach older history is asked for at, loads by itself,

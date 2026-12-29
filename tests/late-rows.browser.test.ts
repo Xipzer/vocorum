@@ -520,20 +520,22 @@ test.skipIf(!behaviour)('a computer: a jump to a message not drawn yet lands on 
   } finally { await p.context().close() }
 }, 60_000)
 
+// Out of sight a page says so, and no picture is drawn in it.
+const away = (p: Page) => p.addInitScript(() => {
+  let away = true
+  const late: FrameRequestCallback[] = [], draw = window.requestAnimationFrame.bind(window)
+  Object.defineProperties(Document.prototype, { hidden: { configurable: true, get: () => away }, visibilityState: { configurable: true, get: () => (away ? 'hidden' : 'visible') } })
+  window.requestAnimationFrame = (run) => (away ? -late.push(run) : draw(run))
+  Object.assign(window, { comes: () => { away = false; for (const run of late.splice(0)) draw(run); document.dispatchEvent(new Event('visibilitychange', { bubbles: true })) } })
+})
+
 for (const at of ['phone', 'desktop'] as const) test.skipIf(!behaviour)(`${at}: a page that begins while nobody sees it draws all of the chat by itself, and nothing goes in or moves as he comes to it`, async () => {
   const p = at === 'phone' ? await phone() : await f.page('desktop')
   try {
     await f.go(p, `#/c/${long.id}`)
     await p.locator('.chat-history .message').last().waitFor()
     await p.waitForTimeout(1_000)
-    // Out of sight a page says so, and no picture is drawn in it.
-    await p.addInitScript(() => {
-      let away = true
-      const late: FrameRequestCallback[] = [], draw = window.requestAnimationFrame.bind(window)
-      Object.defineProperties(Document.prototype, { hidden: { configurable: true, get: () => away }, visibilityState: { configurable: true, get: () => (away ? 'hidden' : 'visible') } })
-      window.requestAnimationFrame = (run) => (away ? -late.push(run) : draw(run))
-      Object.assign(window, { comes: () => { away = false; for (const run of late.splice(0)) draw(run); document.dispatchEvent(new Event('visibilitychange', { bubbles: true })) } })
-    })
+    await away(p)
     await p.reload()
     await p.waitForFunction((n) => document.querySelectorAll('.app > .chat .chat-history .message').length === n, COUNT, { timeout: 15_000, polling: 100 })
     const seen = await p.evaluate(async () => {
@@ -550,3 +552,21 @@ for (const at of ['phone', 'desktop'] as const) test.skipIf(!behaviour)(`${at}: 
     expect(seen).toEqual([expect.stringMatching(/, 0 from the end$/)])
   } finally { await p.context().close() }
 }, 60_000)
+
+test.skipIf(!behaviour)('phone: a page that begins while nobody sees it has the older page ready above him once he has come to it', async () => {
+  const th = await f.demo.kimaki.threads.create({ name: 'Much above' })
+  for (let i = 0; i < 110; i++) await th.send(`Line ${i}`)
+  const p = await f.page('phone', {}, { touch: true, ios: true }), rows = () => p.locator('.app > .chat .chat-history .message').count()
+  try {
+    await f.go(p, `#/c/${th.id}`)
+    await p.locator('.chat-history .message').last().waitFor()
+    await away(p)
+    await p.reload()
+    await expect.poll(rows, { timeout: 15_000 }).toBe(50)
+    // Longer than it waits for the list to rest: nothing is asked for that nobody comes to read.
+    await p.waitForTimeout(1_000)
+    expect(await rows()).toBe(50)
+    await p.evaluate(() => (window as unknown as { comes: () => void }).comes())
+    await expect.poll(rows, { timeout: 5_000 }).toBeGreaterThan(90)
+  } finally { await p.context().close() }
+}, 90_000)
