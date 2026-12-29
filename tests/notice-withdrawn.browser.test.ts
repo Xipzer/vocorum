@@ -32,7 +32,7 @@ const seen = (p: Page) => p.evaluate(() => ({
 }))
 const dropSockets = () => { for (const s of (f.hub.events as unknown as { sockets: Map<{ terminate(): void }, unknown> }).sockets.keys()) s.terminate() }
 
-test.skipIf(!behaviour)('a tap on a withdrawn or deleted destination lands on no content, drafts kept through a pending interface', async () => {
+test.skipIf(!behaviour)('a tap on a withdrawn or deleted destination shows nothing of it, drafts kept through a pending interface', async () => {
   const kept = await f.demo.kimaki.threads.create({ name: 'Withdrawn plans' })
   const keptMsg = await kept.send('Secret plan for the orchard')
   const gone = await f.demo.kimaki.threads.create({ name: 'Deleted notes' })
@@ -87,10 +87,14 @@ test.skipIf(!behaviour)('a tap on a withdrawn or deleted destination lands on no
       await p.waitForTimeout(1500)
       const s = await seen(p)
       results[name] = { hash: s.hash, unavailable: s.unavailable, leaked: /Secret plan|Notes that will/.test(s.text), other: s.text.length > 0 }
-      expect.soft(s.unavailable, name).toBe(true)
+      // A deleted one is said, in the channel it stood in; of a withdrawn one nothing is.
+      const said = await p.getByText('This thread was deleted today').count()
+      expect.soft([s.unavailable, said], name).toEqual(name === 'deleted' ? [false, 1] : [true, 0])
       expect.soft(/Secret plan|Notes that will/.test(s.text), name).toBe(false)
-      expect.soft(s.text, name).toBe('')
-      expect.soft(await p.locator('.app > .chat .composer textarea').count(), name).toBe(0)
+      if (name === 'withdrawn') {
+        expect.soft(s.text, name).toBe('')
+        expect.soft(await p.locator('.app > .chat .composer textarea').count(), name).toBe(0)
+      } else expect.soft(await p.evaluate(() => location.hash), name).toBe(`#/c/${gone.parentId}`)
       await p.evaluate(h => { location.hash = `#/c/${h}` }, home)
       await expect.poll(() => box(p).inputValue(), { message: name }).toBe('website draft')
     }

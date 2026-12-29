@@ -38,7 +38,7 @@ import { sampleReplicas, type ReplicaReports, type ReplicaSamples } from '../../
 import { afterStep, serversOf, shownOrder, withServers, type ServerItem, type ServerOrder, type ServerStep } from '../../src/server-order.ts'
 import { activitySummary } from './activity.ts'
 import type { Friend, FriendLink } from './friends/connect.ts'
-import { displayName, machineLabel, nameWith, plain } from './text.ts'
+import { displayName, machineLabel, nameWith, onDay, plain } from './text.ts'
 import type { OpenList, OpenLists } from '../../src/open-lists.ts'
 import { TIP_TIMES, TIPS_OFF, tipDue, type Tip, type TipCounts } from '../../src/tips.ts'
 import { forkToOpen, receiveQueue } from './queue.ts'
@@ -46,7 +46,7 @@ import { goTo } from './layers.ts'
 import { leave as leaveCall } from './voice.ts'
 import { forkThreadOf, QUEUE_EVENT, withDelivery, type Delivery } from './busy-contract.ts'
 import { sessionActions } from './session-actions.ts'
-import { api, connectEvents, reportTyping, type Line, type ServiceOutcome, type ServicesHost, type ServiceVerb, type Bookmark, type HubRequest, type MachineRoutines, type Reminder, type Schedule, toReminder, type Channel, type ChannelIn, type DmPreview, type ThreadCardSummary, type Stretch, type HubState, type HubStateIn, type Presence, type MachineSummary, type Message, type Command, type Guild, type Service, type SessionLink, type SessionSummary, type User, type Writer, type Role, type GuildMember, type Overwrite, type ChosenStatus, type CustomStatus, type NotifySetting } from './api.ts'
+import { api, connectEvents, reportTyping, type Line, type ServiceOutcome, type ServicesHost, type ServiceVerb, type Bookmark, type GoneChat, type HubRequest, type MachineRoutines, type Reminder, type Schedule, toReminder, type Channel, type ChannelIn, type DmPreview, type ThreadCardSummary, type Stretch, type HubState, type HubStateIn, type Presence, type MachineSummary, type Message, type Command, type Guild, type Service, type SessionLink, type SessionSummary, type User, type Writer, type Role, type GuildMember, type Overwrite, type ChosenStatus, type CustomStatus, type NotifySetting } from './api.ts'
 import { hubNow } from './hub-clock.ts'
 import { callOff } from './writes.ts'
 import { readsAhead, readsForHim } from './waited-for.ts'
@@ -3737,11 +3737,13 @@ class Store {
     if (!quietly) this.fail('That conversation is no longer available to you.')
   }
 
-  /** Where he goes from a chat that is deleted: from a thread to its channel, from a channel to the first of its server. */
+  /** Where he goes from a chat that is deleted: from a thread to its channel, from a channel, or where that went too, to the
+   *  first of its server. */
   chatAfter(gone: Channel): string | null {
     const state = this.data.state
     if (!state || isDm(gone)) return null
-    if (THREAD_TYPES.has(gone.type)) return byId(state.channels, gone.parent_id ?? '')?.id ?? null
+    const over = THREAD_TYPES.has(gone.type) && byId(state.channels, gone.parent_id ?? '')
+    if (over) return over.id
     const home = gone.guild_id ?? state.guild.id
     return state.channels.filter((c) => c.type === 0 && c.id !== gone.id && (c.guild_id ?? state.guild.id) === home)
       .sort((a, b) => (a.position ?? 0) - (b.position ?? 0))[0]?.id ?? null
@@ -3769,8 +3771,18 @@ class Store {
     }
     const access = this.data.accessVersion
     // Its newest message is not kept in `lasts`: nothing counts it unread.
-    const heard = await api.channel(id).catch(() => ({ id: '', type: -1 }) as ChannelIn), channel = ownRow(heard)
+    let gone: GoneChat | undefined
+    const heard = await api.channel(id).catch((error: unknown) => {
+      gone = error instanceof ApiError ? (error.body as { deleted?: GoneChat } | undefined)?.deleted : undefined
+      return { id: '', type: -1 } as ChannelIn
+    }), channel = ownRow(heard)
     if (access !== this.data.accessVersion || this.channel(id)) return
+    // Deleted while he was away: he is taken on as from one that is deleted before his eyes, and told.
+    const to = gone && this.isOn(id) ? this.chatAfter({ ...gone, id } as unknown as Channel) : null
+    if (gone && to) {
+      this.set({ opened: { ...this.data.opened, [id]: null }, withdrawn: { [id]: to } })
+      return this.fail(`This ${THREAD_TYPES.has(gone.type) ? 'thread' : 'channel'} was deleted ${onDay(gone.at)}.`)
+    }
     if (channel.id === id) this.lives.set(id, heard.lifecycle)
     this.set({ opened: { ...this.data.opened, [id]: channel.id === id ? channel : null } })
   }

@@ -141,6 +141,8 @@ export function nearDay(t: When, now = new Date()): 'Today' | 'Yesterday' | '' {
 }
 /** The line over what was written on a day, in every chat and list: "Today", "Yesterday", "4 December 2026". */
 export const dayLine = (t: When) => nearDay(t) || longDay(t)
+/** In a sentence: "yesterday", "on 24 Dec". */
+export const onDay = (t: When) => nearDay(t).toLowerCase() || `on ${dayMonth(t)}`
 // The whole date and time, as Discord's tooltip on a message's time and its <t:…:F> stamps read.
 export const fullStamp = (iso: string) => formatted(new Date(iso), 'full')
 

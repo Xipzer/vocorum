@@ -488,6 +488,9 @@ export type SignInCode = { code: string; expires_at: number; ways?: CodeWays | n
 /** What the hub says of a code: never the code. */
 export type MadeCode = { id: string; until: number; places: number; taken: Array<{ id: string; name: string }>; open?: boolean }
 
+/** A chat that was deleted, as the hub tells its owner of one he asks for (src/gone-chats.ts). */
+export type GoneChat = { type: number; parent_id: string | null; guild_id: string | null; at: string }
+
 export class ApiError extends Error {
   constructor(
     readonly status: number,

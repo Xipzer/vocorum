@@ -804,7 +804,12 @@ export class ClientApi {
       return send(204, undefined)
     }
     if ((params = match('/client/channels/:id', pathname)) && method === 'PATCH') return send(200, await this.patchThread(v, params['id']!, await readJson(req)))
-    if ((params = match('/client/channels/:id', pathname)) && method === 'GET') return send(200, await this.channelById(v, params['id']!))
+    if ((params = match('/client/channels/:id', pathname)) && method === 'GET') {
+      const id = params['id']!
+      // That it was deleted is for the hub's owner alone: another would learn of a chat he was never shown.
+      const deleted = this.hub.access.isHubOwner(v.userId) && !(await this.prisma.channel.findUnique({ where: { id }, select: { id: true } })) ? await this.hub.goneChats.of(id) : undefined
+      return deleted ? send(404, { error: 'Unknown channel', deleted }) : send(200, await this.channelById(v, id))
+    }
     if (method === 'GET' && pathname === '/client/search') {
       const query = new URL(req.url ?? '/', 'http://x').searchParams
       return send(200, await this.search(v, query.get('q') ?? '', {

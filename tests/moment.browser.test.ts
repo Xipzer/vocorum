@@ -237,13 +237,11 @@ check('a thread that is gone says so, as by its own address', async () => {
   const lost = await f.demo.website.threads.create({ name: 'Old beds' }), p = await f.page('desktop')
   try {
     await lost.delete()
-    const said = async (hash: string) => {
+    for (const hash of [`#/c/${lost.id}`, `#/c/${lost.id}/${momentOf(told.desktop['after']!)}`]) {
       await p.goto('about:blank')
       await f.go(p, hash)
-      await p.getByText('Channel unavailable').waitFor()
-      return p.locator('.app').innerText()
+      await p.getByText('This thread was deleted today').waitFor()
+      await expect.poll(() => p.evaluate(() => location.hash)).toBe(`#/c/${f.demo.website.id}`)
     }
-    const plain = await said(`#/c/${lost.id}`)
-    expect(await said(`#/c/${lost.id}/${momentOf(told.desktop['after']!)}`)).toBe(plain)
   } finally { await p.context().close() }
 }, 60_000)

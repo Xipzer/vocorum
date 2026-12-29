@@ -88,6 +88,7 @@ import { watchPort } from './opencode-port.ts'
 import { UiBundles } from './ui-bundles.ts'
 import { CopyAlarm } from './copy-alarm.ts'
 import { DaysThere } from './days-there.ts'
+import { GoneChats } from './gone-chats.ts'
 import { Carried, pickUp, type Left } from './carried.ts'
 import { Jobs } from './jobs.ts'
 import { StepUp } from './step-up.ts'
@@ -307,6 +308,7 @@ export class Hub {
   readonly gone = new GoneComputers(this)
   readonly carried: Carried
   readonly copyAlarm = new CopyAlarm(this)
+  readonly goneChats = new GoneChats(this)
   readonly stepUp: StepUp
   readonly terminal: Terminal
   readonly machineLive: MachineLive
@@ -780,6 +782,7 @@ export class Hub {
     void this.store.receiptsTaken().catch((error) => console.error('[hub] receipts are compared again at the next start:', error))
     await this.dmCalls.endLeftOpen()
     await timed('days there', () => this.daysThere.start())
+    await timed('gone chats', () => this.goneChats.start())
     await timed('sessions', () => this.sessions.start())
     void this.computerStates.start()
     void this.sleep.start()
@@ -923,6 +926,7 @@ export class Hub {
     await this.passes.stop()
     this.workspace.mail.stop()
     this.copyAlarm.stop()
+    this.goneChats.stop()
     this.planUsage.logins.stop()
     await this.terminal.stop()
     this.machineLive.stop()
