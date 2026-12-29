@@ -5,7 +5,8 @@
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import https from 'node:https'
-import { afterAll, beforeAll, expect, test } from 'vitest'
+import { afterAll, beforeAll, expect, test, vi } from 'vitest'
+import { ensureCa, ensureServerCert, signableIps } from '../src/ca.ts'
 import { initHub } from '../src/config.ts'
 import { Hub } from '../src/hub.ts'
 import { startTestHub } from './helpers.ts'
@@ -93,4 +94,32 @@ test.skipIf(process.platform === 'darwin')('a move to a new address keeps the CA
   // without a name (connecting by bare address) is refused.
   expect({ appName: await handshake(after, NEW, '127.0.0.2'), otherName: await handshake(after, OLD, '127.0.0.2'), byAddress: await handshake(after, undefined, '127.0.0.2') }).toEqual({ appName: true, otherName: true, byAddress: false })
   expect(new crypto.X509Certificate(fs.readFileSync(files.cert)).subjectAltName).not.toMatch(/IP Address/)
+})
+
+test('its key damaged, with no copy: devices go on with the certificate there is, and another is made when that no longer serves', async () => {
+  const files = hub.privateListener!.files, before = fs.readFileSync(files.caCert)
+  const damage = () => {
+    fs.rmSync(`${t.paths.root}/last-good`, { recursive: true, force: true })
+    fs.writeFileSync(files.caKey, fs.readFileSync(files.caKey).subarray(0, 60))
+  }
+  const here = hub.options.config.privateListener!.address
+  await hub.stop()
+  damage()
+  await startWith([NEW, OLD], here)
+  expect(fs.readFileSync(files.caCert).equals(before)).toBe(true)
+  expect(await handshake(before, NEW, here)).toBe(true)
+  await hub.stop()
+  // To the last day of that certificate, and at another address too: devices come by name.
+  const names = [NEW, OLD], cert = fs.readFileSync(files.cert), ends = new Date(new crypto.X509Certificate(cert).validTo).getTime()
+  const looked = async (ips: string[]) => { const { reissued } = await ensureCa(files, { names, ips }); await ensureServerCert(files, { names, ips: await signableIps(files.caCert, ips) }); return reissued }
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(ends - 20 * 86_400_000)
+  try { expect(await looked([here])).toBe(false) } finally { clock.mockRestore() }
+  expect(await looked(['127.0.0.9'])).toBe(false)
+  expect(fs.readFileSync(files.cert).equals(cert)).toBe(true)
+  damage()
+  fs.rmSync(files.cert)
+  await startWith([NEW, OLD], here)
+  const after = fs.readFileSync(files.caCert)
+  expect(after.equals(before)).toBe(false)
+  expect(await handshake(after, NEW, here)).toBe(true)
 })

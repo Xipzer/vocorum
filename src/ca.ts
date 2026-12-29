@@ -121,6 +121,14 @@ export async function ensureCa(files: CaFiles, { names, ips, reissueBroad = fals
   // Damaged, and with it its copy (last-good.ts): another is made, or no device would ever come in again.
   if (fs.existsSync(files.caCert) && !readable(files.caCert)) await aside([files.caKey, files.caCert, files.cert, files.key])
   if (fs.existsSync(files.caKey) && fs.existsSync(files.caCert)) {
+    // Its key alone is damaged: it signs nothing more. What it has signed serves its devices to the end of its time.
+    if (!signs(files)) {
+      if (lasts(files, names)) return { broad: [], reissued: false }
+      console.error("[vocorum] the key of the hub's certificates is damaged: another is made, and every device has to install the certificate again")
+      await aside([files.caKey, files.caCert, files.cert, files.key])
+      await createCa(files, { names, ips })
+      return { broad: [], reissued: true }
+    }
     const broad = await broadConstraints(files.caCert, names)
     // A name the CA may not sign (one was added): a new CA for all of them. Its old
     // server certificate keeps serving the old names, so devices that trust the old CA
@@ -174,21 +182,36 @@ async function createCa(files: CaFiles, { names, ips }: { names: string[]; ips: 
   })
 }
 
+const signs = (files: CaFiles) => fits(fs.readFileSync(files.caKey), fs.readFileSync(files.caCert))
+
+/** The server certificate is whole, of this CA, in its time, and has these names, by which devices come: enough where no other
+ *  can be signed. */
+function lasts(files: CaFiles, names: string[]) {
+  if (!fs.existsSync(files.cert) || !fs.existsSync(files.key) || !fits(fs.readFileSync(files.key), fs.readFileSync(files.cert))) return false
+  const cert = new crypto.X509Certificate(fs.readFileSync(files.cert)), now = Date.now()
+  const have = (cert.subjectAltName ?? '').toLowerCase().split(', ')
+  return cert.checkIssued(new crypto.X509Certificate(fs.readFileSync(files.caCert))) && new Date(cert.validFrom).getTime() <= now && now < new Date(cert.validTo).getTime()
+    && names.every((name) => have.includes(`dns:${name.toLowerCase()}`))
+}
+
+/** The server certificate is whole, of this CA, for just these names and addresses, and not close to its end. */
+function serves(files: CaFiles, { names, ips }: { names: string[]; ips: string[] }) {
+  if (!fs.existsSync(files.cert) || !fs.existsSync(files.key) || !fits(fs.readFileSync(files.key), fs.readFileSync(files.cert))) return false
+  const want = [...names.map((n) => `DNS:${n}`), ...ips.map((ip) => `IP Address:${ip}`)].map((s) => s.toLowerCase()).sort().join(',')
+  const cert = new crypto.X509Certificate(fs.readFileSync(files.cert))
+  const have = (cert.subjectAltName ?? '').split(', ').map((s) => s.toLowerCase()).sort().join(',')
+  const ca = new crypto.X509Certificate(fs.readFileSync(files.caCert)), now = Date.now()
+  // Not valid yet: made while the clock was ahead. No device takes it, and it would stand until its last weeks. But a clock
+  // from before the CA is itself the wrong one: one made by it could have run out by the time the clock is right again.
+  const ahead = new Date(cert.validFrom).getTime() > now && new Date(ca.validFrom).getTime() <= now
+  const fresh = new Date(cert.validTo).getTime() - now > RENEW_BEFORE_MS && !ahead
+  return fresh && cert.checkIssued(ca) && have === want
+}
+
 // Issues or renews the server certificate when missing, close to expiry, or
 // when the names or addresses changed.
 export async function ensureServerCert(files: CaFiles, { names, ips }: { names: string[]; ips: string[] }) {
-  const want = [...names.map((n) => `DNS:${n}`), ...ips.map((ip) => `IP Address:${ip}`)].map((s) => s.toLowerCase()).sort().join(',')
-  if (fs.existsSync(files.cert) && fs.existsSync(files.key) && fits(fs.readFileSync(files.key), fs.readFileSync(files.cert))) {
-    const cert = new crypto.X509Certificate(fs.readFileSync(files.cert))
-    const have = (cert.subjectAltName ?? '').split(', ').map((s) => s.toLowerCase()).sort().join(',')
-    const ca = new crypto.X509Certificate(fs.readFileSync(files.caCert)), now = Date.now()
-    // Not valid yet: made while the clock was ahead. No device takes it, and it would stand until its last weeks. But a clock
-    // from before the CA is itself the wrong one: one made by it could have run out by the time the clock is right again.
-    const ahead = new Date(cert.validFrom).getTime() > now && new Date(ca.validFrom).getTime() <= now
-    const fresh = new Date(cert.validTo).getTime() - now > RENEW_BEFORE_MS && !ahead
-    const signedByCa = cert.checkIssued(ca)
-    if (fresh && signedByCa && have === want) return false
-  }
+  if (serves(files, { names, ips }) || (!signs(files) && lasts(files, names))) return false
   await withTemp(async (tmp) => {
     const csr = path.join(tmp, 'server.csr'), key = path.join(tmp, 'server.key'), cert = path.join(tmp, 'server.crt')
     const ext = path.join(tmp, 'ext.cnf')
