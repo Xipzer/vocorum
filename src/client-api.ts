@@ -225,7 +225,7 @@ export function messageText(value: unknown): string {
 
 const FIRST_DAYS_MS = 14 * 24 * 60 * 60_000
 /** His first steps, and after them the first days, in which what is not on yet still stands at the start of Home. */
-function firstTime(devices: DeviceRow[], userId: string) {
+export function firstTime(devices: DeviceRow[], userId: string) {
   return {
     first_steps: devices.filter((d) => !d.revokedAt && !d.local && (d.userId ?? userId) === userId).length < 2,
     first_days: Date.now() - Math.min(Date.now(), ...devices.map((d) => d.createdAt)) < FIRST_DAYS_MS,
@@ -1074,6 +1074,8 @@ export class ClientApi {
       if (error instanceof AskSettled) return send(409, { error: error.message, reason: 'settled', ask: error.ask })
       throw error
     }
+    const back = await this.hub.bringBack.handleClient(req, pathname, v)
+    if (back !== undefined) return send(200, back)
     const backup = await this.hub.nightCopies.handleClient(req, pathname, v, typeof req.headers.origin === 'string' ? req.headers.origin : null)
     if (backup !== undefined) return send(200, backup)
     const vaulted = await this.hub.vault.handleClient(req, pathname, v, typeof req.headers.origin === 'string' ? req.headers.origin : null)

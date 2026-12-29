@@ -193,7 +193,7 @@ export const OVERS: Over[] = [
   { name: 'Share with', is: '.overlay', from: menuOf(footer, footer), by: (at) => item(at, 'Share with…'), hub: (at) => people(at) },
   { name: 'Share with, what is in it', is: '.overlay:has([aria-label^="What is in"])', from: async (at) => { await menuOf(footer, footer)(at); await at.press(item(at, 'Share with…')); await at.p.getByRole('radio', { name: 'Everything so far' }).dispatchEvent('click') }, by: ({ p }) => p.getByRole('dialog', { name: /^Share/ }).getByRole('button', { name: 'Look' }), hub: (at) => people(at) },
   { name: 'Add a computer', is: '.overlay', from: dash('machines', 'Stats'), by: ({ p }) => p.locator('.machines-panel').getByRole('button', { name: 'Add a computer' }), hub: (at) => people(at) },
-  { name: 'Connect this computer, in first steps', is: '.overlay', from: async ({ p }) => { await f.go(p, `#/c/${s.quiet.id}`); await p.locator('.welcome-connect').waitFor() }, by: ({ p }) => p.locator('.welcome-connect').getByRole('button', { name: 'Connect this computer' }), hub: (at) => noAgent(at), fades: 'a question in the middle, as on a computer' },
+  { name: 'Connect this computer, in first steps', is: '.overlay', from: async ({ p }) => { await f.go(p, `#/c/${s.quiet.id}`); await p.locator('.welcome-connect').waitFor() }, by: ({ p }) => p.locator('.welcome-connect').getByRole('button', { name: 'Connect', exact: true }), hub: (at) => noAgent(at), fades: 'a question in the middle, as on a computer' },
   { name: 'Quick switcher', is: '.overlay', on: ['computer'], from: async (at) => { await list(website)(at); await at.press(at.p.getByRole('button', { name: 'Direct messages' }).first()) }, by: ({ p }) => p.getByRole('button', { name: 'Find or start a conversation' }).first() },
 ]
 

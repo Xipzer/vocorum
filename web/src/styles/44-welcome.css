@@ -241,13 +241,6 @@
   }
 }
 @media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
-  .welcome-connect {
-    flex-wrap: wrap;
-  }
-  .welcome-connect > .button {
-    order: 1;
-    width: 100%;
-  }
   .nobody-answers {
     margin-left: 68px;
   }

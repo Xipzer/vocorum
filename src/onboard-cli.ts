@@ -205,7 +205,7 @@ processes, and removes the vocorum command setup made. Without --yes it only
 lists what it would do. Data is kept unless --delete-data: export or back it up
 first (vocorum export DIR, vocorum backup DIR). It then lists what to do by hand:
 the certificate and passkey on each device, Tailscale shares, this code folder.`,
-  restore: `vocorum restore DIR [--night YYYY-MM-DD] [--replace] [--json]
+  restore: `vocorum restore DIR [--night YYYY-MM-DD] [--replace] [--here] [--json]
 
 DIR: a backup, or the folder (or sftp: address) nightly ones are in: the newest is
 taken, or that of --night, and the key asked for where it has one.
@@ -217,7 +217,7 @@ vocorum setup. The hub keeps its CA, so devices keep
 trusting it, their passkeys and their sign-in, as long as its name stays the same.
 On a new address only the name has to point there (Tailscale: give this machine
 the old one's name); the Vocorum app then finds it too. Where the old computer still
-runs the hub, it stops there once it runs here: that is asked first.
+runs the hub, it stops there once it runs here: that is asked first, or said with --here.
 The backup holds the CA's key, which stays valid: once the restored hub works, wipe
 the old machine's hub folder and any copy of the backup, or keep them offline.`,
   update: `vocorum update [--check] [--signed-commit] [--unsigned COMMIT] [--yes] [--json]
@@ -644,8 +644,17 @@ export async function onboardCommand(argv: string[]): Promise<boolean> {
     const night = store ? await (await import('./night-copy.ts')).unpack(paths, store, { night: str(flags['night']), ask: () => question('Its key: ', { secret: true, output: process.stderr }) }) : null
     const from = night?.dir ?? sub
     isBackup(from)
+    // Laid out by the hub, for a press in the app (bring-back.ts).
+    const laidOut = (await import('./night-copy.ts')).takeOver(from)
     // A hub that runs here makes room, its agents too; whichever is in the folder afterwards is started.
     const ran = flags['replace'] === true && (await hubAnswers(paths))
+    // Asked before anything here changes: the hub may run elsewhere now, and stops there once it runs here.
+    const { beforeItRuns, readMoved, runsNow } = await import('./moved.ts')
+    const now = ran ? await runsNow(paths, path.resolve(from)) : null, first = now && beforeItRuns(now.place, now.went, now.there)
+    if (first && flags['here'] !== true) {
+      console.error(first)
+      if (json || !process.stdin.isTTY || !(await (await import('./ask.ts')).ask('Bring it back here? [y/N] '))) throw new Error('Nothing was changed. Once the person said yes: the same command with --here')
+    }
     const cli = path.join(repo, 'bin/vocorum.js')
     // As it can be typed here: a computer that has its Node.js from the install script finds no `node`, and before setup no `vocorum`.
     const { WINDOWS } = await import('./platform.ts')
@@ -673,7 +682,7 @@ export async function onboardCommand(argv: string[]): Promise<boolean> {
       }
       throw error
     })
-    const { isHere } = await import('./setup.ts'), { askThere, beforeItRuns, readMoved } = await import('./moved.ts'), { caFiles } = await import('./ca.ts')
+    const { isHere } = await import('./setup.ts')
     const elsewhere = result.address && !loadConfig(paths)?.privateListener?.own && !isHere(result.address)
     await emit({ ...result, address_on_this_machine: !elsewhere }, () => {
       if (night) console.log(`The backup of ${night.at.toLocaleString('en-GB', { dateStyle: 'long', timeStyle: 'short' })}.`)
@@ -681,7 +690,7 @@ export async function onboardCommand(argv: string[]): Promise<boolean> {
       if (result.moved_aside) console.log(`What was there before is in ${result.moved_aside}.`)
       if (result.discord_comes) console.log('Your Kimaki on Discord stays with this computer: what was written there comes into this hub too.')
       if (result.without_files) console.log('Pictures and other files people sent are not in this backup: the one on this computer leaves them out. One in a folder of yours has them.')
-      if (!night) console.log(`${result.from} still holds the hub's keys: keep it as private as the hub, or delete it once the hub runs.`)
+      if (!night && !laidOut) console.log(`${result.from} still holds the hub's keys: keep it as private as the hub, or delete it once the hub runs.`)
       for (const p of result.problems) console.log(`  ! ${p}`)
       if (!ran) console.log(`\nNext: ${typed} setup${readMoved(paths)?.to ? ' --here' : ''} (installs the service here, starts the hub and its agent, and checks everything; it keeps the names and the certificate authority).`)
       if (elsewhere) {
@@ -692,20 +701,8 @@ export async function onboardCommand(argv: string[]): Promise<boolean> {
         console.log('The old computer stops its hub by itself when it comes on, and keeps its data. Its folder and copies of this backup hold the certificate authority: wipe them, or keep them offline.')
       }
     })
-    // Where the hub is now, as far as this computer knows: from where the backup is, or where it went from here.
-    const restored = loadConfig(paths)?.privateListener, gone = readMoved(paths)?.to, place = gone ?? (elsewhere ? restored : null)
-    const beside = ran && place && restored ? await askThere(caFiles(paths.ca), restored.names[0] ?? restored.address, place) : null
-    const first = ran && place ? beforeItRuns(place, gone !== undefined, beside) : null
-    if (first) {
-      console.error(`\n${first}`)
-      if (json || !process.stdin.isTTY || !(await (await import('./ask.ts')).ask('Start it here? [y/N] '))) {
-        console.error(`Not started here. To start it: ${typed} setup --here`)
-        process.exitCode = 1
-        return true
-      }
-    }
     if (ran) {
-      startAgain(Boolean(gone || beside?.in_charge))
+      startAgain(first !== null)
       await stayOff()
     }
     if (result.problems.length) process.exitCode = 1

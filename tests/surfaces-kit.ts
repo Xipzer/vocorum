@@ -452,8 +452,8 @@ export const SURFACES: Surface[] = [
     const { p, look, f, s } = at
     await noAgent(at)
     await f.go(p, `#/c/${s.quiet.id}`)
-    await p.locator('.welcome-connect').getByRole('button', { name: 'Connect this computer' }).waitFor(); await look('First steps')
-    await at.press(p.locator('.welcome-connect').getByRole('button', { name: 'Connect this computer' })); await p.getByRole('dialog').last().waitFor(); await look('Dialog, connect this computer')
+    await p.locator('.welcome-connect').getByRole('button', { name: 'Connect', exact: true }).waitFor(); await look('First steps')
+    await at.press(p.locator('.welcome-connect').getByRole('button', { name: 'Connect', exact: true })); await p.getByRole('dialog').last().waitFor(); await look('Dialog, connect this computer')
   } },
   { name: 'first steps that failed', walk: async (at) => {
     await noAgent(at, { stage: 'failed', failed: 'install', machine: 'studio', state: 'setup' })

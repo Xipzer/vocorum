@@ -69,8 +69,8 @@ the page with `vocorum private status`.
 
 ## 3. Agents
 
-The one command has given the hub's computer its agent already. Where it has none, press **Connect this
-computer** in #general or in **Settings, Setup and health**. It asks first, then:
+The one command has given the hub's computer its agent already. Where it has none, press **Connect** in
+#general or in **Settings, Setup and health**. It asks first, then:
 
 1. downloads [Kimaki](https://kimaki.dev), the program that runs your agent, and OpenCode, which
    Kimaki uses, if this computer lacks either: about 190 MB, 600 MB on disk. Kimaki comes

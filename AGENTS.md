@@ -171,7 +171,7 @@ address.
 
 - **No agent on the hub machine yet:** `vocorum kimaki connect` gets Kimaki and
   OpenCode (fixed, checked versions) into `~/.vocorum/kimaki` if either is missing, then does what `kimaki setup` does and points it at
-  Home #general. Run it again after a failure. In the app it is **Connect this computer**.
+  Home #general. Run it again after a failure. In the app it is **Connect**, beside "Connect an agent" in #general.
 - **A Kimaki of the person's own on the hub machine, instead of that one:**
   `vocorum kimaki setup <machine> --kimaki <path>` mints the bot token into `~/.vocorum/<machine>.env`, makes the data folder
   `~/.vocorum/kimaki-data`, picks a free `KIMAKI_LOCK_PORT`, writes the

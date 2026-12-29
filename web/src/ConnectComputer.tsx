@@ -17,7 +17,7 @@ import { machineName, store, useStore } from './store.ts'
 
 const WORKING = new Set(['install', 'setup', 'start'])
 const LINE: Record<string, string> = {
-  install: 'Downloading Kimaki, the program that runs your agent.',
+  install: 'Downloading Kimaki for your agent.',
   setup: 'Starting your agent.',
   start: 'Your agent is starting for the first time.',
 }
@@ -63,7 +63,8 @@ export function useComing(channelId: string): string | null {
 }
 
 /** Null: not offered (connectOffered). */
-export function useConnectComputer(): Connecting | null {
+/** `second`: another step has the green button. */
+export function useConnectComputer(second = false): Connecting | null {
   const offered = useStore(connectOffered)
   const online = useStore((d) => d.online)
   const [said, setLocal] = useState(() => heard?.viewer() ? heard.local : null)
@@ -140,8 +141,8 @@ export function useConnectComputer(): Connecting | null {
     button: local.here && (working ? local.stage === 'install' : again && local.waits) ? (
       <PressButton className="button" onPress={cancel}>Cancel</PressButton>
     ) : working || !mayPress || theirs ? null : (
-      <button type="button" className="button success" onClick={() => setAsking(true)}>
-        {again || failed ? 'Try again' : stopped ? 'Start it' : 'Connect this computer'}
+      <button type="button" className={`button${second ? '' : ' success'}`} onClick={() => setAsking(true)}>
+        {again || failed ? 'Try again' : stopped ? 'Start it' : 'Connect'}
       </button>
     ),
     question: asking && (

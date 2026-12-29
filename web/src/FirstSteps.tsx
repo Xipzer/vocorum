@@ -6,6 +6,7 @@
 // for him to type. Each step does one thing, so there is no second way under them.
 
 import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useBringBack } from './BringBack.tsx'
 import { useCopyMark } from './clipboard.tsx'
 import { connectOffered, noAgentYet, useConnectComputer } from './ConnectComputer.tsx'
 import { useGrows } from './card-grows.ts'
@@ -79,7 +80,8 @@ export function FirstSteps({ connected = false, folds = false, home = null }: { 
   const health = owner && state.features?.includes('setup-health') === true
   // An empty server of a hub that has an agent needs no other.
   const none = useStore(noAgentYet)
-  const computer = useConnectComputer()
+  const back = useBringBack(), found = back?.found
+  const computer = useConnectComputer(!!found)
   const connect = none ? computer : null
   // Its line and its bar change as it goes on: what stands around it goes along.
   const connects = useGrows<HTMLDivElement>(endKept)
@@ -106,6 +108,7 @@ export function FirstSteps({ connected = false, folds = false, home = null }: { 
       : health && state.features?.includes('discord-servers')
       ? [{ icon: 'download' as const, title: 'Move from Discord', short: 'Discord', note: 'Bring your servers over', run: openHealth }]
       : [{ icon: 'download' as const, title: 'Move from Discord', short: 'Discord', note: 'Copy instructions for your AI agent', copies: DISCORD, run: () => copy(DISCORD) }]),
+    ...(back && !found ? [{ icon: 'archive' as const, title: 'Bring back a backup', short: 'a backup', note: 'If you had Vocorum before', run: back.press }] : []),
     ...(nameless ? [{ icon: 'user' as const, title: 'Your name and picture', short: 'your name', note: 'You show as "owner"', run: () => sessionActions.settings?.('account') }] : []),
     { icon: 'invite', title: 'Invite people', short: 'invites', note: 'They get their own account', run: () => sessionActions.settings?.('invite') },
   ]
@@ -131,6 +134,19 @@ export function FirstSteps({ connected = false, folds = false, home = null }: { 
   const later = <><Fold open={!!made} onGrows={endKept}>{made && step(made)}</Fold>{rest.filter((s) => s !== made).map(step)}</>
   return (
     <div className="welcome-steps">
+      <Fold open={!!found} onGrows={endKept}>{found && back && (
+        <div className="welcome-step welcome-connect">
+          <span className="welcome-icon">
+            <Icon name="archive" size={20} />
+          </span>
+          <button className="welcome-text" onClick={back.press}>
+            <b>{found.title}</b>
+            <span>{found.line}</span>
+          </button>
+          <button type="button" className="button success" onClick={back.press}>Bring it back</button>
+        </div>
+      )}</Fold>
+      {back?.question}
       {connect && (
         <div ref={connects} className="welcome-step welcome-connect">
           <span className="welcome-icon">
@@ -148,7 +164,7 @@ export function FirstSteps({ connected = false, folds = false, home = null }: { 
       )}
       {/* The app or a phone comes first, then a voice for it. */}
       {first && step(first)}
-      {connected && owner && <ExtrasCard />}
+      {connected && owner && <ExtrasCard second={!!found} />}
       <AwakeStep />
       {others.map(step)}
       <Fold open={!!kimaki} onGrows={endKept}>{kimaki && step(kimaki)}</Fold>

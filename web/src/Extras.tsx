@@ -121,7 +121,7 @@ function ExtraRow({ row, onPress, onCancel }: { row: Extra; onPress: () => unkno
 
 /** Among the first steps: its head alone, and a press opens it; what he turns on is seen in it, until he goes. Then one line,
  *  and none where it stands `alone`, after those steps. */
-export function ExtrasCard({ alone = false }: { alone?: boolean }) {
+export function ExtrasCard({ alone = false, second = false }: { alone?: boolean; /** Another step has the green button. */ second?: boolean }) {
   const extras = useExtras()
   const grows = useGrows<HTMLDivElement>(endKept)
   const { head, all, open: openAll } = useOpens('extras')
@@ -142,7 +142,7 @@ export function ExtrasCard({ alone = false }: { alone?: boolean }) {
             <b>Everything it can do</b>
             <span role="status">{extras.missing.length ? [`${extras.missing.length} of ${extras.can.length} not on yet`, extras.gb && size(extras.gb)].filter(Boolean).join(' · ') : extras.can.some((r) => r.state !== 'on') ? 'Getting ready' : 'All on'}</span>
           </button>
-          {extras.pressAll && <PressButton className="button success" onPress={async () => { openAll(true); await extras.pressAll?.() }}>Turn on all</PressButton>}
+          {extras.pressAll && <PressButton className={`button${second ? '' : ' success'}`} onPress={async () => { openAll(true); await extras.pressAll?.() }}>Turn on all</PressButton>}
           <Icon name="chevron" size={16} />
         </div>
         {all && <div className="unfolds"><div ref={grows}>{extras.all.map((row) => <ExtraRow key={row.id} row={row} onPress={() => extras.press(row)} onCancel={() => extras.cancel(row)} />)}</div></div>}

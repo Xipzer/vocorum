@@ -102,7 +102,7 @@ passkey. For more locked-down levels follow `.agents/skills/vocorum-security/SKI
 - **Their Discord history:** `docs/migrate-from-discord.md` (ask before every step that
   reads or changes their Discord).
 - **An agent on this computer:** the install script sets one up. After `setup --open` alone, press
-  **Connect this computer** in #general, or run `vocorum kimaki connect`.
+  **Connect** beside "Connect an agent" in #general, or run `vocorum kimaki connect`.
 - **An agent on another computer of theirs:** **Machines, Add a computer** in the app.
 - **The desktop app on this computer:** after step 3 (the app connects the way other devices
   do), `vocorum pair <name> --here`.

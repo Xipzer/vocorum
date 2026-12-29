@@ -21,6 +21,8 @@ import { HAND_EVERY_MS } from '../../src/hand.ts'
 import { busy } from './busy.ts'
 import type { BackupView } from '../../src/night-copy-types.ts'
 export type { BackupView } from '../../src/night-copy-types.ts'
+import type { BackView } from '../../src/bring-back-types.ts'
+export type { BackView } from '../../src/bring-back-types.ts'
 import type { LogLine } from './log-lines.ts'
 import { keptAnswer } from './kept-answer.ts'
 import { StateReader } from './state-reader.ts'
@@ -1213,6 +1215,11 @@ export const api = {
   backup: (places = false) => call<BackupView>(`/client/backup${places ? '?places' : ''}`),
   backUpNow: () => call<BackupView>('/client/backup', { method: 'POST' }),
   chooseBackup: (choice: 'here' | 'off') => call<BackupView>('/client/backup', { method: 'PUT', body: JSON.stringify({ choice }) }),
+  /** On a new hub: a backup that takes its place. again: looks once more, for a drive that was put in since. */
+  bringBack: (again = false) => call<BackView>(`/client/backup/back${again ? '?again' : ''}`),
+  openBack: (folder: string, key: string) => call<BackView>('/client/backup/back', { method: 'POST', body: JSON.stringify({ folder, key }) }),
+  startBack: () => call<BackView>('/client/backup/back', { method: 'POST', body: JSON.stringify({ go: true }) }),
+  dropBack: () => call<BackView>('/client/backup/back', { method: 'DELETE' }),
   talkVoice: (voice: string) => call<TalkSetup>('/client/talk/setup', { method: 'PUT', body: JSON.stringify({ voice }) }),
   /** Voice notes written out on the hub's own computer (src/voice-notes.ts). `note`: the agent's message that one could not be turned into text. The owner's alone. */
   voiceNotes: (note?: { channel: string; message: string }) => call<VoiceNotesHere>(`/client/voice-notes/setup${note ? `?${new URLSearchParams(note)}` : ''}`),

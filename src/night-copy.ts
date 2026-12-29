@@ -20,7 +20,7 @@ import { addStored, night, NIGHTLY } from './backup.ts'
 import type { Viewer } from './client-api.ts'
 import type { HubPaths } from './config.ts'
 import { jobs } from './discord/local.ts'
-import { diskFull, freeMb, FULL, LOW_MB } from './disk-room.ts'
+import { diskFull, freeMb, FULL, LEAST_MB, LOW_MB } from './disk-room.ts'
 import { stillRuns, thisProcess } from './folder-owner.ts'
 import { readJson } from './http.ts'
 import type { Hub } from './hub.ts'
@@ -270,14 +270,14 @@ export function due(choice: Choice, state: State, now: Date): boolean {
   return failed && +now - tried >= RETRY_MS
 }
 
-type Place = { name: string; path: string }
+export type Place = { name: string; path: string }
 
 // A drive on the network that is gone holds the one who asks for it for 20 seconds and more, and with it one of the four
 // threads that every file of the hub goes through. So never two are asked at once, and nobody waits longer than this.
 const ANSWER_MS = 3000
 let asked: Promise<unknown> = Promise.resolve()
 /** null: it does not answer. */
-async function isFolder(at: string): Promise<boolean | null> {
+export async function isFolder(at: string): Promise<boolean | null> {
   const answer = asked.then(() => fs.promises.stat(at)).then((s) => s.isDirectory(), () => false)
   asked = answer
   let timer: NodeJS.Timeout
@@ -285,7 +285,7 @@ async function isFolder(at: string): Promise<boolean | null> {
 }
 
 /** Where a folder of his can be: the clouds that keep a folder on this computer, and the drives that are in it. */
-async function places(): Promise<Place[]> {
+export async function places(): Promise<Place[]> {
   const home = os.homedir()
   const names = async (dir: string) => (await fs.promises.readdir(dir, { withFileTypes: true }).catch(() => [])).filter((e) => e.isDirectory() && !e.name.startsWith('.')).map((e) => ({ name: e.name, path: path.join(dir, e.name) }))
   const mac = (await names(path.join(home, 'Library/CloudStorage'))).map(({ name, path: at }) => (name.startsWith('GoogleDrive') ? { name: 'Google Drive', path: path.join(at, 'My Drive') } : { name: name.replace(/-.*/, ''), path: at }))
@@ -512,9 +512,18 @@ export function clearUnpacked(paths: Root) {
   }
 }
 
+/** The program that puts back what another one laid out takes it over: it goes with that one. Nothing for any other folder. */
+export function takeOver(dir: string): boolean {
+  const work = path.dirname(path.resolve(dir))
+  if (!path.basename(work).startsWith(UNPACKED)) return false
+  fs.writeFileSync(path.join(work, 'by'), JSON.stringify(thisProcess()))
+  process.once('exit', () => fs.rmSync(work, { recursive: true, force: true, maxRetries: 5 }))
+  return true
+}
+
 /** Lays a night of a store out as the backup it is, beside the hub's folder; `gone` takes it away again.
  *  night: a date (YYYY-MM-DD) or an id; the newest without one. ask: for the key, where none here opens it. */
-export async function unpack(paths: Root, from: string, { night: wanted, ask }: { night?: string; ask: () => Promise<string> }): Promise<{ dir: string; at: Date; gone: () => void }> {
+export async function unpack(paths: Root, from: string, { night: wanted, ask }: { night?: string; ask: () => Promise<string> }): Promise<{ dir: string; at: Date; gone: () => void; /** Another program takes it from here (takeOver). */ left: () => void }> {
   const beside = path.dirname(path.resolve(paths.root))
   fs.mkdirSync(beside, { recursive: true })
   clearUnpacked(paths)
@@ -540,8 +549,10 @@ export async function unpack(paths: Root, from: string, { night: wanted, ask }: 
     const night = wanted ? nights.find((n) => n.id === wanted || day(n.at) === wanted) : nights[0]
     if (!night) throw new Error(nights.length ? `There is no backup of ${wanted}. There are: ${nights.map((n) => day(n.at)).join(', ')}.` : 'That backup has no night in it yet.')
     const dir = path.join(work, 'night')
+    const { total_size } = JSON.parse(await restic(program, store, ['stats', night.id, '--mode', 'restore-size', '--no-lock', '--json'])) as { total_size: number }
+    if (freeMb(beside) < LEAST_MB + total_size / 1e6) throw new StoreError('full', FULL)
     await restic(program, store, ['restore', night.id, '--target', dir, '--no-lock', '--quiet'])
-    return { dir, at: night.at, gone }
+    return { dir, at: night.at, gone, left: () => void process.off('exit', gone) }
   } catch (error) {
     gone()
     if (!(error instanceof StoreError)) throw error

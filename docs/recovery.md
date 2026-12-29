@@ -46,7 +46,8 @@ On another computer:
 
 1. **Install Vocorum on the new one:** use the one command from the [README](../README.md#get-started), and Tailscale if
    your devices reach the hub over it.
-2. **Restore,** from the drive or the cloud folder: `vocorum restore /media/sam/drive --replace`
+2. **Bring it back:** plug the drive in, or sign in to your cloud folder. The first page of the new hub finds the backup
+   there and asks for its key. In a terminal: `vocorum restore /media/sam/drive --replace`
 3. **Give it the old computer's name,** if other devices use your hub. They look for it by that name. In the
    [Tailscale admin console](https://login.tailscale.com/admin/machines), give the old computer another name, or remove it
    if it is gone. Then open the new one's menu, "Edit machine name", and type the name the old one had. If a Vocorum app does

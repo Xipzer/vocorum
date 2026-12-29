@@ -93,7 +93,7 @@ test.skipIf(!behaviour)('a press the hub refused is over once it goes on all the
     await p.route('**/client/setup/machine', (r) => r.request().method() === 'POST' ? r.fulfill({ status: 500, json: {} }) : r.fallback())
     await f.go(p, `#/c/${home}`)
     const card = p.locator('.welcome-connect')
-    await card.getByRole('button', { name: 'Connect this computer' }).click()
+    await card.getByRole('button', { name: 'Connect', exact: true }).click()
     await p.getByRole('dialog').getByRole('button', { name: 'Connect', exact: true }).click()
     await expect.poll(() => card.innerText()).toContain('The hub could not start this. Try again.')
     // Begun from another device; heard here when the line is back.
@@ -119,12 +119,12 @@ test.skipIf(!behaviour)('it asks first, shows each stage, and a failure can be t
     expect(s.posts).toBe(0)
     await p.keyboard.press('Escape')
     await p.locator('[data-check="bots"]').waitFor({ state: 'detached' })
-    await card.getByRole('button', { name: 'Connect this computer' }).click()
+    await card.getByRole('button', { name: 'Connect', exact: true }).click()
     const ask = p.getByRole('dialog', { name: 'Connect studio-pc?' })
     expect(await ask.innerText()).toContain('It needs Kimaki, a free program: 190 MB to download, 600 MB on disk.')
     await p.keyboard.press('Escape')
     expect(s.posts).toBe(0)
-    await card.getByRole('button', { name: 'Connect this computer' }).click()
+    await card.getByRole('button', { name: 'Connect', exact: true }).click()
     await p.getByRole('dialog').getByRole('button', { name: 'Connect', exact: true }).click()
     await expect.poll(() => card.innerText()).toContain('Downloading Kimaki')
     expect(s.posts).toBe(1)
@@ -143,7 +143,7 @@ test.skipIf(!behaviour)('it asks first, shows each stage, and a failure can be t
     await card.getByRole('button', { name: 'Cancel' }).click()
     await expect.poll(() => card.innerText()).toContain('No agent is connected yet.')
     expect(s.cancels).toBe(1)
-    await card.getByRole('button', { name: 'Connect this computer' }).click()
+    await card.getByRole('button', { name: 'Connect', exact: true }).click()
     await p.getByRole('dialog').getByRole('button', { name: 'Connect', exact: true }).click()
     await card.getByRole('button', { name: 'Cancel' }).waitFor()
     s.local = { ...s.local, stage: 'start' }
@@ -419,13 +419,13 @@ test.skipIf(!behaviour)('the line under a first message starts with what the wel
     let silent = false
     await p.route('**/client/setup/machine', async (r) => { if (!silent) await r.fallback() })
     await f.go(p, `#/c/${home}`)
-    await p.locator('.welcome-connect').getByRole('button', { name: 'Connect this computer' }).waitFor()
+    await p.locator('.welcome-connect').getByRole('button', { name: 'Connect', exact: true }).waitFor()
     silent = true
     await p.locator('.composer textarea').fill('Is it you?')
     await p.getByRole('button', { name: 'Send' }).tap()
     const line = p.locator('.nobody-answers')
     await expect.poll(() => line.innerText()).toContain('Your message is answered once an agent is connected.')
-    expect(await line.getByRole('button', { name: 'Connect this computer' }).count()).toBe(1)
+    expect(await line.getByRole('button', { name: 'Connect', exact: true }).count()).toBe(1)
   } finally { await p.context().close() }
   await f.hub.twin.prisma.message.deleteMany({ where: { channelId: home } })
   fs.rmSync(path.join(f.hub.options.paths.root, 'promised.json'), { force: true })
@@ -438,7 +438,7 @@ test.skipIf(!behaviour)('away from that computer it says where to go; a first me
     await f.go(p, `#/c/${home}`)
     const card = p.locator('.welcome-connect')
     await expect.poll(() => card.innerText()).toContain('Open Vocorum on Studio-pc')
-    expect(await card.getByRole('button', { name: 'Connect this computer' }).count()).toBe(0)
+    expect(await card.getByRole('button', { name: 'Connect', exact: true }).count()).toBe(0)
     expect(await p.locator('.nobody-answers').count()).toBe(0)
     await p.locator('.composer textarea').fill('Hello, can you help me?')
     await p.getByRole('button', { name: 'Send' }).tap()
@@ -481,11 +481,11 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!behaviour)(`from 
     // The bar's own way to its new length is a move, and hid what stood around it from the recorder.
     await p.addStyleTag({ content: '.connect-progress > i { transition: none !important }' })
     const press = async (at: typeof card, name: string) => {
-      await at.getByRole('button', { name }).click()
+      await at.getByRole('button', { name, exact: true }).click()
       await p.getByRole('dialog').getByRole('button', { name: 'Connect', exact: true }).click()
     }
     const next = (now: Partial<Local>) => async () => { s.local = { ...s.local, ...now } }
-    expect(await during(() => press(card, 'Connect this computer'))).toEqual([])
+    expect(await during(() => press(card, 'Connect'))).toEqual([])
     for (const now of [{ gotMb: 84 }, { gotMb: 190, saved: 0.4 }, { stage: 'start', saved: null }, { stage: 'failed', failed: 'start' }]) expect(await during(next(now), 3000)).toEqual([])
     expect(await during(() => press(card, 'Try again'))).toEqual([])
     expect(await during(() => card.getByRole('button', { name: 'Cancel' }).click())).toEqual([])
@@ -498,7 +498,7 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!behaviour)(`from 
     }, 2000)
     expect(moves.length).toBeLessThanOrEqual(1)
     await expect.poll(() => under.innerText()).toContain('Your message is answered once an agent is connected.')
-    expect(await during(() => press(under, 'Connect this computer'))).toEqual([])
+    expect(await during(() => press(under, 'Connect'))).toEqual([])
     // Where his own OpenCode is too old for it, that is said, with the way out.
     for (const now of [{ stage: 'start' }, { stage: 'failed', failed: 'start', old: { version: '2.0.10', needs: '2.0.29' } }]) expect(await during(next(now), 3000)).toEqual([])
     // The card says the same as the line, though it was the line that was pressed; and the button that came stands whole above the box.

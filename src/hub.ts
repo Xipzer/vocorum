@@ -45,6 +45,7 @@ import { VoiceNotes } from './voice-notes.ts'
 import { holdFolder, releaseFolder } from './folder-owner.ts'
 import { closeOthers, holdDoors, listenAt } from './open-door.ts'
 import { portOpening } from './switch-fence.ts'
+import { BringBack } from './bring-back.ts'
 import { Charge } from './charge.ts'
 import { CAN, Moves, STEP_BACK, type SteppedBack } from './moved.ts'
 import { readJson, sendError, sendJson, sendUnkept } from './http.ts'
@@ -301,6 +302,7 @@ export class Hub {
   private readonly agentCertificates: AgentCertificates
   readonly voiceNotes: VoiceNotes
   readonly nightCopies: NightCopies
+  readonly bringBack: BringBack
   private portWatch: NodeJS.Timeout | null = null
   private readonly unwatch: Array<() => void> = []
   readonly uiBundles: UiBundles
@@ -575,6 +577,7 @@ export class Hub {
     this.agentCertificates = new AgentCertificates(this)
     this.voiceNotes = new VoiceNotes(this)
     this.nightCopies = new NightCopies(this)
+    this.bringBack = new BringBack(this)
     this.liveRuns = new LiveRuns(this)
     this.jobs = new Jobs(this)
     this.carried = new Carried(this, options.holdMs)
@@ -959,6 +962,7 @@ export class Hub {
     this.agentCertificates.close()
     this.voiceNotes.close()
     await this.nightCopies.stop()
+    this.bringBack.stop()
     if (this.portWatch) clearInterval(this.portWatch)
     for (const end of this.unwatch.splice(0)) end()
     this.presence.stop()
