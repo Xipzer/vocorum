@@ -38,6 +38,9 @@ const LONGER: Array<[why: string, texts: string[]]> = [
     'web/src/Replicas.tsx: The live copy of the hub',
     'src/briefing.ts: … names a file ("path"):',
   ]],
+  ['a message to somebody who does not have the page before them, sent with what it is about', [
+    'web/src/friends/Connect.tsx: Copy this whole message on your',
+  ]],
   ['a warning that has to say its danger and what to do, with no control beside it that says either', [
     'web/src/NativeLogin.tsx: Something else may be answering.',
     'web/src/friends/FullAccess.tsx: Whoever gives orders to your',
