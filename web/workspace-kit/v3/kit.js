@@ -371,6 +371,8 @@ function chart(target, spec) {
           d += `${pen ? 'L' : 'M'}${xAt(index).toFixed(2)} ${y(value).toFixed(2)}`
           pen = true
         })
+        // The ground under a line that stands alone: nothing here, drawn from v4 on.
+        if (series.length === 1 && d && !entry.values.some((value) => !Number.isFinite(value))) el('path', { class: 'vk-chart-area', fill: 'none', d: `${d}L${xAt(count - 1).toFixed(2)} ${top + plotH}L${xAt(0).toFixed(2)} ${top + plotH}Z` }, svg)
         el('path', { class: `vk-chart-line vk-s${s + 1}`, d }, svg)
       })
       series.forEach((entry, s) => {
@@ -429,7 +431,7 @@ function chart(target, spec) {
     for (const point of svg.querySelectorAll('.vk-chart-point')) point.setAttribute('r', labels.length > 40 ? '0' : '3')
   }
 
-  svg.addEventListener('pointermove', (event) => {
+  const point = (event) => {
     if (!geometry || !labels.length) return
     const box = svg.getBoundingClientRect()
     const x = ((event.clientX - box.left) / box.width) * Number(svg.viewBox.baseVal.width)
@@ -437,8 +439,11 @@ function chart(target, spec) {
     if (x < left - 4 || x > left + plotW + 4) return hide()
     const index = type === 'bar' ? Math.floor((x - left) / slot) : Math.round((x - left) / (labels.length === 1 ? 1 : slot))
     show(Math.max(0, Math.min(labels.length - 1, index)))
-  })
-  svg.addEventListener('pointerleave', hide)
+  }
+  svg.addEventListener('pointermove', point)
+  // A finger that taps does not move, and leaves as it lifts: its figure stays until the next tap.
+  svg.addEventListener('pointerdown', point)
+  svg.addEventListener('pointerleave', (event) => { if (event.pointerType === 'mouse') hide() })
 
   draw()
   let lastWidth = root.clientWidth
@@ -855,7 +860,7 @@ async function run(element, job) {
   const reply = await job
   element.removeAttribute('aria-busy')
   element.dataset.vkState = reply.ok ? 'sent' : 'failed'
-  element.dispatchEvent(new CustomEvent('vk:result', { detail: reply, bubbles: true }))
+  element.dispatchEvent(new CustomEvent('vk:result', { detail: reply, bubbles: true, cancelable: true }))
   return reply
 }
 
@@ -955,7 +960,13 @@ function init(root = document) {
   lockOlder(root)
 }
 
-export const vk = { version: 3, viewer: openViewer, send, message, openLink, openNewest, onContext, connect, chart, sortable, sortTable, briefing, init, get context() { return context } }
+/** What he filled in and did not send, kept on his device by the Workspace under an id of the page's (v4's forms). */
+const kept = {
+  read: (id) => connect().then(() => request('vocorum/briefing/state', { id })).then((reply) => (reply.ok ? reply.result.draft : null)),
+  keep: (id, picks) => connect().then(() => request('vocorum/briefing/draft', { id, picks })),
+}
+
+export const vk = { version: 3, kept, viewer: openViewer, send, message, openLink, openNewest, onContext, connect, chart, sortable, sortTable, briefing, init, get context() { return context } }
 window.vk = vk
 
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => init())

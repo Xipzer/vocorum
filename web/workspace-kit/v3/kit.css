@@ -567,7 +567,7 @@
 .vk-input,
 .vk-select,
 .vk-textarea,
-:where(.vk) :is(input:where(:not([type]), [type='text'], [type='search'], [type='email'], [type='url'], [type='number'], [type='password'], [type='date'], [type='time'], [type='datetime-local']), select, textarea) {
+:where(.vk) :is(input:where(:not([type]), [type='text'], [type='search'], [type='email'], [type='url'], [type='number'], [type='tel'], [type='password'], [type='month'], [type='week'], [type='date'], [type='time'], [type='datetime-local']), select, textarea) {
   width: 100%;
   min-width: 0;
   height: var(--vk-control);
@@ -733,6 +733,10 @@
   text-transform: inherit;
   cursor: pointer;
 }
+@media (pointer: coarse) {
+  .vk-sort { position: relative; }
+  .vk-sort::before { content: ''; position: absolute; inset: -12px 0; }
+}
 .vk-sort:hover { color: var(--vk-text-strong); background: var(--vk-fill-hover); }
 .vk-num > .vk-sort { flex-direction: row-reverse; }
 .vk-sort::after {
@@ -810,7 +814,7 @@ th[aria-sort='ascending'] > .vk-sort::after { border-top-width: 0; border-top-co
   .vk-form > .vk-btn { font-size: 14px; line-height: 18px; }
   .vk-input,
   .vk-select,
-  :where(.vk) :is(input:where(:not([type]), [type='text'], [type='search'], [type='email'], [type='url'], [type='number'], [type='password'], [type='date'], [type='time'], [type='datetime-local']), select) {
+  :where(.vk) :is(input:where(:not([type]), [type='text'], [type='search'], [type='email'], [type='url'], [type='number'], [type='tel'], [type='password'], [type='month'], [type='week'], [type='date'], [type='time'], [type='datetime-local']), select) {
     height: 44px;
     font-size: 16px;
   }
