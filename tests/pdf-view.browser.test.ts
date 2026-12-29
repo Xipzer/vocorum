@@ -196,7 +196,7 @@ for (const theme of ['vocorum', 'dark']) {
   }, 30_000)
 }
 
-test.skipIf(!behaviour)('Workspace return: code keeps its scroll between files and the PDF keeps its page across close', async () => {
+test.skipIf(!behaviour)('Workspace return: code keeps its line and the PDF its page, between files and across close', async () => {
   await publishDoc('listing', Buffer.from('const sample = 1\n'.repeat(180)), 'text/plain')
   await publishDoc('reading', pdf(12))
   const p = await f.page('desktop')
@@ -225,10 +225,10 @@ test.skipIf(!behaviour)('Workspace return: code keeps its scroll between files a
     await panel.waitFor({ state: 'detached' })
     await p.locator('.app > .chat .chat-header').getByRole('button', { name: /^Workspace/ }).click()
     await onSeven()
-    // Closing clears document scrolls, so a pull from the top can move the sheet.
+    // So does code, by the line that stood at the top: also over a close, and to the line, not the pixel.
     await pick('listing')
     await body.locator('.look-code').waitFor()
-    expect(await body.evaluate(el => el.scrollTop)).toBe(0)
+    await expect.poll(async () => Math.abs(await body.evaluate(el => el.scrollTop) - 410)).toBeLessThan(18)
     await body.evaluate(el => { el.scrollTop = 320 })
     await pick('reading')
     await panel.locator('.pdf-view').waitFor()
