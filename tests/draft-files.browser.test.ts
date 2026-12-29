@@ -195,6 +195,22 @@ test.skipIf(!chrome || !fs.existsSync(path.join(webDir, 'index.html')))('a file 
     await expect.poll(tiles).toEqual(['on-the-chat.png', 'on-the-list.png', 'on-the-box.png'])
     await notice.waitFor({ state: 'detached' })
 
+    // Over a dialog, and over Settings: neither the notice nor the file goes to the chat behind it.
+    for (const [keys, layer] of [['Control+k', '[role="dialog"]'], ['Control+,', '.settings-layer']] as const) {
+      await p.keyboard.press(keys)
+      await p.locator(layer).first().waitFor()
+      expect(await drag(p, layer, 'dragover'), 'the browser must not leave the app for it').toBe(true)
+      await p.waitForTimeout(100)
+      expect(await notice.count()).toBe(0)
+      await drag(p, layer, 'drop', 'behind.png')
+      await p.keyboard.press('Escape')
+      await p.locator(layer).first().waitFor({ state: 'detached' })
+    }
+    // A field that asks for a file keeps what is let go on it.
+    await p.evaluate(() => { const field = document.body.appendChild(document.createElement('input')); field.type = 'file'; field.id = 'asks' })
+    expect(await p.locator('#asks').evaluate((el) => { const w = globalThis as any, d = new w.DataTransfer(); d.items.add(new w.File(['x'], 'x.txt')); const box = document.querySelector('.app')!.appendChild(document.createElement('div')); box.setAttribute('role', 'dialog'); box.append(el); const e = new w.DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: d }); el.dispatchEvent(e); box.remove(); return e.defaultPrevented })).toBe(false)
+    expect((await tiles()).length).toBe(3)
+
     // Dragged out of the window again: the notice goes. Dragged words are not files: left alone.
     await drag(p, '.app > .chat .messages', 'dragover')
     await notice.waitFor()

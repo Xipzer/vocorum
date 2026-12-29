@@ -21,11 +21,14 @@ export function filesIn(data: DataTransfer): File[] {
 const CHAT = '.split-panel, .app > .chat'
 // A drag that ends without a drop or a leave (Escape over another window) must not leave the notice up.
 const STALE_MS = 800
+// A dialog, Settings or a picture he looks at stands over the chat: a file let go there is not for the chat behind it.
+const COVERS = '.modal-layer, [role="dialog"], [role="alertdialog"]'
+const asks = (target: EventTarget | null) => target instanceof HTMLInputElement && target.type === 'file' && !target.disabled
 
-// Files nobody took: the drop does nothing, and the page stays.
+// Files nobody took: the drop does nothing, and the page stays. A field that asks for a file has it.
 if (typeof window !== 'undefined') {
   const refuse = (e: DragEvent) => {
-    if (e.defaultPrevented || !carriesFiles(e)) return
+    if (e.defaultPrevented || !carriesFiles(e) || asks(e.target)) return
     e.preventDefault()
     if (e.type === 'dragover') e.dataTransfer!.dropEffect = 'none'
   }
@@ -47,7 +50,9 @@ export function useFileDrop(box: RefObject<HTMLElement | null>, add: (files: Fil
     const mine = (e: DragEvent) => {
       const own = box.current?.closest(CHAT)
       if (!own) return false
-      const under = (e.target as Element | null)?.closest?.(CHAT)
+      const on = e.target as Element | null
+      if (on?.closest?.(COVERS)) return false
+      const under = on?.closest?.(CHAT)
       return under ? under === own : own.matches('.app > .chat')
     }
     const hover = (e: DragEvent) => {
