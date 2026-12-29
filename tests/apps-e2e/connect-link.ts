@@ -80,6 +80,18 @@ const noPairing = async (link: string | null, paired: boolean) => {
   assert.equal(await on(`document.querySelectorAll('.pair-link-notice').length`), 0)
 }
 
+/** Signed in, the page has the link at once: it says so to the app, and asks him; a hub that cannot connect says that. */
+const looks = () => on<string | null>(`(document.querySelector('.connect input')?.value || /[^.]*connect with others[^.]*[.]/.exec(document.body.innerText)?.[0]) ?? null`)
+const asks = async (link: string) => {
+  const said = await until('the page asks', looks, 20)
+  if (!said.includes('connect with others')) assert.equal(said, link)
+  await noPairing(null, true)
+}
+const asksNothing = async () => {
+  for (const end = Date.now() + 4000; Date.now() < end; await sleep(200)) assert.equal(await looks(), null)
+  await noPairing(null, true)
+}
+
 /** The note an update leaves for the start after it. */
 const updated = () => fs.writeFileSync(path.join(config, 'resume.json'), JSON.stringify({ open: true, focus: false, minimized: false, maximized: false, place: null }))
 
@@ -95,48 +107,54 @@ try {
     // The scanner takes the page's word for what he scans; a computer has none.
     for (const given of [{}, { what: 'connect' }, { what: 'not thought of yet' }]) await assert.rejects(invoke('scan_qr', given), /NO_CAMERA/)
   })
-  await check('it is still there once he is signed in', async () => {
-    await invoke('pair', { link: await t.pairLink('of the test') })
-    await on(`(setTimeout(() => location.reload()), 1)`); await sleep(1000); await page()
-    await noPairing(ONE, true)
-  })
-  await check('it is only in memory: a start without it has none', async () => {
-    await stop(); app = start(); await page()
-    await noPairing(null, true)
-  })
-  await check('started by it, signed in', async () => {
-    await stop(); app = start(ONE); await page()
-    await noPairing(ONE, true)
-  })
   await check('running: a newer one replaces it, and the page is told once', async () => {
     await listen(); await again(TWO)
     await until('the newer one', async () => (await info()).connectLink === TWO, 10)
     assert.deepEqual(await told(), ['vocorum-connect-link'])
-    await noPairing(TWO, true)
+    await noPairing(TWO, false)
   })
   await check('any other form does not come to the page', async () => {
     for (const bad of [`${THREE}?x=1`, `${THREE}/more`, made(801, '04'), 'vocorum://connect/Made-Up_', `${THREE}%41`, 'vocorum://connect']) await again(bad)
     await sleep(1000)
     assert.deepEqual(await told(), ['vocorum-connect-link'])
-    await noPairing(TWO, true)
+    await noPairing(TWO, false)
   })
   await check('it goes once it is taken, and stays for one who took an older one', async () => {
     await invoke('connect_taken', { link: ONE })
-    await noPairing(TWO, true)
+    await noPairing(TWO, false)
     await invoke('connect_taken')
-    await noPairing(null, true)
+    await noPairing(null, false)
+  })
+  await check('it is still there once he is signed in, and he is asked', async () => {
+    await again(ONE); await noPairing(ONE, false)
+    await invoke('pair', { link: await t.pairLink('of the test') })
+    await on(`(setTimeout(() => location.reload()), 1)`); await sleep(1000); await page()
+    await asks(ONE)
+  })
+  await check('it is only in memory: a start without it has none', async () => {
+    await stop(); app = start(); await page()
+    await asksNothing()
+  })
+  await check('started by it, signed in', async () => {
+    await stop(); app = start(ONE); await page()
+    await asks(ONE)
+  })
+  await check('running, signed in: he is asked about the newer one', async () => {
+    await stop(); app = start(); await page(); await asksNothing()
+    await again(TWO)
+    await asks(TWO)
   })
   await check('its window closed: the window opens, and the page finds it', async () => {
     await invoke('window_control', { action: 'close' }).catch(() => {})
     await until('no window', () => on('1').then(() => false, (e) => String(e).includes('no page')), 15)
     await again(THREE); await page()
-    await noPairing(THREE, true)
+    await asks(THREE)
   })
   await check('an update starts the app again with the words it had: he is not asked a second time', async () => {
     await stop()
     updated()
     app = start(ONE); await page()
-    await noPairing(null, true)
+    await asksNothing()
   })
   await check('nor does --pair pair it again after an update, where he has logged out since', async () => {
     await invoke('forget_hub'); await stop()
