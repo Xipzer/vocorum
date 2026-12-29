@@ -1,5 +1,6 @@
 // The rules every surface keeps (every-surface.browser.test.ts), to be read on any page: how tall a button is, how large an
 // icon beside its words, that what acts on a row stands in its middle, and no scrollbar where nothing scrolls.
+import { STATE_WORDS } from '../web/src/state-words.ts'
 import type { Page } from 'playwright-core'
 import { askew, BARS, grown, SAID } from './row-lines-kit.ts'
 import { drawnButtons, type Screen } from './surfaces-kit.ts'
@@ -132,3 +133,18 @@ export const noCard = (p: Page) => p.evaluate(() => {
     .filter((row) => { row.append(probe); const card = getComputedStyle(probe).backgroundColor; probe.remove(); return !on(row, card) })
     .map((row) => `no card under "${row.textContent!.trim().slice(0, 30)}"`)
 })
+
+/** What waits for him has one colour, and so has its name: in a heading and in a row. `said`: how often it stands here. */
+export const waitsGrey = (p: Page) => p.evaluate((words) => {
+  const probe = document.body.appendChild(document.createElement('i'))
+  probe.style.color = 'var(--waiting-text)'
+  const want = getComputedStyle(probe).color, out: string[] = [], texts = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT)
+  probe.remove()
+  for (let n = texts.nextNode(); n; n = texts.nextNode()) {
+    const el = n.parentElement!
+    if ((n as Text).data.trim() !== words || !el.checkVisibility({ visibilityProperty: true }) || el.closest('.visually-hidden, .outlines')) continue
+    const got = getComputedStyle(el).color
+    out.push(got === want ? '' : `"${words}" in ${got}, not ${want}: ${el.tagName.toLowerCase()}.${el.className}`)
+  }
+  return { said: out.length, wrong: out.filter(Boolean) }
+}, STATE_WORDS.waiting)

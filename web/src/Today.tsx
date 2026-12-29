@@ -170,7 +170,7 @@ const DoneRow = memo(function DoneRow({ t, unread, go }: { t: TodayThread; unrea
   </>
 })
 
-const Head = ({ children, count, waits }: { children: string; count?: number; /** What is under it waits for an answer. */ waits?: boolean }) => <h3 className="db-list-head" data-waits={waits || undefined}>{children}{count !== undefined && <> <span className="num">{count}</span></>}</h3>
+const Head = ({ children, count, waits }: { children: string; count?: number; /** What is under it waits for an answer. */ waits?: boolean }) => <h3 className="db-list-head" data-waits={waits ? '' : undefined}>{children}{count !== undefined && <> <span className="num">{count}</span></>}</h3>
 const SHOWN = 12
 
 export function TodayBody({ onOpen, onForm, onJump }: { onOpen: (id: string) => void; onForm: (form: OpenForm) => void; onJump: Jump }) {

@@ -34,7 +34,8 @@
 /* A list on a card, its rows divided by hairlines, under a quiet heading with a word at its right end. */
 .db-list-head { display: flex; align-items: center; gap: 6px; margin: 0 0 8px; font: 600 13px/18px var(--font); color: var(--text-muted); }
 .db-list-head > .num { font-weight: 400; }
-.db-list-head[data-waits] { color: var(--waiting-text); }
+/* The heading over what waits for him, in every list that has one. */
+:is(h3, div)[data-waits] { color: var(--waiting-text); }
 .db-list-says { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; }
 .db-card + :is(.db-list-head, .db-card) { margin-top: 20px; }
 /* A row in it has one of two heights: one line, or two. */

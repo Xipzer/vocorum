@@ -55,7 +55,7 @@ export function DockList({ current, touch, onOpen, onSheet }: { current: string 
           <span className="channel-name">{made ? 'Locked' : 'Set up'}</span>
         </button>
       ) : rows.map((d) => {
-        const word = waits(d), last = d.last
+        const last = d.last, said = waits(d), word = said && <span className={`dock-word${['undocked', 'out'].includes(standing(d) ?? '') ? ' over' : ''}`}>{said}</span>
         return (
           <button key={d.id} className={`channel dm-row dock-row${here(d.id) ? ' active' : ''}${d.unread && !here(d.id) ? ' unread' : ''}`} onClick={() => show(d.id, onOpen)}>
             <PlainFace of={personOf(d)} size="panel" />
@@ -69,7 +69,7 @@ export function DockList({ current, touch, onOpen, onSheet }: { current: string 
               </span>
             ) : <>
               <span className="channel-name" dir="auto">{personOf(d)}</span>
-              {word && <span className={`dock-word${['undocked', 'out'].includes(standing(d) ?? '') ? ' over' : ''}`}>{word}</span>}
+              {word}
             </>}
             {d.unread > 0 && !here(d.id) && <span className="badge num">{d.unread > 99 ? '99+' : d.unread}</span>}
           </button>

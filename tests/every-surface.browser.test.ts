@@ -8,7 +8,7 @@ import { inTurn } from './helpers.ts'
 import { STATES } from './states-kit.ts'
 import { chat, fillSurfaces, SURFACES, walkSurfaces, type Filled } from './surfaces-kit.ts'
 import { levels } from './level-kit.ts'
-import { largeIcons, noCard, oneThing, rows, sizes } from './rules-kit.ts'
+import { largeIcons, noCard, oneThing, rows, sizes, waitsGrey } from './rules-kit.ts'
 import { sameParts } from './same-part-kit.ts'
 import { stops } from './stop-kit.ts'
 
@@ -39,13 +39,16 @@ for (const screen of inTurn(['computer', 'iPad', 'phone'] as const, 2)) {
   test.skipIf(!classic).concurrent(`every button is as tall as Discord's, and on a line of its row, on every surface: ${screen}`, async () => {
     process.env['VOCORUM_DOCK'] = '1'
     const { f, s } = await (all ??= startFold().then(async (f) => ({ f, s: await fillSurfaces(f) })))
-    const found: Record<string, string[]> = {}
+    const found: Record<string, string[]> = {}, asks: string[] = []
     const missed = await walkSurfaces(f, s, screen, async (p, where) => {
-      const wrong = [...await sizes(p, screen), ...await largeIcons(p, screen === 'computer' ? 20 / 14 : 26 / 16), ...(/^Settings, /.test(where) ? await settingsPage(p) : []), ...(screen === 'phone' ? [...await oneThing(p, where), ...await noCard(p)] : []), ...await rows(p), ...await smallNames(p), ...await sameParts(p, screen), ...await stops(p), ...await levels(p)]
+      const waits = await waitsGrey(p)
+      if (waits.said) asks.push(where)
+      const wrong = [...waits.wrong, ...await sizes(p, screen), ...await largeIcons(p, screen === 'computer' ? 20 / 14 : 26 / 16), ...(/^Settings, /.test(where) ? await settingsPage(p) : []), ...(screen === 'phone' ? [...await oneThing(p, where), ...await noCard(p)] : []), ...await rows(p), ...await smallNames(p), ...await sameParts(p, screen), ...await stops(p), ...await levels(p)]
       if (wrong.length) found[where] = [...new Set(wrong)]
     })
     expect(found).toEqual({})
     expect(missed, 'not reached, so not read').toEqual([])
+    expect(asks).toEqual(expect.arrayContaining(['Agents, Today', 'Agents, Asked', 'Agents, Waiting', 'Workspace, its list', 'Docked chat, out of step', ...(screen === 'computer' ? ['Inbox, For you', 'Quick switcher'] : [])]))
   }, 900_000)
 }
 

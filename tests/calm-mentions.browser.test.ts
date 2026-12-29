@@ -9,6 +9,7 @@ import type { Page } from 'playwright-core'
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, type TextChannel } from 'discord.js'
 import { behaviour, ready, shots, stage, startFold, still, stills, type Fold, type Size } from './fold-kit.ts'
 import { NO_CHAT } from './helpers.ts'
+import { waitsGrey } from './rules-kit.ts'
 
 let f: Fold
 let friendsGeneral = ''
@@ -158,6 +159,7 @@ test.skipIf(!behaviour)('what asks him comes first: buttons or a question, unrea
   const p = await open()
   const needs = p.locator('.cm-section.needs')
   await needs.waitFor()
+  expect(await waitsGrey(p)).toEqual({ said: 1, wrong: [] })
   expect(await p.locator('.cm-section').first().getAttribute('class')).toContain('needs')
   expect(await needs.locator('.cm-row').count()).toBe(3)
   await needs.locator('.cm-row', { hasText: 'Shall I raise the cache size?' }).waitFor()

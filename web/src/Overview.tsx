@@ -253,7 +253,7 @@ export const OverviewBody = memo(function OverviewBody({ onOpen: openLatest, onF
               <div className="db-card">{beside.map((s) => <BesideRow key={s.id} session={s} names={names} onOpen={onOpen} />)}</div>
             </section>}
           </> : <>
-            <h3 className="db-list-head">{before ? 'Before today, not opened' : title} <span className="num">{shown.length}</span></h3>
+            <h3 className="db-list-head" data-waits={only === 'waiting' ? '' : undefined}>{before ? 'Before today, not opened' : title} <span className="num">{shown.length}</span></h3>
             {only === 'waiting' ? waits.map((w) => (w.session
               ? <NeedCard key={`${w.id}:${requestKey(w.session)}`} session={w.session} forms={w.forms} {...row(w.id)} />
               : <FormCard key={w.id} wait={w} {...row(w.id)} />

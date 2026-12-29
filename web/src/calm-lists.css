@@ -25,9 +25,6 @@
   font-weight: 400;
   color: var(--note-text);
 }
-.cm-section.needs > .cm-section-head {
-  color: var(--waiting-text);
-}
 .cm-group {
   margin-top: 16px;
   padding: 0 4px;

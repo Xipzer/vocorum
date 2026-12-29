@@ -225,8 +225,8 @@ export function WorkspaceList({ rows, before, after, finish }: { rows: ListRow[]
       <div className="wsl-scroll" role="menu" aria-label="Workspace" tabIndex={-1} data-autofocus data-rows>
         {before.map(other)}
         {groups.map((g) => (
-          <section key={g.title} className={g.waiting && 'wsl-waiting'} aria-label={g.title}>
-            <h3>{g.title}</h3>
+          <section key={g.title} aria-label={g.title}>
+            <h3 data-waits={g.waiting ? '' : undefined}>{g.title}</h3>
             {g.rows.map((row) => <Row key={row.itemKey} row={row} finish={finish} />)}
           </section>
         ))}

@@ -133,7 +133,7 @@ export function AskedBody({ thread, onOpen, onJump }: { thread?: string; onOpen:
           const rows = list.filter((a) => of.includes(a.state)).sort((a, b) => (of.includes('done') ? b.changed - a.changed : b.at - a.at))
           const open = all[title] || !!want
           return rows.length > 0 && <section key={title} aria-label={title}>
-            <h3 className="db-list-head" data-waits={dot === 'waiting' || undefined}>{title} <span className="num">{rows.length}</span></h3>
+            <h3 className="db-list-head" data-waits={dot === 'waiting' ? '' : undefined}>{title} <span className="num">{rows.length}</span></h3>
             <div className="db-card">{(open ? rows : rows.slice(0, SHOWN)).map((a) => { const now = settled[idOf(a)] ?? a; return <AskRow key={idOf(a)} a={now} note={a.note} said={now !== a} here={!!thread} dot={over(now) ? (now.state === 'done' ? 'done' : 'idle') : over(a) ? 'idle' : dot} busy={busy === idOf(a)} go={go} /> })}</div>
             {!want && rows.length > SHOWN && <button className="link-button today-all" onClick={() => setAll({ ...all, [title]: !open })}>{open ? 'Show fewer' : `Show ${rows.length - SHOWN} more`}</button>}
           </section>

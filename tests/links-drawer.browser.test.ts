@@ -13,6 +13,7 @@ import { chromium, type Browser, type BrowserContext, type Locator, type Page } 
 import sharp from 'sharp'
 import { ownClock } from './clock-kit.ts'
 import { LOGIN, startTestHub, visit } from './helpers.ts'
+import { waitsGrey } from './rules-kit.ts'
 import { Hub } from '../src/hub.ts'
 
 const webDir = process.env['LD_WEB'] ?? path.resolve(import.meta.dirname, '../web/dist')
@@ -179,6 +180,7 @@ test.skipIf(!behaviour)('the drawer groups linked sessions by who waits on whom 
   try {
     await openDrawer(p)
     expect(await drawer(p).locator('.panel-section').allTextContents()).toEqual(['Needs you 2', 'Waiting on each other 2', 'Working 1', 'Quiet 1'])
+    expect(await waitsGrey(p)).toEqual({ said: 1, wrong: [] })
     const order = await drawer(p).locator('.link-title b').allTextContents()
     // Waiting on you the longest first; then the pairs, newest first; then working; then quiet.
     expect(order).toEqual([ASKS, FAILS, UNANSWERED, NO_REPLY, WORKS, QUIET])

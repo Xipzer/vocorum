@@ -1039,7 +1039,6 @@ html[data-motion='reduce'] .workspace-pop.wsp-sheet {
   margin-right: 4px;
   vertical-align: -2px;
 }
-.wsl-waiting h3,
 .wsl-item .wsl-form.is-waiting {
   color: var(--waiting-text);
 }

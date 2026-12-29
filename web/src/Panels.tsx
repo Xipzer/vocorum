@@ -1254,7 +1254,7 @@ function CompactMentions({ source, onJump, only, setOnly, hidden: filteredOut }:
           {list?.length === 0 && !filteredOut && <Empty icon="at" title="No mentions">{picked ? `Mentions in ${inSentence(picked.name)} from the last 14 days show here.` : 'Mentions from the last 14 days show here.'}</Empty>}
           {asking.length > 0 && (
             <section className="cm-section needs" aria-label={STATE_WORDS.waiting}>
-              <h3 className="cm-section-head">
+              <h3 className="cm-section-head" data-waits="">
                 {STATE_WORDS.waiting} <span className="num">{askingCount}</span>
               </h3>
               {asking.map((g) => <MentionGroup key={g.channelId} group={g} unread={unread} showServer={!picked} asking onJump={onJump} onDismiss={onDismiss} />)}
@@ -1943,7 +1943,7 @@ export function InboxPanel({ onClose, onJump, onOpen, onForm, guildId, start, op
         {drawn.agents && <>
         {agentsNote}
         {cards.length > 0 && (
-          <h3 className="db-list-head">
+          <h3 className="db-list-head" data-waits="">
             {STATE_WORDS.waiting} <span className="num">{cards.length}</span>
           </h3>
         )}
@@ -2475,7 +2475,7 @@ export function LinksPanel({ channelId, onClose, onOpen, onJump }: { channelId: 
           if (!group.length) return null
           return (
             <Fragment key={id}>
-              <div className="panel-section">
+              <div className="panel-section" data-waits={id === 'you' ? '' : undefined}>
                 {title} <span className="num">{group.length}</span>
               </div>
               {group.map(({ link, thread, name, session, status }) => {
