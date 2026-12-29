@@ -3,7 +3,7 @@
 // way that keeps it from that: added to another (`composite`), or with something beside it that has to be painted (a shade).
 import type { Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
-import { behaviour, engine, keyboardSaid, startFold, type Fold } from './fold-kit.ts'
+import { atRest, behaviour, engine, keyboardSaid, startFold, type Fold } from './fold-kit.ts'
 import { rewriteState } from './helpers.ts'
 import { kimakiModel, seedThreads } from './kimaki-model-bot.ts'
 import { pairedEvents } from './paired-events.ts'
@@ -181,8 +181,10 @@ for (const size of ['phone', 'desktop'] as const) test.skipIf(!behaviour)(`as he
   } finally { await p.context().close() }
 }, 90_000)
 
-// The foot is seen to first, and told that all of the chat had been: what changed in a row had no way then.
-for (const [how, notes] of [['that fits its window', 2], ['longer than its window', 20]] as const) test.skipIf(!behaviour)(`a line that goes from a message as a notice comes over the box takes the rows along on their way, in a chat ${how}`, async () => {
+// The foot is seen to first, and told that all of the chat had been: what changed in a row had no way then. Where another message got as
+// much as that one lost, the rows were as tall as before, and it was not seen. All of it sets out at once: with a move of its own for the
+// row, WebKit had the chat a picture behind the box.
+for (const [how, notes] of [['that fits its window', 2], ['longer than its window', 20]] as const) for (const other of [false, true]) test.skipIf(!behaviour)(`a line that goes from a message as a notice comes over the box takes the rows along on their way, in a chat ${how}${other ? ', also as another message gets one' : ''}`, async () => {
   const p = await f.page('desktop', { theme: 'dark' }), thread = await f.demo.kimaki.threads.create({ name: 'Water the beans' })
   try {
     for (let i = 0; i < notes; i++) await thread.send(`Note ${i}\nA second line of it.`)
@@ -191,21 +193,32 @@ for (const [how, notes] of [['that fits its window', 2], ['longer than its windo
     await p.locator('.message').nth(notes - 1).waitFor()
     await p.locator('.message').last().evaluate((row: HTMLElement) => { row.style.paddingBottom = '62px' })
     await p.waitForTimeout(1500)
-    await longer(p, 8)
+    await longer(p, 40)
     for (const comes of [false, true]) {
-      const { before, first, after } = await p.evaluate(async (comes) => {
-        const [row, last] = [...document.querySelectorAll<HTMLElement>('.message')].slice(-2) as [HTMLElement, HTMLElement], foot = document.querySelector<HTMLElement>('.chat-foot')!, top = () => row.getBoundingClientRect().top, before = top()
+      // A loaded computer is still showing what was put there for this.
+      await atRest(p, '.message')
+      const { before, first, after, starts } = await p.evaluate(async ({ comes, other }) => {
+        const [row, last] = [...document.querySelectorAll<HTMLElement>('.message')].slice(-2) as [HTMLElement, HTMLElement], foot = document.querySelector<HTMLElement>('.chat-foot')!
+        // By its words: one that gets taller is cut at its foot, and what is in it goes, not its box.
+        const words = row.querySelector('.markdown')!, top = () => words.getBoundingClientRect().top, before = top()
         last.style.paddingBottom = comes ? '62px' : '2px'
+        if (other) row.style.paddingBottom = comes ? '2px' : '62px'
         if (comes) foot.style.removeProperty('--notice-keep')
         else foot.style.setProperty('--notice-keep', '30px')
         await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))
+        const runs = document.querySelector('.chat')!.getAnimations({ subtree: true }), starts = new Set(runs.map((run) => run.startTime)).size
+        // Held where they set out: those two pictures can take a loaded computer a second.
+        for (const run of runs) run.pause()
+        for (const run of runs) run.currentTime = 0
         const first = top()
-        await Promise.allSettled(document.querySelector('.chat')!.getAnimations({ subtree: true }).map((run) => run.finished))
-        return { before, first, after: top() }
-      }, comes)
-      const said = JSON.stringify({ comes, before, first, after })
+        for (const run of runs) run.finish()
+        await Promise.allSettled(runs.map((run) => run.finished))
+        return { before, first, after: top(), starts }
+      }, { comes, other })
+      const said = JSON.stringify({ comes, before, first, after, starts })
       expect(Math.abs(after - before), said).toBeGreaterThan(20)
-      expect(Math.abs(first - before), said).toBeLessThan(6)
+      expect(Math.abs(first - before), said).toBeLessThan(2)
+      expect(starts, said).toBe(1)
       await p.waitForTimeout(500)
     }
   } finally { await p.context().close() }

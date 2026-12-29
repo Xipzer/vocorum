@@ -2,7 +2,7 @@
 // into steps) and the footer, which is the whole input area.
 
 import { developerMode, idItems } from './developer.ts'
-import { begin, goesOn, motionAt, reducedMotion } from './motion.ts'
+import { begin, goesOn, motionAt, reducedMotion, type Pace } from './motion.ts'
 import { chatStack } from './chat-stack.ts'
 import { copyText } from './clipboard.tsx'
 import { copyItem, copyMessage, drawnWords, quoteOf, selectionMenu, TextRow } from './copy-menu.tsx'
@@ -3363,8 +3363,9 @@ export function Chat({
   const lastRows = useRef<{ whole: boolean; width: number; height: number; rows: Array<{ row: HTMLElement; y: number }> }>({ whole: false, width: 0, height: 0, rows: [] })
   const standsAt = (el: HTMLElement, row: HTMLElement) => row.offsetTop - roomIn(el)
   // `go`: from where they stood before they go to where they stand. That is set off once all is measured: after it each measure has
-  // the styles of all rows on their way worked out first.
-  const noteLast = (el: HTMLElement, whole = lastRows.current.whole, go = false) => {
+  // the styles of all rows on their way worked out first. `foot`: what the foot took or gave in the same moment (foot-grows.ts), and
+  // it is one move with that. True: they are on their way.
+  const noteLast = (el: HTMLElement, whole = lastRows.current.whole, go = false, foot?: { by: number; pace: Pace }) => {
     // Buttons answered in the last row he saw: what they leave and what comes under them is one way, not first down, then up.
     // Their own way is over before anything is measured: the rows stand by it.
     const had = go && lastRows.current.rows[0]
@@ -3372,10 +3373,12 @@ export function Chat({
     const rows: Array<{ row: HTMLElement; y: number }> = []
     let row = follow.state === 'end' ? content.current?.lastElementChild : null
     for (; row && rows.length < 3; row = row.previousElementSibling) if (row instanceof HTMLElement) rows.push({ row, y: standsAt(el, row) })
-    const now = { whole, width: el.clientWidth, height: paneOf(el), rows }
-    if (go) goes(el)
+    const now = { whole, width: el.clientWidth, height: paneOf(el), rows }, by = go ? wentBy(el) : 0
+    const rises = Boolean(by || foot) && follow.rise(el, by, fadeUnder(el), foot)
+    if (by && rises) rose.current = by
     lastRows.current = now
     for (const part of ways.current.keys()) ways.current.set(part, part.offsetHeight)
+    return rises
   }
   // What in the last row, or under it, is on a way of its own to another height (buttons that fold to his answer, the line
   // under what he sent, a job's card), and how tall it was drawn last: the chat goes with that as it is, frame by frame, its
@@ -3395,24 +3398,24 @@ export function Chat({
     }
     return undefined
   }
-  // The end of the chat has moved, by something that came or went whole, an agent's next step too: the rows go there. What
-  // is on a way of its own is taken off, and what the foot takes or gives is the foot's own way (foot-grows.ts).
-  const goes = (el: HTMLElement) => {
-    const last = lastRows.current.rows.find(({ row }) => row.isConnected)
-    if (!last) return
-    let by = last.y - standsAt(el, last.row) - (lastRows.current.height - paneOf(el))
-    if (Math.abs(by) < 1) return
+  // How far the end of the chat has moved by something in it that came or went whole, an agent's next step too: without what is on
+  // a way of its own, and what the foot took or gave.
+  const wentBy = (el: HTMLElement) => {
+    const { rows, height, width } = lastRows.current, last = rows.find(({ row }) => row.isConnected)
+    if (!last || width !== el.clientWidth) return 0
+    let by = last.y - standsAt(el, last.row) - (height - paneOf(el))
+    if (Math.abs(by) < 1) return 0
     const were = ways.current, now = growing(el, last.row)
     ways.current = new Map(now.map((part) => [part, part.offsetHeight]))
     // One that sets out has shown the height it starts from.
     for (const part of now) if (!were.has(part)) {
       const from = startOf(part)
-      if (from === undefined) return
+      if (from === undefined) return 0
       by -= part.offsetHeight - from
     }
     for (const [part, height] of were) if (part.isConnected) by -= part.offsetHeight - height
     // Two heights rounded to a pixel each.
-    if (Math.abs(by) > (were.size ? 1 : 0) && follow.rise(el, by, fadeUnder(el))) rose.current = by
+    return Math.abs(by) > (were.size ? 1 : 0) ? by : 0
   }
   const rose = useRef(0), wasStale = useRef(false), setsOff = useRef<() => void>(undefined)
   // Whose words are being written on: a message grows with them at once, line by line, and all of the chat with it.
@@ -3870,11 +3873,9 @@ export function Chat({
           going.go(null, { turned: true, pace })
           return pace
         }
-        const rose = follow.rise(el, by, fadeUnder(el), pace), before = lastRows.current, up = before.height - paneOf(el)
-        // A row that has changed with it is still to be seen to (fitted): only the foot's own part is told here.
-        if (going.tall === inner.offsetHeight) noteLast(el)
-        else lastRows.current = { ...before, height: paneOf(el), rows: before.rows.map(({ row, y }) => ({ row, y: y - up })) }
-        return (rose && follow.pace) || pace
+        const all = (noteLast(el, undefined, true, { by, pace }) && follow.pace) || pace
+        elsewhere(true, all)
+        return all
       },
       held: (down) => {
         follow.stand(down)
@@ -3924,8 +3925,12 @@ export function Chat({
       // What set out in the chat's first moment is on its way already as that is over.
       if (last) ways.current = new Map(growing(el, last.row).map((part) => [part, part.offsetHeight]))
       noteLast(el, undefined, whole)
-      // What changes elsewhere than at the end goes there too, unless it is on a way of its own already, or his. Of a list that
-      // came to its end only by the change (its last messages deleted) the last rows go so as well.
+      elsewhere(before.rows.length > 0)
+    }
+    // What changes elsewhere than at the end goes there too, unless it is on a way of its own already, or his. Of a list that
+    // came to its end only by the change (its last messages deleted) the last rows go so as well: none `stood` there. `pace`: of
+    // the foot, where that goes in the same moment.
+    const elsewhere = (stood: boolean, pace?: Pace) => {
       const words = [...written.current], risen = rose.current
       written.current.clear()
       rose.current = 0
@@ -3935,7 +3940,7 @@ export function Chat({
       if (own) {
         going.stop()
         going.stands()
-      } else going.go(follow.state === 'end' && before.rows.length ? risen : null, { pace: risen ? follow.pace : undefined })
+      } else going.go(follow.state === 'end' && stood ? risen : null, { pace: pace ?? (risen ? follow.pace : undefined) })
     }
     const moved = watch.current = new ReadWatch(el, inner, follow, () => spot.kept, () => !drawn.current || placing.current(el))
     fit.current = () => { if (going.tall === inner.offsetHeight) fitted() }

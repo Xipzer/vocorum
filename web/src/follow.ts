@@ -646,18 +646,18 @@ export class Following {
     return this.state === 'end' && !this.moves && !this.reading(el) && !reducedMotion() && document.visibilityState === 'visible' && !el.closest('[aria-hidden="true"], [data-covered]') && !unfolding(el)
   }
   /** The list has just been kept at its end, and that moved what he sees up by `by`, or down where something went.
-   *  `beside`: what goes with what comes in under the foot. `pace`: it is the foot that went by as much, in this time and curve,
-   *  or by the rows' own where those are on their way already. */
-  rise(el: HTMLElement, by: number, beside?: (by: number, clock: KeyframeAnimationOptions) => Animation | undefined, pace?: Pace): boolean {
-    const rows = el.firstElementChild
+   *  `beside`: what goes with what comes in under the foot. `footed`: the foot went up too in that moment, by so much more, in this time
+   *  and curve, or by the rows' own where those are on their way already. */
+  rise(el: HTMLElement, by: number, beside?: (by: number, clock: KeyframeAnimationOptions) => Animation | undefined, footed?: { by: number; pace: Pace }): boolean {
+    const rows = el.firstElementChild, { by: more, pace } = footed ?? { by: 0, pace: undefined }, all = by + more
     if (this.rising?.waits) this.risen()
-    if (Math.abs(by) < 1 || fromEnd(el) > 1 || !(rows instanceof HTMLElement) || !this.rises(el)) return false
-    const before = this.rising?.runs.find((run) => run.effect), { left, ms } = before ? stillToGo(before) : { left: 0, ms: 0 }, foot = (this.rising?.foot ?? 0) * left + (pace ? by : 0)
+    if (Math.max(Math.abs(all), Math.abs(more)) < 1 || fromEnd(el) > 1 || !(rows instanceof HTMLElement) || !this.rises(el)) return false
+    const before = this.rising?.runs.find((run) => run.effect), { left, ms } = before ? stillToGo(before) : { left: 0, ms: 0 }, foot = (this.rising?.foot ?? 0) * left + more
     // A message that is coming in keeps its time, whatever he calls up in the foot meanwhile.
-    const on = (before && goesOn(before, this.rising!.by, by, pace ? Math.max(pace.duration, ms) : TAP_GLIDE.ms)) ?? { way: by, ...(pace ?? { duration: TAP_GLIDE.ms, easing: 'ease-in-out', began: null }) }
+    const on = (before && goesOn(before, this.rising!.by, all, pace ? Math.max(pace.duration, ms) : TAP_GLIDE.ms)) ?? { way: all, ...(pace ?? { duration: TAP_GLIDE.ms, easing: 'ease-in-out', began: null }) }
     this.risen()
     const over = this.lift?.px ?? 0, most = el.clientHeight - over, way = Math.max(-most, Math.min(on.way, most)), view = el.getBoundingClientRect()
-    if (Math.abs(way) < 1) return false
+    if (Math.max(Math.abs(way), Math.abs(foot)) < 1) return false
     const moves: Element[] = []
     for (let row = rows.lastElementChild as HTMLElement | null; row; row = row.previousElementSibling as HTMLElement | null) {
       // One that still grows is drawn to its foot of now alone (rows-go.ts).
