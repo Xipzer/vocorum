@@ -113,6 +113,67 @@ test.skipIf(!behaviour)('computer: a selection drawn from its foot up stays so, 
   } finally { await s.close() }
 }, 60_000)
 
+const ASKED: Array<[what: string, channel: boolean, open: (p: Page, phone: boolean) => Promise<unknown>, is: (p: Page) => ReturnType<Page['locator']>, press: (p: Page, phone: boolean) => Promise<unknown>, wrote: RegExp]> = [
+  ['Pin', false, (p) => item(p, 'Pin Message').click(), (p) => p.locator('.sheet').getByText('Pin message?'), (p) => p.locator('.sheet').getByRole('button', { name: 'Pin', exact: true }).or(item(p, 'Pin')).first().click(), /^PUT .*pins/],
+  ['Delete', false, (p) => item(p, 'Delete Message').click(), (p) => p.locator('.sheet.confirm'), (p, phone) => p.locator('.sheet.confirm').getByRole('button', { name: phone ? 'Yes' : 'Delete', exact: true }).click(), /^DELETE .*messages/],
+  ['Create Reminder', false, (p) => item(p, 'Create Reminder').click(), (p) => p.getByRole('menuitem', { name: 'In 1 Hour' }), (p) => p.getByRole('menuitem', { name: 'In 1 Hour' }).click(), /^POST .*schedules/],
+  ['Forward', false, async (p) => { await item(p, 'Forward').click(); await p.getByRole('dialog', { name: 'Forward To' }).getByRole('option').first().click() }, (p) => p.getByRole('dialog', { name: 'Forward To' }), (p) => p.getByRole('dialog', { name: 'Forward To' }).getByRole('button', { name: 'Send' }).click(), /^POST .*messages/],
+  ['Create Thread', true, (p) => item(p, 'Create Thread').click(), (p) => p.getByRole('dialog', { name: 'Create Thread' }), (p) => p.getByRole('dialog', { name: 'Create Thread' }).getByRole('button', { name: 'Create Thread' }).click(), /^POST .*threads/],
+]
+const item = (p: Page, name: string) => p.getByRole('menuitem', { name, exact: true })
+for (const size of ['phone', 'desktop'] as const) for (const [what, channel, open, is, press, wrote] of ASKED) test.skipIf(!behaviour)(`${size}: ${what} on an answer that is still written stays until he has answered, and is done once`, async () => {
+  const s = await answer(size, 'Now it writes on', channel), { p } = s, writes: string[] = []
+  p.on('request', (r) => { if (r.method() !== 'GET' && wrote.test(`${r.method()} ${r.url()}`)) writes.push(r.method()) })
+  try {
+    const stop = s.writes()
+    await s.row.locator('.markdown').first().click({ button: 'right', position: { x: 9, y: 9 } })
+    await item(p, 'Forward').waitFor()
+    await open(p, size === 'phone')
+    await is(p).waitFor()
+    await p.waitForTimeout(1200)
+    expect(await is(p).count()).toBe(1)
+    await press(p, size === 'phone')
+    await expect.poll(() => writes.length).toBe(1)
+    await is(p).waitFor({ state: 'detached' })
+    if (what === 'Delete') await s.row.waitFor({ state: 'detached' })
+    else await stop()
+    await p.waitForTimeout(300)
+    expect(writes.length).toBe(1)
+  } finally { await s.close() }
+}, 60_000)
+
+test.skipIf(!behaviour)('computer: Shift and Delete on an answer that is still written: it goes when its time to undo is over', async () => {
+  const s = await answer('desktop', 'Now it writes on')
+  try {
+    const stop = s.writes()
+    await s.p.waitForTimeout(200)
+    await s.row.focus()
+    await s.p.keyboard.press('Shift+Delete')
+    await s.row.getByRole('button', { name: 'Undo' }).waitFor()
+    await s.p.waitForTimeout(1500)
+    expect(await s.row.getByRole('button', { name: 'Undo' }).count()).toBe(1)
+    await stop(false)
+    await s.row.waitFor({ state: 'detached', timeout: 10_000 })
+  } finally { await s.close() }
+}, 60_000)
+
+test.skipIf(!behaviour)('phone: an answer he has ticked stays ticked as it goes on', async () => {
+  const s = await answer('phone', 'Now it writes on')
+  try {
+    await s.row.locator('.markdown').first().click({ button: 'right', position: { x: 9, y: 9 } })
+    await item(s.p, 'Select Messages').click()
+    const tick = s.row.getByRole('checkbox')
+    await expect.poll(() => tick.getAttribute('aria-checked')).toBe('true')
+    const stop = s.writes()
+    await s.p.waitForTimeout(500)
+    await stop()
+    expect([await tick.getAttribute('aria-checked'), await s.p.getByText('The selection changed').count()]).toEqual(['true', 0])
+    await s.said.edit('Other words')
+    await s.row.getByText('Other words').waitFor()
+    await expect.poll(() => tick.getAttribute('aria-checked')).toBe('false')
+  } finally { await s.close() }
+}, 60_000)
+
 // What he opened or uncovered in it, and what he presses while words go on coming.
 for (const size of ['phone', 'desktop'] as const) test.skipIf(!behaviour)(`${size}: what he has opened in an answer stays open, a copy has all that stood there, and a held press goes where it began`, async () => {
   const code = Array.from({ length: 30 }, (_, i) => `const line${i} = ${i}`).join('\n')

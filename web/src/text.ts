@@ -59,6 +59,13 @@ export const stampWords = (tag: string, seconds: string) => {
   return date ? formatted(date, 'stamp') : tag
 }
 
+/** Whether a message that said `was` only goes on in `now`: what he saw of it is all still there, as when an agent is still
+ *  writing. Marks at the end do not count: a code block under way is closed for as long. */
+export const writtenOn = (was: string, now: string) => {
+  const said = was.replace(/[\s`*_~|]+$/, '')
+  return now !== was && said !== '' && now.length > said.length && now.startsWith(said)
+}
+
 export function plain(text: string, userName?: Name, channelName?: Name): string {
   const { body, restore } = preview(modelWords(text), userName, channelName)
   return restore(dropMarks(dropLineMarks(body)

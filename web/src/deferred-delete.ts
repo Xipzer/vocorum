@@ -7,6 +7,7 @@ import { whenHubAnswers } from './hub-away.ts'
 import { currentInput } from './input-owner.ts'
 import { can, P } from './perms.ts'
 import { grantGuard, store } from './store.ts'
+import { writtenOn } from './text.ts'
 import { hubAway, isCalledOff } from './writes.ts'
 
 export const UNDO_MS = 5000
@@ -16,6 +17,8 @@ type Entry = {
   expected: string
   author: string
   revision: string
+  words: string
+  around: string
   viewer: () => boolean
   granted: () => boolean
   timer: number
@@ -42,8 +45,9 @@ export function useDeleteState(id: string) {
 }
 
 // Compare what was selected, excluding read receipts, reactions and refreshed file URLs.
-const revision = (m: Message) => JSON.stringify([
-  m.id, m.channel_id, m.author.id, m.timestamp, m.edited_timestamp, m.content, m.type,
+const revision = (m: Message) => JSON.stringify([m.edited_timestamp, m.content, around(m)])
+const around = (m: Message) => JSON.stringify([
+  m.id, m.channel_id, m.author.id, m.timestamp, m.type,
   m.attachments.map(a => [a.id, a.filename, a.description, a.spoiler, a.flags]), m.components ?? [], m.embeds,
 ])
 function allowed(e: Entry, channel: Channel | undefined) {
@@ -56,6 +60,12 @@ function sameTarget(e: Entry, row: Message | undefined): row is Message {
     typeof row.delete_revision === 'string' && !!row.delete_revision.trim() && Array.isArray(row.attachments)
 }
 function unchanged(e: Entry, row: Message) {
+  // An answer still being written is the one he deletes, with what has come to it since.
+  if (sameTarget(e, row) && writtenOn(e.words, row.content) && around(row) === e.around) {
+    e.words = row.content
+    e.expected = row.delete_revision!
+    e.revision = revision(row)
+  }
   return row.delete_revision === e.expected && revision(row) === e.revision
 }
 function valid(e: Entry) {
@@ -124,7 +134,7 @@ export function deleteAfterUndo(channel: string, message: Message) {
   }
   const viewer = store.viewerGuard(), owner = store.settingsViewer()
   const e: Entry = {
-    id, channel, expected, author: author.id, revision: revision(message), state: 'waiting', timer: 0, rows: 0,
+    id, channel, expected, author: author.id, words: message.content, around: around(message), revision: revision(message), state: 'waiting', timer: 0, rows: 0,
     viewer: () => viewer() && owner === store.settingsViewer() && currentInput(),
     granted: grantGuard(channel),
   }

@@ -7,7 +7,7 @@ import { shownAuthor, store } from './store.ts'
 import { Confirm } from './Confirm.tsx'
 import { Icon, Tick } from './icons.tsx'
 import { listedFiles, shownFileName } from './spoiler-file.ts'
-import { messageWords, plain } from './text.ts'
+import { messageWords, plain, writtenOn } from './text.ts'
 import { ErrorRow } from './ErrorRow.tsx'
 import { because } from './failure.ts'
 import { WaitLine } from './WaitRing.tsx'
@@ -132,7 +132,7 @@ function Choice({ message, checked, selection }: { message: Message; checked: bo
   useLayoutEffect(() => {
     const last = prior.current
     prior.current = message
-    if (checked && (last.author.id !== message.author.id || last.content !== message.content || last.edited_timestamp !== message.edited_timestamp)) {
+    if (checked && (last.author.id !== message.author.id || (last.content !== message.content ? !writtenOn(last.content, message.content) : last.edited_timestamp !== message.edited_timestamp))) {
       selection.invalidate(id => id !== message.id)
     }
   }, [message, checked])

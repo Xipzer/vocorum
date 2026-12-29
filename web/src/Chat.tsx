@@ -90,7 +90,7 @@ import { channelIcon } from './perms.ts'
 import { useInboxAlerts } from './inbox-alerts.ts'
 import { dropUnsavedName, editUnsavedName, nameHeader, nameOffered, offeredName, renamer, renameThread, saveName, unsavedName } from './RenameThread.tsx'
 import { customName, customTag, E, Emoji, emojify, serverEmoji } from './emoji.tsx'
-import { carried, clock, dayLine, displayName, fullStamp, headDay, headTime, lineOf, lineText, messageWords, nearDay, numberText, pageStep, plain, relative, summary, together, topicText, wallHue, motion } from './text.ts'
+import { carried, clock, dayLine, displayName, fullStamp, headDay, headTime, lineOf, lineText, messageWords, nearDay, numberText, pageStep, plain, relative, summary, together, topicText, wallHue, motion, writtenOn } from './text.ts'
 import { paneOf, roomIn } from './scroller.ts'
 import { footGrows } from './foot-grows.ts'
 import { moveStep } from './first-picture.ts'
@@ -1166,7 +1166,7 @@ function EditedMark({ at }: { at: string }) {
 
 /** The picker of a reaction goes with the words it was opened for. One who writes on in the message leaves them there. */
 function ReactionPicker({ words, ...picker }: { words: string } & Omit<Parameters<typeof EmojiPicker>[0], 'multiple'>) {
-  const [seen] = useState(words), gone = !words.startsWith(seen), { onClose } = picker
+  const [seen] = useState(words), gone = words !== seen && !writtenOn(seen, words), { onClose } = picker
   useLayoutEffect(() => { if (gone) onClose() }, [gone])
   return gone ? null : <EmojiPicker multiple {...picker} />
 }
@@ -1423,7 +1423,13 @@ const MessageItem = memo(function MessageItem({
   // The emoji picker opened from the phone sheet's Edit: it chooses the double tap's reaction.
   const [tapPicker, setTapPicker] = useState<DOMRect | null>(null)
   // A confirmation belongs to the version the reader saw.
-  // Unrelated arrivals and ordinary reaction updates leave it alone.
+  // Unrelated arrivals and ordinary reaction updates leave it alone, and so does an answer that is still being written.
+  const seen = useRef({ content: message.content, stamp: message.edited_timestamp, version: 0 })
+  if (seen.current.content !== message.content || seen.current.stamp !== message.edited_timestamp) seen.current = {
+    content: message.content, stamp: message.edited_timestamp,
+    version: seen.current.version + (writtenOn(seen.current.content, message.content) ? 0 : 1),
+  }
+  const { version } = seen.current
   const revised = useRef<AbortController | null>(null)
   const actionSignal = useCallback(() => (revised.current ??= new AbortController()).signal, [])
   // A hold and the menu it opens belong to the message: an agent goes on writing in the one he holds.
@@ -1445,12 +1451,12 @@ const MessageItem = memo(function MessageItem({
   useLayoutEffect(() => {
     // The menu's rows act on the message as it is now.
     menu.current?.put(messageMenu(menu.current.at))
-    return () => { revised.current?.abort(); revised.current = null }
-  }, [viewer, channelId, message.id, message.author.id, message.content, message.edited_timestamp])
+  }, [message.content, message.edited_timestamp])
+  useLayoutEffect(() => () => { revised.current?.abort(); revised.current = null }, [viewer, channelId, message.id, message.author.id, version])
   const [dialog, setDialog] = useState<'thread' | 'forward' | null>(null)
   // Forward and Create Thread confirm the message he saw, as the delete confirmation does. A
   // started forward keeps its own saved plan (MessageDialogs.tsx) and is offered again on reopening.
-  useLayoutEffect(() => setDialog(null), [viewer, channelId, message.id, message.author.id, message.content, message.edited_timestamp])
+  useLayoutEffect(() => setDialog(null), [viewer, channelId, message.id, message.author.id, version])
   // Menu actions can outlive the row version they were built from. Resolve
   // the editor on activation and never replace an open edit, even an empty one.
   const mine = message.author.id === me
