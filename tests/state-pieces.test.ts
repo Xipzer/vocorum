@@ -121,17 +121,40 @@ test.each(['another person', 'another device', 'another hub'])('what was kept of
 })
 
 test('a list that crosses the border and comes back is cut anew once, not at each thread', async () => {
-  const threads = rows(6_140), state = { ...ids, threads }
+  const threads = rows(1_530), state = { ...ids, threads }
   const { box, keep } = shelf(), { sizes, fetch } = line(() => state)
   await new StateReader(keep).read(false, fetch)
   expect(box.held!.steps).toBe('0000')
-  for (const n of [6_150, 6_139, 6_151, 5_900, 6_160]) {
+  for (const n of [1_540, 1_529, 1_541, 1_300, 1_550]) {
     if (n > threads.length) threads.push(...rows(n - threads.length, 20_000 + n)); else threads.length = n
     expect((await new StateReader(keep).read(false, fetch)).threads).toEqual(threads)
     expect(box.held!.steps).toBe('0100')
   }
   expect(sizes.slice(1).filter((size) => size > sizes[0]! / 2)).toHaveLength(1)
-  expect([stepFor(3_100, 1), stepFor(3_000, 1), stepFor(20_000, 0), stepFor(10, 0)]).toEqual([1, 0, 2, 0])
+  expect([stepFor(780, 1), stepFor(760, 1), stepFor(20_000, 0), stepFor(10, 0)]).toEqual([1, 0, 4, 0])
+})
+
+test('a new message brings the row of its chat and its read mark, not those around them; only the newest are pieces by themselves', async () => {
+  const at = (hoursAgo: number) => String((BigInt(Date.now() - hoursAgo * 3600_000) - 1_420_070_400_000n) << 22n)
+  const threads = rows(5_000).map((row, i) => ({ ...row, topic: `What thread ${i} is about`, last_message_id: at(i % 50 ? 24 * 30 + i : i / 100) }))
+  const state = { ...ids, threads, read: Object.fromEntries(threads.map((r) => [r.id, r.last_message_id])) }
+  const { box, keep } = shelf(), { hub, asks, sizes, fetch } = line(() => state)
+  await new StateReader(keep).read(false, fetch)
+  const alone = (key: string) => box.held!.pieces.filter((p) => p.key === key && (Array.isArray(p.value) ? p.value.length : Object.keys(p.value as object).length) === 1).length
+  expect(alone('threads')).toBeGreaterThanOrEqual(100)
+  for (const i of [50, 2_500]) {
+    threads[i] = { ...threads[i]!, last_message_id: at(0) }
+    state.read[threads[i]!.id] = threads[i]!.last_message_id
+  }
+  hub.now = new StateCheckpoints()
+  expect(await new StateReader(keep).read(false, fetch)).toEqual(state)
+  expect(sizes[1]).toBeLessThan(4_500)
+  // All of them written in today: a device cannot name each by itself.
+  for (const [i, row] of threads.entries()) threads[i] = { ...row, last_message_id: at(i / 1_000) }
+  expect((await new StateReader(keep).read(false, fetch)).threads).toEqual(threads)
+  expect((await new StateReader(keep).read(false, fetch)).threads).toEqual(threads)
+  expect(asks[3]!.length).toBeLessThanOrEqual(8 + TAG * MAX_TAGS)
+  expect(sizes[3]).toBeLessThan(sizes[0]! / 20)
 })
 
 test.each([431, 400])('a header refused on the way (%i): everything, once, without it; so too on a return', async (status) => {

@@ -1,5 +1,5 @@
 // The state in pieces: how a device says what it holds of the hub's last answer, and gets only what it lacks. The
-// long lists are cut into pieces of about sixteen rows, every other field is one. A piece is named by a print of the
+// long lists are cut into some 25 to 100 pieces, what was written in lately apart; every other field is one. A piece is named by a print of the
 // text it is sent as, so the hub remembers nothing of a device: it names as known only what is in the state it has
 // just authorised, with that very content. Cut here, put together in web/src/state-reader.ts.
 
@@ -14,8 +14,8 @@ export const TAG = 8
 export const MAX_TAGS = 900
 // Pieces of a list before they are made twice as long, and as few as they may then become before they are halved: a
 // list at a border does not go back and forth over it, which changes every tag at once.
-const MOST = 384
-const FEWEST = 96
+const MOST = 96
+const FEWEST = 24
 
 /** How long the pieces of each list are, a digit for each: 0 is about sixteen rows, one more is twice that. The device
  *  sends back what it was given, as the hub remembers nothing. */
@@ -51,13 +51,16 @@ const mix = (id: string) => {
   return (h ^ (h >>> 15)) >>> 0
 }
 
-/** Cut where the ids say, not at every so many rows: a new row then changes its own piece alone. */
-export function cut<T>(list: readonly T[], id: (row: T) => string, step: number): T[][] {
+/** Cut where the ids say, not at every so many rows: a new row then changes its own piece alone. `alone`: what is a piece by itself. */
+export function cut<T>(list: readonly T[], id: (row: T) => string, step: number, alone: (row: T) => boolean = () => false): T[][] {
   const every = 16 << step
   const pieces: T[][] = []
+  let apart = false
   for (const row of list) {
-    if (!pieces.length || mix(id(row)) % every === 0) pieces.push([])
+    const now = alone(row)
+    if (!pieces.length || now || apart || mix(id(row)) % every === 0) pieces.push([])
     pieces.at(-1)!.push(row)
+    apart = now
   }
   return pieces
 }

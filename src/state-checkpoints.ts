@@ -1,4 +1,5 @@
 import { hash, randomUUID } from 'node:crypto'
+import { snowflake } from './today.ts'
 import { IDENTITY, LISTS, MAPS, ROWS, TAG, cut, orderText, readTags, stepFor, type PieceRef } from './state-pieces.ts'
 
 // Keep fingerprints, never a second copy of profiles or chat data on the hub.
@@ -11,6 +12,23 @@ type Mark = { user: string; device: string; fields: Map<string, string> }
 const digest = (text: string) => hash('sha256', text, 'base64')
 const printOf = (key: string, text: string) => digest(`${key}\n${text}`).replaceAll('+', '-').replaceAll('/', '_').slice(0, 22)
 const MAX_ROWS = 32_768
+
+// A few chats are written in from one answer to the next, mostly those of the last days. Each of them is a piece by itself: a message
+// then brings the row of its chat, not all that stand around it. In steps of half a day, or they would turn quiet one by one and each
+// bring its neighbours along once more. The newest alone where there are many, as a device names every piece it holds.
+const HALF_DAY = 12 * 3600_000
+const MOST_ALONE = 200
+function lately(ids: Array<string | null | undefined>, now = Date.now()) {
+  const begun = Math.floor(now / HALF_DAY) * HALF_DAY
+  for (const days of [3, 1, 0]) {
+    // Ids of one length stand in the order of their numbers.
+    const from = snowflake(begun - days * 2 * HALF_DAY), since = (id?: string | null) => !!id && id.length >= from.length && id >= from
+    let count = 0
+    for (const id of ids) if (since(id)) count++
+    if (count <= MOST_ALONE) return since
+  }
+  return () => false
+}
 
 export class StateCheckpoints {
   // `clean`: what every answer's text goes through (Hub.relativize). `cleans`: names what it does; when that changes, the
@@ -126,7 +144,8 @@ export class StateCheckpoints {
     const slot = `${key} ${step} ${this.cleans()}`, had = known.get(slot)
     if (had) return had
     if (ROWS.has(key) && Array.isArray(value)) {
-      const lists = cut(value as Array<{ id: string }>, (row) => row.id, step)
+      const list = value as Array<{ id: string; last_message_id?: string | null }>, since = lately(list.map((row) => row.last_message_id))
+      const lists = cut(list, (row) => row.id, step, (row) => since(row.last_message_id))
       if (lists.length > 1) {
         const made = lists.map((rows) => this.ofRows(key, rows))
         known.set(slot, made)
@@ -134,13 +153,18 @@ export class StateCheckpoints {
       }
     }
     const parts = ROWS.has(key) && Array.isArray(value) ? [JSON.stringify(value)]
-      : MAPS.has(key) ? cut(Object.entries(value), ([id]) => id, step).map((rows) => JSON.stringify(Object.fromEntries(rows)))
+      : MAPS.has(key) ? this.ofMap(value as Record<string, string>, step)
       : [this.part(state, key)!.json]
     // What is short is sent as it is: its print would be as long.
     if (parts.length === 1 && parts[0]!.length < 128) return
     const made = parts.map((json) => { const text = this.clean(json); return { text: () => text, print: printOf(key, text) } })
     known.set(slot, made)
     return made
+  }
+
+  private ofMap(value: Record<string, string>, step: number) {
+    const all = Object.entries(value), since = lately(all.map(([, message]) => message))
+    return cut(all, ([id]) => id, step, ([, message]) => since(message)).map((some) => JSON.stringify(Object.fromEntries(some)))
   }
 
   // The print of a piece made of the very rows it was made of before (state-rows.ts), by its first row. It goes with them.
