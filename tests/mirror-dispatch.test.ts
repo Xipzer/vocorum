@@ -189,3 +189,22 @@ test('an import tells each new title once, and of a thread named twice in one li
     await t.cleanup()
   }
 })
+
+test('a thread that comes from Discord while he is away is not taken for one he has read nothing of', async () => {
+  const t = await startTestHub({ extensions: [] })
+  try {
+    const { hub, config: { guildId, ownerUserId } } = t, id = '800001'
+    const parentId = (await hub.twin.prisma.channel.findFirstOrThrow({ where: { guildId, type: 0 } })).id
+    await hub.store.markRead(ownerUserId, [[parentId, parentId]])
+    vi.spyOn(hub.daysThere, 'away').mockReturnValue(true)
+    const begun = vi.spyOn(hub.api, 'begunAway')
+    const answer = await fetch(hub.localUrl + '/admin/mirror/channels', { method: 'POST', headers: { authorization: `Bearer ${readFileSync(t.paths.adminToken, 'utf8').trim()}`, 'content-type': 'application/json' }, body: JSON.stringify([{ id, guild_id: guildId, type: 11, name: 'Read there', parent_id: parentId }]) })
+    expect(answer.status).toBe(200)
+    await hub.events.flush()
+    expect(begun).toHaveBeenCalledWith(id)
+    expect(await hub.store.readIn(ownerUserId, id)).toBeUndefined()
+  } finally {
+    vi.restoreAllMocks()
+    await t.cleanup()
+  }
+})

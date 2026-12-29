@@ -13,6 +13,7 @@ export class DaysThere {
   private days = new Set<number>()
   // Of the days before this was written down nothing is known: they count as his.
   private from = Infinity
+  private last = -Infinity
 
   constructor(private readonly hub: Hub) {}
 
@@ -22,11 +23,13 @@ export class DaysThere {
     this.days = new Set((await db.execute('SELECT day FROM days_there')).rows.map((r) => Number(r['day'])))
     this.from = Math.min(...this.days)
     if (!this.days.size) await this.note(now)
+    if (this.days.has(Math.floor(now / DAY))) this.last = now
   }
 
   /** His hand is on one of them. */
   async note(now = Date.now()) {
     const day = Math.floor(now / DAY)
+    this.last = now
     // A clock that is wrong for a while would make every day since one without him.
     if (this.days.has(day) || day < (this.from === Infinity ? FIRST : this.from)) return
     this.days.add(day)
@@ -51,6 +54,11 @@ export class DaysThere {
   /** He was there on the day of this moment. */
   on(at: number) {
     return this.there(Math.floor(at / DAY))
+  }
+
+  /** He has been at none of them for an hour, or since the hub began on a day on which he was not there yet. */
+  away(now = Date.now()): boolean {
+    return now - this.last > 3_600_000
   }
 
   private there(day: number) {

@@ -2173,6 +2173,16 @@ export class ClientApi {
     this.hub.events.send('MESSAGE_ACK', { channel_id: channelId, message_id: messageId, manual: false }, { userId })
   }
 
+  /** A thread that is begun while the owner is away: all of it is new to him, so it opens at its first message, as every chat
+   *  with news does at the first of those. One that is begun while he is there opens at its end; so does one that comes
+   *  from Discord, where he can have read it. */
+  async begunAway(threadId: string) {
+    const owner = this.hub.options.config.ownerUserId
+    if (!this.hub.daysThere.away() || !(await this.hub.store.hasRead(owner)) || (await this.hub.store.isFromDiscord(threadId))) return
+    await this.hub.store.markRead(owner, [[threadId, threadId]])
+    this.hub.events.send('MESSAGE_ACK', { channel_id: threadId, message_id: threadId, manual: false }, { userId: owner })
+  }
+
   // A read that comes after such a message was sent (his phone had been away): with only his own words behind it, up to the last.
   private async pastOwn(userId: string, entries: Array<[string, string]>) {
     if (!entries.length) return entries

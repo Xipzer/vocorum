@@ -49,6 +49,22 @@ test('a question nobody answered for a week stops standing as open, also while n
   await vi.waitFor(() => expect(asked()!.state).toBe('idle'), { timeout: 20_000, interval: 200 })
 }, 40_000)
 
+test('a thread that is begun while he is away is new to him from its first message; one that is begun while he is there is not', async () => {
+  const general = [...bot.channels.cache.values()].find((c) => 'name' in c && c.name === 'general') as TextChannel, { ownerUserId: owner } = hub.options.config
+  await hub.store.markRead(owner, [[general.id, general.id]])
+  const begin = async (name: string) => { const thread = await general.threads.create({ name }); await thread.send('The first of it.'); return thread.id }
+  const beside = await begin('Beside him'), away = vi.spyOn(hub.daysThere, 'away').mockReturnValue(true)
+  try {
+    const alone = await begin('Without him')
+    await vi.waitFor(async () => expect(await hub.store.readIn(owner, alone)).toBe(alone))
+    expect(await hub.store.readIn(owner, beside)).toBeUndefined()
+  } finally { away.mockRestore() }
+  const there = new DaysThere(hub), now = Date.now()
+  await there.start(now)
+  await there.note(now)
+  expect([0, 0.9, 1.1, 24].map((hours) => there.away(now + hours * 3_600_000))).toEqual([false, false, true, true])
+})
+
 test('a week in which he was not there does not count: what was asked meanwhile still stands as he is back, for a week of his days', async () => {
   const DAY = 86_400_000, now = Date.now(), there = new DaysThere(hub), on = async (...ago: number[]) => { for (const n of ago) await there.note(now - n * DAY) }
   await hub.store.db.execute('DELETE FROM days_there')

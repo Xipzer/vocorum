@@ -796,6 +796,7 @@ export class ClientEvents {
     if (REMOVALS.has(event) && data.id) await this.hub.api.gone({ channelId: data.id })
     if (event === 'THREAD_CREATE' || event === 'CHANNEL_CREATE') this.hub.shares.grew(data)
     if (event === 'GUILD_MEMBER_REMOVE' && data.guild_id && data.user?.id) await this.hub.store.dropGuildSettings(data.user.id, data.guild_id)
+    if (event === 'THREAD_CREATE' && data.id) await this.hub.api.begunAway(data.id).catch((error) => console.error('[hub] a thread begun while he is away:', error))
     if (event === 'TYPING_START') this.noteTyping(data)
     if (event === 'MESSAGE_CREATE' && data.id && data.channel_id && data.author && !data.author.bot) await this.hub.api.readOwn(data.author.id, data.channel_id, data.id).catch((error) => console.error('[hub] own message not marked read:', error))
     if (event === 'MESSAGE_CREATE' && data.channel_id) this.typers.get(data.channel_id)?.delete(data.author?.id ?? '')
