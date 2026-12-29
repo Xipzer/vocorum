@@ -306,13 +306,31 @@ impl AppState {
   }
 
   pub fn open_urls(urls: Vec<url::Url>) {
-    HANDLER.handle_nonuser_event(EventWrapper::StaticEvent(Event::Opened { urls }));
+    AppState::handle_or_queue(Event::Opened { urls });
   }
 
   pub fn reopen(has_visible_windows: bool) {
-    HANDLER.handle_nonuser_event(EventWrapper::StaticEvent(Event::Reopen {
+    AppState::handle_or_queue(Event::Reopen {
       has_visible_windows,
-    }));
+    });
+  }
+
+  // AppKit can hand these over while the event handler is already running on the main thread, when the
+  // handler turns the run loop itself. Re-entering it would lock its mutex a second time on the same thread,
+  // so they are queued then, like every event of a window. An app that is ending drops them.
+  fn handle_or_queue(event: Event<'static, Never>) {
+    let event = EventWrapper::StaticEvent(event);
+    if HANDLER.in_callback.swap(true, Ordering::AcqRel) {
+      AppState::queue_event(event);
+      // The queue may have been taken already, and nothing else may come: the loop looks at it again.
+      unsafe {
+        let rl = CFRunLoopGetMain();
+        CFRunLoopWakeUp(rl);
+      }
+      return;
+    }
+    HANDLER.handle_nonuser_event(event);
+    HANDLER.set_in_callback(false);
   }
 
   pub fn wakeup(panic_info: Weak<PanicInfo>) {
