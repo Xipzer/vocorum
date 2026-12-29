@@ -19,6 +19,7 @@ import { initials } from './ServerRail.tsx'
 import { sessionActions } from './Sheet.tsx'
 import { Outside, Step } from './Steps.tsx'
 import { store, useStore } from './store.ts'
+import { NO_FILL } from './save-key.ts'
 import { numberText } from './time-format.ts'
 import { E } from './emoji.tsx'
 import { WaitLine } from './WaitRing.tsx'
@@ -124,7 +125,7 @@ function TokenSteps({ failed, tell }: { failed: string | null; tell: Tell }) {
       <Step n={1}><Outside to={NEW_BOT} className="button success">Open Discord <Icon name="external" size={16} /></Outside><p>Type any name and press <b>Create</b>.</p></Step>
       <Step n={2}><p>Open <b>Bot</b>, press <b>Reset Token</b>, then <b>Copy</b>.</p></Step>
       <Step n={3}>
-        <PasteField className="settings-input" type="password" autoComplete="new-password" aria-label="Bot token" placeholder="Paste the token here" readOnly={busy} value={token}
+        <PasteField className="settings-input" type="password" autoComplete={NO_FILL} aria-label="Bot token" placeholder="Paste the token here" readOnly={busy} value={token}
           onChange={(e) => { const next = e.target.value, pasted = next.length > token.length + 8; setToken(next); setBad(null); if (pasted) void give(next) }}
           onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void give(token) } }} />
         {wrong ? <p className="bring-bad" role="alert">{wrong}</p> : busy ? <WaitLine>Asking Discord</WaitLine> : <p>Kept on your computer. It reads your server, nothing else.</p>}

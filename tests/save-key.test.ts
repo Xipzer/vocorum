@@ -35,6 +35,10 @@ test('a phone has its share sheet, and one he leaves is no failure', async () =>
   browser(sheet)
   expect(await keySaver()!('EXAMP-0EKEY')).toBe(true)
   expect(sheet.mock.calls[0]![0]).toEqual({ title: 'Vocorum backup', text: 'The key of my Vocorum backup: EXAMP-0EKEY' })
+  // A narrow window on the hub's own computer.
+  at.hub = true
+  expect(keySaver()).toBeNull()
+  at.hub = false
   sheet.mockRejectedValueOnce(Object.assign(new Error('left'), { name: 'AbortError' }))
   expect(await keySaver()!('EXAMP-0EKEY')).toBe(false)
   sheet.mockRejectedValueOnce(new Error('broken'))

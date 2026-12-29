@@ -9,6 +9,7 @@ import { failureText } from './failure.ts'
 import { useGuest } from './guests/frames.ts'
 import { Icon } from './icons.tsx'
 import { PasteField } from './PasteField.tsx'
+import { NO_FILL } from './save-key.ts'
 import { knownSecrets, useKnown } from './known.ts'
 import { askForms, freshForm, linesIn, nameOf, pasted, SECRET_NAME, type AskForm, type AskRow } from './secret-ask.ts'
 import { confirmSecret } from './secret-confirm.ts'
@@ -195,7 +196,7 @@ function Form({ threadId, ask, busy, error, onError, act }: { threadId: string; 
                   </div>
                 ) : (
                   <PasteField className="settings-input secret-ask-value" type={seen === i ? 'text' : 'password'} aria-label={`Key for ${r.name}`} aria-describedby={note ? `${id}-${i}` : undefined} placeholder="Paste the key" value={r.value} spellCheck={false}
-                    autoComplete="new-password" autoCorrect="off" autoCapitalize="off" data-1p-ignore="" data-lpignore="true" data-bwignore="" enterKeyHint={i === form.rows.length - 1 ? 'done' : 'next'} disabled={Boolean(busy)}
+                    autoComplete={NO_FILL} autoCorrect="off" autoCapitalize="off" data-1p-ignore="" data-lpignore="true" data-bwignore="" enterKeyHint={i === form.rows.length - 1 ? 'done' : 'next'} disabled={Boolean(busy)}
                     onChange={(e) => setRow(i, { value: e.target.value })} onPaste={onPaste(i)} onKeyDown={onKey} onBlur={() => setSeen(null)}>
                     <button type="button" className="icon-button secret-ask-eye" aria-label={seen === i ? 'Hide' : 'Show'} aria-pressed={seen === i} title={seen === i ? 'Hide' : 'Show'}
                       onMouseDown={(e) => e.preventDefault()} onClick={(e) => { e.currentTarget.parentElement!.querySelector('input')!.focus(); setSeen(seen === i ? null : i) }}><Icon name={seen === i ? 'eyeOff' : 'eye'} /></button>

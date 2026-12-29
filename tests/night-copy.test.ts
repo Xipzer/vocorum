@@ -693,6 +693,10 @@ test.skipIf(!ready)('in the app: the owner alone, the folder and the key only af
   expect(about.key_kept).toBe(false)
   const health = async () => (await doctor(t.paths)).filter((c) => c.id === 'backup-key').map((c) => c.status)
   expect(await health()).toEqual(['warn'])
+  // Stepped back it takes no such word any more, so it does not ask for one.
+  fs.writeFileSync(path.join(t.paths.root, 'moved.json'), JSON.stringify({ epoch: 2, to: { address: '127.0.0.3', port: 1 } }))
+  expect(await health()).toEqual([])
+  fs.rmSync(path.join(t.paths.root, 'moved.json'))
   expect(await owner.json('/client/secrets/backup-key/kept', { method: 'POST', json: {} })).toMatchObject({ choice: 'folder', folder: at('drive'), key_kept: true })
   expect(await health()).toEqual([])
   const chosen = readChoice(t.paths), itsKey = fs.readFileSync(keyFile(t.paths), 'utf8')

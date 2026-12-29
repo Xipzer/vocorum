@@ -36,15 +36,21 @@ const STATES = {
   off: { choice: 'off', here: good },
 } satisfies Record<string, Partial<BackupView>>
 
-async function open(size: Size, first: Partial<BackupView>, { theme = 'dark', confirms = true, machine = false } = {}) {
-  const p = await f.page(size, { theme })
+async function open(size: Size, first: Partial<BackupView>, { theme = 'dark', confirms = true, machine = false, away = false } = {}) {
+  const p = await f.page(size, { theme }, { ios: away && ['step-up'] })
+  // The iPhone app, with the hub on another computer: a page these tests open themselves is on the hub’s own.
+  if (away) await p.route('**/app/info', (r) => r.fulfill({ json: { version: '0.2.70', platform: 'ios', paired: true, signedOut: false, origin: 'https://hub.example', device: 'phone', pendingLink: null, features: ['step-up'] } }))
   const hub = { now: { running: false, looking: false, found, ...first } as BackupView, asked: [] as unknown[] }
   await p.addInitScript(() => {
     const bytes = new Uint8Array([1]).buffer
     Object.assign(window, { PublicKeyCredential: class {} })
     Object.defineProperty(navigator, 'credentials', { value: { get: async () => ({ id: 'AQ', rawId: bytes, type: 'public-key', getClientExtensionResults: () => ({}), response: { clientDataJSON: bytes, authenticatorData: bytes, signature: bytes, userHandle: null } }) } })
   })
-  await rewriteState(p, (s) => ({ ...s, confirm_on: [confirms ? { id: s.device.id, name: s.device.name } : { id: 'other', name: 'Sam’s phone' }],
+  if (away) await p.addInitScript((value) => {
+    const bridge = (window as unknown as { __TAURI_INTERNALS__: { invoke: (cmd: string, args: unknown) => Promise<unknown> } }).__TAURI_INTERNALS__, { invoke } = bridge
+    bridge.invoke = async (cmd, args) => (cmd === 'confirm_step_up' ? { value } : invoke(cmd, args))
+  }, KEY)
+  await rewriteState(p, (s) => ({ ...s, device: { ...s.device, ...(away && { here: false }) }, confirm_on: [confirms ? { id: s.device.id, name: s.device.name } : { id: 'other', name: 'Sam’s phone' }],
     ...(machine && { machines: [...s.machines, 'loft'], machine_bots: { ...s.machine_bots, loft: { ...Object.values(s.machine_bots ?? {})[0], name: 'Loft PC' } } }) }))
   await p.route(ROUTE, (r) => {
     if (r.request().method() === 'POST') { hub.asked.push('now'); hub.now = { ...hub.now, running: true } }
@@ -141,7 +147,7 @@ test.skipIf(!ready)('a folder is chosen with a confirm, its key shown and put aw
 
 // (A computer's browser that saves it: tests/save-key.test.ts. Here it is on the hub's own, where the key would be lost with the hub.)
 for (const [size, way] of [['desktop', 'write'], ['phone', 'save'], ['phone', 'write']] as const) test.skipIf(!ready)(`its key waits to be kept until he says so: ${size}, ${way}`, async () => {
-  const { p, hub, page } = await open(size, STATES.unkept), given = () => p.evaluate(() => (window as unknown as { given: string[] }).given)
+  const { p, hub, page } = await open(size, STATES.unkept, { away: way === 'save' }), given = () => p.evaluate(() => (window as unknown as { given: string[] }).given)
   await p.evaluate((has) => {
     const given: string[] = []
     Object.assign(window, { given, PasswordCredential: has ? class { constructor(public data: { password: string }) {} } : undefined })
