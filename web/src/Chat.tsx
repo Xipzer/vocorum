@@ -36,6 +36,7 @@ import { isOffer } from '../../src/offer.ts'
 import type { Ends } from '../../src/ends.ts'
 import { isMark, runEnd, type Says } from './line-state.ts'
 import { eachSecond } from './seconds.ts'
+import { useTimes } from './day-turn.ts'
 import { whileChatShows } from './pane-rest.ts'
 import { duration } from '../../src/duration.ts'
 import { shownState, useInBackground } from './background.ts'
@@ -4206,9 +4207,9 @@ export function Chat({
   }, [jumpTo?.nonce])
 
   const byId = useMemo(() => new Map(list.map((m) => [m.id, m])), [list])
-  // Grouped again only when the messages change (or the day, for "Today"): the chat is drawn
+  // Grouped again only when the messages change (or the day and the zone, for "Today"): the chat is drawn
   // again for many events that change none of them, and grouping reads every message.
-  const today = new Date().toDateString()
+  const times = useTimes()
   const threadStart = isThread && !entry?.hasMore && !split?.headless
   // The starter may belong to the parent channel and have a different author.
   const owner = threadStart && channel.owner_id ? userById(state.users, channel.owner_id) : undefined
@@ -4219,7 +4220,7 @@ export function Chat({
   const rows: FeedItem[] = useMemo(
     () => (output ? feedItems(list.filter((m) => m.id !== panel?.id && m.type !== 6)) : items(list, over, entry?.gaps, reveal?.id, isThread)),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [output, list, over, panel?.id, entry?.gaps, today, reveal],
+    [output, list, over, panel?.id, entry?.gaps, times, reveal],
   )
   // A gap's place is under the last row at or before the gap. The message the gap was recorded
   // after may have no row of its own: a board's carrier, a line folded into the row above, a

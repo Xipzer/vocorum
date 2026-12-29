@@ -31,6 +31,7 @@ import { nameVersion, readable, snowflakeGt, store, useStore } from './store.ts'
 import { RunTime, Tally } from './Tally.tsx'
 import { ageIn, plain } from './text.ts'
 import { clock } from './time-format.ts'
+import { onTimes } from './time-format.ts'
 import { whileSeen } from './while-seen.ts'
 import { directionOf, sideBySide } from './direction.ts'
 
@@ -76,6 +77,8 @@ function watch(f: () => void) {
     const soon = () => { window.clearTimeout(timer); timer = window.setTimeout(() => void read(), AFTER) }
     const off = [
       whileSeen(() => void read(), EVERY),
+      // Another day, or midnight somewhere else.
+      onTimes(() => void read()),
       store.onEvent((type, data) => { if (type === 'SESSION_STATE' && ['done', 'failed', 'waiting'].includes((data as { state?: string }).state ?? '') && document.visibilityState === 'visible') soon() }),
       // Another viewer, or the hub is back: what was said is asked again.
       store.onSnapshot(soon),

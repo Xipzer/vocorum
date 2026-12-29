@@ -16,6 +16,7 @@ import { NotLoaded } from '../NotLoaded.tsx'
 import { known, refused, useWhenBack } from '../known.ts'
 import { Outlines } from '../Outlines.tsx'
 import { couldNotRead } from '../failure.ts'
+import { useTimes } from '../day-turn.ts'
 import { openOutside } from '../outside.ts'
 import { ProviderMark } from '../providers.tsx'
 import { below, Sheet, type SheetSpec } from '../Sheet.tsx'
@@ -232,7 +233,8 @@ export function Plans({ onOpen }: { onOpen: (id: string) => void }) {
   const fleet = useFleetOrder(), nameOf = useMachineName(), phone = useMediaQuery(PHONE)
   const [error, setError] = useState<string | null>(null)
   const [again, setAgain] = useState(0)
-  const [now, setNow] = useState(Date.now())
+  const [now, setNow] = useState(Date.now()), times = useTimes()
+  useEffect(() => setNow(Date.now()), [times])
   // The login as it was when asked, and not with its line: that one is another as soon as another machine reads the login,
   // and what is being typed went with it.
   const [limiting, setLimiting] = useState<{ a: PlanAccount; ask: number } | null>(null)

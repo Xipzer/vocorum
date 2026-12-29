@@ -21,7 +21,7 @@ export function remindTime(ms: number, now = Date.now()): string {
   if (days === 1) return `Tomorrow ${time}`
   if (days === -1) return `Yesterday ${time}`
   if (days > 1 && days < 7) return `${formatted(d, 'weekday')} ${time}`
-  return `${dayMonth(d)} ${time}`
+  return `${dayMonth(d, now)} ${time}`
 }
 
 /** The same inside a sentence of the app: "Reminder set for tomorrow 09:00." */

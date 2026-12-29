@@ -37,11 +37,23 @@ export function saveTimeFormat(next: TimeFormat) {
   if (next === 'auto') storage?.removeItem(TIME_FORMAT)
   else storage?.setItem(TIME_FORMAT, next)
   timeFormat = next
-  formats = {}
-  for (const l of timeListeners) l()
+  lookAtTimes()
 }
 /** The time format, for a component whose text holds times: it draws again when the choice changes. */
-export const useTimeFormat = () => useSyncExternalStore((l) => (timeListeners.add(l), () => void timeListeners.delete(l)), savedTimeFormat)
+export const useTimeFormat = () => useSyncExternalStore(onTimes, savedTimeFormat)
+
+// What a written time hangs on besides itself: the format, the day it is ("Today") and the zone the device is in. day-turn.ts looks
+// for a new day or zone while a page stands open.
+const hangsOn = () => `${timeFormat} ${new Date().toDateString()} ${timeZone()}`
+let times = hangsOn()
+export const timesNow = () => times
+export const onTimes = (l: () => void) => (timeListeners.add(l), () => void timeListeners.delete(l))
+export function lookAtTimes() {
+  if (times === hangsOn()) return
+  times = hangsOn()
+  formats = {}
+  for (const l of [...timeListeners]) l()
+}
 const twelveHour = () => (timeFormat === 'auto' ? /^h1[12]$/.test(new Intl.DateTimeFormat(own, { hour: 'numeric' }).resolvedOptions().hourCycle ?? '') : timeFormat === '12')
 /** The hour fields of any time the app writes: "5:05 PM" in 12-hour, "17:05" in 24-hour. */
 export const hourOptions = (): Intl.DateTimeFormatOptions => (twelveHour() ? { hour: 'numeric', minute: '2-digit', hour12: true } : { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
@@ -71,15 +83,21 @@ const KINDS = {
   full: () => ({ dateStyle: 'full', timeStyle: 'short', ...hourCycle() }), // Saturday 12 December 2026 at 09:41
 } satisfies Record<string, () => Intl.DateTimeFormatOptions>
 let offset = NaN
-let formats: Partial<Record<keyof typeof KINDS, Intl.DateTimeFormat>> = {}
-export function formatted(date: Date, kind: keyof typeof KINDS): string {
+let formats: Partial<Record<string, Intl.DateTimeFormat>> = {}
+// A day and a month alone are read as the nearest such day: as a year begins, one of its last month is the one just gone. One that
+// is nearly a year off, or more, has its year with it.
+const NO_YEAR = new Set<keyof typeof KINDS>(['day', 'when', 'dayMonth', 'longDayMonth'])
+const FAR = 330 * 86_400_000
+export const needsYear = (t: When, seen = Date.now()) => Math.abs(at(t).getTime() - seen) > FAR
+export function formatted(date: Date, kind: keyof typeof KINDS, seen = Date.now()): string {
   if (Number.isNaN(date.getTime())) return 'Invalid Date'
   const now = new Date().getTimezoneOffset()
   if (now !== offset) {
     offset = now
     formats = {}
   }
-  return (formats[kind] ??= new Intl.DateTimeFormat(ENGLISH, KINDS[kind]())).format(date)
+  const year = NO_YEAR.has(kind) && needsYear(date, seen)
+  return (formats[year ? `${kind} year` : kind] ??= new Intl.DateTimeFormat(ENGLISH, { ...KINDS[kind](), ...(year && { year: 'numeric' }) })).format(date)
 }
 type When = string | number | Date
 const at = (t: When) => (t instanceof Date ? t : new Date(t))
@@ -88,13 +106,13 @@ export const clock = (t: When) => formatted(at(t), 'time')
 /** A time of day to the second, for logs. */
 export const clockSeconds = (t: When) => formatted(at(t), 'seconds')
 /** A day of the month and a time: "4 Dec, 12:05". */
-export const dateTime = (t: When) => formatted(at(t), 'when')
+export const dateTime = (t: When, now?: number) => formatted(at(t), 'when', now)
 /** An hour and minute on the clock, of no zone in particular (a schedule's "09:00 UTC"). */
 export const wallClock = (hour: number, minute: number) => clock(new Date(2000, 0, 1, hour, minute))
 /** A weekday and a time: "Fri 12:05". */
 export const weekdayTime = (t: When) => formatted(at(t), 'weekTime')
 /** A time ahead, after "until": "09:00", with its day once that could be read as another day's 09:00: "Fri 09:00", "4 Dec, 09:00". */
-export const untilTime = (t: number, now = Date.now()) => (t - now < 23 * 3_600_000 ? clock(t) : t - now < 6 * 86_400_000 ? weekdayTime(t) : dateTime(t))
+export const untilTime = (t: number, now = Date.now()) => (t - now < 23 * 3_600_000 ? clock(t) : t - now < 6 * 86_400_000 ? weekdayTime(t) : dateTime(t, now))
 /** A time gone by, after "from": "20:53" of today, else with its day: "4 Dec, 12:05". */
 export const fromTime = (t: number) => (new Date(t).toDateString() === new Date().toDateString() ? clock(t) : dateTime(t))
 /** The same, and of the day before in words: "yesterday 22:10". */
@@ -103,7 +121,7 @@ export const seenTime = (t: number) => (nearDay(t) === 'Yesterday' ? `yesterday 
 export const dayTime = (date: Date) => formatted(date, 'day').replace(/,/g, '')
 export const shortDate = (date: Date) => formatted(date, 'date')
 /** A day alone: "4 Dec", "4 Dec 2026", "4 December 2026". */
-export const dayMonth = (t: When) => formatted(at(t), 'dayMonth')
+export const dayMonth = (t: When, now?: number) => formatted(at(t), 'dayMonth', now)
 export const dayYear = (t: When) => formatted(at(t), 'dayYear')
 export const longDay = (t: When) => formatted(at(t), 'longDay')
 /** Today and yesterday by their names; an older day has none, and whoever asks writes its date. */
@@ -124,18 +142,16 @@ const MINUTE = 60_000, HOUR = 60 * MINUTE, DAY = 24 * HOUR, MONTH = 30 * DAY
 const count = (ms: number): [number, 'm' | 'h' | 'd'] | null => (ms < MINUTE ? null : ms < HOUR ? [Math.floor(ms / MINUTE), 'm'] : ms < DAY ? [Math.floor(ms / HOUR), 'h'] : [Math.floor(ms / DAY), 'd'])
 /** An age in a row: "now", "4m", "3h", "2d". */
 export const ageIn = (ms: number) => count(ms)?.join('') ?? 'now'
-// A month back it is the day itself, with its year when that is over.
-const longAgo = (t: When, now: number) => (at(t).getFullYear() === new Date(now).getFullYear() ? dayMonth(t) : dayYear(t))
 /** How long ago on the card of a thread or a post, where it is Discord's: "just now", "4m ago", "3h ago", "2d ago", "4 Dec". */
 export function agoIn(t: When, now = Date.now()): string {
   const ms = now - at(t).getTime()
-  return ms < MINUTE ? 'just now' : ms < MONTH ? `${ageIn(ms)} ago` : longAgo(t, now)
+  return ms < MINUTE ? 'just now' : ms < MONTH ? `${ageIn(ms)} ago` : dayMonth(t, now)
 }
 const inWords = (ms: number) => { const [n, unit] = count(ms)!; return `${n} ${unit === 'm' ? 'min' : unit === 'h' ? 'h' : n === 1 ? 'day' : 'days'}` }
 /** The same in a sentence: "just now", "2 min ago", "3 h ago", "2 days ago", "4 Dec". Where the hub's clock is ahead of this one, "just now". */
 export function relative(t: When, now = Date.now()): string {
   const ms = now - at(t).getTime()
-  return ms < MINUTE ? 'just now' : ms < MONTH ? `${inWords(ms)} ago` : longAgo(t, now)
+  return ms < MINUTE ? 'just now' : ms < MONTH ? `${inWords(ms)} ago` : dayMonth(t, now)
 }
 // This device's clock may be some seconds behind the hub's: a day that has just begun is not two for that.
 const BEHIND = 5000
@@ -150,7 +166,7 @@ export const clockLeft = (ms: number) => { const s = Math.max(0, Math.ceil(ms / 
 /** How long until, in a sentence: "now", "in 5 min", "in 3 h", "in 2 days". */
 export const ahead = (t: When, now = Date.now()) => { const ms = at(t).getTime() - now; return ms <= 0 ? 'now' : `in ${inWords(oneUnit(ms))}` }
 /** How long ago in a list, as Discord's has it: "now", "5m", "2h", "3d", "4 Dec". */
-export const shortAgo = (t: When, now = Date.now()) => (now - at(t).getTime() < MONTH ? ageIn(now - at(t).getTime()) : dayMonth(t))
+export const shortAgo = (t: When, now = Date.now()) => (now - at(t).getTime() < MONTH ? ageIn(now - at(t).getTime()) : dayMonth(t, now))
 /** As Discord's Messages list: a month of days, then months ("2mo") and years ("1y"). */
 export function listAgo(t: When, now = Date.now()) {
   const days = Math.floor((now - at(t).getTime()) / DAY)

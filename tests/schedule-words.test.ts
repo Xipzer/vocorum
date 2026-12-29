@@ -1,9 +1,10 @@
-import { afterAll, beforeEach, expect, test } from 'vitest'
+import { afterAll, afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { cadence } from '../web/src/schedule-words.ts'
 import { saveTimeFormat } from '../web/src/time-format.ts'
 
 // Times read in 24-hour here; the 12-hour test sets its own.
-beforeEach(() => saveTimeFormat('24'))
+beforeEach(() => { saveTimeFormat('24'); vi.useFakeTimers({ toFake: ['Date'], now: Date.UTC(2026, 11, 1, 12) }) })
+afterEach(() => { vi.useRealTimers() })
 
 // A device whose clock is UTC in winter, an hour ahead in summer.
 const WINTER = Date.UTC(2026, 0, 12, 12), SUMMER = Date.UTC(2026, 6, 13, 12), zone = process.env['TZ']
@@ -50,6 +51,8 @@ test('cadence: the hours and the day are those of this device, at the run they a
 
 test('cadence: a one-off, and the hub’s own crons in this device’s time', () => {
   expect(cadence(`at ${new Date(2026, 11, 2, 14, 0).toISOString()}`)).toBe('Once, 2 Dec 14:00')
+  // The same day of the next year is said with it.
+  expect(cadence(`at ${new Date(2027, 11, 2, 14, 0).toISOString()}`)).toBe('Once, 2 Dec 2027 14:00')
   expect(cadence('0 9 * * 1', '', SUMMER)).toBe('Mondays at 09:00')
 })
 

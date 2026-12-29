@@ -2,7 +2,7 @@
 // when it runs next ("in 3 h"), in the time of this device. Kimaki's routines give a cron with its
 // zone, "0 9 * * 1 (UTC)", or a one-off "at <ISO time>"; the hub's own schedules a cron in local time.
 
-import { clock, wallClock } from './time-format.ts'
+import { clock, needsYear, wallClock } from './time-format.ts'
 
 const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
 const pad = (n: number) => String(n).padStart(2, '0')
@@ -10,7 +10,7 @@ const num = (s: string | undefined) => (s !== undefined && /^\d+$/.test(s) ? Num
 const ordinal = (n: number) => `${n}${n % 10 === 1 && n !== 11 ? 'st' : n % 10 === 2 && n !== 12 ? 'nd' : n % 10 === 3 && n !== 13 ? 'rd' : 'th'}`
 
 /** A day and time in this device's zone: "2 Dec 14:00", in the time format chosen in Appearance. */
-export const dayTime = (d: Date) => `${d.getDate()} ${d.toLocaleDateString('en-GB', { month: 'short' })} ${clock(d)}`
+export const dayTime = (d: Date) => `${d.getDate()} ${d.toLocaleDateString('en-GB', { month: 'short' })} ${needsYear(d) ? `${d.getFullYear()} ` : ''}${clock(d)}`
 
 /** Minutes the clock of `zone` is ahead of UTC at `at`; null for a zone nobody knows. */
 function ahead(zone: string | undefined, at: Date): number | null {

@@ -11,7 +11,7 @@ import { openPdf } from './pdf.ts'
 import { DrawerClose, type SheetAction } from './Sheet.tsx'
 import { STATE_WORDS } from './state-words.ts'
 import { clock, headDay, nearDay } from './text.ts'
-import { formatted, longDay } from './time-format.ts'
+import { formatted } from './time-format.ts'
 import { BAR, barCount, barHeight, PITCH, waveBars } from './waveform.ts'
 import { WaitLine } from './WaitRing.tsx'
 import { sideBySide } from './direction.ts'
@@ -237,4 +237,4 @@ export function WorkspaceList({ rows, before, after, finish }: { rows: ListRow[]
   )
 }
 
-const day = (at: number) => nearDay(at) || (new Date(at).getFullYear() === new Date().getFullYear() ? formatted(new Date(at), 'longDayMonth') : longDay(at))
+const day = (at: number) => nearDay(at) || formatted(new Date(at), 'longDayMonth')

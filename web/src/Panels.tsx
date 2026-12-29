@@ -63,7 +63,7 @@ import { useUnreadFailed, useUnreadLines } from './unread-lines.ts'
 import { CountBadge } from './CountBadge.tsx'
 import { permissionWords } from '../../src/permission-ask.ts'
 import { useStable } from './stable.ts'
-import { ageIn, askWords, clock, saidIn, dateTime, dayLine, dayMonth, dayYear, lineOf, messageWords, plain, relative, sessionLine, stampWords, summary, useTimeFormat } from './text.ts'
+import { ageIn, askWords, clock, saidIn, dateTime, dayLine, dayMonth, lineOf, messageWords, nearDay, plain, relative, sessionLine, stampWords, summary } from './text.ts'
 import { displayText } from '../../src/hidden-words.ts'
 import { approveInApp, native } from './native.ts'
 import { ConfirmElsewhere, useConfirmers } from './elsewhere.tsx'
@@ -99,6 +99,7 @@ import { Tally, Wakes } from './Tally.tsx'
 import { PressButton, usePressed } from './PressButton.tsx'
 import { useTip } from './tips.tsx'
 import { fits } from './window-fits.ts'
+import { useTimes } from './day-turn.ts'
 import { cutTo, firstSign } from '../../src/signs.ts'
 import { directionOf, inSentence, sideBySide } from './direction.ts'
 
@@ -106,8 +107,7 @@ export type Jump = (channelId: string, messageId: string) => void
 
 export function when(iso: string) {
   const date = new Date(iso)
-  const today = new Date().toDateString() === date.toDateString()
-  return today ? clock(date) : date.getFullYear() === new Date().getFullYear() ? dayMonth(date) : dayYear(date)
+  return nearDay(date) === 'Today' ? clock(date) : dayMonth(date)
 }
 
 // "#project › session" for a result's channel.
@@ -1399,9 +1399,9 @@ function UnreadChat({ channel, onJump, mentions, unread, onDismiss }: { channel:
  *  message is read as Markdown again with it. */
 function useInboxWords(onJump: Jump): MarkdownContext {
   const names = useStore(d => nameVersion(d.state)), users = useStore(d => d.state?.users), aliases = useStore(d => d.state?.user_aliases)
-  const timeFormat = useTimeFormat()
+  const times = useTimes()
   const { openMessage } = useStable({ openMessage: onJump })
-  return useMemo(() => ({ userName: nameOfUser, channelName: nameOfChannel, openMessage }), [names, users, aliases, timeFormat, openMessage])
+  return useMemo(() => ({ userName: nameOfUser, channelName: nameOfChannel, openMessage }), [names, users, aliases, times, openMessage])
 }
 
 function InboxBody({ message, ctx }: { message: Message; ctx: MarkdownContext }) {

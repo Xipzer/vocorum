@@ -31,6 +31,7 @@ import { called, matchesTitle } from './thread-names.ts'
 import { focusBack, focusNow } from './layers.ts'
 import { listedFiles, shownFileName } from './spoiler-file.ts'
 import { displayName, fromTime, handleOf, messageWords, numberText, plain } from './text.ts'
+import { useTimes } from './day-turn.ts'
 import { useDesktop } from './viewport.ts'
 import { listen } from './perf.ts'
 import { snowflakeTime } from './thread-list.ts'
@@ -716,7 +717,8 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
   }
   const count = total !== null ? `${numberText(total)}${found.capped ? '+' : ''} ${total === 1 ? 'result' : 'results'}` : null
   // A find is drawn once, not again with each letter typed over it: its words are masked, read for tags and lit.
-  const drawn = useMemo(() => new Map<SearchResult, ReactNode>(), [state, cards, opening])
+  const times = useTimes()
+  const drawn = useMemo(() => new Map<SearchResult, ReactNode>(), [state, cards, opening, times])
   const press = useRef(open)
   press.current = open
   const result = (r: SearchResult) => {

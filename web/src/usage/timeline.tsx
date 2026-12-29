@@ -15,7 +15,8 @@ import { NotLoaded } from '../NotLoaded.tsx'
 import { sessionActions } from '../session-actions.ts'
 import { store, useStore } from '../store.ts'
 import { motion } from '../text.ts'
-import { clock, clockSeconds, dayMonth, formatted, hourCycle, useTimeFormat } from '../time-format.ts'
+import { clock, clockSeconds, dayMonth, formatted, hourCycle } from '../time-format.ts'
+import { useTimes } from '../day-turn.ts'
 import { whileSeen } from '../while-seen.ts'
 import { fits } from '../window-fits.ts'
 
@@ -196,7 +197,7 @@ export function NothingRecorded({ children }: { children: string }) {
 }
 
 export function Timeline() {
-  useTimeFormat()
+  useTimes()
   // null: today, also once midnight has passed.
   const [picked, setPicked] = useState<number | null>(null)
   const [days, setDays] = useState<TimelineDays['days'] | null>(() => strips.get()?.value.days ?? null)

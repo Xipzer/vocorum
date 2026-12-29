@@ -158,7 +158,8 @@ import { CallPill, VoicePeople, VoiceStrip, VoiceView, UserAudioControls } from 
 import { TalkCall } from './Talk.tsx'
 import { toggleDeaf, toggleMute, useRoom } from './voice.ts'
 import { takenOff } from './taken-off.ts'
-import { foldEnded, lineText, plain, displayName, handleOf, motion, topicText, useTimeFormat } from './text.ts'
+import { foldEnded, lineText, plain, displayName, handleOf, motion, topicText } from './text.ts'
+import { useTimes } from './day-turn.ts'
 import { activeThreads, indexThreads, inList, isActiveThread, newestThreadFirst, snowflakeTime, needyThreads } from './thread-list.ts'
 import { useMessageAge, useThreadAge } from './message-age.ts'
 import { useLinkedList } from './linked-list.ts'
@@ -4008,8 +4009,8 @@ function Main() {
   const aliases = useStore((d) => d.state?.user_aliases)
   const roles = useStore((d) => d.state?.roles)
   const sessionThreads = useStore((d) => d.state?.sessionThreads)
-  // The time format chosen in Appearance: every row's time and stamps are written again with it.
-  const timeFormat = useTimeFormat()
+  // The time format chosen in Appearance, the day and the time zone: every row's time and stamps are written again with them.
+  const times = useTimes()
   const ctx: MarkdownContext = useMemo(
     () => {
       const live = () => store.data.state
@@ -4081,8 +4082,8 @@ function Main() {
           }),
       }
     },
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- the values are read live; these say when a name or the time format changed
-    [names, users, aliases, roles, sessionThreads, setCurrent, timeFormat],
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the values are read live; these say when a name or what times hang on changed
+    [names, users, aliases, roles, sessionThreads, setCurrent, times],
   )
 
   if (!state)

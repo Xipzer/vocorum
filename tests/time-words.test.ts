@@ -67,6 +67,18 @@ test('a month back it is the day itself, but for the list of messages, which cou
   expect([shortAgo(month), listAgo(month), listAgo(year)]).toEqual([dayMonth(month), '1mo', '1y'])
 })
 
+test('a day and a month have their year only where another year could be meant', () => {
+  const local = (year: number, month: number, day: number, hour = 9) => new Date(year, month - 1, day, hour).getTime(), year = /\b20\d\d\b/
+  vi.setSystemTime(local(2027, 1, 1, 0))
+  // The night the year changes: last evening and all that was written in December are the nearest ones, as is what comes in spring.
+  for (const t of [local(2026, 12, 31, 23), local(2026, 12, 4), local(2026, 6, 30), local(2027, 3, 1)])
+    for (const say of [dayMonth, dateTime, relative, shortAgo]) expect(say(t), `${say.name} of ${new Date(t).toISOString()}`).not.toMatch(year)
+  // The last day of the year that begins is not the one that has just ended.
+  expect([dayMonth, dateTime].map((say) => year.exec(say(local(2027, 12, 31)))?.[0])).toEqual(['2027', '2027'])
+  expect([dayMonth, dateTime, relative, shortAgo].map((say) => year.exec(say(local(2025, 12, 31)))?.[0])).toEqual(['2025', '2025', '2025', '2025'])
+  expect(dayMonth(local(2025, 12, 31))).toBe(dayYear(local(2025, 12, 31)))
+})
+
 test('an English browser keeps its own order of day and month, and any other has the order of its own dates', () => {
   const own = ['en-GB', 'en-US', 'en-AU', 'en-CA', 'en']
   expect(own.map(englishFor)).toEqual(own)
