@@ -195,11 +195,22 @@ export class Settings {
     return { show_presence: profile?.showPresence ?? true, show_activity: profile?.showActivity ?? true }
   }
 
+  /** Whether his computers have Help in the title bar: on until he turns it off. */
+  async helpInBar(userId: string) {
+    return (await this.hub.store.profiles())[userId]?.helpInBar ?? true
+  }
+
+  async setHelpInBar(userId: string, on: unknown) {
+    if (typeof on !== 'boolean') throw new HttpError(400, 'help_in_bar must be true or false')
+    await this.hub.store.setProfile(userId, { helpInBar: on })
+    this.hub.events.send('STATE_UPDATE', { help_in_bar: on }, { userId })
+  }
+
   private async me(v: Viewer) {
     return { user: await this.profile(v.userId), privacy: await this.privacy(v.userId), user_status: this.hub.presence.settingsOf(v.userId), device: { id: v.device.id, name: v.device.name } }
   }
 
-  // { global_name?: string | null, color?: 0xRRGGBB | null, bio?: string | null, show_presence?: boolean, show_activity?: boolean,
+  // { global_name?: string | null, color?: 0xRRGGBB | null, bio?: string | null, show_presence?: boolean, show_activity?: boolean, help_in_bar?: boolean,
   //   status?: 'online' | 'idle' | 'dnd' | 'invisible', custom_status?: { text: string, expires_at: ms | null } | null }
   private async patchMe(body: Record<string, unknown>, v: Viewer) {
     const before = JSON.stringify(await this.profile(v.userId))
@@ -228,6 +239,7 @@ export class Settings {
       this.hub.presence.changed()
     }
     if (body['show_presence'] !== undefined || body['show_activity'] !== undefined) this.hub.events.send('STATE_UPDATE', { privacy: await this.privacy(v.userId) }, { userId: v.userId })
+    if (body['help_in_bar'] !== undefined) await this.setHelpInBar(v.userId, body['help_in_bar'])
     const status = body['status']
     const custom = body['custom_status'] as { text?: unknown; expires_at?: unknown } | null | undefined
     if (status !== undefined || custom !== undefined) {

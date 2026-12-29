@@ -641,7 +641,7 @@ function UserPanel({ state }: { state: HubState }) {
         </span>
       </button>
       {statusSheet && createPortal(<Sheet spec={statusSheet} opening={statusOpen!} onClose={() => setStatusOpen(null)} />, document.body)}
-      {alerts ? createPortal(<><HubUpdateBadge /><DashboardButtons /><InboxButton desktop /><HelpButton /></>, alerts) : <><DashboardButtons /><InboxButton /></>}
+      {alerts ? createPortal(<><HubUpdateBadge /><DashboardButtons /><InboxButton desktop />{state.help_in_bar !== false && <HelpButton />}</>, alerts) : <><DashboardButtons /><InboxButton /></>}
       {!alerts && <HubUpdateBadge />}
       {desktop && !alerts && !guest && <PanelMore />}
       {desktop && !guest && <UserAudioControls />}

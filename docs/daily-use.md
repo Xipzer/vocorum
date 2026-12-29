@@ -1,7 +1,7 @@
 # Daily use
 
 Vocorum is laid out like Discord. This page covers what is different. [How do I …](help.md) has every feature with its
-steps, as the question mark in the app has it, which leads you there on the screen.
+steps, as Help in the app's Settings has it, which leads you there on the screen.
 
 ## Agents, Machines and the Inbox
 

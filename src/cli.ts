@@ -12,6 +12,7 @@
 //   bots user <machine> <NAME> | --shared           the machine is its own bot user (named), or the shared bot again
 //   guilds add <name> | guilds list | guilds rename <ID|NAME> <new name> | guilds primary <ID|NAME> | guilds remove <ID|NAME>
 //   people invite <username> [--guild ID|NAME,...] [--tailscale-login LOGIN]   a person with a 24-hour pairing code
+//   people set <username> help-in-bar on|off                                  as the person's own switch does
 //   people list | people remove <username>                                   (the hub must be running)
 //   machines icon <machine> avatar|guild_icon <image file|none>                 a machine's bot avatar or server icon
 //   devices add <name> [--ttl 30m]                  one-time pairing code, valid 10 minutes unless --ttl
@@ -172,7 +173,7 @@ Bots and machines
 People and devices
   invite <name>            bring a friend: a message to send, a 24-hour link, your Tailscale steps
   access <name>            what one person can see and do
-  people invite|list|remove
+  people invite|list|set|remove
   devices add|list|revoke
   dock confirmers|confirmer    which of your devices may confirm for one that cannot
   requests [list]|deny|undo    changes agents asked for, which you approve in the app
@@ -218,10 +219,12 @@ KIMAKI_WHISPER_API_KEY. URL is the server's OpenAI API, like http://127.0.0.1:80
 models list and transcriptions pass.`,
   people: `vocorum people invite <username> [--guild ID|NAME,...] [--tailscale-login LOGIN] [--again]
 vocorum people list
+vocorum people set <username> help-in-bar on|off
 vocorum people remove <username>
 
 invite makes an account with a pairing code that works for 24 hours. --again brings back somebody you
-removed, or whose code ran out. The hub must be running.`,
+removed, or whose code ran out. set is the person's own switch in Settings, Appearance: the question
+mark in the title bar of their computers. The hub must be running.`,
   devices: `vocorum devices add <name> [--ttl 30m]
 vocorum devices list
 vocorum devices revoke <id|name>
@@ -595,6 +598,13 @@ async function main() {
       const config = requireConfig()
       const { people } = (await admin(config, 'GET', '/admin/people')) as { people: Array<{ username: string; owner: boolean; guilds: string[]; devices: string[]; tailscale_login: string | null }> }
       for (const p of people) console.log(`${p.username}${p.owner ? ' (owner)' : ''}\tin ${p.guilds.join(', ') || 'no guild'}\tdevices: ${p.devices.join(', ') || 'none'}\tTailscale: ${p.tailscale_login ?? '-'}`)
+      return
+    }
+    case 'people set': {
+      const config = requireConfig(), [setting, value] = args.slice(3)
+      if (!name || setting !== 'help-in-bar' || (value !== 'on' && value !== 'off')) throw new Error('usage: people set <username> help-in-bar on|off')
+      const now = (await admin(config, 'POST', `/admin/people/${encodeURIComponent(name)}/settings`, { help_in_bar: value === 'on' })) as { username: string; help_in_bar: boolean }
+      console.log(`${now.username}: Help in the top bar is ${now.help_in_bar ? 'on' : 'off'}, on all their computers.`)
       return
     }
     case 'people remove': {

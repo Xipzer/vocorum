@@ -1662,6 +1662,8 @@ export class Hub {
     if (access && req.method === 'GET') return sendJson(res, 200, await this.personAccess(decodeURIComponent(access[1]!)))
     const code = /^\/admin\/people\/([^/]+)\/code$/.exec(pathname)
     if (code && req.method === 'POST') return sendJson(res, 200, await this.welcomePerson(decodeURIComponent(code[1]!), await readJson(req)))
+    const settings = /^\/admin\/people\/([^/]+)\/settings$/.exec(pathname)
+    if (settings && req.method === 'POST') return sendJson(res, 200, await this.personSettings(decodeURIComponent(settings[1]!), await readJson(req)))
     const remove = /^\/admin\/people\/([^/]+)$/.exec(pathname)
     if (remove && req.method === 'DELETE') return sendJson(res, 200, await this.removePerson(decodeURIComponent(remove[1]!)))
     throw new HttpError(404, 'Not found')
@@ -1682,6 +1684,16 @@ export class Hub {
       devices: devices.filter((d) => this.userOf(d) === u.id).map((d) => d.name),
       tailscale_login: u.id === this.options.config.ownerUserId ? this.options.config.tailscaleLogin : (profiles[u.id]?.tailscaleLogin ?? null),
     }))
+  }
+
+  /** What a person switches in his own Settings, for him, by whoever is at the hub's computer: Help in the title bar, no other. */
+  private async personSettings(name: string, body: Record<string, unknown>) {
+    const other = Object.keys(body).filter((key) => key !== 'help_in_bar')
+    if (other.length) throw new HttpError(400, `Not a setting that is changed here: ${other.join(', ')}`)
+    const user = await this.twin.prisma.user.findFirst({ where: { username: name.toLowerCase(), bot: false } })
+    if (!user || this.friends.is(user.id) || this.guests.is(user.id)) throw new HttpError(404, `No person "${name}"`)
+    await this.settings.setHelpInBar(user.id, body['help_in_bar'])
+    return { username: user.username, help_in_bar: await this.settings.helpInBar(user.id) }
   }
 
   // CLI: what one person can see and do, worked out by the same rules the app uses.

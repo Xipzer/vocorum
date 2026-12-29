@@ -1466,8 +1466,9 @@ function Wallpaper() {
   )
 }
 
-function AppearancePage() {
+function AppearancePage({ state }: { state: HubState }) {
   const phone = usePhone()
+  const helpBar = useFeedback()
   const [theme, setTheme] = useDeviceChoice(savedTheme, 'theme')
   // The accent, apart from the theme: a preset, a colour of his own, or (null) the theme's own.
   const [accent, setAccent] = useDeviceChoice(savedAccent, 'accentColour')
@@ -1605,6 +1606,11 @@ function AppearancePage() {
             ]}
           />
         </Item>
+        {/* Where that bar is: a phone, a tablet and a browser have none. */}
+        {chrome && state.help_in_bar !== undefined && <Item label="Help in the top bar" note="On all your computers. Also in this list, under Support.">
+          <Switch label="Help in the top bar" checked={state.help_in_bar} onChange={(on) => void helpBar.run(() => store.setHelpInBar(on))} />
+        </Item>}
+        <Feedback text={helpBar.text} />
       </Group>
     </Page>
   )
@@ -2265,7 +2271,7 @@ export function Settings({ initial, onClose }: { initial?: string; onClose: () =
     // Setup and health: the hub owner's alone, on a hub that has it.
     { heading: 'User Settings', items: USER_SECTIONS.filter(kept).filter((i) => i.id !== 'passes' || passesHere()).filter((i) => i.id !== 'health' || (state.hub_owner === true && state.features?.includes('setup-health') === true)).filter((i) => i.id !== 'backup' || state.features?.includes('backup') === true).map((i) => (i.id === 'privacy' ? { ...i, keywords: [i.keywords, canLock() && 'app lock face id touch id windows hello passcode', showsPreviews(state) && 'link previews notes on previews', recordsUse(state) && 'how you use the app record how i use the app recording show touches see the timeline erase what was recorded felt wrong'].filter(Boolean).join(' ') } : waiting(i))) },
     // Updates: this app's on desktop, the hub's own for its owner.
-    { heading: 'App Settings', items: APP_SECTIONS.filter(kept).filter((i) => i.id === 'keybinds' ? !phone : i.id !== 'updates' || desktopUpdates || state.hub_owner === true).map(waiting) },
+    { heading: 'App Settings', items: APP_SECTIONS.filter(kept).filter((i) => i.id === 'keybinds' ? !phone : i.id !== 'updates' || desktopUpdates || state.hub_owner === true).map((i) => (i.id === 'appearance' && chrome && state.help_in_bar !== undefined ? { ...i, keywords: `${i.keywords} help in the top bar` } : i)).map(waiting) },
     // Where Discord's phone app has its Support, too: what helps, before the way out.
     { heading: 'Support', items: [{ id: 'help', label: 'Help', icon: 'help', run: () => { onClose(); goTo('#/x/help') } }] },
     ...(signedIn.local ? [] : [{ items: [{ id: 'signout', label: 'Log Out', keywords: 'sign out', icon: 'signout' as const, red: true, run: askLogOut }] }]),
@@ -2281,7 +2287,7 @@ export function Settings({ initial, onClose }: { initial?: string; onClose: () =
     section === 'account' ? <AccountPage state={state} write={bio} />
     : section === 'devices' ? <DevicesPage key={access} add={add} />
     : section === 'notifications' ? <NotificationsPage state={state} />
-    : section === 'appearance' ? <AppearancePage />
+    : section === 'appearance' ? <AppearancePage state={state} />
     : section === 'accessibility' ? <AccessibilityPage state={state} />
     : section === 'voice' ? <VoiceSettingsPage />
     : section === 'keybinds' ? <KeybindsPage />

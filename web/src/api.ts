@@ -314,6 +314,8 @@ export type HubState = {
   roles?: Record<string, Role[]>
   members?: Record<string, GuildMember[]>
   privacy?: Privacy
+  /** Help stands in the title bar of his computers; absent from an older hub, and for a guest, who cannot change it. */
+  help_in_bar?: boolean
   user_status?: UserStatus
   /** To its owner: who else may give orders to the agents here (friends/FullAccess.tsx). */
   full_access?: FullAccess[]
@@ -1144,7 +1146,7 @@ export const api = {
   me: () => call<Me>('/client/me'),
   /** The hub owner's colour for a machine's name (null: none). */
   machineColor: (machine: string, color: number | null) => repeated<{ machine: string; discord_user_id: string; name: string; color: number | null }>(`/client/machines/${encodeURIComponent(machine)}/color`, { method: 'PUT', json: { color } }),
-  patchMe: (body: { global_name?: string | null; color?: number | null; bio?: string | null; show_presence?: boolean; show_activity?: boolean; status?: ChosenStatus; custom_status?: CustomStatus | null }) => repeated<Me>('/client/me', { method: 'PATCH', json: body }),
+  patchMe: (body: { global_name?: string | null; color?: number | null; bio?: string | null; show_presence?: boolean; show_activity?: boolean; help_in_bar?: boolean; status?: ChosenStatus; custom_status?: CustomStatus | null }) => repeated<Me>('/client/me', { method: 'PATCH', json: body }),
   setAvatar: (image: Blob | null) => call<Me>('/client/me/avatar', image ? { method: 'PUT', body: image, limit: 180_000 } : { method: 'DELETE' }),
   setLinkPreviews: (on: boolean) => repeated<{ on: boolean }>('/client/link-previews', { method: 'PUT', json: { on } }),
   // How the owner uses the app, recorded to his hub (docs/telemetry.md): his switch, and erasing what was kept.

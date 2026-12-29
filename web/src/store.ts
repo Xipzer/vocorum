@@ -1693,6 +1693,24 @@ class Store {
     }
   }
 
+  /** Kept at once, so that the next start draws the bar as he wants it. */
+  private showHelpInBar(help_in_bar: boolean) {
+    if (!this.data.state) return
+    this.set({ state: { ...this.data.state, help_in_bar } })
+    this.saveStartIn(0)
+  }
+
+  /** Help in the title bar of all his computers, or not. Rejects with everything as it was. */
+  async setHelpInBar(on: boolean) {
+    const was = this.data.state?.help_in_bar
+    if (was === undefined) return
+    this.showHelpInBar(on)
+    try { await api.patchMe({ help_in_bar: on }) } catch (error) {
+      this.showHelpInBar(was)
+      throw error
+    }
+  }
+
   async setPrivacy(key: keyof NonNullable<HubState['privacy']>, value: boolean) {
     if (!this.data.state?.privacy || this.privacyWrites.has(key)) return
     const write = Symbol()
@@ -4652,8 +4670,9 @@ class Store {
       }
       // What he set on another of his devices: that part of the state, as the hub has it now.
       case 'STATE_UPDATE': {
-        const state = this.data.state, { privacy, link_previews } = d as Pick<HubState, 'privacy' | 'link_previews'>
+        const state = this.data.state, { privacy, link_previews, help_in_bar } = d as Pick<HubState, 'privacy' | 'link_previews' | 'help_in_bar'>
         if (state) this.set({ state: { ...state, ...(privacy && { privacy }), ...(link_previews !== undefined && { link_previews }) } })
+        if (help_in_bar !== undefined) this.showHelpInBar(help_in_bar)
         break
       }
       case 'LOGIN_NEWS':

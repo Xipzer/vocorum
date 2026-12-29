@@ -14,7 +14,7 @@ function words(t: Topic): string {
 export const helpDoc = () => `<!-- Made from src/help/topics.ts by \`node scripts/help-doc.ts\`. Change the words there. -->
 # How do I …
 
-Every feature, by what you want to do. The app has the same under the question mark, where **Show me** leads the way on the screen.
+Every feature, by what you want to do. The app has the same in Settings, under Help, where **Show me** leads the way on the screen.
 Not everything here is in every Vocorum: what yours does not offer, its own Help leaves out.
 
 ${GROUPS.map((g) => `## ${g.title}\n\n${g.topics.map((t) => `### ${t.title}\n\n${words(t)}`).join('\n\n')}`).join('\n\n')}

@@ -1448,6 +1448,7 @@ export class ClientApi {
       machines: machines.map((m) => m.name).filter((name) => this.hub.access.isHubOwner(userId) || categoryMachines.has(name.toLowerCase())),
       category_machines: this.hub.sessions.categoriesFor(visible, seesMachines),
       privacy: await this.hub.settings.privacy(userId),
+      help_in_bar: await this.hub.settings.helpInBar(userId),
       // The status this person chose and their custom status (Discord's user settings).
       user_status: this.hub.presence.settingsOf(userId),
       // Per machine: hashes of its bot avatar and Discord server icon; images at

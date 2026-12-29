@@ -42,7 +42,7 @@ const ROWS: Record<string, Record<string, string>> = {
   privacy: { 'Show my status': 'online offline invisible hide', 'How you use the app': 'bug report problem crash feedback' },
   secrets: { 'Add a secret': 'my key api key token password credentials' },
   health: { Security: '2fa two factor login security', Hub: 'wifi network internet connection' },
-  appearance: { Themes: 'dark mode light mode night mode theme', 'Chat background': 'picture image', 'Time format': 'clock 24 hour 24h' },
+  appearance: { Themes: 'dark mode light mode night mode theme', 'Chat background': 'picture image', 'Time format': 'clock 24 hour 24h', 'Help in the top bar': 'question mark hide title bar' },
   accessibility: { 'Text size in chat': 'font zoom bigger smaller larger text', 'Reduce motion': 'animation', 'Chat Message Display': 'compact mode' },
   notifications: { 'Push notifications': 'alert alerts sound badge banner' },
   voice: { Microphone: 'mic headset', 'Audio Output': 'sound volume speaker headphones', 'Play videos when opened': 'autoplay' },
