@@ -156,9 +156,30 @@ pub mod away {
     fn vocorum_away_told();
     fn vocorum_away_send(job: *const c_char) -> bool;
     fn vocorum_away_go(which: *const c_char);
+    fn vocorum_away_early_do(which: *const c_char, how: u8);
     fn vocorum_away_hold();
     fn vocorum_away_rest();
     fn vocorum_away_stop(which: *const c_char, done: extern "C" fn(*mut c_void), context: *mut c_void);
+  }
+
+  /// Of a request that begins at once.
+  pub enum Early {
+    /// iOS is about to send, and waits.
+    Asks,
+    /// So many bytes have gone.
+    Sent(u64),
+    /// It is over: the hub's answer or 0, and a line about it for the hub's log, or none.
+    Over(u16, String),
+  }
+
+  /// What becomes of one.
+  #[derive(Clone, Copy)]
+  pub enum Do {
+    /// The app sends nothing of this any more.
+    Go = 0,
+    /// It takes the place of the request that waits until the app has stopped.
+    Keep = 1,
+    Stop = 2,
   }
 
   pub enum News {
@@ -179,6 +200,7 @@ pub mod away {
     /// iOS is done with this, however it ended: the hub's answer or 0, the bytes sent, the seconds it was made to wait, and a
     /// line about it for the hub's log, or none.
     Over(String, u16, u64, u64, String),
+    Early(String, Early),
     /// A line for the hub's log about a request of this whose place another one takes.
     Line(String, String),
   }
@@ -203,6 +225,12 @@ pub mod away {
   pub fn go(which: &str) {
     if let Ok(which) = CString::new(which) {
       unsafe { vocorum_away_go(which.as_ptr()) }
+    }
+  }
+
+  pub fn early(which: &str, what: Do) {
+    if let Ok(which) = CString::new(which) {
+      unsafe { vocorum_away_early_do(which.as_ptr(), what as u8) }
     }
   }
 
@@ -258,6 +286,18 @@ pub mod away {
   unsafe extern "C" fn vocorum_away_over(which: *const c_char, status: u16, sent: u64, waited: u64, line: *const c_char) {
     if let (Some(told), Ok(which), Ok(line)) = (TOLD.get(), CStr::from_ptr(which).to_str(), CStr::from_ptr(line).to_str()) {
       told(News::Over(which.into(), status, sent, waited, line.into()));
+    }
+  }
+
+  /// `news`: its place in Away.swift's `EarlyNews`.
+  #[no_mangle]
+  unsafe extern "C" fn vocorum_away_early(which: *const c_char, news: u8, n: u64, line: *const c_char) {
+    if let (Some(told), Ok(which), Ok(line)) = (TOLD.get(), CStr::from_ptr(which).to_str(), CStr::from_ptr(line).to_str()) {
+      told(News::Early(which.into(), match news {
+        0 => Early::Asks,
+        1 => Early::Sent(n),
+        _ => Early::Over(n as u16, line.into()),
+      }));
     }
   }
 

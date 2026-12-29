@@ -15,6 +15,10 @@
 // A line that breaks under iOS's request iOS may tell the app of only when he is back, minutes later. For that there is a
 // second one (AwayNet.swift).
 //
+// What would take longer than the app runs on, iOS gets a second time, to begin at once (`early`): the app stops as soon as
+// iOS asks, and what goes up in that half minute goes up once. While the app runs, away.rs looks whether it moves. It takes
+// the place of the other one (`keep`) before that begins, or is ended, and the app goes on.
+//
 // When he is back, whatever still goes is taken back and the app goes on by itself. What an earlier start of the app gave
 // to iOS stays with iOS: nobody else has it.
 
@@ -41,6 +45,8 @@ struct AwayJob: Codable {
   let key: String?
   /// Which of how many files, for the line about it.
   let nth: String?
+  /// To begin at once, beside the one that waits until the app has stopped.
+  let early: Bool?
 }
 
 /// What a request carries with it, for this app started anew: no key in it.
@@ -57,7 +63,11 @@ struct AwayMark: Codable {
   var later: Double?
   var key: String?
   var nth: String?
+  var early: Bool?
 }
+
+/// What Rust hears of an early one, by its place (photos/src/lib.rs).
+private enum EarlyNews: UInt8 { case asks, sent, over }
 
 final class Away: NSObject, URLSessionDataDelegate {
   static let shared = Away()
@@ -82,6 +92,9 @@ final class Away: NSObject, URLSessionDataDelegate {
   private var newest = [String: Int]()
   /// In its place: the upload is the second request's (AwayNet.swift).
   private static let second = -1
+  /// The early ones, until one takes the other's place or is over; and iOS's question for each.
+  private var early = [Int: (upload: String, task: URLSessionTask)]()
+  private var askedEarly = [Int: [() -> Void]]()
   /// For the line about each (`line`).
   private var steps = [Int: [String]]()
   private var metrics = [Int: URLSessionTaskMetrics]()
@@ -259,8 +272,11 @@ final class Away: NSObject, URLSessionDataDelegate {
 
   private func send(_ job: AwayJob) {
     let isFront = UIApplication.shared.applicationState != .background, now = Date()
-    let mark = AwayMark(upload: job.name, host: job.host, ca: job.ca, file: job.file, made: now.timeIntervalSince1970, after: Int(now.timeIntervalSince(leftAt) * 1000), front: isFront, later: job.later, key: job.key, nth: job.nth)
-    guard isAway, let url = URL(string: job.url), let written = try? JSONEncoder().encode(mark) else { return over(job.name, job.file, 0, 0, 0, "") }
+    let mark = AwayMark(upload: job.name, host: job.host, ca: job.ca, file: job.file, made: now.timeIntervalSince1970, after: Int(now.timeIntervalSince(leftAt) * 1000), front: isFront, later: job.later, key: job.key, nth: job.nth, early: job.early)
+    guard isAway, let url = URL(string: job.url), let written = try? JSONEncoder().encode(mark) else {
+      if job.early == true { return overEarly(job.name, job.file, 0, "") }
+      return over(job.name, job.file, 0, 0, 0, "")
+    }
     var request = URLRequest(url: url)
     request.httpMethod = job.method
     job.headers.forEach { request.setValue($1, forHTTPHeaderField: $0) }
@@ -270,13 +286,17 @@ final class Away: NSObject, URLSessionDataDelegate {
     let wait = max(job.later ?? 0, job.begins ?? 0)
     if wait > 0 { task.earliestBeginDate = Date(timeIntervalSinceNow: wait) }
     ours.insert(task.taskIdentifier)
+    if job.early == true {
+      early[task.taskIdentifier] = (job.name, task)
+      return task.resume()
+    }
     standing.insert(task.taskIdentifier)
     newest[job.name] = task.taskIdentifier
     // One of an earlier start would only be in its way.
     session.getAllTasks { tasks in
       DispatchQueue.main.async { [self] in
         guard newest[job.name] == task.taskIdentifier else { return }
-        for old in tasks where old.taskIdentifier != task.taskIdentifier && Away.mark(old)?.upload == job.name {
+        for old in tasks where old.taskIdentifier != task.taskIdentifier && early[old.taskIdentifier] == nil && Away.mark(old)?.upload == job.name {
           step(old, "a newer one stands")
           old.cancel()
         }
@@ -285,6 +305,58 @@ final class Away: NSObject, URLSessionDataDelegate {
     task.resume()
     // What is asked from behind iOS puts off anyway, and a second one with it.
     if isFront, let begins = job.begins, begins > 0 { AwayNet.shared.spread(request, mark, begins) }
+  }
+
+  // MARK: the early ones
+
+  private func tellEarly(_ upload: String, _ news: EarlyNews, _ n: Int64 = 0, _ line: String = "") {
+    upload.withCString { name in line.withCString { vocorumAwayEarly(name, news.rawValue, UInt64(clamping: n), $0) } }
+  }
+
+  private func overEarly(_ upload: String, _ file: String, _ status: Int, _ line: String) {
+    try? FileManager.default.removeItem(atPath: file)
+    tellEarly(upload, .over, Int64(status), line)
+  }
+
+  /// The app sends nothing of it any more.
+  fileprivate func goEarly(_ upload: String) {
+    for (id, one) in early where one.upload == upload { askedEarly.removeValue(forKey: id)?.forEach { $0() } }
+  }
+
+  fileprivate func stopEarly(_ upload: String) {
+    for (id, one) in early where one.upload == upload {
+      steps[id, default: []].append("the app goes on")
+      one.task.cancel()
+    }
+  }
+
+  /// It takes the place of the one that waits, which ends before it has begun.
+  fileprivate func keepEarly(_ upload: String) {
+    guard let (id, _) = early.first(where: { $1.upload == upload }) else { return }
+    let first = newest[upload]
+    early[id] = nil
+    newest[upload] = id
+    guard let first else { return }
+    standing.remove(first)
+    session.getAllTasks { tasks in
+      DispatchQueue.main.async { [self] in
+        for task in tasks where task.taskIdentifier == first {
+          step(task, "the early one goes")
+          task.cancel()
+        }
+      }
+    }
+  }
+
+  /// iOS asks for one of an earlier start of the app. That may have been ended before it chose: the early one of the same
+  /// upload would be ended at the hub by this one, which begins further back.
+  private func unlessEarly(_ task: URLSessionTask, _ upload: String, _ yes: @escaping () -> Void, _ no: @escaping () -> Void) {
+    session.getAllTasks { tasks in
+      let other = tasks.first { $0.state == .running && $0.taskIdentifier != task.taskIdentifier && Away.mark($0).map { $0.early == true && $0.upload == upload } == true }
+      guard let other else { return DispatchQueue.main.async(execute: yes) }
+      let before = other.countOfBytesSent
+      DispatchQueue.main.asyncAfter(deadline: .now() + 3) { other.state == .running && other.countOfBytesSent > before ? no() : yes() }
+    }
   }
 
   // MARK: for the second requests
@@ -410,6 +482,7 @@ final class Away: NSObject, URLSessionDataDelegate {
     // What matters most first: the hub cuts a long line.
     var of = ["status \(status), \(code)"]
     if let nth = mark.nth { of.append(nth) }
+    if mark.early == true { of.append("early") }
     of.append("made \(front ? "in front" : "behind") \(after) ms")
     of.append("sent \(task.countOfBytesSent) of \(task.countOfBytesExpectedToSend)")
     of.append("\(began), \(tries.count) tries\(tries.last?.isCellular == true ? ", mobile" : "")")
@@ -435,6 +508,11 @@ final class Away: NSObject, URLSessionDataDelegate {
     let (trust, wrong) = Away.trust(challenge, Away.mark(task))
     guard let trust else { return no(wrong) }
     let yes = { done(.useCredential, URLCredential(trust: trust)) }
+    if let one = early[task.taskIdentifier] {
+      askedEarly[task.taskIdentifier, default: []].append(yes)
+      return tellEarly(one.upload, .asks)
+    }
+    if !ours.contains(task.taskIdentifier), let mark = Away.mark(task), mark.early != true { return unlessEarly(task, mark.upload, yes) { no("the early one goes") } }
     guard standing.contains(task.taskIdentifier) else { return yes() }
     asked[task.taskIdentifier, default: []].append(yes)
   }
@@ -452,6 +530,7 @@ final class Away: NSObject, URLSessionDataDelegate {
 
   /// Over a line that is there already iOS does not ask: the app stops here.
   func urlSession(_ session: URLSession, task: URLSessionTask, didSendBodyData: Int64, totalBytesSent: Int64, totalBytesExpectedToSend: Int64) {
+    if let one = early[task.taskIdentifier] { return tellEarly(one.upload, .sent, totalBytesSent) }
     guard standing.remove(task.taskIdentifier) != nil, let mark = Away.mark(task) else { return }
     asked[task.taskIdentifier] = nil
     step(task, "unasked \(ago(leftAt))")
@@ -468,10 +547,12 @@ final class Away: NSObject, URLSessionDataDelegate {
   func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
     let id = task.taskIdentifier, status = (task.response as? HTTPURLResponse)?.statusCode ?? 0
     if status != 0, let done = metrics[id]?.transactionMetrics.last?.responseEndDate { answeredAt = max(answeredAt, done) }
-    if let mark = Away.mark(task) { over(mark.upload, mark.file, status, task.countOfBytesSent, mark.later ?? 0, line(task, mark, status, error as NSError?), id) }
+    if let one = early.removeValue(forKey: id), let mark = Away.mark(task) {
+      overEarly(one.upload, mark.file, status, line(task, mark, status, error as NSError?))
+    } else if let mark = Away.mark(task) { over(mark.upload, mark.file, status, task.countOfBytesSent, mark.later ?? 0, line(task, mark, status, error as NSError?), id) }
     ours.remove(id)
     standing.remove(id)
-    (asked[id], steps[id], metrics[id]) = (nil, nil, nil)
+    (asked[id], askedEarly[id], steps[id], metrics[id]) = (nil, nil, nil, nil)
     stopping.removeValue(forKey: id)?()
   }
 
@@ -498,6 +579,8 @@ private func vocorumAwayBegan(_ which: UnsafePointer<CChar>)
 @_silgen_name("vocorum_away_over")
 private func vocorumAwayOver(_ which: UnsafePointer<CChar>, _ status: UInt16, _ sent: UInt64, _ waited: UInt64, _ line: UnsafePointer<CChar>)
 
+@_silgen_name("vocorum_away_early")
+private func vocorumAwayEarly(_ which: UnsafePointer<CChar>, _ news: UInt8, _ n: UInt64, _ line: UnsafePointer<CChar>)
 @_silgen_name("vocorum_away_line")
 private func vocorumAwayLine(_ which: UnsafePointer<CChar>, _ line: UnsafePointer<CChar>)
 
@@ -519,6 +602,19 @@ func vocorumAwaySend(_ job: UnsafePointer<CChar>) -> Bool {
 func vocorumAwayGo(_ which: UnsafePointer<CChar>) {
   let which = String(cString: which)
   DispatchQueue.main.async { Away.shared.go(which) }
+}
+
+/// `how`: 0 the app has stopped, and it may begin; 1 it takes the place of the one that waits; 2 it ends.
+@_cdecl("vocorum_away_early_do")
+func vocorumAwayEarlyDo(_ which: UnsafePointer<CChar>, _ how: UInt8) {
+  let which = String(cString: which)
+  DispatchQueue.main.async {
+    switch how {
+    case 0: Away.shared.goEarly(which)
+    case 1: Away.shared.keepEarly(which)
+    default: Away.shared.stopEarly(which)
+    }
+  }
 }
 
 @_cdecl("vocorum_away_hold")

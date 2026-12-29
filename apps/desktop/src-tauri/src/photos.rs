@@ -338,20 +338,21 @@ mod ios {
     }
   }
 
-  pub async fn upload(home: &Home, id: String, form: Form, filename: Option<String>, token: String, progress: Channel<Value>, parts: Option<String>) -> Result<Value, UploadFailure> {
+  #[allow(clippy::too_many_arguments)]
+  pub async fn upload(home: &Home, id: String, form: Form, filename: Option<String>, token: String, progress: Channel<Value>, parts: Option<String>, early: bool) -> Result<Value, UploadFailure> {
     // Two pages may name an upload alike.
     let (token, place, name, turns) = (own_token(home, &token), crate::away::place(&home.label), parts.clone(), turns(&home.label));
     let run = |stop: Arc<Stop>| async {
       let stop = stop;
       let _turn = stop.waits(turns.acquire()).await?.map_err(|_| UploadFailure::from(CANCELLED))?;
       let _busy = crate::away::busy();
-      send(home, &id, form, filename, &token, &progress, parts, &place, &stop).await
+      send(home, &id, form, filename, &token, &progress, parts, early, &place, &stop).await
     };
     crate::parts::tries(home, &token, name.as_deref(), run).await
   }
 
   #[allow(clippy::too_many_arguments)]
-  async fn send(home: &Home, id: &str, form: Form, filename: Option<String>, token: &str, progress: &Channel<Value>, parts: Option<String>, place: &crate::away::Place, stop: &Stop) -> Result<Value, UploadFailure> {
+  async fn send(home: &Home, id: &str, form: Form, filename: Option<String>, token: &str, progress: &Channel<Value>, parts: Option<String>, early: bool, place: &crate::away::Place, stop: &Stop) -> Result<Value, UploadFailure> {
     let Some(hub) = home.signed_in() else { return Err("Not signed in".into()) };
     let forms = &home.taken_back.forms;
     let form = shown().form(id, parts.as_ref().map_or(form, |name| forms.goes(name, form)));
@@ -363,7 +364,7 @@ mod ios {
     let name = urlencoding(&filename.filter(|n| !n.trim().is_empty()).unwrap_or(export.name.clone()));
     if let Some(key) = parts {
       let report = progress.clone();
-      let part = crate::parts::File { path: export.path.as_ref(), size: total, content_type: &export.content_type, name: &name, key: &key, hash: file.hash.clone(), begins, place };
+      let part = crate::parts::File { path: export.path.as_ref(), size: total, content_type: &export.content_type, name: &name, key: &key, hash: file.hash.clone(), begins, place, early };
       // No size before its turn: from there on the page counts how long it stands still.
       let sent = |upload: &str, sent: Option<u64>| {
         if sent.is_none() {
@@ -852,12 +853,12 @@ pub fn photos_ready(home: Home, ids: Vec<String>, longest: Option<u32>, quality:
 
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
-pub async fn photos_upload(home: Home, id: String, filename: Option<String>, token: String, progress: Channel<serde_json::Value>, parts: Option<String>, longest: Option<u32>, quality: Option<f64>) -> Result<serde_json::Value, UploadFailure> {
+pub async fn photos_upload(home: Home, id: String, filename: Option<String>, token: String, progress: Channel<serde_json::Value>, parts: Option<String>, longest: Option<u32>, quality: Option<f64>, early: Option<bool>) -> Result<serde_json::Value, UploadFailure> {
   let form = crate::forms::Form::of(longest, quality);
   #[cfg(target_os = "ios")]
-  return ios::upload(&home, id, form, filename, token, progress, parts).await;
+  return ios::upload(&home, id, form, filename, token, progress, parts, early == Some(true)).await;
   #[cfg(not(target_os = "ios"))]
-  Err((home.is_own(), id, form, filename, token, progress, parts, ELSEWHERE).7.into())
+  Err((home.is_own(), id, form, filename, token, progress, parts, early, ELSEWHERE).8.into())
 }
 
 /// A tap the person feels (iPhone only; Haptics.swift): "selection", "light", "medium", "heavy",

@@ -161,7 +161,9 @@ function library(features?: string[]): PhotoLibrary {
         }
         if (stopped) throw new Error(CANCELLED)
         asked = true
-        const answer = invoke<Attachment>(COMMANDS.upload, { id, filename, token, progress: channel, ...(parts && { parts }), ...(less && SMALLER) })
+        // `early`: what takes long iOS may begin as soon as he leaves (the app's away.rs). It is said here, for the page is new
+        // without a new app: should a real iPhone make nothing of it, false ends it. An app that does not know it passes over it.
+        const answer = invoke<Attachment>(COMMANDS.upload, { id, filename, token, progress: channel, early: true, ...(parts && { parts }), ...(less && SMALLER) })
         void answer.then(over, over)
         return answer
       }).catch((e: unknown) => { throw stopped ? new Error(CANCELLED) : uploadFailure(e) })
