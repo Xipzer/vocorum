@@ -236,3 +236,39 @@ test.skipIf(!behaviour)('an app opened with no hub in reach stands on what the d
   expect(told('app-start')).toHaveLength(2)
   await p.context().close()
 }, 90_000)
+
+test.skipIf(!behaviour)('an opening nobody sees is not timed: nothing of it waits for a frame that does not come', async () => {
+  const { p } = await open('desktop', f.demo.thread.id)
+  const { kimaki, website } = f.demo
+  await line(p, 'Website line 20').waitFor({ state: 'detached' })
+  // Out of sight: the page is told, and gets no frame until it is seen again.
+  await p.evaluate(() => {
+    const w = window as unknown as { waits: Map<number, FrameRequestCallback>; seen: () => void }, frame = window.requestAnimationFrame.bind(window), drop = window.cancelAnimationFrame.bind(window)
+    let hidden = true, held = -1
+    w.waits = new Map()
+    window.requestAnimationFrame = (run) => (hidden ? (w.waits.set(held, run), held--) : frame(run))
+    window.cancelAnimationFrame = (id) => { if (!w.waits.delete(id)) drop(id) }
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => (hidden ? 'hidden' : 'visible') })
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden })
+    w.seen = () => { hidden = false; for (const run of w.waits.values()) frame(run); w.waits.clear(); document.dispatchEvent(new Event('visibilitychange')) }
+    document.dispatchEvent(new Event('visibilitychange'))
+  })
+  const opened = async (id: string, words: string) => {
+    await p.evaluate((id) => { window.dispatchEvent(new PointerEvent('pointerup')); location.hash = `#/c/${id}` }, id)
+    await line(p, words).waitFor({ state: 'attached' })
+    return p.evaluate(() => (window as unknown as { waits: Map<number, unknown> }).waits.size)
+  }
+  await f.demo.kimaki.send('Kimaki line')
+  const both = async () => { await opened(kimaki.id, 'Kimaki line'); return opened(website.id, 'Website line 20') }
+  const once = await both()
+  for (let i = 0; i < 4; i++) await both()
+  // The page has others that wait, always the same few.
+  expect(await both()).toBeLessThanOrEqual(once)
+  await sendNow(p)
+  expect(told('chat-open')).toEqual([])
+  // Seen again, the next one is timed as ever.
+  await p.evaluate(() => (window as unknown as { seen: () => void }).seen())
+  await press(p, kimaki.id, 'desktop')
+  await line(p, 'Kimaki line').waitFor()
+  expect(await next(p, 'chat-open', 1)).toMatchObject({ v: 'channel' })
+}, 60_000)

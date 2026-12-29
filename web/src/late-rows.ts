@@ -7,6 +7,7 @@ import { startTransition, useEffect, useLayoutEffect, useRef, useState, type Ref
 import { flushSync } from 'react-dom'
 import type { Following } from './follow.ts'
 import { whenStill } from './nav-slide.ts'
+import { useWhenDrawn } from './useWhenDrawn.ts'
 
 const FEW = 12
 // Above a place that is not the end: enough for the row that the view's top cuts.
@@ -123,11 +124,12 @@ export function useLateRows(scroller: RefObject<HTMLElement | null>, follow: Fol
     useRest(shown: boolean) {
       // A computer's browser holds the view by itself, which would move it twice. It does so as it draws the frame, so not
       // until the one with the last of them is drawn.
+      const whenDrawn = useWhenDrawn()
       useLayoutEffect(() => {
         const el = scroller.current
         if (!on || !el) return
         if (!el.hasAttribute('data-late')) el.toggleAttribute('data-late', true)
-        return () => { requestAnimationFrame(() => requestAnimationFrame(() => el.removeAttribute('data-late'))) }
+        return () => whenDrawn(() => el.removeAttribute('data-late'))
       }, [on])
       useLayoutEffect(() => {
         const el = scroller.current

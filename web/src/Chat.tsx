@@ -107,6 +107,7 @@ import { levelSheet, modelSheet } from './ModelMenus.tsx'
 import { switchesDirect } from './models.ts'
 import { JustBefore, oldestNeeded, useMessageHistory } from './useMessageHistory.ts'
 import { useMessageToolbar, useShiftHeld } from './useMessageToolbar.ts'
+import { useWhenDrawn } from './useWhenDrawn.ts'
 import { deleteAfterUndo, showInlineUndo, undoDelete, useDeleteState } from './deferred-delete.ts'
 import { deleteWords, LineRow, MessageRow, Picking, SelectionDock, useMessageSelection } from './MessageSelection.tsx'
 import { PermissionCard } from './Permission.tsx'
@@ -3159,10 +3160,11 @@ export function Chat({
   const cameTo = useRef<string | null>(null)
   // He had never read here before that: no line said what is new, and none comes up under what he reads.
   const unlined = useRef(false)
-  const comesInSight = () => requestAnimationFrame(() => requestAnimationFrame(() => {
+  const whenDrawn = useWhenDrawn()
+  const comesInSight = () => whenDrawn(() => {
     inSight.current = !scroller.current?.closest('[data-covered]')
     if (lineDue.current !== entryDrawn.current) readEnd.current()
-  }))
+  })
   // Back in a chat with something new its line is drawn first: read before that, there would be none. That drawing reads by itself.
   const entryDrawn = useRef(onEntry), lineDue = useRef<typeof onEntry>(undefined)
   const veiled = !drawn.current && !entry?.overdue && (isWaiting(entry) || Boolean(bound && entry?.list.length && beyond(entry, bound) && !entry.list.some((m) => m.id === bound)))

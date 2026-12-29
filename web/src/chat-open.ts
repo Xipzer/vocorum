@@ -90,23 +90,26 @@ export function chatAsked(id: string | null, page?: ChannelMessages) {
 
 /** After each commit of a chat. `view`: which one, as a chat can be drawn twice. `from`: whose messages stand in their
  *  place now; none (undefined) while the hub is waited for, null while they are only on their way to that place. `lists`:
- *  whether the lists around it are the device's own. `newest`: whether the chat's newest message is among them. */
+ *  whether the lists around it are the device's own. `newest`: whether the chat's newest message is among them.
+ *  What stands while nobody sees the page is not told. A hidden page has no frame that would end the wait for it either, and
+ *  each chat opened there was held by its own until the page was seen again. */
 export function chatDrawn(view: object, id: string, from: 'kept' | 'hub' | null | undefined, lists: 'kept' | 'hub', count: () => number, newest: boolean) {
   if (starting && from) {
     starting = false
     const s = from === 'kept' ? lists : 'hub'
     shown(() => { if (!hidden) tell({ k: 'app-start', at: 0, s, ms: since(0), c: ran }) })
   }
-  const late = newestOf
+  const unseen = document.visibilityState === 'hidden', late = newestOf
   if (late?.id === id && late.view === view && from && newest) {
     newestOf = undefined
-    shown(() => tell({ k: 'chat-newest', at: late.at, s: late.s, ms: since(late.at) }))
+    if (!unseen) shown(() => tell({ k: 'chat-newest', at: late.at, s: late.s, ms: since(late.at) }))
   }
   const now = opening
   if (now?.id !== id || (now.view && now.view !== view)) return
   now.view = view
   if (from === undefined) now.here = false
   if (!from || now.stands) return
+  if (unseen) return void (opening = undefined)
   now.stands = true
   const s = from === 'hub' && now.here ? 'here' : from
   if (!newest) newestOf = { id, at: now.at, view, s }
