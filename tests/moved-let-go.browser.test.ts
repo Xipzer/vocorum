@@ -104,5 +104,5 @@ test('no script gets an animation past the shared place', () => {
     if (/prototype\.(animate|getAnimations)\b/.test(words) && !['let-go.ts', 'perf.ts'].includes(name)) past.push(name)
   }
   expect(past).toEqual([])
-  expect(fs.readFileSync(path.join(src, 'main.tsx'), 'utf8')).toMatch(/\n\nletGoMoved\(\)\n/)
+  expect(fs.readFileSync(path.join(src, 'main.tsx'), 'utf8')).toMatch(/\n\n(programRan\(\)\n)?letGoMoved\(\)\n/)
 })
