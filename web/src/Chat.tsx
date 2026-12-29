@@ -1381,11 +1381,14 @@ const MessageItem = memo(function MessageItem({
   // A press of its buttons the bot did not answer in time (Discord's red line under them).
   // The emoji picker opened from the phone sheet's Edit: it chooses the double tap's reaction.
   const [tapPicker, setTapPicker] = useState<DOMRect | null>(null)
-  // The confirmation and pickers belong to the version the reader saw.
-  // Unrelated arrivals and ordinary reaction updates leave them alone.
+  // A confirmation belongs to the version the reader saw.
+  // Unrelated arrivals and ordinary reaction updates leave it alone.
+  const revised = useRef<AbortController | null>(null)
+  const actionSignal = useCallback(() => (revised.current ??= new AbortController()).signal, [])
+  // A hold, the menu it opens and a reaction's picker belong to the message: an agent goes on writing in the one he holds.
   const lifetime = useRef<AbortController | null>(null)
-  // A pending hold belongs to the same revision as a sheet already open.
-  const actionSignal = useCallback(() => (lifetime.current ??= new AbortController()).signal, [])
+  const menuSignal = useCallback(() => (lifetime.current ??= new AbortController()).signal, [])
+  const menu = useRef<{ at: SheetAt; put: (to: SheetSpec) => void } | null>(null)
   const onSheet = useCallback((spec: SheetSpec) => {
     openSheet({ ...spec, signal: actionSignal() })
   }, [openSheet, actionSignal])
@@ -1396,7 +1399,12 @@ const MessageItem = memo(function MessageItem({
   useLayoutEffect(() => {
     setPicker(null)
     setTapPicker(null)
-    return () => { lifetime.current?.abort(); lifetime.current = null }
+    return () => { menu.current = null; lifetime.current?.abort(); lifetime.current = null }
+  }, [viewer, channelId, message.id, message.author.id])
+  useLayoutEffect(() => {
+    // The menu's rows act on the message as it is now.
+    menu.current?.put(messageMenu(menu.current.at))
+    return () => { revised.current?.abort(); revised.current = null }
   }, [viewer, channelId, message.id, message.author.id, message.content, message.edited_timestamp])
   const [dialog, setDialog] = useState<'thread' | 'forward' | null>(null)
   // Forward and Create Thread confirm the message he saw, as the delete confirmation does. A
@@ -1724,8 +1732,14 @@ const MessageItem = memo(function MessageItem({
       else if (copy.length) onSheet({ at, title: privateReply ? name : 'Sending', groups: [copy] })
       return
     }
+    openSheet({ ...messageMenu(at), signal: menuSignal(), follows: (put) => {
+      const own = menu.current = { at, put }
+      return () => { if (menu.current === own) menu.current = null }
+    } })
+  }
+  const messageMenu = (at: SheetAt): SheetSpec => {
     // A touch tablet's long press opens the phone's sheet, centred there (Sheet.tsx), with the phone's rows.
-    return !isDesktop() ? onSheet(phoneMenu(at)) : onSheet({
+    return !isDesktop() ? phoneMenu(at) : {
       at,
       title: name,
       lead: !mayReact ? undefined : (finish) => menuQuick().map((emoji) => (
@@ -1759,7 +1773,7 @@ const MessageItem = memo(function MessageItem({
         // Discord's desktop shows the ID last, in Developer Mode only.
         idItems({ label: W.copyMessageId, icon: 'copyId' as const, run: () => void copyText(message.id) }),
       ],
-    })
+    }
   }
   // As in Discord, deleting asks first: there is no undo.
   // Shift held as Delete is pressed, in the menu, the bar or with the key: at once, as on Discord, with Undo in its place.
@@ -1773,7 +1787,9 @@ const MessageItem = memo(function MessageItem({
       groups: [[{ label: 'Delete', icon: 'trash', red: true, run: () => { setGoing(true); void orNotDone(api.remove(channelId, message.id), 'The message was not deleted.').catch((e: Error) => { setGoing(false); onError(e) }) } }]],
     })
   const showReactions = (emoji: string) => reactionsShown?.length && onSheet(reactionsSheet(channelId, message.id, emoji, reactionsShown))
-  const held = usePress(openMenu, actionSignal)
+  const openNow = useRef(openMenu)
+  openNow.current = openMenu
+  const held = usePress((at) => openNow.current(at), menuSignal)
   // A picture's own menu (image-menu.tsx), and anything drawn outside the row (the viewer), are not the row's.
   const press = { ...held, onContextMenu: (e: React.MouseEvent<HTMLElement>) => {
     if (!e.currentTarget.contains(e.target as Node) || (e.target as Element).closest?.('[data-media-menu], video[controls]')) return

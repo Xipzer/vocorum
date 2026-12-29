@@ -49,18 +49,16 @@ for (const theme of ['vocorum', 'dark']) for (const width of [390, 834]) {
     return { p, box, sheet, start, cancel, shot, change, draft, errors, first, c, lift, open }
   }
 
-  test.skipIf(!ready)(`a message changed under a held finger cannot open a stale sheet ${theme} ${width}`, async () => {
-    const { p, box, first, sheet, start, lift, open, draft, shot, errors } = await fixture()
+  test.skipIf(!ready)(`a message changed under a held finger opens its menu once, on what it says now ${theme} ${width}`, async () => {
+    const { p, box, first, sheet, start, lift, draft, shot, errors } = await fixture()
     try {
       await start()
       await first.edit('Changed while the finger was down')
       await p.locator(`#m-${first.id}`).getByText('Changed while the finger was down', { exact: false }).first().waitFor()
-      await p.waitForTimeout(650)
+      await sheet.waitFor()
       await lift()
       await shot('held-edit')
-      expect.soft(await sheet.count()).toBe(0)
-      if (await sheet.count()) { await p.keyboard.press('Escape'); await sheet.waitFor({ state: 'detached' }) }
-      await open()
+      expect.soft(await p.locator('.sheet-layer.phone').count()).toBe(1)
       await sheet.locator('.sheet-item').filter({ hasText: /^Reply$/ }).tap()
       await p.locator('.reply-ping').waitFor()
       expect(await box.inputValue()).toBe(draft)
