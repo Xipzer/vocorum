@@ -631,7 +631,7 @@ export function PinsPanel({ channelId, ctx, onClose, onJump }: { channelId: stri
         {pins?.length === 0 && !error && <Empty icon="pin" title="No pinned messages">Pin a message to keep it here.</Empty>}
         {pins?.map((m) => {
           const author = shownAuthor(state, channelId, m.author)
-          const unpinIt = () => void orNotDone(api.pin(channelId, m.id, false), 'The message was not unpinned.').then(() => remove([m.id]), store.failed)
+          const unpinIt = () => void store.unpin(channelId, m.id, () => remove([m.id])).catch(store.failed)
           const unpin = canUnpin && <button className="icon-button" data-row-action="" aria-label="Unpin" title="Unpin" onClick={unpinIt}>
             <Icon name="close" />
           </button>
@@ -1751,17 +1751,19 @@ export function InboxPanel({ onClose, onJump, onOpen, onForm, guildId, start, op
   // reminders due), then Recent Activity, newest first: mentions and agents waiting on him or failed,
   // each a notification row (Notifications.tsx); a hold has Remove Notification and the rest.
   const ctx = useInboxWords(onJump)
+  // Said once the hub has answered, as it is: removed (with Undo), or not.
+  const takeAway = (gone: Mention[], text: string, not: string) => {
+    const viewer = alerts.viewer
+    void dismiss(gone, true)?.then(done => {
+      if (done === 'done') setFeedback({ viewer, text, undo: () => { if (page) focusWhenBack(gone[0]!.message.id); setFeedback(null); source.restore(gone) } })
+      else if (done !== 'unsent') setFeedback({ viewer, text: not, error: true })
+    })
+  }
+  const dismissHere = canDismiss ? (gone: Mention[]) => takeAway(gone, `Dismissed ${gone.length} ${gone.length === 1 ? 'mention' : 'mentions'}`, 'Not dismissed') : undefined
   const { openMention, removeMention } = useStable({
     openMention: (m: Mention) => jumpFromCard(m.channel.id, m.message.id),
     // Undone from the Undo line, as an agent's alert is: a slip costs nothing (Discord has no Undo).
-    removeMention: (m: Mention) => {
-      // Said once the hub has answered, as it is: removed (with Undo), or not.
-      const viewer = alerts.viewer
-      void dismiss([m], true)?.then(done => {
-        if (done === 'done') setFeedback({ viewer, text: 'Notification removed', undo: () => { focusWhenBack(m.message.id); setFeedback(null); source.restore([m]) } })
-        else if (done !== 'unsent') setFeedback({ viewer, text: 'Could not remove the notification', error: true })
-      })
-    },
+    removeMention: (m: Mention) => takeAway([m], 'Notification removed', 'Could not remove the notification'),
   })
   const remove = (identity: string, row: string, mention?: Mention): RowAction[] => alerts.supported ? [{ id: 'remove', label: 'Remove Notification', icon: 'trash', tone: 'neutral', run: () => void mark([identity], row, mention), disabled: marking || !alerts.digests.has(identity) }] : []
   // An agent that asks him by name sends a message which waits for him and is a mention (its buttons may follow in one
@@ -1917,7 +1919,7 @@ export function InboxPanel({ onClose, onJump, onOpen, onForm, guildId, start, op
       : tab === 'reminders' ? <StillRows className="panel-body" {...inboxRows}>{reminders.length ? <PlanList label="Reminders">{[...due, ...upcoming].map(r => <ReminderRow key={r.id} reminder={r} due={isDue(r)} onJump={onJump} onOpen={onOpen} />)}</PlanList> : listStatus('reminders') ?? <Empty icon="clock" title="No reminders">Reminders you set on a message show here.</Empty>}</StillRows>
       : tab === 'mentions' && !visible ? <div className="panel-body" {...liveRows}><InboxRead error={error} retry={source.retry} /></div>
       : tab === 'mentions' && compact ? <CompactMentions source={{ ...source, list: visible }} only={only} setOnly={setOnly} onJump={onJump} hidden={hidden} />
-        : tab === 'mentions' ? <StillRows className="panel-body" ref={mentionBody} {...inboxRows}>{error && <InboxRead line error={error} retry={source.retry} />}{hidden ? <Empty icon="at" title="No mentions match your filters" /> : <MentionCards list={visible ?? []} place={returning.current?.id} onJump={jumpFromCard} unread={unread} onDismiss={canDismiss ? dismiss : undefined} />}</StillRows> : tab === 'unreads' ? (
+        : tab === 'mentions' ? <StillRows className="panel-body" ref={mentionBody} {...inboxRows}>{error && <InboxRead line error={error} retry={source.retry} />}{hidden ? <Empty icon="at" title="No mentions match your filters" /> : <MentionCards list={visible ?? []} place={returning.current?.id} onJump={jumpFromCard} unread={unread} onDismiss={dismissHere} />}</StillRows> : tab === 'unreads' ? (
           <StillRows className="panel-body" {...inboxRows}>
           <Unreads chats={chats} onJump={onJump} />
         </StillRows>
@@ -1955,7 +1957,7 @@ export function InboxPanel({ onClose, onJump, onOpen, onForm, guildId, start, op
               Mentions <span className="num">{visible!.length}{(list?.length ?? 0) >= MENTIONS_AT_MOST ? '+' : ''}</span>
             </h3>
         )}
-          {desktop && visible?.length ? <MentionCards list={visible} onJump={onJump} unread={unread} onDismiss={canDismiss ? dismiss : undefined} /> : visible?.map((m) => <MentionRow key={m.message.id} m={m} unread={unread(m)} onJump={onJump} showServer {...(canDismiss && { onDismiss: dismiss })} />)}
+          {desktop && visible?.length ? <MentionCards list={visible} onJump={onJump} unread={unread} onDismiss={dismissHere} /> : visible?.map((m) => <MentionRow key={m.message.id} m={m} unread={unread(m)} onJump={onJump} showServer {...(canDismiss && { onDismiss: dismiss })} />)}
           {readNote}
         {bookmarks.length > 0 && <PlanList title="Bookmarks" n={bookmarks.length}>{bookmarks.map((b) => <BookmarkRow key={b.message.id} bookmark={b} onJump={onJump} />)}</PlanList>}
         {!readNote && failed && listStatus(failed, !blank)}
@@ -2001,7 +2003,7 @@ function BookmarkRow({ bookmark: b, onJump }: { bookmark: Bookmark; onJump: Jump
     store.upsertReminder({ ...r, message: r.message ?? { content: runWords(b.message.components, b.message.content), author: { id: b.message.author.id, username: b.message.author.username, global_name: b.message.author.global_name ?? null, bot: b.message.author.bot ?? false, writer: b.message.author.writer } } })
     store.notice(`Reminder set for ${remindSaid(r.at)}.`)
   }
-  const removeBookmark = () => current() && void store.toggleBookmark(b.channel.id, b.message.id).catch((e: Error) => { if (current()) setError(failureText(e)) })
+  const removeBookmark = () => current() && void store.removeBookmark(b).catch((e: Error) => { if (current()) setError(failureText(e)) })
   const actions = (
     <>
       {/* Remind me: a reminder about this message, as the message's own menu makes. */}

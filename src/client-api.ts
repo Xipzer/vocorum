@@ -1110,7 +1110,9 @@ export class ClientApi {
     if ((params = match('/client/channels/:id/pins/:mid', pathname)) && (method === 'PUT' || method === 'DELETE')) {
       const message = await this.messageIn(v, params['id']!, params['mid']!)
       if (!(await this.hub.access.can(v.userId, params['id']!, P.MANAGE_MESSAGES)) && !(await this.hub.access.can(v.userId, params['id']!, P.PIN_MESSAGES))) throw new HttpError(403, 'You cannot pin messages here')
-      await this.hub.twin.simulateUserPin({ channelId: message.channelId, messageId: message.id, userId: v.userId, pinned: method === 'PUT' })
+      // `undo`: unpinned by mistake. It is pinned as before, not anew: the chat says nothing.
+      const { undo } = method === 'PUT' ? await readJson<{ undo?: unknown }>(req) : {}
+      await this.hub.twin.simulateUserPin({ channelId: message.channelId, messageId: message.id, userId: v.userId, pinned: method === 'PUT', quiet: undo === true })
       return send(204, undefined)
     }
     // Bookmarks (Discord's saved messages): private, on every device of this person.
@@ -1121,7 +1123,9 @@ export class ClientApi {
         return send(204, undefined)
       }
       const message = await this.messageIn(v, params['id']!, params['mid']!, P.READ_MESSAGE_HISTORY)
-      const added = await this.hub.store.setBookmark(v.userId, message.channelId, message.id, true)
+      // `undo`: when it was saved, for one taken away by mistake: it stands where it stood.
+      const { undo } = await readJson<{ undo?: unknown }>(req), was = typeof undo === 'string' ? Date.parse(undo) : NaN
+      const added = await this.hub.store.setBookmark(v.userId, message.channelId, message.id, true, was <= Date.now() ? was : undefined)
       const [entry] = await this.bookmarks(v, message.id)
       if (!entry && !added) throw new HttpError(400, `You can keep ${BOOKMARKS_MAX} bookmarks. Remove one to save another.`)
       if (!entry) throw new HttpError(404, 'Unknown message')

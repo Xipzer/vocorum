@@ -1090,8 +1090,10 @@ export const api = {
   // One channel or thread by id: also one no list shows (a test fixture), opened by its link.
   channel: (channelId: string) => call<ChannelIn>(`/client/channels/${channelId}`),
   bookmarks: () => call<{ bookmarks: Bookmark[] }>('/client/bookmarks'),
-  bookmark: (channelId: string, messageId: string, on: boolean) => repeated<Bookmark | undefined>(`/client/bookmarks/${channelId}/${messageId}`, { method: on ? 'PUT' : 'DELETE' }),
-  pin: (channelId: string, messageId: string, on: boolean) => repeated(`/client/channels/${channelId}/pins/${messageId}`, { method: on ? 'PUT' : 'DELETE' }),
+  /** `undo`: when it had been saved, for one that comes back to its place. */
+  bookmark: (channelId: string, messageId: string, on: boolean, undo?: string) => repeated<Bookmark | undefined>(`/client/bookmarks/${channelId}/${messageId}`, { method: on ? 'PUT' : 'DELETE', ...(undo && { json: { undo } }) }),
+  /** `undo`: pinned again as it was, with nothing said in the chat. */
+  pin: (channelId: string, messageId: string, on: boolean, undo?: true) => repeated(`/client/channels/${channelId}/pins/${messageId}`, { method: on ? 'PUT' : 'DELETE', ...(undo && { json: { undo } }) }),
   overview: (signal?: AbortSignal) => call<{ machines: MachineSummary[]; sessions: SessionSummary[]; server_time_ms?: number }>('/client/overview', { signal }),
   markRead: (read: Record<string, string>, keepalive = false, viewer?: string) => call('/client/read', { method: 'PUT', json: { read, viewer }, keepalive }),
   routines: () => call<{ machines: MachineRoutines[] }>('/client/routines'),
@@ -1103,6 +1105,8 @@ export const api = {
   editScheduled: (id: string, content: string, was: string) => call<Schedule>('/client/schedules/' + id, { method: 'PATCH', json: { content, was } }),
   // A scheduled message that failed, sent now or at a time. again: he looked, and it may go although it may have been sent.
   resend: (id: string, at: number | 'now', expect: ScheduleOccurrence, again: boolean) => call<Schedule>('/client/schedules/' + id, { method: 'PATCH', json: { at, expect, ...(again && { may_have_sent: true }) } }),
+  /** A reminder that had come or a message that was not sent, dismissed by mistake. */
+  undismiss: (id: string) => repeated<Schedule>('/client/schedules/' + id, { method: 'PATCH', json: { undo: true } }),
   snooze: (id: string, at: number, expectedStatus?: number, expect?: ScheduleOccurrence) => call<Schedule>('/client/schedules/' + id, { method: 'PATCH', json: { at, ...(expect && { expect }) } }, expectedStatus),
   dms: () => call<{ channels: ChannelIn[] }>('/client/dms'),
   machineProjects: (target: ProjectMachine) => projectRequest<MachineProjects>(target),

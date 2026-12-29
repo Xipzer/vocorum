@@ -1613,8 +1613,7 @@ const MessageItem = memo(function MessageItem({
   // Unpin stays a direct action, including when the connection is recovering.
   const changePin = (at: SheetAt | null) => {
     const pin = !message.pinned
-    const apply = () => void orNotDone(api.pin(channelId, message.id, pin), pin ? 'The message was not pinned.' : 'The message was not unpinned.')
-      .then(() => { if (pin) store.countTip('pin', true) })
+    const apply = () => void (pin ? orNotDone(api.pin(channelId, message.id, true), 'The message was not pinned.').then(() => store.countTip('pin', true)) : store.unpin(channelId, message.id))
       .catch(onError)
     // Shift held (the Shift bar), as Discord's: at once, without asking.
     if (!pin || !at) return apply()

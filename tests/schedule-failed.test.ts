@@ -44,6 +44,24 @@ test('a failed message is dismissed; a second time changes nothing', async () =>
   expect(await posted('Put away')).toBe(0)
 })
 
+test('one dismissed by mistake is what it was, for its owner alone, and is not sent by it', async () => {
+  const id = await failed('Back again'), was = await row(id)
+  const back = (who: string) => owner.fetch(`/client/schedules/${who}`, { method: 'PATCH', json: { undo: true } })
+  await drop(id)
+  expect((await back(id)).status).toBe(200)
+  expect(await row(id)).toEqual(was)
+  // The answer was lost and it is asked again.
+  expect((await back(id)).status).toBe(200)
+  await t.hub.schedules.runDue(Date.now() + 48 * HOUR)
+  expect(await posted('Back again')).toBe(0)
+  await t.hub.store.db.execute({ sql: "UPDATE schedules SET user_id = 'another' WHERE id = ?", args: [id] })
+  expect((await back(id)).status).toBe(404)
+  // Cancelled before its time is not dismissed: that is made anew.
+  const waits = await make({ kind: 'message', content: 'Not this way', at: Date.now() + HOUR })
+  await drop(waits.id)
+  expect((await back(waits.id)).status).toBe(404)
+})
+
 test('a failed message moved to a new time is sent once then', async () => {
   const id = await failed('Try later')
   const at = Date.now() + 2 * HOUR

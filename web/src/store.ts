@@ -4824,6 +4824,28 @@ class Store {
     if (!this.data.bookmarks) this.set({ bookmarks: [bookmark] })
   }
 
+  /** Taken off his list, where the message itself is not at hand to be saved again: it can come back to its place. */
+  async removeBookmark(row: Bookmark) {
+    const viewer = this.viewerGuard(), channel = row.channel.id, message = row.message.id
+    await this.toggleBookmark(channel, message)
+    if (!viewer() || this.data.bookmarks?.some((b) => b.message.id === message)) return
+    this.notice('Bookmark removed', { label: 'Undo', run: () => {
+      if (!viewer()) return
+      void orNotDone(api.bookmark(channel, message, true, row.saved_at), 'The bookmark is not back.')
+        .then((saved) => { if (viewer() && saved) this.upsertBookmark(saved) }, (e) => { if (viewer()) this.failed(e) })
+    } })
+  }
+
+  /** `done` once the hub has it. Where it stood it can come back to, with nothing said in the chat. */
+  async unpin(channelId: string, messageId: string, done?: () => void) {
+    const viewer = this.viewerGuard()
+    await orNotDone(api.pin(channelId, messageId, false), 'The message was not unpinned.')
+    done?.()
+    if (viewer()) this.notice('Message unpinned', { label: 'Undo', run: () => {
+      if (viewer()) void orNotDone(api.pin(channelId, messageId, true, true), 'The message is not pinned again.').catch((e) => { if (viewer()) this.failed(e) })
+    } })
+  }
+
   async toggleBookmark(channelId: string, messageId: string) {
     const epoch = this.accountEpoch
     const was = this.data.bookmarks?.find((b) => b.message.id === messageId)
@@ -4905,11 +4927,11 @@ class Store {
         const reply = await api.forget(id, 200, expect)
         if (!viewer()) return
         const confirmed = !!reply && typeof reply === 'object' && 'cancelled' in reply && reply.cancelled === id
-        // One that had not come yet can come back; a fired one was read. The hub's event may have taken the row already.
-        if (confirmed && row.source?.status === 'pending') this.notice('Reminder cancelled', { label: 'Undo', run: () => {
+        // The hub's event may have taken the row already.
+        if (confirmed && row.source) this.notice(row.source.status === 'pending' ? 'Reminder cancelled' : 'Reminder done', { label: 'Undo', run: () => {
           if (!viewer()) return
-          api.remind({ channel_id: row.channel_id, message_id: row.message_id, at: row.at, ...(row.note && { content: row.note }) })
-            .then(s => { if (viewer()) this.upsertReminder(toReminder(s)) }, e => { if (viewer()) this.fail(because('The reminder is not back.', e)) })
+          const back = row.source!.status !== 'pending' ? api.undismiss(id) : api.remind({ channel_id: row.channel_id, message_id: row.message_id, at: row.at, ...(row.note && { content: row.note }) })
+          back.then(s => { if (viewer()) this.upsertReminder(toReminder(s)) }, e => { if (viewer()) this.fail(because('The reminder is not back.', e)) })
         } })
         if (!current()) return
         if (!confirmed) throw new Error('The hub did not confirm this removal.')

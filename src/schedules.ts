@@ -392,6 +392,16 @@ export class Schedules {
     return { cancelled: id }
   }
 
+  // What was dismissed is again what it was: a reminder that came, or a message that was not sent. Nothing is sent by it.
+  private async undismiss(userId: string, id: string) {
+    await this.db.batch([{ sql: "UPDATE schedules SET status = CASE WHEN kind = 'reminder' THEN 'done' ELSE 'failed' END WHERE id = ? AND user_id = ? AND status = 'dismissed'", args: [id, userId] }, bump(userId)], 'write')
+    // Also where it stood already: the answer to the first try was lost.
+    const [s] = await this.withMessages(userId, await this.rows(`id = ? AND user_id = ? AND ${OPEN}`, [id, userId]))
+    if (!s) throw new HttpError(404, 'Unknown schedule')
+    this.changed(userId, id)
+    return s
+  }
+
   // New words for a message that waits, repeats or failed. The time stays, and nothing is sent by it.
   // `was`: the words the person edited, so a change made meanwhile on another device is not lost.
   private edit(userId: string, id: string, content: string, was: string | null) {
@@ -592,8 +602,10 @@ export class Schedules {
       return this.inOrder(v.userId, id, () => this.current(v.userId, id, () => this.cancel(v.userId, id, expect)))
     }
     // New words for a message, or a new time: snoozes a fired reminder (back to pending), or moves a one-off that is pending or failed.
+    // `undo`: dismissed by mistake.
     if (params && method === 'PATCH') {
       const body = await readJson(req, TEXT_LIMIT)
+      if (body['undo'] === true) return this.inOrder(v.userId, params['id']!, () => this.undismiss(v.userId, params['id']!))
       if (body['content'] !== undefined) return this.edit(v.userId, params['id']!, messageText(body['content']), typeof body['was'] === 'string' ? body['was'] : null)
       // 'now' is by the hub's clock: a device's own can be ahead or behind.
       const at = body['at'] === 'now' ? Date.now() : typeof body['at'] === 'number' ? body['at'] : typeof body['at'] === 'string' ? Date.parse(body['at']) : NaN

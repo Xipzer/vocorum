@@ -120,7 +120,7 @@ async function cancel(row: Schedule, target: Target) {
     if (!viewer()) return
     const confirmed = !!answer && typeof answer === 'object' && 'cancelled' in answer && answer.cancelled === row.id
     // The hub's event can take the row away before this answer: he pressed, so he is offered it either way.
-    if (confirmed && row.status === 'pending') store.notice('Scheduled message cancelled', { label: 'Undo', run: () => void scheduleAgain(row, viewer) })
+    if (confirmed) store.notice(row.status === 'pending' ? 'Scheduled message cancelled' : 'Message dismissed', { label: 'Undo', run: () => void (row.status === 'pending' ? scheduleAgain : backInList)(row, viewer) })
     if (!occurrence || receipt) return
     if (!confirmed) {
       if (attributable()) target.error = 'The hub did not confirm this cancellation.'
@@ -154,6 +154,17 @@ async function cancel(row: Schedule, target: Target) {
       if (latest.status === 'done') store.fail('Not cancelled: already posted.')
       else if (latest.last_run_at !== row.last_run_at && /^posted\b/.test(latest.last_result ?? '')) store.fail('Not cancelled: this one was already posted.')
     }
+  }
+}
+
+// One that was not sent, dismissed a moment ago: it stands there again as not sent, its words with it.
+async function backInList(row: Schedule, viewer: () => boolean) {
+  if (!viewer()) return
+  try {
+    const back = await api.undismiss(row.id)
+    if (viewer()) store.upsertScheduled(back)
+  } catch (error) {
+    if (viewer()) store.fail(because('The message is not back.', error))
   }
 }
 
@@ -247,8 +258,14 @@ async function save(id: string, edit: Edit) {
   }
 }
 function leave(id: string) {
+  const edit = edits.get(id)
   edits.delete(id)
   changed()
+  if (edit && edit.text !== edit.was) store.notice('Changes not saved', { label: 'Undo', run: () => {
+    if (!edit.viewer() || edits.has(id)) return
+    edits.set(id, edit)
+    changed()
+  } }, { plain: true })
 }
 export type ScheduledWords = { id: string; channel: string; text: string; busy: boolean; error?: string; onText: (text: string) => void; onSave: () => void; onCancel: () => void }
 export function useScheduledEdits() {
