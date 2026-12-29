@@ -124,7 +124,7 @@ export class FriendJobs {
       'CREATE TABLE IF NOT EXISTS friend_record (friend TEXT NOT NULL, n INTEGER NOT NULL, at INTEGER NOT NULL, job TEXT NOT NULL, what TEXT NOT NULL, sum TEXT NOT NULL, theirs TEXT, PRIMARY KEY (friend, n))',
     ].map((sql) => ({ sql, args: [] })), 'write')
     for (const r of (await this.db.execute('SELECT * FROM friend_levels')).rows) this.levels.set(String(r['friend']), String(r['level']) as Level)
-    for (const r of (await this.db.execute('SELECT * FROM friend_shares')).rows) this.shares.set(String(r['id']), { id: String(r['id']), friend: String(r['friend']), machine: String(r['machine']), folder: String(r['folder']), name: String(r['name']), show: JSON.parse(String(r['show'])) as string[], chat: r['chat'] == null ? null : String(r['chat']) })
+    for (const r of (await this.db.execute('SELECT * FROM friend_shares ORDER BY rowid')).rows) this.shares.set(String(r['id']), { id: String(r['id']), friend: String(r['friend']), machine: String(r['machine']), folder: String(r['folder']), name: String(r['name']), show: JSON.parse(String(r['show'])) as string[], chat: r['chat'] == null ? null : String(r['chat']) })
     const text = (v: unknown) => (v == null ? null : String(v))
     const num = (v: unknown) => (v == null ? null : Number(v))
     for (const r of (await this.db.execute({ sql: "SELECT * FROM friend_jobs WHERE state IN ('asked', 'open', 'draft') OR asked > ?", args: [Date.now() - LIMITS.keep] })).rows) {

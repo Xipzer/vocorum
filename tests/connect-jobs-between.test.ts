@@ -68,7 +68,7 @@ test('a wrong press on Remove: the same share again in its place; one that is wo
   await expect(ask()).rejects.toThrow()
   expect((await hand(`folders/${id}/back`)).work.folders).toEqual(was)
   // As it is read at the next start.
-  expect((await sam.hub.store.db.execute('SELECT id FROM friend_shares')).rows.map((r) => r['id'])).toEqual(was.map((x: { id: string }) => x.id))
+  expect((await sam.hub.store.db.execute('SELECT id FROM friend_shares ORDER BY rowid')).rows.map((r) => r['id'])).toEqual(was.map((x: { id: string }) => x.id))
   await expect(hand(`folders/${id}/back`)).rejects.toThrow()
   // Shared anew before Undo: once, not twice.
   await hand(taken, 'DELETE'); await hand('folders', 'POST', { folder: shop })
