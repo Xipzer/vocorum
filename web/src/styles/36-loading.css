@@ -115,6 +115,10 @@ li.fetching-room { grid-column: 1 / -1; height: 64px; list-style: none; }
     visibility: hidden;
     animation: mark-rest calc(var(--mark-wait) + 373ms);
   }
+  /* The first arm waits out of sight too: its round end alone would be a dot on the V at rest. */
+  & .mark-rest + .mark-arm { --before: -36% -60%; }
+  & .mark-rest + .mark-arm > svg { --before: 36% 60%; }
+  & .mark-rest + .mark-arm, & .mark-rest + .mark-arm > svg { animation-name: mark-draw-on; }
 }
 [data-mark][data-theme='light'] .splash .mark-rest { stroke: #6b6d76; }
 @keyframes mark-rest { from, to { visibility: visible; } }

@@ -148,15 +148,22 @@ for (const [theme, colour] of [['onyx', 'rgb(255, 255, 255)'], ['light', 'rgb(10
     await q.addInitScript(() => Object.assign(window, { vocorumShell: { place: 1, mark: 1 } }))
     await q.goto(f.origin)
     expect(await q.locator('.splash .mark-rest').evaluate((el) => getComputedStyle(el).stroke)).toBe(colour)
+    // Drawn anew and held: a move that is over is not among an element's any more, and cannot be put back to its beginning.
+    await q.evaluate(() => { const mark = document.querySelector('.splash .mark')!, anew = mark.cloneNode(true) as Element; mark.replaceWith(anew); for (const a of anew.getAnimations({ subtree: true })) a.pause() })
     const { width, height } = q.viewportSize()!, clip = { x: width / 2 - 100, y: height / 2 - 100, width: 200, height: 200 }
     const ink = async (ms: number) => {
       await q.evaluate((ms) => { for (const a of document.querySelector('.splash')!.getAnimations({ subtree: true })) { a.pause(); a.currentTime = ms } }, ms)
       const { data, info } = await sharp(await q.screenshot({ clip, animations: 'allow' })).removeAlpha().raw().toBuffer({ resolveWithObject: true })
       const at: number[][] = []
+      let line = 0
+      for (let i = 0; i < data.length; i += 3) if (Math.max(data[i]!, data[i + 1]!, data[i + 2]!) - Math.min(data[i]!, data[i + 1]!, data[i + 2]!) > 40) line++
       for (let i = 0; i < data.length; i += 3) if (Math.max(...[0, 1, 2].map((c) => Math.abs(data[i + c]! - data[c]!))) > 60) at.push([(i / 3) % info.width, Math.floor(i / 3 / info.width)])
-      return { left: Math.min(...at.map(([x]) => x!)), right: Math.max(...at.map(([x]) => x!)), top: Math.min(...at.map(([, y]) => y!)), bottom: Math.max(...at.map(([, y]) => y!)), many: at.length }
+      return { left: Math.min(...at.map(([x]) => x!)), right: Math.max(...at.map(([x]) => x!)), top: Math.min(...at.map(([, y]) => y!)), bottom: Math.max(...at.map(([, y]) => y!)), many: at.length, line }
     }
-    const [first, half, whole] = [await ink(0), await ink(250), await ink(480)]
+    const [first, waits, half, whole] = [await ink(0), await ink(99), await ink(250), await ink(480)]
+    // Until the app's is gone there is nothing of the line, not even its round end.
+    expect([first.line, waits.line]).toEqual([0, 0])
+    expect(half.line).toBeGreaterThan(300)
     for (const side of ['left', 'right', 'top', 'bottom'] as const) for (const later of [half, whole]) expect(Math.abs(later[side] - first[side]), side).toBeLessThanOrEqual(1)
     for (const later of [half, whole]) expect(Math.abs(later.many / first.many - 1)).toBeLessThan(0.03)
   } finally { await q.unrouteAll({ behavior: 'ignoreErrors' }); await q.context().close() }
