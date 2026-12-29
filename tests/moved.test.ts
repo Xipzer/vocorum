@@ -12,6 +12,7 @@ import { hubPaths, initHub, type HubConfig, type HubPaths } from '../src/config.
 import { Hub } from '../src/hub.ts'
 import { askThere, beforeItRuns, cameFrom, canSave, claim, Moves, readMoved, SAVE, savedOnceMore, settle, STEP_BACK, takeBack } from '../src/moved.ts'
 import { setup } from '../src/setup.ts'
+import { keep, mend } from '../src/last-good.ts'
 import { lastNight } from '../src/last-night.ts'
 import { chooseFolder, unpack } from '../src/night-copy.ts'
 import { RESTIC } from './global-setup.ts'
@@ -304,6 +305,18 @@ test('one that slept while the hub went elsewhere learns it by who has its name'
   expect((await other(() => '127.0.0.2').look())?.others()).toEqual([{ address: '127.0.0.2', port }])
   expect([left, readMoved(there)]).toEqual([[false], { epoch: 3, to: { address: '127.0.0.2', port } }])
 }, 60_000)
+
+test('a broken file never brings back what stood before the last move', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'vocorum-moved-')), file = path.join(root, 'moved.json'), from = { address: '192.0.2.1', port: 17443 }
+  cameFrom({ root }, from)
+  fs.writeFileSync(file, JSON.stringify({ epoch: 2, to: from }))
+  keep({ root })
+  expect(takeBack({ root })).toBe(true)
+  fs.writeFileSync(file, '{ "epo')
+  expect(mend({ root })).toEqual(['moved.json'])
+  expect(readMoved({ root })).toEqual({ epoch: 3, from })
+  fs.rmSync(root, { recursive: true })
+})
 
 test('a backup brings the number; the same hub brought back here keeps what it knew', () => {
   const [a, b] = ['a', 'b'].map((name) => ({ root: fs.mkdirSync(path.join(there.root, name), { recursive: true })! }))

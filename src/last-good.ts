@@ -45,6 +45,8 @@ const KEPT: Kept[] = [
   { files: ['dock-tls.key', 'dock-tls.crt'], good: pair },
   { files: ['dock-sign.key'], good: ([key]) => { try { return !!crypto.createPrivateKey(key!) } catch { return false } } },
   { files: ['backup.json'], good: json() },
+  // Whether this is the hub still, or another computer by now.
+  { files: ['moved.json'], good: json('epoch') },
   { files: ['backup-key'], good: like(/^([0-9A-Z]{5}-){5}[0-9A-Z]{5}\s*$/) },
   { files: ['own-way/at.json'], good: json('address', 'name', 'login') },
   { files: ['discord-app.json'], good: json('client_id', 'client_secret') },

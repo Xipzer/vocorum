@@ -16,6 +16,7 @@ import { HttpError } from './http-error.ts'
 import { caFiles, type CaFiles } from './ca.ts'
 import { MOVED, MOVES } from './charge.ts'
 import { deviceListener, hubPaths, loadConfig, type HubConfig, type HubPaths } from './config.ts'
+import { keep } from './last-good.ts'
 import { tailscale } from './platform.ts'
 import { rehearsal } from './rehearsal.ts'
 import { writeWhole } from './whole-file.ts'
@@ -43,7 +44,11 @@ export function readMoved(paths: Root): Moved | null {
   // One that cannot be read stops the start: it is not the same as none.
   return JSON.parse(fs.readFileSync(file(paths), 'utf8')) as Moved
 }
-const write = (paths: Root, moved: Moved) => writeWhole(file(paths), JSON.stringify(moved))
+function write(paths: Root, moved: Moved) {
+  writeWhole(file(paths), JSON.stringify(moved))
+  // An older copy would say the opposite: two hubs in charge, or none.
+  keep(paths)
+}
 
 /** What a backup brings along of it. Where the same hub was before (`today`), today's stands: one that had stepped back is the
  *  hub again by takeBack alone. On another computer it counts one higher, and tells nobody: a copy may be put there to be looked at. */

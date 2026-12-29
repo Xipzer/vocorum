@@ -18,7 +18,7 @@ const HOW = { empty: () => Buffer.alloc(0), half: (was: Buffer) => was.subarray(
 type How = keyof typeof HOW
 const spoil = (file: string, how: How) => { const left = HOW[how](fs.readFileSync(file)); if (left) fs.writeFileSync(file, left); else fs.rmSync(file) }
 
-const KEYS = ['config.json', 'signing-key', 'admin-token', 'vault-key', 'vapid.json', 'ca/ca.key', 'ca/ca.crt']
+const KEYS = ['config.json', 'moved.json', 'signing-key', 'admin-token', 'vault-key', 'vapid.json', 'ca/ca.key', 'ca/ca.crt']
 const MADE = ['ca/server.key', 'ca/server.crt', 'voice-cert.pem', 'road-lock/this-hub']
 const gone = { pid: 999999, started: 'x:1' }
 // What else lies in the folder of a hub that has been in use, as far as a start or the first look at it reads it.
@@ -40,6 +40,7 @@ describe.skipIf(!fs.existsSync(DIST))('the built hub starts', () => {
     const t = await startTestHub()
     await t.hub.stop()
     const config = initHub(t.paths, { port: 0, privateListener: { address: '127.0.0.1', port: 0, httpPort: 0, names: [NAME], allowedCidrs: ['127.0.0.0/8'] } })
+    fs.writeFileSync(path.join(t.paths.root, 'moved.json'), JSON.stringify({ epoch: 3 }))
     const hub = new Hub({ paths: t.paths, config, port: 0, webDir: `${t.paths.root}/web` })
     await hub.start()
     owner = await pairedDevice(hub)
@@ -91,7 +92,7 @@ describe.skipIf(!fs.existsSync(DIST))('the built hub starts', () => {
   }, 90_000)
 
   test('without a copy too, but for whose hub it is: what is lost is made anew, and said', async () => {
-    const other = await starts(KEYS.slice(1), 'half', { copy: false })
+    const other = await starts(KEYS.slice(2), 'half', { copy: false })
     expect(other).toMatchObject({ home: guildId, sameCa: false, said: expect.stringContaining('the secrets that were saved cannot be read any more') })
     expect(other.secret).toContain('SOME_KEY cannot be read any more: its key is lost. Enter it again.')
     expect(other.vapid).not.toBe(vapid)
