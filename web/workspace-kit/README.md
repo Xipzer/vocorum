@@ -5,14 +5,52 @@ the app's colours and font, tables, buttons, form fields, cards, callouts, chart
 (v2 on), and a bridge for buttons that talk back to the agent. Using it is optional. A page that
 ignores it still works.
 
-The newest version is **v3**: v2 with the Briefing drawn decision first (below, "Briefings").
+The newest version is **v4**: plain HTML, with no class and no style of the page's own, in the app's look (below, "Plain
+HTML"). It is a thin layer over **v3**, which is v2 with the Briefing drawn decision first (below, "Briefings").
 **v2** is v1 and the Briefing, a green go button (`vk-btn-go`), and controls that turn off on an
-earlier version of the page. Name `/kit/v3/` in new pages; pages on `/kit/v1/` and `/kit/v2/` keep
-drawing as they did.
+earlier version of the page. Name `/kit/v4/` in new pages; pages on an earlier
+one keep drawing as they did.
 
 Pages run in a sandboxed iframe on the hub's content host, with no network: no CDNs, no fetch,
 no outside images or fonts. The kit is served by that same host, so it is the one thing a page
 can load besides what it has inline.
+
+## Plain HTML (v4)
+
+```html
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Boats</title>
+<link rel="stylesheet" href="/kit/v4/kit.css">
+<script type="module" src="/kit/v4/kit.js"></script>
+<body class="vk"><main>…</main></body>
+</html>
+```
+
+Five agents asked for five ordinary pages searched the whole disk for the kit's source, read all of it, and still built by
+hand what every page needs. So v4 takes the HTML itself:
+
+| Written | Drawn |
+| --- | --- |
+| `<main>` | The page: its edges, at most 840 wide (`class="vk-page"`: 1200) |
+| `<table>` | A card of rows. Columns of numbers stand at the end; on a phone too narrow for one with long words each row is a block with the columns' names; any other slides in its place, its first column in sight. `class="vk-sortable"` sorts |
+| `<dl>` | Name and value, a row each |
+| `<ul class="vk-rows">` | Rows of one card: `<li><span>Name<small>under it</small></span><button>…</button></li>` |
+| `<article>` | A card |
+| `<details>` | The app's row that folds |
+| `<form>`, `<label>Name <input></label>` | The words over their field; `<input type="checkbox" role="switch">` is the app's switch |
+| `<fieldset>` of radios | A few short words on one line with the accent under the chosen one, else a row each |
+| `<button>` | Grey; the one that sends its form green, and so is `vk-btn-primary` |
+| `<progress>`, `<meter>` | The app's track; a meter is green, amber or red by its `low`, `high` and `optimum` |
+
+A `data-vk-action` says beside itself what became of a press ("Sent.", or why not); a page that says it in its own words calls
+`preventDefault()` on `vk:result`. What he filled in into a form with `data-vk-action` is kept on his device until it is
+sent, over a new version of the page too; passwords and files never are. Nothing is written as capitals, and a graph has
+one hue: a second and third series are white and grey.
+
+Everything below holds for v4 as well, by the same names, but Briefings and comparisons, which the hub and Kimaki make on v3.
 
 ## Use it
 
@@ -23,20 +61,20 @@ can load besides what it has inline.
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Deploy dashboard</title>
-  <link rel="stylesheet" href="/kit/v3/kit.css">
-  <script type="module" src="/kit/v3/kit.js"></script>
+  <link rel="stylesheet" href="/kit/v4/kit.css">
+  <script type="module" src="/kit/v4/kit.js"></script>
 </head>
 <body class="vk">
   <main class="vk-page vk-stack">…</main>
   <script type="module">
-    import { vk } from '/kit/v3/kit.js'
+    import { vk } from '/kit/v4/kit.js'
     vk.chart('#sales', { type: 'bar', labels: ['Mon', 'Tue'], series: [{ name: 'Orders', values: [12, 19] }] })
   </script>
 </body>
 </html>
 ```
 
-- Always name a version (`/kit/v3/`), never `/kit/latest/`: a page is never rebuilt, and a
+- Always name a version (`/kit/v4/`), never `/kit/latest/`: a page is never rebuilt, and a
   pinned version keeps drawing the same for as long as the page exists.
 - Put `class="vk"` on `<body>`. Bare elements inside it (headings, paragraphs, lists, links,
   `code`, `pre`, `kbd`, `blockquote`, `hr`, inputs, selects, textareas, checkboxes, radios) get
@@ -278,6 +316,9 @@ reach the kept copy still draws the page. The page's origin is opaque
 responses need `Access-Control-Allow-Origin: *`.
 
 ## Versions
+
+- v4 holds only what it draws otherwise: `kit.css` imports v3's and `kit.js` v3's script (`kit.js?parts`, the address the hub
+  gives it, `src/page-parts.ts`). A fix in v3 reaches both. The hub's answer to a page on an earlier version names the newest.
 
 - `web/workspace-kit/v<N>/` is the source of version N, committed as served. `pnpm build:web`
   copies every version folder to `web/dist/workspace-kit/v<N>/` and writes

@@ -1,0 +1,204 @@
+/* Vocorum Workspace kit v4: plain HTML in the app's look. A layer over v3, whose tokens, classes, viewer and bridge it
+   keeps: what v3 leaves as the browser draws it (a table, a button, a fold, a form) has the app's form here, its headings
+   and labels are written as sentences, the button that acts is green, and on a phone its letters and corners are the
+   app's on a phone. Bare elements weigh one element (:where), so a class or a page's own rule beats them. */
+@import url('../v3/kit.css');
+
+:root {
+  --vk-switch-w: 48px;
+  --vk-switch-h: 24px;
+  --vk-knob: 16px;
+  /* One thing drawn has the accent. What is laid beside it is white and grey: no hue that says only which it is. */
+  --vk-series-2: var(--vk-text-strong);
+  --vk-series-3: var(--vk-text-quiet);
+}
+:root[data-theme] { --vk-series-3: var(--vk-text-quiet); }
+@media (max-width: 599px) and (pointer: coarse) {
+  :root {
+    --vk-body: 16px;
+    --vk-body-line: 24px;
+    --vk-r-card: 12px;
+    --vk-switch-w: 56px;
+    --vk-switch-h: 28px;
+    --vk-knob: 20px;
+  }
+}
+
+/* ===== Page and words */
+/* No word is wider than the page. A table's cells keep their words whole, and the table slides. */
+.vk { overflow-wrap: anywhere; accent-color: var(--vk-accent); }
+:where(.vk) > main:not([class]) { max-width: 840px; margin: 0 auto; padding: 24px; }
+@media (max-width: 599px) {
+  :where(.vk) > main:not([class]) { padding: 16px; }
+  :where(.vk) h1 { font-size: 22px; line-height: 28px; }
+}
+:where(.vk) h2 { margin-top: 32px; }
+:where(.vk) :is(h4, h5, h6) { font-size: 14px; line-height: 18px; letter-spacing: 0; text-transform: none; }
+:where(.vk) :is(h1, h2, h3, h4, h5, h6) + :is(h2, h3, h4) { margin-top: 12px; }
+:where(.vk) :is(p, ul:not([class]), ol, blockquote) { max-width: 72ch; }
+:where(.vk > main:not(.vk-stack), .vk section) > :where(.vk-grid, .vk-grid-2, .vk-grid-3, .vk-grid-4, .vk-chart, .vk-card, .vk-row, .vk-table-wrap, progress, meter) { margin-bottom: 16px; }
+:where(.vk) hr { height: 0; border-top: 1px solid var(--vk-line-raised); background: none; }
+:where(.vk) mark { border-radius: var(--vk-r-inline); background: rgb(var(--vk-accent-rgb) / 0.3); color: inherit; }
+:where(.vk) figure { margin: 0 0 12px; }
+:where(.vk) :is(figcaption, caption) { padding: 4px 0; color: var(--vk-text-muted); font-size: 13px; line-height: 18px; text-align: start; }
+:where(.vk) img { height: auto; border-radius: var(--vk-r-control); vertical-align: middle; }
+/* A drawing of the page's own: what names no colour is a word's colour, never black on black. */
+:where(.vk) svg:not([fill]) { fill: currentColor; }
+.vk-stat-label { font-size: 13px; line-height: 18px; font-weight: 400; letter-spacing: 0; text-transform: none; }
+
+/* A card: <article>, or vk-card. */
+:where(.vk) article { min-width: 0; margin: 0 0 12px; padding: 16px; border: 1px solid var(--vk-line-card); border-radius: var(--vk-r-card); background: var(--vk-card); }
+:where(.vk article) > :first-child { margin-top: 0; }
+:where(.vk article) > :last-child { margin-bottom: 0; }
+
+/* ===== Rows of one card. <dl> for a name and its value, <ul class="vk-rows"> for things with words under them and what
+   stands at the end: a value, a badge, a button. */
+:where(.vk) dl,
+.vk-rows { display: grid; grid-template-columns: fit-content(60%) minmax(0, 1fr); margin: 0 0 12px; padding: 0; border: 1px solid var(--vk-line-card); border-radius: var(--vk-r-card); background: var(--vk-card); list-style: none; }
+:where(.vk) :is(dt, dd) { margin: 0; padding: 9px 12px; border-top: 1px solid var(--vk-line-card); }
+:where(.vk) dt { color: var(--vk-text-muted); }
+:where(.vk) dd { color: var(--vk-text-strong); text-align: end; font-variant-numeric: tabular-nums; }
+:where(.vk) dd + dd { grid-column: 2; padding-top: 0; border-top: 0; }
+:where(.vk) dl > div { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; }
+:where(.vk) dl > :is(dt, dd):is(:first-child, :first-child + dd),
+:where(.vk) dl > div:first-child > :is(dt, dd) { border-top: 0; }
+.vk-rows { display: block; }
+.vk-rows > li { display: flex; align-items: center; gap: 12px; min-height: 44px; margin: 0; padding: 9px 12px; }
+.vk-rows > li + li { border-top: 1px solid var(--vk-line-card); }
+.vk-rows > li > :first-child { flex: 1; min-width: 0; }
+.vk-rows > li > :not(:first-child) { flex: 0 1 auto; margin: 0; }
+.vk-rows > li > :is(.vk-badge, .vk-pill) { min-width: 0; max-width: 50%; overflow: hidden; }
+.vk-rows small { display: block; font-size: 13px; line-height: 18px; }
+:is(article, .vk-card, .vk details) > :is(dl, .vk-rows, table):not(.vk-table-scrolls) { border: 0; border-radius: 0; background: none; }
+:is(article, .vk-card) > .vk-rows > li { padding-inline: 0; }
+:is(article, .vk-card) > dl :is(dt, dd):first-of-type,
+:is(article, .vk-card) > dl dt { padding-inline-start: 0; }
+:is(article, .vk-card) > dl dd { padding-inline-end: 0; }
+
+/* ===== Tables. kit.js marks what a column holds: numbers (vk-is-num) and long words (vk-is-long). */
+:where(.vk) table { width: 100%; margin: 0 0 12px; border: 1px solid var(--vk-line-card); border-spacing: 0; border-collapse: separate; border-radius: var(--vk-r-card); background: var(--vk-card); font-size: 14px; line-height: 20px; }
+:where(.vk) :is(th, td) { overflow-wrap: break-word; padding: 8px 12px; border-top: 1px solid var(--vk-line-card); text-align: start; vertical-align: top; }
+:where(.vk) table > :first-child > tr:first-child > *,
+:where(.vk) table > caption + * > tr:first-child > * { border-top: 0; }
+:where(.vk) tbody th { font-weight: 400; }
+:where(.vk) :is(tbody th, td:first-child) { color: var(--vk-text-strong); }
+:where(.vk) thead th,
+.vk-table thead th { color: var(--vk-text-muted); font-size: 13px; line-height: 18px; font-weight: 400; letter-spacing: 0; text-transform: none; vertical-align: bottom; }
+:where(.vk) tfoot :is(th, td) { color: var(--vk-text-strong); font-weight: 600; }
+:where(.vk) .vk-is-num { text-align: end; white-space: nowrap; font-variant-numeric: tabular-nums; }
+:where(.vk) .vk-is-short { white-space: nowrap; }
+:where(.vk) .vk-is-long { min-width: 200px; }
+.vk-table-wrap > .vk-table { margin: 0; border: 0; border-radius: 0; background: none; }
+.vk-table :is(th, td) { border-top: 0; }
+/* A column of the name stays in sight while the others slide. */
+:is(.vk-table-scrolls, .vk-table-wrap > table) > :is(thead, tbody) > tr > :first-child { position: sticky; inset-inline-start: 0; z-index: 1; min-width: 96px; max-width: 45vw; background: var(--vk-card); white-space: normal; }
+.vk-table .vk-is-long { white-space: normal; }
+:is(article, .vk-card) > table > * > tr > :first-child { padding-inline-start: 0; }
+:is(article, .vk-card) > table > * > tr > :last-child { padding-inline-end: 0; }
+/* On a page too narrow for a table with long words, each row is a block: its name, then what the columns say of it. */
+.vk .vk-table-rows,
+.vk .vk-table-rows > tbody { display: block; }
+.vk .vk-table-rows > :is(thead, caption) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.vk .vk-table-rows > tbody > tr { display: flex; flex-wrap: wrap; gap: 2px 16px; padding: 10px 12px; border-top: 1px solid var(--vk-line-card); }
+.vk .vk-table-rows > tbody > tr:first-child { border-top: 0; }
+.vk .vk-table-rows > tbody > tr > * { overflow-wrap: anywhere; min-width: 0; padding: 0; border: 0; text-align: start; white-space: normal; }
+.vk .vk-table-rows > tbody > tr > :is(:first-child, .vk-is-long) { flex: 1 0 100%; }
+.vk .vk-table-rows > tbody > tr > :first-child { font-weight: 600; }
+.vk .vk-table-rows > tbody > tr > [data-vk-column]:not(:empty)::before { content: attr(data-vk-column) ' '; color: var(--vk-text-muted); }
+.vk .vk-table-rows > tbody > tr > :empty { display: none; }
+
+/* ===== Buttons: a plain one is grey. The one that sends its form is green, and so is vk-btn-primary: green acts, the
+   accent shows what is chosen. */
+:where(.vk) button:where(:not([class], [role])),
+:where(.vk) input:where([type='submit'], [type='button'], [type='reset']):where(:not([class])),
+:where(.vk) ::file-selector-button {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  position: relative; min-height: var(--vk-control); min-width: 0; padding: 6px var(--vk-control-pad);
+  border: 0; border-radius: var(--vk-r-control); background: var(--vk-secondary-fill); color: var(--vk-text-strong);
+  font: 500 14px/18px var(--vk-font); max-width: 100%; cursor: pointer;
+  transition: background-color var(--vk-fast), opacity var(--vk-fast);
+}
+:where(.vk) button:where(:not([class], [role])):active { background: var(--vk-fill-press); }
+:where(.vk form) :is(button:where(:not([class], [role], [type='button'], [type='reset'])), input:where([type='submit']:not([class]))) { min-height: 40px; min-width: 100px; padding: 6px 16px; background: var(--vk-success-button); color: var(--vk-on-ok); font-weight: 600; box-shadow: var(--vk-button-ring); }
+:where(.vk form) button:where(:not([class], [role], [type='button'], [type='reset'])):active { background: color-mix(in srgb, var(--vk-success-button), #000 20%); }
+:where(.vk) button:where(:not([class], [role])):disabled { opacity: 0.5; cursor: not-allowed; }
+:where(.vk) button:where(:not([class], [role]))[aria-busy='true'] { opacity: 0.7; cursor: progress; }
+.vk-btn-primary { background: var(--vk-success-button); color: var(--vk-on-ok); box-shadow: var(--vk-button-ring); }
+.vk-btn-primary:hover:not(:disabled) { background: color-mix(in srgb, var(--vk-success-button), #000 12%); }
+.vk-btn-primary:active:not(:disabled) { background: color-mix(in srgb, var(--vk-success-button), #000 20%); }
+@media (hover: hover) {
+  :where(.vk) button:where(:not([class], [role])):hover:not(:disabled) { background: var(--vk-secondary-hover); }
+  :where(.vk form) button:where(:not([class], [role], [type='button'], [type='reset'])):hover:not(:disabled) { background: color-mix(in srgb, var(--vk-success-button), #000 12%); }
+}
+@media (pointer: coarse) {
+  :where(.vk) button:where(:not([class], [role]))::after { content: ''; position: absolute; inset: min(0px, calc((100% - 44px) / 2)); }
+}
+
+/* ===== Forms: a label over its field, a mark beside its words. */
+:where(.vk) form { display: flex; flex-direction: column; align-items: flex-start; gap: 16px; max-width: 560px; margin: 0 0 12px; }
+:where(.vk) form > * { max-width: 100%; margin-block: 0; }
+:where(.vk) form > :is(label, fieldset, div, .vk-field, input, select, textarea) { width: 100%; }
+.vk-form { align-items: stretch; }
+:where(.vk) label:has(> :is(select, textarea, input:not([type='checkbox'], [type='radio']))) { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+:where(.vk) :is(label, legend),
+.vk-label { padding: 0; color: var(--vk-text); font-size: 14px; line-height: 18px; font-weight: 500; }
+:where(.vk) label:has(> :is([type='checkbox'], [type='radio'])) { display: flex; align-items: center; gap: 8px; min-height: 24px; font-weight: 400; cursor: pointer; }
+:where(.vk) label > small { font-weight: 400; }
+:where(.vk) fieldset { display: flex; flex-direction: column; gap: 8px; min-width: 0; margin: 0; padding: 0; border: 0; }
+:where(.vk) legend { margin-bottom: 8px; }
+:where(.vk) input[type='file'] { height: auto; padding: 0; border: 0; background: none; color: var(--vk-text-muted); font-size: 14px; }
+:where(.vk) ::file-selector-button { margin-inline-end: 10px; }
+:where(.vk) input[type='color'] { width: 48px; height: var(--vk-control); padding: 2px; border: 1px solid var(--vk-field-line); border-radius: var(--vk-r-control); background: var(--vk-field-bg); }
+:where(.vk) input[type='range'] { width: 100%; margin: 6px 0; }
+/* On or off, at once: <input type="checkbox" role="switch">, the app's switch at the end of its row. */
+.vk input[role='switch'] { position: relative; order: 1; width: var(--vk-switch-w); height: var(--vk-switch-h); margin-inline-start: auto; border: 1px solid var(--vk-line-raised); border-radius: 99px; background: var(--vk-bg-0); }
+.vk input[role='switch']::before { content: ''; position: absolute; top: 50%; inset-inline-start: calc((var(--vk-switch-h) - var(--vk-knob)) / 2 - 1px); width: var(--vk-knob); height: var(--vk-knob); margin: 0; border: 0; border-radius: 50%; background: #fff; transform: translateY(-50%); transition: inset-inline-start var(--vk-fast); }
+.vk input[role='switch']:checked { border-color: transparent; background: var(--vk-accent); }
+.vk input[role='switch']:checked::before { inset-inline-start: calc(var(--vk-switch-w) - var(--vk-knob) - (var(--vk-switch-h) - var(--vk-knob)) / 2 - 1px); background: var(--vk-accent-ink); }
+/* One of a few: words on one line, the accent under the chosen one (kit.js, where a fieldset's radios fit on a line). */
+.vk .vk-one-of { flex-flow: row wrap; gap: 0 20px; }
+.vk .vk-one-of > legend { margin-bottom: 0; }
+.vk .vk-one-of > label { position: relative; min-height: 32px; border-bottom: 2px solid var(--vk-line-raised); color: var(--vk-text-muted); font-weight: 500; }
+.vk .vk-one-of > label:has(:checked) { border-color: var(--vk-accent); color: var(--vk-text-strong); }
+.vk .vk-one-of > label > input { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; border-radius: var(--vk-r-inline); background: none; }
+.vk .vk-one-of > label > input::before { content: none; }
+@media (pointer: coarse) {
+  :where(.vk) label:has(> :is([type='checkbox'], [type='radio'])),
+  .vk .vk-one-of > label { min-height: 44px; }
+  :where(.vk) fieldset { gap: 0; }
+  :where(.vk) label, :where(.vk) legend, .vk-label { font-size: 16px; line-height: 20px; }
+}
+/* What became of it, beside the button or at the form's foot, whose line is kept free. */
+.vk-said { color: var(--vk-text-muted); font-size: 13px; line-height: 18px; }
+.vk-said[data-state='sent'] { color: var(--vk-ok-text); }
+.vk-said[data-state='failed'] { color: var(--vk-danger-text); }
+:where(button, a) + .vk-said { margin-inline-start: 10px; }
+:where(form) > .vk-said { min-height: 18px; margin: -8px 0 0; }
+
+/* ===== A fold: the app's row with its arrow at the end. */
+:where(.vk) details { margin: 0 0 12px; border: 1px solid var(--vk-line-card); border-radius: var(--vk-r-card); background: var(--vk-card); }
+:where(.vk) details > :not(summary) { margin-inline: 12px; }
+:where(.vk) details > :is(table, dl, .vk-rows) { width: 100%; margin: 0; }
+:where(.vk) details > :is(table, dl, .vk-rows) { border-top: 1px solid var(--vk-line-card); }
+:where(.vk) summary { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 8px 12px; border-radius: var(--vk-r-card); color: var(--vk-text-strong); font-weight: 500; cursor: pointer; }
+:where(.vk) summary::-webkit-details-marker { display: none; }
+:where(.vk) summary > :is(h1, h2, h3, h4) { margin: 0; }
+:where(.vk) summary::after { content: ''; flex: none; width: 7px; height: 7px; margin-inline: auto 4px; border: solid var(--vk-text-muted); border-width: 2px 2px 0 0; transform: rotate(45deg); transition: transform var(--vk-fast); }
+:where(.vk) summary:dir(rtl)::after { transform: rotate(225deg); }
+:where(.vk) details[open] > summary::after { transform: rotate(135deg); }
+@media (pointer: coarse) { :where(.vk) summary { min-height: 44px; } }
+
+/* ===== How far, and how full: one track of the app's. */
+:where(.vk) :is(progress, meter) { display: block; width: 100%; height: 6px; border: 0; border-radius: 3px; background: rgb(var(--vk-overlay-rgb) / 0.16); appearance: none; overflow: hidden; }
+:where(.vk) progress::-webkit-progress-bar { background: none; }
+:where(.vk) progress::-webkit-progress-value { border-radius: 3px; background: var(--vk-graph); }
+:where(.vk) progress::-moz-progress-bar { border-radius: 3px; background: var(--vk-graph); }
+/* <meter>: green, amber or red, as its low, high and optimum say. */
+:where(.vk) meter::-webkit-meter-inner-element { display: grid; grid-template-rows: 0 6px 0; height: 6px; }
+:where(.vk) meter::-webkit-meter-bar { height: 6px; border: 0; border-radius: 3px; background: none; }
+:where(.vk) meter::-webkit-meter-optimum-value { border-radius: 3px; background: var(--vk-ok); }
+:where(.vk) meter::-webkit-meter-suboptimum-value { border-radius: 3px; background: var(--vk-warn); }
+:where(.vk) meter::-webkit-meter-even-less-good-value { border-radius: 3px; background: var(--vk-danger); }
+
+.vk-chart { overflow-x: clip; touch-action: pan-y; }
+.vk-chart-area { fill: var(--vk-series-1); opacity: 0.14; }

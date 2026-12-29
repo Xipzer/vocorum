@@ -172,11 +172,11 @@ export function takeApart(html: string, base: string): PageParts | null {
     return width && height ? [[n, [width, height]]] : []
   }))
   // Each of these would be asked for only once the one before it is read, a way there and back every time: the kit's own
-  // parts, and what the page shows first.
-  const kit = /\/kit\/v[23]\/(?=kit\.js\?parts)/.exec(page)?.[0]
+  // parts (v4 is a layer over v3 and asks for v3's by that same address), and what the page shows first.
+  const over = /\/kit\/v4\/kit\.js(?=["'])/.test(page), kit = over ? '/kit/v3/' : /\/kit\/v[23]\/(?=kit\.js\?parts)/.exec(page)?.[0]
   const early = [
     ...(kit && Object.keys(sizes).length ? [`<meta name="vk-sizes" content='${JSON.stringify(sizes)}'>`] : []),
-    ...(kit ? ['briefing.js?parts', 'viewer.js', 'pinch.js'].map((file) => `<link rel="modulepreload" href="${kit}${file}">`) : []),
+    ...(kit ? [...(over ? ['kit.js?parts'] : []), 'briefing.js?parts', 'viewer.js', 'pinch.js'].map((file) => `<link rel="modulepreload" href="${kit}${file}">`) : []),
     ...parts.flatMap(({ type }, n) => (type.startsWith('image/') ? [`<link rel="preload" as="image" href="${base}${n}?${UNSIGNED}">`] : [])).slice(0, 2),
   ].join('')
   // Before the first thing that asks for anything, which a remark is not.

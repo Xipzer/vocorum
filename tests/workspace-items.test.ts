@@ -518,8 +518,10 @@ test('the answer to a page that names an older kit, or none, says which one to n
   fs.mkdirSync(kit)
   fs.writeFileSync(path.join(kit, 'manifest.json'), JSON.stringify({ latest: 'v3', versions: [] }))
   try {
-    expect(await note('one', `${page('v1')} once more`)).toBe('This page loads /kit/v1/. Name /kit/v3/ instead: it follows every theme of the app, Light too.')
+    expect(await note('one', `${page('v1')} once more`)).toBe('This page loads /kit/v1/. Name /kit/v3/ instead: plain HTML (tables, forms, folds, lists) looks like the app there, with no style of your own.')
     expect(await note('one', page('v3'))).toBeUndefined()
+    // A comparison made for the agent names the kit it was made for.
+    expect(await note('flats', page('v2').replace('kit.css', 'compare.js'))).toBeUndefined()
     expect(await note('newest', page('latest'))).toBe('This page loads /kit/latest/. Name /kit/v3/ instead, so that it stays drawn as you made it.')
     expect(await note('own', '<!doctype html><h1>Rows</h1>')).toContain('/kit/v3/kit.css')
     const doc = await put(thread.id, 'doc', '# Rows', { 'content-type': 'text/markdown', 'x-ws-kind': 'doc' })

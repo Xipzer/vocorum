@@ -653,14 +653,15 @@ export class WorkspaceItems {
     return fs.promises.readFile(path.join(this.hub.api.webDir, 'workspace-kit', 'manifest.json'), 'utf8').then((text) => JSON.parse(text) as { latest: string; versions: Array<{ version: string; files: Array<{ path: string }> }> }, () => null)
   }
 
-  // A page that names an older kit, or none, is taken as it is. Its agent reads this in the answer and can do better.
+  // A page that names an older kit, or none, is taken as it is. Its agent reads this in the answer and can do better. A
+  // comparison is made for the agent from a small file: there is nothing in it to name otherwise.
   private async kitNote(named: Set<string>) {
     const latest = (await this.kits())?.latest
-    if (!latest || named.has(latest)) return undefined
+    if (!latest || named.has(latest) || named.has('compare.js')) return undefined
     if (named.has('latest')) return `This page loads /kit/latest/. Name /kit/${latest}/ instead, so that it stays drawn as you made it.`
     const [old] = named
-    return old ? `This page loads /kit/${old}/. Name /kit/${latest}/ instead: it follows every theme of the app, Light too.`
-      : `This page loads no kit. With /kit/${latest}/kit.css and kit.js it has the app's letters, colours and controls, in every theme.`
+    return old ? `This page loads /kit/${old}/. Name /kit/${latest}/ instead: plain HTML (tables, forms, folds, lists) looks like the app there, with no style of your own.`
+      : `This page loads no kit. With /kit/${latest}/kit.css and kit.js plain HTML has the app's letters, colours and controls, in every theme.`
   }
 
   // Where the file holds what looks like a secret: its lines, each with the name beside it, never a value. Empty when there is none.
@@ -680,7 +681,7 @@ export class WorkspaceItems {
         // judged: a piece may cut a base64 run short at either end, and that stub is judged whole
         // in the piece before or after, which overlaps it.
         const raw = piece.subarray(0, bytesRead).toString('utf8')
-        for (const [, version] of raw.matchAll(/\/kit\/(v\d+|latest)\//g)) kits?.add(version!)
+        for (const [, version, made] of raw.matchAll(/\/kit\/(v\d+|latest)\/(compare\.js)?/g)) kits?.add(made ?? version!)
         let text = '', from = 0
         for (const run of encodedRuns(raw)) {
           text += raw.slice(from, run.index) + ' '.repeat(run[0].length)
