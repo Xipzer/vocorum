@@ -247,8 +247,8 @@
 .codeblock pre code {
   /* The card in its code's type too, not the message's 16/22, whose taller line box held each
      18px line of code open (f-06: one line 34 tall, three 70). */
-  font-size: 14px;
-  line-height: 18px;
+  font-size: calc(var(--words, 16px) * 0.875);
+  line-height: calc(var(--words, 16px) * 1.125);
 }
 .message-body .markdown > h1,
 .message-body .markdown > h2,
@@ -261,7 +261,7 @@
   margin-top: 8px;
 }
 .markdown h2 {
-  line-height: 27.5px;
+  line-height: calc(var(--words, 16px) * 1.71875);
 }
 .message-body .markdown > ul,
 .message-body .markdown > ol,

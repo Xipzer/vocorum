@@ -165,6 +165,8 @@
   font-size: var(--chat-font, 16px);
   line-height: calc(var(--chat-font, 16px) * 1.375);
 }
+.message .markdown { --words: var(--chat-font, 16px); }
+.message :is(.container, .embed-card) .markdown { --words: 16px; }
 /* Chat text and its nested text (steps, quotes, relays, forwards) use the whole lane at
    every width, as in Discord. Cards, embeds and media keep their own sizes; a code block stops at
    Discord's width. */

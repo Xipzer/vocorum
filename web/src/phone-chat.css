@@ -29,8 +29,8 @@
   }
   .message .codeblock pre,
   .message .codeblock pre code {
-    font-size: 15px;
-    line-height: 20px;
+    font-size: calc(var(--words, 16px) * 0.9375);
+    line-height: calc(var(--words, 16px) * 1.25);
   }
   .message .codeblock-tools {
     margin: -2px -3px -2px 4px;

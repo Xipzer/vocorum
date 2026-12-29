@@ -121,3 +121,27 @@ test.skipIf(!ready)('what it can do beside the agent is shown as it is, also whe
     await expect.poll(() => row.getByRole('button').count()).toBe(0)
   } finally { await p.context().close() }
 }, 60_000)
+
+test.skipIf(!ready)('headings and code in a message keep to the text size he chose, and a card keeps its own', async () => {
+  await f.demo.website.send('# The harbour\n## The pier\n### The lamp\nWords about it.\n```\nlight(1)\n```')
+  await f.demo.website.send({ embeds: [{ description: '# The berth\n```\nrope(1)\n```' }] })
+  for (const size of ['desktop', 'phone'] as const) {
+    const p = await f.page(size)
+    const card = () => p.locator('.app > .chat .embed-card').last().evaluate((el) => ['h1', '.codeblock code'].map((s) => getComputedStyle(el.querySelector(s)!).fontSize))
+    const sizes = (font: string | null) => p.evaluate((v) => {
+      if (v) document.documentElement.style.setProperty('--chat-font', v)
+      const row = [...document.querySelectorAll('.app > .chat .message:not(:has(.embed-card)):has(.codeblock)')].at(-1)!
+      return ['h1', 'h2', 'h3', '.paragraph', '.codeblock code'].map((s) => { const { fontSize, lineHeight } = getComputedStyle(row.querySelector(s)!); return [parseFloat(fontSize), parseFloat(lineHeight)] })
+    }, font)
+    try {
+      await f.go(p, `#/c/${f.demo.website.id}`)
+      await p.locator('.app > .chat .embed-card .codeblock').last().waitFor()
+      const inCard = await card(), usual = await sizes(null), code = size === 'phone' ? [15, 20] : [14, 18]
+      expect(usual).toEqual([[24, 30], [20, 27.5], [16, 22], [16, size === 'phone' ? 21 : 22], code])
+      // Half as large again, each of them.
+      expect(await sizes('24px')).toEqual(usual.map((pair) => pair.map((n) => n * 1.5)))
+      expect(await card()).toEqual(inCard)
+      expect(await sizes('12px')).toEqual(usual.map((pair) => pair.map((n) => n * 0.75)))
+    } finally { await p.context().close() }
+  }
+}, 60_000)

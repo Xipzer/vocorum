@@ -480,7 +480,7 @@ img.emoji.jumbo {
   color: var(--text-strong);
 }
 .codeblock.folded pre:not([data-gone] *) {
-  max-height: calc(24 * 20px + 16px);
+  max-height: calc(24 * var(--words, 16px) * 1.25 + 16px);
   overflow: hidden;
   -webkit-mask-image: linear-gradient(#000 calc(100% - 48px), transparent);
   mask-image: linear-gradient(#000 calc(100% - 48px), transparent);
