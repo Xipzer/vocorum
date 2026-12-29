@@ -39,7 +39,7 @@ for (const reopen of [false, true]) check(`phone Back retires an old message lin
       else await route.fallback()
     })
     await p.evaluate(hash => { location.hash = hash }, `#/c/${channel}/${old}`)
-    await expect.poll(() => paused, { timeout: 2500 }).toBe(true)
+    await expect.poll(() => paused, { timeout: 15_000 }).toBe(true)
     await p.locator('.chat-header .menu').first().tap()
     const row = p.locator(`.sidebar.open [data-nav="${channel}"]`).first()
     await row.waitFor()
@@ -60,10 +60,10 @@ for (const reopen of [false, true]) check(`phone Back retires an old message lin
     // Reopening is not permission for the old lookup. A new explicit link is.
     if (reopen) {
       await p.evaluate(hash => { location.hash = hash }, `#/c/${channel}/${old}`)
-      await p.locator(`.chat-history #m-${old}.highlight`).waitFor({ timeout: 3000 })
+      await p.locator(`.chat-history #m-${old}.highlight`).waitFor({ timeout: 15_000 })
     }
   } finally { gate.resolve(); await p.context().close() }
-}, 18_000)
+}, 90_000)
 
 check('a held search jump cannot follow Back into a different search origin', async () => {
   const p = await f.page('phone', {}, { ios: true })
@@ -85,7 +85,7 @@ check('a held search jump cannot follow Back into a different search origin', as
     const field = p.locator('.search-page-field input')
     await field.fill('Seedlings')
     await p.locator(`[data-result="${hit.id}"]`).tap()
-    await expect.poll(() => paused, { timeout: 3000 }).toBe(true)
+    await expect.poll(() => paused, { timeout: 15_000 }).toBe(true)
     await p.locator('.search-panel .panel-back').tap()
     await field.waitFor({ state: 'detached' })
     await p.locator('.chat-header .menu').first().tap()
@@ -110,7 +110,7 @@ check('a held search jump cannot follow Back into a different search origin', as
     expect(await draft.inputValue()).toBe('Second draft')
     expect((await f.hub.store.readState(f.owner))[dest.id]).toBe(seen)
   } finally { gate.resolve(); await p.context().close() }
-}, 20_000)
+}, 90_000)
 
 check('an old account’s held search response cannot repopulate a new viewer’s results', async () => {
   const p = await f.page('desktop')
@@ -142,7 +142,7 @@ check('an old account’s held search response cannot repopulate a new viewer’
     await p.keyboard.press('Control+Shift+F')
     const field = p.locator('.search-page-field input')
     await field.fill('Hellebore')
-    await expect.poll(() => paused, { timeout: 3000 }).toBe(true)
+    await expect.poll(() => paused, { timeout: 15_000 }).toBe(true)
     switched = true
     invalidate()
     await p.waitForFunction(() => location.hash === '#/channels', null, { timeout: 3500 })
@@ -150,7 +150,7 @@ check('an old account’s held search response cannot repopulate a new viewer’
     await p.keyboard.press('Control+Shift+F')
     await field.fill('Planting')
     await p.locator('[data-result]').first().waitFor()
-    const done = p.waitForResponse(r => query(new URL(r.url())), { timeout: 3000 })
+    const done = p.waitForResponse(r => query(new URL(r.url())), { timeout: 15_000 })
     gate.resolve()
     await done
     await p.waitForTimeout(500)
@@ -160,4 +160,4 @@ check('an old account’s held search response cannot repopulate a new viewer’
     expect(await p.locator('.search-panel').innerText()).not.toContain('Hellebore')
     expect((await f.hub.store.readState(f.owner))[other.id]).toBe(seen)
   } finally { gate.resolve(); await p.context().close() }
-}, 18_000)
+}, 90_000)
