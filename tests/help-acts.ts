@@ -339,6 +339,14 @@ Object.assign(ACTS, {
       await wait(1300)
     },
   },
+  // His hub is in his private network, so it has a short address for the other computer.
+  'add-computer': {
+    set: async (hub, p) => {
+      await p.route('**/client/computers', (r) => r.fulfill({ json: { added: [], line: null, reach: true, tailscale: true, page: 'http://100.64.0.10/add', again: [], confirm: false } }))
+      await p.route('**/client/computers/line', async (r) => r.fulfill({ json: { id: 'made-up', code: '482913', unix: 'made-up line', windows: 'made-up line', expires_at: await p.evaluate<number>('Date.now()') + 30 * 60_000 } }))
+      return hub.busy.id
+    },
+  },
   // After a limit, two threads stand still.
   bulk: {
     set: async (hub) => {
@@ -509,6 +517,18 @@ export const LAST: Record<string, (a: Actor) => Promise<void>> = {
     for (let i = 1; i <= 26; i++) { const at = round((i / 25) * 2 * Math.PI); await glide(at, 34, () => (touch ? finger('move') : p.mouse.move(at.x, at.y))) }
     await (touch ? finger('up') : p.mouse.up())
     await wait(900)
+  },
+  'add-computer': async ({ p, tap, wait, see, step }) => {
+    const box = p.getByRole('dialog').last()
+    await wait(700)
+    await tap(box.getByRole('button', { name: 'Get a code' }))
+    await wait(250)
+    await see(box.getByText('100.64.0.10'))
+    await step('On the other one, open the address it shows, or run the line.')
+    await wait(1100)
+    await step('Type the code there.')
+    await see(box.getByLabel('Code', { exact: true }))
+    await wait(1300)
   },
   'put-away': async ({ p, tap, wait }) => { await tap(p.getByRole('menuitem', { name: 'Close Thread' })); await wait(1300) },
   'sign-in': async ({ p, type, wait, see }) => { await type('login'); await see(p.locator('.slash-item').first()); await wait(1200) },
