@@ -27,6 +27,9 @@ import { FOOT, KEYBOARD_EVENT, keyboardLift } from './keyboard.ts'
 import { GrowsOut, type Shape } from './grows-out.ts'
 import { motionAt } from './motion.ts'
 import { queueName, queueAct, queueMark, queueMerge, rereadQueue, useThreadQueue } from './queue.ts'
+import { wordsInto } from './outbox.ts'
+import { replyIn, setReply } from './reply.ts'
+import { Confirm } from './Confirm.tsx'
 import { Switch } from './Switch.tsx'
 import { TextRow, wholeWords, wordsIn } from './copy-menu.tsx'
 import { HoldRow, type RowAction } from './HoldRow.tsx'
@@ -439,15 +442,18 @@ function QueueList({ channelId, alone, onJump, onEdit, phone }: { channelId: str
   const stale = queue && !queue.vouched ? `Last reported ${clock(new Date(queue.reportedAt).toISOString())}. ${queue.why ? UNVOUCHED[queue.why] : 'The machine is not reporting now.'}` : null
 
   // Every action goes through queueAct with the item's id; the row says what came back.
-  const act = async (item: QueueItem, action: QueueAction) => {
+  const act = async (item: QueueItem, action: QueueAction, { back, revision = queue?.revision }: { back?: () => void; revision?: string } = {}) => {
     const index = items.indexOf(item)
     // Off while the list is not vouched for: a press says why, on its row.
     if (stale) return void note(item.id, { kind: 'failed', text: `Not now. ${stale}`, item, index }, ACTION_FAILED_MS)
     if (notes[item.id]) return
     note(item.id, { kind: 'waiting', text: 'Waiting for the agent', item, index })
     try {
-      const result = await queueAct(channelId, item.id, action, queue?.revision)
-      if (result === 'done') note(item.id, null)
+      const result = await queueAct(channelId, item.id, action, revision)
+      if (result === 'done') {
+        note(item.id, null)
+        if (back) store.notice('Removed from the queue', { label: 'Undo', run: back }, { chat: channelId, here: true })
+      }
       else if (result === 'started') note(item.id, { kind: 'started', text: `Already started: it could not be ${DONE[action]}`, item, index }, STARTED_MS)
       else if (result === 'gone') {
         note(item.id, null)
@@ -460,6 +466,24 @@ function QueueList({ channelId, alone, onJump, onEdit, phone }: { channelId: str
     } catch (e) {
       note(item.id, { kind: 'failed', text: failureText(e, 'Not done. Try again.'), item, index }, ACTION_FAILED_MS)
     }
+  }
+
+  // Taking out a message he wrote with nothing but words gives those back to his box. Anything else has no way back, and asks first.
+  const [asks, setAsks] = useState<{ item: QueueItem; revision: string | undefined } | null>(null)
+  const wordsBack = (item: QueueItem) => {
+    const m = item.messageId && !item.parts?.length ? messages?.find((m) => m.id === item.messageId) : undefined
+    if (!m?.content || m.author.id !== me || m.local || m.pending || m.attachments.length || m.sticker_items?.length || m.message_snapshots?.length) return
+    const mine = store.viewerGuard(), reply = m.message_reference?.message_id
+    return () => {
+      if (!mine()) return
+      if (reply && !replyIn(channelId)) setReply(channelId, { id: reply, ping: true })
+      wordsInto(channelId, m.content)
+    }
+  }
+  const takeOut = (item: QueueItem) => {
+    const back = wordsBack(item)
+    if (back || stale || notes[item.id]) void act(item, 'remove', { back })
+    else setAsks({ item, revision: queue?.revision })
   }
 
   // `by`: the person whose words or press it is.
@@ -555,6 +579,7 @@ function QueueList({ channelId, alone, onJump, onEdit, phone }: { channelId: str
           {take.label}
         </button>
       )}>
+      {asks && <Confirm icon="trash" danger title="Delete from queue?" action="Delete" onClose={() => setAsks(null)} onConfirm={() => void act(asks.item, 'remove', { revision: asks.revision })} />}
       {take.says && <div className="queue-merge-says num" role="status">{take.says}</div>}
       {stale && <div className="queue-stale num" role="status">{stale}</div>}
       {rows.length === 0 && <div className="queue-empty">Nothing is waiting.</div>}
@@ -582,7 +607,7 @@ function QueueList({ channelId, alone, onJump, onEdit, phone }: { channelId: str
               {item.undelivered
                 ? <button type="button" className="icon-button" aria-label="Retry" title={why ?? 'Retry'} aria-disabled={off || undefined} onClick={() => void act(item, 'retry')}><Icon name="retry" /></button>
                 : movable && <button type="button" className="icon-button" aria-label="Move first" title={why ?? 'Move first'} aria-disabled={off || undefined} onClick={() => void act(item, 'first')}><Icon name="moveFirst" /></button>}
-              <button type="button" className="icon-button danger" aria-label="Remove" title={why ?? 'Remove'} aria-disabled={off || undefined} onClick={() => void act(item, 'remove')}><Icon name="trash" /></button>
+              <button type="button" className="icon-button danger" aria-label="Remove" title={why ?? 'Remove'} aria-disabled={off || undefined} onClick={() => takeOut(item)}><Icon name="trash" /></button>
             </span>
           )
           const main = (

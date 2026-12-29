@@ -526,6 +526,8 @@ async function still(page: Page, name: string, _clock?: string, target: Page | L
   await page.waitForTimeout(150)
   await target.screenshot({ path: path.join(shots!, `${stage}-${name}.png`), animations: 'disabled' })
 }
+/** The answer of the question before a row leaves the queue. */
+const question = (p: Page) => p.locator('.sheet-layer', { has: p.locator('.sheet-title', { hasText: 'Delete from queue?' }) }).locator('.sheet-answer', { hasText: 'Delete' })
 const strip = (page: Page) => page.locator('.send-strip')
 /** When the agent wakes, alone on the line. */
 const sleep = (page: Page) => strip(page).locator('.line-part > span > .tally')
@@ -1051,10 +1053,19 @@ test.skipIf(!full)('V2: the queue, the row actions, what is not delivered, the s
         // The item and the action; the hub makes the bot's interaction of them.
         expect((await acted).postDataJSON()).toEqual({ item: 'k7f3d1', action: 'first' })
         await expect.poll(() => shownTexts(list.locator('.queue-who'))).toEqual(['Routine: Nightly tests', 'You', 'You', 'Laptop'])
+        // Another's has no way back: it asks, and leaving the question leaves the row.
+        await row('Rebase onto').hover()
+        await row('Rebase onto').getByRole('button', { name: 'Remove' }).click()
+        await question(page).waitFor()
+        await still(page, 'v2-row-asks-desktop')
+        await page.keyboard.press('Escape')
+        await question(page).waitFor({ state: 'detached' })
+        expect([await row('Rebase onto').count(), await row('Rebase onto').locator('.queue-note').count()]).toEqual([1, 0])
         // No answer in three seconds.
         fields.script(ids.queue, 'k7f3c4', 'unanswered')
         await row('Rebase onto').hover()
         await row('Rebase onto').getByRole('button', { name: 'Remove' }).click()
+        await question(page).click()
         await row('Rebase onto').locator('.queue-note', { hasText: 'Waiting for the agent' }).waitFor()
         await row('Rebase onto').locator('.queue-note', { hasText: "The agent didn't answer. Try again." }).waitFor({ timeout: 6000 })
         // It had already started: said on the row, which then leaves.
@@ -1070,6 +1081,7 @@ test.skipIf(!full)('V2: the queue, the row actions, what is not delivered, the s
         const reread = page.waitForRequest((r) => r.method() === 'GET' && r.url().endsWith(`/threads/${ids.queue}/queue`))
         await row('Rebase onto').hover()
         await row('Rebase onto').getByRole('button', { name: 'Remove' }).click()
+        await question(page).click()
         await row('Rebase onto').locator('.queue-note', { hasText: 'Could not: the list changed' }).waitFor()
         await reread
         await row('Rebase onto').locator('.queue-note').waitFor({ state: 'detached', timeout: 8000 })
@@ -1077,6 +1089,7 @@ test.skipIf(!full)('V2: the queue, the row actions, what is not delivered, the s
         fields.script(ids.queue, 'k7f3c4', 'gone')
         await row('Rebase onto').hover()
         await row('Rebase onto').getByRole('button', { name: 'Remove' }).click()
+        await question(page).click()
         await row('Rebase onto').waitFor({ state: 'detached' })
         expect(await list.getByText('Could not').count()).toBe(0)
         // Retry clears what was not delivered; Remove takes a row away and says so on its message.
@@ -1086,8 +1099,13 @@ test.skipIf(!full)('V2: the queue, the row actions, what is not delivered, the s
         await row('Post the before').hover()
         await row('Post the before').getByRole('button', { name: 'Remove' }).click()
         await row('Post the before').waitFor({ state: 'detached' })
+        expect(await question(page).count()).toBe(0)
         await page.keyboard.press('Escape')
         await list.waitFor({ state: 'detached' })
+        // His own words by mistake: they are in his box again.
+        await page.locator('.snackbar', { hasText: 'Removed from the queue' }).getByRole('button', { name: 'Undo' }).click()
+        await expect.poll(() => page.locator('.composer textarea').first().inputValue()).toContain('Post the before')
+        await page.locator('.composer textarea').first().fill('')
         await page.locator(`#m-${sent['undelivered']} .queue-tag`, { hasText: 'Removed from the queue' }).waitFor()
         // A row of his own message jumps to it.
         await fields.report(ids.queue, queueItems())

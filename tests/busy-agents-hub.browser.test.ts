@@ -151,6 +151,7 @@ test.skipIf(!ready)('the hub and a bot that takes it: the choice, a queued send,
     expect(snapshot.revision).toBeTruthy()
     const answered = page.waitForResponse((r) => r.url().endsWith(`/threads/${thread.id}/queue/actions`))
     await row.getByRole('button', { name: 'Remove' }).click()
+    await page.locator('.sheet-layer').locator('.sheet-answer', { hasText: 'Delete' }).click()
     const response = await answered
     expect(await response.request().headerValue('x-queue-revision')).toBe(snapshot.revision)
     expect(await response.json()).toEqual({ custom_id: 'queue:remove:r-1', result: 'done' })
