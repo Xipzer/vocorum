@@ -55,9 +55,9 @@ export class Rooms {
     })
   }
   private begin(): Local {
-    const { HOME, PATH, USER, TMPDIR, XDG_RUNTIME_DIR, DBUS_SESSION_BUS_ADDRESS } = process.env
+    const { HOME, PATH, USER, TMPDIR, VOCORUM_ROOMS, XDG_RUNTIME_DIR, DBUS_SESSION_BUS_ADDRESS } = process.env
     // The hub's own secrets stand in its environment: it gets none of that.
-    const child = spawn(process.execPath, ['--experimental-strip-types', '--no-warnings', path.join(DIR, 'serve.ts'), this.hub.options.paths.root], { stdio: ['pipe', 'pipe', 'inherit'], cwd: DIR, windowsHide: true, env: { HOME, PATH, USER, TMPDIR, XDG_RUNTIME_DIR, DBUS_SESSION_BUS_ADDRESS } })
+    const child = spawn(process.execPath, ['--experimental-strip-types', '--no-warnings', path.join(DIR, 'serve.ts'), this.hub.options.paths.root], { stdio: ['pipe', 'pipe', 'inherit'], cwd: DIR, windowsHide: true, env: { HOME, PATH, USER, TMPDIR, VOCORUM_ROOMS, XDG_RUNTIME_DIR, DBUS_SESSION_BUS_ADDRESS } })
     const waiting: Local['waiting'] = new Map(), one = { child, waiting }
     readline.createInterface({ input: child.stdout! }).on('line', (line) => {
       try { const { request, status, body } = JSON.parse(line) as Reply & { request: string }; const done = waiting.get(request); waiting.delete(request); done?.({ status, body }) } catch (error) { console.error('[room]', (error as Error).message) }

@@ -3,6 +3,7 @@
 // the store refuses it). It goes with the run; one of a run that was killed goes when the next begins.
 // Taken in vitest.config.ts, before the first worker starts: they inherit it. A hub of the tests or a demo that is started by
 // hand takes one too: ninety-three killed ones had left theirs within a day.
+import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -23,7 +24,9 @@ export const alive = (pid: number, start: string) => {
   return startOf(pid) === start
 }
 const remove = (dir: string) => {
-  try { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }) } catch { /* The next run tries again. */ }
+  const gone = () => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 })
+  // What ran in a room (src/room) may have taken its own rights away.
+  try { gone() } catch { try { execFileSync('chmod', ['-R', 'u+rwX', dir], { stdio: 'ignore' }); gone() } catch { /* The next run tries again. */ } }
 }
 
 /** Removes the folders of runs that are over. One of another sandbox cannot be asked: it goes after a day. */
@@ -57,8 +60,11 @@ export function ownTmp() {
   const memory = inMemory(), base = memory ?? os.tmpdir(), dir = path.join(base, `${PREFIX}${space()}-${process.pid}-${startOf(process.pid)}`)
   // Inside a run already: a worker, or the config read again (watch mode).
   if (path.basename(os.tmpdir()).startsWith(PREFIX)) return
-  for (const at of new Set([base, os.tmpdir()])) sweepRuns(at)
+  // Closed rooms lie on the disk, each hub's with a copy of Node: too much for memory.
+  const disk = '/var/tmp', rooms = fs.existsSync(disk) ? path.join(disk, path.basename(dir)) : null
+  for (const at of new Set([base, os.tmpdir(), ...(rooms ? [disk] : [])])) sweepRuns(at)
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
+  if (rooms) { fs.mkdirSync(rooms, { recursive: true, mode: 0o700 }); process.env['VOCORUM_ROOMS'] = rooms; process.on('exit', () => remove(rooms)) }
   for (const name of ['TMPDIR', 'TMP', 'TEMP']) process.env[name] = dir
   process.on('exit', () => remove(dir))
 }

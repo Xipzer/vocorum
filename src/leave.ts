@@ -354,6 +354,7 @@ export async function uninstall(config: HubConfig | null, paths: HubPaths, { exe
     const { roomsFolder, Room } = await import('./room/room.ts'), rooms = roomsFolder(paths.root)
     if (fs.readdirSync(rooms).length) await step('rooms', `delete ${rooms} (what agents of friends worked on)`, () => Room.remove(rooms))
     else fs.rmdirSync(rooms)
+    fs.rmSync(`${rooms}.of`, { force: true })
   }
   if (deleteData && fs.existsSync(paths.root)) await step('data', `delete ${paths.root} (${fs.existsSync(path.join(paths.root, 'joined.json')) ? 'the agent and its key' : 'messages, files, keys, backups in it'})`, async () => {
     await ended(paths)
