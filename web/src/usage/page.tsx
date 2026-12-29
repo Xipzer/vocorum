@@ -5,6 +5,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useStore } from '../store.ts'
 import { call } from '../api.ts'
 import { Confirm } from '../Confirm.tsx'
+import { Empty } from '../Empty.tsx'
 import { FormError } from '../ErrorNote.tsx'
 import { NotLoaded } from '../NotLoaded.tsx'
 import { known, refused, useWhenBack } from '../known.ts'
@@ -188,6 +189,8 @@ export function UsagePage({ onMenu, onOpen }: { onMenu: () => void; onOpen: (id:
   const body = useRef<HTMLDivElement>(null)
   useRowsGlide(body)
   const on = state?.on ?? report?.on ?? false
+  // Off, and nothing was ever counted: there are no days to choose from.
+  const never = !on && (state ?? report)?.since === null
   const toggle = (next: boolean) => {
     setBusy(true)
     setCounting(next)
@@ -220,13 +223,11 @@ export function UsagePage({ onMenu, onOpen }: { onMenu: () => void; onOpen: (id:
             <Speed />
           ) : (
             <>
-              <div className="us-range"><PanelTabs radio label="Range" value={days} onChange={setDays} tabs={RANGES.map((r) => ({ id: r, label: `${r} days` }))} /></div>
+              {!never && <div className="us-range"><PanelTabs radio label="Range" value={days} onChange={setDays} tabs={RANGES.map((r) => ({ id: r, label: `${r} days` }))} /></div>}
               {error && unread ? <NotLoaded line={Boolean(report)} retry={() => setAgain((n) => n + 1)} meanwhile={report ? null : <Outlines of="counted" label="Loading the counts" />}>{error}</NotLoaded> : <FormError>{error}</FormError>}
               {!report && !error && <Outlines of="counted" label="Loading the counts" />}
               {report && report.total.rows === 0 && (
-                <p className="ov-empty" role="status">
-                  {[report.on ? null : 'Counting is off.', report.since && (report.on ? startedText(report.since) : startedText(report.since).replace('Counting started', 'It last started')), report.on && 'Nothing has been counted yet.'].filter(Boolean).join(' ')}
-                </p>
+                <Empty icon="poll" title={report.on ? 'Nothing counted yet' : 'Counting is off'}>{report.since ? (report.on ? startedText(report.since) : startedText(report.since).replace('Counting started', 'It last started')) : 'What you use, and how long, shows here.'}</Empty>
               )}
               {report && report.total.rows > 0 && <Tables report={report} />}
               {report && report.total.rows > 0 && report.since && <p className="us-note us-since">{startedText(report.since)}</p>}

@@ -103,6 +103,10 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* What it is, and beside it on that line the way to more of it, a dot between: a line of its own would move what stands under it. */
+.pl-with { display: flex; gap: 6px; max-width: 100%; }
+.pl-with > .pl-uses { flex: none; }
+.pl-with > .pl-uses::before { content: '·'; content: '·' / ''; display: inline-block; margin-right: 6px; color: var(--text-faint); }
 .pl-last,
 .pl-uses.none {
   color: var(--text-faint);

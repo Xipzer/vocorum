@@ -269,14 +269,14 @@ test.skipIf(!ready)('every surface is performed and counted, with no id, name or
     await hide(page)
     await (await machineUsage(page)).click()
     await page.getByRole('tab', { name: 'Activity' }).click()
-    await page.getByText('Counting is off.').waitFor()
+    await page.getByText('Counting is off', { exact: true }).waitFor()
     const count = page.getByRole('switch', { name: 'Count what I use' })
     expect(await count.getAttribute('aria-checked')).toBe('false')
     expect([posts.filter(isPost), fs.existsSync(file)]).toEqual([[], false])
     await count.click()
     await page.locator('[role="switch"][aria-checked="true"]').waitFor()
-    // The line above the switch follows it.
-    await page.getByText(/^Counting started on .+ Nothing has been counted yet\.$/).waitFor()
+    // What stands above the switch follows it.
+    await page.locator('.empty', { hasText: /^Nothing counted yetCounting started on / }).waitFor()
 
     // Each step must add to every count it names. What a step could not do, or did without
     // anything being counted, is collected, so one run names every broken surface.

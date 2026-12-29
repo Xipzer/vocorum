@@ -6,6 +6,7 @@ import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, ty
 import type { Span, TimelineCount, TimelineDay, TimelineDays, TimelineLane, TimelineLines } from '../../../src/telemetry-timeline-types.ts'
 import { call } from '../api.ts'
 import { couldNotRead } from '../failure.ts'
+import { Empty } from '../Empty.tsx'
 import { Icon } from '../icons.tsx'
 import { known, refused, useHubGone, useWhenBack } from '../known.ts'
 import { lastRead } from '../last-read.ts'
@@ -178,10 +179,20 @@ function Day({ day, until }: { day: TimelineDay; until: number }) {
   )
 }
 
+/** Where recording is turned on. */
+const toRecording = () => sessionActions.settings?.('privacy')
+
 /** Why nothing new comes, and where it is turned on: for each page of what his devices record. */
 export function RecordingOff() {
   const recording = useStore((d) => d.state?.telemetry === true)
-  return recording ? null : <p className="us-note tl-off">Recording is off. <button type="button" className="link-button" onClick={() => sessionActions.settings?.('privacy')}>Open Settings</button></p>
+  return recording ? null : <p className="us-note tl-off">Recording is off. <button type="button" className="link-button" onClick={toRecording}>Open Settings</button></p>
+}
+
+/** Nothing was ever recorded: that, and where it is turned on. */
+export function NothingRecorded({ children }: { children: string }) {
+  const recording = useStore((d) => d.state?.telemetry === true)
+  return recording ? <Empty icon="poll" title="Nothing recorded yet">{children}</Empty>
+    : <Empty icon="poll" title="Recording is off" action={<button type="button" className="button" onClick={toRecording}>Open Settings</button>}>{children}</Empty>
 }
 
 export function Timeline() {
@@ -213,6 +224,7 @@ export function Timeline() {
   const gone = useHubGone()
   const pick = (to: number) => setPicked(to === today ? null : to)
   const shown = days && all.slice(0, DAYS).map((s) => days.find((d) => d.since === s) ?? { since: s, devices: [] })
+  if (shown && !failed && shown.every((d) => !d.devices.length)) return <NothingRecorded>What you did on each device shows here.</NothingRecorded>
   const sum = shown?.[at]?.devices.reduce((n, d) => n + d.minutes, 0)
   return (
     <div className="tl">

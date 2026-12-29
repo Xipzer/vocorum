@@ -266,8 +266,8 @@ export function usePageOpen(id: string): [boolean, (open: boolean) => void] {
 
 type ItemProps = { label: ReactNode; note?: ReactNode; children?: ReactNode; stack?: boolean; /** A bar for what is under way in it (Fold), along its foot. */ foot?: ReactNode; /** How it stands: its sign, before the words. */ state?: Standing; /** A catch he has to know before he goes on, at most one a page: the card's edge (card-edges.css). */ edge?: 'info' | 'warn'
   /** Its picture or sign, before the words. */ lead?: ReactNode; /** Its time, after the name. */ when?: ReactNode; /** What it is set to, or how much of it there is, at its right. */ value?: ReactNode; /** Said of it to who hears the page, where pictures or a bar say it. */ says?: string
-  /** Its own page opens at a press anywhere on it: it ends with the arrow, and its words stay on one line. */ opens?: () => void; /** Its words stay on one line each, though it opens nothing. */ line?: boolean; /** Which one it is, for what looks for it. */ check?: string; own?: Ref<HTMLElement>; /** What it hears besides its press: a hold, a drag (row-order.ts). */ hears?: HTMLAttributes<HTMLElement> }
-export function Item({ label, note, children, stack, foot, state, edge, lead, when, value, says, opens, line, check, own, hears }: ItemProps) {
+  /** Its own page opens at a press anywhere on it: it ends with the arrow, and its words stay on one line. */ opens?: () => void; /** That page is another's, in the browser: it ends with that sign. */ outside?: boolean; /** Its words stay on one line each, though it opens nothing. */ line?: boolean; /** Which one it is, for what looks for it. */ check?: string; own?: Ref<HTMLElement>; /** What it hears besides its press: a hold, a drag (row-order.ts). */ hears?: HTMLAttributes<HTMLElement> }
+export function Item({ label, note, children, stack, foot, state, edge, lead, when, value, says, opens, outside, line, check, own, hears }: ItemProps) {
   const id = useId()
   const inner = (
     <>
@@ -279,7 +279,7 @@ export function Item({ label, note, children, stack, foot, state, edge, lead, wh
       </div>
       {value != null && <span className="settings-value" dir="auto">{value}</span>}
       {children && <div className="settings-item-control"><ItemNote value={note ? id : undefined}>{children}</ItemNote></div>}
-      {opens && <Icon name="chevron" size={18} />}
+      {opens && <Icon name={outside ? 'external' : 'chevron'} size={18} />}
       {foot && <div className="settings-item-foot">{foot}</div>}
     </>
   )

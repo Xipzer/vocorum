@@ -58,3 +58,44 @@ for (const [why, stats, services] of [['stopped', 'No numbers while its agent is
     await panel.getByText(services, { exact: true }).waitFor()
   } finally { await p.context().close() }
 }, 60_000)
+
+for (const size of ['desktop', 'phone'] as const) test.skipIf(!behaviour)(`${size}: Activity, Timeline and Speed before anything is known look like every empty page`, async () => {
+  const touch = size === 'phone', p = await f.page(size, {}, { touch, ios: touch })
+  try {
+    await f.go(p, '#/x/usage')
+    for (const [tab, title] of [['Activity', 'Counting is off'], ['Timeline', 'Recording is off'], ['Speed', 'Recording is off']] as const) {
+      const at = p.locator('.usage').getByRole('tab', { name: tab })
+      await (touch ? at.tap() : at.click())
+      await expect.poll(() => p.locator('.usage .empty > b').allTextContents(), { message: tab }).toEqual([title])
+      if (tab === 'Activity') expect(await p.locator('.us-range').count(), 'days to choose from').toBe(0)
+      // One thing helps: the switch on the page itself, or the way to it.
+      expect(await p.locator('.usage').getByRole(tab === 'Activity' ? 'switch' : 'button', { name: tab === 'Activity' ? 'Count what I use' : 'Open Settings' }).count(), tab).toBe(1)
+    }
+    await f.hub.telemetry.set(true)
+    await expect.poll(() => p.locator('.usage .empty > b').allTextContents()).toEqual(['Nothing recorded yet'])
+  } finally { await f.hub.telemetry.set(false); await p.context().close() }
+}, 60_000)
+
+for (const size of ['desktop', 'phone'] as const) test.skipIf(!behaviour)(`${size}: out of credit, or at its limit, a login leads to where its provider sells more`, async () => {
+  const touch = size === 'phone'
+  for (const [name, account, at] of [['a key', { ...key, status: 'credit' }, 'https://platform.claude.com/spending/billing'], ['a plan', { ...plan, limits: [{ ...week, used: 100 }], status: 'limited' }, 'https://claude.ai/settings/usage'], ['with room', { ...plan, limits: [week] }, '']] as const) {
+    await report([account])
+    const p = await f.page(size, {}, { touch, ios: touch })
+    try {
+      const asked: string[] = []
+      await p.context().route(/^https:\/\/(platform\.claude\.com|claude\.ai)\//, (r) => { asked.push(r.request().url()); return r.fulfill({ contentType: 'text/html', body: 'The provider' }) })
+      await f.go(p, '#/x/usage')
+      const add = p.getByRole('button', { name: 'Add credit' })
+      if (touch) {
+        await p.locator('.usage .pl .settings-item.opens').first().tap()
+        await p.getByText('Computers', { exact: true }).waitFor()
+      } else await p.locator('.usage .pl-name', { hasText: /\w/ }).waitFor()
+      expect(await add.count(), name).toBe(at ? 1 : 0)
+      if (!at) continue
+      await (touch ? add.tap() : add.click())
+      await expect.poll(() => asked, { message: name }).toEqual([at])
+      // The iPhone's app hands it to the browser itself, which no page here can show.
+      if (!touch) expect(p.url(), 'the page itself stays').toContain('#/x/usage')
+    } finally { await p.context().close() }
+  }
+}, 90_000)

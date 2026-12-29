@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { activeText, asOf, byUse, changesAt, device, hasRoom, headline, kindLine, lineName, named, onMachine, shortName, resets, signedOutOn, slots, stateOf, stateText, lastLimited, withRoom, type PlanAccount } from '../web/src/plans.ts'
+import { activeText, asOf, byUse, changesAt, device, hasRoom, headline, kindLine, lineName, named, onMachine, shortName, resets, signedOutOn, slots, stateOf, stateText, lastLimited, withRoom, creditPage, type PlanAccount } from '../web/src/plans.ts'
 
 test('a key past the amount set for its month has no room, though it can still be used', () => {
   const key = (name: string, month: number | undefined, limit?: number) => ({ id: name, provider: 'Claude', kind: 'key', name, machines: ['desk'], status: 'ok', limits: [], threads: [], read_at: 0, ...(month !== undefined && { spend: { month } }), ...(limit && { spend_limit: { month: limit } }) }) as PlanAccount
@@ -178,4 +178,15 @@ test('room is claimed only where something tells of it: not of a key, nor of a p
   expect(headline([{ ...key, status: 'credit' }], 1)).toBe('Your account cannot be used now.')
   // Of one alone no count is made.
   expect([[key], [told], [key, one({})], [key, told]].map(withRoom)).toEqual([null, null, null, 2])
+})
+
+test('a login that has run out names the page its provider sells more on, where there is one', () => {
+  const at = (provider: string, kind: 'plan' | 'key', name: string, status: PlanAccount['status']) => creditPage({ provider, kind, name, status })
+  expect(at('Anthropic', 'key', 'Shop key', 'credit')).toBe('https://platform.claude.com/spending/billing')
+  expect(at('OpenAI', 'key', 'Shop key', 'credit')).toBe('https://platform.openai.com/settings/organization/billing/overview')
+  expect(at('Claude', 'plan', 'Claude Max', 'limited')).toBe('https://claude.ai/settings/usage')
+  expect(at('ChatGPT', 'plan', 'ChatGPT Plus', 'limited')).toBe('https://chatgpt.com/codex/settings/usage')
+  // One that works, a rate limit of a key, a plan without it, a team's, a provider not known, one to sign in to.
+  expect([at('Anthropic', 'key', 'Shop key', 'ok'), at('Anthropic', 'key', 'Shop key', 'limited'), at('Claude', 'plan', 'Claude Max', 'ok'), at('Claude', 'plan', 'Claude Free', 'limited'),
+    at('ChatGPT', 'plan', 'ChatGPT Go', 'limited'), at('ChatGPT', 'plan', 'ChatGPT Business', 'limited'), at('elsewhere', 'key', 'Key', 'credit'), at('Claude', 'plan', 'Claude Pro', 'login')]).toEqual(Array(8).fill(undefined))
 })

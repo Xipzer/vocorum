@@ -311,6 +311,23 @@ export function onMachine(a: PlanAccount, machine: string): PlanAccount {
 }
 /** The machines it is signed out on while the account itself is not. */
 export const signedOutOn = (a: PlanAccount) => (a.status === 'login' ? [] : a.machines.filter((m) => onMachine(a, m).status === 'login'))
+/** Where its provider sells more, once a login has run out: a key's prepaid credit, or paid use past a plan's limits, for the plans
+ *  that may have it. A team's is bought by who runs it. */
+export function creditPage(a: Pick<PlanAccount, 'provider' | 'kind' | 'name' | 'status'>): string | undefined {
+  if (a.kind === 'key') return a.status === 'credit' ? KEY_CREDIT[a.provider] : undefined
+  if (a.status !== 'limited' && a.status !== 'credit') return
+  const page = PLAN_CREDIT[a.provider]
+  return page?.plans.test(a.name) ? page.at : undefined
+}
+const KEY_CREDIT: Record<string, string> = {
+  Anthropic: 'https://platform.claude.com/spending/billing',
+  OpenAI: 'https://platform.openai.com/settings/organization/billing/overview',
+}
+const PLAN_CREDIT: Record<string, { at: string; plans: RegExp }> = {
+  Claude: { at: 'https://claude.ai/settings/usage', plans: /\b(Pro|Max|Ultra)\b/i },
+  ChatGPT: { at: 'https://chatgpt.com/codex/settings/usage', plans: /\b(Plus|Pro)\b/i },
+}
+
 /** Usable now: not out of credit, at a limit, signed out or unreachable (one model refused still is). */
 export const usable = (a: PlanAccount) => stateOf(a) !== 'stopped'
 const resetSince = (a: PlanAccount) => a.reset_since === true || a.limits.some((l) => l.last_read !== undefined)

@@ -10,8 +10,8 @@ import { refused, useWhenBack } from '../known.ts'
 import { lastRead } from '../last-read.ts'
 import { Outlines } from '../Outlines.tsx'
 import { NotLoaded } from '../NotLoaded.tsx'
-import { store, useStore } from '../store.ts'
-import { RecordingOff } from './timeline.tsx'
+import { store } from '../store.ts'
+import { NothingRecorded, RecordingOff } from './timeline.tsx'
 import { numberText } from '../time-format.ts'
 import { whileSeen } from '../while-seen.ts'
 
@@ -86,7 +86,6 @@ function Device({ device }: { device: SpeedDevice }) {
 }
 
 export function Speed() {
-  const recording = useStore((d) => d.state?.telemetry === true)
   const [reply, setReply] = useState<SpeedReply | null>(() => last.get()?.value ?? null)
   const [error, setError] = useState<string | null>(null)
   const [again, setAgain] = useState(0)
@@ -102,14 +101,14 @@ export function Speed() {
   useWhenBack(error !== null, () => setAgain((n) => n + 1))
   // One he hardly used has nothing to compare.
   const told = reply?.devices.filter((d) => d.rows.some((r) => r.mid !== undefined)) ?? [], few = reply?.devices.filter((d) => !told.includes(d)) ?? []
+  if (reply && !error && !reply.devices.length) return <NothingRecorded>How fast Vocorum answers shows here.</NothingRecorded>
   return (
     <div className="sp">
       {error && <NotLoaded line={Boolean(reply)} retry={() => setAgain((n) => n + 1)} meanwhile={reply ? null : <Outlines of="quick" label="Loading the speed" />}>{error}</NotLoaded>}
       {!reply ? !error && <Outlines of="quick" label="Loading the speed" /> : <>
         <RecordingOff />
-        {(recording || reply.devices.length > 0) && <p className="us-note">The last {reply.days} days</p>}
+        <p className="us-note">The last {reply.days} days</p>
         {told.map((d) => <Device key={d.name} device={d} />)}
-        {recording && !reply.devices.length && <p className="ov-empty" role="status">Nothing recorded</p>}
         {few.length > 0 && <p className="us-note">Hardly used, so too few to say: {few.map((d) => d.name).join(', ')}.</p>}
       </>}
     </div>

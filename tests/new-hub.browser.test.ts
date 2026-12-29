@@ -45,7 +45,7 @@ test.skipIf(!behaviour)('computer, its owner: no agent to list, link or feed; Ag
     await p.getByRole('tab', { name: 'Usage' }).click()
     await p.getByRole('button', { name: 'Usage page' }).click()
     await p.getByRole('tab', { name: 'Activity' }).click()
-    await p.getByText('Counting is off.').waitFor()
+    await p.getByText('Counting is off', { exact: true }).waitFor()
     await general(p)
     await header.getByRole('button', { name: 'Threads', exact: true }).click()
     await p.getByText('Threads in this channel show here.').waitFor()
