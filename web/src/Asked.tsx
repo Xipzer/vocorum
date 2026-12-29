@@ -26,7 +26,6 @@ import { whileSeen } from './while-seen.ts'
 import { Led } from './Led.tsx'
 import { narrowed } from '../../src/finder.ts'
 
-export const hasAsked = () => store.data.state?.features?.includes('asks') === true
 const EVERY = 30_000, DAYS = 14
 const SHOWN = 6
 

@@ -13,13 +13,12 @@ import { onBack, onCut } from '../hub-away.ts'
 import { Icon } from '../icons.tsx'
 import { focusHome } from '../live-rows.ts'
 import { PageWaits } from '../LoadingRows.tsx'
-import { sessionActions } from '../session-actions.ts'
 import { Confirm } from '../Confirm.tsx'
 import { nameOfUser, store, useStore } from '../store.ts'
 import { dayMonth, headTime, nearDay } from '../text.ts'
 import { StopButton } from '../StopButton.tsx'
 import { Waits } from '../WaitRing.tsx'
-import { mayShare, readsHere } from './guests.ts'
+import { readsHere } from './guests.ts'
 import { looksAway } from '../native.ts'
 import { useVoice } from '../voice.ts'
 import { GuestCode } from './GuestCode.tsx'
@@ -27,16 +26,6 @@ import { viewAs } from './view.ts'
 import { personApi, type Later, type PersonShare, type PersonShares, type Undoing } from './person.ts'
 import { inSentence, sideBySide } from '../direction.ts'
 import { hubNow } from '../hub-clock.ts'
-
-/** Mounted once. `sessionActions.person(id)` opens it, from wherever a name stands. */
-export function PersonHost() {
-  const [id, setId] = useState<string | null>(null)
-  useEffect(() => {
-    sessionActions.person = (userId) => { if (mayShare()) setId(userId) }
-    return () => { sessionActions.person = undefined }
-  }, [])
-  return id && <Person key={id} id={id} onClose={() => setId(null)} />
-}
 
 /** What the hub says of him: null while it is asked for, false when no answer came, 'gone' when he is not here. */
 function usePerson(id: string) {
@@ -66,7 +55,7 @@ const Head = ({ id, name, children }: { id: string; name: string; children: Reac
   <span><bdi>{name}</bdi><small>{children}</small></span>
 </span>
 
-function Person({ id, onClose }: { id: string; onClose: () => void }) {
+export function Person({ id, onClose }: { id: string; onClose: () => void }) {
   const [person, again, read] = usePerson(id)
   // Whose page it is stands there from the start, as tall as with what the hub says of him.
   const known = useStore(() => nameOfUser(id))

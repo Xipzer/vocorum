@@ -8,13 +8,13 @@ import { Icon, type IconName } from '../icons.tsx'
 import { goTo, leadsAway } from '../layers.ts'
 import { SheetDismiss } from '../SheetDismiss.tsx'
 import { PHONE, useDesktop, useMediaQuery } from '../viewport.ts'
+import { HOME } from './HelpButton.tsx'
 import { filmOf, FilmPlayer, type Kind } from './Film.tsx'
 import { startWalk, type Missing } from './Walk.tsx'
 import { offered, useHelp } from './offers.ts'
 import { walkOf } from './walks.ts'
 import { Words } from './Words.tsx'
 
-const HOME = '#/x/help'
 const placeNow = () => decodeURIComponent(/^#\/x\/help\/([\w-]+)$/.exec(location.hash)?.[1] ?? '')
 function usePlace() {
   const [place, setPlace] = useState(placeNow)
@@ -26,11 +26,6 @@ function usePlace() {
   return place
 }
 const to = (id: string) => goTo(id ? `${HOME}/${id}` : HOME)
-
-export const goHelp = () => goTo(HOME)
-export function HelpButton() {
-  return <button className="icon-button help-button" title="Help" aria-label="Help" onClick={goHelp}><Icon name="help" /></button>
-}
 
 const Row = ({ t }: { t: Pick<Found, 'id' | 'title'> }) => (
   <button className="help-row" onClick={() => to(t.id)}><span>{t.title}</span></button>

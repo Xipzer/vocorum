@@ -5,7 +5,7 @@ import { BotTag } from './BotTag.tsx'
 import { copyText } from './clipboard.tsx'
 import { CountBadge } from './CountBadge.tsx'
 import { useEffect, useLayoutEffect, useState, type CSSProperties } from 'react'
-import type { GuildMember, HubState, User } from './api.ts'
+import type { HubState, User } from './api.ts'
 import { Avatar, StatusDot } from './Avatar.tsx'
 import { E } from './emoji.tsx'
 import { haptic } from './haptics.ts'
@@ -18,8 +18,7 @@ import { goTo } from './layers.ts'
 import { liveCustom, ownStatus, STATUS_TEXT } from './Status.tsx'
 import { BIO_FEATURE } from '../../src/bio.ts'
 import { WordsWithLinks } from './markdown.tsx'
-import { RoleChips, rolesToChange, useGuild } from './SettingsPeople.tsx'
-import { Feedback, useFeedback } from './SettingsKit.tsx'
+import { ProfileRoles } from './parts.ts'
 import { TabPages } from './TabPages.tsx'
 import { useDesktop } from './viewport.ts'
 import { messageBox, typeIntoBox } from './message-box.ts'
@@ -177,7 +176,7 @@ function ProfileCard({ of, channelId, finish, self, current }: { of: ProfileOf; 
       ))}
     </div>
   )
-  const held = !machine && channelId && guildId && target && <Roles state={state} guild={guildId} member={target} name={name} />
+  const held = !machine && channelId && guildId && target && <ProfileRoles state={state} guild={guildId} member={target} name={name} />
   const activity = <>
     <div className="profile-heading">{user.bot ? 'Machine activity' : 'Devices'}</div>
     {!pending && (devices || <div className="profile-presence">No current activity</div>)}
@@ -243,21 +242,6 @@ function ProfileCard({ of, channelId, finish, self, current }: { of: ProfileOf; 
         </>} />}
       </div>
     </>
-  )
-}
-
-/** Discord's Roles: what the person holds in the server the card was opened in, and what the reader may give and take of it. */
-function Roles({ state, guild, member, name }: { state: HubState; guild: string; member: GuildMember; name: string }) {
-  const ctx = useGuild(state, guild)
-  const feedback = useFeedback({ target: `roles:${guild}:${member.user_id}` })
-  const { held, addable } = rolesToChange(ctx, member)
-  if (!held.length && !addable.length && !feedback.text) return null
-  return (
-    <div className="profile-roles">
-      <div className="profile-heading">Roles</div>
-      <RoleChips ctx={ctx} member={member} name={name} label="Roles" run={feedback.run} />
-      <Feedback text={feedback.text} />
-    </div>
   )
 }
 

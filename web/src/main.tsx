@@ -39,6 +39,7 @@ import './uploads.ts'
 import { TitleBar } from './TitleBar.tsx'
 import { ErrorPills } from './ErrorPill.tsx'
 import { UpdateCheck } from './UpdateCheck.tsx'
+import { bringParts, onceThere } from './later.tsx'
 import { ViewBar } from './guests/ViewBar.tsx'
 
 programRan()
@@ -123,8 +124,9 @@ class Without extends Component<{ words: ReactNode; children: ReactNode }> {
   }
 }
 
+bringParts()
 applyDisplay(savedDisplay())
-createRoot(document.getElementById('root')!).render(
+onceThere(() => createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <TitleBar />
     {view && <ViewBar />}
@@ -138,7 +140,7 @@ createRoot(document.getElementById('root')!).render(
       <Mounted />
     </AppBoundary>
   </StrictMode>,
-)
+))
 
 if (!view && 'serviceWorker' in navigator && window.isSecureContext && !native) {
   void navigator.serviceWorker.register('/sw.js').catch(() => {})

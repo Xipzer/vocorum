@@ -15,6 +15,7 @@ import { fingerSpeed } from './finger-speed.ts'
 import { followTouch, goes, grasp, letGoOf, longPress, swallowRelease } from './gesture.ts'
 import { Icon, Tick, type IconName } from './icons.tsx'
 import { THUMB, type Photo, type PhotoAccess, type PhotoLibrary } from './photos.ts'
+import { kept, PAGE } from './warm-photos.ts'
 import { KEYBOARD_EVENT, keyboardHeight, keyboardOverlay, keyboardPull, keyboardPulled, keyboardStandIn, keyboardUp, liftFor } from './keyboard.ts'
 import { haptic } from './haptics.ts'
 import { passDown } from './pass-down.ts'
@@ -27,29 +28,7 @@ import { dateTime } from './text.ts'
 import { media } from './breakpoints.ts'
 import { fits } from './window-fits.ts'
 
-const PAGE = 60
 const length = (secs: number) => `${Math.floor(secs / 60)}:${String(Math.floor(secs) % 60).padStart(2, '0')}`
-// The library's first page as last listed, and the access it was listed with, kept while the page
-// lives: the grid opens with it, as Discord's does, and is listed again behind it. Listed afresh on
-// each opening, it opened on the camera alone for 300 to 430 ms every time (item 69).
-let kept: { library: PhotoLibrary; access: PhotoAccess; photos: Photo[] } | null = null
-let warmed: PhotoLibrary | null = null
-/** Reads that page, and the pictures of the rows it opens on, before the sheet is asked for (the
- *  message box takes the focus, a finger comes down on +): its first opening since the app started
- *  showed the camera alone, the photos popping in after it had risen (film 1, X031). Never asks for
- *  access: only where the person has given it. Tried once: from then on the sheet knows better. */
-export async function warmPhotos(library: PhotoLibrary | null) {
-  if (!library || warmed === library || kept?.library === library) return
-  warmed = library
-  try {
-    const access = await library.status()
-    if (access !== 'granted' && access !== 'limited') return
-    const photos = await library.recent({ limit: PAGE })
-    if (kept?.library === library) return
-    kept = { library, access, photos }
-    for (const p of photos.slice(0, 15)) new Image().src = library.thumb(p.id, THUMB)
-  } catch { /* the sheet lists them itself */ }
-}
 const same = (a: Photo[], b: Photo[]) => a.length === b.length && a.every((p, i) => p.id === b[i]!.id && p.created === b[i]!.created)
 // In his chosen time format (Settings), as every other time.
 const taken = (p: Photo) => (p.created ? dateTime(p.created) : '')
@@ -138,7 +117,7 @@ export function AttachSheet({
   })
   const camera = useRef<HTMLInputElement>(null)
   const system = useRef<HTMLInputElement>(null)
-  const ours = kept?.library === library ? kept : null
+  const ours = kept.now?.library === library ? kept.now : null
   const [access, setAccess] = useState<PhotoAccess | null>(ours?.access ?? null)
   const granted = useRef<PhotoAccess | null>(ours?.access ?? null)
   const [photos, setPhotos] = useState<Photo[]>(ours?.photos ?? [])
@@ -163,7 +142,7 @@ export function AttachSheet({
       // mean photos were removed or the person narrowed library access.
       setPhotos((shown) => (same(first.length === PAGE ? shown.slice(0, PAGE) : shown, first) ? shown : first))
       setMore(first.length >= PAGE)
-      if (granted.current) kept = { library, access: granted.current, photos: first }
+      if (granted.current) kept.now = { library, access: granted.current, photos: first }
     } catch {
       if (mine === listing.current) setMore(false)
     } finally {
@@ -195,7 +174,7 @@ export function AttachSheet({
       setPending(false)
       setMore(false)
       setPhotos([])
-      if (library) kept = { library, access: a, photos: [] }
+      if (library) kept.now = { library, access: a, photos: [] }
     }
     granted.current = a
     if (a === 'granted' || a === 'limited') void list()

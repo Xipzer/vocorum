@@ -7,7 +7,7 @@
 // the stall log (no text, no ids), and the fresh-build guard of this tab.
 
 import { api } from './api.ts'
-import { discardShare } from './Share.tsx'
+import { discardShare } from './share-kept.ts'
 import { forgetVoice } from './voiceDraft.ts'
 import { forgetWallpaper } from './chat-wallpaper.ts'
 import { forgetMessages } from './message-cache.ts'

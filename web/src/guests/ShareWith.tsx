@@ -19,7 +19,7 @@ import { Switch } from '../Switch.tsx'
 import { numberText } from '../time-format.ts'
 import { Waits } from '../WaitRing.tsx'
 import { GuestCode } from './GuestCode.tsx'
-import { mayShare, shareApi, shareHost, type Found, type NewGuest, type ShareLook, type SharePerson, type ShareTarget } from './guests.ts'
+import { shareApi, type Found, type NewGuest, type ShareLook, type SharePerson, type ShareTarget } from './guests.ts'
 import { inSentence } from '../direction.ts'
 
 const count = (n: number, one: string) => `${numberText(n)} ${one}${n === 1 ? '' : 's'}`
@@ -31,13 +31,6 @@ const sum = <T,>(rows: T[], of: (row: T) => number) => rows.reduce((n, row) => n
 /** Among the people: somebody who is not here yet. */
 const NEW = 'new'
 const total = (found: Found[]) => ({ keys: sum(found, (f) => f.keys), places: sum(found, (f) => f.places), friends: sum(found, (f) => f.friends), names: [...new Set(found.flatMap((f) => f.names))] })
-
-/** Mounted once. */
-export function ShareHost() {
-  const [asked, setAsked] = useState<{ target: ShareTarget; userId?: string } | null>(null)
-  useEffect(() => (shareHost((target, userId) => { if (mayShare()) setAsked({ target, userId }) }), () => shareHost(null)), [])
-  return asked && <ShareWith {...asked} onClose={() => setAsked(null)} />
-}
 
 /** An answer of the hub for as long as this is open: null while it is on its way, false when none came. */
 function useAnswer<T>(ask: ((signal: AbortSignal) => Promise<T>) | null) {
@@ -57,7 +50,7 @@ function useAnswer<T>(ask: ((signal: AbortSignal) => Promise<T>) | null) {
   return [answer, again] as const
 }
 
-function ShareWith({ target, userId, onClose }: { target: ShareTarget; userId?: string; onClose: () => void }) {
+export function ShareWith({ target, userId, onClose }: { target: ShareTarget; userId?: string; onClose: () => void }) {
   const [look, again] = useAnswer((signal) => shareApi.look(target, signal))
   const title = `Share ${target.kind === 'thread' && target.ids.length > 1 ? target.name : `“${inSentence(target.name)}”`}`
   if (look && look.items.length) return <Choices key={target.ids.join()} target={target} title={title} look={look} userId={userId} onClose={onClose} />

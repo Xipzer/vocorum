@@ -23,6 +23,19 @@ function pdfAssets(): Plugin {
   }
 }
 
+// The files of the program that the page asks for by itself, after its first picture or at a press (web/src/later.tsx), named in
+// index.html: the worker of a browser lets those of an older build go by it (public/sw.js).
+function namesParts(): Plugin {
+  return {
+    name: 'vocorum-names-parts',
+    apply: 'build',
+    transformIndexHtml: {
+      order: 'post',
+      handler: (_, { bundle }) => [{ tag: 'meta', attrs: { name: 'parts', content: Object.keys(bundle ?? {}).filter((f) => /^assets\/(?!index-)[\w.-]+\.(?:js|css)$/.test(f)).map((f) => `/${f}`).sort().join(' ') }, injectTo: 'head' }],
+    },
+  }
+}
+
 // VOCORUM_PROFILE=1 builds with React's profiling renderer, so the stall log can say which
 // part of the app a slow event spent its time in. Ordinary builds are unaffected.
 const profile = Boolean(process.env.VOCORUM_PROFILE)
@@ -31,7 +44,7 @@ const outDir = path.join(import.meta.dirname, 'dist')
 
 export default defineConfig({
   root: import.meta.dirname,
-  plugins: [react(), workspaceKit(outDir), pdfAssets()],
+  plugins: [react(), workspaceKit(outDir), pdfAssets(), namesParts()],
   css: { postcss: { plugins: [lastInput(), keyedRules()] } },
   resolve: profile ? { alias: { 'react-dom/client': 'react-dom/profiling' } } : undefined,
   // No stand-in for browsers without modulepreload (the Linux app's): it listens to every change of the page for as long as the app

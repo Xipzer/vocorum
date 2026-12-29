@@ -8,7 +8,7 @@ import { inSentence } from './direction.ts'
 import { answersBeside, answersElsewhere, comesInto } from './home-machine.ts'
 import { Icon } from './icons.tsx'
 import { goTo } from './layers.ts'
-import { ProjectDialogs } from './NewProject.tsx'
+import { ProjectDialogs } from './parts.ts'
 import { useStore } from './store.ts'
 
 /** `line` is null where an agent is, or somebody else who can answer. `dialog` stands outside of what shows the line: the agent

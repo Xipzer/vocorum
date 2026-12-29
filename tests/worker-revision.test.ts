@@ -62,7 +62,7 @@ function fixture() {
     callbacks.get('notificationclick')!({ notification: { close: () => {}, data }, waitUntil: (p: Promise<unknown>) => work.push(p) })
     await Promise.all(work)
   }
-  return { press, opened, send, clients, names, seed, has: (path: string) => saved.has(key(path)), lazy, interrupt: () => { interrupt = true } }
+  return { press, opened, send, clients, names, seed, put, has: (path: string) => saved.has(key(path)), lazy, interrupt: () => { interrupt = true } }
 }
 
 test('a hub that says nothing at all opens on what is kept, and an answer that comes in time is taken', async () => {
@@ -111,6 +111,33 @@ test('retire old entry pairs only after both new boot files are cached', async (
     expect(has(`/assets/index-obsolete.${ext}`)).toBe(false)
   }
   expect(has(lazy)).toBe(true)
+})
+
+// Every version brings some thirty of them, and the browser keeps what nobody takes away.
+test('the parts of an older build go with it: those of the new one and of the one before stay, and so does what is no program', async () => {
+  const { send, has, put } = fixture()
+  const page = (id: string, parts: string) => new Response(`<meta name="parts" content="${parts}">${root(id)}`, { headers: { 'content-type': 'text/html' } })
+  put('/', page('previous', '/assets/Settings-b.js /assets/reader.css'))
+  for (const path of ['/assets/Settings-a.js', '/assets/Settings-b.js', '/assets/reader.css', '/assets/sound.mp3']) put(path, file(path))
+  await send('/', page('candidate', '/assets/Settings-c.js'))
+  await send('/assets/Settings-c.js', file('Settings.js'))
+  for (const ext of ['css', 'js']) await send(`/assets/index-candidate.${ext}`, file(`main.${ext}`))
+  expect(await send('/')).toContain('index-candidate')
+  expect(['a.js', 'b.js', 'c.js'].map((name) => has(`/assets/Settings-${name}`))).toEqual([false, true, true])
+  expect([has('/assets/reader.css'), has('/assets/sound.mp3'), has('/assets/index-obsolete.js')]).toEqual([true, true, false])
+})
+
+test('a part the hub has no more is not kept as the page it answers with instead', async () => {
+  const { send, has } = fixture()
+  await send('/assets/Settings-gone.js', html('candidate'))
+  expect(has('/assets/Settings-gone.js')).toBe(false)
+})
+
+test('the parts of the first page are kept once the worker is there, also those the page asked for before it', async () => {
+  const { send, has, put } = fixture()
+  put('/', new Response('<meta name="parts" content="/assets/Settings-a.js /assets/Help-a.js">', { headers: { 'content-type': 'text/html' } }))
+  await send('/', undefined, 'activate')
+  expect([has('/assets/Settings-a.js'), has('/assets/Help-a.js')]).toEqual([true, true])
 })
 
 test('an older window can still need a third entry pair', async () => {

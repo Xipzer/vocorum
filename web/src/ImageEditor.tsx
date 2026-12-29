@@ -54,9 +54,6 @@ const MIN = 0.05
 // The largest output side: a picture bigger than this is scaled down to it.
 const MAX_SIDE = 8192
 
-/** A picture the editor can open: one in the page (not a photo the app holds), of a kind a canvas writes back. */
-export const editable = (file: File | undefined) => Boolean(file && /^image\/(png|jpeg|webp|heic|heif|bmp)$/.test(file.type))
-
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v))
 // A quarter turn clockwise, in the turned picture's terms.
 const turnPoint = ([x, y]: [number, number]): [number, number] => [1 - y, x]

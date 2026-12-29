@@ -34,10 +34,9 @@ import { ageIn, plain } from './text.ts'
 import { clock } from './time-format.ts'
 import { onTimes } from './time-format.ts'
 import { whileSeen } from './while-seen.ts'
+import { hasToday } from './dashboard-tabs.ts'
 import { directionOf, sideBySide } from './direction.ts'
 import { hubNow } from './hub-clock.ts'
-
-export const hasToday = () => store.data.state?.features?.includes('today') === true
 
 const midnight = () => new Date().setHours(0, 0, 0, 0)
 const EVERY = 30_000

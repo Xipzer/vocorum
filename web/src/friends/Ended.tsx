@@ -4,7 +4,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { api, ApiError, type EndedAccess } from '../api.ts'
 import { Dialog } from '../Dialog.tsx'
-import { NewCode } from '../SettingsPeople.tsx'
+import { NewCode } from '../parts.ts'
 import { FormError } from '../ErrorNote.tsx'
 import { longDay } from '../time-format.ts'
 import { Waits } from '../WaitRing.tsx'

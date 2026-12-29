@@ -5,13 +5,20 @@ const SHARE = 'vocorum-share'
 const SHELL = ['/theme.js', '/manifest.webmanifest', '/icon.svg', '/favicon.svg', '/icon-192.png', '/fonts/inter-latin-wght-2.woff2']
 
 // A new index is not an offline revision until its boot files have actually arrived.
-// Limit retirement to Vite's top-level entry pair. Lazy chunks and shared files may
-// be needed even when no current HTML document mentions them directly.
 const ENTRY = /^\/assets\/index-[\w-]+\.(?:js|css)$/
+// The program and its parts, which the page asks for once it stands. An index names them (vite.config.ts); shared files
+// such as pictures and fonts are in no such list, and stay.
+const PROGRAM = /^\/assets\/[\w.-]+\.(?:js|css)$/
 async function entries(response) {
   if (!response?.ok || !response.headers.get('content-type')?.includes('text/html')) return []
   const html = await response.clone().text()
   return [...new Set(Array.from(html.matchAll(/<(?:script|link)\b[^>]*?\b(?:src|href)="(\/assets\/[\w.-]+\.(?:js|css))"/gi), m => m[1]))]
+}
+
+// The parts an index names, or null: one of before they were named.
+async function partsOf(response) {
+  const named = response?.ok && /<meta name="parts" content="([^"]*)"/.exec(await response.clone().text())
+  return named ? named[1].split(' ') : null
 }
 
 function usable(path, response) {
@@ -29,7 +36,7 @@ function publish(cache) {
   publishing = publishing.then(async () => {
     if (pending !== next) return
     for (const path of next.paths) if (!usable(path, await cache.match(path))) return
-    const previous = await entries(await cache.match('/'))
+    const was = await cache.match('/'), previous = await entries(was), parts = await partsOf(next.html), before = await partsOf(was)
     if (pending !== next) return
     await cache.put('/', next.html.clone())
     if (pending !== next) return
@@ -37,10 +44,10 @@ function publish(cache) {
     if (!previous.length || next.paths.every(path => previous.includes(path))) return
     const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true })
     if (!next.client || windows.some(w => w.id !== next.client)) return
-    const keep = new Set([...previous, ...next.paths])
+    const keep = new Set([...previous, ...next.paths, ...parts ?? [], ...before ?? []]), old = parts && before ? PROGRAM : ENTRY
     for (const request of await cache.keys()) {
       const url = new URL(request.url)
-      if (url.origin === self.location.origin && !url.search && ENTRY.test(url.pathname) && !keep.has(url.pathname)) {
+      if (url.origin === self.location.origin && !url.search && old.test(url.pathname) && !keep.has(url.pathname)) {
         if (pending) return
         await cache.delete(request)
       }
@@ -82,6 +89,9 @@ self.addEventListener('activate', (event) => {
     const old = (await caches.keys().catch(() => [])).filter(name => name.startsWith('vocorum-shell-') && name !== CACHE)
     await Promise.allSettled(old.map(name => caches.delete(name)))
     await self.clients.claim()
+    // The first page asked for its parts outside this worker: they are kept too, for a start without the hub.
+    const cache = await caches.open(CACHE), parts = await partsOf(await cache.match('/')) ?? []
+    await Promise.allSettled(parts.map(async path => { if (!await cache.match(path)) await cache.addAll([path]) }))
   })())
 })
 
@@ -175,9 +185,9 @@ self.addEventListener('fetch', (event) => {
     const task = (async () => {
       const cache = await caches.open(CACHE)
       const hit = await cache.match(event.request)
-      if (hit && (!ENTRY.test(url.pathname) || usable(url.pathname, hit))) return { response: hit }
+      if (hit && (!PROGRAM.test(url.pathname) || usable(url.pathname, hit))) return { response: hit }
       const response = await fetch(event.request)
-      if (!response.ok || (ENTRY.test(url.pathname) && !usable(url.pathname, response))) return { response }
+      if (!response.ok || (PROGRAM.test(url.pathname) && !usable(url.pathname, response))) return { response }
       const stored = cache.put(event.request, response.clone()).then(() => {
         if (pending?.paths.includes(url.pathname)) return publish(cache)
       })

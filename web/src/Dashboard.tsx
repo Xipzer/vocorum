@@ -6,16 +6,16 @@ import { wholeMemory } from './service-words.ts'
 import { AddComputer, useAddsComputers } from './AddComputer.tsx'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { OpenForm } from '../../src/form-types.ts'
-import type { Service, SessionSummary } from './api.ts'
 import { agentless, NoAgents, StartsHere } from './ConnectComputer.tsx'
 import { Empty } from './Empty.tsx'
 import { EmbeddedPanels, InboxRead, Panel, ScheduledPanel, type Jump } from './Panels.tsx'
+import { agentTabs, firstAgentTab, hasAsked, hasToday, useServiceCounts, type AgentTab, type DashboardView, type MachineTab } from './dashboard-tabs.ts'
 import { PanelTabs } from './PanelTabs.tsx'
 import { useKeepTab } from './tab-memory.ts'
 import { Icon } from './icons.tsx'
 import { leftOn, OverviewBody, useNeedsYou, useWaits } from './Overview.tsx'
-import { AskedBody, hasAsked } from './Asked.tsx'
-import { hasToday, TodayBody } from './Today.tsx'
+import { AskedBody } from './Asked.tsx'
+import { TodayBody } from './Today.tsx'
 import { liveRows } from './live-rows.ts'
 import { StillRows } from './StillRows.tsx'
 import { useRowsGlide } from './rows-glide.ts'
@@ -158,39 +158,6 @@ function Machines({ machines, state: fleet, earlier, live, onLog, onOpen }: { ma
   )
 }
 
-// Only the visible tab watches a machine, log or account feed.
-type AgentTab = Exclude<SessionSummary['state'], 'idle'> | 'scheduled' | 'today' | 'asked'
-// Today has what got done too, so it takes the place of Done where the hub can tell it.
-export const agentTabs = (): readonly AgentTab[] => (hasToday() ? ['today', ...(hasAsked() ? ['asked'] as const : []), 'busy', 'waiting', 'failed', 'scheduled'] : ['busy', 'waiting', 'failed', 'done', 'scheduled'])
-export const firstAgentTab = (): AgentTab => agentTabs()[0]!
-// `chosen: false`: the tab was picked for him (Waiting while something waits), so it is not his last tab.
-// This filters the viewer's schedules, including those in a chat they lost.
-// App uses `channelId` for panels that follow or close with the current chat.
-export type DashboardView = { kind: 'agents'; tab?: AgentTab; scheduledChannelId?: string; chosen?: false } | { kind: 'machines'; tab?: MachineTab; chosen?: false }
-export type DashboardKind = DashboardView['kind']
-
-// The alert on Machines and the two counts in Services always describe the same fleet,
-// even when the list below is narrowed to the open thread or agent.
-type ServiceCounts = { failed: number; broken: string[]; healthy: number; label: string }
-// Worked out once for each list, and the same while it says the same: the list is another one with each reading of how
-// much memory a service takes, which no count says.
-const counted = new WeakMap<Service[], ServiceCounts>()
-const NOTHING: ServiceCounts = { failed: 0, broken: [], healthy: 0, label: '' }
-function countServices(services: Service[] | null): ServiceCounts {
-  if (!services) return NOTHING
-  let counts = counted.get(services)
-  if (!counts) {
-    const broken = services.filter(s => s.status === 'failed' || s.status === 'restarting').map(s => s.unit), failed = broken.length
-    const healthy = services.filter(s => s.status === 'running' || s.status === 'waiting').length
-    const last = healthy || failed
-    counted.set(services, counts = { failed, broken, healthy, label: last ? `${[failed && `${failed} failed`, healthy && `${healthy} healthy`].filter(Boolean).join(', ')} ${last === 1 ? 'service' : 'services'}` : '' })
-  }
-  return counts
-}
-export const useServiceCounts = () => useStore(d => countServices(d.services), (a, b) => a.healthy === b.healthy && a.broken.join() === b.broken.join())
-
-type MachineTab = 'stats' | 'services' | 'logs' | 'usage'
-export const MACHINE_TABS: readonly MachineTab[] = ['stats', 'services', 'logs', 'usage']
 type Open = (id: string, at?: string) => void
 
 function Stats({ onLog, onOpen }: { onLog: Open; onOpen: Open }) {

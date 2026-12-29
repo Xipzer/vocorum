@@ -16,7 +16,6 @@ import { nameOfUser, store } from './store.ts'
 import { Waits } from './WaitRing.tsx'
 import { inSentence } from './direction.ts'
 
-export const ADD_SERVER = 'Add a Server'
 
 export function AddServer({ onMade, onClose }: { onMade: (id: string) => void; onClose: () => void }) {
   const { value: { name }, change, send, cancel, leave, waiting } = useKept('server', () => ({ name: `${nameOfUser(store.data.state?.me.id ?? '')}'s server` }), newServers)

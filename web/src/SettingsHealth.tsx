@@ -18,7 +18,7 @@ import { useWhenCut } from './hub-away.ts'
 import { known, useKnown, useWhenBack } from './known.ts'
 import { liveFleet, offersProjects, oneChat, visibleHome } from './home-machine.ts'
 import { lastRead } from './last-read.ts'
-import { writeEntry } from './layers.ts'
+import { saidReturn } from './setup-return.ts'
 import { native } from './native.ts'
 import { ProjectDialogs, ProjectsPage, ProjectsRootDialog } from './NewProject.tsx'
 import { store, useMachineName, useStore } from './store.ts'
@@ -98,30 +98,13 @@ function useMachineCheck(): SetupHealthRow {
   return row(lines.join(' '), 'done')
 }
 
-// Coming back from Discord's sign-in: the hub sends the browser to /settings/setup?discord_servers=ok
-// or =failed. Read once at start, the address put back to the app's own, and Settings opened here.
-export const SETUP_RETURN = '/settings/setup'
-let returned: 'ok' | 'failed' | null = null
-export function takeSetupReturn(): boolean {
-  if (location.pathname !== SETUP_RETURN) return false
-  const result = new URLSearchParams(location.search).get('discord_servers')
-  returned = result === 'ok' ? 'ok' : 'failed'
-  // The address goes through the app's one writer of addresses (layers.ts), in place.
-  writeEntry(() => ({ push: false, url: '/', state: { ...history.state } }))
-  return true
-}
-
 export function SetupHealthPage({ onOpen, onNeeds }: { onOpen: (section: string) => void; onNeeds: (things: number) => void }) {
   const [health, setHealth] = useState<SetupHealth | null>(() => knownHealth.get('') ?? lastHealth.get()?.value ?? null)
   useKnown(knownHealth, '', health)
   const latest = useRef<SetupHealth | null>(health)
   const [checking, setChecking] = useState(true)
   const [failed, setFailed] = useState<{ text: string; retry: () => unknown; unread?: boolean } | null>(null)
-  const [back] = useState(() => {
-    const r = returned
-    returned = null
-    return r
-  })
+  const [back] = useState(saidReturn)
   // In the app, Discord's sign-in opens in the browser and its answer goes to the hub from there. The
   // list's read time from before it, to tell on his return whether anything came back. The hub takes
   // seconds to read the list after the sign-in, so an unchanged list is read again before it is said.

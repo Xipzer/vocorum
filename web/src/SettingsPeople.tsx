@@ -10,7 +10,7 @@ import { listed, OneOff, OneOffRow, OneOffRows, Places } from './OneOff.tsx'
 import { QrCode } from './QrCode.tsx'
 import { remindSaid } from './remind.ts'
 import { copyText, useCopyMark } from './clipboard.tsx'
-import { createContext, Fragment, useContext, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { Fragment, useContext, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { FormError } from './ErrorNote.tsx'
 import { because } from './failure.ts'
 import { api, ApiError, within, type AppDownload, type CodeWays, type MadeCode, type Reach, type SignInCode, type Channel, type Guild, type GuildMember, type HubState, type Overwrite, type Presence, type Role, type User } from './api.ts'
@@ -41,6 +41,8 @@ import { W } from './menu-words.ts'
 import { focusHome } from './live-rows.ts'
 import { WaitLine, Waits } from './WaitRing.tsx'
 import { downloadLabel, filesFor, isAppImage } from '../../src/app-download-label.ts'
+import { InvitePending } from './invite-pending.ts'
+import { thisSystem } from './this-system.ts'
 import { inSentence } from './direction.ts'
 import { failureText } from './failure.ts'
 import { hubNow } from './hub-clock.ts'
@@ -665,9 +667,6 @@ export function RolesPage({ state }: { state: HubState }) {
 type InviteDraft = { username: string; display: string }
 const inviteDrafts = new Map<string, InviteDraft>()
 const inviting = new Set<string>()
-// Only a submitted invitation can have a matching membership event. The
-// outer command needs this fact, never the recipient or their private code.
-export const InvitePending = createContext<((active: boolean) => void) | null>(null)
 function mayInvite(state: HubState, guildId: string, mounted = false) {
   const pending = store.data.pendingAccess
   const guild = state.guilds?.find(g => g.id === guildId)
@@ -1667,10 +1666,6 @@ function AdvancedSetup({ code: { qr, app_link, places }, open, onOpen, name, set
 // The app for the computer this page is open on, before Open in app (Native app first); a Mac file
 // for one chip only beside another, the one for every Mac first. Not signed yet: the one step each
 // system asks for to open it.
-export function thisSystem(userAgent = navigator.userAgent): 'windows' | 'darwin' | 'linux' | null {
-  if (/iPhone|iPad|iPod|Android/.test(userAgent) || (/Macintosh/.test(userAgent) && navigator.maxTouchPoints > 1)) return null
-  return /Windows/.test(userAgent) ? 'windows' : /Macintosh/.test(userAgent) ? 'darwin' : /Linux|X11|CrOS/.test(userAgent) ? 'linux' : null
-}
 /** The app for this computer and the link that signs it in. */
 function ThisComputerApp({ link, downloads, leads, children }: { link: string; downloads: AppDownload[]; /** It is what the page is for. */ leads?: boolean; children?: React.ReactNode }) {
   const system = thisSystem()

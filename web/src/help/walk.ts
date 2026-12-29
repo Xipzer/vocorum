@@ -13,6 +13,9 @@ export function setWalk(next: Running | null) {
   running = next
   for (const hear of listeners) hear()
 }
+/** What the app does for a walkthrough: opens a chat, and shows a phone's list. And the chat he was in last. */
+export const here: { open: (id: string) => void; list: () => void; last: string } = { open: () => {}, list: () => {}, last: '' }
+
 export const useWalk = () => useSyncExternalStore((hear) => (listeners.add(hear), () => void listeners.delete(hear)), () => running)
 
 const nameOf = (el: HTMLElement) => (el.getAttribute('aria-label') ?? '').trim()

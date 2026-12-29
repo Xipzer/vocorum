@@ -5,7 +5,7 @@ import { useEffect, useState } from 'react'
 import { GROUPS, TOPICS, type Found, type Group } from '../../../src/help/topics.ts'
 import { api } from '../api.ts'
 import { canLock } from '../AppLock.tsx'
-import { hasAsked } from '../Asked.tsx'
+import { hasAsked, hasToday } from '../dashboard-tabs.ts'
 import { mayConnect } from '../friends/connect.ts'
 import { mayShare } from '../guests/guests.ts'
 import { appCan } from '../native.ts'
@@ -13,7 +13,6 @@ import { passesOn } from '../pass-list.ts'
 import { canManageMany } from '../pick-threads.ts'
 import { store, useStore } from '../store.ts'
 import { TERMINAL_FEATURE } from '../terminal-live.ts'
-import { hasToday } from '../Today.tsx'
 
 const has = (feature: string) => store.data.state?.features?.includes(feature) === true
 const owner = () => store.data.state?.hub_owner !== false

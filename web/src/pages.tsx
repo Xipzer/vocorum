@@ -1,10 +1,7 @@
 // The app's own pages (#/x/<id>), beside those an edition adds (extensions.tsx).
 
 import { extensions, type ClientExtension } from './extensions.tsx'
-import { DockPage } from './dock/DockPage.tsx'
-import { HelpPage } from './help/HelpPage.tsx'
-import { TerminalPage } from './TerminalPage.tsx'
-import { UsagePage } from './usage/page.tsx'
+import { DockPage, HelpPage, TerminalPage, UsagePage } from './parts.ts'
 
 const OWN: ClientExtension[] = [
   { id: 'help', title: 'Help', Page: HelpPage },

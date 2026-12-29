@@ -10,7 +10,6 @@ import { guildPicture } from './Avatar.tsx'
 import { useColumns } from './columns.ts'
 import { CountBadge, mentionsSaid } from './CountBadge.tsx'
 import { orNotDone } from './hub-away.ts'
-import { ADD_SERVER } from './AddServer.tsx'
 import { Icon } from './icons.tsx'
 import { motionAt } from './motion.ts'
 import { effective, hasNews } from './notify.ts'
@@ -159,6 +158,7 @@ function useNews(): News {
   }, sameNews)
 }
 
+export const ADD_SERVER = 'Add a Server'
 type Pressed = (el: HTMLElement, at: { x: number; y: number }) => void
 /** `open`: the server that shows as the open one, if any does. `onLift`: something is being moved, and its menu goes. */
 export const ServerRail = memo(function ServerRail({ current, open, onGuild, onPress, onFolder, onLift, onAdd, adds = ADD_SERVER, children }: {

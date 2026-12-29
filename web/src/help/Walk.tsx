@@ -10,7 +10,7 @@ import { listen } from '../perf.ts'
 import { agentIn, store } from '../store.ts'
 import { isDesktop, useDesktop } from '../viewport.ts'
 import { worksNow } from '../working.ts'
-import { findAt, setWalk, useWalk, type Goes, type Running } from './walk.ts'
+import { findAt, here, setWalk, type Goes, type Running } from './walk.ts'
 import { walkOf, type At, type Done, type Walk, type WalkStep } from './walks.ts'
 import { Words } from './Words.tsx'
 
@@ -30,15 +30,11 @@ const busyThread = () => newest(agentThreads().filter((t) => threadTakesDelivery
 /** A channel whose agent takes a job: of the server he is in first. */
 const projectChannel = () => store.data.state?.channels.find((c) => c.type === 0 && agentIn(store.data.state, c))?.id
 /** The thread he was in last, if an agent is in it, or the newest one. */
-let lastChat = ''
-const someThread = () => agentThreads().find((t) => t.id === lastChat)?.id ?? busyThread() ?? newest(agentThreads())
+const someThread = () => agentThreads().find((t) => t.id === here.last)?.id ?? busyThread() ?? newest(agentThreads())
 
 // The first step of a new hub stands at the start of its first channel (Welcome).
 const CONNECT: Walk = { from: 'project', steps: () => [{ say: 'Begin here. Then you can give it a job.', at: '.welcome-step', done: { seen: '[role="dialog"], .settings-layer' } }] }
 
-/** What the app does for it: open a chat, and show a phone's list. */
-type Way = { open: (id: string) => void; list: () => void }
-let way: Way
 /** What a walkthrough has nothing to show itself on yet, in a line, and the way there. */
 export type Missing = { say: string; label: string; go: () => void }
 /** Begins it, or says what is missing. */
@@ -46,15 +42,15 @@ export function startWalk(topic: Running['topic'], then?: Running['topic']): Mis
   const walk = walkOf(topic.id, isDesktop() ? 'computer' : 'touch')!, project = projectChannel()
   const id = walk.from === 'busy' ? busyThread() : walk.from === 'project' ? project : walk.from === 'list' ? '' : someThread()
   if (id !== undefined) {
-    if (id) way.open(id)
-    if (/list$/.test(walk.from)) way.list()
+    if (id) here.open(id)
+    if (/list$/.test(walk.from)) here.list()
     setWalk({ topic, walk, step: 0, goes: { id, in: store.channel(id)?.parent_id ?? '' }, then })
     return null
   }
   const home = store.data.state?.channels.find((c) => c.type === 0)?.id
   return project
     ? { say: walk.from === 'busy' ? 'No agent works right now. Give one a job first.' : 'There is no thread yet. Give an agent a job first.', label: 'Show me how', go: () => void startWalk(topicOf('first-job')!, topic) }
-    : { say: 'No agent is here yet. Connect one first.', label: 'Show me where', go: () => { if (home) { way.open(home); setWalk({ topic, walk: CONNECT, step: 0, goes: { id: home, in: '' } }) } } }
+    : { say: 'No agent is here yet. Connect one first.', label: 'Show me where', go: () => { if (home) { here.open(home); setWalk({ topic, walk: CONNECT, step: 0, goes: { id: home, in: '' } }) } } }
 }
 
 const GAP = 12, EDGE = 8, ROOM = 5
@@ -91,11 +87,8 @@ function roundAll(el: HTMLElement, at: At) {
 type Place = { left: number; top: number; tip: number; on: 'above' | 'below' | 'right' | 'alone' }
 type Spot = { left: number; top: number; width: number; height: number; round: string }
 
-export function WalkHost({ open, list, chat }: Way & { chat: string | null | undefined }) {
-  const run = useWalk()
-  way = { open, list }
-  useEffect(() => { if (chat) lastChat = chat }, [chat])
-  return run ? createPortal(<Steps key={`${run.topic.id} ${run.walk === CONNECT}`} run={run} walk={run.walk} />, document.body) : null
+export function WalkSteps({ run }: { run: Running }) {
+  return createPortal(<Steps key={`${run.topic.id} ${run.walk === CONNECT}`} run={run} walk={run.walk} />, document.body)
 }
 
 function Steps({ run, walk }: { run: Running; walk: Walk }) {
