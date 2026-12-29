@@ -577,7 +577,11 @@ pub(crate) fn build_page(home: &Home) -> tauri::Result<tauri::WebviewWindow> {
 fn build_main(home: &Home) -> tauri::Result<()> {
   // The first window after an update comes back the way the last one was, any other where he left it.
   #[cfg(desktop)]
-  let resume = updates::Resume::with(shell(&home.app).resume.lock().ok().and_then(|mut r| r.take()), frame::kept(&home.app));
+  let resume = shell(&home.app).resume.lock().ok().and_then(|mut r| r.take());
+  #[cfg(target_os = "linux")]
+  let resume = resume.map(|resume| resume.on_screen(&home.app));
+  #[cfg(desktop)]
+  let resume = updates::Resume::with(resume, frame::kept(&home.app));
   let builder = page_of(home)?;
   // A test profile's window opens behind whatever the person is doing.
   #[cfg(desktop)]
@@ -603,10 +607,7 @@ fn build_main(home: &Home) -> tauri::Result<()> {
     None => builder,
   };
   #[cfg(target_os = "linux")]
-  {
-    let (asked, beside) = resume.as_ref().map_or((None, None), |resume| resume.asks());
-    frame::aimed(asked, beside);
-  }
+  updates::Resume::aimed(resume.as_ref());
   let window = builder.build()?;
   // The person's choice of app icon, on each window made (app_icons.rs).
   #[cfg(desktop)]

@@ -27,6 +27,10 @@ pub struct Frame {
   /// desktop said of a window nobody had placed. An older version did not tell the two apart.
   #[serde(default = "nothing")]
   pub beside: Beside,
+  /// Its upper edge as it was kept, where it cannot be asked to stand: the shadow of a window at the top of the screen lies
+  /// above it, and a desktop that is asked for that puts the window anywhere.
+  #[serde(skip)]
+  pub above: Option<i32>,
 }
 
 pub type Beside = Option<(i32, i32)>;
@@ -63,19 +67,24 @@ pub fn placeable() -> bool {
 struct Aim {
   asked: Option<(i32, i32)>,
   beside: Beside,
+  #[cfg(any(target_os = "linux", test))]
+  above: Option<i32>,
 }
+
+/// Wider than any shadow or bar: the desktop did not do as it was asked, and that says nothing.
+const FAR: i32 = 128;
 
 impl Aim {
   #[cfg(any(target_os = "linux", test))]
-  fn new(asked: Option<(i32, i32)>, beside: Beside) -> Aim {
+  fn new(asked: Option<(i32, i32)>, beside: Beside, above: Option<i32>) -> Aim {
     // Nothing beside it is also what a version that never looked has kept. One that is asked for its place shows it.
-    Aim { asked, beside: beside.filter(|_| asked.is_some() || beside != nothing()) }
+    Aim { asked, beside: beside.filter(|_| asked.is_some() || beside != nothing()), above }
   }
 
   /// The place to ask for to have it stand where it says it stands, as far as that is known.
   fn of(&mut self, at: (i32, i32)) -> ((i32, i32), Beside) {
     if let Some(asked) = self.asked.take() {
-      self.beside = Some(less(at, asked));
+      self.beside = Some(less(at, asked)).filter(|(x, y)| x.saturating_abs() <= FAR && y.saturating_abs() <= FAR);
     }
     (less(at, self.beside.unwrap_or_default()), self.beside)
   }
@@ -85,7 +94,8 @@ impl Aim {
   fn back(&mut self, at: (i32, i32)) -> Option<(i32, i32)> {
     let asked = self.asked.filter(|asked| self.beside.is_none() && *asked != at)?;
     self.of(at);
-    Some(less(asked, self.beside?))
+    let to = less((asked.0, self.above.unwrap_or(asked.1)), self.beside?);
+    Some((to.0, if self.above.is_some() { to.1.max(asked.1) } else { to.1 })).filter(|to| *to != asked)
   }
 }
 
@@ -93,12 +103,17 @@ fn less(a: (i32, i32), b: (i32, i32)) -> (i32, i32) {
   (a.0.saturating_sub(b.0), a.1.saturating_sub(b.1))
 }
 
-static AIM: Mutex<Aim> = Mutex::new(Aim { asked: None, beside: Some((0, 0)) });
+static AIM: Mutex<Aim> = Mutex::new(Aim {
+  asked: None,
+  beside: Some((0, 0)),
+  #[cfg(any(target_os = "linux", test))]
+  above: None,
+});
 
 /// A window was made, and asked to stand here or left to the desktop. `beside`: as it was kept with its place.
 #[cfg(target_os = "linux")]
-pub fn aimed(asked: Option<(i32, i32)>, beside: Beside) {
-  *AIM.lock().unwrap() = Aim::new(asked, beside);
+pub fn aimed(asked: Option<(i32, i32)>, beside: Beside, above: Option<i32>) {
+  *AIM.lock().unwrap() = Aim::new(asked, beside, above);
 }
 
 /// Where it stands now; its size alone where that is all there is to know.
@@ -184,13 +199,29 @@ fn fit(place: Place, scale: f64, screens: &[(Place, f64)]) -> Option<Place> {
   Some((screen.0 + (screen.2 - width) as i32 / 2, screen.1 + (screen.3 - height) as i32 / 2, width, height))
 }
 
+fn screens(app: &AppHandle) -> Vec<(Place, f64)> {
+  let of = |m: &tauri::Monitor| ((m.position().x, m.position().y, m.size().width, m.size().height), m.scale_factor());
+  let first = app.primary_monitor().ok().flatten();
+  first.iter().chain(&app.available_monitors().unwrap_or_default()).map(of).collect()
+}
+
+/// The upper edge that `fit` has brought down on to its screen.
+fn above(kept: Option<Place>, fits: Option<Place>) -> Option<i32> {
+  kept.zip(fits).filter(|(kept, fits)| kept.0 == fits.0 && kept.1 < fits.1).map(|(kept, _)| kept.1)
+}
+
 /// How the last window was left, on the screens there are now.
 pub fn kept(app: &AppHandle) -> Option<Frame> {
   let frame = read(&shell(app).dir)?;
-  let of = |m: &tauri::Monitor| ((m.position().x, m.position().y, m.size().width, m.size().height), m.scale_factor());
-  let first = app.primary_monitor().ok().flatten();
-  let screens: Vec<_> = first.iter().chain(&app.available_monitors().unwrap_or_default()).map(of).collect();
-  Some(Frame { place: frame.place.and_then(|place| fit(place, frame.scale, &screens)), ..frame })
+  let place = frame.place.and_then(|place| fit(place, frame.scale, &screens(app)));
+  Some(Frame { place, above: above(frame.place, place), ..frame })
+}
+
+/// The place an update wrote down, where the desktop will take it.
+#[cfg(target_os = "linux")]
+pub fn takes(app: &AppHandle, place: Place) -> (Place, Option<i32>) {
+  let fits = fit(place, 0.0, &screens(app)).unwrap_or(place);
+  (fits, above(Some(place), Some(fits)))
 }
 
 /// Writes down how it is now. A window in the taskbar, one that nobody sees and a Mac's that has a screen to itself say nothing.
@@ -206,10 +237,10 @@ pub fn note(window: &WebviewWindow) {
     let screen = window.current_monitor().ok().flatten().map(|m| ((m.position().x, m.position().y, m.size().width, m.size().height), scale));
     let (stood, beside) = was.map_or((placeable(), AIM.lock().unwrap().beside), |f| (f.stood, f.beside));
     let place = was.and_then(|f| Some((f.place?, f.scale))).and_then(|(place, old)| screen.map_or(Some(place), |screen| fit(place, old, &[screen])));
-    Frame { maximized: true, place, scale, stood, beside }
+    Frame { maximized: true, place, scale, stood, beside, above: None }
   } else {
     let Some((place, beside)) = stands(window) else { return };
-    Frame { maximized: false, place: Some(place), scale, stood: placeable(), beside }
+    Frame { maximized: false, place: Some(place), scale, stood: placeable(), beside, above: None }
   };
   if was != Some(now) {
     if let Ok(bytes) = serde_json::to_vec(&now) {
@@ -277,7 +308,7 @@ mod tests {
   /// it has come to rest: where it says it stands, and what is kept of it.
   fn started(kept: Option<((i32, i32), Beside)>, left: (i32, i32)) -> (Aim, (i32, i32)) {
     let says = |(x, y): (i32, i32)| (x - 32, y - 32);
-    let mut aim = Aim::new(kept.map(|(place, _)| place), kept.and_then(|(_, beside)| beside));
+    let mut aim = Aim::new(kept.map(|(place, _)| place), kept.and_then(|(_, beside)| beside), None);
     let mut at = kept.map_or(left, |(place, _)| says(place));
     if let Some(back) = aim.back(at) {
       at = says(back);
@@ -313,18 +344,38 @@ mod tests {
     // Then one made to fill the screen, which is asked for no place, and made smaller there by him.
     // An older version did not say what the desktop adds.
     for beside in [kept.1, nothing(), None] {
-      let (_, at) = started(Some(Aim::new(None, beside).of((40, 60))), (0, 0));
+      let (_, at) = started(Some(Aim::new(None, beside, None).of((40, 60))), (0, 0));
       assert_eq!(at, (40, 60), "{beside:?}");
     }
+  }
+
+  #[test]
+  fn a_window_at_the_top_of_the_screen_comes_back_there_though_its_shadow_lies_above_it() {
+    let (screen, kept) = ([(MAIN, 1.0)], (1467, -27, 1180, 780));
+    let fits = fit(kept, 1.0, &screen).unwrap();
+    // The desktop takes no place above the screen: it is asked for one on it, and put right from there.
+    assert_eq!((fits.0, fits.1), (1467, 0));
+    let mut aim = Aim::new(Some((1467, 0)), None, above(Some(kept), Some(fits)));
+    assert_eq!(aim.back((1435, -32)), Some((1499, 5)));
+    assert_eq!(aim.of((1467, -27)), ((1499, 5), Some((-32, -32))));
+    // One that he had moved above it on a desktop that adds nothing stays where it can be taken hold of.
+    assert_eq!(Aim::new(Some((1467, 0)), None, Some(-27)).back((1467, 0)), None);
+    assert_eq!(Aim::new(Some((1467, 0)), None, Some(-27)).back((1466, -2)), Some((1468, 0)));
+  }
+
+  #[test]
+  fn what_a_desktop_says_that_did_not_do_as_it_was_asked_is_not_taken_for_its_shadow() {
+    assert_eq!(Aim::new(Some((1467, 0)), None, None).back((126, 211)), None);
+    assert_eq!(Aim::new(Some((1467, 0)), nothing(), None).of((126, 211)), ((126, 211), None));
   }
 
   #[test]
   fn where_a_window_says_what_it_was_asked_nothing_is_added_or_moved() {
     let mut aim = AIM.lock().unwrap();
     assert_eq!(aim.of((5, 6)), ((5, 6), nothing()));
-    assert_eq!(Aim::new(Some((5, 6)), None).back((5, 6)), None);
+    assert_eq!(Aim::new(Some((5, 6)), None, None).back((5, 6)), None);
     // Kept by a version that did not say.
-    assert_eq!(Aim::new(Some((5, 6)), nothing()).back((-27, -26)), None);
+    assert_eq!(Aim::new(Some((5, 6)), nothing(), None).back((-27, -26)), None);
   }
 
   #[test]
@@ -332,7 +383,7 @@ mod tests {
     let dir = std::env::temp_dir().join(format!("vocorum-frame-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     assert_eq!(read(&dir), None);
-    let frame = Frame { maximized: true, place: Some((-5, 7, 900, 700)), scale: 1.5, stood: true, beside: None };
+    let frame = Frame { maximized: true, place: Some((-5, 7, 900, 700)), scale: 1.5, stood: true, beside: None, above: None };
     std::fs::write(file(&dir), serde_json::to_vec(&frame).unwrap()).unwrap();
     assert_eq!(read(&dir), Some(frame));
     // From a version that did not say whether it knew the place: on Linux none did.
