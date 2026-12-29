@@ -25,6 +25,7 @@ const label = { mentions: 'Only @mentions', nothing: 'Nothing', all: 'All Messag
 // No listening port or push subscription: only the final sockets are collectors.
 async function notices(levels: Levels, gap: number) {
   const hub = {
+    sessions: { summaryOf: () => undefined, onlyMachineIn: () => null },
     options: { config: { ownerUserId: viewers[0] } }, guildIds: new Set([guild.id]), guilds: [guild],
     boards: { isCarrier: async () => false }, guests: { alerted: () => [], tells: () => true, place: (_: string, where: object) => where, is: () => false }, dms: { get: () => null }, iconNumbers: { beside: async () => new Map() },
     access: { can: async () => true, canGuild: async () => true, listed: async () => true, isCurrent: () => true,
