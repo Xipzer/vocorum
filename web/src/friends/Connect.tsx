@@ -169,8 +169,8 @@ function Yes({ link, name, onClose }: Sent & { onClose: () => void }) {
 
 /** Under a message of his that is not over there yet. */
 export function NotDelivered({ message }: { message: Message }) {
-  const waits = useStore((d) => Boolean(d.friends?.some((f) => f.channel_id === message.channel_id && f.waiting.includes(message.id))))
-  return waits && <div className="send-waiting" role="status"><SendMark done={false} progress={0} /><span>Not delivered yet</span></div>
+  const how = useStore((d) => { const f = d.friends?.find((f) => f.channel_id === message.channel_id); return f?.waiting.includes(message.id) ? 'yet' : f?.never?.includes(message.id) ? 'never' : null })
+  return how && <div className="send-waiting" role="status">{how === 'yet' && <SendMark done={false} progress={0} />}<span>{how === 'yet' ? 'Not delivered yet' : 'Not delivered'}</span></div>
 }
 
 /** In the place of the message box, once either of them has disconnected. */

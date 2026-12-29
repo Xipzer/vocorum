@@ -22,7 +22,8 @@ other hubs (`road-….wasm`, 2 MB, from GitHub, which sees this hub's address); 
 
 A link that is written in a chat here is taken out before anybody reads it, as an agent could use it up.
 
-**Disconnect** ends it on both sides, at once or when the other hub is back. The chat stays and can be read. With a new link the two
+**Disconnect** ends it on both sides, at once or when the other hub is back: for up to 30 days the program goes on running here to tell it,
+also when there is nobody else. The chat stays and can be read, and what never went over says "Not delivered". With a new link the two
 go on in the same chat.
 
 ## The way between
@@ -43,7 +44,7 @@ Whether a message is there already is told by its writer's own number of it. Wha
 - What cannot be shown is said in the chat and holds nothing up. Of a poll the question comes across, votes do not.
 - Edits, deletions, reactions and replies reach the same message on the other side. Each can change only their own.
 - A file is fetched in pieces and checked against its sum before the message with it appears. One with more than 300 KB comes beside the
-  chat, so what is written after it does not wait, and goes on after a cut where it was. One file can have up to 500 MB, all of a friend's in a day 5 GB.
+  chat, so what is written after it does not wait, and goes on after a cut where it was. Until all of it is there the message says "Not delivered yet" to its writer. One file can have up to 500 MB, all of a friend's in a day 5 GB.
 - The box keeps 30 days. A backup older than that, put back, leaves out what was said between.
 - A backup put back opens no link again. A friend you disconnected since is connected again, unless their hub has heard of it.
 

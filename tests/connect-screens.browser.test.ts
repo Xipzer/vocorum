@@ -140,6 +140,11 @@ test.skipIf(!ready).each([['phone', 'Sam'], ['desktop', 'Robin']] as const)('on 
     await p.reload()
     await p.getByText('The boat is back in the water.').first().waitFor()
     await atRest(p)
+    // Their computer goes off for good: what he writes now is never there, and says so after the end.
+    await friend.off()
+    await say('And the oars.')
+    await p.getByText('Not delivered yet').waitFor({ timeout: 40_000 })
+    await atRest(p)
     const face = p.locator('.message .avatar').first()
     await (phone ? face.tap() : face.click())
     await p.getByRole('button', { name: 'Disconnect' }).waitFor()
@@ -149,6 +154,8 @@ test.skipIf(!ready).each([['phone', 'Sam'], ['desktop', 'Robin']] as const)('on 
     await shot('3-disconnect')
     await press('Disconnect')
     await p.getByText(`You disconnected from ${name}.`).waitFor()
+    await p.getByText('Not delivered', { exact: true }).waitFor()
+    expect(await p.getByText('Not delivered yet').count()).toBe(0)
     await shot('3-over')
     expect(await p.locator('.composer textarea').count()).toBe(0)
   } finally { await p.context().close() }

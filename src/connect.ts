@@ -25,11 +25,14 @@ import { road } from './road-fetch.ts'
 
 /** In /client/state features: this hub can connect with another now. */
 export const CONNECT_FEATURE = 'connect-v1'
-const DAY = 24 * 60 * 60_000, MOST_FRIENDS = 100, MOST_LINKS = 10, MOST_PLACES = 10, FIRST_AGAIN = 5_000, LAST_AGAIN = 5 * 60_000, BYE = 2_000
+const DAY = 24 * 60 * 60_000, MOST_FRIENDS = 100, MOST_LINKS = 10, MOST_PLACES = 10, FIRST_AGAIN = 5_000, LAST_AGAIN = 5 * 60_000, BYE = 2_000, ANSWERS = 8_000
+/** How long the end is kept to be told to one who was away, and how long once he was: an answer may be lost, and he asks again. */
+const UNTOLD = 30 * DAY, TOLD = 3 * LAST_AGAIN
 const LINK = /vocorum:\/\/connect\/([A-Za-z0-9_-]{90,800})/
 
-/** `id`: his number here, `peer`: the key of his hub. `acked`: how far he has heard this side, `heard`: how far he was heard. `last`: the newest number in his box. */
-export type Friend = { id: string; peer: string; owner: string; name: string; channel: string; since: number; state: 'on' | 'off' | 'left'; acked: number; heard: number; last: number }
+/** `id`: his number here, `peer`: the key of his hub. `acked`: how far he has heard this side, `heard`: how far he was heard. `last`: the newest number in his box.
+ *  `still`: messages he has heard of, whose files his hub is still fetching. `untold`: until when the end waits here to be told to him. */
+export type Friend = { id: string; peer: string; owner: string; name: string; channel: string; since: number; state: 'on' | 'off' | 'left'; acked: number; heard: number; last: number; still: string[]; untold: number }
 type Link = { peer: string; secret: string; madeAt: number; relay: string; name: string }
 
 const hash = (secret: string) => crypto.createHash('sha256').update(secret).digest('hex')
@@ -62,6 +65,7 @@ export class Friends {
   private saying = new Map<string, Promise<unknown>>()
   private lets: Promise<unknown> = Promise.resolve()
   private started = false
+  private owed: NodeJS.Timeout | null = null
   readonly box: FriendBox
   readonly calls: FriendCalls
   readonly jobs: FriendJobs
@@ -80,6 +84,8 @@ export class Friends {
   async load() {
     await this.db.execute(`CREATE TABLE IF NOT EXISTS friends (id TEXT PRIMARY KEY, peer TEXT NOT NULL UNIQUE, owner TEXT NOT NULL, name TEXT NOT NULL, channel TEXT NOT NULL, since INTEGER NOT NULL, state TEXT NOT NULL,
       acked INTEGER NOT NULL DEFAULT 0, heard INTEGER NOT NULL DEFAULT 0)`)
+    const has = new Set((await this.db.execute('PRAGMA table_info(friends)')).rows.map((r) => String(r['name'])))
+    for (const [name, what] of [['still', "TEXT NOT NULL DEFAULT ''"], ['untold', 'INTEGER NOT NULL DEFAULT 0']] as const) if (!has.has(name)) await this.db.execute(`ALTER TABLE friends ADD COLUMN ${name} ${what}`)
     // `places`: how many may come in with one link, each with a key of its own. The table itself refuses one more, and a second time.
     await this.db.execute('CREATE TABLE IF NOT EXISTS friend_links (hash TEXT PRIMARY KEY, owner TEXT NOT NULL, until INTEGER NOT NULL, places INTEGER NOT NULL DEFAULT 1, used INTEGER NOT NULL DEFAULT 0, CHECK (used <= places))')
     await this.db.execute('CREATE TABLE IF NOT EXISTS friend_link_uses (hash TEXT NOT NULL, peer TEXT NOT NULL, friend TEXT NOT NULL, PRIMARY KEY (hash, peer))')
@@ -90,7 +96,7 @@ export class Friends {
     await this.putBack()
     for (const map of [this.rows, this.byPeer, this.byChat]) map.clear()
     for (const r of (await this.db.execute('SELECT f.*, (SELECT max(n) FROM friend_box b WHERE b.friend = f.id) AS last FROM friends f')).rows) {
-      this.keep({ id: String(r['id']), peer: String(r['peer']), owner: String(r['owner']), name: String(r['name']), channel: String(r['channel']), since: Number(r['since']), state: String(r['state']) as Friend['state'], acked: Number(r['acked']), heard: Number(r['heard']), last: Number(r['last'] ?? 0) })
+      this.keep({ id: String(r['id']), peer: String(r['peer']), owner: String(r['owner']), name: String(r['name']), channel: String(r['channel']), since: Number(r['since']), state: String(r['state']) as Friend['state'], acked: Number(r['acked']), heard: Number(r['heard']), last: Number(r['last'] ?? 0), still: String(r['still']).split(' ').filter(Boolean), untold: Number(r['untold']) })
     }
   }
 
@@ -101,11 +107,13 @@ export class Friends {
     await this.box.start()
     await this.jobs.start()
     if (await this.needed()) this.wake()
+    this.owes()
   }
 
   async stop() {
     await this.jobs.stop()
     this.started = false
+    if (this.owed) clearTimeout(this.owed)
     this.calls.stop()
     for (const { timer } of this.dials.values()) clearTimeout(timer)
     this.dials.clear()
@@ -154,9 +162,9 @@ export class Friends {
     return f
   }
 
-  async save(f: Friend, now: Partial<Pick<Friend, 'state' | 'name' | 'since' | 'acked'>>, also: { sql: string; args: string[] }[] = []) {
+  async save(f: Friend, now: Partial<Pick<Friend, 'state' | 'name' | 'since' | 'acked' | 'still' | 'untold'>>, also: { sql: string; args: string[] }[] = []) {
     Object.assign(f, now)
-    await this.db.batch([{ sql: 'UPDATE friends SET state = ?, name = ?, since = ?, acked = ? WHERE id = ?', args: [f.state, f.name, f.since, f.acked, f.id] }, ...also], 'write')
+    await this.db.batch([{ sql: 'UPDATE friends SET state = ?, name = ?, since = ?, acked = ?, still = ?, untold = ? WHERE id = ?', args: [f.state, f.name, f.since, f.acked, f.still.join(' '), f.untold, f.id] }, ...also], 'write')
     if (now.state) this.hub.access.invalidate()
     if (now.state || now.name) this.hub.events.send('FRIENDS_CHANGED', {}, { userId: f.owner })
   }
@@ -168,7 +176,7 @@ export class Friends {
     const old = this.byPeer.get(peer)
     if (old && old.owner !== owner) throw new HttpError(409, 'Somebody else here is connected with them.')
     if (old) {
-      await this.save(old, { state: 'on', name, since: old.state === 'on' ? old.since : Date.now() }, used(old.id))
+      await this.save(old, { state: 'on', name, since: old.state === 'on' ? old.since : Date.now(), untold: 0 }, used(old.id))
       await this.hub.twin.prisma.user.update({ where: { id: old.id }, data: { globalName: name } })
       return old
     }
@@ -176,7 +184,7 @@ export class Friends {
     const username = `Friend ${peer.slice(0, 16)}`, had = await this.hub.twin.prisma.user.findFirst({ where: { username, bot: false }, select: { id: true } })
     const id = had?.id ?? (await this.hub.twin.createUser({ id: generateSnowflake(), username, globalName: name }))
     const { id: channel } = await this.hub.dms.between(owner, id)
-    const f: Friend = { id, peer, owner, name, channel, since: Date.now(), state: 'on', acked: 0, heard: 0, last: 0 }
+    const f: Friend = { id, peer, owner, name, channel, since: Date.now(), state: 'on', acked: 0, heard: 0, last: 0, still: [], untold: 0 }
     await this.db.batch([{ sql: 'INSERT INTO friends (id, peer, owner, name, channel, since, state) VALUES (?, ?, ?, ?, ?, ?, ?)', args: [id, peer, owner, name, channel, f.since, f.state] }, ...used(id)], 'write')
     this.keep(f)
     this.hub.access.invalidate()
@@ -193,9 +201,9 @@ export class Friends {
     return Buffer.from(String((await this.db.execute('SELECT key FROM friend_road')).rows[0]!['key']), 'hex')
   }
 
-  /** Whether the road has to stand: a friend, or a link somebody may use. */
+  /** Whether the road has to stand: a friend, one who does not know yet that he is none, or a link somebody may use. */
   private async needed() {
-    if (this.all().some((f) => f.state === 'on')) return true
+    if (this.all().some((f) => f.state === 'on' || f.untold > Date.now())) return true
     await this.old()
     return (await this.db.execute('SELECT 1 FROM friend_links WHERE used < places LIMIT 1')).rows.length > 0
   }
@@ -244,6 +252,7 @@ export class Friends {
     void this.greet(f).catch(() => {})
     this.box.line(f)
     this.calls.line(f)
+    void this.jobs.line(f)
   }
 
   /** Reaches for him until a line stands, or his hub says they are no longer connected. */
@@ -305,10 +314,10 @@ export class Friends {
     const f = this.byPeer.get(by)
     // `over` ends the friendship over there, so it is said only where it is so.
     if (!this.started) return { ok: false, why: 'away' }
-    if (f?.state !== 'on') return over
+    if (f?.state !== 'on') { if (f) await this.toldOver(f); return over }
     if (q['op'] === 'hello') { this.calls.knows(f, q['can']); await this.called(f, q['name']); return { ok: true, name: await this.nameOf(f.owner), can: CAN } }
     if (q['op'] === 'call') return this.calls.heard(f, q)
-    if (q['op'] === 'bye') { await this.left(f); return { ok: true } }
+    if (q['op'] === 'bye') { await this.left(f, BYE); return { ok: true } }
     if (q['op'] === 'job') return this.jobs.heard(f, q)
     return this.box.heard(f, q)
   }
@@ -319,7 +328,8 @@ export class Friends {
       const f = this.byPeer.get(by), over = { ok: false, why: 'over' }
       if (!this.started) return { ok: false, why: 'away' }
       if (f?.state === 'on') return { ok: true, name: await this.nameOf(f.owner) }
-      if (typeof q['secret'] !== 'string' || this.full) return over
+      if (typeof q['secret'] !== 'string') { if (f) await this.toldOver(f); return over }
+      if (this.full) return over
       const mark = hash(q['secret']), [link] = (await this.db.execute({ sql: 'SELECT owner FROM friend_links l WHERE hash = ? AND until > ? AND used < places AND NOT EXISTS (SELECT 1 FROM friend_link_uses u WHERE u.hash = l.hash AND u.peer = ?)', args: [mark, Date.now(), by] })).rows
       if (!link || (f && f.owner !== link['owner'])) return over
       const made = await this.befriend(by, String(link['owner']), named(q['name']), mark)
@@ -331,19 +341,39 @@ export class Friends {
 
   private get full() { return this.all().filter((f) => f.state === 'on').length >= MOST_FRIENDS }
 
-  private async left(f: Friend) {
+  /** `answers`: his question is to be answered first, over the line that goes with him. */
+  private async left(f: Friend, answers = 0) {
     if (f.state !== 'on') return
     await this.save(f, { state: 'left' })
     this.calls.clear(f)
     await this.jobs.drop(f, 'You are not connected any more', true)
     await this.box.clear(f)
-    this.way?.drop(f.peer)
-    await this.rest()
+    const go = async () => {
+      if (f.state === 'on' || !this.started) return
+      this.way?.drop(f.peer)
+      await this.rest()
+    }
+    if (answers) setTimeout(() => void go().catch((error) => console.error('[connect]', error)), answers).unref()
+    else await go()
+  }
+
+  /** He asked, and hears that they are not connected any more. */
+  private async toldOver(f: Friend) {
+    if (f.untold <= Date.now() + TOLD) return
+    await this.save(f, { untold: Date.now() + TOLD })
+    this.owes()
+  }
+  /** Looks again when nobody has to be told any more. */
+  private owes() {
+    if (this.owed) clearTimeout(this.owed)
+    const until = Math.max(0, ...this.all().map((f) => f.untold)) - Date.now()
+    this.owed = until > 0 ? setTimeout(() => void this.rest().catch((error) => console.error('[connect]', error)), Math.min(until + 1_000, DAY)).unref() : null
   }
 
   /** Nobody is left to hear: no program runs, and nothing goes to the relay. */
   private async rest() {
-    if (await this.needed()) return
+    this.owes()
+    if (!this.started || await this.needed()) return
     const way = this.way
     this.way = null
     await way?.stop()
@@ -396,7 +426,13 @@ export class Friends {
     // A line of theirs may stand from before, and it asks no secret.
     if (way.open.has(link.peer)) way.drop(link.peer)
     const both = (async () => {
-      const a = await way.ask(link.peer, null, first).catch(() => null)
+      // Its road, or this one, may be coming up only now.
+      let a: Answer | null
+      for (const until = Date.now() + ANSWERS; ;) {
+        a = await way.ask(link.peer, null, first).catch(() => null)
+        if (a?.ok || a?.why === 'over' || Date.now() > until) break
+        await new Promise((r) => setTimeout(r, 500))
+      }
       if (a?.why === 'over') throw new HttpError(410, 'This link has expired. Ask for a new one.')
       if (!a?.ok) throw new HttpError(504, `${link.name}'s Vocorum does not answer. Try again when it is on.`)
       return this.befriend(link.peer, v.userId, named(a['name']))
@@ -410,18 +446,18 @@ export class Friends {
   private async end(f: Friend) {
     if (f.state !== 'on') return
     // Nor does he come back with another link that is out already; one that is made after this lets him in.
-    await this.save(f, { state: 'off' }, [{ sql: "INSERT OR IGNORE INTO friend_link_uses (hash, peer, friend) SELECT hash, ?, '' FROM friend_links WHERE owner = ?", args: [f.peer, f.owner] }])
+    await this.save(f, { state: 'off', untold: Date.now() + UNTOLD }, [{ sql: "INSERT OR IGNORE INTO friend_link_uses (hash, peer, friend) SELECT hash, ?, '' FROM friend_links WHERE owner = ?", args: [f.peer, f.owner] }])
     this.calls.clear(f)
     await this.jobs.drop(f, 'You are not connected any more', true)
     await this.box.clear(f)
     // One who is away hears it when he next asks.
-    if (this.reached(f)) await Promise.race([this.way!.ask(f.peer, { op: 'bye' }).catch(() => {}), new Promise((r) => setTimeout(r, BYE).unref())])
+    if (this.reached(f) && await Promise.race([this.way!.ask(f.peer, { op: 'bye' }).then((a) => a.ok || a.why === 'over', () => false), new Promise<false>((r) => setTimeout(r, BYE, false).unref())])) await this.save(f, { untold: 0 })
     this.way?.drop(f.peer)
     await this.rest()
   }
 
   private async shown(f: Friend) {
-    return { user_id: f.id, name: f.name, channel_id: f.channel, state: f.state, since: f.since, ...(f.state === 'on' && { call: this.calls.state(f) }), waiting: f.state === 'on' ? await this.box.waiting(f) : [], ...await this.jobs.shown(f) }
+    return { user_id: f.id, name: f.name, channel_id: f.channel, state: f.state, since: f.since, ...(f.state === 'on' && { call: this.calls.state(f) }), waiting: f.state === 'on' ? await this.box.waiting(f) : [], never: await this.box.never(f), ...await this.jobs.shown(f) }
   }
 
   // /client/friends. The hub's owner alone: a link opens a way to his computer.

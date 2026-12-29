@@ -27,7 +27,7 @@ const FILES_A_DAY = 5_000_000_000
 /** More than this comes beside the chat: what is written after it does not wait. */
 const BIG = 300_000
 const TOGETHER = 3
-const KEPT_MS = 30 * 24 * 60 * 60_000, SOON = 5_000, AGAIN = 10_000
+const KEPT_MS = 30 * 24 * 60 * 60_000, SOON = 5_000, AGAIN = 10_000, LOOKS = 2_000, MOST_STILL = 200, MOST_NEVER = 500
 const ID = /^\d{1,20}$/
 const DO = ['say', 'edit', 'gone', 'react', 'none'] as const
 
@@ -78,6 +78,8 @@ function item(v: unknown): Item | null {
   return { ...said, files, ...(i['voice'] === true && { voice: true }), ...(reply && { reply }) }
 }
 
+const large = (i: Item) => (i.files ?? []).reduce((all, x) => all + x.size, 0) > BIG
+
 type Attached = { id: string; filename: string; description?: string; duration_secs?: number; waveform?: string }
 type Extra = { message_snapshots?: { message?: { content?: string; attachments?: Attached[] } }[]; poll?: { question?: { text?: string }; answers?: { poll_media?: { text?: string } }[] } }
 const extraOf = (m: { extra: string | null }) => JSON.parse(m.extra || '{}') as Extra
@@ -115,6 +117,8 @@ export class FriendBox {
     await this.db.execute('CREATE TABLE IF NOT EXISTS friend_in (friend TEXT NOT NULL, n INTEGER NOT NULL, item TEXT NOT NULL, PRIMARY KEY (friend, n))')
     // Each message both sides have. `id`: its writer's number. `ours`: the number here. `said`: which words of it were put in the box last; empty when it is deleted.
     await this.db.execute('CREATE TABLE IF NOT EXISTS friend_messages (friend TEXT NOT NULL, mine INTEGER NOT NULL, id TEXT NOT NULL, ours TEXT NOT NULL, said TEXT, PRIMARY KEY (friend, mine, id))')
+    // His messages that the end of the connection kept from getting there.
+    await this.db.execute('CREATE TABLE IF NOT EXISTS friend_never (friend TEXT NOT NULL, message TEXT NOT NULL, PRIMARY KEY (friend, message))')
     await this.db.execute('CREATE INDEX IF NOT EXISTS friend_messages_ours ON friend_messages (ours)')
   }
 
@@ -195,7 +199,11 @@ export class FriendBox {
 
   /** What he wrote that is not over there yet. */
   async waiting(f: Friend): Promise<string[]> {
-    return (await this.db.execute({ sql: "SELECT message FROM friend_box WHERE friend = ? AND n > ? AND do = 'say' ORDER BY n", args: [f.id, f.acked] })).rows.map((r) => String(r['message']))
+    return (await this.db.execute({ sql: "SELECT message FROM friend_box WHERE friend = ? AND n > ? AND do = 'say' ORDER BY n", args: [f.id, f.acked] })).rows.map((r) => String(r['message'])).concat(f.still)
+  }
+  /** What he wrote that never will be. */
+  async never(f: Friend): Promise<string[]> {
+    return (await this.db.execute({ sql: 'SELECT message FROM friend_never WHERE friend = ? ORDER BY rowid DESC LIMIT ?', args: [f.id, MOST_NEVER] })).rows.map((r) => String(r['message']))
   }
   /** His devices hear it only where it takes longer than a moment, and when it is over. */
   private async tell(f: Friend) {
@@ -243,12 +251,19 @@ export class FriendBox {
       }
       const a = await this.friends.ask(f, { op: 'take', after: f.acked, items }), n = a['n'], last = items.at(-1)?.n ?? f.acked
       this.fresh.delete(f.id)
-      if (a.ok && n === last) { if (rows.length) await this.friends.save(f, { acked: last }); back = 0; continue }
+      if (a.ok && n === last) {
+        // An older Vocorum does not say which files it is still fetching.
+        const still = (Array.isArray(a['still']) ? a['still'] : []).slice(0, MOST_STILL).filter((id): id is string => typeof id === 'string' && ID.test(id))
+        if (rows.length || still.join() !== f.still.join()) await this.friends.save(f, { acked: last, still })
+        back = 0
+        continue
+      }
       // It has heard less than was known here (its backup came back), or more (this one's did, or an answer was lost).
       if (a.ok || a.why !== 'other' || !Number.isSafeInteger(n) || (n as number) < 0 || n === f.acked || ++back > 3) throw new Error('busy')
       await this.friends.save(f, { acked: n as number })
     }
     if (f.state !== 'on') return
+    if (f.still.length) this.later(`still ${f.id}`, LOOKS, () => { this.fresh.add(f.id); this.pump(f) })
     if (this.told.has(f.id)) await this.tell(f)
     await this.db.execute({ sql: 'DELETE FROM friend_box WHERE friend = ? AND n <= ? AND n < ?', args: [f.id, f.acked, (Date.now() - KEPT_MS) * 1000] })
   }
@@ -295,7 +310,7 @@ export class FriendBox {
     const { message_snapshots: shots, poll } = extraOf(m), forwarded = (shots ?? []).map((s) => textOf((s.message ?? {}) as Parameters<typeof textOf>[0])).filter((t) => t.trim()).map((t) => t.split('\n').map((l) => `> ${l}`).join('\n'))
     // Votes do not cross yet: he reads what is asked.
     const asked = poll ? [`**${poll.question?.text ?? 'Poll'}**`, ...(poll.answers ?? []).map((a) => `- ${a.poll_media?.text ?? ''}`), '*A poll. Votes do not reach the other Vocorum yet.*'].join('\n') : ''
-    let text = [m.content, ...forwarded, asked].filter((t) => t.trim()).join('\n')
+    let text = [m.content, ...(shots?.length ? ['*Forwarded*', ...forwarded] : []), asked].filter((t) => t.trim()).join('\n')
     for (const [all, kind, id] of [...text.matchAll(/<(@!?|#)(\d{1,20})>/g)]) {
       const name = kind === '#' ? (await this.prisma.channel.findUnique({ where: { id: id! }, select: { name: true } }))?.name : await this.prisma.user.findUnique({ where: { id: id! }, select: { globalName: true, username: true } }).then((u) => u && (u.globalName ?? u.username))
       text = text.replaceAll(all, () => `${kind![0]}${name ?? 'unknown'}`)
@@ -331,8 +346,9 @@ export class FriendBox {
       { sql: 'UPDATE friends SET heard = ? WHERE id = ?', args: [n, f.id] },
     ], 'write')
     f.heard = n
+    const still = (await this.db.execute({ sql: 'SELECT item FROM friend_in WHERE friend = ? ORDER BY n', args: [f.id] })).rows.map((r) => JSON.parse(String(r['item'])) as Item).filter((i) => i.do === 'say' && (i.whole || large(i))).slice(0, MOST_STILL).map((i) => i.id!)
     this.work(f)
-    return { ok: true, n }
+    return { ok: true, n, ...(still.length && { still }) }
   }
 
   /** What was taken in goes to the chat, one after another. */
@@ -359,7 +375,7 @@ export class FriendBox {
       after = i.n
       // Its message still comes: what is said about it waits with it.
       if (this.apart.has(key) || held.has(key)) continue
-      if (i.do === 'say' && (i.files ?? []).reduce((all, x) => all + x.size, 0) > BIG) {
+      if (i.do === 'say' && large(i)) {
         if ([...this.apart.keys()].filter((k) => k.startsWith(`${f.id} `)).length >= TOGETHER) { held.add(key); continue }
         const one = this.apply(f, i).then(() => { this.apart.delete(key); this.work(f) }, (error) => {
           this.apart.delete(key)
@@ -525,8 +541,14 @@ export class FriendBox {
 
   /** Nothing more goes to him or comes from him. What stands in the chat stays. */
   async clear(f: Friend) {
-    await this.turn(f.id, () => this.db.batch([{ sql: 'DELETE FROM friend_box WHERE friend = ?', args: [f.id] }, { sql: 'DELETE FROM friend_in WHERE friend = ?', args: [f.id] }], 'write'))
+    await this.turn(f.id, () => this.db.batch([
+      { sql: "INSERT OR IGNORE INTO friend_never (friend, message) SELECT friend, message FROM friend_box WHERE friend = ? AND n > ? AND do = 'say' ORDER BY n", args: [f.id, f.acked] },
+      ...f.still.map((id) => ({ sql: 'INSERT OR IGNORE INTO friend_never (friend, message) VALUES (?, ?)', args: [f.id, id] })),
+      { sql: 'DELETE FROM friend_box WHERE friend = ?', args: [f.id] }, { sql: 'DELETE FROM friend_in WHERE friend = ?', args: [f.id] },
+    ], 'write'))
+    if (f.still.length) await this.friends.save(f, { still: [] })
     this.told.delete(f.id)
+    this.hub.events.send('FRIENDS_CHANGED', {}, { userId: f.owner })
     await this.sweep(f)
   }
 }

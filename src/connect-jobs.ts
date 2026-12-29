@@ -153,10 +153,11 @@ export class FriendJobs {
   /** A word of the other side that was lost is asked for: nobody else would tell the agent that waits. */
   private async catchUp() {
     await this.settleAll()
-    for (const j of [...this.jobs.values()]) {
-      const f = this.friends.byId(j.friend)
-      if (j.side === 'asks' && !past(j.state) && f && this.on && this.friends.reached(f)) await this.look(f, j.id).catch(() => {})
-    }
+    for (const f of this.friends.all()) await this.line(f)
+  }
+  /** What he said while there was no line. */
+  async line(f: Friend) {
+    if (this.on && this.friends.reached(f)) for (const j of this.jobsOf(f)) if (j.side === 'asks' && !past(j.state)) await this.look(f, j.id).catch(() => {})
   }
   /** Over, but what it changed may still be taken, or put back. */
   private kept(j: Job) { return j.side === 'gives' && j.state === 'ended' && (!j.taken || j.back) && (j.ended ?? 0) > Date.now() - LIMITS.keep }

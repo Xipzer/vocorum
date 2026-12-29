@@ -6,8 +6,8 @@ import type { Taken } from '../OneOff.tsx'
 import { store } from '../store.ts'
 import type { Work } from './work.ts'
 
-/** `on`: connected; `off`: he disconnected; `left`: they did. `waiting`: his messages that are not over there yet. */
-export type Friend = { user_id: string; name: string; channel_id: string; state: 'on' | 'off' | 'left'; since: number; waiting: string[]; /** Whether they can be called: `away`, their computer can't be reached now; `old`, their Vocorum knows no calls. */ call?: 'yes' | 'away' | 'old'; /** Agents of both on each other’s computers; absent where the hub has none of it. */ work?: Work }
+/** `on`: connected; `off`: he disconnected; `left`: they did. `waiting`: his messages that are not over there yet. `never`: those the end of a connection kept here. */
+export type Friend = { user_id: string; name: string; channel_id: string; state: 'on' | 'off' | 'left'; since: number; waiting: string[]; never?: string[]; /** Whether they can be called: `away`, their computer can't be reached now; `old`, their Vocorum knows no calls. */ call?: 'yes' | 'away' | 'old'; /** Agents of both on each other’s computers; absent where the hub has none of it. */ work?: Work }
 
 /** One he made, as the hub knows it afterwards: without the link itself, of which it keeps only a hash. */
 export type FriendLink = Taken & { id: string }

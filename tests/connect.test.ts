@@ -256,12 +256,15 @@ test('a link that is sent in a chat is taken out, before an agent or a friend re
 
 test('Disconnect: both can still read, neither can write, and a new link opens the same chat', { timeout: 60_000 }, async () => {
   const f = sam.friend(), before = (await sam.chat()).length
+  // One who heard of an end only as he asked is kept a while longer.
+  for (const one of sam.hub.friends.all()) if (one !== f) await sam.hub.friends.save(one, { untold: 0 })
   await sam.device.json(`/client/friends/${f.id}`, { method: 'DELETE' })
   await waitFor(() => robin.friend().state === 'left')
   for (const s of [sam, robin]) {
     expect((await s.device.fetch(`/client/channels/${s.friend().channel}/messages`, { method: 'POST', json: { content: 'still there?' } })).status).toBe(403)
     expect((await s.device.fetch(`/client/channels/${s.friend().channel}/messages`)).status).toBe(200)
   }
+  expect(sam.friend().untold).toBe(0)
   await waitFor(() => relay.here().length === 0)
   const { link } = await robin.device.json('/client/friends/link', { method: 'POST', json: {} })
   await sam.device.json('/client/friends', { method: 'POST', json: { link } })
@@ -269,6 +272,52 @@ test('Disconnect: both can still read, neither can write, and a new link opens t
   await robin.say('here again')
   await reads(sam, 'friend: here again')
   expect(await sam.chat()).toHaveLength(before + 1)
+})
+
+test('a large file is on its way until all of it is there, also after a restart here', { timeout: 90_000 }, async () => {
+  const f = () => sam.friend(), up = await put(sam, 'slow.bin', crypto.randomBytes(2_000_000)), ask = robin.hub.friends.ask.bind(robin.hub.friends)
+  const waiting = async () => (await sam.device.json('/client/friends')).friends[0].waiting as string[]
+  robin.hub.friends.ask = async (who, q) => { if (q['op'] === 'file') throw new Error('away'); return ask(who, q) }
+  let id = ''
+  try {
+    id = (await sam.device.json(`/client/channels/${f().channel}/messages`, { method: 'POST', json: { content: 'a slow one', attachmentIds: [up.id] } })).id
+    await waitFor(() => f().acked === f().last && f().still.length)
+    expect(await waiting()).toEqual([id])
+    await sam.off()
+    await sam.again()
+    expect(await waiting()).toEqual([id])
+  } finally { robin.hub.friends.ask = ask }
+  await reads(robin, 'friend: a slow one')
+  await waitFor(async () => !(await waiting()).length, { timeout: 15_000 })
+})
+
+test('one whose computer was off when the other disconnected hears it when it is back; what never went over says so', { timeout: 90_000 }, async () => {
+  const kim = await side('Kim', relay.url, folders.dir), ada = await side('Ada', relay.url, folders.dir)
+  const friends = async (s: Side) => (await s.device.json('/client/friends')).friends[0]
+  try {
+    const { link } = await kim.device.json('/client/friends/link', { method: 'POST', json: {} })
+    await ada.device.json('/client/friends', { method: 'POST', json: { link } })
+    await kim.say('one that arrives')
+    await reads(ada, 'friend: one that arrives')
+    await waitFor(() => kim.friend().acked === kim.friend().last)
+    await ada.off()
+    const id = await kim.say('one that does not')
+    await waitFor(async () => (await friends(kim)).waiting.length)
+    await kim.device.json(`/client/friends/${kim.friend().id}`, { method: 'DELETE' })
+    expect(await friends(kim)).toMatchObject({ state: 'off', waiting: [], never: [id] })
+    // Also when his own was off in between.
+    await kim.off()
+    await kim.again()
+    await ada.again()
+    await waitFor(() => ada.friend().state === 'left', { timeout: 30_000 })
+    expect(await ada.chat()).toEqual(['friend: one that arrives'])
+    await waitFor(() => kim.friend().untold < Date.now() + 86_400_000)
+    // Nobody has to be told any more: no program, and nothing at the relay.
+    await kim.hub.friends.save(kim.friend(), { untold: 1 })
+    await (kim.hub.friends as unknown as { rest: () => Promise<void> }).rest()
+    expect((kim.hub.friends as unknown as { way: unknown }).way).toBeNull()
+    expect((await friends(kim)).never).toEqual([id])
+  } finally { await Promise.all([kim.t.cleanup(), ada.t.cleanup()]) }
 })
 
 test('a link lives through a restart, and not through a backup that is put back', { timeout: 90_000 }, async () => {
