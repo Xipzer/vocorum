@@ -178,9 +178,14 @@ function Day({ day, until }: { day: TimelineDay; until: number }) {
   )
 }
 
+/** Why nothing new comes, and where it is turned on: for each page of what his devices record. */
+export function RecordingOff() {
+  const recording = useStore((d) => d.state?.telemetry === true)
+  return recording ? null : <p className="us-note tl-off">Recording is off. <button type="button" className="link-button" onClick={() => sessionActions.settings?.('privacy')}>Open Settings</button></p>
+}
+
 export function Timeline() {
   useTimeFormat()
-  const recording = useStore((d) => d.state?.telemetry === true)
   // null: today, also once midnight has passed.
   const [picked, setPicked] = useState<number | null>(null)
   const [days, setDays] = useState<TimelineDays['days'] | null>(() => strips.get()?.value.days ?? null)
@@ -211,7 +216,7 @@ export function Timeline() {
   const sum = shown?.[at]?.devices.reduce((n, d) => n + d.minutes, 0)
   return (
     <div className="tl">
-      {!recording && <p className="us-note tl-off">Recording is off. <button type="button" className="link-button" onClick={() => sessionActions.settings?.('privacy')}>Open Settings</button></p>}
+      <RecordingOff />
       {failed}
       {!shown ? !error && <Outlines of="days" label="Loading the timeline" /> : (
         <>

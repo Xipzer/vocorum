@@ -39,11 +39,11 @@ async function open(tab: Parameters<typeof openDashboardTab>[1], fleet: Fleet, {
 
 const SERVICES: Array<[name: string, fleet: Fleet, line: string, host?: Partial<ServicesHost>]> = [
   ['every one is away, and the hub does not know which is its own', { studio: 'off', attic: 'off' }, 'No services while they are offline On Studio Offline On Attic Offline'],
-  ['all answered, and run nothing', { studio: 'none', attic: 'none' }, 'No services What runs in the background on these machines shows here.', { told: 'agent', machine: 'studio', here: ['studio'] }],
+  ['all answered, and run nothing', { studio: 'none', attic: 'none' }, 'No services What runs in the background on these computers shows here.', { told: 'agent', machine: 'studio', here: ['studio'] }],
   ['the only one is away', { studio: 'off' }, 'No services while it is offline', { told: 'agent', machine: 'studio', here: ['studio'] }],
   ['every one is away', { studio: 'off', attic: 'asleep' }, 'No services while they are offline On Studio Offline On Attic Asleep or off', { told: 'agent', machine: 'studio', here: ['studio'] }],
-  ['the hub’s own has none, the others are away', { studio: 'none', attic: 'off', porch: 'asleep' }, 'No services on Studio What runs in the background on this machine shows here. On Attic Offline On Porch Asleep or off', { told: 'hub', machine: 'studio', here: ['studio'] }],
-  ['one gives no answer, one has an older Kimaki', { studio: 'none', attic: 'fails', porch: 'old' }, 'No services on Studio What runs in the background on this machine shows here. On Attic No answer On Porch Not told yet', { told: 'hub', machine: 'studio', here: ['studio'] }],
+  ['the hub’s own has none, the others are away', { studio: 'none', attic: 'off', porch: 'asleep' }, 'No services on Studio What runs in the background on this computer shows here. On Attic Offline On Porch Asleep or off', { told: 'hub', machine: 'studio', here: ['studio'] }],
+  ['one gives no answer, one has an older Kimaki', { studio: 'none', attic: 'fails', porch: 'old' }, 'No services on Studio What runs in the background on this computer shows here. On Attic No answer On Porch Not told yet', { told: 'hub', machine: 'studio', here: ['studio'] }],
   ['an older Kimaki alone', { studio: 'old' }, 'No services from this computer yet', { told: 'agent', machine: 'studio', here: ['studio'] }],
   ['none of them said a thing, each for its own reason', { studio: 'off', attic: 'old' }, 'No services now On Attic Not told yet On Studio Offline', { told: 'agent', machine: 'attic', here: ['attic'] }],
 ]

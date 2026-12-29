@@ -108,7 +108,7 @@ const Opens = ({ picture, name, note, value }: { picture?: number; name: ReactNo
 const DeviceLine = ({ i }: { i: number }) => <Opens picture={24} name={one(['Workstation', 'Phone'], i)} />
 const UpdatedLine = ({ i }: { i: number }) => <Opens picture={24} name={one(['Workstation', 'Phone'], i)} value={<Unread of="Current" />} />
 const CheckLine = ({ i }: { i: number }) => <Opens picture={20} name={name(i)} note={cut(i + 1)} />
-const PlanLine = ({ i }: { i: number }) => <Opens picture={22} name={one(['sam@example.com', 'studio@example.com'], i)} note={<span className="of-limits"><span className="of-plan"><span className="plan-badge"><Unread of={['Max 20x', 'Pro'][i % 2]!} /></span></span><small className="num"><Unread of="84% · 2h" /></small><UsageBar value={null} measure="week" /></span>} />
+const PlanLine = ({ i }: { i: number }) => <Opens picture={22} name={one(['sam@example.com', 'studio@example.com'], i)} note={<span className="of-limits"><span className="of-plan"><span className="plan-badge"><Unread of={['Max 20x', 'Pro'][i % 2]!} /></span></span><small className="num"><Unread of="84% · 2h" /></small><UsageBar value={0} measure="week" /></span>} />
 const token = <code><Unread of="HARBOUR_TOKEN" /></code>
 /** Under it the faces of the machines it is on. */
 const SecretLine = () => <Opens name={token} note={<span className="db-faces"><span className="db-face"><i className="avatar inline shape-to-come" /></span></span>} />

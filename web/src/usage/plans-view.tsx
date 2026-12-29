@@ -6,7 +6,7 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { call } from '../api.ts'
-import { actionNeeded, LoginMeasure, capped, limitMoney, NoPlan, ownLimitText, spendText, stands } from '../Accounts.tsx'
+import { actionNeeded, LoginMeasure, capped, limitMoney, LIMITS_UNKNOWN, NoPlan, ownLimitText, spendText, stands } from '../Accounts.tsx'
 import { signIns } from '../account-actions.ts'
 import { useFleetOrder } from '../dashboard-reports.ts'
 import { UsageLimit } from '../KeyLimit.tsx'
@@ -22,7 +22,7 @@ import { store, useMachineName, useStore } from '../store.ts'
 import { UsageBar } from '../UsageBar.tsx'
 import { activeOn, asOf, balanceText, device as deviceOf, elapsed, headline, inOrder, kindLine, lastLimited, limitMeasure, limitState, moment, named, ownLimits, pastOwnLimits, placed, resets, rolling, runsOutAt, share, signedOutOn, stateOf, stateText, usedLeft, week, type PlanAccount, type PlanLimit } from '../plans.ts'
 import { InRows, SideBySide, threadCount } from './computers.tsx'
-import { hasRoom } from '../plans.ts'
+import { withRoom } from '../plans.ts'
 import { Behind, Group, Item, Thing } from '../SettingsKit.tsx'
 import { Cards } from '../PushesHere.tsx'
 import { MachineFace } from '../MachineFace.tsx'
@@ -169,7 +169,7 @@ function Account({ account, all, now, away, onOpen, onLimit }: { account: PlanAc
             </span>
           </div>
         )}
-        {account.limits.length === 0 && !account.extra && !account.balance && !spent && !account.spend_limit && <p className="pl-nothing">{account.kind === 'key' ? 'A key reports no limits' : 'No limits reported'}</p>}
+        {account.limits.length === 0 && !account.extra && !account.balance && !spent && !account.spend_limit && <p className="pl-nothing">{account.kind === 'key' ? 'A key reports no limits' : LIMITS_UNKNOWN}</p>}
       </div>
       {menu && <Sheet spec={menu} onClose={() => setMenu(null)} />}
     </li>
@@ -276,7 +276,7 @@ export function Plans({ onOpen }: { onOpen: (id: string) => void }) {
     <div className="pl">
       {failed}
       <Cards>
-        <Group title={`${accounts.filter(hasRoom).length} of ${accounts.length} have room`}>
+        <Group title={withRoom(accounts) === null ? headline(accounts, now).split('.')[0]! : `${withRoom(accounts)} of ${accounts.length} have room`}>
           {[...ordered.filter((a) => !signedOut.includes(a)), ...signedOut].map((a) => <Login key={a.id} account={a} all={all} now={now} onOpen={onOpen} onLimit={limit} />)}
         </Group>
       </Cards>

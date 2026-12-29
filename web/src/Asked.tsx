@@ -4,7 +4,7 @@
 import { memo, useCallback, useEffect, useMemo, useState } from 'react'
 import type { Ask, AsksReply, AskState } from '../../src/asks-types.ts'
 import { ApiError, call } from './api.ts'
-import { awayLine, noneSaidYet, noneWhileAway } from './computer-away.ts'
+import { awayLine, howAway, noneSaidYet, noneWhileAway } from './computer-away.ts'
 import { Empty } from './Empty.tsx'
 import { lasted } from './expected.ts'
 import { useFleet } from './fleet.ts'
@@ -139,7 +139,7 @@ export function AskedBody({ thread, onOpen, onJump }: { thread?: string; onOpen:
           </section>
         })}
       </div>
-      {!list.length && (untold && !want ? <Empty icon="clock" title={missing.every(isOff) ? noneWhileAway('answers', missing.length) : noneSaidYet('answers', missing.length)} />
+      {!list.length && (untold && !want ? <Empty icon="clock" title={missing.every(isOff) ? noneWhileAway('answers', missing.map(howAway)) : noneSaidYet('answers', missing.length)} />
         : <Empty done={!want && !missing.length} icon={want ? 'search' : 'check'} title={want ? 'Nothing like that' : 'Nothing open'}>{!want && lacks}</Empty>)}
       {lacks && (want || list.length > 0) && <p className="today-none">{lacks}</p>}
       {reply.more && <p className="today-none">There are more than fit here. The newest are shown.</p>}

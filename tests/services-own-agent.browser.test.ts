@@ -42,7 +42,7 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!ready)(`${size}: 
   try {
     await panel(p).getByText('dev.vocorum').waitFor()
     await panel(p).getByText('backup').waitFor()
-    expect(await panel(p).locator('.service-head').allInnerTexts().then((all) => all.map((t) => t.replace(/\s+/g, ' ')))).toEqual(['On Studio 2 90 MB', 'On Attic 1 90 MB'])
+    expect(await panel(p).locator('.service-head').allInnerTexts().then((all) => all.map((t) => t.replace(/\s+/g, ' ').trim()))).toEqual(['On Studio 2 90 MB', 'On Attic 1 90 MB'])
     expect(await words(p)).toContain('exit 78')
     expect(await words(p)).not.toMatch(/Admin|No services/)
     expect([...asked].sort()).toEqual(['attic', 'studio'])
@@ -50,7 +50,7 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!ready)(`${size}: 
 }, 60_000)
 
 test.skipIf(!ready)('while its own agent is off, Admin tells them, still under the name of the computer or none', async () => {
-  for (const [machine, title] of [['studio', 'On Studio'], [null, 'On the hub’s machine']] as const) {
+  for (const [machine, title] of [['studio', 'On Studio'], [null, 'On the hub’s computer']] as const) {
     const { p } = await open({ ...MAC, machine, here: [...(machine ? [machine] : []), 'admin'] }, { ...(machine && { [machine]: 'off' }), admin: [job('dev.vocorum')] })
     try {
       await panel(p).getByText('dev.vocorum').waitFor()
@@ -100,7 +100,7 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!ready)(`${size}: 
   const own = { told: null, machine: 'studio', here: ['studio'] }
   const alone = await open(own, { studio: 'cannot tell' }, { size, chat: f.demo.thread.id, tab: 'thread' })
   try {
-    const line = 'Not shown for this machine Services are shown for Linux and Mac.'
+    const line = 'Not shown for this computer Services are shown for Linux and Mac.'
     await expect.poll(() => words(alone.p)).toBe(line)
     await panel(alone.p).getByRole('tab', { name: 'All' }).click()
     await expect.poll(() => words(alone.p)).toBe(line)

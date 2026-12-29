@@ -56,7 +56,7 @@ export function InRows({ account, all: accounts, now, onThreads }: Props) {
   const signs = (m: string) => { const all = signInWhere(account, named(account, accounts)); return all?.there.includes(m) ? all.run : signInAt(m) }
   const again = useStore(() => machines.filter((m) => (account.status === 'login' || wrong(account, m) === 'Signed out') && signs(m)).join('\n')).split('\n')
   const does = (m: string) => {
-    const n = threads(m).length, bad = wrong(account, m)
+    const n = threads(m).length, bad = wrong(account, m) || (account.status === 'login' && 'Signed out')
     return (
       <>
         {n > 0 && <button className="pl-uses" aria-haspopup="menu" aria-label={`${threadCount(n)} on ${name(m)}`} onClick={(e) => onThreads(e.currentTarget, threads(m), name(m))}>{threadCount(n)}</button>}

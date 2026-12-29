@@ -24,7 +24,7 @@ import { byId, nameVersion, snowflakeGt, store, useMachineName, useStore } from 
 import { byChat, NO_FORMS, useNeeds, type Need, type Wait } from './inbox-alerts.ts'
 import { FormCard, NeedCard, type NeedCardProps } from './NeedCard.tsx'
 import { NotLoaded } from './NotLoaded.tsx'
-import { awayLine, noneWhileAway } from './computer-away.ts'
+import { awayLine, awayState, noneWhileAway } from './computer-away.ts'
 import { readFleetAgain, useFleet, useFleetFailed, useSessionsRead } from './fleet.ts'
 import { useAwaySaid } from './hub-away.ts'
 import { Outlines } from './Outlines.tsx'
@@ -243,7 +243,7 @@ export const OverviewBody = memo(function OverviewBody({ onOpen: openLatest, onF
       undo={() => { kept.current = null; for (const back of [...undo].reverse()) back(); setUndo([]) }} />, at.current.closest('.side-panel') ?? at.current)}
     <div ref={at} className="ov" {...hold}>
       {failed && !before && <NotLoaded line={shown.length + beside.length > 0} reads={readFleetAgain} meanwhile={shown.length + beside.length ? null : <Outlines of={only === 'waiting' ? 'session' : 'run'} label="Loading agents" />}>Couldn't load the agents.</NotLoaded>}
-      {before && !shown.length ? null : !shown.length && !beside.length && how === 'not yet' ? !failed && <Outlines of={only === 'waiting' ? 'session' : 'run'} label="Loading agents" /> : !shown.length && !beside.length ? (noAgents ? <NoAgents icon="robot" /> : only === 'busy' && cut.length > 0 ? <Empty icon="running" title={cut.length === there ? noneWhileAway('runs', there) : none}>{cut.length < there && `${cut.map((m) => awayLine(m.name)).join(', ')}.`}</Empty> : <Empty done icon="check" title={none} />) : (
+      {before && !shown.length ? null : !shown.length && !beside.length && how === 'not yet' ? !failed && <Outlines of={only === 'waiting' ? 'session' : 'run'} label="Loading agents" /> : !shown.length && !beside.length ? (noAgents ? <NoAgents icon="robot" /> : only === 'busy' && cut.length > 0 ? <Empty icon="running" title={cut.length === there ? noneWhileAway('runs', cut.map(awayState)) : none}>{cut.length < there && `${cut.map((m) => awayLine(m.name)).join(', ')}.`}</Empty> : <Empty done icon="check" title={none} />) : (
         // From earlier: to be read, and opened from the chats; its buttons belong to what is so now.
         <div className={`ov-section ${only}${read && !away ? '' : ' earlier'}`} inert={!read}>
           {only === 'busy' ? <>

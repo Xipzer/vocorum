@@ -5,7 +5,7 @@
 
 import { useMemo, useRef, useState, type ReactNode } from 'react'
 import { accountGroups, accountScope, activate, listed, PAID_KEY, pickerScope, slotScope, useAccountActions } from './account-actions.ts'
-import { awayLine, noneSaidYet, noneWhileAway } from './computer-away.ts'
+import { awayLine, howAway, noneSaidYet, noneWhileAway } from './computer-away.ts'
 import { useFleetOrder } from './dashboard-reports.ts'
 import { Empty } from './Empty.tsx'
 import { useFleet } from './fleet.ts'
@@ -15,7 +15,7 @@ import { useSignInAt } from './login.tsx'
 import { signInWhere } from './SignInAll.tsx'
 import { MachineFace } from './MachineFace.tsx'
 import { MeasureBar } from './Measure.tsx'
-import { activeOn, AT_OWN_LIMIT, atOwnLimit, byUse, ownLimit, ownLimits, pastOwnLimits, planWord, capShare, CLOSE, endsText, endWords, hasRoom, kindLine, limitMeasure, lineName, makerOfAccount, makerTitle, modelWord, named, onMachine, partly, resets, share, shortMoment, signedOutOn, slots, stateOf, stateText, tightest, title, usedLeft, week, type PlanAccount, type PlanLimit, type Slot } from './plans.ts'
+import { activeOn, AT_OWN_LIMIT, atOwnLimit, balanceText, byUse, ownLimit, ownLimits, pastOwnLimits, planWord, capShare, CLOSE, endsText, endWords, kindLine, limitMeasure, lineName, makerOfAccount, makerTitle, modelWord, named, onMachine, partly, resets, share, shortMoment, signedOutOn, slots, stateOf, stateText, tightest, title, usedLeft, week, type PlanAccount, type PlanLimit, type Slot, withRoom } from './plans.ts'
 import { ProviderMark } from './providers.tsx'
 import { below, Sheet, usePress, type SheetAt } from './Sheet.tsx'
 import { machineName, useStore } from './store.ts'
@@ -41,6 +41,9 @@ const toneOf = (a: PlanAccount) => (actionNeeded(a) || (capShare(a) ?? 0) >= 100
 /** How the words for it stand out, wherever it is listed (68-measures.css): `held` while it, or one model of it, cannot be used. How near a limit is, its bar says. */
 export const stands = (a: PlanAccount) => (actionNeeded(a) ? 'wrong' : a.status === 'limited' || a.status === 'unreachable' ? 'held' : 'well')
 
+/** A plan that does not tell them: not one without any. */
+export const LIMITS_UNKNOWN = 'Limits not known'
+
 const measured = (l: PlanLimit | null): l is PlanLimit => !!l && l.last_read === undefined && Number.isFinite(l.used)
 
 /** The end of its line: what is wrong with it, else when its nearest limit starts again. `back` is that moment
@@ -55,7 +58,7 @@ function whenOf(a: PlanAccount, now: number, machine?: string): { text: string; 
   if (a.kind === 'key') return { text: a.spend_limit ? `${a.spend?.month === undefined ? 'limit' : 'of'} ${limitMoney(a.spend_limit.month)}` : a.spend?.month === undefined ? '' : 'this month' }
   const ends = endsText(a, now, machine), l = tightest(a)
   if (ends && !(l && share(l) >= 100)) return { text: ends.replace(/ \d\d?[:.].*$/, '') }
-  if (!l) return { text: '' }
+  if (!l) return { text: a.balance ? balanceText(a.balance) : LIMITS_UNKNOWN }
   if (l.last_read !== undefined) return { text: 'Reset' }
   if (share(l) >= 100 && l.resets_at && l.resets_at > now) return { text: shortMoment(l.resets_at, now), back: true }
   return { text: resets(l, now)?.words.replace(/^resets in /, '').replace('not used yet', 'Unused') ?? '' }
@@ -195,7 +198,7 @@ export function NoPlan({ silent = [], children }: { silent?: string[] | undefine
     const away = silent.filter((name) => fleet.find((m) => m.name === name)?.online === false), n = silent.length
     // The others said that they have none: these alone may have one.
     const some = fleet.some((m) => m.online !== null && !silent.includes(m.name))
-    return <Empty icon="key" title={some ? 'No AI plan known' : away.length === n ? noneWhileAway('accounts', n) : noneSaidYet('accounts', n)} action={away.length < n && action}>
+    return <Empty icon="key" title={some ? 'No AI plan known' : away.length === n ? noneWhileAway('accounts', silent.map(howAway)) : noneSaidYet('accounts', n)} action={away.length < n && action}>
       {some && `${silent.map((name) => (away.includes(name) ? awayLine(name) : `${machineName(name)} has not told its own yet`)).join(', ')}.`}{children}
     </Empty>
   }
@@ -284,10 +287,10 @@ function AccountList({ accounts, now, onOpen }: { accounts: PlanAccount[]; now: 
     const name = named(a, accounts)
     controls?.ask({ at, title: name, lead: () => <p className="db-account-facts"><b dir="auto">{name}</b>{details(a, accounts, now)}</p>, groups: accountGroups({ ...a, name }, at, () => controls, limit(a), sign(a)) })
   }
-  const room = accounts.filter(hasRoom).length, past = pastOwnLimits(accounts, machineName)
+  const room = withRoom(accounts), past = pastOwnLimits(accounts, machineName)
   return (
     <section className="db-accounts" aria-label="Accounts">
-      <AccountsHead name="Accounts" count={accounts.length}>{room} with room</AccountsHead>
+      <AccountsHead name="Accounts" count={accounts.length}>{room !== null && `${room} with room`}</AccountsHead>
       {past && <p className="db-accounts-past">{past}</p>}
       {machines.length > 0 && <div className="db-card">
         {machines.map(({ machine, slots }) => (

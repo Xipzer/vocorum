@@ -58,7 +58,7 @@ for (const size of ['desktop', 'phone'] as const) {
         const icon = el.parentElement!.querySelector('svg')!.getBoundingClientRect(), badge = el.getBoundingClientRect()
         return badge.left + badge.width / 2 > icon.left + icon.width / 2 && badge.top + badge.height / 2 > icon.top + icon.height / 2
       })).toBe(true)
-      expect(await button.getAttribute('aria-label')).toBe('Machines: 2 failed, 3 healthy')
+      expect(await button.getAttribute('aria-label')).toBe('Machines: 2 failed, 3 healthy services')
       expect(await p.locator('.services-button, .scheduled-button').count()).toBe(0)
       const tab = await openDashboardTab(p, 'Services', size === 'phone')
       const counts = tab.locator('.service-counts')

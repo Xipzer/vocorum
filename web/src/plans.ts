@@ -409,10 +409,16 @@ export function pastOwnLimits(accounts: PlanAccount[], nameOf: (machine: string)
   }).join(' ')
 }
 
+/** Whether it says anything of how much is left. A key has no limits of its own, and a plan does not always tell them. */
+const tells = (a: PlanAccount) => a.status !== 'ok' || a.limits.length > 0 || capShare(a) !== null || a.balance !== undefined
+/** Who has room, in the fewest words. Of one alone its own line says it, and where none tells it, it is not known. */
+export const withRoom = (accounts: PlanAccount[]) => (accounts.length > 1 && accounts.some(tells) ? accounts.filter(hasRoom).length : null)
+
 /** The sentence at the top: who has room, and when the next tight limit frees up. */
 export function headline(accounts: PlanAccount[], now: number): string {
   const total = accounts.length
   if (!total) return ''
+  if (!accounts.some(tells)) return total > 1 ? `Your ${total} accounts can be used. What is left of them is not known.` : accounts[0]!.kind === 'key' ? 'Your key can be used. Its credit is not known.' : 'Your account can be used. Its limits are not known.'
   const room = accounts.filter(hasRoom).length
   const since = accounts.some((a) => a.reset_since), over = accounts.some((a) => overCap(a) && usable(a))
   const first = total === 1 ? (room ? 'Your account has room.' : over ? 'Your key is past its monthly limit.' : atOwnLimit(accounts[0]!) ? 'Your account is at your limit.' : since ? 'Your account has reset since it was last read.' : 'Your account cannot be used now.') : room === total ? `All ${total} accounts have room.` : room === 0 ? (over ? `None of your ${total} accounts has room.` : since ? `None of your ${total} accounts is known to have room.` : `None of your ${total} accounts can be used now.`) : `${room} of ${total} accounts ${room === 1 ? 'has' : 'have'} room.`

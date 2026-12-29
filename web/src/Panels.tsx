@@ -2234,7 +2234,7 @@ export function ScheduledPanel({ channelId, opening, onClose, onOpen, onJump }: 
             })}</div>
           </section>
         ))}
-        {!first && routineCount > 0 && <p className="panel-note">Routines are edited in Kimaki.</p>}
+        {!first && routineCount > 0 && <p className="panel-note">Ask your agent to change one.</p>}
         {status === 'ready' && !cached && routineCount === 0 && (
           <Empty icon="calendar" title="Nothing scheduled">Messages you schedule show here.</Empty>
         )}

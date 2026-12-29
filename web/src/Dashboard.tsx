@@ -22,7 +22,7 @@ import { pickShell, TERMINAL_FEATURE, TERMINAL_ROUTE, useShells } from './termin
 import { FailedBackup, HubCopies, useCopyTrouble } from './Replicas.tsx'
 import { Avatar } from './Avatar.tsx'
 import { authorColor, machineBotId } from './scope.ts'
-import { awaySince } from './computer-away.ts'
+import { awaySince, awayState, noneWhileAway } from './computer-away.ts'
 import { useMachineName, useStore } from './store.ts'
 import { Accounts, AccountsUnread, NoPlan, UsageLink } from './Accounts.tsx'
 import { readFleetAgain, useFleet, useFleetFailed } from './fleet.ts'
@@ -137,7 +137,7 @@ function Machines({ machines, state: fleet, earlier, live, onLog, onOpen }: { ma
                   <Meter label="Disk" of="disk" value={pct(s.disk.used, s.disk.total)} detail={`${gb(s.disk.total - s.disk.used)} free`} />
                 </div>
               ) : off && liveOn ? (
-                <StartsHere machine={m.name}><p className="db-quiet">No numbers while it is offline.</p></StartsHere>
+                <StartsHere machine={m.name}><p className="db-quiet">{noneWhileAway('numbers', [awayState(m)])}.</p></StartsHere>
               ) : noAnswer ? null : asking ? (
                 <div className="db-meters">
                   <Meter label="CPU" of="cpu" value={null} detail="16 cores"><i className="db-spark to-come" /></Meter>
@@ -182,7 +182,8 @@ function countServices(services: Service[] | null): ServiceCounts {
   if (!counts) {
     const broken = services.filter(s => s.status === 'failed' || s.status === 'restarting').map(s => s.unit), failed = broken.length
     const healthy = services.filter(s => s.status === 'running' || s.status === 'waiting').length
-    counted.set(services, counts = { failed, broken, healthy, label: [failed && `${failed} failed`, healthy && `${healthy} healthy`].filter(Boolean).join(', ') })
+    const last = healthy || failed
+    counted.set(services, counts = { failed, broken, healthy, label: last ? `${[failed && `${failed} failed`, healthy && `${healthy} healthy`].filter(Boolean).join(', ')} ${last === 1 ? 'service' : 'services'}` : '' })
   }
   return counts
 }

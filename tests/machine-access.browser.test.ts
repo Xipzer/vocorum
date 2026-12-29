@@ -104,7 +104,7 @@ for (const size of ['desktop', 'phone'] as const) for (const theme of ['vocorum'
     try {
       await f.go(p, `#/c/${kimaki.id}`)
       if (size === 'phone') await p.getByRole('button', { name: 'Channels' }).first().tap()
-      await expect.poll(() => mark.getAttribute('aria-label')).toBe('Machines: 1 failed')
+      await expect.poll(() => mark.getAttribute('aria-label')).toBe('Machines: 1 failed service')
       // A failed service opens it on Services.
       await openDashboardTab(p, 'Stats')
       await expect.poll(said).toEqual(['1 needs you'])
@@ -142,7 +142,7 @@ for (const size of ['desktop', 'phone'] as const) for (const theme of ['vocorum'
       await expect.poll(dashboard).toEqual([...restricted, '1 running'])
       owner = true
       send('ACCESS_CHANGED', { guild_id: thread.guildId })
-      await expect.poll(() => mark.getAttribute('aria-label')).toBe('Machines: 1 failed')
+      await expect.poll(() => mark.getAttribute('aria-label')).toBe('Machines: 1 failed service')
       await expect.poll(said).toEqual(['1 needs you'])
       send('MACHINES_UPDATE', [{ ...machines[0], online: false }])
       await expect.poll(() => stats.allInnerTexts()).toEqual(['Offline'])

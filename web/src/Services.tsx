@@ -102,7 +102,7 @@ function question(s: Service, verb: ServiceVerb, job: boolean): { title: string;
   const up = s.status === 'running' && s.since ? `Up for ${lasted(Date.now() - Date.parse(s.since))}.` : s.status === 'restarting' ? 'It keeps crashing.' : ''
   const hub = s.unit === 'vocorum.service' && verb !== 'start' ? 'The app reconnects when it is back.' : ''
   const label = verb === 'start' ? 'Start' : verb === 'stop' ? 'Stop' : 'Restart'
-  return { title: `${label} ${name}?`, label, subtitle: [up, hub].filter(Boolean).join(' ') || 'On the hub’s machine.', icon: verb === 'stop' ? 'stop' : verb === 'start' ? 'play' : 'retry', red: verb === 'stop' }
+  return { title: `${label} ${name}?`, label, subtitle: [up, hub].filter(Boolean).join(' ') || 'On the hub’s computer.', icon: verb === 'stop' ? 'stop' : verb === 'start' ? 'play' : 'retry', red: verb === 'stop' }
 }
 type Doing = { verb: ServiceVerb; target: string }
 const pressOf = (d: Pick<Doing, 'verb' | 'target'>) => d.verb + d.target
@@ -274,7 +274,7 @@ export function ServicesPanel({ onClose, onOpen, scope }: { onClose: () => void;
   // An agent's page offers its own only when that agent owns one; a thread always does.
   const { others: everywhere, untold, mute, none: without, asking: awaited, again, own } = useOtherServices(host), off = useMachinesOff(host), unplaced = useUnplaced(host)
   // With no agent on it but Admin, whose name is not that of the computer, it has none.
-  const ownName = host?.machine ? machineName(host.machine) : 'the hub’s machine'
+  const ownName = host?.machine ? machineName(host.machine) : 'the hub’s computer'
   const nameOf = (machine: string) => (host?.here?.includes(machine.toLowerCase()) ? ownName : machineName(machine))
   const ofAgent = (agent: string) => everywhere.filter((o) => o.machine.toLowerCase() === agent.toLowerCase())
   const offered = scope && ('thread' in scope || Boolean(all?.some((s) => inScope(scope, s))) || ofAgent(scope.agent).length > 0) ? scope : undefined
@@ -434,13 +434,13 @@ export function ServicesPanel({ onClose, onOpen, scope }: { onClose: () => void;
   // "No services" is said of those that answered: of the others, why nothing is known.
   const why = () => {
     if (threadId && (afar || (own && own.read !== 'untold'))) return <Empty icon="service" title="Not listed by thread">{afar ? `On ${machineName(afar)}` : 'On a Mac'} they are all under All.</Empty>
-    if (own?.read === 'untold') return <Empty icon="service" title="Not shown for this machine">Services are shown for Linux and Mac.</Empty>
+    if (own?.read === 'untold') return <Empty icon="service" title="Not shown for this computer">Services are shown for Linux and Mac.</Empty>
     if (mine?.read === 'none') return <NoAgents icon="service" title="No agent here yet" />
-    if (only === 'untold') return <Empty icon="service" title={unheard.length === 1 ? 'Not shown for this machine' : 'Not shown for these machines'}>Services are shown for Linux and Mac.</Empty>
-    if (only) return <Empty icon="service" title={only === 'off' ? noneWhileAway('services', unheard.length) : noneSaidYet('services', unheard.length)} />
+    if (only === 'untold') return <Empty icon="service" title={unheard.length === 1 ? 'Not shown for this computer' : 'Not shown for these computers'}>Services are shown for Linux and Mac.</Empty>
+    if (only) return <Empty icon="service" title={only === 'off' ? noneWhileAway('services', unheard.map((u) => u.says ?? '')) : noneSaidYet('services', unheard.length)} />
     if (!empty.length) return unheard.length > 0 && <Empty icon="service" title="No services now" />
     const all = !unheard.length
-    return <Empty icon="service" title={all ? 'No services' : `No services on ${empty.length > 2 ? `${empty.length} machines` : empty.join(' and ')}`}>{narrowed ? 'Services this agent runs show here.' : `What runs in the background on ${empty.length > 1 ? 'these machines' : 'this machine'} shows here.`}</Empty>
+    return <Empty icon="service" title={all ? 'No services' : `No services on ${empty.length > 2 ? `${empty.length} computers` : empty.join(' and ')}`}>{narrowed ? 'Services this agent runs show here.' : `What runs in the background on ${empty.length > 1 ? 'these computers' : 'this computer'} shows here.`}</Empty>
   }
   return (
     <Panel title="Services" icon="service" count={[...list.filter((s) => s.kind === 'service'), ...(mine?.services ?? [])].filter((s) => s.status === 'running').length} onClose={onClose}>

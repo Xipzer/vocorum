@@ -50,7 +50,8 @@ for (const [size, touch] of [['desktop', false], ['phone', true]] as const) test
   } finally { await p.context().close() }
 }, 60_000)
 
-test.skipIf(!behaviour)('not to be read: Retry; nothing recorded is said, and is no speed', async () => {
+test.skipIf(!behaviour)('not to be read: Retry; nothing recorded is said, and is no speed; with recording off, that is why', async () => {
+  await f.hub.telemetry.set(true)
   const { p, answer } = await open('desktop', false, null)
   try {
     await p.locator('.sp').getByRole('alert').waitFor()
@@ -58,6 +59,9 @@ test.skipIf(!behaviour)('not to be read: Retry; nothing recorded is said, and is
     await p.locator('.sp').getByRole('button', { name: 'Retry' }).click()
     await p.getByText('Nothing recorded', { exact: true }).waitFor()
     expect(await p.locator('.sp-word').count()).toBe(0)
+    await f.hub.telemetry.set(false)
+    await p.getByText('Recording is off.').waitFor()
+    expect((await p.locator('.sp').innerText()).trim()).toBe('Recording is off. Open Settings')
   } finally { await p.context().close() }
 }, 60_000)
 

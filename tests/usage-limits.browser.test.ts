@@ -148,7 +148,7 @@ test.skipIf(!ready)('a ledger: what cannot be used first, three columns that lin
   // A key with nothing to report says why, and shows its state alone.
   expect(await signedIn(page, 'Spare key').locator('.pl-limits').innerText()).toBe('A key reports no limits')
   // Nothing reported is said, never drawn as an empty bar.
-  expect(await account(page, 'Lumen Pro').locator('.pl-limits').innerText()).toBe('No limits reported')
+  expect(await account(page, 'Lumen Pro').locator('.pl-limits').innerText()).toBe('Limits not known')
   expect(await account(page, 'Lumen Pro').locator('.pl-track').count()).toBe(0)
   // What uses it: a count that lists the threads; one opens from its name.
   expect(await account(page, 'Studio Team').locator('.pl-rows .pl-quiet').innerText()).toBe('Saved')

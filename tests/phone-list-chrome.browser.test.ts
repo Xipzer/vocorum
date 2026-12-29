@@ -96,7 +96,7 @@ inBoth('the You bar: a card tucked inside the screen, his picture on its end, hi
   expect(marks.every((m) => m.right <= bar.right && m.top >= bar.top && m.bottom <= bar.bottom)).toBe(true)
   expect(await p.locator('.machines-button .count-badge').innerText()).toBe('1')
   // What a count counts is said with its unit (a hold says it: the case below).
-  expect(marks.find(m => m.kind === 'machines')?.says).toBe('Machines: 1 failed, 4 healthy')
+  expect(marks.find(m => m.kind === 'machines')?.says).toBe('Machines: 1 failed, 4 healthy services')
   // The name is never pushed out by them.
   expect(name.right).toBeLessThanOrEqual(marks[0]!.right - 44)
   // The bar is still his: a tap opens his profile.
@@ -109,7 +109,7 @@ heldInBoth('the You bar: a hold on a count says it, as a hover does on a compute
   const p = await list(app)
   const mark = (await p.locator('.user-panel > .machines-button').boundingBox())!
   await hold(p, mark.x + mark.width / 2, mark.y + mark.height / 2)
-  expect(await p.locator('.tip').innerText()).toBe('Machines: 1 failed, 4 healthy')
+  expect(await p.locator('.tip').innerText()).toBe('Machines: 1 failed, 4 healthy services')
   await p.waitForTimeout(300)
   expect(await p.locator('.side-panel').count()).toBe(0)
   await p.context().close()
@@ -349,7 +349,7 @@ test.skipIf(!behaviour)('a desktop browser keeps the "+" on a category and a men
   expect(await p.locator('.user-panel-line').evaluate(el => el.clientWidth)).toBeGreaterThan(40)
   // A hover says what the counts count, with their units.
   await p.locator('.user-panel > .machines-button').hover()
-  await expect.poll(() => p.locator('.tip').innerText()).toBe('Machines: 1 failed, 4 healthy')
+  await expect.poll(() => p.locator('.tip').innerText()).toBe('Machines: 1 failed, 4 healthy services')
   expect(await p.locator('.side-tool').count()).toBe(0)
   expect(await p.locator('.category-add').count()).toBeGreaterThan(0)
   expect(await p.locator('.side-title-pill > svg path').getAttribute('d')).toBe('m6 9 6 6 6-6')

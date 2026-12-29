@@ -1104,7 +1104,7 @@ test.skipIf(!ready)('Kimaki routines show in Scheduled, read-only, under their m
   const row = p.locator('.reminder-row.routine', { hasText: 'weekly test suite' })
   await row.waitFor()
   await expect(row.locator('.reminder-cancel').count()).resolves.toBe(0)
-  await p.getByText('Routines are edited in Kimaki.').waitFor()
+  await p.getByText('Ask your agent to change one.').waitFor()
   await p.close()
 }, 60_000)
 

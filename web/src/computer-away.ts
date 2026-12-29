@@ -10,8 +10,9 @@ type Of = Pick<MachineSummary, 'online' | 'away'> | undefined
 
 const found = (machines: readonly MachineSummary[], machine: string) => machines.find((m) => m.name.toLowerCase() === machine.toLowerCase())
 
+const STOPPED = 'Agent stopped'
 /** By itself, beside the computer's name. */
-export const awayState = (m: Of) => (m?.away?.why === 'asleep' ? 'Asleep or off' : m?.away?.why === 'stopped' ? 'Agent stopped' : 'Offline')
+export const awayState = (m: Of) => (m?.away?.why === 'asleep' ? 'Asleep or off' : m?.away?.why === 'stopped' ? STOPPED : 'Offline')
 const today = (t: number) => new Date(t).toDateString() === new Date().toDateString()
 /** With when it was there last: the time, or on another day the day, so it stays on one line of a phone. */
 export const awaySince = (m: Of) => `${awayState(m)}${m?.away?.since ? `, last seen ${today(m.away.since) ? clock(m.away.since) : dayMonth(m.away.since)}` : ''}`
@@ -29,7 +30,10 @@ export const awayNow = (machine: string) => { const m = found(store.data.machine
 export const awayLine = (machine: string) => line(found(store.data.machines, machine), inSentence(machineName(machine)))
 
 /** In an empty place that only they could fill: nobody was there to ask, which is not that there is none. */
-export const noneWhileAway = (what: string, computers = 1) => `No ${what} while ${computers === 1 ? 'it is' : 'they are'} offline`
+export const noneWhileAway = (what: string, /** What is said of each (howAway). */ how: string[]) => {
+  const one = how.length === 1, stopped = how.every((h) => h === STOPPED)
+  return `No ${what} while ${stopped ? (one ? 'its agent is stopped' : 'their agents are stopped') : one ? 'it is offline' : 'they are offline'}`
+}
 /** The same of computers that are there and do not tell it, as one with an older Kimaki. */
 export const noneSaidYet = (what: string, computers = 1) => `No ${what} from ${computers === 1 ? 'this computer' : 'these computers'} yet`
 

@@ -479,7 +479,7 @@ check('Stats and Usage keep what they show through a transient failure', async (
   await s.poll(44); await s.shown(44)
   expect(s.reads.plans - before).toBe(1)
   expect(await s.accounts.allTextContents()).toEqual(['Report44'])
-  expect(await s.panel.locator('[aria-label="Accounts"] .db-list-head').innerText()).toContain('1 with room')
+  expect(await s.panel.locator('[aria-label="Accounts"] .db-list-head').innerText()).toBe('Accounts\n1')
 })
 
 check('CPU history counts unique samples once and keeps the latest twelve', async () => {

@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { activeText, asOf, byUse, changesAt, device, hasRoom, headline, kindLine, lineName, named, onMachine, shortName, resets, signedOutOn, slots, stateOf, stateText, lastLimited, type PlanAccount } from '../web/src/plans.ts'
+import { activeText, asOf, byUse, changesAt, device, hasRoom, headline, kindLine, lineName, named, onMachine, shortName, resets, signedOutOn, slots, stateOf, stateText, lastLimited, withRoom, type PlanAccount } from '../web/src/plans.ts'
 
 test('a key past the amount set for its month has no room, though it can still be used', () => {
   const key = (name: string, month: number | undefined, limit?: number) => ({ id: name, provider: 'Claude', kind: 'key', name, machines: ['desk'], status: 'ok', limits: [], threads: [], read_at: 0, ...(month !== undefined && { spend: { month } }), ...(limit && { spend_limit: { month: limit } }) }) as PlanAccount
@@ -165,4 +165,17 @@ test('the login offered in place of a stopped one is one read to have room, befo
   const offer = (list: PlanAccount[]) => slots(asOf(list, now))[0]!.slots[0]!.switchTo?.id
   expect(offer([stuck, since, read])).toBe('read')
   expect(offer([stuck, since])).toBe('since')
+})
+
+test('room is claimed only where something tells of it: not of a key, nor of a plan that keeps its limits to itself', () => {
+  const one = (more: object) => ({ id: 'a', provider: 'Claude', kind: 'plan', name: 'Pro', machines: ['laptop'], status: 'ok', limits: [], threads: [], read_at: 0, ...more }) as PlanAccount
+  const key = one({ id: 'k', kind: 'key', spend: { month: 1.1 } }), told = one({ id: 't', limits: [{ id: 'w', label: 'Weekly limit', used: 12 }] })
+  expect(headline([key], 1)).toBe('Your key can be used. Its credit is not known.')
+  expect(headline([one({})], 1)).toBe('Your account can be used. Its limits are not known.')
+  expect(headline([one({}), key], 1)).toBe('Your 2 accounts can be used. What is left of them is not known.')
+  expect(headline([told], 1)).toBe('Your account has room.')
+  expect(headline([one({ balance: { amount: 40 } })], 1)).toBe('Your account has room.')
+  expect(headline([{ ...key, status: 'credit' }], 1)).toBe('Your account cannot be used now.')
+  // Of one alone no count is made.
+  expect([[key], [told], [key, one({})], [key, told]].map(withRoom)).toEqual([null, null, null, 2])
 })

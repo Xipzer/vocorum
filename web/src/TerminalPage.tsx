@@ -49,7 +49,7 @@ const ABSENT: Status = { hub_on: false, machine_on: false, online: false, sessio
 
 // The hub's refusal codes, in his words.
 const REASON: Record<string, string> = {
-  hub_off: 'The terminal is off for this machine on the hub.',
+  hub_off: 'The terminal is off for this computer on the hub.',
   machine_off: 'The terminal is off on the machine itself.',
   offline: 'The machine is offline.',
   not_private: 'Open the app over your private network to use the terminal.',
