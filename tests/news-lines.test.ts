@@ -29,6 +29,10 @@ test('a version says its news, and a first line only where nobody wrote any', as
   expect(said.map((r) => r.news)).toEqual([[], [{ text: 'A chat opens at once when you press it' }, { text: 'You can search in pictures', top: true }], []])
   // Named after a test, and yet something to see.
   expect(listed(said)).toHaveLength(3)
+  // One that says of itself that there is nothing in it is no news, and no reason to fall back on its title.
+  const last = git('rev-parse', 'HEAD')
+  commit('The alert goes as its chat is read\n\nNews: Nothing to see: the alert goes as its chat is read\nNews: none')
+  expect((await history(repo, `${last}..${git('rev-parse', 'HEAD')}`)).map((r) => r.news)).toEqual([[]])
   commit('Colours come from the theme')
   commit('Tests: one less')
   const all = listed(await history(repo, `${from}..${git('rev-parse', 'HEAD')}`))

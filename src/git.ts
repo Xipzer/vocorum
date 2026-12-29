@@ -77,11 +77,11 @@ export async function history(repo: string, ...range: string[]): Promise<Release
 
 // What somebody who uses the hub gets, a line for each thing: "News: …", or "Top news: …" for what matters most. Written on
 // the last commit of a piece of work, for all of it: the commits before it say nothing by themselves. "News: none" for
-// work with nothing in it to see.
+// work with nothing in it to see; a line that says so of itself is none either.
 function newsIn(body: string): News[] | undefined {
   const lines = [...body.matchAll(/^(Top news|News): *(\S.*)$/gm)]
   if (!lines.length) return undefined
-  return lines.filter(([, , text]) => text!.trim() !== 'none').map(([, kind, text]) => ({ text: text!.trim(), ...(kind === 'Top news' && { top: true as const }) }))
+  return lines.filter(([, , text]) => !/^(?:none\s*$|nothing to see\b)/i.test(text!)).map(([, kind, text]) => ({ text: text!.trim(), ...(kind === 'Top news' && { top: true as const }) }))
 }
 
 // Commits that change nothing a person using the hub sees, named by the area before the
