@@ -648,7 +648,8 @@ test.skipIf(!full)('row: on a desktop the line is above the message box in every
           const line = document.querySelector<HTMLElement>('.app > .chat .footer > .status-line')!
           const ramp = getComputedStyle(line, '::before'), footer = document.querySelector('.app > .chat .footer')!.getBoundingClientRect()
           const last = [...document.querySelectorAll('.app > .chat .messages .message')].at(-1)!.getBoundingClientRect()
-          return { under: getComputedStyle(line).getPropertyValue('--under'), opacity: ramp.opacity, height: ramp.height, image: ramp.backgroundImage, fill: getComputedStyle(line).backgroundColor, lastClear: footer.y - 24 - last.bottom, chat: document.querySelector('.app > .chat .messages')!.getBoundingClientRect().height }
+          // Not written while nothing is under it.
+          return { under: getComputedStyle(line).getPropertyValue('--under') || '0', opacity: ramp.opacity, height: ramp.height, image: ramp.backgroundImage, fill: getComputedStyle(line).backgroundColor, lastClear: footer.y - 24 - last.bottom, chat: document.querySelector('.app > .chat .messages')!.getBoundingClientRect().height }
         })
         const atEnd = after ? await fade() : null
         if (atEnd) {
