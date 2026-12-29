@@ -512,7 +512,10 @@ export class ClientApi {
       await this.hub.store.setRead(v.userId, unread)
       // The person's other devices follow (Discord's MESSAGE_ACK).
       const position = await this.hub.store.readState(v.userId)
-      for (const [channelId] of [...entries, ...unread]) this.hub.events.send('MESSAGE_ACK', { channel_id: channelId, message_id: position[channelId] ?? null, manual: unread.some(([id]) => id === channelId) }, { userId: v.userId })
+      for (const [channelId] of entries) this.hub.events.send('MESSAGE_ACK', { channel_id: channelId, message_id: position[channelId] ?? null, manual: false }, { userId: v.userId })
+      // Hundreds come back at once with Undo of Mark All as Read, and a device asks what counts in each: not where nothing does.
+      const waits = unread.length ? await this.hub.search.mentionCounts(v.userId, position, new Set(unread.map(([id]) => id))) : {}
+      for (const [channelId] of unread) this.hub.events.send('MESSAGE_ACK', { channel_id: channelId, message_id: position[channelId] ?? null, manual: true, ...(!waits[channelId] && { none: true }) }, { userId: v.userId })
       return send(204, undefined)
     }
     if ((params = match('/client/channels/:id/output', pathname)) && (method === 'PUT' || method === 'DELETE')) {

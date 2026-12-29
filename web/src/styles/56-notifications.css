@@ -38,6 +38,9 @@
     bottom: 88px;
     width: 400px;
     transform: none;
+    /* Clear of the Undo that stands over the message box (notices.tsx), up and down in one move. */
+    translate: 0 min(0px, var(--clear-of, 100vh) - 100vh + 80px);
+    transition: transform var(--fast) var(--ease-out), opacity var(--fast), translate var(--fast) var(--ease-out);
     animation-name: notice-in-side;
   }
 }

@@ -131,3 +131,26 @@ for (const touch of [false, true]) {
     } finally { await p.context().close() }
   }, 60_000)
 }
+
+test.skipIf(!behaviour)('a computer: a mention dismissed from its card comes back by Undo, in For you and in Mentions', async () => {
+  const p = await open(false, `#/c/${f.demo.website.id}`)
+  try {
+    await f.demo.kimaki.send(`<@${f.owner}> sweep the porch`)
+    await f.hub.events.flush()
+    await p.locator('.inbox-button').first().click()
+    for (const tab of ['For you', 'Mentions']) {
+      await p.getByRole('tab', { name: tab }).click()
+      const words = p.locator('.inbox-panel').getByText('sweep the porch')
+      await words.waitFor()
+      await words.hover()
+      await p.locator('.inbox-panel').getByRole('button', { name: 'Dismiss', exact: true }).first().click()
+      await words.waitFor({ state: 'detached' })
+      await p.getByText('Dismissed 1 mention').waitFor()
+      await undo(p, false, tab === 'Mentions' ? 'mention' : '')
+      await words.waitFor()
+      await p.reload()
+      await p.locator('.inbox-button').first().click()
+    }
+    await p.locator('.inbox-panel').getByText('sweep the porch').waitFor()
+  } finally { await p.context().close() }
+}, 60_000)

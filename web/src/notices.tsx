@@ -35,6 +35,17 @@ function useSaid(now: Notice | null, el: RefObject<HTMLElement | null>) {
   return useFades(Boolean(now), el) && last.current ? { notice: last.current, gone: !now } : null
 }
 
+// Where the top of what stands over a message box is, null while nothing does: the card of a new message, bottom right on
+// a computer, stands clear of it, whose Undo is at that end.
+let overBox: number | null = null
+const overTold = new Set<() => void>()
+const setOverBox = (top: number | null) => {
+  if (top === overBox) return
+  overBox = top
+  for (const tell of overTold) tell()
+}
+export const useOverBox = () => useSyncExternalStore((tell) => { overTold.add(tell); return () => void overTold.delete(tell) }, () => overBox)
+
 // The chats' feet, where a notice stands while its chat is on screen.
 const slots = new Map<HTMLElement, string>()
 const told = new Set<() => void>()
@@ -154,6 +165,8 @@ function Snackbar({ bar: ref, notice, gone, head }: { bar: RefObject<HTMLDivElem
       // What the chat gives up: the notice and the line under it, not the panel he opened from that line.
       foot.style.setProperty('--notice-keep', `${Math.ceil(bar.offsetHeight + 12 + line)}px`)
       bar.style.setProperty('--notice-clearance', `${clearance ? Math.ceil(clearance) + 4 : 0}px`)
+      // As it is laid out: it may still be sliding in.
+      if (bar.offsetParent) setOverBox(Math.round(bar.offsetParent.getBoundingClientRect().top + bar.offsetTop))
     }
     const sizes = new ResizeObserver(place)
     let targets: Element[]
@@ -170,7 +183,7 @@ function Snackbar({ bar: ref, notice, gone, head }: { bar: RefObject<HTMLDivElem
     })
     changes.observe(foot, { childList: true, subtree: true })
     track()
-    return () => { changes.disconnect(); sizes.disconnect(); foot.style.removeProperty('--notice-room'); foot.style.removeProperty('--notice-keep') }
+    return () => { changes.disconnect(); sizes.disconnect(); setOverBox(null); foot.style.removeProperty('--notice-room'); foot.style.removeProperty('--notice-keep') }
   }, [])
   return (
     <div ref={ref} className={`snackbar${notice.bad ? ' bad' : ' ok'}${head ? ' over-layer' : ''}`} data-row-action="" data-swipe="off" data-gone={gone || undefined} aria-hidden={gone || undefined} role={gone ? undefined : notice.bad ? 'alert' : 'status'}

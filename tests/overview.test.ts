@@ -65,7 +65,7 @@ test('mark unread moves the position back; the other devices follow', async () =
   await phone.fetch('/client/read', { method: 'PUT', json: { read: { [id]: '300' } } })
   expect(await waitFor(() => acks.find((a) => a.message_id === '300'))).toMatchObject({ channel_id: id, manual: false })
   await phone.fetch('/client/read', { method: 'PUT', json: { unread: { [id]: '250' } } })
-  expect(await waitFor(() => acks.find((a) => a.manual))).toEqual({ channel_id: id, message_id: '249', manual: true })
+  expect(await waitFor(() => acks.find((a) => a.manual))).toEqual({ channel_id: id, message_id: '249', manual: true, none: true })
   expect((await laptop.json<{ read: Record<string, string> }>('/client/state')).read[id]).toBe('249')
   ws.close()
 })

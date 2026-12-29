@@ -49,7 +49,7 @@ import { mayShare } from './guests/guests.ts'
 import { awayState } from './computer-away.ts'
 import { STATE_WORDS, type StateWord } from './state-words.ts'
 import { friendBy } from './friends/connect.ts'
-import { agentIn, authorName, type ListedChats, DM_GUILD, dmName, grantGuard, grantOf, isDm, machineOf, mentionsUser, nameOfChannel, nameOfUser, nameVersion, placeName, readable, rolesHere, sameShown, sameThing, shownAuthor, snowflakeGt, store, useGrant, useLast, useLasts, useLifecycle, useLinkedSessions, useMachineName, useMessageCount, usePresences, useSearchState, useStore, useTyping } from './store.ts'
+import { agentIn, authorName, chatsRead, type ListedChats, DM_GUILD, dmName, grantGuard, grantOf, isDm, machineOf, mentionsUser, nameOfChannel, nameOfUser, nameVersion, placeName, readable, rolesHere, sameShown, sameThing, shownAuthor, snowflakeGt, store, useGrant, useLast, useLasts, useLifecycle, useLinkedSessions, useMachineName, useMessageCount, usePresences, useSearchState, useStore, useTyping } from './store.ts'
 import { because, couldNotRead, failureText } from './failure.ts'
 import { runWords } from '../../src/run-words.ts'
 import { MENTIONS_AT_MOST } from '../../src/mention-limit.ts'
@@ -1472,6 +1472,7 @@ export function InboxRead({ error, retry, line, of = 'inbox', wait = <Outlines o
 
 /** A tab the Inbox was opened for (a link): it wins over the tab the Inbox was left on (tab-memory.ts). */
 export type InboxStart = 'you' | 'mentions'
+type AllRead = NonNullable<ReturnType<typeof store.markAllSeen>>
 // The inbox (bell in the user panel): everything that wants you, across every server:
 // sessions waiting on you or failed, then mentions.
 export function InboxPanel({ onClose, onJump, onOpen, onForm, guildId, start, opened }: { onClose: () => void; onJump: Jump; onOpen: (id: string) => void; onForm: (form: OpenForm) => void; guildId?: string; start?: InboxStart; opened?: number }) {
@@ -1485,7 +1486,8 @@ export function InboxPanel({ onClose, onJump, onOpen, onForm, guildId, start, op
   const feedbackOffer = useOffer(feedback, () => setFeedback(null))
   // `row`: the phone's notification row these keys remove, which takes focus when Undo brings it back.
   // `mention`: the mention that same row stands for, removed and brought back with it.
-  const write = async (keys: string[], undo?: number, row?: string, mention?: Mention) => {
+  // `chats`: what was marked as read with them, which comes back with them too.
+  const write = async (keys: string[], undo?: number, row?: string, mention?: Mention, chats?: AllRead) => {
     const { viewer } = alerts
     setMarking(true)
     const result = await acknowledge(viewer, keys, undo)
@@ -1493,11 +1495,16 @@ export function InboxPanel({ onClose, onJump, onOpen, onForm, guildId, start, op
     if (!result) return
     if (mention && !result.error) undo ? source.restore([mention]) : void dismiss([mention], true)
     if (result.error) setFeedback({ viewer, text: result.error, error: true })
-    else setFeedback(undo ? null : { viewer, text: row ? 'Notification removed' : keys.length === 1 ? 'Alert dismissed' : `${keys.length} alerts dismissed`, undo: () => { if (row) focusWhenBack(row); void write(keys, result.revision, row, mention) } })
+    else setFeedback(undo ? null : { viewer, text: row ? 'Notification removed' : chats ? 'All marked as read' : keys.length === 1 ? 'Alert dismissed' : `${keys.length} alerts dismissed`, undo: () => { if (row) focusWhenBack(row); chats?.undo(); void write(keys, result.revision, row, mention) } })
   }
-  const mark = (ids: string[], row?: string, mention?: Mention) => {
-    if (marking || !ids.length || !ids.every(id => alerts.digests.has(id))) return
-    void write(ids.map(id => alerts.digests.get(id)!), undefined, row, mention)
+  const mark = (ids: string[], row?: string, mention?: Mention, chats?: AllRead) => {
+    if (marking || !ids.length || !ids.every(id => alerts.digests.has(id))) return false
+    void write(ids.map(id => alerts.digests.get(id)!), undefined, row, mention, chats)
+    return true
+  }
+  // The list is what he has to do: read by one press, it comes back by one.
+  const markBoth = (keys: string[], chats: AllRead | undefined) => {
+    if (!mark(keys, undefined, undefined, chats) && chats) setFeedback({ viewer: alerts.viewer, text: chatsRead(chats.chats), undo: () => { setFeedback(null); chats.undo() } })
   }
   const unreadCount = list?.filter(unread).length ?? 0
   // Agents' requests: pending first, then what was decided in the last 15 minutes.
@@ -1710,8 +1717,7 @@ export function InboxPanel({ onClose, onJump, onOpen, onForm, guildId, start, op
   const readAlerts = tab === 'you' && alerts.supported ? alerts.keys : []
   const hasUnread = readAll.length > 0 || readAlerts.length > 0
   const markAll = () => {
-    if (readAlerts.length) void mark(readAlerts)
-    if (readAll.length) store.markAllSeen(readAll)
+    markBoth(readAlerts, store.markAllSeen(readAll))
   }
   // A phone's Mark All as Read is in More's sheet, over the list: it reads what was listed when the
   // sheet opened (its alerts, and each chat as far as it was), never what came in under it.
@@ -1725,8 +1731,7 @@ export function InboxPanel({ onClose, onJump, onOpen, onForm, guildId, start, op
   const markListed = () => {
     if (!listedAtMore) return
     const still = listedAtMore.alerts.filter(id => alerts.digests.has(id))
-    if (still.length) void mark(still)
-    if (listedAtMore.chats.length) store.markAllSeen(listedAtMore.chats, listedAtMore.listed)
+    markBoth(still, store.markAllSeen(listedAtMore.chats, listedAtMore.listed))
   }
   // Ctrl+Shift+E (Cmd on a Mac) while it is open: its top entry read, as Discord's. The top unread
   // chat on Unreads; the first alert on For you, then the newest unread mention.
@@ -1967,7 +1972,7 @@ export function InboxPanel({ onClose, onJump, onOpen, onForm, guildId, start, op
         </>}
       </StillRows>
       )}
-      {tab === 'you' && feedback?.viewer === alerts.viewer && <PanelNotice text={feedback.text} bad={feedback.error} undo={feedback.undo} busy={marking} offer={feedbackOffer} />}
+      {messageTab && feedback?.viewer === alerts.viewer && <PanelNotice text={feedback.text} bad={feedback.error} undo={feedback.undo} busy={marking} offer={feedbackOffer} />}
     </Panel>
   )
 }

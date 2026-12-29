@@ -1,0 +1,107 @@
+// Mark All as Read empties the list of what is still to be done: one press brings back exactly that, on every device, and
+// what came in meanwhile is there as well.
+import { ChannelType, type TextChannel } from 'discord.js'
+import { afterAll, beforeAll, expect, test } from 'vitest'
+import type { Page } from 'playwright-core'
+import { atRest, behaviour, engine, startFold, type Fold } from './fold-kit.ts'
+
+let f: Fold, oak: TextChannel, elm: TextChannel
+beforeAll(async () => {
+  if (!behaviour) return
+  f = await startFold()
+  const make = async (name: string) => (await f.demo.kimaki.guild.channels.create({ name, type: ChannelType.GuildText })) as TextChannel
+  oak = await make('oak')
+  elm = await make('elm')
+}, 120_000)
+afterAll(async () => { await f?.stop() })
+
+const ask = async (c: TextChannel, words: string) => { await c.send(`<@${f.owner}> ${words}`); await f.hub.events.flush() }
+const say = async (c: TextChannel, words: string) => { await c.send(words); await f.hub.events.flush() }
+const row = (p: Page, name: string) => p.locator('.channel', { hasText: name })
+const count = (p: Page, name: string) => row(p, name).locator('.badge').first().textContent({ timeout: 500 }).catch(() => '')
+const unread = (p: Page, name: string) => row(p, name).first().evaluate((el) => el.closest('.unread') !== null || el.querySelector('.unread') !== null)
+const shot = async (p: Page, name: string) => { if (process.env['SHOTS_TO']) { await atRest(p); await p.screenshot({ path: `${process.env['SHOTS_TO']}/undo-${name}-${engine}.png` }) } }
+const undo = (p: Page) => p.getByRole('button', { name: 'Undo', exact: true })
+const computer = async () => {
+  const p = await f.page('desktop')
+  await f.go(p, `#/c/${f.demo.website.id}`)
+  await row(p, 'oak').first().waitFor()
+  await row(p, 'elm').first().waitFor()
+  return p
+}
+const reset = async (p: Page) => { await f.go(p, `#/c/${oak.id}`); await p.waitForTimeout(700); await f.go(p, `#/c/${elm.id}`); await p.waitForTimeout(700); await f.go(p, `#/c/${f.demo.website.id}`) }
+
+test.skipIf(!behaviour)('a phone: Mark All as Read, then Undo: each chat counts what it counted, here and on the computer, and what came since', async () => {
+  const other = await computer()
+  const p = await f.page('phone', {}, { touch: true, ios: true })
+  try {
+    await f.go(p, `#/c/${f.demo.website.id}`)
+    await p.getByRole('button', { name: 'Channels' }).first().tap()
+    await row(p, 'oak').first().waitFor()
+    await ask(oak, 'prune the oak'); await ask(oak, 'water the oak'); await ask(elm, 'look at the elm')
+    for (const w of [p, other]) { await expect.poll(() => count(w, 'oak')).toBe('2'); await expect.poll(() => count(w, 'elm')).toBe('1') }
+    await p.locator('.user-panel .inbox-button').tap()
+    const page = p.locator('.inbox-panel')
+    await page.locator('.notif', { hasText: 'water the oak' }).waitFor()
+    await page.getByRole('button', { name: 'More' }).tap()
+    await p.locator('.sheet-layer .sheet-item', { hasText: 'Mark All as Read' }).tap()
+    for (const w of [p, other]) { await expect.poll(() => count(w, 'oak')).toBe(''); await expect.poll(() => count(w, 'elm')).toBe('') }
+    await ask(elm, 'the elm again')
+    for (const w of [p, other]) await expect.poll(() => count(w, 'elm')).toBe('1')
+    await undo(p).waitFor()
+    await shot(p, 'phone')
+    await undo(p).tap()
+    for (const w of [p, other]) { await expect.poll(() => count(w, 'oak')).toBe('2'); await expect.poll(() => count(w, 'elm')).toBe('2') }
+    // The hub has it too: a page opened now shows the same.
+    const third = await computer()
+    await expect.poll(() => count(third, 'oak')).toBe('2')
+    await expect.poll(() => count(third, 'elm')).toBe('2')
+    await reset(third)
+    await third.context().close()
+  } finally { await p.context().close(); await other.context().close() }
+}, 120_000)
+
+test.skipIf(!behaviour)('a computer: a whole server read by one press comes back by Undo, and a hub that cannot takes the page back', async () => {
+  const p = await computer(), other = await computer()
+  try {
+    await say(oak, 'leaves are falling'); await ask(elm, 'rake the leaves')
+    for (const w of [p, other]) { await expect.poll(() => unread(w, 'oak')).toBe(true); await expect.poll(() => count(w, 'elm')).toBe('1') }
+    const all = async () => {
+      await p.locator('.side-title').click()
+      await p.getByRole('menuitem', { name: 'Mark As Read' }).click()
+      for (const w of [p, other]) { await expect.poll(() => unread(w, 'oak')).toBe(false); await expect.poll(() => count(w, 'elm')).toBe('') }
+    }
+    await all()
+    await undo(p).waitFor()
+    // The card of the message that just came stands at the same corner, and leaves the Undo free.
+    const card = await p.locator('.notice').boundingBox(), bar = (await p.locator('.snackbar').boundingBox())!
+    expect(card && card.y + card.height <= bar.y, `${JSON.stringify(card)} over ${JSON.stringify(bar)}`).toBe(true)
+    await shot(p, 'computer')
+    await undo(p).click()
+    for (const w of [p, other]) { await expect.poll(() => unread(w, 'oak')).toBe(true); await expect.poll(() => count(w, 'elm')).toBe('1') }
+    await undo(p).waitFor({ state: 'detached' })
+    await all()
+    let off = true
+    await p.route('**/client/read', (r) => (off ? r.fulfill({ status: 403, json: { message: 'Not now' } }) : r.continue()))
+    await undo(p).click()
+    await p.getByText('It was not undone.', { exact: false }).first().waitFor()
+    await expect.poll(() => count(p, 'elm')).toBe('')
+    expect(await unread(p, 'oak')).toBe(false)
+    off = false
+    await reset(p)
+  } finally { await p.context().close(); await other.context().close() }
+}, 120_000)
+
+test.skipIf(!behaviour)('a computer: one chat marked as read has no Undo, and Mark Unread there brings back all of it', async () => {
+  const p = await computer()
+  try {
+    await ask(oak, 'first'); await ask(oak, 'second'); await say(oak, 'third')
+    await expect.poll(() => count(p, 'oak')).toBe('2')
+    const press = async (name: string) => { await row(p, 'oak').first().click({ button: 'right' }); await p.getByRole('menuitem', { name }).click() }
+    await press('Mark As Read')
+    await expect.poll(() => count(p, 'oak')).toBe('')
+    expect(await undo(p).count()).toBe(0)
+    await press('Mark Unread')
+    await expect.poll(() => count(p, 'oak')).toBe('2')
+  } finally { await p.context().close() }
+}, 60_000)

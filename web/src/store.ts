@@ -513,16 +513,22 @@ class Store {
       }
     } catch { /* keep the in-memory position */ }
   }
-  private cancelRead(id: string, manual = false) {
-    if (manual) {
-      const prefix = `pendingReads:${this.receiptOwner}:${id}:`
-      try {
-        for (const key of Object.keys(localStorage)) {
-          if (key.startsWith(prefix)) localStorage.removeItem(key)
-          if (key.startsWith(`pendingReads:${this.receiptOwner}:bulk:`) && !key.includes('/') && JSON.parse(localStorage.getItem(key) ?? 'null')?.[id]) localStorage.setItem(`${key}/${id}`, '1')
-        }
-      } catch { /* storage unavailable */ }
-    }
+  /** Reads he takes back: also the ones another window of his keeps for the hub. */
+  private cancelReads(ids: string[]) {
+    const mine = `pendingReads:${this.receiptOwner}:`, these = new Set(ids)
+    try {
+      for (const key of Object.keys(localStorage)) {
+        if (!key.startsWith(mine)) continue
+        const kind = key.slice(mine.length).split(':', 1)[0]!
+        if (these.has(kind)) localStorage.removeItem(key)
+        if (kind !== 'bulk' || key.includes('/')) continue
+        const kept = JSON.parse(localStorage.getItem(key) ?? 'null') as Record<string, unknown> | null
+        for (const id of ids) if (kept?.[id]) localStorage.setItem(`${key}/${id}`, '1')
+      }
+    } catch { /* storage unavailable */ }
+    for (const id of ids) this.cancelRead(id)
+  }
+  private cancelRead(id: string) {
     if (!this.pending[id]) return
     this.forgetRead(this.pending[id]!)
     delete this.pending[id]
@@ -3148,31 +3154,56 @@ class Store {
   // Shown at once, and back where it was when the hub refuses it: else the chat says here that something is new and
   // nowhere else.
   private moveRead(channelId: string, to: string | undefined, notDone: string, shown?: () => void, back?: () => void) {
-    const was = this.data.seen[channelId], untold = channelId in this.pending, at = to ?? '0', viewer = this.viewerGuard()
-    this.cancelRead(channelId, true)
-    // In place of any read of this channel still on its way.
-    const change = this.reads.make(channelId, (seen) => ({ ...seen, [channelId]: at }), true)
-    delete this.unsentRead[channelId]
-    this.setSeen(channelId, to ?? null)
+    this.moveReads([{ id: channelId, to }], notDone, shown, back)
+  }
+  // `mentions`: what each counts there, where that is known; else it is counted.
+  private moveReads(rows: Array<{ id: string; to: string | undefined; mentions?: number }>, notDone: string, shown?: () => void, back?: () => void) {
+    const viewer = this.viewerGuard(), ids = rows.map((r) => r.id)
+    const moves = rows.map(({ id, to, mentions }) => ({ id, to, at: to ?? '0', was: this.data.seen[id], untold: id in this.pending, mentions, counted: this.data.mentions[id] ?? 0 }))
+    const put = (each: Array<{ id: string; to: string | undefined; mentions?: number }>) => {
+      const seen = { ...this.data.seen }, counts = { ...this.data.mentions }
+      for (const { id, to, mentions } of each) {
+        if (to) seen[id] = to
+        else delete seen[id]
+        if (mentions) counts[id] = mentions
+        else if (mentions === 0) delete counts[id]
+      }
+      this.setRead(each.map((e) => e.id), seen, counts)
+    }
+    this.cancelReads(ids)
+    // In place of any read of these still on its way.
+    const changes = new Map(moves.map(({ id, at }) => [id, this.reads.make(id, (seen) => ({ ...seen, [id]: at }), true)]))
+    for (const id of ids) delete this.unsentRead[id]
+    put(moves)
     shown?.()
     // The mentions from there on are unread again: counted at once where the messages are loaded.
-    const counted = this.countMentions(channelId, at)
-    void orNotDone(api.markUnread(channelId, String(BigInt(at) + 1n), this.receiptOwner), notDone).then(
+    const uncounted = new Set(moves.filter((m) => m.mentions === undefined && !this.countMentions(m.id, m.at)))
+    const mine = () => moves.filter((m) => this.reads.has(m.id, changes.get(m.id)!))
+    const tell = async () => {
+      // PUT /client/read takes 5000 of them.
+      for (let i = 0; i < moves.length; i += 5000) await api.markUnread(Object.fromEntries(moves.slice(i, i + 5000).map((m) => [m.id, String(BigInt(m.at) + 1n)])), this.receiptOwner)
+    }
+    // A read that is on its way now could come after this one, and stand.
+    void orNotDone(this.sending.size ? Promise.all(this.sending).then(tell) : tell(), notDone).then(
       () => {
-        if (!this.reads.has(channelId, change)) return
-        this.reads.taken(channelId, change)
-        if (!counted) this.askMentions(channelId, at)
+        for (const m of mine()) {
+          this.reads.taken(m.id, changes.get(m.id)!)
+          if (uncounted.has(m)) this.askMentions(m.id, m.at)
+        }
       },
       (error) => {
         // Read, marked or given to somebody else meanwhile: that stands.
-        if (!this.reads.has(channelId, change)) return
-        this.reads.drop(channelId, change)
-        if (!viewer()) return
-        this.setSeen(channelId, was ?? null)
+        const left = mine()
+        for (const m of left) this.reads.drop(m.id, changes.get(m.id))
+        if (!left.length || !viewer()) return
+        put(left.map((m) => ({ id: m.id, to: m.was, ...(m.mentions !== undefined && { mentions: m.counted }) })))
         back?.()
         // The hub was still to hear of that read, and this change took its place.
-        if (untold && was) this.queueRead(channelId, was), this.flushReads()
-        if (!this.countMentions(channelId, was ?? '0')) this.askMentions(channelId, was ?? '0')
+        const untold = left.flatMap(({ id, was, untold }): [string, string][] => (untold && was ? [[id, was]] : []))
+        if (untold.length === 1) this.queueRead(...untold[0]!)
+        else if (untold.length) this.queueBulk(untold)
+        if (untold.length) this.flushReads()
+        for (const m of left) if (m.mentions === undefined && !this.countMentions(m.id, m.was ?? '0')) this.askMentions(m.id, m.was ?? '0')
         this.failed(error)
       },
     )
@@ -3540,23 +3571,30 @@ class Store {
           } catch { /* retry unconfirmed records on reload */ }
         }
     }
-    void api.markRead(Object.fromEntries(batch.map(([id, read]) => [id, read.at])), batch.length <= 1024, owner).then(() => finish(true), () => finish(false))
+    const sent: Promise<unknown> = api.markRead(Object.fromEntries(batch.map(([id, read]) => [id, read.at])), batch.length <= 1024, owner).then(() => finish(true), () => finish(false)).finally(() => this.sending.delete(sent))
+    this.sending.add(sent)
   }
+  private sending = new Set<Promise<unknown>>()
 
   // `listed`: what was on the page when he chose it. Each chat is read only as far as it was then
   // (`upTo`); a chat with newer messages stays unread, and of its mentions only those counted
   // since (the count less `mentions`, what it was then) are left on its badge.
-  markAllSeen(channelIds: string[], listed?: ListedChats) {
+  // Answers how many it read, and the way to put back exactly those; nothing where none was unread.
+  markAllSeen(channelIds: string[], listed?: ListedChats): { chats: number; undo: () => boolean } | undefined {
+    const back: Array<{ id: string; at: string; was: string | undefined; mentions: number; held: string | undefined }> = []
     const seen = { ...this.data.seen }, mentions = { ...this.data.mentions }
     const entries: [string, string][] = []
     let cleared = false
     for (const id of channelIds) {
       const last = listed ? listed.upTo[id] : this.last(id)
       if (!last || !snowflakeGt(last, seen[id]) || !this.channel(id)) continue
+      const row = { id, at: last, was: seen[id], mentions: 0, held: this.data.held[id] }
+      back.push(row)
       seen[id] = last
       entries.push([id, last])
       if (mentions[id]) {
         const left = listed && last !== this.last(id) ? mentions[id] - (listed.mentions[id] ?? 0) : 0
+        row.mentions = mentions[id] - Math.max(0, left)
         if (left > 0) mentions[id] = left
         else delete mentions[id]
         cleared = true
@@ -3569,6 +3607,36 @@ class Store {
     window.clearTimeout(this.readTimer)
     if (cleared) queueMicrotask(this.flushReads)
     else this.readTimer = window.setTimeout(this.flushReads, 400)
+    const viewer = this.viewerGuard()
+    return { chats: entries.length, undo: () => {
+      if (!viewer()) return false
+      // One he has read on in since, or that is gone, stays as it is; what came in since is counted there already.
+      const still = back.filter((b) => this.channel(b.id) && this.data.seen[b.id] === b.at)
+      if (!still.length) return false
+      this.moveReads(still.map((b) => ({ id: b.id, to: b.was, mentions: (this.data.mentions[b.id] ?? 0) + b.mentions })), 'It was not undone.', () => {
+        const held = still.filter((b) => b.held && this.readers.get(b.id)?.open())
+        if (held.length) this.set({ held: { ...this.data.held, ...Object.fromEntries(held.map((b) => [b.id, b.held!])) } })
+      })
+      return true
+    } }
+  }
+
+  // By the row it was pressed on, the way back of its last Mark As Read.
+  private readHere = new Map<string, () => boolean>()
+  /** Mark Unread of a row: what Mark As Read took there comes back as it was; else it is unread from its newest message on. */
+  unreadAgain(id: string, last: string) {
+    const back = this.readHere.get(id)
+    this.readHere.delete(id)
+    if (!back?.()) this.markUnread(id, last)
+  }
+
+  /** Mark As Read of a server, a folder, a category or what he picked: what was unread is his list of things to do, so it can come
+   *  back. One chat alone has Mark Unread in the same place for that. */
+  readAll(channelIds: string[]) {
+    const read = this.markAllSeen(channelIds)
+    if (!read) return
+    this.readHere.set(channelIds[0]!, read.undo)
+    if (read.chats > 1) this.notice(chatsRead(read.chats), { label: 'Undo', run: read.undo })
   }
 
   /** How often this chat was taken from him since the page opened. */
@@ -4142,11 +4210,13 @@ class Store {
       }
       // Another of this person's devices read, or marked unread, a channel.
       case 'MESSAGE_ACK': {
-        const { channel_id: id, message_id: at, manual } = d as { channel_id: string; message_id: string | null; manual: boolean }
+        // `none`: nothing in it counts for him, so the hub need not be asked (hundreds can come back at once).
+        const { channel_id: id, message_id: at, manual, none } = d as { channel_id: string; message_id: string | null; manual: boolean; none?: true }
         if (!manual && id in this.data.held) break
         const pending = this.pending[id]
         if (!manual && pending?.member && at && !snowflakeGt(pending.at, at) && this.delivering.has(pending)) this.echoed.add(pending)
-        else if (manual || (at && pending && !snowflakeGt(pending.at, at))) this.cancelRead(id, manual)
+        else if (manual) this.cancelReads([id])
+        else if (at && pending && !snowflakeGt(pending.at, at)) this.cancelRead(id)
         else if (pending && at && snowflakeGt(at, pending.base)) {
           this.updateBase(pending, at)
         }
@@ -4156,7 +4226,8 @@ class Store {
           delete this.unsentRead[id]
           this.setSeen(id, at)
           // Marked unread, here or on another device: the mentions after it count again.
-          if (!this.countMentions(id, at ?? '0')) this.askMentions(id, at ?? '0')
+          if (none) this.setMentions(id, 0)
+          else if (!this.countMentions(id, at ?? '0')) this.askMentions(id, at ?? '0')
         // Said again after a state that came later: the count that came with that is from before it.
         } else if (at && (snowflakeGt(at, this.data.seen[id]) || (replay && at === this.data.seen[id]))) {
           this.setSeen(id, at)
@@ -5666,6 +5737,7 @@ export function useLast(channelId: string | null | undefined): string | undefine
 }
 // Every channel's newest message id, for a list that orders or marks its rows by them: it is
 // drawn again for each message anywhere, so a part that shows one channel uses useLast.
+export const chatsRead = (n: number) => `${n} ${n === 1 ? 'chat' : 'chats'} marked as read`
 /** What a page listed when "Mark All as Read" was offered: each chat's newest message and mention count then. */
 export type ListedChats = { upTo: Record<string, string>; mentions: Record<string, number> }
 

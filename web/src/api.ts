@@ -1113,7 +1113,8 @@ export const api = {
   createProject: (target: ProjectMachine, name: string) => projectRequest<ProjectResult>(target, { name }),
   connectFolder: (target: ProjectMachine, path: string, move: boolean) => projectRequest<ProjectResult>(target, { path, move }),
   openDm: (to: { recipient_id: string } | { machine: string }) => repeated<Channel>('/client/dms', { method: 'POST', json: to }),
-  markUnread: (channelId: string, messageId: string, viewer?: string) => repeated('/client/read', { method: 'PUT', json: { unread: { [channelId]: messageId }, viewer } }, { thing: `unread:${channelId}` }),
+  /** By chat: the message from which on it is unread again. */
+  markUnread: (unread: Record<string, string>, viewer?: string) => repeated('/client/read', { method: 'PUT', json: { unread, viewer } }, { thing: `unread:${Object.keys(unread).join()}` }),
   setOutput: (channelId: string, output: boolean | null) => repeated(`/client/channels/${channelId}/output`, output === null ? { method: 'DELETE' } : { method: 'PUT', json: { output } }),
   setTips: (on: boolean) => repeated('/client/tips', { method: 'PUT', json: { on } }),
   setOpenList: (list: OpenList, open: boolean) => repeated(`/client/open-lists/${list}`, { method: 'PUT', json: { open } }),

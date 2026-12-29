@@ -3,7 +3,7 @@
 // a bar runs down for 5 seconds (paused while touched or hovered). Tap opens it; swipe it
 // up or aside to dismiss. A newer one replaces it.
 
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
 import { createPortal } from 'react-dom'
 import { Avatar } from './Avatar.tsx'
 import type { Channel, HubState, Message } from './api.ts'
@@ -20,6 +20,7 @@ import { authorName, byId, dmName, firstPageIn, isDm, machineOf, mentionsUser, o
 import { carried, messageWords, plain } from './text.ts'
 import { handling } from './perf.ts'
 import { focusHome } from './live-rows.ts'
+import { useOverBox } from './notices.tsx'
 
 const SHOWN_MS = 5000
 
@@ -156,6 +157,7 @@ function Card({ state, channel, message, take, onOpen, onClose, onSheet }: {
   onOpen: (channelId: string, messageId: string) => void; onClose: () => void; onSheet: (spec: SheetSpec) => void
 }) {
   const [paused, setPaused] = useState(false)
+  const overBox = useOverBox()
   const [drag, setDrag] = useState<{ x: number; y: number } | null>(null)
   const start = useRef<{ x: number; y: number } | null>(null)
   const left = useRef(SHOWN_MS)
@@ -207,7 +209,7 @@ function Card({ state, channel, message, take, onOpen, onClose, onSheet }: {
       data-edge={(message.components ?? []).some((c) => saysFailed(c['accent_color'] as number | null | undefined)) ? 'failed' : actionable(message.components) ? 'waiting' : 'info'}
       role="status"
       aria-live="polite"
-      style={drag ? { transform: `translate(${drag.x}px, ${Math.min(0, drag.y)}px)`, opacity: Math.max(0.2, 1 - (Math.abs(drag.x) + Math.abs(Math.min(0, drag.y))) / 200), transition: 'none', willChange: 'transform' } : undefined}
+      style={drag ? { transform: `translate(${drag.x}px, ${Math.min(0, drag.y)}px)`, opacity: Math.max(0.2, 1 - (Math.abs(drag.x) + Math.abs(Math.min(0, drag.y))) / 200), transition: 'none', willChange: 'transform' } : overBox === null ? undefined : { '--clear-of': `${overBox}px` } as CSSProperties}
       onPointerEnter={(e) => e.pointerType === 'mouse' && setPaused(true)}
       onPointerLeave={(e) => e.pointerType === 'mouse' && setPaused(false)}
       onPointerDown={(e) => {

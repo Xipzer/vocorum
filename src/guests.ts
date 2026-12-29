@@ -535,7 +535,9 @@ export class Guests {
     await this.hub.store.markRead(v.userId, read)
     await this.hub.store.setRead(v.userId, unread)
     const position = await this.hub.store.readState(v.userId)
-    for (const [id] of [...read, ...unread]) this.hub.events.send('MESSAGE_ACK', { channel_id: id, message_id: position[id] ?? null, manual: unread.some(([u]) => u === id) }, { userId: v.userId })
+    for (const [id] of read) this.hub.events.send('MESSAGE_ACK', { channel_id: id, message_id: position[id] ?? null, manual: false }, { userId: v.userId })
+    // A guest has no red numbers to ask for.
+    for (const [id] of unread) this.hub.events.send('MESSAGE_ACK', { channel_id: id, message_id: position[id] ?? null, manual: true, none: true }, { userId: v.userId })
   }
 
   async avatar(v: Viewer, req: http.IncomingMessage, res: http.ServerResponse, id: string) {
@@ -588,7 +590,7 @@ export const GUEST_EVENTS: Readonly<Record<string, Said>> = {
   ACCESS_CHANGED: (_, d) => pick(d, ['guild_id']),
   // As above, for what an import put into it.
   HISTORY_IMPORTED: (_, d) => pick(d, ['guild_id']),
-  MESSAGE_ACK: (_, d) => pick(d, ['channel_id', 'message_id', 'manual']),
+  MESSAGE_ACK: (_, d) => pick(d, ['channel_id', 'message_id', 'manual', 'none']),
   NOTIFICATION_SETTINGS_UPDATE: (_, d) => pick(d, ['scope_id', 'level', 'muted_until']),
   NOTIFY(_, d) { return this.alert(d as PushPayload) },
   // The words.
