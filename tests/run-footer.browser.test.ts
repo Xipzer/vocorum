@@ -56,6 +56,8 @@ for (const width of [375, 393, 700]) test.skipIf(!behaviour)(`a footer in two ro
     for (const id of ids) {
       const line = p.locator(`#m-${id} .run-footer`)
       await line.waitFor()
+      // Its names are fitted again once its letters have come.
+      await p.evaluate(async () => { await document.fonts.ready; await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))) })
       const seen = await line.evaluate((el) => {
         const from = el.previousElementSibling!.getBoundingClientRect().left, clip = el.getBoundingClientRect().left + parseFloat(/inset\(.* (\S+)px\)/.exec(getComputedStyle(el).clipPath)![1]!)
         const parts = [...el.children].filter((e) => e.getClientRects().length) as HTMLElement[]
