@@ -5,9 +5,9 @@
 // while he is away. Both engines (FOLD_ENGINE=webkit).
 
 import { afterAll, beforeAll, expect, test } from 'vitest'
-import type { Page } from 'playwright-core'
+import type { Page, Route } from 'playwright-core'
 import sharp from 'sharp'
-import { behaviour, engine, startFold, type Fold } from './fold-kit.ts'
+import { behaviour, engine, iosApp, startFold, type Fold } from './fold-kit.ts'
 import { hubGap } from './hub-gap.ts'
 import { FLICK, stroke } from './touch-kit.ts'
 
@@ -65,9 +65,11 @@ const quiet = async (p: Page) => {
 }
 
 /** A window with a chat open whose hub can be taken away; `refuse` in a browser: each try fails at once. */
-async function open(size: Parameters<Fold['page']>[0], how: Parameters<Fold['page']>[2] = {}, { refuse = false } = {}) {
+async function open(size: Parameters<Fold['page']>[0], how: Parameters<Fold['page']>[2] = {}, { refuse = false, answer }: { refuse?: boolean; answer?: (r: Route) => unknown } = {}) {
   const p = await f.page(size, { theme: 'dark' }, how)
-  const hub = await hubGap(f, p, Boolean((how as { ios?: boolean }).ios), { refuse })
+  // Whose hub is on another computer: at its own, no network is not why it is away.
+  if (answer) await iosApp(p.context(), 'https://hub.example.test', 'phone')
+  const hub = await hubGap(f, p, Boolean((how as { ios?: boolean }).ios), { refuse, answer })
   await f.go(p, `#/c/${f.demo.website.id}`)
   await p.locator('.app > .chat .message').last().waitFor()
   return { p, hub }
@@ -228,22 +230,27 @@ test.skipIf(!behaviour)('one of two lines comes in to the one line of its new wo
 
 test.skipIf(!behaviour)('red and at rest nothing of the green shows through, however wide the pill is', async () => {
   const shows: string[] = []
-  for (const scale of [1, 3]) {
-    const { p, hub } = await open('phone', { ...phone, scale })
+  // "No internet" is less wide than the word it ends on.
+  const offline = (r: Route) => r.fulfill({ status: 502, headers: { 'x-vocorum-app': 'no-connection', 'x-vocorum-why': 'offline' }, json: { error: 'x' } })
+  for (const [scale, says, answer] of [[1, /./, undefined], [3, /./, undefined], [2, /No internet/, offline]] as const) {
+    const { p, hub } = await open('phone', { ...phone, scale }, { answer })
     try {
       await hub.away()
-      await p.locator(red).waitFor({ timeout: 20_000 })
+      await p.locator(red, { hasText: says }).waitFor({ timeout: 20_000 })
       await quiet(p)
       // Its new words lie closed in the middle of it: they are found by their colour.
       await p.addStyleTag({ content: '.offline-now { color: #0f0 !important }' })
       const at = (await p.locator(red).boundingBox())!
-      for (let more = 0; more < 2; more += 0.1) {
-        await p.locator(`.offline-pill .offline-words`).evaluateAll((all, more) => { for (const el of all) (el as HTMLElement).style.paddingRight = `${more}px` }, more)
+      const look = async (what: string) => {
         await quiet(p)
         const px = await sharp(await p.screenshot({ clip: { x: 0, y: Math.round(at.y) - 2, width: 390, height: 36 } })).removeAlpha().raw().toBuffer()
         let green = 0
         for (let i = 0; i < px.length; i += 3) if (px[i + 1]! > px[i]! + 24) green++
-        if (green) shows.push(`drawn ${scale} times as fine, ${more.toFixed(1)} px wider: ${green} px`)
+        if (green) shows.push(`${says} drawn ${scale} times as fine, ${what}: ${green} px`)
+      }
+      for (let more = 0; more < 2; more += 0.1) {
+        await p.locator(`.offline-pill .offline-words`).evaluateAll((all, more) => { for (const el of all) (el as HTMLElement).style.paddingRight = `${more}px` }, more)
+        await look(`${more.toFixed(1)} px wider`)
       }
     } finally { await p.context().close() }
   }
