@@ -183,7 +183,7 @@ Screen from Safari. There is an iPhone app too, but not in the App Store: you
 > On Linux, both the `.deb` and the AppImage update themselves from your hub (the `.deb` asks for
 > your password).
 
-Downloads of version 0.2.116: Windows 11.2 MB, macOS 27.2 MB, Linux `.deb` 13.7 MB, Linux AppImage 97.7 MB.
+Downloads of version 0.2.117: Windows 11.3 MB, macOS 27.3 MB, Linux `.deb` 13.7 MB, Linux AppImage 97.7 MB.
 
 Compared with Discord's desktop app on the same machines:
 
