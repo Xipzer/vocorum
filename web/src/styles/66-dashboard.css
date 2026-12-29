@@ -41,6 +41,8 @@
 .db-card { --row-one: 40px; --row-two: 52px; }
 @media (pointer: coarse) { .db-card { --row-one: 44px; } }
 .db-card { --avatar-bg: var(--avatar-raised); list-style: none; margin: 0; padding: 0; background: var(--dashboard-card, var(--group)); border: 1px solid var(--line-raised); border-radius: var(--r-group); overflow: hidden; }
+/* With no row on it there is no card: its edges alone were a line. */
+.db-card:empty { display: none; }
 /* It clips its rows, so in a column that is too low it would give way and cut them, where the column has to scroll. */
 :is(.modal-body, .panel-body, .search-body, .finds) > .db-card { flex-shrink: 0; }
 .db-card > :where(:not(:first-child)) { box-shadow: inset 0 1px 0 var(--line-raised); }

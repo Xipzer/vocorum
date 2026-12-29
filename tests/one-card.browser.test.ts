@@ -49,3 +49,17 @@ for (const screen of ['computer', 'phone'] as const) test.skipIf(!behaviour)(`${
   // What is new and what is shared are two lists.
   expect(saw).toEqual({ 'in it': good(), shared: good(2), Links: good(), Files: good() })
 }, 180_000)
+
+for (const screen of ['computer', 'phone'] as const) test.skipIf(!behaviour)(`${screen}: a chat with no link and no file shows the empty sign alone, not the edges of a card`, async () => {
+  const phone = screen === 'phone', p = await f.page(phone ? 'phone' : 'desktop', undefined, (phone ? { touch: true } : {}) as never)
+  try {
+    await f.go(p, `#/c/${s.quiet.id}`)
+    if (phone) await p.locator('.chat-header .chat-title').tap()
+    else await p.keyboard.press('Control+f')
+    for (const [tab, says] of [['Links', 'No links'], ['Files', 'No files']] as const) {
+      await p.getByRole('tab', { name: tab })[phone ? 'tap' : 'click']()
+      await p.locator('.empty', { hasText: says }).waitFor()
+      expect(await p.locator('.find-rows').evaluateAll((all) => all.filter((e) => e.checkVisibility()).length), tab).toBe(0)
+    }
+  } finally { await p.context().close() }
+}, 60_000)
