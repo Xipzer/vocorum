@@ -680,8 +680,9 @@ button.file-link {
 .text-file.markdown-file {
   width: min(100%, var(--measure));
 }
+/* It scrolls inside the chat: never so tall that no finger finds the chat beside it, as on a phone lying down. */
 .text-file.open .text-file-body {
-  max-height: 480px;
+  max-height: min(480px, 50vh);
   overflow-y: auto;
 }
 .text-file-foot {

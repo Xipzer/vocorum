@@ -189,3 +189,14 @@ test.skipIf(!behaviour)('of two files of one name a path means the one that was 
     }
   } finally { await p.context().close() }
 }, 60_000)
+
+test.skipIf(!behaviour)('on a phone lying down an open file leaves half of the screen to the chat, and a long block says how long it is', async () => {
+  const thread = await f.demo.kimaki.threads.fetch(chat), said = await thread!.send(`\`\`\`ts\n${Array.from({ length: 40 }, (_, i) => `leave(${i}, 'pier')`).join('\n')}\n\`\`\``)
+  const p = await f.page({ width: 956, height: 440 }, { theme: 'onyx' }, { ios: true, touch: true })
+  try {
+    await f.go(p, `#/c/${chat}`)
+    await p.locator(`#m-${said.id} .codeblock-fold`).getByText('Show all 40 lines').waitFor()
+    await card(p, 'timetable.ts').getByRole('button', { name: 'Expand' }).click()
+    await expect.poll(() => card(p, 'timetable.ts').locator('.text-file-body').evaluate((el) => el.clientHeight), { timeout: 5000 }).toBe(220)
+  } finally { await p.context().close() }
+}, 60_000)

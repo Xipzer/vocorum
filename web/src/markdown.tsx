@@ -579,7 +579,8 @@ function CodeBlock({ lang, code }: { lang: string; code: string }) {
           // He has read to its foot: opened, he goes on from there.
           refold(words, () => setOpen(!open), open ? 'foot' : words.offsetHeight - 36)
         }}>
-          {open ? 'Show less' : `${lines - FOLD} more lines`}
+          {/* All of them: how many are hidden depends on how many wrap. */}
+          {open ? 'Show less' : `Show all ${lines} lines`}
         </button>
       )}
     </div>
