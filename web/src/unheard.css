@@ -95,6 +95,8 @@
 /* Of a row that stood there. One that is drawn anew is what it is from its first moment. */
 @starting-style {
   .name-pearl[data-comes] { opacity: 0; }
+  /* Its span is made anew then (Unheard.tsx), and its letters go as those of one that stood. */
+  .channel-name[data-unheard]:has(> [data-comes]) { -webkit-text-fill-color: currentcolor; }
 }
 .name-pearl[data-gone] {
   opacity: 0;

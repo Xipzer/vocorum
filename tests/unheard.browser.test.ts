@@ -298,3 +298,28 @@ test.skipIf(!behaviour)('the truth comes to the mark and the name together, with
     expect(await row(p, ids[3]!).getAttribute('data-thread-activity')).toBe(null)
   } finally { await p.context().close() }
 }, 90_000)
+
+test.skipIf(!behaviour)('a name turns to pearl without a moment in which less of it is seen', async () => {
+  const { p, lose } = await open('desktop')
+  try {
+    await p.evaluate((id) => {
+      const seen: number[] = (window as unknown as { seen: number[] }).seen = []
+      const look = () => {
+        const name = document.querySelector(`.sidebar [data-thread-row][data-nav="${id}"] .channel-name[data-unheard]`), pearl = name?.querySelector('.name-pearl')
+        if (name && pearl) {
+          const paint = document.createElement('canvas').getContext('2d')!
+          paint.fillStyle = getComputedStyle(name).webkitTextFillColor
+          paint.fillRect(0, 0, 1, 1)
+          seen.push(1 - (1 - paint.getImageData(0, 0, 1, 1).data[3]! / 255) * (1 - Number(getComputedStyle(pearl).opacity)))
+        }
+        requestAnimationFrame(look)
+      }
+      look()
+    }, ids[1]!)
+    await lose()
+    await p.waitForTimeout(1500)
+    const seen = await p.evaluate(() => (window as unknown as { seen: number[] }).seen)
+    expect(seen.length).toBeGreaterThan(5)
+    expect(Math.min(...seen)).toBeGreaterThan(0.9)
+  } finally { await p.context().close() }
+}, 90_000)
