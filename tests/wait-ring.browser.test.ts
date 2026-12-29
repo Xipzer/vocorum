@@ -176,7 +176,9 @@ for (const [size, motion] of [['desktop', true], ['phone', true], ['phone', 'red
       await all.first().waitFor()
       /** The red of `n`, how it stands and what its neighbours do, from now until it is gone. */
       const flash = (n: number) => all.evaluateAll(async (els, n) => {
-        const go = els[n]!, rest = els.filter((_, i) => i !== n), at = () => rest.map((el) => { const r = el.getBoundingClientRect(), row = el.parentElement!.getBoundingClientRect(); return [r.left - row.left, r.top - row.top, r.width, r.height].map((x) => Math.round(x * 10) / 10).join(' ') }).join(' | ')
+        // The message can still be on its way, and WebKit goes on with that between two questions: asked until its row stood still for both.
+        const inRow = (el: Element) => { for (;;) { const row = el.parentElement!.getBoundingClientRect(), r = el.getBoundingClientRect(), after = el.parentElement!.getBoundingClientRect(); if (row.left === after.left && row.top === after.top) return [r.left - row.left, r.top - row.top, r.width, r.height] } }
+        const go = els[n]!, rest = els.filter((_, i) => i !== n), at = () => rest.map((el) => inRow(el).map((x) => Math.round(x * 10) / 10).join(' ')).join(' | ')
         const first = at(), seen = { red: 0, moved: false, beside: 0, cross: '', shake: 0, layer: '' }, from = performance.now()
         for (let gone = 0; gone < 15 && performance.now() - from < 6000;) {
           await new Promise(requestAnimationFrame)
