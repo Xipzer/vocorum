@@ -157,6 +157,9 @@ pub struct Resume {
   /// As in `Frame`. An update always wrote down where the window stood.
   #[serde(default = "yes")]
   stood: bool,
+  /// As in `Frame`, of the place that stands here.
+  #[serde(default = "crate::frame::nothing")]
+  beside: crate::frame::Beside,
   /// The app's own lock was shut (lock.rs): it is after the restart too.
   #[serde(default)]
   pub shut: bool,
@@ -199,16 +202,17 @@ impl Resume {
     let is = |f: fn(&tauri::WebviewWindow) -> tauri::Result<bool>| window.is_some_and(|w| f(w).unwrap_or(false));
     let (minimized, maximized) = (is(|w| w.is_minimized()), is(|w| w.is_maximized()));
     let place = window.filter(|_| !minimized && !maximized).and_then(crate::frame::stands);
-    Resume { open: window.is_some(), focus, minimized, maximized, full: false, place, stood: crate::frame::placeable(), shut: false, to: None, words: None }
+    let (place, beside) = place.map_or((None, crate::frame::nothing()), |(place, beside)| (Some(place), beside));
+    Resume { open: window.is_some(), focus, minimized, maximized, full: false, place, stood: crate::frame::placeable(), beside, shut: false, to: None, words: None }
   }
 
   /// `frame`: how the last window was left. After an update it knows what a window that fills the screen does not say.
   pub fn with(resume: Option<Resume>, frame: Option<crate::frame::Frame>) -> Option<Resume> {
     let Some(frame) = frame else { return resume };
-    let opened = Resume { open: true, focus: true, minimized: false, maximized: frame.maximized, full: false, place: None, stood: false, shut: false, to: None, words: None };
+    let opened = Resume { open: true, focus: true, minimized: false, maximized: frame.maximized, full: false, place: None, stood: false, beside: frame.beside, shut: false, to: None, words: None };
     let resume = resume.unwrap_or(opened);
-    let (place, stood) = if resume.place.is_some() { (resume.place, resume.stood) } else { (frame.place, frame.stood) };
-    Some(Resume { maximized: resume.maximized || (resume.full || resume.minimized) && frame.maximized, place, stood, ..resume })
+    let (place, stood, beside) = if resume.place.is_some() { (resume.place, resume.stood, resume.beside) } else { (frame.place, frame.stood, frame.beside) };
+    Some(Resume { maximized: resume.maximized || (resume.full || resume.minimized) && frame.maximized, place, stood, beside, ..resume })
   }
 
   fn save(app: &AppHandle, focus: bool, to: &str) {
@@ -249,10 +253,10 @@ impl Resume {
     self.stood && crate::frame::placeable()
   }
 
-  /// Where that is, for one that does not fill the screen.
+  /// Where that is, for one that does not fill the screen, and what is known of the place.
   #[cfg(target_os = "linux")]
-  pub fn asks(&self) -> Option<(i32, i32)> {
-    self.place.filter(|_| self.returns() && !self.maximized).map(|(x, y, ..)| (x, y))
+  pub fn asks(&self) -> (Option<(i32, i32)>, crate::frame::Beside) {
+    (self.place.filter(|_| self.returns() && !self.maximized).map(|(x, y, ..)| (x, y)), self.beside)
   }
 
   /// Shown once `apply` has made it as it was. One that was minimized would stand open until its page is made. And Windows
@@ -704,23 +708,23 @@ mod tests {
   fn a_window_with_a_screen_to_itself_has_it_again_and_its_own_place_under_it() {
     let saved: Resume = serde_json::from_str(r#"{"open":true,"focus":true,"minimized":false,"maximized":true,"place":[0,0,2560,1440]}"#).unwrap();
     assert!(!saved.full);
-    let kept = |maximized| Some(crate::frame::Frame { maximized, place: Some((100, 80, 1400, 900)), scale: 1.0, stood: maximized });
+    let kept = |maximized| Some(crate::frame::Frame { maximized, place: Some((100, 80, 1400, 900)), scale: 1.0, stood: maximized, beside: None });
     let back = serde_json::from_slice(&serde_json::to_vec(&saved.filled()).unwrap()).unwrap();
     let back = Resume::with(Some(back), kept(false)).unwrap();
     assert!(back.full && !back.maximized && !back.stood);
-    assert_eq!(back.place, Some((100, 80, 1400, 900)));
+    assert_eq!((back.place, back.beside), (Some((100, 80, 1400, 900)), None));
     assert!(Resume::with(Some(back), kept(true)).unwrap().maximized);
     // The place an update wrote down is the one that counts, and that it stood there.
     let saved: Resume = serde_json::from_str(r#"{"open":true,"focus":true,"minimized":false,"maximized":false,"place":[5,6,700,800]}"#).unwrap();
     let back = Resume::with(Some(saved), kept(false)).unwrap();
-    assert_eq!((back.place, back.stood), (Some((5, 6, 700, 800)), true));
+    assert_eq!((back.place, back.stood, back.beside), (Some((5, 6, 700, 800)), true, crate::frame::nothing()));
     assert!(Resume::with(None, kept(true)).unwrap().stood);
   }
 
   #[test]
   fn a_minimized_window_is_never_seen_open_and_opens_from_the_taskbar_as_it_was() {
     let saved = || serde_json::from_str::<Resume>(r#"{"open":true,"focus":false,"minimized":true,"maximized":false,"place":null}"#).unwrap();
-    let kept = |maximized| Some(crate::frame::Frame { maximized, place: Some((100, 80, 1400, 900)), scale: 1.0, stood: true });
+    let kept = |maximized| Some(crate::frame::Frame { maximized, place: Some((100, 80, 1400, 900)), scale: 1.0, stood: true, beside: None });
     // In the taskbar a window does not say that it fills the screen, nor its place: its last frame does.
     let (large, own) = (Resume::with(Some(saved()), kept(true)).unwrap(), Resume::with(Some(saved()), kept(false)).unwrap());
     assert!(large.minimized && large.maximized && own.minimized && !own.maximized);

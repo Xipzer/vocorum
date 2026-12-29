@@ -603,7 +603,10 @@ fn build_main(home: &Home) -> tauri::Result<()> {
     None => builder,
   };
   #[cfg(target_os = "linux")]
-  frame::aimed(resume.as_ref().and_then(|resume| resume.asks()));
+  {
+    let (asked, beside) = resume.as_ref().map_or((None, None), |resume| resume.asks());
+    frame::aimed(asked, beside);
+  }
   let window = builder.build()?;
   // The person's choice of app icon, on each window made (app_icons.rs).
   #[cfg(desktop)]
