@@ -16,12 +16,12 @@ import { HttpError } from './auth.ts'
 import { messageText as textOf } from './discord/local.ts'
 import { LOW_MB, diskFull, freeMb } from './disk-room.ts'
 import type { Friend, Friends } from './connect.ts'
+import { MOST_FILE } from './connect-words.ts'
 import type { Hub } from './hub.ts'
 import type { Answer } from './road.ts'
 
 const MOST_ITEMS = 40, MOST_BYTES = 45_000, MOST_WORDS = 1_000_000, MOST_WHOLE = 4_000_000, PIECE = 128 * 1024
 const MOST_FILES = 50, MOST_WAITING = 2_000, A_MINUTE = 600, MOST_FACES = 20
-export const MOST_FILE = 500_000_000
 /** Of one friend in a day, all files together. */
 const FILES_A_DAY = 5_000_000_000
 /** More than this comes beside the chat: what is written after it does not wait. */

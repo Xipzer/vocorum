@@ -14,6 +14,10 @@ export const cameToNothing = (why: string | null | undefined, what: string) => `
 export const friendUsername = (peer: string) => `Friend ${peer.slice(0, 16)}`
 export const isFriendUsername = (name: string) => /^Friend [0-9a-f]{16}$/.test(name)
 
+/** What one file for a friend may have at most, and what is said of a larger one. */
+export const MOST_FILE = 500_000_000
+export const TOO_LARGE_FOR_FRIEND = `A file for a friend can have up to ${MOST_FILE / 1e6} MB.`
+
 /** Why they can't be called: their computer can't be reached now, or their Vocorum knows no calls. */
 export const cannotCall = (name: string, why: 'away' | 'old') =>
   why === 'away' ? `${inSentence(name)} can’t be reached right now.` : `${inSentence(name)}’s Vocorum can’t take calls yet.`

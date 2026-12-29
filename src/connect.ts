@@ -14,8 +14,8 @@ import { generateSnowflake } from 'discord-digital-twin/src/snowflake'
 import { HttpError } from './auth.ts'
 import type { Viewer } from './client-api.ts'
 import { CAN, FriendCalls } from './connect-calls.ts'
-import { FriendBox, MOST_FILE } from './connect-box.ts'
-import { friendUsername } from './connect-words.ts'
+import { FriendBox } from './connect-box.ts'
+import { friendUsername, MOST_FILE, TOO_LARGE_FOR_FRIEND } from './connect-words.ts'
 import { FriendJobs } from './connect-jobs.ts'
 import type { Hub } from './hub.ts'
 import { match, readJson } from './http.ts'
@@ -153,7 +153,7 @@ export class Friends {
 
   /** Said before it is sent: the other side would take no larger one. */
   fits(channelId: string, files: { size: number }[]) {
-    if (this.byChat.has(channelId) && files.some((f) => f.size > MOST_FILE)) throw new HttpError(413, `A file for a friend can have up to ${MOST_FILE / 1e6} MB.`)
+    if (this.byChat.has(channelId) && files.some((f) => f.size > MOST_FILE)) throw new HttpError(413, TOO_LARGE_FOR_FRIEND)
   }
 
   private keep(f: Friend) {

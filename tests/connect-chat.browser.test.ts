@@ -1,5 +1,8 @@
 // The chat with a friend from the side of who writes there: what it offers can be done, by both, until one of the two
 // disconnects; and the friend has a name everywhere, never the number their Vocorum goes by.
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { backToList, ready, startFold, type Fold } from './fold-kit.ts'
 import { side, type Side } from './connect-kit.ts'
@@ -7,7 +10,7 @@ import { pairedDevice, type TestDevice } from './helpers.ts'
 import { fakeRelay } from './pass-kit.ts'
 import { roadFolders } from './road-kit.ts'
 
-const folders = roadFolders()
+const folders = roadFolders(), files = fs.mkdtempSync(path.join(os.tmpdir(), 'friend-chat-'))
 let f: Fold, relay: Awaited<ReturnType<typeof fakeRelay>>, robin: Side, mine: TestDevice, chat: string
 beforeAll(async () => {
   if (!ready) return
@@ -21,7 +24,7 @@ beforeAll(async () => {
   mine = await pairedDevice(f.hub, 'kitchen')
   chat = await join()
 }, 90_000)
-afterAll(async () => { await f?.stop(); await robin?.t.cleanup(); await relay?.stop(); folders.clean() })
+afterAll(async () => { await f?.stop(); await robin?.t.cleanup(); await relay?.stop(); folders.clean(); fs.rmSync(files, { recursive: true, force: true }) })
 const join = async (who = robin) => {
   const { link } = await who.device.json('/client/friends/link', { method: 'POST', json: {} })
   return (await mine.json('/client/friends', { method: 'POST', json: { link } })).channel_id as string
@@ -60,6 +63,13 @@ test.skipIf(!ready)('what it offers can be done, also once they disconnected and
     await p.getByRole('menuitem', { name: 'Pin Message' }).click()
     await p.getByRole('alertdialog').getByRole('button', { name: /^(Pin|Oh yeah|Yes)/ }).click()
     await p.getByText('pinned a message').waitFor({ timeout: 10_000 })
+
+    // Too large for them: said as it is picked, before any of it goes up.
+    const big = path.join(files, 'film.bin')
+    fs.closeSync(fs.openSync(big, 'w')); fs.truncateSync(big, 500_000_001)
+    await p.locator('.composer input[type=file]').first().setInputFiles(big)
+    await p.getByText('A file for a friend can have up to 500 MB').first().waitFor()
+    expect(await p.getByText('film.bin').count()).toBe(0)
 
     await robin.device.json(`/client/friends/${robin.friend().id}`, { method: 'DELETE' })
     await p.getByText('Robin disconnected.').waitFor({ timeout: 20_000 })

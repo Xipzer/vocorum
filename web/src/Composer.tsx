@@ -15,6 +15,8 @@ import { toldSession } from './kept-fleet.ts'
 import { agentIn, authorName, byId, isDm, machineOf, shownAuthor, snowflakeGt, store, useStore } from './store.ts'
 import { messageAuthorColor, peopleIn, rolesIn } from './scope.ts'
 import { can, P } from './perms.ts'
+import { friendIn } from './friends/connect.ts'
+import { MOST_FILE, TOO_LARGE_FOR_FRIEND } from '../../src/connect-words.ts'
 import { DropNotice, filesIn, useFileDrop } from './drop-files.tsx'
 import { matchCommands } from './command-match.ts'
 import { heldKey, readable, recordVoice, STORED, targetDraft, voiceFile, voiceKey as voiceKeyOf, voiceOwner, wholeTake, type TargetDraft, type VoiceDraft } from './voiceDraft.ts'
@@ -1877,6 +1879,8 @@ export function Composer({
       return
     }
     if (!takesFiles) return void store.fail(`${NO_FILES}.`)
+    // Said now, and not once all of it has gone up.
+    if (friendIn(channelId) && [...files].some((f) => f.size > MOST_FILE)) return void store.fail(TOO_LARGE_FOR_FRIEND)
     glideRow.current = true
     draftFiles.add(draftKey, files, preview)
     soon()
