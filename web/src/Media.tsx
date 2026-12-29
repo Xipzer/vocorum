@@ -687,7 +687,7 @@ export function Lightbox({ items, start, onClose: closed, posted, onWant, tiles,
           return (
             <Fragment key={`${turns + by} ${pictureOf(it)}`}>
               {by ? (still || !it.video) && <ViewerPicture {...picturing} className="viewer-neighbour" style={{ translate: `${way(by)}px` }} alt="" />
-                : it.video ? <ViewerVideo key={it.url} item={it} stand={opened ? undefined : still}><ViewerPicture {...picturing} className="viewer-still" alt="" /></ViewerVideo>
+                : it.video ? <ViewerVideo key={it.url} item={it} stand={opened ? undefined : still} first={screenCopy(it)}><ViewerPicture {...picturing} className="viewer-still" alt="" /></ViewerVideo>
                 : (
                   <ViewerPicture
                     {...picturing}
@@ -760,15 +760,17 @@ function useShows(player: React.RefObject<HTMLVideoElement | null>, lost = false
 }
 
 /** `stand`: its still, for one he has stepped to. `children`: the same, to stand behind it. */
-function ViewerVideo({ item, stand, children }: { item: Viewable; stand?: Stand; children: ReactNode }) {
+/** `first`: what to show before it plays, for one that stands at its beginning. */
+function ViewerVideo({ item, stand, first, children }: { item: Viewable; stand?: Stand; first?: string; children: ReactNode }) {
   const ref = useRef<HTMLVideoElement>(null)
   const shows = useShows(ref)
   const { src, lack, hear, making } = useFilm(item.url, item.width, () => ref.current)
+  const [poster] = useState(() => stand?.src ?? (item.inline?.currentTime ? undefined : first))
   useLayoutEffect(() => {
     const viewer = ref.current!, inline = item.inline
     const owner = inline && inlinePlayers.get(inline)
     const position = owner && inline ? (inline.hasAttribute('src') ? snapshot(inline) : { ...owner }) : snapshot(viewer)
-    const stop = playback(viewer, src, position, { autoPlay: playOnOpen(), poster: stand?.src })
+    const stop = playback(viewer, src, position, { autoPlay: playOnOpen(), poster })
     return () => {
       stop()
       // The tile can be off screen with no src, or its element reused for another file.
@@ -777,7 +779,7 @@ function ViewerVideo({ item, stand, children }: { item: Viewable; stand?: Stand;
   }, [item.inline, src])
   return <>
     {stand && !shows && children}
-    <video ref={ref} controls onClick={stop} onPlay={alone} {...hear} style={lack === 'picture' ? { ...still(lack, item.url), width: item.width!, aspectRatio: `${item.width} / ${item.height}` } : stand && pictureBox(item, stand)} />
+    <video ref={ref} controls onClick={stop} onPlay={alone} {...hear} style={lack === 'picture' ? { ...still(lack, item.url), width: item.width!, aspectRatio: `${item.width} / ${item.height}` } : pictureBox(item, stand)} />
     {lack ? <VideoFallback lack={lack} url={item.url} making={making} /> : <FilmWaits player={ref} />}
   </>
 }
@@ -1406,7 +1408,7 @@ function MediaCell({ item, onReveal, onOpen, fit, onWorkspace, onDraw }: { onDra
       </div>
     )
   return (
-    <div ref={cell} data-n={item.n || undefined} className={`media-cell${fit ? ' single' : ''}${shown ? '' : ' spoiler'}${upload?.error ? ' upload-failed' : ''}${upSince(item.fileId) === undefined ? '' : ' up'}`} style={style} data-picture={shown && !item.video && !item.upload ? item.url : undefined}>
+    <div ref={cell} data-n={item.n || undefined} className={`media-cell${fit ? ' single' : ''}${shown ? '' : ' spoiler'}${upload?.error ? ' upload-failed' : ''}${upSince(item.fileId) === undefined ? '' : ' up'}`} style={style} data-small={fit && !item.video && Number(style?.width) < 96 ? '' : undefined} data-picture={shown && !item.video && !item.upload ? item.url : undefined}>
       <button className="media-open" onClick={onReveal ?? onOpen} aria-label={shown ? `Open ${item.name}` : 'Show spoiler'} aria-description={description} {...image.press}>
         {item.tint && shown && !item.video && (!fit || style) && <span className="media-tint" aria-hidden="true" style={{ ...cap, backgroundImage: `url("data:image/webp;base64,${item.tint}")` }} />}
         {item.video ? shown ? kept.still && !kept.film ? <img src={kept.still} alt="" onError={kept.lose} /> : <InlineVideo src={kept.film ?? item.url} poster={kept.still} onLoadedData={kept.shown} onError={kept.film ? kept.lose : undefined} firstFrame muted playsInline preload="metadata" /> : <CoveredStill url={item.url} /> : !shown && blank ? <span className="covered-still" /> : <Thumbnail url={shown ? item.url : coveredUrl(item.url)} draggable={shown ? undefined : false} width={item.width} intrinsic={!!fit && !style} alt={shown ? item.alt?.trim() || item.name : ''} style={cap} onLoad={fit || own ? undefined : (e) => setLoaded({ width: e.currentTarget.naturalWidth, height: e.currentTarget.naturalHeight })} onError={() => (shown ? setFailed : setBlank)(true)} />}

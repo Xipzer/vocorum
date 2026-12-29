@@ -183,6 +183,8 @@ img:not([src]) {
   opacity: 1;
   pointer-events: auto;
 }
+/* On a picture no larger than its buttons a click opens it; what they do is in its menu. */
+.media-cell[data-small] > :is(.image-actions, .open-in-workspace) { display: none; }
 /* Hovering brings the menu button up where a pointer hovers. On touch, holding the picture opens the
    same menu (image.press), so the button stays away. */
 @media (hover: hover) {
