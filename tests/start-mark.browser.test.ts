@@ -74,7 +74,7 @@ for (const scale of [1, 1.25, 1.5, 2, 3]) test.skipIf(!behaviour)(`the V is pain
     await p.goto(f.origin)
     await p.evaluate(({ SIZES, CELL }) => {
       const mark = document.querySelector('.splash .mark')!, one = mark.cloneNode() as Element, stage = document.createElement('div')
-      one.append(mark.querySelector('svg')!.cloneNode(true))
+      one.append(mark.querySelector('.mark-arm > svg')!.cloneNode(true))
       one.querySelector('path')!.setAttribute('d', 'M12 14 24 34 36 14')
       Object.assign(stage.style, { position: 'fixed', inset: 0, background: '#000' })
       SIZES.forEach((size, i) => [mark, one].forEach((of, row) => {
@@ -115,6 +115,51 @@ for (const scale of [1, 1.25, 1.5, 2, 3]) test.skipIf(!behaviour)(`the V is pain
       }
     }
   } finally { await p.unrouteAll({ behavior: 'ignoreErrors' }); await p.context().close() }
+}, 60_000)
+
+// The iPhone and iPad app have a V at rest on the screen from the press on, and take it away as this page has painted.
+for (const [theme, colour] of [['onyx', 'rgb(255, 255, 255)'], ['light', 'rgb(107, 109, 118)']] as const) test.skipIf(!behaviour)(`an app that has the V on the screen already: it stands in the first picture, and the line is drawn over it, ${theme}`, async () => {
+  const p = await f.page('phone', { theme }, { ios: true, touch: true, motion: true })
+  try {
+    await p.addInitScript(() => {
+      Object.assign(window, { vocorumShell: { place: 1, mark: 1 } })
+      const looks: Array<{ rest: boolean; left: number }> = []
+      Object.assign(window, { looks })
+      const look = () => {
+        const mark = document.querySelector('.splash .mark')
+        if (mark) looks.push({ rest: getComputedStyle(mark.querySelector('.mark-rest')!).visibility === 'visible', left: Math.max(0, ...[...mark.querySelectorAll('.mark-arm')].flatMap((arm) => arm.getAnimations()).map(({ effect }) => { const { endTime, localTime } = effect!.getComputedTiming(); return Number(endTime) - Number(localTime) })) })
+        requestAnimationFrame(look)
+      }
+      requestAnimationFrame(look)
+    })
+    await p.route((u) => /^\/client\/(auth\/status|state)$/.test(u.pathname), async (r) => { await new Promise((d) => setTimeout(d, 1200)); await r.continue().catch(() => {}) })
+    await p.goto(`${f.origin}/#/c/${f.demo.kimaki.id}`)
+    await p.locator('.chat .messages').first().waitFor()
+    // At every look: the one at rest, or the line whole. Never both for longer than a frame, never neither.
+    const looks = await p.evaluate(() => (window as unknown as { looks: Array<{ rest: boolean; left: number }> }).looks)
+    expect(looks[0]).toMatchObject({ rest: true })
+    expect(looks.filter((l) => l.rest !== l.left > 0 && l.left > 1000 / 60)).toEqual([])
+    expect(looks.at(-1)).toEqual({ rest: false, left: 0 })
+  } finally { await p.unrouteAll({ behavior: 'ignoreErrors' }); await p.context().close() }
+  // The first picture, and the one before the line is whole, against the V at rest alone.
+  const q = await f.page('phone', { theme }, { ios: true, touch: true, motion: true })
+  try {
+    await q.route(/\/assets\/.*\.js/, (r) => r.abort())
+    await q.addInitScript(() => Object.assign(window, { vocorumShell: { place: 1, mark: 1 } }))
+    await q.goto(f.origin)
+    expect(await q.locator('.splash .mark-rest').evaluate((el) => getComputedStyle(el).stroke)).toBe(colour)
+    const { width, height } = q.viewportSize()!, clip = { x: width / 2 - 100, y: height / 2 - 100, width: 200, height: 200 }
+    const ink = async (ms: number) => {
+      await q.evaluate((ms) => { for (const a of document.querySelector('.splash')!.getAnimations({ subtree: true })) { a.pause(); a.currentTime = ms } }, ms)
+      const { data, info } = await sharp(await q.screenshot({ clip, animations: 'allow' })).removeAlpha().raw().toBuffer({ resolveWithObject: true })
+      const at: number[][] = []
+      for (let i = 0; i < data.length; i += 3) if (Math.max(...[0, 1, 2].map((c) => Math.abs(data[i + c]! - data[c]!))) > 60) at.push([(i / 3) % info.width, Math.floor(i / 3 / info.width)])
+      return { left: Math.min(...at.map(([x]) => x!)), right: Math.max(...at.map(([x]) => x!)), top: Math.min(...at.map(([, y]) => y!)), bottom: Math.max(...at.map(([, y]) => y!)), many: at.length }
+    }
+    const [first, half, whole] = [await ink(0), await ink(250), await ink(480)]
+    for (const side of ['left', 'right', 'top', 'bottom'] as const) for (const later of [half, whole]) expect(Math.abs(later[side] - first[side]), side).toBeLessThanOrEqual(1)
+    for (const later of [half, whole]) expect(Math.abs(later.many / first.many - 1)).toBeLessThan(0.03)
+  } finally { await q.unrouteAll({ behavior: 'ignoreErrors' }); await q.context().close() }
 }, 60_000)
 
 test.skipIf(!behaviour)('with reduced motion the V stands there whole, and nothing of it moves', async () => {

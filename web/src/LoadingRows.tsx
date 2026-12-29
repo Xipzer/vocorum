@@ -4,6 +4,7 @@ import { waitSeen } from './history-record.ts'
 import { useBare } from './bare.ts'
 import { leaveV } from './first/the-v.ts'
 import { NotHere, useNotHere } from './NotHere.tsx'
+import { V as LINE } from '../../src/first-drawing.ts'
 
 // Discord's placeholder for messages on their way (f-09): an avatar, a name, lines of text and now and
 // then a picture. A width is in px, or a share of the row where the panel is narrow.
@@ -42,15 +43,15 @@ export const Unread = ({ of }: { of: string }) => <i className="to-come" data-of
 // The loading mark: Vocorum's V draws itself, then flips left and right. The one sign that something small
 // is on its way (tests/loading-words.test.ts): `label` is only heard, as LoadingRows' is. At its full
 // size, for a whole page, it has the theme's colour; smaller, inside a menu or a panel, and in a list (Fetching) it is grey.
-export function LoadingMark({ size = 56, label = 'Loading' }: { size?: number; label?: string }) {
+export function LoadingMark({ size = 56, label = 'Loading', rest }: { size?: number; label?: string; rest?: boolean }) {
   return (
     <span className={`loading-mark${size < 56 ? ' quiet' : ''}`} role="status" aria-label={label} style={{ width: size, height: size }}>
       <span className="visually-hidden">{label}</span>
-      <V />
+      <V rest={rest} />
     </span>
   )
 }
-const V = () => <span className="mark" aria-hidden="true">{['M12 14 24 34', 'M24 34 36 14'].map((arm) => <i key={arm} className="mark-arm"><svg viewBox="0 0 48 48"><path className="mark-v" d={arm} /></svg></i>)}</span>
+const V = ({ rest }: { rest?: boolean }) => <span className="mark" aria-hidden="true">{rest && <svg className="mark-rest" viewBox="0 0 48 48"><path d={LINE} /></svg>}{['M12 14 24 34', 'M24 34 36 14'].map((arm) => <i key={arm} className="mark-arm"><svg viewBox="0 0 48 48"><path className="mark-v" d={arm} /></svg></i>)}</span>
 
 /** What nobody knows the look of before it is there (a log, a terminal, a web app, an agent's page, a document, a picture): the V in
  *  the middle of the room it will fill, whatever that is. The one way to say so: no word, no ring, no made-up lines. What this app
@@ -104,7 +105,7 @@ export function Splash() {
     // A first screen takes it on.
     return () => leaveV(splash)
   }, [since])
-  return <div className="splash" ref={box}><LoadingMark size={SPLASH} /></div>
+  return <div className="splash" ref={box}><LoadingMark size={SPLASH} rest /></div>
 }
 
 /** The same V in the empty room where more of a list is on its way: in the middle of that room, which it neither makes
