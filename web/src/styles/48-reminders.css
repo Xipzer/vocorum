@@ -8,8 +8,8 @@
 .reminder-main { flex: 1; min-width: 0; display: flex; flex-direction: column; align-self: stretch; gap: 2px; padding-block: 8px; text-align: left; }
 .reminder-main.planned { display: grid; grid-template-columns: 16px minmax(0, 1fr); align-content: center; gap: 2px 8px; }
 .planned > :not(.plan-sign) { grid-column: 2; }
-/* The sign, and what acts on the row, stand on the middle of the two lines, also where the row has more. */
-.plan-sign { grid-area: 1/1 / span 2; align-self: start; margin-top: 10px; color: var(--text-muted); }
+/* The sign stands in the middle of the words and what is under them, what acts on the row in that of two lines, also where the row has more. */
+.plan-sign { grid-area: 1/1 / span 2; align-self: center; color: var(--text-muted); }
 .reminder-row > .icon-button { align-self: flex-start; margin-top: calc((var(--row-two) - var(--hit)) / 2); }
 .plan-hold > .hold-row-quick { align-self: flex-start; height: var(--row-two); }
 .reminder-text { min-width: 0; font: 600 14px/18px var(--font); color: var(--text-strong); overflow: clip visible; text-overflow: ellipsis; white-space: nowrap; }
