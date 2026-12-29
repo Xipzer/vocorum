@@ -146,7 +146,8 @@ export const LOAD_STATES = new Set(['line', 'away', 'cut', 'hub', 'refused'])
 export const OPEN = ['chat-open', 'chat-newest'] as const
 export const OPEN_STATES = new Set(['here', 'kept', 'hub', 'left'])
 // Once for a page that was in view all the time, from its own beginning to the place he left on the screen: how long (ms),
-// and whether the hub was waited for (s, one of START_STATES). Nothing else is kept of it.
+// how much of that had gone as the page's own program had been read and run (c, ms), and whether the hub was waited for
+// (s, one of START_STATES). Nothing else is kept of it.
 export const START = ['app-start'] as const
 export const START_STATES = new Set(['kept', 'hub'])
 // A chat, a page, a sheet or a drawer began to move (web/src/first-picture.ts): which (n, as the code names it), how far on it was
@@ -265,7 +266,7 @@ const STROKE_FIELDS = new Set<Field>(['c', 'ask', 'dx', 'dy', 'wait', 'ms', 'tai
 const GLIDE_FIELDS = new Set<Field>(['c', 'ask', 'dy', 'ms', 'tail', 'sp', 'up', 'down', 'fine', 'sets'])
 const FAULT_FIELDS = new Set<Field>(['c'])
 const NOTICE_FIELDS = new Set<Field>(['c'])
-const START_FIELDS = new Set<Field>(['ms'])
+const TIME_FIELDS = new Set<Field>(['ms'])
 const FILM_FIELDS = new Set<Field>()
 /** Places in the app's scripts as they are kept: numbers, and a name only when `ours` knows it. */
 const cleanSpots = (value: unknown, ours: (script: string) => boolean): Spot[] =>
@@ -323,7 +324,7 @@ export function cleanEvent(raw: unknown, classes: Set<string> = new Set(), pages
   if (n) out.n = n
   // A state word of the kind's own vocabulary: what a sheet did is not a word of the other events, nor theirs of it.
   if (!gesture && !stroke && !cut && !move && typeof e['s'] === 'string' && (native ? NATIVE_STATES : release ? RELEASE_STATES : landing ? LANDING_STATES : line ? LINE_STATES : tap ? HAPTIC_STATES : mic ? MIC_STATES : ended ? MIC_ENDS : gap ? GAP_STATES : history ? HISTORY_STATES : read ? READ_STATES : load ? LOAD_STATES : lost ? LOST_STATES : dead ? DEAD_STATES : open ? OPEN_STATES : start ? START_STATES : film ? FILM_PLACES : glide ? GLIDE_STATES : fault ? FAULT_STATES : notice ? NOTICE_STATES : STATES).has(e['s'])) out.s = e['s']
-  const fields = release ? RELEASE_FIELDS : landing ? LANDING_FIELDS : read ? READ_FIELDS : fault ? FAULT_FIELDS : notice ? NOTICE_FIELDS : stroke ? STROKE_FIELDS : glide ? GLIDE_FIELDS : native ? NATIVE_FIELDS : gesture || line || tap || mic || ended || cut || gap || history || load || dead || open ? GESTURE_FIELDS : start || lost || move ? START_FIELDS : film ? FILM_FIELDS : EVENT_FIELDS
+  const fields = release ? RELEASE_FIELDS : landing ? LANDING_FIELDS : read ? READ_FIELDS : fault ? FAULT_FIELDS : notice ? NOTICE_FIELDS : stroke ? STROKE_FIELDS : glide ? GLIDE_FIELDS : native ? NATIVE_FIELDS : gesture || line || tap || mic || ended || cut || gap || history || load || dead || open || start ? GESTURE_FIELDS : lost || move ? TIME_FIELDS : film ? FILM_FIELDS : EVENT_FIELDS
   for (const [field, min, max] of FIELDS) {
     if (!fields.has(field)) continue
     const value = num(e[field], min, max)

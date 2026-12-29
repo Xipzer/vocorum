@@ -107,8 +107,9 @@ What is recorded stays on the hub and is never sent anywhere else.
   Beside it one event `chat-newest`: `ms` from the same lift until the chat's newest message was among them, with the same `s`
   (what is `kept` on the device ends before it), or `left`, when the messages stood and he went away before the newest was there.
 - **How long the app takes to start:** once for each load of a page that was in view all the time, one event `app-start`: `ms`, from
-  the page's own beginning to the frame with the lists and the messages of the place he left, and `s`, `kept` where both were the
-  device's own or `hub` where the hub was waited for. What the app does before its page begins is not in it. None where he
+  the page's own beginning to the frame with the lists and the messages of the place he left, `c`, how many of those ms had gone
+  as the page's own program had been read and run, and `s`, `kept` where both were the device's own or `hub` where the hub was
+  waited for. What the app does before its page begins is not in it. None where he
   signed in first, or went elsewhere meanwhile.
 - **How a move begins:** a chat, a page, a sheet or a drawer that comes or goes is one event `move-start`
   (`web/src/first-picture.ts`): `n`, what moves, `ms`, how far on it was by its own clock when its first picture was drawn, and `took`:

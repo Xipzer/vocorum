@@ -153,7 +153,7 @@ test('a chat opened and a start keep how long and where the messages came from, 
   for (const s of OPEN_STATES) expect(cleanEvent({ k: 'chat-open', t, m: 5, v: 'thread', s, ms: 180, c: 42, ...more }), s).toEqual({ k: 'chat-open', t, m: 5, v: 'thread', s, ms: 180, c: 42 })
   // An empty chat counts, and one he left has no messages to count.
   expect(cleanEvent({ k: 'chat-open', t, m: 5, s: 'hub', ms: 90, c: 0 })).toEqual({ k: 'chat-open', t, m: 5, s: 'hub', ms: 90, c: 0 })
-  for (const s of START_STATES) expect(cleanEvent({ k: 'app-start', t, m: 0, v: 'channel', s, ms: 900, c: 42, ...more }), s).toEqual({ k: 'app-start', t, m: 0, v: 'channel', s, ms: 900 })
+  for (const s of START_STATES) expect(cleanEvent({ k: 'app-start', t, m: 0, v: 'channel', s, ms: 900, c: 42, ...more }), s).toEqual({ k: 'app-start', t, m: 0, v: 'channel', s, ms: 900, c: 42 })
   // Each word is its kind's own, and a number out of bounds is left out.
   for (const s of ['cold', 'top', 'shown', 'Save draft', 7]) expect(cleanEvent({ k: 'chat-open', t, m: 5, s, ms: -1, c: 'many' }), String(s)).toEqual({ k: 'chat-open', t, m: 5 })
   for (const s of ['here', 'left', 'Save draft']) expect(cleanEvent({ k: 'app-start', t, m: 0, s, ms: 4e6 }), s).toEqual({ k: 'app-start', t, m: 0 })

@@ -15,11 +15,12 @@ export const OPEN_STATES = ['here', 'kept', 'hub', 'left'] as const
 /** Whether the lists and the messages were the device's own, or the hub was waited for. */
 export const START_STATES = ['kept', 'hub'] as const
 /** `at`: the page's clock at the press, 0 for a start. `ms`: from there until they stood, or he left. `c`: messages drawn.
- *  `chat-newest`: until the newest message was among them too, which what the device kept does not have, or he left first. */
+ *  `chat-newest`: until the newest message was among them too, which what the device kept does not have, or he left first.
+ *  Of a start `c` is ms: from the same beginning until the page's program had been read and run. */
 export type OpenRecord =
   | { k: 'chat-open'; at: number; s: (typeof OPEN_STATES)[number]; ms: number; c?: number }
   | { k: 'chat-newest'; at: number; s: (typeof OPEN_STATES)[number]; ms: number }
-  | { k: 'app-start'; at: 0; s: (typeof START_STATES)[number]; ms: number }
+  | { k: 'app-start'; at: 0; s: (typeof START_STATES)[number]; ms: number; c: number }
 
 const listeners = new Set<(r: OpenRecord) => void>()
 // A start can be over before the hub has said that it is recorded.
@@ -60,6 +61,10 @@ let newestOf: { id: string; at: number; view: object; s: (typeof OPEN_STATES)[nu
 let starting = typeof document !== 'undefined' && document.visibilityState === 'visible'
 const since = (at: number) => Math.max(0, Math.round(performance.now() - at))
 
+let ran = 0
+/** Every part of the program has been read and run: main.tsx has its turn. */
+export const programRan = () => { ran = since(0) }
+
 function leftNewest() {
   const was = newestOf
   newestOf = undefined
@@ -90,7 +95,7 @@ export function chatDrawn(view: object, id: string, from: 'kept' | 'hub' | null 
   if (starting && from) {
     starting = false
     const s = from === 'kept' ? lists : 'hub'
-    shown(() => { if (!hidden) tell({ k: 'app-start', at: 0, s, ms: since(0) }) })
+    shown(() => { if (!hidden) tell({ k: 'app-start', at: 0, s, ms: since(0), c: ran }) })
   }
   const late = newestOf
   if (late?.id === id && late.view === view && from && newest) {

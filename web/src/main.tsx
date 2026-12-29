@@ -16,6 +16,7 @@ import { Questions } from './Confirm.tsx'
 import { installCopy } from './copy-selection.ts'
 import { keepFresh, uiMounted } from './fresh.ts'
 import { forgetLastRead } from './last-read.ts'
+import { programRan } from './chat-open.ts'
 import { installKeyboardDock, installKeyboardOverlay } from './keyboard.ts'
 import { installStatusTap } from './status-tap.ts'
 import { hearNoRounds, installStill } from './still.ts'
@@ -40,6 +41,7 @@ import { ErrorPills } from './ErrorPill.tsx'
 import { UpdateCheck } from './UpdateCheck.tsx'
 import { ViewBar } from './guests/ViewBar.tsx'
 
+programRan()
 letGoMoved()
 installKeyboardDock()
 installKeyboardOverlay()

@@ -53,6 +53,9 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!behaviour)(`a cha
   expect(start).toMatchObject({ s: 'hub', v: 'thread', m: 0 })
   expect(start.ms).toBeGreaterThan(0)
   expect(start.ms).toBeLessThanOrEqual(Date.now() - from)
+  // How much of it was the page's own program.
+  expect(start.c).toBeGreaterThan(0)
+  expect(start.c).toBeLessThan(start.ms!)
   // The place he was at as the app began is no chat he pressed.
   expect(told('chat-open')).toEqual([])
 
