@@ -233,6 +233,9 @@ export class DiscordGateway {
       this.handleConnection(ws, request?.socket?.remoteAddress ?? '', request?.headers?.host)
     })
     httpServer.on('upgrade', (request, socket, head) => {
+      // From here on none of node's own listeners is on it, and who takes it may first look something up: a line that is cut
+      // meanwhile, or as it is refused, is closed and nothing more.
+      socket.on('error', () => socket.destroy())
       // Never throws: a malformed request only loses its own socket.
       try {
         if (acceptUpgrade && !acceptUpgrade(request)) {
