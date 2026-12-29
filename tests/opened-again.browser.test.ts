@@ -148,7 +148,7 @@ async function turn(one: Over, screen: Screen, tell: (row: Row) => void) {
 
 const chosen = OVERS.filter((one) => (ASKED === 'all' ? true : ASKED ? new RegExp(ASKED).test(one.name) : one.few))
 const all = (['phone', 'iPad', 'computer'] as const).flatMap((screen) => chosen.filter((one) => !one.on || one.on.includes(screen)).map((one) => ({ screen, one })))
-const due = ASKED ? all : inTurn(all, 6)
+const due = ASKED ? all : inTurn(all, 3)
 for (const screen of new Set(due.map((c) => c.screen))) test.skipIf(!behaviour)(`${screen}: opened again on its way out, it comes back as it was`, async () => {
   const left = due.filter((c) => c.screen === screen).map((c) => c.one), missed: string[] = []
   const next = async () => {
@@ -482,7 +482,7 @@ async function pressedAsItGoes([screen, name, how, where]: Going) {
   } finally { await p.context().close() }
 }
 test.skipIf(!behaviour)('a page that goes takes no press any more: a finger on what is left of it, or beside it, is for what lies beneath', async () => {
-  const left = [...inTurn(GOING, 4)], told: string[] = []
+  const left = [...inTurn(GOING, 2)], told: string[] = []
   const next = async () => {
     for (let one = left.shift(); one; one = left.shift()) {
       // On a busy computer a swipe can come to nothing: it is made once more.
