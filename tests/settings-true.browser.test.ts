@@ -230,3 +230,29 @@ test.skipIf(!ready)('the list of members is there again after a start, with an a
     expect(await list.count()).toBe(0)
   } finally { await p.context().close() }
 }, 60_000)
+
+test.skipIf(!ready)('a choice of this device is in its other window at once: on the page, and in Settings if that is open', async () => {
+  const p = await f.page('desktop', { theme: null }), other = await p.context().newPage()
+  const swatch = (at: Page, group: string, name: string) => at.getByRole('radiogroup', { name: group, exact: true }).locator('label', { has: at.getByRole('radio', { name, exact: true }) })
+  const theme = () => other.evaluate(() => document.documentElement.dataset['theme'] ?? 'vocorum')
+  try {
+    await settings(p, 'Appearance')
+    await settings(other, 'Appearance')
+    const was = await theme()
+    await swatch(p, 'Theme', 'Light').click()
+    await expect.poll(theme).toBe('light')
+    await expect.poll(() => swatch(other, 'Theme', 'Light').getByRole('radio').isChecked()).toBe(true)
+    await p.getByRole('switch', { name: 'Same as Device Theme' }).click()
+    await expect.poll(() => on(other, 'Same as Device Theme')).toBe('true')
+    await other.getByRole('switch', { name: 'Same as Device Theme' }).click()
+    await expect.poll(() => on(p, 'Same as Device Theme')).toBe('false')
+    await swatch(other, 'Theme', 'Dark').click()
+    await expect.poll(() => swatch(p, 'Theme', 'Dark').getByRole('radio').isChecked()).toBe(true)
+    expect([await theme(), was]).not.toContain('light')
+    // One that the page alone does not show.
+    await settings(p, 'Accessibility')
+    await settings(other, 'Accessibility')
+    await p.getByRole('switch', { name: /motion/i }).first().click()
+    await expect.poll(async () => on(other, (await other.getByRole('switch', { name: /motion/i }).first().getAttribute('aria-label'))!)).toBe('true')
+  } finally { await p.context().close() }
+}, 60_000)

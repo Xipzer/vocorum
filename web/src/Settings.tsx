@@ -98,6 +98,7 @@ import { MachineFace } from './MachineFace.tsx'
 import { directionOf, inSentence, sideBySide } from './direction.ts'
 import { hubNow } from './hub-clock.ts'
 import { PanelTabs } from './PanelTabs.tsx'
+import { useDeviceChoice } from './other-window.ts'
 
 const LEVELS: Array<{ id: NotifyLevel; label: string; note: string }> = [
   { id: 'all', label: LEVEL_TEXT.all, note: 'Every new message notifies you.' },
@@ -1384,7 +1385,7 @@ function AppIcons() {
 // A picture from this device behind the chat: choose, see it, dim it, remove it.
 function Wallpaper() {
   const picture = useWallpaper(), roomy = useRoomy()
-  const [dim, setDim] = useState(savedWallpaperDim), [open, setOpen] = useState(false)
+  const [dim, setDim] = useDeviceChoice(savedWallpaperDim, 'chatWallpaperDim'), [open, setOpen] = useState(false)
   const feedback = useFeedback()
   const file = useRef<HTMLInputElement>(null)
   const note = 'Stays on this device and goes when you log out.', word = picture ? 'Change picture' : 'Choose picture'
@@ -1448,13 +1449,13 @@ function Wallpaper() {
 
 function AppearancePage() {
   const phone = usePhone()
-  const [theme, setTheme] = useState(savedTheme)
+  const [theme, setTheme] = useDeviceChoice(savedTheme, 'theme')
   // The accent, apart from the theme: a preset, a colour of his own, or (null) the theme's own.
-  const [accent, setAccent] = useState(savedAccent)
+  const [accent, setAccent] = useDeviceChoice(savedAccent, 'accentColour')
   const [hexText, setHexText] = useState<string | null>(null)
-  const [activity, setActivity] = useState(savedActivityPair)
+  const [activity, setActivity] = useDeviceChoice(savedActivityPair, 'activityColours')
   const shown = useShownTheme()
-  const [backdrop, setBackdrop] = useState(savedChatBackground)
+  const [backdrop, setBackdrop] = useDeviceChoice(savedChatBackground, 'chatDots', 'chatGradient')
   useLayoutEffect(() => setBackdrop(savedChatBackground()), [shown])
   const setChatBackground = (next: Partial<ChatBackground>) => {
     const value = { ...backdrop, ...next }
@@ -1494,8 +1495,8 @@ function AppearancePage() {
   // What this build can show: a theme is listed once its colours are in the app.
   const offered = themes()
   const colourThemes = gradients()
-  const [auto, setAuto] = useState(sameAsDevice)
-  const [gradient, setGradient] = useState(savedGradient)
+  const [auto, setAuto] = useDeviceChoice(sameAsDevice, 'themeAuto')
+  const [gradient, setGradient] = useDeviceChoice(savedGradient, 'themeGradient')
   const pickGradient = (id: string | null) => {
     setGradient(id)
     applyGradient(id)
@@ -1642,8 +1643,8 @@ function TipsSwitch({ state }: { state: HubState }) {
 }
 
 function AccessibilityPage({ state }: { state: HubState }) {
-  const [display, setDisplay] = useState(savedDisplay)
-  const [underline, setUnderline] = useState(underlinesLinks)
+  const [display, setDisplay] = useDeviceChoice(savedDisplay, 'messageDisplay', 'groupSpace', 'chatFont')
+  const [underline, setUnderline] = useDeviceChoice(underlinesLinks, 'underlineLinks')
   const set = (next: Partial<Display>) => {
     const value = { ...display, ...next }
     setDisplay(value)
@@ -2065,7 +2066,7 @@ function MuteControl({ scopeId, muted, label }: { scopeId: string; muted: string
 // Reduce motion, as Discord's: on, animations and glides stop whatever the system says; off, the
 // app follows the system's setting (motion.ts).
 function ReduceMotion() {
-  const [on, setOn] = useState(reduceMotionChosen)
+  const [on, setOn] = useDeviceChoice(reduceMotionChosen, 'reduce-motion')
   const system = useReducedMotion() && !on
   return (
     <Group>
@@ -2078,7 +2079,7 @@ function ReduceMotion() {
 
 // The taps felt in the hand (haptics.ts). Not shown where there is nothing to feel.
 function Haptics() {
-  const [on, setOn] = useState(hapticsOn)
+  const [on, setOn] = useDeviceChoice(hapticsOn, 'haptics')
   if (!canFeel()) return null
   return (
     <Group title="Touch">
@@ -2094,7 +2095,7 @@ function VoiceSettingsPage() {
   const voice = useVoice()
   const [devices, setDevices] = useState<Awaited<ReturnType<typeof outputs>>>([])
   const [microphones, setMicrophones] = useState<typeof devices>([])
-  const [play, setPlay] = useState(playOnOpen)
+  const [play, setPlay] = useDeviceChoice(playOnOpen, 'video:playOnOpen')
   const feedback = useFeedback()
   useEffect(() => {
     if (!navigator.mediaDevices) return
@@ -2158,14 +2159,14 @@ const UPLOAD_QUALITIES: Array<{ id: UploadQuality; label: string }> = [
   { id: 'saver', label: 'Data saver' },
 ]
 function AdvancedPage() {
-  const [on, setOn] = useState(developerMode)
+  const [on, setOn] = useDeviceChoice(developerMode, 'developer-mode')
   const noAgents = useStore(agentless)
-  const [holds, setHolds] = useState(holdsUnsent)
-  const [joins, setJoins] = useState(joinsSends)
+  const [holds, setHolds] = useDeviceChoice(holdsUnsent, 'send:hold')
+  const [joins, setJoins] = useDeviceChoice(joinsSends, 'send:join')
   const held = useHeldCount()
   const joining = useStore((d) => joiningOffered(d.state))
   const touch = useMediaQuery('(pointer: coarse)')
-  const [quality, setQuality] = useState(uploadQuality)
+  const [quality, setQuality] = useDeviceChoice(uploadQuality, 'photos:quality')
   return (
     <Page title="Advanced">
       <Group>

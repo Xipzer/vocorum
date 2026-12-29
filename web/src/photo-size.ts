@@ -5,6 +5,7 @@ import { call } from './api.ts'
 import { appReady } from './native.ts'
 import { listen } from './perf.ts'
 import { SMALLER } from './photos.ts'
+import { fromOtherWindow } from './other-window.ts'
 
 export const { longest: LONGEST, quality: QUALITY } = SMALLER
 
@@ -21,8 +22,10 @@ export function uploadQuality(): UploadQuality {
 export function setUploadQuality(quality: UploadQuality) {
   if (quality === 'auto') localStorage.removeItem(KEPT)
   else localStorage.setItem(KEPT, quality)
-  for (const l of listeners) l()
+  tell()
 }
+const tell = () => { for (const l of listeners) l() }
+fromOtherWindow([KEPT], tell)
 
 // The app tells the page each change of the way out, and an app before 0.2.112 not what it is as the page starts. Until it
 // has said so, the last word of an earlier page stands, unless the hub is so near that it cannot be mobile data; and where

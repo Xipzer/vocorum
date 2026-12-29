@@ -28,11 +28,11 @@ export type TimeFormat = 'auto' | '12' | '24'
 const TIME_FORMAT = 'timeFormat'
 // The device's storage where there is one (a page); none in Node, where the format starts as Auto.
 const storage = (globalThis as { localStorage?: { getItem(k: string): string | null; setItem(k: string, v: string): void; removeItem(k: string): void } }).localStorage
-const storedTimeFormat = (): TimeFormat => {
+export const keptTimeFormat = (): TimeFormat => {
   const v = storage?.getItem(TIME_FORMAT) ?? null
   return v === '12' || v === '24' ? v : 'auto'
 }
-let timeFormat = storedTimeFormat()
+let timeFormat = keptTimeFormat()
 const timeListeners = new Set<() => void>()
 export const savedTimeFormat = () => timeFormat
 export function saveTimeFormat(next: TimeFormat) {

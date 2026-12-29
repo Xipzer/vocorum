@@ -6,6 +6,7 @@
 import { useSyncExternalStore } from 'react'
 import { dropDb, onBytesLost, openDb } from './device-db.ts'
 import { storable, unpack, withBlobs } from './idb-blobs.ts'
+import { fromOtherWindow } from './other-window.ts'
 
 const DB = 'vocorum-wallpaper'
 const STORE = 'picture'
@@ -108,6 +109,8 @@ async function fitted(file: Blob) {
 export async function setWallpaper(file: Blob) {
   const blob = await fitted(file)
   await store(blob)
+  // Set anew also where one was: another window of this device hears of a change only.
+  localStorage.removeItem(ON)
   localStorage.setItem(ON, 'on')
   show(blob)
 }
@@ -133,3 +136,5 @@ export const useWallpaper = () => useSyncExternalStore((l) => (listeners.add(l),
 const showKept = () => { if (typeof indexedDB !== 'undefined' && typeof localStorage !== 'undefined' && localStorage.getItem(ON) === 'on') void stored().then((blob) => blob && show(blob), () => {}) }
 showKept()
 onBytesLost(showKept)
+fromOtherWindow([ON], () => (localStorage.getItem(ON) === 'on' ? showKept() : show(null)))
+fromOtherWindow([DIM], () => setWallpaperDim(savedWallpaperDim()))

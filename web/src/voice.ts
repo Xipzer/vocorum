@@ -10,6 +10,7 @@ import { asksToLeaveCall, inWindow } from './hubs/hubs.ts'
 import { writer } from './input-owner.ts'
 import { native, nativeVoiceSocket } from './native.ts'
 import { cutPlayout, droppedInApp, FADE, newPlayout, playFrame, turnDown, type Gap, type Playout, type PlayoutStats } from './playout.ts'
+import { fromOtherWindow } from './other-window.ts'
 
 export type NoiseMode = 'standard' | 'none'
 export type VoiceUi = {
@@ -881,3 +882,7 @@ function cut(s: Session, playout: Playout, gain: AudioParam) {
 
 /** Dismiss why the last talk or call ended (Talk.tsx). */
 export const endedTalk = (why: null) => set({ talkEnded: why })
+// Which microphone, which speaker and how much noise: of this device, in each of its windows.
+fromOtherWindow(['voice:noise'], () => void setNoise(saved('noise', 'standard') as NoiseMode))
+fromOtherWindow(['voice:output'], () => void setOutput(saved('output', '')))
+fromOtherWindow(['voice:input'], () => void setInput(saved('input', '') || 'default'))

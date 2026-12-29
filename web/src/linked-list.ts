@@ -2,6 +2,7 @@
 // always unfolded under it. Saved on this device.
 
 import { useSyncExternalStore } from 'react'
+import { fromOtherWindow } from './other-window.ts'
 
 export type LinkedList = 'folded' | 'shown'
 
@@ -11,8 +12,10 @@ const saved = (): LinkedList => (localStorage.getItem('linkedList') === 'shown' 
 export function saveLinkedList(value: LinkedList) {
   if (value === 'shown') localStorage.setItem('linkedList', 'shown')
   else localStorage.removeItem('linkedList')
-  for (const fn of listeners) fn()
+  tell()
 }
+const tell = () => { for (const fn of listeners) fn() }
+fromOtherWindow(['linkedList'], tell)
 
 export function useLinkedList() {
   return useSyncExternalStore((fn) => {

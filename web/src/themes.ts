@@ -9,6 +9,7 @@
 
 import { useSyncExternalStore } from 'react'
 import { fits } from './window-fits.ts'
+import { fromOtherWindow } from './other-window.ts'
 
 export type Theme = string
 export type ThemeInfo = { id: Theme; label: string; chat: string; light: boolean }
@@ -195,4 +196,5 @@ export function applyGradient(id: string | null) {
 if (typeof document !== 'undefined' && typeof localStorage !== 'undefined') {
   show()
   if (typeof matchMedia === 'function') matchMedia('(prefers-color-scheme: light)').addEventListener?.('change', show)
+  fromOtherWindow(['theme', 'themeAuto', 'themeGradient'], show)
 }

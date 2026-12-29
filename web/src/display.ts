@@ -1,5 +1,6 @@
 // How this device shows chat, as Discord's Accessibility settings: the chat text size, the
 // message display (default or compact) and the space between message groups. Saved on this device.
+import { fromOtherWindow } from './other-window.ts'
 
 export type MessageDisplay = 'default' | 'compact'
 export const GROUP_SPACES = [0, 4, 8, 16, 24] as const
@@ -62,3 +63,4 @@ export function saveDisplay(display: Display) {
   else localStorage.setItem('chatFont', String(display.chatFont))
   applyDisplay(display)
 }
+fromOtherWindow(['messageDisplay', 'groupSpace', 'chatFont', 'underlineLinks'], () => applyDisplay(savedDisplay()))

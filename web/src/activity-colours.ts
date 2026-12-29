@@ -1,5 +1,6 @@
 // The colours of an agent at work and of what waits for him: a pair he picked, saved on this device, or
 // null, the usual one (01-tokens-base.css). /theme.js sets it before the first paint.
+import { fromOtherWindow } from './other-window.ts'
 
 /** In the order they are offered: an agent at work, then what waits for him. */
 export const ACTIVITY_PAIRS = ['pink-orange', 'blurple-orange', 'cyan-orange', 'pink-blurple', 'pink-cyan', 'blurple-pink', 'blurple-cyan', 'cyan-blurple'] as const
@@ -22,6 +23,10 @@ export function savedActivityPair(): ActivityPair | null {
 export function saveActivityPair(value: ActivityPair | null) {
   if (value) localStorage.setItem(KEY, value)
   else localStorage.removeItem(KEY)
+  apply(value)
+}
+function apply(value: ActivityPair | null) {
   if (value) document.documentElement.dataset['activity'] = value
   else delete document.documentElement.dataset['activity']
 }
+fromOtherWindow([KEY], () => apply(savedActivityPair()))

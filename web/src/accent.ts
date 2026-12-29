@@ -9,6 +9,7 @@
 // a device that once picked a Vocorum accent does not turn cyan or pink under Dark.
 
 import { useShownTheme } from './themes.ts'
+import { fromOtherWindow } from './other-window.ts'
 
 /** The presets, in the picker's order. */
 export const ACCENT_PRESETS = { blurple: '#5865f2', cyan: '#00d2ff', pink: '#ff2e88', green: '#028546', violet: '#8b5cf6', white: '#f2f3f5' } as const
@@ -104,3 +105,4 @@ export function saveAccent(value: string | null) {
 }
 
 if (typeof document !== 'undefined') apply()
+fromOtherWindow([KEY, OLD], apply)

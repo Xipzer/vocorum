@@ -4,6 +4,7 @@
 import { useSyncExternalStore } from 'react'
 import type { Message } from './api.ts'
 import type { IconName } from './icons.tsx'
+import { fromOtherWindow } from './other-window.ts'
 
 /** `retry` is absent where trying again cannot work (a refusal that stands, such as no permission here). */
 export type UnsentActions = { retry?: () => void; discard: () => void; more?: Array<{ label: string; icon: IconName; run: () => void }> }
@@ -41,4 +42,5 @@ export function setHoldsUnsent(on: boolean) {
   for (const h of holders) if (on) h.hold(); else h.send()
   heldChanged()
 }
+fromOtherWindow([HOLD], () => setHoldsUnsent(holdsUnsent()))
 export const useHeldCount = () => useSyncExternalStore(onHeld, heldCount)

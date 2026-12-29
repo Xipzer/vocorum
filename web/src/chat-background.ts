@@ -3,6 +3,7 @@
 // every other theme shows neither. A choice holds in every theme. Only a choice sets an attribute
 // on <html> (data-dots=on, data-gradient=on|off); CSS decides the rest, and /theme.js applies it
 // before the first paint.
+import { fromOtherWindow } from './other-window.ts'
 
 export type ChatBackground = { dots: boolean; gradient: boolean }
 
@@ -34,3 +35,4 @@ export function saveChatBackground(value: ChatBackground, was: ChatBackground) {
 }
 
 apply()
+fromOtherWindow(['chatDots', 'chatGradient'], apply)

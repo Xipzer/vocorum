@@ -1,5 +1,6 @@
 import { setsOff } from './nav-motion.ts'
 import { fits } from './window-fits.ts'
+import { fromOtherWindow } from './other-window.ts'
 // Reduced motion is asked for by the system's setting or by the switch in Accessibility (kept on
 // this device), and is one answer for the whole app: reducedMotion() for code, and
 // html[data-motion='reduce'] for the stylesheets, set here and before the first paint by
@@ -34,6 +35,7 @@ function apply() {
 
 if (typeof window !== 'undefined' && window.matchMedia) {
   window.matchMedia(QUERY).addEventListener('change', apply)
+  fromOtherWindow([KEY], apply)
   apply()
 }
 
