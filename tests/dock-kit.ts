@@ -38,6 +38,7 @@ export const standIn = (is: Fake) => `(() => {
       app.list.docks.find((d) => d.id === w.dock).undelivered.push(id)
       return id
     },
+    delete: (w) => { const all = app.said[w.dock]; all.messages = all.messages.filter((m) => m.id !== w.message); return null },
     invite: () => app.invite,
     accept: () => ({ dock: app.invite.dock }),
     read: (w) => { app.list.docks.find((d) => d.id === w.dock).unread = 0; return null },
@@ -50,6 +51,7 @@ export const standIn = (is: Fake) => `(() => {
     if (cmd === 'dock_shut') { app.open = false; tell({ kind: 'shut' }); return null }
     if (cmd !== 'dock_do') return undefined
     if (!app.open) throw { code: 'shut', detail: 'shut' }
+    if (args.what === 'delete' && window.dockSlow) { await new Promise((r) => setTimeout(r, window.dockSlow)); if (!app.open) throw { code: 'shut', detail: 'shut' } }
     if (args.what !== 'list' && args.what !== 'messages') window.dockCalls.push([args.what, args.with])
     if (window.dockRefuse && args.what !== 'list' && args.what !== 'messages') throw { code: window.dockRefuse, detail: 'the words of the app' }
     return structuredClone((acts[args.what] ?? (() => null))(args.with))

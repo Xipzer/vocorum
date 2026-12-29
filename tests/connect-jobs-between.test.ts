@@ -55,6 +55,28 @@ test('the folder is shared no more: what was taken can still be put back', { tim
   expect((await hand(`jobs/${j.id}/back`)).left).toEqual([])
 })
 
+test('a wrong press on Remove: the same share again in its place; one that is worked in is not taken back unasked', { timeout: 60_000 }, async () => {
+  await fresh('normal'); const late = path.join(root, 'late'); fs.mkdirSync(late); fs.writeFileSync(path.join(shop, '.env'), 'MADE_UP=1')
+  await hand('folders', 'POST', { folder: shop, show: ['.env'] }); await hand('folders', 'POST', { folder: late })
+  const was = (await work()).folders, id = was[0].id, taken = `folders/${id}?unless=work`
+  expect(was.map((x: { name: string }) => x.name)).toEqual(['shop', 'late'])
+  const j = await ask()
+  await expect(hand(taken, 'DELETE')).rejects.toThrow()
+  expect((await last()).state).toBe('asked')
+  await hand(`jobs/${j.id}/no`)
+  expect((await hand(taken, 'DELETE')).work.folders).toEqual([was[1]])
+  await expect(ask()).rejects.toThrow()
+  expect((await hand(`folders/${id}/back`)).work.folders).toEqual(was)
+  // As it is read at the next start.
+  expect((await sam.hub.store.db.execute('SELECT id FROM friend_shares')).rows.map((r) => r['id'])).toEqual(was.map((x: { id: string }) => x.id))
+  await expect(hand(`folders/${id}/back`)).rejects.toThrow()
+  // Shared anew before Undo: once, not twice.
+  await hand(taken, 'DELETE'); await hand('folders', 'POST', { folder: shop })
+  expect((await hand(`folders/${id}/back`)).work.folders).toHaveLength(2)
+  for (const x of (await work()).folders) await hand(`folders/${x.id}`, 'DELETE')
+  fs.rmSync(path.join(shop, '.env'))
+})
+
 test('a question that ended while its room was made stays ended', { timeout: 60_000 }, async () => {
   await fresh('normal'); const j = await ask(true), rooms = jobs(sam).rooms, was = rooms.ask.bind(rooms), helper = jobs(sam).helper
   helper.where = () => 'desk'

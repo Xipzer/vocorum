@@ -355,7 +355,8 @@ test.skipIf(!ready)('a message deleted on this device is gone at once, also one 
   await first.click({ button: 'right' })
   await page.getByRole('menuitem', { name: 'Delete on this device' }).or(page.getByRole('button', { name: 'Delete on this device' })).first().click()
   await first.waitFor({ state: 'detached' })
-  expect((await calls(page)).at(-1)).toEqual(['delete', { dock: 'dock-sam', message: 'm1' }])
+  // The app is told once Undo is gone.
+  await expect.poll(async () => (await calls(page)).at(-1), { timeout: 20_000 }).toEqual(['delete', { dock: 'dock-sam', message: 'm1' }])
   await page.context().close()
 }, 60_000)
 
@@ -522,6 +523,96 @@ test.skipIf(!ready)('the phone confirms for a computer: which one, what, for whi
   await expect.poll(() => sheet.count()).toBe(0)
   await page.context().close()
 }, 60_000)
+
+test.skipIf(!ready).each([['phone', { ...ANSWERS }], ['computer', { ...ANSWERS, shape: DESK, platform: 'macos' }]] as const)('on a %s: a confirm that is only closed is no answer, and one press brings it back', async (_, as) => {
+  const asks: unknown[] = [REMOVE], page = await open(fake(), { ...as, asks }), said: string[] = []
+  page.on('request', (r) => { if (r.url().includes('/client/docks/asks/')) said.push(r.method()) })
+  await page.route('**/client/docks/asks/*', (r) => r.fulfill({ json: {} }))
+  const sheet = page.getByRole('dialog', { name: 'Linux desk asks you to confirm' })
+  await sheet.waitFor()
+  await page.keyboard.press('Escape')
+  await sheet.waitFor({ state: 'detached' })
+  await page.getByText('Not answered yet').waitFor()
+  await shot(page, `24-closed-${_}`)
+  // The hub names it again with the next news: it is not put before him a second time by that.
+  const heard = page.waitForResponse('**/client/docks/asks')
+  t.hub.events.send('DOCK_ASK', {}, { hubOwner: true })
+  await heard
+  await page.waitForTimeout(200)
+  expect(await sheet.count()).toBe(0)
+  expect(said).toEqual([])
+  await page.getByRole('button', { name: 'Answer', exact: true }).click()
+  await sheet.getByLabel('The number on Linux desk').waitFor()
+  await page.keyboard.press('Escape')
+  await sheet.waitFor({ state: 'detached' })
+  asks.length = 0
+  await page.getByRole('button', { name: 'Answer', exact: true }).click()
+  await page.getByText('This request is over').waitFor()
+  expect(said).toEqual([])
+  // His No is one still.
+  asks.push({ ...REMOVE, id: 'ask-9' })
+  t.hub.events.send('DOCK_ASK', {}, { hubOwner: true })
+  await sheet.getByRole('button', { name: 'That wasn’t me' }).click()
+  await expect.poll(() => said).toEqual(['DELETE'])
+  await page.context().close()
+}, 60_000)
+
+test.skipIf(!ready).each([['phone', PHONE], ['computer', DESK]] as const)('on a %s: a message deleted here goes when Undo does, and not before', async (name, shape) => {
+  const page = await open(fake({ list: list([dock({ label: 'Sam', last: { text: SAID.messages[2]!.text, at: SAID.messages[2]!.at, mine: false } })]), said: { 'dock-sam': structuredClone(SAID) } }), { shape, ...(name === 'phone' ? { platform: 'ios', at: '#/dms' } : {}) })
+  const gone = async () => (await calls(page)).filter(([what]) => what === 'delete').map(([, w]) => (w as { message: string }).message)
+  const drop = async (words: string) => {
+    const it = page.locator('.dock-messages .message', { hasText: words })
+    if (name === 'phone') await it.dispatchEvent('contextmenu', { bubbles: true, clientX: 200, clientY: 300 }); else await it.click({ button: 'right' })
+    await page.getByText(/^Delete on This Device$/i).click()
+    await it.waitFor({ state: 'detached' })
+    await page.getByText('Message deleted').waitFor()
+    return it
+  }
+  const undo = page.getByRole('button', { name: 'Undo', exact: true })
+  await row(page, 'Sam').click()
+  if (await page.getByRole('button', { name: 'Start writing' }).count()) await told(page)
+  const last = await drop('This is the place')
+  await shot(page, `25-deleted-${name}`)
+  await undo.click()
+  await last.waitFor()
+  await page.waitForTimeout(300)
+  expect(await gone()).toEqual([])
+  // Two, one after the other: the first goes as the second takes its place.
+  await drop('This is the place')
+  await drop('the spare one'.replace('the', 'The'))
+  await expect.poll(gone).toEqual(['m3'])
+  // Locked meanwhile, it goes as they open again.
+  await news(page, { kind: 'shut' })
+  await change(page, { open: false })
+  await undo.waitFor({ state: 'detached', timeout: 15_000 })
+  expect(await gone()).toEqual(['m3'])
+  await change(page, { open: true })
+  await page.getByRole('button', { name: 'Unlock' }).click()
+  await page.getByText('Did the keys arrive?').waitFor()
+  await expect.poll(gone).toEqual(['m3', 'm2'])
+  expect(await page.getByText('The spare one').count()).toBe(0)
+  // Lock now takes it along first, also from an app that is slow to answer.
+  await change(page, { said: { 'dock-sam': structuredClone(SAID) } })
+  await page.locator('.dock-messages .message', { hasText: 'This is the place' }).waitFor()
+  await drop('This is the place')
+  await page.evaluate(() => { (globalThis as unknown as { dockSlow: number }).dockSlow = 200 })
+  if (name === 'phone') await page.getByRole('button', { name: 'Channels', exact: true }).last().click()
+  await page.getByRole('button', { name: 'Docked chats menu' }).click()
+  await page.getByText(/^Lock now$/i).click()
+  await expect.poll(async () => (await page.evaluate(() => (globalThis as unknown as { dockFake: Fake }).dockFake.open))).toBe(false)
+  expect(await gone()).toEqual(['m3', 'm2', 'm3'])
+  expect(await page.evaluate(() => (globalThis as unknown as { dockFake: Fake }).dockFake.said['dock-sam']!.messages.map((m) => m.id))).toEqual(['m1', 'm2'])
+  await page.evaluate(() => { (globalThis as unknown as { dockSlow: number }).dockSlow = 0 })
+  await change(page, { open: true })
+  if (name === 'phone') await row(page, 'Locked').click()
+  await page.getByRole('button', { name: 'Unlock' }).click()
+  await page.getByText('Did the keys arrive?').waitFor()
+  // An app that is put away does not wait for the end of it.
+  await drop('Did the keys arrive?')
+  await page.evaluate(() => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => true }); document.dispatchEvent(new Event('visibilitychange')) })
+  await expect.poll(gone).toEqual(['m3', 'm2', 'm3', 'm1'])
+  await page.context().close()
+}, 90_000)
 
 test.skipIf(!ready)('a wrong number stays to be read when the hub has ended the request; one that ran out or was taken back goes', async () => {
   const asks: unknown[] = [REMOVE]

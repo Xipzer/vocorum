@@ -6,11 +6,14 @@
 
 import { useSyncExternalStore } from 'react'
 import { appCan, invoke } from '../native.ts'
-import { useStore } from '../store.ts'
-import type { Device, Dock, Invite, Kind, List, Said } from './shapes.ts'
+import { store, useStore } from '../store.ts'
+import type { Device, Dock, Invite, Kind, List, Message, Said } from './shapes.ts'
 
 /** What stands over the page: one at a time. */
 export type Ask = { kind: 'invite' } | { kind: 'accept' } | { kind: 'people'; dock: string } | { kind: 'undock' | 'repair' | 'forget'; dock: string } | { kind: 'anew' } | { kind: 'link'; url: string }
+
+/** A message he deleted here while Undo stands: out of sight, and in the app's store until then. `due`: it goes as soon as the chats are open. */
+type Leaving = { dock: string; id: string; at: number; due: boolean; sent: boolean; unsay: () => void }
 
 type Data = {
   /** Null until the app has said. */
@@ -27,9 +30,10 @@ type Data = {
   trouble: boolean
   ask: Ask | null
   error: string | null
+  leaving: Leaving[]
 }
 
-const EMPTY: Data = { open: null, made: false, gone: false, busy: false, list: null, said: {}, picked: null, digits: null, trouble: false, ask: null, error: null }
+const EMPTY: Data = { open: null, made: false, gone: false, busy: false, list: null, said: {}, picked: null, digits: null, trouble: false, ask: null, error: null, leaving: [] }
 export const DOCK_ROUTE = 'x:docked'
 export const OWN = 'own'
 
@@ -83,6 +87,7 @@ export async function refresh() {
     set({ said: there, list: { ...list, docks: list.docks.map((d) => (drafting.has(d.id) ? { ...d, draft: mine.get(d.id) ?? null } : d)) } })
     const id = data.picked
     if (id && id !== OWN && list.docks.some((d) => d.id === id)) await readSaid(id)
+    for (const one of data.leaving) if (one.due) void leave(one)
   } catch {
     // Locked meanwhile, or the app is busy ending: its next news says what holds.
   }
@@ -118,7 +123,7 @@ export async function readOlder(id: string) {
 
 type News = { kind: 'changed' } | { kind: 'shut' } | { kind: 'digits'; digits: string | null; seconds: number | null; for: string | null } | { kind: 'line'; trouble: { code: string } | null }
 function hear(news: News) {
-  if (news.kind === 'shut') set({ ...EMPTY, open: false, made: true, picked: data.picked })
+  if (news.kind === 'shut') set({ ...EMPTY, open: false, made: true, picked: data.picked, leaving: data.leaving })
   else if (news.kind === 'digits') set({ digits: news.digits ? { digits: news.digits, until: Date.now() + (news.seconds ?? 120) * 1000, act: news.for } : null })
   else if (news.kind === 'line') set({ trouble: news.trouble !== null })
   else if (data.open) void refresh()
@@ -152,7 +157,11 @@ async function answered(ask: Promise<'open' | 'refused' | 'gone'>) {
 }
 export const unlock = () => answered(invoke('dock_unlock'))
 export const startAnew = () => answered(invoke('dock_start_anew'))
-export const lock = () => void invoke('dock_shut').catch(() => {})
+export const lock = async () => {
+  // What he deleted goes first, as a locked app deletes nothing. It locks in any case.
+  if (data.leaving.length) await Promise.race([leaveNow(), new Promise((r) => setTimeout(r, 500))])
+  void invoke('dock_shut').catch(() => {})
+}
 
 /** One thing he does: what went wrong stands on the page, never as the app said it, and it ends in false. `then` only when it was done. */
 export async function run<T = null>(what: string, args: Record<string, unknown> = {}, then?: (r: T) => void) {
@@ -172,9 +181,41 @@ export async function run<T = null>(what: string, args: Record<string, unknown> 
 }
 
 /** Deleted here: also where he had scrolled up to it, which is not read again. */
-export function gone(dock: string, message: string) {
+function gone(dock: string, message: string) {
   const had = data.said[dock]
   if (had) set({ said: { ...data.said, [dock]: { ...had, messages: had.messages.filter((m) => m.id !== message) } } })
+}
+const stays = (one: Leaving) => set({ leaving: data.leaving.filter((l) => l !== one) })
+async function leave(one: Leaving) {
+  if (one.sent || !data.leaving.includes(one)) return
+  one.due = one.sent = true
+  await act('delete', { dock: one.dock, message: one.id }).then(() => { gone(one.dock, one.id); stays(one); return refresh() }, (e) => {
+    one.sent = false
+    // They locked meanwhile: it goes as they open.
+    if ((e as { code?: string } | null)?.code === 'shut') return
+    stays(one)
+    if (data.list?.docks.some((d) => d.id === one.dock)) set({ error: said(e) || null })
+  })
+}
+const leaveNow = () => Promise.all(data.leaving.map((one) => { one.unsay(); return leave(one) }))
+// An app put away may not run again for hours, and one that ends not at all.
+document.addEventListener('visibilitychange', () => { if (document.hidden) void leaveNow() })
+window.addEventListener('pagehide', () => void leaveNow())
+/** Out of sight at once; it goes when nobody can press Undo any more. */
+export function deleteHere(dock: string, { id, at }: Message) {
+  const one: Leaving = { dock, id, at, due: false, sent: false, unsay: store.notice('Message deleted', { label: 'Undo', run: () => { if (!one.sent) stays(one) } }) }
+  set({ leaving: [...data.leaving, one] })
+  const mine = store.data.notice, stop = store.subscribe(() => {
+    if (store.data.notice === mine) return
+    stop()
+    // Undo takes the notice away first, and is pressed after that.
+    setTimeout(() => void leave(one))
+  })
+}
+/** The last one he can see of a chat. */
+export function lastOf(d: Dock): Dock['last'] {
+  const away = data.leaving.filter((l) => l.dock === d.id)
+  return away.some((l) => l.at === d.last?.at) ? data.said[d.id]?.messages.findLast((m) => !away.some((l) => l.id === m.id)) ?? null : d.last
 }
 /** His name for someone. Beside whatever else is under way: it is typed text, and `run` takes one thing at a time. */
 export const rename = (dock: string, label: string) => void act('rename', { dock, label }).then(refresh, (e) => set({ error: said(e) || null }))

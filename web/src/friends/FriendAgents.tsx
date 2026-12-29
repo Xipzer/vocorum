@@ -7,6 +7,7 @@ import { api, ApiError, type MachineSummary, type Message } from '../api.ts'
 import { endedBy } from '../../../src/connect-words.ts'
 import { inSentence } from '../direction.ts'
 import { DestinationPicker } from '../DestinationPicker.tsx'
+import { Confirm } from '../Confirm.tsx'
 import { Dialog } from '../Dialog.tsx'
 import { FormError } from '../ErrorNote.tsx'
 import { bringIntoView } from '../follow.ts'
@@ -53,9 +54,23 @@ export function FriendAgents({ friendId, onClose }: { friendId: string; onClose:
   const friend = useStore(() => friendBy(friendId))
   const [page, setPage] = useState<'main' | 'add' | 'chat' | 'record' | Folder>('main')
   const [error, setError] = useState<string | null>(null)
+  /** Their agent is at work in it: that is asked first, as nothing brings it back. */
+  const [ending, setEnding] = useState<Folder | SharedChat | null>(null)
   const work = friend?.work
   if (!friend || !work) return null
   const run = (act: () => Promise<{ work: Work }>) => { setError(null); return act().then((now) => { keep(friendId, now); return true }, (e: unknown) => { setError(why(e)); return false }) }
+  const remove = (f: Folder | SharedChat) => {
+    setError(null)
+    return workApi.unshare(friendId, f.id, false).then((now) => {
+      keep(friendId, now)
+      const what = isChat(f) ? 'chat' : 'folder'
+      store.offerBack(isChat(f) ? 'Chat removed' : 'Folder removed', () => workApi.shareAgain(friendId, f.id).then((now) => keep(friendId, now)), `The ${what} is not back.`)
+      return true
+    }, (e: unknown) => {
+      if (e instanceof ApiError && e.status === 409) setEnding(f); else setError(why(e))
+      return false
+    })
+  }
   if (page === 'record') return <Record friend={friend} onClose={() => setPage('main')} />
   if (page === 'add') return <AddFolder friend={friend} onAdded={(f) => setPage(f ?? 'main')} onClose={() => setPage('main')} />
   if (page === 'chat') return <AddChat friend={friend} onClose={() => setPage('main')} />
@@ -70,7 +85,7 @@ export function FriendAgents({ friendId, onClose }: { friendId: string; onClose:
           <div key={f.id} className="friend-folder">
             <div><b dir="auto">{f.name}</b><small>{isChat(f) ? 'Chat, to read' : `${f.machine ? `${machineLabel(f.machine)} · ` : ''}${f.folder}`}</small></div>
             {!isChat(f) && <button type="button" className="button" aria-label={`Hidden files of ${f.name}`} onClick={() => setPage(f)}>Hidden</button>}
-            <PressButton className="button" aria-label={`Remove ${f.name}`} onPress={() => run(() => workApi.unshare(friendId, f.id))}>Remove</PressButton>
+            <PressButton className="button" aria-label={`Remove ${f.name}`} onPress={() => remove(f)}>Remove</PressButton>
           </div>
         ))}
         {work.folders.length === 0 && <p>None yet. Without one they can do nothing here.</p>}
@@ -80,6 +95,7 @@ export function FriendAgents({ friendId, onClose }: { friendId: string; onClose:
         </div>
       </>}
       <button type="button" className="button" onClick={() => setPage('record')}>What was done</button>
+      {ending && <Confirm title={`Remove “${inSentence(ending.name)}”?`} line={`What ${inSentence(friend.name)}’s agent does or asks there ends at once.`} action="Remove" icon="trash" danger onClose={() => setEnding(null)} onConfirm={() => run(() => workApi.unshare(friendId, ending.id, true))} />}
       <FormError>{error}</FormError>
     </Dialog>
   )

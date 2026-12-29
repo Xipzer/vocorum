@@ -1,6 +1,6 @@
 // A docked chat in the main pane: locked, the code to compare, the chat itself, or his own devices (dock-protocol).
 
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { ChannelsButton } from '../ChannelsButton.tsx'
 import { drawnWords, justText, textItem, TextRow } from '../copy-menu.tsx'
 import { Empty } from '../Empty.tsx'
@@ -19,7 +19,7 @@ import { offTop } from '../scroller.ts'
 import { useStore } from '../store.ts'
 import { isDesktop } from '../viewport.ts'
 import { CodeGrid, DeviceRow, whoReads } from './DockParts.tsx'
-import { deviceName, gone, keepDraft, KINDS, nameOf, openAsk, OWN, parts, personOf, pick, read, readOlder, rename, run, said as why, send, standing, stillHere, theirs, unlock, useDock } from './dock.ts'
+import { deleteHere, deviceName, keepDraft, KINDS, nameOf, openAsk, OWN, parts, personOf, pick, read, readOlder, rename, run, said as why, send, standing, stillHere, theirs, unlock, useDock } from './dock.ts'
 import type { Device, Dock, Job, Kind, Line, Message, Said } from './shapes.ts'
 import { PlainFace } from '../Avatar.tsx'
 import { directionOf, inSentence, sideBySide } from '../direction.ts'
@@ -154,7 +154,8 @@ const toldKey = (id: string) => `dock-told:${id}`
 const kindsOf = (devices: Device[]) => [...new Set(devices.map((d) => d.kind ?? 'unknown'))].sort().join(',')
 
 function DockChat({ dock, onSheet }: { dock: Dock; onSheet: (spec: SheetSpec) => void }) {
-  const words = useDock((d) => d.said[dock.id])
+  const all = useDock((d) => d.said[dock.id]), leaving = useDock((d) => d.leaving)
+  const words = useMemo(() => all && leaving.length ? { ...all, messages: all.messages.filter((m) => !leaving.some((l) => l.id === m.id)) } : all, [all, leaving])
   const trouble = useDock((d) => d.trouble)
   const other = theirs(dock)
   // Told once who can read, and again when a device of another kind is there: before anything can be written.
@@ -303,7 +304,7 @@ function Row({ dock, message, name, compact, onSheet }: { dock: Dock; message: M
     title: name,
     groups: [
       textItem(justText(message.text)),
-      [{ label: 'Delete on This Device', icon: 'trash', red: true, run: () => void run('delete', { dock: dock.id, message: message.id }, () => gone(dock.id, message.id)) }],
+      [{ label: 'Delete on This Device', icon: 'trash', red: true, run: () => deleteHere(dock.id, message) }],
     ],
   }))
   // Several devices of one person write as that person; the device is said on the name.

@@ -25,7 +25,9 @@ export const workApi = {
   /** `hidden`: files in it that look like secrets by their name, `keys`: texts with one in them. Both are empty in the room but for `show`. */
   share: (friend: string, folder: { machine: string | null; folder: string; name: string; show?: string[] }) => post<Now & { hidden: string[]; keys: string[] }>(friend, 'folders', { ...folder, machine: folder.machine ?? '' }),
   shareChat: (friend: string, chat: string) => post<Now>(friend, 'folders', { chat }),
-  unshare: (friend: string, id: string) => call<Now>(at(friend, `folders/${id}`), { method: 'DELETE' }),
+  /** 409 while their agent works or asks there, unless `ends`. */
+  unshare: (friend: string, id: string, ends: boolean) => call<Now>(at(friend, `folders/${id}${ends ? '' : '?unless=work'}`), { method: 'DELETE' }),
+  shareAgain: (friend: string, id: string) => post<Now>(friend, `folders/${id}/back`),
   answer: (friend: string, job: string, how: 'yes' | 'no' | 'stop' | 'leave' | 'back') => post<Now & { left?: Left[] }>(friend, `jobs/${job}/${how}`),
   reply: (friend: string, job: string, text: string) => post<Now>(friend, `jobs/${job}/answer`, { text }),
   changes: (friend: string, job: string) => call<{ changes: Change[] }>(at(friend, `jobs/${job}/changes`)).then((r) => r.changes),

@@ -2,7 +2,7 @@
 // on the friend's profile, one job from the question in the chat to the files taken over, and the record of it.
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import fs from 'node:fs'
-import type { Route } from 'playwright-core'
+import type { Locator, Route } from 'playwright-core'
 import os from 'node:os'
 import path from 'node:path'
 import { atRest, ready, startFold, still, type Fold } from './fold-kit.ts'
@@ -148,6 +148,47 @@ test.skipIf(!ready).each(['phone', 'desktop'] as const)('on a %s: a level, a fol
     await shot('record')
   } finally { await p.context().close() }
 }, 180_000)
+
+test.skipIf(!ready).each(['phone', 'desktop'] as const)('on a %s: Remove by a wrong press has Undo, and asks first where their agent is at work', async (size) => {
+  const phone = size === 'phone', p = await f.page(size, { theme: 'dark' }, { ...(phone && { ios: true, touch: true }) }), jobs = robin.hub.friends.jobs, there = robin.friend()
+  const tap = (b: Locator) => (phone ? b.tap() : b.click()), shot = async (what: string) => { await atRest(p); await still(p, `${size}-agents-${what}`) }
+  const names = async () => (await jobs.folders(there)).folders.map((x) => x.name)
+  try {
+    await f.go(p, `#/c/${chat}`)
+    await p.getByText('Does the shop still build?').first().waitFor()
+    await p.evaluate(async ([id, folder]) => { await fetch(`/client/friends/${id}/work/folders`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ folder, name: 'shop' }) }) }, [friend, shop])
+    await atRest(p)
+    await tap(p.locator('.message .avatar').first())
+    await tap(p.locator('.profile-body').getByRole('button', { name: /^Agents: / }))
+    const box = p.getByRole('dialog', { name: 'Robin’s agents' }), remove = box.getByRole('button', { name: 'Remove shop' })
+    await tap(remove)
+    await box.getByText('None yet. Without one they can do nothing here.').waitFor()
+    expect(await names()).toEqual([])
+    await p.getByText('Folder removed').waitFor()
+    await shot('removed')
+    await tap(p.getByRole('button', { name: 'Undo', exact: true }))
+    await remove.waitFor()
+    expect(await names()).toEqual(['shop'])
+
+    const what = `Sweep the shop on a ${size}`, j = await jobs.begin(there, (await jobs.folders(there)).folders[0]!, what)
+    await tap(remove)
+    const sure = p.getByText('What Robin’s agent does or asks there ends at once.')
+    await sure.waitFor()
+    await shot('remove-asks')
+    await p.keyboard.press('Escape')
+    await sure.waitFor({ state: 'detached' })
+    await box.waitFor()
+    expect((await jobs.look(there, j.id)).state).toBe('asked')
+    await tap(remove)
+    await sure.waitFor()
+    await atRest(p)
+    await tap(p.getByRole('alertdialog').getByRole('button', { name: 'Remove', exact: true }))
+    await box.getByText('None yet. Without one they can do nothing here.').waitFor()
+    await expect.poll(async () => (await jobs.look(there, j.id)).state).not.toBe('asked')
+    expect(await names()).toEqual([])
+    await p.evaluate(async ([id, folder]) => { await fetch(`/client/friends/${id}/work/folders`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ folder, name: 'shop' }) }) }, [friend, shop])
+  } finally { await p.context().close() }
+}, 120_000)
 
 test.skipIf(!ready)('a folder from the list of projects, Trusted, and a file both have changed', async () => {
   const p = await f.page('desktop', { theme: 'dark' }), jobs = robin.hub.friends.jobs, field = path.join(root, 'field')

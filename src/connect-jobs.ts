@@ -35,6 +35,7 @@ const FOR = 200, COMMAND = 20_000, HEAD = 20_000, TAIL = 80_000, ID = /^[a-f0-9]
 export const JOBS_OF_FRIENDS = 'friend-jobs'
 
 export type Level = 'off' | 'normal' | 'trusted'
+const MOST_SHARES = 'Up to 20 folders and chats for one friend.'
 /** `machine`: '' is the hub's own computer. `show`: files that would stay hidden, as they look like they hold a key, and that he lets be seen. */
 export type Share = { id: string; friend: string; machine: string; folder: string; name: string; show: string[]
   /** A chat in place of a folder: its words are written into the room as they are then, by the hub (thread-words.ts). */
@@ -92,6 +93,8 @@ const TRUSTED = 'No question: Trusted'
 
 export class FriendJobs {
   private shares = new Map<string, Share>()
+  /** What he took back last, with its place: a wrong press is made good (`back`). */
+  private unshared = new Map<string, { share: Share; at: number }>()
   private jobs = new Map<string, Job>()
   private going = new Map<string, Running>()
   private levels = new Map<string, Level>()
@@ -583,18 +586,41 @@ export class FriendJobs {
   }
 
   private async share(f: Friend, given: Omit<Share, 'id' | 'friend'>) {
-    if (this.sharesOf(f).length >= 20) throw new HttpError(409, 'Up to 20 folders and chats for one friend.')
+    if (this.sharesOf(f).length >= 20) throw new HttpError(409, MOST_SHARES)
     const s: Share = { id: crypto.randomBytes(12).toString('hex'), friend: f.id, ...given }
     this.shares.set(s.id, s)
-    await this.db.execute({ sql: 'INSERT INTO friend_shares (id, friend, machine, folder, name, show, chat) VALUES (?, ?, ?, ?, ?, ?, ?)', args: [s.id, s.friend, s.machine, s.folder, s.name, JSON.stringify(s.show), s.chat] })
-    await this.note(f, '', `${s.chat ? 'Chat' : 'Folder'} “${s.name}” shared with ${f.name}`)
+    await this.db.execute(this.row(s))
+    await this.sharedNow(f, s)
     return s
   }
+  private row(s: Share) { return { sql: 'INSERT INTO friend_shares (id, friend, machine, folder, name, show, chat) VALUES (?, ?, ?, ?, ?, ?, ?)', args: [s.id, s.friend, s.machine, s.folder, s.name, JSON.stringify(s.show), s.chat] } }
+  private sharedNow(f: Friend, s: Share) { return this.note(f, '', `${s.chat ? 'Chat' : 'Folder'} “${s.name}” shared with ${f.name}`) }
   private async unshare(f: Friend, s: Share, why: string) {
     for (const j of this.jobsOf(f)) if (j.share === s.id && j.side === 'gives' && !past(j.state)) await this.end(j, why)
+    this.unshared.set(s.id, { share: s, at: this.sharesOf(f).indexOf(s) })
+    if (this.unshared.size > 20) this.unshared.delete(this.unshared.keys().next().value!)
     this.shares.delete(s.id)
     await this.db.execute({ sql: 'DELETE FROM friend_shares WHERE id = ?', args: [s.id] })
     await this.note(f, '', `${s.chat ? 'Chat' : 'Folder'} “${s.name}” is not shared any more`)
+    this.told(f)
+  }
+  /** Taken back by a wrong press: the same one again, in its place, with what he lets them see. */
+  private async shareAgain(f: Friend, id: string) {
+    const was = this.unshared.get(id), s = was?.share
+    if (!s || s.friend !== f.id) throw new HttpError(410, 'Add it again.')
+    if (f.state !== 'on') throw new HttpError(409, 'You are not connected.')
+    if (s.chat && !await this.hub.passes.threadOf(s.chat)) throw new HttpError(410, 'This chat was deleted.')
+    this.unshared.delete(id)
+    // Added anew meanwhile: that one stands.
+    const now = this.sharesOf(f)
+    if (now.some((o) => o.machine === s.machine && o.folder === s.folder && o.chat === s.chat)) return
+    if (now.length >= 20) throw new HttpError(409, MOST_SHARES)
+    // They stand in the order they are read in.
+    const all = now.toSpliced(was.at, 0, s)
+    for (const one of now) this.shares.delete(one.id)
+    for (const one of all) this.shares.set(one.id, one)
+    await this.db.batch([{ sql: 'DELETE FROM friend_shares WHERE friend = ?', args: [f.id] }, ...all.map((one) => this.row(one))], 'write')
+    await this.sharedNow(f, s)
     this.told(f)
   }
   /** A chat was deleted. */
@@ -647,9 +673,12 @@ export class FriendJobs {
     if (what === 'folders' && method === 'DELETE' && id && !act) {
       const s = this.shares.get(id)
       if (!s || s.friend !== f.id) throw new HttpError(404, 'Not found')
+      // What works there can't be brought back: asked first by the page, as only here it is known for sure.
+      if (url.searchParams.get('unless') === 'work' && this.jobsOf(f).some((j) => j.share === s.id && j.side === 'gives' && !past(j.state))) throw new HttpError(409, 'Their agent works there.')
       await this.unshare(f, s, `The ${s.chat ? 'chat' : 'folder'} is not shared any more`)
       return this.shown(f)
     }
+    if (what === 'folders' && method === 'POST' && id && act === 'back') { await this.shareAgain(f, id); return this.shown(f) }
     if (what === 'record' && method === 'GET' && !id) return this.record(f)
     if (what === 'jobs' && id) {
       const j = this.jobs.get(id)

@@ -54,6 +54,8 @@ export function DockAsks() {
   const [asks, setAsks] = useState<Asked[]>([])
   // The one he is answering, or whose end he has not read yet: it stays when the hub no longer names it.
   const kept = useRef<string | null>(null)
+  // Closed without an answer: it stands at the hub until it runs out, and is not brought before him again unasked.
+  const [aside, setAside] = useState<ReadonlySet<string>>(new Set())
   useEffect(() => {
     if (!on) return
     let live = true
@@ -64,11 +66,23 @@ export function DockAsks() {
     const off = store.onEvent((t) => { if (t === 'DOCK_ASK' || t === 'RESYNC') look() })
     return () => { live = false; off() }
   }, [on])
-  const ask = asks[0]
-  return ask ? <AskDialog key={ask.id} ask={ask} kept={kept} onDone={() => setAsks((all) => all.filter((a) => a.id !== ask.id))} /> : null
+  const ask = asks.find((a) => !aside.has(a.id))
+  const put = (id: string) => {
+    if (kept.current === id) kept.current = null
+    setAside((had) => new Set([...had, id]))
+    store.notice('Not answered yet', { label: 'Answer', run: () => {
+      // How long it still has is the hub's to say, and whether it is there at all.
+      void call<{ asks: Asked[] }>('/client/docks/asks').then((r) => {
+        setAsks(r.asks)
+        setAside((had) => new Set([...had].filter((one) => one !== id)))
+        if (!r.asks.some((a) => a.id === id)) store.fail('This request is over.')
+      }, store.failed)
+    } }, { plain: true })
+  }
+  return ask ? <AskDialog key={ask.id} ask={ask} kept={kept} onAside={() => put(ask.id)} onDone={() => setAsks((all) => all.filter((a) => a.id !== ask.id))} /> : null
 }
 
-function AskDialog({ ask, kept, onDone }: { ask: Asked; kept: React.RefObject<string | null>; onDone: () => void }) {
+function AskDialog({ ask, kept, onAside, onDone }: { ask: Asked; kept: React.RefObject<string | null>; onAside: () => void; onDone: () => void }) {
   const [digits, setDigits] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -104,7 +118,7 @@ function AskDialog({ ask, kept, onDone }: { ask: Asked; kept: React.RefObject<st
     }
   }
   return (
-    <Dialog title={`${inSentence(from.name)} asks you to confirm`} className="dock-dialog dock-ask" onClose={over ? onDone : no} onSubmit={() => { if (!over && digits.length === 2 && !busy) void yes() }}
+    <Dialog title={`${inSentence(from.name)} asks you to confirm`} className="dock-dialog dock-ask" onClose={over ? onDone : onAside} onSubmit={() => { if (!over && digits.length === 2 && !busy) void yes() }}
       footer={over ? <button type="button" className="button" onClick={onDone}>Close</button> : <>
         <button type="button" className="button danger" disabled={busy} onClick={no}>That wasn’t me</button>
         <button className="button success" disabled={digits.length !== 2} aria-disabled={busy || undefined}><Waits on={busy} failed={!!error}>Confirm</Waits></button>
