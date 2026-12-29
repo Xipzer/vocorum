@@ -9,16 +9,16 @@
 
 #![cfg_attr(not(target_os = "ios"), allow(dead_code))]
 
-use std::collections::HashMap;
+use std::collections::VecDeque;
 use std::future::Future;
 use std::io::Write;
 use std::path::Path;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use reqwest::StatusCode;
 use tauri::ipc::Channel;
-use tokio::sync::Notify;
+use tokio::sync::{watch, Notify};
 
 use crate::homes::Home;
 use crate::photos::CANCELLED;
@@ -74,21 +74,50 @@ async fn fetch<A: Future<Output = Option<Answer>>>(to: &Path, free: Option<u64>,
   }
 }
 
-fn stops() -> std::sync::MutexGuard<'static, HashMap<String, Arc<Notify>>> {
-  static STOPS: OnceLock<Mutex<HashMap<String, Arc<Notify>>>> = OnceLock::new();
-  STOPS.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner())
+type Done = Result<(), String>;
+
+#[derive(Clone)]
+struct Export {
+  name: String,
+  stop: Arc<Notify>,
+  answer: watch::Receiver<Option<Done>>,
 }
 
-/// `work`, until it is cancelled by its name.
-async fn until_cancelled<T>(name: String, work: impl Future<Output = Result<T, String>>) -> Result<T, String> {
-  let stop = Arc::new(Notify::new());
-  stops().insert(name.clone(), stop.clone());
+/// Among the last exports, also those that are over. One of that name was there already: that one.
+fn noted(one: Export) -> Option<Export> {
+  static LAST: Mutex<VecDeque<Export>> = Mutex::new(VecDeque::new());
+  let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+  if let Some(had) = last.iter().find(|had| had.name == one.name) {
+    return Some(had.clone());
+  }
+  last.push_back(one);
+  if last.len() > 100 {
+    last.pop_front();
+  }
+  None
+}
+
+/// `work`, until it is cancelled by its name. A call that the web view breaks off is sent once more by the page (calls.rs), with
+/// the same name: it begins nothing and gets the first one's answer, also when that was cancelled or is over.
+async fn once(name: String, work: impl Future<Output = Done>) -> Done {
+  let (stop, (tell, answer)) = (Arc::new(Notify::new()), watch::channel(None));
+  if let Some(mut had) = noted(Export { name, stop: stop.clone(), answer }) {
+    return had.answer.wait_for(Option::is_some).await.ok().and_then(|done| done.clone()).unwrap_or(Err(CANCELLED.into()));
+  }
   let done = tokio::select! {
     done = work => done,
     _ = stop.notified() => Err(CANCELLED.into()),
   };
-  stops().remove(&name);
+  tell.send_replace(Some(done.clone()));
   done
+}
+
+/// It may be here before the export: then that does not begin.
+fn cancel(name: String) {
+  let answer = watch::channel(Some(Err(CANCELLED.into()))).1;
+  if let Some(had) = noted(Export { name, stop: Default::default(), answer }) {
+    had.stop.notify_one();
+  }
 }
 
 /// Two pages may name theirs alike.
@@ -100,16 +129,14 @@ fn named(home: &Home, token: &str) -> String {
 pub async fn export_file(home: Home, path: String, token: String, news: Channel<serde_json::Value>) -> Result<(), String> {
   let name = crate::attachment(&path).ok_or("gone")?.1;
   #[cfg(target_os = "ios")]
-  return until_cancelled(named(&home, &token), ios::export(&home, &path, &name, &news)).await;
+  return once(named(&home, &token), ios::export(&home, &path, &name, &news)).await;
   #[cfg(not(target_os = "ios"))]
   Err((name, home, token, news, "The share sheet is only in the iPhone and iPad app.").4.into())
 }
 
 #[tauri::command]
 pub fn export_cancel(home: Home, token: String) {
-  if let Some(stop) = stops().get(&named(&home, &token)) {
-    stop.notify_one();
-  }
+  cancel(named(&home, &token));
 }
 
 #[cfg(target_os = "ios")]
@@ -158,6 +185,7 @@ mod ios {
 mod tests {
   use super::*;
   use std::cell::{Cell, RefCell};
+  use std::sync::atomic::{AtomicUsize, Ordering};
 
   fn place(name: &str) -> std::path::PathBuf {
     std::env::temp_dir().join(format!("vocorum-export-{name}-{}", std::process::id()))
@@ -224,17 +252,49 @@ mod tests {
     std::fs::remove_file(&to).unwrap();
   }
 
+  /// The page sends a call that the web view broke off once more (calls.rs).
+  #[tokio::test]
+  async fn a_call_sent_once_more_begins_nothing_whether_the_first_still_runs_was_cancelled_or_is_over() {
+    let begun = AtomicUsize::new(0);
+    let work = |done: Result<(), String>, ms| {
+      let begun = &begun;
+      async move {
+        begun.fetch_add(1, Ordering::SeqCst);
+        tokio::time::sleep(Duration::from_millis(ms)).await;
+        done
+      }
+    };
+    let late = async |ms| tokio::time::sleep(Duration::from_millis(ms)).await;
+    // Cancelled while the call was broken.
+    let (first, _) = tokio::join!(once("again 1".into(), work(Ok(()), 5000)), async { late(20).await; cancel("again 1".into()) });
+    assert_eq!(first, Err(CANCELLED.to_string()));
+    assert_eq!(once("again 1".into(), work(Ok(()), 0)).await, Err(CANCELLED.to_string()));
+    assert_eq!(begun.swap(0, Ordering::SeqCst), 1);
+    // Cancelled with both on their way.
+    let both = async { tokio::join!(once("again 2".into(), work(Ok(()), 5000)), async { late(20).await; once("again 2".into(), work(Ok(()), 5000)).await }, async { late(40).await; cancel("again 2".into()) }) };
+    let (first, second, _) = tokio::time::timeout(Duration::from_secs(2), both).await.expect("one goes on");
+    assert_eq!((first, second), (Err(CANCELLED.to_string()), Err(CANCELLED.to_string())));
+    assert_eq!(begun.swap(0, Ordering::SeqCst), 1);
+    // Not cancelled: one file, one sheet, and the answer of the first.
+    let (first, second) = tokio::join!(once("again 3".into(), work(Err("full".into()), 60)), async { late(20).await; once("again 3".into(), work(Ok(()), 0)).await });
+    assert_eq!((first, second), (Err("full".to_string()), Err("full".to_string())));
+    assert_eq!(once("again 3".into(), work(Ok(()), 0)).await, Err("full".to_string()));
+    assert_eq!(begun.swap(0, Ordering::SeqCst), 1);
+    // The cancel overtook the call.
+    cancel("again 4".into());
+    assert_eq!(once("again 4".into(), work(Ok(()), 0)).await, Err(CANCELLED.to_string()));
+    assert_eq!(begun.load(Ordering::SeqCst), 0);
+  }
+
   #[tokio::test]
   async fn a_cancel_ends_the_one_it_names() {
-    let stands = |name: &str| tokio::spawn(until_cancelled::<()>(name.into(), std::future::pending()));
+    let stands = |name: &str| tokio::spawn(once(name.into(), std::future::pending()));
     let (one, two) = (stands("main one"), stands("main two"));
-    while stops().len() < 2 {
-      tokio::task::yield_now().await;
-    }
-    stops()["main one"].notify_one();
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    cancel("main one".into());
     assert_eq!(one.await.unwrap(), Err(CANCELLED.to_string()));
-    assert!(!two.is_finished() && stops().len() == 1);
+    assert!(!two.is_finished());
     two.abort();
-    assert_eq!(until_cancelled("main three".into(), async { Ok(3) }).await, Ok(3));
+    assert_eq!(once("main three".into(), async { Ok(()) }).await, Ok(()));
   }
 }
