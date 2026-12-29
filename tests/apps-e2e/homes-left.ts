@@ -779,15 +779,16 @@ export async function left(kit: Kit, sh: (script: string) => string) {
     }
     const film = (early: boolean, then?: () => Promise<unknown>) => goes(early, 'Video', 1, 1, 10_000_000, FAR, then)
     // A film of 26 MB, most of it up as he leaves, and the line so slow by then that the app knows it (`--only waits`).
-    const slow = (rate: number) => async () => { line.is(rate, true, 60); await sleep(12_000) }
+    // A piece of 4 MB takes 8 s there, and the app reckons over 10: after 12 s the fast line still counts, after 20 not.
+    const slow = (rate: number, seconds = 12) => async () => { line.is(rate, true, 60); await sleep(seconds * 1000) }
     await test('waits: the app would need 45 s more: iOS goes on where the app stops, without a pause', async () => {
       const { still, said } = await goes(false, 'Video', 1, 0, 12_000_000, FAR, undefined, slow(250_000))
       assert.ok(still < 4000, said)
       return said
     })
-    await test('waits: the app needs 21 s more: it brings it to its end by itself', async () => {
-      const { all, sum, said } = await goes(false, 'Video', 1, 0, 9_500_000, FAR, undefined, slow(500_000))
-      assert.ok(all < sum * 1.08, said)
+    await test('waits: the app needs 22 s more and knows it: iOS does not even ask', async () => {
+      const { all, sum, said } = await goes(false, 'Video', 1, 0, 5_800_000, FAR, async () => line.is(450_000, true, 60), slow(520_000, 20))
+      assert.ok(all < sum * 1.08 && !/asked|let go/.test(said), said)
       return said
     })
     // As he leaves it looks like 29 s, so iOS may begin at 20. It asks, and by then the app is nearly through.
@@ -799,11 +800,11 @@ export async function left(kit: Kit, sh: (script: string) => string) {
     // The early one's connection is there still as the other may begin, some two seconds before the app has it up. What iOS begins
     // on it goes without a question, and carries all that was missing as he left: this says what that costs.
     await test('waits: after an early one that stood, over its line, with a file nearly up', async () => {
-      const { said } = await goes(true, 'Video', 1, 0, 5_500_000, FAR, async () => {
-        line.is(725_000, true, 60)
+      const { said } = await goes(true, 'Video', 1, 0, 4_000_000, FAR, async () => {
+        line.is(650_000, true, 60)
         line.newStands(true)
         setTimeout(() => line.goesOn(), 9000)
-      }, slow(500_000))
+      }, slow(400_000, 25))
       assert.match(said, /early stood/)
       return `${said.includes('unasked') ? 'iOS did not ask' : 'iOS asked, or never began it'}; ${said}`
     })

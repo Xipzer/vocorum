@@ -1400,11 +1400,13 @@ fn waited(up: &Arc<Up>, left: Duration) {
   }
 }
 
-/// Whether the app brings one of these to its end within `left`, by what is missing and how fast it went of late.
+/// Whether the app brings one of these to its end within `left`, by what is missing and how fast it went of late. One the hub has
+/// all of is nearly there: only the last word is missing.
 fn one_is_soon_up(label: &str, these: &[Arc<Up>], left: Duration) -> bool {
   // The page's own files nobody sends while he is away.
-  let rests: Vec<_> = these.iter().filter(|up| up.number.is_none() && !up.waits()).map(|up| up.lacks()).filter(|rest| *rest > 0).collect();
-  speed(label).is_some_and(|rate| rests.iter().any(|rest| (*rest * rests.len() as u64) as f64 / rate < left.saturating_sub(SPARE).as_secs_f64()))
+  let rests: Vec<_> = these.iter().filter(|up| up.number.is_none() && !up.waits()).map(|up| up.lacks()).collect();
+  let (left, go) = (left.saturating_sub(SPARE).as_secs_f64(), rests.iter().filter(|rest| **rest > 0).count() as u64);
+  left > 0.0 && (rests.contains(&0) || speed(label).is_some_and(|rate| rests.iter().any(|rest| (*rest * go) as f64 / rate < left)))
 }
 
 #[cfg_attr(not(target_os = "ios"), allow(dead_code))]
@@ -3721,6 +3723,39 @@ mod tests {
     within(3, || let_go(&hub)).await;
     assert!(!sleeping());
     ios_brings(&hub, runs).await;
+  }
+
+  /// The app has only the last word to say, and the hub to answer it.
+  #[tokio::test]
+  async fn what_the_hub_has_all_of_is_not_let_go() {
+    let _one = alone().await;
+    let (whole, long) = (film("whole u"), film("whole long"));
+    leaves();
+    gone();
+    within(2, || GIVES.load(Ordering::SeqCst) == 0 && has("send whole u") && has("send whole long")).await;
+    whole.has(10);
+    paces().entry("whole".into()).or_default().last = Some((Instant::now(), 0.1));
+    left_ago(21);
+    early("whole u", News::Waits(4000));
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert!(!whole.0.handed.load(Ordering::SeqCst) && !long.0.handed.load(Ordering::SeqCst), "{:?}", said());
+    // The other one, as soon as that is over.
+    drop(whole);
+    early("whole long", News::Waits(3500));
+    assert!(long.0.handed.load(Ordering::SeqCst) && !has("go whole u"), "{:?}", said());
+    back();
+
+    // Its answer does not come: iOS gets it before the app is stopped.
+    let whole = film("whole again");
+    leaves();
+    gone();
+    within(2, || GIVES.load(Ordering::SeqCst) == 0 && has("send whole again")).await;
+    whole.has(10);
+    left_ago(21);
+    early("whole again", News::Waits(2000));
+    assert!(!whole.0.handed.load(Ordering::SeqCst), "{:?}", said());
+    within(2, || whole.0.handed.load(Ordering::SeqCst)).await;
+    assert!(!sleeping() && has("go whole again"), "{:?}", said());
   }
 
   #[tokio::test(flavor = "multi_thread")]
