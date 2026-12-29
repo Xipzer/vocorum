@@ -21,7 +21,12 @@ export function OneConversation({ channel }: { channel: Channel }) {
   const open = useRef(true)
   const feedback = useFeedback({ latestOnly: true, target: `conversation:${channel.id}` })
   // Refused (he may not): no row. No answer: none until the hub is back.
-  const read = () => void api.channelConversation(channel.id).then((said) => { if (open.current) { setNow(said); setUnread(false) } }, (e) => { if (open.current) setUnread(!refused(e)) })
+  // His presses so far. What was asked before one says how it was before it, whenever it answers.
+  const presses = useRef(0)
+  const read = () => {
+    const asked = presses.current, stands = () => open.current && asked === presses.current
+    void api.channelConversation(channel.id).then((said) => { if (stands()) { setNow(said); setUnread(false) } }, (e) => { if (stands()) setUnread(!refused(e)) })
+  }
   useEffect(() => {
     open.current = true
     read()
@@ -34,6 +39,7 @@ export function OneConversation({ channel }: { channel: Channel }) {
   const name = machineName(now.machine)
   const why = now.state === 'away' ? `${inSentence(name)} is off or not connected.` : now.state === 'old' ? `Update ${inSentence(name)} to use this.` : null
   const choose = async (on: boolean) => {
+    presses.current++
     setSaving(true)
     await feedback.run(async () => {
       const said = await api.channelConversation(channel.id, on).catch((e) => { if (hubAway(e) && open.current) read(); throw e })

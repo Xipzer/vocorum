@@ -3,7 +3,7 @@
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { behaviour, ready, startFold, still, type Fold } from './fold-kit.ts'
 import { folderKimaki } from './folder-kimaki.ts'
-import { rewriteState } from './helpers.ts'
+import { pairedDevice, rewriteState } from './helpers.ts'
 
 let f: Fold, desk: Awaited<ReturnType<typeof folderKimaki>>
 beforeAll(async () => {
@@ -65,6 +65,33 @@ test.skipIf(!behaviour)('chosen on one device, the same page open on another say
   await expect.poll(() => there.sw.getAttribute('aria-checked'), { timeout: 3000 }).toBe('true')
   desk.modes.set(f.demo.kimaki.id, false)
   for (const { p } of [here, there]) await p.context().close()
+}, 60_000)
+
+test.skipIf(!behaviour)('what was asked before a press does not take the press back', async () => {
+  desk.modes.set(f.demo.kimaki.id, false)
+  const { p, sw } = await edit()
+  await sw.waitFor()
+  let answer = () => {}, answered = false
+  await p.route('**/coordinator', async (r) => {
+    if (r.request().method() !== 'GET') return r.fallback()
+    const was = await r.fetch()
+    await new Promise<void>((go) => { answer = go })
+    await r.fulfill({ response: was })
+    answered = true
+  })
+  // Another device of his changed something: the page asks anew, and is answered after his press.
+  const asks = p.waitForRequest('**/coordinator'), other = await pairedDevice(f.hub, 'Pier desk')
+  await other.json(`/client/channels/${f.demo.kimaki.id}/coordinator`, { method: 'PUT', json: { on: false } })
+  await asks
+  await sw.click()
+  await expect.poll(() => desk.modes.get(f.demo.kimaki.id)).toBe(true)
+  await expect.poll(() => sw.getAttribute('aria-disabled')).toBeNull()
+  answer()
+  await expect.poll(() => answered).toBe(true)
+  await p.waitForTimeout(300)
+  expect(await sw.getAttribute('aria-checked')).toBe('true')
+  desk.modes.set(f.demo.kimaki.id, false)
+  await p.context().close()
 }, 60_000)
 
 test.skipIf(!behaviour)('a computer that went away meanwhile: the switch goes back and says why', async () => {
