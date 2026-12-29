@@ -50,7 +50,13 @@ export async function startWay({ looks = 0, build = 900, tries = 500, leaves = 4
   for (const dir of Object.values(app)) fs.cpSync(webDir, dir, { recursive: true })
   const next = path.join(app[SCREENS.new]!, 'index.html'), html = fs.readFileSync(next, 'utf8')
   const entry = /src="(\/assets\/[^"]+\.js)"/.exec(html)![1]!, renamed = entry.replace(/\.js$/, '-next.js')
-  fs.copyFileSync(path.join(app[SCREENS.new]!, entry), path.join(app[SCREENS.new]!, renamed))
+  fs.renameSync(path.join(app[SCREENS.new]!, entry), path.join(app[SCREENS.new]!, renamed))
+  // A part that is read later asks for the first one by its name: by the old one it would bring in a second app.
+  const assets = path.join(app[SCREENS.new]!, 'assets')
+  for (const file of fs.readdirSync(assets).filter((name) => name.endsWith('.js'))) {
+    const at = path.join(assets, file), code = fs.readFileSync(at, 'utf8')
+    if (code.includes(path.basename(entry))) fs.writeFileSync(at, code.replaceAll(path.basename(entry), path.basename(renamed)))
+  }
   fs.writeFileSync(next, html.replace(entry, renamed))
 
   const bundles = path.join(root, 'bundles')
