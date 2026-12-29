@@ -32,9 +32,8 @@ async function notices(levels: Levels, gap: number) {
       view: async () => ({ listed: new Map([[channel.id, 1n]]) }) }, presence: { doNotDisturb: () => false },
     store: { notificationSettings: async (id: string) => settings(levels, id), notificationSettingsNow: (id: string) => settings(levels, id),
       currentAppSession: () => true, pushSubscriptions: async () => [], listDevices: async () => viewers.map((id) => ({ id: `local-${id}`, userId: id, kind: 'app', createdAt: Date.now() })), db: { batch: async () => ({}) } }, userOf: (d: { userId: string }) => d.userId,
-    twin: { prisma: {
+    twin: { members: { list: async () => members }, users: { get: async () => new Map(viewers.map((id) => [id, { id, bot: false }])) }, prisma: {
       channel: { findUnique: async () => ({ id: channel.id, name: channel.name, guildId: guild.id, parentId: null }) },
-      guildMember: { findMany: async () => members },
       role: { findMany: async () => [{ id: '130', name: 'Readers', guildId: guild.id }] },
       user: { findMany: async () => viewers.map((id) => ({ id, username: `Reader ${id}`, globalName: null })) },
       message: { findUnique: async ({ where }: { where: { id: string } }) => ({
