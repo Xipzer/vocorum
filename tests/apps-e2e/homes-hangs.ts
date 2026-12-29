@@ -125,23 +125,30 @@ export async function hangs(kit: Kit, phone: { ready(): Promise<void>; touch(): 
   await kit.open(true)
   await signedIn()
   // One film stands in the page for all that follows: without it nothing here would come into question.
-  await check('a film is open in the page', async () => {
-    await on('own', '(window.__parts = [], 1)')
-    for (let i = 0; i < film.length; i += 400_000) await on('own', `(window.__parts.push('${film.slice(i, i + 400_000)}'), 1)`)
-    await on('own', `(() => {
+  const opensFilm = async (page: 'own' | 'further') => {
+    await on(page, '(window.__parts = [], 1)')
+    for (let i = 0; i < film.length; i += 400_000) await on(page, `(window.__parts.push('${film.slice(i, i + 400_000)}'), 1)`)
+    await on(page, `(() => {
       const beside = document.createElement('video'), file = new Blob([Uint8Array.from(atob(window.__parts.join('')), (c) => c.charCodeAt(0))], { type: 'video/webm' })
       Object.assign(beside, { muted: true, loop: true, src: URL.createObjectURL(file) })
       beside.style.cssText = 'position:fixed;right:0;bottom:0;width:200px;pointer-events:none'
       document.body.append(beside)
       return beside.play().then(() => 1)
     })()`)
-  })
+  }
+  await check('a film is open in the page', () => opensFilm('own'))
   await check('a page that works hard for forty seconds stays, and the hub hears how long it stood', async () => {
     const told = await stays(true, () => on('own', '(setTimeout(() => { for (const end = Date.now() + 40000; Date.now() < end;); }, 50), 1)'))
     await until('how long', () => said().some((reason) => /^answered after [34]\d s/.test(reason)))
     return told
   })
   await check('so does one that waits for his answer to a dialog', () => stays(true, () => on('own', `(setTimeout(() => alert('x'), 50), 1)`), answersDialog))
+  // The app asks 3 seconds after his press, and looks a second later at what it heard.
+  await check('and one whose dialog opens right after it has answered the app', () => stays(true, async () => {
+    await on('own', `(setTimeout(() => alert('x'), 3500), 1)`)
+    await press()
+    await sleep(5000)
+  }, answersDialog))
   await check('one whose hub is slow', () => stays(false, async () => {
     await box.write('slow')
     holds = true
@@ -168,15 +175,37 @@ export async function hangs(kit: Kit, phone: { ready(): Promise<void>; touch(): 
     assert.equal((await state('own'))!.born, was, 'another page')
     assert.deepEqual(said().slice(from), [])
   })
-  // Minimised or behind another hub's page he sees none of it: nothing is asked then.
+  // Behind another hub's page he sees none of it, as in a minimised window: nothing is asked then.
+  const show = (id: string) => on('further', `window.__TAURI_INTERNALS__.invoke('hub_show', { id: '${id}' }).then(() => 1, () => 1)`)
+  let further = ''
   await check('a page out of sight is not asked', async () => {
     const was = (await state('own'))!.born, from = said().length
     await on('own', `window.__TAURI_INTERNALS__.invoke('hub_add', ${JSON.stringify({ link: await kit.B.link('of B'), name: 'Bob' })}).then(() => 1)`)
     await until('the further hub signed in', async () => (await state('further'))?.text.includes('work'), 60)
+    further = (await kit.list()).find((h) => !h.own)!.id
     await on('own', '(setTimeout(() => { for (const end = Date.now() + 40000; Date.now() < end;); }, 50), 1)')
     for (const end = Date.now() + 45_000; Date.now() < end; await sleep(5000)) await press()
     await until('its answer', lives, 60)
     assert.equal((await state('own'))!.born, was, 'another page')
     assert.deepEqual(said().slice(from), [])
   })
+  await check('a dialog still waits for him when he has been away from the page and is back', async () => {
+    await show('own')
+    return stays(true, async () => {
+      await on('own', `(setTimeout(() => alert('x'), 50), 1)`)
+      await sleep(1000)
+      await press()
+      await sleep(5000)
+      await show(further)
+      await sleep(4000)
+      await show('own')
+      await sleep(1000)
+    }, answersDialog)
+  })
+  // The other page answers once and stands still from then on, in a dialog with a film open: to the app it is as one that a film stopped.
+  await check('a page that works hard stays beside another hub’s that stands still', () => stays(true, async () => {
+    await opensFilm('further')
+    await on('further', `(setTimeout(() => alert('x'), 5500), 1)`)
+    await on('own', '(setTimeout(() => { for (const end = Date.now() + 50000; Date.now() < end;); }, 50), 1)')
+  }))
 }

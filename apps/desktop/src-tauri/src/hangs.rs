@@ -29,7 +29,8 @@ const LATE: Duration = Duration::from_secs(3);
 #[derive(Default)]
 pub struct Hangs {
   looks: AtomicBool,
-  /// A dialog of the page has waited for him since it last answered.
+  /// A dialog of the page has waited for him since it last answered. One that is still open as he leaves the window is there when
+  /// he comes back.
   dialog: AtomicBool,
 }
 
@@ -72,10 +73,12 @@ async fn turn(home: &Home, ask: bool, answered: &Answered) -> Option<(bool, Stri
     }
     // On Linux the other hubs' pages too: a process that is not quiet has to be one of theirs (`Still`).
     for page in shell(&home.app).all().into_iter().filter(|page| ask && window.is_some() && (cfg!(target_os = "linux") || page.label == home.label)) {
-      let (answered, label) = (answered.clone(), page.label.clone());
+      let (answered, of) = (answered.clone(), page.clone());
       let heard = move |said: String| {
         if said == "1" {
-          answered.lock().unwrap_or_else(|e| e.into_inner()).insert(label.clone());
+          // Here, where a dialog is heard too: one that opens right after this answer waits for him.
+          of.hangs.dialog.store(false, Ordering::SeqCst);
+          answered.lock().unwrap_or_else(|e| e.into_inner()).insert(of.label.clone());
         }
       };
       let _ = page.window().map(|window| window.eval_with_callback("1", heard));
@@ -105,12 +108,7 @@ async fn looks(home: &Home, stood: u32) {
     tokio::time::sleep(BEAT).await;
     let answers = answered.lock().unwrap_or_else(|e| e.into_inner()).clone();
     let seen = !matches!(turned, Some((false, _)));
-    let here = answers.contains(&home.label);
-    if here || !seen {
-      // One that is still open as he leaves the window is there when he comes back.
-      if here {
-        home.hangs.dialog.store(false, Ordering::SeqCst);
-      }
+    if answers.contains(&home.label) || !seen {
       if let Some((told, stood)) = told {
         let how = if seen { "answered" } else { "left" };
         reports::event(home, "stood-still", format!("{how} after {} s", Instant::now().duration_since(told).as_secs() + u64::from(stood))).await;
