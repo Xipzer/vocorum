@@ -6,7 +6,9 @@
 import { useEffect, type RefObject } from 'react'
 import { boxWords } from './box-names.ts'
 import { takesTaps } from './dead-taps.ts'
+import { selects } from './gesture.ts'
 import { layerOpen } from './layers.ts'
+import { listen } from './perf.ts'
 import { isDesktop, isPhone, keepCaret } from './viewport.ts'
 
 let pane: Element | null = null
@@ -84,6 +86,21 @@ export function caretPoint(el: HTMLTextAreaElement, offset: number) {
   mirror.remove()
   return { x, y }
 }
+
+// The knobs at both ends of what he selected in a field stand partly outside it, and a finger takes them from further off still
+// (44 points round each end, as WebKit has it): over the message above the box, where it began a reply or opened that message's menu.
+const KNOB = 44
+if (typeof document !== 'undefined') listen(document, 'touchstart', (e) => {
+  const el = document.activeElement, t = e.touches[0]
+  if (!t || e.touches.length > 1 || !(el instanceof HTMLTextAreaElement) || el.selectionStart === el.selectionEnd) return
+  if (e.target instanceof Element && e.target.closest('button, a')) return
+  const { top, bottom } = el.getBoundingClientRect(), line = parseFloat(getComputedStyle(el).lineHeight) || 0
+  if (t.clientY < top - KNOB || t.clientY > bottom + KNOB) return
+  if ([el.selectionStart, el.selectionEnd].some((at) => {
+    const { x, y } = caretPoint(el, at)
+    return Math.abs(t.clientX - x) <= KNOB && t.clientY >= y - KNOB && t.clientY <= y + line + KNOB
+  })) selects()
+}, { capture: true, passive: true })
 
 /** The place in the field's words nearest to a point beside them, as the browser finds it for a press on them. */
 function caretNear(el: HTMLTextAreaElement, x: number, y: number) {

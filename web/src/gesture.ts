@@ -68,6 +68,11 @@ export function seize() {
   if (down && !won) win('layer')
 }
 
+/** The finger that has just come down draws a selection's end: no hold, no swipe and no scroll of ours has it. */
+export function selects() {
+  if (down && !won) win('select')
+}
+
 /** A finger came down on something on its way and stopped it there, `off` px from its place: a sheet, a drawer or a panel
  *  going back or on to another height. The touch is its move's from now on. It was nobody's while the finger lay still, so
  *  half a second later the hold of the row under it opened that row's menu, and what he held followed him no more. Less than

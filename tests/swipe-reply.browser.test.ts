@@ -34,8 +34,8 @@ afterAll(async () => { if (f) await f.stop() })
 
 // One finger on the row, as the page's own touch events (WebKit makes its touches the old way, as
 // lists): down at `from` px in from its right, moved by dx, dy over `steps` moves, lifted or not.
-const swipe = (row: Locator, { dx, dy = 0, from = 40, steps = 12, ms = 240, lift = true }: { dx: number; dy?: number; from?: number; steps?: number; ms?: number; lift?: boolean }) => row.evaluate(async (r, { dx, dy, from, steps, ms, lift }) => {
-  const b = r.getBoundingClientRect(), x = b.right - from, y = b.top + Math.min(b.height / 2, 24)
+const swipe = (row: Locator, { dx, dy = 0, from = 40, steps = 12, ms = 240, lift = true, at: put }: { at?: { x: number; y: number }; dx: number; dy?: number; from?: number; steps?: number; ms?: number; lift?: boolean }) => row.evaluate(async (r, { dx, dy, from, steps, ms, lift, put }) => {
+  const b = r.getBoundingClientRect(), x = put?.x ?? b.right - from, y = put?.y ?? b.top + Math.min(b.height / 2, 24)
   const target = document.elementFromPoint(x, y)!
   const doc = document as unknown as { createTouch?: (...a: unknown[]) => Touch; createTouchList?: (...t: Touch[]) => TouchList }
   const old = (() => { try { new Touch({ identifier: 1, target, clientX: 0, clientY: 0 }); return false } catch { return true } })()
@@ -56,7 +56,7 @@ const swipe = (row: Locator, { dx, dy = 0, from = 40, steps = 12, ms = 240, lift
   const end = () => { point('pointerup', ax, ay); fire('touchend', [], [at]) }
   if (lift) end()
   else (window as unknown as { __lift?: () => void }).__lift = end
-}, { dx, dy, from, steps, ms, lift })
+}, { dx, dy, from, steps, ms, lift, put })
 const liftFinger = (p: Page) => p.evaluate(() => { const w = window as unknown as { __lift?: () => void }; w.__lift?.(); delete w.__lift })
 
 async function open(size: Size, ios: boolean) {
@@ -101,6 +101,38 @@ for (const [mode, size, ios] of MODES) {
       await expect.poll(() => shift(row), { timeout: 2000 }).toBe(rest)
       await expect.poll(() => row.locator('.reply-swipe').count(), { timeout: 2000 }).toBe(0)
       expect.soft({ menus: await p.locator('.sheet[role=menu]').count(), members: await members(p).count() }).toEqual({ menus: 0, members: 0 })
+    } finally { await p.context().close() }
+  }, 60_000)
+
+  test.skipIf(!ready)(`${mode}: the knob of what is selected in the box keeps its finger, over a message too`, async () => {
+    const { p } = await open(size, ios)
+    try {
+      const box = p.locator('.composer textarea').first()
+      // Scrolled up a little, words of a message reach down to the box.
+      await p.locator('.chat-history').evaluate((el) => el.scrollBy({ top: -60, behavior: 'instant' }))
+      await p.waitForTimeout(300)
+      await box.fill('Words to select')
+      await box.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(0, 10))
+      const at = await box.evaluate((el) => {
+        const line = el.getBoundingClientRect().top + parseFloat(getComputedStyle(el).paddingTop), list = document.querySelector('.chat-history')!.getBoundingClientRect()
+        return { x: el.getBoundingClientRect().left + 100, y: Math.max(line - 42, list.bottom - 6), top: line }
+      })
+      expect(at.top - at.y, 'it lies at the knob').toBeLessThanOrEqual(44)
+      const under = await p.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.closest('.message[data-reply]')?.id, at)
+      expect(under, 'and on a message').toBeTruthy()
+      const last = p.locator(`#${under}`)
+      const rest = await shift(last)
+      await swipe(last, { at, dx: -90, lift: false })
+      expect.soft(await shift(last)).toBe(rest)
+      await liftFinger(p)
+      // Held still there it opens no menu either.
+      await swipe(last, { at, dx: 0, ms: 700 })
+      expect.soft(await p.locator('.sheet[role=menu]').count()).toBe(0)
+      expect.soft(await replying(p).count()).toBe(0)
+      // Nothing selected, it is the message's again.
+      await box.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(3, 3))
+      await swipe(last, { at, dx: -110 })
+      await replying(p).waitFor({ timeout: 3000 })
     } finally { await p.context().close() }
   }, 60_000)
 
