@@ -2,7 +2,7 @@
 // name, for the hub's owner alone, and one press that ends it (helper-access-contract.md). The hub works out who it
 // is; here it is only shown. It cannot be closed: it goes when nobody has such access any more.
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { api, type FullAccess } from '../api.ts'
 import { Dialog } from '../Dialog.tsx'
 import { Icon } from '../icons.tsx'
@@ -50,13 +50,13 @@ export function FullAccessLine() {
 }
 
 function People({ people, busy, onEnd, onClose }: { people: FullAccess[]; busy: string | null; onEnd: (who: FullAccess) => void; onClose: () => void }) {
-  // Ended from another device of his: nothing is left to show.
-  const none = people.length === 0
-  useEffect(() => { if (none) onClose() }, [none])
+  // Ended from another device of his: nothing is left to show, and it goes with those it showed.
+  const shown = useRef(people)
+  if (people.length) shown.current = people
   return (
-    <Dialog title="Full access" className="access-sheet" onClose={onClose}>
+    <Dialog title="Full access" className="access-sheet" gone={!people.length} onClose={onClose}>
       <ul className="access-list">
-        {people.map((p) => (
+        {shown.current.map((p) => (
           <li key={p.id}>
             <span><b dir="auto">{p.name}</b><small>{p.devices ? `Signed in on ${count(p.devices, 'device')}` : 'Not signed in yet'}</small></span>
             <StopButton disabled={!!busy} on={busy === p.id} onClick={() => onEnd(p)}>End access</StopButton>

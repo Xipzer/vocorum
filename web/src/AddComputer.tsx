@@ -192,8 +192,10 @@ export function NewComputerLine() {
 function News({ computer, onClose }: { computer: AddedComputer; onClose: () => void }) {
   const { busy, failed, remove } = useRemoval()
   const keep = () => { void api.seenComputer(computer.name).catch(() => {}); onClose() }
+  // Answered on another device of his, or removed there.
+  const asked = useStore((d) => d.state?.computers?.added.some((c) => c.name === computer.name && c.news)) ?? false
   return (
-    <Dialog title="New computer" className="access-sheet" onClose={onClose} footer={<>
+    <Dialog title="New computer" className="access-sheet" gone={!asked} onClose={onClose} footer={<>
       <button type="button" className="button danger" disabled={busy} onClick={() => void remove(computer.name, onClose)}><Waits on={busy} failed={!!failed}>Remove</Waits></button>
       <button type="button" className="button success" disabled={busy} onClick={keep}>Yes, that was me</button>
     </>}>

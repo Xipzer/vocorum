@@ -153,6 +153,24 @@ for (const size of ['desktop', 'phone'] as const) {
   }, 60_000)
 }
 
+// It went on asking there, with the line over his card gone.
+for (const size of ['desktop', 'phone'] as const) test.skipIf(!ready)(`${size}: the question about a new computer goes once he has answered it on another device`, async () => {
+  const { p, say } = await page(size, { line: null, added: [laptop()] }, {}, true, true)
+  try {
+    await line(p).getByRole('button', { name: 'Show' }).click()
+    const told = p.getByRole('dialog', { name: 'New computer' })
+    await told.getByRole('button', { name: 'Yes, that was me' }).waitFor()
+    // Heard of again with nothing answered, it stays.
+    say({ line: null, added: [laptop({ connected: false })] })
+    await p.waitForTimeout(500)
+    expect(await told.count()).toBe(1)
+    const left = p.waitForFunction(() => document.querySelector('.overlay[data-leaving]'), undefined, { polling: 'raf', timeout: 3000 })
+    say({ line: null, added: [laptop({ news: false })] })
+    await left
+    await told.waitFor({ state: 'detached' })
+  } finally { await p.context().close() }
+}, 60_000)
+
 // The button stands in the foot of the dialog, whose list he had read to its end: what came began over what he saw. And all of it was
 // squeezed into the view: the words of the command lay over the lines round them.
 test.skipIf(!ready)('what to run and its code are seen from their top on a low screen', async () => {
