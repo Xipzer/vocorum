@@ -76,9 +76,15 @@ test.skipIf(!ready)('a chat of outlines does not move the page from under him wh
     await pass(app, 30_000)
     expect(await app.applied()).toBe(0)
     await page.evaluate(() => sessionStorage.setItem('test:caught', 'yes'))
-    // He goes through the list beside it.
+    // He goes through the list beside it. A turn of the wheel is there only a moment after it was sent, and the clock waits for it.
+    const heard = await page.evaluateHandle(() => {
+      const seen = { wheels: 0 }
+      window.addEventListener('wheel', () => { seen.wheels++ }, { capture: true, passive: true })
+      return seen
+    })
     for (let i = 0; i < 12; i++) {
       await page.mouse.wheel(0, 10)
+      await expect.poll(() => heard.evaluate((seen) => seen.wheels)).toBeGreaterThan(i)
       await pass(app, 2_500)
     }
     expect(await app.applied()).toBe(0)
