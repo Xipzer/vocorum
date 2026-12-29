@@ -1098,7 +1098,7 @@ test.skipIf(!ready)('what stands on the screen as he touches it counts as read i
 test.skipIf(!ready)('Talk taken away and set up again: the button of an open app goes and comes with it', async () => {
   const { context, page } = await open('desktop')
   await visit(page, `${origin}/#/c/${demo.thread.id}`)
-  const button = page.locator('.chat-header .talk-button')
+  const button = page.locator('.chat-header').getByRole('button', { name: /^Talk to / })
   await button.waitFor()
   await hub.store.revokeBot('talk')
   await hub.reload()

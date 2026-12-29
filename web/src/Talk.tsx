@@ -91,7 +91,9 @@ function TalkOfferIts() {
   useEffect(() => { if (on) void store.loadState().catch(() => {}) }, [on])
   const comes = setup?.now.state === 'loading', none = setup?.now.state === 'none'
   useEffect(() => { if (comes || none) coming = comes }, [comes, none])
-  if (!setup || !setup.possible || setup.now.by_hand || setup.now.unwanted) return null
+  // The first time on this device: its place, so that the title does not move when the hub has said it.
+  if (!setup) return <span className="icon-button talk-button" aria-hidden="true" style={{ visibility: 'hidden' }} />
+  if (!setup.possible || setup.now.by_hand || setup.now.unwanted) return null
   const { state, waits } = setup.now, part = setup.percent
   return (
     <>
