@@ -7,10 +7,19 @@ import { useFades } from './LineParts.tsx'
 import type { StateWord } from './state-words.ts'
 import { unheardWords } from './unheard.ts'
 
-/** A row's name. The mark at the row's edge and the letters are drawn in one layer over it, turned as one; an emoji in it
- *  keeps its own colours, and to a reader and to who copies it, it is the name and nothing else. */
-export function RowName({ name, unheard }: { name: string | null | undefined; unheard: boolean }) {
-  const over = useRef<HTMLSpanElement>(null), stood = useRef(false)
+type Named = { name: string | null | undefined; unheard: boolean }
+/** A row's name. A list has hundreds of rows and hardly one of them is ever so: what makes the pearl come and go is there
+ *  from the first time on, and no other row carries it. */
+export function RowName({ name, unheard }: Named) {
+  const had = useRef<'at first' | 'later' | null>(unheard ? 'at first' : null)
+  if (unheard) had.current ??= 'later'
+  return had.current ? <PearlName name={name} unheard={unheard} comes={had.current === 'later'} /> : <span className="channel-name" dir="auto"><E>{name}</E></span>
+}
+
+/** The mark at the row's edge and the letters are drawn in one layer over it, turned as one; an emoji in it keeps its own
+ *  colours, and to a reader and to who copies it, it is the name and nothing else. */
+function PearlName({ name, unheard, comes }: Named & { comes: boolean }) {
+  const over = useRef<HTMLSpanElement>(null), stood = useRef(comes)
   const drawn = useFades(unheard, over)
   useEffect(() => { stood.current = true }, [])
   return (
