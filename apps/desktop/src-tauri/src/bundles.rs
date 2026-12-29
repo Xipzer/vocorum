@@ -2056,6 +2056,16 @@ mod tests {
   }
 
   #[test]
+  fn only_the_first_check_after_hours_away_goes_before_his_chats() {
+    let pair = Pair::new("hastes");
+    let hastes = || pair.bundles.hastes.swap(false, Relaxed);
+    pair.bundles.back(LONG / 2);
+    assert!(!hastes());
+    pair.bundles.back(LONG);
+    assert!(hastes() && !hastes());
+  }
+
+  #[test]
   fn a_bundle_stored_with_no_window_is_taken_at_once() {
     let bundles = Bundles { dir: std::env::temp_dir(), own: own(&[]), key: None, saved: Mutex::new(Saved { ready: Some(9), current: Some(4), good: Some(4), ..Saved::default() }), active: Mutex::new(None), broken: Default::default(), drawn: Default::default(), asked: Default::default(), begun: AtomicBool::new(true), awaited: Default::default(), before: Default::default(), again: Default::default(), hurried: Default::default(), waits: Default::default(), hastes: Default::default(), checking: Default::default() };
     // In the tray: nothing on screen to move, so the new UI is served now (on trial).

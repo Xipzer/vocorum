@@ -5,13 +5,13 @@
 // How often iOS does it, and what it does with an app it had ended, only a phone in use can show: it says so to its hub.
 //
 // The checks: the page comes while the app is away and is the wake's doing; nothing else is asked for, though the line of before
-// broke; the hub does not take the app for one somebody looks at; the return moves to the page that is there; and what a slow line
-// did not bring in one wake is gone on with in the next.
+// broke; the hub does not take the app for one somebody looks at; the return moves to the page that is there at once, whatever the
+// hub says; what a slow line did not bring in one wake is gone on with in the next; and a page that moved as he left outlives the app's end.
 
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Hub } from '../../src/hub.ts'
 
-type Said = { marker?: string | null; signedIn?: boolean; error?: string }
+type Said = { marker?: string | null; signedIn?: boolean; error?: string; /** Milliseconds from the return to the begin of this page, and to its first picture. */ began?: number; stood?: number }
 
 export type Night = {
   hub: Hub
@@ -48,7 +48,14 @@ const movesAway = (seq: number) => `
   }
 `
 const pageScript = `
-  const out = {}
+  const out = {}, back = Number(localStorage.getItem('e2e-back'))
+  localStorage.removeItem('e2e-back')
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) localStorage.setItem('e2e-back', String(Date.now())) })
+  if (back) {
+    out.began = Math.round(performance.timeOrigin - back)
+    while (!document.getElementById('root')?.childElementCount) await new Promise((r) => setTimeout(r, 20))
+    out.stood = Date.now() - back
+  }
   try {
     for (let i = 0; i < 90; i++) {
       const s = await fetch('/client/auth/status').then((r) => r.json()).catch(() => ({}))
@@ -75,7 +82,10 @@ export async function nightFetch({ hub, owner, publish, ssh, launch, said, check
   // and it gets its answer when it has had the time to open another.
   type Door = { handle: (req: IncomingMessage, res: ServerResponse) => Promise<void> }
   const door = hub as unknown as Door, { handle } = door
-  let left = 0, woken = 0, opened = 0, slow = false
+  let left = 0, woken = 0, opened = 0, slow = false, crawls = false
+  // How the hub answers the app's question for a newer page while he is there.
+  let says: 'nothing' | 'late' | 'what it has' = 'what it has'
+  let letGo = () => {}
   // What was asked for since he left: when, and whether the wake had begun by then.
   let asked: Array<{ path: string; at: number; wake: boolean; range?: string }> = []
   door.handle = async (req, res) => {
@@ -94,8 +104,11 @@ export async function nightFetch({ hub, owner, publish, ssh, launch, said, check
     } else if (slow && path === '/client/ui/manifest') {
       // While he is there nothing is offered: what comes is the wake's doing.
       return void res.writeHead(503).end()
-    }
-    if (slow && path.startsWith('/client/ui/bundle/')) throttled(res)
+    } else if (path === '/client/ui/manifest' && says === 'nothing') {
+      await new Promise<void>((resolve) => { letGo = resolve })
+      return void res.destroy()
+    } else if (path === '/client/ui/manifest' && says === 'late') await sleep(5000)
+    if (crawls && path.startsWith('/client/ui/bundle/')) throttled(res)
     return handle.call(hub, req, res)
   }
   console.warn = (...words: unknown[]) => { lines.push(words.join(' ')); warn(...words) }
@@ -107,6 +120,7 @@ export async function nightFetch({ hub, owner, publish, ssh, launch, said, check
     ssh(`xcrun simctl launch "$(cat ${udidFile})" com.apple.Preferences >/dev/null`)
     check(name, Boolean(await until(() => !seen(), 10_000)))
     ;[left, woken, asked] = [Date.now(), 0, []]
+    letGo()
   }
   // What the wake says of itself, once it is over.
   const night = () => until(() => {
@@ -136,38 +150,65 @@ export async function nightFetch({ hub, owner, publish, ssh, launch, said, check
     const said3 = others.map(({ path, at, wake }) => `${path} ${at} ms after he left${wake ? ', in the wake' : ''}`).join('; ')
     check('the wake asks for nothing else, and opens no line', woken > 0 && !others.some(({ wake }) => wake) && opened === 0, `the wake ${woken - left} ms after he left; ${opened} lines; ${said3}`)
     check('its page stays the one it was', said<Said>()?.marker !== 'three', JSON.stringify(said()))
-    back()
-    check('the return moves to the page that is there', Boolean(await until(() => said<Said>()?.marker === 'three', 30_000)), JSON.stringify(said()))
-
-    // A hub that has the archive alone, over a line that does not bring it in one wake.
-    slow = true
-    publish(4, 'four', false)
-    await until(seen, 30_000)
-    await leaves('the hub hears that it was left again')
-    const first = await night(), size = Number(/(\d+) kB/.exec(first ?? '')?.[1] ?? 0)
-    check('a slow line does not bring the archive in one wake', Boolean(first?.includes('not fetched, out of time; has 3;') && size > 1500), first ?? 'no word')
-    back()
-    await until(seen, 30_000)
+    // He is back after hours, and is moved to it at once, whatever the hub says and when.
+    const stands = async (marker: string, how: string) => {
+      back()
+      await until(() => said<Said>()?.marker === marker, 30_000)
+      const now = said<Said>()
+      check(`the return moves to the page that is there at once, ${how}`, now?.marker === marker && (now.began ?? Infinity) < 600, now?.marker === marker ? `it began after ${now.began} ms and stood after ${now.stood} ms` : JSON.stringify(now))
+    }
+    says = 'nothing'
+    await stands('three', 'where the hub says nothing')
+    await leaves('the hub hears that he left again')
+    publish(4, 'four')
+    await night()
+    says = 'late'
+    await stands('four', 'where the hub answers after 5 s')
     await leaves('and once more')
-    const second = await night(), ranges = asked.filter(({ path }) => path.startsWith('/client/ui/bundle/')).map(({ range }) => range)
-    check('the next wake goes on from there and has it', Boolean(second?.includes('fetched 4; had 3;')) && ranges.length === 1 && Number(/^bytes=(\d+)-$/.exec(ranges[0] ?? '')?.[1] ?? 0) >= (size - 1000) * 1000, `${second ?? 'no word'}; ${ranges.join(' ')}`)
+    publish(5, 'five')
+    await night()
+    // Over a slow line, and of the archive alone.
+    says = 'what it has'
+    publish(6, 'six', false)
+    crawls = true
+    await stands('five', 'where the hub has a newer one still')
+
+    // A hub that has the archive alone, over a line that does not bring it in one wake, nor in two.
+    slow = true
+    const kept: number[] = []
+    let word: string | null | undefined, on = true, wakes = 0
+    while (wakes < 6) {
+      wakes++
+      await until(seen, 30_000)
+      await leaves(`the hub hears that it was left, for wake ${wakes} on a slow line`)
+      word = await night()
+      const ranges = asked.filter(({ path }) => path.startsWith('/client/ui/bundle/')).map(({ range }) => Number(/^bytes=(\d+)-$/.exec(range ?? '')?.[1] ?? 0))
+      const came = Number(/(\d+) kB/.exec(word ?? '')?.[1] ?? 0) * 1000, from = kept.at(-1) ?? 0
+      // Each goes on where the one before was cut: what that said it brought, but for its question to the hub.
+      on &&= ranges.length === 1 && came > 0 && (wakes === 1 || Math.abs(ranges[0]! - from) < 10_000)
+      console.log(`      wake ${wakes}: from byte ${ranges.join(' ') || '?'}; ${word?.replace(/^.*: night: /, '') ?? 'no word'}`)
+      if (!word?.includes('not fetched, out of time; has 5;')) break
+      kept.push((ranges[0] ?? 0) + came)
+      back()
+    }
+    check('a slow line brings the archive in several wakes, each from where the last was cut', on && wakes > 1 && Boolean(word?.includes('fetched 6; had 5;')), `${wakes} wakes`)
     back()
-    check('the return moves to that one too', Boolean(await until(() => said<Said>()?.marker === 'four', 30_000)), JSON.stringify(said()))
+    check('the return moves to that one too', Boolean(await until(() => said<Said>()?.marker === 'six', 30_000)), JSON.stringify(said()))
 
     // A page that moves as he leaves, and iOS ends the app before he is back: the next start has it still.
-    slow = false
-    launch(movesAway(5), '')
-    publish(5, 'five')
-    check('the page waits for his leaving with a newer one ready', Boolean(await until(() => { look.call(hub.uiBundles); return said<Moves>()?.ready === 5 && seen() }, 120_000)), JSON.stringify(said()))
+    slow = crawls = false
+    launch(movesAway(7), '')
+    publish(7, 'seven')
+    check('the page waits for his leaving with a newer one ready', Boolean(await until(() => { look.call(hub.uiBundles); return said<Moves>()?.ready === 7 && seen() }, 120_000)), JSON.stringify(said()))
     await leaves('the hub hears that he left it')
-    const moved = await until(() => said<Moves>()?.applied === 5, 10_000)
+    const moved = await until(() => said<Moves>()?.applied === 7, 10_000)
     check('it moved as he left', Boolean(moved), JSON.stringify(said()))
     // The app looks each second whether he can see it.
     await sleep(4000)
     left = 0
     launch(pageScript, '')
     await until(() => said<Said>()?.signedIn, 120_000)
-    check('ended behind, the app starts with the page it had moved to', said<Said>()?.marker === 'five', JSON.stringify(said()))
+    check('ended behind, the app starts with the page it had moved to', said<Said>()?.marker === 'seven', JSON.stringify(said()))
   } finally {
     door.handle = handle
     console.warn = warn
@@ -178,9 +219,18 @@ export async function nightFetch({ hub, owner, publish, ssh, launch, said, check
 // So that an archive of six MB takes about 25 s.
 const RATE = 250_000
 function throttled(res: ServerResponse) {
-  const write = res.write.bind(res) as (part: Buffer) => boolean
+  const write = res.write.bind(res) as (part: Buffer) => boolean, end = res.end.bind(res) as () => void
+  // One part after another, and the end after the last: closed before that, the answer lacks its last part each time.
+  let sent = Promise.resolve()
   res.write = ((part: Buffer) => {
-    setTimeout(() => { if (write(part)) res.emit('drain') }, part.length / RATE * 1000)
+    sent = sent.then(async () => {
+      await new Promise((resolve) => setTimeout(resolve, part.length / RATE * 1000))
+      if (write(part)) res.emit('drain')
+    })
     return false
   }) as typeof res.write
+  res.end = (() => {
+    void sent.then(end)
+    return res
+  }) as typeof res.end
 }
