@@ -634,10 +634,11 @@ export async function onboardCommand(argv: string[]): Promise<boolean> {
   }
   if (command === 'restore') {
     if (!sub) throw new Error('usage: vocorum restore <backup folder> [--night DATE] [--replace]')
-    const { agentWaits, hubAnswers, isBackup, restore } = await import('./backup.ts')
+    const { agentWaits, hubAnswers, isBackup, restore, roomForOne } = await import('./backup.ts')
     const { storeIn } = await import('./restic.ts')
     // A folder of nightly ones: one is laid out first, while a hub that is here still runs.
     const store = storeIn(sub)
+    if (flags['replace'] !== true) await roomForOne(paths)
     if (store) for (const event of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.once(event, () => process.exit(1))
     const { typed: question } = await import('./ask.ts')
     const night = store ? await (await import('./night-copy.ts')).unpack(paths, store, { night: str(flags['night']), ask: () => question('Its key: ', { secret: true, output: process.stderr }) }) : null

@@ -462,20 +462,28 @@ function carry(from: string, to: string, name: string) {
   fs.renameSync(path.join(from, name), path.join(to, name))
 }
 
+const runsThere = (root: string, pid: number | null) => new Error(`A hub is running from ${root}${pid ? ` (pid ${pid})` : ''}. Add --replace: it is stopped, what it holds is moved aside, and the restored one is started.`)
+const somethingIn = (root: string) => { if (fs.existsSync(root) && fs.readdirSync(root).some((name) => name !== OWNER_FILE)) throw new Error(`${root} is not empty. Restore into an empty folder (set VOCORUM_DIR), or pass --replace to move what is there aside first.`) }
+/** Whether a restore without --replace could go on: asked before the key is, and before a night is laid out. */
+export async function roomForOne(paths: HubPaths) {
+  const root = path.resolve(paths.root)
+  if (await hubAnswers(paths)) throw runsThere(root, null)
+  somethingIn(root)
+}
+
 export async function restore(paths: HubPaths, dir: string, { replace = false } = {}) {
   const started = performance.now()
   let source = isBackup(dir)
   const manifest = readManifest(source)
   const root = path.resolve(paths.root)
   const { hubPaths, loadConfig } = await import('./config.ts')
-  const running = (pid: number | null) => new Error(`A hub is running from ${root}${pid ? ` (pid ${pid})` : ''}. Add --replace: it is stopped, what it holds is moved aside, and the restored one is started.`)
   // The folder is the restore's until it is done (folder-owner.ts): a hub that is starting there,
   // its port still closed, keeps it, and one that would start there now waits for the restore.
   const hold = () => {
     const owner = claimFolder(paths, 'restore')
-    if (owner) throw owner.what === 'hub' ? running(owner.pid) : new Error(`Another restore is putting a hub into ${root} (pid ${owner.pid}).`)
+    if (owner) throw owner.what === 'hub' ? runsThere(root, owner.pid) : new Error(`Another restore is putting a hub into ${root} (pid ${owner.pid}).`)
   }
-  if (await hubAnswers(paths)) throw running(null)
+  if (await hubAnswers(paths)) throw runsThere(root, null)
   fs.mkdirSync(root, { recursive: true, mode: 0o700 })
   hold()
   let movedAside: string | null = null
@@ -487,7 +495,7 @@ export async function restore(paths: HubPaths, dir: string, { replace = false } 
   const problems: string[] = []
   try {
     if (fs.readdirSync(root).some((name) => name !== OWNER_FILE)) {
-      if (!replace) throw new Error(`${root} is not empty. Restore into an empty folder (set VOCORUM_DIR), or pass --replace to move what is there aside first.`)
+      if (!replace) somethingIn(root)
       movedAside = `${root}.before-restore-${new Date().toISOString().replace(/[-:]/g, '').slice(0, 15)}`
       const within = path.relative(fs.realpathSync(root), fs.realpathSync(source))
       fs.renameSync(root, movedAside)

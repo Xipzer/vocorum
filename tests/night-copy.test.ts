@@ -638,6 +638,11 @@ const vocorum = (root: string, args: string[], input = '') => spawnSync(process.
 test.skipIf(!ready)('in the terminal: the key is asked for and never said again, restic alone opens it too, and an agent chooses no folder', async () => {
   const drive = at('drive')
   const key = fs.readFileSync(keyFile(t.paths), 'utf8').trim()
+  // That it cannot go on is said before the key is asked for.
+  const full = vocorum(computer(at('typed-full')), ['restore', drive], `${key}\n`)
+  expect(full.status).toBe(1)
+  expect(full.stderr).toContain('is not empty')
+  expect(full.stderr).not.toContain('Its key')
   const wrong = vocorum(computer(at('typed')), ['restore', drive, '--replace'], 'nonsense\n')
   expect(wrong.status).toBe(1)
   expect(wrong.stderr).toContain('That key does not open this backup.')
