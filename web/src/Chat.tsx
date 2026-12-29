@@ -3295,18 +3295,21 @@ export function Chat({
           lineDue.current = entryDrawn.current
           setOnEntry({ after: read, through: last })
           setCaughtUp(false)
-        } else readVisibleEnd()
+        } else readEnd.current()
       }
     })
     if (chat) visibility.observe(chat, { attributes: true, attributeFilter: ['data-covered'] })
-    window.addEventListener('focus', readVisibleEnd)
-    document.addEventListener('visibilitychange', readVisibleEnd)
+    const read = () => readEnd.current()
+    window.addEventListener('focus', read)
+    document.addEventListener('visibilitychange', read)
     return () => {
       visibility.disconnect()
-      window.removeEventListener('focus', readVisibleEnd)
-      document.removeEventListener('visibilitychange', readVisibleEnd)
+      window.removeEventListener('focus', read)
+      document.removeEventListener('visibilitychange', read)
     }
-  }, [readVisibleEnd])
+    // One watch for as long as the chat stands. A new one took the place of the last with a link into the chat, in the same moment as
+    // the chat came out from under the list: that was heard by neither, and the chat stayed unread however long he read it.
+  }, [channel.id])
   // History that arrived without live events (an import, a state refetch) loads when the
   // channel's last message moves past what is shown. Opening loads fresh; while open, what
   // the reader has stays and anything out of reach becomes a gap.
