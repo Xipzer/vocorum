@@ -38,7 +38,7 @@ const FORWARD_FAMILIES: [&str; 2] = ["x-vocorum-", "x-queue-"];
 // Never from the page: what the app says of itself (events.rs).
 const OWN: &str = "x-vocorum-app";
 // Response headers the page may see; Set-Cookie never reaches it.
-const RETURN: [&str; 11] = [
+const RETURN: [&str; 12] = [
   "content-type",
   "content-length",
   "content-range",
@@ -50,6 +50,8 @@ const RETURN: [&str; 11] = [
   "content-security-policy",
   "x-content-type-options",
   "retry-after",
+  // What time it is there: a device with a wrong clock counts from it (hub-clock.ts).
+  "date",
 ];
 
 // Open-ended media ranges ("bytes=N-") are capped so a long video is never held
@@ -1151,9 +1153,9 @@ mod tests {
       assert!(!not_reached(other, || Some("silent")).headers().contains_key(WHY));
     }
     // What a hub sends under these names stays here.
-    let sent = HeaderMap::from_iter([WHY, APP_SAYS, "etag"].map(|name| (HeaderName::from_static(name), HeaderValue::from_static("refused"))));
+    let sent = HeaderMap::from_iter([WHY, APP_SAYS, "etag", "date"].map(|name| (HeaderName::from_static(name), HeaderValue::from_static("refused"))));
     let answer = passed(StatusCode::BAD_GATEWAY, &sent).body(()).unwrap();
-    assert_eq!(answer.headers().keys().map(|name| name.as_str()).collect::<Vec<_>>(), ["etag"]);
+    assert_eq!(answer.headers().keys().map(|name| name.as_str()).collect::<Vec<_>>(), ["etag", "date"]);
   }
 
   #[test]

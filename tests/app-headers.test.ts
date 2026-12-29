@@ -25,6 +25,15 @@ test('the app hands on every header the page sends', () => {
   expect([...named].filter(([name]) => !passes(name))).toEqual([])
 })
 
+test('the app hands back every header the page reads', () => {
+  const root = new URL('../web/src/', import.meta.url).pathname, given = [...rust.match(/^const RETURN: [^;]*;[^\]]*\] = \[[^;]*\];/m)![0].matchAll(/"([^"]+)"/g)].map((m) => m[1]!)
+  const read = new Set(fs.readdirSync(root, { recursive: true, encoding: 'utf8' }).filter((file) => /\.tsx?$/.test(file))
+    .flatMap((file) => [...fs.readFileSync(path.join(root, file), 'utf8').matchAll(/headers\.get\('([a-z-]+)'\)/g)].map((m) => m[1]!)))
+  expect([...read]).toEqual(expect.arrayContaining(['etag', 'content-type']))
+  // Said by the app itself, and by the page's own cache of what was shared to it.
+  expect([...read].filter((name) => !given.includes(name) && ![own, 'x-vocorum-why', 'x-name'].includes(name))).toEqual([])
+})
+
 test('nothing that says who he is goes from the page through the app', () => {
   expect(['cookie', 'authorization', 'tailscale-user-login', 'x-forwarded-for', own].filter(passes)).toEqual([])
 })
