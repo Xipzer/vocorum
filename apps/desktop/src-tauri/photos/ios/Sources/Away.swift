@@ -370,6 +370,19 @@ final class Away: NSObject, URLSessionDataDelegate {
     }
   }
 
+  /// An early one of an earlier start of the app came to nothing. Where the other one still waits the file is that one's: told as
+  /// the end of the upload, the app would send it as well.
+  private func unlessWaits(_ id: Int, _ mark: AwayMark, _ line: String, _ told: @escaping () -> Void) {
+    session.getAllTasks { tasks in
+      let waits = tasks.contains { $0.state == .running && $0.taskIdentifier != id && Away.mark($0)?.upload == mark.upload }
+      DispatchQueue.main.async {
+        guard waits else { return told() }
+        try? FileManager.default.removeItem(atPath: mark.file)
+        mark.upload.withCString { name in line.withCString { vocorumAwayLine(name, $0) } }
+      }
+    }
+  }
+
   /// It is at the hub: the other request of it ends, and that end says nothing (`over`).
   private func broughtIt(_ upload: String) {
     brought.insert(upload)
@@ -583,7 +596,11 @@ final class Away: NSObject, URLSessionDataDelegate {
       overEarly(one.upload, mark.file, status, line(task, mark, status, error as NSError?))
       // The end of the one that waits is told nobody: this is the end of both.
       if status == 200 { overNow(one.upload, status, task.countOfBytesSent, 0, "", true) }
-    } else if let mark = Away.mark(task) { over(mark.upload, mark.file, status, task.countOfBytesSent, mark.later ?? 0, line(task, mark, status, error as NSError?), id) }
+    } else if let mark = Away.mark(task) {
+      let said = line(task, mark, status, error as NSError?), sent = task.countOfBytesSent
+      let told = { [self] in over(mark.upload, mark.file, status, sent, mark.later ?? 0, said, id) }
+      mark.early == true && status != 200 && newest[mark.upload] != id ? unlessWaits(id, mark, said, told) : told()
+    }
     ours.remove(id)
     standing.remove(id)
     (asked[id], askedEarly[id], steps[id], metrics[id]) = (nil, nil, nil, nil)
