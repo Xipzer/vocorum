@@ -29,6 +29,7 @@ use crate::hub::{greeted, tells, Hub, HubConfig, HubError, Socket, GREETING};
 use crate::line::Heard;
 use crate::pulse::{Pulse, QUIET};
 use crate::tries::{self, SOON};
+use crate::unpacked::Unpacked;
 use crate::waits::{self, Said};
 
 #[derive(Default)]
@@ -293,7 +294,7 @@ async fn carry<S: AsyncRead + AsyncWrite + Unpin, F: std::future::Future<Output 
   clock: impl Fn() -> std::time::SystemTime,
 ) -> Result<(), String> {
   let (mut write, mut read) = socket.split();
-  let mut pulse = Pulse::by(clock);
+  let (mut pulse, mut unpacked) = (Pulse::by(clock), Unpacked::new());
   // Who asked whether the line answers, by the number their ping carries.
   let mut asked: Vec<(u32, oneshot::Sender<()>)> = Vec::new();
   let mut number = 0u32;
@@ -302,6 +303,11 @@ async fn carry<S: AsyncRead + AsyncWrite + Unpin, F: std::future::Future<Output 
       frame = read.next() => {
         match pulse.heard(frame) {
           Some(Ok(Message::Text(text))) => heard(text).await,
+          Some(Ok(Message::Binary(packed))) => {
+            for text in unpacked.words(&packed)? {
+              heard(text).await;
+            }
+          }
           Some(Ok(Message::Ping(data))) => { let _ = pulse.sent(write.send(Message::Pong(data))).await; }
           Some(Ok(Message::Pong(data))) => {
             if let Ok(n) = <[u8; 4]>::try_from(data.as_ref()).map(u32::from_be_bytes) {
@@ -812,6 +818,9 @@ impl Events {
     // The hub keeps each device's app version, to say when an app is too old for a feature.
     if let Ok(label) = crate::protocol::app_label(home).parse() {
       request.headers_mut().insert("x-vocorum-app", label);
+    }
+    if Unpacked::wanted() {
+      request.headers_mut().insert("x-vocorum-packed", tauri::http::HeaderValue::from_static("deflate"));
     }
     Ok(request)
   }
@@ -1515,6 +1524,27 @@ mod tests {
     let reads = tokio::spawn(async move { while hub.next().await.is_some() {} });
     assert!(matches!(told.await, Ok(Ok(()))));
     reads.abort();
+  }
+
+  #[tokio::test]
+  async fn words_come_the_same_as_text_and_packed_and_a_broken_stream_ends_the_line() {
+    use tokio::sync::mpsc;
+    use tokio_tungstenite::{tungstenite::protocol::Role, WebSocketStream};
+    let (ours, there) = tokio::io::duplex(4096);
+    let ours = WebSocketStream::from_raw_socket(ours, Role::Client, None).await;
+    let mut hub = WebSocketStream::from_raw_socket(there, Role::Server, None).await;
+    let ((_tx, rx), (_ask, asks)) = (mpsc::unbounded_channel(), mpsc::unbounded_channel());
+    let (tell, mut told) = mpsc::unbounded_channel();
+    let carried = tokio::spawn(async move { carry(ours, rx, asks, |word| { let _ = tell.send(word.to_string()); async {} }, std::time::SystemTime::now).await });
+    let (mut stream, mut packed) = (flate2::Compress::new(flate2::Compression::default(), false), Vec::with_capacity(400));
+    stream.compress_vec(b"{\"s\":1}\n{\"s\":2}\n", &mut packed, flate2::FlushCompress::Sync).unwrap();
+    hub.send(Message::Text("{\"s\":0}".into())).await.unwrap();
+    hub.send(Message::Binary(packed.into())).await.unwrap();
+    for n in 0..3 {
+      assert_eq!(told.recv().await.unwrap(), format!("{{\"s\":{n}}}"));
+    }
+    hub.send(Message::Binary(vec![0xff; 40].into())).await.unwrap();
+    assert!(carried.await.unwrap().is_err());
   }
 
   // A computer that slept for an hour, by a clock that jumps.

@@ -67,6 +67,7 @@ mod tray_call;
 mod not_installed;
 #[cfg(desktop)]
 mod updates;
+mod unpacked;
 mod uploads;
 mod sockets;
 mod spelling;
