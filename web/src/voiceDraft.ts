@@ -274,18 +274,27 @@ export async function listVoice(prepare?: (d: VoiceDraft) => boolean): Promise<V
 // `fragments`: the nonce whose encoder fragments belong to this take and go
 // with this write. A later state write never names them: a newer recording
 // can hold fragments under the same box and nonce.
-// The last write of each recording. A second try of one before it would bring back what he has thrown away or sent meanwhile: it is
-// as if that had been written and the later one over it.
-const lastVoice = new Map<string, symbol>()
+const putInOrder: Array<{ rows: Array<string | undefined>; stands: Promise<boolean> }> = []
+let puts = 0
+// A second try would bring back what he has thrown away or sent meanwhile: where a later write of this recording stands, it is as if
+// the first had been written and that one over it. A later one that was refused or failed itself takes nothing from the first.
 export const saveVoice: typeof putVoice = (...args) => {
-  const mine = Symbol(), rows = [args[0], args[2]].filter((key) => key !== undefined)
   let tried = false
-  for (const key of rows) lastVoice.set(key, mine)
-  return surely(async () => {
-    if (tried && rows.some((key) => lastVoice.get(key) !== mine)) return true
+  const later = async (from = putInOrder.indexOf(mine) + 1): Promise<boolean> => {
+    const to = putInOrder.length
+    if (from === to) return false
+    return (await Promise.all(putInOrder.slice(from).map((one) => one.rows.includes(args[0]) && one.stands))).includes(true) || later(to)
+  }
+  const mine = { rows: [args[0], args[2]], stands: Promise.resolve(false) }
+  putInOrder.push(mine)
+  puts++
+  const saved = surely(async () => {
+    if (tried && await later()) return true
     tried = true
     return putVoice(...args)
-  }).finally(() => { for (const key of rows) if (lastVoice.get(key) === mine) lastVoice.delete(key) })
+  })
+  mine.stands = saved.catch(() => false)
+  return saved.finally(() => { if (!--puts) putInOrder.length = 0 })
 }
 async function putVoice(key: string, d?: VoiceDraft, from?: string, fragments?: string, expected?: { draft: VoiceDraft; current?: () => boolean }) {
   const before = expected?.draft

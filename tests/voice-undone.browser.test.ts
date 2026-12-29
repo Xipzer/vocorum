@@ -43,6 +43,8 @@ beforeAll(async () => {
       document.dispatchEvent(new Event('visibilitychange', { bubbles: true }))
       if (then === 'thrown away') await saveVoice(held)
       if (then === 'sent') await saveVoice(sent, note(sent), held)
+      // Asked of a note that is not there: the later write changes nothing.
+      if (then === 'not thrown away after all') await saveVoice(held, undefined, undefined, undefined, { draft: { ...note(held), revision: { id: 'another' } } })
       tell()
       const says = await kept.catch((e) => String(e))
       const db = await new Promise((done) => { const r = indexedDB.open('vocorum-voice-drafts'); r.onsuccess = () => done(r.result) })
@@ -64,7 +66,7 @@ const scene = async (then: string) => {
   } finally { await page.close() }
 }
 
-for (const [then, there] of [['left as it was', ['held']], ['thrown away', []], ['sent', ['sent']]] as const) {
+for (const [then, there] of [['left as it was', ['held']], ['not thrown away after all', ['held']], ['thrown away', []], ['sent', ['sent']]] as const) {
   test.skipIf(!behaviour)(`a recording whose saving was stopped as he left, and that he has ${then} since, is so on the device`, async () => {
     expect(await scene(then)).toEqual({ says: true, there })
   }, 30_000)
