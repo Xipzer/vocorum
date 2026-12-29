@@ -107,6 +107,8 @@ struct Early {
   at: u64,
   from: u64,
   began: Option<Instant>,
+  /// iOS asked before he was gone, and waits for the answer: it may have been a look at Control Centre.
+  asks: bool,
   /// How much had gone when, as far back as `LOOK`; and how fast the first of it was.
   seen: VecDeque<(Instant, u64)>,
   first: Option<u64>,
@@ -1177,10 +1179,13 @@ async fn hand_over(up: &Arc<Up>, leaving: u64, later: bool) -> Result<(), Option
   let asked = given_to_ios(up, leaving, job);
   if asked.is_err() {
     let _ = std::fs::remove_file(rest);
+  } else if early.is_none() && up.may_early && !later && up.size - have > MUCH {
+    let speed = pace().known().map_or("no speed known".into(), |rate| format!("{} kB a second", rate as u64 / 1000));
+    tell(&up.name, &format!("no early one: {} kB left, {speed}{}", (up.size - have) / 1000, if GONE.load(Ordering::SeqCst) { ", he was gone" } else { "" }));
   }
   if let Some((job, file)) = early {
     if asked.is_ok() {
-      *up.early() = Some(Early { leaving, at, from: at, began: None, seen: Default::default(), first: None });
+      *up.early() = Some(Early { leaving, at, from: at, began: None, asks: false, seen: Default::default(), first: None });
     }
     if asked.is_err() || !system::send(&job) {
       *up.early() = None;
@@ -1264,6 +1269,12 @@ fn early(which: &str, news: News) {
   let up = ups().get(which).cloned();
   match (news, up) {
     (News::Asks, up) => {
+      if AWAY.load(Ordering::SeqCst) && !GONE.load(Ordering::SeqCst) {
+        if let Some(early) = up.as_ref().map(|up| up.early()).as_mut().and_then(|early| early.as_mut()) {
+          early.asks = true;
+          return;
+        }
+      }
       let begins = up.is_some_and(|up| early_begins(&up));
       if begins {
         // The others go over the same line, unasked: the hub would refuse them for as long as the app sends the same file.
@@ -1289,6 +1300,10 @@ fn early(which: &str, news: News) {
       }
       let Some(up) = up else { return };
       let ended = up.early().take();
+      // Away.swift has no line of what ends before he is gone, for most of that is a look at Control Centre.
+      if ended.is_some() && line.is_empty() && AWAY.load(Ordering::SeqCst) {
+        tell(which, "early ended before he was gone");
+      }
       if let Some(early) = ended.as_ref().filter(|early| early.began.is_some()) {
         tell(which, &early.line(if status == 200 { "brought it" } else { "ended" }));
       }
@@ -1347,6 +1362,8 @@ fn gone() {
   // Not before: the page hears nothing of a look at Control Centre, and what he takes back there would go all the same.
   let left: Vec<_> = ups().values().filter(|up| up.own.is_some()).cloned().collect();
   left.into_iter().for_each(bring);
+  let asked: Vec<_> = ups().values().filter(|up| up.early().as_mut().is_some_and(|early| std::mem::take(&mut early.asks))).map(|up| up.name.clone()).collect();
+  asked.iter().for_each(|which| early(which, News::Asks));
 }
 
 /// iOS stops the app in some seconds.
@@ -3126,8 +3143,33 @@ mod tests {
     assert_eq!(hub.0.arrived.load(Ordering::SeqCst) - arrived, hub.0.whole.len() as u64 - 900_000);
   }
 
+  /// iOS may ask while the app is still on its way out. That was taken for a look at Control Centre, and he had none in that leaving.
   #[tokio::test(flavor = "multi_thread")]
-  async fn a_look_at_control_centre_or_an_app_about_to_stop_gives_nothing_over_early() {
+  async fn ios_asks_before_the_app_is_gone_and_it_begins_as_he_is() {
+    let _one = alone().await;
+    let hub = Weak::new("early-soon");
+    hub.0.early.store(true, Ordering::SeqCst);
+    hub.0.most.store(700_000, Ordering::SeqCst);
+    let runs = hub.try_it("one");
+    hub.has_more_than(600_000).await;
+    pace().last = Some((Instant::now(), 50_000.0));
+    leaves();
+    early(&hub.up(), News::Asks);
+    assert!(!is_handed(&hub) && !has(&format!("early Go {}", hub.up())), "he may still be there: {:?}", said());
+    assert!(!has(&format!("early Stop {}", hub.up())), "{:?}", said());
+    gone();
+    assert!(is_handed(&hub) && has(&format!("early Go {}", hub.up())), "{:?}", said());
+    early(&hub.up(), News::Sent(100_000));
+    hub.0.most.store(usize::MAX, Ordering::SeqCst);
+    back();
+    early(&hub.up(), News::Over(0, String::new()));
+    over(&hub.up(), 0);
+    done(runs).await.unwrap();
+    assert_eq!(*hub.0.kept.lock().unwrap(), hub.0.whole);
+  }
+
+  #[tokio::test(flavor = "multi_thread")]
+  async fn a_look_at_control_centre_gives_nothing_over_early() {
     let _one = alone().await;
     let hub = Weak::new("early-look");
     hub.0.early.store(true, Ordering::SeqCst);
@@ -3137,13 +3179,25 @@ mod tests {
     pace().last = Some((Instant::now(), 50_000.0));
     leaves();
     early(&hub.up(), News::Asks);
-    assert!(!is_handed(&hub) && has(&format!("early Stop {}", hub.up())), "he is still there");
+    assert!(!is_handed(&hub) && !has(&format!("early Go {}", hub.up())), "he is still there");
+    hub.0.most.store(usize::MAX, Ordering::SeqCst);
+    back();
     early(&hub.up(), News::Over(0, String::new()));
-    assert!(!is_handed(&hub));
-    // He goes on from there: as if there had been none.
-    gone();
+    over(&hub.up(), 0);
+    done(runs).await.unwrap();
+    assert!(!has(&format!("early Go {}", hub.up())));
+  }
+
+  #[tokio::test(flavor = "multi_thread")]
+  async fn an_early_one_that_asks_as_the_app_is_about_to_stop_ends() {
+    let _one = alone().await;
+    let hub = Weak::new("early-late");
+    let runs = leaves_early(&hub).await;
     ends();
-    assert!(is_handed(&hub) && has("go"));
+    assert!(has(&format!("early Stop {}", hub.up())), "{:?}", said());
+    early(&hub.up(), News::Asks);
+    assert!(is_handed(&hub) && !has(&format!("early Go {}", hub.up())) && has("go"), "{:?}", said());
+    early(&hub.up(), News::Over(0, String::new()));
     hub.0.most.store(usize::MAX, Ordering::SeqCst);
     back();
     over(&hub.up(), 0);
