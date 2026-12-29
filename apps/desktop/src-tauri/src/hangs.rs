@@ -66,8 +66,12 @@ async fn turn(home: &Home, ask: bool, answered: &Answered) -> Option<(bool, Stri
   let app = home.app.clone();
   let _ = app.run_on_main_thread(move || {
     let window = home.window().filter(|_| home.on_screen() && !crate::page::left(&home));
-    // The other hubs' pages too: a process that is not quiet has to be one of theirs (`Still`).
-    for page in shell(&home.app).all().into_iter().filter(|_| ask && window.is_some()) {
+    if ask {
+      // What another page answered before says nothing of it now: it can have stopped since.
+      answered.lock().unwrap_or_else(|e| e.into_inner()).retain(|label| *label == home.label);
+    }
+    // On Linux the other hubs' pages too: a process that is not quiet has to be one of theirs (`Still`).
+    for page in shell(&home.app).all().into_iter().filter(|page| ask && window.is_some() && (cfg!(target_os = "linux") || page.label == home.label)) {
       let (answered, label) = (answered.clone(), page.label.clone());
       let heard = move |said: String| {
         if said == "1" {
@@ -101,8 +105,12 @@ async fn looks(home: &Home, stood: u32) {
     tokio::time::sleep(BEAT).await;
     let answers = answered.lock().unwrap_or_else(|e| e.into_inner()).clone();
     let seen = !matches!(turned, Some((false, _)));
-    if answers.contains(&home.label) || !seen {
-      home.hangs.dialog.store(false, Ordering::SeqCst);
+    let here = answers.contains(&home.label);
+    if here || !seen {
+      // One that is still open as he leaves the window is there when he comes back.
+      if here {
+        home.hangs.dialog.store(false, Ordering::SeqCst);
+      }
       if let Some((told, stood)) = told {
         let how = if seen { "answered" } else { "left" };
         reports::event(home, "stood-still", format!("{how} after {} s", Instant::now().duration_since(told).as_secs() + u64::from(stood))).await;
@@ -205,7 +213,9 @@ mod linux {
   impl Now {
     /// Without its main thread doing anything since `was`, or being about to.
     fn stands(&self, was: &Now) -> bool {
-      self.ran == was.ran && self.state == b'S' && !self.waits.contains("poll") && self.film && !self.disk
+      // Linux says "0", or nothing, where it does not tell what a process waits for.
+      let told = !matches!(self.waits.trim(), "" | "0");
+      self.ran == was.ran && self.state == b'S' && told && !self.waits.contains("poll") && self.film && !self.disk
     }
   }
 
@@ -358,6 +368,9 @@ mod tests {
       // It has nothing to do, or waits for an answer with no film in it.
       assert!(!once(Now { waits: "poll_schedule_timeout.constprop.0".into(), ..stopped() }));
       assert!(!once(Now { film: false, ..stopped() }));
+      // What it waits for is not told.
+      assert!(!once(Now { waits: "0".into(), ..stopped() }));
+      assert!(!once(Now { waits: String::new(), ..stopped() }));
     }
 
     #[test]
