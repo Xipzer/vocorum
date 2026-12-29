@@ -68,6 +68,38 @@ test.runIf(ready)('a mention that is deleted, edited in or edited out is counted
   await p.context().close()
 }, 60_000)
 
+test.runIf(ready)('a mention edited in is counted, also when another chat is deleted before the hub has answered', async () => {
+  const at = await f.demo.kimaki.threads.create({ name: 'Harbour charts' }), other = await f.demo.kimaki.threads.create({ name: 'Old charts' })
+  const m = await at.send('The chart is drawn.'), p = await f.page('desktop')
+  await f.go(p, `#/c/${f.demo.thread.id}`)
+  const old = p.locator(`.channel-list [data-nav="${other.id}"]`)
+  await old.waitFor()
+  await p.route('**/client/inbox?*', async (route) => {
+    const response = await route.fetch()
+    if (await old.count()) { await other.delete(); await old.waitFor({ state: 'detached' }) }
+    await route.fulfill({ response })
+  })
+  await m.edit(`The chart is drawn, <@${f.owner}>.`)
+  await badge(p, at.id).getByText('1', { exact: true }).waitFor({ timeout: 8000 })
+  await p.context().close()
+}, 60_000)
+
+test.runIf(ready)('a mention edited in is counted, also when what stood before it is read on another device meanwhile', async () => {
+  const at = await f.demo.kimaki.threads.create({ name: 'Harbour maps' }), other = await pairedDevice(f.hub, 'maps')
+  const first = await at.send('The map is old.'), m = await at.send('The map is drawn.'), p = await f.page('desktop')
+  await f.go(p, `#/c/${f.demo.thread.id}`)
+  await p.locator(`.channel-list [data-nav="${at.id}"]`).waitFor()
+  let asked = 0
+  await p.route('**/client/inbox?*', async (route) => {
+    const response = await route.fetch()
+    if (!asked++) { await other.json('/client/read', { method: 'PUT', json: { read: { [at.id]: first.id } } }); await p.waitForTimeout(1000) }
+    await route.fulfill({ response })
+  })
+  await m.edit(`The map is drawn, <@${f.owner}>.`)
+  await badge(p, at.id).getByText('1', { exact: true }).waitFor({ timeout: 8000 })
+  await p.context().close()
+}, 60_000)
+
 test.runIf(ready)('the dot for new pins outlasts the page, until the pins are looked at', async () => {
   const at = await f.demo.kimaki.threads.create({ name: 'Harbour ropes' })
   const m = await at.send('Coil them to the left.')

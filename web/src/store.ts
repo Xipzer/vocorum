@@ -3300,7 +3300,9 @@ class Store {
         if (this.asking.get(channelId) !== read) return
         this.asking.delete(channelId)
         // Not if the position moved again meanwhile: that move counted for itself.
-        if (grant !== this.data.accessVersion || (this.data.seen[channelId] ?? '0') !== after) return
+        if ((this.data.seen[channelId] ?? '0') !== after) return
+        // Nor what was asked on other rights, or before a chat was deleted, any chat: asked again, as no new state comes for that.
+        if (grant !== this.data.accessVersion) return this.channel(channelId) && this.askMentions(channelId, after)
         // A newer mention may already have landed while the count was in flight.
         if (before !== this.data.mentions[channelId]) return this.askMentions(channelId, after)
         // A hub from before direct chats counted says only which mentions are unread.
@@ -4297,7 +4299,8 @@ class Store {
         } else if (at && (snowflakeGt(at, this.data.seen[id]) || (replay && at === this.data.seen[id]))) {
           this.setSeen(id, at)
           // Read on another device, message by message: without mentions here there is nothing to draw for it (markSeen).
-          if (!this.data.mentions[id]) break
+          // One that is being asked for is asked from here on: that answer is of the position before.
+          if (!this.data.mentions[id] && !this.asking.has(id)) break
           if (!snowflakeGt(this.last(id), at)) {
             const { [id]: _, ...mentions } = this.data.mentions
             this.set({ mentions })
