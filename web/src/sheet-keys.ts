@@ -1,6 +1,7 @@
 // A phone's sheets while the iPhone app's keyboard lies over the page (composer.css): a sheet goes up by what is free over it,
 // and what is wanting it gives out of its own height, so its head, and the field in it, stay in view. The room is taken off its
-// foot once the keyboard lies there, and given back before the keyboard goes: nobody sees the change.
+// foot once the keyboard lies there, and given back before the keyboard goes: nobody sees the change. Until then it gets no
+// shorter: a list that has fewer hits with each letter took its head and the field down from under the finger.
 import { asSeen, settleAtOnce } from './motion.ts'
 import { safe } from './place.ts'
 
@@ -51,7 +52,9 @@ export function liftSheet(layer: HTMLElement, up: number, after: number) {
   if (!up || half) return
   const fit = () => {
     sheet.style.setProperty('--kb-gives', `${up - own}px`)
-    sheet.style.setProperty('--kb-room', `${window.innerHeight - up - limit}px`)
+    const room = window.innerHeight - up - limit
+    sheet.style.setProperty('--kb-room', `${room}px`)
+    sheet.style.setProperty('--kb-least', `${Math.min(room, sheet.offsetHeight)}px`)
     sheet.setAttribute(FITS, '')
     const field = document.activeElement
     if (up > own && field !== sheet && sheet.contains(field)) field!.scrollIntoView({ block: 'nearest' })

@@ -1009,6 +1009,7 @@
 @property --kb-over { syntax: '*'; inherits: false; }
 @property --kb-gives { syntax: '<length>'; inherits: false; initial-value: 0px; }
 @property --kb-room { syntax: '*'; inherits: false; }
+@property --kb-least { syntax: '*'; inherits: false; }
 html[data-kb-overlay] .chat {
   --kb-lift: var(--kb-rest, 0px);
   --kb-spacer: var(--kb-rest, 0px);
@@ -1065,6 +1066,7 @@ html[data-kb-overlay] .sheet-layer.phone {
 html[data-kb-overlay] .sheet-layer.phone > .sheet[data-kb-fits] {
   margin-bottom: var(--kb-gives, 0px);
   max-height: var(--kb-room);
+  min-height: var(--kb-least);
 }
 /* Any other surface that holds the focused field (a page, a dialog's layer, Settings, search:
    keyboard.ts marks it) ends at the keyboard's top, as it does in a browser whose window the
