@@ -22,6 +22,7 @@ import { StopButton } from './StopButton.tsx'
 import { Waits } from './WaitRing.tsx'
 import { Fold } from './Fold.tsx'
 import { Unread } from './LoadingRows.tsx'
+import { growsInSight, pastFoot } from './scroll-anchor.ts'
 import { foldTheirs } from './unfold.ts'
 import { workName } from './work-names.ts'
 import { every } from './seconds.ts'
@@ -217,8 +218,9 @@ function JobMeter({ job, open }: { job: Job; open: boolean }) {
   </span>
 }
 
-/** An opened row near the list's foot comes up whole, with what can be done with it. */
-const whole = (el: Element) => el.closest('.job-entry')?.scrollIntoView({ block: 'nearest' })
+const rowOf = (part: Element) => [part.closest('.job-entry')!, part.closest<HTMLElement>('.wait-sections')!] as const
+/** An opened row near the list's foot comes up whole as it opens, with what can be done with it. */
+const rowInSight = (part: Element) => growsInSight(...rowOf(part))
 /** A row that opens in place: its button, and under it, not in it, its report, whose words can be selected and read on
  *  their own while the button's name stays what the row is. `open` is where it is going. */
 function OpensInPlace({ state, open, onToggle, labelId, head, children }: { state: string; open: boolean; onToggle: () => void; labelId: string; head: ReactNode; children: ReactNode }) {
@@ -226,7 +228,7 @@ function OpensInPlace({ state, open, onToggle, labelId, head, children }: { stat
   return (
     <div className={`job-entry ${state}`}>
       <button type="button" className={`job-line ${state}`} aria-expanded={open} aria-controls={reportId} onClick={onToggle}>{head}</button>
-      <Fold open={open} id={reportId} labelledBy={labelId} onOpened={whole}>{children}</Fold>
+      <Fold open={open} id={reportId} labelledBy={labelId} onGrows={rowInSight}>{children}</Fold>
     </div>
   )
 }
@@ -235,14 +237,18 @@ function OpensInPlace({ state, open, onToggle, labelId, head, children }: { stat
 function Output({ opened }: { opened: { command?: string; text: string } | undefined }) {
   const box = useRef<HTMLPreElement>(null)
   const atEnd = useRef(true)
-  const told = opened !== undefined
-  useLayoutEffect(() => { if (told && box.current) whole(box.current) }, [told])
+  // Told only once the row stands open, it unfolds there, and the row comes up for it as before: unless he has gone on from it by
+  // then. With no motion it has all its room as soon as it is drawn.
+  const all = useRef<HTMLDivElement>(null), stays = useRef(true), told = opened !== undefined, was = useRef(told)
+  if (was.current !== told) {
+    was.current = told
+    stays.current = !all.current || pastFoot(...rowOf(all.current)) < 2
+  }
   useLayoutEffect(() => { if (box.current && atEnd.current) box.current.scrollTop = box.current.scrollHeight }, [opened?.text])
-  if (!opened) return <div className="work-output" aria-busy="true" />
-  return <div className="work-output">
-    {opened.command && <pre className="work-command" tabIndex={0} aria-label="Command">$ {opened.command}</pre>}
-    {opened.text && <pre ref={box} tabIndex={0} aria-label="Output" onScroll={handling('scroll', (e: UIEvent<HTMLElement>) => { const el = e.currentTarget; atEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight < 8 })}>{opened.text}</pre>}
-  </div>
+  return <div ref={all} className="work-output" aria-busy={!told || undefined}><Fold open={told} onGrows={(el) => { if (stays.current) rowInSight(el) }}>
+    {opened?.command && <pre className="work-command" tabIndex={0} aria-label="Command">$ {opened.command}</pre>}
+    {opened?.text && <pre ref={box} tabIndex={0} aria-label="Output" onScroll={handling('scroll', (e: UIEvent<HTMLElement>) => { const el = e.currentTarget; atEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight < 8 })}>{opened.text}</pre>}
+  </Fold></div>
 }
 
 // Nothing came from it for so long: that is said in place of its last line, and it steps back behind what works.

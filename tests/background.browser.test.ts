@@ -248,6 +248,79 @@ for (const mode of ['desktop', 'phone', 'tablet'] as const) test.skipIf(!ready)(
   } finally { await p.context().close() }
 })
 
+// It opened first and leapt up whole afterwards, and once more as its output came.
+for (const mode of ['desktop', 'phone'] as const) for (const late of [false, true]) test.skipIf(!ready)(`${mode}: a row opened near the foot of the list is in sight as it opens${late ? ', and as its output comes later' : ''}, the one open before folding over it`, async () => {
+  const thread = await f.demo.kimaki.threads.create({ name: `Sort the harbour ${mode}${late ? ', later' : ''}` })
+  await thread.send('I leave them running.')
+  items = many(15)
+  at = thread.id
+  await report()
+  const touch = mode !== 'desktop', p = await f.page(mode, {}, { touch, ios: touch, motion: true }), press = (l: ReturnType<Page['locator']>) => (touch ? l.tap() : l.click())
+  try {
+    if (late) await p.route('**/client/threads/*/background?open=*', async (r) => { await new Promise((done) => setTimeout(done, 900)); await r.fallback() })
+    await f.go(p, `#/c/${thread.id}`)
+    await press(p.locator('.strip-count'))
+    const rows = p.locator('.work-row'), output = (i: number) => rows.nth(i).locator('pre').last()
+    await expect.poll(() => rows.count()).toBe(15)
+    await p.waitForTimeout(500)
+    await press(rows.nth(0).locator('.job-line'))
+    await output(0).waitFor()
+    await p.waitForTimeout(500)
+    // One that stands right at the foot.
+    const last = 9
+    await rows.nth(last).evaluate((el) => { const list = el.closest('.wait-sections')!; list.scrollTop += el.getBoundingClientRect().bottom - list.getBoundingClientRect().bottom })
+    await p.waitForTimeout(400)
+    // Slow, so that a busy computer draws more than one picture of it.
+    await p.addStyleTag({ content: ':root { --panel-in: 1000ms !important; --panel-out: 700ms !important }' })
+    await p.evaluate((i) => {
+      const row = document.querySelectorAll('.work-row')[i]!, list = document.querySelector('.wait-sections')!, seen: number[][] = []
+      Object.assign(window, { seen })
+      const look = () => requestAnimationFrame(() => {
+        // After its layout: what is drawn then.
+        const drawn = new ResizeObserver(() => { drawn.disconnect(); const r = row.getBoundingClientRect(), l = list.getBoundingClientRect(); seen.push([r.top - l.top, r.bottom - l.bottom]); look() })
+        drawn.observe(document.documentElement)
+      })
+      look()
+    }, last)
+    await press(rows.nth(last).locator('.job-line'))
+    await output(last).waitFor()
+    await p.waitForTimeout(1500)
+    const seen = await p.evaluate(() => (window as unknown as { seen: number[][] }).seen), tops = seen.map(([top]) => Math.round(top!))
+    expect(Math.max(...seen.map(([, foot]) => foot!)), 'its foot under that of the list').toBeLessThanOrEqual(1.5)
+    expect(tops.filter((y, i) => i && y > tops[i - 1]! + 1), `never down again: ${tops.join(' ')}`).toEqual([])
+    expect(tops.at(-1)).toBeLessThan(tops[0]! - 60)
+  } finally { await p.context().close() }
+}, 60_000)
+
+test.skipIf(!ready)('an output that comes after he has gone on from its row leaves him where he is', async () => {
+  const thread = await f.demo.kimaki.threads.create({ name: 'Sort the pier' })
+  await thread.send('I leave them running.')
+  items = many(30)
+  at = thread.id
+  await report()
+  const p = await f.page('desktop', {}, { motion: true }), told = { go: () => {} }
+  try {
+    const wait = new Promise<void>((done) => { told.go = done })
+    await p.route('**/client/threads/*/background?open=*', async (r) => { await wait; await r.fallback() })
+    await f.go(p, `#/c/${thread.id}`)
+    await p.locator('.strip-count').click()
+    const rows = p.locator('.work-row'), row = rows.nth(24)
+    await expect.poll(() => rows.count()).toBe(30)
+    await p.waitForTimeout(500)
+    await row.evaluate((el) => { const list = el.closest('.wait-sections')!; list.scrollTop += el.getBoundingClientRect().bottom - list.getBoundingClientRect().bottom })
+    await p.waitForTimeout(400)
+    await row.locator('.job-line').click()
+    await p.waitForTimeout(700)
+    await p.mouse.wheel(0, -200)
+    await p.waitForTimeout(700)
+    const top = async () => Math.round((await rows.nth(17).boundingBox())!.y), stood = await top()
+    told.go()
+    await row.locator('pre').last().waitFor()
+    await p.waitForTimeout(600)
+    expect(await top()).toBe(stood)
+  } finally { await p.context().close() }
+}, 60_000)
+
 for (const motion of ['full', 'reduce'] as const) test.skipIf(!ready)(`${motion === 'full' ? 'the dots empty where they stand and fill again' : 'with reduced motion they change at once'}: no tick between`, async () => {
   const thread = await f.demo.kimaki.threads.create({ name: `Sort the photos ${motion}` })
   await thread.send('I read them now.')

@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 're
 import { useGrows } from './card-grows.ts'
 import { foldEnded, folding } from './text.ts'
 
-export function Fold({ open, id, labelledBy, still, onOpened, onGrows, children }: { open: boolean; id?: string; labelledBy?: string; /** There, or gone, at once. */ still?: boolean; onOpened?: (el: Element) => void; /** Each frame in which it stands taller, on its way open. */ onGrows?: (el: Element) => void; children: ReactNode }) {
+export function Fold({ open, id, labelledBy, still, onGrows, children }: { open: boolean; id?: string; labelledBy?: string; /** There, or gone, at once. */ still?: boolean; /** Each frame in which it stands taller, on its way open. */ onGrows?: (el: Element) => void; children: ReactNode }) {
   const [leaving, setLeaving] = useState(false)
   // Open, and not on its way there any more (fold.css).
   const [rest, setRest] = useState(open)
@@ -25,14 +25,21 @@ export function Fold({ open, id, labelledBy, still, onOpened, onGrows, children 
   useEffect(() => {
     const el = box.current
     if (!el || !grows.current) return
-    const observer = new ResizeObserver(() => { if (opening.current) grows.current?.(el) })
+    const observer = new ResizeObserver(() => {
+      if (!opening.current) return
+      grows.current?.(el)
+      // With no motion it is there at once, and nothing tells that either.
+      if (!folding(el)) opening.current = false
+    })
     observer.observe(el)
     return () => observer.disconnect()
   }, [])
   const settle = (e: React.TransitionEvent) => {
     if (!foldEnded(e)) return
+    // Its last step is laid out only after this is told, and can be a tall one on a busy device.
+    if (opening.current) grows.current?.(e.currentTarget)
     opening.current = false
-    if (open) (setRest(true), onOpened?.(e.currentTarget))
+    if (open) setRest(true)
     else setLeaving(false)
   }
   return (

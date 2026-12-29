@@ -47,7 +47,7 @@ export const UNSEEN: Unseen[] = [
   [/\.job-line\[aria-expanded="true"\]/, 'a job with nothing to count, opened (job-layout)'],
   [/\.job-line-title > :not\(\.job-label\)/, 'a job that stands still (job-visibility)'],
   [/\.job-outcome\.failed/, 'a job that could not be cancelled (job-cancel)'],
-  [/\.work-output > pre/, 'what a command said (background)'],
+  [/\.work-output pre/, 'what a command said (background)'],
   [/\.action-row \+ \.action-row/, 'two choices under one message of a bot'],
   [/\.picking > \.chat-foot > \.(archived|output)-bar/, 'messages picked in a chat that is closed (locked-thread-banner)'],
   ['call-away', 'a call to somebody who is not there'],

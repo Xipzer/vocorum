@@ -267,7 +267,7 @@
   color: var(--text);
 }
 /* Whole lines, always: the room over and under them stands still (a border), and between is a number of lines. */
-.work-output > pre {
+.work-output pre {
   --output-h: min(204px, 34vh, max(84px, var(--rows-h, 100vh) - var(--wait-row, 0px) - var(--hit) - 109px));
   margin: 0;
   max-height: calc(round(down, var(--output-h) - 16px, 17px) + 16px);
@@ -280,7 +280,7 @@
   overflow-wrap: anywhere;
 }
 /* Four lines of it, a longer one scrolls: what it prints keeps the room, and Stop under it is in sight. */
-.work-output > .work-command { max-height: 84px; color: var(--text-faint); }
+.work-output .work-command { max-height: 84px; color: var(--text-faint); }
 .work-command + pre { box-shadow: 0 -1px var(--line-card); }
 /* It ends where the times do, as far from its output as from the row's foot. */
 .work-foot { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-top: 4px; }

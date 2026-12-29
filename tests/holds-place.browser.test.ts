@@ -748,7 +748,7 @@ check('a box that nobody told of, in a sheet and in a dialog, keeps what he look
 // What goes to its newest line by rules of its own: from a few lines on, until it is as tall as it gets and scrolls, and further.
 const FEEDS = {
   "an agent's thoughts": '.steps-live .step-reasoning.live', 'how far a tool is': '.steps-live .step-progress.live',
-  'what a shell prints': '.work-output > pre:last-child', 'what he says in a talk': '.figure-tail',
+  'what a shell prints': '.work-output pre:last-child', 'what he says in a talk': '.figure-tail',
 }
 for (const [what, box] of Object.entries(FEEDS)) check(`${what}: as line after line comes in by itself, what stands there goes up, never too far and never back`, async () => {
   const [thinks, tool, shell, talk] = Object.keys(FEEDS).map((name) => name === what)

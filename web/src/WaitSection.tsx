@@ -6,15 +6,13 @@ import { OPEN_AT_FIRST, type OpenList } from '../../src/open-lists.ts'
 import { Fold } from './Fold.tsx'
 import { Icon } from './icons.tsx'
 import { Outline, Unread } from './LoadingRows.tsx'
+import { growsInSight } from './scroll-anchor.ts'
 import { store, useStore } from './store.ts'
 
-/** Its rows come into sight as they open, the heading never leaving at the top. */
+/** Its rows come into sight as they open. */
 const inSight = (fold: Element) => {
-  const section = fold.closest('.wait-section'), list = fold.closest('.wait-sections')
-  if (!section || !list) return
-  const s = section.getBoundingClientRect(), l = list.getBoundingClientRect()
-  const below = Math.min(s.bottom - l.bottom, s.top - l.top)
-  if (below > 0) list.scrollTop += below
+  const section = fold.closest('.wait-section'), list = fold.closest<HTMLElement>('.wait-sections')
+  if (section && list) growsInSight(section, list)
 }
 
 export function WaitSection({ list, title, total, alone, trouble, says, aside, className, children }: {

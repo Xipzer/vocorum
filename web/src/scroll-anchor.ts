@@ -128,6 +128,23 @@ export function showWhole(made: HTMLElement) {
   frame = requestAnimationFrame(step)
 }
 
+/** So much of `part` lies past the foot of its list, as far as that can go up for it with the first line of `part` in view. */
+export const pastFoot = (part: Element, list: Element) => {
+  const { top, bottom } = part.getBoundingClientRect(), view = list.getBoundingClientRect()
+  return Math.min(bottom - view.bottom, top - view.top)
+}
+/** What his press opens in a list (Fold.tsx) is seen whole in each step of its way: `part` comes up as it grows. What folds over it in
+ *  the same step is made up for first, or it went up by that too. */
+export function growsInSight(part: Element, list: HTMLElement) {
+  const holder = holders.get(list)
+  if (travelling.has(list) || holder?.inHand()) return
+  putRight.get(list)?.(true)
+  const by = pastFoot(part, list)
+  if (by <= 0) return
+  if (holder) holder.goes(by)
+  else list.scrollTop += by
+}
+
 type Mark = { row: Element; top: number; /** What stood right over it, and over each box it is in. */ over: Element[] }
 type Holder = {
   scrolled: () => void
@@ -138,6 +155,8 @@ type Holder = {
   clicked: (part: Element) => void
   /** He moves it, or it goes on from there. */
   inHand: () => boolean
+  /** It goes by so much, and what is held in it is held where it stands then. */
+  goes: (by: number) => void
   /** What is in it is another list from now on. */
   again: () => void
   atRest: (run: () => void) => void
@@ -703,6 +722,11 @@ function hold(el: HTMLElement): Holder {
       presses()
     },
     inHand: () => inHand(el) || (moving && byHand),
+    goes(by) {
+      el.scrollTop += by
+      heldAt = el.scrollTop
+      remember()
+    },
     again() {
       clicked = []
       lifts(0)

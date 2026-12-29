@@ -317,6 +317,25 @@ test.skipIf(!ready)('a part turned round on its way goes on from where it is', a
   } finally { await p.context().close() }
 }, 60_000)
 
+test.skipIf(!ready)('with reduced motion a part comes into sight as it opens, and no more as a row in it does', async () => {
+  await has(PARTS)
+  const p = await f.page({ width: 1100, height: 520 }, {}, {})
+  try {
+    await opened(p, false, 4)
+    const list = p.locator('.wait-sections'), part = p.locator('.waiting-shells'), row = part.locator('.work-row').first()
+    const past = (el: ReturnType<Page['locator']>) => el.evaluate((el) => el.getBoundingClientRect().bottom - el.closest('.wait-sections')!.getBoundingClientRect().bottom)
+    await press(p, false, /^Background shells/)
+    await expect.poll(() => part.locator('.work-row').count()).toBe(5)
+    await expect.poll(() => past(part)).toBeLessThanOrEqual(1)
+    expect(await list.evaluate((el) => el.scrollTop)).toBeGreaterThan(0)
+    const stood = (await row.boundingBox())!.y
+    await row.locator('.job-line').click()
+    await row.locator('.job-report').waitFor()
+    await p.waitForTimeout(300)
+    expect((await row.boundingBox())!.y).toBeCloseTo(stood, 0)
+  } finally { await p.context().close() }
+})
+
 test.skipIf(!ready)('the keyboard walks the headings, and folds and opens them', async () => {
   await has(PARTS)
   const p = await at('desktop', false)
