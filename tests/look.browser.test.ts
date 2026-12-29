@@ -26,9 +26,13 @@ function hubsClock() {
   })
   return () => { globalThis.Date = Real }
 }
-/** The page's stands still within that minute, and what the hub made since then was made in it too, one after the other. */
+/** The page's stands still within that minute, and what the hub made since then was made in it too, one after the other. What it says of
+ *  a time some hours off ("until 14:20 tomorrow") is as far from that minute as it was from when the hub said it. */
 const pagesClock = (p: Page) => p.addInitScript(({ at, told }) => {
-  const Real = Date, held = (t: number) => t > at && t < at + 1_800_000 ? Math.min(at + Math.floor((t - at) / 20), told) : t
+  const Real = Date, HOUR = 3_600_000, held = (t: number) => {
+    const since = (((t - at) % HOUR) + HOUR) % HOUR
+    return t > at - HOUR && t <= at || t >= at + HOUR / 2 && t < at + HOUR || since >= HOUR / 2 ? t : t - since + Math.min(Math.floor(since / 20), told - at)
+  }
   globalThis.Date = new Proxy(Real, {
     construct: (_, args, as) => Reflect.construct(Real, args.length ? args.length === 1 ? [held(new Real(args[0] as number).getTime())] : args : [told], as) as object,
     apply: () => new Real(told).toString(),
