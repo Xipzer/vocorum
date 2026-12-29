@@ -7,7 +7,9 @@
 // without this. What the hub does not give as a piece goes the plain way, and its answer with it.
 //
 // Kept in memory only, KEPT pieces at most. The hub says who may read a file, so a piece answers for it no longer than
-// FRESH after it came, however often it is read; all go once nothing was read for REST, and when this device leaves its hub.
+// FRESH after it came, however often it is read. Then the hub is asked for one byte of the file: it gives that only to one who
+// may still read it, and the pieces answer for as long again. A film played once more a few minutes later, or one that goes round
+// and round, was fetched whole each time. All go once nothing was read for REST, and when this device leaves its hub.
 // A request that says anything of its own to the hub, as one in a look at the hub as a guest does, never comes here (protocol.rs).
 
 use crate::hub::HubError;
@@ -15,6 +17,7 @@ use crate::line::Carried;
 use reqwest::{header, header::HeaderMap, header::HeaderValue, StatusCode};
 use std::collections::VecDeque;
 use std::future::Future;
+use std::ops::RangeInclusive;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 use tokio::sync::watch;
@@ -22,7 +25,7 @@ use tokio::sync::watch;
 const PIECE: u64 = 256 * 1024;
 const AHEAD: u64 = 4;
 const KEPT: usize = 32;
-const REST: Duration = Duration::from_secs(30);
+const REST: Duration = Duration::from_secs(600);
 const FRESH: Duration = Duration::from_secs(60);
 
 fn lock<T>(of: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -78,10 +81,29 @@ impl Piece {
   fn over(&self) -> bool {
     self.come.borrow().over.is_some()
   }
-  /// It came too long ago, or broke off.
-  fn stale(&self, index: u64) -> bool {
+  /// It broke off.
+  fn broke(&self, index: u64) -> bool {
     let c = self.come.borrow();
-    c.over.is_some_and(|at| at.elapsed() >= FRESH) || c.over.is_some() && !c.head.as_ref().is_some_and(|h| c.bytes.len() as u64 == PIECE.min(h.total.saturating_sub(index * PIECE)))
+    c.over.is_some() && !c.head.as_ref().is_some_and(|h| c.bytes.len() as u64 == PIECE.min(h.total.saturating_sub(index * PIECE)))
+  }
+  /// It came, or the hub was last asked about it, too long ago.
+  fn old(&self) -> bool {
+    self.come.borrow().over.is_some_and(|at| at.elapsed() >= FRESH)
+  }
+  fn stale(&self, index: u64) -> bool {
+    self.old() || self.broke(index)
+  }
+  /// Of the file as the hub's answer names it: as large, and with the hub's own mark for what is in it, or one that never
+  /// changes under its name. That is so of what is attached to a message; of others the hub says it.
+  fn of(&self, path: &str, said: &HeaderMap) -> bool {
+    let mark = said.get(header::ETAG);
+    let stays = || path.starts_with("/attachments/") || said.get(header::CACHE_CONTROL).and_then(|rule| rule.to_str().ok()).is_some_and(|rule| rule.contains("immutable"));
+    let same = |head: &Head| said.get(header::CONTENT_RANGE).and_then(total) == Some(head.total) && head.headers.get(header::ETAG) == mark;
+    self.come.borrow().head.as_ref().is_some_and(same) && (mark.is_some() || stays())
+  }
+  /// The hub was asked about it just now.
+  fn renew(&self) {
+    self.come.send_modify(|c| c.over = c.over.map(|_| Instant::now()));
   }
 
   /// Its bytes `from..to`, as far as the file goes, once they are here.
@@ -109,7 +131,20 @@ struct Shelf {
 }
 
 #[derive(Default)]
-pub struct Pieces(Arc<Mutex<Shelf>>);
+pub struct Pieces(Arc<Mutex<Shelf>>, Asks);
+
+/// Whether a file is still his is asked by one at a time: a player asks for many parts at once.
+struct Asks {
+  /// When the hub last could not be asked.
+  turn: tokio::sync::Mutex<Option<Instant>>,
+  /// Each new line to the hub.
+  line: watch::Sender<()>,
+}
+impl Default for Asks {
+  fn default() -> Asks {
+    Asks { turn: Default::default(), line: watch::Sender::new(()) }
+  }
+}
 
 impl Pieces {
   pub fn forget(&self) {
@@ -118,6 +153,7 @@ impl Pieces {
 
   /// The line to the hub is a new one. What still comes over the old may never end: who waits for it asks again.
   pub fn renewed(&self) {
+    self.1.line.send_replace(());
     for kept in &lock(&self.0).kept {
       kept.piece.ends();
     }
@@ -130,6 +166,67 @@ impl Pieces {
 
   fn has(&self, path: &str, index: u64) -> bool {
     lock(&self.0).kept.iter().any(|k| k.index == index && k.path == path && !k.piece.stale(index))
+  }
+
+  /// One of these pieces of it is here whole, and answers only once the hub was asked again.
+  fn old(&self, path: &str, needed: RangeInclusive<u64>) -> bool {
+    lock(&self.0).kept.iter().any(|k| needed.contains(&k.index) && k.path == path && k.piece.old() && !k.piece.broke(k.index))
+  }
+
+  /// What the hub said about the file: his still, all that is here of it answers for as long again. Nothing: not his any more.
+  fn said(&self, path: &str, said: Option<&HeaderMap>) {
+    lock(&self.0).kept.retain(|k| {
+      if k.path != path || !k.piece.over() {
+        return true;
+      }
+      let holds = !k.piece.broke(k.index) && said.is_some_and(|said| k.piece.of(path, said));
+      if holds {
+        k.piece.renew();
+      }
+      holds
+    });
+  }
+
+  /// Asks the hub about a file where a piece that is needed is old. False: it is not there, so nobody can say.
+  async fn asked<A: Future<Output = Result<Carried, HubError>>>(&self, path: &str, needed: RangeInclusive<u64>, ask: impl FnOnce(HeaderMap) -> A) -> bool {
+    let old = || self.old(path, needed.clone());
+    if !old() {
+      return true;
+    }
+    let began = Instant::now();
+    let mut away = self.1.turn.lock().await;
+    if !old() {
+      return true;
+    }
+    // Who waited for his turn meanwhile does not wait for the same hub once more.
+    if away.is_some_and(|at| at >= began) {
+      return false;
+    }
+    let mut line = self.1.line.subscribe();
+    let said = async {
+      let mut answer = match ask(HeaderMap::from_iter([(header::RANGE, HeaderValue::from_static("bytes=0-0"))])).await {
+        Err(HubError::Unreachable(_)) => return false,
+        Err(_) => {
+          self.said(path, None);
+          return true;
+        }
+        Ok(answer) => answer,
+      };
+      self.said(path, Some(answer.headers()).filter(|_| answer.status() == StatusCode::PARTIAL_CONTENT));
+      let _ = answer.chunk().await;
+      true
+    };
+    let said = tokio::select! { said = said => said, _ = line.changed() => !old() };
+    if !said {
+      *away = Some(Instant::now());
+    }
+    said
+  }
+
+  /// A minute goes by.
+  #[cfg(test)]
+  pub fn ages(&self) {
+    lock(&self.0).kept.iter().for_each(|k| k.piece.come.send_modify(|c| c.over = c.over.map(|at| at - FRESH)));
   }
 
   /// The piece, and whether it is new: then whoever asked has it fetched.
@@ -225,6 +322,9 @@ impl Pieces {
   {
     let (start, end) = wanted(range)?;
     self.sweep();
+    if !self.asked(path, start / PIECE..=end / PIECE, ask.clone()).await {
+      return None;
+    }
     let come = |index, piece| {
       tauri::async_runtime::spawn(fetch(ask.clone(), index, piece));
     };
@@ -239,6 +339,7 @@ impl Pieces {
 #[cfg(test)]
 mod tests {
   use super::*;
+  use std::sync::atomic::{AtomicUsize, Ordering};
 
   fn file(size: u64) -> Vec<u8> {
     (0..size).map(|n| (n * 31 % 251) as u8).collect()
@@ -339,6 +440,75 @@ mod tests {
     assert!(!pieces.has("/a", 0));
     pieces.read("/a", 0, 99, gives(&film, &asked)).await.unwrap();
     assert_eq!(*lock(&asked), [0, 0]);
+  }
+
+  #[tokio::test]
+  async fn a_film_played_again_is_asked_about_and_fetched_anew_only_when_it_is_another_or_not_his() {
+    let (film, asked, pieces) = (file(3 * PIECE + 5), Mutex::default(), Pieces::default());
+    let says = |size: u64, mark: Option<&'static str>| {
+      let range = HeaderValue::from_str(&format!("bytes 0-0/{size}")).unwrap();
+      HeaderMap::from_iter([(header::CONTENT_RANGE, range)].into_iter().chain(mark.map(|m| (header::ETAG, HeaderValue::from_static(m)))))
+    };
+    let (size, a, b) = (film.len() as u64, "/attachments/1/a.mp4", "/attachments/2/b.mp4");
+    for index in 0..4 {
+      pieces.read(a, index * PIECE, index * PIECE + 4, gives(&film, &asked)).await.unwrap();
+    }
+    pieces.read(b, 0, 4, gives(&film, &asked)).await.unwrap();
+    assert!(!pieces.old(a, 0..=3));
+    pieces.ages();
+    assert!(pieces.old(a, 0..=0) && !pieces.has(a, 0));
+    // A piece that came since asks nothing.
+    pieces.said(a, None);
+    pieces.read(a, 0, 4, gives(&film, &asked)).await.unwrap();
+    assert!(!pieces.old(a, 0..=3) && !pieces.has(a, 1));
+    for index in 1..4 {
+      pieces.read(a, index * PIECE, index * PIECE + 4, gives(&film, &asked)).await.unwrap();
+    }
+    // He may still read it: all of it answers again, and nothing of another film.
+    pieces.ages();
+    pieces.said(a, Some(&says(size, None)));
+    assert!((0..4).all(|index| pieces.has(a, index)) && !pieces.has(b, 0) && pieces.old(b, 0..=0));
+    assert_eq!(pieces.read(a, PIECE - 5, PIECE + 4, |_, _| panic!("asked again")).await.unwrap().1, film[PIECE as usize - 5..PIECE as usize + 5]);
+    // Another file under that name, and one that is not his any more.
+    pieces.said(a, Some(&says(7, None)));
+    assert!(!pieces.played(a));
+    pieces.said(b, None);
+    assert!(!pieces.played(b));
+    // A file that can change under its name: only by the hub's own mark.
+    for (mark, stays) in [(None, false), (Some("\"new\""), false)] {
+      pieces.read("/w/film", 0, 4, gives(&film, &asked)).await.unwrap();
+      pieces.said("/w/film", Some(&says(size, mark)));
+      assert_eq!(pieces.has("/w/film", 0), stays);
+    }
+  }
+
+  #[tokio::test]
+  async fn with_no_hub_an_old_piece_stays_and_does_not_answer() {
+    let (film, asked, pieces) = (file(1000), Mutex::default(), Pieces::default());
+    pieces.read("/a", 0, 99, gives(&film, &asked)).await.unwrap();
+    pieces.ages();
+    let away = |_| async { Err(HubError::Unreachable("away".into())) };
+    assert!(pieces.part("/a", "bytes=0-99", away).await.is_none());
+    // Many at once: the hub is asked by one of them.
+    let asks = AtomicUsize::new(0);
+    let slow = |_| async {
+      asks.fetch_add(1, Ordering::Relaxed);
+      tokio::time::sleep(Duration::from_millis(30)).await;
+      Err(HubError::Unreachable("away".into()))
+    };
+    assert_eq!(tokio::join!(pieces.asked("/a", 0..=0, slow), pieces.asked("/a", 0..=0, slow), pieces.asked("/a", 0..=0, slow)), (false, false, false));
+    assert_eq!(asks.load(Ordering::Relaxed), 1);
+    // On a line that died nobody waits until its end.
+    let never = |_| std::future::pending::<Result<Carried, HubError>>();
+    let begun = Instant::now();
+    let renewed = async {
+      tokio::time::sleep(Duration::from_millis(30)).await;
+      pieces.renewed();
+    };
+    assert_eq!(tokio::join!(pieces.asked("/a", 0..=0, never), renewed).0, false);
+    assert!(begun.elapsed() < Duration::from_secs(5));
+    // He played it until now: his ask waits for the hub (protocol.rs `until_back`).
+    assert!(pieces.played("/a") && pieces.old("/a", 0..=0));
   }
 
   #[tokio::test]

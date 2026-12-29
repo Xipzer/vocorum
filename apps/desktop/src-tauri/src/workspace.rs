@@ -655,11 +655,21 @@ mod tests {
     assert!(read == film[..read.len()]);
     let asked = device.hub.asked();
     assert!(asked.len() <= 9 && asked.iter().all(|(_, status, size)| *status == 206 && *size < 300_000), "{asked:?}");
+    // Played once more later: the hub says that it is still his, and gives none of it again. (What was asked for ahead comes first.)
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    device.hub.asked();
+    device.pieces.ages();
+    for start in [0, 9_999, 500_000] {
+      let answer = device.asks(Method::GET, &at, &[("range", &format!("bytes={start}-{}", start + 9_999))]).await;
+      assert!(answer.body()[..] == film[start..start + 10_000]);
+    }
+    let asked = device.hub.asked();
+    assert!(asked.len() == 1 && asked[0].1 == 206 && asked[0].2 < 1000, "{asked:?}");
     // From here to the end, as a player begins: a part of it, not six megabytes at once.
     let open = device.asks(Method::GET, &at, &[("range", "bytes=0-")]).await;
     assert_eq!(open.headers()["content-range"].to_str().unwrap(), "bytes 0-4194303/6291456");
     // The link has ended: the hub's own word, and no piece of before.
-    device.pieces.forget();
+    device.pieces.ages();
     device.hub.gone(&at);
     assert_eq!(device.asks(Method::GET, &at, &[("range", "bytes=0-9")]).await.status(), StatusCode::NOT_FOUND);
   }
