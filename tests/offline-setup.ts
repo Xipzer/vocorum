@@ -4,6 +4,7 @@
 // the test (serveLikeTailscale). SLOW_PAGE=8 slows its pages, to prove a fix for a failure that
 // comes with load (slowPages in helpers.ts). It begins when it has a place (browser-place.ts). Every test file, of any kind,
 // is ended when it stands still (hang-watch.ts).
+import { createRequire } from 'node:module'
 import os from 'node:os'
 import path from 'node:path'
 import { afterAll, afterEach, beforeAll, beforeEach, expect } from 'vitest'
@@ -24,6 +25,15 @@ process.env['VOCORUM_THEIR_KIMAKI'] ??= '/nonexistent'
 process.env['VOCORUM_PORT'] ??= '9'
 // Nor does one that names no hub mean the hub of this computer, whose people and servers are real.
 process.env['VOCORUM_DIR'] ??= path.join(os.tmpdir(), 'no-hub')
+
+// A bot that is ended while its connection is still being made: discord.js takes its own listener off and leaves the socket, so
+// the error of a hub that goes at that moment has nobody, belongs to no test and fails the whole run. Of that one connection alone.
+const { WebSocketShard } = createRequire(createRequire(import.meta.url).resolve('discord.js'))('@discordjs/ws') as { WebSocketShard: { prototype: { connection: WebSocket | null; destroy: (options?: object) => Promise<void> } } }
+const endShard = WebSocketShard.prototype.destroy
+WebSocketShard.prototype.destroy = function (options) {
+  if (this.connection?.readyState === WebSocket.CONNECTING) this.connection.addEventListener('error', () => {})
+  return endShard.call(this, options)
+}
 
 // Here, not in a hook: a hook has a time limit, and the file's own begin after this. Of the hooks at the end the first
 // one named runs last.
