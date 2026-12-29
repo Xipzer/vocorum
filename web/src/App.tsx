@@ -2807,7 +2807,7 @@ function DmLastLine({ channelId, me }: { channelId: string; me: string }) {
   const last = useDmPreview(channelId)
   const users = useStore((d) => d.state?.users)
   if (!last) return null
-  const name = (id: string) => { const u = users && userById(users, id); return u ? displayName(u) : null }
+  const name = (id: string) => users && nameOfUser(id)
   const who = last.author_id === me ? 'You' : (name(last.author_id) ?? 'Someone')
   if (last.call) return <span className="dm-last">{missed(last.call, me) ? <Led lead="You missed a call from " text={who}><E>{who}</E></Led> : <E>{`${inSentence(who)} started a call`}</E>}</span>
   const text = lineText(last)

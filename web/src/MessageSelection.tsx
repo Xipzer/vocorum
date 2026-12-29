@@ -3,7 +3,7 @@
 import { createContext, useContext, useLayoutEffect, useRef, useState, type ComponentProps } from 'react'
 import { api, ApiError, type Message } from './api.ts'
 import { drawnWords, useTextMenu, wordsOf } from './copy-menu.tsx'
-import { store } from './store.ts'
+import { shownAuthor, store } from './store.ts'
 import { Confirm } from './Confirm.tsx'
 import { Icon, Tick } from './icons.tsx'
 import { listedFiles, shownFileName } from './spoiler-file.ts'
@@ -136,7 +136,7 @@ function Choice({ message, checked, selection }: { message: Message; checked: bo
       selection.invalidate(id => id !== message.id)
     }
   }, [message, checked])
-  const name = message.author.global_name ?? message.author.username
+  const name = shownAuthor(store.data.state, message.channel_id, message.author)
   const file = listedFiles(message)[0]
   const excerpt = cutTo(plain(messageWords(message)), 100) || (file && shownFileName(file)) || message.embeds[0]?.title || 'Message'
   return <button className="message-choice" role="checkbox" aria-checked={checked} aria-label={`${name}: ${excerpt}`} data-pick-id={message.id} disabled={selection.busy} onClick={(e) => selection.toggle(e.currentTarget, e.shiftKey)}>

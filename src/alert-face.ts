@@ -5,6 +5,7 @@
 import type { Hub } from './hub.ts'
 import { ownNumber } from './own-colour.ts'
 import { PLAIN_FACES } from './plain-faces.ts'
+import { machineLabel } from './shown-name.ts'
 import { imageHash } from './settings.ts'
 import type { Writer } from './writer-in.ts'
 
@@ -22,6 +23,13 @@ export async function machineFace(hub: Hub, userId: string, machine: string | nu
   const bot = named(await hub.mirror.machineBots())
   return (bot && chosen(await hub.twin.prisma.user.findUnique({ where: { id: bot[1].discord_user_id }, select: { id: true, avatar: true } }))) || plain(machine)
 }
+
+/** What the app calls it; null for whoever may not know of it. */
+export async function machineTitle(hub: Hub, userId: string, machine: string | null | undefined): Promise<string | null> {
+  return machine && (await hub.visibleMachines(userId)).has(machine.toLowerCase()) ? machineTitleOf(hub, machine) : null
+}
+export const machineTitleOf = async (hub: Hub, machine: string) =>
+  Object.entries(await hub.mirror.machineBots()).find(([name]) => name.toLowerCase() === machine.toLowerCase())?.[1].name ?? machineLabel(machine)
 
 /** Of who wrote a message in a chat of `machine`. */
 export async function writerFace(hub: Hub, userId: string, authorId: string | undefined, writer: Writer | undefined, machine: string | null): Promise<string | null> {

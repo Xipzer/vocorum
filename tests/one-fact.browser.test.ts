@@ -5,7 +5,7 @@ import type { ThreadChannel } from 'discord.js'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { SessionSummary } from '../src/sessions.ts'
 import { behaviour, ready, startFold, type Fold } from './fold-kit.ts'
-import { rewriteState, waitFor } from './helpers.ts'
+import { pairedDevice, rewriteState, waitFor } from './helpers.ts'
 
 let f: Fold, home: ThreadChannel
 /** What each does, and what every place calls it. */
@@ -130,3 +130,55 @@ test.skipIf(!behaviour)('a phone: the agent\'s own page and the linked sessions 
     expect(await p.locator('.link-item', { has: p.locator('.link-title', { hasText: KINDS.form[0] }) }).locator('.link-status').innerText()).toMatch(/^Waiting on you for .*: Seven questions$/)
   } finally { await p.context().close() }
 }, 120_000)
+
+/** Every name of its writer that the page draws, where it stands, but for the words of the messages themselves and a user name. */
+const names = (p: Page, those: string[]) => p.evaluate((those) => {
+  const out = new Set<string>(), walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT)
+  while (walk.nextNode()) {
+    const el = walk.currentNode.parentElement!, said = those.find((name) => walk.currentNode.textContent!.includes(name))
+    if (!said || el.matches('.dm-start-user') || !el.checkVisibility() || el.closest('.content')?.closest('.message') && !el.closest('.mention')) continue
+    const place = el.closest('.mention, .reply-preview, .system, .message-head, .notif, .cm-row, .member, .chat-header, .channel, .result, .notice') ?? el
+    out.add(`${place.className.toString().split(' ')[0]}: ${said}`)
+  }
+  return [...out].sort()
+}, those)
+
+test.skipIf(!behaviour)('a person who takes another name has it everywhere at once, in what they wrote before as well', async () => {
+  const owner = await pairedDevice(f.hub, 'names-desk'), guild = f.hub.options.config.guildId
+  const { user } = await owner.json(`/client/guilds/${guild}/invites`, { method: 'POST', json: { username: 'robin' } })
+  const dm = (await owner.json('/client/dms', { method: 'POST', json: { user_id: user.id } })).id as string
+  const says = (channelId: string, content: string) => f.hub.twin.simulateUserMessage({ channelId, userId: user.id, content })
+  const room = f.demo.kimaki.id, first = await says(room, 'The lamps are here.')
+  await f.hub.twin.simulateUserMessage({ channelId: room, userId: f.owner, content: `Thanks <@${user.id}>.`, messageReference: { message_id: first.id } } as never)
+  await says(room, `<@${f.owner}> where to?`)
+  await says(dm, 'And the rope?')
+  const p = await open('desktop', room)
+  const was = 'robin', is = 'Robin of the Pier'
+  try {
+    const looks = async (name: string) => {
+      const seen: string[] = []
+      const look = async (what: string) => { await p.waitForTimeout(400); seen.push(...(await names(p, [is, was])).map((s) => `${what}: ${s}`)) }
+      await f.go(p, `#/c/${room}`); await p.locator('.app > .chat .mention', { hasText: name }).waitFor(); await look('chat')
+      await p.locator('.user-panel button[aria-label^="Inbox"], .title-bar button[aria-label^="Inbox"], button[aria-label^="Inbox"]').first().click(); await p.locator('.side-panel').waitFor(); await look('Inbox')
+      await p.keyboard.press('Escape')
+      await f.go(p, `#/c/${dm}`); await p.locator('.app > .chat .message', { hasText: 'And the rope?' }).waitFor(); await look('direct message')
+      return seen
+    }
+    const before = await looks(was)
+    // Told once; nothing of what the page holds is read again for it.
+    f.hub.events.send('USER_UPDATE', { ...user, username: was, global_name: is })
+    const after = await looks(is)
+    expect(before.length).toBeGreaterThan(6)
+    expect(after).toEqual(before.map((s) => s.replace(/: robin$/, `: ${is}`)))
+  } finally { await p.context().close() }
+}, 120_000)
+
+test.skipIf(!behaviour)('a computer that gets another colour has it in the chat that is open as well', async () => {
+  const p = await open('desktop', home.id)
+  try {
+    const colour = () => p.locator('.app > .chat .message .author').first().evaluate((el) => getComputedStyle(el).color)
+    const machine = f.hub.sessions.summaryOf(home.id)!.machine!, bot = await p.evaluate(() => 0).then(async () => Object.entries(await f.hub.mirror.machineBots()).find(([name]) => name === machine)?.[1])
+    f.hub.events.send('MACHINE_BOTS_UPDATE', { machine, discord_user_id: bot?.discord_user_id ?? '1', name: bot?.name ?? 'Workstation', color: 0x22d3ee })
+    await expect.poll(colour).toBe('rgb(34, 211, 238)')
+  } finally { await p.context().close() }
+}, 60_000)

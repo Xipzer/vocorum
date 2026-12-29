@@ -8,7 +8,7 @@ import { getMessageVisibleText } from 'discord-digital-twin/src'
 import { ChannelType } from 'discord-api-types/v10'
 import { compareSnowflakes } from 'discord-digital-twin/src/snowflake'
 import { P } from './access.ts'
-import { machineFace, writerFace } from './alert-face.ts'
+import { machineFace, writerFace, machineTitle, machineTitleOf } from './alert-face.ts'
 import { callOf, type CallLine } from './dm-calls.ts'
 import type { DeviceConnection } from './events.ts'
 import type { IconNumber } from './icon-number.ts'
@@ -297,6 +297,7 @@ export class Notifications {
       channel = channel.parentId ? await prisma.channel.findUnique({ where: { id: channel.parentId } }) : null
     }
     if (guildId) chain.push(guildId)
+    machine ??= this.hub.sessions.summaryOf(channelId)?.machine ?? (guildId && this.hub.sessions.onlyMachineIn(guildId)) ?? null
     return { chain, guildId, name, guildName: this.hub.guilds.find((g) => g.id === guildId)?.name ?? null, machine }
   }
 
@@ -371,13 +372,19 @@ export class Notifications {
     }
   }
 
-  // Another agent than the chat's own (writers.ts), by its computer's name for whoever knows that computer.
-  private async speaks(writer: Writer | undefined): Promise<(userId: string) => Promise<string | null>> {
-    if (!writer) return async () => null
-    const bots = await this.hub.mirror.machineBots()
+  // Whose agent a bot's message here is. In a server with one computer any other bot is somebody else's, as in the app (anotherBot).
+  private async writes(author: string | undefined, { machine, guildId }: Where) {
+    if (!machine || !guildId || author === this.hub.options.config.botUserId || this.hub.sessions.onlyMachineIn(guildId) !== machine) return machine
+    return Object.entries(await this.hub.mirror.machineBots()).some(([name, bot]) => name === machine && bot.discord_user_id === author) ? machine : null
+  }
+
+  // An agent, by its computer's name for whoever knows that computer, as the app names it (authorName): the chat's own, or another (writers.ts).
+  private async speaks(author: MessageData['author'] | undefined, machine: string | null): Promise<(userId: string) => Promise<string | null>> {
+    const writer = author?.writer
+    if (!writer) return async (userId) => (author?.bot ? machineTitle(this.hub, userId, machine) : null)
     return async (userId) => {
       const { machine } = await this.hub.writers.known(userId, writer)
-      return machine ? (Object.entries(bots).find(([m]) => m.toLowerCase() === machine.toLowerCase())?.[1].name ?? machine) : 'Another agent'
+      return machine ? machineTitleOf(this.hub, machine) : 'Another agent'
     }
   }
 
@@ -387,24 +394,24 @@ export class Notifications {
     const words = runWords(message.components, getMessageVisibleText({ content: withoutLines(message.content ?? ''), components: coverBoxes(message.components ?? []) }))
     const worded = await this.worded(words)
     const author = message.author?.global_name ?? message.author?.username ?? 'someone'
-    const speaks = await this.speaks(message.author?.writer)
+    const machine = await this.writes(message.author?.id, where), speaks = await this.speaks(message.author, machine)
     const direct = this.hub.dms.get(message.channel_id) !== null
     const byRole = new Set(await this.holders(message.channel_id, message.mention_roles ?? []))
     return async (userId) => {
       if (userId === message.author?.id) return null
       // A call's line is news once the call is over, to whoever was not in it. Its ringing is `calling`.
-      const face = () => writerFace(this.hub, userId, message.author?.id, message.author?.writer, where.machine)
+      const face = () => writerFace(this.hub, userId, message.author?.id, message.author?.writer, machine)
       if (direct && message.type === CALL) return message.call?.ended_timestamp && !message.call.participants.includes(userId) ? { kind: 'mention', title: `Missed call from ${inSentence(author)}`, body: '', message_id: message.id, face } : null
       const mention = direct || byRole.has(userId) || mentionsUser(message, userId)
       if (!mention && ![0, 19].includes(message.type ?? 0)) return null
       const body = clip((await worded(userId)) || fileWords(message) || 'Sent a message', 180)
-      return { kind: mention ? 'mention' : 'message', title: direct ? author : `${inSentence((await speaks(userId)) ?? author)} in ${inSentence(`#${where.name}`)}`, body, message_id: message.id, face }
+      return { kind: mention ? 'mention' : 'message', title: direct ? (await speaks(userId)) ?? author : `${inSentence((await speaks(userId)) ?? author)} in ${inSentence(`#${where.name}`)}`, body, message_id: message.id, face }
     }
   }
 
-  private question(userId: string, summary: Pick<SessionSummary, 'title' | 'machine' | 'ask' | 'lastMessageId'>): News {
+  private async question(userId: string, summary: Pick<SessionSummary, 'title' | 'machine' | 'ask' | 'lastMessageId'>): Promise<News> {
     const body = clip(hideSpoilers(displayText(askWords(summary.ask) || 'Waiting for you')).replace(/\s+/g, ' ').trim(), 180)
-    return { kind: 'needs_you', title: `Needs you: ${inSentence(summary.title)}${summary.machine ? ` (${summary.machine})` : ''}`, body, message_id: summary.ask?.messageId ?? summary.lastMessageId, face: () => machineFace(this.hub, userId, summary.machine) }
+    return { kind: 'needs_you', title: `Needs you: ${inSentence(summary.title)}${summary.machine ? ` (${await machineTitleOf(this.hub, summary.machine)})` : ''}`, body, message_id: summary.ask?.messageId ?? summary.lastMessageId, face: () => machineFace(this.hub, userId, summary.machine) }
   }
 
   // Whether this person's settings and access let an alert of this kind through, access last.
@@ -543,7 +550,7 @@ export class Notifications {
     const people = new Set([this.owner, ...(starter && !starter.bot ? [starter.id] : [])])
     for (const userId of people) {
       if (told.has(userId) || !(await this.hub.access.can(userId, summary.id, 0n))) continue
-      const { sent, failed } = await this.deliver(userId, where, { ...this.question(userId, summary), source: { current, check: () => this.stillAsked(summary) } })
+      const { sent, failed } = await this.deliver(userId, where, { ...(await this.question(userId, summary)), source: { current, check: () => this.stillAsked(summary) } })
       if (sent + failed) told.add(userId)
     }
   }

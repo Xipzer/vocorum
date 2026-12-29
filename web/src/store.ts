@@ -17,6 +17,7 @@ import { KEEP_DAYS, lastOwner } from './kept-owner.ts'
 import { iosApp } from './native.ts'
 import { KEEP_CHATS, editKeptMessage, flushKept, keepPage, keptEmpty, keptPage, keptRead, keptWhole, lendScreen, messagesRead, openMessages, reconcileKeptPage, removeKeptMessages } from './message-cache.ts'
 import { takesPlace } from './row-key.ts'
+import { botMachine } from './scope.ts'
 import { hasStart, keepSince, keepStart, keptStart, isOld, sinceThen, startHere, type KeptStart, type StartHeld, type StartNow } from './kept-start.ts'
 import { doing, keepFleet, keptFleet, onlyReadable, unvouched } from './kept-fleet.ts'
 import { bits, can, canSend, P } from './perms.ts'
@@ -270,7 +271,7 @@ export function dmUser(c: Channel, me: string) {
 export function dmName(c: Channel, me: string) {
   if (c.machine) return agentName(store.data.state?.machine_bots, c.machine)
   const u = dmUser(c, me)
-  return u ? displayName(u) : 'Direct Message'
+  return u ? personName(u) : 'Direct Message'
 }
 
 /** A chat as a line of words names it: a person with @, a text channel with #, and what has its own picture
@@ -5445,8 +5446,14 @@ lostByReload(store.noticeStands)
  *  (state.user_aliases) is that user. Read live: a view that draws the name follows the state. */
 export const nameOfUser = (raw: string) => {
   const state = store.data.state, user = state && userById(state.users, state.user_aliases?.[raw] ?? raw)
-  return user ? displayName(user) : null
+  if (!user) return null
+  // A computer's own bot is named as its messages are.
+  const machine = user.bot ? botMachine(state, user.id) : undefined
+  return machine ? agentName(state!.machine_bots, machine) : displayName(user)
 }
+/** What a person is called now: a message, a reply, an alert and a direct message carry the name they had then. */
+export const personName = (user: { id?: string; username: string; global_name?: string | null } | undefined) =>
+  displayName((user?.id && store.data.state && userById(store.data.state.users, user.id)) || user)
 /** Who is in a voice channel of this server, each once. */
 export const callersIn = (state: HubState, guild: string) => [...new Set((state.voice_states ?? []).filter((v) => v.channel_id && (v.guild_id ?? byId(state.channels, v.channel_id)?.guild_id ?? state.guild.id) === guild).map((v) => v.user_id))]
 /** A channel or thread an id in a message's words names, or null when he cannot see it. By the index:
@@ -5924,7 +5931,7 @@ export const agentName = (bots: HubState['machine_bots'], machine: string) => { 
 // `writer` on the author goes before it: another agent wrote that message.
 export const authorName = (bots: HubState['machine_bots'] | undefined, user: { id?: string; bot?: boolean; username: string; global_name?: string | null; writer?: Writer } | undefined, machine: string | null | undefined) => {
   const by = writerMachine(user, machine)
-  return by ? agentName(bots, by) : user?.writer ? 'Another agent' : displayName(user)
+  return by ? agentName(bots, by) : user?.writer ? 'Another agent' : personName(user)
 }
 /** The machine whose agent an author is, in a place that is for `machine`; null for a person. For the picture and the colour beside authorName. */
 export const writerMachine = (user: { id?: string; bot?: boolean; writer?: Writer } | undefined, machine: string | null | undefined): string | null => {

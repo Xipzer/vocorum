@@ -180,7 +180,7 @@ test('Web Push: mentions and needs-you reach the device, encrypted; levels, mute
   await general.send('a plain progress message')
   const mention = await general.send(`<@${t.config.ownerUserId}> which database should I use?`)
   const got = await expectPush('mention')
-  expect(got.payload).toMatchObject({ title: 'Kimaki in #general', body: '@you which database should I use?', channel_id: general.id, message_id: mention.id, url: `/?channel=${general.id}&message=${mention.id}` })
+  expect(got.payload).toMatchObject({ title: 'Desktop in #general', body: '@you which database should I use?', channel_id: general.id, message_id: mention.id, url: `/?channel=${general.id}&message=${mention.id}` })
   expect(got.headers['content-encoding']).toBe('aes128gcm')
   expect(got.headers['authorization']).toMatch(/^vapid t=/)
   expect(got.headers['urgency']).toBe('high')
@@ -265,7 +265,7 @@ test('Web Push: mentions and needs-you reach the device, encrypted; levels, mute
   const thread = await general.threads.create({ name: 'Pick a database' })
   await laterOn()
   t.hub.notifications.hubEvent('SESSION_STATE', { id: thread.id, title: 'Pick a database', machine: 'desktop', state: 'waiting', ask: { text: 'Postgres or SQLite?', messageId: '1' } })
-  expect((await expectPush('needs_you')).payload).toMatchObject({ title: 'Needs you: Pick a database (desktop)', body: 'Postgres or SQLite?', channel_id: thread.id })
+  expect((await expectPush('needs_you')).payload).toMatchObject({ title: 'Needs you: Pick a database (Desktop)', body: 'Postgres or SQLite?', channel_id: thread.id })
   // One that only sent its buttons: the answers it offers.
   const buttons = await general.threads.create({ name: 'Restart' })
   t.hub.notifications.hubEvent('SESSION_STATE', { id: buttons.id, title: 'Restart', machine: 'desktop', state: 'waiting', ask: { text: '', messageId: '4', choices: ['Restart both', 'Not now'].map((label) => ({ customId: label, label, style: 1 })) } })

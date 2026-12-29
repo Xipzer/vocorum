@@ -17,6 +17,7 @@ import { saysFailed } from './says-failed.ts'
 import { Sheet, usePress, type SheetSpec } from './Sheet.tsx'
 import { frameOf } from './guests/frames.ts'
 import { authorName, byId, dmName, firstPageIn, isDm, machineOf, mentionsUser, onIncoming, rolesHere, snowflakeGt, stillToCome, store, THREAD_TYPES, useStore, writerMachine } from './store.ts'
+import { messageAuthorColor } from './scope.ts'
 import { carried, messageWords, plain } from './text.ts'
 import { handling } from './perf.ts'
 import { focusHome } from './live-rows.ts'
@@ -180,7 +181,7 @@ function Card({ state, channel, message, take, onOpen, onClose, onSheet }: {
   const guildName = state.guilds?.find((g) => g.id === channel.guild_id)?.name ?? state.guild?.name
   const machine = writerMachine(message.author, machineOf(state, channel))
   const name = authorName(state.machine_bots, message.author, machine)
-  const color = state.users.find((u) => u.id === message.author.id)?.color
+  const color = messageAuthorColor(state, channel, message.author)
   const text = plain(messageWords(message)) || carried(message) || message.embeds?.[0]?.title || message.embeds?.[0]?.description || 'Sent a message'
   const where = isDm(channel) ? null : thread ? (
     <>
@@ -249,7 +250,7 @@ function Card({ state, channel, message, take, onOpen, onClose, onSheet }: {
       </span>
       <span className="notice-body">
         <span className="notice-head">
-          <b dir="auto" style={color != null ? { color: `#${color.toString(16).padStart(6, '0')}` } : undefined}>{isDm(channel) ? dmName(channel, state.me.id) : emojify(name)}</b>
+          <b dir="auto" style={color ? { color } : undefined}>{isDm(channel) ? dmName(channel, state.me.id) : emojify(name)}</b>
           {where && (
             <>
               <span className="notice-dot">·</span>

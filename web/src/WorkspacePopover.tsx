@@ -34,10 +34,10 @@ import { elsewhereRow } from './elsewhere.tsx'
 import { hubNow } from './hub-clock.ts'
 import { below, Sheet, type SheetSpec } from './Sheet.tsx'
 import { useStable } from './stable.ts'
-import { byId, machineOf, store, useGrant, useMachineName, useStore } from './store.ts'
+import { byId, machineOf, shownAuthor, store, useGrant, useMachineName, useStore } from './store.ts'
 import { popSheetMotion } from './motion.ts'
 import { arrives, heightGlides, sizeGlides, sizeOf, standing } from './size-glide.ts'
-import { displayName, leave, shortAgo } from './text.ts'
+import { leave, shortAgo } from './text.ts'
 import { PHONE, useMediaQuery } from './viewport.ts'
 import { forgetScrolls, itemId, kindOf, useLook, useOutputs, Versions, workspacePlaces, type Kind, type Output } from './Workspace.tsx'
 import { WorkspaceList, type ListForm, type ListKind, type ListRow } from './WorkspaceList.tsx'
@@ -430,7 +430,7 @@ const Popover = memo(function Popover({ channelId, ctx, leaves = false, onGone, 
     }
     const who = (i: Item) => {
       const m = i.output?.versions.at(-1)?.message
-      return (i.hub ? machineName(i.hub.machine) : m && (m.author.bot && machine ? machineName(machine) : displayName(m.author))) ?? ''
+      return (i.hub ? machineName(i.hub.machine) : m && shownAuthor(store.data.state, channelId, m.author)) ?? ''
     }
     const row = (i: Item): ListRow => {
       const hub = i.hub, at = hub ? Date.parse(hub.updated_at) : i.output!.versions.at(-1)!.at

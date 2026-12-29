@@ -75,7 +75,8 @@ export function mentionPlace(m: Mention) {
     return dm ? `a DM with ${inSentence(dmName(dm, store.data.state?.me.id ?? ''))}` : 'a DM'
   }
   const guild = store.guilds().find((g) => g.id === store.guildOf(m.channel.id))
-  const name = plain(m.channel.name ?? '')
+  // The alert carries the name its chat had then.
+  const name = plain(store.channel(m.channel.id)?.name ?? m.channel.name ?? '')
   const place = THREAD_TYPES.has(m.channel.type) ? name : `#${name}`
   return sideBySide([guild && guild.id !== DM_GUILD && guild.name, place], ' - ')
 }

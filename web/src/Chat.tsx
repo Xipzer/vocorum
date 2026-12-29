@@ -64,7 +64,7 @@ import { awayAround, awayLine, useComputer } from './computer-away.ts'
 import { isModelReceipt, ModelChangeContext, modelReceipt, switchedLine, type ModelChange } from './ModelBadge.tsx'
 import { parentName, useGuest } from './guests/frames.ts'
 import { StillMessage } from './StillMessage.tsx'
-import { agentName, authorName, byId, dmName, dmUser, firstPageIn, givenBack as historyGiven, grantGuard, isDm, KEEP_AT_BOTTOM, machineName, machineOf, mentionsUser, pageKnown, rolesHere, sameWriter, snowflakeGt, stillToCome, store, THREAD_TYPES, writerMachine, writerThread, ScopeChannel, useAccessScope, useAwayMachine, useConfirmed, useLast, useDmPreview, useLastWriter, useMachineName, useMessageCount, useSession, useStore, useTyping, usePresences, reaches, userById, type ChannelMessages, type Gap, mentionTotal, useOwnNames } from './store.ts'
+import { agentName, authorName, byId, dmName, dmUser, firstPageIn, givenBack as historyGiven, grantGuard, isDm, KEEP_AT_BOTTOM, machineName, machineOf, mentionsUser, nameOfUser, pageKnown, rolesHere, sameWriter, snowflakeGt, stillToCome, store, THREAD_TYPES, writerMachine, writerThread, ScopeChannel, useAccessScope, useAwayMachine, useConfirmed, useLast, useDmPreview, useLastWriter, useMachineName, useMessageCount, useSession, useStore, useTyping, usePresences, reaches, userById, type ChannelMessages, type Gap, mentionTotal, useOwnNames } from './store.ts'
 import { ChannelsButton } from './ChannelsButton.tsx'
 import { ChannelStart } from './ChannelStart.tsx'
 import { ChannelTopic } from './ChannelTopic.tsx'
@@ -86,7 +86,7 @@ import { channelIcon } from './perms.ts'
 import { useInboxAlerts } from './inbox-alerts.ts'
 import { dropUnsavedName, editUnsavedName, nameHeader, nameOffered, offeredName, renamer, renameThread, saveName, unsavedName } from './RenameThread.tsx'
 import { customName, customTag, E, Emoji, emojify, serverEmoji } from './emoji.tsx'
-import { carried, clock, dayLine, fullStamp, headDay, headTime, lineOf, lineText, messageWords, nearDay, pageStep, plain, relative, summary, together, topicText, wallHue, motion } from './text.ts'
+import { carried, clock, dayLine, displayName, fullStamp, headDay, headTime, lineOf, lineText, messageWords, nearDay, pageStep, plain, relative, summary, together, topicText, wallHue, motion } from './text.ts'
 import { paneOf, roomIn } from './scroller.ts'
 import { footGrows } from './foot-grows.ts'
 import { moveStep } from './first-picture.ts'
@@ -1120,7 +1120,7 @@ function useRowFacts(channelId: string): RowFacts {
       return known.get(key)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- read live; these say when a colour may have changed
-  }, [roles, members, users, channelId])
+  }, [roles, members, users, bots, channelId])
   return useMemo(() => ({ me, users, icons, bots, guildName, bookmarks, viewer, inThread, dmsOn, reads, myRoles, rights, nameColor: nameColors }), [me, users, icons, bots, guildName, bookmarks, viewer, inThread, dmsOn, reads, myRoles, rights, nameColors])
 }
 
@@ -1888,7 +1888,7 @@ const MessageItem = memo(function MessageItem({
   }
   if (message.type === 18) return <ThreadCreated message={message} who={who} ctx={ctx} lit={lit} />
   const other = message.mentions?.[0]
-  const system = systemLine(message, who, other ? named(other.id, other.global_name ?? other.username) : <strong>someone</strong>, inThread ? 'thread' : 'group', guildName, ctx)
+  const system = systemLine(message, who, other ? named(other.id, nameOfUser(other.id) ?? displayName(other)) : <strong>someone</strong>, inThread ? 'thread' : 'group', guildName, ctx)
   if (system) return <SystemLine message={message} icon={system.icon} tone={system.tone} lit={lit}>{system.text}</SystemLine>
   if (message.type === 4) return (
     <SystemLine message={message} icon="pencil" lit={lit}>
@@ -1940,7 +1940,7 @@ const MessageItem = memo(function MessageItem({
             <span className="reply-avatar">
               <Avatar id={actor.id} size="inline" version={users.find((u) => u.id === actor.id)?.avatar} />
             </span>
-            {named(actor.id, actor.global_name ?? actor.username)}
+            {named(actor.id, nameOfUser(actor.id) ?? displayName(actor))}
           </>}
           <span className="reply-text">
             {actor && 'used '}{usedName ? <CommandName name={contextCommand ? null : usedName} title={contextCommand ? usedName : `/${usedName}`} className="used-command"><Icon name="apps" size={10} />{usedName}</CommandName> : contextCommand ? (actor ? 'a context menu command' : 'Context menu command') : 'a command'}

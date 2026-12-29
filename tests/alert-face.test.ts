@@ -61,7 +61,7 @@ test('an agent has the picture of its computer, for who sees that computer', asy
 
 test('an agent of a computer a reader does not know is "Another agent" to them, with no picture', async () => {
   const alerts = await told(() => call(laptop, `/channels/${shop}/messages`, { content: both(), embeds: [{ footer: { text: `kimaki-send-v2:${JSON.stringify({ requestId: 'aa', options: { threadId: shop } })}` } }] }))
-  expect(alerts[me]).toMatchObject({ title: expect.stringContaining('laptop'), picture: expect.stringMatching(/machine-icons\/laptop\/avatar/) })
+  expect(alerts[me]).toMatchObject({ title: expect.stringContaining('Laptop'), picture: expect.stringMatching(/machine-icons\/laptop\/avatar/) })
   expect(alerts[friend.userId]!.title).toContain('Another agent')
   expect(alerts[friend.userId]).not.toHaveProperty('picture')
 })
