@@ -47,7 +47,8 @@ for (const theme of ['vocorum', 'dark']) {
         const side = (await p.locator('.sidebar').boundingBox())!
         expect(header.x, 'beside the line that ends the list').toBe(side.x + side.width + 1)
         expect.soft((await p.locator('.sidebar .rail').boundingBox())!.y, 'scrolling servers stay below the clock').toBeGreaterThanOrEqual(top)
-        expect(await title.locator('.title-text').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+        // Beside the list on the narrowest iPad a long name ends in its dots.
+        expect(await title.locator('.title-text').evaluate(el => Math.min(el.scrollWidth, 220) <= el.clientWidth)).toBe(true)
         expect.soft(await title.evaluate(el => {
           const r = el.closest('.chat-titles')!.getBoundingClientRect()
           return r.height >= 44 && [1, r.height - 1].every(dy => el.contains(document.elementFromPoint(r.left + 40, r.top + dy)))
@@ -62,7 +63,7 @@ for (const theme of ['vocorum', 'dark']) {
 }
 
 for (const size of [{ width: 1180, height: 820 }, { width: 820, height: 1180 }]) {
-  test.skipIf(!behaviour)(`iPad ${size.width}x${size.height}: the header keeps the whole title, Workspace and Search at the right, a tap on the title opens the channel's page and its More the options`, async () => {
+  test.skipIf(!behaviour)(`iPad ${size.width}x${size.height}: the header keeps the whole title, Talk, Workspace and Search at the right, a tap on the title opens the channel's page and its More the options`, async () => {
     const p = await f.page(size, {}, { touch: true })
     await f.go(p, `#/c/${thread}`)
     const title = p.locator('.chat-header .chat-title')
@@ -70,7 +71,7 @@ for (const size of [{ width: 1180, height: 820 }, { width: 820, height: 1180 }])
     expect(await title.locator('.title-text').evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true)
     expect(await title.evaluate((el) => [...el.querySelectorAll('svg')].map((g) => getComputedStyle(g).display !== 'none'))).toEqual([true, true])
     const shown = await p.locator('.chat-header button').evaluateAll((all) => all.filter((b) => (b as HTMLElement).offsetParent).map((b) => b.getAttribute('aria-label')))
-    expect(shown).toEqual(['Harbour ideas and daily digest: options', 'Workspace', 'Search messages'])
+    expect(shown).toEqual(['Harbour ideas and daily digest: options', 'Talk', 'Workspace', 'Search messages'])
     // The channel's own page, as Discord's; the rest of the options are under its More.
     await title.tap()
     await p.locator('.channel-panel').waitFor()

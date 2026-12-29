@@ -32,6 +32,7 @@ const MEANT: Array<[place: RegExp, px: number, why: string]> = [
   [/^page: li\.upload-tile\S* in ul\.upload-tiles in html > body, over \.composer > textarea$/, 10, 'the files in the message box, over its field'],
   [/^card: li\.share-file in ul\.share-files in div\.modal\.share, over \.share-message > textarea$/, 0, 'the files of a message and its words are one, and the words bring the room of their field'],
   [/^card: iframe\.wsp-frame(\.wss-frame)? in aside\.workspace-pop\.panel, /, 0, 'a page an agent made fills its card, and has a foot of its own'],
+  [/^page: .*, over div\.walk-card$/, -Infinity, 'the card of Show me stands before the page it tells of, clear of what it points at'],
 ]
 const placeOf = (one: Foot) => `${one.of}: ${one.last} in ${one.box}${one.layer ? ` in ${one.layer}` : ''}, over ${one.cover.replace(/, (over|under) it$/, '')}`
 const used = new Set<RegExp>()
