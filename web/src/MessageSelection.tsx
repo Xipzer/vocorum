@@ -132,7 +132,7 @@ function Choice({ message, checked, selection }: { message: Message; checked: bo
   useLayoutEffect(() => {
     const last = prior.current
     prior.current = message
-    if (checked && (last.author.id !== message.author.id || (last.content !== message.content ? !writtenOn(last.content, message.content) : last.edited_timestamp !== message.edited_timestamp))) {
+    if (checked && (last.author.id !== message.author.id || (last.content !== message.content ? !(message.author.bot && writtenOn(last.content, message.content)) : last.edited_timestamp !== message.edited_timestamp))) {
       selection.invalidate(id => id !== message.id)
     }
   }, [message, checked])

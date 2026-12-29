@@ -152,8 +152,9 @@ test.skipIf(!behaviour)('computer: Shift and Delete on an answer that is still w
     await s.row.getByRole('button', { name: 'Undo' }).waitFor()
     await s.p.waitForTimeout(1500)
     expect(await s.row.getByRole('button', { name: 'Undo' }).count()).toBe(1)
+    // It goes while the answer still runs: a revision named once is an old one by the time the hub reads it.
+    await s.row.waitFor({ state: 'detached', timeout: 12_000 })
     await stop(false)
-    await s.row.waitFor({ state: 'detached', timeout: 10_000 })
   } finally { await s.close() }
 }, 60_000)
 

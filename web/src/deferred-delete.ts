@@ -18,6 +18,8 @@ type Entry = {
   author: string
   revision: string
   words: string
+  /** More has come to it since: an answer under way. */
+  goesOn?: boolean
   around: string
   viewer: () => boolean
   granted: () => boolean
@@ -61,7 +63,8 @@ function sameTarget(e: Entry, row: Message | undefined): row is Message {
 }
 function unchanged(e: Entry, row: Message) {
   // An answer still being written is the one he deletes, with what has come to it since.
-  if (sameTarget(e, row) && writtenOn(e.words, row.content) && around(row) === e.around) {
+  if (sameTarget(e, row) && row.author.bot && writtenOn(e.words, row.content) && around(row) === e.around) {
+    e.goesOn = true
     e.words = row.content
     e.expected = row.delete_revision!
     e.revision = revision(row)
@@ -180,6 +183,14 @@ async function stale(e: Entry, target?: Message) {
   failed(e, 'The message changed. It wasn’t deleted.')
 }
 
+// An answer under way has a new revision several times a second, one more by the time its last is named. Where it has only gone
+// on since, it goes by its id, as the menu's Delete does.
+async function wentOn(e: Entry) {
+  if (!e.goesOn) return false
+  const was = e.expected, now = await readTarget(e)
+  return !(now instanceof ApiError) && entries.get(e.id) === e && e.viewer() && e.granted() && unchanged(e, now) && e.expected !== was
+}
+
 // With the hub away as the time runs out (a restart) it waits, its Undo still there, and goes once the hub is back.
 async function expire(e: Entry) {
   if (entries.get(e.id) !== e || e.state !== 'waiting') return
@@ -200,7 +211,10 @@ async function expire(e: Entry) {
     e.state = 'sent'
     const request = api.removeIfUnchanged(e.channel, e.id, e.expected)
     changed()
-    await request.then(done, error => {
+    await request.catch(async error => {
+      if (error instanceof ApiError && error.status === 409 && await wentOn(e)) return api.remove(e.channel, e.id)
+      throw error
+    }).then(done, error => {
       if (error instanceof ApiError && error.status === 404) return missing(e)
       if (error instanceof ApiError && error.status === 409) return stale(e)
       unsure ||= hubAway(error)
