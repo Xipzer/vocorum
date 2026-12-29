@@ -120,20 +120,20 @@ export class UiBundles {
 
   constructor(
     private readonly hub: Hub,
-    readonly dir: string | null,
+    readonly dir: string,
+    // The version whose screens alone are offered (friend-pages.ts): the next one's lie here before the switch to it.
+    private readonly only?: () => string | null,
   ) {
     // In the hub's own folder: the signer's is not the hub's to write in.
     this.differences = new UiDifferences(path.join(hub.options.paths.root, 'ui-differences'))
   }
 
   start() {
-    if (!this.dir) return
     this.newest = this.latest()?.seq ?? 0
     this.serves()
   }
   /** This hub serves the app in its webDir from now on. */
   serves() {
-    if (!this.dir) return
     let page = null
     try {
       page = sum(fs.readFileSync(path.join(this.hub.api.webDir, 'index.html')))
@@ -195,7 +195,6 @@ export class UiBundles {
   latest(): { seq: number; manifest: string; signature: string } | null {
     this.published = undefined
     this.page = null
-    if (!this.dir) return null
     const folder = path.join(this.dir, 'manifests')
     let names: string[]
     try {
@@ -215,6 +214,7 @@ export class UiBundles {
         const manifest = fs.readFileSync(file, 'utf8')
         try {
           const data = JSON.parse(manifest)
+          if (this.only && data?.commit !== this.only()) continue
           if (data?.seq === seq && typeof data.commit === 'string' && COMMIT.test(data.commit)) {
             const least = data.shell?.min
             this.published = { seq, commit: data.commit, ...(typeof least === 'string' && /^\d+\.\d+\.\d+$/.test(least) && { least }) }
@@ -231,7 +231,7 @@ export class UiBundles {
 
   // Named by its hash, so it never changes.
   private stored(sha: string, folder: string, ending = '') {
-    const file = this.dir && SHA256.test(sha) ? path.join(this.dir, folder, sha + ending) : null
+    const file = SHA256.test(sha) ? path.join(this.dir, folder, sha + ending) : null
     const size = file ? fs.statSync(file, { throwIfNoEntry: false })?.size : undefined
     return file && size !== undefined ? { file, size, sum: sha } : null
   }
@@ -258,10 +258,10 @@ export class UiBundles {
   }
 
   private manifestAt(seq: string | number) {
-    return path.join(this.dir!, 'manifests', `${seq}.json`)
+    return path.join(this.dir, 'manifests', `${seq}.json`)
   }
   private async manifestOf(seq: string | number): Promise<Buffer | null> {
-    if (!this.dir || !SEQ.test(`${seq}.json`)) return null
+    if (!SEQ.test(`${seq}.json`)) return null
     const read = await fs.promises.readFile(this.manifestAt(seq)).catch(() => null)
     return read && read.length <= MANIFEST_MAX ? read : null
   }

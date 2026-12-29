@@ -161,6 +161,8 @@ export function hubPaths(root = process.env['VOCORUM_DIR'] || workspaceHub() || 
     voiceCert: path.join(root, 'voice-cert.pem'),
     // Published Vocorum app releases (installers, update bundles, signatures), 0700.
     apps: path.join(root, 'apps'),
+    // The publisher's newest screens for the apps (friend-pages.ts). In no backup: fetched again.
+    appPages: path.join(root, 'app-pages'),
     // The secrets vault's encryption key, 0600; never in the database.
     vaultKey: path.join(root, 'vault-key'),
   }

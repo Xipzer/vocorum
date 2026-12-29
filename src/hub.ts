@@ -112,6 +112,7 @@ import { Fixtures } from './fixtures.ts'
 import { LinkPreviews, PREVIEW_UPLOAD } from './link-previews.ts'
 import { Telemetry } from './telemetry.ts'
 import { AppReleases, sendDownload } from './app-releases.ts'
+import { FriendPages } from './friend-pages.ts'
 import { FriendReleases } from './friend-releases.ts'
 import { Routines } from './routines.ts'
 import { FullAccess, drivesAgents } from './full-access.ts'
@@ -294,6 +295,8 @@ export class Hub {
   private portWatch: NodeJS.Timeout | null = null
   private readonly unwatch: Array<() => void> = []
   readonly uiBundles: UiBundles
+  // null: the owner's own signer writes the screens of the apps.
+  readonly friendPages: FriendPages | null
   readonly liveRuns: LiveRuns
   readonly jobs: Jobs
   readonly gone = new GoneComputers(this)
@@ -579,7 +582,9 @@ export class Hub {
     this.planUsage = new PlanUsage(this)
     this.today = new Today(this)
     this.asks = new Asks(this)
-    this.uiBundles = new UiBundles(this, process.env['VOCORUM_UI_BUNDLES'] || options.config.uiBundles || null)
+    const ownBundles = process.env['VOCORUM_UI_BUNDLES'] || options.config.uiBundles || null
+    this.friendPages = ownBundles ? null : new FriendPages(paths.appPages, this.updates.publisher)
+    this.uiBundles = new UiBundles(this, ownBundles ?? paths.appPages, ownBundles ? undefined : () => this.updates.runs())
     this.api = new ClientApi(this, webDir)
     this.search = new SearchIndex(this)
     this.extensions = []

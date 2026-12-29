@@ -25,7 +25,16 @@ files/<sha256>.br      one file of the bundle, brotli-compressed, named by the s
 ```
 
 The signer writes the bundle, then the manifest, then the signature last: a manifest without its
-signature is not offered yet. Without the setting, no bundle is offered.
+signature is not offered yet.
+
+## Without a folder of your own
+
+A hub that updates itself from the published Vocorum, and has no such setting, gets the publisher's pages: as it installs
+a version, before it switches to it, and with a later look for updates if the page came out after the version. It takes the one that
+`pages.txt` names for exactly that version; `pages.sig` beside it is by the key that signs the versions of the hub. It keeps
+the page in its own folder (`app-pages`, the last four, in no backup), and offers it once it runs that version. If there is no
+page for it, or the page is not as it was signed, the apps keep the page they have, and the update goes on. A hub with
+updates off asks for none.
 
 `files/` is optional and holds what changed from one bundle to the next: a handful of files out of thousands,
 a fifth of the archive. An app that runs an earlier bundle takes every file it has as the new manifest names it

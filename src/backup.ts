@@ -33,12 +33,13 @@ import { movePaths, type MadeIn } from './moved-paths.ts'
 // ones went (night-copy.ts). Nor the mark that setup had this computer start the hub by itself
 // (platform.ts): elsewhere, uninstall would switch off what setup never switched on. Nor which jobs were begun
 // here (jobs.json): elsewhere, their numbers are those of other programs. Nor what makes one page of the
-// app from another (ui-differences.ts): made again when an app asks for it. Nor the
+// app from another (ui-differences.ts): made again when an app asks for it. Nor the publisher's
+// newest page for them (friend-pages.ts), which is fetched again. Nor the
 // dock mailbox (dock.ts): of dock.db only the list of docks goes along (DOCKS). Nor passes and their
 // keys (passes.ts): put back, an ended one would be alive again. Nor the films of Help, which are fetched again. These are
 // names in that folder itself: further down, a file with such a name is one a person stored, and is kept.
 const PROGRAMS = 'kimaki'
-const OWN = /^(backups|updates|telemetry|apple-push|talk|voice-notes|ffmpeg|ui-differences|restic|kimaki(\.(part|next|old))?|(connect|ffmpeg|agent-update|agent-cert|promised|carried|restored|voice-notes|jobs|backup-state|backup-offer)\.json|connect\.cancel|((restore|copy)-on-start|restore-claimed|refused-start|switch-seen|port-opened)\.json|(dock|passes)\.db(-(wal|shm|journal))?|pass-lock|road(-lock)?|help|own-way|lingers|discord-side\.(json|settings|kept(\.part)?)|discord-bring\.json|.*\.db\.restoring|.*\.db(-(wal|shm|journal))?\.failed(-.*)?|.*\.log|.*\.pid|.*\.start\.json|.*\.tmp)$/
+const OWN = /^(backups|updates|telemetry|apple-push|talk|voice-notes|ffmpeg|ui-differences|app-pages|restic|kimaki(\.(part|next|old))?|(connect|ffmpeg|agent-update|agent-cert|promised|carried|restored|voice-notes|jobs|backup-state|backup-offer)\.json|connect\.cancel|((restore|copy)-on-start|restore-claimed|refused-start|switch-seen|port-opened)\.json|(dock|passes)\.db(-(wal|shm|journal))?|pass-lock|road(-lock)?|help|own-way|lingers|discord-side\.(json|settings|kept(\.part)?)|discord-bring\.json|.*\.db\.restoring|.*\.db(-(wal|shm|journal))?\.failed(-.*)?|.*\.log|.*\.pid|.*\.start\.json|.*\.tmp)$/
 // The same in a Kimaki folder: its logs, and its lock files (they belong to a running process).
 const KIMAKI_OWN = /^(.*\.log|.*\.pid|lock-port|lock-token)$/
 const DATABASES = ['hub.db', 'twin.db']

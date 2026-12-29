@@ -25,6 +25,7 @@ import { lockFile, updating } from './background-jobs.ts'
 import { initHub, loadConfig, type HubPaths } from './config.ts'
 import { diskFull, freeMb, FULL, LEAST_MB } from './disk-room.ts'
 import { updateSources } from './extensions.ts'
+import { takePage } from './friend-pages.ts'
 import { stillRuns, thisProcess } from './folder-owner.ts'
 import { wants } from './not-wanted.ts'
 import { backstage, fetchFor, git, history, run, type Release, listed } from './git.ts'
@@ -326,6 +327,7 @@ const gitCheckout: UpdateSource = {
       if (!built) {
         step('build', 'Building the new version beside the running one')
         await build(stage)
+        if (found.signed) await newPage(paths, repo, found.target)
         if (sameProgram(repo, stage) && (await newApp(paths, repo, stage, found, step))) return void (await noteInstalled(repo, found.target))
         step('check', 'Starting the new version on a copy of the hub\'s data')
         const signatures = path.join(stageRoot(paths), 'signed')
@@ -505,6 +507,20 @@ function ownPackages(repo: string) {
     if (target !== top && !target.startsWith(top + path.sep)) {
       throw new UpdateFailed('changed', `${place} in ${repo} is a link to another folder (${target}), so installing here would change that one. Remove the link and run again: it installs its own.`)
     }
+  }
+}
+
+// The screens of the apps for the version that comes (friend-pages.ts): offered once it runs. The update never waits for them
+// longer than it takes to say that they are not there, or a few minutes, and never fails for them.
+async function newPage(paths: HubPaths, repo: string, target: string) {
+  if (!trust.keys || process.env['VOCORUM_UI_BUNDLES'] || loadConfig(paths)?.uiBundles) return
+  try {
+    const from = await upstream(repo)
+    if (typeof from === 'string') return
+    const taken = await takePage(paths.appPages, await signedFiles(repo, from.remote), trust.keys, { commit: target, hubApi: null })
+    if ('left' in taken && taken.wrong) throw new Error(taken.left)
+  } catch (error) {
+    console.error(`The apps keep the screens they have for now: ${(error as Error).message}`)
   }
 }
 
@@ -834,6 +850,11 @@ export class Updates {
     await Promise.race([known, new Promise((resolve) => setTimeout(resolve, SETTLES).unref())])
   }
 
+  /** The commit this hub runs, once it is known. */
+  runs() {
+    return this.commit
+  }
+
   // An update is installing now: the hub stopping is its restart (events.ts close).
   installing() {
     return running(this.saved().run)
@@ -907,6 +928,7 @@ export class Updates {
         await this.readKept(checked)
         if (shown(checked) !== shown(before) || this.kept !== kept) this.hub.events.send('HUB_UPDATE', this.summary(), { hubOwner: true })
         this.installWhenQuiet()
+        if (checked.supported && checked.signed) void this.hub.friendPages?.look(this.commit).then((came) => came && this.hub.uiBundles.look())
         return checked
       } finally {
         this.checking = null
