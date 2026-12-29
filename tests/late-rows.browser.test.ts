@@ -36,8 +36,8 @@ const phone = async () => {
   return p
 }
 // Back goes to the chat before, if there is one, and only then to the list.
-const list = async (p: Page) => {
-  for (let i = 0; i < 4 && !(await p.locator('.sidebar.open').count()); i++) {
+const list = async (p: Page, chats = 4) => {
+  for (let i = 0; i < chats && !(await p.locator('.sidebar.open').count()); i++) {
     await p.locator('.chat-header .menu').click()
     await p.waitForTimeout(700)
   }
@@ -52,7 +52,8 @@ const listOver = async (p: Page, id: string) => {
 }
 type Frame = { rows: number; above: number; moving: boolean; full: boolean; fromEnd: number; at: Record<string, number> }
 // From the press on, each frame as it is painted: how many messages, whether they fill the view, and where those in view stand.
-const film = (p: Page, id: string, frames = 70) => p.locator(`.sidebar.open [data-nav="${id}"]`).evaluate(async (row, frames) => {
+// `to`: by an alert for that message, and not by the chat's row.
+const film = (p: Page, id: string, frames = 70, to?: string) => p.locator(`.sidebar.open [data-nav="${id}"]`).evaluate(async (row, { id, frames, to }) => {
   const look = (): Frame | null => {
     const el = document.querySelector<HTMLElement>('.app > .chat .chat-history')
     if (!el) return null
@@ -64,11 +65,12 @@ const film = (p: Page, id: string, frames = 70) => p.locator(`.sidebar.open [dat
     }
   }
   const seen: Frame[] = []
-  ;(row as HTMLElement).click()
+  if (to) navigator.serviceWorker.dispatchEvent(new MessageEvent('message', { data: { type: 'notification-click', channel_id: id, message_id: to } }))
+  else (row as HTMLElement).click()
   // Asked at the end of each frame, when it is as it will be painted.
   for (let i = 0; i < frames; i++) await new Promise<void>((done) => requestAnimationFrame(() => { const now = look(); if (now) seen.push(now); done() }))
   return seen
-}, frames)
+}, { id, frames, to })
 const still = (seen: Frame[]) => {
   const last = seen.at(-1)!
   expect(seen.filter((s) => JSON.stringify(s.at) !== JSON.stringify(last.at)).map((s) => s.at), 'frames in which a message in view stood elsewhere').toEqual([])
@@ -207,6 +209,33 @@ test.skipIf(!behaviour)('phone: with something new it opens at the message he re
     expect(seen.at(-1)!.rows).toBeGreaterThanOrEqual(COUNT)
     expect(seen.at(-1)!.fromEnd, 'not at the newest').toBeGreaterThan(100)
     expect(await p.locator('.app > .chat .new-divider').count()).toBe(1)
+    still(seen)
+  } finally { await p.context().close() }
+}, 120_000)
+
+test.skipIf(!behaviour)('phone: an alert for a message he has read, with much new under it and more of the chat above than is loaded: it stands still', async () => {
+  const th = await f.demo.kimaki.threads.create({ name: 'Named in it' })
+  let named = ''
+  for (let i = 0; i < 61; i++) named = (await th.send(`Read ${i}`)).id
+  const p = await f.page('phone', {}, { touch: true, ios: true })
+  await p.emulateMedia({ reducedMotion: 'no-preference' })
+  try {
+    await f.go(p, `#/c/${th.id}`)
+    await p.locator(`#m-${named}`).waitFor()
+    await p.waitForTimeout(1500)
+    // So many others that it is built anew.
+    for (let i = 0; i < 9; i++) {
+      const one = await f.demo.kimaki.threads.create({ name: `Between ${i}` })
+      const last = await one.send('Here.')
+      await f.go(p, `#/c/${one.id}`)
+      await p.locator(`#m-${last.id}`).waitFor()
+    }
+    await list(p, 12)
+    for (let i = 0; i < 50; i++) await th.send(`New ${i}`)
+    await p.waitForTimeout(800)
+    const seen = await film(p, th.id, 90, named)
+    expect(Math.min(...seen.map((s) => s.rows)), 'rows drawn at first').toBeLessThan(seen.at(-1)!.rows)
+    expect(seen.at(-1)!.at[`m-${named}`], 'the message is in view').toBeDefined()
     still(seen)
   } finally { await p.context().close() }
 }, 120_000)

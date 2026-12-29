@@ -340,7 +340,8 @@ export function useMessageHistory(channel: string, entry: ChannelMessages | unde
     const saved = fillPosition.current, el = scroller.current
     fillPosition.current = null
     // Asked now, not as the pane was found full: the chat is put at the message he read last in between.
-    if (!saved || follow.state !== 'free' || !el?.contains(saved.node)) return
+    // On his way to a message too: it would go there again from as far off as the outlines were tall. (To the end, that is what counts.)
+    if (!saved || follow.toEnd || !el?.contains(saved.node)) return
     spot.back(el, saved.node.getBoundingClientRect().top - saved.top)
   }, [filling, scroller, follow])
   const topUp = useRef(() => {})
