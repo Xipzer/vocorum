@@ -9,6 +9,7 @@ import { Confirm } from '../Confirm.tsx'
 import { Dialog } from '../Dialog.tsx'
 import { FormError } from '../ErrorNote.tsx'
 import { view } from '../guests/view.ts'
+import { hubNow } from '../hub-clock.ts'
 import { goTo } from '../layers.ts'
 import { appInfo, canScan, invoke, native, scanQr } from '../native.ts'
 import { PasteField } from '../PasteField.tsx'
@@ -82,6 +83,11 @@ function useNameFirst() {
 /** The one made last, for as long as this window is open: the hub keeps only its hash, so it can be shown nowhere else. */
 let kept: { id: string; link: string } | null = null
 const ends = (until: number) => `Ends ${remindSaid(until)}`
+/** What travels with it, whole: he adds nothing. In hours, as a clock there may show another time; the computer, until every phone's app takes it. */
+const goesWith = (link: string, until: number) => {
+  const hours = Math.max(1, Math.floor((until - hubNow()) / 3_600_000 + 0.1))
+  return `Copy this whole message on your computer, not your phone. Paste it in Vocorum within ${hours === 1 ? 'an hour' : `${hours} hours`}, under Messages, +, “Connect with Someone”.\n${link}`
+}
 
 function Links({ link: opened, onSent, onClose }: { link: string | undefined; onSent: (sent: Sent) => void; onClose: () => void }) {
   const links = useStore((d) => d.friendLinks) ?? NONE
@@ -133,7 +139,7 @@ function Links({ link: opened, onSent, onClose }: { link: string | undefined; on
     <Dialog title="Connect with someone" className="connect" onClose={onClose}>
       <p>Write to someone who has a Vocorum of their own.</p>
       {!here && named.field}
-      <OneOff of="person" ready={named.ready} way={here && kept ? { ...here, link: kept.link } : null} scan="Scan it inside Vocorum, or send the link." words={(link) => `Paste this in Vocorum under Messages, +, “Connect with Someone”:\n${link}`} until={here && ends(here.until)} onMake={make} onEnd={() => end(here!.id)} error={error} />
+      <OneOff of="person" ready={named.ready} way={here && kept ? { ...here, link: kept.link } : null} scan="Scan it inside Vocorum, or send the link." words={(link) => goesWith(link, here!.until)} until={here && ends(here.until)} onMake={make} onEnd={() => end(here!.id)} error={error} />
       <OneOffRows of="person" ways={others} until={ends} onEnd={end} />
       <label className="field">
         <span className="field-label">Got a link?</span>

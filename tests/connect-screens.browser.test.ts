@@ -67,7 +67,7 @@ test.skipIf(!ready).each([['phone', 'Sam'], ['desktop', 'Robin']] as const)('on 
     await press(phone ? 'Share Link' : 'Copy Link')
     await expect.poll(() => p.evaluate(() => (window as unknown as { sent: string[] }).sent.length)).toBe(1)
     const text = (await p.evaluate(() => (window as unknown as { sent: string[] }).sent))[0]!
-    expect(text).toMatch(/^Paste this in Vocorum under Messages, \+, “Connect with Someone”:\nvocorum:\/\/connect\//)
+    expect(text).toMatch(/^Copy this whole message on your computer, not your phone\. Paste it in Vocorum within 24 hours, under Messages, \+, “Connect with Someone”\.\nvocorum:\/\/connect\/[\w-]+$/)
     // All of it can be pasted: the other hub finds the link in it.
     expect(await friend.device.json('/client/friends/look', { method: 'POST', json: { link: text } })).toMatchObject({ until: expect.any(Number) })
     await shot('1-link-made')

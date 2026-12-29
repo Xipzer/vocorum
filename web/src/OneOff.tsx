@@ -65,8 +65,8 @@ export const OneOffRows = ({ of, ways, until, onEnd }: { of: Kind; ways: Array<T
 export function OneOff({ of, way, to, scan, words, until, code, send: sends, ready = true, onMake, onEnd, error }: { of: Kind; way: Way | null; to?: string; scan: string; words?: (link: string) => string; send?: (link: string, shares: boolean) => Promise<unknown>; until?: ReactNode; code?: ReactNode; ready?: boolean; onMake?: (places: number) => Promise<unknown>; /** Closes the places that are left. */ onEnd?: () => unknown; error?: string | null }) {
   const [places, setPlaces] = useState(1)
   const shares = isMobile() && typeof navigator.share === 'function'
-  const link = way?.link ?? null, text = link && (words?.(link) ?? link)
-  const send = () => (sends ? sends(link!, shares) : shares ? navigator.share({ text: text! }).then(() => true, () => null) : copyText(text!, 'Link copied'))
+  const link = way?.link ?? null, text = () => words?.(link!) ?? link!
+  const send = () => (sends ? sends(link!, shares) : shares ? navigator.share({ text: text() }).then(() => true, () => null) : copyText(text(), 'Link copied'))
   const open = way && !isFull(way), block = useRef<HTMLDivElement>(null)
   useSeenWhole(block, open && (link ?? way.until))
   return (
