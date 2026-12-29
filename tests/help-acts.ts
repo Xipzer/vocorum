@@ -324,12 +324,19 @@ Object.assign(ACTS, {
       if (!await at.isVisible() && await page.isVisible()) await tap(page)
       await until(() => at.isVisible(), 'the switch')
       await at.evaluate((el) => (el as unknown as { scrollIntoView(o: object): void }).scrollIntoView({ block: 'center' }))
-      await wait(400)
+      await wait(700)
+      await see(at)
+      await wait(300)
       await step('Turn on Copy conversations to Discord.')
       await tap(at)
-      await wait(600)
-      await tap(p.getByRole('button', { name: 'Turn on', exact: true }).last())
-      await wait(1500)
+      await wait(500)
+      const yes = p.getByRole('button', { name: 'Turn on', exact: true }).last()
+      await see(yes)
+      await wait(900)
+      await tap(yes)
+      await wait(500)
+      await see(at)
+      await wait(1300)
     },
   },
   // After a limit, two threads stand still.
