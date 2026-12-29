@@ -118,7 +118,7 @@ import { ProjectDialogs } from './NewProject.tsx'
 import { liveFleet, offersProjects, plansAgents, oneChat } from './home-machine.ts'
 import { matchesTitle, wasTitle } from './thread-names.ts'
 import { quietly } from './device-db.ts'
-import { discardShare, readShare, ShareDialog, type Shared } from './Share.tsx'
+import { discardShare, keepShare, readShare, ShareDialog, type Shared } from './Share.tsx'
 import { inputOwner } from './input-owner.ts'
 import { readJobsAhead } from './jobs.ts'
 import { cameBack, isBack } from './update-press.ts'
@@ -3773,9 +3773,14 @@ function Main() {
     window.addEventListener('hashchange', onHash)
     return () => { request++; window.removeEventListener('hashchange', onHash) }
   }, [state?.me.id, state?.guild.id])
-  const endShare = () => {
+  const endShare = (left?: Shared) => {
     setShared((now) => now === shared ? null : now)
     if (shared) void quietly(() => discardShare(shared))
+    if (left) store.notice('Share discarded', { label: 'Undo', run: () => {
+      if (left.owner !== inputOwner(store.data.state!)) return
+      void quietly(() => keepShare(left))
+      setShared((now) => now ?? left)
+    } })
   }
   // A chat no list shows (a test fixture) is not a recent visit either: it opens by its link alone.
   const routeListed = Boolean(current && state && (byId(state.channels, current) || byId(state.threads, current)))
@@ -4383,6 +4388,7 @@ function Main() {
           modal={modal}
           ctx={ctx}
           onClose={() => setModal(null)}
+          onAgain={() => setModal(modal)}
           onResult={(result) => {
             if (result.type === 9 && result.data) setModal({ channelId: modal.channelId, messageId: modal.messageId, data: result.data })
           }}

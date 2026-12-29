@@ -68,7 +68,8 @@ export function keptAt<T>(place: string, lasting?: Lasting<T>) {
 export function useKept<T extends object>(place: string, start: () => T, making: string | null, lasting?: Lasting<T>) {
   const waiting = useWaiting(making)
   const [at] = useState(() => keptAt<T>(place, lasting))
-  const [value, setValue] = useState<T>(() => reopened(start(), at.get()))
+  const first = useRef<T>(null)
+  const [value, setValue] = useState<T>(() => reopened(first.current = start(), at.get()))
   const form = useRef({ open: false, sending: false, away: false })
   useEffect(() => {
     const it = form.current
@@ -97,12 +98,21 @@ export function useKept<T extends object>(place: string, start: () => T, making:
       form.current.sending = false
     }
   }
-  /** He cancelled it: what he typed goes, unless it is on its way to the hub. One that still waits for the hub is not sent. */
-  const cancel = () => {
+  /** He cancelled it: what he typed goes, unless it is on its way to the hub. One that still waits for the hub is not sent.
+   *  `undo`: what the notice says went, and how the form opens again: with Undo it does, as he left it. */
+  const cancel = (undo?: { says: string; open: () => void }) => {
     // It closes with this: a refusal is not for the form any more.
     form.current.open = false
     if (making) callOff(making)
-    if (!form.current.sending) at.drop()
+    if (form.current.sending) return
+    at.drop()
+    const was = latest.current
+    if (!undo || JSON.stringify(was) === JSON.stringify(first.current)) return
+    store.notice(undo.says, { label: 'Undo', run: () => {
+      if (!at.mine()) return
+      at.set(was)
+      undo.open()
+    } })
   }
   /** He closed it: with `away` (Dialog.tsx) by a swipe or a press beside it, which can be a slip. Then nothing is sent either, and
    *  what he typed stays. */

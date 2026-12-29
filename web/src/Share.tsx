@@ -20,7 +20,7 @@ const SHARE_CACHE = 'vocorum-share'
 
 type Attempt = { nonce: string; target: string; text: string; indices: number[]; refused?: boolean }
 type Meta = { id?: string; owner?: string; title?: string; text?: string; url?: string; files?: number; attempt?: Attempt }
-export type Shared = { id: string; owner: string; text: string; files: File[]; indices: number[]; attempt?: Attempt }
+export type Shared = { id: string; owner: string; text: string; files: File[]; indices: number[]; attempt?: Attempt; /** Where he was sending it, when it opens again. */ target?: string | null }
 
 async function metadata(cache: Cache): Promise<Meta | undefined> {
   return (await cache.match('/share/meta'))?.json()
@@ -64,12 +64,20 @@ export const discardShare = (shared?: Shared) => exclusive(SHARE_CACHE, async ()
   if (info?.id === shared.id && info.owner === shared.owner) await caches.delete(SHARE_CACHE)
 })
 
+/** One he closed by mistake is kept again, as it stood in the dialog. Not over another that came meanwhile. */
+export const keepShare = (shared: Shared) => exclusive(SHARE_CACHE, async () => {
+  if (!('caches' in window) || sender() !== shared.owner || await caches.has(SHARE_CACHE)) return
+  const cache = await caches.open(SHARE_CACHE), { id, owner, text, files, indices, attempt } = shared
+  await Promise.all(files.map((file, i) => cache.put(id === 'legacy' ? `/share/file/${indices[i]}` : `/share/file/${id}/${indices[i]}`, new Response(file, { headers: { 'content-type': file.type, 'x-name': encodeURIComponent(file.name) } }))))
+  await cache.put('/share/meta', Response.json({ id, owner, text, files: files.length, ...(attempt && { attempt }) } satisfies Meta))
+})
+
 // The share is no longer this dialog's to send, in words for him.
 class Taken extends Error {}
 
-export function ShareDialog({ shared, onSent, onClose }: { shared: Shared; onSent: (channelId: string) => void; onClose: () => void }) {
+export function ShareDialog({ shared, onSent, onClose }: { shared: Shared; onSent: (channelId: string) => void; /** `left`: what it held. */ onClose: (left: Shared) => void }) {
   const desktop = useDesktop()
-  const [target, setTarget] = useState<string | null>(shared.attempt?.target ?? null)
+  const [target, setTarget] = useState<string | null>(shared.attempt?.target ?? shared.target ?? null)
   const [text, setText] = useState(shared.text)
   const [files, setFiles] = useState(shared.files)
   const [busy, setBusy] = useState(false)
@@ -79,6 +87,11 @@ export function ShareDialog({ shared, onSent, onClose }: { shared: Shared; onSen
   const uploaded = useRef(new Map<File, string>())
   const editor = useRef<HTMLDivElement>(null)
 
+  const remove = (file: File) => {
+    const at = files.indexOf(file)
+    setFiles((list) => list.filter((f) => f !== file))
+    store.notice('File removed', { label: 'Undo', run: () => setFiles((list) => (list.includes(file) ? list : list.toSpliced(at, 0, file))) })
+  }
   const previews = useMemo(() => files.map((f) => (/^image\//.test(f.type) ? URL.createObjectURL(f) : null)), [files])
   useEffect(() => () => previews.forEach((u) => u && URL.revokeObjectURL(u)), [previews])
 
@@ -152,7 +165,8 @@ export function ShareDialog({ shared, onSent, onClose }: { shared: Shared; onSen
       title="Share to"
       heading="Share to…"
       className="share"
-      onClose={onClose}
+      // One whose answer never came stays that one send, word for word.
+      onClose={() => onClose(frozen && attempt ? { ...shared, attempt } : { id: shared.id, owner: shared.owner, text, files, indices: files.map((_, i) => i), target })}
       footer={(close) => (
         <>
           <button type="button" className="button" onClick={close}>
@@ -171,11 +185,11 @@ export function ShareDialog({ shared, onSent, onClose }: { shared: Shared; onSen
                   {previews[i] ? <img src={previews[i]!} alt="" /> : <Icon name="file" size={16} />}
                   <span dir="auto" title={f.name}>{f.name}</span>
                 </>
-                const remove = <button type="button" disabled={frozen} className="icon-button" aria-label={`Remove ${f.name}`} title="Remove Attachment" onClick={() => setFiles(list => list.filter(file => file !== f))}>
+                const out = <button type="button" disabled={frozen} className="icon-button" aria-label={`Remove ${f.name}`} title="Remove Attachment" onClick={() => remove(f)}>
                   <Icon name="close" />
                 </button>
                 return <li key={shared.files.indexOf(f)} className="share-file" data-row-action="" aria-label={f.name}>
-                  {desktop ? <>{name}{remove}</> : <HoldRow className="share-attachment" label={`attachment ${i + 1}, ${f.name}`} title={f.name} actions={!frozen && [{ id: 'remove', label: 'Remove Attachment', quick: true, name: `Remove ${f.name}`, icon: 'close', tone: 'destructive', run: () => setFiles(list => list.filter(file => file !== f)) }]}>{name}</HoldRow>}
+                  {desktop ? <>{name}{out}</> : <HoldRow className="share-attachment" label={`attachment ${i + 1}, ${f.name}`} title={f.name} actions={!frozen && [{ id: 'remove', label: 'Remove Attachment', quick: true, name: `Remove ${f.name}`, icon: 'close', tone: 'destructive', run: () => remove(f) }]}>{name}</HoldRow>}
                 </li>
               })}
           </ul>

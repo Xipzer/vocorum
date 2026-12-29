@@ -7,7 +7,7 @@ import { DestinationPicker } from './DestinationPicker.tsx'
 import { Dialog } from './Dialog.tsx'
 import { Icon, Tick } from './icons.tsx'
 import { keepText } from './keep-text.ts'
-import { useKept } from './kept.ts'
+import { keptAt, useKept } from './kept.ts'
 import { hideSpoilers } from '../../src/spoiler-text.ts'
 import type { MarkdownContext } from './markdown.tsx'
 import { can, channelIcon, P } from './perms.ts'
@@ -101,7 +101,9 @@ export function ForwardDialog({ message, name, ctx, onClose }: { message: Messag
     try { return JSON.parse(localStorage.getItem(key) ?? 'null') as ForwardPlan | null } catch { return null }
   })
   const [picked, setPicked] = useState<string[]>(() => plan?.pending.map((p) => p.id) ?? [])
-  const [note, setNote] = useState(plan?.note ?? '')
+  // Closed before it went, it opens again with what he wrote. Where it goes he picks anew.
+  const [left] = useState(() => keptAt<string>(`forward:${message.channel_id}:${message.id}`))
+  const [note, setNote] = useState(plan?.note ?? left.get() ?? '')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const toggle = (id: string) => {
@@ -166,6 +168,7 @@ export function ForwardDialog({ message, name, ctx, onClose }: { message: Messag
           sent++
         }
       })
+      left.drop()
       close()
       store.notice(sent > 1 ? `Message forwarded to ${sent} places.` : 'Message forwarded.')
     } catch (e) {
@@ -182,7 +185,7 @@ export function ForwardDialog({ message, name, ctx, onClose }: { message: Messag
       onSubmit={(close) => void send(close)}
       footer={
         <>
-          <input dir="auto" className="forward-note" readOnly={busy} value={note} placeholder="Add an optional message..." aria-label="Add an optional message" onChange={(e) => setNote(e.target.value)} />
+          <input dir="auto" className="forward-note" readOnly={busy} value={note} placeholder="Add an optional message..." aria-label="Add an optional message" onChange={(e) => { setNote(e.target.value); left.set(e.target.value) }} />
           <SendButton disabled={!picked.length || busy} on={busy} failed={!!error} />
         </>
       }

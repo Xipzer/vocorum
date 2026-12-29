@@ -26,6 +26,7 @@ import { messageBox, typeIntoBox } from './message-box.ts'
 import { chrome } from './TitleBar.tsx'
 import { idItems } from './developer.ts'
 import { W } from './menu-words.ts'
+import { keptAt } from './kept.ts'
 import { send } from './outbox.ts'
 import { ownColour } from '../../src/own-colour.ts'
 import { friendBy } from './friends/connect.ts'
@@ -261,7 +262,9 @@ function Roles({ state, guild, member, name }: { state: HubState; guild: string;
 
 /** Keep the field open until the outbox owns the message. A dismissed card cannot send later. */
 function MessageField({ name, to, finish, allowed }: { name: string; to: string; finish: (run: () => void) => void; allowed: () => boolean }) {
-  const [text, setText] = useState('')
+  // The card closed before it went: what he wrote is there when it opens again.
+  const [left] = useState(() => keptAt<string>(`message:${to}`))
+  const [text, setText] = useState(left.get() ?? '')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   return (
@@ -281,6 +284,7 @@ function MessageField({ name, to, finish, allowed }: { name: string; to: string;
         }
         void sent.answer.catch(store.failed)
         setText('')
+        left.drop()
         finish(() => { if (allowed()) goTo(`#/c/${dm.id}`) })
       } catch {
         setError('Could not open the conversation. Try again.')
@@ -288,7 +292,7 @@ function MessageField({ name, to, finish, allowed }: { name: string; to: string;
         setBusy(false)
       }
     }}>
-      <input dir="auto" readOnly={busy} value={text} onChange={(e) => setText(e.target.value)} placeholder={`Message ${inSentence(`@${name}`)}`} aria-label={`Message @${name}`} enterKeyHint="send" />
+      <input dir="auto" readOnly={busy} value={text} onChange={(e) => { setText(e.target.value); left.set(e.target.value) }} placeholder={`Message ${inSentence(`@${name}`)}`} aria-label={`Message @${name}`} enterKeyHint="send" />
       <FormError>{error}</FormError>
     </form>
   )

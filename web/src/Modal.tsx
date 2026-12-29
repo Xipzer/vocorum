@@ -80,7 +80,15 @@ function fields(components: Component[], row?: Component): Field[] {
 // must fall within min and max.
 const answered = (field: Choice, count: number) => (count === 0 ? !field.required : count >= ('min' in field ? field.min : 1) && count <= ('max' in field ? field.max : 1))
 
-type Props = { modal: OpenModal; ctx: MarkdownContext; onClose: () => void; onResult: (result: Awaited<ReturnType<typeof api.interaction>>) => void }
+// Opened again it has the files he chose, and the field names them.
+function chosen(el: HTMLInputElement | null, files: File[] = []) {
+  if (!el || el.files?.length || !files.length) return
+  const had = new DataTransfer()
+  for (const file of files) had.items.add(file)
+  el.files = had.files
+}
+
+type Props = { modal: OpenModal; ctx: MarkdownContext; onClose: () => void; /** It opens again, as he left it. */ onAgain: () => void; onResult: (result: Awaited<ReturnType<typeof api.interaction>>) => void }
 
 // A modal that answers another is a new dialog with its own fields, not the first one's.
 export function ModalDialog(props: Props) {
@@ -89,14 +97,15 @@ export function ModalDialog(props: Props) {
   return <ModalForm key={shown.current.serial} {...props} />
 }
 
-function ModalForm({ modal, ctx, onClose, onResult }: Props) {
+function ModalForm({ modal, ctx, onClose, onAgain, onResult }: Props) {
   const [list] = useState(() => fields(numbered(modal.data.components)))
   // The same form on the same message: a bot may give each opening its own id, and one that asks something else gets a fresh form.
   // What the bot had filled in is told by its length: this name is written on the device too.
-  const { value: { values, picks, checks }, change, send, cancel, waiting } = useKept(`form:${modal.channelId}:${modal.messageId}:${JSON.stringify([modal.data.title, modal.data.components], (k, v) => (k === 'value' && typeof v === 'string' ? v.length : v))}`, () => ({
+  const { value: { values, picks, checks, files }, change, send, cancel, waiting } = useKept(`form:${modal.channelId}:${modal.messageId}:${JSON.stringify([modal.data.title, modal.data.components], (k, v) => (k === 'value' && typeof v === 'string' ? v.length : v))}`, () => ({
     values: Object.fromEntries(list.flatMap((f) => (f.kind === 'text' ? [[f.customId, f.value]] : []))) as Record<string, string>,
     picks: Object.fromEntries(list.flatMap((f) => ('picked' in f ? [[f.customId, f.picked]] : []))) as Record<string, string[]>,
     checks: Object.fromEntries(list.flatMap((f) => (f.kind === 'checkbox' ? [[f.customId, f.checked]] : []))) as Record<string, boolean>,
+    files: {} as Record<string, File[]>,
   }), pressOn(modal), (form) => {
     // On the device only what was written at length: a key or a password is asked for in a field of one line. Nor what
     // the chat would hide: a private key or a list of secrets takes several.
@@ -106,9 +115,8 @@ function ModalForm({ modal, ctx, onClose, onResult }: Props) {
       const asked = `${f.label}:\n${said}`
       return displayText(asked) === asked ? [[f.customId, said]] : []
     })
-    return long.length ? { ...form, values: Object.fromEntries(long) } : null
+    return long.length ? { ...form, files: {}, values: Object.fromEntries(long) } : null
   })
-  const [files, setFiles] = useState<Record<string, File[]>>({})
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const firstText = list.find((f) => f.kind === 'text')
@@ -177,7 +185,7 @@ function ModalForm({ modal, ctx, onClose, onResult }: Props) {
   return (
     <Dialog
       title={modal.data.title}
-      onClose={() => { cancel(); onClose() }}
+      onClose={() => { cancel({ says: 'Answers discarded', open: onAgain }); onClose() }}
       onSubmit={() => void submit()}
       footer={(close) => (
         <>
@@ -196,7 +204,7 @@ function ModalForm({ modal, ctx, onClose, onResult }: Props) {
           return (
             <label key={field.customId} className="field">
               {head(field)}
-              <input type="file" multiple={field.max > 1} onChange={(e) => setFiles({ ...files, [field.customId]: [...(e.target.files ?? [])].slice(0, field.max) })} />
+              <input type="file" multiple={field.max > 1} ref={(el) => chosen(el, files[field.customId])} onChange={(e) => change({ files: { ...files, [field.customId]: [...(e.target.files ?? [])].slice(0, field.max) } })} />
             </label>
           )
         if (field.kind === 'select') {

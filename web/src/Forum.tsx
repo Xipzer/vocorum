@@ -133,7 +133,7 @@ export function Forum({ channel, state, onMenu, onOpen, onSearch }: { channel: C
             )}
           </div>
         )}
-        {composing && <NewPost key={state.me.id} forum={channel} onOpen={onOpen} onClose={() => setComposing(false)} />}
+        {composing && <NewPost key={state.me.id} forum={channel} onOpen={onOpen} onClose={() => setComposing(false)} onAgain={() => setComposing(true)} />}
         {posts.length === 0 ? (
           filter.length ? (
             <Empty icon="threads" title="No posts with these tags">
@@ -188,7 +188,7 @@ export function Forum({ channel, state, onMenu, onOpen, onSearch }: { channel: C
 }
 
 // Discord's "New post": a title, tags and a first message; posting opens the new post.
-function NewPost({ forum, onOpen, onClose }: { forum: Channel; onOpen: (id: string) => void; onClose: () => void }) {
+function NewPost({ forum, onOpen, onClose, onAgain }: { forum: Channel; onOpen: (id: string) => void; onClose: () => void; onAgain: () => void }) {
   const { value: { name, content, tags }, change, send, cancel, waiting } = useKept(`post:${forum.id}`, () => ({ name: '', content: '', tags: [] as string[] }), newPostsIn(forum.id), (post) => (post.name.trim() || post.content.trim() ? post : null))
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -262,7 +262,7 @@ function NewPost({ forum, onOpen, onClose }: { forum: Channel; onOpen: (id: stri
         : missingList && <div role="status">Selected tags are unavailable.</div>}
       <FormError>{error}</FormError>
       <div className="forum-new-actions">
-        <button type="button" className="button" onClick={() => { cancel(); onClose() }}>
+        <button type="button" className="button" onClick={() => { cancel({ says: 'Post discarded', open: onAgain }); onClose() }}>
           Cancel
         </button>
         <button type="submit" className="button success" disabled={!ready}>

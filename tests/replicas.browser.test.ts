@@ -157,6 +157,11 @@ test.skipIf(!ready)('Ask agent opens a filled-in message to the thread that look
     await ask.click()
     // Another thread can be chosen; the words stay.
     await text.fill('Look at the laptop backup')
+    // Closed before it went, his words are there when it opens again.
+    await p.keyboard.press('Escape')
+    await card.waitFor({ state: 'detached' })
+    await ask.click()
+    expect(await text.inputValue()).toBe('Look at the laptop backup')
     await to.click()
     await card.getByRole('textbox', { name: 'Find a thread' }).fill(f.demo.thread.name.slice(0, 5))
     await card.getByRole('option').first().click()

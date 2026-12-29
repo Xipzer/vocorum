@@ -5,6 +5,7 @@ import { useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useDestinations } from './destinations.ts'
 import { Icon } from './icons.tsx'
+import { keptAt } from './kept.ts'
 import { send } from './outbox.ts'
 import { saySent } from './say-sent.ts'
 import { SendButton } from './SendButton.tsx'
@@ -46,7 +47,9 @@ function AskCard({ ask, finish }: { ask: Ask; finish: (run: () => void) => void 
   const own = useStore((d) => ask.threads.map((id) => d.state?.threads.find((t) => t.id === id)).find((t) => t && !t.thread_metadata?.archived)?.id ?? null)
   const [chosen, setChosen] = useState<string | null>(null)
   const [picking, setPicking] = useState(false)
-  const [text, setText] = useState(ask.text)
+  // Closed before it went, the same question opens with his words.
+  const [left] = useState(() => keptAt<string>(`ask:${ask.threads[0] ?? ''}:${ask.text}`))
+  const [text, setText] = useState(left.get() ?? ask.text)
   // Each time it was not sent is said anew, also with the same words.
   const [error, setError] = useState({ words: '', time: 0 })
   const id = chosen ?? own
@@ -59,6 +62,7 @@ function AskCard({ ask, finish }: { ask: Ask; finish: (run: () => void) => void 
     const content = ask.read ? `${text.trim()}\n${ask.read}` : text.trim()
     const sent = send({ channelId: id, content, ...(queue && { delivery: 'queue' as const }) })
     if (!sent.saved) return setError(({ time }) => ({ words: sent.error, time: time + 1 }))
+    left.drop()
     finish(() => saySent(sent.answer, name ?? 'the thread', queue, { label: 'Open', run: show(id) }))
   }
   if (picking || !id) return (
@@ -81,7 +85,7 @@ function AskCard({ ask, finish }: { ask: Ask; finish: (run: () => void) => void 
     <form className="ask-form" onSubmit={(e) => { e.preventDefault(); go() }}>
       <div className="ask-title">Ask an agent</div>
       <To id={id} label={name ?? 'Thread'} onChange={() => { setQuery(''); setPicking(true) }} />
-      <textarea dir="auto" className="ask-text" value={text} rows={4} data-autofocus aria-label="Message" onChange={(e) => setText(e.target.value)}
+      <textarea dir="auto" className="ask-text" value={text} rows={4} data-autofocus aria-label="Message" onChange={(e) => { setText(e.target.value); left.set(e.target.value) }}
         onKeyDown={(e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !e.repeat) { e.preventDefault(); go() } }} />
       {ask.read && <p className="ask-read"><Icon name="feed" size={16} />{ask.read}</p>}
       {queue && <p className="ask-read"><Icon name="clock" size={16} />It is running now, so this waits until it is done.</p>}
