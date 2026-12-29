@@ -9,11 +9,10 @@ import { invoke, native, whenStill } from './native.ts'
 import { UpdateReadyButton } from './UpdateCheck.tsx'
 import { HistoryButtons } from './HistoryButtons.tsx'
 import { usePicture } from './picture.ts'
+import { handheld } from './viewport.ts'
 
-// An iPhone calls itself "like Mac OS X" and a large iPad "Macintosh": they are told apart by
-// touch, and get no title bar (a phone has no window to drag, and the bar pushed the page down).
+// An iPhone or iPad gets no title bar (it has no window to drag, and the bar pushed the page down).
 const ua = navigator.userAgent
-const handheld = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1)
 export const chrome: 'mac' | 'windows' | 'linux' | null = !native || handheld ? null : /Mac OS X|Macintosh/.test(ua) ? 'mac' : /Windows/.test(ua) ? 'windows' : /Linux/.test(ua) && !/Android/.test(ua) ? 'linux' : null
 if (chrome) document.documentElement.dataset['chrome'] = chrome
 

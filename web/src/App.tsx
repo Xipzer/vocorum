@@ -33,7 +33,7 @@ import { useHubName } from './hubs/hubs.ts'
 import { closeFolders, openFolders } from './open-folders.ts'
 import { categoryMachine } from '../../src/category-machine.ts'
 import { isFolder, type ServerFolder } from '../../src/server-order.ts'
-import { Chat } from './Chat.tsx'
+import { Chat, editMessage } from './Chat.tsx'
 import { ChannelsButton } from './ChannelsButton.tsx'
 import { leftOn, useNeedsYou, useWaits } from './Overview.tsx'
 import { openForm } from './open-forms.ts'
@@ -176,6 +176,7 @@ import { readItem, W } from './menu-words.ts'
 import { failureText } from './failure.ts'
 import { moveStep } from './first-picture.ts'
 import { beforeMove } from './fresh.ts'
+import { keyboardBack } from './keyboard-back.ts'
 import { WaitLine, Waits } from './WaitRing.tsx'
 import { Tally } from './Tally.tsx'
 import { haptic } from './haptics.ts'
@@ -3666,6 +3667,7 @@ function Main() {
       return p.kind === 'split' ? (p.channelId === current ? null : p) : { ...p, channelId: current }
     })
   }, [current])
+  useEffect(() => keyboardBack(editMessage), [])
   // A chat gone to by a key (the switcher, Alt and an arrow, Back) has the keyboard in its box, as in Discord, when nothing else
   // has it. So has it once what a key closed (a panel, Settings) was opened with nothing in use.
   useEffect(() => {

@@ -199,6 +199,8 @@ import { useElsewhere } from './inbox-count.ts'
 
 // Up arrow in an empty composer edits your last message: each shown message registers here.
 const editors = new Map<string, () => void>()
+/** Opens the editor of a message that is drawn. */
+export const editMessage = (id: string) => editors.get(id)?.()
 /** Takes the message out of the box that is edited there (a phone): one at a time. What was typed is kept, and offered again. */
 let leaveBox: (() => void) | null = null
 /** Its words can be changed; files that came without any can be given some, as on Discord. A voice note's sound cannot. */

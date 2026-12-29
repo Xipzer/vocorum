@@ -25,6 +25,9 @@ export const isTablet = () => fits(TABLET)
 /** A phone or an iPad: Discord has one app for both, and so do the parts that ask this. */
 export const isMobile = () => isPhone() || isTablet()
 export const useMobile = () => useMediaQuery(`${PHONE}, ${TABLET}`)
+/** An iPhone or iPad, whatever is attached to it. An iPhone calls itself "like Mac OS X" and a large iPad "Macintosh": they are told
+ *  apart by touch. */
+export const handheld = typeof navigator !== 'undefined' && (/iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1))
 /** Keeps `html[data-desktop]` in step with DESKTOP, for stylesheets. */
 export function markDesktop() {
   const media = window.matchMedia(DESKTOP)
