@@ -869,6 +869,8 @@ function SheetCard({ spec, onClose, picker, onLeaving, onAgain, onStep, fills }:
           const from = e.target
           if (from instanceof Element && offTop(from) && (from === e.currentTarget || (picker && from.matches('.choice-options')))) setHalf(false)
         } : undefined)}
+        // A mouse on a window as narrow as a phone (a page at 200 %) draws it up by its wheel, which then scrolls it.
+        onWheel={handling('wheel', atHalf ? (e) => { if (e.deltaY > 0 && !e.ctrlKey && (e.target as Element).closest('.sheet-layer') === layer.current) setHalf(false) } : undefined)}
         className={`sheet${atHalf ? ` half${resting?.from ? '' : ' grip'}` : ''}${spec.plain && !isPhone ? ' plain' : ''}${spec.confirm ? ' confirm' : ''}${picker ? ' choice-sheet' : ''}${spec.card ? ` ${spec.cardClass ?? 'profile-sheet'}` : ''}${spec.foot ? ' footed' : ''}`}
         role={picker || spec.card ? 'dialog' : spec.confirm ? 'alertdialog' : 'menu'} aria-modal={picker || spec.card || spec.confirm ? true : undefined} aria-label={spec.title || undefined} aria-describedby={spec.confirm && spec.subtitle ? said : undefined} tabIndex={picker || spec.card || spec.confirm || costs(spec) ? -1 : undefined}
         onPointerDownCapture={press}
