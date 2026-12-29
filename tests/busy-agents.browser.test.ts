@@ -25,6 +25,7 @@ import { heardText, inTurn, LOGIN, pairedDevice, rewriteState, seenText, startTe
 import { Hub } from '../src/hub.ts'
 import type { Route } from 'playwright-core'
 import { holdRow } from './hold-in-view.ts'
+import { holdDate } from './fold-kit.ts'
 
 const stage = (process.env['BUSY_SHOTS'] ?? 'after') as 'before' | 'after' | 'two'
 const dist = process.env['BUSY_DIST'] || path.resolve(import.meta.dirname, '../web/dist')
@@ -488,7 +489,9 @@ async function open(view: View, width?: number, features = true, { motion = fals
   vi.setSystemTime(NOW)
   const page = await context.newPage()
   page.setDefaultTimeout(10_000)
-  await page.clock.setFixedTime(NOW)
+  // Where things move, the date alone: a panel turned round on its way goes on from where it is by the browser's own time.
+  if (motion) await holdDate(page, NOW)
+  else await page.clock.setFixedTime(NOW)
   return { context, page }
 }
 // Threads whose agent is working: it types, as a running agent does, so the app's own working
