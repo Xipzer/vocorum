@@ -29,6 +29,9 @@ export const LOCAL_COOKIE = 'hub_local_session'
 // never by its name (a paired browser may be called "This computer" too).
 export const isLocalDevice = (d: DeviceRow, ownerUserId: string) => !d.revokedAt && d.local && (d.userId ?? ownerUserId) === ownerUserId
 
+/** The name that row is made with. */
+export const OWN_NAME = 'This computer'
+
 const SESSION_TTL_MS = 30 * 24 * 3600_000
 const CHALLENGE_TTL_MS = 5 * 60_000
 const APP_SESSION_TTL_MS = 12 * 3600_000
@@ -399,7 +402,7 @@ export class HubAuth {
   // Open access on this computer (Hub.localOpen): one device row stands for its browsers.
   async localSession(ownerUserId: string) {
     const devices = await this.store.listDevices()
-    const device = devices.find((d) => isLocalDevice(d, ownerUserId)) ?? (await this.store.createDevice('This computer', ownerUserId, 'web', true))
+    const device = devices.find((d) => isLocalDevice(d, ownerUserId)) ?? (await this.store.createDevice(OWN_NAME, ownerUserId, 'web', true))
     const session = await this.store.createSession(device.id, SESSION_TTL_MS)
     return { device, cookie: `${LOCAL_COOKIE}=${session.token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${SESSION_TTL_MS / 1000}` }
   }

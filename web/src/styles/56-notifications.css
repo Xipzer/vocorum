@@ -77,6 +77,10 @@
   overflow: clip visible;
   text-overflow: ellipsis;
 }
+.notice-head b:only-child {
+  flex: 0 1 auto;
+  max-width: none;
+}
 .notice-dot {
   color: var(--text-faint);
 }

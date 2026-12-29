@@ -586,6 +586,7 @@ export class Terminal {
     const missing = await this.lacks(machine)
     const s = [...this.sessions.values()].find((x) => x.machine === machine)
     const w = s ? undefined : [...this.waits.values()].find((x) => x.machine === machine && this.holds(x))
+    const on = s ?? w, row = on && on.deviceId !== v?.device.id ? await this.hub.store.getDevice(on.deviceId) : null
     const left = s ? s.leftAt !== null && s.deviceId === v?.device.id : w?.deviceId === v?.device.id
     return {
       machine,
@@ -597,7 +598,7 @@ export class Terminal {
       ...(missing && { missing }),
       level_ok: this.hasWay(),
       // `left`: this device's own, waiting for it to come back.
-      session: s || w ? { opened_at: (s ?? w)!.openedAt, device: (s ?? w)!.deviceName, ...(left && { left: true }) } : null,
+      session: on ? { opened_at: on.openedAt, device: row ? this.hub.nameElsewhere(row) : on.deviceName, ...(left && { left: true }) } : null,
     }
   }
 
@@ -661,13 +662,13 @@ export class Terminal {
   // His other devices hear of every open.
   private async tellOthers(v: Viewer, machine: string) {
     const others = (await this.hub.store.listDevices()).filter((d) => !d.revokedAt && d.id !== v.device.id && this.hub.userOf(d) === v.userId)
-    for (const d of others) await this.hub.notifications.pushAll(opened(`terminal:${machine}`, v.device.name), { deviceId: d.id, about: v.device.id })
+    for (const d of others) await this.hub.notifications.pushAll(opened(`terminal:${machine}`, this.hub.nameElsewhere(v.device)), { deviceId: d.id, about: v.device.id })
   }
 
   // The same notice for a device that was away (owed-alerts.ts): tag as it was sent, from: the device that opened it.
   async notice(tag: string, from: string) {
     const device = (await this.hub.store.listDevices()).find((d) => d.id === from)
-    return device ? opened(tag, device.name) : null
+    return device ? opened(tag, this.hub.nameElsewhere(device)) : null
   }
 
   // --- the app's stream

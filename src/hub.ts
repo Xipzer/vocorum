@@ -26,7 +26,7 @@ import { envelopeSource, Writers } from './writers.ts'
 import { Merged } from './merged.ts'
 import { AttachmentStore } from './attachments.ts'
 import { BOARD_FILE, BOARD_UPLOAD, WorkspaceBoards } from './workspace-board.ts'
-import { HttpError, HubAuth, NotAMember, TAGGED } from './auth.ts'
+import { HttpError, HubAuth, NotAMember, TAGGED, OWN_NAME } from './auth.ts'
 import { Attempts } from './attempts.ts'
 import { ClientApi, type Viewer } from './client-api.ts'
 import { reopenOnMessage } from './thread-touched.ts'
@@ -1091,6 +1091,11 @@ export class Hub {
     const listener = deviceListener(this.options.config) ? this.privateListener : null
     const link = listener?.pairingLinks(code).setup
     return listener && link ? { hub: { name: listener.config.names[0] ?? listener.config.address, short: listener.shortName }, link } : null
+  }
+
+  /** A device as his others name it in a sentence: "This computer" is the one in his hand there. */
+  nameElsewhere(device: { name: string; local?: boolean }) {
+    return device.local && device.name === OWN_NAME ? `your ${this.sleep.says().kind}` : device.name
   }
 
   // The person a device belongs to (devices from before several people: the owner).

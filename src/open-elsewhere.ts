@@ -67,7 +67,7 @@ export class OpenElsewhere {
   private waiting = new Map<string, { userId: string; data: ConfirmHere; until: number }>()
   constructor(private readonly hub: Hub) {}
 
-  async send(from: { userId: string; device: { id: string; name: string } }, to: string, url: unknown): Promise<{ reached: boolean }> {
+  async send(from: { userId: string; device: { id: string; name: string; local?: boolean } }, to: string, url: unknown): Promise<{ reached: boolean }> {
     if (to === from.device.id) throw new HttpError(400, 'Choose another device')
     const place = readPlace(url)
     if (!place) throw new HttpError(400, 'url must be a place in the app')
@@ -76,19 +76,19 @@ export class OpenElsewhere {
     const platform = (await this.hub.store.deviceApps()).get(from.device.id)?.platform ?? null
     // Asked last, after every wait: what he may read can have changed meanwhile.
     if (!(await this.hub.access.can(from.userId, place.chat, place.message || place.item || place.file ? P.READ_MESSAGE_HISTORY : 0n))) throw new HttpError(404, 'Unknown channel')
-    const data: OpenHere = { from: { name: from.device.name, platform }, url: placeUrl(place), chat_id: place.chat, ...what }
+    const data: OpenHere = { from: { name: this.hub.nameElsewhere(from.device), platform }, url: placeUrl(place), chat_id: place.chat, ...what }
     return { reached: this.hub.events.toWindow(to, from.userId, OPEN_HERE_FORM, 'OPEN_HERE', data) }
   }
 
   /** Asks for a confirm on every other device of the person that can give one. */
-  async toConfirm(from: { userId: string; device: { id: string; name: string } }, url: unknown): Promise<{ devices: AskedOn[] }> {
+  async toConfirm(from: { userId: string; device: { id: string; name: string; local?: boolean } }, url: unknown): Promise<{ devices: AskedOn[] }> {
     const what = await this.confirmable(from.userId, url)
     if (!what) throw new HttpError(404, 'That no longer waits for an answer')
     this.count(from.userId)
     const others = (await this.confirmers(from.userId)).filter((d) => d.id !== from.device.id)
     if (!others.length) throw new HttpError(409, 'No other device of yours can confirm this')
     const platform = (await this.hub.store.deviceApps()).get(from.device.id)?.platform ?? null
-    const data: ConfirmHere = { from: { name: from.device.name, platform }, url: url as string, ...what }
+    const data: ConfirmHere = { from: { name: this.hub.nameElsewhere(from.device), platform }, url: url as string, ...what }
     const devices: AskedOn[] = []
     for (const { id, name } of others) {
       this.waiting.set(id, { userId: from.userId, data, until: performance.now() + WAITS_MS })
@@ -133,7 +133,7 @@ export class OpenElsewhere {
   async confirmers(userId: string): Promise<Array<{ id: string; name: string }>> {
     const devices = (await this.hub.store.listDevices()).filter((d) => !d.revokedAt && this.hub.userOf(d) === userId)
     const can = await this.hub.store.confirmers(devices.map((d) => d.id))
-    return devices.filter((d) => can.has(d.id)).sort((a, b) => (b.lastSeenAt ?? 0) - (a.lastSeenAt ?? 0)).map((d) => ({ id: d.id, name: d.name }))
+    return devices.filter((d) => can.has(d.id)).sort((a, b) => (b.lastSeenAt ?? 0) - (a.lastSeenAt ?? 0)).map((d) => ({ id: d.id, name: this.hub.nameElsewhere(d) }))
   }
 
   devicesChanged() {

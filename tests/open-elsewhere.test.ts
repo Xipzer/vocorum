@@ -3,7 +3,8 @@
 import { AttachmentBuilder, ChannelType, Client, GatewayIntentBits, type TextChannel, type ThreadChannel } from 'discord.js'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { WebSocket } from 'ws'
-import { placeUrl, readPlace } from '../src/open-elsewhere.ts'
+import { OWN_NAME } from '../src/auth.ts'
+import { type OpenElsewhere, placeUrl, readPlace } from '../src/open-elsewhere.ts'
 import { LOGIN, memberDevice, pairedDevice, startTestHub, type TestDevice, waitFor } from './helpers.ts'
 
 type Frame = { t: string; d: any }
@@ -83,6 +84,18 @@ test('each kind of place arrives with its name, at the device that was asked and
   expect([a.offers.length, mine.offers.length, theirs.offers.length]).toEqual([6, 0, 0])
   expect(JSON.stringify(a.offers)).not.toContain('gift')
   for (const w of [a, mine, theirs]) w.ws.terminate()
+  forget()
+})
+
+test('the browser of the hub\'s own computer is "This computer" there alone', async () => {
+  const owner = t.config.ownerUserId, here = await t.hub.store.createDevice(OWN_NAME, owner, 'web', true), named = `your ${t.hub.sleep.says().kind}`
+  const a = await window(phone)
+  await (t.hub.settings as unknown as { elsewhere: OpenElsewhere }).elsewhere.send({ userId: owner, device: here }, ids['iPhone']!, `#/c/${channel}`)
+  await waitFor(() => a.offers.length === 1)
+  expect(a.offers[0].from.name).toBe(named)
+  // One that was paired by that name has it from him.
+  expect(t.hub.nameElsewhere(await t.hub.store.createDevice(OWN_NAME, owner))).toBe(OWN_NAME)
+  a.ws.terminate()
   forget()
 })
 

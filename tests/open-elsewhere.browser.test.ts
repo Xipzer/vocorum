@@ -55,6 +55,8 @@ test.skipIf(!behaviour)('a file goes from the Workspace on the computer to the p
   await item(desk, 'phone').click()
   await offer(phone).waitFor()
   expect(await offer(phone).innerText()).toMatch(/From desktop\s+Open beds\.md/)
+  // Its name has the whole line, up to the cross.
+  expect(await offer(phone).locator('.notice-head b').evaluate((el) => { el.textContent = 'From the desktop in the shed'; return el.scrollWidth <= el.clientWidth })).toBe(true)
   if (process.env['LOOK']) { await phone.waitForTimeout(400); await phone.screenshot({ path: `${process.env['LOOK']}/offer-390.png` }) }
   await offer(phone).getByRole('button', { name: /Open beds/ }).tap()
   await phone.locator('.wsp-body', { hasText: 'Roses first.' }).waitFor()
