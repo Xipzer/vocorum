@@ -755,6 +755,10 @@
   background: var(--danger);
   animation: rec-blink 1.2s ease-in-out infinite; animation-play-state: var(--ambient, running);
 }
+.rec-dot.rests {
+  animation: none;
+  opacity: 0.35;
+}
 @keyframes rec-blink {
   50% {
     opacity: 0.35;
@@ -774,6 +778,10 @@
   align-items: center;
   justify-content: flex-end;
   overflow: hidden;
+}
+.rec-wave + .subtext {
+  flex: none;
+  margin-left: 11px;
 }
 .rec-wave-row {
   flex: none;

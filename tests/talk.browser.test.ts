@@ -765,6 +765,69 @@ test.skipIf(!ready)('Hold keeps the open sentence: mic off and nothing sent; Res
   await context.close()
 }, 90_000)
 
+test.skipIf(!ready)('a phone call takes the microphone of a talk: his open sentence is held, not sent, and it goes on by itself; a voice note rests while he talks', async () => {
+  const { context, page } = await open('phone')
+  await page.addInitScript(() => {
+    const said: string[] = [], tracks: MediaStreamTrack[] = [], send = WebSocket.prototype.send, get = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices)
+    WebSocket.prototype.send = function (data) {
+      if (typeof data === 'string' && /"op":"(state|keep)"/.test(data)) said.push(data)
+      return send.call(this, data)
+    }
+    navigator.mediaDevices.getUserMedia = async (c) => { const stream = await get(c); tracks.push(...stream.getAudioTracks()); return stream }
+    Object.assign(window, { said, silence: (on: boolean) => {
+      const track = tracks.at(-1)!
+      Object.defineProperty(track, 'muted', { configurable: true, value: on })
+      track.dispatchEvent(new Event(on ? 'mute' : 'unmute'))
+    } })
+  })
+  await page.reload()
+  const silence = (on: boolean) => page.evaluate((o) => (window as unknown as { silence: (on: boolean) => void }).silence(o), on)
+  const said = () => page.evaluate(() => (window as unknown as { said: string[] }).said.splice(0).map((x) => JSON.parse(x)))
+  const says = (text: string) => hub.voice.openWords(demo.thread.id, text, { talk: true })
+  await visit(page, `${origin}/#/c/${demo.thread.id}`)
+  // A note he is speaking as the talk begins.
+  const mic = page.getByRole('button', { name: 'Record a voice message' }), bar = page.locator('.composer .recording-label')
+  await mic.focus()
+  await page.keyboard.press('Enter')
+  await expect.poll(() => bar.locator('.num').innerText()).toBe('0:01')
+  expect(await bar.getByText('Paused').count()).toBe(0)
+  const { bubble, face } = await talkTo(page)
+  await bar.getByText('Paused', { exact: true }).waitFor()
+  const at = await bar.locator('.num').innerText()
+  await face.click()
+  await expect.poll(() => bubble.getAttribute('data-open')).toBe('true')
+  await face.click()
+  await page.locator('.talk-screen').waitFor()
+  const resume = page.getByRole('button', { name: 'Resume', exact: true }), hold = page.getByRole('button', { name: 'Hold', exact: true })
+  // Taken before a word of his was heard: nothing to hold yet, and nothing says that he is done.
+  await said()
+  await silence(true)
+  await page.waitForTimeout(300)
+  expect(await said()).toEqual([])
+  await expect.poll(() => (says('Move the hours'), resume.count())).toBe(1)
+  await expect.poll(async () => (await page.evaluate(() => (window as unknown as { said: string[] }).said)).length).toBe(2)
+  expect(await said()).toMatchObject([{ op: 'keep', on: true }, { op: 'state', self_mute: true }])
+  await silence(false)
+  await hold.waitFor()
+  expect(await said()).toMatchObject([{ op: 'keep', on: false }, { op: 'state', self_mute: false }])
+  // He goes on himself before it is given back: it is not held a second time.
+  await silence(true)
+  await resume.click()
+  await hold.waitFor()
+  says('Move the hours up')
+  await page.waitForTimeout(300)
+  expect(await resume.count()).toBe(0)
+  await silence(false)
+  await page.getByRole('button', { name: 'Stop', exact: true }).click()
+  await page.locator('.talk-screen').waitFor({ state: 'detached' })
+  // The note goes on by itself, from where it stood.
+  await bar.getByText('Paused').waitFor({ state: 'detached' })
+  expect(at).toBe('0:01')
+  await expect.poll(() => bar.locator('.num').innerText()).toMatch(/0:0[23]/)
+  await page.getByRole('button', { name: 'Discard voice message' }).click()
+  await context.close()
+}, 90_000)
+
 test.skipIf(!ready)('the word for what the call is doing reads on every theme', async () => {
   const { context, page } = await open('phone')
   const { bubble, face } = await talkTo(page)

@@ -25,15 +25,18 @@
 // The iPhone and iPad app can open it off the page's thread and record by itself (app-mic.ts). Then
 // there is no MediaRecorder and nothing to keep warm: a take is the app's, its pieces and its loudness
 // come from there, and everything else here is the same.
+//
+// A phone call, an alarm, Siri or a call in this page takes the microphone for a while: the take rests (rest())
+// and goes on by itself in the same note once it is given back. Only one that cannot go on ends.
 
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { afterFrame } from './after-frame.ts'
 import { hold } from './busy.ts'
 import type { Packed } from './idb-blobs.ts'
-import { appRecords, appTake, heardAs, micLive, type AppTake, type Ended } from './app-mic.ts'
+import { appRecords, appTake, heardAs, micLive, micRest, type AppTake, type Ended } from './app-mic.ts'
 import { layerOpen } from './layers.ts'
 import { listen, mark, timed } from './perf.ts'
-import { chosenInput, holdsMicrophone, noMicrophone } from './voice.ts'
+import { chosenInput, holdsMicrophone, noMicrophone, onCall } from './voice.ts'
 import type { Going } from './busy-contract.ts'
 import type { recordVoice } from './voiceDraft.ts'
 
@@ -42,8 +45,9 @@ export type RecorderPhase = 'idle' | 'starting' | 'holding' | 'locked' | 'stoppi
 export type HoldZone = 'hold' | 'lock' | 'trash'
 /** `held`: a finger holds the recording, from the first touch, whether or
  *  not the microphone has opened yet: the lock and the bin follow the holding finger.
- *  `level`: how loud about the last 100 ms were (RMS, 0 to 1). */
-export type RecorderView = { phase: RecorderPhase; zone: HoldZone; seconds: number; level: (() => number) | null; held: boolean }
+ *  `level`: how loud about the last 100 ms were (RMS, 0 to 1).
+ *  `rests`: something else has the microphone, and the take waits for it. */
+export type RecorderView = { phase: RecorderPhase; zone: HoldZone; seconds: number; level: (() => number) | null; held: boolean; rests: boolean }
 
 export type RecorderEvents = {
   /** Asked to send: the whole recording. */
@@ -91,9 +95,13 @@ type Take = {
   journal?: ReturnType<typeof recordVoice>; events: RecorderEvents; going?: Going; back?: (kept: { audio: Blob; reason?: string }) => void
   /** Where its sound goes when it is recorded from the sound graph (offGraph). */
   graph?: MediaStreamAudioDestinationNode
+  /** What has its microphone now, since when it rests, and how long it did before. */
+  takenBy: Set<Taker>; rested?: number; still: number; /** Calls are not followed any more. */ off?: () => void
 }
+/** `system`: the track fell silent, or the app says so. `call`: a call or a talk that began in this page. */
+type Taker = 'system' | 'call'
 
-const IDLE: RecorderView = { phase: 'idle', zone: 'hold', seconds: 0, level: null, held: false }
+const IDLE: RecorderView = { phase: 'idle', zone: 'hold', seconds: 0, level: null, held: false, rests: false }
 /** Reject accidental tap-to-send on release. Never delay feedback or microphone start. */
 export const HOLD_MS = 300
 /** A dropped take shorter than this is a slip of the finger, with nothing in it to have back. */
@@ -103,6 +111,8 @@ const MISSED_MS = 2000
 // set forward under the finger (a network time correction) made a hold of a tap and a longer note of a
 // short one.
 const clock = () => performance.now()
+/** How long the note is so far: the time it rested is not of it. */
+const lengthOf = (take: Take) => (take.rested ?? clock()) - take.started - take.still
 const STOPPED = 'The microphone stopped.'
 
 const INTERRUPTED = 'Recording was interrupted.'
@@ -183,7 +193,7 @@ export class Recorder {
   }
   read = () => this.view
   /** Seconds into the recording now; undefined while there is none. */
-  at = () => (this.take && !this.take.end ? (clock() - this.take.started) / 1000 : undefined)
+  at = () => (this.take && !this.take.end ? lengthOf(this.take) / 1000 : undefined)
   private show(next: Partial<RecorderView>) {
     const was = this.view.phase !== 'idle'
     this.view = { ...this.view, ...next }
@@ -308,8 +318,13 @@ export class Recorder {
   /** The browser took the holding pointer away. */
   private drop(e: Finger) {
     if (this.hold?.id !== e.pointerId) return
-    // System interruptions are not a deliberate slide to the bin.
-    if (this.take && clock() - this.hold.at >= HOLD_MS) this.stop('lost', INTERRUPTED)
+    this.lostFinger()
+  }
+
+  // The system took the holding finger's touch: no deliberate slide to the bin, and no send. It comes just before a phone
+  // call takes the microphone, and the take can go on without a finger.
+  private lostFinger() {
+    if (this.take && this.hold && clock() - this.hold.at >= HOLD_MS) this.handsFree()
     else this.cancel()
   }
 
@@ -348,7 +363,7 @@ export class Recorder {
     take.going = going ??= take.events.going?.() ?? {}
     // The note is sent from this moment: its row shows now, before the encoder's last audio,
     // its storage and its analysis, under the nonce it will be sent with.
-    if (take.journal) take.events.onSending?.(take.journal.nonce, going, (clock() - take.started) / 1000)
+    if (take.journal) take.events.onSending?.(take.journal.nonce, going, lengthOf(take) / 1000)
     this.stop('send')
   }
 
@@ -359,15 +374,14 @@ export class Recorder {
   }
 
   // The shell can keep the original pointer's cancel and lift. A pending
-  // grant or a late lift is not a new press. Keep a held take as interrupted;
-  // an already running hands-free recording does not depend on that finger.
+  // grant or a late lift is not a new press. A held take goes on hands-free,
+  // as one does that did not depend on that finger any more.
   interrupt() {
     // A live hands-free take survives, but a press on its Send button does
     // not. A compatibility click from the old lift is not a new decision.
     if (this.armed) this.interruptedPress = true
     this.armed = false
-    if (this.hold && this.take) this.stop('lost', INTERRUPTED)
-    else if (this.attempt) this.cancel()
+    if (this.hold || this.attempt) this.lostFinger()
     if (!this.take) this.close()
   }
 
@@ -380,7 +394,7 @@ export class Recorder {
   cancel(notifyOpening = false) {
     const { phase } = this.view
     if (phase === 'idle' || phase === 'stopping') return
-    const take = this.take, seconds = take ? (clock() - take.started) / 1000 : 0
+    const take = this.take, seconds = take ? lengthOf(take) / 1000 : 0
     if (take?.journal && seconds * 1000 >= MISSED_MS && take.size >= 1024) {
       const audio = new Promise<{ audio: Blob; reason?: string }>((done) => { take.back = done })
       this.stop('dropped')
@@ -447,7 +461,7 @@ export class Recorder {
     for (const track of mic.stream?.getTracks() ?? []) track.stop()
   }
 
-  // The microphone went away (unplugged, taken by the system, permission withdrawn).
+  // The microphone went away (unplugged, permission withdrawn).
   private ended(mic: Mic) {
     if (this.mic === mic && this.attempt) {
       this.stop('lost', STOPPED)
@@ -463,9 +477,11 @@ export class Recorder {
       take.end = end
       take.reason = reason
     }
+    take?.off?.()
+    if (take?.rested !== undefined && end !== 'cancel') micRest({ s: end, ms: clock() - take.rested })
     // Only a started take may leave a warm microphone. A cancelled grant
-    // waiting for unmute has never supplied live input.
-    this.release(!!take && end !== 'lost')
+    // waiting for unmute has never supplied live input, and one that rests has none to give.
+    this.release(!!take && end !== 'lost' && take.rested === undefined)
     if (end === 'cancel') void take?.journal?.finish()
     // Dropped, or the microphone never opened: nothing to wait for.
     if (!(take?.media || take?.mic.app) || end === 'cancel') return this.show(IDLE)
@@ -475,8 +491,32 @@ export class Recorder {
     if (take.media) take.wait = window.setTimeout(() => this.settle(take), 3000)
   }
 
-  // The microphone went away (unplugged, taken by the system, permission withdrawn) or the
-  // recorder failed.
+  // Something else has the microphone, or has given it back. Meanwhile nothing is recorded, so the note is one piece with
+  // no silence in it. Nobody holds a take that rests: the finger goes to the call, and its lift must not send.
+  private rest(take: Take, by: Taker, on: boolean) {
+    if (on) take.takenBy.add(by)
+    else take.takenBy.delete(by)
+    const rests = take.takenBy.size > 0
+    if (this.take !== take || take.end || rests === (take.rested !== undefined)) return
+    if (rests) {
+      take.rested = clock()
+      // What was said until now is stored first: the page may not be back from a call.
+      if (take.media?.state === 'recording') {
+        take.media.requestData()
+        take.media.pause()
+      }
+      if (this.hold) this.handsFree()
+    } else {
+      const ms = clock() - take.rested!
+      take.still += ms
+      take.rested = undefined
+      if (take.media?.state === 'paused') take.media.resume()
+      micRest({ s: 'on', ms })
+    }
+    this.show({ rests })
+  }
+
+  // The microphone went away (unplugged, permission withdrawn) or the recorder failed.
   private lose(take: Take, reason: string) {
     if (this.take === take) this.stop('lost', reason)
   }
@@ -553,6 +593,7 @@ export class Recorder {
         timed('mic-open-busy', busy(), 0)
         this.begin(mic, took)
       },
+      rests: (on) => { if (app!.take) this.rest(app!.take, 'system', on) },
       piece: (sound) => { if (app!.take) this.heard(app!.take, sound) },
       ended: (why) => {
         if (app!.take) return this.lose(app!.take, endedBy(why))
@@ -596,7 +637,10 @@ export class Recorder {
     }
     const mic: Mic = { stream, audio: null, source: null, level: null, dead: false }
     this.mic = mic
-    for (const track of stream.getAudioTracks()) track.addEventListener('ended', () => this.ended(mic))
+    for (const track of stream.getAudioTracks()) {
+      track.addEventListener('ended', () => this.ended(mic))
+      for (const type of ['mute', 'unmute'] as const) track.addEventListener(type, () => { if (this.take?.mic === mic) this.rest(this.take, 'system', track.muted) })
+    }
     this.whenLive(mic, attempt)
   }
 
@@ -625,7 +669,7 @@ export class Recorder {
       micLive({ s, at, ms, ...(took && { took }) })
     }
     this.pressed = null
-    const take: Take = (this.take = { mic, mime: mic.app ? 'audio/mp4' : pickMime(), chunks: [], size: 0, events: this.events(), started: clock(), journal: mic.app?.journal })
+    const take: Take = (this.take = { mic, mime: mic.app ? 'audio/mp4' : pickMime(), chunks: [], size: 0, events: this.events(), started: clock(), journal: mic.app?.journal, takenBy: new Set(), still: 0 })
     if (mic.app) mic.app.take = take
     else try {
       if (offGraph(mic)) {
@@ -642,13 +686,14 @@ export class Recorder {
       // Data events are queued. Start capture before the journal's storage
       // work and attach the journal in this same turn, before the first event.
       take.journal = take.events.journal?.()
+      // The app hears by itself that the page has the microphone.
+      take.off = onCall((on) => this.rest(take, 'call', on))
     } catch (e) {
       this.stop('cancel')
       return this.unavailable(e)
     }
-    const started = take.started
     this.clock = window.setInterval(() => {
-      const seconds = Math.floor((clock() - started) / 1000)
+      const seconds = Math.floor(lengthOf(take) / 1000)
       if (seconds !== this.view.seconds) this.show({ seconds })
     }, 200)
     this.show({ ...IDLE, phase: this.hold ? 'holding' : 'locked', zone: this.view.zone, level: mic.level, held: Boolean(this.hold) })

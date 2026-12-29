@@ -88,6 +88,9 @@ What is recorded stays on the hub and is never sent anywhere else.
   (`web/src/app-mic.ts`): `s`, which way, one of eight words (`call` for whatever took the microphone, a call, an alarm or
   Siri; `background`, the app put away; `route`, another microphone; `none`, `denied`, `busy`, `failed`; `silent`, the app
   gave no answer), and `ms`, how long it had recorded by then. Nothing else of it; one he ends himself is not kept here.
+- **A recording that rested:** where a phone call, an alarm, Siri or a call in Vocorum had the microphone for a while, one
+  event `mic-rest` (`web/src/recorder.ts`): `ms`, for how long, and `s`, how that ended: `on`, the recording went on;
+  `send`, `dropped` or `lost`, he sent it, he threw it away or it broke off as it rested. Not what took the microphone.
 - **An agent's voice cut off:** when he speaks over it in a talk, one event `voice-cut` (`web/src/voice.ts`), at the moment
   it fell silent on this device: `ms`, how much of its sound still waited here and was let go, and `c`, the ms the device's
   own output adds. Never a sound, or a word of either.

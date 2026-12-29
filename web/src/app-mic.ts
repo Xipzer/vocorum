@@ -34,7 +34,18 @@ export function onMicEnd(fn: (end: MicEnd) => void) {
   endings.add(fn)
   return () => void endings.delete(fn)
 }
-type News = { t: 'asking' } | { t: 'live'; took?: Record<string, number> } | { t: 'level'; v: number } | { t: 'data'; at: number; bytes: string } | { t: 'ended'; why: Ended }
+/** A recording rested while something else had the microphone (recorder.ts `rest`): for how long (`ms`), and how that ended:
+ *  it went on, or he sent it, dropped it or it broke off as it rested. Kept in the owner's record, as MicLive is. */
+export type MicRest = { s: 'on' | 'send' | 'dropped' | 'lost'; ms: number }
+const rests = new Set<(rest: MicRest) => void>()
+export function onMicRest(fn: (rest: MicRest) => void) {
+  rests.add(fn)
+  return () => void rests.delete(fn)
+}
+// The record keeps no time over an hour (src/telemetry.ts): a longer call counts as one.
+export const micRest = ({ s, ms }: MicRest) => { for (const fn of rests) fn({ s, ms: Math.min(Math.round(ms), 3.6e6) }) }
+// `rests`: a phone call, an alarm or Siri took the microphone, and the take waits for it; the next `live`: it goes on.
+type News = { t: 'asking' } | { t: 'live'; took?: Record<string, number> } | { t: 'rests' } | { t: 'level'; v: number } | { t: 'data'; at: number; bytes: string } | { t: 'ended'; why: Ended }
 export type AppTake = {
   /** How loud the last 100 ms were (RMS, 0 to 1). */
   level: () => number
@@ -65,10 +76,11 @@ export const appHasMore = (nonce: string) => more.has(nonce)
 
 /** Records under `nonce`. `box`: the message box it is for, kept with it by the app. A piece is handed on as its bytes:
  *  a Blob made while storage's process is away (device-db.ts) is empty from the start, and nothing says so. */
-export function appTake(nonce: string, box: string, on: { live: (took?: Record<string, number>) => void; piece: (sound: Packed) => void; ended: (why: Ended) => void }): AppTake {
-  let began: number | undefined
+export function appTake(nonce: string, box: string, on: { live: (took?: Record<string, number>) => void; rests: (on: boolean) => void; piece: (sound: Packed) => void; ended: (why: Ended) => void }): AppTake {
+  // When it began to record, moved on by as long as it rested since.
+  let began: number | undefined, rested: number | undefined
   const gone = (why: Ended) => {
-    const ms = began === undefined ? 0 : Math.round(performance.now() - began)
+    const ms = began === undefined ? 0 : Math.round((rested ?? performance.now()) - began)
     on.ended(why)
     for (const fn of endings) fn({ s: why, ms })
   }
@@ -100,13 +112,24 @@ export function appTake(nonce: string, box: string, on: { live: (took?: Record<s
     cancel()
     gone('silent')
   }, ANSWER_MS)
-  const started = invokeNews<News>('mic_start', { nonce, box }, (n) => {
+  // `rests`: this page knows that word. A page that does not takes the second `live` for a new take, so the app ends the take there.
+  const started = invokeNews<News>('mic_start', { nonce, box, rests: true }, (n) => {
     if (n.t === 'data') return put(n.at, bytesOf(n.bytes))
     if (n.t === 'ended') return end(n.why)
     if (n.t === 'level') levels.push(n.v)
     if (over) return
     window.clearTimeout(silence)
+    if (n.t === 'rests' && began !== undefined && rested === undefined) {
+      rested = performance.now()
+      return on.rests(true)
+    }
     if (n.t !== 'live') return
+    if (began !== undefined) {
+      if (rested === undefined) return
+      began += performance.now() - rested
+      rested = undefined
+      return on.rests(false)
+    }
     began = performance.now()
     on.live(n.took)
     // Where the app's part of the wait went (ms by step), for the device's log beside recorder.ts's mic-live-*.

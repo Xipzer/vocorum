@@ -16,7 +16,7 @@ import { appReady } from './native.ts'
 import { displayTouches } from './show-touches.ts'
 import { onTap } from './haptics.ts'
 import { onLineFault } from './run-line.ts'
-import { onMicEnd, onMicLive } from './app-mic.ts'
+import { onMicEnd, onMicLive, onMicRest } from './app-mic.ts'
 import { onVoiceCut, onVoiceGap } from './voice.ts'
 import { onHistory, type HistoryRecord } from './history-record.ts'
 import { onFilmPlayed } from './film-watch.ts'
@@ -36,7 +36,7 @@ import { feltSince, onFeel, type FeltRecord, type GestureKind, type LandingRecor
 // far it had come, `sp` the last move's speed (px/ms), `gap` the ms from that move to the end of the
 // touch, `moves` the moves it saw. A stroke over a list (strokes.ts) keeps what the list did under it and what
 // happened to the list on the way (`by`), a write of its place with where in the app's code it was.
-export type Kind = 'view' | 'tap' | 'hold' | 'swipe' | 'scroll' | 'focus' | 'keys' | 'layer' | 'app' | 'keyboard' | 'network' | 'resize' | 'run-line' | 'haptic' | 'mic-live' | 'mic-end' | 'voice-cut' | 'voice-gap' | 'film' | 'notice' | GestureKind | NativeKind | ReleaseKind | LandingRecord['kind'] | Stroke['k'] | HistoryRecord['k'] | LoadRecord['k'] | DeadTap['k'] | OpenRecord['k'] | FirstPicture['k'] | ReadRecord['k'] | 'native-glide' | 'fault'
+export type Kind = 'view' | 'tap' | 'hold' | 'swipe' | 'scroll' | 'focus' | 'keys' | 'layer' | 'app' | 'keyboard' | 'network' | 'resize' | 'run-line' | 'haptic' | 'mic-live' | 'mic-end' | 'mic-rest' | 'voice-cut' | 'voice-gap' | 'film' | 'notice' | GestureKind | NativeKind | ReleaseKind | LandingRecord['kind'] | Stroke['k'] | HistoryRecord['k'] | LoadRecord['k'] | DeadTap['k'] | OpenRecord['k'] | FirstPicture['k'] | ReadRecord['k'] | 'native-glide' | 'fault'
 export type Ev = { k: Kind; t: number; m: number; v?: string; n?: string; s?: string; x?: number; y?: number; dx?: number; dy?: number; ms?: number; c?: number; frames?: number; late?: number; longestMs?: number; hz?: number; sp?: number; gap?: number; moves?: number; e?: string; at?: Spot[]; in?: Spot[]; ask?: number; wait?: number; tail?: number; up?: number; down?: number; fine?: number; sets?: number; by?: Array<Omit<Cause, 'stack'> & { at?: Spot[] }>; took?: Record<string, number> }
 
 /** What the namer reads of an element: nothing that holds content. */
@@ -411,6 +411,7 @@ export class Recorder {
 
     // One the app ended, or that never began (app-mic.ts).
     this.off.push(onMicEnd((end) => this.add({ k: 'mic-end', ...end })))
+    this.off.push(onMicRest((rest) => this.add({ k: 'mic-rest', ...rest })))
 
     // He spoke over a voice in a call (voice.ts): kept at the moment it fell silent here.
     this.off.push(onVoiceCut(({ at, ...cut }) => this.add({ k: 'voice-cut', ...cut, t: Math.round(Date.now() - (performance.now() - at)), m: Math.round(at) })))

@@ -5,7 +5,7 @@
 
 import { useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import type { Channel, Guild, Message } from './api.ts'
-import { clockSecs, Wave } from './Composer.tsx'
+import { clockSecs, Recording } from './Composer.tsx'
 import { agentless } from './ConnectComputer.tsx'
 import { UNDO_MS } from './deferred-delete.ts'
 import { useDestinations } from './destinations.ts'
@@ -29,7 +29,6 @@ import { agentIn, store, THREAD_TYPES, useMachineName, useStore } from './store.
 import { recentVisits } from './Switcher.tsx'
 import { deliverVoice, discardVoice, keepVoice, offerBack } from './voice-outbox.ts'
 import { heldKey, recordVoice, saveVoice, voiceFile, voiceKey, type VoiceDraft } from './voiceDraft.ts'
-import { WaitLine } from './WaitRing.tsx'
 import { refusesMessage } from './takes-message.ts'
 import { headTime } from './text.ts'
 import { snowflakeTime } from './thread-list.ts'
@@ -327,7 +326,7 @@ function GiveCard({ about, finish }: { about: string; finish: (run: () => void) 
           <div className="give-voice" style={{ minHeight: wordsHigh.current }} aria-busy={rec.phase === 'starting'}>
             <button type="button" className="icon-button" aria-label="Discard voice message" title={recording ? 'Discard (Esc)' : 'Discard'} onClick={() => { if (recording) recorder.cancel(true); else { offerBack(note!.draft.key, () => bringBack(note!)); dropNote(about); setNote(undefined); setError(null) } }}><Icon name="trash" /></button>
             <div className="recording-label">
-              {recording ? <><span className="rec-dot" /><span className="num">{clockSecs(rec.seconds)}</span>{rec.phase === 'starting' ? <span className="subtext"><WaitLine>Preparing</WaitLine></span> : <Wave level={rec.level} />}</>
+              {recording ? <Recording rec={rec} />
                 : <><Icon name="mic" size={18} /><span>Voice note {clockSecs(note!.seconds)}</span></>}
             </div>
           </div>

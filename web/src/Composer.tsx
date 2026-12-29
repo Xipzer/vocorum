@@ -29,7 +29,7 @@ import { fromSlash, hasName, plainText } from './command-text.ts'
 import { fadeEnds, wheelAlong } from './row-ends.ts'
 import { clearLeftDraft, clearScheduledDraft, fileKind, onOtherDraft, readDraft, savedScheduleDraft, uploading, uploadName, useDraftFiles, writeDraft, type DraftFile } from './draft.ts'
 import { keptAt } from './kept.ts'
-import { useRecorder } from './recorder.ts'
+import { useRecorder, type RecorderView } from './recorder.ts'
 import { handleOf, motion, plain, timeZone } from './text.ts'
 import { score } from './Switcher.tsx'
 import { earlierTitles } from './thread-names.ts'
@@ -567,13 +567,13 @@ const WAVE_PITCH = 6
 const WAVE_STEP_MS = 100
 const STILL_SHAPE = [0.5, 0.8, 1, 0.8, 0.5]
 type WaveBar = { id: number; height: number }
-export function Wave({ level }: { level: (() => number) | null }) {
+function Wave({ level, rests }: Pick<RecorderView, 'level' | 'rests'>) {
   const track = useRef<HTMLSpanElement>(null)
   const row = useRef<HTMLSpanElement>(null)
   const [slots, setSlots] = useState(0)
   const [samples, setSamples] = useState<WaveBar[]>([])
   const [still] = useState(reducedMotion)
-  const lastAt = useRef(0)
+  const lastAt = useRef(0), serial = useRef(0)
   useLayoutEffect(() => {
     const el = track.current
     if (!el) return
@@ -584,18 +584,17 @@ export function Wave({ level }: { level: (() => number) | null }) {
     return () => watch.disconnect()
   }, [])
   useEffect(() => {
-    if (!level) return
-    let serial = 0
+    if (!level || rests) return
     const sample = () => {
       // Over about the last 100ms (recorder.ts), on the note's own loudness scale.
-      const bar = { id: ++serial, height: liveHeight(levelByte(level())) }
+      const bar = { id: ++serial.current, height: liveHeight(levelByte(level())) }
       setSamples((s) => (still ? [bar] : [...s.slice(-255), bar]))
     }
     // Show the first real level without waiting a full meter interval.
     const first = requestAnimationFrame(sample)
     const id = window.setInterval(sample, WAVE_STEP_MS)
     return () => { cancelAnimationFrame(first); window.clearInterval(id) }
-  }, [level, still])
+  }, [level, still, rests])
   // A new bar drawn moves the row one pitch left: in the same commit the row is put back one pitch
   // right, and the glide is timed from here. Timed from the reading instead, a frame drawn before
   // React's commit put the old row a pitch right and the next took it back: every bar stepped
@@ -633,6 +632,19 @@ export function Wave({ level }: { level: (() => number) | null }) {
           : samples.slice(-(slots + 1)).map((b) => <i key={b.id} style={sized(b.height)} />)}
       </span>
     </span>
+  )
+}
+
+/** What a recording says of itself, in the box and in the agent's card. The press shows at once; the clock and the strip
+ *  wait for the microphone, and stand still while something else has it. */
+export function Recording({ rec }: { rec: RecorderView }) {
+  return (
+    <>
+      <span className={`rec-dot${rec.rests ? ' rests' : ''}`} />
+      <span className="num">{clockSecs(rec.seconds)}</span>
+      {rec.phase === 'starting' ? <span className="subtext"><WaitLine>Preparing</WaitLine></span> : <Wave level={rec.level} rests={rec.rests} />}
+      {rec.rests && <span className="subtext">Paused</span>}
+    </>
   )
 }
 
@@ -2601,7 +2613,7 @@ export function Composer({
       confirm: true,
       groups: [[{ label: 'Discard', icon: 'trash', red: true, run: () => retained && void dropVoice(retained.key).catch(() => onError('Could not discard the draft.')) }]],
     })
-  const heard = !recording ? said : rec.zone === 'lock' ? 'Over the lock. Release to keep recording.' : rec.zone === 'trash' ? 'Over the bin. Release to discard.' : rec.phase === 'starting' ? 'Preparing a voice message.' : !rec.held ? 'Recording a voice message. Enter sends it, Escape discards it.' : 'Recording a voice message. Release to send it.'
+  const heard = !recording ? said : rec.zone === 'lock' ? 'Over the lock. Release to keep recording.' : rec.zone === 'trash' ? 'Over the bin. Release to discard.' : rec.phase === 'starting' ? 'Preparing a voice message.' : rec.rests ? 'Paused.' : !rec.held ? 'Recording a voice message. Enter sends it, Escape discards it.' : 'Recording a voice message. Release to send it.'
 
   return (
     <>
@@ -2833,10 +2845,7 @@ export function Composer({
             {!recording && !pausedForm && slash.backdrop}
             {recording && (
               <div className="recording-label" aria-busy={rec.phase === 'starting'}>
-                {/* Hold controls are immediate. The clock and meter wait for live input. */}
-                <span className="rec-dot" />
-                <span className="num">{clockSecs(rec.seconds)}</span>
-                {rec.phase === 'starting' ? <span className="subtext"><WaitLine>Preparing</WaitLine></span> : <Wave level={rec.level} />}
+                <Recording rec={rec} />
               </div>
             )}
             {

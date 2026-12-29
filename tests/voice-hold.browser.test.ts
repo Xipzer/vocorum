@@ -28,7 +28,7 @@ beforeAll(async () => {
 }, 120_000)
 afterAll(async () => { if (ready) await f.stop() })
 
-type Mic = { hold: () => void; open: () => void; fail: () => void; soundless: () => void; live: () => number; asked: () => number; slowEnd: () => void; endNow: () => void; slowAnalysis: () => void; analyse: () => void }
+type Mic = { /** The microphone is pulled out. */ pull: () => void; hold: () => void; open: () => void; fail: () => void; soundless: () => void; live: () => number; asked: () => number; slowEnd: () => void; endNow: () => void; slowAnalysis: () => void; analyse: () => void }
 type Sample = { t: number; fingerY: number | null; bar: boolean; dot: boolean; tip: string; sendY: number | null; sendFill: number | null; glyph: number | null; shut: number | null; timer: string }
 type Film = { before: number | undefined; finger: number | null; samples: Sample[]; on: boolean }
 declare global {
@@ -83,6 +83,7 @@ function microphone() {
     return stream
   }
   window.mic = {
+    pull: () => { for (const t of streams.flatMap((s) => s.getTracks())) t.dispatchEvent(new Event('ended')) },
     hold: () => { gate = new Promise((done) => { open = () => { gate = null; done() } }) },
     open: () => open(),
     // The next one opens, and no sound of it is in yet.
@@ -468,6 +469,10 @@ for (const theme of ['vocorum', 'dark']) {
       await p.evaluate(() => window.dispatchEvent(new CustomEvent('vocorum:resumed', { detail: { hiddenMs: 1500 } })))
       await frames(p, 3)
       await touch('touchEnd')
+      // Nobody holds it any more, and it goes on: the late lift ends nothing.
+      await frames(p, 4)
+      expect([await p.locator('.recording-label').count(), await p.locator('.rec-lock').count(), writes.length]).toEqual([1, 0, 0])
+      await p.evaluate(() => window.mic.pull())
       await p.locator('.recording-label').waitFor({ state: 'detached' })
       const audio = await p.evaluate(async () => {
         const take = window.captures[0]!
@@ -531,6 +536,7 @@ test.skipIf(!fingers)('a small decodable interrupted recording survives even if 
     await pageWait(p, 400)
     await p.evaluate(() => window.dispatchEvent(new Event('vocorum:resumed')))
     await touch('touchEnd')
+    await p.evaluate(() => window.mic.pull())
     const save = p.getByRole('link', { name: 'Save audio' })
     await expect.poll(() => save.count(), {timeout: 2500}).toBe(1)
     expect(await sharedFile(p, () => save.click())).toEqual(clip)

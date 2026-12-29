@@ -41,6 +41,7 @@ window.AudioContext = class {
   createMediaStreamDestination() { return { stream: stream(outputs) } }
   createBuffer() { return { copyToChannel() {}, duration: 0.02 } }
   createBufferSource() { return { ...node(), start() { incoming++ }, stop() {} } }
+  resume() { return Promise.resolve() }
   close() { return Promise.resolve() }
 }
 window.AudioWorkletNode = class {
@@ -71,6 +72,9 @@ window.fixture = {
     input.readyState = 'ended'
     input.dispatchEvent(new Event('ended'))
   },
+  // A phone call has the microphone, and has given it back.
+  taken: () => { const input = inputs.at(-1); input.muted = true; input.dispatchEvent(new Event('mute')) },
+  given: () => { const input = inputs.at(-1); input.muted = false; input.dispatchEvent(new Event('unmute')) },
   release: () => release(),
   inspect: () => ({requests, states, joins, closed, incoming, outgoing, peak,
     inputs: live(inputs), outputs: live(outputs), acquired: inputs.length})
@@ -163,6 +167,16 @@ for (const theme of ['vocorum', 'dark']) for (const mode of ['listener', 'recove
             await button('Unmute').click()
             await act(p, 'speak')
             expect(await inspect(p)).toMatchObject({ outgoing: 1 })
+            if (mode === 'recover') {
+              // Nothing went wrong: others see him muted for as long, and he need not press anything.
+              await act(p, 'taken')
+              expect((await inspect(p)).states.at(-1)).toBe(true)
+              expect([await button('Mute').count(), await p.locator('.error-pill').count()]).toEqual([1, 0])
+              await act(p, 'given')
+              await act(p, 'speak')
+              const back = await inspect(p)
+              expect([back.states.at(-1), back.outgoing, back.requests.length, back.inputs]).toEqual([false, 2, 2, 1])
+            }
             if (mode === 'unplugged') {
               // A headset can disappear while the call and player stay alive.
               // No more audio may leave, even from an already queued frame.

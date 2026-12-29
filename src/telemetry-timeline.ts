@@ -112,7 +112,7 @@ const counted = (all: string[]): TimelineCount[] => {
 
 type Said = { at: number; say: (n: number) => string; key: string; n: number; tone?: TimelineLine['tone'] }
 const times = (text: string) => (n: number) => (n > 1 ? `${text}, ${n} times` : text)
-const PLAIN: Record<string, string> = { 'mic-live': 'Began a recording', 'mic-end': 'A recording ended by itself', 'mic-lock': 'Locked the recording', 'mic-cancel': 'Threw the recording away', film: 'Played a video', 'voice-cut': 'Spoke over an agent', 'voice-gap': 'A voice stood still', 'load-error': 'Something did not load', fault: 'Something could not be drawn' }
+const PLAIN: Record<string, string> = { 'mic-live': 'Began a recording', 'mic-end': 'A recording ended by itself', 'mic-rest': 'A recording rested', 'mic-lock': 'Locked the recording', 'mic-cancel': 'Threw the recording away', film: 'Played a video', 'voice-cut': 'Spoke over an agent', 'voice-gap': 'A voice stood still', 'load-error': 'Something did not load', fault: 'Something could not be drawn' }
 const NETWORK: Record<string, string> = { online: 'Back online', wifi: 'On Wi-Fi', cellular: 'On mobile data' }
 
 /** What happened, oldest first, the same in a row as one line. */

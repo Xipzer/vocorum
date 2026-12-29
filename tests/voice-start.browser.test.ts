@@ -117,7 +117,7 @@ async function scene(ios: boolean, immediate = false) {
 for (const ios of [true, false]) {
   const label = ios ? 'app' : 'browser'
   for (const direct of [true, false]) test.skipIf(!enabled)(`cold ${direct ? 'immediate press' : 'lock before grant'} reaches live capture on grant, ${label}`, async () => {
-    const { p, down, up, lock, read, grant, save, rig } = await scene(ios, direct)
+    const { p, down, up, lock, read, grant, frame, save, rig } = await scene(ios, direct)
     try {
       await down()
       if (!direct) {
@@ -133,8 +133,11 @@ for (const ios of [true, false]) {
       expect.soft(s.requests[0]!.firstTurn).toBe(true)
       if (direct) {
         await rig.evaluate(s => s.interrupt()); await up()
-        await p.getByRole('link', { name: 'Save audio' }).waitFor({ timeout: 3000 })
-      } else await p.getByRole('button', { name: 'Discard voice message' }).tap()
+        // The finger was lost, not the recording: it goes on, and the late lift sends nothing.
+        await frame()
+        expect([await p.locator('.recording-label').count(), await p.locator('.rec-lock').count()]).toEqual([1, 0])
+      }
+      await p.getByRole('button', { name: 'Discard voice message' }).tap()
       await save(direct ? 'interrupted' : 'discarded')
     } finally { await p.context().close() }
   })

@@ -89,6 +89,11 @@ const subscribe = (l: () => void) => (listeners.add(l), () => listeners.delete(l
 export const useVoice = () => useSyncExternalStore(subscribe, () => ui)
 /** The room he is in or joining; a thread's talk is none. */
 export const useRoom = () => useSyncExternalStore(subscribe, () => ui.status === 'idle' || ui.talk ? null : ui.channelId)
+/** Tells as a call or a talk begins in this page, and as it is over. */
+export function onCall(fn: (on: boolean) => void) {
+  let on = ui.status !== 'idle'
+  return subscribe(() => { if (on !== (ui.status !== 'idle')) fn(on = !on) })
+}
 // The rail follows the connection, not each change of speaker or volume.
 export const useCallChannel = () => useSyncExternalStore(subscribe, () => ui.status === 'connected' ? ui.channelId : null)
 
@@ -115,6 +120,9 @@ type Session = {
   timestamp: number
   quietFrames: number
   meId: string
+  // Something else has the microphone (a phone call, an alarm, Siri), and whether his open sentence was kept for that.
+  rests?: boolean
+  kept?: boolean
 }
 let session: Session | null = null
 // A permission prompt can outlive a leave and rejoin, even to the same room.
@@ -203,7 +211,7 @@ export async function heldWords(): Promise<{ channelId: string; text: string } |
 }
 
 function sendState() {
-  if (session?.ws.readyState === WebSocket.OPEN) session.ws.send(JSON.stringify({ op: 'state', self_mute: ui.mute || ui.listenOnly, self_deaf: ui.deaf }))
+  if (session?.ws.readyState === WebSocket.OPEN) session.ws.send(JSON.stringify({ op: 'state', self_mute: ui.mute || ui.listenOnly || (!ui.talk && Boolean(session.rests)), self_deaf: ui.deaf }))
 }
 
 // In a talk, muting says "that is all" (src/talk/loop.ts mute), and Hold mutes in any call: the sound of his last word
@@ -465,7 +473,7 @@ function background(title: string | null) {
     media.metadata = new MediaMetadata({ title, artist: 'Talking in Vocorum' })
     // Stop ends the talk. Pause (a headset's press, some interruptions) only mutes: it is easily sent.
     try { media.setActionHandler('stop', () => leave()) } catch { /* not offered */ }
-    try { media.setActionHandler('pause', () => setMute(true)) } catch { /* not offered */ }
+    try { media.setActionHandler('pause', () => { if (!session?.rests) setMute(true) }) } catch { /* not offered */ }
   }
   const request = () => navigator.wakeLock?.request('screen').catch(() => null) ?? Promise.resolve(null)
   const w = { lock: request(), visible: () => {
@@ -705,6 +713,7 @@ export async function join(channelId: string, meId: string, live?: { title: stri
           if (!msg.text) setHold(false, undefined, { mute: mutedBefore || ui.deaf, deaf: ui.deaf })
           set({ open: msg.text ? { text: msg.text, held: ui.open?.held ?? false } : null, opens: true })
           if (ui.open?.held) keepHeld()
+          else keepSentence(s)
         }
         if (msg.op === 'hears' && msg.hears) {
           const hears = msg.hears
@@ -752,6 +761,31 @@ function wakeAudio(ctx: AudioContext, signal: AbortSignal) {
   document.addEventListener('pointerdown', resume, { signal, capture: true })
 }
 
+// A phone call, an alarm or Siri has the microphone, or has given it back: the call rests and goes on by itself. Others see
+// him muted. Muted, what he has said so far would go to the agent, so his open sentence is held, as with Hold; only once, as
+// he may press Resume.
+function rest(s: Session, on: boolean) {
+  if (session !== s || Boolean(s.rests) === on) return
+  s.rests = on
+  if (on) {
+    mic = 0
+    set({ speaking: { ...ui.speaking, [s.meId]: false } })
+    keepSentence(s)
+  } else {
+    if (s.kept && ui.open?.held) setHold(false, undefined, { mute: mutedBefore, deaf: ui.deaf })
+    s.kept = false
+    void s.ctx.resume().catch(() => {})
+    if (s.player.paused) void s.player.play().catch(() => {})
+  }
+  // In a talk the hub reads muted as an end: there only the hold tells it.
+  if (!ui.talk) sendState()
+}
+function keepSentence(s: Session) {
+  if (!s.rests || s.kept || !ui.open || ui.open.held) return
+  s.kept = true
+  setHold(true)
+}
+
 async function startCapture(s: Session, stream: MediaStream) {
   // Permission withdrawal and a disconnected device can end the track
   // without a worklet error. Retire only this input, keeping playout alive.
@@ -765,6 +799,8 @@ async function startCapture(s: Session, stream: MediaStream) {
     // A headset that was taken off or ran empty: a talk goes on with the microphone that is there. Others hear a call, so there he decides.
     if (ui.talk) void retryInput(s)
   }, { signal: watch.signal })
+  for (const type of ['mute', 'unmute'] as const) input.addEventListener(type, () => { if (s.stream === stream) rest(s, input.muted) }, { signal: watch.signal })
+  rest(s, input.muted)
   await s.ctx.audioWorklet.addModule('/voice-worklet.js')
   if (session !== s || s.stream !== stream) return
   if (input.readyState !== 'live') return lost()
