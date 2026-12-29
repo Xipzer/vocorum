@@ -49,7 +49,8 @@ for (const [size, his, name] of [['desktop', 'phone', 'Toni'], ['phone', 'deskto
   const code = (await given.getByLabel('Pairing code').innerText()).trim()
   await pic(p, 'code')
   await press(given.getByRole('button', { name: 'Done' }))
-  if (size === 'phone') await f.go(p, `#/c/${f.demo.thread.id}`)
+  // The window that closes takes its own steps back out of the history, a moment after it is gone: nobody is as fast as that.
+  if (size === 'phone') { await given.waitFor({ state: 'detached' }); await p.waitForTimeout(500); await f.go(p, `#/c/${f.demo.thread.id}`) }
   // He signs in with it.
   // Through this port the hub is told the Tailscale account and lets in only one it knows; at its own address the code ties
   // the account to him (private-listener.ts).
