@@ -18,7 +18,7 @@ beforeAll(async () => {
 afterAll(async () => { await f?.stop() })
 
 for (const [name, size, touch] of [['desktop', { width: 1440, height: 1000 }, false], ['phone', { width: 402, height: 874 }, true], ['iPad', { width: 1194, height: 834 }, true]] as const)
-  test.skipIf(!ready || !behaviour)(`${name}: from one numbered picture to the next, and round`, async () => {
+  test.skipIf(!ready || !behaviour)(`${name}: from one numbered picture to the next, there and back`, async () => {
     const p = await f.page(size, { theme: 'dark' }, touch ? { touch: true, ios: true } : {})
     const press = (l: ReturnType<typeof p.locator>) => (touch ? l.tap() : l.click())
     try {
@@ -29,8 +29,8 @@ for (const [name, size, touch] of [['desktop', { width: 1440, height: 1000 }, fa
       const shown = () => viewer.evaluate((el) => [...el.querySelectorAll('img')].map((img) => img.alt || img.getAttribute('aria-label') || '').join())
       const src = () => viewer.locator('img').last().evaluate((el: HTMLImageElement) => /p\d\.png/.exec(decodeURIComponent(el.currentSrc || el.src))?.[0])
       await expect.poll(src, { message: await shown() }).toBe('p2.png')
-      for (const next of ['p5.png', 'p1.png', 'p2.png']) {
-        await p.keyboard.press('ArrowRight')
+      for (const [way, next] of [['Right', 'p5.png'], ['Left', 'p2.png'], ['Left', 'p1.png'], ['Right', 'p2.png']]) {
+        await p.keyboard.press(`Arrow${way}`)
         await expect.poll(src).toBe(next)
       }
       await p.keyboard.press('ArrowRight')

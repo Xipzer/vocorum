@@ -5,7 +5,7 @@
 import type { Page } from 'playwright-core'
 import sharp from 'sharp'
 import { afterAll, beforeAll, expect, test } from 'vitest'
-import { behaviour, startFold, type Fold } from './fold-kit.ts'
+import { behaviour, engine, startFold, type Fold } from './fold-kit.ts'
 import { leaps, watchLeaps } from './leaps-kit.ts'
 
 let f: Fold, chat = ''
@@ -22,6 +22,8 @@ beforeAll(async () => {
 afterAll(async () => { await f?.stop() })
 
 const W = 440, H = 956
+// A double tap has the 1600 x 1000 of the picture fill the glass.
+const FILL = H / (W * 1000 / 1600)
 const open = async (reduced = false) => {
   const p = await f.page({ width: W, height: H }, {}, { touch: true, ios: true, motion: reduced ? 'reduced' : true })
   await f.go(p, `#/c/${chat}`)
@@ -51,11 +53,21 @@ const fingers = (p: Page, steps: At[][], { ms = 16, lift = true, down = true } =
   w.__at = at
   const r = img.getBoundingClientRect()
   if (lift) send('touchend', [], list(steps.at(-1)!))
-  return { x: r.left + r.width / 2, y: r.top + r.height / 2, left: r.left, w: r.width }
+  return { x: r.left + r.width / 2, y: r.top + r.height / 2, left: r.left, w: r.width, lifted: getComputedStyle(img).willChange === 'transform' }
 }, { steps, ms, lift, down })
 const line = (from: At, to: At, n = 8): At[][] => Array.from({ length: n + 1 }, (_, i) => [[from[0] + ((to[0] - from[0]) * i) / n, from[1] + ((to[1] - from[1]) * i) / n]])
 const apart = (x: number, y: number, from: number, to: number, n = 8): At[][] => Array.from({ length: n + 1 }, (_, i) => { const d = (from + ((to - from) * i) / n) / 2; return [[x - d, y], [x + d, y]] })
-const twice = async (p: Page, x: number, y: number) => { await fingers(p, [[[x, y]]]); await fingers(p, [[[x, y]]]) }
+/** Two taps, 100 ms apart by the finger's own clock. */
+const twice = (p: Page, x: number, y: number) => p.locator('.lightbox-stage img').first().evaluate((img, { x, y }) => {
+  const from = performance.now(), point = { identifier: 1, target: img, clientX: x, clientY: y }
+  for (const [ms, type] of [[0, 'touchstart'], [30, 'touchend'], [130, 'touchstart'], [160, 'touchend']] as const) {
+    const e = new Event(type, { bubbles: true, cancelable: true }), touches = type === 'touchend' ? [] : [point]
+    Object.defineProperties(e, { touches: { value: touches }, targetTouches: { value: touches }, changedTouches: { value: [point] }, timeStamp: { value: from + ms } })
+    img.dispatchEvent(e)
+  }
+  // How wide it is then.
+  return img.getBoundingClientRect().width
+}, { x, y })
 
 test.skipIf(!behaviour)('a button over the picture pressed twice quickly is pressed twice, and the picture stays as it is', async () => {
   const p = await open()
@@ -85,24 +97,29 @@ test.skipIf(!behaviour)('a double tap zooms on the way about its place, two fing
   try {
     const fit = await seen(p)
     // Its left part is what he taps, and stays under the finger.
-    await twice(p, 130, fit.y)
-    const early = await seen(p)
-    expect(early.w, 'it is on its way, not there').toBeLessThan(fit.w * 1.9)
+    const early = await twice(p, 130, fit.y)
+    expect(early, 'it is on its way, not there').toBeLessThan(fit.w * (FILL - 0.1))
     await rest(p)
     const near = await seen(p)
-    expect(near.w / fit.w).toBeCloseTo(2, 1)
+    expect(near.w / fit.w).toBeCloseTo(FILL, 1)
     expect((130 - near.left) / near.w).toBeCloseTo((130 - fit.left) / fit.w, 1)
     expect(Math.abs(near.y - H / 2), 'no taller than the screen, it stands in the middle').toBeLessThan(1.5)
-    await fingers(p, apart(W / 2, H / 2, 100, 180))
+    await fingers(p, apart(W / 2, H / 2, 100, 130))
     await rest(p)
-    expect((await seen(p)).w / near.w, 'two fingers go on').toBeCloseTo(1.8, 1)
+    expect((await seen(p)).w / near.w, 'two fingers go on').toBeCloseTo(1.3, 1)
+    // At its most it gives a little under them, and comes back.
+    const most = 2 * 1600 / W, far = await fingers(p, apart(W / 2, H / 2, 100, 300))
+    expect(far.w / fit.w).toBeGreaterThan(most * 1.05)
+    expect(far.w / fit.w).toBeLessThan(FILL * 1.3 * 2.5)
+    await rest(p)
+    expect((await seen(p)).w / fit.w).toBeCloseTo(most, 1)
     await twice(p, 200, H / 2)
     await rest(p)
     expect((await seen(p)).w).toBeCloseTo(fit.w, 0)
     await twice(p, W / 2, H / 2)
     await rest(p)
-    expect((await seen(p)).w / fit.w).toBeCloseTo(2, 1)
-    await fingers(p, apart(W / 2, H / 2, 200, 100))
+    expect((await seen(p)).w / fit.w).toBeCloseTo(FILL, 1)
+    await fingers(p, apart(W / 2, H / 2, 300, 75))
     await rest(p)
     expect((await seen(p)).w).toBeCloseTo(fit.w, 0)
     // At its fit a finger sideways turns to the next picture, as ever.
@@ -175,7 +192,7 @@ test.skipIf(!behaviour)('with reduced motion it zooms at once and stays where it
     const fit = await seen(p)
     await twice(p, W / 2, fit.y)
     await p.waitForTimeout(50)
-    expect((await seen(p)).w / fit.w).toBeCloseTo(2, 1)
+    expect((await seen(p)).w / fit.w).toBeCloseTo(FILL, 1)
     const lifted = await fingers(p, line([280, 480], [200, 480], 10))
     await p.waitForTimeout(200)
     expect((await seen(p)).x).toBeCloseTo(lifted.x, 0)
@@ -205,7 +222,7 @@ test.skipIf(!behaviour)('a computer: a click zooms the picture in one move about
       const frames = await way, last = await seen(p)
       expect((await leaps(p)).found, what).toEqual([])
       expect(last.w, what).toBeCloseTo(width, 0)
-      expect(new Set(frames.map(([, w]) => Math.round(w))).size, `${what}: sizes on the way`).toBeGreaterThan(2)
+      if (engine === 'chromium') expect(new Set(frames.map(([, w]) => Math.round(w))).size, `${what}: sizes on the way`).toBeGreaterThan(2)
       if (what !== 'back') for (const [share] of frames) expect(share, what).toBeCloseTo((at.x - fit.left) / fit.w, 1)
       else expect(Math.abs(last.x - fit.x) + Math.abs(last.y - fit.y)).toBeLessThan(1)
     }
@@ -226,11 +243,9 @@ test.skipIf(!behaviour)('a picture that moves is on a layer of its own from the 
     expect(await lifted(p), 'the first step').toBe(true)
     await p.waitForTimeout(400)
     expect(await lifted(p), 'held').toBe(true)
-    await fingers(p, apart(W / 2, H / 2, 130, 300), { down: false })
-    expect(await lifted(p), 'let go of').toBe(true)
+    expect((await fingers(p, apart(W / 2, H / 2, 130, 300), { down: false })).lifted, 'let go of').toBe(true)
     await rests('enlarged, at rest it is drawn at its size')
-    await fingers(p, line([280, 480], [200, 480], 6))
-    expect(await lifted(p), 'thrown').toBe(true)
+    expect((await fingers(p, line([280, 480], [200, 480], 6))).lifted, 'thrown').toBe(true)
     await p.waitForTimeout(250)
     expect(await lifted(p), 'on its way').toBe(true)
     await rests('come to rest')

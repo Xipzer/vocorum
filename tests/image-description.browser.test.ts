@@ -98,7 +98,7 @@ for (const [mode, size, flags] of [
       // The viewer has no arrows for a finger: a swipe turns its pages.
       await (touch ? p.keyboard.press('ArrowRight') : viewer.getByRole('button', { name: 'Next' }).click())
       expect(await read.count()).toBe(0)
-      await p.keyboard.press('ArrowRight')
+      await p.keyboard.press('ArrowLeft')
       expect(await viewer.locator('img').getAttribute('alt')).toBe(alt)
       await p.keyboard.press('Escape')
       await viewer.waitFor({ state: 'detached' })

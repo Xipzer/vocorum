@@ -763,7 +763,7 @@ test.skipIf(!ready)('media: embeds, attachment mosaics with a lightbox, spoilers
   await p.waitForTimeout(300)
   await p.screenshot({ path: path.join(shots, 'media-lightbox.png') })
   await box.locator('.lightbox-stage img').click()
-  await expect(box.locator('.lightbox-stage.zoomed').count()).resolves.toBe(1)
+  await expect.poll(() => p.locator('.lightbox[data-pinched]').count()).toBe(1)
   await p.keyboard.press('Escape')
   await box.waitFor({ state: 'detached' })
 

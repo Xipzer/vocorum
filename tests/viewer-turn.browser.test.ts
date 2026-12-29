@@ -160,7 +160,7 @@ async function painted(p: Page, order: Name[], turn: () => Promise<unknown>, aft
 // A round before a release has one of these and one of the next, of kept files the one and of slow ones the other.
 const LINES = { 'kept files': () => false, 'slow files': ({ name }: { name: Name }) => name !== 'desk' }
 for (const [sent, line] of inTurn([['numbered', 'kept files'], ['together', 'slow files'], ['together', 'kept files'], ['numbered', 'slow files']] as const, 1)) {
-  test.skipIf(!behaviour)(`phone, ${sent}, ${line}: a swipe on, two quick ones, and one round the end`, async () => {
+  test.skipIf(!behaviour)(`phone, ${sent}, ${line}: a swipe on, two quick ones, and one past the message's last`, async () => {
     const { p, free } = await open(PHONE, { numbered, together }[sent], LINES[line])
     try {
       const one = await painted(p, ['desk', 'laptop'], () => swipes(p, [-240]))
@@ -168,29 +168,31 @@ for (const [sent, line] of inTurn([['numbered', 'kept files'], ['together', 'slo
       const two = await painted(p, ['laptop', 'studio', 'lamp'], () => swipes(p, [-240, -240]))
       expect.soft(await label(p), 'both count').toContain('lamp')
       await to(p, 'lamp')
-      const round = await painted(p, ['lamp', 'desk'], () => swipes(p, [-240]), free)
-      expect.soft(await label(p)).toContain('desk')
-      await to(p, 'desk')
-      const back = await painted(p, ['desk', 'lamp'], () => swipes(p, [240]))
-      expect.soft(await label(p)).toContain('lamp')
-      expect({ one, two, round, back }).toMatchObject({ one: { back: 0, nothing: 0, last: 'laptop' }, two: { back: 0, nothing: 0, last: 'lamp' }, round: { back: 0, nothing: 0, last: 'desk' }, back: { back: 0, nothing: 0, last: 'lamp' } })
+      // On to the next message's first. After the last of the chat there is nothing: it stays.
+      const more = sent === 'numbered', after = more ? 'desk' : 'lamp', before = more ? 'lamp' : 'studio'
+      const round = await painted(p, more ? ['lamp', 'desk'] : ['lamp'], () => swipes(p, [-240]), free)
+      expect.soft(await label(p)).toContain(after)
+      expect.soft(await viewer(p).locator('.viewer-jump').count(), 'the way to another message').toBe(more ? 1 : 0)
+      const back = await painted(p, [after, before], () => swipes(p, [240]))
+      expect.soft(await label(p)).toContain(before)
+      expect({ one, two, round, back }).toMatchObject({ one: { back: 0, nothing: 0, last: 'laptop' }, two: { back: 0, nothing: 0, last: 'lamp' }, round: { back: 0, nothing: 0, last: after }, back: { back: 0, nothing: 0, last: before } })
     } finally { free(); await p.context().close() }
   }, 90_000)
 }
 for (const [name, line] of inTurn([['computer', 'slow files'], ['iPad', 'kept files'], ['iPad', 'slow files'], ['computer', 'kept files']] as const, 1)) {
   const size = name === 'iPad' ? TABLET : DESKTOP
-  test.skipIf(!behaviour)(`${name}, ${line}: the keys and ${name === 'iPad' ? 'a finger' : 'the arrows'}, both ways and round the end`, async () => {
+  test.skipIf(!behaviour)(`${name}, ${line}: the keys and ${name === 'iPad' ? 'a finger' : 'the arrows'}, both ways and to the chat's first`, async () => {
     const { p, free } = await open(size, numbered, LINES[line])
     try {
       const go = (way: 'prev' | 'next') => (size === DESKTOP ? p.locator(`.lightbox-nav.${way}`).click() : swipes(p, [way === 'next' ? -400 : 400]))
       const key = await painted(p, ['desk', 'laptop'], () => p.keyboard.press('ArrowRight'))
       const on = await painted(p, ['laptop', 'studio'], () => go('next'))
       const back = await painted(p, ['studio', 'laptop'], () => go('prev'), free)
-      const round = await painted(p, ['laptop', 'desk', 'lamp'], async () => { await p.keyboard.press('ArrowLeft'); await p.keyboard.press('ArrowLeft') })
-      expect.soft(await label(p)).toContain('lamp')
+      const round = await painted(p, ['laptop', 'desk'], async () => { await p.keyboard.press('ArrowLeft'); await p.keyboard.press('ArrowLeft') })
+      expect.soft(await label(p)).toContain('desk')
       // Only a finger slides them: else the one is there in the frame after the other.
       const cut = { back: 0, nothing: 0, two: 0 }, way = size === DESKTOP ? cut : { back: 0, nothing: 0 }
-      expect({ key, on, back, round }).toMatchObject({ key: { ...cut, last: 'laptop' }, on: { ...way, last: 'studio' }, back: { ...way, last: 'laptop' }, round: { ...cut, last: 'lamp' } })
+      expect({ key, on, back, round }).toMatchObject({ key: { ...cut, last: 'laptop' }, on: { ...way, last: 'studio' }, back: { ...way, last: 'laptop' }, round: { ...cut, last: 'desk' } })
     } finally { free(); await p.context().close() }
   }, 90_000)
 }

@@ -758,8 +758,7 @@ button.file-link {
   position: fixed;
   inset: var(--window-top, 0px) 0 0;
   z-index: var(--z-viewer);
-  /* The viewer owns the pinch (pinch.ts): the page under it is never zoomed from here. Scrolling
-     a zoomed-in picture is left to the browser. */
+  /* The viewer owns the pinch (pinch.ts): the page under it is never zoomed from here. */
   touch-action: pan-x pan-y;
 }
 /* Discord's viewer: the picture appears centred, not grown from the thumbnail. The backdrop is
@@ -869,20 +868,9 @@ button.file-link {
 .lightbox-stage img {
   cursor: zoom-in;
 }
-.lightbox-stage.zoomed {
-  display: flex;
-  overflow: auto;
-  inset: 56px 0 0;
-}
-.lightbox-stage.zoomed img {
-  flex: none;
-  max-width: none;
-  max-height: none;
-  display: block;
-  margin: auto;
-  cursor: zoom-out;
-  border-radius: 0;
-}
+.lightbox[data-pinched] .lightbox-stage img { cursor: zoom-out; }
+.lightbox[data-dragging] { cursor: grabbing; }
+.lightbox[data-dragging] .lightbox-stage img { cursor: grabbing; }
 .viewer-action { display: inline-flex; align-items: center; gap: 4px; flex: none; min-height: 36px; padding: 0 8px; border-radius: var(--r-control); color: var(--on-media); font: 500 14px/20px var(--font); }
 @media (hover: hover) {
   .viewer-action:hover { background: var(--on-media-fill-hover); }
@@ -978,12 +966,10 @@ button.file-link {
   .lightbox-bar:has(.viewer-jump) .lightbox-count { margin-inline-start: 0; }
   /* As much above as below, so that it is centred, and clear of both. */
   .lightbox-stage { inset: max(56px + var(--screen-top), 84px + env(safe-area-inset-bottom)) 0; }
-  .lightbox-stage.zoomed { inset-block: calc(56px + var(--screen-top)) 0; }
-  .lightbox:has(> .lightbox-foot) .lightbox-stage.zoomed { bottom: calc(84px + env(safe-area-inset-bottom)); }
   /* A phone on its side has no height to give: the picture has all of the glass. */
   @media (orientation: landscape) and (max-height: 599px) {
     .lightbox > .lightbox-foot { display: none; }
-    .lightbox .lightbox-stage, .lightbox:has(> .lightbox-foot) .lightbox-stage.zoomed { inset: 0; }
+    .lightbox .lightbox-stage { inset: 0; }
   }
 }
 /* A swipe turns the pages; the arrows are for a pointer. */
@@ -1652,14 +1638,14 @@ html[data-desktop] .embed-card:is(.hugs-image, .has-video) {
 
 /* The image always fits the stage: a flex stage has a definite height, so max-height: 100%
    resolves (in the grid it did not, and a tall phone screenshot ran off the screen). */
-.lightbox-stage:not(.zoomed) {
+.lightbox-stage {
   display: flex;
   align-items: center;
   justify-content: center;
   min-height: 0;
 }
-.lightbox-stage:not(.zoomed) img,
-.lightbox-stage:not(.zoomed) video {
+.lightbox-stage img,
+.lightbox-stage video {
   max-width: 100%;
   max-height: 100%;
   width: auto;
@@ -1669,12 +1655,11 @@ html[data-desktop] .embed-card:is(.hugs-image, .has-video) {
 }
 /* The file's own box from the start, whatever stands for it until it is there (pictureBox, Media.tsx). Unset, it has the
    size of what it shows. */
-.lightbox-stage:not(.zoomed) { container-type: size; }
-.lightbox-stage:not(.zoomed) :is(img, video) {
+.lightbox-stage { container-type: size; }
+.lightbox-stage :is(img, video, .viewer-under) {
   width: min(100%, var(--picture-width), calc(100cqh * var(--picture-ratio)));
   aspect-ratio: var(--picture-ratio);
 }
-.lightbox-stage.zoomed img { aspect-ratio: var(--picture-ratio); }
 /* On a phone the already decoded mosaic tile becomes the picture. The movement
    belongs to the image, never a window-sized surface kept after the move. */
 .lightbox[data-mosaic]:not([data-leaving]) .lightbox-stage,
@@ -1693,6 +1678,15 @@ html[data-desktop] .embed-card:is(.hugs-image, .has-video) {
 @keyframes from-tile {
   from { transform: var(--tile-transform); }
   to { transform: none; }
+}
+/* Under the picture, seen only while that moves (pinch.ts). */
+.lightbox-stage { isolation: isolate; }
+.lightbox-stage .viewer-under {
+  position: absolute;
+  z-index: -1;
+  background-size: 100% 100%;
+  visibility: hidden;
+  pointer-events: none;
 }
 /* Out of the flow both stand where the picture itself does, in the middle: the next in the strip on its own page. */
 .lightbox-stage :is(.viewer-neighbour, .viewer-still) {

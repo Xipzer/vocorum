@@ -45,8 +45,9 @@ export const plainListen: Listen = (target, type, fn, options) => {
 export type PinchOptions = {
   /** How far it may zoom, for the picture as it is drawn now (default 5 times its fit). */
   max?: (picture: HTMLElement) => number
-  /** The wheel and a trackpad's pinch zoom about the pointer. */
-  wheel?: boolean
+  /** The wheel and a trackpad's pinch zoom about the pointer. `pan`: the pinch alone, and a wheel, or two fingers on a
+   *  trackpad, moves the enlarged picture about. */
+  wheel?: boolean | 'pan'
   /** A mouse drags the zoomed picture about. */
   mouse?: boolean
   /** A double tap or double click goes from the fit to `full` and back; `touch`: a finger's alone. */
@@ -55,6 +56,9 @@ export type PinchOptions = {
   full?: (picture: HTMLElement) => number
   /** Told once fingers or a double tap have left it at another size, in times its fit. */
   onRest?: (scale: number) => void
+  /** Its small copy, which goes along under it while it moves: of a large one an engine draws only the pieces it is in time
+   *  for, and leaves the others empty. */
+  under?: () => HTMLElement | null | undefined
   /** Whether motion is unwanted: it stays where it is let go of. */
   still?: () => boolean
 }
@@ -77,7 +81,7 @@ const within = (t: number, [lo, hi]: [number, number]) => Math.min(hi, Math.max(
 export function installPinch(layer: HTMLElement, picture: () => HTMLElement | null | undefined, skip: () => boolean, listen: Listen, options: PinchOptions = {}) {
   let el: HTMLElement | null = null
   let s = 1, tx = 0, ty = 0
-  let pinch: { d: number; s: number; left: number; top: number; px: number; py: number } | null = null
+  let pinch: { d: number; s: number; left: number; top: number; px: number; py: number; x: number; y: number } | null = null
   let pan: { x: number; y: number; tx: number; ty: number; room: Room } | null = null
   // A move under way, until when, and whether it is a coast, which a finger stops where it is.
   let moving = 0, coasting = false, rested = 1, drawn = ''
@@ -97,7 +101,22 @@ export function installPinch(layer: HTMLElement, picture: () => HTMLElement | nu
   // Its layer is given back once it rests and nothing holds it.
   const settle = () => {
     window.clearTimeout(resting)
-    resting = window.setTimeout(() => { if (el && !pinch && !pan && !drag) el.style.willChange = '' }, Math.max(0, moving - performance.now()) + REST)
+    resting = window.setTimeout(() => {
+      if (!el || pinch || pan || drag) return
+      el.style.willChange = ''
+      beneath(false)
+      rest()
+    }, Math.max(0, moving - performance.now()) + REST)
+  }
+  let copy: HTMLElement | null | undefined
+  const beneath = (moves: boolean) => {
+    if (!moves) {
+      if (copy) copy.style.visibility = copy.style.willChange = copy.style.transition = copy.style.transform = ''
+      return void (copy = null)
+    }
+    if (!(copy ??= options.under?.())) return
+    const { transition, transformOrigin, transform } = el!.style
+    Object.assign(copy.style, { visibility: 'visible', willChange: 'transform', transition, transformOrigin, transform })
   }
   const write = (glide: boolean, ms = GLIDE, ease = 'cubic-bezier(0.32, 0.72, 0, 1)') => {
     if (!el) return
@@ -114,6 +133,7 @@ export function installPinch(layer: HTMLElement, picture: () => HTMLElement | nu
     el.style.transition = moving ? `transform ${ms}ms ${ease}` : 'none'
     el.style.transformOrigin = '0 0'
     el.style.transform = to
+    if (el.style.willChange) beneath(true)
     layer.toggleAttribute('data-pinched', s > 1)
     settle()
   }
@@ -132,8 +152,13 @@ export function installPinch(layer: HTMLElement, picture: () => HTMLElement | nu
   const take = () => {
     const pic = picture()
     if (!pic || skip()) return false
-    if (pic !== el) { if (el) el.style.transform = el.style.willChange = ''; el = pic; s = rested = 1; tx = ty = moving = 0; drawn = '' }
+    if (pic !== el) { if (el) el.style.transform = el.style.willChange = ''; beneath(false); el = pic; s = rested = 1; tx = ty = moving = 0; drawn = '' }
     return true
+  }
+  /** Whether that is a button over the picture. */
+  const control = (at: EventTarget | null) => {
+    const button = at instanceof Element ? at.closest('button, a, input, [role="button"]') : null
+    return Boolean(button && !button.contains(el))
   }
   const two = (t: TouchList) => ({ d: Math.hypot(t[0]!.clientX - t[1]!.clientX, t[0]!.clientY - t[1]!.clientY), x: (t[0]!.clientX + t[1]!.clientX) / 2, y: (t[0]!.clientY + t[1]!.clientY) / 2 })
   // How far the zoomed picture may be moved about: no edge of it comes in from the side it reaches past, and one that has
@@ -187,7 +212,8 @@ export function installPinch(layer: HTMLElement, picture: () => HTMLElement | nu
       hold()
       const g = two(e.touches)
       const { left, top } = place()
-      pinch = { d: g.d || 1, s, left, top, px: (g.x - left - tx) / s, py: (g.y - top - ty) / s }
+      const most = limit()
+      pinch = { d: g.d || 1, s: s > most ? most * (1 + pulled(s / most - 1, 1)) : s, left, top, px: (g.x - left - tx) / s, py: (g.y - top - ty) / s, x: g.x, y: g.y }
       pan = null
       lastTap = null
     } else if (e.touches.length === 1) {
@@ -199,7 +225,11 @@ export function installPinch(layer: HTMLElement, picture: () => HTMLElement | nu
     if (pinch && e.touches.length >= 2) {
       if (e.cancelable) e.preventDefault()
       const g = two(e.touches)
-      s = Math.min(limit(), Math.max(0.6, pinch.s * (g.d / pinch.d)))
+      const most = limit(), to = Math.max(0.6, pinch.s * (g.d / pinch.d))
+      // Past its most it gives less and less, and comes back as it is let go of.
+      s = to > most ? most * (1 + beyond(to / most - 1, 1)) : to
+      pinch.x = g.x
+      pinch.y = g.y
       // The point that was between the fingers stays between them.
       tx = g.x - pinch.left - pinch.px * s
       ty = g.y - pinch.top - pinch.py * s
@@ -235,7 +265,7 @@ export function installPinch(layer: HTMLElement, picture: () => HTMLElement | nu
   }
   const end = (e: TouchEvent) => {
     const moved = !down1 || !e.changedTouches[0] || Math.hypot(e.changedTouches[0].clientX - down1.x, e.changedTouches[0].clientY - down1.y) > 10
-    const pinching = Boolean(pinch), panned = pan
+    const pinched = pinch, pinching = Boolean(pinch), panned = pan
     if (e.touches.length < 2) pinch = null
     if (e.touches.length === 0) pan = null
     settle()
@@ -243,8 +273,7 @@ export function installPinch(layer: HTMLElement, picture: () => HTMLElement | nu
     if (options.doubleTap && !pinching && !moved && e.touches.length === 0 && e.changedTouches.length === 1 && el) {
       const t = e.changedTouches[0]!, now = e.timeStamp
       // A press on a button over the picture is the button's, however soon the next one comes.
-      const control = e.target instanceof Element ? e.target.closest('button, a, input, [role="button"]') : null
-      if (control && !control.contains(el)) lastTap = null
+      if (control(e.target)) lastTap = null
       else if (lastTap && now - lastTap.at < 320 && Math.hypot(t.clientX - lastTap.x, t.clientY - lastTap.y) < 30) {
         lastTap = null
         if (e.cancelable) e.preventDefault()
@@ -255,33 +284,59 @@ export function installPinch(layer: HTMLElement, picture: () => HTMLElement | nu
     if (panned && !pinching) return coast(panned, moved && e.type === 'touchend' ? e.timeStamp : Infinity)
     if (!pinching || !el) return
     if (s <= 1.02) return reset()
+    const most = limit()
+    const at = place()
+    if (s > most && pinched) {
+      s = most
+      tx = pinched.x - pinched.left - pinched.px * s
+      ty = pinched.y - pinched.top - pinched.py * s
+    }
     // A finger still down after a pinch moves it on (grab), once it stands.
-    keep()
+    keep(at)
     write(true)
     rest()
   }
-  const refuse = (e: Event) => e.preventDefault()
+  // A trackpad's pinch where the engine tells of it as a gesture (WebKit). Fingers on the glass send the same events beside
+  // their own, and are heard by those.
+  let spread = 0
+  const gesture = (e: Event) => {
+    e.preventDefault()
+    const { scale = 1, clientX = 0, clientY = 0 } = e as Event & { scale?: number; clientX?: number; clientY?: number }
+    if (e.type === 'gesturestart') spread = options.wheel && !pinch && !down1 && take() ? s : 0
+    else if (spread && !pinch) zoomAt(spread * scale, clientX, clientY, false)
+  }
   // The wheel, and a trackpad's pinch (a wheel with ctrlKey), zoom about the pointer.
   const wheel = (e: WheelEvent) => {
     if (!take()) return
     e.preventDefault()
-    const step = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY
+    const line = e.deltaMode === 1 ? 16 : 1, step = e.deltaY * line
+    if (options.wheel === 'pan' && !e.ctrlKey) {
+      hold()
+      if (s <= 1) return
+      const r = room(place())
+      tx = within(tx - e.deltaX * line, r.x)
+      ty = within(ty - step, r.y)
+      return write(false)
+    }
     zoomAt(s * Math.exp(-step * (e.ctrlKey ? 0.01 : 0.002)), e.clientX, e.clientY, false)
   }
   let dragged = -Infinity
   const down = (e: PointerEvent) => {
-    if (e.pointerType !== 'mouse' || e.button !== 0 || !take() || s <= 1) return
+    if (e.pointerType !== 'mouse' || e.button !== 0 || !take() || s <= 1 || control(e.target)) return
     e.preventDefault()
     hold()
     drag = { id: e.pointerId, x: e.clientX, y: e.clientY, tx, ty, moved: false }
-    layer.setPointerCapture?.(e.pointerId)
-    layer.toggleAttribute('data-dragging', true)
   }
   const over = (e: PointerEvent) => {
     if (!drag || e.pointerId !== drag.id) return
     tx = drag.tx + e.clientX - drag.x
     ty = drag.ty + e.clientY - drag.y
-    drag.moved ||= Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 4
+    if (!drag.moved && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 4) {
+      drag.moved = true
+      // Taken only now: a press that moves nothing is a click on what lies under it.
+      layer.setPointerCapture?.(e.pointerId)
+      layer.toggleAttribute('data-dragging', true)
+    }
     write(false)
   }
   const up = (e: PointerEvent) => {
@@ -304,8 +359,8 @@ export function installPinch(layer: HTMLElement, picture: () => HTMLElement | nu
     listen(layer, 'touchend', end),
   ]
   layer.addEventListener('touchcancel', end)
-  layer.addEventListener('gesturestart', refuse)
-  layer.addEventListener('gesturechange', refuse)
+  layer.addEventListener('gesturestart', gesture)
+  layer.addEventListener('gesturechange', gesture)
   if (options.wheel) off.push(listen(layer, 'wheel', wheel, { passive: false }))
   if (options.mouse) {
     layer.addEventListener('pointerdown', down)
@@ -331,6 +386,8 @@ export function installPinch(layer: HTMLElement, picture: () => HTMLElement | nu
     reset: () => { if (el) { s = 1; tx = 0; ty = 0; write(false); rest() } },
     /** From its fit to `full` and back, about a place on the screen or its middle. */
     toggle: (x = window.innerWidth / 2, y = window.innerHeight / 2) => { if (take()) toggle(x, y) },
+    /** Whether the finger took it up at an edge: nothing of it lies further that way, `before` to its left, `after` to its right. */
+    edges: () => ({ before: Boolean(pan && pan.tx >= pan.room.x[1] - 1), after: Boolean(pan && pan.tx <= pan.room.x[0] + 1) }),
     /** How far it is zoomed now: 1 at its fit. */
     scale: () => s,
     /** Zoom by a factor about the middle of the screen (keys + and -). */
@@ -340,10 +397,11 @@ export function installPinch(layer: HTMLElement, picture: () => HTMLElement | nu
     stop: () => {
       window.clearTimeout(resting)
       if (el) el.style.willChange = ''
+      beneath(false)
       for (const remove of off) remove()
       layer.removeEventListener('touchcancel', end)
-      layer.removeEventListener('gesturestart', refuse)
-      layer.removeEventListener('gesturechange', refuse)
+      layer.removeEventListener('gesturestart', gesture)
+      layer.removeEventListener('gesturechange', gesture)
       layer.removeEventListener('pointerdown', down)
       layer.removeEventListener('pointerup', up)
       layer.removeEventListener('pointercancel', up)

@@ -708,7 +708,7 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
   )
 
   const previewTiles = tilesOf(preview).slice(0, PREVIEW)
-  const grid = (items: ReturnType<typeof tilesOf>) => <MediaGrid items={items} onOpen={open} author={author} />
+  const grid = (items: ReturnType<typeof tilesOf>, more?: () => unknown) => <MediaGrid items={items} onOpen={open} author={author} more={more} />
   // Not the channel searched already: a suggestion moves the search there.
   const suggested = matchedPlaces.filter((c) => lasts[c.id] && c.id !== inChannel).slice(0, 3)
   const placeRow = (c: Channel) => {
@@ -921,7 +921,7 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
               <PanelTabs radio label="Order" value={order} onChange={setSort} tabs={[{ id: 'newest', label: 'Newest' }, { id: 'oldest', label: 'Oldest' }]} />
             </div>}
             {tab === 'media' ? (
-              grid(tilesOf(results))
+              grid(tilesOf(results), !desktop && !busy && !error && found.results.length < (found.total ?? 0) ? found.more : undefined)
             ) : tab === 'links' ? (
               <LinkRows results={results} onOpen={open} />
             ) : tab === 'files' ? (

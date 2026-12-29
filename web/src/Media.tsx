@@ -34,7 +34,8 @@ import { copyPicture, mediaLink, readable, textLink, useFileMenu, useImageMenu }
 import { attachmentPath, originalProblem } from './media-export.tsx'
 import { isMobile, isPhone, useMobile, useReducedMotion } from './viewport.ts'
 import { asSeen, motionAt, reducedMotion } from './motion.ts'
-import { installPinch } from './pinch.ts'
+import { installPinch, naturalScale } from './pinch.ts'
+import { ReelLightbox } from './Reel.tsx'
 import { fromHub, PreviewInfo } from './preview-info.tsx'
 import { fingerSpeed } from './finger-speed.ts'
 import { completesSwipe } from './gesture.ts'
@@ -91,11 +92,11 @@ export { isSpoiler }
 /** `url`: empty while the picture is still being made (a PDF's page). `small`: what else there is of it. `alt`: the description
  *  the sender gave the picture (Discord's alt text). `file`: what Download saves when the picture is a view of a file (a PDF's
  *  page): the file itself, not the picture. */
-export type Viewable = { fileId?: string; /** Its number in the words of a voice note. */ n?: number; url: string; small?: string; name: string; tint?: string; alt?: string; size?: number; width?: number | null; height?: number | null; video?: boolean; inline?: HTMLVideoElement | null; file?: { url: string; name: string }; /** A file still going up: its id in the row (sent-files.ts). */ upload?: string }
+export type Viewable = { fileId?: string; /** Its number in the words of a voice note. */ n?: number; url: string; small?: string; name: string; tint?: string; alt?: string; size?: number; width?: number | null; height?: number | null; video?: boolean; inline?: HTMLVideoElement | null; file?: { url: string; name: string }; /** A file still going up: its id in the row (sent-files.ts). */ upload?: string; /** In a reel (Reel.tsx): which it is, the message it is of, who posted that, and the way to it. */ reel?: { id: string; message: string; posted?: () => Posted; jump?: () => void } }
 /** A picture to draw on. `seen`: the address of what the page shows of it. */
 export type ToDraw = Pick<Viewable, 'url' | 'name' | 'width' | 'height'> & { seen?: string }
 /** Who posted what the viewer shows, and when: Discord's line at the viewer's top left. Forward is the message's own. */
-export type Posted = { name: string; avatar?: ReactNode; at: string; forward?: () => void; react?: (at: DOMRect) => void; /** Draw on a picture of it and answer with that. */ draw?: (picture: ToDraw) => void }
+export type Posted = { name: string; avatar?: ReactNode; at: string; forward?: () => void; react?: (at: DOMRect) => void; /** Draw on a picture of it and answer with that. */ draw?: (picture: ToDraw) => void; /** The message it is of, in a chat whose pictures follow one another (Reel.tsx). */ message?: string }
 
 // A separate button, never part of the picture's open or long-press target.
 // The description can be much longer than its tile, so give it a scrolling dialog.
@@ -161,40 +162,64 @@ function pictureBox(item: Viewable, seen?: { naturalWidth?: number; naturalHeigh
 const BLANK = 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw=='
 
 /** A picture in the viewer's strip: at first what there is of it (`first`), then what is better, each only once it is
- *  decoded, as an <img> new on the page shows nothing until then. `copy`: the hub's for this screen. */
-function ViewerPicture({ item, first, copy, current, fill, ready, style, ...img }: Omit<ComponentProps<'img'>, 'src'> & { item: Viewable; first: () => Stand | undefined; copy?: string; current: boolean; fill?: boolean; ready: ReadyPictures }) {
-  const [shown, setShown] = useState<Stand>(() => first() ?? { src: item.url || BLANK, bare: true })
+ *  decoded, as an <img> new on the page shows nothing until then. `copy`: the hub's for this screen. `whole`: the file itself
+ *  is to be shown. */
+function ViewerPicture({ item, first, copy, current, whole, fill, ready, style, ...img }: Omit<ComponentProps<'img'>, 'src'> & { item: Viewable; first: () => Stand | undefined; copy?: string; current: boolean; whole: boolean; fill?: boolean; ready: ReadyPictures }) {
+  const [shown, setShown] = useState<Stand>(() => first() ?? { src: (current && !whole && copy) || item.url || BLANK, bare: true })
   useEffect(() => {
     let live = true
     const rank = (src: string) => (src === item.url ? 0 : src === copy ? 1 : 2)
     // The file itself only of the one he looks at: a photo is tens of megabytes decoded.
-    const better = [...(current && !item.video ? [item.url] : []), ...(copy && (shown.rough || ready.holds(copy)) ? [copy] : [])].filter((src) => src && rank(src) < rank(shown.src))
-    void Promise.all(better.map(async (src) => {
+    const better = [...(whole ? [item.url] : []), ...(copy && ((current && !whole) || shown.rough || ready.holds(copy)) ? [copy] : [])].filter((src) => src && rank(src) < rank(shown.src))
+    const get = async (src: string) => {
       await ready.ask(src)
       const here = ready.here(src)
       if (live && here) setShown((was) => (rank(src) < rank(was.src) ? standOf(src, here) : was))
       return here
-    })).then((came) => {
+    }
+    void Promise.all(better.map(get)).then(async (came) => {
+      // No copy of it to be had.
+      if (live && current && !whole && !item.video && rank(shown.src) > 1 && !came.some(Boolean)) came.push(await get(item.url))
       // Nothing of it but its colours will come: the browser says so in its place.
       if (live && current && shown.rough && !came.some(Boolean)) setShown({ src: item.url, bare: true })
     })
     return () => { live = false }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [item.url, copy, current])
+  }, [item.url, copy, current, whole])
   // The browser's words for one that is lost stand in the middle, not in the corner of its box.
   return <img {...img} src={shown.src} decoding={shown.bare ? undefined : 'sync'} style={{ ...(!shown.lost && pictureBox(item, shown, fill)), ...style }}
-    onError={() => setShown((was) => ({ ...was, lost: true }))}
+    onError={() => setShown((was) => (was.src === copy && copy !== item.url ? { src: item.url, bare: true } : { ...was, lost: true }))}
     onLoad={(e) => { const now = e.currentTarget; if (now.naturalWidth !== shown.naturalWidth && now.getAttribute('src') === shown.src) setShown({ ...shown, naturalWidth: now.naturalWidth, naturalHeight: now.naturalHeight }) }} />
 }
 
+// How many of the file's own pixels lie on one of the page's, whatever copy stands for it.
+const density = (el: HTMLElement, { width, height }: Viewable) => (width && height ? Math.sqrt((width * height) / (el.offsetWidth * el.offsetHeight)) : naturalScale(el))
+// A double tap has a picture fill the screen, at least at twice its fit: at that alone the words of a wide or a tall
+// screenshot are no larger than dust. A small one goes no further than that, or it would be a blur.
+const fills = (el: HTMLElement, item: Viewable) => Math.max(2, Math.min(density(el, item), Math.max(window.innerWidth / el.offsetWidth, window.innerHeight / el.offsetHeight)))
+// Two fingers bring it to where each of its own pixels is two of the screen's, and a tiny one to the screen's width or height.
+const farthest = (el: HTMLElement, item: Viewable) =>
+  Math.max(5, Math.min(window.innerWidth / el.offsetWidth, window.innerHeight / el.offsetHeight), (2 * density(el, item)) / devicePixelRatio)
+
 const ALONE: number[] = []
+// Each side of a photo at its fit has more than so many of its pixels to one of the screen's: a copy looks the same.
+const PLENTY = 2.5
+// So many before a reel's end what follows is asked for.
+const REEL_AHEAD = 4
 /** `onWant`: the items are a document's pages, drawn as the viewer asks for them: which it wants, the most urgent first, and how
- *  many pixels wide each stands in it. */
-export function Lightbox({ items, start, onClose: closed, posted, onWant, tiles, onJump }: { items: Viewable[]; start: number; onClose: (index: number) => void; posted?: Posted; onWant?: (pages: { index: number; pixels: number }[]) => void; tiles?: HTMLElement | null; onJump?: () => void }) {
-  // `turns` count on round the end, so each picture of the strip keeps its element as it becomes this one. `opened`: the one
+ *  many pixels wide each stands in it.
+ *  `onNear`: the items are a reel, which has a beginning and an end and can grow at both: told as he comes near one.
+ *  `tileOf`: the picture on the page that one of them comes out of and goes back into, where it is no message's own. */
+export function Lightbox({ items, start, onClose: closed, posted: own, onWant, tiles, onJump, onNear, onAt, tileOf }: { items: Viewable[]; start: number; onClose: (index: number) => void; posted?: Posted; onWant?: (pages: { index: number; pixels: number }[]) => void; tiles?: HTMLElement | null; onJump?: () => void; onNear?: (end: -1 | 1) => void; onAt?: (item: Viewable) => void; tileOf?: (item: Viewable) => HTMLImageElement | null | undefined }) {
+  // `on`: the way he goes. `turns` count on round the end, so each picture of the strip keeps its element as it becomes this one. `opened`: the one
   // he pressed, not come to by a step.
-  const [{ index: place, turns, opened }, setPlace] = useState({ index: start, turns: 0, opened: true })
-  const index = items[place] ? place : 0, item = items[index]!
+  const [{ index: place, id, turns, on, opened }, setPlace] = useState({ index: start, id: items[start]?.reel?.id, turns: 0, on: -1, opened: true })
+  // Its number in a reel changes as more come before it. One that has gone leaves its place to the next.
+  const found = id === undefined ? -1 : items.findIndex((it) => it.reel?.id === id)
+  const index = found >= 0 ? found : id !== undefined ? Math.min(place, items.length - 1) : items[place] ? place : 0, item = items[index]!
+  const reel = Boolean(onNear), posted = item.reel?.posted ? item.reel.posted() : own, jump = item.reel?.jump ?? onJump
+  // Of a reel's he is told how many the message has.
+  const set = reel ? items.filter((it) => it.reel?.message === item.reel?.message) : items, nth = reel ? set.indexOf(item) : index
   // Which of the two beside it stand in the strip: only while it moves.
   const [sides, setSides] = useState(ALONE)
   const stands = useRef(sides)
@@ -213,14 +238,18 @@ export function Lightbox({ items, start, onClose: closed, posted, onWant, tiles,
   current.current = index
   // Use only pictures already shown by this message. Never reveal an unopened spoiler.
   const previewAt = (i: number) => {
-    if (!tiles) return null
-    const url = items[i]?.url, same = [...tiles.querySelectorAll('.media-cell:not(.spoiler)')].filter((cell) => cell.getAttribute('data-picture') === url)
-    const cell = same[items.slice(0, i).filter((other) => other.url === url).length]
+    const it = items[i]
+    if (it && tileOf) return tileOf(it)?.naturalWidth ? tileOf(it)! : null
+    const root = it?.reel?.posted ? document.getElementById(`m-${it.reel.message}`) : tiles
+    if (!it || !root) return null
+    const same = [...root.querySelectorAll('.media-cell:not(.spoiler)')].filter((cell) => cell.getAttribute('data-picture') === it.url)
+    const cell = same[items.slice(0, i).filter((other) => other.url === it.url && other.reel?.message === it.reel?.message).length]
     const tile = cell?.querySelector<HTMLImageElement>('.media-open img')
     return tile?.naturalWidth ? tile : null
   }
   const tileAt = (i: number) => isMobile() ? previewAt(i) : null
-  const beside = (by: number) => (((index + by) % items.length) + items.length) % items.length
+  const beside = (by: number) => (reel ? index + by : (((index + by) % items.length) + items.length) % items.length)
+  const has = (by: number) => Boolean(items[beside(by)])
   const [ready] = useState(readyPictures)
   const [room] = useState(() => ({ width: window.innerWidth, height: window.innerHeight }))
   // The hub's copy for this screen. Of a film, its still.
@@ -232,7 +261,9 @@ export function Lightbox({ items, start, onClose: closed, posted, onWant, tiles,
   const standIns = (it: Viewable) => [screenCopy(it), it.small].flatMap((src) => src || [])
   // The best there is of a picture that can be painted in the next frame.
   const best = (i: number): Stand | undefined => {
-    const it = items[i]!, tint = tintOf(it)
+    const it = items[i]
+    if (!it) return undefined
+    const tint = tintOf(it)
     for (const src of [it.url, ...standIns(it)]) {
       const here = ready.here(src)
       if (here) return standOf(src, here)
@@ -247,40 +278,55 @@ export function Lightbox({ items, start, onClose: closed, posted, onWant, tiles,
     // A step that still waits for its picture has been made all the same, but it is not that picture that flies home.
     const waits = waiting.current, selected = now.current.beside(waits?.by ?? 0)
     const box = layer.current, img = picture.current, tile = waits ? null : tileAt(selected)
-    if (box && !box.hasAttribute('data-leaving') && img && tile && !zoomed.current && !box.hasAttribute('data-pinched') && tileFrame(img, tile)) {
+    if (box && !box.hasAttribute('data-leaving') && img && tile && !box.hasAttribute('data-pinched') && tileFrame(img, tile)) {
       box.dataset['returning'] = ''
     }
     // The chat behind is his as soon as it starts to go.
     modal.release()
     leave(box, () => closed(selected), 130, true, () => { delete box?.dataset['returning']; modal.again() }, modal.waits)
   }
-  // How far fingers have zoomed it, once they have let go (pinch.ts).
+  // The copy that goes under it while it moves (pinch.ts): of one that nothing shines through, and whose size is known.
+  const small = !item.video && item.width && item.height && /\.(jpe?g|heic|heif)$/i.test(item.name) && screenCopy(item) !== item.url ? screenCopy(item) : undefined
+  const looked = useRef(item)
+  looked.current = item
+  // A large photo is shown as this copy until he zooms into it: at its fit the file's pixels are more than the screen has,
+  // and decoded they are what keeps him waiting and what fills a phone's memory.
+  const shape = Math.min(room.width / (item.width || 1), room.height / (item.height || 1)) * devicePixelRatio
+  const enough = Boolean(small) && shape < 1 / PLENTY
+  // How far it is zoomed, once it rests (pinch.ts).
   const [pinchScale, setPinchScale] = useState(1)
-  const [zoom, setZoom] = useState<{ x: number; y: number; width: number; clientX: number; clientY: number } | null>(null)
-  const picture = useRef<HTMLImageElement>(null)
+  const picture = useRef<HTMLImageElement>(null), under = useRef<HTMLElement>(null)
   const touched = useRef(false)
-  const tapped = useRef<{ t: number; x: number; y: number } | null>(null)
   const stage = useRef<HTMLDivElement>(null)
   const close = useRef<HTMLButtonElement>(null)
   // The next and the last are fetched and decoded before he turns to them, as large as this screen shows them, and every
   // picture's colours. The file itself stays while there is no copy of it yet, for a turn straight back.
-  const next = items.length > 1 ? [...new Set([beside(1), beside(-1)])].map((i) => items[i]!) : []
+  // In a reel the one after the next too: two quick turns find it there.
+  const next = items.length > 1 ? [...new Set([beside(1), beside(-1), ...(reel ? [beside(2 * on)] : [])])].flatMap((i) => items[i] ?? []) : []
   useEffect(() => {
-    const colours = items.flatMap((it) => tintOf(it) ?? []), copies = next.flatMap(standIns)
+    const colours = (reel ? items.slice(Math.max(0, index - 4), index + 5) : items).flatMap((it) => tintOf(it) ?? []), copies = next.flatMap(standIns)
     ready.keep([item.url, ...standIns(item), ...colours, ...copies, ...next.filter((it) => !ready.here(screenCopy(it) ?? '')).map((it) => it.url)])
     for (const src of [...colours, ...copies]) void ready.ask(src, true)
+    if (enough) ready.fetch(item.url)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [index, item.url, items.length, next.map((it) => it.url).join(' ')])
   useEffect(() => () => ready.keep([]), [ready])
+  useEffect(() => {
+    if (!onNear) return
+    onAt?.(item)
+    if (index < REEL_AHEAD) onNear(-1)
+    if (items.length - index <= REEL_AHEAD) onNear(1)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [index, items.length])
   // The page he waits for, the one he looks at, as large as he has zoomed it, and those he can turn to, as they fit the stage.
   const fitted = useRef({ width: 0, height: 0 })
   const want = () => {
     const box = stage.current
     if (!box?.clientWidth || !onWant) return
-    if (!zoom) fitted.current = { width: box.clientWidth, height: box.clientHeight }
+    fitted.current = { width: box.clientWidth, height: box.clientHeight }
     onWant([...new Set([waiting.current?.by ?? 0, 0, 1, -1].map(beside))].map((i) => {
       const { width, height } = fitted.current, fit = Math.min(width, height * (items[i]!.width! / items[i]!.height!))
-      return { index: i, pixels: Math.ceil((i === index ? zoom?.width ?? fit * pinchScale : fit) * devicePixelRatio) }
+      return { index: i, pixels: Math.ceil((i === index ? fit * pinchScale : fit) * devicePixelRatio) }
     }))
   }
   useLayoutEffect(() => {
@@ -290,7 +336,7 @@ export function Lightbox({ items, start, onClose: closed, posted, onWant, tiles,
     observer.observe(box)
     return () => observer.disconnect()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [index, zoom, pinchScale, items.length, onWant])
+  }, [index, pinchScale, items.length, onWant])
   // On a phone and an iPad it comes out of its tile.
   useLayoutEffect(() => {
     const img = picture.current, tile = tileAt(index)
@@ -305,11 +351,9 @@ export function Lightbox({ items, start, onClose: closed, posted, onWant, tiles,
     waiting.current = undefined
     stands.current = along
     flushSync(() => {
-      setPlace({ index: beside(by), turns: turns + by, opened: false })
+      setPlace({ index: beside(by), id: items[beside(by)]?.reel?.id, turns: turns + by, on: Math.sign(by), opened: false })
       setSides(along)
-      setZoom(null)
     })
-    tapped.current = null
     pinched.current?.interrupt()
     pinched.current?.reset()
   }
@@ -319,7 +363,12 @@ export function Lightbox({ items, start, onClose: closed, posted, onWant, tiles,
   const step = (by: number, held = false) => {
     if (held && waiting.current) return
     strip.current.finish()
-    const go = (waiting.current?.by ?? 0) + by, mine = go ? { by: go } : undefined
+    // More steps than there are pictures that way go to the last.
+    let go = (waiting.current?.by ?? 0) + by
+    while (go && !now.current.has(go)) go -= Math.sign(go)
+    // He asks for more where there is none yet.
+    if (!go) onNear?.(by < 0 ? -1 : 1)
+    const mine = go ? { by: go } : undefined
     waiting.current = mine
     if (!mine) return
     const { best, beside, move, arrive } = now.current
@@ -336,7 +385,7 @@ export function Lightbox({ items, start, onClose: closed, posted, onWant, tiles,
     })
   }
   // The page he waits for has been drawn.
-  const came = waiting.current && items[beside(waiting.current.by)]!.url
+  const came = waiting.current && items[beside(waiting.current.by)]?.url
   useEffect(() => {
     if (came && waiting.current) arrive(waiting.current)
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -371,61 +420,26 @@ export function Lightbox({ items, start, onClose: closed, posted, onWant, tiles,
   useEffect(() => close.current?.focus({ preventScroll: true, focusVisible: false } as FocusOptions), [])
   // Its bar is another one at an iPad's width, and its arrows go with the last neighbour: focus stays in the viewer.
   const kept = useFocusKept(layer, '.lightbox-bar, .lightbox-nav', '.lightbox-bar [aria-label="Close"]')
-  // Zoom keeps the clicked point under the pointer, and the picture goes there and back from where it stood, in one move.
-  const stood = useRef<DOMRect | null>(null), sizing = useRef<Animation | null>(null)
-  useLayoutEffect(() => {
-    const el = stage.current, img = picture.current, from = stood.current
-    stood.current = null
-    sizing.current?.cancel()
-    if (!el || !img) return
-    let r = img.getBoundingClientRect()
-    if (zoom) {
-      el.scrollLeft += r.left + zoom.x * r.width - zoom.clientX
-      el.scrollTop += r.top + zoom.y * r.height - zoom.clientY
-      r = img.getBoundingClientRect()
-    }
-    if (!from || !r.width || reducedMotion()) return
-    // Drawn smaller it would take the room it is scrolled in with it.
-    const room = zoom && el.appendChild(document.createElement('i'))
-    if (room) Object.assign(room.style, { position: 'absolute', left: 0, top: 0, width: `${r.width}px`, height: `${r.height}px`, visibility: 'hidden' })
-    const { ms, ease } = motionAt(img, '--move', '--ease-out')
-    const run = sizing.current = img.animate([{ transformOrigin: '0 0', transform: `translate(${from.left - r.left}px, ${from.top - r.top}px) scale(${from.width / r.width})` }, { transformOrigin: '0 0', transform: 'none' }], { duration: ms, easing: ease })
-    run.onfinish = run.oncancel = () => room?.remove()
-  }, [zoom])
-  const magnify = (x?: number, y?: number) => {
-    // On a touch screen the button zooms as two fingers and a double tap do (pinch.ts), and Fit takes that zoom away: it
-    // moves the picture without changing its layout.
-    if (pinched.current && !zoom && (x === undefined || pinched.current.scale() > 1)) {
-      strip.current.finish()
-      return pinched.current.toggle(x, y)
-    }
-    const img = picture.current, r = img?.getBoundingClientRect()
-    if (!img || !r) return
-    stood.current = r
-    const clientX = x ?? r.left + r.width / 2, clientY = y ?? r.top + r.height / 2
-    setZoom(zoom ? null : { x: (clientX-r.left)/r.width, y: (clientY-r.top)/r.height, width: img.offsetWidth * 2, clientX, clientY })
-  }
-  // Two fingers or a double tap zoom the picture, not the page (pinch.ts); one moves it about once zoomed. A mouse's click
-  // zooms by its layout (magnify), for the wheel to scroll it.
-  const pinched = useRef<ReturnType<typeof installPinch> | null>(null)
+  // Fingers, a double tap, a mouse's click or a trackpad's pinch zoom the picture, not the page (pinch.ts), all to the same
+  // zoom; once zoomed a finger, a drag or a wheel moves it about.
+  const pinched = useRef<ReturnType<typeof installPinch> | null>(null), pages = useRef(Boolean(onWant))
   const [pinchZoomed, setPinchZoomed] = useState(false)
+  const magnify = (x?: number, y?: number) => {
+    strip.current.finish()
+    pinched.current?.toggle(x, y)
+  }
   useEffect(() => {
     const box = layer.current
-    if (!box || !fits('(pointer: coarse)')) return
-    const p = installPinch(box, () => picture.current, () => zoomed.current, listen, { doubleTap: 'touch', full: () => 2, onRest: setPinchScale, still: reducedMotion })
+    if (!box) return
+    const p = installPinch(box, () => picture.current, () => false, listen, { doubleTap: 'touch', wheel: 'pan', mouse: true, under: () => under.current, ...pages.current ? { full: () => 2 } : { full: (el: HTMLElement) => fills(el, looked.current), max: (el: HTMLElement) => farthest(el, looked.current) }, onRest: setPinchScale, still: reducedMotion })
     pinched.current = p
     // Only update the toolbar on crossing the fit boundary, not on every move.
-    const fit = new MutationObserver(() => {
-      tapped.current = null
-      setPinchZoomed(box.hasAttribute('data-pinched'))
-    })
+    const fit = new MutationObserver(() => setPinchZoomed(box.hasAttribute('data-pinched')))
     fit.observe(box, { attributeFilter: ['data-pinched'] })
     return () => { fit.disconnect(); p.stop(); pinched.current = null }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
   // Phones and iPads: a vertical swipe throws the picture away; a short, slow one lets it spring back.
-  const zoomed = useRef(false)
-  zoomed.current = zoom !== null
   // A sideways swipe draws the strip: this picture, and beside it the next or the last, each on a page of its own as wide as
   // the stage, with the gallery's gutter between. So a picture comes and goes over the edge, and beside one at rest there is
   // nothing of another, however narrow it is. On whole pixels, or the one that lands would be drawn anew.
@@ -433,19 +447,20 @@ export function Lightbox({ items, start, onClose: closed, posted, onWant, tiles,
   /** The one on that side stands in the strip, if there is anything of it to show. */
   const joined = (by: number) => {
     if (stands.current.includes(by)) return true
-    if (items.length < 2 || !best(beside(by))) return false
+    if (items.length < 2 || !has(by) || !best(beside(by))) return false
     stands.current = [...stands.current, by]
     flushSync(() => setSides(stands.current))
     return true
   }
-  const latest = { best, beside, move, step, arrive, want, joined, onClose, many: items.length > 1 }, now = useRef(latest)
+  const latest = { best, beside, has, near: onNear, move, step, arrive, want, joined, onClose, many: reel || items.length > 1 }, now = useRef(latest)
   now.current = latest
   /** `finish`: a turn on its way is done, and a finger's own drag is dropped. `close`: only the turn. `cancel`: both are dropped. */
   const strip = useRef({ finish: () => {}, close: () => {}, cancel: () => {} })
   useLayoutEffect(() => {
     const box = layer.current, el = stage.current
     if (!box || !el) return
-    let start: { x: number; y: number } | null = null
+    // `zoomed`: on an enlarged picture, which the finger moves about (pinch.ts), and turns only from its edge.
+    let start: { x: number; y: number; zoomed: boolean } | null = null
     let dy = 0
     let dx = 0
     let sideways = false
@@ -498,15 +513,14 @@ export function Lightbox({ items, start, onClose: closed, posted, onWant, tiles,
       window.clearTimeout(tap.current)
       if (!isMobile()) return
       // Zoomed by a pinch (data-pinched, pinch.ts) a finger moves the picture, not throws it.
-      const pinched = box.hasAttribute('data-pinched') || (window.visualViewport?.scale ?? 1) > 1.01
-      if (e.touches.length !== 1 || zoomed.current || pinched || (e.target as Element).closest('.lightbox-bar, .lightbox-nav')) {
+      if (e.touches.length !== 1 || (window.visualViewport?.scale ?? 1) > 1.01 || (e.target as Element).closest('.lightbox-bar, .lightbox-nav')) {
         if (start && (dy || sideways || at)) reset()
         else if (turn && e.touches.length > 1) land()
         return void (start = null)
       }
       if (turn) caught(turn)
       from = at
-      start = { x: e.touches[0]!.clientX, y: e.touches[0]!.clientY }
+      start = { x: e.touches[0]!.clientX, y: e.touches[0]!.clientY, zoomed: box.hasAttribute('data-pinched') }
       across.start(start.x, e.timeStamp)
       along.start(start.y, e.timeStamp)
       dy = 0
@@ -519,6 +533,18 @@ export function Lightbox({ items, start, onClose: closed, posted, onWant, tiles,
       const y = e.touches[0]!.clientY - start.y
       across.add(e.touches[0]!.clientX, e.timeStamp)
       along.add(e.touches[0]!.clientY, e.timeStamp)
+      // Taken up at its edge and drawn on over it, the next comes in beside it, as beside one at its fit.
+      if (start.zoomed && !sideways) {
+        if (Math.hypot(x, y) < 12) return
+        const edges = pinched.current?.edges(), over = x < 0 ? edges?.after : edges?.before
+        if (!over || Math.abs(x) < Math.abs(y) * 1.5 || !now.current.many || !now.current.has(x < 0 ? 1 : -1)) return void (start = null)
+        pinched.current?.interrupt()
+        start = { x: e.touches[0]!.clientX, y: e.touches[0]!.clientY, zoomed: true }
+        sideways = true
+        still = reducedMotion()
+        if (!still) box.dataset['drag'] = ''
+        return e.preventDefault()
+      }
       // A diagonal page turn can start with a few vertical pixels. Let the
       // dominant direction win until a deliberate pull is established.
       if (!sideways && Math.abs(dy) < 40 && Math.abs(x) > 12 && Math.abs(x) > Math.abs(y)) {
@@ -531,7 +557,9 @@ export function Lightbox({ items, start, onClose: closed, posted, onWant, tiles,
       if (sideways) {
         dx = x
         e.preventDefault()
-        if (!still) put(from + x && now.current.joined(from + x < 0 ? 1 : -1) ? from + x : 0)
+        // Past the last of a reel there is nothing: it gives a little, and comes back.
+        const to = from + x, over = to < 0 ? 1 : -1
+        if (!still) put(!to ? 0 : !now.current.has(over) ? to * 0.3 : now.current.joined(over) ? to : 0)
         return
       }
       if (!dy) {
@@ -549,7 +577,8 @@ export function Lightbox({ items, start, onClose: closed, posted, onWant, tiles,
       if (start && sideways) {
         start = null
         sideways = false
-        const by = completesSwipe(false, across.at(e.timeStamp) * Math.sign(dx), Math.abs(dx) > Math.min(80, window.innerWidth * 0.2)) ? (dx < 0 ? 1 : -1) : 0
+        if (!now.current.has(dx < 0 ? 1 : -1)) now.current.near?.(dx < 0 ? 1 : -1)
+        const by = completesSwipe(false, across.at(e.timeStamp) * Math.sign(dx), Math.abs(dx) > Math.min(80, window.innerWidth * 0.2)) && now.current.has(dx < 0 ? 1 : -1) ? (dx < 0 ? 1 : -1) : 0
         if (still || (by && !now.current.joined(by))) {
           reset()
           if (by) now.current.step(by)
@@ -577,7 +606,6 @@ export function Lightbox({ items, start, onClose: closed, posted, onWant, tiles,
     // Cancel the stroke, not the reader's zoom, when the page is interrupted.
     const cancel = () => {
       start = null
-      tapped.current = null
       pinched.current?.interrupt()
       reset()
     }
@@ -618,21 +646,20 @@ export function Lightbox({ items, start, onClose: closed, posted, onWant, tiles,
     if (drawn.current !== turns) return
     waiting.current = undefined
     strip.current.cancel()
-    setZoom(null)
     pinched.current?.reset()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [which, items.length])
+  }, [which, reel ? 0 : items.length])
   useLayoutEffect(() => { drawn.current = turns })
   return <>{createPortal(
     <div ref={layer} onFocusCapture={kept} className="lightbox" role="dialog" aria-modal="true" aria-label={item.name} data-bare={mobile && bare ? '' : undefined}
-      onClick={mobile ? tapOnce : onClose}>
+      onClick={mobile ? tapOnce : () => { if (!pinched.current?.justDragged()) onClose() }}>
       {mobile ? <div className="lightbox-bar" onClick={stop}>
         <button ref={close} className="icon-button" onClick={onClose} aria-label="Close" title="Close (Esc)">
           <Icon name="close" />
         </button>
-        <span className="lightbox-count num">{items.length > 1 && `${index + 1} of ${items.length}`}</span>
+        <span className="lightbox-count num">{set.length > 1 && `${nth + 1} of ${set.length}`}</span>
         {!item.video && item.alt?.trim() && <ImageDescription text={item.alt} />}
-        {onJump && <button className="viewer-action viewer-jump" onClick={onJump} aria-label="Jump to message" title="Jump to message">Jump</button>}
+        {jump && <button className="viewer-action viewer-jump" onClick={jump} aria-label="Jump to message" title="Jump to message">Jump</button>}
         {!ours && item.video && <a className="icon-button" href={item.url} target="_blank" rel="noreferrer noopener" aria-label="Open in Browser" title="Open in Browser">
           <Icon name="external" />
         </a>}
@@ -650,13 +677,13 @@ export function Lightbox({ items, start, onClose: closed, posted, onWant, tiles,
         )}
         <span className="lightbox-name" dir="auto">{item.name}</span>
         <span className="lightbox-meta num">
-          {items.length > 1 && `${index + 1} of ${items.length}`}
-          {items.length > 1 && item.size != null && ' · '}
+          {set.length > 1 && `${nth + 1} of ${set.length}`}
+          {set.length > 1 && item.size != null && ' · '}
           {item.size != null && bytes(item.size)}
         </span>
         {!item.video && item.alt?.trim() && <ImageDescription text={item.alt} />}
-        {onJump && <button className="viewer-action viewer-jump" onClick={onJump} aria-label="Jump to message" title="Jump to message">Jump</button>}
-        {!item.video && <button className="viewer-action" onClick={() => magnify()}>{zoom || pinchZoomed ? 'Fit' : 'Zoom in'}</button>}
+        {jump && <button className="viewer-action viewer-jump" onClick={jump} aria-label="Jump to message" title="Jump to message">Jump</button>}
+        {!item.video && <button className="viewer-action" onClick={() => magnify()}>{pinchZoomed ? 'Fit' : 'Zoom in'}</button>}
         {posted && ours && !item.video && !item.file && (
           <button type="button" className="viewer-action desk-only" aria-label="Copy Image" title="Copy Image"
             onClick={() => { if (picture.current) void copyPicture(item.url, item.name, picture.current) }}>
@@ -680,10 +707,10 @@ export function Lightbox({ items, start, onClose: closed, posted, onWant, tiles,
           <Icon name="close" />
         </button>
       </div>}
-      <div ref={stage} data-clear className={`lightbox-stage${zoom ? ' zoomed' : ''}${items.length === 1 && !item.video && !onWant ? ' lone-picture' : ''}`}>
+      <div ref={stage} data-clear className={`lightbox-stage${items.length === 1 && !item.video && !onWant ? ' lone-picture' : ''}`}>
         {[-1, 0, 1].filter((by) => !by || sides.includes(by)).map((by) => {
           const i = beside(by), it = by ? items[i]! : item, still = it.video ? best(i) : undefined
-          const picturing = { item: it, first: () => best(i), copy: screenCopy(it), current: !by, fill: Boolean(onWant), ready }
+          const picturing = { item: it, first: () => best(i), copy: screenCopy(it), current: !by, whole: !by && !it.video && (!enough || pinchScale > 1), fill: Boolean(onWant), ready }
           return (
             <Fragment key={`${turns + by} ${pictureOf(it)}`}>
               {by ? (still || !it.video) && <ViewerPicture {...picturing} className="viewer-neighbour" style={{ translate: `${way(by)}px` }} alt="" />
@@ -692,24 +719,18 @@ export function Lightbox({ items, start, onClose: closed, posted, onWant, tiles,
                   <ViewerPicture
                     {...picturing}
                     ref={picture}
-                    style={zoom ? { width: zoom.width, height: 'auto' } : undefined}
                     alt={it.alt?.trim() || it.name}
                     {...image.press}
                     onPointerDown={(e) => ((touched.current = e.pointerType === 'touch'), (image.press['onPointerDown'] as (e: React.PointerEvent<HTMLElement>) => void | undefined)?.(e))}
                     onClick={(e) => {
                       e.stopPropagation()
-                      // A finger zooms with a second tap at the same place; one tap is for the bars. On a touch screen
-                      // pinch.ts hears both; this is a screen for a mouse that takes a finger too.
-                      if (touched.current) {
-                        if (pinched.current) return tapOnce()
-                        const now = performance.now(), last = tapped.current
-                        tapped.current = last && now - last.t < 350 && Math.hypot(e.clientX - last.x, e.clientY - last.y) < 40 ? null : { t: now, x: e.clientX, y: e.clientY }
-                        if (tapped.current) return
-                      }
-                      magnify(e.clientX, e.clientY)
+                      // A finger zooms with a second tap at the same place (pinch.ts); one tap is for the bars.
+                      if (touched.current) return tapOnce()
+                      if (!pinched.current?.justDragged()) magnify(e.clientX, e.clientY)
                     }}
                   />
                 )}
+              {!by && small && <i ref={under} className="viewer-under" style={{ ...pictureBox(it, best(i)), backgroundImage: `url("${small}")` }} />}
             </Fragment>
           )
         })}
@@ -717,19 +738,19 @@ export function Lightbox({ items, start, onClose: closed, posted, onWant, tiles,
       {items.length > 1 && (
         <>
           {/* Held, a key steps on through the pictures (own-press.ts). */}
-          <button className="lightbox-nav prev" data-key-repeat="" onClick={(e) => (stop(e), step(-1))} aria-label="Previous" title="Previous">
+          {has(-1) && <button className="lightbox-nav prev" data-key-repeat="" onClick={(e) => (stop(e), step(-1))} aria-label="Previous" title="Previous">
             <Icon name="back" size={24} />
-          </button>
-          <button className="lightbox-nav next" data-key-repeat="" onClick={(e) => (stop(e), step(1))} aria-label="Next" title="Next">
+          </button>}
+          {has(1) && <button className="lightbox-nav next" data-key-repeat="" onClick={(e) => (stop(e), step(1))} aria-label="Next" title="Next">
             <Icon name="chevron" size={24} />
-          </button>
+          </button>}
         </>
       )}
       {mobile && posted && <div className="lightbox-foot" onClick={stop}>
         {posted.avatar}
         <span className="lightbox-author" dir="auto">{posted.name}</span>
         <time className="num" dateTime={new Date(posted.at).toISOString()}>{stamp(posted.at)}</time>
-        {posted.react && <button type="button" className="lightbox-react" onClick={e => { const at = (tiles ?? e.currentTarget).getBoundingClientRect(); closed(current.current); posted.react!(at) }}>
+        {posted.react && <button type="button" className="lightbox-react" onClick={e => { const at = (item.reel?.posted ? e.currentTarget : tiles ?? e.currentTarget).getBoundingClientRect(); closed(current.current); posted.react!(at) }}>
           <Icon name="smile" size={20} /> React
         </button>}
       </div>}
@@ -1868,7 +1889,7 @@ function AttachmentSet({ attachments, flags, voice: Voice, ctx, single, posted, 
         return file && <Numbered key={a.id} n={numberOf(a)}><SpoilerCover spoiler={isSpoiler(a)}>{file}</SpoilerCover></Numbered>
       })}
       {missing}
-      {view && <Lightbox items={view.items} start={view.index} tiles={tiles.current} onClose={() => setView(null)} posted={posted} />}
+      {view && <ReelLightbox items={view.items} start={view.index} tiles={tiles.current} onClose={() => setView(null)} posted={posted} />}
     </div>
   )
 }
@@ -1913,7 +1934,7 @@ function GallerySet({ items, of }: { items: GalleryItem[]; of: object }) {
         live.length > 0 && <Mosaic items={live} spoilers={live.map((i) => Boolean(i.spoiler))} onOpen={show} onWorkspace={(i) => live[i]!.attachment && workspaceRun(live[i]!.attachment!)} onDraw={posted?.draw} single={{ maxW: 600, maxH: 350 }} />
       )}
       {items.map((i, n) => i.missing && <SpoilerCover key={n} spoiler={Boolean(i.spoiler) || isSpoiler(i.missing)}><MissingFile a={i.missing} caption={i.alt} spoiler={i.spoiler} /></SpoilerCover>)}
-      {view && <Lightbox items={view.items} start={view.index} tiles={tiles.current?.closest<HTMLElement>('.message') ?? tiles.current} onClose={() => setView(null)} posted={posted} />}
+      {view && <ReelLightbox items={view.items} start={view.index} tiles={tiles.current?.closest<HTMLElement>('.message') ?? tiles.current} onClose={() => setView(null)} posted={posted} />}
     </div>
   )
 }

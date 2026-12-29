@@ -25,6 +25,7 @@ import { AnswerScope, Components, NoAnswerScope, unshown, type Interact } from '
 import { clickedLabel } from './chosen.ts'
 import { canStartThread, CreateThreadDialog, ForwardDialog } from './MessageDialogs.tsx'
 import { NotShared } from './guests/NotShared.tsx'
+import { ReelOf, type ChatReel } from './Reel.tsx'
 import { Attachments, Embeds, Forwarded, onlyEmbedLink, PollCard, stamp, Stickers, WorkspaceCard, type ToDraw } from './Media.tsx'
 import { jobMessage } from './JobCard.tsx'
 import { live, useJobFor, useJobs, useReadJobs } from './jobs.ts'
@@ -1165,6 +1166,28 @@ function ReactionPicker({ words, ...picker }: { words: string } & Omit<Parameter
   useLayoutEffect(() => { if (gone) onClose() }, [gone])
   return gone ? null : <EmojiPicker multiple {...picker} />
 }
+/** The same from the viewer, where the message need not be on the page (Reel.tsx). */
+function ReelReaction({ message, at, channelId, onClose }: { message: Message; at: DOMRect; channelId: string; onClose: () => void }) {
+  const send = async (emoji: string) => {
+    const drafts = reactionDrafts(channelId, message.id)
+    haptic('light')
+    try {
+      if (await drafts.send(emoji, true)) store.reacted(channelId, message.id, emoji, true)
+    } catch (e) {
+      const kept = drafts.read().find((r) => r.emoji === emoji)
+      if (kept) void drafts.forget(kept.nonce).catch(() => {})
+      notReacted(channelId, { emoji, on: true }, e, () => void send(emoji))
+    }
+  }
+  return <ReactionPicker words={message.content} anchor={at} guildId={store.guildOf(channelId)} onPick={(emoji) => { if (!mineIn(message.reactions_summary, emoji)) void send(emoji) }} onClose={onClose} />
+}
+
+/** For the picture viewer: who posted this and when, as the row names them. */
+const postedBy = (m: Message, { bots, users }: Pick<RowFacts, 'bots' | 'users'>, botName: string | null) => ({
+  name: authorName(bots, m.author, writerMachine(m.author, botName)),
+  avatar: <Avatar id={m.author.id} size="inline" version={users.find((u) => u.id === m.author.id)?.avatar} machine={writerMachine(m.author, botName)} />,
+  at: m.timestamp,
+})
 
 const MessageItem = memo(function MessageItem({
   message,
@@ -1597,19 +1620,18 @@ const MessageItem = memo(function MessageItem({
   // Discord's highlight on a message that mentions the reader: their name, a role of theirs or
   // everyone, as the hub counts it. Not an agent's footer, which names them only to notify.
   const mentioned = !privateReply && !message.local && mentionsUser(message, me, myRoles) && !RUN_FOOTER.test(message.content)
-  // For the image viewer: who posted this and when, as the row names them, and the message's own Forward.
+  // For the picture viewer: the message's own Forward, React and drawing beside who posted it.
   const asIs = useRef(message)
   asIs.current = message
   const posted = useMemo(
     () => (privateReply || message.local ? undefined : {
-      name: authorName(bots, message.author, writerMachine(message.author, botName)),
-      avatar: <Avatar id={message.author.id} size="inline" version={users.find((u) => u.id === message.author.id)?.avatar} machine={writerMachine(message.author, botName)} />,
-      at: message.timestamp,
+      ...postedBy(message, { bots, users }, botName),
+      message: message.id,
       forward: () => setDialog('forward'),
-      react: setPicker,
+      react: mayReact ? setPicker : undefined,
       draw: onDraw && ((picture: ToDraw) => onDraw(asIs.current, picture)),
     }),
-    [privateReply, message.local, message.author, message.timestamp, onDraw, bots, botName, users, icons],
+    [privateReply, message.local, message.author, message.timestamp, onDraw, mayReact, bots, botName, users, icons],
   )
   // Kimaki's errors start with a cross: they read red, and an actionable one gets a red band.
   // A waiting line whose controls are gone says when the retry was set for.
@@ -4424,6 +4446,10 @@ export function Chat({
   const rowPins = useCallback(() => latest.current.onPins(), [])
   const rowResult = useCallback((result: InteractionResult, messageId: string) => latest.current.onResult(result, messageId), [])
   const rowSelect = useCallback((id: string) => latest.current.start(id), [])
+  const [forwards, setForwards] = useState<Message | null>(null), [reacts, setReacts] = useState<{ message: Message; at: DOMRect } | null>(null)
+  const reacting = !facts.reads && can(P.ADD_REACTIONS, channel.id)
+  const reel = useMemo((): ChatReel => ({ channel: channel.id, jump: rowJump,
+    posted: (m) => ({ ...postedBy(m, facts, botName), forward: () => setForwards(m), react: reacting ? (at) => setReacts({ message: m, at }) : undefined, draw: composing ? (picture) => setDrawingOn(m, picture) : undefined }) }), [channel.id, rowJump, facts, botName, composing, reacting])
   const rowOf = (id: string) => rows.findIndex((item) => (item.kind === 'message' ? item.message.id === id : item.kind !== 'day' && item.messages.some((m) => m.id === id)))
   // The first new message's row, the row the New messages line stands above, and the one right above that line.
   const newAt = firstNew ? rowOf(firstNew) : -1
@@ -4448,7 +4474,7 @@ export function Chat({
   }
 
   return (
-    <ModelChangeContext.Provider value={modelChange}>
+    <ReelOf.Provider value={reel}><ModelChangeContext.Provider value={modelChange}>
     <LoginContext.Provider value={login}>
     <ChatCommands.Provider value={boxTakes}>
     <ReplyPickerContext.Provider value={replyPicker}>
@@ -4890,6 +4916,8 @@ export function Chat({
     </ReplyPickerContext.Provider>
     </ChatCommands.Provider>
     </LoginContext.Provider>
-    </ModelChangeContext.Provider>
+    {forwards && <ForwardDialog message={forwards} name={reel.posted(forwards).name} ctx={ctx} onClose={() => setForwards(null)} />}
+    {reacts && <ReelReaction {...reacts} channelId={channel.id} onClose={() => setReacts(null)} />}
+    </ModelChangeContext.Provider></ReelOf.Provider>
   )
 }

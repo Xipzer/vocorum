@@ -9,8 +9,9 @@ import { useBackEntry, useModal } from './layers.ts'
 import { fromHub } from './preview-info.tsx'
 import { linksOf, type FoundLink } from './text.ts'
 import { api, type Attachment, type Channel, type SearchOrder, type SearchResult, type SearchWithin } from './api.ts'
+import { AuthorAvatar } from './Avatar.tsx'
 import { Icon } from './icons.tsx'
-import { bytes, FileGlyph, InlineVideo, isSpoiler, kindOf, Lightbox, Thumbnail } from './Media.tsx'
+import { bytes, FileGlyph, InlineVideo, isSpoiler, kindOf, Lightbox, Thumbnail, type Viewable } from './Media.tsx'
 import { SPOILER_WORD } from '../../src/spoiler-text.ts'
 import { listedFiles, shownFileName } from './spoiler-file.ts'
 import { Empty } from './Empty.tsx'
@@ -23,6 +24,7 @@ import { keepFrom, usePlaceBack } from './list-place.ts'
 import { scrollerOf } from './scroller.ts'
 import { known, refused, saysFailed, useWhenBack } from './known.ts'
 import { when } from './time-format.ts'
+import { isMobile } from './viewport.ts'
 
 export type FindKind = 'media' | 'links' | 'files'
 /** A channel's tabs, in one order on its page and in Search within it: Members, then what is in it. */
@@ -213,7 +215,7 @@ function MissingMedia({ close, opener }: { close: () => void; opener?: HTMLEleme
   </div>, document.body)
 }
 
-export function MediaGrid({ items, onOpen, author, complete }: { items: Tile[]; onOpen: Open; author: (r: SearchResult) => string; complete?: boolean }) {
+export function MediaGrid({ items, onOpen, author, complete, more }: { items: Tile[]; onOpen: Open; author: (r: SearchResult) => string; complete?: boolean; /** Asks for what follows, where that is not all. */ more?: () => unknown }) {
   const grid = useRef<HTMLDivElement>(null)
   const grant = useGrant(), granted = grantGuard()
   const [view, setView] = useState<{ key: string; grant: string } | null>(null)
@@ -228,19 +230,31 @@ export function MediaGrid({ items, onOpen, author, complete }: { items: Tile[]; 
     })
     return () => void off()
   }, [])
-  const live = items.filter(t => !removed.has(t.r.message.id))
+  const live = useMemo(() => items.filter(t => !removed.has(t.r.message.id)), [items, removed]), names = useRef(author)
+  names.current = author
   const selected = view?.grant === grant ? live.find(t => tileKey(t) === view.key && !isSpoiler(t.a)) : undefined
-  const read = (tile: Tile) => {
-    if (!granted()) return
-    if (isSpoiler(tile.a)) return onOpen(tile.r)
-    // Keep only identities and geometry. A refreshed grant can remove whole
-    // rows above the reader, or remove the first visible tile itself.
+  // All of them one after another, as they lie in the grid; a spoiler is opened in its chat alone.
+  const reel = useMemo(() => live.filter((t) => !isSpoiler(t.a)).map((t): Viewable => ({ url: t.a.url, name: t.a.filename, alt: t.a.description, tint: t.a.tint, width: t.a.width, height: t.a.height, size: t.a.size, video: kindOf(t.a) === 'video',
+    reel: { id: tileKey(t), message: t.r.message.id, posted: () => ({ name: names.current(t.r), avatar: <AuthorAvatar author={t.r.message.author} channel={store.channel(t.r.channel.id)} size="inline" />, at: t.r.message.timestamp }), jump: () => {
+      if (!granted()) return
+      close()
+      onOpen(t.r)
+    } } })), [live, grant])
+  // Which tiles he sees, and where: kept while a picture lies over them.
+  const hold = () => {
     const root = grid.current!
     const box = scrollerOf(root.closest<HTMLElement>('.panel-body')!).getBoundingClientRect()
     anchors.current = Array.from(root.querySelectorAll<HTMLElement>('[data-media-key]')).flatMap(el => {
       const b = el.getBoundingClientRect()
       return b.bottom > Math.max(0, box.top) && b.top < Math.min(innerHeight, box.bottom) ? [{ key: el.dataset.mediaKey!, top: b.top }] : []
     })
+  }
+  const read = (tile: Tile) => {
+    if (!granted()) return
+    if (isSpoiler(tile.a)) return onOpen(tile.r)
+    // Keep only identities and geometry. A refreshed grant can remove whole
+    // rows above the reader, or remove the first visible tile itself.
+    hold()
     setView({ key: tileKey(tile), grant })
   }
   useLayoutEffect(() => {
@@ -265,11 +279,15 @@ export function MediaGrid({ items, onOpen, author, complete }: { items: Tile[]; 
       })}
     </div>
     {complete && items.length > 0 && !live.length && <Empty icon={EMPTY.media.icon} title={EMPTY.media.title}>{EMPTY.media.line}</Empty>}
-    {view && (selected ? <Lightbox start={0} onClose={close} onJump={() => {
-      if (!granted()) return
-      close()
-      onOpen(selected.r)
-    }} items={[{ url: selected.a.url, name: selected.a.filename, alt: selected.a.description, width: selected.a.width, height: selected.a.height, size: selected.a.size, video: kindOf(selected.a) === 'video' }]} /> : <MissingMedia close={close} opener={grid.current?.closest('.side-panel')?.querySelector<HTMLElement>('[role=tab][aria-selected=true]')} />)}
+    {view && (selected ? <Lightbox start={reel.findIndex((it) => it.reel!.id === view.key)} items={reel} onClose={close} onNear={(end) => { if (end > 0) void more?.() }}
+      onAt={(it) => {
+        if (view.key === it.reel!.id) return
+        setView((was) => was && { ...was, key: it.reel!.id })
+        // The list comes along under the viewer, so that he finds himself at the picture he closes.
+        grid.current?.querySelector(`[data-media-key="${CSS.escape(it.reel!.id)}"]`)?.scrollIntoView({ block: 'nearest' })
+        hold()
+      }}
+      tileOf={(it) => isMobile() ? grid.current?.querySelector<HTMLImageElement>(`[data-media-key="${CSS.escape(it.reel!.id)}"] img`) : null} /> : <MissingMedia close={close} opener={grid.current?.closest('.side-panel')?.querySelector<HTMLElement>('[role=tab][aria-selected=true]')} />)}
   </>
 }
 
@@ -353,7 +371,7 @@ export function Finds({ kind, channelId, onOpen }: { kind: FindKind; channelId: 
   return (
     <div ref={body} className="panel-body finds">
       {busy && total === null && <Outlines of={kind === 'media' ? 'tile' : 'find'} label={`Loading ${EMPTY[kind].title.slice(3)}`} />}
-      {kind === 'media' ? <MediaGrid items={tilesOf(results)} onOpen={open} author={author} complete={all && !busy && !error} /> : kind === 'links' ? <LinkRows results={results} onOpen={open} /> : <FileRows results={results} onOpen={open} />}
+      {kind === 'media' ? <MediaGrid items={tilesOf(results)} onOpen={open} author={author} complete={all && !busy && !error} more={all || busy ? undefined : found.more} /> : kind === 'links' ? <LinkRows results={results} onOpen={open} /> : <FileRows results={results} onOpen={open} />}
       <SearchPaging found={found} of={kind === 'media' ? 'tile' : 'find'} />
       {none && !error && (
         <Empty icon={empty.icon} title={empty.title}>
