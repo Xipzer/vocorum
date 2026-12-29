@@ -90,7 +90,7 @@ test.skipIf(!ready)('it fits a small phone, a phone on its side and a computer, 
     const at = await open(connectPageLink(made('Sam')), { viewport: { width, height }, hasTouch: touch, isMobile: false })
     try {
       expect(await at.p.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0)
-      expect(await at.p.locator('.button:visible').evaluateAll((all) => all.map((e) => (e as HTMLElement).offsetHeight))).toEqual([32, 32])
+      expect(await at.p.locator('.button:visible').evaluateAll((all) => all.map((e) => (e as HTMLElement).offsetHeight))).toEqual([40, 40])
       if (process.env['HUB_SCREENSHOTS']) await at.p.screenshot({ path: `${process.env['HUB_SCREENSHOTS']}/page-${width}.png` })
     } finally { await at.close() }
   }
