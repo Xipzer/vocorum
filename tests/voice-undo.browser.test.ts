@@ -208,7 +208,8 @@ test.skipIf(!behaviour || engine === 'webkit')('on a computer: Escape, Undo, and
     await p.keyboard.press('Escape')
     await undo(p).waitFor()
     await still(p, 'desktop-notice')
-    expect(await clear(p)).toBe(true)
+    // It comes from below: where it has come to rest.
+    await expect.poll(() => clear(p)).toBe(true)
     await undo(p).click()
     await kept(p).waitFor()
     expect(await bytes(p)).toBeGreaterThan(5000)

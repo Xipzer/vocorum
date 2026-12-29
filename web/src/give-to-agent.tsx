@@ -243,6 +243,7 @@ function GiveCard({ about, finish }: { about: string; finish: (run: () => void) 
       return keepVoice(spoken.draft)
     },
     onDiscard: (back) => {
+      showBack()
       if (!back) return
       const key = heldKey(boxOf(to!)!, back.nonce)
       offerBack(key, async () => {
@@ -250,11 +251,16 @@ function GiveCard({ about, finish }: { about: string; finish: (run: () => void) 
         await bringBack({ to: to!, draft: { key, nonce: back.nonce, blob: audio, name: voiceFile(audio), words: `Look at <#${about}>.`, ...(reason && { reason }) }, seconds: Math.floor(back.seconds) })
       })
     },
-    onTap: () => {}, onEmpty: () => {}, onError: setError, bin: () => undefined,
+    onTap: () => {}, onEmpty: () => showBack(), onError: setError, bin: () => undefined,
   })
+  // While he speaks it waits: the card is that recording's, and so is the agent chosen in it.
+  const showBack = () => {
+    const was = notes.get(about)
+    if (was && card.current?.isConnected && recorder.read().phase === 'idle') { setTo(was.to); setNote(was) }
+  }
   const bringBack = (was: Note) => {
     notes.set(about, was)
-    if (card.current?.isConnected) { setTo(was.to); setNote(was) }
+    showBack()
     return was.draft.reason ? keepVoice(was.draft) : saveVoice(was.draft.key, was.draft)
   }
   const recording = rec.phase !== 'idle'
