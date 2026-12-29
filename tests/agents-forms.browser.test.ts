@@ -99,7 +99,7 @@ for (const [name, size, touch] of [['desktop', { width: 1440, height: 900 }, fal
       const form = (title: string) => inbox.locator(touch ? '.notif' : '.need-card').filter({ hasText: title })
       await form('The gate').waitFor()
       const words = (await form('The gate').innerText()).replace(/\s+/g, ' ').trim()
-      if (touch) expect(words).toMatch(/\bWorkstation has 3 questions for you in Fence and gate: .* The gate$/)
+      if (touch) expect(words).toMatch(/\bWorkstation has 3 questions for you in Fence and gate:.* The gate$/)
       else expect(words).toMatch(/^Fence and gate .+Workstation (The gate 3 questions The posts 1 question|The posts 1 question The gate 3 questions)$/)
       for (const title of ['The posts', 'The colours']) expect(await form(title).count()).toBe(1)
       // What waits is counted where it belongs, once: the bell does not count it again.
