@@ -250,6 +250,7 @@ export class LinkPreviews {
   async set(on: boolean) {
     await this.db.execute({ sql: 'INSERT INTO hub_flags (name, value) VALUES (?, ?) ON CONFLICT(name) DO UPDATE SET value = excluded.value', args: ['link_previews', on ? 1 : 0] })
     this.on = on
+    this.hub.events.send('STATE_UPDATE', { link_previews: on }, { userId: this.hub.options.config.ownerUserId })
     return { on }
   }
 

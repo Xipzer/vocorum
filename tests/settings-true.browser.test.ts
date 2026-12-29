@@ -14,6 +14,22 @@ async function settings(p: Page, section: string) {
 }
 const on = (p: Page, name: string) => p.getByRole('switch', { name, exact: true }).getAttribute('aria-checked')
 
+test.skipIf(!ready)('what he sets of his account on one device, his other shows where the page stands open', async () => {
+  const [a, b] = [await f.page(), await f.page()]
+  try {
+    await settings(a, 'Privacy')
+    await settings(b, 'Privacy')
+    for (const name of ['Show where I am', 'Show my status', 'Link previews', 'Record how I use the app']) {
+      const was = (await on(a, name))!, now = was === 'true' ? 'false' : 'true'
+      expect([name, await on(b, name)]).toEqual([name, was])
+      await a.getByRole('switch', { name, exact: true }).click()
+      await expect.poll(async () => [name, await on(a, name), await on(b, name)]).toEqual([name, now, now])
+      await b.getByRole('switch', { name, exact: true }).click()
+      await expect.poll(async () => [name, await on(a, name), await on(b, name)]).toEqual([name, was, was])
+    }
+  } finally { await Promise.all([a, b].map((p) => p.context().close())) }
+}, 60_000)
+
 test.skipIf(!ready)('a colour theme taken back leaves the theme he had, and so does "Same as Device Theme"', async () => {
   const p = await f.page('desktop', { theme: null })
   const shown = () => p.evaluate(() => { const { theme = 'vocorum', themeGradient = 'none' } = document.documentElement.dataset; return `${theme} ${themeGradient}` })

@@ -4617,6 +4617,12 @@ class Store {
         if (state) this.set({ state: { ...state, user_status: d } })
         break
       }
+      // What he set on another of his devices: that part of the state, as the hub has it now.
+      case 'STATE_UPDATE': {
+        const state = this.data.state, { privacy, link_previews } = d as Pick<HubState, 'privacy' | 'link_previews'>
+        if (state) this.set({ state: { ...state, ...(privacy && { privacy }), ...(link_previews !== undefined && { link_previews }) } })
+        break
+      }
       case 'LOGIN_NEWS':
         if (this.data.state) this.set({ state: { ...this.data.state, login_news: d.news } })
         break
@@ -5286,7 +5292,7 @@ export const onIncoming = (listener: (message: Message) => void) => {
 
 // What may change what he may read: then everything is asked for again.
 const RIGHTS = new Set(['ACCESS_CHANGED', 'CHANNEL_PERMISSIONS_UPDATE', 'GUILD_MEMBER_REMOVE'])
-const REPLAYED = new Set(['WORKSPACE_FORM', 'LOGIN_NEWS', 'HOME_AGENT', 'GUILD_AGENTS', 'TALK_BOT', 'MESSAGE_ACK', 'THREAD_CREATE', 'THREAD_UPDATE', 'THREAD_COUNT', 'THREAD_DELETE', 'CHANNEL_CREATE', 'CHANNEL_UPDATE', 'CHANNEL_DELETE', 'CHANNEL_PERMISSIONS_UPDATE', 'GUILD_UPDATE', 'GUILD_ROLE_CREATE', 'GUILD_ROLE_UPDATE', 'GUILD_ROLE_DELETE', 'GUILD_MEMBER_ADD', 'GUILD_MEMBER_UPDATE', 'GUILD_MEMBER_REMOVE', 'MACHINE_ICONS_UPDATE', 'USER_UPDATE', 'OUTPUT_VIEW', 'OPEN_LISTS', 'TIPS', 'FAVOURITES_UPDATE', 'CLOSED_DMS_UPDATE', 'SESSION_LINKS', 'NOTIFICATION_SETTINGS_UPDATE', 'USER_GUILD_SETTINGS_UPDATE', 'USER_SETTINGS_UPDATE', 'PRESENCE_UPDATE', 'VOICE_STATE_UPDATE', 'DM_CALL', 'FULL_ACCESS'])
+const REPLAYED = new Set(['WORKSPACE_FORM', 'LOGIN_NEWS', 'HOME_AGENT', 'GUILD_AGENTS', 'TALK_BOT', 'MESSAGE_ACK', 'THREAD_CREATE', 'THREAD_UPDATE', 'THREAD_COUNT', 'THREAD_DELETE', 'CHANNEL_CREATE', 'CHANNEL_UPDATE', 'CHANNEL_DELETE', 'CHANNEL_PERMISSIONS_UPDATE', 'GUILD_UPDATE', 'GUILD_ROLE_CREATE', 'GUILD_ROLE_UPDATE', 'GUILD_ROLE_DELETE', 'GUILD_MEMBER_ADD', 'GUILD_MEMBER_UPDATE', 'GUILD_MEMBER_REMOVE', 'MACHINE_ICONS_UPDATE', 'USER_UPDATE', 'OUTPUT_VIEW', 'OPEN_LISTS', 'TIPS', 'FAVOURITES_UPDATE', 'CLOSED_DMS_UPDATE', 'SESSION_LINKS', 'NOTIFICATION_SETTINGS_UPDATE', 'USER_GUILD_SETTINGS_UPDATE', 'USER_SETTINGS_UPDATE', 'STATE_UPDATE', 'TELEMETRY', 'PRESENCE_UPDATE', 'VOICE_STATE_UPDATE', 'DM_CALL', 'FULL_ACCESS'])
 
 const sortReminders = (list: Reminder[]) => [...list].sort((a, b) => a.at - b.at)
 // A scheduled message still to post, or one that failed and should be seen.

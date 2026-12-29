@@ -227,6 +227,7 @@ export class Settings {
       await this.hub.store.setProfile(v.userId, { [key]: body[field] })
       this.hub.presence.changed()
     }
+    if (body['show_presence'] !== undefined || body['show_activity'] !== undefined) this.hub.events.send('STATE_UPDATE', { privacy: await this.privacy(v.userId) }, { userId: v.userId })
     const status = body['status']
     const custom = body['custom_status'] as { text?: unknown; expires_at?: unknown } | null | undefined
     if (status !== undefined || custom !== undefined) {
