@@ -178,6 +178,7 @@ export function editBox(box: HTMLTextAreaElement, start: number, end: number, te
   const was = box.value
   let heard = false
   const hear = () => { heard = true }
+  byPage = true
   box.addEventListener('input', hear)
   try {
     const done = text ? document.execCommand('insertText', false, text) : start === end || document.execCommand('delete')
@@ -186,14 +187,18 @@ export function editBox(box: HTMLTextAreaElement, start: number, end: number, te
     if (!heard && box.value !== was) box.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: text ? 'insertText' : 'deleteContent', data: text || null }))
     return done
   } finally {
+    byPage = false
     box.removeEventListener('input', hear)
     inserting.delete(box)
   }
 }
 
+// While the page types: a paste, a quote. None of it is the keyboard's.
+let byPage = false
 /** Text at the caret of the focused field, as if typed: the browser's own edit, else the value and the event that goes with it. */
 export function typeAtCaret(field: HTMLInputElement | HTMLTextAreaElement, text: string) {
-  if (document.execCommand('insertText', false, text)) return
+  byPage = true
+  try { if (document.execCommand('insertText', false, text)) return } finally { byPage = false }
   field.setRangeText(text, field.selectionStart ?? 0, field.selectionEnd ?? 0, 'end')
   field.dispatchEvent(new Event('input', { bubbles: true }))
 }
@@ -241,6 +246,32 @@ if (typeof document !== 'undefined') {
     if (text) typeAtCaret(box, text)
   })
 }
+
+// An iPhone's keyboard makes signs prettier by itself: "--" is a dash and straight quotes are curly. In a sentence that is what he
+// wants, in a command and in code it is another command. They are put right as he types them, where he sees it, and not as the
+// words go out: what is pasted there may have such signs on purpose. The page cannot ask the keyboard to leave them: WebKit
+// reads that of a field only as it gets the focus.
+const TYPED: Record<string, string> = { '\u201c': '"', '\u201d': '"', '\u201e': '"', '\u2018': "'", '\u2019': "'", '\u201a': "'", '\u2014': '--', '\u2026': '...' }
+const PRETTY = new RegExp(`[${Object.keys(TYPED).join('')}]`, 'g')
+/** Whether what is typed after these words is a command's or a code block's, or stands between backticks in its line. */
+export function inCode(ahead: string) {
+  if (/^\/[\w-]+\s/.test(ahead)) return true
+  const parts = ahead.split('```')
+  if (parts.length % 2 === 0) return true
+  let open = 0
+  for (const [run] of parts.at(-1)!.split('\n').at(-1)!.matchAll(/`+/g)) open = !open ? run.length : open === run.length ? 0 : open
+  return open > 0
+}
+if (typeof document !== 'undefined' && navigator.maxTouchPoints > 0) document.addEventListener('beforeinput', (e) => {
+  const box = e.target
+  if (!(box instanceof HTMLTextAreaElement || box instanceof HTMLInputElement) || byPage || !e.isTrusted || !e.cancelable || !e.data || e.isComposing) return
+  if (e.inputType !== 'insertText' && e.inputType !== 'insertReplacementText') return
+  const meant = e.data.replace(PRETTY, (sign) => TYPED[sign]!)
+  if (meant === e.data || !inCode(box.value.slice(0, box.selectionStart ?? 0))) return
+  e.preventDefault()
+  e.stopImmediatePropagation()
+  typeAtCaret(box, meant)
+}, true)
 
 // Safari's engine keeps a field's steps when the page sets its value (a message sent, a draft put back),
 // and its Undo and Redo then work words of before into the new ones. Every field remembers what it held at
