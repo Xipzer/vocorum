@@ -1,9 +1,10 @@
 // A sound file's player, in a message and in the Workspace, in the voice note's parts: the browser's own is
 // drawn differently by every engine and takes no theme. The file plays in the page's own <audio>, so it goes
 // on under a locked screen as the browser's did.
-import { useLayoutEffect, useRef, useState, type RefObject } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { NotLoaded } from './NotLoaded.tsx'
-import { useFailed } from './hub-away.ts'
+import { useFailed, useHubGone } from './hub-away.ts'
+import { NotHere, notHere } from './NotHere.tsx'
 import { SendMark } from './SendMark.tsx'
 import { useOwnSound, useSoundWaits } from './sound-waits.ts'
 import { Icon } from './icons.tsx'
@@ -22,7 +23,8 @@ export function AudioPlayer({ url, name, media, alone }: { url: string; name: st
   const [speed, setSpeed] = useState(0)
   const [muted, setMuted] = useState(false)
   const [failed, setFailed] = useFailed()
-  const waits = useSoundWaits(audio, playing), file = useOwnSound(url, audio)
+  const waits = useSoundWaits(audio, playing), file = useOwnSound(url, audio), gone = useHubGone()
+  useEffect(() => { if (file.kept) setFailed(false) }, [file.kept])
   const draw = () => {
     const el = audio.current
     if (!el) return
@@ -54,6 +56,7 @@ export function AudioPlayer({ url, name, media, alone }: { url: string; name: st
     const r = e.currentTarget.getBoundingClientRect()
     if (r.width) seek(((e.clientX - r.left) / r.width) * total)
   }
+  if (failed && gone) return alone ? <div className="page-waits"><NotHere what="This sound is" /></div> : <span className="voice-unavailable" role="status">{notHere('This sound is')}</span>
   if (failed && alone) return <NotLoaded reads={() => setFailed(false)}>Couldn't play this file.</NotLoaded>
   if (failed) return <span className="voice-unavailable" role="status">Could not play this file here. <a href={url} download={name}>Download</a></span>
   return (
@@ -112,6 +115,7 @@ export function AudioPlayer({ url, name, media, alone }: { url: string; name: st
         onPlay={(e) => {
           if (e.currentTarget.paused) return
           playingFile(e.currentTarget)
+          file.heard()
           e.currentTarget.playbackRate = SPEEDS[speed]!
           setPlaying(true)
         }}

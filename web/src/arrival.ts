@@ -2,7 +2,7 @@
 // looks. What has come stays. Slow is no failure and neither is a line that is gone: only the hub's own no is one.
 
 import { useEffect, useState } from 'react'
-import { asking, FIRST_MS, whenQuiet } from './api.ts'
+import { asking, FIRST_MS, keptFiles, whenQuiet } from './api.ts'
 import { originalProblem } from './media-export.tsx'
 import { onBack } from './hub-away.ts'
 import { native } from './native.ts'
@@ -48,6 +48,8 @@ export async function askPart(url: string, from: number, to: number, signal: Abo
     if (Number.isNaN(total) || (!whole && !bytes.length)) throw new Error('No such part')
     return { bytes, total, type: packed ? '' : answer.headers.get('content-type') ?? '', whole }
   } catch (e) {
+    const kept = !(e instanceof Refused) && !signal.aborted && (await keptFiles.read(url))
+    if (kept) return { bytes: new Uint8Array(await kept.slice(from, to).arrayBuffer()), total: kept.size, type: kept.type, whole: false }
     throw late ? new Late() : e
   } finally {
     clearTimeout(timer)
@@ -174,6 +176,7 @@ export class Arrival {
       this.failures = 0
       this.away = false
       this.asks.delete(ask)
+      if (this.done) keptFiles.keep(this.url, new Blob(this.parts, { type }))
       this.go()
       this.tell()
     } catch (e) {

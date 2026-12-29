@@ -121,12 +121,12 @@ test.skipIf(!behaviour)('a voice note that would not play while the hub was away
   // He taps play while the hub is away.
   await away()
   await row.getByRole('button', { name: 'Play voice note' }).click()
-  await row.getByText('Recording unavailable').waitFor()
+  await row.getByText('This voice note is not on this device yet.').waitFor()
   await back()
   await row.getByRole('button', { name: 'Play voice note' }).waitFor()
   await row.getByRole('button', { name: 'Play voice note' }).click()
   await expect.poll(() => row.locator('audio').evaluate((a) => (a as HTMLAudioElement).currentTime > 0 || !(a as HTMLAudioElement).paused)).toBe(true)
-  expect(await row.getByText('Recording unavailable').count()).toBe(0)
+  expect(await row.getByText('This voice note is not on this device yet.').count()).toBe(0)
   await p.context().close()
 }, 60_000)
 

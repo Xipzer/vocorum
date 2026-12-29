@@ -654,16 +654,30 @@ async function patiently<T>(ask: () => Promise<T>, signal?: AbortSignal | null):
 const fileOnce = async (url: string, init: RequestInit) => {
   const response = await fetch(url, { credentials: 'same-origin', ...init })
   if (![502, 503, 504].includes(response.status)) return response
+  // The app's own answer in the hub's place says so by a header, in whatever words.
+  if (response.headers.get('x-vocorum-app') === 'no-connection') throw new ApiError(response.status, LOST, 'no-connection')
   const said = await response.clone().text().catch(() => '')
   try { answer(response.status, false, said) } catch (error) { if (noConnection(error)) throw error }
   return response
 }
 /** A file of the hub's, asked for as `fetch` does. */
 export const fetchFile = (url: string, init: RequestInit = {}) => patiently(() => fileOnce(url, init), init.signal)
-/** The same with all its bytes here, for who reads it whole: asked for once more where they broke off. */
+/** The files this device keeps whole (kept-previews.ts), by the hub's address of each. */
+type KeptFiles = { read: (url: string) => Promise<Blob | null>; /** Without its bytes it is asked for, once nothing else goes on. */ keep: (url: string, whole?: Blob) => void }
+export let keptFiles: KeptFiles = { read: async () => null, keep: () => {} }
+export const filesKeptBy = (by: KeptFiles) => { keptFiles = by }
+/** The same with all its bytes here, for who reads it whole: asked for once more where they broke off. With no hub in reach it is
+ *  what this device keeps of it. */
 export const wholeFile = (url: string, init: RequestInit = {}) => patiently(async () => {
-  const response = await fileOnce(url, init)
-  return response.ok ? new Response(await response.blob(), response) : response
+  const response = await fileOnce(url, init).catch(async (error) => {
+    const kept = !init.signal?.aborted && (await keptFiles.read(url))
+    if (kept) return new Response(kept)
+    throw error
+  })
+  if (!response.ok) return response
+  const whole = await response.blob()
+  if (response.url) keptFiles.keep(url, whole)
+  return new Response(whole, response)
 }, init.signal)
 
 const read = <T>(path: string, { once, ...init }: Omit<Asks, 'limit'>, expectedStatus?: number): Promise<T> =>

@@ -3,6 +3,7 @@
 // picture the app's one viewer opens (Lightbox in Media.tsx: its zoom, pinch and stepping), so a
 // PDF needs no second viewer. pdf.js and its worker load only when a PDF is first shown.
 
+import { keptFiles } from './api.ts'
 import { askPart, FIRST, patiently } from './arrival.ts'
 import workerUrl from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url'
 
@@ -98,6 +99,7 @@ export async function openPdf(url: string, { tries, told, gone }: { tries?: numb
       page.cleanup()
     }
   }
+  keptFiles.keep(url)
   return { sizes, draw, close }
 }
 

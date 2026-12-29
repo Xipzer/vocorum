@@ -63,3 +63,111 @@ test.skipIf(!behaviour)('a message that waits says when it was written, also aft
     expect(await says()).toBe(wrote)
   } finally { await p.context().close() }
 }, 60_000)
+
+/** Two seconds of a tone. */
+function wav(hz: number) {
+  const rate = 8000, n = rate * 2, b = Buffer.alloc(44 + n * 2)
+  b.write('RIFF'); b.writeUInt32LE(b.length - 8, 4); b.write('WAVEfmt ', 8); b.writeUInt32LE(16, 16); b.writeUInt16LE(1, 20); b.writeUInt16LE(1, 22)
+  b.writeUInt32LE(rate, 24); b.writeUInt32LE(rate * 2, 28); b.writeUInt16LE(2, 32); b.writeUInt16LE(16, 34); b.write('data', 36); b.writeUInt32LE(n * 2, 40)
+  for (let i = 0; i < n; i++) b.writeInt16LE(Math.round(3000 * Math.sin((i / rate) * 2 * Math.PI * hz)), 44 + i * 2)
+  return b
+}
+/** A message with this file. `voice`: it is a voice note. */
+async function file(channel: string, name: string, type: string, bytes: Buffer | string, voice = false) {
+  const form = new FormData()
+  form.append('file', new Blob([bytes as never], { type }), name)
+  if (voice) for (const [k, v] of [['voice', '1'], ['durationSecs', '2'], ['waveform', Buffer.alloc(64, 128).toString('base64')]] as const) form.append(k, v)
+  const { id } = await owner.json('/client/uploads', { method: 'POST', body: form })
+  const said = await owner.json(`/client/channels/${channel}/messages`, { method: 'POST', json: { attachmentIds: [id], ...(voice && { voice: true }) } })
+  return { file: id as string, row: `#m-${said.id}` }
+}
+const plays = (p: Page, row: string) => p.locator(`${row} audio`).evaluate((el) => (el as HTMLAudioElement).currentTime > 0 && !(el as HTMLAudioElement).error)
+
+test.skipIf(!behaviour)('a voice note he has heard here plays without the hub; one he has not says why it does not, stays, and plays once the hub is back', async () => {
+  const channel = f.demo.website.id, heard = await file(channel, 'voice-message.wav', 'audio/wav', wav(220), true), other = await file(channel, 'voice-message.wav', 'audio/wav', wav(330), true)
+  const { p, lose, back, kept, reopen } = await phone(channel)
+  const play = (row: string) => p.locator(row).getByRole('button', { name: 'Play voice note' }).click()
+  try {
+    await play(heard.row)
+    await expect.poll(() => plays(p, heard.row)).toBe(true)
+    await kept(heard.file)
+    await expect.poll(async () => { await p.clock.runFor(1000); return has(p, 'vocorum-previews', 'rows', heard.file) }, { timeout: 20_000 }).toBe(true)
+    await lose()
+    await p.clock.fastForward('03:00:00')
+    await reopen()
+    await play(heard.row)
+    await expect.poll(() => plays(p, heard.row)).toBe(true)
+    await play(other.row)
+    await p.locator(other.row).getByText('This voice note is not on this device yet.').waitFor()
+    // Nor does the small player over the chat stand there for it.
+    await p.waitForTimeout(300)
+    expect([await p.locator(other.row).locator('.voice-message').count(), await p.getByText('Recording unavailable').count(), await p.locator('.voice-mini').count()]).toEqual([1, 0, 0])
+    await back()
+    await expect.poll(async () => { await p.clock.runFor(500); return p.getByText('not on this device yet').count() }).toBe(0)
+    await play(other.row)
+    await expect.poll(() => plays(p, other.row)).toBe(true)
+  } finally { await p.context().close() }
+}, 90_000)
+
+test.skipIf(!behaviour)('a text he has seen is there without the hub; what is not says so without a failure, and comes by itself', async () => {
+  const channel = f.demo.website.id, seen = await file(channel, 'list.txt', 'text/plain', 'Rope, oil, two lamps')
+  const { p, lose, back, kept, reopen } = await phone(channel)
+  try {
+    await p.locator(seen.row).getByText('Rope, oil, two lamps').waitFor()
+    await kept(seen.file)
+    await expect.poll(async () => { await p.clock.runFor(1000); return has(p, 'vocorum-previews', 'rows', seen.file) }, { timeout: 20_000 }).toBe(true)
+    await lose()
+    await reopen()
+    await p.locator(seen.row).getByText('Rope, oil, two lamps').waitFor()
+    // As if it was let go of for want of room.
+    await p.evaluate(() => new Promise<void>((done) => { const open = indexedDB.open('vocorum-previews'); open.onsuccess = () => { const tx = open.result.transaction(['rows', 'bytes'], 'readwrite'); tx.objectStore('rows').clear(); tx.objectStore('bytes').clear(); tx.oncomplete = () => { open.result.close(); done() } } }))
+    await reopen()
+    const row = p.locator(seen.row)
+    await row.getByText('This file is not on this device yet.').waitFor()
+    expect(await row.getByRole('button', { name: 'Retry preview' }).count()).toBe(0)
+    await back()
+    await expect.poll(async () => { await p.clock.runFor(500); return row.getByText('Rope, oil, two lamps').count() }, { timeout: 15_000 }).toBe(1)
+  } finally { await p.context().close() }
+}, 90_000)
+
+test.skipIf(!behaviour)('a film and a sound that are not here say that, not that they cannot be played, and come by themselves', async () => {
+  let bytes: Buffer
+  try { bytes = execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc=size=320x180:rate=15', '-t', '1', '-c:v', 'libvpx', '-b:v', '200k', '-f', 'webm', 'pipe:1'], { timeout: 30_000 }) } catch { return }
+  const channel = f.demo.website.id, one = await file(channel, 'boat.webm', 'video/webm', bytes), sound = await file(channel, 'horn.wav', 'audio/wav', wav(440))
+  const { p, lose, back, kept, reopen } = await phone(channel)
+  try {
+    await kept(sound.file)
+    await expect.poll(async () => { await p.clock.runFor(1000); return has(p, 'vocorum-previews', 'rows', one.file) }, { timeout: 20_000 }).toBe(true)
+    await lose()
+    await reopen()
+    const film = p.locator(`${one.row} video`)
+    await expect.poll(() => film.getAttribute('poster')).toMatch(/^blob:/)
+    await film.evaluate((el) => (el as HTMLVideoElement).play().catch(() => {}))
+    await p.locator(one.row).getByText('This video is not on this device yet.').waitFor()
+    await p.locator(sound.row).getByText('This sound is not on this device yet.').waitFor()
+    expect(await p.getByText(/Unable to play|Could not play/).count()).toBe(0)
+    await back()
+    await expect.poll(async () => { await p.clock.runFor(500); return p.getByText('not on this device yet').count() }, { timeout: 15_000 }).toBe(0)
+    await film.evaluate((el) => (el as HTMLVideoElement).play().catch(() => {}))
+    await expect.poll(() => film.evaluate((el) => (el as HTMLVideoElement).videoWidth), { timeout: 15_000 }).toBe(320)
+    expect(await p.locator(one.row).getByText(/ready|Unable/).count()).toBe(0)
+    await p.locator(sound.row).getByRole('button', { name: 'Play', exact: true }).waitFor()
+  } finally { await p.context().close() }
+}, 90_000)
+
+test.skipIf(!behaviour)('a PDF he has opened opens again without the hub', async () => {
+  const channel = f.demo.website.id, { file: id, row } = await file(channel, 'chart.pdf', 'application/pdf', pdf(1))
+  const { p, lose, kept, reopen } = await phone(channel), open = () => p.locator(row).getByRole('button', { name: /chart\.pdf/ }).first().click()
+  const page = p.locator('.pdf-page img').first()
+  try {
+    await open()
+    await page.waitFor()
+    await kept(id)
+    await expect.poll(async () => { await p.clock.runFor(1000); return has(p, 'vocorum-previews', 'rows', id) }, { timeout: 20_000 }).toBe(true)
+    await p.goBack()
+    await lose()
+    await reopen()
+    await open()
+    await page.waitFor()
+  } finally { await p.context().close() }
+}, 90_000)

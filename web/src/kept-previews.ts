@@ -1,12 +1,13 @@
 // The small copies of the pictures in the chats this device keeps (message-cache.ts), so a chat opened with no hub in
 // reach has its pictures too, and one opened again does not fetch them. Only what the hub makes for a chat's column,
-// never an original. A copy is there for as long as a kept message has its picture: the chat leaves the device, the
+// never an original. And the small files he has opened or heard, whole: a voice note, a text, a PDF. A copy is there for as long as a kept message has its picture: the chat leaves the device, the
 // message is deleted or he may no longer read it, and the copy goes with it.
 //
 // Bounded, the ones seen longest ago leaving first. They are the first thing to go when the device is short of space:
 // what he wrote, recorded or was sent needs it more, and the hub has these.
 
 import { keptDb, onSpaceShort } from './device-db.ts'
+import { filesKeptBy } from './api.ts'
 import { isPhone } from './viewport.ts'
 
 const DB = 'vocorum-previews'
@@ -17,7 +18,7 @@ const MAX_ONE = 3_000_000
 const ROOM = 100_000_000
 const NAMES_AFTER_MS = 2000
 
-type Row = { owner: string; id: string; width: number; type: string; size: number; seenAt: number }
+type Row = { owner: string; id: string; width: number; type: string; size: number; seenAt: number; /** A file as it is, not a picture's copy: no width. */ whole?: true }
 let owner: string | null = null
 let generation = 0
 /** What is kept, without the bytes. */
@@ -68,7 +69,8 @@ export const attachmentId = (url: string) => /^\/attachments\/(\d+)(?:[/?]|$)/.e
 export const hasPreview = (id: string, width: number) => (rows.get(id)?.width ?? 0) >= width
 
 /** Its copy, as an address to draw; whoever asked lets go of it (URL.revokeObjectURL). */
-export async function readPreview(id: string): Promise<string | null> {
+export const readPreview = async (id: string) => { const kept = await read(id); return kept && URL.createObjectURL(kept) }
+async function read(id: string): Promise<Blob | null> {
   const row = rows.get(id), who = owner, mine = generation
   if (!row || !who) return null
   try {
@@ -81,11 +83,11 @@ export async function readPreview(id: string): Promise<string | null> {
       row.seenAt = Date.now()
       void change((r) => { if (mine === generation && rows.get(id) === row) r.put(row) }).catch(() => {})
     }
-    return URL.createObjectURL(new Blob([bytes], { type: row.type }))
+    return new Blob([bytes], { type: row.type })
   } catch { return null }
 }
 
-const waiting = new Map<string, { src: string; width: number }>()
+const waiting = new Map<string, { src: string; width: number; whole?: Blob | true }>()
 let busy = false
 /** It has been drawn in a chat: its small copy is kept, when nothing else is going on. `src`: the hub's own copy of it. */
 export function keepPreview(id: string, src: string, width: number) {
@@ -93,6 +95,17 @@ export function keepPreview(id: string, src: string, width: number) {
   waiting.set(id, { src, width })
   if (!busy) void next()
 }
+const hasFile = (id: string) => rows.get(id)?.whole === true
+filesKeptBy({
+  read: async (url) => { const id = attachmentId(url); await ready; return id && hasFile(id) ? read(id) : null },
+  keep: (url, whole) => {
+    const id = attachmentId(url)
+    if (!id || !owner || !available() || full || rows.has(id) || (whole && !fits(whole))) return
+    waiting.set(id, { src: url, width: 0, whole: whole ?? true })
+    if (!busy) void next()
+  },
+})
+const fits = ({ size, type }: Blob) => size > 0 && size <= MAX_ONE && !type.startsWith('image/')
 const moment = () => new Promise<void>((done) => (typeof requestIdleCallback === 'function' ? requestIdleCallback(() => done(), { timeout: 3000 }) : setTimeout(done, 200)))
 async function next() {
   busy = true
@@ -100,20 +113,19 @@ async function next() {
     await ready
     // A chat just opened is written down a moment later than its pictures are drawn (message-cache.ts).
     await new Promise((done) => setTimeout(done, NAMES_AFTER_MS))
-    for (const [id, { src, width }] of waiting) {
+    for (const [id, { src, width, whole }] of waiting) {
       await moment()
       waiting.delete(id)
       const who = owner, mine = generation
       if (!who || full) return
       const current = () => mine === generation && !full && named().has(id)
-      if (!current() || hasPreview(id, width)) continue
+      if (!current() || (whole ? hasFile(id) : hasPreview(id, width))) continue
       try {
-        const answer = await fetch(src, { credentials: 'same-origin' })
-        const type = answer.headers.get('content-type') ?? ''
-        if (!answer.ok || !type.startsWith('image/')) continue
-        const bytes = await answer.arrayBuffer()
+        const got = typeof whole === 'object' ? whole : await copyFrom(src, whole === true)
+        if (!got) continue
+        const { type } = got, bytes = await got.arrayBuffer()
         if (!current() || !bytes.byteLength || bytes.byteLength > MAX_ONE || !(await roomFor(bytes.byteLength)) || !current()) continue
-        const row: Row = { owner: who, id, width, type, size: bytes.byteLength, seenAt: Date.now() }
+        const row: Row = { owner: who, id, width, type, size: bytes.byteLength, seenAt: Date.now(), ...(whole && { whole: true as const }) }
         await change((r, b) => { if (current()) { r.put(row); b.put(bytes, [who, id]) } })
         if (mine === generation && !full) rows.set(id, row)
         await bound()
@@ -123,6 +135,15 @@ async function next() {
     busy = false
     if (waiting.size && owner && !full) void next()
   }
+}
+
+async function copyFrom(src: string, whole: boolean): Promise<Blob | null> {
+  const answer = await fetch(src, { credentials: 'same-origin' }), type = answer.headers.get('content-type') ?? ''
+  if (!answer.ok || type.startsWith('image/') === whole || Number(answer.headers.get('content-length')) > MAX_ONE) {
+    void answer.body?.cancel()
+    return null
+  }
+  return answer.blob()
 }
 
 async function roomFor(size: number) {

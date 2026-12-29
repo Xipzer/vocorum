@@ -11,4 +11,7 @@ export function useNotHere(): true | undefined {
   return said.current || undefined
 }
 
-export const NotHere = ({ what = 'This is' }: { /** With its verb. */ what?: string }) => <p className="not-here">{what} not on this device yet.</p>
+/** `what`: with its verb. */
+export const notHere = (what: string) => `${what} not on this device yet.`
+
+export const NotHere = ({ what = 'This is' }: { /** With its verb. */ what?: string }) => <p className="not-here">{notHere(what)}</p>

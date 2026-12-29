@@ -164,6 +164,7 @@ import { heldSpans, SecretGuard, type SecretSpan } from './SecretGuard.tsx'
 import { unsentActions, useHeldCount, type UnsentActions } from './unsent.ts'
 import { useWorkspaceWaiting } from './workspace-items.ts'
 import { waitsTurn } from './turns.ts'
+import { notHere } from './NotHere.tsx'
 import { onBack, useAwaySaid, useFailed, orNotDone, useHubRestarting, useHubGone } from './hub-away.ts'
 import { because, failureText } from './failure.ts'
 import { pressControl } from './press.ts'
@@ -246,12 +247,19 @@ function VoiceMessage({ url, duration, waveform, originalSize, channelId, messag
   const [playing, setPlaying] = useState(false)
   // A note that would not load while the hub was away is offered again once it is back.
   const [failed, setFailed] = useFailed()
-  const waits = useSoundWaits(audio, playing), own = useOwnSound(url, audio)
+  const waits = useSoundWaits(audio, playing), own = useOwnSound(url, audio), gone = useHubGone()
+  // Pressed with no hub in reach: it is there to be pressed again, and says why it does not play.
+  const [notHereYet, setNotHereYet] = useFailed()
+  useEffect(() => { if (own.kept) setNotHereYet(false) }, [own.kept])
+  useEffect(() => (notHereYet ? () => audio.current?.load() : undefined), [notHereYet])
   // A note that fails while it starts has had its play event and never gets a pause: it is not playing.
   const fail = () => {
     if (own.lose()) return
     setPlaying(false)
-    setFailed(true)
+    if (gone) {
+      if (audio.current) closeNote(audio.current)
+      setNotHereYet(true)
+    } else setFailed(true)
   }
   const toggle = () => {
     const el = audio.current
@@ -361,7 +369,7 @@ function VoiceMessage({ url, duration, waveform, originalSize, channelId, messag
     if (box?.width) seek((clientX - box.left) / box.width)
   }
   if (failed) return <span className="voice-unavailable" role="status">Recording unavailable</span>
-  return (
+  return (<>
     <div ref={pill} className={`voice-message${compact ? ' compact' : ''}`}>
       {/* A note sent a moment ago has no recording here yet (voice-outbox.ts showSending): it plays once it has. */}
       <button className="voice-play" disabled={!url} onClick={toggle} aria-label={playing ? 'Pause voice note' : 'Play voice note'} aria-busy={waits || undefined}>
@@ -419,7 +427,7 @@ function VoiceMessage({ url, duration, waveform, originalSize, channelId, messag
         onVolumeChange={(e) => { if (e.currentTarget.muted !== muted) e.currentTarget.muted = muted }}
         onError={fail}
         preload="none"
-        onPlaying={() => setListened(true)}
+        onPlaying={() => { setListened(true); own.heard() }}
         onLoadedMetadata={readLength}
         onDurationChange={readLength}
         onPlay={(e) => {
@@ -445,7 +453,8 @@ function VoiceMessage({ url, duration, waveform, originalSize, channelId, messag
         }}
       />
     </div>
-  )
+    {notHereYet && <span className="voice-unavailable" role="status">{notHere('This voice note is')}</span>}
+  </>)
 }
 /** The player of a row's note, while he has access to its chat (ScopeChannel). The captured waveform and its audio retire
  *  together, even if the next row reuses the file (`of`). Few rows have one, so the row itself does not ask. */

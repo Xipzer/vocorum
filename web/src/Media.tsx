@@ -38,7 +38,8 @@ import { fromHub, PreviewInfo } from './preview-info.tsx'
 import { fingerSpeed } from './finger-speed.ts'
 import { completesSwipe } from './gesture.ts'
 import { listen } from './perf.ts'
-import { onReconnect, useFailed, useWhenBack } from './hub-away.ts'
+import { onReconnect, useFailed, useHubGone, useWhenBack } from './hub-away.ts'
+import { notHere } from './NotHere.tsx'
 import { errorSeen } from './load-record.ts'
 import { ErrorRow } from './ErrorRow.tsx'
 import { NotLoaded } from './NotLoaded.tsx'
@@ -783,7 +784,7 @@ function ViewerVideo({ item, stand, children }: { item: Viewable; stand?: Stand;
 // What a player cannot give: the whole file, or only its picture. A film whose picture this app has no
 // decoder for (H.264 in the Linux app, H.265 in many) loads without an error and plays its sound to an
 // empty box. `width`: the hub knows it has a picture; a film of sound alone lacks nothing.
-type Lack = 'file' | 'picture'
+type Lack = 'file' | 'picture' | /** The hub is out of reach. */ 'away'
 /** A video this device has just sent, from its own file until that cannot be read or shown: the hub's still and the film
  *  were on their way again for what had only now gone up, and its picture went out for as long as they took. */
 function useOwnFilm(url: string) {
@@ -801,10 +802,12 @@ function useOwnFilm(url: string) {
 function useFilm(url: string, width: number | null | undefined, player: () => HTMLVideoElement | null) {
   const own = useOwnFilm(url)
   const [found, setFound] = useState<{ src: string; lack: Lack | null }>({ src: url, lack: null })
-  const { src: hub, making } = useVideoCopy(url, (at) => !own.film && found.src === at && found.lack !== null)
+  const { src: hub, making } = useVideoCopy(url, (at) => !own.film && found.src === at && found.lack !== null && found.lack !== 'away')
   const src = own.film ?? hub
+  const gone = useHubGone()
   const set = (lack: Lack | null) => own.film && lack ? own.lose() : setFound((was) => (was.src === src && was.lack === lack ? was : { src, lack }))
   const look = (e: React.SyntheticEvent<HTMLVideoElement>) => set(width && !e.currentTarget.videoWidth ? 'picture' : null)
+  useWhenBack(found.src === src && found.lack === 'away', () => { set(null); player()?.load() })
   const waits = making !== undefined, played = useRef(false)
   useEffect(() => {
     const video = player()
@@ -818,7 +821,7 @@ function useFilm(url: string, width: number | null | undefined, player: () => HT
     played.current = false
     void e.currentTarget.play().catch(() => {})
   }
-  return { src, still: own.still, making, lack: found.src === src ? found.lack : null, again: () => set(null), hear: { onError: () => set('file'), onLoadStart: starts, onLoadedData: (e: React.SyntheticEvent<HTMLVideoElement>) => { own.shown(e); look(e) }, onResize: look } }
+  return { src, still: own.still, making, lack: found.src === src ? found.lack : null, again: () => set(null), hear: { onError: () => set(gone ? 'away' : 'file'), onLoadStart: starts, onLoadedData: (e: React.SyntheticEvent<HTMLVideoElement>) => { own.shown(e); look(e) }, onResize: look } }
 }
 // The hub's still stands where the picture would. (A poster goes when the sound starts.)
 const still = (lack: Lack | null, url: string): CSSProperties | undefined =>
@@ -857,9 +860,24 @@ function FilmWaits({ player }: { player: React.RefObject<HTMLVideoElement | null
   return on ? <span className="film-waits" role="status" aria-label="Loading the video"><SendMark size={24} done={false} /></span> : null
 }
 
+/** The still of a film in a chat is kept on the device as a picture's small copy is, and stands there with no hub in reach. */
+function useKeptStill(url: string) {
+  const gone = useHubGone(), id = attachmentId(url), [kept, setKept] = useState<string>()
+  useEffect(() => {
+    if (!id) return
+    if (!gone) return keepPreview(id, posterOf(url), 1)
+    let over = false
+    void previewsRead().then(() => (over ? null : readPreview(id))).then((src) => { if (src) over ? URL.revokeObjectURL(src) : setKept(src) })
+    return () => { over = true }
+  }, [id, gone])
+  useEffect(() => (kept ? () => URL.revokeObjectURL(kept) : undefined), [kept])
+  return gone ? kept : undefined
+}
+
 /** `name`: offer the file too, where nothing beside it does. */
 function VideoFallback({ lack, url, name, making }: { lack: Lack; url: string; name?: string; making?: number }) {
   const { opening, path, open } = useVideoPlayer(url)
+  if (lack === 'away') return <div className="video-fallback" role="status" onClick={stop}>{notHere('This video is')}</div>
   return <div className="video-fallback" role="status" onClick={stop}>
     {opening === 'failed' ? 'Unable to open it.' : making !== undefined ? <WaitLine part={making}>Getting the video ready</WaitLine> : lack === 'picture' ? 'Only the sound plays here.' : 'Unable to play video.'}
     {path && opening !== 'failed' ? <> <button type="button" onClick={open} disabled={opening === 'yes'}><WaitsLink on={opening === 'yes'} failed={null}>Open in video player</WaitsLink></button></>
@@ -1589,6 +1607,7 @@ const PREVIEW_LINES = 6
 const NO_CTX: MarkdownContext = { userName: () => null, channelName: () => null }
 
 class Unread extends Error {}
+const NOT_LOADED = 'Could not load this file.'
 /** A text file's words, whole; an `Unread` says why there are none. */
 export async function fileText(a: Attachment, signal?: AbortSignal) {
   const response = await wholeFile(a.url, { redirect: 'error', cache: 'no-store', signal })
@@ -1604,7 +1623,9 @@ export async function fileText(a: Attachment, signal?: AbortSignal) {
 function TextAttachment({ a, ctx = NO_CTX }: { a: Attachment; ctx?: MarkdownContext }) {
   const [text, setText] = useState<string | null>(null)
   const [failure, setFailure] = useState('')
-  const [attempt, setAttempt] = useState(0)
+  const [attempt, setAttempt] = useState(0), again = () => { setFailure(''); setAttempt(n => n + 1) }
+  const missing = useHubGone() && failure === NOT_LOADED
+  useWhenBack(failure === NOT_LOADED, again)
   const [open, setOpen] = useState(false)
   const [source, setSource] = useState(false)
   const [clipped, setClipped] = useState(false)
@@ -1612,7 +1633,7 @@ function TextAttachment({ a, ctx = NO_CTX }: { a: Attachment; ctx?: MarkdownCont
   useEffect(() => {
     const request = new AbortController()
     fileText(a, request.signal).then((text) => { if (!request.signal.aborted) setText(text) },
-      (e) => { if (!request.signal.aborted) setFailure(e instanceof Unread ? e.message : 'Could not load this file.') })
+      (e) => { if (!request.signal.aborted) setFailure(e instanceof Unread ? e.message : NOT_LOADED) })
     return () => request.abort()
   }, [a.url, a.size, attempt])
   const shownThere = workspaceRun(a)
@@ -1641,8 +1662,8 @@ function TextAttachment({ a, ctx = NO_CTX }: { a: Attachment; ctx?: MarkdownCont
           </div>
         </div>
         <div className="file-bytes">
-          <span role="status">{failure}</span>{' '}
-          <button className="link-button" onClick={() => { setFailure(''); setAttempt(n => n + 1) }}>Retry preview</button>
+          <span role="status">{missing ? notHere('This file is') : failure}</span>{!missing && <>{' '}
+          <button className="link-button" onClick={again}>Retry preview</button></>}
         </div>
       </div>
     )
@@ -1700,7 +1721,7 @@ function TextAttachment({ a, ctx = NO_CTX }: { a: Attachment; ctx?: MarkdownCont
 function VideoAttachment({ a, onOpen }: { a: Attachment; onOpen: (inline: HTMLVideoElement | null) => void }) {
   const [shown, setShown] = useState(!isSpoiler(a))
   const [begun, setBegun] = useState(false)
-  const tile = useRef<HTMLDivElement>(null)
+  const tile = useRef<HTMLDivElement>(null), kept = useKeptStill(shown ? a.url : '')
   const { src, still: ownStill, lack, hear, making } = useFilm(a.url, a.width, () => tile.current?.querySelector('video') ?? null)
   const expand = (e: React.MouseEvent<HTMLButtonElement>) => {
     // Opening the viewer creates a second player. Never leave this one
@@ -1712,7 +1733,7 @@ function VideoAttachment({ a, onOpen }: { a: Attachment; onOpen: (inline: HTMLVi
   const style: CSSProperties | undefined = a.width && a.height ? { width: Math.round(a.width * Math.min(1, 550 / a.width, 350 / a.height)), aspectRatio: `${a.width} / ${a.height}` } : undefined
   return (
     <div ref={tile} className={`video-attachment${shown ? '' : ' spoiler'}${begun ? ' begun' : ''}`} style={style} onPlayCapture={() => setBegun(true)}>
-      {shown ? <InlineVideo src={src} poster={ownStill ?? (src === a.url || src.startsWith('blob:') ? undefined : posterOf(a.url))} firstFrame controls preload="metadata" playsInline {...hear} style={still(lack, a.url)} /> : <CoveredStill url={a.url} />}
+      {shown ? <InlineVideo src={src} poster={ownStill ?? kept ?? (src === a.url || src.startsWith('blob:') ? undefined : posterOf(a.url))} firstFrame controls preload="metadata" playsInline {...hear} style={still(lack, a.url)} /> : <CoveredStill url={a.url} />}
       {shown && lack && <VideoFallback lack={lack} url={a.url} name={a.filename} making={making} />}
       {shown ? (
         <button className="video-expand icon-button" onClick={expand} aria-label="Open full screen" title="Open full screen">
