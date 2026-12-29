@@ -1395,8 +1395,8 @@ function AppIcons() {
   )
 }
 
-/** The picture that stands there now, to be put back; null where it cannot be had. */
-const pictureAt = (url: string) => fetch(url).then(async (r) => { const b = r.ok ? await r.blob() : null; return b?.size ? new File([b], 'picture', { type: b.type }) : null }, () => null)
+/** The picture that stands there now, to be put back; null where it cannot be had soon: taking it off waits for this. */
+const pictureAt = (url: string) => fetch(url, { signal: AbortSignal.timeout(4_000) }).then(async (r) => { const b = r.ok ? await r.blob() : null; return b?.size ? new File([b], 'picture', { type: b.type }) : null }).catch(() => null)
 
 // A picture from this device behind the chat: choose, see it, dim it, remove it.
 function Wallpaper() {

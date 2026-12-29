@@ -136,6 +136,35 @@ test.skipIf(!behaviour)('a thread closed from its row is open again and as old a
   } finally { await p.context().close() }
 }, 60_000)
 
+test.skipIf(!behaviour)('a closed thread, left, offers no way back the hub would refuse', async () => {
+  const thread = await f.demo.kimaki.threads.create({ name: 'Done long ago' })
+  await f.hub.events.flush()
+  const p = await open('desktop', `#/c/${thread.id}`)
+  try {
+    await ask(p, 'PATCH', `/client/channels/${thread.id}`, { archived: true })
+    await p.getByRole('button', { name: 'More', exact: true }).click()
+    await p.getByRole('menuitem', { name: 'Open Thread' }).waitFor()
+    await p.getByRole('menuitem', { name: 'Leave Thread' }).click()
+    await expect.poll(async () => (await ask(p, 'GET', '/client/state')).left_threads).toContain(thread.id)
+    await p.waitForTimeout(500)
+    expect(await p.getByRole('button', { name: 'Undo', exact: true }).count()).toBe(0)
+  } finally { await p.context().close() }
+}, 60_000)
+
+test.skipIf(!behaviour)('a picture that does not arrive holds up taking it off for a moment only', async () => {
+  const p = await settings('desktop', 'My Account')
+  try {
+    await p.getByRole('button', { name: 'Change Avatar' }).waitFor()
+    await p.evaluate(async (b) => { await fetch('/client/me/avatar', { method: 'PUT', body: new Uint8Array(b) }) }, [...png(64, 64, [90, 20, 200])])
+    const me = async () => (await ask(p, 'GET', '/client/state')).users.find((u: { id: string }) => u.id === f.owner)?.avatar ?? null
+    await expect.poll(async () => (await me()) !== null).toBe(true)
+    await p.getByRole('button', { name: 'Change Avatar' }).click()
+    await p.route('**/client/avatars/**', () => {})
+    await p.getByRole('menuitem', { name: 'Remove Avatar' }).click()
+    await expect.poll(me, { timeout: 9_000 }).toBe(null)
+  } finally { await p.context().close() }
+}, 60_000)
+
 test.skipIf(!behaviour)('a role taken from somebody by the cross on it is theirs again, beside what they have by then', async () => {
   const guild = f.demo.website.guild, [one, two, later] = await Promise.all(['Reviewer', 'Writer', 'Later'].map((name) => guild.roles.create({ name })))
   const id = snowflake()

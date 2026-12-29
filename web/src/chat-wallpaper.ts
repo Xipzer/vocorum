@@ -118,9 +118,10 @@ async function keep(blob: Blob) {
 }
 /** Answers how to put the same picture back. */
 export async function removeWallpaper(): Promise<(() => Promise<void>) | undefined> {
-  const was = await stored().catch(() => undefined)
+  const reading = stored().catch(() => undefined)
   localStorage.removeItem(ON)
   show(null)
+  const was = await reading
   await store(null)
   return was && (() => keep(was))
 }
