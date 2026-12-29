@@ -3,11 +3,14 @@
 Two people, each with a Vocorum of their own, write to each other in one chat among their direct messages. Neither is let into the
 other's Vocorum, and no agent sees the chat. Nobody needs an account, a port or a network in common.
 
-Off unless the config names the relay the two meet over:
+Off unless the config names the relay the two meet over (`RELAY_FOR_ALL` in `src/connect.ts` can name one for everybody; today it names none):
 
 ```json
 { "connect": { "relays": ["https://relay.example.com"] } }
 ```
+
+`"connect": null` is off whatever holds for everybody. On, a hub stays silent until its owner makes a link or says Yes to one: nothing is
+fetched and no relay is spoken to. With no friend and no link that can still be used, that ends again.
 
 ## Connecting
 

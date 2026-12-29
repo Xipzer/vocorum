@@ -27,7 +27,7 @@ const QUIETED = ['privateListener', 'copyAlerts', 'sharedServices', 'publicUrl',
 
 export function quiet<T extends { publicUrl?: unknown; updates?: unknown }>(config: T): T {
   const { privateListener: _p, copyAlerts: _c, sharedServices: _s, passes: _q, connect: _n, ...rest } = config as T & Record<string, unknown>
-  return { ...rest, publicUrl: null, updates: 'off' } as unknown as T
+  return { ...rest, connect: null, publicUrl: null, updates: 'off' } as unknown as T
 }
 
 // What is saved while the word is set, by a command in a shell where it was left as well: what `quiet` left out stays

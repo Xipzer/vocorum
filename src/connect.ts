@@ -25,6 +25,9 @@ import { Road, type Answer, type First } from './road.ts'
 import { road } from './road-fetch.ts'
 import { writeWhole } from './whole-file.ts'
 
+/** The relay of everybody whose config says nothing of Connect. Null: it is off for them. An address here is the whole switch: a hub
+ *  speaks to it only once its owner makes a link or says yes to one. */
+const RELAY_FOR_ALL: string | null = null
 /** In /client/state features: this hub can connect with another now. */
 export const CONNECT_FEATURE = 'connect-v1'
 /** It knows how, and its config has it off: said to who opens a link. */
@@ -71,6 +74,9 @@ export class Friends {
   private making: Promise<unknown> = Promise.resolve()
   private started = false
   private owed: NodeJS.Timeout | null = null
+  /** Until when a link may still bring somebody, and how many links and yeses are being made just now: the road stays for them. */
+  private linked = 0
+  private using = 0
   readonly box: FriendBox
   readonly calls: FriendCalls
   readonly jobs: FriendJobs
@@ -80,7 +86,10 @@ export class Friends {
   constructor(private readonly hub: Hub) { this.box = new FriendBox(hub, this); this.calls = new FriendCalls(hub, this); this.jobs = new FriendJobs(hub, this) }
 
   private get db() { return this.hub.store.db }
-  private get relay() { return this.hub.options.config.connect?.relays[0] ?? null }
+  /** The tests have one of their own. */
+  forAll = RELAY_FOR_ALL
+  /** `"connect": null` is off, whatever holds for everybody. */
+  private get relay() { const c = this.hub.options.config.connect; return c === null ? null : c?.relays ? c.relays[0] ?? null : this.forAll }
   private get root() { return this.hub.options.paths.root }
   /** Allowed by the config; the program it needs is fetched at the first link. */
   get on() { return this.started && this.relay !== null }
@@ -111,6 +120,7 @@ export class Friends {
     await endLeft(this.lock)
     await this.box.start()
     await this.jobs.start()
+    this.linked = Number((await this.db.execute('SELECT max(until) AS until FROM friend_links')).rows[0]?.['until'] ?? 0)
     if (await this.needed()) this.wake()
     this.owes()
   }
@@ -214,7 +224,7 @@ export class Friends {
 
   /** Whether the road has to stand: a friend, one who does not know yet that he is none, or a link somebody may use. */
   private async needed() {
-    if (this.all().some((f) => f.state === 'on' || f.untold > Date.now())) return true
+    if (this.using || this.all().some((f) => f.state === 'on' || f.untold > Date.now())) return true
     await this.old()
     return (await this.db.execute('SELECT 1 FROM friend_links WHERE used < places LIMIT 1')).rows.length > 0
   }
@@ -378,10 +388,10 @@ export class Friends {
     await this.save(f, { untold: Date.now() + TOLD })
     this.owes()
   }
-  /** Looks again when nobody has to be told any more. */
+  /** Looks again when nobody has to be told any more, and when the last link has had its day. */
   private owes() {
     if (this.owed) clearTimeout(this.owed)
-    const until = Math.max(0, ...this.all().map((f) => f.untold)) - Date.now()
+    const until = Math.max(this.linked, ...this.all().map((f) => f.untold)) - Date.now()
     this.owed = until > 0 ? setTimeout(() => void this.rest().catch((error) => console.error('[connect]', error)), Math.min(until + 1_000, DAY)).unref() : null
   }
 
@@ -412,6 +422,12 @@ export class Friends {
     return { links: await this.links(v) }
   }
 
+  /** What needs the road for its time: with nobody there after it, the road goes again. */
+  private async use<T>(what: () => Promise<T>) {
+    this.using++
+    try { return await what() } finally { this.using--; void this.rest().catch((error) => console.error('[connect]', error)) }
+  }
+
   private async link(v: Viewer, body: Record<string, unknown>) {
     const places = body['places'] ?? 1
     if (!Number.isInteger(places) || (places as number) < 1 || (places as number) > MOST_PLACES) throw new HttpError(400, `A link is for 1 to ${MOST_PLACES} people.`)
@@ -420,6 +436,7 @@ export class Friends {
     const peer = way.id ?? (await way.up())
     await this.old(MOST_LINKS - 1)
     await this.db.execute({ sql: 'INSERT INTO friend_links (hash, owner, until, places) VALUES (?, ?, ?, ?)', args: [hash(secret), v.userId, madeAt + DAY, places as number] })
+    this.linked = madeAt + DAY
     return { id: hash(secret).slice(0, 24), places, taken: [], link: connectLink({ peer, secret, madeAt, relay: this.relay!, name: await this.nameOf(v.userId) }), until: madeAt + DAY }
   }
 
@@ -435,6 +452,8 @@ export class Friends {
 
   private async yes(v: Viewer, body: Record<string, unknown>) {
     if (this.full) throw new HttpError(409, `You can be connected with up to ${MOST_FRIENDS} people.`)
+    // One that is no good starts nothing. Whether it is his own is known only once the road is up.
+    this.read(body)
     const way = await this.stand()
     await way.up()
     const link = this.read(body), first: First = { secret: link.secret, name: await this.nameOf(v.userId) }
@@ -486,8 +505,8 @@ export class Friends {
     if (!this.hub.access.isHubOwner(v.userId) || !this.on) throw new HttpError(404, 'Not found')
     const post = req.method === 'POST'
     if (pathname === '/client/friends' && req.method === 'GET') return { friends: await Promise.all(this.of(v.userId).map((f) => this.shown(f))) }
-    if (pathname === '/client/friends' && post) return this.yes(v, await readJson(req))
-    if (pathname === '/client/friends/link' && post) return this.link(v, await readJson(req))
+    if (pathname === '/client/friends' && post) { const body = await readJson(req); return this.use(() => this.yes(v, body)) }
+    if (pathname === '/client/friends/link' && post) { const body = await readJson(req); return this.use(() => this.link(v, body)) }
     // Those that still have their day: how many places, and who came. The link itself is kept nowhere.
     if (pathname === '/client/friends/link' && req.method === 'GET') return { links: await this.links(v) }
     const made = match('/client/friends/link/:id', pathname)

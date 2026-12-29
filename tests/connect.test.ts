@@ -7,7 +7,7 @@ import { P } from '../src/access.ts'
 import { connectLink } from '../src/connect.ts'
 import { connectLinkIn } from '../src/connect-words.ts'
 import { maskSecrets } from '../src/mask-secrets.ts'
-import { waitFor } from './helpers.ts'
+import { pairedDevice, startTestHub, waitFor } from './helpers.ts'
 import { fakeRelay } from './pass-kit.ts'
 import { roadFolders } from './road-kit.ts'
 
@@ -54,6 +54,48 @@ test('the link is found in what was copied with it, and what is none says so', (
   for (const text of [link, `Paste this:\n${link}\nSee you`, `“${link}”`, `‘${link}’.`, `(${link})`, `<${link}>`, link.replace('vocorum', 'Vocorum'), `${made('Sam', 3_600_000)}\n${link}`, `${link} ${made('Sam', 3_600_000)}`,
     folded(76).join('\n'), [...folded(70, '> '), '> See you'].join('\r\n'), [...folded(64), '', 'Sent from a phone'].join('\n')]) expect(connectLinkIn(text), text).toBe(link)
   for (const text of ['', 'Paste this in Vocorum', link.slice(0, 90), 'vocorum://pair?h=hub.example', `vocorum://connect/a${'\na'.repeat(3_000_000)}`, `https://example.com/${link.slice(18)}`]) expect(connectLinkIn(text), text.slice(0, 99)).toBeNull()
+})
+
+test('on for everybody: nothing is fetched and no relay is spoken to before he makes a link or says yes, nor after the last one is over', { timeout: 90_000 }, async () => {
+  const meets = await fakeRelay(), t = await startTestHub(), ann = await side('Ann', meets.url, folders.dir)
+  let fetched = 0
+  const on = async () => {
+    delete t.hub.options.config.connect
+    t.hub.friends.forAll = meets.url
+    t.hub.friends.program = async () => { fetched++; return folders.dir }
+    await t.hub.friends.start()
+  }
+  const spoken = async (n: number) => { await new Promise((r) => setTimeout(r, 1000)); expect([fetched, meets.here().length]).toEqual([n, n ? expect.any(Number) : 0]) }
+  try {
+    // Off, as it is for everybody today, and by the word of the config whatever holds for everybody.
+    await t.hub.friends.start(); expect(t.hub.friends.on).toBe(false)
+    t.hub.friends.forAll = meets.url; t.hub.options.config.connect = null
+    await t.hub.friends.start(); expect(t.hub.friends.on).toBe(false)
+    await on(); expect(t.hub.friends.on).toBe(true)
+    const me = await pairedDevice(t.hub, 'phone'), yes = (link: string) => me.fetch('/client/friends', { method: 'POST', json: { link } })
+    await me.json('/client/friends'); await me.json('/client/friends/link')
+    const old = connectLink({ peer: 'ab'.repeat(32), secret: crypto.randomBytes(32).toString('base64url'), madeAt: Date.now() - 2 * 86_400_000, relay: meets.url, name: 'Old' })
+    expect((await yes(old)).status).toBe(410)
+    await spoken(0)
+    // Looked at is not yes. A yes that comes to nothing leaves nothing behind.
+    const { link, id } = await ann.device.json('/client/friends/link', { method: 'POST', json: {} })
+    await me.json('/client/friends/look', { method: 'POST', json: { link } })
+    expect(fetched).toBe(0)
+    await ann.device.json(`/client/friends/link/${id}`, { method: 'DELETE' })
+    await waitFor(() => meets.here().length === 0, { timeout: 20_000 })
+    expect([410, 504]).toContain((await yes(link)).status)
+    expect(fetched).toBe(1)
+    await waitFor(() => meets.here().length === 0, { timeout: 20_000 })
+    // His own link holds the road for its day, and not longer.
+    await me.json('/client/friends/link', { method: 'POST', json: {} })
+    await waitFor(() => meets.here().length === 1, { timeout: 20_000 })
+    await t.hub.store.db.execute({ sql: 'UPDATE friend_links SET until = ?', args: [Date.now() + 1500] })
+    Object.assign(t.hub.friends, { linked: Date.now() + 1500 }); (t.hub.friends as unknown as { owes(): void }).owes()
+    await waitFor(() => meets.here().length === 0, { timeout: 20_000 })
+    await t.hub.friends.stop(); await on()
+    await spoken(2)
+    expect(meets.here()).toEqual([])
+  } finally { await t.cleanup(); await ann.t.cleanup(); await meets.stop() }
 })
 
 test('both have a link of the other and say yes at the same moment: one chat each', { timeout: 60_000 }, async () => {
