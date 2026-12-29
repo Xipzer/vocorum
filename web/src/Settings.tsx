@@ -2816,16 +2816,11 @@ function DeletePage({ state, channel }: { state: HubState; channel: Channel }) {
   const threads = state.threads.filter((t) => t.parent_id === channel.id)
   const kind = thread ? 'thread' : channel.type === 4 ? 'category' : 'channel'
   const title = deleteWord(channel)
-  // Where he goes from the one he deletes: a thread's channel; from a channel, the first of its server.
-  const home = channel.guild_id ?? state.guild.id
-  const next = thread ? channel.parent_id : state.channels.filter((c) => c.type === 0 && c.id !== channel.id && (c.guild_id ?? state.guild.id) === home)
-    .sort((a, b) => (a.position ?? 0) - (b.position ?? 0))[0]?.id
+  const next = store.chatAfter(channel)
   const deleting = usePressed()
   const remove = () => void deleting.press(() =>
     feedback.run(async () => {
-      await api.deleteChannel(channel.id)
-      for (const t of threads) store.apply('THREAD_DELETE', { id: t.id })
-      store.apply('CHANNEL_DELETE', { id: channel.id })
+      await store.deleteChannel(channel, threads)
       if (location.hash === `#/c/${channel.id}` || threads.some((t) => location.hash === `#/c/${t.id}`)) goTo(next ? `#/c/${next}` : '#')
     }))
   return (

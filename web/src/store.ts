@@ -3588,9 +3588,32 @@ class Store {
       gone[c.id] = c.parent_id && THREAD_TYPES.has(c.type) && listed.has(c.parent_id) ? c.parent_id : null
       if (this.shown.has(c.id)) open = true
     }
-    if (!Object.keys(gone).length) return
+    if (Object.keys(gone).length) this.leave(gone, isGuest(after) || !open)
+  }
+  private leave(gone: Record<string, string | null>, quietly: boolean) {
     this.set({ withdrawn: gone })
-    if (open && !isGuest(after)) this.fail('That conversation is no longer available to you.')
+    if (!quietly) this.fail('That conversation is no longer available to you.')
+  }
+
+  /** Where he goes from a chat that is deleted: from a thread to its channel, from a channel to the first of its server. */
+  chatAfter(gone: Channel): string | null {
+    const state = this.data.state
+    if (!state || isDm(gone)) return null
+    if (THREAD_TYPES.has(gone.type)) return byId(state.channels, gone.parent_id ?? '')?.id ?? null
+    const home = gone.guild_id ?? state.guild.id
+    return state.channels.filter((c) => c.type === 0 && c.id !== gone.id && (c.guild_id ?? state.guild.id) === home)
+      .sort((a, b) => (a.position ?? 0) - (b.position ?? 0))[0]?.id ?? null
+  }
+  private deleting = new Set<string>()
+  /** He deletes a chat, with the threads in it. */
+  async deleteChannel(channel: Channel, threads: Channel[]) {
+    const ids = [...threads.map((t) => t.id), channel.id]
+    for (const id of ids) this.deleting.add(id)
+    try {
+      await api.deleteChannel(channel.id)
+      for (const t of threads) this.apply('THREAD_DELETE', { id: t.id })
+      this.apply('CHANNEL_DELETE', { id: channel.id })
+    } finally { for (const id of ids) this.deleting.delete(id) }
   }
 
   // A chat the lists do not have, asked for by id (#/c/<id>): kept apart from them, so it shows
@@ -4262,7 +4285,9 @@ class Store {
       case 'THREAD_DELETE':
       case 'CHANNEL_DELETE': {
         this.taken.set(d.id, this.losses(d.id) + 1)
-        const state = this.data.state
+        const state = this.data.state, gone = this.channel(d.id)
+        // His own is left by who deletes it (Settings). Under another's hand, or an agent's, he is taken on as from one withdrawn.
+        if (gone && !this.deleting.has(d.id) && this.shown.has(d.id)) this.leave({ [d.id]: this.chatAfter(gone) }, isGuest(state!))
         if (state) this.set({ state: {
           ...state,
           channels: state.channels.filter(c => c.id !== d.id),

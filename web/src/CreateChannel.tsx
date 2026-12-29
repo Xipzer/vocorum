@@ -36,7 +36,9 @@ export function CreateChannelDialog({ guildId, category = false, parent: given, 
   const { value: { name, type, secret, plan, into }, change, send, cancel, waiting } = useKept(`${category ? 'category' : 'channel'}:${guildId}:${given?.id ?? ''}:${copy?.id ?? ''}${machine ? `:${machine}` : ''}`, () => ({
     name: copy?.name ?? '', type: TYPES.find((t) => Number(t.id) === copy?.type)?.id ?? ('0' as TypeId), secret: false, plan: null as AgentPlan, into: '',
   }), newChannelsIn(guildId))
-  const parent = given ?? categories?.find((c) => c.id === into)
+  // Its category can be deleted meanwhile: then it is made outside of any, where the others of it went.
+  const under = useStore((d) => given && (!d.state || d.state.channels.some((c) => c.id === given.id)) ? given : undefined)
+  const parent = under ?? categories?.find((c) => c.id === into)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   // Cancelled while the hub was still creating it: it exists, but nobody is taken there.
@@ -92,7 +94,7 @@ export function CreateChannelDialog({ guildId, category = false, parent: given, 
   return (
     <Dialog
       title={`Create ${what}`}
-      sub={given && !category ? `in ${inSentence(given.name ?? '')}` : undefined}
+      sub={under && !category ? `in ${inSentence(under.name ?? '')}` : undefined}
       className="create-channel"
       onClose={() => { cancel(); onClose() }}
       onSubmit={create}
