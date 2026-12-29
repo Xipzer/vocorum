@@ -93,11 +93,12 @@ export function FirstSteps({ connected = false, folds = false, home = null }: { 
     ...(!health || none ? [{ icon: 'server' as const, title: 'Copy setup instructions', note: 'For an agent on the hub computer. Requires Kimaki.', copies: MACHINE, run: () => copy(MACHINE) }] : []),
   ]
   const steps: { icon: IconName; title: string; note: ReactNode; short?: string; run: () => void; copies?: string }[] = [
-    ...(native ? [] : [{ icon: 'monitor' as const, title: 'Get the Vocorum app', note: 'For this computer and your phone', run: () => sessionActions.settings?.('add-device') }]),
+    // A phone in its browser has it all already.
+    ...(native || isPhone() ? [] : [{ icon: 'monitor' as const, title: 'Get the Vocorum app', note: 'For this computer and your phone', run: () => sessionActions.settings?.('add-device') }]),
     ...(owner && !connect && !connected ? machine : []),
-    ...(!native ? [] : isPhone()
+    ...(isPhone()
       ? [{ icon: 'handset' as const, title: 'Add a device', note: 'Sign in to this hub on another device', run: () => sessionActions.settings?.('add-device') }]
-      : [{ icon: 'handset' as const, title: 'Add your phone', note: 'Use Vocorum on another device too', run: () => sessionActions.settings?.('add-device') }]),
+      : !native ? [] : [{ icon: 'handset' as const, title: 'Add your phone', note: 'Use Vocorum on another device too', run: () => sessionActions.settings?.('add-device') }]),
     ...(projects ? [{ icon: 'folder' as const, title: 'New project', short: 'a project', note: 'For lasting work, a channel of its own', run: () => setProject(here) }] : []),
     // The hub reads his server list with a Discord app; without one Setup and health has nothing of Discord.
     ...(!owner ? [] : move ? [{ icon: 'download' as const, title: 'Move from Discord', short: 'Discord', note: move.line, run: move.press ?? openHealth }]
