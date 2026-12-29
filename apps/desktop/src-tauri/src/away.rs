@@ -1237,6 +1237,7 @@ mod system {
         super::over(&which, status, sent, waited);
         super::tell(&which, &line);
       }
+      News::Line(which, line) => super::tell(&which, &line),
     });
   }
 

@@ -199,6 +199,50 @@ export async function left(kit: Kit, sh: (script: string) => string) {
       return `${gone}, all three begun after ${begun} s, in the chat after ${took} s, woken ${woken} times; ${carried()}`
     })
 
+    // A second request waits beside each of iOS's (AwayNet.swift). It must not end one that is only slow.
+    if (way === 'another app in front') await test(`three photos of 6 MB over a slow line that holds, ${way}`, async () => {
+      line.is(WEAK)
+      const text = `SLOW ${way}`
+      await box.write(text); await box.library('Photo', 3, 2); await sendAndLeave(way, box.press)
+      let woken = 0
+      const took = await within(text, 400, () => inChat(text)).finally(() => { woken = wakings(); return back(way) })
+      const lines = said(), carriedAll = ups.at(-1)!.bytes; await once(text)
+      assert.deepEqual((await files(text)).sort(), [...large].sort())
+      assert.equal(lines.filter((l) => l.includes('second request')).length, 0, lines.join(' | '))
+      assert.deepEqual(words('the second requests').map((l) => /dropped/.test(l.text)), [true])
+      assert.ok(carriedAll < 1.35 * 3 * 6_051_148, `${carriedAll} bytes went up`)
+      return `in the chat after ${took} s, woken ${woken} times; ${carried()}`
+    })
+
+    // Under iOS the line stands still and nobody hears of it: the second ones take over. He was back in between, and gone again
+    // at once; or iOS ends the app right after, and the line breaks once more.
+    if (way === 'another app in front') for (const then of ['he was back and gone again at once', 'iOS ends the app then']) await test(`three photos of 6 MB, and the line stands still, ${then}`, async () => {
+      line.is(250_000)
+      const text = `STILL ${then}`, ends = then.startsWith('iOS'), chosen = () => words('the second requests').map((l) => l.text)
+      await box.write(text); await box.library('Photo', 3, 2); await sendAndLeave(way, box.press)
+      if (!ends) { await sleep(8000); sh('xcrun simctl launch "$udid" dev.xipz.vocorum >/dev/null; xcrun simctl launch "$udid" com.apple.Preferences >/dev/null') }
+      await sleep(40_000)
+      const still = line.up()
+      line.stuck(true)
+      try { await until('the second ones asked', () => chosen().length > 0, 200) } finally { line.stuck(false) }
+      const after = Math.round((Date.now() - at) / 1000), passed = line.up() - still
+      if (ends) { await sleep(3000); kill(); await sleep(2000); line.gone(true); setTimeout(() => line.gone(false), 3000) }
+      let woken = 0
+      const took = await within(text, 500, () => inChat(text)).finally(async () => {
+        woken = wakings()
+        if (!ends) return back(way)
+        await stop(); await start(true); await signedIn()
+        await on('own', `(location.hash = '#/c/${work}', 1)`)
+      })
+      const lines = said(), all = ups.at(-1)!.bytes; await once(text)
+      assert.deepEqual((await files(text)).sort(), [...large].sort())
+      // The line breaks once more after iOS ended the app: the new start may have to choose again.
+      assert.match(chosen()[0]!, /[1-3] take over/); assert.ok(chosen().length <= (ends ? 2 : 1), chosen().join(' | '))
+      const what = `${chosen()[0]}; asked by ${after} s after Send, ${passed} bytes while it stood still; in the chat after ${took} s, woken ${woken} times; ${Math.round(all / 1000)} kB in all`
+      assert.ok(all < 2.2 * 3 * 6_051_148, `${what}: ${lines.join(' | ')}`)
+      return what
+    })
+
     // The app sends it for as long as iOS lets it, and iOS the rest; the second time the line breaks while iOS has it.
     const breaks = way === 'the phone locked'
     await test(`a film of 200 MB${breaks ? ', and the line breaks after 40 s' : ''}, ${way}`, async () => {
@@ -325,6 +369,16 @@ export async function left(kit: Kit, sh: (script: string) => string) {
     await box.write(text); await box.library('Photo', 3, 2); await sendAndLeave(way, box.press)
     await back(way); await sleep(1000)
     await until('Cancel', () => box.cancel(text))
+    // The words are in the box at once, the files a moment later.
+    const again = Date.now(), inBox = () => on<number>('own', `document.querySelectorAll('.upload-row > .upload-thumb').length`)
+    while (Number(await inBox()) < 3 && Date.now() - again < 15_000) await sleep(100)
+    const lay = Number(await inBox())
+    if (lay !== 3) {
+      const words = await on<string>('own', `document.querySelector('.composer textarea').value`), row = await box.rows(text)
+      await sleep(30_000)
+      assert.fail(`${lay} of three in the box again after 15 s, ${await inBox()} after 45 s; the words there: ${words?.includes(text)}; in the chat still: ${row.length}`)
+    }
+    const took = Date.now() - again
     // They are his again to send or not, and go up while they lie in the box: out of it, nothing is left to send.
     assert.equal(await box.empty(), 3)
     await sleep(3000)
@@ -338,7 +392,7 @@ export async function left(kit: Kit, sh: (script: string) => string) {
     assert.ok(more < 100_000, `${more} bytes went up after he took it back; begun at the hub and not over: ${then} as he left`)
     assert.deepEqual([then, await open() - had], [0, 0], 'begun at the hub and not over, as he left and now')
     assert.equal(sh('find config/away -name "*.rest" 2>/dev/null | wc -l').trim(), '0')
-    return `${more} bytes went up in the 45 s after`
+    return `in the box again after ${took} ms; ${more} bytes went up in the 45 s after`
   })
 
   await test('photos taken back with no line, and the app ends: the hub lets go of them once the app is there again', async () => {

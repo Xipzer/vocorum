@@ -18,6 +18,10 @@ const open = new Set<net.Socket>()
 let flowed = 0
 /** No line at all: what is open breaks, and nothing new is taken. */
 let dead = false
+/** Every connection stands but carries no more than its beginning: nobody is told that it is broken. */
+let stuck = false
+const BEGINNING = 20_000
+const held = new Set<() => void>()
 /** Where the line leads instead, for a while. */
 let elsewhere = 0
 
@@ -27,13 +31,20 @@ export async function slowed(port: number) {
     if (dead) return void from.destroy()
     const to = net.connect(elsewhere || port, '127.0.0.1')
     open.add(from)
+    let had = 0
     from.on('data', (bytes) => {
-      flowed += bytes.length
-      to.write(bytes)
       from.pause()
-      const now = Date.now(), ms = (bytes.length / rate) * 1000
-      if (taken !== null) taken = Math.max(now, taken) + ms
-      setTimeout(() => from.resume(), taken === null ? ms : taken - now)
+      const on = () => {
+        held.delete(on)
+        flowed += bytes.length
+        had += bytes.length
+        to.write(bytes)
+        const now = Date.now(), ms = (bytes.length / rate) * 1000
+        if (taken !== null) taken = Math.max(now, taken) + ms
+        setTimeout(() => from.resume(), taken === null ? ms : taken - now)
+      }
+      if (stuck && had > BEGINNING) held.add(on)
+      else on()
     })
     to.pipe(from)
     const end = () => { open.delete(from); from.destroy(); to.destroy() }
@@ -50,6 +61,7 @@ export const line = {
   /** All that went up over it so far. */
   up: () => flowed,
   cut: cutLines,
+  stuck(is: boolean) { stuck = is; if (!is) for (const on of [...held]) on() },
   gone(is: boolean) { dead = is; if (is) cutLines() },
   /** Another computer answers at the hub's address; 0: the hub again. */
   leads(port: number) { elsewhere = port; cutLines() },
