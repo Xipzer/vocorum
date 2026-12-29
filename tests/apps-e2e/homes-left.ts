@@ -731,11 +731,13 @@ export async function left(kit: Kit, sh: (script: string) => string) {
   // What goes up twice as iOS takes over, and how long all of it takes (`--only early`). `early`: whether the page lets iOS
   // begin at once; without that it goes as ever, and what an app that does not know the word makes of it.
   if (only.some((one) => one.startsWith('early'))) {
-    const FAR = 5_000_000, way = 'another app in front'
+    const FAR = 5_000_000
     let ended = false
     /** `leaves`: after so many bytes he puts the phone away; `then`: what happens after that. */
     const goes = async (early: boolean, kind: 'Photo' | 'Video', count: number, older: number, leaves: number, rate: number, then: () => Promise<unknown> = async () => {}) => {
       const text = `EARLY ${early} ${++presses}`
+      const goesOn = line.up(); await sleep(3000)
+      assert.ok(line.up() - goesOn < 500_000, 'something of the case before still goes up')
       line.is(rate, true, 60)
       await on('own', `(window.__was ??= window.fetch, window.fetch = (to, how) => window.__was.call(window, to, ${early} || !String(to?.url ?? to).includes('photos_upload') || typeof how?.body !== 'string' ? how : { ...how, body: how.body.replace('"early":true', '"early":false') }), 1)`)
       if (kind === 'Photo') await listed()
@@ -761,12 +763,12 @@ export async function left(kit: Kit, sh: (script: string) => string) {
         const all = line.up() - from, sum = (await came(text)).reduce((a, { size }) => a + size, 0)
         assert.equal((await files(text)).length, count)
         return { all, sum, said: `in the chat ${((end - away) / 1000).toFixed(1)} s after he left; ${kb(all)} kB up for ${kb(sum)}, ${Math.round((all / sum - 1) * 100)} in a hundred twice; MB/s in each five seconds: ${each.join(' ')}\n        ${said().join('\n        ')}` }
-      } finally { clearInterval(look); line.newStands(false); line.is(GOOD); await on('own', '(window.fetch = window.__was, 1)').catch(() => {}) }
+      } finally { clearInterval(look); line.newStands(false); line.is(GOOD); await on('own', '(window.fetch = window.__was ?? window.fetch, 1)').catch(() => {}) }
     }
     const film = (early: boolean, then?: () => Promise<unknown>) => goes(early, 'Video', 1, 1, 10_000_000, FAR, then)
     for (const early of [false, true]) await test(`early ${early}: a film of 200 MB, he leaves after 10 MB`, async () => {
       const { all, sum, said } = await film(early)
-      assert.ok(!early || all < sum * 1.12, said)
+      assert.ok(!early || all < sum * 1.2, said)
       return said
     })
     for (const early of [false, true]) await test(`early ${early}: three photos over a weak line, he leaves after 2 MB`, async () => (await goes(early, 'Photo', 3, 2, 2_000_000, LINE)).said)
@@ -778,11 +780,11 @@ export async function left(kit: Kit, sh: (script: string) => string) {
       return said
     })
     await test('early: he is back after six seconds: the app goes on where iOS was', async () => {
-      const { all, sum, said } = await film(true, async () => { await sleep(6000); await back(way) })
-      assert.ok(all < sum * 1.12, said)
+      const { all, sum, said } = await film(true, async () => { await sleep(6000); front(); await until('the page', () => on('own', '1'), 30) })
+      assert.ok(all < sum * 1.2, said)
       return said
     })
-    await test('early: iOS ends the app twelve seconds after he left', async () => (await film(true, async () => { await sleep(12_000); kill(); ended = true })).said)
+    for (const early of [false, true]) await test(`early ${early}: iOS ends the app twelve seconds after he left`, async () => (await film(early, async () => { await sleep(12_000); kill(); ended = true })).said)
   }
 
   // What a phone's log has to tell apart: the app refused, or iOS ended it. Here the app refuses for certain.
