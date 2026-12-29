@@ -15,7 +15,8 @@ export function englishFor(language: string) {
   return parts.indexOf('month') < parts.indexOf('day') ? 'en-US' : 'en-GB'
 }
 export const ENGLISH = englishFor(own)
-const numbers = new Intl.NumberFormat(ENGLISH)
+// Figures alone are in one way for all, as the money and the sizes are and the hub's own: "1,234.5" is "1 234,5" in South Africa's.
+const numbers = new Intl.NumberFormat('en-GB')
 /** A number: "1,234". */
 export const numberText = (n: number) => numbers.format(n)
 /** The time zone of this device: "Europe/London". */
