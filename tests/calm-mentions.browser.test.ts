@@ -392,10 +392,11 @@ test.skipIf(!behaviour)('phone: who and when, then the first line; nothing runs 
   await line.waitFor()
   const [author, text] = await Promise.all([line.locator('.notif-line').boundingBox(), line.locator('.notif-quote').boundingBox()])
   expect(text!.y).toBeGreaterThan(author!.y + 10)
-  // The time has its own space, even when a sentence is long; the quote runs to the row's end.
+  // The time stands after the sentence, on its last line; the quote runs to the row's end.
   const [box, time] = await Promise.all([line.boundingBox(), line.locator('.notif-ago').boundingBox()])
   expect(box!.x + box!.width - (text!.x + text!.width)).toBeLessThanOrEqual(24)
-  expect(time!.x).toBeGreaterThanOrEqual(author!.x + author!.width)
+  expect(time!.x + time!.width).toBeLessThanOrEqual(author!.x + author!.width)
+  expect(Math.abs(time!.y + time!.height - author!.y - author!.height)).toBeLessThanOrEqual(3)
   expect(time!.y).toBeLessThan(text!.y)
   // No button is drawn on a row: each has only its Actions for a keyboard or VoiceOver, drawn nowhere (HoldRow).
   // Asked of all rows at once: the ones below the screen come a moment later.

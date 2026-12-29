@@ -58,8 +58,8 @@ export function NotificationItem({ id, avatar, who, did, where, at, children, wo
           onKeyDown={(e) => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); onOpen() } }}>
           <span className="notif-avatar" aria-hidden="true">{avatar}</span>
           <span className="notif-head">
-            <span className="notif-line">{inSentence(who)} <b>{did}</b>{where ? <> {inSentence(where)}</> : null}{wordless ? '' : ':'}</span>
-            {age && <time className="notif-ago num" dateTime={typeof at === 'number' ? new Date(at).toISOString() : at}>{age}</time>}
+            <span className="notif-line">{inSentence(who)} <b>{did}</b>{where ? <> {inSentence(where)}</> : null}{wordless ? '' : ':'}
+              {age && <time className="notif-ago num" dateTime={typeof at === 'number' ? new Date(at).toISOString() : at}>{age}</time>}</span>
           </span>
           {wordless ? children : <span className="notif-quote" dir="auto">{children}</span>}
         </div>

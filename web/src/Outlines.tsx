@@ -77,7 +77,7 @@ const Linked = ({ i }: { i: number }) => (
 )
 const Notice = ({ i }: { i: number }) => (
   <div className="notif"><div className="notif-open"><span className="notif-avatar"><Face size="panel" /></span>
-    <span className="notif-head"><span className="notif-line">{said(i % 2 ? 1 : 0)}</span><span className="notif-ago num"><Unread of="4h" /></span></span>
+    <span className="notif-head"><span className="notif-line">{said(i % 2 ? 1 : 0)}<span className="notif-ago num"><Unread of="4h" /></span></span></span>
     <span className="notif-quote">{said(i + 1)}</span></div></div>
 )
 const Member = ({ i }: { i: number }) => <div className="member"><span className="member-avatar"><Face size="panel" /></span><span className="member-name"><span className="member-line"><b>{one(['Harbour', 'Sam', 'Studio', 'Workstation'], i)}</b></span></span></div>

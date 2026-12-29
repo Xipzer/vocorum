@@ -54,16 +54,22 @@ for (const width of [390, 430])
         return {
           avatar: [Math.round(avatar.left - box.left), Math.round(avatar.width), Math.round(avatar.height), getComputedStyle(el.querySelector('.notif-avatar .avatar')!).borderRadius !== '0px'],
           verb: el.querySelector('.notif-line b')?.textContent, tone: el.getAttribute('data-tone'),
-          sentence: /mentioned you in .+ - #website:$/.test(el.querySelector('.notif-line')!.textContent!.trim()),
+          sentence: /mentioned you in .+ - #website:(now|\d+[mhd])$/.test(el.querySelector('.notif-line')!.textContent!.trim()),
           ago: /^(now|\d+[mhd])$/.test(el.querySelector('.notif-ago')!.textContent!),
-          agoRight: Math.round(box.right - el.querySelector('.notif-ago')!.getBoundingClientRect().right),
+          // Straight after the last of its words, also where they take two lines; at the start of a line where that one is full.
+          agoAfter: (() => {
+            const line = el.querySelector('.notif-line')!, ago = line.querySelector('.notif-ago')!, words = document.createRange()
+            words.setStart(line, 0); words.setEndBefore(ago)
+            const last = [...words.getClientRects()].at(-1)!, time = ago.getBoundingClientRect()
+            return time.top >= last.bottom - 2 ? Math.abs(time.left - line.getBoundingClientRect().left) <= 9 : Math.abs(time.left - last.right - 8) <= 1
+          })(),
           buttons: el.querySelectorAll('button:not(.hold-row-a11y)').length,
           lines: Math.round(q.height / parseFloat(getComputedStyle(quote.querySelector('.markdown') ?? quote).lineHeight)),
           clamped: quote.scrollHeight > quote.clientHeight,
           rendered: quote.querySelector('strong') !== null && !quote.textContent!.includes('**'),
         }
       })
-      expect(g).toEqual({ avatar: [24, 48, 48, true], verb: 'mentioned you in', tone: null, sentence: true, ago: true, agoRight: 17, buttons: 0, lines: 10, clamped: true, rendered: true })
+      expect(g).toEqual({ avatar: [24, 48, 48, true], verb: 'mentioned you in', tone: null, sentence: true, ago: true, agoAfter: true, buttons: 0, lines: 10, clamped: true, rendered: true })
       // A hold: its sheet, Remove Notification first when the hub can remove it.
       const face = row.locator('.notif-open')
       const b = (await face.boundingBox())!

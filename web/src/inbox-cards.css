@@ -127,7 +127,8 @@ html:not([data-desktop]) .inbox-panel .panel-body:not(.notifications) > .plan-li
 .notif-head { display: flex; align-items: flex-start; gap: 12px; min-width: 0; }
 .notif-line { flex: 1; min-width: 0; font: 400 16px/20px var(--font); color: var(--text-strong); overflow-wrap: anywhere; }
 .notif-line b { font-weight: 700; }
-.notif-ago { flex: none; font: 400 13px/20px var(--font); color: var(--text-muted); }
+/* Straight after the sentence, on its last line, as the time of every other row. */
+.notif-ago { display: inline-block; margin-inline-start: 8px; font: 400 13px/20px var(--font); color: var(--text-muted); }
 .notif-quote {
   grid-column: 2;
   display: -webkit-box;
