@@ -363,6 +363,26 @@ try {
     await until('the further one at the size of now', async () => { const r = await state('further'); return r?.seen === 'visible' && String(r.size) === String(small) })
   })
 
+  // Windows' web view asks nobody whether its window can be seen: it is told (crates/wry).
+  if (!ios) await check('in a minimised window every page is hidden, and at the return only the one in front is seen', async () => {
+    // Linux: the desktop says it to the window, and not every one does (WSLg, and Wayland to GTK 3).
+    if (linux && !run.sh('xprop -root _NET_SUPPORTED 2>/dev/null || true').includes('_NET_WM_STATE_HIDDEN')) return 'NOT SHOWN: this desktop does not tell a window that it is minimised'
+    for (const front of ['own', 'further'] as const) {
+      const behind = front === 'own' ? 'further' : 'own'
+      if (await seen(front) !== 'visible') await invoke(behind, 'hub_show', { id: front === 'own' ? 'own' : id })
+      await until(`the ${front} page in front`, async () => await seen(front) === 'visible' && await seen(behind) === 'hidden')
+      await sleep(500)
+      await invoke(front, 'window_control', { action: 'minimize' })
+      await until('both hidden', async () => await seen(front) === 'hidden' && await seen(behind) === 'hidden')
+      const { frames } = (await state(front))!; await sleep(2000)
+      assert.ok((await state(front))!.frames - frames <= 1, 'it draws for nobody')
+      await on('app', '0')
+      await until(`the ${front} page seen again`, async () => await seen(front) === 'visible' && await seen(behind) === 'hidden')
+      const drawn = (await state(front))!.frames
+      await until('it draws', async () => (await state(front))!.frames > drawn + 5)
+    }
+  })
+
   // What the app tells a page natively (Page.swift): each page has its own.
   if (ios) await check('each page is told its size and the keyboard, and of the way back to the app', async () => {
     const told = (page: Page) => on<string[]>(page, `[...['--app-width', '--app-height', '--kb-height'].map((n) => document.documentElement.style.getPropertyValue(n)), document.documentElement.dataset.kb]`)

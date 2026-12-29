@@ -289,7 +289,7 @@ mod os {
   use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
   use windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
   use windows::Win32::UI::WindowsAndMessaging::{
-    FindWindowExW, GetClientRect, GetForegroundWindow, GetParent, SetParent, SetWindowPos, ShowWindow, HWND_TOP, SIZE_MINIMIZED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+    FindWindowExW, GetClientRect, GetForegroundWindow, GetParent, IsIconic, SetParent, SetWindowPos, ShowWindow, HWND_TOP, SIZE_MINIMIZED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
     SWP_NOZORDER, SW_HIDE, SW_SHOWNA, WM_MOVE, WM_MOVING, WM_SETFOCUS, WM_SIZE,
   };
   use std::cell::RefCell;
@@ -322,7 +322,8 @@ mod os {
         let _ = SetParent(place, Some(host));
       }
       fill(&controller, place, host);
-      let _ = controller.SetIsVisible(true);
+      // In a minimised window it is told so as that comes back (crates/wry).
+      let _ = controller.SetIsVisible(!IsIconic(host).as_bool());
       let _ = ShowWindow(place, SW_SHOWNA);
       let _ = SetWindowPos(place, Some(HWND_TOP), 0, 0, 0, 0, SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE);
     }

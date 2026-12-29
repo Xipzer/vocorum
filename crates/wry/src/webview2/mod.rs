@@ -47,6 +47,35 @@ const MAIN_THREAD_DISPATCHER_SUBCLASS_ID: u32 = WM_USER + 0x66;
 static EXEC_MSG_ID: LazyLock<u32> =
   LazyLock::new(|| unsafe { RegisterWindowMessageA(s!("Wry::ExecMsg")) });
 
+thread_local! {
+  /// Every web view of this thread, by the window wry made for it. The app may have moved that into another window since.
+  static PAGES: RefCell<Vec<(HWND, ICoreWebView2Controller)>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Whether the window that `hwnd` stands in is minimised.
+fn minimized(hwnd: HWND) -> bool {
+  unsafe { IsIconic(GetAncestor(hwnd, GA_ROOT)).as_bool() }
+}
+
+/// `window` was minimised or came back. WebView2 does not look: a page goes on as visible until it is told, those that stand
+/// in the window as guests too. One whose own window is hidden (`set_visible`) stays as it is.
+unsafe fn tell_pages(window: HWND, minimized: bool) {
+  // A copy: WebView2 may come back here from within.
+  let pages = PAGES.with_borrow(|pages| pages.clone());
+  for (place, controller) in pages {
+    unsafe {
+      let own = WINDOW_STYLE(GetWindowLongPtrW(place, GWL_STYLE) as u32);
+      if GetAncestor(place, GA_ROOT) != window || !own.contains(WS_VISIBLE) {
+        continue;
+      }
+      let mut visible = BOOL::default();
+      if controller.IsVisible(&mut visible).is_ok() && visible.as_bool() == minimized {
+        let _ = controller.SetIsVisible(!minimized);
+      }
+    }
+  }
+}
+
 impl From<webview2_com::Error> for Error {
   fn from(err: webview2_com::Error) -> Self {
     Error::WebView2Error(err)
@@ -75,6 +104,12 @@ pub(crate) struct InnerWebView {
 
 impl Drop for InnerWebView {
   fn drop(&mut self) {
+    // A web view can go as late as its thread, whose own storage may be gone by then: nothing here may panic.
+    let _ = PAGES.try_with(|pages| {
+      if let Ok(mut pages) = pages.try_borrow_mut() {
+        pages.retain(|(place, _)| *place != self.hwnd);
+      }
+    });
     let _ = unsafe { self.controller.Close() };
     if self.is_child {
       let _ = unsafe { DestroyWindow(self.hwnd) };
@@ -170,6 +205,7 @@ impl InnerWebView {
       DragDropController::new(hwnd, handler)
     });
 
+    PAGES.with_borrow_mut(|pages| pages.push((hwnd, controller.clone())));
     let w = Self {
       id,
       parent: RefCell::new(parent),
@@ -642,7 +678,7 @@ impl InnerWebView {
     }
 
     unsafe {
-      controller.SetIsVisible(attributes.visible)?;
+      controller.SetIsVisible(attributes.visible && !minimized(parent))?;
 
       if attributes.focused {
         // Ignore this error since it fails when the window is minimized
@@ -1356,7 +1392,10 @@ impl InnerWebView {
   ) -> LRESULT {
     unsafe {
       match msg {
-        WM_SIZE if wparam.0 != SIZE_MINIMIZED as usize => {
+        WM_SIZE if wparam.0 == SIZE_MINIMIZED as usize => tell_pages(hwnd, true),
+
+        WM_SIZE => {
+          tell_pages(hwnd, false);
           let controller = dwrefdata as *mut ICoreWebView2Controller;
 
           let Ok(PhysicalSize { width, height }) = Self::parent_bounds(hwnd) else {
@@ -1686,7 +1725,9 @@ impl InnerWebView {
         },
       );
 
-      self.controller.SetIsVisible(visible)?;
+      self
+        .controller
+        .SetIsVisible(visible && !minimized(self.hwnd))?;
     }
 
     Ok(())
