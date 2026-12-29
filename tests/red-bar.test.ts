@@ -35,6 +35,7 @@ const RED_EDGES = {
   'first/first.css: .code-field[data-bad] .code-place': 'the places of a code that was wrong',
   'settings.css: .settings-danger': 'what cannot be taken back, in Settings',
   "styles/03-user-panel.css: :root[data-recording='failed'] .recording-mark": 'the light of a recording that stopped',
+  'styles/17-links-new-divider.css: .new-divider': 'the line over what is new',
   'styles/33-slash-commands.css: .slash-pill.missing': "a command's part that is not filled in",
 }
 test('nothing else is drawn with a red outline or a red side', () => {
