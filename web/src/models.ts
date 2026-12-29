@@ -241,21 +241,6 @@ export function switchesDirect(threadId: string) {
   return store.commandsFor(threadId).some((c) => c.name === 'model' && c.options?.some((o) => o.name === 'model'))
 }
 
-// Thread-specific and read-only. A project catalogue can put a sibling's
-// model first. Older bots that only return search matches cannot vouch for it.
-export async function selectedModel(threadId: string): Promise<ThreadModel | undefined> {
-  if (!switchesDirect(threadId)) return
-  const viewer = store.viewerGuard()
-  const { accessVersion, viewerVersion } = store.data
-  const result = await api.autocomplete(threadId, 'model', [{ name: 'model', type: 3, value: ':current:' }], 'model')
-  if (!viewer() || accessVersion !== store.data.accessVersion || viewerVersion !== store.data.viewerVersion || result.choices.length !== 1) return
-  const choice = result.choices[0]!
-  if (!('current_effort' in choice) || typeof choice.current_effort !== 'string' || !/^[\w.-]{1,40}$/.test(choice.current_effort)) return
-  if (typeof choice.value !== 'string' || !/^[\w.:-]+\/[\w.:/-]+$/.test(choice.value)) return
-  const { id, provider } = parseChoice(choice)
-  return { id, provider, effort: choice.current_effort }
-}
-
 // One list per project channel: a thread's bot answers for its project's folder.
 const keyOf = (threadId: string) => {
   const { state, sessions } = store.data

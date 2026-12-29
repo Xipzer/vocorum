@@ -6,6 +6,8 @@ import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { SessionSummary } from '../src/sessions.ts'
 import { behaviour, ready, startFold, type Fold, type Size } from './fold-kit.ts'
 import { pairedDevice, rewriteState, waitFor } from './helpers.ts'
+import { openDashboardTab } from './dashboard-tab.ts'
+import { kimakiModel } from './kimaki-model-bot.ts'
 
 let f: Fold, home: ThreadChannel
 /** What each does, and what every place calls it. */
@@ -277,4 +279,54 @@ test.skipIf(!behaviour)('a tablet: after a restart of the hub a page that stayed
     const fresh = await open(tablet, home.id)
     try { await lists(fresh) } finally { await fresh.context().close() }
   } finally { await old.context().close() }
+}, 180_000)
+
+test.skipIf(!behaviour)('an agent\'s model, its reasoning and how full its context is: the same in every place, after a switch, a compaction and a restart', async () => {
+  await kimakiModel(f.demo)
+  const { work } = at, says = async (...lines: string[]) => { for (const line of lines) await work.send(line) }
+  await says('-# *main ⋅ 2m 10s ⋅ 71% ⋅ claude-opus-5-5#high*')
+  const desk = await open('desktop', work.id), phone = await open('phone', work.id)
+  const menu = async () => {
+    const item = (name: string) => desk.locator('.sheet-item, [role^="menuitem"]').filter({ hasText: new RegExp(`^${name}`) }).first()
+    await item('Model').waitFor()
+    const said = await Promise.all(['Model', 'Reasoning', 'Context'].map(async (name) => (await item(name).count() ? (await item(name).innerText()).replace(name, '').replace(/[\s›]+/g, ' ').trim() : null)))
+    await desk.keyboard.press('Escape')
+    return said
+  }
+  const look = async (is: string[]) => {
+    await expect.poll(async () => Promise.all(['Model', 'Reasoning', 'Context'].map(async (name) => (await phone.locator('.agent-row', { has: phone.locator('.agent-name', { hasText: name }) }).locator('.agent-value').innerText()).trim())), { message: 'its page on a phone', timeout: 10_000 }).toEqual(is)
+    const row = desk.locator(`.sidebar .channel[data-nav="${work.id}"]`)
+    await row.hover()
+    const card = desk.locator('.thread-peek:not(.out)', { hasText: KINDS.work[0] })
+    await card.waitFor()
+    expect([await card.locator('.thread-peek-model-name').innerText(), await card.locator('.thread-peek-level').innerText()], 'the card beside its row').toEqual(is.slice(0, 2))
+    await row.click({ button: 'right' })
+    expect((await menu()).slice(0, 2), 'the menu of its row').toEqual(is.slice(0, 2))
+    await desk.locator('.chat-header').getByRole('button', { name: /^(More|Thread options|More options)/ }).last().click()
+    expect(await menu(), 'the menu of its chat').toEqual(is)
+    await openDashboardTab(desk, 'Running')
+    const run = desk.locator('.run-row', { hasText: KINDS.work[0] })
+    await run.waitFor()
+    expect((await run.innerText()).split('\n').map((s) => s.trim()), 'Running').toEqual(expect.arrayContaining(is.slice(0, 2)))
+    await f.go(desk, `#/c/${work.id}`)
+    await desk.locator('.app > .chat .message').first().waitFor()
+  }
+  try {
+    await phone.locator('.chat-header .chat-title', { hasText: KINDS.work[0] }).tap()
+    await look(['Claude Opus 5.5', 'High', '71% used'])
+    // Compacted in the middle of a run: its end is still to come.
+    await says('Going on.\n-# context compacted to 31k tokens (16%)')
+    await look(['Claude Opus 5.5', 'High', '16% used'])
+    await says('-# Compacting the session context')
+    await look(['Claude Opus 5.5', 'High', 'Compacted'])
+    await says('-# Switched model to Claude Sonnet 5 (low)', '-# *main ⋅ 4s ⋅ 9% ⋅ claude-opus-5-5#high*')
+    await look(['Claude Sonnet 5', 'Low', '9% used'])
+    const back = await f.restart()
+    await back()
+    await waitFor(() => kinds.every((k) => f.hub.sessions.summaryOf(at[k].id)?.machine))
+    report()
+    await desk.reload()
+    await desk.locator('.app > .chat .message').first().waitFor()
+    await look(['Claude Sonnet 5', 'Low', '9% used'])
+  } finally { await desk.context().close(); await phone.context().close() }
 }, 180_000)

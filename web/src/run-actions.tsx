@@ -1,3 +1,4 @@
+import { levelName } from '../../src/thread-model.ts'
 import { api, ApiError, botAnswered, type SessionSummary } from './api.ts'
 import { catalogueGuard, choiceName, commonModels, inUse, levelsFor, notePick, openedGuard, reasoningFor, switchModel, switchesDirect, type ModelChoice } from './models.ts'
 import { ProviderMark } from './providers.tsx'
@@ -13,7 +14,6 @@ export type Apply = (run: SessionSummary) => Promise<void>
 // A run by its start. From a lost connection until the sessions are read again it is the start as last read: `since`
 // moves with every step, and what he had selected would be other runs.
 export const runKey = (s: SessionSummary) => `${s.id}:${s.runStartedAt ?? s.runWas ?? s.since}`
-export const levelName = (value?: string) => !value || value === 'none' || value === 'default' ? 'Default' : value.charAt(0).toUpperCase() + value.slice(1)
 
 // Agents freezes its list under the pointer. Never send a stale selection to a replacement run.
 function current(s: SessionSummary) {

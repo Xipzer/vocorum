@@ -13,20 +13,20 @@ import { store } from './store.ts'
 import { UsageRing } from './UsageBar.tsx'
 import { orNotDone } from './writes.ts'
 
-/** What the newest run footer in sight says: the share of the context in use, how long the run took and when it ended. */
-export function lastFooter(list: Message[] | undefined): { used?: number; took?: string; ended?: number } {
+/** What the newest run footer in sight says: how long the run took and when it ended. */
+export function lastFooter(list: Message[] | undefined): { took?: string; ended?: number } {
   for (let i = (list?.length ?? 0) - 1; i >= 0; i--) {
     const m = list![i]!, run = m.author.bot ? footerRun(m.content) : null
-    if (run) return { ...run, ended: Date.parse(m.timestamp) }
+    if (run) return { took: run.took, ended: Date.parse(m.timestamp) }
   }
   return {}
 }
 
 /** How full its context is, where that is known, and the question before it is compacted, where its bot can. */
 export function contextAction(id: string, openSheet: (spec: SheetSpec) => void): SheetAction[] {
-  const { used } = lastFooter(store.data.messages[id]?.list)
+  const used = store.data.sessions[id]?.context
   if (used === undefined) return []
-  const row = { label: 'Context', value: <>{used}% used</>, art: <UsageRing value={used} measure="context" /> }
+  const row = { label: 'Context', value: used === 'compacted' ? 'Compacted' : <>{used}% used</>, art: <UsageRing value={used === 'compacted' ? 0 : used} measure="context" /> }
   if (!store.commandsFor(id).some((c) => c.name === 'compact')) return [{ ...row, disabled: true, run: () => {} }]
   const ask = (): SheetSpec => ({
     title: 'Compact the context?', confirm: true,

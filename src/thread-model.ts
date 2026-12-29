@@ -34,13 +34,15 @@ export function modelName(model: Pick<ThreadModel, 'id' | 'name'>) {
   const id = model.id.slice(model.id.lastIndexOf('/') + 1)
   const gpt = /^gpt-(\d+(?:\.\d+)*)(?:-([a-z][a-z\d-]*))?$/i.exec(id)
   if (gpt) return `GPT-${gpt[1]}${gpt[2] ? ' ' + gpt[2].split('-').map(cap).join(' ') : ''}`
-  const named = /^(claude|gemini|grok|mistral|deepseek|llama)-(.+)$/i.exec(id)
+  const glm = /^glm-(.+)$/i.exec(id)
+  if (glm) return `GLM-${glm[1]!.split('-').map(cap).join(' ')}`
+  const named = /^(claude|gemini|grok|mistral|deepseek|kimi|llama)-(.+)$/i.exec(id)
   if (!named) return id
   // Trailing number parts are a version, opus-5-5 is Opus 5.5; the day it was made is not.
   const words = named[2]!.replace(/-\d{8}$/, '').split('-')
   const version: string[] = []
   while (words.length && /^\d+$/.test(words.at(-1)!)) version.unshift(words.pop()!)
-  return [cap(named[1]!), ...words.map(cap), version.join('.')].filter(Boolean).join(' ')
+  return [/^deepseek$/i.test(named[1]!) ? 'DeepSeek' : cap(named[1]!), ...words.map(cap), version.join('.')].filter(Boolean).join(' ')
 }
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 
@@ -80,9 +82,26 @@ export function footerRun(content: string): { took: string; used?: number } | nu
   return m && { took: m[1]!, ...(m[2] && { used: Number(m[2]) }) }
 }
 
-/** Kimaki follows a switch with "-# Switched model to Claude Opus 5.5 (high)". */
+const COMPACTED = /^-# (?:context compacted(?: to \S+ tokens)?(?: \((\d+)%\))?|Compacting the session context)\s*$/gm
+const ASKED = /^\*\*Context usage:\*\* (\d+)%, /m
+/** How full an agent's context is, in percent, by the newest of its bot's lines that says it: the end of a run, a compaction
+ *  (also in the middle of one), /context-usage. 'compacted': made smaller, and how full it is now the end of its next run says.
+ *  Undefined where none of them says it. `contents`: oldest first. */
+export function contextUsed(contents: readonly string[]): number | 'compacted' | undefined {
+  for (let i = contents.length - 1; i >= 0; i--) {
+    const text = contents[i]!, used = footerRun(text)?.used ?? ASKED.exec(text)?.[1]
+    if (used !== undefined) return Number(used)
+    const compacted = [...text.matchAll(COMPACTED)].at(-1)
+    if (compacted) return compacted[1] === undefined ? 'compacted' : Number(compacted[1])
+  }
+}
+
+/** A level of reasoning as a choice of his: in a menu, beside a model, on a button. In a line of the chat it stands as the bot writes it. */
+export const levelName = (value: string | undefined) => (!value || value === 'none' || value === 'default' ? 'Default' : cap(value))
+
+/** Kimaki follows a switch with "-# Switched model to Claude Opus 5.5 (high)". A name of the catalogue can end so too: "(latest)". */
 export function switchedLine(text: string) {
-  const m = /^-# Switched model to (.+?)(?: \(([\w-]+)\))?$/.exec(text.trim())
+  const m = /^-# Switched model to (.+?)(?: \((?!latest\)|reasoning\))([\w-]+)\))?$/i.exec(text.trim())
   return m ? { name: m[1]!, effort: m[2] } : null
 }
 
@@ -144,28 +163,39 @@ export function modelLine(content: string): Seen | null {
   return footerModel(text)
 }
 
+const key = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '')
+/** More of the agent's messages than this after a choice: a step has begun since, and runs on it. No line says so. */
+const STEPPED = 1
+const same = (ran: ThreadModel, chosen: { name: string; effort: string | undefined }) => {
+  const names = [ran.id, `${ran.provider}/${ran.id}`, modelName(ran)].map(key)
+  return names.includes(key(chosen.name)) && (!chosen.effort || !ran.effort || chosen.effort === ran.effort)
+}
+
 // `contents`: a thread's messages from its bots, oldest first. `known`: what an older look found.
 export function threadModel(contents: string[], known?: ThreadModel | null): ThreadModel | null {
-  let found: ThreadModel | null = null
+  let found: ThreadModel | null = null, ends = 0
   for (let i = contents.length - 1; i >= 0; i--) {
     const text = contents[i]!
-    const switched = switchedLine(text) ?? settledSwitch(text)
+    const chosen = switchedLine(text), switched = chosen ?? settledSwitch(text)
     if (switched) {
-      if (found) break
+      // Chosen while a run was on its last step: that run's footer still names the model before, and the next one takes this.
+      const late = chosen && found && ends === 1 && !same(found, chosen) && !footerRun(contents.slice(0, i).filter((line) => !parseReceipt(line)).at(-1) ?? '')
+      if (found && !late) break
       // The receipt may be private. A public switch stands on its own, even
       // while the only other lines are the previous run and new tool steps.
       const { name, effort } = switched
       const raw = /^([\w.:-]+)\/([\w.:/-]+)$/.exec(name)
       if (raw) return pick({ provider: raw[1], id: raw[2]!, effort })
       const receipt = modelLine(contents[i - 1] ?? '')
-      const key = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '')
-      if (receipt?.next && key(receipt.id) === key(name)) return pick({ ...receipt, name, effort })
+      if (receipt?.next && key(receipt.id) === key(name)) return pick({ ...receipt, name, effort, ...(contents.length - 1 - i > STEPPED && { next: undefined }) })
       return pick({ id: name, name, effort })
     }
     const seen = modelLine(text)
     if (!seen) continue
+    if (footerModel(text)) ends++
+    else ends = 2
     if (!found) {
-      found = { ...seen }
+      found = pick({ ...seen, ...(contents.length - 1 - i > STEPPED && { next: undefined }) })
       continue
     }
     // Older lines fill in what the newest left out, for the same model.

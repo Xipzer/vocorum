@@ -15,7 +15,6 @@ import { isGuest } from './guests/frames.ts'
 import { hubNow } from './hub-clock.ts'
 import { Icon, type IconName } from './icons.tsx'
 import { modelActions } from './ModelMenus.tsx'
-import { selectedModel } from './models.ts'
 import { ProviderMark } from './providers.tsx'
 import { useRowsGlide } from './rows-glide.ts'
 import { offersStop, stopOrSay } from './run-actions.tsx'
@@ -101,22 +100,14 @@ const place = (state: string) => (FIRST.indexOf(state) + 1 || FIRST.length + 1)
 
 export function AgentCards({ id, onOpen, onSheet }: { id: string; onOpen: (thread: string) => void; onSheet: (spec: SheetSpec) => void }) {
   const session = useStore((d) => d.sessions[id])
-  const { used, took, ended } = useStore((d) => lastFooter(d.messages[id]?.list), sameValues)
+  const { took, ended } = useStore((d) => lastFooter(d.messages[id]?.list), sameValues)
   const links = useStore((d) => d.linked[id])
   const linked = useLinkedSessions(id)
   const threads = useStore((d) => d.state?.threads)
   const items = useWorkspaceItems(id)
-  const [checked, setChecked] = useState<{ of: SessionSummary['model']; model: SessionSummary['model'] }>()
   useEffect(() => { void store.loadLinks(id).catch(() => {}) }, [id])
-  // The thread's own lines may be older than a switch made for its next run: its bot says what it is now.
-  const said = session?.model
-  useEffect(() => {
-    let open = true
-    void selectedModel(id).then((model) => { if (open && model) setChecked({ of: said, model }) }, () => {})
-    return () => { open = false }
-  }, [id, said])
   if (!session) return null
-  const model = checked && checked.of === said ? checked.model : said
+  const { model, context: used } = session
   // Its sheet drops from what he pressed.
   const from = (e: React.MouseEvent<HTMLElement>) => { const at = below(e.currentTarget); return (spec: SheetSpec) => onSheet({ ...spec, at }) }
   const with_ = (links ?? []).flatMap((link) => {
@@ -138,7 +129,7 @@ export function AgentCards({ id, onOpen, onSheet }: { id: string; onOpen: (threa
             <span className="agent-name" dir="auto">{label}</span>
             <span className="agent-value num">{value}</span>
             {!disabled && <button className="button" onClick={(e) => contextAction(id, from(e))[0]?.run()}>Compact</button>}
-            <UsageBar value={used} measure="context" label="Context in use" />
+            {used !== 'compacted' && <UsageBar value={used} measure="context" label="Context in use" />}
           </div>
         ))}
       </div>

@@ -38,10 +38,6 @@ export async function kimakiModel(demo: Demo, currentModel?: (thread: string) =>
     if (i.isAutocomplete() && i.commandName === 'model') {
       const focused = i.options.getFocused(true)
       const typed = String(focused.value).toLowerCase()
-      if (typed === ':current:' && guild.channels.cache.get(i.channelId)?.name === 'Restored model') {
-        const selected = { name: 'subq-savant-1.4', value: 'subq/subq-savant-1.4', currentEffort: 'max' }
-        return void await i.respond([selected])
-      }
       if (focused.name === 'model' && typed === 'route-demo') {
         const offers = [
           { name: 'OpenAI · By key', value: 'openai/by-key', access: 'api', released: Date.UTC(2026, 11, 12) },

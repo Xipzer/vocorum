@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { footerModel, footerRun, RUN_FOOTER, threadModel } from '../src/thread-model.ts'
+import { contextUsed, footerModel, footerRun, levelName, modelName, RUN_FOOTER, threadModel } from '../src/thread-model.ts'
 
 describe('thread model', () => {
   test('the settled retry and resume name the selection without rewriting an older run', () => {
@@ -75,4 +75,36 @@ test('the line that closes a run is known in every form Kimaki gives it, and no 
     '-# *Tests ⋅ 5m ⋅ all green*', '-# *Fence ⋅ gate ⋅ well*', '-# *12 files ⋅ 3 tests*', '-# *Covered ⋅ 81% of the lines*',
     '-# Tests ⋅ 5m ⋅ green', '*Tests ⋅ 5m ⋅ green*', '-# *Ready in ⋅ 5m*', '-# *12s*', '- *one ⋅ 5m ⋅ two*',
   ]) expect(RUN_FOOTER.test(line), line).toBe(false)
+})
+
+describe('one fact, one reading', () => {
+  const FOOT = '-# *main ⋅ 2m 10s ⋅ 71% ⋅ claude-opus-5-5#high*', TO = '-# Switched model to Claude Sonnet 5 (low)', RECEIPT = 'Model set for this session:\n**Anthropic** / **claude-sonnet-5** (low)\n`anthropic/claude-sonnet-5 (low)`\nApplies from the next step.'
+  test('how full a context is: the newest line that says it, also a compaction and an answer to who asked', () => {
+    expect(contextUsed([FOOT, 'Done.'])).toBe(71)
+    expect(contextUsed([FOOT, 'Going on.\n-# context compacted to 31k tokens (16%)'])).toBe(16)
+    expect(contextUsed([FOOT, '-# Compacting the session context'])).toBe('compacted')
+    expect(contextUsed([FOOT, '-# context compacted'])).toBe('compacted')
+    expect(contextUsed(['-# context compacted', FOOT])).toBe(71)
+    expect(contextUsed([FOOT, '**Context usage:** 12%, 24,000 / 200,000 tokens'])).toBe(12)
+    expect(contextUsed(['He said: context compacted to 31k tokens (16%)', '-# ┣ bash Compacting the session context'])).toBeUndefined()
+  })
+  test('a model chosen during a run\'s last step is the next one\'s, though that run\'s end comes after it', () => {
+    expect(threadModel([FOOT, 'Working.', TO, FOOT])).toMatchObject({ name: 'Claude Sonnet 5', effort: 'low' })
+    // A run of its own since then, which ended on another: that one counts.
+    expect(threadModel([TO, FOOT, 'More.', FOOT])).toMatchObject({ id: 'claude-opus-5-5', effort: 'high' })
+    expect(threadModel([TO, '-# *main ⋅ 5s ⋅ 12% ⋅ claude-sonnet-5#low*'])).toMatchObject({ id: 'claude-sonnet-5', effort: 'low' })
+  })
+  test('chosen for the next step, until a step has come since', () => {
+    expect(threadModel([FOOT, RECEIPT, TO])?.next).toBe(true)
+    expect(threadModel([FOOT, RECEIPT, TO, '-# ┣ bash one'])?.next).toBe(true)
+    expect(threadModel([FOOT, RECEIPT, TO, '-# ┣ bash one', '-# ┣ bash two'])).toEqual({ provider: 'anthropic', id: 'claude-sonnet-5', effort: 'low', name: 'Claude Sonnet 5' })
+  })
+  test('a name that ends in brackets names no level', () => {
+    expect(threadModel(['-# Switched model to Claude Haiku 4.5 (latest)'])).toEqual({ id: 'Claude Haiku 4.5 (latest)', name: 'Claude Haiku 4.5 (latest)' })
+    expect(threadModel(['-# Switched model to Claude Haiku 4.5 (latest) (high)'])).toMatchObject({ name: 'Claude Haiku 4.5 (latest)', effort: 'high' })
+  })
+  test('names and levels as the menus have them', () => {
+    expect(['kimi-k2.7-code', 'glm-5.3', 'deepseek-v4-pro'].map((id) => modelName({ id }))).toEqual(['Kimi K2.7 Code', 'GLM-5.3', 'DeepSeek V4 Pro'])
+    expect(['high', undefined, 'none', 'default'].map(levelName)).toEqual(['High', 'Default', 'Default', 'Default'])
+  })
 })

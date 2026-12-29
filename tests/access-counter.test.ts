@@ -26,7 +26,6 @@ const READERS: Array<[why: string, places: string[]]> = [
     'App.tsx: Main > lookupAccess',
     'Chat.tsx: Chat > seek',
     'Chat.tsx: Chat > jump',
-    'models.ts: selectedModel',
     'models.ts: askedUnder',
     'new-thread-model.ts: channelModel',
     'store.ts: openById',

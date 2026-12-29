@@ -40,26 +40,6 @@ const unfold = async (p: Page) => {
   await p.mouse.move(900, 400)
 }
 
-for (const theme of ['vocorum','dark']) check(`hover reads a restored model without executing a command, ${theme}`, async () => {
-  const [thread] = await seedThreads(f.demo, [{ name: 'Restored model', model: 'openai/gpt-6.3-astra', level: 'high' }])
-  const p = await f.page('desktop', { theme })
-  try {
-    const writes: string[] = []
-    p.on('request', r => { if (r.url().endsWith('/client/commands')) writes.push(r.method()) })
-    await f.go(p, `#/c/${f.demo.kimaki.id}`)
-    if (!await row(p, thread!.id).isVisible()) await unfold(p)
-    await row(p, thread!.id).hover()
-    const card = p.locator('.thread-peek')
-    await card.waitFor()
-    await expect.poll(() => card.locator('.thread-peek-model-name').textContent()).toBe('subq-savant-1.4')
-    expect(await card.locator('.thread-peek-level').textContent()).toBe('max')
-    if (process.env['HUB_SCREENSHOTS']) await p.screenshot({ path: `${process.env['HUB_SCREENSHOTS']}/hover-${theme}.png`, animations: 'disabled' })
-    await row(p, ids[1]!).hover()
-    await expect.poll(() => p.locator('.thread-peek:not(.out) .thread-peek-model-name').textContent()).toBe('Claude Opus 5.5')
-    expect(writes).toEqual([])
-  } finally { await p.context().close() }
-})
-
 check('the hover card wraps a long name inside itself and names the model, its maker and level', async () => {
   const p = await f.page('desktop')
   await f.go(p, `#/c/${f.demo.kimaki.id}`)
@@ -68,7 +48,7 @@ check('the hover card wraps a long name inside itself and names the model, its m
   const card = p.locator('.thread-peek')
   await card.waitFor()
   await expect.poll(() => card.locator('.thread-peek-model-name').textContent()).toBe('Claude Opus 5.5')
-  expect(await card.locator('.thread-peek-level').textContent()).toBe('high')
+  expect(await card.locator('.thread-peek-level').textContent()).toBe('High')
   expect(await card.locator('.provider-mark').getAttribute('aria-label')).toBe('Anthropic')
   const fits = await card.evaluate((el) => {
     const r = el.getBoundingClientRect()

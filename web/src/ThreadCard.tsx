@@ -5,6 +5,7 @@
 // backdrop. Pointers only; it never takes a press (Discord's tooltip motion and delay). A finger
 // has no hover: a long press opens the row's sheet, whose subtitle carries the same state.
 
+import { levelName } from '../../src/thread-model.ts'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { SessionSummary } from './api.ts'
@@ -25,7 +26,6 @@ import { asksHim, shownState } from './background.ts'
 import { Said } from './Unheard.tsx'
 import { lastHeard } from './unheard.ts'
 import { Beside } from './Tally.tsx'
-import { selectedModel } from './models.ts'
 import { useMinutes, useRunStart } from './message-age.ts'
 import { sleepOf } from './busy-contract.ts'
 import { Led } from './Led.tsx'
@@ -155,7 +155,6 @@ export function useThreadCard() {
 
 // The state as a chip in the thread's own state colours, those of the row it describes
 // (thread-card.css): the two never disagree.
-const level = (effort: string | undefined) => (effort && effort !== 'default' && effort !== 'none' ? effort : null)
 // A step's tool by what it does, as the chat's step lines colour it.
 const TOOL_ICON: Record<ReturnType<typeof toolKind>, IconName> = { shell: 'code', write: 'pencil', read: 'search', web: 'external', agent: 'thread', other: 'apps' }
 
@@ -193,22 +192,7 @@ export function ThreadCard({ at, out, title, role, was, session, state }: { at: 
   const step = running ? words(session?.lastStep) : null
   // The chip already says it asks: the question without its "Question:".
   const detail = shown === 'waiting' ? words(asksHim(session)?.replace(/^\s*question:\s*/i, '')) : state === 'failed' ? words(session?.error) : null
-  const [checked, setChecked] = useState<{ session: SessionSummary; model: SessionSummary['model'] }>()
-  const id = session?.id
-  useEffect(() => {
-    if (out || !session || !id) return
-    let open = true
-    const initial = store.data.sessions[id]
-    // No lookups for rows scrolled past during the opening delay. A late
-    // answer cannot overwrite a newer switch or a different hovered thread.
-    const timer = window.setTimeout(() => {
-      void selectedModel(id).then(model => {
-        if (open && model && initial === store.data.sessions[id]) setChecked({ session, model })
-      }, () => {})
-    }, 60)
-    return () => { open = false; window.clearTimeout(timer) }
-  }, [at, out, id, session])
-  const model = checked && checked.session === session ? checked.model : session?.model
+  const model = session?.model
   return createPortal(
     <div ref={card} className={`thread-peek${out ? ' out' : ''}`} role="tooltip">
       <div className="thread-peek-title" dir="auto"><E>{words(title) ?? 'Thread'}</E></div>
@@ -230,7 +214,7 @@ export function ThreadCard({ at, out, title, role, was, session, state }: { at: 
         <div className="thread-peek-model" title={`${makerName(model) ? `${makerName(model)}: ` : ''}${model.provider ? `${model.provider}/` : ''}${model.id}`}>
           <ProviderMark model={model} size={14} />
           <span className="thread-peek-model-name">{modelName(model)}</span>
-          {level(model.effort) && <span className="thread-peek-level">{level(model.effort)}</span>}
+          {levelName(model.effort) !== 'Default' && <span className="thread-peek-level">{levelName(model.effort)}</span>}
           {model.agent && <span className="thread-peek-agent" dir="auto">{model.agent}</span>}
         </div>
       )}

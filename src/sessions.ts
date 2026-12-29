@@ -17,7 +17,7 @@ import { Services } from './services.ts'
 import { RunJournal } from './run-journal.ts'
 import { ThreadActivity } from './thread-activity.ts'
 import { fromFriend } from './writer-in.ts'
-import { RUN_FOOTER, threadModel, type ThreadModel } from './thread-model.ts'
+import { contextUsed, RUN_FOOTER, threadModel, type ThreadModel } from './thread-model.ts'
 import { SIGN_IN_FEATURE } from './sign-ins.ts'
 import { READS_THREADS_FEATURE } from './thread-reading.ts'
 import { P, THREAD_TYPES } from './access.ts'
@@ -75,6 +75,8 @@ export type SessionSummary = {
   sleep?: { until: number; reason: string }
   // The model its agent runs on, from its bot's own lines (thread-model.ts).
   model?: ThreadModel
+  // How full its context is, in percent, by its bot's own lines; compacted, until its next run says it anew (contextUsed).
+  context?: number | 'compacted'
 }
 // For someone who sees the thread but may not read its messages: the state, without the agent's words. How long its work takes
 // is one of them: an agent said it, or a job card of the thread does.
@@ -387,6 +389,7 @@ export class Sessions {
   private postedBy = new Map<string, string>()
   // Thread -> its model as last read, so a thread whose recent chat names none keeps it.
   private models = new Map<string, ThreadModel | null>()
+  private contexts = new Map<string, NonNullable<SessionSummary['context']>>()
   // Thread -> the model an older line named (lookOlder), null once looked and none found.
   private older = new Map<string, ThreadModel | null>()
   // Thread -> what can still be answered in this turn further up than recent() reads, newest first, and up to where that was looked for.
@@ -612,6 +615,7 @@ export class Sessions {
       this.summaries.set(s.id, s)
       this.published.set(s.id, this.project(s))
       if (s.model) this.models.set(s.id, s.model)
+      if (s.context !== undefined) this.contexts.set(s.id, s.context)
     }
   }
   private machinesThen: MachineSummary[] = []
@@ -942,6 +946,7 @@ export class Sessions {
       this.viaDiscord.delete(channelId)
       this.published.delete(channelId)
       this.models.delete(channelId)
+      this.contexts.delete(channelId)
       this.older.delete(channelId)
       this.asked.delete(channelId)
       if (this.summaries.delete(channelId) && !quiet) this.emit('SESSION_STATE', { id: channelId, removed: true })
@@ -959,7 +964,8 @@ export class Sessions {
     let derived = derive(messages)
     const above = derived.state === 'waiting' ? [] : await this.askedAbove(channelId, messages)
     if (above.length) derived = derive([...above, ...messages])
-    const model = this.modelOf(channelId, messages)
+    const said = this.agentLines(messages), model = this.modelOf(channelId, said), context = contextUsed(said) ?? this.contexts.get(channelId)
+    if (context !== undefined) this.contexts.set(channelId, context)
     const machine = this.behind(thread, messages, category?.name)
     if (!machine && category?.name && this.hub.gone.has(machineName(category.name, [...this.hub.gone.names], this.aliases))) this.left.add(channelId)
     else this.left.delete(channelId)
@@ -985,6 +991,7 @@ export class Sessions {
       ...derived,
       runStartedAt,
       ...(model && { model }),
+      ...(context !== undefined && { context }),
     })
     this.summaries.set(channelId, summary)
     this.publish(summary, quiet)
@@ -992,10 +999,12 @@ export class Sessions {
     if (!model?.provider && (derived.state === 'busy' || derived.state === 'waiting')) void this.lookOlder(channelId).catch(() => this.older.delete(channelId))
   }
 
+  private agentLines(messages: LiteMessage[]) {
+    return messages.filter((m) => m.bot && (m.authorId === this.hub.options.config.botUserId || this.byDiscordBot.has(m.authorId))).map((m) => m.content)
+  }
   // The recent chat's model, filled in from what was read before (the last result, or an older line
   // looked up when the thread was opened). Nothing here reads past the recent messages.
-  private modelOf(channelId: string, messages: LiteMessage[]) {
-    const contents = messages.filter((m) => m.bot && (m.authorId === this.hub.options.config.botUserId || this.byDiscordBot.has(m.authorId))).map((m) => m.content)
+  private modelOf(channelId: string, contents: string[]) {
     const last = this.models.get(channelId), older = this.older.get(channelId)
     const known = last && older && last.id === older.id ? { ...last, provider: last.provider ?? older.provider, agent: last.agent ?? older.agent } : (last ?? older ?? null)
     const model = threadModel(contents, known)
@@ -1021,6 +1030,8 @@ export class Sessions {
     const rows = [...named, ...footer].sort((a, b) => (BigInt(a.id) < BigInt(b.id) ? -1 : 1))
     const line = threadModel(rows.map(row => row.content))
     if (!line) return
+    const used = contextUsed(rows.map((row) => row.content))
+    if (used !== undefined && !this.contexts.has(channelId)) this.contexts.set(channelId, used)
     const { next: _, ...older } = line
     this.older.set(channelId, older)
     await this.recompute(channelId)

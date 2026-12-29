@@ -2,6 +2,7 @@
 // message's thread starts on (new-thread-model.ts). Tapping either opens the picker, a popover on
 // desktop and a sheet on a phone (Sheet), grouped as the thread menu's Model is.
 
+import { levelName } from '../../src/thread-model.ts'
 import { because } from './failure.ts'
 import { Icon } from './icons.tsx'
 import { unavailable, vouched, waiting } from './ModelMenus.tsx'
@@ -12,7 +13,8 @@ import { below, type SheetAction, type SheetSpec } from './Sheet.tsx'
 import { store, useAgentOnline, useStore } from './store.ts'
 import { accessName } from './model-order.ts'
 
-const levelName = (value: string | undefined) => (!value || value === 'none' || value === 'default' ? '' : value.charAt(0).toUpperCase() + value.slice(1))
+/** Beside a model, a level of its own is told; none is the channel's. */
+const own = (value: string | undefined) => (levelName(value) === 'Default' ? '' : levelName(value))
 const failed = (e: unknown) => store.fail(because('Model not changed.', e))
 const asModel = (value: string) => ({ provider: value.slice(0, value.indexOf('/')), id: value.slice(value.indexOf('/') + 1) })
 
@@ -31,7 +33,7 @@ export function NewThreadModel({ channelId, fixed, agent, openSheet }: {
   const picked = readOnly ? null : choice
   const value = picked?.model ?? channel?.value
   const name = picked ? (picked.name ?? modelName(asModel(picked.model))) : agent ? 'Agent’s model' : channel?.name
-  const level = picked ? levelName(picked.variant) : ''
+  const level = own(picked?.variant)
   if (channel === undefined && !picked) return <div className="new-thread-model loading" aria-hidden />
   if (!name) return null
   const title = fixed ?? (!supported ? 'This bot picks the model per channel. /model changes the channel default.' : `New threads here start on ${name}${level ? ` · ${level}` : ''}`)
@@ -77,7 +79,7 @@ async function pick(channelId: string, m: ModelChoice, before: NewThreadChoice |
 function levelSheet(channelId: string, choice: NewThreadChoice | null, channel: ModelChoice | null): SheetSpec {
   const model = choice?.model ?? channel?.value
   if (!model) return { title: 'Reasoning', groups: [[{ label: 'Reasoning levels unavailable', disabled: true, run: () => {} }]] }
-  const now: SheetAction[] = [{ label: levelName(choice?.variant) || 'Default', radio: true, checked: true, run: () => {} }]
+  const now: SheetAction[] = [{ label: levelName(choice?.variant), radio: true, checked: true, run: () => {} }]
   const known = knownLevels(channelId, model)
   const later = levelsFor(channelId, model).then((levels) => levelSpec(channelId, model, choice, channel, levels)).catch((e) => unavailable('Reasoning', now, e))
   return { ...(known ? levelSpec(channelId, model, choice, channel, known) : { title: 'Reasoning', groups: [now, waiting('Loading levels')] }), later, again: () => levelSheet(channelId, choice, channel) }
@@ -89,7 +91,7 @@ function levelSpec(channelId: string, model: string, choice: NewThreadChoice | n
     title: 'Reasoning',
     groups: [levels.length > 1
       ? levels.map((l) => ({
-          label: levelName(l.value) || 'Default',
+          label: levelName(l.value),
           radio: true,
           checked: l.value === current,
           run: () => setChoice(channelId, model === channel?.value && l.value === 'none' ? null : { model, ...(choice?.name && { name: choice.name }), ...(model === channel?.value && !choice && { name: channel.name }), ...(l.value !== 'none' && { variant: l.value }) }),
@@ -126,14 +128,13 @@ function pickerSpec(channelId: string, choice: NewThreadChoice | null, channel: 
     }
     return { label, icon, art: icon ? undefined : <ProviderMark model={entries[0]!} size={18} decorative />, more: menu, chevron: true, run: () => openSheet(menu()) }
   }
-  const level = levelName(choice?.variant)
   return {
     title: TITLE,
     groups: [
       ...(choice ? [[{ label: 'Use Channel Default', icon: 'undo' as const, sub: channel?.name, run: () => setChoice(channelId, null) }]] : []),
       categories.filter((c) => c.icon).map((c) => category(c.label, c.rows, c.icon)),
       categories.filter((c) => !c.icon).map((c) => category(c.label, c.rows)),
-      [{ label: 'Reasoning', icon: 'bulb', sub: level || 'Default', more: () => levelSheet(channelId, choice, channel), run: () => openSheet(levelSheet(channelId, choice, channel)) }],
+      [{ label: 'Reasoning', icon: 'bulb', sub: levelName(choice?.variant), more: () => levelSheet(channelId, choice, channel), run: () => openSheet(levelSheet(channelId, choice, channel)) }],
       ...(choice ? [[{ label: 'Make This the Channel Default', icon: 'pin' as const, sub: 'Every new thread here', run: () => void makeChannelDefault(channelId, choice).then(() => { setChoice(channelId, null); store.notice(`${choice.name ?? choice.model} is now this channel's model`) }, failed) }]] : []),
     ],
   }

@@ -2,6 +2,7 @@
 // submenus (Discord's nested menus, opening to the right), and for many threads one dialog that
 // sets both. Every change is the bot's own /model (models.ts).
 
+import { levelName } from '../../src/thread-model.ts'
 import { because, couldNotRead } from './failure.ts'
 import { useEffect, useMemo, useState } from 'react'
 import { Outlines } from './Outlines.tsx'
@@ -19,8 +20,6 @@ import { FormError } from './ErrorNote.tsx'
 import { PanelTabs } from './PanelTabs.tsx'
 import { NotLoaded } from './NotLoaded.tsx'
 import { Waits } from './WaitRing.tsx'
-
-const levelName = (value: string | undefined) => (!value || value === 'none' || value === 'default' ? 'Default' : value.charAt(0).toUpperCase() + value.slice(1))
 
 // In the chat itself the bot's own answer says it, and stays.
 const said = (threadId: string, text: string) => { if (!store.sees(threadId)) store.notice(text) }
@@ -285,7 +284,7 @@ function BulkModelDialog({ ids, onClose }: { ids: string[]; onClose: () => void 
   return (
     <Dialog
       title={title}
-      sub={now.length ? `Now: ${now.map((x) => `${x.n} on ${modelName(x.model)}${x.model.effort && x.model.effort !== 'default' ? ` ${x.model.effort}` : ''}`).join(', ')}` : undefined}
+      sub={now.length ? `Now: ${now.map((x) => `${x.n} on ${modelName(x.model)}${x.model.effort && x.model.effort !== 'default' ? ` ${levelName(x.model.effort)}` : ''}`).join(', ')}` : undefined}
       className="bulk-model"
       onClose={onClose}
       onSubmit={(close) => void apply(close)}

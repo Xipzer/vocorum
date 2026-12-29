@@ -417,6 +417,8 @@ export type SessionSummary = {
   retrying?: true
   /** The model its agent runs on, from its bot's own lines; `next`: set by /model, not yet run. */
   model?: ThreadModel
+  /** How full its context is, in percent; compacted, until its next run says it anew. */
+  context?: number | 'compacted'
 }
 export type ThreadModel = { id: string; provider?: string; effort?: string; agent?: string; name?: string; next?: true }
 // What a thread's agent is doing right now (docs/live-runs.md): an event's reasoning replaces the
