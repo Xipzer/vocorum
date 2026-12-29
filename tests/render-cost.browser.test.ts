@@ -340,13 +340,19 @@ test.skipIf(!ready)('with the Agents menu open, messages elsewhere and other peo
   await visit(page, `${origin}/${NO_CHAT}`)
   await openDashboardTab(page, 'Waiting')
   await page.locator('.agents-panel :is(.ov-item, .run-row)').first().waitFor()
-  await quiet()
-  const before = { rows: await draws('overview-row'), list: await draws('sidebar') }
-  expect(before.rows).toBeGreaterThan(0)
-  // A channel already unread gets more messages, and a bot (not the viewer, not in a call) changes what it is doing.
-  for (let i = 0; i < 3; i++) await demo.website.send(`Still elsewhere ${i}`)
-  demo.bot.user!.setPresence({ activities: [{ name: 'Working in 3 threads', type: 4, state: 'Working in 3 threads' }], status: 'online' })
-  await quiet()
-  expect((await draws('overview-row')) - before.rows).toBe(0)
-  expect((await draws('sidebar')) - before.list).toBe(0)
-}, 60_000)
+  // The first message there makes the channel unread, which its row and the list do show.
+  await demo.website.send('Elsewhere')
+  // A minute that passes just then draws the age of a row once: what a message or a presence draws, it draws each time.
+  let drew = { rows: 1, list: 1 }
+  for (let turn = 0; turn < 3 && (drew.rows || drew.list); turn++) {
+    await quiet()
+    const before = { rows: await draws('overview-row'), list: await draws('sidebar') }
+    expect(before.rows).toBeGreaterThan(0)
+    // The channel gets more messages, and a bot (not the viewer, not in a call) changes what it is doing.
+    for (let i = 0; i < 3; i++) await demo.website.send(`Still elsewhere ${i}`)
+    demo.bot.user!.setPresence({ activities: [{ name: `Working in ${turn + 3} threads`, type: 4, state: `Working in ${turn + 3} threads` }], status: 'online' })
+    await quiet()
+    drew = { rows: (await draws('overview-row')) - before.rows, list: (await draws('sidebar')) - before.list }
+  }
+  expect(drew).toEqual({ rows: 0, list: 0 })
+}, 90_000)
