@@ -16,6 +16,11 @@ export const GONE_MS = 120_000
 export type Execution = { running: boolean; workers: boolean; waiting: boolean; startedAt?: number; background?: number; endsAt?: number; endsFrom?: number }
 // How the last run of a thread ended, as its own machine says. waiting: with a question that is still open.
 export type RunEnd = { how: 'finished' | 'stopped' | 'failed' | 'waiting'; at: number }
+/** What a thread's next step runs on, and how full its context is, as its own machine says; `context`: null once made smaller
+ *  and not measured since. `at`: when that was so, by the hub's clock at the latest. */
+export const AGENT_NOW_FEATURE = 'agent-now-v1'
+export type AgentNow = { provider: string; model: string; effort?: string; context?: number | null; at: number }
+const NOW_KEPT = 5_000
 const HOW = new Set<unknown>(['finished', 'stopped', 'failed', 'waiting'])
 const ENDS_KEPT = 2_000
 // heard: its last word, in wall time, as it has to outlive this process.
@@ -30,6 +35,8 @@ export class ThreadActivity {
   private readonly sources = new Map<string, Source>()
   // Computers nobody has heard of for too long, each with what its agents did as it was last heard.
   private readonly stale = new Map<string, Map<string, LastDid>>()
+  // Of threads at rest too, and of a computer that is away: it stands until that computer says otherwise.
+  private readonly told = new Map<string, Map<string, AgentNow>>()
 
   constructor(private readonly changed: (machine: string, ids: Set<string>, reset: boolean) => void, private readonly limits = { quiet: QUIET_MS, gone: GONE_MS }) {}
 
@@ -79,11 +86,43 @@ export class ThreadActivity {
     this.changed(machine, new Set(source?.active.keys()), true)
   }
 
+  now(machine: string | null, id: string): AgentNow | undefined { return machine ? this.told.get(machine.toLowerCase())?.get(id) : undefined }
+  /** Its Kimaki does not tell it (any more): what the chat says counts. */
+  untold(machine: string) {
+    const ids = this.told.get(machine)?.keys()
+    if (this.told.delete(machine)) this.changed(machine, new Set(ids), false)
+  }
+  // An entry is a state and can come twice; one this hub cannot read is no reason to lose the whole report.
+  private hear(machine: string, entries: unknown): string[] {
+    if (!Array.isArray(entries)) return []
+    const told = this.told.get(machine) ?? new Map<string, AgentNow>(), changed: string[] = []
+    for (const item of entries) {
+      const { id, model, effort, context, at } = item ?? {}
+      const [, provider, name] = (typeof model === 'string' && model.length <= 200 && /^([\w.:-]+)\/([\w.:/-]+)$/.exec(model)) || []
+      if (typeof id !== 'string' || !/^\d{1,20}$/.test(id) || !provider || !name || !Number.isSafeInteger(at) || at <= 0 ||
+          (effort != null && (typeof effort !== 'string' || !/^[\w.-]{1,40}$/.test(effort))) || (context != null && !(Number.isInteger(context) && context >= 0))) continue
+      const before = told.get(id)
+      if (before && before.at > at) continue
+      const next: AgentNow = { provider, model: name, ...(effort != null && { effort }), ...(context !== undefined && { context: context === null ? null : Math.min(100, context) }), at: Math.min(at, Date.now()) }
+      told.delete(id)
+      told.set(id, next)
+      if (JSON.stringify({ ...before, at: 0 }) !== JSON.stringify({ ...next, at: 0 })) changed.push(id)
+    }
+    for (const id of told.keys()) {
+      if (told.size <= NOW_KEPT) break
+      told.delete(id)
+    }
+    if (told.size) this.told.set(machine, told)
+    return changed
+  }
+
   // Over a restart of the hub (carried.ts): the silence goes on where it was, no longer for the restart and no shorter.
   leave() {
-    return { stale: [...this.stale].map(([machine, last]) => ({ machine, last: [...last] })), sources: [...this.sources].flatMap(([machine, s]) => (s.ready ? [{ machine, heard: s.heard, active: [...s.active], ends: [...s.ends] }] : [])) }
+    return { now: [...this.told].map(([machine, told]) => ({ machine, told: [...told] })), stale: [...this.stale].map(([machine, last]) => ({ machine, last: [...last] })), sources: [...this.sources].flatMap(([machine, s]) => (s.ready ? [{ machine, heard: s.heard, active: [...s.active], ends: [...s.ends] }] : [])) }
   }
-  hold({ stale, sources }: ReturnType<ThreadActivity['leave']>) {
+  // `now`: a hub from before leaves none.
+  hold({ now = [], stale, sources }: ReturnType<ThreadActivity['leave']>) {
+    for (const { machine, told } of now) this.told.set(machine, new Map(told))
     for (const { machine, last } of stale) this.stale.set(machine, new Map(last))
     for (const { machine, heard, active, ends } of sources) {
       this.keep(machine, { epoch: randomUUID(), seq: -1, active: new Map(active), ends: new Map(ends), ready: true, heard: Math.min(heard, Date.now()), quiet: false })
@@ -94,6 +133,7 @@ export class ThreadActivity {
     for (const source of this.sources.values()) clearTimeout(source.timer)
     this.sources.clear()
     this.stale.clear()
+    this.told.clear()
   }
 
   /** Since when the time of its runs no longer counts on; undefined while it is heard. */
@@ -141,6 +181,7 @@ export class ThreadActivity {
       if (old && old.running === state.running && old.workers === state.workers && old.waiting === state.waiting && old.startedAt === state.startedAt && old.background === state.background && old.endsAt === state.endsAt && old.endsFrom === state.endsFrom) changed.delete(id)
       else changed.add(id)
     }
+    for (const id of this.hear(machine, body.now)) changed.add(id)
     // The end of a run that is over goes when the next one begins, and when one that ran is gone without a word.
     const ends = new Map(source.ends)
     for (const [id, state] of [...source.active, ...next]) if (state.running) ends.delete(id)

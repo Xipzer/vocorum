@@ -163,6 +163,9 @@ export function modelLine(content: string): Seen | null {
   return footerModel(text)
 }
 
+/** Whether a line says that a model was chosen, and not only what a run went on. */
+export const choosesModel = (text: string) => Boolean(switchedLine(text) ?? settledSwitch(text)) || (modelLine(text) !== null && !footerModel(text))
+
 const key = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '')
 /** More of the agent's messages than this after a choice: a step has begun since, and runs on it. No line says so. */
 const STEPPED = 1

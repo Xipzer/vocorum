@@ -17,7 +17,7 @@ import { Services } from './services.ts'
 import { RunJournal } from './run-journal.ts'
 import { ThreadActivity } from './thread-activity.ts'
 import { fromFriend } from './writer-in.ts'
-import { contextUsed, RUN_FOOTER, threadModel, type ThreadModel } from './thread-model.ts'
+import { choosesModel, contextUsed, RUN_FOOTER, threadModel, type ThreadModel } from './thread-model.ts'
 import { SIGN_IN_FEATURE } from './sign-ins.ts'
 import { READS_THREADS_FEATURE } from './thread-reading.ts'
 import { P, THREAD_TYPES } from './access.ts'
@@ -390,6 +390,8 @@ export class Sessions {
   // Thread -> its model as last read, so a thread whose recent chat names none keeps it.
   private models = new Map<string, ThreadModel | null>()
   private contexts = new Map<string, NonNullable<SessionSummary['context']>>()
+  // When the chat last said that another model was chosen, and how full its context is: a word of its computer from before gives way.
+  private saidAt = new Map<string, { model: number; context: number }>()
   // Thread -> the model an older line named (lookOlder), null once looked and none found.
   private older = new Map<string, ThreadModel | null>()
   // Thread -> what can still be answered in this turn further up than recent() reads, newest first, and up to where that was looked for.
@@ -722,6 +724,7 @@ export class Sessions {
     if (this.hub.gone.has(name)) {
       this.activity.forget(name)
       this.activity.forget(name, true)
+      this.activity.untold(name)
     }
     for (const s of this.summaries.values()) if (s.machine?.toLowerCase() === name) this.publish(s)
     else if (this.left.has(s.id)) void this.recompute(s.id)
@@ -741,7 +744,8 @@ export class Sessions {
 
   // Never use a bot-supplied id to pick an audience. Bind the report to this
   // thread's independently resolved machine, then use normal session delivery.
-  private project(summary: SessionSummary): SessionSummary {
+  private project(stored: SessionSummary): SessionSummary {
+    const summary = this.runsOn(stored)
     // Nobody is there to take his answer, or to try again.
     if (this.hub.gone.has(summary.machine) || this.left.has(summary.id)) return { ...summary, state: 'idle', runStartedAt: null, activity: { working: false, workers: false, source: 'signals' } }
     const owner = this.activity.get(summary.machine, summary.id)
@@ -767,6 +771,16 @@ export class Sessions {
     const ends = background ? lastEnds([owner.endsAt && owner.endsFrom ? { from: owner.endsFrom, to: owner.endsAt } : null, ...this.hub.jobs.ends(summary.id)]) : null
     return { ...summary, state, runStartedAt: owner ? (owner.running || (workers && !background) ? owner.startedAt ?? null : null) : summary.runStartedAt,
       activity: { working, workers, source: owner ? 'agent' : 'signals', ...(background && { background, ...(ends && { endsAt: ends.to, endsFrom: ends.from }) }), ...(owner?.running && quietAt !== undefined && { quietAt }), ...(ended && { ended }) } }
+  }
+
+  /** What its agent runs on by the newer word: its computer's, or the chat's. The end of a run names what that one ran on, and is no choice. */
+  private runsOn(summary: SessionSummary): SessionSummary {
+    const now = this.activity.now(summary.machine, summary.id)
+    if (!now) return summary
+    const said = this.saidAt.get(summary.id), { model: chat, context: _, ...rest } = summary, same = chat?.id === now.model
+    const model = said && said.model > now.at ? chat : { provider: now.provider, id: now.model, ...(now.effort && { effort: now.effort }), ...(same && chat.name && { name: chat.name }), ...(chat?.agent && { agent: chat.agent }) }
+    const context = said && said.context > now.at ? summary.context : now.context === null ? 'compacted' : now.context
+    return { ...rest, ...(model && { model }), ...(context !== undefined && { context }) }
   }
 
   private publish(summary: SessionSummary, quiet = false) {
@@ -947,6 +961,7 @@ export class Sessions {
       this.published.delete(channelId)
       this.models.delete(channelId)
       this.contexts.delete(channelId)
+      this.saidAt.delete(channelId)
       this.older.delete(channelId)
       this.asked.delete(channelId)
       if (this.summaries.delete(channelId) && !quiet) this.emit('SESSION_STATE', { id: channelId, removed: true })
@@ -964,8 +979,10 @@ export class Sessions {
     let derived = derive(messages)
     const above = derived.state === 'waiting' ? [] : await this.askedAbove(channelId, messages)
     if (above.length) derived = derive([...above, ...messages])
-    const said = this.agentLines(messages), model = this.modelOf(channelId, said), context = contextUsed(said) ?? this.contexts.get(channelId)
+    const lines = this.agentLines(messages), said = lines.map((m) => m.content), model = this.modelOf(channelId, said), context = contextUsed(said) ?? this.contexts.get(channelId)
     if (context !== undefined) this.contexts.set(channelId, context)
+    const last = (says: (line: string) => boolean) => Date.parse(lines.findLast((m) => says(m.content))?.timestamp ?? '') || 0
+    this.saidAt.set(channelId, { model: last(choosesModel), context: last((line) => contextUsed([line]) !== undefined) })
     const machine = this.behind(thread, messages, category?.name)
     if (!machine && category?.name && this.hub.gone.has(machineName(category.name, [...this.hub.gone.names], this.aliases))) this.left.add(channelId)
     else this.left.delete(channelId)
@@ -1000,7 +1017,7 @@ export class Sessions {
   }
 
   private agentLines(messages: LiteMessage[]) {
-    return messages.filter((m) => m.bot && (m.authorId === this.hub.options.config.botUserId || this.byDiscordBot.has(m.authorId))).map((m) => m.content)
+    return messages.filter((m) => m.bot && (m.authorId === this.hub.options.config.botUserId || this.byDiscordBot.has(m.authorId)))
   }
   // The recent chat's model, filled in from what was read before (the last result, or an older line
   // looked up when the thread was opened). Nothing here reads past the recent messages.
