@@ -168,6 +168,7 @@ import { useLinkedList } from './linked-list.ts'
 import { drawn, handling, listen, rendered } from './perf.ts'
 import { useRowState } from './working.ts'
 import { askLogOut, LogOutHost } from './LogOut.tsx'
+import { FINDS, NAME } from './keyboard-asks.ts'
 import { DockAsks } from './dock/DockAsks.tsx'
 import { DockDialogs } from './dock/DockDialogs.tsx'
 import { DockList } from './dock/DockList.tsx'
@@ -274,7 +275,7 @@ function BrowserLogin({ onDone, gone, onGone }: SignIn) {
           </Field>
           {named !== null && (
             <Field label="This device's name" htmlFor="device-name">
-              <input dir="auto" id="device-name" value={named} maxLength={64} placeholder={deviceName()} onChange={(e) => setNamed(e.target.value)} autoComplete="off" />
+              <input dir="auto" {...NAME} enterKeyHint="done" id="device-name" value={named} maxLength={64} placeholder={deviceName()} onChange={(e) => setNamed(e.target.value)} autoComplete="off" />
             </Field>
           )}
         </Rows>
@@ -2531,7 +2532,7 @@ function SidebarView({ state, current, coming, open, onOpen: openLatest, ctx, gu
         )}
         <div className="thread-search-tools"><label className="search">
           <Icon name="search" size={18} />
-          <input dir="auto" ref={search} {...composition} value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => !e.nativeEvent.isComposing && e.key === 'Escape' && setQuery('')} placeholder="Search" aria-label="Search sessions" />
+          <input dir="auto" {...FINDS} ref={search} {...composition} value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => !e.nativeEvent.isComposing && e.key === 'Escape' && setQuery('')} placeholder="Search" aria-label="Search sessions" />
           {query && (
             <button className="icon-button" onClick={(e) => {
               // The clear button disappears. Keep keyboard navigation in the field.
@@ -2871,7 +2872,7 @@ function DmList({ state, current, marked, onOpen, onSwitch, searchState, shown }
           <div key="find" className="dm-search-row">
             <label className="search">
               <Icon name="search" size={18} />
-              <input dir="auto" {...composition} autoFocus={finding} value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => !e.nativeEvent.isComposing && e.key === 'Escape' && setQuery('')} placeholder="Find a conversation" aria-label="Find a conversation" />
+              <input dir="auto" {...FINDS} {...composition} autoFocus={finding} value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => !e.nativeEvent.isComposing && e.key === 'Escape' && setQuery('')} placeholder="Find a conversation" aria-label="Find a conversation" />
             </label>
             <button className="dm-cancel" onClick={() => { setQuery(''); setFinding(false) }}>Cancel</button>
           </div>

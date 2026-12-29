@@ -12,6 +12,7 @@ import { folderName, shares, shortPath, taken, useFolders, type AgentPlan, type 
 import { Icon } from './icons.tsx'
 import { useSeenWhole } from './scroll-anchor.ts'
 import { machineName, nameOfChannel } from './store.ts'
+import { AS_TYPED } from './keyboard-asks.ts'
 
 const HITS = 4
 export const STEPS = ['Folder', 'Kimaki', 'Channel'] as const
@@ -100,7 +101,8 @@ export function ChannelAgent({ agent, guildId, onChange, done }: { agent: Channe
                   <span>{root}/</span>
                   <input
                     dir="auto"
-                    value={find ?? (directory ? folderName(directory) : '')} maxLength={64} spellCheck={false} autoCapitalize="none" autoCorrect="off"
+                    {...AS_TYPED}
+                    value={find ?? (directory ? folderName(directory) : '')} maxLength={64}
                     onFocus={(e) => e.currentTarget.select()}
                     onChange={(e) => setFind(e.target.value)}
                     onKeyDown={(e) => {

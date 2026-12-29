@@ -3,6 +3,7 @@
 
 import { useEffect, useRef, useState, type CSSProperties, type InputHTMLAttributes, type SyntheticEvent } from 'react'
 import { PasteButton } from '../PasteField.tsx'
+import { AS_TYPED } from '../keyboard-asks.ts'
 
 export const PLACES = 6
 
@@ -24,7 +25,7 @@ export function CodeField({ code, bad, ...field }: { /** What is typed of it, wi
         ))}
         <i className="code-ring" style={{ '--at': at, '--half': Math.floor((at * 2) / PLACES) } as CSSProperties} />
       </div>
-      <input ref={box} spellCheck={false} aria-invalid={bad || undefined} onSelect={atEnd} {...field} />
+      <input {...AS_TYPED} ref={box} aria-invalid={bad || undefined} onSelect={atEnd} {...field} />
       <PasteButton into={box} disabled={field.readOnly} />
     </div>
   )

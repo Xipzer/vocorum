@@ -12,6 +12,7 @@ import { machineOf, store, useMachineName, useStore } from './store.ts'
 import { ErrorRow } from './ErrorRow.tsx'
 import { failureText } from './failure.ts'
 import { Waits } from './WaitRing.tsx'
+import { AS_TYPED } from './keyboard-asks.ts'
 
 export type SecretSpan = { kind: string; start: number; end: number }
 
@@ -137,7 +138,7 @@ export function SecretGuard({ text, spans, channelId, editing, onSend, onCancel 
           {found.map((f, i) => (
             <label key={f.start} className="secret-field">
               <span className="secret-label">{found.length > 1 ? `Name ${i + 1}` : 'Name'}</span>
-              <input dir="auto" autoFocus={i === 0} value={names[i] ?? ''} onChange={(e) => setNames((list) => list.map((n, j) => (j === i ? e.target.value : n)))} spellCheck={false} aria-label={found.length > 1 ? `Name ${i + 1}` : 'Name'} />
+              <input dir="auto" autoFocus={i === 0} value={names[i] ?? ''} onChange={(e) => setNames((list) => list.map((n, j) => (j === i ? e.target.value : n)))} {...AS_TYPED} autoCapitalize="characters" aria-label={found.length > 1 ? `Name ${i + 1}` : 'Name'} />
               <span className="secret-mask num" title="The value, masked">{masked(f.value)}</span>
             </label>
           ))}

@@ -8,6 +8,7 @@ import { Icon } from './icons.tsx'
 import { typeAtCaret } from './message-box.ts'
 import { keepCaret, useMediaQuery } from './viewport.ts'
 import { Waits } from './WaitRing.tsx'
+import { AS_TYPED } from './keyboard-asks.ts'
 
 /** An input and its attributes. `children`: what has that end of the field whenever Paste is not there. `asks`: what stands in
  *  it goes to the hub by itself, and whether it is on its way now: that end has the ring until the answer. */
@@ -16,7 +17,7 @@ export function PasteField({ children, asks, ...field }: InputHTMLAttributes<HTM
   const pastes = useCanPaste() && !field.value
   return (
     <span className={`paste-field${pastes ? ' pastes' : ''}${asks === undefined ? '' : ' asks'}`}>
-      <input dir="auto" ref={box} spellCheck={false} {...field} />
+      <input dir="auto" {...AS_TYPED} ref={box} {...field} />
       {pastes ? <PasteButton into={box} disabled={field.disabled} /> : asks === undefined ? children : <Waits on={asks} failed={null} />}
     </span>
   )

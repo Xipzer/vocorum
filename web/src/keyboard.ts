@@ -84,6 +84,14 @@ export const keyboardOverlay = () => 'kbOverlay' in document.documentElement.dat
 // An app can report the on-screen keyboard even with a fine pointer. Its
 // Return edits the draft or takes a choice. A hardware bar alone does not.
 export const softwareReturn = () => (keyboardOverlay() || fits('(pointer: coarse)')) && softKeyboardUp()
+// A search shows what it finds as he types. Nothing is left for "Search" on the Return key but to let the keyboard go, so that he
+// sees it, as in the iPhone's own apps.
+if (typeof window !== 'undefined') window.addEventListener('keydown', (e) => {
+  const el = e.target
+  if (e.key !== 'Enter' || e.defaultPrevented || e.isComposing || !(el instanceof HTMLInputElement) || el.getAttribute('enterkeyhint') !== 'search' || !softwareReturn()) return
+  // Behind the key: a form it submits hears of it first.
+  setTimeout(() => el.blur())
+})
 // What the app wrote on the root, read from the root's own style where it is (it always writes
 // there): reading the computed style would first style the page again for the app's change,
 // before the box can set off. The duration may come in seconds.

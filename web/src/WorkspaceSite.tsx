@@ -20,6 +20,7 @@ import { awayLine, useComputer } from './computer-away.ts'
 import { store, useStore } from './store.ts'
 import { noMessageBox } from './takes-message.ts'
 import { placeOf } from './site-places.ts'
+import { AS_TYPED } from './keyboard-asks.ts'
 
 // It runs as itself on its own origin: same-origin there is its own, not the app's.
 const SANDBOX = 'allow-scripts allow-forms allow-modals allow-popups allow-downloads allow-same-origin'
@@ -248,7 +249,7 @@ export function useSite({ thread, item, onCompose }: { thread: string; item: Wor
       <label className="wss-path">
         {/* Where it runs on the agent's machine, as he would know it; the hub's own address is in Open in the browser. */}
         <span className="wss-origin num">localhost:{site.port}</span>
-        <input dir="auto" value={typed} onChange={(e) => setTyped(e.target.value)} onKeyDown={go} spellCheck={false} autoCapitalize="off" aria-label="Path" />
+        <input dir="auto" value={typed} onChange={(e) => setTyped(e.target.value)} onKeyDown={go} {...AS_TYPED} enterKeyHint="go" aria-label="Path" />
       </label>
       <button className="icon-button" onClick={() => setLoads((n) => n + 1)} aria-label="Reload the site" title="Reload" disabled={stopped}>
         <Icon name="retry" />

@@ -24,6 +24,7 @@ import { FormError } from './ErrorNote.tsx'
 import { WaitLine, Waits } from './WaitRing.tsx'
 import { projectFolder } from '../../src/project-slug.ts'
 import { inSentence } from './direction.ts'
+import { AS_TYPED } from './keyboard-asks.ts'
 
 // The hub's refusals in his words.
 function why(error: unknown, on: string, name: string) {
@@ -245,7 +246,7 @@ function NewProjectDialog({ machine, selection, onClose, onExisting }: ProjectPr
     >
       <label className="field">
         <span className="field-label">Project name</span>
-        <input dir="auto" value={name} maxLength={64} autoFocus spellCheck={false} placeholder="my-project" readOnly={!target || busy || !!pending} onChange={(e) => setName(e.target.value)} />
+        <input dir="auto" {...AS_TYPED} enterKeyHint="done" value={name} maxLength={64} autoFocus placeholder="my-project" readOnly={!target || busy || !!pending} onChange={(e) => setName(e.target.value)} />
       </label>
       <p className="new-project-where">
         {pending ? (
@@ -449,7 +450,7 @@ export function ProjectsRootDialog({ machine, path, onClose }: { machine: string
     )}>
       <label className="field">
         <span className="field-label">New projects go in</span>
-        <input dir="auto" value={folder} autoFocus maxLength={1024} spellCheck={false} autoCapitalize="none" autoCorrect="off" readOnly={busy} onChange={(e) => setFolder(e.target.value)} />
+        <input {...AS_TYPED} dir="auto" value={folder} autoFocus maxLength={1024} readOnly={busy} onChange={(e) => setFolder(e.target.value)} />
       </label>
       <FormError>{error}</FormError>
     </Dialog>

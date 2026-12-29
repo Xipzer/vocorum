@@ -27,6 +27,7 @@ type Item = { id: string; kind: 'channel' | 'thread' | 'server' | 'person'; labe
 import { FITS, recentVisits, score } from './visits.ts'
 import { hasNews } from './notify.ts'
 import { atMost, mentionsSaid } from './CountBadge.tsx'
+import { FINDS } from './keyboard-asks.ts'
 export function QuickSwitcher({ current, onOpen, onGuild, onClose }: { current: string | null; onOpen: (id: string) => void; onGuild: (id: string) => void; onClose: () => void }) {
   const state = useSearchState()
   const refreshingAccess = useStore(d => Boolean(d.pendingAccess))
@@ -158,6 +159,7 @@ export function QuickSwitcher({ current, onOpen, onGuild, onClose }: { current: 
       <h2 className="switcher-title">Search for servers, channels or DMs</h2>
       <div className="switcher-field">
         <input
+          {...FINDS}
           dir="auto"
           ref={input}
           value={query}

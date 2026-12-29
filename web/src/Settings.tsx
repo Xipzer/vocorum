@@ -102,6 +102,7 @@ import { directionOf, inSentence, sideBySide } from './direction.ts'
 import { hubNow } from './hub-clock.ts'
 import { PanelTabs } from './PanelTabs.tsx'
 import { useDeviceChoice } from './other-window.ts'
+import { AS_TYPED, FINDS, NAME } from './keyboard-asks.ts'
 
 const LEVELS: Array<{ id: NotifyLevel; label: string; note: string }> = [
   { id: 'all', label: LEVEL_TEXT.all, note: 'Every new message notifies you.' },
@@ -418,6 +419,7 @@ function Shell({ label, groups, beside = [], section, onSection, title, onClose,
       <Icon name="search" size={16} />
       <input
         dir="auto"
+        {...FINDS}
         type="search"
         value={query}
         placeholder="Search"
@@ -862,7 +864,7 @@ function AccountPage({ state, write }: { state: HubState; /** Opened to write ab
     return setAvatar(file)
   }
   const roomy = useRoomy(), [choosing, setChoosing] = useState(false)
-  const device = <TextSetting label="Device name" target={state.device.id} saveMode="recover" latestOnly value={state.device.name} max={64} onSave={(v) => saveDeviceName(state.device.id, v, true)} />
+  const device = <TextSetting label="Device name" asks={NAME} target={state.device.id} saveMode="recover" latestOnly value={state.device.name} max={64} onSave={(v) => saveDeviceName(state.device.id, v, true)} />
   const face = <span className="settings-profile-avatar"><Avatar id={state.me.id} size="panel" version={me?.avatar} immediate /></span>
   return (
     <Page title="My Account">
@@ -875,7 +877,7 @@ function AccountPage({ state, write }: { state: HubState; /** Opened to write ab
       </div>
       {roomy && <Feedback text={avatar.text} />}
       <Group title={roomy ? 'Profile' : undefined}>
-        <TextSetting label="Display Name" saveMode="recover" latestOnly value={me?.global_name ?? ''} placeholder={me?.username} max={32} allowEmpty onSave={(v) => saveProfile(state.me.id, 'global_name', v || null, () => api.patchMe({ global_name: v || null }))} />
+        <TextSetting label="Display Name" asks={NAME} saveMode="recover" latestOnly value={me?.global_name ?? ''} placeholder={me?.username} max={32} allowEmpty onSave={(v) => saveProfile(state.me.id, 'global_name', v || null, () => api.patchMe({ global_name: v || null }))} />
         {state.features?.includes(BIO_FEATURE) && <TextSetting label="Bio" first={write} saveMode="recover" latestOnly counted allowEmpty placeholder="Something about you. Links can be pressed." value={me?.bio ?? ''} max={BIO_MAX} onSave={(v) => saveProfile(state.me.id, 'bio', bioText(v) || null, () => api.patchMe({ bio: bioText(v) || null }))} />}
         {roomy ? (
           <Item label="Name colour">
@@ -1063,7 +1065,7 @@ function DevicesPage({ add }: { add?: { current: boolean } }) {
       {d.current && only && owner && <CommandLine text={`vocorum pair ${d.name.replace(/[^\p{L}\p{N} ._-]/gu, '')}`} />}
     </Confirm>
   )
-  const nameField = (d: DeviceInfo) => <TextSetting target={d.id} saveMode="explicit" latestOnly label="Device name" value={d.name} max={64} disabled={busy} onSave={(v) => saveDeviceName(d.id, v, d.current)} onSaved={dismiss} />
+  const nameField = (d: DeviceInfo) => <TextSetting target={d.id} saveMode="explicit" latestOnly label="Device name" asks={NAME} value={d.name} max={64} disabled={busy} onSave={(v) => saveDeviceName(d.id, v, d.current)} onSaved={dismiss} />
   const sign = (d: DeviceInfo, size: number) => (
     <span className={`settings-device${d.online ? ' on' : ''}`} role="img" aria-label={d.online ? 'Online' : 'Offline'}>
       <DeviceSign name={d.name} platform={d.app?.platform} size={size} />
@@ -1524,7 +1526,7 @@ function AppearancePage({ state }: { state: HubState }) {
             </label>
             <label className="colour-hex">
               <span>#</span>
-              <input type="text" inputMode="text" maxLength={7} value={hexText ?? accent.replace('#', '')} aria-label="Accent colour: hex" spellCheck={false} onChange={(e) => typeHex(e.target.value)} onBlur={() => setHexText(null)} />
+              <input {...AS_TYPED} type="text" inputMode="text" maxLength={7} value={hexText ?? accent.replace('#', '')} aria-label="Accent colour: hex" onChange={(e) => typeHex(e.target.value)} onBlur={() => setHexText(null)} />
             </label>
           </div>
         )}
@@ -1871,7 +1873,7 @@ function ServerPage({ state }: { state: HubState }) {
           <span className="settings-profile-name"><b dir="auto">{guild.name}</b></span>
         </div>
         {roomy && <Feedback text={icon.text} />}
-        <TextSetting target={guild.id} grantGuild={guild.id} saveMode="recover" label="Server Name" value={guild.name} max={100} disabled={!allowed} onSave={rename} />
+        <TextSetting target={guild.id} grantGuild={guild.id} saveMode="recover" label="Server Name" asks={NAME} value={guild.name} max={100} disabled={!allowed} onSave={rename} />
       </Group>
       <HubDiscordCopy state={state} />
     </Page>
@@ -2156,7 +2158,7 @@ function KeybindsPage() {
   return (
     <Page title="Keybinds" stacked>
       <Group title="Keyboard shortcuts">
-        <input dir="auto" type="search" className="settings-input" aria-label="Filter shortcuts" placeholder="Filter by key or action" value={query} onChange={e => setQuery(e.target.value)} />
+        <input dir="auto" {...FINDS} type="search" className="settings-input" aria-label="Filter shortcuts" placeholder="Filter by key or action" value={query} onChange={e => setQuery(e.target.value)} />
         <ShortcutRows query={query} />
       </Group>
     </Page>
@@ -2384,7 +2386,7 @@ function ChannelOverview({ state, channel }: { state: HubState; channel: Channel
   return (
     <Page title="Overview">
       <Group note={editable ? undefined : `You need ${thread ? 'Manage Threads' : 'Manage Channels'} to change these.`}>
-        <TextSetting target={target} grantGuild={guild} saveMode="recover" label={thread ? 'Thread Name' : category ? 'Category Name' : 'Channel Name'} note={thread || category ? undefined : 'Lower case with dashes: “My Project” becomes my-project.'} value={channel.name ?? ''} max={100} disabled={!editable} onSave={(v) => saveField('name', v)} />
+        <TextSetting target={target} grantGuild={guild} saveMode="recover" label={thread ? 'Thread Name' : category ? 'Category Name' : 'Channel Name'} asks={thread || category ? undefined : AS_TYPED} note={thread || category ? undefined : 'Lower case with dashes: “My Project” becomes my-project.'} value={channel.name ?? ''} max={100} disabled={!editable} onSave={(v) => saveField('name', v)} />
         {/* The first title under the name, unless the list of earlier names below already says it. */}
         {thread && was && earlier.length <= 1 && <div className="settings-was">was: {inSentence(was)}</div>}
         {thread && named && (
@@ -2543,7 +2545,7 @@ function DeletePage({ state, channel }: { state: HubState; channel: Channel }) {
         </div>
         <label className="settings-field">
           <span className="settings-label">Type the {kind} name to confirm</span>
-          <input dir="auto" className="settings-input" value={typed} placeholder={name} onChange={(e) => setTyped(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && typed === name && remove()} />
+          <input dir="auto" {...AS_TYPED} className="settings-input" value={typed} placeholder={name} onChange={(e) => setTyped(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && typed === name && remove()} />
         </label>
         <Feedback text={feedback.text} />
         <div className="settings-actions">

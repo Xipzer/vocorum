@@ -23,6 +23,7 @@ import { deleteHere, deviceName, keepDraft, KINDS, nameOf, openAsk, OWN, parts, 
 import type { Device, Dock, Job, Kind, Line, Message, Said } from './shapes.ts'
 import { PlainFace } from '../Avatar.tsx'
 import { directionOf, inSentence, sideBySide } from '../direction.ts'
+import { NAME } from '../keyboard-asks.ts'
 
 export function DockPage({ onMenu }: { onMenu: () => void }) {
   const { open, list, picked } = useDock((d) => d)
@@ -188,7 +189,7 @@ function Told({ dock, other, onAgree }: { dock: Dock; other: Device[]; onAgree: 
       <b>{`${inSentence(name.trim()) || 'They'} can read this on ${other.map((d) => `${inSentence(deviceName(d))} (${KINDS[d.kind ?? 'unknown']})`).join(', ')}`}</b>
       {lines.length === 2 ? <p>On Windows and Linux, programs of yours or theirs, agents included, can read this open chat.</p> : lines.map((l) => <p key={l}>{l}</p>)}
       <div>
-        <label className="field"><span className="field-label">Their name, for you</span><input dir="auto" value={name} maxLength={80} autoComplete="off" onChange={(e) => setName(e.target.value)} /></label>
+        <label className="field"><span className="field-label">Their name, for you</span><input {...NAME} dir="auto" value={name} maxLength={80} autoComplete="off" onChange={(e) => setName(e.target.value)} /></label>
         <button className="button success">Start writing</button>
       </div>
     </form>

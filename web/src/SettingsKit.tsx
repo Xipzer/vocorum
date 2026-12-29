@@ -1,7 +1,7 @@
 // Building blocks for the settings layers: pages, groups, rows, fields, switches,
 // radios and confirms, in one look.
 
-import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type HTMLAttributes, type ReactNode, type Ref, type SetStateAction } from 'react'
+import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type HTMLAttributes, type InputHTMLAttributes, type ReactNode, type Ref, type SetStateAction } from 'react'
 import { createPortal } from 'react-dom'
 import { ApiError, type HubState } from './api.ts'
 import { FormError } from './ErrorNote.tsx'
@@ -45,6 +45,7 @@ import { canInvite } from './perms.ts'
 import { because, failureText } from './failure.ts'
 import { hubNow } from './hub-clock.ts'
 import { modOf } from './shortcut-keys.ts'
+import { AS_TYPED } from './keyboard-asks.ts'
 
 // The server the sidebar shows: the one picked last, else the primary.
 const guildKey = (state: HubState) => `guild:${navigationViewer(state)}`
@@ -228,7 +229,7 @@ export function ColourChoice({ target, label, value: saved, onSave, disabled, gr
       </div>
       <label className="colour-hex">
         <span>#</span>
-        <input type="text" inputMode="text" maxLength={7} disabled={disabled} value={field} aria-label={`${label}: hex`} spellCheck={false} onChange={(e) => take(e.target.value)} onBlur={() => setTyped(null)} />
+        <input {...AS_TYPED} type="text" inputMode="text" maxLength={7} disabled={disabled} value={field} aria-label={`${label}: hex`} onChange={(e) => take(e.target.value)} onBlur={() => setTyped(null)} />
       </label>
       <Feedback text={feedback.text} />
     </div>
@@ -594,7 +595,7 @@ export function Slider({ label, value, stops, unit = 'px', onChange }: { label: 
 // confirmed. Keep the draft's identity across remounts, even for equal text.
 type TextDraft = { value: string }
 const interruptedFields = new Map<string, TextDraft>()
-type TextProps = { label: string; note?: ReactNode; value: string; max: number; placeholder?: string; allowEmpty?: boolean; multiline?: boolean; /** Several lines, with what is left of `max` in the corner, as Discord's Bio. */ counted?: boolean; disabled?: boolean; onSave: (value: string) => Promise<unknown>; onSaved?: () => void; target?: string; grantGuild?: string; saveMode?: 'recover' | 'explicit'; latestOnly?: boolean; /** Settings was opened to write in it: it has the cursor, one time. */ first?: { current: boolean } }
+type TextProps = { label: string; note?: ReactNode; /** Of a phone's keyboard (keyboard-asks.ts). */ asks?: InputHTMLAttributes<HTMLInputElement> | undefined; value: string; max: number; placeholder?: string; allowEmpty?: boolean; multiline?: boolean; /** Several lines, with what is left of `max` in the corner, as Discord's Bio. */ counted?: boolean; disabled?: boolean; onSave: (value: string) => Promise<unknown>; onSaved?: () => void; target?: string; grantGuild?: string; saveMode?: 'recover' | 'explicit'; latestOnly?: boolean; /** Settings was opened to write in it: it has the cursor, one time. */ first?: { current: boolean } }
 type TextWrites = {
   pending: string | null
   queued: { value: string; save: TextProps['onSave']; grantGuild?: string; replaces?: TextDraft } | null
@@ -639,7 +640,7 @@ export function TextSetting(props: TextProps) {
   return <TextEditor key={field} {...props} viewer={viewer} field={field} />
 }
 
-function TextEditor({ label, note, value, max, placeholder, allowEmpty, multiline, counted, disabled, onSave, onSaved, saveMode, latestOnly, first, grantGuild, viewer, field }: TextProps & { viewer: string; field: string }) {
+function TextEditor({ label, note, asks, value, max, placeholder, allowEmpty, multiline, counted, disabled, onSave, onSaved, saveMode, latestOnly, first, grantGuild, viewer, field }: TextProps & { viewer: string; field: string }) {
   const recover = saveMode === 'recover'
   const explicit = saveMode === 'explicit'
   const current = store.viewerGuard()
@@ -782,7 +783,7 @@ function TextEditor({ label, note, value, max, placeholder, allowEmpty, multilin
             <span className="settings-left" aria-label={`${max - draft.length} characters left`}>{max - draft.length}</span>
           </span>
         ) : (
-          <input dir="auto" {...props} onKeyDown={(e) => (e.key === 'Enter' || e.key === 'Escape') && void save(e.key === 'Escape')} />
+          <input dir="auto" {...asks} enterKeyHint="done" {...props} onKeyDown={(e) => (e.key === 'Enter' || e.key === 'Escape') && void save(e.key === 'Escape')} />
         )}
         {(changed || pending !== null) && (
           <button className="button success" data-save={id} disabled={!valid || disabled} onClick={() => void save()}>

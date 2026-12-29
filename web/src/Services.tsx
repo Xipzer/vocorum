@@ -41,6 +41,7 @@ import { because, couldNotRead } from './failure.ts'
 import { Waits } from './WaitRing.tsx'
 import { inSentence, sideBySide } from './direction.ts'
 import { hubNow } from './hub-clock.ts'
+import { FINDS } from './keyboard-asks.ts'
 
 
 function until(iso: string | null): string {
@@ -465,7 +466,7 @@ export function ServicesPanel({ onClose, onOpen, scope }: { onClose: () => void;
         <div className={`services-read now-or-earlier${before || cutOff ? ' earlier' : ''}`} inert={Boolean(before)}>
         {(unread || list.length + started.length + away.length > 0) && (
           <div className="service-find">
-            <label className="service-search"><Icon name="search" size={18} /><input dir="auto" value={query} placeholder="Find a service" aria-label="Find a service" spellCheck={false} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape' && query) { e.stopPropagation(); setQuery('') } }} /></label>
+            <label className="service-search"><Icon name="search" size={18} /><input dir="auto" {...FINDS} value={query} placeholder="Find a service" aria-label="Find a service" onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape' && query) { e.stopPropagation(); setQuery('') } }} /></label>
             <div className="service-counts" role="group" aria-label={`Services: ${[failing && `${failing} failed`, healthy && `${healthy} healthy`].filter(Boolean).join(', ') || 'none running'}`}>
               {FILTERS.filter((f) => counts[f] > 0).map((f) => (
                 <button type="button" key={f} className={`filter-chip ${f.replace(' ', '-')}`} aria-pressed={chosen === f} onClick={() => setFilter(chosen === f ? null : f)}><b className="num">{counts[f]}</b> {f}</button>

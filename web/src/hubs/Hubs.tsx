@@ -19,6 +19,7 @@ import { addHub, dropNewHub, hubFailure, hubOfLink, nameHub, onOtherCall, showHu
 import { E } from '../emoji.tsx'
 import { signsOf } from '../../../src/signs.ts'
 import { inSentence } from '../direction.ts'
+import { NAME } from '../keyboard-asks.ts'
 
 export const ADD_HUB = 'Add another Vocorum'
 
@@ -200,7 +201,7 @@ function HubName({ value, onChange }: { value: string; onChange: (name: string) 
   return (
     <label className="field">
       <span className="field-label">Name in this app</span>
-      <input dir="auto" value={value} maxLength={NAME_MAX} autoFocus autoComplete="off" onChange={(e) => onChange(e.target.value)} />
+      <input {...NAME} dir="auto" value={value} maxLength={NAME_MAX} autoFocus autoComplete="off" onChange={(e) => onChange(e.target.value)} />
     </label>
   )
 }

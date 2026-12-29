@@ -110,6 +110,7 @@ import { directionOf, inSentence, sideBySide } from './direction.ts'
 import { hubNow } from './hub-clock.ts'
 import { when } from './time-format.ts'
 import { useBusyHere } from './working.ts'
+import { FINDS } from './keyboard-asks.ts'
 
 export type Jump = (channelId: string, messageId: string) => void
 
@@ -2734,7 +2735,7 @@ export function ThreadsPanel({ channelId, modal, onClose, onOpen, onCreate }: { 
     <div className="thread-search-tools">
       <label className="search">
         <Icon name="search" size={18} />
-        <input dir="auto" ref={threadField} autoFocus={!fits('(pointer: coarse)')} value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search thread names" aria-label="Search thread names" />
+        <input dir="auto" {...FINDS} ref={threadField} autoFocus={!fits('(pointer: coarse)')} value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search thread names" aria-label="Search thread names" />
       </label>
       <ThreadFilter mask={mask} change={setMask} />
     </div>

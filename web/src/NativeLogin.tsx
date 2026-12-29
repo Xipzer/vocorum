@@ -22,6 +22,7 @@ import { Icon } from './icons.tsx'
 import { Splash } from './LoadingRows.tsx'
 import { PHONE, useMediaQuery } from './viewport.ts'
 import { fits } from './window-fits.ts'
+import { NAME } from './keyboard-asks.ts'
 
 type Step = 'start' | 'code' | 'advanced'
 
@@ -432,7 +433,7 @@ export function NativeLogin({ again, onBack, onDone, gone, onGone }: { again?: b
               </>
             )}
             <Field label="This device's name" htmlFor="adv-name">
-              <input dir="auto" id="adv-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Its own name" maxLength={64} autoComplete="off" />
+              <input dir="auto" {...NAME} id="adv-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Its own name" maxLength={64} autoComplete="off" />
             </Field>
           </Rows>
           {add(Boolean(link || (typed.length >= PLACES && (hub ?? '').trim())))}

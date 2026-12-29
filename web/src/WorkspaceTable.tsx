@@ -8,6 +8,7 @@ import type { ItemPlace } from './item-places.ts'
 import { listen } from './perf.ts'
 import { rowsWith } from './table-text.ts'
 import { numberText } from './time-format.ts'
+import { FINDS } from './keyboard-asks.ts'
 
 /** `nth`: which of the columns of that name. */
 type Sort = { name: string; nth?: number; dir: 1 | -1 }
@@ -118,7 +119,7 @@ export function Table({ rows, place, more }: { rows: string[][]; place: ItemPlac
   return (
     <>
       <div className="look-filter">
-        <label><Icon name="search" size={16} /><input dir="auto" type="search" aria-label="Filter table rows" placeholder="Filter rows" value={query} onChange={(e) => choose({ query: e.target.value })} /></label>
+        <label><Icon name="search" size={16} /><input {...FINDS} dir="auto" type="search" aria-label="Filter table rows" placeholder="Filter rows" value={query} onChange={(e) => choose({ query: e.target.value })} /></label>
         <span className="ws-meta num" role="status">{`${numberText(sorted.length)} of ${more ? 'the first ' : ''}${numberText(body.length)} rows`}</span>
       </div>
       <div className="ws-table-wrap" ref={wrap} data-keeps-place="" tabIndex={0} role="region" aria-label="Table rows">

@@ -48,6 +48,7 @@ import { failureText } from './failure.ts'
 import { hubNow } from './hub-clock.ts'
 import { Outside, Step } from './Steps.tsx'
 import { found } from '../../src/finder.ts'
+import { AS_TYPED, FINDS, NAME } from './keyboard-asks.ts'
 
 const fmtTime = (ms: number) => dayTime(new Date(ms))
 const nameOf = (u: User | undefined) => (u ? (u.global_name ?? u.username) : 'Someone')
@@ -915,12 +916,12 @@ function InvitePerson({ ctx, state, first }: { ctx: GuildCtx; state: HubState; f
       {many > 1 ? <p className="settings-item-note">Each gives their own name as they come in.</p> : <div className="settings-two">
         <label className="settings-field">
           <span className="settings-label">Username</span>
-          <input ref={field} dir="auto" className="settings-input" value={username} maxLength={32} placeholder="sam" autoCapitalize="none" spellCheck={false} onChange={(e) => edit({ ...draft, username: e.target.value.toLowerCase() })} />
+          <input ref={field} dir="auto" {...AS_TYPED} className="settings-input" value={username} maxLength={32} placeholder="sam" onChange={(e) => edit({ ...draft, username: e.target.value.toLowerCase() })} />
           <span className="settings-item-note">Letters, digits, dots and underscores.</span>
         </label>
         <label className="settings-field">
           <span className="settings-label">Display Name</span>
-          <input dir="auto" className="settings-input" value={display} maxLength={32} placeholder="Optional" onChange={(e) => edit({ ...draft, display: e.target.value })} />
+          <input dir="auto" {...NAME} className="settings-input" value={display} maxLength={32} placeholder="Optional" onChange={(e) => edit({ ...draft, display: e.target.value })} />
         </label>
       </div>}
       {unnamed(state) && <p className="settings-item-note">They will see you as "owner". <button type="button" className="link-button" onClick={() => sessionActions.settings?.('account')}>Add your name</button></p>}
@@ -1224,7 +1225,7 @@ export function MembersPage({ state, invite }: { state: HubState; invite?: Invit
       <Group title={`Members · ${sorted.length}`}>
         <label className="settings-search settings-members-search">
           <Icon name="search" size={16} />
-          <input dir="auto" type="search" value={query} placeholder="Search members" aria-label="Search members" onChange={(e) => setQuery(e.target.value)} />
+          <input dir="auto" {...FINDS} type="search" value={query} placeholder="Search members" aria-label="Search members" onChange={(e) => setQuery(e.target.value)} />
         </label>
         {q && shown.length === 0 && <p className="settings-search-empty">No members match.</p>}
         {roomy ? <div className="settings-list">{shown.map(row)}</div> : shown.map(row)}
@@ -1638,7 +1639,7 @@ function AdvancedSetup({ code: { qr, app_link, places }, open, onOpen, name, set
       <label className="settings-label" htmlFor={id}>Device name</label>
       <div className="settings-item-note" id={`${id}-note`}>Empty: the new device names itself. A new name makes a new code.</div>
       <div className="settings-field-row">
-        <input dir="auto" id={id} className="settings-input" value={name} maxLength={64} placeholder="Like Kitchen iPad" aria-describedby={`${id}-note`} onChange={(e) => setName(e.target.value)} />
+        <input dir="auto" {...NAME} enterKeyHint="done" id={id} className="settings-input" value={name} maxLength={64} placeholder="Like Kitchen iPad" aria-describedby={`${id}-note`} onChange={(e) => setName(e.target.value)} />
         <button type="submit" className="button" disabled={!name.trim()} aria-disabled={on || undefined}><Waits on={on} failed={failed}>Use this name</Waits></button>
       </div>
     </form>

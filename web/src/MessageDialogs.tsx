@@ -85,7 +85,7 @@ export function CreateThreadDialog({ message, name, ctx, onClose }: { message: M
       <Quote message={message} name={name} ctx={ctx} />
       <label className="field">
         <span className="field-label">Thread Name</span>
-        <input dir="auto" value={title} maxLength={100} autoFocus placeholder="New Thread" onFocus={(e) => e.target.select()} onChange={(e) => change({ title: e.target.value })} />
+        <input dir="auto" value={title} enterKeyHint="done" maxLength={100} autoFocus placeholder="New Thread" onFocus={(e) => e.target.select()} onChange={(e) => change({ title: e.target.value })} />
       </label>
       <FormError>{error}</FormError>
     </Dialog>
@@ -185,7 +185,7 @@ export function ForwardDialog({ message, name, ctx, onClose }: { message: Messag
       onSubmit={(close) => void send(close)}
       footer={
         <>
-          <input dir="auto" className="forward-note" readOnly={busy} value={note} placeholder="Add an optional message..." aria-label="Add an optional message" onChange={(e) => { setNote(e.target.value); left.set(e.target.value) }} />
+          <input dir="auto" className="forward-note" enterKeyHint="send" readOnly={busy} value={note} placeholder="Add an optional message..." aria-label="Add an optional message" onChange={(e) => { setNote(e.target.value); left.set(e.target.value) }} />
           <SendButton disabled={!picked.length || busy} on={busy} failed={!!error} />
         </>
       }

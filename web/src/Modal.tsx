@@ -260,7 +260,7 @@ function ModalForm({ modal, ctx, onClose, onAgain, onResult }: Props) {
             {field.style === 2 ? (
               <textarea dir="auto" id={id} rows={4} value={values[field.customId] ?? ''} placeholder={field.placeholder} aria-required={field.required} minLength={field.min} maxLength={field.max} autoFocus={field === firstText} onChange={(e) => change({ values: { ...values, [field.customId]: e.target.value } })} />
             ) : (
-              <PasteField id={id} value={values[field.customId] ?? ''} placeholder={field.placeholder} aria-required={field.required} minLength={field.min} maxLength={field.max} autoFocus={field === firstText} onChange={(e) => change({ values: { ...values, [field.customId]: e.target.value } })} />
+              <PasteField id={id} autoCapitalize="sentences" autoCorrect="on" value={values[field.customId] ?? ''} placeholder={field.placeholder} aria-required={field.required} minLength={field.min} maxLength={field.max} autoFocus={field === firstText} onChange={(e) => change({ values: { ...values, [field.customId]: e.target.value } })} />
             )}
           </div>
         )

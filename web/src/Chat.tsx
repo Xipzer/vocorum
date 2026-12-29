@@ -4497,6 +4497,7 @@ export function Chat({
               dir="auto"
               ref={nameField}
               className="rename"
+              enterKeyHint="done"
               maxLength={100}
               value={renaming.text}
               aria-label="Session name"

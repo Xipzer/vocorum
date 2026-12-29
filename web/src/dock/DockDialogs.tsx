@@ -18,6 +18,7 @@ import { act, deviceName, linkHub, openAsk, personOf, pick, rename, run, said, s
 import type { Dock, Invite } from './shapes.ts'
 import { openOutside } from '../outside.ts'
 import { inSentence } from '../direction.ts'
+import { NAME } from '../keyboard-asks.ts'
 
 const close = () => openAsk(null)
 
@@ -140,7 +141,7 @@ function PeopleDialog({ dock }: { dock: Dock }) {
   const save = () => { if (name.trim() !== (dock.label ?? '')) rename(dock.id, name.trim()) }
   return (
     <Dialog title={personOf(dock)} className="dock-dialog" onClose={close} onSubmit={(leave) => { save(); leave() }} footer={<button className="button success">Done</button>}>
-      <label className="field"><span className="field-label">Their name, for you</span><input dir="auto" value={name} maxLength={80} autoComplete="off" onChange={(e) => setName(e.target.value)} /></label>
+      <label className="field"><span className="field-label">Their name, for you</span><input {...NAME} dir="auto" value={name} maxLength={80} autoComplete="off" onChange={(e) => setName(e.target.value)} /></label>
       <h3>Their devices</h3>
       <ul>{other.map((d) => <DeviceRow key={d.id} device={d} dock={dock} />)}</ul>
       <h3>Yours</h3>

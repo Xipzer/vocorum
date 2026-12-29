@@ -24,6 +24,7 @@ import { Switch } from './Switch.tsx'
 import { machineName, store, useStore } from './store.ts'
 import { ageIn, dayMonth } from './time-format.ts'
 import { dateTime } from './text.ts'
+import { AS_TYPED } from './keyboard-asks.ts'
 
 const NAME = /^[A-Z][A-Z0-9_]{0,63}$/
 const ago = (ms: number) => dateTime(ms)
@@ -195,7 +196,7 @@ function AddSecret({ machines, onAdded }: { machines: string[]; onAdded: () => v
   return (
     <Group title="Add a secret">
       <div className="settings-secret-edit">
-        <input dir="auto" className="settings-input" autoComplete="off" spellCheck={false} placeholder="Name, like GITHUB_TOKEN" aria-label="Name" value={name} onChange={(e) => setName(e.target.value)} />
+        <input dir="auto" className="settings-input" {...AS_TYPED} autoCapitalize="characters" autoComplete="off" placeholder="Name, like GITHUB_TOKEN" aria-label="Name" value={name} onChange={(e) => setName(e.target.value)} />
         <PasteField className="settings-input" type="password" autoComplete={NO_FILL} placeholder="Value" aria-label="Value" value={value} onChange={(e) => setValue(e.target.value)} />
         <Machines all={machines} picked={allowed} onChange={setAllowed} />
         <div className="settings-actions">
@@ -215,7 +216,7 @@ function NewSecretPage({ machines, onAdded, onBack }: { machines: string[]; onAd
   return (
     <Behind title="New secret" onBack={onBack}>
       <Group><div className="settings-secret-edit">
-        <input dir="auto" className="settings-input" autoComplete="off" autoCapitalize="characters" spellCheck={false} placeholder="Name, like GITHUB_TOKEN" aria-label="Name" value={name} onChange={(e) => setName(e.target.value)} />
+        <input dir="auto" className="settings-input" {...AS_TYPED} autoCapitalize="characters" autoComplete="off" placeholder="Name, like GITHUB_TOKEN" aria-label="Name" value={name} onChange={(e) => setName(e.target.value)} />
         <PasteField className="settings-input" type="password" autoComplete={NO_FILL} placeholder="Value" aria-label="Value" value={value} onChange={(e) => setValue(e.target.value)} />
       </div></Group>
       <Group title="Allowed on"><Machines all={machines} picked={allowed} onChange={setAllowed} /></Group>

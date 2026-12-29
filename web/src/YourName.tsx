@@ -8,6 +8,7 @@ import { because } from './failure.ts'
 import { view } from './guests/view.ts'
 import { store, useStore } from './store.ts'
 import { Waits } from './WaitRing.tsx'
+import { NAME } from './keyboard-asks.ts'
 
 export function YourName() {
   const [done, setDone] = useState(false)
@@ -35,7 +36,7 @@ function AskName({ onDone }: { onDone: () => void }) {
     <Dialog title="Your name" onClose={onDone} onSubmit={(close) => void save(close)} footer={() => <button type="submit" className="button success" disabled={!name.trim() || busy}><Waits on={busy} failed={!!error}>Save</Waits></button>}>
       <label className="field">
         <span className="field-label">Display Name</span>
-        <input value={name} maxLength={32} autoFocus autoComplete="name" onChange={(e) => setName(e.target.value)} />
+        <input {...NAME} enterKeyHint="done" value={name} maxLength={32} autoFocus autoComplete="name" onChange={(e) => setName(e.target.value)} />
       </label>
       <FormError>{error}</FormError>
     </Dialog>

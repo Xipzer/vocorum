@@ -8,6 +8,7 @@ import { Icon, Tick } from './icons.tsx'
 import { channelIcon } from './perms.ts'
 import { sideBySide } from './direction.ts'
 import { store, useStore } from './store.ts'
+import { FINDS } from './keyboard-asks.ts'
 
 export function DestinationPicker({ picked, one, disabled, threadsBut, label = 'Destinations', onPick, onGone }: { picked: string[]; /** Threads alone, without these (destinations.ts). */ threadsBut?: string; label?: string; /** It goes to a single place: a pick takes the last one's place. */ one?: boolean; disabled?: boolean; onPick: (id: string) => void; /** A picked place was deleted, or is no longer his. */ onGone: (id: string) => void }) {
   const [query, setQuery] = useState('')
@@ -34,7 +35,7 @@ export function DestinationPicker({ picked, one, disabled, threadsBut, label = '
   }
   return (
     <>
-      <input dir="auto" ref={search} className="forward-search" value={query} placeholder="Search" aria-label="Search" spellCheck={false} onChange={(e) => { setQuery(e.target.value); setAt(null) }}
+      <input dir="auto" {...FINDS} ref={search} className="forward-search" value={query} placeholder="Search" aria-label="Search" onChange={(e) => { setQuery(e.target.value); setAt(null) }}
         onKeyDown={(e) => {
           if (e.key === 'ArrowDown') go(e, stop)
           else if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); if (rows[0] && !disabled) onPick(rows[0].channel.id) }

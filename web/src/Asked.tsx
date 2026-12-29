@@ -25,6 +25,7 @@ import { ageIn, plain } from './text.ts'
 import { whileSeen } from './while-seen.ts'
 import { Led } from './Led.tsx'
 import { narrowed } from '../../src/finder.ts'
+import { FINDS } from './keyboard-asks.ts'
 
 const EVERY = 30_000, DAYS = 14
 const SHOWN = 6
@@ -127,7 +128,7 @@ export function AskedBody({ thread, onOpen, onJump }: { thread?: string; onOpen:
   return (
     <div className="today asked">
       {failed && <NotLoaded line reads={again} meanwhile={null}>Couldn&apos;t load what you asked.</NotLoaded>}
-      {reply.asks.length > SHOWN && <label className="asked-find"><Icon name="search" size={16} /><input dir="auto" type="search" className="settings-input" placeholder="Find what you asked" aria-label="Find what you asked" value={query} onChange={(e) => setQuery(e.target.value)} /></label>}
+      {reply.asks.length > SHOWN && <label className="asked-find"><Icon name="search" size={16} /><input dir="auto" {...FINDS} type="search" className="settings-input" placeholder="Find what you asked" aria-label="Find what you asked" value={query} onChange={(e) => setQuery(e.target.value)} /></label>}
       <div className={earlier || away ? 'earlier' : undefined} inert={earlier}>
         {GROUPS.map(({ title, dot, of }) => {
           const rows = list.filter((a) => of.includes(a.state)).sort((a, b) => (of.includes('done') ? b.changed - a.changed : b.at - a.at))

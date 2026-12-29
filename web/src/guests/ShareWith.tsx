@@ -21,6 +21,7 @@ import { Waits } from '../WaitRing.tsx'
 import { GuestCode } from './GuestCode.tsx'
 import { shareApi, type Found, type NewGuest, type ShareLook, type SharePerson, type ShareTarget } from './guests.ts'
 import { inSentence } from '../direction.ts'
+import { NAME } from '../keyboard-asks.ts'
 
 const count = (n: number, one: string) => `${numberText(n)} ${one}${n === 1 ? '' : 's'}`
 const both = (parts: Array<string | false>, last = 'and') => {
@@ -131,7 +132,7 @@ function Choices({ target, title, look, userId, onClose }: { target: ShareTarget
         {fresh && (
           <label className="field">
             <span className="field-label">Name</span>
-            <input dir="auto" value={name} maxLength={32} autoFocus autoComplete="off" onChange={(e) => setName(e.target.value)} />
+            <input {...NAME} dir="auto" value={name} maxLength={32} autoFocus autoComplete="off" onChange={(e) => setName(e.target.value)} />
             {taken && <span className="field-description" role="status">{inSentence(typed)} is here already.</span>}
           </label>
         )}

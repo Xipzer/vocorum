@@ -3,6 +3,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { Icon } from './icons.tsx'
 import { low, wordsFound } from './found-words.ts'
+import { FINDS } from './keyboard-asks.ts'
 
 const NONE: never[] = []
 export type Find = { open: boolean; close: () => void }
@@ -11,7 +12,7 @@ export type Find = { open: boolean; close: () => void }
 export function FindBar({ words, onWords, now, many, says, more, go, close }: { words: string; onWords: (words: string) => void; now: number; many: number; says?: string; more?: boolean; go: (by: number) => void; close: () => void }) {
   return (
     <div className="look-filter code-find">
-      <label><Icon name="search" size={16} /><input dir="auto" type="search" autoFocus enterKeyHint="search" aria-label="Find in this file" placeholder="Find" value={words} onChange={(e) => onWords(e.target.value)}
+      <label><Icon name="search" size={16} /><input dir="auto" {...FINDS} type="search" autoFocus aria-label="Find in this file" placeholder="Find" value={words} onChange={(e) => onWords(e.target.value)}
         onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); go(e.shiftKey ? -1 : 1) } else if (e.key === 'Escape') { e.stopPropagation(); close() } }} /></label>
       <span className="ws-meta num" role="status">{!words.trim() ? '' : many ? `${now + 1} of ${many}${more ? '+' : ''}` : says ?? 'None'}</span>
       <button className="icon-button" disabled={many < 2} onClick={() => go(-1)} aria-label="Previous" title="Previous"><Icon name="down" className="upside" /></button>

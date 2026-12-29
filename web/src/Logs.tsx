@@ -17,6 +17,7 @@ import { store, useMachineName, useStore } from './store.ts'
 import { clockSeconds, hourCycle } from './text.ts'
 import { handling } from './perf.ts'
 import { PageWaits } from './LoadingRows.tsx'
+import { FINDS } from './keyboard-asks.ts'
 
 const COLOURS = ['var(--step-read)', 'var(--step-agent)', 'var(--step-write)', 'var(--step-web)']
 // Opened, a row shows this many of its newest lines.
@@ -213,7 +214,7 @@ export function Logs({ logs, of }: { logs: MachineLog[]; of?: { threads: string[
       {!none && <div className="log-tools">
         <label className="service-search">
           <Icon name="search" size={18} />
-          <input dir="auto" value={query} placeholder="Find in the log" aria-label="Find in the log" spellCheck={false} onChange={(e) => { setQuery(e.target.value); setAt(null) }}
+          <input dir="auto" {...FINDS} value={query} placeholder="Find in the log" aria-label="Find in the log" onChange={(e) => { setQuery(e.target.value); setAt(null) }}
             onKeyDown={(e) => { if (e.key === 'Escape' && query) { e.stopPropagation(); setQuery('') } else if (e.key === 'Enter') { e.preventDefault(); step(e.shiftKey ? 1 : -1) } }} />
           {words && <span className="log-found num" role="status">{hits.length ? `${hitAt + 1} of ${hits.length}` : 'Nothing'}</span>}
           {words && hits.length > 0 && <>

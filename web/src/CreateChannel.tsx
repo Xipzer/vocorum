@@ -18,6 +18,7 @@ import { FormError } from './ErrorNote.tsx'
 import { failureText } from './failure.ts'
 import { Waits } from './WaitRing.tsx'
 import { inSentence } from './direction.ts'
+import { AS_TYPED, NAME } from './keyboard-asks.ts'
 
 /** What a create dialog is opened for. `copy`: Discord's Duplicate Channel, a new channel with the
  *  name, type, topic and permissions of this one (never its threads, messages or project folder). */
@@ -121,7 +122,7 @@ export function CreateChannelDialog({ guildId, category = false, parent: given, 
       )}
       <label className="field">
         <span className="field-label">{what} Name</span>
-        <input dir="auto" value={name} maxLength={100} autoFocus placeholder={category ? 'New Category' : 'new-channel'} onChange={(e) => change({ name: e.target.value })} />
+        <input dir="auto" {...(category ? NAME : AS_TYPED)} enterKeyHint="done" value={name} maxLength={100} autoFocus placeholder={category ? 'New Category' : 'new-channel'} onChange={(e) => change({ name: e.target.value })} />
       </label>
       {!category && categories && (
         <label className="field">

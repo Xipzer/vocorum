@@ -89,3 +89,23 @@ test.skipIf(!behaviour || engine !== 'chromium')('Send takes the word that is st
     }
   } finally { await p.context().close() }
 }, 60_000)
+
+test.skipIf(!behaviour)('what looks for something takes the words as they are, and Search on the Return key lets the keyboard go', async () => {
+  const p = await f.page('phone', {}, { touch: true, ios: true })
+  try {
+    await f.go(p, '#/channels')
+    const find = p.getByLabel('Search sessions')
+    await find.waitFor()
+    expect(await find.evaluate((el: HTMLInputElement) => [el.autocapitalize, el.getAttribute('autocorrect'), el.spellcheck, el.getAttribute('enterkeyhint')])).toEqual(['none', 'off', false, 'search'])
+    await find.focus()
+    await p.evaluate(() => {
+      const root = document.documentElement
+      root.style.setProperty('--kb-height', '336px')
+      root.dataset['kb'] = 'open'
+    })
+    await p.keyboard.type('zzzz')
+    await p.keyboard.press('Enter')
+    await expect.poll(() => p.evaluate(() => document.activeElement === document.body)).toBe(true)
+    expect(await find.inputValue()).toBe('zzzz')
+  } finally { await p.context().close() }
+}, 60_000)

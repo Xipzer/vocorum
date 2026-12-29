@@ -15,6 +15,7 @@ import { IMAGE_LIMIT, IMAGE_TYPES } from './SettingsKit.tsx'
 import { nameOfUser, store } from './store.ts'
 import { Waits } from './WaitRing.tsx'
 import { inSentence } from './direction.ts'
+import { NAME } from './keyboard-asks.ts'
 
 
 export function AddServer({ onMade, onClose }: { onMade: (id: string) => void; onClose: () => void }) {
@@ -76,7 +77,7 @@ export function AddServer({ onMade, onClose }: { onMade: (id: string) => void; o
       }} />
       <label className="field">
         <span className="field-label">Server Name</span>
-        <input dir="auto" value={name} maxLength={100} autoFocus onChange={(e) => change({ name: e.target.value })} />
+        <input dir="auto" {...NAME} enterKeyHint="done" value={name} maxLength={100} autoFocus onChange={(e) => change({ name: e.target.value })} />
       </label>
       <FormError>{error}</FormError>
       {appCan('two-hubs') && <button type="button" className="link-button add-hub" disabled={busy} onClick={() => { cancel(); onClose(); newHub() }}>{ADD_HUB}</button>}

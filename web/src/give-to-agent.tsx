@@ -33,6 +33,7 @@ import { refusesMessage } from './takes-message.ts'
 import { headTime } from './text.ts'
 import { snowflakeTime } from './thread-list.ts'
 import { inSentence, sideBySide } from './direction.ts'
+import { FINDS } from './keyboard-asks.ts'
 
 export const GIVE = 'Give to My Agent…'
 const TITLE = 'Give to my agent'
@@ -307,7 +308,7 @@ function GiveCard({ about, finish }: { about: string; finish: (run: () => void) 
   return (
     <form ref={card} className="give-card" onSubmit={(e) => { e.preventDefault(); go() }}>
       <div className="give-head"><h2>{TITLE}</h2><p><Icon name="thread" size={16} /><span dir="auto">{thread.name}</span></p></div>
-      <input dir="auto" className="forward-search" value={query} placeholder="Search" aria-label="Search agents" spellCheck={false} onChange={(e) => setQuery(e.target.value)}
+      <input {...FINDS} dir="auto" className="forward-search" value={query} placeholder="Search" aria-label="Search agents" onChange={(e) => setQuery(e.target.value)}
         onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); const hit = shown.find((c) => reads(about, c)); if (query && hit && !e.repeat) pick(hit.id) } else move(e) }} />
       <div ref={box} className="give-pick" inert={recording || Boolean(note)}>
         {back && !query && <button type="button" className="give-back" aria-label={`Back from ${back.says}`} onClick={() => open(back.to)}><Icon name="backArrow" size={18} />{back.says}</button>}

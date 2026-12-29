@@ -95,6 +95,7 @@ import { useWordFirst } from './word-first.ts'
 import { cutTo } from '../../src/signs.ts'
 import { TYPED_NAME } from '../../src/letters.ts'
 import { look } from '../../src/finder.ts'
+import { AS_TYPED } from './keyboard-asks.ts'
 
 const NO_FILES = 'You can’t attach files here'
 
@@ -478,6 +479,8 @@ function UploadEditor({ upload, focus, onSave, onClose, onEditImage }: { upload:
         <span className="field-label">File name</span>
         <input
           dir="auto"
+          {...AS_TYPED}
+          enterKeyHint="done"
           value={name}
           maxLength={200}
           autoFocus={focus !== 'description'}
@@ -491,7 +494,7 @@ function UploadEditor({ upload, focus, onSave, onClose, onEditImage }: { upload:
       <label className="field">
         <span className="field-label">Description</span>
         <span className="field-description">Alt text for people using screen readers.</span>
-        <input dir="auto" value={description} placeholder="Add a description" autoFocus={focus === 'description'} onChange={(e) => { setDescription(e.target.value); left.set({ name, description: e.target.value }) }} />
+        <input dir="auto" value={description} enterKeyHint="done" placeholder="Add a description" autoFocus={focus === 'description'} onChange={(e) => { setDescription(e.target.value); left.set({ name, description: e.target.value }) }} />
       </label>
     </Dialog>
   )

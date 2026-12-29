@@ -16,6 +16,7 @@ import { store, useMachineName, useStore } from './store.ts'
 import { FormError } from './ErrorNote.tsx'
 import { because } from './failure.ts'
 import { modOf } from './shortcut-keys.ts'
+import { FINDS } from './keyboard-asks.ts'
 
 export type Ask = {
   /** The threads that look after it, the likeliest first: the first he can write in is chosen. */
@@ -69,7 +70,7 @@ function AskCard({ ask, finish }: { ask: Ask; finish: (run: () => void) => void 
   if (picking || !id) return (
     <>
       <div className="ask-title">{id ? 'Ask another agent' : 'Ask an agent'}</div>
-      <input dir="auto" className="forward-search" value={query} data-autofocus placeholder="Find a thread" aria-label="Find a thread" spellCheck={false} onChange={(e) => setQuery(e.target.value)} />
+      <input dir="auto" {...FINDS} className="forward-search" value={query} data-autofocus placeholder="Find a thread" aria-label="Find a thread" onChange={(e) => setQuery(e.target.value)} />
       <div className="forward-list ask-list" role="listbox" aria-label="Threads">
         {rows.map(({ channel, label, parent }) => (
           <button type="button" key={channel.id} role="option" aria-selected={channel.id === id} className="forward-item" onClick={() => { setChosen(channel.id); setPicking(false) }}>

@@ -23,6 +23,7 @@ import { store, unnamed, useStore } from '../store.ts'
 import { FriendAgents } from './FriendAgents.tsx'
 import { connectApi, connectHost, connectLinkOf, friendBy, friendIn, keepFriend, mayConnect, openConnect, watchFriends, type FriendLink } from './connect.ts'
 import { inSentence } from '../direction.ts'
+import { NAME } from '../keyboard-asks.ts'
 
 const why = (e: unknown) => (e instanceof ApiError && e.message) || 'The hub did not answer. Try again.'
 
@@ -76,7 +77,7 @@ function useNameFirst() {
     done: () => setAsks(false),
     field: asks && <label className="field connect-name">
       <span className="field-label">Your name, as they see it</span>
-      <input value={name} maxLength={32} autoComplete="name" dir="auto" onChange={(e) => setName(e.target.value)} />
+      <input {...NAME} value={name} maxLength={32} autoComplete="name" dir="auto" onChange={(e) => setName(e.target.value)} />
     </label>,
   }
 }

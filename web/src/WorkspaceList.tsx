@@ -16,6 +16,7 @@ import { formatted } from './time-format.ts'
 import { BAR, barCount, barHeight, PITCH, waveBars } from './waveform.ts'
 import { WaitLine } from './WaitRing.tsx'
 import { sideBySide } from './direction.ts'
+import { FINDS } from './keyboard-asks.ts'
 
 export type ListKind = 'form' | 'email' | 'page' | 'site' | 'document' | 'picture' | 'video' | 'sound' | 'table' | 'code'
 /** How a form stands: `picked` of `asks` are answered here and not sent. */
@@ -215,7 +216,7 @@ export function WorkspaceList({ rows, before, after, finish }: { rows: ListRow[]
       {long && <div className="wsl-tools">
         <label className="search">
           <Icon name="search" size={18} />
-          <input dir="auto" ref={field} value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search" aria-label="Search the Workspace" />
+          <input {...FINDS} dir="auto" ref={field} value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search" aria-label="Search the Workspace" />
           {query && <button className="icon-button" onClick={() => { setQuery(''); field.current?.focus({ preventScroll: true }) }} aria-label="Clear search"><Icon name="close" /></button>}
         </label>
         {kinds.length > 1 && <div className="wsl-kinds" role="group" aria-label="Kind">

@@ -73,6 +73,7 @@ import { hubNow } from './hub-clock.ts'
 import { Outlines } from './Outlines.tsx'
 import { WaitLine } from './WaitRing.tsx'
 import { when } from './time-format.ts'
+import { FINDS } from './keyboard-asks.ts'
 const recentKey = () => {
   const state = store.data.state
   return state && `recent-searches:${navigationViewer(state)}`
@@ -681,6 +682,7 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
         )}
         <input
           dir="auto"
+          {...FINDS}
           ref={input}
           value={q}
           onPointerDown={claimField}
@@ -696,7 +698,6 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
           }}
           placeholder={placeholder}
           aria-label="Search messages"
-          enterKeyHint="search"
         />
       </span></span>
       {clear && (

@@ -14,6 +14,7 @@ import { startWalk, type Missing } from './Walk.tsx'
 import { offered, useHelp } from './offers.ts'
 import { walkOf } from './walks.ts'
 import { Words } from './Words.tsx'
+import { FINDS } from '../keyboard-asks.ts'
 
 const placeNow = () => decodeURIComponent(/^#\/x\/help\/([\w-]+)$/.exec(location.hash)?.[1] ?? '')
 function usePlace() {
@@ -51,7 +52,7 @@ function Home({ device, phone, query, setQuery }: { device: Device; phone: boole
   return (
     <div className="help-home">
       <label className="help-search"><Icon name="search" size={18} />
-        <input ref={field} type="search" dir="auto" value={query} placeholder="What do you want to do?" aria-label="Search in Help" onChange={(e) => setQuery(e.target.value)}
+        <input {...FINDS} ref={field} type="search" dir="auto" value={query} placeholder="What do you want to do?" aria-label="Search in Help" onChange={(e) => setQuery(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Enter' && found[0]) to(found[0].id); if (e.key === 'Escape' && query) { e.stopPropagation(); setQuery('') } }} />
       </label>
       {asks ? (

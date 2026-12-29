@@ -18,6 +18,7 @@ import { store, useMachineName, useStore } from './store.ts'
 import { unfold } from './unfold.ts'
 import { Waits } from './WaitRing.tsx'
 import { inSentence } from './direction.ts'
+import { AS_TYPED } from './keyboard-asks.ts'
 
 const keys = (n: number) => (n === 1 ? '1 key' : `${n} keys`)
 const purpose = (why: string | null) => (!why ? '' : /^(?:for|to)\b/i.test(why) ? ` ${inSentence(why)}` : ` for ${inSentence(why)}`)
@@ -199,7 +200,7 @@ function Form({ threadId, ask, busy, error, onError, act }: { threadId: string; 
             const note = said ?? (r.kept || !had ? null : !r.value.trim() ? 'You already have this one.' : here ? 'You already have this one. Save replaces it, with your passkey.' : 'You already have this one. Give it another name.')
             return (
               <div className="secret-ask-row" key={r.asked ?? `+${i}`} role="group" aria-label={r.asked ?? r.name}>
-                <label className="secret-ask-named"><input dir="auto" className="settings-input secret-ask-name" aria-label={`Name of key ${i + 1}`} value={r.name} spellCheck={false} autoCapitalize="characters" autoCorrect="off" autoComplete="off" enterKeyHint="next" disabled={Boolean(busy)}
+                <label className="secret-ask-named"><input {...AS_TYPED} dir="auto" className="settings-input secret-ask-name" aria-label={`Name of key ${i + 1}`} value={r.name} autoCapitalize="characters" autoComplete="off" enterKeyHint="next" disabled={Boolean(busy)}
                   onChange={(e) => setRow(i, { name: nameOf(e.target.value), kept: undefined })} onKeyDown={onKey} /><Icon name="pencil" size={12} /></label>
                 {r.kept || long ? (
                   <div className="settings-input secret-ask-set">
