@@ -29,7 +29,8 @@ const exec = promisify(execFile)
 // VOCORUM_SYSTEMCTL swaps systemctl for a stand-in (tests), and journalctl too unless
 // VOCORUM_JOURNALCTL names its own.
 const stand = (cmd: string) => (cmd === 'systemctl' ? (process.env['VOCORUM_SYSTEMCTL'] ?? cmd) : cmd === 'journalctl' ? (process.env['VOCORUM_JOURNALCTL'] ?? process.env['VOCORUM_SYSTEMCTL'] ?? cmd) : cmd)
-const run = (cmd: string, args: string[], options: { maxBuffer?: number; timeout?: number } = {}) => exec(stand(cmd), args, options)
+// Their times are asked for in UTC: a zone's short name (IST, CST) says nothing sure, and an hour that comes twice in autumn is one.
+const run = (cmd: string, args: string[], options: { maxBuffer?: number; timeout?: number } = {}) => exec(stand(cmd), args, { ...options, env: { ...process.env, TZ: 'UTC' } })
 // Every poll is used: the history is the differences between one poll and the next, so fewer
 // polls would be fewer rows in it.
 const POLL_MS = 15_000
@@ -63,6 +64,8 @@ export type ServiceSummary = {
   // words. A service a timer runs: its last finished run, and the first line of its log that says
   // why, when it failed.
   schedule?: string | null
+  // One that runs at an hour of the clock, as a cron and whose clock that is: a device elsewhere says it in its own time.
+  hours?: { cron: string; zone: string }
   lastRun?: { at: string; ok: boolean; error: string | null } | null
   // The project its newest thread belongs to, by name: the list is folded by it.
   project?: string | null
@@ -97,7 +100,7 @@ function parseShow(text: string): Array<Record<string, string>> {
 
 function stamp(value: string | undefined): string | null {
   if (!value || value === 'n/a' || value === '0') return null
-  const ms = Date.parse(value.replace(/^\w{3} /, '').replace(/ ([A-Z]{2,5})$/, ''))
+  const ms = Date.parse(value.replace(/^\w{3} /, ''))
   return Number.isNaN(ms) ? null : new Date(ms).toISOString()
 }
 
@@ -109,6 +112,14 @@ const plural = (n: number, word: string) => (n === 1 ? `every ${word}` : `every 
 const SPAN: Record<string, string> = { us: 'microsecond', ms: 'millisecond', s: 'second', sec: 'second', m: 'minute', min: 'minute', h: 'hour', hr: 'hour', d: 'day', w: 'week' }
 const DAYS: Record<string, string> = { Mon: 'Monday', Tue: 'Tuesday', Wed: 'Wednesday', Thu: 'Thursday', Fri: 'Friday', Sat: 'Saturday', Sun: 'Sunday' }
 
+const calendarOf = (u: Record<string, string>) => /OnCalendar=([^;}]+)/.exec(u['TimersCalendar'] ?? '')?.[1]?.trim()
+/** The hour of the clock at which a timer runs, by the clock of this computer. */
+export function hoursOf(u: Record<string, string>): Pick<ServiceSummary, 'hours'> {
+  const [, day, hour, minute] = /^(?:(\w{3}) )?\*-\*-\* (\d+):(\d+)(?::0+)?$/.exec(calendarOf(u) ?? '') ?? []
+  if (!hour || !minute || /OnUnit/.test(u['TimersMonotonic'] ?? '')) return {}
+  const weekday = day === undefined ? '*' : Object.keys(DAYS).indexOf(day) + 1
+  return weekday === 0 ? {} : { hours: { cron: `${Number(minute)} ${Number(hour)} * * ${weekday}`, zone: new Intl.DateTimeFormat().resolvedOptions().timeZone } }
+}
 /** How often a timer runs, in words, from systemctl show's TimersCalendar and TimersMonotonic. */
 export function scheduleOf(u: Record<string, string>): string | null {
   const mono = /OnUnit(?:Active|Inactive)U?Sec=([^;}]+)/.exec(u['TimersMonotonic'] ?? '')?.[1]?.trim()
@@ -117,7 +128,7 @@ export function scheduleOf(u: Record<string, string>): string | null {
     if (parts.length === 1 && SPAN[parts[0]![2]!]) return plural(Number(parts[0]![1]), SPAN[parts[0]![2]!]!)
     return `every ${mono}`
   }
-  const spec = /OnCalendar=([^;}]+)/.exec(u['TimersCalendar'] ?? '')?.[1]?.trim()
+  const spec = calendarOf(u)
   if (!spec) return null
   const m = /^(?:(\w{3}(?:[,.]+\w{3})*) )?\*-\*-\* ([\d*/,]+):([\d*/,]+)(?::[\d*/,.]+)?$/.exec(spec)
   if (!m) return spec
@@ -349,7 +360,7 @@ export class Services {
         agents: this.agents.get(unit.replace(/\.(service|timer)$/, '')) ?? [],
         timer: triggeredBy.get(unit) ?? null,
         runs: kind === 'timer' ? (u['Triggers'] || null) : null,
-        ...(kind === 'timer' && { schedule: scheduleOf(u) }),
+        ...(kind === 'timer' && { schedule: scheduleOf(u), ...hoursOf(u) }),
         ...(kind === 'service' && triggeredBy.has(unit) && { lastRun: await this.lastRun(u, status) }),
         project: threads.map((id) => this.hub.sessions.summaryOf(id)?.project).find(Boolean) ?? null,
         memory: steadyMemory(before?.memory, status === 'running' && /^\d+$/.test(u['MemoryCurrent'] ?? '') ? Number(u['MemoryCurrent']) : null),

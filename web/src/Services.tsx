@@ -30,6 +30,8 @@ import { Outlines } from './Outlines.tsx'
 import { below, Sheet, type SheetAt, type SheetSpec } from './Sheet.tsx'
 import { store, useMachineName, useStore } from './store.ts'
 import { ageIn, ahead, clock, clockSeconds, dateTime, plain, relative } from './text.ts'
+import { cadence } from './schedule-words.ts'
+import { timeZone, untilTime } from './time-format.ts'
 import { whileSeen } from './while-seen.ts'
 import { useLaunchedSites, type LaunchedSite } from './workspace-items.ts'
 import { FormError } from './ErrorNote.tsx'
@@ -45,14 +47,17 @@ const wholeGb = (bytes: number) => `${Math.round(bytes / 1e9)} GB`
 function until(iso: string | null): string {
   if (!iso) return ''
   const ms = Date.parse(iso) - hubNow()
-  return ms <= 0 ? 'due now' : `next ${ms < 3_600_000 ? ahead(iso) : clock(iso)}`
+  return ms <= 0 ? 'due now' : `next ${ms < 3_600_000 ? ahead(iso) : untilTime(Date.parse(iso))}`
 }
 
+// By the clock of this device, where that is another one than the hub's.
+const oftenHere = ({ schedule, hours, next }: Service) => hours && hours.zone !== timeZone()
+  ? cadence(hours.cron, hours.zone, next ? Date.parse(next) : undefined).replace(/^(Every|Week)/, (word) => word.toLowerCase()) : schedule
 // A scheduled job in one line: how often, and how its last run went ("Runs every 2 hours · last
 // run failed 24 min ago: <why>"). An older hub sends neither the schedule nor the run, so the
 // job's own state stands in for the last run then, without a reason.
 function scheduleLine(timer: Service, job: Service | undefined) {
-  const head = timer.status === 'stopped' ? 'Schedule paused' : timer.schedule ? `Runs ${timer.schedule}` : 'Runs on a schedule'
+  const often = oftenHere(timer), head = timer.status === 'stopped' ? 'Schedule paused' : often ? `Runs ${often}` : 'Runs on a schedule'
   if (job?.status === 'running' || job?.status === 'starting') return { tone: 'ok', text: `${head} · running now` }
   const last = job?.lastRun ?? (job && job.since && (job.status === 'failed' || job.status === 'waiting' || job.status === 'stopped') ? { at: job.since, ok: job.status !== 'failed', error: null } : null)
   if (!last) return { tone: timer.status === 'stopped' ? 'warn' : 'ok', text: `${head} · has not run yet` }

@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { failingLine, reasonOf, scheduleOf, statusOf, unitNames } from '../src/services.ts'
+import { failingLine, hoursOf, reasonOf, scheduleOf, statusOf, unitNames } from '../src/services.ts'
 
 test('unit names from commands and unit file paths', () => {
   const text = [
@@ -43,4 +43,11 @@ test("a failed run's reason: the first line that says what failed, without colou
   expect(shown).not.toContain('abcdefghijklmnopqrstuvwxyz0123456789')
   expect(shown).toMatch(/^Error: request failed with key /)
   expect(failingLine('')).toBe(null)
+})
+
+test('a timer of a fixed hour gives it with the zone it is in, for a device elsewhere', () => {
+  const zone = new Intl.DateTimeFormat().resolvedOptions().timeZone, cal = (spec: string) => hoursOf({ TimersCalendar: `{ OnCalendar=${spec} ; next_elapse=n/a }` }).hours
+  expect(cal('*-*-* 09:30:00')).toEqual({ cron: '30 9 * * *', zone })
+  expect(cal('Sun *-*-* 04:00:00')).toEqual({ cron: '0 4 * * 7', zone })
+  for (const other of ['*-*-* 00/2:20:00', '*-*-* *:00/15:00', 'Mon..Fri *-*-* 09:00:00', '*-*-01 00:00:00']) expect(cal(other), other).toBeUndefined()
 })
