@@ -670,7 +670,7 @@ export async function onboardCommand(argv: string[]): Promise<boolean> {
     const here = Object.values(os2.networkInterfaces()).flat().map((i) => i?.address)
     const elsewhere = result.address && !here.includes(result.address)
     await emit({ ...result, address_on_this_machine: !elsewhere }, () => {
-      if (night) console.log(`The backup of ${night.at.toLocaleString()}.`)
+      if (night) console.log(`The backup of ${night.at.toLocaleString('en-GB', { dateStyle: 'long', timeStyle: 'short' })}.`)
       console.log(`Restored into ${result.root} in ${result.seconds.toFixed(1)} s: ${result.counts.messages} messages, ${result.counts.attachments} stored files, ${result.counts.devices} devices, ${result.counts.bots} bots, ${result.counts.kimaki_sessions} Kimaki sessions. CA ${result.ca_fingerprint?.slice(0, 23)}…`)
       if (result.moved_aside) console.log(`What was there before is in ${result.moved_aside}.`)
       if (result.discord_comes) console.log('Your Kimaki on Discord stays with this computer: what was written there comes into this hub too.')
