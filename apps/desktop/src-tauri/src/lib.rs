@@ -1959,6 +1959,8 @@ pub fn run() {
       RunEvent::WindowEvent { label, event: WindowEvent::Destroyed, .. } => {
         if let Some(home) = shell(app).of(&label) {
           waits::heard(&home, waits::Said::PageGone);
+          #[cfg(desktop)]
+          closing::page_gone(&home);
         }
       }
       #[cfg(any(target_os = "macos", windows))]

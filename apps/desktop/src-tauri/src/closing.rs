@@ -189,10 +189,11 @@ pub fn page_kept(home: Home) {
 
 /// The page is gone, or its process: it sends nothing and keeps nothing any more.
 pub fn page_gone(home: &Home) {
-  home.silent.store(false, Ordering::SeqCst);
   home.sends.store(false, Ordering::Relaxed);
   home.kept_all.store(true, Ordering::SeqCst);
   told();
+  // Nothing is waited for from it either.
+  answers(home);
 }
 
 /// The page lives. He may be waiting for that.

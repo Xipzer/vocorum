@@ -5,7 +5,7 @@ import type { Kit } from './homes.ts'
 
 type Frame = { maximized: boolean; place: [number, number, number, number] | null; scale?: number }
 
-export async function windows({ A, work, room, ownerUserId, notified, press, stands, on, until, state, sleep, check, open, signedIn, stop, crash, lose, kept, installing, listed, shut, locks, linux, lid }: Kit & { kept(frame?: Frame): Frame | null; installing(to: string): void; listed(): number | 'locked' | null; shut: boolean; locks(on: boolean): void }) {
+export async function windows({ A, B, work, room, ownerUserId, notified, press, stands, on, until, state, sleep, check, open, signedIn, stop, crash, lose, kept, installing, listed, shut, locks, linux, lid }: Kit & { kept(frame?: Frame): Frame | null; installing(to: string): void; listed(): number | 'locked' | null; shut: boolean; locks(on: boolean): void }) {
   const invoke = (cmd: string, args: object = {}) => on('own', `window.__TAURI_INTERNALS__.invoke(${JSON.stringify(cmd)}, ${JSON.stringify(args)}).then((v) => v ?? null)`)
   // The answer to this one may be lost with the page.
   const close = () => on('own', `(setTimeout(() => window.__TAURI_INTERNALS__.invoke('window_control', { action: 'close' }), 50), 1)`)
@@ -284,5 +284,22 @@ export async function windows({ A, work, room, ownerUserId, notified, press, sta
     await stop()
     await open(true)
     await signedIn()
+  })
+  await check("another hub's page hangs and is put away while the window goes: his own is there again at once, as it was", async () => {
+    await on('own', `window.__TAURI_INTERNALS__.invoke('hub_add', ${JSON.stringify({ link: await B.link('of B'), name: 'Bob' })}).then(() => 1)`)
+    await until('the further hub signed in', async () => (await state('further'))?.text.includes('work'), 60)
+    await on('further', `window.__TAURI_INTERNALS__.invoke('hub_show', { id: 'own' }).then(() => 1, () => 1)`)
+    const was = (await state('own'))!.born
+    await on('further', '(setTimeout(() => { for (;;); }, 50), 1)')
+    // Out of sight a page's clocks go once a second in WebView2: until then it does not hang.
+    await sleep(2500)
+    await on('close', '0')
+    await sleep(300)
+    // He opens the app, and the other's page has rested long enough just then.
+    await show()
+    await on('rested', '0')
+    await until('his own page to show', async () => (await inSight()) === 1, 1)
+    await sleep(4000)
+    assert.equal((await there())?.born, was, 'another page, or none')
   })
 }
