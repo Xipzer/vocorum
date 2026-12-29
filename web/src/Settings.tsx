@@ -1459,7 +1459,7 @@ function AppearancePage() {
       <Group title="Themes">
         {offered.some((t) => t.light) && (
           <Item label="Same as Device Theme" note="Light in light mode, else the theme below.">
-            <Switch label="Same as Device Theme" checked={auto} onChange={(on) => { setAuto(on); setSameAsDevice(on); setGradient(savedGradient()) }} />
+            <Switch label="Same as Device Theme" checked={auto} onChange={(on) => { setSameAsDevice(on); setAuto(sameAsDevice()); setGradient(savedGradient()); setTheme(savedTheme()) }} />
           </Item>
         )}
         <Swatches title="Default Themes" label="Theme" name="theme" items={offered.map((t) => ({ id: t.id, label: t.label, fill: t.chat, ours: t.id === 'vocorum' }))} value={theme} onChange={pickTheme} />

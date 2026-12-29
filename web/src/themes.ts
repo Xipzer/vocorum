@@ -138,24 +138,51 @@ function show() {
   for (const notify of listeners) notify()
 }
 
+// A colour theme brings its base theme and leaves "Same as device"; that switch leaves the colour theme. What each put away is kept
+// until he chooses a theme himself, so that None, or the switch off again, gives back what he had.
+const PUT_AWAY = 'themeBefore', GRADIENT_AWAY = 'themeGradientBefore'
+function bringBack() {
+  const kept = localStorage.getItem(PUT_AWAY)
+  localStorage.removeItem(PUT_AWAY)
+  if (kept === null) return
+  const [theme, auto] = kept.split(' ')
+  if (theme && has(theme)) localStorage.setItem('theme', theme)
+  else localStorage.removeItem('theme')
+  if (auto) localStorage.setItem('themeAuto', 'on')
+}
+
 export function applyTheme(theme: Theme) {
-  localStorage.removeItem('themeGradient')
+  for (const key of ['themeGradient', PUT_AWAY, GRADIENT_AWAY]) localStorage.removeItem(key)
   // Every choice is saved, Vocorum too: no saved theme means the default, which is not Vocorum.
   localStorage.setItem('theme', theme)
   show()
 }
 export function setSameAsDevice(on: boolean) {
   if (on) {
-    localStorage.removeItem('themeGradient')
+    const gradient = localStorage.getItem('themeGradient')
+    if (gradient) {
+      localStorage.setItem(GRADIENT_AWAY, gradient)
+      localStorage.removeItem('themeGradient')
+      bringBack()
+    }
     localStorage.setItem('themeAuto', 'on')
+  } else {
+    localStorage.removeItem('themeAuto')
+    const gradient = localStorage.getItem(GRADIENT_AWAY)
+    if (gradient) return applyGradient(gradient)
   }
-  else localStorage.removeItem('themeAuto')
   show()
 }
 /** A colour theme, with the base theme it is drawn over where its sheet names one. */
 export function applyGradient(id: string | null) {
-  if (id) localStorage.setItem('themeGradient', id)
-  else localStorage.removeItem('themeGradient')
+  localStorage.removeItem(GRADIENT_AWAY)
+  if (id) {
+    if (!localStorage.getItem('themeGradient')) localStorage.setItem(PUT_AWAY, `${localStorage.getItem('theme') ?? ''} ${localStorage.getItem('themeAuto') ?? ''}`)
+    localStorage.setItem('themeGradient', id)
+  } else {
+    localStorage.removeItem('themeGradient')
+    bringBack()
+  }
   const base = id ? gradients().find((g) => g.id === id)?.base : null
   if (base && has(base)) {
     // A preset must keep the base it was made for, even on a device in light mode.
