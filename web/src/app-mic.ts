@@ -26,6 +26,14 @@ export const micLive = (live: MicLive) => { for (const fn of listeners) fn(live)
 
 /** Why the app's take ended by itself, or never began. `silent`: the app gave no answer. */
 export type Ended = 'call' | 'background' | 'route' | 'none' | 'denied' | 'busy' | 'failed' | 'silent'
+/** It did: which way, and how long it had recorded (`ms`). Kept in the owner's record, as MicLive is: a call that took the
+ *  microphone looks there as a fault of ours otherwise. */
+export type MicEnd = { s: Ended; ms: number }
+const endings = new Set<(end: MicEnd) => void>()
+export function onMicEnd(fn: (end: MicEnd) => void) {
+  endings.add(fn)
+  return () => void endings.delete(fn)
+}
 type News = { t: 'asking' } | { t: 'live'; took?: Record<string, number> } | { t: 'level'; v: number } | { t: 'data'; at: number; bytes: string } | { t: 'ended'; why: Ended }
 export type AppTake = {
   /** How loud the last 100 ms were (RMS, 0 to 1). */
@@ -58,6 +66,12 @@ export const appHasMore = (nonce: string) => more.has(nonce)
 /** Records under `nonce`. `box`: the message box it is for, kept with it by the app. A piece is handed on as its bytes:
  *  a Blob made while storage's process is away (device-db.ts) is empty from the start, and nothing says so. */
 export function appTake(nonce: string, box: string, on: { live: (took?: Record<string, number>) => void; piece: (sound: Packed) => void; ended: (why: Ended) => void }): AppTake {
+  let began: number | undefined
+  const gone = (why: Ended) => {
+    const ms = began === undefined ? 0 : Math.round(performance.now() - began)
+    on.ended(why)
+    for (const fn of endings) fn({ s: why, ms })
+  }
   let seconds = 0, have = 0, over = false, closed = false, filling: Promise<boolean> | undefined
   const levels: number[] = []
   const put = (at: number, bytes: Uint8Array) => {
@@ -79,12 +93,12 @@ export function appTake(nonce: string, box: string, on: { live: (took?: Record<s
     if (over) return
     over = true
     window.clearTimeout(silence)
-    on.ended(why)
+    gone(why)
   }
   const silence = window.setTimeout(() => {
     unanswered = true
     cancel()
-    on.ended('silent')
+    gone('silent')
   }, ANSWER_MS)
   const started = invokeNews<News>('mic_start', { nonce, box }, (n) => {
     if (n.t === 'data') return put(n.at, bytesOf(n.bytes))
@@ -93,6 +107,7 @@ export function appTake(nonce: string, box: string, on: { live: (took?: Record<s
     if (over) return
     window.clearTimeout(silence)
     if (n.t !== 'live') return
+    began = performance.now()
     on.live(n.took)
     // Where the app's part of the wait went (ms by step), for the device's log beside recorder.ts's mic-live-*.
     for (const [step, ms] of Object.entries(n.took ?? {})) if (/^[a-z]{1,16}$/.test(step) && Number.isFinite(ms)) timed(`mic-app-${step}`, ms, 0)

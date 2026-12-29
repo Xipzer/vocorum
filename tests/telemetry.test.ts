@@ -5,7 +5,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest'
-import { DEAD_STATES, classVocabulary, cleanApp, cleanEvent, cleanName, cleanSession, cleanView, FILM_PLACES, GESTURES, HAPTIC_STATES, KEEP_DAYS, KINDS, LINE_STATES, NATIVE, NATIVE_STATES, OPEN_STATES, RELEASE, RELEASE_STATES, START_STATES, STROKE, Telemetry } from '../src/telemetry.ts'
+import { DEAD_STATES, classVocabulary, cleanApp, cleanEvent, cleanName, cleanSession, cleanView, FILM_PLACES, GESTURES, HAPTIC_STATES, KEEP_DAYS, KINDS, LINE_STATES, MIC_ENDS, NATIVE, NATIVE_STATES, OPEN_STATES, RELEASE, RELEASE_STATES, START_STATES, STROKE, Telemetry } from '../src/telemetry.ts'
 import { LOGIN, TestDevice, pairedDevice, startTestHub } from './helpers.ts'
 
 test("a name is a path of known words: tags, the app's own class names, roles; a label or a sentence never passes", () => {
@@ -116,6 +116,12 @@ test('a press on the microphone keeps how long until it recorded and the known s
   expect(cleanEvent({ k: 'mic-live', t, m: 5, v: 'thread', s: 'cold', ms: 331.2, took: { ...took, words: 'hello', studio: 4 }, n: 'button.mic', x: 0.5, text: 'hello' })).toEqual({ k: 'mic-live', t, m: 5, v: 'thread', s: 'cold', ms: 331.2, took })
   expect(cleanEvent({ k: 'mic-live', t, m: 5, s: 'open', ms: -1, took: { engine: 'long', first: -4 } })).toEqual({ k: 'mic-live', t, m: 5 })
   expect(cleanEvent({ k: 'tap', t, m: 5, took })).toEqual({ k: 'tap', t, m: 5 })
+})
+
+test('a recording that ended by itself keeps which way and after how long, and nothing else', () => {
+  const t = Date.now()
+  for (const s of MIC_ENDS) expect(cleanEvent({ k: 'mic-end', t, m: 5, v: 'thread', s, ms: 78000, words: 'hello', n: 'button.mic', x: 0.5, took: { engine: 4 } }), s).toEqual({ k: 'mic-end', t, m: 5, v: 'thread', s, ms: 78000 })
+  expect(cleanEvent({ k: 'mic-end', t, m: 5, s: 'Mum called', ms: -1 })).toEqual({ k: 'mic-end', t, m: 5 })
 })
 
 test('a film keeps where it ran and the known numbers of it, and never which', () => {

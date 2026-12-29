@@ -84,6 +84,10 @@ What is recorded stays on the hub and is never sent anywhere else.
   taps while it records;
   and what it was opened on: `playing` 1 where another app played, `hears` and `speaks` (1 the device itself, 2 wireless,
   3 by a cable, 4 another, 0 none), `rested`, the seconds since it was last open, 999 at most. Never how long the note was, or anything of it.
+- **A recording that ended by itself:** where the iPhone or iPad app ends one, or cannot begin it, one event `mic-end`
+  (`web/src/app-mic.ts`): `s`, which way, one of eight words (`call` for whatever took the microphone, a call, an alarm or
+  Siri; `background`, the app put away; `route`, another microphone; `none`, `denied`, `busy`, `failed`; `silent`, the app
+  gave no answer), and `ms`, how long it had recorded by then. Nothing else of it; one he ends himself is not kept here.
 - **An agent's voice cut off:** when he speaks over it in a talk, one event `voice-cut` (`web/src/voice.ts`), at the moment
   it fell silent on this device: `ms`, how much of its sound still waited here and was let go, and `c`, the ms the device's
   own output adds. Never a sound, or a word of either.

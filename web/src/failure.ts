@@ -15,6 +15,7 @@ const KNOWN: [RegExp, string][] = [
   [/too large|payload too big|file size/i, 'The file is too large.'],
   [/rate ?limit|too many requests|slow ?mode/i, 'Too many at once. Wait a moment.'],
   [/microphone stopped/i, 'The microphone stopped.'],
+  [/recording was interrupted/i, 'The recording was interrupted.'],
   [/thread (is )?(archived|locked|closed)/i, 'The thread is closed.'],
   [/thread access changed/i, 'Thread access changed.'],
   [/account changed/i, 'The account changed.'],

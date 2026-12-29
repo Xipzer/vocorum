@@ -352,13 +352,18 @@ test.skipIf(!runs)('iOS asks him about the microphone: however long he takes, th
 }, 60_000)
 
 test.skipIf(!runs)('a call takes the microphone: what was recorded waits in the box, whole', async () => {
-  const s = await scene()
+  const s = await scene(), kept: Array<{ k: string; s?: string; ms?: number }> = []
+  s.p.on('request', (r) => { if (r.url().endsWith('/client/telemetry') && r.method() === 'POST') kept.push(...(r.postDataJSON() as { events: typeof kept }).events) })
   try {
     await s.hold()
     await live(s.p)
     await s.p.waitForTimeout(900)
     await s.app((a) => a.end('call'))
     await unsent(s.p).waitFor()
+    // It says why, and the device's log has it: a call is told from a fault there.
+    await s.p.locator('.voice-recovery', { hasText: 'Voice note not sent: The recording was interrupted' }).waitFor()
+    await s.p.evaluate(() => void window.dispatchEvent(new Event('pagehide')))
+    await expect.poll(() => kept.filter((e) => e.k === 'mic-end').map((e) => [e.s, (e.ms ?? 0) >= 800])).toEqual([['call', true]])
     await s.let()
     expect(s.posts).toEqual([])
     await expect.poll(() => s.app((a) => Object.keys(a.takes()))).toEqual([])
