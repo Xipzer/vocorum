@@ -47,3 +47,20 @@ test.skipIf(!behaviour)('a thread that was begun meanwhile opens at its first me
     expect((await w.json('/client/state')).read?.[begun.id]).toBe(begun.id)
   } finally { await p.context().close() }
 }, 60_000)
+
+// Read before he presses it (next-chats.ts), its rows are drawn from his place on, and his place was above the first of them.
+test.skipIf(!behaviour)('it does so too where the device had read it ahead', async () => {
+  const p = await phone('#/channels')
+  try {
+    const ahead = p.waitForResponse((r) => r.url().includes(`/channels/${begun.id}/messages`), { timeout: 40_000 })
+    await w.f.go(p, `#/c/${w.threads[5]!.id}`)
+    await (await ahead).finished()
+    await p.waitForTimeout(500)
+    await w.f.go(p, `#/c/${begun.id}`)
+    await p.locator('.app > .chat .chat-titles', { hasText: 'Begun meanwhile' }).waitFor()
+    await p.locator('.app > .chat .message').first().waitFor()
+    await p.waitForTimeout(1500)
+    expect(await inView(p, 'Line 0 of the new one.')).toBe(true)
+    expect((await w.json('/client/state')).read?.[begun.id]).toBe(begun.id)
+  } finally { await p.context().close() }
+}, 90_000)

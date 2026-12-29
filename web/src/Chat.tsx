@@ -4459,8 +4459,9 @@ export function Chat({
   const readAt = lineAt - 1
   const readRow = newAt > 0 && !gapBars.has(readAt) ? rows[readAt] : undefined
   const lastRead = readRow?.kind === 'message' ? readRow.message.id : undefined
-  // On a phone what lies round his place is drawn first, the rest once the chat has slid in.
-  const his = !late.on ? 0 : atMessage ? rowOf(atMessage) : place.current ? place.current.map((p) => rowOf(p.id)).find((at) => at >= 0) ?? 0 : entering.current && newAt >= 0 ? readAt : rows.length
+  // On a phone what lies round his place is drawn first, the rest once the chat has slid in. Where all of it is new his place
+  // is its first row: a thread begun while he was away stood at its end instead, and by that it was read.
+  const his = !late.on ? 0 : atMessage ? rowOf(atMessage) : place.current ? place.current.map((p) => rowOf(p.id)).find((at) => at >= 0) ?? 0 : entering.current && newAt >= 0 ? Math.max(0, readAt) : rows.length
   const part = late.on ? late.part(rows, rowId, his, rowLow, atMessage && !fits('(pointer: coarse)') ? innerHeight / 2 : 0) : undefined
   late.useRest(!placeholder && rows.length > 0)
   // Nor is every row an agent wrote below him while he reads further up. A gap keeps the rows round it.
