@@ -3,8 +3,7 @@
 // theme or accent changes, never from xterm's own defaults.
 
 import { copyText } from './clipboard.tsx'
-import { isMac } from './columns.ts'
-import { keyOf } from './shortcut-keys.ts'
+import { isMac, keyOf } from './shortcut-keys.ts'
 import { FitAddon } from '@xterm/addon-fit'
 import { Terminal, type ITheme } from '@xterm/xterm'
 // xterm's own rules (sanctioned in tests/stylesheets.test.ts): every one is scoped to .xterm and

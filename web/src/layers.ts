@@ -9,9 +9,9 @@ import { dropKeyboard } from './viewport.ts'
 import type { Clock } from './motion.ts'
 import { breaksOff, onShield, seize } from './gesture.ts'
 import { listen } from './perf.ts'
-import { handBack } from './live-rows.ts'
+import { handBack, parkOnList } from './live-rows.ts'
 import { fits } from './window-fits.ts'
-import { keyOf } from './shortcut-keys.ts'
+import { keyOf, modOf } from './shortcut-keys.ts'
 import { takenOff } from './taken-off.ts'
 
 type Entry = { escape: () => void; key?: (e: KeyboardEvent) => void; late: boolean; /** Opened by a pointer that rests, not by him (a hover card). */ hover?: boolean; /** All that a modal draws, its dim included. */ surface?: () => HTMLElement | null; /** What it covers of the app: its card, without the dim. */ box?: () => HTMLElement | null; /** A menu or a picker: it goes at once for what a shortcut opens (pastMenus), which then runs `then`. */ light?: (then: () => void) => void; card?: Card; leaving?: boolean; opener?: HTMLElement | null; place?: string }
@@ -211,7 +211,7 @@ if (typeof window !== 'undefined') {
     if (!layer || layer.late) return
     // History chords belong to the foreground layer even on the first route
     // (no earlier chat) and in viewers that page with the bare arrow keys.
-    const mod = e.ctrlKey || e.metaKey
+    const mod = modOf(e)
     const back = !e.shiftKey && (mod && !e.altKey ? keyOf(e) === '[' : !mod && e.altKey && e.key === 'ArrowLeft')
     const forward = !e.shiftKey && (mod && !e.altKey ? keyOf(e) === ']' : !mod && e.altKey && e.key === 'ArrowRight')
     if (e.key === 'Escape' || back || forward) {
@@ -225,7 +225,7 @@ if (typeof window !== 'undefined') {
     // Keep its native button activation, typing and row commands below the menu.
     const surface = layer.surface?.()
     if (surface && e.target instanceof Node && !surface.contains(e.target) &&
-      ((!mod && !e.altKey) || e.key === 'Enter' || e.key === ' ')) {
+      ((!e.ctrlKey && !e.metaKey && !e.altKey) || e.key === 'Enter' || e.key === ' ')) {
       e.preventDefault()
       e.stopImmediatePropagation()
     }
@@ -269,11 +269,8 @@ export function keepTab(e: KeyboardEvent, root: HTMLElement | null) {
   e.preventDefault()
   const next = (e.shiftKey ? items.at(-1) : items[0]) ?? root
   next.focus({ preventScroll: true })
-  // A menu can scroll in a short window. Wrapping should reveal the focused
-  // action just as the arrow keys do, without moving the page behind it.
-  if (root.getAttribute('role') === 'menu' && root.scrollHeight > root.clientHeight) {
-    next.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' })
-  }
+  // What scrolls (a menu in a short window, a list of pages) shows what it has come round to, as the browser does at any other step.
+  next.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' })
 }
 
 // A phone's covered pane is aria-hidden and not inert (inert costs the whole pane's style and layout
@@ -393,6 +390,8 @@ const marks = new WeakMap<HTMLElement, string>()
 // goes where that layer's own would have gone, to what opened it (useModal notes each one's).
 const modalOpeners = new Map<HTMLElement, HTMLElement | null>()
 const within = new WeakMap<HTMLElement, HTMLElement>()
+// What it stood in that has the keyboard's place of its own (a message, for a button of the bar that comes and goes with the focus).
+const homes = new WeakMap<HTMLElement, HTMLElement>()
 const KEPT = ['role', 'aria-label', 'title', 'name', 'href']
 const scopeOf = (el: Element) => {
   const at = el.parentElement?.closest('[id], [data-id], [data-mention], [data-channel], [data-nav]')
@@ -420,6 +419,8 @@ const markOf = (el: HTMLElement) => {
 export function marked<T extends HTMLElement | null>(el: T): T {
   if (el && el !== document.body && !marks.has(el)) {
     marks.set(el, markOf(el))
+    const home = el.parentElement?.closest<HTMLElement>('[tabindex]')
+    if (home) homes.set(el, home)
     for (const [root, opener] of modalOpeners) if (opener && root.contains(el)) within.set(el, opener)
   }
   return el
@@ -430,8 +431,8 @@ export function openerNow(opener: HTMLElement): HTMLElement | null {
   const mark = marks.get(opener)
   const same = mark ? [...document.getElementsByTagName(opener.tagName)].filter((el): el is HTMLElement => el instanceof HTMLElement && el.getClientRects().length > 0 && !el.matches(':disabled') && markOf(el) === mark) : []
   if (same.length === 1) return same[0]!
-  const outer = within.get(opener)
-  return outer ? openerNow(outer) : null
+  const outer = within.get(opener), home = homes.get(opener)
+  return outer ? openerNow(outer) : home?.isConnected ? home : null
 }
 /** A press made again, on `on`: the same one, where that is still in the page. */
 export const pressAgain = (press: MouseEvent, on: Element) => on.isConnected && on.dispatchEvent(new (press.constructor as typeof MouseEvent)('click', press))
@@ -505,11 +506,34 @@ export function focusBack(opener: HTMLElement | null, root?: HTMLElement | null,
 }
 
 const CONTROLS = 'button:not(:disabled), [href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])'
+/** What had the keyboard in a layer goes, and nothing took the focus over (a step that gave way to the next one, a button its
+ *  own press took away): the nearest place around it that stays keeps it, so Tab goes on from there and not from the page's top. */
+function placeKept(el: HTMLElement) {
+  let had: HTMLElement | null = null, around: HTMLElement[] = []
+  const took = (e: FocusEvent) => {
+    had = e.target as HTMLElement
+    around = []
+    for (let at = had.parentElement; at && el.contains(at); at = at.parentElement) around.push(at)
+  }
+  const watch = new MutationObserver(() => {
+    if (!had || had.isConnected) return
+    had = null
+    const stays = around
+    // What the layer does about it itself, it does with the same change.
+    requestAnimationFrame(() => {
+      const place = stays.find((at) => at.isConnected && at.getClientRects().length > 0)
+      if (place) parkOnList(place)
+    })
+  })
+  el.addEventListener('focusin', took)
+  watch.observe(el, { childList: true, subtree: true })
+  return () => { el.removeEventListener('focusin', took); watch.disconnect() }
+}
+
 /** A layer keeps the keyboard when a control of its own frame (`frame`: its head) had focus and is
  *  taken out of the page (a button that a lost right removes): focus, left on nothing, moves to the
  *  layer's way out (`exit`), else to its first control, and as focusBack never into a text field on a
- *  touch screen. What the layer holds (a list's rows, an Undo line) gives focus back itself. The
- *  answer is the layer's onFocusCapture. */
+ *  touch screen. For what the layer holds, see placeKept. The answer is the layer's onFocusCapture. */
 export function useFocusKept(root: RefObject<HTMLElement | null>, frame: string, exit?: string) {
   const held = useRef<Element | null>(null)
   useEffect(() => {
@@ -525,7 +549,8 @@ export function useFocusKept(root: RefObject<HTMLElement | null>, frame: string,
       ;((exit && shown(exit)) || shown(CONTROLS))?.focus({ preventScroll: true })
     })
     watch.observe(el, { childList: true, subtree: true })
-    return () => watch.disconnect()
+    const free = placeKept(el)
+    return () => { watch.disconnect(); free() }
   }, [root, exit])
   return (e: { target: EventTarget }) => {
     const at = e.target as Element, el = root.current
@@ -602,7 +627,7 @@ export function useModal(root: RefObject<HTMLElement | null>, escape: () => void
   const hold = Boolean(options.hold)
   useLayoutEffect(() => {
     const free = hold ? holdApp() : undefined
-    const card = root.current
+    const card = root.current, unwatch = card ? placeKept(card) : undefined
     if (card) modalOpeners.set(card, opener)
     let done = false
     const release = (letGo.current = (clock?: Clock) => {
@@ -610,6 +635,7 @@ export function useModal(root: RefObject<HTMLElement | null>, escape: () => void
       const first = layer.opener() ?? opener
       layer.drop(clock)
       free?.()
+      unwatch?.()
       if (card) modalOpeners.delete(card)
       if (done) return
       done = true

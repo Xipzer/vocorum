@@ -12,6 +12,8 @@
 /* Bottom-anchored, as in Discord: a history shorter than the pane stacks up from the message
    box, the empty room above its start. */
 .chat-history { display: flex; flex-direction: column; }
+/* What the keyboard reaches comes to stand above the fade over the box, not in it. */
+:where([data-keys]) .chat-history { scroll-padding-bottom: 80px; }
 .chat-history > * { flex-shrink: 0; }
 .chat-history > :first-child { margin-top: auto; }
 /* Nothing of it could be read: that stands in the middle, not where the newest message would. */
@@ -100,6 +102,7 @@ html.chat-ghost .error-pill { animation: none; }
 /* What can be done, small and inside the pill: a word among its words, or Retry, round. A finger still has 44px of it. */
 .offline-act { position: relative; flex: none; color: inherit; font: inherit; text-decoration: underline; text-underline-offset: 2px; }
 .offline-act.round { display: grid; place-items: center; width: 24px; height: 24px; margin-right: -10px; border-radius: 12px; background: color-mix(in srgb, currentColor 18%, transparent); }
+.offline-act:focus-visible { outline-color: currentColor; }
 .offline-act::after { content: ''; position: absolute; inset: -13px -6px; }
 .offline-act.round::after { inset: -10px; }
 @media (hover: hover) { .offline-act.round:hover { background: color-mix(in srgb, currentColor 28%, transparent); } }

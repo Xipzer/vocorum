@@ -7,7 +7,6 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { isMac } from './columns.ts'
 import { Icon } from './icons.tsx'
 import { isDelivery } from './busy-contract.ts'
 import { waysFor, type Way } from './SendWay.tsx'
@@ -17,6 +16,7 @@ import { useLayerOpen } from './layers.ts'
 import { useFades } from './LineParts.tsx'
 import { store } from './store.ts'
 import { Tip } from './tips.tsx'
+import { isMac, modOf } from './shortcut-keys.ts'
 
 /** A computer with a mouse: no send button, the ways in the box (as the composer's own rule). */
 export { DESKTOP as DESK } from './viewport.ts'
@@ -36,7 +36,7 @@ export const KEYS: Record<Way, string> = isMac
   : { interrupt: 'Enter', add: 'Alt+Shift+Enter', queue: 'Alt+Enter', fork: 'Ctrl+Shift+Enter' }
 /** The way the keys held with Enter ask for. */
 export const wayOf = (e: Pick<KeyboardEvent, 'altKey' | 'shiftKey' | 'ctrlKey' | 'metaKey'>): Exclude<Way, 'interrupt'> | undefined =>
-  e.altKey ? (e.shiftKey ? 'add' : 'queue') : (e.ctrlKey || e.metaKey) && e.shiftKey ? 'fork' : undefined
+  e.altKey ? (e.shiftKey ? 'add' : 'queue') : modOf(e) && e.shiftKey ? 'fork' : undefined
 const TIP_MS = 4000
 const TIP_AFTER_MS = 600
 

@@ -16,7 +16,6 @@
 //               touched: it goes where it always went, for VoiceOver and for the next key.
 
 import { listen } from './perf.ts'
-import { keyOf } from './shortcut-keys.ts'
 
 const root = typeof document === 'undefined' ? null : document.documentElement
 const own = typeof matchMedia === 'undefined' ? null : matchMedia('(hover: hover)')
@@ -35,6 +34,11 @@ export const ringed = (el: Element) => el.matches(':focus') && (Boolean(root?.ha
 /** Whether the last thing pressed was a key that works a control, not a pointer: where the focus goes as a menu opens. */
 export const byKey = () => key
 let key = false
+/** Whether the last thing pressed was a key, whatever it does: a shortcut too. On a touch screen only once a key was among them
+ *  that no keyboard on the glass has: that one is there for a field, and goes with it. */
+export const keyLast = () => typed && (Boolean(own?.matches) || hard)
+let typed = false, hard = false
+const hardware = (key: string) => /^(Tab|Escape|Arrow.*|F\d+|Home|End|Page.*|Control|Meta|Alt)$/.test(key)
 /** Whether the pointer that comes over something stands where it last was: that came to it, he does not point at it. */
 export const rests = (e: PointerEvent) => last?.x === e.clientX && last.y === e.clientY
 type Point = { x: number; y: number }
@@ -49,9 +53,22 @@ let pressed: Element | null = null
 const ALWAYS = ['Tab', 'F6', 'ContextMenu'], OUTSIDE = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End', 'PageUp', 'PageDown']
 const moves = (e: KeyboardEvent) => !e.ctrlKey && !e.metaKey && (!e.altKey || e.key === 'Tab') && !e.isComposing &&
   (ALWAYS.includes(e.key) || (e.shiftKey && e.key === 'F10') || (OUTSIDE.includes(e.key) && !typable(e.target)))
-/** Discord's shortcut for a file: it opens a menu from the keyboard. */
-export const addShortcut = (e: KeyboardEvent) => (e.metaKey || e.ctrlKey) && e.shiftKey && !e.altKey && keyOf(e) === 'u'
-const works = (e: KeyboardEvent) => ['Tab', 'Enter', ' ', 'ContextMenu'].includes(e.key) || e.key.startsWith('Arrow') || (e.shiftKey && e.key === 'F10') || addShortcut(e)
+const ROOM = 4
+const cut = (el: Element) => {
+  const r = el.getBoundingClientRect(), top = r.top - ROOM, left = r.left - ROOM, right = r.right + ROOM, bottom = r.bottom + ROOM
+  if (top < 0 || left < 0 || right > innerWidth || bottom > innerHeight) return true
+  for (let on = el.parentElement; on && on !== document.body; on = on.parentElement) {
+    const { overflowX, overflowY, contain, contentVisibility } = getComputedStyle(on)
+    // What is painted by itself is cut at its edge as well, though it says nothing of its overflow.
+    const alone = contentVisibility === 'auto' || /paint|content|strict/.test(contain)
+    if (!alone && overflowX === 'visible' && overflowY === 'visible') continue
+    // What it shows ends inside its border and before its scrollbar.
+    const box = on.getBoundingClientRect(), x = box.left + on.clientLeft, y = box.top + on.clientTop
+    if (((alone || overflowX !== 'visible') && (left < x || right > x + on.clientWidth)) || ((alone || overflowY !== 'visible') && (top < y || bottom > y + on.clientHeight))) return true
+  }
+  return false
+}
+const works = (e: KeyboardEvent) => ['Tab', 'Enter', ' ', 'ContextMenu'].includes(e.key) || e.key.startsWith('Arrow') || (e.shiftKey && e.key === 'F10')
 
 if (root) {
   hover(Boolean(own?.matches))
@@ -60,7 +77,7 @@ if (root) {
   // desk, is no move of his.
   let at: Point | null = null, from: Point | null = null
   addEventListener('pointerdown', (e) => {
-    key = false
+    key = typed = hard = false
     last = { x: e.clientX, y: e.clientY }
     pressed = e.target instanceof Element ? e.target.closest('button, a, [role]') : null
     hover(e.pointerType === 'mouse')
@@ -77,13 +94,26 @@ if (root) {
   // What a key presses looks pressed until it is up, where the browser does that for buttons alone: a pill in a text.
   let down: Element | null = null
   const up = () => { down?.removeAttribute('data-down'); down = null }
+  // The ring stands 2px off what it is round, and is 2px wide. Where that would be cut (a list that scrolls, a card with round
+  // corners, the window's edge), it stands on the control instead.
+  let ringIn: Element | null = null
+  const place = (el: EventTarget | null) => {
+    ringIn?.removeAttribute('data-ring-in')
+    ringIn = el instanceof Element && root.hasAttribute('data-keys') && cut(el) ? el : null
+    ringIn?.setAttribute('data-ring-in', '')
+  }
+  addEventListener('focusin', (e) => place(e.target), heard)
   addEventListener('keyup', up, true)
   addEventListener('blur', up, true)
   addEventListener('keydown', (e) => {
     if (e.target instanceof Element && (e.key === 'Enter' || e.key === ' ') && e.target.matches('.mention')) (down = e.target).setAttribute('data-down', '')
+    typed = true
+    if (hardware(e.key) || e.ctrlKey || e.metaKey || e.altKey) hard = true
     if (works(e)) key = true
     if (!moves(e)) return
     from = at
+    if (root.hasAttribute('data-keys')) return
     keys(true)
+    place(document.activeElement)
   }, true)
 }

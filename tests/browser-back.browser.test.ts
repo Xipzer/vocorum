@@ -77,7 +77,7 @@ test.skipIf(!behaviour)('a swipe back the browser has shown itself is not shown 
 // What stood open as he went on, and a link to a message of the same chat, leave an entry of the chat that is no page: Back and
 // Forward go over it, each its own way.
 for (const [left, leave] of [
-  ['a menu left open', async (p: Page) => { await p.keyboard.press('Control+Shift+u'); await p.getByRole('menuitem', { name: 'Upload a File', exact: true }).waitFor() }],
+  ['a menu left open', async (p: Page) => { await p.getByRole('button', { name: 'Add to message' }).first().press('Enter'); await p.getByRole('menuitem', { name: 'Upload a File', exact: true }).waitFor() }],
   ['a link to a message of the chat', async (p: Page, a: string) => { const id = await p.locator('.app > .chat .message[id^="m-"]').first().evaluate((el) => el.id.slice(2)); await p.evaluate((h) => { location.hash = h }, `#/c/${a}/${id}`); await p.waitForFunction((h) => location.hash === h, `#/c/${a}`); await p.waitForTimeout(300) }],
 ] as const) test.skipIf(!behaviour)(`Back and Forward are one step each over ${left}`, async () => {
   const p = await f.page('desktop')

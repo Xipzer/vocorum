@@ -15,6 +15,7 @@ import { doesNow } from './background.ts'
 import { store, useMachineName, useStore } from './store.ts'
 import { FormError } from './ErrorNote.tsx'
 import { because } from './failure.ts'
+import { modOf } from './shortcut-keys.ts'
 
 export type Ask = {
   /** The threads that look after it, the likeliest first: the first he can write in is chosen. */
@@ -86,7 +87,7 @@ function AskCard({ ask, finish }: { ask: Ask; finish: (run: () => void) => void 
       <div className="ask-title">Ask an agent</div>
       <To id={id} label={name ?? 'Thread'} onChange={() => { setQuery(''); setPicking(true) }} />
       <textarea dir="auto" className="ask-text" value={text} rows={4} data-autofocus aria-label="Message" onChange={(e) => { setText(e.target.value); left.set(e.target.value) }}
-        onKeyDown={(e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !e.repeat) { e.preventDefault(); go() } }} />
+        onKeyDown={(e) => { if (e.key === 'Enter' && modOf(e) && !e.repeat) { e.preventDefault(); go() } }} />
       {ask.read && <p className="ask-read"><Icon name="feed" size={16} />{ask.read}</p>}
       {queue && <p className="ask-read"><Icon name="clock" size={16} />It is running now, so this waits until it is done.</p>}
       <FormError key={error.time}>{error.words}</FormError>

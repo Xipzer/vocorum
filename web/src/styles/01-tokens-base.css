@@ -951,6 +951,8 @@ select {
   outline: 2px solid var(--accent-mark);
   outline-offset: 2px;
 }
+/* Where what holds the control would cut it (last-input.ts). */
+:focus-visible:where([data-ring-in]) { outline-offset: -2px; }
 a {
   color: var(--link);
   text-decoration: none;

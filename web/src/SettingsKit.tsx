@@ -44,6 +44,7 @@ import { navigationViewer } from './navigation-viewer.ts'
 import { canInvite } from './perms.ts'
 import { because, failureText } from './failure.ts'
 import { hubNow } from './hub-clock.ts'
+import { modOf } from './shortcut-keys.ts'
 
 // The server the sidebar shows: the one picked last, else the primary.
 const guildKey = (state: HubState) => `guild:${navigationViewer(state)}`
@@ -774,10 +775,10 @@ function TextEditor({ label, note, value, max, placeholder, allowEmpty, multilin
       {note && <div className="settings-item-note" id={`${id}-note`}>{note}</div>}
       <div className="settings-field-row">
         {multiline ? (
-          <textarea dir="auto" {...props} rows={3} onKeyDown={(e) => ((e.key === 'Enter' && (e.metaKey || e.ctrlKey)) || e.key === 'Escape') && void save(e.key === 'Escape')} />
+          <textarea dir="auto" {...props} rows={3} onKeyDown={(e) => ((e.key === 'Enter' && modOf(e)) || e.key === 'Escape') && void save(e.key === 'Escape')} />
         ) : counted ? (
           <span className="settings-counted">
-            <textarea {...props} dir="auto" rows={5} onKeyDown={(e) => ((e.key === 'Enter' && (e.metaKey || e.ctrlKey)) || e.key === 'Escape') && void save(e.key === 'Escape')} />
+            <textarea {...props} dir="auto" rows={5} onKeyDown={(e) => ((e.key === 'Enter' && modOf(e)) || e.key === 'Escape') && void save(e.key === 'Escape')} />
             <span className="settings-left" aria-label={`${max - draft.length} characters left`}>{max - draft.length}</span>
           </span>
         ) : (

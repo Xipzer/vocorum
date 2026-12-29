@@ -71,9 +71,10 @@ for (const theme of ['vocorum', 'dark']) {
         expect(new URL(p.url()).hash).toBe(`#/c/${f.demo.kimaki.id}`)
         expect(await position(p)).toEqual([draft, 5, 9])
       }
-      const rail = '.rail .rail-item', channels = '.channel-list .channel.active', messages = '.app > .chat .messages'
+      const rail = '.rail .rail-item', channels = '.channel-list .channel.active', messages = '.app > .chat .messages', own = '.user-panel .user-panel-me'
       await hop(rail)
       await hop(channels)
+      await hop(own)
       await hop(messages)
       await hop(rail)
       await hop(messages, true)
@@ -83,6 +84,7 @@ for (const theme of ['vocorum', 'dark']) {
       await hop(rail)
       await hop('.members-panel .member', true)
       await hop(messages, true)
+      await hop(own, true)
       await hop(channels, true)
       await hop(rail, true)
       await p.keyboard.press('Control+Shift+f')

@@ -528,12 +528,38 @@ function Emoji({ guildId, onPick, onDelete, empty }: { guildId?: string; onPick:
     rememberEmoji(e)
     picked.current(e, shift)
   }).current
+  // From the search: Enter takes the first of what is found, an arrow down goes to it. Typed fast, the list is a step behind the words.
+  const fromSearch = (e: KeyboardEvent<HTMLInputElement>) => {
+    if (e.altKey || e.ctrlKey || e.metaKey || e.nativeEvent.isComposing) return
+    if (e.key === 'ArrowDown') {
+      const first = scroll.current!.querySelector<HTMLElement>('.emoji-cell')
+      if (first) { e.preventDefault(); first.focus() }
+    } else if (e.key === 'Enter') {
+      e.preventDefault()
+      if (e.repeat) return
+      if (groups) takeFirst(e.currentTarget.value, e.shiftKey)
+      else early.current = { words: e.currentTarget.value, more: e.shiftKey }
+    }
+  }
+  const takeFirst = (typed: string, more: boolean) => {
+    const words = typed.trim(), [first] = words ? found(index, words, (one) => one) : []
+    if (first) pick(first.item[0], more)
+  }
+  // Enter before the emoji were there.
+  const early = useRef<{ words: string; more: boolean } | null>(null)
+  useEffect(() => {
+    if (!groups || !early.current) return
+    const { words, more } = early.current
+    early.current = null
+    takeFirst(words, more)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [groups])
   return (
     <>
       <div className="emoji-head">
         <label className="search">
           <Icon name="search" size={18} />
-          <input dir="auto" data-autofocus value={q} onChange={(e) => search(e.target.value)} placeholder="Find the perfect emoji" aria-label="Search emoji" />
+          <input dir="auto" data-autofocus value={q} onChange={(e) => search(e.target.value)} onKeyDown={fromSearch} placeholder="Find the perfect emoji" aria-label="Search emoji" />
         </label>
         {!isPhone() && <button className="icon-button emoji-tone" aria-label="Skin tone" title="Skin tone" aria-haspopup="menu" aria-expanded={!!toneMenu}
           onClick={e => setToneMenu({ title: 'Skin tone', at: below(e.currentTarget), groups: [TONES.map(([value, label]) => ({

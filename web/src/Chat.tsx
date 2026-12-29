@@ -6,7 +6,6 @@ import { begin, goesOn, motionAt, reducedMotion, type Pace } from './motion.ts'
 import { chatStack } from './chat-stack.ts'
 import { copyText } from './clipboard.tsx'
 import { copyItem, copyMessage, drawnWords, quoteOf, selectionMenu, TextRow } from './copy-menu.tsx'
-import { isMac } from './columns.ts'
 import { createContext, Fragment, memo, Profiler, useContext, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { createPortal, flushSync } from 'react-dom'
 import { api, ApiError, type Channel, type Component, type HubState, type InteractionResult, type Message } from './api.ts'
@@ -190,7 +189,7 @@ import { WaitLine, WaitsLink } from './WaitRing.tsx'
 import { pressable } from './pressable.ts'
 import { MessagePlace } from './video-copy.ts'
 import { useOwnSound, useSoundWaits } from './sound-waits.ts'
-import { keyOf } from './shortcut-keys.ts'
+import { isMac, keyOf, modOf } from './shortcut-keys.ts'
 import { fits } from './window-fits.ts'
 import { directionOf, inSentence, sideBySide } from './direction.ts'
 import { hubNow } from './hub-clock.ts'
@@ -1837,7 +1836,7 @@ const MessageItem = memo(function MessageItem({
       if (e.shiftKey) return
       if (e.altKey && !e.ctrlKey && !e.metaKey && e.key === 'Enter' && !message.local) {
         if (!e.repeat) store.markUnread(channelId, message.id)
-      } else if (!e.altKey && keyOf(e) === 'c' && window.getSelection()?.isCollapsed) {
+      } else if (!e.altKey && modOf(e) && keyOf(e) === 'c' && window.getSelection()?.isCollapsed) {
         if (!e.repeat && !copyMessage(message)) return
       } else return
       e.preventDefault()

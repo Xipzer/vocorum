@@ -28,6 +28,7 @@ import { failureText } from './failure.ts'
 import { Waits } from './WaitRing.tsx'
 import { inSentence, sideBySide } from './direction.ts'
 import { hasNews } from './notify.ts'
+import { modOf } from './shortcut-keys.ts'
 
 const snowflakeTime = (id: string) => Number((BigInt(id) >> 22n) + 1420070400000n)
 
@@ -256,7 +257,7 @@ function NewPost({ forum, onOpen, onClose, onAgain }: { forum: Channel; onOpen: 
         aria-label="First message"
         value={content}
         onChange={(e) => change({ content: e.target.value })}
-        onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); post() } }}
+        onKeyDown={(e) => { if (e.key === 'Enter' && modOf(e)) { e.preventDefault(); post() } }}
       />
       {canPost === null ? <div role="status">Posting permissions are not confirmed.</div>
         : !canPost ? <div role="status">You cannot post in this forum.</div>

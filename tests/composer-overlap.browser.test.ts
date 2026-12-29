@@ -117,7 +117,7 @@ for (const theme of ['vocorum', 'dark']) {
           window.addEventListener('release-test-mic', () => reject(new DOMException('Cancelled', 'AbortError')), { once: true })
         })
       })
-      await p.keyboard.press('Control+Shift+u')
+      await pane.getByRole('button', { name: 'Add to message' }).press('Enter')
       await p.getByRole('menuitem', { name: 'Record voice message' }).click()
       await pane.locator('.recording-label[aria-busy=true]').waitFor()
       await shot('pending-split')

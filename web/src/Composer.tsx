@@ -59,7 +59,7 @@ import { draftFiles, sendFiles, sendNote as sendSpoken, showNote } from './uploa
 import { sizeSeen } from './sent-files.ts'
 import { pressSend } from './join.ts'
 import { matchesSchedule, scheduledFiles, type ScheduleRequest } from './schedule-receipt.ts'
-import { keyOf } from './shortcut-keys.ts'
+import { keyOf, modOf } from './shortcut-keys.ts'
 import { neverSent } from './writes.ts'
 import { deliveryFields, joiningOffered, speaksWithFiles, threadTakesAdd, threadTakesDelivery, threadTakesMarks, type Delivery, type Going } from './busy-contract.ts'
 import { keepCaret, PHONE, useDesktop, useMediaQuery } from './viewport.ts'
@@ -70,7 +70,7 @@ import { KEYBOARD_EVENT, keyboardLift, keyboardOverlay, keyboardShell, keyboardS
 import { useLayer } from './layers.ts'
 import { boxWords, sentWords, tidyNames } from './box-names.ts'
 import { pastedWords } from './clipboard.tsx'
-import { caretPoint, editBox, insertedInput, keepSelection, takesCommands } from './message-box.ts'
+import { caretPoint, editBox, insertedInput, keepSelection, lentBox, takesCommands } from './message-box.ts'
 import { levelByte, liveHeight } from './waveform.ts'
 import { CommandCard, inviteCommand, isVocorum, vocorumCommandsFor, type VocorumCommand } from './vocorum-commands.tsx'
 import { CommandPicker, noteUsed, pickerRows, revealChoice, typedCommands, useSlashCommand, type Listed } from './SlashCommand.tsx'
@@ -2092,6 +2092,11 @@ export function Composer({
       ]],
     })
   }
+  // With Shift, and by Ctrl+Shift+U: the choice of files at once. Where the box takes none, + says why.
+  const chooseFiles = () => {
+    if (takesFiles || command) fileInput.current?.click()
+    return takesFiles || Boolean(command)
+  }
   // Phones: + opens Discord's sheet under the box, where the keyboard was, and turns to an X.
   // The X or a tap in the box puts the keyboard back; the files stay above the box either way.
   const attachId = useId()
@@ -2809,11 +2814,11 @@ export function Composer({
             ) : (
               !desktop ? (
                 // The box keeps the keyboard until the sheet takes its place in the same frame.
-                canOpenDrawer && <button ref={attach} onPointerDown={(e) => { e.preventDefault(); void warmPhotos(library) }} className={`icon-button attach${openedAs === 'attach' ? ' on' : ''}`} onClick={() => (takesFiles ? toggleDrawer('attach') : openPlusMenu())} aria-label="Add to message" aria-controls={openedAs === 'attach' ? attachId : undefined} aria-expanded={openedAs === 'attach'}>
+                canOpenDrawer && <button ref={attach} onPointerDown={(e) => { e.preventDefault(); void warmPhotos(library) }} className={`icon-button attach${openedAs === 'attach' ? ' on' : ''}`} onClick={(e) => { if (e.shiftKey && chooseFiles()) return; if (takesFiles) toggleDrawer('attach'); else openPlusMenu() }} aria-label="Add to message" aria-controls={openedAs === 'attach' ? attachId : undefined} aria-expanded={openedAs === 'attach'}>
                   <Icon name="attach" />
                 </button>
               ) : (
-                <button ref={attach} className="icon-button attach" onClick={(e) => (plusMenu ? setPlusMenu(null) : e.shiftKey ? fileInput.current?.click() : openPlusMenu())} aria-label="Add to message" aria-haspopup="menu" aria-expanded={Boolean(plusMenu)}>
+                <button ref={attach} className="icon-button attach" onClick={(e) => { if (e.shiftKey && chooseFiles()) setPlusMenu(null); else if (plusMenu) setPlusMenu(null); else openPlusMenu() }} aria-label="Add to message" aria-haspopup="menu" aria-expanded={Boolean(plusMenu)}>
                   <Icon name="attach" />
                 </button>
               )
@@ -2957,7 +2962,7 @@ export function Composer({
                       return
                     }
                   }
-                  if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey) {
+                  if (modOf(e) && !e.altKey && !e.shiftKey && !lentBox(e.currentTarget)) {
                     const f = FORMATS.find((x) => x.key === keyOf(e) && 'biu'.includes(x.key))
                     if (f) {
                       e.preventDefault()

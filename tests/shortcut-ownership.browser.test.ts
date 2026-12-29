@@ -43,7 +43,7 @@ for (const theme of ['vocorum', 'dark']) {
     return { p, box, posts }
   }
 
-  for (const key of ['Space', 'Enter']) test.skipIf(!behaviour)(`Add opened by shortcut owns ${key} with an attachment ${theme}`, async () => {
+  for (const key of ['Space', 'Enter']) test.skipIf(!behaviour)(`Add opened by a key owns ${key} with an attachment ${theme}`, async () => {
     const { p, box, posts } = await open()
     try {
       await p.locator('.composer input[type=file]').first().setInputFiles({ name: 'kept.txt', mimeType: 'text/plain', buffer: Buffer.from('Keep these bytes') })
@@ -52,7 +52,7 @@ for (const theme of ['vocorum', 'dark']) {
       await box.click()
       const choosers: boolean[] = []
       p.on('filechooser', chooser => choosers.push(chooser.isMultiple()))
-      await p.keyboard.press('Control+Shift+u')
+      await p.getByRole('button', { name: 'Add to message' }).first().press('Enter')
       const action = p.getByRole('menuitem', { name: 'Upload a File', exact: true })
       await action.waitFor()
       await frames(p)
@@ -65,7 +65,7 @@ for (const theme of ['vocorum', 'dark']) {
       expect.soft(await tile.count()).toBe(1)
       await expect.poll(() => choosers.length, { timeout: 2000 }).toBe(1)
       await p.locator('.sheet').waitFor({ state: 'detached' })
-      expect(await focused(box)).toBe(true)
+      expect(await focused(p.getByRole('button', { name: 'Add to message' }))).toBe(true)
     } finally { await p.context().close() }
   })
 
@@ -187,7 +187,7 @@ for (const theme of ['vocorum', 'dark']) {
       await expect.poll(() => box.inputValue(), { timeout: 2500 }).toBe('')
       expect(await file.count()).toBe(0)
       await box.fill('Second draft')
-      await p.keyboard.press('Control+Shift+u')
+      await p.getByRole('button', { name: 'Add to message' }).first().press('Enter')
       await p.getByRole('menuitem', { name: 'Upload a File', exact: true }).waitFor()
       await p.keyboard.press('Control+[')
       await p.locator('.sheet').waitFor({ state: 'detached' })

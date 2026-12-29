@@ -11,6 +11,7 @@ import { reducedMotion } from './motion.ts'
 import { GLIDE, restTop } from './rows-glide.ts'
 import { putRight, scrollerOf } from './scroller.ts'
 import { usePress, type SheetAction } from './Sheet.tsx'
+import { isMac, modOf } from './shortcut-keys.ts'
 
 /** One it can stand beside. `whole`: with all that is under it (a category); `into`: only first in it. */
 export type Stop = { of: string; whole?: boolean; into?: boolean }
@@ -110,10 +111,10 @@ export function useRowOrder(list: RefObject<HTMLElement | null>, given: {
     row: (id: string): HTMLAttributes<HTMLElement> & { 'data-row': string } => ({
       'data-row': id,
       ...(given.on && {
-        'aria-keyshortcuts': 'Control+Shift+ArrowUp Control+Shift+ArrowDown',
+        'aria-keyshortcuts': `${isMac ? 'Meta' : 'Control'}+Shift+ArrowUp ${isMac ? 'Meta' : 'Control'}+Shift+ArrowDown`,
         onPointerDown: (e: PointerEvent<HTMLElement>) => lift.onPointerDown(id, e),
         onKeyDown: (e: KeyboardEvent<HTMLElement>) => {
-          if (!e.ctrlKey || !e.shiftKey || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return
+          if (!modOf(e) || !e.shiftKey || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return
           e.preventDefault()
           e.stopPropagation()
           step(id, e.key === 'ArrowUp' ? -1 : 1)

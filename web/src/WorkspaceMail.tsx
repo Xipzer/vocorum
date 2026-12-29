@@ -22,6 +22,7 @@ import { WaitLine, Waits } from './WaitRing.tsx'
 import { NotLoaded } from './NotLoaded.tsx'
 import { directionOf, inSentence } from './direction.ts'
 import { hubNow } from './hub-clock.ts'
+import { modOf } from './shortcut-keys.ts'
 
 const nameOf = (mailbox: string) => mailbox.charAt(0).toUpperCase() + mailbox.slice(1)
 
@@ -202,7 +203,7 @@ export function MailFrame({ thread, item, v, onV, head }: { thread: string; item
                 <form className="field" onSubmit={(e) => (e.preventDefault(), words.trim() && void decide('change', words.trim()))}>
                   <textarea dir="auto" rows={3} autoFocus value={words} maxLength={16_000} aria-label="What to change" placeholder="What should be different?" onChange={(e) => setWords(e.target.value)} onKeyDown={(e) => {
                     if (e.key === 'Escape') (e.stopPropagation(), setAsking(false))
-                    else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && words.trim()) void decide('change', words.trim())
+                    else if (e.key === 'Enter' && modOf(e) && words.trim()) void decide('change', words.trim())
                   }} />
                   <div className="modal-footer wsm-buttons">
                     <SendButton disabled={off || !words.trim()} on={busy === 'change'} failed={!!problem}>Ask the agent</SendButton>

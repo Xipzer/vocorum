@@ -3,7 +3,7 @@
 // are for something else, and lit up half the chat with its box. The browser asks first (`selectstart`): refused there, the
 // press, its focus and its menu are as they were, and so is a selection he made himself.
 // Firefox opens its own menu for Shift and a right click and tells the page nothing of it: there Shift counts at the row.
-import { isMac } from './columns.ts'
+import { isMac } from './shortcut-keys.ts'
 
 /** What can be pressed. */
 export const CONTROL = 'button, a[href], summary, select, label, [role="button"], [role="link"], [role="tab"], [role="switch"], [role="checkbox"], [role="radio"], [role="option"], [role^="menuitem"], [role="treeitem"]'

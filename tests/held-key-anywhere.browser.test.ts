@@ -177,7 +177,7 @@ const removals = (p: Page, thread: string) => {
   return seen
 }
 
-test.skipIf(!ready)('a queued message\'s Remove on a desktop: held, Enter removes that message once, and no other when its row goes', async () => {
+test.skipIf(!ready)('a queued message\'s Remove on a desktop: held, Enter opens the question and answers nothing; a new one removes that message once, and no other', async () => {
   const q = await queued('Held remove')
   const p = await f.page({ width: 1440, height: 900 }, { theme: 'dark' })
   try {
@@ -194,6 +194,10 @@ test.skipIf(!ready)('a queued message\'s Remove on a desktop: held, Enter remove
     const remove = rows.nth(1).locator('button[aria-label=Remove]')
     await rows.nth(1).hover()
     await hold(p, remove)
+    await p.getByRole('alertdialog').waitFor()
+    await p.waitForTimeout(400)
+    expect(sent).toEqual([])
+    await p.keyboard.press('Enter')
     await expect.poll(() => rows.count()).toBe(4)
     expect(sent).toEqual(['remove q-2'])
     // The keyboard is not on another row's button.

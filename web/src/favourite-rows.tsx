@@ -7,6 +7,7 @@ import { isGuest } from './guests/frames.ts'
 import { grantGuard, isDm, store, THREAD_TYPES, useGrant, useStore } from './store.ts'
 import { useDesktop } from './viewport.ts'
 import { W } from './menu-words.ts'
+import { isMac, modOf } from './shortcut-keys.ts'
 
 export type Pin = { props: HTMLAttributes<HTMLButtonElement>; moves: SheetAction[] }
 
@@ -103,9 +104,9 @@ export function usePinnedRows(previous: string[], scope: string, editable: boole
       }
       if (at) moves.push({ label: 'Move Pin Up', icon: 'arrowUp', run: () => step(-1) })
       if (at < peers.length - 1) moves.push({ label: 'Move Pin Down', icon: 'arrowDown', run: () => step(1) })
-      props['aria-keyshortcuts'] = 'Control+Shift+ArrowUp Control+Shift+ArrowDown'
+      props['aria-keyshortcuts'] = `${isMac ? 'Meta' : 'Control'}+Shift+ArrowUp ${isMac ? 'Meta' : 'Control'}+Shift+ArrowDown`
       props.onKeyDown = e => {
-        if (!e.ctrlKey || !e.shiftKey || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return
+        if (!modOf(e) || !e.shiftKey || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return
         e.preventDefault()
         e.stopPropagation()
         step(e.key === 'ArrowUp' ? -1 : 1)

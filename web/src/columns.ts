@@ -8,7 +8,7 @@
 import { useEffect, useSyncExternalStore } from 'react'
 import { pastMenus } from './layers.ts'
 import { listen } from './perf.ts'
-import { keyOf } from './shortcut-keys.ts'
+import { isMac, keyOf, modOf } from './shortcut-keys.ts'
 
 type Spec = { cssVar: string; min: number; max: number; fallback: number; fold: number }
 export type ColumnId = 'rail' | 'side'
@@ -116,8 +116,9 @@ export function startResize(id: ColumnId, event: React.PointerEvent<HTMLElement>
 export function useColumnKeys() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!(e.metaKey || e.ctrlKey) || e.shiftKey || keyOf(e) !== 'b') return
+      if (!modOf(e) || e.shiftKey || keyOf(e) !== 'b') return
       e.preventDefault()
+      if (e.repeat) return
       // Under a window nobody sees it move.
       const id = e.altKey ? 'rail' : 'side'
       pastMenus(() => toggleColumn(id))
@@ -128,5 +129,4 @@ export function useColumnKeys() {
 }
 
 // Shortcut labels in the platform's words: ⌘B and ⌥⌘B on a Mac.
-export const isMac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent)
 export const keys = (alt: boolean) => (isMac ? `${alt ? '⌥' : ''}⌘B` : `Ctrl+${alt ? 'Alt+' : ''}B`)

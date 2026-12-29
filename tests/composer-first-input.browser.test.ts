@@ -176,7 +176,9 @@ for (const theme of ['vocorum', 'dark']) {
       await cover(p, 328)
       const choices: boolean[] = []
       p.on('filechooser', chooser => choices.push(chooser.isMultiple()))
-      await p.keyboard.press('Control+Shift+u')
+      await p.locator('.split-panel').getByRole('button', { name: 'Add to message' }).focus()
+      await p.keyboard.press('Shift+Tab'); await p.keyboard.press('Tab')
+      await p.keyboard.press('Enter')
       const upload = p.getByRole('menuitem', { name: 'Upload a File', exact: true })
       await upload.waitFor()
       await cover(p, 119.5)
@@ -188,6 +190,7 @@ for (const theme of ['vocorum', 'dark']) {
       await p.keyboard.press('Enter')
       await upload.waitFor({ state: 'detached' })
       await expect.poll(() => choices.length).toBe(1)
+      await box.focus()
       expect(sent).toEqual([])
       expect(await range(box)).toEqual([5, 10, 'backward'])
       await compose(box, 'てがみ', '手紙')

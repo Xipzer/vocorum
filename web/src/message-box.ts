@@ -44,6 +44,20 @@ export function focusBox(box: HTMLTextAreaElement) {
   if (fresh) box.setSelectionRange(box.value.length, box.value.length)
 }
 
+// It has the keyboard only because nothing else has it: until he writes there or goes to it himself, the app's own keys (Inbox,
+// Members, a server's number) are what they are with no field in use, not Italic, Underline or a digit.
+let lent: HTMLTextAreaElement | null = null
+export const lentBox = (at: EventTarget | null) => lent !== null && at === lent
+/** Give the box the keyboard as a chat is gone to by a key, or what was open over it closes. */
+export function lendBox(box: HTMLTextAreaElement) {
+  focusBox(box)
+  if (document.activeElement !== box) return
+  lent = box
+  const over = new AbortController(), end = () => { if (lent === box) lent = null; over.abort() }
+  for (const what of ['input', 'pointerdown']) box.addEventListener(what, end, { signal: over.signal })
+  box.addEventListener('keydown', (e) => { if (e.key === 'Tab') end() }, { signal: over.signal })
+}
+
 /** A box over the page with the field's shape and words, up to `end`. */
 function mirrorOf(el: HTMLTextAreaElement, end?: number) {
   const style = getComputedStyle(el)

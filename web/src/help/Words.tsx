@@ -1,5 +1,5 @@
-import { isMac } from '../columns.ts'
 import { pieces } from '../../../src/help/topics.ts'
+import { isMac } from '../shortcut-keys.ts'
 
 // The keys as this computer has them.
 const ownKeys = (key: string) => (isMac ? key.replace('Ctrl+', '⌘').replace('Ctrl', '⌘').replace('Alt+', '⌥').replace('Shift+', '⇧') : key)

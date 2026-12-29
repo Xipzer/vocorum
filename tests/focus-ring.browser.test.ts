@@ -207,3 +207,28 @@ for (const [device, size, touch] of [['a phone', 'phone', true], ['a computer', 
     } finally { await p.context().close() }
   }, 90_000)
 }
+
+test.skipIf(!behaviour)('a control that ends where its box cuts has the ring on itself, whole, and one with room has it round itself', async () => {
+  const p = await f.page('desktop', { theme: 'dark' })
+  try {
+    await f.go(p, `#/c/${f.demo.website.id}`)
+    await p.evaluate(() => {
+      const one = (kind: string, room: number) => `<div style="overflow:hidden;display:inline-flex;padding:${room}px"><button class="${kind}">Copy</button></div>`
+      const box = document.createElement('div')
+      box.id = 'edges'
+      box.style.cssText = 'position:fixed;left:400px;top:300px;z-index:99'
+      box.innerHTML = ['button', 'icon-button', 'link-button', 'button primary', 'button success', 'button danger'].flatMap((kind) => [one(kind, 0), one(kind, 8)]).join('')
+      document.body.append(box)
+      box.querySelector('button')!.focus()
+    })
+    await p.keyboard.press('Tab'); await p.keyboard.press('Shift+Tab')
+    const got: string[] = []
+    for (let i = 0; i < 12; i++) {
+      got.push(await p.evaluate(() => { const s = getComputedStyle(document.activeElement!); return `${s.outlineStyle} ${s.outlineWidth} ${s.outlineOffset}${s.outlineColor === s.color ? ', as its words' : ''}` }))
+      if (process.env['RING_SHOT']) await p.screenshot({ path: `${process.env['RING_SHOT']}/ring-${i}.png`, clip: { x: 390, y: 285, width: 760, height: 70 } })
+      await p.keyboard.press('Tab')
+    }
+    const round = 'solid 2px 2px'
+    expect(got).toEqual([...Array.from({ length: 3 }, () => ['solid 2px -2px', round]).flat(), ...Array.from({ length: 3 }, () => ['solid 2px -4px, as its words', round]).flat()])
+  } finally { await p.context().close() }
+}, 60_000)

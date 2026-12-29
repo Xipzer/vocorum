@@ -302,6 +302,15 @@ test.skipIf(!behaviour)('a computer: while it works Stop is the last row, apart 
     await expect.poll(lit).toBe(true)
     await stop.click()
     await expect.poll(() => ran.splice(0)).toEqual([`abort ${pier}`])
+    await menu(p).waitFor({ state: 'detached' })
+    // By the keys alone.
+    await bar(p, 'More').focus()
+    await p.keyboard.press('Enter')
+    await stop.waitFor()
+    await p.keyboard.press('ArrowUp')
+    await expect.poll(() => p.evaluate(() => document.activeElement!.textContent)).toBe('Stop the Run')
+    await p.keyboard.press('Enter')
+    await expect.poll(() => ran.splice(0)).toEqual([`abort ${pier}`])
   } finally { await works(false); await p.context().close() }
 }, 60_000)
 

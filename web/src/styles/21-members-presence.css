@@ -7,6 +7,7 @@
 .member.away {
   opacity: 0.45;
 }
+.member.away:focus-visible { opacity: 1; }
 .member-avatar {
   position: relative;
   flex: none;

@@ -21,7 +21,7 @@
 .dock-compare > .dock-numbers { font: 500 16px/24px var(--mono); letter-spacing: 1px; white-space: pre; color: var(--text); }
 
 /* The chat. */
-.dock-messages { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; padding-bottom: 24px; outline: none; }
+.dock-messages { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; padding-bottom: 24px; }
 .dock-messages > :first-child { margin-top: auto; }
 .dock-messages > .message { flex: none; margin-top: 0; }
 .dock-messages > .message:not(.compact) { margin-top: 16px; }

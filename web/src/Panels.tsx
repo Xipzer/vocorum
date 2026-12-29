@@ -7,7 +7,6 @@ import { useFirstRows } from './late-rows.ts'
 import { keepFrom, keepPlace, placeFor, restorePlace, takePlace, usePlaceBack, type ListPlace } from './list-place.ts'
 import { BotTag, GuestTag } from './BotTag.tsx'
 import { usePins, usePinNews } from './pin-news.ts'
-import { isMac } from './columns.ts'
 import { extensions } from './extensions.tsx'
 import { acknowledge, byChat, useInboxAlerts, type Need } from './inbox-alerts.ts'
 import { formDid, formThread } from './open-forms.ts'
@@ -38,6 +37,8 @@ import { usePreviewedMessage } from './Notice.tsx'
 import { Icon, type IconName } from './icons.tsx'
 import { SheetDismiss, SheetWayOut } from './SheetDismiss.tsx'
 import { focusWhenBack, MentionNotification, NotificationItem, Previewed, readOrNot } from './Notifications.tsx'
+import { keyLast } from './last-input.ts'
+import { lentBox } from './message-box.ts'
 import { focusBack, focusNow, holdAround, keepTab, leadsAway, marked, openerNow, pressesKept, underShields, useBackEntry, useLayer, useFocusKept } from './layers.ts'
 import { Dialog } from './Dialog.tsx'
 import { fitX } from './place.ts'
@@ -83,7 +84,7 @@ import { isUnheard, unheardWords, workedLast } from './unheard.ts'
 import { ALL_MARKS, markBit, ThreadFilter, useThreadFilter } from './ThreadFilter.tsx'
 import { isPhone, PHONE, useDesktop, useMediaQuery, useTablet, WIDE } from './viewport.ts'
 import { cadence } from './schedule-words.ts'
-import { keyOf, writes } from './shortcut-keys.ts'
+import { isMac, keyOf, modOf, writes } from './shortcut-keys.ts'
 import { allLines, clearPlan, DENSITIES, firstLine, isError, isOld, mentionsOf, needsYou, OLD_DAYS, showing, splitNeeds, type Density, type Fold, type Group } from './mention-fold.ts'
 import { queuedOf, sleepOf } from './busy-contract.ts'
 import { formIn, useOpenForms } from './open-forms.ts'
@@ -520,8 +521,8 @@ function PanelFrame({ title, icon, count, children, onClose, extra, kind, action
     if (covers && placed && el && !el.contains(document.activeElement)) el.focus({ preventScroll: true })
   }, [covers, placed])
   // A computer's popout lies far from its button in the page's order: opened with the keyboard, the next Tab is in it.
-  // With the mouse the focus stays, and so does one in a field he writes in (a shortcut opened it).
-  const byKeys = useMemo(() => Boolean(opened?.matches('button:focus-visible')), [opened])
+  // With the mouse the focus stays, and so does one in a field he writes in (a shortcut opened it); with nothing in use it comes in.
+  const byKeys = useMemo(() => Boolean(opened?.matches('button:focus-visible')) || (keyLast() && (document.activeElement === document.body || lentBox(document.activeElement))), [opened])
   useEffect(() => {
     const el = box.current
     if (covers || !popout || !placed || !byKeys || !el || el.contains(document.activeElement)) return
@@ -559,7 +560,7 @@ function PanelFrame({ title, icon, count, children, onClose, extra, kind, action
   }, [form])
   // Escape reaches a panel last. A dialog is a layer like any other over the app: Escape is its own
   // before anything behind it hears the key, and Tab stays inside it. So is one over a phone's page.
-  offLayers.current = useLayer(true, close, { round, late: !dialog && !over, box: () => box.current, key: covers ? (e) => keepTab(e, box.current) : undefined }).drop
+  offLayers.current = useLayer(true, close, { round, late: !dialog && !over, box: () => box.current, key: covers ? (e) => keepTab(e, box.current) : popout ? (e) => { if (box.current?.contains(document.activeElement)) keepTab(e, box.current) } : undefined }).drop
   const dismiss = useRef({ shut, stays })
   dismiss.current = { shut, stays }
   // The Inbox is the one page that a pull also puts away (nested-drawer holds its side entrance).
@@ -1747,7 +1748,7 @@ export function InboxPanel({ onClose, onJump, onOpen, onForm, guildId, start, op
   }
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!(e.ctrlKey || e.metaKey) || !e.shiftKey || e.altKey || keyOf(e) !== 'e') return
+      if (!modOf(e) || !e.shiftKey || e.altKey || keyOf(e) !== 'e') return
       e.preventDefault()
       if (!e.repeat) top.current()
     }

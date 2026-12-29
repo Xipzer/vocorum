@@ -34,10 +34,6 @@
 .icon-button[aria-pressed='true'] {
   color: var(--text-strong);
 }
-.icon-button:focus-visible {
-  outline: 2px solid var(--accent-mark);
-  outline-offset: 2px;
-}
 .icon-button:disabled {
   opacity: var(--disabled-opacity);
   cursor: not-allowed;
@@ -263,10 +259,8 @@ html[data-desktop] .sheet-layer:not(.phone) .sheet:is([role='menu'], [role='aler
 .button.primary:has(> .waits[data-on]) {
   background: color-mix(in srgb, var(--accent), #000 20%);
 }
-.button:focus-visible {
-  outline: 2px solid var(--accent-mark);
-  outline-offset: 2px;
-}
+/* A ring that has to stand on a filled button is as light as its words: its own colour would be lost there. */
+.button:is(.primary, .success, .danger):focus-visible[data-ring-in] { outline-color: currentColor; outline-offset: -4px; }
 /* A number of its own, so that it can wait (wait-ring.css): opacity itself on a clock puts the button on a layer,
    and its words are drawn anew. */
 @property --quiet { syntax: '<number>'; inherits: false; initial-value: 1; }

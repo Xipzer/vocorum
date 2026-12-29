@@ -44,6 +44,10 @@ test.skipIf(!ready)('a queued message removed by the keyboard: the focus goes to
     await rows.nth(1).hover()
     await rows.nth(1).locator('button[aria-label=Remove]').focus()
     await p.keyboard.press('Enter')
+    // What another agent asked for goes only after a question; an Enter from the first moment on may be meant for the button.
+    await p.getByRole('alertdialog').waitFor()
+    await p.waitForTimeout(400)
+    await p.keyboard.press('Enter')
     await expect.poll(() => rows.count()).toBe(4)
     await expect.poll(() => where(p)).toBe('list queue-rows')
     // From the list the keyboard goes on into its rows.

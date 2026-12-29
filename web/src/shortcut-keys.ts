@@ -4,6 +4,14 @@
 
 const MARKS: Record<string, string> = { BracketLeft: '[', BracketRight: ']', Comma: ',', Equal: '=', Minus: '-', Slash: '/' }
 
+/** An iPad too: its keyboard is a Mac's. */
+export const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent)
+
+type Held = Pick<KeyboardEvent, 'ctrlKey' | 'metaKey'>
+/** The key every shortcut of the app is held with: Cmd on a Mac, Ctrl elsewhere. Ctrl on a Mac is the system's own: with a letter it
+ *  moves the cursor in a field (E to the line's end, K cuts from there), with an arrow it goes to another desktop. */
+export const modOf = (e: Held) => (isMac ? e.metaKey && !e.ctrlKey : e.ctrlKey || e.metaKey)
+
 type Pressed = Pick<KeyboardEvent, 'key' | 'code'>
 const plain = (key: string) => key.charCodeAt(0) < 128
 

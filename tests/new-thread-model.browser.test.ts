@@ -107,6 +107,28 @@ test.skipIf(!runnable)('desktop: the channel model shows above the box, a pick s
   await p.context().close()
 }, 90_000)
 
+test.skipIf(!runnable)('by the keys alone: the pill, a model, back to the words, sent', async () => {
+  const p = await f.page('desktop', { theme: 'dark' }), from = starts.length
+  await f.go(p, `#/c/${f.demo.kimaki.id}`)
+  const pill = p.locator('.new-thread-model .model-pill'), box = p.locator('.composer textarea').first()
+  const on = () => p.evaluate(() => (document.activeElement?.getAttribute('aria-label') || document.activeElement?.textContent || '').trim())
+  const to = async (key: string, words: RegExp) => { for (let i = 0; i < 12 && !words.test(await on()); i++) await p.keyboard.press(key); await expect.poll(on, { message: key }).toMatch(words) }
+  await expect.poll(() => pill.innerText()).toContain('Claude Fable 5.2')
+  await p.keyboard.type('Start by the keys')
+  await to('Shift+Tab', /Claude Fable 5\.2/); await p.keyboard.press('Enter')
+  await p.getByRole('menuitem', { name: /^Google/ }).waitFor()
+  await to('ArrowDown', /^Google/); await p.keyboard.press('Enter')
+  await p.getByRole('menuitemradio', { name: /Gemini 4 Pro/ }).waitFor()
+  await to('ArrowDown', /Gemini 4 Pro/); await p.keyboard.press('Enter')
+  await expect.poll(on).toMatch(/Gemini 4 Pro/)
+  expect(await pill.evaluate((el) => el === document.activeElement || el.contains(document.activeElement))).toBe(true)
+  await to('Tab', /^Message /); await p.keyboard.press('Enter')
+  await until(() => starts.length === from + 1, 'the thread started')
+  expect(starts.at(-1)).toMatchObject({ prompt: 'Start by the keys', model: 'google/gemini-4-pro' })
+  await expect.poll(() => box.inputValue()).toBe('')
+  await p.context().close()
+}, 90_000)
+
 test.skipIf(!runnable)('Send on other words while a thread starts goes after it, on the model that was picked, and the same words go once', async () => {
   const p = await f.page('desktop', { theme: 'dark' }), from = starts.length
   await f.go(p, `#/c/${f.demo.kimaki.id}`)

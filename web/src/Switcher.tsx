@@ -248,8 +248,10 @@ const SHORTCUTS: Array<[string, string]> = [
   ['Alt Shift ↑ / ↓', 'Previous or next unread'],
   [`${mod} Alt Shift ↑ / ↓`, 'Previous or next channel with mentions'],
   ['Shift PageUp', 'Jump to the first unread message'],
+  ['PageUp / PageDown', 'Page through the messages'],
   ['Tab', 'Skip to the conversation or return to the last active draft'],
   ['F6 / Shift F6', 'Move focus to the next or previous part of the page'],
+  ['Shift F10', 'Open the menu of what has the focus'],
   ['↑ / ↓ in the sidebar', 'Move focus without opening a conversation. Enter opens it.'],
   [`${mod} Alt ↑ / ↓`, 'Previous or next server'],
   [`${mod} 1-9`, 'Jump by rail position, starting with Direct Messages when available'],
@@ -279,7 +281,10 @@ const SHORTCUTS: Array<[string, string]> = [
   [`${mod} /`, 'Keyboard shortcuts'],
   ['Shift Enter', 'New line'],
   ['Alt Enter in an agent thread', 'Queue until its run ends'],
+  ['Alt Shift Enter in an agent thread', 'Add to its run'],
   [`${mod} Shift Enter in an agent thread`, 'Ask in a fork'],
+  [`${mod} B / Alt B`, 'Fold the channel list or the server list'],
+  [`${mod} Shift ↑ / ↓ in the pinned chats`, 'Move the pin'],
   [`${mod} B / I / U`, 'Bold, italic, underline in the message box'],
 ]
 

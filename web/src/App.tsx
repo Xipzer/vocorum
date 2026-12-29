@@ -42,7 +42,7 @@ import { ServicesPanel, type ServicesScope } from './Services.tsx'
 import { useCopyTrouble } from './Replicas.tsx'
 import { AskedPanel } from './Asked.tsx'
 import { agentTabs, DashboardPanel, firstAgentTab, MACHINE_TABS, useServiceCounts, type DashboardView } from './Dashboard.tsx'
-import { addShortcut, byKey, hovers, ringed } from './last-input.ts'
+import { byKey, hovers, keyLast, ringed } from './last-input.ts'
 import { useRowLight } from './arrivals.ts'
 import { keptTab } from './tab-memory.ts'
 import { scrollList, useOtherList } from './scroll-anchor.ts'
@@ -82,7 +82,7 @@ import { ConnectHost } from './friends/Connect.tsx'
 import { friendBy, mayConnect, openConnect } from './friends/connect.ts'
 import { stateCount, stateWord, type StateWord } from './state-words.ts'
 import { agentTalks, allChats, byChannelOrder, byId, DM_GUILD, dmName, dmUser, grantGuard, isDm, machineNamed, machineOf, nameOfChannel, nameOfUser, nameVersion, onceHeld, placeName, roleById, sameShown, sameThing, snowflakeGt, store, THREAD_TYPES, machineName, sameValues, useDmPreview, useGrant, useLasts, useMachineName, usePresence, usePresences, useSession, useStore, useMarks, directTotal, mentionTotal, userById, writerMachine } from './store.ts'
-import { digitOf, keyOf, writes } from './shortcut-keys.ts'
+import { digitOf, keyOf, modOf, writes } from './shortcut-keys.ts'
 import { offTop } from './scroller.ts'
 import { alertActions, bellSheet, effective, serverMuteAction, threadActions, useFocusReporting, useAlertsOver, useNotificationClicks } from './notify.ts'
 import { appCan, appPlatform, native, shareOrigin, signInApp } from './native.ts'
@@ -145,9 +145,10 @@ keepLastScreens()
 import { atMost, CountBadge, mentionsSaid } from './CountBadge.tsx'
 import { Icon, VocorumGlyph, type IconName } from './icons.tsx'
 import { iconUrl, THEME_ICON, useHomeIcon } from './app-icon.ts'
-import { afterLanding, goTo, layerOpen, linkEntry, pageStamped, passingEntry, pastMenus, restsAt, useLayer, wentItself, writeEntry } from './layers.ts'
+import { afterLanding, goTo, layerOpen, linkEntry, pageStamped, passingEntry, pastMenus, restsAt, useLayer, watchLayers, wentItself, writeEntry } from './layers.ts'
 import { chatAsked, chatGone, forgetStart, notPressed, pressedOutside } from './chat-open.ts'
-import { editable, focusBox, messageBox, resumeBox } from './message-box.ts'
+import { editable, focusBox, lendBox, lentBox, messageBox, resumeBox } from './message-box.ts'
+import { afterPress } from './own-press.ts'
 import { E } from './emoji.tsx'
 import { Forum } from './Forum.tsx'
 import { ConfirmHereNotice, elsewhereRow, OpenHereNotice } from './elsewhere.tsx'
@@ -3667,6 +3668,21 @@ function Main() {
       return p.kind === 'split' ? (p.channelId === current ? null : p) : { ...p, channelId: current }
     })
   }, [current])
+  // A chat gone to by a key (the switcher, Alt and an arrow, Back) has the keyboard in its box, as in Discord, when nothing else
+  // has it. So has it once what a key closed (a panel, Settings) was opened with nothing in use.
+  useEffect(() => {
+    let here = true
+    const give = () => {
+      if (!current || !keyLast() || isPhone()) return
+      afterPress(() => requestAnimationFrame(() => {
+        const box = here && keyLast() && document.activeElement === document.body && !layerOpen() && messageBox()
+        if (box && !box.disabled) lendBox(box)
+      }))
+    }
+    give()
+    const free = watchLayers(give)
+    return () => { here = false; free() }
+  }, [current])
   // Create Thread: a message in the channel starts one, so open the channel at its message box.
   const starting = useRef<{ to: string; from: string | null } | null>(null)
   const startThread = (channelId: string) => {
@@ -3834,29 +3850,31 @@ function Main() {
       const id = /^#\/c\/(\d+)/.exec(location.hash)?.[1]
       return id && store.channel(id) ? id : null
     }
-    const typing = (e: KeyboardEvent) => editable(e.target)
+    const typing = (e: KeyboardEvent) => editable(e.target) && !lentBox(e.target)
     // Numbers and arrows use the same rail order. Home, when present, is first.
     // Unread conversation links and global page buttons are not server stops.
     // A server in a closed folder is one all the same, as on Discord.
     const railStops = () => [...(store.data.state?.private_channels ? [DM_GUILD] : []), ...store.guilds().map((g) => g.id)]
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented) return
-      const mod = e.metaKey || e.ctrlKey
+      const mod = modOf(e)
+      if (!mod && (e.metaKey || e.ctrlKey)) return
       if (mod && !e.shiftKey && !e.altKey && keyOf(e) === 'k') {
         e.preventDefault()
-        setSwitcher((s) => (s === 'switcher' ? null : 'switcher'))
+        if (!e.repeat) setSwitcher((s) => (s === 'switcher' ? null : 'switcher'))
       } else if (mod && keyOf(e) === '/') {
         e.preventDefault()
-        setSwitcher((s) => (s === 'shortcuts' ? null : 'shortcuts'))
-      } else if (addShortcut(e) || (mod && !e.shiftKey && !e.altKey && keyOf(e) === 'e')) {
+        if (!e.repeat) setSwitcher((s) => (s === 'shortcuts' ? null : 'shortcuts'))
+      } else if (mod && !e.altKey && keyOf(e) === (e.shiftKey ? 'u' : 'e')) {
         const button = messageBox()?.closest('.composer')?.querySelector<HTMLElement>(e.shiftKey ? '.attach' : '.emoji-button')
         if (!button) return
         e.preventDefault()
+        if (e.repeat) return
         // A second press can close its own picker, but cannot operate a composer under a dialog.
-        if (!layerOpen() || (button.getAttribute('aria-expanded') === 'true' && !button.closest('[inert], [aria-hidden="true"]'))) button.click()
+        if (!layerOpen() || (button.getAttribute('aria-expanded') === 'true' && !button.closest('[inert], [aria-hidden="true"]'))) button.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, shiftKey: e.shiftKey }))
       } else if (layerOpen()) {
         return
-      } else if (mod && !e.altKey && !e.shiftKey && digitOf(e) && isDesktop() && !typing(e) && !e.isComposing && e.keyCode !== 229) {
+      } else if (mod && !e.altKey && !e.shiftKey && digitOf(e) && !isPhone() && !inShell(e.target) && !e.isComposing && e.keyCode !== 229) {
         const target = railStops()[Number(digitOf(e)) - 1]
         if (target) {
           e.preventDefault()
@@ -3876,14 +3894,14 @@ function Main() {
         else history.forward()
       } else if (mod && !e.shiftKey && !e.altKey && keyOf(e) === 'i' && !typing(e)) {
         e.preventDefault()
-        setPanel((p) => (p?.kind === 'inbox' ? null : { kind: 'inbox' }))
+        if (!e.repeat) setPanel((p) => (p?.kind === 'inbox' ? null : { kind: 'inbox' }))
       } else if (mod && !e.shiftKey && !e.altKey && (keyOf(e) === 'p' || (keyOf(e) === 'u' && !typing(e)))) {
         // Ctrl+P pins, Ctrl+U members (in the message box Ctrl+U stays underline).
         const id = routeNow()
         if (!id) return
         e.preventDefault()
         const kind = keyOf(e) === 'p' ? 'pins' : 'members'
-        setPanel((p) => (p?.kind === kind && p.channelId === id ? null : { kind, channelId: id }))
+        if (!e.repeat) setPanel((p) => (p?.kind === kind && p.channelId === id ? null : { kind, channelId: id }))
       } else if (!mod && !e.altKey && writes(e) && e.key !== ' ' && !typing(e) && !(e.target as HTMLElement).closest?.('.message')) {
         // Typing anywhere goes to the message box, as in Discord (a paste too: message-box.ts).
         const box = messageBox()
@@ -3939,7 +3957,7 @@ function Main() {
   const searchHere = useRef<string | null>(null)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!(e.metaKey || e.ctrlKey) || e.altKey) return
+      if (!modOf(e) || e.altKey) return
       // In a shell Ctrl+F goes forward one letter.
       if (e.ctrlKey && !e.shiftKey && inShell(e.target)) return
       if (keyOf(e) === 'f') {
@@ -3959,7 +3977,7 @@ function Main() {
       } else if (keyOf(e) === ',' && !e.shiftKey) {
         e.preventDefault()
         pastMenus(() => sessionActions.settings?.())
-      } else if (e.shiftKey && isDesktop() && (keyOf(e) === 'm' || keyOf(e) === 'd')) {
+      } else if (e.shiftKey && !isPhone() && (keyOf(e) === 'm' || keyOf(e) === 'd')) {
         e.preventDefault()
         if (!e.repeat) (keyOf(e) === 'm' ? toggleMute : toggleDeaf)()
       }

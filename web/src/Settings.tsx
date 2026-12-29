@@ -698,9 +698,16 @@ function Shell({ label, groups, beside = [], section, onSection, title, onClose,
     )
   }
 
+  // The arrows go through the pages as through any list; Enter opens one.
+  const arrows = (e: React.KeyboardEvent<HTMLElement>) => {
+    if ((e.key !== 'ArrowDown' && e.key !== 'ArrowUp') || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return
+    const all = [...e.currentTarget.querySelectorAll<HTMLElement>('.settings-search input, .settings-nav-item, .settings-subnav-item')].filter((el) => el.getClientRects().length > 0 && el.tabIndex >= 0)
+    e.preventDefault()
+    all[all.indexOf(document.activeElement as HTMLElement) + (e.key === 'ArrowDown' ? 1 : -1)]?.focus()
+  }
   const side = (
     <div className="settings-side">
-      <nav className="settings-nav" aria-label={`${label} sections`}>
+      <nav className="settings-nav" aria-label={`${label} sections`} onKeyDown={arrows}>
         {search}
         {shown.length === 0 && empty}
         {shown.map((group, i) => (

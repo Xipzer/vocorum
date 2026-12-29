@@ -95,7 +95,7 @@ for (const theme of ['vocorum', 'dark']) for (const delayed of [false, true]) {
       await expect.poll(() => box.inputValue(), { timeout: 2500 }).toBe('')
       expect(await file.count()).toBe(0)
       await box.fill('Second draft')
-      await p.keyboard.press('Control+Shift+u')
+      await p.getByRole('button', { name: 'Add to message' }).first().press('Enter')
       await p.getByRole('menuitem', { name: 'Upload a File', exact: true }).waitFor()
       expect((await state()).current).toEqual([second, 1])
       await p.keyboard.press('Control+[')
