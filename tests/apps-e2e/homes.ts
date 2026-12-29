@@ -3,7 +3,7 @@
 // whatever happens with the other; nothing of one shows, is stored or alerts at the other; a page he left draws nothing.
 // The app is a debug build with `--features two-hubs`: the pages are asked through e2e.rs, which only such a build has.
 //
-//   node --import tsx tests/apps-e2e/homes.ts --platform linux|windows|mac|ios --app <the app's program; for the Mac and iOS its .app on that Mac> [--older <program>] [--ui: by the buttons he sees, homes-ui.ts] [--window: his window closed and opened, homes-window.ts] [--only <words of its checks>] [--over: Linux, alerts whose cause is over, homes-over.ts] [--sign-in: an AI maker's sign-in page, homes-sign-in.ts] [--calls: the page's calls to the app, homes-calls.ts] [--away: iOS, files that go on with the app away, homes-away.ts; with --box only those through the page's own message box] [--left: iOS, he leaves within a second of Send, homes-left.ts]
+//   node --import tsx tests/apps-e2e/homes.ts --platform linux|windows|mac|ios --app <the app's program; for the Mac and iOS its .app on that Mac> [--older <program>] [--ui: by the buttons he sees, homes-ui.ts] [--window: his window closed and opened, homes-window.ts] [--only <words of its checks>] [--over: Linux, alerts whose cause is over, homes-over.ts] [--pages: Linux, each hub's own signed page, homes-pages.ts] [--sign-in: an AI maker's sign-in page, homes-sign-in.ts] [--calls: the page's calls to the app, homes-calls.ts] [--away: iOS, files that go on with the app away, homes-away.ts; with --box only those through the page's own message box] [--left: iOS, he leaves within a second of Send, homes-left.ts]
 
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
@@ -31,7 +31,9 @@ const ios = platform === 'ios' ? await import('./ios.ts') : null
 type Side = Awaited<ReturnType<typeof serve>>
 let beside: { real: number; said: number } | undefined
 async function serve(paths: HubPaths, token: string) {
-  const hub = new Hub({ paths, config: loadConfig(paths)!, port: 0, webDir: path.join(paths.root, 'web') })
+  // Each hub has pages of its own to hand out (homes-pages.ts).
+  const pages = path.join(paths.root, 'pages')
+  const hub = new Hub({ paths, config: { ...loadConfig(paths)!, uiBundles: pages }, port: 0, webDir: path.join(paths.root, 'web') })
   await hub.start()
   const listener = hub.privateListener!
   // The hub runs on the Mac beside the Simulator: it says the port of the line as its own, or the app would go past the line.
@@ -42,6 +44,7 @@ async function serve(paths: HubPaths, token: string) {
   }
   return {
     hub,
+    pages,
     cert: listener.files.cert,
     files: listener.files,
     // Its name in a link (lib.rs open_link).
@@ -191,6 +194,7 @@ try {
   }, installing: (to) => fs.writeFileSync(path.join(profile!, 'config/resume.json'), JSON.stringify({ open: true, focus: false, minimized: false, maximized: false, place: null, to })),
   listed: () => run.listed?.() ?? null, shut: win ? win.isLocked() : run.listed?.() === 'locked',
   locks: (on) => run.sh(on ? 'd=.; [ -d config ] && d=config; printf 0 > "$d/lock"' : 'rm -f lock config/lock') })
+  else if (process.argv.includes('--pages')) await (await import('./homes-pages.ts')).pages({ ...kit, again: async () => { await run.stop(); await open(true); await signedIn() } }, { key: arg('key')!, dist: arg('dist')! })
   else if (process.argv.includes('--over')) await (await import('./homes-over.ts')).over(kit)
   else if (callsOf) await callsOf.calls({ at: still!, ask: (expression) => on('own', expression), ready: signedIn, check, until, sleep })
   else if (makers) await makers.signIn({ ...kit, maker, logOut,

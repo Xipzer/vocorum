@@ -18,9 +18,8 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { execFileSync } from 'node:child_process'
 import { parseArgs } from 'node:util'
-import { HUB_API } from '../../src/ui-bundles.ts'
+import { signPage } from './sign-page.ts'
 
 const { values: args } = parseArgs({ options: { app: { type: 'string' }, key: { type: 'string' }, dist: { type: 'string' }, folder: { type: 'string' } } })
 if (!args.app || (!args.folder && (!args.key || !args.dist))) throw new Error('--app <program> (--key <private key PEM> --dist <web app folder> | --folder <maker output>)')
@@ -33,31 +32,7 @@ process.env['VOCORUM_UI_BUNDLES'] = folder
 const { throwawayHub } = await import('./hub.ts')
 const { launchLinux, startLinuxHidden } = await import('./linux.ts')
 
-const sha = (b: Buffer | string) => crypto.createHash('sha256').update(b).digest('hex')
-const files = (dir: string, base = dir): string[] =>
-  fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(path.join(dir, e.name), base) : [path.relative(base, path.join(dir, e.name))]))
-
-// A bundle of the web app whose page writes `marker` on <html> (or, with `dead`, never starts).
-function publish(seq: number, marker: string, opts: { dead?: boolean; tamper?: boolean } = {}) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vocorum-ui-src-'))
-  fs.cpSync(args.dist!, dir, { recursive: true })
-  const index = path.join(dir, 'index.html')
-  let html = fs.readFileSync(index, 'utf8')
-  html = opts.dead ? html.replace(/<script[^>]+type="module"[^>]*><\/script>/, '') : html.replace('<html', `<html data-ui-marker="${marker}"`)
-  fs.writeFileSync(index, html)
-  const list = files(dir).sort()
-  const hashes = Object.fromEntries(list.map((f) => [f, sha(fs.readFileSync(path.join(dir, f)))]))
-  if (opts.tamper) fs.appendFileSync(index, '<!-- changed after signing -->')
-  const archive = path.join(folder, 'tmp.tgz')
-  execFileSync('tar', ['-czf', archive, '--owner=0', '--group=0', '-C', dir, ...list])
-  const bundle = fs.readFileSync(archive)
-  const bundleSha = sha(bundle)
-  fs.renameSync(archive, path.join(folder, 'bundles', bundleSha))
-  const manifest = Buffer.from(JSON.stringify({ seq, commit: marker, built_at: new Date().toISOString(), shell: { min: '0.0.0', max: '99.0.0' }, hub_api: HUB_API, bundle_sha256: bundleSha, files: hashes }))
-  fs.writeFileSync(path.join(folder, 'manifests', `${seq}.json`), manifest)
-  fs.writeFileSync(path.join(folder, 'manifests', `${seq}.sig`), crypto.sign(null, manifest, key!).toString('base64'))
-  fs.rmSync(dir, { recursive: true, force: true })
-}
+const publish = (seq: number, marker: string, opts: { dead?: boolean; tamper?: boolean } = {}) => signPage({ folder, dist: args.dist!, key: key!, seq, marker, ...opts })
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 let failed = 0
