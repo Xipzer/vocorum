@@ -130,7 +130,7 @@ test('a link preview is read again only after its day, when the wall clock is se
 
 test('who a tailnet address is stays known its minute when the wall clock is set forward', async () => {
   // Only what the look needs: the tailnet logins allowed, and its cache.
-  const listener = Object.assign(Object.create(PrivateListener.prototype) as object, { hooks: { tailscaleLogins: () => new Set([LOGIN]) }, whoisCache: new Map(), unknownLogins: new WeakMap() }) as unknown as {
+  const listener = Object.assign(Object.create(PrivateListener.prototype) as object, { config: {}, hooks: { tailscaleLogins: () => new Set([LOGIN]) }, whoisCache: new Map(), unknownLogins: new WeakMap() }) as unknown as {
     checkPeer(req: object): Promise<string | null | false>
     whoisCache: Map<string, { login: string | null; at: number }>
   }
@@ -153,7 +153,7 @@ test.skipIf(process.platform === 'win32')('a tailnet address Tailscale does not 
   const { PATH } = process.env, now = performance.now.bind(performance)
   process.env['PATH'] = `${bin}:${PATH}`
   try {
-    const listener = Object.assign(Object.create(PrivateListener.prototype) as object, { hooks: { tailscaleLogins: () => new Set([LOGIN]) }, whoisCache: new Map(), whoisAsked: new Map(), unknownLogins: new WeakMap() }) as unknown as { checkPeer(req: object): Promise<string | null | false> }
+    const listener = Object.assign(Object.create(PrivateListener.prototype) as object, { config: {}, hooks: { tailscaleLogins: () => new Set([LOGIN]) }, whoisCache: new Map(), whoisAsked: new Map(), unknownLogins: new WeakMap() }) as unknown as { checkPeer(req: object): Promise<string | null | false> }
     const peer = () => listener.checkPeer({ socket: { remoteAddress: '100.64.0.10' } })
     expect(await peer()).toBe(false)
     fs.writeFileSync(says, JSON.stringify({ UserProfile: { LoginName: LOGIN } }))
@@ -173,7 +173,7 @@ test.skipIf(process.platform === 'win32')('a program of Tailscale that takes its
   const { PATH } = process.env
   process.env['PATH'] = `${bin}:${PATH}`
   try {
-    const listener = Object.assign(Object.create(PrivateListener.prototype) as object, { hooks: { tailscaleLogins: () => new Set([LOGIN]) }, whoisCache: new Map(), whoisAsked: new Map(), unknownLogins: new WeakMap() }) as unknown as { checkPeer(req: object): Promise<string | null | false> }
+    const listener = Object.assign(Object.create(PrivateListener.prototype) as object, { config: {}, hooks: { tailscaleLogins: () => new Set([LOGIN]) }, whoisCache: new Map(), whoisAsked: new Map(), unknownLogins: new WeakMap() }) as unknown as { checkPeer(req: object): Promise<string | null | false> }
     const peer = () => listener.checkPeer({ socket: { remoteAddress: '100.64.0.9' } })
     program('false')
     for (let i = 0; i < 2; i++) await expect(peer()).rejects.toThrow('Tailscale did not say whose device this is')
