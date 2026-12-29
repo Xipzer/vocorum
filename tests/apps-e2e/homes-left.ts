@@ -800,6 +800,25 @@ export async function left(kit: Kit, sh: (script: string) => string) {
         // The other one's time comes and goes.
         await sleep(Math.max(0, away + 60_000 - Date.now()))
       })
+    await test('early: 60 MB are left, iOS ends the app, and the hub refuses the early one: the one that waits brings them', async () => {
+      const { parts } = A.hub.attachments, part = parts.part
+      let refused = 0, until = Infinity
+      try {
+        const { all, sum, said } = await goes(true, 'Video', 1, 1, 140_000_000, FAR, async () => {
+          parts.part = async function (...of) {
+            if (!of[4] || refused) return await part.apply(this, of)
+            refused = Date.now()
+            ;(of[3] as unknown as { resume(): void }).resume()
+            while (Date.now() < until) await sleep(100)
+            throw new Error('refused by the walk')
+          }
+          await sleep(5000); kill(); ended = true
+          until = Date.now() + 2000
+        })
+        assert.ok(refused && /status 5\d\d.*early/.test(said) && all < sum * 1.3, said)
+        return said
+      } finally { parts.part = part }
+    })
       assert.ok(there < 28 && all < sum * 1.2 && /status 200.*early/.test(said), `in the chat ${there} s after he left; ${said}`)
       return `in the chat ${there} s after he left, looked at until 60 s; ${said}`
     })

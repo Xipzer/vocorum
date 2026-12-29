@@ -3038,6 +3038,46 @@ mod tests {
     assert_eq!(*hub.0.kept.lock().unwrap(), hub.0.whole);
   }
 
+  /// Both requests of a file may be answered with 200: one that is there whole is answered with its size.
+  #[tokio::test(flavor = "multi_thread")]
+  async fn a_second_word_that_it_is_there_finds_nothing_to_do() {
+    let _one = alone().await;
+    for (name, asleep) in [("early-twice", false), ("early-twice-asleep", true)] {
+      system::SAID.lock().unwrap().clear();
+      let hub = Weak::new(name);
+      let runs = leaves_early(&hub).await;
+      early(&hub.up(), News::Asks);
+      early(&hub.up(), News::Sent(100_000));
+      // The app's own is ended.
+      within(2, || hub.0.alone.try_lock().is_ok()).await;
+      hub.0.most.store(usize::MAX, Ordering::SeqCst);
+      let whole = hub.0.whole.clone();
+      *hub.0.kept.lock().unwrap() = whole;
+      let arrived = hub.0.arrived.load(Ordering::SeqCst);
+      if asleep {
+        ends();
+      }
+      let sends = || said().iter().filter(|said| said.starts_with("send ")).count();
+      let sent = sends();
+      // As Away.swift tells it: the early one is through, so the upload is over, and then the other one's own answer.
+      early(&hub.up(), News::Over(200, "status 200".into()));
+      over(&hub.up(), 200);
+      over(&hub.up(), 200);
+      if asleep {
+        back();
+      }
+      done(runs).await.unwrap();
+      let (heard, before) = (hub.heard(), said());
+      // And once more, long after.
+      over(&hub.up(), 200);
+      tokio::time::sleep(Duration::from_millis(300)).await;
+      assert_eq!((hub.0.arrived.load(Ordering::SeqCst), sends()), (arrived, sent), "{name}: {:?}", said());
+      assert_eq!((hub.heard(), said()), (heard, before), "{name}");
+      assert!(!ups().contains_key(&hub.up()) && !earlier_ones().contains(&hub.up()));
+      back();
+    }
+  }
+
   #[tokio::test(flavor = "multi_thread")]
   async fn an_early_one_that_stands_or_crawls_goes_back_to_the_app_within_seconds() {
     let _one = alone().await;
