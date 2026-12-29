@@ -43,6 +43,18 @@ test('a file that is gone cuts the answer off, and the hub stands', async () => 
   await expect(fetch(url).then((r) => r.text())).rejects.toThrow()
 })
 
+test('one who left before it began, and a file that is gone: nothing is thrown, and no error is left unheard', async () => {
+  const loud: unknown[] = [], heard = (error: unknown) => { loud.push(error) }
+  process.on('uncaughtException', heard)
+  closes.push(() => process.off('uncaughtException', heard))
+  let from: fs.ReadStream | undefined
+  const url = await hub((_req, res) => { res.destroy(); from = fs.createReadStream(path.join(os.tmpdir(), 'vocorum-none-such', 'gone')); try { give(from, res) } catch (error) { loud.push(error) } })
+  await fetch(url).catch(() => {})
+  await expect.poll(() => from?.closed).toBe(true)
+  await new Promise((done) => setTimeout(done, 100))
+  expect(loud).toEqual([])
+})
+
 test('the hub gives nothing out by any other way', () => {
   const src = path.join(import.meta.dirname, '../src')
   const others = fs.readdirSync(src, { recursive: true, encoding: 'utf8' }).filter((name) => name.endsWith('.ts') && /\.pipe\(res\b/.test(fs.readFileSync(path.join(src, name), 'utf8')))
