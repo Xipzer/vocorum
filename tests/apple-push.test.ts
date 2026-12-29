@@ -646,12 +646,12 @@ test('the alert of a chat that is deleted, or that he may no longer see, goes wi
       view.mockImplementation(real)
       expect([...kept().alerted]).toEqual([chat, hidden, stays])
     }
-    await twin.simulateChannelDelete({ channelId: chat })
-    access.invalidate()
     view.mockImplementation(async (userId) => {
       const whole = await real(userId)
       return { ...whole, listed: new Map([...whole.listed].filter(([id]) => id !== hidden)) }
     })
+    await twin.simulateChannelDelete({ channelId: chat })
+    access.invalidate()
     const { read } = await next()
     expect(Object.keys(read!)).toEqual([chat, hidden])
     expect([...kept().alerted]).toEqual([stays])

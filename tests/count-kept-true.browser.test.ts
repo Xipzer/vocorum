@@ -11,6 +11,13 @@ beforeAll(async () => { if (ready) f = await startFold() }, 60_000)
 afterAll(async () => { await f?.stop() })
 
 const badge = (p: Page, id: string) => p.locator(`.channel-list [data-nav="${id}"] .badge`)
+/** Each number the row of a chat shows from now on, in turn. */
+const noteBadge = (p: Page, id: string) => p.evaluate((id) => {
+  const shown: string[] = (window as unknown as { shown: string[] }).shown = []
+  const look = () => { const now = document.querySelector(`.channel-list [data-nav="${id}"] .badge`)?.textContent ?? ''; if (now !== shown.at(-1)) shown.push(now); requestAnimationFrame(look) }
+  look()
+}, id)
+const noted = (p: Page) => p.evaluate(() => (window as unknown as { shown: string[] }).shown)
 
 test.runIf(ready)('a mention that is deleted, edited in or edited out is counted as the hub counts it', async () => {
   const at = await f.demo.kimaki.threads.create({ name: 'Harbour lamps' })
@@ -167,6 +174,9 @@ test.runIf(ready)('a mention that comes while a state is on its way stays, also 
   await p.routeWebSocket('**/client/events', (page) => { page.connectToServer(); lines.add(page) })
   await f.go(p, `#/c/${f.demo.thread.id}`)
   await badge(p, beside.id).getByText('1', { exact: true }).waitFor()
+  await noteBadge(p, at.id)
+  // What the page asks for a chat by itself is late: what it shows until then is seen.
+  await p.route('**/client/inbox*', async (route) => { const response = await route.fetch(); await p.waitForTimeout(300); await route.fulfill({ response }).catch(() => {}) })
   let held = 0
   // The hub reads the state after both have happened, and they are told while it is on its way.
   await p.route('**/client/state*', async (route) => {
@@ -184,6 +194,88 @@ test.runIf(ready)('a mention that comes while a state is on its way stays, also 
   expect(held).toBeGreaterThan(0)
   expect(await badge(p, at.id).allTextContents()).toEqual(['1'])
   expect(await badge(p, beside.id).count()).toBe(0)
+  expect(await noted(p)).toEqual(['', '1'])
+  await p.context().close()
+}, 60_000)
+
+test.runIf(ready)('a chat read in part elsewhere while a state is on its way does not show the number from before that read again', async () => {
+  const at = await f.demo.kimaki.threads.create({ name: 'Harbour cranes' }), me = `<@${f.owner}>`
+  const [, second] = [await at.send(`${me} which crane?`), await at.send(`${me} and which hook?`), await at.send(`${me} and which chain?`)]
+  const p = await f.page('desktop'), lines = new Set<WebSocketRoute>(), other = await pairedDevice(f.hub, 'cranes')
+  await p.routeWebSocket('**/client/events', (page) => { page.connectToServer(); lines.add(page) })
+  await f.go(p, `#/c/${f.demo.thread.id}`)
+  await badge(p, at.id).getByText('3', { exact: true }).waitFor()
+  await noteBadge(p, at.id)
+  await p.route('**/client/inbox*', async (route) => { const response = await route.fetch(); await p.waitForTimeout(400); await route.fulfill({ response }).catch(() => {}) })
+  let held = 0
+  // The hub reads the state before that read, and the page hears of it first.
+  await p.route('**/client/state*', async (route) => {
+    if (held++) return route.continue()
+    const response = await route.fetch()
+    await p.waitForTimeout(700)
+    await other.json('/client/read', { method: 'PUT', json: { read: { [at.id]: second.id } } })
+    await badge(p, at.id).getByText('1', { exact: true }).waitFor()
+    await route.fulfill({ response })
+  })
+  for (const line of lines) await line.close({ code: 1001 })
+  await badge(p, at.id).getByText('1', { exact: true }).waitFor()
+  await p.waitForTimeout(2000)
+  expect(held).toBeGreaterThan(0)
+  expect(await noted(p)).toEqual(['3', '1'])
+  await p.context().close()
+}, 60_000)
+
+test.runIf(ready)('a mention read as it comes does not count again because one elsewhere is dismissed before the hub has that read', async () => {
+  const at = await f.demo.kimaki.threads.create({ name: 'Harbour bells' }), beside = await f.demo.kimaki.threads.create({ name: 'Harbour horns' }), other = await pairedDevice(f.hub, 'bells')
+  await at.send('The bell is up.')
+  await beside.send(`<@${f.owner}> which horn?`)
+  const p = await f.page('desktop')
+  await f.go(p, `#/c/${at.id}`)
+  await badge(p, beside.id).getByText('1', { exact: true }).waitFor()
+  await p.waitForTimeout(800)
+  let reads = 0
+  await p.route('**/client/read', async (route) => {
+    if (!route.request().postData()?.includes(at.id)) return route.continue()
+    reads++
+    await other.json('/client/mentions/dismiss', { method: 'POST', json: { channel_id: beside.id } })
+    await badge(p, beside.id).waitFor({ state: 'detached' })
+    await p.waitForTimeout(500)
+    await route.continue().catch(() => {})
+  })
+  // The row of the open chat shows no number; the title counts it.
+  const whole = async () => Number(/^\((\d+)\)/.exec(await p.title())?.[1] ?? 0)
+  await at.send(`The bell rings, <@${f.owner}>.`)
+  await expect.poll(() => reads).toBeGreaterThan(0)
+  await badge(p, beside.id).waitFor({ state: 'detached' })
+  await p.waitForTimeout(1500)
+  expect((await other.json('/client/state')).mentions[at.id]).toBeUndefined()
+  const open = await whole()
+  await p.reload()
+  await p.locator('.channel-list [data-nav]').first().waitFor()
+  await p.waitForTimeout(1500)
+  expect(open, 'as on a page opened now').toBe(await whole())
+  await p.context().close()
+}, 60_000)
+
+test.runIf(ready)('marked unread on another device while it stands open: the mentions of it stand here too, also as more is said, until it is read elsewhere', async () => {
+  const at = await f.demo.kimaki.threads.create({ name: 'Harbour ropes' }), other = await pairedDevice(f.hub, 'ropes')
+  const one = await at.send(`<@${f.owner}> which rope?`), two = await at.send(`<@${f.owner}> and which knot?`)
+  // Dismissed: the page knows its words, and only the hub that it no longer counts.
+  await other.json('/client/mentions/dismiss', { method: 'POST', json: { message_ids: [two.id] } })
+  const p = await f.page('desktop')
+  await f.go(p, `#/c/${at.id}`)
+  await p.locator('.message').filter({ hasText: 'which knot' }).waitFor()
+  await p.waitForTimeout(800)
+  expect(await badge(p, at.id).count()).toBe(0)
+  await other.json('/client/read', { method: 'PUT', json: { unread: { [at.id]: one.id } } })
+  await badge(p, at.id).getByText('1', { exact: true }).waitFor()
+  const last = await at.send('The rope is here.')
+  await p.locator('.message').filter({ hasText: 'The rope is here' }).waitFor()
+  await p.waitForTimeout(1200)
+  expect(await badge(p, at.id).allTextContents()).toEqual(['1'])
+  expect((await other.json('/client/state')).mentions[at.id]).toBe(1)
+  await other.json('/client/read', { method: 'PUT', json: { read: { [at.id]: last.id } } })
+  await badge(p, at.id).waitFor({ state: 'detached' })
   await p.context().close()
 }, 60_000)
 

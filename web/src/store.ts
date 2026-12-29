@@ -1370,7 +1370,7 @@ class Store {
       // What says the same stays the same object (keep-same.ts). Two are left as they came: the history, a number
       // for each chat that nothing draws, and his status, whose object says it is the hub's word and no longer
       // the choice shown while it was on its way (setUserStatus).
-      const held = this.data.state && !handoff ? this.data.state : undefined
+      const held = this.data.state && !handoff ? this.data.state : undefined, shown = this.data.mentions
       if (held) for (const key of Object.keys(state) as Array<keyof HubState>) if (key !== 'history' && key !== 'user_status') Object.assign(state, { [key]: keepSame(held[key], state[key]) })
       // A hub that has just started leaves the links out and sends them when it knows them.
       this.set({ state, keptAt: kept?.at })
@@ -1399,6 +1399,7 @@ class Store {
             this.previews.set(data.channelId, data.preview)
         }
       }
+      this.askDisputed(previous && !switched ? shown : undefined)
       // Only an access check takes chats away: a plain read (a reconnect) answers what it can see
       // now. Against the state with what landed during the check put back (a thread made while it
       // was on its way is in no answer to it), and only in the servers it checked.
@@ -2072,7 +2073,7 @@ class Store {
       if (whole && t === 'MESSAGE_CREATE') this.stopTyping(d.channel_id, d.author.id)
       // The state counted it. What it does not hold (a job, a run) may be asked for longer ago than that: it is said.
       if (whole && s <= since && (REPLAYED.has(t) || t.startsWith('MESSAGE_'))) continue
-      if (whole && REPLAYED.has(t)) this.batch(() => this.applyEvent(t, d, true))
+      if (whole && REPLAYED.has(t)) this.batch(() => { this.applyEvent(t, d, true); this.askDisputed() })
       // The state counted it. A page of its chat without it is read again (readMessages).
       else if (!whole || t !== 'MESSAGE_CREATE' || snowflakeGt(d.id, this.last(d.channel_id))) this.apply(t, d)
     }
@@ -3198,8 +3199,12 @@ class Store {
     if (here?.some((m) => m.id === id)) this.set({ privateReplies: { ...this.data.privateReplies, [channelId]: here.filter((m) => m.id !== id) } })
   }
 
+  // Marks the hub itself has said.
+  private markTold = new Set<string>()
+
   // Discord's Mark Unread: read up to just before the message, here and on every device.
   markUnread(channelId: string, messageId: string) {
+    this.markTold.delete(channelId)
     // It stays unread while he has it before him. One he marks from a list is read as any other when he opens it.
     const was = this.data.held[channelId]
     const hold = (at = messageId) => {
@@ -3241,7 +3246,7 @@ class Store {
     put(moves)
     shown?.()
     // The mentions from there on are unread again: counted at once where the messages are loaded.
-    const uncounted = new Set(moves.filter((m) => m.mentions === undefined && !this.countMentions(m.id, m.at)))
+    for (const m of moves) if (m.mentions === undefined) this.countMentions(m.id, m.at)
     const mine = () => moves.filter((m) => this.reads.has(m.id, changes.get(m.id)!))
     const tell = async () => {
       // PUT /client/read takes 5000 of them.
@@ -3252,7 +3257,7 @@ class Store {
       () => {
         for (const m of mine()) {
           this.reads.taken(m.id, changes.get(m.id)!)
-          if (uncounted.has(m)) this.askMentions(m.id, m.at)
+          if (m.mentions === undefined) this.askMentions(m.id, m.at, true)
         }
       },
       (error) => {
@@ -3549,7 +3554,10 @@ class Store {
     const part = Boolean(had && snowflakeGt(this.last(channelId), last)), cleared = had && !part
     this.setRead([channelId], seen, cleared ? mentions : undefined)
     this.release(channelId)
-    if (part && !this.countMentions(channelId, last)) this.recount.add(channelId)
+    if (part) {
+      this.countMentions(channelId, last)
+      this.recount.add(channelId)
+    }
     // A quick pass through threads costs one request. If a badge went away,
     // send that batch this turn, while the view is still alive. A bulk
     // mark-read finishes adding all its channels before the first flush.
@@ -4222,7 +4230,9 @@ class Store {
 
   // A dismissal or Undo carries the whole map. On replay it can only replace
   // counts for chats listed both when it arrived and in the new state. It can be older than
-  // that state: where the two do not agree, the hub is asked.
+  // that state: where the two do not agree, the hub is asked (askDisputed).
+  // `disputed`: chats a state came for that can be from before what was heard of them since.
+  private disputed = new Set<string>()
   private receiveMentions(counts: Data['mentions'], before?: Pick<HubState, 'channels' | 'threads'>) {
     const { state, pendingAccess, mentions: previous } = this.data
     if (!state) return
@@ -4233,11 +4243,27 @@ class Store {
       // Keep the last confirmed count only for servers still being checked.
       const checking = pendingAccess && (pendingAccess.has('*') || pendingAccess.has(chat.guild_id ?? state.guild?.id))
       const newlyListed = before && !byId(before.channels, id) && !byId(before.threads, id)
-      const count = checking || newlyListed ? previous[id] : counts[id]
+      // Nor one the hub counted before it had a read that is on its way from here.
+      const count = checking || newlyListed || (!before && this.pending[id]) ? previous[id] : counts[id]
       if (count) mentions[id] = count
     }
     this.set({ mentions })
-    if (before) for (const id of new Set([...Object.keys(previous), ...Object.keys(mentions)])) if (previous[id] !== mentions[id] && this.channel(id)) this.askMentions(id, this.data.seen[id] ?? '0', true)
+    if (before) for (const id of new Set([...Object.keys(previous), ...Object.keys(mentions)])) if (previous[id] !== mentions[id]) this.disputed.add(id)
+  }
+  // Until the hub has said it, the number that stood there stays: neither of the two is shown for a moment.
+  private askDisputed(shown?: Data['mentions']) {
+    const ids = [...this.disputed].filter((id) => this.channel(id))
+    this.disputed.clear()
+    if (!ids.length) return
+    if (shown) {
+      const mentions = { ...this.data.mentions }
+      for (const id of ids) {
+        if (shown[id]) mentions[id] = shown[id]
+        else delete mentions[id]
+      }
+      this.set({ mentions })
+    }
+    for (const id of ids) this.askMentions(id, this.data.seen[id] ?? '0', true)
   }
 
   /** The hub took his reaction, or had it already: its news then changes nothing, or never comes. */
@@ -4320,7 +4346,7 @@ class Store {
       }
       // Kept from while a state was read (mentionsChanged).
       case 'MENTIONS_CHANGED':
-        this.mentionsChanged(d.channel_id, d.came)
+        if (d.came || this.data.mentions[d.channel_id] || this.asking.has(d.channel_id)) this.disputed.add(d.channel_id)
         break
       case 'ROUTINES_UPDATE': {
         const m = d as MachineRoutines
@@ -4341,7 +4367,11 @@ class Store {
       case 'MESSAGE_ACK': {
         // `none`: nothing in it counts for him, so the hub need not be asked (hundreds can come back at once).
         const { channel_id: id, message_id: at, manual, none } = d as { channel_id: string; message_id: string | null; manual: boolean; none?: true }
-        if (!manual && id in this.data.held) break
+        if (!manual && id in this.data.held) {
+          // One from before the mark can still be on its way; after the hub has said the mark it was read elsewhere, and that ends it.
+          if (!this.markTold.has(id) || !snowflakeGt(at ?? undefined, this.data.seen[id])) break
+          this.release(id)
+        }
         const pending = this.pending[id]
         if (!manual && pending?.member && at && !snowflakeGt(pending.at, at) && this.delivering.has(pending)) this.echoed.add(pending)
         else if (manual) this.cancelReads([id])
@@ -4351,15 +4381,23 @@ class Store {
         }
         if (manual || (at && snowflakeGt(at, this.remote[id]))) this.remote[id] = at ?? '0'
         if (manual) {
+          // Marked on another device while it stands open here: held as if marked here, or the next message reads it again.
+          if (snowflakeGt(this.data.seen[id], at ?? '0') && this.readers.get(id)?.open()) this.set({ held: { ...this.data.held, [id]: String(BigInt(at ?? '0') + 1n) } })
+          this.markTold.add(id)
           this.reads.drop(id)
           delete this.unsentRead[id]
           this.setSeen(id, at)
           // Marked unread, here or on another device: the mentions after it count again.
           if (none) this.setMentions(id, 0)
-          else if (!this.countMentions(id, at ?? '0')) this.askMentions(id, at ?? '0')
-        // Said again after a state that came later: the count that came with that is from before it.
-        } else if (at && (snowflakeGt(at, this.data.seen[id]) || (replay && at === this.data.seen[id]))) {
-          this.setSeen(id, at)
+          else if (replay) this.disputed.add(id)
+          else {
+            // At once where its messages are here; which of them he dismissed only the hub knows.
+            this.countMentions(id, at ?? '0')
+            this.askMentions(id, at ?? '0', true)
+          }
+        // As far as is read here already: a count that came since can be from before the hub had that read.
+        } else if (at && !snowflakeGt(this.data.seen[id], at)) {
+          if (at !== this.data.seen[id]) this.setSeen(id, at)
           // Read on another device, message by message: without mentions here there is nothing to draw for it (markSeen).
           // One that is being asked for is asked from here on: that answer is of the position before.
           if (!this.data.mentions[id] && !this.asking.has(id)) break
@@ -4369,7 +4407,8 @@ class Store {
           } else {
             // Another window read through a submitted cutoff, not the newer
             // tail. Only this channel's undismissed mentions after it count.
-            this.askMentions(id, at)
+            if (replay) this.disputed.add(id)
+            else this.askMentions(id, at)
           }
         }
         break

@@ -8,7 +8,7 @@ import { LOGIN, waitFor } from './helpers.ts'
 export type AppSocket = { ws: WebSocket; alerts: PushPayload[]; /** The red numbers it was told. */ numbers: number[]; pings: string[]; say(op: string, d: unknown): void; focus(channel?: string | null, visible?: boolean, waits?: { id: string; beside: number; threads: string[] }): void; end(): Promise<void> }
 
 export async function appSocket(hub: Hub, device: string, { asleep = false } = {}): Promise<AppSocket> {
-  const { token } = await hub.store.createSession(device, 60_000, 'bearer')
+  const { token } = await hub.store.createSession(device, 30 * 60_000, 'bearer')
   const ws = new WebSocket(`ws://127.0.0.1:${hub.port}/client/events`, { headers: { authorization: `Bearer ${token}`, 'tailscale-user-login': LOGIN }, autoPong: !asleep })
   const app: AppSocket = {
     ws, alerts: [], numbers: [], pings: [],

@@ -390,7 +390,13 @@ export class SearchIndex {
       { sql: 'DELETE FROM message_fts WHERE rowid = CAST(? AS INTEGER)', args: [id] },
       { sql: 'DELETE FROM message_mentions WHERE message_id = ?', args: [id] },
     ])
+    const named = this.hub.iconNumbers.people().size ? await this.namedIn(ids) : new Map<string, string>()
     await this.db.batch([...gone, ...(await this.statementsFor(rows))], 'write')
+
+    if (named.size) {
+      const still = await this.namedIn(ids)
+      for (const [key, userId] of named) if (!still.has(key)) this.hub.iconNumbers.changed(userId)
+    }
     if (marks!.json !== '[]') await prisma.$executeRawUnsafe(`DELETE FROM ${WAITS} WHERE (message_id, n) IN (SELECT value ->> 0, value ->> 1 FROM json_each(?))`, marks!.json)
   }
 
@@ -416,6 +422,11 @@ export class SearchIndex {
       await this.settle()
       await new Promise((resolve) => setImmediate(resolve))
     }
+  }
+
+  private async namedIn(ids: string[]) {
+    const { rows } = await this.db.execute({ sql: 'SELECT message_id, user_id FROM message_mentions WHERE message_id IN (SELECT value FROM json_each(?))', args: [JSON.stringify(ids)] })
+    return new Map(rows.map((r) => [`${r['message_id']} ${r['user_id']}`, String(r['user_id'])]))
   }
 
   private async backfill() {

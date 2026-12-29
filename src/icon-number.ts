@@ -66,6 +66,7 @@ export class IconNumbers {
   // Chats an alerted message was deleted in while others there were still unread.
   private readonly withdrawn = new Set<string>()
   private unobserve: (() => void) | null = null
+  private unlisten: (() => void) | null = null
   private order = 0
   readonly times = { gather: GATHER_MS, apart: APART_MS, beside: BESIDE_MS }
 
@@ -99,15 +100,19 @@ export class IconNumbers {
       for (const userId of this.people())
         if (gone || message.mention_roles?.length || mentionsUser(message, userId) || this.hub.dms.isMember(userId, message.channel_id)) this.changed(userId)
     })
+    // A chat that is gone or no longer his takes what waited in it along.
+    this.unlisten = this.hub.access.onChange(() => { for (const userId of this.people()) this.changed(userId) })
   }
 
   stop() {
     this.unobserve?.()
+    this.unlisten?.()
     for (const { timer } of this.soon.values()) clearTimeout(timer)
     this.soon.clear()
   }
 
-  private people() {
+  /** Whose number a closed app shows. */
+  people() {
     return new Set([...this.devices.values()].map((d) => d.userId))
   }
 

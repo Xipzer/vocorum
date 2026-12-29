@@ -116,6 +116,24 @@ test.each(cases)('$name: $counts on the open page and on the closed app alike', 
   if (more) await waitFor(() => app.numbers.at(-1) === 0)
 }, 20_000)
 
+// Nothing in what is told says that he counted there before: the closed app cannot know, and its hub says the number.
+test('a mention edited out, a chat deleted with its mention, or taken from him: the closed app counts it no more', async () => {
+  const base = app.numbers.at(-1) ?? 0, now = (more: number) => waitFor(() => app.numbers.at(-1) === base + more)
+  const chat = await channel('three-ways'), one = await say(sam, chat, `<@${me}> look`)
+  await now(1)
+  await sam.json(`/client/channels/${chat}/messages/${one.id}`, { method: 'PATCH', json: { content: 'Nothing.' } })
+  await now(0)
+  await say(sam, chat, `<@${me}> look again`)
+  await now(1)
+  const thread = (await owner.json(`/client/channels/${chat}/messages/${one.id}/threads`, { method: 'POST', json: { name: 'plans' } })).id
+  await say(sam, thread, `<@${me}> look here`)
+  await now(2)
+  await owner.fetch(`/client/channels/${thread}`, { method: 'DELETE' })
+  await now(1)
+  await owner.fetch(`/client/channels/${chat}`, { method: 'DELETE' })
+  await now(0)
+}, 40_000)
+
 test('words inside a card name him too, his own call does not wait for him, a board carrier is no message', () => {
   const card = { author: { id: '9' }, content: '', components: [{ type: 17, components: [{ type: 10, content: 'Ask <@31>' }] }] }
   expect(counts(card, '31', [], null)).toBe(true)
