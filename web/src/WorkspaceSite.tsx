@@ -37,6 +37,8 @@ export const siteState = (site: Site) => `${site.status === 'running' ? 'Running
 // the path bar shows what he typed, and Back and Forward are not offered.
 const LOCATION = 'vocorum/site-location'
 const HISTORY = 'vocorum/site-history'
+// A site that has stopped is asked again this often while he looks at it.
+const ASK_EVERY_MS = 3_000
 
 // Framed only from somewhere that is not the app: a site on the app's own origin could reach it.
 const frameable = (url: URL | null) => Boolean(url && /^https?:$/.test(url.protocol) && url.origin !== location.origin)
@@ -79,6 +81,7 @@ export function useSite({ thread, item, onCompose }: { thread: string; item: Wor
       if (!m || m.type !== LOCATION || typeof m.href !== 'string') return
       const url = URL.parse(m.href)
       if (!url || url.origin !== start?.origin) return
+      heard.current = performance.now()
       setCame(shown.current)
       const here = url.pathname + url.search + url.hash
       setTyped(here)
@@ -101,11 +104,48 @@ export function useSite({ thread, item, onCompose }: { thread: string; item: Wor
   const [came, setCame] = useState<string | null>(null)
   const shown = useRef(key)
   shown.current = key
+  // While the hub is away its place holds nothing, or the browser's own page of an error, and neither ever asks again. Such a
+  // page has said nothing. It is not shown, and it is asked for anew when the hub is back: a few times, for the hub's own line
+  // stands a moment before the sites' do. When it was asked for, when it loaded (WebKit says nothing of one that was refused)
+  // and when it said where it is:
+  const began = useRef(-Infinity), loaded = useRef(-Infinity), heard = useRef(-Infinity), wentAway = useRef(Infinity)
+  useLayoutEffect(() => {
+    began.current = performance.now()
+    loaded.current = heard.current = -Infinity
+  }, [key])
+  const online = useStore(() => store.data.online)
+  const nothing = () => {
+    const last = Math.max(began.current, loaded.current)
+    return last - heard.current > 1_000 && last > wentAway.current - 30_000
+  }
+  const arrived = () => {
+    loaded.current = performance.now()
+    setCame(store.data.online || !nothing() ? shown.current : null)
+  }
+  useEffect(() => {
+    if (!online) {
+      wentAway.current = performance.now()
+      return void (nothing() && setCame(null))
+    }
+    const ask = () => nothing() && setLoads((n) => n + 1)
+    ask()
+    // Not one that is still on its way.
+    const again = [3_000, 6_000].map((ms) => window.setTimeout(() => loaded.current > 0 && ask(), ms))
+    return () => again.forEach((timer) => window.clearTimeout(timer))
+  }, [online])
   useEffect(() => {
     if (!via) return
-    const timer = window.setTimeout(() => setCame(key), 8_000)
+    const timer = window.setTimeout(() => store.data.online && setCame(key), 8_000)
     return () => window.clearTimeout(timer)
-  }, [key, via])
+  }, [key, via, online])
+  // The hub learns that a stopped site runs again only when somebody asks for it: this does, out of sight and without its scripts.
+  const [asks, setAsks] = useState(0)
+  const stopped = site.status === 'stopped'
+  useEffect(() => {
+    if (!stopped) return
+    const timer = window.setInterval(() => { if (!document.hidden) setAsks((n) => n + 1) }, ASK_EVERY_MS)
+    return () => window.clearInterval(timer)
+  }, [stopped])
   const step = (go: -1 | 1) => frame.current?.contentWindow?.postMessage({ type: HISTORY, go }, start?.origin ?? '*')
   const [room, setRoom] = useState<{ w: number; h: number } | null>(null)
   useLayoutEffect(() => {
@@ -162,7 +202,7 @@ export function useSite({ thread, item, onCompose }: { thread: string; item: Wor
         <span className="wss-origin num">localhost:{site.port}</span>
         <input dir="auto" value={typed} onChange={(e) => setTyped(e.target.value)} onKeyDown={go} spellCheck={false} autoCapitalize="off" aria-label="Path" />
       </label>
-      <button className="icon-button" onClick={() => setLoads((n) => n + 1)} aria-label="Reload the site" title="Reload" disabled={site.status === 'stopped'}>
+      <button className="icon-button" onClick={() => setLoads((n) => n + 1)} aria-label="Reload the site" title="Reload" disabled={stopped}>
         <Icon name="retry" />
       </button>
       {!phone && (
@@ -171,8 +211,9 @@ export function useSite({ thread, item, onCompose }: { thread: string; item: Wor
     </div>
   )
   const body =
-    site.status === 'stopped' ? (
+    stopped ? (
       <div className="wsp-empty">
+        {frames && src && frameable(start) && <Frame key={asks} src={src} sandbox="" referrerPolicy="no-referrer" title={item.title} hidden />}
         <LitIcon icon="stop" />
         <p>The site has stopped.</p>
         <p className="ws-meta">Nothing answers on port {site.port} on the agent's machine. {closed ? `${closed}.` : 'Ask the agent to start it again: you send the message.'}</p>
@@ -202,7 +243,7 @@ export function useSite({ thread, item, onCompose }: { thread: string; item: Wor
       <div ref={stage} className={`wss-stage wsp-arriving${px ? ' sized' : ''}`} data-waiting={came === key ? undefined : ''}>
         <Frame
           key={key}
-          onLoad={() => setCame(key)}
+          onLoad={arrived}
           ref={frame}
           className="wsp-frame wss-frame"
           src={src!}

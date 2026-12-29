@@ -11,6 +11,7 @@ import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { ThreadChannel } from 'discord.js'
 import type { Page } from 'playwright-core'
 import { behaviour, ready, startFold, still, stills, type Fold } from './fold-kit.ts'
+import { hubGap } from './hub-gap.ts'
 import { shownText, shownTexts, NO_CHAT } from './helpers.ts'
 
 let f: Fold
@@ -26,6 +27,8 @@ const site = (id: string, title: string, status: 'running' | 'stopped' | 'unknow
 beforeAll(async () => {
   if (!ready) return
   f = await startFold()
+  // The hub lets the app frame its site addresses. Said by itself: a page that a test hands over may not open the event line.
+  f.hub.workspace.sites.frameOrigins = () => [SITE]
   work = await f.demo.kimaki.threads.create({ name: 'Ship the importer' })
   await work.send('The importer site is up in the Workspace.')
 }, 120_000)
@@ -71,19 +74,16 @@ addEventListener("load",tell);addEventListener("popstate",tell);addEventListener
 addEventListener("message",(e)=>{if(e.source===parent&&e.data&&e.data.type==="vocorum/site-history")history.go(e.data.go)})
 })()</script>`
 
-async function open(p: Page, items: unknown[], id: string, { relay = false, nested = false, answered = undefined as Promise<void> | undefined } = {}) {
+async function open(p: Page, items: unknown[], id: string, { relay = false, nested = false, answered = undefined as Promise<void> | undefined, gone = (): 'refused' | 'empty' | null => null } = {}) {
   const asked: string[] = []
-  // The hub lets the app frame its site addresses (asked of it with the rest; stand-in here).
-  await p.route(`${f.origin}/`, async (r) => {
-    const answer = await r.fetch()
-    const policy = (answer.headers()['content-security-policy'] ?? '').replace('frame-src ', `frame-src ${SITE} `)
-    await r.fulfill({ response: answer, headers: { ...answer.headers(), 'content-security-policy': policy } })
-  })
   await p.route(`**/client/threads/${work.id}/workspace`, (r) => r.fulfill({ json: { thread_id: work.id, items } }))
   await p.route(`${SITE}/**`, async (r) => {
     const url = new URL(r.request().url())
     asked.push(url.pathname + url.search)
     await answered
+    // Its hub is away: a browser is refused, the app's own way to the site has nothing to give. The same for a site that has stopped.
+    const none = gone()
+    if (none) return none === 'refused' ? r.abort('connectionrefused') : r.fulfill({ status: 502, body: '' })
     return r.fulfill({
       contentType: 'text/html',
       body: `<!doctype html><meta charset="utf-8"><title>Importer</title><body style="margin:0;background:#fff;color:#111;font:16px sans-serif">
@@ -193,6 +193,71 @@ test.skipIf(!behaviour && !stills)('a phone: the site fills the sheet under its 
   await still(p, 'site-phone-full')
   await p.context().close()
 }, 90_000)
+
+test.skipIf(!behaviour).each(['refused', 'empty'] as const)('a page of a site asked for while the hub is away opens by itself when the hub is back (%s)', async (how) => {
+  const p = await f.page('desktop'), hub = await hubGap(f, p)
+  let gone = false
+  await open(p, [site('importer', 'Importer', 'running', 5173, `${SITE}/`)], 'importer', { relay: true, gone: () => (gone ? how : null) })
+  await inSite(p).getByRole('heading', { name: 'Importer' }).waitFor()
+  await p.waitForTimeout(1200)
+  gone = true
+  await hub.away()
+  await pop(p).getByRole('button', { name: 'Reload the site' }).click()
+  // Neither an empty page nor the browser's own word of an error.
+  const waits = () => pop(p).locator('.wss-stage').evaluate((el) => [el.hasAttribute('data-waiting'), el.querySelectorAll('.page-waits').length])
+  await p.waitForTimeout(1500)
+  expect(await waits()).toEqual([true, 1])
+  // The hub's own line stands a moment before the site does. (A refusal here is one that WebKit does not tell.)
+  if (how === 'refused') gone = false
+  await hub.back()
+  await p.waitForTimeout(500)
+  gone = false
+  await inSite(p).getByRole('heading', { name: 'Importer' }).waitFor()
+  await expect.poll(waits).toEqual([false, 0])
+  // It is there: nothing asks again.
+  const visits = await inSite(p).locator('#kept').innerText()
+  await p.waitForTimeout(6500)
+  expect(await inSite(p).locator('#kept').innerText()).toBe(visits)
+  await p.context().close()
+}, 60_000)
+
+test.skipIf(!behaviour)('a site that is open stays as it is when the hub goes and comes', async () => {
+  const p = await f.page('desktop'), hub = await hubGap(f, p)
+  const asked = await open(p, [site('importer', 'Importer', 'running', 5173, `${SITE}/`)], 'importer', { relay: true })
+  await inSite(p).getByRole('heading', { name: 'Importer' }).waitFor()
+  await hub.away()
+  await p.waitForTimeout(500)
+  await hub.back()
+  await p.waitForTimeout(6500)
+  expect(asked).toEqual(['/'])
+  await p.context().close()
+}, 60_000)
+
+test.skipIf(!behaviour)('a site that stopped is there again by itself once it runs', async () => {
+  const p = await f.page('desktop')
+  let runs = false
+  const items = [site('docs', 'Docs site', 'stopped', 4321, `${SITE}/`)]
+  const asked = await open(p, items, 'docs', { relay: true, gone: () => {
+    if (!runs) return 'empty'
+    // What the hub does on the first answer (workspace-sites.ts, mark).
+    if (items[0]!.site.status === 'stopped') {
+      items[0] = site('docs', 'Docs site', 'running', 4321, `${SITE}/`)
+      f.hub.events.send('WORKSPACE_ITEM', { thread_id: work.id, ...items[0] }, { channelId: work.id, history: true })
+    }
+    return null
+  } })
+  await pop(p).getByText('The site has stopped.').waitFor()
+  await expect.poll(() => asked.length, { timeout: 15_000 }).toBeGreaterThan(1)
+  expect(await pop(p).getByText('The site has stopped.').isVisible()).toBe(true)
+  runs = true
+  await inSite(p).getByRole('heading', { name: 'Importer' }).waitFor({ timeout: 15_000 })
+  // The one that asked ran none of its scripts.
+  expect(await inSite(p).locator('#kept').innerText()).toBe('1')
+  const now = asked.length
+  await p.waitForTimeout(4000)
+  expect(asked.length).toBe(now)
+  await p.context().close()
+}, 60_000)
 
 test.skipIf(!behaviour)('a form that is sent and a site that finds its pages itself keep the steps before them', async () => {
   const p = await f.page('desktop')
