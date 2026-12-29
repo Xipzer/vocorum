@@ -62,7 +62,7 @@ for (const theme of ['vocorum', 'dark']) test.skipIf(!ready)(`review, cancel, re
     await sync.waitFor()
     await p.waitForTimeout(300)
     await p.keyboard.press('Enter')
-    await p.getByText('Permissions match Studio.', { exact: false }).waitFor()
+    await p.getByText('Same as Studio', { exact: true }).waitFor()
     await shot('matched')
     expect(writes).toEqual([['revision'], ['revision']])
     expect(await current()).toEqual((await f.hub.store.overwrites()).get(category.id))

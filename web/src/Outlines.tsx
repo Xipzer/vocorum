@@ -119,7 +119,12 @@ const Health = ({ i }: { i: number }) => (
   </div></section>
 )
 const Updated = ({ i }: { i: number }) => <details><summary><Sign size={20} /><span className="update-name">{one(['Workstation', 'Phone'], i)}</span><span className="update-state"><Unread of="Current" /></span><Sign size={16} /></summary></details>
-const Way = ({ i }: { i: number }) => <div className="settings-radio"><i className="settings-dot" /><span className="settings-radio-text"><span>{one(['Same as the channel', 'On', 'Off'], i)}</span>{!i && <small><Unread of="Currently on" /></small>}</span></div>
+/** Choices: what each is called, and what stands under it. */
+const ways = (names: readonly string[], notes: readonly string[]) => ({ i }: { i: number }) => (
+  <div className="settings-radio"><i className="settings-dot" /><span className="settings-radio-text"><span>{one(names, i)}</span>{notes[i] && <small><Unread of={notes[i]} /></small>}</span></div>
+)
+const Way = ways(['Same as the channel', 'On', 'Off'], ['Currently on'])
+const Night = ways(['On the hub’s computer', 'Also in a folder I choose', 'Off'], ['Everything but the files people sent.', 'With the files. A drive, cloud or computer.'])
 const Thread = ({ i }: { i: number }) => <div className="settings-radio modal-check"><i className="settings-dot" /><span className="settings-radio-text"><span>{i ? name(i) : <Unread of="All 12 selected" />}</span>{i > 0 && <small><Unread of="#harbour · 4m" /></small>}</span></div>
 const Model = ({ i }: { i: number }) => <div className="bulk-model-row"><Sign size={18} /><span className="bulk-model-name">{one(['Large model', 'Small model', 'A quick one'], i)}</span><span className="bulk-model-tick" /></div>
 const Level = ({ i }: { i: number }) => <span className="tab">{one(['Low', 'Medium', 'High'], i)}</span>
@@ -178,6 +183,7 @@ const LISTS = {
   updated: { row: Updated, rows: 2, box: (rows) => <div className="update-devices">{rows}</div> },
   'updated line': { row: UpdatedLine, rows: 1 },
   way: { row: Way, rows: 3, box: (rows) => <div className="settings-radios">{rows}</div> },
+  night: { row: Night, rows: 3, box: (rows) => <div className="settings-radios">{rows}</div> },
   thread: { row: Thread, rows: 5, box: (rows) => <><div className="field"><span className="field-label"><Unread of="Show" /></span><div className="select"><div className="select-trigger"><Unread of="All open threads" /></div></div></div><div className="settings-radios many-threads">{rows}</div></> },
   model: { row: Model, rows: 4 },
   level: { row: Level, rows: 3, box: (rows) => <span className="panel-tabs inner">{rows}</span> },

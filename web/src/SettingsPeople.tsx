@@ -1520,8 +1520,11 @@ export function ChannelPermissionsPage({ state, channel }: { state: HubState; ch
   return (
     <Page title="Permissions">
       <ReadersRows id={channel.id} />
-      {canSync && <Group title="Category permissions" note={matches ? `Permissions match ${inSentence(category.name)}. Future changes are separate.` : `Copy permissions from ${inSentence(category.name)} to ${inSentence(`#${channel.name}`)} once. Future changes are separate.`}>
-        {!matches && <button className="button" disabled={!editable} onClick={() => sync(false)}>Review permissions</button>}
+      {/* One height, the same or not: each choice below decides that, and would go from under the next press. */}
+      {canSync && <Group title="Category permissions">
+        <Item line label={`${matches ? 'Same as' : 'Not the same as'} ${inSentence(category.name)}`} note="Future changes are separate.">
+          {!matches && <button className="button" aria-label="Review permissions" disabled={!editable} onClick={() => sync(false)}>Review</button>}
+        </Item>
         {!matches && review && review.current() && editable && <Confirm title={`Replace all overrides on ${inSentence(`#${channel.name}`)}?`} line="People may gain access to it and its history." action="Sync permissions" danger onClose={() => setReview(null)} onConfirm={() => sync(true)}><div className="settings-changes">{changes()}</div></Confirm>}
       </Group>}
       <Group>

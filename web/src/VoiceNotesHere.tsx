@@ -8,6 +8,7 @@ import { Button, type Interact } from './components.tsx'
 import { useWhenBack, useWhenCut } from './hub-away.ts'
 import { Icon } from './icons.tsx'
 import { refused } from './known.ts'
+import { lastRead } from './last-read.ts'
 import { PressButton } from './PressButton.tsx'
 import { LoginContext } from './login.tsx'
 import type { Unheard } from './resume.ts'
@@ -18,9 +19,13 @@ import { hubAway } from './writes.ts'
 
 type Note = { channel: string; message: string }
 
+// What this hub said last of them all, as this device heard it (as Talk's, TalkSetup.tsx). Of one note nothing is kept.
+const heard = lastRead<VoiceNotesHere>('voice-notes')
+
 /** What the hub says of it, read again while something is under way; null before its first answer, and where he may not. */
 function useVoiceNotes(note?: Note, off = false, show: (said: VoiceNotesHere, set: () => void) => void = (_, set) => set()) {
-  const [now, setNow] = useState<VoiceNotesHere | null>(null)
+  const [now, set] = useState<VoiceNotesHere | null>(() => (note ? null : heard.get()?.value ?? null))
+  const setNow = (said: VoiceNotesHere) => { if (!about.current) heard.set(said); set(said) }
   const [lost, setLost] = useState(false)
   const [again, setAgain] = useState<number | null>(off ? null : 0)
   const open = useRef(true)

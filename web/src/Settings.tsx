@@ -1091,6 +1091,9 @@ function DevicesPage({ add }: { add?: { current: boolean } }) {
   )
   const roomy = useRoomy()
   const [behind, setBehind] = useState<string | null>(() => (add?.current && !roomy ? NEW : null))
+  // What stands below the devices comes with them, as how many there are is not known before, and stays from then on.
+  const listed = useRef(false)
+  listed.current ||= !!(devices || unread)
   const opened = devices?.find((d) => d.id === behind)
   // One line each: the page behind it says the rest, and is where it is renamed and logged out.
   const line = (d: DeviceInfo) => (
@@ -1157,8 +1160,7 @@ function DevicesPage({ add }: { add?: { current: boolean } }) {
           {here?.map(line)}
         </Group>
         {!!rest?.length && <Group title="Other Devices">{rest.map(line)}</Group>}
-        {/* These come with the devices: how many stand above them is not known before. */}
-        {(devices || unread) && <><Group><Act icon="plus" opens onPress={() => { dismiss(); setBehind(NEW) }}>Add a device</Act></Group><MachineColours /></>}
+        {listed.current && <><Group><Act icon="plus" opens onPress={() => { dismiss(); setBehind(NEW) }}>Add a device</Act></Group><MachineColours /></>}
         {others.length > 0 && <Group><Act last icon="signout" disabled={busy} onPress={() => { dismiss(); setRevokingOthers(true) }}>Log Out All Other Devices</Act></Group>}
         {revokingOthers && outOthers}
         {!opened && <Feedback text={feedback.text} />}
@@ -1192,8 +1194,7 @@ function DevicesPage({ add }: { add?: { current: boolean } }) {
         <Feedback text={feedback.text} />
       </Group>
       {/* A phone turned upright has the code he made here on the page it has for that. */}
-      <AddDevice onAdded={reload} first={add} onCode={(there) => setBehind((was) => (there ? NEW : was === NEW ? null : was))} />
-      <MachineColours />
+      {listed.current && <><AddDevice onAdded={reload} first={add} onCode={(there) => setBehind((was) => (there ? NEW : was === NEW ? null : was))} /><MachineColours /></>}
     </Page>
   )
 }

@@ -23,6 +23,11 @@ import { WaitLine } from './WaitRing.tsx'
 
 const KEY = 'backup-key'
 const HERE = 'On the hub’s computer'
+const WAYS = [
+  { id: 'here', label: HERE, note: 'Everything but the files people sent.' },
+  { id: 'folder', label: 'Also in a folder I choose', note: 'With the files. A drive, cloud or computer.' },
+  { id: 'off', label: 'Off' },
+] satisfies Array<{ id: BackupView['choice']; label: string; note?: string }>
 // A nightly copy that is older has missed a night at least.
 const FRESH_MS = 2 * 86_400_000
 /** How the last one in a place stands: nothing to say of it while there is none. One that failed since is there to be looked at,
@@ -65,7 +70,14 @@ export function BackupPage() {
     document.addEventListener('visibilitychange', cover)
     return () => document.removeEventListener('visibilitychange', cover)
   }, [key])
-  if (!now) return <Page title="Backup" stacked><Group title="Last backup">{unread ? <NotLoaded line reads={load}>{unread}</NotLoaded> : <Outlines of="setting" label="Loading your backup" />}</Group></Page>
+  // What he chooses stands first. The places it goes to come and go with that, once the hub has answered: over the choices they
+  // took what he had pressed from under his finger, and the next tap was on "Off", which asks nothing.
+  if (!now) return (
+    <Page title="Backup" stacked>
+      <Group title="Every night">{unread ? <Radios name="backup" label="Every night" value={null} disabled options={WAYS} /> : <Outlines of="night" />}</Group>
+      <Group title="Last backup">{unread ? <NotLoaded line reads={load}>{unread}</NotLoaded> : <Outlines of="setting" label="Loading your backup" />}</Group>
+    </Page>
+  )
 
   // One made ready for him stands there without being looked for; the rest once he wants a folder.
   const places = picking ? found : found.filter((f) => f.offered)
@@ -93,6 +105,16 @@ export function BackupPage() {
   const command = <p className="settings-note backup-command">For another computer, run on the hub’s computer: <code>vocorum backup --nightly sftp:attic:/folder</code></p>
   return (
     <Page title="Backup" stacked>
+      <Group title="Every night">
+        <Radios name="backup" label="Every night" value={picking ? 'folder' : now.choice} onChange={(to) => {
+          setPicking(to === 'folder')
+          // A drive may have been put in since.
+          if (to === 'folder') return void load(true)
+          setKey(null)
+          return choice.run(async () => setNow(await api.chooseBackup(to)))
+        }} options={WAYS} />
+        <Feedback text={choice.text} />
+      </Group>
       <Group title="Last backup">
         {unread && <NotLoaded line reads={load}>{unread}</NotLoaded>}
         {now.choice === 'off' ? <Item label="Off" note={now.here?.at ? `The last one is from ${dateTime(now.here.at)}.` : 'There is none.'} /> : row(HERE, now.here, 'here')}
@@ -105,20 +127,6 @@ export function BackupPage() {
         )}
         {!picking && !places.length && <Feedback text={folder.text} />}
         {trouble.map(({ said }) => <FormError key={said} busy={running} retry={() => void again()}>{said}</FormError>)}
-      </Group>
-      <Group title="Every night">
-        <Radios name="backup" label="Every night" value={picking ? 'folder' : now.choice} onChange={(to) => {
-          setPicking(to === 'folder')
-          // A drive may have been put in since.
-          if (to === 'folder') return void load(true)
-          setKey(null)
-          return choice.run(async () => setNow(await api.chooseBackup(to)))
-        }} options={[
-          { id: 'here', label: HERE, note: 'Everything but the files people sent.' },
-          { id: 'folder', label: 'Also in a folder I choose', note: 'With the files. A drive, cloud or computer.' },
-          { id: 'off', label: 'Off' },
-        ]} />
-        <Feedback text={choice.text} />
       </Group>
       {(picking || places.length > 0) && (
         <Group title="Folder">

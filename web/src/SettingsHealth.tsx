@@ -339,10 +339,11 @@ export function SetupHealthPage({ onOpen, onNeeds }: { onOpen: (section: string)
         {health && theirProjects.length > 0 && <Group title="Projects">{theirProjects.map((r) => projectsOn(r, () => setBehind(r.id)))}</Group>}
         {(health || !checking) && (
           <Group>
+            {/* The rows under it come each with an answer of its own. */}
+            {fine + hidden > 0 && <Item check="fine" lead={<StateSign state="done" />} label={rest} opens={() => setBehind('fine')} />}
             <TalkRow />
             <VoiceNotesRow />
             <ExtrasRow />
-            {fine + hidden > 0 && <Item check="fine" lead={<StateSign state="done" />} label={rest} opens={() => setBehind('fine')} />}
           </Group>
         )}
         {behind === 'fine' ? (
@@ -369,14 +370,15 @@ export function SetupHealthPage({ onOpen, onNeeds }: { onOpen: (section: string)
       {!health && checking && <Outlines of="health" label="Checking setup and health" />}
       {health && groups((r) => !r.ignored && needed.has(r.id), true)}
       {health && theirProjects.length > 0 && <Group title="Projects">{theirProjects.map((r) => projectsOn(r))}</Group>}
-      <ExtrasGroup shown={!!health} />
       {health && fine + hidden > 0 && (
         <Group>
           <Unfolds label={<>{fine > 0 && <StateSign state="done" size={16} />}{rest}</>} open={showAll} onOpen={setShowAll}>{groups((r) => r.ignored || !needed.has(r.id), false)}</Unfolds>
         </Group>
       )}
-      {/* What stands under the checks comes with them: their number is not known before, and they pushed it down. */}
+      {/* What stands under the checks comes with them: their number is not known before, and they pushed it down. Each of these has an
+          answer of its own, so none stands over a check. */}
       {(health || !checking) && <><TalkSetup /><VoiceNotesGroup /></>}
+      <ExtrasGroup shown={!!health} />
       {dialogs}
     </Page>
   )

@@ -214,6 +214,52 @@ test.skipIf(!behaviour)('one that failed is made again from the pill, which goes
   await p.context().close()
 }, 60_000)
 
+for (const size of ['phone', { width: 820, height: 1180 }, 'desktop'] as const) test.skipIf(!behaviour)(`a second tap on a choice hits that choice again, never "Off": ${typeof size === 'string' ? size : 'tablet'}`, async () => {
+  const { p, hub, page } = await open(size, STATES.normal)
+  // The hub answers at once. What the folder had goes then: where its backup is, and its key.
+  const here = page.locator('.settings-radio', { hasText: 'On the hub’s computer' }), at = (await here.boundingBox())!, x = at.x + at.width / 2, y = at.y + at.height / 2
+  const press = () => (size === 'phone' ? p.touchscreen.tap(x, y) : p.mouse.click(x, y))
+  await press()
+  await expect.poll(() => page.getByRole('button', { name: 'Change', exact: true }).count()).toBe(0)
+  await press()
+  await p.waitForTimeout(500)
+  expect(hub.asked).toEqual([{ choice: 'here' }])
+  expect(await page.getByRole('radio', { name: /^On the hub’s computer/ }).isChecked()).toBe(true)
+  expect((await here.boundingBox())!.y).toBeCloseTo(at.y, 0)
+  await p.context().close()
+}, 60_000)
+
+test.skipIf(!behaviour)('the choices have their place before the hub has answered, and where it cannot be asked: a second tap on Retry hits none of them', async () => {
+  const p = await f.page('phone', { theme: 'dark' }), page = p.locator('.settings-content').first(), group = page.locator('.settings-group').first()
+  let answers = (_how: 'fails' | 'says') => {}, asked = 0
+  const next = () => new Promise<'fails' | 'says'>((done) => { answers = done })
+  let how = next()
+  await p.route(ROUTE, async (r) => {
+    if (r.request().method() !== 'GET') { asked++; return r.fulfill({ json: {} }) }
+    const answer = await how
+    how = next()
+    return answer === 'fails' ? r.fulfill({ status: 500, json: { error: 'It is busy.' } }) : r.fulfill({ json: { running: false, looking: false, found, ...STATES.normal } })
+  })
+  await f.go(p, `#/c/${f.demo.website.id}`)
+  await p.evaluate(() => { location.hash = '#/settings/backup' })
+  await group.locator('.outlines').waitFor()
+  const high = () => group.evaluate((el) => Math.round(el.getBoundingClientRect().height)), stood = await high()
+  answers('fails')
+  const retry = page.getByRole('button', { name: 'Retry' })
+  await retry.waitFor()
+  expect(await high()).toBe(stood)
+  expect(await group.getByRole('radio').evaluateAll((all) => all.map((el) => (el as HTMLInputElement).disabled))).toEqual([true, true, true])
+  const at = (await retry.boundingBox())!, x = at.x + at.width / 2, y = at.y + at.height / 2
+  await p.touchscreen.tap(x, y)
+  answers('says')
+  await page.getByText('84 MB').waitFor()
+  await p.touchscreen.tap(x, y)
+  await p.waitForTimeout(300)
+  expect([await high(), asked]).toEqual([stood, 0])
+  expect(await group.getByRole('radio', { name: /^Also in a folder/ }).isChecked()).toBe(true)
+  await p.context().close()
+}, 60_000)
+
 test.skipIf(!behaviour)('a device that cannot confirm asks the one that can', async () => {
   const { p, page } = await open('desktop', STATES.normal, { confirms: false })
   await page.getByRole('button', { name: /^Show or change on Sam/ }).waitFor()
@@ -238,7 +284,7 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!ready)(`Machines 
   await p.waitForTimeout(600)
   await still(p, `backup-machines-${size}`)
   if (behaviour) {
-    expect((await line.innerText()).replace(/\s+/g, ' ')).toBe(`The last backup failed. ${FULL} Open`)
+    expect((await line.innerText()).replace(/\s+/g, ' ').trim()).toBe(`The last backup failed. ${FULL} Open`)
     expect(await wide(p)).toBeLessThanOrEqual(0)
     await line.getByRole('button', { name: 'Open Settings, Backup' }).click()
     await p.locator('.settings-layer').getByText(size === 'phone' ? inShort(FULL) : FULL).waitFor()
@@ -246,7 +292,7 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!ready)(`Machines 
     await p.reload()
     await machines()
     await line.waitFor()
-    expect((await line.innerText()).replace(/\s+/g, ' ')).toBe(`${LATE} ${GONE} Open`)
+    expect((await line.innerText()).replace(/\s+/g, ' ').trim()).toBe(`${LATE} ${GONE} Open`)
     for (now of [STATES.normal, STATES.away, STATES.off]) {
       const read = p.waitForResponse('**/client/backup')
       await p.reload()
