@@ -966,66 +966,70 @@ for (const [view, engine] of engines) {
   }, 90_000)
 }
 
-test.skipIf(!ready)('pressed before the Talk bot is there: "Getting ready", and nothing moves as if it heard him', async () => {
-  const listens = hub.twin.voice!.listens
-  hub.twin.voice!.listens = () => false
-  const { context, page } = await open('phone')
-  try {
-    // From the press on: the ring is that of a call that connects.
-    await page.evaluate(() => {
-      const seen = ((window as unknown as { rings: string[] }).rings = [] as string[])
-      const look = () => { const at = document.querySelector('.voice-bubble-figure')?.getAttribute('data-phase'); if (at && at !== seen.at(-1)) seen.push(at); requestAnimationFrame(look) }
-      look()
-    })
+for (const [engine, how] of [['chromium', open], ['webkit', openWebkit]] as const) {
+  const runs = ready && (engine === 'chromium' || fs.existsSync(webkitRun))
+  test.skipIf(!runs)(`${engine}: pressed before the Talk bot is there: "Getting ready", and nothing moves as if it heard him`, async () => {
+    const listens = hub.twin.voice!.listens
+    hub.twin.voice!.listens = () => false
+    const { context, page } = await how('phone')
+    try {
+      // From the press on: the ring is that of a call that connects.
+      await page.addInitScript(() => {
+        const seen = ((window as unknown as { rings: string[] }).rings = [] as string[])
+        const look = () => { const at = document.querySelector('.voice-bubble-figure')?.getAttribute('data-phase'); if (at && at !== seen.at(-1)) seen.push(at); requestAnimationFrame(look) }
+        look()
+      })
+      if (engine === 'chromium') await page.reload()
+      const { face } = await talkTo(page)
+      await page.waitForTimeout(1500)
+      expect(await page.evaluate(() => (window as unknown as { rings: string[] }).rings)).toEqual(['offline'])
+      await face.click()
+      await page.getByRole('button', { name: /Open|Return|Show/ }).first().click()
+      const stage = page.locator('.talk-stage')
+      await expect.poll(() => stage.locator('b').first().textContent()).toBe('Getting ready')
+      // The microphone of this browser beeps every second.
+      const phases = await stage.evaluate(async (el) => {
+        const seen = new Set<string>()
+        for (const end = performance.now() + 2500; performance.now() < end; await new Promise(requestAnimationFrame)) seen.add(`${el.getAttribute('data-phase')} ${el.querySelector('b')!.textContent}`)
+        return [...seen]
+      })
+      expect(phases).toEqual(['offline Getting ready'])
+      if (shots) await page.screenshot({ path: path.join(shots, 'phone-not-there-yet.png') })
+      hub.voice.talkHears(demo.thread.id, 'yes')
+      hub.twin.voice!.listens = listens
+      await expect.poll(() => stage.locator('b').first().textContent()).toMatch(/Listening|Hearing you/)
+    } finally {
+      hub.twin.voice!.listens = listens
+      await context.close()
+    }
+  }, 60_000)
+
+  test.skipIf(!runs)(`${engine}: "Getting ready" shows only when it does not hear him a second into the call, and goes by itself`, async () => {
+    const { context, page } = await how('phone')
     const { face } = await talkTo(page)
-    await page.waitForTimeout(1500)
-    expect(await page.evaluate(() => (window as unknown as { rings: string[] }).rings)).toEqual(['offline'])
+    // Beside the circle, which has no words of its own.
+    const lost = page.getByText('Talk did not start, so it does not hear you')
+    hub.voice.talkHears(demo.thread.id, 'not')
+    await lost.waitFor()
+    if (shots) await page.screenshot({ path: path.join(shots, 'phone-lost.png') })
+    hub.voice.talkHears(demo.thread.id, 'yes')
+    await lost.waitFor({ state: 'detached' })
+    const label = async () => (await page.locator('.talk-stage b').first().textContent())!
     await face.click()
     await page.getByRole('button', { name: /Open|Return|Show/ }).first().click()
-    const stage = page.locator('.talk-stage')
-    await expect.poll(() => stage.locator('b').first().textContent()).toBe('Getting ready')
-    // The microphone of this browser beeps every second.
-    const phases = await stage.evaluate(async (el) => {
-      const seen = new Set<string>()
-      for (const end = performance.now() + 2500; performance.now() < end; await new Promise(requestAnimationFrame)) seen.add(`${el.getAttribute('data-phase')} ${el.querySelector('b')!.textContent}`)
-      return [...seen]
-    })
-    expect(phases).toEqual(['offline Getting ready'])
-    if (shots) await page.screenshot({ path: path.join(shots, 'phone-not-there-yet.png') })
+    // Long into the call: at once.
+    await page.waitForTimeout(1000)
+    hub.voice.talkHears(demo.thread.id, 'soon')
+    await vi.waitFor(async () => expect(await label()).toBe('Getting ready'), 3000)
+    if (shots) await page.screenshot({ path: path.join(shots, 'phone-getting-ready.png') })
+    hub.voice.talkHears(demo.thread.id, 'not')
+    await vi.waitFor(async () => expect(await label()).toBe('It does not hear you'), 3000)
+    if (shots) await page.screenshot({ path: path.join(shots, 'phone-not-hearing.png') })
     hub.voice.talkHears(demo.thread.id, 'yes')
-    hub.twin.voice!.listens = listens
-    await expect.poll(() => stage.locator('b').first().textContent()).toMatch(/Listening|Hearing you/)
-  } finally {
-    hub.twin.voice!.listens = listens
+    await vi.waitFor(async () => expect(await label()).not.toMatch(/ready|hear you$/), 3000)
     await context.close()
-  }
-}, 60_000)
-
-test.skipIf(!ready)('"Getting ready" shows only when it does not hear him a second into the call, and goes by itself', async () => {
-  const { context, page } = await open('phone')
-  const { face } = await talkTo(page)
-  // Beside the circle, which has no words of its own.
-  const lost = page.getByText('Talk did not start, so it does not hear you')
-  hub.voice.talkHears(demo.thread.id, 'not')
-  await lost.waitFor()
-  if (shots) await page.screenshot({ path: path.join(shots, 'phone-lost.png') })
-  hub.voice.talkHears(demo.thread.id, 'yes')
-  await lost.waitFor({ state: 'detached' })
-  const label = async () => (await page.locator('.talk-stage b').first().textContent())!
-  await face.click()
-  await page.getByRole('button', { name: /Open|Return|Show/ }).first().click()
-  // Long into the call: at once.
-  await page.waitForTimeout(1000)
-  hub.voice.talkHears(demo.thread.id, 'soon')
-  await vi.waitFor(async () => expect(await label()).toBe('Getting ready'), 3000)
-  if (shots) await page.screenshot({ path: path.join(shots, 'phone-getting-ready.png') })
-  hub.voice.talkHears(demo.thread.id, 'not')
-  await vi.waitFor(async () => expect(await label()).toBe('It does not hear you'), 3000)
-  if (shots) await page.screenshot({ path: path.join(shots, 'phone-not-hearing.png') })
-  hub.voice.talkHears(demo.thread.id, 'yes')
-  await vi.waitFor(async () => expect(await label()).not.toMatch(/ready|hear you$/), 3000)
-  await context.close()
-}, 60_000)
+  }, 60_000)
+}
 
 // His device can hold up to a second of the voice (web/src/playout.ts). The app's own output is measured, not its messages.
 test.skipIf(!ready)('he speaks over the voice: it is quieter at once, and at the cut silent, whatever the device still held', async () => {
