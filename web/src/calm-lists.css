@@ -384,7 +384,7 @@
 .cm-toast[data-opens] > span { overflow: clip; white-space: nowrap; }
 /* A short list ends above the foot, and grows and shrinks without it. */
 .side-panel > .cm-toast { margin-block: auto max(12px, env(safe-area-inset-bottom)); }
-.side-panel > :has(+ .cm-toast) { margin-bottom: 8px; }
+.side-panel > .panel-body:has(+ .cm-toast) { margin-bottom: 8px; }
 .cm-hidden {
   margin: 20px 8px 0 32px;
   font: 400 13px/18px var(--font);

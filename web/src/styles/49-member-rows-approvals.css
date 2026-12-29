@@ -41,7 +41,7 @@
   min-height: var(--sheet-row-h);
   padding: 0 12px;
 }
-.member-card .member + .member::before {
+.member-card .member:not(:first-child)::before {
   content: '';
   position: absolute;
   left: 56px;

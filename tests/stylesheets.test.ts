@@ -115,6 +115,9 @@ const afterAny = (selector: string): boolean => {
 // - a selector that asks whether anything at all is in a part, at any depth (`:has(*)`): each element that comes or goes, anywhere,
 //   is an answer to it, and WebKit goes through the whole page for each (two such rules of Settings: 2.8 ms for every change
 //   of the app's page, 0.5 without them). Say `:has(> *)`, which is true for the same parts.
+// - a selector that asks of any element at all what stands after it (`:has(+ .toast)`): Chromium asks it of every element of the
+//   page, and from then on whatever is put in anywhere has all that stands behind it styled again (one such rule of a panel's
+//   note: a picture in one row of a list of 3,000 restyled 3,004 elements, 3 without it).
 // Name the place: `.settings-layer ::highlight(x)`, `.search-field .search-label`.
 test('no rule styles or restyles the whole page', () => {
   const wide: string[] = []
@@ -127,7 +130,9 @@ test('no rule styles or restyles the whole page', () => {
         if (afterAny(selector) && anyElement(subject(selector))) wide.push(`${file}: ${selector}`)
         if (!selector.includes(':has(')) continue
         if (/:has\((?:[^()]*[\s,])?\*\s*[),]/.test(selector.replace(/>\s*\*/g, ''))) wide.push(`${file}: ${selector}`)
-        const last = subject(selector), named = last.replace(/:not\((?:[^()]|\([^()]*\))*\)/g, '')
+        const last = subject(selector)
+        if (/:has\(\s*[+~]/.test(last) && anyElement(last.replace(/:has\((?:[^()]|\([^()]*\))*\)/g, ''))) wide.push(`${file}: ${selector}`)
+        const named = last.replace(/:not\((?:[^()]|\([^()]*\))*\)/g, '')
         if (/^[a-z][a-z0-9]*(?![\w-])(?!.*[.#[])/.test(last) || /^(?![a-z])[^.#[]*$/.test(named)) wide.push(`${file}: ${selector}`)
       }
     }
