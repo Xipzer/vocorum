@@ -99,6 +99,17 @@
   gap: 6px;
   color: var(--text-muted);
 }
+/* On its way up the ring stands in the place of the sign. */
+.upload-sign {
+  position: relative;
+  display: grid;
+}
+.upload-sign > svg {
+  transition: opacity var(--t-fast);
+}
+.upload-sign.going > svg {
+  opacity: 0;
+}
 .upload-file .num {
   font: 600 12px/16px var(--font);
   letter-spacing: 0.04em;

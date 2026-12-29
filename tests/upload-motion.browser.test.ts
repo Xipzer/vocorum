@@ -7,7 +7,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { chromium, type Browser, type Page } from 'playwright-core'
+import { chromium, type Browser, type Locator, type Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { Hub } from '../src/hub.ts'
 import { LOGIN, pairedDevice, startTestHub, visit } from './helpers.ts'
@@ -121,6 +121,23 @@ for (const phone of [true, false]) {
     } finally { await page.context().close() }
   }, 60_000)
 }
+
+test.skipIf(!ready)('desktop: the ring of a file without a picture stands in the place of its sign, which comes back after it', async () => {
+  const { page } = await open('Ring', { phone: false })
+  try {
+    const fast = await slowUploads(page, 400), sign = page.locator('.upload-file svg').first(), shown = () => sign.evaluate((el) => getComputedStyle(el).opacity)
+    await input(page).setInputFiles([{ name: 'notes.pdf', mimeType: 'application/pdf', buffer: big(1200) }])
+    const ring = page.locator('.upload-progress.known')
+    await ring.waitFor()
+    await expect.poll(shown).toBe('0')
+    if (process.env['HUB_SCREENSHOTS']) await page.locator('.upload-tile').screenshot({ path: `${process.env['HUB_SCREENSHOTS']}/ring.png` })
+    const middle = async (at: Locator) => { const b = (await at.boundingBox())!; return [Math.round(b.x + b.width / 2), Math.round(b.y + b.height / 2)] }
+    expect(await middle(ring)).toEqual(await middle(sign))
+    await fast()
+    await expect.poll(() => page.locator('.upload-progress').count()).toBe(0)
+    await expect.poll(shown).toBe('1')
+  } finally { await page.context().close() }
+}, 60_000)
 
 test.skipIf(!ready)('phone: a file just up finishes the ring and draws its tick as the picture comes up to full', async () => {
   const { page } = await open('Up')

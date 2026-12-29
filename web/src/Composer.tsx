@@ -171,7 +171,8 @@ function UploadTile({ upload, marking, onSpoiler, onEdit, onRemove, onRetry }: {
   const up = useJustUp(busy, Boolean(upload.attachment))
   const restarting = useHubRestarting()
   // A library item's picture is the library's thumbnail, a still for a video too.
-  const kind = upload.library ? 'image' : fileKind(upload)
+  const kind = upload.library ? 'image' : fileKind(upload), pictured = Boolean(upload.preview) && (kind === 'image' || kind === 'video')
+  const ring = (busy || up) && <UploadProgress upload={upload} up={!busy} />
   return (
     <li className={`upload-tile${upload.spoiler ? ' spoilered' : ''}${upload.error ? ' failed' : ''}${upload.waiting ? ' waiting' : ''}${busy ? ' busy' : ''}${marking?.lit ? ' lit' : ''}`} aria-label={uploadName(upload)}>
       <div className="upload-preview">
@@ -207,13 +208,13 @@ function UploadTile({ upload, marking, onSpoiler, onEdit, onRemove, onRetry }: {
           <video src={upload.preview} muted preload="metadata" onLoadedMetadata={(e) => pictureSize(upload, e.currentTarget)} />
         ) : (
           <div className="upload-file">
-            <Icon name="file" size={40} />
+            <span className={`upload-sign${busy || up ? ' going' : ''}`}><Icon name="file" size={40} />{ring}</span>
             {extension(upload.name) && <span className="num">{extension(upload.name)}</span>}
           </div>
         )}
         {upload.spoiler && !upload.error && <span className="spoiler-pill">Spoiler</span>}
         {upload.preview && kind === 'image' && !upload.waiting && !upload.error && <ReviewImage url={upload.preview} name={upload.name} alt={upload.description} />}
-        {(busy || up) && <UploadProgress upload={upload} up={!busy} />}
+        {(upload.waiting || upload.error || pictured) && ring}
       </div>
       <span className="upload-tile-name" dir="auto" title={upload.name}>
         {upload.name}
