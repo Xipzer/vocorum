@@ -67,7 +67,7 @@ const box = (name: string, there: string, only?: string): Surface => ({ name: `i
 const SURFACES: Surface[] = [
   tab('Today', '.today-row'), tab('Asked', '.asked-row'), tab('Running', '.agents-panel .ov-section'), tab('Waiting', '.agents-panel :is(.ov-item, .run-row)'), tab('Failed', '.agents-panel :is(.ov-item, .run-row)'), tab('Scheduled', '.scheduled-list'),
   tab('Stats', '.db-meter[role=meter]'), tab('Logs', '.log-row'), tab('Services', '.machines-panel button.service-row'), tab('accounts', '.machines-panel .db-account', 'Usage'),
-  view('Limits', '.pl-account'), view('Activity', '.us-table'), view('Timeline', '.tl-lane'), view('Speed', '.sp-rows'),
+  view('Limits', ':is(.pl-account, .pl .settings-item.opens):not([aria-hidden] *)'), view('Activity', '.us-table'), view('Timeline', '.tl-lane'), view('Speed', '.sp-rows'),
   box('For you', '.inbox-panel :is(.notif, .mention-row)'), box('Unreads', '.inbox-panel .cm-jump', 'computer'), box('Mentions', '.inbox-panel .mention-row', 'computer'), box('Bookmarks', '.inbox-panel .reminder-row'), box('Reminders', '.inbox-panel .reminder-row'),
 ]
 
@@ -159,7 +159,7 @@ const buttons = (p: Page) => p.evaluate((scope) => {
     return [{ at, key: `${kind} #${n}`, name: (el.getAttribute('aria-label') ?? el.textContent ?? '').trim().replace(/\s+/g, ' ').slice(0, 40) }]
   })
 }, SCOPE)
-const where = (p: Page) => p.evaluate((scope) => `${location.hash} ${document.querySelectorAll('[role=dialog], .sheet-layer, .overlay').length} ${document.querySelectorAll(scope).length} ${document.querySelectorAll('.service-detail').length}`, SCOPE)
+const where = (p: Page) => p.evaluate((scope) => `${location.hash} ${document.querySelectorAll('[role=dialog], .sheet-layer, .overlay').length} ${document.querySelectorAll(scope).length} ${document.querySelectorAll('.service-detail').length} ${document.querySelectorAll('.settings-push').length}`, SCOPE)
 
 const CASES = SIZES.filter((s) => filter('SIZES').test(s.id)).flatMap((size) => SURFACES.filter((s) => filter('SURFACES').test(s.name) && (s.only ?? size.id) === size.id).map((surface) => ({ size, surface })))
 for (const { size, surface } of inTurn(CASES, 3))

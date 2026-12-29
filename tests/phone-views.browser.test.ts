@@ -327,8 +327,11 @@ test.skipIf(!behaviour)('a person met in a direct message has no empty tab on hi
     await p.locator('.chat-title').tap()
     const body = p.locator('.profile-body')
     await body.waitFor()
-    await body.getByText('Devices', { exact: true }).waitFor()
+    await body.locator('.profile-name, h2, strong').getByText('robin').first().waitFor()
+    await p.waitForTimeout(500)
     expect(await body.getByRole('tab').count()).toBe(0)
+    // Nobody is there: no heading of his devices with nothing under it either (dm-rights.browser.test.ts).
+    expect(await body.getByText('Devices', { exact: true }).count()).toBe(0)
   } finally { await p.context().close() }
 }, 60_000)
 
