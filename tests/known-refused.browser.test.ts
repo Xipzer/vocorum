@@ -13,7 +13,8 @@ let f: Fold, s: Filled
 beforeAll(async () => { if (!behaviour) return; f = await startFold({ motion: true }); s = await fillSurfaces(f) }, 180_000)
 afterAll(async () => { await f?.stop() })
 
-const PARTS = [/^(agents|passes)$/, /^(inbox|profile|direct messages)$/, /^(machines|usage and terminal|a reader)$/, /^settings$/, /^(server settings|channel settings|friends)$/, /^(share|forum|channels)$/, /^(page of a thread|workspace)$/, /^(his own card|add a computer)$/]
+// Each part holds one that reads at every opening (the inbox, a profile, …): some only send, and refuse nothing.
+const PARTS = [/^(agents|passes)$/, /^(inbox|direct messages|forum)$/, /^(machines|usage and terminal|a reader)$/, /^settings$/, /^(server settings|channel settings|friends)$/, /^(share|profile|channels)$/, /^(page of a thread|workspace)$/, /^(his own card|add a computer)$/]
 /** His own press moves these: the box for his answer opens, and the buttons under it stand in another order. */
 const HIS = /^Chat, his own answer to it$/
 /** What waits for an answer it cannot have is not walked further. */
