@@ -497,6 +497,26 @@ for (const moved of [false, true]) test.skipIf(!behaviour)(`the hub is another o
   await p.context().close()
 }, 60_000)
 
+test.skipIf(!behaviour)('a link to a message leads to it also when the hub is another one than what the device kept', async () => {
+  const thread = await f.demo.kimaki.threads.create({ name: 'Linked from outside' })
+  const m = await say('The words of the link', thread.id)
+  await say(Array.from({ length: 80 }, (_, i) => `Line ${i} after it`).join('\n'), thread.id)
+  const { p } = await kept('phone')
+  const answer = Promise.withResolvers<void>(), hash = () => new URL(p.url()).hash
+  await p.goto('about:blank')
+  await rewriteState(p, (state) => ({ ...state, bot: { ...state.bot, id: '1234567' } }))
+  await p.route('**/client/state', async (r) => { await answer.promise; await r.fallback() })
+  await p.goto(`${f.origin}/#/c/${thread.id}/${m.id}`)
+  // Used up by the page that stands on what the device kept.
+  await expect.poll(hash).toBe(`#/c/${thread.id}`)
+  answer.resolve()
+  await expect.poll(async () => (await start(p))?.owner.startsWith('1234567:'), { timeout: 12_000 }).toBe(true)
+  await p.locator(`#m-${m.id}`).waitFor()
+  await expect.poll(() => p.locator(`#m-${m.id}`).evaluate((e) => { const b = e.getBoundingClientRect(); return b.top >= 0 && b.bottom <= innerHeight }), { timeout: 6000 }).toBe(true)
+  expect(hash()).toBe(`#/c/${thread.id}`)
+  await p.context().close()
+}, 60_000)
+
 test.skipIf(!behaviour)('an alert pressed on a cold start with a hub that comes late lands on its message', async () => {
   const { p, lose, back } = await kept('phone')
   await p.goto('about:blank'); await lose()

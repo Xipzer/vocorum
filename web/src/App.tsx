@@ -3124,7 +3124,9 @@ const Navigation = memo(function Navigation() {
   useLayoutEffect(() => {
     if (active !== viewer) {
       selection.clear()
-      if (opened.current !== location.hash) history.replaceState(null, '', '#/channels')
+      // Whole again, as a link to a message, a request or a page of Settings is used up by the page it opened.
+      if (opened.current !== null && entries.at === entries.first) history.replaceState(history.state, '', opened.current)
+      else history.replaceState(null, '', '#/channels')
       setActive(viewer)
     }
     if (!kept) opened.current = null

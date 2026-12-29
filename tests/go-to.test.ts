@@ -25,6 +25,7 @@ test('only layers.ts goTo writes location.hash', () => {
 const IN_PLACE: Array<[string, string, string]> = [
   ['App.tsx', 'location.pathname + location.search)', 'a pairing or share address, read and dropped'],
   ['App.tsx', "'#/channels')", 'another person signed in: the app starts again at the list'],
+  ['App.tsx', "'', opened.current)", 'the hub is another one than what the device kept: the address the page was opened with, whole again'],
   ['App.tsx', "'', back)", "an Inbox link's address made the page's under the Inbox"],
   ['App.tsx', "'', `#/c/${m[1]}`)", "a message link's address made its chat's"],
   ['App.tsx', "'', `#/c/${to}`)", 'a chat taken away: its entry becomes the chat it went to'],
