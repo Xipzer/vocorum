@@ -25,7 +25,7 @@ const painted = (p: Page, sel: string, prop: 'color' | 'backgroundColor') => p.l
   return [...c.getImageData(0, 0, 1, 1).data].slice(0, 3) as [number, number, number]
 }, prop)
 
-const looks: Array<[theme: string, accent: string]> = [['light', 'white'], ['light', '#ffe600'], ['light', 'cyan'], ['dark', '#101014'], ['vocorum', '#101014'], ['onyx', '#000000'], ['dark', 'white'], ['dark', '#ffe600']]
+const looks: Array<[theme: string, accent: string]> = [['ash', 'blurple'], ['ash', 'violet'], ['light', 'white'], ['light', '#ffe600'], ['light', 'cyan'], ['dark', '#101014'], ['vocorum', '#101014'], ['onyx', '#000000'], ['dark', 'white'], ['dark', '#ffe600']]
 for (const [theme, accentColour] of looks) {
   test.skipIf(!behaviour)(`${accentColour} on ${theme}: what the accent draws is seen`, async () => {
     const p = await f.page({ width: 1440, height: 900 }, { theme, accentColour })
@@ -62,7 +62,7 @@ for (const [theme, accentColour] of looks) {
 }
 
 test.skipIf(!behaviour)('an accent already seen is drawn as it was picked', async () => {
-  for (const [theme, accentColour, want] of [['dark', 'pink', [255, 46, 136]], ['vocorum', 'cyan', [0, 210, 255]], ['dark', 'blurple', [88, 101, 242]], ['light', 'blurple', [88, 101, 242]], ['ash', 'violet', [139, 92, 246]], ['light', null, [88, 101, 242]], ['vocorum', null, [0, 210, 255]]] as const) {
+  for (const [theme, accentColour, want] of [['dark', 'pink', [255, 46, 136]], ['vocorum', 'cyan', [0, 210, 255]], ['dark', 'blurple', [88, 101, 242]], ['light', 'blurple', [88, 101, 242]], ['dark', 'violet', [139, 92, 246]], ['light', null, [88, 101, 242]], ['vocorum', null, [0, 210, 255]]] as const) {
     const p = await f.page({ width: 1440, height: 900 }, { theme, ...(accentColour && { accentColour }) })
     try {
       await f.go(p, `#/c/${f.demo.website.id}`)
@@ -73,6 +73,19 @@ test.skipIf(!behaviour)('an accent already seen is drawn as it was picked', asyn
         return [...c.getImageData(0, 0, 1, 1).data].slice(0, 3)
       })
       for (const i of [0, 1, 2]) expect(Math.abs(mark[i]! - want[i]!), `${theme} ${accentColour}: ${mark}`).toBeLessThanOrEqual(1)
+    } finally {
+      await p.context().close()
+    }
+  }
+}, 60_000)
+
+test.skipIf(!behaviour)('Ash draws its accent as light as its grey cards need, chosen or not', async () => {
+  for (const accentColour of [null, 'blurple', 'violet']) {
+    const p = await f.page({ width: 1440, height: 900 }, { theme: 'ash', ...(accentColour && { accentColour }) })
+    try {
+      await f.go(p, `#/c/${f.demo.website.id}`)
+      await p.evaluate(() => { const el = document.createElement('i'); el.id = 'sample'; el.style.cssText = 'color: var(--accent-mark); background: var(--group)'; document.body.append(el) })
+      expect(contrast(await painted(p, '#sample', 'color'), await painted(p, '#sample', 'backgroundColor')), `${accentColour}`).toBeGreaterThanOrEqual(2.9)
     } finally {
       await p.context().close()
     }

@@ -739,7 +739,7 @@ html:root[data-theme][data-activity]:not([data-activity$='-orange']) { --needs-b
 :where(:root[data-theme='light'], :root[data-theme='ash']) ::placeholder { color: var(--text-faint); }
 :where(:root[data-theme='ash']) .service-search ::placeholder { color: var(--note-text); }
 /* Ash's cards are its lightest ground of all the dark themes: our notes there take the next of its greys. */
-:root[data-theme='ash'] { --note-text: var(--text-muted); --friend-text: #f6bdea; }
+:root[data-theme='ash'] { --accent-mark-dark: 0.66; --note-text: var(--text-muted); --friend-text: #f6bdea; }
 /* With a pink accent it is cyan, so the two chips never read as one. */
 :root:is([data-accent='pink'], [data-accent-near='pink']) { --friend-text: #7fe3f5; }
 :root[data-theme='ash']:is([data-accent='pink'], [data-accent-near='pink']) { --friend-text: #8fe6f6; }
@@ -750,7 +750,8 @@ html:root[data-theme][data-activity]:not([data-activity$='-orange']) { --needs-b
     --cyan-mark: oklch(from var(--cyan) clamp(var(--accent-mark-dark), l, var(--accent-mark-light)) c h);
     --blurple-mark: oklch(from #5865f2 clamp(var(--accent-mark-dark), l, var(--accent-mark-light)) c h);
   }
-  :root[data-accent] {
+  /* Also with none chosen in Ash: Discord's blurple is 2.6 to 1 on its grey. */
+  :root:is([data-accent], [data-theme='ash']) {
     --accent-mark: oklch(from var(--accent) clamp(var(--accent-mark-dark), l, var(--accent-mark-light)) c h);
   }
   :root[data-theme='light'] {
