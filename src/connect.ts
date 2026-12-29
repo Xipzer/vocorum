@@ -74,9 +74,12 @@ export class Friends {
   private making: Promise<unknown> = Promise.resolve()
   private started = false
   private owed: NodeJS.Timeout | null = null
-  /** Until when a link may still bring somebody, and how many links and yeses are being made just now: the road stays for them. */
+  /** Until when a link may still bring somebody. */
   private linked = 0
+  /** Links being made, yeses said and people coming in just now: the road stays for them. `begun`: all there ever were. `missed`: it was to go meanwhile. */
   private using = 0
+  private begun = 0
+  private missed = false
   readonly box: FriendBox
   readonly calls: FriendCalls
   readonly jobs: FriendJobs
@@ -224,7 +227,7 @@ export class Friends {
 
   /** Whether the road has to stand: a friend, one who does not know yet that he is none, or a link somebody may use. */
   private async needed() {
-    if (this.using || this.all().some((f) => f.state === 'on' || f.untold > Date.now())) return true
+    if (this.all().some((f) => f.state === 'on' || f.untold > Date.now())) return true
     await this.old()
     return (await this.db.execute('SELECT 1 FROM friend_links WHERE used < places LIMIT 1')).rows.length > 0
   }
@@ -255,9 +258,10 @@ export class Friends {
     })().finally(() => (this.starting = null)))
   }
   private wake(tries = 0) {
-    void this.stand().catch((error) => {
+    const again = async () => { if (this.started && (await this.needed().catch(() => true))) this.wake(tries + 1) }
+    void this.stand().then(() => this.rested(), (error) => {
       console.error('[connect]', (error as Error).message)
-      if (this.started) setTimeout(() => { if (this.started) this.wake(tries + 1) }, Math.min(LAST_AGAIN * 12, FIRST_AGAIN * 2 ** tries)).unref()
+      if (this.started) setTimeout(() => void again(), Math.min(LAST_AGAIN * 12, FIRST_AGAIN * 2 ** tries)).unref()
     })
   }
 
@@ -351,15 +355,19 @@ export class Friends {
       if (f?.state === 'on') return { ok: true, name: await this.nameOf(f.owner) }
       if (typeof q['secret'] !== 'string') { if (f) await this.toldOver(f); return over }
       if (this.full) return over
-      const mark = hash(q['secret']), [link] = (await this.db.execute({ sql: 'SELECT owner FROM friend_links l WHERE hash = ? AND until > ? AND used < places AND NOT EXISTS (SELECT 1 FROM friend_link_uses u WHERE u.hash = l.hash AND u.peer = ?)', args: [mark, Date.now(), by] })).rows
-      if (!link || (f && f.owner !== link['owner'])) return over
-      const made = await this.befriend(by, String(link['owner']), named(q['name']), mark)
-      this.hub.events.send('FRIENDS_CHANGED', { came: { name: made.name, channel: made.channel } }, { userId: made.owner })
-      this.hub.notifications.connected(made.owner, made.channel, made)
-      return { ok: true, name: await this.nameOf(made.owner) }
+      const secret = q['secret']
+      return this.use(() => this.come(by, secret, q['name'], f), false)
     })
     this.lets = next.catch(() => {})
     return next
+  }
+  private async come(by: string, secret: string, name: unknown, f: Friend | undefined): Promise<Answer> {
+    const mark = hash(secret), [link] = (await this.db.execute({ sql: 'SELECT owner FROM friend_links l WHERE hash = ? AND until > ? AND used < places AND NOT EXISTS (SELECT 1 FROM friend_link_uses u WHERE u.hash = l.hash AND u.peer = ?)', args: [mark, Date.now(), by] })).rows
+    if (!link || (f && f.owner !== link['owner'])) return { ok: false, why: 'over' }
+    const made = await this.befriend(by, String(link['owner']), named(name), mark)
+    this.hub.events.send('FRIENDS_CHANGED', { came: { name: made.name, channel: made.channel } }, { userId: made.owner })
+    this.hub.notifications.connected(made.owner, made.channel, made)
+    return { ok: true, name: await this.nameOf(made.owner) }
   }
 
   private get full() { return this.all().filter((f) => f.state === 'on').length >= MOST_FRIENDS }
@@ -392,17 +400,24 @@ export class Friends {
   private owes() {
     if (this.owed) clearTimeout(this.owed)
     const until = Math.max(this.linked, ...this.all().map((f) => f.untold)) - Date.now()
-    this.owed = until > 0 ? setTimeout(() => void this.rest().catch((error) => console.error('[connect]', error)), Math.min(until + 1_000, DAY)).unref() : null
+    this.owed = until > 0 ? setTimeout(() => this.rested(), Math.min(until + 1_000, DAY)).unref() : null
   }
 
   /** Nobody is left to hear: no program runs, and nothing goes to the relay. */
   private async rest() {
     this.owes()
-    if (!this.started || await this.needed()) return
+    // Asked anew where somebody began while the database was asked: nothing may come between the last answer and the end.
+    for (let begun = -1; begun !== this.begun; ) {
+      begun = this.begun
+      if (!this.started || (await this.needed())) return
+    }
+    if (this.using) return void (this.missed = true)
     const way = this.way
     this.way = null
     await way?.stop()
   }
+
+  private rested() { void this.rest().catch((error) => console.error('[connect]', error)) }
 
   // --- his own hand
 
@@ -423,9 +438,14 @@ export class Friends {
   }
 
   /** What needs the road for its time: with nobody there after it, the road goes again. */
-  private async use<T>(what: () => Promise<T>) {
+  private async use<T>(what: () => Promise<T>, his = true) {
     this.using++
-    try { return await what() } finally { this.using--; void this.rest().catch((error) => console.error('[connect]', error)) }
+    this.begun++
+    try { return await what() } finally {
+      this.using--
+      // A stranger who knocks makes no work of his own here.
+      if (his || this.missed) { this.missed = false; this.rested() }
+    }
   }
 
   private async link(v: Viewer, body: Record<string, unknown>) {

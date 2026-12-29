@@ -98,6 +98,65 @@ test('on for everybody: nothing is fetched and no relay is spoken to before he m
   } finally { await t.cleanup(); await ann.t.cleanup(); await meets.stop() }
 })
 
+type Inside = { needed(): Promise<boolean>; make(...a: unknown[]): Promise<unknown>; rest(): Promise<void>; linked: number }
+const inside = (s: Side) => s.hub.friends as unknown as Inside
+const over = async (s: Side) => { await s.hub.store.db.execute({ sql: 'UPDATE friend_links SET until = ?', args: [Date.now() - 1] }); inside(s).linked = 0 }
+const linkOf = async (s: Side) => (await s.device.json('/client/friends/link', { method: 'POST', json: {} })) as { link: string; id: string }
+
+test('the road does not go from under who is just coming in, or a link just being made', { timeout: 90_000 }, async () => {
+  const meets = await fakeRelay(), [ann, ben] = await Promise.all([side('Ann', meets.url, folders.dir), side('Ben', meets.url, folders.dir)])
+  try {
+    // The link's day ends while the database is asked, and there he makes another.
+    await linkOf(ann); await over(ann)
+    const at = inside(ann), { needed, make } = at
+    let made: Promise<{ link: string }> | null = null
+    at.needed = async () => {
+      const is = await needed.call(at)
+      if (!made) { made = linkOf(ann); await made }
+      return is
+    }
+    await at.rest()
+    at.needed = needed
+    const { link } = await made!
+    expect(meets.here().length).toBe(1)
+    // And while Ben is being written down.
+    at.make = async (...a) => { await over(ann); await at.rest(); return make.apply(at, a) }
+    await ben.device.json('/client/friends', { method: 'POST', json: { link } })
+    expect([ann, ben].map((s) => s.friend().state)).toEqual(['on', 'on'])
+    await ann.say('still here')
+    await waitFor(async () => (await ben.chat()).includes('friend: still here'), { timeout: 20_000 })
+  } finally { await Promise.all([ann.t.cleanup(), ben.t.cleanup()]); await meets.stop() }
+})
+
+test('no road comes up for a link that ended while it was on its way', { timeout: 90_000 }, async () => {
+  const meets = await fakeRelay(), ann = await side('Ann', meets.url, folders.dir)
+  let asked = 0, ready = () => {}
+  const begin = async (program: () => Promise<string>) => { ann.hub.friends.program = async () => { asked++; return program() }; await ann.hub.friends.start() }
+  try {
+    // No network until the link is over: it is not tried again.
+    await linkOf(ann); await ann.hub.friends.stop()
+    await begin(async () => { throw new Error('no network') })
+    await waitFor(() => asked === 1)
+    await over(ann)
+    await new Promise((r) => setTimeout(r, 7000)) // The second try comes after 5 seconds.
+    expect(asked).toBe(1)
+    // Ended by hand while the program is still being fetched.
+    await ann.hub.friends.stop()
+    ann.hub.friends.program = async () => folders.dir
+    await ann.hub.friends.start()
+    const { id } = await linkOf(ann)
+    await ann.hub.friends.stop()
+    await begin(() => new Promise((r) => { ready = () => r(folders.dir) }))
+    await waitFor(() => asked === 2)
+    await ann.device.json(`/client/friends/link/${id}`, { method: 'DELETE' })
+    ready()
+    await waitFor(() => (ann.hub.friends as unknown as { starting: unknown; way: unknown }).starting === null, { timeout: 20_000 })
+    await waitFor(() => (ann.hub.friends as unknown as { way: unknown }).way === null, { timeout: 5000 })
+    await new Promise((r) => setTimeout(r, 1000))
+    expect(meets.here()).toEqual([])
+  } finally { await ann.t.cleanup(); await meets.stop() }
+})
+
 test('both have a link of the other and say yes at the same moment: one chat each', { timeout: 60_000 }, async () => {
   const [ann, ben] = await Promise.all([side('Ann', relay.url, folders.dir), side('Ben', relay.url, folders.dir)])
   try {
