@@ -65,36 +65,50 @@ pub fn placeable() -> bool {
 /// Where the window was asked to stand, and how far beside that it says it does. A window manager on Linux may count the
 /// shadow it draws to its frame when it is asked and not when it is told: kept as said, the window crept at each start.
 struct Aim {
+  #[cfg(any(target_os = "linux", test))]
   asked: Option<(i32, i32)>,
   beside: Beside,
   #[cfg(any(target_os = "linux", test))]
   above: Option<i32>,
+  /// It has been told of its frame. What it was told of its place before that was of a window without one, or half made.
+  #[cfg(any(target_os = "linux", test))]
+  framed: bool,
 }
-
-/// Wider than any shadow or bar: the desktop did not do as it was asked, and that says nothing.
-const FAR: i32 = 128;
 
 impl Aim {
   #[cfg(any(target_os = "linux", test))]
   fn new(asked: Option<(i32, i32)>, beside: Beside, above: Option<i32>) -> Aim {
     // Nothing beside it is also what a version that never looked has kept. One that is asked for its place shows it.
-    Aim { asked, beside: beside.filter(|_| asked.is_some() || beside != nothing()), above }
+    Aim { asked, beside: beside.filter(|_| asked.is_some() || beside != nothing()), above, framed: false }
   }
 
-  /// The place to ask for to have it stand where it says it stands, as far as that is known.
+  /// The place to ask for to have it stand where it says it stands, as far as that is known. It has come to rest: from here
+  /// on it stands where he put it.
   fn of(&mut self, at: (i32, i32)) -> ((i32, i32), Beside) {
-    if let Some(asked) = self.asked.take() {
-      self.beside = Some(less(at, asked)).filter(|(x, y)| x.saturating_abs() <= FAR && y.saturating_abs() <= FAR);
+    #[cfg(any(target_os = "linux", test))]
+    {
+      self.asked = None;
     }
     (less(at, self.beside.unwrap_or_default()), self.beside)
   }
 
-  /// Its frame has come. One that was asked for a place the desktop had only said stands beside it: where to put it.
+  /// Where it said it stands, and how far its frame reaches left of and above what is in it. A shadow that is counted puts it
+  /// less far right and down than it was asked, and by no more than that frame. The first word that this explains decides, also
+  /// one that says just the place it was asked: what comes after is his hand. Any other says nothing: it is not shown yet, or
+  /// the desktop did not do as it was asked. One that was asked for a place the desktop had only said stands beside it: where
+  /// to put it.
   #[cfg(any(target_os = "linux", test))]
-  fn back(&mut self, at: (i32, i32)) -> Option<(i32, i32)> {
-    let asked = self.asked.filter(|asked| self.beside.is_none() && *asked != at)?;
-    self.of(at);
-    let to = less((asked.0, self.above.unwrap_or(asked.1)), self.beside?);
+  fn says(&mut self, at: (i32, i32), frame: (i32, i32)) -> Option<(i32, i32)> {
+    let asked = self.asked.filter(|_| self.framed)?;
+    let beside = less(at, asked);
+    if !(-frame.0..=0).contains(&beside.0) || !(-frame.1..=0).contains(&beside.1) {
+      return None;
+    }
+    self.asked = None;
+    if self.beside.replace(beside).is_some() || beside == (0, 0) {
+      return None;
+    }
+    let to = less((asked.0, self.above.unwrap_or(asked.1)), beside);
     Some((to.0, if self.above.is_some() { to.1.max(asked.1) } else { to.1 })).filter(|to| *to != asked)
   }
 }
@@ -104,10 +118,13 @@ fn less(a: (i32, i32), b: (i32, i32)) -> (i32, i32) {
 }
 
 static AIM: Mutex<Aim> = Mutex::new(Aim {
+  #[cfg(any(target_os = "linux", test))]
   asked: None,
   beside: Some((0, 0)),
   #[cfg(any(target_os = "linux", test))]
   above: None,
+  #[cfg(any(target_os = "linux", test))]
+  framed: false,
 });
 
 /// A window was made, and asked to stand here or left to the desktop. `beside`: as it was kept with its place.
@@ -127,12 +144,34 @@ pub fn stands(window: &WebviewWindow) -> Option<(Place, Beside)> {
   Some(((x, y, size.width, size.height), beside))
 }
 
-/// The window manager has put its frame around the window: only then does the window say where it stands.
+/// Hears where a window just made says it stands. As each word comes, with the place that is in it: asked later, the window
+/// would say where he has dragged it by then.
 #[cfg(target_os = "linux")]
-fn framed(window: &WebviewWindow) -> bool {
+pub fn hear(window: &WebviewWindow) {
   use gtk::prelude::*;
-  let Some(inner) = window.gtk_window().ok().and_then(|w| w.window()) else { return false };
-  inner.frame_extents().width() > inner.width()
+  let Ok(made) = window.gtk_window() else { return };
+  made.add_events(gtk::gdk::EventMask::PROPERTY_CHANGE_MASK);
+  made.connect_property_notify_event(|_, told| {
+    if told.atom().name() == "_NET_FRAME_EXTENTS" {
+      AIM.lock().unwrap().framed = true;
+    }
+    gtk::glib::Propagation::Proceed
+  });
+  made.connect_configure_event(move |made, word| {
+    if AIM.lock().unwrap().asked.is_none() || !placeable() {
+      return false;
+    }
+    let Some(inner) = made.window() else { return false };
+    let (outer, (_, x, y)) = (inner.frame_extents(), inner.origin());
+    let (frame, at) = ((x - outer.x(), y - outer.y()), word.position());
+    let pixels = |(x, y): (i32, i32)| (x * inner.scale_factor(), y * inner.scale_factor());
+    let back = AIM.lock().unwrap().says(pixels(less(at, frame)), pixels(frame));
+    // He has it in his hand by now: it stays there. Put right at once: what is asked of the window itself waits its turn.
+    if let Some((x, y)) = back.filter(|_| (x, y) == at) {
+      made.move_(x / inner.scale_factor(), y / inner.scale_factor());
+    }
+    false
+  });
 }
 
 /// The system's menu of the window, where the pointer is: Restore, Move, Size, Minimise, Maximise, Close. A window without
@@ -251,13 +290,6 @@ pub fn note(window: &WebviewWindow) {
 
 /// He moved it or changed its size: noted once it rests.
 pub fn moved(window: &WebviewWindow) {
-  #[cfg(target_os = "linux")]
-  if placeable() && framed(window) && !window.is_maximized().unwrap_or(true) {
-    let back = window.outer_position().ok().and_then(|at| AIM.lock().unwrap().back((at.x, at.y)));
-    if let Some((x, y)) = back {
-      let _ = window.set_position(tauri::PhysicalPosition::new(x, y));
-    }
-  }
   static LAST: AtomicU64 = AtomicU64::new(0);
   let mine = LAST.fetch_add(1, Ordering::Relaxed) + 1;
   let window = window.clone();
@@ -275,6 +307,9 @@ mod tests {
 
   const MAIN: Place = (0, 0, 2560, 1440);
   const LEFT: Place = (-1920, 200, 1920, 1080);
+  /// Of a desktop that counts its shadow, 32 wide, to its frame, and of one that draws a thin one.
+  const FRAME: (i32, i32) = (38, 59);
+  const THIN: (i32, i32) = (1, 20);
 
   #[test]
   fn a_window_comes_back_where_it_was_and_never_where_nobody_sees_it() {
@@ -304,15 +339,19 @@ mod tests {
     assert_eq!(fit((100, 80, 1000, 800), 0.0, &[(MAIN, 2.0)]), Some((100, 80, 1000, 800)));
   }
 
+  fn made(asked: Option<(i32, i32)>, beside: Beside, above: Option<i32>) -> Aim {
+    Aim { framed: true, ..Aim::new(asked, beside, above) }
+  }
+
   /// A desktop that says 32 less than it was asked, as one does that counts its shadow. The window as it is made, and once
   /// it has come to rest: where it says it stands, and what is kept of it.
   fn started(kept: Option<((i32, i32), Beside)>, left: (i32, i32)) -> (Aim, (i32, i32)) {
     let says = |(x, y): (i32, i32)| (x - 32, y - 32);
-    let mut aim = Aim::new(kept.map(|(place, _)| place), kept.and_then(|(_, beside)| beside), None);
+    let mut aim = made(kept.map(|(place, _)| place), kept.and_then(|(_, beside)| beside), None);
     let mut at = kept.map_or(left, |(place, _)| says(place));
-    if let Some(back) = aim.back(at) {
+    if let Some(back) = aim.says(at, FRAME) {
       at = says(back);
-      assert_eq!(aim.back(at), None);
+      assert_eq!(aim.says(at, FRAME), None);
     }
     (aim, at)
   }
@@ -344,7 +383,7 @@ mod tests {
     // Then one made to fill the screen, which is asked for no place, and made smaller there by him.
     // An older version did not say what the desktop adds.
     for beside in [kept.1, nothing(), None] {
-      let (_, at) = started(Some(Aim::new(None, beside, None).of((40, 60))), (0, 0));
+      let (_, at) = started(Some(made(None, beside, None).of((40, 60))), (0, 0));
       assert_eq!(at, (40, 60), "{beside:?}");
     }
   }
@@ -355,27 +394,69 @@ mod tests {
     let fits = fit(kept, 1.0, &screen).unwrap();
     // The desktop takes no place above the screen: it is asked for one on it, and put right from there.
     assert_eq!((fits.0, fits.1), (1467, 0));
-    let mut aim = Aim::new(Some((1467, 0)), None, above(Some(kept), Some(fits)));
-    assert_eq!(aim.back((1435, -32)), Some((1499, 5)));
+    let mut aim = made(Some((1467, 0)), None, above(Some(kept), Some(fits)));
+    assert_eq!(aim.says((1435, -32), FRAME), Some((1499, 5)));
     assert_eq!(aim.of((1467, -27)), ((1499, 5), Some((-32, -32))));
     // One that he had moved above it on a desktop that adds nothing stays where it can be taken hold of.
-    assert_eq!(Aim::new(Some((1467, 0)), None, Some(-27)).back((1467, 0)), None);
-    assert_eq!(Aim::new(Some((1467, 0)), None, Some(-27)).back((1466, -2)), Some((1468, 0)));
+    assert_eq!(made(Some((1467, 0)), None, Some(-27)).says((1467, 0), THIN), None);
+    assert_eq!(made(Some((1467, 0)), None, Some(-27)).says((1466, -2), THIN), Some((1468, 0)));
   }
 
   #[test]
   fn what_a_desktop_says_that_did_not_do_as_it_was_asked_is_not_taken_for_its_shadow() {
-    assert_eq!(Aim::new(Some((1467, 0)), None, None).back((126, 211)), None);
-    assert_eq!(Aim::new(Some((1467, 0)), nothing(), None).of((126, 211)), ((126, 211), None));
+    // Put somewhere else, pushed down by a bar at the top, or further away than its frame is wide.
+    for at in [(126, 211), (1467, 27), (1467, -21), (1465, 0)] {
+      let mut aim = made(Some((1467, 0)), None, None);
+      assert_eq!(aim.says(at, THIN), None);
+      assert_eq!(aim.of(at), (at, None));
+      // It rests there: what he drags past the place it was asked for later is his.
+      assert_eq!((aim.says((1467, -5), THIN), aim.beside), (None, None));
+    }
+  }
+
+  #[test]
+  fn his_own_drag_is_not_taken_for_a_shadow() {
+    for step in [(3, 0), (-1, 0), (0, -3), (-30, -30)] {
+      for frame in [THIN, FRAME] {
+        let mut aim = made(Some((400, 300)), None, None);
+        assert_eq!(aim.says((400, 300), frame), None);
+        let at = (400 + step.0, 300 + step.1);
+        assert_eq!(aim.says(at, frame), None);
+        assert_eq!(aim.of(at), (at, nothing()));
+      }
+    }
+    // Where nothing was heard before it.
+    let mut aim = made(Some((400, 300)), None, None);
+    assert_eq!(aim.says((403, 300), FRAME), None);
+    assert_eq!(aim.of((403, 300)), ((403, 300), None));
+    // On a desktop with a shadow, once that is known.
+    let mut aim = made(Some((400, 300)), None, None);
+    assert_eq!(aim.says((368, 268), FRAME), Some((432, 332)));
+    assert_eq!(aim.says((403, 300), FRAME), None);
+    assert_eq!(aim.of((403, 300)), ((435, 332), Some((-32, -32))));
+  }
+
+  #[test]
+  fn a_window_not_shown_yet_says_nothing_of_its_shadow() {
+    // At the upper left of the screen, word for word as such a desktop says it.
+    let mut aim = Aim::new(Some((0, 0)), None, None);
+    assert_eq!(aim.says((-6, -27), FRAME), None);
+    assert_eq!(aim.says((0, 0), FRAME), None);
+    aim.framed = true;
+    assert_eq!(aim.says((-32768, -32768), FRAME), None);
+    assert_eq!(aim.says((-32, -32), FRAME), Some((32, 32)));
+    let mut aim = made(Some((600, 300)), None, None);
+    assert_eq!(aim.says((-32768, -32768), FRAME), None);
+    assert_eq!(aim.says((568, 268), FRAME), Some((632, 332)));
   }
 
   #[test]
   fn where_a_window_says_what_it_was_asked_nothing_is_added_or_moved() {
     let mut aim = AIM.lock().unwrap();
     assert_eq!(aim.of((5, 6)), ((5, 6), nothing()));
-    assert_eq!(Aim::new(Some((5, 6)), None, None).back((5, 6)), None);
+    assert_eq!(made(Some((5, 6)), None, None).says((5, 6), THIN), None);
     // Kept by a version that did not say.
-    assert_eq!(Aim::new(Some((5, 6)), nothing(), None).back((-27, -26)), None);
+    assert_eq!(made(Some((5, 6)), nothing(), None).says((-27, -26), FRAME), None);
   }
 
   #[test]

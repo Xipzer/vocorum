@@ -609,6 +609,8 @@ fn build_main(home: &Home) -> tauri::Result<()> {
   #[cfg(target_os = "linux")]
   updates::Resume::aimed(resume.as_ref());
   let window = builder.build()?;
+  #[cfg(target_os = "linux")]
+  frame::hear(&window);
   // The person's choice of app icon, on each window made (app_icons.rs).
   #[cfg(desktop)]
   app_icons::restore(&home.app);
