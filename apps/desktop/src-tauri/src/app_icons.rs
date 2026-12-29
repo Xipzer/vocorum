@@ -8,9 +8,10 @@
 //   for glass, which only they offer, a document iOS draws it from).
 //   iOS tells the person each time that the icon changed.
 // - Computers (scope "running"): the icon of the app's windows and its taskbar button, on a Mac its Dock
-//   icon, while the app runs. The icon of the installed program (Finder, Start menu, a pinned
-//   shortcut) stays the default. Under Wayland a window has no icon of its own, so the app does not
-//   list the feature there.
+//   icon, while the app runs. The icon of the installed program (Finder) stays the default. On Windows
+//   the app's own shortcuts (Start menu, desktop, a pinned taskbar button) show it too, also with the
+//   app closed. The tray never does (badge.rs). Under Wayland a window has no icon of its own, so the
+//   app does not list the feature there.
 // Errors start with a word: UNKNOWN_ICON, NOT_SUPPORTED.
 
 use serde_json::{json, Value};
@@ -46,7 +47,7 @@ mod imp {
   }
 
   pub async fn current(app: &AppHandle) -> Result<&'static str, String> {
-    Ok(std::fs::read_to_string(file(app)).ok().and_then(|id| known(id.trim()).ok()).unwrap_or(IDS[0]))
+    Ok(kept(app))
   }
 
   #[cfg(target_os = "macos")]
@@ -84,13 +85,13 @@ mod imp {
     }
   }
 
-  // A window on Windows has two icons: the small one (its title bar) and the big one (its taskbar button
-  // and Alt+Tab). Tauri's set_icon sets only the small one (tauri-apps/tauri#15269), so the taskbar never
-  // showed the choice. Both are set here, each drawn at the size this screen asks for.
+  // A window on Windows has two icons: the small one (its title bar) and the big one (Alt+Tab, and the
+  // taskbar button of an app without a shortcut). Tauri's set_icon sets only the small one
+  // (tauri-apps/tauri#15269). Both are set here, each drawn at the size this screen asks for.
   #[cfg(windows)]
   fn show(app: &AppHandle, id: &'static str) {
-    let bytes = crate::app_icons_list::image(id).unwrap_or(include_bytes!("../icons/icon.png"));
-    let Ok(image) = image::load_from_memory(bytes) else { return };
+    let Some(image) = picture(id) else { return };
+    dress_shortcuts(app);
     let app = app.clone();
     let _ = app.clone().run_on_main_thread(move || {
       for (label, window) in app.webview_windows() {
@@ -99,6 +100,144 @@ mod imp {
         }
       }
     });
+  }
+
+  #[cfg(windows)]
+  fn picture(id: &str) -> Option<image::DynamicImage> {
+    image::load_from_memory(crate::app_icons_list::image(id).unwrap_or(include_bytes!("../icons/icon.png"))).ok()
+  }
+
+  fn kept(app: &AppHandle) -> &'static str {
+    std::fs::read_to_string(file(app)).ok().and_then(|id| known(id.trim()).ok()).unwrap_or(IDS[0])
+  }
+
+  /// A Windows .ico of the picture, at each size a taskbar or a Start menu asks for.
+  #[cfg(any(windows, test))]
+  pub(super) fn ico(image: &image::DynamicImage) -> Option<Vec<u8>> {
+    let pictures = [16u32, 20, 24, 32, 40, 48, 64, 96, 256].into_iter().map(|n| Some((n, sized(image, n)?))).collect::<Option<Vec<_>>>()?;
+    let mut out = vec![0, 0, 1, 0, pictures.len() as u8, 0];
+    let mut at = 6 + 16 * pictures.len();
+    for (n, png) in &pictures {
+      out.extend([*n as u8, *n as u8, 0, 0, 1, 0, 32, 0]); // 256 is written as 0
+      out.extend((png.len() as u32).to_le_bytes());
+      out.extend((at as u32).to_le_bytes());
+      at += png.len();
+    }
+    pictures.iter().for_each(|(_, png)| out.extend(png));
+    Some(out)
+  }
+
+  // Windows gives the taskbar button of an installed app the picture of the app's shortcut (the pinned one,
+  // else the Start menu's) and passes over the window's own icon. So the choice is written into each shortcut
+  // that starts this program. The file's name follows its picture: Windows keeps a picture by its path.
+  #[cfg(windows)]
+  fn dress_shortcuts(app: &AppHandle) {
+    static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let app = app.clone();
+    std::thread::spawn(move || {
+      use sha2::{Digest, Sha256};
+      let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+      let id = kept(&app);
+      let Some(bytes) = picture(id).and_then(|image| ico(&image)) else { return };
+      let name = format!("taskbar-{id}-{}.ico", Sha256::digest(&bytes)[..4].iter().map(|b| format!("{b:02x}")).collect::<String>());
+      let dir = crate::homes::shell(&app).dir.clone();
+      let icon = dir.join(&name);
+      if std::fs::read(&icon).ok().as_deref() != Some(&bytes[..]) && std::fs::write(&icon, &bytes).is_err() {
+        return;
+      }
+      let Ok(exe) = std::env::current_exe() else { return };
+      let places = match (crate::data_dir(), std::env::var_os("APPDATA").map(std::path::PathBuf::from)) {
+        // A test profile runs beside the person's own app and leaves that app's shortcuts alone. It takes every step
+        // here all the same, with a folder of its own: 0.2.100 ended at each start in a step only the real app took.
+        (Some(profile), _) => vec![profile.join("shortcuts")],
+        (None, Some(roaming)) => {
+          let mut places = vec![roaming.join("Microsoft/Windows/Start Menu/Programs"), roaming.join("Microsoft/Internet Explorer/Quick Launch/User Pinned/TaskBar")];
+          places.extend(app.path().desktop_dir().ok());
+          places
+        }
+        (None, None) => return,
+      };
+      if let Err(error) = shortcuts::set_icon(&places, &exe, &icon) {
+        eprintln!("[vocorum] a shortcut kept its icon: {error}");
+        return;
+      }
+      for old in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
+        let file = old.file_name().to_string_lossy().into_owned();
+        if file.starts_with("taskbar-") && file.ends_with(".ico") && file != name {
+          let _ = std::fs::remove_file(old.path());
+        }
+      }
+    });
+  }
+
+  #[cfg(windows)]
+  pub(super) mod shortcuts {
+    use std::path::{Path, PathBuf};
+    use windows::core::{Interface, HSTRING, PCWSTR};
+    use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CoUninitialize, IPersistFile, CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, STGM_READWRITE};
+    use windows::Win32::UI::Shell::{IShellLinkW, SHChangeNotify, ShellLink, SHCNE_ASSOCCHANGED, SHCNE_UPDATEITEM, SHCNF_FLUSH, SHCNF_IDLIST, SHCNF_PATHW, SLGP_RAWPATH};
+
+    fn text(buffer: &[u16]) -> String {
+      String::from_utf16_lossy(&buffer[..buffer.iter().position(|c| *c == 0).unwrap_or(buffer.len())])
+    }
+
+    fn open(link: &Path) -> windows::core::Result<(IShellLinkW, IPersistFile)> {
+      unsafe {
+        let shell: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER)?;
+        let file: IPersistFile = shell.cast()?;
+        file.Load(&HSTRING::from(link), STGM_READWRITE)?;
+        Ok((shell, file))
+      }
+    }
+
+    fn target(shell: &IShellLinkW) -> String {
+      let mut buffer = [0u16; 1024];
+      let _ = unsafe { shell.GetPath(&mut buffer, std::ptr::null_mut(), SLGP_RAWPATH.0 as u32) };
+      text(&buffer)
+    }
+
+    pub fn icon(shell: &IShellLinkW) -> String {
+      let (mut buffer, mut index) = ([0u16; 1024], 0);
+      let _ = unsafe { shell.GetIconLocation(&mut buffer, &mut index) };
+      text(&buffer)
+    }
+
+    /// Every shortcut in these folders that starts `exe` shows `icon`; Windows hears of those that changed.
+    pub fn set_icon(places: &[PathBuf], exe: &Path, icon_file: &Path) -> windows::core::Result<usize> {
+      let started = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) }.is_ok();
+      let done = each(places, exe, icon_file);
+      if started {
+        unsafe { CoUninitialize() };
+      }
+      done
+    }
+
+    fn each(places: &[PathBuf], exe: &Path, icon_file: &Path) -> windows::core::Result<usize> {
+      let (exe, wanted) = (exe.to_string_lossy().to_lowercase(), icon_file.to_string_lossy().into_owned());
+      let (mut changed, mut failed) = (0, None);
+      for link in places.iter().filter_map(|p| std::fs::read_dir(p).ok()).flatten().flatten().map(|e| e.path()) {
+        if !link.extension().is_some_and(|e| e.eq_ignore_ascii_case("lnk")) {
+          continue;
+        }
+        let Ok((shell, file)) = open(&link) else { continue };
+        if target(&shell).to_lowercase() != exe || icon(&shell) == wanted {
+          continue;
+        }
+        let path = HSTRING::from(link.as_path());
+        let saved = unsafe { shell.SetIconLocation(&HSTRING::from(wanted.as_str()), 0).and_then(|()| file.Save(PCWSTR(path.as_ptr()), true)) };
+        match saved {
+          Ok(()) => {
+            changed += 1;
+            unsafe { SHChangeNotify(SHCNE_UPDATEITEM, SHCNF_PATHW | SHCNF_FLUSH, Some(path.as_ptr().cast()), None) };
+          }
+          Err(error) => failed = Some(error),
+        }
+      }
+      if changed > 0 {
+        unsafe { SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST | SHCNF_FLUSH, None, None) };
+      }
+      failed.map_or(Ok(changed), Err)
+    }
   }
 
   #[cfg(windows)]
@@ -154,8 +293,8 @@ mod imp {
     if !supported() {
       return;
     }
-    let kept = std::fs::read_to_string(file(app)).ok().and_then(|id| known(id.trim()).ok()).filter(|id| *id != IDS[0]);
-    if let Some(id) = kept.or(cfg!(windows).then_some(IDS[0])) {
+    let id = kept(app);
+    if id != IDS[0] || cfg!(windows) {
       show(app, id);
     }
   }
@@ -232,5 +371,50 @@ mod tests {
         assert!(solid * 10 > size * size, "{id} at {size}: {solid} solid pixels");
       }
     }
+  }
+
+  #[test]
+  fn a_shortcuts_icon_holds_the_choice_at_every_size() {
+    let image = image::load_from_memory(include_bytes!("../icons/icon.png")).unwrap();
+    let bytes = imp::ico(&image).unwrap();
+    assert_eq!(bytes[..6], [0, 0, 1, 0, 9, 0]);
+    let read = image::load_from_memory_with_format(&bytes, image::ImageFormat::Ico);
+    // The reader may be left out of this build; the entries are checked by hand either way.
+    assert!(read.is_err() || read.unwrap().width() == 256);
+    for entry in bytes[6..6 + 16 * 9].chunks(16) {
+      let (len, at) = (u32::from_le_bytes(entry[8..12].try_into().unwrap()) as usize, u32::from_le_bytes(entry[12..].try_into().unwrap()) as usize);
+      let picture = image::load_from_memory(&bytes[at..at + len]).unwrap();
+      assert_eq!(picture.width() as u8, entry[0]);
+    }
+  }
+
+  // A shortcut of this program takes the icon and keeps what else it says; another program's is left alone.
+  #[cfg(windows)]
+  #[test]
+  fn only_this_programs_shortcuts_take_the_icon() {
+    use windows::core::{Interface, HSTRING};
+    use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, IPersistFile, CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, STGM_READ};
+    use windows::Win32::UI::Shell::{IShellLinkW, ShellLink};
+    let dir = std::env::temp_dir().join(format!("vocorum-links-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let (ours, theirs, icon) = (std::env::current_exe().unwrap(), std::path::PathBuf::from(r"C:\Windows\notepad.exe"), dir.join("a.ico"));
+    let icon_of = |name: &str| unsafe {
+      let shell: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER).unwrap();
+      shell.cast::<IPersistFile>().unwrap().Load(&HSTRING::from(dir.join(name).as_path()), STGM_READ).unwrap();
+      imp::shortcuts::icon(&shell)
+    };
+    unsafe {
+      let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+      for (name, exe) in [("ours.lnk", &ours), ("theirs.lnk", &theirs)] {
+        let shell: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER).unwrap();
+        shell.SetPath(&HSTRING::from(exe.as_path())).unwrap();
+        shell.cast::<IPersistFile>().unwrap().Save(&HSTRING::from(dir.join(name).as_path()), true).unwrap();
+      }
+    }
+    assert_eq!(imp::shortcuts::set_icon(&[dir.clone()], &ours, &icon).unwrap(), 1);
+    assert_eq!(icon_of("ours.lnk"), icon.to_string_lossy());
+    assert_eq!(icon_of("theirs.lnk"), "");
+    assert_eq!(imp::shortcuts::set_icon(&[dir.clone()], &ours, &icon).unwrap(), 0);
+    let _ = std::fs::remove_dir_all(dir);
   }
 }

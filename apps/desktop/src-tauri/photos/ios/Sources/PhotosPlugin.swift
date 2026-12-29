@@ -78,6 +78,36 @@ struct HapticArgs: Decodable {
   let intensity: Double?
 }
 
+/// Hears when a page takes the microphone itself, and when it loads again. `loads` is told whose page it is.
+private final class Ear {
+  private(set) weak var webview: WKWebView?
+  private var seen: [NSKeyValueObservation] = []
+
+  init(_ webview: WKWebView, holds: @escaping () -> Void, loads: @escaping (String) -> Void) {
+    self.webview = webview
+    // A further hub's page keeps its things in a store named by the hub's id (hubs.rs `store`).
+    var hub = ""
+    if #available(iOS 17, *), let id = webview.configuration.websiteDataStore.identifier {
+      hub = id.uuidString.replacingOccurrences(of: "-", with: "").lowercased()
+    }
+    seen = [
+      webview.observe(\.microphoneCaptureState, options: [.new]) { _, _ in holds() },
+      webview.observe(\.isLoading, options: [.new]) { _, now in if now.newValue == true { loads(hub) } },
+    ]
+  }
+}
+
+struct MicArgs: Decodable {
+  let nonce: String
+  /// The hub whose page asks (mic.rs); empty for his own.
+  let of: String?
+  var name: String { Mic.name(nonce, of: of ?? "") }
+  let news: Channel?
+  let box: String?
+  let filtered: Bool?
+  let from: Int?
+}
+
 struct Item: Encodable {
   let id: String
   let kind: String
@@ -157,6 +187,9 @@ class PhotosPlugin: Plugin {
   private var endings: Endings?
   private(set) static weak var shared: PhotosPlugin?
   private lazy var haptics = Haptics()
+  private lazy var mic = Mic()
+  /// Each page's own microphone, and its loads (Mic.swift).
+  private var ears: [Ear] = []
   private let previews = VideoPreviews()
 
   /// For each page made (Page.swift), and the app's own parts with the first.
@@ -172,6 +205,11 @@ class PhotosPlugin: Plugin {
       // The Simulator build can be read by Web Inspector (layers, paints) for measuring; a phone build cannot.
       if #available(iOS 16.4, *) { webview.isInspectable = true }
       #endif
+      self.ears.removeAll { $0.webview == nil }
+      self.ears.append(Ear(webview, holds: { [weak self] in
+        guard let self else { return }
+        self.mic.page(holds: self.ears.contains { ($0.webview?.microphoneCaptureState ?? .none) != .none })
+      }, loads: { [weak self] in self?.mic.pageGone($0) }))
       _ = Page(webview) { [weak self] in _ = self?.haptics.play("light", intensity: nil) }
       if self.memory != nil { return }
       // Heard by the app's Rust side (Photos::listen), which tells the hub.
@@ -824,6 +862,69 @@ class PhotosPlugin: Plugin {
     DispatchQueue.main.async {
       self.haptics.prepare(args.kind)
       invoke.resolve()
+    }
+  }
+
+  // MARK: the microphone (Mic.swift; mic_* in src/mic.rs)
+
+  private func take(_ invoke: Invoke) -> MicArgs? {
+    guard let args = try? invoke.parseArgs(MicArgs.self), Mic.known(args.nonce) else {
+      invoke.reject("That is no recording.")
+      return nil
+    }
+    return args
+  }
+
+  private struct Of: Decodable { let of: String? }
+  private func hub(_ invoke: Invoke) -> String { (try? invoke.parseArgs(Of.self))?.of ?? "" }
+
+  @objc public func micStart(_ invoke: Invoke) {
+    guard let args = take(invoke) else { return }
+    guard let news = args.news else { return invoke.reject("Nobody hears that recording.") }
+    mic.start(args.name, box: String((args.box ?? "").prefix(2000)), filtered: args.filtered ?? false) { news.send($0 as JsonObject) }
+    invoke.resolve()
+  }
+
+  @objc public func micStop(_ invoke: Invoke) {
+    guard let args = take(invoke) else { return }
+    mic.stop(args.name) { end in
+      switch end {
+      case .success(let facts): invoke.resolve(facts)
+      case .failure(let refusal): invoke.reject(refusal.why)
+      }
+    }
+  }
+
+  @objc public func micCancel(_ invoke: Invoke) {
+    guard let args = take(invoke) else { return }
+    mic.cancel(args.name)
+    invoke.resolve()
+  }
+
+  @objc public func micHave(_ invoke: Invoke) {
+    guard let args = take(invoke) else { return }
+    mic.have(args.name)
+    invoke.resolve()
+  }
+
+  @objc public func micPageGone(_ invoke: Invoke) {
+    mic.pageGone(hub(invoke))
+    invoke.resolve()
+  }
+
+  @objc public func micForget(_ invoke: Invoke) {
+    mic.forget(hub(invoke)) { invoke.resolve() }
+  }
+
+  @objc public func micLeft(_ invoke: Invoke) {
+    mic.left(hub(invoke)) { invoke.resolve(["takes": $0]) }
+  }
+
+  @objc public func micRead(_ invoke: Invoke) {
+    guard let args = take(invoke) else { return }
+    mic.read(args.name, from: args.from ?? 0) { sound in
+      guard let sound else { return invoke.reject("That recording is no longer on this device.") }
+      invoke.resolve(["bytes": sound.base64EncodedString()])
     }
   }
 

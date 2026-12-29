@@ -218,6 +218,8 @@ pub fn store(id: &str) -> Option<[u8; 16]> {
 
 /// The list or something in it changed: every page asks again.
 pub fn changed(app: &AppHandle) {
+  #[cfg(desktop)]
+  crate::badge::recount(app);
   if can() {
     for home in shell(app).all() {
       home.eval("window.dispatchEvent(new Event('vocorum-hubs'))");

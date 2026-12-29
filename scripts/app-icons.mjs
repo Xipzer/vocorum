@@ -104,7 +104,8 @@ const FINISHES = {
       defs: grad('t', Array.isArray(c.tile) ? diagonal : [0.25, 0, 0.75, 1], [[0, mix(start, W, 0.12)], [0.5, tile], [1, mix(end, K, 0.16)]]) +
         `<radialGradient id="s" cx="14" cy="3" r="34" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="${W}" stop-opacity="0.24"/><stop offset="1" stop-color="${W}" stop-opacity="0"/></radialGradient>` +
         r + inkSpan('i', [[0, mix(c.ink, W, 0.4)], [0.38, c.ink], [0.72, mix(c.ink, foot, 0.55)], [1, foot]]) + (picture ? '' : shadow(tile, 0.45)),
-      ground: square(rx, 'url(#t)') + square(rx, 'url(#s)') + edge,
+      ground: square(rx, 'url(#t)') + square(rx, 'url(#s)'),
+      edge,
       mark: picture ? softShadow(tile, 0.45) + MARK('url(#i)') : `<g filter="url(#d)">${MARK('url(#i)')}</g>`,
     }
   },
@@ -114,7 +115,8 @@ const FINISHES = {
       defs: grad('t', [0.15, 0, 0.85, 1], [[0, '#fbfcff'], [0.4, '#d3d6e0'], [0.62, '#b3b8c8'], [1, '#e9ebf1']]) +
         grad('s', [0, 0, 0, 1], [[0, W, 0.5], [1, W, 0]]) + r +
         inkSpan('i', [[0, mix(c.ink, W, 0.28)], [0.55, c.ink], [1, mix(c.ink, K, 0.22)]]) + (picture ? '' : shadow('#8a90a6', 0.5)),
-      ground: square(rx, 'url(#t)') + sky(rx) + edge,
+      ground: square(rx, 'url(#t)') + sky(rx),
+      edge,
       mark: picture ? softShadow('#8a90a6', 0.5) + MARK('url(#i)') : `<g filter="url(#d)">${MARK('url(#i)')}</g>`,
     }
   },
@@ -148,15 +150,17 @@ export function iosLayers(c) {
 
 /** A choice's tile and mark, without the <svg> around them. `rx` rounds the ground (and its rim);
  * `flat` draws a finished choice in its flat colours, for the small sizes; `picture` draws it for a
- * browser to show as an image (web/public), with no filter. */
-export function tileBody(c, rx = 0, flat = false, picture = false) {
+ * browser to show as an image (web/public), with no filter; `disc` draws it to be cut to a
+ * circle: the mark that much lower, and no rim, which follows the corners of a square. */
+export function tileBody(c, rx = 0, flat = false, picture = false, disc = 0) {
+  const lower = (mark) => disc ? `<g transform="translate(0 ${disc})">${mark}</g>` : mark
   if (!c.finish || flat) {
     const wash = !flat && Array.isArray(c.tile) && grad('g', diagonal, [[0, c.tile[0]], [1, c.tile[1]]])
     const ground = wash ? `<defs>${wash}</defs>${square(rx, 'url(#g)')}` : square(rx, baseColour(c.tile))
-    return `${ground}\n  ${MARK(c.ink)}`
+    return `${ground}\n  ${lower(MARK(c.ink))}`
   }
   const f = FINISHES[c.finish](c, rx, picture)
-  return `<defs>${f.defs}</defs>\n  ${f.ground}\n  ${f.mark}`
+  return `<defs>${f.defs}</defs>\n  ${f.ground}${disc ? '' : f.edge ?? ''}\n  ${lower(f.mark)}`
 }
 /** The mark alone with its finish (no ground), for iOS's dark appearance. */
 export const markBody = (c) => {

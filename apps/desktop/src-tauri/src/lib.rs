@@ -10,6 +10,8 @@ mod approval;
 mod away;
 mod begun;
 mod bundles;
+#[cfg(desktop)]
+mod badge;
 #[cfg(feature = "dock")]
 mod dock;
 #[cfg(target_os = "macos")]
@@ -45,6 +47,7 @@ mod homes;
 mod in_order;
 mod hubs;
 mod hub;
+mod mic;
 mod page;
 #[cfg(any(target_os = "ios", test))]
 mod parts;
@@ -1299,15 +1302,11 @@ fn tray(app: &AppHandle) -> tauri::Result<()> {
   }
   use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
   use tauri_plugin_autostart::ManagerExt;
-  #[cfg(target_os = "macos")]
-  let icon = tauri::image::Image::from_bytes(include_bytes!("../icons/tray-template.png"))?;
-  #[cfg(target_os = "windows")]
-  let icon = tauri::image::Image::from_bytes(include_bytes!("../icons/tray-windows.png"))?;
-  #[cfg(not(any(target_os = "macos", target_os = "windows")))]
-  let icon = app.default_window_icon().cloned().ok_or(tauri::Error::InvalidIcon(std::io::Error::other("no icon")))?;
+  // The bare mark, never the chosen app icon; with a red dot while something waits (badge.rs).
+  let (icon, template) = badge::tray_image(badge::Dot::None, true);
   TrayIconBuilder::with_id("tray")
-    .icon(icon)
-    .icon_as_template(cfg!(target_os = "macos"))
+    .icon(tauri::image::Image::from_bytes(icon)?)
+    .icon_as_template(template)
     .tooltip(app_name(app))
     .menu(&tray_menu(app)?)
     .show_menu_on_left_click(cfg!(target_os = "macos"))
@@ -1325,6 +1324,11 @@ fn tray(app: &AppHandle) -> tauri::Result<()> {
       }
     })
     .build(app)?;
+  #[cfg(windows)]
+  {
+    badge::redraw(app);
+    badge::watch(app);
+  }
   Ok(())
 }
 
@@ -1652,7 +1656,8 @@ pub fn run() {
     builder = builder
       .plugin(tauri_plugin_autostart::Builder::new().args([HIDDEN]).build())
       .plugin(tauri_plugin_updater::Builder::new().build())
-      .plugin(tauri_plugin_clipboard_manager::init());
+      .plugin(tauri_plugin_clipboard_manager::init())
+      .plugin(badge::plugin());
   }
   #[cfg(target_os = "ios")]
   {
@@ -1691,6 +1696,13 @@ pub fn run() {
       pair_by_code,
       pair_advanced,
       photos::scan_qr,
+      mic::mic_start,
+      mic::mic_stop,
+      mic::mic_cancel,
+      mic::mic_have,
+      mic::mic_forget,
+      mic::mic_left,
+      mic::mic_read,
       sign_in,
       sign_in::sign_in_page,
       sign_in::sign_in_next,
@@ -1978,7 +1990,10 @@ pub fn run() {
         page::front(&shell(app).front())
       }
       #[cfg(windows)]
-      RunEvent::WindowEvent { event: WindowEvent::ScaleFactorChanged { .. }, .. } => app_icons::restore(app),
+      RunEvent::WindowEvent { event: WindowEvent::ScaleFactorChanged { .. }, .. } => {
+        app_icons::restore(app);
+        badge::redraw(app);
+      }
       #[cfg(mobile)]
       RunEvent::WindowEvent { label, event: WindowEvent::Resumed, .. } if label == MAIN => {
         sign_in::back();

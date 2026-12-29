@@ -148,6 +148,7 @@ fn gone(webview: &Webview, cause: String, by_app: bool) {
   let webview = webview.clone();
   // Not from inside the web view's own callback: the reload goes through the event loop.
   tauri::async_runtime::spawn(async move {
+    crate::mic::page_gone(&home).await;
     match step {
       None => {
         eprintln!("[vocorum] the app took the page away; loading the page anew");

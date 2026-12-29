@@ -21,7 +21,6 @@ const mac = arg('mac', 'mac')
 const app = arg('app', '~/vocorum-staging.noindex/ios-sim/VocorumSimulator.app')
 const BUNDLE = 'dev.xipz.vocorum'
 const DIR = '/tmp/vocorum-ios-strokes'
-const HEAVY = '/usr/bin/lockf -k "$HOME/vocorum-staging.noindex/heavy.lock"'
 const ssh = (script: string) => execFileSync('ssh', ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10', mac, '/bin/bash', '-s'], { input: `set -euo pipefail\nexport PATH=/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin\n${SIM_INSTALL}\n${script}\n`, encoding: 'utf8', maxBuffer: 64 << 20 })
 
 let failed = 0
@@ -106,11 +105,11 @@ try {
   ssh(`
     cd ${DIR}
     xcodegen generate -q </dev/null
-    ${HEAVY} xcodebuild build-for-testing -project Strokes.xcodeproj -scheme Strokes -destination 'generic/platform=iOS Simulator' -derivedDataPath dd CODE_SIGNING_ALLOWED=NO </dev/null >build.log 2>&1 || { grep error: build.log | head -5 >&2; exit 1; }
+    heavy xcodebuild build-for-testing -project Strokes.xcodeproj -scheme Strokes -destination 'generic/platform=iOS Simulator' -derivedDataPath dd CODE_SIGNING_ALLOWED=NO </dev/null >build.log 2>&1 || { grep error: build.log | head -5 >&2; exit 1; }
     runtime=$(xcrun simctl list runtimes -j | /usr/bin/python3 -c "import json, sys; r = [x for x in json.load(sys.stdin)['runtimes'] if x['isAvailable'] and x['platform'] == 'iOS']; print(sorted(r, key=lambda x: x['version'])[-1]['identifier'])")
     udid=$(xcrun simctl create "Vocorum strokes $$" com.apple.CoreSimulator.SimDeviceType.iPad-Pro-13-inch-M4-16GB "$runtime")
     echo "$udid" > udid
-    ${HEAVY} xcrun simctl bootstatus "$udid" -b >/dev/null
+    heavy xcrun simctl bootstatus "$udid" -b >/dev/null
     sim_app_install "$udid" ${app} ${BUNDLE}
   `)
   held('upright')

@@ -353,8 +353,7 @@ try {
     runtime=$(xcrun simctl list runtimes -j | /usr/bin/python3 -c "import json, sys; r = [x for x in json.load(sys.stdin)['runtimes'] if x['isAvailable'] and x['platform'] == 'iOS']; print(sorted(r, key=lambda x: x['version'])[-1]['identifier'])")
     udid=$(xcrun simctl create ${JSON.stringify(device)} com.apple.CoreSimulator.SimDeviceType.iPhone-17 "$runtime")
     echo "$udid" > udid
-    xcrun simctl boot "$udid"
-    xcrun simctl bootstatus "$udid" -b >/dev/null
+    heavy xcrun simctl bootstatus "$udid" -b >/dev/null
     xcrun simctl addmedia "$udid" vocorum-test-png.png vocorum-test-heic.heic vocorum-test-video.mp4 preview-source.mp4 preview-long.mp4 preview-long-2.mp4
     sim_app_install "$udid" ${app} ${BUNDLE}
     xcrun simctl privacy "$udid" grant photos ${BUNDLE}

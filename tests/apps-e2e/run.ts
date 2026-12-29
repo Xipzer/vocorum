@@ -114,6 +114,12 @@ try {
   })
   if (paired && run) {
     const page: AppRun = run
+    // At each start, and beside the page: a fault there ended 0.2.100 a second after it had opened.
+    if (win) await check('his icon is on the shortcut that starts the app, and the app goes on', async () => {
+      await until('the icon', async () => /taskbar-[^\\]+\.ico/.test(win.shortcutIcon(page.profile!)), 20_000)
+      if (!await page.eval<boolean>(`Boolean(document.querySelector('.sidebar'))`)) throw new Error('the page is gone')
+      return path.win32.basename(win.shortcutIcon(page.profile!))
+    })
     await page.eval(`location.hash = '#/c/${channel.id}'`)
     await check('sends a message', async () => {
       const text = `e2e sent ${tag}`

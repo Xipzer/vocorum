@@ -11,21 +11,26 @@ const dest = path.resolve(import.meta.dirname, '../src-tauri/icons')
 const paint = (source, size, file) => sharp(Buffer.from(source)).resize(size, size).ensureAlpha().png().toFile(file)
 
 // A transparent icon crops the original tile to a one-pixel margin at 16px.
-const side = INK_BOX.width * 16 / 14
-const box = `${INK_BOX.x + (INK_BOX.width - side) / 2} ${INK_BOX.y + (INK_BOX.height - side) / 2} ${side} ${side}`
-// Centre the dot inside the V with one pixel of clearance from each arm at 16px.
-const cy = 17.5, gap = side / 16, r = 8.045 - 0.5146 * (cy - 14) - gap
-const dot = `<circle cx="24" cy="${cy}" r="${r.toFixed(3)}" fill="#ff4d5e"/>`
-const alone = (ink, n, extra = '') => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${box}" width="${n}" height="${n}">${MARK(ink)}${extra}</svg>`
-const tray = (ink, extra = '') => alone(ink, 44, extra)
+const MARGIN = INK_BOX.width * 16 / 14
+const box = (side) => `${INK_BOX.x + (INK_BOX.width - side) / 2} ${INK_BOX.y + (INK_BOX.height - side) / 2} ${side} ${side}`
+// The tray's dot in the opening of the V: a quarter of the picture wide, its middle on whole pixels, so it is as sharp
+// as the size allows and stands a pixel or more from each arm.
+const dot = (n, side) => `<circle cx="24" cy="${(INK_BOX.y + (INK_BOX.height - side) / 2 + Math.ceil(n * 5 / 16 - 0.5) * side / n).toFixed(3)}" r="${(side / 8).toFixed(3)}" fill="#f23f43"/>`
+const alone = (ink, n, extra = '', side = MARGIN) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${box(side)}" width="${n}" height="${n}">${MARK(ink)}${extra}</svg>`
 
-// The app icon on Windows and Linux: the same mark, white on a transparent ground, with the tray's
-// 1/16 margin on each side (1.5px at 24, 3px at 48): Windows draws app icons to the edge of their
-// box, as Discord's own mark does. A Mac's .icns is the default tile (below). The installers' .ico
-// and .icns are written here from PNGs, without cargo. The web
-// app's favicon and PWA icons keep the tile (a maskable icon needs its own ground).
-const png = (n) => sharp(Buffer.from(alone('white', n))).ensureAlpha().png().toBuffer()
-// A tile with its corners rounded as the taskbar and the Dock show it, `inset` units of margin round it.
+// The app icon on Windows and Linux, as Discord's: the chosen tile cut to a circle, filling its box
+// (the taskbar, the window, the installer and the Start menu). The default choice is icon.png, .ico and
+// the sizes below; the others are alt/<id>.png. A Mac's .icns is the default tile with the Dock's
+// margin (below). The installers' .ico and .icns are written here from PNGs, without cargo. The web
+// app's favicon and PWA icons keep the tile (a maskable icon needs its own ground). The tray keeps
+// the bare mark (at the end), as Discord's does.
+// A V centred by its box looks too high in a circle, and one with its ends and foot equally far from the
+// edge (3 units lower) too low. Of 1, 1.5 and 2 side by side, 2 looks centred.
+const DROP = 2
+const circleOf = (c, n) => circle(tileBody(c, 0, n <= 32, false, DROP), n)
+const circle = (tile, n) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="${n}" height="${n}"><defs><clipPath id="round"><circle cx="24" cy="24" r="24"/></clipPath></defs><g clip-path="url(#round)">${tile}</g></svg>`
+const png = (n) => sharp(Buffer.from(circleOf(COLOURWAYS[0], n))).ensureAlpha().png().toBuffer()
+// A tile with its corners rounded as the Dock shows it, `inset` units of margin round it.
 const rounded = (tile, n, inset) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${-inset} ${-inset} ${48 + 2 * inset} ${48 + 2 * inset}" width="${n}" height="${n}"><defs><clipPath id="tile"><rect width="48" height="48" rx="10.8"/></clipPath></defs><g clip-path="url(#tile)">${tile}</g></svg>`
 function ico(images) {
   const head = Buffer.alloc(6 + 16 * images.length)
@@ -94,8 +99,8 @@ if (!process.argv.includes('--tray')) {
   // - iPhone and iPad: an alternate icon set AppIcon-<id> (the build copies each into the Xcode project;
   //   the app switches by that name). No dark image, so a choice looks the same in both appearances;
   //   tinted is its mark in white on black, as the default's.
-  // - Computers: the tile with its corners rounded, for the taskbar and windows (alt/<id>.png), and on
-  //   a Mac with the margin Dock icons keep (alt/<id>-mac.png). The app shows it while it runs.
+  // - Computers: the tile as a circle, for the taskbar and windows (alt/<id>.png), and on a Mac with
+  //   its corners rounded and the margin Dock icons keep (alt/<id>-mac.png). The app shows it while it runs.
   // src/app_icons_list.rs is written from the same list, so the app knows the ids it was built with.
   for (const old of (await fs.readdir(path.join(dest, 'ios'))).filter((d) => d.startsWith('AppIcon-'))) await fs.rm(path.join(dest, 'ios', old), { recursive: true })
   await fs.rm(path.join(dest, 'alt'), { recursive: true, force: true })
@@ -128,7 +133,7 @@ if (!process.argv.includes('--tray')) {
     }
     const tile = await tileOf(id)
     await iosSet(id, tile)
-    await sharp(Buffer.from(rounded(tile, 256, 0))).ensureAlpha().png().toFile(path.join(dest, 'alt', `${id}.png`))
+    await sharp(Buffer.from(circleOf(COLOURWAYS.find((c) => c.id === id), 256))).ensureAlpha().png().toFile(path.join(dest, 'alt', `${id}.png`))
     // A Dock icon's tile is 824 of its 1024 square.
     await sharp(Buffer.from(rounded(tile, 512, (48 * (1024 / 824) - 48) / 2))).ensureAlpha().png().toFile(path.join(dest, 'alt', `${id}-mac.png`))
   }
@@ -182,10 +187,29 @@ pub fn image(id: &str) -> Option<&'static [u8]> {
 `,
   )
 }
-// Windows: a white mark. macOS: a template is only an alpha mask, and the system supplies the colour.
-await paint(tray('white'), 44, path.join(dest, 'tray-windows.png'))
-await paint(tray('black'), 44, path.join(dest, 'tray-template.png'))
+// The count waiting, over the taskbar button on Windows (the app's overlay icon): Discord's red badge,
+// 1 to 9, and 10 for more ("9+"). Painted once here, so the app draws no text itself.
+if (!process.argv.includes('--tray')) {
+  await fs.rm(path.join(dest, 'badge'), { recursive: true, force: true })
+  await fs.mkdir(path.join(dest, 'badge'), { recursive: true })
+  for (let i = 1; i <= 10; i++) {
+    const text = i > 9 ? '9+' : String(i)
+    const badge = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32"><circle cx="16" cy="16" r="16" fill="#f23f43"/><text x="16" y="16" dy="0.36em" text-anchor="middle" font-family="Segoe UI, DejaVu Sans, Arial, sans-serif" font-weight="700" font-size="${i > 9 ? 15 : 20}" fill="#fff">${text}</text></svg>`
+    await paint(badge, 32, path.join(dest, 'badge', `${i}.png`))
+  }
+}
+const tray = (ink, waits, n, file, side = MARGIN) => paint(alone(ink, n, waits ? dot(n, side) : '', side), n, path.join(dest, file))
+// Linux: a white mark. macOS: a template is only an alpha mask, and the system supplies the colour.
+await tray('white', false, 44, 'tray-windows.png')
+await tray('black', false, 44, 'tray-template.png')
 // While something waits: the same mark with a red dot. A template cannot carry colour, so macOS shows
 // these as ordinary images: the white one on a dark menu bar, the black one on a light one.
-await paint(tray('white', dot), 44, path.join(dest, 'tray-windows-dot.png'))
-await paint(tray('black', dot), 44, path.join(dest, 'tray-light-dot.png'))
+await tray('white', true, 44, 'tray-windows-dot.png')
+await tray('black', true, 44, 'tray-light-dot.png')
+// Windows draws a tray icon at one of these sizes, by the screen's scale (100 to 300 per cent): each is painted for
+// itself, white for a dark taskbar and black for a light one. From edge to edge: with the margin it is 14 by 12 at 100
+// per cent, less than the icons it stands beside (14 to 16 high), and Discord's is 16 wide too.
+await fs.mkdir(path.join(dest, 'tray'), { recursive: true })
+for (const ink of ['white', 'black']) for (const waits of [false, true]) {
+  for (const n of [16, 20, 24, 28, 32, 40, 48]) await tray(ink, waits, n, `tray/${ink}${waits ? '-dot' : ''}-${n}.png`, INK_BOX.width)
+}

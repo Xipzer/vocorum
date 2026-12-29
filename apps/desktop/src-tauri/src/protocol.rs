@@ -393,6 +393,10 @@ fn features_on(os: &str) -> Vec<&'static str> {
   if os != "linux" || crate::app_icons::supported() {
     words.push(crate::app_icons::FEATURE);
   }
+  // "mic": mic_start and its kin record a voice note in the app, off the page's thread (mic.rs, Mic.swift).
+  if os == "ios" {
+    words.push("mic");
+  }
   words
 }
 
@@ -990,6 +994,7 @@ mod tests {
     let mut was = vec!["upload-pieces", "photos", "keyboard", "status-tap", "haptics", "photos-pick", "resumed", "keyboard-overlay", "keyboard-moving", "workspace", "workspace-sites", "photos-edit", "pair-code", "pair-advanced", "scan", "viewport", "hub-fresh", "step-up", "hub-socket", "alerts", "alerts-over", "line-back", "photos-video", "native-moves", "away-files", "away-left", "left-keep", "photos-ready", "photos-keep", "photos-size", "app-icon", "add-computer", "close-local-access", "export-file", "workspace-films", "sign-in-page", "connect-link", "ui-caught", "trial-in-front"];
     was.sort();
     was.extend(["app-lock", "dock-answer"]);
+    was.push("mic");
     was.extend(cfg!(feature = "dock").then_some("dock"));
     was.sort();
     assert_eq!(ios, was);

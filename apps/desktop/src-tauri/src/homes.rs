@@ -478,6 +478,7 @@ impl Home {
   /// the old device first, while its key still exists, then the keys go. Log Out once kept the key for
   /// a one-click sign-in, and pairing again then left the old device listed and active beside the new.
   pub async fn let_go(&self, hub: &Hub) {
+    crate::mic::left_hub(self).await;
     if let Err(error) = hub.retire().await {
       eprintln!("[vocorum] the hub kept the old device {}: {}", hub.config.device_id, error.message());
     }

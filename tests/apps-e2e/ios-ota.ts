@@ -145,8 +145,7 @@ try {
     runtime=$(xcrun simctl list runtimes -j | /usr/bin/python3 -c "import json, sys; r = [x for x in json.load(sys.stdin)['runtimes'] if x['isAvailable'] and x['platform'] == 'iOS']; print(sorted(r, key=lambda x: x['version'])[-1]['identifier'])")
     udid=$(xcrun simctl create ${JSON.stringify(`Vocorum test ota ${process.pid}`)} com.apple.CoreSimulator.SimDeviceType.iPhone-17 "$runtime")
     echo "$udid" > udid
-    xcrun simctl boot "$udid"
-    xcrun simctl bootstatus "$udid" -b >/dev/null
+    heavy xcrun simctl bootstatus "$udid" -b >/dev/null
     sim_app_install "$udid" ${app} ${BUNDLE}
     echo "$runtime"
   `).trim()

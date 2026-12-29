@@ -87,6 +87,9 @@ export function installWindows(installer: string) {
   return ps(`(Get-Item ${quote(installed)}).VersionInfo.ProductVersion`)
 }
 
+/** The picture the app's shortcut in a test profile has now, a path. */
+export const shortcutIcon = (profile: string) => ps(`(New-Object -ComObject WScript.Shell).CreateShortcut(${quote(`${work}\\${path.basename(profile)}\\shortcuts\\Vocorum.lnk`)}).IconLocation`)
+
 // Removes what the test put on the PC. The installed app, its notifications and its
 // saved keys are removed only when the test installed them.
 export function cleanWindows() {
@@ -120,6 +123,8 @@ if (${app ? '$true' : '$false'}) { [W.U]::EnumWindows({ param($h, $l) $q = 0; [v
 export async function launchWindows({ link, env = {}, profile }: { link: string; env?: Record<string, string>; profile?: string }): Promise<AppRun> {
   const port = 9300 + Math.floor(Math.random() * 500)
   const dataDir = profile ? execFileSync('wslpath', ['-w', profile], { encoding: 'utf8' }).trim() : `${work}\\profile-${port}`
+  // The app's own shortcut, as the installer puts one in the Start menu: a test profile has it in its folder.
+  if (!profile) ps(`New-Item -ItemType Directory -Force ${quote(`${dataDir}\\shortcuts`)} | Out-Null; $s = (New-Object -ComObject WScript.Shell).CreateShortcut(${quote(`${dataDir}\\shortcuts\\Vocorum.lnk`)}); $s.TargetPath = ${quote(program)}; $s.Save()`)
   const pid = start(profile ? null : link, { WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port}`, ...env }, dataDir)
   const bridge: ChildProcessWithoutNullStreams = spawn(toWsl(node), [`${work}\\windows-bridge.mjs`, String(port)], { cwd: '/mnt/c' })
   const answers = new Map<number, (m: { value?: unknown; error?: string }) => void>()

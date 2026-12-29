@@ -69,13 +69,13 @@ export async function handsIos() {
   // Without holding this process up: the hub is in it, and the app is on its line.
   const later = (script: string) => {
     const all = promisify(execFile)('ssh', [...options, host, '/bin/bash', '-s'], { encoding: 'utf8', maxBuffer: 64 << 20 })
-    all.child.stdin!.end(`set -euo pipefail\nexport PATH=/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin\ncd ${T}; udid=$(cat udid); cd strokes\n${script}\n`)
+    all.child.stdin!.end(`set -euo pipefail\nexport PATH=/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin\n${SIM_INSTALL}\ncd ${T}; udid=$(cat udid); cd strokes\n${script}\n`)
     return all.then((r) => r.stdout.trim())
   }
   const files = execFileSync('tar', ['-cf', '-', '-C', path.join(import.meta.dirname, 'ios-strokes'), '.'])
   execFileSync('ssh', [...options, host, `rm -rf ${T}/strokes; mkdir -p ${T}/strokes; tar -xf - -C ${T}/strokes`], { input: files })
   await later(`xcodegen generate -q </dev/null
-    /usr/bin/lockf -k "$HOME/vocorum-staging.noindex/heavy.lock" xcodebuild build-for-testing -project Strokes.xcodeproj -scheme Strokes -destination 'generic/platform=iOS Simulator' -derivedDataPath dd CODE_SIGNING_ALLOWED=NO </dev/null >build.log 2>&1 || { grep error: build.log | head -5 >&2; exit 1; }`)
+    heavy xcodebuild build-for-testing -project Strokes.xcodeproj -scheme Strokes -destination 'generic/platform=iOS Simulator' -derivedDataPath dd CODE_SIGNING_ALLOWED=NO </dev/null >build.log 2>&1 || { grep error: build.log | head -5 >&2; exit 1; }`)
   return (test: string, env = '') => later(`${env} xcodebuild test-without-building -project Strokes.xcodeproj -scheme Strokes -destination "id=$udid" -derivedDataPath dd -only-testing:Strokes/Strokes/${test} </dev/null >test.log 2>&1 || { grep -E 'error:' test.log | head -5 >&2; exit 1; }
     grep -oE '^PRESSED .*' test.log || true`)
 }

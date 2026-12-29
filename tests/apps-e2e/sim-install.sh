@@ -5,6 +5,7 @@
 # Nothing here opens the microphone or asks for it.
 #   sim_app_install <udid> <app path> <bundle id>
 #   sim_mic_deny <udid> <bundle id>          (an app that is built in, Safari: no install)
+#   heavy <command ...>                      (a Simulator's start, or a build)
 
 sim_mic_deny() {
   local udid=$1 bundle=$2 db v
@@ -18,4 +19,10 @@ sim_mic_deny() {
 sim_app_install() {
   xcrun simctl install "$1" "$2" || { echo "the app could not be installed in the Simulator: not run" >&2; exit 1; }
   sim_mic_deny "$1" "$3"
+}
+
+# One at a time on a Mac that has the folder for the lock; at once on any other.
+heavy() {
+  local lock=$HOME/vocorum-staging.noindex/heavy.lock
+  if [ -d "${lock%/*}" ]; then lockf -k "$lock" "$@"; else "$@"; fi
 }
