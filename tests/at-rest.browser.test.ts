@@ -105,7 +105,7 @@ test.skipIf(!behaviour)('what waits for him in another chat is counted on the wa
   await settled(p)
   const { drawn } = await tell(p, [2, 3, 4].map((i) => say.session(say.thread(i), { state: 'waiting' })))
   await expect.poll(() => badge.textContent()).toBe(String(was + 4))
-  expect(await p.title()).toMatch(new RegExp(`^\\(\\d+\\) `))
+  await expect.poll(() => p.title()).toMatch(new RegExp(`^\\(\\d+\\) `))
   // The marks that count him, some fifty parts each time, and not the app with its chat and its lists (two hundred).
   expect(drawn['SESSION_STATE']).toBeLessThan(200)
   await p.context().close()

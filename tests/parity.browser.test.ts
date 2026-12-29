@@ -117,8 +117,8 @@ test.skipIf(!ready)('the app icon and tab title follow the same inbox count with
   await p.locator('.messages .message').last().waitFor()
   await expect.poll(async () => (await last()) !== undefined && (await last()) === ((await inbox()) || null), { timeout: 15_000 }).toBe(true)
   const before = await inbox()
+  await expect.poll(() => p.title()).toContain(`#${demo.website.name}`)
   const place = (await p.title()).replace(/^\(\d+\) /, '')
-  expect(place).toContain(`#${demo.website.name}`)
   await demo.kimaki.send(`<@${t.config.ownerUserId}> one more thing.`)
   await expect.poll(last, { timeout: 15_000 }).toBe(before + 1)
   expect(await inbox()).toBe(before + 1)
@@ -132,7 +132,7 @@ test.skipIf(!ready)('the app icon and tab title follow the same inbox count with
   expect(await icon('agents')).toBe(robot)
   await p.waitForTimeout(300)
   expect(await last()).toBe(await inbox())
-  expect(await p.title()).toBe(`(${await inbox()}) ${place}`)
+  await expect.poll(async () => await p.title() === `(${await inbox()}) ${place}`).toBe(true)
   await p.context().close()
 }, 45_000)
 

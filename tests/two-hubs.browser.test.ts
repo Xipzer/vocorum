@@ -59,6 +59,7 @@ check('one hub: the rail and the title are as without the feature, and the plus 
   for (const feature of [false, true]) {
     const { p } = await app(IPAD, { feature, places: [ATTIC] })
     await fold.go(p, '')
+    await expect.poll(() => p.title()).toContain('| ')
     seen.push({ title: await p.title(), tiles: await p.locator('.rail .rail-item').evaluateAll((all) => all.map((el) => el.getAttribute('aria-label')).filter((l) => l !== 'Add another Vocorum' && l !== 'Add a Server')), hubs: await p.locator('.rail-hub').count() })
     if (feature) {
       const plus = p.locator('.rail').getByRole('button', { name: /^Add a/ })
@@ -80,7 +81,7 @@ check('two hubs: the rail shows both by name, with the count and the call of the
   await hubs.waitFor()
   expect(await hubs.locator('.rail-hub-name').allInnerTexts()).toEqual(['Attic', 'Studio'])
   expect(await hubs.locator('[aria-current="true"]').innerText()).toContain('Attic')
-  expect(await p.title()).toMatch(/\| Attic$/)
+  await expect.poll(() => p.title()).toMatch(/\| Attic$/)
   await hubs.getByRole('button', { name: 'Studio, 3 unread', exact: true }).waitFor()
   await tell(p, [ATTIC, { ...STUDIO, unread: 0, call: true }])
   await hubs.getByRole('button', { name: 'Studio, in a call', exact: true }).click()
@@ -88,7 +89,7 @@ check('two hubs: the rail shows both by name, with the count and the call of the
   // Left in the app, the one that stays looks as an app with one hub.
   await tell(p, [ATTIC])
   await hubs.waitFor({ state: 'detached' })
-  expect(await p.title()).not.toContain('Attic')
+  await expect.poll(() => p.title()).not.toContain('Attic')
   await p.context().close()
 })
 
