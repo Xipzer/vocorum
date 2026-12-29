@@ -1,4 +1,5 @@
 import { fileWords } from './file-words.ts'
+import { linesOfToday } from './old-lines.ts'
 import { runWords } from './run-words.ts'
 import { withoutLines } from './source-line.ts'
 import { spoilerSpans } from './spoiler-text.ts'
@@ -46,6 +47,6 @@ export function messagePreview(row: { id: string; authorId: string; content: str
 type Attachments = NonNullable<Parameters<typeof fileWords>[0]['attachments']>
 /** The part of it that an edit changes. */
 export function previewWords(m: { content?: string | null; attachments?: Attachments; components?: unknown[]; flags?: number }) {
-  const content = previewText(runWords(m.components, m.content ?? '')), carries = content.trim() ? '' : fileWords(m)
+  const content = previewText(runWords(m.components, linesOfToday(m.content ?? ''))), carries = content.trim() ? '' : fileWords(m)
   return { content, attachments: m.attachments?.length ?? 0, ...(carries && { carries }) }
 }

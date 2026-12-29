@@ -97,6 +97,7 @@ import { PROJECTS_FEATURE, PROJECT_REGISTRATION_FEATURE } from './machine-projec
 import { CONNECT_FEATURE, CONNECT_OFF } from './connect.ts'
 import { PASSES_FEATURE, withoutPass } from './passes.ts'
 import type { KeptRows } from 'discord-digital-twin/src/kept-rows'
+import { asOfToday } from './old-lines.ts'
 import { messagePreview } from './preview-text.ts'
 import { ADMIN_MACHINE } from './admin.ts'
 import { DM_CALL_FEATURE } from './dm-calls.ts'
@@ -1791,7 +1792,7 @@ export class ClientApi {
       api.mentions = [...api.mentions, ...mentioned(row).flatMap((id) => (authors.has(id) && !listed.has(id) ? [userToAPI(authors.get(id)!)] : []))]
       return { ...api, ...(summary.size > 0 && { reactions_summary: [...summary.values()] }), ...origins.get(row.id), ...(carriers.has(row.id) && { board_carrier: true }), ...inboxes.get(row.id) }
     })))
-    return Promise.all(messages.map(async (message) => asRead(this.hub, v.userId, await this.hub.merged.told(message))))
+    return Promise.all(messages.map(async (message) => asRead(this.hub, v.userId, await this.hub.merged.told(asOfToday(message)))))
   }
 
   // Each picture's colours, drawn in its place until it is there (attachments.ts). Never a spoiler's. Nor by the id

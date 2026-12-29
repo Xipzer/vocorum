@@ -10,6 +10,7 @@ import { callOf } from './dm-calls.ts'
 import { componentText } from './message-words.ts'
 import { asIndexed, asTyped, closeWritten, OTHER_GLOB, WORDS } from './letters.ts'
 import { isVoice } from './mirror-voice.ts'
+import { linesOfToday } from './old-lines.ts'
 import { apostrophes } from './apostrophes.ts'
 import { displayText } from './hidden-words.ts'
 import { dropLineMarks } from './plain-marks.ts'
@@ -197,7 +198,7 @@ function bodyOf(row: Pick<Row, 'content' | 'components' | 'embeds' | 'attachment
   const texts = [visible, ...embeds.flatMap((e) => [e.title ?? '', e.description ?? ''])]
   const body = asIndexed([...texts, ...attachments.map((a) => a.filename ?? '')].join('\n').trim())
 
-  const shown: SnippetPart[] = [modelWords(getMessageVisibleText({ content: withoutLines(row.content), components: coverBoxes(components) })), ...texts.slice(1), ...attachments.map((a) => (spoilerFile(a) ? null : a.filename ?? ''))]
+  const shown: SnippetPart[] = [modelWords(getMessageVisibleText({ content: withoutLines(linesOfToday(row.content)), components: coverBoxes(components) })), ...texts.slice(1), ...attachments.map((a) => (spoilerFile(a) ? null : a.filename ?? ''))]
   return { components, embeds, attachments, visible, body, shown }
 }
 

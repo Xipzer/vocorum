@@ -22,6 +22,7 @@ import { PackedLine, packs } from './packed-line.ts'
 import { handUntil } from './hand.ts'
 import { traceInteraction } from './interaction-trace.ts'
 import { PLATFORMS } from './telemetry.ts'
+import { asOfToday } from './old-lines.ts'
 import { messagePreview } from './preview-text.ts'
 import { Writing } from './writing.ts'
 import { AccessNews } from './access-news.ts'
@@ -642,7 +643,7 @@ export class ClientEvents {
 
   private async deliverToReaders(event: string, data: unknown, audience: Audience, current?: (line: string) => boolean) {
     const message = event === 'SAVED_MESSAGE_CREATE' || event === 'MESSAGE_CREATE' || event === 'MESSAGE_UPDATE'
-    if (event === 'MESSAGE_UPDATE') data = await this.hub.merged.told(data as Data)
+    if (event === 'MESSAGE_UPDATE') data = await this.hub.merged.told(asOfToday(data as Data))
     // A job belongs to the grant at issue, even for a reader reached after a slow first window.
     const jobGrant = event === 'THREAD_JOB' ? this.hub.access.generation : undefined
     const grants = message || jobGrant !== undefined ? new Map<string, number>() : undefined
@@ -819,7 +820,7 @@ export class ClientEvents {
       if (messageId && emoji?.name) data = { ...data, count: await this.hub.twin.prisma.reaction.count({ where: { messageId, emoji: emoji.name } }) } as Data
     }
     if (event === 'MESSAGE_UPDATE' && data.id && this.hub.boards.carriers([data.id]).has(data.id)) data = { ...data, board_carrier: true }
-    if (event === 'MESSAGE_CREATE' || event === 'MESSAGE_UPDATE') data = await this.hub.merged.told(data)
+    if (event === 'MESSAGE_CREATE' || event === 'MESSAGE_UPDATE') data = await this.hub.merged.told(asOfToday(data))
     if ((event === 'THREAD_CREATE' || event === 'THREAD_UPDATE') && data.id) data = (await this.hub.boards.withoutCarriers([{ ...data, id: data.id, ...this.hub.threadNames.fields(data.id, Boolean(data.thread_metadata?.archived)) }]))[0]!
     // A DM's deletion says what its list line shows now; only its two sides hear it.
     if ((event === 'MESSAGE_DELETE' || event === 'MESSAGE_DELETE_BULK') && data.channel_id && this.hub.dms.get(data.channel_id)) data = { ...data, last_message: await this.hub.dms.lastMessage(data.channel_id) }

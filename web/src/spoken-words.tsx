@@ -1,5 +1,6 @@
 // A voice note that came with files (R249): its agent's bot writes out what it heard as an answer to it. In the chat those
 // words are the note's own, under its player, and the number of a picture he tapped while he spoke stands in them.
+import { TRANSCRIBING } from '../../src/old-lines.ts'
 import type { Message } from './api.ts'
 import { PlainWords } from './markdown.tsx'
 import { saidByTag } from './queue.ts'
@@ -18,10 +19,12 @@ const noteOf = (m: Message, list: readonly Message[]) => {
  *  only repeats what stands in the chat: the row before it (`row` says what has one), or the first after it. */
 export const standsIn = (list: readonly Message[] | undefined, id: string, row: (m: Message) => boolean) => {
   const at = list?.findIndex((m) => m.id === id) ?? -1, m = list?.[at]
-  if (m && repeats(m)) return (list!.slice(0, at).findLast(row) ?? list!.slice(at).find(row))?.id
+  if (m && (repeats(m) || wasWriting(m, list!))) return (list!.slice(0, at).findLast(row) ?? list!.slice(at).find(row))?.id
   return m && (noteOf(m, list!)?.id ?? saidByTag(m, list!))
 }
-const unseen = (m: Message, list: readonly Message[]) => repeats(m) || saidByTag(m, list) !== undefined
+// An older Kimaki said that it writes his words down, and then what they were in a message of its own.
+const wasWriting = (m: Message, list: readonly Message[]) => m.author.bot && m.content === TRANSCRIBING && list.at(-1) !== m
+const unseen = (m: Message, list: readonly Message[]) => repeats(m) || wasWriting(m, list) || saidByTag(m, list) !== undefined
 export const isWords = (m: Message, list: readonly Message[]) => Boolean(noteOf(m, list)) || unseen(m, list)
 
 const joined = new WeakMap<Message, { by: Message; row: Message }>()
