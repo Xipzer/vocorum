@@ -3,7 +3,8 @@
 // still holds, in a few bytes, or what differs from it (src/changes.ts). In memory only, of one account, the longest unused
 // go first.
 import { LONGEST, withChanges } from '../../src/changes.ts'
-import { writer } from './input-owner.ts'
+import { inputGeneration, writer } from './input-owner.ts'
+import { lastOwner } from './kept-owner.ts'
 
 /** Its words, or packed: a tenth as large, and read again only when it is asked for once more. `since`: what differed each time
  *  since then, in turn. */
@@ -55,15 +56,62 @@ const same = (path: string) => PAGE.exec(path)?.[1] ?? path
 /** Whether an answer to this is kept: the state has its own way (state-reader.ts), who is signed in is asked anew. */
 export const holds = (path: string) => !/^\/client\/(state|auth)\b/.test(path)
 
+// A page that moves to a new version hands them to the one after it, which would ask for all of it again: some 200 KB each time. For
+// that moment only, in the window's own memory: the next page takes them away as it begins.
+const HANDED = 'held:handed'
+// In bytes, packed: what was asked for last goes first.
+const HANDS = 400_000
+const words = (bytes: ArrayBuffer) => {
+  let text = ''
+  for (let at = 0; at < bytes.byteLength; at += 8192) text += String.fromCharCode(...new Uint8Array(bytes, at, Math.min(8192, bytes.byteLength - at)))
+  return btoa(text)
+}
+export function handOver() {
+  if (!owner || owner !== writer()) return
+  const all: Array<[path: string, tag: string, packed: string, since?: string[]]> = []
+  let room = HANDS
+  for (const [path, { tag, packed, since }] of [...held].reverse()) if (packed && (room -= packed.byteLength) >= 0) all.push([path, tag, words(packed), since])
+  try { sessionStorage.setItem(HANDED, JSON.stringify([owner, all.reverse(), lastOwner()])) } catch { /* no room: the next page asks for all of it */ }
+}
+let took = false
+function take() {
+  took = true
+  try {
+    const handed = sessionStorage.getItem(HANDED)
+    if (!handed) return
+    sessionStorage.removeItem(HANDED)
+    const [whose, all] = JSON.parse(handed) as [string, Array<[string, string, string, string[]?]>]
+    // The first question for the chat in the address is out already (ahead.ts), and mostly named what is handed here: where it did not,
+    // the page has to ask in the same words.
+    const asked = Object.entries((globalThis as { askedAhead?: Record<string, { headers: Record<string, string> }> }).askedAhead ?? {})
+    const named = (path: string) => asked.find(([one]) => same(one) === path)?.[1].headers['x-vocorum-had']
+    owner = whose
+    for (const [path, tag, packed, since] of all) if ((named(path) ?? tag) === tag) {
+      const one = { tag, packed: Uint8Array.from(atob(packed), (letter) => letter.charCodeAt(0)).buffer, ...(since && { since }) }
+      held.set(path, one)
+      size += sizeOf(one)
+    }
+  } catch { /* as if there were none */ }
+}
+
+// A page that begins asks before it knows whose it is. What came until then is the first account's; what it names until then is of no
+// use to anybody else: the hub tells from it only what this account may read.
+function settle() {
+  if (!took) take()
+  if (!inputGeneration() || owner === writer()) return
+  if (owner || inputGeneration() > 1) { held.clear(); size = 0 }
+  owner = writer()
+}
+
 export function heldAnswer(path: string): Held | undefined {
-  if (owner !== writer()) { held.clear(); size = 0; owner = writer() }
+  settle()
   return held.get(same(path))
 }
 
-/** `asker`: the account it was for. `length`: in words. */
+/** `asker`: the account it was for, where it was known when the question went. `length`: in words. */
 export function hold(path: string, one: Held, length: number, asker: string | undefined) {
-  if (asker !== writer()) return
-  heldAnswer(path)
+  settle()
+  if (asker !== writer() && (asker || inputGeneration() > 1)) return
   const at = same(path)
   drop(at)
   if (length > LONGEST) return

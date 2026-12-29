@@ -293,6 +293,28 @@ test.skipIf(!ready)('on a computer the new page is there before he is back, and 
   } finally { await app.ctx.close() }
 }, 90_000)
 
+test.skipIf(!ready)('the page of a new version asks only for what differs from what the page before it had', async () => {
+  for (let part = 0; part < 3; part++) await demo.thread.send(Array.from({ length: 40 }, (_, line) => `Heron ${part}.${line}: seen from the jetty at low tide`).join('\n'))
+  const app = await inApp('fresh-handed', ['resumed'], { computer: true })
+  const { page } = app, had: string[] = [], first: string[] = []
+  try {
+    // What is long enough is packed when nothing else is to do.
+    await page.waitForTimeout(1_500)
+    page.on('request', (r) => {
+      const { pathname, search } = new URL(r.url()), names = r.headers()['x-vocorum-had']
+      if (app.loads() && pathname === `/client/channels/${demo.thread.id}/messages` && /[?&]read=/.test(search)) first.push(names ? 'names it' : 'names none')
+      if (app.loads() && names) had.push(pathname)
+    })
+    await app.hidden(true)
+    await expect.poll(() => app.loads(), { timeout: 10_000 }).toBe(1)
+    await page.locator('.messages .message').first().waitFor({ state: 'attached' })
+    // The open chat first of all, asked for ahead of the page itself.
+    await expect.poll(() => first[0], { timeout: 5_000 }).toBe('names it')
+    expect(had.length).toBeGreaterThan(0)
+    expect(await page.evaluate(() => sessionStorage.getItem('held:handed'))).toBeNull()
+  } finally { await app.ctx.close() }
+}, 60_000)
+
 test.skipIf(!ready)('on a computer nothing moves in his hand: back after a second the new page comes as it always did', async () => {
   const app = await inApp('fresh-passing', ['resumed'], { computer: true })
   try {

@@ -41,6 +41,7 @@
 import { isBare, onBare } from './bare.ts'
 import { busy, choosesFile, reloadLoses } from './busy.ts'
 import { kept } from './device-db.ts'
+import { handOver } from './held-answers.ts'
 import { appCan, appPlatform, appReady, invoke, iosApp, native } from './native.ts'
 import { keptPress } from './update-press.ts'
 
@@ -148,6 +149,7 @@ export const moveTo = (screens: string, go = () => location.reload()): Promise<n
     throw error
   }
   for (const keep of keepers) try { keep() } catch { /* no room on the device: he comes to the newest instead */ }
+  handOver()
   go()
   return new Promise<never>(() => {})
 })())

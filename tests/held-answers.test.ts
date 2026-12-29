@@ -51,6 +51,42 @@ test('nothing is kept of the state, of who is signed in, of a change or of anoth
   expect(had.slice(5).map(([, tag]) => tag)).toEqual(['', '', ''])
 })
 
+test('what a page asks before it knows whose it is, is kept for the first account and for no other', async () => {
+  const begins = async () => {
+    vi.resetModules()
+    had.length = 0
+    const { bindInput } = await import('../web/src/input-owner.ts'), { call } = await import('../web/src/api.ts')
+    return { call, as: (id: string) => bindInput({ me: { id }, bot: { id: '20' }, input_guild_id: '12' } as unknown as HubState) }
+  }
+  hub.set('/client/services', { tag: '"a"', text: '{"of":1}' })
+  // Answered before it is known, and after.
+  let { call, as } = await begins()
+  await call('/client/services')
+  as('31')
+  await call('/client/services')
+  expect(had.map(([, tag]) => tag)).toEqual(['', '"a"'])
+  ;({ call, as } = await begins())
+  const late = call('/client/services')
+  as('31')
+  await late
+  await call('/client/services')
+  expect(had.map(([, tag]) => tag)).toEqual(['', '"a"'])
+  // Another one by then.
+  ;({ call, as } = await begins())
+  const later = call('/client/services')
+  as('31')
+  as('32')
+  await later
+  await call('/client/services')
+  expect(had.map(([, tag]) => tag)).toEqual(['', ''])
+  ;({ call, as } = await begins())
+  await call('/client/services')
+  as('31')
+  as('32')
+  await call('/client/services')
+  expect(had.map(([, tag]) => tag)).toEqual(['', ''])
+})
+
 test('no more is kept than a million and a half letters, the longest unused goes first, and no answer is that is long by itself', async () => {
   vi.stubGlobal('CompressionStream', undefined)
   const { call } = await page(), text = (n: number) => JSON.stringify({ text: 'a'.repeat(n) })
@@ -142,4 +178,40 @@ test('what differs is put together with the answer it has, and the next change i
   way = (changes) => [changes, 'application/vnd.vocorum.changes']
   expect(await call(path)).toEqual(JSON.parse(texts[3]!))
   expect(asked).toEqual([['', null], ['"0"', '1'], ['"1"', '1'], ['"2"', '1'], ['"2"', '1'], ['"2"', '1'], ['"2"', '1']])
+})
+
+test('a page that moves to a new version hands them to the next one: for the same person, once, and not what was asked ahead without them', async () => {
+  const session = new Map<string, string>()
+  vi.stubGlobal('sessionStorage', { getItem: (k: string) => session.get(k) ?? null, setItem: (k: string, v: string) => void session.set(k, v), removeItem: (k: string) => void session.delete(k) })
+  const chat = (i: number) => `/client/channels/${i}/messages?limit=50`, text = (i: number) => JSON.stringify({ messages: Array.from({ length: 300 }, (_, n) => `Message ${n} of chat ${i} – as written`) })
+  for (const i of [1, 2]) hub.set(chat(i), { tag: `"${i}"`, text: text(i) })
+  const before = async () => {
+    vi.resetModules()
+    const { call } = await page()
+    for (const i of [1, 2]) await call(chat(i))
+    await new Promise((done) => setTimeout(done, 150))
+    ;(await import('../web/src/held-answers.ts')).handOver()
+    vi.resetModules()
+    had.length = 0
+  }
+  await before()
+  // Before it knows whose it is, too.
+  const { call } = await import('../web/src/api.ts')
+  expect(await call(chat(1))).toEqual(JSON.parse(text(1)))
+  const { bindInput } = await import('../web/src/input-owner.ts')
+  bindInput({ me: { id: '31' }, bot: { id: '20' }, input_guild_id: '12' } as unknown as HubState)
+  await call(chat(2))
+  expect(had.map(([, tag]) => tag)).toEqual(['"1"', '"2"'])
+  expect(session.size).toBe(0)
+
+  await before()
+  const other = await page('32')
+  for (const i of [1, 2]) await other.call(chat(i))
+  expect(had.map(([, tag]) => tag)).toEqual(['', ''])
+
+  await before()
+  vi.stubGlobal('askedAhead', { [`${chat(1)}&read=5&jobs=1`]: { headers: { 'x-vocorum-had': '' } }, [`${chat(2)}&read=5&jobs=1`]: { headers: { 'x-vocorum-had': '"2"' } } })
+  const next = await page()
+  for (const i of [1, 2]) await next.call(chat(i))
+  expect(had.map(([, tag]) => tag)).toEqual(['', '"2"'])
 })
