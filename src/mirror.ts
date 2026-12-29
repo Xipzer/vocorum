@@ -148,7 +148,7 @@ export class Mirror {
           await this.prisma.message.update({ where: { id: r.id }, data: { embeds: this.rewriteMentions(r.embeds), components: this.rewriteMentions(r.components) } })
           this.hub.events.importedHistory(r.channelId)
         }
-        await this.hub.search.writeMany(changed.map((r) => ({ ...r, embeds: this.rewriteMentions(r.embeds), components: this.rewriteMentions(r.components) })))
+        await this.hub.search.writeMany(changed.map((r) => r.id))
         fixed += changed.length
       }
     }
@@ -705,7 +705,7 @@ export class Mirror {
         this.hub.events.importedHistory(now.channelId)
       })
     }
-    await this.hub.search.writeMany([...fresh, ...changed].map((r) => ({ ...r, components: r.components, embeds: r.embeds, attachments: r.attachments })))
+    await this.hub.search.writeMany([...fresh, ...changed].map((r) => r.id))
     return { messages: count, created: fresh.length + voiceCreated, updated: changed.length + voiceUpdated, ...(refused.length && { refused }), ...((notices.size || gone.size) && { left_out: [...notices.keys(), ...gone] }) }
   }
 

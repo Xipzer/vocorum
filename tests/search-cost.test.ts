@@ -23,6 +23,8 @@ let seed = 7
 const rnd = () => (seed = (seed * 48271) % 2147483647) / 2147483647
 
 beforeAll(async () => {
+  // Its rows are of no message: written once the hub has looked through what it had at its start.
+  await t.hub.search.flush()
   const kinds = ['has_file', 'has_image', 'has_video', 'has_voice', 'has_link', 'pinned'] as const
   const db = t.hub.store.db
   for (let i = 0; i < 4000; i++) {

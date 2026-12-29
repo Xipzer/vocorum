@@ -52,6 +52,8 @@ export async function start(w: World, dir: string, env: Record<string, string> =
     if (child.exitCode !== null || child.signalCode) throw new Error(`the hub ended at its start:\n${said}`)
     return /listening on (http:\S+)/.exec(said)?.[1]
   }, { timeout: 90_000 })
+  // What the search had not written as it ended is written at its start.
+  await waitFor(() => { const db = new DatabaseSync(path.join(dir, 'twin.db'), { readOnly: true }); try { return !db.prepare('SELECT 1 FROM hub_search_waits').get() } finally { db.close() } }, { timeout: 30_000 })
   const device = Object.assign(new TestDevice({ localUrl: url, port: Number(new URL(url).port) } as Hub), { cookie: w.owner.cookie, authenticator: w.owner.authenticator })
   const run = { origin: device.origin }
   return { child, over, said: () => said, device, run, ask: asker(() => device) }
@@ -59,8 +61,8 @@ export async function start(w: World, dir: string, env: Record<string, string> =
 export const tell = (child: ChildProcess, what: object) => new Promise<any>((resolve) => { child.once('message', resolve); child.send(what) })
 export const end = async (r: Running) => { r.child.kill('SIGKILL'); await r.over }
 
-// What a hub keeps for itself: who is signed in, its search, and receipts it takes over from the other database anyway (message_nonces).
-const IDLE = /^(sessions|telemetry.*|message_terms|messages?_fts.*|.*_fts.*|sqlite_.*|_prisma.*|perf.*|receipts_taken|message_nonces|search_.*|file_index.*|fts_.*)$/i
+// What a hub keeps for itself: who is signed in, the search's own files, and receipts it takes over from the other database anyway (message_nonces).
+const IDLE = /^(sessions|telemetry.*|messages?_fts.*|.*_fts.*|sqlite_.*|_prisma.*|perf.*|receipts_taken|message_nonces|search_.*|file_index.*|fts_.*)$/i
 export function rows(dir: string): Record<string, string[]> {
   const out: Record<string, string[]> = {}
   for (const name of ['twin.db', 'hub.db']) {

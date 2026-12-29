@@ -61,6 +61,15 @@ const NOT_DISMISSED = 'NOT EXISTS (SELECT 1 FROM mention_dismissals d WHERE d.us
 
 export const INDEX_TABLES = ['message_terms', 'message_index', 'message_fts', 'message_mentions', 'search_meta']
 const META = `CREATE TABLE IF NOT EXISTS search_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)`
+
+const WAITS = 'hub_search_waits'
+const waits = (row: 'NEW' | 'OLD') => `INSERT INTO ${WAITS} (message_id, n) VALUES (${row}."id", 1) ON CONFLICT(message_id) DO UPDATE SET n = n + 1`
+const WAITS_SCHEMA = [
+  `CREATE TABLE IF NOT EXISTS ${WAITS} (message_id TEXT PRIMARY KEY, n INTEGER NOT NULL) WITHOUT ROWID`,
+  `CREATE TRIGGER IF NOT EXISTS ${WAITS}_insert AFTER INSERT ON "Message" BEGIN ${waits('NEW')}; END`,
+  `CREATE TRIGGER IF NOT EXISTS ${WAITS}_update AFTER UPDATE OF ${['content', 'components', 'embeds', 'attachments', 'pinned', 'flags', 'mentions', 'mentionRoles', 'mentionEveryone'].map((name) => `"${name}"`).join(', ')} ON "Message" BEGIN ${waits('NEW')}; END`,
+  `CREATE TRIGGER IF NOT EXISTS ${WAITS}_delete AFTER DELETE ON "Message" BEGIN ${waits('OLD')}; END`,
+]
 const TOTAL_CAP = 5000
 
 const NEAR_WORDS = 6
@@ -308,6 +317,7 @@ export class SearchIndex {
     }
     for (const statement of SCHEMA) await this.db.execute(statement)
     await this.db.execute(DISMISSALS)
+    for (const statement of WAITS_SCHEMA) await this.hub.twin.prisma.$executeRawUnsafe(statement)
 
     this.backfilling = this.backfill().then(() => { this.filled = true }).catch((error) => console.error('[search]', error))
     this.hub.twin.watchNewMessages((id) => {
@@ -364,7 +374,10 @@ export class SearchIndex {
   }
 
   private async index(ids: string[]) {
-    const rows = await this.hub.twin.prisma.message.findMany({ where: { id: { in: ids } } })
+    const { prisma } = this.hub.twin
+
+    const [marks] = await prisma.$queryRawUnsafe<Array<{ json: string }>>(`SELECT json_group_array(json_array(message_id, n)) AS json FROM ${WAITS} WHERE message_id IN (SELECT value FROM json_each(?))`, JSON.stringify(ids))
+    const rows = await prisma.message.findMany({ where: { id: { in: ids } } })
     const kept = new Set(rows.map((row) => row.id))
     const gone = ids.filter((id) => !kept.has(id)).flatMap((id) => [
       { sql: 'DELETE FROM message_index WHERE id = CAST(? AS INTEGER)', args: [id] },
@@ -372,9 +385,12 @@ export class SearchIndex {
       { sql: 'DELETE FROM message_mentions WHERE message_id = ?', args: [id] },
     ])
     await this.db.batch([...gone, ...(await this.statementsFor(rows))], 'write')
+    if (marks!.json !== '[]') await prisma.$executeRawUnsafe(`DELETE FROM ${WAITS} WHERE (message_id, n) IN (SELECT value ->> 0, value ->> 1 FROM json_each(?))`, marks!.json)
   }
 
   private async backfill() {
+    for (const { message_id: id } of await this.hub.twin.prisma.$queryRawUnsafe<Array<{ message_id: string }>>(`SELECT message_id FROM ${WAITS}`)) this.pending.add(id)
+    await this.settle()
     const cursorRow = (await this.db.execute("SELECT value FROM search_meta WHERE key = 'cursor'")).rows[0]
     let cursor = cursorRow ? String(cursorRow['value']) : ''
     for (;;) {
@@ -384,7 +400,7 @@ export class SearchIndex {
       if (this.stopped) return
       const indexed = new Set((await this.db.execute({ sql: 'SELECT CAST(id AS TEXT) AS id FROM message_index WHERE id IN (SELECT CAST(value AS INTEGER) FROM json_each(?))', args: [JSON.stringify(ids)] })).rows.map((r) => String(r['id'])))
       const missing = ids.filter((id) => !indexed.has(id))
-      if (missing.length) await this.writeMany(await this.hub.twin.prisma.message.findMany({ where: { id: { in: missing } } }))
+      if (missing.length) await this.writeMany(missing)
       cursor = ids.at(-1)!
 
       await new Promise((resolve) => setImmediate(resolve))
@@ -394,6 +410,20 @@ export class SearchIndex {
     await this.withoutThreadNames()
     await this.cutLinks()
     await this.otherLetters()
+    await this.withoutGone()
+  }
+
+  private async withoutGone() {
+    if ((await this.db.execute("SELECT 1 FROM search_meta WHERE key = 'gone'")).rows.length) return
+    for (let from = '0'; ;) {
+      const ids = (await this.db.executeAside({ sql: `SELECT CAST(id AS TEXT) AS id FROM message_index WHERE id > CAST(? AS INTEGER) ORDER BY id LIMIT ${PAGE}`, args: [from] })).rows.map((r) => String(r['id']))
+      if (this.stopped) return
+      if (!ids.length) break
+      for (const { id } of await this.hub.twin.readBeside<{ id: string }>('SELECT value AS id FROM json_each(?) WHERE NOT EXISTS (SELECT 1 FROM Message WHERE id = value)', [JSON.stringify(ids)])) this.pending.add(id)
+      await this.settle()
+      from = ids.at(-1)!
+    }
+    await this.db.execute("INSERT INTO search_meta (key, value) VALUES ('gone', '1') ON CONFLICT(key) DO NOTHING")
   }
 
   private async otherLetters() {
@@ -439,9 +469,9 @@ export class SearchIndex {
     await this.db.execute("INSERT INTO search_meta (key, value) VALUES ('cut-links', '1') ON CONFLICT(key) DO NOTHING")
   }
 
-  async writeMany(rows: Row[]) {
-    if (rows.length) await this.db.batch(await this.statementsFor(rows), 'write')
-    for (const { id } of rows) this.fresh.delete(id)
+  async writeMany(ids: string[]) {
+    for (let at = 0; at < ids.length; at += PAGE) await this.index(ids.slice(at, at + PAGE))
+    for (const id of ids) this.fresh.delete(id)
   }
 
   private async statementsFor(rows: Row[]): Promise<InStatement[]> {

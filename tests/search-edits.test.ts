@@ -6,6 +6,7 @@
 import { performance } from 'node:perf_hooks'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { Client, GatewayIntentBits, type TextChannel } from 'discord.js'
+import { SearchIndex } from '../src/search.ts'
 import { pairedDevice, startTestHub, waitFor, type TestDevice } from './helpers.ts'
 
 let t: Awaited<ReturnType<typeof startTestHub>>
@@ -123,6 +124,45 @@ test('a message edited and deleted before the index wrote it leaves nothing ther
   await t.hub.search.flush()
   expect(await stored('bittern')).toBe(0)
   expect(Number((await t.hub.store.db.execute({ sql: 'SELECT count(*) n FROM message_index WHERE id = CAST(? AS INTEGER)', args: [message.id] })).rows[0]!['n'])).toBe(0)
+})
+
+test('a hub that ends before the index wrote what changed finds it after its next start: an edit, a pin, a deletion, a mention', async () => {
+  const [edited, pinned, deleted, asked] = [await general.send('a wigeon rests'), await general.send('a smew dives'), await general.send('a garganey leaves'), await general.send('nobody is asked')]
+  await t.hub.search.flush()
+  const waiting = async () => (await t.hub.twin.prisma.$queryRawUnsafe<Array<{ n: bigint }>>('SELECT count(*) AS n FROM hub_search_waits')).map((row) => Number(row.n))[0]
+  expect(await waiting()).toBe(0)
+  // It ends: nothing more is written, not even what waits.
+  const hub = t.hub as unknown as { search: SearchIndex }, before = hub.search as unknown as { writePending: () => Promise<void> }
+  before.writePending = async () => {}
+  await edited.edit('a pintail rests')
+  await pinned.pin()
+  await deleted.delete()
+  await asked.edit(`<@${t.config.ownerUserId}> is asked`)
+  expect([await stored('wigeon'), await stored('garganey')]).toEqual([1, 1])
+  await hub.search.stop()
+  hub.search = new SearchIndex(t.hub)
+  await hub.search.start()
+  await hub.search.flush()
+  expect([await stored('wigeon'), await stored('pintail'), await stored('garganey')]).toEqual([0, 1, 0])
+  expect(await total('smew has:pin')).toBe(1)
+  expect((await phone.json('/client/inbox')).mentions[0]).toMatchObject({ message: { id: asked.id } })
+  expect(await waiting()).toBe(0)
+})
+
+test('the words of a message that is long gone leave the index, once', async () => {
+  const { db } = t.hub.store
+  await db.batch([
+    { sql: 'INSERT INTO message_index (id, channel_id, author_id, bot, ts, has_file, has_image, has_video, has_voice, has_link, pinned) VALUES (12345, ?, ?, 0, 1, 0, 0, 0, 0, 0, 0)', args: [general.id, t.config.ownerUserId] },
+    "INSERT INTO message_fts (rowid, body) VALUES (12345, 'a dotterel of long ago')",
+    "DELETE FROM search_meta WHERE key = 'gone'",
+  ], 'write')
+  expect(await stored('dotterel')).toBe(1)
+  await t.hub.search.stop()
+  const hub = t.hub as unknown as { search: SearchIndex }
+  hub.search = new SearchIndex(t.hub)
+  await hub.search.start()
+  await hub.search.flush()
+  expect([await stored('dotterel'), await stored('pintail')]).toEqual([0, 1])
 })
 
 test('one message that cannot be indexed does not take the others written with it', async () => {
