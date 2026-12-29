@@ -200,7 +200,8 @@ const inOrder = ({ row, over }: Mark, i: number, marks: Mark[]) =>
   over.every((other) => !other.isConnected || precedes(other, row))
   && marks.every(({ row: other }, n) => n === i || (n < i ? precedes(other, row) : precedes(row, other)))
 
-const isThere = ({ row }: Mark) => row.isConnected
+/** What is drawn no more, a sign that shows only while his pointer is on its row, has no place. */
+const isThere = ({ row }: Mark) => row.isConnected && row.getClientRects().length > 0
 
 const says = (control: Element) => `${control.localName} ${control.getAttribute('role')} ${(control.getAttribute('aria-label') ?? control.textContent!).trim()}`
 /** What he pressed is gone: the same control drawn anew came in with the change that took it, and no second one like it. */
@@ -405,7 +406,7 @@ function hold(el: HTMLElement): Holder {
           const filled = /(^| )(size|strict)/.test(contain), begun = mark(row, place(row) - rest)
           boxes.set(row, begun.top)
           if (!filled || !spanning) spanning = begun
-          if (!filled && !scrollsItself(row)) walk(row)
+          if (!filled && !scrollsItself(row) && row.localName !== 'svg') walk(row)
         }
       }
     }
@@ -543,6 +544,14 @@ function hold(el: HTMLElement): Holder {
       // Always by those he saw: a row for the other width is a box of another kind.
       else if (!there(drawn).length && performance.now() - turnedAt < DRAWN_MS) drawn = drawnAnew(el, homes)
     }
+    // All of them such signs of one row: that row, then.
+    const inRow = () => {
+      for (let box = anchors[0]?.row.isConnected ? anchors[0].row.parentElement : null; box && box !== el; box = box.parentElement) {
+        const top = boxes.get(box)
+        if (top !== undefined && isThere({ row: box, top, over: [] })) return [{ row: box, top, over: [] }]
+      }
+      return []
+    }
     const place = placeIn(el), from = (a: Mark) => place(a.row) - a.top
     const control = clicked.at(-1)
     if (control && !isThere(control)) {
@@ -554,7 +563,7 @@ function hold(el: HTMLElement): Holder {
     const wake = click && from(click) + now - at <= -0.05 && inOrder(click, 0, [click])
     if (wake) clickedAt = performance.now()
     // What he sees now; and, once the width has changed, what he saw where he last went himself.
-    const sees = held ? [pressed!] : wake ? [click] : down || all ? there(anchors) : [], went = turned && !moving && !held ? there(there(homes).length ? homes : drawn) : []
+    const sees = held ? [pressed!] : wake ? [click] : !down && !all ? [] : there(anchors).length ? there(anchors) : inRow(), went = turned && !moving && !held ? there(there(homes).length ? homes : drawn) : []
     const middle = (marks: Mark[]) => marks.map(from).sort((a, b) => a - b)[(marks.length - 1) >> 1]!
     // Told by the first that went nowhere on its own (on his way they are of a moment ago: by the first whose top he still sees). Where
     // each of them has passed another, by the one that went least.
@@ -562,7 +571,7 @@ function hold(el: HTMLElement): Holder {
     const next = told.find((a) => a.top + at - now >= -1) ?? told.at(-1) ?? (sees.length ? least() : undefined)
     // The first of them has gone from there: the gap closes from above or from below, wherever he sees less. (Of tall rows in a low view
     // the next one stands out of his sight, and took along all he saw.)
-    const gone = !held && !wake && (down || all) && told[0] !== anchors[0] && behind?.row.isConnected && sliver + at - now > (next ? tall - (next.top + at - now) : 0)
+    const gone = !held && !wake && (down || all) && told[0] !== anchors[0] && behind && isThere(behind) && sliver + at - now > (next ? tall - (next.top + at - now) : 0)
     const tells = gone ? behind : next
     // By so much what is above him got longer, and by so much of it just now. Its page has made up for that by a place of its own
     // where it has gone as far since the last picture (on its way about as far, without his own way: at most as far as for the

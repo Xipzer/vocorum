@@ -354,6 +354,17 @@ check('of tall rows in a low view the one he sees the end of holds it once the o
   } finally { await p.context().close() }
 }, 60_000)
 
+// The channel list went up by itself: "Invite People" stands on a row only while the pointer is there.
+for (const signs of [1, 4]) check(`a row cut by the edge that shows ${signs === 1 ? 'a sign' : 'its buttons'} only while his pointer is on it holds the list as well once that has gone`, async () => {
+  const p = await bare('body { padding-top: 90px } .row { position: relative } .signs { display: none; position: absolute; inset: 30px 0 auto auto } .on > .signs { display: flex }',
+    Array.from({ length: 30 }, (_, i) => `<div class="row" id="r${i}">Row ${i}<span class="signs">${'<svg width="16" height="16"><path d="M0 0h16v16z"/></svg>'.repeat(signs)}</span></div>`).join(''))
+  try {
+    // Its words are out of sight, its signs are not.
+    const top = await p.evaluate(() => { const row = document.getElementById('r5')!; row.classList.add('on'); return Math.round(row.getBoundingClientRect().top - document.getElementById('list')!.getBoundingClientRect().top) + 26 })
+    expect(await does(p, 'by("r5").classList.remove("on"); by("r2").remove()', { list: top }, ['r5', 'r7'])).toMatchObject({ went: [0, 0], scrolled: [-68] })
+  } finally { await p.context().close() }
+}, 60_000)
+
 check('a box that shows another page from now on holds nothing of the one before', async () => {
   const p = await bare('', rowsOf(60))
   try {
