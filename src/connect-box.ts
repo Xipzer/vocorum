@@ -27,6 +27,8 @@ const FILES_A_DAY = 5_000_000_000
 /** More than this comes beside the chat: what is written after it does not wait. */
 const BIG = 300_000
 const TOGETHER = 3
+/** No clock gives a number like this before 2096. Behind a higher one there was soon none left that can be read, and this hub did not start. */
+const MOST_N = 4e15
 const KEPT_MS = 30 * 24 * 60 * 60_000, SOON = 5_000, AGAIN = 10_000, LOOKS = 2_000, LATE = 60_000, MOST_STILL = 200, MOST_NEVER = 500
 const ID = /^\d{1,20}$/
 const DO = ['say', 'edit', 'gone', 'react', 'none'] as const
@@ -263,7 +265,7 @@ export class FriendBox {
         continue
       }
       // It has heard less than was known here (its backup came back), or more (this one's did, or an answer was lost).
-      if (a.ok || a.why !== 'other' || !Number.isSafeInteger(n) || (n as number) < 0 || n === f.acked || ++back > 3) throw new Error('busy')
+      if (a.ok || a.why !== 'other' || !Number.isSafeInteger(n) || (n as number) < 0 || (n as number) > MOST_N || n === f.acked || ++back > 3) throw new Error('busy')
       if ((n as number) > f.acked) await this.ahead(f, n as number)
       await this.friends.save(f, { acked: n as number })
     }

@@ -315,7 +315,25 @@ test('two copies of one hub were on: what waited in the one goes, though the oth
   expect((await robin.chat()).filter((l) => /this/.test(l)).slice(-2)).toEqual(['friend: waits in this copy', 'friend: and this too'])
   await sam.say('and on it goes')
   await reads(robin, 'friend: and on it goes')
-  expect(await sam.hub.friends.box.waiting(sam.friend())).toEqual([])
+  await waitFor(async () => !(await sam.hub.friends.box.waiting(sam.friend())).length)
+})
+
+test('a friend whose hub names a number beyond all counting stops nothing here', { timeout: 60_000 }, async () => {
+  const f = sam.friend(), ask = sam.hub.friends.ask
+  sam.hub.friends.ask = (async () => ({ ok: false, why: 'other', n: Number.MAX_SAFE_INTEGER })) as typeof ask
+  try {
+    await sam.say('meanwhile')
+    await new Promise((done) => setTimeout(done, 1500))
+    await sam.say('and one more')
+    await new Promise((done) => setTimeout(done, 1500))
+    expect(f.acked).toBeLessThan(4e15)
+  } finally { sam.hub.friends.ask = ask }
+  // As the hub does when it starts.
+  await Promise.all([sam, robin].map((s) => s.hub.friends.stop()))
+  await sam.hub.friends.load()
+  await Promise.all([sam, robin].map((s) => s.hub.friends.start()))
+  await reads(robin, 'friend: and one more')
+  expect((await robin.chat()).filter((l) => l === 'friend: meanwhile')).toHaveLength(1)
 })
 
 test('a large file is on its way until all of it is there, also after a restart here', { timeout: 90_000 }, async () => {
