@@ -47,6 +47,7 @@ import { Attachments, Embeds } from './Media.tsx'
 import { mayShare } from './guests/guests.ts'
 import { awayState } from './computer-away.ts'
 import { STATE_WORDS, type StateWord } from './state-words.ts'
+import { friendBy } from './friends/connect.ts'
 import { agentIn, authorName, type ListedChats, DM_GUILD, dmName, grantGuard, grantOf, isDm, machineOf, mentionsUser, nameOfChannel, nameOfUser, nameVersion, placeName, readable, rolesHere, sameShown, sameThing, shownAuthor, snowflakeGt, store, useGrant, useLast, useLasts, useLifecycle, useLinkedSessions, useMachineName, useMessageCount, usePresences, useSearchState, useStore, useTyping } from './store.ts'
 import { because, couldNotRead, failureText } from './failure.ts'
 import { runWords } from '../../src/run-words.ts'
@@ -115,6 +116,7 @@ export function useWhere() {
   return (found: FoundChannel) => {
     // A found or saved message carries the name its chat had then.
     const channel = store.channel(found.id) ?? found
+    if (isDm(channel)) return `@${dmName(channel as Channel, state?.me.id ?? '')}`
     const parent = channel.parent_id ? state?.channels.find((c) => c.id === channel.parent_id) : undefined
     const name = plain(channel.name ?? '')
     return parent && parent.type !== 4 ? sideBySide([`#${parent.name}`, name], ' › ') : `#${name}`
@@ -2793,17 +2795,20 @@ const memberOrder = new Intl.Collator(undefined, { sensitivity: 'base', numeric:
 export const memberName = (r: MemberRow, machineName: (machine: string) => string) => (r.machine ? machineName(r.machine.machine) : (r.user.global_name ?? r.user.username))
 export function memberRows(state: HubState, channel: Channel | undefined, presence: Record<string, Presence>, participants?: ReadonlySet<string>) {
   const rows = withMachines(state, peopleIn(state, channel).filter(u => !participants || participants.has(u.id)), presence, participants && channel)
-  const onDiscord = (r: MemberRow) => !r.machine && shownStatus(state, r.user, presence) === undefined
-  const isOn = (r: MemberRow) => r.machine ? r.machine.online : memberGroup(shownStatus(state, r.user, presence)) === 'Online'
-  return { rows, isOn, onDiscord }
+  const side = (r: MemberRow) => r.machine ? r.machine.online ? 'Online' : 'Offline' : memberGroup(shownStatus(state, r.user, presence), r.user.id)
+  return { rows, isOn: (r: MemberRow) => side(r) === 'Online', side }
 }
-/** Only a reported Discord presence can put a mirrored person in Online or Offline (X057). */
+/** Only a reported Discord presence can put a mirrored person in Online or Offline (X057). Of a friend with a
+ *  Vocorum of their own nothing is known here. */
 function shownStatus(state: HubState, u: HubState['users'][number], presence: Record<string, Presence>): PresenceStatus | undefined {
   if (u.id === state.me.id) return ownStatus(state, presence[u.id])
+  if (friendBy(u.id)) return undefined
   return u.discord ? presence[u.id]?.discord_status : presence[u.id]?.status ?? 'offline'
 }
-export function memberGroup(status: PresenceStatus | undefined) {
-  if (!status) return 'On Discord'
+/** The groups of people whose status is not known here, between Online and Offline. */
+export const UNKNOWN_SIDES = ['In a Vocorum of their own', 'On Discord'] as const
+export function memberGroup(status: PresenceStatus | undefined, id: string) {
+  if (!status) return friendBy(id) ? UNKNOWN_SIDES[0] : UNKNOWN_SIDES[1]
   return status === 'offline' || status === 'invisible' ? 'Offline' : 'Online'
 }
 export function memberStatus(state: HubState, r: MemberRow, presence: Record<string, Presence>): PresenceStatus | undefined {
@@ -3009,7 +3014,7 @@ export function MembersPanel({ channelId, onClose }: { channelId: string; onClos
     const st = shownStatus(state, u, presence)
     const notes = notesOf(u)
     return (
-      <button key={u.id} data-key={u.id} className={`member${memberGroup(st) === 'Offline' ? ' away' : ''}${opened === u.id ? ' open' : ''}`} {...press(u.id, { user: u })}>
+      <button key={u.id} data-key={u.id} className={`member${memberGroup(st, u.id) === 'Offline' ? ' away' : ''}${opened === u.id ? ' open' : ''}`} {...press(u.id, { user: u })}>
         <span className="member-avatar">
           <Avatar id={u.id} size="panel" version={u.avatar} />
           {st && <StatusDot status={st} typing={isTyping(u.id)} label={STATUS_TEXT[st]} />}
@@ -3030,7 +3035,7 @@ export function MembersPanel({ channelId, onClose }: { channelId: string; onClos
       </button>
     )
   }
-  const { rows, isOn, onDiscord } = memberRows(state, here, presence, thread ? participants! : undefined)
+  const { rows, isOn, side } = memberRows(state, here, presence, thread ? participants! : undefined)
   if (opened && !rows.some(row => row.key === opened)) {
     setOpened(null)
     setSheet(null)
@@ -3067,8 +3072,7 @@ export function MembersPanel({ channelId, onClose }: { channelId: string; onClos
       </button>
     )
   }
-  const discord = rows.filter(onDiscord)
-  const offline = rows.filter((r) => !isOn(r) && !onDiscord(r))
+  const offline = rows.filter((r) => side(r) === 'Offline')
   // As Discord: a role shown separately heads the online people whose highest such role it is;
   // everyone else online follows under Online. Machines stay with Online.
   // As Discord's: a channel's list crowns the server's owner and, as a page, opens with Invite
@@ -3108,14 +3112,17 @@ export function MembersPanel({ channelId, onClose }: { channelId: string; onClos
           </div>
         )}
         {online.length > 0 && group(online)}
-        {discord.length > 0 && (
-          <>
-            <div className="panel-section">
-              On Discord — <span className="num">{discord.length}</span>
-            </div>
-            {group(discord)}
-          </>
-        )}
+        {UNKNOWN_SIDES.map((unknown) => {
+          const these = rows.filter((r) => side(r) === unknown)
+          return these.length > 0 && (
+            <Fragment key={unknown}>
+              <div className="panel-section">
+                {unknown} — <span className="num">{these.length}</span>
+              </div>
+              {group(these)}
+            </Fragment>
+          )
+        })}
         {offline.length > 0 && (
           <>
             <div className="panel-section">

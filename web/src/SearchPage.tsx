@@ -20,7 +20,7 @@ import { TextRow, wordsOf } from './copy-menu.tsx'
 import { CHANNEL_TABS as CHANNEL_ORDER, EMPTY, FileRows, hasOf as findsHas, LinkRows, MediaGrid, ResultPages, SearchPaging, tilesOf, useFinds, useMediaSearch, useResultAuthor } from './Finds.tsx'
 import { SearchFilters, filterValue, hasSearchWords, searchPlaces, searchWords } from './SearchFilters.tsx'
 import { Empty } from './Empty.tsx'
-import { memberGroup, memberName, memberStatus, Panel, Snippet, RosterNote, useThreadRoster, useWhere, when, withMachines, type Jump, type MemberRow } from './Panels.tsx'
+import { memberGroup, memberName, memberStatus, Panel, Snippet, RosterNote, useThreadRoster, UNKNOWN_SIDES, useWhere, when, withMachines, type Jump, type MemberRow } from './Panels.tsx'
 import { PanelTabs, revealTab } from './PanelTabs.tsx'
 import { STATUS_TEXT } from './Status.tsx'
 import { messageAuthorColor, peopleIn } from './scope.ts'
@@ -148,7 +148,7 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
   // header, and a narrow window can cover it with the results themselves.
   const desktop = useDesktop()
   const inThread = Boolean(channel && THREAD_TYPES.has(channel.type))
-  const tabs = (text ? (channel ? CHANNEL_TYPED : SERVER_TYPED) : !channel ? SERVER_TABS : desktop ? CHANNEL_TABS : TOUCH_CHANNEL_TABS).filter((t) => t !== 'threads' || !inThread)
+  const tabs = (text ? (channel ? CHANNEL_TYPED : SERVER_TYPED) : !channel ? SERVER_TABS : desktop ? CHANNEL_TABS : TOUCH_CHANNEL_TABS).filter((t) => t !== 'threads' || !(inThread || dm))
   // The tab he picked, while it is one of these; else Messages once he types, else the first. (The
   // first tab was chosen for him and kept as he typed: a channel's Members, its words' messages under it.)
   const [picked, setTab] = useState<Tab | null>(resume?.tab ?? null)
@@ -740,8 +740,8 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
     const avatar = <AuthorAvatar author={m.author} channel={latest} size="inline" />
     return <TextRow as="button" key={m.id} says={() => wordsOf(m)} data-result={m.id} data-opens={r.channel.id} className="result" aria-busy={opens(r)} onClick={() => press.current(r)}>
       <span className="result-where" title={context}>{cards ? <>
-        <Icon name={thread ? 'thread' : channelIcon(latest)} size={16} />
-        <b dir="auto">{plain(place.name ?? '') || 'Conversation'}</b>
+        <Icon name={thread ? 'thread' : isDm(latest) ? 'at' : channelIcon(latest)} size={16} />
+        <b dir="auto">{isDm(latest) ? dmName(latest, state?.me.id ?? '') : plain(place.name ?? '') || 'Conversation'}</b>
         {parent && <span><Icon name={above ? channelIcon(above) : 'hash'} size={14} />{plain(parent)}</span>}
       </> : context}</span>
       <span className="search-message">
@@ -858,8 +858,8 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
           </>
         ) : (
           // Group by the same presence that draws the dot in the channel's member list.
-          (['Online', 'On Discord', 'Offline'] as const).map((side) => {
-            const these = memberCards.filter(({ st }) => memberGroup(st) === side)
+          (['Online', ...UNKNOWN_SIDES, 'Offline'] as const).map((side) => {
+            const these = memberCards.filter(({ r, st }) => memberGroup(st, r.user.id) === side)
             if (!these.length) return null
             return (
               <Fragment key={side}>
