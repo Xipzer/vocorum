@@ -49,8 +49,8 @@ function Card({ id, kind }: { id: string; kind: Kind }) {
   )
 }
 
-function Home({ device, phone }: { device: Device; phone: boolean }) {
-  const [query, setQuery] = useState(''), field = useRef<HTMLInputElement>(null)
+function Home({ device, phone, query, setQuery }: { device: Device; phone: boolean; query: string; setQuery: (query: string) => void }) {
+  const field = useRef<HTMLInputElement>(null)
   useEffect(() => { if (device === 'computer') field.current?.focus({ preventScroll: true }) }, [device])
   const { groups, topics } = useHelp(), all = searchTopics(query, topics), absent = !all.length && searchTopics(query)[0], found = all.length || absent ? all : searchTopics(query, topics, true).slice(0, 5), asks = query.trim() !== ''
   return (
@@ -103,6 +103,8 @@ export function HelpPage({ onMenu }: { onMenu: () => void }) {
   const place = usePlace(), phone = useMediaQuery(PHONE), device: Device = useDesktop() ? 'computer' : 'touch'
   const topic = topicOf(place), group = topic ? groupOf(topic.group) : GROUPS.find((g) => g.id === place)
   const crumb = (label: ReactNode, id?: string) => id === undefined ? <span className="help-here">{label}</span> : <button className="help-crumb" onClick={() => to(id)}>{label}</button>
+  // Back from what he found leads to his words.
+  const [query, setQuery] = useState('')
   const body = useRef<HTMLDivElement>(null)
   useEffect(() => { body.current!.scrollTop = 0 }, [place])
   return (
@@ -110,7 +112,7 @@ export function HelpPage({ onMenu }: { onMenu: () => void }) {
       {phone
         // A page off Settings, as Notifications is one: the same head, by the same rules.
         ? <header className="panel-head">
-          <SheetDismiss mode="pushed" className="panel-back menu" label={topic || group ? 'Back' : 'Channels'} onClick={() => { if (topic || group) return to(topic && group ? group.id : ''); leadsAway(); onMenu() }} />
+          <SheetDismiss mode="pushed" className="panel-back menu" label={topic || group ? 'Back' : 'Channels'} onClick={() => { if (topic || group) return to(topic && group && !query.trim() ? group.id : ''); leadsAway(); onMenu() }} />
           <div className="panel-title" role="heading" aria-level={2} dir="auto">{group ? group.title : 'Help'}</div>
         </header>
         : <header className="chat-header">
@@ -122,7 +124,7 @@ export function HelpPage({ onMenu }: { onMenu: () => void }) {
       <div ref={body} className="messages">
         {topic ? <Topic key={topic.id} t={topic} device={device} phone={phone} />
           : group ? <div className="help-home"><div className="help-groups one"><section>{group.topics.filter((t) => offered(t.id)).map((t) => <Row key={t.id} t={t} />)}</section></div></div>
-          : <Home device={device} phone={phone} />}
+          : <Home device={device} phone={phone} query={query} setQuery={setQuery} />}
       </div>
     </section>
   )

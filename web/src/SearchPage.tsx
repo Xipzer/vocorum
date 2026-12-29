@@ -27,7 +27,8 @@ import { STATUS_TEXT } from './Status.tsx'
 import { messageAuthorColor, peopleIn } from './scope.ts'
 import { parentName } from './guests/frames.ts'
 import { byId, DM_GUILD, dmName, firstPageIn, grantGuard, grantOf, isDm, nameOfUser, store, THREAD_TYPES, useGrant, useLasts, useMachineName, usePresences, useSearchState, useStore } from './store.ts'
-import { called, matchesTitle } from './thread-names.ts'
+import { called, titled } from './thread-names.ts'
+import { found as named } from '../../src/finder.ts'
 import { focusBack, focusNow } from './layers.ts'
 import { listedFiles, shownFileName } from './spoiler-file.ts'
 import { displayName, fromTime, handleOf, messageWords, numberText, plain } from './text.ts'
@@ -220,9 +221,8 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
     return state.users.filter(u => ids.has(u.id))
   }, [state, inChannel, guildId, guildChannels])
   const threads = useMemo(() => (channel ? (state?.threads ?? []).filter((t) => t.parent_id === channel.id && THREAD_TYPES.has(t.type)) : []), [state?.threads, channel])
-  const matchedThreads = tab === 'threads' ? threads.filter(t => matchesTitle(t, text.toLowerCase())) : []
-  const like = (s: string) => !text || asTyped(s).includes(asTyped(text))
-  const matchedPlaces = tab !== 'channels' && tab !== 'recent' ? [] : guildPlaces.filter((c) => (text ? matchesTitle(c, text.toLowerCase()) : !c.thread_metadata?.archived))
+  const matchedThreads = tab === 'threads' ? named(threads, text, (t) => titled(t)) : []
+  const matchedPlaces = tab !== 'channels' && tab !== 'recent' ? [] : text ? named(guildPlaces, text, (c) => titled(c)) : guildPlaces.filter((c) => !c.thread_metadata?.archived)
   // Each person under the name every list gives them: a machine's own bot is that machine (memberName).
   // A pick filters by author (from:), so a bot shared by several machines is one row under its own
   // name: a row per machine would search every machine's messages under one machine's name.
@@ -232,7 +232,7 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
   // since who wrote here may have left.
   const left = Boolean(channel && state?.left_threads?.includes(channel.id))
   const { ids: roster, retry: readRoster } = useThreadRoster(inThread && tab === 'members' ? channel!.id : undefined, left)
-  const matchedPeople = (state ? byAuthor(withMachines(state, inThread ? people.filter(u => roster?.has(u.id)) : people, presence, inThread && channel ? channel : undefined)) : []).filter((r) => like(`${memberName(r, machineName)} ${r.user.global_name ?? ''} ${r.user.username}`)).sort(byMemberName(machineName))
+  const matchedPeople = named((state ? byAuthor(withMachines(state, inThread ? people.filter(u => roster?.has(u.id)) : people, presence, inThread && channel ? channel : undefined)) : []).sort(byMemberName(machineName)), text, (r) => ({ names: [memberName(r, machineName), r.user.global_name, r.user.username] }))
   const memberCards = state && tab === 'members' && !desktop
     ? matchedPeople.slice(0, 100).map(r => ({ r, st: memberStatus(state, r, presence) }))
     : []
@@ -451,13 +451,12 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
     const like = (s: string) => asTyped(s).includes(asTyped(part))
     switch (key.toLowerCase()) {
       case 'from':
-        return people.filter((u) => like(`${u.global_name ?? ''} ${u.username}`)).slice(0, 8).map((u) => ({ value: writerValue(u), label: u.global_name ?? u.username, hint: handleOf(u), user: u.id }))
+        return named(people, part, (u) => ({ names: [u.global_name, u.username] })).slice(0, 8).map((u) => ({ value: writerValue(u), label: u.global_name ?? u.username, hint: handleOf(u), user: u.id }))
       case 'in': {
-        const channels = guildChannels.filter(c => like(c.name ?? '')).slice(0, 8).map(c => ({ value: c.name ?? c.id, label: `#${plain(c.name ?? '')}` }))
+        const channels = named(guildChannels, part, (c) => ({ names: [c.name] })).slice(0, 8).map(c => ({ value: c.name ?? c.id, label: `#${plain(c.name ?? '')}` }))
         if (!part || !state || dm || channels.length === 8) return channels
-        const lower = part.toLowerCase()
-        const options = state.threads.filter(t => (!guildId || t.guild_id === guildId) &&
-          (!inChannel || t.parent_id === inChannel || t.id === inChannel) && matchesTitle(t, lower))
+        const options = named(state.threads.filter(t => (!guildId || t.guild_id === guildId) &&
+          (!inChannel || t.parent_id === inChannel || t.id === inChannel)), part, (t) => titled(t))
         // A name can also select a channel or another thread's earlier
         // title. Only use the ID when a readable literal cannot pin the choice.
         const places = [...state.channels, ...state.threads]

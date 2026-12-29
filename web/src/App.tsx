@@ -116,7 +116,7 @@ import { canManageMany, MANY, type Scope } from './pick-threads.ts'
 import { CreateChannelDialog, type Creating } from './CreateChannel.tsx'
 import { ProjectDialogs } from './NewProject.tsx'
 import { liveFleet, offersProjects, plansAgents, oneChat } from './home-machine.ts'
-import { matchesTitle, wasTitle } from './thread-names.ts'
+import { titled, wasTitle } from './thread-names.ts'
 import { quietly } from './device-db.ts'
 import { discardShare, keepShare, readShare, ShareDialog, type Shared } from './Share.tsx'
 import { inputOwner } from './input-owner.ts'
@@ -138,7 +138,7 @@ import { PageWaits, Splash } from './LoadingRows.tsx'
 import { columnSlides } from './column-slides.ts'
 import { initColumns, keys, startResize, toggleColumn, useColumnKeys, useColumns, type ColumnId } from './columns.ts'
 import { Led } from './Led.tsx'
-import { asTyped } from '../../src/letters.ts'
+import { narrowed } from '../../src/finder.ts'
 
 initColumns()
 keepLastScreens()
@@ -2193,7 +2193,6 @@ function SidebarView({ state, current, coming, open, onOpen: openLatest, ctx, gu
   const kept = (c: Channel) => c.id === current || (mentionCounts[c.id] ?? 0) > 0 || (!left.has(c.id) && (!hideMuted || !muted(c)))
   const passes = (t:Channel) => !filtering || Boolean(mask & markBit(states[t.id],unread(t)))
   const checking = useStore(d => d.pendingAccess?.has('*') || d.pendingAccess?.has(guild))
-  const hit = (c: Channel) => !q || (!checking && matchesTitle(c, q, title(c)))
   const guilds = store.guilds()
   // A replacement menu can occupy the same point and have the same title.
   // The original server and column own even an action still waiting for Back.
@@ -2246,6 +2245,8 @@ function SidebarView({ state, current, coming, open, onOpen: openLatest, ctx, gu
     .filter((c) => (c.type === 0 || c.type === 2 || c.type === 5 || c.type === 15) && inGuild(c))
     .sort(byChannelOrder)
     .filter((c, i, all) => c.type !== 2 || c.id === current || inCall.has(c.id) || !all.slice(0, i).some((o) => o.type === 2 && o.name === c.name && o.parent_id === c.parent_id))
+  const hits = q && !checking ? new Set(narrowed([...text, ...state.threads.filter(inGuild)], q, (c) => titled(c, title(c))).map((c) => c.id)) : null
+  const hit = (c: Channel) => !q || Boolean(hits?.has(c.id))
   const groups: Array<{ category: Channel | null; channels: Channel[] }> = [
     { category: null, channels: text.filter((c) => !c.parent_id || !categories.some((cat) => cat.id === c.parent_id)) },
     ...categories.map((category) => ({ category, channels: text.filter((c) => c.parent_id === category.id) })),
@@ -2842,11 +2843,10 @@ function DmList({ state, current, marked, onOpen, onSwitch, searchState, shown }
   const pins = usePinnedRows(favourites, DM_GUILD, !q)
   // Only an actual visit reopens a DM. A close notification is not a visit.
   useEffect(() => { if (current && store.data.closedDms[current] !== undefined) void store.setDmClosed(current, false).catch(store.failed) }, [current])
-  const dms = state.channels
+  const dms = narrowed(state.channels
     .filter(isDm)
     .filter((c) => !shut(c))
-    .map((c) => ({ c, user: dmUser(c, me), name: dmName(c, me) }))
-    .filter(({ user, name }) => !q || asTyped(`${name} ${user?.username ?? ''}`).includes(asTyped(q)))
+    .map((c) => ({ c, user: dmUser(c, me), name: dmName(c, me) })), q, ({ user, name }) => ({ names: [name, user?.username] }))
     // Manual order for pinned conversations, newest message for the rest.
     .sort((a, b) => {
       const fa = favourites.indexOf(a.c.id), fb = favourites.indexOf(b.c.id)

@@ -10,6 +10,8 @@ import { createPortal, flushSync } from 'react-dom'
 import { copyText } from './clipboard.tsx'
 import { Outlines } from './Outlines.tsx'
 import { emojiData } from './emoji-data.ts'
+import { emojiCalled } from './emoji-suggest.ts'
+import { found } from '../../src/finder.ts'
 import { NotLoaded } from './NotLoaded.tsx'
 import type { Guild } from './api.ts'
 import { GuildMark } from './ServerRail.tsx'
@@ -36,9 +38,6 @@ const load = async () => {
   short = data.short
   return (cache ??= data.groups)
 }
-
-/** A name and what is typed for it, on one footing: "flag: Wales", ":flag_wales:" and "flag wales" are the same. */
-const searched = (text: string) => text.toLowerCase().replace(/[\s_:]+/g, ' ').trim()
 
 // A grid row's height, read from the grid's own style as it is measured (48 on a computer, 41 on
 // a phone, as Discord's: styles/32-emoji-picker.css). One picker is open at a time.
@@ -253,8 +252,8 @@ function Emoji({ guildId, onPick, onDelete, empty }: { guildId?: string; onPick:
     ].filter((g) => g.emoji.length)
   }, [groups, server, names, used, favorites, serverName, guild, guildIcon, available])
   // Every name, plain once, for the search: Discord's short ones too ("tada").
-  const index = useMemo(() => [...server, ...(groups ?? []).flatMap((g) => g.emoji)].map((item) => [item, searched(`${item[1]} ${short[item[0]] ?? ''}`)] as const), [groups, server])
-  const shown = useMemo<Groups>(() => (term && groups ? [{ name: 'Results', emoji: index.filter(([, name]) => name.includes(searched(term))).map(([item]) => item) }] : all), [term, groups, index, all])
+  const index = useMemo(() => [...server, ...(groups ?? []).flatMap((g) => g.emoji)].map((item) => ({ item, ...emojiCalled(item[1], short[item[0]], item[0]) })), [groups, server])
+  const shown = useMemo<Groups>(() => (term && groups ? [{ name: 'Results', emoji: found(index, term, (one) => one).map(({ item }) => item) }] : all), [term, groups, index, all])
 
   const none = Boolean(term) && shown[0]?.emoji.length === 0
 

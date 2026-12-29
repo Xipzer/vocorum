@@ -5,6 +5,7 @@
 import { awayState } from './computer-away.ts'
 import { useEffect, useRef, useState } from 'react'
 import { asTyped } from '../../src/letters.ts'
+import { found } from '../../src/finder.ts'
 import { otherLetters, projectSlug } from '../../src/project-slug.ts'
 import { Avatar } from './Avatar.tsx'
 import { folderName, shares, shortPath, taken, useFolders, type AgentPlan, type ChannelAgentPlan } from './channel-agent.ts'
@@ -58,9 +59,8 @@ export function ChannelAgent({ agent, guildId, onChange, done }: { agent: Channe
 
   // A new folder has plain letters; one that is there is found by its own, whatever they are.
   const wanted = projectSlug(find ?? ''), typed = otherLetters(find ?? '') ? asTyped(find!.trim()) : ''
-  const known = folders.filter((f) => (wanted && f.name.toLowerCase().includes(wanted)) || (typed && asTyped(f.name).includes(typed)))
   const it = (f: { name: string } | undefined) => !!f && (typed ? asTyped(f.name) === typed : f.name === wanted)
-  const hits = known.sort((a, b) => Number(it(b)) - Number(it(a))).slice(0, HITS)
+  const hits = (find?.trim() ? found(folders, find, (f) => ({ names: [f.name] })) : []).sort((a, b) => Number(it(b)) - Number(it(a))).slice(0, HITS)
   const fresh = wanted && !folders.some((f) => f.name === wanted) ? wanted : null
   const pick = (to: { new: string } | { path: string }) => {
     onChange({ machine: machine!.name, folder: to })

@@ -5,7 +5,7 @@ import { useMemo } from 'react'
 import type { Channel } from './api.ts'
 import { parentName } from './guests/frames.ts'
 import { dmName, isDm, snowflakeGt, store, THREAD_TYPES, useLasts, useStore } from './store.ts'
-import { recentVisits, score } from './Switcher.tsx'
+import { FITS, recentVisits, score } from './Switcher.tsx'
 import { plain } from './text.ts'
 import { refusesMessage } from './takes-message.ts'
 
@@ -27,18 +27,27 @@ export function useDestinations(query: string, threadsBut?: string): Destination
     const guilds = store.guilds()
     const q = query.trim().toLowerCase().replace(/^[#@]/, '')
     const recent = recentVisits()
+    const ids = new Set(q.match(/\d{16,20}/g))
     const out: Array<Destination & { rank: number }> = []
+    let best = 0
+    const rows = (guess: boolean) => {
+    out.length = 0
     for (const c of [...state.channels, ...state.threads]) {
       if (threadsBut === undefined ? !writable(c) : !THREAD_TYPES.has(c.type) || c.type === PRIVATE_THREAD || threadsBut.includes(c.id)) continue
       const dm = isDm(c)
       const thread = THREAD_TYPES.has(c.type)
       const label = dm ? dmName(c, state.me.id) : plain(c.name ?? '', () => null, () => null) || 'untitled'
-      const s = score(label, q)
+      const above = dm ? undefined : state.channels.find((p) => p.id === c.parent_id && (thread || p.type === 4))
+      const parent = above?.name ?? (thread ? parentName(state, c) : null) ?? '', server = dm ? '' : (guilds.find((g) => g.id === c.guild_id)?.name ?? '')
+      const s = ids.has(c.id) ? 120 : score({ names: [label], beside: `${parent} ${server}` }, q, guess)
       if (!s) continue
-      const parent = dm ? undefined : state.channels.find((p) => p.id === c.parent_id && (thread || p.type === 4))
+      best = Math.max(best, s)
       const at = recent.indexOf(c.id)
-      out.push({ channel: c, label, parent: parent?.name ?? (thread ? parentName(state, c) : null) ?? '', server: dm ? '' : (guilds.find((g) => g.id === c.guild_id)?.name ?? ''), dm, thread, unread: snowflakeGt(lasts[c.id], seen[c.id]), rank: s * 100 + (at >= 0 ? 60 - at : 0) })
+      out.push({ channel: c, label, parent, server, dm, thread, unread: snowflakeGt(lasts[c.id], seen[c.id]), rank: s * 100 + (at >= 0 ? 60 - at : 0) })
     }
+    }
+    rows(false)
+    if (q && best < FITS) rows(true)
     const last = (d: Destination) => lasts[d.channel.id] ?? '0'
     return out.sort((a, b) => b.rank - a.rank || (snowflakeGt(last(a), last(b)) ? -1 : snowflakeGt(last(b), last(a)) ? 1 : 0)).slice(0, 50)
   }, [state, seen, lasts, query, threadsBut])

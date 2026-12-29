@@ -88,6 +88,8 @@ import { pullsAway } from './sheet-move.ts'
 import { offTop } from './scroller.ts'
 import { goesFromHere, takenOff } from './taken-off.ts'
 import { W } from './menu-words.ts'
+import { APP_SECTIONS, pageCalled, rowCalled, SERVER_SECTIONS, USER_SECTIONS, type Section } from './settings-words.ts'
+import { fit, look as seek } from '../../src/finder.ts'
 import { tipsOn, useTip } from './tips.tsx'
 import { E } from './emoji.tsx'
 import { firstSign } from '../../src/signs.ts'
@@ -102,7 +104,7 @@ const LEVELS: Array<{ id: NotifyLevel; label: string; note: string }> = [
   { id: 'nothing', label: 'Nothing', note: 'No notifications.' },
 ]
 
-type NavItem = { id: string; label: string; icon?: IconName; red?: boolean; run?: () => void; keywords?: string; /** What waits for him on that page, at the end of its row: only what the app knows already. `short`: where a computer's narrow list has no room for the words beside the page's name. */ waits?: { says: string; short?: string; tone: 'ok' | 'warn' } }
+type NavItem = Section & { red?: boolean; run?: () => void; /** What waits for him on that page, at the end of its row: only what the app knows already. `short`: where a computer's narrow list has no room for the words beside the page's name. */ waits?: { says: string; short?: string; tone: 'ok' | 'warn' } }
 type NavGroup = { heading?: string; items: NavItem[] }
 
 const usePhone = () => useMediaQuery(PHONE)
@@ -158,7 +160,7 @@ function Content({ holds, children }: { holds: Held | null; children: ReactNode 
   return <div ref={page} className="settings-content"><PageRoom.Provider value={roomy}><PageHolds.Provider value={holds}>{children}</PageHolds.Provider></PageRoom.Provider></div>
 }
 
-function Shell({ label, groups, section, onSection, title, onClose, dialog, footer, sheet, from, children }: { label: string; groups: NavGroup[]; section: string | null; onSection: (id: string | null) => void; title: string; onClose: () => void; dialog?: boolean; footer?: ReactNode; /** Phones: one pull down takes it away (a channel's settings, as Discord's sheet). */ sheet?: boolean; /** What it was opened from (a channel's page): a pull down takes that away with it. */ from?: () => void; children: ReactNode }) {
+function Shell({ label, groups, beside = [], section, onSection, title, onClose, dialog, footer, sheet, from, children }: { label: string; groups: NavGroup[]; /** Pages that are not in this list, which its search finds all the same. */ beside?: NavGroup[]; section: string | null; onSection: (id: string | null) => void; title: string; onClose: () => void; dialog?: boolean; footer?: ReactNode; /** Phones: one pull down takes it away (a channel's settings, as Discord's sheet). */ sheet?: boolean; /** What it was opened from (a channel's page): a pull down takes that away with it. */ from?: () => void; children: ReactNode }) {
   const phone = usePhone()
   // A touch screen has no Esc key to name.
   const desktop = useDesktop()
@@ -400,13 +402,52 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, foot
     box.scrollTo({ top: i === 0 ? 0 : box.scrollTop + group.getBoundingClientRect().top - box.getBoundingClientRect().top, behavior: motion() === 'auto' ? 'auto' : 'smooth' })
   }
   // Picked while the last page still goes: that one comes back from where it is, and the list goes from where it is.
-  const pick = (item: NavItem) => (item.run ? item.run() : off === null ? onSection(item.id) : goesFromHere(() => flushSync(() => onSection(item.id))))
+  const pick = (item: NavItem) => {
+    if (item.run) return item.run()
+    if (query.trim()) setSought((was) => ({ page: item.id, typed: query, exact: fit(query, pageCalled(item)) > 0, n: (was?.n ?? 0) + 1 }))
+    if (off === null) onSection(item.id)
+    else goesFromHere(() => flushSync(() => onSection(item.id)))
+  }
   // What stands at the end of a row (settings.css draws it from here), read out after its name.
   const end = (item: NavItem, says = item.waits?.says) => ({ 'data-tone': item.waits?.tone, 'aria-label': says && item.label, 'aria-description': says })
   // Discord's settings search: the nav keeps the sections whose name or settings match.
   const [query, setQuery] = useState('')
   const words = query.toLowerCase().split(/\s+/).filter(Boolean)
-  const shown = words.length ? groups.map((g) => ({ ...g, items: g.items.filter((i) => !i.run && words.every((w) => `${i.label} ${i.keywords ?? ''}`.toLowerCase().includes(w))) })).filter((g) => g.items.length) : groups
+  // The group with the best one first, and in it the best one. What a press on a row does at once (Log Out) is found by its name.
+  // The other list's pages only where this one has nothing of the kind.
+  const among = (lists: NavGroup[]) => seek(lists.flatMap((group) => group.items.map((item) => ({ group, item }))), query, ({ item }) => pageCalled(item))
+  const own = words.length ? among(groups) : null, hits = !own ? [] : own.hits.length && !own.guess ? own.hits : among([...groups, ...beside]).hits
+  const shown = words.length ? [...new Set(hits.map((hit) => hit.group))].map((group) => ({ ...group, items: hits.filter((hit) => hit.group === group).map((hit) => hit.item) })) : groups
+  // The page opens at the setting he looked for, unless he moves it himself before that is there.
+  const [sought, setSought] = useState<{ page: string; typed: string; exact: boolean; n: number } | null>(null), [met, setMet] = useState<HTMLElement | null>(null)
+  useEffect(() => {
+    setMet(null)
+    const page = layer.current?.querySelector<HTMLElement>(phone ? '.settings-push.page .settings-content' : '.settings-content')
+    if (!sought || sought.page !== section || !page) return
+    const look = () => {
+      const rows = [...page.querySelectorAll<HTMLElement>('.settings-heading, .settings-subhead, .settings-label')].filter((el) => el.offsetHeight && !el.closest('.outlines'))
+      const { hits: [row], guess } = seek(rows, sought.typed, (el) => rowCalled(sought.page, (el.firstChild?.nodeType === Node.TEXT_NODE ? el.firstChild.textContent! : el.innerText).trim()))
+      // The page is what he named, and no setting on it.
+      if (guess && sought.exact) return
+      const box = phone ? page : scroller()
+      if (!row || !box) return
+      stop()
+      const at = row.getBoundingClientRect(), view = box.getBoundingClientRect()
+      if (at.top < view.top || at.bottom > view.top + view.height / 2) box.scrollTop += at.top - view.top - view.height / 4
+      setMet(row)
+    }
+    const grows = new MutationObserver(look), moves = ['pointerdown', 'wheel', 'keydown', 'touchstart'] as const
+    const timer = window.setTimeout(() => stop(), 5000)
+    function stop() {
+      grows.disconnect()
+      clearTimeout(timer)
+      for (const type of moves) document.removeEventListener(type, stop, true)
+    }
+    grows.observe(page, { childList: true, subtree: true })
+    for (const type of moves) document.addEventListener(type, stop, true)
+    look()
+    return stop
+  }, [sought, section, phone])
   const search = (
     <label className="settings-search">
       <Icon name="search" size={16} />
@@ -446,6 +487,8 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, foot
           }
       }
     }
+    // Found by another word for it.
+    if (met?.isConnected) { const r = new Range(); r.selectNodeContents(met.firstChild?.nodeType === Node.TEXT_NODE ? met.firstChild : met); ranges.push(r) }
     lit.set('settings-search', new Highlight(...ranges))
   })
   useEffect(() => () => void (typeof Highlight === 'undefined' || CSS.highlights.delete('settings-search')), [])
@@ -2144,36 +2187,6 @@ function AdvancedPage() {
   )
 }
 
-// Discord's two groups: what is about you (User Settings), and how this app behaves (App Settings).
-// `keywords`: the name of every section and setting on the page, then other words people use for them.
-// tests/settings-search.browser.test.ts opens every page and fails on a name its search does not find.
-const USER_SECTIONS: NavItem[] = [
-  { id: 'account', label: 'My Account', icon: 'user', keywords: 'profile display name bio about me username avatar picture name colour color this device name machines' },
-  { id: 'devices', label: 'Devices', icon: 'handset', keywords: 'add a device current device other devices sessions log out sign out rename pair pairing code qr new device' },
-  { id: 'privacy', label: 'Privacy', icon: 'privacy', keywords: 'show my status online offline show where i am activity presence' },
-  { id: 'secrets', label: 'Secrets', icon: 'key', keywords: 'add a secret vault password api key token secret agent environment' },
-  { id: 'passes', label: 'Passes', icon: 'linked', keywords: 'copy pass friend agent link share thread end stop' },
-  { id: 'backup', label: 'Backup', icon: 'archive', keywords: 'last backup every night nightly copy restore key folder drive usb dropbox icloud onedrive google drive another computer ssh sftp on the hub’s computer its key off' },
-  { id: 'health', label: 'Setup and health', icon: 'check', keywords: 'hub setup health status not on yet doctor checks discord import migrate machines tailscale security level certificate service talk speak aloud listen voice nvidia' },
-]
-const APP_SECTIONS: NavItem[] = [
-  { id: 'appearance', label: 'Appearance', icon: 'palette', keywords: 'default themes colour themes same as device theme vocorum og light ash dark onyx accent colour color cyan pink activity colours working waiting dots blurple amber chat background dot pattern dots gradient wallpaper dim the picture app icon logo layout column widths linked sessions in the channel list time format clock 12-hour 24-hour am pm' },
-  { id: 'accessibility', label: 'Accessibility', icon: 'accessibility', keywords: 'haptics vibration touch text readability text size in chat font scaling always underline links reduce motion reduced animations tips hints help visual density chat message display default compact cozy avatars space between message groups spacing preview' },
-  { id: 'notifications', label: 'Notifications', icon: 'bell', keywords: 'server default all messages only mentions nothing push notifications this device test custom settings mute' },
-  { id: 'advanced', label: 'Advanced', icon: 'code', keywords: 'send unsent messages when the hub is back waiting retry automatically offline hold join messages sent within seconds image upload quality photo data saver mobile data developer mode copy message id' },
-  { id: 'voice', label: 'Voice & Video', icon: 'mic', keywords: 'voice calls mute microphone deafen noise suppression input audio output sound speaker headphones play videos when opened playback' },
-  { id: 'keybinds', label: 'Keybinds', icon: 'keyboard', keywords: 'keyboard shortcuts keys hotkeys' },
-  { id: 'updates', label: 'Updates', icon: 'download', keywords: 'check for updates update the hub automatically version' },
-]
-const SERVER_SECTIONS: NavItem[] = [
-  { id: 'server', label: 'Overview', icon: 'info', keywords: 'server name server icon' },
-  { id: 'channels', label: 'Channels', icon: 'hash', keywords: 'create channel category topic voice forum announcement' },
-  { id: 'server-notifications', label: W.notificationSettings, icon: 'bell', keywords: 'server default all messages only mentions nothing mute server custom' },
-  { id: 'server-privacy', label: W.privacySettings, icon: 'privacy', keywords: 'show my status show where i am activity presence' },
-  { id: 'roles', label: 'Roles', icon: 'shield', keywords: 'role name role colour color everyone mention members separately' },
-  { id: 'members', label: 'Members', icon: 'members', keywords: 'invite a person people kick' },
-  { id: 'permissions', label: 'Permissions', icon: 'key', keywords: 'everyone manage channels roles send messages administrator' },
-]
 // What a guest has settings for: his device and what he sees. The rest asks the hub for things it keeps from him.
 const GUEST_SECTIONS = new Set(['devices', 'appearance', 'accessibility', 'notifications', 'advanced', 'keybinds', 'updates', 'server-notifications'])
 const ALIASES: Record<string, string> = { overview: 'server', profile: 'account', 'my-account': 'account', invite: 'members', 'add-device': 'devices', bio: 'account' }
@@ -2229,7 +2242,7 @@ export function Settings({ initial, onClose }: { initial?: string; onClose: () =
     { heading: 'App Settings', items: APP_SECTIONS.filter(kept).filter((i) => i.id === 'keybinds' ? !phone : i.id !== 'updates' || desktopUpdates || state.hub_owner === true).map(waiting) },
     // Where Discord's phone app has its Support, too: what helps, before the way out.
     { heading: 'Support', items: [{ id: 'help', label: 'Help', icon: 'help', run: () => { onClose(); goTo('#/x/help') } }] },
-    ...(signedIn.local ? [] : [{ items: [{ id: 'signout', label: 'Log Out', icon: 'signout' as const, red: true, run: askLogOut }] }]),
+    ...(signedIn.local ? [] : [{ items: [{ id: 'signout', label: 'Log Out', keywords: 'sign out', icon: 'signout' as const, red: true, run: askLogOut }] }]),
   ]
   // Channels, roles and permissions only for people who may manage them, like Discord.
   const server: NavGroup = { heading: guild.name, items: SERVER_SECTIONS.filter(kept).filter((i) => (i.id === 'channels' ? can(P.MANAGE_CHANNELS, null, guild.id) : i.id === 'roles' || i.id === 'permissions' ? can(P.MANAGE_ROLES, null, guild.id) : true)) }
@@ -2262,7 +2275,7 @@ export function Settings({ initial, onClose }: { initial?: string; onClose: () =
     : section === 'permissions' ? <ServerPermissionsPage key={guild.id} state={state} />
     : null
   return (
-    <Shell label={serverList || (!phone && serverSection) ? W.serverSettings : phone ? 'Settings' : 'User Settings'} groups={groups} section={section} onSection={setPicked} title={serverList ? 'Server Settings' : 'Settings'} onClose={onClose} dialog={!serverSection && desktop} footer={(phone ? !serverList : !serverSection) && <AppVersion />}>
+    <Shell label={serverList || (!phone && serverSection) ? W.serverSettings : phone ? 'Settings' : 'User Settings'} groups={groups} beside={phone ? [] : serverSection ? user : [server]} section={section} onSection={setPicked} title={serverList ? 'Server Settings' : 'Settings'} onClose={onClose} dialog={!serverSection && desktop} footer={(phone ? !serverList : !serverSection) && <AppVersion />}>
       {page}
     </Shell>
   )

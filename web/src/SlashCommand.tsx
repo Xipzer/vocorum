@@ -20,7 +20,7 @@ import { written } from './highlight.tsx'
 import { KEYBOARD_EVENT, softwareReturn } from './keyboard.ts'
 import { Outlines } from './Outlines.tsx'
 import { byId, RELOAD, store, useStore } from './store.ts'
-import { catalogueKey, modelSuggestions, notePick } from './models.ts'
+import { catalogueKey, modelsNamed, modelSuggestions, notePick } from './models.ts'
 import { writer } from './input-owner.ts'
 import { ErrorRow } from './ErrorRow.tsx'
 import { NotLoaded } from './NotLoaded.tsx'
@@ -33,7 +33,7 @@ import { beforeInvite, hasInvite, inviteOption, reservedInvite } from './invite-
 import { isVocorum } from './vocorum-commands.tsx'
 import { because, failureText } from './failure.ts'
 import { WaitLine } from './WaitRing.tsx'
-import { asTyped } from '../../src/letters.ts'
+import { found as fitting } from '../../src/finder.ts'
 
 const VALUE_TYPES = new Set([3, 4, 5, 6, 7, 8, 9, 10, 11])
 function watchKeyboard(change: () => void) {
@@ -437,6 +437,9 @@ export function useSlashCommand({
     setAsking('waiting')
     timer.current = window.setTimeout(async () => {
       const result = await api.autocomplete(channelId, base.name, built(option, value), option.name).catch(() => ({ choices: [], unanswered: true }))
+      // The bot found no model by the words as they stand.
+      const naming = base.name === 'model' && option.name === 'model' && value.trim() !== '' && !result.unanswered && !result.choices.length
+      if (naming) result.choices = await modelsNamed(channelId, value).then((list) => list.slice(0, 25).map((m) => ({ name: m.maker ? `${m.maker} · ${m.name}` : m.name, value: m.value })), () => [])
       if (current) setAsking(result.unanswered ? 'failed' : null)
       if (current && (!catalogue || catalogueKey(channelId) === catalogue)) setFound(base.name === 'model' && option.name === 'model' ? modelSuggestions(result.choices, value) : result.choices)
     }, 200)
@@ -448,28 +451,24 @@ export function useSlashCommand({
   }, [channelId, focused?.name, query, base?.name, catalogue, asked])
 
   // Choices for the focused option: static choices, true/false, channels, people, roles or the bot's autocomplete.
-  const typedText = asTyped(focusedValue)
-  const mentionText = typedText.replace(/^@/, '')
   const members = hub?.members?.[guildId] ? new Set(hub.members[guildId]!.map((m) => m.user_id)) : null
   const people = (): Choice[] =>
-    (hub?.users ?? [])
-      .filter((u) => (!members || members.has(u.id)) && asTyped(`${u.global_name ?? ''}\n${u.username}`).includes(mentionText))
+    fitting((hub?.users ?? []).filter((u) => !members || members.has(u.id)), focusedValue.replace(/^@/, ''), (u) => ({ names: [u.global_name, u.username] }))
       .slice(0, 10)
       .map((u) => ({ name: `@${u.global_name ?? u.username}`, value: u.id, hint: u.username, glyph: <Avatar immediate id={u.id} size="inline" version={u.avatar} /> }))
   const roles = (): Choice[] =>
-    (hub?.roles?.[guildId] ?? [])
-      .filter((r) => asTyped(r.name.replace(/^@/, '')).includes(mentionText))
+    fitting(hub?.roles?.[guildId] ?? [], focusedValue.replace(/^@/, ''), (r) => ({ names: [r.name.replace(/^@/, '')] }))
       .map((r) => ({ name: r.name.startsWith('@') ? r.name : `@${r.name}`, value: r.id, hint: 'Role', glyph: '@' }))
   // A choice already in the box lists them all, so the others can be picked instead.
   const chosenAlready = Boolean(focused && focused.choices?.some((c) => c.name === at?.value))
   const listed: Choice[] = !focused || closed === focused.name
     ? []
     : focused.choices?.length
-      ? focused.choices.filter((c) => chosenAlready || asTyped(c.name).includes(typedText))
+      ? (chosenAlready ? focused.choices : fitting(focused.choices, focusedValue, (c) => ({ names: [c.name] })))
       : focused.type === 5
         ? [{ name: 'True', value: 'true' }, { name: 'False', value: 'false' }]
         : focused.type === 7
-          ? channels.filter((c) => asTyped(c.name).includes(typedText.replace(/^#/, ''))).map((c) => ({ name: `#${c.name}`, value: c.id }))
+          ? fitting(channels, focusedValue.replace(/^#/, ''), (c) => ({ names: [c.name] })).map((c) => ({ name: `#${c.name}`, value: c.id }))
           : focused.type === 6
             ? people()
             : focused.type === 8
@@ -484,8 +483,8 @@ export function useSlashCommand({
   const sends = focused && valueOf(focused)
   const isInBox = (c: Choice) => sends !== undefined && sends !== null && String(c.value) === String(sends)
   const inBox = listed.findIndex(isInBox)
-  const marked = choicePick ?? (inBox >= 0 ? inBox : focused && PICKED_TYPES.has(focused.type) && (focused.required || typedText) ? 0 : -1)
-  useEffect(() => setChoicePick(null), [focused?.name, typedText])
+  const marked = choicePick ?? (inBox >= 0 ? inBox : focused && PICKED_TYPES.has(focused.type) && (focused.required || focusedValue) ? 0 : -1)
+  useEffect(() => setChoicePick(null), [focused?.name, focusedValue])
   useEffect(() => setClosed(null), [focused?.name])
   // The marked choice in view, as the arrows move it and when the list opens on the one in the box.
   useEffect(() => {

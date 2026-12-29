@@ -3,6 +3,8 @@
 // No text is over 16 words, and no topic has more than three steps. In a step **a name** is a control's own word, and `this` is typed
 // or pressed on the keys: tests/help-walks.browser.test.ts goes the way of each and looks for every name on the screen.
 
+import { begins, found, same, wordsOf } from '../finder.ts'
+
 export type Device = 'computer' | 'touch'
 /** The same for both, or what each has of its own: a mouse and keys, or a finger. */
 export type Per<T> = T | Record<Device, T>
@@ -29,7 +31,7 @@ export const GROUPS: Group[] = [
     { id: 'first-job', title: 'Give an agent a job', name: 'Thread', icon: 'thread', says: 'Write in a project’s channel. The agent answers in a thread of its own.', words: 'start begin new task ask question prompt chat', steps: ['Open the channel of your project.', 'Write what you want, as you would to a person.', 'Its thread opens. Everything about this job stays there.'] },
     { id: 'project', title: 'Start a new project', name: 'Create Channel', icon: 'folder', says: 'A folder on your computer and a channel for it, made together.', words: 'new project folder repo code create channel', steps: { computer: ['Press the plus beside your computer’s name.', 'Name it. The line below says which folder.', 'Press **Create Channel**, and write the first job into it.'], touch: ['Hold your computer’s name and tap **Create Channel**.', 'Name it. The line below says which folder.', 'Tap **Create Channel**, and write the first job into it.'] } },
     { id: 'files', title: 'Show it a picture or a file', name: 'Attach', icon: 'paperclip', says: 'It sees pictures, films and documents, and can work with them.', words: 'send photo screenshot image upload attach share pdf document paste drop camera', steps: { computer: ['Drop it on the chat, paste it, or press the plus, **Upload a File**.', 'Say what it is about.', 'Press `Enter`.'], touch: ['Tap the plus beside the message box.', 'Pick **Photos** or **Files**.', 'Say what they are about and send.'] } },
-    { id: 'voice-note', title: 'Say it instead of typing', name: 'Voice note', icon: 'mic', says: 'Speak a message. The agent reads it as text.', words: 'voice speak dictate record microphone audio talk', steps: { computer: ['Press the microphone in the message box.', 'Speak.', 'Press `Enter` to send, or `Esc` to drop it.'], touch: ['Hold the microphone.', 'Speak.', 'Let go to send.'] } },
+    { id: 'voice-note', title: 'Say it instead of typing', name: 'Voice note', icon: 'mic', says: 'Speak a message. The agent reads it as text.', words: 'voice speak dictate dictation record microphone audio talk', steps: { computer: ['Press the microphone in the message box.', 'Speak.', 'Press `Enter` to send, or `Esc` to drop it.'], touch: ['Hold the microphone.', 'Speak.', 'Let go to send.'] } },
     { id: 'voice-point', title: 'Point at pictures while you speak', name: 'Voice note', icon: 'image', says: 'Say “this one”: it knows which of your pictures you meant, and when.', words: 'point pictures voice this one screenshots speak mark', steps: { computer: ['Put the pictures into the message box.', 'Press the microphone and speak.', 'Press the picture you speak about, each time.'], touch: ['Put the pictures into the message box.', 'Hold the microphone and speak.', 'With another finger, tap the picture you speak about.'] } },
     { id: 'draw-back', title: 'Draw on a picture it made', name: 'Draw and Send Back', icon: 'pencil', says: 'Circle what is wrong, and the picture goes back to the agent.', words: 'annotate mark circle feedback screenshot comment image wrong', steps: { computer: ['Right-click a picture in the chat.', 'Choose **Draw and Send Back**.', 'Draw on it, say what you mean, and send.'], touch: ['Hold a picture in the chat.', 'Tap **Draw and Send Back**.', 'Draw on it, say what you mean, and send.'] }, needs: 'The picture must be one the agent sent here.' },
     { id: 'model', title: 'Pick which AI answers', name: 'Model', icon: 'model', says: 'Each thread can run on another model, and think longer or shorter.', words: 'claude gpt gemini opus sonnet local reasoning effort thinking switch change', steps: { computer: ['Right-click the thread.', 'Choose **Model**, or **Reasoning** for how long it thinks.', 'Pick one. It counts from the agent’s next step.'], touch: ['Hold the thread.', 'Tap **Model**, or **Reasoning** for how long it thinks.', 'Pick one. It counts from the agent’s next step.'] } },
@@ -42,7 +44,7 @@ export const GROUPS: Group[] = [
     { id: 'add', title: 'Tell it something without stopping it', name: 'Add', icon: 'into', says: 'It reads your message after the step it is on, and works on.', words: 'steer hint while running correct mid', steps: { computer: ['Write it while the agent works.', 'Press **Add**, or `Alt+Shift+Enter`.'], touch: ['Write it while the agent works.', 'Hold Send, slide to **Add** and let go.'] } },
     { id: 'fork', title: 'Ask something on the side', name: 'Fork', icon: 'branch', says: 'A second thread answers, and knows all of this one. This one goes on.', words: 'side question branch copy parallel btw', steps: { computer: ['Write your question while the agent works.', 'Press **Fork**, or `Ctrl+Shift+Enter`.', 'The answer comes in a thread of its own.'], touch: ['Write your question while the agent works.', 'Hold Send, slide to **Fork** and let go.', 'The answer comes in a thread of its own.'] } },
     { id: 'join-messages', title: 'Send several messages as one', name: 'Join messages', icon: 'chat', says: 'Text, then a picture: it waits for both, and is not stopped twice.', words: 'join several messages stops itself after text interrupt', steps: ['Open **Settings**, **Advanced**.', 'Turn on **Join messages sent within seconds**.'] },
-    { id: 'stop', title: 'Stop it', name: 'Stop the Run', icon: 'stop', says: 'It stops at once. What it did so far stays.', words: 'abort cancel kill halt end interrupt wrong', steps: { computer: ['Right-click the thread in the list.', 'Choose **Stop the Run**.', 'Write what it should do instead.'], touch: ['Hold the thread in the list.', 'Tap **Stop the Run**.', 'Write what it should do instead.'] } },
+    { id: 'stop', title: 'Stop it', name: 'Stop the Run', icon: 'stop', says: 'It stops at once. What it did so far stays.', words: 'stopped abort cancel kill halt end interrupt wrong', steps: { computer: ['Right-click the thread in the list.', 'Choose **Stop the Run**.', 'Write what it should do instead.'], touch: ['Hold the thread in the list.', 'Tap **Stop the Run**.', 'Write what it should do instead.'] } },
     { id: 'watch', title: 'See what it is doing', name: 'Steps', icon: 'feed', says: 'Its thoughts and every step stand in the chat as they happen.', words: 'progress thinking steps tool log output live', steps: ['Open the thread.', 'Press a line of steps to unfold it.'] },
     { id: 'context', title: 'Make room in a long thread', name: 'Compact', icon: 'shrink', says: 'A thread that is nearly full forgets. Compact sums it up, and it goes on.', words: 'context full memory compact summary tokens forget long slow', steps: { computer: ['Press the three dots at the top, then **Context**.', 'Press **Compact**.'], touch: ['Tap the thread’s name at the top.', 'Tap **Compact**, beside **Context**.'] } },
     { id: 'pages', title: 'Open the pages it makes', name: 'Workspace', icon: 'sidebar', says: 'Tables, drawings, whole sites: beside the chat, always the newest version.', words: 'workspace page document site preview artifact html pdf dashboard', steps: ['Ask for a page: “show me that as a table”.', 'Press Open on its card, or **Workspace** at the top.', 'Say what to change. The page follows.'] },
@@ -107,7 +109,7 @@ export const GROUPS: Group[] = [
     { id: 'search-author', title: 'Find only your own words', name: 'Search filters', icon: 'members', says: 'Leave out what the agents wrote: thousands of lines less.', words: 'only me only bots filter my messages author user from', steps: { computer: ['Press Search at the top right.', 'Type `from:me` and a word.', '`author:user` finds all people, `author:bot` all agents.'], touch: ['Tap the magnifier at the top of a chat.', 'Type `from:me` and a word.', '`author:user` finds all people, `author:bot` all agents.'] } },
     { id: 'bookmark', title: 'Keep a message for later', name: 'Bookmark Message', icon: 'bookmark', says: 'It stands in your Inbox until you take it out.', words: 'save bookmark keep later star favourite', steps: { computer: ['Right-click the message.', 'Choose **Bookmark Message**.', 'Press the inbox, then **Bookmarks**.'], touch: ['Hold the message.', 'Tap **Bookmark Message**.', 'Tap the inbox, then **Bookmarks**.'] } },
     { id: 'remind', title: 'Be reminded of a message', name: 'Create Reminder', icon: 'clock', says: 'It comes back to you when you want it, on every device.', words: 'remind later snooze alarm tomorrow', steps: { computer: ['Right-click the message.', 'Choose **Create Reminder**, and when.'], touch: ['Hold the message.', 'Tap **Create Reminder**, and when.'] } },
-    { id: 'look', title: 'Change how it looks', name: 'Appearance', icon: 'palette', says: 'Themes, colours, and a picture behind the chat.', words: 'theme dark light colour wallpaper icon accent background', steps: ['Open **Settings**, **Appearance**.', 'Press what you like. It changes at once.'] },
+    { id: 'look', title: 'Change how it looks', name: 'Appearance', icon: 'palette', says: 'Themes, colours, and a picture behind the chat.', words: 'theme dark light mode colour wallpaper icon accent background', steps: ['Open **Settings**, **Appearance**.', 'Press what you like. It changes at once.'] },
     { id: 'you', title: 'Change your name and picture', name: 'My Account', icon: 'user', says: 'What the others see of you, on every device.', words: 'profile avatar photo picture name bio display account colour me', steps: ['Open **Settings**, **My Account**.', 'Choose another picture there.', 'Write your name, and a few words about you.'] },
     { id: 'keys', title: 'Do it all by keyboard', name: 'Keybinds', icon: 'keyboard', says: 'Every key the app knows, on one card.', words: 'shortcut hotkey keyboard keys', steps: ['Press `Ctrl+/` anywhere.'] },
     { id: 'felt-wrong', title: 'Say at once that something felt wrong', name: 'Felt wrong', icon: 'handset', says: 'Shake the phone: the last ten seconds are kept, never what you typed.', words: 'bug slow shake report glitch jumped', steps: ['Open **Settings**, **Privacy**.', 'Turn on **Record how I use the app**.', 'Shake the phone when something jumps or lags.'], needs: 'Shaking works in the app for iPhone and iPad.' },
@@ -126,17 +128,15 @@ export const forDevice = <T,>(what: Per<T>, device: Device): T => (what && typeo
 export const stepsOf = (t: Pick<Topic, 'steps'>, device: Device): string[] =>
   forDevice(t.steps, device).map((s) => (device === 'touch' ? s.replace(/\bPress\b/g, 'Tap').replace(/\bpress\b/g, 'tap') : s))
 
-const plain = (s: string) => s.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').replace(/[’']/g, '')
 const SMALL = /^(?:a|an|the|my|me|i|it|its|is|are|to|of|on|in|do|does|did|how|can|what|where|with|and|or|for|from|this|that|be|let|make|so|you|your|there|when|see|agent|agents|thread|vocorum)$/
-const each = (text: string) => plain(text).split(/[^\p{L}\p{N}/.]+/u).filter(Boolean)
 /** Topics for plain words, the best first: a word counts in the title before the name, there before the rest, and whole before begun. Little
  *  words ("my", "it") sort but never shut out, so a whole question can be typed. `near`: without the ones that must fit all of it, those that
  *  fit a word of it, or begin as half of them do: one of four that only begins as another does is no answer. */
 export function searchTopics(query: string, among = TOPICS, near = false): Found[] {
-  const words = each(query)
+  const words = wordsOf(query)
   if (!words.length) return []
   const must = words.filter((w) => !SMALL.test(w)), ask = must.length ? must : words
-  const fits = (text: string, w: string, n: number) => { const all = each(text); return all.includes(w) ? n + (all[0] === w ? 2 : 1) : all.some((one) => one.startsWith(w)) ? n : 0 }
+  const fits = (text: string, w: string, n: number) => { const all = wordsOf(text); return all.some((one) => same(one, w)) ? n + (same(all[0] ?? '', w) ? 2 : 1) : all.some((one) => begins(one, w)) ? n : 0 }
   const worth = (t: Found) => {
     let sum = 0, fit = 0, whole = false
     for (const w of ask) {
@@ -144,11 +144,13 @@ export function searchTopics(query: string, among = TOPICS, near = false): Found
       if (!n && !near) return 0
       sum += n
       if (n) fit++
-      if (n && each(`${t.title} ${t.name} ${t.words} ${t.says}`).includes(w)) whole = true
+      if (n && wordsOf(`${t.title} ${t.name} ${t.words} ${t.says}`).some((one) => same(one, w))) whole = true
     }
     if (!whole && fit * 2 < ask.length) return 0
     if (sum) for (const w of words) if (SMALL.test(w) && fits(t.title, w, 1)) sum += 0.5
     return sum
   }
-  return among.map((t, i) => ({ t, i, n: worth(t) })).filter((x) => x.n > 0).sort((a, b) => b.n - a.n || a.i - b.i).map((x) => x.t)
+  const fit = among.map((t, i) => ({ t, i, n: worth(t) })).filter((x) => x.n > 0).sort((a, b) => b.n - a.n || a.i - b.i).map((x) => x.t)
+  // Written as one word, or typed wrong.
+  return fit.length || near ? fit : found(among, must.join(' ') || query, (t) => ({ names: [t.title, t.name], also: t.words }))
 }

@@ -44,7 +44,7 @@ import { downloadLabel, filesFor, isAppImage } from '../../src/app-download-labe
 import { inSentence } from './direction.ts'
 import { failureText } from './failure.ts'
 import { Outside, Step } from './Steps.tsx'
-import { asTyped } from '../../src/letters.ts'
+import { found } from '../../src/finder.ts'
 
 const fmtTime = (ms: number) => dayTime(new Date(ms))
 const nameOf = (u: User | undefined) => (u ? (u.global_name ?? u.username) : 'Someone')
@@ -1209,7 +1209,7 @@ export function MembersPage({ state, invite }: { state: HubState; invite?: Invit
   // Discord's Search Members: by display name or username.
   const [query, setQuery] = useState('')
   const q = query.trim().toLowerCase()
-  const shown = q ? sorted.filter((m) => { const u = user(m.user_id); return [u?.global_name, u?.username, m.nick].some((n) => n && asTyped(n).includes(asTyped(q))) }) : sorted
+  const shown = found(sorted, query, (m) => { const u = user(m.user_id); return { names: [m.nick, u?.global_name, u?.username] } })
   const roomy = useRoomy(), row = (m: GuildMember) => <MemberRow key={m.user_id} state={state} ctx={ctx} member={m} />
   return (
     <Page title="Members">

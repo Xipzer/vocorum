@@ -74,7 +74,7 @@ test('a button, page or setting named in a public page has that name in the app'
 })
 
 test("a page of the app's settings is written as such a name too, so that it is looked at", () => {
-  const ours = new Set([...read('web/src/Settings.tsx').matchAll(/\{ id: '[a-z-]+', label: '([^']+)', icon: /g)].map((m) => m[1]!)), wrong: string[] = []
+  const ours = new Set([...(read('web/src/Settings.tsx') + read('web/src/settings-words.ts')).matchAll(/\{ id: '[a-z-]+', label: '([^']+)', icon: /g)].map((m) => m[1]!)), wrong: string[] = []
   expect(ours).toContain('Setup and health')
   for (const page of PAGES) for (const m of prose(page).replace(/\*\*[^*]+\*\*/g, '').matchAll(/(Discord\W{1,3})?\bSettings(?:, | > )(?:under )?([A-Z][^,.;:)|]+)/g)) {
     if (!m[1] && ours.has(plain(m[2]!))) wrong.push(`${page}: ${m[0]}`)

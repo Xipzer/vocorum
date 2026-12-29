@@ -6,7 +6,8 @@ import { asIndexed, asTyped, TYPED_NAME } from '../src/letters.ts'
 import { ftsExpression, parseQuery, SearchIndex, snippet } from '../src/search.ts'
 import type { Channel } from '../web/src/api.ts'
 import { score } from '../web/src/Switcher.tsx'
-import { matchesTitle } from '../web/src/thread-names.ts'
+import { titled } from '../web/src/thread-names.ts'
+import { fit } from '../src/finder.ts'
 import { pairedDevice, startTestHub, type TestDevice } from './helpers.ts'
 
 test('plain English is taken as it is', () => {
@@ -36,9 +37,9 @@ test('the lists of the app find a name as the search does', () => {
   const thread = (name: string) => ({ id: '1', type: 11, name }) as Channel
   for (const [name, typed] of [['Łódź', 'lodz'], ['خطة مُهِمّة', 'مهمة'], ['港口报告', '报告'], ['Café plan', 'cafe'], ['ผู้ใหญ่บ้าน', 'บ้าน'], ['Harbour', 'HARB']] as const) {
     expect(score(name, typed), name).toBeGreaterThan(20)
-    expect(matchesTitle(thread(name), typed.toLowerCase()), name).toBe(true)
+    expect(fit(typed, titled(thread(name))), name).toBeGreaterThan(0)
   }
-  expect(matchesTitle(thread('Harbour'), 'مهم')).toBe(false)
+  expect(fit('مهم', titled(thread('Harbour')))).toBe(0)
 })
 
 test('a name is asked for in the box with the letters it is written in', () => {

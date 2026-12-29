@@ -1,8 +1,14 @@
+import { nearly } from '../../src/finder.ts'
 import { TYPED_EMOJI } from '../../src/letters.ts'
+import { otherNames } from './emoji-words.ts'
+
+/** What finds an emoji in the picker. */
+export const emojiCalled = (name: string, short: string | undefined, emoji: string) => ({ names: [name, ...(short?.split(' ') ?? []), ...otherNames(emoji)] })
 
 // What ":wo" offers in the message box: the emoji used before that match, newest first, as Discord ranks
 // them, then the server's own, then the standard ones: named exactly that, by the short name people type
-// from Discord (emoji.json), by Unicode's name, and last those that only hold it.
+// from Discord (emoji.json), by Unicode's name or another word for it (emoji-words.ts), and last those that only hold
+// it. Where there is none, the ones he may have meant.
 export type Standard = readonly [emoji: string, name: string, short?: string]
 const plain = (emoji: string) => emoji.replace(/\p{EMod}/gu, '').replaceAll('\uFE0F', '')
 const slug = (name: string) => name.toLowerCase().replace(/[\s:]+/g, '_')
@@ -20,11 +26,18 @@ export function suggestEmoji(q: string, server: ReadonlyArray<{ emoji: string; n
         const rank = i === own ? at + 1 : at
         if (at && (!best || rank < best.rank)) best = { name, rank }
       })
+      const other = otherNames(item[0]).some((name) => name === q) ? 2 : 7
+      if (other < (best?.rank ?? 7)) best = { name: names[0]!, rank: other }
       return best ? [{ emoji: toned(item[0]), ...best }] : []
     }),
   ]
+  const guess = !found.length
+  if (guess) for (const item of standard) {
+    const names = emojiNames(item), n = nearly(q, { names })
+    if (n) found.push({ emoji: toned(item[0]), name: names[0]!, rank: 100 - n })
+  }
   const recent = new Map(used.map((emoji, i) => [plain(emoji), i - used.length] as const).reverse())
-  return found.map((e) => ({ ...e, rank: recent.get(plain(e.emoji)) ?? e.rank })).sort((a, b) => a.rank - b.rank).slice(0, 10)
+  return found.map((e) => ({ ...e, rank: recent.get(plain(e.emoji)) ?? e.rank, ...(guess && { guess }) })).sort((a, b) => a.rank - b.rank).slice(0, 10)
 }
 
 /** The emoji whose whole name was just closed (":tada:"), outside code, with where it starts. */

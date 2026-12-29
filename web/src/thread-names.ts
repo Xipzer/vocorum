@@ -3,7 +3,7 @@
 
 import type { Channel } from './api.ts'
 import { plain } from './text.ts'
-import { asTyped } from '../../src/letters.ts'
+import type { Called } from '../../src/finder.ts'
 
 /** The first title, when the thread has since been renamed; else null. */
 export function wasTitle(thread: Pick<Channel, 'name' | 'original_title'>): string | null {
@@ -25,11 +25,8 @@ export function called(c: Channel, lower: string): boolean {
   return c.id === lower || c.name?.toLowerCase() === lower || earlierTitles(c).some(title => title.toLowerCase() === lower)
 }
 
-export function matchesTitle(c: Channel, lower: string, label?: string): boolean {
-  const typed = asTyped(lower)
-  return !typed || asTyped(label ?? plain(c.name ?? '')).includes(typed) ||
-    earlierTitles(c).some(name => asTyped(plain(name)).includes(typed))
-}
+/** What finds it: its name (`label`: as it reads) and those it had. */
+export const titled = (c: Channel, label?: string): Called => ({ names: [label ?? plain(c.name ?? ''), ...earlierTitles(c).map((name) => plain(name))] })
 
 export const LIFECYCLE_TEXT = { live: 'Live', routine: 'Routine', done: 'Done' } as const
 export const LIFECYCLE_NOTE = { live: 'Its agent is working or has messages waiting', routine: 'Started by a scheduled routine', done: 'Archived' } as const

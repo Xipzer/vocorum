@@ -2,6 +2,7 @@
 // (model, variant, scope) when the bot has them, so the menu, the chip and a bulk change all go
 // through the one switch the bot already has. The lists come from the same command's autocomplete.
 
+import { type Called, found } from '../../src/finder.ts'
 import { api, ApiError, botAnswered, type Channel, type ThreadModel } from './api.ts'
 import { grantOf, machineOf, store } from './store.ts'
 import { inputOwner } from './input-owner.ts'
@@ -324,6 +325,16 @@ export function modelsFor(threadId: string, query = '', signal?: AbortSignal): P
   return list
 }
 
+/** What finds a model: its name, its number, who makes it. */
+export const modelCalled = (m: Pick<ModelChoice, 'name' | 'id' | 'maker' | 'provider'>): Called =>
+  ({ names: [m.name, m.id, `${m.maker} ${m.name}`], also: `${m.name} ${m.id} ${m.maker} ${m.provider}${m.provider === 'openai' ? ' chatgpt' : ''}` })
+/** The bot looks for the words as they stand. Where that is nothing ("opus5", "5.6 opus", "oups"), those of this thread that fit. */
+export async function modelsNamed(threadId: string, query: string): Promise<ModelChoice[]> {
+  const rows = await modelsFor(threadId, query)
+  if (rows.length || !query.trim()) return rows
+  return found(knownModels(threadId) ?? await modelsFor(threadId), query, modelCalled)
+}
+
 /** The thinking levels of `model` (providerID/modelID), "None (default)" first. */
 export async function levelsFor(threadId: string, model?: string): Promise<Level[]> {
   const current = catalogueGuard([threadId])
@@ -370,7 +381,7 @@ async function shared<T extends { value: string }>(threadIds: string[], load: (i
 export async function commonModels(ids: string[], query = '', catalogues?: Map<string, ModelChoice[]>) {
   const access = new Map<string, Set<Offer['access']>>()
   const list = await shared(ids, async id => {
-    const rows = await modelsFor(id, query)
+    const rows = await modelsNamed(id, query)
     if (catalogues) for (const thread of ids) if (keyOf(thread) === keyOf(id)) catalogues.set(thread, rows)
     for (const m of rows) {
       const routes = access.get(m.value) ?? new Set<Offer['access']>()

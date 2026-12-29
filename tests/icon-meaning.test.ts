@@ -23,7 +23,7 @@ test('an item that marks as read has the eye, whatever menu it is in, and no oth
 })
 
 test('privacy has one sign, in the settings and in a menu that leads there', () => {
-  expect(having(/(icon|name)(=|: )[^\n]*['"]privacy['"]/)).toEqual(['App.tsx', 'Settings.tsx'])
+  expect(having(/(icon|name)(=|: )[^\n]*['"]privacy['"]/)).toEqual(['App.tsx', 'settings-words.ts'])
 })
 
 test('no two names in the set are one drawing', () => {

@@ -21,6 +21,7 @@ import { failureLine } from './retrying.ts'
 import { useTip } from './tips.tsx'
 import { sideBySide } from './direction.ts'
 import { asTyped } from '../../src/letters.ts'
+import { type Called, fit, narrowed, nearly } from '../../src/finder.ts'
 
 type Item = { id: string; kind: 'channel' | 'thread' | 'server' | 'person'; label: string; of?: Channel; bot?: boolean; handle?: string; sub?: string; side?: string; why?: string; state?: ReturnType<typeof shownState>; needs?: boolean; icon?: IconName; guild?: Guild; unread: boolean; mentions: number; open: () => void; rank: number }
 
@@ -34,18 +35,16 @@ export function rememberVisit(id: string) {
 
 export const recentVisits = (): string[] => JSON.parse(localStorage.getItem(recentKey()) ?? '[]')
 
-// Higher is better: whole-word start, then substring, then near it: the beginnings of words in their order ("voc
-// touch", "vct") or letters left out ("vcrum"), close together. Nearly every long title has any word's letters somewhere.
-export function score(text: string, typed: string) {
-  const t = asTyped(text), q = asTyped(typed)
-  if (!q) return 1
-  if (t.startsWith(q)) return 100
-  const at = t.indexOf(q)
-  if (at >= 0) return /[\s\-_/·]/.test(t[at - 1] ?? ' ') ? 80 : 60
-  const words = t.split(/[\s\-_/·]+/), asked = q.split(/\s+/)
-  let next = 0
-  if (asked.length > 1) for (const word of words) if (next < asked.length && word.startsWith(asked[next]!)) next++
-  return next === asked.length || inOrder(words.map((word) => word[0] ?? '').join(''), q) || inOrder(t, q) ? 20 : 0
+// Higher is better: how well the name fits (finder.ts), then near it: the first letters of its words ("vct") or letters
+// left out ("vcrum"), close together. Nearly every long title has any word's letters somewhere.
+export const FITS = 35
+export function score(it: string | Called, typed: string, guess = false) {
+  const called = typeof it === 'string' ? { names: [it] } : it, n = fit(typed, called)
+  if (n) return n
+  const near = guess ? nearly(typed, called) : 0, q = asTyped(typed).trim()
+  if (near > 20 || !q) return near
+  const t = asTyped(called.names[0] ?? ''), words = t.split(/[\s\-_/·]+/)
+  return inOrder(words.map((word) => word[0] ?? '').join(''), q) || inOrder(t, q) ? 20 : near
 }
 function inOrder(t: string, q: string) {
   for (let from = t.indexOf(q[0]!); from >= 0; from = t.indexOf(q[0]!, from + 1)) {
@@ -88,15 +87,20 @@ export function QuickSwitcher({ current, onOpen, onGuild, onClose }: { current: 
     const q = query.slice(prefix.length).trim().toLowerCase()
     const recent = recentVisits()
     const recency = (id: string) => (recent.includes(id) ? 30 - recent.indexOf(id) : 0)
+    // A chat's number, or its address.
+    const ids = new Set(q.match(/\d{16,20}/g))
     const out: Item[] = []
+    let best = 0
+    const rows = (guess: boolean) => {
+    out.length = 0
     const add = (item: Omit<Item, 'rank'>, base: number, thread?: Channel) => {
-      let s = score(item.label, q)
-      if (item.handle) s = Math.max(s, score(item.handle, q))
+      let s = ids.has(item.id) ? 120 : score({ names: [item.label, item.handle], beside: `${item.sub ?? ''} ${item.side ?? ''}` }, q, guess)
       // Keep a current name ahead of an equally good earlier name, even
       // with the visit, activity and archive adjustments. One row per ID.
       if (thread && q && s < 100) {
-        for (const title of earlierTitles(thread)) s = Math.max(s, score(once(`then:${title}`, () => plain(title)), q) - 8)
+        for (const title of earlierTitles(thread)) s = Math.max(s, score(once(`then:${title}`, () => plain(title)), q, guess) - 8)
       }
+      best = Math.max(best, s)
       if (s > 0) out.push({ ...item, rank: s * 10 + base })
     }
     const conversations = new Set<string>()
@@ -145,6 +149,10 @@ export function QuickSwitcher({ current, onOpen, onGuild, onClose }: { current: 
         add({ id: u.id, kind: 'person', label: u.global_name ?? u.username, bot: u.bot, handle: handleOf(u), icon: 'at', unread: false, mentions: 0, open: () => (mention ? void copyText(`<@${u.id}>`) : void store.openDm({ recipient_id: u.id }).then((c) => onOpen(c.id)).catch(() => {})) }, 0)
       }
     }
+    }
+    rows(false)
+    // Nothing is called that: what he may have meant.
+    if (q && best < FITS) rows(true)
     // An empty box ranks nothing by its name: only the rows on show get one.
     return out.sort((a, b) => b.rank - a.rank).slice(0, 50).map((item) => (item.of ? { ...item, label: name(item.of) } : item))
   }, [state, refreshingAccess, seen, lasts, mentions, sessions, query, current, onOpen, onGuild])
@@ -286,8 +294,7 @@ function Keys({ keys }: { keys: string }) {
 }
 
 export function ShortcutRows({ query = '' }: { query?: string }) {
-  const words = query.toLowerCase().split(/\s+/).filter(Boolean)
-  const matches = SHORTCUTS.filter(([keys, what]) => words.every(word => `${keys} ${what}`.toLowerCase().includes(word)))
+  const matches = narrowed(SHORTCUTS, query, ([keys, what]) => ({ names: [what, keys], also: `${keys} ${what}` }))
   if (!matches.length) return <p className="settings-note" role="status">No matching shortcuts</p>
   return (
     <div className="shortcut-list" role="list">

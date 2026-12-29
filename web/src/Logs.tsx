@@ -25,17 +25,15 @@ const OPEN_LINES = 100
 const UNREAD = ['Connected to the hub', 'Listening for messages in 12 channels', 'Run finished in 48 seconds', 'Next look in 5 minutes', 'A new thread was made for this routine', 'Run started']
 
 const times = (row: LogRow) => (row.lines.length < 2 ? '' : `${row.range && `${row.range}, `}since ${clockSeconds(row.lines[0]!.at)}`)
-const has = (text: string, words: string) => text.toLowerCase().includes(words)
+// The words as they stand, or where they are not, all of them somewhere in the line.
+const partsIn = (text: string, words: string) => { const low = text.toLowerCase(), each = words.split(/\s+/); return low.includes(words) ? [words] : each.every((w) => low.includes(w)) ? each : [] }
+const has = (text: string, words: string) => partsIn(text, words).length > 0
 
 function Marked({ text, words }: { text: string; words: string }) {
-  if (!words) return text
-  const low = text.toLowerCase(), parts = []
-  let from = 0
-  for (let at = low.indexOf(words); at >= 0; at = low.indexOf(words, from)) {
-    parts.push(<Fragment key={at}>{text.slice(from, at)}<mark>{text.slice(at, at + words.length)}</mark></Fragment>)
-    from = at + words.length
-  }
-  return <>{parts}{text.slice(from)}</>
+  const found = words ? partsIn(text, words) : []
+  if (!found.length) return text
+  const at = new RegExp(`(${found.map((w) => w.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&')).join('|')})`, 'gi')
+  return <>{text.split(at).map((part, i) => (i % 2 ? <mark key={i}>{part}</mark> : <Fragment key={i}>{part}</Fragment>))}</>
 }
 
 type RowProps = { row: LogRow; name: string | null; colour: string | null; words: string; hit: boolean; picked: boolean; cursor: boolean; open: boolean; onOpen: (key: string) => void }

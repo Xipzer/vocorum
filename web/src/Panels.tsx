@@ -55,7 +55,8 @@ import { because, couldNotRead, failureText } from './failure.ts'
 import { runWords } from '../../src/run-words.ts'
 import { MENTIONS_AT_MOST } from '../../src/mention-limit.ts'
 import { onBack, orNotDone, useAwaySaid } from './hub-away.ts'
-import { LIFECYCLE_NOTE, LIFECYCLE_TEXT, matchesTitle } from './thread-names.ts'
+import { LIFECYCLE_NOTE, LIFECYCLE_TEXT, titled } from './thread-names.ts'
+import { narrowed } from '../../src/finder.ts'
 import { cronLabel, isDue, remindSaid, remindTime, remindSheet, timesSheet } from './remind.ts'
 import { authorColor, machineBotId, messageAuthorColor, nameColor, ownerOf, peopleIn, rolesOf } from './scope.ts'
 import { can, canInvite, P } from './perms.ts'
@@ -2670,7 +2671,7 @@ export function ThreadsPanel({ channelId, modal, onClose, onOpen, onCreate }: { 
   const creates = Boolean(state && channel && channel.type === 0 && agentIn(state, channel) && can(P.SEND_MESSAGES, channel) && can(P.CREATE_PUBLIC_THREADS, channel))
   const q = query.trim().toLowerCase()
   const unread = (t: Channel) => snowflakeGt(lasts[t.id], seen[t.id])
-  const named = (state?.threads ?? []).filter((t) => t.parent_id === channelId && matchesTitle(t, q))
+  const named = narrowed((state?.threads ?? []).filter((t) => t.parent_id === channelId), q, (t) => titled(t))
   const threads = named
     .filter((t) => mask & markBit(placedAs(sessions[t.id]), unread(t)))
     .sort((a, b) => (BigInt(lasts[b.id] ?? b.id) > BigInt(lasts[a.id] ?? a.id) ? 1 : -1))

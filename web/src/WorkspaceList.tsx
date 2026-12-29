@@ -2,6 +2,7 @@
 // since he looked, then the rest by day. It stands in the shared Sheet: a card hung from the Workspace's title on a
 // computer and an iPad, a sheet on a phone. (In the plain menu this was, forms that waited were missed.)
 
+import { narrowed } from '../../src/finder.ts'
 import { wholeFile } from './api.ts'
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { Frame } from './Frame.tsx'
@@ -188,8 +189,7 @@ export function WorkspaceList({ rows, before, after, finish }: { rows: ListRow[]
   const kinds = useMemo(() => [...new Set(rows.map((r) => r.kind))].sort((a, b) => Object.keys(KINDS).indexOf(a) - Object.keys(KINDS).indexOf(b)), [rows])
   const long = rows.length >= LONG
   const kind = only && kinds.includes(only) ? only : null
-  const words = long ? query.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean) : []
-  const found = rows.filter((r) => (!kind || r.kind === kind) && words.every((w) => `${r.title} ${r.who} ${KINDS[r.kind][0]}`.toLocaleLowerCase().includes(w)))
+  const found = narrowed(rows.filter((r) => !kind || r.kind === kind), long ? query : '', (r) => ({ names: [r.title, r.who], also: `${r.title} ${r.who} ${KINDS[r.kind][0]}` }))
   const groups: Array<{ title: string; rows: ListRow[]; waiting?: true }> = []
   // One he dismisses stays where it was until the list is opened again, with the way back beside it.
   const stay = useRef(new Set<string>())

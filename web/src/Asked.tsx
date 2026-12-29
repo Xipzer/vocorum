@@ -23,7 +23,7 @@ import { machineName, nameVersion, store, useStore } from './store.ts'
 import { ageIn, plain } from './text.ts'
 import { whileSeen } from './while-seen.ts'
 import { Led } from './Led.tsx'
-import { asTyped } from '../../src/letters.ts'
+import { narrowed } from '../../src/finder.ts'
 
 export const hasAsked = () => store.data.state?.features?.includes('asks') === true
 const EVERY = 30_000, DAYS = 14
@@ -123,7 +123,7 @@ export function AskedBody({ thread, onOpen, onJump }: { thread?: string; onOpen:
   const missing = reply.missing, inPart = missing.filter((name) => !isOff(name))
   const lacks = missing.length > 0 && `Something is missing: ${[...missing.filter(isOff).map(awayLine), ...(inPart.length ? [`${inPart.map(machineName).join(', ')} did not answer in full`] : [])].join(', ')}.`
   const untold = missing.length > 0 && (thread !== undefined || fleet.every((m) => m.online === null || missing.some((name) => name.toLowerCase() === m.name.toLowerCase())))
-  const list = reply.asks.filter((a) => !trivial(a) && (!want || asTyped(`${names(a.words)} ${a.note ?? ''} ${names(a.title)}`).includes(asTyped(want))))
+  const list = narrowed(reply.asks.filter((a) => !trivial(a)), want, (a) => ({ names: [names(a.words), a.note, names(a.title)], also: `${names(a.words)} ${a.note ?? ''} ${names(a.title)}` }))
   return (
     <div className="today asked">
       {failed && <NotLoaded line reads={again} meanwhile={null}>Couldn&apos;t load what you asked.</NotLoaded>}

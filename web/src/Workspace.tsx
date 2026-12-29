@@ -1,6 +1,7 @@
 // A thread's Workspace, as the popover (WorkspacePopover.tsx) and the Workspace page draw it: its
 // outputs and their versions, one output at full size, and whether something there waits on him.
 
+import { narrowed } from '../../src/finder.ts'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { mediaType, SOUND } from '../../src/media-type.ts'
 import type { Attachment, Message } from './api.ts'
@@ -176,7 +177,7 @@ function Table({ rows }: { rows: string[][] }) {
   const [query, setQuery] = useState('')
   const head = rows[0] ?? [], body = useMemo(() => rows.slice(1), [rows])
   const numeric = useMemo(() => head.map((_, j) => body.every(r => !r[j] || Number.isFinite(Number(r[j]!.replace(/[,%$£]/g, ''))))), [head, body])
-  const visible = useMemo(() => { const q = query.trim().toLocaleLowerCase(); return q ? body.filter(row => row.some(cell => cell.toLocaleLowerCase().includes(q))) : body }, [body, query])
+  const visible = useMemo(() => query.trim() ? narrowed(body, query, row => ({ names: row, also: row.join(' ') })) : body, [body, query])
   const sorted = useMemo(() => sort ? [...visible].sort((a, b) => {
     const x = a[sort.col] ?? ''
     const y = b[sort.col] ?? ''

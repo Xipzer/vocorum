@@ -89,7 +89,8 @@ import { fits } from './window-fits.ts'
 import { media } from './breakpoints.ts'
 import { directionOf, inSentence, sideBySide } from './direction.ts'
 import { cutTo } from '../../src/signs.ts'
-import { TYPED_NAME, asTyped } from '../../src/letters.ts'
+import { TYPED_NAME } from '../../src/letters.ts'
+import { look } from '../../src/finder.ts'
 
 const NO_FILES = 'You can’t attach files here'
 
@@ -492,7 +493,7 @@ function UploadEditor({ upload, focus, onSave, onClose, onEditImage }: { upload:
   )
 }
 
-type Suggestion = { key: string; label: string; hint?: string; insert: string; glyph?: React.ReactNode }
+type Suggestion = { key: string; label: string; hint?: string; insert: string; glyph?: React.ReactNode; /** Nothing is called what he typed: Enter sends his words, and this only once he picks it. */ guess?: boolean }
 
 let emojiIndex: Standard[] | null = null
 const loadEmoji = async () => {
@@ -501,16 +502,18 @@ const loadEmoji = async () => {
 }
 
 /** Channels and threads for "#": this server's before those of his others, and of equal ones the last used. */
-function placesNamed(hub: NonNullable<typeof store.data.state>, guildId: string | undefined, q: string): Suggestion[] {
+function placesNamed(hub: NonNullable<typeof store.data.state>, guildId: string | undefined, q: string, guess = false): Suggestion[] {
   const projects = new Map(hub.channels.map((c) => [c.id, c.name])), servers = new Map(store.guilds().map((g) => [g.id, g.name])), threads = new Set(hub.threads)
-  return [...hub.channels.filter((c) => c.type === 0 || c.type === 5), ...hub.threads].flatMap((c) => {
+  const named = [...hub.channels.filter((c) => c.type === 0 || c.type === 5), ...hub.threads].flatMap((c) => {
     const guild = c.guild_id ?? hub.guild.id, here = guild === guildId
     if (!here && !q) return []
-    const fits = Math.max(score(c.name ?? '', q), ...(q && threads.has(c) ? earlierTitles(c).map((title) => score(title, q) - 8) : []))
+    const fits = Math.max(score(c.name ?? '', q, guess), ...(q && threads.has(c) ? earlierTitles(c).map((title) => score(title, q, guess) - 8) : []))
     return fits > 0 ? [{ c, here, guild, fits }] : []
-  }).sort((a, b) => b.fits - a.fits || Number(b.here) - Number(a.here) || (q ? (snowflakeGt(store.lasts[b.c.id] ?? b.c.id, store.lasts[a.c.id] ?? a.c.id) ? 1 : -1) : 0))
+  })
+  if (q && !guess && !named.length) return placesNamed(hub, guildId, q, true)
+  return named.sort((a, b) => b.fits - a.fits || Number(b.here) - Number(a.here) || (q ? (snowflakeGt(store.lasts[b.c.id] ?? b.c.id, store.lasts[a.c.id] ?? a.c.id) ? 1 : -1) : 0))
     .slice(0, 10)
-    .map(({ c, here, guild }) => ({ key: c.id, label: plain(c.name ?? ''), hint: sideBySide([threads.has(c) && projects.get(c.parent_id ?? ''), !here && servers.get(guild)]) || undefined, insert: `<#${c.id}> `, glyph: threads.has(c) ? <Icon name="thread" size={16} /> : '#' }))
+    .map(({ c, here, guild }) => ({ key: c.id, label: plain(c.name ?? ''), hint: sideBySide([threads.has(c) && projects.get(c.parent_id ?? ''), !here && servers.get(guild)]) || undefined, insert: `<#${c.id}> `, glyph: threads.has(c) ? <Icon name="thread" size={16} /> : '#', guess }))
 }
 
 // The @, # or : word the caret is in, if any.
@@ -1235,7 +1238,7 @@ export function Composer({
     el.setSelectionRange(offset + prior.start, offset + prior.end, prior.direction)
     setCaret({ start: el.selectionStart, end: el.selectionEnd })
   }, [draft, inviting, inviteInput, preedit])
-  const [suggestPick, setSuggestPick] = useState(0)
+  const [suggestAt, setSuggestPick] = useState<number | null>(null)
   const [dismissed, setDismissed] = useState<number | null>(null)
   const [emojiReady, setEmojiReady] = useState(Boolean(emojiIndex))
   const [emojiAt, setEmojiAt] = useState<DOMRect | null>(null)
@@ -1658,18 +1661,18 @@ export function Composer({
     if (token.trigger === '@') {
       // Two alone need no word for everyone.
       const everyone = (isDm(store.channel(channelId)) ? [] : ['everyone', 'here']).filter((x) => x.startsWith(q)).map((x) => ({ key: x, label: x, hint: x === 'here' ? 'Everyone online' : 'Everyone in the channel', insert: `@${x} `, glyph: '@' }))
-      // The roles this person may mention here, as Discord: a mentionable one, or any with Mention Everyone.
+      // The roles this person may mention here, as Discord: a mentionable one, or any with Mention Everyone. Only who is
+      // here, as Discord: this server's people, or the two of a direct message.
       const any = can(P.MENTION_EVERYONE, channelId)
-      const roles = rolesIn(hub, store.channel(channelId))
-        .filter((r) => (r.mentionable || any) && asTyped(r.name).includes(asTyped(q)))
-        .slice(0, 3)
-        .map((r) => ({ key: r.id, label: r.name, hint: 'Everyone with this role', insert: `<@&${r.id}> `, glyph: <span style={r.color ? { color: `#${r.color.toString(16).padStart(6, '0')}` } : undefined}>@</span> }))
-      // Only who is here, as Discord: this server's people, or the two of a direct message. Ten rows
-      // in all, and the roles and @everyone keep theirs.
-      const people = peopleIn(hub, store.channel(channelId))
-        .filter((u) => asTyped(`${u.global_name ?? ''}\n${u.username}`).includes(asTyped(q)))
-        .slice(0, 10 - roles.length - everyone.length)
-        .map((u) => ({ key: u.id, label: u.global_name ?? u.username, hint: u.global_name && u.global_name !== u.username ? handleOf(u) : undefined, insert: `<@${u.id}> `, glyph: <Avatar immediate id={u.id} size="inline" version={u.avatar} /> }))
+      const here = [...peopleIn(hub, store.channel(channelId)).map((user) => ({ user, role: undefined, names: [user.global_name, user.username] })),
+        ...rolesIn(hub, store.channel(channelId)).filter((r) => r.mentionable || any).map((role) => ({ role, user: undefined, names: [role.name] }))]
+      const { hits, guess } = look(here, q, (one) => one)
+      if (guess && everyone.length) return everyone
+      const roles = hits.flatMap(({ role }) => role ?? []).slice(0, 3)
+        .map((r) => ({ key: r.id, label: r.name, hint: 'Everyone with this role', insert: `<@&${r.id}> `, glyph: <span style={r.color ? { color: `#${r.color.toString(16).padStart(6, '0')}` } : undefined}>@</span>, guess }))
+      // Ten rows in all, and the roles and @everyone keep theirs.
+      const people = hits.flatMap(({ user }) => user ?? []).slice(0, 10 - roles.length - everyone.length)
+        .map((u) => ({ key: u.id, label: u.global_name ?? u.username, hint: u.global_name && u.global_name !== u.username ? handleOf(u) : undefined, insert: `<@${u.id}> `, glyph: <Avatar immediate id={u.id} size="inline" version={u.avatar} />, guess }))
       return [...people, ...roles, ...everyone]
     }
     if (token.trigger === '#') {
@@ -1677,9 +1680,10 @@ export function Composer({
     }
     if (!emojiIndex) return []
     return suggestEmoji(q, serverList.map((e) => ({ emoji: customTag(e), name: e.name })), emojiIndex, recentEmoji(), toned())
-      .map(({ emoji, name }) => ({ key: emoji, label: `:${name}:`, insert: customName(emoji) ? `:${name}: ` : `${emoji} `, glyph: emoji }))
+      .map(({ emoji, name, guess }) => ({ key: emoji, label: `:${name}:`, insert: customName(emoji) ? `:${name}: ` : `${emoji} `, glyph: emoji, guess }))
   })()
-  useEffect(() => setSuggestPick(0), [token?.trigger, token?.query])
+  const suggestPick = suggestAt ?? (suggestions[0]?.guess ? -1 : 0)
+  useEffect(() => setSuggestPick(null), [token?.trigger, token?.query])
   const suggestList = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
     revealChoice(suggestList.current?.querySelector<HTMLElement>('[aria-selected=true]'))
@@ -2939,10 +2943,10 @@ export function Composer({
                   if (suggestions.length) {
                     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
                       e.preventDefault()
-                      setSuggestPick((p) => (p + (e.key === 'ArrowDown' ? 1 : suggestions.length - 1)) % suggestions.length)
+                      setSuggestPick(e.key === 'ArrowDown' ? (suggestPick + 1) % suggestions.length : suggestPick <= 0 ? suggestions.length - 1 : suggestPick - 1)
                       return
                     }
-                    if ((e.key === 'Enter' && !e.shiftKey) || e.key === 'Tab') {
+                    if ((e.key === 'Enter' && !e.shiftKey && suggestPick >= 0) || e.key === 'Tab') {
                       e.preventDefault()
                       chooseSuggestion(suggestions[suggestPick] ?? suggestions[0]!)
                       return

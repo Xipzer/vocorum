@@ -3,6 +3,7 @@
 // With a thread open there are two tabs, This thread and All. The one chosen is kept on this device: with "This thread",
 // each thread opened shows its own, and a page with no thread shows them all until a thread is open again.
 
+import { type Called, sieve } from '../../src/finder.ts'
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { lasted } from './expected.ts'
 import { askAbout, firstOf, StartedRows, useStartedPrograms, useStopStarted, type Started } from './StartedPrograms.tsx'
@@ -373,12 +374,16 @@ export function ServicesPanel({ onClose, onOpen, scope }: { onClose: () => void;
   const away = others.flatMap((o) => o.services)
   const counts = { failed: attention.length + away.filter((s) => serviceBroken(s.status)).length, scheduled: list.filter(is.scheduled).length, stopped: list.filter(is.stopped).length + away.filter((s) => s.status === 'stopped').length, 'by agents': started.length }
   const chosen = filter && counts[filter] ? filter : null
-  const words = query.trim().toLowerCase()
-  const matches = (s: Service) => !words || [short(s.unit), s.description, s.project, ...s.threads.map((id) => threadNames?.find((t) => t.id === id)?.name)].some((t) => t?.toLowerCase().includes(words))
+  const words = query.trim()
+  const called = (...names: Array<string | null | undefined>): Called => ({ names, also: names.join(' ') })
+  const ofService = (s: Service) => called(short(s.unit), s.description, s.project, ...s.threads.map((id) => threadNames?.find((t) => t.id === id)?.name))
+  const ofStarted = (p: (typeof started)[number]) => called(p.name, p.from, ...p.ports.map(String)), ofOther = (s: (typeof away)[number], machine: string) => called(short(s.unit), s.description, nameOf(machine))
+  const fits = sieve(words, words ? [...list.map(ofService), ...started.map(ofStarted), ...others.flatMap((o) => o.services.map((s) => ofOther(s, o.machine)))] : [])
+  const matches = (s: Service) => fits(ofService(s))
   const flat = words || chosen ? list.filter((s) => matches(s) && (!chosen || is[chosen](s))) : null
-  const startedFound = started.filter((p) => (!chosen || chosen === 'by agents') && (!words || [p.name, p.from, ...p.ports.map(String)].some((t) => t.toLowerCase().includes(words))))
+  const startedFound = started.filter((p) => (!chosen || chosen === 'by agents') && fits(ofStarted(p)))
   const othersFound = !flat ? others : others.map((o) => ({ ...o, services: o.services.filter((s) =>
-    (!words || [short(s.unit), s.description, nameOf(o.machine)].some((t) => t.toLowerCase().includes(words))) && (!chosen || (chosen === 'failed' ? serviceBroken(s.status) : chosen === 'stopped' && s.status === 'stopped'))) })).filter((o) => o.services.length > 0)
+    fits(ofOther(s, o.machine)) && (!chosen || (chosen === 'failed' ? serviceBroken(s.status) : chosen === 'stopped' && s.status === 'stopped'))) })).filter((o) => o.services.length > 0)
   const elsewhere = othersFound.map((o) => <OtherServices key={o.machine} name={nameOf(o.machine)} services={o.services} earlier={o.earlier} all={flat !== null} onAsk={(s, from) => asking.ask(askAboutOther(s, nameOf(o.machine)), from)} />)
   const order = (a: Service, b: Service) => Number(status(a) === 'stopped') - Number(status(b) === 'stopped') || Number(a.kind === 'timer') - Number(b.kind === 'timer')
   const held = (items: Service[]) => items.reduce((sum, s) => sum + ((jobOf(s, services ?? []) ?? s).memory ?? 0), 0)
