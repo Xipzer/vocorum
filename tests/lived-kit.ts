@@ -16,7 +16,7 @@ export const random = (seed: number) => {
 export type Random = ReturnType<typeof random>
 const pause = (ms: number) => new Promise((done) => setTimeout(done, ms))
 
-type Thread = { at: ThreadChannel; name: string; archived: boolean; locked: boolean; sent: Message[]; growing?: { m: Message; words: string[]; n: number }; ask?: Message; queue: number; sleeps?: boolean; job?: { id: string; value: number } }
+type Thread = { at: ThreadChannel; name: string; archived: boolean; locked: boolean; sent: Message[]; growing?: { m: Message; words: string[]; n: number }; ask?: Message; queue: number; form?: boolean; sleeps?: boolean; job?: { id: string; value: number } }
 type Run = { startedAt: number; waiting: boolean; background: number }
 
 /** One of his pages and the line it hangs on. */
@@ -32,8 +32,8 @@ export async function startLived({ seed, threads: many = 16 }: { seed: number; t
   const port = hub.port
   let phone = await pairedDevice(hub, 'elsewhere')
   let epoch = '', seq = Date.now()
-  const tell = async (path: string, method: string, body: unknown) => {
-    const res = await fetch(`${hub.localUrl}${path}`, { method, headers: { authorization: `Bot ${credential}`, 'content-type': 'application/json' }, body: JSON.stringify(body) })
+  const tell = async (path: string, method: string, body: unknown, more: Record<string, string> = {}) => {
+    const res = await fetch(`${hub.localUrl}${path}`, { method, headers: { authorization: `Bot ${credential}`, 'content-type': 'application/json', ...more }, body: JSON.stringify(body) })
     if (!res.ok) throw new Error(`${method} ${path}: ${res.status} ${await res.text()}`)
     return res.json() as Promise<Record<string, unknown>>
   }
@@ -90,6 +90,14 @@ export async function startLived({ seed, threads: many = 16 }: { seed: number; t
       const run = runs.get(t.at.id)
       if (run) { run.waiting = false; await activity() }
     }],
+    // A page of questions beside its thread, and closed again.
+    form: [3, async (t) => {
+      if (t.archived) return // The hub takes none for it, and says so.
+      t.form = !t.form
+      if (!t.form) return tell(`/hub/workspace/${t.at.id}/items/plan/form`, 'POST', { state: 'closed' })
+      return tell(`/hub/workspace/${t.at.id}/items/plan`, 'PUT', { title: `The ${r.of(words)}`, sections: [{ title: 'Needs you', items: [{ id: `q-${t.sent.length}`, title: 'Which one?', choices: [{ label: 'Yes' }, { label: 'No' }] }] }] }, { 'x-ws-kind': 'briefing' })
+    }],
+    retries: [2, (t) => send(t, `-# retrying in ${2 + r.upTo(28)}s (attempt 2): the service is overloaded`)],
     queues: [5, async (t) => { t.queue = r.upTo(4); await queue(t) }],
     sleeps: [2, async (t) => { t.sleeps = !t.sleeps; await queue(t) }],
     job: [4, async (t) => {
@@ -235,12 +243,13 @@ async function behind(p: Page, [where, button, tab]: (typeof DOORS)[number]) {
       return own || label ? [`${label && `[${label}] `}${own}   (in: ${row})`] : []
     })
   })
+  const said = await agree(p)
   // Shut again: the inbox and the panels by the same way, whatever has the focus.
   await p.keyboard.press('Escape')
   await pause(200)
   await p.evaluate(() => document.querySelector<HTMLElement>('.side-panel [aria-label="Close panel"], .side-panel [aria-label="Close"]')?.click())
   await pause(150)
-  return lines
+  return { lines, said }
 }
 
 /** Everything drawn, in parts: each row, message, button and line with its classes, labels, marks and words. */
@@ -303,7 +312,49 @@ export async function atRest(p: Page, still = 700, most = 15_000, tries = 3): Pr
   if (tries && asked.get(p)?.size) await atRest(p, still, most, tries - 1)
 }
 
+/** One page, one moment: what the open place and the list beside it say of the same chat. What they say differently. Whoever adds a
+ *  place that shows a chat's name, state or news adds how it is read. */
+export const agree = (p: Page) => p.evaluate(() => {
+  type Said = { name?: string | undefined; state?: string; unread?: boolean; mentions?: number }
+  // As it is read out: what is drawn twice for a look counts once.
+  const words = (el: Element | null | undefined): string | undefined => el ? [...el.childNodes].map((n): string => (n.nodeType === 3 ? n.textContent! : n instanceof Element && n.getAttribute('aria-hidden') !== 'true' ? words(n)! : '')).join('').replace(/\s+/g, ' ').trim() : undefined
+  const number = (el: Element) => Number(/^\d+/.exec(words(el.querySelector('.badge')) ?? '')?.[0] ?? 0)
+  // The words of state-words.ts, and the marks that stand for them.
+  const STATES: Array<[RegExp, string]> = [[/^(needs you|waiting$)/i, 'needs you'], [/^(failed|waiting to retry)/i, 'failed'], [/^(working|busy$)/i, 'working'], [/^(in the )?background/i, 'in the background'], [/^(was |unheard)/i, 'was working']]
+  const state = (said: string | null | undefined) => STATES.find(([form]) => form.test(said ?? ''))?.[1] ?? 'nothing'
+  const mark = (el: Element) => state([...el.querySelector('.st')?.classList ?? []].filter((c) => c !== 'st')[0])
+  const all = (sel: string) => [...document.querySelectorAll<HTMLElement>(sel)]
+  const list = new Map<string, Said>(), byName = new Map<string, string | null>()
+  for (const el of all('.channel-list [data-thread-row][data-nav]')) {
+    const id = el.dataset['nav']!, name = words(el.querySelector('.channel-name'))
+    list.set(id, { name, state: state(el.getAttribute('aria-description')), unread: el.classList.contains('unread'), mentions: number(el) })
+    if (name) byName.set(name, byName.has(name) ? null : id)
+  }
+  const places: Array<[string, string | null | undefined, Said]> = [
+    ...all('.panel-thread[data-thread]').map((el): [string, string, Said] => {
+      const open = el.querySelector('.thread-open')!, said = open.getAttribute('aria-description')
+      return ['Threads', el.dataset['thread']!, { name: words(open.querySelector('b')), state: state(said), unread: /unread/i.test(said ?? '') }]
+    }),
+    ...all('.ov-main[data-opens]').map((el): [string, string, Said] => ['Agents', el.dataset['opens']!, { name: words(el.querySelector('.ov-title')), state: mark(el) }]),
+    // Its rows have no address, only a name; the chat he is in is not among them.
+    ...all('.switcher-item').map((el): [string, string | null | undefined, Said] => ['the switcher', byName.get(words(el.querySelector('.switcher-label')) ?? ''), { state: mark(el), unread: el.classList.contains('unread'), mentions: number(el) }]),
+    ...all('.app > .chat .chat-header .chat-title').map((el): [string, string | undefined, Said] => ['the header', location.hash.split('/')[2]?.split('?')[0], { name: words(el.querySelector('.title-text, b, h1, h2') ?? el) }]),
+  ]
+  const out: string[] = []
+  for (const [place, id, said] of places) {
+    const row = id && list.get(id)
+    if (row) for (const fact of Object.keys(said) as Array<keyof Said>) if (said[fact] !== undefined && said[fact] !== row[fact]) out.push(`${fact} of ${row.name}: ${place} says ${String(said[fact])}, the list ${String(row[fact])}`)
+  }
+  return { out, read: places.filter(([, id]) => id && list.has(id)).length }
+})
+
 export type Find = { page: string; chat: string; part: string; lived: string | undefined; fresh: string | undefined }
+const unlike = (page: string, chat: string, said: Awaited<ReturnType<typeof agree>>): Find[] => {
+  agreed += said.read
+  return said.out.map((part) => ({ page, chat, part: `two answers: ${part}`, lived: undefined, fresh: undefined }))
+}
+/** How often a place was held against the list, so that a judge who reads nothing is noticed. */
+export let agreed = 0
 /** What `one` draws otherwise than a page opened now, at the same address. */
 export async function judge(day: Day, one: Lived, doors = false): Promise<Find[]> {
   await atRest(one.p)
@@ -322,11 +373,19 @@ export async function judge(day: Day, one: Lived, doors = false): Promise<Find[]
     if (doors) for (const door of DOORS) {
       // One after the other: opening one can mark something as read for both.
       const a = await behind(one.p, door), b = await behind(fresh, door)
-      if (!a || !b || a.join('\n') === b.join('\n')) continue
+      if (!a || !b) continue
+      for (const [p, { said }] of [[one.p, a], [fresh, b]] as const) finds.push(...unlike(p === fresh ? `${one.name}, just opened` : one.name, one.chat, said))
+      if (a.lines.join('\n') === b.lines.join('\n')) continue
       const only = (x: string[], y: string[]) => { const left = [...y]; return x.filter((l) => { const i = left.indexOf(l); if (i >= 0) left.splice(i, 1); return i < 0 }).slice(0, 12).join('\n           ') }
       // The same lines, in another order: the first places that differ.
       const moved = (x: string[], y: string[]) => x.map((l, i) => (l === y[i] ? '' : `${i}: ${l}`)).filter(Boolean).slice(0, 12).join('\n           ')
-      finds.push({ page: one.name, chat: one.chat, part: `behind ${nameOf(door)}`, lived: `\n           ${only(a, b) || moved(a, b)}`, fresh: `\n           ${only(b, a) || moved(b, a)}` })
+      finds.push({ page: one.name, chat: one.chat, part: `behind ${nameOf(door)}`, lived: `\n           ${only(a.lines, b.lines) || moved(a.lines, b.lines)}`, fresh: `\n           ${only(b.lines, a.lines) || moved(b.lines, a.lines)}` })
+    }
+    if (doors && one.size === 'desktop') for (const p of [one.p, fresh]) {
+      await p.keyboard.press('Control+k')
+      await p.locator('.switcher-item').first().waitFor({ timeout: 5000 }).catch(() => undefined)
+      finds.push(...unlike(p === fresh ? `${one.name}, just opened` : one.name, one.chat, await agree(p)))
+      await p.keyboard.press('Escape')
     }
     return finds
   } finally { await fresh.context().close() }

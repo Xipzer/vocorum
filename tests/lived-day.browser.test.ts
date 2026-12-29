@@ -8,14 +8,14 @@ import fs from 'node:fs'
 import { expect, test } from 'vitest'
 import { ready } from './fold-kit.ts'
 import { inTurn } from './helpers.ts'
-import { apart, judge, startLived, type Find } from './lived-kit.ts'
+import { agreed, apart, judge, startLived, type Find } from './lived-kit.ts'
 
 const KINDS = ['lost', 'late', 'sleep', 'restart', 'calm', 'all'] as const
 const seeds = process.env['LIVED_SEEDS']?.split(',').map(Number) ?? inTurn([1, 2, 3, 4, 5, 6], 1)
 const stretches = Number(process.env['LIVED_STRETCHES'] ?? 4), each = Number(process.env['LIVED_EVENTS'] ?? 60)
 const LOG = process.env['LIVED_LOG']
 const say = (line: string) => { if (LOG) fs.appendFileSync(LOG, `${line}\n`) }
-const told = (x: Find) => `${x.page}, ${x.part}\n   ${x.part.startsWith('behind') ? `lived ${x.lived}\n   fresh ${x.fresh}` : apart(x.lived, x.fresh)}`
+const told = (x: Find) => `${x.page}, ${x.part}\n   ${x.part.startsWith('two answers') ? '' : x.part.startsWith('behind') ? `lived ${x.lived}\n   fresh ${x.fresh}` : apart(x.lived, x.fresh)}`
 
 // A fault comes again with its day; what a round's machine did to one does not.
 test.runIf(ready).each(seeds)('after hours of agents, lost lines and restarts an open page says what one opened now says (%i)', { retry: LOG ? 0 : 1, timeout: 1_200_000 }, async (seed) => {
@@ -49,10 +49,12 @@ test.runIf(ready).each(seeds)('after hours of agents, lost lines and restarts an
       // Looked at twice: on a busy computer something can still be on its way.
       const first = await look(doors), still = new Set((first.length ? await look(doors) : []).map((x) => `${x.page} ${x.part}`))
       const found = first.filter((x) => still.has(`${x.page} ${x.part}`)).map(told)
-      say(`${seed}.${s} ${kind}: ${day.played.length} events, ${found.length} finds\n${found.join('\n')}`)
+      say(`${seed}.${s} ${kind}: ${day.played.length} events, ${found.length} finds, ${agreed} places\n${found.join('\n')}`)
       finds.push(...found.map((find) => `after ${day.played.length} events (${kind}): ${find}`))
     }
     if (LOG) fs.writeFileSync(`${LOG}.${seed}.played`, day.played.join('\n'))
     expect(finds).toEqual([])
+    // The places of one page were held against each other too.
+    expect(agreed).toBeGreaterThan(20)
   } finally { await day.stop() }
 })
