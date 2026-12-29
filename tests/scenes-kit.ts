@@ -8,7 +8,7 @@ import { AttachmentBuilder, ChannelType, type Guild, type Message, type TextChan
 import type { CDPSession, Locator, Page } from 'playwright-core'
 import { vi } from 'vitest'
 import { backToList, engine, startFold, type Fold } from './fold-kit.ts'
-import { rewriteState, waitFor } from './helpers.ts'
+import { rewriteState, signedOut, waitFor } from './helpers.ts'
 import { drawAt, holdRow } from './hold-kit.ts'
 
 export type Size = { id: string; width: number; height: number; touch: boolean; kind: 'desktop' | 'tablet' | 'phone'; insets?: { top: number; bottom: number } }
@@ -56,7 +56,7 @@ type Stage = { p: Page; cdp: CDPSession; f: Fold; s: Seed; size: Size; phone: bo
 // `pointer`: the scene's state is where the pointer rests (a hover, a press); every other scene's pointer
 // leaves the page before the dump, as a tap leaves a hover behind only for as long as the engine
 // happens to keep it (styles/11-phone-stack.css drops transitions under *:hover).
-export type Scene = { name: string; on?: (size: Size) => boolean; storage?: Record<string, string>; signedOut?: true; windows?: true; pointer?: true; /** What its hub tells where the tests' own has another state than it is given here (hub-gap.ts). */ says?: Record<string, unknown>; run: (stage: Stage) => Promise<unknown> }
+export type Scene = { name: string; on?: (size: Size) => boolean; storage?: Record<string, string>; windows?: true; pointer?: true; /** What its hub tells where the tests' own has another state than it is given here (hub-gap.ts). */ says?: Record<string, unknown>; run: (stage: Stage) => Promise<unknown> }
 
 // A target brought to the middle of its scroller first: a click or a tap scrolls only as far as it
 // must, from wherever the chat happens to stand, and the scene would end at another scroll.
@@ -425,7 +425,7 @@ export const SCENES: Scene[] = [
   ...SERVER_SETTINGS.map((section): Scene => ({ name: `server-settings-${slug(section)}`, run: (st) => settings(st, section, true) })),
   // Before the app: no hub, and no session.
   { name: 'unreachable', run: async (st) => { await st.p.route('**/client/auth/status', (r) => r.abort()); await st.p.goto(`${st.f.origin}/`); await st.p.getByRole('heading', { name: "Can't reach the hub" }).waitFor() } },
-  { name: 'sign-in', signedOut: true, run: async (st) => { await st.p.goto(`${st.f.origin}/`); await st.p.getByLabel('Pairing code').waitFor() } },
+  { name: 'sign-in', run: async (st) => { await signedOut(st.p); await st.p.goto(`${st.f.origin}/`); await st.p.getByLabel('Pairing code').waitFor() } },
 ]
 
 // ---- The content every scene reads: written once, at set times before NOW ----

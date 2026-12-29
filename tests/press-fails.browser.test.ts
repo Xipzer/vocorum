@@ -104,7 +104,6 @@ async function opened(scene: Scene, size: Size) {
   const cdp = engine === 'chromium' ? await p.context().newCDPSession(p) : { send: async () => ({}) } as unknown as CDPSession
   if (size.insets) await cdp.send('Emulation.setSafeAreaInsetsOverride' as never, { insets: { ...size.insets, topMax: size.insets.top, bottomMax: size.insets.bottom } } as never)
   await p.clock.setFixedTime(NOW)
-  if (scene.signedOut) await p.context().clearCookies()
   for (const held of HELD_BACK) await p.route(held, (r) => (r.request().method() === 'GET' ? r.fallback() : r.fulfill({ status: 204 })))
   await p.route(() => true, (r) => (r.request().method() === 'DELETE' ? r.fulfill({ status: 204 }) : r.fallback()))
   try {
@@ -326,7 +325,7 @@ for (const size of SIZES.filter((s) => onlySizes.test(s.id)))
   test.skipIf(!ready)(`what fails is said and leaves a way on: ${size.id}`, async () => {
     if (out) for (const dir of ['shots', 'claims']) fs.mkdirSync(path.join(out, dir), { recursive: true })
     const first = night ? (day * 13) % SCENES.length : 0, left = within(night ? 14 : 600)
-    for (const scene of [...SCENES.slice(first), ...SCENES.slice(0, first)]) if (left() && onlyScenes.test(scene.name) && (!scene.on || scene.on(size)) && !(scene.signedOut && engine === 'webkit')) {
+    for (const scene of [...SCENES.slice(first), ...SCENES.slice(0, first)]) if (left() && onlyScenes.test(scene.name) && (!scene.on || scene.on(size))) {
       await walk(scene, size, left)
       save(size)
     }

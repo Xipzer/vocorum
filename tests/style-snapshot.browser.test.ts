@@ -352,7 +352,6 @@ async function shoot(f: Fold, s: Seed, scene: Scene, size: Size, theme: string):
     if (size.insets) await cdp.send('Emulation.setSafeAreaInsetsOverride' as never, { insets: { ...size.insets, topMax: size.insets.top, bottomMax: size.insets.bottom } } as never)
     await cdp.send('Emulation.setTimezoneOverride', { timezoneId: 'UTC' })
     await p.clock.setFixedTime(NOW)
-    if (scene.signedOut) await p.context().clearCookies()
     for (const held of HELD_BACK) await p.route(held, (r) => (r.request().method() === 'GET' ? r.continue() : r.fulfill({ status: 204 })))
     await p.route(() => true, (r) => (r.request().method() === 'DELETE' ? r.fulfill({ status: 204 }) : r.fallback()))
     const busy = new Set<Request>()

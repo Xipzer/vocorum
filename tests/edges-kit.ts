@@ -330,10 +330,12 @@ export const readEdges = (): { near: Near[]; beside: Beside[] } => {
     const broken = (o: Row) => { const strip = o.t.el.closest('button, a, [role=tab], [role=radio]')?.parentElement, s = strip && css(strip); return !!s && s.flexWrap === 'wrap' && /^(normal|flex-start|start)$/.test(s.justifyContent) }
     // And what stands at the end of its row begins where its length leaves it.
     const atEnd = (o: Row) => { const strip = o.t.el.closest('button, a')?.parentElement, s = strip && css(strip), round = strip?.parentElement; if (!s || !round || !/flex$/.test(s.display)) return false; const a = rect(strip), b = rect(round); return /^(flex-)?end$/.test(s.justifyContent) || (b.right - px(css(round).paddingRight) - a.right < 0.9 && a.left - b.left - px(css(round).paddingLeft) > 0.9 && a.left - b.left > b.right - a.right) }
+    // Half under what floats over the list, what is drawn of its icon is out of sight before its words are: these do not begin the row.
+    const led = (o: Row) => [...(o.t.el.closest('button, a, [role=button]')?.querySelectorAll('svg, svg *, img') ?? [])].some((el) => { const r = rect(el); return r.width > 4 && r.right <= o.t.r.left + 1 && shown(el) && covered(el, r) })
     for (const row of rows) {
       row.sort((a, b) => a.t.r.left - b.t.r.left)
       const first = row[0]!, last = row.reduce((m, o) => (o.t.r.right > m.t.r.right ? o : m))
-      if (first.t.r.left - box.left < 80 && !flush(first, 'left') && !centred(first) && !atEnd(first)) starts.push(first)
+      if (first.t.r.left - box.left < 80 && !flush(first, 'left') && !centred(first) && !atEnd(first) && !led(first)) starts.push(first)
       const next = first.t.kind === 'words' ? undefined : row.find((o) => o.t.kind === 'words' && o.t.r.left >= first.t.r.right - 1)
       if (next && next.t.r.left - first.t.r.right < 40) words.push({ ...next, icon: first })
       const before = row.filter((o) => o !== last && o.t.r.right <= last.t.r.left + 1).reduce((m, o) => Math.max(m, o.t.r.right), -Infinity)

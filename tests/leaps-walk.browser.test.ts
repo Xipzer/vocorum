@@ -66,7 +66,6 @@ async function opened(scene: Scene, size: Size, watch: boolean) {
   const cdp = engine === 'chromium' ? await p.context().newCDPSession(p) : { send: async () => ({}) } as unknown as CDPSession
   if (size.insets) await cdp.send('Emulation.setSafeAreaInsetsOverride' as never, { insets: { ...size.insets, topMax: size.insets.top, bottomMax: size.insets.bottom } } as never)
   await p.clock.setFixedTime(NOW)
-  if (scene.signedOut) await p.context().clearCookies()
   await p.route('**/client/**', async (r) => { await new Promise((done) => setTimeout(done, LATE)); await r.fallback().catch(() => {}) })
   for (const held of HELD_BACK) await p.route(held, (r) => (r.request().method() === 'GET' ? r.fallback() : r.fulfill({ status: 204 })))
   await p.route(() => true, (r) => (r.request().method() === 'DELETE' ? r.fulfill({ status: 204 }) : r.fallback()))
@@ -441,7 +440,7 @@ for (const size of walked)
     // What is pressed is used up (an answer given, an approval), for the next size too: each has a hub of its own, and those
     // that wait for an answer come first.
     if (ALL || !began) began = performance.now()
-    const mine = (s: Size) => [...SCENES].filter((x) => onlyScenes.test(x.name) && (!x.on || x.on(s)) && !(x.signedOut && engine === 'webkit'))
+    const mine = (s: Size) => [...SCENES].filter((x) => onlyScenes.test(x.name) && (!x.on || x.on(s)))
     let left = walked.slice(walked.indexOf(size)).reduce((n, s) => n + mine(s).length, 0)
     if (size !== walked[0]) {
       await answers('Ending the hub', 30_000, fold!.f.stop()).catch(() => {})

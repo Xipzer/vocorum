@@ -500,3 +500,9 @@ export async function oldBoard(hub: Hub, carrier: { id: string; channelId: strin
   await hub.boards.init()
   await hub.boards.documents()
 }
+
+/** The hub lets this page in no more, and tells it nothing: said here, since in WebKit the session goes with every request. */
+export async function signedOut(p: Page) {
+  await p.route('**/client/auth/status', (r) => r.fulfill({ json: { signedIn: false, device: null } }))
+  await p.route(/\/client\/state(\?|$)/, (r) => r.fulfill({ status: 401, json: { error: 'Not signed in' } }))
+}

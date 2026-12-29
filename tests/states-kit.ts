@@ -12,7 +12,7 @@ import type { ServiceEvent } from '../web/src/api.ts'
 import { openDashboardTab } from './dashboard-tab.ts'
 import { dock, list, mac, samsMac, samsPc } from './dock-kit.ts'
 import { atRest, IOS_APP_FEATURES } from './fold-kit.ts'
-import { rewriteState, waitFor } from './helpers.ts'
+import { rewriteState, signedOut, waitFor } from './helpers.ts'
 import { kimakiModel } from './kimaki-model-bot.ts'
 import { ago, channels, chat, DAY, dialog, docked, fleet, HOUR, menu, message, midnight, MIN, panel, pick, PICTURE, SEC, service, settings, type Surface, type Walk } from './surfaces-kit.ts'
 
@@ -73,15 +73,10 @@ const resting = async ({ p, s }: Walk) => {
   })
 }
 
-/** The hub lets this page in no more, and tells it nothing: said here, since in WebKit the session goes with every request. */
-const signedOut = async ({ p }: Walk) => {
-  await p.route('**/client/auth/status', (r) => r.fulfill({ json: { signedIn: false, device: null } }))
-  await p.route(/\/client\/state(\?|$)/, (r) => r.fulfill({ status: 401, json: { error: 'Not signed in' } }))
-}
 /** The app before it is let in: with no hub yet or, with `info`, as it says of itself. What it does with a code waits for `answers`. */
 const first = async (at: Walk, info: object = {}) => {
   const { p, f, touch } = at
-  await signedOut(at)
+  await signedOut(at.p)
   await p.addInitScript(`(() => {
     const app = (window.__TAURI_INTERNALS__ ??= { transformCallback: () => 0, unregisterCallback: () => {}, invoke: async () => null }), inner = app.invoke
     const said = { hubs: [{ id: 'a1', name: 'Attic', own: true, here: true, front: true, unread: 0, call: false }, { id: 'b2', name: 'Studio', own: false, here: false, front: false, unread: 3, call: false }], hub_known: { id: 'b2', name: 'Studio', changed: true } }
@@ -624,7 +619,7 @@ export const STATES: Surface[] = [
   } },
   { name: 'sign in, the ways of a browser', browser: true, walk: async (at) => {
     const { p, f, press, look } = at
-    await signedOut(at)
+    await signedOut(at.p)
     await p.goto(`${f.origin}/`)
     await press(p.getByRole('button', { name: /^Advanced/ })); await p.locator('#device-name').waitFor(); await look('Sign in, with a name for the device')
     await p.goto(`${f.origin}/#pair=ABCDE12345`); await p.reload()
