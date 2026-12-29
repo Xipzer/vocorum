@@ -246,3 +246,38 @@ test.skipIf(!behaviour)('an address in a text file can be pressed, in the chat a
     if (process.env['LOOK']) await p.screenshot({ path: `${process.env['LOOK']}/text-link-${engine}.png` })
   } finally { await p.context().close() }
 }, 60_000)
+
+test.skipIf(!behaviour)('the small copy of a page asks for the pictures seen in it, the page once it is open for all it has', async () => {
+  const thread = await f.demo.kimaki.threads.create({ name: 'Albums' }), { default: sharp } = await import('sharp')
+  const pictures = await Promise.all(Array.from({ length: 24 }, async (_, i) => `data:image/jpeg;base64,${(await sharp({ create: { width: 300, height: 200, channels: 3, background: i ? '#a61c00' : '#38761d', noise: { type: 'gaussian', mean: 128, sigma: 40 + i } } }).jpeg().toBuffer()).toString('base64')}`))
+  const at = async (id: string, kind: string, type: string, body: string, title: string) => {
+    const r = await fetch(`${f.hub.localUrl}/hub/workspace/${thread.id}/items/${id}`, { method: 'PUT', headers: { authorization: `Bot ${f.demo.credential}`, 'content-type': type, 'x-ws-kind': kind, 'x-ws-title': title }, body })
+    expect(r.status).toBe(200)
+  }
+  // In the page's own tags, made by its script (which says that they may wait after it said where they are), and as text.
+  const tag = (src: string) => `<img src="${src}" width=500 height=300 style="display:block">`
+  await at('album', 'html', 'text/html', `<!doctype html><title>Album</title><body style="margin:0">${pictures.slice(0, 8).map(tag).join('')}<div id="text"></div><script>
+for (const src of ${JSON.stringify(pictures.slice(8, 16))}) { const el = document.createElement('img'); el.setAttribute('src', src); el.setAttribute('loading', 'lazy'); el.width = 500; el.height = 300; el.style.display = 'block'; document.body.append(el) }
+for (const src of ${JSON.stringify(pictures.slice(16, 20))}) { const el = new Image(); el.src = src; el.width = 500; el.height = 300; el.loading = 'eager'; el.style.display = 'block'; document.body.append(el) }
+document.getElementById('text').innerHTML = ${JSON.stringify(pictures.slice(20))}.map((src) => '<img src="' + src + '" width=500 height=300 style="display:block">').join('')</script>`, 'Album')
+  await at('tour', 'briefing', 'application/json', JSON.stringify({ title: 'Tour', sections: [{ title: 'Seen', items: Array.from({ length: 12 }, (_, i) => ({ id: `p${i}`, title: `Place ${i}`, pictures: [{ src: pictures[i], caption: `Picture ${i}` }] })) }] }), 'Tour')
+  await at('note', 'doc', 'text/markdown', '# A note', 'Note')
+  const p = await f.page('phone', { theme: 'dark' }, { touch: true, ios: true }), asked = new Map<string, Set<string>>()
+  p.on('request', (r) => { const part = /\/w\/\d+\/([a-z]+)[^/]*\/(\d+)\?/.exec(r.url()); if (part) asked.set(part[1]!, (asked.get(part[1]!) ?? new Set()).add(part[2]!)) })
+  const many = (name: string) => asked.get(name)?.size ?? 0
+  try {
+    await f.go(p, `#/c/${thread.id}?w=note`)
+    await openList(p, true)
+    const small = (title: string) => row(p, title).locator('iframe').contentFrame()
+    await small('Tour').getByText('Place 11').waitFor({ state: 'attached' })
+    await expect.poll(() => small('Album').locator('img').count()).toBe(24)
+    // The first is seen in the small copy too.
+    await expect.poll(() => small('Album').locator('img').first().evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth)).toBe(300)
+    await p.waitForTimeout(1500)
+    expect(many('album')).toBeLessThanOrEqual(4)
+    expect(many('tour')).toBeLessThanOrEqual(4)
+    await row(p, 'Album').locator('button').first().tap()
+    // (Those that say so in time wait there as well, in Chromium by a script's word that comes after their address too.)
+    await expect.poll(() => many('album')).toBeGreaterThanOrEqual(16)
+  } finally { await p.context().close() }
+}, 90_000)

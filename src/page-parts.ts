@@ -68,6 +68,29 @@ const BLOBS = (base: string) => `<script>(()=>{const at=${JSON.stringify(base)},
 window.Blob=class Blob extends window.Blob{constructor(a,b){super(a,b);if(this.size<40&&a?.length===1){const t=typeof a[0]==='string'?a[0]:ArrayBuffer.isView(a[0])||a[0] instanceof ArrayBuffer?new TextDecoder().decode(a[0]):'';const n=/^vocorum-part:(\\d+)$/.exec(t)?.[1];if(n)part.set(this,at+n+'?'+sign)}}}
 URL.createObjectURL=(b)=>part.get(b)??own.call(URL,b);document.currentScript.remove()})()</script>`
 
+/** The first thing that asks for anything; a remark does not. */
+const BEGINS = /<!--[\s\S]*?-->|<(?:script|link|style|body|img|video)\b/gi
+/** What stands between a page's tags: remarks, scripts and styles. */
+const BLOCKS = /(<!--[\s\S]*?-->|<(?:script|style)\b[^>]*>[\s\S]*?<\/(?:script|style)\s*>)/i
+/** A picture that waits until it is seen. Said before its address: WebKit fetches one whose script says it after that at once. */
+const LAZY = `<script>(()=>{const own=Image,make=Document.prototype.createElement,lazy=(el)=>{if(el instanceof HTMLImageElement)el.setAttribute('loading','lazy');return el}
+Document.prototype.createElement=function(...a){return lazy(make.apply(this,a))}
+window.Image=function Image(...a){return lazy(new own(...a))};window.Image.prototype=own.prototype
+Object.defineProperty(HTMLImageElement.prototype,'loading',{get:()=>'lazy',set(){}})
+const words=(text)=>String(text).replace(/<img(?=\\s)/gi,'<img loading="lazy"'),html=Object.getOwnPropertyDescriptor(Element.prototype,'innerHTML'),put=Element.prototype.insertAdjacentHTML
+Object.defineProperty(Element.prototype,'innerHTML',{...html,set(text){html.set.call(this,words(text))}})
+Element.prototype.insertAdjacentHTML=function(at,text){put.call(this,at,words(text))};document.currentScript.remove()})()</script>`
+
+/** A page made here, as its small copy in the Workspace's list shows it (WorkspaceList.tsx): of its pictures it asks for those that are
+ *  seen there. All of them, that is every picture of every page in view, for a few px of each. One that draws with pictures that are not
+ *  in it (on a canvas) waited for those for ever: it stays as it is. */
+export const asLook = (page: string) => {
+  if (/\bdrawImage\b|\bcreatePattern\b|\.decode\s*\(/.test(page)) return page
+  let begun = false
+  return page.replace(/<link rel="preload" as="image" href="[^"]*">/g, '').split(BLOCKS).map((piece, i) => (i % 2 ? piece : piece.replace(/<img(?=\s)/gi, '<img loading="lazy"'))).join('')
+    .replace(BEGINS, (first) => (begun || first.startsWith('<!--') ? first : (begun = true, LAZY + first)))
+}
+
 /** The page without its large pieces, and those. `base`: the address its parts are under. Null: there is nothing to take out. */
 export function takeApart(html: string, base: string): PageParts | null {
   // Marks the pieces in the outline of the page, so it may not be in it.
@@ -124,7 +147,7 @@ export function takeApart(html: string, base: string): PageParts | null {
     }
     return text
   }
-  const taken = outline.split(/(<!--[\s\S]*?-->|<(?:script|style)\b[^>]*>[\s\S]*?<\/(?:script|style)\s*>)/i).map((piece) => {
+  const taken = outline.split(BLOCKS).map((piece) => {
     if (piece.startsWith('<!--')) return piece
     if (/^<style/i.test(piece)) return inStyles(piece)
     if (!/^<script/i.test(piece)) return inTags(piece)
@@ -158,7 +181,7 @@ export function takeApart(html: string, base: string): PageParts | null {
   ].join('')
   // Before the first thing that asks for anything, which a remark is not.
   let begun = false
-  const ready = page.replace(/<!--[\s\S]*?-->|<(?:script|link|style|body|img|video)\b/gi, (first) => {
+  const ready = page.replace(BEGINS, (first) => {
     if (begun || first.startsWith('<!--')) return first
     begun = true
     return `${early}${films ? BLOBS(base) : ''}${first}`

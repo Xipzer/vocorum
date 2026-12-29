@@ -7,7 +7,7 @@ import path from 'node:path'
 import sharp from 'sharp'
 import { expect, test } from 'vitest'
 import { briefingPage, checkBriefing, type Briefing } from '../src/briefing.ts'
-import { Pages, takeApart } from '../src/page-parts.ts'
+import { asLook, Pages, takeApart } from '../src/page-parts.ts'
 import { signed, UNSIGNED } from '../src/page-sign.ts'
 
 const JPEG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), crypto.randomBytes(30_000)])
@@ -60,6 +60,20 @@ test('the kit is told how large the pictures are, so that one that is still comi
   expect(page('<script type="module" src="/kit/v3/kit.js"></script>')).toContain(`<meta name="vk-sizes" content='{"0":[390,844]}'>`)
   // Nobody else asks.
   expect(page('')).not.toContain('vk-sizes')
+})
+
+test('as a small copy a page asks for the pictures seen in it alone, whoever puts them in, and is the same otherwise', () => {
+  const look = asLook(apart(`<!doctype html><!-- <img src="1"> --><title>x</title><style>.a{}</style><IMG alt="a" src="${picture}"><p>an &lt;img src</p><script>const one = '<img src="2">'</script>`)!.page)
+  const lazy = /<script>\(\(\)=>\{const own=Image[\s\S]*?<\/script>/
+  expect(look.match(lazy)).not.toBeNull()
+  // First of all, and with no picture asked for ahead.
+  expect(look.indexOf('const own=Image')).toBeLessThan(look.indexOf('<style'))
+  expect(look.replace(lazy, '')).toBe(`<!doctype html><!-- <img src="1"> --><title>x</title><style>.a{}</style><img loading="lazy" alt="a" src="/w/7/page.html/0?${UNSIGNED}"><p>an &lt;img src</p><script>const one = '<img src="2">'</script>`)
+  // Drawn with, not shown: such a picture is never seen, and would never come.
+  for (const does of ['ctx.drawImage(img, 0, 0)', "ctx.createPattern(img, 'repeat')", 'await img.decode()']) {
+    const page = `<img src="1"><script>${does}</script>`
+    expect(asLook(page)).toBe(page)
+  }
 })
 
 test('a page that may read the bytes keeps them', () => {

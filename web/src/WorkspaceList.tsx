@@ -139,8 +139,8 @@ function Look({ row }: { row: ListRow }) {
         : !failed && kind === 'words' && made ? <span>{made}</span>
         : !failed && kind === 'waves' && made ? <span style={{ gap: PITCH - BAR }}>{made.split(' ').map((height, i) => <i key={i} style={{ width: BAR, height: `${height}px` }} />)}</span>
         : <Icon name={row.icon} size={20} />}
-      {/* The page itself, as its viewer frames it, out of reach of a finger, the keyboard and the reader. */}
-      {near && kind === 'page' && <Frame src={url} sandbox="allow-scripts" referrerPolicy="no-referrer" title="" tabIndex={-1} inert style={{ width: PAGE, transform: `scale(${LOOK / PAGE})` }} />}
+      {/* The page itself, as its viewer frames it, out of reach of a finger, the keyboard and the reader. (`look`: with the pictures seen here alone.) */}
+      {near && kind === 'page' && <Frame src={`${url}${url.includes('?') ? '&' : '?'}look`} sandbox="allow-scripts" referrerPolicy="no-referrer" title="" tabIndex={-1} inert style={{ width: PAGE, transform: `scale(${LOOK / PAGE})` }} />}
       {row.kind === 'video' && picture && !failed && <i><Icon name="play" size={16} /></i>}
     </span>
   )

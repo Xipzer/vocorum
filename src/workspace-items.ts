@@ -25,6 +25,7 @@ import { MAIL_KIND, MAIL_LIMIT, WorkspaceMail } from './workspace-mail.ts'
 import type { ItemMail } from './form-types.ts'
 import { readJson } from './http.ts'
 import { packedFile } from './static.ts'
+import { asLook } from './page-parts.ts'
 import { signed } from './page-sign.ts'
 import { askItems, BRIEFING_CAPS, briefingPage, checkBriefing, type Answer, type Picks } from './briefing.ts'
 import { give } from './let-go.ts'
@@ -525,7 +526,7 @@ export class WorkspaceItems {
     this.hub.events.send('WORKSPACE_ITEM', { thread_id: thread, id, kind: 'site', title: String(row['title']), v: Number(row['v']), machine: String(row['machine']), updated_at: new Date(Number(row['updated_at'])).toISOString(), site }, { channelId: thread, history: true })
   }
 
-  // GET /w/:file/:name (a page, shown live), .../frame (what the app writes a page into as it comes, page-frame.ts),
+  // GET /w/:file/:name (a page, shown live; `?look`: as its small copy in a list shows it), .../frame (what the app writes a page into as it comes, page-frame.ts),
   // .../:n (a film or picture of that page, page-parts.ts) and /kit/... (the starter kit pages build on). Neither
   // takes a session: the page link is signed, and a sandboxed page has no cookies to send for the
   // kit. The network gate (the private listener or a proxy on loopback) has already passed.
@@ -601,7 +602,7 @@ export class WorkspaceItems {
     }
     const small = of ? null : await pages.small(row)
     const data = of ? await fs.promises.readFile(path.join(this.hub.api.webDir, 'page-frame.js'), 'utf8').then((lines) => Buffer.from(`<!doctype html><meta charset="utf-8"><title></title><script>${lines}</script>`), () => null)
-      : small ? await fs.promises.readFile(small, 'utf8').then((text) => Buffer.from(signed(text, `ex=${url.searchParams.get('ex')}&hm=${url.searchParams.get('hm')}`)), () => null)
+      : small ? await fs.promises.readFile(small, 'utf8').then((text) => Buffer.from(signed(url.searchParams.has('look') ? asLook(text) : text, `ex=${url.searchParams.get('ex')}&hm=${url.searchParams.get('hm')}`)), () => null)
       : await fs.promises.readFile(path.join(this.hub.options.paths.attachments, id, filename)).catch(() => null)
     if (!data) return plain(404)
     const kits = origins.map((origin) => `${origin}/kit/`).join(' ')
