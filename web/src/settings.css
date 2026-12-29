@@ -2630,6 +2630,9 @@ button.settings-channel.category {
   background-color: var(--highlight-bg, rgb(var(--accent-rgb) / 0.2));
   color: var(--text-strong);
 }
+.settings-layer .red ::highlight(settings-search) {
+  color: var(--danger-text);
+}
 
 /* Chat background, Wallpaper: the picture as the chat shows it, veil and all, in a chat-shaped box. */
 .wallpaper-preview {

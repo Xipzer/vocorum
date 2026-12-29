@@ -393,6 +393,11 @@ test.skipIf(!ready)('settings search lights the matched words in the nav and in 
   const paint = (where: string) => page.evaluate((s) => getComputedStyle(document.querySelector(s)!, '::highlight(settings-search)').backgroundColor, where)
   expect(await paint('.settings-layer .settings-content')).not.toBe('rgba(0, 0, 0, 0)')
   expect(await paint('.sidebar')).toBe('rgba(0, 0, 0, 0)')
+  // In a red row they stay red.
+  await search.fill('sign out')
+  await expect.poll(lit).toContain('nav:Out')
+  expect(await user.locator('.settings-nav-item.red > span').evaluate((el) => getComputedStyle(el, '::highlight(settings-search)').color === getComputedStyle(el).color)).toBe(true)
+  await search.fill('theme')
   fs.mkdirSync(shots, { recursive: true })
   for (const theme of ['vocorum', 'dark']) {
     await page.evaluate((t) => { if (t === 'dark') document.documentElement.dataset['theme'] = 'dark'; else delete document.documentElement.dataset['theme'] }, theme)
