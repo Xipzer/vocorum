@@ -937,6 +937,7 @@
 }
 .sheet-preview {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   place-items: center;
   margin: 4px 0 20px;
 }

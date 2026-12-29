@@ -12,6 +12,7 @@ import { ErrorRow } from './ErrorRow.tsx'
 import { because } from './failure.ts'
 import { WaitLine } from './WaitRing.tsx'
 import { cutTo } from '../../src/signs.ts'
+import { isDesktop } from './viewport.ts'
 
 const LIMIT = 100
 const rows = (root: Element | null) => [...(root?.querySelectorAll<HTMLButtonElement>('button[data-pick-id]') ?? [])]
@@ -143,10 +144,13 @@ function Choice({ message, checked, selection }: { message: Message; checked: bo
   </button>
 }
 
+/** Discord's own words for it on a phone and a tablet: asked whole, so the answer is Yes or No. */
+export const deleteWords = (count = 1) => (count === 1 ? { title: 'Delete Message', line: 'Are you sure you want to delete this message?' } : { title: 'Delete Messages', line: `Are you sure you want to delete these ${count} messages?` })
+
 // The final action sits away from the button that opened it (including a double click or tap).
 function DeleteReview({ count, back, submit }: { count: number; back: () => void; submit: () => void }) {
-  const title = `Delete ${count} ${count === 1 ? 'message' : 'messages'}?`
-  return <Confirm title={title} line="This can’t be undone." action="Delete" icon="trash" danger onClose={back} onConfirm={submit} />
+  const asks = isDesktop() ? { title: `Delete ${count} ${count === 1 ? 'message' : 'messages'}?`, line: 'This can’t be undone.', action: 'Delete' } : { ...deleteWords(count), action: 'Yes', no: 'No' }
+  return <Confirm {...asks} icon="trash" danger onClose={back} onConfirm={submit} />
 }
 
 export function SelectionDock({ selection: s }: { selection: Selection }) {

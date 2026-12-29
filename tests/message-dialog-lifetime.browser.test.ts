@@ -144,7 +144,8 @@ for (const phone of [false, true]) {
         await lift()
         await settle(s.p)
         expect(await s.p.getByRole('dialog').count()).toBe(0)
-        if (await s.p.getByRole('button', { name: 'Delete', exact: true }).count()) await s.p.getByRole('button', { name: 'Delete', exact: true }).click().catch(() => {})
+        const answer = s.p.getByRole('button', { name: phone ? 'Yes' : 'Delete', exact: true })
+        if (await answer.count()) await answer.click().catch(() => {})
         expect(s.writes.filter(w => w.startsWith('DELETE'))).toEqual([])
       } finally { await s.close() }
     }, 30_000)

@@ -63,6 +63,7 @@ import { isVoiceNote, recordingOf, recoverLevels } from './recording.ts'
 import { awayAround, awayLine, useComputer } from './computer-away.ts'
 import { isModelReceipt, ModelChangeContext, modelReceipt, switchedLine, type ModelChange } from './ModelBadge.tsx'
 import { parentName, useGuest } from './guests/frames.ts'
+import { StillMessage } from './StillMessage.tsx'
 import { agentName, authorName, byId, dmName, dmUser, firstPageIn, givenBack as historyGiven, grantGuard, isDm, KEEP_AT_BOTTOM, machineName, machineOf, mentionsUser, pageKnown, rolesHere, sameWriter, snowflakeGt, stillToCome, store, THREAD_TYPES, writerMachine, writerThread, ScopeChannel, useAccessScope, useAwayMachine, useConfirmed, useLast, useDmPreview, useLastWriter, useMachineName, useMessageCount, useSession, useStore, useTyping, usePresences, reaches, userById, type ChannelMessages, type Gap, mentionTotal, useOwnNames } from './store.ts'
 import { ChannelsButton } from './ChannelsButton.tsx'
 import { ChannelStart } from './ChannelStart.tsx'
@@ -107,7 +108,7 @@ import { switchesDirect } from './models.ts'
 import { JustBefore, oldestNeeded, useMessageHistory } from './useMessageHistory.ts'
 import { useMessageToolbar, useShiftHeld } from './useMessageToolbar.ts'
 import { deleteAfterUndo, showInlineUndo, undoDelete, useDeleteState } from './deferred-delete.ts'
-import { LineRow, MessageRow, Picking, SelectionDock, useMessageSelection } from './MessageSelection.tsx'
+import { deleteWords, LineRow, MessageRow, Picking, SelectionDock, useMessageSelection } from './MessageSelection.tsx'
 import { PermissionCard } from './Permission.tsx'
 import { parsePermission } from '../../src/permission-ask.ts'
 import { memberRows, RequestCard } from './Panels.tsx'
@@ -1768,14 +1769,19 @@ const MessageItem = memo(function MessageItem({
   // As in Discord, deleting asks first: there is no undo.
   // Shift held as Delete is pressed, in the menu, the bar or with the key: at once, as on Discord, with Undo in its place.
   const quickDelete = () => deleteAfterUndo(channelId, message)
-  const confirmDelete = (at: SheetAt) =>
-    onSheet({
-      at,
-      title: 'Delete message?',
-      confirm: true,
+  const deleteIt = () => { setGoing(true); void orNotDone(api.remove(channelId, message.id), 'The message was not deleted.').catch((e: Error) => { setGoing(false); onError(e) }) }
+  const confirmDelete = (at: SheetAt) => {
+    const act = { icon: 'trash' as const, red: true, run: deleteIt }
+    if (isDesktop()) return onSheet({
+      at, title: 'Delete message?', confirm: true, groups: [[{ label: 'Delete', ...act }]],
       subtitle: cutTo(plain(messageWords(message), ctx.userName, ctx.channelName), 80) || undefined,
-      groups: [[{ label: 'Delete', icon: 'trash', red: true, run: () => { setGoing(true); void orNotDone(api.remove(channelId, message.id), 'The message was not deleted.').catch((e: Error) => { setGoing(false); onError(e) }) } }]],
     })
+    const { title, line } = deleteWords()
+    onSheet({
+      at, title, subtitle: line, confirm: true, no: 'No', groups: [[{ label: 'Yes', accent: true, ...act }]],
+      preview: <StillMessage id={message.id} says={`${name}: ${summary(message, ctx.userName, ctx.channelName)}`} head={<MessageHead message={message} botName={botName} onSheet={onSheet} channelId={channelId} color={facts.nameColor(message.author.id, writerMachine(message.author, botName))} />} />,
+    })
+  }
   const showReactions = (emoji: string) => reactionsShown?.length && onSheet(reactionsSheet(channelId, message.id, emoji, reactionsShown))
   const openNow = useRef(openMenu)
   openNow.current = openMenu

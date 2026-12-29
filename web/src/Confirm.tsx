@@ -1,6 +1,6 @@
 // "Are you sure?", before something that cannot be taken back, or that he should know of first. One question for the whole
 // app, a sheet's (Sheet.tsx `confirm`): its title, a grey line at most, and what it does. From below on a phone and a tablet,
-// with one button over its whole width; on a computer a small card by what was pressed, with a row (Sheet.tsx ANSWERS). Leaving it is Cancel.
+// with one button over its whole width and Cancel under it; on a computer a small card by what was pressed, with a row (Sheet.tsx ANSWERS). Leaving it is Cancel.
 //
 // With more to read or to type (`children`) it is a card in the middle with its own Cancel.
 //
@@ -22,6 +22,8 @@ type Question = {
   /** Its sign, for a computer: the one that act has in a menu. A card with more to read has none. */
   icon?: IconName
   danger?: boolean
+  /** In a drawer the answer is in the app's own colour, and this is the word that leaves it ("Yes" and "No"). */
+  no?: string
   /** Why it did not go. Given, even while it is null, the question stands after a refusal. */
   wrong?: ReactNode
   children?: ReactNode
@@ -44,10 +46,10 @@ const drop = (one: Open) => { if (open.includes(one)) show(open.filter((o) => o 
 
 function Asked(question: Question) {
   const own = useRef<Open>(undefined)
-  const { title, line, action, danger, wrong } = question
+  const { title, line, action, danger, no, wrong } = question
   // Read as they are now, whenever he presses.
   useLayoutEffect(() => { if (own.current) own.current.question = question })
-  useLayoutEffect(() => { if (own.current) show([...open]) }, [title, line, action, danger, wrong])
+  useLayoutEffect(() => { if (own.current) show([...open]) }, [title, line, action, danger, no, wrong])
   useLayoutEffect(() => {
     const one: Open = own.current = { key: ++last, question, at: belowPressed(), on: false, left: false, told: false }
     show([...open, one])
@@ -62,16 +64,16 @@ export function Questions() {
   return all.map((one) => <Shown key={one.key} one={one} {...one.question} />)
 }
 
-function Shown({ one, title, line, action, icon, danger = false, wrong }: Question & { one: Open }) {
+function Shown({ one, title, line, action, icon, danger = false, no, wrong }: Question & { one: Open }) {
   const spec = useMemo(() => ({
-    at: one.at, title, subtitle: line, wrong, confirm: true,
-    groups: [[{ label: action, icon, red: danger, run: () => {
+    at: one.at, title, subtitle: line, wrong, confirm: true, no,
+    groups: [[{ label: action, icon, red: danger, accent: Boolean(no), run: () => {
       const said = one.question.onConfirm()
       if (!(said instanceof Promise)) return said
       one.on = true
       return said.then((is: unknown) => (is === false && (one.left || one.question.wrong === undefined) ? undefined : is)).finally(() => { one.on = false })
     } }]],
-  }), [one, title, line, wrong, action, icon, danger])
+  }), [one, title, line, no, wrong, action, icon, danger])
   // As it starts to go, not once it is gone: asked again meanwhile, that is a new question, and this end is not its end.
   const tell = () => { if (!one.told) { one.told = true; one.question.onClose() } }
   return <HoldsLayers.Provider value><Sheet opening={one} spec={spec} onLeave={tell} onClose={() => { drop(one); tell() }} /></HoldsLayers.Provider>

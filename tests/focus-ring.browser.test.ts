@@ -66,7 +66,7 @@ test.skipIf(!behaviour)('an iPhone: a message held and deleted leaves no ring ro
     expect(await now(p)).toEqual([])
     await holdRow(p.locator(`#m-${m.id}`))
     await sheet(p).locator('.sheet-item', { hasText: 'Delete Message' }).tap()
-    await sheet(p).locator('.sheet-answer', { hasText: /^Delete$/ }).tap()
+    await sheet(p).locator('.sheet-answer', { hasText: 'Yes' }).tap()
     await gone(p, m.id)
     await sheet(p).waitFor({ state: 'detached' })
     // The chat keeps his place, for VoiceOver and the next key, and says nothing of it.

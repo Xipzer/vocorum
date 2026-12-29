@@ -144,7 +144,7 @@ for (const [mode, app] of MODES) {
       }
       await hold((await message.boundingBox())!)
       await p.locator('.sheet-item', { hasText: 'Delete Message' }).tap()
-      await p.locator('.sheet-answer', { hasText: /^Delete$/ }).tap()
+      await p.locator('.sheet-answer', { hasText: 'Yes' }).tap()
       const bar = p.locator('.snackbar[role=alert]')
       await bar.waitFor()
       await p.locator('.sheet-layer.phone').waitFor({ state: 'detached' })

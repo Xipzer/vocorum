@@ -314,7 +314,7 @@ export const SCENES: Scene[] = [
   { name: 'chat-jobs', run: async (st) => { await chat(st, st.s.jobs.id); await st.p.locator('.job-card').first().waitFor() } },
   { name: 'message-hover', on: desktop, pointer: true, run: async (st) => { await chat(st, st.s.gallery.id); const m = st.p.locator('.app > .chat .message', { hasText: 'A longer answer' }).last(); await m.hover(); await m.locator('.message-actions').waitFor() } },
   { name: 'message-menu', run: (st) => messageMenu(st, 'A longer answer') },
-  { name: 'message-delete', run: async (st) => { await messageMenu(st, 'so the second one sits'); await pick(st, /^Delete( Message)?$/); await st.p.getByText('Delete message?').first().waitFor() } },
+  { name: 'message-delete', run: async (st) => { await messageMenu(st, 'so the second one sits'); await pick(st, /^Delete( Message)?$/); await st.p.locator('.sheet.confirm').waitFor() } },
   { name: 'message-edit', run: async (st) => { await messageMenu(st, 'so the second one sits'); await pick(st, 'Edit Message'); await st.p.locator('.message textarea, .message [contenteditable], .editing').or(st.p.getByText('Editing message', { exact: true })).first().waitFor() } },
   { name: 'select-messages', run: async (st) => { await messageMenu(st, 'so the second one sits'); await pick(st, 'Select Messages'); await st.p.locator('.pick-row.picked').first().waitFor() } },
   { name: 'reactions-detail', run: async (st) => {

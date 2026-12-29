@@ -68,6 +68,25 @@
     animation: card-in var(--card-in) var(--pop-ease);
   }
 }
+/* The message it asks about (StillMessage.tsx): as the chat has it, in quiet words, and no more of it than seven lines. */
+.still-message {
+  --still-words: calc(var(--chat-font, 16px) * 0.875);
+  width: 100%;
+  max-height: 160px;
+  padding: 0 8px;
+  overflow: clip;
+}
+.still-message[data-fades] { mask: linear-gradient(#000 calc(100% - 40px), transparent); }
+.still-message > .message {
+  --chat-font: var(--still-words);
+  --text: var(--text-muted);
+  --text-strong: var(--text-muted);
+  --gutter: 68px;
+  margin: 0 0 0 -16px;
+  padding: 0 0 0 var(--gutter);
+  color: var(--text);
+}
+.still-message .author { color: var(--message-text); }
 /* What a question does, over the whole width of a drawer, or as rows in a card (Sheet.tsx ANSWERS). */
 .sheet-answers { position: relative; display: grid; gap: 8px; margin-top: 4px; }
 .sheet-layer:not(.phone) .sheet-answers { padding: 8px; }
