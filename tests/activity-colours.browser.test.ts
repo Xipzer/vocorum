@@ -127,7 +127,7 @@ test.skipIf(!behaviour)('what waits for him is one colour: the message that asks
       await f.go(p, NO_CHAT)
       const marks = await p.evaluate(() => {
         const box = document.createElement('div')
-        box.innerHTML = '<div class="message needs"><i class="needs-light"></i></div><button class="channel" data-thread-row data-thread-activity="waiting"></button><div class="approval" data-edge="waiting"></div><i class="st waiting"></i><span class="link-chip" data-needs="waiting"></span><div class="cm-section needs"><div class="cm-section-head"></div><div class="cm-group"></div></div><h3 class="db-list-head" data-waits="true"></h3><div class="notif" data-tone="waits"><span class="notif-quote"></span></div>'
+        box.innerHTML = '<div class="message needs"><i class="needs-light"></i></div><button class="channel" data-thread-row data-thread-activity="waiting"></button><div class="approval" data-edge="waiting"></div><i class="st waiting"></i><span class="link-chip" data-needs="waiting"></span><div class="cm-section needs"><h3 class="cm-section-head" data-waits=""></h3><div class="cm-group"></div></div><h3 class="db-list-head" data-waits="true"></h3><div class="notif" data-tone="waits"><span class="notif-quote"></span></div>'
         document.body.append(box)
         const probe = document.createElement('i'); box.append(probe)
         const colour = (value: string) => { probe.style.color = value; return getComputedStyle(probe).color }
