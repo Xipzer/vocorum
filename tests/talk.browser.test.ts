@@ -189,7 +189,7 @@ for (const view of ['desktop', 'phone'] as const) {
     await expect.poll(() => actions.nth(0).getAttribute('aria-label')).toBe('Mute')
     await page.mouse.up()
     await expect.poll(() => actions.nth(0).getAttribute('aria-label')).toBe('Unmute (hold to talk)')
-    // A second tap opens the call screen: the figure, what it says it is doing, and a large Stop.
+    // A second tap opens the call screen: the figure, what it says it is doing, and the red handset at the end of its row, as in a call.
     // (Left idle for three seconds, the buttons fold; a tap then fans them out again.)
     if ((await bubble.getAttribute('data-open')) !== 'true') await face.click()
     await face.click()
@@ -218,7 +218,7 @@ for (const view of ['desktop', 'phone'] as const) {
     await face.click()
     await expect.poll(() => bubble.getAttribute('data-open')).toBe('true')
     await face.click()
-    await screen.getByRole('button', { name: 'Stop', exact: true }).click()
+    await screen.getByRole('button', { name: 'Stop talking' }).click()
     await expect.poll(() => page.locator('.call-bubble, .talk-screen').count()).toBe(0)
     await waitFor(() => (hub.voice.talkOwner(demo.thread.id) === undefined ? true : undefined))
     expect(await page.evaluate(() => navigator.mediaSession.metadata)).toBeNull()
@@ -305,7 +305,7 @@ test.skipIf(!ready)('his spoken turn is marked, and the call screen captions it 
   await screen.locator('.talk-said', { hasText: 'iPad build' }).waitFor()
   expect(await screen.locator('.talk-said').last().textContent()).toMatch(/(^|\n)Two things are left. The notes need a last read, and the iPad build has to pass its check.\nCode omitted.\nThen it can go out.$/)
   if (shots) { await page.waitForTimeout(300); await page.screenshot({ path: path.join(shots, 'phone-captions.png') }) }
-  await screen.getByRole('button', { name: 'Stop', exact: true }).click()
+  await screen.getByRole('button', { name: 'Stop talking' }).click()
   await waitFor(() => (hub.voice.talkOwner(demo.thread.id) === undefined ? true : undefined))
   // The next talk starts with no captions: the last talk's turn is not heard again.
   const next = await talkTo(page)
@@ -314,7 +314,7 @@ test.skipIf(!ready)('his spoken turn is marked, and the call screen captions it 
   await next.face.click()
   await screen.waitFor()
   expect(await screen.locator('.figure-words').count()).toBe(0)
-  await screen.getByRole('button', { name: 'Stop', exact: true }).click()
+  await screen.getByRole('button', { name: 'Stop talking' }).click()
   await context.close()
 }, 90_000)
 
@@ -602,7 +602,7 @@ for (const view of ['phone', 'desktop'] as const) test.skipIf(!ready)(`${view}: 
   await retry.click()
   await screen.getByRole('button', { name: 'Mute', exact: true }).waitFor()
   expect(await screen.getByRole('alert').count()).toBe(0)
-  await screen.getByRole('button', { name: 'Stop' }).click()
+  await screen.getByRole('button', { name: 'Stop talking' }).click()
   await context.close()
 }, 60_000)
 
@@ -744,7 +744,7 @@ test.skipIf(!ready)('Hold keeps the open sentence: mic off and nothing sent; Res
   await expect.poll(() => (says('Move the hours up'), hold.count())).toBe(1)
   // Ended on hold: into the open box, asking nothing.
   await hold.click()
-  await page.getByRole('button', { name: 'Stop', exact: true }).click()
+  await page.locator('.talk-screen').getByRole('button', { name: 'Stop talking' }).click()
   await page.locator('.talk-screen').waitFor({ state: 'detached' })
   const words = () => page.locator('.composer textarea').inputValue()
   await expect.poll(words).toBe('Move the hours up')
@@ -818,7 +818,7 @@ test.skipIf(!ready)('a phone call takes the microphone of a talk: his open sente
   await page.waitForTimeout(300)
   expect(await resume.count()).toBe(0)
   await silence(false)
-  await page.getByRole('button', { name: 'Stop', exact: true }).click()
+  await page.getByRole('button', { name: 'Stop talking' }).click()
   await page.locator('.talk-screen').waitFor({ state: 'detached' })
   // The note goes on by itself, from where it stood.
   await bar.getByText('Paused').waitFor({ state: 'detached' })
@@ -1011,7 +1011,7 @@ for (const [view, engine] of engines) {
         run!.play()
       }).observe(el, { attributeFilter: ['data-leaving'] })
     }))
-    await screen.getByRole('button', { name: 'Stop', exact: true }).click()
+    await screen.getByRole('button', { name: 'Stop talking' }).click()
     expect(await fades).toEqual(['fade-out', '1'])
     await waitFor(() => (hub.voice.talkOwner(demo.thread.id) === undefined ? true : undefined))
     await expect.poll(() => page.locator('.call-bubble, .talk-screen').count()).toBe(0)

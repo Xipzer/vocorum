@@ -197,22 +197,9 @@
 .talk-screen-control:active {
   background: var(--fill-press);
 }
-.talk-screen-stop {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  /* The one that gives way on a small phone. */
-  flex: 0 1 140px;
-  min-width: 0;
-  height: 56px;
-  padding: 0;
-  border: 0;
-  border-radius: 28px;
+.talk-screen-stop, .talk-screen-stop:active {
   background: var(--danger-fill, #da373c);
   color: #fff;
-  font: 600 17px/22px var(--font);
-  -webkit-tap-highlight-color: transparent;
 }
 .talk-screen-stop:active {
   filter: brightness(0.9);

@@ -206,7 +206,7 @@ export function TalkCall({ state, onOpen }: { state: HubState; onOpen: (id: stri
       micAction(call.voice),
       speakerAction(call.voice),
       { label: `Open ${call.name}`, icon: 'thread', run: () => onOpen(call.id) },
-      { label: 'Stop talking', icon: 'stop', tone: 'leave', run: leave },
+      { label: 'Stop talking', icon: 'hangup', tone: 'leave', run: leave },
     ],
   }
   return (
@@ -326,9 +326,8 @@ function TalkScreen({ call, ended, circle, onClose: closed, onThread }: { call: 
         <HoldButton key={going ? 'gone' : 'mic'} action={mic} />
         <HoldButton action={speaker} />
         <SpeedButton className="talk-screen-control" />
-        <button className="talk-screen-stop" onClick={leave}>
-          <Icon name="stop" size={22} />
-          Stop
+        <button className="talk-screen-control talk-screen-stop" onClick={leave} aria-label="Stop talking" title="Stop talking">
+          <Icon name="hangup" size={28} />
         </button>
       </div>
     </div>,
