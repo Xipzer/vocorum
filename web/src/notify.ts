@@ -267,6 +267,17 @@ store.subscribe(() => {
   const now = hubNow(), soonest = Object.values(settings ?? {}).reduce((at, s) => (s.muted_until && s.muted_until > now ? Math.min(at, s.muted_until) : at), Infinity)
   if (Number.isFinite(soonest)) ending = setTimeout(() => store.muteEnded(), Math.min(2_147_483_647, soonest - now + 1))
 })
+/** Whether a chat has something new for him: not one he muted, itself or with what it stands in, nor a thread he left. What
+ *  mentions him counts beside that. Whatever marks, lists or counts unread chats asks here, so they agree. */
+export const hasNews = (state: HubState, c: Channel) =>
+  snowflakeGt(store.lasts[c.id], store.data.seen[c.id]) && effective(state, c).mutedUntil === null && !state.left_threads?.includes(c.id)
+
+/** What stands over this place and is muted, in words; null where only its own mute counts. */
+export function mutedAbove(state: HubState, channel: Channel) {
+  const above = chain(state, channel).find((id) => id !== channel.id && (state.notifications?.settings[id]?.muted_until ?? 0) > hubNow())
+  const scope = above && byId(state.channels, above)
+  return above ? (scope ? (scope.type === 4 ? 'Category muted' : 'Channel muted') : 'Server muted') : null
+}
 
 export const pushSupported = () => native || ('serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window && window.isSecureContext)
 
@@ -343,7 +354,8 @@ function muteAction(place: Channel, muted: number | null, at: SheetAt, open: (sp
   const kind = kindOf(place)
   if (muted && muted > hubNow()) return { label: W.unmute(kind), icon: 'bell', sub: mutedUntil(muted), run: () => set({ muted_until: null }) }
   const menu = (): SheetSpec => ({ at, plain: true, title: W.mute(kind), groups: [durations(set)] })
-  return { label: W.mute(kind), icon: 'silent', run: () => open(menu()), more: menu }
+  const above = place.type !== -1 && store.data.state ? mutedAbove(store.data.state, place) : null
+  return { label: W.mute(kind), icon: 'silent', ...(above && { sub: above }), run: () => open(menu()), more: menu }
 }
 
 // The rail targets the clicked server, which need not be the current one.
@@ -384,9 +396,7 @@ export function bellSheet(state: HubState, channel: Channel, at: SheetAt, open: 
   // Unmute only clears this place. A parent mute must not turn the local
   // action into an Unmute that does nothing, even when both places are muted.
   const until = state.notifications?.settings[channel.id]?.muted_until ?? null
-  const parent = chain(state, channel).find(id => id !== channel.id && (state.notifications?.settings[id]?.muted_until ?? 0) > hubNow())
-  const scope = parent && byId(state.channels, parent)
-  const inheritedMute = parent ? (scope ? scope.type === 4 ? 'Category muted' : 'Channel muted' : 'Server muted') : null
+  const inheritedMute = mutedAbove(state, channel)
   const subtitle = direct ? undefined : [inheritedMute, `${LEVEL_TEXT[now.level]}${now.inherited ? ' (default)' : ''}`].filter(Boolean).join(' · ')
   const mute = muteAction(channel, until, at, open, set)
   // Rows of one kind share a card, as Discord's sheets: this chat's (its mentions, its mute), the

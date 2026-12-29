@@ -132,6 +132,16 @@ export function useWork(channelId: string): Work {
 /** The thread's agent works, as the line above the box says it. */
 export const useAgentBusy = (channelId: string) => useWork(channelId).busy
 
+/** Whether a member of this chat is at it here: its agent as the line over the box has it, whose typing may stand a moment
+ *  longer, or stop while a long step runs; anyone else while they type. `typing`: until when, and `own` that of a computer's own
+ *  bot: where the chat's agent is known, a bot that several computers share types for that one alone. */
+export function useBusyHere(channelId: string | null) {
+  const busy = useAgentBusy(channelId ?? ''), known = useStore((d) => Boolean(channelId && toldSession(d, channelId)))
+  const agent = useStore((d) => (channelId && known ? machineOf(d.state, store.channel(channelId)) : null))
+  return (machine: string | null | undefined, typing: number | undefined, own?: number) =>
+    agent && machine?.toLowerCase() === agent.toLowerCase() ? busy : Math.max((agent && machine ? undefined : typing) ?? 0, own ?? 0) > performance.now()
+}
+
 // The same for one row of a list, of which hundreds stand on the page: one listener each, on what is about this thread
 // alone. `left`: ms until it may end with nothing coming in, 0 when it cannot.
 function rowWork(id: string) {

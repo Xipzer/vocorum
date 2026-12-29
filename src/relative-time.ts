@@ -1,7 +1,7 @@
 const UNITS: Array<[Intl.RelativeTimeFormatUnit, number]> = [['year', 31536000], ['month', 2592000], ['day', 86400], ['hour', 3600], ['minute', 60], ['second', 1]]
 
 /** An instant as it stands to now, "in 2 hours", "3 days ago": the same words on every clock. */
-export function relativeTime(date: Date, locale?: string, now = Date.now()): string {
+export function relativeTime(date: Date, locale = 'en', now = Date.now()): string {
   const diff = (date.getTime() - now) / 1000
   const [unit, size] = UNITS.find(([, s]) => Math.abs(diff) >= s) ?? ['second', 1]
   return new Intl.RelativeTimeFormat(locale, { numeric: 'auto' }).format(Math.round(diff / size), unit)

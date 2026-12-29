@@ -8,12 +8,12 @@ import type { Guild, HubState } from './api.ts'
 import { drawn } from './perf.ts'
 import { guildPicture } from './Avatar.tsx'
 import { useColumns } from './columns.ts'
-import { CountBadge } from './CountBadge.tsx'
+import { CountBadge, mentionsSaid } from './CountBadge.tsx'
 import { orNotDone } from './hub-away.ts'
 import { ADD_SERVER } from './AddServer.tsx'
 import { Icon } from './icons.tsx'
 import { motionAt } from './motion.ts'
-import { effective } from './notify.ts'
+import { effective, hasNews } from './notify.ts'
 import { toggleFolder, useOpenFolders } from './open-folders.ts'
 import { usePicture } from './picture.ts'
 import { markOf, useRailDrag } from './rail-drag.ts'
@@ -142,34 +142,34 @@ function Ghost({ id, into, self, spot, landing, rail, onLanded, children }: { id
  *  asks, so they are gone through only when something of that has moved, and of thousands only those that say something. */
 type News = { unread: Record<string, true>; count: Record<string, number> }
 const sameNews = (a: News, b: News) => a === b || (sameValues(a.unread, b.unread) && sameValues(a.count, b.count))
-function useNews(clock: number): News {
-  const last = useRef<{ of: HubState; mentions: Record<string, number>; marks: number; clock: number; news: News } | null>(null)
+function useNews(): News {
+  const last = useRef<{ of: HubState; mentions: Record<string, number>; marks: number; news: News } | null>(null)
   return useWithLasts(({ state, mentions }) => {
     const { marks } = store, kept = last.current
-    if (kept?.marks === marks && kept.mentions === mentions && kept.clock === clock && sameShown(kept.of, state)) return kept.news
+    if (kept?.marks === marks && kept.mentions === mentions && sameShown(kept.of, state)) return kept.news
     const news: News = { unread: {}, count: {} }
     for (const id of new Set([...store.unread, ...Object.keys(mentions)])) {
       const c = byId(state!.channels, id) ?? byId(state!.threads, id), server = c?.guild_id ?? state!.guild.id
       if (!c) continue
       if (mentions[id]) news.count[server] = (news.count[server] ?? 0) + mentions[id]!
-      if (!news.unread[server] && store.unread.has(id) && !effective(state!, c).mutedUntil) news.unread[server] = true
+      if (!news.unread[server] && hasNews(state!, c)) news.unread[server] = true
     }
-    last.current = { of: state!, mentions, marks, clock, news }
+    last.current = { of: state!, mentions, marks, news }
     return news
   }, sameNews)
 }
 
 type Pressed = (el: HTMLElement, at: { x: number; y: number }) => void
-/** `open`: the server that shows as the open one, if any does. `clock`: another once a mute has run out. `onLift`: something is being moved, and its menu goes. */
-export const ServerRail = memo(function ServerRail({ current, open, clock, onGuild, onPress, onFolder, onLift, onAdd, adds = ADD_SERVER, children }: {
-  /** What the plus is for. */ adds?: string; current: string; open: string | null; clock: number; onGuild: (id: string) => void; onPress: (id: string, ...at: Parameters<Pressed>) => void; onFolder: (folder: ServerFolder, ...at: Parameters<Pressed>) => void; onLift: () => void; /** None: he may not make a server here. */ onAdd?: () => void; children: ReactNode
+/** `open`: the server that shows as the open one, if any does. `onLift`: something is being moved, and its menu goes. */
+export const ServerRail = memo(function ServerRail({ current, open, onGuild, onPress, onFolder, onLift, onAdd, adds = ADD_SERVER, children }: {
+  /** What the plus is for. */ adds?: string; current: string; open: string | null; onGuild: (id: string) => void; onPress: (id: string, ...at: Parameters<Pressed>) => void; onFolder: (folder: ServerFolder, ...at: Parameters<Pressed>) => void; onLift: () => void; /** None: he may not make a server here. */ onAdd?: () => void; children: ReactNode
 }) {
   drawn('server-rail')
   const columns = useColumns()
   const narrow = useMediaQuery(PHONE)
   const state = useStore((d) => d.state, sameShown)!
   const kept = useStore((d) => d.serverOrder)
-  const heard = useNews(clock)
+  const heard = useNews()
   const callId = useCallChannel()
   const call = callId && state.channels.find(c => c.id === callId)
   const callGuild = call && (call.guild_id ?? state.guild.id)
@@ -202,7 +202,7 @@ export const ServerRail = memo(function ServerRail({ current, open, clock, onGui
       <CountBadge count={count} className="rail-badge" />
     </>
   )
-  const tell = (name: string, count: number, muted: boolean, inVoice: boolean, callers: string[] = []) => `${name}${count ? `, ${count} mentions` : ''}${muted ? ', muted' : ''}${callers.length ? `, in a call: ${callers.join(', ')}` : ''}${inVoice ? ', in voice' : ''}`
+  const tell = (name: string, count: number, muted: boolean, inVoice: boolean, callers: string[] = []) => `${name}${count ? `, ${mentionsSaid(count)}` : ''}${muted ? ', muted' : ''}${callers.length ? `, in a call: ${callers.join(', ')}` : ''}${inVoice ? ', in voice' : ''}`
   const server = (g: Guild) => {
     const { unread, count, inVoice } = news(g)
     const muted = (state.notifications?.settings[g.id]?.muted_until ?? 0) > hubNow()

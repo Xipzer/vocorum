@@ -1643,10 +1643,13 @@ class Store {
     if (state && n) this.set({ state: { ...state, notifications: { ...n, settings: { ...n.settings, [scopeId]: to(n.settings[scopeId] ?? { level: null, muted_until: null }) } } } })
   }
 
-  /** A mute ran out (notify.ts): all that shows one is drawn anew. */
+  private mutesTo = hubNow()
+  /** A mute ran out (notify.ts): all that shows one is drawn anew, and what a direct chat got meanwhile counts from now. */
   muteEnded() {
-    const state = this.data.state, n = state?.notifications
-    if (state && n) this.set({ state: { ...state, notifications: { ...n, settings: { ...n.settings } } } })
+    const state = this.data.state, n = state?.notifications, from = this.mutesTo, now = this.mutesTo = hubNow()
+    if (!state || !n) return
+    this.set({ state: { ...state, notifications: { ...n, settings: { ...n.settings } } } })
+    for (const [id, { muted_until: until }] of Object.entries(n.settings)) if (until && until > from && until <= now && isDm(this.channel(id))) this.askMentions(id, this.data.seen[id] ?? '0', true)
   }
 
   async setNotification(scopeId: string, body: { level?: 'all' | 'mentions' | 'nothing' | null; muted_until?: number | null }) {

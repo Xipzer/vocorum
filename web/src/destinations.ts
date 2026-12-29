@@ -8,6 +8,7 @@ import { dmName, isDm, snowflakeGt, store, THREAD_TYPES, useLasts, useStore } fr
 import { FITS, recentVisits, score } from './Switcher.tsx'
 import { plain } from './text.ts'
 import { refusesMessage } from './takes-message.ts'
+import { hasNews } from './notify.ts'
 
 export type Destination = { channel: Channel; label: string; parent: string; server: string; dm: boolean; thread: boolean; unread: boolean }
 
@@ -43,7 +44,7 @@ export function useDestinations(query: string, threadsBut?: string): Destination
       if (!s) continue
       best = Math.max(best, s)
       const at = recent.indexOf(c.id)
-      out.push({ channel: c, label, parent, server, dm, thread, unread: snowflakeGt(lasts[c.id], seen[c.id]), rank: s * 100 + (at >= 0 ? 60 - at : 0) })
+      out.push({ channel: c, label, parent, server, dm, thread, unread: hasNews(state, c), rank: s * 100 + (at >= 0 ? 60 - at : 0) })
     }
     }
     rows(false)

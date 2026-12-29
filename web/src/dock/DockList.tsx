@@ -1,5 +1,6 @@
 // The docked chats in the list of direct messages: a section of their own under it, or one row while they are locked.
 
+import { atMost } from '../CountBadge.tsx'
 import { STATE_WORDS } from '../state-words.ts'
 import { Icon } from '../icons.tsx'
 import { below, type SheetSpec } from '../Sheet.tsx'
@@ -71,7 +72,7 @@ export function DockList({ current, touch, onOpen, onSheet }: { current: string 
               <span className="channel-name" dir="auto">{personOf(d)}</span>
               {word}
             </>}
-            {d.unread > 0 && !here(d.id) && <span className="badge num">{d.unread > 99 ? '99+' : d.unread}</span>}
+            {d.unread > 0 && !here(d.id) && <span className="badge num">{atMost(d.unread)}</span>}
           </button>
         )
       })}

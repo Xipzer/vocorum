@@ -88,7 +88,7 @@ import { allLines, clearPlan, DENSITIES, firstLine, isError, isOld, mentionsOf, 
 import { queuedOf, sleepOf } from './busy-contract.ts'
 import { formIn, useOpenForms } from './open-forms.ts'
 import { failureLine, waitsToRetry } from './retrying.ts'
-import { bellSheet, effective } from './notify.ts'
+import { bellSheet, effective, hasNews } from './notify.ts'
 import { agentless } from './ConnectComputer.tsx'
 import { Empty } from './Empty.tsx'
 import { Outline, Unread } from './LoadingRows.tsx'
@@ -106,13 +106,10 @@ import { useTimes } from './day-turn.ts'
 import { cutTo, firstSign } from '../../src/signs.ts'
 import { directionOf, inSentence, sideBySide } from './direction.ts'
 import { hubNow } from './hub-clock.ts'
+import { when } from './time-format.ts'
+import { useBusyHere } from './working.ts'
 
 export type Jump = (channelId: string, messageId: string) => void
-
-export function when(iso: string) {
-  const date = new Date(iso)
-  return nearDay(date) === 'Today' ? clock(date) : dayMonth(date)
-}
 
 // "#project › session" for a result's channel.
 
@@ -1302,13 +1299,13 @@ function CompactMentions({ source, onJump, only, setOnly, hidden: filteredOut }:
 // newest unread lines and a tick that reads it. Muted chats stay out, as in the channel list.
 const UNREAD_CHATS = 25
 const UNREAD_LINES = 3
-function useUnreadChats() {
+export function useUnreadChats() {
   const state = useSearchState()
-  const seen = useStore((d) => d.seen)
+  useStore((d) => d.seen)
   const lasts = useLasts()
   if (!state) return []
   return [...state.channels, ...state.threads]
-    .filter((c) => lasts[c.id] && snowflakeGt(lasts[c.id], seen[c.id]) && !effective(state, c).mutedUntil)
+    .filter((c) => hasNews(state, c))
     .sort((a, b) => (snowflakeGt(lasts[a.id], lasts[b.id]) ? -1 : 1))
 }
 
@@ -1511,7 +1508,6 @@ export function InboxPanel({ onClose, onJump, onOpen, onForm, guildId, start, op
   const markBoth = (keys: string[], chats: AllRead | undefined) => {
     if (!mark(keys, undefined, undefined, chats) && chats) setFeedback({ viewer: alerts.viewer, text: chatsRead(chats.chats), undo: () => { setFeedback(null); chats.undo() } })
   }
-  const unreadCount = list?.filter(unread).length ?? 0
   // Agents' requests: pending first, then what was decided in the last 15 minutes.
   const allRequests = useStore((d) => d.requests)
   const now = hubNow()
@@ -1711,10 +1707,11 @@ export function InboxPanel({ onClose, onJump, onOpen, onForm, guildId, start, op
   }) : scoped
   // Every mention there is, hidden by his filters: the empty state says so, not that there are none.
   const hidden = filtered && !!scoped?.length && !visible?.length
+  const unreadCount = visible?.filter(unread).length ?? 0
   const chats = useUnreadChats()
   // The header counts the shown tab, as its own label does: what waits in For you, the chats in
   // Unreads, the unread mentions, the due reminders. Never every tab at once.
-  const shownCount = tab === 'you' ? due.length + pendingCount + needs.length + more
+  const shownCount = tab === 'you' ? due.length + pendingCount + byChat(needs).length + more
     : tab === 'unreads' ? chats.length
       : tab === 'mentions' ? unreadCount
         : tab === 'reminders' ? due.length : 0
@@ -2679,7 +2676,7 @@ export function ThreadsPanel({ channelId, modal, onClose, onOpen, onCreate }: { 
   // Threads start from a message in an agent's project channel, so that is where Create Thread goes.
   const creates = Boolean(state && channel && channel.type === 0 && agentIn(state, channel) && can(P.SEND_MESSAGES, channel) && can(P.CREATE_PUBLIC_THREADS, channel))
   const q = query.trim().toLowerCase()
-  const unread = (t: Channel) => snowflakeGt(lasts[t.id], seen[t.id])
+  const unread = (t: Channel) => Boolean(state && hasNews(state, t))
   const named = narrowed((state?.threads ?? []).filter((t) => t.parent_id === channelId), q, (t) => titled(t))
   const threads = named
     .filter((t) => mask & markBit(placedAs(sessions[t.id], t.id), unread(t)))
@@ -2938,7 +2935,7 @@ export function MembersPanel({ channelId, onClose }: { channelId: string; onClos
   const here = thread ?? state?.channels.find(c => c.id === channelId)
   const left = !!state?.left_threads?.includes(channelId)
   const { ids: participants, retry } = useThreadRoster(thread?.id, left)
-  const typing = useTyping(channelId)
+  const typing = useTyping(channelId), busyHere = useBusyHere(channelId)
   const machineName = useMachineName()
   const [sheet, setSheet] = useState<SheetSpec | null>(null)
   const [opened, setOpened] = useState<string | null>(null)
@@ -3079,7 +3076,7 @@ export function MembersPanel({ channelId, onClose }: { channelId: string; onClos
     const ownId = machineBotId(state, r.machine.machine)
     const own = ownId ? state.users.find((x) => x.id === ownId) : undefined
     const st = memberStatus(state, r, presence)
-    const working = isTyping(u.id) || (own !== undefined && isTyping(own.id))
+    const working = busyHere(r.machine.machine, typing?.[u.id], own && typing?.[own.id])
     const off = r.machine.online ? undefined : fleet.find((m) => m.name.toLowerCase() === r.machine!.machine.toLowerCase())
     // Under "Offline" it says what that is, where the hub knows.
     const notes = working ? ['working here'] : off?.away?.why ? [awayState(off)] : compact ? [] : [...(r.machine.activity ? [r.machine.activity] : []), ...(own ? notesOf(own) : [])]

@@ -142,7 +142,7 @@ import { narrowed } from '../../src/finder.ts'
 
 initColumns()
 keepLastScreens()
-import { CountBadge } from './CountBadge.tsx'
+import { atMost, CountBadge, mentionsSaid } from './CountBadge.tsx'
 import { Icon, VocorumGlyph, type IconName } from './icons.tsx'
 import { iconUrl, THEME_ICON, useHomeIcon } from './app-icon.ts'
 import { afterLanding, goTo, layerOpen, linkEntry, pageStamped, passingEntry, pastMenus, restsAt, useLayer, wentItself, writeEntry } from './layers.ts'
@@ -184,6 +184,7 @@ import { usePlaces, type Spot } from './notice-spot.ts'
 import { openOutside } from './outside.ts'
 import { inSentence, sideBySide } from './direction.ts'
 import { hubNow } from './hub-clock.ts'
+import { useInboxCount } from './inbox-count.ts'
 
 
 // Themes live in themes.ts (/theme.js applies the saved one before the first paint).
@@ -737,24 +738,6 @@ function SystemLight({ status }: { status: PresenceStatus }) {
   )
 }
 
-// Everything waiting on you across every server. Each waiting thing is counted on one badge, where it
-// belongs (lesser point 2): an agent waiting on you (a question, an approval, a form) on the robot
-// (useWaits, as its badge counts it), on the bell what people sent you in the servers, requests, reminders
-// due and failed runs, and on its own row and the rail what stands in a direct chat. `all`, the app's icon
-// and the tab's title, is their sum, from the same counts the badges show, so it says what they say even
-// after the Inbox or Agents lets one go. The hub counts the same for a window that is closed (icon-number.ts):
-// `beside`, `threads` are what it cannot know, his dismissals here and an edition's own.
-function useInboxCount() {
-  const mentions = useStore((d) => mentionTotal(d.mentions))
-  const direct = useStore((d) => directTotal(d))
-  const alerts = useInboxAlerts()
-  const requests = useStore((d) => d.requests.filter((r) => r.status === 'pending' && r.expires_at > hubNow()).length)
-  const due = useStore((d) => (d.reminders ?? []).filter((r) => r.due).length)
-  const { rows } = useWaits()
-  const beside = alerts.count - alerts.waits + requests + due
-  return { all: mentions + beside + rows.length, bell: mentions - direct + beside, beside, rows }
-}
-
 // The same count on the installed app's icon, where the platform has app badges.
 function useAppBadge(count: number | null) {
   useEffect(() => {
@@ -1101,7 +1084,7 @@ const ThreadRow = memo(function ThreadRow({ thread, title, current, unread, mute
       {pin && <PinMark />}
       <DraftMark channelId={thread.id} />
       {thread.routine && <span className="channel-routine" role="img" aria-label="Routine" title="Routine: started on a schedule"><Icon name="repeat" size={14} /></span>}
-      {mentions > 0 && <span className="badge num" aria-label={`${mentions} mentions`}>{mentions}</span>}
+      {mentions > 0 && <span className="badge num" aria-label={mentionsSaid(mentions)}>{atMost(mentions)}</span>}
       {role && <span className="channel-role" dir="auto">{role}</span>}
       {card.at && <ThreadCard at={card.at} out={card.out} title={title} role={role} was={was} session={session} state={state} />}
     </button>
@@ -1433,7 +1416,7 @@ const ProjectRow = memo(function ProjectRow({ channel, current, unread, muted, m
       {session && shown === 'busy' && <BusyHalo still={session.asOf !== undefined} />}
       {pin && <PinMark />}
       <DraftMark channelId={channel.id} />
-      {mentions > 0 && <span className="badge num" aria-label={`${mentions} mentions`}>{mentions}</span>}
+      {mentions > 0 && <span className="badge num" aria-label={mentionsSaid(mentions)}>{atMost(mentions)}</span>}
       {invite && <span
         className="row-invite"
         role="button"
@@ -1745,12 +1728,12 @@ function OlderRow({ threads, unread, mentions, onClick, where }: { threads: Chan
   const waiting = useStore((d) => ours(placedThreads(d).waiting)), failed = useStore((d) => ours(placedThreads(d).failed))
   const needs = waiting ? 'waiting' : failed ? 'failed' : undefined
   const fresh = threads.filter(unread).length
-  const tell = [needs && stateCount(needs, waiting || failed), fresh && `${fresh} unread`, mentions && `${mentions} ${mentions === 1 ? 'mention' : 'mentions'}`].filter(Boolean).join(', ')
+  const tell = [needs && stateCount(needs, waiting || failed), fresh && `${fresh} unread`, mentions && mentionsSaid(mentions)].filter(Boolean).join(', ')
   return (
     <button className={`channel older${fresh ? ' unread' : ''}`} data-thread-row="" data-thread-activity={needs} onClick={onClick} aria-label={`${threads.length} older ${threads.length === 1 ? 'thread' : 'threads'}${where ? ` in #${where}` : ''}${tell ? `: ${tell}` : ''}`}>
       {rowReach}
       <span className="channel-name">{`${threads.length} older`}</span>
-      {mentions > 0 && <span className="badge num">{mentions}</span>}
+      {mentions > 0 && <span className="badge num">{atMost(mentions)}</span>}
     </button>
   )
 }
@@ -2259,7 +2242,7 @@ function SidebarView({ state, current, coming, open, onOpen: openLatest, ctx, gu
   const listedNow = useMemo(() => {
     const working = new Set(activeIds.split(' '))
     return indexThreads(state.threads, lasts, hubNow(), (t) => working.has(t.id) || unread(t) || (mentionCounts[t.id] ?? 0) > 0)
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- unread() reads these, and a recent thread's or a mute's end (the clock)
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- unread() reads these, and a recent thread's end (the clock)
   }, [state, activeIds, lasts, seen, held, mentionCounts, clock])
   // While the pointer rests on the channel list, or keyboard focus is in it, its threads stay as they
   // are: one gone quiet and read, or one he opened and then left for another, does not pull the rows
@@ -2493,7 +2476,7 @@ function SidebarView({ state, current, coming, open, onOpen: openLatest, ctx, gu
     <nav ref={sidebar} className={`sidebar${open ? ' open' : ''}${guilds.length ? ' with-rail' : ''}`} aria-label="Channels">
       {guilds.length > 0 && (
         // A rail entry above the line is open: no server shows as the open one.
-        <ServerRail current={guild} open={railOpen} clock={clock} onGuild={toGuild} onPress={serverPress} onFolder={folderPress} onLift={dropMenu} onAdd={state.features?.includes('make-server') ? addServer : appCan('two-hubs') ? newHub : undefined} adds={state.features?.includes('make-server') ? undefined : ADD_HUB}>
+        <ServerRail current={guild} open={railOpen} onGuild={toGuild} onPress={serverPress} onFolder={folderPress} onLift={dropMenu} onAdd={state.features?.includes('make-server') ? addServer : appCan('two-hubs') ? newHub : undefined} adds={state.features?.includes('make-server') ? undefined : ADD_HUB}>
           {aboveServers}
         </ServerRail>
       )}
@@ -2930,7 +2913,7 @@ function DmList({ state, current, marked, onOpen, onSwitch, searchState, shown }
                 </>}
                 {pins.rank.has(c.id) && <PinMark />}
                 <DraftMark channelId={c.id} />
-                {count > 0 && <span className="badge num">{count > 99 ? '99+' : count}</span>}
+                {count > 0 && <span className="badge num">{atMost(count)}</span>}
               </DmRow>
             )
           })}

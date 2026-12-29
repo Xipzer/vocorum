@@ -27,6 +27,7 @@ import { Act, Behind, Group, Item, TextSetting, Thing, useRoomy } from './Settin
 import { failureText } from './failure.ts'
 import { Waits } from './WaitRing.tsx'
 import { inSentence, sideBySide } from './direction.ts'
+import { hasNews } from './notify.ts'
 
 const snowflakeTime = (id: string) => Number((BigInt(id) >> 22n) + 1420070400000n)
 
@@ -150,7 +151,7 @@ export function Forum({ channel, state, onMenu, onOpen, onSearch }: { channel: C
           posts.map((post) => {
             const owner = state.users.find((u) => u.id === post.owner_id)
             const last = lasts[post.id] ?? post.id
-            const unread = snowflakeGt(lasts[post.id], seen[post.id])
+            const unread = hasNews(state, post)
             const applied = postTags(channel, post)
             return (
               <button key={post.id} data-opens={post.id} className={`forum-post${post.thread_metadata?.archived ? ' archived' : ''}${unread ? ' unread' : ''}`} onClick={() => onOpen(post.id)}>

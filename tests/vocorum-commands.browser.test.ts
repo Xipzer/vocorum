@@ -195,6 +195,22 @@ for (const theme of ['vocorum', 'dark'] as const)
       await p.context().close()
     }, 90_000)
 
+test.skipIf(!behaviour)('/mute in a chat whose server is muted says so, and Unmute never says more than it did', async () => {
+  const p = await chat(), card = p.locator('.vcard'), guild = f.demo.website.guild.id
+  const put = (until: number | null) => p.evaluate(({ guild, until }) => fetch(`/client/notifications/${guild}`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ muted_until: until }) }).then((r) => r.status), { guild, until })
+  const mute = async () => { await box(p).fill('/mute'); await box(p).press('Enter') }
+  try {
+    expect(await put(Date.now() + 3_600_000)).toBeLessThan(300)
+    await mute()
+    await card.getByText('Server muted.').waitFor()
+    expect(await card.getByRole('button', { name: 'Unmute' }).count()).toBe(0)
+    await card.getByRole('button', { name: 'For 1 hour' }).click()
+    await mute()
+    await card.getByRole('button', { name: 'Unmute' }).click()
+    await p.getByText('Unmuted. Server muted.').waitFor()
+  } finally { await put(null) }
+}, 60_000)
+
 test.skipIf(!behaviour)('/mute mutes this chat and says until when, then offers Unmute; /notifications sets its level', async () => {
   const p = await chat()
   const card = p.locator('.vcard')

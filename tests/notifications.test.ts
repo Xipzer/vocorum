@@ -283,7 +283,7 @@ test('Web Push: mentions and needs-you reach the device, encrypted; levels, mute
   expect(received).toEqual([])
   const newer = await general.threads.create({ name: 'Asked since' })
   t.hub.notifications.hubEvent('SESSION_STATE', { id: newer.id, title: 'Asked since', machine: 'desktop', state: 'waiting', since: new Date().toISOString(), ask: { text: 'And this?', messageId: '3' } })
-  expect((await expectPush('needs_you')).payload).toMatchObject({ title: 'Needs you: Asked since (desktop)', channel_id: newer.id })
+  expect((await expectPush('needs_you')).payload).toMatchObject({ title: 'Needs you: Asked since (Desktop)', channel_id: newer.id })
 
   // "Nothing" silences mentions too.
   await phone.json(`/client/notifications/${general.id}`, { method: 'PUT', json: { level: 'nothing', muted_until: null } })

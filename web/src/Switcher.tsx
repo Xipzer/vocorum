@@ -26,6 +26,8 @@ import { type Called, fit, narrowed, nearly } from '../../src/finder.ts'
 type Item = { id: string; kind: 'channel' | 'thread' | 'server' | 'person'; label: string; of?: Channel; bot?: boolean; handle?: string; sub?: string; side?: string; why?: string; state?: ReturnType<typeof shownState>; needs?: boolean; icon?: IconName; guild?: Guild; unread: boolean; mentions: number; open: () => void; rank: number }
 
 import { navigationViewer } from './navigation-viewer.ts'
+import { hasNews } from './notify.ts'
+import { atMost, mentionsSaid } from './CountBadge.tsx'
 const recentKey = () => `recent-channels:${navigationViewer(store.data.state)}`
 
 export function rememberVisit(id: string) {
@@ -113,7 +115,7 @@ export function QuickSwitcher({ current, onOpen, onGuild, onClose }: { current: 
           const person = c.machine ? undefined : dmUser(c, state.me.id)
           if (person) conversations.add(person.id)
           if (c.id === current && !q) continue
-          const unread = snowflakeGt(lasts[c.id], seen[c.id])
+          const unread = hasNews(state, c)
           const count = mentions[c.id] ?? 0
           add({ id: c.id, kind: 'channel', label: dmName(c, state.me.id), icon: 'at', handle: person && handleOf(person), sub: 'Direct Message', unread, mentions: count, open: () => onOpen(c.id) }, recency(c.id) + (unread ? 5 : 0) + (count ? 10 : 0))
           continue
@@ -125,7 +127,7 @@ export function QuickSwitcher({ current, onOpen, onGuild, onClose }: { current: 
         const thread = THREAD_TYPES.has(c.type)
         const parent = thread ? state.channels.find((p) => p.id === c.parent_id) : state.channels.find((p) => p.id === c.parent_id && p.type === 4)
         const archived = Boolean(c.thread_metadata?.archived)
-        const unread = snowflakeGt(lasts[c.id], seen[c.id])
+        const unread = hasNews(state, c)
         const session = sessions[c.id], now = shownState(session, undefined, c.id)
         // What needs the owner leads the list, and says why.
         const needs = now === 'waiting' || now === 'failed'
@@ -222,7 +224,7 @@ export function QuickSwitcher({ current, onOpen, onGuild, onClose }: { current: 
             onClick={() => choose(item)}>
             {item.guild ? <GuildMark guild={item.guild} className="switcher-guild" /> : item.icon && <Icon name={item.icon} size={16} />}
             <span className="switcher-label" dir="auto">{item.label}</span>
-            {item.mentions > 0 && <span className="badge num">{item.mentions}</span>}
+            {item.mentions > 0 && <span className="badge num" aria-label={mentionsSaid(item.mentions)}>{atMost(item.mentions)}</span>}
             {item.bot ? <BotTag /> : (item.handle || item.sub) && <span className="switcher-sub" dir="auto">{item.handle ? `@${item.handle}` : item.sub}</span>}
             {item.why ? <span className="switcher-why" dir="auto">{item.why}</span> : <span className="switcher-gap" />}
             {item.state && item.state !== 'idle' && item.state !== 'done' && <i className={`st ${item.state}`} role="img" aria-label={stateName(item.state, sessions[item.id])} />}

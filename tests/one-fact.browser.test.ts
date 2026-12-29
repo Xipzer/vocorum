@@ -128,6 +128,14 @@ test.skipIf(!behaviour)('a phone: the agent\'s own page and the linked sessions 
     const under = await p.locator('.links-body').evaluate((body) => { let head = ''; const out: Record<string, string> = {}; for (const el of body.querySelectorAll('.panel-section, .link-item')) { if (el.matches('.panel-section')) head = el.firstChild!.textContent!.trim(); else out[el.querySelector('b')!.textContent!] = head } return out })
     expect(under).toEqual({ [KINDS.form[0]]: 'Needs you', [KINDS.ask[0]]: 'Needs you', [KINDS.retry[0]]: 'Needs you', [KINDS.back[0]]: 'In the background', [KINDS.work[0]]: 'Working' })
     expect(await p.locator('.link-item', { has: p.locator('.link-title', { hasText: KINDS.form[0] }) }).locator('.link-status').innerText()).toMatch(/^Waiting on you for .*: Seven questions$/)
+    // The member list, of an agent at work that no longer types, and of one that rests.
+    for (const [k, note] of [['work', 1], ['form', 0]] as const) {
+      await f.go(p, `#/c/${at[k].id}`)
+      await p.locator('.chat-header .chat-title', { hasText: KINDS[k][0] }).tap()
+      await p.getByRole('tab', { name: 'Members' }).tap()
+      await p.locator('.member').first().waitFor()
+      await expect.poll(() => p.locator('.member', { hasText: 'working here' }).count(), { message: `members of ${k}` }).toBe(note)
+    }
   } finally { await p.context().close() }
 }, 120_000)
 
@@ -180,5 +188,58 @@ test.skipIf(!behaviour)('a computer that gets another colour has it in the chat 
     const machine = f.hub.sessions.summaryOf(home.id)!.machine!, bot = await p.evaluate(() => 0).then(async () => Object.entries(await f.hub.mirror.machineBots()).find(([name]) => name === machine)?.[1])
     f.hub.events.send('MACHINE_BOTS_UPDATE', { machine, discord_user_id: bot?.discord_user_id ?? '1', name: bot?.name ?? 'Workstation', color: 0x22d3ee })
     await expect.poll(colour).toBe('rgb(34, 211, 238)')
+  } finally { await p.context().close() }
+}, 60_000)
+
+test.skipIf(!behaviour)('a muted chat has news nowhere, and all of them have it as the mute runs out', async () => {
+  const quiet = await f.demo.kimaki.threads.create({ name: 'Quiet corner' }) as ThreadChannel
+  await quiet.send('Begun.')
+  const p = await open('desktop', f.demo.kimaki.id)
+  try {
+    const row = p.locator(`.sidebar .channel[data-nav="${quiet.id}"]`)
+    await row.click()
+    await p.locator('.app > .chat .message', { hasText: 'Begun.' }).waitFor()
+    await f.go(p, `#/c/${home.id}`)
+    await p.evaluate(({ id, until }) => fetch(`/client/notifications/${id}`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ muted_until: until }) }).then((r) => { if (!r.ok) throw new Error(String(r.status)) }), { id: quiet.id, until: Date.now() + 14_000 })
+    await quiet.send('Somebody there?')
+    const seen = async () => {
+      const said: Record<string, boolean> = { list: await row.evaluate((el) => el.classList.contains('unread')) }
+      await p.keyboard.press('Control+k')
+      said['switcher'] = await p.locator('.switcher-item', { hasText: 'Quiet corner' }).evaluate((el) => el.classList.contains('unread'))
+      await p.keyboard.press('Escape')
+      await p.locator('button[aria-label^="Inbox"]').first().click()
+      await p.getByRole('tab', { name: /^Unreads/ }).click()
+      await p.waitForTimeout(300)
+      said['Unreads'] = await p.locator('.side-panel .unread-chat', { hasText: 'Quiet corner' }).count() > 0
+      await p.keyboard.press('Escape')
+      return said
+    }
+    await p.waitForTimeout(700)
+    expect(await seen()).toEqual({ list: false, switcher: false, Unreads: false })
+    await expect.poll(() => row.evaluate((el) => el.classList.contains('unread')), { timeout: 20_000 }).toBe(true)
+    expect(await seen()).toEqual({ list: true, switcher: true, Unreads: true })
+  } finally { await p.context().close() }
+}, 90_000)
+
+test.skipIf(!behaviour)('a phone: the button back to the lists counts what the app\'s own number counts, but for this chat', async () => {
+  const p = await open('phone', home.id)
+  try {
+    const total = async () => Number(/^\((\d+)\)/.exec(await p.title())?.[1] ?? 0), back = async () => Number(await p.locator('.back-badge').innerText().catch(() => '0'))
+    await expect.poll(total).toBeGreaterThan(2)
+    expect(await back()).toBe(await total())
+    // The one with a form waits for him: in it, that one is here and not elsewhere.
+    await f.go(p, `#/c/${at.form.id}`)
+    await expect.poll(async () => await total() - await back()).toBe(1)
+  } finally { await p.context().close() }
+}, 60_000)
+
+test.skipIf(!behaviour)('a chat\'s list of links has one that is posted while it is open', async () => {
+  const p = await open('phone', at.work.id)
+  try {
+    await p.locator('.chat-header .chat-title', { hasText: KINDS.work[0] }).tap()
+    await p.getByRole('tab', { name: 'Links' }).tap()
+    await p.getByText('No links').or(p.locator('.side-panel .panel-body a')).first().waitFor()
+    await at.work.send('The plan: https://example.com/harbour-plan')
+    await p.locator('.side-panel', { hasText: 'example.com' }).waitFor({ timeout: 6_000 })
   } finally { await p.context().close() }
 }, 60_000)

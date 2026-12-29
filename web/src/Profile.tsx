@@ -34,6 +34,7 @@ import { Disconnect } from './friends/Connect.tsx'
 import { AgentsButton } from './friends/FriendAgents.tsx'
 import { FormError } from './ErrorNote.tsx'
 import { inSentence, sideBySide } from './direction.ts'
+import { useBusyHere } from './working.ts'
 
 export type ProfileOf = { user: User; machine?: string | null }
 type Action = { label: string; icon: IconName; run: () => void; go?: boolean }
@@ -99,7 +100,7 @@ function ProfileCard({ of, channelId, finish, self, current }: { of: ProfileOf; 
   const desktop = useDesktop()
   const [tab, setTab] = useState<'main' | 'activity'>('main')
   const state = useStore((d) => d.state)
-  const typing = useTyping(channelId)?.[of.user.id]
+  const typing = useTyping(channelId)?.[of.user.id], busyHere = useBusyHere(channelId)
   const pending = useStore(d => !d.quiet && (!d.online || d.presencePending))
   const latest = usePresence(of.user.id)
   const p = pending ? undefined : latest
@@ -127,7 +128,7 @@ function ProfileCard({ of, channelId, finish, self, current }: { of: ProfileOf; 
     const c = [...state.channels, ...state.threads].find((x) => x.id === id)
     return c ? (state.threads.some((t) => t.id === id) ? plain(c.name ?? '') : `#${c.name}`) : 'elsewhere'
   }
-  const working = (typing ?? 0) > performance.now()
+  const working = busyHere(machine, typing)
   // Where Discord lists roles: an agent's machine and what it is doing, a person's devices.
   const chips: Array<{ id?: string; dot: string; text: string }> = user.bot
     ? [

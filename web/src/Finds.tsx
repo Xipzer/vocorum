@@ -14,7 +14,6 @@ import { bytes, FileGlyph, InlineVideo, isSpoiler, kindOf, Lightbox, Thumbnail }
 import { SPOILER_WORD } from '../../src/spoiler-text.ts'
 import { listedFiles, shownFileName } from './spoiler-file.ts'
 import { Empty } from './Empty.tsx'
-import { when } from './Panels.tsx'
 import { authorName, grantGuard, machineOf, store, useGrant, useStore } from './store.ts'
 import { NotLoaded } from './NotLoaded.tsx'
 import { couldNotRead } from './failure.ts'
@@ -22,6 +21,7 @@ import { Outlines, type OutlineOf } from './Outlines.tsx'
 import { keepFrom, usePlaceBack } from './list-place.ts'
 import { scrollerOf } from './scroller.ts'
 import { known, refused, saysFailed, useWhenBack } from './known.ts'
+import { when } from './time-format.ts'
 
 export type FindKind = 'media' | 'links' | 'files'
 /** A channel's tabs, in one order on its page and in Search within it: Members, then what is in it. */
@@ -69,6 +69,9 @@ store.onEvent((type, data) => {
 
 // What was found is of the chats its messages are in.
 const chatsOf = (page: Page) => [...new Set(page.results.map((r) => r.channel.id))]
+
+// Several files come one after the other.
+const FRESH_MS = 400
 
 /** `keep`: the chat this is a list of, or `true` for a search over several; opened again it starts from what it held
  *  last, while it is read anew. `changes`: told as what stands is about to give way to what was read in its place. */
@@ -134,6 +137,22 @@ export function useFinds(query: string, order: SearchOrder = 'newest', delay = 0
   const again = () => { if (current) void load(undefined, current.offset, current.page) }
   useEffect(() => { if (store.data.online && asked.current !== access) again() }, [access])
   useWhenBack(Boolean(keep && current?.error), again)
+  // The list of one chat goes with what is posted and deleted there while it is open.
+  const news = useRef(again), has = useRef<Page | undefined>(page)
+  useLayoutEffect(() => { news.current = again; has.current = page })
+  useEffect(() => {
+    if (typeof keep !== 'string') return
+    let timer = 0
+    const off = store.onEvent((type, d) => {
+      if (d?.channel_id !== keep) return
+      const listed = has.current?.results.some((r) => r.message.id === d.id)
+      const carries = d.attachments?.length || d.embeds?.length || /https?:\/\//.test(d.content ?? '')
+      if (type === 'MESSAGE_DELETE' ? !listed : !(type === 'MESSAGE_CREATE' || type === 'MESSAGE_UPDATE') || listed || !carries) return
+      window.clearTimeout(timer)
+      timer = window.setTimeout(() => news.current(), FRESH_MS)
+    })
+    return () => { window.clearTimeout(timer); off() }
+  }, [keep])
   return {
     results: (page ?? held)?.results ?? [],
     total: (page ?? held)?.total ?? null,

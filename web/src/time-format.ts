@@ -130,6 +130,8 @@ export const longDay = (t: When) => formatted(at(t), 'longDay')
 export const dayKey = (t: When) => { const d = at(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` }
 /** How many days of the calendar `t` is after `now`; a day on which the clocks change is one, too. */
 export const daysOff = (t: When, now: When) => Math.round((new Date(at(t)).setHours(12, 0, 0, 0) - new Date(at(now)).setHours(12, 0, 0, 0)) / 86_400_000)
+/** Of a message in a list: today's by its time, an older one's by its day. */
+export const when = (t: When) => (nearDay(t) === 'Today' ? clock(t) : dayMonth(t))
 /** Today and yesterday by their names; an older day has none, and whoever asks writes its date. */
 export function nearDay(t: When, now = new Date()): 'Today' | 'Yesterday' | '' {
   const day = at(t).toDateString(), before = new Date(now)

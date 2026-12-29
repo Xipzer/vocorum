@@ -194,6 +194,7 @@ import { keyOf } from './shortcut-keys.ts'
 import { fits } from './window-fits.ts'
 import { directionOf, inSentence, sideBySide } from './direction.ts'
 import { hubNow } from './hub-clock.ts'
+import { useElsewhere } from './inbox-count.ts'
 
 // Up arrow in an empty composer edits your last message: each shown message registers here.
 const editors = new Map<string, () => void>()
@@ -2176,14 +2177,10 @@ store.onEvent((type, data) => {
 })
 
 // Mentions waiting in other channels, on the back button like Discord's.
-// With the channel list folded (or behind the back button on a phone) the bell is out of sight
-// too, so the count is what the bell counts outside this chat: mentions, sessions waiting on
-// him or failed, requests and due reminders. Counted here, so the chat is not drawn for them.
+// With the channel list folded (or behind the back button on a phone) every badge there is out of
+// sight, so it is their sum outside this chat (inbox-count.ts). Counted here, so the chat is not drawn for them.
 function BackBadge({ channelId }: { channelId: string }) {
-  const mentions = useStore((d) => mentionTotal(d.mentions) - (d.mentions[channelId] ?? 0))
-  const alerts = useInboxAlerts()
-  const sessions = alerts.count - alerts.needs.filter(a => a.kind === 'form' || a.session.id === channelId).length
-  const elsewhere = mentions + sessions + useStore((d) => d.requests.filter((r) => r.status === 'pending' && r.expires_at > hubNow()).length + (d.reminders ?? []).filter((r) => r.due).length)
+  const elsewhere = useElsewhere(channelId)
   return <CountBadge count={elsewhere} className="back-badge" label={`${elsewhere} waiting for you elsewhere`} />
 }
 

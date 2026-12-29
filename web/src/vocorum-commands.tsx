@@ -22,7 +22,7 @@ import { currentInput, inputGeneration } from './input-owner.ts'
 import { goTo, useBackEntry, useLayer } from './layers.ts'
 import { can, canInvite, P } from './perms.ts'
 import { STATUS_TEXT } from './Status.tsx'
-import { FOREVER, LEVEL_TEXT, MUTE_FOR, effective, forever } from './notify.ts'
+import { FOREVER, LEVEL_TEXT, MUTE_FOR, effective, forever, mutedAbove } from './notify.ts'
 import { remindOptions, remindSaid, remindTime } from './remind.ts'
 import { stateName } from './state-words.ts'
 import { Said } from './Unheard.tsx'
@@ -31,9 +31,13 @@ import { toReminder, type NotifyLevel } from './api.ts'
 import { useWorkspaceItems, useWorkspaceRead, type WorkspaceItem } from './workspace-items.ts'
 import { openItemInWorkspace, openSiteInWorkspace } from './board-route.ts'
 import { PanelTabs } from './PanelTabs.tsx'
-import { clock, lineOf, summary, untilTime } from './text.ts'
+import { clock, lineOf, summary, untilTime, plain } from './text.ts'
 import { inSentence } from './direction.ts'
 import { hubNow } from './hub-clock.ts'
+import { when } from './time-format.ts'
+import { byChat, useInboxAlerts } from './inbox-alerts.ts'
+import { useUnreadChats } from './Panels.tsx'
+import { snowflakeTime } from './thread-list.ts'
 
 /** `args`: what was typed after the command's name ("/add-device iPad" gives "iPad"), or ''. */
 type Ctx = { channelId: string; close: () => void; args: string }
@@ -168,7 +172,7 @@ function PinsCard({ channelId, close }: Ctx) {
           >
             <b className="vcard-name" dir="auto">{name(m)}</b>
             <span className="vcard-text" dir="auto">{lineOf(summary(m, () => null))}</span>
-            <span className="vcard-meta num">{clock(m.timestamp)}</span>
+            <span className="vcard-meta num">{when(m.timestamp)}</span>
           </TextRow>
         </li>
       ))}
@@ -178,12 +182,8 @@ function PinsCard({ channelId, close }: Ctx) {
 }
 
 function InboxCard({ close }: Ctx) {
-  const sessions = useStore((d) => d.sessions)
-  const seen = useStore((d) => d.seen)
-  const lasts = useLasts()
-  const state = useStore((d) => d.state)
-  const needs = Object.values(sessions).filter((s) => s.state === 'waiting' || s.state === 'failed').length
-  const unread = state ? [...state.channels, ...state.threads].filter((c) => lasts[c.id] && snowflakeGt(lasts[c.id], seen[c.id])).length : 0
+  // As its tabs For you and Unreads count them.
+  const needs = byChat(useInboxAlerts().needs).length, unread = useUnreadChats().length
   return (
     <>
       <p className="vcard-line">{`${needs} ${needs === 1 ? 'session needs' : 'sessions need'} you · ${unread} ${unread === 1 ? 'chat' : 'chats'} unread`}</p>
@@ -288,22 +288,23 @@ function MuteCard({ channelId, close }: Ctx) {
   const state = useStore((d) => d.state)
   const chat = chatOf(channelId)
   if (!state || !chat) return null
-  const muted = effective(state, chat).mutedUntil
+  // Only this chat's own mute can be ended here; one of what it stands in is said.
+  const until = state.notifications?.settings[channelId]?.muted_until ?? null, muted = until && until > hubNow() ? until : null, above = mutedAbove(state, chat)
   const set = (until: number | null, said: string) =>
     void store.setNotification(channelId, { muted_until: until }).then(() => (close(), store.notice(said)), store.failed)
   if (muted) {
     return (
       <>
-        <p className="vcard-line">{`Muted ${untilText(muted)}.`}</p>
+        <p className="vcard-line">{`Muted ${untilText(muted)}.${above ? ` ${above}.` : ''}`}</p>
         <div className="vcard-actions">
-          <button type="button" className="button success" onClick={() => set(null, 'Unmuted')}>
+          <button type="button" className="button success" onClick={() => set(null, above ? `Unmuted. ${above}.` : 'Unmuted')}>
             Unmute
           </button>
         </div>
       </>
     )
   }
-  return <Acts label="Mute for" acts={MUTES.map((m) => ({ label: m.label, run: () => set(hubNow() + m.ms, `Muted ${untilText(hubNow() + m.ms)}`) }))} />
+  return <>{above && <p className="vcard-line">{`${above}.`}</p>}<Acts label="Mute for" acts={MUTES.map((m) => ({ label: m.label, run: () => set(hubNow() + m.ms, `Muted ${untilText(hubNow() + m.ms)}`) }))} /></>
 }
 
 function NotificationsCard({ channelId }: Ctx) {
@@ -360,8 +361,8 @@ function ThreadsCard({ channelId, close }: Ctx) {
             <li key={t.id}>
               <button type="button" className="vcard-row" onClick={() => (close(), sessionActions.openThread?.(t.id))}>
                 <Icon name="thread" size={16} />
-                <span className="vcard-text" dir="auto">{t.name}</span>
-                {lasts[t.id] && <span className="vcard-meta num">{clock(new Date(Number((BigInt(lasts[t.id]!) >> 22n) + 1420070400000n)).toISOString())}</span>}
+                <span className="vcard-text" dir="auto">{plain(t.name ?? '')}</span>
+                {lasts[t.id] && <span className="vcard-meta num">{when(snowflakeTime(lasts[t.id]))}</span>}
               </button>
             </li>
           ))}

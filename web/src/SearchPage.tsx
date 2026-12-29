@@ -21,7 +21,7 @@ import { TextRow, wordsOf } from './copy-menu.tsx'
 import { CHANNEL_TABS as CHANNEL_ORDER, EMPTY, FileRows, hasOf as findsHas, LinkRows, MediaGrid, ResultPages, SearchPaging, tilesOf, useFinds, useMediaSearch, useResultAuthor } from './Finds.tsx'
 import { SearchFilters, filterValue, hasSearchWords, searchPlaces, searchWords } from './SearchFilters.tsx'
 import { Empty } from './Empty.tsx'
-import { byMemberName, memberGroup, memberName, memberStatus, Panel, Snippet, RosterNote, useThreadRoster, UNKNOWN_SIDES, useWhere, when, withMachines, type Jump, type MemberRow } from './Panels.tsx'
+import { byMemberName, memberGroup, memberName, memberStatus, Panel, Snippet, RosterNote, useThreadRoster, UNKNOWN_SIDES, useWhere, withMachines, type Jump, type MemberRow } from './Panels.tsx'
 import { PanelTabs, revealTab } from './PanelTabs.tsx'
 import { STATUS_TEXT } from './Status.tsx'
 import { messageAuthorColor, peopleIn } from './scope.ts'
@@ -72,6 +72,7 @@ import { because } from './failure.ts'
 import { hubNow } from './hub-clock.ts'
 import { Outlines } from './Outlines.tsx'
 import { WaitLine } from './WaitRing.tsx'
+import { when } from './time-format.ts'
 const recentKey = () => {
   const state = store.data.state
   return state && `recent-searches:${navigationViewer(state)}`
@@ -436,7 +437,7 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
   useEffect(() => () => focusBack(opener), [opener])
   useEffect(() => input.current?.focus(), [])
   useEffect(() => {
-    if (total !== null && !found.held && query === messagesQuery) setCounted({ query, within, grant, n: `${total}${found.capped ? '+' : ''}` })
+    if (total !== null && !found.held && query === messagesQuery) setCounted({ query, within, grant, n: `${numberText(total)}${found.capped ? '+' : ''}` })
   }, [query, messagesQuery, within, grant, total, found.capped, found.held])
 
   // Recent, with nothing typed: the newest pictures and videos here, as Discord's Photos & Media.
