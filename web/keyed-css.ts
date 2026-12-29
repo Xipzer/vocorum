@@ -81,6 +81,39 @@ export function keyed(selector: string): string[] {
   return [selector]
 }
 
+// What a change of state touches is found by a name as well, the one beside the state: `.row:hover .x` is asked of rows alone.
+// A state in a list has none there (`.row:not(:hover) .x`), and WebKit then goes through all the page below whatever changed,
+// before the change and after it. With the focus it does so once more for each thing around the one that has it: six such
+// rules, and a press on the message box waited 8 ms longer for its keyboard. So the build says the name in the list too.
+const STATE = /^:(hover|active|focus-within)$/
+const nameless = (one: string) => { const all = parts(one), end = all.slice(last(all)); return end.some((part) => STATE.test(part)) && !end.some(named) }
+const withName = (name: string, one: string) => { const all = parts(one), from = last(all); return [...all.slice(0, from), name, ...all.slice(from)].join('') }
+
+/** The selector with a name beside each state that what follows hangs on: the same parts, at the same weight. */
+export function stated(selector: string): string {
+  const all = parts(selector), out: string[] = []
+  for (let from = 0; from < all.length;) {
+    let to = all.findIndex((part, i) => i >= from && between(part))
+    if (to < 0) to = all.length
+    const compound = all.slice(from, to), name = compound.find((part) => /^[.#[]/.test(part)) ?? compound.find((part) => /^[a-z]/i.test(part))
+    // One step below, or beside, is not all the page below.
+    const near = to === all.length || (!all.slice(to + 1).some(between) && all[to]!.trim() !== '')
+    // In a :where() a name weighs nothing. In another list it weighs, so there it moves in. Only one can take it, and none where
+    // it is the only name of another state or of a :has() beside it.
+    const needed = compound.filter(named).length === 1 && compound.some((part) => /^:(?!is\(|not\(|where\(|:)/.test(part))
+    let moved = false
+    const said = name === undefined || near ? compound : compound.map((part) => {
+      const kind = /^:(is|not|where)\(/.exec(part)?.[1], list = kind ? listed(inside(part)) : []
+      if (!list.some(nameless) || (kind !== 'where' && (moved || needed))) return part
+      if (kind !== 'where') moved = true
+      return `:${kind}(${list.map((one) => withName(name, one)).join(', ')})`
+    })
+    out.push(...(moved ? said.map((part, i) => (part === name && i === compound.indexOf(name!) ? `:where(${name})` : part)) : said), ...all.slice(to, to + 1))
+    from = to + 1
+  }
+  return out.join('')
+}
+
 /** `&::before`, `&:not(.a)`: right on what it is nested in, and not on something in there. */
 const rightOn = (selector: string) => /^&[^\s&]+$/.test(selector.replace(/\([^&]*\)/g, '()'))
 
@@ -97,5 +130,6 @@ export const keyedRules = (): Plugin => ({
         own.remove()
       }
     })
+    root.walkRules(/:(is|not|where)\([^{]*:(hover|active|focus-within)/, (rule) => { rule.selectors = rule.selectors.map(stated) })
   },
 })
