@@ -324,6 +324,8 @@ type Log = { feel: Array<{ kind: string; lost: number }>; motions: Array<{ what:
 const perfLog = (p: Page) => p.evaluate(() => (window as unknown as { perfLog(): Log }).perfLog())
 /** Something else moves for `ms`; the page stands still for `for` ms, `at` ms from now. */
 const beside = (p: Page, ms: number, hangs: Array<{ at: number; for: number }>) => p.evaluate(([ms, hangs]) => {
+  // His hand is on it: what comes by itself is counted one time in eight.
+  window.dispatchEvent(new Event('pointerdown'))
   const el = Object.assign(document.createElement('aside'), { className: 'moves-beside' })
   document.body.append(el)
   el.animate([{ opacity: 0 }, { opacity: 1 }], ms)

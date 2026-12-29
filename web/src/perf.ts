@@ -420,6 +420,17 @@ function finishMotion() {
 const ended = () => {
   running = Math.max(0, running - 1)
 }
+// To count a move's frames the page has to work for each of them, which it need not for what the graphics chip moves alone: a
+// seventh of all it did while an agent worked. What his hand set off is counted each time, what comes by itself the first time and
+// then one time in eight.
+const HAND_MS = 2000, ONE_IN = 8
+const byItself = new Map<string, number>()
+function counted(what: string) {
+  if (moving || clock() - touched < HAND_MS) return true
+  const n = byItself.get(what) ?? 0
+  byItself.set(what, n + 1)
+  return n % ONE_IN === 0
+}
 const lengthOf = (a: Animation) => {
   const end = a.effect?.getComputedTiming().endTime
   return typeof end === 'number' && Number.isFinite(end) ? end : Infinity
@@ -432,7 +443,7 @@ if (typeof window !== 'undefined' && typeof Element !== 'undefined' && typeof re
     changed()
     const ms = lengthOf(a)
     // A spinner runs for ever: it is not a move.
-    if (ms >= 150 && ms <= 3000) {
+    if (ms >= 150 && ms <= 3000 && counted(nameOf(this))) {
       running++
       startMotion(nameOf(this), ms)
       setsOff(this, a, ms, touched)
@@ -446,7 +457,7 @@ if (typeof window !== 'undefined' && typeof Element !== 'undefined' && typeof re
     const name = (e as AnimationEvent).animationName ?? (e as TransitionEvent).propertyName
     const a = el.getAnimations().find((x) => ('animationName' in x ? (x as CSSAnimation).animationName : (x as CSSTransition).transitionProperty) === name)
     const ms = a ? lengthOf(a) : 0
-    if (!a || ms < 150 || ms > 3000) return
+    if (!a || ms < 150 || ms > 3000 || !counted(nameOf(el))) return
     running++
     startMotion(nameOf(el), ms)
     setsOff(el, a, ms, touched)
