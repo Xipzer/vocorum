@@ -124,6 +124,17 @@ for (const theme of ['vocorum', 'dark']) for (const mode of ['listener', 'recove
       await shot('denied')
       expect(await button('Unmute').isDisabled()).toBe(true)
       expect(await inspect(p)).toMatchObject({ joins: 1, requests: ['default'], states: [true], incoming: 1, outgoing: 0, inputs: 0 })
+      if (mode === 'listener' && phone) {
+        // What went wrong floats over the call, and the drawer that opens over the call lies over that too.
+        await p.locator('.voice-main > .error-pill').waitFor()
+        await p.getByRole('button', { name: 'Audio Output' }).click()
+        await p.locator('.sheet').waitFor()
+        expect(await p.locator('.voice-main > .error-pill').evaluate((el) => {
+          const r = el.getBoundingClientRect(), top = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)
+          return [top !== el && !el.contains(top), Boolean(top?.closest('.sheet-layer'))]
+        })).toEqual([true, true])
+        await p.keyboard.press('Escape'); await p.locator('.sheet-layer').waitFor({ state: 'detached' })
+      }
       if (mode !== 'listener') {
         await button('Voice Settings').click()
         await p.locator('.sheet').first().waitFor()

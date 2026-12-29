@@ -6,6 +6,7 @@
 // (or, for a room an extension floats, a face that can be moved anywhere).
 
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { createPortal } from 'react-dom'
 import { noChat } from './chat-open.ts'
 import { Avatar } from './Avatar.tsx'
 import { CallBubble } from './CallBubble.tsx'
@@ -340,7 +341,8 @@ export function VoiceView({ channel, state, onMenu, chat }: { channel: Channel; 
             </button>
           )}
         </span>
-        {audio && <Sheet spec={audio} onClose={() => setAudio(null)} />}
+        {/* In the window, not in the header: a layer in there lies under what floats over the call. */}
+        {audio && createPortal(<Sheet spec={audio} onClose={() => setAudio(null)} />, document.body)}
         {pane && (
           <span className="chat-actions">
             <button className="icon-button desk-only" onClick={() => showChat(!chatOpen)} aria-pressed={chatOpen} aria-label={chatOpen ? 'Hide chat' : 'Show chat'} title={chatOpen ? 'Hide chat' : 'Show chat'}>
