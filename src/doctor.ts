@@ -20,6 +20,7 @@ import { gets } from './gets.ts'
 import type { HealthGroup } from './setup-health.ts'
 import { findsFfmpeg } from './ffmpeg.ts'
 import { folderOwner } from './folder-owner.ts'
+import { nameCheck } from './hub-name.ts'
 import { launchdLabel, launchdState, listeningSockets, NODE_MIN, nodeSupported, taskName, taskState, tailscale, tool, WINDOWS } from './platform.ts'
 
 const run = promisify(execFile)
@@ -291,7 +292,7 @@ export async function doctor(paths: HubPaths, { repo = path.resolve(import.meta.
       const missing = ports.filter((p) => !ours.some((local) => local.endsWith(`:${p}`)))
       const others = lines.filter((l) => !ours.includes(l) && !here.includes(l))
       const status = wild.length || missing.length ? 'fail' : 'ok'
-      const detail = wild.length ? 'a hub port listens on every address' : missing.length ? `port ${missing.join(' and ')} is not listening on ${listener.address}${others.length ? ` (held on ${others.join(', ')}: another hub?)` : ''}` : `ports ${ports.join(' and ')} only on ${listener.address}${here.length ? ' and this computer itself (127.0.0.1)' : ''}`
+      const detail = wild.length ? 'a hub port listens on every address' : missing.length ? `port ${missing.join(' and ')} is not listening on ${listener.address}${others.some((o) => !/^(127\.|\[::1\])/.test(o)) ? ` (held on ${others.join(', ')}: another hub?)` : ''}` : `ports ${ports.join(' and ')} only on ${listener.address}${here.length ? ' and this computer itself (127.0.0.1)' : ''}`
       add('listen-address', status, detail, status === 'ok' ? undefined : `vocorum restart; if another hub holds the ports, give this one others: vocorum private setup --address <ip> --port <n> --http-port <n>`)
     }
     if (fs.existsSync(certFile) && fs.existsSync(caFile)) {
@@ -305,7 +306,10 @@ export async function doctor(paths: HubPaths, { repo = path.resolve(import.meta.
       const error = await tlsCheck(listener.own ? '127.0.0.1' : listener.address, listener.port, listener.names[0]!, ca)
       add('https', error ? 'fail' : 'ok', error ? `HTTPS to ${listener.names[0]} failed: ${error}` : `https://${listener.names[0]}:${listener.port} answers with our certificate`, error ? `vocorum private status; vocorum restart` : undefined)
     } else add('certificate', 'fail', 'no server certificate yet', `vocorum restart`)
+    const named = await nameCheck(config)
+    if (named) checks.push(named)
     for (const name of deviceListener(config) && !listener.own ? listener.names : []) {
+      if (named && name === listener.names[0]) continue
       const found = await resolveName(name)
       const tailnetName = name.endsWith('.ts.net')
       if (found === listener.address) add(`name ${name}`, 'ok', `resolves to ${found} here${tailnetName ? ' (Tailscale names it, so devices need no DNS setup)' : ''}`)

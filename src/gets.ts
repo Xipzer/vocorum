@@ -15,6 +15,7 @@ import { discordSideChecks, inStep, mend } from './discord/move.ts'
 import type { Check } from './doctor.ts'
 import type { Hub } from './hub.ts'
 import type { HubComputer } from './hub-computer.ts'
+import { ADMIN_PAGE } from './hub-name.ts'
 import { awake, keepAwake, type Awake } from './keep-awake.ts'
 import { keptCommand } from './kimaki-setup.ts'
 import { ADMIN_MACHINE, TALK_MACHINE } from './machine-names.ts'
@@ -214,6 +215,7 @@ export async function cure(hub: Hub, id: string): Promise<string | void> {
     if (!url) throw new HttpError(409, why ?? 'Tailscale has not answered yet. Try again.')
     return url
   }
+  if (id === 'hub-name') return ADMIN_PAGE
   if (id === 'agent') return hub.agentUpdate.now()
   if (id === 'agent-files') return opensFiles(hub.options.config, hub.options.paths)
   if (id.startsWith('discord-side ')) return mend(hub.options.paths)
