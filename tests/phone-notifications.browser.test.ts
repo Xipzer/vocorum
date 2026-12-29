@@ -54,14 +54,14 @@ for (const width of [390, 430])
         return {
           avatar: [Math.round(avatar.left - box.left), Math.round(avatar.width), Math.round(avatar.height), getComputedStyle(el.querySelector('.notif-avatar .avatar')!).borderRadius !== '0px'],
           verb: el.querySelector('.notif-line b')?.textContent, tone: el.getAttribute('data-tone'),
-          sentence: /mentioned you in .+ - #website:(now|\d+[mhd])$/.test(el.querySelector('.notif-line')!.textContent!.trim()),
+          sentence: /mentioned you in .+ - #website:\u00a0(now|\d+[mhd])$/.test(el.querySelector('.notif-line')!.textContent!.trim()),
           ago: /^(now|\d+[mhd])$/.test(el.querySelector('.notif-ago')!.textContent!),
-          // Straight after the last of its words, also where they take two lines; at the start of a line where that one is full.
+          // Straight after the last of its words, also where they take two lines, and never alone on one.
           agoAfter: (() => {
             const line = el.querySelector('.notif-line')!, ago = line.querySelector('.notif-ago')!, words = document.createRange()
             words.setStart(line, 0); words.setEndBefore(ago)
             const last = [...words.getClientRects()].at(-1)!, time = ago.getBoundingClientRect()
-            return time.top >= last.bottom - 2 ? Math.abs(time.left - line.getBoundingClientRect().left) <= 9 : Math.abs(time.left - last.right - 8) <= 1
+            return time.top < last.bottom && Math.abs(time.left - last.right - 4) <= 1 && time.left > line.getBoundingClientRect().left + 12
           })(),
           buttons: el.querySelectorAll('button:not(.hold-row-a11y)').length,
           lines: Math.round(q.height / parseFloat(getComputedStyle(quote.querySelector('.markdown') ?? quote).lineHeight)),
