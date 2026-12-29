@@ -262,6 +262,7 @@ test('a reminder and a message in one chat are both told; a dismissed reminder i
   await t.hub.schedules.runDue(first.at)
   await say(`${you()} and this`)
   const app = await back()
+  await waitFor(() => app.alerts.length === 2)
   expect(bodies(app).sort()).toEqual(['@you and this', 'call them'])
   await app.end()
   const second = await remind('never mind')

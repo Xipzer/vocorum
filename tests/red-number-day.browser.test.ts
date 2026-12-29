@@ -76,11 +76,12 @@ test.skipIf(!behaviour).each(SEEDS)('every red number is the hub’s after all t
     const bag = Object.entries(EVENTS).flatMap(([name, [n]]) => Array.from({ length: n }, () => name))
     const numbers = (p: Page) => p.evaluate(() => Object.fromEntries([...document.querySelectorAll<HTMLElement>('.channel-list [data-thread-row][data-nav], .rail-item[href^="#/c/"]')].map((el) =>
       [el.dataset['nav'] ?? el.getAttribute('href')!.slice(4), Number(el.querySelector('.badge, .rail-badge')?.textContent ?? 0)])))
+    // The row of the chat that is open shows none: the title counts it.
     const differ = async () => {
       const hub = (await other.json('/client/state')).mentions as Record<string, number>, name = (id: string) => (id === dm ? 'the direct chat' : chats.find((c) => c.at.id === id)?.name ?? id)
       // The whole: with the agents that wait for him, on the icon of the closed app and in the title of each page.
       const all = [...(await f.hub.iconNumbers.of(f.owner)).values()][0]!.badge, wholes = [app.numbers.at(-1) ?? 0, ...await Promise.all(pages.map(async ({ p }) => Number(/^\((\d+)\)/.exec(await p.title())?.[1] ?? 0)))]
-      return [...wholes.flatMap((n, i) => (n === all ? [] : [`${i ? `the title of page ${i - 1}` : 'the icon of a closed app'}: ${n}, the hub ${all}`])), ...(await Promise.all(pages.map(async ({ p }, i) => Object.entries(await numbers(p)).filter(([id, n]) => n !== (hub[id] ?? 0)).map(([id, n]) => `page ${i}, ${name(id)}: ${n}, the hub ${hub[id] ?? 0}`)))).flat()]
+      return [...wholes.flatMap((n, i) => (n === all ? [] : [`${i ? `the title of page ${i - 1}` : 'the icon of a closed app'}: ${n}, the hub ${all}`])), ...(await Promise.all(pages.map(async ({ p }, i) => Object.entries(await numbers(p)).filter(([id, n]) => n !== (hub[id] ?? 0) && !(id === pages[i]!.chat && !n)).map(([id, n]) => `page ${i}, ${name(id)}: ${n}, the hub ${hub[id] ?? 0}`)))).flat()]
     }
 
     for (let round = 0; round < ROUNDS; round++) {
@@ -95,10 +96,13 @@ test.skipIf(!behaviour).each(SEEDS)('every red number is the hub’s after all t
       }
       await Promise.all(going)
       for (const one of pages) one.late = one.behind = 0
-      const left = await waitFor(async () => ((await differ()).length ? null : 'none'), { timeout: 9000 }).catch(() => null)
-      // Alike once is not yet at rest.
-      await pause(800)
-      const found = await differ()
+      // At rest: alike, and still so a moment later.
+      let found: string[] = []
+      const left = await waitFor(async () => {
+        if ((found = await differ()).length) return null
+        await pause(800)
+        return (found = await differ()).length ? null : 'none'
+      }, { timeout: 15_000 }).catch(() => null)
       if (left && !found.length) { log(`${seed}.${round}: alike`); continue }
       wrong.push(...found.map((text) => `round ${round}: ${text}\n  after ${played.join(', ')}`))
       log(`${seed}.${round}: ${found.join(' | ')}\n   ${played.join(', ')}`)

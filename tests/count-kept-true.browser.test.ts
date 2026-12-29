@@ -225,6 +225,39 @@ test.runIf(ready)('a chat read in part elsewhere while a state is on its way doe
   await p.context().close()
 }, 60_000)
 
+test.runIf(ready)('a mention the state counted already is not lost when a dismissal from before it is told after that state', async () => {
+  const at = await f.demo.kimaki.threads.create({ name: 'Harbour gates' }), beside = await f.demo.kimaki.threads.create({ name: 'Harbour locks' }), other = await pairedDevice(f.hub, 'gates')
+  await at.send('The gate is open.')
+  await beside.send(`<@${f.owner}> which lock?`)
+  const p = await f.page('desktop'), lines = new Set<WebSocketRoute>()
+  // A slow line: what the hub says over it waits here, in its order.
+  let waits: Array<() => void> | null = null
+  await p.routeWebSocket('**/client/events', (page) => {
+    page.connectToServer().onMessage((m) => (waits ? void waits.push(() => page.send(m)) : page.send(m)))
+    lines.add(page)
+  })
+  await f.go(p, `#/c/${f.demo.thread.id}`)
+  await badge(p, beside.id).getByText('1', { exact: true }).waitFor()
+  let states = 0
+  await p.route('**/client/state*', async (route) => {
+    if (states++) return route.continue()
+    waits = []
+    await other.json('/client/mentions/dismiss', { method: 'POST', json: { channel_id: beside.id } })
+    await at.send(`The gate shuts, <@${f.owner}>.`)
+    await expect.poll(async () => (await other.json('/client/state')).mentions[at.id]).toBe(1)
+    await route.continue()
+  })
+  for (const line of lines) await line.close({ code: 1001 })
+  await badge(p, at.id).getByText('1', { exact: true }).waitFor()
+  await p.waitForTimeout(500)
+  for (const say of waits!) say()
+  waits = null
+  await badge(p, beside.id).waitFor({ state: 'detached' })
+  await p.waitForTimeout(1500)
+  expect(await badge(p, at.id).allTextContents()).toEqual(['1'])
+  await p.context().close()
+}, 60_000)
+
 test.runIf(ready)('a mention read as it comes does not count again because one elsewhere is dismissed before the hub has that read', async () => {
   const at = await f.demo.kimaki.threads.create({ name: 'Harbour bells' }), beside = await f.demo.kimaki.threads.create({ name: 'Harbour horns' }), other = await pairedDevice(f.hub, 'bells')
   await at.send('The bell is up.')

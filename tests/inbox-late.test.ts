@@ -142,3 +142,46 @@ test('a second access change supersedes the first read and its replay', async ()
   expect(store.data.pendingAccess).toBeUndefined()
   expect(store.data.mentions).toEqual({ '71': 2, '74': 1 })
 })
+
+const counted = (ids: string[]) => ({ mentions: [], counted: ids }) as never
+const soon = () => new Promise((r) => setTimeout(r, 10))
+
+test('a count asked for before a new state is not taken from its answer, also where both numbers are the same', async () => {
+  vi.mocked(api.state).mockResolvedValue({ ...structuredClone(state), mentions: { '71': 1 } } as never)
+  await store.loadState()
+  const early = held<never>()
+  vi.mocked(api.inbox).mockReturnValueOnce(early.promise).mockResolvedValue(counted(['95']))
+  store.apply('MESSAGE_DELETE', { id: '90', channel_id: '71' })
+  // The one there was is gone and another one came: one, as before.
+  await store.loadState()
+  early.release(counted([]))
+  await soon()
+  expect(store.data.mentions).toEqual({ '71': 1 })
+})
+
+test('a mention edited in while it was read, marked unread and edited out again counts no more', async () => {
+  const words = (content: string) => ({ id: '90', channel_id: '71', content, author: { id: '32', username: 'sam' }, mentions: [], timestamp: '2026-12-18T10:00:00.000Z' })
+  store.apply('MESSAGE_CREATE', words('The tide is out.'))
+  store.apply('MESSAGE_ACK', { channel_id: '71', message_id: '90', manual: false })
+  store.apply('MESSAGE_UPDATE', words('The tide is out, <@31>.'))
+  vi.mocked(api.inbox).mockResolvedValueOnce(counted(['90'])).mockResolvedValue(counted([]))
+  store.apply('MESSAGE_ACK', { channel_id: '71', message_id: '80', manual: true })
+  await soon()
+  expect(store.data.mentions).toEqual({ '71': 1 })
+  store.apply('MESSAGE_UPDATE', words('The tide is out.'))
+  await soon()
+  expect(store.data.mentions).toEqual({})
+})
+
+test('a mention edited out while no line was there, and in again after it, is counted', async () => {
+  const words = (content: string) => ({ id: '96', channel_id: '71', content, author: { id: '32', username: 'sam' }, mentions: [], timestamp: '2026-12-18T10:00:00.000Z' })
+  store.apply('MESSAGE_CREATE', words('The tide is out, <@31>.'))
+  expect(store.data.mentions).toEqual({ '71': 1 })
+  // Edited out meanwhile: nothing told it, and the new state counts none.
+  await store.loadState()
+  expect(store.data.mentions).toEqual({})
+  vi.mocked(api.inbox).mockResolvedValue(counted(['96']))
+  store.apply('MESSAGE_UPDATE', words('The tide is in, <@31>.'))
+  await soon()
+  expect(store.data.mentions).toEqual({ '71': 1 })
+})

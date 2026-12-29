@@ -1322,6 +1322,8 @@ class Store {
       this.snapshots++
       this.newest.replace(lasts)
       this.justCounted = justCounted
+      // What was edited while no line was there is not known.
+      this.naming.clear()
       this.writers.replace(writers)
       this.previews.replace(previews)
       this.lives.replace(lives)
@@ -3283,7 +3285,12 @@ class Store {
     this.setMentions(channelId, Math.max(0, (this.data.mentions[channelId] ?? 0) + by))
   }
 
+  // How often the count of a chat was moved: one mention more and one less leave the number as it was.
+  private stepped = new Map<string, number>()
+  private countSteps(channelId: string) { return `${this.snapshots}:${this.stepped.get(channelId) ?? 0}` }
+
   private setMentions(channelId: string, count: number) {
+    this.stepped.set(channelId, (this.stepped.get(channelId) ?? 0) + 1)
     if ((this.data.mentions[channelId] ?? 0) === count) return
     const { [channelId]: _, ...rest } = this.data.mentions
     this.set({ mentions: count ? { ...rest, [channelId]: count } : rest })
@@ -3309,7 +3316,7 @@ class Store {
   private recount = new Set<string>()
   private askMentions(channelId: string, after: string, changed = false) {
     if (!changed && this.asking.get(channelId)?.after === after) return
-    const before = this.data.mentions[channelId]
+    const steps = this.countSteps(channelId)
     const grant = this.data.accessVersion
     const read = { after }
     this.asking.set(channelId, read)
@@ -3321,8 +3328,8 @@ class Store {
         if ((this.data.seen[channelId] ?? '0') !== after) return
         // Nor what was asked on other rights, or before a chat was deleted, any chat: asked again, as no new state comes for that.
         if (grant !== this.data.accessVersion) return this.channel(channelId) && this.askMentions(channelId, after)
-        // A newer mention may already have landed while the count was in flight.
-        if (before !== this.data.mentions[channelId]) return this.askMentions(channelId, after)
+        // What it counts moved while the answer was on its way, which can be from before that: also where the number is the same.
+        if (steps !== this.countSteps(channelId)) return this.askMentions(channelId, after)
         // A hub from before direct chats counted says only which mentions are unread.
         const unread = counted ?? mentions.filter((m) => !m.read).map((m) => m.message.id)
         this.setMentions(channelId, unread.length)
@@ -3345,11 +3352,12 @@ class Store {
   private naming = new Map<string, boolean>()
   private named(m: Message, edited: boolean) {
     const me = this.data.state?.me.id
-    if (!me || !m.author || typeof m.content !== 'string' || !snowflakeGt(m.id, this.data.seen[m.channel_id])) return
+    if (!me || !m.author || typeof m.content !== 'string') return
     const now = raises(m, this.data.state), before = this.naming.get(m.id)
     this.naming.set(m.id, now)
     if (this.naming.size > 500) this.naming.delete(this.naming.keys().next().value!)
-    if (edited && now !== before) this.mentionsChanged(m.channel_id, now)
+    // One he has read is noted all the same: it can be marked unread.
+    if (edited && now !== before && snowflakeGt(m.id, this.data.seen[m.channel_id])) this.mentionsChanged(m.channel_id, now)
   }
 
   // Long history scrolled back through costs memory in every view of it: a channel
@@ -4248,6 +4256,8 @@ class Store {
       if (count) mentions[id] = count
     }
     this.set({ mentions })
+    // Told over the line it holds what was told before it, and no more: what a state or an answer counted ahead of the line is still to come.
+    if (!before) this.justCounted = new Set()
     if (before) for (const id of new Set([...Object.keys(previous), ...Object.keys(mentions)])) if (previous[id] !== mentions[id]) this.disputed.add(id)
   }
   // Until the hub has said it, the number that stood there stays: neither of the two is shown for a moment.
@@ -4440,7 +4450,7 @@ class Store {
             ? { ...arrival, thread: channel, access: this.data.accessVersion, preview } : arrival)
         }
         if (mention && !this.justCounted.has(message.id) && snowflakeGt(message.id, this.data.seen[message.channel_id]))
-          this.set({ mentions: { ...this.data.mentions, [message.channel_id]: (this.data.mentions[message.channel_id] ?? 0) + 1 } })
+          this.shiftMentions(message.channel_id, 1)
         this.named(message, false)
         this.receiveMessage(message)
         // His own, sent from elsewhere or for him by the hub: a chat he had read to its end stays read. The hub decides it
