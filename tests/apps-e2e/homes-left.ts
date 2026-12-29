@@ -784,7 +784,12 @@ export async function left(kit: Kit, sh: (script: string) => string) {
       assert.ok(all < sum * 1.2, said)
       return said
     })
-    for (const early of [false, true]) await test(`early ${early}: iOS ends the app twelve seconds after he left`, async () => (await film(early, async () => { await sleep(12_000); kill(); ended = true })).said)
+    for (const early of [false, true]) await test(`early ${early}: iOS ends the app twelve seconds after he left`, async () => {
+      const { all, sum, said } = await film(early, async () => { await sleep(12_000); kill(); ended = true })
+      // Started again from behind, the app leaves it to the one that goes.
+      assert.ok(!early || (all < sum * 1.2 && /status 200.*early/.test(said) && !said.includes('status 409')), said)
+      return said
+    })
   }
 
   // What a phone's log has to tell apart: the app refused, or iOS ended it. Here the app refuses for certain.
