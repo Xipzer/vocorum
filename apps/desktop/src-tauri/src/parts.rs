@@ -9,7 +9,7 @@
 // Only the iPhone and iPad app reads a photo library; the tests run everywhere.
 #![cfg_attr(not(target_os = "ios"), allow(dead_code))]
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::VecDeque;
 use std::future::Future;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
@@ -100,12 +100,19 @@ impl Stop {
   }
 }
 
-/// The tries that run, by their token. `none`: the last ones that were ended and did not run, for a try and its end can come
-/// from the page so close to each other that the end is here first.
+/// The tries that run, by their token: two of one where the web view broke off the page's call, which it then sends once more
+/// (calls.rs).
 #[derive(Default)]
 struct Stops {
-  run: HashMap<String, Arc<Stop>>,
-  none: VecDeque<(String, End)>,
+  run: Vec<(String, Arc<Stop>)>,
+  ended: VecDeque<Ended>,
+}
+
+/// One of the last tries that were ended. The end may be here before the try, and the call that is sent once more after it.
+struct Ended {
+  token: String,
+  how: End,
+  ran: bool,
 }
 
 fn stops() -> Locked<'static, Stops> {
@@ -116,16 +123,22 @@ fn stops() -> Locked<'static, Stops> {
 /// One try of an upload, which `end` ends by its token. `name`: the page's own name for the upload, the same in each try of it.
 pub async fn tries<T, F: Future<Output = T>>(way: &impl Way, token: &str, name: Option<&str>, run: impl FnOnce(Arc<Stop>) -> F) -> T {
   let stop = Arc::new(Stop::default());
-  {
+  let again = {
     let mut stops = stops();
-    stops.none.iter().filter(|(of, _)| of == token).for_each(|(_, how)| stop.end(*how));
-    stops.run.insert(token.into(), stop.clone());
-  }
-  if let Some(name) = name {
+    let ended = stops.ended.iter().filter(|one| one.token == token);
+    let again = ended.fold(false, |ran, one| {
+      stop.end(one.how);
+      ran || one.ran
+    });
+    stops.run.push((token.into(), stop.clone()));
+    again
+  };
+  // One that was ended does not take the place of the try after it.
+  if let Some(name) = name.filter(|_| !again) {
     way.back().tries(name, token);
   }
   let done = run(stop.clone()).await;
-  stops().run.remove(token);
+  stops().run.retain(|(_, one)| !Arc::ptr_eq(one, &stop));
   if stop.unwanted.load(Ordering::SeqCst) {
     take_back(way, token);
   }
@@ -136,14 +149,12 @@ pub async fn tries<T, F: Future<Output = T>>(way: &impl Way, token: &str, name: 
 pub fn end(way: &impl Way, token: &str, how: End) -> bool {
   let runs = {
     let mut stops = stops();
-    let runs = stops.run.get(token).map(|stop| stop.end(how)).is_some();
-    if !runs {
-      stops.none.push_back((token.into(), how));
-      if stops.none.len() > 100 {
-        stops.none.pop_front();
-      }
+    let ran = stops.run.iter().filter(|(of, _)| of == token).map(|(_, stop)| stop.end(how)).count() > 0;
+    stops.ended.push_back(Ended { token: token.into(), how, ran });
+    if stops.ended.len() > 100 {
+      stops.ended.pop_front();
     }
-    runs
+    ran
   };
   match how {
     End::Unwanted if !runs => take_back(way, token),

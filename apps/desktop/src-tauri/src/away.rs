@@ -2208,6 +2208,43 @@ mod tests {
     assert!(*hub.0.kept.lock().unwrap() == hub.0.whole);
   }
 
+  /// The web view broke off the call, and the page sends it once more a moment later (calls.rs).
+  #[tokio::test(flavor = "multi_thread")]
+  async fn a_photo_he_took_back_does_not_go_up_by_the_call_that_is_sent_once_more() {
+    let _one = alone().await;
+    // Taken back in that moment, and after it, with both on their way.
+    let hub = Weak::new("again 1");
+    let first = hub.try_it("1");
+    hub.has_more_than(100_000).await;
+    hub.end("1", false);
+    done(first).await.unwrap_err();
+    within(2, || hub.heard() == ["begun", "let go"]).await;
+    done(hub.try_it("1")).await.unwrap_err();
+    let hub = Weak::new("again 2");
+    let first = hub.try_it("1");
+    hub.has_more_than(100_000).await;
+    let second = hub.try_it("1");
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    hub.end("1", false);
+    done(first).await.unwrap_err();
+    done(second).await.unwrap_err();
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(hub.heard().last(), Some(&"let go"));
+    // It was to go on later, and the next try is there: that one keeps its place, and can be taken back.
+    let hub = Weak::new("again 3");
+    let first = hub.try_it("1");
+    hub.has_more_than(100_000).await;
+    hub.end("1", true);
+    done(first).await.unwrap_err();
+    let next = hub.try_it("2");
+    let had = hub.kept();
+    hub.has_more_than(had + 100_000).await;
+    done(hub.try_it("1")).await.unwrap_err();
+    hub.end("2", false);
+    done(next).await.unwrap_err();
+    within(2, || hub.heard().last() == Some(&"let go")).await;
+  }
+
   #[tokio::test(flavor = "multi_thread")]
   async fn a_photo_he_takes_back_after_its_try_was_ended_is_let_go_at_the_hub() {
     let _one = alone().await;
