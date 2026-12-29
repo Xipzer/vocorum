@@ -108,6 +108,11 @@ async function out(cmd: string, args: string[], timeout = 8000) {
   }
 }
 
+/** Who listens, in what Windows' netstat says. Its word for that is in the language of that Windows (ABHÖREN): one that listens is
+ *  known by the other end it does not have. */
+export const listenersIn = (netstat: string) => netstat.split('\n').map((l) => l.trim().split(/\s+/))
+  .filter((c) => c[0] === 'TCP' && /^(0\.0\.0\.0|\[::\]):0$/.test(c[2] ?? '')).map((c) => ({ at: c[1]!, pid: Number(c.at(-1)) }))
+
 // Local addresses with a listening TCP socket ("127.0.0.1:47100", "[::1]:47100"), or null when unknown.
 export async function listeningSockets(): Promise<string[] | null> {
   if (process.platform === 'linux') {
@@ -122,7 +127,7 @@ export async function listeningSockets(): Promise<string[] | null> {
     const netstat = await out('netstat', ['-ano', '-p', 'TCP'])
     const v6 = await out('netstat', ['-ano', '-p', 'TCPv6'])
     if (netstat === null) return null
-    return `${netstat}\n${v6 ?? ''}`.split('\n').map((l) => l.trim().split(/\s+/)).filter((c) => c[0] === 'TCP' && c[3] === 'LISTENING').map((c) => c[1]!)
+    return listenersIn(`${netstat}\n${v6 ?? ''}`).map((l) => l.at)
   }
   return null
 }
@@ -134,8 +139,7 @@ export const inUserPath = async (dir: string) => WINDOWS && ((await out('reg', [
 export async function pidOnPort(port: number): Promise<number | null> {
   if (!WINDOWS) return null
   const netstat = await out('netstat', ['-ano', '-p', 'TCP'])
-  const line = netstat?.split('\n').map((l) => l.trim().split(/\s+/)).find((c) => c[3] === 'LISTENING' && c[1] === `127.0.0.1:${port}`)
-  return line ? Number(line[4]) : null
+  return listenersIn(netstat ?? '').find((l) => l.at === `127.0.0.1:${port}`)?.pid ?? null
 }
 
 // --- Windows: a Task Scheduler task that starts the hub at logon, hidden, and again if it stops.
