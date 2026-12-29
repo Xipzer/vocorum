@@ -94,7 +94,11 @@ window.addEventListener('vk:result', (event) => {
 
 // ===== A form that is still filled in: what he typed is kept on his device, as a Briefing's answers are, until it is sent.
 const kept = new Map()
-const fields = (form) => [...form.elements].filter((one) => one.name && !one.disabled && !one.matches('button, fieldset, output, [type=hidden], [type=password], [type=file], [type=submit], [type=reset], [type=button], [type=image]'))
+// A password stays one when its page shows it, as a field of plain text.
+const secret = new WeakSet()
+const SECRET = '[type=password], [autocomplete*="password" i], [autocomplete="one-time-code" i], [autocomplete*="cc-" i]'
+const guard = (form) => { for (const one of form.elements) if (one.matches(SECRET)) secret.add(one) }
+const fields = (form) => [...form.elements].filter((one) => one.name && !one.disabled && !secret.has(one) && !one.matches('button, fieldset, output, [type=hidden], [type=file], [type=submit], [type=reset], [type=button], [type=image]'))
 const isMark = (one) => one.matches('[type=checkbox], [type=radio]')
 const asMade = (one) => (isMark(one) ? one.checked === one.defaultChecked : one.matches('select') ? [...one.options].every((o) => o.selected === o.defaultSelected) || (!one.querySelector('[selected]') && one.selectedIndex === 0) : one.value === one.defaultValue)
 
@@ -110,8 +114,11 @@ function filled(form) {
 
 function keepForm(form, id) {
   let timer
+  guard(form)
+  // A field that comes later, and one that becomes a password or stops being one.
+  new MutationObserver(() => guard(form)).observe(form, { childList: true, subtree: true, attributes: true, attributeFilter: ['type', 'autocomplete'] })
   const save = (what) => { clearTimeout(timer); timer = setTimeout(() => void v3.kept.keep(id, what ?? filled(form)), what ? 0 : 200) }
-  form.addEventListener('input', () => save())
+  form.addEventListener('input', () => { guard(form); save() })
   form.addEventListener('reset', () => save({}))
   kept.set(form, { gone: () => save({}) })
   void v3.kept.read(id).then((held) => {

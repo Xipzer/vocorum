@@ -45,7 +45,7 @@ const ROWS = `<table><thead><tr><th>Boat</th><th>State</th><th>Hours</th><th>Pai
 const FORM = `<form data-vk-action="add"><label>Name <input name="name"></label><label>Phone <input name="phone" type="tel"></label>
 <fieldset><legend>Boat</legend><label><input type="radio" name="boat" value="Heron"> Heron</label><label><input type="radio" name="boat" value="Tern"> Tern</label></fieldset>
 <fieldset><legend>How they come</legend><label><input type="radio" name="way" value="foot"> On foot, from the town side of the bridge</label><label><input type="radio" name="way" value="car"> By car, and they need a place to park it</label></fieldset>
-<label><input type="checkbox" name="swim"> Can swim</label><label>Notes <textarea name="notes"></textarea></label><label>Word <input type="password" name="word"></label><button>Save</button></form>`
+<label><input type="checkbox" name="swim"> Can swim</label><label>Notes <textarea name="notes"></textarea></label><label>Word <input type="password" name="word"></label><label>Code <input name="code" autocomplete="one-time-code"></label><button>Save</button></form>`
 
 check('a plain table aligns its numbers, and on a phone too narrow for its words each row is a block with the names of its columns', async () => {
   for (const width of [1200, 440]) {
@@ -108,6 +108,8 @@ check('a form he filled in is still filled in when he comes back, but never its 
   let held: object
   try {
     await first.page.locator('[name=name]').fill('Ada'); await first.page.locator('[name=boat][value=Tern]').check(); await first.page.locator('[name=swim]').check(); await first.page.locator('[name=word]').fill('hush')
+    // Shown, it is a field of plain text, and still his password. So is one a page names as such, and a code sent to him.
+    await first.page.locator('[name=word]').evaluate((one: HTMLInputElement) => { one.type = 'text' }); await first.page.locator('[name=word]').pressSequentially('hush'); await first.page.locator('[name=code]').fill('hush')
     const now = () => first.p.evaluate(() => (window as unknown as { held: Record<string, Record<string, object>> }).held)
     await expect.poll(async () => (await now())['form-add']?.['swim']).toEqual({ ticked: ['on'] })
     held = await now()
