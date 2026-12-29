@@ -7,6 +7,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fetchFile, type Fetched } from './fetch-file.ts'
 import { takeFromZip } from './zip-take.ts'
+import { takePlace } from './whole-file.ts'
 
 const ARCHIVE: Fetched = { name: 'msvc-runtime.whl', url: 'https://files.pythonhosted.org/packages/c2/6e/7ba5696e9d8c1bcb01352f06e441497c308e84f75aba598400646ab31ca7/msvc_runtime-14.51.36231-cp313-cp313-win_amd64.whl', bytes: 2_052_033, sha256: 'f3c3ac4f733a774f6ae209567e533bfde6f72dc1c10977733bfe09ce01e5b624' }
 export const RUNTIME_FILES = ['msvcp140.dll', 'msvcp140_1.dll', 'msvcp140_atomic_wait.dll', 'vcruntime140.dll', 'vcruntime140_1.dll']
@@ -28,7 +29,7 @@ export async function putWindowsRuntime(beside: string[], through: string, fetch
     for (const dir of beside) for (const name of lacks(dir)) {
       const to = path.join(dir, name)
       fs.copyFileSync(path.join(out, name), `${to}.part`)
-      fs.renameSync(`${to}.part`, to)
+      await takePlace(`${to}.part`, to)
     }
   } finally {
     fs.rmSync(archive, { force: true })

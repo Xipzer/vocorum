@@ -19,6 +19,7 @@ import { HttpError } from './auth.ts'
 import { DockError, bodyHash, type DockStore, type Envelope } from './dock.ts'
 import { readJson, sendJson } from './http.ts'
 import { tool } from './platform.ts'
+import { takePlace } from './whole-file.ts'
 
 // One envelope of at most 64 KB padded, as base64, with its header (section 8, Limits).
 export const DOCK_PEER_LIMIT = 96 * 1024
@@ -142,8 +143,8 @@ export async function ensureDockTls(root: string, mayMake = true): Promise<DockT
       throw error
     })
     await fs.promises.chmod(newKey, 0o600)
-    await fs.promises.rename(newKey, key)
-    await fs.promises.rename(newCert, cert)
+    await takePlace(newKey, key)
+    await takePlace(newCert, cert)
   }
   const pem = { key: fs.readFileSync(key, 'utf8'), cert: fs.readFileSync(cert, 'utf8') }
   return { ...pem, fingerprint: new crypto.X509Certificate(pem.cert).fingerprint256, ...ensureDockSigning(root) }

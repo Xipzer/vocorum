@@ -184,7 +184,7 @@ export async function installTask(paths: HubPaths, repo: string, service: string
   const body = launcher(paths, repo)
   const same = fs.existsSync(file) && fs.readFileSync(file).equals(body) && (await taskState(service)) !== null
   if (same) return { changed: false, file }
-  fs.writeFileSync(file, body)
+  writeWhole(file, body)
   await registerTask(service, file, `Vocorum hub (${paths.root})`)
   return { changed: true, file }
 }
@@ -405,7 +405,7 @@ WantedBy=default.target
     const changed = before === null || (!keep && before !== body)
     if (changed) {
       fs.mkdirSync(path.dirname(file), { recursive: true })
-      fs.writeFileSync(file, body)
+      writeWhole(file, body)
     }
     const control = async (...args: string[]) => {
       const error = await run('systemctl', ['--user', ...args], { timeout: 60_000 }).then(() => null, (e: { stderr?: string; message: string }) => e.stderr?.trim() || e.message)
@@ -645,14 +645,14 @@ async function installAgentService(service: AgentService, root: string, keep: bo
     const changed = !fs.existsSync(file) || (!keep && fs.readFileSync(file, 'utf8') !== body)
     if (changed) {
       fs.mkdirSync(path.dirname(file), { recursive: true })
-      fs.writeFileSync(file, body, { mode: 0o600 })
+      writeWhole(file, body)
     }
     await loadLaunchd(service.name, { changed })
     return `launchd agent ${launchdLabel(service.name)}`
   }
   if (WINDOWS) {
     const file = taskFile(root, service.name)
-    fs.writeFileSync(file, agentLauncher(service))
+    writeWhole(file, agentLauncher(service))
     await registerTask(service.name, file, service.description)
     await out('schtasks', ['/End', '/TN', taskName(service.name)])
     await out('schtasks', ['/Run', '/TN', taskName(service.name)])

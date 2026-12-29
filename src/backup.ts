@@ -20,6 +20,7 @@ import type { DockStore } from './dock.ts'
 import { claimFolder, OWNER_FILE, releaseFolder } from './folder-owner.ts'
 import { settle } from './moved.ts'
 import { movePaths, type MadeIn } from './moved-paths.ts'
+import { flushNames, flushTree } from './whole-file.ts'
 
 // Never part of a backup, among what the hub keeps in its own folder: older backups, an update's
 // working files and what it leaves for the next start (update-stage.ts, switch-fence.ts), logs,
@@ -40,7 +41,7 @@ import { movePaths, type MadeIn } from './moved-paths.ts'
 // keys (passes.ts): put back, an ended one would be alive again. Nor the films of Help, which are fetched again. These are
 // names in that folder itself: further down, a file with such a name is one a person stored, and is kept.
 const PROGRAMS = 'kimaki'
-const OWN = /^(backups|updates|telemetry|apple-push|talk|voice-notes|ffmpeg|ui-differences|app-pages|restic|kimaki(\.(part|next|old))?|(connect|ffmpeg|agent-update|agent-cert|promised|carried|restored|voice-notes|jobs|backup-state|backup-offer)\.json|connect\.cancel|((restore|copy)-on-start|restore-claimed|refused-start|switch-seen|port-opened)\.json|(dock|passes)\.db(-(wal|shm|journal))?|pass-lock|road(-lock)?|help|own-way|lingers|discord-side\.(json|settings|kept(\.part)?)|discord-bring\.json|.*\.db\.restoring|.*\.db(-(wal|shm|journal))?\.failed(-.*)?|.*\.log|.*\.pid|.*\.start\.json|.*\.tmp)$/
+const OWN = /^(last-good|.*\.broken|backups|updates|telemetry|apple-push|talk|voice-notes|ffmpeg|ui-differences|app-pages|restic|kimaki(\.(part|next|old))?|(connect|ffmpeg|agent-update|agent-cert|promised|carried|restored|voice-notes|jobs|backup-state|backup-offer)\.json|connect\.cancel|((restore|copy)-on-start|restore-claimed|refused-start|switch-seen|port-opened)\.json|(dock|passes)\.db(-(wal|shm|journal))?|pass-lock|road(-lock)?|help|own-way|lingers|discord-side\.(json|settings|kept(\.part)?)|discord-bring\.json|.*\.db\.restoring|.*\.db(-(wal|shm|journal))?\.failed(-.*)?|.*\.log|.*\.pid|.*\.start\.json|.*\.tmp)$/
 // The same in a Kimaki folder: its logs, and its lock files (they belong to a running process).
 const KIMAKI_OWN = /^(.*\.log|.*\.pid|lock-port|lock-token)$/
 const DATABASES = ['hub.db', 'twin.db']
@@ -273,7 +274,11 @@ export async function backup(paths: HubPaths, to: string, { files = true } = {})
   if (!inPlace) fs.rmSync(work, { recursive: true, force: true })
   try {
     const manifest = await fill(paths, work, { files, earlier: earlierBackup(dir) })
-    if (!inPlace) fs.renameSync(work, dir)
+    if (!inPlace) {
+      await flushTree(work)
+      fs.renameSync(work, dir)
+      flushNames(path.dirname(dir))
+    }
     return { dir, manifest, seconds: (performance.now() - started) / 1000 }
   } catch (error) {
     if (!inPlace) fs.rmSync(work, { recursive: true, force: true })

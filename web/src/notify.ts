@@ -302,7 +302,13 @@ export async function enablePush(): Promise<string> {
   check()
   if (permission !== 'granted') return 'Blocked. Allow them in the browser’s site settings, then try again.'
   const reg = await navigator.serviceWorker.ready
-  const existing = await reg.pushManager.getSubscription()
+  let existing = await reg.pushManager.getSubscription()
+  // One made for another key of the hub's (its own was lost) hears nothing.
+  const its = existing?.options.applicationServerKey
+  if (existing && its && String(new Uint8Array(its)) !== String(keyBytes(key))) {
+    await existing.unsubscribe()
+    existing = null
+  }
   check()
   // What the browser says of it is meant for programmers.
   const sub = existing ?? (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(key) }).catch((error: Error) => {

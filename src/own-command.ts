@@ -6,6 +6,7 @@ import os from 'node:os'
 import path from 'node:path'
 import type { HubPaths } from './config.ts'
 import { cmdPath, WINDOWS } from './platform.ts'
+import { writeWhole } from './whole-file.ts'
 
 const found = (cmd: string, args: string[]) => new Promise<string | undefined>((resolve) => execFile(cmd, args, { windowsHide: true, timeout: 15_000 }, (error, stdout) => resolve(error ? undefined : stdout.trim().split('\n')[0]!.trim())))
 
@@ -35,7 +36,8 @@ export async function ownCommand(paths: HubPaths, repo: string): Promise<{ statu
   })()
   if (ours) {
     fs.rmSync(link, { force: true })
-    fs.writeFileSync(link, `#!/bin/sh\n# Written by vocorum setup.\nnode='${process.execPath.replaceAll("'", "'\\''")}'\n[ -x "$node" ] || node=node\nexec "$node" '${path.join(repo, 'bin/vocorum.js').replaceAll("'", "'\\''")}' "$@"\n`, { mode: 0o755 })
+    writeWhole(link, `#!/bin/sh\n# Written by vocorum setup.\nnode='${process.execPath.replaceAll("'", "'\\''")}'\n[ -x "$node" ] || node=node\nexec "$node" '${path.join(repo, 'bin/vocorum.js').replaceAll("'", "'\\''")}' "$@"\n`)
+    fs.chmodSync(link, 0o755)
   }
   const inPath = (process.env['PATH'] ?? '').split(':').includes(dir)
   return { status: ours ? 'done' : 'skipped', detail: ours ? `${link}${inPath ? '' : ', not on your PATH'}` : `${link} is someone else's, left as it is`, ...(ours && !inPath && { fix: `add ${dir} to your PATH` }) }

@@ -36,7 +36,7 @@ for (const file of files) {
     }
   } catch {}
   try {
-    fs.writeFileSync(file + '.webp.new', made, { mode: 0o600 })
+    fs.writeFileSync(file + '.webp.new', made, { mode: 0o600, flush: true })
     fs.renameSync(file + '.webp.new', file + '.webp')
   } catch {}
 }`

@@ -30,10 +30,11 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { botEnv, deviceListener, DEVICE_HTTP_PORT, DEVICE_PORT, hubPaths, initHub, loadConfig, readSecret, saveConfig, snowflake, type HubConfig } from './config.ts'
+import { botEnv, deviceListener, DEVICE_HTTP_PORT, DEVICE_PORT, ensureSecrets, hubPaths, initHub, loadConfig, readSecret, saveConfig, snowflake, type HubConfig } from './config.ts'
 import { withOwnGit } from './git.ts'
 import { checkMachineGuilds, machineGuilds, machineTrust } from './machine-trust.ts'
 import { HubStore, outsideStore } from './store.ts'
+import { writeWhole } from './whole-file.ts'
 
 process.env['PATH'] = withOwnGit(process.env['PATH'] ?? '')
 // Where this program's own code is kept once read (Node has taken it by now). What it starts would write there too.
@@ -344,7 +345,11 @@ async function main() {
       const owner = source(version).dataOf?.(version)
       const refused = foreignData(owner, paths.root)
       if (refused) throw new Error(refused)
+      // Before anything is read that a computer which stopped without a word may have left broken.
+      const { mend, putBack } = await import('./last-good.ts'), back = mend(paths)
+      if (back.length) console.error(`vocorum: ${putBack(back)}`)
       const config = requireConfig()
+      ensureSecrets(paths)
       const taken = portTaken(owner || path.join(os.homedir(), '.vocorum'), paths.root, config.port)
       if (taken) throw new Error(taken)
       // The folder is this start's before an update's databases are copied or put back in it.
@@ -411,8 +416,7 @@ async function main() {
       })
       const env = botEnv(config, bot, { local })
       if (envFile) {
-        fs.writeFileSync(envFile, `${env}\n`, { mode: 0o600 })
-        fs.chmodSync(envFile, 0o600)
+        writeWhole(envFile, `${env}\n`)
         console.error(`Wrote the Kimaki env for "${name}" to ${envFile} (0600). It is not shown again.`)
       } else {
         console.error(`Kimaki env for "${name}". Shown once; store it as a 0600 env file on that machine:\n`)

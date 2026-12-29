@@ -14,6 +14,7 @@ import http2 from 'node:http2'
 import path from 'node:path'
 import { ensureDir } from './config.ts'
 import { encryptPayload, type PushTarget } from './push.ts'
+import { writeWhole } from './whole-file.ts'
 
 // Where an app came from decides which of Apple's two services knows its address: an app signed for
 // development (as ours are installed today) the sandbox, one from TestFlight or the App Store production.
@@ -211,14 +212,9 @@ export function keepAppleKey(dir: string, service: AppleService, file: string, {
   const pem = fs.readFileSync(file)
   appleKey(pem, keyId, team)
   ensureDir(dir)
-  const write = (name: string, data: Buffer | string) => {
-    const to = path.join(dir, name)
-    fs.writeFileSync(`${to}.new`, data, { mode: 0o600 })
-    fs.renameSync(`${to}.new`, to)
-  }
   // The ids first: the hub looks at them when the key itself is new.
-  write(`${service}.json`, `${JSON.stringify({ key: keyId, team })}\n`)
-  write(`${service}.p8`, pem)
+  writeWhole(path.join(dir, `${service}.json`), `${JSON.stringify({ key: keyId, team })}\n`)
+  writeWhole(path.join(dir, `${service}.p8`), pem)
   return keyId
 }
 

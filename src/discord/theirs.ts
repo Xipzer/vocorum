@@ -16,7 +16,7 @@ import { agentEnv, keptCommand, kimakiService, portFree, renewKimaki } from '../
 import { noMoreBeside } from '../memory-short.ts'
 import { agentPath, launchdFile, readEnv, runningPid, serviceManager, serviceName, startAgent, stopAgent, systemdFile, lineWords, unitWords, WINDOWS, type AgentService } from '../platform.ts'
 import { startApart } from '../start-apart.ts'
-import { flushNames, writeJson, writeWhole } from '../whole-file.ts'
+import { flushNames, flushTree, takePlace, writeJson, writeWhole } from '../whole-file.ts'
 import { kimakiLogin, openTheirs, theirKimaki } from './login.ts'
 import { restOf, type DiscordRest } from './rest.ts'
 import { cutsOf, discordPeer, going, readSide, sideFile, type DiscordSide, type Named, type Was } from './side.ts'
@@ -228,6 +228,7 @@ async function keepTheirs(paths: HubPaths, dataDir: string) {
   try { db.prepare('VACUUM INTO ?').run(path.join(part, 'kimaki.db')) } finally { db.close() }
   const script = path.join(dataDir, SCRIPT)
   if (fs.existsSync(script)) fs.copyFileSync(script, path.join(part, SCRIPT))
+  await flushTree(part)
   fs.renameSync(part, to)
   flushNames(paths.root)
 }
@@ -243,7 +244,7 @@ async function giveBackTheirs(paths: HubPaths, dataDir: string) {
       for (const end of ['-wal', '-shm']) fs.rmSync(`${db}${end}`, { force: true })
       fs.renameSync(db, `${db}.vocorum`)
     }
-    fs.renameSync(`${db}.part`, db)
+    await takePlace(`${db}.part`, db)
   }
   if (fs.existsSync(script)) {
     fs.copyFileSync(script, path.join(dataDir, SCRIPT))

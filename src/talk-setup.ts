@@ -20,7 +20,7 @@ import { BEST_BYTES, BEST_COST, BEST_DISK_GB, bestObstacle, card, fetchBest, has
 import { CARD_VOICE_DISK_BYTES } from './talk-card.ts'
 import { TALK_MACHINE } from './talk-post.ts'
 import { FIRST_VOICE, isKokoro, VOICES, type TalkVoice } from './talk/voices.ts'
-import { move, writeWhole } from './whole-file.ts'
+import { flushTree, move, writeWhole } from './whole-file.ts'
 import { putWindowsRuntime } from './windows-runtime.ts'
 
 const run = promisify(execFile)
@@ -261,6 +261,7 @@ async function fetchPackages(at: TalkPaths, got: (bytes: number) => void, ready:
     else if (WINDOWS) await putWindowsRuntime([path.join(libraries, api, system, arch)], download)
   }
   fs.rmSync(download, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
+  await flushTree(dir)
   await ready()
   fs.rmSync(at.programs, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
   await move(dir, at.programs)

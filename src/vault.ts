@@ -18,6 +18,7 @@ import type { Viewer } from './client-api.ts'
 import type { Hub } from './hub.ts'
 import { match, readJson } from './http.ts'
 import { secretSpans } from './secret-patterns.ts'
+import { keep } from './last-good.ts'
 import { writeWhole } from './whole-file.ts'
 
 // A message from the app that looks like it holds a secret is held back before it reaches any agent
@@ -64,16 +65,31 @@ export class Vault {
       owner TEXT NOT NULL, name TEXT NOT NULL, machine TEXT NOT NULL, thread TEXT NOT NULL, at INTEGER NOT NULL
     )`)
     await this.db.execute('CREATE INDEX IF NOT EXISTS vault_uses_by_secret ON vault_uses (owner, name, at)')
+    if (this.kept() || !(await this.db.execute('SELECT 1 FROM vault_secrets LIMIT 1')).rows.length) return
+    // Lost for good, with its copy (last-good.ts). Once: from here on there is a new one.
+    this.vaultKey()
+    console.error('[vault] its key is gone: the secrets that were saved cannot be read any more')
+    await this.hub.notifications.tellOwner({ title: 'Your secrets are lost', body: 'The file with their key was damaged. Enter them again.', tag: 'vault', url: '/#/settings/secrets' }, () => true)
+  }
+
+  private kept(): Buffer | null {
+    try {
+      const key = Buffer.from(fs.readFileSync(this.hub.options.paths.vaultKey, 'utf8').trim(), 'hex')
+      return key.length === 32 ? key : null
+    } catch {
+      return null
+    }
   }
 
   // Made on first use, 0600, never in the database.
   private vaultKey() {
     if (this.key) return this.key
-    const file = this.hub.options.paths.vaultKey
-    if (!fs.existsSync(file)) writeWhole(file, crypto.randomBytes(32).toString('hex'))
-    const key = Buffer.from(fs.readFileSync(file, 'utf8').trim(), 'hex')
-    if (key.length !== 32) throw new Error(`${file} is not a vault key`)
-    return (this.key = key)
+    const { paths } = this.hub.options
+    if (!this.kept()) {
+      writeWhole(paths.vaultKey, crypto.randomBytes(32).toString('hex'))
+      keep(paths)
+    }
+    return (this.key = this.kept()!)
   }
 
   // The owner and name are bound to the ciphertext: a value cannot be moved to another row.
@@ -89,7 +105,11 @@ export class Vault {
     const decipher = crypto.createDecipheriv('aes-256-gcm', this.vaultKey(), Buffer.from(row['iv'] as Uint8Array))
     decipher.setAAD(Buffer.from(`${owner}\0${name}`))
     decipher.setAuthTag(Buffer.from(row['tag'] as Uint8Array))
-    return Buffer.concat([decipher.update(Buffer.from(row['data'] as Uint8Array)), decipher.final()]).toString('utf8')
+    try {
+      return Buffer.concat([decipher.update(Buffer.from(row['data'] as Uint8Array)), decipher.final()]).toString('utf8')
+    } catch {
+      throw new HttpError(409, `${name} cannot be read any more: its key is lost. Enter it again.`)
+    }
   }
 
   private async row(owner: string, name: string) {

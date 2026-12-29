@@ -10,6 +10,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { promisify } from 'node:util'
+import { takePlace } from './whole-file.ts'
 
 // The one ffmpeg reader each type may be read with, never one it guesses from the bytes: a file from any sender
 // could otherwise be a playlist naming other files.
@@ -117,7 +118,7 @@ export class VideoCopies {
       })
       if (!(await fs.promises.stat(temp)).size) return { state: 'none', why: 'failed' }
       await fs.promises.chmod(temp, 0o600)
-      await fs.promises.rename(temp, file)
+      await takePlace(temp, file)
       return { state: 'ready' }
     } finally {
       await fs.promises.rm(temp, { force: true })

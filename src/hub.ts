@@ -79,6 +79,7 @@ import { ModelCatalogues } from './model-catalogue.ts'
 import { Community, StillSignedIn } from './community.ts'
 import { Updates, versionDate } from './updates.ts'
 import { AddComputer } from './add-computer.ts'
+import { keep } from './last-good.ts'
 import { LocalAccessRoutes } from './local-access.ts'
 import { AgentCertificates } from './agent-cert.ts'
 import { AgentUpdate } from './agent-update.ts'
@@ -181,6 +182,8 @@ const DEBUG = Boolean(process.env['VOCORUM_DEBUG'])
 const BOTS_BACK_MS = 15_000
 // From the end of a start to what it reads ahead: time for the devices that are back to be let in.
 const LET_IN_MS = 60
+// How often what cannot be made again is copied (last-good.ts), where it has changed.
+const KEEP_MS = 3_600_000
 // A stop: how long requests in flight have to be answered, and sockets to answer their close frame.
 // A restart's last call (lastCall): how long uploads that are arriving get to finish, at most.
 export const LAST_CALL_MS = 60_000
@@ -816,6 +819,9 @@ export class Hub {
     // Voice notes recorded before Discord's loudness scale get its waveform, once (voice-waveforms.ts).
     void rebuildOldWaveforms(this).catch((error) => console.error('[voice]', error))
     await timed('private listener', () => this.privateListener?.start())
+    // It may have made a certificate. And now and then while it runs: what was chosen or changed since.
+    keep(this.options.paths)
+    this.unwatch.push(((each) => () => clearInterval(each))(setInterval(() => keep(this.options.paths), KEEP_MS).unref()))
     // Without the net it comes later by itself: the hub does not wait for it.
     if (this.options.config.privateListener?.own) void this.ownWay.start()
     // After it: it may have made a new certificate.

@@ -9,6 +9,7 @@ import path from 'node:path'
 import { promisify } from 'node:util'
 import type { HubPaths } from './config.ts'
 import { serviceName, systemdFile } from './platform.ts'
+import { writeWhole } from './whole-file.ts'
 
 const run = promisify(execFile)
 
@@ -27,7 +28,7 @@ export function goesOnBeside(unit: string): boolean {
   const missing = [{ file: besideUnit(unit), text: others('Service', `ManagedOOMPreference=avoid\n${stays(unit)}`) }, { file: SCOPE(), text: others('Scope') }].filter(({ file, text }) => !fs.existsSync(file) || fs.readFileSync(file, 'utf8') !== text)
   for (const { file, text } of missing) {
     fs.mkdirSync(path.dirname(file), { recursive: true })
-    fs.writeFileSync(file, text)
+    writeWhole(file, text)
   }
   return missing.length > 0
 }

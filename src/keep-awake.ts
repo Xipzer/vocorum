@@ -9,6 +9,7 @@ import { promisify } from 'node:util'
 import type { HubPaths } from './config.ts'
 import { HttpError } from './auth.ts'
 import { launchdFile, launchdLabel, launchdState, loadLaunchd, serviceName, xml } from './platform.ts'
+import { writeWhole } from './whole-file.ts'
 
 const run = promisify(execFile)
 
@@ -37,7 +38,7 @@ export async function keepAwake(paths: HubPaths, on: boolean, platform = process
   const service = awakeService(paths), file = launchdFile(service)
   if (on) {
     fs.mkdirSync(path.dirname(file), { recursive: true })
-    fs.writeFileSync(file, awakeBody(service), { mode: 0o600 })
+    writeWhole(file, awakeBody(service))
     try { await loadLaunchd(service, { changed: true }) } catch (error) {
       fs.rmSync(file, { force: true })
       throw error

@@ -14,6 +14,7 @@ import { runningPid, writePid } from './folder-owner.ts'
 import { falls, type Room } from './memory-room.ts'
 import { CARD_VOICE_BYTES, cardVoiceIn, fetchCardVoice, hasCardVoice } from './talk-card.ts'
 import { endProgram } from './talk/libs.ts'
+import { flushTree } from './whole-file.ts'
 
 const run = promisify(execFile)
 const VERSION = '0.3.1'
@@ -62,6 +63,7 @@ async function fetchHearing(dir: string, fetchFile: Fetch, got: (bytes: number) 
     fs.rmSync(part, { recursive: true, force: true })
     fs.mkdirSync(part)
     await run('tar', ['-xzf', archive, '-C', part], { timeout: 10 * 60_000 })
+    await flushTree(part)
     fs.renameSync(path.join(part, NAME), path.join(dir, NAME))
     fs.rmSync(part, { recursive: true })
     fs.rmSync(archive)

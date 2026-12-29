@@ -7,6 +7,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { promisify } from 'node:util'
 import { fetchFile } from './fetch-file.ts'
+import { takePlace } from './whole-file.ts'
 
 const run = promisify(execFile)
 
@@ -51,7 +52,7 @@ export async function fetchRestic(dir: string, file = PROGRAMS[`${process.platfo
     const { stdout } = await run('bzip2', ['-dc', archive], { encoding: 'buffer', maxBuffer: 1 << 28 }).catch((error: NodeJS.ErrnoException) => { throw error.code === 'ENOENT' ? new StoreError('bzip2', 'bzip2 is missing') : error })
     fs.writeFileSync(part, stdout, { mode: 0o700 })
   }
-  fs.renameSync(part, to)
+  await takePlace(part, to)
   fs.rmSync(archive)
   return to
 }

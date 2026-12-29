@@ -66,7 +66,7 @@ export async function kimakiDefaults(
     const line = /^ExecStart=(.*)$/m.exec(text)
     if (!line || unitWords(line[1]!).some((arg) => COORDINATOR.test(arg)) || !DATA_DIR.test(line[1]!)) return { changed: false, file }
     const start = line[1]!.replace(DATA_DIR, (dir) => `${dir} ${DEFAULT_ARGS.join(' ')}`)
-    fs.writeFileSync(file, text.replace(line[0], `ExecStart=${start}`))
+    writeWhole(file, text.replace(line[0], `ExecStart=${start}`))
     await exec('systemctl', ['--user', 'daemon-reload'])
     await exec('systemctl', ['--user', 'try-restart', name])
     return { changed: true, file }
@@ -82,7 +82,7 @@ export async function kimakiDefaults(
     const at = /<string>--data-dir<\/string><string>.*?<\/string>/s.exec(program[1]!)
     if (!at) return { changed: false, file }
     const rewritten = program[0].replace(at[0], `${at[0]}${DEFAULT_ARGS.map((a) => `<string>${a}</string>`).join('')}`)
-    fs.writeFileSync(file, text.replace(program[0], rewritten), { mode: 0o600 })
+    writeWhole(file, text.replace(program[0], rewritten))
     await loadLaunchd(name, { changed: true, exec })
     return { changed: true, file }
   }

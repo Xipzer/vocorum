@@ -5,7 +5,7 @@
 
 import crypto from 'node:crypto'
 import fs from 'node:fs'
-import { writeWhole } from './whole-file.ts'
+import { readJson, writeWhole } from './whole-file.ts'
 
 const b64u = (buf: Buffer | Uint8Array) => Buffer.from(buf).toString('base64url')
 
@@ -22,14 +22,15 @@ export function isPushEndpoint(url: URL) {
   return url.protocol === 'https:' && PUSH_HOSTS.some((host) => url.hostname === host || url.hostname.endsWith(`.${host}`))
 }
 
-// Created once, 0600, next to the hub's other secrets.
-export function loadVapidKeys(file: string): VapidKeys {
-  if (fs.existsSync(file)) return JSON.parse(fs.readFileSync(file, 'utf8')) as VapidKeys
+// Created once, 0600, next to the hub's other secrets. `made`: just now, so no browser knows it.
+export function loadVapidKeys(file: string): VapidKeys & { made?: true } {
+  const kept = readJson<VapidKeys | null>(file, null)
+  if (kept?.privateKey) return kept
   const ecdh = crypto.createECDH('prime256v1')
   ecdh.generateKeys()
   const keys = { publicKey: b64u(ecdh.getPublicKey()), privateKey: b64u(ecdh.getPrivateKey()) }
   writeWhole(file, `${JSON.stringify(keys)}\n`)
-  return keys
+  return { ...keys, made: true }
 }
 
 function signingKey({ publicKey, privateKey }: VapidKeys) {

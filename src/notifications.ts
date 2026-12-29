@@ -125,7 +125,7 @@ export class Waiting<T> {
 }
 
 export class Notifications {
-  readonly keys: VapidKeys
+  readonly keys: ReturnType<typeof loadVapidKeys>
   readonly owed: OwedAlerts
   readonly apple: ApplePush
   private unobserve: (() => void) | null = null
@@ -171,6 +171,8 @@ export class Notifications {
 
   async start() {
     this.started = Date.now()
+    // The key of before is lost (last-good.ts): no alert reaches a browser that took it. Each says again that they are off there.
+    if (this.keys.made) await this.hub.store.deletePushSubscriptions()
     for (const s of this.hub.sessions.list()) if (s.state === 'waiting') this.asks(s)
     const ttl = this.options.thinkingTtlMs ?? THINKING_TTL_MS
     const think = (id: string, since = Date.now()) => this.thinking.set(id, setTimeout(() => this.thinking.delete(id), since + ttl - Date.now()).unref())

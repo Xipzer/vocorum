@@ -14,7 +14,7 @@ import { fetchFfmpeg, ffmpegBytes, hasFfmpeg } from './ffmpeg.ts'
 import { thisProcess, stillRuns } from './folder-owner.ts'
 import { fetchFile } from './fetch-file.ts'
 import { startRecogniser } from './voice-note-writer.ts'
-import { writeWhole } from './whole-file.ts'
+import { flushTree, writeWhole } from './whole-file.ts'
 
 const run = promisify(execFile)
 
@@ -117,6 +117,7 @@ export async function fetchRecogniser(paths: Pick<HubPaths, 'root'>, got: (share
     // Windows has a tar of its own that reads zip; one of Git's, first in the PATH, does not.
     const tar = process.platform === 'win32' ? path.join(process.env['SystemRoot'] ?? 'C:\\Windows', 'System32\\tar.exe') : 'tar'
     await run(tar, ['-xf', archive, '-C', part], { timeout: 5 * 60_000 })
+    await flushTree(part)
     fs.renameSync(path.join(part, fs.readdirSync(part)[0]!), at.folder)
     for (const gone of [part, archive]) fs.rmSync(gone, { recursive: true, force: true })
   }

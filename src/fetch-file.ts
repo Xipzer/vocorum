@@ -4,6 +4,7 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { Readable } from 'node:stream'
+import { takePlace } from './whole-file.ts'
 
 export type Fetched = { name: string; url: string; bytes: number; sha256: string }
 
@@ -55,7 +56,7 @@ export async function fetchFile(file: Fetched, to: string, got: (bytes: number) 
         fs.rmSync(part, { force: true })
         throw new Error('it is not the file it should be')
       }
-      return fs.renameSync(part, to)
+      return await takePlace(part, to)
     } catch (error) {
       if (taken?.aborted) throw taken.reason
       if (left <= 1) throw new Error(`${file.name} could not be downloaded: ${(error as Error).message}. Try again: it goes on where it stopped.`, { cause: error })

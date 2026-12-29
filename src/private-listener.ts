@@ -28,6 +28,7 @@ import { AT_ONCE, HELD_MB, WIDE, wideUploads } from './upload-window.ts'
 
 const WILDCARD = new Set(['0.0.0.0', '::', '', '*'])
 const RETRY_MS = 5000
+const CERT_AGAIN_MS = 60_000
 // How long what Tailscale said about an address is good for.
 const WHOIS_MS = 60_000
 // And how long it is kept while Tailscale does not answer: a device taken off the tailnet meanwhile comes in no longer.
@@ -523,9 +524,17 @@ export class PrivateListener {
     return ca
   }
 
-  async start() {
-    await (this.ready ?? this.prepare())
+  async start(): Promise<void> {
+    const ready = this.ready ?? this.prepare()
     this.ready = null
+    // Without a certificate no other device comes in. The hub is there for this computer and its agents, and tries again.
+    const failed = await ready.then(() => null, (error: Error) => error)
+    if (failed) {
+      if (!this.waiting) console.error(`[private] other devices cannot connect: ${failed.message.trim()}. Trying again every minute`)
+      this.waiting = true
+      this.retry = setTimeout(() => void this.start().catch((e) => console.error('[private] could not listen:', e)), CERT_AGAIN_MS)
+      return void this.retry.unref()
+    }
     const current = { key: fs.readFileSync(this.files.key), cert: fs.readFileSync(this.files.cert) }
     // After a CA change the old certificate still answers for its other names and
     // for connections without a name, so devices that trust only the old CA keep

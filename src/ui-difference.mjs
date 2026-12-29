@@ -160,7 +160,7 @@ function make({ from, to, into, most, room }) {
   }
   const dir = path.dirname(into)
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
-  fs.writeFileSync(`${into}.tmp`, kept, { mode: 0o600 })
+  fs.writeFileSync(`${into}.tmp`, kept, { mode: 0o600, flush: true })
   fs.renameSync(`${into}.tmp`, into)
   const all = fs.readdirSync(dir).map((name) => ({ name, stat: fs.statSync(path.join(dir, name)) })).sort((a, b) => b.stat.mtimeMs - a.stat.mtimeMs)
   // A file takes a block of the disk, however little is in it.

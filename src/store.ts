@@ -1349,6 +1349,10 @@ export class HubStore {
     await this.db.execute({ sql: 'DELETE FROM push_subscriptions WHERE device_id = ?', args: [deviceId] })
   }
 
+  async deletePushSubscriptions() {
+    await this.db.execute('DELETE FROM push_subscriptions')
+  }
+
   // Subscriptions of devices that are not revoked.
   // userId null: the owner's device.
   async pushSubscriptions(): Promise<PushSubscription[]> {

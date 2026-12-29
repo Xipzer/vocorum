@@ -9,7 +9,9 @@ import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import { execFile } from 'node:child_process'
+import { fits } from './last-good.ts'
 import { tool } from './platform.ts'
+import { writeWhole } from './whole-file.ts'
 import { promisify } from 'node:util'
 
 const run = (args: string[]) => promisify(execFile)(tool('openssl'), args, { timeout: 30_000, windowsHide: true })
@@ -35,8 +37,14 @@ export function caFiles(dir: string): CaFiles {
 }
 
 export function hasLegacy(files: CaFiles) {
-  return fs.existsSync(files.legacy.cert) && fs.existsSync(files.legacy.key)
+  return fs.existsSync(files.legacy.cert) && fs.existsSync(files.legacy.key) && fits(fs.readFileSync(files.legacy.key), fs.readFileSync(files.legacy.cert))
 }
+
+const aside = async (all: string[]) => {
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-')
+  for (const file of all) if (fs.existsSync(file)) await fs.promises.rename(file, `${file}.old-${stamp}`)
+}
+const readable = (certFile: string) => { try { return !!new crypto.X509Certificate(fs.readFileSync(certFile)) } catch { return false } }
 
 // Whether a CA's constraints permit every name and address (a DNS constraint
 // covers the name and its subdomains; an IP constraint here is always one address).
@@ -110,6 +118,8 @@ export async function broadConstraints(certFile: string, names: string[]): Promi
 // reissueBroad: replace a CA whose constraint is too broad (the old one is
 // kept aside); devices must then install the new profile. Otherwise it only warns.
 export async function ensureCa(files: CaFiles, { names, ips, reissueBroad = false }: { names: string[]; ips: string[]; reissueBroad?: boolean }): Promise<{ broad: string[]; reissued: boolean; rotated?: boolean }> {
+  // Damaged, and with it its copy (last-good.ts): another is made, or no device would ever come in again.
+  if (fs.existsSync(files.caCert) && !readable(files.caCert)) await aside([files.caKey, files.caCert, files.cert, files.key])
   if (fs.existsSync(files.caKey) && fs.existsSync(files.caCert)) {
     const broad = await broadConstraints(files.caCert, names)
     // A name the CA may not sign (one was added): a new CA for all of them. Its old
@@ -121,10 +131,7 @@ export async function ensureCa(files: CaFiles, { names, ips, reissueBroad = fals
       if (!hasLegacy(files)) {
         await fs.promises.mkdir(files.legacy.dir, { recursive: true, mode: 0o700 })
         for (const [from, to] of [[files.caCert, files.legacy.caCert], [files.cert, files.legacy.cert], [files.key, files.legacy.key]] as const) if (fs.existsSync(from)) await fs.promises.rename(from, to)
-      } else {
-        const stamp = new Date().toISOString().replace(/[:.]/g, '-')
-        for (const file of [files.caCert, files.cert, files.key]) if (fs.existsSync(file)) await fs.promises.rename(file, `${file}.old-${stamp}`)
-      }
+      } else await aside([files.caCert, files.cert, files.key])
       await fs.promises.rm(files.caKey, { force: true })
       await createCa(files, { names, ips })
       return { broad, reissued: true, rotated: true }
@@ -134,8 +141,7 @@ export async function ensureCa(files: CaFiles, { names, ips, reissueBroad = fals
       console.warn(`[vocorum] The hub's CA may sign any name under ${broad.join(', ')}. Run "vocorum private setup" again to replace it with one limited to ${names.join(', ')}.`)
       return { broad, reissued: false }
     }
-    const stamp = new Date().toISOString().replace(/[:.]/g, '-')
-    for (const file of [files.caKey, files.caCert, files.cert, files.key]) if (fs.existsSync(file)) await fs.promises.rename(file, `${file}.old-${stamp}`)
+    await aside([files.caKey, files.caCert, files.cert, files.key])
     await createCa(files, { names, ips })
     return { broad, reissued: true }
   }
@@ -150,24 +156,29 @@ async function createCa(files: CaFiles, { names, ips }: { names: string[]; ips: 
   // suffix such as ts.net or co.uk.
   const permitted = [...[...new Set(names)].map((name) => `DNS:${name}`), ...ips.map(ipConstraint)].map((entry) => `permitted;${entry}`).join(',')
   const id = crypto.randomBytes(4).toString('hex')
-  await run([
-    'req', '-x509', '-new', '-nodes',
-    '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:P-256', '-pkeyopt', 'ec_param_enc:named_curve',
-    '-keyout', files.caKey, '-out', files.caCert,
-    '-days', '3650', '-sha256',
-    '-subj', `/CN=Vocorum local CA ${id}`,
-    '-addext', 'basicConstraints=critical,CA:TRUE,pathlen:0',
-    '-addext', 'keyUsage=critical,keyCertSign,cRLSign',
-    '-addext', `nameConstraints=critical,${permitted}`,
-  ])
-  await fs.promises.chmod(files.caKey, 0o600)
+  // In a folder of its own first: openssl writes in place, and a computer that stops in the middle leaves half a key.
+  await withTemp(async (tmp) => {
+    const [key, cert] = [path.join(tmp, 'ca.key'), path.join(tmp, 'ca.crt')]
+    await run([
+      'req', '-x509', '-new', '-nodes',
+      '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:P-256', '-pkeyopt', 'ec_param_enc:named_curve',
+      '-keyout', key, '-out', cert,
+      '-days', '3650', '-sha256',
+      '-subj', `/CN=Vocorum local CA ${id}`,
+      '-addext', 'basicConstraints=critical,CA:TRUE,pathlen:0',
+      '-addext', 'keyUsage=critical,keyCertSign,cRLSign',
+      '-addext', `nameConstraints=critical,${permitted}`,
+    ])
+    writeWhole(files.caKey, fs.readFileSync(key))
+    writeWhole(files.caCert, fs.readFileSync(cert))
+  })
 }
 
 // Issues or renews the server certificate when missing, close to expiry, or
 // when the names or addresses changed.
 export async function ensureServerCert(files: CaFiles, { names, ips }: { names: string[]; ips: string[] }) {
   const want = [...names.map((n) => `DNS:${n}`), ...ips.map((ip) => `IP Address:${ip}`)].map((s) => s.toLowerCase()).sort().join(',')
-  if (fs.existsSync(files.cert) && fs.existsSync(files.key)) {
+  if (fs.existsSync(files.cert) && fs.existsSync(files.key) && fits(fs.readFileSync(files.key), fs.readFileSync(files.cert))) {
     const cert = new crypto.X509Certificate(fs.readFileSync(files.cert))
     const have = (cert.subjectAltName ?? '').split(', ').map((s) => s.toLowerCase()).sort().join(',')
     const ca = new crypto.X509Certificate(fs.readFileSync(files.caCert)), now = Date.now()
@@ -179,15 +190,16 @@ export async function ensureServerCert(files: CaFiles, { names, ips }: { names: 
     if (fresh && signedByCa && have === want) return false
   }
   await withTemp(async (tmp) => {
-    const csr = path.join(tmp, 'server.csr')
+    const csr = path.join(tmp, 'server.csr'), key = path.join(tmp, 'server.key'), cert = path.join(tmp, 'server.crt')
     const ext = path.join(tmp, 'ext.cnf')
     const san = [...names.map((n) => `DNS:${n}`), ...ips.map((ip) => `IP:${ip}`)].join(',')
     await fs.promises.writeFile(ext, `basicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature\nextendedKeyUsage=serverAuth\nsubjectAltName=${san}\n`)
-    await run(['req', '-new', '-nodes', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:P-256', '-pkeyopt', 'ec_param_enc:named_curve', '-keyout', files.key, '-out', csr, '-subj', `/CN=${names[0] ?? ips[0]}`])
+    await run(['req', '-new', '-nodes', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:P-256', '-pkeyopt', 'ec_param_enc:named_curve', '-keyout', key, '-out', csr, '-subj', `/CN=${names[0] ?? ips[0]}`])
     // The serial's file by name: a Mac's openssl cuts the CA's path at its first dot, and left ~/.srl behind.
-    await run(['x509', '-req', '-in', csr, '-CA', files.caCert, '-CAkey', files.caKey, '-CAcreateserial', '-CAserial', path.join(tmp, 'ca.srl'), '-out', files.cert, '-days', String(SERVER_DAYS), '-sha256', '-extfile', ext])
+    await run(['x509', '-req', '-in', csr, '-CA', files.caCert, '-CAkey', files.caKey, '-CAcreateserial', '-CAserial', path.join(tmp, 'ca.srl'), '-out', cert, '-days', String(SERVER_DAYS), '-sha256', '-extfile', ext])
+    writeWhole(files.key, fs.readFileSync(key))
+    writeWhole(files.cert, fs.readFileSync(cert))
   })
-  await fs.promises.chmod(files.key, 0o600)
   return true
 }
 

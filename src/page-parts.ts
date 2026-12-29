@@ -251,9 +251,9 @@ export class Pages {
     const folder = this.folder(row.id), temp = `${folder}.${process.pid}`
     await fs.promises.rm(temp, { recursive: true, force: true })
     await fs.promises.mkdir(temp, { recursive: true })
-    for (const [n, { data }] of apart.parts.entries()) await fs.promises.writeFile(path.join(temp, String(n)), data)
-    await fs.promises.writeFile(path.join(temp, 'types.json'), JSON.stringify(apart.parts.map((p) => p.type)))
-    await fs.promises.writeFile(path.join(temp, 'page.html'), apart.page)
+    for (const [n, { data }] of apart.parts.entries()) await fs.promises.writeFile(path.join(temp, String(n)), data, { flush: true })
+    await fs.promises.writeFile(path.join(temp, 'types.json'), JSON.stringify(apart.parts.map((p) => p.type)), { flush: true })
+    await fs.promises.writeFile(path.join(temp, 'page.html'), apart.page, { flush: true })
     // The page may have been taken away meanwhile: nothing is left behind of it.
     if (!(await there(this.original(row)))) {
       await fs.promises.rm(path.join(this.dir, row.id), { recursive: true, force: true })

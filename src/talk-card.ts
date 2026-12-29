@@ -7,6 +7,7 @@ import path from 'node:path'
 import type { Card } from './talk-best.ts'
 import { NO_TELEMETRY } from './talk/libs.ts'
 import { takeFromZip } from './zip-take.ts'
+import { flushTree } from './whole-file.ts'
 
 const RUNTIME = '1.31.1'
 const pypi = (where: string, file: string) => `https://files.pythonhosted.org/packages/${where}/${file}`
@@ -52,6 +53,7 @@ export async function fetchCardVoice(best: string, fetchFile: Fetch, got: (bytes
     if (!fs.existsSync(done)) {
       if (!fs.existsSync(file)) await fetchFile(archive, file, (bytes) => got(here + bytes))
       await takeFromZip(file, part, taken(archive.name))
+      await flushTree(part)
       fs.writeFileSync(done, '')
       fs.rmSync(file)
     }

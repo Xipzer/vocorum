@@ -21,6 +21,7 @@ import { folderOwner, runningPid, writePid } from './folder-owner.ts'
 import { backgroundPid, installTask, lingerMark, lingers, launchdFile, launchdLabel, loadLaunchd, NODE_MIN, nodeSupported, restartTask, serviceManager, serviceName, startAgentsAgain, taskState, tailscale, tool, unitCommand, unitLine, WINDOWS, xml } from './platform.ts'
 import { knowsDoor } from './open-door.ts'
 import { rehearsal } from './rehearsal.ts'
+import { writeWhole } from './whole-file.ts'
 
 export { backgroundPid, serviceManager, serviceName }
 
@@ -519,7 +520,7 @@ export async function setup(paths: HubPaths, asked: SetupOptions): Promise<{ ste
       const same = fs.existsSync(file) && fs.readFileSync(file, 'utf8') === body
       if (!same) {
         fs.mkdirSync(path.dirname(file), { recursive: true })
-        fs.writeFileSync(file, body)
+        writeWhole(file, body)
       }
       // Also one that is as it was but stopped.
       await loadLaunchd(serviceName(paths), { changed: !same, restart })
@@ -533,7 +534,7 @@ export async function setup(paths: HubPaths, asked: SetupOptions): Promise<{ ste
       const exists = fs.existsSync(file) && !ours
       if (!exists) {
         fs.mkdirSync(path.dirname(file), { recursive: true })
-        fs.writeFileSync(file, body)
+        writeWhole(file, body)
         await out('systemctl', ['--user', 'daemon-reload'])
         await out('systemctl', ['--user', 'enable', '--now', serviceName(paths)])
         if (ours) await out('systemctl', ['--user', 'restart', serviceName(paths)])

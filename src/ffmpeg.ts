@@ -12,7 +12,7 @@ import type { HubPaths } from './config.ts'
 import { stillRuns, thisProcess } from './folder-owner.ts'
 import { keptOn, waited, whyWaits, worthIt, type Kept, type Waits } from './goes-on.ts'
 import { fetchFile } from './fetch-file.ts'
-import { readJson, writeJson } from './whole-file.ts'
+import { readJson, takePlace, writeJson } from './whole-file.ts'
 
 const run = promisify(execFile)
 const WINDOWS = process.platform === 'win32'
@@ -83,7 +83,7 @@ export async function fetchFfmpeg(paths: Pick<HubPaths, 'root'>, got: (bytes: nu
       await fetchFile({ name: `${name}.gz`, url: `${FROM}/${name}-${process.platform}-${ARCH}.gz`, bytes, sha256 }, packed, (now) => got(before + now), undefined, taken)
       await pipeline(fs.createReadStream(packed), zlib.createGunzip(), fs.createWriteStream(fresh, { mode: 0o755 }))
       // Windows gives no new file the name of one that runs: the other one was quicker, and it is the same.
-      try { fs.renameSync(fresh, to) } catch (error) { if (!fs.existsSync(to)) throw error; fs.rmSync(fresh, { force: true }) }
+      try { await takePlace(fresh, to) } catch (error) { if (!fs.existsSync(to)) throw error; fs.rmSync(fresh, { force: true }) }
       fs.rmSync(packed)
     }
     before += bytes

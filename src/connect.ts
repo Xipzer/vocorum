@@ -23,6 +23,7 @@ import { endLeft, proven } from './pass-lock.ts'
 import { rehearsal } from './rehearsal.ts'
 import { Road, type Answer, type First } from './road.ts'
 import { road } from './road-fetch.ts'
+import { writeWhole } from './whole-file.ts'
 
 /** In /client/state features: this hub can connect with another now. */
 export const CONNECT_FEATURE = 'connect-v1'
@@ -133,7 +134,7 @@ export class Friends {
     if (row && mark === row['mark']) return
     mark = crypto.randomUUID()
     fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 })
-    fs.writeFileSync(file, mark, { mode: 0o600 })
+    writeWhole(file, mark)
     await this.db.batch([{ sql: 'DELETE FROM friend_links', args: [] }, { sql: 'DELETE FROM friend_link_uses', args: [] }, { sql: 'INSERT INTO friend_mark (one, mark) VALUES (1, ?) ON CONFLICT (one) DO UPDATE SET mark = excluded.mark', args: [mark] }], 'write')
   }
 

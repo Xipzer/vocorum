@@ -166,6 +166,7 @@ export class FriendReleases {
           // All of it or an error: a write by itself may take only a part on a full disk.
           await out.appendFile(chunk)
         }
+        await out.sync()
       } finally {
         await out.close()
       }

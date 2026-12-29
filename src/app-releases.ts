@@ -131,11 +131,11 @@ export class AppReleases {
       } finally {
         fs.closeSync(fd)
       }
-      fs.writeFileSync(path.join(staging, name), data, { mode: 0o600 })
+      writeWhole(path.join(staging, name), data)
       manifest[name] = { size: data.length, sha256: crypto.createHash('sha256').update(data).digest('hex') }
     }
-    fs.writeFileSync(path.join(staging, 'release.json'), JSON.stringify(release, null, 1))
-    fs.writeFileSync(path.join(staging, 'files.json'), JSON.stringify(manifest, null, 1))
+    writeWhole(path.join(staging, 'release.json'), JSON.stringify(release, null, 1))
+    writeWhole(path.join(staging, 'files.json'), JSON.stringify(manifest, null, 1))
     fs.chmodSync(staging, 0o700)
     for (const old of listed) this.remove(old.version)
     fs.renameSync(staging, target)

@@ -7,6 +7,7 @@ import path from 'node:path'
 import usual from './hub-ports.json' with { type: 'json' }
 import type { AnswersFrom } from './pass-answers.ts'
 import type { ModelLent } from './pass-model.ts'
+import { configBack, keep, mend } from './last-good.ts'
 import { quiet, rehearsal, unquiet } from './rehearsal.ts'
 import { writeWhole } from './whole-file.ts'
 
@@ -179,10 +180,12 @@ export function ensureDir(dir: string) {
   fs.chmodSync(dir, 0o700)
 }
 
-function ensureSecretFile(file: string): string {
-  if (!fs.existsSync(file) || !fs.statSync(file).size) writeWhole(file, crypto.randomBytes(32).toString('hex'))
-  fs.chmodSync(file, 0o600)
-  return readSecret(file)
+/** Both can be made anew: addresses of files are signed again, and only this computer has the token. */
+export function ensureSecrets(paths: Pick<HubPaths, 'signingKey' | 'adminToken'>) {
+  for (const file of [paths.signingKey, paths.adminToken]) {
+    if (!fs.existsSync(file) || !fs.readFileSync(file, 'utf8').trim()) writeWhole(file, crypto.randomBytes(32).toString('hex'))
+    fs.chmodSync(file, 0o600)
+  }
 }
 
 // The owner's Discord accounts, in config order (the first is the canonical one), each standing
@@ -200,11 +203,12 @@ export function hubUserOfDiscord(config: Pick<HubConfig, 'ownerUserId' | 'ownerD
 const FROM_BACKUP = 'Copy config.json back from one of the hub\'s backups, then start it again.'
 
 export function loadConfig(paths: HubPaths): HubConfig | null {
-  if (!fs.existsSync(paths.config)) return null
+  if (!fs.existsSync(paths.config) && !(fs.existsSync(paths.hubDb) && configBack(paths))) return null
   try {
     const config = JSON.parse(fs.readFileSync(paths.config, 'utf8')) as HubConfig
     return rehearsal() ? quiet(config) : config
   } catch (error) {
+    if (configBack(paths)) return loadConfig(paths)
     throw new Error(`${paths.config} cannot be read (${(error as Error).message}). ${FROM_BACKUP}`)
   }
 }
@@ -212,14 +216,15 @@ export function loadConfig(paths: HubPaths): HubConfig | null {
 export function saveConfig(paths: HubPaths, config: HubConfig) {
   const file = rehearsal() && fs.existsSync(paths.config) ? JSON.parse(fs.readFileSync(paths.config, 'utf8')) as HubConfig : null
   writeWhole(paths.config, `${JSON.stringify(file ? unquiet(config, file) : config, null, 2)}\n`)
+  keep(paths)
 }
 
 // Creates the hub dir, ids and secrets once; later calls only apply `updates`.
 export function initHub(paths: HubPaths, updates: Partial<HubConfig> = {}): HubConfig {
   ensureDir(paths.root)
   ensureDir(paths.attachments)
-  ensureSecretFile(paths.signingKey)
-  ensureSecretFile(paths.adminToken)
+  mend(paths)
+  ensureSecrets(paths)
   const existing = loadConfig(paths)
   if (!existing && fs.existsSync(paths.hubDb)) throw new Error(`${paths.config} is missing, but the hub's messages are there. ${FROM_BACKUP}`)
   const config: HubConfig = {

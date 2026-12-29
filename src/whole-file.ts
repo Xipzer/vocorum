@@ -77,6 +77,15 @@ export function flushNames(dir: string) {
   }
 }
 
+/** What stands beside its place, whole, takes it: its bytes are on the disk before its name says so. Without that a computer
+ *  that stops in the next half minute comes back with an empty file under the name of a whole one, and nobody makes it again. */
+export async function takePlace(from: string, to: string): Promise<void> {
+  const file = await fs.promises.open(from, 'r+')
+  try { await file.sync() } finally { await file.close() }
+  await fs.promises.rename(from, to)
+  flushNames(path.dirname(to))
+}
+
 /** To another name, on the disk before this returns. Windows keeps a file or folder in its place for a moment after the last program that used it has ended. */
 export async function move(from: string, to: string): Promise<void> {
   for (let left = 40; ; left--) {

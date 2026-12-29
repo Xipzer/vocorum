@@ -243,6 +243,8 @@ export class AttachmentStore {
       }
       await fs.promises.chmod(temp, 0o600)
       await fs.promises.rename(temp, file)
+      // Not waited for: somebody looks at it. An empty one, after the power went, would stay.
+      void syncToDisk(file).catch(() => {})
       if (typeof width === 'number') this.wantTint(row, file)
       return file
     } catch {

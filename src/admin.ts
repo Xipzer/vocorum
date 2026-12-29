@@ -32,6 +32,7 @@ import { botEnv, readSecret, saveConfig, type HubConfig, type HubPaths } from '.
 import { kimakiDbMade } from './kimaki-db.ts'
 import { ADMIN_MACHINE } from './machine-names.ts'
 import { agentPath, agentServiceName, readEnv, runningPid } from './platform.ts'
+import { writeWhole } from './whole-file.ts'
 
 const run = promisify(execFile)
 
@@ -220,7 +221,7 @@ export async function adminSetup(config: HubConfig, paths: HubPaths, options: Ad
     if (!existing) {
       const minted = await store.addBot(ADMIN_MACHINE, [guildId])
       const lockPort = await freeLockPort()
-      fs.writeFileSync(p.envFile, `${botEnv(config, minted, { local: true })}\nKIMAKI_LOCK_PORT=${lockPort}\n`, { mode: 0o600 })
+      writeWhole(p.envFile, `${botEnv(config, minted, { local: true })}\nKIMAKI_LOCK_PORT=${lockPort}\n`)
       steps.push({ step: 'bot', detail: `${ADMIN_MACHINE}, token in ${p.envFile} (0600)` })
     } else {
       await store.setBotGuilds(ADMIN_MACHINE, [guildId])
