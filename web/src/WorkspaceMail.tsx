@@ -140,7 +140,7 @@ export function MailFrame({ thread, item, v, onV, head }: { thread: string; item
       else if (what !== 'send') setProblem(`${item.machine} did not answer. Try again later.`)
     } catch (error) {
       // Refused, it asked for nothing: the words are his to change or to leave.
-      if (said && !hubAway(error)) setWords(said)
+      if (said && !hubAway(error)) setWords((now) => now || said)
       setProblem(error instanceof ApiError ? error.message : 'The hub did not answer. What became of this draft shows here once it does.')
     } finally { setBusy(null) }
   }
