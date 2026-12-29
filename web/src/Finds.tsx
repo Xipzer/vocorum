@@ -18,6 +18,7 @@ import { authorName, grantGuard, machineOf, store, useGrant, useStore } from './
 import { NotLoaded } from './NotLoaded.tsx'
 import { couldNotRead } from './failure.ts'
 import { Outlines, type OutlineOf } from './Outlines.tsx'
+import { ReadsOn } from './ReadsOn.tsx'
 import { keepFrom, usePlaceBack } from './list-place.ts'
 import { scrollerOf } from './scroller.ts'
 import { known, refused, saysFailed, useWhenBack } from './known.ts'
@@ -185,27 +186,10 @@ export function ResultPages({ found }: { found: ReturnType<typeof useFinds> }) {
   </nav>
 }
 
-// The next page is asked for a pane before the list's end comes into view, and the outlines of its rows stand there
-// meanwhile: he reads on, and presses nothing.
 export function SearchPaging({ found, of }: { found: ReturnType<typeof useFinds>; of: OutlineOf }) {
-  const { results, total, busy, error, more, offset } = found
-  const edge = useRef<HTMLDivElement>(null), next = useRef(more)
-  useLayoutEffect(() => { next.current = more })
-  const rest = !error && total !== null && offset + results.length < total
-  useEffect(() => {
-    const el = edge.current
-    if (!el || !rest || busy) return
-    const near = new IntersectionObserver((seen) => {
-      if (!seen.some((e) => e.isIntersecting)) return
-      near.disconnect()
-      next.current()
-    }, { root: scrollerOf(el.parentElement!), rootMargin: '0px 0px 100% 0px' })
-    near.observe(el)
-    return () => near.disconnect()
-  }, [rest, busy, results])
-  const wait = <Outlines of={of} rows={of === 'tile' ? 6 : 3} label="Loading more" />
-  if (error) return <NotLoaded line={results.length > 0} className="search-error" retry={more} meanwhile={results.length ? wait : <Outlines of={of} label="Searching" />}>{error}</NotLoaded>
-  return rest ? <div ref={edge}>{wait}</div> : null
+  const { results, total, busy, error, more, offset } = found, rows = of === 'tile' ? 6 : 3
+  if (error) return <NotLoaded line={results.length > 0} className="search-error" retry={more} meanwhile={results.length ? <Outlines of={of} rows={rows} label="Loading more" /> : <Outlines of={of} label="Searching" />}>{error}</NotLoaded>
+  return total !== null && offset + results.length < total ? <ReadsOn go={more} busy={busy} page={results} of={of} rows={rows} /> : null
 }
 
 type Open = (r: SearchResult) => void

@@ -66,8 +66,10 @@ test.skipIf(!ready)('as many mentions as the Inbox is given at most are counted 
     let given = MENTIONS_AT_MOST
     await p.route('**/client/inbox', async route => {
       const { mentions } = await (await route.fetch()).json(), one = mentions[0]
-      await route.fulfill({ json: { mentions: Array.from({ length: given }, (_, i) => ({ ...one, message: { ...one.message, id: String(BigInt(one.message.id) - BigInt(i)) } })) } })
+      await route.fulfill({ json: { ...(given === MENTIONS_AT_MOST && { next: one.message.id }), mentions: Array.from({ length: given }, (_, i) => ({ ...one, message: { ...one.message, id: String(BigInt(one.message.id) - BigInt(i)) } })) } })
     })
+    // The older ones are on their way.
+    await p.route('**/client/inbox?before=*', () => {})
     const counted = async (words: string) => {
       await f.go(p, `#/c/${f.demo.website.id}`)
       await p.keyboard.press('Control+i')

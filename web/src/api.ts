@@ -1086,7 +1086,11 @@ export const api = {
   machineServices: (machine: string) => call<{ services: MachineService[] }>(`/client/machines/${encodeURIComponent(machine)}/services`),
   serviceLog: (unit: string) => call<{ lines: LogLine[] }>(`/client/services/${encodeURIComponent(unit)}/log`),
   serviceControl: (unit: string, verb: ServiceVerb) => call<{ services: Service[]; outcome?: ServiceOutcome }>(`/client/services/${encodeURIComponent(unit)}/${verb}`, { method: 'POST', limit: 120_000 }),
-  inbox: (scope?: { channelId: string } | { guildId: string }) => call<{ mentions: Mention[]; /** Of one chat: the messages its red number counts. */ counted?: string[] }>(`/client/inbox${scope ? '?' + new URLSearchParams('channelId' in scope ? { channel_id:scope.channelId } : { guild_id:scope.guildId }) : ''}`),
+  /** `next`: there are older ones, before this one. `limit`: as many as he had read on to. */
+  inbox: (scope?: { channelId: string } | { guildId: string }, { before, limit }: { before?: string; limit?: number } = {}) => {
+    const query = new URLSearchParams({ ...(scope && ('channelId' in scope ? { channel_id: scope.channelId } : { guild_id: scope.guildId })), ...(before && { before }), ...(limit && { limit: String(limit) }) })
+    return call<{ mentions: Mention[]; next?: string; /** Of one chat: the messages its red number counts. */ counted?: string[] }>(`/client/inbox${query.size ? `?${query}` : ''}`)
+  },
   // Mentions he dismissed leave his list and counts for good, on every device; restore brings them
   // back (Undo). The answer has the ids touched and the unread mention counts as they are now.
   dismissMentions: (messageIds: string[], restore = false) => repeated<{ message_ids: string[]; mentions: Record<string, number> }>(`/client/mentions/${restore ? 'restore' : 'dismiss'}`, { method: 'POST', json: { message_ids: messageIds } }, { thing: '/client/mentions' }),

@@ -14,6 +14,7 @@ const READERS: Array<[why: string, places: string[]]> = [
   ['a list that is read again, and the answer asked for before is left; what it showed stands meanwhile', [
     'Panels.tsx: useMentions > access',
     'Panels.tsx: useMentions > current',
+    'Panels.tsx: useMentions > readOn > current',
     'Finds.tsx: useFinds',
     'pin-news.ts: usePins',
     'store.ts: loadOverview',

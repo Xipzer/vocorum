@@ -94,6 +94,7 @@ import { agentless } from './ConnectComputer.tsx'
 import { Empty } from './Empty.tsx'
 import { Outline, Unread } from './LoadingRows.tsx'
 import { HeadUnread, Outlines, type OutlineOf } from './Outlines.tsx'
+import { ReadsOn } from './ReadsOn.tsx'
 import { known, refused } from './known.ts'
 import { readItem, W } from './menu-words.ts'
 import { FormError } from './ErrorNote.tsx'
@@ -703,13 +704,17 @@ const asHad = (had: Mention[] | null, read: Mention[]) => {
 function useMentions(guildId?: string, channelId?: string) {
   // The list is asked for again by the one; what he dismisses, and its Undo, stands on the other.
   const access = useStore(d => d.accessVersion), grant = useGrant(channelId ?? guildId), granted = grantGuard(channelId ?? guildId)
-  const place = `${channelId ?? ''}/${guildId ?? ''}`
+  const place = `${channelId ?? ''}/${guildId ?? ''}`, placeNow = useRef(place)
+  placeNow.current = place
   const [read, setMentions] = useState<Mention[] | null>(() => mentionLists.get(place) ?? null)
   // The rows stand while they are read again, without those of a chat the hub no longer lets him read.
   const chats = useStore((d) => (d.keptAt === undefined ? d.state : null), sameShown)
   const mentions = useMemo(() => (read && chats && !read.every(m => readable(store.channel(m.channel.id))) ? read.filter(m => readable(store.channel(m.channel.id))) : read), [read, chats])
   useEffect(() => { if (mentions) mentionLists.set(place, mentions, [...new Set(mentions.map((m) => m.channel.id))]) }, [mentions])
   const [failure, setError] = useState<string | null>(null)
+  // Older ones than these, and whether they are on their way.
+  const [next, setNext] = useState<string>()
+  const [readingOn, setReadingOn] = useState(false)
   // The rows he has say enough while the app itself says that the hub is away.
   const away = useAwaySaid(), error = away && mentions?.length ? null : failure
   const seen = useStore((d) => d.seen)
@@ -731,7 +736,7 @@ function useMentions(guildId?: string, channelId?: string) {
   const forget = (items: Mention[]) => {
     for (const m of items) if (mine(m)) targets.current.delete(m.message.id)
   }
-  const listed = useRef(mentions)
+  const listed = useRef(mentions), scope = channelId ? { channelId } : guildId ? { guildId } : undefined
   useLayoutEffect(() => { listed.current = mentions }, [mentions])
   // The listing is his, for this place: another person or place starts from none, before painting.
   // A new grant for him (a reconnect) reads it again with the rows kept, as Discord's inbox does,
@@ -739,6 +744,7 @@ function useMentions(guildId?: string, channelId?: string) {
   const viewer = useStore(d => d.viewerVersion)
   useLayoutEffect(() => {
     setMentions(mentionLists.get(place) ?? null)
+    setNext(undefined)
     setError(null)
   }, [viewer, place])
   // Its retry and any outstanding Undo belong to this grant.
@@ -757,15 +763,27 @@ function useMentions(guildId?: string, channelId?: string) {
     const dismissed = dismissedDuringRead.current = new Set([...queued.current.keys(), ...sending.current])
     if (!listed.current) setError(null)
     const current = () => live && access === store.data.accessVersion
-    api.inbox(channelId ? { channelId } : guildId ? { guildId } : undefined).then(r => {
+    const has = listed.current?.length ?? 0
+    api.inbox(scope, has > MENTIONS_AT_MOST ? { limit: has } : {}).then(r => {
       if (!current()) return
       setMentions(had => asHad(had, r.mentions.filter(m => !dismissed.has(m.message.id))))
+      setNext(r.next)
       setError(null)
     }, (e: Error) => { if (current()) setError(couldNotRead("Couldn't load your mentions.", e)) }).finally(() => {
       if (dismissedDuringRead.current === dismissed) dismissedDuringRead.current = null
     })
     return () => { live = false }
   }, [access, guildId, channelId, again])
+  const readOn = () => {
+    if (!next || readingOn) return
+    const current = () => access === store.data.accessVersion && place === placeNow.current
+    setReadingOn(true)
+    api.inbox(scope, { before: next }).then(r => {
+      if (!current()) return
+      setMentions(had => had && [...had, ...r.mentions.filter(m => !queued.current.has(m.message.id) && !sending.current.has(m.message.id) && !had.some(h => h.message.id === m.message.id))])
+      setNext(r.next)
+    }, (e: Error) => { if (current()) setError(couldNotRead("Couldn't load your mentions.", e)) }).finally(() => setReadingOn(false))
+  }
   // Dismissed on another of his devices: gone here too. Taken back there: read again.
   useEffect(() => {
     let arrived: ReturnType<typeof setTimeout> | undefined
@@ -891,7 +909,8 @@ function useMentions(guildId?: string, channelId?: string) {
     count(back, 1)
     write(back, true)
   }
-  return { list, error, unread, canDismiss, dismiss, restore, canUndo, forget, retry: () => setAgain(n => n + 1) }
+  return { list, error, unread, canDismiss, dismiss, restore, canUndo, forget, retry: () => setAgain(n => n + 1),
+    more: Boolean(next), foot: next && !error ? <ReadsOn go={readOn} busy={readingOn} page={mentions} of="mention" /> : null }
 }
 
 // A mention's right-click menu, as Discord's: Copy Text, Mark As Read or Mark Unread, Jump, and Dismiss
@@ -981,11 +1000,11 @@ function MentionRow({ m, unread, onJump, showServer, onDismiss }: { m: Mention; 
 }
 
 export function ChatMentions({ channelId, onClose, onJump }: { channelId: string; onClose: () => void; onJump: Jump }) {
-  const { list, error, unread, retry } = useMentions(undefined, channelId)
+  const { list, error, unread, retry, foot } = useMentions(undefined, channelId)
   const body = useRef<HTMLDivElement>(null)
   useRowsGlide(body)
   return <Panel title="Mentions here" icon="at" count={list?.length} onClose={onClose}>
-    <div ref={body} className="panel-body">{error && <NotLoaded line={Boolean(list?.length)} reads={retry} meanwhile={list?.length ? null : <Outlines of="mention" label="Loading mentions" />}>{error}</NotLoaded>}{!list ? !error && <Outlines of="mention" label="Loading mentions" /> : !list.length ? !error && <Empty icon="at" title="No mentions in this chat"/> : list.map(m => <MentionRow key={m.message.id} m={m} unread={unread(m)} onJump={onJump}/>)}</div>
+    <div ref={body} className="panel-body">{error && <NotLoaded line={Boolean(list?.length)} reads={retry} meanwhile={list?.length ? null : <Outlines of="mention" label="Loading mentions" />}>{error}</NotLoaded>}{!list ? !error && <Outlines of="mention" label="Loading mentions" /> : !list.length ? !error && <Empty icon="at" title="No mentions in this chat"/> : list.map(m => <MentionRow key={m.message.id} m={m} unread={unread(m)} onJump={onJump}/>)}{foot}</div>
   </Panel>
 }
 
@@ -1287,6 +1306,7 @@ function CompactMentions({ source, onJump, only, setOnly, hidden: filteredOut }:
               </button>
             </p>
           )}
+          {source.foot}
         </div>
       </StillRows>
       {undo?.toast && <PanelNotice text={`Cleared ${undo.count} old FYI ${undo.count === 1 ? 'mention' : 'mentions'}`} undo={back} offer={undoOffer} />}
@@ -1455,15 +1475,16 @@ function MentionCards({ list, onJump, unread, onDismiss, place }: { list: Mentio
 
 function Unreads({ chats, onJump }: { chats: Channel[]; onJump: Jump }) {
   const { failed, retry } = useUnreadFailed()
-  const cards = useFirstRows(true, Math.min(chats.length, UNREAD_CHATS), 0, CARD_LOW)
+  const [most, setMost] = useState(UNREAD_CHATS)
+  const cards = useFirstRows(true, Math.min(chats.length, most), 0, CARD_LOW)
   if (!chats.length) return <Empty done icon="check" title="No unread messages">Chats with messages you have not read show here.</Empty>
   return (
     <>
       {failed && <NotLoaded line reads={retry} meanwhile={null}>Couldn't load the unread messages.</NotLoaded>}
-      {chats.slice(0, Math.min(cards, UNREAD_CHATS)).map((c) => (
+      {chats.slice(0, Math.min(cards, most)).map((c) => (
         <UnreadChat key={c.id} channel={c} onJump={onJump} />
       ))}
-      {chats.length > UNREAD_CHATS && cards >= UNREAD_CHATS && <p className="panel-note">{`${chats.length - UNREAD_CHATS} more ${chats.length - UNREAD_CHATS === 1 ? 'chat' : 'chats'} with unread messages`}</p>}
+      {chats.length > most && cards >= most && <ReadsOn go={() => setMost(n => n + UNREAD_CHATS)} busy={false} page={most} of="card" />}
     </>
   )
 }
@@ -1855,6 +1876,7 @@ export function InboxPanel({ onClose, onJump, onOpen, onForm, guildId, start, op
       </>}
       {activity.length > 0 && <div className="panel-section notif-section">Recent Activity</div>}
       {activity.slice(0, rows).map(a => a.node)}
+      {!held && !reading && source.foot}
       {drawn.mentions && !!list?.length && !visible?.length && <p className="panel-note">No mentions match your filters.</p>}
       {held ? null : reading ? <>
         <Outlines of="notice" bare={activity.length > 0} label="Loading inbox" />
@@ -1927,7 +1949,7 @@ export function InboxPanel({ onClose, onJump, onOpen, onForm, guildId, start, op
       : tab === 'reminders' ? <StillRows className="panel-body" {...inboxRows}>{reminders.length ? <PlanList label="Reminders">{[...due, ...upcoming].map(r => <ReminderRow key={r.id} reminder={r} due={isDue(r)} onJump={onJump} onOpen={onOpen} />)}</PlanList> : listStatus('reminders') ?? <Empty icon="clock" title="No reminders">Reminders you set on a message show here.</Empty>}</StillRows>
       : tab === 'mentions' && !visible ? <div className="panel-body" {...liveRows}><InboxRead error={error} retry={source.retry} /></div>
       : tab === 'mentions' && compact ? <CompactMentions source={{ ...source, list: visible }} only={only} setOnly={setOnly} onJump={onJump} hidden={hidden} />
-        : tab === 'mentions' ? <StillRows className="panel-body" ref={mentionBody} {...inboxRows}>{error && <InboxRead line error={error} retry={source.retry} />}{hidden ? <Empty icon="at" title="No mentions match your filters" /> : <MentionCards list={visible ?? []} place={returning.current?.id} onJump={jumpFromCard} unread={unread} onDismiss={dismissHere} />}</StillRows> : tab === 'unreads' ? (
+        : tab === 'mentions' ? <StillRows className="panel-body" ref={mentionBody} {...inboxRows}>{error && <InboxRead line error={error} retry={source.retry} />}{hidden ? <Empty icon="at" title="No mentions match your filters" /> : <MentionCards list={visible ?? []} place={returning.current?.id} onJump={jumpFromCard} unread={unread} onDismiss={dismissHere} />}{source.foot}</StillRows> : tab === 'unreads' ? (
           <StillRows className="panel-body" {...inboxRows}>
           <Unreads chats={chats} onJump={onJump} />
         </StillRows>
@@ -1962,10 +1984,11 @@ export function InboxPanel({ onClose, onJump, onOpen, onForm, guildId, start, op
           {notifications && !!list?.length && !visible?.length && <p className="panel-note">No mentions match your filters.</p>}
           {(visible?.length ?? 0) > 0 && (
             <h3 className="db-list-head">
-              Mentions <span className="num">{visible!.length}{(list?.length ?? 0) >= MENTIONS_AT_MOST ? '+' : ''}</span>
+              Mentions <span className="num">{visible!.length}{source.more ? '+' : ''}</span>
             </h3>
         )}
           {desktop && visible?.length ? <MentionCards list={visible} onJump={onJump} unread={unread} onDismiss={dismissHere} /> : visible?.map((m) => <MentionRow key={m.message.id} m={m} unread={unread(m)} onJump={onJump} showServer {...(canDismiss && { onDismiss: dismiss })} />)}
+          {source.foot}
           {readNote}
         {bookmarks.length > 0 && <PlanList title="Bookmarks" n={bookmarks.length}>{bookmarks.map((b) => <BookmarkRow key={b.message.id} bookmark={b} onJump={onJump} />)}</PlanList>}
         {!readNote && failed && listStatus(failed, !blank)}

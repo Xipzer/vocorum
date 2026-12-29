@@ -1,7 +1,7 @@
 // Code by ~Xipzer
 import { MessageType } from 'discord-api-types/v10'
 import { getMessageVisibleText } from 'discord-digital-twin/src'
-import { compareSnowflakes } from 'discord-digital-twin/src/snowflake'
+import { compareSnowflakes, snowflakeDate } from 'discord-digital-twin/src/snowflake'
 import type { InStatement, InValue } from './sqlite.ts'
 import type { Hub } from './hub.ts'
 import { mediaType } from './media-type.ts'
@@ -651,17 +651,20 @@ export class SearchIndex {
     return { found, sizes: new Map(rows.map((r) => [String(r['id']), Number(r['n'])] as const)) }
   }
 
-  async mentions(userId: string, channels: Set<string>, read: Record<string, string>, { days = 14, limit = MENTIONS_AT_MOST }: { days?: number; limit?: number } = {}) {
+  async mentions(userId: string, channels: Set<string>, read: Record<string, string>, { days = 14, limit = MENTIONS_AT_MOST, before }: { days?: number; limit?: number;   before?: string } = {}) {
     await this.settle()
+
+    const from = before === undefined ? null : Number((await this.db.execute({ sql: 'SELECT ts FROM message_mentions WHERE user_id = ? AND message_id = ?', args: [userId, before] })).rows[0]?.['ts'] ?? snowflakeDate(before).getTime())
     const rows = await this.db.execute({
-      sql: `SELECT message_id, channel_id, ts FROM message_mentions WHERE user_id = ? AND channel_id IN (SELECT value FROM json_each(?)) AND ${NOT_CARRIER} AND ${NOT_DISMISSED} ORDER BY ts DESC`,
-      args: [userId, JSON.stringify([...channels])],
+      sql: `SELECT message_id, channel_id, ts FROM message_mentions WHERE user_id = ? AND channel_id IN (SELECT value FROM json_each(?)) AND ${NOT_CARRIER} AND ${NOT_DISMISSED}
+        ${from === null ? '' : 'AND (ts < ? OR (ts = ? AND message_id < ?))'} ORDER BY ts DESC, message_id DESC`,
+      args: [userId, JSON.stringify([...channels]), ...(from === null ? [] : [from, from, before!])],
     })
     const since = Date.now() - days * DAY
-    return rows.rows
+    const found = rows.rows
       .map((r) => ({ messageId: String(r['message_id']), channelId: String(r['channel_id']), ts: Number(r['ts']) }))
       .filter((m) => compareSnowflakes(m.messageId, read[m.channelId] ?? '') > 0 || m.ts >= since)
-      .slice(0, limit)
+    return { mentions: found.slice(0, limit), more: found.length > limit }
   }
 
   async mentionCounts(userId: string, read: Record<string, string>, channels: Set<string>, upTo?: ReadonlyMap<string, string | null>, just?: string[]): Promise<Record<string, number>> {
