@@ -700,7 +700,9 @@ export const whenListRests = (list: HTMLElement, run: () => void) => {
   else run()
 }
 
-/** With another `of` it is another list (a server's, what a word finds): nothing is held in it of where the one before stood. */
+/** Another list stands in it now, where it is to stand: nothing is held in it of where the one before stood. */
+export const otherList = (scroller: HTMLElement) => holders.get(scroller)?.again()
+/** With another `of` it is another list (a server's, what a word finds). */
 export function useOtherList(scroller: RefObject<HTMLElement | null>, of: string) {
-  useLayoutEffect(() => { if (scroller.current) holders.get(scroller.current)?.again() }, [of])
+  useLayoutEffect(() => { if (scroller.current) otherList(scroller.current) }, [of])
 }

@@ -447,7 +447,7 @@ export function RolesPage({ state }: { state: HubState }) {
   const [creating, setCreating] = useState(false)
   // The order he asked for, shown until the hub has answered.
   const [moving, setMoving] = useState<string[] | null>(null)
-  const [editing, setEditing] = useState<string | null>(null)
+  const [editing, setEditing] = useKept<string | null>('role open', null)
   // Where there is no room beside the list for more, a role is a page over it, and the list stays as it is.
   const roomy = useRoomy()
   useRowsGlide(panel, roomy && editing)
@@ -512,12 +512,14 @@ export function RolesPage({ state }: { state: HubState }) {
     onStep: (id, by) => { const role = list.find((r) => r.id === id), other = role && next(role, by); if (other) swap(role, other) },
   })
   const tip = useTip('order', !roomy && Boolean(together) && ctx.canRoles && list.filter(ctx.manageable).length > 1)
+  // By the store: a role just made is open before this page is drawn with it.
+  const lost = editing !== null && !store.data.state?.roles?.[ctx.guild.id]?.some((r) => r.id === editing)
+  useLayoutEffect(() => { if (lost) { editorReturn.back(); setEditing(null) } }, [lost])
   if (ctx.guild.id !== origin.guild || !origin.viewer()) return <Page title="Roles"><p className="settings-note">Server changed. Reopen settings to manage roles.</p></Page>
   const doomed = deleting && ctx.roles.find(r => r.id === deleting.id)
   if (deleting && (!writable || !doomed || !sameRole(doomed, deleting) || !ctx.manageable(doomed))) setDeleting(null)
   else if (deleting && doomed && doomed !== deleting) setDeleting(doomed)
   const role = editing ? ctx.roles.find((r) => r.id === editing) : undefined
-  if (editing && !role) { editorReturn.back(); setEditing(null) }
   const editor = role && <RoleEditor key={role.id} state={state} ctx={ctx} role={role} onBack={() => { editorReturn.back(); setEditing(null) }} />
   if (editor && roomy) return editor
   const count = (r: Role) => ctx.members.filter((m) => m.roles.includes(r.id)).length
@@ -726,12 +728,12 @@ function InvitePerson({ ctx, state, first }: { ctx: GuildCtx; state: HubState; f
   const viewer = store.viewerGuard()
   const access = useStore(d => d.viewerVersion ?? 0)
   const progress = useContext(InvitePending)
-  const [open, setOpen] = useState(false)
+  const [open, setOpen] = useKept('invite open', false)
   // Not as a phone's page slides in: the keyboard would rise under it.
   const [typing, setTyping] = useState(true)
-  const [draft, setDraft] = useState<InviteDraft>({ username: '', display: '' })
+  const [draft, setDraft] = useState<InviteDraft>(() => inviteDrafts.get(audience) ?? { username: '', display: '' })
   const { username, display } = draft
-  const [many, setMany] = useState(1)
+  const [many, setMany] = useKept('invite places', 1)
   const edit = (next: InviteDraft) => {
     inviteDrafts.set(audience, next)
     setDraft(next)

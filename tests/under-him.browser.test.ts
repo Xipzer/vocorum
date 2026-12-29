@@ -60,6 +60,21 @@ test.skipIf(!behaviour)('so does a forum, with a post begun in it, and a thread 
   } finally { await p.context().close() }
 }, 60_000)
 
+test.skipIf(!behaviour)('and one deleted while Settings lies over it does not come back as he closes them', async () => {
+  const barn = await make('barn'), p = await f.page()
+  try {
+    await f.go(p, `#/c/${barn.id}`)
+    await p.keyboard.press('Control+,')
+    await p.getByRole('dialog', { name: 'User Settings' }).waitFor()
+    await drop(barn.id)
+    await expect.poll(async () => at(p)).toBe(`#/c/${await first()}`)
+    await p.keyboard.press('Escape')
+    await p.getByRole('dialog', { name: 'User Settings' }).waitFor({ state: 'detached' })
+    await p.locator('.composer textarea').waitFor()
+    expect(await at(p)).toBe(`#/c/${await first()}`)
+  } finally { await p.context().close() }
+}, 60_000)
+
 test.skipIf(!behaviour)('one he deletes himself is left without a word of it', async () => {
   const shed = await make('shed'), p = await f.page()
   try {
@@ -163,5 +178,28 @@ test.skipIf(!behaviour)('a thread at the side covers a window made as narrow as 
     expect(await panel.boundingBox()).toMatchObject({ x: 0, width: 480 })
     await wide(p)
     expect((await panel.boundingBox())!.width).toBeLessThan(700)
+  } finally { await p.context().close() }
+}, 60_000)
+
+test.skipIf(!behaviour)('a role and a half typed invite are still open as the window is made narrow and wide', async () => {
+  const p = await f.page()
+  await owner.json(`/client/guilds/${guild}/roles`, { method: 'POST', json: { name: 'Pickers' } })
+  try {
+    await f.go(p, `#/c/${f.demo.kimaki.id}`)
+    await p.locator('.side-title').click()
+    await p.getByRole('menuitem', { name: 'Invite to Server' }).click()
+    const name = p.getByPlaceholder('sam')
+    await name.fill('quinn')
+    for (const width of [480, 1440]) {
+      await p.setViewportSize({ width, height: 900 })
+      await expect.poll(() => name.inputValue()).toBe('quinn')
+    }
+    await p.locator('.settings-nav-item', { hasText: /^Roles$/ }).click()
+    await p.locator('.settings-layer').getByRole('button', { name: 'Edit Pickers' }).click()
+    const role = p.locator('.settings-layer').getByRole('textbox', { name: 'Role Name' })
+    for (const width of [1440, 480, 1440]) {
+      await p.setViewportSize({ width, height: 900 })
+      await expect.poll(() => role.inputValue()).toBe('Pickers')
+    }
   } finally { await p.context().close() }
 }, 60_000)

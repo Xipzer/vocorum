@@ -10,6 +10,7 @@ import { Icon, type IconName } from './icons.tsx'
 import { accentInk } from './accent.ts'
 import { cardGrows } from './card-grows.ts'
 import { useRowsGlide } from './rows-glide.ts'
+import { otherList } from './scroll-anchor.ts'
 import { scrollerOf } from './scroller.ts'
 import { focusNow, openerNow, useBackEntry } from './layers.ts'
 import { away } from './gesture.ts'
@@ -62,7 +63,10 @@ export function useEditorReturn() {
     const at = left.current
     if (!at?.back) return
     left.current = null
-    if (at.scroller?.isConnected) at.scroller.scrollTop = at.top
+    if (at.scroller?.isConnected) {
+      at.scroller.scrollTop = at.top
+      otherList(at.scroller)
+    }
     const opener = at.opener && openerNow(at.opener)
     const active = document.activeElement
     if (opener && (!active || active === document.body || !active.isConnected)) opener.focus({ preventScroll: true })
