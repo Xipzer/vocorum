@@ -42,6 +42,24 @@ test.skipIf(!behaviour).each(['desktop', 'phone'] as const)('a chat deleted unde
   } finally { await p.context().close() }
 }, 60_000)
 
+test.skipIf(!behaviour)('so does a forum, with a post begun in it, and a thread with its Workspace open', async () => {
+  const forum = await make('plans', { type: 15 }), field = await make('field'), p = await f.page()
+  const thread = await (await f.demo.bot.channels.fetch(field.id) as unknown as typeof f.demo.kimaki).threads.create({ name: 'Fence it in' })
+  try {
+    await f.go(p, `#/c/${forum.id}`)
+    await p.getByRole('button', { name: /New Post/i }).first().click()
+    await p.keyboard.type('A title')
+    await drop(forum.id)
+    await expect.poll(async () => at(p)).toBe(`#/c/${await first()}`)
+    await pill(p).waitFor()
+    await f.go(p, `#/c/${thread.id}`)
+    await p.locator('.chat-header').getByRole('button', { name: 'Workspace' }).first().click()
+    await expect.poll(() => at(p)).toContain('?w=')
+    await thread.delete()
+    await expect.poll(() => at(p)).toBe(`#/c/${field.id}`)
+  } finally { await p.context().close() }
+}, 60_000)
+
 test.skipIf(!behaviour)('one he deletes himself is left without a word of it', async () => {
   const shed = await make('shed'), p = await f.page()
   try {
@@ -87,6 +105,26 @@ test.skipIf(!behaviour)('a category deleted elsewhere leaves the list, with the 
     await drop(yard.id)
     await head.waitFor({ state: 'detached' })
     for (const name of ['gate', 'fence']) await p.locator('.sidebar .channel', { hasText: name }).waitFor()
+  } finally { await p.context().close() }
+}, 60_000)
+
+test.skipIf(!behaviour)('a channel deleted while he drags it leaves no line in the list, wherever he lets go', async () => {
+  const plot = await make('plot'), p = await f.page()
+  await make('path')
+  try {
+    await f.go(p, `#/c/${f.demo.kimaki.id}`)
+    const row = p.locator('.sidebar .channel', { hasText: 'plot' }), at = (await row.boundingBox())!
+    const line = p.locator('.sidebar :is(.drop-before, .drop-after)')
+    await p.mouse.move(at.x + 40, at.y + 10)
+    await p.mouse.down()
+    await p.mouse.move(at.x + 40, at.y - 40, { steps: 8 })
+    await line.first().waitFor()
+    await drop(plot.id)
+    await row.waitFor({ state: 'detached' })
+    await line.first().waitFor({ state: 'detached' })
+    await p.mouse.move(900, 400, { steps: 4 })
+    await p.mouse.up()
+    expect(await line.count()).toBe(0)
   } finally { await p.context().close() }
 }, 60_000)
 

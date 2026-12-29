@@ -2351,6 +2351,9 @@ function SidebarView({ state, current, coming, open, onOpen: openLatest, ctx, gu
   const [drop, setDrop] = useState<{ id: string; after: boolean } | null>(null)
   const ended = () => (setDrag(null), setDrop(null))
   useLayoutEffect(() => { ended() }, [scope, arrange, menuGrant])
+  // Deleted under the pointer: a row that is gone says nothing as it is let go, and its line stayed in the list.
+  const lost = drag && !byId(state.channels, drag.id)
+  useLayoutEffect(() => { if (lost) ended() }, [lost])
   // One for each channel's object: a row that did not change keeps its own.
   const sources = useMemo(() => new WeakMap<Channel, React.HTMLAttributes<HTMLElement>>(), [])
   const source = (c: Channel) => {
@@ -3786,7 +3789,7 @@ function Main() {
   const takenAway = useStore(d => d.withdrawn)
   useLayoutEffect(() => {
     const to = current && takenAway?.[current]
-    if (!to || !store.channel(to) || location.hash !== `#/c/${current}`) return
+    if (!to || !store.channel(to) || /^#\/c\/(\d+)/.exec(location.hash)?.[1] !== current) return
     notPressed()
     if (entries.at > entries.first && entryRoutes.get(entries.at - 1) === to) return history.back()
     history.replaceState(history.state, '', `#/c/${to}`)

@@ -3586,10 +3586,12 @@ class Store {
     for (const c of [...before.channels, ...before.threads]) {
       if (listed.has(c.id) || !(checked.has('*') || (c.guild_id !== undefined && checked.has(c.guild_id)))) continue
       gone[c.id] = c.parent_id && THREAD_TYPES.has(c.type) && listed.has(c.parent_id) ? c.parent_id : null
-      if (this.shown.has(c.id)) open = true
+      if (this.isOn(c.id)) open = true
     }
     if (Object.keys(gone).length) this.leave(gone, isGuest(after) || !open)
   }
+  /** It is open before him: its messages, or a forum or a voice channel, which have none. */
+  private isOn(id: string) { return this.shown.has(id) || (typeof location !== 'undefined' && /^#\/c\/(\d+)/.exec(location.hash)?.[1] === id) }
   private leave(gone: Record<string, string | null>, quietly: boolean) {
     this.set({ withdrawn: gone })
     if (!quietly) this.fail('That conversation is no longer available to you.')
@@ -4287,7 +4289,7 @@ class Store {
         this.taken.set(d.id, this.losses(d.id) + 1)
         const state = this.data.state, gone = this.channel(d.id)
         // His own is left by who deletes it (Settings). Under another's hand, or an agent's, he is taken on as from one withdrawn.
-        if (gone && !this.deleting.has(d.id) && this.shown.has(d.id)) this.leave({ [d.id]: this.chatAfter(gone) }, isGuest(state!))
+        if (gone && !this.deleting.has(d.id) && this.isOn(d.id)) this.leave({ [d.id]: this.chatAfter(gone) }, isGuest(state!))
         if (state) this.set({ state: {
           ...state,
           channels: state.channels.filter(c => c.id !== d.id),
