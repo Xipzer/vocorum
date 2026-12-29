@@ -6,6 +6,7 @@
 
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Locator, Page } from 'playwright-core'
+import { snowflake } from '../src/config.ts'
 import { behaviour, ready, startFold, still, stills, type Fold } from './fold-kit.ts'
 
 let f: Fold
@@ -46,6 +47,24 @@ test.skipIf(!behaviour)('the list: Vocorum commands under their own heading, abo
   // No services on this hub: /services has nothing to show and is not offered.
   await box(p).fill('/serv')
   await expect.poll(() => list(p).count()).toBe(0)
+  await p.context().close()
+}, 60_000)
+
+test.skipIf(!behaviour)('a direct chat can be muted by a command and offers no level, as its bell', async () => {
+  const p = await chat()
+  const id = snowflake()
+  await f.hub.twin.prisma.user.create({ data: { id, username: 'robin', bot: false } })
+  await f.hub.twin.prisma.guildMember.create({ data: { guildId: f.demo.website.guildId, userId: id } })
+  await f.hub.events.flush()
+  const dm = await p.evaluate(async (user_id) => (await (await fetch('/client/dms', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ user_id }) })).json()).id as string, id)
+  expect(dm).toBeTruthy()
+  await f.go(p, `#/c/${dm}`)
+  await box(p).waitFor()
+  await box(p).fill('/')
+  await list(p).getByRole('option').first().waitFor()
+  const all = await names(p)
+  expect(all).toContain('/mute')
+  expect(all).not.toContain('/notifications')
   await p.context().close()
 }, 60_000)
 

@@ -27,7 +27,7 @@ import { remindOptions, remindSaid, remindTime } from './remind.ts'
 import { STATE_WORDS } from './state-words.ts'
 import { Said } from './Unheard.tsx'
 import { wasDoing } from './unheard.ts'
-import { agentTalks, authorName, machineOf, snowflakeGt, store, THREAD_TYPES, useLasts, useLinkedSessions, useStore } from './store.ts'
+import { agentTalks, authorName, isDm, machineOf, snowflakeGt, store, THREAD_TYPES, useLasts, useLinkedSessions, useStore } from './store.ts'
 import { toReminder, type NotifyLevel } from './api.ts'
 import { useWorkspaceItems, useWorkspaceRead, type WorkspaceItem } from './workspace-items.ts'
 import { openItemInWorkspace, openSiteInWorkspace } from './board-route.ts'
@@ -470,9 +470,9 @@ export const VOCORUM_COMMANDS: VocorumCommand[] = [
       store.notice('Marked as read')
     },
   }),
-  define({ name: 'threads', description: 'Active threads here, newest first', icon: 'thread', offered: (id) => chatOf(id)?.type !== 1 && chatOf(id)?.type !== 3, Card: ThreadsCard }),
+  define({ name: 'threads', description: 'Active threads here, newest first', icon: 'thread', offered: (id) => !isDm(chatOf(id)), Card: ThreadsCard }),
   define({ name: 'mute', description: 'Mute this chat for a while, or unmute it', icon: 'silent', Card: MuteCard }),
-  define({ name: 'notifications', description: 'What notifies you in this chat', icon: 'bell', Card: NotificationsCard }),
+  define({ name: 'notifications', description: 'What notifies you in this chat', icon: 'bell', offered: (id) => !isDm(chatOf(id)), Card: NotificationsCard }),
   define({ name: 'remind', description: 'Remind me of this chat later', icon: 'clock', offered: () => store.data.reminders !== null, Card: RemindCard }),
   define({ name: 'members', description: 'Who is in this chat', icon: 'members', run: ({ channelId }) => sessionActions.members?.(channelId) }),
   define({ name: 'scheduled', description: 'Messages scheduled to post here', icon: 'calendar', offered: () => store.data.reminders !== null, run: ({ channelId }) => sessionActions.scheduled?.(channelId) }),
