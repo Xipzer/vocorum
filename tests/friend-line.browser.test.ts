@@ -5,6 +5,7 @@ import type { Locator, Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { atRest, ready, startFold, still, type Fold, type Size } from './fold-kit.ts'
 import { weakInk } from './contrast-kit.ts'
+import { holdRow } from './hold-kit.ts'
 import { side, type Side } from './connect-kit.ts'
 import { waitFor } from './helpers.ts'
 import { fakeRelay } from './pass-kit.ts'
@@ -18,6 +19,7 @@ const JOBS: Record<string, object> = {
   answered: { id: 'a1', name: 'shop', side: 'gives', line: true, state: 'ended', question: true, what: 'Where is a price rounded, and is it tested?', answer: 'In cart.ts, line by line. There is a test for it.', why: null },
   changed: { id: 'a2', name: 'shop', side: 'gives', line: true, state: 'ended', what: 'Round the sum once and not each line', files: 4, back: true, why: null },
   asks: { id: 'a3', name: 'bakery', side: 'asks', line: true, state: 'ended', question: true, what: 'How do you round a price?', answer: 'Up from five, once for the whole sum.', why: null },
+  stopped: { id: 'a7', name: 'shop', side: 'gives', line: true, state: 'ended', what: 'Print every price', why: 'You stopped it' },
   works: { id: 'a4', name: 'shop', side: 'gives', line: true, state: 'open', what: 'Check that the shop still builds', why: null },
 }
 beforeAll(async () => {
@@ -98,6 +100,15 @@ test.skipIf(!ready).each(['phone', 'desktop'] as const)('on a %s: in his agentâ€
       expect(await linked.nth(1).getAttribute('data-opens')).toBe(chat)
     }
     await shot('thread')
+    // Held, or pressed with the other button, its name has the menu of his own agent's name, not the message's.
+    const menu = async (name: string) => {
+      await (phone ? holdRow(chip(p, name)) : chip(p, name).click({ button: 'right' }))
+      await p.locator('.sheet').getByText('Copy link').waitFor()
+      const all = await p.locator('.sheet').locator('.sheet-item, .menu-item').allInnerTexts()
+      await p.keyboard.press('Escape'); await p.locator('.sheet').waitFor({ state: 'detached' })
+      return all
+    }
+    expect(await menu('theirs')).toEqual(await menu('own'))
     // Its name leads to where it stands in the chat with him.
     await press(chip(p, 'theirs'))
     await row(p, 'asks').waitFor()
@@ -115,6 +126,8 @@ test.skipIf(!ready).each(['phone', 'desktop'] as const)('on a %s: in his agentâ€
     expect((await drawn(chip(p, 'asks'))).ink).toBe(own.ink)
     expect(await words(line(p, 'works'))).toBe('Robinâ€™s agent Check that the shop still builds')
     await line(p, 'works').getByRole('img', { name: 'At work' }).waitFor()
+    // One that was stopped says so.
+    expect(await words(line(p, 'stopped'))).toBe('Robinâ€™s agent You stopped it: Print every price')
     await shot('chat')
     await press(line(p, 'changed').getByRole('button'))
     await row(p, 'changed').getByText('Round the sum once and not each line').waitFor()

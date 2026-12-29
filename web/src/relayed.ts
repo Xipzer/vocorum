@@ -2,6 +2,7 @@
 // own bot, several taken together, a question of one or its answer. The work goes on between the agents there, so in the
 // chat it is one quiet line, as the steps are: who, and the first words. A press opens all of it (Chat.tsx).
 import type { Message } from './api.ts'
+import { cameToNothing, endedBy } from '../../src/connect-words.ts'
 import { FROM, mergedParts, threadOf } from '../../src/source-line.ts'
 import { momentAt } from './moment.ts'
 import { agentWords } from './text.ts'
@@ -41,8 +42,9 @@ export const repeats = (message: Message) => message.unsaid?.length === 0
 function friendLine(job: NonNullable<Message['friend_job']>): Relayed | null {
   const no = job.state === 'refused'
   if (job.held || !(job.line || no || (job.state === 'ended' && (job.question || job.taken)))) return null
-  const n = job.files ?? 0, what = job.what ?? '', why = job.why ?? 'It is over'
-  const first = job.state !== 'ended' && !no ? what : job.question && job.answer ? job.answer : no || job.question ? `${why}: ${what}` : job.line && n ? `Changed ${n} ${n === 1 ? 'file' : 'files'}` : what
+  const n = job.files ?? 0, what = job.what ?? '', early = endedBy(job.why), changed = job.line && n ? `Changed ${n} ${n === 1 ? 'file' : 'files'}` : null
+  const first = job.state !== 'ended' && !no ? what : job.question && job.answer ? job.answer : no || job.question ? cameToNothing(job.why, what)
+    : changed ? [early, changed].filter(Boolean).join('. ') : early ? cameToNothing(early, what) : what
   return { words: [what, job.question && job.answer].filter(Boolean).join('\n\n'), first }
 }
 

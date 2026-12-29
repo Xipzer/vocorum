@@ -246,13 +246,13 @@ div.steps {
   inset: 0;
   --row-reach: -2px 0;
 }
-/* Who it is from. Folded, a long name takes at most half of it. */
+/* Who it is from. Folded, a long name takes at most half of the chat's width: of its own line's a short word beside it would cut any name. */
 .steps > :is(.writer-thread, .writer-name) {
   flex: 0 1 auto;
 }
 .steps:not(.open) > :is(.writer-thread, .writer-name) {
   flex: none;
-  max-width: 50%;
+  max-width: max(50%, 50cqi - 48px);
 }
 /* All of it, in the voice of an opened relay (39-threads-popout-relay.css), beside the line's own words. */
 .relayed { display: grid; justify-items: start; gap: 4px; min-width: 0; padding: 2px 0 6px 20px; }

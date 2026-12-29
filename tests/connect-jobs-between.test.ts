@@ -150,7 +150,7 @@ test('the thread that asked has the answer as one line of the friend’s agent, 
   const m = (await said())!
   expect(m.content).toBe('For apples @123456789012345678\n\\-# from desk · thread 123456789012345678')
   expect(m.flags).toBe(4096)
-  expect(JSON.parse(m.extra!)).toEqual({ writer: { friend: { id: robin.friend().id, name: 'Sam', job: j.id } } })
+  expect(JSON.parse(m.extra!)).toEqual({ writer: { friend: { id: robin.friend().id, name: 'Sam', job: j.id, message: j.message } } })
   const { links } = await robin.device.json(`/client/channels/${thread}/links`)
   expect(links).toMatchObject([{ kind: 'friend', id: robin.friend().channel, name: 'Sam’s agent', count: 1 }])
   expect(robin.hub.sessions.links.counts()).toMatchObject({ [thread]: 1 })
@@ -244,6 +244,41 @@ test('Trusted may ask three questions at once, Normal one', { timeout: 60_000 },
   for (const j of [one, ...more]) await hand(`jobs/${j.id}/no`)
 })
 
+test('its own agent that ends a job is not told of it, and its thread has no line; one that Sam stops and one that is switched off have', { timeout: 60_000 }, async () => {
+  await fresh('trusted')
+  const { twin } = robin.hub, { id: thread } = await twin.prisma.channel.findFirstOrThrow({ where: { guildId: robin.t.config.guildId, type: 0 } })
+  const share = (await jobs(robin).folders(robin.friend())).folders.find((x) => x.name === 'shop')!, told: string[] = [], dispatch = robin.hub.queues.dispatch
+  robin.hub.queues.dispatch = ((...a: Parameters<typeof dispatch>) => { if (a[1] === 'FRIEND_JOB_SETTLED') told.push((a[2] as { id: string }).id); return dispatch.apply(robin.hub.queues, a) }) as typeof dispatch
+  const lines = async () => (await twin.prisma.message.findMany({ where: { channelId: thread, extra: { contains: '"friend"' } }, orderBy: { id: 'asc' } })).map((m) => m.content).filter((c) => /: look \d$/.test(c))
+  const begin = async (what: string, question = false) => { const j = await jobs(robin).begin(robin.friend(), share, what, { thread, machine: 'desk' }, question); if (!question) await waitFor(async () => (await jobs(robin).look(robin.friend(), j.id)).state === 'open'); return j }
+  try {
+    const one = await begin('look 1')
+    // The other side says that it is over before it answers the one who ended it, as a large folder takes its time.
+    const { rooms } = jobs(sam), real = rooms.ask.bind(rooms)
+    rooms.ask = (async (machine: string, what: string, q: Record<string, unknown>) => { if (what === 'changes') await new Promise((r) => setTimeout(r, 600)); return real(machine, what, q) }) as typeof rooms.ask
+    expect((await jobs(robin).finish(robin.friend(), one.id)).why).toBe('Done')
+    rooms.ask = real
+    expect(told).not.toContain(one.id)
+    // What it did can be read on this side too; what is the other's hand can't.
+    const at = `/client/friends/${robin.friend().id}/work/jobs/${one.id}`
+    expect((await robin.device.json(`${at}/record`)).entries.map((e: { what: string }) => e.what)).toEqual(['Asked for “shop”: look 1', 'Opened', 'Closed. Done'])
+    await expect(robin.device.json(`${at}/stop`, { method: 'POST', json: {} })).rejects.toThrow('404')
+    const two = await begin('look 2')
+    await hand(`jobs/${two.id}/stop`)
+    await waitFor(async () => (await lines()).includes('Sam stopped it: look 2'))
+    expect(told).toContain(two.id)
+    // His own agents off: what is out there ends on both sides, and the one that waits hears it.
+    const three = await begin('look 3')
+    await robin.device.json(`/client/friends/${robin.friend().id}/work/level`, { method: 'POST', json: { level: 'off' } })
+    await waitFor(async () => (await last()).state === 'ended')
+    expect(told).toContain(three.id)
+    expect((await lines()).filter((c) => !c.startsWith('Open now'))).toEqual(['Sam stopped it: look 2', 'It was switched off: look 3'])
+  } finally {
+    robin.hub.queues.dispatch = dispatch
+    await robin.device.json(`/client/friends/${robin.friend().id}/work/level`, { method: 'POST', json: { level: 'normal' } })
+  }
+})
+
 test('a day has 20 jobs on Normal and 100 on Trusted, and questions count apart', { timeout: 60_000 }, async () => {
   await fresh('normal')
   await jobs(robin).finish(robin.friend(), (await ask()).id)
@@ -251,7 +286,7 @@ test('a day has 20 jobs on Normal and 100 on Trusted, and questions count apart'
     all.clear()
     for (let i = 0; i < n; i++) all.set(`past-${i}`, { ...like, id: `past-${i}`, question, state: 'ended', asked: Date.now() - i })
   }
-  const why = async (question = false) => { const e = await ask(question).then((j) => jobs(robin).finish(robin.friend(), j.id).then(() => null), (x: Error) => x.message); return e && /often enough/.test(e) }
+  const why = async (question = false) => { const e = await ask(question).then((j) => jobs(robin).finish(robin.friend(), j.id).then(() => null), (x: Error) => x.message); return e && /no more from your agents today\. The next one can go in 24 hours/.test(e) }
   try {
     full(19, false); expect(await why()).toBeNull()
     full(20, false); expect(await why()).toBe(true)

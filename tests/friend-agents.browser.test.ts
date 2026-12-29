@@ -136,7 +136,7 @@ test.skipIf(!ready).each(['phone', 'desktop'] as const)('on a %s: a level, a fol
     await line(second).waitFor()
     expect(await p.locator('.message .approval').count()).toBe(0)
     expect((await line(first).innerText()).replace(/\s+/g, ' ').trim()).toBe(`Robin’s agent You said no: ${first}`)
-    expect((await line(second).innerText()).replace(/\s+/g, ' ').trim()).toBe(`Robin’s agent ${second}`)
+    expect((await line(second).innerText()).replace(/\s+/g, ' ').trim()).toBe(`Robin’s agent You stopped it: ${second}`)
     await shot('over')
     await line(second).getByRole('button').click({ position: { x: 6, y: 8 } })
     await card(second).getByText('The room is closed and empty.').waitFor()

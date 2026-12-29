@@ -4,6 +4,7 @@
 
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { api, ApiError, type MachineSummary, type Message } from '../api.ts'
+import { endedBy } from '../../../src/connect-words.ts'
 import { inSentence } from '../direction.ts'
 import { DestinationPicker } from '../DestinationPicker.tsx'
 import { Dialog } from '../Dialog.tsx'
@@ -223,7 +224,7 @@ function Question({ friend, job }: { friend: Friend | undefined; job: Partial<Fr
       <p className="friend-words" dir="auto">{job.what}</p>
       {job.state === 'asked' && draft === null && friend?.work?.answers && <p className="approval-note">Your agent would see only “<bdi>{job.name}</bdi>”.</p>}
       {job.state === 'open' && <><p className="approval-note" role="status"><WaitLine>Your agent is looking, for five minutes at most</WaitLine></p><p className="approval-note">It sees only “<bdi>{job.name}</bdi>”.</p></>}
-      {job.held && live && <p className="approval-note">{job.held}</p>}
+      {job.held && job.state === 'asked' && live && <p className="approval-note">{job.held}</p>}
       {draft !== null && <>
         <textarea className="settings-input" aria-label={`Your answer to ${who}’s agent`} dir="auto" rows={4} maxLength={2000} value={draft} onChange={(e) => write(e.target.value)} />
         {job.state === 'draft' && <p className="approval-note">{job.answer ? `Your agent wrote this. ${inSentence(who)} has not seen it yet.` : `Your agent has no answer${job.why ? `: ${job.why}` : ''}.`}</p>}
@@ -279,7 +280,7 @@ function Ended({ friend, job }: { friend: Friend; job: FriendJob }) {
     <div className={`approval${waits ? ' open' : ''}`} data-edge={waits ? 'waiting' : undefined}>
       <div className="approval-head"><Icon name="terminal" size={16} /><b>{jobTitle(job)}</b></div>
       <p className="friend-words" dir="auto">{job.what}</p>
-      <p className="approval-note">{`${job.why && job.why !== `${friend.name}’s agent was done` ? `${job.why}. ` : ''}${long[0]!.toUpperCase()}${long.slice(1)}, ${commands(job.commands)}.`}</p>
+      <p className="approval-note">{`${endedBy(job.why) ? `${job.why}. ` : ''}${long[0]!.toUpperCase()}${long.slice(1)}, ${commands(job.commands)}.`}</p>
       {(job.held || stand) && <p className="approval-note">{job.held ?? stand}</p>}
       {open && changes && changes.length > 0 && <ul className="approval-code friend-files">
         {changes.slice(0, 6).map((c) => <li key={c.file}><span>{c.file}</span><i>{c.how !== 'changed' && `${HOW[c.how]} `}{c.added ? <b className="diff-add">+{c.added}</b> : null}{c.removed ? <b className="diff-del">-{c.removed}</b> : null}</i></li>)}

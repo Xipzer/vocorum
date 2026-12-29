@@ -1036,7 +1036,7 @@ function RelayedLine({ message, said, ctx, open, onOpen, children }: { message: 
     <div className={`steps${open ? ' open' : ''}`} id={id} title={fullStamp(message.timestamp)}>
       <Icon name="chevron" size={14} />
       <button type="button" aria-expanded={open} aria-labelledby={id} onClick={(e) => unfold(e.currentTarget.parentElement!, () => onOpen(!open))} />
-      {writer?.friend ? <FriendWriter friend={writer.friend} /> : friend ? <AgentName friend><E>{name}</E></AgentName> : thread ? <WriterThread id={from!} at={said.at ?? momentOf(message.id)} ctx={ctx} /> : <AgentName><E>{name}</E></AgentName>}
+      {writer?.friend ? <FriendWriter friend={writer.friend} ctx={ctx} /> : friend ? <AgentName friend><E>{name}</E></AgentName> : thread ? <WriterThread id={from!} at={said.at ?? momentOf(message.id)} ctx={ctx} /> : <AgentName><E>{name}</E></AgentName>}
       {thread && several && <b>{several}</b>}
       {!open && <span className="what" dir="auto">{lineOf(words)}</span>}
       {atWork(job) && <AtWork />}

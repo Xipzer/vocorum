@@ -101,7 +101,9 @@ this hub's computer, for one job at a time (`src/connect-jobs.ts`), in a closed 
    (`.git`, hooks, scripts, `package.json`, `AGENTS.md` and others), and files he changed as well while the job ran.
 6. For a week one press puts all of it back: what was replaced or deleted returns. A file he changed since stays as he left it.
 
-At most 20 jobs a day for each friend, one at a time, two on the computer, 300 commands in one. Both hubs write a record. Each
+While agents are off on one side, what its own agents asked for ends as well, and the thread that waits is told.
+
+At most 20 jobs a day for each friend (the agent that asks for more hears when the next can go), one at a time, two on the computer, 300 commands in one. Both hubs write a record. Each
 entry holds the sum of the one before. That shows a slip, not somebody who can write in the database: he can make them anew. At the end
 it also says which sites were asked for and refused.
 
@@ -131,12 +133,13 @@ Fewer questions, never a thinner wall: the closed room, the covered keys and the
 - What was changed goes into the folder by itself, and "Put back" brings back what was there. What starts something by itself, or what he changed too,
   waits: the line becomes a card (`held` says why) at the end of the chat, and calls him. So does a question his agent had no answer to, or that
   no agent of his can look at. Nothing waits without a word to him.
+- One that was stopped, switched off or out of time says so on its line.
 - 100 jobs and 100 questions a day, in place of 20, and three questions at once. Jobs stay one at a time.
 
 Code by somebody else that you run is code by somebody else, on Trusted as anywhere.
 
 On the side that asks, a job or question is always such a line in the chat with the friend (`side: asks`). In the thread whose agent asked, its answer or its
-end is one line as well: `author.writer.friend` `{ id, name, job }`. Its words are the friend's: they count as no end, failure or question of that
+end is one line as well: `author.writer.friend` `{ id, name, job, message }`. Its words are the friend's: they count as no end, failure or question of that
 thread's own agent, and **no bot is ever given such a message** (gateway, history, pins): one that takes a bot's words for a prompt would
 take a stranger's. No link between threads is read out of a friend's words either. `GET /client/channels/:id/links` names the friend there, `kind: friend`.
 
@@ -183,7 +186,7 @@ friend's answer, which the agent that asked reads like a page of the web.
 | `GET jobs/:id/changes/file?name=…` | `before` (his now) and `after`, masked; null where there is none, or it is no text, over 200 KB, or hidden. In `changes`, `added` and `removed` count the lines of texts |
 | `POST jobs/:id/back` | puts back what was taken, while `back` is true. `left` as above |
 | `GET record` | `whole`, `entries` |
-| `GET jobs/:job/record` | the same of one job, also while it works |
+| `GET jobs/:job/record` | the same of one job, also while it works, and on the side that asks too |
 
 | `/hub/friends…` (an agent here, with its computer's bot token) | |
 |---|---|

@@ -6,11 +6,12 @@ import { useState } from 'react'
 import { AgentName } from '../AgentName.tsx'
 import type { Message, Writer } from '../api.ts'
 import { ApiError } from '../api.ts'
+import { endedBy } from '../../../src/connect-words.ts'
 import { inSentence } from '../direction.ts'
 import { E } from '../emoji.tsx'
 import { FormError } from '../ErrorNote.tsx'
 import { Icon } from '../icons.tsx'
-import { Markdown, type MarkdownContext } from '../markdown.tsx'
+import { Markdown, useLinkPress, type MarkdownContext } from '../markdown.tsx'
 import { PressButton } from '../PressButton.tsx'
 import { useStore } from '../store.ts'
 import { friendBy, friendIn, keepFriend } from './connect.ts'
@@ -21,11 +22,11 @@ import { workApi } from './work.ts'
 export const friendAgent = (name: string) => `${inSentence(name)}’s agent`
 
 /** Whose words these are, and the way to where it stands: the job in the chat with that friend. */
-export function FriendWriter({ friend }: { friend: NonNullable<Writer['friend']> }) {
-  const at = useStore(() => { const f = friendBy(friend.id); return f && `${f.channel_id}${jobAt(f.work?.jobs.find((j) => j.id === friend.job)?.message)}` })
-  const name = friendAgent(friend.name)
+export function FriendWriter({ friend, ctx }: { friend: NonNullable<Writer['friend']>; ctx?: MarkdownContext }) {
+  const at = useStore(() => { const f = friendBy(friend.id); return f && `${f.channel_id}${jobAt(friend.message ?? f.work?.jobs.find((j) => j.id === friend.job)?.message)}` })
+  const name = friendAgent(friend.name), press = useLinkPress(ctx, { url: `${location.origin}/#/c/${at}`, channelId: at?.split('/', 1)[0] })
   if (!at) return <AgentName friend><E>{name}</E></AgentName>
-  return <a className="mention writer-thread of-friend" href={`#/c/${at}`} title={`Open in the chat with ${inSentence(friend.name)}`} dir="auto"><Icon name="linked-friend" size={12} /><span dir="auto">{name}</span></a>
+  return <a className="mention writer-thread of-friend" href={`#/c/${at}`} title={`Open in the chat with ${inSentence(friend.name)}`} dir="auto" {...press}><Icon name="linked-friend" size={12} /><span dir="auto">{name}</span></a>
 }
 const jobAt = (message: string | null | undefined) => (message ? `/${message}` : '')
 
@@ -48,7 +49,7 @@ export function FriendJobTold({ channelId, was, ctx }: { channelId: string; was:
     <p className="friend-asked" dir="auto">{was.what}</p>
     {was.question && was.answer && <Markdown text={was.answer} ctx={ctx} />}
     {!was.question && was.files ? <p className="friend-asked">{`Changed ${was.files} ${was.files === 1 ? 'file' : 'files'} in ${inSentence(was.name ?? '')}`}</p> : null}
-    {was.why && was.state !== 'open' && <p className="friend-asked">{was.why}</p>}
+    {was.state !== 'open' && endedBy(was.why) && <p className="friend-asked">{was.why}</p>}
     {back && <p className="friend-asked" role="status">All of it was put back.</p>}
     {friend && job && !job.question && <div className="approval-actions">
       {job.side === 'gives' && job.state === 'open' && <PressButton className="button soft-danger" onPress={act('stop')}>Stop</PressButton>}

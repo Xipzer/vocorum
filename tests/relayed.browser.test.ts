@@ -197,10 +197,11 @@ check('what is no agent\'s, or calls him, stands whole; and each way an agent\'s
   }
 }, 90_000)
 
-check('the thread a line is from stands in the pill of a mentioned one, as high as a line of steps and never over half of it, and does what that does', async () => {
+check('the thread a line is from stands in the pill of a mentioned one, as high as a line of steps, never over half of the chat and whole beside a short word, and does what that does', async () => {
   const long = await f.demo.website.threads.create({ name: 'The pictures of every plant in the shop, large and small' }), room = await f.demo.website.threads.create({ name: 'Labels' })
   for (let i = 0; i < 3; i++) await bot(room.id, `-# ┣ read _labels/${i}.md_`)
   const id = (await bot(room.id, 'All of them are in the folder now, each in two sizes.', { ...over({ sourceThreadId: long.id }), extra: { writer: { machine: 'studio', thread: long.id } } })).id
+  const short = (await bot(room.id, 'Yes.', { ...over({ sourceThreadId: garden.id }), extra: { writer: { machine: 'studio', thread: garden.id } } })).id
   await bot(room.id, `They are in <#${long.id}>.`)
   for (const size of ['phone', 'desktop'] as const) {
     const p = await f.page(size, {}, size === 'phone' ? { touch: true, ios: true } : {}), chip = p.locator('.markdown .channel-chip')
@@ -213,7 +214,8 @@ check('the thread a line is from stands in the pill of a mentioned one, as high 
         return { line: el.getBoundingClientRect(), own: own.getBoundingClientRect().height, pill: pill.getBoundingClientRect().width, cut: pill.lastElementChild!.scrollWidth > pill.lastElementChild!.clientWidth }
       }, id)
       expect(at.line.height).toBe(at.own)
-      expect(at.pill).toBeLessThanOrEqual(at.line.width / 2 + 1)
+      expect(at.pill).toBeLessThanOrEqual((await p.locator('.chat').boundingBox())!.width / 2)
+      expect(await name(p, short).locator('span').evaluate((e) => e.scrollWidth > e.clientWidth)).toBe(false)
       if (size === 'phone') expect(at.cut).toBe(true)
       expect(await look(name(p, id))).toEqual(await look(chip))
       expect(await look(name(p, id))).not.toEqual(await look(p.locator('.message > .steps b').first()))
