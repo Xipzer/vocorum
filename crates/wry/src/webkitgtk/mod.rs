@@ -65,6 +65,7 @@ use self::web_context::WebContextExt;
 const WEBVIEW_ID: &str = "webview_id";
 
 mod drag_drop;
+mod first_draw;
 mod synthetic_mouse_events;
 mod web_context;
 
@@ -380,6 +381,9 @@ impl InnerWebView {
     for (name, handler) in attributes.custom_protocols {
       web_context.register_uri_scheme(&name, handler)?;
     }
+
+    // Before the page is asked for, and before the view can be drawn.
+    first_draw::hold(&w.webview);
 
     // Navigation
     if let Some(url) = attributes.url {

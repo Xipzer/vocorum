@@ -32,6 +32,8 @@ mod forms;
 mod closing;
 mod connect;
 mod calls;
+#[cfg(all(test, target_os = "linux"))]
+mod first_draw;
 #[cfg(desktop)]
 mod frame;
 mod full_rate;
