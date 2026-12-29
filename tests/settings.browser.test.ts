@@ -343,7 +343,7 @@ test.skipIf(!ready)('settings: search keeps the sections whose name or settings 
   const sections = () => user.locator('.settings-nav-item').allTextContents()
   const search = user.getByRole('searchbox', { name: 'Search settings' })
   await search.fill('colour')
-  await expect.poll(sections).toEqual(['My Account', 'Appearance'])
+  await expect.poll(sections).toEqual(['My Account', 'Appearance', 'Accessibility'])
   // Discord's two groups: User Settings, then App Settings (Appearance, Accessibility, Notifications, Advanced).
   await search.fill('')
   const heads = await user.locator('.settings-nav-head').allTextContents()
@@ -712,7 +712,7 @@ test.skipIf(!ready)('settings: Esc in the search field clears a query first, the
   const user = dialog(page, 'User settings')
   const search = user.getByRole('searchbox', { name: 'Search settings' })
   await search.fill('colour')
-  await expect.poll(() => user.locator('.settings-nav-item').count()).toBe(2)
+  await expect.poll(() => user.locator('.settings-nav-item').count()).toBe(3)
   await search.press('Escape')
   await expect.poll(() => search.inputValue()).toBe('')
   expect(await user.locator('.settings-nav-item').count()).toBeGreaterThan(4)
