@@ -131,19 +131,22 @@ const SMALL = /^(?:a|an|the|my|me|i|it|its|is|are|to|of|on|in|do|does|did|how|ca
 const each = (text: string) => plain(text).split(/[^\p{L}\p{N}/.]+/u).filter(Boolean)
 /** Topics for plain words, the best first: a word counts in the title before the name, there before the rest, and whole before begun. Little
  *  words ("my", "it") sort but never shut out, so a whole question can be typed. `near`: without the ones that must fit all of it, those that
- *  fit most of it. */
+ *  fit a word of it, or begin as half of them do: one of four that only begins as another does is no answer. */
 export function searchTopics(query: string, among = TOPICS, near = false): Found[] {
   const words = each(query)
   if (!words.length) return []
   const must = words.filter((w) => !SMALL.test(w)), ask = must.length ? must : words
   const fits = (text: string, w: string, n: number) => { const all = each(text); return all.includes(w) ? n + (all[0] === w ? 2 : 1) : all.some((one) => one.startsWith(w)) ? n : 0 }
   const worth = (t: Found) => {
-    let sum = 0
+    let sum = 0, fit = 0, whole = false
     for (const w of ask) {
       const n = fits(t.title, w, 8) || fits(t.name, w, 6) || fits(t.words, w, 4) || fits(t.says, w, 2)
       if (!n && !near) return 0
       sum += n
+      if (n) fit++
+      if (n && each(`${t.title} ${t.name} ${t.words} ${t.says}`).includes(w)) whole = true
     }
+    if (!whole && fit * 2 < ask.length) return 0
     if (sum) for (const w of words) if (SMALL.test(w) && fits(t.title, w, 1)) sum += 0.5
     return sum
   }

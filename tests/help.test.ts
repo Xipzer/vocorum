@@ -69,6 +69,8 @@ test('a question in his own words finds its topic, and what an agent answers wit
   expect([first('stop'), first('lost phone'), first('theme'), first('send later tomorrow'), first('side question'), first('send a photo'), first('use my chatgpt plan'), first('delete a chat'), first('change my picture')]).toEqual(['stop', 'lost-phone', 'look', 'schedule', 'fork', 'files', 'sign-in', 'put-away', 'you'])
   expect(searchTopics('how can I see how slow my computer is right now')).toEqual([])
   expect(searchTopics('how can I see how slow my computer is right now', undefined, true)[0]!.id).toBe('load')
+  // In another language a word may begin as one of ours does ("phố", a town, as "phone").
+  expect(searchTopics('Một thành phố cũ', undefined, true)).toEqual([])
   const said = howTo('how do I stop it', 'http://localhost:17100'), link = helpAddress('http://localhost:17100', 'stop')
   expect(said).toContain(`[Stop it](${link})`)
   expect(said).toContain('**Stop the Run**')
