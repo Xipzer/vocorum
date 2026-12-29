@@ -1,7 +1,7 @@
 // The card of an agent that waits for him, or whose run failed: who, since when and where, what it asks, its answers, and the X.
 // One for every list of such cards (Agents and the Inbox) on every screen: what he can do in one he can do in the other.
 
-import { memo, useMemo, useState, type ReactNode } from 'react'
+import { memo, useLayoutEffect, useMemo, useState, type ReactNode } from 'react'
 import type { OpenForm } from '../../src/form-types.ts'
 import type { SessionSummary } from './api.ts'
 import { AnswersAway } from './AnswersAway.tsx'
@@ -18,6 +18,7 @@ import { NO_FORMS, type Wait } from './inbox-alerts.ts'
 import { useMessageAge } from './message-age.ts'
 import type { OpenModal } from './Modal.tsx'
 import { formAsks, formThread } from './open-forms.ts'
+import { answersLeft, strayAnswer } from './own-press.ts'
 import { drawn } from './perf.ts'
 import { pressControl } from './press.ts'
 import { failureLine } from './retrying.ts'
@@ -59,7 +60,7 @@ export function useAnswers(session: SessionSummary, onOpen: (id: string, at?: st
     <>
       <div className={row}>
         {ask.choices.map((c) => (
-          <button key={c.customId} className={`button${STYLE[c.style] ?? ''}`} disabled={busy || away !== null} onClick={() => void choose(c.customId, c.label)}>
+          <button key={c.customId} className={`button${STYLE[c.style] ?? ''}`} disabled={busy || away !== null} onClick={(e) => { if (!strayAnswer(e)) void choose(c.customId, c.label) }}>
             <Waits on={busy && pressed === c.customId} failed={!!failed} after={ANSWER_AFTER}>{c.label}</Waits>
           </button>
         ))}
@@ -81,6 +82,7 @@ export function WaitingCard({ dot, title, at, where, line, children, says, chat,
 }) {
   const desktop = useDesktop()
   const ago = useMessageAge(at, t => ageIn(hubNow() - t))
+  useLayoutEffect(() => answersLeft, [held])
   const body = (
     <>
       <button className="ov-main" data-opens={opens} data-chat-of={chat} onClick={onOpen}>

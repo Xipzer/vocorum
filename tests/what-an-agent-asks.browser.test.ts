@@ -1,5 +1,5 @@
 // What an agent asks is found, opened and answered from every list as in its chat: the way to the question itself, a form
-// that comes after the press, a computer that is away, a question that ended while he wrote (R015).
+// that comes after the press, a computer that is away, a question that ended while he wrote, five at once.
 // Both engines (FOLD_ENGINE=webkit).
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, FileUploadBuilder, LabelBuilder, MessageFlags, ModalBuilder, TextInputBuilder, TextInputStyle, type Interaction, type ThreadChannel } from 'discord.js'
 import type { Page } from 'playwright-core'
@@ -133,6 +133,40 @@ test.skipIf(!behaviour)('the alert of a Briefing opens the Briefing: in an open 
     await f.go(fresh, `#/c/${thread.id}?w=plan`)
     await shows(fresh)
   } finally { await fresh.context().close() }
+}, 90_000)
+
+test.skipIf(!behaviour)('five ask at once: a press as an answered one leaves the list never answers the next one in its place', async () => {
+  const pressed: string[] = [], hear = async (i: Interaction) => {
+    if (!i.isButton() || !i.customId.startsWith('go-')) return
+    pressed.push(i.customId)
+    await i.update({ content: 'Answered', components: [] })
+  }
+  f.demo.bot.on('interactionCreate', hear)
+  for (const n of ['one', 'two', 'three', 'four', 'five']) await asked(`Part ${n}`, `Shall part ${n} go on?`, `go-${n}`, `Go ${n}`)
+  const p = await f.page('desktop')
+  try {
+    await f.go(p, `#/c/${f.demo.website.id}`)
+    const panel = await openDashboardTab(p, 'Waiting'), go = (n: string) => panel.getByRole('button', { name: `Go ${n}`, exact: true })
+    await go('five').waitFor()
+    const { x, y } = (await go('two').boundingBox())!
+    // The very frame in which the next one stands where the answered one stood.
+    await p.evaluate(([x, y]) => {
+      const w = window as { again?: number }, look = () => {
+        const there = document.elementFromPoint(x!, y!)?.closest('button')
+        if (there?.textContent !== 'Go three') return void requestAnimationFrame(look)
+        w.again = performance.now()
+        there.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1, clientX: x!, clientY: y! }))
+      }
+      look()
+    }, [x + 6, y + 6])
+    await p.mouse.click(x + 6, y + 6)
+    await p.waitForFunction(() => (window as { again?: number }).again !== undefined)
+    await p.waitForTimeout(700)
+    expect(pressed).toEqual(['go-two'])
+    // A press of its own is one.
+    await p.mouse.click(x + 6, y + 6)
+    await expect.poll(() => pressed).toEqual(['go-two', 'go-three'])
+  } finally { f.demo.bot.off('interactionCreate', hear); await p.context().close() }
 }, 90_000)
 
 test.skipIf(!behaviour)('its computer away: the lists hold the answers back and say why, as the chat does', async () => {

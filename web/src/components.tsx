@@ -16,6 +16,7 @@ import { bringIntoView } from './follow.ts'
 import { below, Sheet, type SheetSpec } from './Sheet.tsx'
 import { archiveLink, Attachments, Gallery, isSpoiler, kindOf, SpoilerCover, unavailableFile, MessageGalleries, type GalleryGroup, type GalleryItem, type Posted } from './Media.tsx'
 import { restOf, SignInRest } from './SignInAll.tsx'
+import { answersLeft, strayAnswer } from './own-press.ts'
 import { ANSWER_AFTER, Waits } from './WaitRing.tsx'
 import { useGuest } from './guests/frames.ts'
 
@@ -81,7 +82,7 @@ export function Button({ c, interact, disabled, first }: { c: Component; interac
   // A bot can reuse a button id for a different choice. Release the row
   // when that choice goes away, but keep it locked across identical history.
   const active = useRef<(() => void) | null>(null)
-  useLayoutEffect(() => () => active.current?.(), [c['id'], c['custom_id'], c['label'], c['emoji']?.id, c['emoji']?.name, style, !!c['disabled']])
+  useLayoutEffect(() => () => { active.current?.(); answersLeft() }, [c['id'], c['custom_id'], c['label'], c['emoji']?.id, c['emoji']?.name, style, !!c['disabled']])
   if (style === 'link')
     return (
       <a className="button" href={safeUrl(c['url'])} target="_blank" rel="noreferrer noopener">
@@ -96,9 +97,9 @@ export function Button({ c, interact, disabled, first }: { c: Component; interac
     <button
       className={`button ${kind}`}
       disabled={disabled || unanswered || c['disabled'] || pending.id !== null}
-      onClick={async () => {
+      onClick={async (e) => {
         // One request in flight per message: a double click, or another button, must not answer too.
-        if (!pending.take(control)) return
+        if (strayAnswer(e) || !pending.take(control)) return
         const finish = () => {
           if (active.current !== finish) return
           active.current = null

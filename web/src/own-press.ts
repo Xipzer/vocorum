@@ -65,6 +65,13 @@ export const answersWith = (e: ReactKeyboardEvent, since: number) =>
   e.key === 'Enter' && !e.repeat && !e.nativeEvent.isComposing && !(e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) && e.target === e.currentTarget && performance.now() - since >= ANSWER_AFTER
 const ANSWER_AFTER = 300
 
+// A question that goes (answered here or elsewhere, taken back, or asked in other words) lets the next one up into its place.
+let left = -Infinity
+/** In the cleanup of a question's answers, or of its row in a list. */
+export const answersLeft = () => { left = performance.now() }
+/** In an answer's onClick: whether it may be another question's than the one that stood under the pointer as he pressed. */
+export const strayAnswer = (e: ReactMouseEvent) => e.detail > 0 && performance.now() - left < ANSWER_AFTER
+
 /** Runs `then` once no Enter or Space is down: at once, or when it comes up. A field given the focus
  *  under a held key would take its repeats as typing (a held Enter would send the composer). */
 export function afterPress(then: () => void) {

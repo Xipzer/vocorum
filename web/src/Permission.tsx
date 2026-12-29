@@ -2,12 +2,13 @@
 // as an approval card: what the agent wants to do in plain words, the exact command in
 // a copyable block, Accept / Always allow / Deny, and once decided, what was decided.
 
-import { useState } from 'react'
+import { useLayoutEffect, useState } from 'react'
 import { useCopyMark } from './clipboard.tsx'
 import type { Component } from './api.ts'
 import { useUnanswered, type Interact } from './components.tsx'
 import { Icon, type IconName } from './icons.tsx'
 import { numberText } from './time-format.ts'
+import { answersLeft, strayAnswer } from './own-press.ts'
 import { ANSWER_AFTER, Waits } from './WaitRing.tsx'
 import { ALWAYS, CUT, OUTSIDE, permissionButtons, permissionTitle, type PermissionAsk } from '../../src/permission-ask.ts'
 import { useGuest } from './guests/frames.ts'
@@ -38,6 +39,7 @@ export function PermissionCard({ ask, components, interact }: { ask: PermissionA
     setBusy(customId)
     void interact({ type: 'button', customId }).then((done) => setFailed(done === false), () => setFailed(true)).finally(() => setBusy(null))
   }
+  useLayoutEffect(() => answersLeft, [ids.once, ids.reject])
   // While it can be answered it is not decided, whatever its words say.
   const open = Boolean(ids.once || ids.always || ids.reject)
   const decided = !open && ask.outcome ? OUTCOMES[ask.outcome] : null
@@ -69,15 +71,15 @@ export function PermissionCard({ ask, components, interact }: { ask: PermissionA
       {open && ask.cut && <p className="approval-note">{CUT}</p>}
       {open ? (
         <div className="approval-actions">
-          {ids.once && <button className="button success" disabled={unanswered || Boolean(busy)} onClick={() => press(ids.once)}>
+          {ids.once && <button className="button success" disabled={unanswered || Boolean(busy)} onClick={(e) => !strayAnswer(e) && press(ids.once)}>
             <Waits on={busy === ids.once} failed={failed} after={ANSWER_AFTER}>Accept</Waits>
           </button>}
           {ids.always && (
-            <button className="button" disabled={unanswered || Boolean(busy)} onClick={() => press(ids.always)} title="Accept this and similar requests from now on">
+            <button className="button" disabled={unanswered || Boolean(busy)} onClick={(e) => !strayAnswer(e) && press(ids.always)} title="Accept this and similar requests from now on">
               <Waits on={busy === ids.always} failed={failed} after={ANSWER_AFTER}>{ALWAYS}</Waits>
             </button>
           )}
-          {ids.reject && <button className="button" disabled={unanswered || Boolean(busy)} onClick={() => press(ids.reject)}>
+          {ids.reject && <button className="button" disabled={unanswered || Boolean(busy)} onClick={(e) => !strayAnswer(e) && press(ids.reject)}>
             <Waits on={busy === ids.reject} failed={failed} after={ANSWER_AFTER}>Deny</Waits>
           </button>}
         </div>
