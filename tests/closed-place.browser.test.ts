@@ -18,7 +18,7 @@ const again = async (p: Page) => {
   return next
 }
 
-for (const size of ['desktop', 'phone'] as const) test.skipIf(!behaviour)(`${size}: closed in a thread, it opens on it; when the thread is gone, on the server's first channel`, async () => {
+for (const size of ['desktop', 'phone'] as const) test.skipIf(!behaviour)(`${size}: closed in a thread, it opens on it; when the thread is gone, on the channel it was in`, async () => {
   const thread = await f.demo.website.threads.create({ name: `left here ${size}` })
   await thread.send('The words he was reading')
   let p = await f.page(size)
@@ -39,7 +39,7 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!behaviour)(`${siz
   await f.go(p, `#/c/${thread.id}`)
   await thread.delete()
   p = await again(p)
-  await expect.poll(() => title(p)).toContain('general')
+  await expect.poll(() => title(p)).toContain('website')
   expect(await p.getByText('unavailable').count()).toBe(0)
   await p.context().close()
 }, 60_000)
