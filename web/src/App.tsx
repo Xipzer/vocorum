@@ -56,7 +56,7 @@ import { inShell } from './terminal-live.ts'
 import { useInboxAlerts } from './inbox-alerts.ts'
 import { channelParent, dropChannel, moveChannel, SettingsHost } from './Settings.tsx'
 import { currentGuild, invitesHere, showsGuild } from './SettingsKit.tsx'
-import { can, canArrange, canCopyChannel, canInvite, canMakeChannel, channelIcon, isPrivate, kindIcon, P } from './perms.ts'
+import { can, canArrange, canCopyChannel, canInvite, canMakeChannel, canSend, channelIcon, isPrivate, kindIcon, P } from './perms.ts'
 import { AskInGeneral, FirstSteps } from './FirstSteps.tsx'
 import { Empty } from './Empty.tsx'
 import { ChatMentions, InboxPanel, type InboxStart, LinksPanel, MembersPanel, OverPage, PanelDrawer, drawerGoes, PinsPanel, ThreadsPanel, pageOverAll, panelCoversChat, panelShut } from './Panels.tsx'
@@ -158,7 +158,7 @@ import { CallPill, VoicePeople, VoiceStrip, VoiceView, UserAudioControls } from 
 import { TalkCall } from './Talk.tsx'
 import { toggleDeaf, toggleMute, useRoom } from './voice.ts'
 import { takenOff } from './taken-off.ts'
-import { foldEnded, lineText, plain, displayName, motion, topicText, useTimeFormat } from './text.ts'
+import { foldEnded, lineText, plain, displayName, handleOf, motion, topicText, useTimeFormat } from './text.ts'
 import { activeThreads, indexThreads, inList, isActiveThread, newestThreadFirst, snowflakeTime, needyThreads } from './thread-list.ts'
 import { useMessageAge, useThreadAge } from './message-age.ts'
 import { useLinkedList } from './linked-list.ts'
@@ -2973,7 +2973,9 @@ const waysToFriends = (known: boolean): SheetAction[][] => [
 ]
 
 function newDmSheet(state: HubState, at: SheetAt, onOpen: (id: string) => void): SheetSpec {
-  const people = state.users.filter((u) => u.id !== state.me.id && !u.bot && (friendBy(u.id)?.state ?? 'on') === 'on').sort((a, b) => displayName(a).localeCompare(displayName(b)))
+  // Who is no friend any more, or in no server of his any more: their chat can be read, not written in. Nor a friend where the hub does not offer them.
+  const shut = new Set(state.channels.filter((c) => isDm(c) && !canSend(c)).flatMap((c) => c.recipients ?? []).map((u) => u.id))
+  const people = state.users.filter((u) => u.id !== state.me.id && !u.bot && !shut.has(u.id) && (friendBy(u.id)?.state ?? (handleOf(u) ? 'on' : 'off')) === 'on').sort((a, b) => displayName(a).localeCompare(displayName(b)))
   const open = (to: { recipient_id: string } | { machine: string }) => void store.openDm(to).then((c) => onOpen(c.id)).catch(() => {})
   return {
     at,

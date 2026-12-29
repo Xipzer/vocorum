@@ -26,6 +26,19 @@ for (const [size, across] of [['phone', 32], ['desktop', 24]] as const) test.ski
   } finally { await p.context().close() }
 }, 60_000)
 
+test.skipIf(!behaviour)('New message leaves out who is in no server of his any more: their chat can only be read', async () => {
+  const p = await f.page('desktop')
+  try {
+    // The hub's answer for a chat with somebody who left: it can be seen and read, no more.
+    await rewriteState(p, (s) => ({ ...s, private_channels: s.private_channels?.map((c) => ({ ...c, permissions: '66560' })) }))
+    await f.go(p, `#/c/${f.demo.website.id}`)
+    await p.locator('.rail-item[aria-label="Direct Messages"]').first().click()
+    await p.getByRole('button', { name: /New message/i }).first().click()
+    await p.getByText('Invite to Server').waitFor()
+    expect(await p.getByRole('menuitem').filter({ hasText: 'robin' }).count()).toBe(0)
+  } finally { await p.context().close() }
+}, 60_000)
+
 test.skipIf(!behaviour)('phone: a forum\'s tags stay where they are when New post opens the form', async () => {
   const p = await f.page('phone'), { id } = f.demo.website
   try {
