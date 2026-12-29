@@ -251,8 +251,9 @@ test.skipIf(!ready)('on a computer the new page is there before he is back, and 
     await page.waitForTimeout(500)
     const was = await readsAt(page), listed = await side.evaluate((el) => el.scrollTop)
     const badges = () => page.evaluate(() => (window as unknown as { badges: number[] }).badges)
+    // Once all it is made of has been read.
+    await expect.poll(async () => (await badges()).at(-1) ?? 0).toBeGreaterThan(0)
     const waiting = (await badges()).at(-1)
-    expect(waiting).toBeGreaterThan(0)
     expect(was.end).toBe(false)
     expect(opened - listed).toBe(200)
     expect(listed).toBeGreaterThan(100)
