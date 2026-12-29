@@ -510,6 +510,7 @@ import { itsTurn } from './chat-first.ts'
 import { askedAhead } from './ahead.ts'
 import { heldAnswer, hold, holds, textOf, unpacked, unread, withThese } from './held-answers.ts'
 import { CUT, withChanges } from '../../src/changes.ts'
+import { heardHubTime } from './hub-clock.ts'
 import { currentInput, refusedInput, writer } from './input-owner.ts'
 import { UNSURE } from './failure.ts'
 import { notDone } from './not-done.ts'
@@ -751,7 +752,7 @@ async function askNow<T>(path: string, { began, ...init }: Omit<Asks, 'limit'>, 
   if (keeps) headers.set('x-vocorum-had', had?.tag ?? '')
   if (had) headers.set('x-vocorum-changes', CUT)
   const lost = () => { throw new ApiError(0, LOST) }
-  const send = () => fetch(path, { ...init, headers, body, credentials: 'same-origin' })
+  const send = () => { const at = clocks(); return fetch(path, { ...init, headers, body, credentials: 'same-origin' }).then((r) => { if (r.headers.get('x-vocorum-app') === null) heardHubTime(r.headers.get('date'), since(at)); return r }) }
   const asked = performance.now()
   const response = await (reads ? askedAhead(path, headers, init.signal, send) : send()).catch(lost)
   if (response.ok) for (const heard of answered) heard(asked)

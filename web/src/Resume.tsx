@@ -7,6 +7,7 @@ import { tryWords } from '../../src/run-words.ts'
 import type { Component, Message } from './api.ts'
 import { Button, Select, type Interact } from './components.tsx'
 import { drawnWords, TextRow } from './copy-menu.tsx'
+import { hubNow } from './hub-clock.ts'
 import { inline, Markdown, type MarkdownContext } from './markdown.tsx'
 import { Icon } from './icons.tsx'
 import { LoginContext } from './login.tsx'
@@ -157,10 +158,10 @@ export function Controls({ controls, interact, lead, signIn, children }: { contr
 // "in 58h" kept current, and "Fri 4 Dec 12:05" in the reader's time zone; a time the bot wrote
 // as text is shown as written.
 function useWhen(wait: WaitLine) {
-  const [now, setNow] = useState(Date.now)
+  const [now, setNow] = useState(hubNow)
   useEffect(() => {
     if (wait.at === null) return
-    return every(30_000, () => setNow(Date.now()))
+    return every(30_000, () => setNow(hubNow()))
   }, [wait.at])
   if (wait.at === null) return { relative: wait.relative, when: wait.when }
   return { relative: waitFor(wait.at - now), when: dayTime(new Date(wait.at)) }

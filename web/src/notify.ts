@@ -7,6 +7,7 @@ import { api, reportFocus, reportHand, type Channel, type HubState, type NotifyL
 import type { SheetAction, SheetAt, SheetSpec } from './Sheet.tsx'
 import { sessionActions } from './session-actions.ts'
 import { isGuest } from './guests/frames.ts'
+import { hubNow } from './hub-clock.ts'
 import { byId, dmName, isDm, snowflakeGt, store, THREAD_TYPES } from './store.ts'
 import { alertsAway, alertsThere, native, nativeAlertsOn, setNativeAlerts, type AppAlert } from './native.ts'
 import { onScreenLock, screenLocked } from './screen-lock.ts'
@@ -142,7 +143,7 @@ const SOON = 5 * 60_000
 export const alertsOver = <A extends ShownAlert>(shown: A[], d = store.data, gone?: ReadonlySet<string>, here: string | null = null) => shown.filter(({ tag, channel_id: id, message_id: at, kind }) => {
   if (!id) return false
   // What he set a reminder on he has read long ago, and a call rings whatever he has read.
-  if (kind === 'reminder') return tag.startsWith('reminder-') && d.inboxReads?.reminders === 'ready' && !d.reminders?.some((r) => tag === `reminder-${r.id}` && (r.due || r.at < Date.now() + SOON))
+  if (kind === 'reminder') return tag.startsWith('reminder-') && d.inboxReads?.reminders === 'ready' && !d.reminders?.some((r) => tag === `reminder-${r.id}` && (r.due || r.at < hubNow() + SOON))
   if (kind === 'call') return Boolean(d.state && !d.state.dm_calls?.some((c) => c.channel_id === id && c.ringing.includes(d.state!.me.id)))
   if (gone?.has(id) || (at && gone?.has(at))) return true
   if (!at) return kind === 'mention' && id === here
@@ -251,7 +252,7 @@ export function effective(state: HubState, channel: Channel): { level: NotifyLev
   const scopes = chain(state, channel)
   const own = n?.settings[channel.id]
   const level = scopes.map((id) => n?.settings[id]?.level).find(Boolean) ?? n?.default_level ?? 'mentions'
-  const now = Date.now()
+  const now = hubNow()
   const muted = scopes.map((id) => n?.settings[id]?.muted_until ?? null).filter((t): t is number => t !== null && t > now)
   return { level, inherited: !own?.level, mutedUntil: muted.length ? Math.max(...muted) : null }
 }
@@ -263,7 +264,7 @@ store.subscribe(() => {
   if (settings === timed) return
   timed = settings
   clearTimeout(ending)
-  const now = Date.now(), soonest = Object.values(settings ?? {}).reduce((at, s) => (s.muted_until && s.muted_until > now ? Math.min(at, s.muted_until) : at), Infinity)
+  const now = hubNow(), soonest = Object.values(settings ?? {}).reduce((at, s) => (s.muted_until && s.muted_until > now ? Math.min(at, s.muted_until) : at), Infinity)
   if (Number.isFinite(soonest)) ending = setTimeout(() => store.muteEnded(), Math.min(2_147_483_647, soonest - now + 1))
 })
 
@@ -325,7 +326,7 @@ const HOUR = 3_600_000
 // How long a mute can last. "Until I turn it back on" is a time far away, told apart by being over a year off.
 export const MUTE_FOR = { '15 Minutes': 15 * 60_000, '1 Hour': HOUR, '3 Hours': 3 * HOUR, '8 Hours': 8 * HOUR, '24 Hours': 24 * HOUR }
 export const FOREVER = 100 * 365 * 24 * HOUR
-export const forever = (until: number) => until > Date.now() + 365 * 24 * HOUR
+export const forever = (until: number) => until > hubNow() + 365 * 24 * HOUR
 const mutedUntil = (t: number) => `Muted ${forever(t) ? 'until you turn it back on' : `until ${untilTime(t)}`}`
 
 // A place people set notifications for, in the word the menus use.
@@ -335,12 +336,12 @@ const MUTES: Array<[string, number]> = [...Object.entries(MUTE_FOR).map(([d, ms]
 
 type Setter = (body: { level?: NotifyLevel | null; muted_until?: number | null }) => void
 const setter = (id: string): Setter => (body) => void store.setNotification(id, body).catch((e) => store.fail(e, { chat: id }))
-const durations = (set: Setter): SheetAction[] => MUTES.map(([label, ms]) => ({ label, run: () => set({ muted_until: Date.now() + ms }) }))
+const durations = (set: Setter): SheetAction[] => MUTES.map(([label, ms]) => ({ label, run: () => set({ muted_until: hubNow() + ms }) }))
 
 // Discord's Mute item: a submenu of how long, or Unmute while it is muted.
 function muteAction(place: Channel, muted: number | null, at: SheetAt, open: (spec: SheetSpec) => void, set: Setter): SheetAction {
   const kind = kindOf(place)
-  if (muted && muted > Date.now()) return { label: W.unmute(kind), icon: 'bell', sub: mutedUntil(muted), run: () => set({ muted_until: null }) }
+  if (muted && muted > hubNow()) return { label: W.unmute(kind), icon: 'bell', sub: mutedUntil(muted), run: () => set({ muted_until: null }) }
   const menu = (): SheetSpec => ({ at, plain: true, title: W.mute(kind), groups: [durations(set)] })
   return { label: W.mute(kind), icon: 'silent', run: () => open(menu()), more: menu }
 }
@@ -383,7 +384,7 @@ export function bellSheet(state: HubState, channel: Channel, at: SheetAt, open: 
   // Unmute only clears this place. A parent mute must not turn the local
   // action into an Unmute that does nothing, even when both places are muted.
   const until = state.notifications?.settings[channel.id]?.muted_until ?? null
-  const parent = chain(state, channel).find(id => id !== channel.id && (state.notifications?.settings[id]?.muted_until ?? 0) > Date.now())
+  const parent = chain(state, channel).find(id => id !== channel.id && (state.notifications?.settings[id]?.muted_until ?? 0) > hubNow())
   const scope = parent && byId(state.channels, parent)
   const inheritedMute = parent ? (scope ? scope.type === 4 ? 'Category muted' : 'Channel muted' : 'Server muted') : null
   const subtitle = direct ? undefined : [inheritedMute, `${LEVEL_TEXT[now.level]}${now.inherited ? ' (default)' : ''}`].filter(Boolean).join(' · ')
@@ -394,7 +395,7 @@ export function bellSheet(state: HubState, channel: Channel, at: SheetAt, open: 
   // Reached from the mute choices, as Discord's Notification Settings: the levels first.
   const settings: SheetSpec = { at, title: 'Notification Settings', subtitle, groups: [levels, [...mentions, ...device]], tablet: true }
   // Touch opens the durations immediately. Only a local mute can be undone here.
-  const muted = !!until && until > Date.now()
+  const muted = !!until && until > hubNow()
   const kind = kindOf(channel)
   return {
     at, tablet: true, title: `${muted ? 'Unmute' : 'Mute'} this ${kind.toLowerCase()}`,

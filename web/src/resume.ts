@@ -4,6 +4,7 @@
 // and a "Switch model" select with the same id.
 
 import type { Component, Message } from './api.ts'
+import { hubNow } from './hub-clock.ts'
 import { perMessage, sentAt } from './per-message.ts'
 import { plain, timeLeft } from './text.ts'
 import { CAUSES, resumeControl, type ResumeCause } from '../../src/run-words.ts'
@@ -93,7 +94,7 @@ export function waitLine(line: string): WaitLine | null {
 
 const OVER = 60 * 60_000
 /** A wait whose hour is long past. In a chat that went on after it, its bot left the controls standing: nothing retries any more. */
-export const waitOver = (content: string, controls: Component[], now = Date.now()) => {
+export const waitOver = (content: string, controls: Component[], now = hubNow()) => {
   const at = isWaiting(controls) ? waitLine(content.split('\n')[0] ?? '')?.at : null
   return at != null && now - at > OVER
 }

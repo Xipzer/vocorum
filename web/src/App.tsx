@@ -184,6 +184,7 @@ import { haptic } from './haptics.ts'
 import { usePlaces, type Spot } from './notice-spot.ts'
 import { openOutside } from './outside.ts'
 import { inSentence, sideBySide } from './direction.ts'
+import { hubNow } from './hub-clock.ts'
 
 
 // Themes live in themes.ts (/theme.js applies the saved one before the first paint).
@@ -555,7 +556,7 @@ function UserPanel({ state }: { state: HubState }) {
   const [, redraw] = useState(0)
   useEffect(() => {
     if (!expires) return
-    const timer = window.setTimeout(() => redraw((n) => n + 1), Math.min(expires - Date.now() + 1, 2 ** 31 - 1))
+    const timer = window.setTimeout(() => redraw((n) => n + 1), Math.min(expires - hubNow() + 1, 2 ** 31 - 1))
     return () => window.clearTimeout(timer)
   }, [expires])
   // Closing the menu puts focus back on its button, so what an item opens next (the custom
@@ -748,7 +749,7 @@ function useInboxCount() {
   const mentions = useStore((d) => mentionTotal(d.mentions))
   const direct = useStore((d) => directTotal(d))
   const alerts = useInboxAlerts()
-  const requests = useStore((d) => d.requests.filter((r) => r.status === 'pending' && r.expires_at > Date.now()).length)
+  const requests = useStore((d) => d.requests.filter((r) => r.status === 'pending' && r.expires_at > hubNow()).length)
   const due = useStore((d) => (d.reminders ?? []).filter((r) => r.due).length)
   const { rows } = useWaits()
   const beside = alerts.count - alerts.waits + requests + due
@@ -2259,7 +2260,7 @@ function SidebarView({ state, current, coming, open, onOpen: openLatest, ctx, gu
   // mention him), and the open one. The rest are behind "N older".
   const listedNow = useMemo(() => {
     const working = new Set(activeIds.split(' '))
-    return indexThreads(state.threads, lasts, Date.now(), (t) => working.has(t.id) || unread(t) || (mentionCounts[t.id] ?? 0) > 0)
+    return indexThreads(state.threads, lasts, hubNow(), (t) => working.has(t.id) || unread(t) || (mentionCounts[t.id] ?? 0) > 0)
     // eslint-disable-next-line react-hooks/exhaustive-deps -- unread() reads these, and a recent thread's or a mute's end (the clock)
   }, [state, activeIds, lasts, seen, held, mentionCounts, clock])
   // While the pointer rests on the channel list, or keyboard focus is in it, its threads stay as they
@@ -2321,7 +2322,7 @@ function SidebarView({ state, current, coming, open, onOpen: openLatest, ctx, gu
   const nextChange = listedNow.nextExpiry
   useEffect(() => {
     if (!Number.isFinite(nextChange)) return
-    const timer = window.setTimeout(() => tick((n) => n + 1), Math.max(1, Math.min(2_147_483_647, nextChange - Date.now())))
+    const timer = window.setTimeout(() => tick((n) => n + 1), Math.max(1, Math.min(2_147_483_647, nextChange - hubNow())))
     return () => window.clearTimeout(timer)
   }, [nextChange, clock])
   // A machine that's down dims its category; the reason lives in the status light.

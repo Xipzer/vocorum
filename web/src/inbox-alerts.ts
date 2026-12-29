@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { call, type InboxAlerts, type SessionSummary } from './api.ts'
 import { extensions as installed, type ClientExtension } from './extensions.tsx'
+import { hubNow } from './hub-clock.ts'
 import type { OpenForm } from '../../src/form-types.ts'
 import { useOpenForms } from './open-forms.ts'
 import { moment } from './plans.ts'
@@ -13,7 +14,7 @@ type InboxSource = ClientExtension & {
 // A login that ended, or ends within a day, with none to go on with (src/login-news.ts): the hub says which.
 const NO_NEWS: never[] = []
 const logins: InboxSource = { id: 'usage', title: 'Usage', useInboxAlerts: () => useStore((d) => d.state?.login_news ?? NO_NEWS).map((n) => {
-  const did = n.ends_at ? `ends ${n.ends_about ? 'within a day' : moment(n.ends_at, Date.now())}` : 'has ended', where = n.machines.map(machineName).join(', ')
+  const did = n.ends_at ? `ends ${n.ends_about ? 'within a day' : moment(n.ends_at, hubNow())}` : 'has ended', where = n.machines.map(machineName).join(', ')
   return { occurrence: `${n.id} ${n.at}`, title: `${n.name} ${did}`, text: n.stays ? `Sign in, or choose another login, on ${where}` : `No other ${n.provider} login on ${where}`, failed: !n.ends_at, says: { who: n.name, did: `${did} on`, where } }
 }) }
 // Asked for once they are used: a page that begins with one of them reads this file before their list is there.

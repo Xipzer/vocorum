@@ -96,6 +96,7 @@ import { firstSign } from '../../src/signs.ts'
 import { deviceIcon, DeviceSign } from './device-sign.tsx'
 import { MachineFace } from './MachineFace.tsx'
 import { directionOf, inSentence, sideBySide } from './direction.ts'
+import { hubNow } from './hub-clock.ts'
 import { PanelTabs } from './PanelTabs.tsx'
 
 const LEVELS: Array<{ id: NotifyLevel; label: string; note: string }> = [
@@ -1097,7 +1098,7 @@ function DevicesPage({ add }: { add?: { current: boolean } }) {
   const opened = devices?.find((d) => d.id === behind)
   // One line each: the page behind it says the rest, and is where it is renamed and logged out.
   const line = (d: DeviceInfo) => (
-    <Item key={d.id} check={d.current ? undefined : 'other-device'} lead={sign(d, 24)} label={d.name} when={!d.online && d.last_seen_at ? ageIn(Date.now() - new Date(d.last_seen_at).getTime()) : undefined} opens={() => { dismiss(); setBehind(d.id) }} />
+    <Item key={d.id} check={d.current ? undefined : 'other-device'} lead={sign(d, 24)} label={d.name} when={!d.online && d.last_seen_at ? ageIn(hubNow() - new Date(d.last_seen_at).getTime()) : undefined} opens={() => { dismiss(); setBehind(d.id) }} />
   )
   const page = (d: DeviceInfo) => {
     const by = devices?.find((x) => x.id === d.added_on)
@@ -1226,7 +1227,7 @@ function scopeName(state: HubState, id: string): { name: string; where?: string 
 function Overrides({ state, guildId }: { state: HubState; guildId?: string }) {
   const n = state.notifications
   const feedback = useFeedback()
-  const now = Date.now()
+  const now = hubNow()
   // The open server's own level has its control above, and on its own page its mute as well.
   const levelAbove = currentGuild(state).id, own = (id: string, level: NotifyLevel | null) => (id === levelAbove ? null : level)
   const entries = Object.entries(n?.settings ?? {}).filter(([id, s]) => (own(id, s.level) || (s.muted_until ?? 0) > now) && id !== guildId && (!guildId || store.guildOf(id) === guildId))
@@ -2047,7 +2048,7 @@ function MuteControl({ scopeId, muted, label }: { scopeId: string; muted: string
             Unmute
           </button>
         ) : (
-          <select className="settings-input settings-select" aria-label={label} value="" onChange={(e) => e.target.value && set(Date.now() + Number(e.target.value))}>
+          <select className="settings-input settings-select" aria-label={label} value="" onChange={(e) => e.target.value && set(hubNow() + Number(e.target.value))}>
             <option value="">Mute for…</option>
             {Object.entries(MUTE_FOR).map(([d, ms]) => (
               <option key={d} value={ms}>{d}</option>
@@ -2779,7 +2780,7 @@ function ChannelNotifications({ state, channel }: { state: HubState; channel: Ch
         <Radios<Choice> name="channel-level" label="Notify me about" value={own?.level ?? 'inherit'} options={options} disabled={!n} onChange={(id) => void feedback.run(() => store.setNotification(channel.id, { level: id === 'inherit' ? null : id }))} />
         <Feedback text={feedback.text} />
       </Group>
-      <Group title="Mute" note={now.mutedUntil && !(own?.muted_until && own.muted_until > Date.now()) ? 'Muted through its parent or the server.' : undefined}>
+      <Group title="Mute" note={now.mutedUntil && !(own?.muted_until && own.muted_until > hubNow()) ? 'Muted through its parent or the server.' : undefined}>
         <MuteControl scopeId={channel.id} muted={mutedText(own?.muted_until ?? null)} label={`Mute ${channel.name}`} />
       </Group>
     </Page>

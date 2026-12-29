@@ -11,6 +11,7 @@ import { ApiError, call } from './api.ts'
 import { awayNow } from './computer-away.ts'
 import { inSentence } from './direction.ts'
 import { failureText } from './failure.ts'
+import { hubNow } from './hub-clock.ts'
 import { appCan, invoke, iosApp } from './native.ts'
 import { openOutside } from './outside.ts'
 import { machineName, store } from './store.ts'
@@ -112,7 +113,7 @@ export class SignInRun {
     const early = this.begun.has(machine)
     let page = await this.begin(machine)
     // Asked while another was approved: that can be long ago, and what kept it then may be over.
-    if (early && !this.over && ('error' in page || page.until - Date.now() < LEFT_MS)) { this.begun.delete(machine); page = await this.begin(machine) }
+    if (early && !this.over && ('error' in page || page.until - hubNow() < LEFT_MS)) { this.begun.delete(machine); page = await this.begin(machine) }
     if (this.over || this.state.at !== machine) return
     if ('error' in page) {
       this.begun.delete(machine)

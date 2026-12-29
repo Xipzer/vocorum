@@ -1,6 +1,7 @@
 import { useCallback, useMemo, useSyncExternalStore } from 'react'
 import type { SessionSummary } from './api.ts'
 import { ranFor, saysNext } from './expected.ts'
+import { hubNow } from './hub-clock.ts'
 import { elapsedRun } from './run-clock.ts'
 import { agoIn } from './time-format.ts'
 
@@ -21,14 +22,14 @@ function schedule(due: number) {
   if (due >= next || document.hidden) return
   next = due
   window.clearTimeout(timer)
-  timer = window.setTimeout(refresh, Math.min(day, due - Date.now()))
+  timer = window.setTimeout(refresh, Math.min(day, due - hubNow()))
 }
 
 function refresh(resume?: Event) {
   window.clearTimeout(timer)
   next = Infinity
   if (document.hidden) return
-  const now = Date.now()
+  const now = hubNow()
   let soonest = Infinity
   for (const [check, row] of rows) {
     if (resume || row.due <= now) {
@@ -42,7 +43,7 @@ function refresh(resume?: Event) {
 
 /** `turns`: when it says something else, after a given moment. */
 function watch(turns: (now: number) => number, check: () => void) {
-  const due = turns(Date.now())
+  const due = turns(hubNow())
   rows.set(check, { turns, due })
   if (rows.size === 1) {
     document.addEventListener('visibilitychange', refresh)
@@ -67,7 +68,7 @@ export function useMessageAge(time: number | string | undefined, format: (at: nu
 
 /** How long a thing has run, and of how long where `to` is known (expected.ts); empty where it is not told since when. */
 export function useRan(from: number | undefined, to = 0) {
-  const now = () => from === undefined ? { text: '', spoken: '', expected: false } : ranFor(Date.now() - from, to - from)
+  const now = () => from === undefined ? { text: '', spoken: '', expected: false } : ranFor(hubNow() - from, to - from)
   const subscribe = useCallback((check: () => void) => from === undefined ? () => {} : watch(time => from + saysNext(time - from, to - from), check), [from, to])
   useSyncExternalStore(subscribe, () => now().text)
   return now()
@@ -82,7 +83,7 @@ export function useThreadAge(at: number | undefined) {
 export function useRunAge(session: SessionSummary | undefined, format: (ms: number) => string) {
   const started = useMemo(() => {
     const run = elapsedRun(session)
-    return run === null ? undefined : Date.now() - run
+    return run === null ? undefined : hubNow() - run
   }, [session])
   return useMessageAge(started, () => format(elapsedRun(session) ?? 0))
 }

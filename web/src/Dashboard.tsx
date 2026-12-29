@@ -34,6 +34,7 @@ import { Logs } from './Logs.tsx'
 import { MeasureBar, Spark, type Measure } from './Measure.tsx'
 import { selectLogs, useLogAccess, useMachineLogs } from './machine-log.ts'
 import { MACHINE_LIVE_FEATURE, useMachineLive, useMachinesAsked, useMachinesEarlier, useMachinesFailed, readMachinesAgain, usePlans, usePlansAsked, usePlansEarlier, usePlansFailed, usePlansSilent, readPlansAgain, type Machine } from './dashboard-reports.ts'
+import { hubNow } from './hub-clock.ts'
 import { every } from './seconds.ts'
 export { MACHINE_LOG_FEATURE, type LogLine } from './machine-log.ts'
 export { MACHINE_LIVE_FEATURE, type MachineLive } from './dashboard-reports.ts'
@@ -50,7 +51,7 @@ const pct = (used: number, total: number) => (total ? Math.round((used / total) 
 const NOW_MS = 30_000
 function useFrom(earlier: number | undefined) {
   const [, again] = useState(0)
-  const left = earlier === undefined ? 0 : earlier + NOW_MS - Date.now()
+  const left = earlier === undefined ? 0 : earlier + NOW_MS - hubNow()
   useEffect(() => {
     if (left < 0 || earlier === undefined) return
     const timer = window.setTimeout(() => again((n) => n + 1), left + 1)
@@ -219,8 +220,8 @@ function AddsComputer() {
 
 function Usage({ onOpen }: { onOpen: Open }) {
   const accounts = usePlans(), asking = usePlansAsked(), failed = usePlansFailed(), earlier = useFrom(usePlansEarlier()), silent = usePlansSilent()
-  const [now, setNow] = useState(Date.now())
-  useEffect(() => every(30_000, () => setNow(Date.now())), [])
+  const [now, setNow] = useState(hubNow())
+  useEffect(() => every(30_000, () => setNow(hubNow())), [])
   if (!accounts && failed) return <InboxRead wait={<AccountsUnread />} error="Couldn't load the accounts." retry={readPlansAgain} />
   if (!accounts && asking) return <AccountsUnread />
   if (!accounts?.length) return <NoPlan silent={silent}><UsageLink onOpen={onOpen} /></NoPlan>

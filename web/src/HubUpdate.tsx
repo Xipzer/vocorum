@@ -14,6 +14,7 @@ import { Outlines } from './Outlines.tsx'
 import { motionAt } from './motion.ts'
 import { changesOf, topLines, type ChangeDay } from './changelog.ts'
 import { deviceStatus, deviceUiRows, lastOpen, type DeviceState } from './device-ui.ts'
+import { hubNow } from './hub-clock.ts'
 import { Behind, Group, Item, message, Page, Switch, Thing, ThingSign, usePageOpen, useRoomy } from './SettingsKit.tsx'
 import { sessionActions } from './Sheet.tsx'
 import { STATE_SIGNS, StateSign, type Standing } from './state-sign.tsx'
@@ -135,9 +136,9 @@ export function useUpdateView() {
   const unread = hubError ? !status.notInstalled : appError && !app
   const canCheck = desktopUpdates || (owner && !manual && hub?.mode !== 'off')
   // A hub on automatic updates keeps its installs apart, and says when the next one may start.
-  const alone = hub?.mode === 'auto' && hub.kept_until && hub.kept_until > Date.now() ? clock(new Date(hub.kept_until)) : null
+  const alone = hub?.mode === 'auto' && hub.kept_until && hub.kept_until > hubNow() ? clock(new Date(hub.kept_until)) : null
   const done = Math.max(status.updated ?? 0, (run?.status === 'done' && run.finished_at) || 0)
-  const updated = Date.now() - done < 86_400_000 ? done : null
+  const updated = hubNow() - done < 86_400_000 ? done : null
   const label = on ? 'Updating Vocorum'
     : loading || checking ? 'Checking for updates'
     : failed ? 'Update unsuccessful'
@@ -161,7 +162,7 @@ export function useUpdateView() {
   if (was.current !== on) {
     was.current = on
     setStands(!on)
-    if (!on && !wrong && !failed && !press && run?.status !== 'running' && (!waiting || Date.now() - done < 60_000)) bar.current = { ...bar.current!, at: 100, to: 100 }
+    if (!on && !wrong && !failed && !press && run?.status !== 'running' && (!waiting || hubNow() - done < 60_000)) bar.current = { ...bar.current!, at: 100, to: 100 }
   }
   useEffect(() => {
     if (!stands) return
@@ -267,7 +268,7 @@ function deviceFacts(device: DeviceInfo, local: LocalApp | null, ready: number |
 function DeviceLine({ d, away, facts, state }: { d: DeviceInfo; away: ReturnType<typeof lastOpen>; facts: ReturnType<typeof deviceFacts>; state: ReactNode }) {
   const [open, setOpen] = usePageOpen(`device ${d.id}`)
   return <>
-    <Item lead={<span className="settings-device"><DeviceSign name={d.name} platform={d.app?.platform} size={24} /></span>} label={d.name} when={away ? ageIn(Date.now() - new Date(away).getTime()) : undefined} value={state} opens={() => setOpen(true)} />
+    <Item lead={<span className="settings-device"><DeviceSign name={d.name} platform={d.app?.platform} size={24} /></span>} label={d.name} when={away ? ageIn(hubNow() - new Date(away).getTime()) : undefined} value={state} opens={() => setOpen(true)} />
     {open && <Behind title="Device" onBack={() => setOpen(false)}>
       <Thing picture={<ThingSign name={deviceIcon(d.name, d.app?.platform)} />} name={d.name}>{state}</Thing>
       <Group>

@@ -14,6 +14,7 @@ import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
 import { liveRun, useLiveActive, watchLive } from './live-run.ts'
 import { activityState, isWorking } from './activity.ts'
 import type { SessionState, SessionSummary } from './api.ts'
+import { hubNow } from './hub-clock.ts'
 import { useFormWaits } from './open-forms.ts'
 import { lastRun } from './run-clock.ts'
 import { toldSession } from './kept-fleet.ts'
@@ -98,10 +99,10 @@ export function useWork(channelId: string): Work {
   const clocked = useStore((d) => isClocked(toldSession(d, channelId)))
   const stepUntil = useStore((d) => freshUntil(toldSession(d, channelId)))
   const [, aged] = useState(0)
-  const stepFresh = stepUntil > Date.now()
+  const stepFresh = stepUntil > hubNow()
   useEffect(() => {
     if (!stepFresh) return
-    const id = window.setTimeout(() => aged((n) => n + 1), Math.max(0, stepUntil - Date.now()) + 20)
+    const id = window.setTimeout(() => aged((n) => n + 1), Math.max(0, stepUntil - hubNow()) + 20)
     return () => window.clearTimeout(id)
   }, [stepFresh, stepUntil])
   const summaryBusy = clocked || stepFresh
@@ -123,7 +124,7 @@ export function useWork(channelId: string): Work {
       const s = store.data.sessions[channelId]
       const now = performance.now()
       const start = s?.state === 'busy' ? s.runStartedAt ?? s.runWas : undefined
-      return lastRun(s) ?? Math.max(0, start ? Date.now() - start : now - (seenSince.get(channelId) ?? now))
+      return lastRun(s) ?? Math.max(0, start ? hubNow() - start : now - (seenSince.get(channelId) ?? now))
     },
   }
 }
@@ -135,7 +136,7 @@ export const useAgentBusy = (channelId: string) => useWork(channelId).busy
 // alone. `left`: ms until it may end with nothing coming in, 0 when it cannot.
 function rowWork(id: string) {
   const d = store.data, s = d.sessions[id], me = d.state?.me.id
-  const step = freshUntil(s) - Date.now()
+  const step = freshUntil(s) - hubNow()
   let typed = 0
   for (const [who, until] of Object.entries(d.typing[id] ?? {})) if (who !== me && d.state?.users.find((u) => u.id === who)?.bot) typed = Math.max(typed, until + TYPING_GRACE_MS - performance.now())
   const busy = isWorking(s, isClocked(s) || step > 0 || typed > 0 || (!s?.activity && Boolean(liveRun(id))))

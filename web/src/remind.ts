@@ -3,6 +3,7 @@
 
 import { because, failureText } from './failure.ts'
 import { api, toReminder, type Reminder } from './api.ts'
+import { hubNow } from './hub-clock.ts'
 import type { SheetAt, SheetSpec } from './Sheet.tsx'
 import { store } from './store.ts'
 import { clock } from './text.ts'
@@ -12,7 +13,7 @@ const at9 = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate(), 9,
 const addDays = (d: Date, n: number) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n, d.getHours(), d.getMinutes())
 
 // "15:40", "Tomorrow 09:00", "Mon 09:00", "3 Dec 09:00": the time a reminder is for.
-export function remindTime(ms: number, now = Date.now()): string {
+export function remindTime(ms: number, now = hubNow()): string {
   const d = new Date(ms)
   const time = clock(d)
   const today = new Date(now)
@@ -27,7 +28,7 @@ export function remindTime(ms: number, now = Date.now()): string {
 /** The same inside a sentence of the app: "Reminder set for tomorrow 09:00." */
 export const remindSaid = (ms: number, now?: number) => remindTime(ms, now).replace(/^(Tomorrow|Yesterday)/, (day) => day.toLowerCase())
 
-export function remindOptions(now = new Date()): { label: string; at: number }[] {
+export function remindOptions(now = new Date(hubNow())): { label: string; at: number }[] {
   const tomorrow = at9(addDays(now, 1))
   const monday = at9(addDays(now, ((8 - now.getDay()) % 7) || 7))
   return [
@@ -101,7 +102,7 @@ export const whenPicker: { open?: (spec: WhenSpec) => void } = {}
 
 // When a message is to go: the box's Send held, and one in Scheduled that could not be sent.
 export function timesSheet(at: SheetAt, { now, repeat = false, choice, pick, onError }: { now?: () => void; repeat?: boolean; choice?: boolean; pick: WhenSpec['onPick']; onError: (text: string) => void }): SheetSpec {
-  const today = new Date()
+  const today = new Date(hubNow())
   const nine = (days: number) => at9(addDays(today, days)).getTime()
   const options = [
     { label: 'In 1 Hour', at: today.getTime() + 3_600_000 },

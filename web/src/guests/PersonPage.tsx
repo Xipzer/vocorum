@@ -26,6 +26,7 @@ import { GuestCode } from './GuestCode.tsx'
 import { viewAs } from './view.ts'
 import { personApi, type Later, type PersonShare, type PersonShares, type Undoing } from './person.ts'
 import { inSentence, sideBySide } from '../direction.ts'
+import { hubNow } from '../hub-clock.ts'
 
 /** Mounted once. `sessionActions.person(id)` opens it, from wherever a name stands. */
 export function PersonHost() {
@@ -105,7 +106,7 @@ function Person({ id, onClose }: { id: string; onClose: () => void }) {
   )
   const { name, guest, devices, last_seen, code } = person
   if (made) return <GuestCode name={name} {...made} onClose={() => { setMade(null); void read() }} />
-  const here = devices.length ? `signed in on ${count(devices.length, 'device')}` : code && code.expires_at < Date.now() ? 'the code has run out' : 'not signed in yet'
+  const here = devices.length ? `signed in on ${count(devices.length, 'device')}` : code && code.expires_at < hubNow() ? 'the code has run out' : 'not signed in yet'
   return (
     <Dialog title={name} className="person-page" onClose={onClose} heading={
       <Head id={id} name={name}>{[guest ? 'Guest' : 'Member', here, last_seen !== null && `last here\u00a0${headTime(new Date(last_seen).toISOString())}`].filter(Boolean).join(' · ')}</Head>

@@ -10,6 +10,7 @@ import { couldNotRead } from './failure.ts'
 import { knownBackup, useKnown } from './known.ts'
 import { Outlines } from './Outlines.tsx'
 import { useWhenCut } from './hub-away.ts'
+import { hubNow } from './hub-clock.ts'
 import { NotLoaded } from './NotLoaded.tsx'
 import { PasteField } from './PasteField.tsx'
 import { PressButton } from './PressButton.tsx'
@@ -33,7 +34,7 @@ const FRESH_MS = 2 * 86_400_000
 /** How the last one in a place stands: nothing to say of it while there is none. One that failed since is there to be looked at,
  *  one whose place was only away is not. */
 const stands = (went: BackupView['there']): Standing | undefined =>
-  went?.at ? (went.why && !went.away) || Date.now() - went.at > FRESH_MS ? 'todo' : 'done' : undefined
+  went?.at ? (went.why && !went.away) || hubNow() - went.at > FRESH_MS ? 'todo' : 'done' : undefined
 
 export function BackupPage() {
   const [now, setNow] = useState<BackupView | null>(() => knownBackup.get('') ?? null)

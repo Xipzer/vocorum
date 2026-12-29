@@ -14,6 +14,7 @@ import { historicalJobText, legacyOutcome, readMeter, type Outcome } from './job
 import type { BackgroundItem, Message } from './api.ts'
 import { mayStopBackground, stopBackground, useThreadBackground } from './background.ts'
 import { ranFor } from './expected.ts'
+import { hubNow } from './hub-clock.ts'
 import { RunTime } from './Tally.tsx'
 import { handling } from './perf.ts'
 import { below, Sheet, type SheetSpec } from './Sheet.tsx'
@@ -28,7 +29,7 @@ import { whileChatShows } from './pane-rest.ts'
 export { legacyOutcome } from './job-outcome.ts'
 
 /** Seconds or minutes since a hub-clock time, as the card says it. */
-const since = (at: number) => duration(Date.now() - at)
+const since = (at: number) => duration(hubNow() - at)
 /** Redrawn each second while `on`, for the ages it shows. */
 function useTick(on: boolean) {
   const [, tick] = useState(0)
@@ -246,7 +247,7 @@ function Output({ opened }: { opened: { command?: string; text: string } | undef
 
 // Nothing came from it for so long: that is said in place of its last line, and it steps back behind what works.
 const QUIET_MS = 10 * 60_000
-const isQuiet = (item: BackgroundItem) => Date.now() - (item.lineAt ?? item.startedAt) > QUIET_MS
+const isQuiet = (item: BackgroundItem) => hubNow() - (item.lineAt ?? item.startedAt) > QUIET_MS
 /** The order of the list: what works first, then what is quiet, the newest first in each. Once a row stands it keeps its
  *  place while the list is open, however its state changes; one that begins comes on top. */
 function useOrder(items: BackgroundItem[]) {
@@ -260,7 +261,7 @@ function WorkLine({ thread, item, open, opened, onToggle, onStopped }: { thread:
   useTick(true)
   const labelId = useId()
   const name = workName(item.title)
-  const quiet = isQuiet(item), silent = ranFor(Date.now() - (item.lineAt ?? item.startedAt)).text
+  const quiet = isQuiet(item), silent = ranFor(hubNow() - (item.lineAt ?? item.startedAt)).text
   const [asks, setAsks] = useState<SheetSpec | null>(null)
   const [stopping, setStopping] = useState<'sent' | 'failed' | null>(null)
   const stop = async () => {
@@ -275,7 +276,7 @@ function WorkLine({ thread, item, open, opened, onToggle, onStopped }: { thread:
       <span className="job-line-title"><span className="job-label" dir="auto" id={labelId} title={item.title}>{name}</span></span>
       {/* Its latest line; opened, that is the last of its output. Long silent, that line is old ("done", and it still goes
           on): how long is said, or nothing where its own time says it. */}
-      {quiet ? silent !== ranFor(Date.now() - item.startedAt).text && <span className="work-line">Nothing new for {silent}</span> : !open && item.line && <span className="work-line num" dir="auto">{item.line}</span>}
+      {quiet ? silent !== ranFor(hubNow() - item.startedAt).text && <span className="work-line">Nothing new for {silent}</span> : !open && item.line && <span className="work-line num" dir="auto">{item.line}</span>}
       <span className="work-age"><RunTime aged from={item.startedAt} to={item.endsAt} /></span>
     </>}>
       <div className="job-report">

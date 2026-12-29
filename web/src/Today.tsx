@@ -35,6 +35,7 @@ import { clock } from './time-format.ts'
 import { onTimes } from './time-format.ts'
 import { whileSeen } from './while-seen.ts'
 import { directionOf, sideBySide } from './direction.ts'
+import { hubNow } from './hub-clock.ts'
 
 export const hasToday = () => store.data.state?.features?.includes('today') === true
 
@@ -126,7 +127,7 @@ const Row = memo(function Row({ dot, title, text, time, tag, unread, opens, onOp
 
 type Go = { open: (id: string, at?: string) => void; jump: Jump; form: (form: OpenForm) => void; names: (text: string) => string }
 const WaitRow = memo(function WaitRow({ id, at, asks, title, text, form, go }: { id: string; at: string; /** The message that asks. */ asks?: string; title: string; text: string; form?: OpenForm; go: Go }) {
-  const time = useMessageAge(at, (t) => ageIn(Date.now() - t))
+  const time = useMessageAge(at, (t) => ageIn(hubNow() - t))
   return <Row dot="waiting" title={title} text={text} time={time} opens={form ? undefined : id} onOpen={() => (form ? go.form(form) : go.open(id, asks))} />
 })
 const WorkRow = memo(function WorkRow({ s, job, go }: { s: SessionSummary; job?: TodayProgress; go: Go }) {
@@ -136,7 +137,7 @@ const WorkRow = memo(function WorkRow({ s, job, go }: { s: SessionSummary; job?:
   return <Row dot={shown} title={go.names(s.title)} text={unheard ? <Said state={shown}>{unheardWords(s)}</Said> : count ?? (beside ? <>In the background <Tally of="running" n={backgroundOf(s)} /></> : s.lastStep ? go.names(s.lastStep) : 'Working')} time={unheard ? null : beside ? ends && <RunTime {...ends} aged /> : run} opens={s.id} onOpen={() => go.open(s.id)} />
 })
 const FailedRow = memo(function FailedRow({ s, go }: { s: SessionSummary; go: Go }) {
-  const time = useMessageAge(s.since, (t) => ageIn(Date.now() - t))
+  const time = useMessageAge(s.since, (t) => ageIn(hubNow() - t))
   return <Row dot="failed" title={go.names(s.title)} text={go.names(failureLine(s, s.error) ?? 'The run failed')} time={time} opens={s.id} onOpen={() => go.open(s.id, needsAt(s))} />
 })
 const DoneRow = memo(function DoneRow({ t, unread, go }: { t: TodayThread; unread: boolean; go: Go }) {

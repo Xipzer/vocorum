@@ -13,6 +13,7 @@ import { useWhenCut } from './hub-away.ts'
 import { MachineFace, MachineFaces } from './MachineFace.tsx'
 import { NotLoaded } from './NotLoaded.tsx'
 import { couldNotRead } from './failure.ts'
+import { hubNow } from './hub-clock.ts'
 import { knownSecrets, useKnown } from './known.ts'
 import { Outlines } from './Outlines.tsx'
 import { PasteField } from './PasteField.tsx'
@@ -249,7 +250,7 @@ export function SecretsPage() {
           {unread && <NotLoaded line reads={load} meanwhile={secrets ? null : <Outlines of="secret line" label="Loading your secrets" />}>{unread}</NotLoaded>}
           {!secrets && !unread && <Outlines of="secret line" label="Loading your secrets" />}
           {secrets?.map((s) => (
-            <Item key={s.name} label={<code>{s.name}</code>} when={s.last_used && ageIn(Date.now() - s.last_used.at)} note={s.machines.length ? <MachineFaces of={s.machines} /> : 'No agent may use it'} opens={() => setBehind({ secret: s.name })} />
+            <Item key={s.name} label={<code>{s.name}</code>} when={s.last_used && ageIn(hubNow() - s.last_used.at)} note={s.machines.length ? <MachineFaces of={s.machines} /> : 'No agent may use it'} opens={() => setBehind({ secret: s.name })} />
           ))}
         </Group>
         <Group><Act icon="plus" opens onPress={() => setBehind('new')}>Add a secret</Act></Group>

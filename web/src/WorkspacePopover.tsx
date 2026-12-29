@@ -31,6 +31,7 @@ import { isSpoiler } from './spoiler-file.ts'
 import { drawn, listen } from './perf.ts'
 import { byKey } from './last-input.ts'
 import { elsewhereRow } from './elsewhere.tsx'
+import { hubNow } from './hub-clock.ts'
 import { below, Sheet, type SheetSpec } from './Sheet.tsx'
 import { useStable } from './stable.ts'
 import { byId, machineOf, store, useGrant, useMachineName, useStore } from './store.ts'
@@ -436,7 +437,7 @@ const Popover = memo(function Popover({ channelId, ctx, leaves = false, onGone, 
       const form = hub && (mailRow(hub) ?? formOf(channelId, hub)), asks = form && !hub.mail
       return {
         ...choice(choiceKey(i), () => show(i)), title: called(i, i.id === item?.id ? v : undefined), kind: asks ? 'form' : LISTED[kindOfItem(i)], icon: asks ? 'poll' : ICONS[kindOfItem(i)],
-        who: who(i), at, age: shortAgo(at), v: hub?.site ? 1 : newest(i), fresh: Boolean(hub && unseen(hub) && (!form || form.state === 'quiet') && Date.now() - at < NEW_FOR), checked: i.id === item?.id,
+        who: who(i), at, age: shortAgo(at), v: hub?.site ? 1 : newest(i), fresh: Boolean(hub && unseen(hub) && (!form || form.state === 'quiet') && hubNow() - at < NEW_FOR), checked: i.id === item?.id,
         ...(hub?.site && { live: siteState(hub.site) }), look: lookOf(i, covered), ...(form && { form }),
       }
     }

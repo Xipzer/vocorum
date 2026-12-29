@@ -9,6 +9,7 @@ import { justText, TextRow, wordsIn, type Says } from './copy-menu.tsx'
 import { directionOf, sideBySide } from './direction.ts'
 import { extensions } from './extensions.tsx'
 import { failureText } from './failure.ts'
+import { hubNow } from './hub-clock.ts'
 import { HoldRow } from './HoldRow.tsx'
 import { Icon } from './icons.tsx'
 import { NO_FORMS, type Wait } from './inbox-alerts.ts'
@@ -110,7 +111,7 @@ export const NeedCard = memo(function NeedCard({ session, forms = NO_FORMS, form
   // Fixed when the card is made: it fades in once, and a later redraw does not cut that short.
   const [fading] = useState(arriving === true)
   const machineName = useMachineName()
-  const ago = useMessageAge(session.since, at => ageIn(Date.now() - at))
+  const ago = useMessageAge(session.since, at => ageIn(hubNow() - at))
   const waits = session.state === 'waiting'
   const { busy, answers } = useAnswers(session, onOpen, () => onDismiss?.(session), 'action-row ov-choices')
   const raw = waits ? session.ask?.text || session.ask?.before : failureLine(session, session.error)

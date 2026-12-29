@@ -26,6 +26,7 @@ import { useCallChannel } from './voice.ts'
 import { E } from './emoji.tsx'
 import { signsOf } from '../../src/signs.ts'
 import { inSentence, sideBySide } from './direction.ts'
+import { hubNow } from './hub-clock.ts'
 
 export function initials(name: string) {
   const words = name.replace(/[^\p{L}\p{M}\p{N}&\s]/gu, ' ').split(/\s+/).filter((w) => /[\p{L}\p{N}&]/u.test(w))
@@ -204,7 +205,7 @@ export const ServerRail = memo(function ServerRail({ current, open, clock, onGui
   const tell = (name: string, count: number, muted: boolean, inVoice: boolean, callers: string[] = []) => `${name}${count ? `, ${count} mentions` : ''}${muted ? ', muted' : ''}${callers.length ? `, in a call: ${callers.join(', ')}` : ''}${inVoice ? ', in voice' : ''}`
   const server = (g: Guild) => {
     const { unread, count, inVoice } = news(g)
-    const muted = (state.notifications?.settings[g.id]?.muted_until ?? 0) > Date.now()
+    const muted = (state.notifications?.settings[g.id]?.muted_until ?? 0) > hubNow()
     // The others: that he is in it himself is said as "in voice".
     const callers = callersIn(state, g.id).filter((id) => id !== state.me.id).map((id) => nameOfUser(id) ?? '').filter(Boolean)
     return (

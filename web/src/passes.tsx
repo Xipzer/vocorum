@@ -22,6 +22,7 @@ import { store, THREAD_TYPES } from './store.ts'
 import { Switch } from './Switch.tsx'
 import { fromTime, lineOf, untilTime } from './text.ts'
 import { inSentence } from './direction.ts'
+import { hubNow } from './hub-clock.ts'
 
 export const COPY_PASS = 'Copy Pass'
 const PRIVATE_THREAD = 12
@@ -42,7 +43,7 @@ function changeSheet(was: Pass, at: SheetAt): SheetSpec {
   const row = (field: 'ends_at' | 'unused_until') => (label: string, ms: number): SheetAction =>
     ({ label, radio: true, checked: Math.abs(pass[field] - from - ms) < 60_000, run: () => void change(pass.id, { [field]: from + ms }) })
   const last = row('ends_at'), wait = row('unused_until')
-  const still = (rows: Array<[string, number]>, row: typeof last) => rows.filter(([, ms]) => from + ms > Date.now()).map(([label, ms]) => row(label, ms))
+  const still = (rows: Array<[string, number]>, row: typeof last) => rows.filter(([, ms]) => from + ms > hubNow()).map(([label, ms]) => row(label, ms))
   return { at, title: 'Change pass', subtitle: pass.name, headings: [...(answersHere() ? [undefined] : []), ...(pass.used_at ? ['It ends'] : ['If nobody uses it', 'Used, it ends'])], groups: [
     ...(answersHere() ? [[{ label: 'Answers by Itself', sub: 'From this thread alone. What it does not say waits for you.', toggle: true, checked: pass.by_itself === true, run: () => void change(pass.id, { by_itself: !pass.by_itself }) }]] : []),
     ...(pass.used_at ? [] : [still([['After 1 hour', HOUR], ['After 6 hours', 6 * HOUR], ['After a day', DAY]], wait)]),

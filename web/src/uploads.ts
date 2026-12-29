@@ -20,6 +20,7 @@ import { photoLibrary, THUMB } from './photos.ts'
 import { cameUp, forgetSent, goingUp, keepPicture, letGo, seenSize, uploadId, uploadKey } from './sent-files.ts'
 import { store } from './store.ts'
 import type { Delivery } from './busy-contract.ts'
+import { hubNow } from './hub-clock.ts'
 import { snowflakeTime } from './thread-list.ts'
 import { onTurns } from './turns.ts'
 import { PARTS, partsKey, type Spoken } from './upload-parts.ts'
@@ -122,7 +123,7 @@ export const draftFiles = createDraftFiles({
   later: (run) => void window.setTimeout(run, SETTLED_AFTER),
   ahead: () => readies && letsGo() && store.data.online && !document.hidden && !(waitedFor() && (lineSpeed() ?? 0) < WEAK),
   letGo: (what) => { if (letsGo()) takenOut(what) },
-  stale: (a) => Date.now() - snowflakeTime(a.id) > STALE_AFTER,
+  stale: (a) => hubNow() - snowflakeTime(a.id) > STALE_AFTER,
   // Half of what the browser still gives this site: a picked file survives a reload whatever its size.
   room: async () => {
     const e = await navigator.storage?.estimate?.()
@@ -279,7 +280,7 @@ type Going = { nonce: string; fileKey?: string; files?: outbox.SentFile[]; marks
 // `leaving`: on the device its files are still in the box. It does not go before they have left it: a page ended in
 // between would find them there again, sent already. Storage that does not answer holds it no longer than LEAVE_WAIT.
 // `back`: he takes it back, and nothing becomes of it until the hub has answered. `told`: the hub sends it once it has
-// its files, or is being told; not again before `tellAt`. `waits`: when the hub last said that it does (Date.now():
+// its files, or is being told; not again before `tellAt`. `waits`: when the hub last said that it does (hubNow():
 // the page's own clock stands still while a phone sleeps).
 // `aside`: the uploads the app has put aside.
 type Carried = { fileKey: string; files: outbox.SentFile[]; here: boolean; leaving?: boolean; stalled?: boolean; looked?: boolean; back?: boolean; told?: boolean; tellAt?: number; waits?: number; asking?: Promise<void>; aside?: Set<string>; done: () => void }
@@ -301,7 +302,7 @@ function carry({ nonce, fileKey, files }: Going, here = false) {
   if (here) return ask()
   // Another window can hear of a message sent just now before its sender's request for the lock is in: the
   // sender's comes first.
-  window.setTimeout(ask, Math.min(SENDER_FIRST, Math.max(0, SENDER_FIRST - (Date.now() - snowflakeTime(nonce)))))
+  window.setTimeout(ask, Math.min(SENDER_FIRST, Math.max(0, SENDER_FIRST - (hubNow() - snowflakeTime(nonce)))))
 }
 const SENDER_FIRST = 2_000
 const drop = (nonce: string) => {

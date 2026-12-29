@@ -43,6 +43,7 @@ import { WaitLine, Waits } from './WaitRing.tsx'
 import { downloadLabel, filesFor, isAppImage } from '../../src/app-download-label.ts'
 import { inSentence } from './direction.ts'
 import { failureText } from './failure.ts'
+import { hubNow } from './hub-clock.ts'
 import { Outside, Step } from './Steps.tsx'
 import { found } from '../../src/finder.ts'
 
@@ -270,7 +271,7 @@ export function CodeCard({ ref, code, expires, ways, to, places = 1, taken = [],
     let timer: number
     const check = () => {
       window.clearTimeout(timer)
-      const remaining = expires - Date.now()
+      const remaining = expires - hubNow()
       if (remaining > 0) timer = window.setTimeout(check, Math.min(remaining, 2_147_483_647))
       else setExpired(expires)
     }
@@ -282,10 +283,10 @@ export function CodeCard({ ref, code, expires, ways, to, places = 1, taken = [],
       document.removeEventListener('visibilitychange', check)
     }
   }, [code, expires])
-  if (expired === expires || !(Date.now() < expires)) return <div className="settings-item-note" role="status">{onAnew ? <>The code expired. <button type="button" className="button" onClick={onAnew}>New code</button></> : 'This code expired. Make a new one in Members.'}</div>
+  if (expired === expires || !(hubNow() < expires)) return <div className="settings-item-note" role="status">{onAnew ? <>The code expired. <button type="button" className="button" onClick={onAnew}>New code</button></> : 'This code expired. Make a new one in Members.'}</div>
   const begin = () => {
     const id = ++attempt.current
-    return () => id === attempt.current && Date.now() < expires && !!card.current?.isConnected &&
+    return () => id === attempt.current && hubNow() < expires && !!card.current?.isConnected &&
       !card.current.closest('[inert], [aria-hidden="true"], [data-leaving]') && (!current || current())
   }
   const send = async (url: string, shares: boolean) => {
@@ -1810,14 +1811,14 @@ export function AddDevice({ onAdded, onCode, inline, first, titled }: { onAdded?
   const [given, setGiven] = useKept('code, its name', '')
   // A code was made at least once: when none is shown now, it expired or was cancelled.
   const [made, setMade] = useKept('code, made', false)
-  const [now, setNow] = useState(Date.now())
+  const [now, setNow] = useState(hubNow())
   const feedback = useFeedback()
   const [making, setMaking] = useState(false)
   const [dismissed, setDismissed] = useKept('code, ended', false)
   const start = (named = name.trim(), places = code?.places ?? 1) => {
     if (making) return
     // The one that stood here lets nobody in any more. One whose time ran out does not anyway.
-    if (code) void orNotDone(api.endCode(code.id), 'The code before was not ended, so it still works.').catch((error: unknown) => { if (Date.now() < code.expires_at) store.failed(error) })
+    if (code) void orNotDone(api.endCode(code.id), 'The code before was not ended, so it still works.').catch((error: unknown) => { if (hubNow() < code.expires_at) store.failed(error) })
     setMaking(true)
     return feedback.run(async () => {
       setAdded(null)
@@ -1828,7 +1829,7 @@ export function AddDevice({ onAdded, onCode, inline, first, titled }: { onAdded?
       setCode(await api.pairDevice(own, places))
       setGiven(own)
       setMade(true)
-      setNow(Date.now())
+      setNow(hubNow())
     }).finally(() => setMaking(false))
   }
   // No place is left, its time is over, or he ended it: those who came in are in.
@@ -1847,8 +1848,8 @@ export function AddDevice({ onAdded, onCode, inline, first, titled }: { onAdded?
     let active = true, reading = false
     const tick = window.setInterval(() => {
       // One that no other device could use yet runs out while he installs what they need: the page stays.
-      if (Date.now() >= code.expires_at) { active = false; over(taken); if (!code.qr) start() }
-      else setNow(Date.now())
+      if (hubNow() >= code.expires_at) { active = false; over(taken); if (!code.qr) start() }
+      else setNow(hubNow())
     }, 1000)
     const ask = window.setInterval(
       () => {

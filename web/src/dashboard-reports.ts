@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { ApiError, call } from './api.ts'
+import { hubNow } from './hub-clock.ts'
 import { lastRead } from './last-read.ts'
 import { asOf, changesAt, placed, type PlanAccount } from './plans.ts'
 import { store, useStore } from './store.ts'
@@ -68,7 +69,7 @@ function ownerReport<Reply, Value>(name: string, feature: string, path: string, 
         if (!signal.aborted && access() !== undefined) {
           actionable = !!canAct?.()
           asking = failed = behind = false
-          said = Date.now()
+          said = hubNow()
           const next = merge(shown(), reply)
           kept.set(next)
           publish(next)
@@ -171,9 +172,9 @@ export const useFleetOrder = () => useStore((d) => (d.machines.length ? d.machin
 export function usePlans() {
   const report = usePlanReport()
   const [turn, setTurn] = useState(0), fleet = useFleetOrder()
-  const accounts = useMemo(() => report && placed(asOf(report, Date.now()), fleet), [report, turn, fleet])
+  const accounts = useMemo(() => report && placed(asOf(report, hubNow()), fleet), [report, turn, fleet])
   useEffect(() => {
-    const now = Date.now(), next = report && changesAt(report, now)
+    const now = hubNow(), next = report && changesAt(report, now)
     if (!next) return
     // Looked at again within a day: a timer cannot hold a month.
     const timer = window.setTimeout(() => setTurn(turn + 1), Math.min(next - now, 86_400_000))

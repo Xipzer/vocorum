@@ -20,6 +20,7 @@ import { answerTargetReady, decideMail, type MailDecision, type WorkspaceItem } 
 import { WaitLine, Waits } from './WaitRing.tsx'
 import { NotLoaded } from './NotLoaded.tsx'
 import { directionOf, inSentence } from './direction.ts'
+import { hubNow } from './hub-clock.ts'
 
 const nameOf = (mailbox: string) => mailbox.charAt(0).toUpperCase() + mailbox.slice(1)
 
@@ -112,12 +113,12 @@ export function MailFrame({ thread, item, v, onV, head }: { thread: string; item
     const timer = window.setTimeout(() => setSettling(false), 1200)
     return () => window.clearTimeout(timer)
   }, [seen])
-  const [now, setNow] = useState(Date.now)
+  const [now, setNow] = useState(hubNow)
   const pressedAt = mail?.state === 'sending' ? mail.pressed_at : undefined
   useEffect(() => {
-    setNow(Date.now())
+    setNow(hubNow())
     if (!pressedAt) return
-    const timers = [LATE, OVER].map((after) => Date.parse(pressedAt) + after + 500 - Date.now()).filter((left) => left > 0).map((left) => window.setTimeout(() => setNow(Date.now()), left))
+    const timers = [LATE, OVER].map((after) => Date.parse(pressedAt) + after + 500 - hubNow()).filter((left) => left > 0).map((left) => window.setTimeout(() => setNow(hubNow()), left))
     return () => timers.forEach((timer) => window.clearTimeout(timer))
   }, [pressedAt])
   const shown = Boolean(owner && draft && mail?.state === 'waiting')

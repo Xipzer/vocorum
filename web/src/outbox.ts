@@ -38,6 +38,7 @@ import { justSent, nowGiven, nowStands, readJustSent, wasGiven } from './just-se
 import { snowflakeGt, store } from './store.ts'
 import { hubHas, hubTook, hubWaits, keepsOrder, onTurns, placeAtHub, sentBefore, takesTurns, turnsMoved, waitsTurn } from './turns.ts'
 import { sendFeedback } from './haptics.ts'
+import { hubNow } from './hub-clock.ts'
 import { cameUp, keptPicture, pictureIs, uploadId, upSince } from './sent-files.ts'
 import { currentInput, draftOf, inputGeneration, inputOwner, writer } from './input-owner.ts'
 import { UnreadableFile } from './unreadable-file.ts'
@@ -228,7 +229,7 @@ export const unreached = (e: unknown) => e instanceof ApiError && [0, 408, 429, 
 // with random low bits, so two windows never make the same one.
 let lastNonce = 0n
 export const nonceNow = () => {
-  const candidate = ((BigInt(Date.now()) - 1420070400000n) << 22n) | BigInt(Math.floor(Math.random() * 0x3fffff))
+  const candidate = ((BigInt(hubNow()) - 1420070400000n) << 22n) | BigInt(Math.floor(Math.random() * 0x3fffff))
   lastNonce = candidate > lastNonce ? candidate : lastNonce + 1n
   return String(lastNonce)
 }

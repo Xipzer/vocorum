@@ -1,4 +1,5 @@
 import type { Ends } from '../../src/ends.ts'
+import { hubNow } from './hub-clock.ts'
 
 // The source supplies the start; the hub supplies the observation time. Changing
 // the device clock, navigating or remounting a row cannot change either of them.
@@ -31,7 +32,7 @@ function endsOf(s: Timed, serverTime: number, before: Timed | undefined): Told |
   const { endsFrom, endsAt } = s.activity ?? {}
   if (!time(endsFrom) || !time(endsAt) || endsAt <= endsFrom) return undefined
   const at = performance.now(), was = before?.activity?.endsFrom === endsFrom ? samples.get(before!)?.ends : undefined
-  const age = Math.max(0, serverTime - endsFrom, was ? was.age + at - was.at : 0), from = Date.now() - age, to = from + endsAt - endsFrom
+  const age = Math.max(0, serverTime - endsFrom, was ? was.age + at - was.at : 0), from = hubNow() - age, to = from + endsAt - endsFrom
   return was && sameMoment(was.from, from) && sameMoment(was.to, to) ? was : { from, to, age, at }
 }
 /** From when to when that goes on, by this device's clock. */

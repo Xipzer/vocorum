@@ -4,6 +4,7 @@
 // device's own log (perf.ts, `runs`), so weeks of real use tell it, not one test. Counts and times only, no ids.
 
 import type { SessionSummary } from './api.ts'
+import { hubNow } from './hub-clock.ts'
 import { runLog } from './perf.ts'
 
 type Seen = Pick<SessionSummary, 'state' | 'runStartedAt' | 'activity'>
@@ -11,7 +12,7 @@ type Seen = Pick<SessionSummary, 'state' | 'runStartedAt' | 'activity'>
 type Run = { clock: number; away?: { at: number; by: string } }
 const runs = new Map<string, Run>()
 
-export function watchRun(id: string, s: Seen | undefined, now = Date.now()) {
+export function watchRun(id: string, s: Seen | undefined, now = hubNow()) {
   const run = runs.get(id)
   if (!s) return void runs.delete(id)
   const clock = s.runStartedAt ?? null

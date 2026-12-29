@@ -38,12 +38,13 @@ import { useAwaySaid } from './hub-away.ts'
 import { because, couldNotRead } from './failure.ts'
 import { Waits } from './WaitRing.tsx'
 import { inSentence, sideBySide } from './direction.ts'
+import { hubNow } from './hub-clock.ts'
 
 const wholeGb = (bytes: number) => `${Math.round(bytes / 1e9)} GB`
 
 function until(iso: string | null): string {
   if (!iso) return ''
-  const ms = Date.parse(iso) - Date.now()
+  const ms = Date.parse(iso) - hubNow()
   return ms <= 0 ? 'due now' : `next ${ms < 3_600_000 ? ahead(iso) : clock(iso)}`
 }
 
@@ -100,7 +101,7 @@ function question(s: Service, verb: ServiceVerb, job: boolean): { title: string;
       ? { title: `Pause the schedule of ${name}?`, label: 'Pause schedule', subtitle: 'A run in progress finishes.', icon: 'pause', red: false }
       : { title: `Resume the schedule of ${name}?`, label: 'Resume schedule', subtitle: 'It runs on its schedule again.', icon: 'play', red: false }
   if (verb === 'clear') return { title: `Clear ${name}?`, label: 'Clear', subtitle: 'Only takes it off this list.', icon: 'clear', red: false }
-  const up = s.status === 'running' && s.since ? `Up for ${lasted(Date.now() - Date.parse(s.since))}.` : s.status === 'restarting' ? 'It keeps crashing.' : ''
+  const up = s.status === 'running' && s.since ? `Up for ${lasted(hubNow() - Date.parse(s.since))}.` : s.status === 'restarting' ? 'It keeps crashing.' : ''
   const hub = s.unit === 'vocorum.service' && verb !== 'start' ? 'The app reconnects when it is back.' : ''
   const label = verb === 'start' ? 'Start' : verb === 'stop' ? 'Stop' : 'Restart'
   return { title: `${label} ${name}?`, label, subtitle: [up, hub].filter(Boolean).join(' ') || 'On the hub’s computer.', icon: verb === 'stop' ? 'stop' : verb === 'start' ? 'play' : 'retry', red: verb === 'stop' }
@@ -196,7 +197,7 @@ function whenOf(s: Service, status: Service['status'], { all, machineName }: Pic
     return `${oneOff(s) ? 'one-off, ' : ''}failed${at ? ` ${relative(at)}` : ''}`
   }
   if (s.kind === 'timer') return status === 'stopped' ? 'paused' : status === 'running' ? 'running now' : until(s.next)
-  return status !== 'running' ? SERVICE_LABEL[status].toLowerCase() : s.since ? ageIn(Date.now() - Date.parse(s.since)) : ''
+  return status !== 'running' ? SERVICE_LABEL[status].toLowerCase() : s.since ? ageIn(hubNow() - Date.parse(s.since)) : ''
 }
 
 /** One that is broken: its reason, and what can be done in sight. */
@@ -625,8 +626,8 @@ function ServiceDetail({ unit, signal, service, all, clears, outcome, doing: und
     })
   }
   const status = service ? (service.kind === 'timer' ? scheduled(service, all) : service.status) : null
-  const up = status === 'running' && service?.kind === 'service' && service.since ? `up ${ageIn(Date.now() - Date.parse(service.since))}` : status && service ? whenOf(service, status, { all, machineName }) : ''
-  const crashes = events?.filter((e) => (e.kind === 'crashed' || e.kind === 'failed') && Date.now() - e.at < WEEK).length ?? null
+  const up = status === 'running' && service?.kind === 'service' && service.since ? `up ${ageIn(hubNow() - Date.parse(service.since))}` : status && service ? whenOf(service, status, { all, machineName }) : ''
+  const crashes = events?.filter((e) => (e.kind === 'crashed' || e.kind === 'failed') && hubNow() - e.at < WEEK).length ?? null
   const version = service?.version ?? job?.version
   const newest = events?.find((e) => e.kind === 'version')
   const memory = (job ?? service)?.memory

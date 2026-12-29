@@ -52,6 +52,7 @@ import { SPOILER_WORD } from '../../src/spoiler-text.ts'
 import { useGuest } from './guests/frames.ts'
 import { fits } from './window-fits.ts'
 import { inSentence } from './direction.ts'
+import { hubNow } from './hub-clock.ts'
 import { refold } from './unfold.ts'
 import { stillOpens } from './linux-media.ts'
 
@@ -2226,7 +2227,7 @@ export function PollCard(props: PollProps) {
   return <ViewerPoll key={`${scope}:${props.channel}:${props.message}:${props.readOnly}`} {...props} useInitial={scope === first.current} />
 }
 
-const pollClosed = (poll: Poll) => !!poll.results?.is_finalized || (poll.expiry != null && !(Date.parse(poll.expiry) > Date.now()))
+const pollClosed = (poll: Poll) => !!poll.results?.is_finalized || (poll.expiry != null && !(Date.parse(poll.expiry) > hubNow()))
 const deniedPoll = (error: unknown) => error instanceof ApiError && [401, 403, 404].includes(error.status)
 
 function ViewerPoll({ initial, channel, message, readOnly, useInitial }: PollProps & { useInitial: boolean }) {
@@ -2246,7 +2247,7 @@ function ViewerPoll({ initial, channel, message, readOnly, useInitial }: PollPro
     const until = Date.parse(expiry)
     let timer: number
     const check = () => {
-      const delay = until - Date.now()
+      const delay = until - hubNow()
       if (delay > 0) timer = window.setTimeout(check, Math.min(delay, 2_147_483_647))
       else tick(n => n + 1)
     }
@@ -2326,7 +2327,7 @@ function ViewerPoll({ initial, channel, message, readOnly, useInitial }: PollPro
       </div>
       <div className="poll-foot num">
         {total} {total === 1 ? 'vote' : 'votes'}
-        {!closed && poll.expiry && <><span className="embed-dot"> • </span>{leftIn(Date.parse(poll.expiry) - Date.now())} left</>}
+        {!closed && poll.expiry && <><span className="embed-dot"> • </span>{leftIn(Date.parse(poll.expiry) - hubNow())} left</>}
         {closed && <span className="embed-dot"> • Poll closed</span>}
       </div>
     </div>

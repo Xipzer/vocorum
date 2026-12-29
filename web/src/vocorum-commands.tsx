@@ -34,6 +34,7 @@ import { openItemInWorkspace, openSiteInWorkspace } from './board-route.ts'
 import { PanelTabs } from './PanelTabs.tsx'
 import { clock, lineOf, summary, untilTime } from './text.ts'
 import { inSentence } from './direction.ts'
+import { hubNow } from './hub-clock.ts'
 
 /** `args`: what was typed after the command's name ("/add-device iPad" gives "iPad"), or ''. */
 type Ctx = { channelId: string; close: () => void; args: string }
@@ -303,7 +304,7 @@ function MuteCard({ channelId, close }: Ctx) {
       </>
     )
   }
-  return <Acts label="Mute for" acts={MUTES.map((m) => ({ label: m.label, run: () => set(Date.now() + m.ms, `Muted ${untilText(Date.now() + m.ms)}`) }))} />
+  return <Acts label="Mute for" acts={MUTES.map((m) => ({ label: m.label, run: () => set(hubNow() + m.ms, `Muted ${untilText(hubNow() + m.ms)}`) }))} />
 }
 
 function NotificationsCard({ channelId }: Ctx) {

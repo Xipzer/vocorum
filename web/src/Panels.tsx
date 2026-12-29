@@ -104,6 +104,7 @@ import { fits } from './window-fits.ts'
 import { useTimes } from './day-turn.ts'
 import { cutTo, firstSign } from '../../src/signs.ts'
 import { directionOf, inSentence, sideBySide } from './direction.ts'
+import { hubNow } from './hub-clock.ts'
 
 export type Jump = (channelId: string, messageId: string) => void
 
@@ -1512,7 +1513,7 @@ export function InboxPanel({ onClose, onJump, onOpen, onForm, guildId, start, op
   const unreadCount = list?.filter(unread).length ?? 0
   // Agents' requests: pending first, then what was decided in the last 15 minutes.
   const allRequests = useStore((d) => d.requests)
-  const now = Date.now()
+  const now = hubNow()
   // An approved invite stays while its pairing code can still be sent.
   const requests = allRequests.filter((r) => (r.status === 'pending' && r.expires_at > now) || (r.decided_at ?? 0) > now - 15 * 60_000 || inviteOf(r)?.code)
   const pendingCount = requests.filter((r) => r.status === 'pending').length
@@ -1564,7 +1565,7 @@ export function InboxPanel({ onClose, onJump, onOpen, onForm, guildId, start, op
   // What waits for him in For you, by id. The bell counts these, so the tab he left gives way to For
   // you while one arrived since he last had the Inbox open (as Agents gives way to Waiting).
   const waiting = useStore(d => [
-    ...d.requests.filter(r => r.status === 'pending' && r.expires_at > Date.now()).map(r => `request:${r.id}`),
+    ...d.requests.filter(r => r.status === 'pending' && r.expires_at > hubNow()).map(r => `request:${r.id}`),
     ...(d.reminders ?? []).filter(r => r.due).map(r => `reminder:${r.id}`),
   ].join('\n'))
   const waits = [...(waiting ? waiting.split('\n') : []), ...alerts.keys.map(k => `alert:${k}`)]
@@ -2294,7 +2295,7 @@ function InviteOutcome({ code, request, invite }: { code: RefObject<HTMLDivEleme
 
 export function RequestCard({ request: given }: { request: HubRequest }) {
   // The hub notes that a request ran out when it is next asked: the card itself stops at its hour.
-  const left = given.status === 'pending' ? given.expires_at - Date.now() : null
+  const left = given.status === 'pending' ? given.expires_at - hubNow() : null
   const request: HubRequest = left !== null && left <= 0 ? { ...given, status: 'expired' } : given
   const [, runsOut] = useReducer((n: number) => n + 1, 0)
   useEffect(() => {
@@ -2313,13 +2314,13 @@ export function RequestCard({ request: given }: { request: HubRequest }) {
     setError(null)
     const current = () => {
       const r = store.data.requests.find(r => r.id === request.id)
-      return kind === 'undo' ? r?.status === 'approved' && r.undoable : r?.status === 'pending' && r.expires_at > Date.now()
+      return kind === 'undo' ? r?.status === 'approved' && r.undoable : r?.status === 'pending' && r.expires_at > hubNow()
     }
     const send = async (active: () => boolean) => {
       if (!current()) return store.loadInboxList('requests')
       if (kind === 'deny') {
         await api.deny(request.id)
-        if (active() && current()) store.upsertRequest({ ...request, status: 'denied', decided_at: Date.now() })
+        if (active() && current()) store.upsertRequest({ ...request, status: 'denied', decided_at: hubNow() })
       } else if (kind === 'undo') {
         const result = await api.undo(request.id)
         if (active()) store.upsertRequest(result)
@@ -2331,7 +2332,7 @@ export function RequestCard({ request: given }: { request: HubRequest }) {
         const proof = await startAuthentication({ optionsJSON: options })
         if (!active() || !current()) return
         const { result } = await api.approve(request.id, challengeId, proof)
-        if (active() && current()) store.upsertRequest({ ...request, status: 'approved', result, decided_at: Date.now() })
+        if (active() && current()) store.upsertRequest({ ...request, status: 'approved', result, decided_at: hubNow() })
       }
       if (active()) await store.loadInboxList('requests')
     }
@@ -2408,7 +2409,7 @@ const LINK_GROUPS: Array<{ id: LinkGroup; title: string }> = [
   { id: 'quiet', title: 'Quiet' },
 ]
 const msOf = (iso?: string) => (iso ? Date.parse(iso) : 0)
-const spent = (iso: string) => lasted(Date.now() - Date.parse(iso))
+const spent = (iso: string) => lasted(hubNow() - Date.parse(iso))
 const bare = (text: string) => text.replace(/^(question|error):\s*/i, '')
 const sentAt = (id?: string | null) => (id ? Number((BigInt(id) >> 22n) + 1420070400000n) : 0)
 
@@ -2496,7 +2497,7 @@ export function LinksPanel({ channelId, onClose, onOpen, onJump }: { channelId: 
                         {link.kind === 'friend' ? <Icon name="linked-friend" size={14} /> : <i className={`st ${shownState(session)}`} />}
                         <b dir="auto">{name}</b>
                       </span>
-                      <span className="link-where">{[project && inSentence(`#${project}`), session?.machine && machineName(session.machine), KIND_TEXT[link.kind], queuedOf(session) ? <Tally of="queued" n={queuedOf(session)!} /> : null, (sleepOf(session)?.until ?? 0) > Date.now() ? <Wakes sleep={sleepOf(session)!} /> : null].filter(Boolean).map((part, i) => <Fragment key={i}>{i > 0 && ' · '}{part}</Fragment>)}</span>
+                      <span className="link-where">{[project && inSentence(`#${project}`), session?.machine && machineName(session.machine), KIND_TEXT[link.kind], queuedOf(session) ? <Tally of="queued" n={queuedOf(session)!} /> : null, (sleepOf(session)?.until ?? 0) > hubNow() ? <Wakes sleep={sleepOf(session)!} /> : null].filter(Boolean).map((part, i) => <Fragment key={i}>{i > 0 && ' · '}{part}</Fragment>)}</span>
                       {status.text && (
                         <span className="link-status" dir={directionOf(names(status.text))}>
                           <Said state={status.tone === 'unheard' ? status.tone : undefined}>{names(status.text)}</Said>
@@ -2605,7 +2606,7 @@ function ThreadCard({ thread, session, unread, starter, from, names, onOpen }: {
   const line = state === 'failed' ? (failureLine(session, bareLine) ?? '') : bareLine
   const run = useRunAge(shown === 'busy' ? session : undefined, ageIn)
   const at = Number((BigInt(newest ?? thread.id) >> 22n) + 1420070400000n)
-  const age = useMessageAge(at, (time) => ageIn(Date.now() - time))
+  const age = useMessageAge(at, (time) => ageIn(hubNow() - time))
   const mark = [!rests && (waitsToRetry(session) ? 'Waiting to retry' : shown === 'unheard' ? unheardWords(session!) : STATE_WORDS[shown]), unread && 'Unread messages'].filter(Boolean).join(', ')
   return (
     <TextRow ref={root} says={() => (raw ? justText(line) : first ? wordsOf(first) : null)} className="result thread-row panel-thread" data-thread={thread.id} data-place={thread.id} data-edge={edge} data-unread={unread || undefined}>

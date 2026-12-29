@@ -37,6 +37,7 @@ import { drawn } from './perf.ts'
 import { ageIn, plain } from './text.ts'
 import { RunTime, Tally } from './Tally.tsx'
 import { directionOf, sideBySide } from './direction.ts'
+import { hubNow } from './hub-clock.ts'
 
 // Old dismissals stored just `since`. Distinguish a new question even if it
 // arrives in the same millisecond, and keep the badge live with the panel closed.
@@ -107,7 +108,7 @@ const EndedRow = memo(function EndedRow({ session, onOpen, names, onDismiss, arr
   drawn('overview-row')
   const [fading] = useState(arriving === true)
   const machineName = useMachineName()
-  const ago = useMessageAge(session.since, at => ageIn(Date.now() - at))
+  const ago = useMessageAge(session.since, at => ageIn(hubNow() - at))
   const desktop = useDesktop()
   const title = names(session.title), why = session.state === 'failed' ? names(failureLine(session, session.error) ?? 'The run failed') : null
   const away = () => onDismiss(session, true)

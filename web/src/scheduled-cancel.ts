@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react'
 import { api, ApiError, type Schedule } from './api.ts'
 import { because } from './failure.ts'
+import { hubNow } from './hub-clock.ts'
 import { scheduledFiles, type ScheduleRequest } from './schedule-receipt.ts'
 import { sessionActions } from './session-actions.ts'
 import { store } from './store.ts'
@@ -179,7 +180,7 @@ async function scheduleAgain(row: Schedule, viewer: () => boolean) {
     changed()
     store.fail(why)
   }
-  if (!cron && !(next_at && next_at > Date.now())) return keep('Not scheduled again: its time has passed.')
+  if (!cron && !(next_at && next_at > hubNow())) return keep('Not scheduled again: its time has passed.')
   try {
     await api.schedule({ channel_id, content, ...(flags && { flags }), ...(cron ? { cron, ...(zone && { zone }) } : { at: next_at! }), ...(delivery && { delivery }), ...(files && scheduledFiles(files)),
       ...(message_id && { message_id, ...(ping === false && { ping }) }) } as ScheduleRequest)

@@ -192,6 +192,7 @@ import { useOwnSound, useSoundWaits } from './sound-waits.ts'
 import { keyOf } from './shortcut-keys.ts'
 import { fits } from './window-fits.ts'
 import { directionOf, inSentence, sideBySide } from './direction.ts'
+import { hubNow } from './hub-clock.ts'
 
 // Up arrow in an empty composer edits your last message: each shown message registers here.
 const editors = new Map<string, () => void>()
@@ -2176,7 +2177,7 @@ function BackBadge({ channelId }: { channelId: string }) {
   const mentions = useStore((d) => mentionTotal(d.mentions) - (d.mentions[channelId] ?? 0))
   const alerts = useInboxAlerts()
   const sessions = alerts.count - alerts.needs.filter(a => a.kind === 'form' || a.session.id === channelId).length
-  const elsewhere = mentions + sessions + useStore((d) => d.requests.filter((r) => r.status === 'pending' && r.expires_at > Date.now()).length + (d.reminders ?? []).filter((r) => r.due).length)
+  const elsewhere = mentions + sessions + useStore((d) => d.requests.filter((r) => r.status === 'pending' && r.expires_at > hubNow()).length + (d.reminders ?? []).filter((r) => r.due).length)
   return <CountBadge count={elsewhere} className="back-badge" label={`${elsewhere} waiting for you elsewhere`} />
 }
 
@@ -2392,7 +2393,7 @@ function ThreadCard({ id, name, thread, ctx }: { id: string; name: string; threa
   )
 }
 /** More than a day ago: he no longer waits for it, and a pill about it would come out of nothing. Its nonce carries the time. */
-const pressedLongAgo = (nonce: string) => /^\d{15,20}$/.test(nonce) && Date.now() - Date.parse(snowflakeDate(nonce)) > 86_400_000
+const pressedLongAgo = (nonce: string) => /^\d{15,20}$/.test(nonce) && hubNow() - Date.parse(snowflakeDate(nonce)) > 86_400_000
 const snowflakeDate = (id: string) => new Date(Number((BigInt(id) >> 22n) + 1420070400000n)).toISOString()
 
 // Desktop search: a field-shaped button in the header, like Discord's, that opens the search panel.
@@ -2449,10 +2450,10 @@ function useLasts(since: number | null, ms: number) {
   const [lasted, setLasted] = useState<number | null>(null)
   useEffect(() => {
     if (since === null) return
-    const id = window.setTimeout(() => setLasted(since), Math.min(ms, Math.max(0, since + ms - Date.now())))
+    const id = window.setTimeout(() => setLasted(since), Math.min(ms, Math.max(0, since + ms - hubNow())))
     return () => window.clearTimeout(id)
   }, [since, ms])
-  return since !== null && (lasted === since || Date.now() - since >= ms)
+  return since !== null && (lasted === since || hubNow() - since >= ms)
 }
 
 type Item = { kind: 'message'; message: Message; compact: boolean; switched?: Message } | { kind: 'steps'; id: string; messages: Message[]; head: boolean; after?: string; before?: string } | { kind: 'retries'; id: string; messages: Message[]; head: boolean; trying: boolean } | { kind: 'day'; id: string; label: string; count?: number }
@@ -2656,10 +2657,10 @@ const WorkingDots = () => <span className="working-dots" aria-hidden="true"><i /
 // A deferred reply before the bot follows up, and Discord's message once it never does.
 function Thinking({ name, since }: { name: string; since: string }) {
   const deadline = new Date(since).getTime() + DEFER_TTL_MS
-  const [late, setLate] = useState(() => Date.now() >= deadline)
+  const [late, setLate] = useState(() => hubNow() >= deadline)
   useEffect(() => {
     if (late) return
-    const timer = window.setTimeout(() => setLate(true), Math.min(deadline - Date.now(), 2 ** 31 - 1))
+    const timer = window.setTimeout(() => setLate(true), Math.min(deadline - hubNow(), 2 ** 31 - 1))
     return () => window.clearTimeout(timer)
   }, [late, deadline])
   return late
@@ -3476,7 +3477,7 @@ export function Chat({
     let answer = false
     if (started.current.size) for (const m of list) {
       const id = (m.interaction_metadata ?? m.interaction)?.id
-      if (!id || !started.current.has(id) || Date.now() - new Date(snowflakeDate(id)).getTime() > DEFER_TTL_MS) continue
+      if (!id || !started.current.has(id) || hubNow() - new Date(snowflakeDate(id)).getTime() > DEFER_TTL_MS) continue
       const shown = JSON.stringify([m.content, m.flags, m.edited_timestamp, m.embeds.length, m.components, m.attachments.length])
       if (answered.current.get(m.id) !== shown) { answered.current.set(m.id, shown); answer = true }
     }
@@ -3532,7 +3533,7 @@ export function Chat({
     if (atNewest && page && lastRows.current.whole && before && now && before.channel_id === channel.id) {
       const wrote = now.author.id === state.me.id && [0, 19].includes(now.type)
       const news = snowflakeGt(now.id, before.id)
-      if (news ? !wrote && !startsQueued(now) && Date.now() - new Date(snowflakeDate(now.id)).getTime() < NEWS_MS
+      if (news ? !wrote && !startsQueued(now) && hubNow() - new Date(snowflakeDate(now.id)).getTime() < NEWS_MS
         : now.id !== before.id || (newest?.id === words?.id && (newest?.content === words?.text || isToolOnly(newest!) || (stood && turned(stood, newest!)) || answer))) go = true
     }
     // With the hub away newer ones may be missing, and those come at once; what the app itself says there glides all the same.
@@ -4062,7 +4063,7 @@ export function Chat({
   }
   const pickerOpened = useCallback((id: string) => setOpensReply((ids) => { const next = new Set(ids); next.delete(id); return next }), [])
   const replyPicker = useMemo<ReplyPicker>(() => ({
-    opens: (id) => opensReply.has(id) && Date.now() - new Date(snowflakeDate(id)).getTime() <= DEFER_TTL_MS,
+    opens: (id) => opensReply.has(id) && hubNow() - new Date(snowflakeDate(id)).getTime() <= DEFER_TTL_MS,
     opened: pickerOpened,
   }), [opensReply, pickerOpened])
 

@@ -3,6 +3,7 @@
 
 import { useSyncExternalStore } from 'react'
 import { duration } from '../../src/duration.ts'
+import { hubNow } from './hub-clock.ts'
 
 // The app speaks English, so its months, weekdays and figures do too, whatever the browser speaks. Every date and number asks
 // this one place which English that is (tests/time-words.test.ts holds it): an English browser keeps its own, and any other has
@@ -88,8 +89,8 @@ let formats: Partial<Record<string, Intl.DateTimeFormat>> = {}
 // is nearly a year off, or more, has its year with it.
 const NO_YEAR = new Set<keyof typeof KINDS>(['day', 'when', 'dayMonth', 'longDayMonth'])
 const FAR = 330 * 86_400_000
-export const needsYear = (t: When, seen = Date.now()) => Math.abs(at(t).getTime() - seen) > FAR
-export function formatted(date: Date, kind: keyof typeof KINDS, seen = Date.now()): string {
+export const needsYear = (t: When, seen = hubNow()) => Math.abs(at(t).getTime() - seen) > FAR
+export function formatted(date: Date, kind: keyof typeof KINDS, seen = hubNow()): string {
   if (Number.isNaN(date.getTime())) return 'Invalid Date'
   const now = new Date().getTimezoneOffset()
   if (now !== offset) {
@@ -112,7 +113,7 @@ export const wallClock = (hour: number, minute: number) => clock(new Date(2000, 
 /** A weekday and a time: "Fri 12:05". */
 export const weekdayTime = (t: When) => formatted(at(t), 'weekTime')
 /** A time ahead, after "until": "09:00", with its day once that could be read as another day's 09:00: "Fri 09:00", "4 Dec, 09:00". */
-export const untilTime = (t: number, now = Date.now()) => (t - now < 23 * 3_600_000 ? clock(t) : t - now < 6 * 86_400_000 ? weekdayTime(t) : dateTime(t, now))
+export const untilTime = (t: number, now = hubNow()) => (t - now < 23 * 3_600_000 ? clock(t) : t - now < 6 * 86_400_000 ? weekdayTime(t) : dateTime(t, now))
 /** A time gone by, after "from": "20:53" of today, else with its day: "4 Dec, 12:05". */
 export const fromTime = (t: number) => (new Date(t).toDateString() === new Date().toDateString() ? clock(t) : dateTime(t))
 /** The same, and of the day before in words: "yesterday 22:10". */
@@ -143,13 +144,13 @@ const count = (ms: number): [number, 'm' | 'h' | 'd'] | null => (ms < MINUTE ? n
 /** An age in a row: "now", "4m", "3h", "2d". */
 export const ageIn = (ms: number) => count(ms)?.join('') ?? 'now'
 /** How long ago on the card of a thread or a post, where it is Discord's: "just now", "4m ago", "3h ago", "2d ago", "4 Dec". */
-export function agoIn(t: When, now = Date.now()): string {
+export function agoIn(t: When, now = hubNow()): string {
   const ms = now - at(t).getTime()
   return ms < MINUTE ? 'just now' : ms < MONTH ? `${ageIn(ms)} ago` : dayMonth(t, now)
 }
 const inWords = (ms: number) => { const [n, unit] = count(ms)!; return `${n} ${unit === 'm' ? 'min' : unit === 'h' ? 'h' : n === 1 ? 'day' : 'days'}` }
 /** The same in a sentence: "just now", "2 min ago", "3 h ago", "2 days ago", "4 Dec". Where the hub's clock is ahead of this one, "just now". */
-export function relative(t: When, now = Date.now()): string {
+export function relative(t: When, now = hubNow()): string {
   const ms = now - at(t).getTime()
   return ms < MINUTE ? 'just now' : ms < MONTH ? `${inWords(ms)} ago` : dayMonth(t, now)
 }
@@ -164,11 +165,11 @@ export const leftIn = (ms: number) => ageIn(oneUnit(ms))
 /** The same on a clock that is watched: "9:41". */
 export const clockLeft = (ms: number) => { const s = Math.max(0, Math.ceil(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` }
 /** How long until, in a sentence: "now", "in 5 min", "in 3 h", "in 2 days". */
-export const ahead = (t: When, now = Date.now()) => { const ms = at(t).getTime() - now; return ms <= 0 ? 'now' : `in ${inWords(oneUnit(ms))}` }
+export const ahead = (t: When, now = hubNow()) => { const ms = at(t).getTime() - now; return ms <= 0 ? 'now' : `in ${inWords(oneUnit(ms))}` }
 /** How long ago in a list, as Discord's has it: "now", "5m", "2h", "3d", "4 Dec". */
-export const shortAgo = (t: When, now = Date.now()) => (now - at(t).getTime() < MONTH ? ageIn(now - at(t).getTime()) : dayMonth(t, now))
+export const shortAgo = (t: When, now = hubNow()) => (now - at(t).getTime() < MONTH ? ageIn(now - at(t).getTime()) : dayMonth(t, now))
 /** As Discord's Messages list: a month of days, then months ("2mo") and years ("1y"). */
-export function listAgo(t: When, now = Date.now()) {
+export function listAgo(t: When, now = hubNow()) {
   const days = Math.floor((now - at(t).getTime()) / DAY)
   return days < 30 ? shortAgo(t, now) : days < 365 ? `${Math.floor(days / 30)}mo` : `${Math.floor(days / 365)}y`
 }

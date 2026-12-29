@@ -4,6 +4,7 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { api, type AddedComputer, type ComputerLine, type ComputersPage } from './api.ts'
+import { hubNow } from './hub-clock.ts'
 import { CommandLine } from './CommandLine.tsx'
 import { Confirm } from './Confirm.tsx'
 import { Dialog } from './Dialog.tsx'
@@ -61,13 +62,13 @@ export function AddComputer({ onClose }: { onClose: () => void }) {
   const [making, setMaking] = useState(false)
   const [bare, setBare] = useState(false)
   const [removing, setRemoving] = useState<string | null>(null)
-  const [time, setTime] = useState(Date.now())
+  const [time, setTime] = useState(hubNow())
   const loading = useFeedback(), feedback = useFeedback()
   const read = () => void loading.run(async () => setPage(await api.computers()))
   useEffect(read, [])
   useEffect(() => {
     if (!line) return
-    return every(1000, () => setTime(Date.now()))
+    return every(1000, () => setTime(hubNow()))
   }, [line])
   // The one that came by this line: his state hears it.
   const came = line && now.line?.id !== line.id ? now.added.find((c) => !had.includes(c.name)) : undefined
@@ -81,8 +82,8 @@ export function AddComputer({ onClose }: { onClose: () => void }) {
       const made = page.confirm
         ? await confirmed<Omit<ComputerLine, 'made'>>('/client/computers/confirm', { action: 'add' }, { route: '/client/computers/line', method: 'POST', body })
         : await api.computerLine(body)
-      setTime(Date.now())
-      setLine({ ...made, made: Date.now() })
+      setTime(hubNow())
+      setLine({ ...made, made: hubNow() })
     }).finally(() => setMaking(false))
   }
   // Closed, the line stays: the other computer may be at its download, and the line above his card has the way back.

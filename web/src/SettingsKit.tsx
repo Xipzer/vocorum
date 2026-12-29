@@ -33,7 +33,7 @@ export { Switch } from './Switch.tsx'
 export const message = (e: unknown) => failureText(e)
 
 export function mutedText(until: number | null) {
-  if (!until || until <= Date.now()) return null
+  if (!until || until <= hubNow()) return null
   return forever(until) ? 'Muted' : `Muted until ${weekdayTime(until)}`
 }
 
@@ -42,6 +42,7 @@ export const hex = (color: number) => `#${color.toString(16).padStart(6, '0')}`
 import { navigationViewer } from './navigation-viewer.ts'
 import { canInvite } from './perms.ts'
 import { because, failureText } from './failure.ts'
+import { hubNow } from './hub-clock.ts'
 
 // The server the sidebar shows: the one picked last, else the primary.
 const guildKey = (state: HubState) => `guild:${navigationViewer(state)}`

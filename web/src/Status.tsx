@@ -11,11 +11,12 @@ import { FormError } from './ErrorNote.tsx'
 import { failureText } from './failure.ts'
 import { Waits } from './WaitRing.tsx'
 import { inSentence } from './direction.ts'
+import { hubNow } from './hub-clock.ts'
 
 export const STATUS_TEXT: Record<PresenceStatus, string> = { online: 'Online', idle: 'Idle', dnd: 'Do Not Disturb', invisible: 'Invisible', offline: 'Offline' }
 export const STATUS_SUB: Partial<Record<ChosenStatus, string>> = { dnd: 'You will not receive desktop notifications', invisible: 'You will appear offline' }
 
-export const liveCustom = (c: CustomStatus | null | undefined, now = Date.now()) => (c && (c.expires_at === null || c.expires_at > now) ? c : null)
+export const liveCustom = (c: CustomStatus | null | undefined, now = hubNow()) => (c && (c.expires_at === null || c.expires_at > now) ? c : null)
 
 // What you look like to yourself: the status you chose, Online turning Idle when away.
 // `own` is the viewer's presence as the hub has it (usePresence, or store.presences).
@@ -27,9 +28,9 @@ export function ownStatus(state: HubState, own: Presence | undefined): PresenceS
 const MINUTE = 60_000
 const CLEAR_AFTER: Array<{ label: string; at: () => number | null }> = [
   { label: 'Today', at: () => new Date().setHours(24, 0, 0, 0) },
-  { label: '4 hours', at: () => Date.now() + 240 * MINUTE },
-  { label: '1 hour', at: () => Date.now() + 60 * MINUTE },
-  { label: '30 minutes', at: () => Date.now() + 30 * MINUTE },
+  { label: '4 hours', at: () => hubNow() + 240 * MINUTE },
+  { label: '1 hour', at: () => hubNow() + 60 * MINUTE },
+  { label: '30 minutes', at: () => hubNow() + 30 * MINUTE },
   { label: "Don't clear", at: () => null },
 ]
 

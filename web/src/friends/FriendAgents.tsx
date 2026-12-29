@@ -11,6 +11,7 @@ import { Dialog } from '../Dialog.tsx'
 import { FormError } from '../ErrorNote.tsx'
 import { bringIntoView } from '../follow.ts'
 import { highlight } from '../highlight.tsx'
+import { hubNow } from '../hub-clock.ts'
 import { Icon } from '../icons.tsx'
 import { bytes } from '../Media.tsx'
 import { useRan } from '../message-age.ts'
@@ -184,7 +185,7 @@ function Live({ friend, job, folder }: { friend: Friend; job: FriendJob; folder:
       <div className="approval-head"><Icon name="terminal" size={16} /><b>{jobTitle(job)}</b></div>
       <p className="friend-words" dir="auto">{job.what}</p>
       {job.state === 'asked' && <p className="approval-note">{job.chat ? 'An hour at most' : `${folder?.machine ? `On ${machineLabel(folder.machine)}` : 'On your computer'}, an hour at most`}</p>}
-      {job.state === 'open' && <p className="approval-note num">{[ran, commands(job.commands), `until ${clock(job.ends ?? Date.now())} at the latest`].filter(Boolean).join(', ')}</p>}
+      {job.state === 'open' && <p className="approval-note num">{[ran, commands(job.commands), `until ${clock(job.ends ?? hubNow())} at the latest`].filter(Boolean).join(', ')}</p>}
       {job.state === 'refused' && <div className="approval-outcome"><Icon name="close" size={14} />{job.why ?? 'It is over'}</div>}
       {job.state === 'asked' && <div className="approval-actions">
         <PressButton className="button success" onPress={answer('yes')}>Yes, this once</PressButton>

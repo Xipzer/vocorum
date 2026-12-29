@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { api, ApiError, type MachineService, type MachineSummary, type ServicesHost } from './api.ts'
 import type { Ask } from './AskAgent.tsx'
 import { useFleet } from './fleet.ts'
+import { hubNow } from './hub-clock.ts'
 import { HoldRow } from './HoldRow.tsx'
 import { lastRead } from './last-read.ts'
 import { ServiceLine } from './ServiceLine.tsx'
@@ -106,7 +107,7 @@ export const useUnplaced = (host: ServicesHost | undefined): MachineSummary[] =>
 /** The other machines that are off: nothing is known of what they run until they are back. */
 export const useMachinesOff = (host: ServicesHost | undefined): string[] => useSides(host).others.filter((m) => m.online === false).map((m) => m.name)
 
-const whenOf = (s: MachineService) => s.status === 'restarting' ? (s.restarts > 1 ? `crashed ${s.restarts} times` : 'keeps crashing') : s.status === 'running' && s.since ? ageIn(Date.now() - Date.parse(s.since)) : SERVICE_LABEL[s.status].toLowerCase()
+const whenOf = (s: MachineService) => s.status === 'restarting' ? (s.restarts > 1 ? `crashed ${s.restarts} times` : 'keeps crashing') : s.status === 'running' && s.since ? ageIn(hubNow() - Date.parse(s.since)) : SERVICE_LABEL[s.status].toLowerCase()
 
 export function askAboutOther(s: MachineService, machine: string): Ask {
   const why = s.error ? `: ${s.error}` : ''

@@ -4,6 +4,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Dialog } from './Dialog.tsx'
 import { failureText } from './failure.ts'
+import { hubNow } from './hub-clock.ts'
 import { cronFor, remindTime, whenPicker, type Repeat, type WhenSpec } from './remind.ts'
 import { store } from './store.ts'
 import { FormError } from './ErrorNote.tsx'
@@ -27,7 +28,7 @@ export function WhenHost() {
 
 function WhenDialog({ spec, onClose }: { spec: WhenSpec; onClose: () => void }) {
   // An hour from now, on the next whole quarter hour.
-  const start = new Date(Math.ceil((Date.now() + 3_600_000) / 900_000) * 900_000)
+  const start = new Date(Math.ceil((hubNow() + 3_600_000) / 900_000) * 900_000)
   const [date, setDate] = useState(dateValue(start))
   const [time, setTime] = useState(timeValue(start))
   const [repeat, setRepeat] = useState<Repeat>('once')
@@ -35,7 +36,7 @@ function WhenDialog({ spec, onClose }: { spec: WhenSpec; onClose: () => void }) 
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const at = new Date(`${date}T${time}`)
-  const valid = !Number.isNaN(at.getTime()) && (repeat !== 'once' || at.getTime() > Date.now())
+  const valid = !Number.isNaN(at.getTime()) && (repeat !== 'once' || at.getTime() > hubNow())
   const zone = timeZone()
   const weekday = Number.isNaN(at.getTime()) ? '' : formatted(at, 'longWeekday')
   // Closed while it was being saved: a refusal is said where he is.

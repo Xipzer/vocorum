@@ -19,6 +19,7 @@
 //   that does not need him in the servers shown, the lines a mode hides too.
 
 import type { Component, Mention } from './api.ts'
+import { hubNow } from './hub-clock.ts'
 import { displayText } from '../../src/hidden-words.ts'
 import { hideSpoilers } from '../../src/spoiler-text.ts'
 import { modelWords } from '../../src/thread-model.ts'
@@ -172,11 +173,11 @@ export const mentionsOf = (folds: Fold[]): Mention[] => folds.flatMap((f) => [f.
 /** An FYI is old after 2 days: by then it has been acted on or is out of date. */
 export const OLD_DAYS = 2
 const DAY = 86_400_000
-export const isOld = (m: Mention, now = Date.now()) => !kept(m) && now - Date.parse(m.message.timestamp) > OLD_DAYS * DAY
+export const isOld = (m: Mention, now = hubNow()) => !kept(m) && now - Date.parse(m.message.timestamp) > OLD_DAYS * DAY
 
 const newer = (a: string, b: string) => a.length > b.length || (a.length === b.length && a > b)
 /** Where each chat's read position moves to clear its old FYI, and the mentions that clears. */
-export function clearPlan(list: Mention[], unread: (m: Mention) => boolean, now = Date.now()): { to: Record<string, string>; cleared: Mention[] } {
+export function clearPlan(list: Mention[], unread: (m: Mention) => boolean, now = hubNow()): { to: Record<string, string>; cleared: Mention[] } {
   const floor = new Map<string, string>()
   for (const m of list) if (unread(m) && kept(m)) {
     const at = floor.get(m.channel.id)

@@ -3,6 +3,7 @@
 // zone, "0 9 * * 1 (UTC)", or a one-off "at <ISO time>"; the hub's own schedules a cron in local time.
 
 import { clock, needsYear, wallClock } from './time-format.ts'
+import { hubNow } from './hub-clock.ts'
 
 const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
 const pad = (n: number) => String(n).padStart(2, '0')
@@ -23,7 +24,7 @@ function ahead(zone: string | undefined, at: Date): number | null {
 /** How often a schedule runs, in words; what it cannot read is given as written. Its hours are those of
  *  `zone` (or the zone it names, else UTC; empty for the device's own) and are said in the device's time,
  *  as that is at `at`: its next run, for the hour changes with summer time. */
-export function cadence(schedule: string, zone?: string, at = Date.now()): string {
+export function cadence(schedule: string, zone?: string, at = hubNow()): string {
   const s = schedule.trim()
   const once = /^at\s+(.+)$/.exec(s)
   if (once) {

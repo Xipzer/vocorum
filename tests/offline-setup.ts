@@ -10,10 +10,12 @@ import path from 'node:path'
 import { afterAll, afterEach, beforeAll, beforeEach, expect } from 'vitest'
 import { browserPlace, sayWaiting } from './browser-place.ts'
 import { watchForHangs } from './hang-watch.ts'
+import { keepHubTime } from './hub-time.ts'
 import { keepHubsOffline, takeAsked } from './no-net.ts'
 
 // Hubs in tests reach nothing outside of this computer (no-net.ts), and never try to for a link preview (link-previews.ts).
 keepHubsOffline()
+keepHubTime()
 process.env['VOCORUM_PREVIEW_FETCH'] = 'off'
 // Nor do they read this machine's systemd units: a test that wants services names its own stand-in.
 process.env['VOCORUM_SYSTEMCTL'] ??= '/bin/false'

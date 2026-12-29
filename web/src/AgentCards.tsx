@@ -12,6 +12,7 @@ import { sleepOf } from './busy-contract.ts'
 import { cardGrows } from './card-grows.ts'
 import { E } from './emoji.tsx'
 import { isGuest } from './guests/frames.ts'
+import { hubNow } from './hub-clock.ts'
 import { Icon, type IconName } from './icons.tsx'
 import { modelActions } from './ModelMenus.tsx'
 import { selectedModel } from './models.ts'
@@ -124,7 +125,7 @@ export function AgentCards({ id, onOpen, onSheet }: { id: string; onOpen: (threa
   const with_ = (links ?? []).flatMap((link) => {
     const thread = threads?.find((t) => t.id === link.id)
     if (!thread) return []
-    const s = linked[link.id], shown = shownState(s), state = shown === 'done' ? 'idle' : shown, asleep = (sleepOf(s)?.until ?? 0) > Date.now()
+    const s = linked[link.id], shown = shownState(s), state = shown === 'done' ? 'idle' : shown, asleep = (sleepOf(s)?.until ?? 0) > hubNow()
     return [{ id: link.id, name: plain(thread.name ?? ''), state, says: state === 'idle' ? (asleep ? 'asleep' : 'quiet') : stateWord(state), last: Date.parse(link.last) || 0 }]
   }).sort((a, b) => place(a.state) - place(b.state) || b.last - a.last)
   const pages = [...items].sort((a, b) => b.updated_at.localeCompare(a.updated_at))

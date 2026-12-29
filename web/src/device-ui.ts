@@ -1,3 +1,4 @@
+import { hubNow } from './hub-clock.ts'
 // Which UI a device draws, for the Updates page. Three things are kept apart: the pack a shell would
 // serve its page (it names it when it connects, page or no page), the pack a page said it loaded
 // (and when), and, for the app this page runs in, what its shell has activated, which is this page.
@@ -42,7 +43,7 @@ export function deviceStatus(d: Device, latest: Published | undefined, local: { 
 
 const AWAY = 86_400_000
 /** When a device that is not open was last, once that is a while ago. */
-export const lastOpen = (d: Pick<Device, 'current' | 'online' | 'last_seen_at'>, now = Date.now()) =>
+export const lastOpen = (d: Pick<Device, 'current' | 'online' | 'last_seen_at'>, now = hubNow()) =>
   !d.current && !d.online && d.last_seen_at && now - new Date(d.last_seen_at).getTime() > AWAY ? d.last_seen_at : null
 
 // The UI lines under a device: loaded (with when, if a page said so), then served or downloaded when different.

@@ -9,6 +9,7 @@ import { Empty } from './Empty.tsx'
 import { lasted } from './expected.ts'
 import { useFleet } from './fleet.ts'
 import { useAwaySaid } from './hub-away.ts'
+import { hubNow } from './hub-clock.ts'
 import { Icon } from './icons.tsx'
 import { lastRead } from './last-read.ts'
 import { Outlines } from './Outlines.tsx'
@@ -52,7 +53,7 @@ function useAsks(thread?: string) {
       out?.abort()
       const mine = (out = new AbortController())
       try {
-        const got = await call<AsksReply>(`/client/asks?since=${Date.now() - DAYS * 86_400_000}${thread ? `&thread=${thread}` : ''}`, { signal: mine.signal })
+        const got = await call<AsksReply>(`/client/asks?since=${hubNow() - DAYS * 86_400_000}${thread ? `&thread=${thread}` : ''}`, { signal: mine.signal })
         if (mine.signal.aborted) return
         setReply(got)
         setFailed(false)
@@ -74,9 +75,9 @@ type Go = { jump: (a: Ask) => void; names: (text: string) => string; settle: (a:
 /** `said`: he said so here just now. What stood in its lines stays, so that nothing in the row moves under his finger. */
 const AskRow = memo(function AskRow({ a, note, said, dot, here, busy, go }: { a: Ask; note: string | undefined; said: boolean; dot: string; /** In its own thread, whose name says nothing. */ here: boolean; busy: boolean; go: Go }) {
   drawn('ask-row')
-  const closed = over(a), time = useMessageAge(new Date(closed ? a.changed : a.at).toISOString(), (t) => ageIn(Date.now() - t))
+  const closed = over(a), time = useMessageAge(new Date(closed ? a.changed : a.at).toISOString(), (t) => ageIn(hubNow() - t))
   // Being worked on says little once nothing has changed for days.
-  const silent = Date.now() - a.changed, still = (a.state === 'doing' || a.state === 'waiting-agent') && silent > 86_400_000 ? lasted(silent) : ''
+  const silent = hubNow() - a.changed, still = (a.state === 'doing' || a.state === 'waiting-agent') && silent > 86_400_000 ? lasted(silent) : ''
   const about = `${said ? 'Your own word. ' : ''}${a.state === 'not-doing' ? 'Not done. ' : ''}${still && `No news for ${still}. `}`, from = here ? '' : go.names(a.title)
   const words = go.names(a.words) || 'A picture or a file', what = closed ? 'Still open' : 'Done'
   return (

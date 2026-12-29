@@ -46,6 +46,7 @@ import { leave as leaveCall } from './voice.ts'
 import { forkThreadOf, QUEUE_EVENT, withDelivery, type Delivery } from './busy-contract.ts'
 import { sessionActions } from './session-actions.ts'
 import { api, connectEvents, reportTyping, type Line, type ServiceOutcome, type ServicesHost, type ServiceVerb, type Bookmark, type HubRequest, type MachineRoutines, type Reminder, type Schedule, toReminder, type Channel, type ChannelIn, type DmPreview, type ThreadCardSummary, type Stretch, type HubState, type HubStateIn, type Presence, type MachineSummary, type Message, type Command, type Guild, type Service, type SessionLink, type SessionSummary, type User, type Writer, type Role, type GuildMember, type Overwrite, type ChosenStatus, type CustomStatus, type NotifySetting } from './api.ts'
+import { hubNow } from './hub-clock.ts'
 import { callOff } from './writes.ts'
 import { readsAhead, readsForHim } from './waited-for.ts'
 
@@ -703,7 +704,7 @@ class Store {
     this.markedSeen = seen
     this.readIn = null
     this.markedMoves = this.newest.moves
-    const now = Date.now()
+    const now = hubNow()
     let turned = false
     const ask = (id: string) => {
       const last = this.last(id), was = moved.has(id) ? moved.get(id) : last, unread = snowflakeGt(last, seen[id])
@@ -1346,7 +1347,7 @@ class Store {
       if (!switched && order && state.server_order && order.revision > state.server_order.revision) state.server_order = order
       if (!kept) {
         this.acceptedStateRead = asked
-        this.heardAt = Date.now()
+        this.heardAt = hubNow()
         // At a start the answer is there before the greeting, whose snapshot asks all of a chat again: a line that has only
         // not spoken yet is not a silent one.
         if (this.sinceFront() && !this.data.stateHeard) {
@@ -1889,7 +1890,7 @@ class Store {
   async setDmClosed(channelId: string, closed: boolean) {
     const was = this.data.closedDms[channelId]
     const show = (at: number | undefined) => { const next = { ...this.data.closedDms }; if (at !== undefined) next[channelId] = at; else delete next[channelId]; this.set({ closedDms: next }) }
-    await this.notificationChoice(`dm:${channelId}`, () => show(closed ? Date.now() : undefined), () => show(was), () => orNotDone(api.closeDm(channelId, closed), `The conversation was not ${closed ? 'closed' : 'opened again'}.`))
+    await this.notificationChoice(`dm:${channelId}`, () => show(closed ? hubNow() : undefined), () => show(was), () => orNotDone(api.closeDm(channelId, closed), `The conversation was not ${closed ? 'closed' : 'opened again'}.`))
   }
 
   // Join Thread or Leave Thread.
@@ -2984,10 +2985,10 @@ class Store {
   sendLocal(channelId: string, content: string, replyTo?: Message, ping = true, flags?: number, delivery?: Delivery, voice?: Message['local_voice'], nonce?: string, attachments: Message['attachments'] = [], marks?: Message['voice_marks']) {
     const page = this.data.messages[channelId]
     if (!page) return undefined
-    const now = (BigInt(Date.now()) - 1420070400000n) << 22n
+    const now = (BigInt(hubNow()) - 1420070400000n) << 22n
     const tail = BigInt(page.list.at(-1)?.id ?? '0') + 1n
     const id = String(now > tail ? now : tail)
-    const m = this.localRow(channelId, id, new Date().toISOString(), content, replyTo, ping, flags, delivery, voice, nonce, attachments, marks)
+    const m = this.localRow(channelId, id, new Date(hubNow()).toISOString(), content, replyTo, ping, flags, delivery, voice, nonce, attachments, marks)
     if (!m) return undefined
     this.setMessages(channelId, { ...page, list: [...page.list, m], sent: id })
     return id
@@ -4064,7 +4065,7 @@ class Store {
 
   // Applies one gateway dispatch from the event socket.
   apply(t: string, d: any) {
-    this.heardAt = Date.now()
+    this.heardAt = hubNow()
     if (!this.burst) {
       this.burst = true
       this.applying++
@@ -4292,7 +4293,7 @@ class Store {
         // A Workspace Board's carrier is not chat: never a notice, unread, a mention or a reason to move the thread up.
         const news = !message.board_carrier
         // Only fresh ones: a message older than a minute is history arriving late, not news.
-        if (news && !message.replaces && Date.now() - Number((BigInt(message.id) >> 22n) + 1420070400000n) < 60_000) for (const listener of incoming) listener(message)
+        if (news && !message.replaces && hubNow() - Number((BigInt(message.id) >> 22n) + 1420070400000n) < 60_000) for (const listener of incoming) listener(message)
         const me = this.data.state?.me.id
         const mention = raises(message, this.data.state)
         const channel = news && this.channel(message.channel_id)

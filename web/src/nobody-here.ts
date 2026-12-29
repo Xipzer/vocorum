@@ -6,6 +6,7 @@ import { footerRun, modelLine } from '../../src/thread-model.ts'
 import { perMessage, sentAt } from './per-message.ts'
 import { isToolLine } from './steps.ts'
 import { byId, THREAD_TYPES, type store } from './store.ts'
+import { hubNow } from './hub-clock.ts'
 
 // A run's steps, or the line it begins or ends with.
 const anAgents = perMessage((m) => Boolean(m.author.bot) && (modelLine(m.content) !== null || footerRun(m.content) !== null || m.content.split('\n').some(isToolLine)))
@@ -28,5 +29,5 @@ const WEEK = 7 * 24 * 3_600_000
 /** Somebody wrote last, and not long ago: an answer may still be waited for. Old chats brought over by the hundred stay quiet. */
 export function awaitsAnswer(d: typeof store.data, channelId: string): boolean {
   const last = d.messages[channelId]?.list.at(-1)
-  return last !== undefined && !last.author.bot && [0, 19].includes(last.type ?? 0) && Date.now() - sentAt(last) < WEEK
+  return last !== undefined && !last.author.bot && [0, 19].includes(last.type ?? 0) && hubNow() - sentAt(last) < WEEK
 }

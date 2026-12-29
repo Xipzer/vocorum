@@ -52,6 +52,7 @@ import { useRan } from './message-age.ts'
 import { fits } from './window-fits.ts'
 import { every } from './seconds.ts'
 import { inSentence } from './direction.ts'
+import { hubNow } from './hub-clock.ts'
 import { Led } from './Led.tsx'
 
 // The third way. `false` leaves Interrupt and Queue.
@@ -86,7 +87,7 @@ export const waysFor = (busy: boolean, adds: boolean) => (busy ? BUSY_WAYS : IDL
 // passed). `working`: the thread's one live state (working.ts), which the line above the box says;
 // the session's summary alone says busy only once the hub has recomputed and sent it, seconds after
 // the line, so the ways to send read the same state as the line.
-export function stripOf(state: HubState | null | undefined, session: SessionSummary | undefined, now = Date.now(), working = false) {
+export function stripOf(state: HubState | null | undefined, session: SessionSummary | undefined, now = hubNow(), working = false) {
   if (!session || !threadTakesDelivery(state, session)) return null
   const busy = isWorking(session, working || (!session.activity && session.state === 'busy'))
   const asleep = sleepOf(session)
@@ -97,7 +98,7 @@ export function stripOf(state: HubState | null | undefined, session: SessionSumm
 /** The thread's agent is working and a send can be something other than an interrupt. */
 export function useSendChoice(channelId: string) {
   const working = useAgentBusy(channelId)
-  return useStore((d) => Boolean(stripOf(d.state, toldSession(d, channelId), Date.now(), working)?.busy))
+  return useStore((d) => Boolean(stripOf(d.state, toldSession(d, channelId), hubNow(), working)?.busy))
 }
 /** The thread offers the choice, whether or not its agent works. */
 export const useDeliveryOffered = (channelId: string) => useStore((d) => Boolean(stripOf(d.state, toldSession(d, channelId))))
@@ -128,12 +129,12 @@ const UNVOUCHED = { offline: 'The machine is offline.', restarted: 'The agent ru
 /** The agent's sleep while it stands: not while it works, and gone when its time has passed. */
 export function useSleep(channelId: string, busy: boolean) {
   const session = useStore((d) => toldSession(d, channelId))
-  const sleep = stripOf(useStore((d) => d.state), session, Date.now(), busy)?.sleep ?? null
+  const sleep = stripOf(useStore((d) => d.state), session, hubNow(), busy)?.sleep ?? null
   useSecond(Boolean(sleep))
   return sleep
 }
 /** The same now, for what is made at a press (a menu). */
-export const sleepNow = (channelId: string) => stripOf(store.data.state, store.data.sessions[channelId], Date.now(), worksNow(channelId))?.sleep ?? null
+export const sleepNow = (channelId: string) => stripOf(store.data.state, store.data.sessions[channelId], hubNow(), worksNow(channelId))?.sleep ?? null
 export function AsleepPart({ channelId, sleep }: { channelId: string; sleep: Sleep }) {
   const name = useAgentName(channelId) ?? 'The agent'
   // The reason takes the room the line has and is cut only at its end; where it is cut, or not
@@ -173,7 +174,7 @@ export function BackgroundWords({ sleep, ends }: { sleep: Sleep | null; ends: En
 export function SendStrip({ channelId, busy, children, jobs = [], onJump, onEdit }: { channelId: string; busy: boolean; children: ReactNode; jobs?: Job[]; onJump?: (messageId: string) => void; onEdit?: (messageId: string) => void }) {
   const session = useStore((d) => toldSession(d, channelId))
   const hub = useStore((d) => d.state)
-  const strip = stripOf(hub, session, Date.now(), busy)
+  const strip = stripOf(hub, session, hubNow(), busy)
   const queue = useThreadQueue(channelId, threadTakesDelivery(hub, session))
   const root = useRef<HTMLDivElement>(null)
   const isPhone = useMediaQuery(PHONE)
@@ -617,9 +618,9 @@ function QueueList({ channelId, alone, onJump, onEdit, phone }: { channelId: str
                         {label && <span className="queue-label">{label}</span>}
                         {fork && <span className="queue-label">fork</span>}
                         {item.add && <span className="queue-label">after this step</span>}
-                        {phone && <span className="queue-ago num">{ageIn(Date.now() - item.queuedAt)}</span>}
+                        {phone && <span className="queue-ago num">{ageIn(hubNow() - item.queuedAt)}</span>}
                         {text === null ? <LoadingMark size={16} label="Loading this message" /> : <span className="queue-text" dir="auto">{lineOf(text)}</span>}
-                        {!phone && <span className="queue-ago num">{ageIn(Date.now() - item.queuedAt)}</span>}
+                        {!phone && <span className="queue-ago num">{ageIn(hubNow() - item.queuedAt)}</span>}
                       </span>
                       {item.undelivered && !n && <span className="queue-why">Not delivered: {item.undelivered}</span>}
                       {n && <span className="queue-note" role="status">{n.kind === 'waiting' ? <WaitLine>{n.text}</WaitLine> : n.text}</span>}
@@ -656,7 +657,7 @@ function QueueList({ channelId, alone, onJump, onEdit, phone }: { channelId: str
               ? <span className={`queue-auto-sub${switching.failed ? ' failed' : ''}`} role="status">{switching.failed ?? <WaitLine>Waiting for the agent</WaitLine>}</span>
               : <span className={`queue-auto-sub${stale && blockedAt ? ' flash' : ''}`} key={blockedAt}>{stale ? `Can't change now. ${stale}` : 'Messages that wait go to the agent as one'}</span>}
           </span>
-          <Switch label="Merge by themselves" checked={merging?.what === 'auto-on' && !merging.failed ? true : merging?.what === 'auto-off' && !merging.failed ? false : mergeAuto} disabled={Boolean(stale) || Boolean(merging && !merging.failed)} why={stale ? `Can't change now. ${stale}` : merging && !merging.failed ? 'Waiting for the agent' : null} onBlocked={() => setBlockedAt(Date.now())} onChange={(on) => void merge(on ? 'auto-on' : 'auto-off')} />
+          <Switch label="Merge by themselves" checked={merging?.what === 'auto-on' && !merging.failed ? true : merging?.what === 'auto-off' && !merging.failed ? false : mergeAuto} disabled={Boolean(stale) || Boolean(merging && !merging.failed)} why={stale ? `Can't change now. ${stale}` : merging && !merging.failed ? 'Waiting for the agent' : null} onBlocked={() => setBlockedAt(hubNow())} onChange={(on) => void merge(on ? 'auto-on' : 'auto-off')} />
         </div>
       )}
     </WaitSection>

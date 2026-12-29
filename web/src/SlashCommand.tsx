@@ -32,6 +32,7 @@ import { motion } from './text.ts'
 import { beforeInvite, hasInvite, inviteOption, reservedInvite } from './invite-input.ts'
 import { isVocorum } from './vocorum-commands.tsx'
 import { because, failureText } from './failure.ts'
+import { hubNow } from './hub-clock.ts'
 import { WaitLine } from './WaitRing.tsx'
 import { found as fitting } from '../../src/finder.ts'
 
@@ -943,14 +944,14 @@ export function useSlashCommand({
   }
   // A run not answered yet is still working for a while (a fresh bot's first answer can take seconds), then
   // it may have run: the note says so then, not at once.
-  const [now, setNow] = useState(Date.now)
+  const [now, setNow] = useState(hubNow)
   const sentAt = (form: RecoveredCommand) => Number(BigInt(form.saved.key.slice(form.saved.key.lastIndexOf(':') + 1)) >> 22n) + 1420070400000
   // Only a run this box sent is waited for: one found on opening (a restart, another window) is not live here.
   const working = (form: RecoveredCommand) => sentHere.current.has(form.saved.key) && now - sentAt(form) < STILL_WORKING_MS
   useEffect(() => {
-    const next = Math.min(...pending.map((f) => sentAt(f) + STILL_WORKING_MS).filter((at) => at > Date.now()))
+    const next = Math.min(...pending.map((f) => sentAt(f) + STILL_WORKING_MS).filter((at) => at > hubNow()))
     if (!Number.isFinite(next)) return
-    const id = window.setTimeout(() => setNow(Date.now()), next - Date.now() + 50)
+    const id = window.setTimeout(() => setNow(hubNow()), next - hubNow() + 50)
     return () => window.clearTimeout(id)
   }, [pending, now])
   // Put away: every kept run of that command.

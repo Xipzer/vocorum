@@ -68,6 +68,7 @@ const SORT = { newest: 'Newest', oldest: 'Oldest', relevance: 'Most Relevant' } 
 import { navigationViewer } from './navigation-viewer.ts'
 import { FormError } from './ErrorNote.tsx'
 import { because } from './failure.ts'
+import { hubNow } from './hub-clock.ts'
 import { Outlines } from './Outlines.tsx'
 import { WaitLine } from './WaitRing.tsx'
 const recentKey = () => {
@@ -97,7 +98,7 @@ export const recentSearches = {
 }
 
 function active(iso: number) {
-  const minutes = Math.floor((Date.now() - iso) / 60_000), days = Math.floor(minutes / 1440)
+  const minutes = Math.floor((hubNow() - iso) / 60_000), days = Math.floor(minutes / 1440)
   if (minutes < 1) return 'Active just now'
   if (minutes < 60) return `Active ${minutes}m ago`
   if (days < 1) return `Active ${Math.floor(minutes / 60)}h ago`
