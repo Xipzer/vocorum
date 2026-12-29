@@ -26,7 +26,7 @@ export async function machineFace(hub: Hub, userId: string, machine: string | nu
 
 /** What the app calls it; null for whoever may not know of it. */
 export async function machineTitle(hub: Hub, userId: string, machine: string | null | undefined): Promise<string | null> {
-  return machine && (await hub.visibleMachines(userId)).has(machine.toLowerCase()) ? machineTitleOf(hub, machine) : null
+  return machine && (hub.access.isHubOwner(userId) || (await hub.visibleMachines(userId)).has(machine.toLowerCase())) ? machineTitleOf(hub, machine) : null
 }
 export const machineTitleOf = async (hub: Hub, machine: string) =>
   Object.entries(await hub.mirror.machineBots()).find(([name]) => name.toLowerCase() === machine.toLowerCase())?.[1].name ?? machineLabel(machine)

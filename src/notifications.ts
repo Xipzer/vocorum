@@ -410,8 +410,9 @@ export class Notifications {
   }
 
   private async question(userId: string, summary: Pick<SessionSummary, 'title' | 'machine' | 'ask' | 'lastMessageId'>): Promise<News> {
+    const machine = await machineTitle(this.hub, userId, summary.machine)
     const body = clip(hideSpoilers(displayText(askWords(summary.ask) || 'Waiting for you')).replace(/\s+/g, ' ').trim(), 180)
-    return { kind: 'needs_you', title: `Needs you: ${inSentence(summary.title)}${summary.machine ? ` (${await machineTitleOf(this.hub, summary.machine)})` : ''}`, body, message_id: summary.ask?.messageId ?? summary.lastMessageId, face: () => machineFace(this.hub, userId, summary.machine) }
+    return { kind: 'needs_you', title: `Needs you: ${inSentence(summary.title)}${machine ? ` (${machine})` : ''}`, body, message_id: summary.ask?.messageId ?? summary.lastMessageId, face: () => machineFace(this.hub, userId, summary.machine) }
   }
 
   // Whether this person's settings and access let an alert of this kind through, access last.

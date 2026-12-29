@@ -407,7 +407,7 @@ test('a thread its bot reports as waiting, with no message for it: a hub that ha
   const app = await connect({ asleep: true })
   app.focus()
   await settle()
-  expect(app.alerts).toEqual([expect.objectContaining({ kind: 'needs_you', title: 'Needs you: Pick a database (laptop)', body: 'Waiting for you' })])
+  expect(app.alerts).toEqual([expect.objectContaining({ kind: 'needs_you', title: 'Needs you: Pick a database (Laptop)', body: 'Waiting for you' })])
   await app.end()
   published.delete(chat)
   clock.started = started - 3 * 60_000

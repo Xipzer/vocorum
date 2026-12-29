@@ -126,3 +126,10 @@ test('the picture is looked up only for who is told, and an alert whose picture 
   expect(alerts[me]).not.toHaveProperty('picture')
   expect(alerts[friend.userId]).toBeDefined()
 })
+
+test('an agent that waits for a person names its computer to whoever sees that computer, and to nobody else', async () => {
+  const room = await t.hub.store.addGuild('Attic Room')
+  await computer('attic', [room.id])
+  const title = async (userId: string) => (await (t.hub.notifications as unknown as { question: (userId: string, summary: object) => Promise<{ title: string }> }).question(userId, { title: 'Lamps', machine: 'attic', ask: null, lastMessageId: null })).title
+  expect([await title(me), await title(friend.userId)]).toEqual(['Needs you: Lamps (Attic)', 'Needs you: Lamps'])
+})
