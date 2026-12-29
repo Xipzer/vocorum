@@ -15,6 +15,7 @@ import { CARD, type Card } from './help-walk-kit.ts'
 import { beginsOf } from './help-begins.ts'
 import { ACTS, BEFORE, LAST, type Actor } from './help-acts.ts'
 import { startHelpWindows, type Screen } from './help-window.ts'
+import { keepHubsOffline } from './no-net.ts'
 
 const FPS = 60, FRAME = 1000 / FPS
 type Point = { x: number; y: number }
@@ -280,6 +281,8 @@ const KIND: Record<Screen, string> = { computer: 'computer', iPhone: 'phone', iP
 
 if (import.meta.main) {
   const [to, id, device] = process.argv.slice(2) as [string, string, Screen], words = process.argv.includes('--words'), stills = process.argv.includes('--stills'), how = SHAPE[device], act = ACTS[id]
+  // Outside of vitest nothing else keeps the hub off the net (offline-setup.ts).
+  keepHubsOffline()
   const on = await startHelpWindows(how.engine), keep = process.env['FILM_FRAMES'], dir = keep ?? fs.mkdtempSync(path.join(os.tmpdir(), 'vocorum-film-'))
   try {
     const p = await on.open(device, { size: how.size, scale: how.scale, moves: true, app: !act?.browser, first: CLOCK })

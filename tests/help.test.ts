@@ -50,6 +50,8 @@ test('a film is of a topic that is there, its steps are the topic’s, and its p
       expect(end = to!, id).toBeGreaterThan(from!)
     }
     expect(end, id).toBe(pack.size)
+    // A Linux without H.264 plays only the other form (web/src/help/Film.tsx).
+    for (const kind of ['phone', 'computer']) if (pack.parts[`${kind}.mp4`]) expect(pack.parts, id).toHaveProperty([`${kind}.webm`])
     for (const [kind, at] of Object.entries(pack.at)) {
       expect(at.length, `${id} ${kind}`).toBe(stepsOf(topic, kind === 'computer' ? 'computer' : 'touch').length)
       // One that begins with the next is never lit.

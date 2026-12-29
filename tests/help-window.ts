@@ -1,6 +1,5 @@
 // Windows on the made-up hub of Help, each paired as a device of its own: a computer, an iPhone and an iPad. The tests go the walks in
 // them, and the films are taken there (help-film.ts).
-import net from 'node:net'
 import { webkit } from 'playwright-webkit'
 import { chromium, type Browser } from 'playwright-core'
 import { LOGIN } from '../scripts/demo-hub.ts'
@@ -13,17 +12,6 @@ import { TestDevice } from './helpers.ts'
 export const SCREENS = ['computer', 'iPhone', 'iPad'] as const
 export type Screen = (typeof SCREENS)[number]
 const SIZE = { computer: { width: 1440, height: 900 }, iPhone: { width: 440, height: 956 }, iPad: { width: 1194, height: 834 } }
-
-/** A hub made for a film or a walk asks nobody outside this computer: each would fetch every film of Help anew, thousands a day. */
-const connect = net.Socket.prototype.connect
-export let refused = 0
-net.Socket.prototype.connect = function (this: net.Socket, ...all: unknown[]) {
-  const to = (Array.isArray(all[0]) ? all[0][0] : all[0]) as { host?: string; path?: string } | string | number, host = typeof to === 'object' ? to.host : typeof all[1] === 'string' ? all[1] : undefined
-  if (!host || /^(?:localhost|127\.[\d.]+|::1)$/.test(host) || (typeof to === 'object' && to.path)) return connect.apply(this, all as never)
-  refused++
-  process.nextTick(() => this.destroy(new Error(`no test asks ${host}`)))
-  return this
-} as typeof connect
 
 export async function startHelpWindows(engine: typeof ENGINE) {
   const hub = await startHelpHub(), origin = `http://localhost:${hub.hub.port}`, cookies = {} as Record<Screen, string>
