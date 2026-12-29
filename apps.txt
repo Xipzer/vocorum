@@ -1,42 +1,42 @@
 vocorum-app-list-v1
 {
  "source": "vocorum",
- "hub_number": 17,
- "app_number": 17,
- "at": "2026-12-29T19:41:13.505Z",
- "version": "0.2.116",
- "notes": "- Windows, Mac and Linux: when you close or update the app, the last words you typed are kept, and your newest chats are there at the next start with your hub off.\n- An update that does not install says why: no password given, no room on the disk, no connection to your hub, or a file that was refused. If you cancel it, nothing asks again by itself for a day.\n- iPhone and iPad: a new version is fetched now and then while you do not use the app, so it is there when you open it. On mobile data only what changed, 1 MB a day at most; with Low Data Mode or Low Power Mode on, nothing.\n- iPhone and iPad: a photo or film you send goes on without a long pause when you leave the app in the middle, and far less of it goes up twice (tried in the Simulator, not yet measured on a phone in use).\n- iPhone: the top of the page under the clock is clear, no longer blurred and shaded.\n- Linux: after an update the window comes back exactly where it stood.\n- Linux: films and GIFs no longer make the app stand still when they jump, leave the view or are closed, or when you switch to another window, and a GIF goes on when you scroll back to it. Pressing pause on a film yourself can still do it, rarely.\n- Windows, Mac, Linux, iPhone and iPad: Vocorum uses less data while your agents work.\n- If the app stays on \"Can't reach the hub\" while your hub is fine, or hangs as it opens, it takes the update that mends it.\n- A film you play again starts from what your device already has, and is not fetched whole once more.\n- Mac: a link or a click on the Dock icon at the wrong moment no longer hangs the app.",
- "pub_date": "2026-12-29T09:28:56Z",
+ "hub_number": 18,
+ "app_number": 18,
+ "at": "2026-12-29T19:41:44.310Z",
+ "version": "0.2.117",
+ "notes": "- iPhone and iPad: a voice note you are recording waits when a phone call comes, and goes on by itself afterwards, as one piece (tried in the Simulator, not yet with a real call).\n- iPhone and iPad: the app takes less memory, about 14 MB on an iPhone.\n- iPhone and iPad: Vocorum does less while your agents work and you only look on (measured in the Simulator).\n- Mac: the arrows and the bar at the top stay clear of the window's own buttons when you make Vocorum smaller or larger.\n- Linux: should a film ever stop the whole app, it is back by itself after half a minute, at the same chat and with your draft.\n- If your hub moves to a new computer, the app finds it there by itself once the hub's name leads to it.",
+ "pub_date": "2026-12-29T18:44:34Z",
  "files": {
   "windows-x86_64": {
-   "name": "Vocorum_0.2.116_x64-setup.exe",
-   "size": 11233731,
-   "sha256": "864188e78e451705003e76fc7de7a45deda77b7092483365c6516b73014ed448",
-   "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUQ3VoVFQzSVZJelNwY2lzZUNoQm5PSVFtbTZFekZzNXBIZ0p1WHRTU3N5aWsweFVqNXhwSUpSOUNwQVIrV2g4UTdlMGRCUk5sRURxQVhRTzhKM3VUQ0V2OEw0aFYreHcwPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4NTM2NTMyCWZpbGU6Vm9jb3J1bV8wLjIuMTE2X3g2NC1zZXR1cC5leGUJdmVyc2lvbjowLjIuMTE2CmJOYjFBd2dNMmhrTWlwN21sVU5peDNPUUtYVUxocUJ0eDNrTllFTDJEMmNudUw4dDBOWWo3bE80OVRhaEN4dnIybGxQN1A3ZDJxYzBCZHltOGU0RkRRPT0K"
+   "name": "Vocorum_0.2.117_x64-setup.exe",
+   "size": 11265789,
+   "sha256": "2b2f7cb6157d7fab73dacc04f5e491272729a33b3d0e56e5f831c3b6a241c273",
+   "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUQ3VoVFQzSVZJemZ3K1VOazR5dGJDNVRmUkd4czErcXRtUHVYckMxWTJieE1nWlFxNjFmdkkxajJNaHliYnpmVWhNR01ZelNDZHhlS2lleVFQbkZSQlVOSnJoNnBvdFE4PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4NTY5ODcxCWZpbGU6Vm9jb3J1bV8wLjIuMTE3X3g2NC1zZXR1cC5leGUJdmVyc2lvbjowLjIuMTE3CjVPaEQrMDBWbkRWSUI4NWpGU1AyN25QVDZZakZabytwaWoyUW96QUFXYXhVUllWSWFlLzUxekd3M2p6bzIvSjJVOTJaUTBNVDZwOEIrTFpkaU0wN0JRPT0K"
   },
   "linux-x86_64-appimage": {
-   "name": "Vocorum_0.2.116_amd64.AppImage",
-   "size": 97704440,
-   "sha256": "c9bbbb90544527af90753e10dbb894bbdfb598d5d3ed18c4262f7c800e808e03",
-   "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUQ3VoVFQzSVZJemE3TFFPUDh6VHMyMkJub1ZOUmtteEFhaFVNWG4ydU9hNzFxbmZiQXNmbHBGVW9LK2ZDbmlVMWlXVkI1cThvR2taSlI2M0FVS1NJd0Q4Mys0NjFEd3c0PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4NTM2MjMxCWZpbGU6Vm9jb3J1bV8wLjIuMTE2X2FtZDY0LkFwcEltYWdlCXZlcnNpb246MC4yLjExNgppa0I2d3RUN2xGcGhVUlJQdEEwVngwZ1FLK2FqeFN2NlNuZ1N1U1VrU09PRDNqSUhRUzFpMTVJZ3RtMGdCaXAwVlY5TmpyQkI1ck01aGlyblhxZWJEdz09Cg=="
+   "name": "Vocorum_0.2.117_amd64.AppImage",
+   "size": 97741304,
+   "sha256": "cabd40dcf6b1063d3ac3611a4e70ade79dd77466ef0f044b055daf2ab467ab2b",
+   "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUQ3VoVFQzSVZJelgyWE1BZEs0SFdBS3RWS20rT0tkWDd1ZHlCRUdONGwxQ2N6cHZyZllsMHhDNGtVOTJMdXMzUm1oamw4cWtpVTFwaTJjVTRDd1NHVTg0Z1pjRHpObmdvPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4NTY5NTU3CWZpbGU6Vm9jb3J1bV8wLjIuMTE3X2FtZDY0LkFwcEltYWdlCXZlcnNpb246MC4yLjExNwptQS9va0JhSFkwVllPdWx6L0J6Njd2clhyYlNDWlhWb3JRWjRBaDVQMXQwL1REc01HN3BXa2MzRERkSDg3dURFT2xTbjRSVllUMkhBOElZMkN0N1lBdz09Cg=="
   },
   "linux-x86_64-deb": {
-   "name": "Vocorum_0.2.116_amd64.deb",
-   "size": 13658730,
-   "sha256": "e9c064e2be7ec231f18b0e1e597e6a1a9d8e2bbb974a331c018b8b0f114dc1c2",
-   "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUQ3VoVFQzSVZJelVqTXRaTExwc1I0ZDZWaHVYY0FjZWZiY1JzMWEzbjRYaUYyUGl5ZVdwMWs1LzlKMllTZHRpZ1lYcmtpaXo2UWFadEZzNkxjUWgrTlp3MWFaeGp6V3dBPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4NTM2MjMxCWZpbGU6Vm9jb3J1bV8wLjIuMTE2X2FtZDY0LmRlYgl2ZXJzaW9uOjAuMi4xMTYKalljcFhVWUdrM0NRR1NGa1c0YklrMmV3Y1pQcnUwUUZnaDU1N01rdE13YzJaTm1Dekc4ODVvT2VLNDdVZlhZNE9tbjRCMER0aWR3eUVFWS91ZEVqRHc9PQo="
+   "name": "Vocorum_0.2.117_amd64.deb",
+   "size": 13704404,
+   "sha256": "43dfacde8c2d64da90dc26ca47261f7fb77786884b83751ea5abca577ced6b60",
+   "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUQ3VoVFQzSVZJemY5b3NHWjdzVDJoeENiU1o2K1hLN3JIeU91RGl2UzNNL3JXK2thSVQ2WWFEL2UyYlVHNmNGc3F4YVFNekZHVXFnR2NaUTRVWk5YQzVvaTlBUDh4OHcwPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4NTY5NTU3CWZpbGU6Vm9jb3J1bV8wLjIuMTE3X2FtZDY0LmRlYgl2ZXJzaW9uOjAuMi4xMTcKOVpUajVRTWxXOXp1ME5idUdJcDJ4V2llakRrZGEvVjBwSjdMN3loTk0xRUhIS3lQaU9ZRzUxY2ltOVhhTlp5V2dGZ0ltZGE2K0ZVOTB5TVgyRzljRHc9PQo="
   },
   "darwin-aarch64": {
-   "name": "Vocorum_0.2.116_universal.app.tar.gz",
-   "size": 25321467,
-   "sha256": "3cabd284ada703294580abc072d70e5a662527735bfec01a36c0bf2b80f96348",
-   "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUQ3VoVFQzSVZJemVmTE5oZkg0T3M2cHJYTlAyMnFHZ2l3dUY0VHRoejV0RGpjMUNyYUYwcjZmbDZIN3BhaG5Ya0swSHpIMzZxd1hvSGFBS2Q5di9qTUpLcG8vblJ2SmdzPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4NTM4NDEzCWZpbGU6Vm9jb3J1bV8wLjIuMTE2X3VuaXZlcnNhbC5hcHAudGFyLmd6CXZlcnNpb246MC4yLjExNgpZYm02TnFHZlZjamdRVktPRGZxT2tBNGcwTnE4WXNFNDRyeC9RVlJicGhXa3BZRDYyVUtpeGVpYTd3L2FkcG44OU5ZeTRmaVREeTlta21tdHZqaW5Bdz09Cg=="
+   "name": "Vocorum_0.2.117_universal.app.tar.gz",
+   "size": 25390470,
+   "sha256": "cd73d149cfb596f9659c8b139347a337c9fa8756bfad1bcc030bebb47fe08c36",
+   "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUQ3VoVFQzSVZJemZFWTFFK2FBRDAxcVl4dFBGR01MZ0h2NkhHZDE5cHlQV2lmS3d1UkZTUXYvTnZTNTlMdTQ1ZEM3cTQ4T0ZHaGVDNEs1WmxVSmZ1ZWhJWUJpcFd4NmdvPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4NTcxMjk1CWZpbGU6Vm9jb3J1bV8wLjIuMTE3X3VuaXZlcnNhbC5hcHAudGFyLmd6CXZlcnNpb246MC4yLjExNwpYVng0TXh3cU93RzU3T2Rtd3VvQlUzV3JKQW5aZ3pVUlNCU0hwVjlPUXhUK1I5K2c0U1Y0Ui9GNkhNdDlsTURkWXcxRTFSam1XUVZjblY1UjdZSWdDQT09Cg=="
   },
   "darwin-x86_64": {
-   "name": "Vocorum_0.2.116_universal.app.tar.gz",
-   "size": 25321467,
-   "sha256": "3cabd284ada703294580abc072d70e5a662527735bfec01a36c0bf2b80f96348",
-   "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUQ3VoVFQzSVZJemVmTE5oZkg0T3M2cHJYTlAyMnFHZ2l3dUY0VHRoejV0RGpjMUNyYUYwcjZmbDZIN3BhaG5Ya0swSHpIMzZxd1hvSGFBS2Q5di9qTUpLcG8vblJ2SmdzPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4NTM4NDEzCWZpbGU6Vm9jb3J1bV8wLjIuMTE2X3VuaXZlcnNhbC5hcHAudGFyLmd6CXZlcnNpb246MC4yLjExNgpZYm02TnFHZlZjamdRVktPRGZxT2tBNGcwTnE4WXNFNDRyeC9RVlJicGhXa3BZRDYyVUtpeGVpYTd3L2FkcG44OU5ZeTRmaVREeTlta21tdHZqaW5Bdz09Cg=="
+   "name": "Vocorum_0.2.117_universal.app.tar.gz",
+   "size": 25390470,
+   "sha256": "cd73d149cfb596f9659c8b139347a337c9fa8756bfad1bcc030bebb47fe08c36",
+   "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUQ3VoVFQzSVZJemZFWTFFK2FBRDAxcVl4dFBGR01MZ0h2NkhHZDE5cHlQV2lmS3d1UkZTUXYvTnZTNTlMdTQ1ZEM3cTQ4T0ZHaGVDNEs1WmxVSmZ1ZWhJWUJpcFd4NmdvPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4NTcxMjk1CWZpbGU6Vm9jb3J1bV8wLjIuMTE3X3VuaXZlcnNhbC5hcHAudGFyLmd6CXZlcnNpb246MC4yLjExNwpYVng0TXh3cU93RzU3T2Rtd3VvQlUzV3JKQW5aZ3pVUlNCU0hwVjlPUXhUK1I5K2c0U1Y0Ui9GNkhNdDlsTURkWXcxRTFSam1XUVZjblY1UjdZSWdDQT09Cg=="
   }
  },
  "withdrawn": []
