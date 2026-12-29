@@ -790,6 +790,12 @@ export async function left(kit: Kit, sh: (script: string) => string) {
       assert.ok(all < sum * 1.08, said)
       return said
     })
+    // As he leaves it looks like 29 s, so iOS may begin at 20. It asks, and by then the app is nearly through.
+    await test('waits: the line gets faster after he left: iOS asks, and the app brings it to its end', async () => {
+      const { all, sum, said } = await goes(false, 'Video', 1, 0, 5_500_000, FAR, async () => line.is(700_000, true, 60), slow(500_000))
+      assert.ok(all < sum * 1.08, said)
+      return said
+    })
     // The early one's connection is there still as the other may begin, some two seconds before the app has it up. What iOS begins
     // on it goes without a question, and carries all that was missing as he left: this says what that costs.
     await test('waits: after an early one that stood, over its line, with a file nearly up', async () => {

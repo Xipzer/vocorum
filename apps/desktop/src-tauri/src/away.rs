@@ -40,8 +40,10 @@ const LATER: std::ops::RangeInclusive<u64> = 15..=900;
 /// began as he left and stood at the certificate was ended there within a tenth of a second (-999), and the next one was made
 /// from the background, which iOS sends when it sees fit.
 const FROM_IOS: u64 = 20;
-/// The same for what the page left behind: it is small, the app brings it by itself, and nobody can say how far it is.
-const BEHIND_FROM: u64 = 30;
+/// The same for what the app will have up before it is stopped (`Up::soon_up`): where iOS has a line open already it begins
+/// without asking, and sends again all that was missing as he left. And for what the page left behind: it is small, the app
+/// brings it by itself, and nobody can say how far it is.
+const AFTER_STOP: u64 = 30;
 /// So much sooner than the app is stopped a file has to be up to be left to the app.
 const SPARE: Duration = Duration::from_secs(1);
 /// When iOS begins what goes to it at once (`early`), in seconds: by then a look at Control Centre and a leaving are told apart.
@@ -104,6 +106,10 @@ struct Up {
   kept_early: AtomicBool,
   /// The other one goes: the end of an early one does not bring the file back to the app.
   goes: AtomicBool,
+  /// When iOS may begin what it was given of it last, in seconds from his leaving.
+  begins: AtomicU64,
+  /// The bytes the hub lacked as the app last stopped with it, and the leaving in which that was.
+  stopped: Mutex<Option<(u64, u64)>>,
 }
 
 /// A request that iOS begins at once, beside the one that waits until the app has stopped. The app stops as iOS begins; what
@@ -196,11 +202,22 @@ impl Pace {
   fn known(&self) -> Option<f64> {
     self.last.filter(|(at, rate)| at.elapsed() < Duration::from_secs(300) && *rate > 0.0).map(|(_, rate)| rate)
   }
+
+  /// The same, where it can be counted on: it went for some seconds, and goes still.
+  fn steady(&self) -> Option<f64> {
+    let (last, first) = (self.last?.0, self.went.front()?.0);
+    self.known().filter(|_| last.elapsed() < LOOK && last - first >= STANDS)
+  }
+}
+
+/// What is still to go to that hub, over the one line there is.
+fn missing(label: &str) -> u64 {
+  ups().values().filter(|up| up.own.is_none() && hub(&up.name) == label).map(|up| up.lacks()).sum()
 }
 
 /// Whether all that is still to go to that hub would keep the app longer than iOS lets it run.
 fn takes_long(label: &str) -> bool {
-  let rest: u64 = ups().values().filter(|up| up.own.is_none() && hub(&up.name) == label).map(|up| up.size.saturating_sub(up.have.load(Ordering::SeqCst))).sum();
+  let rest = missing(label);
   speed(label).map_or(rest > MUCH, |rate| rest as f64 / rate > LONG)
 }
 
@@ -216,17 +233,39 @@ impl Up {
 
   #[allow(clippy::too_many_arguments)]
   fn of(name: String, file: &Path, from: u64, size: u64, have: u64, ask: Ask, rest: (PathBuf, String), own: Option<Own>) -> Arc<Up> {
-    Arc::new(Up { name, file: file.into(), from, size, have: have.into(), ask, rest, written: None.into(), given: false.into(), handed: false.into(), tried: 0.into(), own, brings: false.into(), spare: OnceLock::new(), may_early: false, early: None.into(), took: false.into(), kept_early: false.into(), goes: false.into(), place: u64::MAX.into(), number: None, nth: OnceLock::new() })
+    Arc::new(Up { name, file: file.into(), from, size, have: have.into(), ask, rest, written: None.into(), given: false.into(), handed: false.into(), tried: 0.into(), own, brings: false.into(), spare: OnceLock::new(), may_early: false, early: None.into(), took: false.into(), kept_early: false.into(), goes: false.into(), begins: AFTER_STOP.into(), stopped: None.into(), place: u64::MAX.into(), number: None, nth: OnceLock::new() })
   }
 
   fn bytes(&self) -> &Path {
     self.spare.get().unwrap_or(&self.file)
   }
 
+  /// The bytes the hub does not have yet.
+  fn lacks(&self) -> u64 {
+    self.size.saturating_sub(self.have.load(Ordering::SeqCst))
+  }
+
+  /// Whether the app will have it up before it is stopped, with all else that goes to this hub, at the speed of now. No, where
+  /// that is not sure: then iOS may begin sooner, and asks (`waited`).
+  fn soon_up(&self) -> bool {
+    let label = hub(&self.name);
+    // The page's own files nobody sends while he is away. And of a file the hub has not named yet nobody knows the size.
+    let known = self.number.is_none() && places().get(label).is_none_or(|places| places.open <= ups().values().filter(|up| up.own.is_none() && hub(&up.name) == label).count());
+    let rate = paces().get(label).and_then(Pace::steady);
+    let away = LEFT.lock().unwrap_or_else(|e| e.into_inner()).map_or(0.0, |left| left.elapsed().as_secs_f64());
+    known && rate.is_some_and(|rate| away + missing(label) as f64 / rate < LONG - SPARE.as_secs_f64())
+  }
+
   fn hand(&self, to_ios: bool) {
-    self.handed.store(to_ios, Ordering::SeqCst);
+    self.whose(to_ios);
     self.took.fetch_or(to_ios, Ordering::SeqCst);
     turned();
+  }
+
+  fn whose(&self, ios: bool) {
+    if !self.handed.swap(ios, Ordering::SeqCst) && ios {
+      *self.stopped.lock().unwrap_or_else(|e| e.into_inner()) = Some((LEAVINGS.load(Ordering::SeqCst), self.lacks()));
+    }
   }
 
   /// The app got nowhere with it. Whether it stays here all the same, with iOS or for another try of the app's own: only
@@ -250,7 +289,7 @@ impl Up {
   }
 
   fn begins_in(&self) -> u64 {
-    begins_in(if self.own.is_some() { BEHIND_FROM } else { FROM_IOS })
+    begins_in(self.begins.load(Ordering::SeqCst))
   }
 
   fn early(&self) -> std::sync::MutexGuard<'_, Option<Early>> {
@@ -1159,7 +1198,7 @@ async fn awake() {
 
 /// From here on iOS sends these.
 fn to_ios(which: impl Fn(&Up) -> bool) {
-  ups().values().filter(|up| which(up)).for_each(|up| up.handed.store(true, Ordering::SeqCst));
+  ups().values().filter(|up| which(up)).for_each(|up| up.whose(true));
   turned();
   // Also those whose upload is not known here any more.
   system::go("");
@@ -1172,6 +1211,16 @@ fn from_ios(which: impl Fn(&Up) -> bool) {
     up.handed.store(false, Ordering::SeqCst);
   }
   turned();
+}
+
+/// The line about a request that is over, with what was left as the app stopped in this leaving: that iOS does not know.
+#[cfg_attr(not(target_os = "ios"), allow(dead_code))]
+fn told(which: &str, line: String) -> String {
+  let stopped = ups().get(which).and_then(|up| *up.stopped.lock().unwrap_or_else(|e| e.into_inner()));
+  match stopped.filter(|(leaving, _)| *leaving == LEAVINGS.load(Ordering::SeqCst) && !line.is_empty()) {
+    Some((_, left)) => format!("{} kB left at the stop; {line}", left / 1000),
+    None => line,
+  }
 }
 
 /// `later`: not at once.
@@ -1196,6 +1245,8 @@ async fn hand_over(up: &Arc<Up>, leaving: u64, later: bool) -> Result<(), Option
     job["later"] = json!(waits().get(&up.name).unwrap_or(LATER.start()));
   }
   if let Ok(job) = &mut job {
+    let after = up.own.is_some() || up.soon_up();
+    up.begins.store(if after { AFTER_STOP } else { FROM_IOS }, Ordering::SeqCst);
     job["begins"] = json!(up.begins_in());
     job["nth"] = json!(up.nth());
   }
@@ -1328,7 +1379,7 @@ fn waited(up: &Arc<Up>, left: Duration) {
 /// Whether the app brings one of these to its end within `left`, by what is missing and how fast it went of late.
 fn one_is_soon_up(label: &str, these: &[Arc<Up>], left: Duration) -> bool {
   // The page's own files nobody sends while he is away.
-  let rests: Vec<_> = these.iter().filter(|up| up.number.is_none() && !up.waits()).map(|up| up.size.saturating_sub(up.have.load(Ordering::SeqCst))).filter(|rest| *rest > 0).collect();
+  let rests: Vec<_> = these.iter().filter(|up| up.number.is_none() && !up.waits()).map(|up| up.lacks()).filter(|rest| *rest > 0).collect();
   speed(label).is_some_and(|rate| rests.iter().any(|rest| (*rest * rests.len() as u64) as f64 / rate < left.saturating_sub(SPARE).as_secs_f64()))
 }
 
@@ -1578,6 +1629,8 @@ mod system {
       News::Earlier(which, key) => super::earlier(&which, &key),
       News::Began(which) => super::began(&which),
       News::Over(which, status, sent, waited, line) => {
+        // Before it is over, for then it may stand here no more.
+        let line = super::told(&which, line);
         super::over(&which, status, sent, waited);
         super::tell(&which, &line);
       }
@@ -2213,7 +2266,7 @@ mod tests {
 
   /// He left so long ago that iOS begins at once what it is given.
   fn long_ago() {
-    *LEFT.lock().unwrap() = Instant::now().checked_sub(Duration::from_secs(BEHIND_FROM + 1));
+    *LEFT.lock().unwrap() = Instant::now().checked_sub(Duration::from_secs(AFTER_STOP + 1));
   }
 
   /// The app's own request for it, which answers once it is `done`; and how often it was made.
@@ -3052,6 +3105,13 @@ mod tests {
     assert!(is_id("a3F-_9") && !is_id("") && !is_id("../secret") && !is_id("a/b") && !is_id(&"a".repeat(81)));
   }
 
+  /// `leaves` waits no longer than he would see. Under load what it gives to iOS takes longer than that.
+  async fn puts_away() {
+    leaves();
+    within(5, || GIVES.load(Ordering::SeqCst) == 0).await;
+    gone();
+  }
+
   /// He puts the phone away with one under way whose rest takes long: iOS has both requests of it, and is about to begin the one.
   async fn leaves_early(hub: &Weak) -> tokio::task::JoinHandle<Result<Value, crate::photos::UploadFailure>> {
     hub.0.early.store(true, Ordering::SeqCst);
@@ -3060,8 +3120,7 @@ mod tests {
     hub.has_more_than(600_000).await;
     // As if the 3 MB went at 50 kB a second: set last, for what has just gone counts too.
     paces().entry(hub.0.name.clone()).or_default().last = Some((Instant::now(), 50_000.0));
-    leaves();
-    gone();
+    puts_away().await;
     assert!(has(&format!("send {}", hub.up())) && has(&format!("send early {}", hub.up())), "{:?}", said());
     runs
   }
@@ -3339,8 +3398,7 @@ mod tests {
     let runs = hub.try_it("one");
     hub.has_more_than(600_000).await;
     goes_at(hub, rate);
-    leaves();
-    gone();
+    puts_away().await;
     assert!(has(&format!("send {}", hub.up())) && !has(&format!("send early {}", hub.up())), "{:?}", said());
     runs
   }
@@ -3371,6 +3429,144 @@ mod tests {
     done(runs).await.unwrap();
     assert_eq!(hub.0.arrived.load(Ordering::SeqCst), arrived, "the app sent on beside iOS");
     assert_eq!(hub.heard(), ["begun"]);
+  }
+
+  /// One of 3 MB is under way, a part of it is there, and the line stands still.
+  async fn under_way_with(hub: &Weak) -> tokio::task::JoinHandle<Result<Value, crate::photos::UploadFailure>> {
+    hub.0.most.store(700_000, Ordering::SeqCst);
+    let runs = hub.try_it(&hub.0.upload);
+    hub.has_more_than(600_000).await;
+    tokio::time::sleep(Duration::from_millis(150)).await;
+    runs
+  }
+
+  /// As if the last `window` of it went so fast that all that is missing at this hub takes `seconds`.
+  fn takes(hub: &Weak, seconds: f64, window: u64) {
+    let rest: u64 = ups().values().filter(|up| self::hub(&up.name) == hub.0.name).map(|up| up.size - up.have.load(Ordering::SeqCst)).sum();
+    let now = Instant::now();
+    paces().insert(hub.0.name.clone(), Pace { went: [(now - Duration::from_secs(window), 0), (now, 1)].into(), last: Some((now, rest as f64 / seconds)) });
+  }
+
+  /// When iOS may begin those that it was given.
+  fn begin() -> Vec<u64> {
+    said().iter().filter_map(|said| said.strip_prefix("begins ")?.parse().ok()).collect()
+  }
+
+  #[tokio::test(flavor = "multi_thread")]
+  async fn what_will_be_up_before_the_app_is_stopped_ios_may_begin_only_after_that() {
+    let _one = alone().await;
+    // Up in time; not quite; a send that has just begun; one that has stood for some seconds; no speed known.
+    for (name, seconds, window, stood, late) in [("soon", 22.0, 5, 0, true), ("not-soon", 24.5, 5, 0, false), ("just-begun", 22.0, 1, 0, false), ("stood", 16.0, 5, 6, false), ("unknown", 0.0, 0, 0, false)] {
+      system::SAID.lock().unwrap().clear();
+      let hub = Weak::new(name);
+      let runs = under_way_with(&hub).await;
+      if seconds > 0.0 {
+        takes(&hub, seconds, window);
+      } else {
+        paces().clear();
+      }
+      if let Some(pace) = paces().get_mut(name) {
+        let ago = Duration::from_secs(stood);
+        pace.went.iter_mut().for_each(|(at, _)| *at -= ago);
+        pace.last.as_mut().unwrap().0 -= ago;
+      }
+      puts_away().await;
+      assert!(begin().len() == 1 && (begin()[0] > 25) == late, "{name}: {:?}", said());
+      hub.0.most.store(usize::MAX, Ordering::SeqCst);
+      done(runs).await.unwrap();
+      assert_eq!((hub.0.arrived.load(Ordering::SeqCst), hub.heard()), (hub.0.whole.len() as u64, vec!["begun"]), "{name}");
+      assert!(has(&format!("stop {}", hub.up())) && !has(&format!("go {}", hub.up())), "{name}: {:?}", said());
+      back();
+    }
+  }
+
+  #[tokio::test(flavor = "multi_thread")]
+  async fn of_several_files_counts_what_all_of_them_need_on_their_line() {
+    let _one = alone().await;
+    // Both are up in time; each would be, but not both; both, but there is one more that nobody knows the size of yet.
+    for (name, seconds, more, late) in [("sum-soon", 22.0, false, true), ("sum-long", 36.0, false, false), ("sum-more", 16.0, true, false)] {
+      system::SAID.lock().unwrap().clear();
+      let (a, b, far) = (Weak::with(name, "a"), Weak::with(name, "b"), Weak::new(&format!("{name}-far")));
+      let (first, second, third) = (under_way_with(&a).await, under_way_with(&b).await, under_way_with(&far).await);
+      let next = more.then(|| place(name));
+      takes(&a, seconds, 5);
+      // Another hub is on a line of its own.
+      takes(&far, 10.0, 5);
+      puts_away().await;
+      let mut begins = begin();
+      begins.sort();
+      let is: Vec<_> = begins.iter().map(|at| *at > 25).collect();
+      assert_eq!(is, [late, late, true], "{name}: {:?}", said());
+      drop(next);
+      for (hub, runs) in [(a, first), (b, second), (far, third)] {
+        hub.0.most.store(usize::MAX, Ordering::SeqCst);
+        done(runs).await.unwrap();
+        assert_eq!(hub.0.arrived.load(Ordering::SeqCst), hub.0.whole.len() as u64, "{name}");
+      }
+      back();
+    }
+  }
+
+  #[tokio::test]
+  async fn a_file_the_page_sends_is_not_up_by_itself() {
+    let _one = alone().await;
+    let (mut going, hub) = (film("page's u"), Weak::new("page's"));
+    ups().get("page's u").unwrap();
+    takes(&hub, 10.0, 5);
+    assert!(going.0.soon_up());
+    ups().remove("page's u");
+    Arc::get_mut(&mut going.0).unwrap().number = Some(place("page's"));
+    ups().insert("page's u".into(), going.0.clone());
+    assert!(!going.0.soon_up(), "nobody sends it while he is away");
+  }
+
+  #[tokio::test(flavor = "multi_thread")]
+  async fn the_line_gets_slow_after_he_left_and_ios_brings_what_the_app_did_not() {
+    let _one = alone().await;
+    let hub = Weak::new("slower");
+    let runs = under_way_with(&hub).await;
+    takes(&hub, 22.0, 5);
+    puts_away().await;
+    assert!(begin()[0] > 25, "{:?}", said());
+    // Nobody sends it if the app lets go before iOS may begin.
+    let up = ups().get(&hub.up()).cloned().unwrap();
+    left_ago(22);
+    assert!(up.give_way() && !is_handed(&hub), "{:?}", said());
+    hub.0.most.store(1_000_000, Ordering::SeqCst);
+    hub.has_more_than(900_000).await;
+    left_ago(25);
+    ends();
+    assert!(is_handed(&hub) && has("go"), "{:?}", said());
+    ios_brings(&hub, runs).await;
+  }
+
+  #[tokio::test(flavor = "multi_thread")]
+  async fn the_log_says_how_much_was_left_as_the_app_stopped() {
+    let _one = alone().await;
+    let hub = Weak::new("left-then");
+    let runs = under_way_with(&hub).await;
+    let up = ups().get(&hub.up()).cloned().unwrap();
+    puts_away().await;
+    let words = "status 0, NSURLErrorDomain -999";
+    assert_eq!(told(&hub.up(), words.into()), words, "it has not stopped");
+    let left = (up.size - up.have.load(Ordering::SeqCst)) / 1000;
+    asks_after(&hub, 21, 4);
+    assert!(let_go(&hub), "{:?}", said());
+    // What iOS brings after that is not of it, nor that the app is stopped then.
+    up.have.fetch_add(500_000, Ordering::SeqCst);
+    ends();
+    assert_eq!(told(&hub.up(), words.into()), format!("{left} kB left at the stop; {words}"));
+    assert_eq!(told(&hub.up(), String::new()), "", "nothing to say is nothing");
+    up.have.fetch_sub(500_000, Ordering::SeqCst);
+    // He is back: it is told then. Of the leaving after that it says nothing.
+    back();
+    assert_eq!(told(&hub.up(), words.into()), format!("{left} kB left at the stop; {words}"));
+    over(&hub.up(), 0);
+    leaves();
+    assert_eq!(told(&hub.up(), words.into()), words);
+    back();
+    hub.0.most.store(usize::MAX, Ordering::SeqCst);
+    done(runs).await.unwrap();
   }
 
   #[tokio::test(flavor = "multi_thread")]
@@ -3451,8 +3647,7 @@ mod tests {
     far.has_more_than(600_000).await;
     goes_at(&soon, 1_000_000.0);
     goes_at(&far, 50_000.0);
-    leaves();
-    gone();
+    puts_away().await;
     asks_after(&long, 20, 5);
     assert!(!is_handed(&soon) && !is_handed(&long), "{:?}", said());
     soon.0.most.store(usize::MAX, Ordering::SeqCst);
@@ -3478,8 +3673,7 @@ mod tests {
     a.has_more_than(600_000).await;
     b.has_more_than(600_000).await;
     goes_at(&a, 100_000.0);
-    leaves();
-    gone();
+    puts_away().await;
     asks_after(&b, 21, 4);
     assert!(let_go(&a) && let_go(&b), "{:?}", said());
     ios_brings(&a, first).await;
