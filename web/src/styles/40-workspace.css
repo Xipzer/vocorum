@@ -779,6 +779,9 @@ html:not([data-desktop]) {
   margin: 0;
   max-width: 40ch;
 }
+.wsp-empty > .empty {
+  margin: 0;
+}
 .wsp-resize {
   position: absolute;
   z-index: 1;
