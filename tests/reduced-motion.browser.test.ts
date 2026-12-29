@@ -69,3 +69,47 @@ test.skipIf(!behaviour)('reduced motion holds from the first paint', async () =>
     }
   }
 }, 60_000)
+
+// Given back their way in, the pages that were open came in once more: all of Settings rose from the foot of the phone as he switched it off.
+test.skipIf(!behaviour)('where motion is allowed again, what is open does not come in once more', async () => {
+  const p = await f.page('phone', {}, { motion: true })
+  try {
+    await f.go(p, `#/c/${f.demo.website.id}`)
+    await p.getByRole('button', { name: 'Channels' }).first().tap()
+    await p.locator('.user-panel-me').tap()
+    await p.locator('.profile-dock button').tap()
+    await p.locator('.settings-phone-list').getByRole('button', { name: 'Accessibility' }).tap()
+    const reduces = p.getByRole('switch', { name: 'Reduce motion' })
+    await reduces.waitFor()
+    const comes = () => p.evaluate(async () => { await Promise.allSettled(document.getAnimations().filter((a) => a.effect!.getComputedTiming().endTime !== Infinity).map((a) => a.finished)) })
+    await comes()
+    // Where the switch is drawn in each picture from here on, and what goes on without end.
+    const stands = async (act: () => Promise<unknown>) => {
+      await reduces.evaluate((el) => {
+        const w = window as unknown as { read: () => object }, at = new Set<string>()
+        let on = true
+        const each = () => requestAnimationFrame(() => { const { left, top } = el.getBoundingClientRect(); at.add(`${left} ${top}`); if (on) each() })
+        each()
+        w.read = () => { on = false; return { places: at.size, reduced: document.documentElement.dataset['motion'] === 'reduce' } }
+      })
+      await act()
+      await p.waitForTimeout(600)
+      return p.evaluate(() => (window as unknown as { read: () => object }).read())
+    }
+    expect(await stands(() => reduces.tap()), 'on').toEqual({ places: 1, reduced: true })
+    expect(await stands(() => reduces.tap()), 'off').toEqual({ places: 1, reduced: false })
+    expect(await stands(() => p.emulateMedia({ reducedMotion: 'reduce' })), 'asked for by the system').toEqual({ places: 1, reduced: true })
+    // What never ends goes on, and a way in that is still to come is one.
+    await p.evaluate(() => {
+      const css = document.createElement('style')
+      css.textContent = "@keyframes a-way { from { translate: 0 9px } } html:not([data-motion='reduce']) .a-way { animation: a-way 9s } html:not([data-motion='reduce']) .a-pulse { animation: a-way 9s infinite }"
+      document.head.append(css)
+      for (const name of ['a-way', 'a-pulse']) document.body.append(Object.assign(document.createElement('i'), { className: name, id: name }))
+    })
+    expect(await stands(() => p.emulateMedia({ reducedMotion: 'no-preference' })), 'and no longer').toEqual({ places: 1, reduced: false })
+    const runs = () => p.evaluate(() => document.getAnimations().flatMap((a) => (a instanceof CSSAnimation && a.animationName === 'a-way' && a.playState === 'running' ? [((a.effect as KeyframeEffect).target as Element).id] : [])))
+    expect(await runs()).toEqual(['a-pulse'])
+    await p.evaluate(() => { document.body.append(Object.assign(document.createElement('i'), { className: 'a-way', id: 'new' })) })
+    expect(await runs()).toEqual(['a-pulse', 'new'])
+  } finally { await p.context().close() }
+}, 60_000)

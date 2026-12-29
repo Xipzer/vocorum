@@ -19,8 +19,16 @@ export function setReduceMotion(on: boolean) {
 }
 
 function apply() {
-  if (reducedMotion()) document.documentElement.dataset['motion'] = 'reduce'
-  else delete document.documentElement.dataset['motion']
+  const root = document.documentElement, reduced = reducedMotion()
+  const before = root.dataset['motion'] && !reduced ? new Set(document.getAnimations()) : undefined
+  if (reduced) root.dataset['motion'] = 'reduce'
+  else delete root.dataset['motion']
+  // What is there has come already. Given back its way in, it came once more: all of Settings, as he switched this off there. (Over long
+  // since: WebKit's clock goes back a little with the next picture, and what had only just ended went on.)
+  if (before) for (const a of document.getAnimations()) {
+    const end = Number(a.effect?.getComputedTiming().endTime)
+    if (a instanceof CSSAnimation && !before.has(a) && end < Infinity) a.currentTime = end + 1000
+  }
   for (const l of listeners) l()
 }
 
