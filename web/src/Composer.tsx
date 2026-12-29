@@ -12,7 +12,7 @@ import { Dialog } from './Dialog.tsx'
 import { EmojiDrawer, EmojiPicker, recentEmoji, rememberEmoji, savedTone, withTone } from './EmojiPicker.tsx'
 import { closedEmoji, suggestEmoji, type Standard } from './emoji-suggest.ts'
 import { toldSession } from './kept-fleet.ts'
-import { agentIn, authorName, byId, machineOf, shownAuthor, snowflakeGt, store, useStore } from './store.ts'
+import { agentIn, authorName, byId, isDm, machineOf, shownAuthor, snowflakeGt, store, useStore } from './store.ts'
 import { messageAuthorColor, peopleIn, rolesIn } from './scope.ts'
 import { can, P } from './perms.ts'
 import { DropNotice, filesIn, useFileDrop } from './drop-files.tsx'
@@ -2611,7 +2611,8 @@ export function Composer({
             <span>
               Replying to <strong dir="auto" style={{ color: messageAuthorColor(hub, store.channel(channelId), replyTo.author) }}>{shownAuthor(hub, channelId, replyTo.author)}</strong>
             </span>
-            {replyTo.author.id !== hub?.me.id && (
+            {/* In a direct message every answer is told to the other anyway. */}
+            {replyTo.author.id !== hub?.me.id && !isDm(store.channel(channelId)) && (
               <button className={`reply-ping${replyPing ? ' on' : ''}`} aria-pressed={replyPing} onClick={() => onReplyPing(!replyPing)} title={replyPing ? 'Click to disable pinging the original author.' : 'Click to enable pinging the original author.'}>
                 @ {replyPing ? 'ON' : 'OFF'}
               </button>

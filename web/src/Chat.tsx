@@ -1669,7 +1669,8 @@ const MessageItem = memo(function MessageItem({
   // order: reply and forward; copy, unread, pin, bookmark, reminder, message and mention the author,
   // link; delete in red. What Vocorum has and that sheet lacks comes after Discord's own in its card.
   const phoneMenu = (at: SheetAt): SheetSpec => {
-    const person = !reads && !message.author.bot && !mine && dmsOn
+    // In the chat with them it leads nowhere.
+    const person = !reads && !message.author.bot && !mine && dmsOn && !isDm(store.channel(channelId))
     return {
       at,
       title: name,
