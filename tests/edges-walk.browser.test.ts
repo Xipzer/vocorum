@@ -11,7 +11,7 @@ import { edges, folded, unfolded, type Beside, type Near } from './edges-kit.ts'
 import { appDress } from './app-dress-kit.ts'
 import { atRest, behaviour, engine, startFold, type Fold } from './fold-kit.ts'
 import { inTurn } from './helpers.ts'
-import { cutOff, metRules } from './met-rules-kit.ts'
+import { appRules, cutOff, metRules } from './met-rules-kit.ts'
 import { foldsWithScenes, HELD_BACK, NOW, SCENES, SIZES, type Seed } from './scenes-kit.ts'
 import { STATES } from './states-kit.ts'
 import { fillSurfaces, SCREENS, SURFACES, walkSurfaces, type Filled, type Screen } from './surfaces-kit.ts'
@@ -201,7 +201,7 @@ for (const one of inTurn(PARTS, 2)) {
 test.skipIf(!behaviour || inTurn(PARTS, 2).length < PARTS.length || ['EDGES_ON', 'SURFACES', 'SCENES'].some((name) => process.env[name]))('every rule that goes from one part to the next meets something, or is named with its state', () => {
   expect(PARTS.map((one) => one.title).filter((title) => !walked.has(title)), 'walks that did not come to their end').toEqual([])
   const { rules, lines } = cutOff(met, UNSEEN)
-  expect(rules, 'met nothing: cut off by a part in between, or for a state to be named in unseen-rules.ts').toEqual([])
+  expect(rules.filter(appRules()), 'met nothing: cut off by a part in between, or for a state to be named in unseen-rules.ts').toEqual([])
   expect(lines, 'named in unseen-rules.ts, and in no sheet any more').toEqual([])
   expect(MEANT.filter(([place]) => !used.has(place)).map(([place]) => String(place)), 'meant so, and nowhere any more').toEqual([])
 })
@@ -225,6 +225,8 @@ test.skipIf(!behaviour)('words at an edge, a row beside its line and a rule that
     expect(near.map((one) => `${one.side} ${one.words} in ${one.card}`)).toEqual(['left A part came in between in div.card.bare'])
     expect(beside.map((one) => `${one.line} ${one.words} by ${one.by}`)).toEqual(['start Second by 3'])
     expect(cutOff(own, [['line', 'its part is on the page: no excuse']]).rules).toEqual(['.card.bare > .line'])
+    // One with a class of no sheet of ours is an extension's, one with none but ours is not.
+    expect(['.settings-thing > .extension-made-up', '.settings-thing > .button', '.settings-thing > *'].filter(appRules())).toEqual(['.settings-thing > .button', '.settings-thing > *'])
     expect(cutOff(own, [[/\.bare > \.line/, 'never so'], ['gone', 'in no sheet']])).toEqual({ rules: [], lines: ['gone'] })
   } finally { await p.close() }
 }, 120_000)

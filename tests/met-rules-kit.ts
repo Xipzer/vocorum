@@ -1,6 +1,8 @@
 // Which rules of our stylesheets met anything, over a whole walk of the app (edges-walk.browser.test.ts). Only those that name a
 // step from one element to the next (`>`, `+`, `~`) or a place among its siblings (`:first-child`): a part put in between, or a
 // line put before, ends them without a word, and what they said is gone from the page.
+import fs from 'node:fs'
+import path from 'node:path'
 import type { Page } from 'playwright-core'
 import type { Unseen } from './unseen-rules.ts'
 
@@ -161,6 +163,13 @@ export function metRules(): MetRules {
 }
 
 const classesOf = (rule: string) => [...rule.replace(/^@media .*?\) (?=[.:[a-z#&*])/, '').replace(/\[[^\]]*\]/g, '').matchAll(/\.(-?[a-zA-Z_][\w-]*)/g)].map((m) => m[1]!)
+/** Whether a rule stands in a stylesheet of the app itself: every class it names is in one. What an extension brings along has pages this walk does not open. */
+export function appRules(dir = path.resolve(import.meta.dirname, '../web/src')): (rule: string) => boolean {
+  const named = new Set<string>()
+  for (const file of fs.readdirSync(dir, { recursive: true, encoding: 'utf8' })) if (file.endsWith('.css')) for (const [, name] of fs.readFileSync(path.join(dir, file), 'utf8').matchAll(/\.(-?[a-zA-Z_][\w-]*)/g)) named.add(name!)
+  return (rule) => classesOf(rule).every((name) => named.has(name))
+}
+
 /** The rules that met nothing and have no line in the list of what the walk does not show; and the lines that name no rule. */
 export function cutOff({ rules, classes }: Pick<MetRules, 'rules' | 'classes'>, unseen: readonly Unseen[]): { rules: string[]; lines: string[] } {
   const all = [...rules].map(([rule, one]) => ({ rule, own: classesOf(rule), open: !one.met && !one.passing && !one.still }))
