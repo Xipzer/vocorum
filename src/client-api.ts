@@ -170,7 +170,7 @@ export class NoSuchComponent extends HttpError {
 export const MESSAGE_NONCE_FEATURE = 'message-nonce'
 
 // What is set of all his devices on a page that reads it for itself: a page open on another of them reads it anew.
-const READ_ANEW = /^\/client\/(?:devices\/(?!pair)[^/]+|secrets(?:\/[^/]+)?|threads\/[^/]+\/secret-asks\/[^/]+|backup|talk\/setup|voice-notes\/setup|discord-copy|setup\/(?:extras|health\/ignore))$/
+const READ_ANEW = /^\/client\/(?:devices\/(?!pair)[^/]+|secrets(?:\/[^/]+)?|threads\/[^/]+\/secret-asks\/[^/]+|backup|talk\/setup|voice-notes\/setup|discord-copy|channels\/[^/]+\/coordinator|setup\/(?:extras|health\/ignore))$/
 // In /client/state features: mentions can be dismissed and restored (dismissMentions).
 const MENTIONS_DISMISS_FEATURE = 'mentions-dismiss'
 // In /client/state features: PATCH /client/guilds/:id/roles moves several roles at once (Members.moveRoles).

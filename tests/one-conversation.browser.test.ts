@@ -56,6 +56,17 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!ready)(`turned on
   await p.context().close()
 }, 60_000)
 
+test.skipIf(!behaviour)('chosen on one device, the same page open on another says it too', async () => {
+  desk.modes.set(f.demo.kimaki.id, false)
+  const here = await edit(), there = await edit('phone')
+  await there.sw.waitFor()
+  expect(await there.sw.getAttribute('aria-checked')).toBe('false')
+  await here.sw.click()
+  await expect.poll(() => there.sw.getAttribute('aria-checked'), { timeout: 3000 }).toBe('true')
+  desk.modes.set(f.demo.kimaki.id, false)
+  for (const { p } of [here, there]) await p.context().close()
+}, 60_000)
+
 test.skipIf(!behaviour)('a computer that went away meanwhile: the switch goes back and says why', async () => {
   const { p, page, sw } = await edit()
   await sw.waitFor()

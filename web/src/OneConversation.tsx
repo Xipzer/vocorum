@@ -5,6 +5,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { api, type Channel, type ChannelConversation } from './api.ts'
 import { refused, useWhenBack } from './known.ts'
+import { useWhenCut } from './hub-away.ts'
 import { Feedback, Group, Item, useFeedback } from './SettingsKit.tsx'
 import { machineName } from './store.ts'
 import { Switch } from './Switch.tsx'
@@ -28,6 +29,7 @@ export function OneConversation({ channel }: { channel: Channel }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [channel.id])
   useWhenBack(unread, read)
+  useWhenCut(read)
   if (!now?.machine) return null
   const name = machineName(now.machine)
   const why = now.state === 'away' ? `${inSentence(name)} is off or not connected.` : now.state === 'old' ? `Update ${inSentence(name)} to use this.` : null
