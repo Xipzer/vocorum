@@ -377,7 +377,7 @@ export async function projects(config: HubConfig, paths: HubPaths, options: { ad
   const { keptCommand, resolveKimaki } = await import('./kimaki-setup.ts')
   const envFile = fs.readdirSync(paths.root).filter((f) => f.endsWith('.env') && f !== `${ADMIN_MACHINE}.env`).map((f) => path.join(paths.root, f)).find((f) => /KIMAKI_LOCK_PORT=/.test(fs.readFileSync(f, 'utf8')))
   if (!envFile) throw new Error('No Kimaki on the hub yet. Set one up first: vocorum kimaki setup <machine>')
-  const [bin, ...pre] = keptCommand(fs.readFileSync(envFile, 'utf8')) ?? resolveKimaki(await run('sh', ['-c', 'command -v kimaki']).then((r) => r.stdout.trim(), () => '')).split(' ')
+  const [bin, ...pre] = keptCommand(fs.readFileSync(envFile, 'utf8')) ?? resolveKimaki(await run('sh', ['-c', 'command -v kimaki']).then((r) => r.stdout.trim(), () => ''))
   if (!bin) throw new Error('No kimaki command found on PATH')
   const dataDir = path.join(paths.root, 'kimaki-data')
   const env: Record<string, string | undefined> = { ...process.env, ...readEnv(envFile) }

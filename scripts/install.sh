@@ -217,7 +217,7 @@ fi
 if [ "$adds" = yes ]; then
   "$NODE" bin/vocorum.js join ${JOIN:+"$JOIN"} || exit 1
   cmd=vocorum
-  command -v vocorum >/dev/null 2>&1 || cmd=$HOME/.local/bin/vocorum
+  command -v vocorum >/dev/null 2>&1 || cmd='~/.local/bin/vocorum'
   echo "To take it away again: $cmd uninstall"
   exit 0
 fi
@@ -233,7 +233,7 @@ if [ -z "$url" ] && [ -n "$app" ]; then
   say "Vocorum is running. $app"
   exit 0
 fi
-[ -n "$url" ] || broke "Setup did not finish. What it said is above; run it again with: cd $HOME_DIR && $NODE bin/vocorum.js setup --open --again"
+[ -n "$url" ] || broke "Setup did not finish. What it said is above; run it again with: cd '$HOME_DIR' && '$NODE' bin/vocorum.js setup --open --again"
 
 # Opened where there is a screen; over SSH there is none, and he has the address above.
 if [ "$BROWSER" = yes ]; then
@@ -242,5 +242,5 @@ if [ "$BROWSER" = yes ]; then
   fi
 fi
 cmd=vocorum
-command -v vocorum >/dev/null 2>&1 || cmd=$HOME/.local/bin/vocorum
+command -v vocorum >/dev/null 2>&1 || cmd='~/.local/bin/vocorum'
 echo "To remove Vocorum: $cmd uninstall"

@@ -18,7 +18,7 @@ import { promisify } from 'node:util'
 import { deviceListener, DEVICE_HTTP_PORT, DEVICE_PORT, HUB_NODE_FLAGS, HUB_PORT, initHub, loadConfig, readSecret, type HubConfig, type HubPaths, type PrivateListenerConfig } from './config.ts'
 import { doctor, hubLatency, printLine, type Check } from './doctor.ts'
 import { folderOwner, runningPid, writePid } from './folder-owner.ts'
-import { backgroundPid, installTask, lingerMark, lingers, launchdFile, launchdLabel, loadLaunchd, NODE_MIN, nodeSupported, restartTask, serviceManager, serviceName, startAgentsAgain, taskState, tailscale, tool, WINDOWS } from './platform.ts'
+import { backgroundPid, installTask, lingerMark, lingers, launchdFile, launchdLabel, loadLaunchd, NODE_MIN, nodeSupported, restartTask, serviceManager, serviceName, startAgentsAgain, taskState, tailscale, tool, unitCommand, unitLine, WINDOWS, xml } from './platform.ts'
 import { knowsDoor } from './open-door.ts'
 import { rehearsal } from './rehearsal.ts'
 
@@ -261,7 +261,7 @@ const EARLIER_FLAGS = [[], ['--optimize-for-size', '--max-semi-space-size=2']]
 const KEEPS_DOORS = 'NotifyAccess=all\nFileDescriptorStoreMax=64\n'
 
 // Node flags only work on the command line, not in NODE_OPTIONS.
-export function unitFile(paths: HubPaths, repo: string, flags = HUB_NODE_FLAGS) {
+export function unitFile(paths: HubPaths, repo: string, flags = HUB_NODE_FLAGS, said = unitCommand) {
   return `[Unit]
 Description=Vocorum hub
 After=network-online.target
@@ -269,8 +269,7 @@ After=network-online.target
 [Service]
 Type=simple
 WorkingDirectory=${repo}
-Environment=VOCORUM_DIR=${paths.root}
-ExecStart=${[process.execPath, ...flags, path.join(repo, 'dist/hub.mjs'), 'start'].join(' ')}
+${said === unitCommand ? unitLine('VOCORUM_DIR', paths.root) : `Environment=VOCORUM_DIR=${paths.root}\n`}ExecStart=${said([process.execPath, ...flags, path.join(repo, 'dist/hub.mjs'), 'start'])}
 Restart=on-failure
 RestartSec=5
 TimeoutStopSec=15
@@ -284,7 +283,12 @@ WantedBy=default.target
 
 /** A unit an earlier version of this setup wrote, word for word: it may be written anew. */
 export const earlierUnit = (text: string, paths: HubPaths, repo: string) =>
-  [...EARLIER_FLAGS, HUB_NODE_FLAGS].some((flags) => text === unitFile(paths, repo, flags).replace(KEEPS_DOORS, ''))
+  [...EARLIER_FLAGS, HUB_NODE_FLAGS].some((flags) => text === unitFile(paths, repo, flags).replace(KEEPS_DOORS, '')) || bareUnit(text, paths, repo)
+// A folder with a space in its name stood there bare: nothing could start.
+const bareUnit = (text: string, paths: HubPaths, repo: string) => {
+  const bare = unitFile(paths, repo, HUB_NODE_FLAGS, (words) => words.join(' '))
+  return text === bare && bare !== unitFile(paths, repo)
+}
 
 function launchdPlist(paths: HubPaths, repo: string) {
   const label = `dev.${serviceName(paths)}`
@@ -292,11 +296,11 @@ function launchdPlist(paths: HubPaths, repo: string) {
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
 <key>Label</key><string>${label}</string>
-<key>ProgramArguments</key><array>${[process.execPath, ...HUB_NODE_FLAGS, path.join(repo, 'dist/hub.mjs'), 'start'].map((a) => `<string>${a}</string>`).join('')}</array>
-<key>EnvironmentVariables</key><dict><key>VOCORUM_DIR</key><string>${paths.root}</string></dict>
-<key>WorkingDirectory</key><string>${repo}</string>
+<key>ProgramArguments</key><array>${[process.execPath, ...HUB_NODE_FLAGS, path.join(repo, 'dist/hub.mjs'), 'start'].map((a) => `<string>${xml(a)}</string>`).join('')}</array>
+<key>EnvironmentVariables</key><dict><key>VOCORUM_DIR</key><string>${xml(paths.root)}</string></dict>
+<key>WorkingDirectory</key><string>${xml(repo)}</string>
 <key>RunAtLoad</key><true/><key>KeepAlive</key><true/><key>Umask</key><integer>63</integer>
-<key>StandardOutPath</key><string>${path.join(paths.root, 'hub.log')}</string><key>StandardErrorPath</key><string>${path.join(paths.root, 'hub.log')}</string>
+<key>StandardOutPath</key><string>${xml(path.join(paths.root, 'hub.log'))}</string><key>StandardErrorPath</key><string>${xml(path.join(paths.root, 'hub.log'))}</string>
 </dict></plist>
 `
 }

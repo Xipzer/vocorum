@@ -13,7 +13,7 @@ import { mendedFor, needsStart } from './agent-cert.ts'
 import { botEnv, envLine, envValue, hubCertificate, quotedPaths, readSecret, trusting, type HubConfig, type HubPaths } from './config.ts'
 import { freeMb, LEAST_MB } from './disk-room.ts'
 import { firstStart } from './first-start.ts'
-import { agentCommand, agentPath, agentServiceName, launchdFile, readEnv, serviceManager, serviceName, startAgent, stopAgent, systemdFile, WINDOWS, xml } from './platform.ts'
+import { agentCommand, agentPath, agentServiceName, launchdFile, readEnv, serviceManager, serviceName, startAgent, stopAgent, systemdFile, unitCommand, unitWords, lineWords, WINDOWS, xml } from './platform.ts'
 import { projectsRootFor } from './projects-root.ts'
 import { ADMIN_MACHINE, kimakiName, TALK_MACHINE } from './machine-names.ts'
 import { mendNative } from './native-parts.ts'
@@ -25,6 +25,7 @@ const run = promisify(execFile)
 // mode off, so a message in a project channel starts its own thread, as on the hub's own machines.
 const DEFAULT_ARGS = ['--coordinator', 'false']
 const COORDINATOR = /^--coordinator(=|$)/
+const DATA_DIR = / --data-dir (?:"(?:[^"\\]|\\.)*"|\S+)/
 
 export async function kimakiService(paths: HubPaths) {
   return agentServiceName(paths)
@@ -33,7 +34,7 @@ export async function kimakiService(paths: HubPaths) {
 const startLine = (paths: HubPaths, platform: NodeJS.Platform): { file: string; line: RegExp; said: (command: string[]) => string } =>
   platform === 'darwin'
     ? { file: launchdFile(agentServiceName(paths)), line: /(<string>-c<\/string><string>[^<]*<\/string>).*?(<string>--data-dir<\/string>)/s, said: (command) => command.map((part) => `<string>${xml(part)}</string>`).join('') }
-    : { file: systemdFile(agentServiceName(paths)), line: /^(ExecStart=).*?( --data-dir )/m, said: (command) => command.join(' ') }
+    : { file: systemdFile(agentServiceName(paths)), line: /^(ExecStart=).*?( --data-dir )/m, said: unitCommand }
 const read = (file: string) => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '')
 
 /** The hub starts and stops its Kimaki; one whose service somebody wrote is his. */
@@ -63,8 +64,8 @@ export async function kimakiDefaults(
     if (!fs.existsSync(file)) return null
     const text = fs.readFileSync(file, 'utf8')
     const line = /^ExecStart=(.*)$/m.exec(text)
-    if (!line || line[1]!.split(/\s+/).some((arg) => COORDINATOR.test(arg)) || !/ --data-dir \S+/.test(line[1]!)) return { changed: false, file }
-    const start = line[1]!.replace(/( --data-dir \S+)/, `$1 ${DEFAULT_ARGS.join(' ')}`)
+    if (!line || unitWords(line[1]!).some((arg) => COORDINATOR.test(arg)) || !DATA_DIR.test(line[1]!)) return { changed: false, file }
+    const start = line[1]!.replace(DATA_DIR, (dir) => `${dir} ${DEFAULT_ARGS.join(' ')}`)
     fs.writeFileSync(file, text.replace(line[0], `ExecStart=${start}`))
     await exec('systemctl', ['--user', 'daemon-reload'])
     await exec('systemctl', ['--user', 'try-restart', name])
@@ -98,20 +99,20 @@ export const portFree = (port: number) =>
 // Kimaki puts a small wrapper on PATH for its agents that pins KIMAKI_DATA_DIR to the
 // Discord Kimaki's folder. Started through it, the hub Kimaki could open the Discord
 // Kimaki's database. Use what the wrapper runs instead, without its environment.
-export function resolveKimaki(file: string): string {
+export function resolveKimaki(file: string): string[] {
   let text = ''
   try {
     if (fs.statSync(file).size < 4096) text = fs.readFileSync(file, 'utf8')
   } catch {
-    return file
+    return [file]
   }
-  if (!text.startsWith('#!/bin/sh') && !text.startsWith('#!/usr/bin/env sh')) return file
+  if (!text.startsWith('#!/bin/sh') && !text.startsWith('#!/usr/bin/env sh')) return [file]
   const exec = /^exec\s+(.+?)\s+"\$@"\s*$/m.exec(text)
   if (!exec) {
     if (/KIMAKI_DATA_DIR/.test(text)) throw new Error(`${file} is a wrapper that sets KIMAKI_DATA_DIR. Pass the real Kimaki with --kimaki <path to kimaki/dist/cli.js>`)
-    return file
+    return [file]
   }
-  return exec[1]!.replace(/'/g, '')
+  return lineWords(exec[1]!)
 }
 
 // What the hub gets for its agent, also on a computer that has a Kimaki already: that one is of
@@ -274,8 +275,7 @@ export async function fetchPrograms(paths: HubPaths, got: (mb: number, saved?: n
 export function kimakiCommand(file: string): string[] {
   if (!file) throw new Error('This computer has no agent yet. Give it one first: vocorum kimaki connect. Or pass --kimaki <path to a Kimaki of your own>.')
   if (/\.m?js$/.test(file)) return [process.execPath, file]
-  const resolved = resolveKimaki(file)
-  return resolved === file ? [file] : resolved.split(/\s+/)
+  return resolveKimaki(file)
 }
 
 // The line in <machine>.env that says how this Kimaki is run, for `vocorum projects` and New project.

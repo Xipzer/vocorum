@@ -340,10 +340,12 @@ test('kimaki setup never starts the hub Kimaki through the wrapper that pins the
   const dir = fs.mkdtempSync(path.join(hub.paths.root, 'bin-'))
   const wrapper = path.join(dir, 'kimaki')
   fs.writeFileSync(wrapper, "#!/bin/sh\nexport KIMAKI_DATA_DIR='/home/alice/.kimaki'\nexec /usr/bin/node /opt/kimaki/dist/cli.js \"$@\"\n")
-  expect(resolveKimaki(wrapper)).toBe('/usr/bin/node /opt/kimaki/dist/cli.js')
+  expect(resolveKimaki(wrapper)).toEqual(['/usr/bin/node', '/opt/kimaki/dist/cli.js'])
+  fs.writeFileSync(wrapper, "#!/bin/sh\nexport KIMAKI_DATA_DIR='/srv/Sam Smith/.kimaki'\nexec '/srv/Sam Smith/bin/node' '/srv/Sam Smith/kimaki/cli.js' \"$@\"\n")
+  expect(resolveKimaki(wrapper)).toEqual(['/srv/Sam Smith/bin/node', '/srv/Sam Smith/kimaki/cli.js'])
   fs.writeFileSync(wrapper, "#!/bin/sh\nexport KIMAKI_DATA_DIR='/home/alice/.kimaki'\nnode cli.js\n")
   expect(() => resolveKimaki(wrapper)).toThrow(/KIMAKI_DATA_DIR/)
-  expect(resolveKimaki('/usr/bin/true')).toBe('/usr/bin/true')
+  expect(resolveKimaki('/usr/bin/true')).toEqual(['/usr/bin/true'])
 })
 
 test('import finds archived threads and --channels keeps to the channels given', async () => {

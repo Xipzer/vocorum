@@ -14,7 +14,7 @@ import { HttpError } from '../http-error.ts'
 import { caFile, joined } from '../join-computer.ts'
 import { agentEnv, keptCommand, kimakiService, portFree, renewKimaki } from '../kimaki-setup.ts'
 import { noMoreBeside } from '../memory-short.ts'
-import { agentPath, launchdFile, readEnv, runningPid, serviceManager, serviceName, startAgent, stopAgent, systemdFile, WINDOWS, type AgentService } from '../platform.ts'
+import { agentPath, launchdFile, readEnv, runningPid, serviceManager, serviceName, startAgent, stopAgent, systemdFile, lineWords, unitWords, WINDOWS, type AgentService } from '../platform.ts'
 import { startApart } from '../start-apart.ts'
 import { flushNames, writeJson, writeWhole } from '../whole-file.ts'
 import { kimakiLogin, openTheirs, theirKimaki } from './login.ts'
@@ -271,7 +271,7 @@ const wordsOf = async (was: Was, dataDir: string): Promise<string[]> => {
   const file = was.how === 'systemd' || was.how === 'launchd' ? was.file : path.join(dataDir, SCRIPT)
   const written = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : ''
   if (was.how === 'launchd') return [...written.matchAll(/<string>(.*?)<\/string>/gs)].map((m) => m[1]!)
-  return [...((was.how === 'systemd' ? /^ExecStart=(.*)$/m : /^exec (.*)$/m).exec(written)?.[1] ?? '').matchAll(/'([^']*)'|"([^"]*)"|(\S+)/g)].map((m) => m[1] ?? m[2] ?? m[3]!)
+  return was.how === 'systemd' ? unitWords(/^ExecStart=(.*)$/m.exec(written)?.[1] ?? '') : lineWords(/^exec (.*)$/m.exec(written)?.[1] ?? '')
 }
 
 // It fetches files from the hub, as the hub's own agent does (agent-cert.ts).

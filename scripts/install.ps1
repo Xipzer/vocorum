@@ -175,7 +175,7 @@ if (-not $url -and $app) {
   $lock.Dispose()
   return
 }
-if (-not $url) { Broke "Setup did not finish. What it said is above; run it again with: cd $HomeDir; & '$Node' bin\vocorum.js setup --open --again" }
+if (-not $url) { Broke "Setup did not finish. What it said is above; run it again with: cd '$HomeDir'; & '$Node' bin\vocorum.js setup --open --again" }
 
 if (-not $NoBrowser) { Write-Host 'Opening it now.'; Start-Process $url }
 Write-Host "To remove Vocorum: vocorum uninstall"

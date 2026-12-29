@@ -388,7 +388,7 @@ ${service.after ? `After=${service.after}.service\n` : ''}
 Type=simple
 WorkingDirectory=${service.cwd}
 EnvironmentFile=${service.envFile}
-${Object.entries(service.env).map(([k, v]) => unitLine(k, v)).join('')}ExecStart=${service.command.join(' ')}
+${Object.entries(service.env).map(([k, v]) => unitLine(k, v)).join('')}ExecStart=${unitCommand(service.command)}
 Restart=on-failure
 RestartSec=10
 # Kimaki's supervisor forwards one SIGTERM to the bot; signalling the whole group
@@ -438,7 +438,10 @@ WantedBy=default.target
 export async function agentCommand({ name, pid }: { name: string; pid: string }): Promise<string[] | null> {
   const read = (file: string) => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null)
   const manager = await serviceManager()
-  if (manager === 'systemd') return /^ExecStart=(.*)$/m.exec(read(systemdFile(name)) ?? '')?.[1]?.trim().split(/\s+/) ?? null
+  if (manager === 'systemd') {
+    const line = /^ExecStart=(.*)$/m.exec(read(systemdFile(name)) ?? '')?.[1]
+    return line === undefined ? null : unitWords(line)
+  }
   if (manager === 'launchd') {
     const words = [...(/<key>ProgramArguments<\/key><array>(.*?)<\/array>/s.exec(read(launchdFile(name)) ?? '')?.[1] ?? '').matchAll(/<string>(.*?)<\/string>/gs)].map((m) => plain(m[1]!))
     // After the shell that reads its env file.
@@ -532,7 +535,14 @@ function placed(how: Exclude<Starter, 'background'>, text: string, variable: str
   }
 }
 const unitText = (value: string) => value.replace(/["\\]/g, '\\$&').replace(/%/g, '%%')
-const unitLine = (name: string, value: string) => `Environment=${/[\s"'\\]/.test(value) ? `"${name}=${unitText(value)}"` : `${name}=${unitText(value)}`}\n`
+// A folder with a space in it (/srv/Sam Smith) is one word.
+/** A command as a unit's ExecStart says it, and back. */
+export const unitCommand = (words: string[]) => words.map((word) => (/[\s"'\\;]/.test(word) || !word ? `"${unitText(word)}"` : unitText(word)).replace(/\$/g, '$$$$')).join(' ')
+export const unitWords = (line: string) => lineWords(line).map((word) => word.replace(/%([%h])/g, (_, what) => (what === 'h' ? os.homedir() : '%')).replace(/\$\$/g, '$'))
+/** The words of a line for a shell or systemd, without their quotes. */
+export const lineWords = (line: string) => [...line.matchAll(/(?:"(?:[^"\\]|\\.)*"|'[^']*'|\\.|[^\s"'\\])+/g)].map(([word]) => word.replace(/"((?:[^"\\]|\\.)*)"|'([^']*)'|\\(.)/g, (_, double?: string, single?: string, bare?: string) => double?.replace(/\\(.)/g, '$1') ?? single ?? bare!))
+/** One variable of a unit. */
+export const unitLine = (name: string, value: string) => `Environment=${/[\s"'\\]/.test(value) ? `"${name}=${unitText(value)}"` : `${name}=${unitText(value)}`}\n`
 
 /** The same text, with more at the end of this variable; null where it has none. */
 export function withMore(how: Starter, text: string, variable: string, more: (value: string) => string): string | null {
