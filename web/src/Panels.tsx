@@ -66,7 +66,7 @@ import { useUnreadFailed, useUnreadLines } from './unread-lines.ts'
 import { CountBadge } from './CountBadge.tsx'
 import { permissionWords } from '../../src/permission-ask.ts'
 import { useStable } from './stable.ts'
-import { ageIn, askWords, clock, saidIn, dateTime, dayLine, dayMonth, lineOf, messageWords, nearDay, plain, relative, sessionLine, stampWords, summary } from './text.ts'
+import { ageIn, askWords, clock, saidIn, dateTime, dayLine, dayMonth, lineOf, messageWords, nearDay, onDay, plain, relative, sessionLine, stampWords, summary } from './text.ts'
 import { displayText } from '../../src/hidden-words.ts'
 import { approveInApp, native } from './native.ts'
 import { ConfirmElsewhere, useConfirmers } from './elsewhere.tsx'
@@ -1530,11 +1530,11 @@ export function InboxPanel({ onClose, onJump, onOpen, onForm, guildId, start, op
   const markBoth = (keys: string[], chats: AllRead | undefined) => {
     if (!mark(keys, undefined, undefined, chats) && chats) setFeedback({ viewer: alerts.viewer, text: chatsRead(chats.chats), undo: () => { setFeedback(null); chats.undo() } })
   }
-  // Agents' requests: pending first, then what was decided in the last 15 minutes.
+  // Agents' requests: pending first, then what was decided in the last 15 minutes, and what ran out while he was away.
   const allRequests = useStore((d) => d.requests)
   const now = hubNow()
   // An approved invite stays while its pairing code can still be sent.
-  const requests = allRequests.filter((r) => (r.status === 'pending' && r.expires_at > now) || (r.decided_at ?? 0) > now - 15 * 60_000 || inviteOf(r)?.code)
+  const requests = allRequests.filter((r) => (r.status === 'pending' && r.expires_at > now) || (r.decided_at ?? 0) > now - 15 * 60_000 || r.missed || inviteOf(r)?.code)
   const pendingCount = requests.filter((r) => r.status === 'pending').length
   const reminders = useStore((d) => d.reminders) ?? []
   const due = reminders.filter(isDue).reverse()
@@ -2328,6 +2328,12 @@ export function RequestCard({ request: given }: { request: HubRequest }) {
   const busy = useStore(d => Boolean(d.deciding?.[request.id]))
   const [error, setError] = useState<string | null>(null)
   const [asked, setAsked] = useState<'approve' | 'deny' | 'undo' | null>(null)
+  const [leaving, setLeaving] = useState(false)
+  const dismiss = () => {
+    setLeaving(true)
+    setError(null)
+    void api.dismissRequest(request.id).then((r) => { if (viewer()) store.upsertRequest(r) }, (e: unknown) => { if (viewer()) setError(failureText(e)) }).finally(() => setLeaving(false))
+  }
   const { here } = useConfirmers()
   const viewer = store.viewerGuard()
   const act = (kind: 'approve' | 'deny' | 'undo') => {
@@ -2387,7 +2393,7 @@ export function RequestCard({ request: given }: { request: HubRequest }) {
       )}
       <div className="request-meta">
         from {request.origin}
-        {pending ? ` · expires ${expiry(request.expires_at)}` : failure ? <> · <span className="request-failure">{DECIDED[request.status]}: {failure}</span></> : ` · ${DECIDED[request.status]}`}
+        {pending ? ` · expires ${expiry(request.expires_at)}` : failure ? <> · <span className="request-failure">{DECIDED[request.status]}: {failure}</span></> : ` · ${DECIDED[request.status]}${request.missed ? ` ${onDay(request.expires_at)}` : ''}`}
       </div>
       <FormError>{error}</FormError>
       {invite && <InviteOutcome code={code} request={request} invite={invite} />}
@@ -2399,6 +2405,13 @@ export function RequestCard({ request: given }: { request: HubRequest }) {
           {here ? <button className="button success" disabled={busy} onClick={() => act('approve')}>
             <Waits icon="key" on={busy && asked === 'approve'} failed={!!error}>Approve</Waits>
           </button> : <ConfirmElsewhere url={`#/requests/${request.id}`} verb="Approve" />}
+        </div>
+      )}
+      {request.missed && (
+        <div className="request-actions">
+          <button className="button" disabled={leaving} onClick={dismiss}>
+            <Waits on={leaving} failed={!!error}>Dismiss</Waits>
+          </button>
         </div>
       )}
       {request.status === 'approved' && request.undoable && (

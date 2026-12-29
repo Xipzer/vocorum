@@ -195,3 +195,22 @@ test('approving with a passkey makes no new session', async () => {
   expect((await approve(owner, created.json.id)).status).toBe(200)
   expect(await count()).toBe(before)
 })
+
+test('one that ran out while the owner was away says so until he puts it away; one he could have answered does not', async () => {
+  const DAY = 86_400_000, today = Math.floor(Date.now() / DAY), { db } = t.hub.store
+  const file = async (username: string, ranOut: number) => {
+    const { json } = await admin('POST', '/admin/requests', { method: 'POST', route: `/client/guilds/${t.config.guildId}/invites`, body: { username }, reason: 'She asked' })
+    await db.execute({ sql: 'UPDATE change_requests SET created_at = ?, expires_at = ? WHERE id = ?', args: [(ranOut - 1) * DAY + 1000, ranOut * DAY + 1000, json.id] })
+    return json.id as string
+  }
+  // There until six days ago, and again today.
+  await db.execute('DELETE FROM days_there')
+  for (const day of [today - 9, today - 8, today - 7, today - 6, today]) await db.execute({ sql: 'INSERT INTO days_there (day) VALUES (?)', args: [day] })
+  await t.hub.daysThere.start()
+  const seen = await file('answered-late', today - 6), missed = await file('while-away', today - 3)
+  const list = async () => ((await owner.json('/client/requests')).requests as Array<{ id: string; status: string; missed?: boolean }>).filter((r) => r.id === seen || r.id === missed)
+  expect(await list()).toEqual(expect.arrayContaining([expect.objectContaining({ id: missed, status: 'expired', missed: true }), expect.not.objectContaining({ missed: true })]))
+  expect((await owner.fetch(`/client/requests/${missed}/approve/options`, { method: 'POST', json: {} })).status).toBe(409)
+  expect((await owner.json(`/client/requests/${missed}/dismiss`, { method: 'POST', json: {} })).missed).toBeUndefined()
+  expect((await list()).some((r) => r.missed)).toBe(false)
+})

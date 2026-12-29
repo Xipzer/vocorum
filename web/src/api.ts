@@ -373,7 +373,7 @@ export type ServiceVerb = 'start' | 'stop' | 'restart' | 'clear'
 export type ServicesHost = { machine: string | null; memory: number; here?: string[]; told?: 'hub' | 'agent' | null }
 // A server's own emoji, stored on the hub (imported from Discord).
 export type CustomEmojiInfo = { id: string; name: string; animated: boolean }
-export type HubRequest = { id: string; kind: string; summary: string; reason: string; origin: string; route?: string; status: 'pending' | 'approved' | 'denied' | 'failed' | 'expired'; created_at: number; expires_at: number; decided_at?: number | null; result: unknown; undoable?: boolean }
+export type HubRequest = { id: string; kind: string; summary: string; reason: string; origin: string; route?: string; status: 'pending' | 'approved' | 'denied' | 'failed' | 'expired'; created_at: number; expires_at: number; decided_at?: number | null; result: unknown; undoable?: boolean; /** It ran out while he was away, and he has not put it away yet. */ missed?: boolean }
 export type ServiceEvent = { unit: string; at: number; kind: string; detail: string | null }
 export type Guild = { id: string; name: string; icon: string | null; owner_id?: string; permissions?: string }
 // open: the row an open hub signs this computer's browsers in as, with no pairing.
@@ -1249,6 +1249,7 @@ export const api = {
   dismissSecretAsk: (thread: string, ask: string) => call<{ ask: SecretAsk }>(`/client/threads/${thread}/secret-asks/${ask}/dismiss`, { method: 'POST' }),
   addSecret: (body: { name: string; value: string; machines: string[] }) => call<SecretInfo>('/client/secrets', { method: 'POST', json: body }),
   removeSecret: (name: string) => call<{ removed: string }>(`/client/secrets/${name}`, { method: 'DELETE' }),
+  dismissRequest: (id: string) => call<HubRequest>(`/client/requests/${id}/dismiss`, { method: 'POST', json: {} }),
   deny: (id: string) => sentOnce(`/client/requests/${id}/deny`, { method: 'POST', json: {} }),
   undo: (id: string) => call<HubRequest>(`/client/requests/${id}/undo`, { method: 'POST', json: {} }),
   // Add a device: with no name the new device names itself. qr and app_link are null when no other device can reach the hub.

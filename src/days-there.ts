@@ -48,6 +48,11 @@ export class DaysThere {
     return Math.min(now - count * DAY, (day + 1) * DAY + (now % DAY))
   }
 
+  /** He was there on the day of this moment. */
+  on(at: number) {
+    return this.there(Math.floor(at / DAY))
+  }
+
   private there(day: number) {
     return day < this.from || this.days.has(day)
   }

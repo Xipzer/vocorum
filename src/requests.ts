@@ -39,7 +39,7 @@ const ALLOWED: Array<{ method: string; route: string; kind: string; shell?: (bod
   { method: 'PATCH', route: '/client/guilds/:id', kind: 'change a server' },
 ]
 
-export type RequestRow = { id: string; method: string; route: string; body: string; kind: string; summary: string; reason: string; origin: string; created_at: number; expires_at: number; status: 'pending' | 'approved' | 'denied' | 'failed' | 'expired'; decided_at: number | null; result: string | null; undo?: string | null }
+export type RequestRow = { id: string; method: string; route: string; body: string; kind: string; summary: string; reason: string; origin: string; created_at: number; expires_at: number; status: 'pending' | 'approved' | 'denied' | 'failed' | 'expired'; decided_at: number | null; result: string | null; undo?: string | null; missed?: number }
 
 export class Requests {
   private ready: Promise<void> | null = null
@@ -62,6 +62,9 @@ export class Requests {
       .then(async () => {
         if (!(await this.db.execute('PRAGMA table_info(change_requests)')).rows.some(r => r['name'] === 'reverses'))
           await this.db.execute('ALTER TABLE change_requests ADD COLUMN reverses TEXT')
+        // It ran out on a day he was not there: he is told of it until he has put it away.
+        if (!(await this.db.execute('PRAGMA table_info(change_requests)')).rows.some(r => r['name'] === 'missed'))
+          await this.db.execute('ALTER TABLE change_requests ADD COLUMN missed INTEGER NOT NULL DEFAULT 0')
         await this.db.execute("CREATE UNIQUE INDEX IF NOT EXISTS one_reversal ON change_requests(reverses) WHERE status NOT IN ('expired','denied')")
       })
       .then(() => undefined)
@@ -70,7 +73,8 @@ export class Requests {
 
   private async rows(where = '1 = 1', args: Array<string | number> = []): Promise<RequestRow[]> {
     await this.migrate()
-    await this.db.execute({ sql: "UPDATE change_requests SET status = 'expired' WHERE status = 'pending' AND expires_at < ?", args: [Date.now()] })
+    for (const row of (await this.db.execute({ sql: "SELECT id, expires_at FROM change_requests WHERE status = 'pending' AND expires_at < ?", args: [Date.now()] })).rows)
+      await this.db.execute({ sql: "UPDATE change_requests SET status = 'expired', missed = ? WHERE id = ? AND status = 'pending'", args: [this.hub.daysThere.on(Number(row['expires_at'])) ? 0 : 1, String(row['id'])] })
     return (await this.db.execute({ sql: `SELECT * FROM change_requests WHERE ${where} ORDER BY created_at DESC LIMIT 200`, args })).rows as unknown as RequestRow[]
   }
 
@@ -206,7 +210,7 @@ export class Requests {
       const shown = pairing === 'ready' && secrets
       result = { ...result, code: shown ? result['code'] : null, link: shown ? (result['link'] ?? null) : null, ways: shown ? this.hub.codeWays(result['code']) : null, pairing }
     }
-    return { id: r.id, kind: r.kind, summary: r.summary, reason: r.reason, origin: r.origin, method: r.method, route: r.route, body: JSON.parse(r.body) as unknown, status: r.status, created_at: Number(r.created_at), expires_at: Number(r.expires_at), decided_at: r.decided_at === null ? null : Number(r.decided_at), result, undoable: Boolean(r.undo) }
+    return { id: r.id, kind: r.kind, summary: r.summary, reason: r.reason, origin: r.origin, method: r.method, route: r.route, body: JSON.parse(r.body) as unknown, status: r.status, created_at: Number(r.created_at), expires_at: Number(r.expires_at), decided_at: r.decided_at === null ? null : Number(r.decided_at), result, undoable: Boolean(r.undo), ...(r.status === 'expired' && Number(r.missed) === 1 && { missed: true }) }
   }
 
   private notify(event: string, data: unknown) {
@@ -340,6 +344,15 @@ export class Requests {
     let params: Record<string, string> | null
     if (pathname === '/client/requests' && method === 'GET') return { requests: await this.list(undefined, { secrets: true }) }
     if ((params = match('/client/requests/:id/undo', pathname)) && method === 'POST') return this.undo(params['id']!, `app (${v.device.name})`, v)
+    if ((params = match('/client/requests/:id/dismiss', pathname)) && method === 'POST') {
+      await this.migrate()
+      await this.db.execute({ sql: 'UPDATE change_requests SET missed = 0 WHERE id = ?', args: [params['id']!] })
+      const [row] = await this.rows('id = ?', [params['id']!])
+      if (!row) throw new HttpError(404, 'Unknown request')
+      const request = await this.toClient(row, { secrets: true })
+      this.notify('REQUEST_UPDATE', request)
+      return request
+    }
     if ((params = match('/client/requests/:id/deny', pathname)) && method === 'POST') {
       return this.finish(params['id']!, v, false)
     }
