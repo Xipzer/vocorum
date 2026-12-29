@@ -144,6 +144,21 @@
     aspect-ratio: 1;
   }
 }
+/* A phone across: one row, no taller than the stage is. As wide as two stand upright, each was cut under its face,
+   and who it is stood out of sight. */
+@media (max-width: 767px) and (orientation: landscape), (pointer: coarse) and (max-height: 599px) and (orientation: landscape) {
+  .voice-stage {
+    container-type: size;
+  }
+  .voice-tiles:is(.n1, .n2, .n3, .n4) {
+    --across: 1;
+    grid-template-columns: repeat(var(--across), minmax(0, 1fr));
+    max-width: calc(100cqh * var(--across) + 8px * (var(--across) - 1));
+  }
+  .voice-tiles.n2 { --across: 2; }
+  .voice-tiles.n3 { --across: 3; }
+  .voice-tiles.n4 { --across: 4; }
+}
 
 /* Sidebar: who is in a voice channel, under its row. */
 .voice-people {

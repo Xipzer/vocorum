@@ -1845,6 +1845,12 @@ html[data-desktop] .embed-card:is(.hugs-image, .has-video) {
 @media (pointer: coarse) and (max-width: 767px), (pointer: coarse) and (pointer: coarse) and (max-height: 599px) {
   .present-button { right: 16px; }
 }
+/* A phone across, its keyboard or the emoji up: what is left of the list is lower than the button, which stood on the
+   chat's header, over Search. */
+@media (pointer: coarse) and (max-height: 480px) {
+  html[data-kb='open'] .present-button,
+  .chat-foot:has(.emoji-drawer) .present-button { display: none; }
+}
 @keyframes present-fade {
   from {
     opacity: 0;
