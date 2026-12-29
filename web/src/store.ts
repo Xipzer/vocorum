@@ -2002,6 +2002,8 @@ class Store {
       this.flushReads()
     }
     for (const [t, d, s] of heard) {
+      // Who wrote it has stopped typing, also where the state counted it: that says nothing of who types.
+      if (whole && t === 'MESSAGE_CREATE') this.stopTyping(d.channel_id, d.author.id)
       // The state counted it. What it does not hold (a job, a run) may be asked for longer ago than that: it is said.
       if (whole && s <= since && (REPLAYED.has(t) || t.startsWith('MESSAGE_'))) continue
       if (whole && REPLAYED.has(t)) this.batch(() => this.applyEvent(t, d, true))

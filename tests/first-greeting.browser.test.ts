@@ -243,6 +243,18 @@ describe('the store', () => {
     close()
   })
 
+  test('a message the state counted has ended what its writer typed, and nobody else\'s', () => {
+    const { s, close } = setup()
+    const line = { id: 'mine', last: () => 3, held: 0, whole: () => true }
+    // What was heard before that state was in, each with its number: it was read after the third.
+    const heard = [['TYPING_START', { channel_id: '8', user_id: '7' }, 1], ['TYPING_START', { channel_id: '8', user_id: '9' }, 2], ['MESSAGE_CREATE', row('11'), 3]]
+    const own = s as unknown as { line: unknown; hearLine: (lines: Record<string, number>) => void }
+    own.line = { close: () => {}, waits: true, greeted: { line }, heard }
+    own.hearLine({ mine: 3 })
+    expect(Object.keys(s.data.typing['8'] ?? {})).toEqual(['9'])
+    close()
+  })
+
   test('another person who signs in has a first greeting of his own, and nothing of the one before', async () => {
     vi.stubGlobal('localStorage', { getItem: () => null, setItem() {}, removeItem() {} })
     const s = new (store.constructor as new () => typeof store)()
