@@ -47,7 +47,12 @@ test.skipIf(!ready)('nobody has such access: no line and no room for it; it appe
   await say([{ ...SAM, name: 'Maximiliane Wolkenstein-Bergmann' }])
   const words = line(p).locator('.access-line-who > span')
   await words.getByText('Maximiliane', { exact: false }).waitFor()
-  expect(await words.evaluate((el) => el.getBoundingClientRect().height)).toBeLessThanOrEqual(48)
+  // Three lines at most, and over them the room for the marks of tall letters (--marks). Where the name alone fills a line depends on
+  // the engine: WebKit needs the third.
+  const [said, inside] = await Promise.all([words.boundingBox(), line(p).boundingBox()])
+  expect(said!.height).toBeLessThanOrEqual(3 * 16 + 4)
+  expect(said!.y).toBeGreaterThanOrEqual(inside!.y)
+  expect(said!.y + said!.height).toBeLessThanOrEqual(inside!.y + inside!.height)
   expect((await line(p).boundingBox())!.height).toBe(56)
   await still(p, 'access-long')
   await say([{ ...SAM, devices: 0 }])

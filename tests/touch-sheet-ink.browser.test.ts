@@ -4,6 +4,7 @@
 // grey, and Reply, Forward and Bookmark wore solid shapes.
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { behaviour, startFold, type Fold } from './fold-kit.ts'
+import { holdRow } from './hold-kit.ts'
 
 let f: Fold
 beforeAll(async () => { if (behaviour) f = await startFold() }, 120_000)
@@ -13,11 +14,8 @@ for (const [name, size, tiles] of [['phone', { width: 440, height: 956 }, 7], ['
   const p = await f.page(size, { theme: 'dark' }, { touch: true, ios: true })
   try {
     await f.go(p, `#/c/${f.demo.kimaki.id}`)
-    const r = (await p.locator('.message .markdown').last().boundingBox())!
-    const cdp = await p.context().newCDPSession(p)
-    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: r.x + 40, y: r.y + 10 }] })
+    await holdRow(p.locator('.message .markdown').last())
     await p.locator('.sheet-layer.phone .sheet').waitFor()
-    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
     const reply = p.getByRole('menuitem', { name: 'Reply', exact: true }).or(p.getByRole('button', { name: 'Reply', exact: true })).first()
     await reply.waitFor()
     const read = () => p.evaluate(() => {
