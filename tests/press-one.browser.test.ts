@@ -85,8 +85,8 @@ check('the same where the buttons are not a bot\'s row: a request to run somethi
 }, 60_000)
 
 // Kimaki had posted one question again and again; one press answered every copy within a second (63 rows).
-type Seen = { ticks: string[]; folds: { id: string; inSight: boolean }[]; glides: { id: string; by: string; near: boolean }[] }
-check('one press that answers many copies of a question plays only where he pressed, and folds only what he sees', async () => {
+type Seen = { ticks: string[]; glides: { id: string; by: string; near: boolean }[] }
+check('one press that answers many copies of a question plays only where he pressed, and only what he sees goes', async () => {
   const thread = await f.demo.kimaki.threads.create({ name: 'Asked again' })
   const copies = []
   for (let i = 0; i < 14; i++) {
@@ -98,18 +98,13 @@ check('one press that answers many copies of a question plays only where he pres
   const last = copies.at(-1)!
   await p.locator(`#m-${last.id} .button`).first().waitFor()
   await p.evaluate(() => {
-    const seen: Seen = { ticks: [], folds: [], glides: [] }
+    const seen: Seen = { ticks: [], glides: [] }
     Object.assign(window, { seen })
     document.addEventListener('animationstart', (e) => { if (e.animationName === 'lit-sign') seen.ticks.push((e.target as Element).closest('.message')!.id) })
     const animate = Element.prototype.animate
     Element.prototype.animate = function (this: Element, ...how: Parameters<typeof animate>) {
       const from = (how[0] as Keyframe[])[0] ?? {}, { top, bottom } = this.getBoundingClientRect()
-      // As tall as it stood with its buttons.
-      const tall = parseFloat(String(from['minHeight']))
-      if (this.matches('.message')) {
-        if ('minHeight' in from) seen.folds.push({ id: this.id, inSight: top < innerHeight && top + tall > 0 })
-        else seen.glides.push({ id: this.id, by: Object.keys(from).filter((way) => !['easing', 'offset', 'composite'].includes(way)).join(), near: top < 2 * innerHeight && bottom > -innerHeight })
-      }
+      if (this.matches('.message')) seen.glides.push({ id: this.id, by: Object.keys(from).filter((way) => !['easing', 'offset', 'composite'].includes(way)).join(), near: top < 2 * innerHeight && bottom > -innerHeight })
       return animate.apply(this, how)
     }
   })
@@ -122,10 +117,9 @@ check('one press that answers many copies of a question plays only where he pres
   await expect.poll(() => p.locator('.clicked-marker').count()).toBe(14)
   const seen = await p.evaluate(() => (window as unknown as { seen: Seen }).seen)
   expect(seen.ticks).toEqual([`m-${last.id}`])
-  expect(seen.folds.length).toBeGreaterThan(0)
-  expect(seen.folds.filter((x) => !x.inSight)).toEqual([])
-  // The rows round a fold glide to their new place, the next ones out of sight too. That is only drawn: a fold is laid out anew
-  // in every frame, and all of the list with it.
+  expect(seen.glides.length).toBeGreaterThan(0)
+  // They glide to their new place, the next ones out of sight too. That is only drawn: a height on its way is laid out anew in
+  // every frame, and all of the list with it.
   expect(seen.glides.filter((x) => !x.near || !/^((transform|translate|clipPath),?)+$/.test(x.by))).toEqual([])
   await p.context().close()
 }, 90_000)

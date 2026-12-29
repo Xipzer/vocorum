@@ -642,7 +642,7 @@ export class Following {
   /** The clock they go by, for what goes against them (rows-go.ts). */
   get pace(): Pace | undefined { return this.rising?.clock }
   /** Whether what comes at the end glides in now: not under his hand, nor where nobody sees it. */
-  rises(el: HTMLElement) {
+  private rises(el: HTMLElement) {
     return this.state === 'end' && !this.moves && !this.reading(el) && !reducedMotion() && document.visibilityState === 'visible' && !el.closest('[aria-hidden="true"], [data-covered]') && !unfolding(el)
   }
   /** The list has just been kept at its end, and that moved what he sees up by `by`, or down where something went.

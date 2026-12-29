@@ -211,8 +211,6 @@ const calledBy = (m: Message, me: string) => {
   const by = m.interaction_metadata ?? m.interaction
   return by?.user?.id === me && new Date(snowflakeDate(m.id)).getTime() - new Date(snowflakeDate(by.id)).getTime() < 60_000
 }
-/** The way of a row's height as its answered buttons leave it. */
-const ANSWERED = 'answered'
 // Discord gives up on a deferred reply when its interaction token expires.
 const DEFER_TTL_MS = 15 * 60_000
 const NO_IDS: ReadonlySet<string> = new Set()
@@ -1348,33 +1346,13 @@ const MessageItem = memo(function MessageItem({
       setEditing(current => current === editing ? null : current)
     } finally { setSaving(false) }
   }
-  // The row's height with the controls that were answered: read as the answer is drawn, the last moment it stands so.
-  // Whoever answered and on whatever device, what comes in their place is mostly shorter.
-  const controls = useRef({ of: message.components, height: 0 })
-  if (controls.current.of !== message.components) {
-    const gone = Boolean(controls.current.of?.length) && !message.components?.length
-    controls.current = { of: message.components, height: gone ? (document.getElementById(`m-${message.id}`)?.offsetHeight ?? 0) : 0 }
-  }
-  const answeredFrom = useRef<{ button: HTMLElement; height: number } | null>(null)
+  // The list he chose from, gone with his answer: the focus goes on to the next one there, or to the message.
+  const choseFrom = useRef<HTMLElement | null>(null)
   useLayoutEffect(() => {
-    const { button, height } = answeredFrom.current ?? { height: controls.current.height }
-    answeredFrom.current = null
-    controls.current.height = 0
-    if (button ? button.isConnected : !height) return
+    const list = choseFrom.current
+    choseFrom.current = null
+    if (!list || list.isConnected || document.activeElement !== document.body) return
     const row = document.getElementById(`m-${message.id}`)
-    // Normal bottom following takes up the space as the controls fold away. A row out of sight just takes its height:
-    // one press can answer sixty copies, and each fold lays the whole list out again on every frame.
-    // Measured with room to spare under it: a list that is shorter for that moment is fitted to its end by the browser, and
-    // who stands near the end was moved by it.
-    const rows = row?.closest('.chat-history')?.firstElementChild as HTMLElement | null | undefined
-    if (rows) rows.style.minHeight = '1e6px'
-    const top = row?.getBoundingClientRect().top ?? 0
-    if (row && height > row.offsetHeight && top < innerHeight && top + height > 0) {
-      const { ms, ease } = motionAt(row, '--nav', '--nav-ease')
-      if (ms) row.animate([{ minHeight: `${height}px` }, { minHeight: `${row.offsetHeight}px` }], { id: ANSWERED, duration: ms, easing: ease })
-    }
-    if (rows) rows.style.minHeight = ''
-    if (!button || document.activeElement !== document.body) return
     ;(row?.querySelector<HTMLElement>('.select-trigger:not(:disabled)') ?? row)?.focus({ preventScroll: true })
   }, [message.components, message.id])
   const [picker, setPicker] = useState<DOMRect | null>(null)
@@ -1606,10 +1584,8 @@ const MessageItem = memo(function MessageItem({
   const pressedHere = useRef(false), unsay = useRef<(() => void) | null>(null)
   const interact: Interact = async (body, stillCurrent) => {
     if (body.type === 'button') pressedHere.current = true
-    const button = document.activeElement
-    if (body.type === 'select' && button instanceof HTMLElement && button.matches('.select-trigger')) {
-      answeredFrom.current = { button, height: button.closest<HTMLElement>('.message')?.offsetHeight ?? 0 }
-    }
+    const at = document.activeElement
+    if (body.type === 'select' && at instanceof HTMLElement && at.matches('.select-trigger')) choseFrom.current = at
     // Pressed again: what was said of the last time is no longer so.
     unsay.current?.()
     try {
@@ -3382,10 +3358,6 @@ export function Chat({
   // the styles of all rows on their way worked out first. `foot`: what the foot took or gave in the same moment (foot-grows.ts), and
   // it is one move with that. True: they are on their way.
   const noteLast = (el: HTMLElement, whole = lastRows.current.whole, go = false, foot?: { by: number; pace: Pace }) => {
-    // Buttons answered in the last row he saw: what they leave and what comes under them is one way, not first down, then up.
-    // Their own way is over before anything is measured: the rows stand by it.
-    const had = go && lastRows.current.rows[0]
-    if (had && had.row.isConnected && follow.rises(el)) for (const run of had.row.getAnimations()) if (run.id === ANSWERED) run.cancel()
     const rows: Array<{ row: HTMLElement; y: number }> = []
     let row = follow.state === 'end' ? content.current?.lastElementChild : null
     for (; row && rows.length < 3; row = row.previousElementSibling) if (row instanceof HTMLElement) rows.push({ row, y: standsAt(el, row) })
@@ -3396,20 +3368,19 @@ export function Chat({
     for (const part of ways.current.keys()) ways.current.set(part, part.offsetHeight)
     return rises
   }
-  // What in the last row, or under it, is on a way of its own to another height (buttons that fold to his answer, the line
-  // under what he sent, a job's card), and how tall it was drawn last: the chat goes with that as it is, frame by frame, its
-  // last one too.
+  // What in the last row, or under it, is on a way of its own to another height (the line under what he sent, a job's card),
+  // and how tall it was drawn last: the chat goes with that as it is, frame by frame, its last one too.
   const ways = useRef(new Map<HTMLElement, number>())
   const growing = (el: HTMLElement, row?: Element) => {
     const parts = new Set<HTMLElement>()
     for (const { effect } of el.getAnimations({ subtree: true })) if (effect instanceof KeyframeEffect && effect.target instanceof HTMLElement
       && !(row && effect.target.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING)
-      && effect.getKeyframes().some((k) => 'height' in k || 'minHeight' in k || 'gridTemplateRows' in k)) parts.add(effect.target)
+      && effect.getKeyframes().some((k) => 'height' in k || 'gridTemplateRows' in k)) parts.add(effect.target)
     return [...parts].filter((part) => { for (let e = part.parentElement; e && e !== el; e = e.parentElement) if (parts.has(e)) return false; return true })
   }
   const startOf = (part: HTMLElement) => {
     for (const { effect } of part.getAnimations()) if (effect instanceof KeyframeEffect) {
-      const first = effect.getKeyframes()[0], from = first?.['height'] ?? first?.['minHeight'] ?? first?.['gridTemplateRows']
+      const first = effect.getKeyframes()[0], from = first?.['height'] ?? first?.['gridTemplateRows']
       if (from !== undefined) return /^0(fr|px)?$/.test(String(from)) ? 0 : /^[\d.]+px$/.test(String(from)) ? parseFloat(String(from)) : undefined
     }
     return undefined

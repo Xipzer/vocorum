@@ -123,8 +123,7 @@ for (const [width, height] of [[1440, 900], [390, 844]] as const) {
 }
 
 // Answered on another device too: the line that comes is shorter than the buttons were, and the chat above came down by
-// that much at once. Further up the row folds from its height with the buttons. As the newest message it is part of the
-// way the chat comes down as one, so its height is given up at once and what he sees starts where it stood.
+// that much at once. The row is as tall as it is from then on, and what he sees goes there from where it stood.
 for (const newest of [false, true]) check(`the room the buttons had is given up in one move, not at once: ${newest ? 'the newest message' : 'one further up'}`, async () => {
   const go = await channel.send({ content: '', components: [{ type: 1, components: [button('fold:1', 'Go on', 1), button('fold:2', 'Wait')] }] } as never)
   if (!newest) await channel.send('And one more line under it.')
@@ -132,7 +131,8 @@ for (const newest of [false, true]) check(`the room the buttons had is given up 
   const line = p.locator(`#m-${go.id}`)
   await line.getByRole('button', { name: 'Go on' }).waitFor()
   await p.emulateMedia({ reducedMotion: 'no-preference' })
-  await p.waitForTimeout(600)
+  // What changes in a chat's first second is there at once.
+  await p.waitForTimeout(1200)
   // Held where it starts, so the first frame is what is measured.
   await p.evaluate(() => {
     const animate = Element.prototype.animate, held: Animation[] = []
@@ -148,16 +148,16 @@ for (const newest of [false, true]) check(`the room the buttons had is given up 
   await go.edit({ content: '-# clicked "Go on"', components: [] })
   await line.locator('.clicked-marker').waitFor()
   await p.waitForTimeout(100)
-  const start = await stands(), folds = await line.evaluate((el) => el.getAnimations().filter((a) => a.id === 'answered').map((a) => Number(a.effect!.getTiming().duration)))
+  const start = await stands(), sizes = await p.evaluate(() => (window as unknown as { held: Animation[] }).held.flatMap((a) => (a.effect as KeyframeEffect).getKeyframes()).filter((k) => 'height' in k || 'minHeight' in k).length)
   expect(Math.abs(start.top - asked.top), 'the row starts where it stood').toBeLessThanOrEqual(1)
-  expect(folds).toEqual(newest ? [] : [180])
-  if (!newest) expect(start.tall).toBe(asked.tall)
+  expect(sizes, 'heights on their way').toBe(0)
   await p.evaluate(() => { for (const a of (window as unknown as { held: Animation[] }).held) if (a.playState === 'paused') a.finish() })
   await p.waitForTimeout(100)
   const end = await stands()
   expect(end.tall).toBeLessThan(asked.tall)
+  expect(start.tall).toBe(end.tall)
   // At the end of the chat what is above comes down by what the row gave up.
-  if (newest) expect(Math.abs(end.top - asked.top - (asked.tall - end.tall))).toBeLessThanOrEqual(1)
+  expect(Math.abs(end.top - asked.top - (asked.tall - end.tall))).toBeLessThanOrEqual(1)
   await p.context().close()
 }, 60_000)
 
