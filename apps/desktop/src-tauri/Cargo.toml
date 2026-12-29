@@ -70,10 +70,6 @@ zbus-secret-service-keyring-store = { version = "1", features = ["crypto-rust"] 
 # The one the keyring above brings along: hears the screen lock and the computer go to sleep (screen.rs, dock/away.rs).
 zbus = { version = "=5.19.0", default-features = false, features = ["async-io", "blocking-api"] }
 
-# A view of its own in a real window (first_draw.rs). No part of the app.
-[target.'cfg(target_os = "linux")'.dev-dependencies]
-wry = "0.57"
-
 [profile.release]
 codegen-units = 1
 lto = true
