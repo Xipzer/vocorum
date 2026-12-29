@@ -352,7 +352,7 @@ const WITH_AN_APPROVAL_KEY: &[&str] = &["step-up", "app-lock", "dock-answer", "a
 // "photos-size": photos_upload and photos_ready take `longest` and `quality`: a larger photo goes up as a smaller JPEG (forms.rs).
 // "photos-video": GET/HEAD /app/photos/video/<id> gives a muted preview of a library video by byte ranges (photos.rs).
 // "export-file": export_file gives an attachment of any size to the share sheet, from the disk (exports.rs).
-// "native-moves": after each keyboard move and each touch on the web view, one window event vocorum:native-move with detail { kind: "keyboard" | "touch", ms, frames, late, longestMs, hz }: the screen's frames as the app's main thread saw them (Moves.swift).
+// "native-moves": after each keyboard move and each touch on the web view, one window event vocorum:native-move with detail { kind: "keyboard" | "touch", ms, frames, late, longestMs, hz, held? }: the screen's frames as the app's main thread saw them, and what iOS says holds the rate down when it is far under the screen's best (Moves.swift).
 const ON_IOS: &[&str] = &["photos", "keyboard", "status-tap", "haptics", "photos-pick", "keyboard-overlay", "keyboard-moving", "photos-edit", "scan", "viewport", "photos-video", "native-moves", "away-files", "away-left", "left-keep", "photos-ready", "photos-keep", "photos-size", "export-file"];
 // The Mac, Windows and Linux apps.
 // "copy-image": the copy_image command puts an attachment on the system clipboard as an image (lib.rs).

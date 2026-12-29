@@ -6,7 +6,7 @@
 // touch: it neither cancels, delays nor stops anything the page or WebKit does with it). At the end of
 // each move the page gets one window event, never one per frame:
 //
-//   vocorum:native-move  detail { kind, ms, frames, late, longestMs, hz }
+//   vocorum:native-move  detail { kind, ms, frames, late, longestMs, hz, held? }
 //     kind       "keyboard" (from the keyboard's announcement until its top has stopped) or "touch"
 //                (from the first finger down until the last one is up)
 //     ms         how long the move lasted
@@ -16,6 +16,9 @@
 //                stretch in which the app missed a frame
 //     longestMs  the longest gap, whole ms (never more than ms)
 //     hz         the screen's rate during the move (1 / the link's frame time): 60, or 120 on ProMotion
+//     held       only when that is well under the best the screen was seen to offer, or 60 in Low Power Mode
+//                or heat: what iOS says holds it down, "saving"
+//                (Low Power Mode), "hot" or "warm" (the device's heat), or "none" when it names neither
 //
 // It times the app's main thread against the screen, which a stall in the app (or in UIKit's keyboard
 // animation) shows. WebKit draws the page in its own processes; their frames are the page's to time.
@@ -27,6 +30,7 @@ import WebKit
 final class Moves: NSObject {
   private weak var webview: WKWebView?
   private var link: CADisplayLink?
+  private var best = 60
   private var touch: Move?
   private var keyboard: Move?
   private var keyboardUntil: CFTimeInterval = 0
@@ -57,16 +61,23 @@ final class Moves: NSObject {
     self.webview = webview
     super.init()
     let link = CADisplayLink(target: self, selector: #selector(frame(_:)))
-    let top = Float(UIScreen.main.maximumFramesPerSecond)
-    link.preferredFrameRateRange = CAFrameRateRange(minimum: min(60, top), maximum: top, preferred: top)
     link.isPaused = true
     link.add(to: .main, forMode: .common)
     self.link = link
+    rate()
+    NotificationCenter.default.addObserver(self, selector: #selector(rate), name: UIApplication.didBecomeActiveNotification, object: nil)
     if let parent = webview.superview {
       let fingers = Fingers { [weak self] down in self?.fingers(down) }
       fingers.delegate = self
       parent.addGestureRecognizer(fingers)
     }
+  }
+
+  /// Asks for all the screen can do, anew each time the app comes to the front: what iOS allows may have changed.
+  @objc private func rate() {
+    let top = UIScreen.main.maximumFramesPerSecond
+    best = max(best, top)
+    link?.preferredFrameRateRange = CAFrameRateRange(minimum: Float(min(60, top)), maximum: Float(top), preferred: Float(top))
   }
 
   /// Its page is let go: the link holds this object.
@@ -142,7 +153,19 @@ final class Moves: NSObject {
     let ms = Int(((end - move.start) * 1000).rounded())
     let longest = Int((move.longest * 1000).rounded())
     let hz = Int((1 / move.frameTime).rounded())
-    webview?.evaluateJavaScript("window.dispatchEvent(new CustomEvent('vocorum:native-move', { detail: { kind: '\(move.kind)', ms: \(ms), frames: \(move.frames), late: \(move.late), longestMs: \(longest), hz: \(hz) } }))", completionHandler: nil)
+    let why = Moves.held()
+    let held = move.frames > 0 && (4 * hz < 3 * best || hz <= 60 && (why == "saving" || why == "hot")) ? ", held: '\(why)'" : ""
+    webview?.evaluateJavaScript("window.dispatchEvent(new CustomEvent('vocorum:native-move', { detail: { kind: '\(move.kind)', ms: \(ms), frames: \(move.frames), late: \(move.late), longestMs: \(longest), hz: \(hz)\(held) } }))", completionHandler: nil)
+  }
+
+  private static func held() -> String {
+    let device = ProcessInfo.processInfo
+    if device.isLowPowerModeEnabled { return "saving" }
+    switch device.thermalState {
+    case .serious, .critical: return "hot"
+    case .fair: return "warm"
+    default: return "none"
+    }
   }
 }
 
