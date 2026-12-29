@@ -23,7 +23,10 @@ export type Screen = 'computer' | 'iPad' | 'phone'
 export const SCREENS: Record<Screen, { width: number; height: number }> = { computer: { width: 1440, height: 900 }, iPad: { width: 1194, height: 834 }, phone: { width: 440, height: 956 } }
 
 export const SEC = 1000, MIN = 60 * SEC, HOUR = 60 * MIN, DAY = 24 * HOUR
-export const ago = (ms: number) => new Date(Date.now() - ms).toISOString(), midnight = () => new Date().setHours(0, 0, 0, 0)
+/** The hour the made-up things are told by: now, or the one a walk holds for two builds to be laid beside each other (look.browser.test.ts). */
+export const HELD: { at: number | null } = { at: null }
+const clock = () => HELD.at ?? Date.now()
+export const ago = (ms: number) => new Date(clock() - ms).toISOString(), midnight = () => new Date(clock()).setHours(0, 0, 0, 0)
 export const PICTURE = path.resolve(import.meta.dirname, '../web/public/icon-192.png')
 const SAM = '900000000000000001'
 const button = (custom_id: string, label: string, style = 2) => ({ type: 2, style, label, custom_id })
@@ -36,7 +39,11 @@ export async function fillSurfaces(f: Fold) {
   const tell = async (method: string, route: string, body: string | object, headers: Record<string, string> = {}) => {
     const r = await fetch(`${hub.localUrl}/hub/${route}`, { method, headers: { authorization: `Bot ${demo.credential}`, 'content-type': 'application/json', ...headers }, body: typeof body === 'string' ? body : JSON.stringify(body) })
     if (!r.ok) throw new Error(`${route}: ${r.status} ${await r.text()}`)
+    // Lists go by the hour a thing was made: two made at once stand now in this order, now in the other.
+    if (HELD.at) await new Promise((done) => setTimeout(done, 40))
   }
+  // A minute after its start the hub looks for a newer version by itself: in the middle of a walk that took the place of what a page was given to show.
+  hub.updates.stop()
   await tell('POST', 'hello', { features: ['delivery'] })
   const kept = [...(await guild.commands.fetch()).values()].map((c) => ({ name: c.name, description: c.description, options: c.options as never }))
   await guild.commands.set([...kept, { name: 'compact', description: 'Compact the session context' }])
@@ -88,7 +95,7 @@ export async function fillSurfaces(f: Fold) {
   const queue = await kimaki.threads.create({ name: 'Import the archive' }) as ThreadChannel
   await queue.send('Batch 1 is in.')
   await waitFor(() => hub.sessions.summaryOf(queue.id)?.sendChoice)
-  const now = Date.now(), from = { kind: 'agent', name: 'Relay' }
+  const now = clock(), from = { kind: 'agent', name: 'Relay' }
   await tell('PUT', `queues/${queue.id}`, { seq: 1, left: [], sleep: null, merge_auto: true, items: [{ id: 'q1', from, text: 'Run the import again once the settings have landed', queuedAt: now - 4 * MIN }, { id: 'q2', from: { kind: 'routine', name: 'Nightly tests' }, text: 'Run the full test suite', queuedAt: now - 3 * MIN }, { id: 'q3', from, text: 'Post the timings in this thread', queuedAt: now - 2 * MIN, undelivered: 'the machine was offline' }] })
 
   const locked = await kimaki.threads.create({ name: 'Shut for the winter' }) as ThreadChannel
@@ -198,27 +205,27 @@ export const fleet = async ({ p, f, s }: Walk, more: { confirm_on?: Array<{ id: 
   const sessions = [
     session(f.demo.thread.id, 'Review the cover', 'waiting', { ask: { text: 'Which cover should we use?', messageId: '101', choices: [{ customId: 'a', label: 'The dark one', style: 1 }, { customId: 'b', label: 'The light one, with the rest of this week as it was', style: 2 }] } }),
     session(f.demo.website.id, 'Publish the preview', 'waiting', { ask: { text: 'Publish it now?', messageId: '102', form: true } }),
-    session(s.pier.id, 'Sort the pictures', 'busy', { runStartedAt: Date.now() - MIN, model: { id: 'claude-opus-5-6', provider: 'anthropic', effort: 'high' } }),
+    session(s.pier.id, 'Sort the pictures', 'busy', { runStartedAt: clock() - MIN, model: { id: 'claude-opus-5-6', provider: 'anthropic', effort: 'high' } }),
     session(s.mill.id, 'Tidy the changelog', 'failed', { error: 'The provider did not answer', lastMessageId: '103' }),
     session(s.quiet.id, 'Site speed', 'done', { since: new Date(midnight() - HOUR).toISOString() }),
   ]
   // The day has the same in it whatever the time is.
-  const runs: TodayRun[] = [{ at: Date.now(), text: 'The lamps along the pier are lit from dusk on, and the one at its end is new', state: 'live' }, { at: Date.now(), text: 'The posts stand', state: 'landed' }]
+  const runs: TodayRun[] = [{ at: clock(), text: 'The lamps along the pier are lit from dusk on, and the one at its end is new', state: 'live' }, { at: clock(), text: 'The posts stand', state: 'landed' }]
   await p.route('**/client/today*', (r) => r.fulfill({ json: { since: midnight(), threads: [{ ...runs[0]!, id: s.pier.id, title: 'Pier', project: null, machine: null, runs: 2 }], jobs: {} } satisfies TodayReply }))
   await p.route('**/client/today/*', (r) => r.fulfill({ json: { runs } }))
   await rewriteState(p, (state) => ({ ...state, features: [...new Set([...(state.features ?? []), 'machine-stats', 'machine-log', 'plan-usage', 'terminal', 'asks', 'project-registration', 'passes'])], machines, hub_owner: true, ...more }))
-  await p.route('**/client/overview*', (r) => r.fulfill({ json: { machines: machines.map((name) => ({ name, online: name !== 'laptop', waiting: 1, running: 1, failed: 0 })), sessions, server_time_ms: Date.now() } }))
-  await p.route('**/client/machines/live', (r) => r.fulfill({ json: { machines: machines.slice(0, 2).map((name) => ({ name, cpu: [20, 40], mem: { used: 18e9, total: 64e9 }, disk: { used: 40e9, total: 64e9 }, at: Date.now() })) } }))
-  await p.route('**/client/machines/*/log', (r) => r.fulfill({ json: { lines: [{ at: Date.now() - 5000, level: 'info', text: '[EVENTS] run started' }, { at: Date.now() - 4000, level: 'error', text: '[HUB] connect ECONNREFUSED 127.0.0.1:5432' }] } }))
+  await p.route('**/client/overview*', (r) => r.fulfill({ json: { machines: machines.map((name) => ({ name, online: name !== 'laptop', waiting: 1, running: 1, failed: 0 })), sessions, server_time_ms: clock() } }))
+  await p.route('**/client/machines/live', (r) => r.fulfill({ json: { machines: machines.slice(0, 2).map((name) => ({ name, cpu: [20, 40], mem: { used: 18e9, total: 64e9 }, disk: { used: 40e9, total: 64e9 }, at: clock() })) } }))
+  await p.route('**/client/machines/*/log', (r) => r.fulfill({ json: { lines: [{ at: clock() - 5000, level: 'info', text: '[EVENTS] run started' }, { at: clock() - 4000, level: 'error', text: '[HUB] connect ECONNREFUSED 127.0.0.1:5432' }] } }))
   await p.route('**/client/services', (r) => r.fulfill({ json: { available: true, host: { machine: 'workstation', memory: 62e9 }, services: [service('price-feed', { status: 'failed', project: 'trading', threads: [f.demo.thread.id], lastRun: { at: ago(MIN), ok: false, error: 'connect ECONNREFUSED 127.0.0.1:5432' } }), service('bench', { status: 'failed', transient: true, enabled: false }), service('shop-api', { project: 'shop', memory: 4e8 }), service('shop-web', { project: 'shop', status: 'stopped', since: null })] } }))
   await p.route('**/client/services/programs', (r) => r.fulfill({ json: { programs: [{ id: 'p1', name: 'node server.js', age: 2 * DAY / SEC, memory: 2e8, port: 5173, thread: f.demo.thread.id, stops: true }] satisfies StartedProgram[] } }))
   await p.route('**/client/services/*/*', (r) => r.fulfill({ json: { lines: [], events: [] as ServiceEvent[], usage: { memory: null, cpu: 0 } } }))
   await p.route('**/client/machines/*/services', (r) => r.fulfill({ json: { services: [] } }))
-  await p.route('**/client/routines', (r) => r.fulfill({ json: { machines: [{ machine: 'workstation', updated_at: Date.now(), routines: [{ id: 'r1', prompt: 'Post the morning summary', schedule: '0 9 * * 1-5 (UTC)', channel_id: f.demo.website.id, thread_id: null, agent: 'build', model: null, next_run: ago(-DAY), status: 'active' }] }] } }))
-  await p.route('**/client/asks**', (r) => r.fulfill({ json: { missing: [], asks: (['waiting-you', 'open', 'doing', 'done'] as const).map((state, i) => ({ id: `s1:${i}`, machine: 'workstation', thread: f.demo.thread.id, title: 'Review the cover', message_id: '103', words: 'The date belongs on the right', state, at: Date.now() - HOUR, changed: Date.now() - MIN, note: 'Pick one of them' })) } }))
-  await p.route('**/client/setup/health*', (r) => r.fulfill({ json: { checked_at: Date.now(), rows: [{ id: 'service', group: 'hub', state: 'todo', title: 'Starts with the computer', line: 'The hub does not start by itself after a restart.', fix: 'Repair' }, { id: 'devices', group: 'security', state: 'todo', title: 'Your devices', line: 'No phone is paired yet.', open: { section: 'devices', label: 'Add a device' } }, { id: 'discord-import', group: 'discord', state: 'problem', title: 'Discord history', line: '2 channels with missing messages.' }] } }))
+  await p.route('**/client/routines', (r) => r.fulfill({ json: { machines: [{ machine: 'workstation', updated_at: clock(), routines: [{ id: 'r1', prompt: 'Post the morning summary', schedule: '0 9 * * 1-5 (UTC)', channel_id: f.demo.website.id, thread_id: null, agent: 'build', model: null, next_run: ago(-DAY), status: 'active' }] }] } }))
+  await p.route('**/client/asks**', (r) => r.fulfill({ json: { missing: [], asks: (['waiting-you', 'open', 'doing', 'done'] as const).map((state, i) => ({ id: `s1:${i}`, machine: 'workstation', thread: f.demo.thread.id, title: 'Review the cover', message_id: '103', words: 'The date belongs on the right', state, at: clock() - HOUR, changed: clock() - MIN, note: 'Pick one of them' })) } }))
+  await p.route('**/client/setup/health*', (r) => r.fulfill({ json: { checked_at: clock(), rows: [{ id: 'service', group: 'hub', state: 'todo', title: 'Starts with the computer', line: 'The hub does not start by itself after a restart.', fix: 'Repair' }, { id: 'devices', group: 'security', state: 'todo', title: 'Your devices', line: 'No phone is paired yet.', open: { section: 'devices', label: 'Add a device' } }, { id: 'discord-import', group: 'discord', state: 'problem', title: 'Discord history', line: '2 channels with missing messages.' }] } }))
   await p.route('**/client/machines/*/terminal', (r) => r.fulfill({ json: { hub_on: true, machine_on: !r.request().url().includes('laptop'), switches: true, online: true, session: null } }))
-  await p.route('**/client/machines/*/terminal/history', (r) => r.fulfill({ json: { entries: [{ session: '1', kind: 'command', text: 'df -h', device: 'desktop', at: Date.now() - MIN }] } }))
+  await p.route('**/client/machines/*/terminal/history', (r) => r.fulfill({ json: { entries: [{ session: '1', kind: 'command', text: 'df -h', device: 'desktop', at: clock() - MIN }] } }))
 }
 export const panel = async (at: Walk, tab: Parameters<typeof openDashboardTab>[1]) => {
   await fleet(at)
@@ -228,11 +235,11 @@ export const panel = async (at: Walk, tab: Parameters<typeof openDashboardTab>[1
 
 /** What he keeps for later: a message to be sent, one that did not go, reminders and a bookmark. */
 export const kept = async ({ p, f, s }: Walk) => {
-  const at = { cron: null, message_id: null, last_run_at: null, created_at: Date.now() - DAY }, schedules = [
-    { ...at, id: '701', kind: 'message', channel_id: f.demo.website.id, content: 'The harbour opens at nine', next_at: Date.now() + HOUR, status: 'pending' },
+  const at = { cron: null, message_id: null, last_run_at: null, created_at: clock() - DAY }, schedules = [
+    { ...at, id: '701', kind: 'message', channel_id: f.demo.website.id, content: 'The harbour opens at nine', next_at: clock() + HOUR, status: 'pending' },
     { ...at, id: '702', kind: 'message', channel_id: s.pier.id, content: 'Light the lamps', next_at: null, status: 'failed', last_result: 'The hub was off' },
-    { ...at, id: '703', kind: 'reminder', channel_id: s.pier.id, content: 'Ask for the posts', next_at: Date.now() + HOUR, status: 'pending' },
-    { ...at, id: '704', kind: 'reminder', channel_id: f.demo.website.id, content: 'Look at the timetable', next_at: null, last_run_at: Date.now() - MIN, status: 'done' },
+    { ...at, id: '703', kind: 'reminder', channel_id: s.pier.id, content: 'Ask for the posts', next_at: clock() + HOUR, status: 'pending' },
+    { ...at, id: '704', kind: 'reminder', channel_id: f.demo.website.id, content: 'Look at the timetable', next_at: null, last_run_at: clock() - MIN, status: 'done' },
   ] satisfies Schedule[]
   await p.route('**/client/schedules', (r) => r.request().method() === 'GET' ? r.fulfill({ json: { schedules } }) : r.fallback())
   await p.route('**/client/bookmarks', async (r) => {
@@ -243,24 +250,24 @@ export const kept = async ({ p, f, s }: Walk) => {
 
 /** Friends, guests and computers, as the hub says of them. */
 export const people = async ({ p, f }: Walk) => {
-  const hub = await friendly(p, ['guests-v1', 'full-access-v1', 'add-computer-v1'], { hub_owner: true, full_access: [{ id: SAM, name: 'Sam', devices: 2 }], computers: { line: null, added: [{ name: 'laptop', system: 'Windows', at: Date.now(), connected: true, news: true }] } })
-  await p.route('**/client/computers**', (r) => r.request().method() === 'GET' ? r.fulfill({ json: { line: null, added: [{ name: 'laptop', system: 'Windows', at: Date.now(), connected: true, news: true }], reach: true, tailscale: true, page: 'http://100.64.0.9:47080/add', again: [], confirm: false } })
-    : r.request().url().endsWith('/line') ? r.fulfill({ json: { id: 'l1', code: 'K7MPQ4', expires_at: Date.now() + 30 * MIN, unix: 'sh install.sh --join 100.64.0.9:47080/3f9a', windows: 'install.ps1 -Join 100.64.0.9:47080/3f9a' } }) : r.fulfill({ status: 204 }))
-  const share = (id: string, more: object) => ({ id, kind: 'thread', guild_id: '1', name: id, in: null, count: null, of: null, from: Date.now(), files: false, ...more })
+  const hub = await friendly(p, ['guests-v1', 'full-access-v1', 'add-computer-v1'], { hub_owner: true, full_access: [{ id: SAM, name: 'Sam', devices: 2 }], computers: { line: null, added: [{ name: 'laptop', system: 'Windows', at: clock(), connected: true, news: true }] } })
+  await p.route('**/client/computers**', (r) => r.request().method() === 'GET' ? r.fulfill({ json: { line: null, added: [{ name: 'laptop', system: 'Windows', at: clock(), connected: true, news: true }], reach: true, tailscale: true, page: 'http://100.64.0.9:47080/add', again: [], confirm: false } })
+    : r.request().url().endsWith('/line') ? r.fulfill({ json: { id: 'l1', code: 'K7MPQ4', expires_at: clock() + 30 * MIN, unix: 'sh install.sh --join 100.64.0.9:47080/3f9a', windows: 'install.ps1 -Join 100.64.0.9:47080/3f9a' } }) : r.fulfill({ status: 204 }))
+  const share = (id: string, more: object) => ({ id, kind: 'thread', guild_id: '1', name: id, in: null, count: null, of: null, from: clock(), files: false, ...more })
   await p.route(/\/client\/(people|shares)(\/|\?|$)/, (r) => {
     const { pathname } = new URL(r.request().url())
     if (pathname.endsWith('/readers')) return r.fulfill({ json: { [f.demo.thread.id]: [{ user_id: SAM, name: 'Sam', share: 's3' }] } })
     if (pathname.endsWith('/look')) return r.fulfill({ json: { people: [{ id: SAM, name: 'Sam', guest: true, sees: false }], refused: [], items: [{ id: f.demo.thread.id, name: 'Fix footer on short turns', threads: null, messages: 48, files: 9 }] } })
     if (pathname.endsWith('/found')) return r.fulfill({ json: { items: [{ id: f.demo.thread.id, keys: 2, places: 3, friends: 2, names: ['Robin'] }] } })
-    if (r.request().method() === 'POST') return r.fulfill({ json: { shares: ['s1'], person: { id: SAM, name: 'Robin', code: 'ABCD-EFGH', expires_at: Date.now() + DAY } } })
-    return r.fulfill({ json: { id: SAM, name: 'Sam', guest: true, devices: [{}], last_seen: Date.now() - MIN, shares: [share('s1', { kind: 'category', name: 'Garden', count: 2, of: 3 }), share('s4', { name: '3 threads', in: 'pictures', from: null, files: true, items: [{ id: 't1', name: 'Autumn labels' }, { id: 't2', name: 'Winter labels' }] })], later: [{ id: 'n1', name: 'Wick orders', in: 'shop', kind: 'thread' }] } })
+    if (r.request().method() === 'POST') return r.fulfill({ json: { shares: ['s1'], person: { id: SAM, name: 'Robin', code: 'ABCD-EFGH', expires_at: clock() + DAY } } })
+    return r.fulfill({ json: { id: SAM, name: 'Sam', guest: true, devices: [{}], last_seen: clock() - MIN, shares: [share('s1', { kind: 'category', name: 'Garden', count: 2, of: 3 }), share('s4', { name: '3 threads', in: 'pictures', from: null, files: true, items: [{ id: 't1', name: 'Autumn labels' }, { id: 't2', name: 'Winter labels' }] })], later: [{ id: 'n1', name: 'Wick orders', in: 'shop', kind: 'thread' }] } })
   })
   return hub
 }
 
 /** Passes to and from friends, and what a friend's agent asked: it waits for him, or his agent's answer does. */
 const passes = async ({ p, s }: Walk) => {
-  const now = Date.now()
+  const now = clock()
   const asked = (id: string, more: Partial<PassQuestion>): PassQuestion => ({ id, text: 'How long does the sign-in link live?', state: 'waits', answer: null, asked_at: now - MIN, ended_at: null, ...more })
   const pass = (id: string, more: Partial<Pass>): Pass => ({ id, thread: s.pier.id, name: 'Pier', calls: 'Robin', from: null, made_at: now - HOUR, unused_until: now + DAY, ends_at: now + DAY, used_at: now - MIN, ended_at: null, why: null, log: [], questions: [], ...more })
   await rewriteState(p, (state) => ({ ...state, features: [...(state.features ?? []), 'passes-v1'] }))
@@ -522,6 +529,8 @@ export const SURFACES: Surface[] = [
   { name: 'out of reach', walk: async (at) => {
     const { p, look, f, touch } = at, gap = await hubGap(f, p, touch, { refuse: true })
     await chat(at, f.demo.website.id)
+    // An emoji that was not in yet stays an empty box while the hub is away.
+    await p.waitForFunction(() => [...document.images].every((one) => one.complete))
     await gap.away()
     await p.locator('.offline-notice').waitFor(); await look('The hub does not answer')
   } },
@@ -666,7 +675,7 @@ export const SURFACES: Surface[] = [
   { name: 'settings', walk: async (at) => {
     const { p, press, look } = at
     // An update waits on the hub, with more in it than its page shows at once. Of his devices with the app one is up to date, one is closed and one is too old.
-    const ui = { seq: 12, commit: 'c'.repeat(40) }, since = Date.now()
+    const ui = { seq: 12, commit: 'c'.repeat(40) }, since = clock()
     const app = (name: string, platform: string, version: string, at = since, more: object = {}) => ({ id: `app-${name}`, name, created_at: since - 40 * DAY, last_seen_at: at, current: false, online: at === since, push: true, kind: 'app', app: { version, build: null, platform, ui: { ...ui, source: 'bundle' }, at }, ...more })
     await p.route('**/client/devices', async (r) => {
       const response = await r.fetch(), { devices } = await response.json() as { devices: object[] }
@@ -674,10 +683,10 @@ export const SURFACES: Surface[] = [
     })
     const change = (n: number, title: string, day = 29) => ({ commit: String(n).repeat(40), date: `2026-11-${day}T10:00:00Z`, title, notes: [] })
     const available = [change(1, 'A clearer voice', 30), change(2, 'The tide table opens at the hour it is now, also on a phone that was asleep since the day before', 30), change(3, 'Boats go by the day they were last out'), change(4, 'Pier notes can be searched'), change(5, 'The lamps can be dimmed', 28)]
-    await p.route('**/client/hub/update', (r) => r.fulfill({ json: { reach: { pages: true, apps: 'bundles', ui: { ...ui, least: '0.2.100' } }, mode: 'notify', run: null, checked: { supported: true, checked_at: Date.now() - 240_000, current: change(9, 'Queued messages wait their turn', 27), target: '1'.repeat(40), available, blocked: null } } }))
+    await p.route('**/client/hub/update', (r) => r.fulfill({ json: { reach: { pages: true, apps: 'bundles', ui: { ...ui, least: '0.2.100' } }, mode: 'notify', run: null, checked: { supported: true, checked_at: clock() - 240_000, current: change(9, 'Queued messages wait their turn', 27), target: '1'.repeat(40), available, blocked: null } } }))
     const strength = { recommended: false, off: null, download_gb: 1.1, memory_gb: 2.5 }
     await p.route('**/client/talk/setup', (r) => r.fulfill({ json: { state: 'on', strength: 'light', voice: 'af_heart', options: [{ ...strength, id: 'best', recommended: true, card_gb: 2.8 }, { ...strength, id: 'light' }] } }))
-    await p.route('**/client/secrets', (r) => r.fulfill({ json: { secrets: [{ name: 'HARBOUR_TOKEN', machines: ['studio'], created_at: Date.now() - 9 * DAY, updated_at: Date.now() - 9 * DAY, last_used: null }] } }))
+    await p.route('**/client/secrets', (r) => r.fulfill({ json: { secrets: [{ name: 'HARBOUR_TOKEN', machines: ['studio'], created_at: clock() - 9 * DAY, updated_at: clock() - 9 * DAY, last_used: null }] } }))
     await fleet(at)
     await passes(at)
     await settings(at)
@@ -686,7 +695,7 @@ export const SURFACES: Surface[] = [
         if (at.screen === 'phone') await press(body.getByRole('button', { name: 'Add a device' }))
         await press(p.getByRole('button', { name: 'Make a code', exact: true }).first()); await p.waitForTimeout(400); await look('Settings, Devices, a new one')
         // His other devices can connect from now on, and the page has a code that they read.
-        await p.route('**/client/devices/pair', (r) => r.fulfill({ json: { id: 'a', places: 1, taken: [], code: 'K7M2QX', expires_at: Date.now() + 600_000, hub: { name: 'lighthouse.example.com', short: 'lighthouse' }, qr: `http://203.0.113.7:47080/?code=ABCDEFGHJK&h=lighthouse.example.com&p=47443&fp=${'ab12'.repeat(16)}`, app_link: 'vocorum://pair?code=ABCDEFGHJK', downloads: [] } }))
+        await p.route('**/client/devices/pair', (r) => r.fulfill({ json: { id: 'a', places: 1, taken: [], code: 'K7M2QX', expires_at: clock() + 600_000, hub: { name: 'lighthouse.example.com', short: 'lighthouse' }, qr: `http://203.0.113.7:47080/?code=ABCDEFGHJK&h=lighthouse.example.com&p=47443&fp=${'ab12'.repeat(16)}`, app_link: 'vocorum://pair?code=ABCDEFGHJK', downloads: [] } }))
         await p.route('**/client/setup/reach', (r) => r.fulfill({ json: { state: 'open', network: 'tailscale', again: false, failed: null, browser: null } }))
         await p.getByRole('img', { name: 'Pairing QR code' }).waitFor(); await look('Settings, Devices, a code')
         await press(p.getByRole('button', { name: 'Advanced setup' })); await p.waitForTimeout(400); await look('Settings, Devices, a code, Advanced setup')
@@ -835,7 +844,7 @@ export const SURFACES: Surface[] = [
     const { p, press, look } = at
     const sam = (one: Parameters<typeof dock>[0]) => list([dock({ label: 'Sam', devices: [mac, samsMac], ...one })])
     const now = async (one: Parameters<typeof dock>[0], where: string, seen: string) => { await change(p, { list: sam(one) }); await p.getByText(seen).first().waitFor(); await look(where) }
-    await docked(at, { list: sam({ compared: false, state: 'waiting for the code', devices: [], compare: { step: 'compare', emoji: [0, 47, 22, 5, 61, 20, 36], decimals: [4821, 7310, 2956] } }), said: { 'dock-sam': { messages: [{ id: 'm1', device: samsMac.id, mine: false, text: 'Did the keys arrive?', at: Date.now() - HOUR, copiedFrom: null }], lines: [], more: false } } })
+    await docked(at, { list: sam({ compared: false, state: 'waiting for the code', devices: [], compare: { step: 'compare', emoji: [0, 47, 22, 5, 61, 20, 36], decimals: [4821, 7310, 2956] } }), said: { 'dock-sam': { messages: [{ id: 'm1', device: samsMac.id, mine: false, text: 'Did the keys arrive?', at: clock() - HOUR, copiedFrom: null }], lines: [], more: false } } })
     await channels(at)
     await press(p.getByRole('button', { name: 'Direct messages' }).first())
     await p.locator('.dock-list .channel', { hasText: 'Sam' }).waitFor(); await look('Docked chats, their list')
@@ -924,7 +933,7 @@ export const drawnButtons = (p: Page, places: string): Promise<Drawn[]> => p.eva
 export const apple = (p: Page) => p.addInitScript(() => { const own = CSS.supports.bind(CSS) as (...a: string[]) => boolean; CSS.supports = ((...a: string[]) => a[0] === '-webkit-touch-callout' || own(...a)) as typeof CSS.supports })
 
 /** Every surface on one screen, a few at a time: `read` is called on each. What could not be reached is said by name, for it was not read. */
-export async function walkSurfaces(f: Fold, s: Filled, screen: Screen, read: (p: Page, where: string, surface: string) => Promise<unknown>, only = process.env['SURFACES'] ? new RegExp(process.env['SURFACES']) : null, size = SCREENS[screen], surfaces = SURFACES, first?: /** Before anything is opened on a page. */ (p: Page) => Promise<unknown>) {
+export async function walkSurfaces(f: Fold, s: Filled, screen: Screen, read: (p: Page, where: string, surface: string) => Promise<unknown>, only = process.env['SURFACES'] ? new RegExp(process.env['SURFACES']) : null, size = SCREENS[screen], surfaces = SURFACES, first?: /** Before anything is opened on a page. */ (p: Page) => Promise<unknown>, atOnce = 3) {
   const touch = screen !== 'computer', again: Surface[] = []
   const left = surfaces.filter((one) => (!one.on || one.on.includes(screen)) && (!only || only.test(one.name)))
   const walk = async (one: Surface) => {
@@ -938,7 +947,7 @@ export async function walkSurfaces(f: Fold, s: Filled, screen: Screen, read: (p:
     return null
   }
   const next = async () => { for (let one = left.shift(); one; one = left.shift()) if (await walk(one)) again.push(one) }
-  await Promise.all([next(), next(), next()])
+  await Promise.all(Array.from({ length: atOnce }, next))
   // On a busy computer a press can come to nothing: what was missed is walked once more, alone.
   const missed: string[] = []
   for (const one of again) { const why = await walk(one); if (why) missed.push(why) }

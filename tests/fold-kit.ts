@@ -345,7 +345,7 @@ const MOVES = `(() => {
   addEventListener('touchmove', (e) => { const t = e.touches[0]; if (from && t && Math.hypot(t.clientX - from.clientX, t.clientY - from.clientY) > 24 && on(e, '.app > .chat, .sidebar')) tell('a finger that draws a page or its list') }, { capture: true, passive: true })
 })()`
 
-type FoldOptions = { args?: string[]; classicScrollbars?: boolean; /** Every page of this file has its motion on (`motion` of a page). */ motion?: true; /** What the hub is given besides its own. */ extensions?: HubExtensionFactory[] }
+type FoldOptions = { args?: string[]; /** The hub's own, where its address must be the same each time. */ port?: number; classicScrollbars?: boolean; /** Every page of this file has its motion on (`motion` of a page). */ motion?: true; /** What the hub is given besides its own. */ extensions?: HubExtensionFactory[] }
 export function startFold(options: FoldOptions = {}) {
   return launchFold(startDemoBot, options)
 }
@@ -355,10 +355,10 @@ export function startEmptyFold() {
   return launchFold(async () => null, {})
 }
 
-async function launchFold<T extends Awaited<ReturnType<typeof startDemoBot>> | null>(start: (hub: Hub) => Promise<T>, { args = [], classicScrollbars = false, motion: moves, extensions }: FoldOptions) {
+async function launchFold<T extends Awaited<ReturnType<typeof startDemoBot>> | null>(start: (hub: Hub) => Promise<T>, { args = [], classicScrollbars = false, motion: moves, extensions, port: at = 0 }: FoldOptions) {
   const t = await startTestHub()
   await t.hub.stop()
-  let hub = new Hub({ paths: t.paths, config: t.config, port: 0, webDir, ...(extensions && { extensions }) })
+  let hub = new Hub({ paths: t.paths, config: t.config, port: at, webDir, ...(extensions && { extensions }) })
   await hub.start()
   const demo = await start(hub)
   // Headless Chromium normally hides even the hit targets of native scrollbars.
