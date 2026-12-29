@@ -3,7 +3,7 @@
 // (in the app, Face ID, Touch ID or Windows Hello). See docs/secrets-vault.md.
 
 import { useEffect, useState } from 'react'
-import { useTyped } from './kept.ts'
+import { LIES, useTyped } from './kept.ts'
 import { api, type SecretInfo } from './api.ts'
 import { ConfirmElsewhere, useConfirmers } from './elsewhere.tsx'
 import { confirmSecret } from './secret-confirm.ts'
@@ -42,8 +42,6 @@ function Machines({ all, had = [], picked, onChange }: { all: string[]; had?: st
   )
 }
 
-// What he typed is there as he comes back to it, a value not for longer than this many minutes: it is in this window's memory alone.
-const LIES = 10
 type SecretProps = { secret: SecretInfo; machines: string[]; onChanged: (list?: SecretInfo) => void }
 /** What can be done with one, wherever it is drawn. */
 function useSecret({ secret, onChanged }: Pick<SecretProps, 'secret' | 'onChanged'>) {

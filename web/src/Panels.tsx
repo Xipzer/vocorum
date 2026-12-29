@@ -1764,7 +1764,7 @@ export function InboxPanel({ onClose, onJump, onOpen, onForm, guildId, start, op
       else if (done !== 'unsent') setFeedback({ viewer, text: not, error: true })
     })
   }
-  const dismissHere = canDismiss ? (gone: Mention[]) => takeAway(gone, `Dismissed ${gone.length} ${gone.length === 1 ? 'mention' : 'mentions'}`, 'Not dismissed') : undefined
+  const dismissHere = canDismiss ? (gone: Mention[]) => takeAway(gone, `Dismissed ${gone.length} ${gone.length === 1 ? 'mention' : 'mentions'}`, 'The mentions were not dismissed.') : undefined
   const { openMention, removeMention } = useStable({
     openMention: (m: Mention) => jumpFromCard(m.channel.id, m.message.id),
     // Undone from the Undo line, as an agent's alert is: a slip costs nothing (Discord has no Undo).

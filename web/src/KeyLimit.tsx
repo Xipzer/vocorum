@@ -3,7 +3,7 @@
 
 import { useRef, useState, type ReactNode } from 'react'
 import { call } from './api.ts'
-import { useTyped } from './kept.ts'
+import { LIES, useTyped } from './kept.ts'
 import { Dialog } from './Dialog.tsx'
 import { FormError } from './ErrorNote.tsx'
 import { failureText } from './failure.ts'
@@ -71,7 +71,7 @@ function LimitDialog({ account, title, name, set, amount, children, onClose }: {
 }
 
 export function KeyLimit({ account, name, limit, onClose }: { account: PlanAccount; name: string; limit?: number; onClose: () => void }) {
-  const [typed, setTyped, done] = useTyped(`key-limit:${account.id}`, limit === undefined ? '' : String(limit))
+  const [typed, setTyped, done] = useTyped(`key-limit:${account.id}`, limit === undefined ? '' : String(limit), LIES)
   const month = dollars(typed)
   return (
     <LimitDialog account={account} title="Monthly limit" name={name} set={limit === undefined ? undefined : { month: limit }} amount={month === null ? null : { month }} onClose={(away) => { if (!away) done(); onClose() }}>
@@ -94,8 +94,8 @@ const percent = (typed: string) => {
 /** How much of a login's week agents may use before they go on with another: on every computer, and on one of its own. */
 export function UsageLimit({ account, name, onClose }: { account: PlanAccount; name: string; onClose: () => void }) {
   const nameOf = useMachineName(), machines = account.own_limit_on ?? [], several = machines.length > 1
-  const [all, setAll, doneAll] = useTyped(`usage-limit:${account.id}`, String((several ? account.own_limit?.all : ownLimit(account, machines[0])) ?? ''))
-  const [own, setOwn, doneOwn] = useTyped<Record<string, string>>(`usage-limit-on:${account.id}`, Object.fromEntries(machines.map((m) => [m, String(account.own_limit?.on?.[m] ?? '')])))
+  const [all, setAll, doneAll] = useTyped(`usage-limit:${account.id}`, String((several ? account.own_limit?.all : ownLimit(account, machines[0])) ?? ''), LIES)
+  const [own, setOwn, doneOwn] = useTyped<Record<string, string>>(`usage-limit-on:${account.id}`, Object.fromEntries(machines.map((m) => [m, String(account.own_limit?.on?.[m] ?? '')])), LIES)
   const each = several ? machines.map((m) => [m, percent(own[m]!)] as const) : machines.map((m) => [m, undefined] as const)
   const every = percent(all), some = every !== undefined || each.some(([, v]) => v !== undefined)
   const amount = every === null || each.some(([, v]) => v === null) || !some ? null : { week: { ...(every !== undefined && { all: every }), on: Object.fromEntries(each.map(([m, v]) => [m, v ?? null])) } }

@@ -114,6 +114,8 @@ export function useKept<T extends object>(place: string, start: () => T, making:
   return { value, change, send, cancel, leave, waiting }
 }
 
+/** Minutes for which a secret or an amount he typed and left stays where it was typed: enough for a slip. */
+export const LIES = 10
 const forgets = new Map<string, ReturnType<typeof setTimeout>>()
 /**
  * As useState, for what he types in a form that he can leave by mistake: it is there as he opens it again, until `done` (sent,
