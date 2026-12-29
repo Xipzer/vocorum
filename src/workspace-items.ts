@@ -581,13 +581,14 @@ export class WorkspaceItems {
       const part = await pages.part(row, of)
       const size = part && (await fs.promises.stat(part.file).catch(() => null))?.size
       if (!part || !size) return plain(404)
-      const range = askedRange(req.headers.range, size)
+      // A picture goes whole: its bytes become others once the hub has them smaller, and the two do not fit together.
+      const whole = part.type.startsWith('image/'), range = whole ? null : askedRange(req.headers.range, size)
       if (range === 'none') return void res.writeHead(416, { 'content-range': `bytes */${size}` }).end()
       const [from, to] = range ?? [0, size - 1]
       res.writeHead(range ? 206 : 200, {
         'content-type': part.type,
         'content-length': to - from + 1,
-        'accept-ranges': 'bytes',
+        ...(!whole && { 'accept-ranges': 'bytes' }),
         ...(range && { 'content-range': `bytes ${from}-${to}/${size}` }),
         'content-security-policy': "default-src 'none'; sandbox",
         'x-content-type-options': 'nosniff',

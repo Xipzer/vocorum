@@ -4,6 +4,7 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import sharp from 'sharp'
 import { expect, test } from 'vitest'
 import { briefingPage, checkBriefing, type Briefing } from '../src/briefing.ts'
 import { Pages, takeApart } from '../src/page-parts.ts'
@@ -97,3 +98,27 @@ test('a page a browser kept gets its pictures from a hub that has not made it ag
   expect(await pages.part(row, '1')).toBeNull()
   fs.rmSync(dir, { recursive: true })
 })
+
+test('a picture without loss is handed out in fewer bytes once it is made, with the same pixels, and one a browser would draw otherwise as it is', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'page-parts-')), row = { id: '8', filename: 'page.html' }
+  // Lines of a screen: flat areas and steps, some of it see-through.
+  const width = 400, height = 300, raw = Buffer.alloc(width * height * 4)
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) raw.set([(x * y) % 251, x % 7 ? 40 : 200, y % 11 ? 44 : (x * 13) % 256, x > 350 ? (y % 3) * 100 : 255], (y * width + x) * 4)
+  const plain = await sharp(raw, { raw: { width, height, channels: 4 } }).png().toBuffer()
+  const own = await sharp(raw, { raw: { width, height, channels: 4 } }).withIccProfile('p3').png().toBuffer()
+  fs.mkdirSync(path.join(dir, '8'))
+  fs.writeFileSync(path.join(dir, '8', 'page.html'), [plain, own].map((png) => `<img src="data:image/png;base64,${png.toString('base64')}">`).join(''))
+  const pages = new Pages(dir)
+  // It is there at once, as it was published.
+  const first = await pages.part(row, '0')
+  expect([first!.type, fs.readFileSync(first!.file).equals(plain)]).toEqual(['image/png', true])
+  await expect.poll(async () => (await pages.part(row, '0'))!.type, { timeout: 20_000 }).toBe('image/webp')
+  const half = fs.readFileSync((await pages.part(row, '0'))!.file)
+  expect(half.length).toBeLessThan(plain.length * 0.9)
+  expect((await sharp(half).raw().toBuffer()).equals(raw)).toBe(true)
+  await expect.poll(() => fs.existsSync(`${first!.file.slice(0, -1)}1.webp`), { timeout: 20_000 }).toBe(true)
+  expect((await pages.part(row, '1'))!.type).toBe('image/png')
+  // The page itself, which is what is downloaded, is untouched.
+  expect(fs.readFileSync(path.join(dir, '8', 'page.html'), 'utf8')).toContain(plain.toString('base64'))
+  fs.rmSync(dir, { recursive: true })
+}, 60_000)

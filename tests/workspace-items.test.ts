@@ -9,6 +9,7 @@ import zlib from 'node:zlib'
 import { once } from 'node:events'
 import { ChannelType, Client, GatewayIntentBits, type ButtonInteraction, type CategoryChannel, type Interaction, type TextChannel, type ThreadChannel } from 'discord.js'
 import WebSocket from 'ws'
+import sharp from 'sharp'
 import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 import { LOGIN, TestDevice, memberDevice, pairedDevice, startTestHub, waitFor, wallClockForward } from './helpers.ts'
 
@@ -132,6 +133,13 @@ test('the films and pictures of a page are under its own signed link, in ranges,
   expect([whole.status, whole.headers.get('content-type'), Buffer.from(await whole.arrayBuffer()).equals(film)]).toEqual([200, 'video/mp4', true])
   const some = await get(address, { range: 'bytes=100-199' })
   expect([some.status, some.headers.get('content-range'), Buffer.from(await some.arrayBuffer()).equals(film.subarray(100, 200))]).toEqual([206, `bytes 100-199/${film.length}`, true])
+  // A picture goes whole however it is asked for: the hub hands out a smaller copy of it once that is made.
+  const picture = await sharp(Buffer.from(Array.from({ length: 300 * 300 }, (_, i) => (i % 300) * Math.floor(i / 300) % 251)), { raw: { width: 300, height: 300, channels: 1 } }).png().toBuffer()
+  expect((await put(thread, 'three', `<!doctype html><title>Clips</title><img src="data:image/png;base64,${picture.toString('base64')}">`, { 'content-type': 'text/html', 'x-ws-kind': 'html', 'x-ws-title': 'three' })).status).toBe(200)
+  const drawn = (await items(thread)).find((i) => i.id === 'three')!.versions[0]!.page_url!.replace('?', '/0?')
+  await expect.poll(async () => (await get(drawn)).headers.get('content-type'), { timeout: 20_000 }).toBe('image/webp')
+  const part = await get(drawn, { range: 'bytes=100-199' }), got = Buffer.from(await part.arrayBuffer())
+  expect([part.status, part.headers.get('accept-ranges'), (await sharp(got).greyscale().raw().toBuffer()).equals(await sharp(picture).greyscale().raw().toBuffer())]).toEqual([200, null, true])
   // Not without the link's signature, with another page's, for a part it does not have, or by a way out of its folder.
   const other = at('two').page_url!.split('?')[1]!
   for (const no of [address.split('?')[0]!, address.replace(/\?.*/, `?${other}`), address.replace('/0?', '/1?'), address.replace('/0?', '/types.json?'), address.replace('/0?', '/0/0?'), address.replace('/0?', '/..%2Fpage.html?')]) expect((await get(no)).status, no.split('?')[0]).toBe(404)
@@ -167,7 +175,7 @@ test('a part of a text goes out packed to a page that unpacks it, and of nothing
     expect((await owner.fetch(`${url}&packed=100-65635`)).headers.get('cache-control')).toContain('immutable')
   }
   // What is no text goes out as it is, the range alone.
-  const sent = await thread.send({ files: [{ name: 'noise.bin', attachment: crypto.randomBytes(500) }] })
+  const sent = await thread.send({ files: [{ name: 'noise.bin', attachment: Buffer.alloc(500, 0x9d) }] })
   const file = (await owner.json(`/client/channels/${thread.id}/messages`)).messages.find((m: { id: string }) => m.id === sent.id).attachments[0].url as string
   const part = await owner.fetch(`${file.replace(/^https?:\/\/[^/]+/, '')}&packed=100-199`)
   expect([part.status, part.headers.get('content-range'), (await part.arrayBuffer()).byteLength]).toEqual([200, 'bytes 100-199/500', 100])

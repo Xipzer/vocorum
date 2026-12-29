@@ -78,7 +78,7 @@ export function previewWidth(asked: string | null): number | null {
 }
 
 let sharpUrl: string | null | undefined
-function findSharp() {
+export function findSharp() {
   if (sharpUrl === undefined) {
     try {
       sharpUrl = pathToFileURL(createRequire(import.meta.url).resolve('sharp')).href
@@ -518,7 +518,9 @@ export class AttachmentStore {
       })
       return void res.end(data)
     }
-    const byHeader = askedRange(req.headers.range, stat.size), range = byHeader ?? named
+    // A page's picture goes whole: its bytes become others once the hub has them smaller (lossless.ts).
+    const whole = part?.type.startsWith('image/')
+    const byHeader = whole ? null : askedRange(req.headers.range, stat.size), range = byHeader ?? named
     if (range === 'none') {
       res.writeHead(416, { 'content-range': `bytes */${stat.size}` }).end()
       return
@@ -527,7 +529,7 @@ export class AttachmentStore {
       // Never the uploader's type for anything else: a file must not become a script or page on this origin.
       'content-type': copy ? COPY_TYPE : part ? part.type : waves || words ? 'application/octet-stream' : width === 'poster' || width === 'agent' ? 'image/jpeg' : preview ? 'image/webp' : pdf ? 'application/pdf' : plain ? 'text/plain; charset=utf-8' : inline ? row.contentType : 'application/octet-stream',
       'content-length': range ? range[1] - range[0] + 1 : stat.size,
-      'accept-ranges': 'bytes',
+      ...(!whole && { 'accept-ranges': 'bytes' }),
       ...(range && { 'content-range': `bytes ${range[0]}-${range[1]}/${stat.size}` }),
       'x-content-type-options': 'nosniff',
       'content-security-policy': "default-src 'none'; sandbox",

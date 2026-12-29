@@ -9,6 +9,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { imageSize } from './attachments.ts'
+import { smaller } from './lossless.ts'
 import { UNSIGNED } from './page-sign.ts'
 
 /** Raised when a page would come out differently: the ones made before are made again. */
@@ -172,6 +173,8 @@ export class Pages {
   private readonly making = new Map<string, Promise<string | null>>()
   // One at a time: a page is held whole while it is read.
   private line: Promise<unknown> = Promise.resolve()
+  // Pages whose pictures are being made smaller, or were since the hub began.
+  private readonly halved = new Set<string>()
 
   constructor(private readonly dir: string) {}
 
@@ -202,8 +205,20 @@ export class Pages {
     if (!/^\d{1,4}$/.test(n)) return null
     const folder = this.folder(row.id)
     const types = () => fs.promises.readFile(path.join(folder, 'types.json'), 'utf8').then((text) => JSON.parse(text) as string[], () => null)
-    const type = (await types() ?? (await this.small(row) ? await types() : null))?.[Number(n)]
-    return type ? { file: path.join(folder, n), type } : null
+    const all = await types() ?? (await this.small(row) ? await types() : null), type = all?.[Number(n)]
+    if (!type) return null
+    const file = path.join(folder, n)
+    if (type !== 'image/png') return { file, type }
+    const half = await fs.promises.stat(`${file}.webp`).catch(() => null)
+    if (!half) this.halve(row.id, folder, all!)
+    return half?.size ? { file: `${file}.webp`, type: 'image/webp' } : { file, type }
+  }
+
+  /** Behind the page, which opens with its pictures as they are until then: the same ones in half the bytes. */
+  private halve(id: string, folder: string, types: string[]) {
+    if (this.halved.has(id)) return
+    this.halved.add(id)
+    void smaller(types.flatMap((type, n) => (type === 'image/png' ? [path.join(folder, String(n))] : [])))
   }
 
   private async make(row: Row): Promise<string | null> {
@@ -222,6 +237,7 @@ export class Pages {
       throw new Error('it is gone')
     }
     await fs.promises.rename(temp, folder)
+    this.halve(row.id, folder, apart.parts.map((p) => p.type))
     // What an older hub made of it.
     for (const name of await fs.promises.readdir(path.dirname(folder))) if (/^page-\d+$/.test(name) && name !== MADE) await fs.promises.rm(path.join(path.dirname(folder), name), { recursive: true, force: true }).catch(() => undefined)
     return path.join(folder, 'page.html')
