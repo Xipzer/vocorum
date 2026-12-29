@@ -44,7 +44,9 @@ async function open(feature: boolean, theme: 'vocorum' | 'dark' = 'vocorum') {
     const features = state.features.filter(x => x !== 'session-retrying')
     return { ...state, features: feature ? [...features, 'session-retrying'] : features }
   })
-  const failed = (id: string, more: Record<string, unknown>) => ({ state: 'failed', since: new Date(Date.now() - 4 * 60_000).toISOString(), error: ERROR, ...more, id })
+  // How it failed is its last message, and he has not read it: the Inbox tells of no other.
+  const end = String(BigInt(Date.now() + 60_000 - 1420070400000) << 22n)
+  const failed = (id: string, more: Record<string, unknown>) => ({ state: 'failed', lastMessageId: end, since: new Date(Date.now() - 4 * 60_000).toISOString(), error: ERROR, ...more, id })
   const edit = (s: Record<string, unknown>) => (s['id'] === retrying.id ? { ...s, ...failed(retrying.id, { retrying: true }) } : s['id'] === broken.id ? { ...s, ...failed(broken.id, {}) } : s)
   await p.route('**/client/overview', (r) => edited(p, async () => {
     const answer = await r.fetch()
