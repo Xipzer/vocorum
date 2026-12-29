@@ -8,6 +8,7 @@ import { Confirm } from './Confirm.tsx'
 import { useOpens } from './opens.ts'
 import { Fold } from './Fold.tsx'
 import { endKept } from './follow.ts'
+import { useWhenCut } from './hub-away.ts'
 import { Icon, type IconName } from './icons.tsx'
 import { lastRead } from './last-read.ts'
 import { useSignInAt } from './login.tsx'
@@ -59,6 +60,7 @@ function useExtras() {
     const timer = loading || waiting ? setInterval(read, loading ? 2000 : 15_000) : undefined
     return () => clearInterval(timer)
   }, [offered, online, loading, waiting, talkIs, read])
+  useWhenCut(() => { if (offered) void read() })
   if (!offered || !rows) return null
   // This device's own: the hub knows nothing of what it allows.
   const here: Extra[] = alerts || (pushSupported() && !alertsUnwanted()) ? [{ id: 'alerts', state: alerts ? 'on' : refused ? 'failed' : 'off', line: !alerts && refused ? refused : 'When an agent is done or asks you' }] : []

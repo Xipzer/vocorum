@@ -107,3 +107,17 @@ test.skipIf(!ready)('a page of what is his everywhere reads it anew as another o
     expect(asked).toBe(1)
   } finally { held.resolve(); await p.context().close(); void old }
 }, 60_000)
+
+test.skipIf(!ready)('what it can do beside the agent is shown as it is, also where another of his devices turned it on', async () => {
+  const other = await pairedDevice(f.hub, 'Pier tablet'), p = await f.page()
+  let state = 'off'
+  try {
+    await p.route('**/client/setup/extras', (r) => r.fulfill({ json: [{ id: 'updates', state, line: 'By themselves' }] }))
+    await settings(p, 'Setup and health')
+    const row = p.locator('.extra-row[data-extra="updates"]').last()
+    await row.getByRole('button').waitFor()
+    state = 'on'
+    await other.json('/client/setup/extras', { method: 'POST', json: { ids: [] } })
+    await expect.poll(() => row.getByRole('button').count()).toBe(0)
+  } finally { await p.context().close() }
+}, 60_000)
