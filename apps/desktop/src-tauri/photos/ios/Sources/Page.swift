@@ -34,6 +34,10 @@ final class Page {
     let rate = FrameRate.allowFull(webview)
     NSLog("[vocorum] page drawing limit near 60 fps: \(rate)")
     FrameRate.report(webview, rate)
+    // From iOS 26 on a scroll view is blurred and shaded under the clock. The page draws its own ground there and scrolls inside
+    // itself, so nothing ever passes under it, and iOS made the blur anew for every picture in which the window moves. WebKit
+    // keeps what the app says here apart from its own word (WKUIScrollEdgeEffect).
+    if #available(iOS 26.0, *) { webview.scrollView.topEdgeEffect.isHidden = true }
     // First: what follows holds to the web view's superview, which is then the host's view.
     host = Host.adopt(webview)
     keyboard = Keyboard(webview: webview)
