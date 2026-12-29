@@ -25,6 +25,7 @@ import { footerModel } from './ModelBadge.tsx'
 import { RunFooter } from './RunFooter.tsx'
 import { LoginCode } from './login.tsx'
 import { modelName } from './providers.tsx'
+import { LitWords } from './lit-words.tsx'
 import { modelWords, usingItem } from '../../src/thread-model.ts'
 import { cellText, columnKinds, mayBreak, PROSE_CELL, SHORT_HEADER, stacks } from './table-columns.ts'
 import { listen } from './perf.ts'
@@ -1243,11 +1244,11 @@ export const Markdown = memo(function Markdown(props: MarkdownProps) {
   // Not readable as Markdown: its words, as they were typed.
   return (
     <Failsafe of={props.text} instead={() => <div className="markdown"><div className="paragraph" dir={directionOf(props.text)}>{hideSpoilers(displayText(props.text)).slice(0, props.limit)}</div></div>}>
-      <MarkdownBody {...props} />
+      <LitWords text={props.text}>{(root) => <MarkdownBody {...props} root={root} />}</LitWords>
     </Failsafe>
   )
 })
-function MarkdownBody({ text, ctx, runFooter, limit, under, depth = 0, document = false }: MarkdownProps) {
+function MarkdownBody({ text, ctx, runFooter, limit, under, depth = 0, document = false, root }: MarkdownProps & { root: React.RefObject<HTMLDivElement | null> }) {
   if (runFooter === undefined && !document) text = modelWords(text)
   const outer = useContext(Values)
   const whole = document && !depth ? documentText(text) : text
@@ -1257,7 +1258,7 @@ function MarkdownBody({ text, ctx, runFooter, limit, under, depth = 0, document 
   if (limit !== undefined && text.length > limit) text = cutWords(text, limit)
   if (!ctx.jumbo && isJumbo(text.trim())) ctx = { ...ctx, jumbo: true }
   const drawn = (
-    <div className={`markdown${ctx.jumbo ? ' jumbo' : ''}`}>
+    <div ref={root} className={`markdown${ctx.jumbo ? ' jumbo' : ''}`}>
       {blocks(text, document).map((block, index) => {
         const key = `b${index}`
         switch (block.kind) {
