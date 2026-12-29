@@ -1109,9 +1109,9 @@ export const api = {
   machineServices: (machine: string) => call<{ services: MachineService[] }>(`/client/machines/${encodeURIComponent(machine)}/services`),
   serviceLog: (unit: string) => call<{ lines: LogLine[] }>(`/client/services/${encodeURIComponent(unit)}/log`),
   serviceControl: (unit: string, verb: ServiceVerb) => call<{ services: Service[]; outcome?: ServiceOutcome }>(`/client/services/${encodeURIComponent(unit)}/${verb}`, { method: 'POST', limit: 120_000 }),
-  /** `next`: there are older ones, before this one. `limit`: as many as he had read on to. */
-  inbox: (scope?: { channelId: string } | { guildId: string }, { before, limit }: { before?: string; limit?: number } = {}) => {
-    const query = new URLSearchParams({ ...(scope && ('channelId' in scope ? { channel_id: scope.channelId } : { guild_id: scope.guildId })), ...(before && { before }), ...(limit && { limit: String(limit) }) })
+  /** `next`: there are older ones, before this one. */
+  inbox: (scope?: { channelId: string } | { guildId: string }, { before, through }: { before?: string; /** As far as this one at least. */ through?: string } = {}) => {
+    const query = new URLSearchParams({ ...(scope && ('channelId' in scope ? { channel_id: scope.channelId } : { guild_id: scope.guildId })), ...(before && { before }), ...(through && { through }) })
     return call<{ mentions: Mention[]; next?: string; /** Of one chat: the messages its red number counts. */ counted?: string[] }>(`/client/inbox${query.size ? `?${query}` : ''}`)
   },
   // Mentions he dismissed leave his list and counts for good, on every device; restore brings them

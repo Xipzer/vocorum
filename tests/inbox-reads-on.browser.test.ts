@@ -37,7 +37,7 @@ test.skipIf(!behaviour)('the phone: every mention is there, the next hundred as 
     // Read again (a new one comes) the list is as long as he had it.
     await f.demo.website.send(`<@${f.owner}> One more.`)
     await p.locator('.notifications').getByText('One more.').waitFor()
-    await expect.poll(() => asked.some((q) => /limit=2[23]\d/.test(q))).toBe(true)
+    await expect.poll(() => asked.some((q) => q.includes('through='))).toBe(true)
     await p.waitForTimeout(500)
     expect(await of(0).count()).toBe(1)
   } finally { await p.context().close() }

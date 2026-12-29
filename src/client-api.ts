@@ -75,7 +75,6 @@ import { FORMS_FEATURE } from './workspace-forms.ts'
 import { MAIL_FEATURE } from './workspace-mail.ts'
 import { RETRYING_FEATURE } from './sessions.ts'
 import { fillsScreen } from './tool-line.ts'
-import { MENTIONS_AGAIN, MENTIONS_AT_MOST } from './mention-limit.ts'
 import { SEARCH_MEDIA_FEATURE } from './search.ts'
 import { listedFiles, spoilerFile, type FileMark } from './spoiler-files.ts'
 import { CALLBACK as DISCORD_SERVERS_CALLBACK, DISCORD_SERVERS_FEATURE, DONE as DISCORD_SERVERS_DONE } from './discord-servers.ts'
@@ -1677,8 +1676,8 @@ export class ClientApi {
   }
 
   async inbox(v: Viewer, query = new URLSearchParams()) {
-    const channelId = query.get('channel_id'), guildId = query.get('guild_id'), before = query.get('before')
-    if (before !== null && !/^\d{1,20}$/.test(before)) throw new HttpError(400, 'before must be a message id')
+    const channelId = query.get('channel_id'), guildId = query.get('guild_id'), before = query.get('before'), through = query.get('through')
+    for (const id of [before, through]) if (id !== null && !/^\d{1,20}$/.test(id)) throw new HttpError(400, 'before and through are message ids')
     if ((channelId !== null && !/^\d{1,20}$/.test(channelId)) || (guildId !== null && !/^\d{1,20}$/.test(guildId)) || (channelId && guildId)) throw new HttpError(400, 'Choose one channel or server')
     const view = await this.hub.access.view(v.userId)
     if (channelId) await this.channel(v, channelId, P.READ_MESSAGE_HISTORY)
@@ -1686,7 +1685,7 @@ export class ClientApi {
     const guildChannels = guildId ? new Set((await this.prisma.channel.findMany({ where: { guildId }, select: { id: true } })).map(c => c.id)) : null
     const channels = new Set([...view.listed].filter(([id, bits]) => (bits & P.READ_MESSAGE_HISTORY) !== 0n && (!channelId || id === channelId) && (!guildChannels || guildChannels.has(id))).map(([id]) => id))
     const read = await this.hub.store.readState(v.userId)
-    const { mentions, more } = await this.hub.search.mentions(v.userId, channels, read, { limit: Math.min(Math.max(Number(query.get('limit')) || MENTIONS_AT_MOST, 1), MENTIONS_AGAIN), ...(before !== null && { before }) })
+    const { mentions, more } = await this.hub.search.mentions(v.userId, channels, read, { ...(before !== null && { before }), ...(through !== null && { through }) })
     const found = await this.withChannels(v, mentions.map((m) => m.messageId))
     // Of one chat also what its red number counts, which in a direct chat is every message.
     const counted = channelId ? (await this.hub.search.unread(v.userId, read, channels)).map((m) => m.message) : undefined

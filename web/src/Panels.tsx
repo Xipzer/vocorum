@@ -763,8 +763,8 @@ function useMentions(guildId?: string, channelId?: string) {
     const dismissed = dismissedDuringRead.current = new Set([...queued.current.keys(), ...sending.current])
     if (!listed.current) setError(null)
     const current = () => live && access === store.data.accessVersion
-    const has = listed.current?.length ?? 0
-    api.inbox(scope, has > MENTIONS_AT_MOST ? { limit: has } : {}).then(r => {
+    const had = listed.current ?? []
+    api.inbox(scope, had.length > MENTIONS_AT_MOST ? { through: had.at(-1)!.message.id } : {}).then(r => {
       if (!current()) return
       setMentions(had => asHad(had, r.mentions.filter(m => !dismissed.has(m.message.id))))
       setNext(r.next)
