@@ -246,7 +246,10 @@ function asks(m: LiteMessage, ownerId: string) {
 }
 /** What is asked, as the lists and alerts say it. */
 const line = (whole: string) => plainText(permissionWords(whole) ?? whole)
-const asked = (m: LiteMessage, ownerId: string) => text(m).replace(new RegExp(`<@!?${ownerId}>`, 'g'), '')
+// His name takes its comma along: "<@him>, which one?" and "Which one, <@him>?"; of the two in "So, <@him>, which one?" one stays.
+const asked = (m: LiteMessage, ownerId: string) => text(m)
+  .replace(new RegExp(`(?<=\\S)(?:,?[ \\t]*<@!?${ownerId}>)+(?=[ \\t]*(?:[,.!?…;:)]|$))`, 'gm'), '')
+  .replace(new RegExp(`(?<=^[ \\t]*)<@!?${ownerId}>[,:][ \\t]*|<@!?${ownerId}>`, 'gm'), '')
 
 // A message he sent to fork is answered in another thread, and one that waits (queued, or added to the
 // run) has not been read: neither starts a turn here until its bot says it was delivered (a fork never does).

@@ -138,6 +138,20 @@ test('a question further up ends with his message that waited, also where that i
   expect(await sessions.question(thread.id, mast.id)).toBeNull()
 }, 60_000)
 
+test.each([
+  ['Which one stays, <@me>?', 'Which one stays?'],
+  ['Which one stays <@me>', 'Which one stays'],
+  ['So, <@me>, which one stays?', 'So, which one stays?'],
+  ['<@me>, which one stays?', 'which one stays?'],
+])('his name in a question takes its comma along: %s', async (said, reads) => {
+  const channel = (await bot.channels.fetch((await hub.twin.prisma.channel.findFirstOrThrow({ where: { name: 'general', type: 0 } })).id)) as TextChannel
+  const thread = await channel.threads.create({ name: 'Two lamps' })
+  await hub.twin.simulateUserMessage({ channelId: thread.id, userId: t.config.ownerUserId, content: 'Pick the lamp.' })
+  await thread.send(said.replace('<@me>', `<@${t.config.ownerUserId}>`))
+  await hub.sessions.recompute(thread.id)
+  expect(hub.sessions.summaryOf(thread.id)?.ask?.text).toBe(reads)
+})
+
 test('relayed prompts mark no thread and alert nobody, before and after a restart of the hub; a real question does', async () => {
   const owner = t.config.ownerUserId
   const phone = await pairedDevice(hub, 'phone')
