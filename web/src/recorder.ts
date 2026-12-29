@@ -51,8 +51,9 @@ export type RecorderEvents = {
   /** The microphone or the recorder gave out: what was recorded until then, and why. Never a send. */
   onLost: (audio: Blob, reason: string, nonce: string) => unknown
   journal?: () => ReturnType<typeof recordVoice>
-  /** A recording was dropped: the bin, Esc, a cancelled touch. */
-  onDiscard: () => void
+  /** A recording was dropped: the bin, Esc, a cancelled touch. `back`: it was long enough to be missed, and is here for
+   *  an Undo; nothing on the device has it any more. */
+  onDiscard: (back?: Dropped) => void
   /** A touch too short to be a hold. */
   onTap: () => void
   /** Asked to send, before the last of the audio is in: the note's nonce, how it goes and how
@@ -73,6 +74,9 @@ export type RecorderEvents = {
   going?: (e?: KeyboardEvent) => Going
 }
 
+/** `reason`: why it is not whole, when the app could not give the rest. */
+export type Dropped = { nonce: string; seconds: number; audio: Promise<{ audio: Blob; reason?: string }> }
+
 type Point = { x: number; y: number }
 type Press = { pointerId: number; pointerType: string; clientX: number; clientY: number; currentTarget: Element; target: EventTarget }
 type Finger = { pointerId: number; clientX: number; clientY: number }
@@ -83,8 +87,8 @@ type Hold = { id: number; el: Element; at: number; from: Point; last: Point; lin
 type Mic = { stream?: MediaStream; audio: AudioContext | null; source: MediaStreamAudioSourceNode | null; level: (() => number) | null; dead: boolean; app?: { rec: AppTake; journal: ReturnType<typeof recordVoice>; take?: Take } }
 type Take = {
   mic: Mic; mime: string; /** What it gave, where no journal has it. */ chunks: BlobPart[]; /** Bytes heard. */ size: number; media?: MediaRecorder; started: number
-  end?: 'send' | 'cancel' | 'lost'; reason?: string; settled?: boolean; wait?: number; whole?: boolean
-  journal?: ReturnType<typeof recordVoice>; events: RecorderEvents; going?: Going
+  end?: 'send' | 'cancel' | 'dropped' | 'lost'; reason?: string; settled?: boolean; wait?: number; whole?: boolean
+  journal?: ReturnType<typeof recordVoice>; events: RecorderEvents; going?: Going; back?: (kept: { audio: Blob; reason?: string }) => void
   /** Where its sound goes when it is recorded from the sound graph (offGraph). */
   graph?: MediaStreamAudioDestinationNode
 }
@@ -92,6 +96,8 @@ type Take = {
 const IDLE: RecorderView = { phase: 'idle', zone: 'hold', seconds: 0, level: null, held: false }
 /** Reject accidental tap-to-send on release. Never delay feedback or microphone start. */
 export const HOLD_MS = 300
+/** A dropped take shorter than this is a slip of the finger, with nothing in it to have back. */
+const MISSED_MS = 2000
 // How long a finger has held, and how long a take is, are counted on the page's own clock
 // (performance.now), which only runs forward at its own pace. The wall clock is set by the device: one
 // set forward under the finger (a network time correction) made a hold of a tap and a longer note of a
@@ -374,6 +380,12 @@ export class Recorder {
   cancel(notifyOpening = false) {
     const { phase } = this.view
     if (phase === 'idle' || phase === 'stopping') return
+    const take = this.take, seconds = take ? (clock() - take.started) / 1000 : 0
+    if (take?.journal && seconds * 1000 >= MISSED_MS && take.size >= 1024) {
+      const audio = new Promise<{ audio: Blob; reason?: string }>((done) => { take.back = done })
+      this.stop('dropped')
+      return this.events().onDiscard({ nonce: take.journal.nonce, seconds, audio })
+    }
     this.stop('cancel')
     if (phase !== 'starting' || notifyOpening) this.events().onDiscard()
   }
@@ -395,7 +407,7 @@ export class Recorder {
       try {
         const media = take.media
         if (media && media.state !== 'inactive') {
-          if (take.graph && warm && take.end !== 'cancel') {
+          if (take.graph && warm && take.end !== 'cancel' && take.end !== 'dropped') {
             take.mic.source?.disconnect(take.graph)
             window.setTimeout(() => { if (media.state !== 'inactive') media.stop() }, QUIET_MS)
           } else media.stop()
@@ -445,7 +457,7 @@ export class Recorder {
     if (this.mic === mic) this.close()
   }
 
-  private stop(end: 'send' | 'cancel' | 'lost', reason?: string) {
+  private stop(end: NonNullable<Take['end']>, reason?: string) {
     const take = this.take
     if (take) {
       take.end = end
@@ -457,7 +469,8 @@ export class Recorder {
     if (end === 'cancel') void take?.journal?.finish()
     // Dropped, or the microphone never opened: nothing to wait for.
     if (!(take?.media || take?.mic.app) || end === 'cancel') return this.show(IDLE)
-    this.show({ ...IDLE, phase: 'stopping' })
+    // One he dropped is over for him: the next may begin while its last audio still comes.
+    this.show({ ...IDLE, phase: end === 'dropped' ? 'idle' : 'stopping' })
     // The recorder's `stop` event brings the last of the audio. Should it never come, use what arrived.
     if (take.media) take.wait = window.setTimeout(() => this.settle(take), 3000)
   }
@@ -480,7 +493,7 @@ export class Recorder {
     }
     if (this.take === take) this.release()
     if (take.end === 'cancel') return
-    this.show(IDLE)
+    if (take.end !== 'dropped') this.show(IDLE)
     const { events, journal } = take
     const audio = new Blob([...journal?.pieces ?? take.chunks], { type: take.media?.mimeType || take.mime || 'audio/webm' })
     const heard = take.whole && take.mic.app?.rec.heard()
@@ -488,13 +501,17 @@ export class Recorder {
     // The app has more of it than came here: it is not sent without its end. With next to nothing here, the
     // app's copy brings it back at the next start.
     if (take.mic.app && !take.whole) {
-      if (take.end === 'send') take.reason = STOPPED
-      take.end = 'lost'
+      if (take.end !== 'lost') take.reason = STOPPED
+      if (take.end === 'send') take.end = 'lost'
       if (take.size < 1024) {
         void journal!.finish(async () => {})
         events.onEmpty(journal!.nonce)
         return events.onError(STOPPED)
       }
+    }
+    if (take.end === 'dropped') {
+      void journal?.finish()
+      return take.back?.({ audio, ...(take.reason && { reason: take.reason }) })
     }
     // Stopped before the microphone delivered sound: only container framing. A microphone or
     // recorder that failed says so; a take that only ended before the first sound arrived (a

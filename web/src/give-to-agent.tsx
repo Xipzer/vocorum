@@ -27,7 +27,7 @@ import { DrawerClose, sessionActions, type SheetAction, type SheetAt, type Sheet
 import { doesNow, shownState } from './background.ts'
 import { agentIn, store, THREAD_TYPES, useMachineName, useStore } from './store.ts'
 import { recentVisits } from './Switcher.tsx'
-import { deliverVoice, discardVoice, keepVoice } from './voice-outbox.ts'
+import { deliverVoice, discardVoice, keepVoice, offerBack } from './voice-outbox.ts'
 import { heldKey, recordVoice, saveVoice, voiceFile, voiceKey, type VoiceDraft } from './voiceDraft.ts'
 import { WaitLine } from './WaitRing.tsx'
 import { refusesMessage } from './takes-message.ts'
@@ -242,8 +242,21 @@ function GiveCard({ about, finish }: { about: string; finish: (run: () => void) 
       }
       return keepVoice(spoken.draft)
     },
-    onDiscard: () => {}, onTap: () => {}, onEmpty: () => {}, onError: setError, bin: () => undefined,
+    onDiscard: (back) => {
+      if (!back) return
+      const key = heldKey(boxOf(to!)!, back.nonce)
+      offerBack(key, async () => {
+        const { audio, reason } = await back.audio
+        await bringBack({ to: to!, draft: { key, nonce: back.nonce, blob: audio, name: voiceFile(audio), words: `Look at <#${about}>.`, ...(reason && { reason }) }, seconds: Math.floor(back.seconds) })
+      })
+    },
+    onTap: () => {}, onEmpty: () => {}, onError: setError, bin: () => undefined,
   })
+  const bringBack = (was: Note) => {
+    notes.set(about, was)
+    if (card.current?.isConnected) { setTo(was.to); setNote(was) }
+    return was.draft.reason ? keepVoice(was.draft) : saveVoice(was.draft.key, was.draft)
+  }
   const recording = rec.phase !== 'idle'
   // One cut short is told only after the recorder is idle again.
   if (rec.phase === 'locked') lasted.current = rec.seconds
@@ -306,7 +319,7 @@ function GiveCard({ about, finish }: { about: string; finish: (run: () => void) 
       <div className="give-foot">
         {recording || note ? (
           <div className="give-voice" style={{ minHeight: wordsHigh.current }} aria-busy={rec.phase === 'starting'}>
-            <button type="button" className="icon-button" aria-label="Discard voice message" title={recording ? 'Discard (Esc)' : 'Discard'} onClick={() => { if (recording) recorder.cancel(true); else { dropNote(about); setNote(undefined); setError(null) } }}><Icon name="trash" /></button>
+            <button type="button" className="icon-button" aria-label="Discard voice message" title={recording ? 'Discard (Esc)' : 'Discard'} onClick={() => { if (recording) recorder.cancel(true); else { offerBack(note!.draft.key, () => bringBack(note!)); dropNote(about); setNote(undefined); setError(null) } }}><Icon name="trash" /></button>
             <div className="recording-label">
               {recording ? <><span className="rec-dot" /><span className="num">{clockSecs(rec.seconds)}</span>{rec.phase === 'starting' ? <span className="subtext"><WaitLine>Preparing</WaitLine></span> : <Wave level={rec.level} />}</>
                 : <><Icon name="mic" size={18} /><span>Voice note {clockSecs(note!.seconds)}</span></>}

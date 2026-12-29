@@ -23,7 +23,7 @@ import { heldKey, readable, recordVoice, STORED, targetDraft, voiceFile, voiceKe
 import { confirmedSend, setTargetSending, targetSending, useTargetSending, type SendTarget } from './target-send.ts'
 import { reasonFor } from './ErrorNote.tsx'
 import { ErrorRow } from './ErrorRow.tsx'
-import { analyse, deliverVoice as sendVoice, discardVoice as dropVoice, keepVoice, noteTaken, onVoiceOutcome, retireSending, showSending, useVoiceNote } from './voice-outbox.ts'
+import { analyse, deliverVoice as sendVoice, discardVoice as dropVoice, keepVoice, noteTaken, offerBack, onVoiceOutcome, retireSending, showSending, useVoiceNote } from './voice-outbox.ts'
 import { keepCommand, keptCommand } from './command-draft.ts'
 import { fromSlash, hasName, plainText } from './command-text.ts'
 import { fadeEnds, wheelAlong } from './row-ends.ts'
@@ -1111,7 +1111,15 @@ export function Composer({
       if (along) letBack(nonce)
       return keepVoice({ key: heldKey(voiceKey, nonce), nonce, blob: audio, name: voiceFile(audio), reason, ...((along || speaksWith && uploads.length) && { marks: along?.marks ?? marks.current }) })
     },
-    onDiscard: () => setSaid('Recording discarded.'),
+    onDiscard: (back) => {
+      setSaid(back ? '' : 'Recording discarded.')
+      if (!back) return
+      const key = heldKey(voiceKey, back.nonce), made = speaksWith && uploads.length ? { marks: marks.current } : {}
+      offerBack(key, async () => {
+        const { audio, reason } = await back.audio
+        await keepVoice({ key, nonce: back.nonce, blob: audio, name: voiceFile(audio), ...(reason && { reason }), ...made })
+      })
+    },
     // Through the hub's own send the note is a row in the chat from the moment it is sent, as
     // Discord's "Sending" one; an agent's page posts its own way, and shows none.
     onSending: (nonce, { delivery }, seconds) => {
@@ -2534,10 +2542,13 @@ export function Composer({
   const resending = useRef<string | undefined>(undefined)
   const sendRetained = (d: VoiceDraft) => {
     if (resending.current === d.key) return
-    // A note the microphone cut short was never sent: it takes the reply as it stands now, and keeps its way.
-    const { nonce, reason } = d, given = reason ? { key: d.key, blob: d.blob, name: d.name, nonce, ...(d.words && { words: d.words }), reply: replyTo?.id, ping: replyPing, ...(d.delivery && { delivery: d.delivery }), ...startNow() } : { ...d, ...(!d.start && startNow()) }
+    // A note the microphone cut short, or one he took back, was never sent: it takes the reply as it stands now, and keeps its way.
+    const { nonce, reason } = d, given = reason ? { key: d.key, blob: d.blob, name: d.name, nonce, ...(d.words && { words: d.words }), reply: replyTo?.id, ping: replyPing, ...(d.delivery && { delivery: d.delivery }), ...startNow() } : { ...d, ...(!d.reply && replyTo && { reply: replyTo.id, ping: replyPing }), ...(!d.start && startNow()) }
+    // As from the microphone: the reply has gone with it.
+    const answered = () => { if (replyTo && given.reply === replyTo.id) onCancelReply() }
     if (!speaksWith || !d.marks || !nonce || !uploads.length) {
       if (given.start !== d.start) started(given.start)
+      answered()
       return void deliverVoice(given)
     }
     if (uploads.some((u) => u.error)) return onError('An attachment failed to upload. Retry or remove it first.')
@@ -2545,6 +2556,7 @@ export function Composer({
     const gone = uploads, going = { ...(d.delivery && { delivery: d.delivery }), ...startNow() }
     showWith(nonce, gone, d.marks, d.meta?.durationSecs ?? 0, d.delivery)
     started(going.start)
+    answered()
     void deliverWith({ ...given, nonce, marks: d.marks }, gone, going).then((is) => is === STORED ? noteTaken(d) : undefined).catch(() => {}).finally(() => { resending.current = undefined })
   }
   const discardVoice = (at: SheetAt) =>

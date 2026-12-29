@@ -136,6 +136,11 @@ export async function keepVoice(d: VoiceDraft) {
   if (take !== d && notes.get(d.key)?.draft === d) set(d.key, { ...NONE, draft: take })
   await saveVoice(d.key, take, undefined, ownFragments(d))
 }
+/** He threw it away, and may have meant something else: it comes back as one kept in the box does. */
+export function offerBack(key: string, bring: () => Promise<unknown>) {
+  const mine = voiceOwner(key)
+  store.notice('Recording discarded', { label: 'Undo', run: () => { if (mine()) void bring().catch(() => store.fail('Could not save this recording on this device. Keep this window open.')) } })
+}
 /** A note kept in the box went with the files there: the message has it now. */
 export async function noteTaken(d: VoiceDraft) {
   await saveVoice(d.key, undefined, undefined, ownFragments(d))
