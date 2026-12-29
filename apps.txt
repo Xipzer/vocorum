@@ -1,9 +1,9 @@
 vocorum-app-list-v1
 {
  "source": "vocorum",
- "hub_number": 16,
- "app_number": 16,
- "at": "2026-12-29T12:51:21.898Z",
+ "hub_number": 17,
+ "app_number": 17,
+ "at": "2026-12-29T19:41:13.505Z",
  "version": "0.2.116",
  "notes": "- Windows, Mac and Linux: when you close or update the app, the last words you typed are kept, and your newest chats are there at the next start with your hub off.\n- An update that does not install says why: no password given, no room on the disk, no connection to your hub, or a file that was refused. If you cancel it, nothing asks again by itself for a day.\n- iPhone and iPad: a new version is fetched now and then while you do not use the app, so it is there when you open it. On mobile data only what changed, 1 MB a day at most; with Low Data Mode or Low Power Mode on, nothing.\n- iPhone and iPad: a photo or film you send goes on without a long pause when you leave the app in the middle, and far less of it goes up twice (tried in the Simulator, not yet measured on a phone in use).\n- iPhone: the top of the page under the clock is clear, no longer blurred and shaded.\n- Linux: after an update the window comes back exactly where it stood.\n- Linux: films and GIFs no longer make the app stand still when they jump, leave the view or are closed, or when you switch to another window, and a GIF goes on when you scroll back to it. Pressing pause on a film yourself can still do it, rarely.\n- Windows, Mac, Linux, iPhone and iPad: Vocorum uses less data while your agents work.\n- If the app stays on \"Can't reach the hub\" while your hub is fine, or hangs as it opens, it takes the update that mends it.\n- A film you play again starts from what your device already has, and is not fetched whole once more.\n- Mac: a link or a click on the Dock icon at the wrong moment no longer hangs the app.",
  "pub_date": "2026-12-29T09:28:56Z",
