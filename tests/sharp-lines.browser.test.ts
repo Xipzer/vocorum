@@ -35,3 +35,15 @@ for (const scale of [1.25, 1.5]) test.skipIf(!behaviour)(`the lines of a list ar
     expect(new Set(read)).toEqual(new Set([1]))
   } finally { await f.stop() }
 }, 90_000)
+
+// A border is a whole dot of the screen, more than a pixel of ours on a page made smaller: his bar lost its last pixel by that, and
+// with it Agents, Machines and the Inbox to its More.
+for (const scale of [0.9, 0.67]) test.skipIf(!behaviour)(`his bar keeps its buttons at ${scale * 100} %`, async () => {
+  const f = await startFold({ glass: { width: 1500, height: 900, scale } })
+  try {
+    const p = await f.page('desktop', { theme: 'dark' })
+    await f.go(p, `#/c/${f.demo.website.id}`)
+    for (const one of ['agents', 'machines', 'inbox']) expect(await p.locator(`.user-panel > .${one}-button`).isVisible()).toBe(true)
+    expect(await p.locator('.user-panel > .user-panel-more').isVisible()).toBe(false)
+  } finally { await f.stop() }
+}, 60_000)

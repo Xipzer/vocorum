@@ -289,11 +289,12 @@ html[data-desktop]:not([data-side-collapsed=true]) .voice-strip > .icon-button:n
    Agents, Machines, the Inbox and an update fold into one More (App.tsx PanelMore), so his name
    keeps its room beside the microphone, headphones and settings, as on Discord's narrow web.
    With the list folded away the bar is his avatar alone, and his own menu (an iPad: his
-   profile) lists them. */
+   profile) lists them. (A page made smaller has 308 there: each side of its border is a whole dot of the screen,
+   which is up to 2px of ours.) */
 .user-panel.with-global-controls { container: you-bar / inline-size; }
 .user-panel > .user-panel-more,
 .self-card .self-fold { display: none; }
-@container you-bar (max-width: 309.98px) {
+@container you-bar (max-width: 307px) {
   .user-panel > :is(.agents-button, .machines-button, .inbox-button, .hub-update-badge) { display: none; }
   .user-panel > .user-panel-more { display: inline-grid; }
 }
