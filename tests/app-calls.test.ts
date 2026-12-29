@@ -89,3 +89,47 @@ test('what the page asks of others is not touched', async () => {
   expect(await fetch('/client/state')).toBe(one)
   await expect(fetch('/gone')).rejects.toThrow('no')
 })
+
+for (const [first, then] of [['voice_open', 'voice_close'], ['voice_close', 'voice_open'], ['sign_in_page', 'sign_in_stop'], ['events_subscribe', 'events_subscribe'], ['set_focus', 'set_focus']] as const) {
+  test(`${first} that broke off is not sent again after a ${then} since`, async () => {
+    let breaks: (() => void) | undefined
+    const { invoke, came, posted } = page((to) => {
+      if (!to.endsWith(first) || breaks) return Promise.resolve(answer('1', 'application/json'))
+      return new Promise((_, no) => { breaks = () => no(new TypeError('Load failed')) })
+    })
+    invoke('hubs')
+    await vi.waitUntil(() => came.length === 1)
+    invoke(first)
+    breaks!()
+    await soon()
+    invoke(then)
+    await later()
+    expect(posted).toEqual([])
+    expect(came).toEqual([['ok', 1], ['ok', 1], ['ok', null]])
+  })
+}
+
+// A sign-in that is waited for keeps its answer also when another one was refused meanwhile.
+for (const [first, then] of [['voice_open', 'set_focus'], ['sign_in_page', 'sign_in_page'], ['sign_in_page', 'sign_in_next']] as const) {
+  test(`${first} that broke off is sent again after a ${then} since`, async () => {
+    let breaks: (() => void) | undefined
+    const { invoke, came, posted } = page((to) => {
+      if (!to.endsWith(first) || breaks) return Promise.resolve(answer('1', 'application/json'))
+      return new Promise((_, no) => { breaks = () => no(new TypeError('Load failed')) })
+    })
+    invoke('hubs')
+    await vi.waitUntil(() => came.length === 1)
+    invoke(first)
+    invoke(then)
+    breaks!()
+    await later()
+    expect(posted).toEqual([first])
+  })
+}
+
+test('every call that is held by its name is one the app has', () => {
+  const lib = fs.readFileSync(path.join(import.meta.dirname, '../apps/desktop/src-tauri/src/lib.rs'), 'utf8')
+  const held = /OVER = \{(.*?)\n  \}/s.exec(SCRIPT)![1]!.match(/[a-z_]+/g)!
+  const has = /generate_handler!\[(.*?)\n    \]/s.exec(lib)![1]!
+  expect(held.filter((cmd) => !new RegExp(`\\b${cmd}\\b`).test(has))).toEqual([])
+})
