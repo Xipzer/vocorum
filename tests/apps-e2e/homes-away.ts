@@ -182,6 +182,11 @@ open(sys.argv[1], 'wb').write(b'\\x89PNG\\r\\n\\x1a\\n' + part(b'IHDR', struct.p
       await until('nothing in the box', () => on('own', `document.querySelectorAll('.upload-row > .upload-thumb').length ? 0 : 1`))
       return had
     },
+    /** What is no photo of the library out of it again, by its own button. */
+    async out(name: string) {
+      await until(`${name} in the box`, () => on('own', press(`.upload-thumb:not(.leaving) > [aria-label="Remove ${name}"]`)))
+      await until('nothing in the box', () => on('own', `document.querySelectorAll('.upload-row > .upload-thumb').length ? 0 : 1`))
+    },
     /** The sheet lists the library as it opens and as he is back in the app, not while it stands there. */
     async relist(photos: number) {
       await until('the new photos', () => on('own', `document.querySelectorAll('.attach-tile[aria-label^=Photo]').length === ${photos} ? 1 : (window.dispatchEvent(new Event('vocorum:resumed')), 0)`), 40)
@@ -210,7 +215,9 @@ open(sys.argv[1], 'wb').write(b'\\x89PNG\\r\\n\\x1a\\n' + part(b'IHDR', struct.p
 }
 
 export async function away(kit: Kit, sh: (script: string) => string) {
-  const { A, work, ownerUserId, on, until, sleep, check, open: start, signedIn, stop } = kit
+  const { A, work, ownerUserId, on, until, sleep, open: start, signedIn, stop } = kit
+  const only = process.argv.includes('--only') ? process.argv[process.argv.indexOf('--only') + 1]!.split('|') : ['']
+  const check: Kit['check'] = async (what, does) => { if (only.some((words) => what.includes(words))) await kit.check(what, does) }
   const PAGE = asPage(A.hub, ownerUserId)
   const { messages, leave, back, kill, picture, byte, hashOf, box, hashes: held } = his(kit, sh)
 
@@ -448,19 +455,40 @@ export async function away(kit: Kit, sh: (script: string) => string) {
     assert.equal(await on('own', 'window.__left'), 0)
   })
 
-  await check('taken back after a new start of the app: iOS stops, and nothing arrives', async () => {
-    const size = 5 * bytes, upload = await own('AWAY SIX', '9006', size)
-    leave(); await sleep(2500); kill()
+  await check('taken back after a new start of the app, while iOS sends: it stops, and nothing arrives', async () => {
+    const size = 10 * bytes, upload = await own('AWAY SIX', '9006', size)
+    rate = SLOW
+    const left = Date.now(), had = flowed
+    leave()
+    // iOS begins half a minute after he left. Nobody else sends this file.
+    await until('iOS sends', () => flowed - had > 4 * SLOW, 90)
+    const began = Math.round((Date.now() - left) / 1000)
+    kill()
     await start(true); await signedIn()
-    const said = await on<{ went: string; before: number; after: number; hub: number }>('own', `(async () => {
-      const went = await window.__TAURI_INTERNALS__.invoke('away_let_go', { upload: '${upload}' }).then(() => 'gone', String)
+    const was = flowed; await sleep(2000)
+    const sending = flowed - was
+    assert.ok(sending > 1_000_000, `iOS did not send any more as he took it back: ${sending} bytes in 2 s`)
+    const went = await on<string>('own', `window.__TAURI_INTERNALS__.invoke('away_let_go', { upload: '${upload}' }).then(() => 'gone', String)`)
+    // What was on the line already, between the phone and here, still comes: until two seconds bring nothing.
+    const taken = Date.now(), first = flowed
+    for (let last = -1; flowed - last > 50_000 && Date.now() - taken < 20_000;) { last = flowed; await sleep(2000) }
+    const drained = `${flowed - first} on the line until ${Math.round((Date.now() - taken) / 1000)} s after`
+    const then = flowed; await sleep(8000)
+    const more = flowed - then
+    // Only now: a request about the upload ends the part that is on its way.
+    const said = await on<{ before: number; after: number; hub: number }>('own', `(async () => {
       const before = (await ${begin('9006', size)}).have
       await new Promise((r) => setTimeout(r, 4000))
-      return { went, before, after: (await ${begin('9006', size)}).have, hub: (await fetch('/client/channels/${work}/messages/when-uploaded/9006', { method: 'DELETE' })).status }
+      return { before, after: (await ${begin('9006', size)}).have, hub: (await fetch('/client/channels/${work}/messages/when-uploaded/9006', { method: 'DELETE' })).status }
     })()`)
-    assert.ok(said!.went === 'gone' && said!.before > 1 << 20 && said!.before === said!.after && said!.after < size, JSON.stringify(said))
+    const all = `iOS began after ${began} s, sent ${sending} bytes in the 2 s before he took it back, ${drained}, ${more} in the 8 s behind that: ${JSON.stringify({ went, ...said })}`
+    assert.ok(went === 'gone' && more < 200_000 && said!.before > 4 * SLOW && said!.before === said!.after && said!.after < size, all)
+    // He puts it away again: iOS has nothing left to begin.
+    const last = flowed
+    leave(); await sleep(40_000); back(); await sleep(2000)
+    assert.ok(flowed - last < 200_000, `${flowed - last} bytes went up after he left again; ${all}`)
     assert.equal((await messages('AWAY SIX')).length, 0)
-    return JSON.stringify(said)
+    return `${all}; ${flowed - last} after he left again`
   })
 
   await check('iOS ends the app while it sends, he opens it, it goes on, he leaves again: byte for byte his file', async () => {

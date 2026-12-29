@@ -339,6 +339,8 @@ export async function left(kit: Kit, sh: (script: string) => string) {
     await sleep(8000)
     assert.equal(await atHub(text), false)
     assert.deepEqual(await box.rows(text), [])
+    // It is his again, and would lie in the box of the next case.
+    await box.out('plan.bin')
   })
 
   // From Files, the camera or pasted: only the page can read them, and it puts them aside one after the other.
