@@ -345,3 +345,25 @@ test('a file the disk has no room for is refused before its first byte, with the
   }
   expect((await begin('draft:room-2')).status).toBe(200)
 })
+
+// iOS holds a second request for an upload, whose place is only known once it begins (away.rs). Until then it carries a word
+// for a place, and may go out like that if the app is gone.
+test('a request whose place is still a word is refused at every stage, and ends no part that is running', async () => {
+  const { id } = await of(begin('draft:photo-word'))
+  const word = () => device.fetch(`/client/uploads/parts/${id}?at=later&again=1`, { method: 'PUT', body: new Uint8Array(Buffer.from('?')) }).then((res) => res.status)
+  const here = () => fs.statSync(path.join(parts(), id), { throwIfNoEntry: false })?.size ?? 0
+  expect([await word(), here()]).toEqual([400, 0])
+  const running = await hangs(id, 0, 700_000)
+  expect(await word()).toBe(400)
+  await new Promise((done) => setTimeout(done, 200))
+  expect([running.ended(), here()]).toEqual([false, 700_000])
+  running.cut()
+  await of(begin('draft:photo-word'))
+  expect(await of(put(id, 700_000, file.subarray(700_000)))).toEqual({ status: 200, have: file.length })
+  expect([await word(), here()]).toEqual([400, file.length])
+  const { url } = await (await done(id)).json() as { url: string }
+  expect(await word()).toBe(400)
+  // The one from his leaving begins all the same: nothing of it is added.
+  expect((await device.fetch(`/client/uploads/parts/${id}?at=0&again=1`, { method: 'PUT', body: new Uint8Array(file) })).status).toBe(200)
+  expect(Buffer.from(await (await device.fetch(url)).arrayBuffer()).equals(file)).toBe(true)
+})
