@@ -19,8 +19,9 @@ const shots = process.env['HUB_SCREENSHOTS'] ?? path.join(os.tmpdir(), 'hub-scre
 let t: Awaited<ReturnType<typeof startTestHub>>
 let browser: Browser, owner: TestDevice, bot: Client, channel: string, start: string, footer: string
 const FOOTER = '-# *studio ⋅ main ⋅ 12s ⋅ 17% ⋅ claude-opus-5-5#high*'
-// How the bot answers /model-variant: one menu; a disabled menu then two; or one, only once released.
-let variantReply: 'one' | 'many' | 'late' = 'one'
+// How the bot answers /model-variant: one menu; a disabled menu then two; one, only once released;
+// or two buttons, a menu for all else under them.
+let variantReply: 'one' | 'many' | 'late' | 'beside' = 'one'
 let release = () => {}
 let waits = false
 const menu = (id: string, placeholder: string, disabled = false) => ({ type: 1, components: [{ type: 3, custom_id: id, placeholder, disabled, options: ['low', 'medium', 'high', 'max'].map((v) => ({ label: v, value: v })) }] })
@@ -68,6 +69,7 @@ beforeAll(async () => {
     } else if (i.commandName === 'model-variant') {
       const content = '**Current model:** `anthropic/claude-opus-5-5`\nSelect a thinking level:'
       if (variantReply === 'many') return void await i.reply({ flags: MessageFlags.Ephemeral, content, components: [menu('locked', 'Locked level', true), menu('level', 'First level'), menu('other', 'Second level')] as never })
+      if (variantReply === 'beside') return void await i.reply({ flags: MessageFlags.Ephemeral, content, components: [{ type: 1, components: ['Claude', 'ChatGPT'].map((label) => ({ type: 2, style: 2, label, custom_id: label })) }, menu('level', 'Another one')] as never })
       if (variantReply === 'late') {
         await i.deferReply({ flags: MessageFlags.Ephemeral })
         await new Promise<void>((resolve) => { release = resolve; waits = true })
@@ -218,4 +220,19 @@ check('the reply opens only its first usable menu, once, and not when it comes a
     release()
     await p.context().close()
   }
+}, 60_000)
+
+check('a menu under buttons stays closed as the answer comes: it would lie over them', async () => {
+  const p = await view()
+  try {
+    variantReply = 'beside'
+    await chip(p).getByRole('button', { name: 'Change reasoning, now high' }).click()
+    const trigger = p.locator('.message .select-trigger', { hasText: 'Another one' })
+    await trigger.waitFor()
+    await p.waitForTimeout(600)
+    expect(await trigger.getAttribute('aria-expanded')).not.toBe('true')
+    await p.getByRole('button', { name: 'ChatGPT', exact: true }).click({ trial: true })
+    await trigger.click()
+    await p.getByRole('option', { name: 'max' }).waitFor()
+  } finally { variantReply = 'one'; await p.context().close() }
 }, 60_000)

@@ -123,14 +123,19 @@ export function Button({ c, interact, disabled, first }: { c: Component; interac
 export type Option = { label: string; value: string; description?: string; default?: boolean; emoji?: { name?: string } }
 
 const SELECTS = new Set([3, 5, 6, 7, 8])
-// The first select in a message that can be used, in the order it is drawn (rows, sections, containers).
+// The select a message is about: the first of its controls that can be used, in the order they are drawn (rows, sections,
+// containers). None where a button stands before it: the list would lie over what he may want to press.
 function firstSelect(components: Component[]): Component | null {
-  for (const c of components) {
-    if (SELECTS.has(c.type)) { if (!c['disabled']) return c; continue }
-    const inner = firstSelect([...(c['components'] ?? []), ...(c['accessory'] ? [c['accessory']] : [])])
-    if (inner) return inner
+  const first = (all: Component[]): Component | null => {
+    for (const c of all) {
+      if (SELECTS.has(c.type) || (c.type === 2 && !c['url'])) { if (!c['disabled']) return c; continue }
+      const inner = first([...(c['components'] ?? []), ...(c['accessory'] ? [c['accessory']] : [])])
+      if (inner) return inner
+    }
+    return null
   }
-  return null
+  const control = first(components)
+  return control && SELECTS.has(control.type) ? control : null
 }
 
 // A message whose picker should open as it arrives (the reply to a control standing in for a
@@ -340,7 +345,7 @@ export function unshown(attachments: Attachment[], components: Component[]): Att
 
 /** `channelId`: where the message is, so its user, role and channel menus list that server's. */
 /** `files`: the message's attachments, which galleries and File components show in place. */
-export function Components({ onFirstOpened, posted, ...props }: Parameters<typeof ComponentList>[0] & { posted?: Posted; /** Given: the first usable select opens by itself, then this is called. */ onFirstOpened?: () => void }) {
+export function Components({ onFirstOpened, posted, ...props }: Parameters<typeof ComponentList>[0] & { posted?: Posted; /** Given: the select it is about opens by itself, then this is called. */ onFirstOpened?: () => void }) {
   const pending = useContext(Pending)
   const first = useMemo(() => (onFirstOpened && !props.disabled ? { select: firstSelect(props.components), opened: onFirstOpened } : null), [onFirstOpened, props.disabled, props.components])
   const outer = useContext(OpenFirst)
