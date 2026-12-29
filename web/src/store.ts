@@ -202,6 +202,9 @@ type Data = {
   mentions: Record<string, number>
   // Channels marked unread by hand, to the message: they stay unread while open.
   held: Record<string, string>
+  // How many messages came after the one he had read to, as the hub counted them, where a chat holds not all of them; and the
+  // newest there was.
+  counted: Record<string, { after: string; through: string; count: number }>
   links: Record<string, number>
   output: Record<string, boolean>
   services: Service[] | null
@@ -430,7 +433,7 @@ const SILENT_AFTER = 1000
 const sentAt = (nonce: string | undefined, secs = 0) => Math.min(hubNow(), nonce && /^\d{15,20}$/.test(nonce) ? snowflakeTime(nonce) + secs * 1000 : Infinity)
 
 class Store {
-  data: Data = { state: null, messages: {}, privateReplies: {}, typing: {}, online: false, seen: {}, sessions: {}, sessionsRead: false, machines: [], favourites: [], serverOrder: null, closedDms: {}, mentions: {}, links: {}, output: {}, services: null, linked: {}, requests: [], held: {}, reminders: null, scheduled: [], bookmarks: null, routines: [], notice: null, opened: {} }
+  data: Data = { state: null, messages: {}, privateReplies: {}, typing: {}, online: false, seen: {}, sessions: {}, sessionsRead: false, machines: [], favourites: [], serverOrder: null, closedDms: {}, mentions: {}, links: {}, output: {}, services: null, linked: {}, requests: [], held: {}, counted: {}, reminders: null, scheduled: [], bookmarks: null, routines: [], notice: null, opened: {} }
   // Reads and bookmarks changed here or heard live: a state or bookmark list asked for before
   // the hub had one does not undo it.
   private reads = new Changes<Seen>()
@@ -1294,7 +1297,7 @@ class Store {
         // An unmatched author receipt is private to the previous connection.
         this.receipts = new Receipts()
         this.covered = null
-        this.set({ messages: {}, held: {}, typing: {}, bookmarks: null, scheduled: [], reminders: null, changingReminders: {}, reminderNotes: {},
+        this.set({ messages: {}, held: {}, counted: {}, typing: {}, bookmarks: null, scheduled: [], reminders: null, changingReminders: {}, reminderNotes: {},
           inboxReads: {}, requests: [], deciding: {}, notice: null })
         this.linkReads.clear()
         this.privacyWrites.clear()
@@ -2566,6 +2569,7 @@ class Store {
       if (round && stretch?.valid() && !this.shown.has(channelId) && !this.ahead.has(channelId)) {
         this.ahead.set(channelId, { id: round.id, connection: this.connection, gap: this.gaps, access: this.data.accessVersion, history: stretch, both: Promise.resolve([round.newer, round.older]) })
       }
+      if (round?.count !== undefined && end) this.setCounted(channelId, round.id, end, round.count)
       const entered = (value: ChannelMessages) => {
         const laid = round && this.shown.has(channelId) && this.withStretch(channelId, value, round.id, round.newer, round.older, history.changed)
         return laid ? { ...laid.page, early: asked || this.first === undefined ? changesOf(round.history, channelId) : undefined } : value
@@ -3454,6 +3458,15 @@ class Store {
     if (!current) return
     const trimmed = retained(current, keep)
     if (trimmed !== current) this.setMessages(channelId, trimmed)
+  }
+
+  setCounted(channelId: string, after: string, through: string, count: number) {
+    this.set({ counted: { ...this.data.counted, [channelId]: { after, through, count } } })
+  }
+  async countNew(channelId: string, after: string) {
+    const through = this.last(channelId), epoch = this.accountEpoch
+    const { count } = await api.newSince(channelId, after)
+    if (through && count !== undefined && epoch === this.accountEpoch) this.setCounted(channelId, after, through, count)
   }
 
   // Leaving a channel marked unread lets reading it count again.

@@ -1833,8 +1833,8 @@ export class ClientApi {
       const { messages, hasMore } = await this.page(v, channelId, new URLSearchParams(query))
       return { messages, hasMore }
     }
-    const [newer, older] = await Promise.all([side({ after: String(BigInt(read) - 1n), limit: '100' }), side({ before: read })])
-    return { ...page, read: { id: read, newer, older, history } }
+    const [newer, older, count] = await Promise.all([side({ after: String(BigInt(read) - 1n), limit: '100' }), side({ before: read }), this.newSince(v, channelId, read)])
+    return { ...page, read: { id: read, newer, older, history, count } }
   }
 
   // An agent's steps fold: fifty messages can be less than the screen holds, and the chat then opened with outlines over
@@ -1846,6 +1846,13 @@ export class ClientApi {
     return { ...page, messages: [...above.messages, ...page.messages], hasMore: above.hasMore }
   }
 
+  /** How many messages others wrote after this one: the bar over a chat says it where more is new than its pages hold. */
+  private async newSince(v: Viewer, channelId: string, id: string) {
+    const at = (await this.prisma.message.findFirst({ where: { id, channelId }, select: { timestamp: true } }))?.timestamp ?? snowflakeDate(id)
+    return this.prisma.message.count({ where: { channelId, authorId: { not: v.userId }, timestamp: { gte: at }, NOT: { timestamp: at, id: { lte: id } } } })
+  }
+
+  // `count=1` with after=: and how many there are in all (newSince).
   // Oldest first. A thread's first page starts with its starter message, like Discord.
   private async page(v: Viewer, channelId: string, query: URLSearchParams) {
     const grant = this.hub.access.generation
@@ -1889,8 +1896,9 @@ export class ClientApi {
       if (starter) rows.unshift(starter)
     }
     const messages = await this.toClient(v, rows, () => channel.guildId ?? undefined)
+    const count = after && query.get('count') === '1' ? await this.newSince(v, channelId, after) : undefined
     if (grant !== this.hub.access.generation) await this.channel(v, channelId, P.READ_MESSAGE_HISTORY)
-    return { messages, hasMore,
+    return { messages, hasMore, ...(count !== undefined && { count }),
       ...(thread && { thread_card: (await this.hub.boards.withoutCarriers([{ id: thread.id, message_count: thread.messageCount, last_message_id: thread.lastMessageId, ...stamp }]))[0] }),
       ...(!before && !after && { privateReplies: this.hub.twin.privateReplies?.list(v.userId, channelId) ?? [] }) }
   }

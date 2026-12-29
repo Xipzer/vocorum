@@ -42,7 +42,7 @@ const SLIP_MS = 150
 // the way. From further, the view is put a little short of where it is going in one frame and glides the
 // last of the way: on a computer 2020 px in a pane of 842; on a phone 62 pt to the newest message, half
 // the pane to any other.
-const NEAR = 2.4
+export const NEAR = 2.4
 const LAST = 62
 const touch = () => fits('(pointer: coarse)')
 

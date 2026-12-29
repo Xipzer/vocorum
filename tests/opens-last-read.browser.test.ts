@@ -240,7 +240,8 @@ test.skipIf(!behaviour)('phone: the stretch he left off in cannot be read: the n
 }, 240_000)
 
 // The list lets go of all before the last page on the way: the bar then told of that page alone, another number and another time.
-test.skipIf(!behaviour)('phone: far more new than a page, and the arrow to the newest: the bar tells the same until it goes', async () => {
+// It stays with what he passed by, as the way back (passed-by).
+test.skipIf(!behaviour)('phone: far more new than a page, and the arrow to the newest: the bar tells how many he passed by, and nothing else on the way', async () => {
   const th = await f.demo.kimaki.threads.create({ name: `Far behind ${++n}` })
   const last = (await post(th, 'Before', 20)).at(-1)!
   await f.hub.store.markRead(f.owner, [[th.id, last]])
@@ -263,13 +264,14 @@ test.skipIf(!behaviour)('phone: far more new than a page, and the arrow to the n
       Object.assign(w, { told: [], lines: 0 })
       tick()
     })
-    expect(await bar.textContent()).toMatch(/^\d+\+ new messages since /)
+    expect(await bar.textContent()).toMatch(/^190 new messages since /)
     await p.waitForTimeout(100)
     await p.locator('.app > .chat .present-button').first().tap()
     await expect.poll(async () => (await view(p, last, newest)).fromEnd).toBeLessThanOrEqual(2)
-    await bar.waitFor({ state: 'detached' })
+    await p.waitForTimeout(1000)
     const { told, lines } = await p.evaluate(() => { const { told, lines } = window as unknown as { told: string[]; lines: number }; return { told, lines } })
-    expect(told).toHaveLength(1)
+    expect(told).toHaveLength(2)
+    expect(told[1]).toMatch(/^1[78]\d new messages since /)
     expect(lines).toBe(0)
   } finally { await p.context().close() }
 }, 60_000)

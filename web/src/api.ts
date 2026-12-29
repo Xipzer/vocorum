@@ -997,7 +997,7 @@ export const api = {
   /** `read`: how far he has read, 0 for what the hub knows. Where that lies above the newest page, the stretch round it
    *  comes with it. `jobs`: and the jobs whose cards stand on these messages. */
   messages: (channelId: string, before?: string, signal?: AbortSignal, threadCard = false, limit = 50, read?: string, jobs = false) =>
-    waits(call<Stretch & { privateReplies?: Message[]; thread_card?: ThreadCardSummary; read_to?: string; history?: NonNullable<HubState['history']>; read?: { id: string; newer: Stretch; older: Stretch; history: NonNullable<HubState['history']> }; jobs?: Job[] }>(
+    waits(call<Stretch & { privateReplies?: Message[]; thread_card?: ThreadCardSummary; read_to?: string; history?: NonNullable<HubState['history']>; read?: { id: string; newer: Stretch; older: Stretch; history: NonNullable<HubState['history']>; count?: number }; jobs?: Job[] }>(
       `/client/channels/${channelId}/messages?limit=${limit}${before ? `&before=${before}` : ''}${threadCard ? '&thread_card=1' : ''}${read ? `&read=${read}` : ''}${jobs ? '&jobs=1' : ''}`,
       { signal, ...(threadCard && { cache: 'no-store' }) }, 200), channelId),
   /** Asked by the app itself: nobody waits for it. `after`: the first ones after that message. */
@@ -1005,6 +1005,9 @@ export const api = {
     call<{ messages: Message[]; hasMore: boolean }>(`/client/channels/${channelId}/messages?limit=${limit}${after ? `&after=${after}` : ''}`),
   messagesAfter: (channelId: string, after: string, limit = 100, signal?: AbortSignal) =>
     waits(call<{ messages: Message[]; hasMore: boolean }>(`/client/channels/${channelId}/messages?limit=${limit}&after=${after}`, { signal }), channelId),
+  /** How many came after that message. */
+  newSince: (channelId: string, after: string) =>
+    call<{ count?: number }>(`/client/channels/${channelId}/messages?limit=1&count=1&after=${after}`),
   dismissReply: (channelId: string, id: string) => repeated(`/client/channels/${channelId}/private-replies/${id}`, { method: 'DELETE' }),
   /** `again`: who sends it asks again by himself, and the hub knows its nonce. */
   send: (channelId: string, body: SendBody, signal?: AbortSignal, again = false) =>

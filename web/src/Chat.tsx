@@ -85,14 +85,14 @@ import { channelIcon } from './perms.ts'
 import { useInboxAlerts } from './inbox-alerts.ts'
 import { dropUnsavedName, editUnsavedName, nameHeader, nameOffered, offeredName, renamer, renameThread, saveName, unsavedName } from './RenameThread.tsx'
 import { customName, customTag, E, Emoji, emojify, serverEmoji } from './emoji.tsx'
-import { carried, clock, dayLine, displayName, fullStamp, headDay, headTime, lineOf, lineText, messageWords, nearDay, pageStep, plain, relative, summary, together, topicText, wallHue, motion } from './text.ts'
+import { carried, clock, dayLine, displayName, fullStamp, headDay, headTime, lineOf, lineText, messageWords, nearDay, numberText, pageStep, plain, relative, summary, together, topicText, wallHue, motion } from './text.ts'
 import { paneOf, roomIn } from './scroller.ts'
 import { footGrows } from './foot-grows.ts'
 import { moveStep } from './first-picture.ts'
 import { ReadWatch } from './read-moved.ts'
 import { RowsGo } from './rows-go.ts'
 import { useSlides } from './slides.ts'
-import { bringIntoView, Following, fromEnd, isEnd, wheelOn } from './follow.ts'
+import { bringIntoView, Following, fromEnd, isEnd, NEAR, wheelOn } from './follow.ts'
 import { useLateRows } from './late-rows.ts'
 import { useHeldRows } from './held-rows.ts'
 import { CollapseHere } from './CollapseHere.tsx'
@@ -2821,6 +2821,8 @@ const NEWS_MS = 5000
 // So long a chat he has opened comes to rest: a picture that finds its size meanwhile takes it at once. Once he presses
 // something in it he looks on, and what that brings glides.
 const OPENING_MS = 1000
+// A hole that closes by itself, after a wake or as a chat opens, needs no counting.
+const COUNT_MS = 600
 
 // `done` once `pane` stands still where it is shown: no scroll of it for 160 ms (a glide to a row is a
 // scroll on each frame, with a `scrollend` after each), nothing moves it (a slide of the chat around it, a ghost of the chat it replaces), and the page is in
@@ -2937,6 +2939,9 @@ export function Chat({
   // Scrolled a screen or more above the newest.
   const [away] = useState(() => new Told(false))
   const [caughtUp, setCaughtUp] = useState(false)
+  // What he passed by on the way to the newest (the arrow, a message sent from far above it): read, and yet it keeps its line
+  // and its bar for as long as he is in the chat, or until he has gone through it. The bar is his way back to where he was.
+  const [passed, setPassed] = useState<{ after: string; through: string }>()
   const scroller = useRef<HTMLDivElement>(null)
   const content = useRef<HTMLDivElement>(null)
   // Who places the list: the reader, the list keeping them at the newest message, or a glide.
@@ -3335,6 +3340,7 @@ export function Chat({
         inSight.current = false
         cameTo.current = null
         unlined.current = false
+        setPassed(undefined)
         chatGone(channel.id, scroller)
         jumping.current++
         waitingJump.current = null
@@ -3507,11 +3513,11 @@ export function Chat({
       place.current = undefined
       setBound(undefined)
       left()
+      passBy.current(el)
       if (entry?.sent && entry.sent !== lastSent.current) {
         follow.stop(el)
         follow.settle(el, 'end')
       } else follow.arrive(el, false)
-      setCaughtUp(true)
     }
     lastSent.current = entry?.sent
     // A transient tail on the first render is not the reader's destination.
@@ -3662,6 +3668,7 @@ export function Chat({
   // the line. While more is new than is loaded it stays, to say so.
   const [lineSeen] = useState(() => new Told<string | undefined>(undefined))
   const lineAhead = useRef<string>(undefined)
+  const passBy = useRef<(el: HTMLElement) => void>(() => {})
   // He comes in at the line as a rule, so it is taken for seen until it is measured: the bar was made for each such chat
   // and taken away again before the first picture.
   const lineTaken = useRef<string>(undefined)
@@ -3752,7 +3759,7 @@ export function Chat({
     jumping.current++
     if (catchingUp()) awaitsPresent.current = jumping.current
     place.current = undefined
-    setCaughtUp(true)
+    passBy.current(el)
     away.set(false)
     const view = el.getBoundingClientRect().top
     const top = [...el.querySelectorAll<HTMLElement>('[id^="m-"]')].find((n) => n.getBoundingClientRect().bottom > view)
@@ -3896,6 +3903,7 @@ export function Chat({
     // history lands above, nor the hold for that history skip it.
     const end = key === 'End' || (key === 'PageDown' && to >= max - 1)
     if (end) away.set(false)
+    if (key === 'End') passBy.current(el)
     follow.glide(el, key === 'Home' ? 0 : end ? 'end' : to)
   }
 
@@ -4295,8 +4303,9 @@ export function Chat({
   const following = follow.state === 'end' && document.visibilityState === 'visible' && document.hasFocus()
   const isNew = (id: string) => {
     if (heldAt) return !snowflakeGt(heldAt, id)
-    const onReturn = !caughtUp && onEntry.after && onEntry.through && snowflakeGt(id, onEntry.after) && !snowflakeGt(id, onEntry.through)
-    return Boolean(onReturn || (!following && seen && (caughtUp || !unlined.current) && snowflakeGt(id, seen)))
+    const { after, through } = passed ?? (caughtUp ? {} : onEntry)
+    const onReturn = after && through && snowflakeGt(id, after) && !snowflakeGt(id, through)
+    return Boolean(onReturn || (!following && seen && (caughtUp || !unlined.current) && snowflakeGt(id, seen) && !(passed && !snowflakeGt(id, passed.through))))
   }
   // A friend's agent that ran without him is no message to him.
   const unread = entry?.list.filter((m) => isNew(m.id) && !m.friend_job?.line && !over.has(m.id) && hasRow(m, entry.list)
@@ -4307,12 +4316,34 @@ export function Chat({
   // On the way to the newest the list lets go of all before the last page: what is new still began where it did, and is
   // no fewer. The bar said another number and another time for as long as it still stood.
   const began = useRef<{ id: string; count: number; at?: string }>(undefined)
-  const cut = moreNew && began.current && snowflakeGt(unread![0]!.id, began.current.id) && isNew(began.current.id) ? began.current : undefined
+  const outOfReach = (id: string) => Boolean(entry && ((entry.hasMore && snowflakeGt(entry.list[0]?.id, id)) || entry.gaps?.some((g) => snowflakeGt(id, g.after) && snowflakeGt(g.before, id))))
+  const cut = began.current && unread?.length && snowflakeGt(unread[0]!.id, began.current.id) && isNew(began.current.id) && (moreNew || outOfReach(began.current.id)) ? began.current : undefined
   const firstNew = cut?.id ?? unread?.[0]?.id
-  const newCount = Math.max(cut?.count ?? 0, unread?.length ?? 0)
+  // What is not here only the hub can count: with the page he comes in on, else asked for once it is known to stay out.
+  const newAfter = heldAt ? String(BigInt(heldAt) - 1n) : passed?.after ?? ((!caughtUp && onEntry.after) || seen)
+  const inAll = useStore((d) => { const c = d.counted[channel.id]; return c && c.after === newAfter ? c : undefined })
+  useEffect(() => {
+    if (!moreNew || !newAfter || inAll) return
+    const timer = window.setTimeout(() => void store.countNew(channel.id, newAfter).catch(() => {}), COUNT_MS)
+    return () => window.clearTimeout(timer)
+  }, [moreNew, newAfter, inAll])
+  const newCount = Math.max(inAll && firstNew ? inAll.count + unread!.filter((m) => snowflakeGt(m.id, inAll.through)).length : 0, cut?.count ?? 0, unread?.length ?? 0)
   const firstNewAt = cut ? cut.at : firstNew ? byId.get(firstNew)?.timestamp : undefined
   began.current = firstNew ? { id: firstNew, count: newCount, at: firstNewAt } : undefined
-  const wayThere = !moreNew && !veiled && fits('(pointer: coarse)') ? firstNew : undefined
+  const wayThere = !veiled && (passed || (!moreNew && fits('(pointer: coarse)'))) ? firstNew : undefined
+  // He is taken to the newest message. What he glides past on the way he has seen.
+  passBy.current = (el) => {
+    setCaughtUp(true)
+    if (heldAt || !firstNew || (passed && lineSeen.get() !== firstNew)) return
+    const foot = el.getBoundingClientRect().bottom
+    const here = [...el.querySelectorAll<HTMLElement>('.message[id^="m-"]')].findLast((row) => row.getBoundingClientRect().top < foot)?.id.slice(2)
+    const from = snowflakeGt(here, firstNew) ? here! : firstNew, rest = unread!.filter((m) => !snowflakeGt(from, m.id)), through = store.last(channel.id)
+    if (!through || (fromEnd(el) <= NEAR * el.clientHeight && !entry?.gaps?.some((g) => snowflakeGt(g.before, from)))) return setPassed(undefined)
+    const after = String(BigInt(from) - 1n), gone = unread!.length - rest.length
+    began.current = { id: from, count: newCount - gone, at: (rest[0] ?? byId.get(from))?.timestamp }
+    if (inAll) store.setCounted(channel.id, after, inAll.through, inAll.count - gone)
+    setPassed({ after, through })
+  }
   if (wayThere && entering.current && (!drawn.current || entryDrawn.current !== onEntry)) lineSeen.start(lineTaken.current = wayThere)
   const ahead = lineAhead.current = lineTaken.current || wayThere !== lineSeen.get() ? wayThere : undefined
   // A message in view that he marks unread has its line there at once, with no move of the list: the bar blinked over it.
@@ -4327,6 +4358,7 @@ export function Chat({
   })
   const markRead = () => {
     setCaughtUp(true)
+    setPassed(undefined)
     store.markSeen(channel.id)
   }
   const lastOwnerId = list.findLast((m) => m.author.id === state.me.id && !m.local && (m.type === 0 || m.type === 19))?.id
@@ -4568,14 +4600,14 @@ export function Chat({
         {firstNew && !veiled && <While told={lineSeen} is={(id) => id !== firstNew}>
           <div className="new-bar" role="status">
             <button className="new-bar-jump" onClick={() => {
-              if (moreNew) return void jump(firstNew, heldAt ? String(BigInt(heldAt) - 1n) : (!caughtUp && onEntry.after) || seen)
+              if (moreNew || cut) return void jump(firstNew, heldAt ? String(BigInt(heldAt) - 1n) : passed?.after ?? ((!caughtUp && onEntry.after) || seen))
               if (scroller.current?.querySelector(`#m-${firstNew}`)) return void jump(firstNew)
               // A folded run has a visible divider but no individual message row.
               follow.release()
               const line = scroller.current?.querySelector('.new-divider')
               if (line) follow.show(scroller.current!, ...landing(line), () => arrived())
             }}>
-              {newCount}{moreNew ? '+' : ''} new {newCount === 1 && !moreNew ? 'message' : 'messages'} since {firstNewAt ? `${clock(firstNewAt)}${nearDay(firstNewAt) === 'Today' ? '' : ` ${when(firstNewAt)}`}` : 'you were last here'}
+              {numberText(newCount)}{moreNew && !inAll ? '+' : ''} new {newCount === 1 && !moreNew ? 'message' : 'messages'} since {firstNewAt ? `${clock(firstNewAt)}${nearDay(firstNewAt) === 'Today' ? '' : ` ${when(firstNewAt)}`}` : 'you were last here'}
             </button>
             <button className="new-bar-read" onClick={markRead}>
               {W.markAsRead}
@@ -4652,7 +4684,10 @@ export function Chat({
           if (end && was !== 'end') {
             // Not when a change that is still to be seen to brought him there (fitted): it goes by where the rows stood.
             if (go.current?.tall === content.current?.offsetHeight) noteLast(el)
-            if (document.hasFocus()) setCaughtUp(true)
+            if (document.hasFocus()) {
+              setCaughtUp(true)
+              if (passed && lineSeen.get() === firstNew) setPassed(undefined)
+            }
           }
           readVisibleEnd()
           if (end && list.length > 2 * KEEP_AT_BOTTOM) trimming.current ||= window.setTimeout(() => letGo.current(), 300)
