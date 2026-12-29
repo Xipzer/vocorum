@@ -79,8 +79,8 @@ test.skipIf(!ready)("a computer: it is in the small card, long ones scroll in it
     await card.locator('.profile-bio').waitFor()
     expect(await card.locator('.profile-bio').evaluate((el) => [el.clientHeight, el.scrollHeight > 1000])).toEqual([144, true])
     await words(BIO)
+    // The list is there again by itself.
     await p.reload()
-    await members()
     await rows.filter({ hasText: 'owner' }).first().click()
     expect(await bio(p, '.profile-sheet')).toEqual({ ...READ, wide: false })
     await p.keyboard.press('Escape')

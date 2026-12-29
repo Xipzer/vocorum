@@ -120,7 +120,7 @@ test.skipIf(!ready)('a machine and its Discord bot are one member, in the bot\'s
     const put = await p.evaluate(() => fetch('/client/machines/workstation/color', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ color: 0xb500ff }) }).then((r) => r.status))
     expect(put).toBe(200)
     await p.reload()
-    await openMembers(p)
+    await p.locator('.side-panel .member').first().waitFor()
     await expect.poll(async () => (await members(p)).find((m) => m.name === 'Workstation PC')?.color, { timeout: 5000 }).toBe('rgb(181, 0, 255)')
     expect(await head(p)).toEqual(['Workstation PC', 'rgb(181, 0, 255)'])
     // Settings, Devices: the machine's colour is there to change.
