@@ -2800,6 +2800,8 @@ export type MemberRow = { key: string; user: HubState['users'][number]; machine?
 const memberOrder = new Intl.Collator(undefined, { sensitivity: 'base', numeric: true })
 /** The name every list of people gives a row: a machine's own bot is that machine. */
 export const memberName = (r: MemberRow, machineName: (machine: string) => string) => (r.machine ? machineName(r.machine.machine) : (r.user.global_name ?? r.user.username))
+/** Every list of people goes by the names it shows, after a machine and its bot are one row. */
+export const byMemberName = (machineName: (machine: string) => string) => (a: MemberRow, b: MemberRow) => memberOrder.compare(memberName(a, machineName), memberName(b, machineName))
 export function memberRows(state: HubState, channel: Channel | undefined, presence: Record<string, Presence>, participants?: ReadonlySet<string>) {
   const rows = withMachines(state, peopleIn(state, channel).filter(u => !participants || participants.has(u.id)), presence, participants && channel)
   const side = (r: MemberRow) => r.machine ? r.machine.online ? 'Online' : 'Offline' : memberGroup(shownStatus(state, r.user, presence), r.user.id)
@@ -3047,10 +3049,9 @@ export function MembersPanel({ channelId, onClose }: { channelId: string; onClos
     setOpened(null)
     setSheet(null)
   }
-  // Sort the names actually shown, after merging each machine with its bot.
   // The role and online groups below inherit this order without changing counts.
   const label = (r: MemberRow) => memberName(r, machineName)
-  rows.sort((a, b) => memberOrder.compare(label(a), label(b)))
+  rows.sort(byMemberName(machineName))
   const render = (r: MemberRow) => {
     if (!r.machine) return row(r.user)
     const u = r.user

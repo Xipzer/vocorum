@@ -21,7 +21,7 @@ import { TextRow, wordsOf } from './copy-menu.tsx'
 import { CHANNEL_TABS as CHANNEL_ORDER, EMPTY, FileRows, hasOf as findsHas, LinkRows, MediaGrid, ResultPages, SearchPaging, tilesOf, useFinds, useMediaSearch, useResultAuthor } from './Finds.tsx'
 import { SearchFilters, filterValue, hasSearchWords, searchPlaces, searchWords } from './SearchFilters.tsx'
 import { Empty } from './Empty.tsx'
-import { memberGroup, memberName, memberStatus, Panel, Snippet, RosterNote, useThreadRoster, UNKNOWN_SIDES, useWhere, when, withMachines, type Jump, type MemberRow } from './Panels.tsx'
+import { byMemberName, memberGroup, memberName, memberStatus, Panel, Snippet, RosterNote, useThreadRoster, UNKNOWN_SIDES, useWhere, when, withMachines, type Jump, type MemberRow } from './Panels.tsx'
 import { PanelTabs, revealTab } from './PanelTabs.tsx'
 import { STATUS_TEXT } from './Status.tsx'
 import { messageAuthorColor, peopleIn } from './scope.ts'
@@ -231,7 +231,7 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
   // since who wrote here may have left.
   const left = Boolean(channel && state?.left_threads?.includes(channel.id))
   const { ids: roster, retry: readRoster } = useThreadRoster(inThread && tab === 'members' ? channel!.id : undefined, left)
-  const matchedPeople = (state ? byAuthor(withMachines(state, inThread ? people.filter(u => roster?.has(u.id)) : people, presence, inThread && channel ? channel : undefined)) : []).filter((r) => like(`${memberName(r, machineName)} ${r.user.global_name ?? ''} ${r.user.username}`))
+  const matchedPeople = (state ? byAuthor(withMachines(state, inThread ? people.filter(u => roster?.has(u.id)) : people, presence, inThread && channel ? channel : undefined)) : []).filter((r) => like(`${memberName(r, machineName)} ${r.user.global_name ?? ''} ${r.user.username}`)).sort(byMemberName(machineName))
   const memberCards = state && tab === 'members' && !desktop
     ? matchedPeople.slice(0, 100).map(r => ({ r, st: memberStatus(state, r, presence) }))
     : []

@@ -4,7 +4,12 @@
 // Synthetic presence on a test hub; the phone opened as the iPhone app, Discord Dark, both engines.
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { engine, ready, startFold, type Fold } from './fold-kit.ts'
+import { rewriteState } from './helpers.ts'
 import { pairedEvents } from './paired-events.ts'
+
+type Named = { username: string; global_name?: string | null }
+const shown = (u: Named) => u.global_name ?? u.username
+const byName = (a: string, b: string) => a.localeCompare(b, undefined, { sensitivity: 'base' })
 
 let f: Fold
 beforeAll(async () => {
@@ -20,6 +25,8 @@ test.skipIf(!ready)("a phone: a bot on two machines is one row in Search's Membe
   try {
     // WebKit gets the hub's live events through the paired socket (paired-events.ts).
     if (engine === 'webkit') await pairedEvents(f, p)
+    // The hub lists people as they came; here the last name is first.
+    await rewriteState(p, (state) => ({ ...state, users: [...state.users].sort((a: Named, b: Named) => byName(shown(b), shown(a))) }))
     await f.go(p, `#/c/${f.demo.website.id}`)
     await p.locator('.chat-header').filter({ visible: true }).first().waitFor()
     const bot = await p.evaluate(() => fetch('/client/state').then((r) => r.json()).then((s: { users: Array<{ id: string; username: string; bot?: boolean; global_name?: string | null }> }) => s.users.find((u) => u.bot && u.username.toLowerCase() === 'kimaki')!))
@@ -35,6 +42,10 @@ test.skipIf(!ready)("a phone: a bot on two machines is one row in Search's Membe
     const listed = await rows()
     expect(listed.filter((n) => /workstation|laptop/i.test(n))).toEqual([])
     expect(listed.filter((n) => n === name)).toHaveLength(1)
+    // Those who are here by the names they are shown with, as in the list of a chat's members.
+    expect(listed.length).toBeGreaterThan(1)
+    const here = await p.locator('.search-panel .member-card').filter({ visible: true }).first().locator('.member .member-line > b').allInnerTexts()
+    expect(here).toEqual([...here].sort(byName))
     await p.locator('.search-panel .member-card .member', { hasText: name }).first().tap()
     expect(await p.locator('.search-panel input').first().inputValue()).toBe(`from:${bot.username} `)
   } finally { await p.context().close() }
