@@ -497,11 +497,13 @@ test('a machine reports its Kimaki routines; the hub shows them read-only and re
   const routine = (id: string, extra: Record<string, unknown> = {}) => ({ id, prompt: 'Weekly report', schedule: '0 9 * * 1 (UTC)', channel_id: '920000000000000031', thread_id: null, agent: 'build', model: 'provider/model', next_run: '2026-11-30T09:00:00.000Z', status: 'active', ...extra })
   expect((await fetch(`${t.hub.localUrl}/hub/mirror/routines`, { method: 'PUT', headers: { authorization: `Bot ${token}`, 'content-type': 'application/json' }, body: JSON.stringify({ routines: 'no' }) })).status).toBe(400)
   const send = (routines: unknown[]) => fetch(`${t.hub.localUrl}/hub/mirror/routines`, { method: 'PUT', headers: { authorization: `Bot ${token}`, 'content-type': 'application/json' }, body: JSON.stringify({ routines }) })
-  expect(await (await send([routine('7'), routine('8', { channel_id: null, thread_id: '930000000000000031' }), routine('9', { channel_id: '999999999999999999' }), routine('10', { thread_id: '939999999999999999' })])).json()).toEqual({ machine: 'desktop', routines: 4 })
+  expect(await (await send([routine('7', { title: ' Weekly report\n of the shop ' }), routine('8', { channel_id: null, thread_id: '930000000000000031' }), routine('9', { channel_id: '999999999999999999' }), routine('10', { thread_id: '939999999999999999' })])).json()).toEqual({ machine: 'desktop', routines: 4 })
   let listed = (await phone.json('/client/routines')).machines.find((m: { machine: string }) => m.machine === 'desktop')
   // A routine in a channel nobody here can see is not shown.
   // A thread the hub never mirrored falls back to the routine's channel.
   expect(listed.routines.map((r: { id: string }) => r.id)).toEqual(['7', '8', '10'])
+  // What it does, for a person: one line, or null from a Kimaki that does not say.
+  expect(listed.routines.map((r: { title: string | null }) => r.title)).toEqual(['Weekly report of the shop', null, null])
   expect(listed.routines[0]).toMatchObject({ prompt: 'Weekly report', schedule: '0 9 * * 1 (UTC)', next_run: '2026-11-30T09:00:00.000Z' })
   await send([routine('8', { channel_id: null, thread_id: '930000000000000031' })])
   listed = (await phone.json('/client/routines')).machines.find((m: { machine: string }) => m.machine === 'desktop')

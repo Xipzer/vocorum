@@ -1097,6 +1097,7 @@ test.skipIf(!ready)('Kimaki routines show in Scheduled, read-only, under their m
   const p = await page.context().newPage()
   await p.route('**/client/routines', (r) => r.fulfill({ json: { machines: [{ machine: 'workstation', updated_at: Date.now(), routines: [
     { id: 'k1', prompt: 'Run the weekly test suite and summarise failures', schedule: '0 9 * * 1 (UTC)', channel_id: demo.kimaki.id, thread_id: null, agent: 'build', model: null, next_run: new Date(Date.now() + 86_400_000).toISOString(), status: 'active' },
+    { id: 'k2', prompt: 'Read routines/links.md and follow it.', title: 'Look for dead links', schedule: '0 7 * * * (UTC)', channel_id: demo.kimaki.id, thread_id: null, agent: 'build', model: null, next_run: new Date(Date.now() + 80_000_000).toISOString(), status: 'active' },
   ] }] } }))
   await visit(p, `${origin}/#/c/${demo.kimaki.id}`)
   await openDashboardTab(p, 'Scheduled')
@@ -1104,6 +1105,10 @@ test.skipIf(!ready)('Kimaki routines show in Scheduled, read-only, under their m
   const row = p.locator('.reminder-row.routine', { hasText: 'weekly test suite' })
   await row.waitFor()
   await expect(row.locator('.reminder-cancel').count()).resolves.toBe(0)
+  // What it does, where its Kimaki says so; the words its agent gets are under the pointer.
+  const named = p.locator('.reminder-row.routine .reminder-text', { hasText: 'Look for dead links' })
+  await named.waitFor()
+  await expect(named.getAttribute('title')).resolves.toBe('Read routines/links.md and follow it.')
   await p.getByText('Ask your agent to change one.').waitFor()
   await p.close()
 }, 60_000)

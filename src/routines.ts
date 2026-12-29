@@ -11,6 +11,8 @@ import type { Hub } from './hub.ts'
 export type Routine = {
   id: string
   prompt: string
+  /** What it does, for a person: its own name, or that of the file its prompt sends the agent to. */
+  title: string | null
   schedule: string
   channel_id: string | null
   thread_id: string | null
@@ -43,6 +45,7 @@ export class Routines {
       return {
         id: routineId,
         prompt: typeof r['prompt'] === 'string' ? r['prompt'] : '',
+        title: text(r['title'], 200)?.replace(/\s+/g, ' ').trim().slice(0, 100) || null,
         schedule: text(r['schedule'], 200) ?? '',
         channel_id: id(r['channel_id']),
         thread_id: id(r['thread_id']),

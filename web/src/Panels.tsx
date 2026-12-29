@@ -2231,7 +2231,7 @@ export function ScheduledPanel({ channelId, opening, onClose, onOpen, onJump }: 
               return (
                 <TextRow key={r.id} says={() => justText(r.prompt)} className={`reminder-row routine${state === 'paused' ? ' paused' : broken ? ' flagged' : ''}`} data-edge={broken ? 'failed' : undefined}>
                   <button className="reminder-main planned" data-opens={target} onClick={() => target && onOpen(target)} disabled={!target}>
-                    <Planned icon={r.schedule.startsWith('at ') ? 'clock' : 'repeat'} text={r.prompt} whole={r.prompt}>
+                    <Planned icon={r.schedule.startsWith('at ') ? 'clock' : 'repeat'} text={r.title || r.prompt} whole={r.prompt}>
                       {state && <span className="routine-state">{state === 'paused' && <Icon name="pause" size={10} />}{state}</span>}
                       {Number.isFinite(next) ? <time dateTime={new Date(next).toISOString()}>{remindTime(next)}</time> : <span>{cadence(r.schedule)}</span>}
                       {!channelId && target && <span className="reminder-where" dir="auto">{where(target)}</span>}
