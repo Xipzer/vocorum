@@ -486,6 +486,13 @@ test.skipIf(!ready)('the line breaks: the talk stays on his screen, says that it
     const hub = route.connectToServer()
     route.onMessage((m) => { if (typeof m !== 'string') line.sound++; hub.send(m) })
   })
+  const events: Array<import('playwright-core').WebSocketRoute> = []
+  await context.routeWebSocket(/\/client\/events/, (route) => {
+    if (away) return void route.close({ code: 1011 })
+    route.connectToServer()
+    events.push(route)
+  })
+  await page.reload()
   const { face } = await talkTo(page)
   await expect.poll(() => lines[0]?.sound ?? 0, { timeout: 10_000 }).toBeGreaterThan(20)
   await face.tap()
@@ -497,6 +504,12 @@ test.skipIf(!ready)('the line breaks: the talk stays on his screen, says that it
   await lines[0]!.route.close({ code: 1011 })
   await expect.poll(() => state.textContent(), { timeout: 5000 }).toBe('ReconnectingWhat you say is kept')
   expect(hub.voice.talkOwner(demo.thread.id)).toBeDefined()
+  // The app's own notice of it would lie over the buttons of the call.
+  for (const line of events) await line.close({ code: 1011 })
+  await context.setOffline(true)
+  await page.waitForTimeout(5000)
+  expect(await page.locator('.offline-notice').count()).toBe(0)
+  await context.setOffline(false)
   away = false
   await expect.poll(() => lines.length, { timeout: 8000 }).toBe(2)
   expect(new URL(lines[1]!.url).searchParams.get('back')).toBe(new URL(lines[0]!.url).searchParams.get('line'))

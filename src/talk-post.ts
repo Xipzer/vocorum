@@ -18,6 +18,9 @@
 // left out (voice.ts hasRead); the rest goes to that thread's bot with this one message (`obligation.with.unheard`,
 // docs/delivery.md), and to nobody who reads the chat.
 //
+// The answer has `away` where nobody answers him now, and why: "Desk is asleep or off". That comes to the bot as TALK_AWAY
+// {channel_id, why} where it is found out later, and with why: null once the computer is back.
+//
 // `line`: this Talk reads an answer aloud up to a line with --- alone. The bot is told the same way.
 
 import type http from 'node:http'
@@ -64,7 +67,8 @@ export async function postSpoken(hub: Hub, req: http.IncomingMessage, machine: s
     sql: 'INSERT OR IGNORE INTO talk_posts (message_id, channel_id, user_id, device_id, machine, at) VALUES (?, ?, ?, ?, ?, ?)',
     args: [message.id, channelId, userId, device.id, machine, Date.now()],
   })
-  return message
+  const away = await hub.voice.nobody(channelId)
+  return away ? { ...message, away } : message
 }
 
 function notHeard(value: unknown): Array<{ id: string; from: string }> {

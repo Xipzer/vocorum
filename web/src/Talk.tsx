@@ -10,12 +10,14 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { api, type Channel, type HubState, type Message } from './api.ts'
 import { avatarSrc, machinePicture } from './Avatar.tsx'
+import { saysAwayItself } from './hub-away.ts'
 import { CallBubble, useHoldPress } from './CallBubble.tsx'
+import { awayLine, useComputer } from './computer-away.ts'
 import type { CallBubbleAction, CallBubbleSpec } from './extensions.tsx'
 import { saidAlone } from './failure.ts'
 import { Icon } from './icons.tsx'
 import { useBackEntry, useModal } from './layers.ts'
-import { agentName, authorName, machineOf, store, useStore } from './store.ts'
+import { agentName, authorName, machineOf, store, useAwayMachine, useStore } from './store.ts'
 import { moved } from './motion.ts'
 import { usePicture } from './picture.ts'
 import { leave as leaveLayer } from './text.ts'
@@ -119,6 +121,8 @@ function useTalkCall(state: HubState) {
   const thread = id ? (state.threads.find((c) => c.id === id) ?? state.channels.find((c) => c.id === id)) : undefined
   // Whom he called: a machine's agent by the machine's name and picture, as its messages show it.
   const machine = useStore((d) => machineOf(d.state, thread))
+  const gone = useAwayMachine(id ?? '')
+  useComputer(gone)
   if (id && began?.id !== id) began = { id, after: messages.at(-1)?.id ?? null }
   if (!id) {
     began = null
@@ -140,6 +144,7 @@ function useTalkCall(state: HubState) {
     deaf: voice.deaf,
     listenOnly: voice.listenOnly,
     after: began?.after,
+    away: gone && awayLine(gone),
   })
   const agent = view.agentId ? state.users.find((u) => u.id === view.agentId) : undefined
   // A bot no longer listed goes by the name its messages carry.
@@ -299,6 +304,9 @@ function TalkScreen({ call, ended, circle, onClose: closed, onThread }: { call: 
   useModal(root, onClose, { hold: true })
   useBackEntry(true, onClose)
   useLayoutEffect(() => first.current?.focus({ preventScroll: true }), [])
+  // It says so in its own words, and the notice of it would lie over its buttons.
+  const again = voice.status === 'connecting' && voice.since !== null
+  useLayoutEffect(() => (again ? saysAwayItself() : undefined), [again])
   const mic = micAction(voice)
   const speaker = speakerAction(voice)
   return createPortal(
@@ -339,12 +347,12 @@ function TalkScreen({ call, ended, circle, onClose: closed, onThread }: { call: 
 // For a screen reader: the call's lasting states once each (not its every breath: Listening and
 // Hearing you come and go with each pause), and each turn once it is whole: what it heard, then the
 // reply when it has ended. The captions themselves are read in place, not spoken again as they grow.
-const STEADY = new Set(['Connecting', 'Reconnecting', 'Getting ready', 'It does not hear you', 'On hold', 'Muted', 'Speaker off', 'No microphone'])
+const STEADY = new Set(['On hold', 'Muted', 'Speaker off', 'No microphone'])
 function Spoken({ view, agent }: { view: TalkView; agent: string }) {
   const turn = view.said && view.ended ? `${agent}: ${view.said}` : view.heard ? `You: ${view.heard}` : ''
   return (
     <>
-      <p className="visually-hidden" aria-live="polite">{STEADY.has(view.label) ? `${view.label}${view.sub ? `. ${view.sub}` : ''}` : ''}</p>
+      <p className="visually-hidden" aria-live="polite">{view.phase === 'offline' || STEADY.has(view.label) ? `${view.label}${view.sub ? `. ${view.sub}` : ''}` : ''}</p>
       <p className="visually-hidden" aria-live="polite">{turn}</p>
     </>
   )
@@ -352,14 +360,16 @@ function Spoken({ view, agent }: { view: TalkView; agent: string }) {
 
 function Words({ view, agent }: { view: TalkView; agent: string }) {
   if (!view.heard && !view.said) return <div className="talk-stage-words" />
+  // Nobody is at work on it while the line or the agent's computer is away.
+  const unanswered = view.open || (!view.said && view.phase === 'offline')
   return (
     <div className="talk-stage-words">
       <div className={`figure-words${view.open ? ' open' : ''}`}>
         <b>You</b>
         <Tail>{view.heard ?? ''}</Tail>
-        {/* Its name, unseen, keeps his words where they stand once they are sent. */}
-        <b style={view.open ? { visibility: 'hidden' } : undefined}>{agent}</b>
-        {!view.open && <Tail>{view.said ? <p className="talk-said" dir="auto">{view.said}</p> : <small><WaitLine>{view.phase === 'working' ? 'Working' : 'Preparing a reply'}</WaitLine></small>}</Tail>}
+        {/* Its name, unseen, keeps his words where they stand once they are answered. */}
+        <b style={unanswered ? { visibility: 'hidden' } : undefined}>{agent}</b>
+        {!unanswered && <Tail>{view.said ? <p className="talk-said" dir="auto">{view.said}</p> : <small><WaitLine>{view.phase === 'working' ? 'Working' : 'Preparing a reply'}</WaitLine></small>}</Tail>}
       </div>
     </div>
   )

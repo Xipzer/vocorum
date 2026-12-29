@@ -31,6 +31,14 @@ test('after "Let me look." it is still at work, until its run ends', () => {
   expect(talkView({ ...base, messages: [...messages, msg(AGENT, 'Three.'), msg(AGENT, '-# *main ⋅ 9s ⋅ m*')] })).toMatchObject({ phase: 'ready', label: 'Listening' })
 })
 
+test('while the computer of the agent is away he is told, once he waits for it', () => {
+  const messages = [msg(ME, 'What is the plan?', { talk: true })], away = 'Desk is asleep or off'
+  expect(talkView({ ...base, messages, away })).toMatchObject({ phase: 'offline', label: away, sub: 'It answers when it is back' })
+  expect(talkView({ ...base, messages: [...messages, msg(AGENT, 'Let me look.')], away }).label).toBe(away)
+  expect(talkView({ ...base, messages, away, meSpeaking: true }).label).toBe('Hearing you')
+  expect(talkView({ ...base, messages: [], away }).label).toBe('Listening')
+})
+
 test('a run that could not go on is over, and says why', () => {
   const messages = [msg(ME, 'What is the plan?', { talk: true }), msg(AGENT, '-# *using some/model ⋅ build*'), msg(AGENT, '-# ✗ Free usage limit reached. Connect a provider.')]
   expect(talkView({ ...base, messages })).toMatchObject({ phase: 'ready', ended: true, said: 'It could not go on: Free usage limit reached. Connect a provider.' })

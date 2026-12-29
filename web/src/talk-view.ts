@@ -28,6 +28,8 @@ export type TalkInput = {
   hears?: 'yes' | 'opens' | 'soon' | 'not'
   /** What he has said that is not sent yet, and whether he holds it open. */
   open?: { text: string; held: boolean } | null
+  /** Why nobody answers now: "Desk is asleep or off" (computer-away.ts). */
+  away?: string | null
   // The thread's newest message when this talk began: his turns before it were another talk's.
   after?: string | null
 }
@@ -96,6 +98,7 @@ export function talkView(i: TalkInput): TalkView {
   }
   if (i.botSpeaking) return { ...base, phase: 'speaking', label: 'Speaking', sub: i.deaf ? 'Your speaker is off' : null }
   if (i.meSpeaking && !i.mute && !i.listenOnly) return { ...base, phase: 'listening', label: 'Hearing you', sub: null }
+  if (waiting && i.away) return { ...base, phase: 'offline', label: i.away, sub: 'It answers when it is back' }
   // Also after "Let me look.": it is at work until its run ends.
   if (waiting) return { ...base, phase: steps || said ? 'working' : 'thinking', label: steps || said ? 'Working' : 'Thinking', sub: steps ? `${steps} step${steps === 1 ? '' : 's'}` : null }
   if (i.deaf) return { ...base, phase: 'muted', label: 'Speaker off', sub: 'You will not hear the reply' }

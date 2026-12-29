@@ -2,9 +2,10 @@
 
 import http from 'node:http'
 import net from 'node:net'
+import { Client, GatewayIntentBits, type TextBasedChannel } from 'discord.js'
 import { expect, onTestFinished, test } from 'vitest'
 import { postTurn } from '../src/talk/bot.ts'
-import { answers, bot, ears, earsClosed, FOOTER, HIS_FOOTER, messages, posted, said, says, t, talk, thread, wait, waits } from './talk-bot-kit.ts'
+import { agent, answers, bot, deskToken, ears, earsClosed, FOOTER, HIS_FOOTER, messages, posted, said, says, t, talk, thread, wait, waits } from './talk-bot-kit.ts'
 import { waitFor } from './helpers.ts'
 
 const mine = async (from: string) => (await messages()).filter((m) => m.author.id === t.config.ownerUserId && m.content.startsWith(from)).map((m) => m.content)
@@ -161,7 +162,7 @@ test('the hub restarts just as his turn is sent: it is sent once that is back, a
   const sent = postTurn({ hub: `http://127.0.0.1:${port}`, token: 'x' }, { threadId: '1', userId: '2' }, 'Paint it.', [], '6')
   await wait(1200)
   hub.listen(port, '127.0.0.1')
-  expect(await sent).toBe('7')
+  expect(await sent).toEqual({ id: '7' })
   expect(asked).toBe(3)
   // One that says no without having been away means it.
   asked = 0
@@ -181,6 +182,58 @@ test('the voice of the bot is cut off, and the library waits for good: it comes 
     says('roof.')
     await posted('Mend the roof.')
   } finally {
+    await room.leave()
+  }
+}, 60_000)
+
+test('the computer of the agent is asleep, before he asks or while he waits: he hears it once, and again only after it was back', async () => {
+  const { hub } = t, states = hub.computerStates as unknown as { firstMs: number; why?: string; away(machine: string): object }
+  const { firstMs, away } = states, { machineIn } = hub.inbox
+  states.firstMs = 40
+  states.away = () => ({ why: 'asleep', since: null })
+  hub.inbox.machineIn = async () => ({ machine: 'desk-pc', guildId: null })
+  const its = 'Desk-pc is asleep or off.', heard = () => said.filter((x) => x.includes('asleep')).length
+  const back = async (client: Client) => {
+    await client.login(deskToken)
+    await waitFor(() => (bot as unknown as { rooms: Map<string, { away: string | null }> }).rooms.get(thread)!.away === null)
+  }
+  const room = await talk('&line=thirteenth')
+  try {
+    // One that is only gone for a moment is not told of.
+    says('Count the pots.')
+    await posted('Count the pots.')
+    await wait(500)
+    expect(heard()).toBe(0)
+    await agent.destroy()
+    await waitFor(() => heard() === 1)
+    expect(said.join(' ')).toContain(`${its} It answers when it is back.`)
+    // Nobody hears the name of a computer that he may not see.
+    expect(await hub.voice.nobody(thread)).toBe(its.slice(0, -1))
+    const { visibleMachines } = hub
+    hub.visibleMachines = async () => new Set(['attic'])
+    expect(await hub.voice.nobody(thread)).toBe(null)
+    hub.visibleMachines = visibleMachines
+    await wait(2500)
+    says('And the lids.')
+    await posted('And the lids.')
+    await wait(500)
+    expect(heard()).toBe(1)
+    const next = new Client({ intents: [GatewayIntentBits.Guilds], rest: { api: `${hub.localUrl}/api`, version: '10' } })
+    await back(next)
+    await wait(1000)
+    for (const text of ['Nine pots.', HIS_FOOTER]) await ((await next.channels.fetch(thread)) as TextBasedChannel & { send(text: string): Promise<unknown> }).send(text)
+    await waitFor(() => said.includes('Nine pots.'))
+    // He asks nothing: there is nothing to tell. Then he does.
+    await next.destroy()
+    await wait(1500)
+    expect(heard()).toBe(1)
+    says('And the spoons?')
+    await posted('And the spoons?')
+    await waitFor(() => heard() === 2)
+    await back(agent)
+  } finally {
+    Object.assign(states, { firstMs, away })
+    hub.inbox.machineIn = machineIn
     await room.leave()
   }
 }, 60_000)

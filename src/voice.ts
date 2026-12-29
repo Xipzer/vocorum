@@ -152,7 +152,7 @@ export class VoiceRooms {
   private rechecking: Promise<void> | null = null
   private changedAgain = false
   // Open talk rooms: the thread, and the person whose room it is.
-  private talkRooms = new Map<string, { userId: string; guildId: string; seen: Set<string>; readTo: bigint; deaf: { hears: Hears; until: number } | null; away: Away | null; /** Since when he was not heard. */ unheard: number | null; /** Of the lines he had in it, what came and went on each. */ lines: Map<string, Pick<Connection, 'got' | 'said'>> }>()
+  private talkRooms = new Map<string, { userId: string; guildId: string; seen: Set<string>; readTo: bigint; deaf: { hears: Hears; until: number } | null; away: Away | null; /** Since when he was not heard. */ unheard: number | null; /** Of the lines he had in it, what came and went on each. */ lines: Map<string, Pick<Connection, 'got' | 'said'>>; /** Why nobody answers in it, as the Talk bot was told. */ nobody?: string | null }>()
   // Lines he left as he went on elsewhere, or began anew: one that comes back late from under a bridge opens nothing.
   private over = new Set<string>()
   // The Talk bot's user (hub.ts sets it from the bots), or none.
@@ -510,6 +510,31 @@ export class VoiceRooms {
     for (const token of this.talkTokens()) this.hub.twin.sendToGatewayToken(token, 'TALK_LINE', { channel_id: c.channelId, user_id: c.userId, there, held: c.holds, missed: ms })
   }
 
+  /** Why nobody answers in this talk now: the computer of its agent is asleep, off or without it. */
+  private async nobodyIn(channelId: string): Promise<string | null> {
+    const userId = this.talkRooms.get(channelId)?.userId, { machine } = await this.hub.inbox.machineIn(channelId)
+    const why = userId && machine ? await this.hub.computerStates.gone(machine) : null
+    // It names the computer, which not everyone may know of who may read the thread.
+    return why && (await this.hub.visibleMachines(userId!)).has(machine!.toLowerCase()) ? why : null
+  }
+
+  /** The same, for the Talk bot's own question: it is not told again. */
+  async nobody(channelId: string) {
+    const room = this.talkRooms.get(channelId), why = await this.nobodyIn(channelId)
+    if (room && why) room.nobody = why
+    return why
+  }
+
+  /** To the Talk bot, once a computer that came or went was looked at. */
+  async tellAway() {
+    for (const [channelId, room] of this.talkRooms) {
+      const why = await this.nobodyIn(channelId)
+      if (this.talkRooms.get(channelId) !== room || why === (room.nobody ?? null)) continue
+      room.nobody = why
+      for (const token of this.talkTokens()) this.hub.twin.sendToGatewayToken(token, 'TALK_AWAY', { channel_id: channelId, why })
+    }
+  }
+
   private ended(c: Connection) {
     if (!c.line) return
     this.over.add(c.line)
@@ -567,7 +592,7 @@ export class VoiceRooms {
   private openTalk(c: Connection) {
     const lines = this.talkRooms.get(c.channelId)?.lines ?? new Map<string, Connection>()
     lines.set(c.line, c)
-    this.talkRooms.set(c.channelId, { userId: c.userId, guildId: c.guildId!, lines, seen: new Set(), readTo: 0n, deaf: this.talkRooms.get(c.channelId)?.deaf ?? null, away: this.talkRooms.get(c.channelId)?.away ?? null, unheard: this.talkRooms.get(c.channelId)?.unheard ?? null })
+    this.talkRooms.set(c.channelId, { userId: c.userId, guildId: c.guildId!, lines, seen: new Set(), readTo: 0n, deaf: this.talkRooms.get(c.channelId)?.deaf ?? null, away: this.talkRooms.get(c.channelId)?.away ?? null, unheard: this.talkRooms.get(c.channelId)?.unheard ?? null, nobody: this.talkRooms.get(c.channelId)?.nobody ?? null })
     // Told each time: a device that lost its hub waits for it.
     if (this.talkRooms.get(c.channelId)!.deaf || !this.talkBot || this.listens(c.channelId)) this.tellHears(c.channelId)
     else this.isAway(c.channelId)

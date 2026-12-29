@@ -544,8 +544,8 @@ test('each turn tells that what stands under a line is not said', async () => {
   await new Promise<void>((resolve) => hub.listen(0, '127.0.0.1', resolve))
   try {
     const at = { hub: `http://127.0.0.1:${(hub.address() as AddressInfo).port}`, token: 'x' }
-    expect(await postTurn(at, { threadId: '1', userId: '2' }, 'Go on')).toBe('7')
-    expect(await postTurn(at, { threadId: '1', userId: '2' }, 'and on', [], '7')).toBe('7')
+    expect(await postTurn(at, { threadId: '1', userId: '2' }, 'Go on')).toEqual({ id: '7' })
+    expect(await postTurn(at, { threadId: '1', userId: '2' }, 'and on', [], '7')).toEqual({ id: '7' })
     expect(bodies).toMatchObject([{ content: 'Go on', line: true }, { content: 'and on', line: true, joins: '7' }])
   } finally {
     hub.close()

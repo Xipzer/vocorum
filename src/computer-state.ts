@@ -7,6 +7,7 @@
 import os from 'node:os'
 import type { Hub } from './hub.ts'
 import { tailscale } from './platform.ts'
+import { machineTitleOf } from './alert-face.ts'
 
 export type AwayWhy = 'stopped' | 'asleep'
 /** `since`: when its agent was heard last, in milliseconds; null where the hub never heard it. */
@@ -61,6 +62,22 @@ export class ComputerStates {
     return { why: on === undefined ? null : on ? 'stopped' : 'asleep', since: this.hub.queues.lastHeard(name) }
   }
 
+  /** The same in words, with no full stop. */
+  async says(machine: string) {
+    const name = await machineTitleOf(this.hub, machine), { why } = this.away(machine)
+    return why === 'asleep' ? `${name} is asleep or off` : why === 'stopped' ? `The agent on ${name} has stopped` : `${name} is offline`
+  }
+
+  /** What there is to say of it, as `says` has it: nothing where its agent is here, or only goes for a moment. */
+  async gone(machine: string): Promise<string | null> {
+    const settled = !this.stopped && !this.looking && this.since === null, name = machine.toLowerCase()
+    return settled && !this.connected().has(name) && !this.hub.carried.holds(machine) ? this.says(machine) : null
+  }
+
+  private connected() {
+    return new Set([...this.hub.twin.connectedGatewayTokens()].map((key) => this.hub.botTokens.get(key)?.toLowerCase()))
+  }
+
   isHere(machine: string) {
     const name = machine.toLowerCase(), node = this.node(name)
     // Two computers can bear one name; then only the hub's own folder tells which is this.
@@ -101,6 +118,7 @@ export class ComputerStates {
       this.since = null
       void this.look().catch((error) => (console.error('[computers]', error), false)).then((more) => {
         this.looking = false
+        if (!this.again) void this.hub.voice.tellAway().catch((error) => console.error('[voice]', error))
         if (this.again) this.lookIn(this.firstMs)
         else if (more) this.lookIn(this.everyMs)
       })
@@ -110,7 +128,7 @@ export class ComputerStates {
 
   // Whether there is a computer to ask again.
   private async look(): Promise<boolean> {
-    const connected = new Set([...this.hub.twin.connectedGatewayTokens()].map((key) => this.hub.botTokens.get(key)?.toLowerCase()))
+    const connected = this.connected()
     const known = new Set([...this.hub.botTokens.values()].map((machine) => machine.toLowerCase()))
     const gone = this.hub.queues.machineNodes().filter((n) => n.tailnet_dns && known.has(n.machine) && !connected.has(n.machine) && !this.isHere(n.machine))
     if (gone.length && !this.hub.events.connections().length) return true

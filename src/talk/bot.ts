@@ -68,6 +68,9 @@ type Room = {
   live: LiveReply | null
   lived: LiveReply[]
   posted: boolean
+  /** Why nobody answers him: the hub has said it, and once he has asked something he hears it. */
+  away: string | null
+  toldAway: boolean
   /** The run whose answer was written last, and the one his turn stopped. */
   run: string | null
   stopped: string | null
@@ -159,6 +162,11 @@ export class TalkBot {
         const { channel_id, user_id, there, held, missed } = p.d as { channel_id: string; user_id: string; there: boolean; held: boolean; missed: number }
         const room = this.rooms.get(channel_id)
         if (room?.userId === user_id) there ? room.loop.lineBack(held, missed) : room.loop.lineBroke()
+      }
+      if (p.t === 'TALK_AWAY' && p.d) {
+        const { channel_id, why } = p.d as { channel_id: string; why: string | null }
+        const room = this.rooms.get(channel_id)
+        if (room) this.onAway(room, why)
       }
       if (p.t === 'THREAD_ANSWER' && p.d) this.onAnswer(p.d as Answer)
     })
@@ -321,7 +329,7 @@ export class TalkBot {
       if (missed === 2) this.close(room)
     }, this.options.presenceMs ?? 60_000)
     const loop = new TalkLoop(connection, player, userId, hooks, this.options, () => this.paceIn(threadId))
-    const room: Room = { threadId, guildId, userId, connection, loop, presence, over: new AbortController(), reply: null, cut: before?.threadId === threadId && before.cut, since: Date.now(), opened: Date.now(), newest: '0', before: '0', open: null, posting: Promise.resolve(), telling: Promise.resolve(), running: false, asked: 0, turn: '0', held: null, live: null, lived: [], posted: false, run: null, stopped: null, words: before?.threadId === threadId ? before.words : new Map() }
+    const room: Room = { threadId, guildId, userId, connection, loop, presence, over: new AbortController(), reply: null, cut: before?.threadId === threadId && before.cut, since: Date.now(), opened: Date.now(), newest: '0', before: '0', open: null, posting: Promise.resolve(), telling: Promise.resolve(), running: false, asked: 0, turn: '0', held: null, live: null, lived: [], posted: false, away: null, toldAway: false, run: null, stopped: null, words: before?.threadId === threadId ? before.words : new Map() }
     this.rooms.set(threadId, room)
     const atWork = this.isAtWork(threadId).catch(() => true)
     connection.on('stateChange', (was, s) => {
@@ -395,6 +403,16 @@ export class TalkBot {
     }
   }
 
+  // The agent's computer is asleep, off or without its agent: he would wait in silence. Once, until it is back.
+  private onAway(room: Room, why: string | null) {
+    room.away = why
+    if (!why) room.toldAway = false
+    if (!why || room.toldAway || !room.open || this.rooms.get(room.threadId) !== room) return
+    room.toldAway = true
+    room.loop.say(`${why}. It answers when it is back.`)
+    void room.loop.endReply()
+  }
+
   // He only paused, and goes on before he has heard anything: the hub writes both halves as one message in the place
   // of the first, and as any new message it stops the run on that. Work the agent has shown stays where it is, under
   // the words that asked for it, and the rest comes after it.
@@ -406,9 +424,14 @@ export class TalkBot {
         if (error instanceof Refused) return null
         throw error
       })
-      if (id) return void (turn.id = id)
+      if (id) return this.isPosted(room, turn, id)
     }
-    turn.id = await postTurn(this.options, room, text, turn.unheard)
+    this.isPosted(room, turn, await postTurn(this.options, room, text, turn.unheard))
+  }
+
+  private isPosted(room: Room, turn: Turn, { id, away }: Posted) {
+    turn.id = id
+    if (away) this.onAway(room, away)
   }
 
   // Each is told once: with the turn after it.
@@ -560,10 +583,13 @@ function firstWords(text: string) {
 /** The hub will not have it: he left the room, the text looks like a secret, or the turn is over that this one was to join. */
 class Refused extends Error {}
 
+/** `away`: why nobody answers it now. */
+type Posted = { id: string; away?: string }
+
 /** His turn as his own message, or the rest of the one it `joins`. One nonce, so the one retry after a lost answer is the same message; what
  *  the hub refuses (he left the room, or the text looks like a secret) is not tried again. `line`: what an answer has
  *  under a line of `---` is not said here, and the agent may be told so. */
-export async function postTurn({ hub, token }: Pick<TalkOptions, 'hub' | 'token'>, { threadId, userId }: { threadId: string; userId: string }, text: string, unheard: Unheard[] = [], joins?: string): Promise<string> {
+export async function postTurn({ hub, token }: Pick<TalkOptions, 'hub' | 'token'>, { threadId, userId }: { threadId: string; userId: string }, text: string, unheard: Unheard[] = [], joins?: string): Promise<Posted> {
   const nonce = `${NONCE}${crypto.randomUUID().replaceAll('-', '').slice(0, 20)}`
   const body = () => JSON.stringify({ channel_id: threadId, user_id: userId, content: text.slice(0, 4000), nonce, line: true, ...(unheard.length && { unheard }), ...(joins && { joins }) })
   // A hub that restarts takes it once it is back, and he is in his room there again. The nonce makes it one message.
@@ -575,7 +601,7 @@ export async function postTurn({ hub, token }: Pick<TalkOptions, 'hub' | 'token'
       body: body(),
       signal: AbortSignal.timeout(10_000),
     }).catch((error: Error) => error)
-    if (!(response instanceof Error) && response.ok) return ((await response.json()) as { id: string }).id
+    if (!(response instanceof Error) && response.ok) return (await response.json()) as Posted
     const refused = !(response instanceof Error) && response.status < 500
     if (refused && !(gone && response.status === 409)) throw new Refused(`the hub answered ${response.status}`)
     // His page is not back in the room yet, or the half that it goes with is over.

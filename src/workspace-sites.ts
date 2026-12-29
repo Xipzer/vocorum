@@ -14,7 +14,6 @@
 import type http from 'node:http'
 import type { Duplex, Readable } from 'node:stream'
 import { P, readable } from './access.ts'
-import { machineTitleOf } from './alert-face.ts'
 import { HttpError } from './auth.ts'
 import { LOCAL_COOKIE, SESSION_COOKIE } from './auth.ts'
 import { REFUSAL_HEADERS, refusalPage } from './first-page.ts'
@@ -312,7 +311,7 @@ export class WorkspaceSites {
     const framed = req.headers['sec-fetch-dest'] === 'iframe' && req.method === 'GET'
     const answer = await this.relay.request(row.machine, row.target, { method: req.method ?? 'GET', path: req.url ?? '/', headers: sent(req.headers), ...(framed && { inject: 'nav' as const }) }, req)
     // Both may be over in a moment: after a restart of the hub each machine takes some seconds to come back.
-    if (answer === 'offline') return this.fail(res, 502, await this.away(row.machine), true)
+    if (answer === 'offline') return this.fail(res, 502, await this.hub.computerStates.says(row.machine), true)
     await this.mark(row, answer === 'refused' ? 'stopped' : 'running')
     if (answer === 'refused') return this.fail(res, 502, `Nothing answers on port ${row.target} on the agent machine: the site is stopped`, true)
     res.writeHead(answer.status, returned(answer.headers))
@@ -343,11 +342,6 @@ export class WorkspaceSites {
     row.status = status
     row.checked_at = now
     await this.hub.workspace.siteChanged(row.thread, row.id, this.info(row))
-  }
-
-  private async away(machine: string) {
-    const name = await machineTitleOf(this.hub, machine), { why } = this.hub.computerStates.away(machine)
-    return why === 'asleep' ? `${name} is asleep or off` : why === 'stopped' ? `The agent on ${name} has stopped` : `${name} is offline`
   }
 
   /** `again`: the page asks anew by itself until the site is there. */
