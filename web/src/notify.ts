@@ -137,14 +137,15 @@ export type ShownAlert = { tag: string; channel_id?: string; message_id?: string
 // A reminder's alert comes a moment before the hub counts it as due, and this device's clock is not the hub's.
 const SOON = 5 * 60_000
 /** Those that are over: the message was read, here or on another device, the question is answered, the reminder done or put
- *  off, it no longer rings, or it or its chat is one of `gone`. By what the hub said last, so only while `store.upToDate()`. */
-export const alertsOver = <A extends ShownAlert>(shown: A[], d = store.data, gone?: ReadonlySet<string>) => shown.filter(({ tag, channel_id: id, message_id: at, kind }) => {
+ *  off, it no longer rings, or it or its chat is one of `gone`. One that names no message
+ *  (somebody is connected with him now) is over in the chat he is in, `here`. By what the hub said last, so only while `store.upToDate()`. */
+export const alertsOver = <A extends ShownAlert>(shown: A[], d = store.data, gone?: ReadonlySet<string>, here: string | null = null) => shown.filter(({ tag, channel_id: id, message_id: at, kind }) => {
   if (!id) return false
   // What he set a reminder on he has read long ago, and a call rings whatever he has read.
   if (kind === 'reminder') return tag.startsWith('reminder-') && d.inboxReads?.reminders === 'ready' && !d.reminders?.some((r) => tag === `reminder-${r.id}` && (r.due || r.at < Date.now() + SOON))
   if (kind === 'call') return Boolean(d.state && !d.state.dm_calls?.some((c) => c.channel_id === id && c.ringing.includes(d.state!.me.id)))
   if (gone?.has(id) || (at && gone?.has(at))) return true
-  if (!at) return false
+  if (!at) return kind === 'mention' && id === here
   return Boolean(d.seen[id] && !snowflakeGt(at, d.seen[id])) || (kind === 'needs_you' && d.sessionsRead && d.sessions[id]?.state !== 'waiting')
 })
 
@@ -153,10 +154,10 @@ export const alertsOver = <A extends ShownAlert>(shown: A[], d = store.data, gon
 export function overWithGone() {
   let asked = new Map<string, { of: string; gone: boolean }>(), access: number | undefined
   const deleted = new Set<string>()
-  return async <A extends ShownAlert>(shown: A[]): Promise<A[]> => {
+  return async <A extends ShownAlert>(shown: A[], here: string | null = null): Promise<A[]> => {
     if (!store.upToDate() || !store.data.state) return []
     // The hub answers no such question of a guest's.
-    if (isGuest(store.data.state)) return alertsOver(shown)
+    if (isGuest(store.data.state)) return alertsOver(shown, store.data, undefined, here)
     if (access !== store.data.accessVersion) [asked, access] = [new Map(), store.data.accessVersion]
     const its = asked, unlisted = new Map<string, string>()
     // Each with the newest message an alert names.
@@ -178,7 +179,7 @@ export function overWithGone() {
       if (end && snowflakeGt(at, end) && !snowflakeGt(end, store.data.seen[id]) && (await store.messageGone(id, at))) deleted.add(at)
     }))
     const gone = [...unlisted].filter(([id, of]) => its === asked && its.get(id)?.of === of && its.get(id)?.gone && !store.channel(id))
-    return store.upToDate() ? alertsOver(shown, store.data, new Set([...gone.map(([id]) => id), ...deleted])) : []
+    return store.upToDate() ? alertsOver(shown, store.data, new Set([...gone.map(([id]) => id), ...deleted]), here) : []
   }
 }
 
@@ -186,11 +187,16 @@ const inBrowser = async () => ((await navigator.serviceWorker.getRegistration().
   .map((alert) => ({ ...(alert.data as object), tag: alert.tag, close: () => alert.close() }))
 
 // Such an alert goes: a browser's by itself, an app's by the app (feature "alerts-over").
-export function useAlertsOver() {
+export function useAlertsOver(channelId: string | null) {
+  const at = useRef(channelId), moved = useRef(() => {})
+  useEffect(() => {
+    at.current = channelId
+    moved.current()
+  }, [channelId])
   useEffect(() => {
     if (!native && !('serviceWorker' in navigator)) return
     let timer = 0, was: unknown[] = []
-    const ended = overWithGone()
+    const over = overWithGone(), ended = <A extends ShownAlert>(shown: A[]) => over(shown, document.visibilityState === 'visible' ? at.current : null)
     // What the app said last holds until it shows another (vocorum:alert), or he comes back: while it slept, Apple may have.
     let there: AppAlert[] | null = null, news = 0
     const look = async () => {
@@ -202,9 +208,9 @@ export function useAlertsOver() {
         return
       }
       const asked = news, now = await alertsThere()
-      const over = now ? await ended(now) : []
-      if (over.length) await alertsAway(over.map((alert) => alert.id))
-      if (asked === news) there = now && now.filter((alert) => !over.includes(alert))
+      const past = now ? await ended(now) : []
+      if (past.length) await alertsAway(past.map((alert) => alert.id))
+      if (asked === news) there = now && now.filter((alert) => !past.includes(alert))
     }
     const soon = () => { timer ||= window.setTimeout(() => void look(), 1000) }
     const changed = () => {
@@ -215,6 +221,7 @@ export function useAlertsOver() {
     }
     const another = () => { news++; there = null; soon() }
     const back = () => { if (document.visibilityState === 'visible') another() }
+    moved.current = soon
     changed()
     const off = store.subscribe(changed)
     window.addEventListener('vocorum:alert', another)

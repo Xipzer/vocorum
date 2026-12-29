@@ -80,5 +80,13 @@ test.skipIf(!ready)('the alert of a deleted chat goes, then that of one taken fr
   await twin.prisma.threadMember.delete({ where: { channelId_userId: { channelId: taken, userId } } })
   access.invalidate()
   await expect.poll(there).toEqual([given])
+
+  // One that names no message, of a chat with nothing in it to read: over as he goes there.
+  await page.evaluate((id) => { const w = window as unknown as { there: object[] }; w.there.unshift({ id: 'met', tag: 'met', channel_id: id, message_id: null, kind: 'mention' }); dispatchEvent(new Event('vocorum:alert')) }, given)
+  const looks = () => page.evaluate(() => (window as unknown as { looks: number }).looks), before = await looks()
+  await expect.poll(looks).toBeGreaterThan(before)
+  expect(await there()).toEqual(['met', given])
+  await page.evaluate((id) => { location.hash = `#/c/${id}` }, given)
+  await expect.poll(there).toEqual([given])
   await context.close()
 }, 60_000)

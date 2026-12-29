@@ -3953,7 +3953,7 @@ function Main() {
     setCurrent(channelId)
     setDrawer(false)
   }
-  useAlertsOver()
+  useAlertsOver(current && current !== 'inbox' ? current : null)
   useNotificationClicks((channelId, messageId) => (messageId ? jump(channelId, messageId) : reveal(channelId)))
   // A list he opened a message from (Search, the Inbox and a phone's Notifications, Bookmarks, Pins,
   // Mentions) and that closed for it comes back on Back, where he was (list-place.ts), as Discord's lists

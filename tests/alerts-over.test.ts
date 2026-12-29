@@ -18,6 +18,13 @@ test('a message, read up to it and not beyond', () => {
   expect(over({ tag: 'terminal:desk', channel_id: '', message_id: null, kind: 'security' })).toBe(false)
 })
 
+test('one that names no message, once he is in its chat', () => {
+  const met = at({ message_id: null }), ask = at({ message_id: null, kind: 'needs_you' })
+  expect(alertsOver([met, ask], known())).toEqual([])
+  expect(alertsOver([met, ask], known(), undefined, '101')).toEqual([])
+  expect(alertsOver([met, ask], known(), undefined, chat)).toEqual([met])
+})
+
 test('a question, while its session waits', () => {
   const ask = at({ kind: 'needs_you', message_id: '51' })
   expect(over(ask, { sessions: { [chat]: { state: 'waiting' } } })).toBe(false)
