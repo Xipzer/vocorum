@@ -229,6 +229,9 @@ const asked = (...args: string[]) => tailscale(args, 8000).then((r) => r.stdout,
 
 export type Network = { kind: 'tailscale' | 'wireguard' | 'loopback' | 'your address'; address: string | null; names: string[]; allow: string[]; login: string | null; /** The hub's own device in Tailscale (own-way.ts). */ own?: true }
 
+/** Whether this computer has that address now. */
+export const isHere = (address: string) => Object.values(os.networkInterfaces()).some((all) => all?.some((one) => one.address === address))
+
 export async function detectNetwork(): Promise<Network> {
   const ip = (await asked('ip', '-4'))?.trim().split('\n')[0]
   if (ip) {
@@ -371,10 +374,23 @@ export async function setup(paths: HubPaths, asked: SetupOptions): Promise<{ ste
   // --open on its own never opens the hub to another device, whatever network this machine is on.
   const detected: Network = localOnly ? { address: null, kind: 'loopback', names: [], allow: [], login: null } : ownNetwork(paths, TAILNET) ?? await detectNetwork()
   const network: Network = { ...detected, ...(options.address && { address: options.address, own: undefined, kind: detected.address === options.address ? detected.kind : 'your address', login: detected.address === options.address ? detected.login : null }), ...(options.names && { names: options.names }), ...(options.allow && { allow: options.allow }) }
+  const existing = loadConfig(paths), known = existing && deviceListener(existing), { inCidr } = await import('./private-listener.ts')
+  const onTailnet = (address: string) => TAILNET.some((range) => inCidr(address, range))
+  // Put back from a backup on another computer, or this one signed in to Tailscale anew: the old address will not come here
+  // again. Only within Tailscale: a WireGuard that is off for now comes back with its own. Nor by itself into another
+  // account's network, where somebody signed in for an hour: his devices are not there.
+  const elsewhere = Boolean(known && !known.own && !options.address && detected.kind === 'tailscale' && detected.address !== known.address && onTailnet(known.address) && !isHere(known.address)
+    && (options.yes || !existing.tailscaleLogin || detected.login === existing.tailscaleLogin))
   if (options.address && !options.allow) network.allow = detected.address === options.address ? detected.allow : [`${options.address}/32`]
+  if (elsewhere && !options.allow) network.allow = known!.allowedCidrs
   // The Tailscale name points at the Tailscale address only.
   if (options.address && detected.address !== options.address && !options.names) network.names = ['hub.home.arpa']
-  const existing = loadConfig(paths)
+  // The devices, their passkeys and the certificate authority go by the hub's name, not its address: a new address leaves it.
+  if (known && !network.own && !options.names) {
+    // One of Tailscale's leads to no address outside it. The authority may sign the other as well.
+    const away = network.address !== null && !onTailnet(network.address) && known.names[0]?.endsWith('.ts.net')
+    network.names = away ? [...new Set(['hub.home.arpa', ...known.names])] : known.names
+  }
   const open = options.open === true || existing?.localAccess === 'open'
   // Its own device is in the account that he named there (own-way.ts), whichever this hub had before.
   const login = network.own ? network.login : existing?.tailscaleLogin ?? network.login
@@ -383,7 +399,7 @@ export async function setup(paths: HubPaths, asked: SetupOptions): Promise<{ ste
   // A running hub keeps its listener unless told otherwise: a new first name means a new
   // certificate authority and new passkeys on every paired device.
   // One on loopback (an open hub's, for the app here) gives way when devices are added.
-  const kept = existing?.privateListener && !options.address && !options.names && !options.allow && (!network.address || !existing.privateListener.localApp) && !moved ? existing.privateListener : null
+  const kept = existing?.privateListener && !options.address && !options.names && !options.allow && (!network.address || !existing.privateListener.localApp) && !moved && !elsewhere ? existing.privateListener : null
   // Another hub on this machine may hold the usual ports: take the next free ones and say so.
   const notes: string[] = []
   const hubPort = existing ? existing.port : (options.port ?? (await freePort('127.0.0.1', HUB_PORT)))
@@ -412,11 +428,12 @@ export async function setup(paths: HubPaths, asked: SetupOptions): Promise<{ ste
   const forDevices = listener && !listener.localApp ? listener : null
   // Only this computer before, a private network now: the device listener moves there, with a new CA.
   const moving = Boolean(forDevices && existing?.privateListener?.localApp)
-  const better = kept && network.names[0] && !kept.names.includes(network.names[0]) ? network.names[0] : null
+  const better = kept && detected.names[0] && !kept.names.includes(detected.names[0]) ? detected.names[0] : null
   const publicUrl = forDevices ? `https://${forDevices.names[0]}:${forDevices.port}` : null
 
   const plan = [
     moving ? `a private network is up now (${network.kind}): the device listener moves from this computer only to ${forDevices!.address}, so your other devices can connect. Its certificate authority is new, so the Vocorum app on this computer pairs again: vocorum pair <a name for it> --app --here` : '',
+    elsewhere ? `this computer has another address than the hub had: devices come in at ${forDevices!.address} now. Its name and certificate stay` : '',
     noNetwork ? `no private network found (no Tailscale or WireGuard address), so only this computer connects. ${OTHER_DEVICES}` : '',
     unbuilt ? 'build the app first (it has not been built in this folder yet)' : stale ? `build the app again (the code is newer than its build)${existing ? ' and restart the hub' : ''}` : '',
     `state in ${paths.root}${existing ? ' (exists, kept)' : ''}, hub port ${hubPort}`,
@@ -435,7 +452,7 @@ export async function setup(paths: HubPaths, asked: SetupOptions): Promise<{ ste
   }
   if (options.dryRun) return { steps: plan.map((detail) => ({ step: 'plan', status: 'planned', detail })), checks: [], network, listener, pairing: null, open: null, devices: null }
   // Opening a listener to other devices needs the person's yes, not just an agent's.
-  if (forDevices && !options.yes && !(existing?.privateListener?.address === forDevices.address)) {
+  if (forDevices && !options.yes && !elsewhere && !(existing?.privateListener?.address === forDevices.address)) {
     if (!process.stdin.isTTY) throw new Error('This opens the hub to your own devices on your private network. Ask the person, then run again with --yes.')
     if (!(await ask(moving ? 'Move it? [Y/n] ' : 'Go ahead? [y/N] ', { defaultYes: moving }))) throw new Error('Stopped; nothing changed.')
   }

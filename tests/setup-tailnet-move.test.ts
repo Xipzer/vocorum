@@ -63,6 +63,29 @@ test('a hub that is a device of its own in Tailscale keeps that address, also wh
   expect((await run()).listener).toMatchObject({ own: true, address: '100.64.0.9', names: ['vocorum-1.example.ts.net', 'hub.home.arpa'] })
 })
 
+// `vocorum setup --address` on a new computer: it took that computer's own name, which the certificate authority may not
+// sign. So there was a new one, and every device had to be set up anew.
+test('a hub put back on a computer with another address and name keeps the name its devices know, asked for the address or not', async () => {
+  const back = path.join(root, 'back'), paths = hubPaths(back), before = { address: '100.64.0.2', port: 17443, httpPort: 17080, names: ['old-desk.example.ts.net', 'hub.home.arpa'], allowedCidrs: ['100.64.0.0/10'] }
+  initHub(paths, { privateListener: before, publicUrl: 'https://old-desk.example.ts.net:17443' })
+  const run = (more = {}) => setup(paths, { service: false, yes: false, dryRun: true, json: true, repo, ...more })
+  for (const { listener, steps } of [await run({ address: '100.64.0.9' }), await run(), await run({ open: true, again: true })]) {
+    expect(listener).toMatchObject({ address: '100.64.0.9', port: 17443, httpPort: 17080, names: before.names })
+    expect(steps.map((s) => s.detail).join('\n')).toMatch(/app address https:\/\/old-desk\.example\.ts\.net:17443/)
+  }
+  expect((await run({ address: '100.64.0.9', names: ['desk.example.ts.net'] })).listener?.names, 'asked for, it is done').toEqual(['desk.example.ts.net'])
+  expect((await run({ address: '10.0.0.5' })).listener?.names, 'no name of Tailscale leads there').toEqual(['hub.home.arpa', 'old-desk.example.ts.net'])
+  // Signed in to somebody else's Tailscale: his devices are not there, so it does not go along unless he says so.
+  initHub(paths, { tailscaleLogin: 'sam@example.com' })
+  expect((await run({ open: true, again: true })).listener).toEqual(before)
+  expect((await run({ yes: true })).listener?.address).toBe('100.64.0.9')
+  initHub(paths, { tailscaleLogin: 'someone@example.org' })
+  expect((await run({ open: true, again: true })).listener?.address).toBe('100.64.0.9')
+  // One that is still here stays, whatever Tailscale says beside it.
+  initHub(paths, { privateListener: { ...before, address: '127.0.0.1' } })
+  expect((await run()).listener?.address).toBe('127.0.0.1')
+})
+
 test('a new hub takes ports that no outgoing connection is given, so nothing holds them while it restarts', () => {
   for (const port of [HUB_PORT, DEVICE_PORT, DEVICE_HTTP_PORT]) {
     expect(port).toBeGreaterThan(1024)

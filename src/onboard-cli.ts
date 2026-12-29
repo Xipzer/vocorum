@@ -666,9 +666,8 @@ export async function onboardCommand(argv: string[]): Promise<boolean> {
       }
       throw error
     })
-    const os2 = await import('node:os')
-    const here = Object.values(os2.networkInterfaces()).flat().map((i) => i?.address)
-    const elsewhere = result.address && !here.includes(result.address)
+    const { isHere } = await import('./setup.ts')
+    const elsewhere = result.address && !loadConfig(paths)?.privateListener?.own && !isHere(result.address)
     await emit({ ...result, address_on_this_machine: !elsewhere }, () => {
       if (night) console.log(`The backup of ${night.at.toLocaleString('en-GB', { dateStyle: 'long', timeStyle: 'short' })}.`)
       console.log(`Restored into ${result.root} in ${result.seconds.toFixed(1)} s: ${result.counts.messages} messages, ${result.counts.attachments} stored files, ${result.counts.devices} devices, ${result.counts.bots} bots, ${result.counts.kimaki_sessions} Kimaki sessions. CA ${result.ca_fingerprint?.slice(0, 23)}…`)
@@ -677,15 +676,16 @@ export async function onboardCommand(argv: string[]): Promise<boolean> {
       if (result.without_files) console.log('Pictures and other files people sent are not in this backup: the one on this computer leaves them out. One in a folder of yours has them.')
       if (!night) console.log(`${result.from} still holds the hub's keys: keep it as private as the hub, or delete it once the hub runs.`)
       for (const p of result.problems) console.log(`  ! ${p}`)
+      if (!ran) console.log(`\nNext: ${typed} setup (installs the service here, starts the hub and its agent, and checks everything; it keeps the names and the certificate authority).`)
       if (elsewhere) {
-        console.log(`\nThe hub listened on ${result.address}, which is not an address of this machine.`)
-        console.log('For every device to keep trusting it with nothing to redo, give this machine that address and name:')
-        console.log(`  in Tailscale's admin console, remove the old machine, rename this one to its name, and set its IPv4 to ${result.address} (Machines, the menu, Edit machine IPv4).`)
-        console.log(`Then: ${typed} setup. With another address instead (add --address <ip>) the hub keeps its CA and its name (${result.names[0]}): browsers keep their certificate, passkey and sign-in once that name points at the new address, and desktop or iPhone apps need a new link (vocorum pair <name> --app).`)
-        console.log('Once it works, wipe the old hub folder and any copy of this backup, or keep them offline: they hold the CA key, which stays valid.')
-      } else if (!ran) console.log(`\nNext: ${typed} setup (installs the service here, starts the hub and its agent, and checks everything; it keeps the names and the CA).`)
+        const name = result.names[0] ?? result.address!
+        console.log(`\nYour devices look for ${name}, which was another computer. So that they find this one, with nothing to install:`)
+        console.log(name.endsWith('.ts.net') ? `  1. Open https://login.tailscale.com/admin/machines and remove the old computer.\n  2. In the menu of this one: Edit machine name, ${name.split('.')[0]}. For the Vocorum app also Edit machine IPv4, ${result.address}, then: ${typed} setup` : `  Let ${name} lead to this computer, in the DNS profile or the hosts line of each device.`)
+        console.log('Instead of the IPv4, an app also takes a new link: vocorum pair <name> --app')
+        console.log('The old computer must not run its hub again: vocorum uninstall --yes there keeps its data. Its folder and copies of this backup hold the certificate authority: wipe them, or keep them offline.')
+      }
     })
-    if (ran && !elsewhere) {
+    if (ran) {
       startAgain()
       stayOff()
     }
