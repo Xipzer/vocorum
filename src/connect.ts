@@ -173,6 +173,11 @@ export class Friends {
     if (this.byChat.has(channelId) && files.some((f) => f.size > MOST_FILE)) throw new HttpError(413, TOO_LARGE_FOR_FRIEND)
   }
 
+  /** Said before it is set: an emoji of this hub's own is none over there, and would stand here alone. */
+  shows(channelId: string, emoji: string) {
+    if (this.byChat.has(channelId) && /:\d+>?$/.test(emoji)) throw new HttpError(400, 'Their Vocorum does not have this emoji. Choose another one.')
+  }
+
   private keep(f: Friend) {
     this.rows.set(f.id, f)
     this.byPeer.set(f.peer, f)

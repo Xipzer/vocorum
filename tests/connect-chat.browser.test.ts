@@ -113,3 +113,19 @@ test.skipIf(!ready)('a friend who comes while the window stands open has a name 
     await expect.poll(() => offered('Pin Message'), { timeout: 10_000 }).toBe(0)
   } finally { await p.context().close(); await kim.t.cleanup() }
 }, 90_000)
+
+test.skipIf(!ready)('an emoji of this hub’s own is no answer to a friend: it says so, and does not stand there', async () => {
+  const p = await f.page('phone', { theme: 'dark' }, { ios: true, touch: true })
+  await p.addInitScript(() => localStorage.setItem('emoji:double-tap', '<:party:123456789012345678>'))
+  try {
+    await f.go(p, `#/c/${chat}`)
+    await robin.say('Tea is ready')
+    const row = p.locator('.chat-history .message', { hasText: 'Tea is ready' }).last()
+    await row.waitFor({ timeout: 20_000 })
+    // Both in one go: a busy computer takes longer between two taps than a double tap may.
+    await row.getByText('Tea is ready').evaluate((el) => { for (const _ of [1, 2]) el.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: 40, clientY: 200 })) })
+    await p.getByText('Their Vocorum does not have this emoji. Choose another one.').waitFor()
+    expect(await p.getByRole('button', { name: 'Retry' }).count()).toBe(0)
+    await expect.poll(() => row.locator('.reaction').count()).toBe(0)
+  } finally { await p.context().close() }
+}, 60_000)

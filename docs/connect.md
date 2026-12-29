@@ -51,6 +51,7 @@ Whether a message is there already is told by its writer's own number of it. Wha
 - What could not come at once stands where it came, and says when it was written. The sender says how long ago, so two clocks need not agree.
 - What cannot be shown is said in the chat and holds nothing up. Of a poll the question comes across, votes do not.
 - Edits, deletions, reactions and replies reach the same message on the other side. Each can change only their own.
+  A reaction with an emoji of this hub's own is refused with a sentence: over there it is none.
 - A file is fetched in pieces and checked against its sum before the message with it appears. One with more than 300 KB comes beside the
   chat, so what is written after it does not wait, and goes on after a cut where it was. Until all of it is there the message says "Not delivered yet" to its writer. One file can have up to 500 MB, all of a friend's in a day 5 GB.
 - The box keeps 30 days. A backup older than that, put back, leaves out what was said between.

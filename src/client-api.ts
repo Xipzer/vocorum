@@ -786,6 +786,7 @@ export class ClientApi {
     }
     if ((params = match('/client/channels/:id/messages/:mid/reactions/:emoji', pathname)) && (method === 'PUT' || method === 'DELETE')) {
       await this.messageIn(v, params['id']!, params['mid']!, method === 'PUT' ? P.ADD_REACTIONS : 0n)
+      if (method === 'PUT') this.hub.friends.shows(params['id']!, params['emoji']!)
       await this.hub.twin.simulateUserReaction({ channelId: params['id']!, messageId: params['mid']!, userId: v.userId, emoji: params['emoji']!, remove: method === 'DELETE' })
       return send(204, undefined)
     }

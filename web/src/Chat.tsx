@@ -1462,9 +1462,9 @@ const MessageItem = memo(function MessageItem({
   }, [message.reactions_summary, pressed])
   const reactions = useMemo(() => reactionDrafts(channelId, message.id), [channelId, message.id, me])
   // What the hub did not take pops up over the box with its Retry.
-  const notTaken = ({ nonce, emoji, on }: ReactionChange) => {
+  const notTaken = ({ nonce, emoji, on }: ReactionChange, failed: unknown) => {
     void reactions.forget(nonce).catch(() => {})
-    if (mineIn(asIs.current.reactions_summary, emoji) !== on) store.fail(notReacted({ emoji, on }), { chat: channelId, action: { label: 'Retry', run: () => void react(emoji, on) } })
+    if (mineIn(asIs.current.reactions_summary, emoji) !== on) notReacted(channelId, { emoji, on }, failed, () => void react(emoji, on))
   }
   // The answer: whether the hub refused it.
   const changeReaction = async (action: Promise<unknown>, emoji: string): Promise<boolean> => {
@@ -1472,7 +1472,7 @@ const MessageItem = memo(function MessageItem({
     try { await action } catch (e) { failed = e }
     try {
       const kept = failed ? reactions.read().find((r) => r.emoji === emoji) : undefined
-      if (kept) notTaken(kept)
+      if (kept) notTaken(kept, failed)
       else if (failed) onError(failed)
     } catch { onError('Could not read reactions on this device.') }
     return failed instanceof ApiError && failed.status >= 400 && failed.status < 500

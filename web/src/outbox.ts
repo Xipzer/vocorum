@@ -406,13 +406,16 @@ export function reactionDrafts(channel: string, id: string) {
     if (!kept || kept.on !== on || !(e instanceof ApiError)) return false
     await forget(kept.nonce)
     // 404: the message has gone meanwhile, and what he pressed on it with it.
-    if (!isCalledOff(e) && e.status !== 404) store.fail(notReacted({ emoji, on }), { chat: channel, action: { label: 'Retry', run: () => void again({ emoji, on }) } })
+    if (!isCalledOff(e) && e.status !== 404) notReacted(channel, { emoji, on }, e, () => void again({ emoji, on }))
     return false
   })
   return { read, waiting, forget, send, again }
 }
-/** What is said of one that the hub did not take. */
-export const notReacted = ({ emoji, on }: Pick<ReactionChange, 'emoji' | 'on'>) => `${emoji} was not ${on ? 'added' : 'removed'}.`
+/** What is said of one that the hub did not take. One that this message can't have (400) says why, in the hub's words: pressed again it would be the same. */
+export function notReacted(chat: string, { emoji, on }: Pick<ReactionChange, 'emoji' | 'on'>, error: unknown, again: () => void) {
+  if (error instanceof ApiError && error.status === 400) return store.fail(error.message, { chat })
+  store.fail(`${emoji} was not ${on ? 'added' : 'removed'}.`, { chat, action: { label: 'Retry', run: again } })
+}
 
 /** Those this device still has from before, whatever chat they are in. */
 function resendReactions() {

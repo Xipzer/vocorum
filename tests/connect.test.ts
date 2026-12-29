@@ -185,6 +185,12 @@ test('edits, deletions, reactions and replies reach the same message over there'
   const theirs = (await robin.hub.twin.prisma.message.findFirstOrThrow({ where: { content: 'wrong' } })).id
   await robin.device.fetch(`/client/channels/${robin.friend().channel}/messages/${theirs}/reactions/${encodeURIComponent('👍')}`, { method: 'PUT' })
   const faces = () => sam.hub.twin.prisma.reaction.findMany({ where: { messageId: first } })
+  // One of Robin's own hub is none at Sam's: said, and it does not stand at Robin's alone.
+  for (const own of ['party:123456789012345678', '<a:party:123456789012345678>']) {
+    const no = await robin.device.fetch(`/client/channels/${robin.friend().channel}/messages/${theirs}/reactions/${encodeURIComponent(own)}`, { method: 'PUT' })
+    expect([no.status, ((await no.json()) as { error: string }).error]).toEqual([400, 'Their Vocorum does not have this emoji. Choose another one.'])
+  }
+  expect(await robin.hub.twin.prisma.reaction.count({ where: { messageId: theirs } })).toBe(1)
   await waitFor(async () => (await faces()).length === 1)
   expect(await faces()).toMatchObject([{ emoji: '👍', userId: sam.friend().id }])
   await robin.say('right', { message_reference: { message_id: theirs } })
