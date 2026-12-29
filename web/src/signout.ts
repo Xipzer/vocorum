@@ -2,7 +2,8 @@
 // with it, so the next person to sign in here starts clean: read marks, drafts, unsent voice
 // notes, recent places and emoji, open boards, what was folded or dismissed, a share waiting
 // to be sent, his chat wallpaper, the chats this device kept (message-cache.ts). What stays says how this device is set up and nothing about the person: theme,
-// accent, text size and spacing, column widths, which speaker and microphone a call uses,
+// accent, text size and spacing, reduced motion, column widths, which speaker and microphone a call uses, every
+// other choice Settings keeps on this device (a new one is named below),
 // the stall log (no text, no ids), and the fresh-build guard of this tab.
 
 import { api } from './api.ts'
@@ -12,7 +13,7 @@ import { forgetWallpaper } from './chat-wallpaper.ts'
 import { forgetMessages } from './message-cache.ts'
 import { forgetJustSent } from './just-sent.ts'
 
-const KEPT = new Set(['theme', 'themeAuto', 'themeGradient', 'accent', 'appIcon', 'homeIcon', 'accentColour', 'activityColours', 'messageDisplay', 'groupSpace', 'chatFont', 'underlineLinks', 'timeFormat', 'column:rail', 'column:side', 'voice:output', 'voice:input', 'perf'])
+const KEPT = new Set(['theme', 'themeAuto', 'themeGradient', 'accent', 'appIcon', 'homeIcon', 'accentColour', 'activityColours', 'messageDisplay', 'groupSpace', 'chatFont', 'underlineLinks', 'timeFormat', 'themeBefore', 'themeGradientBefore', 'chatDots', 'chatGradient', 'linkedList', 'reduce-motion', 'haptics', 'video:playOnOpen', 'photos:quality', 'voice:noise', 'developer-mode', 'send:hold', 'send:join', 'column:rail', 'column:side', 'voice:output', 'voice:input', 'perf'])
 const WHY_OUT = 'out:why'
 const KEPT_SESSION = new Set(['fresh:tried', WHY_OUT])
 

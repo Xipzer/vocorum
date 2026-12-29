@@ -354,9 +354,11 @@ test.skipIf(!ready)('sign out clears what the browser kept for the account, and 
     await expect.poll(() => p.evaluate(keys => keys.filter(k => localStorage.getItem(k) === null), [seenKey, `recent-channels:${viewer}`, `guild:${viewer}`])).toEqual([])
     // An unsent voice note as the recorder keeps one, a file left in a draft, recent emoji, an open board, a draft from an older build,
     // a text size, and a call's speaker (the device's) and mute (the person's).
+    const chosen = ['themeBefore', 'themeGradientBefore', 'chatDots', 'chatGradient', 'linkedList', 'reduce-motion', 'haptics', 'video:playOnOpen', 'photos:quality', 'voice:noise', 'developer-mode', 'send:hold', 'send:join']
     await p.evaluate(
-      () =>
+      (chosen) =>
         new Promise<void>((resolve, reject) => {
+          for (const key of chosen) localStorage.setItem(key, 'on')
           localStorage.setItem('emoji:recent', '["🔥"]')
           localStorage.setItem('board-open:1:2', 'open')
           localStorage.setItem('chatFont', '18')
@@ -375,6 +377,7 @@ test.skipIf(!ready)('sign out clears what the browser kept for the account, and 
             tx.oncomplete = () => (open.result.close(), resolve())
           }
         }),
+      chosen,
     )
     await p.locator('.user-panel-me').click()
     const card = p.getByRole('dialog', { name: 'Your profile' })
@@ -388,7 +391,9 @@ test.skipIf(!ready)('sign out clears what the browser kept for the account, and 
     // He did it himself: the page does not tell him that this device was signed out.
     expect(await p.locator('.login-card').innerText()).not.toMatch(/signed out|no longer have access/)
 
-    const device_only = ['accent', 'accentColour', 'activityColours', 'chatFont', 'groupSpace', 'messageDisplay', 'theme', 'appIcon', 'homeIcon', 'column:rail', 'column:side', 'voice:output', 'voice:input', 'perf']
+    // Every other choice Settings keeps on the device.
+    expect(await p.evaluate((keys) => keys.filter((k) => localStorage.getItem(k) === null), [...chosen])).toEqual([])
+    const device_only = ['accent', 'accentColour', 'activityColours', 'chatFont', 'groupSpace', 'messageDisplay', 'theme', 'appIcon', 'homeIcon', 'column:rail', 'column:side', 'voice:output', 'voice:input', 'perf', ...chosen]
     expect(await p.evaluate(() => [localStorage.getItem('homeIcon'), localStorage.getItem('appIcon')])).toEqual(['paper', 'onyx'])
     const left = await p.evaluate(async () => ({ local: Object.keys(localStorage), session: Object.keys(sessionStorage), accent: localStorage.getItem('accentColour'), font: localStorage.getItem('chatFont'), speaker: localStorage.getItem('voice:output'), databases: (await indexedDB.databases()).map((d) => d.name) }))
     expect(left.local.filter((key) => !device_only.includes(key))).toEqual([])
