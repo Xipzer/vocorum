@@ -10,12 +10,14 @@ export type LoadCause = 'line' | 'away' | 'cut' | 'hub' | 'refused'
 export type LoadRecord =
   | { k: 'load-wait'; at: number; s: 'line' | 'cut'; ms: number; c: number }
   | { k: 'load-error'; at: number; el: Element; s?: LoadCause; ms?: number; c?: number }
-  | { k: 'line-gap'; at: number; s: 'seen' | 'left'; ms: number; took: Gap }
+  | { k: 'line-gap'; at: number; s: GapState; ms: number; took: Gap }
 /** A time without the hub's events (line-back.ts), from the page's side: ms until the hub first answered anything (`answer`),
  *  how many questions went out for that (`asked`), how long the notice said that the hub is out of reach (`pill`), and how
  *  much of that after the hub had answered (`untrue`). */
 export const GAP_STEPS = ['answer', 'asked', 'pill', 'untrue'] as const
 export type Gap = Record<(typeof GAP_STEPS)[number], number>
+/** `left`: he was not in the app all the while. `never`: the page had none of the events since it was opened, and still has none. */
+export type GapState = 'seen' | 'left' | 'never'
 
 const listeners = new Set<(r: LoadRecord) => void>()
 export function onLoadRecord(fn: (r: LoadRecord) => void) {
@@ -24,8 +26,7 @@ export function onLoadRecord(fn: (r: LoadRecord) => void) {
 }
 const tell = (r: LoadRecord) => { for (const fn of listeners) fn(r) }
 
-/** `left`: he was not in the app all the while. */
-export const tellGap = (at: number, s: 'seen' | 'left', ms: number, took: Gap) =>
+export const tellGap = (at: number, s: GapState, ms: number, took: Gap) =>
   tell({ k: 'line-gap', at, s, ms: Math.round(ms), took: Object.fromEntries(Object.entries(took).map(([step, n]) => [step, Math.round(n)])) as Gap })
 
 // An error is drawn in the moment its question ends; one drawn later is about something else.

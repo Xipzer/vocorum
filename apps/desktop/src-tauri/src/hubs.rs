@@ -352,8 +352,9 @@ fn let_page_go(home: &Home) -> bool {
   stage::forget(&window);
   let home = home.clone();
   tauri::async_runtime::spawn(async move {
-    home.hang_up().await;
-    home.events.unsubscribe().await
+    // First: he may open the page again while the call ends, and its line is not to go with this.
+    home.events.unsubscribe(None).await;
+    home.hang_up().await
   });
   true
 }

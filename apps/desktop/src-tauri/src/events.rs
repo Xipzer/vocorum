@@ -435,8 +435,13 @@ impl Events {
     matches!(tokio::time::timeout(limit, told).await, Ok(Ok(())))
   }
 
-  pub async fn unsubscribe(&self) {
-    self.0.lock().await.page = None;
+  /// The page lets its line go. One that came to stand there since is not ended: calls of a page are taken in no set order.
+  /// An older page does not say which.
+  pub async fn unsubscribe(&self, line: Option<u32>) {
+    let mut inner = self.0.lock().await;
+    if line.is_none() || line == inner.page.as_ref().map(Channel::id) {
+      inner.page = None;
+    }
   }
 
   // Where the page is and whether it is in view; the hub uses it for presence and to hold alerts.
@@ -1917,6 +1922,30 @@ mod tests {
 
   fn here() -> super::Paths<4> {
     [None, None, Some(std::net::IpAddr::from([192, 0, 2, 1])), None]
+  }
+
+  #[tokio::test]
+  async fn a_goodbye_ends_its_own_line_and_no_later_one() {
+    let line = || {
+      let (tell, told) = std::sync::mpsc::channel();
+      (tauri::ipc::Channel::new(move |_| { let _ = tell.send(()); Ok(()) }), told)
+    };
+    let ((one, _), (two, told)) = (line(), line());
+    let (first, events) = (one.id(), Events::default());
+    assert_ne!(first, two.id());
+    events.0.lock().await.connected = true;
+    events.subscribe(one, false).await;
+    events.subscribe(two.clone(), false).await;
+    assert!(told.try_recv().is_ok(), "greeted");
+    events.unsubscribe(Some(first)).await;
+    let _ = events.0.lock().await.page.as_ref().expect("the later line stands").send(json!({ "t": "PULSE" }));
+    assert!(told.try_recv().is_ok(), "and is told");
+    events.unsubscribe(Some(two.id())).await;
+    assert!(events.0.lock().await.page.is_none());
+    // An older page names none.
+    events.subscribe(two, false).await;
+    events.unsubscribe(None).await;
+    assert!(events.0.lock().await.page.is_none());
   }
 
   /// He looks at the page, and wanted the hub `ago`.

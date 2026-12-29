@@ -100,6 +100,7 @@ const heard = (asked: number) => {
   if (gap && asked < gap.at && performance.now() - gap.at < BEFORE_MS) return
   const now = (silent = performance.now())
   if (gap) gap.answer ??= now
+  watchMute()
   // Once, not at every answer: a long answer may be on its way, slowly, and would begin again each time.
   const first = now - last > Math.max(HOLDS_MS, pace()) + LIMIT_MS
   last = now
@@ -119,6 +120,25 @@ const heard = (asked: number) => {
   next(HOLDS_MS)
 }
 
+// A page that never had one of the events, though the hub answers it: told while it stands so, as that may never end. Counted from the
+// hub's first answer, in view alone (the app tells a page behind another nothing). Without a server there are none to come.
+let mute: number | undefined, muteTold = false, muteAt: number | undefined
+const watchMute = () => {
+  const { state, online, keptAt } = store.data
+  const answered = Boolean(state?.guild) && !online && !store.onlineAt && !muteTold && (keptAt === undefined || gap?.answer !== undefined)
+  if (answered) muteAt ??= gap?.at ?? performance.now()
+  if (!answered || !inView()) {
+    window.clearTimeout(mute)
+    mute = undefined
+    return
+  }
+  mute ??= window.setTimeout(() => {
+    muteTold = true
+    const at = muteAt!, now = performance.now(), { answer = at, asked = 0, pill = 0, untrue = 0 } = gap ?? {}
+    tellGap(at, 'never', now - at, { answer: answer - at, asked, pill, untrue })
+  }, TRY_MS)
+}
+
 /** hub-away.ts: whether the notice says that the hub is out of reach. */
 export const alarmSaid = (said: boolean) => {
   if (!gap) return
@@ -132,6 +152,7 @@ export const alarmSaid = (said: boolean) => {
 }
 
 const watch = () => {
+  watchMute()
   if (lost()) {
     if (gap) return
     silent = wanted = performance.now()
@@ -146,6 +167,8 @@ const watch = () => {
   window.clearTimeout(timer)
   timer = undefined
   hope(0)
+  // Told as `never` while it stood.
+  if (muteTold && muteAt === at) return
   tellGap(at, left ? 'left' : 'seen', now - at, { answer: (answer ?? now) - at, asked, pill, untrue })
 }
 
@@ -165,6 +188,7 @@ if (typeof document !== 'undefined') {
   document.addEventListener('visibilitychange', () => {
     if (!inView() && gap) gap.left = true
     down = false
+    watchMute()
     anew(true)
   })
   // He does something here after a long gap: it is looked for as at its beginning.

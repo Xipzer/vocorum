@@ -139,9 +139,9 @@ export const READ_STATES = new Set(['message', 'edit', 'picture', 'older', 'widt
 // what was asked for.
 export const LOAD = ['load-wait', 'load-error'] as const
 // A time without the hub's events while the app was open (web/src/load-record.ts Gap says what each number is): how long
-// (ms), whether he was there all the while (s) and how each of LOST_STEPS came out (took). Nothing else is kept of it.
+// (ms; up to now for one that stands: 'never'), whether he was there all the while (s) and how each of LOST_STEPS came out (took). Nothing else is kept of it.
 export const LOST = ['line-gap'] as const
-export const LOST_STATES = new Set(['seen', 'left'])
+export const LOST_STATES = new Set(['seen', 'left', 'never'])
 export const LOST_STEPS = ['answer', 'asked', 'pill', 'untrue'] as const
 export const LOAD_STATES = new Set(['line', 'away', 'cut', 'hub', 'refused'])
 // From his press on a chat to its messages on the screen (web/src/chat-open.ts): how long (ms), how many were drawn (c) and

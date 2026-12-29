@@ -1112,8 +1112,8 @@ async fn voice_close(home: Home) -> Result<(), String> {
 }
 
 #[tauri::command]
-async fn events_unsubscribe(home: Home) -> Result<(), String> {
-  home.events.unsubscribe().await;
+async fn events_unsubscribe(home: Home, line: Option<u32>) -> Result<(), String> {
+  home.events.unsubscribe(line).await;
   Ok(())
 }
 
