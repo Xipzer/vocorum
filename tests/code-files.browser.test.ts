@@ -11,6 +11,7 @@ const lines = (n: number) => Array.from({ length: n }, (_, i) => `\tleave(${i + 
 const files: Record<string, Buffer> = {
   'timetable.ts': Buffer.from(lines(400)),
   'harbour.log': Buffer.from(lines(3000)),
+  'report.md': Buffer.from('# Boats\n\nThey leave earlier.\n'),
   'windows.txt': Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from('Pier 4 is shut\r\n', 'utf16le')]),
   'not-text.txt': Buffer.from([0x50, 0x4b, 3, 4, 0, 0, 0, 200, 201]),
 }
@@ -56,4 +57,17 @@ test.skipIf(!behaviour)('a tab is two letters wide on a phone and four on a comp
     await expect.poll(() => card(p, 'timetable.ts').locator('pre').evaluate((el) => getComputedStyle(el).tabSize)).toBe(`${wide}`)
     await p.context().close()
   }
+}, 60_000)
+
+test.skipIf(!behaviour)('on a phone the words of a file and of a report can be selected, the buttons around them not', async () => {
+  const p = await f.page({ width: 440, height: 956 }, { theme: 'onyx' }, { ios: true, touch: true })
+  const may = (selector: string) => pop(p).locator(selector).first().evaluate((el) => { const of = getComputedStyle(el); return of.getPropertyValue('-webkit-user-select') || of.userSelect })
+  try {
+    for (const [name, words] of [['harbour.log', 'pre.look-code'], ['report.md', '.markdown']] as const) {
+      await f.go(p, `#/c/${chat}`)
+      await card(p, name).getByRole('button', { name, exact: true }).click()
+      await pop(p).locator(words).first().waitFor()
+      expect([await may(words), await may('.wsp-title')]).toEqual(['text', 'none'])
+    }
+  } finally { await p.context().close() }
 }, 60_000)
