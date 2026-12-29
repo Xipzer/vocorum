@@ -50,14 +50,25 @@ export function markLane() {
 /** Reduced motion, from the system or the switch (motion.ts), kept in step. */
 export const useReducedMotion = () => useSyncExternalStore(onReducedMotion, reducedMotion)
 
+// All parts hear of the window's new form in one go. Each by itself, they were drawn anew one after the other, and what one
+// measured then was half of the old page: a popout hung from where its button was not yet.
+const parts = new Map<string, { list: MediaQueryList; all: Set<(is: boolean) => void> }>()
+const tellAll = () => {
+  const now = [...parts].map(([query, { all }]) => [fits(query), [...all]] as const)
+  for (const [is, all] of now) for (const say of all) say(is)
+}
 export function useMediaQuery(query: string) {
   const [matches, setMatches] = useState(() => fits(query))
   useEffect(() => {
-    const media = window.matchMedia(query)
-    const change = () => setMatches(media.matches)
-    change()
-    media.addEventListener('change', change)
-    return () => media.removeEventListener('change', change)
+    let part = parts.get(query)
+    if (!part) {
+      parts.set(query, (part = { list: window.matchMedia(query), all: new Set() }))
+      part.list.addEventListener('change', tellAll)
+    }
+    const { all } = part
+    setMatches(fits(query))
+    all.add(setMatches)
+    return () => void all.delete(setMatches)
   }, [query])
   return matches
 }

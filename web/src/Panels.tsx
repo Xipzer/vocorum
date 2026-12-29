@@ -246,7 +246,13 @@ function usePopout(anchor: string | undefined, box: React.RefObject<HTMLElement 
     }
     place()
     window.addEventListener('resize', place)
-    return () => window.removeEventListener('resize', place)
+    // Its button also moves as what stands beside it in the bar comes and goes, some frames after the window's new size.
+    const bar = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(place)
+    for (const el of document.querySelectorAll(anchor)) if (!el.closest('.side-panel')) for (const part of [el, el.parentElement]) if (part) bar?.observe(part)
+    return () => {
+      window.removeEventListener('resize', place)
+      bar?.disconnect()
+    }
   }, [anchor, on, box])
   useEffect(() => {
     if (!anchor || !on) return

@@ -27,13 +27,15 @@ export function EditBox({ text, busy, canSave = true, foot, before, onText, onCo
   useLayoutEffect(fit, [text])
   useLayoutEffect(() => {
     const el = box.current
-    window.addEventListener('resize', fit)
+    // By its own width: as the window says it has changed, the page around the field has not yet.
+    const sizes = new ResizeObserver(fit)
+    if (el) sizes.observe(el)
     // Written on from its end; a field given its words has its caret before them.
     if (el) {
       el.setSelectionRange(el.value.length, el.value.length)
       el.scrollTop = el.scrollHeight
     }
-    return () => window.removeEventListener('resize', fit)
+    return () => sizes.disconnect()
   }, [])
   const goes = useRef(foot)
   goes.current = foot

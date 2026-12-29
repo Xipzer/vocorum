@@ -76,3 +76,41 @@ test.skipIf(!behaviour)('a channel is made outside of any category when its own 
     expect(made.parent_id).toBeNull()
   } finally { await p.context().close() }
 }, 60_000)
+
+const narrow = async (p: Page) => { await p.setViewportSize({ width: 480, height: 900 }); await p.waitForTimeout(500) }
+const wide = async (p: Page) => { await p.setViewportSize({ width: 1440, height: 900 }); await p.waitForTimeout(500) }
+
+test.skipIf(!behaviour)('a window made narrow and wide again: the edit is as tall as its words, and Pinned Messages hangs from its button', async () => {
+  const lawn = await make('lawn'), { id } = await say(lawn.id, 'Mow it on Friday'), p = await f.page()
+  try {
+    await f.go(p, `#/c/${lawn.id}`)
+    await p.locator(`#m-${id} .markdown`).click({ button: 'right' })
+    await p.getByRole('menuitem', { name: 'Edit Message' }).click()
+    const box = p.locator('.edit-box textarea'), tall = async () => (await box.boundingBox())!.height, was = await tall()
+    await narrow(p)
+    await wide(p)
+    expect(await tall()).toBe(was)
+    await p.keyboard.press('Escape')
+    const button = p.locator('.chat-header').getByRole('button', { name: 'Pinned Messages' })
+    await button.click()
+    const hung = async () => { const a = (await p.locator('.side-panel').boundingBox())!, b = (await button.boundingBox())!; return Math.round(a.x + a.width - b.x - b.width) }
+    const right = await hung()
+    await narrow(p)
+    await wide(p)
+    expect(Math.abs((await hung()) - right)).toBeLessThanOrEqual(1)
+  } finally { await p.context().close() }
+}, 60_000)
+
+test.skipIf(!behaviour)('a thread at the side covers a window made as narrow as a phone', async () => {
+  const p = await f.page()
+  try {
+    await f.go(p, `#/c/${f.demo.kimaki.id}`)
+    await p.locator('.thread-card, .thread-chip').first().click()
+    const panel = p.locator('.side-panel.split-panel')
+    await panel.locator('.composer textarea').waitFor()
+    await narrow(p)
+    expect(await panel.boundingBox()).toMatchObject({ x: 0, width: 480 })
+    await wide(p)
+    expect((await panel.boundingBox())!.width).toBeLessThan(700)
+  } finally { await p.context().close() }
+}, 60_000)

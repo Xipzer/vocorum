@@ -327,8 +327,11 @@ html[data-desktop] .side-title[aria-expanded="true"] .side-title-pill > svg {
   background: var(--line-raised);
 }
 /* Split view: a thread beside its channel, a full chat in the side panel's slot. */
-.side-panel.split-panel {
-  width: clamp(380px, 38vw, 560px);
+/* A window made as narrow as a phone has it as a phone has every panel: over all of it. */
+@media (min-width: 768px) and (min-height: 600px), (min-width: 768px) and (pointer: fine), (min-width: 768px) and (pointer: none) {
+  .side-panel.split-panel {
+    width: clamp(380px, 38vw, 560px);
+  }
 }
 .split-panel > .chat {
   border: 0;
