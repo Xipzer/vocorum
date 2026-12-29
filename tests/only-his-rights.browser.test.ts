@@ -65,7 +65,7 @@ for (const may of [true, false]) test.skipIf(!behaviour)(`a computer, ${may ? 'w
       box.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }))
     })
     if (may) await p.locator('.composer-box .upload-tile').waitFor()
-    else await p.getByText('You can’t attach files here.').waitFor()
+    else await p.getByText('You can’t attach files here', { exact: true }).waitFor()
 
     await p.evaluate((id) => { location.hash = `#/c/${id}` }, room)
     const join = p.locator('.voice-join')

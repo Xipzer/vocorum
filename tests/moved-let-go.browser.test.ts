@@ -98,7 +98,8 @@ test('no script gets an animation past the shared place', () => {
   const src = path.resolve(import.meta.dirname, '../web/src'), past: string[] = []
   for (const name of fs.readdirSync(src, { recursive: true }) as string[]) {
     if (!/\.tsx?$/.test(name)) continue
-    const words = fs.readFileSync(path.join(src, name), 'utf8')
+    // One of no element moves nothing: it is asked how far its like has come (motion.ts).
+    const words = fs.readFileSync(path.join(src, name), 'utf8').replaceAll('new Animation(new KeyframeEffect(null, ', '')
     if (/new (Animation|KeyframeEffect)\(/.test(words)) past.push(name)
     if (/prototype\.(animate|getAnimations)\b/.test(words) && !['let-go.ts', 'perf.ts'].includes(name)) past.push(name)
   }

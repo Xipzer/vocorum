@@ -34,7 +34,7 @@ for (const theme of ['vocorum', 'dark']) {
     let owner = true, subject = 'original'
     const panel = p.locator('.machines-panel')
     const run = panel.getByRole('button', { name: 'Run now', exact: true })
-    const confirm = p.getByRole('menuitem', { name: 'Run now', exact: true })
+    const confirm = p.getByRole('alertdialog').getByRole('button', { name: 'Run now', exact: true })
     const replace = async (name: string) => {
       owner = false
       await refresh(p)

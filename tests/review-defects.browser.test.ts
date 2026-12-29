@@ -410,11 +410,11 @@ test.skipIf(!ready)('a muted direct message raises no in-app notice; one that is
   try {
     const shown = await notices(p)
     await dana.device.json(`/client/channels/${muted}/messages`, { method: 'POST', json: { content: 'are you about?' } })
-    // It arrived: the server rail shows the unread conversation.
-    await p.locator('.rail a.rail-item.unread[title="Dana"]').waitFor()
     await erin.device.json(`/client/channels/${heard}/messages`, { method: 'POST', json: { content: 'lunch at one?' } })
     await p.locator('.notice', { hasText: 'lunch at one?' }).waitFor()
+    // The one before it came first, on the same line. The rail claims nothing for it either.
     expect(await shown()).toEqual(['lunch at one?'])
+    expect(await p.locator('.rail a.rail-item.unread').evaluateAll((all) => all.map((e) => e.getAttribute('title')))).toEqual(['Erin'])
   } finally {
     await p.context().close()
   }

@@ -22,7 +22,7 @@ test.skipIf(!behaviour)('a channel says that it is open and that it is unread; a
       await p.getByRole('button', { name: new RegExp(`^${name}`) }).first().click()
       const panel = p.getByRole('complementary', { name })
       await panel.waitFor()
-      if (name === 'Agents') await panel.getByRole('button', { name: /^Fix footer on short turns ?, ?kimaki/ }).waitFor()
+      if (name === 'Agents') await panel.getByRole('button', { name: /^Fix footer on short turns now kimaki/ }).waitFor()
       await p.keyboard.press('Escape')
       await panel.waitFor({ state: 'detached' })
     }

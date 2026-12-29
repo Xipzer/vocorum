@@ -123,7 +123,7 @@ for (const theme of shots ? ['vocorum', 'dark'] : ['vocorum']) for (const size o
       }
       const answer = p.waitForResponse(r => earlier(r.url()) && r.status() === 403)
       release(); await (await answer).finished()
-      if (removed === 'other') await p.getByText('You do not have access to that message.').waitFor()
+      if (removed === 'other') await p.getByText('You do not have access to that message', { exact: true }).waitFor()
       await shot(p, `denied-${removed}`)
       if (removed !== 'reply') expect(await shownText(link)).toBe(removed === 'target' ? deleted : lookup)
       expect(await p.locator('.chat-history .highlight').count()).toBe(0)

@@ -89,7 +89,7 @@ test.skipIf(!behaviour)('a dismissal the hub refuses is said, and stays said whi
     await again
     await expect.poll(() => rows(p).count()).toBe(n)
     await p.waitForTimeout(300)
-    expect(await p.getByRole('alert').filter({ hasText: 'The mentions were not dismissed.' }).isVisible()).toBe(true)
+    expect(await p.getByRole('alert').filter({ hasText: 'The mentions were not dismissed' }).isVisible()).toBe(true)
   } finally { await p.context().close() }
 }, 60_000)
 
