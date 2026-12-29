@@ -38,6 +38,7 @@ mod line;
 mod link_opener;
 mod lock;
 mod homes;
+mod in_order;
 mod hubs;
 mod hub;
 mod page;

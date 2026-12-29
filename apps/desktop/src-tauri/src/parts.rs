@@ -14,7 +14,7 @@ use std::future::Future;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use reqwest::header::{HeaderMap, HeaderName, HeaderValue, CONTENT_TYPE};
@@ -26,6 +26,7 @@ use tokio::sync::Notify;
 use crate::away;
 use crate::homes::Home;
 use crate::hub::HubError;
+use crate::in_order::{locked, At, Locked};
 use crate::photos::{UploadFailure, CANCELLED};
 use crate::protocol::over_lines;
 use crate::taken_back::TakenBack;
@@ -107,9 +108,9 @@ struct Stops {
   none: VecDeque<(String, End)>,
 }
 
-fn stops() -> MutexGuard<'static, Stops> {
+fn stops() -> Locked<'static, Stops> {
   static STOPS: OnceLock<Mutex<Stops>> = OnceLock::new();
-  STOPS.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner())
+  locked(At::Stops, STOPS.get_or_init(Default::default))
 }
 
 /// One try of an upload, which `end` ends by its token. `name`: the page's own name for the upload, the same in each try of it.

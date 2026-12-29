@@ -13,12 +13,13 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::future::Future;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use tokio::sync::{watch, Notify};
 
 use crate::forms::Forms;
+use crate::in_order::{locked, At, Locked};
 use crate::photos::UploadFailure;
 
 /// So long an upload that is wanted again waits for the word that ends it. Over a dead line that word would take minutes.
@@ -68,8 +69,8 @@ impl TakenBack {
     TakenBack { file, inner: Mutex::new(Inner { open, ..Inner::default() }), turn: Default::default(), cut: Notify::new(), forms: Forms::new(dir) }
   }
 
-  fn inner(&self) -> MutexGuard<'_, Inner> {
-    self.inner.lock().unwrap_or_else(|e| e.into_inner())
+  fn inner(&self) -> Locked<'_, Inner> {
+    locked(At::TakenBack, &self.inner)
   }
 
   fn write(&self, inner: &Inner) {

@@ -10,10 +10,12 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, MutexGuard};
+use std::sync::Mutex;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
+
+use crate::in_order::{locked, At, Locked};
 
 /// iOS may bring one to its end with the app away, and nobody says so here. The hub keeps an unfinished one for a day.
 const KEPT: Duration = Duration::from_secs(7 * 24 * 3600);
@@ -93,8 +95,8 @@ impl Forms {
     Forms { file, begun: Mutex::new(begun) }
   }
 
-  fn begun(&self) -> MutexGuard<'_, BTreeMap<String, (Form, u64)>> {
-    self.begun.lock().unwrap_or_else(|e| e.into_inner())
+  fn begun(&self) -> Locked<'_, BTreeMap<String, (Form, u64)>> {
+    locked(At::Forms, &self.begun)
   }
 
   fn write(&self, begun: &BTreeMap<String, (Form, u64)>) {
