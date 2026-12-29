@@ -3117,12 +3117,18 @@ function ServicesForView({ page, channel, ...props }: { page?: ClientExtension; 
 const Navigation = memo(function Navigation() {
   const viewer = useStore(d => navigationViewer(d.state))
   const [active, setActive] = useState(viewer)
+  const kept = useStore(d => d.keptAt !== undefined)
+  // The address this page was opened with, for as long as only what the device kept has said who he is here. It is meant
+  // for whoever the hub says he is: not an address of the viewer before.
+  const opened = useRef(kept ? location.hash : null)
   useLayoutEffect(() => {
-    if (active === viewer) return
-    selection.clear()
-    history.replaceState(null, '', '#/channels')
-    setActive(viewer)
-  }, [active, viewer])
+    if (active !== viewer) {
+      selection.clear()
+      if (opened.current !== location.hash) history.replaceState(null, '', '#/channels')
+      setActive(viewer)
+    }
+    if (!kept) opened.current = null
+  }, [active, viewer, kept])
   return active === viewer ? <Main key={viewer} /> : null
 })
 

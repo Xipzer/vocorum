@@ -6,7 +6,7 @@ import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
 import { behaviour, ready, startFold, type Fold } from './fold-kit.ts'
 import { openDashboardTab } from './dashboard-tab.ts'
-import { pairedDevice, NO_CHAT, inTurn } from './helpers.ts'
+import { pairedDevice, NO_CHAT, inTurn, rewriteState } from './helpers.ts'
 import { leaps, watchOpening } from './leaps-kit.ts'
 
 let f: Fold
@@ -477,6 +477,26 @@ test.skipIf(!behaviour)('another person, one from over two weeks ago, or half of
 
 // An alert is most often pressed on a phone whose private network is still waking: the app starts on what it
 // kept while the hub is on its way.
+for (const moved of [false, true]) test.skipIf(!behaviour)(`the hub is another one than what the device kept: ${moved ? 'a chat he went to meanwhile was the other one\'s, and is left' : 'the chat in the address opens all the same'}`, async () => {
+  const { p } = await kept()
+  const here = `#/c/${f.demo.thread.id}`, answer = Promise.withResolvers<void>()
+  await rewriteState(p, (state) => ({ ...state, bot: { ...state.bot, id: '1234567' } }))
+  await p.route('**/client/state', async (r) => { await answer.promise; await r.fallback() })
+  await p.reload()
+  await chat(p).waitFor()
+  if (moved) {
+    await p.locator(`.channel-list [data-nav="${f.demo.kimaki.id}"]`).first().click()
+    await expect.poll(() => new URL(p.url()).hash).toBe(`#/c/${f.demo.kimaki.id}`)
+  }
+  const other = p.waitForResponse('**/client/state')
+  answer.resolve()
+  await other
+  await expect.poll(async () => (await start(p))?.owner.startsWith('1234567:'), { timeout: 12_000 }).toBe(true)
+  expect(new URL(p.url()).hash).toBe(moved ? '#/channels' : here)
+  if (!moved) await chat(p).waitFor()
+  await p.context().close()
+}, 60_000)
+
 test.skipIf(!behaviour)('an alert pressed on a cold start with a hub that comes late lands on its message', async () => {
   const { p, lose, back } = await kept('phone')
   await p.goto('about:blank'); await lose()
