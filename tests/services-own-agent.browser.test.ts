@@ -11,7 +11,7 @@ let f: Fold
 beforeAll(async () => { if (ready) f = await startFold() }, 120_000)
 afterAll(async () => { await f?.stop() })
 
-const job = (unit: string, more: Partial<MachineService> = {}): MachineService => ({ unit, description: '', status: 'running', since: new Date(Date.now() - 7_200_000).toISOString(), memory: 90e6, restarts: 0, error: null, ...more })
+const job = (unit: string, more: Partial<MachineService> = {}): MachineService => ({ unit, description: '', status: 'running', since: new Date(Date.now() - 7_200_000).toISOString(), memory: 90 * 1024 ** 2, restarts: 0, error: null, ...more })
 type Says = MachineService[] | number | 'off' | 'cannot tell'
 const panel = (p: Page) => p.locator('.machines-panel')
 const words = async (p: Page) => (await panel(p).locator('.services-list').innerText()).replace(/\s+/g, ' ').trim()
@@ -22,7 +22,7 @@ async function open(host: Partial<ServicesHost>, says: Record<string, Says>, { s
   const asked = new Set<string>()
   await rewriteState(p, (s) => ({ ...s, machines: Object.keys(says) }))
   await p.route('**/client/overview', (r) => r.fulfill({ json: { machines: Object.entries(says).map(([name, it]) => ({ name, online: it !== 'off', waiting: 0, running: 0, failed: 0 })), sessions: [] } }))
-  await p.route('**/client/services', (r) => r.fulfill({ json: { available: false, services: [], host: { machine: null, memory: 16e9, ...host } } }))
+  await p.route('**/client/services', (r) => r.fulfill({ json: { available: false, services: [], host: { machine: null, memory: 16 * 1024 ** 3, ...host } } }))
   await p.route('**/client/machines/*/services', (r) => {
     const name = new URL(r.request().url()).pathname.split('/')[3]!, it = says[name]!
     asked.add(name)

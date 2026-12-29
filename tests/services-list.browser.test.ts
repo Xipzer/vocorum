@@ -12,7 +12,7 @@ let f: Fold
 beforeAll(async () => { if (ready) f = await startFold() }, 120_000)
 afterAll(async () => { await f?.stop() })
 
-const MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR, MB = 1e6
+const MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR, MB = 1024 ** 2, GB = 1024 ** 3
 const ago = (ms: number) => new Date(Date.now() - ms).toISOString()
 const one = (name: string, more: Partial<Service> = {}): Service => ({ unit: `${name}.service`, kind: 'service', description: '', status: 'running', sub: 'running', pid: 41, since: ago(5 * HOUR), restarts: 0, enabled: true, transient: false, version: null, next: null, threads: [], timer: null, runs: null, ...more })
 const timer = (name: string, more: Partial<Service> = {}, job: Partial<Service> = {}): Service[] => [
@@ -29,7 +29,7 @@ function fleet(thread: string): Service[] {
     one('shop-web', { project: 'shop', description: 'The shop on :3000', memory: 230 * MB }),
     one('shop-preview', { project: 'shop', status: 'stopped', since: null, description: 'Preview of the next release' }),
     one(LONG, { project: 'shop', memory: 31 * MB, description: 'Counts every shelf once a night and writes what changed' }),
-    one('stt', { project: 'speech', description: 'Voice notes to text', memory: 1.5e9, since: ago(2 * DAY) }),
+    one('stt', { project: 'speech', description: 'Voice notes to text', memory: 1.5 * GB, since: ago(2 * DAY) }),
     one('tts', { project: 'speech', description: 'Text to a voice', memory: 710 * MB, since: ago(2 * DAY) }),
     ...timer('speech-tidy', { project: 'speech', description: 'Clears old recordings' }),
     one('worker-a', { project: 'trading', memory: 91 * MB }), one('worker-b', { project: 'trading', memory: 88 * MB }),
@@ -57,7 +57,7 @@ const row = (p: Page, name: string) => panel(p).locator('.service-hold', { hasTe
 const words = async (l: ReturnType<Page['locator']>) => (await l.innerText()).replace(/\s+/g, ' ').trim()
 
 type Setup = { size?: 'desktop' | 'phone'; theme?: string; services?: Service[]; host?: object | null; fail?: string; programs?: StartedProgram[]; log?: () => LogLine[] | null; left?: string[]; /** Machines that are off. */ gone?: string[]; elsewhere?: MachineService[] }
-async function open({ size = 'desktop', theme = 'vocorum', services = fleet(f.demo.thread.id), host = { machine: 'workstation', memory: 62e9 }, fail, programs, log, left = [], elsewhere, gone = [] }: Setup = {}) {
+async function open({ size = 'desktop', theme = 'vocorum', services = fleet(f.demo.thread.id), host = { machine: 'workstation', memory: 62 * GB }, fail, programs, log, left = [], elsewhere, gone = [] }: Setup = {}) {
   const p = await f.page(size, { theme })
   const asked: string[] = []
   let list = services
@@ -340,7 +340,7 @@ async function leftRunning(): Promise<StartedProgram[]> {
   const it = (id: string, name: string, thread: string | null, age: number, more: Partial<StartedProgram> = {}): StartedProgram => ({ id, name, thread, age, memory: 40 * MB, port: null, stops: true, ...more })
   return [
     it('a', 'http-server', f.demo.thread.id, 3 * 86_400, { port: 5188 }), it('b', 'vite', closed.id, 2 * 86_400, { port: 4183, memory: 300 * MB }),
-    it('c', 'Shell command', f.demo.thread.id, 7200), it('d', 'Shell command', f.demo.thread.id, 5400), it('e', 'train.py', '999999999999999999', 3600, { memory: 2.1e9 }),
+    it('c', 'Shell command', f.demo.thread.id, 7200), it('d', 'Shell command', f.demo.thread.id, 5400), it('e', 'train.py', '999999999999999999', 3600, { memory: 2.1 * GB }),
     it('f', 'rsync', null, 1800, { stops: false }), it('g', 'watch.py', f.demo.thread.id, 900), it('h', 'ffmpeg', f.demo.thread.id, 700),
   ]
 }
@@ -532,7 +532,7 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!ready)(`${size}: 
 for (const size of ['desktop', 'phone'] as const) test.skipIf(!ready)(`${size}: what another machine runs is there to look at, what is broken first, and an agent can be asked`, async () => {
   const far = (name: string, more: Partial<MachineService> = {}): MachineService => ({ unit: `${name}.service`, description: '', status: 'running', since: ago(3 * HOUR), memory: 40 * MB, restarts: 0, error: null, ...more })
   const { p } = await open({ size, elsewhere: [
-    far('photo-index', { description: 'Finds what is in a picture', memory: 2.1e9 }), far('backup', { description: 'Copies the notes at night', status: 'waiting', memory: null }),
+    far('photo-index', { description: 'Finds what is in a picture', memory: 2.1 * GB }), far('backup', { description: 'Copies the notes at night', status: 'waiting', memory: null }),
     far('old-site', { status: 'stopped', since: null, memory: null }), far('tuner', { memory: 90 * MB }), far('queue', { memory: 80 * MB }), far('cache', { memory: 70 * MB }), far('mailer', { memory: 60 * MB }),
     far('render-farm', { status: 'restarting', restarts: 6, error: 'No space left on device', memory: null, description: 'Films' }),
   ] })
