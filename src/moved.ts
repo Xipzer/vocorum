@@ -14,7 +14,7 @@ import path from 'node:path'
 import { writesOnlyWhile } from 'discord-digital-twin/src/may-write'
 import { HttpError } from './http-error.ts'
 import { caFiles, type CaFiles } from './ca.ts'
-import { OTHER } from './charge.ts'
+import { MOVED } from './charge.ts'
 import { deviceListener, type HubConfig, type HubPaths } from './config.ts'
 import { tailscale } from './platform.ts'
 import { rehearsal } from './rehearsal.ts'
@@ -115,15 +115,15 @@ export async function holderOf(name: string): Promise<string | null> {
 /** In the place of a Charge (charge.ts) in a hub that has stepped back: it can be read, and starts nothing. */
 export class SteppedBack {
   constructor(private readonly epoch: number, private readonly to: Place) {}
-  refused() { return OTHER }
+  refused() { return MOVED }
   standing() { return { epoch: this.epoch, in_charge: false } }
   others() { return [this.to] }
   guard() {
-    writesOnlyWhile(() => OTHER)
+    writesOnlyWhile(() => MOVED)
     return () => writesOnlyWhile(null)
   }
   permitted() {
-    console.log(`[moved] ${OTHER}`)
+    console.log(`[moved] ${MOVED}`)
     return new Promise<never>(() => {})
   }
 }

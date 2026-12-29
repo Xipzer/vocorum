@@ -5,6 +5,7 @@ import type http from 'node:http'
 import zlib from 'node:zlib'
 import { settled } from 'discord-digital-twin/src/log-sync'
 import { writeRefused } from 'discord-digital-twin/src/may-write'
+import { MOVED } from './charge.ts'
 import { HttpError } from './auth.ts'
 import { changesOf, CUT, LONGEST } from './changes.ts'
 import { diskFull, FULL } from './disk-room.ts'
@@ -165,6 +166,7 @@ export function sendError(res: http.ServerResponse, error: unknown) {
   }
   // Whatever it was called on its way here: nothing is written while another computer may be in charge.
   const refused = writeRefused()
+  if (refused === MOVED) return sendJson(res, 409, { error: refused, reason: 'moved' })
   if (refused) return sendJson(res, 503, { error: refused, reason: 'not_in_charge' })
   if (diskFull(error)) return sendJson(res, 507, { error: FULL, reason: 'disk_full' })
   console.error('[hub]', error)

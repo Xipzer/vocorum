@@ -6,7 +6,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 import { caFiles, ensureCa } from '../src/ca.ts'
-import { OTHER } from '../src/charge.ts'
+import { MOVED } from '../src/charge.ts'
 import { hubPaths, initHub, type HubConfig, type HubPaths } from '../src/config.ts'
 import { Hub } from '../src/hub.ts'
 import { askThere, beforeItRuns, cameFrom, claim, Moves, readMoved, settle, STEP_BACK, takeBack } from '../src/moved.ts'
@@ -92,7 +92,7 @@ test('the one it came from is told: it takes nothing more, can be read, ends its
   // Its agents were not ended there: it is told again, though it takes nothing already.
   fails = true
   const tell = () => device.fetch(STEP_BACK, { method: 'POST', json: claim(caFiles(there.ca), { epoch: 2, to: { address: '127.0.0.3', port } }) }).then((r) => r.status)
-  expect([await tell(), await tell(), (await say('no more')).status]).toEqual([503, 503, 503])
+  expect([await tell(), await tell(), (await say('no more')).status]).toEqual([409, 409, 409])
   fails = false
   const moves = other()
   moves.start(() => {})
@@ -100,13 +100,13 @@ test('the one it came from is told: it takes nothing more, can be read, ends its
   moves.stop()
   expect(left).toEqual([true])
   const no = await say('too late')
-  expect([no.status, await no.json()]).toEqual([503, { error: OTHER, reason: 'not_in_charge' }])
+  expect([no.status, await no.json()]).toEqual([409, { error: MOVED, reason: 'moved' }])
   expect((await device.fetch(`/client/channels/${channel}/messages`)).status).toBe(200)
   expect(await inCharge()).toEqual({ epoch: 2, in_charge: false, others: [{ address: '127.0.0.3', port }] })
   // The same after its next start, and agents started meanwhile end too.
   await again()
   expect(left).toEqual([true, false])
-  expect((await say('too late as well')).status).toBe(503)
+  expect((await say('too late as well')).status).toBe(409)
   expect(await inCharge()).toMatchObject({ epoch: 2, in_charge: false })
 }, 60_000)
 

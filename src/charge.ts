@@ -17,6 +17,8 @@ import { rehearsal } from './rehearsal.ts'
 type Moment = { up?: number; wall: number; host?: number; boot: string }
 type Permit = { began: Moment | null; lasts: number; why: string; holder?: string | null; epoch: number }
 
+/** For good (moved.ts): what is sent here never comes to be taken, so it is refused and not waited for. */
+export const MOVED = 'Your hub is on another computer now.'
 export const OTHER = 'Another computer runs the hub now. This one keeps what it has and takes nothing new.'
 export const NOBODY = 'This computer cannot reach the others, so it cannot tell whether one of them runs the hub now. It shows what it has and takes nothing new.'
 
