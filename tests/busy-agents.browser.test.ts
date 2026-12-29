@@ -1910,6 +1910,9 @@ for (const way of ['Queue','Interrupt','Fork']) test.skipIf(!after)(`recover wai
     const foreignPosts: string[] = []
     await foreign.route('**/client/**', route => {
       if (route.request().method() === 'POST' && /\/(uploads|messages)$/.test(route.request().url())) {
+        // Open on what the device kept until this hub has said who it is, the page is still the first one's: what names that
+        // one is refused, as the hub does (client-api.ts).
+        if (!route.request().headers()['x-vocorum-input']?.startsWith('1234567.')) return route.fulfill({ status: 409, json: { error: 'Another account is signed in here now.', reason: 'other-account' } })
         foreignPosts.push(route.request().url())
         return route.abort()
       }
