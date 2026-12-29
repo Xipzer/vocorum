@@ -4,7 +4,8 @@
 
 import type { Channel } from './api.ts'
 import type { IconName } from './icons.tsx'
-import { store, THREAD_TYPES } from './store.ts'
+import { CALL_RIGHTS, DM_RIGHTS } from '../../src/dm-rights.ts'
+import { isDm, store, THREAD_TYPES } from './store.ts'
 
 export const P = {
   CREATE_INSTANT_INVITE: 1n << 0n,
@@ -83,6 +84,7 @@ export function permissionsIn(channel?: Channel | string | null, guildId?: strin
   if (!state) return null
   const c = typeof channel === 'string' ? store.channel(channel) : channel
   if (c?.permissions != null) return bits(c.permissions)
+  if (c && isDm(c)) return c.machine ? DM_RIGHTS : DM_RIGHTS | CALL_RIGHTS
   const gid = c?.guild_id ?? guildId ?? state.guild?.id
   const guild = state.guilds?.find((g) => g.id === gid)
   return guild?.permissions != null ? bits(guild.permissions) : null

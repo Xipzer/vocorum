@@ -1,5 +1,6 @@
 // Code by ~Xipzer
 import { HttpError } from './auth.ts'
+import { CALL_RIGHTS, DM_RIGHTS } from './dm-rights.ts'
 import type { Hub } from './hub.ts'
 import type { Overwrite } from './store.ts'
 
@@ -62,8 +63,6 @@ export function applyOverwrites(base: bigint, overwrites: Overwrite[], { guildId
   if (member) perms = (perms & ~BigInt(member.deny)) | BigInt(member.allow)
   return perms
 }
-
-const DM_PERMS = P.VIEW_CHANNEL | P.SEND_MESSAGES | P.READ_MESSAGE_HISTORY | P.ATTACH_FILES | P.ADD_REACTIONS | P.USE_APPLICATION_COMMANDS
 
 export type View = {
   version: number
@@ -187,7 +186,7 @@ export class Access {
     const peers = dms.some((dm) => !dm.machine) ? new Set((await prisma.guildMember.findMany({ where: { guildId: { in: [...view.guilds.keys()] } }, select: { userId: true } })).map((m) => m.userId)) : new Set<string>()
     for (const dm of dms) {
       const other = dm.users.find((id) => id !== userId) ?? userId
-      view.channels.set(dm.id, dm.machine ? DM_PERMS : this.hub.friends.open(dm.id) || peers.has(other) ? DM_PERMS | P.CONNECT | P.SPEAK : P.VIEW_CHANNEL | P.READ_MESSAGE_HISTORY)
+      view.channels.set(dm.id, dm.machine ? DM_RIGHTS : this.hub.friends.open(dm.id) || peers.has(other) ? DM_RIGHTS | CALL_RIGHTS : P.VIEW_CHANNEL | P.READ_MESSAGE_HISTORY)
     }
     for (const [id, bits] of view.channels) if (!fixtures.has(id)) view.listed.set(id, bits)
     if (this.isCurrent(view)) this.views.set(userId, view)

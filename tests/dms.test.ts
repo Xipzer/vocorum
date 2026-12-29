@@ -6,6 +6,7 @@ import { afterAll, beforeAll, expect, test } from 'vitest'
 import WebSocket from 'ws'
 import { Client, GatewayIntentBits, Partials, type Message } from 'discord.js'
 import { P } from '../src/access.ts'
+import { CALL_RIGHTS, DM_RIGHTS } from '../src/dm-rights.ts'
 import { LOGIN, TestDevice, pairedDevice, startTestHub, waitFor } from './helpers.ts'
 
 const SAM_LOGIN = 'sam@example.com'
@@ -219,4 +220,18 @@ test('a DM line is cut between tokens, and a deletion carries the new last messa
   // What the list says now (this DM keeps the earlier test's messages).
   expect(empty.d.last_message).toEqual((await sam.json('/client/dms')).channels.find((c: { id: string }) => c.id === dm.id).last_message)
   expect(empty.d.last_message.id).not.toBe(cut.id)
+})
+
+test('either of the two pins and unpins a message of either; neither deletes the other\u2019s words', async () => {
+  expect(DM_RIGHTS).toBe(P.VIEW_CHANNEL | P.SEND_MESSAGES | P.READ_MESSAGE_HISTORY | P.ATTACH_FILES | P.ADD_REACTIONS | P.USE_APPLICATION_COMMANDS | P.PIN_MESSAGES)
+  expect(CALL_RIGHTS).toBe(P.CONNECT | P.SPEAK)
+  const dm = await sam.json('/client/dms', { method: 'POST', json: { user_id: robinId } }), at = `/client/channels/${dm.id}`
+  const mine = await sam.json(`${at}/messages`, { method: 'POST', json: { content: 'the door code' } })
+  for (const who of [sam, robin]) {
+    expect((await who.fetch(`${at}/pins/${mine.id}`, { method: 'PUT' })).status).toBe(204)
+    expect(JSON.stringify(await robin.json(`${at}/pins`))).toContain('the door code')
+    expect((await who.fetch(`${at}/pins/${mine.id}`, { method: 'DELETE' })).status).toBe(204)
+  }
+  expect((await owner.fetch(`${at}/pins/${mine.id}`, { method: 'PUT' })).status).toBe(404)
+  expect((await robin.fetch(`${at}/messages/${mine.id}`, { method: 'DELETE' })).status).toBe(403)
 })
