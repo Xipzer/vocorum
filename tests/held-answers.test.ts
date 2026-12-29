@@ -52,6 +52,7 @@ test('nothing is kept of the state, of who is signed in, of a change or of anoth
 })
 
 test('no more is kept than a million and a half letters, the longest unused goes first, and no answer is that is long by itself', async () => {
+  vi.stubGlobal('CompressionStream', undefined)
   const { call } = await page(), text = (n: number) => JSON.stringify({ text: 'a'.repeat(n) })
   for (let i = 0; i < 5; i++) hub.set(`/client/channels/${i}/links`, { tag: `"${i}"`, text: text(350_000) })
   hub.set('/client/long', { tag: '"long"', text: text(500_000) })
@@ -65,6 +66,50 @@ test('no more is kept than a million and a half letters, the longest unused goes
   had.length = 0
   await links(1)
   expect(had).toEqual([['/client/channels/1/links', '']])
+})
+
+test('what is kept is packed once nothing else is to do: millions of letters of chats are all told from what the page has', async () => {
+  const { call } = await page(), path = (i: number) => `/client/channels/${i}/messages?limit=50`
+  const chat = (i: number) => ({ messages: Array.from({ length: 1000 }, (_, n) => ({ id: String(i * 1000 + n), content: `Message ${n} of chat ${i}, with a few words more – as they are written` })) })
+  for (let i = 0; i < 30; i++) {
+    hub.set(path(i), { tag: `"${i}"`, text: JSON.stringify(chat(i)) })
+    await call(path(i))
+    await new Promise((done) => setTimeout(done, 60))
+  }
+  expect([...hub.values()].reduce((n, { text }) => n + text.length, 0)).toBeGreaterThan(2_500_000)
+  had.length = 0
+  for (let i = 0; i < 30; i++) expect(await call(path(i))).toEqual(chat(i))
+  // And once more, from what stayed packed.
+  for (let i = 0; i < 30; i++) expect(await call(path(i))).toEqual(chat(i))
+  expect(had.map(([, tag]) => tag)).toEqual([...hub.values(), ...hub.values()].map(({ tag }) => tag))
+})
+
+test('what differs time after time is told from what is packed, and put together right however often', async () => {
+  const path = '/client/channels/1/messages?limit=50', rows = (from: number) => JSON.stringify({ messages: Array.from({ length: 200 }, (_, i) => ({ id: String(from + i), content: `Message ${from + i}, with a few words more – as they are written` })) })
+  const texts: string[] = Array.from({ length: 20 }, (_, i) => rows(1 + i * 3)), sizes: number[] = []
+  let now = 0
+  vi.stubGlobal('fetch', async (_: string, init: RequestInit) => {
+    const said = new Headers(init.headers).get('x-vocorum-had'), changes = said ? JSON.stringify(changesOf(texts[Number(said.slice(1, -1))]!, texts[now]!)) : undefined
+    sizes.push((changes ?? texts[now]!).length)
+    return new Response(changes ?? texts[now]!, { headers: { 'content-type': changes ? 'application/vnd.vocorum.changes' : 'application/json', etag: `"${now}"` } })
+  })
+  const { call } = await page()
+  for (; now < texts.length; now++) {
+    expect(await call(path)).toEqual(JSON.parse(texts[now]!))
+    if (now % 9 === 0) await new Promise((done) => setTimeout(done, 80))
+  }
+  expect(Math.max(...sizes.slice(1))).toBeLessThan(sizes[0]! / 10)
+})
+
+test('the newest page of a chat is told from the last answer in whatever words it was asked for, and an older page only from itself', async () => {
+  const { call } = await page(), chat = '/client/channels/40/messages?limit=50'
+  const all = [`${chat}&read=7&jobs=1`, chat, `${chat}&read=9`, `${chat}&before=7`, `${chat}&after=7`, `${chat}&thread_card=1`, '/client/channels/41/messages?limit=50', '/client/channels/40/messages?limit=100']
+  all.forEach((path, i) => hub.set(path, { tag: `"${i}"`, text: JSON.stringify({ messages: [i] }) }))
+  for (const path of all) expect(await call(path)).toEqual({ messages: [all.indexOf(path)] })
+  expect(had.map(([, tag]) => tag)).toEqual(['', '"0"', '"1"', '', '', '', '', ''])
+  had.length = 0
+  for (const path of all) await call(path)
+  expect(had.map(([, tag]) => tag)).toEqual(['"2"', '"0"', '"1"', '"3"', '"4"', '"5"', '"6"', '"7"'])
 })
 
 test('what differs is put together with the answer it has, and the next change is told from that one', async () => {

@@ -508,7 +508,7 @@ const UPLOAD_PIECE = 1024 * 1024
 
 import { itsTurn } from './chat-first.ts'
 import { askedAhead } from './ahead.ts'
-import { heldAnswer, hold, holds } from './held-answers.ts'
+import { heldAnswer, hold, holds, textOf, unpacked, withThese } from './held-answers.ts'
 import { withChanges } from '../../src/changes.ts'
 import { currentInput, refusedInput, writer } from './input-owner.ts'
 import { UNSURE } from './failure.ts'
@@ -694,7 +694,6 @@ async function bytesOf(form: FormData) {
 // An app before 0.2.107 hands an answer on as it came and does not ask for a packed one (src/http.ts): the page does both.
 // Until an answer that came whole cannot be unpacked: from then on this page takes them as they are.
 let unpacks = native && typeof DecompressionStream !== 'undefined'
-const unpacked = (bytes: ArrayBuffer) => new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).text()
 
 // What is asked of the hub and not answered yet. A file that comes in parts lets it go first (arrival.ts), each question for
 // so long: one whose answer is lost held back every next part anew.
@@ -773,9 +772,9 @@ async function askNow<T>(path: string, { began, ...init }: Omit<Asks, 'limit'>, 
     throw new ApiError(response.status, `Unexpected HTTP ${response.status}`)
   }
   try {
-    const text = same ? had.text : changed ? withChanges(had.text, JSON.parse(sent)) : sent
+    const text = same ? await textOf(had) : changed ? withChanges(await textOf(had), JSON.parse(sent)) : sent
     const said = answer<T>(response.status, response.ok, text), tag = keeps && response.status === 200 && response.headers.get('etag')
-    if (tag) hold(path, tag, text, owner)
+    if (tag) hold(path, same ? had : changed ? withThese(had, tag, sent, text) : typeof came === 'string' ? { tag, text } : { tag, packed: came }, text.length, owner)
     return said
   } catch (error) {
     // An app may hand on half an answer as if it were whole. A page of HTML is something else in the hub's place.
