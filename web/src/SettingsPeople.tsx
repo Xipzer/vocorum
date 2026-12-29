@@ -511,7 +511,9 @@ export function RolesPage({ state }: { state: HubState }) {
     },
     onStep: (id, by) => { const role = list.find((r) => r.id === id), other = role && next(role, by); if (other) swap(role, other) },
   })
-  const tip = useTip('order', !roomy && Boolean(together) && ctx.canRoles && list.filter(ctx.manageable).length > 1)
+  // Of those he found here: with the second role he makes himself it would come over the list and push it down.
+  const [several] = useState(() => list.filter(ctx.manageable).length > 1)
+  const tip = useTip('order', !roomy && Boolean(together) && ctx.canRoles && several && list.length > 1)
   // By the store: a role just made is open before this page is drawn with it.
   const lost = editing !== null && !store.data.state?.roles?.[ctx.guild.id]?.some((r) => r.id === editing)
   useLayoutEffect(() => { if (lost) { editorReturn.back(); setEditing(null) } }, [lost])
