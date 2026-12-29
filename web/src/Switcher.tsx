@@ -16,7 +16,7 @@ import { STATE_WORDS } from './state-words.ts'
 import { byId, dmName, dmUser, isDm, snowflakeGt, store, THREAD_TYPES, useLasts, useSearchState, useStore } from './store.ts'
 import { earlierTitles } from './thread-names.ts'
 import { native } from './native.ts'
-import { askWords, plain } from './text.ts'
+import { askWords, handleOf, plain } from './text.ts'
 import { failureLine } from './retrying.ts'
 import { useTip } from './tips.tsx'
 import { sideBySide } from './direction.ts'
@@ -111,7 +111,7 @@ export function QuickSwitcher({ current, onOpen, onGuild, onClose }: { current: 
           if (c.id === current && !q) continue
           const unread = snowflakeGt(lasts[c.id], seen[c.id])
           const count = mentions[c.id] ?? 0
-          add({ id: c.id, kind: 'channel', label: dmName(c, state.me.id), icon: 'at', handle: person?.username, sub: 'Direct Message', unread, mentions: count, open: () => onOpen(c.id) }, recency(c.id) + (unread ? 5 : 0) + (count ? 10 : 0))
+          add({ id: c.id, kind: 'channel', label: dmName(c, state.me.id), icon: 'at', handle: person && handleOf(person), sub: 'Direct Message', unread, mentions: count, open: () => onOpen(c.id) }, recency(c.id) + (unread ? 5 : 0) + (count ? 10 : 0))
           continue
         }
         if (c.type === 4 || c.id === current) continue
@@ -142,7 +142,7 @@ export function QuickSwitcher({ current, onOpen, onGuild, onClose }: { current: 
       for (const u of state.users) {
         const mention = u.bot || u.id === state.me.id
         if (!prefix && (mention || conversations.has(u.id))) continue
-        add({ id: u.id, kind: 'person', label: u.global_name ?? u.username, bot: u.bot, handle: u.username, icon: 'at', unread: false, mentions: 0, open: () => (mention ? void copyText(`<@${u.id}>`) : void store.openDm({ recipient_id: u.id }).then((c) => onOpen(c.id)).catch(() => {})) }, 0)
+        add({ id: u.id, kind: 'person', label: u.global_name ?? u.username, bot: u.bot, handle: handleOf(u), icon: 'at', unread: false, mentions: 0, open: () => (mention ? void copyText(`<@${u.id}>`) : void store.openDm({ recipient_id: u.id }).then((c) => onOpen(c.id)).catch(() => {})) }, 0)
       }
     }
     // An empty box ranks nothing by its name: only the rows on show get one.

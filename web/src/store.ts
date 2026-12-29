@@ -1151,8 +1151,12 @@ class Store {
       this.stateLoads.delete(pending)
       this.reads.fail(pending)
     }
-    // Direct messages live with the channels, under the "@me" server, as Discord routes them.
-    if (state.private_channels) state.channels = [...state.channels, ...state.private_channels.map((c) => ({ ...c, guild_id: DM_GUILD }))]
+    // Direct messages live with the channels, under the "@me" server, as Discord routes them. Whom he writes with may be in no server of his.
+    if (state.private_channels) {
+      state.channels = [...state.channels, ...state.private_channels.map((c) => ({ ...c, guild_id: DM_GUILD }))]
+      const known = new Set(state.users.map((u) => u.id)), others = state.private_channels.flatMap((c) => c.recipients ?? []).filter((u) => !known.has(u.id))
+      if (others.length) state.users = [...state.users, ...others]
+    }
     // Each channel's newest message id is kept apart from the channel (see `lasts`).
     const lasts: Record<string, string> = {}
     const writers: Record<string, string> = {}

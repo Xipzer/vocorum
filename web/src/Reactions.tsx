@@ -15,7 +15,7 @@ import type { SheetSpec } from './Sheet.tsx'
 import { authorName, store, useStore } from './store.ts'
 import { isPhone } from './viewport.ts'
 import { handling } from './perf.ts'
-import { together } from './text.ts'
+import { handleOf, together } from './text.ts'
 import { couldNotRead } from './failure.ts'
 import { inSentence } from './direction.ts'
 
@@ -162,7 +162,7 @@ function ReactionsList({ channelId, messageId, first, shown: pressed }: { channe
             <li key={u.id} className="reactions-user">
               <Avatar id={u.id} size="inline" version={avatar} machine={machine} />
               <span className="reactions-name" dir="auto">{name}</span>
-              {u.bot ? <BotTag /> : name !== u.username && <span className="reactions-username" dir="auto">{u.username}</span>}
+              {u.bot ? <BotTag /> : name !== u.username && handleOf(u) && <span className="reactions-username" dir="auto">{u.username}</span>}
             </li>
           )
         })}

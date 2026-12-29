@@ -27,7 +27,7 @@ import { fromSlash, hasName, plainText } from './command-text.ts'
 import { fadeEnds, wheelAlong } from './row-ends.ts'
 import { clearLeftDraft, clearScheduledDraft, fileKind, onOtherDraft, readDraft, savedScheduleDraft, uploading, uploadName, useDraftFiles, writeDraft, type DraftFile } from './draft.ts'
 import { useRecorder } from './recorder.ts'
-import { motion, plain, timeZone } from './text.ts'
+import { handleOf, motion, plain, timeZone } from './text.ts'
 import { score } from './Switcher.tsx'
 import { earlierTitles } from './thread-names.ts'
 import { motionAt, popSheetMotion, reducedMotion, sheetMotion } from './motion.ts'
@@ -1640,7 +1640,8 @@ export function Composer({
     if (target && token.trigger !== ':') return []
     const q = token.query
     if (token.trigger === '@') {
-      const everyone = ['everyone', 'here'].filter((x) => x.startsWith(q)).map((x) => ({ key: x, label: x, hint: x === 'here' ? 'Everyone online' : 'Everyone in the channel', insert: `@${x} `, glyph: '@' }))
+      // Two alone need no word for everyone.
+      const everyone = (isDm(store.channel(channelId)) ? [] : ['everyone', 'here']).filter((x) => x.startsWith(q)).map((x) => ({ key: x, label: x, hint: x === 'here' ? 'Everyone online' : 'Everyone in the channel', insert: `@${x} `, glyph: '@' }))
       // The roles this person may mention here, as Discord: a mentionable one, or any with Mention Everyone.
       const any = can(P.MENTION_EVERYONE, channelId)
       const roles = rolesIn(hub, store.channel(channelId))
@@ -1652,7 +1653,7 @@ export function Composer({
       const people = peopleIn(hub, store.channel(channelId))
         .filter((u) => asTyped(`${u.global_name ?? ''}\n${u.username}`).includes(asTyped(q)))
         .slice(0, 10 - roles.length - everyone.length)
-        .map((u) => ({ key: u.id, label: u.global_name ?? u.username, hint: u.global_name && u.global_name !== u.username ? u.username : undefined, insert: `<@${u.id}> `, glyph: <Avatar immediate id={u.id} size="inline" version={u.avatar} /> }))
+        .map((u) => ({ key: u.id, label: u.global_name ?? u.username, hint: u.global_name && u.global_name !== u.username ? handleOf(u) : undefined, insert: `<@${u.id}> `, glyph: <Avatar immediate id={u.id} size="inline" version={u.avatar} /> }))
       return [...people, ...roles, ...everyone]
     }
     if (token.trigger === '#') {

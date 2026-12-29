@@ -11,7 +11,7 @@
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { below, Sheet, type SheetAt, type SheetSpec } from './Sheet.tsx'
 import { writtenAt } from './per-message.ts'
-import { ApiError, type Channel, type SearchOrder, type SearchResult, type SearchWithin } from './api.ts'
+import { ApiError, type Channel, type SearchOrder, type SearchResult, type SearchWithin, type User } from './api.ts'
 import { can, channelIcon, P } from './perms.ts'
 import { AuthorAvatar, Avatar } from './Avatar.tsx'
 import { BotTag } from './BotTag.tsx'
@@ -30,7 +30,7 @@ import { byId, DM_GUILD, dmName, firstPageIn, grantGuard, grantOf, isDm, nameOfU
 import { called, matchesTitle } from './thread-names.ts'
 import { focusBack, focusNow } from './layers.ts'
 import { listedFiles, shownFileName } from './spoiler-file.ts'
-import { fromTime, messageWords, numberText, plain } from './text.ts'
+import { displayName, fromTime, handleOf, messageWords, numberText, plain } from './text.ts'
 import { useDesktop } from './viewport.ts'
 import { listen } from './perf.ts'
 import { snowflakeTime } from './thread-list.ts'
@@ -43,6 +43,8 @@ import { asTyped } from '../../src/letters.ts'
 
 export type SearchScope = { guildId?: string | null; channelId?: string | null }
 type Tab = 'messages' | 'recent' | 'members' | 'channels' | 'media' | 'pins' | 'threads' | 'links' | 'files'
+/** What finds what somebody wrote. A friend with a Vocorum of their own goes by the name he sees. */
+const writerValue = (u: User) => handleOf(u) ?? displayName(u)
 const LABEL: Record<Tab, string> = { messages: 'Messages', recent: 'Recent', members: 'Members', channels: 'Channels', media: 'Media', pins: 'Pins', threads: 'Threads', links: 'Links', files: 'Files' }
 // A channel's tabs are its page's, in its page's order (CHANNEL_TABS); a server's are the same with
 // its channels after its members, its threads among them. It opens on Recent, as Discord's Search does; with
@@ -448,7 +450,7 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
     const like = (s: string) => asTyped(s).includes(asTyped(part))
     switch (key.toLowerCase()) {
       case 'from':
-        return people.filter((u) => like(`${u.global_name ?? ''} ${u.username}`)).slice(0, 8).map((u) => ({ value: u.username, label: u.global_name ?? u.username, hint: u.username, user: u.id }))
+        return people.filter((u) => like(`${u.global_name ?? ''} ${u.username}`)).slice(0, 8).map((u) => ({ value: writerValue(u), label: u.global_name ?? u.username, hint: handleOf(u), user: u.id }))
       case 'in': {
         const channels = guildChannels.filter(c => like(c.name ?? '')).slice(0, 8).map(c => ({ value: c.name ?? c.id, label: `#${plain(c.name ?? '')}` }))
         if (!part || !state || dm || channels.length === 8) return channels
@@ -847,11 +849,11 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
               .map((r) => {
                 const u = r.user, name = memberName(r, machineName)
                 return (
-                  <button key={r.key} className="search-place" onClick={() => applyFilter(`from:${u.username} `)}>
+                  <button key={r.key} className="search-place" onClick={() => applyFilter(`from:${filterValue(writerValue(u))} `)}>
                     <Avatar id={u.id} size="panel" machine={r.machine?.machine} />
                     <span>
                       <b dir="auto">{name}</b>
-                      {!r.machine && u.global_name && u.global_name.toLowerCase() !== u.username.toLowerCase() && <span className="search-sub" dir="auto">{u.username}</span>}
+                      {!r.machine && handleOf(u) && u.global_name && u.global_name.toLowerCase() !== u.username.toLowerCase() && <span className="search-sub" dir="auto">{handleOf(u)}</span>}
                     </span>
                   </button>
                 )
@@ -869,14 +871,14 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
                   {these.map(({ r, st }) => {
                     const u = r.user, name = memberName(r, machineName)
                     return (
-                      <button key={r.key} className={`member${side === 'Offline' ? ' away' : ''}`} onClick={() => applyFilter(`from:${u.username} `)}>
+                      <button key={r.key} className={`member${side === 'Offline' ? ' away' : ''}`} onClick={() => applyFilter(`from:${filterValue(writerValue(u))} `)}>
                         <span className="member-avatar">
                           <Avatar id={u.id} size="panel" machine={r.machine?.machine} />
                           {st && <i className={`presence ${st}`} role="img" aria-label={STATUS_TEXT[st]} />}
                         </span>
                         <span className="member-name">
                           <span className="member-line"><b dir="auto">{name}</b>{(u.bot || r.machine) && <BotTag />}</span>
-                          {!r.machine && u.global_name && u.global_name.toLowerCase() !== u.username.toLowerCase() && <span className="member-note" dir="auto">{u.username}</span>}
+                          {!r.machine && handleOf(u) && u.global_name && u.global_name.toLowerCase() !== u.username.toLowerCase() && <span className="member-note" dir="auto">{handleOf(u)}</span>}
                         </span>
                       </button>
                     )
@@ -931,7 +933,7 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
       </div>
       {numbered && <ResultPages found={pager} />}
       {filtering && <SearchFilters query={q} advanced={tools} media={mediaFeature}
-        people={people.map(u => ({ value: u.username, label: u.global_name ? `${u.global_name} (@${u.username})` : u.username }))}
+        people={people.map(u => ({ value: writerValue(u), label: u.global_name && handleOf(u) ? `${u.global_name} (@${u.username})` : displayName(u) }))}
         channels={guildChannels.flatMap(c => c.name ? [{ value: c.name, label: `#${plain(c.name)}` }] : [])}
         onApply={value => { setTab(null); setQ(value) }} onClose={() => setFiltering(false)} />}
       {sheet && <Sheet spec={sheet} onClose={() => setSheet(null)} />}

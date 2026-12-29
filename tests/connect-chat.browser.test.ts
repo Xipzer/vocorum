@@ -1,5 +1,5 @@
 // The chat with a friend from the side of who writes there: what it offers can be done, by both, until one of the two
-// disconnects.
+// disconnects; and the friend has a name everywhere, never the number their Vocorum goes by.
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { backToList, ready, startFold, type Fold } from './fold-kit.ts'
 import { side, type Side } from './connect-kit.ts'
@@ -45,6 +45,13 @@ test.skipIf(!ready)('what it offers can be done, also once they disconnected and
     await box.fill('Since noon'); await box.press('Enter')
     await expect.poll(() => robin.chat(), { timeout: 20_000 }).toContain('friend: Since noon')
 
+    // Two alone: no word for everyone. The friend by name alone, there and in his own line.
+    await box.click(); await p.keyboard.type('@')
+    await p.locator('.suggest').getByText('Robin').waitFor()
+    expect(await p.locator('.suggest').innerText()).not.toMatch(/Friend [0-9a-f]|everyone|here/)
+    await p.keyboard.type('Rob'); await p.keyboard.press('Enter'); await p.keyboard.type('two cups'); await p.keyboard.press('Enter')
+    await expect.poll(() => row('two cups').innerText(), { timeout: 10_000 }).toContain('@Robin two cups')
+
     const theirs = await menu('Is the kettle on?')
     expect(theirs).toEqual(expect.arrayContaining(['Reply', 'Pin Message']))
     expect(theirs).not.toContain('Delete Message')
@@ -70,7 +77,7 @@ test.skipIf(!ready)('what it offers can be done, also once they disconnected and
   } finally { await p.context().close() }
 }, 120_000)
 
-test.skipIf(!ready)('a friend who comes while the window stands open does what is offered, and nothing is once they left', async () => {
+test.skipIf(!ready)('a friend who comes while the window stands open has a name at once, and what may be done ends with them', async () => {
   const p = await f.page('phone', { theme: 'dark' }, { ios: true, touch: true }), kim = await side('Kim', relay.url, folders.dir)
   const row = p.locator('.chat-history .message', { hasText: 'Milk is out' }).last(), offered = async (what: string) => {
     await row.click({ button: 'right' })
@@ -85,7 +92,9 @@ test.skipIf(!ready)('a friend who comes while the window stands open does what i
     await backToList(p)
     const theirs = await join(kim)
     await kim.say('Milk is out')
-    await p.locator('.dm-last').first().getByText('Milk is out').waitFor({ timeout: 20_000 })
+    await expect.poll(() => p.locator('.dm-last').first().innerText(), { timeout: 20_000 }).toBe('Kim: Milk is out')
+    await p.reload()
+    await expect.poll(() => p.locator('.dm-last').first().innerText(), { timeout: 20_000 }).toBe('Kim: Milk is out')
     await p.evaluate((id) => { location.hash = `#/c/${id}` }, theirs)
     await row.waitFor()
     expect(await offered('Pin Message')).toBe(1)

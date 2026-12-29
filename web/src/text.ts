@@ -3,6 +3,7 @@
 
 import type { DmPreview, Message } from './api.ts'
 import { apostrophes } from '../../src/apostrophes.ts'
+import { isFriendUsername } from '../../src/connect-words.ts'
 import { coverBoxes, cutText, hideSpoilers, SPOILER_WORD } from '../../src/spoiler-text.ts'
 import { dropLineMarks, dropMarks, holdLiterals } from '../../src/plain-marks.ts'
 import { CHAT_LINKS } from '../../src/chat-link.ts'
@@ -176,6 +177,8 @@ export { machineLabel } from '../../src/shown-name.ts'
 
 // How a person is shown: their display name, else their username.
 export const displayName = (u: { username: string; global_name?: string | null } | undefined) => (u ? (u.global_name ?? u.username) : 'Someone')
+/** Their user name, as it can be shown. A friend with a Vocorum of their own has none here. */
+export const handleOf = (u: { username: string }) => (isFriendUsername(u.username) ? undefined : u.username)
 
 /** What another agent wrote, as its own words: a prompt the chat's bot wrote out for it (Kimaki's formatEcho) is small print
  *  after a mark, and says under it where it is from and that it waits. The head above and the queue say that. `notes`: what Kimaki says of it stays, as the small line it is. */

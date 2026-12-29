@@ -15,6 +15,7 @@ import { HttpError } from './auth.ts'
 import type { Viewer } from './client-api.ts'
 import { CAN, FriendCalls } from './connect-calls.ts'
 import { FriendBox, MOST_FILE } from './connect-box.ts'
+import { friendUsername } from './connect-words.ts'
 import { FriendJobs } from './connect-jobs.ts'
 import type { Hub } from './hub.ts'
 import { match, readJson } from './http.ts'
@@ -180,8 +181,8 @@ export class Friends {
       await this.hub.twin.prisma.user.update({ where: { id: old.id }, data: { globalName: name } })
       return old
     }
-    // A user name that nobody can have: with a space and a capital. There already where the hub stopped right here before.
-    const username = `Friend ${peer.slice(0, 16)}`, had = await this.hub.twin.prisma.user.findFirst({ where: { username, bot: false }, select: { id: true } })
+    // There already where the hub stopped right here before.
+    const username = friendUsername(peer), had = await this.hub.twin.prisma.user.findFirst({ where: { username, bot: false }, select: { id: true } })
     const id = had?.id ?? (await this.hub.twin.createUser({ id: generateSnowflake(), username, globalName: name }))
     const { id: channel } = await this.hub.dms.between(owner, id)
     const f: Friend = { id, peer, owner, name, channel, since: Date.now(), state: 'on', acked: 0, heard: 0, last: 0, still: [], untold: 0 }
