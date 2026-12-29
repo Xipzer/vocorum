@@ -1027,8 +1027,9 @@ export const api = {
     call<Message>(`/client/channels/${channelId}/messages`, { method: 'POST', json: { message_reference: { type: 1, ...from }, ...receipt } }),
   startThread: (channelId: string, messageId: string, name: string) => repeated<Channel>(threadsFrom(channelId, messageId), { method: 'POST', json: { name } }),
   bulkDelete: (channelId: string, ids: readonly string[]) => call<{ deleted_ids: string[] }>(`/client/channels/${channelId}/messages/bulk-delete`, { method: 'POST', json: { message_ids: ids } }),
-  react: (channelId: string, messageId: string, emoji: string, on: boolean) =>
-    repeated(`/client/channels/${channelId}/messages/${messageId}/reactions/${encodeURIComponent(emoji)}`, { method: on ? 'PUT' : 'DELETE' }, { wait: REACTION_WAITS_MS }),
+  /** `gone`: asked before each try, why it is not wanted any more. */
+  react: (channelId: string, messageId: string, emoji: string, on: boolean, gone?: () => string | undefined) =>
+    repeated(`/client/channels/${channelId}/messages/${messageId}/reactions/${encodeURIComponent(emoji)}`, { method: on ? 'PUT' : 'DELETE' }, { wait: REACTION_WAITS_MS, gone, last: true }),
   reactors: (channelId: string, messageId: string, emoji: string, after?: string, limit = 100) =>
     call<User[]>(`/client/channels/${channelId}/messages/${messageId}/reactions/${encodeURIComponent(emoji)}?limit=${limit}${after ? `&after=${after}` : ''}`),
   threadLive: (threadId: string) => call<ThreadLive>(`/client/threads/${threadId}/live`),

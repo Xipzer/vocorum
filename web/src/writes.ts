@@ -57,6 +57,8 @@ type Asked = {
   wait?: number
   /** Asked while it waits, and just before it is sent: why it is not wanted any more. */
   gone?: () => string | undefined
+  /** With `gone`: a try whose answer was lost goes no more either. Only what is wanted now counts, however often it was asked for. */
+  last?: boolean
   /** Sent along by one that waited: what he saw as he pressed, for the hub to compare. */
   late?: () => object
   /** The hub's word for knowing this one by its attempt id. */
@@ -107,7 +109,7 @@ export function callOff(thing?: string) {
 
 const lines = new Map<string, Array<Press & { done?: Promise<void> }>>()
 lostByReload(() => lines.size > 0)
-function write<T>(again: Again, path: string, init: Init, { thing, apart, sets, wait = WAIT_MS, gone, late, status }: Asked): Promise<T> {
+function write<T>(again: Again, path: string, init: Init, { thing, apart, sets, wait = WAIT_MS, gone, last, late, status }: Asked): Promise<T> {
   const owner = writer(), until = Date.now() + wait
   const press: Press & { done?: Promise<void> } = new Press(thing, sets, owner)
   const order = apart === undefined ? thing : `${thing}\0${apart}`
@@ -137,7 +139,7 @@ function write<T>(again: Again, path: string, init: Init, { thing, apart, sets, 
       press.sending = false
     }
   }
-  const held: Held = { again, until, off: press.off.signal, gone: unwanted, waits: (on) => { waited ||= on; press.waits(on) }, unsure: () => { unsure = true } }
+  const held: Held = { again, until, off: press.off.signal, gone: unwanted, waits: (on) => { waited ||= on; press.waits(on) }, unsure: () => { unsure = !last } }
   const run = async () => {
     if (before) {
       press.waits(true)

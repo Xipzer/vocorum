@@ -138,6 +138,12 @@ async function next() {
 }
 
 async function copyFrom(src: string, whole: boolean): Promise<Blob | null> {
+  // How large, first: an app hands over an answer once all of it is there, so an hour of sound came whole to be thrown away.
+  if (whole) {
+    const one = await fetch(src, { credentials: 'same-origin', headers: { range: 'bytes=0-0' } })
+    void one.body?.cancel()
+    if (!(Number(/\/(\d+)$/.exec(one.headers.get('content-range') ?? '')?.[1]) <= MAX_ONE)) return null
+  }
   const answer = await fetch(src, { credentials: 'same-origin' }), type = answer.headers.get('content-type') ?? ''
   if (!answer.ok || type.startsWith('image/') === whole || Number(answer.headers.get('content-length')) > MAX_ONE) {
     void answer.body?.cancel()

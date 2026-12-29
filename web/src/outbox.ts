@@ -383,13 +383,13 @@ export function reactionDrafts(channel: string, id: string) {
   }
   const go = async (emoji: string, on: boolean, nonce: string, kept?: string) => {
     const lane = `${key}:${emoji}`
-    // Pressed again since: that press says what he wants, and this one's end is nobody's concern.
+    // Pressed again since, or sent by another window: that says what he wants, and this one, which may wait for hours, goes no more.
     const wanted = () => load().pending.some(r => r.nonce === nonce)
     await change(rows => (kept !== undefined && !rows.some(r => r.nonce === kept) ? undefined : { emoji, next: { emoji, on, nonce } }))
     // One at a time and in the order pressed, or on and off could reach the hub the other way round.
     const turn = (lastReaction.get(lane) ?? Promise.resolve(false)).catch(() => {}).then(async () => {
       if (!active()) throw new Error('The active account changed.')
-      return wanted() && api.react(channel, id, emoji, on).then(() => true, e => { if (wanted()) throw e; return false })
+      return wanted() && api.react(channel, id, emoji, on, () => (wanted() ? undefined : '')).then(() => true, e => { if (wanted()) throw e; return false })
     })
     lastReaction.set(lane, turn)
     let took: boolean

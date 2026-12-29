@@ -109,6 +109,20 @@ test.skipIf(!behaviour)('a voice note he has heard here plays without the hub; o
   } finally { await p.context().close() }
 }, 90_000)
 
+test.skipIf(!behaviour)('a sound too large to be kept is not fetched whole to find that out', async () => {
+  const large = Buffer.concat([wav(110), Buffer.alloc(4_000_000)])
+  large.writeUInt32LE(large.length - 8, 4); large.writeUInt32LE(large.length - 44, 40)
+  const channel = f.demo.website.id, one = await file(channel, 'evening.wav', 'audio/wav', large), { p } = await phone(channel)
+  const asked: string[] = []
+  p.on('request', (r) => { if (r.url().includes(one.file) && r.resourceType() === 'fetch') asked.push(r.headers()['range'] ?? 'whole') })
+  try {
+    await p.locator(one.row).getByRole('button', { name: 'Play', exact: true }).click()
+    await expect.poll(async () => { await p.clock.runFor(1000); return asked.length }, { timeout: 20_000 }).toBeGreaterThan(0)
+    await p.clock.runFor(5000)
+    expect(asked).toEqual(['bytes=0-0'])
+  } finally { await p.context().close() }
+}, 60_000)
+
 test.skipIf(!behaviour)('a text he has seen is there without the hub; what is not says so without a failure, and comes by itself', async () => {
   const channel = f.demo.website.id, seen = await file(channel, 'list.txt', 'text/plain', 'Rope, oil, two lamps')
   const { p, lose, back, kept, reopen } = await phone(channel)

@@ -145,3 +145,35 @@ test.skipIf(!behaviour)('pressed while the hub is away it stays on, for as long 
     expect([await mine(), asked, await p.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('outbox:react:')).length)]).toEqual([1, ['PUT'], 0])
   } finally { await p.context().close() }
 }, 90_000)
+
+// A window that lay without the hub for hours came back with what he had pressed there, over what he did in another since.
+for (const lost of [false, true]) test.skipIf(!behaviour)(`one that waits in a window${lost ? ', its first answer lost,' : ''} goes no more once another window has sent it and he has taken it back there`, async () => {
+  const p = await f.page('phone', {}, { touch: true }), channel = f.demo.website.id
+  try {
+    let away = false
+    const gap = await hubGap(f, p, false, { answer: (r) => (away ? r.fulfill({ status: 502, headers: { 'x-vocorum-app': 'no-connection' }, json: { error: "Can't reach the hub." } }) : r.fallback()) })
+    await f.go(p, `#/c/${channel}`)
+    const id = await p.evaluate((id) => fetch(`/client/channels/${id}/messages`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ content: 'The spare oars' }) }).then((r) => r.json()).then((m: { id: string }) => m.id), channel)
+    const at = () => f.hub.twin.prisma.reaction.count({ where: { messageId: id } })
+    await p.locator(`#m-${id}`).waitFor()
+    away = true
+    // Tried while the page still thinks itself connected, or not at all.
+    const tried = lost && p.waitForEvent('requestfailed', (r) => r.url().includes('/reactions/'))
+    if (lost) await p.route('**/reactions/**', (r) => r.abort())
+    else await gap.away()
+    await p.locator(`#m-${id}`).getByText('The spare oars').dblclick()
+    await expect.poll(() => p.locator(`#m-${id} .reaction.me`).count()).toBe(1)
+    if (lost) { await tried; await gap.away(); await p.unroute('**/reactions/**') }
+    const other = await p.context().newPage()
+    await f.go(other, `#/c/${channel}`)
+    await expect.poll(at, { timeout: 15_000 }).toBe(1)
+    await other.locator(`#m-${id} .reaction.me`).click()
+    await expect.poll(at).toBe(0)
+    const put: string[] = []
+    p.on('request', (r) => { if (/\/reactions\//.test(r.url()) && r.method() !== 'GET') put.push(r.method()) })
+    away = false
+    await gap.back()
+    await p.waitForTimeout(4000)
+    expect([await at(), put, await p.locator(`#m-${id} .reaction.me`).count(), await p.locator('.snackbar.bad').count()]).toEqual([0, [], 0, 0])
+  } finally { await p.context().close() }
+}, 60_000)
