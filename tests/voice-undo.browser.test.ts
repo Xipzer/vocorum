@@ -335,6 +335,34 @@ for (const size of ['phone', 'an iPad'] as const) test.skipIf(!behaviour)(`${siz
   } finally { await p.context().close() }
 }, 60_000)
 
+for (const size of ['phone', 'an iPad'] as const) test.skipIf(!behaviour)(`${size}: a notice that slides in over the microphone takes no press meant for it, and Undo works once it stands`, async () => {
+  const { p } = await open(size)
+  try {
+    await handsFree(p)
+    await spoke(p, 2)
+    // Held at its first moment, when it lies over the microphone.
+    await p.evaluate(() => new MutationObserver((_, seen) => {
+      const slide = document.querySelector('.snackbar')?.getAnimations()[0]
+      if (!slide) return
+      seen.disconnect()
+      slide.pause()
+      slide.currentTime = 1
+    }).observe(document.body, { childList: true, subtree: true }))
+    await bin(p).tap()
+    await mic(p).waitFor()
+    await p.locator('.snackbar').waitFor()
+    const at = await p.evaluate(() => {
+      const m = document.querySelector('.composer .mic')!.getBoundingClientRect(), n = document.querySelector('.snackbar')!.getBoundingClientRect()
+      const x = m.left + m.width / 2, y = Math.max(m.top, n.top) + 3
+      return { over: n.top < y && n.bottom > y, mic: Boolean(document.elementFromPoint(x, y)?.closest('.mic')) }
+    })
+    expect(at).toEqual({ over: true, mic: true })
+    await p.evaluate(() => document.querySelector('.snackbar')!.getAnimations()[0]!.finish())
+    await undo(p).tap()
+    await kept(p).waitFor()
+  } finally { await p.context().close() }
+}, 60_000)
+
 // This WebKit has no microphone for the page.
 test.skipIf(!behaviour || engine === 'webkit')('on a computer: Escape, Undo, and the note stands in its own chat also when he has gone on', async () => {
   const p = await f.page('desktop', { theme: 'dark' })

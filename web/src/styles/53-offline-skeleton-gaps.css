@@ -85,7 +85,8 @@ html[data-shell][data-voice='on'] .offline-pill { --spot-over: 120px; }
 /* And back the same way as it goes (notices.tsx): nothing in it is pressed then. */
 :is(.copy-notice, .snackbar)[data-gone] { opacity: 0; translate: 0 var(--said-from, -100%); pointer-events: none; }
 :where(html:not([data-motion='reduce'])) :is(.copy-notice, .snackbar)[data-gone] { animation: none; transition: opacity var(--move) ease-in, translate var(--move) ease-in; }
-@keyframes said-in { from { translate: 0 var(--said-from, -100%); opacity: 0; } }
+/* It takes no press on its way: over the message box it comes up across the microphone and Send. */
+@keyframes said-in { 0% { translate: 0 var(--said-from, -100%); opacity: 0; pointer-events: none; } 99% { pointer-events: none; } }
 :where(html:not([data-motion='reduce'])) .error-pill { animation: offline-in calc(var(--spring-in) * 2) var(--spring); }
 /* It has come already in the still copy of a page (chat-stack.ts), where an animation starts afresh. */
 html.chat-ghost .error-pill { animation: none; }
