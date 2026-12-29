@@ -51,6 +51,7 @@ final class Lock: NSObject {
     // At a start the app's scene can come after the page is made.
     center.addObserver(self, selector: #selector(connected), name: UIScene.willConnectNotification, object: nil)
     back()
+    center.addObserver(self, selector: #selector(taken), name: UIWindow.didBecomeKeyNotification, object: nil)
     // The app can be in front already before its page is made (an iPad's start).
     if UIApplication.shared.applicationState == .active { inFront() }
   }
@@ -79,6 +80,12 @@ final class Lock: NSObject {
     show()
     // A hardware keyboard writes in the key window: not in the page below.
     cover?.makeKey()
+  }
+
+  /// The keys follow the cover.
+  @objc private func taken(_ note: Notification) {
+    guard shut, let cover = cover, let window = note.object as? UIWindow, window !== cover else { return }
+    cover.makeKey()
   }
 
   @objc private func inFront() {
@@ -176,7 +183,8 @@ final class Lock: NSObject {
     let wasKey = window.isKeyWindow
     window.isHidden = true
     window.windowScene = nil
-    if wasKey { under?.makeKey() }
+    // The page he sees now, which may be another than the one it was laid over.
+    if wasKey { (Page.seen?.webview.window ?? under)?.makeKey() }
   }
 
   private func colours() -> (ground: UIColor, ink: UIColor) {
