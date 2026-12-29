@@ -77,6 +77,9 @@ check('the user panel menu sets Do Not Disturb and a custom status that clears i
   await p.getByRole('button', { name: 'Clear Custom Status' }).click()
   await panel.getByText('Do Not Disturb', { exact: true }).waitFor()
   await expect.poll(async () => (await owner.json('/client/me')).user_status.custom_status).toBeNull()
+  // One press took it away, one brings it back: the same words, until the same moment.
+  await p.getByRole('button', { name: 'Undo', exact: true }).click()
+  await expect.poll(async () => (await owner.json('/client/me')).user_status.custom_status).toEqual(custom)
   await context.close()
 }, 60_000)
 

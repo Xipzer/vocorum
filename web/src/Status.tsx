@@ -59,7 +59,7 @@ export function StatusItems({ state, onDone, onCustom }: { state: HubState; onDo
           <span className="status-item-text" dir="auto">{custom ? custom.text : 'Set Custom Status'}</span>
         </button>
         {custom && (
-          <button className="icon-button" aria-label="Clear Custom Status" title="Clear Custom Status" onClick={() => void store.setUserStatus({ custom_status: null }).catch(store.failed)}>
+          <button className="icon-button" aria-label="Clear Custom Status" title="Clear Custom Status" onClick={() => void store.clearCustomStatus().catch(store.failed)}>
             <Icon name="close" />
           </button>
         )}

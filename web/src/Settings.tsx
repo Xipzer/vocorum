@@ -28,7 +28,7 @@ import { removeWallpaper, savedWallpaperDim, setWallpaper, setWallpaperDim, useW
 import { ACTIVITY_PAIRS, pairWords, saveActivityPair, savedActivityPair, usualPair, type ActivityPair } from './activity-colours.ts'
 import { ACCENT_PRESETS, ACCENT_SWATCHES, accentHex, chosenAccent, saveAccent, savedAccent } from './accent.ts'
 import { resetColumns, useColumns } from './columns.ts'
-import { Avatar, GuildPicture } from './Avatar.tsx'
+import { Avatar, GuildPicture, avatarSrc } from './Avatar.tsx'
 import { CHAT_FONTS, GROUP_SPACES, playOnOpen, saveDisplay, savedDisplay, setPlayOnOpen, setUnderlineLinks, underlinesLinks, type Display } from './display.ts'
 import { ShortcutRows } from './Switcher.tsx'
 import { inputs, outputs, setDeaf, setInput, setMute, setNoise, setOutput, useVoice } from './voice.ts'
@@ -873,10 +873,19 @@ function AccountPage({ state, write }: { state: HubState; /** Opened to write ab
   const current = me?.color != null ? hex(me.color) : null
   const avatar = useFeedback({ latestOnly: true })
   const colour = useFeedback({ latestOnly: true })
-  const setAvatar = (file: File | null) => avatar.run(() => saveProfile(state.me.id, 'avatar', file ? undefined : null, () => api.setAvatar(file)), file ? 'Avatar updated.' : 'Avatar removed.')
+  const setAvatar = async (file: File | null) => {
+    const was = file ? null : await pictureAt(avatarSrc(state.me.id, me?.avatar))
+    const save = (to: File | null) => saveProfile(state.me.id, 'avatar', to ? undefined : null, () => api.setAvatar(to))
+    if (await avatar.run(() => save(file), file ? 'Avatar updated.' : was ? undefined : 'Avatar removed.') && was) store.offerBack('Avatar removed', () => save(was), 'Your avatar is not back.')
+  }
+  const putColour = async (next: number | null) => {
+    const was = me?.color, save = (to: number | null) => saveProfile(state.me.id, 'color', to, () => api.patchMe({ color: to }))
+    await save(next)
+    if (next === null && was != null) store.offerBack('Name colour set back', () => save(was), 'Your colour is not back.')
+  }
   const setNameColour = (value: string | null) => colour.run(async () => {
     const next = value ? parseInt(value.slice(1), 16) : null
-    await saveProfile(state.me.id, 'color', next, () => api.patchMe({ color: next }))
+    await putColour(next)
     setColor(picked => picked === color ? null : picked)
   })
   const upload = (file: File) => {
@@ -918,7 +927,7 @@ function AccountPage({ state, write }: { state: HubState; /** Opened to write ab
       {choosing && !roomy && (
         <Behind title="Name colour" onBack={() => setChoosing(false)}>
           <Thing picture={face} name={<span dir="auto" style={current ? { color: current } : undefined}>{name}</span>} />
-          <Group><ColourChoice target="me" label="Name colour" value={current} onSave={(next) => saveProfile(state.me.id, 'color', next, () => api.patchMe({ color: next }))} /></Group>
+          <Group><ColourChoice target="me" label="Name colour" value={current} onSave={putColour} /></Group>
         </Behind>
       )}
     </Page>
@@ -1248,7 +1257,10 @@ function Overrides({ state, guildId }: { state: HubState; guildId?: string }) {
                   <div className="settings-item-note">{sideBySide([scope.where, own(id, s.level) && LEVEL_TEXT[s.level!], mutedText(s.muted_until)])}</div>
                 </div>
                 <div className="settings-actions">
-                  <button className="button" onClick={() => void feedback.run(() => store.setNotification(id, { ...(id !== levelAbove && { level: null }), muted_until: null }))} aria-label={`Reset ${scope.name}`}>
+                  <button className="button" onClick={() => {
+                    const put = (level: typeof s.level, muted_until: typeof s.muted_until) => store.setNotification(id, { ...(id !== levelAbove && { level }), muted_until })
+                    void feedback.run(() => put(null, null).then(() => store.offerBack('Set back to default', () => put(s.level, s.muted_until), 'The setting is not back.')))
+                  }} aria-label={`Reset ${scope.name}`}>
                     Reset
                   </button>
                 </div>
@@ -1383,6 +1395,9 @@ function AppIcons() {
   )
 }
 
+/** The picture that stands there now, to be put back; null where it cannot be had. */
+const pictureAt = (url: string) => fetch(url).then(async (r) => { const b = r.ok ? await r.blob() : null; return b?.size ? new File([b], 'picture', { type: b.type }) : null }, () => null)
+
 // A picture from this device behind the chat: choose, see it, dim it, remove it.
 function Wallpaper() {
   const picture = useWallpaper(), roomy = useRoomy()
@@ -1390,7 +1405,10 @@ function Wallpaper() {
   const feedback = useFeedback()
   const file = useRef<HTMLInputElement>(null)
   const note = 'Stays on this device and goes when you log out.', word = picture ? 'Change picture' : 'Choose picture'
-  const pick = () => file.current?.click(), remove = () => feedback.run(removeWallpaper)
+  const pick = () => file.current?.click(), remove = () => feedback.run(async () => {
+    const back = await removeWallpaper()
+    if (back) store.offerBack('Wallpaper removed', back, 'The wallpaper is not back.')
+  })
   const input = (
     <input ref={file} type="file" accept="image/*" hidden aria-label="Wallpaper picture" onChange={(e) => {
       const picked = e.target.files?.[0]
@@ -1849,7 +1867,11 @@ function ServerPage({ state }: { state: HubState }) {
     // A rename reply may carry an earlier icon. Omit it from the event.
     store.apply('GUILD_UPDATE', { id: guild.id, name })
   }
-  const setIcon = (file: File | null) => icon.run(async () => {
+  const setIcon = async (file: File | null) => {
+    const was = file || !guild.icon ? null : await pictureAt(`/client/guild-icons/${guild.id}?v=${guild.icon}`)
+    if (await putIcon(file, !was) && was) store.offerBack('Icon removed', () => api.setGuildIcon(guild.id, was), 'The icon is not back.')
+  }
+  const putIcon = (file: File | null, says: boolean) => icon.run(async () => {
     const before = current().icon
     const access = store.data.viewerVersion
     const request = ++imageRequest.current
@@ -1859,7 +1881,7 @@ function ServerPage({ state }: { state: HubState }) {
     if (live.icon === reply.icon) return
     if (live.icon !== before || access !== store.data.viewerVersion) throw changed()
     store.apply('GUILD_UPDATE', { id: guild.id, name: live.name, icon: reply.icon })
-  }, file ? 'Icon updated.' : 'Icon removed.')
+  }, file ? 'Icon updated.' : says ? 'Icon removed.' : undefined)
   const upload = (file: File) => {
     if (file.size > IMAGE_LIMIT) return void icon.set({ ok: false, text: 'Pick an image under 4 MB.' })
     return setIcon(file)

@@ -432,7 +432,7 @@ export function alertActions(state: HubState, place: Channel, at: SheetAt, open:
 // Thread, or Join Thread for one the person left.
 export function threadActions(state: HubState, thread: Channel, at: SheetAt, open: (spec: SheetSpec) => void): SheetAction[][] {
   const left = Boolean(state.left_threads?.includes(thread.id))
-  const member = (on: boolean) => void store.setThreadMember(thread.id, on).catch((e) => store.fail(e, { chat: thread.id }))
+  const member = (on: boolean) => void store.setThreadMember(thread.id, on).then(() => { if (!on) store.offerBack('You left the thread', () => store.setThreadMember(thread.id, true), 'You are not back in the thread.') }).catch((e) => store.fail(e, { chat: thread.id }))
   return [
     alertActions(state, thread, at, open),
     isGuest(state) ? [] : !left ? [{ label: W.leaveThread, icon: 'leave', red: true, run: () => member(false) }] : thread.thread_metadata?.archived ? [] : [{ label: W.joinThread, icon: 'join', run: () => member(true) }],

@@ -88,6 +88,13 @@ test.skipIf(!ready)('the thread menu mutes for a while, sets the level, and join
   await row.waitFor({ state: 'detached' })
   expect(await member()).toBeNull()
   expect((await owner.json('/client/state')).left_threads).toEqual([id])
+  await p.getByRole('button', { name: 'Undo', exact: true }).click()
+  await row.waitFor()
+  await expect.poll(async () => (await owner.json('/client/state')).left_threads).toEqual([])
+  await menu()
+  await p.getByRole('menuitem', { name: 'Leave Thread' }).click()
+  await row.waitFor({ state: 'detached' })
+  await expect.poll(async () => (await owner.json('/client/state')).left_threads).toEqual([id])
 
   // Open, a left thread shows; its More menu joins it again and it stays after you move on.
   await visit(p, `${owner.origin}/#/c/${id}`)

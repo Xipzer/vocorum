@@ -332,7 +332,8 @@ export class Community {
   async forumTags(forumId: string, value: unknown) {
     const forum = await this.prisma.channel.findUniqueOrThrow({ where: { id: forumId } })
     if (!FORUMS.has(forum.type)) throw new HttpError(400, 'Only a forum has tags')
-    const tags = readAvailableTags(value, parseTags<ForumTag[]>(forum.availableTags, []))
+    // One taken away by mistake comes back with its id: the posts that have it keep it.
+    const tags = readAvailableTags(value, parseTags<ForumTag[]>(forum.availableTags, []), { keepIds: true })
     if (typeof tags === 'string') throw new HttpError(400, tags)
     return tags
   }

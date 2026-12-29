@@ -506,7 +506,13 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
     setRecent(recentSearches.list())
   }
   const forget = (s: string | null) => {
-    recentSearches.save(s === null ? [] : recentSearches.list().filter((x) => x !== s))
+    const was = recentSearches.list()
+    recentSearches.save(s === null ? [] : was.filter((x) => x !== s))
+    store.offerBack(s === null ? 'Search history cleared' : 'Removed from Search History', async () => {
+      // What he searched since stays on top.
+      recentSearches.save([...recentSearches.list().filter((x) => !was.includes(x)), ...was])
+      setRecent(recentSearches.list())
+    }, 'Your searches are not back.')
     setRecent(recentSearches.list())
     input.current?.focus({ preventScroll: true })
   }

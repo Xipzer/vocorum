@@ -39,7 +39,9 @@ function LimitDialog({ account, title, name, set, amount, children, onClose }: {
     setSaving(json === off ? 'remove' : 'save')
     setError(null)
     try {
-      await call(`/client/usage/plans/${encodeURIComponent(account.id)}/limit`, { method: 'PUT', json })
+      const send = (to: object) => call(`/client/usage/plans/${encodeURIComponent(account.id)}/limit`, { method: 'PUT', json: to })
+      await send(json)
+      if (json === off && set) store.offerBack('Limit removed', () => send(set), 'The limit is not back.')
       close()
     } catch (e) {
       setError(failureText(e, 'The limit was not saved.'))

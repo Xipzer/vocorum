@@ -360,7 +360,7 @@ function RoleEditor({ state, ctx, role, onBack }: { state: HubState; ctx: GuildC
   const user = (id: string) => state.users.find((u) => u.id === id)
   const presences = usePresences(), named = (id: string) => memberName(user(id), presences[id])
   const setHolder = (m: GuildMember, on: boolean) =>
-    void feedback.run(() => ctx.setRoles(m, on ? [...m.roles, role.id] : m.roles.filter((x) => x !== role.id)))
+    void feedback.run(() => ctx.setRoles(m, on ? [...m.roles, role.id] : m.roles.filter((x) => x !== role.id)).then(() => { if (!on) offerRole(ctx.guild.id, m, role) }))
   const current = role.color ? hex(role.color) : null
   const name = everyone ? '@everyone' : role.name, roomy = useRoomy(), [choosing, setChoosing] = usePageOpen('role colour')
   const picture = <ThingSign name={everyone ? 'members' : 'shield'} colour={current ?? undefined} />
@@ -1003,10 +1003,17 @@ export function rolesToChange(ctx: GuildCtx, member: GuildMember) {
   }
 }
 
+/** A role taken from somebody can be given back, beside what he has by then. */
+function offerRole(guild: string, { user_id }: GuildMember, role: Role) {
+  const roles = () => store.data.state?.members?.[guild]?.find((m) => m.user_id === user_id)?.roles
+  if (roles()?.includes(role.id) !== false) return
+  store.offerBack(`${role.name} removed`, async () => { const now = roles(); if (now && !now.includes(role.id)) await api.setMemberRoles(guild, user_id, [...now, role.id]) }, 'The role is not back.')
+}
+
 /** A member's roles, with an X on each he may take and "+ Role" for those he may give. */
 export function RoleChips({ ctx, member, name, label, run }: { ctx: GuildCtx; member: GuildMember; name: string; label: string; run: (job: () => Promise<unknown>) => unknown }) {
   const { held, takes, addable } = rolesToChange(ctx, member)
-  const setRoles = (roles: string[]) => void run(() => ctx.setRoles(member, roles))
+  const setRoles = (roles: string[], gone?: Role) => void run(() => ctx.setRoles(member, roles).then(() => { if (gone) offerRole(ctx.guild.id, member, gone) }))
   return (
     <ul className={`role-chips${addable.length || held.some(takes) ? ' changes' : ''}`} {...focusHome} aria-label={label}>
       {held.map((r) => (
@@ -1014,7 +1021,7 @@ export function RoleChips({ ctx, member, name, label, run }: { ctx: GuildCtx; me
           <i className="role-chip-dot" style={{ background: roleColor(r) ?? 'var(--text-faint)' }} aria-hidden="true" />
           <span dir="auto">{r.name}</span>
           {takes(r) && (
-            <button type="button" disabled={ctx.sendingRoles(member)} onClick={() => setRoles(member.roles.filter((x) => x !== r.id))} aria-label={`Remove ${r.name} from ${name}`} title="Remove role">
+            <button type="button" disabled={ctx.sendingRoles(member)} onClick={() => setRoles(member.roles.filter((x) => x !== r.id), r)} aria-label={`Remove ${r.name} from ${name}`} title="Remove role">
               <Icon name="close" size={14} />
             </button>
           )}
@@ -1574,7 +1581,9 @@ export function ChannelPermissionsPage({ state, channel }: { state: HubState; ch
               <span className="settings-heading" dir="auto">{label(target)}</span>
               {scope.reachable(target) && target.id !== guildId && (
                 <button className="button soft-danger" disabled={!scope.editable || !scope.grant(deny)} aria-disabled={!editable || undefined} onClick={() => run(async () => {
+                  const was = { type: target.type, allow: String(allow), deny: String(deny) }
                   await write(target, null)
+                  if (!store.channel(channel.id)?.permission_overwrites?.some((o) => o.id === target.id)) store.offerBack('Permissions removed', async () => { store.apply('CHANNEL_PERMISSIONS_UPDATE', await api.setOverwrite(channel.id, target.id, was)) }, 'The permissions are not back.')
                 })}>
                   Remove
                 </button>

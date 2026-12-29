@@ -568,12 +568,13 @@ function UserPanel({ state }: { state: HubState }) {
   }
   useLayer(open, close)
   // A tap anywhere outside the menu and its button puts it away (the button toggles it itself),
-  // and does only that, as a menu does on iOS: the tap does not go on to what lies under it.
+  // and does only that, as a menu does on iOS: the tap does not go on to what lies under it. The Undo of what
+  // was cleared in it is no tap beside it.
   const panel = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (!open) return
     const away = (e: PointerEvent) => {
-      if (!(e.target instanceof Node) || panel.current?.contains(e.target) || (e.target instanceof Element && e.target.closest('.modal-layer, .sheet-layer, [role=dialog]'))) return
+      if (!(e.target instanceof Node) || panel.current?.contains(e.target) || (e.target instanceof Element && e.target.closest('.modal-layer, .sheet-layer, [role=dialog], .snackbar'))) return
       setOpen(false)
       swallowRelease()
     }
@@ -2739,6 +2740,7 @@ function DmRow({ channel, user, name, pin, onSheet, ...rest }: React.ComponentPr
         [{ label: W.closeDm, icon: 'close', red: true, run: () => {
           if (!current()) return
           void store.setDmClosed(channel.id, true).then(() => {
+            store.offerBack('Conversation closed', () => store.setDmClosed(channel.id, false), 'The conversation is not back.')
             // A new message can reopen the row before the close reply arrives.
             if (current() && location.hash === `#/c/${channel.id}` && dmClosed(channel.id, store.data.closedDms, store.lasts)) goTo('#/dms')
           }, store.failed)

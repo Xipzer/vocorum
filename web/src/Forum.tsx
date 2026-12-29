@@ -323,6 +323,14 @@ export function ForumTagsEditor({ forum, disabled, run, said }: { forum: Channel
   const [picker, setPicker] = useState<{ anchor: DOMRect; tag: string | null } | null>(null)
   const [adding, setAdding] = useState(false)
   const save = (change: (tags: ForumTag[]) => ForumTag[]) => run(() => saveTags(forum.id, change))
+  // Its posts keep it, so it comes back as it was, at its place.
+  const remove = (tag: ForumTag) => {
+    const at = tags.findIndex((t) => t.id === tag.id), viewer = store.settingsViewer()
+    return save((now) => now.filter((t) => t.id !== tag.id)).then((gone) => {
+      if (gone) store.offerBack('Tag removed', async () => { if (viewer === store.settingsViewer()) await saveTags(forum.id, (now) => (now.some((t) => t.id === tag.id) ? now : [...now.slice(0, at), tag, ...now.slice(at)])) }, 'The tag is not back.')
+      return gone
+    })
+  }
   const edit = (id: string, change: Partial<ForumTag>) => save((now) => now.map((t) => (t.id === id ? { ...t, ...change } : t)))
   // The new tag's name and emoji stay in the form until the hub has them.
   const add = async () => {
@@ -367,7 +375,7 @@ export function ForumTagsEditor({ forum, disabled, run, said }: { forum: Channel
               <Item label="Moderators only"><Switch label={`Only moderators apply ${inSentence(tag.name)}`} checked={tag.moderated} disabled={disabled} onChange={(on) => edit(tag.id, { moderated: on })} /></Item>
             </Group>
             {said}
-            {!disabled && <Group><Act last icon="trash" onPress={() => save((now) => now.filter((x) => x.id !== tag.id))}>Remove</Act></Group>}
+            {!disabled && <Group><Act last icon="trash" onPress={() => remove(tag)}>Remove</Act></Group>}
           </Behind>
         )}
         {at === NEW_TAG && (
@@ -416,7 +424,7 @@ export function ForumTagsEditor({ forum, disabled, run, said }: { forum: Channel
             <Switch label={`Only moderators apply ${inSentence(t.name)}`} checked={t.moderated} disabled={disabled} onChange={(on) => edit(t.id, { moderated: on })} />
             <span>Moderators only</span>
           </label>
-          <button type="button" className="icon-button" aria-label={`Remove ${t.name}`} disabled={disabled} onClick={() => void save((now) => now.filter((x) => x.id !== t.id))}>
+          <button type="button" className="icon-button" aria-label={`Remove ${t.name}`} disabled={disabled} onClick={() => void remove(t)}>
             <Icon name="trash" />
           </button>
         </div>

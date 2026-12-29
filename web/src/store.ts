@@ -1725,6 +1725,13 @@ class Store {
     this.set({ state: { ...state, notifications: { ...n, hide_muted: on ? [...rest, guildId] : rest } } })
   }
 
+  /** His own words, and until when: gone by one press on the small cross beside them. */
+  async clearCustomStatus() {
+    const was = this.data.state?.user_status?.custom_status
+    await this.setUserStatus({ custom_status: null })
+    if (was && !this.data.state?.user_status?.custom_status) this.offerBack('Status cleared', () => this.setUserStatus({ custom_status: was }), 'Your status is not back.')
+  }
+
   // Your status and custom status; your own presence follows from the hub.
   async setUserStatus(body: { status?: ChosenStatus; custom_status?: CustomStatus | null }) {
     const was = this.data.state?.user_status ?? { status: 'online' as const, custom_status: null }
@@ -1914,6 +1921,8 @@ class Store {
     }
     await this.notificationChoice(`closed:${threadId}`, () => show(closed), () => show(was),
       () => orNotDone(api.patchThread(threadId, { archived: closed }), closed ? 'The thread was not closed.' : 'The thread was not opened.'))
+    // It leaves the list with this; opened again it is as old as it was.
+    if (closed && !was && this.channel(threadId)?.thread_metadata?.archived) this.offerBack('Thread closed', async () => { this.upsertChannel(await api.patchThread(threadId, { archived: false, undo: true })) }, 'The thread was not opened.')
   }
 
   /** The threads he closed or opened again that the hub has not answered for. */
@@ -4834,6 +4843,12 @@ class Store {
   // What a press did, or that it failed and why. The last one said is the one shown; the call's answer
   // takes back its own and no other. A failure that offers something to press comes back after it.
   private covered: Notice | null = null
+  /** What one press took away, said with the way back. `notDone`: what a refusal of that means. */
+  offerBack(text: string, back: () => Promise<unknown>, notDone: string) {
+    const viewer = this.viewerGuard()
+    this.notice(text, { label: 'Undo', run: () => { if (viewer()) void orNotDone(back(), notDone).catch((e) => { if (viewer()) this.failed(e) }) } })
+  }
+
   notice(text: string, action?: NoticeAction, more?: NoticeMore) {
     return this.tell({ text, ...(action && { action }), ...more })
   }

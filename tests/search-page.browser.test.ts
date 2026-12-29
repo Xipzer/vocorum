@@ -93,6 +93,8 @@ inBoth('Recent: a search is kept on this device, individual removal, and Clear a
   await p.getByRole('button', { name: 'Clear all' }).click()
   expect(await p.locator('.search-recent').count()).toBe(0)
   expect(await p.evaluate(key => localStorage.getItem(key), await historyKey(p))).toBe('[]')
+  await p.getByRole('button', { name: 'Undo', exact: true }).click()
+  await expect.poll(() => shownTexts(p.locator('.search-recent-text'))).toEqual(['flamingo'])
   await p.context().close()
 }, 90_000)
 

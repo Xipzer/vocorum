@@ -49,6 +49,11 @@ test.skipIf(!behaviour)('phone: a long press on a DM row shows its menu; Close D
     expect(await p.evaluate(() => location.hash)).not.toContain(dm)
     await sheet.locator('.sheet-item', { hasText: 'Close DM' }).tap()
     await row.waitFor({ state: 'detached' })
+    await p.getByRole('button', { name: 'Undo', exact: true }).tap()
+    await row.waitFor()
+    await holdRow(row)
+    await sheet.locator('.sheet-item', { hasText: 'Close DM' }).tap()
+    await row.waitFor({ state: 'detached' })
     // A newer message brings it back.
     await owner.json(`/client/channels/${dm}/messages`, { method: 'POST', json: { content: 'And the hinge.' } })
     await row.waitFor()

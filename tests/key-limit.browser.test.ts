@@ -63,6 +63,11 @@ for (const [size, touch] of [['desktop', false], ['phone', true]] as const) test
     await ask(p, touch, 'Shop key')
     await press(p, touch, p.locator('.key-limit').getByRole('button', { name: 'Remove limit' }))
     for (const at of [p, other]) await expect.poll(() => line(at, 'Shop key')).toBe('$18.40 this month')
+    await press(p, touch, p.getByRole('button', { name: 'Undo', exact: true }))
+    for (const at of [p, other]) await expect.poll(() => line(at, 'Shop key')).toBe('$18.40 of $10.50')
+    await ask(p, touch, 'Shop key')
+    await press(p, touch, p.locator('.key-limit').getByRole('button', { name: 'Remove limit' }))
+    for (const at of [p, other]) await expect.poll(() => line(at, 'Shop key')).toBe('$18.40 this month')
   } finally { await p.context().close(); await other.context().close() }
 }, 120_000)
 

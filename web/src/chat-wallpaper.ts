@@ -107,17 +107,22 @@ async function fitted(file: Blob) {
 }
 
 export async function setWallpaper(file: Blob) {
-  const blob = await fitted(file)
+  await keep(await fitted(file))
+}
+async function keep(blob: Blob) {
   await store(blob)
   // Set anew also where one was: another window of this device hears of a change only.
   localStorage.removeItem(ON)
   localStorage.setItem(ON, 'on')
   show(blob)
 }
-export async function removeWallpaper() {
+/** Answers how to put the same picture back. */
+export async function removeWallpaper(): Promise<(() => Promise<void>) | undefined> {
+  const was = await stored().catch(() => undefined)
   localStorage.removeItem(ON)
   show(null)
   await store(null)
+  return was && (() => keep(was))
 }
 export function setWallpaperDim(dim: number) {
   localStorage.setItem(DIM, String(dim))
