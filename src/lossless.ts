@@ -6,7 +6,8 @@ import { findSharp } from './attachments.ts'
 
 // In a short-lived process of its own, the last in line for the processor: one takes a third of a second, a large one some.
 // Left as it is where a browser would draw the copy otherwise (its own colours, 16 bits, a film), where a single pixel came
-// out as another one, and where little is saved: then the copy is an empty file, which says that this was tried.
+// out as another one, and where little is saved: then the copy is an empty file, which says that this was tried. So is one of
+// more than 25 million points: 20 take 600 MB of memory, 100 take 2.7 GB.
 const SMALLER = `import fs from 'node:fs'
 import os from 'node:os'
 const [sharpUrl, ...files] = process.argv.slice(1)
@@ -23,14 +24,14 @@ const plain = (png) => {
   }
   return false
 }
-const drawn = (data) => sharp(data, { limitInputPixels: 100_000_000, failOn: 'error' }).toColourspace('srgb').ensureAlpha().raw().toBuffer()
+const drawn = (data) => sharp(data, { limitInputPixels: 25_000_000, failOn: 'error' }).toColourspace('srgb').ensureAlpha().raw().toBuffer()
 for (const file of files) {
   if (fs.existsSync(file + '.webp')) continue
   let made = Buffer.alloc(0)
   try {
     const png = fs.readFileSync(file)
     if (plain(png)) {
-      const webp = await sharp(png, { limitInputPixels: 100_000_000, failOn: 'error' }).webp({ lossless: true, exact: true, effort: 4 }).toBuffer()
+      const webp = await sharp(png, { limitInputPixels: 25_000_000, failOn: 'error' }).webp({ lossless: true, exact: true, effort: 4 }).toBuffer()
       if (webp.length < png.length * 0.9 && (await drawn(webp)).equals(await drawn(png))) made = webp
     }
   } catch {}
