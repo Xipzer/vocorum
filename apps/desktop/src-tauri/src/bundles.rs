@@ -29,7 +29,7 @@
 // whole; the page before it is kept until then. That it has mounted only the page's own code can say
 // (web/src/fresh.ts): what the app could read from outside is also there in a page
 // whose script never ran (index.html carries a splash). If that does not happen within 20 s with a window on screen, or
-// the app is closed first after a window opened, the app goes back to the last good bundle, or to
+// the app is closed first after he had it before him (`hidden`), the app goes back to the last good bundle, or to
 // its built-in files. Time in the background does not count: a page that is not shown may not run
 // at all, and an app started in the background has no page until a window opens.
 
@@ -56,6 +56,8 @@ use crate::night::Purse;
 
 pub const PUBKEY: Option<&str> = option_env!("VOCORUM_UI_PUBKEY");
 const TRIAL: Duration = Duration::from_secs(20);
+/// He had it before him for so many seconds in all, and it did not draw: it has failed, also where the app is ended before TRIAL is over.
+const NEEDS: u64 = 10;
 /// A page that runs and was drawn before, or came with the app, has longer: it is not left for a busy computer.
 const DRAWS: Duration = Duration::from_secs(60);
 /// The tries of a page's start come a few seconds apart and end at once where the fault is its own.
@@ -116,6 +118,9 @@ struct Saved {
   // in the background and was closed there) has not failed anything yet.
   #[serde(default)]
   trial_shown: bool,
+  // For how many seconds he had it before him, over all starts of the app since its trial began.
+  #[serde(default)]
+  trial_seen: u64,
   // The bundle whose trial the app did not outlive, the last time that happened.
   #[serde(default)]
   ended: Option<u64>,
@@ -132,7 +137,7 @@ impl Saved {
   fn at_start(&mut self) {
     // A bundle still on trial when the app last closed, though it had a window, never drew. It may come
     // once more (the power went, or he closed the app); the second time it is refused, as one that did not
-    // draw in its time is. One that never had a window stays on trial.
+    // draw in its time is. One that never had a window, or too short a look (`hidden`), stays on trial.
     if let Some(trial) = self.trial {
       if self.trial_shown {
         eprintln!("[vocorum] UI bundle {trial} did not load before the app closed; back to the last good one");
@@ -147,6 +152,7 @@ impl Saved {
     if let Some(ready) = self.ready.take() {
       self.current = Some(ready);
       self.trial = Some(ready);
+      self.trial_seen = 0;
     }
     self.trial_shown = false;
   }
@@ -597,6 +603,22 @@ impl Bundles {
     }
   }
 
+  /// He has had it before him for one more second.
+  fn seen(&self) {
+    self.saved.lock().unwrap().trial_seen += 1;
+  }
+
+  /// He cannot see it any more: the app was put away, or its window. Whatever ends the app from now on (iOS does it most nights) says
+  /// nothing of a page that he had before him for less than one needs. Of one that takes the app down with it nobody comes to say this.
+  fn hidden(&self) {
+    self.awaited.store(false, Relaxed);
+    let mut saved = self.saved.lock().unwrap();
+    if saved.trial_shown && saved.trial_seen < NEEDS {
+      saved.trial_shown = false;
+      self.save(&saved);
+    }
+  }
+
   /// The ready bundle, when it is taken as soon as it is stored: with no window (the app lives in the
   /// tray, or its window was closed) no page moves under the person, as at a start. Without this an
   /// app kept in the tray waits for a click to take each new UI, and opens on an old one.
@@ -616,6 +638,7 @@ impl Bundles {
     saved.ready = None;
     saved.trial = Some(seq);
     saved.trial_shown = false;
+    saved.trial_seen = 0;
     saved.current = Some(seq);
     self.save(&saved);
     *self.before.lock().unwrap() = self.active.lock().unwrap().replace(active);
@@ -1042,11 +1065,17 @@ fn watch_trial(home: &Home, seq: u64) {
         return;
       }
       let visible = home.on_screen();
+      // A page that hangs can hold the web view: the new one has its time from where it begins.
+      let seen = visible && home.bundles.has_begun();
       if visible {
         home.bundles.shown();
+      } else {
+        home.bundles.hidden();
       }
-      // A page that hangs can hold the web view: the new one has its time from where it begins.
-      if trial_tick(&mut shown, visible && home.bundles.has_begun()) {
+      if seen {
+        home.bundles.seen();
+      }
+      if trial_tick(&mut shown, seen) {
         break;
       }
     }
@@ -1892,6 +1921,51 @@ mod tests {
     // A state file from before the flag reads as never shown.
     let old: Saved = serde_json::from_str(r#"{"current":3,"good":2,"trial":3,"ready":null,"highest":2}"#).unwrap();
     assert!(!old.trial_shown);
+  }
+
+  #[test]
+  fn a_page_that_moved_as_he_left_is_kept_when_the_app_is_ended_behind() {
+    let start = |pair: &Pair| {
+      let mut saved: Saved = serde_json::from_slice(&std::fs::read(pair.dir.join("ui/state.json")).unwrap()).unwrap();
+      saved.at_start();
+      (saved.current, saved.trial, saved.highest, saved.trial_seen)
+    };
+    let moved = async |name| {
+      let mut pair = Pair::new(name);
+      pair.bundles.key = Some(pair.public.clone().leak());
+      pair.check().await.unwrap();
+      assert_eq!(pair.bundles.apply("0.3.0"), Ok(6));
+      pair
+    };
+    let looks = |pair: &Pair, seconds| {
+      pair.bundles.shown();
+      (0..seconds).for_each(|_| pair.bundles.seen());
+    };
+    tauri::async_runtime::block_on(async {
+      // The window still counted as visible as the page moved, before and after the web view went over to it.
+      let pair = moved("left-before").await;
+      pair.bundles.shown();
+      pair.bundles.hidden();
+      pair.bundles.opens("0.3.0");
+      pair.bundles.begins();
+      assert_eq!(start(&pair), (Some(6), Some(6), 5, 0));
+      looks(&pair, 1);
+      pair.bundles.hidden();
+      assert_eq!(start(&pair), (Some(6), Some(6), 5, 1));
+      // Back, and he goes again and again before it draws: short looks add up, also over a start.
+      looks(&pair, NEEDS - 2);
+      pair.bundles.hidden();
+      assert_eq!(start(&pair), (Some(6), Some(6), 5, NEEDS - 1));
+      looks(&pair, 1);
+      pair.bundles.hidden();
+      assert_eq!(start(&pair).0, Some(5), "he had it before him long enough");
+      // One that takes the app down before his eyes has failed, however soon.
+      let pair = moved("left-crash").await;
+      pair.bundles.opens("0.3.0");
+      pair.bundles.begins();
+      looks(&pair, 1);
+      assert_eq!(start(&pair).0, Some(5));
+    });
   }
 
   #[test]

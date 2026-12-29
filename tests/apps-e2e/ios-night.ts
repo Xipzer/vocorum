@@ -28,6 +28,25 @@ export type Night = {
 
 // Seconds. iOS lets an app run for about half a minute after it was left: the wake's 20 s and its word have to be over by then.
 const AFTER = 6
+type Moves = { ready?: number; applied?: number }
+const movesAway = (seq: number) => `
+  const says = (what) => fetch('/app/e2e/report', { method: 'POST', body: JSON.stringify(what) })
+  if (!sessionStorage.moved) {
+    let ui = {}
+    while (ui.ready !== ${seq}) {
+      await new Promise((r) => setTimeout(r, 1000))
+      ui = (await fetch('/app/info').then((r) => r.json())).ui
+    }
+    document.addEventListener('visibilitychange', async () => {
+      if (!document.hidden || sessionStorage.moved) return
+      sessionStorage.moved = 1
+      await window.__TAURI_INTERNALS__.invoke('ui_apply')
+      await says({ applied: ${seq} })
+      location.reload()
+    })
+    await says({ ready: ${seq} })
+  }
+`
 const pageScript = `
   const out = {}
   try {
@@ -134,6 +153,21 @@ export async function nightFetch({ hub, owner, publish, ssh, launch, said, check
     check('the next wake goes on from there and has it', Boolean(second?.includes('fetched 4; had 3;')) && ranges.length === 1 && Number(/^bytes=(\d+)-$/.exec(ranges[0] ?? '')?.[1] ?? 0) >= (size - 1000) * 1000, `${second ?? 'no word'}; ${ranges.join(' ')}`)
     back()
     check('the return moves to that one too', Boolean(await until(() => said<Said>()?.marker === 'four', 30_000)), JSON.stringify(said()))
+
+    // A page that moves as he leaves, and iOS ends the app before he is back: the next start has it still.
+    slow = false
+    launch(movesAway(5), '')
+    publish(5, 'five')
+    check('the page waits for his leaving with a newer one ready', Boolean(await until(() => { look.call(hub.uiBundles); return said<Moves>()?.ready === 5 && seen() }, 120_000)), JSON.stringify(said()))
+    await leaves('the hub hears that he left it')
+    const moved = await until(() => said<Moves>()?.applied === 5, 10_000)
+    check('it moved as he left', Boolean(moved), JSON.stringify(said()))
+    // The app looks each second whether he can see it.
+    await sleep(4000)
+    left = 0
+    launch(pageScript, '')
+    await until(() => said<Said>()?.signedIn, 120_000)
+    check('ended behind, the app starts with the page it had moved to', said<Said>()?.marker === 'five', JSON.stringify(said()))
   } finally {
     door.handle = handle
     console.warn = warn

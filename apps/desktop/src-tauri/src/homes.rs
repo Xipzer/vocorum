@@ -295,9 +295,9 @@ impl Home {
     self.eval(format!("window.dispatchEvent(new CustomEvent({}, {{ detail: {} }}))", serde_json::Value::from(name), detail.into()));
   }
 
-  /// Whether this hub's page is on screen (a phone's one window is, while the app runs).
+  /// Whether this hub's page is on screen (a phone's one window is, while the app is in front: iOS calls it visible behind too).
   pub fn on_screen(&self) -> bool {
-    self.is_front() && self.window().is_some() && self.frame().is_some_and(|w| {
+    !crate::away::is_gone() && self.is_front() && self.window().is_some() && self.frame().is_some_and(|w| {
       #[cfg(desktop)]
       let minimized = w.is_minimized().unwrap_or(false);
       #[cfg(not(desktop))]
