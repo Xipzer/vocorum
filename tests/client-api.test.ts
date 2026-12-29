@@ -175,10 +175,10 @@ test('a text file is shown as plain text only when asked, whatever kind of text 
     const part = await fetch(`${url}&inline=1`, { headers: { range: 'bytes=0-7' } })
     expect([part.status, part.headers.get('content-type'), await part.text()]).toEqual([206, 'text/plain; charset=utf-8', '<script>'])
   }
-  // What a browser would run or draw by its own type, and what nobody said is text.
-  for (const [name, type] of [['drawing.svg', 'image/svg+xml'], ['page.xhtml', 'application/xhtml+xml'], ['notes.bin', 'application/octet-stream']] as const) {
+  // What a browser would run or draw by its own type, and what nobody said is text. A drawing keeps its type, so an <img> shows it.
+  for (const [name, type, given] of [['drawing.svg', 'image/svg+xml', 'image/svg+xml'], ['loud.svg', 'image/SVG+xml', 'image/svg+xml'], ['page.xhtml', 'application/xhtml+xml', 'application/octet-stream'], ['notes.bin', 'application/octet-stream', 'application/octet-stream']] as const) {
     const url = await sentFile(name, type, Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>'), `whole ${name}`)
-    expect([name, ...(await headersOf(`${url}&inline=1`))]).toEqual([name, 'application/octet-stream', 'attachment', ...guard])
+    expect([name, ...(await headersOf(`${url}&inline=1`))]).toEqual([name, given, 'attachment', ...guard])
   }
 })
 

@@ -100,8 +100,38 @@ export function safeFilename(name: string): string {
   return stem + ending || 'file'
 }
 
-// Width and height of a PNG, GIF, JPEG or WebP from its header, so clients can
-// reserve the space before the image loads. Other files: null.
+// A camera writes a photo as its sensor lies, with a word on how it is to be turned (Exif's Orientation; from 5 on the sides
+// change places).
+function turned(exif: Buffer): boolean {
+  const little = exif.toString('latin1', 0, 2) === 'II'
+  const u16 = (at: number) => (little ? exif.readUInt16LE(at) : exif.readUInt16BE(at))
+  const list = little ? exif.readUInt32LE(4) : exif.readUInt32BE(4)
+  for (let i = 0; i < u16(list); i++) if (u16(list + 2 + i * 12) === 0x0112) return u16(list + 10 + i * 12) >= 5
+  return false
+}
+// HEIC and AVIF: every picture in the file (the photo, the tiles it is laid of, its small copy) tells its size in an `ispe`, and
+// the photo's is the largest. `irot`: how many quarters it is turned.
+function heifSize(data: Buffer) {
+  const at = data.indexOf('ipco', 0, 'latin1'), end = at < 4 ? 0 : Math.min(data.length, at - 4 + data.readUInt32BE(at - 4))
+  let width = 0, height = 0, quarters = 0
+  for (let box = at + 4; at > 0 && box + 9 <= end; box += Math.max(8, data.readUInt32BE(box))) {
+    const kind = data.toString('latin1', box + 4, box + 8)
+    if (kind === 'ispe' && data.readUInt32BE(box + 12) * data.readUInt32BE(box + 16) > width * height) [width, height] = [data.readUInt32BE(box + 12), data.readUInt32BE(box + 16)]
+    if (kind === 'irot') quarters = data[box + 8]! & 3
+  }
+  return width && height ? (quarters % 2 ? { width: height, height: width } : { width, height }) : null
+}
+function svgSize(data: Buffer) {
+  const root = /^\uFEFF?\s*(?:<\?[^>]*>\s*|<!--(?:(?!-->).)*-->\s*|<!DOCTYPE[^>[]*>\s*)*<svg\b([^>]*)>/is.exec(data.toString('utf8', 0, 4096))?.[1]
+  if (root === undefined) return null
+  const side = (name: string) => Number(new RegExp(`(?:^|\\s)${name}\\s*=\\s*["']\\s*([\\d.]+)(?:px)?\\s*["']`, 'i').exec(root)?.[1])
+  const box = /(?:^|\s)viewBox\s*=\s*["']([^"']*)["']/i.exec(root)?.[1]?.trim().split(/[\s,]+/).map(Number) ?? []
+  const [width, height] = side('width') > 0 && side('height') > 0 ? [side('width'), side('height')] : [box[2]!, box[3]!]
+  return width > 0 && height > 0 && width < 1e6 && height < 1e6 ? { width: Math.max(1, Math.round(width)), height: Math.max(1, Math.round(height)) } : null
+}
+
+// Width and height of a picture as it is seen, from its header, so clients can reserve the space before the image loads.
+// PNG, GIF, JPEG, WebP, HEIC, AVIF and SVG. Other files: null.
 export function imageSize(data: Buffer): { width: number | null; height: number | null } {
   const none = { width: null, height: null }
   try {
@@ -117,16 +147,22 @@ export function imageSize(data: Buffer): { width: number | null; height: number 
       if (kind === 'VP8 ') return { width: data.readUInt16LE(26) & 0x3fff, height: data.readUInt16LE(28) & 0x3fff }
     }
     if (data[0] === 0xff && data[1] === 0xd8) {
-      let offset = 2
+      let offset = 2, side = false
       while (offset + 9 < data.length) {
         if (data[offset] !== 0xff) return none
         const marker = data[offset + 1]!
         const length = data.readUInt16BE(offset + 2)
         // Start-of-frame markers (not DHT 0xC4, JPG 0xC8, DAC 0xCC) carry the size.
-        if (marker >= 0xc0 && marker <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(marker)) return { width: data.readUInt16BE(offset + 7), height: data.readUInt16BE(offset + 5) }
+        if (marker >= 0xc0 && marker <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(marker)) {
+          const width = data.readUInt16BE(offset + 7), height = data.readUInt16BE(offset + 5)
+          return side ? { width: height, height: width } : { width, height }
+        }
+        if (marker === 0xe1 && data.toString('latin1', offset + 4, offset + 10) === 'Exif\0\0') try { side = turned(data.subarray(offset + 10, offset + 2 + length)) } catch { /* No word on it that can be read. */ }
         offset += 2 + length
       }
     }
+    if (data.toString('latin1', 4, 8) === 'ftyp' && /hei[cxms]|hev[cxms]|mif1|msf1|avi[fs]/.test(data.toString('latin1', 8, data.readUInt32BE(0)))) return heifSize(data) ?? none
+    if (data[0] === 0x3c || data[0] === 0xef || /^\s/.test(data.toString('latin1', 0, 1))) return svgSize(data) ?? none
   } catch {}
   return none
 }
@@ -494,7 +530,10 @@ export class AttachmentStore {
       return
     }
     // Inline only for media; everything else downloads. Never sniff into HTML.
-    const media = /^(image|audio|video)\//.test(row.contentType) && !row.contentType.includes('svg')
+    const media = /^(image|audio|video)\//.test(row.contentType) && !/svg/i.test(row.contentType)
+    // A drawing (SVG) is a page of its own to a browser: it goes as a picture that only an <img>, which runs nothing in it, takes
+    // in place. Opened by its address it is a download, whatever the address, and may run and load nothing (sandbox).
+    const drawing = !preview && row.contentType.split(';')[0]!.trim().toLowerCase() === 'image/svg+xml'
     // A PDF is shown in place only when the request asks (?inline=1: an embed that draws it), and only
     // a file that is one: uploaded as a PDF and starting as one. Any other link to it still downloads.
     const pdf = !preview && !media && url.searchParams.get('inline') === '1' && row.contentType.split(';')[0]!.trim().toLowerCase() === 'application/pdf' && (await startsWith(file, '%PDF-'))
@@ -529,7 +568,7 @@ export class AttachmentStore {
     }
     res.writeHead(byHeader ? 206 : 200, {
       // Never the uploader's type for anything else: a file must not become a script or page on this origin.
-      'content-type': copy ? COPY_TYPE : part ? part.type : waves || words ? 'application/octet-stream' : width === 'poster' || width === 'agent' ? 'image/jpeg' : preview ? 'image/webp' : pdf ? 'application/pdf' : plain ? 'text/plain; charset=utf-8' : inline ? row.contentType : 'application/octet-stream',
+      'content-type': copy ? COPY_TYPE : part ? part.type : waves || words ? 'application/octet-stream' : width === 'poster' || width === 'agent' ? 'image/jpeg' : preview ? 'image/webp' : pdf ? 'application/pdf' : plain ? 'text/plain; charset=utf-8' : drawing ? 'image/svg+xml' : inline ? row.contentType : 'application/octet-stream',
       'content-length': range ? range[1] - range[0] + 1 : stat.size,
       ...(!whole && { 'accept-ranges': 'bytes' }),
       ...(range && { 'content-range': `bytes ${range[0]}-${range[1]}/${stat.size}` }),
@@ -538,7 +577,7 @@ export class AttachmentStore {
       'cache-control': keep,
       // A hub that knows no such copy answers with the file itself: this says which of the two came.
       ...(agent && { 'x-vocorum-copy': 'agent' }),
-      'content-disposition': byId ? 'inline' : `${inline ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(row.filename)}`,
+      'content-disposition': byId && !drawing ? 'inline' : `${inline ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(row.filename)}`,
     })
     if (req.method === 'HEAD') {
       res.end()

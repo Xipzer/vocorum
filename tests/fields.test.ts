@@ -57,6 +57,25 @@ test('image sizes are read from the file header', () => {
   expect(imageSize(Buffer.from('not an image'))).toEqual({ width: null, height: null })
 })
 
+test('the size of a photo is the one it is seen in; HEIC, AVIF and drawings have one too', () => {
+  const box = (kind: string, ...parts: (string | Buffer)[]) => { const body = Buffer.concat(parts.map((p) => (typeof p === 'string' ? Buffer.from(p, 'latin1') : p))), head = Buffer.alloc(8); head.writeUInt32BE(body.length + 8); head.write(kind, 4, 'latin1'); return Buffer.concat([head, body]) }
+  const u32 = (...all: number[]) => Buffer.concat(all.map((n) => { const b = Buffer.alloc(4); b.writeUInt32BE(n); return b }))
+  const heif = (brand: string, ...props: Buffer[]) => Buffer.concat([box('ftyp', brand, u32(0), 'mif1'), box('meta', u32(0), box('iprp', box('ipco', ...props)))])
+  const ispe = (w: number, h: number) => box('ispe', u32(0, w, h))
+  // Tiles of 512, the photo, its small copy; and a quarter's turn.
+  expect(imageSize(heif('heic', ispe(512, 512), ispe(4032, 3024), ispe(320, 240)))).toEqual({ width: 4032, height: 3024 })
+  expect(imageSize(heif('heic', ispe(512, 512), ispe(4032, 3024), box('irot', Buffer.from([3])))) ).toEqual({ width: 3024, height: 4032 })
+  expect(imageSize(heif('avif', ispe(1600, 1200)))).toEqual({ width: 1600, height: 1200 })
+  // JPEG with Exif's Orientation (6: lying, to be turned), then SOF0 with height 9, width 11.
+  const jpeg = (orientation: string) => Buffer.from('ffd8' + 'ffe10022457869660000' + '4d4d002a00000008' + '0001' + '011200030000000100' + orientation + '0000' + '00000000' + 'ffc00011080009000b03', 'hex')
+  expect(imageSize(jpeg('06'))).toEqual({ width: 9, height: 11 })
+  expect(imageSize(jpeg('01'))).toEqual({ width: 11, height: 9 })
+  const drawing = (text: string) => imageSize(Buffer.from(text))
+  expect(drawing('<?xml version="1.0"?>\n<!-- a > b -->\n<svg width="12.4px" height="7">')).toEqual({ width: 12, height: 7 })
+  expect(drawing('<svg width="100%" viewBox="0 0 30 40">')).toEqual({ width: 30, height: 40 })
+  expect(drawing('<html><svg width="3" height="3">')).toEqual({ width: null, height: null })
+})
+
 test('a local ballot replaces, retries and withdraws without double counting', async () => {
   for (const allowMultiselect of [false, true]) {
     const poll = await general.send({ poll: { question: { text: 'When?' }, answers: [{ text: 'Today' }, { text: 'Tomorrow' }], duration: 1, allowMultiselect } })

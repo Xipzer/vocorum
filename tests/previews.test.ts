@@ -60,7 +60,7 @@ test('never upscaled; anything that is not a resizable image gets the original',
   expect(res.headers.get('content-type')).toBe('image/png')
   expect(Buffer.from(await res.arrayBuffer()).equals(small)).toBe(true)
   const svg = await upload('logo.svg', 'image/svg+xml', Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="4000" height="10"/>'))
-  expect((await phone.fetch(`${svg.url}&width=320`)).headers.get('content-type')).toBe('application/octet-stream')
+  expect((await phone.fetch(`${svg.url}&width=320`)).headers.get('content-type')).toBe('image/svg+xml')
   // Says it is a JPEG, is not: the resize fails, the original is served.
   const broken = await upload('broken.jpg', 'image/jpeg', Buffer.from('not really a jpeg'))
   const fallback = await phone.fetch(`${broken.url}&width=320`)
