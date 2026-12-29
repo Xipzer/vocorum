@@ -161,6 +161,17 @@ describe.each(kinds)('the room: %s', (kind) => {
     await room.clear()
   })
 
+  it('node, npm and Python work in it, though it does not say what this computer is called', async () => {
+    const room = await open(shared()), { out } = await room.runCommand(`node -e 'const os = require("os"); console.log("os", os.type(), os.release().length > 0, os.hostname() === ""); fetch("http://127.0.0.1:9").catch(() => console.log("fetch runs"))'; echo "npm $(npm --version)"; python3 -c 'import platform; print("python", platform.system()); print(platform.node())'`)
+    const system = kind === 'mac' ? 'Darwin' : 'Linux'
+    expect(out).toContain(`os ${system} true false`)
+    expect(out).toContain('fetch runs')
+    expect(out).toMatch(/^npm \d+\.\d+/m)
+    expect(out).toContain(`python ${system}`)
+    expect(out).not.toContain(os.hostname())
+    await room.clear()
+  })
+
   it('a folder with odd signs in its name is the one that is opened', async () => {
     const share = path.join(root, `odd ${kind},a:b [x] 'y' "z"`)
     fs.mkdirSync(share); fs.writeFileSync(path.join(share, 'here.txt'), 'the right one')
