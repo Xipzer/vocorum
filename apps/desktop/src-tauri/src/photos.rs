@@ -506,7 +506,7 @@ mod ios {
         let reason = found.get("reason").and_then(Value::as_str).unwrap_or("").to_string();
         eprintln!("[vocorum] iOS found: {reason}");
         let home = crate::homes::own(&strained);
-        tauri::async_runtime::spawn(async move { crate::reports::event(&home, "strain", reason).await });
+        tauri::async_runtime::spawn(async move { crate::reports::event(&home, crate::reports::STRAIN, reason).await });
       };
       if let Err(error) = photos.listen("strain", heard).await {
         eprintln!("[vocorum] what iOS finds is not heard: {error}");

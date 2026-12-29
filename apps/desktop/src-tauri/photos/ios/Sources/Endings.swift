@@ -45,7 +45,8 @@ final class Endings: NSObject, MXMetricManagerSubscriber {
     for payload in payloads {
       let at = payload.timeStampEnd
       for crash in payload.crashDiagnostics ?? [] { tell(Ending(reason: Endings.words(crash, at))) }
-      for still in payload.hangDiagnostics ?? [] { found("still for \(Int(still.hangDuration.converted(to: .milliseconds).value)) ms", still, still.callStackTree, at) }
+      // The longest last: of many the first ones give way (reports.rs).
+      for still in (payload.hangDiagnostics ?? []).sorted(by: { $0.hangDuration < $1.hangDuration }) { found("still for \(Int(still.hangDuration.converted(to: .milliseconds).value)) ms", still, still.callStackTree, at) }
       for much in payload.diskWriteExceptionDiagnostics ?? [] { found("wrote \(Int(much.totalWritesCaused.converted(to: .megabytes).value)) MB", much, much.callStackTree, at) }
       for busy in payload.cpuExceptionDiagnostics ?? [] {
         found("worked \(Int(busy.totalCPUTime.converted(to: .seconds).value)) s of \(Int(busy.totalSampledTime.converted(to: .seconds).value))", busy, busy.callStackTree, at)
@@ -53,9 +54,10 @@ final class Endings: NSObject, MXMetricManagerSubscriber {
     }
   }
 
+  /// The places before the names: the hub cuts a long line.
   private func found(_ what: String, _ of: MXDiagnostic, _ tree: MXCallStackTree, _ at: Date) {
     let way = Stacks.way(tree.jsonRepresentation(), own: Bundle.main.executableURL?.lastPathComponent, inner: true)
-    strain(Ending(reason: "\(what); \(of.applicationVersion); \(ISO8601DateFormatter().string(from: at)); in \(way.through.joined(separator: ", ")); at \(Endings.hex(way.places))"))
+    strain(Ending(reason: "\(what); \(of.applicationVersion); \(ISO8601DateFormatter().string(from: at)); at \(Endings.hex(way.places)); in \(way.through.joined(separator: ", "))"))
   }
 
   func didReceive(_ payloads: [MXMetricPayload]) {

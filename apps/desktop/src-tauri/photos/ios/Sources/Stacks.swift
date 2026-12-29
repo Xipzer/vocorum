@@ -8,7 +8,8 @@ enum Stacks {
   /// `places`: those in the app's own code. `through`: whose code the way goes through. Both in its order and no more than a line
   /// holds: its first ones, or with `inner` its last.
   static func way(_ tree: Data, own: String?, inner: Bool = false) -> (through: [String], places: [Int]) {
-    guard let all = try? JSONSerialization.jsonObject(with: tree) as? [String: Any], let stacks = all["callStacks"] as? [[String: Any]],
+    // Apple's page shows it within one more, `callStackTree`.
+    guard let all = try? JSONSerialization.jsonObject(with: tree) as? [String: Any], let stacks = (all["callStackTree"] as? [String: Any] ?? all)["callStacks"] as? [[String: Any]],
       let stack = stacks.first(where: { $0["threadAttributed"] as? Bool == true }) ?? stacks.first else { return ([], []) }
     var through: [String] = [], places: [Int] = [], next = stack["callStackRootFrames"] as? [[String: Any]]
     while let frame = most(next ?? []) {

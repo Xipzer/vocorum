@@ -34,6 +34,8 @@ use crate::homes::Home;
 
 // How many events wait for the hub; a newer one takes the oldest one's place.
 const WAITING: usize = 8;
+/// What iOS found of the app comes many at once: one gives way to anything else, and takes no other kind's place.
+pub const STRAIN: &str = "strain";
 
 struct Event {
   status: &'static str,
@@ -46,10 +48,23 @@ struct Waiting(VecDeque<Event>);
 
 impl Waiting {
   fn add(&mut self, event: Event) {
-    while self.0.len() >= WAITING {
+    if !self.room() {
+      if event.status == STRAIN {
+        return;
+      }
       self.0.pop_front();
     }
     self.0.push_back(event);
+  }
+
+  /// Whether there is room for one more, made of the oldest that gives way.
+  fn room(&mut self) -> bool {
+    if self.0.len() >= WAITING {
+      if let Some(at) = self.0.iter().position(|event| event.status == STRAIN) {
+        self.0.remove(at);
+      }
+    }
+    self.0.len() < WAITING
   }
 
   fn next(&mut self) -> Option<Event> {
@@ -58,7 +73,7 @@ impl Waiting {
 
   // One that could not be sent goes back to the front, unless newer ones filled the list meanwhile.
   fn put_back(&mut self, event: Event) {
-    if self.0.len() < WAITING {
+    if self.0.len() < WAITING || event.status != STRAIN && self.room() {
       self.0.push_front(event);
     }
   }
@@ -207,6 +222,31 @@ mod tests {
       sent.push(e.reason);
     }
     assert_eq!(sent, ["5", "6", "7", "8", "9", "10", "11", "12"]);
+  }
+
+  #[test]
+  fn what_ios_found_many_times_pushes_out_nothing_else() {
+    let strain = |n: usize| Event { status: STRAIN, ..event(n) };
+    let has = |waiting: &Waiting| waiting.0.iter().map(|e| format!("{} {}", e.status, e.reason)).collect::<Vec<_>>();
+    let crash = || Event { status: "crash", ..event(0) };
+    // As a start brings them, before the hub is there.
+    let mut waiting = Waiting::default();
+    waiting.add(crash());
+    (1..14).for_each(|n| waiting.add(strain(n)));
+    assert_eq!(has(&waiting), ["crash 0", "strain 7", "strain 8", "strain 9", "strain 10", "strain 11", "strain 12", "strain 13"]);
+    // The crash was on its way to a hub that is not there, while they came.
+    let mut waiting = Waiting::default();
+    waiting.add(crash());
+    let out = waiting.next().unwrap();
+    (1..14).for_each(|n| waiting.add(strain(n)));
+    waiting.put_back(out);
+    assert_eq!((has(&waiting)[0].as_str(), waiting.0.len()), ("crash 0", WAITING));
+    // One of them that was out has no place to come back to, nor has a new one among eight others.
+    let mut waiting = Waiting::default();
+    (0..WAITING).for_each(|n| waiting.add(event(n)));
+    waiting.add(strain(1));
+    waiting.put_back(strain(2));
+    assert!(waiting.0.len() == WAITING && waiting.0.iter().all(|e| e.status != STRAIN));
   }
 
   #[test]

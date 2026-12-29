@@ -35,6 +35,9 @@ for place in (0..<30).reversed() { start = frame(place % 3 == 0 ? "UIKitCore" : 
 let end = Stacks.way(tree([["callStackRootFrames": [start]]]), own: "app", inner: true)
 check("of a long way its inner end", end.places.count == 14 && end.places.last == 98 && end.through.count == 10 && end.through.suffix(2) == ["WebKit", "app"])
 
+let wrapped = try! JSONSerialization.data(withJSONObject: ["callStackTree": ["callStacks": [["callStackRootFrames": [frame("app", 6, 1)]]]]])
+check("in one more layer", Stacks.way(wrapped, own: "app").places == [6])
+
 let even = Stacks.way(tree([["threadAttributed": true, "callStackRootFrames": [frame("app", 4, 1), frame("app", 5, 1)]]]), own: "app")
 check("of two alike the first", even.places == [4])
 
