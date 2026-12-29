@@ -1,17 +1,27 @@
 import AVFoundation
 import UIKit
 
-// The camera for pairing: a full-screen view that reads the first QR code it sees and closes. The page
-// gets the text (a hub's setup address or a vocorum://pair link) or nothing when he cancels. The camera
-// runs only while this view is open.
+// The camera for pairing and for connecting with somebody: a full-screen view that reads the first QR code it
+// sees and closes. The page gets the text, whatever it is, or nothing when he cancels. The camera runs only
+// while this view is open.
 final class Scanner: UIViewController, AVCaptureMetadataOutputObjectsDelegate {
+  // What stands over the picture, by the page's word for what he scans; any other word is one from a newer page.
+  private static func hint(_ what: String?) -> String {
+    switch what {
+    case "connect": return "Point the camera at the code of the person you want to connect with"
+    default: return "Point the camera at the code on the device that is signed in"
+    }
+  }
+
   private let session = AVCaptureSession()
+  private var what: String?
   private var done: ((String?) -> Void)?
   private var preview: AVCaptureVideoPreviewLayer?
 
-  static func show(from parent: UIViewController, done: @escaping (Result<String?, ScanError>) -> Void) {
+  static func show(from parent: UIViewController, what: String?, done: @escaping (Result<String?, ScanError>) -> Void) {
     func open() {
       let scanner = Scanner()
+      scanner.what = what
       scanner.done = { text in done(.success(text)) }
       scanner.modalPresentationStyle = .fullScreen
       parent.present(scanner, animated: true)
@@ -48,7 +58,7 @@ final class Scanner: UIViewController, AVCaptureMetadataOutputObjectsDelegate {
     preview = layer
 
     let hint = UILabel()
-    hint.text = "Point the camera at the code on the device that is signed in"
+    hint.text = Scanner.hint(what)
     hint.textColor = .white
     hint.font = .preferredFont(forTextStyle: .headline)
     hint.numberOfLines = 0

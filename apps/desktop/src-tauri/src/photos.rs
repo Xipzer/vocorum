@@ -270,7 +270,7 @@ mod ios {
     text: Option<String>,
   }
 
-  /// The pairing camera (scanQr) or the device's name (deviceName): text, or none.
+  /// The device's name (deviceName): text, or none.
   pub async fn text(app: &AppHandle, command: &str) -> Result<Option<String>, String> {
     Ok(call::<Text>(app, command, json!({})).await?.text)
   }
@@ -781,14 +781,15 @@ pub async fn plugin_text(app: &AppHandle, command: &str, payload: serde_json::Va
   ios::text_with(app, command, payload).await
 }
 
-/// The camera reads a pairing QR code: its text, or null when he cancels. "NO_CAMERA: ..." where
-/// there is no camera to use (desktops for now).
+/// The camera reads a QR code: its text, whatever it is, or null when he cancels. "NO_CAMERA: ..." where
+/// there is no camera to use (desktops for now). `what` says what he scans, for the words over the picture
+/// (Scanner.swift): "connect", else a pairing code.
 #[tauri::command]
-pub async fn scan_qr(app: AppHandle) -> Result<Option<String>, String> {
+pub async fn scan_qr(app: AppHandle, what: Option<String>) -> Result<Option<String>, String> {
   #[cfg(target_os = "ios")]
-  return ios::text(&app, "scanQr").await;
+  return ios::text_with(&app, "scanQr", serde_json::json!({ "what": what })).await;
   #[cfg(not(target_os = "ios"))]
-  Err((app, "NO_CAMERA: scanning needs a phone or tablet; use Enter code.").1.into())
+  Err((app, what, "NO_CAMERA: scanning needs a phone or tablet; use Enter code.").2.into())
 }
 
 #[tauri::command]

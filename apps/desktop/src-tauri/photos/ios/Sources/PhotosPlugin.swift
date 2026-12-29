@@ -65,6 +65,10 @@ struct VideoFile: Encodable {
   let ready: Bool
 }
 
+struct ScanArgs: Decodable {
+  let what: String?
+}
+
 struct AppIconArgs: Decodable {
   let name: String?
 }
@@ -728,11 +732,12 @@ class PhotosPlugin: Plugin {
 
   // MARK: pairing
 
-  // The camera reads a pairing QR code; resolves { text } or { text: null } when he cancels.
-  @objc public func scanQr(_ invoke: Invoke) {
+  // The camera reads a QR code; resolves { text } or { text: null } when he cancels.
+  @objc public func scanQr(_ invoke: Invoke) throws {
+    let what = try invoke.parseArgs(ScanArgs.self).what
     DispatchQueue.main.async {
       guard let parent = self.manager.viewController else { return invoke.reject("NO_CAMERA: the camera could not open.") }
-      Scanner.show(from: parent) { result in
+      Scanner.show(from: parent, what: what) { result in
         switch result {
         case .success(let text): invoke.resolve(ScanResult(text: text))
         case .failure(.noCamera): invoke.reject("NO_CAMERA: this device has no camera.")
