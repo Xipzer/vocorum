@@ -883,7 +883,7 @@ test.skipIf(!ready)('keyboard: Ctrl+K switcher, Enter on empty goes back, Alt+ar
   await page.getByText('Got it: zz-edit-me', { exact: true }).waitFor()
 }, 60_000)
 
-test.skipIf(!ready)('a catch-up banner excludes arrivals already read and clears when replying at the latest', async () => {
+test.skipIf(!ready)('a catch-up banner excludes arrivals already read, and stays after a reply until it is closed', async () => {
   const p = page
   // Other walks use deep links and can still receive bot follow-ups. This
   // test needs a known read cursor and exactly the 24 arrivals it creates.
@@ -901,9 +901,11 @@ test.skipIf(!ready)('a catch-up banner excludes arrivals already read and clears
   const box=p.locator('.composer textarea'); await box.fill('A local reply')
   expect(await bar.count()).toBe(1)
   const response=p.waitForResponse(r=>r.request().method()==='POST'&&r.url().endsWith(`/client/channels/${thread.id}/messages`),{timeout:3000});await box.press('Enter');const posted=await response; expect(posted.status()).toBeLessThan(300);const own=await posted.json();await p.locator(`#m-${own.id}`).waitFor({timeout:3000})
-  await expect.poll(() => bar.count(),{timeout:2000}).toBe(0)
   await thread.send('Got it: A local reply')
   await p.locator('.message.bot, .message').filter({hasText:'Got it: A local reply'}).first().waitFor()
+  // What he passed on the way to the newest is still unseen: the bar says how many until he closes it or leaves the chat.
+  expect(await bar.innerText()).toMatch(/^\d+ new messages since/)
+  await bar.locator('.new-bar-read').click(); await expect.poll(() => bar.count(),{timeout:2000}).toBe(0)
   const live=await thread.send('Visible live arrival');await p.locator(`#m-${live.id}`).waitFor()
   expect(await p.locator('.new-divider').count()).toBe(0)
   const history=p.locator('.chat-history');await expect.poll(()=>history.evaluate(el=>el.scrollHeight-el.scrollTop-el.clientHeight)).toBeLessThan(2)
