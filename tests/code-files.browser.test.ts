@@ -200,3 +200,36 @@ test.skipIf(!behaviour)('on a phone lying down an open file leaves half of the s
     await expect.poll(() => card(p, 'timetable.ts').locator('.text-file-body').evaluate((el) => el.clientHeight), { timeout: 5000 }).toBe(220)
   } finally { await p.context().close() }
 }, 60_000)
+
+test.skipIf(!behaviour)('a log that grows while he reads stays at his line, and at its end where he read its end; read through, little of it stays drawn', async () => {
+  const room = f.demo.thread.id
+  const put = async (n: number) => {
+    const r = await fetch(`${f.hub.localUrl}/hub/workspace/${room}/items/sea`, { method: 'PUT', headers: { authorization: `Bot ${f.demo.credential}`, 'content-type': 'text/plain', 'x-ws-kind': 'doc', 'x-ws-title': 'Sea', 'x-ws-filename': 'sea.txt' }, body: lines(n) })
+    expect(r.status).toBe(200)
+  }
+  const p = await f.page({ width: 440, height: 956 }, { theme: 'onyx' }, { ios: true, touch: true })
+  const body = pop(p).locator('.look-body')
+  const version = (n: number) => pop(p).locator('.look-versions').getByText(`v${n}/${n}`).waitFor({ timeout: 10_000 })
+  try {
+    await put(3000)
+    await f.go(p, `#/c/${room}?w=sea`)
+    await pop(p).locator('.code-line').first().waitFor()
+    await body.evaluate(async (el) => {
+      for (let top = 0; top < el.scrollHeight; top += 1500) { el.scrollTop = top; await new Promise(requestAnimationFrame) }
+      el.scrollTop = el.scrollHeight / 2
+    })
+    await expect.poll(() => atTop(p), { timeout: 5000 }).toBeGreaterThan(1000)
+    expect(await pop(p).locator('.code-line').count()).toBeLessThan(2000)
+    const was = await atTop(p)
+    await put(3100)
+    await version(2)
+    await expect.poll(async () => Math.abs((await atTop(p)) - was), { timeout: 5000 }).toBeLessThan(4)
+    // Put there over some frames, as what is around him is drawn: only then to the end.
+    await p.waitForTimeout(700)
+    await body.evaluate((el) => { el.scrollTop = el.scrollHeight })
+    await expect.poll(() => pop(p).locator('.code-line[data-n="3100"]').count(), { timeout: 5000 }).toBe(1)
+    await put(3200)
+    await version(3)
+    await expect.poll(() => body.evaluate((el) => (el.querySelector('.code-line[data-n="3200"]') ? Math.round(el.scrollHeight - el.clientHeight - el.scrollTop) : 9999)), { timeout: 5000 }).toBeLessThan(4)
+  } finally { await p.context().close() }
+}, 60_000)

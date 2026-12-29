@@ -303,12 +303,12 @@ export function useLook({ output, positions, v, ctx, onV, onJump, onCompose, cov
   const ext = attachment.filename.split('.').pop()?.toLowerCase() ?? ''
   const rows = useMemo(() => text == null ? null : output.kind === 'table' ? parseCsv(text, ext === 'tsv' ? '\t' : ',') : ext === 'json' ? jsonRows(text) : null, [text, ext, output.kind])
   const find = useMemo(() => ({ open: finds, close: () => setFinds(false) }), [finds])
-  // Of a file read line by line it is the line, and it outlives the Workspace closing; another version opens at the same one.
-  const lastLine = useRef<number | undefined>(undefined)
+  // Of a file read line by line it is the line, and it outlives the Workspace closing; another version opens at the same one, and
+  // a log he read to its end at its new end.
   const place = useMemo(() => {
-    const key = `line:${attachment.id}`
-    return { get: () => positions.get(key) ?? lastLine.current, set: (line: number) => { lastLine.current = line; positions.set(key, line) } }
-  }, [attachment.id, positions])
+    const own = `line:${attachment.id}`, last = `line:${output.key}`
+    return { get: () => positions.get(own) ?? positions.get(last), set: (line: number) => { positions.set(own, line); positions.set(last, line) } }
+  }, [attachment.id, output.key, positions])
   const lined = text !== null && (output.kind === 'code' ? !rows || source : output.kind === 'markdown' && source)
   const prev = v > 0 && kindOf(output.versions[v - 1]!.attachment) === 'image' && !covered?.(output.versions[v - 1]!.attachment) ? output.versions[v - 1]! : null
   // A document's scroll and a video's time come back when he returns to the file (positions).

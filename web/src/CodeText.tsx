@@ -14,7 +14,7 @@ import { typeIntoBox } from './message-box.ts'
 import { listen } from './perf.ts'
 import { Sheet, type SheetSpec } from './Sheet.tsx'
 
-const LINE = 20
+const END = -1, LINE = 20, /** Parts drawn at most, a few screens each way. */ DRAWN = 16
 
 /** What is drawn, cut at its line ends: a comment or a string over several lines is there once for each. */
 function linesOf(node: ReactNode): ReactNode[][] {
@@ -49,7 +49,7 @@ const Part = memo(function Part({ lines, from, to, lang, numbers, diff, near, hi
 
 export type CodeFind = { open: boolean; close: () => void }
 
-export const CodeText = memo(function CodeText({ file, name, lang, text, find, place, onAsk }: { /** Its attachment. */ file: string; name: string; lang: string; text: string; find: CodeFind; /** The line he was at. */ place: { get: () => number | undefined; set: (line: number) => void }; onAsk?: () => void }) {
+export const CodeText = memo(function CodeText({ file, name, lang, text, find, place, onAsk }: { /** Its attachment. */ file: string; name: string; lang: string; text: string; find: CodeFind; /** The line he was at, or its end. */ place: { get: () => number | undefined; set: (line: number) => void }; onAsk?: () => void }) {
   const box = useRef<HTMLPreElement>(null)
   const { lines, values, numbers, diff, starts } = useMemo(() => {
     const covered = coverFile(lang, text.replace(/\n$/, '')), lines = covered.text.split('\n')
@@ -81,9 +81,16 @@ export const CodeText = memo(function CodeText({ file, name, lang, text, find, p
   }, [digits])
   useEffect(() => {
     const el = box.current!
+    const around = new Set<number>()
     const seen = new IntersectionObserver((all) => {
-      const come = all.filter((one) => one.isIntersecting).map((one) => Number((one.target as HTMLElement).dataset['part']))
-      if (come.length) setNear((was) => (come.every((one) => was.has(one)) ? was : new Set([...was, ...come])))
+      for (const { target, isIntersecting } of all) around[isIntersecting ? 'add' : 'delete'](Number((target as HTMLElement).dataset['part']))
+      setNear((was) => {
+        const come = [...around].filter((one) => !was.has(one))
+        if (!come.length) return was
+        // A long file read to its end is not all kept drawn: what is far goes back to its words, but not from under a selection.
+        const lit = getSelection(), held = was.size + come.length <= DRAWN || (lit && !lit.isCollapsed && el.contains(lit.anchorNode))
+        return new Set([...(held ? was : [...was].filter((one) => around.has(one)).concat([...was].filter((one) => !around.has(one)).slice(-DRAWN / 2))), ...come])
+      })
     }, { root: el.closest('.look-body'), rootMargin: '1200px 0px' })
     for (const part of el.querySelectorAll('.code-part')) seen.observe(part)
     return () => seen.disconnect()
@@ -91,16 +98,24 @@ export const CodeText = memo(function CodeText({ file, name, lang, text, find, p
 
   // What is not drawn yet stands there at a height reckoned from its letters: as it is drawn on the way, the line is put in its
   // place again, until it stays there.
+  const putting = useRef(() => {})
   const show = (at: number, where: 'middle' | 'top' = 'middle') => {
     const el = box.current, body = el?.closest('.look-body'), part = starts.findLast((start) => start <= at) ?? 0
     if (!el || !body) return
     setNear((was) => (was.has(part) ? was : new Set([...was, part])))
     let frames = 30, still = 0
+    // His own hand on it ends it, and so does the next line asked for.
+    putting.current()
+    const done = () => { frames = 0; for (const off of offs) off() }
+    const offs = (['wheel', 'touchstart'] as const).map((hand) => listen(body, hand, done, { passive: true }))
+    putting.current = done
     const put = () => {
+      if (!frames) return done()
       const row = el.querySelector(`[data-line="${at}"]`) ?? el.querySelector(`[data-part="${part}"]`)!, r = row.getBoundingClientRect(), b = body.getBoundingClientRect(), from = body.scrollTop
       body.scrollTop += where === 'top' ? r.top - b.top : (r.top + r.bottom - b.top - b.bottom) / 2
       still = row.matches('[data-line]') && Math.abs(body.scrollTop - from) < 2 ? still + 1 : 0
-      if (still < 4 && frames-- && el.isConnected) requestAnimationFrame(put)
+      if (still < 4 && frames > 0 && el.isConnected) frames--, requestAnimationFrame(put)
+      else done()
     }
     put()
   }
@@ -117,13 +132,17 @@ export const CodeText = memo(function CodeText({ file, name, lang, text, find, p
       return true
     }
     const at = place.get()
-    if (!lead() && at) show(at, 'top')
+    if (!lead() && at) at === END ? show(lines.length - 1) : show(at, 'top')
     window.addEventListener(LINE_ASKED, lead)
     const off = listen(body, 'scroll', () => {
+      if (body.scrollHeight - body.clientHeight - body.scrollTop < LINE) return place.set(END)
       const top = body.getBoundingClientRect().top + 1
-      const part = [...el.querySelectorAll('.code-part')].find((one) => one.getBoundingClientRect().bottom > top)
-      const row = [...part?.querySelectorAll<HTMLElement>('[data-line]') ?? []].find((one) => one.getBoundingClientRect().bottom > top)
-      if (row) place.set(Number(row.dataset['line']))
+      const part = [...el.querySelectorAll<HTMLElement>('.code-part')].find((one) => one.getBoundingClientRect().bottom > top)
+      if (!part) return
+      const row = [...part.querySelectorAll<HTMLElement>('[data-line]')].find((one) => one.getBoundingClientRect().bottom > top)
+      // Not drawn yet, after a leap: as far into its lines as into its height.
+      const from = Number(part.dataset['part']), r = part.getBoundingClientRect(), long = (starts[starts.indexOf(from) + 1] ?? lines.length) - from
+      place.set(row ? Number(row.dataset['line']) : from + Math.floor(long * Math.max(0, top - r.top) / r.height))
     }, { passive: true })
     return () => { off(); window.removeEventListener(LINE_ASKED, lead) }
     // eslint-disable-next-line react-hooks/exhaustive-deps
