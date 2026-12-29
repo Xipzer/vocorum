@@ -69,6 +69,8 @@ for (const deleted of [true, false]) test(`replacement upload after a manual ret
     // Delete acts on the other window's list. A still has its own local sending row.
     vi.spyOn(store, 'dropNonce').mockImplementationOnce(() => {})
     discard(nonce)
+    // Read first, for its Undo.
+    await vi.advanceTimersByTimeAsync(0)
     expect(staged.size).toBe(0)
   }
   replacement.resolve(photo('222'))
