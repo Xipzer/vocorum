@@ -213,7 +213,7 @@ impl Resume {
 
   fn save(app: &AppHandle, focus: bool, to: &str) {
     let main = app.get_webview_window(crate::MAIN);
-    let waits: Vec<String> = shell(app).all().iter().filter_map(|home| home.pending_link.lock().ok()?.clone()).collect();
+    let waits: Vec<String> = shell(app).all().iter().flat_map(|home| [home.pending_link.lock().ok().and_then(|link| link.clone()), home.connect.link()]).flatten().collect();
     let resume = Resume { shut: lock_is_shut(app), to: Some(to.into()), words: Some(taken(&words(), &waits)), ..Self::of(main.as_ref(), focus) };
     let resume = if main.is_some_and(|w| w.is_fullscreen().unwrap_or(false)) { resume.filled() } else { resume };
     if let Ok(bytes) = serde_json::to_vec(&resume) {
@@ -677,6 +677,13 @@ mod tests {
     // Answered; also when one he pressed later still waits: that one is not among the words, and this one is done with.
     assert!(!again(&[]));
     assert!(!again(&["vocorum://pair?h=shed&c=BBBB"]));
+    // One to connect with somebody is kept elsewhere (connect.rs), and is known again in the words as well.
+    let words = vec![format!("vocorum://connect/{}", "Made-Up_".repeat(12))];
+    let link = crate::connect::Link::of(&tauri::Url::parse(&words[0]).unwrap()).unwrap();
+    let kept = crate::connect::Waiting::default();
+    assert_eq!(taken(&words, &[]), hashed(&words));
+    kept.put(link);
+    assert_eq!(taken(&words, &[kept.link().unwrap()]), "");
   }
 
   #[test]
