@@ -1,7 +1,7 @@
 // What he has seen once stands there when he opens it again, also when the hub now refuses to say it: nothing leaps as the
 // refusal comes, and it is told in a quiet line, not in the red pill of something he did that failed. Every surface is walked
 // twice in one page: as ever, then with each read refused, a little later than the page is drawn.
-// All of it takes about twenty minutes: a round takes one part of it in turn, the night all. By hand: SURFACES= and SCREENS= are regexes.
+// All of it takes about twenty minutes (settings on a phone the longest, two): a round takes one part of it in turn, the night all. By hand: SURFACES= and SCREENS= are regexes.
 import type { Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { atRest, behaviour, startFold, type Fold } from './fold-kit.ts'
@@ -13,7 +13,7 @@ let f: Fold, s: Filled
 beforeAll(async () => { if (!behaviour) return; f = await startFold({ motion: true }); s = await fillSurfaces(f) }, 180_000)
 afterAll(async () => { await f?.stop() })
 
-const PARTS = [/^(agents|passes|inbox|profile|direct messages)$/, /^(machines|usage and terminal|settings|a reader)$/, /^(server settings|channel settings|friends|share|forum|channels)$/, /^(page of a thread|workspace|his own card|add a computer)$/]
+const PARTS = [/^(agents|passes)$/, /^(inbox|profile|direct messages)$/, /^(machines|usage and terminal|a reader)$/, /^settings$/, /^(server settings|channel settings|friends)$/, /^(share|forum|channels)$/, /^(page of a thread|workspace)$/, /^(his own card|add a computer)$/]
 /** His own press moves these: the box for his answer opens, and the buttons under it stand in another order. */
 const HIS = /^Chat, his own answer to it$/
 /** What waits for an answer it cannot have is not walked further. */

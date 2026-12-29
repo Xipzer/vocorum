@@ -37,7 +37,7 @@ import { saveChatBackground, savedChatBackground, type ChatBackground } from './
 import { saveLinkedList, useLinkedList } from './linked-list.ts'
 import { Icon, VocorumGlyph, type IconName } from './icons.tsx'
 import { SheetDismiss } from './SheetDismiss.tsx'
-import { Fold } from './Fold.tsx'
+import { Fold, Folds } from './Fold.tsx'
 import { cardGrows } from './card-grows.ts'
 import { chrome, WindowFrame } from './TitleBar.tsx'
 import { goTo, useBackEntry, useLayer, useModal } from './layers.ts'
@@ -1359,7 +1359,7 @@ function Wallpaper() {
       {open && (
         <Behind title="Wallpaper" onBack={() => setOpen(false)}>
           <p className="settings-note">{note}</p>
-          {picture && <div className="wallpaper-preview" role="img" aria-label="Wallpaper preview" />}
+          <Folds>{picture && <div className="wallpaper-preview" role="img" aria-label="Wallpaper preview" />}</Folds>
           <Group>
             <Act icon="image" onPress={pick}>{word}</Act>
             {picture && dims}
