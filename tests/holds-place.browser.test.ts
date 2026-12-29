@@ -1,29 +1,25 @@
 // Scrolled down in a list, what he looks at stays where it is while rows come and go above it and below it, in each picture and
 // with motion on (scroll-anchor.ts, rows-glide.ts): in a panel, and in a phone's drawer, whose panel is scrolled whole by the sheet
 // it lies in. Under his finger nothing moves away, and while the list goes on from his finger nobody writes its place.
-import path from 'node:path'
-import { build } from 'esbuild'
 import { afterAll, afterEach, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
 import { openDashboardTab } from './dashboard-tab.ts'
-import { engine, ready, startFold, type Fold } from './fold-kit.ts'
+import { bare, does, errors, rowsOf, startBare, type Bare } from './bare-kit.ts'
+import { ready, type Fold } from './fold-kit.ts'
+import { inTurn } from './helpers.ts'
 import { held, scrollList, watchHeld } from './holds-kit.ts'
 
 const check = test.skipIf(!ready)
 const AT_WORK = ['Harbour map', 'Tide tables', 'Lamp list', 'Boat names', 'Rope lengths', 'Chart copies', 'Buoy lights', 'Ferry times', 'Quay repairs'], AT_REST = ['Net prices', 'Knot drawings', 'Shell counts']
 const LIST = '.agents-panel .panel-body'
-let f: Fold, script: string
+let f: Fold
 const ids: Record<string, string> = {}
 beforeAll(async () => {
   if (!ready) return
-  const resolveDir = path.resolve(import.meta.dirname, '../web/src')
-  script = (await build({ bundle: true, write: false, format: 'iife', stdin: { resolveDir, loader: 'ts', contents: `import { whenListRests } from './scroll-anchor.ts'; import { rowsGlide } from './rows-glide.ts'; import { cardGrows } from './card-grows.ts'; Object.assign(window, { whenListRests, rowsGlide, cardGrows })` } })).outputFiles[0]!.text
-  f = await startFold({ motion: true, classicScrollbars: true, args: engine === 'chromium' ? ['--disable-features=OverlayScrollbar,FluentOverlayScrollbar'] : [] })
+  f = await startBare()
   for (const name of [...AT_WORK, ...AT_REST, 'New sails', 'New oars']) ids[name] = (await f.demo.kimaki.threads.create({ name })).id
 }, 120_000)
 afterAll(async () => { await f?.stop() })
-// What is put right as sizes are told must ask for none of them once more: a browser calls that an error of the page.
-const errors: string[] = []
 afterEach(() => { expect(errors.splice(0)).toEqual([]) })
 
 const now = Date.now()
@@ -56,7 +52,7 @@ for (const where of ['end', 'middle'] as const) check(`a phone, Running scrolled
   const p = await running({ width: 390, height: 600 })
   const found: Record<string, unknown> = {}
   try {
-    for (const [name, { act, is }] of Object.entries(CHANGES)) {
+    for (const [name, { act, is }] of inTurn(Object.entries(CHANGES), 3)) {
       const at = await scrollList(p, LIST, where)
       expect(at, 'the list scrolls').toBeGreaterThan(100)
       await watchHeld(p, LIST)
@@ -152,25 +148,6 @@ check("a phone's drawer: its members stay where he sees them while something com
   } finally { await p.context().close() }
 }, 90_000)
 
-// A list of its own on a bare page: the finger's events and the glide after it are made, as no test browser has them.
-const rowsOf = (n: number, name = 'r') => Array.from({ length: n }, (_, i) => `<div class="row" id="${name}${i}">Row ${i}</div>`).join('')
-type Bare = { /** Once the list has come to rest, and `ms` at least. */ rests: (ms: number) => Promise<void>; /** So much more room a box has at its foot than its page gave it. */ room: (el: Element) => number }
-const bare = async (css = '', inside = rowsOf(30), glides = 'list', touch = true) => {
-  const p = await f.page({ width: 390, height: 640 }, {}, { touch })
-  p.on('pageerror', (e) => errors.push(e.message))
-  await p.route('http://127.0.0.1:9877/', (r) => r.fulfill({ contentType: 'text/html', body: `<meta name="viewport" content="width=device-width"><style>* { box-sizing: border-box; margin: 0 } #list { height: 500px; overflow-y: auto; padding: 10px 0 20px } .row { height: 60px; margin-top: 8px } ${css}</style><div id="list">${inside}</div>` }))
-  await p.goto('http://127.0.0.1:9877/')
-  await p.addScriptTag({ content: script })
-  await p.evaluate((glides) => {
-    const w = window as unknown as Bare & { rowsGlide: (el: HTMLElement) => () => void; whenListRests: (el: HTMLElement, run: () => void) => void }
-    w.rowsGlide(document.getElementById(glides)!)
-    const own = new Map([...document.querySelectorAll('[id]')].map((el) => [el.id, parseFloat(getComputedStyle(el).paddingBottom)]))
-    w.room = (el) => Math.round(parseFloat(getComputedStyle(el).paddingBottom) - own.get(el.id)!)
-    // On a busy computer it comes to rest late.
-    w.rests = async (ms) => { await new Promise((done) => setTimeout(done, ms)); await new Promise<void>((done) => w.whenListRests(document.getElementById(glides)!, done)); await new Promise(requestAnimationFrame) }
-  }, glides)
-  return p
-}
 for (const [how, fast, css] of [['', 6, ''], [', also in a flick as fast as a row is tall', 60, ''], [', also where its page eases the rows\' margins', 6, '.row { transition: margin 300ms }']] as const) check(`while the list goes on from his finger nobody writes its place, and what he sees goes on as it went; then the place is right${how}`, async () => {
   const p = await bare(css, rowsOf(120))
   try {
@@ -209,18 +186,21 @@ for (const [how, fast, css] of [['', 6, ''], [', also in a flick as fast as a ro
   } finally { await p.context().close() }
 }, 60_000)
 
+// How he has come to the end, how long before that, and what goes then. `asked`: something in the page asks for a size in that step too:
+// as the rows go, and the browser fits the list's place there and then; or as it hears of that, by an observer that is there longer than
+// the list is held.
+type End = { how: 'one scroll' | 'a wheel' | 'a finger'; after: number; what: 'below' | 'above' | 'both'; asked: string }
+const ENDS = ([[0, ''], [90, ''], [500, ''], [0, 'at once'], [0, 'by an observer']] as const).flatMap(([after, asked]) => (['one scroll', 'a wheel', 'a finger'] as const).flatMap((how) => (['below', 'above', 'both'] as const).map((what): End => ({ how, after, what, asked }))))
 check('at the end of a list what goes above or below him leaves what he sees where it is, also in the very step of his scroll', async () => {
   const p = await bare()
   try {
-    const found = await p.evaluate(async () => {
+    const found = await p.evaluate(async (ends) => {
       const w = window as unknown as { rowsGlide: (el: HTMLElement) => () => void; whenListRests: (el: HTMLElement, run: () => void) => void }
       const by = (id: string) => document.getElementById(id)!, frame = () => new Promise(requestAnimationFrame), wait = (ms: number) => new Promise((done) => setTimeout(done, ms))
       const touch = (type: string) => { const e = new Event(type, { bubbles: true, cancelable: true }); Object.assign(e, { touches: type === 'touchend' ? [] : [{ clientX: 20, clientY: 300 }], changedTouches: [] }); by('r10').dispatchEvent(e) }
       const found: string[] = []
       const place = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollTop')!
-      // `asked`: something in the page asks for a size in that step too: as the rows go, and the browser fits the list's place there and
-      // then; or as it hears of that, by an observer that is there longer than the list is held.
-      const one = async (how: 'one scroll' | 'a wheel' | 'a finger', after: number, what: 'below' | 'above' | 'both', asked = '') => {
+      const one = async ({ how, after, what, asked }: End) => {
         const list = by('fresh').cloneNode(true) as HTMLElement
         list.id = 'list'
         by('list').replaceWith(list)
@@ -270,12 +250,9 @@ check('at the end of a list what goes above or below him leaves what he sees whe
       fresh.id = 'fresh'
       document.body.append(Object.assign(document.createElement('div'), { hidden: true }))
       document.body.lastElementChild!.append(fresh)
-      for (const how of ['one scroll', 'a wheel', 'a finger'] as const) for (const what of ['below', 'above', 'both'] as const) {
-        for (const after of [0, 90, 500]) await one(how, after, what)
-        for (const asked of ['at once', 'by an observer']) await one(how, 0, what, asked)
-      }
+      for (const end of ends) await one(end)
       return found
-    })
+    }, [...inTurn(ENDS, 15)])
     expect(found).toEqual([])
   } finally { await p.context().close() }
 }, 180_000)
@@ -461,22 +438,6 @@ check('what he presses stays under his hand, at the very top of a list too', asy
     expect((await row.boundingBox())!.y - top).toBeCloseTo(68, 0)
   } finally { await p.context().close() }
 }, 60_000)
-
-/** On the bare page: scrolls, does, and says how far the named ones went from where he saw them, and where the lists stand. */
-const does = (p: Page, act: string, at: Record<string, number>, look: string[]) => p.evaluate(async ({ act, at, look }) => {
-  const by = (id: string) => document.getElementById(id)!, wait = (ms: number) => new Promise((done) => setTimeout(done, ms))
-  for (const [id, top] of Object.entries(at)) by(id).scrollTop = top
-  await wait(400)
-  const stood = look.map((id) => by(id).getBoundingClientRect().top), tops = Object.keys(at).map((id) => by(id).scrollTop)
-  const row = (id = 'new') => Object.assign(document.createElement('div'), { className: 'row', id, textContent: 'New' })
-  ;(new Function('by', 'row', act) as (...a: unknown[]) => void)(by, row)
-  await wait(0)
-  const glides = document.getAnimations().length
-  await wait(500)
-  // On a busy computer a glide sets off late.
-  await Promise.allSettled(document.getAnimations().map((a) => a.finished))
-  return { went: look.map((id, i) => Math.round(by(id).getBoundingClientRect().top - stood[i]!)), scrolled: Object.keys(at).map((id, i) => Math.round(by(id).scrollTop - tops[i]!)), glides }
-}, { act, at, look })
 
 check('a list in a list keeps its own place, and the one around it sees one row', async () => {
   const p = await bare('#inner { height: 300px; overflow-y: auto; margin-top: 8px } #inner .row:first-child { margin-top: 0 }', `${rowsOf(4)}<div id="inner">${rowsOf(20, 'i')}</div>${rowsOf(20, 'z')}`)
@@ -731,501 +692,6 @@ check('what a page has made up for by a place of its own is not made up for twic
       return off
     })
     expect(off).toEqual(off.map(() => 0))
-  } finally { await p.context().close() }
-}, 60_000)
-
-/** A list whose rows wrap, which can be turned, and what he sees of it: the rows that are whole, and where the first of them stands. */
-const wraps = async () => {
-  const words = (n: number) => 'and a few words more '.repeat(n % 4 * 3)
-  const p = await bare('.row { height: auto; padding: 10px } body { width: 300px }', Array.from({ length: 40 }, (_, i) => `<div class="row" id="r${i}">Row ${i} ${words(i)}</div>`).join(''))
-  const turn = (wide: number) => p.evaluate(async (wide) => { document.body.style.width = `${wide}px`; await new Promise((done) => setTimeout(done, 400)) }, wide)
-  const sees = () => p.evaluate(() => {
-    const list = document.getElementById('list')!, view = list.getBoundingClientRect(), rows = [...list.children].filter((row) => { const r = row.getBoundingClientRect(); return r.top >= view.top && r.bottom <= view.bottom })
-    return { rows: rows.map((row) => row.id), at: Math.round(rows[0]!.getBoundingClientRect().top - view.top), top: list.scrollTop }
-  })
-  return { p, turn, sees }
-}
-check('he goes on from where he was for a moment, and turns the phone before the list has come to rest: it shows where he went', async () => {
-  const { p, turn, sees } = await wraps()
-  try {
-    await p.evaluate(async () => {
-      const list = document.getElementById('list')!, wait = (ms: number) => new Promise((done) => setTimeout(done, ms))
-      list.scrollTop = 200
-      await wait(40)
-      list.scrollTop = 900
-      await wait(130)
-    })
-    const first = await sees()
-    await turn(700)
-    expect((await sees()).rows).toEqual(expect.arrayContaining(first.rows.slice(0, 3)))
-    await turn(300)
-    expect(await sees()).toEqual(first)
-  } finally { await p.context().close() }
-}, 60_000)
-
-check('at another width what he went to stays, and turned back the list shows just what it showed, also with a row that has risen since', async () => {
-  const { p, turn, sees } = await wraps()
-  try {
-    await p.evaluate(() => { document.getElementById('list')!.scrollTop = 900 })
-    // Turned at once, before it is known to stand.
-    await p.waitForTimeout(60)
-    const first = await sees()
-    await turn(700)
-    const wide = await sees()
-    expect(wide.rows).toEqual(expect.arrayContaining(first.rows.slice(0, 3)))
-    expect(wide.top).toBeLessThan(first.top - 50)
-    await turn(300)
-    expect(await sees()).toEqual(first)
-    // The first of them goes to the top of the list by itself.
-    await p.evaluate((id) => { const row = document.getElementById(id)!; row.parentElement!.prepend(row) }, first.rows[0]!)
-    await p.waitForTimeout(400)
-    const risen = await sees()
-    expect(risen.rows).toEqual(expect.arrayContaining(first.rows.slice(1, 4)))
-    await turn(700)
-    expect((await sees()).rows).toEqual(expect.arrayContaining(first.rows.slice(1, 3)))
-    await turn(300)
-    expect(await sees()).toEqual(risen)
-  } finally { await p.context().close() }
-}, 60_000)
-
-check('gone away and back to just where the list had been put is his own way too: turned and turned back it shows what he saw there', async () => {
-  const { p, turn, sees } = await wraps()
-  const goes = async (top: number) => { await p.evaluate((top) => { document.getElementById('list')!.scrollTop = top }, top); await p.waitForTimeout(500) }
-  try {
-    await goes(900)
-    const first = await sees()
-    for (const away of [false, true]) {
-      if (away) { await goes(200); await goes(900) }
-      await turn(700)
-      await turn(300)
-      expect(await sees(), away ? 'gone away and back' : 'at first').toEqual(first)
-    }
-  } finally { await p.context().close() }
-}, 60_000)
-
-// Settings, Devices: on a phone on its side its parts are others, and one of them unfolds there. That begins once the list has been put
-// right, and makes it shorter than it takes for that: its browser fits it to that end, which is no way of his.
-for (const [how, after] of [['', 8], [', also where it is all in view for a moment', 2]] as const) check(`a page drawn another way for another width, in which a part unfolds then, shows what he saw, and turned back just what it showed${how}`, async () => {
-  const p = await bare('.part { display: flow-root; overflow: clip }', '')
-  try {
-    expect(await p.evaluate(async (after) => {
-      const list = document.getElementById('list')!, said: string[] = [], frame = () => new Promise(requestAnimationFrame), rows = (from: number, n: number, as: string) => Array.from({ length: n }, (_, i) => `<${as} class="row">Row ${from + i}</${as}>`).join('')
-      let wide = 0
-      const draw = () => { const as = wide > 300 ? 'div' : 'section'; list.innerHTML = `<${as} class="part">${rows(0, 20, as)}</${as}>${rows(20, after, as)}` }
-      new ResizeObserver(() => { if (wide !== list.clientWidth) { wide = list.clientWidth; setTimeout(draw, 30) } }).observe(list)
-      new MutationObserver(async () => {
-        const part = list.querySelector<HTMLElement>('.part')!, whole = part.offsetHeight
-        for (let high = 100; high < whole; high += 90) { part.style.height = `${high}px`; await frame() }
-        part.style.height = ''
-      }).observe(list, { childList: true })
-      const says = async () => {
-        await new Promise((done) => setTimeout(done, 900))
-        const view = list.getBoundingClientRect().top, first = [...list.querySelectorAll('.row')].find((one) => one.getBoundingClientRect().top >= view)!
-        said.push(`${first.textContent} at ${Math.round(first.getBoundingClientRect().top - view)}`)
-      }
-      await says()
-      list.scrollTop = 800
-      await says()
-      for (const width of ['250px', '', '250px', '']) { list.style.width = width; await says() }
-      return said
-    }, after)).toEqual(['Row 0 at 18', ...Array(5).fill('Row 12 at 34')])
-  } finally { await p.context().close() }
-}, 60_000)
-
-// Settings on a phone: on its side there is room for all of a row, and once the page knows, each of them is another box of another height,
-// and there can be more under them, or over them. What he read is known by its words; where all say the same he stays as far down.
-for (const [how, name, more, seen, line] of [
-  ['', 'Row', [0, 0], ['Row 18 at 42', 'Row 18 at 12', 'Row 18 at 42', 'Row 18 at 12', 'Row 18 at 42'], false],
-  [', also with more under them and over them there', 'Row', [260, 1900], ['Row 18 at 42', 'Row 18 at 12', 'Row 18 at 42', 'Row 18 at 12', 'Row 18 at 42'], false],
-  [', also where each is one line there, and boxes in boxes here', 'Row', [0, 0], Array(5).fill('Row 18 at 42'), true],
-  [', also where all of them say the same', '', [0, 0], ['18 at 42', '18 at 58', '18 at 42', '18 at 58', '18 at 42'], false],
-] as const) check(`a page that draws its rows another way for another width shows the same ones, and turned back just what it showed${how}`, async () => {
-  const p = await bare('', '')
-  try {
-    expect(await p.evaluate(async ([name, [over, under], line]) => {
-      const list = document.getElementById('list')!, said: string[] = [], box = (high: number, inside: string) => `<div style="height: ${high}px">${inside}</div>`
-      let wide = 0
-      const row = (_: unknown, i: number) => (line ? (wide > 300 ? `<div class="row" style="padding-top: 20px" data-n="${i}"><p><b>${name} ${i}</b></p></div>` : `<section class="row" data-n="${i}">${name} ${i}</section>`) : wide > 300 ? `<div class="row" data-n="${i}"><b>${name ? `${name} ${i}` : 'A row'}</b><i>more</i></div>` : `<section class="row" style="height: 90px" data-n="${i}"><p><b>${name ? `${name} ${i}` : 'A row'}</b></p><i>more</i></section>`)
-      const draw = () => { list.innerHTML = `${wide > 300 ? '' : box(over, 'Over them')}${Array.from({ length: 40 }, row).join('')}${wide > 300 ? '' : box(under, 'Under them')}` }
-      new ResizeObserver(() => { if (wide !== list.clientWidth) { wide = list.clientWidth; setTimeout(draw, 30) } }).observe(list)
-      const rests = () => new Promise((done) => setTimeout(done, 400))
-      const says = async () => {
-        await rests()
-        const view = list.getBoundingClientRect().top, first = [...list.querySelectorAll<HTMLElement>('.row')].find((one) => one.getBoundingClientRect().top >= view)!
-        said.push(`${name ? `${name} ` : ''}${first.dataset['n']} at ${Math.round(first.getBoundingClientRect().top - view)}`)
-      }
-      await rests()
-      list.scrollTop = 1200
-      await says()
-      for (const width of ['250px', '', '250px', '']) { list.style.width = width; await says() }
-      return said
-    }, [name, more, line] as const)).toEqual(seen)
-  } finally { await p.context().close() }
-}, 60_000)
-
-check('a list that something over it moves whole has gone nowhere itself: at its next word none of its rows comes back from where it was', async () => {
-  for (const at of [0, 300]) {
-    const p = await bare('', `<div id="over" class="row"></div><div id="rows">${rowsOf(30)}</div>`, 'rows')
-    const is = { went: [0], glides: 0 }
-    try {
-      await does(p, '', at ? { list: at } : {}, [])
-      // At once and without a word, as a part over it opens or a picture gives way. Then the list changes, then both do in one step.
-      expect(await does(p, 'by("over").style.height = "200px"', {}, ['r5']), `${at}`).toMatchObject(at ? is : { went: [140], glides: 0 })
-      expect(await does(p, 'by("r5").textContent = "Another word"', {}, ['r5']), `${at}`).toMatchObject(is)
-      expect(await does(p, 'by("over").style.height = "100px"; by("r5").textContent = "And one more"', {}, ['r5']), `${at}`).toMatchObject(at ? is : { went: [-100], glides: 0 })
-      expect(await does(p, 'by("over").remove(); by("r5").textContent = "The last"', {}, ['r5']), `${at}`).toMatchObject(at ? is : { went: [-108], glides: 0 })
-      // What its own rows do is seen as ever.
-      expect((await does(p, 'by("r5").remove()', {}, [])).glides, `${at}`).toBeGreaterThan(0)
-      // Drawn off its place whole, as the side of a first screen under its picture: no row of it goes for that.
-      expect(await does(p, 'by("rows").animate([{ transform: "translateY(80px)" }, {}], 200); by("r4").textContent = "On its way"', {}, ['r4']), `${at}`).toMatchObject({ went: [0], glides: 1 })
-    } finally { await p.context().close() }
-  }
-}, 60_000)
-
-check('a list he has gone past draws none of its rows into his view as one of them goes', async () => {
-  const p = await bare('', `<div id="rows">${rowsOf(12)}</div>${rowsOf(30, 'z')}`, 'rows')
-  try {
-    expect(await does(p, 'by("r3").remove()', { list: 12 * 68 + 12 }, ['z0', 'z4'])).toEqual({ went: [0, 0], scrolled: [-68], glides: 0 })
-    expect(await does(p, 'by("r2").before(row())', { list: 11 * 68 + 12 }, ['z0', 'z4'])).toEqual({ went: [0, 0], scrolled: [68], glides: 0 })
-  } finally { await p.context().close() }
-}, 60_000)
-
-check('a row he saw cut by the edge goes in one move, also as something over its list grows in the same step', async () => {
-  const p = await bare('', `<div id="over" class="row"></div><div id="rows">${rowsOf(30)}</div>`, 'rows')
-  try {
-    const way = await p.evaluate(async () => {
-      const by = (id: string) => document.getElementById(id)!, foot = by('list').getBoundingClientRect().bottom, cut = [...by('rows').children].find((row) => row.getBoundingClientRect().bottom > foot)!
-      const seen = foot - cut.getBoundingClientRect().top
-      by('over').style.height = '90px'
-      by('rows').prepend(cut)
-      await new Promise((done) => setTimeout(done, 0))
-      return { seen, ways: cut.getAnimations().map((a) => Object.keys((a.effect as KeyframeEffect).getKeyframes()[0]!).filter((key) => /opacity|transform/.test(key))) }
-    })
-    expect(way.seen).toBeGreaterThan(0)
-    expect(way.seen, 'less than what grows over it').toBeLessThan(30)
-    expect(way.ways).toEqual([['transform']])
-  } finally { await p.context().close() }
-}, 60_000)
-
-check('a list first read as its dialog came in smaller has none of its rows set off as one comes above what he sees', async () => {
-  const p = await bare('', `<div style="height: 300px">Over it</div><div id="rows">${rowsOf(30)}</div><div id="other"></div>`, 'other')
-  try {
-    expect(await p.evaluate(async () => {
-      const by = (id: string) => document.getElementById(id)!, list = by('list'), rows = by('rows'), frame = () => new Promise(requestAnimationFrame)
-      const comes = list.animate([{ transform: 'scale(0.9)' }, { transform: 'none' }], 200)
-      comes.pause()
-      ;(window as unknown as { rowsGlide: (el: HTMLElement) => () => void }).rowsGlide(rows)
-      await frame(); await frame()
-      comes.finish()
-      await frame()
-      list.scrollTop = 900; await frame(); await frame()
-      const row = by('r12'), was = row.getBoundingClientRect().top, off = new Set<number>()
-      rows.prepend(Object.assign(document.createElement('div'), { className: 'row', textContent: 'New' }))
-      for (let i = 0; i < 4; i++) { await frame(); off.add(Math.round(row.getBoundingClientRect().top - was)) }
-      return { off: [...off], sets: [...rows.children].filter((el) => el.getAnimations().length).length, top: list.scrollTop }
-    })).toEqual({ off: [0], sets: 0, top: 968 })
-  } finally { await p.context().close() }
-}, 60_000)
-
-check('a list drawn smaller, under another card or as its dialog comes in, holds what he looks at by where it stands', async () => {
-  const p = await bare('body { transform-origin: 50% 0 }', rowsOf(60))
-  const drawn = (scale: string) => p.evaluate((scale) => { document.body.style.scale = scale }, scale)
-  try {
-    // Another card came over it as he stood there, a row came in above, and the card went.
-    await does(p, '', { list: 900 }, [])
-    await drawn('0.94')
-    await does(p, 'by("list").prepend(row())', {}, [])
-    await drawn('')
-    expect(await p.locator('#list').evaluate((el) => Math.round(el.scrollTop))).toBe(968)
-    // It was put there as it still came in.
-    await drawn('0.9')
-    await does(p, '', { list: 1400 }, [])
-    await drawn('')
-    expect(await does(p, 'by("list").prepend(row("next"))', {}, ['r24'])).toMatchObject({ went: [0] })
-    expect(await p.locator('#list').evaluate((el) => Math.round(el.scrollTop))).toBe(1468)
-  } finally { await p.context().close() }
-}, 60_000)
-
-// WebKit goes on with the glide of a sheet (one rides up with the keyboard) while it is asked where its things stand, by a step each ms: what came
-// above him meanwhile had his list up to 14 px off. Here every fifth question finds it 3 px further.
-check('in a sheet that is on its way itself what he sees stays where it is in its list', async () => {
-  const p = await bare('', rowsOf(60))
-  try {
-    await does(p, '', { list: 900 }, [])
-    expect(await p.evaluate(async () => {
-      const list = document.getElementById('list')!, ask = Element.prototype.getBoundingClientRect, frame = () => new Promise(requestAnimationFrame), at: number[] = []
-      let asked = 0
-      Element.prototype.getBoundingClientRect = function () { const { x, y, width, height } = ask.call(this); return new DOMRect(x, y - 3 * Math.floor(++asked / 5), width, height) }
-      for (let i = 0; i < 6; i++) {
-        list.prepend(Object.assign(document.createElement('div'), { className: 'row', textContent: 'New' }))
-        await frame(); await frame()
-        at.push(list.scrollTop)
-      }
-      return at
-    })).toEqual([968, 1036, 1104, 1172, 1240, 1308])
-  } finally { await p.context().close() }
-}, 60_000)
-
-check('a view that gets taller, as the keyboard goes, shows the end of the list at its foot, and leaves the rest where it is', async () => {
-  const p = await bare('', rowsOf(30))
-  const tall = (px: number) => p.evaluate(async (px) => { document.getElementById('list')!.style.height = `${px}px`; await new Promise((done) => setTimeout(done, 300)) }, px)
-  const stands = () => p.locator('#list').evaluate((el) => ({ room: (window as unknown as Bare).room(el), top: el.scrollTop, gap: Math.round(el.scrollHeight - el.scrollTop - el.clientHeight) }))
-  try {
-    await does(p, '', { list: 9999 }, [])
-    await tall(300)
-    await does(p, '', { list: 9999 }, [])
-    await tall(500)
-    expect(await stands()).toMatchObject({ room: 0, gap: 0 })
-    await does(p, '', { list: 700 }, [])
-    await tall(300)
-    await tall(500)
-    expect(await stands()).toMatchObject({ room: 0, top: 700 })
-  } finally { await p.context().close() }
-}, 60_000)
-
-// A page of Settings with a code that runs out: the clock's word changes as its card is on its way to a lower height. The card is measured
-// anew then, and is as low as it will be for as long as that takes: the browser fitted the list to that end, 67 px up.
-check('a card folds at the end of a list, and a clock in it goes on meanwhile: what he sees stays by the pixel, and so it does above him', async () => {
-  const p = await bare('.card { background: #ddd } .card .row:first-child { margin-top: 0 }', `<div class="card" id="over">${rowsOf(8, 'o')}</div>${rowsOf(20)}<div class="card" id="card">${rowsOf(12, 'c')}</div>`)
-  try {
-    await p.evaluate(() => { for (const id of ['over', 'card']) (window as unknown as { cardGrows: (el: HTMLElement) => () => void }).cardGrows(document.getElementById(id)!) })
-    for (const [id, last, where] of [['card', 'c', 'end'], ['over', 'o', 'end'], ['over', 'o', 'middle']] as const) {
-      await scrollList(p, '#list', where)
-      await p.waitForTimeout(400)
-      await watchHeld(p, '#list')
-      const low = await p.evaluate(async ([id, last, where]) => {
-        const card = document.getElementById(id!)!, frame = () => new Promise(requestAnimationFrame), was = card.offsetHeight
-        // The rows that go stand below what he sees, or above it.
-        for (let n = where === 'end' && id === 'card' ? 9 : 5; n < 20; n++) document.getElementById(`${last}${n}`)?.remove()
-        // Slowly, so that a busy computer draws it half-way too.
-        for (const run of card.getAnimations()) run.playbackRate = 0.25
-        const heights = new Set<number>()
-        for (let i = 0; i < 12; i++) {
-          await frame()
-          heights.add(card.offsetHeight)
-          if (i % 4 === 3) document.getElementById(`${last}0`)!.textContent = `${i} left`
-        }
-        return { was, heights: heights.size }
-      }, [id, last, where] as const)
-      if (id === 'card') expect(low.heights, 'it folds meanwhile').toBeGreaterThan(3)
-      expect((await held(p)).moved, `${id}, ${where}`).toEqual([])
-    }
-  } finally { await p.context().close() }
-}, 60_000)
-
-// The channel list's foot goes down with an iPhone's keyboard, and the emoji's stays until their sheet has come: written in the same place,
-// what holds him came by and by with that and was read before it was there. An empty strip as tall as the list was left under its last row.
-check('a foot its page eases takes nothing from the room that holds him, nor that from the foot: each counts at once and by itself', async () => {
-  const eased = (ms: string) => `#list { padding-bottom: var(--own, 20px); transition: padding-bottom ${ms} linear } #list.at-once { transition: none }`
-  for (const ms of ['300ms', '0s 300ms']) {
-    const p = await bare(eased(ms), rowsOf(30))
-    try {
-      expect(await p.evaluate(async () => {
-        const { room, rests } = window as unknown as Bare, list = document.getElementById('list')!, by = (id: string) => document.getElementById(id)!, frame = () => new Promise(requestAnimationFrame)
-        const own = async (px: number, atOnce: boolean) => { list.classList.toggle('at-once', atOnce); await frame(); list.style.setProperty('--own', `${px}px`); await frame() }
-        const top = (id: string) => by(id).getBoundingClientRect().top, under = () => Math.round(list.getBoundingClientRect().bottom - list.lastElementChild!.getBoundingClientRect().bottom), is: Record<string, unknown> = {}
-        list.scrollTop = 9999; await rests(300)
-        by('r28').textContent = 'Another word'; await rests(700)
-        is['at its end'] = `room ${room(list)}, its last row ${under()} above its foot`
-        const was = top('r24'), off = new Set<number>()
-        by('r29').remove(); by('r28').remove()
-        for (let i = 0; i < 20; i++) { await frame(); off.add(Math.round(top('r24') - was)) }
-        await rests(700)
-        is['two go from it'] = `went ${[...off].join(' and ')}, room ${room(list)}`
-        // The keyboard comes: there is room for it besides, and the last row goes clear of it.
-        await own(320, true); list.scrollTop = 9999; await frame()
-        is['the keyboard comes'] = `its last row ${under()} above its foot`
-        await rests(300); list.scrollTop -= 300; await rests(300); list.scrollTop = 9999; await rests(300)
-        const less = under()
-        // It goes, he stands at the end, and rows above him change meanwhile: all goes down with the foot. One comes as a picture is
-        // made, one between two, one only gets longer.
-        const at = new Set<number>(), { port1, port2 } = new MessageChannel(), comes = () => { list.prepend(Object.assign(document.createElement('div'), { className: 'row', textContent: 'New' })) }
-        port1.onmessage = comes
-        await own(20, false)
-        for (let i = 0; i < 60; i++) {
-          if (i === 2) comes()
-          if (i === 5) port2.postMessage(0)
-          if (i === 8) by('r3').style.height = '99px'
-          await frame()
-          if (i !== 8) at.add(Math.round(list.scrollHeight - list.scrollTop - list.clientHeight))
-        }
-        await rests(500)
-        is['it goes'] = `from ${less}, off its end by ${[...at].join(' and ')}, its last row ${under()} above its foot`
-        // Told by nothing else: he stood that far from its end already.
-        await own(320, true); list.scrollTop = 9999; await rests(300)
-        list.scrollTop -= 300; await rests(300); await own(20, false); await rests(700)
-        const before = top('r24')
-        by('r27').remove(); await rests(300)
-        is['one goes after that'] = `went ${Math.round(top('r24') - before)}`
-        return is
-      }), ms).toEqual({
-        'at its end': 'room 0, its last row 20 above its foot', 'two go from it': 'went 0, room 136', 'the keyboard comes': 'its last row 456 above its foot',
-        'it goes': 'from 320, off its end by 0, its last row 20 above its foot', 'one goes after that': 'went 0' })
-    } finally { await p.context().close() }
-  }
-}, 90_000)
-
-check('of tall rows in a low view the one he sees the end of holds it once the only other one goes', async () => {
-  const p = await bare('#list { height: 200px } .row { height: 150px }')
-  try {
-    // At its end: the end of the last but one, and the last one whole.
-    expect(await does(p, 'by("r29").remove()', { list: 9999 }, ['r28'])).toMatchObject({ went: [0] })
-    // In the middle what is below it comes up, and it stays as ever.
-    expect(await does(p, 'by("r12").remove()', { list: 1772 }, ['r11'])).toMatchObject({ went: [0], scrolled: [0] })
-  } finally { await p.context().close() }
-}, 60_000)
-
-check('a box that shows another page from now on holds nothing of the one before', async () => {
-  const p = await bare('', rowsOf(60))
-  try {
-    // As long as where he stands and a little more, and much shorter than that.
-    for (const rows of [40, 12]) {
-      await does(p, `by("list").innerHTML = '${rowsOf(rows, 'other')}'`, { list: 2600 }, ['list'])
-      expect(await p.locator('#list').evaluate((el) => ({ room: (window as unknown as Bare).room(el), gap: Math.round(el.scrollHeight - el.scrollTop - el.clientHeight) }))).toEqual({ room: 0, gap: 0 })
-      await p.evaluate((rows) => { document.getElementById('list')!.innerHTML = rows }, rowsOf(60))
-    }
-  } finally { await p.context().close() }
-}, 60_000)
-
-check('what comes in twice above him on his way, and is taller than what is above him, is not drawn over what he sees', async () => {
-  const p = await bare('', rowsOf(60))
-  try {
-    const said = await p.evaluate(async () => {
-      const list = document.getElementById('list')!, frame = () => new Promise(requestAnimationFrame), wait = (ms: number) => new Promise((done) => setTimeout(done, ms))
-      const view = list.getBoundingClientRect(), box = (row: Element) => row.getBoundingClientRect()
-      const older = () => list.prepend(...Array.from({ length: 12 }, () => Object.assign(document.createElement('div'), { className: 'row', textContent: 'Older' })))
-      const rows = [...list.children], off: number[] = []
-      let over = 0
-      // Two of those in view where one belongs.
-      const look = () => { const seen = [...list.children].map(box).filter((r) => r.bottom > view.top && r.top < view.bottom).sort((a, b) => a.top - b.top); over += seen.filter((r, i) => i && r.top < seen[i - 1]!.bottom - 1).length }
-      list.scrollTop = 900
-      await wait(500)
-      for (let i = 0; i < 20; i++) {
-        const row = rows.find((row) => box(row).top > view.top + 60)!, was = box(row).top
-        list.scrollTop -= 20
-        await frame()
-        if (i === 4 || i === 10) older()
-        await frame()
-        look()
-        off.push(Math.round(box(row).top - was - 20))
-      }
-      const row = rows.find((row) => box(row).top > view.top + 60)!, was = box(row).top
-      for (let i = 0; i < 20; i++) { await wait(30); look(); off.push(Math.round(box(row).top - was)) }
-      return { off: off.filter(Boolean), over, margins: [...list.children].filter((row) => getComputedStyle(row).marginTop !== '8px').length }
-    })
-    expect(said).toEqual({ off: [], over: 0, margins: 0 })
-  } finally { await p.context().close() }
-}, 60_000)
-
-check('of a long list only the rows about what he sees are read as he scrolls', async () => {
-  const p = await bare('', rowsOf(3000))
-  try {
-    const reads = await p.evaluate(async () => {
-      const list = document.getElementById('list')!, frame = () => new Promise(requestAnimationFrame), { getBoundingClientRect } = Element.prototype
-      const rests = () => new Promise((done) => setTimeout(done, 600))
-      list.scrollTop = 150_000
-      await rests()
-      let reads = 0
-      const began = performance.now()
-      Element.prototype.getBoundingClientRect = function () { reads++; return getBoundingClientRect.call(this) }
-      for (let i = 0; i < 60; i++) { list.scrollTop += 300; await frame() }
-      await rests()
-      Element.prototype.getBoundingClientRect = getBoundingClientRect
-      // Ten looks a second, however slow the pictures come.
-      return { all: reads, each: reads / ((performance.now() - began) / 100) }
-    })
-    expect(reads.all).toBeGreaterThan(0)
-    expect(reads.each, 'a look').toBeLessThan(40)
-    expect(await does(p, 'by("list").prepend(row())', { list: 170_000 }, ['r2502'])).toMatchObject({ went: [0], scrolled: [68] })
-  } finally { await p.context().close() }
-}, 60_000)
-
-check('a card takes at once what comes in it out of his sight, above or below, and grows for what he sees come', async () => {
-  const p = await bare('.card { padding: 8px 0; margin-top: 8px; background: #ddd }', `<section class="card" id="card">${rowsOf(12)}</section><section class="card">${rowsOf(20, 'z')}</section>`)
-  try {
-    await p.evaluate(() => { (window as unknown as { cardGrows: (el: HTMLElement) => () => void }).cardGrows(document.getElementById('card')!) })
-    expect(await does(p, 'by("r0").before(row())', { list: 500 }, ['r8', 'r11', 'z0'])).toEqual({ went: [0, 0, 0], scrolled: [68], glides: 0 })
-    // Gone again, and with the list at its end, which the browser fits by itself.
-    expect(await does(p, 'by("new").remove()', { list: 568 }, ['r8', 'r11', 'z0'])).toEqual({ went: [0, 0, 0], scrolled: [-68], glides: 0 })
-    await p.evaluate(() => { for (let i = 5; i < 20; i++) document.getElementById(`z${i}`)!.remove() })
-    expect(await does(p, 'by("r0").before(row())', { list: 9999 }, ['r11', 'z0', 'z4'])).toEqual({ went: [0, 0, 0], scrolled: [68], glides: 0 })
-    expect(await does(p, 'by("new").remove()', { list: 9999 }, ['r11', 'z0', 'z4'])).toEqual({ went: [0, 0, 0], scrolled: [-68], glides: 0 })
-    const seen = await does(p, 'by("r9").before(row("in"))', { list: 500 }, ['r8', 'z0'])
-    expect(seen).toMatchObject({ went: [0, 68], scrolled: [0] })
-    expect(seen.glides).toBeGreaterThan(0)
-    // Nor does it go there with its foot out of sight under what he sees.
-    expect(await does(p, 'by("in").remove()', { list: 100 }, ['r2', 'r5'])).toEqual({ went: [0, 0], scrolled: [0], glides: 0 })
-    expect(await does(p, 'by("r11").after(row("under"))', { list: 100 }, ['r2', 'r5'])).toEqual({ went: [0, 0], scrolled: [0], glides: 0 })
-    // Nor where what comes in it is no whole pixels high, and what he sees already stands a part of one off.
-    expect(await p.evaluate(async () => {
-      const list = document.getElementById('list')!, card = document.getElementById('card')!, tall = document.getElementById('r1')!, frame = () => new Promise(requestAnimationFrame), { rests } = window as unknown as Bare
-      let glides = 0
-      for (const [part, high] of [[0.9, 52.45], [0.8, 47.4], [-0.9, 52.55], [-0.7, 60.6]] as const) {
-        tall.style.height = ''
-        list.scrollTop = list.scrollTop === 500 ? 520 : 500
-        await rests(300)
-        tall.style.height = `${tall.offsetHeight + part}px`
-        await frame(); await frame()
-        const came = Object.assign(document.createElement('div'), { className: 'row', style: `height: ${high}px` })
-        document.getElementById('r0')!.before(came)
-        for (let i = 0; i < 3; i++) { await frame(); glides += card.getAnimations().length }
-        await rests(300)
-        came.remove()
-        await rests(300)
-      }
-      return glides
-    })).toBe(0)
-  } finally { await p.context().close() }
-}, 60_000)
-
-// A page of Settings on an iPad: what came first in a card had the first line's margin of -12 px count no more, so all in the card went 12 px
-// further than the card grew. By the sum alone the card was taken for one in his sight, and all under it leapt up by 90 px and came back.
-check('cards take at once what changes above him also where more than that changes in the same step, and glide only what he sees come', async () => {
-  // Its cards are no rows that glide: that would draw those under it back to where they stood.
-  const p = await bare('.card { margin-top: 24px; background: #ddd } .card > :first-child { margin-top: -12px } .card > .row.new:first-child { margin-top: 0 }',
-    `<section class="card" id="a">${rowsOf(6, 'a')}</section><section class="card" id="b">${rowsOf(8, 'b')}</section><section class="card" id="c">${rowsOf(20, 'c')}</section>`, 'c')
-  try {
-    await p.evaluate(() => { for (const id of ['a', 'b']) (window as unknown as { cardGrows: (el: HTMLElement) => () => void }).cardGrows(document.getElementById(id)!) })
-    /** In each picture: how far what he sees above what comes in his sight went, and what is under that; and all of it at the end. */
-    const goes = (act: string, stays: string[], under: string) => p.evaluate(async ({ act, stays, under }) => {
-      const by = (id: string) => document.getElementById(id)!, frame = () => new Promise(requestAnimationFrame), list = by('list'), row = (id = 'new') => Object.assign(document.createElement('div'), { className: 'row new', id, textContent: 'New' })
-      await (window as unknown as Bare).rests(400)
-      const top = (id: string) => Math.round(by(id).getBoundingClientRect().top), stood = stays.map(top), was = top(under), at = list.scrollTop, off = new Set<number>(), way: number[] = []
-      ;(new Function('by', 'row', act) as (...a: unknown[]) => void)(by, row)
-      const until = performance.now() + 700
-      do {
-        await frame()
-        stays.forEach((id, i) => off.add(top(id) - stood[i]!))
-        way.push(top(under) - was)
-      } while (performance.now() < until || list.getAnimations({ subtree: true }).some((run) => run.playState === 'running'))
-      return { stays: [...off], under: { least: Math.min(...way), most: Math.max(...way), end: way.at(-1), onItsWay: way.some((px) => Math.abs(px) > 2 && Math.abs(px - way.at(-1)!) > 2) }, scrolled: list.scrollTop - at }
-    }, { act, stays, under })
-    const still = { least: 0, most: 0, end: 0, onItsWay: false }
-    // b2 is the first row in view, with b7 and the card under it.
-    await p.evaluate(() => { document.getElementById('list')!.scrollTop = 560 })
-    const cut = await p.evaluate(() => { const list = document.getElementById('list')!.getBoundingClientRect(), b = document.getElementById('b')!.getBoundingClientRect(); return b.top < list.top && b.bottom < list.bottom })
-    expect(cut, 'the second card begins above what he sees and ends in it').toBe(true)
-    expect(await goes('by("b0").before(row())', ['b3', 'b7', 'c0'], 'c1'), 'before the first line: the card is 68 px longer, and 12 lower').toEqual({ stays: [0], under: still, scrolled: 80 })
-    expect(await goes('by("new").remove()', ['b3', 'b7', 'c0'], 'c1'), 'and gone again').toEqual({ stays: [0], under: still, scrolled: -80 })
-    expect(await goes('by("a1").after(row("one")); by("b0").after(row("two"), row("three"))', ['b3', 'b7', 'c0'], 'c1'), 'in two cards').toEqual({ stays: [0], under: still, scrolled: 204 })
-    expect(await goes('by("one").remove(); by("two").remove()', ['b3', 'b7', 'c0'], 'c1'), 'gone from two').toEqual({ stays: [0], under: still, scrolled: -136 })
-    // Above him and in his sight in one card: that above is there at once, and only the other comes.
-    const both = await goes('by("three").remove(); by("b5").after(row("in"), row("more"))', ['b3', 'b5'], 'c0')
-    expect(both, 'above and in view').toMatchObject({ stays: [0], under: { end: 136, onItsWay: true }, scrolled: -68 })
-    expect(both.under.least, 'never the other way').toBeGreaterThanOrEqual(0)
-    expect(both.under.most, 'nor past it').toBeLessThanOrEqual(136)
-    // Above him in one card, in his sight in another.
-    const apart = await goes('by("a2").remove(); by("in").remove()', ['b3', 'b5'], 'c0')
-    expect(apart, 'above, and in view in the next one').toMatchObject({ stays: [0], under: { end: -68, onItsWay: true }, scrolled: -68 })
-    expect(apart.under.most).toBeLessThanOrEqual(0)
-    expect(apart.under.least).toBeGreaterThanOrEqual(-68)
-    // What he has his finger on stays, also in a card that begins in his sight: what comes over it there goes up.
-    await p.evaluate(async () => { document.getElementById('list')!.scrollTop = 12; await (window as unknown as Bare).rests(400) })
-    const at = (await p.locator('#a3').boundingBox())!
-    await p.mouse.move(at.x + 20, at.y + 20)
-    await p.mouse.down()
-    expect(await goes('by("a0").after(row("over"))', ['a3', 'a5'], 'b0'), 'over what he presses').toEqual({ stays: [0], under: still, scrolled: 68 })
-    await p.mouse.up()
   } finally { await p.context().close() }
 }, 60_000)
 
