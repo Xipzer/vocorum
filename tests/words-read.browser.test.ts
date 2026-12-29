@@ -39,6 +39,17 @@ test.skipIf(!reads)('a faint word is found, and one that is meant to be faint is
   } finally { await p.context().close() }
 }, 60_000)
 
+test.skipIf(!reads)('the hint in an empty field can be read in every theme, in a hollow of a card and on it', async () => {
+  for (const theme of ['vocorum', 'light', 'ash', 'dark', 'onyx']) {
+    const p = await f.page('desktop', { theme })
+    try {
+      await f.go(p, `#/c/${f.demo.website.id}`)
+      await p.evaluate(() => document.body.insertAdjacentHTML('beforeend', '<div style="position:fixed;inset:0 auto auto 0;z-index:99999;width:300px;padding:16px;background:var(--bg-3)"><label class="service-search"><input placeholder="On a card"></label><input class="forward-search" placeholder="In a hollow"></div>'))
+      expect((await weakInk(p)).filter((w) => /On a card|In a hollow/.test(w.what)), theme).toEqual([])
+    } finally { await p.context().close() }
+  }
+}, 90_000)
+
 for (const [name, screen, kept] of inTurn(CASES, 1)) {
   test.skipIf(!reads)(`every word can be read: ${name}`, async () => {
     const weak = new Set<string>(), theirs = asDiscord(kept)

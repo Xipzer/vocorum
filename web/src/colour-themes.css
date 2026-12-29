@@ -318,7 +318,6 @@
   --composer-placeholder: var(--colour-time);
   --note-text: var(--text-faint);
 }
-:where(:root[data-theme-gradient]) ::placeholder { color: var(--text-faint); }
 @supports (color: oklch(from red l c h)) {
   /* Over a coloured ground the accent's words are lifted as Light's are deepened. */
   :root[data-theme-gradient][data-theme='light'] {

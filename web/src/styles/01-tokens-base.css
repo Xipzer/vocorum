@@ -735,9 +735,10 @@ html:root[data-theme][data-activity]:not([data-activity$='-orange']) { --needs-b
   --shade: 0.3;
   --emoji-rail-sign: 68%;
 }
-/* The browser's own grey for an empty field is 4.3 to 1 on Light's fields. */
-:where(:root[data-theme='light'], :root[data-theme='ash']) ::placeholder { color: var(--text-faint); }
-:where(:root[data-theme='ash']) .service-search ::placeholder { color: var(--note-text); }
+/* The hint in an empty field: the browser's own grey is 2.8 to 4.3 to 1 on our fields. One that lies on a card, not in a hollow of it,
+   has a lighter ground in every dark theme, and takes the next grey. */
+::placeholder { color: var(--text-faint); }
+:where(:root:not([data-theme='light'])) .service-search ::placeholder { color: var(--text-muted); }
 /* Ash's cards are its lightest ground of all the dark themes: our notes there take the next of its greys. */
 :root[data-theme='ash'] { --accent-mark-dark: 0.66; --note-text: var(--text-muted); --friend-text: #f6bdea; }
 /* With a pink accent it is cyan, so the two chips never read as one. */
