@@ -1,3 +1,4 @@
+import { fileWords } from './file-words.ts'
 import { runWords } from './run-words.ts'
 import { withoutLines } from './source-line.ts'
 import { spoilerSpans } from './spoiler-text.ts'
@@ -35,9 +36,16 @@ export function previewText(words: string) {
 
 // A list line's message (DmPreview): who sent it (`writer` as in the message, to be told by asRead alone), its words cut to a line's worth, how many files.
 // The DM list and a thread's card under its starter (client-api.ts state, events.ts) both use it.
-export function messagePreview(row: { id: string; authorId: string; content: string; attachments: string; components: string; extra: string | null }) {
+export function messagePreview(row: { id: string; authorId: string; content: string; attachments: string; components: string; flags?: number; extra: string | null }) {
   const writer = writerIn(row.extra)
-  let files = 0
-  try { files = (JSON.parse(row.attachments) as unknown[]).length } catch {}
-  return { id: row.id, author_id: row.authorId, content: previewText(runWords(row.components, row.content)), attachments: files, ...(writer && { writer }) }
+  let attachments: Attachments = [], components: unknown[] = []
+  try { attachments = JSON.parse(row.attachments) as typeof attachments; components = JSON.parse(row.components) as unknown[] } catch {}
+  return { id: row.id, author_id: row.authorId, ...previewWords({ content: row.content, attachments, components, flags: row.flags }), ...(writer && { writer }) }
+}
+
+type Attachments = NonNullable<Parameters<typeof fileWords>[0]['attachments']>
+/** The part of it that an edit changes. */
+export function previewWords(m: { content?: string | null; attachments?: Attachments; components?: unknown[]; flags?: number }) {
+  const content = previewText(runWords(m.components, m.content ?? '')), carries = content.trim() ? '' : fileWords(m)
+  return { content, attachments: m.attachments?.length ?? 0, ...(carries && { carries }) }
 }

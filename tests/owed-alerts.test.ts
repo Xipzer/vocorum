@@ -215,6 +215,16 @@ test('every mention is an alert of its own, also of a burst; from the sixth in a
   await waitFor(async () => (await owed()).length === 0)
 })
 
+test('from the sixth direct message on the line says whose they are', async () => {
+  const { user } = await desk.json(`/client/guilds/${t.config.guildId}/invites`, { method: 'POST', json: { username: 'kim' } })
+  await t.hub.twin.prisma.user.update({ where: { id: user.id }, data: { globalName: 'Kim' } })
+  const { id: dm } = await desk.json('/client/dms', { method: 'POST', json: { user_id: user.id } })
+  for (let i = 1; i <= 7; i++) await t.hub.twin.simulateUserMessage({ channelId: dm, userId: user.id, content: `number ${i}` })
+  await settle()
+  const app = await back()
+  expect(app.alerts.map((a) => [a.title, a.body])).toEqual([...[7, 6, 5, 4, 3].map((i) => ['Kim', `number ${i}`]), ['And 2 more from Kim', 'Direct messages.']])
+})
+
 test('past fifty in one chat the line says so', async () => {
   const devices = [{ id: phone, userId: t.config.ownerUserId }]
   for (let i = 1; i <= 53; i++) {

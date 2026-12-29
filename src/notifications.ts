@@ -27,6 +27,7 @@ import type { NotificationLevel, NotificationSetting, PushSubscription } from '.
 import { relativeTimes } from './relative-time.ts'
 import { withoutLines, writerIn, type Writer } from './writers.ts'
 import { cutTo } from './signs.ts'
+import { fileWords } from './file-words.ts'
 import { inSentence } from './direction.ts'
 
 export const DEFAULT_LEVEL: NotificationLevel = 'mentions'
@@ -140,6 +141,8 @@ export class Notifications {
   // forgotten when deleted or when their interaction token expires unanswered.
   private thinking = new Map<string, NodeJS.Timeout>()
   private lastPush = new Map<string, { at: number; kind: PushKind; about: string | null }>()
+  // Chats whose last alert was of a person's first words, while more came right behind.
+  private rest = new Map<string, NodeJS.Timeout>()
   private queue: Promise<void> = Promise.resolve()
 
   constructor(
@@ -192,7 +195,8 @@ export class Notifications {
     this.unobserve?.()
     this.owed.stop()
     this.apple.close()
-    for (const timer of this.thinking.values()) clearTimeout(timer)
+    for (const timer of [...this.thinking.values(), ...this.rest.values()]) clearTimeout(timer)
+    this.rest.clear()
     this.thinking.clear()
     this.messages.clear()
     this.questions.clear()
@@ -393,7 +397,7 @@ export class Notifications {
       if (direct && message.type === CALL) return message.call?.ended_timestamp && !message.call.participants.includes(userId) ? { kind: 'mention', title: `Missed call from ${inSentence(author)}`, body: '', message_id: message.id, face } : null
       const mention = direct || byRole.has(userId) || mentionsUser(message, userId)
       if (!mention && ![0, 19].includes(message.type ?? 0)) return null
-      const body = clip((await worded(userId)) || '(attachment)', 180)
+      const body = clip((await worded(userId)) || fileWords(message) || 'Sent a message', 180)
       return { kind: mention ? 'mention' : 'message', title: direct ? author : `${inSentence((await speaks(userId)) ?? author)} in ${inSentence(`#${where.name}`)}`, body, message_id: message.id, face }
     }
   }
@@ -466,9 +470,23 @@ export class Notifications {
 
   private async call(userId: string, channelId: string, messageId: string | null): Promise<News | null> {
     if (!this.hub.dmCalls.rings(channelId, userId)) return null
-    const caller = await this.hub.twin.prisma.user.findUnique({ where: { id: this.hub.dms.people(channelId).find((id) => id !== userId) } })
-    const name = caller?.globalName ?? caller?.username ?? 'Someone'
-    return { kind: 'call', title: `${inSentence(name)} is calling`, body: '', message_id: messageId, ring: { name, until: this.hub.dmCalls.until(channelId) ?? Date.now() }, face: () => writerFace(this.hub, userId, caller?.id, undefined, null) }
+    const caller = this.hub.dms.people(channelId).find((id) => id !== userId), name = await this.named(caller)
+    return { kind: 'call', title: `${inSentence(name)} is calling`, body: '', message_id: messageId, ring: { name, until: this.hub.dmCalls.until(channelId) ?? Date.now() }, face: () => writerFace(this.hub, userId, caller, undefined, null) }
+  }
+
+  private async named(id: string | undefined) {
+    const user = id ? await this.hub.twin.prisma.user.findUnique({ where: { id }, select: { globalName: true, username: true } }) : null
+    return user?.globalName ?? user?.username ?? 'Someone'
+  }
+  /** Who writes to him in a direct chat, for a sentence. */
+  other = async (channelId: string, userId: string) => inSentence(await this.named(this.hub.dms.people(channelId).find((id) => id !== userId)))
+
+  /** Somebody took his link (connect.ts): they stand among his messages from now on. */
+  connected(userId: string, channelId: string, friend: { id: string; name: string }) {
+    this.enqueue(async () => {
+      const where = await this.chain(channelId)
+      if (where) await this.deliver(userId, where, { kind: 'mention', title: inSentence(friend.name), body: 'You are connected now', message_id: null, face: () => writerFace(this.hub, userId, friend.id, undefined, null), source: { current: () => this.hub.friends.open(channelId) } })
+    })
   }
 
   // The call is over and he was not in it: its line is told as any message to him is.
@@ -488,8 +506,8 @@ export class Notifications {
     return Date.now() - this.started < LEARNING_MS ? undefined : null
   }
 
-  // The ordinary messages of a chat that are still unread, as one: the newest, and how many more.
-  private async newsSince(owed: Owed, where: Where, read: string): Promise<News | null> {
+  // The messages of a chat that are still unread, as one: the newest, and how many more.
+  private async newsSince(owed: Pick<Owed, 'userId' | 'channelId' | 'about'>, where: Where, read: string, kind: PushKind = 'message'): Promise<News | null> {
     const rows = await this.hub.twin.prisma.message.findMany({
       where: { channelId: owed.channelId, ...(compareSnowflakes(owed.about, read) > 0 ? { id: { gte: owed.about } } : { id: { gt: read } }) }, orderBy: { id: 'desc' }, take: COUNTED,
     })
@@ -500,17 +518,17 @@ export class Notifications {
       const from = origins.get(row.id)
       if (row.flags & SUPPRESS_NOTIFICATIONS || carriers.has(row.id) || (from && 'origin' in from)) continue
       const n = await (await this.news(await this.asMessage(row), where))(owed.userId)
-      if (n?.kind !== 'message') continue
+      if (n?.kind !== kind) continue
       newest ??= n
       count++
     }
     return newest && { ...newest, body: count > 1 ? `${newest.body} (and ${count - 1} more)` : newest.body }
   }
 
-  private async asMessage(row: { id: string; channelId: string; authorId: string; type: number; content: string; flags: number; components: string; mentions: string; mentionEveryone: boolean; mentionRoles: string; extra: string | null }): Promise<MessageData> {
+  private async asMessage(row: { id: string; channelId: string; authorId: string; type: number; content: string; flags: number; components: string; attachments: string; mentions: string; mentionEveryone: boolean; mentionRoles: string; extra: string | null }): Promise<MessageData> {
     const author = await this.hub.twin.prisma.user.findUnique({ where: { id: row.authorId } })
     return {
-      id: row.id, channel_id: row.channelId, type: row.type, content: row.content, flags: row.flags, components: JSON.parse(row.components), mentions: JSON.parse(row.mentions),
+      id: row.id, channel_id: row.channelId, type: row.type, content: row.content, flags: row.flags, components: JSON.parse(row.components), attachments: JSON.parse(row.attachments), mentions: JSON.parse(row.mentions),
       mention_everyone: row.mentionEveryone, mention_roles: JSON.parse(row.mentionRoles), author: { id: row.authorId, username: author?.username, global_name: author?.globalName, writer: writerIn(row.extra) },
       ...(row.type === CALL && { call: callOf(row.extra) }),
     }
@@ -587,7 +605,10 @@ export class Notifications {
     // Another question is not the same thing, and neither is a call or what follows it.
     const another = payload.kind === 'call' || previous?.kind === 'call' || (payload.kind === 'needs_you' && payload.message_id !== previous?.about)
     // The chat buzzed a moment ago: this one is only kept for the apps that are asleep.
-    if (previous && attempt.at - previous.at < REPEAT_MS && RANK[attempt.kind] <= RANK[previous.kind] && !another) return this.handoff(payload, only, routes, { quiet, silent: true })
+    if (previous && attempt.at - previous.at < REPEAT_MS && RANK[attempt.kind] <= RANK[previous.kind] && !another) {
+      if (payload.guild_id === null && attempt.about) this.tellRest(key, only.userId, only.unlessReading, attempt.about, previous.at + REPEAT_MS - attempt.at)
+      return this.handoff(payload, only, routes, { quiet, silent: true })
+    }
     this.lastPush.set(key, attempt)
     const result = await this.handoff(payload, only, routes, { quiet })
     // Suppressing every route must not mute the first notice after leaving the chat.
@@ -596,6 +617,20 @@ export class Notifications {
       else this.lastPush.delete(key)
     }
     return result
+  }
+
+  // Somebody who writes three short lines in a row, or whose hub was away for a night, has said more than the one line that
+  // buzzed. Once the chat may buzz again, the newest is told, and how many came with it, unless he has read them by then.
+  private tellRest(key: string, userId: string, channelId: string, about: string, wait: number) {
+    if (this.rest.has(key)) return
+    this.rest.set(key, setTimeout(() => {
+      this.rest.delete(key)
+      this.enqueue(async () => {
+        const where = await this.chain(channelId), read = (await this.hub.store.readState(userId))[channelId] ?? '0'
+        const news = where && (await this.newsSince({ userId, channelId, about }, where, read, 'mention'))
+        if (news) await this.deliver(userId, where, { ...news, source: { current: () => true, check: async () => (await this.hub.twin.prisma.message.count({ where: { id: news.message_id! } })) > 0 } })
+      })
+    }, wait + 1).unref())
   }
 
   // The notice as this person may have it now, or null: not for them.
@@ -766,6 +801,6 @@ type MessageData = {
   mentions?: Array<{ id: string }>
   author?: { id: string; username?: string; global_name?: string | null; bot?: boolean; writer?: Writer }
   origin?: string
-  attachments?: Array<{ filename?: string }>
+  attachments?: Parameters<typeof fileWords>[0]['attachments']
   call?: CallLine
 }

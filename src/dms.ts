@@ -86,7 +86,7 @@ export class DirectMessages {
   // carries it too (events.ts), so neither side re-reads the list for it. A call's line has no words:
   // it comes with its type and its call, as the message does.
   async lastMessage(channelId: string) {
-    const row = await this.hub.twin.prisma.message.findFirst({ where: { channelId }, orderBy: [{ timestamp: 'desc' }, { id: 'desc' }], select: { id: true, authorId: true, content: true, attachments: true, components: true, type: true, extra: true } })
+    const row = await this.hub.twin.prisma.message.findFirst({ where: { channelId }, orderBy: [{ timestamp: 'desc' }, { id: 'desc' }], select: { id: true, authorId: true, content: true, attachments: true, components: true, flags: true, type: true, extra: true } })
     return row && { ...messagePreview(row), ...(row.type === MessageType.Call && { type: row.type, call: callOf(row.extra) }) }
   }
 

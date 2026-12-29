@@ -44,6 +44,14 @@ export function ConnectHost() {
     return () => window.removeEventListener('vocorum-connect-link', look)
   }, [signedIn])
   useEffect(() => { const end = watchFriends(); connectHost({ connect: () => { if (mayConnect()) setOpen({}) }, agents: setAgents }); return () => { connectHost(null); end() } }, [])
+  // Somebody took his link. The window he made it in says so itself.
+  const shown = useRef(open)
+  shown.current = open
+  useEffect(() => { const off = store.onEvent((type, d) => {
+    if (type !== 'FRIENDS_CHANGED' || !d.came || shown.current) return
+    const friend = d.came as { name: string; channel: string }
+    store.notice(`${friend.name} is connected with you now`, { label: 'Open', run: () => goTo(`#/c/${friend.channel}`) })
+  }); return () => void off() }, [])
   return open ? <Connect key={open.n} link={open.link} onClose={() => setOpen(null)} /> : agents && <FriendAgents friendId={agents} onClose={() => setAgents(null)} />
 }
 

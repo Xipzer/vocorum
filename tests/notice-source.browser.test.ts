@@ -171,7 +171,7 @@ for (const change of ['update', 'replace', 'waiting', 'file'] as const) {
     const s = await scene()
     const old = await s.show()
     await run(change)
-    expect(await s.text.innerText()).toBe(change === 'file' ? 'Sent a file' : 'Edited text')
+    expect(await s.text.innerText()).toBe(change === 'file' ? 'sample.txt' : 'Edited text')
     expect(await old.evaluate(el => el.isConnected)).toBe(true)
     await s.card.click()
     expect(await run()).toEqual([['101', s.first]])

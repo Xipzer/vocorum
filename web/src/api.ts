@@ -129,7 +129,7 @@ export type Message = {
 // A channel as the hub sends it: with the id of its newest message, which the store keeps apart
 // from the channel (store.lasts, useLast, useLasts), since it moves with every message anywhere.
 // A direct message's newest message, for the Messages list's line under the name (dms.ts lastMessage).
-export type DmPreview = { id: string; author_id: string; content: string; attachments: number; /** As in the message's author. */ writer?: Writer; /** A call's line has no words. */ call?: Message['call'] }
+export type DmPreview = { id: string; author_id: string; content: string; attachments: number; /** What its files are, where it has no words. */ carries?: string; /** As in the message's author. */ writer?: Writer; /** A call's line has no words. */ call?: Message['call'] }
 export type ThreadCardSummary = { id: string; message_count: number; last_message_id: string | null; count_epoch?: string; count_revision?: number }
 // The same goes for a thread's message count and where it is in its life (useMessageCount, useLifecycle).
 export type ChannelIn = Channel & {

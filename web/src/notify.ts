@@ -7,7 +7,7 @@ import { api, reportFocus, reportHand, type Channel, type HubState, type NotifyL
 import type { SheetAction, SheetAt, SheetSpec } from './Sheet.tsx'
 import { sessionActions } from './session-actions.ts'
 import { isGuest } from './guests/frames.ts'
-import { byId, snowflakeGt, store, THREAD_TYPES } from './store.ts'
+import { byId, dmName, isDm, snowflakeGt, store, THREAD_TYPES } from './store.ts'
 import { alertsAway, alertsThere, native, nativeAlertsOn, setNativeAlerts, type AppAlert } from './native.ts'
 import { onScreenLock, screenLocked } from './screen-lock.ts'
 import { isDesktop } from './viewport.ts'
@@ -137,13 +137,13 @@ export type ShownAlert = { tag: string; channel_id?: string; message_id?: string
 // A reminder's alert comes a moment before the hub counts it as due, and this device's clock is not the hub's.
 const SOON = 5 * 60_000
 /** Those that are over: the message was read, here or on another device, the question is answered, the reminder done or put
- *  off, it no longer rings, or its chat is one of `gone`. By what the hub said last, so only while `store.upToDate()`. */
+ *  off, it no longer rings, or it or its chat is one of `gone`. By what the hub said last, so only while `store.upToDate()`. */
 export const alertsOver = <A extends ShownAlert>(shown: A[], d = store.data, gone?: ReadonlySet<string>) => shown.filter(({ tag, channel_id: id, message_id: at, kind }) => {
   if (!id) return false
   // What he set a reminder on he has read long ago, and a call rings whatever he has read.
   if (kind === 'reminder') return tag.startsWith('reminder-') && d.inboxReads?.reminders === 'ready' && !d.reminders?.some((r) => tag === `reminder-${r.id}` && (r.due || r.at < Date.now() + SOON))
   if (kind === 'call') return Boolean(d.state && !d.state.dm_calls?.some((c) => c.channel_id === id && c.ringing.includes(d.state!.me.id)))
-  if (gone?.has(id)) return true
+  if (gone?.has(id) || (at && gone?.has(at))) return true
   if (!at) return false
   return Boolean(d.seen[id] && !snowflakeGt(at, d.seen[id])) || (kind === 'needs_you' && d.sessionsRead && d.sessions[id]?.state !== 'waiting')
 })
@@ -152,6 +152,7 @@ export const alertsOver = <A extends ShownAlert>(shown: A[], d = store.data, gon
  *  about each (`asked`), again when his rights change and at a newer alert: he may have been let in again since. */
 export function overWithGone() {
   let asked = new Map<string, { of: string; gone: boolean }>(), access: number | undefined
+  const deleted = new Set<string>()
   return async <A extends ShownAlert>(shown: A[]): Promise<A[]> => {
     if (!store.upToDate() || !store.data.state) return []
     // The hub answers no such question of a guest's.
@@ -169,8 +170,15 @@ export function overWithGone() {
       if (gone === undefined) its.delete(id)
       else its.set(id, { of, gone })
     }))
+    // One newer than all there is in a chat he has read to its end was deleted, and nothing he can read would end its alert. Or its
+    // news has not come yet (the line looks open for a while after a sleep), so the hub is asked. A question can stand in a
+    // message that no list counts (the Workspace's).
+    await Promise.all(shown.map(async ({ channel_id: id, message_id: at, kind }) => {
+      const end = id && at && (kind === 'mention' || kind === 'message') && !deleted.has(at) && store.last(id)
+      if (end && snowflakeGt(at, end) && !snowflakeGt(end, store.data.seen[id]) && (await store.messageGone(id, at))) deleted.add(at)
+    }))
     const gone = [...unlisted].filter(([id, of]) => its === asked && its.get(id)?.of === of && its.get(id)?.gone && !store.channel(id))
-    return store.upToDate() ? alertsOver(shown, store.data, new Set(gone.map(([id]) => id))) : []
+    return store.upToDate() ? alertsOver(shown, store.data, new Set([...gone.map(([id]) => id), ...deleted])) : []
   }
 }
 
@@ -200,7 +208,7 @@ export function useAlertsOver() {
     }
     const soon = () => { timer ||= window.setTimeout(() => void look(), 1000) }
     const changed = () => {
-      const d = store.data, now = [d.seen, d.sessions, d.reminders, d.state?.dm_calls, d.accessVersion, d.goneGuild, store.upToDate()]
+      const d = store.data, now = [d.seen, d.sessions, d.reminders, d.state?.dm_calls, d.accessVersion, d.goneGuild, store.marks, store.upToDate()]
       if (now.every((one, i) => one === was[i]) && was.length) return
       was = now
       soon()
@@ -344,7 +352,9 @@ export function bellSheet(state: HubState, channel: Channel, at: SheetAt, open: 
   const now = effective(state, channel)
   const set = setter(channel.id)
   const subscribed = state.notifications?.push_subscribed
-  const mentions: SheetAction[] = channel.type !== -1 && !isGuest(state) ? [{ label: 'Mentions in This Chat', icon: 'at', run: () => sessionActions.mentions?.(channel.id) }] : []
+  // Every message of a direct chat is to him: it can be muted, and there is no level to choose, as on Discord.
+  const direct = isDm(channel)
+  const mentions: SheetAction[] = channel.type !== -1 && !direct && !isGuest(state) ? [{ label: 'Mentions in This Chat', icon: 'at', run: () => sessionActions.mentions?.(channel.id) }] : []
   const levels = levelActions(state, channel, set, true)
   const device: SheetAction[] = subscribed
     ? [
@@ -358,11 +368,11 @@ export function bellSheet(state: HubState, channel: Channel, at: SheetAt, open: 
   const parent = chain(state, channel).find(id => id !== channel.id && (state.notifications?.settings[id]?.muted_until ?? 0) > Date.now())
   const scope = parent && byId(state.channels, parent)
   const inheritedMute = parent ? (scope ? scope.type === 4 ? 'Category muted' : 'Channel muted' : 'Server muted') : null
-  const subtitle = [inheritedMute, `${LEVEL_TEXT[now.level]}${now.inherited ? ' (default)' : ''}`].filter(Boolean).join(' · ')
+  const subtitle = direct ? undefined : [inheritedMute, `${LEVEL_TEXT[now.level]}${now.inherited ? ' (default)' : ''}`].filter(Boolean).join(' · ')
   const mute = muteAction(channel, until, at, open, set)
   // Rows of one kind share a card, as Discord's sheets: this chat's (its mentions, its mute), the
   // levels, this device's.
-  if (entry !== 'header' || isDesktop() || channel.type === -1) return { at, title: 'Notifications', subtitle, groups: [[...mentions, mute], levels, device] }
+  if (entry !== 'header' || isDesktop() || channel.type === -1) return { at, title: 'Notifications', subtitle, groups: direct ? [[mute], device] : [[...mentions, mute], levels, device] }
   // Reached from the mute choices, as Discord's Notification Settings: the levels first.
   const settings: SheetSpec = { at, title: 'Notification Settings', subtitle, groups: [levels, [...mentions, ...device]], tablet: true }
   // Touch opens the durations immediately. Only a local mute can be undone here.
@@ -370,10 +380,10 @@ export function bellSheet(state: HubState, channel: Channel, at: SheetAt, open: 
   const kind = kindOf(channel)
   return {
     at, tablet: true, title: `${muted ? 'Unmute' : 'Mute'} this ${kind.toLowerCase()}`,
-    subtitle: channel.name ? `“${channel.name}”` : undefined,
+    subtitle: direct ? dmName(channel, state.me.id) : channel.name ? `“${channel.name}”` : undefined,
     groups: [
       muted ? [mute] : durations(set),
-      [{ label: W.notificationSettings, sub: settings.subtitle, chevron: true, run: () => open(settings), more: () => settings }],
+      direct ? device : [{ label: W.notificationSettings, sub: settings.subtitle, chevron: true, run: () => open(settings), more: () => settings }],
     ],
   }
 }

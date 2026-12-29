@@ -376,3 +376,17 @@ test('a link lives through a restart, and not through a backup that is put back'
     expect(Date.now() - began).toBeLessThan(4_000)
   } finally { await Promise.all([kim.t.cleanup(), ada.t.cleanup()]) }
 })
+
+test('who made the link is told as somebody comes in with it', async () => {
+  const max = await side('Max', relay.url, folders.dir), told: Array<{ title: string; body: string; url: string }> = [], n = sam.hub.notifications, was = n.pushAll.bind(n)
+  n.pushAll = async (payload, only) => { told.push(payload); return was(payload, only) }
+  const before = new Set(sam.hub.friends.all().map((f) => f.id))
+  try {
+    const { link } = await sam.device.json('/client/friends/link', { method: 'POST', json: {} })
+    const { user_id: here } = await max.device.json('/client/friends', { method: 'POST', json: { link } }), friend = await waitFor(() => sam.hub.friends.all().find((f) => f.name === 'Max' && !before.has(f.id)))
+    await waitFor(() => told.length > 0)
+    expect(told).toMatchObject([{ title: 'Max', body: 'You are connected now', url: `/?channel=${friend.channel}` }])
+    await sam.device.fetch(`/client/friends/${friend.id}`, { method: 'DELETE' })
+    await waitFor(() => max.hub.friends.byId(here)?.state === 'left')
+  } finally { n.pushAll = was; await max.t.cleanup() }
+}, 60_000)

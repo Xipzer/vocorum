@@ -47,7 +47,7 @@ import { useVideoCopy } from './video-copy.ts'
 import { previewSize } from '../../src/preview-widths.ts'
 import { attachmentId, hasPreview, keepPreview, previewsRead, readPreview } from './kept-previews.ts'
 import { readyPictures, type ReadyPictures } from './ready-pictures.ts'
-import { mediaType, SOUND } from '../../src/media-type.ts'
+import { mediaKind } from '../../src/media-type.ts'
 import { SPOILER_WORD } from '../../src/spoiler-text.ts'
 import { useGuest } from './guests/frames.ts'
 import { fits } from './window-fits.ts'
@@ -75,11 +75,8 @@ const ext = (name: string) => /\.([a-z0-9]+)$/i.exec(name.split('?')[0]!)?.[1]?.
 export const kindOf = (a: Attachment): 'image' | 'video' | 'audio' | 'text' | 'file' => {
   const type = a.content_type ?? ''
   const e = ext(a.filename)
-  const media = mediaType(a)
+  const media = mediaKind(a)
   if (media) return media
-  if (/^(png|jpe?g|gif|webp|avif|bmp)$/.test(e)) return 'image'
-  if (/^(mp4|webm|mov|m4v)$/.test(e)) return 'video'
-  if (e === 'ogg' || SOUND.test(a.filename)) return 'audio'
   if (a.size <= 100_000 && (type.startsWith('text/') || /json|javascript|typescript|xml|yaml|toml/.test(type) || TEXT_LANG[e] !== undefined)) return 'text'
   return 'file'
 }

@@ -30,7 +30,7 @@ const write = async (channelId: string, authorId: string, said: Said, id = gener
 const kinds: Array<[what: string, first: () => Said, words: string, then: () => Said, now: string]> = [
   ['a table', () => ({ components: [box('## Left out', '901: a **comma**')] }), 'Left out 901: a comma', () => ({ components: [box('902: no date')] }), '902: no date'],
   ['a covered box', () => ({ components: [{ ...box('901: a comma'), spoiler: true }] }), 'Spoiler', () => ({ components: [box('901: a comma')] }), '901: a comma'],
-  ['a file', () => ({ attachments: [file('rows.csv')] }), '1 file', () => ({ attachments: [file('rows.csv'), file('dates.csv')] }), '2 files'],
+  ['a file', () => ({ attachments: [file('rows.csv')] }), 'rows.csv', () => ({ attachments: [file('rows.csv'), file('dates.csv')] }), 'rows.csv and 1 more'],
 ]
 for (const [what, first, words, then, now] of kinds) test.skipIf(!behaviour)(`${what} is said in the Messages list and on a thread's card alike: as it comes, changed, and after a reload`, async () => {
   const list = await f.page('phone', {}, { ios: true }), chat = await f.page('desktop')

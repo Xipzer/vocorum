@@ -9,6 +9,7 @@ import WebSocket from 'ws'
 import { Client, GatewayIntentBits, MessageFlags, type ChatInputCommandInteraction, type TextChannel } from 'discord.js'
 import { Notifications, effectiveSetting, shouldNotify, type PushPayload } from '../src/notifications.ts'
 import { encryptPayload, isPushEndpoint, vapidAuthorization } from '../src/push.ts'
+import { generateSnowflake } from 'discord-digital-twin/src/snowflake'
 import { LOGIN, pairedDevice, startTestHub, waitFor, wallClockForward, type TestDevice } from './helpers.ts'
 
 // --- a push service and a browser's subscription keys
@@ -220,7 +221,7 @@ test('Web Push: mentions and needs-you reach the device, encrypted; levels, mute
   expect((await expectPush('message')).payload.body).toContain('4% ⋅ Claude Opus 5.6 high')
   await laterOn()
   await general.send({ flags: 1 << 15, files: [{ attachment: Buffer.from('x'), name: 'zebra.png' }], components: [{ type: 12, items: [{ media: { url: 'attachment://zebra.png' } }] }] } as never)
-  expect((await expectPush('message')).payload.body).toBe('(attachment)')
+  expect((await expectPush('message')).payload.body).toBe('Image')
   await settle()
   expect(received).toEqual([])
 
@@ -322,6 +323,33 @@ test('a name in Hebrew or Arabic stands by itself in the title of an alert', asy
   expect((await waitFor(() => received.shift())).payload).toMatchObject({ title: '\u200e\u2067שרה כהן\u2069 in \u200e#\u2067تقرير-المرفأ\u2069', body: '@you متى؟' })
   await phone.fetch('/client/push', { method: 'DELETE' })
 })
+
+test('of what a person writes in a row the first buzzes, and a moment later the newest with how many came; read by then, nothing more', async () => {
+  const guild = t.config.guildId, { user } = await phone.json(`/client/guilds/${guild}/invites`, { method: 'POST', json: { username: 'kim' } })
+  const { id: dm } = await phone.json('/client/dms', { method: 'POST', json: { user_id: user.id } })
+  const file = (content_type: string, more = {}) => ({ id: String(Date.now()), filename: 'a.bin', content_type, url: 'https://example.com/a.bin', proxy_url: 'https://example.com/a.bin', size: 1, ...more })
+  const said = (content: string, more: object = {}) => t.hub.twin.mirrorMessage({ id: generateSnowflake(), channelId: dm, authorId: user.id, content, timestamp: new Date(), ...more } as Parameters<typeof t.hub.twin.mirrorMessage>[0])
+  await phone.json('/client/push', { method: 'PUT', json: { endpoint: `${pushBase}/sub/iphone`, keys: { p256dh: browser.p256dh, auth: browser.auth } } })
+  await laterOn()
+  received.length = 0
+  const next = async () => { const { payload } = await waitFor(() => received.shift()); return [payload.title, payload.body] }
+  try {
+    await said('are you there')
+    for (let n = 2; n <= 4; n++) await said(`line ${n}`)
+    await said('', { attachments: [file('audio/ogg', { duration_secs: 11.2 })], flags: 1 << 13 })
+    expect(await next()).toEqual(['kim', 'are you there'])
+    expect(await next()).toEqual(['kim', 'Voice message, 0:12 (and 3 more)'])
+    await laterOn()
+    expect(received).toEqual([])
+    await said('one more thing')
+    expect(await next()).toEqual(['kim', 'one more thing'])
+    await said('and this')
+    const last = (await t.hub.twin.prisma.message.findFirstOrThrow({ where: { channelId: dm }, orderBy: { id: 'desc' } })).id
+    await phone.fetch('/client/read', { method: 'PUT', json: { read: { [dm]: last } } })
+    await laterOn()
+    expect(received).toEqual([])
+  } finally { await phone.fetch('/client/push', { method: 'DELETE' }) }
+}, 30_000)
 
 // A time sync that sets the wall clock forward is not three seconds gone by (clock-step.test.ts).
 test('a second mention at once does not buzz again when the wall clock is set forward', async () => {

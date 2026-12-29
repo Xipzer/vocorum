@@ -156,8 +156,9 @@ export class OwedAlerts {
         else group.rest.push(o.id)
       }
       for (const [channelId, { rest }] of chats) if (rest.length) {
-        const name = inSentence((await this.hub.notifications.chain(channelId))?.name ?? 'one chat')
-        line(rest.length + PER_CHAT < KEPT_PER_CHAT ? `And ${rest.length} more in ${name}` : `${KEPT_PER_CHAT} or more in ${name}`, 'Questions and mentions.', channelId, rest)
+        // A direct chat has no name of its own: it is who writes there.
+        const direct = this.hub.dms.get(channelId), place = direct ? `from ${await this.hub.notifications.other(channelId, c.userId)}` : `in ${inSentence((await this.hub.notifications.chain(channelId))?.name ?? 'one chat')}`
+        line(rest.length + PER_CHAT < KEPT_PER_CHAT ? `And ${rest.length} more ${place}` : `${KEPT_PER_CHAT} or more ${place}`, direct ? 'Direct messages.' : 'Questions and mentions.', channelId, rest)
       }
       chats.clear()
     }

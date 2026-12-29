@@ -10,3 +10,9 @@ export function mediaType(a: { filename?: string; content_type?: string }): 'ima
   const kind = /^(image|video|audio)\//i.exec(a.content_type ?? '')?.[1]?.toLowerCase() as 'image' | 'video' | 'audio' | undefined
   return kind === 'video' && SOUND.test(a.filename ?? '') ? 'audio' : kind ?? ''
 }
+
+/** The same, and where the type says none of them, by the name's ending. */
+export function mediaKind(a: { filename?: string; content_type?: string }): 'image' | 'video' | 'audio' | '' {
+  const name = a.filename ?? ''
+  return mediaType(a) || (/\.(png|jpe?g|gif|webp|avif|bmp)$/i.test(name) ? 'image' : /\.(mp4|webm|mov|m4v)$/i.test(name) ? 'video' : /\.ogg$/i.test(name) || SOUND.test(name) ? 'audio' : '')
+}

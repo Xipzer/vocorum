@@ -12,6 +12,7 @@ import type { DeviceConnection } from './events.ts'
 import type { Hub } from './hub.ts'
 import { rehearsal } from './rehearsal.ts'
 import { mentionsUser, type Counted } from './red-number.ts'
+import { compareSnowflakes } from 'discord-digital-twin/src/snowflake'
 import { snowflake } from './today.ts'
 
 // What comes together is counted once.
@@ -62,6 +63,8 @@ export class IconNumbers {
   private readonly soon = new Map<string, { timer: NodeJS.Timeout; at: number }>()
   // Sessions that wait or failed, as last heard.
   private readonly needs = new Set<string>()
+  // Chats an alerted message was deleted in while others there were still unread.
+  private readonly withdrawn = new Set<string>()
   private unobserve: (() => void) | null = null
   private order = 0
   readonly times = { gather: GATHER_MS, apart: APART_MS, beside: BESIDE_MS }
@@ -92,6 +95,7 @@ export class IconNumbers {
       const gone = event === 'MESSAGE_DELETE' || event === 'MESSAGE_DELETE_BULK'
       if (!gone && event !== 'MESSAGE_CREATE' && event !== 'MESSAGE_UPDATE') return
       const message = data as Counted & { channel_id: string }
+      if (gone) void this.unsaid(message.channel_id).catch((error) => console.error('[icon number]', error))
       for (const userId of this.people())
         if (gone || message.mention_roles?.length || mentionsUser(message, userId) || this.hub.dms.isMember(userId, message.channel_id)) this.changed(userId)
     })
@@ -127,6 +131,8 @@ export class IconNumbers {
 
   // Read on another device: what a sleeping one still shows of that chat is over.
   private read(userId: string, { channel_id, message_id, manual }: { channel_id: string; message_id: string | null; manual?: boolean }) {
+    // What he read last was followed by one that was deleted.
+    if (message_id && !manual && this.withdrawn.delete(channel_id)) void this.unsaid(channel_id).catch((error) => console.error('[icon number]', error))
     for (const [id, device] of this.devices) {
       // Marked unread again: its alerts stay.
       if (manual || !message_id) {
@@ -134,6 +140,19 @@ export class IconNumbers {
         continue
       }
       if (device.userId === userId && (device.alerted.has(channel_id) || device.read.has(channel_id))) this.over(id, device, channel_id, message_id)
+    }
+  }
+
+  // A message that was deleted is never read: once nothing else there waits for him, its alert is over with it.
+  private async unsaid(chat: string) {
+    const devices = [...this.devices].filter(([, d]) => d.alerted.has(chat))
+    if (!devices.length) return
+    // As of before the look: what is written meanwhile is not over.
+    const now = snowflake(Date.now()), last = await this.hub.twin.prisma.message.findFirst({ where: { channelId: chat }, orderBy: { id: 'desc' }, select: { id: true } })
+    for (const [id, device] of devices) {
+      const read = (await this.hub.store.readState(device.userId))[chat]
+      if (last && !(read && compareSnowflakes(last.id, read) <= 0)) { this.withdrawn.add(chat); continue }
+      if (!(await this.things(device.userId)).some((thing) => thing.thread === chat)) this.over(id, device, chat, now)
     }
   }
 

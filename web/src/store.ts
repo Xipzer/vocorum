@@ -30,9 +30,8 @@ import { because, failureText } from './failure.ts'
 import { redNote } from './red-notes.ts'
 import { notDoneFor, orNotDone } from './writes.ts'
 import { categoryMachine } from '../../src/category-machine.ts'
-import { previewText } from '../../src/preview-text.ts'
+import { previewWords } from '../../src/preview-text.ts'
 import { counts, mentionsUser, mutedNow } from '../../src/red-number.ts'
-import { runWords } from '../../src/run-words.ts'
 import { sampleReplicas, type ReplicaReports, type ReplicaSamples } from '../../src/replica-health.ts'
 import { afterStep, serversOf, shownOrder, withServers, type ServerItem, type ServerOrder, type ServerStep } from '../../src/server-order.ts'
 import { activitySummary } from './activity.ts'
@@ -258,7 +257,7 @@ export const isDm = (c: { type: number } | undefined) => c?.type === 1 || c?.typ
 export const agentTalks = (c: { id: string; type: number } | null | undefined) => Boolean(c && (THREAD_TYPES.has(c.type) || store.data.sessions[c.id]))
 const hasPreview = (c: { type: number } | undefined) => isDm(c) || (c !== undefined && THREAD_TYPES.has(c.type))
 const replyPreview = (m: Message): DmPreview => ({
-  id: m.id, author_id: m.author.id, content: previewText(runWords(m.components, m.content ?? '')), attachments: m.attachments?.length ?? 0, ...(m.author.writer && { writer: m.author.writer }), ...(m.call && { call: m.call }),
+  id: m.id, author_id: m.author.id, ...previewWords(m), ...(m.author.writer && { writer: m.author.writer }), ...(m.call && { call: m.call }),
 })
 // The other person in a direct message (yourself for a note to self).
 export function dmUser(c: Channel, me: string) {
@@ -3621,6 +3620,10 @@ class Store {
     return viewer() && access === this.data.accessVersion ? gone : undefined
   }
 
+  /** Whether the hub says that this message is no more; undefined when it could not say. */
+  messageGone = (channelId: string, id: string): Promise<boolean | undefined> =>
+    api.message(channelId, id).then(() => false, (error) => (error instanceof ApiError && error.status === 404 && error.message === 'Unknown message') || undefined)
+
   // A direct message: the hub's one if it exists, else a new one; it joins the list at once.
   private openingDms = new Map<string, Promise<Channel>>()
   private dmChoice = 0
@@ -3724,7 +3727,8 @@ class Store {
         this.duringStateLoad('THREAD_EDIT', { thread, access: this.data.accessVersion, before, after: replyPreview(message) })
     }
     if (!displayed) return
-    const edited = { ...shown, content: previewText(runWords(message.components, message.content ?? '')), attachments: message.attachments?.length ?? 0, ...(message.call && { call: message.call }) }
+    const { carries: _, ...kept } = shown
+    const edited = { ...kept, ...previewWords(message), ...(message.call && { call: message.call }) }
     if (isDm(this.channel(id))) this.liveDmPreview(id, edited)
     else if (thread) this.previews.set(id, edited)
   }

@@ -307,7 +307,7 @@ export class ClientApi {
   private lastMessages?: KeptRows<{ id: string; channelId: string; authorId: string; preview: ReturnType<typeof messagePreview> }>
   private get tips() {
     return (this.lastMessages ??= this.hub.twin.keep('Message', async (ids) =>
-      (await this.prisma.message.findMany({ where: { id: { in: ids ?? [] } }, select: { id: true, channelId: true, authorId: true, content: true, attachments: true, components: true, extra: true } }))
+      (await this.prisma.message.findMany({ where: { id: { in: ids ?? [] } }, select: { id: true, channelId: true, authorId: true, content: true, attachments: true, components: true, flags: true, extra: true } }))
         .map((row) => ({ id: row.id, channelId: row.channelId, authorId: row.authorId, preview: messagePreview(row) }))))
   }
 

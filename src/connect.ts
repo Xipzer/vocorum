@@ -334,6 +334,8 @@ export class Friends {
       const mark = hash(q['secret']), [link] = (await this.db.execute({ sql: 'SELECT owner FROM friend_links l WHERE hash = ? AND until > ? AND used < places AND NOT EXISTS (SELECT 1 FROM friend_link_uses u WHERE u.hash = l.hash AND u.peer = ?)', args: [mark, Date.now(), by] })).rows
       if (!link || (f && f.owner !== link['owner'])) return over
       const made = await this.befriend(by, String(link['owner']), named(q['name']), mark)
+      this.hub.events.send('FRIENDS_CHANGED', { came: { name: made.name, channel: made.channel } }, { userId: made.owner })
+      this.hub.notifications.connected(made.owner, made.channel, made)
       return { ok: true, name: await this.nameOf(made.owner) }
     })
     this.lets = next.catch(() => {})

@@ -4,20 +4,18 @@
 import type { DmPreview, Message } from './api.ts'
 import { apostrophes } from '../../src/apostrophes.ts'
 import { isFriendUsername } from '../../src/connect-words.ts'
-import { coverBoxes, cutText, hideSpoilers, SPOILER_WORD } from '../../src/spoiler-text.ts'
+import { coverBoxes, cutText, hideSpoilers } from '../../src/spoiler-text.ts'
 import { dropLineMarks, dropMarks, holdLiterals } from '../../src/plain-marks.ts'
 import { CHAT_LINKS } from '../../src/chat-link.ts'
 import { displayText } from '../../src/hidden-words.ts'
-import { mediaType } from '../../src/media-type.ts'
+import { fileWords } from '../../src/file-words.ts'
 import { permissionWords } from '../../src/permission-ask.ts'
 import { modelWords } from '../../src/thread-model.ts'
 import { componentText } from '../../src/message-words.ts'
 import { NOTE, WRITTEN } from '../../src/source-line.ts'
 import { away, goes } from './gesture.ts'
 import { clock, formatted, nearDay, shortDate } from './time-format.ts'
-import { voiceClock } from './waveform.ts'
 import { isVoiceNote, noteAttachment } from './recording.ts'
-import { isSpoiler, listedFiles } from './spoiler-file.ts'
 import { media } from './breakpoints.ts'
 import { fits } from './window-fits.ts'
 import { reducedMotion } from './motion.ts'
@@ -103,20 +101,8 @@ export { askWords, saidIn, together } from '../../src/ask-words.ts'
 export { messageWords } from '../../src/message-words.ts'
 
 // What a message with no text carries, named for a one-line preview.
-function carried(message: Pick<Message, 'attachments' | 'components' | 'flags' | 'voice_note' | 'local_voice'>): string {
-  const first = listedFiles(message)[0]
-  if (isVoiceNote(message)) {
-    // The note's player's own clock (voiceClock, rounded up as Discord's), so the two never differ (X014).
-    const recording = noteAttachment(message)
-    const s = recording?.duration_secs ?? message.voice_note?.duration_secs ?? message.local_voice?.duration_secs ?? 0
-    return s > 0 ? `Voice message, ${voiceClock(s)}` : 'Voice message'
-  }
-  if (!first) return 'Message'
-  const type = mediaType(first)
-  // A spoilered file is named Spoiler: neither its name nor what kind it is shows before a tap.
-  const kind = isSpoiler(first) ? SPOILER_WORD : type === 'image' ? 'Image' : type === 'video' ? 'Video' : type === 'audio' ? 'Audio' : first.filename
-  return message.attachments.length > 1 ? `${kind} and ${message.attachments.length - 1} more` : kind
-}
+export const carried = (message: Pick<Message, 'attachments' | 'components' | 'flags' | 'voice_note' | 'local_voice'>) =>
+  fileWords(message, isVoiceNote(message) ? noteAttachment(message)?.duration_secs ?? message.voice_note?.duration_secs ?? message.local_voice?.duration_secs : undefined)
 
 // The web addresses a message gives, each once, as its Links row shows them: those in its words
 // and in the text of its components (bare, <bare>, or [words](url), whose words name it), then
@@ -144,7 +130,7 @@ export function linksOf(message: Pick<Message, 'content' | 'embeds' | 'component
 // One line for a message where only text fits (a reply, a mention, a bookmark): its text,
 // else the text inside its components, else what it carries.
 export function summary(message: Pick<Message, 'content' | 'attachments' | 'flags' | 'components'> & { author?: Pick<Message['author'], 'writer'> }, userName?: (id: string) => string | null, channelName?: (id: string) => string | null): string {
-  return plain(lineWords(message.content, message.author?.writer), userName, channelName) || plain(componentText(coverBoxes(message.components)), userName, channelName) || carried(message)
+  return plain(lineWords(message.content, message.author?.writer), userName, channelName) || plain(componentText(coverBoxes(message.components)), userName, channelName) || carried(message) || 'Message'
 }
 
 /** What a line that ends in "…" is given of `text`: more than any screen shows, not all of it, and some words at a time. The
@@ -196,8 +182,8 @@ export const fromHome = (path: string) => path.replace(/^(?:\/(?:home|Users)\/[^
 export const lineWords = (content: string, writer?: object) => permissionWords(content) ?? (writer || WRITTEN.test(content) ? agentWords(content) : content)
 
 /** What a list's line says of a chat's last message, in the Messages list and on a thread's card: its words, else how many files it has. */
-export const lineText = (last: Pick<DmPreview, 'content' | 'attachments' | 'writer'>, userName?: Name, channelName?: Name) =>
-  plain(lineWords(last.content, last.writer), userName, channelName) || (last.attachments ? `${last.attachments} ${last.attachments === 1 ? 'file' : 'files'}` : '')
+export const lineText = (last: Pick<DmPreview, 'content' | 'attachments' | 'carries' | 'writer'>, userName?: Name, channelName?: Name) =>
+  plain(lineWords(last.content, last.writer), userName, channelName) || last.carries || (last.attachments ? `${last.attachments} ${last.attachments === 1 ? 'file' : 'files'}` : '')
 
 // Scrolls glide unless reduced motion is asked for.
 export const motion = (): ScrollBehavior => (reducedMotion() ? 'auto' : 'smooth')

@@ -8,6 +8,7 @@ const chat = '100', me = '7'
 const at = (more: Partial<ShownAlert>): ShownAlert => ({ tag: chat, channel_id: chat, message_id: '50', kind: 'mention', ...more })
 const known = (more: object = {}) => ({ ...store.data, state: { me: { id: me }, dm_calls: [] } as unknown as HubState, seen: { [chat]: '50' }, sessions: {}, sessionsRead: true, reminders: [], inboxReads: { reminders: 'ready' as const }, ...more })
 const over = (alert: ShownAlert, d: object = {}) => alertsOver([alert], known(d)).length === 1
+const json = (status: number, body: object) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
 afterEach(() => vi.unstubAllGlobals())
 
 test('a message, read up to it and not beyond', () => {
@@ -69,7 +70,7 @@ test('nothing is judged by what the page knew before the line was cut, until all
 
 test('the alert of a chat that was deleted, or that he may no longer see, is over by the hub\'s own word and by nothing less', async () => {
   vi.stubGlobal('window', { setTimeout, clearTimeout })
-  const was = { ...store.data }, json = (status: number, body: object) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
+  const was = { ...store.data }
   const asked: string[] = [], unknown = () => json(404, { error: 'Unknown channel' })
   let answer: (id: string) => Response | Promise<Response> = unknown
   vi.stubGlobal('fetch', async (path: string) => {
@@ -139,4 +140,40 @@ test('the alert of a chat that was deleted, or that he may no longer see, is ove
   } finally {
     Object.assign(store.data, was)
   }
+})
+
+test('a message newer than all that is left of its chat: only the hub can say that it was deleted', async () => {
+  const was = { ...store.data }, last = vi.spyOn(store, 'last'), asked: string[] = []
+  let answer = () => json(404, { error: 'Unknown message' })
+  vi.stubGlobal('fetch', async (path: string) => { asked.push(String(path).split('/').at(-1)!); return answer() })
+  const state = { me: { id: me }, dm_calls: [], channels: [{ id: chat, type: 1 }], threads: [] } as unknown as HubState
+  const page = (more: object = {}) => Object.assign(store.data, known({ state, online: true, presencePending: false, keptAt: undefined, pendingAccess: undefined, accessVersion: 1, ...more }))
+  page()
+  const alert = at({ message_id: '51' }), over = overWithGone()
+  try {
+    // Its news has not come yet: he slept, and the line looks open.
+    last.mockReturnValue('50')
+    answer = () => json(200, { id: '51' })
+    expect(await over([alert])).toEqual([])
+    answer = () => { throw new TypeError('Failed to fetch') }
+    expect(await over([alert])).toEqual([])
+    expect(asked).toEqual(['51', '51'])
+
+    // Not asked while something there is unread, once it is there, or for a question.
+    asked.length = 0
+    page({ seen: { [chat]: '49' } })
+    expect(await over([alert])).toEqual([])
+    page({ seen: { [chat]: '50' } })
+    last.mockReturnValue('51')
+    expect(await over([alert])).toEqual([])
+    last.mockReturnValue('50')
+    page({ sessions: { [chat]: { state: 'waiting' } } })
+    expect(await over([{ ...alert, kind: 'needs_you' }])).toEqual([])
+    expect(asked).toEqual([])
+
+    answer = () => json(404, { error: 'Unknown message' })
+    expect(await over([alert])).toEqual([alert])
+    expect(await over([alert])).toEqual([alert])
+    expect(asked).toEqual(['51'])
+  } finally { last.mockRestore(); Object.assign(store.data, was) }
 })

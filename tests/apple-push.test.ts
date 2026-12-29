@@ -660,6 +660,34 @@ test('the alert of a chat that is deleted, or that he may no longer see, goes wi
   }
 })
 
+test('the alert of a message that was deleted goes once nothing else in its chat is unread, and stays while an agent there waits', async () => {
+  const { iconNumbers, store, twin } = t.hub, me = t.config.ownerUserId
+  await iconNumbers.here({ deviceId: phone, userId: me } as never, true)
+  const kept = (iconNumbers as unknown as { devices: Map<string, { alerted: Set<string>; read: Map<string, string> }> }).devices.get(phone)!
+  const first = await say(`${you()} one`), second = await say(`${you()} two`), beyond = (id: string) => BigInt(kept.read.get(chat) ?? 0) > BigInt(id)
+  iconNumbers.showed(phone, chat)
+  await twin.mirrorMessageDelete(second)
+  await settle()
+  // The first is still unread.
+  expect(kept.alerted.has(chat)).toBe(true)
+  const reads = async (id: string) => { await store.markRead(me, [[chat, id]]); t.hub.events.send('MESSAGE_ACK', { channel_id: chat, message_id: id, manual: false }, { userId: me }) }
+  await reads(first)
+  await waitFor(() => beyond(second))
+  const third = await say(`${you()} three`)
+  iconNumbers.showed(phone, chat)
+  await twin.mirrorMessageDelete(third)
+  await waitFor(() => beyond(third))
+  expect(kept.alerted.has(chat)).toBe(false)
+  const fourth = await say(`${you()} four`)
+  iconNumbers.showed(phone, chat)
+  const waits = vi.spyOn(t.hub.sessions, 'list').mockReturnValue([{ id: chat, state: 'waiting', since: 'now' }] as never)
+  try {
+    await twin.mirrorMessageDelete(fourth)
+    await settle()
+    expect(kept.alerted.has(chat)).toBe(true)
+  } finally { waits.mockRestore() }
+})
+
 test('an alert of a chat made while the list is read is not taken for one of a chat that is gone', async () => {
   const { access, iconNumbers } = t.hub, me = t.config.ownerUserId
   await iconNumbers.here({ deviceId: phone, userId: me } as never, true)

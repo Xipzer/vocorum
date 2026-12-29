@@ -1583,7 +1583,8 @@ function DmRail({ current, onGuild }: { current: string | null; onGuild: (id: st
   const state = useStore((d) => d.state, sameShown)!
   const mentions = useStore((d) => d.mentions)
   useMarks()
-  const unread = state.channels.filter((c) => isDm(c) && snowflakeGt(store.last(c.id), store.data.seen[c.id]))
+  // A muted one claims nothing here, as a muted channel of a server does not.
+  const unread = state.channels.filter((c) => isDm(c) && snowflakeGt(store.last(c.id), store.data.seen[c.id]) && effective(state, c).mutedUntil === null)
   const home = current === DM_GUILD
   return (
     <>
@@ -2897,11 +2898,11 @@ function DmList({ state, current, marked, onOpen, onSwitch, searchState, shown }
           </div>}
           {dms.map(({ c, user, name }) => {
             const open = c.id === current && !(c.id in held)
-            const unread = !open && snowflakeGt(lasts[c.id], seen[c.id])
+            const muted = effective(state, c).mutedUntil !== null, unread = !open && !muted && snowflakeGt(lasts[c.id], seen[c.id])
             const count = open ? 0 : (mentions[c.id] ?? 0)
             const status = dmStatus(c, user, machines, user ? presences[user.id] : undefined)
             return (
-              <DmRow key={c.id} channel={c} user={user} name={name} pin={dmPin(c.id)} onSheet={setSheet} data-nav={c.id} className={`channel dm-row${c.id === marked ? ' active' : ''}${unread ? ' unread' : ''}`} onClick={() => onOpen(c.id)}>
+              <DmRow key={c.id} channel={c} user={user} name={name} pin={dmPin(c.id)} onSheet={setSheet} data-nav={c.id} className={`channel dm-row${c.id === marked ? ' active' : ''}${unread ? ' unread' : ''}${muted ? ' muted' : ''}`} onClick={() => onOpen(c.id)}>
                 <DmRowAvatar channel={c} status={status} peer={status && shown && canWatch && c.type === 1 && !c.machine && user && !user.bot && user.id !== me ? user.id : undefined} />
                 {touch ? (
                   // Discord's iPhone row: the name and how long ago, then who said what last.

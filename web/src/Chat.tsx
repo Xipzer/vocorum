@@ -84,7 +84,7 @@ import { channelIcon } from './perms.ts'
 import { useInboxAlerts } from './inbox-alerts.ts'
 import { dropUnsavedName, editUnsavedName, nameHeader, nameOffered, offeredName, renamer, renameThread, saveName, unsavedName } from './RenameThread.tsx'
 import { customName, customTag, E, Emoji, emojify, serverEmoji } from './emoji.tsx'
-import { clock, dayLine, fullStamp, headDay, headTime, lineOf, lineText, messageWords, nearDay, pageStep, plain, relative, summary, together, topicText, wallHue, motion } from './text.ts'
+import { carried, clock, dayLine, fullStamp, headDay, headTime, lineOf, lineText, messageWords, nearDay, pageStep, plain, relative, summary, together, topicText, wallHue, motion } from './text.ts'
 import { paneOf, roomIn } from './scroller.ts'
 import { footGrows } from './foot-grows.ts'
 import { moveStep } from './first-picture.ts'
@@ -1023,13 +1023,13 @@ const folds = (message: Message) => Boolean(relayed(message)) && !staysCard(mess
 /** The line of what another agent wrote, and what a press opens under it. */
 const Folded = ({ said, ...line }: Omit<Parameters<typeof RelayedLine>[0], 'said'> & { said: Relayed | null }) => said ? <RelayedLine said={said} {...line} /> : line.children
 function RelayedLine({ message, said, ctx, open, onOpen, children }: { message: Message; said: Relayed; ctx: MarkdownContext; open: boolean; onOpen: (open: boolean) => void; children: ReactNode }) {
-  const { writer } = message.author, job = message.friend_job, from = job?.thread ?? writer?.thread ?? said.thread, files = message.attachments.length
+  const { writer } = message.author, job = message.friend_job, from = job?.thread ?? writer?.thread ?? said.thread
   // Another person's agent: theirs in the chat with them, and in the thread of his own that asked it.
   const friend = job ? job.side !== 'asks' && message.author.global_name : writer?.friend?.name
   const thread = useStore((d) => writerThread(d.state, { thread: from })), machine = useStore((d) => writer?.machine ? authorName(d.state?.machine_bots, message.author, writer.machine) : null)
   const several = said.count ? `${said.count} messages` : undefined, who = (friend && friendAgent(friend)) || (thread ?? several ?? said.from) || (machine ?? 'Another agent'), id = useId()
   const name = plain(who, ctx.userName, ctx.channelName)
-  const words = withoutLabel(plain(said.first, ctx.userName, ctx.channelName), name) || (files ? `${files} ${files === 1 ? 'file' : 'files'}` : '')
+  const words = withoutLabel(plain(said.first, ctx.userName, ctx.channelName), name) || carried(message)
   // A link cannot stand in a button: the button lies over the whole line, and the name of its thread over the button.
   return <>
     <div className={`steps${open ? ' open' : ''}`} id={id} title={fullStamp(message.timestamp)}>
@@ -2348,7 +2348,7 @@ function ThreadCard({ id, name, thread, ctx }: { id: string; name: string; threa
   // Only with its writer shown: the words of a message he may not read stay out, as its writer does.
   const content = (author && tip?.content) || session?.lastStep || ''
   // Use the same non-interactive, spoiler-safe text as the DM list.
-  const words = lineText({ content, writer: author?.writer, attachments: (author && tip?.attachments) || 0 }, ctx.userName, ctx.channelName)
+  const words = lineText({ content, writer: author?.writer, attachments: (author && tip?.attachments) || 0, carries: (author && tip?.carries) || undefined }, ctx.userName, ctx.channelName)
   return (
     <>
     {/* Discord's spine: from under the avatar (or the "started a thread" glyph) round into the card. */}

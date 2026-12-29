@@ -746,7 +746,7 @@ export class ClientEvents {
     const repaired = thread && (!thread.lastMessageId || compareSnowflakes(thread.lastMessageId, deleted) < 0)
     if (!thread || (!repaired && (!THREAD_TYPES.has(thread.type) || thread.lastMessageId !== deleted))) return
     // A thread can have one hidden Workspace carrier above its last real reply.
-    const rows = await db.message.findMany({ where: { channelId }, orderBy: [{ timestamp: 'desc' }, { id: 'desc' }], take: 2, select: { id: true, authorId: true, content: true, attachments: true, components: true, extra: true } })
+    const rows = await db.message.findMany({ where: { channelId }, orderBy: [{ timestamp: 'desc' }, { id: 'desc' }], take: 2, select: { id: true, authorId: true, content: true, attachments: true, components: true, flags: true, extra: true } })
     const carriers = this.hub.boards.carriers(rows.map(row => row.id))
     const last = rows.find(row => !carriers.has(row.id))
     const id = last?.id ?? null
