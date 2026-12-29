@@ -86,6 +86,7 @@ import { othersStay } from './memory-short.ts'
 import { watchPort } from './opencode-port.ts'
 import { UiBundles } from './ui-bundles.ts'
 import { CopyAlarm } from './copy-alarm.ts'
+import { DaysThere } from './days-there.ts'
 import { Carried, pickUp, type Left } from './carried.ts'
 import { Jobs } from './jobs.ts'
 import { StepUp } from './step-up.ts'
@@ -261,6 +262,7 @@ export class Hub {
   readonly views: GuestViews
   readonly members: Members
   readonly requests: Requests
+  readonly daysThere: DaysThere
   readonly dms: DirectMessages
   readonly dmCalls: DmCalls
   readonly voice: VoiceRooms
@@ -489,6 +491,7 @@ export class Hub {
     })
     this.events = new ClientEvents(this)
     this.counts = new ThreadCounts(this)
+    this.daysThere = new DaysThere(this)
     this.sessions = new Sessions(this, (event, data) => {
       // Session state belongs to its thread; machine health and services to the hub's owner.
       const state = data as { id: string; removed?: boolean }
@@ -768,6 +771,7 @@ export class Hub {
     if (charge) await timed('permission to write', () => charge.permitted())
     void this.store.receiptsTaken().catch((error) => console.error('[hub] receipts are compared again at the next start:', error))
     await this.dmCalls.endLeftOpen()
+    await timed('days there', () => this.daysThere.start())
     await timed('sessions', () => this.sessions.start())
     void this.computerStates.start()
     void this.sleep.start()

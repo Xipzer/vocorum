@@ -1072,6 +1072,7 @@ export class ClientEvents {
         const until = handUntil(message.d.hand, performance.now()), recording = message.d.recording === true
         connection.hand = connection.visible || recording ? until : -Infinity
         if (recording) connection.recorded = until
+        if (connection.hand > performance.now() - 60_000 && this.hub.access.isHubOwner(connection.userId)) void this.hub.daysThere.note().catch((error) => console.error('[days there]', error))
       }
       if (connection.visible && connection.takes.has('confirm-here')) void this.hub.settings.elsewhere.showWaiting(connection.deviceId).catch((error) => console.error('[confirm]', error))
       if (Array.isArray(message.d.live)) {

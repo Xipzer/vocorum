@@ -102,10 +102,10 @@ export type LiteMessage = {
 
 const TOOL_LINE = /^-# (.*(┣|◼︎|◼|■)|\*?_?thinking\b)/
 const RISKY = /\b(send|pay|sign|delete|transfer|withdraw|merge|deploy)\b/i
-// A question nobody answered for a week, a failure nobody looked at for a week, or a
-// run that went quiet for an hour is history, not something that needs the owner now.
-const DONE_TTL = 7 * 86_400_000
-const ASK_TTL = 7 * 86_400_000
+// A question nobody answered for a week, a failure or an end nobody looked at for a week, or a
+// run that went quiet for an hour is history, not something that needs the owner now. Of the week
+// those days count on which he was there (days-there.ts).
+const HISTORY_DAYS = 7
 const BUSY_TTL = 60 * 60_000
 
 // Markdown marks removed; mentions, channels and timestamps are kept for the
@@ -323,7 +323,7 @@ function answered(turn: LiteMessage[], ownerId: string): (m: LiteMessage) => boo
 }
 
 // The rules, newest information first. `messages` is oldest first.
-export function deriveState(messages: LiteMessage[], ownerId: string, { typingUntil = 0, now = Date.now() }: { typingUntil?: number; now?: number } = {}): Pick<SessionSummary, 'retrying' | 'state' | 'since' | 'ask' | 'lastStep' | 'error'> {
+export function deriveState(messages: LiteMessage[], ownerId: string, { typingUntil = 0, now = Date.now(), history = now - HISTORY_DAYS * 86_400_000 }: { typingUntil?: number; now?: number; /** What is from before is no longer asked of him. */ history?: number } = {}): Pick<SessionSummary, 'retrying' | 'state' | 'since' | 'ask' | 'lastStep' | 'error'> {
   const { lastOwner, turn } = currentTurn(messages, ownerId)
   const last = turn.at(-1)
   const at = (m: LiteMessage | undefined) => m?.timestamp ?? messages.at(-1)?.timestamp ?? new Date(now).toISOString()
@@ -331,8 +331,8 @@ export function deriveState(messages: LiteMessage[], ownerId: string, { typingUn
   // Waiting: any bot message in the current turn that still asks for the owner.
   const done = answered(turn, ownerId)
   const asking = turn.findLast((m) => asks(m, ownerId) && !done(m))
-  const fresh = (iso: string, ttl: number) => now - new Date(iso).getTime() < ttl
-  if (asking && fresh(asking.timestamp, ASK_TTL)) {
+  const fresh = (iso: string, ttl: number) => now - new Date(iso).getTime() < ttl, stands = (iso: string) => new Date(iso).getTime() > history
+  if (asking && stands(asking.timestamp)) {
     const said = saidIn(turn, asking, ownerId)
     const whole = asked(said, ownerId)
     const choices = choicesOf(asking), all = line(whole)
@@ -349,7 +349,7 @@ export function deriveState(messages: LiteMessage[], ownerId: string, { typingUn
     return { state: 'waiting', since: asking.timestamp, ask: { text: clip(body || (openOnly && askWords({ text: '', before: above, choices })) || '', 160), messageId: asking.id, ...(above && { before: above }), ...(said !== asking && { saidIn: said.id }), ...(choices && !openOnly && { choices }), ...(openOnly && { openOnly }) } }
   }
   if (asking) return { state: 'idle', since: asking.timestamp }
-  if (last && fresh(last.timestamp, ASK_TTL) && (isErrorCallout(last.components) || canResume(last.components) || /^(\*\*)?(error\b|.*ended with an error)/i.test(plainText(last.content)))) {
+  if (last && stands(last.timestamp) && (isErrorCallout(last.components) || canResume(last.components) || /^(\*\*)?(error\b|.*ended with an error)/i.test(plainText(last.content)))) {
     return { state: 'failed', since: last.timestamp, error: clip(plainText(runWords(last.components, text(last))), 160), ...(waitsToRetry(last.components) && { retrying: true as const }) }
   }
   const step = [...turn].reverse().find(isToolOnly)
@@ -357,7 +357,7 @@ export function deriveState(messages: LiteMessage[], ownerId: string, { typingUn
   if (typingUntil > now) return { state: 'busy', since: at(last ?? messages[lastOwner]), ...(lastStep && { lastStep }) }
   if (last && isToolOnly(last) && fresh(last.timestamp, BUSY_TTL)) return { state: 'busy', since: last.timestamp, ...(lastStep && { lastStep }) }
   if (lastOwner >= 0 && !last && now - new Date(messages[lastOwner]!.timestamp).getTime() < 10 * 60_000) return { state: 'busy', since: messages[lastOwner]!.timestamp }
-  if (last && RUN_FOOTER.test(last.content) && fresh(last.timestamp, DONE_TTL)) return { state: 'done', since: last.timestamp }
+  if (last && RUN_FOOTER.test(last.content) && stands(last.timestamp)) return { state: 'done', since: last.timestamp }
   return { state: 'idle', since: at(last) }
 }
 
@@ -616,9 +616,13 @@ export class Sessions {
   }
   private machinesThen: MachineSummary[] = []
 
+  /** From before this moment nothing is asked of him any more. */
+  private history = (now = Date.now()) => this.hub.daysThere.ago(HISTORY_DAYS, now)
+
   // Nothing happens in a thread nobody answers, so nothing else would look at its question again.
-  private lapse(now = Date.now()) {
-    for (const s of this.summaries.values()) if ((s.state === 'waiting' || s.state === 'failed') && now - Date.parse(s.since) >= ASK_TTL) void this.recompute(s.id)
+  private lapse() {
+    const history = this.history()
+    for (const s of this.summaries.values()) if ((s.state === 'waiting' || s.state === 'failed') && Date.parse(s.since) <= history) void this.recompute(s.id)
   }
 
   private types(channelId: string, ms: number) {
@@ -634,8 +638,8 @@ export class Sessions {
   // imported history this takes tens of seconds and keeps the database busy,
   // so nothing at start (remote machines connecting) waits for it.
   async warm(comingBackMs = COMING_BACK_MS) {
-    // Threads active in the last 30 days; an older one joins when something happens in it.
-    const since = idAt(Date.now() - WARM_DAYS * 86_400_000)
+    // Threads active in the last 30 days, or since he was last there for long enough; an older one joins when something happens in it.
+    const since = idAt(Math.min(this.history(), Date.now() - WARM_DAYS * 86_400_000))
     const threads = (await this.prisma.channel.findMany({ where: { guildId: { in: [...this.hub.guildIds] }, OR: [{ type: { in: [...THREAD_TYPES] } }, { id: { in: this.hub.agentChats.all() } }], archived: false }, select: { id: true, lastMessageId: true } })).filter((t) => t.lastMessageId && compareSnowflakes(t.lastMessageId, since) >= 0).sort((a, b) => compareSnowflakes(b.lastMessageId!, a.lastMessageId!))
     // Most were left by the last hub, with nobody at work and nothing said since: those stand. An update may
     // read them otherwise, so they are looked at too, once whoever comes back has been answered.
@@ -880,7 +884,7 @@ export class Sessions {
       this.asked.delete(channelId)
       return []
     }
-    const known = this.asked.get(channelId), since = idAt(Date.now() - ASK_TTL)
+    const known = this.asked.get(channelId), since = idAt(this.history())
     let ids = known?.ids.filter((id) => id > since) ?? [], upTo = oldest
     if (known?.upTo !== oldest) {
       const rows = await this.hub.twin.readBeside<{ id: string; authorId: string; type: number; components: string; extra: string | null }>(`SELECT id, authorId, type, components, extra FROM Message
@@ -951,7 +955,7 @@ export class Sessions {
     // (kept on the monotonic clock) is handed to it as a wall time.
     const now = Date.now()
     const typingLeft = (this.typing.get(channelId) ?? 0) - performance.now()
-    const derive = (said: LiteMessage[]) => deriveState(said, config.ownerUserId, { typingUntil: typingLeft > 0 ? now + typingLeft : 0, now })
+    const derive = (said: LiteMessage[]) => deriveState(said, config.ownerUserId, { typingUntil: typingLeft > 0 ? now + typingLeft : 0, now, history: this.history(now) })
     let derived = derive(messages)
     const above = derived.state === 'waiting' ? [] : await this.askedAbove(channelId, messages)
     if (above.length) derived = derive([...above, ...messages])

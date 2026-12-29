@@ -5,6 +5,7 @@
 import { once } from 'node:events'
 import { Client, GatewayIntentBits, MessageFlags, type TextChannel, type ThreadChannel } from 'discord.js'
 import { afterAll, beforeAll, expect, test, vi } from 'vitest'
+import { DaysThere } from '../src/days-there.ts'
 import { Hub } from '../src/hub.ts'
 import type { SessionSummary } from '../src/sessions.ts'
 import { pairedDevice, startTestHub, waitFor } from './helpers.ts'
@@ -47,6 +48,48 @@ test('a question nobody answered for a week stops standing as open, also while n
   expect(asked()!.state).toBe('waiting')
   await vi.waitFor(() => expect(asked()!.state).toBe('idle'), { timeout: 20_000, interval: 200 })
 }, 40_000)
+
+test('a week in which he was not there does not count: what was asked meanwhile still stands as he is back, for a week of his days', async () => {
+  const DAY = 86_400_000, now = Date.now(), there = new DaysThere(hub), on = async (...ago: number[]) => { for (const n of ago) await there.note(now - n * DAY) }
+  await hub.store.db.execute('DELETE FROM days_there')
+  // Written down since 30 days ago; there every day until nine days ago, and again today.
+  await there.start(now - 30 * DAY)
+  await on(...Array.from({ length: 20 }, (_, i) => 29 - i), 0)
+  // A computer whose clock stood at its beginning for a while changes nothing.
+  await there.note(5 * DAY)
+  const fresh = new DaysThere({ store: { db: { execute: async () => ({ rows: [] }) } } } as unknown as Hub)
+  await fresh.start(5 * DAY)
+  await fresh.note(now)
+  expect(fresh.ago(7, now)).toBe(now - 7 * DAY)
+  // A day that could not be written down is written with his next move.
+  let full = true, written = 0
+  const disk = new DaysThere({ store: { db: { execute: async (q: unknown) => { if (typeof q === 'object') { if (full) throw new Error('full'); written++ } return { rows: [] } } } } } as unknown as Hub)
+  await expect(disk.note(now)).rejects.toThrow('full')
+  full = false
+  await disk.note(now)
+  expect(written).toBe(1)
+  const before = (ago: number) => now - ago * DAY <= there.ago(7, now)
+  expect([1, 9.5, 14, 17, 25].map(before)).toEqual([false, false, false, true, true])
+  // Six days on, each of them his: the first day of his absence is gone.
+  expect(there.ago(7, now + 6 * DAY)).toBeLessThan(now - 9 * DAY)
+  for (const n of [-1, -2, -3, -4, -5, -6]) await on(n)
+  expect(there.ago(7, now + 6 * DAY)).toBe(now - DAY)
+
+  const general = [...bot.channels.cache.values()].find((c) => 'name' in c && c.name === 'general') as TextChannel
+  const thread = (await general.threads.create({ name: 'Asked as he left' })) as ThreadChannel
+  const { id } = await thread.send({ content: 'Shall I?', components: [{ type: 1, components: [{ type: 2, style: 2, label: 'Yes', custom_id: 'yes' }] }] })
+  await waitFor(() => hub.sessions.summaryOf(thread.id)?.state === 'waiting')
+  await hub.twin.prisma.message.update({ where: { id }, data: { timestamp: new Date(now - 9.5 * DAY) } })
+  await hub.store.db.execute('DELETE FROM days_there')
+  for (const n of [0, 10, 11, 12, 13, 14, 15, 16, 17]) await hub.store.db.execute({ sql: 'INSERT INTO days_there (day) VALUES (?)', args: [Math.floor(now / DAY) - n] })
+  await hub.daysThere.start()
+  await hub.sessions.recompute(thread.id)
+  expect(hub.sessions.summaryOf(thread.id)?.state).toBe('waiting')
+  await hub.store.db.execute('DELETE FROM days_there')
+  await hub.daysThere.start()
+  await hub.sessions.recompute(thread.id)
+  expect(hub.sessions.summaryOf(thread.id)?.state).toBe('idle')
+})
 
 test('after a restart the threads that stand as they were are looked at last, when whoever comes back has been answered', async () => {
   const general = [...bot.channels.cache.values()].find((c) => 'name' in c && c.name === 'general') as TextChannel
