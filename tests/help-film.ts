@@ -244,8 +244,8 @@ async function cutFilm(frames: string[], out: string, { width, webm, end = frame
   fs.writeFileSync(list, frames.map((f) => `file '${f}'\nduration ${1 / FPS}`).join('\n') + '\n')
   const source = ['-v', 'error', '-y', '-r', String(FPS), '-f', 'concat', '-safe', '0', '-i', list, '-vf', shape]
   const colours = ['-an', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-g', '600']
-  execFileSync('ffmpeg', [...source, ...colours, '-c:v', 'libx264', ...(process.env['FILM_ROUGH'] ? ['-preset', 'veryfast', '-crf', '18'] : ['-preset', 'veryslow', '-tune', 'animation', '-bf', '8', '-crf', '34']), '-movflags', '+faststart', `${out}.mp4`])
-  if (webm) execFileSync('ffmpeg', [...source, ...colours, '-c:v', 'libvpx-vp9', '-crf', '52', '-b:v', '0', '-row-mt', '1', '-cpu-used', '2', `${out}.webm`])
+  execFileSync('nice', ['-n', '15', 'ffmpeg', ...source, ...colours, '-threads', '2', '-c:v', 'libx264', ...(process.env['FILM_ROUGH'] ? ['-preset', 'veryfast', '-crf', '18'] : ['-preset', 'veryslow', '-tune', 'animation', '-bf', '8', '-crf', '34']), '-movflags', '+faststart', `${out}.mp4`])
+  if (webm) execFileSync('nice', ['-n', '15', 'ffmpeg', ...source, ...colours, '-threads', '2', '-c:v', 'libvpx-vp9', '-crf', '52', '-b:v', '0', '-row-mt', '1', '-cpu-used', '2', `${out}.webm`])
   return frames.length / FPS
 }
 
