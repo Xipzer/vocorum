@@ -54,7 +54,7 @@ final class Endings: NSObject, MXMetricManagerSubscriber {
   }
 
   private func found(_ what: String, _ of: MXDiagnostic, _ tree: MXCallStackTree, _ at: Date) {
-    let way = Stacks.way(tree.jsonRepresentation(), own: Bundle.main.executableURL?.lastPathComponent)
+    let way = Stacks.way(tree.jsonRepresentation(), own: Bundle.main.executableURL?.lastPathComponent, inner: true)
     strain(Ending(reason: "\(what); \(of.applicationVersion); \(ISO8601DateFormatter().string(from: at)); in \(way.through.joined(separator: ", ")); at \(Endings.hex(way.places))"))
   }
 
