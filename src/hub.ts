@@ -1686,20 +1686,27 @@ export class Hub {
     }))
   }
 
+  /** The person a command names. The owner's username stands as he typed it, capitals and all; everybody else's is in small letters. */
+  private async personNamed(name: string) {
+    const people = await this.twin.prisma.user.findMany({ where: { bot: false } }), alike = people.filter((u) => u.username.toLowerCase() === name.toLowerCase())
+    const user = alike.find((u) => u.username === name) ?? (alike.length === 1 ? alike[0] : undefined)
+    if (!user || this.friends.is(user.id)) throw new HttpError(404, `No person "${name}"`)
+    return user
+  }
+
   /** What a person switches in his own Settings, for him, by whoever is at the hub's computer: Help in the title bar, no other. */
   private async personSettings(name: string, body: Record<string, unknown>) {
     const other = Object.keys(body).filter((key) => key !== 'help_in_bar')
     if (other.length) throw new HttpError(400, `Not a setting that is changed here: ${other.join(', ')}`)
-    const user = await this.twin.prisma.user.findFirst({ where: { username: name.toLowerCase(), bot: false } })
-    if (!user || this.friends.is(user.id) || this.guests.is(user.id)) throw new HttpError(404, `No person "${name}"`)
+    const user = await this.personNamed(name)
+    if (this.guests.is(user.id)) throw new HttpError(404, `No person "${name}"`)
     await this.settings.setHelpInBar(user.id, body['help_in_bar'])
     return { username: user.username, help_in_bar: await this.settings.helpInBar(user.id) }
   }
 
   // CLI: what one person can see and do, worked out by the same rules the app uses.
   private async personAccess(name: string) {
-    const user = await this.twin.prisma.user.findFirst({ where: { username: name.toLowerCase(), bot: false } })
-    if (!user || this.friends.is(user.id)) throw new HttpError(404, `No person "${name}"`)
+    const user = await this.personNamed(name)
     const view = await this.access.view(user.id)
     const channels = await this.twin.prisma.channel.findMany({ where: { id: { in: [...view.listed.keys()] }, type: { in: [0, 2, 4, 5, 15] } }, select: { id: true, name: true, type: true, guildId: true, parentId: true } })
     const roles = await this.twin.prisma.role.findMany({ where: { guildId: { in: [...view.guilds.keys()] } } })

@@ -45,4 +45,12 @@ test('at the hub\'s computer: the same switch, for a person by name, and nothing
   const { stdout } = await promisify(execFile)(process.execPath, ['--import', 'tsx', 'src/cli.ts', 'people', 'set', owner, 'help-in-bar', 'on'], { env: { ...process.env, VOCORUM_DIR: t.paths.root } })
   expect(stdout).toBe(`${owner}: Help in the top bar is on, on all their computers.\n`)
   expect(await shown()).toBe(true)
+  // The owner of a hub may have capitals in his name; somebody else's in small letters is another's.
+  await t.hub.twin.prisma.user.update({ where: { id: t.config.ownerUserId }, data: { username: 'Sam' } })
+  for (const [i, name] of ['Sam', 'sam', 'SAM'].entries()) expect([name, await set(name, { help_in_bar: i % 2 === 1 }), await shown()]).toEqual([name, 200, i % 2 === 1])
+  expect((await fetch(`http://127.0.0.1:${t.hub.port}/admin/people/Sam/access`, { headers: { authorization: `Bearer ${readSecret(t.paths.adminToken)}` } })).status).toBe(200)
+  const { id } = await t.hub.twin.prisma.user.create({ data: { id: '900000000000000001', username: 'sam', discriminator: '0' } })
+  expect([await set('sam', { help_in_bar: false }), await t.hub.settings.helpInBar(id), await t.hub.settings.helpInBar(t.config.ownerUserId)]).toEqual([200, false, false])
+  expect([await set('Sam', { help_in_bar: true }), await t.hub.settings.helpInBar(id), await t.hub.settings.helpInBar(t.config.ownerUserId)]).toEqual([200, false, true])
+  expect(await set('SAM', { help_in_bar: false })).toBe(404)
 }, 60_000)
