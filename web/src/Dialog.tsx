@@ -49,7 +49,7 @@ function goesOn(card: HTMLElement) {
 type Part = ReactNode | ((close: () => void) => ReactNode)
 const part = (p: Part, close: () => void) => (typeof p === 'function' ? p(close) : p)
 
-export function Dialog({ title, heading, sub, className, layer, bare, grab = true, exit = 100, gone = false, onClose, onSubmit, onEnter, footer, children }: {
+export function Dialog({ title, heading, sub, className, layer, bare, grab = true, exit = 100, gone = false, light, onClose, onSubmit, onEnter, footer, children }: {
   /** The dialog's name, and its heading unless `heading` gives another. */
   title: string
   heading?: ReactNode
@@ -64,6 +64,8 @@ export function Dialog({ title, heading, sub, className, layer, bare, grab = tru
   grab?: boolean
   /** How long the exit runs, in ms; 0 closes on the same frame. */
   exit?: number
+  /** Nothing in it is lost with it: it goes for what a shortcut opens (layers.ts pastMenus). */
+  light?: boolean
   /** What it asks or shows is over, answered on another device say: it goes by itself, with its exit. */
   gone?: boolean
   /** `away`: left by Escape, Back, a pull down, a press beside it or its cross, which happens by mistake too, and not by a
@@ -92,7 +94,7 @@ export function Dialog({ title, heading, sub, className, layer, bare, grab = tru
   }
   const close = () => shut(false), goAway = () => shut(true)
   useEffect(() => { if (gone) close() }, [gone])
-  const modal = useModal(card, goAway, { hold: true, layer: overlay })
+  const modal = useModal(card, goAway, { hold: true, layer: overlay, ...(light && { light: (then) => { goAway(); window.setTimeout(then, exit) } }) })
   // Back closes it, and it alone when it is over another layer (layers.ts).
   useBackEntry(true, goAway)
   // Its grab bar is a promise: a pull down takes it away.

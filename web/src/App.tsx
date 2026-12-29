@@ -145,7 +145,7 @@ keepLastScreens()
 import { CountBadge } from './CountBadge.tsx'
 import { Icon, VocorumGlyph, type IconName } from './icons.tsx'
 import { iconUrl, THEME_ICON, useHomeIcon } from './app-icon.ts'
-import { afterLanding, goTo, layerOpen, linkEntry, pageStamped, passingEntry, restsAt, useLayer, wentItself, writeEntry } from './layers.ts'
+import { afterLanding, goTo, layerOpen, linkEntry, pageStamped, passingEntry, pastMenus, restsAt, useLayer, wentItself, writeEntry } from './layers.ts'
 import { chatAsked, chatGone, forgetStart, notPressed, pressedOutside } from './chat-open.ts'
 import { editable, focusBox, messageBox, resumeBox } from './message-box.ts'
 import { E } from './emoji.tsx'
@@ -3937,16 +3937,19 @@ function Main() {
         // Without a search of ours the browser's own finds what is on the page.
         if (isGuest(store.data.state)) return
         e.preventDefault()
-        const field = document.querySelector<HTMLInputElement>('.search-panel:not([data-leaves]) .search-page-field input')
-        if (field) {
-          field.focus({ preventScroll: true })
-          field.select()
-          if (!e.shiftKey) return
-        }
-        setPanel(e.shiftKey ? { kind: 'search', everywhere: true, q: field?.value } : { kind: 'search', ...(searchHere.current && { channelId: searchHere.current }) })
+        const everywhere = e.shiftKey
+        pastMenus(() => {
+          const field = document.querySelector<HTMLInputElement>('.search-panel:not([data-leaves]) .search-page-field input')
+          if (field) {
+            field.focus({ preventScroll: true })
+            field.select()
+            if (!everywhere) return
+          }
+          setPanel(everywhere ? { kind: 'search', everywhere, q: field?.value } : { kind: 'search', ...(searchHere.current && { channelId: searchHere.current }) })
+        })
       } else if (keyOf(e) === ',' && !e.shiftKey) {
         e.preventDefault()
-        sessionActions.settings?.()
+        pastMenus(() => sessionActions.settings?.())
       } else if (e.shiftKey && isDesktop() && (keyOf(e) === 'm' || keyOf(e) === 'd')) {
         e.preventDefault()
         if (!e.repeat) (keyOf(e) === 'm' ? toggleMute : toggleDeaf)()

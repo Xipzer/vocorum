@@ -174,3 +174,40 @@ test.skipIf(!ready)('a mute is said wherever its notifications are set, and is o
     await expect.poll(async () => [await row.count(), (await muted())[0]], { timeout: 9000 }).toEqual([0, 0])
   } finally { await mute(guild, null, null); await mute(channel, null); await p.context().close() }
 }, 60_000)
+
+test.skipIf(!ready)('what a shortcut opens stands in front: a menu goes for it, and under a window nothing opens or folds', async () => {
+  const p = await f.page('desktop')
+  // Whether the words he types now arrive, and in what.
+  const typed = async () => { await p.keyboard.type('mill'); return p.evaluate(() => { const at = document.activeElement as HTMLInputElement; return `${at.placeholder}: ${at.value}` }) }
+  const side = () => p.evaluate(() => document.documentElement.dataset['sideCollapsed'])
+  const menu = async () => { await p.locator('.app > .chat .message').last().click({ button: 'right' }); await p.locator('.sheet').waitFor() }
+  try {
+    await f.go(p, `#/c/${f.demo.website.id}`)
+    for (const open of [menu, async () => { await p.keyboard.press('Control+e'); await p.locator('.sheet').waitFor() }, async () => { await p.keyboard.press('Control+k'); await p.locator('.switcher').waitFor() }]) {
+      await open()
+      await p.keyboard.press('Control+f')
+      await p.locator('.search-panel').waitFor()
+      await expect.poll(() => p.locator('.sheet, .switcher').count()).toBe(0)
+      expect(await typed()).toBe('Search: mill')
+      await p.keyboard.press('Escape'); await p.keyboard.press('Escape')
+      await p.locator('.search-panel').waitFor({ state: 'detached' })
+      await open()
+      await p.keyboard.press('Control+,')
+      await p.locator('.settings-layer').waitFor()
+      await expect.poll(() => p.locator('.sheet, .switcher').count()).toBe(0)
+      // Settings alone is open: one Escape, and nothing is.
+      await p.keyboard.press('Control+f'); await p.keyboard.press('Control+b')
+      await p.keyboard.press('Escape')
+      await p.locator('.settings-layer').waitFor({ state: 'detached' })
+      expect(await p.locator('.search-panel, .sheet, .switcher').count()).toBe(0)
+      expect(await side()).toBe('false')
+    }
+    await p.locator('.side-title').click()
+    await p.getByText('Create Channel', { exact: true }).last().click()
+    await p.getByRole('dialog', { name: 'Create Channel' }).waitFor()
+    for (const key of ['Control+f', 'Control+,', 'Control+b']) await p.keyboard.press(key)
+    expect(await typed()).toBe('new-channel: mill')
+    expect(await p.locator('.search-panel, .settings-layer').count()).toBe(0)
+    expect(await side()).toBe('false')
+  } finally { await p.context().close() }
+}, 90_000)

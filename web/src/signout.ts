@@ -13,7 +13,7 @@ import { forgetWallpaper } from './chat-wallpaper.ts'
 import { forgetMessages } from './message-cache.ts'
 import { forgetJustSent } from './just-sent.ts'
 
-const KEPT = new Set(['theme', 'themeAuto', 'themeGradient', 'accent', 'appIcon', 'homeIcon', 'accentColour', 'activityColours', 'messageDisplay', 'groupSpace', 'chatFont', 'underlineLinks', 'timeFormat', 'themeBefore', 'themeGradientBefore', 'chatDots', 'chatGradient', 'linkedList', 'reduce-motion', 'haptics', 'video:playOnOpen', 'photos:quality', 'voice:noise', 'developer-mode', 'send:hold', 'send:join', 'column:rail', 'column:side', 'voice:output', 'voice:input', 'perf'])
+const KEPT = new Set(['theme', 'themeAuto', 'themeGradient', 'accent', 'appIcon', 'homeIcon', 'accentColour', 'activityColours', 'messageDisplay', 'groupSpace', 'chatFont', 'underlineLinks', 'timeFormat', 'themeBefore', 'themeGradientBefore', 'chatDots', 'chatGradient', 'linkedList', 'reduce-motion', 'haptics', 'video:playOnOpen', 'photos:quality', 'voice:noise', 'developer-mode', 'send:hold', 'send:join', 'column:rail', 'column:side', 'column:thread', 'voice:output', 'voice:input', 'perf'])
 const WHY_OUT = 'out:why'
 const KEPT_SESSION = new Set(['fresh:tried', WHY_OUT])
 

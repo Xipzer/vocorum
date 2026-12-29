@@ -6,6 +6,7 @@
 // off while dragging and on for snaps, folds and toggles.
 
 import { useEffect, useSyncExternalStore } from 'react'
+import { pastMenus } from './layers.ts'
 import { listen } from './perf.ts'
 import { keyOf } from './shortcut-keys.ts'
 
@@ -117,7 +118,9 @@ export function useColumnKeys() {
     const onKey = (e: KeyboardEvent) => {
       if (!(e.metaKey || e.ctrlKey) || e.shiftKey || keyOf(e) !== 'b') return
       e.preventDefault()
-      toggleColumn(e.altKey ? 'rail' : 'side')
+      // Under a window nobody sees it move.
+      const id = e.altKey ? 'rail' : 'side'
+      pastMenus(() => toggleColumn(id))
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)

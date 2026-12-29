@@ -393,7 +393,7 @@ test.skipIf(!ready)('sign out clears what the browser kept for the account, and 
 
     // Every other choice Settings keeps on the device.
     expect(await p.evaluate((keys) => keys.filter((k) => localStorage.getItem(k) === null), [...chosen])).toEqual([])
-    const device_only = ['accent', 'accentColour', 'activityColours', 'chatFont', 'groupSpace', 'messageDisplay', 'theme', 'appIcon', 'homeIcon', 'column:rail', 'column:side', 'voice:output', 'voice:input', 'perf', ...chosen]
+    const device_only = ['accent', 'accentColour', 'activityColours', 'chatFont', 'groupSpace', 'messageDisplay', 'theme', 'appIcon', 'homeIcon', 'column:rail', 'column:side', 'column:thread', 'voice:output', 'voice:input', 'perf', ...chosen]
     expect(await p.evaluate(() => [localStorage.getItem('homeIcon'), localStorage.getItem('appIcon')])).toEqual(['paper', 'onyx'])
     const left = await p.evaluate(async () => ({ local: Object.keys(localStorage), session: Object.keys(sessionStorage), accent: localStorage.getItem('accentColour'), font: localStorage.getItem('chatFont'), speaker: localStorage.getItem('voice:output'), databases: (await indexedDB.databases()).map((d) => d.name) }))
     expect(left.local.filter((key) => !device_only.includes(key))).toEqual([])

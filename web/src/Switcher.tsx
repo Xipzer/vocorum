@@ -180,7 +180,7 @@ export function QuickSwitcher({ current, onOpen, onGuild, onClose }: { current: 
   }
 
   return (
-    <Dialog title="Quick switcher" bare className="switcher" layer="switcher-overlay" exit={0} onClose={onClose}>
+    <Dialog title="Quick switcher" bare className="switcher" layer="switcher-overlay" exit={0} light onClose={onClose}>
       <h2 className="switcher-title">Search for servers, channels or DMs</h2>
       <div className="switcher-field">
         <input
@@ -310,7 +310,7 @@ export function ShortcutRows({ query = '' }: { query?: string }) {
 
 export function ShortcutSheet({ onClose }: { onClose: () => void }) {
   return (
-    <Dialog title="Keyboard shortcuts" className="shortcuts" grab={false} onClose={onClose}>
+    <Dialog title="Keyboard shortcuts" className="shortcuts" grab={false} light onClose={onClose}>
       <ShortcutRows />
     </Dialog>
   )

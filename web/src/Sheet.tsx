@@ -376,6 +376,10 @@ function SheetCard({ spec, onClose, picker, onLeaving, onAgain, onStep, fills }:
   }, {
     opener: picker?.trigger,
     layer,
+    light: (then) => {
+      after.current = then
+      close()
+    },
     // A card at the screen's height on a phone stacks over another (layers.ts).
     card: isPhone && narrow && spec.card ? { el: () => panel.current, dismiss: () => close() } : null,
     place: spec.place,
