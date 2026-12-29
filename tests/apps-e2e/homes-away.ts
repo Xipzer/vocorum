@@ -20,19 +20,48 @@ let flowed = 0
 let dead = false
 /** Every connection stands but carries no more than its beginning: nobody is told that it is broken. */
 let stuck = false
+/** The same for those that begin from now on: the ones there are go on. */
+let newStand = false
 const BEGINNING = 20_000
 const held = new Set<() => void>()
 /** Where the line leads instead, for a while. */
 let elsewhere = 0
 
+/** Milliseconds to the hub and back, beside what the bytes take. */
+let trip = 0
+/** Hands on what comes `trip / 2` later, in its order. */
+function later(to: net.Socket) {
+  const all: { at: number; bytes: Buffer }[] = []
+  let waits = false
+  const out = () => {
+    waits = false
+    while (all.length && all[0]!.at <= Date.now()) to.write(all.shift()!.bytes)
+    if (all.length) { waits = true; setTimeout(out, Math.max(1, all[0]!.at - Date.now())) }
+  }
+  return (bytes: Buffer, past = Date.now()) => { all.push({ at: past + trip / 2, bytes }); if (!waits) { waits = true; setTimeout(out, Math.max(1, all[0]!.at - Date.now())) } }
+}
+
 /** The port of a slow line to `port`. */
-export async function slowed(port: number) {
+export async function slowed(port: number, here = 0) {
   const server = net.createServer((from) => {
     if (dead) return void from.destroy()
     const to = net.connect(elsewhere || port, '127.0.0.1')
     open.add(from)
+    const [up, down] = [later(to), later(from)], stands = newStand
     let had = 0
     from.on('data', (bytes) => {
+      // Nothing after its beginning gets through, and nobody is told.
+      if (stands && had > BEGINNING) return void from.pause()
+      if (trip) {
+        flowed += bytes.length
+        had += bytes.length
+        const now = Date.now()
+        taken = Math.max(now, taken ?? 0) + (bytes.length / rate) * 1000
+        up(bytes, taken)
+        // A timer is late by a millisecond or two: it reads on a little before the line is free.
+        if (taken - now > 10) { from.pause(); setTimeout(() => from.resume(), taken - now - 10) }
+        return
+      }
       from.pause()
       const on = () => {
         held.delete(on)
@@ -46,18 +75,19 @@ export async function slowed(port: number) {
       if (stuck && had > BEGINNING) held.add(on)
       else on()
     })
-    to.pipe(from)
+    to.on('data', (bytes) => { if (trip) down(bytes); else from.write(bytes) })
     const end = () => { open.delete(from); from.destroy(); to.destroy() }
     for (const s of [from, to]) s.on('error', end).on('close', end)
   })
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  await new Promise<void>((resolve) => server.listen(here, '127.0.0.1', resolve))
   server.unref()
   return (server.address() as net.AddressInfo).port
 }
 const cutLines = () => { for (const s of open) s.destroy() }
 export const line = {
   /** Bytes a second: each connection's, or all of them together (`shared`), as on a real line. */
-  is(bytes: number, shared = false) { rate = bytes; taken = shared ? 0 : null },
+  is(bytes: number, shared = false, far = 0) { rate = bytes; taken = shared ? 0 : null; trip = far },
+  newStands(on: boolean) { newStand = on },
   /** All that went up over it so far. */
   up: () => flowed,
   cut: cutLines,

@@ -9,6 +9,7 @@ import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { X509Certificate } from 'node:crypto'
 import fs from 'node:fs'
+import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import { hubPaths, initHub, loadConfig, type HubPaths } from '../../src/config.ts'
@@ -28,10 +29,17 @@ const mac = platform === 'mac' ? await import('./mac.ts') : null
 const ios = platform === 'ios' ? await import('./ios.ts') : null
 
 type Side = Awaited<ReturnType<typeof serve>>
+let beside: { real: number; said: number } | undefined
 async function serve(paths: HubPaths, token: string) {
   const hub = new Hub({ paths, config: loadConfig(paths)!, port: 0, webDir: path.join(paths.root, 'web') })
   await hub.start()
   const listener = hub.privateListener!
+  // The hub runs on the Mac beside the Simulator: it says the port of the line as its own, or the app would go past the line.
+  if (process.env['VOCORUM_E2E_HERE'] && !beside) {
+    const [tls] = (listener as unknown as { servers: net.Server[] }).servers, real = tls!.address() as net.AddressInfo
+    beside = { real: real.port, said: await new Promise<number>((resolve) => { const s = net.createServer().listen(0, '127.0.0.1', () => { const { port } = s.address() as net.AddressInfo; s.close(() => resolve(port)) }) }) }
+    tls!.address = () => ({ ...real, port: beside!.said })
+  }
   return {
     hub,
     cert: listener.files.cert,
@@ -113,7 +121,7 @@ const doorOf = (dir: string) => ({
 })
 let profile: string | undefined
 // --away: his hub is far away, a file takes its time.
-const slow = process.argv.includes('--away') || process.argv.includes('--left') ? await (await import('./homes-away.ts')).slowed(A.ports[0]!) : 0
+const slow = process.argv.includes('--away') || process.argv.includes('--left') ? await (await import('./homes-away.ts')).slowed(beside?.real ?? A.ports[0]!, beside?.said) : 0
 const makers = process.argv.includes('--sign-in') ? await import('./homes-sign-in.ts') : null
 const browser = makers && linux ? makers.browserIn(fs.mkdtempSync(path.join(os.tmpdir(), 'browser-'))) : null
 const maker = makers && ios ? await makers.makerAt(A.files) : null

@@ -8,7 +8,7 @@ import { promisify } from 'node:util'
 import { SIM_INSTALL } from './sim-install.ts'
 
 const host = process.env['VOCORUM_E2E_MAC'] ?? 'mac'
-const BUNDLE = 'dev.xipz.vocorum', T = '/tmp/vocorum-ios-homes'
+const BUNDLE = 'dev.xipz.vocorum', T = process.env['VOCORUM_E2E_FOLDER'] ?? '/tmp/vocorum-ios-homes' // A walk of its own beside another: that one's start would take this one's Simulator away.
 const options = ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10']
 const bash = (script: string) => execFileSync('ssh', [...options, host, '/bin/bash', '-s'], { input: `set -euo pipefail\n${SIM_INSTALL}\nT=${T}; udid=$(cat $T/udid 2>/dev/null || true)\n${script}\n`, encoding: 'utf8' }).trim()
 const DATA = `data=$(xcrun simctl get_app_container "$udid" ${BUNDLE} data)`

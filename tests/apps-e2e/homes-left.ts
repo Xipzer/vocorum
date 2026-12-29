@@ -596,7 +596,7 @@ export async function left(kit: Kit, sh: (script: string) => string) {
   const sized = async (what: string, does: () => Promise<unknown>) => { if (features?.includes('photos-size')) await inBox(what, () => does().finally(() => on('own', `(localStorage.removeItem('photos:quality'), 1)`)), 'size') }
   /** Until the sheet lists all there are; a new Simulator has some of its own. */
   const listed = async () => box.relist(Number(await on<number>('own', `window.__TAURI_INTERNALS__.invoke('photos_recent', { limit: 60 }).then((all) => all.filter((one) => one.kind === 'image').length)`)))
-  if (only.some((one) => one.startsWith('size'))) heic(8)
+  if (only.some((one) => one.startsWith('size') || one.startsWith('early'))) heic(8)
 
   await sized('PNG and what is small already goes byte for byte, a picked one is made smaller as one of the library', async () => {
     line.is(GOOD); await asks(PHONE)
@@ -727,6 +727,63 @@ export async function left(kit: Kit, sh: (script: string) => string) {
     assert.deepEqual([sent.length, after.length, back.length], [2, 2, 2], what)
     return what
   }, 'ready')
+
+  // What goes up twice as iOS takes over, and how long all of it takes (`--only early`). `early`: whether the page lets iOS
+  // begin at once; without that it goes as ever, and what an app that does not know the word makes of it.
+  if (only.some((one) => one.startsWith('early'))) {
+    const FAR = 5_000_000, way = 'another app in front'
+    let ended = false
+    /** `leaves`: after so many bytes he puts the phone away; `then`: what happens after that. */
+    const goes = async (early: boolean, kind: 'Photo' | 'Video', count: number, older: number, leaves: number, rate: number, then: () => Promise<unknown> = async () => {}) => {
+      const text = `EARLY ${early} ${++presses}`
+      line.is(rate, true, 60)
+      await on('own', `(window.__was ??= window.fetch, window.fetch = (to, how) => window.__was.call(window, to, ${early} || !String(to?.url ?? to).includes('photos_upload') || typeof how?.body !== 'string' ? how : { ...how, body: how.body.replace('"early":true', '"early":false') }), 1)`)
+      if (kind === 'Photo') await listed()
+      await box.write(text)
+      const from = line.up(), flow: [number, number][] = [], look = setInterval(() => flow.push([Date.now(), line.up() - from]), 20)
+      try {
+        await box.library(kind, count, older)
+        at = Date.now(); ups = []; before = line.up()
+        await box.send()
+        while (line.up() - from < leaves && !(await inChat(text))) await sleep(20)
+        assert.ok(!(await inChat(text)), 'all of it was there before he left')
+        sh('xcrun simctl launch "$udid" com.apple.Preferences >/dev/null')
+        const away = Date.now()
+        await then()
+        await within(text, 400, () => inChat(text))
+        const end = Date.now(), each = Array.from({ length: Math.ceil((end - away) / 5000) }, (_, i) => { const by = (t: number) => flow.findLast(([at]) => at <= t)?.[1] ?? 0; return ((by(away + i * 5000 + 5000) - by(away + i * 5000)) / 5e6).toFixed(1) })
+        if (ended) {
+          ended = false
+          await stop(); await start(true); await signedIn()
+          await on('own', `(location.hash = '#/c/${work}', 1)`)
+        } else { await sleep(3000); front(); await until('the page', () => on('own', '1'), 60) }
+        await once(text)
+        const all = line.up() - from, sum = (await came(text)).reduce((a, { size }) => a + size, 0)
+        assert.equal((await files(text)).length, count)
+        return { all, sum, said: `in the chat ${((end - away) / 1000).toFixed(1)} s after he left; ${kb(all)} kB up for ${kb(sum)}, ${Math.round((all / sum - 1) * 100)} in a hundred twice; MB/s in each five seconds: ${each.join(' ')}\n        ${said().join('\n        ')}` }
+      } finally { clearInterval(look); line.newStands(false); line.is(GOOD); await on('own', '(window.fetch = window.__was, 1)').catch(() => {}) }
+    }
+    const film = (early: boolean, then?: () => Promise<unknown>) => goes(early, 'Video', 1, 1, 10_000_000, FAR, then)
+    for (const early of [false, true]) await test(`early ${early}: a film of 200 MB, he leaves after 10 MB`, async () => {
+      const { all, sum, said } = await film(early)
+      assert.ok(!early || all < sum * 1.12, said)
+      return said
+    })
+    for (const early of [false, true]) await test(`early ${early}: three photos over a weak line, he leaves after 2 MB`, async () => (await goes(early, 'Photo', 3, 2, 2_000_000, LINE)).said)
+    for (const early of [false, true]) await test(`early ${early}: eight photos over a good line, he leaves after 5 MB`, async () => (await goes(early, 'Photo', 8, 2, 5_000_000, FAR)).said)
+    await test('early: iOS begins and nothing moves: the app goes on', async () => {
+      line.newStands(false)
+      const { said } = await film(true, async () => { line.newStands(true); setTimeout(() => line.newStands(false), 15_000) })
+      assert.match(said, /early stood/)
+      return said
+    })
+    await test('early: he is back after six seconds: the app goes on where iOS was', async () => {
+      const { all, sum, said } = await film(true, async () => { await sleep(6000); await back(way) })
+      assert.ok(all < sum * 1.12, said)
+      return said
+    })
+    await test('early: iOS ends the app twelve seconds after he left', async () => (await film(true, async () => { await sleep(12_000); kill(); ended = true })).said)
+  }
 
   // What a phone's log has to tell apart: the app refused, or iOS ended it. Here the app refuses for certain.
   await test('another computer answers at the address as iOS begins: the log says who ended it, and it arrives in the end', async () => {
