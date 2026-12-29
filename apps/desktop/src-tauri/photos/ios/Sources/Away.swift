@@ -355,7 +355,15 @@ final class Away: NSObject, URLSessionDataDelegate {
       let other = tasks.first { $0.state == .running && $0.taskIdentifier != task.taskIdentifier && Away.mark($0).map { $0.early == true && $0.upload == upload } == true }
       guard let other else { return DispatchQueue.main.async(execute: yes) }
       let before = other.countOfBytesSent
-      DispatchQueue.main.asyncAfter(deadline: .now() + 3) { other.state == .running && other.countOfBytesSent > before ? no() : yes() }
+      DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [self] in
+        let goes = other.state == .running && other.countOfBytesSent > before
+        // The end of the one that is let go is not the end of the upload: the app would take it from the one that goes.
+        if newest[upload] == nil { newest[upload] = goes ? other.taskIdentifier : task.taskIdentifier }
+        if goes { return no() }
+        yes()
+        step(other, "the other one goes")
+        other.cancel()
+      }
     }
   }
 
