@@ -19,7 +19,8 @@ import { ADMIN_PAGE } from './hub-name.ts'
 import { awake, keepAwake, type Awake } from './keep-awake.ts'
 import { keptCommand } from './kimaki-setup.ts'
 import { ADMIN_MACHINE, TALK_MACHINE } from './machine-names.ts'
-import { DAY, daysWithout, readChoice, readState, sayHere, sayThere } from './night-copy.ts'
+import { readMoved } from './moved.ts'
+import { DAY, daysWithout, keyUnkept, readChoice, readState, sayHere, sayThere } from './night-copy.ts'
 import { agentServiceName, definedFor, launchdFile, lingers, lingerMark, readEnv, serviceManager, serviceName, taskState } from './platform.ts'
 import { machineLabel } from './shown-name.ts'
 import type { AlertProof } from './store.ts'
@@ -118,7 +119,10 @@ export function backupCheck(paths: HubPaths, now = Date.now()): Check {
   if (choice.off) return line('warn', 'It is off. A broken disk would take everything.', 'Turn on')
   if (here?.why) return line('fail', `${here.at ? `The last one was ${ago(here.at, now)}. ` : ''}${sayHere(here.why)}`)
   if (days && there?.why) return line('warn', sayThere(there.why, there.folder))
-  if (here?.at) return now - here.at > 3 * DAY ? line('fail', `The last one was ${ago(here.at, now)}.`) : line('ok', `The last one was ${ago(here.at, now)}.`)
+  if (here?.at && now - here.at > 3 * DAY) return line('fail', `The last one was ${ago(here.at, now)}.`)
+  // One that stepped back takes no word that it is kept.
+  if (keyUnkept(paths) && !readMoved(paths)?.to) return line('warn', 'Its key is on the hub alone. Keep it somewhere else.')
+  if (here?.at) return line('ok', `The last one was ${ago(here.at, now)}.`)
   const since = fs.statSync(paths.config, { throwIfNoEntry: false })?.birthtimeMs ?? now
   return now - since > 2 * DAY ? line('fail', 'There is none yet.') : line('ok', 'The first one is made tonight.')
 }

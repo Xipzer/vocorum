@@ -18,7 +18,7 @@ import { addStored, restore, type Manifest } from '../src/backup.ts'
 import { hubPaths, initHub } from '../src/config.ts'
 import { stillRuns } from '../src/folder-owner.ts'
 import { Hub } from '../src/hub.ts'
-import { doctor } from '../src/doctor.ts'
+import { backupCheck } from '../src/gets.ts'
 import { asKey, choose, chooseFolder, clearUnpacked, due, keyFile, NightCopies, offerPlace, readChoice, readOffer, readState, sayThere, unpack, writeState } from '../src/night-copy.ts'
 import { offerOf } from '../src/night-copy-types.ts'
 import { fetchRestic, nightsOf, restic, storeIn, type Store } from '../src/restic.ts'
@@ -691,14 +691,14 @@ test.skipIf(!ready)('in the app: the owner alone, the folder and the key only af
   expect(await other.json()).toMatchObject({ error: expect.stringContaining('in the terminal') })
   // That he has it somewhere else he says himself; it holds for this key, whatever he chooses meanwhile, and for no other.
   expect(about.key_kept).toBe(false)
-  const health = async () => (await doctor(t.paths)).filter((c) => c.id === 'backup-key').map((c) => c.status)
-  expect(await health()).toEqual(['warn'])
+  const health = () => backupCheck(t.paths).detail.includes('Its key is on the hub alone')
+  expect(health()).toBe(true)
   // Stepped back it takes no such word any more, so it does not ask for one.
   fs.writeFileSync(path.join(t.paths.root, 'moved.json'), JSON.stringify({ epoch: 2, to: { address: '127.0.0.3', port: 1 } }))
-  expect(await health()).toEqual([])
+  expect(health()).toBe(false)
   fs.rmSync(path.join(t.paths.root, 'moved.json'))
   expect(await owner.json('/client/secrets/backup-key/kept', { method: 'POST', json: {} })).toMatchObject({ choice: 'folder', folder: at('drive'), key_kept: true })
-  expect(await health()).toEqual([])
+  expect(health()).toBe(false)
   const chosen = readChoice(t.paths), itsKey = fs.readFileSync(keyFile(t.paths), 'utf8')
   choose(t.paths, 'here')
   expect((await owner.json('/client/backup')).key_kept).toBeUndefined()

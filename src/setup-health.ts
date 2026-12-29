@@ -49,7 +49,6 @@ const WORDS: Record<string, Words> = {
   ffmpeg: { title: 'Voice notes', line: (c) => (c.status === 'ok' ? 'Voice notes from phones play everywhere.' : 'ffmpeg is missing. Some voice notes from phones may not play.') },
   build: { title: 'Version', open: { section: 'updates', label: 'Update' }, line: (c) => (c.status === 'ok' ? 'The hub runs the newest build.' : c.status === 'warn' ? 'The hub runs older code than it has on disk.' : 'The hub or the app is not built.') },
   update: { title: 'Last update', open: { section: 'updates', label: 'Open' }, line: () => 'It did not go in. The version before still runs.' },
-  'backup-key': { title: 'Backup', open: { section: 'backup', label: 'Open' }, line: () => 'Its key is on the hub alone. Keep it somewhere else.' },
   publisher: { title: 'Updates', open: { section: 'updates', label: 'Open' }, line: () => 'No word from the publisher for 30 days. Is the hub’s computer online?' },
   elsewhere: { title: 'Another computer', line: () => 'Your hub is on another computer now. Here you can read what it had.' },
   config: { title: 'Hub', line: () => 'No hub is set up on this computer.' },
