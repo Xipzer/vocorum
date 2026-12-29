@@ -475,8 +475,8 @@
   /* The layers of the app, lowest first: the one place their order is stated. A rule over other
      surfaces uses one of these; 0 to 9 order the parts of one surface among themselves
      (tests/stylesheets.test.ts). */
-  --z-palette: 20; /* lists over the message box */
-  --z-snackbar: 25; /* a word at the foot of the chat */
+  --z-snackbar: 19; /* a word at the foot of the chat */
+  --z-palette: 20; /* lists over the message box, over that word too: he picks from them */
   --z-drawer: 30; /* a phone's channel list, the + drawer */
   --z-chat-pushed: 31; /* the chat as it slides over the list */
   --z-panel-under: 34; /* a full panel's shield, the Workspace beside the chat */

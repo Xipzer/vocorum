@@ -106,6 +106,20 @@ for (const size of ['desktop', 'phone', 'ipad'] as const) test.skipIf(!behaviour
     await expect.poll(() => box(p).inputValue()).toBe(words)
     await p.locator('.slash-command').waitFor()
     expect([await caretAt(p), await line(p)]).toEqual([caret, said])
+    // The list of commands, opened while the notice still stands, lies over it: each row takes his press.
+    await box(p).press('Escape')
+    await undo(p).waitFor()
+    await box(p).fill('/')
+    await p.locator('.palette.commands .slash-item').first().waitFor()
+    await p.waitForTimeout(400)
+    const covered = await p.locator('.palette.commands').evaluate((list) => [...list.querySelectorAll('.slash-item')].map((row) => {
+      const r = row.getBoundingClientRect(), l = list.getBoundingClientRect(), y = r.top + r.height / 2
+      return y < l.top || y > l.bottom || list.contains(document.elementFromPoint(r.left + r.width / 2, y)) ? '' : row.textContent
+    }).filter(Boolean))
+    expect(covered).toEqual([])
+    await box(p).fill('')
+    await undo(p).click()
+    await expect.poll(() => box(p).inputValue()).toBe(words)
     // What he began to write in between stands behind it, in none of its options.
     await box(p).press('Escape')
     await box(p).pressSequentially('and more')
