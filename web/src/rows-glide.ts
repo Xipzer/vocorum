@@ -74,8 +74,13 @@ const NONE: Way = { x: 0, y: 0 }
 const comes = (a: Animation) => a instanceof CSSAnimation && a.playState === 'running' && a.effect instanceof KeyframeEffect && !a.effect.pseudoElement
   && a.effect.getComputedTiming().endTime !== Infinity && a.effect.getKeyframes().some((k) => 'transform' in k || 'translate' in k || 'scale' in k || 'rotate' in k)
 /** What is only drawn, a picture and its parts, is one thing: they move as it has them move. */
-const isOne = (el: Element) => el.matches('button, a, svg, [aria-hidden=true]')
+export const isOne = (el: Element) => el.matches('button, a, svg, [aria-hidden=true]')
 const goesIn = (el: Element, deep: number) => deep < DEEP && !lists.has(el) && !isOne(el)
+/** What stands right in `box` is moved here: it is a list, or stands in one. */
+export const movesIn = (box: Element) => {
+  for (let at: Element | null = box, deep = 1; at && deep <= DEEP; at = at.parentElement, deep++) if (lists.has(at)) return true
+  return false
+}
 
 export function rowsGlide(list: HTMLElement): () => void {
   lists.add(list)
