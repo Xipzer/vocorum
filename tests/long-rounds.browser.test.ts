@@ -1,8 +1,8 @@
 // WebKit wakes the page at the end of every round of an endless CSS animation once anything listens for one, so
-// web/src/still.ts makes the rounds of a minute one, of what only fades. Whoever looks sees no difference: each sign is
-// drawn as its stylesheet alone draws it, at every moment, and ends, holds and starts as before. Motion in steps gains
-// nothing by it and stays as it is. So does what turns, moves or grows: Apple's compositor drew no more of it, and that
-// no test in a page can see, whose computed styles went on as if it did.
+// web/src/still.ts makes the rounds of a minute one. Whoever looks sees no difference: each sign is drawn as its
+// stylesheet alone draws it, at every moment, and ends, holds and starts as before. Motion in steps gains nothing by it
+// and stays as it is. So does what turns in depth, the loading V: Apple's compositor drew its long round standing, and
+// that no test in a page can see, whose computed styles went on as if it turned.
 // FOLD_ENGINE=webkit runs it in the engine it is for.
 
 import { afterAll, beforeAll, beforeEach, expect, test } from 'vitest'
@@ -33,7 +33,7 @@ const inUse = (on: boolean) => p.evaluate((on) => { Object.defineProperty(docume
 
 // The signs that go on without end, by their own class names, away from the app's own.
 const SIGNS = `<span class="working-dots"><i></i><i></i><i></i></span><span class="busy-dot"></span><span class="mark-halo" data-visible></span>
-  <span class="rec-dot">.</span><span class="loading-rows">.</span><span class="presence"><b></b><b></b><b></b></span><span class="send-mark pending"><svg></svg></span>`
+  <span class="rec-dot">.</span><span class="loading-rows">.</span><span class="presence"><b></b><b></b><b></b></span><span class="send-mark pending"><svg></svg></span><span class="mark"></span>`
 const put = () => p.evaluate((html) => {
   document.getElementById('signs')?.remove()
   const el = document.createElement('div')
@@ -47,14 +47,15 @@ const signs = () => p.evaluate(() => document.getElementById('signs')!.getAnimat
   const { duration, iterations } = a.effect!.getComputedTiming()
   return { name: (a as CSSAnimation).animationName, state: a.playState, iterations: iterations!, aMinute: 60_000 / Number(duration), time: Number(a.currentTime) }
 }))
-const FADES = (s: Said) => s.name === 'rec-blink' || s.name === 'skeleton-breathe'
-const NAMES = ['breathe-ring', 'breathe-ring', 'rec-blink', 'send-turn', 'skeleton-breathe', 'status-dots', 'status-dots', 'status-dots', 'working-dot', 'working-dot', 'working-dot']
+// A sign seen in someone's row goes in steps everywhere, and the V turns in depth.
+const JOINED = (s: Said) => s.name !== 'status-dots' && s.name !== 'mark-flip'
+const NAMES = ['breathe-ring', 'breathe-ring', 'mark-flip', 'rec-blink', 'send-turn', 'skeleton-breathe', 'status-dots', 'status-dots', 'status-dots', 'working-dot', 'working-dot', 'working-dot']
 
-test.skipIf(!behaviour)('what only fades ends no more than one round a minute, what moves keeps its own', async () => {
+test.skipIf(!behaviour)('an endless motion ends no more than one round a minute, one that turns in depth keeps its own', async () => {
   await put()
   await soon(async () => (await signs()).map((s) => s.name).sort()).toEqual(NAMES)
-  await soon(async () => Math.max(...(await signs()).filter(FADES).map((s) => s.aMinute))).toBeLessThanOrEqual(1)
-  expect(Object.fromEntries((await signs()).filter((s) => !FADES(s)).map((s) => [s.name, Math.round(s.aMinute)]))).toEqual({ 'breathe-ring': 25, 'send-turn': 67, 'status-dots': 50, 'working-dot': 50 })
+  await soon(async () => Math.max(...(await signs()).filter(JOINED).map((s) => s.aMinute))).toBeLessThanOrEqual(1)
+  expect(Object.fromEntries((await signs()).filter((s) => !JOINED(s)).map((s) => [s.name, Math.round(s.aMinute)]))).toEqual({ 'mark-flip': 33, 'status-dots': 50 })
   expect((await signs()).every((s) => s.state === 'running' && s.iterations === Infinity)).toBe(true)
 })
 
@@ -66,7 +67,7 @@ test.skipIf(!behaviour).each([false, true])('it is drawn as its stylesheet draws
   await put()
   await soon(async () => (await signs()).length).toBe(NAMES.length)
   // Each is taken as it starts, the last dot 0.3 s after the first.
-  await soon(async () => [...new Set((await signs()).filter((s) => s.aMinute > 1).map((s) => s.name))].sort()).toEqual(['breathe-ring', 'send-turn', 'status-dots', 'working-dot'])
+  await soon(async () => [...new Set((await signs()).filter((s) => s.aMinute > 1).map((s) => s.name))].sort()).toEqual(lowfps ? ['breathe-ring', 'mark-flip', 'status-dots', 'working-dot'] : ['mark-flip', 'status-dots'])
   const off = await p.evaluate((html) => {
     const plain = document.createElement('div')
     plain.style.cssText = document.getElementById('signs')!.style.cssText
@@ -98,9 +99,36 @@ test.skipIf(!behaviour).each([false, true])('it is drawn as its stylesheet draws
   expect(off).toEqual({ alone: true, count: [NAMES.length, NAMES.length], moved: NAMES.length, unlike: [] })
 }, 60_000)
 
+// Paused it goes in steps, or Apple's systems draw the whole screen for it (still.ts): sixty a second of its own time, however
+// long its round, or it would stand elsewhere than it was. Held as it starts, before its rounds are joined, and once they are.
+test.skipIf(!behaviour)('joined while it moves, in steps while it is paused, and joined again', async () => {
+  const said = () => p.evaluate(() => Object.fromEntries(document.getElementById('signs')!.getAnimations({ subtree: true }).map((a) => {
+    const { easing, duration } = a.effect!.getTiming(), steps = /^steps\((\d+)/.exec(easing!)
+    return [(a as CSSAnimation).animationName, `${a.playState}, ${steps ? `${Math.round(Number(duration) / Number(steps[1]))} ms a step` : easing}, ${Number(duration) >= 60_000 ? 'joined' : 'its own rounds'}`]
+  })))
+  const all = (how: string) => Object.fromEntries(NAMES.map((name) => [name, `${how}, ${JOINED({ name } as Said) ? 'joined' : 'its own rounds'}`]))
+  await p.evaluate((html) => {
+    document.getElementById('signs')?.remove()
+    const el = document.body.appendChild(document.createElement('div'))
+    el.id = 'signs'
+    el.innerHTML = html
+    // So that each has started by the time it is held, also one with a delay.
+    for (const a of el.getAnimations({ subtree: true })) a.currentTime = 500
+    Object.defineProperty(document, 'hasFocus', { configurable: true, value: () => false })
+    window.dispatchEvent(new Event('blur'))
+  }, SIGNS)
+  await soon(said).toEqual(all('paused, 17 ms a step'))
+  for (let round = 0; round < 2; round++) {
+    await inUse(true)
+    await soon(said).toEqual(all('running, linear'))
+    await inUse(false)
+    await soon(said).toEqual(all('paused, 17 ms a step'))
+  }
+}, 60_000)
+
 test.skipIf(!behaviour)('it ends with its sign, holds with the window, and stands still while motion is reduced', async () => {
   await put()
-  await soon(async () => (await signs()).filter((s) => FADES(s) && s.aMinute <= 1).length).toBe(2)
+  await soon(async () => (await signs()).filter((s) => JOINED(s) && s.aMinute <= 1).length).toBe(NAMES.filter((name) => JOINED({ name } as Said)).length)
   // Held where it is while the window is not in use, and on from there.
   await inUse(false)
   await soon(async () => [...new Set((await signs()).map((s) => s.state))]).toEqual(['paused'])
@@ -117,7 +145,7 @@ test.skipIf(!behaviour)('it ends with its sign, holds with the window, and stand
   await soon(async () => (await signs()).filter((s) => s.state === 'running')).toEqual([])
   expect(await rests()).toEqual(['1', '1'])
   await p.emulateMedia({ reducedMotion: 'no-preference' })
-  await soon(async () => (await signs()).map((s) => `${s.name} ${s.state} ${!FADES(s) || s.aMinute <= 1}`).sort()).toEqual(NAMES.map((n) => `${n} running true`))
+  await soon(async () => (await signs()).map((s) => `${s.name} ${s.state} ${!JOINED(s) || s.aMinute <= 1}`).sort()).toEqual(NAMES.map((n) => `${n} running true`))
   // Its rule names it no more: gone, with nothing of the minute left.
   expect(await p.evaluate(() => { const el = document.querySelector('#signs .working-dots')!; el.className = ''; return el.getAnimations({ subtree: true }).length })).toBe(0)
 }, 60_000)

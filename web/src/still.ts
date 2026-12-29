@@ -42,7 +42,8 @@ const NEAR = '200px'
 const MOMENT_MS = 1000
 const ROUND_MS = 60_000
 
-const MOVES = ['transform', 'translate', 'rotate', 'scale', 'offsetDistance']
+// What turns in depth: out of the plane of the page.
+const IN_DEPTH = /rotate(X|Y|3d)\(|perspective\(|matrix3d\(|translateZ\(/
 
 const endless = (a: Animation) => (a.effect?.getComputedTiming().iterations ?? 1) === Infinity
 const targetOf = (a: Animation) => (a.effect as KeyframeEffect | null)?.target
@@ -52,6 +53,7 @@ const paused = (a: Animation) => Boolean(targetOf(a)?.matches('[data-unseen], [d
 let fast = false
 // Each that goes in steps, by this.
 const stepped = new WeakSet<Animation>()
+const inSteps = (duration: number) => `steps(${Math.max(1, Math.round(duration / BEAT))})`
 /** In steps while it is paused, or while the display is a fast one; else as it was made. */
 function pace(animations: Iterable<Animation>) {
   const change: Array<[a: Animation, easing: string]> = []
@@ -61,7 +63,7 @@ function pace(animations: Iterable<Animation>) {
     else {
       // Every motion of a stylesheet has its curve in its keyframes. One made with a curve of its own keeps it.
       const { iterations, duration, easing } = a.effect!.getComputedTiming()
-      if (iterations === Infinity && easing === 'linear' && a.playState !== 'idle') change.push([a, `steps(${Math.max(1, Math.round(Number(duration) / BEAT))})`])
+      if (iterations === Infinity && easing === 'linear' && a.playState !== 'idle') change.push([a, inSteps(Number(duration))])
     }
   }
   // All are read before one is written: what is read of the next would have the page's styles worked out anew.
@@ -131,9 +133,10 @@ export function installStill(root: HTMLElement = document.documentElement) {
   const watched = new WeakSet<Element>()
   // WebKit wakes the page at the end of every round of every endless CSS animation, also of those the system moves alone,
   // as soon as anything listens for any word of one: `started` does, and React for all of them. So as many rounds as fill
-  // a minute are made one, each drawn as it was: the outlines of what loads wake it once a minute and not 38 times.
-  // Only what fades is made longer. Of a motion whose keyframes are put in anew Apple's compositor draws no turn, no step
-  // aside and no growth: the V, a ring and an agent's dots stood still on an iPhone, while the page took them for moving.
+  // a minute are made one, each drawn as it was, and an agent's three dots wake it three times a minute and not 150.
+  // What turns in depth keeps its own rounds. Where such a turn and a fade share one animation, Apple's compositor draws of
+  // a long round the fade alone: with nothing else in motion on the page the loading V stood still on an iPhone, while the
+  // page took it for turning. Long keyframes in the stylesheet itself stand just the same. Only a film shows it.
   // Motion in steps (the Linux app's signs) stays as it is too: on Apple's systems the page itself draws each step, and on
   // Linux a long round of them costs no less. What the stylesheet says later of a length no longer counts, so with motion
   // reduced each rule takes its animation away (tests/stylesheets.test.ts).
@@ -147,11 +150,12 @@ export function installStill(root: HTMLElement = document.documentElement) {
       const rounds = Math.ceil(ROUND_MS / Number(duration))
       if (direction !== 'normal' || rounds < 2 || !Number.isFinite(rounds)) continue
       const one = effect.getKeyframes()
-      if (one.some((frame) => /^step/.test(frame.easing) || MOVES.some((name) => name in frame))) continue
+      if (one.some((frame) => /^step/.test(frame.easing) || IN_DEPTH.test(String(frame['transform'])))) continue
       long.add(a)
       longer.push(() => {
         effect.setKeyframes(Array.from({ length: rounds }, (_, r) => one.map(({ computedOffset, ...frame }) => ({ ...frame, offset: (r + computedOffset) / rounds }))).flat())
-        effect.updateTiming({ duration: Number(duration) * rounds })
+        // One held before this stands where it stood only in as many more steps.
+        effect.updateTiming({ duration: Number(duration) * rounds, ...(stepped.has(a) && { easing: inSteps(Number(duration) * rounds) }) })
       })
     }
     // As in pace: all are read before one is written.
