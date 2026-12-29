@@ -91,7 +91,8 @@ process cannot read it: a hub that can sign can push code to every device.
   The app's shell reports what happened to it by the same route (`apps/desktop/src-tauri/src/page.rs`,
   `reports.rs`): `page-lost` (the page's process ended; the reason says why and which reload this is),
   `page-recovered` (the reloaded page drew), `gave-up` (two reloads within a minute did not load: the page is
-  left until he comes back to the app), `process-failed` (Windows: another process of the web view failed,
+  left until he comes back to the app), `stood-still` (the page answered nothing for 15 seconds after he pressed or typed; the reason
+  says at what kind of place, when it answered again, and on Linux what it did and that it was loaded anew), `process-failed` (Windows: another process of the web view failed,
   for example the GPU process, which WebView2 starts again by itself), `memory-warning` (iOS: the app's
   footprint and what is still available, in MB), `reconnected` (the hub is there again after more than three tries; the reason says how many, over how
   long, and how far they came), `sent-on` (iOS: what became of a request iOS was given for what he had sent when he left

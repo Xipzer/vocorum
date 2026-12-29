@@ -3,7 +3,7 @@
 // whatever happens with the other; nothing of one shows, is stored or alerts at the other; a page he left draws nothing.
 // The app is a debug build with `--features two-hubs`: the pages are asked through e2e.rs, which only such a build has.
 //
-//   node --import tsx tests/apps-e2e/homes.ts --platform linux|windows|mac|ios --app <the app's program; for the Mac and iOS its .app on that Mac> [--older <program>] [--ui: by the buttons he sees, homes-ui.ts] [--window: his window closed and opened, homes-window.ts] [--only <words of its checks>] [--over: Linux, alerts whose cause is over, homes-over.ts] [--pages: Linux, each hub's own signed page, homes-pages.ts] [--sign-in: an AI maker's sign-in page, homes-sign-in.ts] [--calls: the page's calls to the app, homes-calls.ts] [--away: iOS, files that go on with the app away, homes-away.ts; with --box only those through the page's own message box] [--left: iOS, he leaves within a second of Send, homes-left.ts] [--sign-in-all: the same by the window he sees, homes-sign-in-all.ts] [--login-alert: iOS, an alert about a login pressed, homes-login-alert.ts]
+//   node --import tsx tests/apps-e2e/homes.ts --platform linux|windows|mac|ios --app <the app's program; for the Mac and iOS its .app on that Mac> [--older <program>] [--ui: by the buttons he sees, homes-ui.ts] [--window: his window closed and opened, homes-window.ts] [--only <words of its checks>] [--hangs: a page that stands still, homes-hangs.ts] [--over: Linux, alerts whose cause is over, homes-over.ts] [--pages: Linux, each hub's own signed page, homes-pages.ts] [--sign-in: an AI maker's sign-in page, homes-sign-in.ts] [--calls: the page's calls to the app, homes-calls.ts] [--away: iOS, files that go on with the app away, homes-away.ts; with --box only those through the page's own message box] [--left: iOS, he leaves within a second of Send, homes-left.ts] [--sign-in-all: the same by the window he sees, homes-sign-in-all.ts] [--login-alert: iOS, an alert about a login pressed, homes-login-alert.ts]
 
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
@@ -86,9 +86,9 @@ const A = await serve(t.paths, token), B = await serve(hubPaths(second), token)
 const KIT = `window.__t ??= (() => { const t = { born: Date.now(), frames: 0 }; const beat = () => { t.frames++; requestAnimationFrame(beat) }; beat(); return t })()`
 export type Page = 'own' | 'further'
 type Seen = { born: number; frames: number; size: [number, number]; seen: string; text: string }
-let run!: Pick<AppRun, 'stop' | 'notified' | 'losePage' | 'press' | 'stands' | 'crash' | 'screenshot'> & { ask(n: number, script: string): Promise<string | null>; sh(script: string): string; listed?(): number | 'locked' }
+let run!: Pick<AppRun, 'stop' | 'notified' | 'losePage' | 'press' | 'stands' | 'crash' | 'screenshot' | 'answersDialog' | 'processes'> & { ask(n: number, script: string): Promise<string | null>; sh(script: string): string; listed?(): number | 'locked' }
 let asked = 0
-async function on<T>(page: Page | 'app' | 'close' | 'link' | 'rested' | 'leave' | 'face' | 'tray' | 'windows' | 'keys', expression: string): Promise<T | null> {
+async function on<T>(page: Page | 'app' | 'close' | 'link' | 'rested' | 'leave' | 'face' | 'tray' | 'windows' | 'press' | 'keys', expression: string): Promise<T | null> {
   const n = ++asked
   const answer = await run.ask(n, page === 'link' || page === 'face' || page === 'tray' ? `${page}\n${expression}` : `${page}\n${KIT}; (async () => (${expression}))().then((v) => ({ v }), (e) => ({ e: String(e) })).then((out) => fetch('/app/e2e/answer/${n}', { method: 'POST', body: JSON.stringify(out) }))`)
   if (answer === null) throw new Error(`the ${page} page did not answer: ${expression.slice(0, 120)}`)
@@ -168,6 +168,7 @@ const phoneOf = ({ HAND, startHand }: typeof import('./ios-hand.ts')) => {
       if (wasLocked) { press(); await sleep(1500) }
       run.sh('xcrun simctl launch "$udid" dev.xipz.vocorum >/dev/null')
     },
+    touch: () => run.sh(`touch ${HAND}/asks/touch`),
     done: () => run.sh(`rm -rf ${HAND}`),
   }
 }
@@ -207,6 +208,7 @@ try {
   listed: () => run.listed?.() ?? null, shut: win ? win.isLocked() : run.listed?.() === 'locked',
   locks: (on) => run.sh(on ? 'd=.; [ -d config ] && d=config; printf 0 > "$d/lock"' : 'rm -f lock config/lock') })
   else if (process.argv.includes('--pages')) await (await import('./homes-pages.ts')).pages({ ...kit, again: async () => { await run.stop(); await open(true); await signedIn() } }, { key: arg('key')!, dist: arg('dist')! })
+  else if (process.argv.includes('--hangs')) await (await import('./homes-hangs.ts')).hangs(kit, ios ? phoneOf(await import('./ios-hand.ts')) : null, () => run.processes!(), () => run.answersDialog!(), (script) => run.sh(script))
   else if (process.argv.includes('--over')) await (await import('./homes-over.ts')).over(kit)
   else if (callsOf) await callsOf.calls({ at: still!, ask: (expression) => on('own', expression), ready: signedIn, check, until, sleep })
   else if (makers) {

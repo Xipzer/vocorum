@@ -24,6 +24,10 @@ export type AppRun = {
   crash?(): void
   // The whole window as the app draws it (its own title bar included), PNG; sized first if asked (Linux).
   screenshot?(size?: { width: number; height: number }): Promise<Buffer>
+  // The app's process and its pages' (Linux).
+  processes?(): { app: number; pages: number[] }
+  // He presses OK in a page's own dialog (Linux).
+  answersDialog?(): Promise<void>
   // W3C WebDriver actions in the window's own coordinates (Linux): one sequence per input source, as /actions takes them.
   actions?(sources: unknown[]): Promise<void>
   // Ends the page's process, as the system does when memory is short or it crashes (Linux).

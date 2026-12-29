@@ -142,6 +142,7 @@ impl Home {
       place: Default::default(),
       bundles: crate::bundles::Bundles::new(&dir, Box::new(app.clone()), &app.package_info().version.to_string()),
       page: Default::default(),
+      hangs: Default::default(),
       #[cfg(target_os = "ios")]
       stay: crate::stay::Stay::new(&dir),
       reports: Default::default(),

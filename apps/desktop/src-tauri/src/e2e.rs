@@ -7,7 +7,7 @@
 //! rest have done so for long enough, "leave" is his leaving the computer (lock.rs), "face" with "yes" or "no" is his
 //! answer to the lock's question from then on (at first "yes"), "tray" with a row's id chooses it in the tray's menu,
 //! "windows" tells what windows the app has and which of them are in sight, "keys" asks an iPhone or iPad whether the page in front has the keyboard,
-//! "layers" with "read" what the system must draw of the window there, and with "cost" what a picture of it takes (Layers.swift).
+//! "press" is a click on the page in front, on a computer, "layers" with "read" what the system must draw of the window there, and with "cost" what a picture of it takes (Layers.swift).
 
 use std::path::PathBuf;
 use std::time::Duration;
@@ -81,6 +81,12 @@ pub fn start(app: &AppHandle) {
         continue;
       }
       #[cfg(desktop)]
+      if page == "press" {
+        press(&app);
+        answer(n, b"{}");
+        continue;
+      }
+      #[cfg(desktop)]
       if page == "windows" {
         let (on, n) = (app.clone(), n.to_string());
         let _ = app.run_on_main_thread(move || answer(&n, serde_json::json!({ "v": windows(&on) }).to_string().as_bytes()));
@@ -108,6 +114,70 @@ pub fn start(app: &AppHandle) {
       }
     }
   });
+}
+
+/// A click on the page in front, given to its web view as GTK gives it one. A page that stands still takes none from a driver.
+#[cfg(target_os = "linux")]
+fn press(app: &AppHandle) {
+  use gtk::gdk::{self, ffi, prelude::SeatExt};
+  use gtk::glib::translate::{ToGlibPtr, ToGlibPtrMut};
+  use gtk::prelude::WidgetExt;
+  let _ = shell(app).front().window().map(|window| window.with_webview(|web| {
+    let view = web.inner();
+    let pointer = gdk::Display::default().and_then(|display| display.default_seat()).and_then(|seat| seat.pointer());
+    let (Some(on), Some(pointer)) = (view.window(), pointer) else { return };
+    for kind in [gdk::EventType::ButtonPress, gdk::EventType::ButtonRelease] {
+      let mut event = gdk::Event::new(kind);
+      unsafe {
+        let raw: *mut ffi::GdkEvent = event.to_glib_none_mut().0;
+        let button = raw.cast::<ffi::GdkEventButton>();
+        (*button).window = on.to_glib_full();
+        ((*button).x, (*button).y, (*button).button) = (700.0, 12.0, 1);
+        ffi::gdk_event_set_device(raw, pointer.to_glib_none().0);
+      }
+      view.event(&event);
+    }
+  }));
+}
+
+/// The same by AppKit's own queue of events for this app.
+#[cfg(target_os = "macos")]
+fn press(app: &AppHandle) {
+  use objc2::{class, msg_send, runtime::AnyObject};
+  use objc2_foundation::NSPoint;
+  let _ = shell(app).front().frame().map(|window| window.with_webview(|web| unsafe {
+    let window: *mut AnyObject = msg_send![web.inner().cast::<AnyObject>(), window];
+    let number: isize = msg_send![window, windowNumber];
+    let shared: *mut AnyObject = msg_send![class!(NSApplication), sharedApplication];
+    // NSEventType: the left button down, and up.
+    for kind in [1usize, 2] {
+      let event: *mut AnyObject = msg_send![class!(NSEvent), mouseEventWithType: kind, location: NSPoint::new(700.0, 12.0), modifierFlags: 0usize,
+        timestamp: 0f64, windowNumber: number, context: std::ptr::null_mut::<AnyObject>(), eventNumber: 0isize, clickCount: 1isize, pressure: 1f32];
+      let _: () = msg_send![shared, postEvent: event, atStart: false];
+    }
+  }));
+}
+
+/// The same by a message to this app's own window.
+#[cfg(windows)]
+fn press(app: &AppHandle) {
+  use windows::core::BOOL;
+  use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+  use windows::Win32::UI::WindowsAndMessaging::{EnumChildWindows, GetClassNameW, PostMessageW, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE};
+  unsafe extern "system" fn each(child: HWND, _: LPARAM) -> BOOL {
+    let mut name = [0u16; 64];
+    let length = GetClassNameW(child, &mut name) as usize;
+    if String::from_utf16_lossy(&name[..length]) == "Chrome_RenderWidgetHostHWND" {
+      let at = LPARAM(12 << 16 | 700);
+      for (what, button) in [(WM_MOUSEMOVE, 0), (WM_LBUTTONDOWN, 1), (WM_LBUTTONUP, 0)] {
+        let _ = PostMessageW(Some(child), what, WPARAM(button), at);
+      }
+    }
+    true.into()
+  }
+  if let Some(Ok(window)) = shell(app).front().frame().map(|window| window.hwnd()) {
+    let _ = unsafe { EnumChildWindows(Some(window), Some(each), LPARAM(0)) };
+  }
 }
 
 /// The titles of the app's windows, each with whether it is in sight.

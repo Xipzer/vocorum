@@ -118,13 +118,21 @@ pub fn anew(home: &Home) {
   }
 }
 
+/// The page stands for good (hangs.rs): its process ends, and it is loaded again at the address it had (`watch`).
+#[cfg(target_os = "linux")]
+pub fn take(home: &Home) {
+  if let Some(window) = home.window() {
+    let _ = window.with_webview(|webview| webkit2gtk::WebViewExt::terminate_web_process(&webview.inner()));
+  }
+}
+
 /// The page's process is gone (`cause`: fixed words and numbers, see reports.rs): the page is loaded
 /// again in place, or left when that was tried twice within the last minute.
 pub fn lost(webview: &Webview, cause: String) {
   gone(webview, cause, false);
 }
 
-/// `by_app`: the app ended the process itself (`anew`). None was lost then: it is not counted, and the hub hears of none.
+/// `by_app`: the app ended the process itself (`anew`, `take`). None was lost then: it is not counted, and the hub hears of none.
 fn gone(webview: &Webview, cause: String, by_app: bool) {
   let Some(home) = shell(webview.app_handle()).of(webview.label()) else { return };
   // The page loads again: a link or a tapped alert waits for it (place.rs).
@@ -178,7 +186,6 @@ pub fn loaded(home: &Home) {
 }
 
 /// Its process is gone, and nothing loads it until he comes back (`again`).
-#[cfg(desktop)]
 pub fn left(home: &Home) -> bool {
   home.page.0.lock().is_ok_and(|losses| losses.gave_up)
 }
@@ -281,6 +288,11 @@ pub fn watch(window: &tauri::WebviewWindow) {
       let (gone, text) = failure(kind.0, reason, code);
       match app.get_webview_window(&label) {
         Some(window) if gone => lost(window.as_ref(), text),
+        _ if kind == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_UNRESPONSIVE => {
+          if let Some(home) = shell(&app).of(&label) {
+            crate::hangs::unresponsive(&home);
+          }
+        }
         _ => {
           eprintln!("[vocorum] a process of the web view failed: {text}");
           if let Some(home) = shell(&app).of(&label) {

@@ -110,6 +110,21 @@ export async function launchLinux({ app, link, env = {}, profile, args = ['--pai
     }
     return [...there]
   }
+  const processes = () => {
+    const all = fs.readdirSync('/proc').filter((d) => /^\d+$/.test(d)).flatMap((pid) => {
+      try {
+        const stat = fs.readFileSync(`/proc/${pid}/stat`, 'utf8')
+        return [{ pid: Number(pid), parent: Number(stat.slice(stat.lastIndexOf(')') + 2).split(' ')[1]), name: fs.readFileSync(`/proc/${pid}/comm`, 'utf8').trim() }]
+      } catch {
+        return []
+      }
+    })
+    const app = findPid(dataDir)
+    const within = (pid: number): boolean => pid === app || all.some((p) => p.pid === pid && p.parent > 1 && within(p.parent))
+    const pages = all.filter((p) => p.name.startsWith('WebKitWebProces') && within(p.pid))
+    if (!app || !pages.length) throw new Error("the page's process was not found")
+    return { app, pages: pages.map((p) => p.pid) }
+  }
   return {
     dir,
     profile: dataDir,
@@ -139,20 +154,9 @@ export async function launchLinux({ app, link, env = {}, profile, args = ['--pai
       process.kill(pid, 'SIGKILL')
     },
     async losePage() {
-      const all = fs.readdirSync('/proc').filter((d) => /^\d+$/.test(d)).flatMap((pid) => {
-        try {
-          const stat = fs.readFileSync(`/proc/${pid}/stat`, 'utf8')
-          return [{ pid: Number(pid), parent: Number(stat.slice(stat.lastIndexOf(')') + 2).split(' ')[1]), name: fs.readFileSync(`/proc/${pid}/comm`, 'utf8').trim() }]
-        } catch {
-          return []
-        }
-      })
-      const app = findPid(dataDir)
-      const within = (pid: number): boolean => pid === app || all.some((p) => p.pid === pid && p.parent > 1 && within(p.parent))
-      const pages = all.filter((p) => p.name.startsWith('WebKitWebProces') && within(p.pid))
-      if (!app || !pages.length) throw new Error("the page's process was not found")
-      for (const p of pages) process.kill(p.pid, 'SIGKILL')
+      for (const pid of processes().pages) process.kill(pid, 'SIGKILL')
     },
+    processes,
     async measure(seconds: number) {
       const pid = findPid(dataDir)
       if (!pid) throw new Error('the app process is gone')
@@ -177,6 +181,10 @@ export async function launchLinux({ app, link, env = {}, profile, args = ['--pai
       const body = (await r.json()) as { value: string }
       if (!r.ok) throw new Error(`WebDriver screenshot ${r.status}`)
       return Buffer.from(body.value, 'base64')
+    },
+    async answersDialog() {
+      const r = await fetch(`${base}/session/${session}/alert/accept`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })
+      if (!r.ok) throw new Error(`the dialog: ${r.status} ${await r.text()}`)
     },
     async actions(sources: unknown[]) {
       const r = await fetch(`${base}/session/${session}/actions`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ actions: sources }) })

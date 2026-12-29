@@ -102,6 +102,7 @@ final class Moves: NSObject {
 
   private func fingers(_ down: Int) {
     if down > 0, touch == nil {
+      vocorumTouched()
       touch = Move(kind: "touch", start: CACurrentMediaTime())
       run()
     } else if down == 0, let move = touch {
@@ -175,6 +176,9 @@ extension Moves: UIGestureRecognizerDelegate {
     true
   }
 }
+
+@_silgen_name("vocorum_touched")
+private func vocorumTouched()
 
 // Counts the fingers down and never recognises: it stays "possible" while any is down and fails when
 // the last is up, so it holds back no other recogniser and the page sees every touch as before.

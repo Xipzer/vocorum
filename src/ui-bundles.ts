@@ -45,7 +45,7 @@ const BUNDLE_STATUSES = new Set(['loaded', 'refused', 'fell-back'])
 // waited a day because the device key cannot be read (updates.rs); the hub is there again after more than three tries, with
 // how far they came (events.rs); the app itself ended in his hands (stay.rs); what it cost in a day (reports.rs); where it stood when iOS found it standing
 // still, or writing or working too much (Endings.swift); a page it fetched while nobody used it (night.rs).
-const SHELL_STATUSES = new Set(['page-lost', 'page-recovered', 'gave-up', 'process-failed', 'memory-warning', 'page-new', 'update-waits', 'reconnected', 'crash', 'sent-on', 'day', 'strain', 'still-picture', 'night'])
+const SHELL_STATUSES = new Set(['page-lost', 'page-recovered', 'gave-up', 'stood-still', 'process-failed', 'memory-warning', 'page-new', 'update-waits', 'reconnected', 'crash', 'sent-on', 'day', 'strain', 'still-picture', 'night'])
 // They say how long the app was in somebody's hands, and when.
 const OWNERS = new Set(['day', 'strain', 'still-picture', 'night'])
 // One comes each time he leaves the app or iOS wakes it, or many at once: for the log alone, or they would push out what the list is for.

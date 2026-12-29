@@ -124,6 +124,25 @@ pub mod call {
   }
 }
 
+/// He put a finger on the page (Moves.swift).
+#[cfg(target_os = "ios")]
+pub mod touch {
+  use std::sync::OnceLock;
+
+  static TOLD: OnceLock<Box<dyn Fn() + Send + Sync>> = OnceLock::new();
+
+  pub fn watch(told: impl Fn() + Send + Sync + 'static) {
+    let _ = TOLD.set(Box::new(told));
+  }
+
+  #[no_mangle]
+  extern "C" fn vocorum_touched() {
+    if let Some(told) = TOLD.get() {
+      told();
+    }
+  }
+}
+
 /// What the phone is connected over (NetworkPath.swift).
 #[cfg(target_os = "ios")]
 pub mod network {

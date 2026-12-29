@@ -36,6 +36,7 @@ mod full_rate;
 mod gives_way;
 mod ground;
 mod handed;
+mod hangs;
 mod line;
 #[cfg(target_os = "linux")]
 mod link_opener;
@@ -137,6 +138,7 @@ pub struct State {
   bundles: bundles::Bundles,
   // The page's process when the system ends it (page.rs), and what the app tells the hub of it (reports.rs).
   page: page::Page,
+  hangs: hangs::Hangs,
   #[cfg(target_os = "ios")]
   stay: stay::Stay,
   reports: reports::Reports,
@@ -545,6 +547,8 @@ fn page_made(window: &tauri::WebviewWindow) {
   zoom::restore(window);
   #[cfg(any(windows, target_os = "linux"))]
   page::watch(window);
+  #[cfg(target_os = "linux")]
+  hangs::watch(window);
   #[cfg(windows)]
   felt::watch(window);
   #[cfg(all(target_os = "macos", debug_assertions))]
@@ -1788,6 +1792,8 @@ pub fn run() {
       dock::watch(&handle);
       let home = shell.own();
       app.manage(shell);
+      #[cfg(any(target_os = "macos", target_os = "ios"))]
+      hangs::watch(&handle);
       #[cfg(desktop)]
       app.manage(screen::Screen::default());
       #[cfg(any(target_os = "macos", target_os = "linux"))]
