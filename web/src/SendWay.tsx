@@ -310,6 +310,9 @@ export function SendStrip({ channelId, busy, children, jobs = [], onJump, onEdit
     const watch = new MutationObserver(ease)
     watch.observe(el, { childList: true, subtree: true, characterData: true })
     follow.observe(el)
+    // Told of the panel's own height once a picture, before the list in it has the room at its foot that holds what was pressed
+    // (scroll-anchor.ts), and it is drawn with that. What stands deeper is told again in the same picture.
+    follow.observe(el.querySelector('.wait-sections') ?? el)
     return () => {
       watch.disconnect()
       follow.disconnect()

@@ -276,7 +276,10 @@ for (const [size, touch] of SIZES) test.skipIf(!ready)(`${size}: a part opens an
       await p.evaluate(() => {
         const w = window as unknown as { seen: number[][]; on: boolean }
         w.seen = []; w.on = true
-        const look = () => { const r = document.querySelector('.wait-panel')!.getBoundingClientRect(); w.seen.push([r.height, r.bottom, document.querySelector('.waiting-shells .fold-box')!.getBoundingClientRect().height, performance.now()]); if (w.on) requestAnimationFrame(look) }
+        // After the picture: before it the list has not made the room yet that holds what was pressed, and nobody sees it so.
+        const { port1, port2 } = new MessageChannel()
+        port1.onmessage = () => { const r = document.querySelector('.wait-panel')!.getBoundingClientRect(); w.seen.push([r.height, r.bottom, document.querySelector('.waiting-shells .fold-box')!.getBoundingClientRect().height, performance.now()]) }
+        const look = () => { port2.postMessage(0); if (w.on) requestAnimationFrame(look) }
         requestAnimationFrame(look)
       })
       await press(p, touch, /^Background shells/)
@@ -292,6 +295,36 @@ for (const [size, touch] of SIZES) test.skipIf(!ready)(`${size}: a part opens an
       const steps = seen.slice(from, from + on.length + 1).map(([, , , t], i) => t! - seen[from + i - 1]![3]!)
       if (Math.max(...steps) < 34) expect(on.length, `${way}, the longest frame ${Math.round(Math.max(...steps))} ms`).toBeGreaterThan(2)
     }
+  } finally { await p.context().close() }
+})
+
+// So it is for one whose phone or computer has much to do at that moment.
+for (const [size, touch] of SIZES) test.skipIf(!ready)(`${size}: a part that is folded in one picture leaves the panel as it stood, with what was pressed in its place`, async () => {
+  await has(PARTS, { queue: 2, shells: 4 })
+  const p = await at(size, touch, true)
+  try {
+    await opened(p, touch, 4)
+    await press(p, touch, /^Background shells/)
+    const box = p.locator('.waiting-shells .fold-box').first()
+    await expect.poll(() => box.getAttribute('data-rest')).not.toBeNull()
+    await atRest(p)
+    await p.addStyleTag({ content: '.fold-box { transition-duration: 1ms !important; }' })
+    const stands = () => p.evaluate(() => [document.querySelector('.wait-panel')!.getBoundingClientRect().height, document.querySelector('.waiting-shells')!.getBoundingClientRect().top])
+    await p.locator('.waiting-shells').getByRole('button', { name: /^Background shells/ }).scrollIntoViewIfNeeded()
+    await atRest(p)
+    const stood = await stands()
+    await p.evaluate(() => {
+      const w = window as unknown as { seen: number[][] }, { port1, port2 } = new MessageChannel()
+      w.seen = []
+      port1.onmessage = () => { w.seen.push([document.querySelector('.wait-panel')!.getBoundingClientRect().height, document.querySelector('.waiting-shells')!.getBoundingClientRect().top]) }
+      const look = () => { port2.postMessage(0); requestAnimationFrame(look) }
+      requestAnimationFrame(look)
+    })
+    await press(p, touch, /^Background shells/)
+    await expect.poll(() => box.evaluate((el) => el.firstElementChild!.childElementCount)).toBe(0)
+    await p.waitForTimeout(400)
+    const seen = await p.evaluate(() => (window as unknown as { seen: number[][] }).seen)
+    for (const i of [0, 1]) expect(Math.max(...seen.map((at) => Math.abs(at[i]! - stood[i]!))), i ? 'the heading' : 'the panel').toBeLessThan(1)
   } finally { await p.context().close() }
 })
 
