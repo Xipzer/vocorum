@@ -46,10 +46,11 @@ const MEANT: Array<[place: RegExp, px: number, why: string]> = [
   [/^beside (start|end) .* in div\.talk-screen$/, 4, 'a stage with round buttons, no card with rows'],
   [/^beside start svg\.flip in div\.wsp-grab-area$/, 4, 'the arrow to an older version stands before the title, with a finger’s room'],
   [/^beside start div\.selection-dock\.bulk-bar /, 4, 'the bar of picked rows is a card of its own over the list'],
-  [/^beside start \.footer-line > span in div\.composer-box$/, 4, 'words under the model, whose mark has a round ground'],
+  [/^beside start (\.footer-line > span|button\.tab) in div\.composer-box$/, 4, 'words under the model, whose mark has a round ground'],
   [/^beside (start|end) \.icon-button > svg in (aside\.side-panel\.channel-panel|div\.(footer|modal\.dock-dialog|settings-layer\.phone|sheet\.panel-sheet))$/, 6.3, 'the icon of a round button: its ground stands on the line, or its middle does'],
   [/^beside start button\.commands-tab\.on /, 6, 'a round tab, over rows with an icon'],
   [/^beside start \.wsl-scroll > h3 /, 3, 'over the pictures of its rows; the way out above them has an icon'],
+  [/^beside start \.icon-button > svg in div\.composer-box$/, 1.2, 'the sign of a command over the + of the box: each fills its square in its own way'],
   [/^beside (start|end) \.keys > span in div\.modal\.shortcuts$/, 4, 'the stroke between two keys stands where the first of them ends'],
   [/^beside start div\.panel-section\.notif-section in aside\.side-panel\.inbox-panel$/, 5.9, 'a heading of the Inbox, on the line of its rows and not of the tools'],
   // What lights under a mouse, a finger or a hold.

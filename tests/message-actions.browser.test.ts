@@ -161,7 +161,8 @@ test.skipIf(!ready)('a refused forward does not silently preselect that destinat
     await page.keyboard.press('Escape')
     await dialog.waitFor({ state: 'detached' })
     await forward()
-    expect(await dialog.getByLabel('Add an optional message').inputValue()).toBe('')
+    // What he wrote is there still; to whom is his to pick again.
+    expect(await dialog.getByLabel('Add an optional message').inputValue()).toBe('Original note')
     expect(await dialog.getByRole('option', { selected: true }).count()).toBe(0)
   } finally { await page.context().close() }
 }, 45_000)
