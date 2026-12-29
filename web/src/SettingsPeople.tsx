@@ -593,7 +593,7 @@ export function RolesPage({ state }: { state: HubState }) {
         {list.map((r) => <Fragment key={r.id}><RoleLine role={r} order={order} lead={dot(r)} note={says(r)} onHold={(at) => roleMenu(at, r)} onOpen={() => edit(r.id)} />{asks(r)}</Fragment>)}
         {ctx.everyone && <RoleLine role={ctx.everyone} order={order} name="@everyone" lead={<Icon name="members" size={26} />} note="The default for everyone on the server" onHold={(at) => roleMenu(at, ctx.everyone!)} onOpen={() => edit(ctx.guild.id)} />}
       </section>
-      {editor && <Behind title="Role" onBack={() => setEditing(null)}>{editor}</Behind>}
+      {editor && <Behind title="Role" of={editing!} onBack={() => setEditing(null)}>{editor}</Behind>}
       {menu && target && !ctx.checking && <Sheet spec={actions(target, menu.at)} opening={menu.at} onClose={() => setMenu(null)} />}
     </Page>
   )

@@ -15,6 +15,7 @@ import { scrollerOf } from './scroller.ts'
 import { focusNow, openerNow, useBackEntry } from './layers.ts'
 import { away } from './gesture.ts'
 import { motionAt } from './motion.ts'
+import { listen } from './perf.ts'
 import { ItemNote, useItemNote } from './item-note.ts'
 import { forever } from './notify.ts'
 import { store } from './store.ts'
@@ -237,12 +238,23 @@ export function ColourChoice({ target, label, value: saved, onSave, disabled, gr
  *  has one thing at its right, and what more there is to do stands on the page behind it (Behind). */
 export const PageRoom = createContext(true)
 export const useRoomy = () => useContext(PageRoom)
-/** What the parts of a page hold (useKept), kept by the settings that page is in (Settings.tsx, Shell). `drawn`: how the page is
- *  drawn now, in a dialog, a window of its own, or a phone's with room or without. */
+/** What the parts of a page hold (useKept), kept by the settings that page is in (Settings.tsx, Shell). */
 export class Held {
-  drawn = ''
   values = new Map<string, unknown>()
+  /** How far he was in the pages behind its rows (Behind). */
+  places = new Map<string, number>()
+  /** It is drawn another way just now: what is open in it comes along, and nobody pressed anything. */
+  turned = false
+  private way = ''
   private told = new Set<() => void>()
+  /** How the page is drawn: in a dialog, a window of its own, or a phone's with room or without. */
+  get drawn() { return this.way }
+  set drawn(way: string) {
+    if (way === this.way) return
+    this.turned = this.way !== ''
+    this.way = way
+    setTimeout(() => { this.turned = false })
+  }
   hear = (tell: () => void) => { this.told.add(tell); return () => void this.told.delete(tell) }
   put(id: string, value: unknown) { this.values.set(id, value); for (const tell of [...this.told]) tell() }
 }
@@ -258,6 +270,40 @@ export function useKept<T>(id: string, first: T | (() => T)): [T, (next: SetStat
     return () => { if (held.drawn === drawn) held.values.delete(id) }
   }, [held, roomy, id])
   return [value, (next) => held.put(id, next instanceof Function ? next(read()) : next)]
+}
+/** Keeps the place he had, `want`, on a page that is drawn again: it can be shorter still, as a list that is read again on the way in
+ *  comes after it. Kept until it is reached or he moves the page himself: a touch, a wheel, a key, or a scroll from anything else, as a
+ *  screen reader's. From then on his own scrolls are his place, which `read` hears. */
+export function keepPlace(content: HTMLElement, want: number, read: (top: number) => void) {
+  const moves = ['pointerdown', 'wheel', 'keydown', 'touchstart'] as const
+  let keeping = true, set = -1, wide = content.clientWidth
+  const place = () => {
+    content.scrollTop = want
+    set = content.scrollTop
+    if (set >= want - 1) stop()
+  }
+  const growing = new MutationObserver(place)
+  const timer = window.setTimeout(() => stop(), 10_000)
+  function stop() {
+    if (!keeping) return
+    keeping = false
+    growing.disconnect()
+    clearTimeout(timer)
+    for (const type of moves) document.removeEventListener(type, stop, true)
+  }
+  const unlisten = listen(content, 'scroll', () => {
+    // With another width it is the layout that changes under him (the phone is turned), not he who scrolls.
+    if (content.clientWidth !== wide) return void (wide = content.clientWidth)
+    const top = content.scrollTop
+    // The keeping's own move, or the browser holding it to a shorter page.
+    if (keeping && (Math.abs(top - set) <= 1 || (top >= content.scrollHeight - content.clientHeight - 1 && set >= top))) return
+    stop()
+    read(top)
+  }, { passive: true })
+  growing.observe(content, { childList: true, subtree: true })
+  for (const type of moves) document.addEventListener(type, stop, true)
+  place()
+  return () => { stop(); unlisten() }
 }
 /** Whether the page behind a row is open: after a turn there and back it is there again, as it is after an update that ended this page. */
 export function usePageOpen(id: string): [boolean, (open: boolean) => void] {
@@ -340,9 +386,11 @@ export const BehindAt = createContext<HTMLElement | null>(null)
 const taken = new WeakMap<Element, () => void>()
 export const takeBehind = (page: Element) => taken.get(page)?.()
 /** The page behind a row. What it lies over keeps its place, and gives way beneath it; Back takes it off again. */
-export function Behind({ title, root, onBack, children }: { title: string; /** Settings opened on it: it comes with the page it lies over, not after it. */ root?: boolean; onBack: () => void; children: ReactNode }) {
-  // The page before this one ended for an update as he read here: it stands there again at once, where he was in it.
-  const at = useContext(BehindAt), [again] = useState(cameBack), [came] = useState(root || again !== null)
+export function Behind({ title, of, root, onBack, children }: { title: string; /** Which one it is about, where he can open another while the phone lies on its side. */ of?: string; /** Settings opened on it: it comes with the page it lies over, not after it. */ root?: boolean; onBack: () => void; children: ReactNode }) {
+  const at = useContext(BehindAt), held = useContext(PageHolds), which = `${title} ${of ?? ''}`
+  // He had it open before: the page before this one ended for an update, or the phone was turned and turned back. It stands there again
+  // at once, where he was in it.
+  const [again] = useState(() => cameBack?.read ?? (held?.turned ? held.places.get(which) ?? 0 : null)), [came] = useState(root || again !== null)
   const page = useRef<HTMLDivElement>(null)
   // What its own rows have behind them comes after it, also as both come at once (a phone turned back): over it, and one step further.
   const [there, setThere] = useState(false)
@@ -369,9 +417,15 @@ export function Behind({ title, root, onBack, children }: { title: string; /** S
       if (opener?.isConnected) opener.focus({ preventScroll: true })
     }
     own.querySelector('button')?.focus({ preventScroll: true })
-    if (again) own.querySelector('.settings-content')!.scrollTop = again.read
+    const drawn = held?.drawn, read = (top: number) => held?.places.set(which, top)
+    read(again ?? 0)
+    const left = keepPlace(own.querySelector<HTMLElement>('.settings-content')!, again ?? 0, read)
     taken.set(own, () => { swiped.current = true; entry.back() })
-    return () => uncover.current(false)
+    return () => {
+      left()
+      if (held?.drawn === drawn) held?.places.delete(which)
+      uncover.current(false)
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [at])
   return at && createPortal(

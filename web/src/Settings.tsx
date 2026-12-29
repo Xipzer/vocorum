@@ -60,7 +60,7 @@ import { ageIn, clock, clockSeconds, dayMonth, leave, machineLabel, motion, plai
 import { LIFECYCLE_NOTE, LIFECYCLE_TEXT, wasTitle } from './thread-names.ts'
 import { unheardWords } from './unheard.ts'
 import { AppLock, canLock } from './AppLock.tsx'
-import { Act, Behind, BehindAt, Held, PageHolds, IMAGE_LIMIT, PictureEdit, takeBehind, Thing, ThingSign, useRoomy, ColourChoice, currentGuild, Feedback, Group, hex, Item, message, mutedText, Page, PageHead, PageRoom, Radios, Slider, Switch, TextSetting, useFeedback } from './SettingsKit.tsx'
+import { Act, Behind, BehindAt, Held, keepPlace, PageHolds, IMAGE_LIMIT, PictureEdit, takeBehind, Thing, ThingSign, useRoomy, ColourChoice, currentGuild, Feedback, Group, hex, Item, message, mutedText, Page, PageHead, PageRoom, Radios, Slider, Switch, TextSetting, useFeedback } from './SettingsKit.tsx'
 import { Confirm } from './Confirm.tsx'
 import { NotLoaded } from './NotLoaded.tsx'
 import { openTimeline } from './usage/state.ts'
@@ -242,50 +242,10 @@ function Shell({ label, groups, beside = [], section, onSection, title, onClose,
     if (section && content) positions.current.set(section, content.scrollTop)
     goesFromHere(() => flushSync(() => onSection(null)))
   }
-  // A page that reads its list again on the way in (Devices) is drawn before the list is back: his
-  // place is kept for it as it arrives, until it is reached or he moves the page himself (a touch, a
-  // wheel, a key, or a scroll from anything else, as a screen reader's). His own scrolls are his place
-  // from then on, so turning the phone (out of the stack and back) returns to where he was reading.
+  // Turned out of the stack and back, the phone returns to where he was reading, as Back and in again does.
   useLayoutEffect(() => {
-    if (!phone || !section) return
-    const content = body()
-    if (!content) return
-    const want = positions.current.get(section) ?? 0
-    const moves = ['pointerdown', 'wheel', 'keydown', 'touchstart'] as const
-    let keeping = true
-    let set = -1
-    const max = () => content.scrollHeight - content.clientHeight
-    const place = () => {
-      content.scrollTop = want
-      set = content.scrollTop
-      if (set >= want - 1) stop()
-    }
-    const growing = new MutationObserver(place)
-    const timer = window.setTimeout(() => stop(), 10_000)
-    function stop() {
-      if (!keeping) return
-      keeping = false
-      growing.disconnect()
-      clearTimeout(timer)
-      for (const type of moves) document.removeEventListener(type, stop, true)
-    }
-    const scrolled = () => {
-      // A width past the phone's is the layout changing under him, not him.
-      if (!isPhone()) return
-      const top = content.scrollTop
-      // The keeping's own move, or the browser holding it to a shorter page.
-      if (keeping && (Math.abs(top - set) <= 1 || (top >= max() - 1 && set >= top))) return
-      stop()
-      positions.current.set(section, top)
-    }
-    growing.observe(content, { childList: true, subtree: true })
-    for (const type of moves) document.addEventListener(type, stop, true)
-    const unlisten = listen(content, 'scroll', scrolled, { passive: true })
-    place()
-    return () => {
-      stop()
-      unlisten()
-    }
+    const content = phone && section ? body() : null
+    if (content) return keepPlace(content, positions.current.get(section!) ?? 0, (top) => positions.current.set(section!, top))
   }, [phone, section])
   const pageEntry = useBackEntry(stacked, returnToList)
   const [inner, setInner] = useState<string | null>(null)

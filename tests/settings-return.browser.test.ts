@@ -1,5 +1,6 @@
 // Phones: Back from a Settings page and in again comes back where he was on it, also on a page
 // whose list is read again on the way in and arrives after the page is drawn.
+import type { Locator } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { atRest, backToList, ready, startFold, type Fold } from './fold-kit.ts'
 import { hubGap } from './hub-gap.ts'
@@ -193,6 +194,56 @@ test.skipIf(!ready)('turning the phone keeps the code he made and the name he ty
     await expect.poll(titles).toEqual(['Add a device'])
     await code(2).waitFor()
     expect(made).toBe(2)
+  } finally { await p.context().close() }
+}, 60_000)
+
+// On its side a phone has the room for what stood on those pages, a window made wide is a computer's: they are drawn anew both times.
+// (A window he makes narrow again has a phone's page with that room on the way.)
+const UPRIGHT = { width: 390, height: 460 }
+for (const [what, screen, there, back] of [['the phone', 'phone', { width: 844, height: 390 }, [UPRIGHT]], ['a narrow window', 'desktop', { width: 1280, height: 800 }, [{ width: 720, height: 700 }, UPRIGHT]]] as const)
+test.skipIf(!ready)(`turning ${what} and back has the pages behind a row again at once, each where he was in it; one he opens anew begins at its top`, async () => {
+  const p = await f.page(screen), over = p.locator('.settings-behind > .behind'), press = async (what: Locator) => { if (screen === 'phone') await what.tap(); else await what.click() }
+  // How far each is, and what brought the one on top.
+  const read = () => over.evaluateAll((pages) => ({ tops: pages.map((page) => Math.round(page.querySelector('.settings-content')!.scrollTop)), titles: pages.map((page) => page.querySelector('h1')!.textContent), came: pages.length ? getComputedStyle(pages.at(-1)!).animationName : '' }))
+  // Nearly to its end.
+  const down = (page: Locator) => expect.poll(() => page.locator('.settings-content').evaluate((el) => { el.scrollTop = el.scrollHeight - el.clientHeight - 8; return el.scrollTop })).toBeGreaterThan(20)
+  await p.route('**/client/devices/pair', (r) => r.fulfill({ json: { id: 'c1', places: 1, taken: [], code: 'K7M2Q1', expires_at: Date.now() + 600_000, hub: null, qr: `http://203.0.113.7:47080/?code=ABCDEFGHJK&h=lighthouse.example.com&p=47443&fp=${'ab12'.repeat(16)}`, app_link: null, downloads: [] } }))
+  await p.route('**/client/codes/*', (r) => r.fulfill({ json: { open: true, taken: [], places: 1 } }))
+  try {
+    await p.emulateMedia({ reducedMotion: 'no-preference' })
+    await f.go(p, `#/c/${f.demo.kimaki.id}`)
+    if (screen === 'phone') {
+      await backToList(p)
+      await p.locator('.user-panel-me').tap()
+      await p.locator('.profile-dock button').tap()
+      await p.locator('.settings-phone-row', { hasText: /^Devices$/ }).tap()
+    } else {
+      await p.locator('.user-audio').getByRole('button', { name: 'Open settings' }).click()
+      await p.locator('.settings-nav-item', { hasText: /^Devices$/ }).click()
+    }
+    await p.setViewportSize(UPRIGHT)
+    await press(p.locator('.settings-layer.phone').getByRole('button', { name: 'Add a device' }))
+    await press(over.getByRole('button', { name: 'Make a code' }))
+    await over.getByText('K7M 2Q1', { exact: true }).waitFor()
+    await atRest(p)
+    await down(over)
+    await press(over.getByRole('button', { name: 'Advanced setup' }))
+    await expect.poll(async () => (await read()).titles).toHaveLength(2)
+    await atRest(p)
+    await down(over.last())
+    await p.waitForTimeout(200)
+    const { tops } = await read()
+    expect(Math.min(...tops)).toBeGreaterThan(20)
+    await p.setViewportSize(there)
+    await over.first().waitFor({ state: 'detached' })
+    await p.waitForTimeout(200)
+    for (const size of back) { await p.setViewportSize(size); await p.waitForTimeout(200) }
+    await expect.poll(read).toEqual({ tops, titles: ['Add a device', 'Advanced setup'], came: 'none' })
+    await atRest(p)
+    await press(over.last().getByRole('button', { name: 'Back', exact: true }))
+    await expect.poll(async () => (await read()).tops).toEqual([tops[0]])
+    await press(over.getByRole('button', { name: 'Advanced setup' }))
+    await expect.poll(read).toEqual({ tops: [tops[0], 0], titles: ['Add a device', 'Advanced setup'], came: 'settings-page-in' })
   } finally { await p.context().close() }
 }, 60_000)
 
