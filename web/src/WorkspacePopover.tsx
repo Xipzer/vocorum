@@ -683,7 +683,7 @@ const Popover = memo(function Popover({ channelId, ctx, leaves = false, onGone, 
       {item ? (
         <Failsafe of={`${item.id}@${v}`} instead={() => <>{head(null)}<div className="wsp-body"><NotLoaded>This could not be shown.</NotLoaded></div></>}>
         {item.output ? (
-          <FileFrame key={`${item.id}:${item.output.kind}`} output={item.output} positions={positions} v={v} ctx={ctx} onV={(nv) => show(item, nv, false)} onJump={(m) => onJump(channelId, m.id)} head={head} covered={covered} onAsk={(a) => { if (box.current?.contains(document.activeElement)) box.current.focus({ preventScroll: true }); setAsked(new Set(asked).add(a.id)) }} />
+          <FileFrame key={`${item.id}:${item.output.kind}`} output={item.output} positions={positions} v={v} ctx={ctx} onV={(nv) => show(item, nv, false)} onJump={(m) => onJump(channelId, m.id)} onCompose={() => (phone ? close() : setMode('panel'))} head={head} covered={covered} onAsk={(a) => { if (box.current?.contains(document.activeElement)) box.current.focus({ preventScroll: true }); setAsked(new Set(asked).add(a.id)) }} />
         ) : item.hub!.site ? (
           <SiteFrame key={item.id} thread={channelId} item={item.hub!} onCompose={() => (phone ? rests(0) : setMode('panel'))} head={head} />
         ) : item.hub!.kind === 'email' ? (
@@ -714,7 +714,7 @@ const Popover = memo(function Popover({ channelId, ctx, leaves = false, onGone, 
 // asks for it: the Workspace opens on the thread's newest file by itself, and that is no asking.
 // Covered, its viewer is not there at all, so nothing of the file is drawn, linked or fetched, and the
 // header keeps only the way to its other versions. Each version is asked for by itself.
-type FrameProps = { output: Output; positions: Map<string, number>; v: number; ctx: MarkdownContext; onV: (v: number) => void; onJump: (m: Message) => void; head: (tools: ReactNode) => ReactNode; covered: (a: Attachment) => boolean }
+type FrameProps = { output: Output; positions: Map<string, number>; v: number; ctx: MarkdownContext; onV: (v: number) => void; onJump: (m: Message) => void; onCompose: () => void; head: (tools: ReactNode) => ReactNode; covered: (a: Attachment) => boolean }
 function FileFrame({ onAsk, ...frame }: FrameProps & { onAsk: (a: Attachment) => void }) {
   const file = frame.output.versions[Math.min(frame.v, frame.output.versions.length - 1)]!.attachment
   if (!frame.covered(file)) return <Frame {...frame} />
@@ -731,8 +731,8 @@ function FileFrame({ onAsk, ...frame }: FrameProps & { onAsk: (a: Attachment) =>
 
 // One item: its viewer's tools in the header, its body below. Its source and compare switches start
 // afresh with each item.
-function Frame({ output, positions, v, ctx, onV, onJump, head, covered }: FrameProps) {
-  const look = useLook({ output, positions, v, ctx, onV, onJump, covered })
+function Frame({ output, positions, v, ctx, onV, onJump, onCompose, head, covered }: FrameProps) {
+  const look = useLook({ output, positions, v, ctx, onV, onJump, onCompose, covered })
   return (
     <>
       {head(look.tools)}

@@ -241,7 +241,7 @@ test.skipIf(!behaviour)('an address in a text file can be pressed, in the chat a
     await expect.poll(() => card('call.js').locator('pre').innerText()).toContain('fetch(')
     expect(await card('call.js').locator('pre a').count()).toBe(0)
     await f.go(p, `#/c/${work.id}?w=steps`)
-    await expect.poll(() => p.locator('pre.look-code').innerText()).toBe(words)
+    await expect.poll(() => p.locator('pre.look-code code').textContent()).toBe(`${words}\n`)
     expect(await p.locator('pre.look-code a').getAttribute('href')).toBe('https://example.com/add?id=7&scope=bot')
     if (process.env['LOOK']) await p.screenshot({ path: `${process.env['LOOK']}/text-link-${engine}.png` })
   } finally { await p.context().close() }

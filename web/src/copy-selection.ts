@@ -149,7 +149,7 @@ function reader(range: Range) {
   const code = (el: Element): Piece => {
     const texts = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
     let text = ''
-    while (texts.nextNode()) if (lit(texts.currentNode)) text += letters(texts.currentNode as Text)
+    while (texts.nextNode()) if (lit(texts.currentNode) && !texts.currentNode.parentElement!.closest('.diff-named')) text += letters(texts.currentNode as Text)
     const said = words(text)
     return { ...said, html: `<pre><code>${escaped(text)}</code></pre>`, ...(!text.includes('\n') && { alone: tagged('code', said) }) }
   }

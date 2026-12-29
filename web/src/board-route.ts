@@ -62,7 +62,22 @@ export const workspaceDepth = (): number => history.state?.vocorumWs ?? 0
 
 // "Open in Workspace" on an attachment in the chat: App opens the Workspace on its thread at it.
 export const WORKSPACE_OPEN = 'vocorum:workspace-open'
-export const openInWorkspace = (attachment: string) => window.dispatchEvent(new CustomEvent(WORKSPACE_OPEN, { detail: { attachment } }))
+/** `line`: the line of it he is to see (CodeText.tsx takes it). */
+export const openInWorkspace = (attachment: string, line?: number) => {
+  asked = line === undefined ? null : { attachment, line }
+  window.dispatchEvent(new CustomEvent(WORKSPACE_OPEN, { detail: { attachment } }))
+  if (asked) window.dispatchEvent(new Event(LINE_ASKED))
+}
+/** Told too where the file is open already. */
+export const LINE_ASKED = 'vocorum:line-asked'
+let asked: { attachment: string; line: number } | null = null
+/** The line asked for in this file, once. */
+export function takeLine(attachment: string): number | undefined {
+  if (asked?.attachment !== attachment) return undefined
+  const { line } = asked
+  asked = null
+  return line
+}
 // "Open" on the card of something an agent published: the Workspace of its thread, at the version the card names.
 /** A site an agent launched, from a list outside its thread (Services): its thread, its Workspace open at it. */
 export const openSiteInWorkspace = (thread: string, item: string) => window.dispatchEvent(new CustomEvent(WORKSPACE_OPEN, { detail: { thread, item } }))

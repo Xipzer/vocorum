@@ -3,6 +3,7 @@
 // Discord's ```ansi (terminal escape colours) and ```diff.
 
 import type { ReactNode } from 'react'
+import { diffLines, type DiffLine } from './code-lines.ts'
 
 type Kind = 'kw' | 'str' | 'num' | 'com' | 'fn' | 'type' | 'prop' | 'op' | 'lit' | 'tag' | 'attr'
 type Rule = [RegExp, Kind | ((m: RegExpExecArray) => Kind | null)]
@@ -119,17 +120,26 @@ function ansi(code: string): ReactNode[] {
   return out
 }
 
-// ```diff: added lines green, removed red, hunk headers dim.
+// ```diff: added lines green, removed red, hunk headers dim. The four lines git writes about a file are drawn as one: its name,
+// and how much of it changed.
 function diff(code: string): ReactNode[] {
-  return code.split('\n').map((line, i) => {
-    const kind = /^\+(?!\+\+)/.test(line) ? 'add' : /^-(?!--)/.test(line) ? 'del' : /^@@/.test(line) ? 'hunk' : 'ctx'
-    return (
-      <span key={i} className={`diff-line diff-${kind}`}>
-        {line || ' '}
-      </span>
-    )
+  const lines = code.split('\n')
+  return diffLines(lines).map((at, i) => {
+    const line = `${lines[i]}${i < lines.length - 1 ? '\n' : ''}`
+    return at.kind === 'head' ? <DiffRaw key={i}>{line}</DiffRaw> : at.kind === 'file' ? (
+      <span key={i} className="diff-line diff-file"><DiffRaw>{line}</DiffRaw><DiffName at={at} /></span>
+    ) : <span key={i} className={`diff-line diff-${at.kind}`}>{line}</span>
   })
 }
+/** Git's own words, without a size: a change that is selected and copied can still be applied. */
+export const DiffRaw = ({ children }: { children: string }) => <span className="diff-raw">{children}</span>
+/** What is drawn in their place, and is no part of the change. */
+export const DiffName = ({ at }: { at: DiffLine }) => (
+  <span className="diff-named">
+    <b dir="ltr">{at.name}</b>{' '}
+    <span className="diff-count num">{at.add! > 0 && <i className="diff-more">+{at.add}</i>}{at.del! > 0 && <i className="diff-less">−{at.del}</i>}</span>
+  </span>
+)
 
 // A log: the time at a line's start faint, a problem's line in its colour, as the Logs view has them.
 // Only a level written as one counts ("ERROR", "[warn]", "level=error", "TypeError:"), not the word in a sentence

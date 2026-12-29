@@ -217,6 +217,56 @@ pre.look-code {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+/* A file line by line (CodeText.tsx): the number stands beside its line, and what is wrapped goes on under the words. */
+pre.code-text {
+  --gutter: calc(var(--digits) * 1ch + 20px);
+  position: relative;
+  padding: 8px 0 24px;
+}
+.code-letter { position: absolute; visibility: hidden; }
+.code-part {
+  content-visibility: auto;
+  padding: 0 12px 0 var(--gutter);
+}
+.code-part > * {
+  position: relative;
+  margin: 0 -12px 0 calc(-1 * var(--gutter));
+  padding: 0 12px 0 var(--gutter);
+}
+.code-line::before {
+  content: attr(data-n);
+  position: absolute;
+  left: 0;
+  width: calc(var(--gutter) - 12px);
+  text-align: right;
+  color: var(--code-com);
+  cursor: pointer;
+}
+.code-file {
+  margin-top: 16px;
+  padding: 8px 12px;
+  border-top: 1px solid var(--line-card);
+}
+.code-file > .diff-named {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+.code-part:first-of-type > .code-file:first-child { margin-top: 0; border-top: 0; }
+.code-line[data-led] { background: rgb(var(--accent-rgb) / 0.16); }
+.code-line[data-led]::before { color: var(--accent-text); }
+.look-body > .code-find {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--bg-1);
+  border-bottom: 1px solid var(--line-card);
+}
+.look-filter.code-find > label { flex: 1; }
+.upside { rotate: 180deg; }
+.code-text::highlight(code-find), .code-text *::highlight(code-find) { background-color: rgb(var(--accent-rgb) / 0.3); }
+.code-text::highlight(code-found), .code-text *::highlight(code-found) { background-color: var(--accent); color: var(--on-accent); }
 /* What a table shows of itself: a field over it, and how many rows are left. */
 .look-filter {
   flex: none;
@@ -239,6 +289,10 @@ pre.look-code {
   background: var(--bg-3);
   color: var(--text-muted);
 }
+.look-filter > label:focus-within {
+  outline: 2px solid var(--accent-mark);
+}
+.look-filter input:focus-visible { outline: none; }
 .look-filter > label > svg {
   flex: none;
 }

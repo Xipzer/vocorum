@@ -29,6 +29,16 @@ afterAll(async () => { if (behaviour) await f.stop() })
 const card = (p: Page, name: string) => p.locator(`#m-${ids[name]}`)
 const pop = (p: Page) => p.locator('.workspace-pop')
 
+/** The line at the top of what is read. */
+const atTop = (p: Page) => pop(p).locator('.look-body').evaluate((el) => {
+  const top = el.getBoundingClientRect().top + 60
+  return Number([...el.querySelectorAll<HTMLElement>('.code-line')].find((one) => one.getBoundingClientRect().bottom > top)?.dataset['n'] ?? 0)
+})
+const middle = (p: Page, n: number) => pop(p).evaluate((el, n) => {
+  const body = el.querySelector('.look-body')!.getBoundingClientRect(), line = el.querySelector(`.code-line[data-n="${n}"]`)?.getBoundingClientRect()
+  return line ? Math.abs((line.top + line.bottom - body.top - body.bottom) / 2) : 9999
+}, n)
+
 for (const [device, size, app] of [
   ['a phone', { width: 440, height: 956 }, { ios: true, touch: true }],
   ['a computer', { width: 1440, height: 900 }, {}],
@@ -40,7 +50,7 @@ for (const [device, size, app] of [
       await card(p, name).getByRole('button', { name, exact: true }).click()
       await pop(p).locator('pre.look-code').waitFor()
       expect(await pop(p).locator('.look-name').innerText()).toBe(name)
-      expect(await pop(p).locator('pre.look-code').innerText()).toContain(last)
+      expect(await pop(p).locator('pre.look-code').textContent()).toContain(last)
     }
     await f.go(p, `#/c/${chat}`)
     await expect.poll(() => card(p, 'windows.txt').locator('pre').innerText()).toBe('Pier 4 is shut')
@@ -59,15 +69,123 @@ test.skipIf(!behaviour)('a tab is two letters wide on a phone and four on a comp
   }
 }, 60_000)
 
+test.skipIf(!behaviour)('a path that names a file of the chat opens it at its line; any other path stays words', async () => {
+  const p = await f.page({ width: 440, height: 956 }, { theme: 'onyx' }, { ios: true, touch: true })
+  try {
+    const thread = await f.demo.kimaki.threads.fetch(chat)
+    const said = await thread!.send('It is in `docs/harbour.log:2041`, and src/timetable.ts:12 calls it. Not `src/other.ts:7`.')
+    await f.go(p, `#/c/${chat}`)
+    const links = p.locator(`#m-${said.id} .file-path`)
+    await expect.poll(() => links.allInnerTexts(), { timeout: 10_000 }).toEqual(['docs/harbour.log:2041', 'src/timetable.ts:12'])
+    await links.first().click()
+    await expect.poll(() => middle(p, 2041), { timeout: 10_000 }).toBeLessThan(12)
+    expect(await pop(p).locator('.code-line[data-led]').getAttribute('data-n')).toBe('2041')
+  } finally { await p.context().close() }
+}, 60_000)
+
+test.skipIf(!behaviour)('what is selected over the parts of a file is copied as it is written, without the numbers', async () => {
+  const p = await f.page({ width: 1440, height: 900 }, { theme: 'onyx' })
+  try {
+    await f.go(p, `#/c/${chat}`)
+    await card(p, 'harbour.log').getByRole('button', { name: 'harbour.log', exact: true }).click()
+    await pop(p).locator('.code-line').first().waitFor()
+    const copied = await pop(p).locator('pre.look-code code').evaluate((el) => {
+      const range = new Range(), selection = getSelection()!
+      range.selectNodeContents(el)
+      selection.removeAllRanges()
+      selection.addRange(range)
+      return selection.toString()
+    })
+    expect(copied.trim() === lines(3000).trim()).toBe(true)
+  } finally { await p.context().close() }
+}, 60_000)
+
 test.skipIf(!behaviour)('on a phone the words of a file and of a report can be selected, the buttons around them not', async () => {
   const p = await f.page({ width: 440, height: 956 }, { theme: 'onyx' }, { ios: true, touch: true })
   const may = (selector: string) => pop(p).locator(selector).first().evaluate((el) => { const of = getComputedStyle(el); return of.getPropertyValue('-webkit-user-select') || of.userSelect })
   try {
-    for (const [name, words] of [['harbour.log', 'pre.look-code'], ['report.md', '.markdown']] as const) {
+    for (const [name, words] of [['harbour.log', '.code-line'], ['report.md', '.markdown']] as const) {
       await f.go(p, `#/c/${chat}`)
       await card(p, name).getByRole('button', { name, exact: true }).click()
       await pop(p).locator(words).first().waitFor()
       expect([await may(words), await may('.wsp-title')]).toEqual(['text', 'none'])
+    }
+  } finally { await p.context().close() }
+}, 60_000)
+
+test.skipIf(!behaviour)('a file is found in, a line is asked about, and he comes back to where he was', async () => {
+  const p = await f.page({ width: 1440, height: 900 }, { theme: 'onyx' })
+  try {
+    await f.go(p, `#/c/${chat}`)
+    const open = () => card(p, 'harbour.log').getByRole('button', { name: 'harbour.log', exact: true }).click()
+    await open()
+    await pop(p).getByRole('button', { name: 'Find in this file' }).click()
+    const field = p.getByRole('searchbox', { name: 'Find in this file' })
+    await field.fill('LEAVE(29')
+    await expect.poll(() => p.locator('.code-find [role=status]').innerText()).toBe('1 of 111')
+    await expect.poll(() => middle(p, 29), { timeout: 5000 }).toBeLessThan(400)
+    await field.press('Shift+Enter')
+    await expect.poll(() => p.locator('.code-find [role=status]').innerText()).toBe('111 of 111')
+    await expect.poll(() => middle(p, 2999), { timeout: 5000 }).toBeLessThan(450)
+    await field.fill('leave(1500,')
+    await expect.poll(() => middle(p, 1500), { timeout: 5000 }).toBeLessThan(12)
+    // Its number: what can be done with this one line.
+    await pop(p).locator('.code-line[data-n="1500"]').click({ position: { x: 12, y: 8 } })
+    await p.getByText('Ask About This Line').click()
+    await expect.poll(() => p.locator('.composer textarea').inputValue()).toMatch(/^`harbour\.log:1500` `leave\(1500, /)
+    const was = await atTop(p)
+    await pop(p).getByRole('button', { name: 'Close' }).click()
+    await pop(p).waitFor({ state: 'detached' })
+    await open()
+    await expect.poll(async () => Math.abs((await atTop(p)) - was), { timeout: 5000 }).toBeLessThan(4)
+  } finally { await p.context().close() }
+}, 90_000)
+
+test.skipIf(!behaviour)('a change is copied as git wrote it, from the chat and from the file: head lines whole, nothing of what is drawn over them', async () => {
+  const change = ['diff --git a/src/pier.ts b/src/pier.ts', 'index 1f2e3d4..5a6b7c8 100644', '--- a/src/pier.ts', '+++ b/src/pier.ts', '@@ -1,3 +1,4 @@', ' const pier = 4', '-early()', '+late()', '+', ' done()',
+    'diff --git a/old.ts b/old.ts', 'deleted file mode 100644', 'index 1f2e3d4..0000000', '--- a/old.ts', '+++ /dev/null', '@@ -1 +0,0 @@', '-gone'].join('\n')
+  const thread = await f.demo.kimaki.threads.create({ name: 'The change' })
+  const said = await thread.send(`\`\`\`diff\n${change}\n\`\`\``), sent = await thread.send({ files: [new AttachmentBuilder(Buffer.from(`${change}\n`), { name: 'pier.diff' })] })
+  await f.hub.sessions.recompute(thread.id)
+  const p = await f.page({ width: 1440, height: 900 }, { theme: 'onyx' })
+  // What a copy puts on the clipboard: the app's own words where it writes them, else the browser's.
+  const copied = (selector: string) => p.locator(selector).evaluate((el) => {
+    const range = new Range(), selection = getSelection()!, data = new DataTransfer()
+    range.selectNodeContents(el)
+    selection.removeAllRanges()
+    selection.addRange(range)
+    document.body.dispatchEvent(new ClipboardEvent('copy', { clipboardData: data, bubbles: true, cancelable: true }))
+    return data.getData('text/plain') || selection.toString()
+  })
+  try {
+    await f.go(p, `#/c/${thread.id}`)
+    await p.locator(`#m-${said.id} .diff-named`).first().waitFor()
+    expect((await p.locator(`#m-${said.id} .diff-named`).allInnerTexts()).map((words) => words.trim().split(/\s+/).join(' '))).toEqual(['src/pier.ts +2 −1', 'old.ts −1'])
+    expect((await copied(`#m-${said.id} .codeblock code`)).trimEnd()).toBe(change)
+    await p.locator(`#m-${sent.id}`).getByRole('button', { name: 'pier.diff', exact: true }).click()
+    await pop(p).locator('.code-line').first().waitFor()
+    expect((await copied('.workspace-pop pre.look-code code')).trimEnd()).toBe(change)
+    // And no line of it takes room for what is not seen.
+    expect(await pop(p).locator('.diff-raw').evaluateAll((all) => Math.max(...all.map((el) => el.getBoundingClientRect().height)))).toBe(0)
+  } finally { await p.context().close() }
+}, 60_000)
+
+test.skipIf(!behaviour)('of two files of one name a path means the one that was there when it was written', async () => {
+  const thread = await f.demo.kimaki.threads.create({ name: 'Two reports' })
+  const file = (words: string) => ({ files: [new AttachmentBuilder(Buffer.from(words), { name: 'plan.txt' })] })
+  const before = await thread.send('First `plan.txt` comes.')
+  await thread.send(file('The first plan'))
+  const between = await thread.send('See `plan.txt`.')
+  await thread.send(file('The second plan'))
+  const last = await thread.send('Now see `plan.txt`.')
+  await f.hub.sessions.recompute(thread.id)
+  const p = await f.page({ width: 1440, height: 900 }, { theme: 'onyx' })
+  try {
+    // Nothing of that name was there yet: the one its writer sends right after.
+    for (const [message, words] of [[before, 'The first plan'], [between, 'The first plan'], [last, 'The second plan']] as const) {
+      await f.go(p, `#/c/${thread.id}`)
+      await p.locator(`#m-${message.id} .file-path`).click()
+      await expect.poll(() => pop(p).locator('pre.look-code code').textContent(), { timeout: 5000 }).toBe(`${words}\n`)
     }
   } finally { await p.context().close() }
 }, 60_000)

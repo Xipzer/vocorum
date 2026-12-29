@@ -34,6 +34,7 @@ import { shareOrigin } from './native.ts'
 import { chatLink } from '../../src/chat-link.ts'
 import { helpLink } from '../../src/help/link.ts'
 import { every } from './seconds.ts'
+import { FilePath } from './FilePath.tsx'
 import { commandIntoBox } from './message-box.ts'
 import { signsOf } from '../../src/signs.ts'
 
@@ -194,6 +195,11 @@ export const FileWords = memo(function FileWords({ lang, text }: { lang: string;
   const words = typeof drawn === 'string' && drawn.length <= 60_000 ? withLinks(drawn, (part) => part) : drawn
   return covered.values.length ? <Values.Provider value={covered.values}>{withHidden(words)}</Values.Provider> : words
 })
+/** The same for the reader of a file (CodeText.tsx), which draws it part by part: what is covered is found in the whole. */
+export const drawnCode = (lang: string, part: string) => {
+  const drawn = highlight(lang, part)
+  return withHidden(typeof drawn === 'string' ? withLinks(drawn, (words) => words) : drawn)
+}
 const PLAIN: MarkdownContext = { userName: () => null, channelName: () => null }
 
 /** Words of somebody after the app's own on one line: what they end with stays with them. */
@@ -254,7 +260,8 @@ function ChannelChip({ id, name, url, ctx, title, message }: { id: string; name:
 }
 
 // The passwords and keys of the message being drawn (src/hidden-words.ts). Null where none is: its words are not covered yet.
-const Values = createContext<readonly string[] | null>(null)
+/** What is behind the dots of the words below it, by number. */
+export const Values = createContext<readonly string[] | null>(null)
 const COVERS = new RegExp(`(${COVERED})`, 'g')
 
 // A password or key: dots, and one press shows it. Where only a line stands (in a link) the dots stay.
@@ -314,13 +321,14 @@ function Spoiler({ children, inLink, block }: { children: ReactNode; inLink?: bo
 
 // Machine tokens in agent prose, coloured by what they are (like a terminal's grey ids):
 // session ids, snowflakes and hashes dim and monospace; paths monospace; durations,
-// sizes, percentages and token counts with even figures; key= in key=value dim.
-const SEMANTIC = /(\bses_[A-Za-z0-9]{12,}\b|\b\d{17,20}\b|\b(?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{7,12}\b)|((?:~|\.{1,2})\/[\w.@~-]+(?:\/[\w.@~-]+)*\/?|\/[\w.@~-]+(?:\/[\w.@~-]+)+\/?|\b[\w-]+(?:[\/.][\w-]+)*\.(?:tsx?|jsx?|mjs|cjs|py|rs|go|md|json|css|ya?ml|toml|sh|html|sql|lock)\b)|(\b\d+m \d+s\b|\b\d+(?:[.,]\d+)*\s?(?:ms|s|m|h|%|KB|MB|GB|tokens?|lines?)(?![\w]))|(\b[a-z_][\w.-]*=)(?=\S)/gi
+// sizes, percentages and token counts with even figures; key= in key=value dim. A path's line goes with it.
+const SEMANTIC = /(\bses_[A-Za-z0-9]{12,}\b|\b\d{17,20}\b|\b(?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{7,12}\b)|((?:(?:~|\.{1,2})\/[\w.@~-]+(?:\/[\w.@~-]+)*\/?|\/[\w.@~-]+(?:\/[\w.@~-]+)+\/?|\b[\w-]+(?:[\/.][\w-]+)*\.(?:tsx?|jsx?|mjs|cjs|py|rs|go|md|json|css|ya?ml|toml|sh|html|sql|lock)\b)(?::\d+\b)?)|(\b\d+m \d+s\b|\b\d+(?:[.,]\d+)*\s?(?:ms|s|m|h|%|KB|MB|GB|tokens?|lines?)(?![\w]))|(\b[a-z_][\w.-]*=)(?=\S)/gi
 // A path, or words joined by slashes ("why/when/how", "and/or", a date)? A path starts its
 // own token; ./ ../ and ~/ say so outright, and an absolute one must look like a place on
 // disk: a known root, a file name with an extension, a trailing slash, or three levels deep.
 const ROOTS = /^\/(?:home|Users|usr|etc|var|tmp|opt|mnt|srv|bin|sbin|lib|dev|proc|sys|run|root|private|Volumes|Library|Applications|System|data|app|workspace)\//
-function isPath(token: string, before: string) {
+function isPath(whole: string, before: string) {
+  const token = whole.replace(/:\d+$/, '')
   if (!token.includes('/') || !/^[~./]/.test(token)) return true
   if (/[\w/.~@-]/.test(before)) return false
   if (token[0] !== '/') return true
@@ -370,7 +378,7 @@ function tokens(text: string, key: string): ReactNode[] {
     if (m[2] && !isPath(m[2], text[m.index! - 1] ?? '')) continue
     if (m.index! > last) out.push(...emojify(text.slice(last, m.index), `${key}e${n}`))
     const cls = m[1] ? 'sem-id' : m[2] ? 'sem-path' : m[3] ? 'sem-num' : 'sem-key'
-    out.push(<span key={`${key}s${n++}`} className={cls}>{m[0]}</span>)
+    out.push(m[2] ? <FilePath key={`${key}s${n++}`} className={cls} path={m[0]}>{m[0]}</FilePath> : <span key={`${key}s${n++}`} className={cls}>{m[0]}</span>)
     last = m.index! + m[0].length
   }
   if (last === 0) return breakable(emojify(text, `${key}e`), key)
@@ -471,7 +479,10 @@ function inlinePiece(text: string, ctx: InlineContext, key: string, depth: numbe
     const sessionChannel = sessionId ? ctx.sessionThread?.(sessionId) : null
     const email = m.groups?.email
     if (ticks && code === '/login' && !ctx.inLink) out.push(<LoginCode key={k} />)
-    else if (ticks) out.push(<code key={k}>{withHidden(inlineCode(code!.replace(/^ (.*) $/s, '$1')))}</code>)
+    else if (ticks) {
+      const words = code!.replace(/^ (.*) $/s, '$1')
+      out.push(ctx.inLink ? <code key={k}>{withHidden(inlineCode(words))}</code> : <FilePath key={k} code path={words}>{withHidden(inlineCode(words))}</FilePath>)
+    }
     else if (m.groups?.covered) out.push(ctx.inLink ? DOTS : <Hidden key={k} n={coveredNumber(m.groups.covered.slice(DOTS.length))} />)
     else if (email) out.push(!ctx.inLink && emailAddress(email) ? <Link key={k} url={`mailto:${email}`} ctx={ctx}>{email}</Link> : m[0])
     // Rich labels can contain emphasis, emoji, names and apparent addresses,

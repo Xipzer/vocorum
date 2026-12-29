@@ -7,7 +7,8 @@ import { mediaType, SOUND } from '../../src/media-type.ts'
 import type { Attachment, Message } from './api.ts'
 import { AudioPlayer } from './AudioPlayer.tsx'
 import { Icon } from './icons.tsx'
-import { FileWords, Markdown, type MarkdownContext } from './markdown.tsx'
+import { CodeText } from './CodeText.tsx'
+import { Markdown, type MarkdownContext } from './markdown.tsx'
 import { Lightbox, PlainVideo, posterOf, unavailableFile } from './Media.tsx'
 import { MessagePlace } from './video-copy.ts'
 import { useArrival } from './arrival.ts'
@@ -102,8 +103,7 @@ export function useText(url: string | null): FileText {
   const whole = file?.done ? file : null
   const text = useMemo(() => {
     if (!whole) return null
-    const t = wordsOf(whole.parts)
-    return t && t.length > 400_000 ? `${t.slice(0, 400_000)}\n…` : t
+    return wordsOf(whole.parts)
   }, [whole])
   return { text, problem: whole && text === null ? NO_WORDS : file?.problem ?? null, away: file?.away ?? false, share: file?.share ?? 0, retry: () => file?.again() }
 }
@@ -261,12 +261,13 @@ export function Versions({ output, v, onV }: { output: Output; v: number; onV: (
 
 // `covered`: a version he has not asked to see (a spoiler still covered). It is never drawn beside or
 // behind the one shown: not compared with, not in the enlarged pictures.
-export function useLook({ output, positions, v, ctx, onV, onJump, covered }: { output: Output; positions: Map<string, number>; v: number; ctx: MarkdownContext; onV: (v: number) => void; onJump: (m: Message) => void; covered?: (a: Attachment) => boolean }) {
+export function useLook({ output, positions, v, ctx, onV, onJump, onCompose, covered }: { output: Output; positions: Map<string, number>; v: number; ctx: MarkdownContext; onV: (v: number) => void; onJump: (m: Message) => void; /** Words went into the message box. */ onCompose?: () => void; covered?: (a: Attachment) => boolean }) {
   const version = output.versions[Math.min(v, output.versions.length - 1)]!
   const { attachment, message } = version
   const url = attachment.url
   const [compare, setCompare] = useState(false)
   const [source, setSource] = useState(false)
+  const [finds, setFinds] = useState(false)
   const [viewer, setViewer] = useState<{ ids: string[]; start: number } | null>(null)
   // A PDF between two pictures is not a gallery entry. Keep the original
   // order while enlarged, updating links without retargeting an index.
@@ -301,6 +302,14 @@ export function useLook({ output, positions, v, ctx, onV, onJump, covered }: { o
   const { text } = reading
   const ext = attachment.filename.split('.').pop()?.toLowerCase() ?? ''
   const rows = useMemo(() => text == null ? null : output.kind === 'table' ? parseCsv(text, ext === 'tsv' ? '\t' : ',') : ext === 'json' ? jsonRows(text) : null, [text, ext, output.kind])
+  const find = useMemo(() => ({ open: finds, close: () => setFinds(false) }), [finds])
+  // Of a file read line by line it is the line, and it outlives the Workspace closing; another version opens at the same one.
+  const lastLine = useRef<number | undefined>(undefined)
+  const place = useMemo(() => {
+    const key = `line:${attachment.id}`
+    return { get: () => positions.get(key) ?? lastLine.current, set: (line: number) => { lastLine.current = line; positions.set(key, line) } }
+  }, [attachment.id, positions])
+  const lined = text !== null && (output.kind === 'code' ? !rows || source : output.kind === 'markdown' && source)
   const prev = v > 0 && kindOf(output.versions[v - 1]!.attachment) === 'image' && !covered?.(output.versions[v - 1]!.attachment) ? output.versions[v - 1]! : null
   // A document's scroll and a video's time come back when he returns to the file (positions).
   const scroller = useRef<HTMLDivElement>(null)
@@ -316,7 +325,7 @@ export function useLook({ output, positions, v, ctx, onV, onJump, covered }: { o
   }
   useLayoutEffect(() => {
     const body = scroller.current
-    if (!body || text === null) return
+    if (!body || text === null || lined) return
     const el = body.querySelector<HTMLElement>('.ws-table-wrap') ?? body
     if (restored.current !== scrollKey) {
       // Another version of the file opens where he was reading, unless he has a place of his own in it.
@@ -329,7 +338,7 @@ export function useLook({ output, positions, v, ctx, onV, onJump, covered }: { o
     const off = listen(el, 'scroll', keep, { passive: true })
     // A scroll event comes a frame late: what is kept is where the body is as it goes.
     return () => { off(); if (drawnKey.current === scrollKey) keep() }
-  }, [text, rows, scrollKey, positions])
+  }, [text, rows, scrollKey, positions, lined])
   const media = useRef<HTMLMediaElement>(null)
   useLayoutEffect(() => {
     const el = media.current
@@ -353,6 +362,11 @@ export function useLook({ output, positions, v, ctx, onV, onJump, covered }: { o
   const tools = (
     <>
       <Versions output={output} v={v} onV={onV} />
+      {lined && (
+        <button className="icon-button" aria-pressed={finds} onClick={() => setFinds(!finds)} aria-label="Find in this file" title="Find in this file">
+          <Icon name="search" />
+        </button>
+      )}
       {output.kind === 'image' && prev && (
         <button className="icon-button" aria-pressed={compare} onClick={() => setCompare(!compare)} aria-label="Compare with the previous version" title="Compare with the previous version">
           <Icon name="compare" />
@@ -400,22 +414,13 @@ export function useLook({ output, positions, v, ctx, onV, onJump, covered }: { o
           </WorkspaceLink>
         )}
         {text === null && textKinds.includes(output.kind) && <TextWait {...reading} />}
-        {text !== null && output.kind === 'markdown' && source && (
-          <pre className="look-code">
-            <code><FileWords lang="md" text={text} /></code>
-          </pre>
-        )}
         {text !== null && output.kind === 'markdown' && !source && (
           <div className="look-doc">
-            <Markdown text={text} ctx={ctx} document />
+            <Markdown text={text.length > 400_000 ? `${text.slice(0, 400_000)}\n…` : text} ctx={ctx} document />
           </div>
         )}
         {rows && (output.kind === 'table' || !source) && <Table key={attachment.id} rows={rows}/>}
-        {text !== null && output.kind === 'code' && (!rows || source) && (
-          <pre className="look-code">
-            <code><FileWords lang={languageOf(attachment.filename)} text={text} /></code>
-          </pre>
-        )}
+        {lined && <CodeText key={attachment.id} file={attachment.id} name={attachment.filename} lang={languageOf(attachment.filename)} text={text!} find={find} place={place} onAsk={message && onCompose} />}
       </div>
       {viewer && pictures && <Lightbox items={pictures} start={viewer.start} onClose={() => setViewer(null)} />}
     </>

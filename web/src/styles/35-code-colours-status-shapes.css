@@ -20,6 +20,22 @@
 .diff-add { color: var(--code-add); background: var(--code-add-bg); }
 .diff-del { color: var(--code-del); background: var(--code-del-bg); }
 .diff-hunk { color: var(--hunk-text); }
+.diff-raw { display: block; font-size: 0; line-height: 0; }
+.diff-named { -webkit-user-select: none; user-select: none; }
+.diff-named > b { color: var(--text-strong); font-weight: 700; }
+:is(.diff-line, .diff-raw) + .diff-file { margin-top: 12px; }
+.diff-count { flex: none; display: inline-flex; gap: 8px; font-weight: 500; }
+.diff-count > i { font-style: normal; }
+.diff-more { color: var(--code-add); }
+.diff-less { color: var(--code-del); }
+
+/* A path that names a file of this chat (FilePath.tsx). */
+.file-path {
+  cursor: pointer;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 2px;
+}
 
 /* Machine tokens in prose. */
 .sem-id {
