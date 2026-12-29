@@ -4,6 +4,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import type { Page } from 'playwright-core'
+import { MessageFlags } from 'discord.js'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { behaviour, engine, IOS_APP_FEATURES, soundless, startFold, type Fold } from './fold-kit.ts'
 
@@ -223,6 +224,51 @@ for (const files of [false, true]) test.skipIf(!behaviour)(`Delete on a voice me
     expect([sent.length, await p.locator('.upload-thumb:not(.leaving)').count()]).toEqual([1, 0])
   } finally { await p.context().close() }
 }, 90_000)
+
+test.skipIf(!behaviour)('Delete on a voice message the hub had, its answer lost: he hears so once it can be asked, and none waits in the box to go a second time', async () => {
+  const { p } = await open('phone')
+  try {
+    // The hub takes it, and is away before its answer is here. One who sends himself what waits has Delete at such a row.
+    await p.evaluate(() => localStorage.setItem('send:hold', '1'))
+    let away = false
+    const lines = new Set<() => Promise<void>>()
+    await p.routeWebSocket(/./, (line) => {
+      if (away) return void line.close()
+      line.connectToServer()
+      lines.add(() => line.close())
+    })
+    await p.route(/\/client\//, async (r) => {
+      if (away) return r.abort('connectionreset')
+      if (r.request().method() !== 'POST' || !/\/channels\/\d+\/messages(\/when-uploaded)?$/.test(r.request().url())) return r.fallback()
+      away = true
+      for (const close of lines) await close()
+      expect((await r.fetch()).ok()).toBe(true)
+      await r.abort('connectionreset')
+    })
+    await p.reload()
+    await mic(p).waitFor()
+    const voices = async () => (await f.demo.thread.messages.fetch({ limit: 50, cache: false })).filter((m) => m.flags.has(MessageFlags.IsVoiceMessage)).size
+    const before = await voices()
+    await handsFree(p)
+    await spoke(p, 2)
+    await p.getByRole('button', { name: 'Send voice message' }).tap()
+    const row = p.locator('.message:is(.unsent, .waiting)'), again = p.locator('.snackbar', { hasText: 'Message deleted' }).getByRole('button', { name: 'Undo' })
+    // On a phone the row says that it waits, and held it offers the rest.
+    await row.locator('.send-waiting').waitFor({ timeout: 30_000 })
+    await p.waitForTimeout(1500)
+    await row.evaluate((el) => el.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 200, clientY: 200 })))
+    await p.locator('.sheet').getByRole('button', { name: 'Delete' }).or(p.getByRole('menuitem', { name: 'Delete' })).first().tap()
+    await again.waitFor()
+    away = false
+    await p.evaluate(() => window.dispatchEvent(new Event('online')))
+    await expect.poll(voices).toBe(before + 1)
+    // Said as soon as the hub can say it, in place of the Undo.
+    await p.getByText('It was already sent').first().waitFor()
+    expect(await again.count()).toBe(0)
+    await p.waitForTimeout(500)
+    expect([await kept(p).count(), await voices()]).toEqual([0, before + 1])
+  } finally { await p.context().close() }
+}, 60_000)
 
 // This WebKit has no microphone for the page.
 test.skipIf(!behaviour || engine === 'webkit')('on a computer: Escape, Undo, and the note stands in its own chat also when he has gone on', async () => {
