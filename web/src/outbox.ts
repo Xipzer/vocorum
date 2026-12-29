@@ -25,7 +25,7 @@
 // the same way, in his order.
 import { ApiError, api, endStuck, REACTION_WAITS_MS, within, type Attachment, type Message } from './api.ts'
 import { deliveryFields, deliveryOf, goingOk, type Going } from './busy-contract.ts'
-import { keptDraft, writeDraft, readDraft, type DraftFile } from './draft.ts'
+import { freeBoxes, keptDraft, writeDraft, readDraft, type DraftFile } from './draft.ts'
 import { withEmoji } from './emoji.tsx'
 import { allOpen, onceRead, quietly } from './device-db.ts'
 import { FileGuardRefused, fileRevision, loadFiles, saveFiles, takeFiles } from './voiceDraft.ts'
@@ -690,8 +690,9 @@ export const showSoon = (o: Pick<Outgoing, 'nonce' | 'channelId' | 'content' | '
 
 /** Who sends the files up (uploads.ts): it lets go of a message's files before their copies here go. */
 let releases: (key: string) => Promise<void> | undefined = () => undefined
-/** A message's files as they are here, and all of them back into the box `draft`. */
-type Holds = { list: (key: string) => Promise<DraftFile[]>; back: (o: Outgoing, files: DraftFile[], draft: string) => Promise<unknown> }
+/** A message's files as they are here, and all of them back into the box `draft`; with `kept` only once the device has them
+ *  there, else none is put there and it throws. */
+type Holds = { list: (key: string) => Promise<DraftFile[]>; back: (o: Outgoing, files: DraftFile[], draft: string, kept?: boolean) => Promise<unknown> }
 let holds: Holds = { list: async () => [], back: async () => {} }
 export const onRelease = (release: typeof releases, held: Holds) => { releases = release; holds = held }
 function forgetFiles(key?: string) {
@@ -868,11 +869,13 @@ export function takeBack(nonce: string, files: (o: Outgoing, box: string) => Pro
   // box writes a moment after it is told, and not while a command stands in it: then the record keeps them.
   window.setTimeout(() => {
     const words = was.typed ?? was.content
-    if (words && keptDraft(draftOf(was.channelId)).includes(words)) update(nonce, (row) => (row.back && row.content ? { ...row, content: '' } : undefined))
+    if (words && standIn(keptDraft(draftOf(was.channelId)), words)) update(nonce, (row) => (row.back && row.content ? { ...row, content: '' } : undefined))
   }, 100)
   returned(was, files)
   void drain()
 }
+// Whether words put back into a box stand there: ahead of what was typed, as wordsBack puts them. "ok" is in "Looking" too.
+const standIn = (box: string, words: string) => !words || box === words || box.startsWith(`${words}\n`)
 // Into the open message box, or into the chat's kept draft when its box is not open, ahead of what is typed there.
 const wordsBack = (o: Outgoing, cause: Error | null = null, files: DraftFile[] = []) => {
   const listening = boxes.get(o.channelId), box = draftOf(o.channelId), words = o.typed ?? o.content
@@ -895,7 +898,7 @@ const returned = (o: Outgoing, files: (o: Outgoing, box: string) => Promise<unkn
 export function finishTakingBack(files: (o: Outgoing, box: string) => Promise<unknown>, first = false) {
   for (const o of read()) {
     if (!o.back) continue
-    if (first && !readDraft(draftOf(o.channelId)).includes(o.typed ?? o.content)) wordsBack(o)
+    if (first && !standIn(readDraft(draftOf(o.channelId)), o.typed ?? o.content)) wordsBack(o)
     returned(o, files)
   }
 }
@@ -1287,8 +1290,44 @@ windows?.addEventListener('message', (e: MessageEvent<Handed>) => {
   })
 })
 
+// Its chat is gone, and with it the row and the box: all he wrote there that is not sent goes, in its order, into the box of
+// the chat he is taken to from there.
+async function elsewhere(o: Outgoing, generation: number) {
+  const next = await store.boxAfter(o.channelId, await freeBoxes())
+  if (!next || !activeWriter(o.owner, generation)) return false
+  const box = draftOf(next.id), rows: Outgoing[] = []
+  for (const row of read()) {
+    if (row.channelId !== o.channelId || row.author !== o.author || row.owner !== o.owner || row.back) continue
+    const files = row.fileKey ? await holds.list(row.fileKey).catch(() => []) : []
+    // Files that this device cannot read now, or has no room for there, stay with their row.
+    if (files.length !== (row.files ?? row.attachments ?? []).length) continue
+    if (files.length && await holds.back({ ...row, channelId: next.id }, files, box, true).then(() => false, () => true)) continue
+    if (!activeWriter(o.owner, generation)) return true
+    rows.push(row)
+  }
+  if (!rows.length) return false
+  // First where they go, and once the device has them there off the list: a page that ends in between has them twice.
+  const words = rows.map((row) => row.typed ?? row.content).filter(Boolean).join('\n\n')
+  if (!standIn(readDraft(box), words)) wordsBack({ ...o, channelId: next.id, typed: undefined, content: words })
+  // An open box writes them a moment later.
+  for (let i = 0; i < 20 && !standIn(keptDraft(box), words); i++) await new Promise((go) => window.setTimeout(go, 50))
+  if (!activeWriter(o.owner, generation)) return true
+  if (!standIn(keptDraft(box), words)) return false
+  for (const row of rows) {
+    if (!update(row.nonce, (now) => (sameIntent(now, row) ? null : undefined))) continue
+    settle(row, new Gone('The chat it was for is gone.'))
+    notSent(row)
+    sendFeedback(row.nonce, 'error')
+    forgetFiles(row.fileKey)
+    store.dropNonce(row.channelId, row.nonce)
+  }
+  next.tell(rows.length > 1 ? 'Your messages are' : rows[0]!.spoken ? 'Your voice note is' : 'Your message is')
+  return !pending(o)
+}
+
 async function refuse(o: Outgoing, error: Error, confirmedDenial = false) {
   const generation = inputGeneration()
+  if (error instanceof ApiError && error.status === 404 && await elsewhere(o, generation)) return
   // A held send needs its original files back before the guard can offer
   // Cancel. Without a receiving box, keep the recoverable row for Retry.
   // A voice note stays in the chat, as one without files does.

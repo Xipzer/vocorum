@@ -20,7 +20,8 @@
 import { useEffect, useSyncExternalStore } from 'react'
 import { appLetGo, heardAs } from './app-mic.ts'
 import { hubReached, letGoAside, putAside } from './away-files.ts'
-import { inputHub, writer } from './input-owner.ts'
+import { freeBoxes } from './draft.ts'
+import { draftOf, inputHub, writer } from './input-owner.ts'
 import { view } from './guests/view.ts'
 import { ApiError, api, within, type Message } from './api.ts'
 import { deliveryFields, deliveryOf, goingOk, type Delivery } from './busy-contract.ts'
@@ -147,6 +148,12 @@ export function sameFile(box: string, was: string, now: string) {
 export function offerBack(key: string, bring: () => Promise<unknown>) {
   const mine = voiceOwner(key)
   store.notice('Recording discarded', { label: 'Undo', run: () => { if (mine()) void bring().catch(() => store.fail('Could not save this recording on this device. Keep this window open.')) } })
+}
+// Under a name of its own, as one taken back (uploads.ts): the hub was told to take nothing under this one.
+const againOf = (d: VoiceDraft) => String(BigInt(d.nonce!) + 1n)
+const unsentAgain = (d: VoiceDraft, box: string) => {
+  const { blob, name, meta, words, start } = d, nonce = againOf(d)
+  return keepVoice({ key: heldKey(box, nonce), nonce, blob, name, meta, words, start })
 }
 /** A note kept in the box went with the files there: the message has it now. */
 export async function noteTaken(d: VoiceDraft) {
@@ -662,6 +669,19 @@ export async function deliverVoice(given: VoiceDraft, how: { via?: Via; quiet?: 
         return done()
       }
       if (takenOut && await sentThere(d)) return done()
+      // Its chat is gone, and the row with it: the note goes into the box of the chat he is taken to from there.
+      const next = bySelf && !takenOut && e instanceof ApiError && (blocked || e.status === 404) ? await store.boxAfter(channelId, await freeBoxes()) : null
+      const box = next && current() ? draftOf(next.id).slice('draft:'.length) : undefined
+      // A device with no room for it there: it stays where it is, as refused.
+      if (next && box && await unsentAgain(d, box).then(() => true, () => set(heldKey(box, againOf(d)), NONE))) {
+        await retire()
+        sendFeedback(nonce, 'error')
+        store.dropNonce(channelId, nonce)
+        letGo(d)
+        set(key, NONE)
+        next.tell('Your voice note is')
+        return 'unsent'
+      }
       if (takenOut && await saveVoice(key, undefined, undefined, undefined, saved && { draft: saved }).catch(notDeleted)) {
         sendFeedback(nonce, 'cancel')
         letGo(d)
@@ -855,14 +875,12 @@ if (typeof window !== 'undefined') {
     }
     // A newly opened window can see the durable row of a send in progress.
     // One the hub has sent asks for its message instead.
-    // Under a name of its own, as one taken back (uploads.ts): the hub was told to take nothing under this one.
     const undo = (d: VoiceDraft) => {
-      const box = voiceBox(d.key), again = String(BigInt(d.nonce!) + 1n), key = heldKey(box, again), { blob, name, meta, words, start } = d
       store.notice('Message deleted', { label: 'Undo', run: () => {
         if (owner()) void sentThere(d, true).then((sent) => {
           if (sent || !owner()) return
           if (d.reply && !replyIn(m.channel_id)) setReply(m.channel_id, { id: d.reply, ping: d.ping ?? true })
-          return keepVoice({ key, nonce: again, blob, name, meta, words, start })
+          return unsentAgain(d, voiceBox(d.key))
         }).catch(store.failed)
       } })
     }

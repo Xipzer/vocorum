@@ -3762,6 +3762,22 @@ class Store {
     if (!quietly) this.fail('That conversation is no longer available to you.')
   }
 
+  /** The message box for what he wrote in a chat that is gone: that of the chat he is taken to from there, or of the first in
+   *  its server he may write in. Where it is only taken from him, others read that channel than read the chat: then one with a
+   *  `free` box, so that his words stand beside nothing he is about to send. Null while the hub has the chat, or does not say. */
+  async boxAfter(id: string, free: (id: string) => boolean): Promise<{ id: string; /** What is there now: "Your message is". */ tell: (what: string) => void } | null> {
+    const error = await api.channel(id).then(() => null, (e: unknown) => e)
+    if (!(error instanceof ApiError) || error.status !== 404) return null
+    const state = this.data.state, gone = (error.body as { deleted?: GoneChat } | undefined)?.deleted
+    if (!state) return null
+    const next = gone && this.chatAfter({ ...gone, id } as unknown as Channel), home = gone?.guild_id ?? state.guild.id
+    const to = state.channels.filter((c) => c.type === 0 && canSend(c) && (gone || free(c.id)) && (c.guild_id ?? state.guild.id) === home)
+      .sort((a, b) => Number(b.id === next) - Number(a.id === next) || (a.position ?? 0) - (b.position ?? 0))[0]
+    if (!to) return null
+    const what = gone ? `The ${THREAD_TYPES.has(gone.type) ? 'thread' : 'channel'} was deleted.` : 'That chat is no longer there.'
+    return { id: to.id, tell: (yours) => void this.fail(`${what} ${yours} in the message box of #${to.name}.`, this.isOn(to.id) ? {} : { action: { label: 'Open', run: () => goTo(`#/c/${to.id}`) } }) }
+  }
+
   /** Where he goes from a chat that is deleted: from a thread to its channel, from a channel, or where that went too, to the
    *  first of its server. */
   chatAfter(gone: Channel): string | null {

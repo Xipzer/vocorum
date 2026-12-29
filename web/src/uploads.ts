@@ -189,10 +189,19 @@ outbox.onRelease((key) => {
     await draftFiles.restore(key)
     return draftFiles.list(key)
   },
-  back: async (o, files, box) => {
-    const [note, ...rest] = files[0] && outbox.isNote(files[0].key) ? files : [undefined, ...files]
+  back: async (o, files, box, kept) => {
+    const [note, ...rest] = files[0] && outbox.isNote(files[0].key) ? files : [undefined, ...files], had = new Set(draftFiles.list(box).map((u) => u.key))
     const keys = rest.map((u, i) => draftFiles.again(box, u!, i))
-    if (note?.file) await noteInto(box, o.nonce, note.file, note.note, (o.marks ?? []).flatMap(({ at, n }) => keys[n - 1] ? [{ at, key: keys[n - 1]! }] : []))
+    try {
+      if (kept) {
+        await draftFiles.flushed()
+        if (draftFiles.list(box).some((u) => u.unsaved && keys.includes(u.key))) throw new Error('This device has no room for its files there.')
+      }
+      if (note?.file) await noteInto(box, o.nonce, note.file, note.note, (o.marks ?? []).flatMap(({ at, n }) => keys[n - 1] ? [{ at, key: keys[n - 1]! }] : []))
+    } catch (error) {
+      if (kept) draftFiles.remove(box, keys.filter((key) => !had.has(key)))
+      throw error
+    }
   },
 })
 

@@ -71,6 +71,12 @@ export function onOtherDraft(key: string, notify: () => void) {
   return () => void boxes.delete(box)
 }
 
+/** Which chats' boxes have nothing in them, words or files. */
+export async function freeBoxes() {
+  const files = await fileDraftKeys().then((keys) => new Set(keys), () => undefined)
+  return (channelId: string) => files !== undefined && !readDraft(draftOf(channelId)).trim() && !files.has(draftOf(channelId)) && !filesPresent.get(draftOf(channelId))
+}
+
 export function useHasDraft(channelId: string) {
   const key = draftOf(channelId)
   const subscribe = useCallback((notify: () => void) => {
