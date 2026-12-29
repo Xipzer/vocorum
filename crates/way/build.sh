@@ -4,6 +4,8 @@
 # `src/own-way-fetch.ts` names each by the sum of the program; beside a release it lies packed, as <name>-<12 of the sum>.gz.
 set -euo pipefail
 cd "$(dirname "$0")"; mkdir -p "${1:?where to}"; TO="$(realpath "$1")"
+# What a build leaves for the next one is some GB for five systems: it goes with this one.
+export GOCACHE="$(mktemp -d)"; trap 'rm -rf "$GOCACHE"' EXIT
 go mod verify >/dev/null
 # What the hub has no use for is not in it at all: no Funnel, no SSH, no exit node, no routes, no file taking, no log server.
 TAGS="$(sed 's/^/ts_omit_/' LEFT-OUT.txt | paste -sd,)"

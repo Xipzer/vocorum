@@ -195,8 +195,16 @@ export class HubAuth {
     if (!this.usesBearer(req)) this.checkOrigin(req)
   }
 
+  // The browser sends our cookie for any page of the same site: an agent's dev server on another port of this computer, another machine of
+  // his tailnet. It counts for our own pages alone, and for one of ours that is opened at the top, from wherever; for the others nobody is signed in.
+  private cookies(req: http.IncomingMessage) {
+    const { 'sec-fetch-site': from, 'sec-fetch-mode': mode, 'sec-fetch-dest': dest } = req.headers
+    const ours = from === undefined || from === 'same-origin' || from === 'none' || (req.method === 'GET' && mode === 'navigate' && dest === 'document')
+    return ours ? parseCookies(req.headers.cookie) : {}
+  }
+
   private cookieToken(req: http.IncomingMessage): string | undefined {
-    const cookies = parseCookies(req.headers.cookie)
+    const cookies = this.cookies(req)
     // Only the __Host- cookie: an unprefixed one can be planted from another port.
     return cookies[SESSION_COOKIE] ?? (this.options.localOpen?.(req) ? cookies[LOCAL_COOKIE] : undefined)
   }
@@ -399,7 +407,7 @@ export class HubAuth {
   // Signed in by open access, not a pairing: there is no session to end, it opens again.
   isLocal(req: http.IncomingMessage) {
     if (this.usesBearer(req)) return false
-    const cookies = parseCookies(req.headers.cookie)
+    const cookies = this.cookies(req)
     return !cookies[SESSION_COOKIE] && Boolean(cookies[LOCAL_COOKIE]) && Boolean(this.options.localOpen?.(req))
   }
 

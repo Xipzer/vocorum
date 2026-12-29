@@ -28,7 +28,7 @@ export const executablePath = findChromium()
 // FOLD_ENGINE=webkit runs the same windows in WebKit, the engine of the iPhone, iPad and Mac apps.
 export const webkitRun = path.join(os.homedir(), '.cache/ms-playwright/webkit-2248/pw_run.sh')
 // FOLD_ENGINE=firefox with VOCORUM_FIREFOX=<its program>: the browser most Linux computers come with. It plays no phone.
-const firefoxRun = process.env['VOCORUM_FIREFOX']
+export const firefoxRun = process.env['VOCORUM_FIREFOX']
 export const engine: 'chromium' | 'webkit' | 'firefox' = process.env['FOLD_ENGINE'] === 'webkit' && fs.existsSync(webkitRun) ? 'webkit' : process.env['FOLD_ENGINE'] === 'firefox' && firefoxRun ? 'firefox' : 'chromium'
 // Without GStreamer's plugins WebKit's page crashes at the first sound, film or microphone.
 const gst = path.join(os.homedir(), '.local/share/vocorum-toolchain/sysroot/usr/lib/x86_64-linux-gnu')

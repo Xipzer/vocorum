@@ -32,9 +32,19 @@ export type SiteRelay = {
 
 type Row = { thread: string; id: string; machine: string; port: number; target: number; path: string; status: SiteStatus; checked_at: number | null }
 
-const HUB_COOKIES = new Set([SESSION_COOKIE, LOCAL_COOKIE])
+// Of a cookie without a name too: see nameOf.
+const HUB_COOKIES = new Set([SESSION_COOKIE, LOCAL_COOKIE, ''])
 // Hop-by-hop headers are the connection's own, never passed on.
 const HOP = new Set(['connection', 'keep-alive', 'proxy-connection', 'transfer-encoding', 'upgrade', 'te', 'trailer', 'proxy-authorization', 'proxy-authenticate'])
+
+// What an answer would do to every port of its host: throw out the cookies of the hub and of the other sites, or have no plain page opened there any more.
+const WHOLE_HOST = new Set(['clear-site-data', 'strict-transport-security'])
+
+// The browser takes a line without a name, `=hub=x` or `hub`, for a cookie that is sent as its value alone: the hub would read a name out of it.
+const nameOf = (line: string) => {
+  const pair = line.split(';')[0]!, at = pair.indexOf('=')
+  return at > 0 ? pair.slice(0, at).trim() : ''
+}
 
 const CHECKED_EVERY_MS = 60_000
 
@@ -66,9 +76,9 @@ function returned(headers: Record<string, string | string[]>) {
   const out: Record<string, string | string[]> = {}
   for (const [name, value] of Object.entries(headers)) {
     const key = name.toLowerCase()
-    if (HOP.has(key)) continue
+    if (HOP.has(key) || WHOLE_HOST.has(key)) continue
     if (key === 'set-cookie') {
-      const kept = (Array.isArray(value) ? value : [value]).filter((line) => !HUB_COOKIES.has(line.split('=')[0]!.trim()))
+      const kept = (Array.isArray(value) ? value : [value]).filter((line) => !HUB_COOKIES.has(nameOf(line)))
       if (kept.length) out[key] = kept
       continue
     }

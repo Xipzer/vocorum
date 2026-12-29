@@ -112,7 +112,7 @@ beforeAll(async () => {
     req.on('data', (chunk: Buffer) => (received += chunk.length))
     req.on('end', () => {
       if (answers.policy) res.setHeader('content-security-policy', answers.policy)
-      res.writeHead(answers.status ?? 200, { 'content-type': 'text/html', 'set-cookie': ['__Host-hub_session=planted; Secure; Path=/', 'app=1; Path=/'] })
+      res.writeHead(answers.status ?? 200, { 'content-type': 'text/html', 'set-cookie': ['__Host-hub_session=planted; Secure; Path=/', '=__Host-hub_session=planted; Path=/', '__Host-hub_session; Path=/', 'app=1; Path=/'], 'clear-site-data': '"cookies"', 'strict-transport-security': 'max-age=600' })
       res.end(req.method === 'POST' ? `received ${received}` : `<h1>dev app ${req.url}</h1>`)
     })
   })
@@ -148,6 +148,8 @@ test('a site gets a port of its own, is served through the relay, and the hub co
   // The site saw its own cookie, never the hub's; and it cannot set the hub's.
   expect(seen.at(-1)!.cookie).toBe('app=1')
   expect(page.headers['set-cookie']).toEqual(['app=1; Path=/'])
+  // Nor empty this host's cookies, or shut its plain pages, for every port of it.
+  expect([page.headers['clear-site-data'], page.headers['strict-transport-security']]).toEqual([undefined, undefined])
   await waitFor(() => frames.some((f) => f.t === 'WORKSPACE_ITEM' && f.d['id'] === 'app' && (f.d['site'] as { status?: string })?.status === 'running'))
   const [item] = (await owner.json(`/client/threads/${thread.id}/workspace`)).items
   expect(item).toMatchObject({ id: 'app', kind: 'site', title: 'Dev app', versions: [], site: { status: 'running', url: published.url } })
