@@ -101,7 +101,7 @@ function ModalForm({ modal, ctx, onClose, onAgain, onResult }: Props) {
   const [list] = useState(() => fields(numbered(modal.data.components)))
   // The same form on the same message: a bot may give each opening its own id, and one that asks something else gets a fresh form.
   // What the bot had filled in is told by its length: this name is written on the device too.
-  const { value: { values, picks, checks, files }, change, send, cancel, waiting } = useKept(`form:${modal.channelId}:${modal.messageId}:${JSON.stringify([modal.data.title, modal.data.components], (k, v) => (k === 'value' && typeof v === 'string' ? v.length : v))}`, () => ({
+  const { value: { values, picks, checks, files }, change, send, cancel, leave, waiting } = useKept(`form:${modal.channelId}:${modal.messageId}:${JSON.stringify([modal.data.title, modal.data.components], (k, v) => (k === 'value' && typeof v === 'string' ? v.length : v))}`, () => ({
     values: Object.fromEntries(list.flatMap((f) => (f.kind === 'text' ? [[f.customId, f.value]] : []))) as Record<string, string>,
     picks: Object.fromEntries(list.flatMap((f) => ('picked' in f ? [[f.customId, f.picked]] : []))) as Record<string, string[]>,
     checks: Object.fromEntries(list.flatMap((f) => (f.kind === 'checkbox' ? [[f.customId, f.checked]] : []))) as Record<string, boolean>,
@@ -185,7 +185,7 @@ function ModalForm({ modal, ctx, onClose, onAgain, onResult }: Props) {
   return (
     <Dialog
       title={modal.data.title}
-      onClose={() => { cancel({ says: 'Answers discarded', open: onAgain }); onClose() }}
+      onClose={(away) => { if (away) leave(true); else cancel({ says: 'Answers discarded', open: onAgain }); onClose() }}
       onSubmit={() => void submit()}
       footer={(close) => (
         <>
