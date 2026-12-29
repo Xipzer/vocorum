@@ -30,6 +30,7 @@ const STATES = {
   normal: { choice: 'folder', folder: found[0]!.path, name: 'Dropbox', here: good, there: { at: AT, bytes: 6.8e9 } },
   failed: { choice: 'here', here: { at: AT - 3 * 86_400_000, bytes: 84e6, why: FULL } },
   away: { choice: 'folder', folder: found[1]!.path, name: 'attic', here: good, there: { at: AT - 86_400_000, bytes: 6.8e9, away: true, why: GONE } },
+  unkept: { choice: 'folder', folder: found[0]!.path, name: 'Dropbox', key_kept: false, here: good, there: { at: AT, bytes: 6.8e9 } },
   other: { choice: 'folder', folder: `sftp:sam@${OTHER}:/backups/vocorum`, here: good, there: { at: AT, bytes: 6.8e9 } },
   late: { choice: 'folder', folder: found[1]!.path, name: 'attic', here: good, there: { at: AT - 16 * 86_400_000, bytes: 6.8e9, away: true, days: 16, why: GONE } },
   off: { choice: 'off', here: good },
@@ -51,6 +52,7 @@ async function open(size: Size, first: Partial<BackupView>, { theme = 'dark', co
     return r.fulfill({ json: hub.now })
   })
   await p.route('**/client/secrets/backup-key{,/*}', (r) => {
+    if (r.request().url().endsWith('/kept')) { hub.asked.push('kept'); hub.now = { ...hub.now, key_kept: true }; return r.fulfill({ json: hub.now }) }
     const { challengeId, response, ...body } = r.request().postDataJSON()
     if (r.request().url().endsWith('/confirm')) return r.fulfill({ json: { challengeId: 'c', options: { challenge: 'AQ', allowCredentials: [] } } })
     hub.asked.push({ ...body, confirmed: Boolean(challengeId && response) })
@@ -77,7 +79,7 @@ for (const [name, state] of Object.entries(STATES)) for (const size of ['desktop
     await still(p, `backup-${name}-${typeof size === 'string' ? size : 'tablet'}-${theme}`)
     if (behaviour) {
       const said = await page.innerText()
-      const expected = { never: 'None yet. The first comes by itself soon.', making: 'Making one now', normal: '84 MB', failed: FULL, away: GONE, late: GONE, other: 'With the files. A drive, cloud or computer.', off: 'The last one is from' }[name]!
+      const expected = { never: 'None yet. The first comes by itself soon.', making: 'Making one now', normal: '84 MB', unkept: 'Without it nobody can open the backup.', failed: FULL, away: GONE, late: GONE, other: 'With the files. A drive, cloud or computer.', off: 'The last one is from' }[name]!
       const line = size === 'phone' && (expected === FULL || expected === GONE) ? inShort(expected) : null
       expect(said).toContain(line ?? expected)
       if (line) expect(said).not.toContain(expected)
@@ -134,6 +136,41 @@ test.skipIf(!ready)('a folder is chosen with a confirm, its key shown and put aw
   await page.getByRole('radio', { name: /^On the hub’s computer/ }).click({ force: true })
   await expect.poll(() => hub.asked.at(-1)).toEqual({ choice: 'here' })
   await expect.poll(() => page.getByText(KEY).count()).toBe(0)
+  await p.context().close()
+}, 60_000)
+
+// (A computer's browser that saves it: tests/save-key.test.ts. Here it is on the hub's own, where the key would be lost with the hub.)
+for (const [size, way] of [['desktop', 'write'], ['phone', 'save'], ['phone', 'write']] as const) test.skipIf(!ready)(`its key waits to be kept until he says so: ${size}, ${way}`, async () => {
+  const { p, hub, page } = await open(size, STATES.unkept), given = () => p.evaluate(() => (window as unknown as { given: string[] }).given)
+  await p.evaluate((has) => {
+    const given: string[] = []
+    Object.assign(window, { given, PasswordCredential: has ? class { constructor(public data: { password: string }) {} } : undefined })
+    Object.assign(navigator.credentials, { store: async (asked: { data: { password: string } }) => void given.push(asked.data.password) })
+    // Its sheet lies over the app, which is put away meanwhile.
+    Object.defineProperty(navigator, 'share', { configurable: true, value: has ? async ({ text }: { text: string }) => { given.push(text); Object.defineProperty(document, 'hidden', { value: true, configurable: true }); document.dispatchEvent(new Event('visibilitychange')); Object.defineProperty(document, 'hidden', { value: false, configurable: true }) } : undefined })
+  }, way === 'save' || size === 'desktop')
+  const row = page.locator('.settings-item', { hasText: 'Its key' }), at = size === 'phone' ? p.locator('.settings-behind > .behind .settings-content') : row
+  if (size === 'phone') await row.tap()
+  const press = (name: string) => at.getByRole('button', { name, exact: true }).click()
+  await press('Show')
+  await at.getByText(KEY).waitFor()
+  await still(p, `backup-key-${way}-${size}`)
+  if (way === 'save') {
+    await press('Save it')
+    // Whether it was, the app cannot know: it is asked, and no more is offered.
+    await at.getByRole('button', { name: 'It is saved' }).waitFor()
+    expect((await given())[0]).toContain(KEY)
+    expect(hub.asked).not.toContain('kept')
+    await still(p, `backup-key-saved-${size}`)
+    await press('It is saved')
+  } else {
+    expect(await at.getByRole('button', { name: 'Save it' }).count()).toBe(0)
+    await press('I wrote it down')
+  }
+  await expect.poll(() => hub.asked.at(-1)).toBe('kept')
+  await expect.poll(() => row.innerText()).toContain('Keep it somewhere else.')
+  await expect.poll(() => row.getByRole('button', { name: 'Show' }).count()).toBe(1)
+  expect(await p.getByText(KEY).count()).toBe(0)
   await p.context().close()
 }, 60_000)
 

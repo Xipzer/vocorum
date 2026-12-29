@@ -100,7 +100,7 @@ function SecretRow({ secret, machines, onChanged }: SecretProps) {
         )}
         {editing && (
           <div className="settings-secret-edit">
-            <PasteField className="settings-input" type="password" autoComplete="off" placeholder="New value (leave empty to keep it)" aria-label={`New value for ${secret.name}`} value={value} onChange={(e) => setValue(e.target.value)} />
+            <PasteField className="settings-input" type="password" autoComplete="new-password" placeholder="New value (leave empty to keep it)" aria-label={`New value for ${secret.name}`} value={value} onChange={(e) => setValue(e.target.value)} />
             <Machines all={machines} had={secret.machines} picked={allowed} onChange={setAllowed} />
             <div className="settings-actions">
               <button className="button" onClick={() => (drop(), setEditing(false))}>
@@ -163,7 +163,7 @@ function SecretPage({ secret, machines, onChanged, onBack }: SecretProps & { onB
       {changing && (
         <Behind title="New value" onBack={() => setChanging(false)}>
           <Group>
-            <PasteField className="settings-input" type="password" autoComplete="off" autoFocus placeholder="New value" aria-label={`New value for ${secret.name}`} value={value} onChange={(e) => setValue(e.target.value)} />
+            <PasteField className="settings-input" type="password" autoComplete="new-password" autoFocus placeholder="New value" aria-label={`New value for ${secret.name}`} value={value} onChange={(e) => setValue(e.target.value)} />
             <div className="settings-actions end"><PressButton className="button success" disabled={!value} onPress={() => save(value, () => setChanging(false))}>Save</PressButton></div>
           </Group>
         </Behind>
@@ -195,7 +195,7 @@ function AddSecret({ machines, onAdded }: { machines: string[]; onAdded: () => v
     <Group title="Add a secret">
       <div className="settings-secret-edit">
         <input dir="auto" className="settings-input" autoComplete="off" spellCheck={false} placeholder="Name, like GITHUB_TOKEN" aria-label="Name" value={name} onChange={(e) => setName(e.target.value)} />
-        <PasteField className="settings-input" type="password" autoComplete="off" placeholder="Value" aria-label="Value" value={value} onChange={(e) => setValue(e.target.value)} />
+        <PasteField className="settings-input" type="password" autoComplete="new-password" placeholder="Value" aria-label="Value" value={value} onChange={(e) => setValue(e.target.value)} />
         <Machines all={machines} picked={allowed} onChange={setAllowed} />
         <div className="settings-actions">
           <PressButton className="button success" disabled={!ready} onPress={add}>
@@ -215,7 +215,7 @@ function NewSecretPage({ machines, onAdded, onBack }: { machines: string[]; onAd
     <Behind title="New secret" onBack={onBack}>
       <Group><div className="settings-secret-edit">
         <input dir="auto" className="settings-input" autoComplete="off" autoCapitalize="characters" spellCheck={false} placeholder="Name, like GITHUB_TOKEN" aria-label="Name" value={name} onChange={(e) => setName(e.target.value)} />
-        <PasteField className="settings-input" type="password" autoComplete="off" placeholder="Value" aria-label="Value" value={value} onChange={(e) => setValue(e.target.value)} />
+        <PasteField className="settings-input" type="password" autoComplete="new-password" placeholder="Value" aria-label="Value" value={value} onChange={(e) => setValue(e.target.value)} />
       </div></Group>
       <Group title="Allowed on"><Machines all={machines} picked={allowed} onChange={setAllowed} /></Group>
       <Feedback text={feedback.text} />

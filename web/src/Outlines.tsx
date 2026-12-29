@@ -124,7 +124,7 @@ const ways = (names: readonly string[], notes: readonly string[]) => ({ i }: { i
   <div className="settings-radio"><i className="settings-dot" /><span className="settings-radio-text"><span>{one(names, i)}</span>{notes[i] && <small><Unread of={notes[i]} /></small>}</span></div>
 )
 const Way = ways(['Same as the channel', 'On', 'Off'], ['Currently on'])
-const Night = ways(['On the hub’s computer', 'Also in a folder I choose', 'Off'], ['Everything but the files people sent.', 'With the files. A drive, cloud or computer.'])
+const Night = ways(['On the hub’s computer', 'Also in a folder I choose', 'Off'], ['Without the files. Lost with that computer.', 'With the files. A drive, cloud or computer.'])
 const Thread = ({ i }: { i: number }) => <div className="settings-radio modal-check"><i className="settings-dot" /><span className="settings-radio-text"><span>{i ? name(i) : <Unread of="All 12 selected" />}</span>{i > 0 && <small><Unread of="#harbour · 4m" /></small>}</span></div>
 const Model = ({ i }: { i: number }) => <div className="bulk-model-row"><Sign size={18} /><span className="bulk-model-name">{one(['Large model', 'Small model', 'A quick one'], i)}</span><span className="bulk-model-tick" /></div>
 const Level = ({ i }: { i: number }) => <span className="tab">{one(['Low', 'Medium', 'High'], i)}</span>

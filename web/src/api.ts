@@ -1213,6 +1213,7 @@ export const api = {
   talkSetup: (strength?: TalkStrength | 'none') => call<TalkSetup>('/client/talk/setup', strength === undefined ? {} : { method: 'PUT', body: JSON.stringify({ strength }) }),
   /** places: it looks for them too, and has them once `looking` is over. */
   backup: (places = false) => call<BackupView>(`/client/backup${places ? '?places' : ''}`),
+  keyKept: () => call<BackupView>('/client/secrets/backup-key/kept', { method: 'POST' }),
   backUpNow: () => call<BackupView>('/client/backup', { method: 'POST' }),
   chooseBackup: (choice: 'here' | 'off') => call<BackupView>('/client/backup', { method: 'PUT', body: JSON.stringify({ choice }) }),
   /** On a new hub: a backup that takes its place. again: looks once more, for a drive that was put in since. */

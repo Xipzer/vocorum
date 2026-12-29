@@ -13,8 +13,9 @@ computer, with every phone and laptop still signed in.
 | **Also in a folder I choose** | A drive, a cloud folder, or another computer's folder that is mounted. With the files. |
 | **Off** | None is made. |
 
-The backup in your folder is locked with a key. **Write the key down somewhere else than on the hub's computer:**
-without it nobody can open that backup. You can see it again in **Settings, Backup**.
+The backup in your folder is locked with a key. **Keep the key somewhere else than on the hub's computer:**
+without it nobody can open that backup. **Settings, Backup** shows it, hands it to your password app where the device can,
+and reminds you until you say that you have it.
 
 - It is made after 03:30, or soon after the next start if the computer was off. Seven nights and four weeks are kept.
 - A drive that is not plugged in is no fault: the next night catches up.

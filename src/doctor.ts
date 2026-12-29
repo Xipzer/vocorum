@@ -214,6 +214,7 @@ export async function doctor(paths: HubPaths, { repo = path.resolve(import.meta.
   const gone = (await import('./moved.ts')).readMoved(paths)?.to
   if (gone) add('elsewhere', 'warn', `The hub runs on another computer now, at ${gone.address}. This one keeps what it had, to be read`, 'To have it here again, without what was written there since: vocorum setup --here')
   // With the checks off nobody has asked.
+  if ((await import('./night-copy.ts')).keyUnkept(paths)) add('backup-key', 'warn', 'Its key is on the hub alone', 'Without it nobody can open the backup in your folder: Settings, Backup')
   if (modeOf(config) !== 'off' && publisherSilent(paths)) add('publisher', 'warn', 'No word from the publisher for 30 days', 'Is this computer online, and its clock right? Then ask whoever publishes your version')
   const failed = failedUpdate(paths)
   if (failed) add('update', 'warn', `The last update did not go in. ${failed}`, `What happened stands in ${path.join(paths.root, 'update.log')}`)

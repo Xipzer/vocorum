@@ -39,7 +39,8 @@ const PARTS = 10
 
 type Root = Pick<HubPaths, 'root'>
 /** Neither: on this computer alone. since: when the folder was chosen. */
-export type Choice = { off?: true; folder?: string; name?: string; since?: number }
+/** kept: which key he said he has somewhere else than on the hub. */
+export type Choice = { off?: true; folder?: string; name?: string; since?: number; kept?: string }
 /** How the last one went into a store. at, bytes: the last that worked. said: he was told that it has long had none. */
 export type Went = { at?: number; bytes?: number; why?: Why; tidied?: number; part?: number; said?: true }
 /** failing: since when no store has one that worked. said: he was told. */
@@ -49,6 +50,11 @@ const read = <T extends object>(file: string): T => { try { return JSON.parse(fs
 const choiceFile = (paths: Root) => path.join(paths.root, 'backup.json')
 const stateFile = (paths: Root) => path.join(paths.root, 'backup-state.json')
 export const readChoice = (paths: Root) => read<Choice>(choiceFile(paths))
+/** By its fingerprint: a key made anew is kept nowhere yet. */
+const keptOf = (paths: Root): string | undefined => fs.existsSync(keyFile(paths)) ? crypto.createHash('sha256').update(fs.readFileSync(keyFile(paths), 'utf8').trim()).digest('hex').slice(0, 16) : undefined
+const keptStill = (paths: Root) => { const { kept } = readChoice(paths); return kept && kept === keptOf(paths) ? { kept } : {} }
+/** Only where he chose a folder: the one at home has no key. */
+export const keyUnkept = (paths: Root): boolean => Boolean(readChoice(paths).folder) && !keptStill(paths).kept
 export const readState = (paths: Root) => read<State>(stateFile(paths))
 export const writeState = (paths: Root, state: State) => writeWhole(stateFile(paths), JSON.stringify(state))
 const offerFile = (paths: Root) => path.join(paths.root, 'backup-offer.json')
@@ -190,13 +196,13 @@ export async function chooseFolder(paths: HubPaths, wanted: string, name?: strin
     console.error(`[backup] ${(error as Error).message}`)
     throw new Error(sayThere(why(error), folder))
   }
-  writeWhole(choiceFile(paths), JSON.stringify({ folder, ...(name && { name }), since: Date.now() } satisfies Choice))
+  writeWhole(choiceFile(paths), JSON.stringify({ folder, ...(name && { name }), since: Date.now(), ...keptStill(paths) } satisfies Choice))
   fs.rmSync(offerFile(paths), { force: true })
   return fs.readFileSync(file, 'utf8').trim()
 }
 /** Without a folder of his. What was offered goes with it: he has said what he wants. */
 export function choose(paths: Root, to: 'here' | 'off') {
-  writeWhole(choiceFile(paths), JSON.stringify((to === 'off' ? { off: true } : {}) satisfies Choice))
+  writeWhole(choiceFile(paths), JSON.stringify({ ...(to === 'off' && { off: true as const }), ...keptStill(paths) } satisfies Choice))
   fs.rmSync(offerFile(paths), { force: true })
 }
 
@@ -450,7 +456,7 @@ export class NightCopies {
     const told = (went: Went | undefined, say: (why: Why) => string) => went && { at: went.at, bytes: went.bytes, ...(went.why && { why: say(went.why) }), ...(went.why === 'away' && { away: true as const }) }
     return {
       choice: off ? 'off' : folder ? 'folder' : 'here', running: this.job !== null, here: told(here, sayHere), found: [...(offer ? [offer] : []), ...this.found], looking: this.looking,
-      ...(folder && { folder, ...(name && { name }), there: there?.folder === folder ? { ...told(there, (why) => sayThere(why, folder)), ...(days && { days }) } : undefined }),
+      ...(folder && { folder, key_kept: !keyUnkept(this.paths), ...(name && { name }), there: there?.folder === folder ? { ...told(there, (why) => sayThere(why, folder)), ...(days && { days }) } : undefined }),
     }
   }
 
@@ -480,6 +486,13 @@ export class NightCopies {
       await this.hub.stepUp.confirmed(v, 'vault-reveal:backup-key', body, origin)
       if (!fs.existsSync(keyFile(this.paths))) throw new HttpError(404, 'There is no key yet: no folder was chosen.')
       return { value: fs.readFileSync(keyFile(this.paths), 'utf8').trim() }
+    }
+    // He says so himself: whether a password app or a sheet of paper has it, nobody tells the hub.
+    if (pathname === `${SECRET}/kept` && method === 'POST') {
+      const choice = readChoice(this.paths)
+      if (!choice.folder) throw new HttpError(409, 'There is no key yet: no folder was chosen.')
+      writeWhole(choiceFile(this.paths), JSON.stringify({ ...choice, kept: keptOf(this.paths) } satisfies Choice))
+      return this.view()
     }
     if (pathname === SECRET && method === 'PUT') {
       await this.hub.stepUp.confirmed(v, 'vault-change:backup-key', body, origin)

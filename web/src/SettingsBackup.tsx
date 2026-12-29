@@ -15,6 +15,7 @@ import { NotLoaded } from './NotLoaded.tsx'
 import { PasteField } from './PasteField.tsx'
 import { PressButton } from './PressButton.tsx'
 import { confirmSecret } from './secret-confirm.ts'
+import { keySaver } from './save-key.ts'
 import { room } from './service-words.ts'
 import { Act, Behind, Feedback, Group, Item, Page, Radios, Thing, useFeedback, useRoomy } from './SettingsKit.tsx'
 import { StateSign, type Standing } from './state-sign.tsx'
@@ -25,7 +26,7 @@ import { WaitLine } from './WaitRing.tsx'
 const KEY = 'backup-key'
 const HERE = 'On the hub’s computer'
 const WAYS = [
-  { id: 'here', label: HERE, note: 'Everything but the files people sent.' },
+  { id: 'here', label: HERE, note: 'Without the files. Lost with that computer.' },
   { id: 'folder', label: 'Also in a folder I choose', note: 'With the files. A drive, cloud or computer.' },
   { id: 'off', label: 'Off' },
 ] satisfies Array<{ id: BackupView['choice']; label: string; note?: string }>
@@ -43,10 +44,12 @@ export function BackupPage() {
   const [picking, setPicking] = useState(false)
   const [typed, setTyped] = useState('')
   const [key, setKey] = useState<string | null>(null)
+  // He was asked to save it: what came of that he alone knows. Its sheet may have put the app away, and the key with it.
+  const [saved, setSaved] = useState(false)
   const { place, elsewhere, trouble, found } = useBackupWords(now)
   const { here: confirms } = useConfirmers()
   // Where a row has no room for more, what went wrong in a place and another folder stand on pages of their own.
-  const roomy = useRoomy(), [open, setOpen] = useState<'here' | 'there' | 'folder' | null>(null)
+  const roomy = useRoomy(), [open, setOpen] = useState<'here' | 'there' | 'folder' | 'key' | null>(null)
   const choice = useFeedback({ latestOnly: true, target: 'backup' })
   const folder = useFeedback()
   const load = (places?: boolean) => {
@@ -86,6 +89,7 @@ export function BackupPage() {
     const { value, ...said } = await confirmSecret<BackupView & { value: string }>(KEY, 'change', { folder: path })
     setNow(said)
     setKey(value)
+    if (!roomy && said.key_kept === false) setOpen('key')
     setPicking(false)
     setTyped('')
   })
@@ -95,6 +99,12 @@ export function BackupPage() {
   const row = (label: string, went: BackupView['there'], of: 'here' | 'there', control?: React.ReactNode) => !roomy && !running && went?.why
     ? <Item label={label} state={stands(went)} note={went.why.replace(/(?<=\.) .*/, '')} opens={() => setOpen(of)} />
     : <Item label={label} state={stands(went)} note={<>{last(went)}{!running && went?.why && <><br />{went.why}</>}</>}>{control}</Item>
+  // Its key: shown, it can be saved by what this device has for that; whether it was, he says himself.
+  const unkept = now.key_kept === false
+  const show = () => folder.run(async () => setKey((await confirmSecret<{ value: string }>(KEY, 'reveal')).value))
+  const kept = () => folder.run(async () => { setNow(await api.keyKept()); setKey(null); setOpen(null) })
+  const save = keySaver(), saves = save && !saved && key !== null ? () => folder.run(async () => { if (await save(key)) setSaved(true) }) : null
+  const keeps = saved || key !== null ? saved ? 'It is saved' : 'I wrote it down' : null
   const wrong = open === 'here' ? now.here : open === 'there' ? now.there : undefined
   const take = <PressButton className="button success" disabled={!typed.trim()} onPress={() => use(typed)}>Use</PressButton>
   const other = (
@@ -121,10 +131,19 @@ export function BackupPage() {
         {now.choice === 'off' ? <Item label="Off" note={now.here?.at ? `The last one is from ${dateTime(now.here.at)}.` : 'There is none.'} /> : row(HERE, now.here, 'here')}
         {now.folder && row(place, now.there, 'there', change && <button className="button" onClick={change}>Change</button>)}
         {now.folder && (
-          <Item label="Its key" note={key === null ? roomy ? `Opens the backup ${elsewhere ? 'there' : 'in your folder'}. Keep it somewhere else.` : 'Keep it somewhere else.' : <span className="settings-secret-value"><code>{key}</code></span>}>
-            {confirms ? <PressButton className="button" onPress={() => (key !== null ? setKey(null) : folder.run(async () => setKey((await confirmSecret<{ value: string }>(KEY, 'reveal')).value)))}>{key !== null ? 'Hide' : 'Show'}</PressButton>
-              : <ConfirmElsewhere url="#/settings/backup" verb="Show or change" className="button" />}
-          </Item>
+          unkept && confirms && !roomy ? <Item label="Its key" state="todo" note="Without it nobody can open the backup." opens={() => setOpen('key')} /> : (
+            <Item label="Its key" state={now.key_kept === undefined ? undefined : unkept ? 'todo' : 'done'} note={key !== null ? <span className="settings-secret-value"><code>{key}</code></span>
+              : unkept ? 'Without it nobody can open the backup. Keep it somewhere else.'
+              : roomy ? `Opens the backup ${elsewhere ? 'there' : 'in your folder'}. Keep it somewhere else.` : 'Keep it somewhere else.'}>
+              {!confirms ? <ConfirmElsewhere url="#/settings/backup" verb="Show or change" className="button" />
+                : key !== null && !unkept ? <button type="button" className="button" onClick={() => setKey(null)}>Hide</button>
+                : <div className="settings-actions">
+                  {key === null && <PressButton className="button" onPress={show}>Show</PressButton>}
+                  {unkept && saves && <PressButton className="button" onPress={saves}>Save it</PressButton>}
+                  {unkept && keeps && <PressButton className="button" onPress={kept}>{keeps}</PressButton>}
+                </div>}
+            </Item>
+          )
         )}
         {!picking && !places.length && <Feedback text={folder.text} />}
         {trouble.map(({ said }) => <FormError key={said} busy={running} retry={() => void again()}>{said}</FormError>)}
@@ -147,6 +166,19 @@ export function BackupPage() {
             <Act icon="retry" onPress={async () => { await again(); setOpen(null) }}>Back up now</Act>
             {open === 'there' && change && <Act icon="folder" onPress={() => { setOpen(null); change() }}>Change folder</Act>}
           </Group>
+        </Behind>
+      )}
+      {!roomy && open === 'key' && (
+        <Behind title="Its key" onBack={() => { setOpen(null); setKey(null) }}>
+          <Thing picture={<span className="settings-thing-sign"><StateSign state="todo" size={34} /></span>} name={key === null ? 'Not kept anywhere else' : <span className="settings-secret-value"><code>{key}</code></span>}>
+            Without it nobody can open the backup.
+          </Thing>
+          <Group>
+            {key === null && <Act icon="eye" onPress={show}>Show</Act>}
+            {saves && <Act icon="share" onPress={saves}>Save it</Act>}
+            {keeps && <Act icon="check" onPress={kept}>{keeps}</Act>}
+          </Group>
+          <Feedback text={folder.text} />
         </Behind>
       )}
       {!roomy && open === 'folder' && picking && (

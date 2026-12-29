@@ -3,6 +3,8 @@
 export type BackupView = {
   choice: 'here' | 'folder' | 'off'
   folder?: string
+  /** Whether he has its key somewhere else than on the hub, as he said. */
+  key_kept?: boolean
   /** What the folder goes by, where it is in one of the places found. */
   name?: string
   running: boolean

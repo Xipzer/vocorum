@@ -18,6 +18,7 @@ import { addStored, restore, type Manifest } from '../src/backup.ts'
 import { hubPaths, initHub } from '../src/config.ts'
 import { stillRuns } from '../src/folder-owner.ts'
 import { Hub } from '../src/hub.ts'
+import { doctor } from '../src/doctor.ts'
 import { asKey, choose, chooseFolder, clearUnpacked, due, keyFile, NightCopies, offerPlace, readChoice, readOffer, readState, sayThere, unpack, writeState } from '../src/night-copy.ts'
 import { offerOf } from '../src/night-copy-types.ts'
 import { fetchRestic, nightsOf, restic, storeIn, type Store } from '../src/restic.ts'
@@ -688,6 +689,22 @@ test.skipIf(!ready)('in the app: the owner alone, the folder and the key only af
   expect((await owner.fetch('/client/secrets/backup-key', { method: 'PUT', json: { ...(await confirm('reveal')), folder: at('drive') } })).status).toBe(400)
   const other = await owner.fetch('/client/secrets/backup-key', { method: 'PUT', json: { ...(await confirm('change')), folder: 'sftp:sam@example.com:/x' } })
   expect(await other.json()).toMatchObject({ error: expect.stringContaining('in the terminal') })
+  // That he has it somewhere else he says himself; it holds for this key, whatever he chooses meanwhile, and for no other.
+  expect(about.key_kept).toBe(false)
+  const health = async () => (await doctor(t.paths)).filter((c) => c.id === 'backup-key').map((c) => c.status)
+  expect(await health()).toEqual(['warn'])
+  expect(await owner.json('/client/secrets/backup-key/kept', { method: 'POST', json: {} })).toMatchObject({ choice: 'folder', folder: at('drive'), key_kept: true })
+  expect(await health()).toEqual([])
+  const chosen = readChoice(t.paths), itsKey = fs.readFileSync(keyFile(t.paths), 'utf8')
+  choose(t.paths, 'here')
+  expect((await owner.json('/client/backup')).key_kept).toBeUndefined()
+  expect((await owner.fetch('/client/secrets/backup-key/kept', { method: 'POST', json: {} })).status).toBe(409)
+  await chooseFolder(t.paths, at('drive'))
+  expect((await owner.json('/client/backup')).key_kept).toBe(true)
+  fs.writeFileSync(keyFile(t.paths), 'ANOTHER-KEY\n')
+  expect((await owner.json('/client/backup')).key_kept).toBe(false)
+  fs.writeFileSync(keyFile(t.paths), itsKey)
+  fs.writeFileSync(path.join(t.paths.root, 'backup.json'), JSON.stringify(chosen))
   // One that was offered to him he may choose, with the same confirm: that one alone, and not one that came in its place since.
   const [mine, theirs] = ['sftp:sam@attic.invalid:/mine', 'sftp:sam@attic.invalid:/theirs'], put = (json: object) => owner.fetch('/client/secrets/backup-key', { method: 'PUT', json })
   offerPlace(t.paths, mine)
