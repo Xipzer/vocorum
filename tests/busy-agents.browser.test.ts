@@ -1797,9 +1797,9 @@ test.skipIf(!after)('an empty fork recording cannot change the next interrupted 
   } finally { await context.close() }
 }, 60_000)
 
-// Each half has every way once.
+// Three rounds behind each other have every way once.
 const STAGED = [['Queue', 'vocorum'], ['Interrupt', 'dark'], ['Fork', 'vocorum'], ['Queue', 'dark'], ['Interrupt', 'vocorum'], ['Fork', 'dark']] as const
-for (const [way, theme] of inTurn(STAGED, 3)) test.skipIf(!after)(`staged way ${way} preserves subsequent edits ${theme}`, async () => {
+for (const [way, theme] of inTurn(STAGED, 1)) test.skipIf(!after)(`staged way ${way} preserves subsequent edits ${theme}`, async () => {
   const { context, page } = await open('desktop')
   let release!: () => void
   const hold = new Promise<void>(resolve => { release = resolve })
@@ -1875,7 +1875,7 @@ for (const [way, theme] of inTurn(STAGED, 3)) test.skipIf(!after)(`staged way ${
   } finally { release(); await context.unrouteAll({behavior:'wait'}); await context.close() }
 })
 
-for (const way of ['Queue','Interrupt','Fork']) test.skipIf(!after)(`recover waiting voice with its original ${way} reply`, async () => {
+for (const way of inTurn(['Queue', 'Interrupt', 'Fork'], 1)) test.skipIf(!after)(`recover waiting voice with its original ${way} reply`, async () => {
   const {context,page} = await open('desktop')
   try {
     await rewriteState(context, state => ({ ...state, features: ['delivery', 'message-nonce'] }))
