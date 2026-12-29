@@ -92,3 +92,30 @@ test.skipIf(!ready).each(SCREENS)('with the newest message in the Inbox already,
   for (const text of ['Thank you', 'That is all for today']) await on.hub.say(on.hub.busy.id, text)
   for (let n = 0; n < 2; n++) expect((await way(device, topic))?.wrong).toEqual([])
 }, 120_000)
+
+// The rows under it come late: the page ended there when it was brought, so it stood at the foot.
+test.skipIf(!ready)('a row stands in the middle of its page also when the page has grown since', async () => {
+  const p = await on.open('computer')
+  try {
+    await on.topic(p, 'move')
+    await p.evaluate(`(() => {
+      const from = performance.now(), hidden = new Set(); let ends = 0
+      const look = () => {
+        const row = [...document.querySelectorAll('.settings-layer :is(.settings-item, .settings-list-row, .extra-row)')].find((el) => el.textContent.includes('Move from Discord'))
+        if (row && !ends && document.querySelector('.walk-card')?.textContent.includes('Move from Discord')) ends = performance.now()
+        if (ends && performance.now() - ends > 400) { for (const el of hidden) el.style.display = ''; window.grown = hidden.size; return }
+        if (row) for (let e = row; e && !e.matches('[role=dialog], .settings-layer'); e = e.parentElement) for (let n = e.nextElementSibling; n; n = n.nextElementSibling) if (!n.contains(row) && getComputedStyle(n).display !== 'none' && n.compareDocumentPosition(row) & 2) { n.style.display = 'none'; hidden.add(n) }
+        requestAnimationFrame(look)
+      }
+      look()
+    })()`)
+    expect((await goThrough(p, 'move', { touch: false, names: [] })).wrong).toEqual([])
+    await expect.poll(() => p.evaluate('window.grown ?? 0')).toBeGreaterThan(0)
+    await expect.poll(() => p.evaluate(`(() => {
+      const row = [...document.querySelectorAll('.settings-layer :is(.settings-item, .settings-list-row, .extra-row)')].find((el) => el.textContent.includes('Move from Discord')), r = row.getBoundingClientRect()
+      let list = row.parentElement; while (!(list.scrollHeight > list.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(list).overflowY))) list = list.parentElement
+      const l = list.getBoundingClientRect(), left = list.scrollHeight - list.clientHeight - list.scrollTop
+      return left < 2 ? 0 : Math.round(Math.abs((r.top + r.bottom) / 2 - (l.top + l.bottom) / 2))
+    })()`)).toBeLessThan(30)
+  } finally { await p.context().close() }
+}, 120_000)

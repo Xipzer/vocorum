@@ -67,15 +67,19 @@ const SETTLE_MS = 3000
 const REST_MS = 1200
 /** It is on its way: it, or the page it is on, still moves in. */
 const moving = (el: HTMLElement) => { for (let e: Element | null = el; e; e = e.parentElement) if (e.getAnimations().some((a) => a.playState === 'running' && a.effect?.getTiming().iterations !== Infinity)) return true; return false }
-/** Into view, where a list or a page has it further down. */
-function bring(el: HTMLElement) {
+/** So close to the foot of its page a row is not in view yet: a page that still unfolds would have it there or in the middle, as it happens. */
+const FOOT = 64
+/** Into view, where a list or a page has it further down. `again`: it was brought before, to the end of a page that has grown since. Says whether it was. */
+function bring(el: HTMLElement, again: boolean) {
   const r = el.getBoundingClientRect(), y = r.top + r.height / 2, top = document.elementFromPoint(r.left + r.width / 2, y)
   // Under the foot of its list lies what the list is in, which has the control in it too.
   let cut = false
-  for (let e = el.parentElement; e && !cut; e = e.parentElement) if (e.scrollHeight > e.clientHeight && getComputedStyle(e).overflowY !== 'visible') { const list = e.getBoundingClientRect(); cut = y < list.top || y > list.bottom }
-  if (cut || !top || !(el.contains(top) || top.contains(el))) el.scrollIntoView({ block: 'center' })
+  for (let e = el.parentElement; e && !cut; e = e.parentElement) if (e.scrollHeight > e.clientHeight && getComputedStyle(e).overflowY !== 'visible') { const list = e.getBoundingClientRect(); cut = y < list.top || y > list.bottom - FOOT }
+  const far = again || cut || !top || !(el.contains(top) || top.contains(el))
+  if (far) el.scrollIntoView({ block: 'center' })
   // A menu at half height comes up for a choice that has the focus (Sheet.tsx).
   if (el.getBoundingClientRect().bottom > innerHeight) el.focus({ preventScroll: true })
+  return far
 }
 /** Round all of a list's rows he may pick from, as far as the list shows them. */
 function roundAll(el: HTMLElement, at: At) {
@@ -107,7 +111,7 @@ function Steps({ run, walk }: { run: Running; walk: Walk }) {
   const to = (n: number) => setWalk(n === steps.length && !last ? null : { ...run, step: n })
 
   useLayoutEffect(() => {
-    let frame = 0, timer = 0, stood = '-', drawn = '', quiet = 0, gone = 0, text = '', since = 0, been = false, moved = false, looks = 0, rests = false
+    let frame = 0, timer = 0, stood = '-', drawn = '', quiet = 0, gone = 0, text = '', since = 0, been = false, moved = false, brought = false, looks = 0, rests = false
     const from = performance.now()
     setLacks(false)
     setSpot(null)
@@ -123,7 +127,7 @@ function Steps({ run, walk }: { run: Running; walk: Walk }) {
       const el = findAt(shown.at, goes)
       if (el) been = true
       // A page still fills itself: until the step has stood for a moment, or he moves it himself, its control is kept in view.
-      if (el && !moved && performance.now() - from < SETTLE_MS && ++looks % 12 === 1) bring(el)
+      if (el && !moved && performance.now() - from < SETTLE_MS && ++looks % 12 === 1) brought = bring(el, brought)
       if (shown.at.length && !been && performance.now() - from > LATE_MS) setLacks(true)
       else if (been) setLacks(false)
       // Its control went with what the step before brought, and that one's is there again: it is to be done anew.
