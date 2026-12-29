@@ -7,6 +7,8 @@
 //   "*main ⋅ 2m ⋅ 31% ⋅ gpt-5.2*", "> *main ⋅ …*"       -# *main ⋅ 2m ⋅ 31% ⋅ gpt-5.2*
 //   "_Completed in 1m 4s ⋅ 20% ⋅ ses_… ⋅ gpt-5.2_"      -# *1m 4s ⋅ 20% ⋅ gpt-5.2*
 //   "🎤 Transcribing voice message...", "📝 **Transcribed message:** …"   -# transcribing, and » with what was said
+import { secretPlaces } from './hidden-words.ts'
+import { spoilerSpans } from './spoiler-text.ts'
 import { RUN_FOOTER } from './thread-model.ts'
 
 const OLD = /^(?:[⬥⬦»*_>]|🎤|📝)|^-# ⬦ /mu
@@ -32,9 +34,18 @@ function runEnd(line: string): string | null {
   return RUN_FOOTER.test(today) || (items?.length === 1 && /^[\dhms ]+$/.test(items[0]!)) ? today : null
 }
 
-/** A bot's words as today's Kimaki would have written them. */
+/** How much of a text is covered: under a spoiler, or taken for a password. */
+const covered = (text: string) => [...spoilerSpans(text), ...secretPlaces(text)].reduce((n, [start, end]) => n + text.slice(start, end).replace(/^-# |\s/gm, '').length, 0)
+
+/** A bot's words as today's Kimaki would have written them. Small lines are each read alone, so a spoiler over two of them, or a
+ *  password in a table, would come to show: such words stay as they are. */
 export function linesOfToday(content: string): string {
   if (!OLD.test(content)) return content
+  const today = asToday(content)
+  return today === content || covered(today) >= covered(content) ? today : content
+}
+
+function asToday(content: string): string {
   if (content.startsWith('⬥')) return content.replace(/^⬥\s*/, '')
   // The one note the chat knows by its old mark (run-words.ts, web/src/resume.ts): a try that failed.
   if (/^⬦ .* - retrying in /.test(content)) return content

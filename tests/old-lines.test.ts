@@ -35,6 +35,13 @@ test('what is no such line stays as it is written', () => {
   for (const same of ['*Tests ⋅ 5m ⋅ all green*', '_a word_', '> a quote', '**Bold** and on', '* one\n* two', '┣ bash _List the files_', '⬦ Rate limit exceeded - retrying in 4s (attempt #2)', '» not a prompt', '📝 a note', '🎤 on stage']) expect(linesOfToday(same)).toBe(same)
 })
 
+test('nothing that was covered comes to show', () => {
+  for (const same of ['» **sam:** it is ||Blue\nwhale||', '⬦ asked ||Blue\nwhale||', '📝 **Transcribed message:** ||Blue\n\nwhale||', '⬥ > it is ||Blue\nwhale||', '⬥ - it is ||Blue\n- whale||',
+    '» **sam:** these\n| user | password |\n| --- | --- |\n| sam | Bluewhale77x |', '» **sam:** x\npassword: >\n  Bluewhale77x']) expect(linesOfToday(same)).toBe(same)
+  expect(previewWords({ content: '» **sam:** it is ||Blue\nwhale||' }).content).toBe('» **sam:** it is ||Blue\nwhale||')
+  expect(linesOfToday('» **sam:** it is ||Blue||\nand on')).toBe('-# » **sam:** it is ||Blue||\n-# and on')
+})
+
 test('a person’s words are never read so, and an answer shows what it answers alike', () => {
   const mine = { content: '⬥ mine', author: { bot: false } }
   expect(asOfToday(mine)).toBe(mine)
