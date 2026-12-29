@@ -157,7 +157,11 @@ async function scene(tab: Tab | null, slide = false, phone?: 'browser' | 'app', 
 async function pauseBack({ p }: Awaited<ReturnType<typeof scene>>) {
   await p.waitForFunction(() => !document.documentElement.hasAttribute('data-stack') && !document.querySelector('.sidebar.open'))
   await p.evaluate(() => {
+    // The store holds what came for a second at most (store.hold), and this slide stands for as long as the test needs.
+    const later = window.setTimeout
+    window.setTimeout = ((fn: TimerHandler, ms?: number, ...args: unknown[]) => ms === 1000 ? 0 : later(fn, ms, ...args)) as typeof later
     document.querySelector<HTMLButtonElement>('.chat-header .menu')!.click()
+    window.setTimeout = later
     const slide = document.querySelector('.app > .chat')!.getAnimations()
     if (!slide.length || !document.documentElement.hasAttribute('data-stack')) throw new Error('Back did not start a slide')
     for (const animation of slide) animation.pause()
