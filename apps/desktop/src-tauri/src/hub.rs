@@ -1382,10 +1382,50 @@ async fn fetch_ca(link: &PairLink) -> Result<Vec<u8>, String> {
   Ok(der.to_vec())
 }
 
+/// How long a register without an answer is asked about again. Its service starts a hub that ended hard after 5 s, and a second
+/// later it listens; a slow computer takes longer.
+const COMES_BACK: Duration = Duration::from_secs(30);
+
+impl Hub {
+  /// Whether the sign-in port takes a connection, or does so before the time is over.
+  async fn listens(&self, within: Duration) -> bool {
+    let Ok(socket) = self.config.socket() else { return false };
+    let opens = async {
+      while !tokio::time::timeout(Duration::from_secs(2), tokio::net::TcpStream::connect(socket)).await.is_ok_and(|c| c.is_ok()) {
+        tokio::time::sleep(Duration::from_millis(700)).await;
+      }
+    };
+    tokio::time::timeout(within, opens).await.is_ok()
+  }
+
+  /// Registers this app's `keys` with the one-time code in them. A hub that ends right after it took them leaves no answer, and
+  /// with others it would be another device, or none, for the code is spent. Asked again with these it says the same device.
+  /// No question is cut short, also not when the time is over: its answer may be on its way.
+  async fn register<T: serde::de::DeserializeOwned>(&self, keys: &serde_json::Value, within: Duration) -> Result<T, HubError> {
+    let (began, mut pause) = (std::time::Instant::now(), Duration::from_millis(700));
+    loop {
+      let said = self.post_json("/client/auth/app/register", keys).await;
+      let left = within.saturating_sub(began.elapsed());
+      if !matches!(said, Err(HubError::Unreachable(_))) || left <= pause {
+        return said;
+      }
+      tokio::time::sleep(pause).await;
+      if !self.listens(left - pause).await {
+        return said;
+      }
+      pause *= 2;
+    }
+  }
+}
+
 /// Pairs this app with the hub in `link`; `device` is the name the device gives itself (the hub keeps
 /// its own when it has one for the code).
 /// `further`: the id of a hub beside his own (hubs.rs).
 pub async fn pair(dir: &Path, link: &PairLink, device: Option<String>, further: Option<&str>) -> Result<HubConfig, String> {
+  pair_within(dir, link, device, further, COMES_BACK).await
+}
+
+async fn pair_within(dir: &Path, link: &PairLink, device: Option<String>, further: Option<&str>, comes_back: Duration) -> Result<HubConfig, String> {
   #[derive(Deserialize)]
   struct Device {
     id: String,
@@ -1441,33 +1481,15 @@ pub async fn pair(dir: &Path, link: &PairLink, device: Option<String>, further: 
   // A hub that has just restarted (he pressed Update) answers its setup port before its sign-in port
   // is up: the register waits up to 10 s for that port to take a connection, so the one-time code is
   // only sent to a hub that can take it. Still closed: the error says it was the sign-in port.
-  let socket = hub.config.socket()?;
-  let ready = tokio::time::timeout(Duration::from_secs(10), async {
-    loop {
-      if tokio::time::timeout(Duration::from_secs(2), tokio::net::TcpStream::connect(socket)).await.is_ok_and(|c| c.is_ok()) {
-        return;
-      }
-      tokio::time::sleep(Duration::from_millis(700)).await;
-    }
-  })
-  .await
-  .is_ok();
-  if !ready {
-    if let Some(created) = &approval {
-      crate::approval::delete(&created.tag);
-    }
-    return Err(format!("HUB_UNREACHABLE: the hub's sign-in port ({}) did not answer. If the hub was just updated, wait a minute and try again.", link.port));
-  }
-  let registered = hub
-    .post_json::<Registered>(
-      "/client/auth/app/register",
-      &serde_json::json!({ "code": link.code, "publicKey": B64.encode(key.verifying_key().to_bytes()), "approvalKey": approval.as_ref().map(|k| k.key.clone()), "name": device }),
-    )
-    .await
-    .map_err(|e| match e {
+  let registered = if hub.listens(Duration::from_secs(10)).await {
+    let keys = serde_json::json!({ "code": link.code, "publicKey": B64.encode(key.verifying_key().to_bytes()), "approvalKey": approval.as_ref().map(|k| k.key.clone()), "name": device });
+    hub.register::<Registered>(&keys, comes_back).await.map_err(|e| match e {
       HubError::Unreachable(m) => format!("HUB_UNREACHABLE: {m}"),
       other => format!("BAD_CODE: {}", other.message()),
-    });
+    })
+  } else {
+    Err(format!("HUB_UNREACHABLE: the hub's sign-in port ({}) did not answer. If the hub was just updated, wait a minute and try again.", link.port))
+  };
   let registered = match registered {
     Ok(r) => r,
     Err(error) => {
@@ -1738,5 +1760,188 @@ mod tests {
       _ = hub.there() => panic!("not asked"),
       () = tokio::time::sleep(std::time::Duration::from_secs(20)) => panic!("it waits for the sign-in"),
     }
+  }
+}
+
+// A hub that ends between the register and its answer, and what becomes of the one-time code and the device it was for.
+#[cfg(test)]
+mod registers {
+  use super::*;
+  use std::sync::Mutex;
+  use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+  // For h.arpa, made for these tests alone. Its key is 32 times the byte 7.
+  const CA: &str = "MIIBGDCBy6ADAgECAgEBMAUGAytlcDATMREwDwYDVQQDDAhTdGFuZC1pbjAgFw0yMDAxMDEwMDAwMDBaGA85OTk5MTIzMTIzNTk1OVowEzERMA8GA1UEAwwIU3RhbmQtaW4wKjAFBgMrZXADIQATmPYsbRpFfFG6aktfPb0vafypMhYhjciZfkFr0X2TyqNCMEAwDwYDVR0TAQH/BAUwAwEB/zAOBgNVHQ8BAf8EBAMCAgQwHQYDVR0OBBYEFC4ymLgEYb3SOXo9smhVXtUckvHnMAUGAytlcANBAHt136786z0J25hd6/WupMtDTq0wUlJnkhySsBVLATqXnz7MlNDSGGwAlb7QU7Vyc5B8xtsQrrJdXvxSiMP9xQw=";
+  const CERTIFICATE: &str = "MIIBOTCB7KADAgECAgECMAUGAytlcDATMREwDwYDVQQDDAhTdGFuZC1pbjAgFw0yMDAxMDEwMDAwMDBaGA85OTk5MTIzMTIzNTk1OVowEzERMA8GA1UEAwwIU3RhbmQtaW4wKjAFBgMrZXADIQDqSmxj4pxSCr71UHsTLsX5lUd2rr6+e5JCHuppFEbSLKNjMGEwDAYDVR0TAQH/BAIwADARBgNVHREECjAIggZoLmFycGEwHQYDVR0OBBYEFExezkAjoDQe4qz/zE0XFUqFTwLlMB8GA1UdIwQYMBaAFC4ymLgEYb3SOXo9smhVXtUckvHnMAUGAytlcANBAEXg6Gdhr3JT5nBg5X2ma6tS+7yFkL6AQmh3EdcjY2PiXcoXzUFvrdVhgPHNMHtepfcpFdsmTleTMh1Ld6h26Q0=";
+
+  /// How often it ends on a register it has taken, and how long it is then away.
+  struct Ends(usize, Duration);
+
+  /// The hub's half (src/auth.ts, registerApp): one code for one key, which is told the same device whenever it asks.
+  struct StandIn {
+    port: u16,
+    asked: Arc<Mutex<Vec<serde_json::Value>>>,
+    devices: Arc<Mutex<Vec<String>>>,
+    runs: tokio::task::JoinHandle<()>,
+  }
+
+  impl StandIn {
+    async fn new(ends: Ends) -> StandIn {
+      let provider = Arc::new(rustls::crypto::ring::default_provider());
+      let key = [b"\x30\x2e\x02\x01\x00\x30\x05\x06\x03\x2b\x65\x70\x04\x22\x04\x20".as_slice(), &[7; 32]].concat();
+      let tls = rustls::ServerConfig::builder_with_provider(provider).with_safe_default_protocol_versions().unwrap().with_no_client_auth();
+      let tls = tls.with_single_cert(vec![STD64.decode(CERTIFICATE).unwrap().into()], rustls::pki_types::PrivatePkcs8KeyDer::from(key).into()).unwrap();
+      let accepts = tokio_rustls::TlsAcceptor::from(Arc::new(tls));
+      let mut listens = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+      let (port, Ends(mut times, away)) = (listens.local_addr().unwrap().port(), ends);
+      let (asked, devices) = (Arc::<Mutex<Vec<serde_json::Value>>>::default(), Arc::<Mutex<Vec<String>>>::default());
+      let (asks, has) = (asked.clone(), devices.clone());
+      let runs = tokio::spawn(async move {
+        loop {
+          let (tcp, _) = listens.accept().await.unwrap();
+          // A look whether the port is open says nothing more.
+          let Ok(mut line) = accepts.accept(tcp).await else { continue };
+          let Some(body) = register(&mut line).await else { continue };
+          let answer = takes(&body, &mut has.lock().unwrap());
+          asks.lock().unwrap().push(body);
+          if times > 0 {
+            times -= 1;
+            drop((line, listens));
+            tokio::time::sleep(away).await;
+            listens = tokio::net::TcpListener::bind(("127.0.0.1", port)).await.unwrap();
+            continue;
+          }
+          let _ = line.write_all(answer.as_bytes()).await;
+          let _ = line.shutdown().await;
+        }
+      });
+      StandIn { port, asked, devices, runs }
+    }
+
+    fn hub(&self) -> Arc<Hub> {
+      let config = serde_json::json!({ "name": "h.arpa", "address": "127.0.0.1", "port": self.port, "caDer": CA, "caSha256": "", "keyId": "", "deviceId": "", "deviceName": "" });
+      Hub::new(serde_json::from_value(config).unwrap(), Path::new("/nonexistent")).unwrap()
+    }
+
+    /// The key of each time it was asked.
+    fn keys(&self) -> Vec<String> {
+      self.asked.lock().unwrap().iter().map(|body| body["publicKey"].as_str().unwrap().to_string()).collect()
+    }
+  }
+
+  impl Drop for StandIn {
+    fn drop(&mut self) {
+      self.runs.abort();
+    }
+  }
+
+  async fn register(line: &mut (impl AsyncRead + Unpin)) -> Option<serde_json::Value> {
+    let (mut got, mut part) = (Vec::new(), [0; 4096]);
+    loop {
+      let n = line.read(&mut part).await.ok().filter(|n| *n > 0)?;
+      got.extend_from_slice(&part[..n]);
+      let text = String::from_utf8_lossy(&got);
+      let Some((head, body)) = text.split_once("\r\n\r\n") else { continue };
+      assert!(head.starts_with("POST /client/auth/app/register "), "{head}");
+      if let Ok(body) = serde_json::from_str(body) {
+        return Some(body);
+      }
+    }
+  }
+
+  fn takes(body: &serde_json::Value, devices: &mut Vec<String>) -> String {
+    let key = body["publicKey"].as_str().unwrap().to_string();
+    let refused = |why: &str| ("403 Forbidden", serde_json::json!({ "error": why }));
+    let (status, said) = match devices.first() {
+      _ if body["code"] != "GOOD" => refused("Unknown pairing code"),
+      Some(first) if *first != key => refused("Pairing code already used"),
+      first => {
+        if first.is_none() {
+          devices.push(key);
+        }
+        ("200 OK", serde_json::json!({ "device": { "id": "device-1", "name": "Desk" }, "keyId": "key-1" }))
+      }
+    };
+    let said = said.to_string();
+    format!("HTTP/1.1 {status}\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{said}", said.len())
+  }
+
+  fn keys_with(code: &str) -> serde_json::Value {
+    serde_json::json!({ "code": code, "publicKey": "a-key", "approvalKey": "an-approval-key", "name": "Desk" })
+  }
+
+  const SOON: Duration = Duration::from_millis(300);
+
+  #[tokio::test]
+  async fn a_hub_that_ends_before_its_answer_is_asked_again_with_the_same_keys() {
+    let there = StandIn::new(Ends(1, SOON)).await;
+    let said = there.hub().register::<serde_json::Value>(&keys_with("GOOD"), Duration::from_secs(10)).await;
+    assert_eq!(said.expect("it came back")["keyId"], "key-1");
+    assert_eq!(*there.asked.lock().unwrap(), [keys_with("GOOD"), keys_with("GOOD")]);
+    assert_eq!(there.devices.lock().unwrap().len(), 1);
+  }
+
+  #[tokio::test]
+  async fn a_hub_that_ends_each_time_is_asked_a_few_times_only() {
+    let there = StandIn::new(Ends(usize::MAX, Duration::ZERO)).await;
+    let began = std::time::Instant::now();
+    let said = there.hub().register::<serde_json::Value>(&keys_with("GOOD"), Duration::from_secs(4)).await;
+    assert!(matches!(said, Err(HubError::Unreachable(_))));
+    assert!(began.elapsed() < Duration::from_secs(5), "{:?}", began.elapsed());
+    assert_eq!(there.keys(), ["a-key"; 3]);
+  }
+
+  #[tokio::test]
+  async fn a_hub_that_stays_away_is_given_up_in_time() {
+    let there = StandIn::new(Ends(1, Duration::MAX)).await;
+    let began = std::time::Instant::now();
+    let said = there.hub().register::<serde_json::Value>(&keys_with("GOOD"), Duration::from_secs(2)).await;
+    assert!(matches!(said, Err(HubError::Unreachable(_))));
+    assert!(began.elapsed() < Duration::from_secs(4), "{:?}", began.elapsed());
+    assert_eq!(there.keys(), ["a-key"]);
+  }
+
+  #[tokio::test]
+  async fn a_refusal_is_an_answer_and_is_not_asked_about_again() {
+    let there = StandIn::new(Ends(0, SOON)).await;
+    let long = Duration::from_secs(10);
+    let refused = async |keys: serde_json::Value| there.hub().register::<serde_json::Value>(&keys, long).await.err().unwrap().message();
+    assert_eq!(refused(keys_with("WRONG")).await, "Unknown pairing code");
+    assert!(there.hub().register::<serde_json::Value>(&keys_with("GOOD"), long).await.is_ok());
+    let other = serde_json::json!({ "code": "GOOD", "publicKey": "another-key" });
+    assert_eq!(refused(other).await, "Pairing code already used");
+    assert_eq!(there.keys(), ["a-key", "a-key", "another-key"]);
+  }
+
+  // Where the device has no approval key: elsewhere this would ask its owner.
+  #[cfg(target_os = "linux")]
+  #[tokio::test]
+  async fn pairing_that_comes_to_nothing_asks_with_one_key_and_keeps_none() {
+    // As the app does at its start.
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    let dir = std::env::temp_dir().join(format!("vocorum-registers-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let setup = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let http_port = setup.local_addr().unwrap().port();
+    let ca = STD64.decode(CA).unwrap();
+    let fingerprint = hex(&Sha256::digest(&ca));
+    let gives = tokio::spawn(async move {
+      while let Ok((mut line, _)) = setup.accept().await {
+        let _ = line.read(&mut [0; 4096]).await;
+        let _ = line.write_all(&[format!("HTTP/1.1 200 OK\r\ncontent-length: {}\r\nconnection: close\r\n\r\n", ca.len()).as_bytes(), &ca].concat()).await;
+      }
+    });
+    for (ends, code, word, times) in [(Ends(usize::MAX, SOON), "GOOD", "HUB_UNREACHABLE: ", 2..=3), (Ends(0, SOON), "WRONG", "BAD_CODE: Unknown pairing code", 1..=1)] {
+      let there = StandIn::new(ends).await;
+      let link = PairLink { name: "h.arpa".into(), address: "127.0.0.1".into(), port: there.port, http_port, fingerprint: fingerprint.clone(), code: code.into() };
+      let error = pair_within(&dir, &link, None, None, Duration::from_secs(4)).await.err().unwrap();
+      assert!(error.starts_with(word), "{error}");
+      let keys = there.keys();
+      assert!(times.contains(&keys.len()), "{keys:?}");
+      assert!(keys.iter().all(|key| *key == keys[0]), "{keys:?}");
+      assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0);
+    }
+    gives.abort();
+    std::fs::remove_dir_all(&dir).unwrap();
   }
 }
