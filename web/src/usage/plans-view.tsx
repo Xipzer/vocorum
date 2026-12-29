@@ -203,7 +203,7 @@ function Login({ account, all, now, onOpen, onLimit }: { account: PlanAccount; a
             const threads = account.threads.filter((t) => t.machine === m), away = account.status === 'login' || out.includes(m), again = away ? signInAt(m) : undefined, ends = endThere(account, all, now, m)
             return threads.length && !away
               ? <Item key={m} lead={<MachineFace machine={m} named />} label={machineName(m)} note={ends} value={threadCount(threads.length)} opens={() => list(m, threads)} />
-              : <Item key={m} lead={<MachineFace machine={m} named />} label={machineName(m)} note={ends} line value={again ? undefined : away ? 'Signed out' : using.includes(m) ? 'In use' : 'Saved'}>{again && <button type="button" className="button" onClick={() => again()}>Sign in</button>}</Item>
+              : <Item key={m} lead={<MachineFace machine={m} named />} label={machineName(m)} note={ends} line value={again ? undefined : away ? 'Signed out' : ends ? undefined : using.includes(m) ? 'In use' : 'Saved'}>{again && <button type="button" className="button" onClick={() => again()}>Sign in</button>}</Item>
           })}
         </Group>
         {(loose.length > 0 || account.own_limit_on) && <Group>
