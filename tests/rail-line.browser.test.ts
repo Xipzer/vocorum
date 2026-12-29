@@ -18,7 +18,7 @@ for (const theme of ['dark', 'vocorum'] as const) test.skipIf(!behaviour)(`a com
       const items = [...rail.querySelectorAll('.rail-item')].map(el => el.getBoundingClientRect())
       const above = items.filter(b => b.bottom <= r.top).at(-1)!, below = items.find(b => b.top >= r.bottom)!
       const paint = (v: string) => { const i = document.createElement('i'); i.style.color = v; rail.append(i); const c = getComputedStyle(i).color; i.remove(); return c }
-      return { w: r.width, h: r.height, gapAbove: r.top - above.bottom, gapBelow: below.top - r.bottom, colour: getComputedStyle(line).backgroundColor, frame: paint('var(--frame-line, var(--line-strong))'), strong: paint('var(--line-strong)') }
+      return { w: r.width, h: r.height, gapAbove: r.top - above.bottom, gapBelow: below.top - r.bottom, colour: getComputedStyle(line).borderTopColor, frame: paint('var(--frame-line, var(--line-strong))'), strong: paint('var(--line-strong)') }
     })
     expect([got.w, got.h, got.gapAbove, got.gapBelow]).toEqual([32, 1, 8, 8])
     if (theme === 'dark') expect(got.colour).toBe('rgb(34, 34, 37)')
