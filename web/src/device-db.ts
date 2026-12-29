@@ -11,6 +11,34 @@ let frame: HTMLIFrameElement | undefined
 const way = () => frame?.contentWindow?.indexedDB ?? indexedDB
 const lost = (e: unknown) => /Indexed Database server lost/i.test(String((e as Error | null)?.message))
 
+// What is being put on the device or read from it now.
+const under = new Set<Promise<unknown>>()
+/** Counts to what `kept` waits for, until it has ended, well or not. Every database and what is done in it does so by itself;
+ *  work with a pause of its own between two steps says so here. */
+export function keeping<T>(work: Promise<T>): Promise<T> {
+  const ended: Promise<unknown> = work.then(() => {}, () => {}).then(() => under.delete(ended))
+  under.add(ended)
+  return work
+}
+// A step of the page's own, not a timer: those of a page out of sight come once a second.
+const step = () => new Promise<void>((done) => {
+  const { port1, port2 } = new MessageChannel()
+  port1.onmessage = () => { port1.close(); done() }
+  port2.postMessage(0)
+})
+/** All that has begun is on the device, with what follows on it. The app lets go of a page only then (hubs/hubs.ts). */
+export async function kept() {
+  for (await step(); under.size; await step()) await Promise.all(under)
+}
+const watchWork = (db: IDBDatabase) => {
+  const begin = db.transaction
+  db.transaction = function (...args) {
+    const tx = begin.apply(this, args)
+    void keeping(new Promise<void>((done) => { for (const end of ['complete', 'abort']) tx.addEventListener(end, () => done()) }))
+    return tx
+  }
+}
+
 const readers = new Set<() => void>()
 /** With that process go the bytes of every Blob the page holds, also of one it made itself: such a Blob cannot be
  *  read, and sent as it is it is empty. Whoever holds one takes what the device keeps in its place. */
@@ -70,12 +98,12 @@ async function ask<T>(request: (db: IDBFactory) => Promise<T>) {
   }
 }
 
-export const openDb = (name: string, version: number, upgrade: Upgrade) => ask((db) => new Promise<IDBDatabase>((resolve, reject) => {
+export const openDb = (name: string, version: number, upgrade: Upgrade) => keeping(ask((db) => new Promise<IDBDatabase>((resolve, reject) => {
   const r = db.open(name, version)
   r.onupgradeneeded = ({ oldVersion }) => upgrade(r, oldVersion)
-  r.onsuccess = () => { watchSpace(r.result); resolve(r.result) }
+  r.onsuccess = () => { watchSpace(r.result); watchWork(r.result); resolve(r.result) }
   r.onerror = () => reject(r.error)
-}))
+})))
 
 /** The database goes, with all that is in it. WebKit gives no answer at all while a page it only put aside (its back-forward
  *  cache) has it open: nobody waits for that longer than a moment, or Log Out never ends. The next start that is not signed
@@ -121,7 +149,7 @@ export function keptDb(name: string, version: number, upgrade: Upgrade) {
       return anew()
     }, anew)
     const gone = () => { if (opened === now) opened = undefined }
-    now.then((db) => {
+    keeping(now).then((db) => {
       // A newer build in another tab may upgrade it: let go rather than block that tab.
       db.onversionchange = () => { db.close(); gone() }
       db.onclose = () => { gone(); tell() }

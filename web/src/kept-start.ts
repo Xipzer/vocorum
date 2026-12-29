@@ -12,7 +12,7 @@
 // thread came or went, so that one made a moment ago is in the list also after a crash, a power cut or a window closed at once.
 
 import type { HubStateIn } from './api.ts'
-import { dropDb, openDb } from './device-db.ts'
+import { dropDb, keeping, openDb } from './device-db.ts'
 import { keepSame } from './keep-same.ts'
 
 const DB = 'vocorum-start'
@@ -36,7 +36,7 @@ const MOST = 300
 
 let generation = 0
 const available = () => typeof indexedDB !== 'undefined'
-const moment = () => new Promise<void>((done) => (typeof requestIdleCallback === 'function' ? requestIdleCallback(() => done(), { timeout: 1000 }) : setTimeout(done, 30)))
+const moment = () => keeping(new Promise<void>((done) => (typeof requestIdleCallback === 'function' ? requestIdleCallback(() => done(), { timeout: 1000 }) : setTimeout(done, 30))))
 export const settled = <T>(r: IDBRequest<T>) => new Promise<T>((resolve, reject) => { r.onsuccess = () => resolve(r.result); r.onerror = () => reject(r.error) })
 export const written = (tx: IDBTransaction) => new Promise<void>((resolve, reject) => { tx.oncomplete = () => resolve(); tx.onabort = tx.onerror = () => reject(tx.error) })
 

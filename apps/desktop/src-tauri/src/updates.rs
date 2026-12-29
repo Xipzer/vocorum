@@ -578,6 +578,14 @@ pub async fn install(app: &AppHandle, focus: bool) -> Result<(), String> {
     (keys, tauri::process::current_binary(&app.env()))
   };
   let fetched = update.download(|_, _| {}, || {}).await.map_err(not_installed::Why::from);
+  // On Windows the installer ends the app itself, as soon as it runs.
+  #[cfg(windows)]
+  let mut hidden = false;
+  #[cfg(windows)]
+  if fetched.is_ok() {
+    hidden = app.get_webview_window(crate::MAIN).is_some();
+    crate::closing::before_restart(app).await;
+  }
   match fetched.and_then(|file| not_installed::install(app, &update, &file)) {
     Ok(()) => {
       #[cfg(target_os = "macos")]
@@ -596,9 +604,15 @@ pub async fn install(app: &AppHandle, focus: bool) -> Result<(), String> {
           }
         }
       }
+      crate::closing::before_restart(app).await;
       app.restart()
     }
     Err(why) => {
+      #[cfg(windows)]
+      if hidden {
+        let on = app.clone();
+        let _ = app.run_on_main_thread(move || crate::show_main(&on));
+      }
       eprintln!("[vocorum] update failed: {why}");
       let _ = Resume::take(&shell(app).dir);
       if why.asked() {

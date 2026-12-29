@@ -3,6 +3,7 @@
 
 import { useSyncExternalStore } from 'react'
 import { busy, onBusyChange } from '../busy.ts'
+import { kept } from '../device-db.ts'
 import { writtenIn } from '../fresh.ts'
 import { appCan, appReady, invoke } from '../native.ts'
 
@@ -60,6 +61,8 @@ export const hubsReady = appReady.then(async () => {
     onBusyChange(sends)
     sends()
   }
+  // The app lets go of a page once it has said this; out of sight already, it is sent the same event again (closing.rs).
+  if (appCan('close-keeps')) document.addEventListener('visibilitychange', () => { if (document.hidden) void kept().then(() => invoke('page_kept')).catch(() => {}) })
   if (!appCan('two-hubs')) return
   window.addEventListener('vocorum-hubs', () => void read())
   tellTruth()

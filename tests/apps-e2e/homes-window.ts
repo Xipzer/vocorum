@@ -24,6 +24,27 @@ export async function windows({ A, work, room, ownerUserId, notified, press, on,
     await back()
     assert.notEqual((await state('own'))!.born, was)
   })
+  // A page from before that word, or one that hangs: its step to saying it is taken away.
+  const silent = () => on('own', `(window.MessageChannel = class { port1 = {}; port2 = { postMessage() {} } }, 1)`)
+  await check('a page that does not say that all it keeps is on the device has a moment for it out of sight, and no more', async () => {
+    await silent()
+    await close()
+    await sleep(1500)
+    assert.ok(await there(), 'the page was not waited for')
+    await until('the page to end', async () => !(await there()), 5)
+    await back()
+  })
+  await check('opened again in that moment, by itself or as the app was about to end, it is the same page and stays', async () => {
+    const was = (await state('own'))!.born
+    await silent()
+    for (const goes of [close, () => on('tray', 'quit')]) {
+      await goes()
+      await until('the hub to see him gone', () => !looks())
+      await back()
+      await sleep(5000)
+      assert.equal((await there())?.born, was, 'another page, or none')
+    }
+  })
   await check('in a call: out of sight, the call goes on, and the hub takes him to be away', async () => {
     const was = (await state('own'))!.born
     await join()

@@ -278,9 +278,14 @@ mod imp {
     }
   }
 
-  /// He closes the window and its page goes on out of sight (closing.rs): he leaves as ever, and no cover comes up.
-  pub fn tuck(app: &AppHandle, main: &tauri::WebviewWindow) {
-    put_away(app, main);
+  /// He closes the window and its page goes on out of sight (closing.rs): he leaves as ever, and no cover comes up. Where it does
+  /// not go on for longer than a moment (`stays`), a Mac window that fills its screen goes from there, as it is, and only empty.
+  pub fn tuck(app: &AppHandle, main: &tauri::WebviewWindow, stays: bool) {
+    if stays || !cfg!(target_os = "macos") || !main.is_fullscreen().unwrap_or(false) {
+      put_away(app, main);
+    } else {
+      page_seen(app, false);
+    }
     lock(app).gate().leave(system::now());
   }
 

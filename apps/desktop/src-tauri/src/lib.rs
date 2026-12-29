@@ -170,6 +170,9 @@ pub struct State {
   // Its page has a file on the way to the hub (closing.rs).
   #[cfg(desktop)]
   sends: std::sync::atomic::AtomicBool,
+  // Asked to, its page has all it keeps on the device (closing.rs).
+  #[cfg(desktop)]
+  kept_all: std::sync::atomic::AtomicBool,
   // The app itself met another certificate where this hub should be.
   other_cert: std::sync::atomic::AtomicBool,
 }
@@ -366,6 +369,8 @@ fn percent_decode(text: &str) -> String {
 }
 
 pub fn show_main(app: &AppHandle) {
+  #[cfg(desktop)]
+  closing::stays();
   #[cfg(any(target_os = "macos", windows))]
   if lock::holds(app) {
     return;
@@ -1697,6 +1702,7 @@ pub fn run() {
       voice_close,
       copy_image,
       #[cfg(desktop)] closing::page_sends,
+      #[cfg(desktop)] closing::page_kept,
       films::open_video,
       exports::export_file,
       exports::export_cancel,
@@ -1831,6 +1837,8 @@ pub fn run() {
         #[cfg(target_os = "linux")]
         events::on_press(&handle);
         updates::start(handle.clone());
+        #[cfg(any(target_os = "linux", windows))]
+        closing::watch(&handle);
       }
       // On every platform: on a phone it is the only way a new interface arrives without a reinstall.
       bundles::start(home);
@@ -1887,7 +1895,7 @@ pub fn run() {
           home.place.unloaded();
           waits::heard(home, waits::Said::PageGone);
           #[cfg(desktop)]
-          home.sends.store(false, std::sync::atomic::Ordering::Relaxed);
+          closing::page_gone(home);
         }
         // Before the update below, which keeps for its restart whether he is away.
         #[cfg(any(target_os = "macos", windows))]
@@ -1935,6 +1943,10 @@ pub fn run() {
         page::front(&shell(app).front())
       }
       RunEvent::ExitRequested { code: None, api, .. } => api.prevent_exit(),
+      #[cfg(desktop)]
+      RunEvent::ExitRequested { code: Some(code), api, .. } => closing::ends(app, code, &api),
+      #[cfg(any(target_os = "macos", windows))]
+      RunEvent::Exit => closing::at_once(app),
       #[cfg(target_os = "macos")]
       RunEvent::Reopen { .. } => show_main(app),
       _ => {}

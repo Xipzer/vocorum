@@ -169,6 +169,8 @@ impl Home {
       left_at: Mutex::new(None),
       #[cfg(desktop)]
       sends: Default::default(),
+      #[cfg(desktop)]
+      kept_all: Default::default(),
       other_cert: Default::default(),
       dir,
     }));

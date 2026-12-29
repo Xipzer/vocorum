@@ -106,7 +106,7 @@ pub fn lost(webview: &Webview, cause: String) {
   tauri::async_runtime::spawn(async move { gone.hang_up().await });
   // So did a file it was sending: the new page says so itself when it goes on with it.
   #[cfg(desktop)]
-  home.sends.store(false, std::sync::atomic::Ordering::Relaxed);
+  crate::closing::page_gone(&home);
   #[cfg(target_os = "ios")]
   crate::stay::ended(&home);
   let Some(step) = home.page.0.lock().ok().map(|mut losses| losses.lost(Instant::now())) else { return };
