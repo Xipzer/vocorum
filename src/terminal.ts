@@ -1,8 +1,8 @@
 // A shell on one of the owner's machines, inside the app (docs/terminal.md). Off until two
 // switches are on: the hub's, per machine (turning it on needs a fresh confirm), and the machine's
 // own (its bot says "terminal" in its hello). Each session needs a confirm of its own, runs only
-// for a paired device of the hub's owner on the private listener of a hub at security level 3 or
-// more, and ends after 15 minutes without a key or a paste or 2 hours in all. When the app goes (closed, reloaded,
+// for a paired device of the hub's owner on the hub's private listener, never in the browser that is open
+// without a sign-in on the hub's own computer, and ends after 15 minutes without a key or a paste or 2 hours in all. When the app goes (closed, reloaded,
 // a phone put away), the shell waits two minutes for the same device to come back, which needs no new
 // confirm. When the line between hub and machine goes (every update restarts the hub), a bot that says "terminal-keep"
 // holds the shell for a minute and takes no input for it; the hub knows it again by a secret of which it keeps the
@@ -30,7 +30,6 @@ import { WebSocketServer, type WebSocket } from 'ws'
 import { keepPulse } from 'discord-digital-twin/src/pulse'
 import { HttpError } from './auth.ts'
 import type { Viewer } from './client-api.ts'
-import { deviceListener } from './config.ts'
 import { match, readJson } from './http.ts'
 import type { Hub } from './hub.ts'
 import { maskSecrets } from './mask-secrets.ts'
@@ -96,7 +95,7 @@ type Session = {
   // It runs, and its bot has said all it owed.
   ready: boolean
 }
-type Refusal = 'hub_off' | 'machine_off' | 'offline' | 'level' | 'not_private'
+type Refusal = 'hub_off' | 'machine_off' | 'offline' | 'not_private'
 
 export class TerminalRefused extends HttpError {
   constructor(readonly reason: Refusal, message: string) {
@@ -171,8 +170,9 @@ export class Terminal {
 
   // --- the rules
 
-  levelOk() {
-    return this.hub.options.config.localAccess !== 'open' && Boolean(this.hub.privateListener)
+  /** There is a way to it for a paired device. The browser that is open without a sign-in has none, whatever the level: private(). */
+  hasWay() {
+    return Boolean(this.hub.privateListener)
   }
 
   private async hubOn(machine: string) {
@@ -203,8 +203,9 @@ export class Terminal {
     if (!this.hub.access.isHubOwner(v.userId)) throw new HttpError(403, 'Only the hub owner has a terminal')
   }
 
-  private private(req: http.IncomingMessage) {
-    if (!this.hub.privateListener?.owns(req)) throw new TerminalRefused('not_private', 'The terminal opens only over your private network')
+  // `local`: the session that open access gives out without a passkey, wherever it is brought.
+  private private(req: http.IncomingMessage, v: Viewer) {
+    if (!this.hub.privateListener?.owns(req) || v.device.local) throw new TerminalRefused('not_private', 'The terminal opens only over your private network')
   }
 
   private async known(machine: string) {
@@ -417,7 +418,7 @@ export class Terminal {
     for (;;) {
       if (Math.max(this.awayFor(w), away + (performance.now() - came)) > KEEP_MS) return GONE
       if (w.over !== null || link.ws.readyState !== link.ws.OPEN) return GONE
-      if (this.levelOk() && this.hub.queues.hasFeature(w.machine, TERMINAL_FEATURE, link.key)) break
+      if (this.hasWay() && this.hub.queues.hasFeature(w.machine, TERMINAL_FEATURE, link.key)) break
       await new Promise((resolve) => setTimeout(resolve, 100))
     }
     if (ages.idle > IDLE_MS) return 'Ended after 15 minutes without input'
@@ -475,14 +476,14 @@ export class Terminal {
     await this.endWhere((s) => s.deviceId === id, reason)
   }
 
-  // Idle, too long, a device no longer paired, the level dropped, a switch went off.
+  // Idle, too long, a device no longer paired, the private network gone, a switch went off.
   async sweep(now = performance.now()) {
     for (const s of [...this.sessions.values()]) {
       if (now - s.lastInput > IDLE_MS) await this.end(s, 'Ended after 15 minutes without input')
       else if (now - s.openedTick > TOTAL_MS) await this.end(s, 'Ended after 2 hours')
       else if (s.leftAt !== null && now - s.leftAt > AWAY_MS) await this.end(s, 'The app was away for two minutes')
       else if (s.token && s.leftAt === null && now - s.openedTick > STREAM_MS) await this.end(s, 'The app did not connect')
-      else if (!this.levelOk()) await this.end(s, 'The hub is no longer private enough for a terminal')
+      else if (!this.hasWay()) await this.end(s, 'The hub is no longer private enough for a terminal')
       else if (!(await this.hubOn(s.machine)) || !this.machineOn(s.machine)) await this.end(s, 'The terminal was turned off')
       else if ((await this.hub.store.getDevice(s.deviceId))?.revokedAt) await this.end(s, 'The device was removed')
       // Its line went while this looked: the row is no longer this one's.
@@ -509,10 +510,9 @@ export class Terminal {
       await this.known(machine)
       if (method === 'GET') return this.state(machine, v)
       if (method === 'PUT') {
-        this.private(req)
+        this.private(req, v)
         const body = await readJson(req)
         if (body['on'] === true) {
-          if (!this.levelOk()) throw new TerminalRefused('level', 'The terminal needs security level 3 or more: every browser pairs')
           await this.hub.stepUp.confirmed(v, `terminal-switch:${machine}`, body, origin)
           await this.db.execute({ sql: 'INSERT INTO terminal_switches (machine, on_since, by_device) VALUES (?, ?, ?) ON CONFLICT(machine) DO NOTHING', args: [machine, Date.now(), v.device.id] })
         } else if (body['on'] === false) {
@@ -527,7 +527,7 @@ export class Terminal {
     if ((params = match('/client/machines/:m/terminal/confirm', pathname)) && method === 'POST') {
       const machine = decodeURIComponent(params['m']!).toLowerCase()
       await this.known(machine)
-      this.private(req)
+      this.private(req, v)
       const action = (await readJson(req))['action']
       if (action !== 'switch' && action !== 'open') throw new HttpError(400, 'action is switch or open')
       return this.hub.stepUp.options(v, action === 'switch' ? `terminal-switch:${machine}` : `terminal:${machine}`, origin)
@@ -535,16 +535,15 @@ export class Terminal {
     if ((params = match('/client/machines/:m/terminal/open', pathname)) && method === 'POST') {
       const machine = decodeURIComponent(params['m']!).toLowerCase()
       await this.known(machine)
-      this.private(req)
+      this.private(req, v)
       const body = await readJson(req)
-      if (!this.levelOk()) throw new TerminalRefused('level', 'The terminal needs security level 3 or more: every browser pairs')
       if (!(await this.hubOn(machine))) throw new TerminalRefused('hub_off', 'The terminal is off for this machine')
       if (!this.machineOn(machine)) throw new TerminalRefused('machine_off', 'The terminal is off in this machine\'s Kimaki settings')
       await this.hub.stepUp.confirmed(v, `terminal:${machine}`, body, origin)
       return this.open(v, machine, size(body['cols'], 80), size(body['rows'], 24))
     }
     if ((params = match('/client/machines/:m/terminal/back', pathname)) && method === 'POST') {
-      this.private(req)
+      this.private(req, v)
       return this.back(v, decodeURIComponent(params['m']!).toLowerCase())
     }
     if ((params = match('/client/machines/:m/terminal/close', pathname)) && method === 'POST') {
@@ -596,8 +595,7 @@ export class Terminal {
       switches: this.hub.queues.hasFeature(machine, SWITCH_FEATURE),
       online: [...this.hub.botTokens.values()].some((m) => m.toLowerCase() === machine) && this.hub.queues.tokensOf(machine, this.hub.botTokens).size > 0,
       ...(missing && { missing }),
-      level_ok: this.levelOk(),
-      ...(!this.levelOk() && { level_commands: deviceListener(this.hub.options.config) ? ['vocorum config set localAccess off', 'vocorum restart'] : ['vocorum setup'] }),
+      level_ok: this.hasWay(),
       // `left`: this device's own, waiting for it to come back.
       session: s || w ? { opened_at: (s ?? w)!.openedAt, device: (s ?? w)!.deviceName, ...(left && { left: true }) } : null,
     }

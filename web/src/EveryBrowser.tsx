@@ -1,5 +1,5 @@
-// "Ask every browser to pair": the hub's own computer opens Vocorum with no sign-in until then, and no terminal opens on
-// such a hub (src/local-access.ts). One press in place of two commands, on the Terminal page and in Setup and health.
+// "Ask every browser to pair": the hub's own computer opens Vocorum with no sign-in until then
+// (src/local-access.ts). One press in place of two commands, in Setup and health.
 // Said first: that browser asks for a code too, where the code comes from, and what he wrote there and did not send, which
 // stays at the old address. The new one is said after the press.
 import { useCallback, useEffect, useRef, useState } from 'react'
@@ -68,7 +68,7 @@ export function EveryBrowser({ lead, className, commands, onClosed }: { lead: st
     <div className="every-browser"><button type="button" className="button success" onClick={() => sessionActions.settings?.('add-device')}>Add a device</button></div>
   </>
   if (!at.restarts || (at.confirm && confirms && native && !appCan(FEATURE))) return byHand
-  if (at.confirm && !confirms) return <>{words}<div className="every-browser confirm-elsewhere"><ConfirmElsewhere url="#/x/terminal" verb="Confirm" /></div></>
+  if (at.confirm && !confirms) return <>{words}<div className="every-browser confirm-elsewhere"><ConfirmElsewhere url="#/settings/health" verb="Confirm" /></div></>
   return <>
     {words}
     {stuck && <FormError>The hub did not start again. Try once more.</FormError>}

@@ -24,11 +24,11 @@ Esc, Tab, Ctrl, the arrows and Paste. "Ask an agent" fills in a message with wha
 
 ### Good to know first
 
-- **A new hub has no terminal yet.** It opens on its own computer without a sign-in, so anyone at that computer could use
-  one. First pair another device, then let every browser pair. In the app, on the hub's computer: **Settings, Devices, Add a
-  device**, finish it on that device, then press **Ask every browser to pair** on the Terminal page. By command: `vocorum setup`
-  (it shows a code for the first device), then `vocorum config set localAccess off` and `vocorum restart`. Both ways refuse
-  until a device has finished pairing.
+- **It opens on a device you paired:** your phone, another computer, or the Vocorum app on the hub's own computer. The browser
+  that a new hub opens there without a sign-in has no passkey, so it has no terminal: the page has a button that asks one of
+  your devices, or adds the first.
+- **Do you share the hub's computer?** While it is open there without a sign-in, whoever uses it can have an agent run
+  anything, so let every browser pair: **Settings, Setup and health, Security level** ([Security levels](security-levels.md)).
 - **With one device, nobody else hears of it.** Each time a terminal opens, your other devices are told. With only one
   there is no other to tell.
 - **Your account is checked only over Tailscale,** and only where your hub knows which one is yours: `vocorum setup` writes it
@@ -48,9 +48,8 @@ Esc, Tab, Ctrl, the arrows and Paste. "Ask an agent" fills in a message with wha
   confirm, where the machine's Kimaki takes it (`terminal-switch`); an older one, and one set to `kimaki terminal
   never-from-app`, is turned on there.
 - **A confirm per session**, for that machine (purpose `terminal:<machine>`), good once.
-- **Private network only**, on a hub at security level 3 or more (every browser pairs). Checked at every
-  open; a session ends if the level drops. On a hub below that the page has the press that gets there, **Ask every
-  browser to pair** ([Security levels](security-levels.md)).
+- **A paired device over the private network only**, at every security level. Checked at every request; a session ends if the
+  private network goes. What open access gives a browser on the hub's own computer is refused, wherever it is brought.
 - **Short-lived.** A session ends after 15 minutes without a key or a paste, 2 hours in all, two minutes after the app
   went, when the device is removed or logs out, when a switch goes off, or when its machine's Kimaki restarts. What the
   screen answers a program by itself, the focus and the mouse are no keys (`src/terminal-typed.ts`, and the same rule in
@@ -61,7 +60,7 @@ Esc, Tab, Ctrl, the arrows and Paste. "Ask an agent" fills in a message with wha
 - **A minute for the hub.** When the line between hub and machine goes (every update restarts the hub), a bot that said
   `terminal-keep` holds the shell for 60 s from the hub's last word, and takes no input for it. The hub knows it again by a
   random secret, new each time, of which it stores the SHA-256 alone, and only from the machine that had it. Before that it
-  asks all that ends a session: both switches, the level, the device, its owner, 15 minutes, 2 hours, two minutes without
+  asks all that ends a session: both switches, the private network, the device, its owner, 15 minutes, 2 hours, two minutes without
   the app, by the longer count of hub and bot. Whatever is ended meanwhile never comes back, nor does a shell from a backup.
   While no hub is there, the machine's own switch (`kimaki terminal off`) ends it. With an older Kimaki the shell ends with the line.
 - **Recorded, not kept.** The hub relays the bytes and stores none of them: the last 256 KB the shell showed are held
@@ -140,6 +139,6 @@ A bot that said `terminal-keep` gets a `keep` with each open, and holds that she
 | `GET /client/machines/:m/terminal/history` | `{entries: [{session, kind: "open"\|"command"\|"note"\|"close", text, device, at}]}`, newest first |
 | `DELETE /client/machines/:m/terminal/history/:session` | what ran in that session, and that it was, is wiped |
 
-Refusals: 403 not the owner; 409 `{reason}` for `hub_off`, `machine_off`, `offline`, `level` (security
-level below 3), `not_private` (not on the private listener). The stream token is good once, for that
+Refusals: 403 not the owner; 409 `{reason}` for `hub_off`, `machine_off`, `offline`, `not_private` (not on
+the private listener, or no paired device). The stream token is good once, for that
 device and machine.

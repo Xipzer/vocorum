@@ -93,6 +93,11 @@ async function openAgain() {
   await answers()
 }
 const closed = () => loadConfig(paths)!.localAccess !== 'open'
+// Where the press is: Setup and health, among what is fine there.
+async function level(p: Page, at?: string) {
+  await (at ? p.goto(`${at}/#/settings/health`) : go(p, '#/settings/health'))
+  await p.getByText(/^\d+ fine/).first().click({ timeout: 20_000 })
+}
 const press = (p: Page) => p.getByRole('button', { name: 'Ask every browser to pair' })
 const question = (p: Page) => p.locator('.confirm-card')
 const yes = (p: Page) => question(p).getByRole('button', { name: 'Ask every browser', exact: true })
@@ -100,10 +105,10 @@ const says = (p: Page) => question(p).locator('p').allInnerTexts()
 
 test.skipIf(!ready)('at the hub\'s own computer: a device first, what waits is sent, and it pairs again at the new address without its drafts', async () => {
   const phone = await window('phone'), desk = await window('computer')
-  await desk.goto(`${here()}/#/x/terminal`)
+  await level(desk, here())
   await desk.getByText('Add a device first, so that you can get back in.').waitFor()
   expect(await press(desk).count()).toBe(0)
-  await desk.getByRole('button', { name: 'Add a device' }).click()
+  await desk.locator('.every-browser').getByRole('button', { name: 'Add a device' }).click()
   await desk.locator('.settings-layer').getByRole('heading', { name: 'Add a device' }).waitFor()
 
   await pair(phone, 'phone')
@@ -124,9 +129,9 @@ test.skipIf(!ready)('at the hub\'s own computer: a device first, what waits is s
   await desk.keyboard.press('Enter')
   await expect.poll(() => kept(desk)).toContain('water the beans')
 
-  await go(desk, '#/x/terminal')
+  await level(desk)
   await press(desk).waitFor()
-  await shot(desk, 'terminal-before-computer')
+  await shot(desk, 'health-before-computer')
   await press(desk).click()
   await expect.poll(() => says(desk)).toEqual(['This browser asks for a code too. You get it on phone: Settings, Devices, Add a device.', '1 draft here will be out of reach. Copy it first.'])
   await shot(desk, 'question-computer')
@@ -195,7 +200,7 @@ test.skipIf(!ready)('at the hub\'s own computer: a device first, what waits is s
   await Promise.all([desk, phone].map((p) => p.context().close()))
 }, 300_000)
 
-test.skipIf(!ready)('from a phone: its passkey, and the terminal is there once the hub is back', async () => {
+test.skipIf(!ready)('from a phone: its passkey, and the hub says so once it is back', async () => {
   if (closed()) await openAgain()
   const phone = await window('phone')
   await pair(phone, 'tablet')
@@ -203,13 +208,10 @@ test.skipIf(!ready)('from a phone: its passkey, and the terminal is there once t
   await phone.locator('.profile-dock button').tap()
   await phone.locator('.settings-phone-row', { hasText: /^Setup and health$/ }).tap()
   await phone.getByText(/^\d+ fine$/).first().tap()
+  await phone.getByRole('button', { name: /^Security level/ }).tap()
   await press(phone).waitFor({ timeout: 20_000 })
   await press(phone).scrollIntoViewIfNeeded()
   await shot(phone, 'health-phone')
-  await phone.goto(`${there()}/#/x/terminal`)
-  await phone.reload()
-  await press(phone).waitFor()
-  await shot(phone, 'terminal-before-phone')
   await press(phone).click()
   expect(await says(phone)).toEqual(["The hub's computer asks for a code too. Get it here: Settings, Devices, Add a device."])
   await shot(phone, 'question-phone')
@@ -219,9 +221,9 @@ test.skipIf(!ready)('from a phone: its passkey, and the terminal is there once t
   await press(phone).click()
   await yes(phone).click()
   await expect.poll(closed, { timeout: 20_000 }).toBe(true)
-  await expect.poll(() => phone.getByText('First, every browser has to pair').count(), { timeout: 60_000 }).toBe(0)
-  expect(await press(phone).count()).toBe(0)
-  await shot(phone, 'terminal-after-phone')
+  await expect.poll(() => press(phone).count(), { timeout: 60_000 }).toBe(0)
+  await phone.getByText('Every browser pairs').filter({ visible: true }).waitFor({ timeout: 60_000 })
+  await shot(phone, 'health-after-phone')
   await phone.context().close()
 }, 200_000)
 
@@ -234,7 +236,7 @@ test.skipIf(!ready)('a message that cannot go is left behind by a second press, 
   await desk.keyboard.type('feed the cat')
   await desk.keyboard.press('Enter')
   await expect.poll(() => kept(desk)).toContain('feed the cat')
-  await go(desk, '#/x/terminal')
+  await level(desk)
   await press(desk).click()
   expect(await says(desk)).toHaveLength(1)
   await yes(desk).click()
@@ -257,7 +259,7 @@ test.skipIf(!ready)('a hub that does not start again: he is told, and the button
     if (r.request().method() === 'POST') { asks++; state = 'closing' }
     await r.fulfill({ json: { state, here: true, confirm: false, restarts: true, needs: null, device: { id: 'x', name: 'phone' }, opens_at: 'http://127.0.0.1:1/' } })
   })
-  await desk.goto(`${here()}/#/x/terminal`)
+  await level(desk, here())
   await press(desk).click()
   await yes(desk).click()
   await desk.getByRole('heading', { name: 'This browser needs a code now' }).waitFor()
@@ -293,7 +295,7 @@ test.skipIf(!ready)('called off while a message is still going: the message goes
     await desk.keyboard.type(text)
     await desk.keyboard.press('Enter')
     await expect.poll(() => kept(desk)).toContain(text)
-    await go(desk, '#/x/terminal')
+    await level(desk)
     await press(desk).click()
     await yes(desk).click()
     if (late) {
@@ -325,7 +327,7 @@ test.skipIf(!ready)('while no device can reach the hub it is not offered, and it
   const desk = await window('computer')
   let needs: string | null = 'network'
   await desk.context().route((url) => url.pathname === '/client/setup/local-access', (r) => r.fulfill({ json: { state: 'open', here: true, confirm: false, restarts: true, needs, device: { id: 'x', name: 'phone' }, opens_at: null } }))
-  await desk.goto(`${here()}/#/x/terminal`)
+  await level(desk, here())
   await desk.getByText("Your devices can't reach this hub right now. Is Tailscale on?").waitFor()
   expect(await press(desk).count()).toBe(0)
   await shot(desk, 'no-network-computer')

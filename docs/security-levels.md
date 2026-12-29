@@ -27,7 +27,9 @@ What you get from level 2 up, without doing anything:
 The app on iPhone, iPad, Mac and Windows can also lock itself: it then asks for Face ID, Touch ID, Windows Hello or
 the device's own code when you come back to it. It is off until you switch it on, on each device: **Lock Vocorum** in **Settings, Privacy**.
 
-**Ask every browser to pair** is also on the Terminal page, for the hub's owner. From another device it asks for the
+**While this computer is open, whoever uses it can have an agent run anything.** If you share it, let every browser pair.
+
+**Ask every browser to pair** is for the hub's owner. From another device it asks for the
 passkey. In the browser on the hub's computer it needs a device that has finished pairing and names it, because that is
 how you get back in. That browser then pairs at the hub's own address: messages that wait there are sent first, but
 drafts stay behind at `http://localhost`, so copy what you need. An old bookmark

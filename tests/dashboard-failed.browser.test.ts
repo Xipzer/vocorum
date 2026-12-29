@@ -25,7 +25,7 @@ async function app(size: 'desktop' | 'phone') {
   await answer('live', '**/client/machines/live', () => ({ machines: ['studio', 'laptop'].map((name) => ({ name, cpu: [20, 20], mem: { used: 18e9, total: 64e9 }, disk: { used: 40e9, total: 64e9 }, at: Date.now() })) }))
   await answer('plans', '**/client/usage/plans', () => ({ accounts: [{ id: 'claude:casey', provider: 'Claude', kind: 'plan', name: 'Ultra', account: 'casey@example.test', status: 'ok', active: true, machines: ['studio'], active_on: ['studio'], limits: [], threads: [], read_at: Date.now() }] }))
   await answer('log', '**/client/machines/*/log', (at) => ({ lines: [{ at: Date.now(), level: 'info', text: `A line of ${at.pathname.split('/')[3]}` }] }))
-  await answer('terminal', '**/client/machines/*/terminal', () => ({ hub_on: true, machine_on: true, switches: true, online: true, level_ok: true, session: null }))
+  await answer('terminal', '**/client/machines/*/terminal', () => ({ hub_on: true, machine_on: true, switches: true, online: true, session: null }))
   await answer('ran', '**/client/machines/*/terminal/history', () => ({ entries: [{ session: '1', kind: 'command', text: 'df -h', device: 'desktop', at: Date.now() - 60_000 }] }))
   const start = async (hash = `#/c/${f.demo.kimaki.id}`) => {
     await f.go(p, hash)

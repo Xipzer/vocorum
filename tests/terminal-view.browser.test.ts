@@ -245,20 +245,25 @@ test.skipIf(!ready)("the screen's colours are the theme's tokens and follow a th
   await expect.poll(bg).toBe(dark)
 }, 30_000)
 
-test.skipIf(!ready)('what the hub itself lacks is said once, not on every machine', async () => {
-  const p = await page.context().newPage()
-  await p.route('**/client/machines/*/terminal', (r) => r.fulfill({ json: { hub_on: false, machine_on: false, online: true, level_ok: false, level_commands: ['vocorum config set localAccess off', 'vocorum restart'], session: null } }))
-  await p.goto(`${origin}/#/x/terminal`)
-  await card(p, /desk/i).getByRole('button', { name: /^Turn on for/ }).waitFor()
-  await at(p).getByText(`First, every browser has to pair with this hub. On the hub's computer, run:`).waitFor()
-  expect(await at(p).getByText(/security level/).count()).toBe(0)
-  // The app knows a machine is away before the hub's own list of streams does.
-  expect(await words(card(p, /attic/i))).toMatch(/Offline$/)
-  await shot(p, 'level-desktop')
-  // This hub was started by hand, so nothing would start it again after a press: the commands stand there to be copied.
-  for (const text of ['vocorum config set localAccess off', 'vocorum restart']) expect(await at(p).getByRole('button', { name: `Copy ${text}` }).count()).toBe(1)
-  expect(await at(p).getByRole('button', { name: 'Ask every browser to pair' }).count()).toBe(0)
-  await p.close()
+test.skipIf(!ready)('at the hub\'s own computer, open without a sign-in, it is asked for on a device that can: nothing has to be locked first', async () => {
+  hub.options.config.localAccess = 'open'
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce', colorScheme: 'dark' }), p = await context.newPage()
+  try {
+    await p.goto(`http://localhost:${hub.port}/#/x/terminal`)
+    await card(p, /desk/i).getByRole('button', { name: /^(Turn on for|Open on)/ }).waitFor()
+    expect(await card(p, /desk/i).getByRole('button', { name: /^(Turn on for|Open on)/ }).isDisabled()).toBe(true)
+    // The app knows a machine is away before the hub's own list of streams does.
+    expect(await words(card(p, /attic/i))).toMatch(/Offline$/)
+    await shot(p, 'open-hub-desktop')
+    expect(await at(p).getByText(/every browser|has to pair|vocorum /i).count()).toBe(0)
+    // Nor does it say what opening one here would do.
+    expect(await at(p).getByText(/Opening it here/).count()).toBe(0)
+    await at(p).getByRole('button', { name: /^Open on (chromium|phone)/ }).click()
+    await at(p).getByRole('status').filter({ hasText: /Sent to|Open Vocorum on/ }).waitFor()
+  } finally {
+    hub.options.config.localAccess = undefined
+    await context.close()
+  }
 }, 30_000)
 
 test.skipIf(!ready)('a computer that can have no terminal is offered nothing: no Turn on, no passkey, no command, one line that says why', async () => {
@@ -266,14 +271,11 @@ test.skipIf(!ready)('a computer that can have no terminal is offered nothing: no
   const asked: string[] = []
   await p.route('**/client/machines/*/terminal**', (r) => {
     asked.push(`${r.request().method()} ${new URL(r.request().url()).pathname}`)
-    // On a hub that lacks the level too.
-    return r.fulfill({ json: { hub_on: false, machine_on: false, missing: 'admin', online: true, level_ok: false, level_commands: ['vocorum setup'], session: null } })
+    return r.fulfill({ json: { hub_on: false, machine_on: false, missing: 'admin', online: true, session: null } })
   })
   await p.goto(`${origin}/#/x/terminal`)
   await expect.poll(() => words(card(p, /desk/i))).toMatch(/Desk Not while Kimaki runs as administrator there$/i)
   expect(await card(p, /desk/i).getByRole('button').count()).toBe(0)
-  // Nor is he led to have every browser pair for it.
-  expect(await at(p).getByText(/First, every browser/).count()).toBe(0)
   expect(asked.filter((a) => !a.startsWith('GET'))).toEqual([])
   await shot(p, 'windows-desktop')
   await p.close()

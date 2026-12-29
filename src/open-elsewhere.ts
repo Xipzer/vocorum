@@ -9,7 +9,7 @@
 // way, to every device of the person that can (toConfirm): there he presses the notice and confirms. One
 // that is asleep has it when he opens the app, for as long as it still waits.
 //
-//   #/requests/<request>   #/x/terminal   #/settings/secrets   #/settings/backup
+//   #/requests/<request>   #/x/terminal   #/settings/secrets   #/settings/backup   #/settings/health
 import { P } from './access.ts'
 import { HttpError } from './auth.ts'
 import { inSentence } from './direction.ts'
@@ -55,7 +55,7 @@ export function placeUrl(p: Place): string {
 }
 
 const REQUEST = /^#\/requests\/([0-9a-f]{12})$/
-const PAGES: Record<string, string> = { '#/x/terminal': 'Terminal', '#/settings/secrets': 'Secrets', '#/settings/backup': 'Backup' }
+const PAGES: Record<string, string> = { '#/x/terminal': 'Terminal', '#/settings/secrets': 'Secrets', '#/settings/backup': 'Backup', '#/settings/health': 'Setup and health' }
 const WAITS_MS = 10 * 60_000
 
 const MOST = 10

@@ -216,7 +216,7 @@ export const fleet = async ({ p, f, s }: Walk) => {
   await p.route('**/client/routines', (r) => r.fulfill({ json: { machines: [{ machine: 'workstation', updated_at: Date.now(), routines: [{ id: 'r1', prompt: 'Post the morning summary', schedule: '0 9 * * 1-5 (UTC)', channel_id: f.demo.website.id, thread_id: null, agent: 'build', model: null, next_run: ago(-DAY), status: 'active' }] }] } }))
   await p.route('**/client/asks**', (r) => r.fulfill({ json: { missing: [], asks: (['waiting-you', 'open', 'doing', 'done'] as const).map((state, i) => ({ id: `s1:${i}`, machine: 'workstation', thread: f.demo.thread.id, title: 'Review the cover', message_id: '103', words: 'The date belongs on the right', state, at: Date.now() - HOUR, changed: Date.now() - MIN, note: 'Pick one of them' })) } }))
   await p.route('**/client/setup/health*', (r) => r.fulfill({ json: { checked_at: Date.now(), rows: [{ id: 'service', group: 'hub', state: 'todo', title: 'Starts with the computer', line: 'The hub does not start by itself after a restart.', fix: 'Repair' }, { id: 'devices', group: 'security', state: 'todo', title: 'Your devices', line: 'No phone is paired yet.', open: { section: 'devices', label: 'Add a device' } }, { id: 'discord-import', group: 'discord', state: 'problem', title: 'Discord history', line: '2 channels with missing messages.' }] } }))
-  await p.route('**/client/machines/*/terminal', (r) => r.fulfill({ json: { hub_on: true, machine_on: !r.request().url().includes('laptop'), switches: true, online: true, level_ok: true, session: null } }))
+  await p.route('**/client/machines/*/terminal', (r) => r.fulfill({ json: { hub_on: true, machine_on: !r.request().url().includes('laptop'), switches: true, online: true, session: null } }))
   await p.route('**/client/machines/*/terminal/history', (r) => r.fulfill({ json: { entries: [{ session: '1', kind: 'command', text: 'df -h', device: 'desktop', at: Date.now() - MIN }] } }))
 }
 export const panel = async (at: Walk, tab: Parameters<typeof openDashboardTab>[1]) => {
@@ -607,7 +607,7 @@ export const SURFACES: Surface[] = [
   { name: 'a live shell', browser: true, kept: { 'open-shells': '["studio"]' }, walk: async (at) => {
     const { p, look } = at
     await fleet(at)
-    await p.route('**/client/machines/studio/terminal', (r) => r.fulfill({ json: { hub_on: true, machine_on: true, switches: true, online: true, level_ok: true, session: { left: true } } }))
+    await p.route('**/client/machines/studio/terminal', (r) => r.fulfill({ json: { hub_on: true, machine_on: true, switches: true, online: true, session: { left: true } } }))
     await p.route('**/client/machines/studio/terminal/back', (r) => r.fulfill({ json: { session: '1', token: 'made-up', open_ms: MIN } }))
     await p.routeWebSocket(/\/client\/terminal/, (ws) => { ws.send(JSON.stringify({ t: 'live' })); ws.send(Buffer.from('$ ')) })
     await chat(at, at.f.demo.website.id)

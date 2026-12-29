@@ -8,7 +8,6 @@ import { useAskAgent } from './AskAgent.tsx'
 import { ChannelsButton } from './ChannelsButton.tsx'
 import { CommandLine } from './CommandLine.tsx'
 import { Confirm } from './Confirm.tsx'
-import { EveryBrowser } from './EveryBrowser.tsx'
 import { Icon, type IconName } from './icons.tsx'
 import { agentless, NoAgents } from './ConnectComputer.tsx'
 import { Empty } from './Empty.tsx'
@@ -33,7 +32,7 @@ import { because, couldNotRead } from './failure.ts'
 import { Waits, WaitsLink } from './WaitRing.tsx'
 import { every } from './seconds.ts'
 
-type Status = { hub_on: boolean; machine_on: boolean; /** The machine's own switch is turned from here. */ switches?: boolean; /** Why there can be none on it. */ missing?: string; online: boolean; level_ok: boolean; /** What brings the hub to that level, run on its own computer. */ level_commands?: string[]; session: { opened_at: number; device: string; /** This device's own, waiting for it. */ left?: boolean } | null }
+type Status = { hub_on: boolean; machine_on: boolean; /** The machine's own switch is turned from here. */ switches?: boolean; /** Why there can be none on it. */ missing?: string; online: boolean; session: { opened_at: number; device: string; /** This device's own, waiting for it. */ left?: boolean } | null }
 type Entry = { session: string; kind: 'open' | 'command' | 'note' | 'close'; text: string | null; device: string; at: number }
 
 const LACKS: Record<string, string> = {
@@ -46,14 +45,13 @@ const LACKS: Record<string, string> = {
   part: 'A part it needs does not run there',
 }
 
-const ABSENT: Status = { hub_on: false, machine_on: false, online: false, level_ok: true, session: null }
+const ABSENT: Status = { hub_on: false, machine_on: false, online: false, session: null }
 
 // The hub's refusal codes, in his words.
 const REASON: Record<string, string> = {
   hub_off: 'The terminal is off for this machine on the hub.',
   machine_off: 'The terminal is off on the machine itself.',
   offline: 'The machine is offline.',
-  level: 'First, every browser has to pair with this hub.',
   not_private: 'Open the app over your private network to use the terminal.',
 }
 // A passkey he put away himself is not a failure.
@@ -89,7 +87,7 @@ function useStatus(machine: string, unheard: boolean) {
 }
 
 /** One machine and its one next step. */
-function Setup({ machine, onLevel }: { machine: string; onLevel: (lacks: string[] | null) => void }) {
+function Setup({ machine }: { machine: string }) {
   const name = useMachineName()(machine)
   const unheard = useUnheard().includes(machine)
   const { status, problem, setProblem, read } = useStatus(machine, unheard)
@@ -97,8 +95,6 @@ function Setup({ machine, onLevel }: { machine: string; onLevel: (lacks: string[
   const gone = useHubGone()
   const [doing, setDoing] = useState<'off' | 'on' | null>(null)
   const busy = doing !== null
-  const level = status && status !== ABSENT && !status.missing ? (status.level_ok ? '' : (status.level_commands ?? []).join('\n') || ' ') : undefined
-  useEffect(() => { if (level !== undefined) onLevel(level ? level.split('\n').filter((c) => c.trim()) : null) }, [level, onLevel])
   const act = async (undone: string, run: () => Promise<unknown>, what: 'off' | 'on' = 'on') => {
     setDoing(what)
     setProblem(null)
@@ -112,10 +108,10 @@ function Setup({ machine, onLevel }: { machine: string; onLevel: (lacks: string[
   const off = !status?.missing && (!status?.hub_on || (status.switches && !status.machine_on))
   const waits = status?.hub_on && online && !status.machine_on && !status.switches && !status.missing
   const ready = status?.hub_on && online && status.machine_on
-  const words = unheard ? 'The shell ends once the hub hears of it' : !status ? '' : !online ? awaySince(computer) : status.missing ? LACKS[status.missing] ?? 'No terminal on this computer' : !status.hub_on ? 'Off' : off ? 'On in the hub only' : waits ? `On in the hub. Run this on ${name} too`
-    : status.session?.left ? 'Reconnecting' : status.session ? `Open on ${status.session.device} since ${dateTime(status.session.opened_at)}. Opening it here ends that one.` : 'Ready'
   const { here } = useConfirmers()
-  const held = busy || !here || !canConfirm() || status?.level_ok === false
+  const words = unheard ? 'The shell ends once the hub hears of it' : !status ? '' : !online ? awaySince(computer) : status.missing ? LACKS[status.missing] ?? 'No terminal on this computer' : !status.hub_on ? 'Off' : off ? 'On in the hub only' : waits ? `On in the hub. Run this on ${name} too`
+    : status.session?.left ? 'Reconnecting' : status.session ? `Open on ${status.session.device} since ${dateTime(status.session.opened_at)}.${here ? ' Opening it here ends that one.' : ''}` : 'Ready'
+  const held = busy || !here || !canConfirm()
   return (
     <li className="tm-machine" aria-label={name}>
       <MachineFace machine={machine} named />
@@ -253,9 +249,6 @@ export function TerminalPage({ onMenu, onOpen }: { onMenu: () => void; onOpen: (
   const touch = useMediaQuery('(pointer: coarse)')
   const [record, setRecord] = useState(false)
   const { here } = useConfirmers()
-  const [lacks, setLacks] = useState<string[] | null>(null)
-  // Every browser pairs now: each machine is read anew.
-  const [again, setAgain] = useState(0)
   const asking = useAskAgent()
   const shell = shells.find((s) => s.machine === picked) ?? (picked ? undefined : shells.at(-1))
   const names = machines.map((m) => m.name)
@@ -307,10 +300,9 @@ export function TerminalPage({ onMenu, onOpen }: { onMenu: () => void; onOpen: (
             : (
               <Body key="setup">
                 <div className="tm-setup">
-                  {!lacks ? <p className="tm-lead">Each machine is set up once.</p>
-                    : <EveryBrowser lead={REASON['level']!} className="tm-lead" commands={lacks} onClosed={() => setAgain((n) => n + 1)} />}
-                  <ul>{one.map((name) => <Setup key={`${name} ${again}`} machine={name} onLevel={setLacks} />)}</ul>
-                  {lacks ? null : !here ? <div className="confirm-elsewhere"><ConfirmElsewhere url="#/x/terminal" verb="Open" className="button primary" /></div> : !canConfirm() && <p className="tm-problem">Update the app to use the terminal here.</p>}
+                  <p className="tm-lead">Each machine is set up once.</p>
+                  <ul>{one.map((name) => <Setup key={name} machine={name} />)}</ul>
+                  {!here ? <div className="confirm-elsewhere"><ConfirmElsewhere url="#/x/terminal" verb="Open" className="button primary" /></div> : !canConfirm() && <p className="tm-problem">Update the app to use the terminal here.</p>}
                   <div className="tm-rules"><Icon name="shield" size={18} />
                     <ul>
                       <li>This is a full shell: it can do all that you can on that computer.</li>

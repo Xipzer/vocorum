@@ -35,11 +35,11 @@ let answers = true
 let serving: unknown = {}
 
 type Reply = { status: number; json: () => any }
-const priv = (path: string, { method = 'GET', json, bearer = token }: { method?: string; json?: unknown; bearer?: string } = {}): Promise<Reply> =>
+const priv = (path: string, { method = 'GET', json, bearer = token, cookie }: { method?: string; json?: unknown; bearer?: string; cookie?: string } = {}): Promise<Reply> =>
   new Promise((resolve, reject) => {
     const port = hub.privateListener!.port
     const body = json === undefined ? undefined : JSON.stringify(json)
-    const req = https.request({ host: '127.0.0.1', port, path, method, servername: 'hub.home.arpa', rejectUnauthorized: false, headers: { host: `hub.home.arpa:${port}`, authorization: `Bearer ${bearer}`, ...(body && { 'content-type': 'application/json' }) } }, (res) => {
+    const req = https.request({ host: '127.0.0.1', port, path, method, servername: 'hub.home.arpa', rejectUnauthorized: false, headers: { host: `hub.home.arpa:${port}`, ...(cookie ? { cookie, origin: `https://hub.home.arpa:${port}` } : { authorization: `Bearer ${bearer}` }), ...(body && { 'content-type': 'application/json' }) } }, (res) => {
       let text = ''
       res.on('data', (c) => (text += c))
       res.on('end', () => resolve({ status: res.statusCode ?? 0, json: () => JSON.parse(text) }))
@@ -149,7 +149,7 @@ test('a hub has no terminal until he turns it on with a confirm, also for a mach
   await botCall('/hub/hello', 'POST', { features: [] })
 })
 
-test('both switches, the level and the private network decide; a confirm turns the hub switch on', async () => {
+test('both switches and the private network decide; a confirm turns the hub switch on', async () => {
   expect((await priv(`/client/machines/${MACHINE}/terminal`)).json()).toMatchObject({ hub_on: false, machine_on: false, level_ok: true, session: null })
   // Not over the private listener: refused.
   const off = await local(`/client/machines/${MACHINE}/terminal/confirm`, { method: 'POST', json: { action: 'switch' } })
@@ -254,7 +254,7 @@ test('a wall clock set forward keeps a confirm its five minutes and ends no sess
   }
 })
 
-test('limits: idle, total, a takeover, the switch going off, and the level dropping end a session', async () => {
+test('limits: idle, total, a takeover, and the switch going off end a session', async () => {
   const open = async () => {
     const { session, token: st } = (await priv(`/client/machines/${MACHINE}/terminal/open`, { method: 'POST', json: { ...(await confirm('open')), cols: 80, rows: 24 } })).json()
     const s = stream(session, st)
@@ -278,18 +278,6 @@ test('limits: idle, total, a takeover, the switch going off, and the level dropp
   expect((await priv(`/client/machines/${MACHINE}/terminal`, { method: 'PUT', json: { on: false } })).json()).toMatchObject({ hub_on: false, session: null })
   expect(await ended(second)).toContain('turned off')
   expect((await priv(`/client/machines/${MACHINE}/terminal/open`, { method: 'POST', json: { ...(await confirm('open')), cols: 80, rows: 24 } })).status).toBe(409)
-  // Open access on this computer (level 2): the switch will not turn on.
-  hub.options.config.localAccess = 'open'
-  try {
-    expect((await priv(`/client/machines/${MACHINE}/terminal`, { method: 'PUT', json: { on: true, ...(await confirm('switch')) } })).json()).toMatchObject({ reason: 'level' })
-    expect((await priv(`/client/machines/${MACHINE}/terminal`)).json()).toMatchObject({ level_ok: false, level_commands: ['vocorum config set localAccess off', 'vocorum restart'] })
-    // The listener of an open hub, for the app on that computer alone, lets no other device in: setup comes first.
-    const listener = hub.options.config.privateListener!
-    hub.options.config.privateListener = { ...listener, localApp: true }
-    try { expect((await priv(`/client/machines/${MACHINE}/terminal`)).json()).toMatchObject({ level_commands: ['vocorum setup'] }) } finally { hub.options.config.privateListener = listener }
-  } finally {
-    hub.options.config.localAccess = undefined
-  }
 })
 
 test('machine numbers are sampled only while someone looks; the log comes masked', async () => {
@@ -579,7 +567,43 @@ test("the relay of another computer does nothing to this one's shell", async () 
   ws.close()
 })
 
-test('two hours in all, a lower level, a switch that went off, or an app that never came: each ends a shell by itself', async () => {
+test('where the hub is open at its own computer, a paired device has its terminal and the browser that is open there has none', async () => {
+  await ready()
+  hub.options.config.localAccess = 'open'
+  try {
+    const s = await shell()
+    s.ws.send(Buffer.from('x'))
+    await waitFor(() => s.text().includes('echo:x'))
+    await hub.terminal.sweep()
+    expect((await priv(url)).json()).toMatchObject({ level_ok: true, session: { device: 'desktop app' } })
+
+    // Its browser, in without a passkey: it sees how things stand and opens nothing, and it is not named as one that can confirm.
+    const at = `http://localhost:${hub.port}`
+    const cookie = (await fetch(`${at}/client/auth/local`, { method: 'POST', headers: { origin: at, 'content-type': 'application/json' }, body: '{}' })).headers.get('set-cookie')!.split(';')[0]!
+    const there = (path: string, method = 'GET', json?: unknown) => fetch(`${at}${path}`, { method, headers: { cookie, origin: at, ...(json !== undefined && { 'content-type': 'application/json' }) }, ...(json !== undefined && { body: JSON.stringify(json) }) })
+    expect(await (await there(url)).json()).toMatchObject({ hub_on: true, machine_on: true, level_ok: true })
+    const state = (await (await there('/client/state')).json()) as { device: { id: string }; confirm_on: Array<{ id: string; name: string }> }
+    expect(state.confirm_on.map((d) => d.name)).toContain('desktop app')
+    expect(state.confirm_on.map((d) => d.id)).not.toContain(state.device.id)
+    const tries = [['/confirm', 'POST', { action: 'open' }], ['/open', 'POST', { cols: 80, rows: 24 }], ['/back', 'POST', {}], ['', 'PUT', { on: true }]] as const
+    for (const [path, method, json] of tries) {
+      const no = await there(`${url}${path}`, method, json)
+      expect([path, no.status, await no.json()]).toEqual([path, 409, expect.objectContaining({ reason: 'not_private' })])
+    }
+    // Nor does what that browser holds, brought to the private address by another program.
+    const session = cookie.slice(cookie.indexOf('=') + 1)
+    for (const [path, method, json] of tries) {
+      const no = await priv(`${url}${path}`, { method, json, bearer: '', cookie: `__Host-hub_session=${session}` })
+      expect([path, no.status, no.json()]).toEqual([path, 409, expect.objectContaining({ reason: 'not_private' })])
+    }
+    s.ws.close()
+  } finally {
+    hub.options.config.localAccess = undefined
+    await priv(`${url}/close`, { method: 'POST', json: {} })
+  }
+})
+
+test('two hours in all, no private network any more, a switch that went off, or an app that never came: each ends a shell by itself', async () => {
   await ready()
   let s = await shell()
   hub.terminal['sessions'].get(s.session)!.openedTick -= TOTAL_MS + 1000
@@ -589,12 +613,13 @@ test('two hours in all, a lower level, a switch that went off, or an app that ne
   expect(await s.ended()).toContain('2 hours')
   s = await shell()
   const good = await confirm('open')
-  hub.options.config.localAccess = 'open'
+  const own = hub as { privateListener: Hub['privateListener'] }, listener = own.privateListener
+  own.privateListener = null
   try {
     await hub.terminal.sweep()
     expect(await s.ended()).toContain('no longer private')
-    expect((await openWith(good)).json()).toMatchObject({ reason: 'level' })
-  } finally { hub.options.config.localAccess = undefined }
+  } finally { own.privateListener = listener }
+  expect((await openWith(good)).status).toBe(200)
   s = await shell()
   await botCall('/hub/hello', 'POST', { features: [] })
   await hub.terminal.sweep()

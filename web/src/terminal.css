@@ -25,7 +25,6 @@
 .tm-body { flex: 1; min-height: 0; overflow-y: auto; }
 .tm-setup { width: min(640px, 100%); margin: 0 auto; padding: 48px 24px 32px; }
 .tm-lead { margin: 0 0 12px; font: 400 14px/20px var(--font); color: var(--text-muted); }
-.tm-setup > .command-line + ul { margin-top: 16px; }
 .tm-setup > ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
 .tm-machine { display: grid; grid-template-columns: 36px minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 16px; border: 1px solid var(--line-raised); border-radius: var(--r-group); background: var(--dashboard-card, var(--group)); }
 .tm-machine > .db-face { --face: 36px; }
@@ -35,6 +34,7 @@
 .tm-machine > .button { gap: 8px; }
 .tm-machine > .command-line { grid-column: 2 / -1; }
 .tm-problem { grid-column: 2 / -1; }
+.tm-setup > .confirm-elsewhere { margin-top: 12px; }
 .tm-rules { display: flex; gap: 10px; margin: 16px 4px 0; font: 400 13px/18px var(--font); color: var(--text-faint); }
 .tm-rules > svg { flex: none; }
 .tm-rules > ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }

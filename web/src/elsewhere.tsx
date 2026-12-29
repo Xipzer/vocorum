@@ -46,7 +46,7 @@ function elsewhereSheet(url: string, at?: SheetSpec['at']): SheetSpec {
   return { title: TITLE, at, groups: [waiting('Looking for your devices')], later, again: () => elsewhereSheet(url, at) }
 }
 
-const CONFIRMS = /^#\/(requests\/[0-9a-f]{12}|x\/terminal|settings\/(?:secrets|backup))$/
+const CONFIRMS = /^#\/(requests\/[0-9a-f]{12}|x\/terminal|settings\/(?:secrets|backup|health))$/
 const either = (names: string[]) => names.length > 2 ? 'another device' : sideBySide(names, ' or ')
 const every = (names: string[]) => together(names.map(inSentence))
 
