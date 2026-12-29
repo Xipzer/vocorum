@@ -231,7 +231,7 @@ for (const size of ['phone', 'ipad'] as const) test.skipIf(!behaviour)(`a person
   if (size === 'phone') {
     await behind.waitFor({ state: 'detached' })
     const row = page.locator('.settings-item', { hasText: name })
-    expect((await row.locator('.settings-item-text').innerText()).split('\n').map((t) => t.trim())).toEqual([name, 'Not yet on Vocorum'])
+    expect((await row.locator('.settings-item-text').innerText()).split('\n').map((t) => t.trim()).filter(Boolean)).toEqual([name, 'Not yet on Vocorum'])
     expect(await row.locator('button').count()).toBe(0)
     await row.tap()
     await behind.getByRole('button', { name: 'Welcome' }).tap()

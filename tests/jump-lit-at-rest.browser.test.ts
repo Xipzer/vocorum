@@ -27,22 +27,21 @@ const watch = (p: Page, id: string) => p.evaluate((id) => {
   const w = window as unknown as { lit?: { rest?: number; out?: number; played?: number } }
   w.lit = {}
   const own = (row: Element) => row.getAnimations({ subtree: true })
-  let last = NaN, still = 0, since = 0
+  // `moved`: when it was last seen to move. On a busy machine three frames are a fifth of a second, and none of it is the light's.
+  let last = NaN, still = 0, moved = 0
   const frame = () => {
     const row = document.getElementById(`m-${id}`), list = row?.closest('.chat-history')
     if (row?.classList.contains('highlight') && list) {
-      still = list.scrollTop === last ? still + 1 : 0
-      if (!still) since = performance.now()
-      last = list.scrollTop
       const mine = own(row)
       const moving = document.getAnimations().some((a) => {
         const el = a.playState === 'running' && !mine.includes(a) ? (a.effect as KeyframeEffect | null)?.target : null
         return !!el && (el.contains(list) || el.classList.contains('chat-ghost'))
       })
-      if (still >= 3 && !moving && w.lit!.rest === undefined) {
-        w.lit!.rest = performance.now()
-        // Less the still frames it took to know: on a busy machine those three are long.
-        w.lit!.played = Math.max(0, ...mine.map((a) => Number(a.currentTime ?? 0) - (performance.now() - since)))
+      if (moving || list.scrollTop !== last) { moved = performance.now(); still = 0 } else still++
+      last = list.scrollTop
+      if (still >= 3 && w.lit!.rest === undefined) {
+        w.lit!.rest = moved
+        w.lit!.played = Math.max(0, ...mine.map((a) => Number(a.currentTime ?? 0) - (performance.now() - moved)))
       }
     } else if (w.lit!.rest !== undefined && w.lit!.out === undefined) { w.lit!.out = performance.now(); return }
     requestAnimationFrame(frame)
