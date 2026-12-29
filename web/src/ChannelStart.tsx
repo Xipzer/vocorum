@@ -44,7 +44,7 @@ export function ChannelStart({ channel, title, topic, startedBy, started, parent
   useLayoutEffect(() => { stood.current = steps }, [steps])
   // Then what is not on yet stays alone, for the hub's first days.
   const days = useStore((d) => !steps && machine !== null && d.state?.first_days === true)
-  const alone = useNoAgent(thread || firstRun ? undefined : channel.guild_id)
+  const alone = useNoAgent(thread || firstRun ? undefined : channel)
   const finger = useMediaQuery('(pointer: coarse)')
   // A phone and an iPad, as Discord's iPhone app: a small link worded "Edit channel" (24-metrics-phone.css).
   const link = useMediaQuery(`${PHONE}, (pointer: coarse)`)

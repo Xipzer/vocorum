@@ -1,5 +1,5 @@
-import type { GuildMember, HubState, MachineSummary } from './api.ts'
-import type { store } from './store.ts'
+import type { Channel, GuildMember, HubState, MachineSummary } from './api.ts'
+import { agentIn, type store } from './store.ts'
 
 // Keep the assignment while offline so an open form stays with its owner.
 // Only the hub can assign Home. A channel's display name is not an identity.
@@ -48,6 +48,17 @@ export function answersElsewhere(d: typeof store.data, guildId?: string) {
   if (!state || !guildId || !home && !comesInto(d, guildId) || guildId === (state.input_guild_id ?? state.guild.id)) return null
   const members = state.members?.[guildId]
   return members && !d.machines.some((m) => m.agent_guilds?.includes(guildId)) && onlyHim(state, members) ? home?.channel_id ?? '' : null
+}
+
+/** The channel his agent answers in, told in the one that a server came with, once the agent has joined that server: it works in the
+ *  channels made for it, and what he writes here reaches no one. One of this server where it has answered already, else Home. */
+export function answersBeside(d: typeof store.data, channel?: Channel) {
+  const state = d.state, guild = channel?.guild_id, members = guild && state?.members?.[guild]
+  if (!state || !members || channel.type !== 0 || channel.name !== 'general' || guild === (state.input_guild_id ?? state.guild.id) || agentIn(state, channel)) return null
+  const works = d.machines.filter((m) => m.agent_guilds?.includes(guild)).map((m) => m.name)
+  const bots = new Set(state.users.filter((u) => u.bot).map((u) => u.id))
+  if (!works.length || members.some((m) => m.user_id !== state.me.id && !bots.has(m.user_id))) return null
+  return state.channels.find((c) => c.guild_id === guild && c.type === 0 && works.includes(agentIn(state, c) ?? ''))?.id ?? visibleHome(state)?.channel_id ?? null
 }
 
 /** Whether Create Channel makes this computer's new folder and its agent too (channel-agent.ts); in this server, or in any it works in. */

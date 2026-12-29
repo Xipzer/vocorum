@@ -2984,7 +2984,7 @@ export function Chat({
   // The hub's owner, before any machine has connected: the start of a channel shows what to do first.
   const firstRun = useStore(noAgentYet)
   // There the line over the message box says it, not a second one under his message.
-  const noAgent = useNoAgent(isDm(channel) ? undefined : channel.guild_id)
+  const noAgent = useNoAgent(isDm(channel) ? undefined : channel)
   const unanswered = useStore((d) => nobodyAnswers(channel.guild_id)(d) && !nobodyHere(d, channel.id))
   const manageThread = isThread && (can(P.MANAGE_THREADS, channel) || channel.owner_id === state.me.id)
   const linkCount = useStore((d) => d.links[channel.id] ?? 0)

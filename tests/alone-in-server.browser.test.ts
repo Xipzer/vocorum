@@ -104,6 +104,22 @@ for (const size of ['phone', 'desktop'] as const) {
       await box.press('Enter')
       await expect.poll(() => heard).toEqual(['Plant the roses'])
       expect(await under.count() + await start.count()).toBe(0)
+      // The channel the server came with is still nobody's: it says so, at its start and under what he wrote. Where the agent has
+      // answered in this server already, that channel is named, and until then Home's server.
+      await f.go(p, `#/c/${here.id}`)
+      const says = async (where: string) => {
+        const line = `No agent answers here. Yours answers in ${where}.`
+        await expect.poll(() => start.locator('p').allInnerTexts()).toEqual([line])
+        await expect.poll(async () => (await under.allInnerTexts()).map((words) => words.trim())).toEqual([line])
+      }
+      await says('Playground')
+      const asked = await hub.twin.prisma.message.findFirstOrThrow({ where: { channelId: made.id, content: 'Plant the roses' } })
+      const { id: thread } = await (await maple.call(`/api/v10/channels/${made.id}/messages/${asked.id}/threads`, 'POST', { name: 'Plant the roses' })).json() as { id: string }
+      expect((await maple.call(`/api/v10/channels/${thread}/messages`, 'POST', { content: 'They are in the ground.' })).status).toBe(200)
+      await says('#rose-beds')
+      await shot('5-general')
+      await under.getByRole('button', { name: '#rose-beds' }).click()
+      await expect.poll(() => new URL(p.url()).hash).toBe(`#/c/${made.id}`)
     } finally { await maple.stop(); await f.stop() }
   }, 90_000)
 }
