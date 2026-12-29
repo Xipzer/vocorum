@@ -59,12 +59,12 @@ for (const motion of ['no-preference', 'reduce'] as const) {
             .sheet-layer{position:fixed;inset:0;transition:opacity 800ms}
             .sheet-layer[data-leaving]{pointer-events:none;opacity:0}
             .sheet{position:absolute;left:0;bottom:0;background:white;width:100%}
-            #under,.sheet-item{height:60px;width:100%;display:block}
+            #under,.sheet-answer{height:60px;width:100%;display:block}
             #under{position:fixed;left:0;bottom:0}
           </style><main></main><output></output>` }))
         await p.goto(`${f.origin}/handover`)
         await p.addScriptTag({ content: script })
-        const apply = p.getByRole('menuitem', { name: 'Apply' })
+        const apply = p.getByRole('button', { name: 'Apply' })
         const calls = () => p.locator('output').textContent()
         await expect.poll(async () => errors.length ? errors : p.getByText('Continue').count()).toBe(1)
         await settle(p)
