@@ -193,7 +193,7 @@ const pages = async (at: Walk, title: string, inPage: Record<string, (body: Loca
 export const service = (name: string, more: object = {}) => ({ unit: `${name}.service`, kind: 'service', description: '', status: 'running', sub: 'running', pid: 41, since: ago(5 * HOUR), restarts: 0, enabled: true, transient: false, version: null, next: null, threads: [], timer: null, runs: null, schedule: null, project: null, lastRun: null, memory: null, ...more })
 const machines = ['workstation', 'studio', 'laptop']
 /** What the hub says of machines, agents, services and logs. */
-export const fleet = async ({ p, f, s }: Walk) => {
+export const fleet = async ({ p, f, s }: Walk, more: { confirm_on?: Array<{ id: string; name: string }> } = {}) => {
   const session = (id: string, title: string, state: string, more: object = {}) => ({ id, title, state, since: ago(3 * MIN), machine: 'studio', project: 'library', projectId: null, lastMessageId: '101', ...more })
   const sessions = [
     session(f.demo.thread.id, 'Review the cover', 'waiting', { ask: { text: 'Which cover should we use?', messageId: '101', choices: [{ customId: 'a', label: 'The dark one', style: 1 }, { customId: 'b', label: 'The light one, with the rest of this week as it was', style: 2 }] } }),
@@ -206,7 +206,7 @@ export const fleet = async ({ p, f, s }: Walk) => {
   const runs: TodayRun[] = [{ at: Date.now(), text: 'The lamps along the pier are lit from dusk on, and the one at its end is new', state: 'live' }, { at: Date.now(), text: 'The posts stand', state: 'landed' }]
   await p.route('**/client/today*', (r) => r.fulfill({ json: { since: midnight(), threads: [{ ...runs[0]!, id: s.pier.id, title: 'Pier', project: null, machine: null, runs: 2 }], jobs: {} } satisfies TodayReply }))
   await p.route('**/client/today/*', (r) => r.fulfill({ json: { runs } }))
-  await rewriteState(p, (state) => ({ ...state, features: [...new Set([...(state.features ?? []), 'machine-stats', 'machine-log', 'plan-usage', 'terminal', 'asks', 'project-registration', 'passes'])], machines, hub_owner: true }))
+  await rewriteState(p, (state) => ({ ...state, features: [...new Set([...(state.features ?? []), 'machine-stats', 'machine-log', 'plan-usage', 'terminal', 'asks', 'project-registration', 'passes'])], machines, hub_owner: true, ...more }))
   await p.route('**/client/overview*', (r) => r.fulfill({ json: { machines: machines.map((name) => ({ name, online: name !== 'laptop', waiting: 1, running: 1, failed: 0 })), sessions, server_time_ms: Date.now() } }))
   await p.route('**/client/machines/live', (r) => r.fulfill({ json: { machines: machines.slice(0, 2).map((name) => ({ name, cpu: [20, 40], mem: { used: 18e9, total: 64e9 }, disk: { used: 40e9, total: 64e9 }, at: Date.now() })) } }))
   await p.route('**/client/machines/*/log', (r) => r.fulfill({ json: { lines: [{ at: Date.now() - 5000, level: 'info', text: '[EVENTS] run started' }, { at: Date.now() - 4000, level: 'error', text: '[HUB] connect ECONNREFUSED 127.0.0.1:5432' }] } }))
@@ -244,7 +244,7 @@ export const kept = async ({ p, f, s }: Walk) => {
 /** Friends, guests and computers, as the hub says of them. */
 export const people = async ({ p, f }: Walk) => {
   const hub = await friendly(p, ['guests-v1', 'full-access-v1', 'add-computer-v1'], { hub_owner: true, full_access: [{ id: SAM, name: 'Sam', devices: 2 }], computers: { line: null, added: [{ name: 'laptop', system: 'Windows', at: Date.now(), connected: true, news: true }] } })
-  await p.route('**/client/computers**', (r) => r.request().method() === 'GET' ? r.fulfill({ json: { line: null, added: [{ name: 'laptop', system: 'Windows', at: Date.now(), connected: true, news: true }], reach: true, tailscale: true, again: [], confirm: false } })
+  await p.route('**/client/computers**', (r) => r.request().method() === 'GET' ? r.fulfill({ json: { line: null, added: [{ name: 'laptop', system: 'Windows', at: Date.now(), connected: true, news: true }], reach: true, tailscale: true, page: 'http://100.64.0.9:47080/add', again: [], confirm: false } })
     : r.request().url().endsWith('/line') ? r.fulfill({ json: { id: 'l1', code: 'K7MPQ4', expires_at: Date.now() + 30 * MIN, unix: 'sh install.sh --join 100.64.0.9:47080/3f9a', windows: 'install.ps1 -Join 100.64.0.9:47080/3f9a' } }) : r.fulfill({ status: 204 }))
   const share = (id: string, more: object) => ({ id, kind: 'thread', guild_id: '1', name: id, in: null, count: null, of: null, from: Date.now(), files: false, ...more })
   await p.route(/\/client\/(people|shares)(\/|\?|$)/, (r) => {
@@ -558,7 +558,7 @@ export const SURFACES: Surface[] = [
     for (let i = 0, n = await tabs.count(); i < n; i++) { await press(tabs.nth(i)); await p.waitForTimeout(300); await look(`Page of a channel, ${(await tabs.nth(i).innerText()).trim()}`) }
   } },
   { name: 'workspace', walk: async (at) => {
-    const { p, press, look, s, f } = at, pane = p.locator('.workspace-pop')
+    const { p, press, look, s, f, screen } = at, pane = p.locator('.workspace-pop')
     await p.route('**/kit/**', (r) => r.continue())
     for (const item of ['timetable', 'notes', 'order', 'stand', 'shop', 'docs']) {
       await f.go(p, `#/c/${s.cards.id}?w=${item}`)
@@ -572,6 +572,7 @@ export const SURFACES: Surface[] = [
     await p.keyboard.press('Escape')
     await f.go(p, `#/c/${s.cards.id}?w=timetable&v=1`); await pane.waitFor(); await p.waitForTimeout(500); await look('Workspace, an older version')
     await f.go(p, `#/c/${s.cards.id}?w=order`); await press(pane.getByRole('button', { name: 'Ask for a change' })); await p.waitForTimeout(300); await look('Workspace, an email asked back')
+    if (screen !== 'phone') { await f.go(p, `#/c/${s.mill.id}`); await press(p.locator('.app > .chat .chat-header').getByRole('button', { name: 'Workspace', exact: true })); await pane.locator('.wsp-empty > .empty').waitFor(); await look('Workspace, nothing in it') }
   } },
   // --- panels
   { name: 'agents', walk: async (at) => {
@@ -603,6 +604,10 @@ export const SURFACES: Surface[] = [
       : r.request().url().includes('/lines') ? { lines: [{ at: used[0]!.from, text: 'Opened a chat' }], total: 40 } : { days: Array.from({ length: 30 }, (_, i) => ({ since: since - (28 - i) * DAY, devices: [{ name: 'pocket phone', minutes: 60 }] })) } }))
     await at.press(at.p.locator('.usage').getByRole('tab', { name: 'Timeline' })); await at.p.locator('.tl-strip').waitFor()
     await at.press(at.p.getByRole('button', { name: 'Day before' })); await at.p.locator('.tl-used').first().dispatchEvent('click'); await at.p.waitForTimeout(400); await at.look('Usage, a day')
+  } },
+  { name: 'a terminal another device opens', walk: async (at) => {
+    await fleet(at, { confirm_on: [{ id: 'd9', name: 'pocket phone' }] })
+    await at.f.go(at.p, '#/x/terminal'); await at.p.locator('.tm-setup .confirm-elsewhere').waitFor(); await at.look('Terminal, for another device')
   } },
   // The app has a socket of its own, which nothing stands in for here.
   { name: 'a live shell', browser: true, kept: { 'open-shells': '["studio"]' }, walk: async (at) => {

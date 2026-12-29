@@ -199,9 +199,11 @@ export const readEdges = (): { near: Near[]; beside: Beside[] } => {
       if (yes === undefined) lost.set(up, yes = covered(up, rect(up)))
       return yes
     }
-    const top = document.elementFromPoint(x, y)
-    if (!top || top === el || top.contains(el) || el.contains(top)) return false
-    for (let up: Element | null = top; up && !up.contains(el); up = up.parentElement) if (hasGround(up) || filled(up) || up.matches('img, video, canvas')) return true
+    // All that lies there, from the top: the dark behind a dialog lets a row be seen, and a sheet under that dark does not.
+    for (const top of document.elementsFromPoint(x, y)) {
+      if (top === el || top.contains(el) || el.contains(top)) return false
+      for (let up: Element | null = top; up && !up.contains(el); up = up.parentElement) if (hasGround(up) || filled(up) || up.matches('img, video, canvas')) return true
+    }
     return false
   }
   const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT)

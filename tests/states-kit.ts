@@ -488,6 +488,8 @@ export const STATES: Surface[] = [
     await p.route('**/client/setup/discord', (r) => r.fulfill({ json: now }))
     const health = async () => { await settings(at); await press(p.locator(screen === 'phone' ? '.settings-phone-row' : '.settings-nav-item').filter({ hasText: /^Setup and health/ }).first()) }
     await health(); await press(p.locator('[data-check="discord-move"]').getByRole('button', { name: 'Move' })); await dialog(at, 'Move from Discord').waitFor(); await look('Dialog, move from Discord')
+    now = { ...none, found: { bot: 'Helper', you: 'sam', threads: 412, keys: [], without: false, servers } }
+    await p.reload(); await health(); await press(p.locator('[data-check="discord-move"]').getByRole('button', { name: 'Move' })); await p.locator('.move-servers + .move-theirs').waitFor(); await look('Dialog, move from Discord, nothing to choose')
     now = { ...none, stage: 'ready', on: true, servers: [{ id: '1', name: 'Garden Club', state: 'step' }, { id: '2', name: 'Weather Station', state: 'off' }] }
     await p.reload(); await health(); await p.locator('[data-check="discord-side 2"]').waitFor(); await look('Settings, Setup and health, together with Discord')
   } },
