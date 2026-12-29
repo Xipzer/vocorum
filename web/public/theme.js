@@ -52,6 +52,8 @@ try {
   if (/^(pink|blurple|cyan)-(orange|pink|blurple|cyan)$/.test(activity || '')) root.dataset.activity = activity
   // Reduced motion, from the switch or the system (motion.ts).
   if (localStorage.getItem('reduce-motion') === 'on' || (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches)) root.dataset.motion = 'reduce'
+  // A shape for each state, from the switch or the system (state-shapes.ts).
+  if (localStorage.getItem('state-shapes') === 'on' || (window.matchMedia && matchMedia('(prefers-contrast: more), (forced-colors: active)').matches)) root.dataset.shapes = ''
   if (localStorage.getItem('chatDots') === 'on') root.dataset.dots = 'on'
   var chatGradient = localStorage.getItem('chatGradient')
   if (chatGradient === 'on' || chatGradient === 'off') root.dataset.gradient = chatGradient

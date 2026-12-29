@@ -1,0 +1,19 @@
+/* What waits is a diamond and what failed a square, for whoever asked for shapes (state-shapes.ts); colours, places and sizes
+   stay. Working has its ring, open work its hole, and who is there Discord's shapes, for everybody. In a list the edge cuts the
+   mark in half, whatever its shape. */
+:root[data-shapes] {
+  :is(.st.waiting, .mark-swatch.s1, .thread-peek-chip[data-state='waiting'] > i:not(.st)) {
+    border-radius: 1px;
+    rotate: 45deg;
+    scale: 0.92;
+  }
+  :is(.st.failed, .mark-swatch.s2, .thread-peek-chip[data-state='failed'] > i:not(.st), .cm-row.failed .cm-dot) { border-radius: 2px; }
+  .channel[data-thread-activity='waiting']::after {
+    width: 5px;
+    height: 10px;
+    margin-top: -5px;
+    border-radius: 0;
+    clip-path: polygon(0 0, 100% 50%, 0 100%);
+  }
+  .channel[data-thread-activity='failed']::after { border-radius: 0 1px 1px 0; }
+}

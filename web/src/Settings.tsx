@@ -77,6 +77,7 @@ import { CommandLine } from './CommandLine.tsx'
 import { askLogOut } from './LogOut.tsx'
 import { BIO_FEATURE, BIO_MAX, bioText } from '../../src/bio.ts'
 import { asSeen, motionAt, reduceMotionChosen, setReduceMotion } from './motion.ts'
+import { setShapes, shapesChosen, useShapes } from './state-shapes.ts'
 import { canFeel, hapticsOn, setHaptics } from './haptics.ts'
 import { previewInfoHidden, showPreviewInfoAgain } from './preview-info.tsx'
 import { ChannelDiscordCopy, HubDiscordCopy } from './DiscordCopy.tsx'
@@ -2069,7 +2070,19 @@ function ReduceMotion() {
       <Item label="Reduce motion" note={on ? 'Animations and glides are off.' : system ? 'Your system asks for it already.' : 'Your system allows animations.'}>
         <Switch label="Reduce motion" checked={on} onChange={(v) => { setReduceMotion(v); setOn(v) }} />
       </Item>
+      <StateShapes />
     </Group>
+  )
+}
+
+// The same for the shapes of states (state-shapes.ts).
+function StateShapes() {
+  const [on, setOn] = useDeviceChoice(shapesChosen, 'state-shapes')
+  const system = useShapes() && !on
+  return (
+    <Item label="Shapes for states" note={on ? 'Needs you is a diamond, Failed a square.' : system ? 'Your system asks for it already.' : 'Helps if red and green look alike to you.'}>
+      <Switch label="Shapes for states" checked={on} onChange={(v) => { setShapes(v); setOn(v) }} />
+    </Item>
   )
 }
 

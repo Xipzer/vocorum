@@ -12,7 +12,7 @@
   var refused = function () { return Promise.reject(new DOMException('Nothing is kept here.', 'InvalidStateError')) }
 
   // What this device keeps. Only how the app looks comes along.
-  var LOOK = ['theme', 'themeAuto', 'themeGradient', 'accentColour', 'accent', 'activityColours', 'reduce-motion', 'chatDots', 'chatGradient', 'timeFormat']
+  var LOOK = ['theme', 'themeAuto', 'themeGradient', 'accentColour', 'accent', 'activityColours', 'reduce-motion', 'state-shapes', 'chatDots', 'chatGradient', 'timeFormat']
   var seed = {}
   LOOK.forEach(function (key) { try { var v = localStorage.getItem(key); if (v !== null) seed[key] = v } catch (e) {} })
   var memory = function (kept) {

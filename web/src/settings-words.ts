@@ -19,7 +19,7 @@ export const USER_SECTIONS: Section[] = [
 ]
 export const APP_SECTIONS: Section[] = [
   { id: 'appearance', label: 'Appearance', icon: 'palette', keywords: 'default themes colour themes same as device theme vocorum og light ash dark onyx accent colour color cyan pink activity colours working waiting dots blurple amber chat background dot pattern dots gradient wallpaper dim the picture app icon logo layout column widths linked sessions in the channel list time format clock 12-hour 24-hour am pm' },
-  { id: 'accessibility', label: 'Accessibility', icon: 'accessibility', keywords: 'haptics vibration touch text readability text size in chat font scaling always underline links reduce motion reduced animations tips hints help visual density chat message display default compact cozy avatars space between message groups spacing preview' },
+  { id: 'accessibility', label: 'Accessibility', icon: 'accessibility', keywords: 'haptics vibration touch text readability text size in chat font scaling always underline links reduce motion reduced animations shapes for states tips hints help visual density chat message display default compact cozy avatars space between message groups spacing preview' },
   { id: 'notifications', label: 'Notifications', icon: 'bell', keywords: 'server default all messages only mentions nothing push notifications this device test custom settings mute' },
   { id: 'advanced', label: 'Advanced', icon: 'code', keywords: 'send unsent messages when the hub is back waiting retry automatically offline hold join messages sent within seconds image upload quality photo data saver mobile data developer mode copy message id' },
   { id: 'voice', label: 'Voice & Video', icon: 'mic', keywords: 'voice calls mute microphone deafen noise suppression input audio output sound speaker headphones play videos when opened playback' },
@@ -43,7 +43,7 @@ const ROWS: Record<string, Record<string, string>> = {
   secrets: { 'Add a secret': 'my key api key token password credentials' },
   health: { Security: '2fa two factor login security', Hub: 'wifi network internet connection' },
   appearance: { Themes: 'dark mode light mode night mode theme', 'Chat background': 'picture image', 'Time format': 'clock 24 hour 24h', 'Help in the top bar': 'question mark hide title bar' },
-  accessibility: { 'Text size in chat': 'font zoom bigger smaller larger text', 'Reduce motion': 'animation', 'Chat Message Display': 'compact mode' },
+  accessibility: { 'Text size in chat': 'font zoom bigger smaller larger text', 'Reduce motion': 'animation', 'Shapes for states': 'colour blind color blind blindness red green', 'Chat Message Display': 'compact mode' },
   notifications: { 'Push notifications': 'alert alerts sound badge banner' },
   voice: { Microphone: 'mic headset', 'Audio Output': 'sound volume speaker headphones', 'Play videos when opened': 'autoplay' },
   advanced: { 'Developer Mode': 'dev', 'Send when the hub is back': 'offline' },
