@@ -97,7 +97,8 @@ for (const mode of ['unrelated', 'newer', 'regrant', 'revoke']) test.skipIf(!rea
       for (const w of windows) {
         expect(await w.p.locator(`#m-${note.id}`).count()).toBe(0)
         expect(await w.panel.locator('.reminder-row', { hasText: seed }).count()).toBe(0)
-        expect(w.reads.some(path => path.endsWith('/messages'))).toBe(false)
+        // Another unread chat may be read ahead meanwhile; the one taken away is not.
+        expect(w.reads).not.toContain(`/client/channels/${source}/messages`)
       }
       expect((await peer.fetch(`/client/channels/${source}/messages`)).status).toBe(404)
       await change(source, true)
