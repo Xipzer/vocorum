@@ -112,8 +112,14 @@ export async function hangs(kit: Kit, phone: { ready(): Promise<void>; touch(): 
   await phone?.ready()
   if (!kit.linux) return void await check('a page that stands still for forty seconds stays, and the hub hears how long it stood', async () => {
     const was = (await state('own'))!.born
-    await on('own', '(setTimeout(() => { for (const end = Date.now() + 40000; Date.now() < end;); }, 50), 1)')
-    await sleep(500)
+    const stops = 'for (const end = Date.now() + 40000; Date.now() < end;);'
+    // The Simulator's hand gives no touch to a page that stands still already: there his press is what stops it. So this does not show
+    // that a press on a page which stood still before it is counted on an iPhone.
+    if (phone) await on('own', `(addEventListener('pointerdown', () => setTimeout(() => { ${stops} }, 500), { once: true, capture: true }), 1)`)
+    else {
+      await on('own', `(setTimeout(() => { ${stops} }, 50), 1)`)
+      await sleep(500)
+    }
     await press()
     await until('how long', () => said().some((reason) => /^answered after [34]\d s/.test(reason)), 70)
     assert.equal((await state('own'))!.born, was, 'another page')
@@ -176,7 +182,12 @@ export async function hangs(kit: Kit, phone: { ready(): Promise<void>; touch(): 
     assert.deepEqual(said().slice(from), [])
   })
   // Behind another hub's page he sees none of it, as in a minimised window: nothing is asked then.
-  const show = (id: string) => on('further', `window.__TAURI_INTERNALS__.invoke('hub_show', { id: '${id}' }).then(() => 1, () => 1)`)
+  const inFront = (page: 'own' | 'further') => until(`the ${page} page in front`, async () => (await state(page))?.seen === 'visible')
+  /** By the page he leaves: another has no say in it. */
+  const show = async (page: 'own' | 'further') => {
+    await on(page === 'own' ? 'further' : 'own', `window.__TAURI_INTERNALS__.invoke('hub_show', { id: '${page === 'own' ? 'own' : further}' }).then(() => 1)`)
+    await inFront(page)
+  }
   let further = ''
   await check('a page out of sight is not asked', async () => {
     const was = (await state('own'))!.born, from = said().length
@@ -196,16 +207,24 @@ export async function hangs(kit: Kit, phone: { ready(): Promise<void>; touch(): 
       await sleep(1000)
       await press()
       await sleep(5000)
-      await show(further)
+      // His own page cannot show him another now: he opens a link to it.
+      await on('link', `vocorum://open/h/${kit.B.short}/x/usage`)
+      await inFront('further')
       await sleep(4000)
-      await show('own')
+      await on('further', `window.__TAURI_INTERNALS__.invoke('hub_show', { id: 'own' }).then(() => 1)`)
       await sleep(1000)
+      assert.equal((await state('further'))?.seen, 'hidden', 'he is back')
     }, answersDialog)
   })
   // The other page answers once and stands still from then on, in a dialog with a film open: to the app it is as one that a film stopped.
-  await check('a page that works hard stays beside another hub’s that stands still', () => stays(true, async () => {
+  await check('a page that works hard stays beside another hub’s that stands still', async () => {
+    // WebKit begins no film in a page behind another.
+    if ((await state('further'))?.seen !== 'visible') await show('further')
     await opensFilm('further')
-    await on('further', `(setTimeout(() => alert('x'), 5500), 1)`)
-    await on('own', '(setTimeout(() => { for (const end = Date.now() + 50000; Date.now() < end;); }, 50), 1)')
-  }))
+    await show('own')
+    return stays(true, async () => {
+      await on('further', `(setTimeout(() => alert('x'), 5500), 1)`)
+      await on('own', '(setTimeout(() => { for (const end = Date.now() + 50000; Date.now() < end;); }, 50), 1)')
+    })
+  })
 }
