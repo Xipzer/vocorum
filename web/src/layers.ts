@@ -673,11 +673,12 @@ const arrive = () => {
 }
 // An address that arrives from outside this file while a step back is on its way (a link followed,
 // the app's shell opening a place, the address bar; the app's own pages wait, see goTo) is a new
-// entry on the entry being left. The step then lands on that entry, not on the one under it, and
-// the address was undone: he stayed where he was. Such an arrival is known by one more entry and
-// another address than the step set off from; it is not the step's landing, and once the step has
-// landed (on the entry it set off from) it goes forward again, onto the address. The address
-// stays one entry, over the entry left behind, which Back steps over.
+// entry on the entry being left. The step then lands on that entry, or on the one under it where the
+// browser had already worked out where it goes, and the address was undone: he stayed where he was.
+// Such an arrival is known by one more entry and another address than the step set off from; it is
+// not the step's landing, and once the step has landed it goes forward again, onto the address, and
+// over the closed layer's entry on the way there. The address stays one entry, over the entry left
+// behind, which Back steps over.
 let setOff: { entries: number; at: number | undefined; href: string } | null = null
 // The entry just landed on is only passed: this file goes on from it at once (forward onto an address
 // that came meanwhile, over a closed layer's entry, past a link's entry). Its page is not drawn: the
@@ -797,9 +798,10 @@ if (typeof window !== 'undefined') {
     if (outside) overtake()
     const ours = landingOurs = steps > 0 && !outside
     if (ours && overtaken) {
-      // The step has landed on the entry it set off from, under the address that came meanwhile:
-      // forward again, onto it. That landing is this step's.
+      // The step has landed under the address that came meanwhile: forward again, onto it. That
+      // landing is this step's, and from a closed layer's entry it goes on the same way.
       overtaken = false
+      onward = true
       setOff = null
       note()
       window.clearTimeout(lost)

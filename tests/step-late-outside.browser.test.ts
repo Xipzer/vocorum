@@ -129,6 +129,27 @@ test.skipIf(!behaviour)('a phone: an address from outside during the step is kno
   } finally { await p.context().close() }
 }, 90_000)
 
+// The browser has already worked out where the step goes as the address comes: it lands on the entry under the one it set off
+// from, two below the address, and the closed layer's entry lies between.
+test.skipIf(!behaviour)('a phone: an address from outside during the step is gone to, also where the step lands under the entry it set off from', async () => {
+  const x = await tapped(), p = x.p
+  try {
+    const other = `#/c/${f.demo.kimaki.id}`
+    await p.evaluate((h) => { location.hash = h }, other)
+    await settle(p)
+    await p.evaluate(() => {
+      const w = window as unknown as Held
+      w.__free = true
+      w.__landed = 0
+      w.__held.length = 0
+      history.go(-2)
+    })
+    await endsOn(p, other)
+    await stays(p, other)
+    expect(await backs(p, 1)).toEqual([x.behind])
+  } finally { await p.context().close() }
+}, 60_000)
+
 async function drawerFilled(fill: number) {
   const p = await f.page({ width: 390, height: 844 }, {}, { touch: true, ios: true })
   if (engine === 'webkit') await pairedEvents(f, p)
