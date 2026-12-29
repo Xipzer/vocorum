@@ -17,7 +17,7 @@
 //
 // What did not move then moves at the return, and so does all on a phone or tablet, whose page stands still as soon as the
 // app is put away: the two seconds would end in his hand, and a move begun at once would cut off what is saved at leaving.
-// Not while he is typing in a box (it holds text and has focus), nor during a
+// Not while he is typing in a box (it holds text and has focus) or chooses a file, nor during a
 // call, a recording, an upload or an open shell: then the next time it comes to the front. A return after less
 // than a second away is not one: a menu, a dialog or a picker of the system took focus for a
 // moment (the desktop app counts focus). A switch to another app and back, two seconds, is one.
@@ -35,7 +35,7 @@
 // he was (updates.ts).
 
 import { isBare, onBare } from './bare.ts'
-import { busy, reloadLoses } from './busy.ts'
+import { busy, choosesFile, reloadLoses } from './busy.ts'
 import { appCan, appPlatform, appReady, invoke, iosApp, native } from './native.ts'
 import { keptPress } from './update-press.ts'
 
@@ -157,7 +157,7 @@ export function keepFresh(onMaybeNew: (check: () => void) => void) {
   // `resumed`: back at the front of the app, after this long away (if the app says).
   const may = (resumed?: { hiddenMs?: number }) => {
     if (!appCan('resumed')) return mayReload({ hidden: document.visibilityState === 'hidden', busy: busy.size > 0, sinceTouch: performance.now() - touched, sinceShown: performance.now() - shown })
-    if (resumed) return mayReloadOnResume({ busy: busy.size > 0, typing: typing(), hiddenMs: resumed.hiddenMs })
+    if (resumed) return mayReloadOnResume({ busy: busy.size > 0 || choosesFile(), typing: typing(), hiddenMs: resumed.hiddenMs })
     return waiting !== refused && mayReloadAway({ gone, busy: busy.size > 0, typing: typing(), loses: loses() })
   }
   const move = (resumed?: { hiddenMs?: number }) => {

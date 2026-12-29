@@ -16,6 +16,20 @@ const lost = new Set<() => boolean>()
 export const lostByReload = (has: () => boolean) => void lost.add(has)
 export const reloadLoses = () => [...lost].some((has) => has())
 
+// A file he is choosing. On an iPhone the system's camera and its lists of files cover the whole page, which is then as
+// hidden as if he had left the app, and shown again before the file is there.
+let choosing = false
+export const choosesFile = () => choosing
+lostByReload(choosesFile)
+if (typeof document !== 'undefined') {
+  const ofFile = (e: Event) => e.target instanceof HTMLInputElement && e.target.type === 'file'
+  document.addEventListener('click', (e) => { if (ofFile(e)) choosing = true }, true)
+  for (const type of ['change', 'cancel', 'pointerdown']) document.addEventListener(type, (e) => {
+    // Whoever asked for it takes it first.
+    if (choosing && (type === 'pointerdown' || ofFile(e))) setTimeout(() => { choosing = false }, 0)
+  }, true)
+}
+
 const counts = new Map<Kind, number>()
 
 /** One more thing of this kind is under way (two chats side by side can each be recording or

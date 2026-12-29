@@ -385,3 +385,27 @@ test.skipIf(!ready)('on a phone the new page comes at the return, never while th
     expect(await app.applied()).toBe(1)
   } finally { await app.ctx.close() }
 }, 60_000)
+
+test.skipIf(!ready)('on a phone the camera or a list of files over the page is no leaving: the file he chooses comes to the page that asked for it', async () => {
+  const app = await inApp('fresh-phone-file', ['resumed'])
+  const { page } = app
+  try {
+    const asked = page.waitForEvent('filechooser')
+    await page.evaluate(() => document.querySelector<HTMLInputElement>('.composer input[type="file"]')!.click())
+    const files = await asked
+    await app.hidden(true)
+    await page.waitForTimeout(1_500)
+    await app.hidden(false)
+    await app.resumed(5_000)
+    expect([await app.applied(), app.loads()]).toEqual([0, 0])
+    await files.setFiles({ name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('notes') })
+    await page.getByText('notes.txt').first().waitFor()
+    // It is up. He leaves, and the next page has it too.
+    await page.waitForTimeout(1_000)
+    await app.hidden(true)
+    await page.waitForTimeout(1_200)
+    await app.hidden(false)
+    await expect.poll(() => app.loads(), { timeout: 10_000 }).toBe(1)
+    await page.getByText('notes.txt').first().waitFor()
+  } finally { await app.ctx.close() }
+}, 60_000)
