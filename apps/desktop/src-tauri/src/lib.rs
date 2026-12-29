@@ -1457,6 +1457,12 @@ impl Early {
   }
 }
 
+/// The link of `--pair`, for an app that is not paired. Its code is good for one time: not where an update repeats the words.
+fn pairs_with(words: &[String], paired: bool, taken: bool) -> Option<String> {
+  let link = words.iter().position(|word| word == "--pair").and_then(|i| words.get(i + 1));
+  link.filter(|_| !paired && !taken).cloned()
+}
+
 fn take_link(app: &AppHandle, urls: impl IntoIterator<Item = Url>) {
   let home = homes::own(app);
   for url in urls {
@@ -1742,14 +1748,14 @@ pub fn run() {
         }
       }
       hubs::start(&handle);
+      #[cfg(desktop)]
+      let taken = homes::shell(&handle).resume.lock().is_ok_and(|resume| resume.as_ref().is_some_and(|r| r.repeats_link(&updates::words())));
+      #[cfg(mobile)]
+      let taken = false;
       {
         use tauri_plugin_deep_link::DeepLinkExt;
         let link_handle = handle.clone();
         app.deep_link().on_open_url(move |event| take_link(&link_handle, event.urls()));
-        #[cfg(desktop)]
-        let taken = homes::shell(&handle).resume.lock().is_ok_and(|resume| resume.as_ref().is_some_and(|r| r.repeats_link(&updates::words())));
-        #[cfg(mobile)]
-        let taken = false;
         if let Some(urls) = app.deep_link().get_current().ok().flatten().filter(|_| !taken) {
           take_link(&handle, urls);
         }
@@ -1771,9 +1777,7 @@ pub fn run() {
           }
         }
       }
-      // Ignored once paired: an update restarts the app with the same arguments.
-      let paired = home.hub().is_some();
-      if let Some(link) = argv.iter().position(|a| a == "--pair").and_then(|i| argv.get(i + 1)).cloned().filter(|_| !paired) {
+      if let Some(link) = pairs_with(&argv, home.hub().is_some(), taken) {
         let home = home.clone();
         tauri::async_runtime::spawn(async move {
           let result = match hub::parse_link(&link) {
@@ -1999,6 +2003,17 @@ mod tests {
     ] {
       assert_eq!(open(bad), None, "{bad}");
     }
+  }
+
+  #[test]
+  fn an_app_is_paired_from_its_words_once_and_not_after_an_update() {
+    let words = |all: &[&str]| all.iter().map(|word| word.to_string()).collect::<Vec<_>>();
+    let start = words(&["vocorum-app", "--hidden", "--pair", "vocorum://pair?c=ABC123"]);
+    assert_eq!(pairs_with(&start, false, false).as_deref(), Some("vocorum://pair?c=ABC123"));
+    // He logged out, or was removed, while the update was on its way.
+    assert_eq!(pairs_with(&start, false, true), None);
+    assert_eq!(pairs_with(&start, true, false), None);
+    assert_eq!(pairs_with(&words(&["vocorum-app", "--pair"]), false, false), None);
   }
 
   #[test]
