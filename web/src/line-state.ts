@@ -7,13 +7,14 @@
 //   done, failed   its mark, for a time that can be seen, whatever comes next
 //   unheard  it worked, and nobody can say whether it still does (unheard.ts): the line to the hub is gone, or its computer is
 //   lost     who would have to answer is on a computer that is away
+//   unsent   a message he scheduled here did not go: that is a loss, and it stands until he has done something about it
 //   typing, background, sleep, scheduled, nobody, null   what is true beside a run. Work that goes on says more than a sleep: it uses
 //   the machine now and can be looked into; when the agent wakes stands in the same line
 // How one thing turns into the next is drawn in one place too (LineParts.tsx).
 
 /** `unmarked`: known to have ended with nothing to show for it, he stopped it or it asks him something. undefined: not known. */
 export type RunEnd = 'done' | 'failed' | 'unmarked' | undefined
-export type Rest = 'typing' | 'unheard' | 'lost' | 'background' | 'sleep' | 'scheduled' | 'nobody' | null
+export type Rest = 'typing' | 'unsent' | 'unheard' | 'lost' | 'background' | 'sleep' | 'scheduled' | 'nobody' | null
 export type Says = 'work' | 'ending' | 'done' | 'failed' | Rest
 
 /** `at`: since when. `wait`: look again after that many ms, with nothing new told. */

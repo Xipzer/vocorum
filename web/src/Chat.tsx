@@ -2728,13 +2728,21 @@ function RunPart({ work, says, watch, sleep, ends }: { work: Work; says: Says; w
 const are = (names: string[]) => (names.length > 1 ? 'are' : 'is')
 const whoTypes = (names: string[]) => (names.length > 3 ? 'Several people are typing' : <><strong>{together(names.map(inSentence))}</strong> {are(names)} typing</>)
 
+/** What he scheduled here and that did not go. A press opens the list, where it can be sent now, moved or dismissed. */
+function UnsentLink({ channelId, count }: { channelId: string; count: number }) {
+  return <button className="link-button scheduled-link unsent num" onClick={() => sessionActions.scheduled?.(channelId)}>
+    <Icon name="error" size={14} />
+    {count} scheduled {count === 1 ? 'message' : 'messages'} not sent
+  </button>
+}
+
 // Above the message box: who is working or typing, else when the agent sleeps until, else what is
 // scheduled here. The line lies over room the chat keeps for it at its end (.status-room), so it
 // never changes the chat's height. In a thread whose agent takes it, the same line also says at its
 // far end what waits in its queue (SendWay.tsx). On a desktop as on a phone the line is above the
 // message box, never inside its panel. What it says goes through one place (line-state.ts) and
 // moves in one way (LineParts.tsx).
-function FooterStatus({ channelId, scheduled, next, onJump }: { channelId: string; scheduled: number; /** When the first of them goes. */ next: number | null; onJump?: (messageId: string) => void }) {
+function FooterStatus({ channelId, scheduled, unsent, next, onJump }: { channelId: string; scheduled: number; unsent: number; /** When the first of them goes. */ next: number | null; onJump?: (messageId: string) => void }) {
   const work = useWork(channelId)
   const watch = useMemo(() => new RunLine(), [channelId])
   // A long job running here keeps its progress in view as the chat moves on (jobs.ts); a click goes to its card.
@@ -2757,7 +2765,7 @@ function FooterStatus({ channelId, scheduled, next, onJump }: { channelId: strin
   const { says, thing } = useLineState({
     work: work.busy && !unheard,
     end,
-    rest: work.typing.length ? 'typing' : unheard ? 'unheard' : lost !== null ? 'lost' : background ? 'background' : sleep ? 'sleep' : scheduled > 0 ? 'scheduled' : nobody ? 'nobody' : null,
+    rest: work.typing.length ? 'typing' : unsent > 0 ? 'unsent' : unheard ? 'unheard' : lost !== null ? 'lost' : background ? 'background' : sleep ? 'sleep' : scheduled > 0 ? 'scheduled' : nobody ? 'nobody' : null,
   })
   const part = useLineMotion(slot, thing, says)
   return <div ref={slot} className="status-line" data-place={ROW_PLACE}>
@@ -2768,6 +2776,7 @@ function FooterStatus({ channelId, scheduled, next, onJump }: { channelId: strin
           : says === 'lost' ? <span className="num">{lostWords[0]}<strong>{lost && machineName(lost)}</strong>{lostWords[1]}</span>
           : says === 'nobody' ? <span>No agent answers here yet{connects && <> · <button className="link-button connect-one" onClick={() => sessionActions.settings?.('health')}>Connect one</button></>}</span>
           : says === 'sleep' ? sleep && <AsleepPart channelId={channelId} sleep={sleep} />
+          : says === 'unsent' ? <UnsentLink channelId={channelId} count={unsent} />
           : says === 'scheduled' ? (
             <button className="link-button scheduled-link num" onClick={() => sessionActions.scheduled?.(channelId)}>
               <Icon name="clock" size={14} />
@@ -2889,6 +2898,7 @@ export function Chat({
   const fail = useCallback((why: unknown) => void store.fail(why, { chat: channel.id }), [channel.id])
   const failHere = useCallback((text: string) => { opens.current(); void store.fail(text, { chat: channel.id, here: true }) }, [channel.id])
   const scheduledHere = useStore((d) => d.scheduled.filter((s) => s.channel_id === channel.id && s.status === 'pending').length)
+  const unsentHere = useStore((d) => d.scheduled.filter((s) => s.channel_id === channel.id && s.status === 'failed').length)
   const scheduledNext = useStore((d) => d.scheduled.find((s) => s.channel_id === channel.id && s.status === 'pending')?.next_at ?? null)
   const schedulesOn = useStore((d) => d.reminders !== null)
   // Scrolled a screen or more above the newest.
@@ -4726,6 +4736,8 @@ export function Chat({
           </While>
         </div>
         {selection.picked && <SelectionDock selection={selection} />}
+        {/* Where nothing can be written there is no line to say it on. */}
+        {closed && unsentHere > 0 && <div className="unsent-row"><UnsentLink channelId={channel.id} count={unsentHere} /></div>}
         {closed?.by === 'output' || closed?.by === 'note' ? (
           <div className="output-bar" {...liveRows}>
             <NoticeSlot chat={channel.id} />
@@ -4748,7 +4760,7 @@ export function Chat({
             if (event.target instanceof HTMLTextAreaElement && !heldAt && follow.state === 'end' && document.hasFocus()) setCaughtUp(true)
           }}>
             <NoticeSlot chat={channel.id} />
-            <FooterStatus key={channel.id} channelId={channel.id} scheduled={scheduledHere} next={scheduledNext} onJump={rowJump} />
+            <FooterStatus key={channel.id} channelId={channel.id} scheduled={scheduledHere} unsent={unsentHere} next={scheduledNext} onJump={rowJump} />
             <span className="visually-hidden" role="status">{said}</span>
             {receipts.filter((r) => r.channelId === channel.id).map((r) => <CommandReceipt key={r.id} {...r} say={setSaid} dismiss={() => setReceipts((rows) => rows.filter((x) => x.id !== r.id))} />)}
             <Profiler id="composer" onRender={rendered}>

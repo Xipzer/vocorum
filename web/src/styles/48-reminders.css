@@ -48,6 +48,12 @@
     color: var(--text);
   }
 }
+.scheduled-link.unsent {
+  color: var(--danger-text);
+}
+.unsent-row {
+  padding: 4px calc(var(--dock-edge, 0px) + 16px) 8px;
+}
 /* 44 to a finger: more over the chat's fade than over the box, whose rim writes. Over files it ends where the marks
    that take one out begin. */
 @media (pointer: coarse) {

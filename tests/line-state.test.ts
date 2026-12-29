@@ -4,7 +4,7 @@ import { expect, test } from 'vitest'
 import { ENDING_MS, MARK_LEAST_MS, MARK_MS, nextLine, runEnd, type LineState, type Now, type Rest, type Says } from '../web/src/line-state.ts'
 
 const idle = (rest: Rest = null): Now => ({ work: false, end: undefined, rest })
-const RESTS: Rest[] = [null, 'typing', 'sleep', 'scheduled']
+const RESTS: Rest[] = [null, 'typing', 'unsent', 'sleep', 'scheduled']
 /** What a line that said "work" says over time, and from when: told these things at these times, and asked again when it asks to be. */
 function play(told: [at: number, what: Now][]) {
   const said: [Says, number][] = []
