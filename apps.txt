@@ -1,9 +1,9 @@
 vocorum-app-list-v1
 {
  "source": "vocorum",
- "hub_number": 15,
- "app_number": 15,
- "at": "2026-12-29T11:37:48.371Z",
+ "hub_number": 16,
+ "app_number": 16,
+ "at": "2026-12-29T12:51:21.898Z",
  "version": "0.2.116",
  "notes": "- Windows, Mac and Linux: when you close or update the app, the last words you typed are kept, and your newest chats are there at the next start with your hub off.\n- An update that does not install says why: no password given, no room on the disk, no connection to your hub, or a file that was refused. If you cancel it, nothing asks again by itself for a day.\n- iPhone and iPad: a new version is fetched now and then while you do not use the app, so it is there when you open it. On mobile data only what changed, 1 MB a day at most; with Low Data Mode or Low Power Mode on, nothing.\n- iPhone and iPad: a photo or film you send goes on without a long pause when you leave the app in the middle, and far less of it goes up twice (tried in the Simulator, not yet measured on a phone in use).\n- iPhone: the top of the page under the clock is clear, no longer blurred and shaded.\n- Linux: after an update the window comes back exactly where it stood.\n- Linux: films and GIFs no longer make the app stand still when they jump, leave the view or are closed, or when you switch to another window, and a GIF goes on when you scroll back to it. Pressing pause on a film yourself can still do it, rarely.\n- Windows, Mac, Linux, iPhone and iPad: Vocorum uses less data while your agents work.\n- If the app stays on \"Can't reach the hub\" while your hub is fine, or hangs as it opens, it takes the update that mends it.\n- A film you play again starts from what your device already has, and is not fetched whole once more.\n- Mac: a link or a click on the Dock icon at the wrong moment no longer hangs the app.",
  "pub_date": "2026-12-29T09:28:56Z",
@@ -25,6 +25,18 @@ vocorum-app-list-v1
    "size": 13658730,
    "sha256": "e9c064e2be7ec231f18b0e1e597e6a1a9d8e2bbb974a331c018b8b0f114dc1c2",
    "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUQ3VoVFQzSVZJelVqTXRaTExwc1I0ZDZWaHVYY0FjZWZiY1JzMWEzbjRYaUYyUGl5ZVdwMWs1LzlKMllTZHRpZ1lYcmtpaXo2UWFadEZzNkxjUWgrTlp3MWFaeGp6V3dBPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4NTM2MjMxCWZpbGU6Vm9jb3J1bV8wLjIuMTE2X2FtZDY0LmRlYgl2ZXJzaW9uOjAuMi4xMTYKalljcFhVWUdrM0NRR1NGa1c0YklrMmV3Y1pQcnUwUUZnaDU1N01rdE13YzJaTm1Dekc4ODVvT2VLNDdVZlhZNE9tbjRCMER0aWR3eUVFWS91ZEVqRHc9PQo="
+  },
+  "darwin-aarch64": {
+   "name": "Vocorum_0.2.116_universal.app.tar.gz",
+   "size": 25321467,
+   "sha256": "3cabd284ada703294580abc072d70e5a662527735bfec01a36c0bf2b80f96348",
+   "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUQ3VoVFQzSVZJemVmTE5oZkg0T3M2cHJYTlAyMnFHZ2l3dUY0VHRoejV0RGpjMUNyYUYwcjZmbDZIN3BhaG5Ya0swSHpIMzZxd1hvSGFBS2Q5di9qTUpLcG8vblJ2SmdzPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4NTM4NDEzCWZpbGU6Vm9jb3J1bV8wLjIuMTE2X3VuaXZlcnNhbC5hcHAudGFyLmd6CXZlcnNpb246MC4yLjExNgpZYm02TnFHZlZjamdRVktPRGZxT2tBNGcwTnE4WXNFNDRyeC9RVlJicGhXa3BZRDYyVUtpeGVpYTd3L2FkcG44OU5ZeTRmaVREeTlta21tdHZqaW5Bdz09Cg=="
+  },
+  "darwin-x86_64": {
+   "name": "Vocorum_0.2.116_universal.app.tar.gz",
+   "size": 25321467,
+   "sha256": "3cabd284ada703294580abc072d70e5a662527735bfec01a36c0bf2b80f96348",
+   "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUQ3VoVFQzSVZJemVmTE5oZkg0T3M2cHJYTlAyMnFHZ2l3dUY0VHRoejV0RGpjMUNyYUYwcjZmbDZIN3BhaG5Ya0swSHpIMzZxd1hvSGFBS2Q5di9qTUpLcG8vblJ2SmdzPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4NTM4NDEzCWZpbGU6Vm9jb3J1bV8wLjIuMTE2X3VuaXZlcnNhbC5hcHAudGFyLmd6CXZlcnNpb246MC4yLjExNgpZYm02TnFHZlZjamdRVktPRGZxT2tBNGcwTnE4WXNFNDRyeC9RVlJicGhXa3BZRDYyVUtpeGVpYTd3L2FkcG44OU5ZeTRmaVREeTlta21tdHZqaW5Bdz09Cg=="
   }
  },
  "withdrawn": []
