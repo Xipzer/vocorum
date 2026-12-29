@@ -458,7 +458,7 @@ try {
     await until('the newer one', async () => (await waits('own')) === two)
     assert.deepEqual([await on('own', 'window.__t.told'), await on('further', 'window.__t.told')], [2, 0])
     // And then it takes it, and says to him what this hub, which connects with nobody, makes of it. The other says nothing.
-    const says = (page: Page) => on<boolean>(page, `document.body.innerText.includes('cannot connect with others yet')`)
+    const says = (page: Page) => on<boolean>(page, `document.body.innerText.includes('Connect is off in your Vocorum')`)
     await on('own', '(window.__t.go(), 1)')
     await until('it says so', () => says('own'))
     assert.deepEqual([await waits('own'), await says('further')], [null, false])
