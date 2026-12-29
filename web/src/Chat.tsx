@@ -123,7 +123,7 @@ import { bellSheet, effective, threadActions } from './notify.ts'
 import { giveAction } from './give-to-agent.tsx'
 import { passAction, PassRows } from './passes.tsx'
 import { HoldsLayers, below, belowInChat, beside, nameMenu, Sheet, sessionActions, usePress, type SheetAction, type SheetAt, type SheetSpec } from './Sheet.tsx'
-import { can, canSend, isHubOwner, P } from './perms.ts'
+import { can, canEdit, canSend, isHubOwner, P, permissionsIn } from './perms.ts'
 import { noMessageBox } from './takes-message.ts'
 import { friendIn } from './friends/connect.ts'
 import { ConnectAgain, NotDelivered } from './friends/Connect.tsx'
@@ -1092,7 +1092,7 @@ function MessageHead({ message, botName, onSheet, channelId, edited, color }: { 
 // was the main cost of a new message in a long chat.
 // What every message row shows of the workspace, read once by the chat and handed to its rows:
 // each row asked the store for each of these on every hub event, six questions a row.
-type RowFacts = { me: string; users: HubState['users']; icons: HubState['machine_icons']; bots: HubState['machine_bots']; guildName: string; bookmarks: boolean; viewer: number | undefined; inThread: boolean; dmsOn: boolean; /** A guest reads: nothing here answers, reacts, forwards or keeps (guests/frames.ts). */ reads: boolean; /** The reader's roles where this chat is: a mention of one is a mention of them. */ myRoles: string[]; /** A name's colour here (scope.ts), worked out once per person. */ nameColor: (userId: string, machine?: string | null) => string | undefined }
+type RowFacts = { me: string; users: HubState['users']; icons: HubState['machine_icons']; bots: HubState['machine_bots']; guildName: string; bookmarks: boolean; viewer: number | undefined; inThread: boolean; dmsOn: boolean; /** What he may do here: a row asks `can` as it is drawn, so it is drawn anew when this changes. */ rights: bigint | null; /** A guest reads: nothing here answers, reacts, forwards or keeps (guests/frames.ts). */ reads: boolean; /** The reader's roles where this chat is: a mention of one is a mention of them. */ myRoles: string[]; /** A name's colour here (scope.ts), worked out once per person. */ nameColor: (userId: string, machine?: string | null) => string | undefined }
 function useRowFacts(channelId: string): RowFacts {
   const me = useStore((d) => d.state!.me.id)
   const users = useStore((d) => d.state!.users)
@@ -1105,6 +1105,7 @@ function useRowFacts(channelId: string): RowFacts {
   const dmsOn = useStore((d) => Boolean(d.state?.private_channels))
   const reads = useGuest()
   const myRoles = useStore((d) => rolesHere(d.state, channelId))
+  const rights = useStore(() => permissionsIn(channelId))
   const roles = useStore((d) => d.state!.roles)
   const members = useStore((d) => d.state!.members)
   // Kept per person until a role, a member or a profile changes: a row asks for its author's only.
@@ -1118,7 +1119,7 @@ function useRowFacts(channelId: string): RowFacts {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- read live; these say when a colour may have changed
   }, [roles, members, users, channelId])
-  return useMemo(() => ({ me, users, icons, bots, guildName, bookmarks, viewer, inThread, dmsOn, reads, myRoles, nameColor: nameColors }), [me, users, icons, bots, guildName, bookmarks, viewer, inThread, dmsOn, reads, myRoles, nameColors])
+  return useMemo(() => ({ me, users, icons, bots, guildName, bookmarks, viewer, inThread, dmsOn, reads, myRoles, rights, nameColor: nameColors }), [me, users, icons, bots, guildName, bookmarks, viewer, inThread, dmsOn, reads, myRoles, rights, nameColors])
 }
 
 function InlineUndo({ id }: { id: string }) {
@@ -1404,7 +1405,7 @@ const MessageItem = memo(function MessageItem({
   // Menu actions can outlive the row version they were built from. Resolve
   // the editor on activation and never replace an open edit, even an empty one.
   const mine = message.author.id === me
-  const editable = mine && editsWords(message)
+  const editable = mine && editsWords(message) && canEdit(channelId)
   const beginEdit = () => editors.get(message.id)?.()
   useLayoutEffect(() => {
     if (!mine || (!editable && !unfinished && !savedEdit)) return

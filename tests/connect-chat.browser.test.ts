@@ -1,0 +1,96 @@
+// The chat with a friend from the side of who writes there: what it offers can be done, by both, until one of the two
+// disconnects.
+import { afterAll, beforeAll, expect, test } from 'vitest'
+import { backToList, ready, startFold, type Fold } from './fold-kit.ts'
+import { side, type Side } from './connect-kit.ts'
+import { pairedDevice, type TestDevice } from './helpers.ts'
+import { fakeRelay } from './pass-kit.ts'
+import { roadFolders } from './road-kit.ts'
+
+const folders = roadFolders()
+let f: Fold, relay: Awaited<ReturnType<typeof fakeRelay>>, robin: Side, mine: TestDevice, chat: string
+beforeAll(async () => {
+  if (!ready) return
+  relay = await fakeRelay()
+  f = await startFold()
+  f.hub.options.config.connect = { relays: [relay.url] }
+  f.hub.friends.program = async () => folders.dir
+  await f.hub.friends.start()
+  await f.hub.twin.prisma.user.update({ where: { id: f.owner }, data: { globalName: 'Alex' } })
+  robin = await side('Robin', relay.url, folders.dir)
+  mine = await pairedDevice(f.hub, 'kitchen')
+  chat = await join()
+}, 90_000)
+afterAll(async () => { await f?.stop(); await robin?.t.cleanup(); await relay?.stop(); folders.clean() })
+const join = async (who = robin) => {
+  const { link } = await who.device.json('/client/friends/link', { method: 'POST', json: {} })
+  return (await mine.json('/client/friends', { method: 'POST', json: { link } })).channel_id as string
+}
+
+test.skipIf(!ready)('what it offers can be done, also once they disconnected and are back', async () => {
+  const p = await f.page('desktop', { theme: 'dark' })
+  const box = p.locator('.composer textarea').last(), row = (words: string) => p.locator('.chat-history .message', { hasText: words }).last()
+  const menu = async (words: string) => {
+    await row(words).click({ button: 'right' })
+    await p.getByRole('menuitem', { name: 'Copy Text' }).waitFor()
+    const labels = await p.getByRole('menuitem').allInnerTexts()
+    await p.keyboard.press('Escape')
+    await p.getByRole('menuitem', { name: 'Copy Text' }).waitFor({ state: 'detached' })
+    return labels.map((t) => t.split('\n')[0]!)
+  }
+  try {
+    await f.go(p, `#/c/${chat}`)
+    await robin.say('Is the kettle on?')
+    await row('Is the kettle on?').waitFor({ timeout: 20_000 })
+    await box.fill('Since noon'); await box.press('Enter')
+    await expect.poll(() => robin.chat(), { timeout: 20_000 }).toContain('friend: Since noon')
+
+    const theirs = await menu('Is the kettle on?')
+    expect(theirs).toEqual(expect.arrayContaining(['Reply', 'Pin Message']))
+    expect(theirs).not.toContain('Delete Message')
+    expect(await menu('Since noon')).toEqual(expect.arrayContaining(['Edit Message', 'Pin Message', 'Delete Message']))
+    await row('Is the kettle on?').click({ button: 'right' })
+    await p.getByRole('menuitem', { name: 'Pin Message' }).click()
+    await p.getByRole('alertdialog').getByRole('button', { name: /^(Pin|Oh yeah|Yes)/ }).click()
+    await p.getByText('pinned a message').waitFor({ timeout: 10_000 })
+
+    await robin.device.json(`/client/friends/${robin.friend().id}`, { method: 'DELETE' })
+    await p.getByText('Robin disconnected.').waitFor({ timeout: 20_000 })
+    await expect.poll(() => menu('Since noon'), { timeout: 10_000 }).not.toContain('Edit Message')
+    expect(await menu('Since noon')).toContain('Delete Message')
+    for (const words of ['Since noon', 'Is the kettle on?']) {
+      const labels = await menu(words)
+      expect(labels).not.toContain('Add Reaction')
+      expect(labels).not.toContain('Pin Message')
+    }
+
+    await join()
+    await box.waitFor({ timeout: 20_000 })
+    await expect.poll(() => menu('Since noon'), { timeout: 10_000 }).toEqual(expect.arrayContaining(['Add Reaction', 'Edit Message', 'Pin Message']))
+  } finally { await p.context().close() }
+}, 120_000)
+
+test.skipIf(!ready)('a friend who comes while the window stands open does what is offered, and nothing is once they left', async () => {
+  const p = await f.page('phone', { theme: 'dark' }, { ios: true, touch: true }), kim = await side('Kim', relay.url, folders.dir)
+  const row = p.locator('.chat-history .message', { hasText: 'Milk is out' }).last(), offered = async (what: string) => {
+    await row.click({ button: 'right' })
+    await p.locator('.sheet').getByText('Copy Text').waitFor()
+    const there = await p.locator('.sheet').getByText(what, { exact: true }).count()
+    await p.keyboard.press('Escape')
+    await p.locator('.sheet').waitFor({ state: 'detached' })
+    return there
+  }
+  try {
+    await f.go(p, `#/c/${chat}`)
+    await backToList(p)
+    const theirs = await join(kim)
+    await kim.say('Milk is out')
+    await p.locator('.dm-last').first().getByText('Milk is out').waitFor({ timeout: 20_000 })
+    await p.evaluate((id) => { location.hash = `#/c/${id}` }, theirs)
+    await row.waitFor()
+    expect(await offered('Pin Message')).toBe(1)
+    await kim.device.json(`/client/friends/${kim.friend().id}`, { method: 'DELETE' })
+    await p.getByText('Kim disconnected.').waitFor({ timeout: 20_000 })
+    await expect.poll(() => offered('Pin Message'), { timeout: 10_000 }).toBe(0)
+  } finally { await p.context().close(); await kim.t.cleanup() }
+}, 90_000)

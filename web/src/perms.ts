@@ -106,6 +106,12 @@ export function canSend(channel: Channel): boolean {
   return can(P.SEND_MESSAGES_IN_THREADS, channel) && (!channel.thread_metadata?.locked || can(P.MANAGE_THREADS, channel))
 }
 
+/** Whether his own messages there can still be changed: a locked thread leaves him that. */
+export const canEdit = (channelId: string) => {
+  const channel = store.channel(channelId)
+  return can(channel && THREAD_TYPES.has(channel.type) ? P.SEND_MESSAGES_IN_THREADS : P.SEND_MESSAGES, channel)
+}
+
 // A private channel: @everyone (the overwrite whose id is the server's) may not view it, as Create
 // Channel's Private switch makes it. Its glyph carries a lock, as Discord's.
 export function isPrivate(channel: Channel): boolean {

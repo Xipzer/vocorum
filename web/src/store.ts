@@ -598,7 +598,12 @@ class Store {
     return () => this.scheduleListeners.delete(listener)
   }
 
-  setFriends(friends: Friend[] | undefined) { this.set({ friends }) }
+  setFriends(friends: Friend[] | undefined) {
+    const was = this.data.friends
+    this.set({ friends })
+    // What he may do in their chat goes and comes with them.
+    if (was && friends?.some((f) => was.find((one) => one.user_id === f.user_id)?.state !== f.state)) void this.refreshDms()
+  }
   setFriendLinks(friendLinks: FriendLink[] | undefined) { this.set({ friendLinks }) }
 
   /** What the hub answered. It says mostly what is here already (a return, the second round of a start): that stays the

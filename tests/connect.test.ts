@@ -3,6 +3,7 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { connected, side, type Side } from './connect-kit.ts'
+import { P } from '../src/access.ts'
 import { maskSecrets } from '../src/mask-secrets.ts'
 import { waitFor } from './helpers.ts'
 import { fakeRelay } from './pass-kit.ts'
@@ -267,6 +268,7 @@ test('Disconnect: both can still read, neither can write, and a new link opens t
   for (const s of [sam, robin]) {
     expect((await s.device.fetch(`/client/channels/${s.friend().channel}/messages`, { method: 'POST', json: { content: 'still there?' } })).status).toBe(403)
     expect((await s.device.fetch(`/client/channels/${s.friend().channel}/messages`)).status).toBe(200)
+    expect(BigInt((await s.device.json('/client/dms')).channels[0].permissions)).toBe(P.VIEW_CHANNEL | P.READ_MESSAGE_HISTORY)
   }
   expect(sam.friend().untold).toBe(0)
   await waitFor(() => relay.here().length === 0)
