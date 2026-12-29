@@ -16,7 +16,7 @@ import type { Duplex, Readable } from 'node:stream'
 import { P, readable } from './access.ts'
 import { HttpError } from './auth.ts'
 import { LOCAL_COOKIE, SESSION_COOKIE } from './auth.ts'
-import { REFUSAL_HEADERS, refusalPage } from './first-page.ts'
+import { OUTSIDE_HEADERS, outsidePage, REFUSAL_HEADERS, refusalPage } from './first-page.ts'
 import type { Hub } from './hub.ts'
 import { give } from './let-go.ts'
 
@@ -96,6 +96,16 @@ function returned(headers: Record<string, string | string[]>) {
 }
 
 const RETRY_MS = 5000
+
+/** Where an answer sends the page, if that is not the site: the address, or, for one that names itself as its computer knows it, its path here. */
+export function leadsOut(answer: { status: number; headers: Record<string, string | string[]> }, req: { url?: string; headers: http.IncomingHttpHeaders }, port: number): URL | string | null {
+  const to = Object.entries(answer.headers).find(([name]) => name.toLowerCase() === 'location')?.[1]
+  if (![301, 302, 303, 307, 308].includes(answer.status) || typeof to !== 'string') return null
+  const url = URL.parse(to, `http://${req.headers.host}${req.url ?? '/'}`)
+  if (!url || url.host === req.headers.host) return null
+  if (['localhost', '127.0.0.1', '[::1]'].includes(url.hostname) && Number(url.port || (url.protocol === 'https:' ? 443 : 80)) === port) return url.pathname + url.search + url.hash
+  return /^https?:$/.test(url.protocol) ? url : null
+}
 
 export class WorkspaceSites {
   // Set by whatever carries requests to the agents' machines (the hub bots' relay). Replaceable in tests.
@@ -314,7 +324,18 @@ export class WorkspaceSites {
     if (answer === 'offline') return this.fail(res, 502, await this.hub.computerStates.says(row.machine), true)
     await this.mark(row, answer === 'refused' ? 'stopped' : 'running')
     if (answer === 'refused') return this.fail(res, 502, `Nothing answers on port ${row.target} on the agent machine: the site is stopped`, true)
-    res.writeHead(answer.status, returned(answer.headers))
+    const headers = returned(answer.headers), out = req.headers['sec-fetch-dest'] === 'iframe' ? leadsOut(answer, req, row.target) : null
+    if (typeof out === 'string') headers['location'] = out
+    // The view may frame no other address, and most sign-ins forbid it too: he goes there in his browser. From this same address of
+    // the site, where there is one: what it set on the way, for his return, is then in that browser.
+    else if (out) {
+      // Nobody reads it, and it may have no end.
+      answer.body.destroy()
+      const host = req.headers.host ?? '', atProxy = /^(?:127\.0\.0\.1|localhost)(?::|$)/.test(host) && !host.endsWith(`:${port}`)
+      const via = req.method !== 'GET' ? out.href : atProxy ? this.url({ port, path: req.url ?? '/' })! : `https://${host}${req.url}`
+      return void res.writeHead(200, { ...OUTSIDE_HEADERS, ...(headers['set-cookie'] && { 'set-cookie': headers['set-cookie'] }) }).end(outsidePage(out, via, req.headers['user-agent']))
+    }
+    res.writeHead(answer.status, headers)
     give(answer.body, res)
   }
 

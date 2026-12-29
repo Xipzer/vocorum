@@ -2,6 +2,7 @@
 // open. They have the picture (first-drawing.ts) and the frame of the app's first screens (web/src/first/), at rest, light or dark
 // as the device is. They load nothing, so all of it is here (tests/first-page.browser.test.ts holds the colours to the app's).
 
+import { createHash } from 'node:crypto'
 import type http from 'node:http'
 import { AT, others, OWN, SIGNS, TILE, V, WAY, type Device } from './first-drawing.ts'
 
@@ -94,6 +95,12 @@ export const refusalPage = (said: string, next: string, userAgent?: string, wron
   firstPage({ title: 'Vocorum', userAgent, wrong, side: () => `<h1>${plain(said)}</h1>${next && `<p class="sub">${plain(next)}</p>`}` })
 /** What such a page may do: nothing but be seen. */
 export const REFUSAL_HEADERS = { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'" }
+// A frame the site itself has in its page may go anywhere: only the one the Workspace shows it in may not.
+const DEEPER = "if(parent!==top)location.replace(document.querySelector('a').dataset.to)"
+/** In the Workspace, where a site's own answer sends him to another one, `to`: that opens in his browser, at `href`. */
+export const outsidePage = (to: URL, href: string, userAgent?: string) =>
+  firstPage({ title: 'Vocorum', userAgent, side: () => `<h1>This page leads to ${plain(to.host)}</h1><p class="sub">It opens in your browser.</p><p><a class="button" href="${plain(href)}" data-to="${plain(to.href)}" target="_blank" rel="noopener noreferrer">Open</a></p>`, end: `<script>${DEEPER}</script>` })
+export const OUTSIDE_HEADERS = { ...REFUSAL_HEADERS, 'content-security-policy': `${REFUSAL_HEADERS['content-security-policy']}; script-src 'sha256-${createHash('sha256').update(DEEPER).digest('base64')}'` }
 /** One in place of the app, in no frame. A site's or a link's may stand in the Workspace. */
 export const APART_HEADERS = { ...REFUSAL_HEADERS, 'content-security-policy': `${REFUSAL_HEADERS['content-security-policy']}; frame-ancestors 'none'` }
 /** Where every browser pairs now, for an old bookmark on the hub's own computer. */

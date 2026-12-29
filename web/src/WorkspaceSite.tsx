@@ -48,6 +48,8 @@ const ASK_EVERY_MS = 3_000
 const READY = 'vocorum/site-ready'
 const KEEP = 'vocorum/site-keep'
 const BACK = 'vocorum/site-back'
+// A page of it goes: what comes after it says so itself, or is not the site's.
+const LEFT = 'vocorum/site-left'
 
 // Framed only from somewhere that is not the app: a site on the app's own origin could reach it.
 const frameable = (url: URL | null) => Boolean(url && /^https?:$/.test(url.protocol) && url.origin !== location.origin)
@@ -91,6 +93,7 @@ export function useSite({ thread, item, onCompose }: { thread: string; item: Wor
       if (!frame.current || e.source !== frame.current.contentWindow) return
       const m = e.data as { type?: unknown; href?: unknown } | null
       if (m?.type === READY && start && e.origin === start.origin) {
+        left.current = false
         begins.current = shown.current
         place.tells = true
         frame.current.contentWindow!.postMessage({ type: KEEP, key: place.key, back: returns.current }, start.origin)
@@ -99,10 +102,12 @@ export function useSite({ thread, item, onCompose }: { thread: string; item: Wor
         return
       }
       if (m?.type === BACK) return setGoing(false)
+      if (m?.type === LEFT) return void (left.current = true)
       if (!m || m.type !== LOCATION || typeof m.href !== 'string') return
       const url = URL.parse(m.href)
       if (!url || url.origin !== start?.origin) return
       heard.current = performance.now()
+      left.current = false
       setStands(true)
       setCame(shown.current)
       const here = url.pathname + url.search + url.hash
@@ -135,9 +140,11 @@ export function useSite({ thread, item, onCompose }: { thread: string; item: Wor
   // stands a moment before the sites' do. When it was asked for, when it loaded (WebKit says nothing of one that was refused)
   // and when it said where it is:
   const began = useRef(-Infinity), loaded = useRef(-Infinity), heard = useRef(-Infinity), wentAway = useRef(Infinity)
+  const left = useRef(false)
   useLayoutEffect(() => {
     began.current = performance.now()
     loaded.current = heard.current = -Infinity
+    left.current = false
     setStands(false)
   }, [key])
   // Not at the page's start, before its line first stood: the hub had just told of this site.
@@ -156,7 +163,7 @@ export function useSite({ thread, item, onCompose }: { thread: string; item: Wor
   }
   const arrived = () => {
     loaded.current = performance.now()
-    if (loaded.current - heard.current > 1_000) setStands(false)
+    if (left.current || loaded.current - heard.current > 1_000) setStands(false)
     setCame(hubThere() || !nothing() ? shown.current : null)
   }
   useEffect(() => {
@@ -192,7 +199,10 @@ export function useSite({ thread, item, onCompose }: { thread: string; item: Wor
       comeBack()
     }
   }, [stopped])
-  const step = (go: -1 | 1) => frame.current?.contentWindow?.postMessage({ type: HISTORY, go }, start?.origin ?? '*')
+  // Where something else stands in its place (a page that says why, or the browser's own word of one it may not show), nothing
+  // hears a step: back is then to where he was in it.
+  const astray = Boolean(told) && came === key && !stands
+  const step = (go: -1 | 1) => (astray ? comeBack() : frame.current?.contentWindow?.postMessage({ type: HISTORY, go }, start?.origin ?? '*'))
   const [room, setRoom] = useState<{ w: number; h: number } | null>(null)
   useLayoutEffect(() => {
     const el = stage.current
@@ -238,7 +248,7 @@ export function useSite({ thread, item, onCompose }: { thread: string; item: Wor
     <div className="wss-bar">
       {told && (
         <>
-          <button className="icon-button" onClick={() => step(-1)} disabled={told.at <= 0} aria-label="Back" title="Back">
+          <button className="icon-button" onClick={() => step(-1)} disabled={told.at <= 0 && !astray} aria-label="Back" title="Back">
             <Icon name="back" />
           </button>
           <button className="icon-button" onClick={() => step(1)} disabled={told.at >= told.top} aria-label="Forward" title="Forward">
@@ -251,7 +261,7 @@ export function useSite({ thread, item, onCompose }: { thread: string; item: Wor
         <span className="wss-origin num">localhost:{site.port}</span>
         <input dir="auto" value={typed} onChange={(e) => setTyped(e.target.value)} onKeyDown={go} {...AS_TYPED} enterKeyHint="go" aria-label="Path" />
       </label>
-      <button className="icon-button" onClick={() => setLoads((n) => n + 1)} aria-label="Reload the site" title="Reload" disabled={stopped}>
+      <button className="icon-button" onClick={() => (place.at >= 0 ? comeBack() : setLoads((n) => n + 1))} aria-label="Reload the site" title="Reload" disabled={stopped}>
         <Icon name="retry" />
       </button>
       {!phone && (

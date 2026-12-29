@@ -202,6 +202,15 @@ what passes both ways). In Safari a frame of another site gets no cookies, so a 
 login in a cookie stays logged in only when opened in its own tab, or in the apps (which show it
 first-party).
 
+A site's page goes to its own addresses only: the app frames no other. A plain link to another site, a mail address or a telephone
+number opens as a link of a chat does, outside, and the page stays where it was: the relay's script gives it a new window when it is
+pressed, and so does a page that goes out by its own script after a press (where the browser tells of it, `navigation`). When the
+site's own answer sends the page elsewhere (3xx), as a sign-in at somebody else's does, the hub shows a small page with the name of
+that place and Open, which opens the site's address in the browser: he is then signed in there, not in the Workspace. That asks the site
+for the same address a second time, so a GET must not do anything that may not happen twice. An address that
+the site gives itself as its computer knows it (`localhost:<port>`) is put right. Frames inside a site are not touched. Whatever
+stands in the site's place and is not the site: Back and Reload lead to where he was in it.
+
 A site that goes off the screen is taken away whole and costs nothing; opened again it stands where he left it. The
 app remembers its address and steps, and how large the Workspace stood around it, in memory, until the item is closed, its agent gives it another `path`, his access
 ends or the app does. The relay's script does the rest inside the site: each page asks at its start

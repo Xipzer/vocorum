@@ -24,7 +24,7 @@ let allowed = true
 // The agent's dev server, on this machine: what it was sent, and a socket it echoes on.
 const seen: http.IncomingHttpHeaders[] = []
 let site: http.Server, sitePort: number
-const answers: { policy?: string | string[]; status?: number } = {}
+const answers: { policy?: string | string[]; status?: number; location?: string; endless?: () => void } = {}
 const injected: Array<string | null> = []
 let live = 0
 const first = 40000 + Math.floor(Math.random() * 20000)
@@ -111,8 +111,10 @@ beforeAll(async () => {
     let received = 0
     req.on('data', (chunk: Buffer) => (received += chunk.length))
     req.on('end', () => {
+      if (answers.location) res.setHeader('location', answers.location)
       if (answers.policy) res.setHeader('content-security-policy', answers.policy)
       res.writeHead(answers.status ?? 200, { 'content-type': 'text/html', 'set-cookie': ['__Host-hub_session=planted; Secure; Path=/', '=__Host-hub_session=planted; Path=/', '__Host-hub_session; Path=/', 'app=1; Path=/'], 'clear-site-data': '"cookies"', 'strict-transport-security': 'max-age=600' })
+      if (answers.endless) return void res.on('close', answers.endless).write('on and on')
       res.end(req.method === 'POST' ? `received ${received}` : `<h1>dev app ${req.url}</h1>`)
     })
   })
@@ -513,4 +515,34 @@ test('a page loaded into a frame asks the bot for its navigation script; anythin
   await get(url, { 'sec-fetch-dest': 'document' })
   await get(url)
   expect(injected).toEqual(['nav', null, null])
+})
+
+test('a site that sends the page elsewhere: in the Workspace the hub says where to, in a browser it goes', async () => {
+  const thread = await session('sign in elsewhere')
+  const { url } = (await (await put(thread.id, 'market', { port: sitePort, path: '/login?via=1', title: 'Market' })).json()) as { url: string }
+  const own = new URL(url), frame = { 'sec-fetch-dest': 'iframe', 'sec-fetch-mode': 'navigate' }
+  answers.status = 302
+  try {
+    answers.location = 'https://id.example.com/ask?a=1&b="2"'
+    expect((await get(url)).headers.location).toBe(answers.location)
+    const said = await get(url, frame)
+    expect([said.status, said.headers.location]).toEqual([200, undefined])
+    expect(said.body).toContain('This page leads to id.example.com')
+    // From the site's own address, so that what it sets for his return is in that browser; a frame of its own goes straight there.
+    expect(said.body).toContain(`href="${own.origin}/login?via=1" data-to="https://id.example.com/ask?a=1&amp;b=%222%22" target="_blank" rel="noopener noreferrer"`)
+    expect(said.headers['set-cookie']).toEqual(['app=1; Path=/'])
+    // In the app the page is asked for at the app's own proxy, which a browser does not know.
+    expect((await get(url, { ...frame, host: '127.0.0.1:50123' })).body).toContain(`href="${own.origin}/login?via=1"`)
+    // What came with it is not waited for: it may have no end.
+    const over = new Promise<void>((done) => { answers.endless = done })
+    expect((await get(url, frame)).status).toBe(200)
+    await over
+    delete answers.endless
+    // To itself, however it names itself.
+    for (const [to, is] of [['/home', '/home'], [`${own.origin}/home`, `${own.origin}/home`], [`http://localhost:${sitePort}/home?x#y`, '/home?x#y']] as const) {
+      answers.location = to
+      const there = await get(url, frame)
+      expect([there.status, there.headers.location]).toEqual([302, is])
+    }
+  } finally { delete answers.status; delete answers.location; delete answers.endless }
 })
