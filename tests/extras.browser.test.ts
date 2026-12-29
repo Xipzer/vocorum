@@ -80,6 +80,8 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!ready)(`one press
   const { p, given, card, row } = await page(size, NEW, true)
   await card.waitFor()
   await still(p, `extras-${size}`)
+  // The browser of a phone has nothing to get.
+  expect(await p.locator('.welcome-step', { hasText: 'Get the Vocorum app' }).count()).toBe(size === 'phone' ? 0 : 1)
   expect(await card.locator('.extra-row b').allInnerTexts()).toEqual(['Talk', 'Voice notes', 'Alerts', 'Usage', 'Backup', 'Updates'])
   expect(await card.locator('.extras-head [role=status]').innerText()).toBe('3 of 6 not on yet · 4.5 GB')
   await card.getByRole('button', { name: 'Turn on all' }).click()
@@ -193,6 +195,8 @@ test.skipIf(!behaviour || engine === 'webkit')('alerts the system refuses: its r
 
 for (const size of ['desktop', 'phone'] as const) test.skipIf(!ready)(`a thread has its headphones before Talk is on, and they turn it on: ${size}`, async () => {
   const { p, setup, chosen } = await page(size, NEW, true)
+  let there = false
+  await rewriteState(p, (state) => ({ ...state, ...(there && { talk: '140000000000000098' }) }))
   await f.go(p, `#/c/${f.demo.thread.id}`)
   const talks = p.locator('.talk-button')
   await talks.waitFor()
@@ -211,6 +215,18 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!ready)(`a thread 
   await talks.click()
   await p.getByRole('dialog', { name: 'Talk' }).getByText('12%').waitFor()
   await still(p, `talk-coming-pressed-${size}`)
+  await p.keyboard.press('Escape')
+  // It is still the headphones, with how far it is around them; once it is there it says so, once.
+  expect(await talks.locator('svg').count()).toBe(2)
+  Object.assign(setup, { state: 'on', percent: undefined })
+  there = true
+  await p.getByRole('button', { name: /^Talk to / }).waitFor({ timeout: 15_000 })
+  await p.locator('.copy-notice', { hasText: 'Talk is ready' }).waitFor()
+  await still(p, `talk-ready-${size}`)
+  there = false
+  await p.reload()
+  await talks.waitFor()
+  expect(await p.getByText('Talk is ready').count()).toBe(0)
   // Where it cannot run, and where he turned it off himself, nothing is offered.
   for (const not of [{ unwanted: true }, { options: setup.options.map((o) => ({ ...o, off: 'Talk needs more memory.' })) }]) {
     Object.assign(setup, { state: 'none', strength: null, percent: undefined }, not)

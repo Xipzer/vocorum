@@ -1,6 +1,8 @@
 /* Talk to a thread (Talk.tsx): the header button while on, and the call screen, a voice room's stage for a
    thread. The circle is the call bubble's (call-bubble.css), the figure the voice figure's
    (voice-figure.css). */
+/* It comes: how far, around it. */
+.talk-button[aria-busy] > * { grid-area: 1 / 1; }
 .talk-button.on {
   color: var(--ok);
 }

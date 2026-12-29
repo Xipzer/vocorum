@@ -50,6 +50,12 @@ export function TalkButton({ channel }: { channel: Channel }) {
   const on = useTalk(channel)
   // What he says is posted as his messages.
   const refused = useStore(() => refusesMessage(channel)?.words)
+  // It was on its way while he was here: that it is there is said once.
+  useEffect(() => {
+    if (!offered || !coming) return
+    coming = false
+    store.notice('Talk is ready')
+  }, [offered])
   if (guest) return null
   if (!offered) return <TalkOffer />
   const name = channel.name ?? 'this thread'
@@ -72,6 +78,7 @@ export function TalkButton({ channel }: { channel: Channel }) {
   )
 }
 
+let coming = false
 /** Where he misses it: the hub's owner turns it on here, and sees how far it is, until it is the button above. */
 function TalkOffer() {
   const owner = useStore((d) => d.state?.hub_owner === true && d.state.features?.includes('extras') === true)
@@ -82,12 +89,15 @@ function TalkOfferIts() {
   // On, and this page has not heard that the hub has it.
   const on = setup?.now.state === 'on'
   useEffect(() => { if (on) void store.loadState().catch(() => {}) }, [on])
+  const comes = setup?.now.state === 'loading', none = setup?.now.state === 'none'
+  useEffect(() => { if (comes || none) coming = comes }, [comes, none])
   if (!setup || !setup.possible || setup.now.by_hand || setup.now.unwanted) return null
   const { state, waits } = setup.now, part = setup.percent
   return (
     <>
       <button className="icon-button talk-button" aria-label="Talk" aria-busy={part !== null || undefined} title={part !== null || waits ? setup.line : 'Talk: turn it on'} onClick={() => setAsked(true)}>
-        {part !== null ? <SendMark done={false} progress={part / 100} size={20} /> : <Icon name="headphones" />}
+        <Icon name="headphones" />
+        {part !== null && <SendMark done={false} progress={part / 100} size={32} />}
       </button>
       {asked && ((state === 'none' || state === 'failed') && !waits ? <TalkAsk setup={setup} onClose={() => setAsked(false)} />
         : <Dialog title="Talk" sub={setup.line} onClose={() => setAsked(false)}><i className="connect-progress" aria-hidden="true"><i style={{ width: `${setup.now.percent ?? (state === 'on' ? 100 : 0)}%` }} /></i></Dialog>)}
