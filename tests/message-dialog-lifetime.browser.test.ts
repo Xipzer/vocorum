@@ -143,9 +143,17 @@ for (const phone of [false, true]) {
         await change(s, kind)
         await lift()
         await settle(s.p)
-        expect(await s.p.getByRole('dialog').count()).toBe(0)
-        const answer = s.p.getByRole('button', { name: phone ? 'Yes' : 'Delete', exact: true })
-        if (await answer.count()) await answer.click().catch(() => {})
+        const question = s.p.locator('.sheet.confirm'), answer = question.getByRole('button', { name: phone ? 'Yes' : 'Delete', exact: true })
+        if (kind === 'delete') expect(await question.count()).toBe(0)
+        else {
+          // The menu stays as the writer changes the message (menu-follows), and the question has the words that would go.
+          await question.getByText(edited).first().waitFor()
+          const press = await hold(s, answer, phone)
+          await s.other.edit('Changed once more, as he answers')
+          await s.row.getByText('Changed once more').first().waitFor()
+          await press()
+          await question.waitFor({ state: 'detached' })
+        }
         expect(s.writes.filter(w => w.startsWith('DELETE'))).toEqual([])
       } finally { await s.close() }
     }, 30_000)
@@ -163,4 +171,39 @@ for (const phone of [false, true]) {
       } finally { await s.close() }
     }, 30_000)
   }
+  test.skipIf(!behaviour)(`lifetime ${size} the question has the words of now, also where they change as the menu goes`, async () => {
+    const s = await setup(phone)
+    try {
+      await s.menu()
+      // The change is drawn between the press and the question.
+      await s.p.evaluate((id) => {
+        const w = window as unknown as { asked: string[] }
+        w.asked = []
+        new MutationObserver(() => {
+          const card = document.querySelector('.sheet.confirm')
+          if (card) w.asked.push(`${card.textContent!.includes('Words he did not see')} ${document.getElementById(id)!.textContent!.includes('Words he did not see')}`)
+        }).observe(document.body, { childList: true, subtree: true, characterData: true })
+      }, `m-${s.other.id}`)
+      await Promise.all([s.other.edit(edited), s.item('Delete Message').evaluate((el) => (el as HTMLElement).click())])
+      await s.row.getByText(edited).first().waitFor()
+      await settle(s.p)
+      expect((await s.p.evaluate(() => (window as unknown as { asked: string[] }).asked)).filter((seen) => seen === 'false true')).toEqual([])
+      expect(s.writes.filter(w => w.startsWith('DELETE'))).toEqual([])
+    } finally { await s.close() }
+  }, 30_000)
+  test.skipIf(!behaviour)(`lifetime ${size} reaction picker stays as the message is written on`, async () => {
+    const s = await setup(phone)
+    try {
+      const words = (await s.row.locator('.markdown').first().innerText()).trim()
+      await s.menu()
+      if (phone) await s.p.locator('.sheet-quick.add').tap()
+      else await s.item('Add Reaction').click()
+      const picker = s.p.locator('.emoji-picker')
+      await picker.waitFor()
+      await s.other.edit(`${words} and more of it`)
+      await s.row.getByText('and more of it').first().waitFor()
+      await settle(s.p)
+      expect(await picker.count()).toBe(1)
+    } finally { await s.close() }
+  }, 30_000)
 }

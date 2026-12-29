@@ -1147,6 +1147,13 @@ function AnswersAway({ machine }: { machine: string }) {
   return <div className="answers-away" role="status">{before}{useMachineName()(machine)}{after}</div>
 }
 
+/** The picker of a reaction goes with the words it was opened for. One who writes on in the message leaves them there. */
+function ReactionPicker({ words, ...picker }: { words: string } & Omit<Parameters<typeof EmojiPicker>[0], 'multiple'>) {
+  const [seen] = useState(words), gone = !words.startsWith(seen), { onClose } = picker
+  useLayoutEffect(() => { if (gone) onClose() }, [gone])
+  return gone ? null : <EmojiPicker multiple {...picker} />
+}
+
 const MessageItem = memo(function MessageItem({
   message,
   compact,
@@ -1380,7 +1387,7 @@ const MessageItem = memo(function MessageItem({
   // Unrelated arrivals and ordinary reaction updates leave it alone.
   const revised = useRef<AbortController | null>(null)
   const actionSignal = useCallback(() => (revised.current ??= new AbortController()).signal, [])
-  // A hold, the menu it opens and a reaction's picker belong to the message: an agent goes on writing in the one he holds.
+  // A hold and the menu it opens belong to the message: an agent goes on writing in the one he holds.
   const lifetime = useRef<AbortController | null>(null)
   const menuSignal = useCallback(() => (lifetime.current ??= new AbortController()).signal, [])
   const menu = useRef<{ at: SheetAt; put: (to: SheetSpec) => void } | null>(null)
@@ -1711,7 +1718,7 @@ const MessageItem = memo(function MessageItem({
           ...idItems({ label: W.copyMessageId, icon: 'copyId' as const, run: () => void copyText(message.id) }),
           ...(onSelect ? [{ label: 'Select Messages', icon: 'check' as const, run: () => onSelect(message.id) }] : []),
         ],
-        !reads && (mine || canManage) ? [{ label: W.deleteMessage, icon: 'trash', red: true, leads: true, run: () => confirmDelete(at), shift: quickDelete }] : [],
+        !reads && (mine || canManage) ? [{ label: W.deleteMessage, icon: 'trash', red: true, leads: true, run: () => askNow.current(at), shift: quickDelete }] : [],
       ],
     }
   }
@@ -1761,7 +1768,7 @@ const MessageItem = memo(function MessageItem({
           ...(!reads && reactionsShown?.length ? [{ label: 'Reactions', icon: 'smile' as const, leads: true, run: () => showReactions(reactionsShown[0]!.emoji) }] : []),
           ...(onSelect ? [{ label: 'Select Messages', icon: 'check' as const, run: () => onSelect(message.id) }] : []),
         ],
-        !reads && (mine || canManage) ? [{ label: W.deleteMessage, icon: 'trash', red: true, leads: true, run: () => confirmDelete(at), shift: quickDelete }] : [],
+        !reads && (mine || canManage) ? [{ label: W.deleteMessage, icon: 'trash', red: true, leads: true, run: () => askNow.current(at), shift: quickDelete }] : [],
         // Discord's desktop shows the ID last, in Developer Mode only.
         idItems({ label: W.copyMessageId, icon: 'copyId' as const, run: () => void copyText(message.id) }),
       ],
@@ -1783,6 +1790,9 @@ const MessageItem = memo(function MessageItem({
       preview: <StillMessage id={message.id} says={`${name}: ${summary(message, ctx.userName, ctx.channelName)}`} head={<MessageHead message={message} botName={botName} onSheet={onSheet} channelId={channelId} color={facts.nameColor(message.author.id, writerMachine(message.author, botName))} />} />,
     })
   }
+  // The menu is still on its way down as this is asked, and the message may change under it: the question has the words of now.
+  const askNow = useRef(confirmDelete)
+  askNow.current = confirmDelete
   const showReactions = (emoji: string) => reactionsShown?.length && onSheet(reactionsSheet(channelId, message.id, emoji, reactionsShown))
   const openNow = useRef(openMenu)
   openNow.current = openMenu
@@ -2005,7 +2015,7 @@ const MessageItem = memo(function MessageItem({
             </button>}
           </div>
         ) : null}
-        {picker && <EmojiPicker multiple anchor={picker} guildId={store.guildOf(channelId)} onPick={(e) => { if (!mineOn(e)) void toggle(e) }} onClose={() => setPicker(null)} />}
+        {picker && <ReactionPicker words={message.content} anchor={picker} guildId={store.guildOf(channelId)} onPick={(e) => { if (!mineOn(e)) void toggle(e) }} onClose={() => setPicker(null)} />}
         {tapPicker && <EmojiPicker anchor={tapPicker} guildId={store.guildOf(channelId)} onPick={setDoubleTap} onClose={() => setTapPicker(null)} />}
         {!feed && (message as Message & { thread?: { id: string } }).thread?.id !== channelId && message.id !== channelId && <StarterThread message={message} channelId={channelId} ctx={ctx} />}
       </div>

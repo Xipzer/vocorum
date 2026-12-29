@@ -49,7 +49,7 @@ test.skipIf(!ready || Boolean(stills))('a computer: the message menu has Discord
   }
 }, 60_000)
 
-test.skipIf(!ready || Boolean(stills))('a window as narrow as a phone: Delete stays red under a mouse, on the sheet and in its question', async () => {
+test.skipIf(!ready || Boolean(stills))('a window as narrow as a phone: Delete stays red under a mouse on the sheet, and Yes in the app’s colour in its question', async () => {
   const p = await f.page({ width: 420, height: 844 }, { theme: 'light' })
   try {
     await f.go(p, `#/c/${f.demo.thread.id}`)
@@ -61,12 +61,12 @@ test.skipIf(!ready || Boolean(stills))('a window as narrow as a phone: Delete st
     await sheet.locator('.sheet-item.red').hover()
     await expect.poll(colour).toBe(red)
     await sheet.locator('.sheet-item.red').click()
-    const answer = p.getByRole('alertdialog', { name: 'Delete message?' }).getByRole('button', { name: 'Delete' })
+    const answer = p.getByRole('alertdialog', { name: 'Delete Message' }).getByRole('button', { name: 'Yes' })
     await answer.hover()
-    // Solid red there, and a little darker under the mouse.
+    // A little darker under the mouse, and not the grey of a row.
     await p.waitForTimeout(300)
     const [r = 0, g = 0, b = 0] = (await answer.evaluate((el) => getComputedStyle(el).backgroundColor)).match(/[\d.]+/g)!.map(Number)
-    expect(r).toBeGreaterThan(2 * Math.max(g, b))
+    expect(Math.max(r, g, b)).toBeGreaterThan(1.5 * Math.min(r, g, b))
   } finally {
     await p.context().close()
   }
