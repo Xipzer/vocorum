@@ -228,13 +228,16 @@ test.skipIf(!behaviour)('Workspace return: code keeps its line and the PDF its p
     // So does code, by the line that stood at the top: also over a close, and to the line, not the pixel.
     await pick('listing')
     await body.locator('.look-code').waitFor()
-    await expect.poll(async () => Math.abs(await body.evaluate(el => el.scrollTop) - 410)).toBeLessThan(18)
+    const at = (where: number) => expect.poll(async () => Math.abs(await body.evaluate(el => el.scrollTop) - where)).toBeLessThan(20)
+    await at(410)
+    // The line is put in its place until it stays there: only a hand ends that sooner.
+    await body.dispatchEvent('wheel')
     await body.evaluate(el => { el.scrollTop = 320 })
     await pick('reading')
     await panel.locator('.pdf-view').waitFor()
     await pick('listing')
     await body.locator('.look-code').waitFor()
-    await expect.poll(() => body.evaluate(el => el.scrollTop)).toBe(320)
+    await at(320)
   } finally { await p.context().close() }
 }, 30_000)
 
