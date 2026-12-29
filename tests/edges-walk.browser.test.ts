@@ -50,6 +50,7 @@ const MEANT: Array<[place: RegExp, px: number, why: string]> = [
   [/^beside (start|end) \.icon-button > svg in (aside\.side-panel\.channel-panel|div\.(footer|modal\.dock-dialog|settings-layer\.phone|sheet\.panel-sheet))$/, 6.3, 'the icon of a round button: its ground stands on the line, or its middle does'],
   [/^beside start button\.commands-tab\.on /, 6, 'a round tab, over rows with an icon'],
   [/^beside start \.wsl-scroll > h3 /, 3, 'over the pictures of its rows; the way out above them has an icon'],
+  [/^beside (start|end) \.keys > span in div\.modal\.shortcuts$/, 4, 'the stroke between two keys stands where the first of them ends'],
   [/^beside start div\.panel-section\.notif-section in aside\.side-panel\.inbox-panel$/, 5.9, 'a heading of the Inbox, on the line of its rows and not of the tools'],
   // What lights under a mouse, a finger or a hold.
   [/^near (top|bottom) .* in div\.message(\.[\w-]+)*, pressed$/, 1, 'the lines of a chat stand as close as that'],

@@ -27,7 +27,7 @@ for (const scale of [1.25, 1.5]) test.skipIf(!behaviour)(`the lines of a list ar
     await groups.first().waitFor()
     // Wherever they come to stand.
     const read: number[] = []
-    for (const by of [0, 0.4, 0.8, 1.2]) {
+    for (const by of [0, 0.2, 0.4, 0.6, 0.8, 1, 1.2, 1.4]) {
       await groups.first().evaluate((el, by) => { el.parentElement!.style.paddingTop = `${20 + by}px` }, by)
       read.push(...await strengths(groups, scale))
     }
