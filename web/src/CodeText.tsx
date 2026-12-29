@@ -8,7 +8,7 @@ import { LINE_ASKED, takeLine } from './board-route.ts'
 import { diffLines, partsOf, type DiffLine } from './code-lines.ts'
 import { DiffName, DiffRaw } from './highlight.tsx'
 import { copyWords, justText } from './clipboard.tsx'
-import { Icon } from './icons.tsx'
+import { FindBar, lightWords, type Find } from './FindBar.tsx'
 import { drawnCode, Values } from './markdown.tsx'
 import { typeIntoBox } from './message-box.ts'
 import { listen } from './perf.ts'
@@ -47,9 +47,7 @@ const Part = memo(function Part({ lines, from, to, lang, numbers, diff, near, hi
   )
 })
 
-export type CodeFind = { open: boolean; close: () => void }
-
-export const CodeText = memo(function CodeText({ file, name, lang, text, find, place, onAsk }: { /** Its attachment. */ file: string; name: string; lang: string; text: string; find: CodeFind; /** The line he was at, or its end. */ place: { get: () => number | undefined; set: (line: number) => void }; onAsk?: () => void }) {
+export const CodeText = memo(function CodeText({ file, name, lang, text, find, place, onAsk }: { /** Its attachment. */ file: string; name: string; lang: string; text: string; find: Find; /** The line he was at, or its end. */ place: { get: () => number | undefined; set: (line: number) => void }; onAsk?: () => void }) {
   const box = useRef<HTMLPreElement>(null)
   const { lines, values, numbers, diff, starts } = useMemo(() => {
     const covered = coverFile(lang, text.replace(/\n$/, '')), lines = covered.text.split('\n')
@@ -157,8 +155,7 @@ export const CodeText = memo(function CodeText({ file, name, lang, text, find, p
   const here = hits.length ? hits[((step % hits.length) + hits.length) % hits.length]! : null
   useEffect(() => { if (here !== null) show(here) }, [here])
   useEffect(() => {
-    const lit = typeof Highlight === 'undefined' ? undefined : CSS.highlights, wanted = words.trim().toLowerCase()
-    if (!lit) return
+    const wanted = words.trim().toLowerCase()
     const all: Range[] = [], now: Range[] = []
     if (hits.length) for (const part of near) for (const row of box.current!.querySelectorAll<HTMLElement>(`[data-part="${part}"] > [data-line]`)) {
       const walk = document.createTreeWalker(row, NodeFilter.SHOW_TEXT)
@@ -169,9 +166,7 @@ export const CodeText = memo(function CodeText({ file, name, lang, text, find, p
         ;(Number(row.dataset['line']) === here ? now : all).push(range)
       }
     }
-    lit.set('code-find', new Highlight(...all))
-    lit.set('code-found', new Highlight(...now))
-    return () => { lit.delete('code-find'); lit.delete('code-found') }
+    return lightWords(all, now)
   }, [hits, here, near])
 
   // A press on a number: what can be done with that line.
@@ -191,13 +186,7 @@ export const CodeText = memo(function CodeText({ file, name, lang, text, find, p
   return (
     <Values.Provider value={values}>
       {find.open && (
-        <div className="look-filter code-find">
-          <label><Icon name="search" size={16} /><input dir="auto" type="search" autoFocus enterKeyHint="search" aria-label="Find in this file" placeholder="Find" value={words} onChange={(e) => { setWords(e.target.value); setStep(0) }}
-            onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); go(e.shiftKey ? -1 : 1) } else if (e.key === 'Escape') { e.stopPropagation(); find.close() } }} /></label>
-          <span className="ws-meta num" role="status">{!words.trim() ? '' : hits.length ? `${hits.indexOf(here!) + 1} of ${hits.length}` : 'None'}</span>
-          <button className="icon-button" disabled={hits.length < 2} onClick={() => go(-1)} aria-label="Previous" title="Previous"><Icon name="down" className="upside" /></button>
-          <button className="icon-button" disabled={hits.length < 2} onClick={() => go(1)} aria-label="Next" title="Next"><Icon name="down" /></button>
-        </div>
+        <FindBar words={words} onWords={(next) => { setWords(next); setStep(0) }} now={hits.indexOf(here!)} many={hits.length} go={go} close={find.close} />
       )}
       <pre ref={box} className="look-code code-text" style={{ '--digits': digits } as CSSProperties} onClick={press}>
         <i className="code-letter" aria-hidden="true">0000000000</i>

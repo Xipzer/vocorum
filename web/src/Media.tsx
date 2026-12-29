@@ -13,6 +13,7 @@ import { can, P } from './perms.ts'
 import { Dialog } from './Dialog.tsx'
 import { openInWorkspace, openItemInWorkspace, showsInWorkspace } from './board-route.ts'
 import { Frame } from './Frame.tsx'
+import { PageWaits } from './LoadingRows.tsx'
 import { Icon } from './icons.tsx'
 import { useFocusKept, useModal } from './layers.ts'
 import { displayText } from '../../src/hidden-words.ts'
@@ -860,6 +861,23 @@ function FilmWaits({ player }: { player: React.RefObject<HTMLVideoElement | null
   return on ? <span className="film-waits" role="status" aria-label="Loading the video"><SendMark size={24} done={false} /></span> : null
 }
 
+/** One that shows nothing yet, neither its still nor a picture of its own: the V, as for a picture that is opened. Before it has said
+ *  how long it is there is nothing to press either, and a player's own ring would turn round the V. A phone does not fetch the
+ *  first picture by itself: it stops there, and shows its own button. */
+function useOpens(player: React.RefObject<HTMLVideoElement | null>, off: boolean) {
+  const [on, setOn] = useState<'nothing' | 'length' | false>(false)
+  useEffect(() => {
+    const video = player.current
+    if (!video || off) return setOn(false)
+    const look = () => setOn(!video.error && video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA && video.networkState === HTMLMediaElement.NETWORK_LOADING && (video.readyState ? 'length' : 'nothing'))
+    const news = ['loadstart', 'progress', 'loadedmetadata', 'loadeddata', 'suspend', 'error', 'emptied', 'play']
+    for (const e of news) video.addEventListener(e, look)
+    look()
+    return () => { for (const e of news) video.removeEventListener(e, look) }
+  }, [player, off])
+  return on
+}
+
 /** The still of a film in a chat is kept on the device as a picture's small copy is, and stands there with no hub in reach. */
 function useKeptStill(url: string) {
   const gone = useHubGone(), id = attachmentId(url), [kept, setKept] = useState<string>()
@@ -892,12 +910,13 @@ export function PlainVideo({ a, url, player, stand }: { a: Attachment; url: stri
   const { opening, path, open } = useVideoPlayer(url)
   const lost = lack === 'file' && making === undefined
   const shows = useShows(player, lost)
+  const opens = useOpens(player, Boolean(lost || lack || stand || shows))
   useWhenBack(lost, again)
   if (lost) return <NotLoaded retry={again} actions={path && opening !== 'failed' ? [{ label: 'Open in video player', run: open, disabled: opening === 'yes' }] : []}>Couldn't play this video.</NotLoaded>
   return <div className="plain-video">
     {stand && !shows && <img className="look-still" src={stand} alt="" decoding="sync" />}
-    <video ref={player} className="look-media" src={src} poster={shows ? undefined : stand} controls preload="metadata" onPlay={alone} {...hear} style={still(lack, url)} />
-    {lack ? <VideoFallback lack={lack} url={url} making={making} /> : <FilmWaits player={player} />}
+    <video ref={player} className="look-media" src={src} poster={shows ? undefined : stand} controls={opens !== 'nothing'} preload="metadata" onPlay={alone} {...hear} style={still(lack, url)} />
+    {lack ? <VideoFallback lack={lack} url={url} making={making} /> : <><FilmWaits player={player} />{opens && <PageWaits label="Loading the video" />}</>}
   </div>
 }
 

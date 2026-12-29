@@ -7,6 +7,8 @@ import type { Attachment, Message } from './api.ts'
 import { AudioPlayer } from './AudioPlayer.tsx'
 import { Icon } from './icons.tsx'
 import { CodeText } from './CodeText.tsx'
+import { DocumentFind } from './FindBar.tsx'
+import { headingNamed } from './found-words.ts'
 import { FileWords, Markdown, type MarkdownContext } from './markdown.tsx'
 import { Lightbox, PlainVideo, posterOf, unavailableFile } from './Media.tsx'
 import { MessagePlace } from './video-copy.ts'
@@ -23,6 +25,7 @@ import { pageKnown, snowflakeGt, store, useStore } from './store.ts'
 import { readRows } from './table-text.ts'
 import { useMediaPlace, usePicturePlace } from './media-place.ts'
 import type { ItemPlace } from './item-places.ts'
+import { motion } from './text.ts'
 import { useWordsPlace } from './words-place.ts'
 import { VersionStep, WorkspaceLink } from './WorkspaceAction.tsx'
 import { Table } from './WorkspaceTable.tsx'
@@ -256,6 +259,7 @@ export function useLook({ output, place, v, ctx, onV, onJump, onCompose, covered
   const lined = text !== null && !asTable && (output.kind === 'code' || source)
   useWordsPlace(scroller, place, text === null || asTable || lined ? null : attachment.id)
   usePicturePlace(scroller, place, output.kind === 'image' && !compare ? attachment.id : null)
+  const inDocument = useMemo(() => ({ ...ctx, toHeading: (name: string) => scroller.current && headingNamed(scroller.current, name)?.scrollIntoView({ block: 'start', behavior: motion() }) }), [ctx])
   const media = useRef<HTMLMediaElement>(null)
   const rate = useMediaPlace(media, place, attachment.id, seconds, (id, frame) => {
     if (!scroller.current) return
@@ -267,7 +271,7 @@ export function useLook({ output, place, v, ctx, onV, onJump, onCompose, covered
   const tools = (
     <>
       <Versions output={output} v={v} onV={onV} />
-      {lined && (
+      {(lined || output.kind === 'pdf' || (output.kind === 'markdown' && text !== null)) && (
         <button className="icon-button" aria-pressed={finds} onClick={() => setFinds(!finds)} aria-label="Find in this file" title="Find in this file">
           <Icon name="search" />
         </button>
@@ -311,7 +315,7 @@ export function useLook({ output, place, v, ctx, onV, onJump, onCompose, covered
         {output.kind === 'video' && <MessagePlace.Provider value={message ? { channelId: message.channel_id, messageId: message.id } : null}><PlainVideo key={attachment.id} a={attachment} url={plays} player={media as React.RefObject<HTMLVideoElement>} stand={ready.here(stillOf(attachment) ?? '')?.src} /></MessagePlace.Provider>}
         {output.kind === 'audio' && <div className="look-audio"><AudioPlayer key={attachment.id} url={plays} name={attachment.filename} media={media} rate={rate} alone /></div>}
         {/* Drawn by the app itself (PdfPages, pdf.js), in the browser and the apps alike. */}
-        {output.kind === 'pdf' && <PdfPages file={attachment.id} url={url} name={output.name} download={attachment.filename} place={place} />}
+        {output.kind === 'pdf' && <PdfPages file={attachment.id} url={url} name={output.name} download={attachment.filename} place={place} find={find} />}
         {output.kind === 'file' && (
           <WorkspaceLink file={attachment.id} className="look-file" href={url} download={attachment.filename}>
             <Icon name="file" size={28} />
@@ -320,10 +324,13 @@ export function useLook({ output, place, v, ctx, onV, onJump, onCompose, covered
         )}
         {text === null && textKinds.includes(output.kind) && <TextWait {...reading} />}
         {text !== null && output.kind === 'markdown' && !source && (
-          <div className="look-doc">
-            <Markdown text={drawnOf(text)} ctx={ctx} document />
-            <Cut text={text} />
-          </div>
+          <>
+            {finds && <DocumentFind body={scroller} text={text} find={find} />}
+            <div className="look-doc">
+              <Markdown text={drawnOf(text)} ctx={inDocument} document />
+              <Cut text={text} />
+            </div>
+          </>
         )}
         {asTable && <Table {...asTable} place={place} />}
         {lined && <CodeText key={attachment.id} file={attachment.id} name={attachment.filename} lang={languageOf(attachment.filename)} text={text!} find={find} place={line} onAsk={message && onCompose} />}

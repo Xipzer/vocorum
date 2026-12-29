@@ -153,6 +153,7 @@ svg.flip {
   height: calc(var(--hit) + 4px);
 }
 .pdf-page {
+  position: relative;
   display: block;
   flex: none;
   width: 100%;
@@ -170,6 +171,14 @@ svg.flip {
   width: 100%;
   height: 100%;
 }
+.pdf-found {
+  position: absolute;
+  border-radius: 2px;
+  background: var(--accent);
+  opacity: 0.3;
+  mix-blend-mode: multiply;
+}
+.pdf-found[data-now] { opacity: 0.7; }
 .pdf-page:focus-visible {
   outline: 2px solid var(--accent-mark);
   outline-offset: 2px;
@@ -265,7 +274,7 @@ pre.code-text {
 .code-part:first-of-type > .code-file:first-child { margin-top: 0; border-top: 0; }
 .code-line[data-led] { background: rgb(var(--accent-rgb) / 0.16); }
 .code-line[data-led]::before { color: var(--accent-text); }
-.look-body > .code-find {
+:is(.look-body, .pdf-view) > .code-find {
   position: sticky;
   top: 0;
   z-index: 1;
@@ -274,8 +283,10 @@ pre.code-text {
 }
 .look-filter.code-find > label { flex: 1; }
 .upside { rotate: 180deg; }
-.code-text::highlight(code-find), .code-text *::highlight(code-find) { background-color: rgb(var(--accent-rgb) / 0.3); }
-.code-text::highlight(code-found), .code-text *::highlight(code-found) { background-color: var(--accent); color: var(--on-accent); }
+:is(.code-text, .look-doc)::highlight(code-find), :is(.code-text, .look-doc) *::highlight(code-find) { background-color: rgb(var(--accent-rgb) / 0.3); }
+:is(.code-text, .look-doc)::highlight(code-found), :is(.code-text, .look-doc) *::highlight(code-found) { background-color: var(--accent); color: var(--on-accent); }
+/* A link to a heading of the same document. */
+.look-doc a[role='link'] { cursor: pointer; }
 /* The end of what is drawn of a long text. */
 .look-cut {
   margin: 0;

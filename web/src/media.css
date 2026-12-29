@@ -406,6 +406,12 @@ img:not([src]) {
   height: 100%;
   min-height: 0;
 }
+/* Over the player, which has no picture yet: its own buttons, where it has them, stay in reach. */
+.plain-video > .page-waits {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
 .video-expand {
   position: absolute;
   top: 6px;

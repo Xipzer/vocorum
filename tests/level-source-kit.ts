@@ -12,6 +12,7 @@ export const NO_MEASURE: Record<string, string[]> = {
   'a vote: the accent is the answer he gave': ['poll-answer'],
   'a voice: how loud it is, and how far it has played': ['voice-wave', 'rec-wave'],
   'the outline of what comes: grey': ['shape-to-come', 'skeleton-bar'],
+  'where a word found in a page stands: a place, not a level': ['pdf-found'],
 }
 
 const SIZE = /^(?:width|height|left|right|top|bottom|inset|transform|clipPath|backgroundSize|--[\w-]+)$/

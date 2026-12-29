@@ -31,8 +31,13 @@ export type PdfDoc = {
   sizes: PageSize[]
   /** The caller owns the drawing until it leaves the screen. */
   draw: (n: number, pixels: number, signal: AbortSignal) => Promise<string>
+  /** What page `n` says, and where on it, as shares of its size. */
+  words: (n: number) => Promise<PageWords>
   close: () => void
 }
+/** `boxes`: where the letters from one to the other stand, a box for each piece they lie in. */
+export type PageWords = { text: string; boxes: (from: number, to: number) => PageBox[] }
+export type PageBox = { left: number; top: number; width: number; height: number }
 
 // The widest a page is drawn: enough to zoom into on a large screen, small enough for a phone's memory.
 const MOST = 3200
@@ -111,7 +116,40 @@ export async function openPdf(url: string, { tries, told, gone, sized }: { tries
     }
   }
   keptFiles.keep(url)
-  return { sizes, draw, close }
+  const said = new Map<number, Promise<PageWords>>()
+  const words = (n: number) => {
+    const known = said.get(n)
+    if (known) return known
+    const asked = here(doc.getPage(n)).then(async (page) => {
+      const view = page.getViewport({ scale: 1 }), { items, styles } = await here(page.getTextContent())
+      const pen = document.createElement('canvas').getContext('2d')!
+      let text = ''
+      const pieces = items.flatMap((one) => {
+        if (!('str' in one)) return []
+        const start = text.length
+        text += one.str + (one.hasEOL ? ' ' : '')
+        return one.str ? [{ one, start, at: pdfjs.Util.transform(view.transform, one.transform) as number[] }] : []
+      })
+      const boxes = (from: number, to: number) => pieces.flatMap(({ one, start, at }) => {
+        const a = Math.max(from - start, 0), b = Math.min(to - start, one.str.length)
+        if (a >= b) return []
+        // How far along the piece a letter stands, by a font of its kind: the file gives only the whole piece's width.
+        pen.font = `20px ${styles[one.fontName]?.fontFamily ?? 'sans-serif'}`
+        const whole = pen.measureText(one.str).width || 1, share = (i: number) => pen.measureText(one.str.slice(0, i)).width / whole
+        const [p, q] = one.dir === 'rtl' ? [1 - share(b), 1 - share(a)] : [share(a), share(b)]
+        const unit = (x: number, y: number) => { const long = Math.hypot(x, y) || 1; return [x / long, y / long] as const }
+        const [ux, uy] = unit(at[0]!, at[1]!), [vx, vy] = unit(at[2]!, at[3]!), high = Math.hypot(at[2]!, at[3]!)
+        const corners = [p, q].flatMap((along) => [-0.25, 1].map((up) => [at[4]! + ux * one.width * along + vx * high * up, at[5]! + uy * one.width * along + vy * high * up] as const))
+        const xs = corners.map(([x]) => x), ys = corners.map(([, y]) => y), left = Math.min(...xs), top = Math.min(...ys)
+        return [{ left: left / view.width, top: top / view.height, width: (Math.max(...xs) - left) / view.width, height: (Math.max(...ys) - top) / view.height }]
+      })
+      return { text, boxes }
+    })
+    said.set(n, asked)
+    asked.catch(() => said.delete(n))
+    return asked
+  }
+  return { sizes, draw, words, close }
 }
 
 /** The pages the viewer asks for, drawn one after the other in that order and held for as long as it wants them. One wanted at

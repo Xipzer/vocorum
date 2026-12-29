@@ -15,6 +15,7 @@ import { nameMenu, usePress } from './Sheet.tsx'
 import { countedResults } from './counted-results.ts'
 import { apostrophes } from '../../src/apostrophes.ts'
 import { COVERED, coverFile, coveredNumber, coverSecrets, displayText, DOTS, uncovered } from '../../src/hidden-words.ts'
+import { pressable } from './pressable.ts'
 import { cutWords, hideSpoilers, splitOutsideSpoilers, spoilerScanner, spoilerSpans } from '../../src/spoiler-text.ts'
 import { agentWords, hourCycle, plain } from './text.ts'
 import { directionOf } from './direction.ts'
@@ -57,6 +58,8 @@ export type MarkdownContext = {
   /** What opens a page of the server's own, null for one there is not. */
   serverPage?: (page: string) => (() => void) | null
   // Long press or right click on a link: the link sheet.
+  /** A document of its own: a link `#name` goes to the heading of that name. Left out, it is words. */
+  toHeading?: (name: string) => void
   linkMenu?: (link: { url: string; channelId?: string; label?: string }, at: { x: number; y: number }) => void
   // Set by Markdown for emoji-only messages: emoji render large.
   jumbo?: boolean
@@ -72,6 +75,7 @@ const INLINE_MARKUP =
 // escapes, mail headers or text inside a link into a second destination.
 const ADDRESS = /<(?<email>[\w.+-]{1,64}@[A-Za-z0-9.-]{1,253})>/
 const INLINE = new RegExp(`${INLINE_MARKUP.source}|${ADDRESS.source}|(?<covered>${COVERED})`)
+const IN_DOCUMENT = new RegExp(`${INLINE.source}|\\[(?<headingWords>[^\\]\\n]+)\\]\\(#(?<heading>[^\\s)]+)\\)`)
 function emailAddress(address: string) {
   const [local, domain] = address.split('@')
   return local && domain && !local.startsWith('.') && !local.endsWith('.') && !local.includes('..') &&
@@ -462,7 +466,7 @@ function inlinePiece(text: string, ctx: InlineContext, key: string, depth: numbe
   let n = 0
   const lead = (at = 0) => ((ctx.before ?? '') + text.slice(Math.max(0, text.length - rest.length + at - 160), text.length - rest.length + at)).slice(-160)
   while (rest) {
-    const m = INLINE.exec(rest)
+    const m = (ctx.toHeading ? IN_DOCUMENT : INLINE).exec(rest)
     if (!m) {
       out.push(...semantic(rest, `${key}-t${n}`, lead(), ctx.after))
       break
@@ -484,6 +488,10 @@ function inlinePiece(text: string, ctx: InlineContext, key: string, depth: numbe
       out.push(ctx.inLink ? <code key={k}>{withHidden(inlineCode(words))}</code> : <FilePath key={k} code path={words}>{withHidden(inlineCode(words))}</FilePath>)
     }
     else if (m.groups?.covered) out.push(ctx.inLink ? DOTS : <Hidden key={k} n={coveredNumber(m.groups.covered.slice(DOTS.length))} />)
+    else if (m.groups?.heading) {
+      const { heading, headingWords } = m.groups, words = inline(headingWords!, { ...ctx, inLink: true }, k, depth + 1)
+      out.push(ctx.inLink ? <span key={k}>{words}</span> : <a key={k} {...pressable(() => ctx.toHeading!(heading))} role="link">{words}</a>)
+    }
     else if (email) out.push(!ctx.inLink && emailAddress(email) ? <Link key={k} url={`mailto:${email}`} ctx={ctx}>{email}</Link> : m[0])
     // Rich labels can contain emphasis, emoji, names and apparent addresses,
     // but only the outer link owns navigation, long press and the link menu.

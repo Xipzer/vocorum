@@ -11,7 +11,9 @@ import { Lightbox, type Viewable } from './Media.tsx'
 import { Coming, PageWaits } from './LoadingRows.tsx'
 import { useWhenBack } from './hub-away.ts'
 import type { ItemPlace } from './item-places.ts'
-import { drawnPages, openPdf, type PageSize, type PdfDoc } from './pdf.ts'
+import { FindBar, useSteps, type Find } from './FindBar.tsx'
+import { low, places } from './found-words.ts'
+import { drawnPages, openPdf, type PageBox, type PageSize, type PdfDoc } from './pdf.ts'
 import { listen } from './perf.ts'
 import { motion } from './text.ts'
 
@@ -41,7 +43,8 @@ function centre(el: HTMLElement, n: number) {
   return page
 }
 
-export function PdfPages({ file, url, name, download, place }: { file: string; url: string; name: string; download: string; place: ItemPlace }) {
+const NOT_YET = { of: '', hits: [], read: 0 }
+export function PdfPages({ file, url, name, download, place, find }: { file: string; url: string; name: string; download: string; place: ItemPlace; find: Find }) {
   // Keyed by immutable attachment. Renew the download link without tearing
   // down a loaded document or an enlarged page when the signature changes.
   const [source, setSource] = useState({ file, url })
@@ -182,6 +185,36 @@ export function PdfPages({ file, url, name, download, place }: { file: string; u
   const large = useMemo(() => doc && drawnPages(doc, setBig), [doc])
   useEffect(() => () => void large?.want([]), [large])
 
+  // The words he looks for, page by page from the first: it counts on while he reads.
+  const [found, setFound] = useState<{ of: string; hits: { page: number; boxes: PageBox[] }[]; read: number }>(NOT_YET)
+  const { words, now, setWords, go: step } = useSteps(found.hits.length), sought = find.open ? low(words.trim()) : ''
+  // What was found for other words is not shown for these.
+  const { hits, read } = found.of === sought ? found : NOT_YET, hit = hits[now]
+  useEffect(() => {
+    setFound(NOT_YET)
+    if (!doc || !sought) return
+    let missed = 0, live = true, told = performance.now()
+    void (async () => {
+      const all: typeof hits = [], count = doc.sizes.length
+      for (let n = 1; n <= count && live; n++) {
+        let page = await doc.words(n).catch(() => null)
+        // The line broke: again, and a page that never comes is not counted as read.
+        for (let wait = 1000; !page && live && wait <= 4000; wait *= 2) { await new Promise((done) => setTimeout(done, wait)); page = await doc.words(n).catch(() => null) }
+        if (!page) missed++
+        if (page) for (const at of places(low(page.text), sought)) all.push({ page: n, boxes: page.boxes(at, at + sought.length) })
+        if (!live || (n < count && all.length !== 1 && performance.now() - told < 100)) continue
+        told = performance.now()
+        setFound({ of: sought, hits: [...all], read: n - missed })
+      }
+    })()
+    return () => { live = false }
+  }, [doc, sought])
+  const lookedAt = `${sought}/${now}`
+  useEffect(() => {
+    const el = box.current, page = hit && el?.querySelector(`[data-page="${hit.page}"]`)?.getBoundingClientRect(), at = hit?.boxes[0]
+    if (el && page && at) el.scrollTop += page.top + (at.top + at.height / 2) * page.height - el.getBoundingClientRect().top - el.clientHeight / 2
+  }, [Boolean(hit), lookedAt]) // eslint-disable-line react-hooks/exhaustive-deps
+
   const go = (n: number) => box.current?.querySelector(`[data-page="${n}"]`)?.scrollIntoView({ block: 'start', behavior: motion() })
 
   if (failed)
@@ -197,10 +230,12 @@ export function PdfPages({ file, url, name, download, place }: { file: string; u
   const items: Viewable[] = sizes.map((s, i) => ({ url: big[i + 1] ?? small[i + 1] ?? (big[i + 1] === null ? NONE : ''), small: small[i + 1], name: `${name}, page ${i + 1} of ${count}`, width: s.width, height: s.height, file: { url, name: download } }))
   return (
     <div className="look-pdf pdf-view">
+      {find.open && <FindBar words={words} onWords={setWords} now={now} many={hits.length} more={read < count} says={read < count ? `Page ${Math.max(1, read)} of ${count}` : undefined} go={step} close={find.close} />}
       <div className="pdf-pages" ref={box} data-keeps-place="" tabIndex={0} role="document" aria-label={name}>
         {sizes.map((s, i) => (
           <button key={i} type="button" className="pdf-page" data-page={i + 1} style={{ aspectRatio: `${s.width} / ${s.height}`, maxWidth: s.width * 2 }} onClick={() => setViewer(i)} aria-label={`Page ${i + 1} of ${count}: enlarge`}>
             {small[i + 1] && <img src={small[i + 1]} alt="" draggable={false} />}
+            {hits.map((one, n) => one.page === i + 1 && one.boxes.map((b, k) => <i key={`${n}-${k}`} className="pdf-found" data-now={n === now || undefined} style={{ left: `${b.left * 100}%`, top: `${b.top * 100}%`, width: `${b.width * 100}%`, height: `${b.height * 100}%` }} />))}
           </button>
         ))}
       </div>
