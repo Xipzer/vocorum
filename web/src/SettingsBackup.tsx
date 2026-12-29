@@ -49,7 +49,7 @@ export function BackupPage() {
   // He was asked to save it: what came of that he alone knows. Its sheet may have put the app away, and the key with it.
   const [saved, setSaved] = useState(false)
   const { place, elsewhere, trouble, found } = useBackupWords(now)
-  const { here: confirms } = useConfirmers()
+  const confirmers = useConfirmers(), there = now?.sits_there === true && !confirmers.here && !confirmers.others.length, confirms = confirmers.here || there
   // Where a row has no room for more, what went wrong in a place and another folder stand on pages of their own.
   const roomy = useRoomy(), [open, setOpen] = useState<'here' | 'there' | 'folder' | 'key' | null>(null)
   const choice = useFeedback({ latestOnly: true, target: 'backup' })
@@ -93,8 +93,10 @@ export function BackupPage() {
 
   // One made ready for him stands there without being looked for; the rest once he wants a folder.
   const places = picking ? found : found.filter((f) => f.offered)
+  // A device that can confirm has come since: from now on the page asks.
+  const refused = (why: unknown) => { void load(); throw why }
   const use = (path: string) => folder.run(async () => {
-    const { value, ...said } = await confirmSecret<BackupView & { value: string }>(KEY, 'change', { folder: path })
+    const { value, ...said } = await (there ? api.chooseFolderThere(path).catch(refused) : confirmSecret<BackupView & { value: string }>(KEY, 'change', { folder: path }))
     setNow(said)
     setKey(value)
     if (!roomy && !moving && said.key_kept === false) setOpen('key')
@@ -122,7 +124,7 @@ export function BackupPage() {
     : <Item label={label} state={stands(went)} note={<>{last(went)}{!running && went?.why && <><br />{went.why}</>}</>}>{control}</Item>
   // Its key: shown, it can be saved by what this device has for that; whether it was, he says himself.
   const unkept = now.key_kept === false
-  const show = () => folder.run(async () => setKey((await confirmSecret<{ value: string }>(KEY, 'reveal')).value))
+  const show = () => folder.run(async () => setKey((await (there ? api.keyThere().catch(refused) : confirmSecret<{ value: string }>(KEY, 'reveal'))).value))
   const kept = () => folder.run(async () => { setNow(await api.keyKept()); setKey(null); setOpen(null) })
   const save = keySaver(), saves = save && !saved && key !== null ? () => folder.run(async () => { if (await save(key)) setSaved(true) }) : null
   const keeps = saved || key !== null ? saved ? 'It is saved' : 'I wrote it down' : null

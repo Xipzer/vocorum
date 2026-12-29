@@ -71,6 +71,8 @@ export const NOT_DONE: readonly Named[] = [
   named('PUT', '(link-previews|discord-copy|telemetry/setting|tips|hub/update|talk/setup|backup|voice-notes/setup|x/usage/state)', 'The setting was not changed.'),
   named('POST', 'backup', 'The backup did not start.'),
   named('POST', 'secrets/backup-key/kept', 'This was not noted.'),
+  named('POST', 'secrets/backup-key/reveal', 'The key was not shown.'),
+  named('PUT', 'secrets/backup-key', 'The folder was not changed.'),
   named('POST', 'backup/back', 'The backup was not brought back.'),
   named('DELETE', 'backup/back', null),
   named('DELETE', 'telemetry', 'The recording was not erased.'),

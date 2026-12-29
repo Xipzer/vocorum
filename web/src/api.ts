@@ -1215,6 +1215,9 @@ export const api = {
   talkSetup: (strength?: TalkStrength | 'none') => call<TalkSetup>('/client/talk/setup', strength === undefined ? {} : { method: 'PUT', body: JSON.stringify({ strength }) }),
   /** places: it looks for them too, and has them once `looking` is over. */
   backup: (places = false) => call<BackupView>(`/client/backup${places ? '?places' : ''}`),
+  // At the hub's own computer, where no device could confirm yet (src/step-up.ts sitsThere).
+  keyThere: () => call<{ value: string }>('/client/secrets/backup-key/reveal', { method: 'POST', json: {} }),
+  chooseFolderThere: (folder: string) => call<BackupView & { value: string }>('/client/secrets/backup-key', { method: 'PUT', json: { folder } }),
   keyKept: () => call<BackupView>('/client/secrets/backup-key/kept', { method: 'POST' }),
   backUpNow: () => call<BackupView>('/client/backup', { method: 'POST' }),
   chooseBackup: (choice: 'here' | 'off') => call<BackupView>('/client/backup', { method: 'PUT', body: JSON.stringify({ choice }) }),

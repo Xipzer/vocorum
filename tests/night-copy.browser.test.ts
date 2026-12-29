@@ -37,7 +37,7 @@ const STATES = {
   off: { choice: 'off', here: good },
 } satisfies Record<string, Partial<BackupView>>
 
-async function open(size: Size, first: Partial<BackupView>, { theme = 'dark', confirms = true, machine = false, away = false } = {}) {
+async function open(size: Size, first: Partial<BackupView>, { theme = 'dark', confirms = true as boolean | 'nobody', machine = false, away = false } = {}) {
   const p = await f.page(size, { theme }, { ios: away && ['step-up'] })
   // The iPhone app, with the hub on another computer: a page these tests open themselves is on the hub’s own.
   if (away) await p.route('**/app/info', (r) => r.fulfill({ json: { version: '0.2.70', platform: 'ios', paired: true, signedOut: false, origin: 'https://hub.example', device: 'phone', pendingLink: null, features: ['step-up'] } }))
@@ -51,7 +51,7 @@ async function open(size: Size, first: Partial<BackupView>, { theme = 'dark', co
     const bridge = (window as unknown as { __TAURI_INTERNALS__: { invoke: (cmd: string, args: unknown) => Promise<unknown> } }).__TAURI_INTERNALS__, { invoke } = bridge
     bridge.invoke = async (cmd, args) => (cmd === 'confirm_step_up' ? { value } : invoke(cmd, args))
   }, KEY)
-  await rewriteState(p, (s) => ({ ...s, device: { ...s.device, ...(away && { here: false }) }, confirm_on: [confirms ? { id: s.device.id, name: s.device.name } : { id: 'other', name: 'Sam’s phone' }],
+  await rewriteState(p, (s) => ({ ...s, device: { ...s.device, ...(away && { here: false }) }, confirm_on: confirms === 'nobody' ? [] : [confirms ? { id: s.device.id, name: s.device.name } : { id: 'other', name: 'Sam’s phone' }],
     ...(machine && { machines: [...s.machines, 'loft'], machine_bots: { ...s.machine_bots, loft: { ...Object.values(s.machine_bots ?? {})[0], name: 'Loft PC' } } }) }))
   await p.route(ROUTE, (r) => {
     if (r.request().method() === 'POST') { hub.asked.push('now'); hub.now = { ...hub.now, running: true } }
@@ -176,6 +176,34 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!ready)(`moved to 
   await still(p, `backup-moved-${size}`)
   await over.getByRole('button', { name: 'Done' }).click()
   await over.waitFor({ state: 'detached' })
+  await p.context().close()
+}, 60_000)
+
+test.skipIf(!ready)('at the hub’s own computer, with no device that could confirm, a folder is chosen by one press; with one it asks', async () => {
+  const { p, hub, page } = await open('desktop', { ...STATES.never, sits_there: true }, { confirms: 'nobody' })
+  const sent: unknown[] = []
+  let refuses = true
+  await p.route('**/client/secrets/backup-key{,/*}', (r) => {
+    sent.push([r.request().method(), r.request().url().split('backup-key')[1], r.request().postDataJSON()])
+    if (refuses) { hub.now = { ...hub.now, sits_there: undefined }; return r.fulfill({ status: 403, json: { error: 'Confirm this on a device of yours that can' } }) }
+    if (r.request().method() === 'PUT') hub.now = { ...hub.now, ...STATES.unkept, there: undefined, running: true }
+    return r.fulfill({ json: { value: KEY, ...(r.request().method() === 'PUT' && hub.now) } })
+  })
+  await page.getByRole('radio', { name: /^Also in a folder/ }).click({ force: true })
+  const use = page.getByRole('button', { name: 'Use Dropbox' })
+  // A phone was added a moment ago, and this page has not heard of it.
+  await use.click()
+  await p.getByText('None of your devices can confirm this yet').waitFor()
+  expect(await use.count()).toBe(0)
+  refuses = false
+  hub.now = { ...hub.now, sits_there: true }
+  await page.getByRole('radio', { name: /^Also in a folder/ }).click({ force: true })
+  await page.getByRole('radio', { name: /^On the hub’s computer/ }).click({ force: true })
+  await page.getByRole('radio', { name: /^Also in a folder/ }).click({ force: true })
+  await use.click()
+  await page.getByText(KEY).waitFor()
+  expect(sent.at(-1)).toEqual(['PUT', '', { folder: found[0]!.path }])
+  await still(p, 'backup-there-desktop')
   await p.context().close()
 }, 60_000)
 

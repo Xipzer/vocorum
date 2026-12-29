@@ -150,10 +150,7 @@ export class AddComputer {
     if (method === 'POST' && what === 'confirm') return this.hub.stepUp.options(v, 'add-computer', origin)
     if (method === 'POST' && what === 'line') {
       const body = await readJson<Row>(req)
-      // Open on its own computer it has no passkey: then he has to sit there.
-      if (v.device.local) {
-        if (!this.hub.atThisComputer(req)) throw new HttpError(403, 'Open Vocorum on the hub computer for this')
-      } else await this.hub.stepUp.confirmed(v, 'add-computer', body, origin)
+      await this.hub.stepUp.confirmedOrThere(req, v, 'add-computer', body, origin)
       return this.make(v, body['again'])
     }
     if (method === 'DELETE' && what === 'line') {

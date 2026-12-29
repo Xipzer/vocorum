@@ -4,6 +4,7 @@
 // within five minutes.
 
 import crypto from 'node:crypto'
+import type http from 'node:http'
 import { HttpError } from './auth.ts'
 import type { Viewer } from './client-api.ts'
 import type { Hub } from './hub.ts'
@@ -28,6 +29,22 @@ export class StepUp {
     const options = await this.hub.auth.loginOptions(origin)
     this.challenges.set(options.challengeId, { purpose, deviceId: v.device.id, at: performance.now() })
     return options
+  }
+
+  /** Null: he confirms. Open in a browser on the hub's own computer it has no passkey: then to sit there is what counts, and this is the
+   *  one place that says so. `alone`: only as long as he has no device that could confirm. Else why not. */
+  async sitsThere(req: http.IncomingMessage, v: Viewer, { alone = false } = {}): Promise<{ no?: string } | null> {
+    if (!v.device.local) return null
+    if (!this.hub.atThisComputer(req)) return { no: 'Open Vocorum on the hub computer for this' }
+    if (alone && (await this.hub.settings.elsewhere.confirmers(v.userId)).length) return { no: 'Confirm this on a device of yours that can' }
+    return {}
+  }
+
+  /** As `confirmed`, but for who sits at the hub's own computer. */
+  async confirmedOrThere(req: http.IncomingMessage, v: Viewer, purpose: string, body: Record<string, unknown>, origin: string | null, how?: { alone?: boolean }) {
+    const there = await this.sitsThere(req, v, how)
+    if (there?.no) throw new HttpError(403, there.no)
+    if (!there) await this.confirmed(v, purpose, body, origin)
   }
 
   async confirmed(v: Viewer, purpose: string, body: Record<string, unknown>, origin: string | null) {

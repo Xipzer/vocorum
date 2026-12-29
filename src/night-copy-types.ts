@@ -8,6 +8,8 @@ export type BackupView = {
   /** What the folder goes by, where it is in one of the places found. */
   name?: string
   running: boolean
+  /** He sits at the hub's own computer, and no device of his could confirm: it asks for none. */
+  sits_there?: true
   /** The last that worked, in each place; why: what kept the newest from it. */
   here?: { at?: number; bytes?: number; why?: string }
   /** away: it was not there, which is no fault. days: so long has it had none, once that is two weeks. */

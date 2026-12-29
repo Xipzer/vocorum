@@ -33,6 +33,8 @@ import { updating } from './updates.ts'
 import { writeWhole } from './whole-file.ts'
 
 export const DAY = 86_400_000
+// Who has only the hub's own computer so far can choose a folder there without a confirm.
+const ALONE = { alone: true }
 const WEEK = 7 * DAY
 // A tenth of what is stored is read each week, another one each time.
 const PARTS = 10
@@ -489,24 +491,25 @@ export class NightCopies {
     const method = req.method ?? 'GET'
     if (pathname !== '/client/backup' && pathname !== SECRET && !pathname.startsWith(`${SECRET}/`)) return undefined
     if (!this.hub.access.isHubOwner(v.userId)) throw new HttpError(403, 'Only the hub owner sees to its backups')
+    const view = async (): Promise<BackupView> => ({ ...(await this.view()), ...((await this.hub.stepUp.sitsThere(req, v, ALONE))?.no === undefined && v.device.local && { sits_there: true }) })
     if (pathname === '/client/backup' && method === 'GET') {
       if (new URL(req.url ?? '/', 'http://hub').searchParams.has('places')) this.findPlaces()
-      return this.view()
+      return view()
     }
     const body = await readJson(req)
     if (pathname === '/client/backup' && method === 'PUT') {
       const to = body['choice']
       if (to !== 'here' && to !== 'off') throw new HttpError(400, 'choice: here or off')
       choose(this.paths, to)
-      return this.view()
+      return view()
     }
     if (pathname === '/client/backup' && method === 'POST') {
       await this.run()
-      return this.view()
+      return view()
     }
     if (pathname === `${SECRET}/confirm` && method === 'POST') return this.hub.stepUp.options(v, `vault-${body['action'] === 'change' ? 'change' : 'reveal'}:backup-key`, origin)
     if (pathname === `${SECRET}/reveal` && method === 'POST') {
-      await this.hub.stepUp.confirmed(v, 'vault-reveal:backup-key', body, origin)
+      await this.hub.stepUp.confirmedOrThere(req, v, 'vault-reveal:backup-key', body, origin, ALONE)
       if (!fs.existsSync(keyFile(this.paths))) throw new HttpError(404, 'There is no key yet: no folder was chosen.')
       return { value: fs.readFileSync(keyFile(this.paths), 'utf8').trim() }
     }
@@ -515,17 +518,17 @@ export class NightCopies {
       const choice = readChoice(this.paths)
       if (!choice.folder) throw new HttpError(409, 'There is no key yet: no folder was chosen.')
       writeWhole(choiceFile(this.paths), JSON.stringify({ ...choice, kept: keptOf(this.paths) } satisfies Choice))
-      return this.view()
+      return view()
     }
     if (pathname === SECRET && method === 'PUT') {
-      await this.hub.stepUp.confirmed(v, 'vault-change:backup-key', body, origin)
+      await this.hub.stepUp.confirmedOrThere(req, v, 'vault-change:backup-key', body, origin, ALONE)
       const folder = typeof body['folder'] === 'string' ? body['folder'].trim() : ''
       // Only what he saw as he pressed: another one may have been offered since.
       if (remote(folder) && folder !== readOffer(this.paths)?.path) throw new HttpError(400, 'Another computer is chosen in the terminal: vocorum backup --nightly sftp:user@computer:/folder')
       const name = this.found.find((f) => folder === f.path || folder.startsWith(path.join(f.path, path.sep)))?.name
       const value = await chooseFolder(this.paths, folder, name).catch((error: Error) => { throw new HttpError(409, error.message) })
       await this.run()
-      return { value, ...(await this.view()) }
+      return { value, ...(await view()) }
     }
     throw new HttpError(404, 'Not found')
   }
