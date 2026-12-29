@@ -1,9 +1,17 @@
 vocorum-page-list-v1
 {
  "source": "vocorum",
- "list": 3,
- "at": "2026-12-29T17:04:38.128Z",
+ "list": 4,
+ "at": "2026-12-29T19:39:01.747Z",
  "pages": [
+  {
+   "number": 963,
+   "commit": "25d5772b03ff7676aa65cc43aa73d8cbbb0df3cc",
+   "manifest": "5d93a5745dd2ea900b958f30b3dbc7e8ff37040149212ee2e06c341712a0ccc1",
+   "signature": "zPGu8p8iFAbDlXHkExW9BvJUVdBKlDbPF3VdeG81vtZPFwy4Gjcza2vdqDpKVS5IopNU7YuKuqW7Q6xwmmT/CQ==",
+   "hub": 1,
+   "at": "2026-12-29"
+  },
   {
    "number": 955,
    "commit": "83e2f00200507eadbf7091616eead7857815460e",
