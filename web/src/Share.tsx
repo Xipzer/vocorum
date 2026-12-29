@@ -162,7 +162,7 @@ export function ShareDialog({ shared, onSent, onClose }: { shared: Shared; onSen
         </>
       )}
     >
-      <DestinationPicker one picked={target ? [target] : []} disabled={frozen} onPick={setTarget} />
+      <DestinationPicker one picked={target ? [target] : []} disabled={frozen} onPick={setTarget} onGone={() => setTarget(null)} />
       <div ref={editor} className="share-message" {...focusHome}>
         {files.length > 0 && (
             <ul className="share-files" aria-label="Attachments" {...liveRows}>

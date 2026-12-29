@@ -187,7 +187,7 @@ export function ForwardDialog({ message, name, ctx, onClose }: { message: Messag
         </>
       }
     >
-      <DestinationPicker picked={picked} disabled={busy} onPick={toggle} />
+      <DestinationPicker picked={picked} disabled={busy} onPick={toggle} onGone={toggle} />
       <Quote message={message} name={name} ctx={ctx} />
       <FormError>{error}</FormError>
     </Dialog>

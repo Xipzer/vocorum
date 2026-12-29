@@ -117,7 +117,7 @@ function AddChat({ friend, onClose }: { friend: Friend; onClose: () => void }) {
   return (
     <Dialog title="Add a chat" sub={`for ${inSentence(friend.name)}’s agents`} className="friend-agents" onClose={onClose} footer={<PressButton className="button success" disabled={!picked} onPress={add}>Add</PressButton>}>
       <p>In each job they read its words as they are then. Keys are covered.</p>
-      <DestinationPicker one label="Your chats" threadsBut={(friend.work?.folders ?? []).filter(isChat).map((c) => c.chat).join()} picked={picked ? [picked] : []} onPick={setPicked} />
+      <DestinationPicker one label="Your chats" threadsBut={(friend.work?.folders ?? []).filter(isChat).map((c) => c.chat).join()} picked={picked ? [picked] : []} onPick={setPicked} onGone={() => setPicked(null)} />
       <FormError>{error}</FormError>
     </Dialog>
   )

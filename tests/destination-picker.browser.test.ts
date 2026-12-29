@@ -144,3 +144,21 @@ test.skipIf(!behaviour)('Share to gives a guest the threads shared with him and 
     expect(all.find((r) => r.words.startsWith('Fix footer'))!.words).toContain('kimaki')
   } finally { await p.context().close() }
 }, 60_000)
+
+test.skipIf(!behaviour)('a picked place that is deleted is no longer picked, and Forward goes to the others', async () => {
+  const shed = await f.hub.twin.simulateChannelCreate({ guildId: f.hub.options.config.guildId, name: 'shed' }), p = await page('desktop'), q = await page('desktop')
+  try {
+    const dialog = await forward(p), send = dialog.getByRole('button', { name: 'Send' })
+    await dialog.getByRole('option', { name: /^shed/ }).click()
+    await f.go(q, `#/c/${f.demo.thread.id}`)
+    const to = await shareTo(q)
+    await to.getByRole('radio', { name: /^shed/ }).click()
+    await expect.poll(() => send.isEnabled()).toBe(true)
+    await f.hub.twin.simulateChannelDelete({ channelId: shed.id })
+    await expect.poll(() => send.isEnabled()).toBe(false)
+    await expect.poll(() => to.getByRole('button', { name: 'Send' }).isEnabled()).toBe(false)
+    await dialog.getByRole('option', { name: /^website/ }).click()
+    await send.click()
+    await p.getByText('Message forwarded').waitFor()
+  } finally { await p.context().close(); await q.context().close() }
+}, 60_000)
