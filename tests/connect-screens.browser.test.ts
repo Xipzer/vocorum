@@ -140,6 +140,17 @@ test.skipIf(!ready).each([['phone', 'Sam'], ['desktop', 'Robin']] as const)('on 
     await p.reload()
     await p.getByText('The boat is back in the water.').first().waitFor()
     await atRest(p)
+    // This Vocorum was away: what came of it later says when it was written.
+    await Promise.all([f.hub, friend.hub].map((h) => h.friends.stop()))
+    const late = await friend.say('We are on the lake already.')
+    await friend.hub.twin.prisma.message.update({ where: { id: late }, data: { timestamp: new Date(Date.now() - 26 * 3_600_000) } })
+    await friend.hub.friends.save(friend.friend(), { since: Date.now() - 27 * 3_600_000 })
+    await Promise.all([f.hub, friend.hub].map((h) => h.friends.start()))
+    const row = p.locator('.message').filter({ hasText: 'We are on the lake already.' })
+    await row.waitFor({ timeout: 40_000 })
+    expect(await row.locator('.message-time').innerText()).toMatch(/^(Yesterday at |\d+\W)/)
+    await atRest(p)
+    await shot('3-late')
     // Their computer goes off for good: what he writes now is never there, and says so after the end.
     await friend.off()
     await say('And the oars.')

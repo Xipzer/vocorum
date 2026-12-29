@@ -10,6 +10,7 @@
 
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { below, Sheet, type SheetAt, type SheetSpec } from './Sheet.tsx'
+import { writtenAt } from './per-message.ts'
 import { ApiError, type Channel, type SearchOrder, type SearchResult, type SearchWithin } from './api.ts'
 import { can, channelIcon, P } from './perms.ts'
 import { AuthorAvatar, Avatar } from './Avatar.tsx'
@@ -750,7 +751,7 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
           {!cards && avatar}
           <b dir="auto" style={{ color: messageAuthorColor(state, store.channel(place.id), m.author) }}>{name}</b>
           {cards && m.author.bot && <BotTag />}
-          <time className="num" dateTime={m.timestamp}>{cards ? fromTime(Date.parse(m.timestamp)) : when(m.timestamp)}</time>
+          <time className="num" dateTime={writtenAt(m)}>{cards ? fromTime(Date.parse(writtenAt(m))) : when(writtenAt(m))}</time>
           {cards && m.pinned && <Icon name="pin" size={14} />}
         </span>
         {excerpt}

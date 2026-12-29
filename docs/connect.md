@@ -41,6 +41,7 @@ What Sam writes goes into a numbered box in the same database as his hub (`src/c
 before it says so, and how far it has come. After a restart, a cut line or a restored backup on either side it goes on from there.
 Whether a message is there already is told by its writer's own number of it. What is not over there yet is listed as `waiting`.
 
+- What could not come at once stands where it came, and says when it was written. The sender says how long ago, so two clocks need not agree.
 - What cannot be shown is said in the chat and holds nothing up. Of a poll the question comes across, votes do not.
 - Edits, deletions, reactions and replies reach the same message on the other side. Each can change only their own.
 - A file is fetched in pieces and checked against its sum before the message with it appears. One with more than 300 KB comes beside the

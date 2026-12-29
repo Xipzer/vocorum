@@ -85,6 +85,8 @@ export type Message = {
   author: User
   content: string
   timestamp: string
+  /** From a friend whose Vocorum could not reach this one: when it was written. `timestamp` is when it came, and orders the chat. */
+  written?: string
   edited_timestamp: string | null
   type: number
   flags?: number

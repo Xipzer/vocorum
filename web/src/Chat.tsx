@@ -138,7 +138,7 @@ import { swipeToReply } from './swipe-reply.ts'
 import { drawn, handling, landed, listen, mark, ownScroll, rendered, timed } from './perf.ts'
 import { chatDrawn, chatGone } from './chat-open.ts'
 import { keptPage, keptWhole } from './message-cache.ts'
-import { sentAt } from './per-message.ts'
+import { sentAt, writtenAt } from './per-message.ts'
 import { isToolOnly, stepEntries, stepText, thoughtStep, wholeSteps, type StepEntry, type ThoughtStep } from './steps.ts'
 import { useToldSteps } from './told-steps.ts'
 import { keepReasoning, keptReasoning, useLiveFact, useLiveRun, useShown } from './live-run.ts'
@@ -1079,7 +1079,7 @@ function MessageHead({ message, botName, onSheet, channelId, edited, color }: { 
       </span>
       {message.author.bot && <BotTag />}
       {message.author.writer?.thread && <WriterThread id={message.author.writer.thread} at={momentOf(message.id)} />}
-      <span className="message-time" title={edited ?? fullStamp(message.timestamp)}><span className="head-day">{headDay(message.timestamp)}</span>{clock(message.timestamp)}</span>
+      <span className="message-time" title={edited ?? fullStamp(writtenAt(message))}><span className="head-day">{headDay(writtenAt(message))}</span>{clock(writtenAt(message))}</span>
       {silent && <SilentMark />}
       {message.talk && <TalkMark />}
       {deliveryOf(message) && <QueueTag message={message} />}
@@ -1934,7 +1934,7 @@ const MessageItem = memo(function MessageItem({
           </span>
         </div>
       )}
-      {(compact || said) && <span className="row-time" title={fullStamp(message.timestamp)}>{clock(message.timestamp)}{silent && <SilentMark />}</span>}
+      {(compact || said) && <span className="row-time" title={fullStamp(writtenAt(message))}>{clock(writtenAt(message))}{silent && <SilentMark />}</span>}
       <div className="message-body">
         {!compact && !said && <MessageHead message={message} botName={botName} onSheet={onSheet} channelId={channelId} color={facts.nameColor(message.author.id, writerMachine(message.author, botName))} edited={receipt && message.edited_timestamp ? `Edited ${stamp(message.edited_timestamp)}` : undefined} />}
         {spoken && <div className="voice-note-label"><VoiceMark key={message.id} message={message} />Voice note</div>}
@@ -2461,7 +2461,7 @@ function sourceOf({ message_reference: from }: Message, ctx: MarkdownContext) {
 
 // Whether `message` joins the group `prev` is in, so it shows no head of its own.
 // A turn said aloud (talk) keeps its head, where its mark is shown.
-const follows = (prev: Message | undefined, message: Message) => Boolean(prev && !prev.private_reply && !message.private_reply && !prev.friend_job && !message.friend_job && !keepsHead(message) && !message.talk && sameWriter(prev, message) && !message.message_reference && !message.interaction_metadata && !message.interaction && (prev.type === 0 || prev.type === 19 || prev.type === 20) && sentAt(message) - sentAt(prev) < 7 * 60_000)
+const follows = (prev: Message | undefined, message: Message) => Boolean(prev && !prev.private_reply && !message.private_reply && !prev.friend_job && !message.friend_job && !keepsHead(message) && !message.talk && sameWriter(prev, message) && !message.message_reference && !message.interaction_metadata && !message.interaction && (prev.type === 0 || prev.type === 19 || prev.type === 20) && sentAt(message) - sentAt(prev) < 7 * 60_000 && (!(message.written || prev.written) || Math.abs(Date.parse(writtenAt(message)) - Date.parse(writtenAt(prev))) < 7 * 60_000))
 
 // `gaps`: no group runs across one. A gap lies between the rows on either side of the message
 // it was recorded after, whether or not that message is a row here.

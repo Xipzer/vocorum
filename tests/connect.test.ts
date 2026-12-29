@@ -278,10 +278,35 @@ test('Disconnect: both can still read, neither can write, and a new link opens t
   expect(await sam.chat()).toHaveLength(before + 1)
 })
 
+test('what was written while the other was away says when it was written, and stands where it came', { timeout: 60_000 }, async () => {
+  const chat = robin.friend().channel, messages = async () => (await sam.device.json(`/client/channels/${sam.friend().channel}/messages`)).messages as { content: string; timestamp: string; written?: string }[]
+  await Promise.all([sam, robin].map((s) => s.hub.friends.stop()))
+  const long = `long ago ${'ö lang '.repeat(20_000)}`, ids = [await robin.say('from last night'), await robin.say(long)], then = new Date(Date.now() - 9 * 3_600_000)
+  await robin.hub.twin.prisma.message.updateMany({ where: { id: { in: ids }, channelId: chat }, data: { timestamp: then } })
+  // They were connected then already.
+  await robin.hub.friends.save(robin.friend(), { since: then.getTime() - 1 })
+  await Promise.all([sam, robin].map((s) => s.hub.friends.start()))
+  await reads(sam, `friend: ${long}`)
+  await robin.say('from now')
+  await reads(sam, 'friend: from now')
+  // Another one stands last here, from a clock that was a year ahead.
+  const [now, second, first] = (await messages()).filter((m) => m.content !== 'from next year').sort((a, b) => b.timestamp.localeCompare(a.timestamp))
+  expect(now).toMatchObject({ content: 'from now' })
+  expect(now!.written).toBeUndefined()
+  for (const m of [first!, second!]) {
+    expect(Math.abs(Date.parse(m.written!) - then.getTime())).toBeLessThan(30_000)
+    expect(Date.now() - Date.parse(m.timestamp)).toBeLessThan(60_000)
+  }
+  expect(first!.content).toBe('from last night')
+})
+
 test('a large file is on its way until all of it is there, also after a restart here', { timeout: 90_000 }, async () => {
   const f = () => sam.friend(), up = await put(sam, 'slow.bin', crypto.randomBytes(2_000_000)), ask = robin.hub.friends.ask.bind(robin.hub.friends)
   const waiting = async () => (await sam.device.json('/client/friends')).friends[0].waiting as string[]
   robin.hub.friends.ask = async (who, q) => { if (q['op'] === 'file') throw new Error('away'); return ask(who, q) }
+  // As if it took minutes.
+  const box = robin.hub.friends.box as unknown as { act: (f: unknown, i: { at?: number }) => Promise<void> }, act = box.act.bind(box), sent = Date.now() - 300_000
+  box.act = (who, i) => act(who, i.at ? { ...i, at: i.at - 300_000 } : i)
   let id = ''
   try {
     id = (await sam.device.json(`/client/channels/${f().channel}/messages`, { method: 'POST', json: { content: 'a slow one', attachmentIds: [up.id] } })).id
@@ -293,6 +318,9 @@ test('a large file is on its way until all of it is there, also after a restart 
   } finally { robin.hub.friends.ask = ask }
   await reads(robin, 'friend: a slow one')
   await waitFor(async () => !(await waiting()).length, { timeout: 15_000 })
+  box.act = act
+  // Sent at once, and there only later: that is said over there as well.
+  expect(await robin.hub.twin.prisma.message.findFirstOrThrow({ where: { content: 'a slow one' } }).then((m) => Date.parse(JSON.parse(m.extra!).written))).toBeLessThan(sent + 5_000)
 })
 
 test('one whose computer was off when the other disconnected hears it when it is back; what never went over says so', { timeout: 90_000 }, async () => {

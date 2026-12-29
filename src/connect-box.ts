@@ -27,13 +27,13 @@ const FILES_A_DAY = 5_000_000_000
 /** More than this comes beside the chat: what is written after it does not wait. */
 const BIG = 300_000
 const TOGETHER = 3
-const KEPT_MS = 30 * 24 * 60 * 60_000, SOON = 5_000, AGAIN = 10_000, LOOKS = 2_000, MOST_STILL = 200, MOST_NEVER = 500
+const KEPT_MS = 30 * 24 * 60 * 60_000, SOON = 5_000, AGAIN = 10_000, LOOKS = 2_000, LATE = 60_000, MOST_STILL = 200, MOST_NEVER = 500
 const ID = /^\d{1,20}$/
 const DO = ['say', 'edit', 'gone', 'react', 'none'] as const
 
 type Ref = { mine: boolean; id: string }
 type File = { id: string; name: string; type: string; size: number; sum: string; secs?: number; wave?: string; about?: string }
-type Item = { n: number; do: (typeof DO)[number]; id?: string; text?: string; whole?: boolean; files?: File[]; voice?: boolean; reply?: Ref; of?: Ref; emoji?: string; on?: boolean }
+type Item = { n: number; do: (typeof DO)[number]; id?: string; text?: string; whole?: boolean; files?: File[]; voice?: boolean; reply?: Ref; of?: Ref; emoji?: string; on?: boolean; ago?: number; /** When it was written, by the clock here. */ at?: number }
 
 const sum = (text: string) => crypto.createHash('sha256').update(text).digest('hex').slice(0, 32)
 /** Numbers of people, channels and pictures mean something on one hub alone, and would name somebody else on the other. */
@@ -71,11 +71,12 @@ function item(v: unknown): Item | null {
   }
   if (typeof i['id'] !== 'string' || !ID.test(i['id'])) return none
   if (what === 'gone') return { ...head, id: i['id'] }
-  if (i['whole'] === true) return { ...head, id: i['id'], whole: true }
+  const ago = i['ago'], old = typeof ago === 'number' && ago >= 0 && ago <= KEPT_MS && { at: Date.now() - ago }
+  if (i['whole'] === true) return { ...head, id: i['id'], whole: true, ...old }
   const said = { ...head, id: i['id'], text: words(i['text'], MOST_WORDS) }
   if (what === 'edit') return said
   const reply = ref(i['reply']), files = (Array.isArray(i['files']) ? i['files'] : []).slice(0, MOST_FILES).map(file).filter((f) => f !== null)
-  return { ...said, files, ...(i['voice'] === true && { voice: true }), ...(reply && { reply }) }
+  return { ...said, ...old, files, ...(i['voice'] === true && { voice: true }), ...(reply && { reply }) }
 }
 
 const large = (i: Item) => (i.files ?? []).reduce((all, x) => all + x.size, 0) > BIG
@@ -242,9 +243,12 @@ export class FriendBox {
       const items: Item[] = []
       let size = 0
       for (const row of rows) {
+        // How long ago, not when: the two clocks may differ.
+        const ago = row['do'] === 'say' && Date.now() - Number(await this.writtenAt(String(row['message'])))
         let it = await this.build(f, Number(row['n']), String(row['do']) as Item['do'], String(row['message']), row['about'] == null ? null : String(row['about']))
         // Too long for a question: he fetches it in pieces, as a file.
         if (Buffer.byteLength(JSON.stringify(it)) > MOST_BYTES) it = { n: it.n, do: it.do, id: it.id!, whole: true }
+        if (ago !== false) it.ago = Math.max(0, ago)
         size += Buffer.byteLength(JSON.stringify(it))
         if (items.length && size > MOST_BYTES) break
         items.push(it)
@@ -267,6 +271,8 @@ export class FriendBox {
     if (this.told.has(f.id)) await this.tell(f)
     await this.db.execute({ sql: 'DELETE FROM friend_box WHERE friend = ? AND n <= ? AND n < ?', args: [f.id, f.acked, (Date.now() - KEPT_MS) * 1000] })
   }
+
+  private async writtenAt(id: string) { return (await this.prisma.message.findUnique({ where: { id }, select: { timestamp: true } }))?.timestamp ?? Date.now() }
 
   private async refOf(f: Friend, ours: string): Promise<Ref | undefined> {
     const [row] = (await this.db.execute({ sql: 'SELECT mine, id FROM friend_messages WHERE ours = ? AND friend = ?', args: [ours, f.id] })).rows
@@ -443,7 +449,7 @@ export class FriendBox {
     const made = await this.hub.api.postMessage(v, f.channel, {
       content, nonce: i.id, enforce_nonce: true, ...(files.length && { attachmentIds: files, descriptions: about }), ...(i.voice && { voice: true }),
       ...(reply && { message_reference: { message_id: reply }, allowed_mentions: { replied_user: true } }),
-    })
+    }, short.at && Date.now() - short.at > LATE ? { written: new Date(short.at).toISOString() } : {})
     await this.db.execute({ sql: 'INSERT OR IGNORE INTO friend_messages (friend, mine, id, ours) VALUES (?, 0, ?, ?)', args: [f.id, i.id!, made.id] })
   }
 

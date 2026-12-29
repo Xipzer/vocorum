@@ -13,3 +13,5 @@ export function perMessage<T>(read: (m: Message) => T): (m: Message) => T {
 }
 
 export const sentAt = perMessage((m) => new Date(m.timestamp).getTime())
+/** What stands beside it as its time. */
+export const writtenAt = (m: Message) => m.written ?? m.timestamp

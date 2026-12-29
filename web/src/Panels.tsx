@@ -28,6 +28,7 @@ import { StillRows } from './StillRows.tsx'
 import { profileSheet, userMenu, type ProfileOf } from './Profile.tsx'
 import { liveCustom, ownStatus, STATUS_TEXT } from './Status.tsx'
 import { startAuthentication } from '@simplewebauthn/browser'
+import { writtenAt } from './per-message.ts'
 import { type MachineSummary, api, ApiError, call, type Bookmark, type Channel, type CodeWays, type Presence, type PresenceStatus, type HubRequest, type HubState, type Reminder, type Schedule, type FoundChannel, type LinkKind, type Mention, type Message, type SearchResult, type SessionLink, type SessionSummary } from './api.ts'
 import { AuthorAvatar, Avatar, GuildPicture, StatusDot } from './Avatar.tsx'
 import { PanelNotice } from './notices.tsx'
@@ -631,12 +632,12 @@ export function PinsPanel({ channelId, ctx, onClose, onJump }: { channelId: stri
           const jump = (e: { currentTarget: Element }) => { keepFrom('pins', e.currentTarget, m.id); onJump(channelId, m.id) }
           // A finger opens it anywhere on the row, as it does in every other list; what the message carries keeps its own press.
           return <TextRow key={m.id} says={() => wordsOf(m)} className="pin" data-card={desktop ? '' : undefined} data-place={m.id} onClick={desktop ? undefined : (e) => { if (e.currentTarget.contains(e.target as Node) && !(e.target as Element).closest('a, button, [role=button], video, audio, summary')) jump(e) }}>
-            <NotificationRow label={`pin by ${author}, ${when(m.timestamp)}`} title="Pinned message" held={[canUnpin && { id: 'unpin', label: 'Unpin', icon: 'pin', tone: 'destructive', run: unpinIt }]}>
+            <NotificationRow label={`pin by ${author}, ${when(writtenAt(m))}`} title="Pinned message" held={[canUnpin && { id: 'unpin', label: 'Unpin', icon: 'pin', tone: 'destructive', run: unpinIt }]}>
               <div className="result-head">
                 <AuthorAvatar author={m.author} channel={store.channel(channelId)} size="inline" />
                 <span className="pin-by">
                   <b dir="auto" style={{ color: messageAuthorColor(state, store.channel(channelId), m.author) }}>{author}</b>
-                  <span className="num">{when(m.timestamp)}</span>
+                  <span className="num">{when(writtenAt(m))}</span>
                 </span>
                 <span className="pin-actions">
                   <button className="icon-button" onClick={jump} aria-label="Jump to message" title="Jump">
@@ -945,7 +946,7 @@ function MentionRow({ m, unread, onJump, showServer, onDismiss }: { m: Mention; 
       showMenu({ x: e.clientX, y: e.clientY })
     }}>
       {menu && <Sheet spec={menu} onClose={() => setMenu(null)} />}
-      <NotificationRow label={`mention from ${author}, ${when(m.message.timestamp)}`} title="Mention" desk={actions} held={[
+      <NotificationRow label={`mention from ${author}, ${when(writtenAt(m.message))}`} title="Mention" desk={actions} held={[
         unread
           ? { id: 'read', ...readItem(() => store.markSeen(m.channel.id, m.message.id)) }
           : { id: 'unread', label: W.markUnread, icon: 'markUnread', run: () => store.markUnread(m.channel.id, m.message.id) },
@@ -958,7 +959,7 @@ function MentionRow({ m, unread, onJump, showServer, onDismiss }: { m: Mention; 
             <span className="ov-title">
               <span className="mention-by">
                 <span className="ov-author" dir="auto" style={{ color: messageAuthorColor(state, store.channel(m.channel.id), m.message.author) }}>{author}</span>
-                <time className="ov-age title-age num" dateTime={m.message.timestamp}>{when(m.message.timestamp)}</time>
+                <time className="ov-age title-age num" dateTime={writtenAt(m.message)}>{when(writtenAt(m.message))}</time>
               </span>
               <span className="ov-where">{sideBySide([server, where(m.channel)])}</span>
             </span>
@@ -1003,8 +1004,8 @@ function MentionLine({ fold, unread, asking, onJump, onDismiss }: { fold: Fold; 
   const author = shownAuthor(state, m.channel.id, m.message.author)
   const meta = (
     <span className="cm-meta">
-      {fold.rest.length > 0 && <span className="cm-count num" title={`${fold.rest.length + 1} times, the latest ${when(m.message.timestamp)}`}>{fold.rest.length + 1}×</span>}
-      <time className="cm-time num" dateTime={m.message.timestamp}>{when(m.message.timestamp)}</time>
+      {fold.rest.length > 0 && <span className="cm-count num" title={`${fold.rest.length + 1} times, the latest ${when(writtenAt(m.message))}`}>{fold.rest.length + 1}×</span>}
+      <time className="cm-time num" dateTime={writtenAt(m.message)}>{when(writtenAt(m.message))}</time>
     </span>
   )
   const actions = (
@@ -1027,7 +1028,7 @@ function MentionLine({ fold, unread, asking, onJump, onDismiss }: { fold: Fold; 
   return (
     <TextRow says={() => wordsOf(m.message)} data-mention={m.message.id} data-row-action="" className={`cm-row${fresh ? ' unread' : ''}${open ? ' open' : ''}${failed ? ' failed' : ''}${old ? ' old' : ''}`} onContextMenu={menuOf(m, fresh)}>
       {menu && <Sheet spec={menu} onClose={() => setMenu(null)} />}
-      <NotificationRow label={`mention from ${author}, ${when(m.message.timestamp)}`} title="Mention" desk={actions} held={[
+      <NotificationRow label={`mention from ${author}, ${when(writtenAt(m.message))}`} title="Mention" desk={actions} held={[
         fresh && { id: 'read', ...readItem(() => store.markSeen(m.channel.id, m.message.id)) },
         { id: 'jump', label: 'Jump', icon: 'arrowDown', run: () => jump(m) },
         onDismiss && { id: 'dismiss', label: fold.rest.length ? `Dismiss ${fold.rest.length + 1}` : 'Dismiss', icon: 'close', tone: 'destructive', run: () => onDismiss(mentionsOf([fold])) },
@@ -1048,7 +1049,7 @@ function MentionLine({ fold, unread, asking, onJump, onDismiss }: { fold: Fold; 
               {fold.rest.map((x) => (
                 <li key={x.message.id}>
                   <TextRow as="button" says={() => wordsOf(x.message)} className="cm-repeat" onClick={() => jump(x)} onContextMenu={menuOf(x, unread(x))}>
-                    <time className="num" dateTime={x.message.timestamp}>{when(x.message.timestamp)} {clock(x.message.timestamp)}</time>
+                    <time className="num" dateTime={writtenAt(x.message)}>{when(writtenAt(x.message))} {clock(writtenAt(x.message))}</time>
                     <span dir="auto">{firstLine(x.message.content)}</span>
                   </TextRow>
                 </li>
@@ -1370,7 +1371,7 @@ function UnreadChat({ channel, onJump, mentions, unread, onDismiss }: { channel:
             <AuthorAvatar author={m.author} channel={channel} size="inline" />
             <span className="inbox-by"><b className="cm-author" dir="auto" style={{ color: messageAuthorColor(state, channel, m.author) }}>{shownAuthor(state, channel.id, m.author)}</b>
             {desktop && m.author.bot && <BotTag />}
-            <time className="ov-age title-age num" dateTime={m.timestamp}>{when(m.timestamp)}</time>
+            <time className="ov-age title-age num" dateTime={writtenAt(m)}>{when(writtenAt(m))}</time>
             {desktop && <button className="button cm-jump" onClick={() => onJump(channel.id, m.id)}>Jump</button>}
             {desktop && mentions && onDismiss && <button className="icon-button" aria-label="Dismiss" title="Dismiss" onClick={() => onDismiss([mentions[i]!])}><Icon name="close" /></button>}
             </span>
