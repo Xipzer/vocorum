@@ -44,6 +44,28 @@ check('a row of a list in a list, pressed again on its way, goes on from where i
   expect((await leaps(p)).found).toEqual([])
 })
 
+check('a card on its way goes on as a whole when something else in the list changes', async () => {
+  const p = await browser.newPage()
+  await p.route('http://127.0.0.1:9877/', (r) => r.fulfill({ contentType: 'text/html', body: '<div id="list"><div id="open"></div><div id="card" style="padding: 10px; background: #888"><p>What</p><p>Where</p></div><i id="more">1</i></div>' }))
+  await p.goto('http://127.0.0.1:9877/')
+  await p.addScriptTag({ content: script })
+  const went = await p.evaluate(async () => {
+    const at = (id: string) => document.getElementById(id)!, card = at('card'), top = () => card.getBoundingClientRect().top
+    ;(window as unknown as { rowsGlide: (list: HTMLElement) => () => void }).rowsGlide(at('list'))
+    const was = top()
+    at('open').append(Object.assign(document.createElement('div'), { style: 'height: 200px' }))
+    await new Promise((done) => setTimeout(done))
+    const by = [top() - was]
+    at('more').textContent = '2'
+    await new Promise((done) => setTimeout(done))
+    by.push(top() - was)
+    await Promise.all(card.getAnimations().map((run) => run.finished))
+    return [...by.map((n) => n < 150), Math.round(top() - was)]
+  })
+  expect(went).toEqual([true, true, 200])
+  await p.close()
+})
+
 check('what finds no room in its line any more goes to the next one from where it stood, and back; what only gets longer stays', async () => {
   const p = await browser.newPage()
   await p.route('http://127.0.0.1:9877/', (r) => r.fulfill({ contentType: 'text/html', body: `<div id="list" style="width: 400px">

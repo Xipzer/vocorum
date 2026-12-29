@@ -249,7 +249,8 @@ export function rowsGlide(list: HTMLElement): () => void {
         let goes = moved && (saw || sees) && !holds(el)
         if (goes && from < 0 && to < 0 && Math.abs(went(el, old, now) + off_.y - (from - to)) >= 1) goes = false
         // Its foot stands: it got shorter or longer over what stands in it, as under a fold he has pressed. Its parts go by themselves.
-        if (goes && el.childElementCount && !isOne(el) && Math.abs(stoodAs(old, now) + old.tall - to - now.tall) < 1) goes = false
+        // (As tall as before it is only on its way still, from a change just now.)
+        if (goes && el.childElementCount && !isOne(el) && Math.abs(old.tall - now.tall) >= 1 && Math.abs(stoodAs(old, now) + old.tall - to - now.tall) < 1) goes = false
         if (goes && saw !== sees && past(el, from, to)) {
           if (sees) run(el, [{ opacity: 0 }, {}])
           continue
