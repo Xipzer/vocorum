@@ -34,6 +34,7 @@ import { isVocorum } from './vocorum-commands.tsx'
 import { because, failureText } from './failure.ts'
 import { hubNow } from './hub-clock.ts'
 import { WaitLine } from './WaitRing.tsx'
+import { useWordFirst } from './word-first.ts'
 import { found as fitting } from '../../src/finder.ts'
 
 const VALUE_TYPES = new Set([3, 4, 5, 6, 7, 8, 9, 10, 11])
@@ -669,8 +670,9 @@ export function useSlashCommand({
   // The answer comes long after the key that sent it: the box as it is by then.
   const leaving = useRef(leave)
   leaving.current = leave
-  const run = async () => {
-    if (!command || !base || submitting.current || uploading) return
+  const wordFirst = useWordFirst(() => void run())
+  const run = async (): Promise<void> => {
+    if (!command || !base || submitting.current || uploading || wordFirst()) return
     // Words that could still have been an option's name go into one now, and it runs with them.
     const whole = loose && !retry.current && intoOptions({ text, at: text.length }, head, options, false).text
     if (whole && looseWords(whole, head, options) !== loose) {

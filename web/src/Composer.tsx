@@ -91,6 +91,7 @@ import { Tip } from './tips.tsx'
 import { fits } from './window-fits.ts'
 import { media } from './breakpoints.ts'
 import { directionOf, inSentence, sideBySide } from './direction.ts'
+import { useWordFirst } from './word-first.ts'
 import { cutTo } from '../../src/signs.ts'
 import { TYPED_NAME } from '../../src/letters.ts'
 import { look } from '../../src/finder.ts'
@@ -2057,10 +2058,10 @@ export function Composer({
   // A touch can generate a compatibility click on the replacement button.
   // It belongs to the input visible when the finger first went down.
   const pressedLocal = useRef(false)
-  const filled = Boolean(text.trim() || uploads.length)
+  const filled = Boolean(shown.trim() || uploads.length)
   const ready = filled && !posting
   // Files alone leave the mic beside Send: he can say what they are about. A computer has it beside words too.
-  const micBeside = takesVoice && (desktop && !(desk && choice) || speaksWith && uploads.length > 0 && (desktop || !text.trim()))
+  const micBeside = takesVoice && (desktop && !(desk && choice) || speaksWith && uploads.length > 0 && (desktop || !shown.trim()))
   // A way clicked with nothing to send is picked for this thread, on this device: every Enter goes
   // that way, across leaving and coming back, until a click on it unpicks it.
   // While it cannot be used (Queue with no run to wait behind) Enter is a plain send.
@@ -2370,11 +2371,13 @@ export function Composer({
       handedOver(ok)
     }
   }
+  const wordFirst = useWordFirst((way?: Way, checked?: string) => void send(way, checked))
   // `checked`: the words he let through at the bar, a key's name in its place or as they are.
-  const send = async (way?: Way, checked?: string) => {
+  const send = async (way?: Way, checked?: string): Promise<unknown> => {
     // A held Enter or another delivery gesture still belongs to the card,
     // not the underlying message (which may consist solely of attachments).
-    if (inviting || composition.current) return
+    if (inviting) return
+    if (wordFirst(way, checked)) return
     if (typedInvite) {
       if (!own.includes(inviteCommand)) return store.fail('You can’t invite people from this chat.')
       return chooseCommand(inviteCommand)

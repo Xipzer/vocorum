@@ -2,7 +2,7 @@
 // WebPageIOS.mm): a corrected word is typed over the one it replaces, and so is each guess of a dictation.
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
-import { behaviour, startFold, type Fold } from './fold-kit.ts'
+import { behaviour, engine, startFold, type Fold } from './fold-kit.ts'
 
 let f: Fold
 beforeAll(async () => { if (behaviour) f = await startFold() }, 120_000)
@@ -65,6 +65,27 @@ test.skipIf(!behaviour)('in a sentence, and in one that only begins with a slash
       await box(p).fill(before)
       await puts(p, '\u201cyes\u201d \u2014 don\u2019t')
       expect(await words(p)).toBe(`${before}\u201cyes\u201d \u2014 don\u2019t`)
+    }
+  } finally { await p.context().close() }
+}, 60_000)
+
+// The other engine here has no keyboard that composes.
+const composes = async (p: Page, text: string) => {
+  const cdp = await p.context().newCDPSession(p)
+  await cdp.send('Input.imeSetComposition', { text, selectionStart: text.length, selectionEnd: text.length })
+}
+test.skipIf(!behaviour || engine !== 'chromium')('Send takes the word that is still under way along, and the keyboard stays', async () => {
+  const { p, thread } = await open()
+  try {
+    const seen: string[] = []
+    for (const [before, under] of [['Bitte ', '\u3053\u3093\u306b\u3061\u306f'], ['', '\u4f60\u597d']] as const) {
+      if (before) await puts(p, before)
+      await composes(p, under)
+      await p.getByRole('button', { name: 'Send', exact: true }).tap()
+      seen.push(before + under)
+      await expect.poll(async () => [...(await thread.messages.fetch({ limit: 5 })).values()].filter((m) => m.content !== 'Ready.').map((m) => m.content).reverse(), { timeout: 8000 }).toEqual(seen)
+      expect(await words(p)).toBe('')
+      expect(await box(p).evaluate((el) => el === document.activeElement)).toBe(true)
     }
   } finally { await p.context().close() }
 }, 60_000)

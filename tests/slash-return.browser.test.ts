@@ -117,6 +117,28 @@ for (const theme of ['vocorum', 'dark']) {
     p.setDefaultTimeout(3500)
     return p
   }
+  test.skipIf(!ready)(`Run takes the word that is still under way along (${theme})`, async () => {
+    const p = await page(true)
+    try {
+      const { pane, box, words, run, uploads, pick, check } = await split(p, theme, 'under-way')
+      await pick(sample.name)
+      const list = pane.getByRole('listbox', { name: 'kind' })
+      await list.waitFor()
+      await p.keyboard.press('ArrowUp')
+      await p.keyboard.press('Enter')
+      await list.waitFor({ state: 'detached' })
+      await p.keyboard.insertText('old')
+      await pane.locator('.slash-command input[data-option="file"]').setInputFiles(file)
+      await expect.poll(() => uploads.length).toBe(1)
+      await expect.poll(() => pane.locator('.slash-head-line').innerText()).not.toMatch(/^Uploading/)
+      await box.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(el.value.indexOf('old'), el.value.indexOf('old') + 3))
+      const cdp = await p.context().newCDPSession(p)
+      await cdp.send('Input.imeSetComposition', { text: 'やま', selectionStart: 2, selectionEnd: 2 })
+      expect(await words()).toContain('note: やま')
+      await run.click()
+      await check(sample.name, [{ name: 'kind', type: 3, value: 'l' }, { name: 'note', type: 3, value: 'やま' }, { name: 'file', type: 11, value: '610040' }])
+    } finally { await p.context().close() }
+  }, 20_000)
   for (const mode of ['fine', 'touch', 'dismiss'] as const) test.skipIf(!ready)(`slash choice, IME and file await one authorised action in the split ${mode} ${theme}`, async () => {
     const p = await page(mode === 'touch')
     try {
