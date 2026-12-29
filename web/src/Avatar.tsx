@@ -10,7 +10,7 @@ import { friendIn } from './friends/connect.ts'
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { dmUser, givenBack, machineOf, onceHeld, sameShown, store, usePresence, userById, useStore, useTyping, writerMachine } from './store.ts'
 import type { Channel, HubState, Presence, User } from './api.ts'
-import { machineBotId } from './scope.ts'
+import { botMachine, machineBotId } from './scope.ts'
 import { LETTER_MS, usePicture } from './picture.ts'
 import { keepOnly } from './message-cache.ts'
 import { faceChanged, faceLost, keepFace, nameFaces, retryFaces, useFace } from './kept-faces.ts'
@@ -144,8 +144,9 @@ export function machinePicture(state: HubState | null | undefined, machine: stri
 /** A picture the hub names has this long before a colour stands in for it, which would say that there is none. */
 const NAMED_MS = 3_000
 
-/** `machine`: a bot's picture as that machine (machinePicture), where it has one. */
-export function Avatar({ id, size, version, machine, immediate }: { id: string; size: 'inline' | 'panel'; version?: string | null; machine?: string | null; immediate?: boolean }) {
+/** `machine`: a bot's picture as that machine (machinePicture), where it has one. A machine's own bot is known by its id. */
+export function Avatar({ id, size, version, machine: of, immediate }: { id: string; size: 'inline' | 'panel'; version?: string | null; machine?: string | null; immediate?: boolean }) {
+  const machine = useStore((d) => of ?? botMachine(d.state, id))
   const override = useStore((d) => machinePicture(d.state, machine))
   const mine = useKnownPicture(id)
   const listed = useStore((d) => (d.state ? userById(d.state.users, id)?.avatar : undefined))

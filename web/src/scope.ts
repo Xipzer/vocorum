@@ -46,6 +46,11 @@ export function nameColor(state: HubState, channel: Channel | undefined, userId:
 
 /** The Discord bot a machine's agent is (machine_bots): the machine and that bot are one member. */
 export const machineBotId = (state: HubState, machine: string | null | undefined) => (machine ? state.machine_bots?.[machine]?.discord_user_id : undefined)
+/** The other way round: the machine this bot is, or none where it is nobody's or several machines share it. */
+export function botMachine(state: HubState | null | undefined, id: string): string | undefined {
+  const own = Object.entries(state?.machine_bots ?? {}).filter(([, bot]) => bot.discord_user_id === id)
+  return own.length === 1 ? own[0]![0] : undefined
+}
 
 /** A name's colour where it shows for a machine: its bot's (role, else its own), as Discord colours
  *  that bot; anyone else's as nameColor. `machine` is the machine a bot's message or row is for. */

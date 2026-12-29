@@ -48,9 +48,11 @@ import { asTyped } from '../../src/letters.ts'
 const fmtTime = (ms: number) => dayTime(new Date(ms))
 const nameOf = (u: User | undefined) => (u ? (u.global_name ?? u.username) : 'Someone')
 // The agents of a hub write as one bot: with one computer it is called what the chat calls its agent, with more it names them.
+// The shared bot, where one machine alone uses it, has that machine's name and face.
+const onlyMachine = (u: User | undefined, presence: Presence | undefined) => (u?.bot && presence?.machines?.length === 1 ? presence.machines[0]!.machine : undefined)
 const memberName = (u: User | undefined, presence: Presence | undefined) => {
-  const agents = u?.bot ? presence?.machines ?? [] : []
-  return agents.length === 1 ? machineName(agents[0]!.machine) : nameOf(u)
+  const machine = onlyMachine(u, presence)
+  return machine ? machineName(machine) : nameOf(u)
 }
 
 type RoleChange = Parameters<typeof api.patchRole>[2]
@@ -392,7 +394,7 @@ function RoleEditor({ state, ctx, role, onBack }: { state: HubState; ctx: GuildC
             <div className="settings-list">
               {holders.map((m) => (
                 <div key={m.user_id} className="settings-list-row">
-                  <Avatar id={m.user_id} size="panel" version={user(m.user_id)?.avatar} />
+                  <Avatar id={m.user_id} size="panel" version={user(m.user_id)?.avatar} machine={onlyMachine(user(m.user_id), presences[m.user_id])} />
                   <div className="settings-item-text">
                     <div className="settings-label" dir="auto">{named(m.user_id)}</div>
                   </div>
@@ -1091,7 +1093,7 @@ function MemberRow({ state, ctx, member }: { state: HubState; ctx: GuildCtx; mem
       }
     }).finally(() => setWelcoming(false))
   }
-  const picture = <Avatar id={member.user_id} size="panel" version={user?.avatar} />
+  const picture = <Avatar id={member.user_id} size="panel" version={user?.avatar} machine={onlyMachine(user, presence)} />
   const face = (
     <span className="member-avatar">
       {picture}
@@ -1522,7 +1524,7 @@ export function ChannelPermissionsPage({ state, channel }: { state: HubState; ch
             <div className="settings-targets-head">Roles and members</div>
             {targets.map((t) => (
               <button key={subjectKey(t)} role="option" aria-selected={t === target} className="settings-target" onClick={() => choose(subjectKey(t))}>
-                {t.type === 0 ? <i className="settings-role-dot" style={{ background: roleColor(roles.find((r) => r.id === t.id)) ?? 'var(--text-faint)' }} aria-hidden="true" /> : <Avatar id={t.id} size="inline" version={user(t.id)?.avatar} />}
+                {t.type === 0 ? <i className="settings-role-dot" style={{ background: roleColor(roles.find((r) => r.id === t.id)) ?? 'var(--text-faint)' }} aria-hidden="true" /> : <Avatar id={t.id} size="inline" version={user(t.id)?.avatar} machine={onlyMachine(user(t.id), presences[t.id])} />}
                 <span dir="auto">{label(t)}</span>
               </button>
             ))}

@@ -6,7 +6,9 @@
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
 import { ActivityType } from 'discord.js'
+import { ownColour } from '../src/own-colour.ts'
 import { behaviour, ready, startFold, still, stills, type Fold } from './fold-kit.ts'
+import { rewriteState } from './helpers.ts'
 
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64')
 const SAM = '970000000000000001'
@@ -204,5 +206,22 @@ test.skipIf(!behaviour)('a picture that never loads is tried four more times, th
   await p.waitForTimeout(500)
   expect(asks).toBe(total)
   expect(await panel.evaluate((el) => el.tagName)).toBe('SPAN')
+  await p.context().close()
+}, 60_000)
+
+test.skipIf(!behaviour)('a machine whose bot has no picture has one colour, in Server Settings as in the chat', async () => {
+  const bare = '970000000000000078'
+  await f.hub.twin.mirrorUser({ id: bare, username: 'Attic', avatar: null, bot: true })
+  await f.hub.twin.mirrorMember({ guildId: f.hub.options.config.guildId, userId: bare })
+  const p = await f.page()
+  await rewriteState(p, (state) => ({ ...state, machine_bots: { ...state.machine_bots, attic: { discord_user_id: bare, name: 'Attic' } } }))
+  expect(ownColour('attic')).not.toBe(ownColour(bare))
+  await f.go(p, `#/c/${f.demo.website.id}`)
+  await p.locator('.side-title').first().click()
+  await p.getByRole('menuitem', { name: 'Server Settings' }).click()
+  await p.locator('.settings-nav-item', { hasText: 'Members' }).click()
+  const face = p.locator('.settings-member', { hasText: 'Attic' }).locator('.avatar.plain')
+  const [red, green, blue] = [1, 3, 5].map((at) => parseInt(ownColour('attic').slice(at, at + 2), 16))
+  await expect.poll(() => face.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe(`rgb(${red}, ${green}, ${blue})`)
   await p.context().close()
 }, 60_000)
