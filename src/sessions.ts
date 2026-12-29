@@ -80,7 +80,7 @@ export type SessionSummary = {
 }
 // For someone who sees the thread but may not read its messages: the state, without the agent's words. How long its work takes
 // is one of them: an agent said it, or a job card of the thread does.
-export function withoutWords({ ask: _ask, lastStep: _lastStep, error: _error, sleep, activity, ...state }: SessionSummary): SessionSummary {
+export function withoutWords({ ask: _ask, lastStep: _lastStep, error: _error, context: _context, sleep, activity, ...state }: SessionSummary): SessionSummary {
   return { ...state, ...(activity && { activity: { ...activity, endsAt: undefined, endsFrom: undefined } }), ...(sleep && { sleep: { until: sleep.until, reason: '' } }) }
 }
 // features: what its Kimaki can do for the app ("projects": machine-projects.ts, "reads-threads": thread-reading.ts, "first-plan-goes-on": GOES_ON_FEATURE, "voice-marks": VOICE_MARKS_FEATURE, "start-model": START_MODEL_FEATURE, "sign-in": sign-ins.ts).
@@ -779,7 +779,8 @@ export class Sessions {
     if (!now) return summary
     const said = this.saidAt.get(summary.id), { model: chat, context: _, ...rest } = summary, same = chat?.id === now.model
     const model = said && said.model > now.at ? chat : { provider: now.provider, id: now.model, ...(now.effort && { effort: now.effort }), ...(same && chat.name && { name: chat.name }), ...(chat?.agent && { agent: chat.agent }) }
-    const context = said && said.context > now.at ? summary.context : now.context === null ? 'compacted' : now.context
+    // One without a number may not have measured yet: of the same model, what the chat said last still holds.
+    const context = (said && said.context > now.at) || (same && now.context === undefined) ? summary.context : now.context === null ? 'compacted' : now.context
     return { ...rest, ...(model && { model }), ...(context !== undefined && { context }) }
   }
 

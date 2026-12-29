@@ -62,7 +62,7 @@ to start working.
 ```
 
    `context` is in whole percent of that model's window; `null` when it was made smaller and not measured since;
-   left out where it is not known. `at` is when that was so. Name the threads where one of these changed, and after a
+   left out where it is not known (of the same model, the chat's last number then stands). `at` is when that was so. Name the threads where one of these changed, and after a
    new hello all that run. An entry is a state: repeat it until a report that held it was answered, and a newer one
    replaces it. Without `now` the hub reads the same from the lines the bot writes into the chat. Of the two the newer
    word counts, but the end of a run names the model that one ran on and changes nothing chosen before.

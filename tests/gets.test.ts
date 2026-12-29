@@ -52,6 +52,10 @@ test('servers, agents and phones: each a line of what was measured, with the pre
   expect([0, 1, 59, 60, 47 * 60, 48 * 60].map((m) => ago(now - m * MINUTE, now))).toEqual(['just now', '1 minute ago', '59 minutes ago', '1 hour ago', '47 hours ago', '2 days ago'])
 })
 
+test('a computer goes by the name the app gives it, however its own is written', () => {
+  expect(liveChecks(facts({ plain: ['Old-Runner'], names: { 'old-runner': 'Attic' } }), now)[0]!.said?.title).toBe('Agent on Attic')
+})
+
 test('the app shows the same sentence as the terminal, with its button', () => {
   const checks = liveChecks(facts({ ...phone({}), plain: ['laptop'] }), now)
   expect(healthRows(checks)).toEqual([

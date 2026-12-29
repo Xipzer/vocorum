@@ -2,7 +2,7 @@
 // the hub can tell (its computer-state.ts), and offline where it cannot.
 
 import type { MachineSummary } from './api.ts'
-import { inSentence } from './direction.ts'
+import { inSentence, sideBySide } from './direction.ts'
 import { machineName, store, useStore } from './store.ts'
 import { clock, dayMonth } from './time-format.ts'
 
@@ -31,7 +31,7 @@ export const awayLine = (machine: string) => line(found(store.data.machines, mac
 /** The same of several at once: why, only where it is the same of all. */
 export const awayTogether = (away: readonly MachineSummary[], named: (machine: string) => string) => {
   const names = away.map((m) => named(m.name))
-  return away.length === 1 ? line(away[0], names[0]!) : `${names.join(', ')} are ${away.every((m) => awayState(m) === ASLEEP) ? 'asleep or off' : 'offline'}`
+  return away.length === 1 ? line(away[0], names[0]!) : `${sideBySide(names)} are ${away.every((m) => awayState(m) === ASLEEP) ? 'asleep or off' : 'offline'}`
 }
 
 /** In an empty place that only they could fill: nobody was there to ask, which is not that there is none. */

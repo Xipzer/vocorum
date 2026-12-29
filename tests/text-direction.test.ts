@@ -119,7 +119,7 @@ test('a name that stands by itself is read from its own first letter', () => {
 
 /** Lists put together of names that need nothing around them. */
 const LISTED = new Set(Object.entries({
-  'in plain letters: a computer, a plan and who sells it, a permission': ['Accounts.tsx: silent', 'App.tsx: down', 'Overview.tsx: cut', 'SettingsPeople.tsx: names', 'dock/DockPage.tsx: Copied', 'plans.ts: new', 'plans.ts: past', 'plans.ts: names', 'usage/speed.tsx: few'],
+  'in plain letters: a computer, a plan and who sells it, a permission': ['Accounts.tsx: silent', 'Overview.tsx: cut', 'SettingsPeople.tsx: names', 'dock/DockPage.tsx: Copied', 'plans.ts: new', 'plans.ts: past', 'plans.ts: names', 'usage/speed.tsx: few'],
   'set apart before': ['Composer.tsx: heldTarget', 'channel-agent.ts: names'],
   'never on the page: copied, looked for, or noted': ['Services.tsx: names', 'copy-selection.ts: button', 'copy-words.ts: emoji', 'layers.ts: at', 'telemetry.ts: document'],
 }).flatMap(([, list]) => list))

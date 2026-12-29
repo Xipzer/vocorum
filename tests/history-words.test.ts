@@ -68,18 +68,24 @@ test('a thread was last written in when its agent sent a callout or a table; but
 })
 
 test('an agent that waits for an answer shows as waiting, without its question', async () => {
-  type Session = { id: string; state: string; ask?: { text: string } }
+  type Session = { id: string; state: string; ask?: { text: string }; context?: number }
   const [ownerHears, memberHears] = [await events(owner), await events(member)]
+  await say(SHUT, '-# *main ⋅ 2m 10s ⋅ 71% ⋅ claude-opus-5-5#high*')
   await say(SHUT, `<@${t.config.ownerUserId}> **Question:** which branch?`)
   const session = async (device: TestDevice) => (await device.json<{ sessions: Session[] }>('/client/overview')).sessions.find((s) => s.id === SHUT)
   await waitFor(async () => (await session(owner))?.state === 'waiting')
   expect((await session(owner))!.ask!.text).toContain('which branch')
   expect((await session(member))!.state).toBe('waiting')
+  // Nor how much of its context is used, which stands in what the agent wrote.
+  expect((await session(owner))!.context).toBe(71)
+  expect(await session(member)).not.toHaveProperty('context')
   expect(JSON.stringify(await session(member))).not.toContain('which branch')
   const states = (heard: typeof ownerHears) => JSON.stringify(heard.got.filter((e) => e.t === 'SESSION_STATE' && e.d.id === SHUT))
   await waitFor(() => states(ownerHears).includes('which branch') && states(memberHears).includes('waiting'))
   // The message itself came as it was sent, as on Discord; the state is read from history and comes again later.
   expect(states(memberHears)).not.toContain('which branch')
+  expect(states(ownerHears)).toContain('"context":71')
+  expect(states(memberHears)).not.toContain('"context"')
   ownerHears.close()
   memberHears.close()
 })

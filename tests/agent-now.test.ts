@@ -53,6 +53,9 @@ test('the newer word counts, and the end of a run chooses nothing', async () => 
   await expect.poll(() => told(id)).toEqual({ model: { provider: 'anthropic', id: 'claude-sonnet-5', effort: 'low' }, context: 71 })
   await report([{ id, model: 'anthropic/claude-sonnet-5', effort: 'low', context: 12, at: Date.now() }])
   expect(told(id)?.context).toBe(12)
+  // Said after a new hello, before it has measured: the model the chat's last number was of.
+  await report([{ id, model: 'anthropic/claude-opus-5-5', effort: 'high', at: Date.now() }])
+  expect(told(id)?.context).toBe(71)
   // Not known for a model without a window; an entry from before, or one nobody can read, changes nothing.
   await report([{ id, model: 'local/spare', at: Date.now() }])
   expect(told(id)).toEqual({ model: { provider: 'local', id: 'spare' }, context: undefined })
