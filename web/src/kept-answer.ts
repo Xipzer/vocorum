@@ -23,43 +23,34 @@ async function read(): Promise<KeptAnswer | undefined> {
   const owner = lastOwner()
   if (!owner || typeof indexedDB === 'undefined') return
   const db = await database()
-  try {
-    const head = await settled(db.transaction(ANSWER).objectStore(ANSWER).get(HEAD) as IDBRequest<Head | undefined>)
-    if (head?.owner !== owner || Date.now() - head.at > KEEP_DAYS * 86_400_000) return void db.close()
-    const store = db.transaction(ANSWER).objectStore(ANSWER)
-    const values = Promise.all(head.order.map(([key, print]) => settled(store.get([key, print]) as IDBRequest<{ value: unknown } | undefined>)))
-      .then((all) => (lastOwner() === owner && all.every((piece) => piece) ? all.map((piece) => piece!.value) : undefined))
-      .finally(() => db.close())
-    values.catch(() => {})
-    return { whose: head.whose, steps: head.steps, order: head.order, values }
-  } catch (error) {
-    db.close()
-    throw error
-  }
+  const head = await settled(db.transaction(ANSWER).objectStore(ANSWER).get(HEAD) as IDBRequest<Head | undefined>)
+  if (head?.owner !== owner || Date.now() - head.at > KEEP_DAYS * 86_400_000) return
+  const store = db.transaction(ANSWER).objectStore(ANSWER)
+  const values = Promise.all(head.order.map(([key, print]) => settled(store.get([key, print]) as IDBRequest<{ value: unknown } | undefined>)))
+    .then((all) => (lastOwner() === owner && all.every((piece) => piece) ? all.map((piece) => piece!.value) : undefined))
+  values.catch(() => {})
+  return { whose: head.whose, steps: head.steps, order: head.order, values }
 }
 
 async function put(held: Held) {
   const owner = ownerOf(held.whose), still = () => lastOwner() === owner && due === undefined
   if (!still()) return
-  const db = await database()
-  try {
-    const tx = db.transaction(ANSWER, 'readwrite'), store = tx.objectStore(ANSWER), done = written(tx)
-    done.catch(() => {})
-    const kept = new Set((await settled(store.getAllKeys())).map(String))
-    // One after the other, so the page has room between them. A sign-out, here or in another window, or a newer
-    // answer: all of it is undone.
-    for (const { key, print, value } of held.pieces) {
-      if (kept.delete(`${key},${print}`)) continue
-      if (!still()) return tx.abort()
-      await settled(store.put({ value }, [key, print]))
-    }
-    kept.delete(HEAD)
-    for (const key of kept) store.delete(key.split(','))
+  const tx = (await database()).transaction(ANSWER, 'readwrite'), store = tx.objectStore(ANSWER), done = written(tx)
+  done.catch(() => {})
+  const kept = new Set((await settled(store.getAllKeys())).map(String))
+  // One after the other, so the page has room between them. A sign-out, here or in another window, or a newer
+  // answer: all of it is undone.
+  for (const { key, print, value } of held.pieces) {
+    if (kept.delete(`${key},${print}`)) continue
     if (!still()) return tx.abort()
-    store.put({ owner, at: Date.now(), whose: held.whose, steps: held.steps, order: held.pieces.map(({ key, print }) => [key, print]) } satisfies Head, HEAD)
-    await done
-    askAhead(asTags(held.steps, held.pieces.map(({ print }) => print)))
-  } finally { db.close() }
+    await settled(store.put({ value }, [key, print]))
+  }
+  kept.delete(HEAD)
+  for (const key of kept) store.delete(key.split(','))
+  if (!still()) return tx.abort()
+  store.put({ owner, at: Date.now(), whose: held.whose, steps: held.steps, order: held.pieces.map(({ key, print }) => [key, print]) } satisfies Head, HEAD)
+  await done
+  askAhead(asTags(held.steps, held.pieces.map(({ print }) => print)))
 }
 
 function write(held: Held) {

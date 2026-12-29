@@ -14,6 +14,7 @@ import { eventApplied, eventsTold, eventsWait } from './perf.ts'
 import { afterThoseInLine } from './in-line.ts'
 import { recentUntil } from './thread-list.ts'
 import { KEEP_DAYS, lastOwner } from './kept-owner.ts'
+import { iosApp } from './native.ts'
 import { KEEP_CHATS, editKeptMessage, flushKept, keepPage, keptEmpty, keptPage, keptRead, keptWhole, lendScreen, messagesRead, openMessages, reconcileKeptPage, removeKeptMessages } from './message-cache.ts'
 import { takesPlace } from './row-key.ts'
 import { hasStart, keepSince, keepStart, keptStart, isOld, sinceThen, startHere, type KeptStart, type StartHeld, type StartNow } from './kept-start.ts'
@@ -1034,6 +1035,18 @@ class Store {
     clearTimeout(this.startDue?.timer)
     this.startDue = { at, timer: setTimeout(() => this.saveStart(), ms) }
   }
+  private awayAs: { data: Data; at: number } | undefined
+  /** The app is put away and may not come back: what is new on the page is kept now. Said twice within one leave. */
+  putAway() {
+    this.saveSeen()
+    const { data } = this, now = performance.now()
+    if (this.awayAs?.data !== data || now - this.awayAs.at > 1000) {
+      this.saveStart(true)
+      this.saveFleet(true)
+    }
+    this.awayAs = { data, at: now }
+    flushKept()
+  }
   /** What the app shows now, for a start without the hub (kept-start.ts): all of it, or what changed since the device has that.
    *  `leaving`: the app is being put away. */
   saveStart(leaving = false): void {
@@ -1049,7 +1062,7 @@ class Store {
     const since = base && (leaving || !isOld(base, now)) ? sinceThen(base, now) : undefined
     if (base && since) {
       this.listsKept = { channels, threads }
-      void keepSince(now.owner, { write: base.write, ...since }, still).then((stands) => {
+      void keepSince(now.owner, { write: base.write, ...since }, still, leaving && iosApp()).then((stands) => {
         if (stands !== false || this.startKept !== base) return
         this.startKept = undefined
         this.startLook = 'due'
@@ -5424,10 +5437,12 @@ nameWith({ user: nameOfUser, channel: (id) => nameOfChannel(id) ?? passIn(store.
 if (typeof document !== 'undefined') {
   // First of all that hear of it: he sees the page as it is now.
   document.addEventListener('visibilitychange', () => { if (!document.hidden) store.endBurst() })
-  document.addEventListener('visibilitychange', () => { if (document.hidden) { store.saveSeen(); store.saveStart(true); store.saveFleet(true); flushKept() } })
+  document.addEventListener('visibilitychange', () => { if (document.hidden) store.putAway() })
   document.addEventListener('visibilitychange', store.typingShown)
   document.addEventListener('visibilitychange', () => { if (!document.hidden) store.front() })
-  window.addEventListener('pagehide', () => { store.saveSeen(); store.saveStart(true); store.saveFleet(true); flushKept() })
+  window.addEventListener('pagehide', () => store.putAway())
+  // An iPhone takes the focus from the app some milliseconds before it hides it, and stops the storage as few after that.
+  window.addEventListener('blur', () => { if (iosApp()) store.putAway() })
 }
 
 // The names of chats something was told, and a number that changes only when one of them is another now, or gone: whoever

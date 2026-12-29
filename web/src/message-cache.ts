@@ -13,6 +13,7 @@
 import { fillsScreen } from '../../src/tool-line.ts'
 import type { Message } from './api.ts'
 import { keptDb } from './device-db.ts'
+import { iosApp } from './native.ts'
 import { forgetAhead } from './ahead.ts'
 import { KEEP_DAYS, forgetLastOwner, lastOwner, setLastOwner } from './kept-owner.ts'
 import { forgetStart } from './kept-start.ts'
@@ -316,17 +317,21 @@ function writeIn(ms: number) {
 
 /** The app is put away and may not come back: what waits to be kept is kept now. */
 export function flushKept() {
-  if (!timer) return
+  if (!timer && !due.size) return
   window.clearTimeout(timer)
-  void write()
+  void write(undefined, iosApp())
 }
 
-async function write(only?: string) {
+/** `atOnce`: all of it is on its way to the device before this ends, and nothing is read first. In the iPhone's and iPad's app, which
+ *  has no other window: iOS stops the storage as he leaves, and what still waited there for an answer was undone at his return. */
+async function write(only?: string, atOnce = false) {
   if (!only) timer = 0
   const who = owner
   if (!who) return
-  // What was edited before a page was kept anew stands on the device first.
-  for (const id of [...edits.keys()]) if (!only || id === only) writeEdits(who, id)
+  // What was edited before a page was kept anew stands on the device first. A page kept as it is has it in it.
+  if (atOnce) for (const id of due.keys()) edits.delete(id)
+  const edited = [...edits.keys()].filter((id) => !only || id === only)
+  if (!atOnce || !due.size) for (const id of edited) writeEdits(who, id)
   if (!due.size) return
   const now = Date.now()
   const entries = [...due].filter(([id]) => !only || id === only)
@@ -334,6 +339,12 @@ async function write(only?: string) {
   try {
     const db = await database()
     const tx = db.transaction(STORE, 'readwrite'), store = tx.objectStore(STORE)
+    if (atOnce) {
+      for (const [channelId, { messages, start }] of entries) store.put({ key: `${who}:${channelId}`, owner: who, channelId, savedAt: now, bytes: JSON.stringify(messages).length, messages, start })
+      tx.commit()
+      for (const id of edited) writeEdits(who, id)
+      return await done(tx)
+    }
     let left = entries.length
     for (const [channelId, { before, messages, start }] of entries) {
       const key = `${who}:${channelId}`

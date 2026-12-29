@@ -12,7 +12,7 @@
 // thread came or went, so that one made a moment ago is in the list also after a crash, a power cut or a window closed at once.
 
 import type { HubStateIn } from './api.ts'
-import { dropDb, keeping, openDb } from './device-db.ts'
+import { keeping, keptDb } from './device-db.ts'
 import { keepSame } from './keep-same.ts'
 
 const DB = 'vocorum-start'
@@ -43,12 +43,8 @@ export const written = (tx: IDBTransaction) => new Promise<void>((resolve, rejec
 /** Also of the hub's last answer as it came (kept-answer.ts): the two go together. */
 export const ANSWER = 'answer'
 
-export async function database() {
-  const db = await openDb(DB, 2, (r, was) => { for (const name of [STORE, ANSWER].slice(was)) r.result.createObjectStore(name) })
-  // Deleted by a sign-out in another window: this one lets go of it.
-  db.onversionchange = () => db.close()
-  return db
-}
+const { open, drop } = keptDb(DB, 2, (r, was) => { for (const name of [STORE, ANSWER].slice(was)) r.result.createObjectStore(name) })
+export const database = open
 
 /** `now`: the app is being put away, so no room is left between the pieces. `still`: he is signed in here yet, asked as
  *  each piece is written: another window can sign him out, and delete this, meanwhile. Gives its name once it stands. */
@@ -57,9 +53,9 @@ export async function keepStart({ owner, at, lists, rest, row }: StartNow, now: 
   const mine = ++generation, write = crypto.randomUUID()
   // A later write, or a sign-out.
   const over = () => mine !== generation || !still()
-  let db: IDBDatabase | undefined, stands = false
+  let stands = false
   try {
-    db = await database()
+    const db = await database()
     let pieces = 0
     for (const list of LISTS) for (let from = 0; from < lists[list].length; from += ROWS) {
       if (!now()) await moment()
@@ -85,7 +81,7 @@ export async function keepStart({ owner, at, lists, rest, row }: StartNow, now: 
     return stands ? write : undefined
   } catch {
     // The device would not keep it (full, private browsing): the app then opens with the hub only, as before.
-  } finally { db?.close() }
+  }
 }
 
 /** What has changed from `then` to `now`; nothing where that is so much that all of it is to be kept anew. */
@@ -125,14 +121,22 @@ export function withSince({ at, rest }: Pick<Head, 'at' | 'rest'>, rows: (list: 
 }
 
 /** Beside the start it belongs to. False: that one is not there any more (another window has kept its own). Nothing: this could
- *  not be kept, as on a device that is full, and would not be a moment later either. */
-export async function keepSince(owner: string, since: Since, still: () => boolean): Promise<boolean | undefined> {
+ *  not be kept, as on a device that is full, and would not be a moment later either. `atOnce`: as he leaves an app that has no
+ *  other window, so nothing is read first (message-cache.ts). */
+export async function keepSince(owner: string, since: Since, still: () => boolean, atOnce = false): Promise<boolean | undefined> {
   if (!available() || !still()) return
-  let db: IDBDatabase | undefined, stands = false
+  let stands = false
   try {
-    db = await database()
+    const db = await database()
     if (!still()) return
-    const tx = db.transaction(STORE, 'readwrite'), store = tx.objectStore(STORE), last = store.get('last') as IDBRequest<Head | undefined>
+    const tx = db.transaction(STORE, 'readwrite'), store = tx.objectStore(STORE)
+    if (atOnce) {
+      store.put(since, SINCE)
+      tx.commit()
+      await written(tx)
+      return true
+    }
+    const last = store.get('last') as IDBRequest<Head | undefined>
     last.onsuccess = () => {
       if (last.result?.write !== since.write || last.result.owner !== owner) return
       store.put(since, SINCE)
@@ -140,7 +144,7 @@ export async function keepSince(owner: string, since: Since, still: () => boolea
     }
     await written(tx)
     return stands
-  } catch { return } finally { db?.close() }
+  } catch { return }
 }
 
 /** What the device has, told in what `now` holds: its rows, `{ id }` alone for one that is kept otherwise or is gone. What
@@ -163,10 +167,9 @@ export const isOld = (held: StartHeld, now: StartNow) => now.at - held.wholeAt >
 export async function startHere(now: StartNow, hurry: () => boolean, still: () => boolean): Promise<StartHeld | undefined> {
   if (!available()) return
   const mine = generation
-  let db: IDBDatabase | undefined
   try {
-    db = await database()
-    const at = <T>(key: IDBValidKey) => settled(db!.transaction(STORE).objectStore(STORE).get(key)) as Promise<T | undefined>
+    const db = await database()
+    const at = <T>(key: IDBValidKey) => settled(db.transaction(STORE).objectStore(STORE).get(key)) as Promise<T | undefined>
     const head = await at<Head>('last'), held = asHeld(now), lists: Record<List, Row[]> = { channels: [], threads: [], users: [] }
     if (head?.owner !== now.owner) return
     for (let i = 0; i < head.pieces; i++) {
@@ -176,7 +179,7 @@ export async function startHere(now: StartNow, hurry: () => boolean, still: () =
       lists[piece.list].push(...held.rows(piece.list, piece.rows))
     }
     return { ...now, lists, rest: held.rest(head.rest), write: head.write, wholeAt: head.at }
-  } catch { return } finally { db?.close() }
+  } catch { return }
 }
 
 const fits = (head: Head | undefined, since: Since | undefined, owner: string, days: number) => {
@@ -187,21 +190,19 @@ const fits = (head: Head | undefined, since: Since | undefined, owner: string, d
 /** Whether there is anything kept for `owner`, without reading it. */
 export async function hasStart(owner: string | null, days: number) {
   if (!owner || !available()) return false
-  let db: IDBDatabase | undefined
   try {
-    const store = (db = await database()).transaction(STORE).objectStore(STORE), since = store.get(SINCE), last = store.get('last')
+    const store = (await database()).transaction(STORE).objectStore(STORE), since = store.get(SINCE), last = store.get('last')
     await settled(last)
     return !!fits(last.result, since.result, owner, days)
-  } catch { return false } finally { db?.close() }
+  } catch { return false }
 }
 
 /** What was kept for `owner`, not older than `days`: all of it, or nothing. */
 export async function keptStart(owner: string | null, days: number): Promise<KeptStart | null> {
   if (!owner || !available()) return null
   const mine = generation
-  let db: IDBDatabase | undefined
   try {
-    db = await database()
+    const db = await database()
     // In one look: the page before this one may be keeping a newer start as it goes, which takes these pieces away.
     const store = db.transaction(STORE).objectStore(STORE), news = store.get(SINCE) as IDBRequest<Since | undefined>
     const last = store.get('last') as IDBRequest<Head | undefined>
@@ -212,11 +213,11 @@ export async function keptStart(owner: string | null, days: number): Promise<Kep
     if (!head || !pieces) return null
     if (mine !== generation || pieces.length !== head.pieces) return null
     return withSince(head, (list) => pieces.flatMap((piece) => (piece.list === list ? piece.rows : [])), news.result?.write === head.write ? news.result : undefined)
-  } catch { return null } finally { db?.close() }
+  } catch { return null }
 }
 
 export async function forgetStart() {
   generation++
   if (!available()) return
-  await dropDb(DB)
+  await drop()
 }

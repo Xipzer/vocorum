@@ -115,10 +115,10 @@ export const dropDb = (name: string) => ask((db) => new Promise<void>((resolve, 
   setTimeout(resolve, 2_000)
 })).catch(() => {})
 
-// Counts his ways out of the app and back into it.
+// Counts his ways out of the app and back into it. Out of it only a moment later: what is written as he leaves has no time to ask first.
 let ways = 0
 if (typeof document !== 'undefined') {
-  document.addEventListener('visibilitychange', () => { ways++ }, true)
+  document.addEventListener('visibilitychange', () => { if (document.hidden) setTimeout(() => { ways++ }, 1_000); else ways++ }, true)
   window.addEventListener('vocorum:resumed', () => { ways++ }, true)
 }
 /** Whether a connection from before still answers: its process may be gone while the page has not heard of it. */
