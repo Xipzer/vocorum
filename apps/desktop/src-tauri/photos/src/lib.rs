@@ -150,14 +150,16 @@ pub mod network {
 pub mod night {
   use std::ffi::{c_char, CStr};
   use std::sync::OnceLock;
+  use std::time::Duration;
 
   extern "C" {
     fn vocorum_night_over(new: bool);
   }
 
   pub enum News {
-    /// iOS lets the app run for half a minute, until `over`.
-    Woken { mobile: bool, saves: bool },
+    /// iOS lets the app run for half a minute, until `over`; `since` of it is gone. `path`: what it goes over by now, in the words of
+    /// `network::now`; `costs`: iOS calls that expensive or mobile; `saves`: Low Data Mode or Low Power Mode.
+    Woken { path: String, costs: bool, saves: bool, since: Duration },
     /// It stops the app in a moment.
     Ends,
     /// He is back after an hour or more: how often iOS woke the app, and what it says to that.
@@ -177,8 +179,9 @@ pub mod night {
 
   /// False: iOS had ended the app and started it without a window, and nobody here hears of it.
   #[no_mangle]
-  extern "C" fn vocorum_night_woken(mobile: bool, saves: bool) -> bool {
-    TOLD.get().map(|told| told(News::Woken { mobile, saves })).is_some()
+  unsafe extern "C" fn vocorum_night_woken(path: *const c_char, costs: bool, saves: bool, since: f64) -> bool {
+    let (path, since) = (CStr::from_ptr(path).to_string_lossy().into_owned(), Duration::try_from_secs_f64(since).unwrap_or_default());
+    TOLD.get().map(|told| told(News::Woken { path, costs, saves, since })).is_some()
   }
 
   #[no_mangle]

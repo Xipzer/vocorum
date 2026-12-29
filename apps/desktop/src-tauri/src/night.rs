@@ -95,6 +95,16 @@ pub struct Way {
   pub saves: bool,
 }
 
+impl Way {
+  /// `costs`: iOS calls the way expensive, or mobile. `path`: what it goes over (NetworkPath.swift). A VPN's may name neither, only
+  /// "other": it counts as mobile where no Wi-Fi and no cable is seen under it.
+  #[cfg_attr(not(target_os = "ios"), allow(dead_code))]
+  fn of(costs: bool, path: &str, saves: bool) -> Way {
+    let free = path.split([' ', ',']).any(|kind| matches!(kind, "wifi" | "wired"));
+    Way { mobile: costs || !free, saves }
+  }
+}
+
 /// How much may be fetched; `today`: what was on mobile data already.
 fn allowance(way: Way, today: usize) -> usize {
   match way {
@@ -153,8 +163,13 @@ impl Wake {
   }
 }
 
-/// The app is awake and he is not here: whether a new page came.
-pub async fn woken(home: Home, way: Way) -> bool {
+/// What asking for the way took is gone from the wake's time too.
+fn began(since: Duration) -> Instant {
+  Instant::now().checked_sub(since).unwrap_or_else(Instant::now)
+}
+
+/// The app is awake, `since` then, and he is not here: whether a new page came.
+pub async fn woken(home: Home, way: Way, since: Duration) -> bool {
   let today = spent(&home.dir, day(), 0);
   let purse = Purse::new(allowance(way, today));
   // A call that goes on needs the line it has.
@@ -162,7 +177,7 @@ pub async fn woken(home: Home, way: Way) -> bool {
     return false;
   }
   let Some(mut wake) = Wake::begins() else { return false };
-  let (began, before) = (Instant::now(), home.bundles.newest());
+  let (began, before) = (began(since), home.bundles.newest());
   // iOS has cut the connections of before, and the first request would wait on one of them.
   if let Err(error) = home.renew().await {
     eprintln!("[vocorum] connections not renewed for the night: {error}");
@@ -215,13 +230,13 @@ pub fn watch(app: &tauri::AppHandle) {
   use vocorum_photos::night::{self, News};
   let app = app.clone();
   night::watch(move |news| match news {
-    News::Woken { mobile, saves } => {
+    News::Woken { path, costs, saves, since } => {
       #[cfg(any(debug_assertions, target_abi = "sim"))]
       if std::env::var_os("VOCORUM_E2E_NIGHT").is_some() {
         crate::away::left_long_ago();
       }
-      let home = crate::homes::own(&app);
-      tauri::async_runtime::spawn(async move { night::over(woken(home, Way { mobile, saves }).await) });
+      let (home, way) = (crate::homes::own(&app), Way::of(costs, &path, saves));
+      tauri::async_runtime::spawn(async move { night::over(woken(home, way, since).await) });
     }
     News::Ends => ends(),
     News::Back(facts) => {
@@ -264,6 +279,22 @@ mod tests {
     // Whose size the hub does not say takes from what there is as it comes.
     purse.coming(None).part(30);
     assert_eq!((purse.came.load(SeqCst), purse.allows(None)), (150, Ok(Some(20))));
+  }
+
+  #[test]
+  fn a_way_that_does_not_say_what_it_goes_over_counts_as_mobile_data() {
+    let mobile = |costs, path| Way::of(costs, path, false).mobile;
+    for path in ["up wifi", "up wifi,other", "up wired", "up wired,other"] {
+      assert!(!mobile(false, path), "{path}");
+      // Another phone's hotspot.
+      assert!(mobile(true, path), "{path}");
+    }
+    for path in ["up cellular", "up cellular,other", "up other", "up ", "down ", ""] {
+      assert!(mobile(false, path), "{path}");
+    }
+    assert!(Way::of(false, "up wifi", true).saves);
+    // The time it took to say so is the wake's.
+    assert!(began(Duration::from_secs(7)).elapsed() >= Duration::from_secs(7));
   }
 
   #[tokio::test]

@@ -25,12 +25,6 @@ final class NetworkPath {
     monitor.start(queue: DispatchQueue(label: "dev.xipz.vocorum.network", qos: .userInitiated))
   }
 
-  /// Whether it goes over mobile data or another phone's hotspot, and whether he set this network to save data.
-  var costs: (mobile: Bool, saves: Bool) {
-    let path = monitor.currentPath
-    return (path.isExpensive || path.usesInterfaceType(.cellular), path.isConstrained)
-  }
-
   static func words(_ up: Bool, _ uses: (NWInterface.InterfaceType) -> Bool) -> String {
     let kinds: [(NWInterface.InterfaceType, String)] = [(.wifi, "wifi"), (.cellular, "cellular"), (.wiredEthernet, "wired"), (.other, "other")]
     return (up ? "up " : "down ") + kinds.filter { uses($0.0) }.map { $0.1 }.joined(separator: ",")

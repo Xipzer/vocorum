@@ -1697,7 +1697,10 @@ mod system {
           });
         }
       }
-      News::Back => super::back(),
+      News::Back => {
+        super::back();
+        seen(app);
+      }
       News::Earlier(which, key) => super::earlier(&which, &key),
       News::Began(which) => super::began(&which),
       News::Over(which, status, sent, waited, line) => {

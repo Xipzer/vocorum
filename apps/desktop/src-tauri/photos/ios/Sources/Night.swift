@@ -11,6 +11,7 @@
 // counted is told when he is back.
 
 import BackgroundTasks
+import Network
 import UIKit
 
 final class Night {
@@ -31,6 +32,8 @@ final class Night {
   /// All of this on the main thread. He left while this very app ran.
   private var leftHere = false
   private var done: ((Bool) -> Void)?
+  /// Asks what this wake would go over, until it has said so once.
+  private var way: NWPathMonitor?
 
   private var count: Count? {
     get { UserDefaults.standard.data(forKey: Night.key).flatMap { try? JSONDecoder().decode(Count.self, from: $0) } }
@@ -93,14 +96,30 @@ final class Night {
     guard UIApplication.shared.applicationState == .background, done == nil else { return end(true) }
     count?.woken += 1
     done = end
-    let (mobile, saves) = NetworkPath.shared.costs
-    if !vocorumNightWoken(mobile, saves || ProcessInfo.processInfo.isLowPowerModeEnabled) {
-      count?.ended += 1
-      over(true)
+    // What the app knew of it (NetworkPath.swift) may be from before he left: at home on Wi-Fi, and now it is his mobile data. So a new
+    // one is asked, and nothing is fetched before it has spoken. If it never does, iOS's word ends the wake.
+    let began = ProcessInfo.processInfo.systemUptime, monitor = NWPathMonitor()
+    way = monitor
+    monitor.pathUpdateHandler = { [self, weak monitor] path in
+      // It may speak again before it is let go of, and after the wake is over.
+      guard let monitor = monitor, way === monitor else { return }
+      way = nil
+      monitor.cancel()
+      // He is back.
+      guard UIApplication.shared.applicationState == .background else { return over(true) }
+      let costs = path.isExpensive || path.usesInterfaceType(.cellular), saves = path.isConstrained || ProcessInfo.processInfo.isLowPowerModeEnabled
+      let words = NetworkPath.words(path.status == .satisfied, path.usesInterfaceType), since = ProcessInfo.processInfo.systemUptime - began
+      if !words.withCString({ vocorumNightWoken($0, costs, saves, since) }) {
+        count?.ended += 1
+        over(true)
+      }
     }
+    monitor.start(queue: .main)
   }
 
   fileprivate func over(_ new: Bool) {
+    way?.cancel()
+    way = nil
     let end = done
     done = nil
     end?(new)
@@ -128,7 +147,7 @@ final class Night {
 }
 
 @_silgen_name("vocorum_night_woken")
-private func vocorumNightWoken(_ mobile: Bool, _ saves: Bool) -> Bool
+private func vocorumNightWoken(_ path: UnsafePointer<CChar>, _ costs: Bool, _ saves: Bool, _ since: Double) -> Bool
 @_silgen_name("vocorum_night_ends")
 private func vocorumNightEnds()
 @_silgen_name("vocorum_night_back")
