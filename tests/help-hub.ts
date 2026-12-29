@@ -30,7 +30,7 @@ export async function startHelpHub(webDir?: string) {
   await hub.twin.simulateUserUpdate({ userId: owner, globalName: 'Sam' })
   const tell = (method: string, route: string, body: object, headers: Record<string, string> = {}) => fetch(`${hub.localUrl}/hub/${route}`, { method, headers: { authorization: `Bot ${desk.credential}`, 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) })
   await tell('POST', 'hello', { features: ['delivery', 'delivery-add', 'voice-marks'] })
-  await desk.guild.commands.set([...(await desk.guild.commands.fetch()).map((c) => c.toJSON() as { name: string; description: string }), { name: 'compact', description: 'Compact the session context' }])
+  await desk.guild.commands.set([...(await desk.guild.commands.fetch()).map((c) => c.toJSON() as { name: string; description: string }), { name: 'compact', description: 'Compact the session context' }, { name: 'login', description: 'Sign in to an AI plan, or add a key' }])
   await kimakiModel({ kimaki: vocorum, bot: desk.bot } as never)
   const s = await say(vocorum.id, 'Speed up the test suite')
   const busy = await vocorum.threads.create({ name: 'Speed up the test suite', startMessage: s.id })

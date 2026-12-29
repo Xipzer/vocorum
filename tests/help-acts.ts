@@ -486,7 +486,7 @@ const jobAt = new WeakMap<Hub, { thread: string; message: string }>(), asked = n
 
 const SEARCH = 'input[aria-label="Search messages"]', FOUND = '.search-panel mark'
 /** Where the picture of the end is the one before that last press: what it brings shows nothing of the topic. */
-export const BEFORE = new Set(['project', 'quiet', 'remind', 'jump', 'bulk'])
+export const BEFORE = new Set(['project', 'quiet', 'remind', 'jump', 'bulk', 'put-away'])
 /** What a walk leaves to him, done once more in the film: the last press, and what it brings. */
 export const LAST: Record<string, (a: Actor) => Promise<void>> = {
   find: async ({ p, type, wait, touch, see }) => { await p.locator(SEARCH).focus(); await type(touch ? 'test' : 'links'); await p.keyboard.press('Enter'); await wait(900); await see(p.locator(FOUND).first()); await wait(900) },
@@ -503,6 +503,8 @@ export const LAST: Record<string, (a: Actor) => Promise<void>> = {
     await (touch ? finger('up') : p.mouse.up())
     await wait(900)
   },
+  'put-away': async ({ p, tap, wait }) => { await tap(p.getByRole('menuitem', { name: 'Close Thread' })); await wait(1300) },
+  'sign-in': async ({ p, type, wait, see }) => { await type('login'); await see(p.locator('.slash-item').first()); await wait(1200) },
   look: async ({ p, tap, wait }) => { const tiles = p.getByRole('radiogroup', { name: 'Colour theme', exact: true }).getByRole('radio'); await tap(tiles.nth(6)); await wait(900); await tap(tiles.nth(9)); await wait(1100) },
   bulk: async ({ p, tap, wait, step }) => { await wait(500); await step('Continue, Close or Message for all of them.'); await tap(p.getByRole('dialog').getByRole('button', { name: /^Continue/ })); await wait(1300) },
   'open-elsewhere': async ({ p, tap, wait, touch, see, step }) => {

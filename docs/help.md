@@ -338,6 +338,22 @@ On a phone or tablet:
 2. Tap the others.
 3. The bar below the list does it to all.
 
+### Close or delete a chat
+
+Closed, it leaves the list and nothing is lost. Deleted, it is gone for good.
+
+On a computer:
+
+1. Right-click the thread in the list.
+2. Choose **Close Thread**.
+3. Delete Thread, the last one, removes it for good. It asks first.
+
+On a phone or tablet:
+
+1. Hold the thread in the list.
+2. Tap **Close Thread**.
+3. Delete Thread, under More, removes it for good. It asks first.
+
 ## Talk
 
 ### Speak with an agent
@@ -387,6 +403,13 @@ How full each limit is, and when it starts anew.
 
 1. Press the two bars, then **Usage**.
 2. Press an account to switch or remove it.
+
+### Use your own AI plan
+
+Claude, ChatGPT or another: sign in once, and your agents work with it.
+
+1. Type `/` in the channel of a project, and pick **/login**.
+2. Pick who makes the AI, and sign in there.
 
 ### See how busy a computer is
 
@@ -701,6 +724,14 @@ Themes, colours, and a picture behind the chat.
 
 1. Open **Settings**, **Appearance**.
 2. Press what you like. It changes at once.
+
+### Change your name and picture
+
+What the others see of you, on every device.
+
+1. Open **Settings**, **My Account**.
+2. Choose another picture there.
+3. Write your name, and a few words about you.
 
 ### Do it all by keyboard
 
