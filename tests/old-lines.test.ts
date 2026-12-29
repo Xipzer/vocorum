@@ -37,9 +37,11 @@ test('what is no such line stays as it is written', () => {
 
 test('nothing that was covered comes to show', () => {
   for (const same of ['» **sam:** it is ||Blue\nwhale||', '⬦ asked ||Blue\nwhale||', '📝 **Transcribed message:** ||Blue\n\nwhale||', '⬥ > it is ||Blue\nwhale||', '⬥ - it is ||Blue\n- whale||',
+    '» **sam:** ||Blue\nwhale|| and more words in between than under it ||x||', '⬦ ||Blue\nwhale|| and more words in between than under it ||x|| end',
     '» **sam:** these\n| user | password |\n| --- | --- |\n| sam | Bluewhale77x |', '» **sam:** x\npassword: >\n  Bluewhale77x']) expect(linesOfToday(same)).toBe(same)
   expect(previewWords({ content: '» **sam:** it is ||Blue\nwhale||' }).content).toBe('» **sam:** it is ||Blue\nwhale||')
   expect(linesOfToday('» **sam:** it is ||Blue||\nand on')).toBe('-# » **sam:** it is ||Blue||\n-# and on')
+  expect(linesOfToday('⬥ It is ||Blue|| and password: Bluewhale77x')).toBe('It is ||Blue|| and password: Bluewhale77x')
 })
 
 test('a person’s words are never read so, and an answer shows what it answers alike', () => {

@@ -34,15 +34,16 @@ function runEnd(line: string): string | null {
   return RUN_FOOTER.test(today) || (items?.length === 1 && /^[\dhms ]+$/.test(items[0]!)) ? today : null
 }
 
-/** How much of a text is covered: under a spoiler, or taken for a password. */
-const covered = (text: string) => [...spoilerSpans(text), ...secretPlaces(text)].reduce((n, [start, end]) => n + text.slice(start, end).replace(/^-# |\s/gm, '').length, 0)
+/** The words of a text that are covered, under a spoiler or taken for a password: which they are, not how many. As its lines
+ *  are read alone, two spoilers can change places with what stands between them. */
+const covered = (text: string) => [...spoilerSpans(text), ...secretPlaces(text)].map(([start, end]) => text.slice(start, end).replace(/^-# |\s/gm, '')).join('\n')
 
 /** A bot's words as today's Kimaki would have written them. Small lines are each read alone, so a spoiler over two of them, or a
  *  password in a table, would come to show: such words stay as they are. */
 export function linesOfToday(content: string): string {
   if (!OLD.test(content)) return content
   const today = asToday(content)
-  return today === content || covered(today) >= covered(content) ? today : content
+  return today === content || covered(today) === covered(content) ? today : content
 }
 
 function asToday(content: string): string {
