@@ -270,3 +270,23 @@ test.skipIf(!behaviour)('desktop: the hub\'s pictures slow to come (made on firs
     expect(blank.filter((n) => n > 0)).toEqual([])
   } finally { await p.context().close() }
 }, 90_000)
+
+// The hub gives a file's address with a time in it. The one from its upload and the one in its message are the same, or the page fetches the picture twice.
+test.skipIf(!behaviour)('phone: the hub\'s copy of a picture just sent is loaded once', async () => {
+  const { p, box } = await open('phone')
+  try {
+    const asked: string[] = []
+    p.on('request', (r) => { if (r.resourceType() === 'image' && /\/attachments\/.*\/once-\d/.test(r.url())) asked.push(new URL(r.url()).pathname) })
+    await p.locator('.composer > input[type=file]').first().setInputFiles([1, 2].map((n) => ({ name: `once-${n}.png`, mimeType: 'image/png', buffer: fs.readFileSync(shots[n]!) })))
+    // A second further on, as a message is always sent later than its files went up.
+    await expect.poll(() => p.locator('.composer-box .upload-tile.busy').count(), { timeout: 30_000 }).toBe(0)
+    await p.waitForTimeout(1500)
+    const text = 'Two pictures, each once'
+    await box.fill(text)
+    await box.press('Enter')
+    await expect.poll(async () => (await atHub(p, text)).length, { timeout: 30_000 }).toBe(1)
+    await expect.poll(() => new Set(asked).size, { timeout: 10_000 }).toBe(2)
+    await p.waitForTimeout(1500)
+    expect(asked).toHaveLength(2)
+  } finally { await p.context().close() }
+}, 90_000)

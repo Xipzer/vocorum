@@ -1,7 +1,7 @@
 // Attachment files on disk: <root>/attachments/<id>/<filename>. Message URLs
 // are signed like Discord's CDN (`?ex=…&hm=…`), so Kimaki downloads them with
 // a plain fetch while nobody can enumerate or guess them, and a leaked link
-// stops working after URL_TTL_MS.
+// stops working after URL_TTL_MS, at the end of that day.
 
 import crypto from 'node:crypto'
 import fs from 'node:fs'
@@ -131,7 +131,8 @@ export function imageSize(data: Buffer): { width: number | null; height: number 
   return none
 }
 
-export const URL_TTL_MS = 30 * 24 * 3600_000
+const DAY_MS = 24 * 3600_000
+export const URL_TTL_MS = 30 * DAY_MS
 
 export class AttachmentStore {
   // Whether a message has this file (hub.ts).
@@ -275,8 +276,10 @@ export class AttachmentStore {
     })
   }
 
-  url(id: string, filename: string, now = Date.now()): string {
-    const ex = Math.floor((now + URL_TTL_MS) / 1000).toString(16)
+  // The same address all day: what a device has of a file it finds under it again. A picture just sent has one from its upload
+  // and one from its message, and with another second in it was fetched twice.
+  url(id: string, filename: string): string {
+    const ex = ((Math.ceil(Date.now() / DAY_MS) * DAY_MS + URL_TTL_MS) / 1000).toString(16)
     return `${this.baseUrl()}/attachments/${id}/${encodeURIComponent(filename)}?ex=${ex}&hm=${this.sign(id, filename, ex)}`
   }
 
