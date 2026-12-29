@@ -28,6 +28,7 @@ mod forms;
 #[cfg(desktop)]
 mod closing;
 mod connect;
+mod calls;
 #[cfg(desktop)]
 mod frame;
 mod full_rate;
@@ -469,6 +470,7 @@ fn page_of(home: &Home) -> tauri::Result<WebviewWindowBuilder<'_, tauri::Wry, Ap
   let builder = WebviewWindowBuilder::new(&home.app, &home.label, WebviewUrl::CustomProtocol(url))
     // Known before any page script runs: this shell's ui_loaded answers with the kept place (place.rs).
     .initialization_script("if (window === window.top) window.vocorumShell = Object.freeze({ place: 1 })")
+    .initialization_script(calls::SCRIPT)
     .title(app_name(&home.app))
     .use_https_scheme(true)
     // On an iPhone too: without it the web view starts on the system's ground, white on a light one, until our Swift part paints it.

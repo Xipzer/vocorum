@@ -238,9 +238,15 @@ export async function signIn({ A, B, on, until, state, list, seen, sleep, check,
     assert.deepEqual(await on('own', 'window.__first'), { ended: 'replaced' })
     assert.deepEqual([await heard(two), await heard(three)], [false, true])
     const before = opened().length
+    // Tauri says so where it sends a call once more (calls.rs): the page that is gone must not.
+    await on('own', `(localStorage.removeItem('__again'), console.warn = (...said) => { if (String(said[0]).includes('postMessage')) localStorage.setItem('__again', 'yes') }, 1)`)
     await on('own', '(setTimeout(() => location.reload(), 50), 1)')
     await until('nobody listens for a page that is gone', async () => !(await heard(three)), 20)
     await signedIn()
+    await sleep(3000)
+    assert.equal(await on('own', `localStorage.getItem('__again')`), null, 'the call it waited for was sent again')
+    // Large on its way, and refused.
+    assert.deepEqual(await on('own', `window.__TAURI_INTERNALS__.invoke('sign_in_page', { url: 'x'.repeat(8_000_000), computer: 'garden-pc' }).then(() => null, String)`), 'NOT_A_SIGN_IN')
     // Tauri sends the call the reload cut off once more: the app does not open the page for that.
     await sleep(3000)
     assert.deepEqual([opened().length, await heard(three)], [before, false], 'nothing opens again')
