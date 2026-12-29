@@ -7,6 +7,7 @@
 import { getMessageVisibleText } from 'discord-digital-twin/src'
 import { ChannelType } from 'discord-api-types/v10'
 import { compareSnowflakes } from 'discord-digital-twin/src/snowflake'
+import { snowflake } from './today.ts'
 import { P } from './access.ts'
 import { machineFace, writerFace, machineTitle, machineTitleOf } from './alert-face.ts'
 import { callOf, type CallLine } from './dm-calls.ts'
@@ -20,6 +21,7 @@ import { mentionsUser, mutedNow } from './red-number.ts'
 import { rehearsal } from './rehearsal.ts'
 import { PLAIN_MAX, plainText, type SessionSummary } from './sessions.ts'
 import { ASKS_BARE, askWords } from './ask-words.ts'
+import { formAbout, formAsks, formOf, MAIL_KIND, type OpenForm } from './form-types.ts'
 import { runWords } from './run-words.ts'
 import { displayText } from './hidden-words.ts'
 import { coverBoxes, cutText, hideSpoilers } from './spoiler-text.ts'
@@ -62,7 +64,8 @@ type Audience = { about?: string } & (
 )
 type Where = NonNullable<Awaited<ReturnType<Notifications['chain']>>>
 // `face`: the address of its picture, looked up only once it is sure that this person is told.
-type News = { kind: PushKind; title: string; body: string; message_id: string | null; ring?: PushPayload['ring']; face?: () => Promise<string | null> }
+// `form`: it is about one left beside the thread (form-calls.ts), not about a message in it.
+type News = { kind: PushKind; title: string; body: string; message_id: string | null; form?: OpenForm; ring?: PushPayload['ring']; face?: () => Promise<string | null> }
 
 // The first level set along thread, channel, category, guild; muted if any is.
 export function effectiveSetting(chain: string[], settings: Record<string, NotificationSetting>, now = Date.now()) {
@@ -430,7 +433,7 @@ export class Notifications {
     return shouldNotify(kind, setting) && !(where.guildId === null && setting.muted)
   }
 
-  private async payloadOf(where: Where, { face, ...n }: News): Promise<PushPayload> {
+  private async payloadOf(where: Where, { face, form, ...n }: News): Promise<PushPayload> {
     const channelId = where.chain[0]!
     // An alert whose picture cannot be looked up comes without one: it is never worth the alert.
     const picture = await face?.().catch(() => null)
@@ -438,8 +441,9 @@ export class Notifications {
       ...n,
       ...(picture && { picture }),
       title: where.guildName && this.hub.guilds.length > 1 ? `${n.title} · ${inSentence(where.guildName)}` : n.title,
-      tag: channelId,
-      url: `/?channel=${channelId}${n.message_id ? `&message=${n.message_id}` : ''}`,
+      tag: form ? formAbout(form) : channelId,
+      // A form's opens at it (web/src/board-route.ts), whatever version is the newest by then.
+      url: form ? `/#/c/${channelId}?w=${form.id}` : `/?channel=${channelId}${n.message_id ? `&message=${n.message_id}` : ''}`,
       channel_id: channelId,
       guild_id: where.guildId,
     }
@@ -458,7 +462,9 @@ export class Notifications {
     }
     const read = (await this.hub.store.readState(owed.userId))[owed.channelId] ?? '0'
     let n: News | null | undefined
-    if (owed.kind === 'message') n = await this.newsSince(owed, where, read)
+    const form = formOf(owed.about)
+    if (form) n = await this.form(owed.userId, where, form)
+    else if (owed.kind === 'message') n = await this.newsSince(owed, where, read)
     else if (owed.about && compareSnowflakes(owed.about, read) <= 0) n = null
     else if (owed.kind === 'needs_you') n = await this.questionAgain(owed)
     else {
@@ -545,14 +551,48 @@ export class Notifications {
     }
   }
 
-  // The owner, and whoever started the thread, if they can see it.
+  // The owner, and whoever started the thread.
+  private async asked(threadId: string) {
+    const thread = await this.hub.twin.prisma.channel.findUnique({ where: { id: threadId } })
+    const starter = thread?.ownerId ? await this.hub.twin.prisma.user.findUnique({ where: { id: thread.ownerId } }) : null
+    return new Set([this.owner, ...(starter && !starter.bot ? [starter.id] : [])])
+  }
+
+  // A form that waits for this person, as an alert has it. An email's words and people stay out of it.
+  private async form(userId: string, where: Where, { thread, id }: { thread: string; id: string }): Promise<News | null> {
+    const form = (await this.hub.workspace.forms.open(userId, { thread, id }))[0]
+    if (!form) return null
+    const summary = this.hub.sessions.summaryOf(thread)
+    const news = await this.question(userId, { title: summary?.title ?? where.name, machine: summary?.machine ?? form.machine, ask: undefined, lastMessageId: null })
+    return { ...news, body: form.kind === MAIL_KIND ? 'An email draft waits for you' : clip(`${form.title} · ${formAsks(form)}`, 180), form }
+  }
+
+  /** An agent left a form beside its thread, `at`, and it had its minute (form-calls.ts). */
+  formLeft(thread: string, id: string, at: number) {
+    this.enqueue(async () => {
+      const where = await this.chain(thread)
+      // An agent that waits with a question in the chat as well has called him with that.
+      if (!where || this.hub.sessions.summaryOf(thread)?.state === 'waiting') return
+      for (const userId of await this.asked(thread)) {
+        const news = await this.form(userId, where, { thread, id })
+        if (!news || (await this.hub.workspace.looked(userId, thread, id, news.form!.v)) || (await this.calledSince(userId, where, at))) continue
+        await this.deliver(userId, where, { ...news, source: { current: () => true, check: async () => (await this.form(userId, where, { thread, id })) !== null } })
+      }
+    })
+  }
+
+  // Whether a message of this chat has called him since: one that names him, or any where he is told of all.
+  private async calledSince(userId: string, where: Where, at: number) {
+    const since = { userId, channelId: where.chain[0]!, about: snowflake(at) }
+    for (const kind of ['mention', 'message'] as const) if (this.lets(userId, where, kind) && (await this.newsSince(since, where, '0', kind))) return true
+    return false
+  }
+
+  // If they can see it.
   private async onWaiting(summary: SessionSummary, current: () => boolean, told: Set<string>) {
     const where = await this.chain(summary.id)
     if (!where) return
-    const thread = await this.hub.twin.prisma.channel.findUnique({ where: { id: summary.id } })
-    const starter = thread?.ownerId ? await this.hub.twin.prisma.user.findUnique({ where: { id: thread.ownerId } }) : null
-    const people = new Set([this.owner, ...(starter && !starter.bot ? [starter.id] : [])])
-    for (const userId of people) {
+    for (const userId of await this.asked(summary.id)) {
       if (told.has(userId) || !(await this.hub.access.can(userId, summary.id, 0n))) continue
       const { sent, failed } = await this.deliver(userId, where, { ...(await this.question(userId, summary)), source: { current, check: () => this.stillAsked(summary) } })
       if (sent + failed) told.add(userId)
@@ -562,7 +602,7 @@ export class Notifications {
   // One notice per eligible device, subject to the person's settings.
   async deliver(userId: string, where: Where, { source, ...n }: News & { source: NoticeSource }) {
     if (!(await this.wanted(userId, where, n.kind))) return { sent: 0, failed: 0 }
-    return this.pushAll(await this.payloadOf(where, n), { userId, unlessReading: where.chain[0]!, about: n.message_id ?? '', source })
+    return this.pushAll(await this.payloadOf(where, n), { userId, unlessReading: where.chain[0]!, about: n.form ? formAbout(n.form) : n.message_id ?? '', source })
   }
 
   // An extension's own page, never a substitute for a channel. The caller
@@ -612,9 +652,9 @@ export class Notifications {
     const key = `${only.userId}:${only.unlessReading}`
     const previous = this.lastPush.get(key)
     // On the monotonic clock: a wall clock set forward must not let the same thing buzz twice.
-    const attempt = { at: performance.now(), kind: payload.kind, about: payload.message_id }
+    const attempt = { at: performance.now(), kind: payload.kind, about: payload.message_id ?? (only.about || null) }
     // Another question is not the same thing, and neither is a call or what follows it.
-    const another = payload.kind === 'call' || previous?.kind === 'call' || (payload.kind === 'needs_you' && payload.message_id !== previous?.about)
+    const another = payload.kind === 'call' || previous?.kind === 'call' || (payload.kind === 'needs_you' && attempt.about !== previous?.about)
     // The chat buzzed a moment ago: this one is only kept for the apps that are asleep.
     if (previous && attempt.at - previous.at < REPEAT_MS && RANK[attempt.kind] <= RANK[previous.kind] && !another) {
       if (payload.guild_id === null && attempt.about) this.tellRest(key, only.userId, only.unlessReading, attempt.about, previous.at + REPEAT_MS - attempt.at)

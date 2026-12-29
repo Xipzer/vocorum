@@ -108,6 +108,10 @@ something is a form, whether published as `briefing` or as a page of the agent's
 - `POST /client/threads/{id}/workspace/{item}/form {v, dismissed}` dismisses that version for this person alone, or takes it back.
 - `POST /hub/workspace/{thread}/items/{id}/form` (the item's machine) `{"state": "closed", "why": "replaced"}`, `"why": "not
   needed"`, or `{"state": "open"}`. 409 once its answers were sent. A newer version is open again by itself.
+- A new form, or an email draft, calls its reader as a question in the chat does: one alert, a minute after it was left, that
+  opens it. None if he looked at it meanwhile, dismissed or sent it, was called in that thread since (named there, or by a
+  question), or for a newer version of one that was there. His levels, mutes and Do Not Disturb count as for a question
+  (`src/form-calls.ts`). It goes from every device once the form waits no more.
 
 ## An email to check before it goes
 

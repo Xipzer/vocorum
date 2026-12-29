@@ -1,6 +1,6 @@
 // The forms that wait for him (src/workspace-forms.ts on the hub): the ones agents put beside their threads that nobody
 // has sent, closed or dismissed, and the emails he is to check (`kind: 'email'`). Every place that counts or marks them asks here, so they agree.
-import { MAIL_KIND, type OpenForm } from '../../src/form-types.ts'
+import { formAsks, MAIL_KIND, type OpenForm } from '../../src/form-types.ts'
 import type { HubState } from './api.ts'
 import { openItemInWorkspace } from './board-route.ts'
 import { useSyncExternalStore } from 'react'
@@ -44,8 +44,7 @@ function onForms(row: () => void) {
 /** The one that waits in this thread, if one does. */
 export const formIn = (thread: string | undefined) => (thread ? openForms(store.data.state).find((f) => f.thread_id === thread) : undefined)
 export const useFormWaits = (thread: string): boolean => useSyncExternalStore(onForms, () => Boolean(formIn(thread)))
-/** What it asks of him: "3 questions", or "2 new questions" once he answered the rest. */
-export const formAsks = ({ asks, owed }: Pick<OpenForm, 'asks' | 'owed'>) => `${owed}${owed < asks ? ' new' : ''} ${owed === 1 ? 'question' : 'questions'}`
+export { formAsks }
 /** The same as a sentence that its thread ends: "has 3 questions for you in". */
 export const formDid = (form: OpenForm) => form.kind !== MAIL_KIND ? `has ${formAsks(form)} for you in` : form.unsure ? 'asks whether an email was sent in' : 'has an email for you to check in'
 /** The name of the thread it stands beside. */

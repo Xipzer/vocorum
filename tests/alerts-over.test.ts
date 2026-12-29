@@ -36,6 +36,14 @@ test('a question, while its session waits', () => {
   expect(over({ tag: 'login:a', channel_id: 'x:usage', kind: 'needs_you' })).toBe(false)
 })
 
+test('a form beside its thread, once it waits no more, whatever he read in the chat', () => {
+  const alert = at({ kind: 'needs_you', tag: `form ${chat} plan`, message_id: null }), forms = (...ids: string[]) => ({ state: { me: { id: me }, dm_calls: [], threads: [], forms: ids.map((id) => ({ thread_id: chat, id })) }, sessions: { [chat]: { state: 'done' } } })
+  expect(over(alert, forms('plan', 'other'))).toBe(false)
+  expect(over(alert, forms('other'))).toBe(true)
+  // A hub that does not say which wait.
+  expect(over(alert)).toBe(false)
+})
+
 test('a reminder about a message he read long ago stands until it is done or put off', () => {
   const due = at({ kind: 'reminder', tag: 'reminder-r1', message_id: '3' }), now = Date.now()
   expect(over(due, { reminders: [{ id: 'r1', due: true, at: now - 1000 }] })).toBe(false)

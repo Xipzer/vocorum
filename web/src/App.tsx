@@ -36,7 +36,8 @@ import { isFolder, type ServerFolder } from '../../src/server-order.ts'
 import { Chat, editMessage } from './Chat.tsx'
 import { ChannelsButton } from './ChannelsButton.tsx'
 import { leftOn, useNeedsYou, useWaits } from './Overview.tsx'
-import { openForm } from './open-forms.ts'
+import { toldSession } from './kept-fleet.ts'
+import { formIn, openForm } from './open-forms.ts'
 import type { OpenForm } from '../../src/form-types.ts'
 import type { ServicesScope } from './Services.tsx'
 import { useCopyTrouble } from './Replicas.tsx'
@@ -369,7 +370,12 @@ function useRoute(): [string | null, (id: string) => void] {
       if (typeof at !== 'number') {
         stampEntry()
         // An alert he tapped or a link in another app: the app around the page writes the address.
-        if (!wentItself(location.hash)) pressedOutside(true)
+        if (!wentItself(location.hash)) {
+          pressedOutside(true)
+          // The app names no more than the chat. With no message in it, it is of the form that waits beside that chat.
+          const form = native && /^#\/c\/\d+$/.test(location.hash) && toldSession(store.data, next!)?.state !== 'waiting' && formIn(next!)
+          if (form) history.replaceState(history.state, '', `${location.hash}?w=${form.id}`)
+        }
       } else {
         const back = at < entries.at, under = at === entries.at
         entries.at = at

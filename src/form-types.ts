@@ -4,6 +4,13 @@ export type FormWhy = 'replaced' | 'not needed'
 export type ItemForm = { v: number; briefing: string; asks: number; owed: number; state: 'open' | 'quiet' | 'sent' | 'closed'; why?: FormWhy; dismissed?: true }
 export type OpenForm = { thread_id: string; id: string; title: string; machine: string; v: number; asks: number; owed: number; at: string; /** An email to check (workspace-mail.ts), not a form. */ kind?: typeof MAIL_KIND; /** That email may have gone: he is asked whether it did. */ unsure?: true }
 
+/** What it asks of him: "3 questions", or "2 new questions" once he answered the rest. */
+export const formAsks = ({ asks, owed }: Pick<OpenForm, 'asks' | 'owed'>) => `${owed}${owed < asks ? ' new' : ''} ${owed === 1 ? 'question' : 'questions'}`
+
+/** What an alert about a form names it by: no message's id. */
+export const formAbout = (form: Pick<OpenForm, 'thread_id' | 'id'>) => `form ${form.thread_id} ${form.id}`
+export const formOf = (about: string) => { const [kind, thread, id] = about.split(' '); return kind === 'form' && thread && id ? { thread, id } : null }
+
 // An email that waits for the owner's press (workspace-mail.ts).
 export const MAIL_KIND = 'email'
 // This long after his press its machine should have said what became of it: from then on he may say it himself.

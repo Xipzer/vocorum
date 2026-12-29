@@ -13,6 +13,8 @@ import { alertsAway, alertsThere, native, nativeAlertsOn, setNativeAlerts, type 
 import { onScreenLock, screenLocked } from './screen-lock.ts'
 import { isDesktop } from './viewport.ts'
 import { untilTime } from './text.ts'
+import { formOf } from '../../src/form-types.ts'
+import { openForms } from './open-forms.ts'
 import { W } from './menu-words.ts'
 import { orNotDone } from './writes.ts'
 import { fits } from './window-fits.ts'
@@ -124,9 +126,9 @@ export function useNotificationClicks(onOpen: (channelId: string, messageId: str
     const onMessage = (e: MessageEvent) => {
       const d = e.data as { type?: string; channel_id?: string; message_id?: string | null; url?: string } | null
       if (d?.type === 'notification-click') pressedOutside()
-      if (d?.type === 'notification-click' && d.channel_id) onOpen(d.channel_id, d.message_id ?? null)
-      // An alert that is not about a chat: a request or a page to confirm.
-      else if (d?.type === 'notification-click' && d.url?.startsWith('/#/')) goTo(d.url.slice(1))
+      // An alert with a place of its own: a request, a page to confirm, a form beside its chat.
+      if (d?.type === 'notification-click' && d.url?.startsWith('/#/')) goTo(d.url.slice(1))
+      else if (d?.type === 'notification-click' && d.channel_id) onOpen(d.channel_id, d.message_id ?? null)
     }
     navigator.serviceWorker.addEventListener('message', onMessage)
     return () => navigator.serviceWorker.removeEventListener('message', onMessage)
@@ -137,7 +139,7 @@ export function useNotificationClicks(onOpen: (channelId: string, messageId: str
 export type ShownAlert = { tag: string; channel_id?: string; message_id?: string | null; kind?: string }
 // A reminder's alert comes a moment before the hub counts it as due, and this device's clock is not the hub's.
 const SOON = 5 * 60_000
-/** Those that are over: the message was read, here or on another device, the question is answered, the reminder done or put
+/** Those that are over: the message was read, here or on another device, the question or the form is answered, the reminder done or put
  *  off, it no longer rings, or it or its chat is one of `gone`. One that names no message
  *  (somebody is connected with him now) is over in the chat he is in, `here`. By what the hub said last, so only while `store.upToDate()`. */
 export const alertsOver = <A extends ShownAlert>(shown: A[], d = store.data, gone?: ReadonlySet<string>, here: string | null = null) => shown.filter(({ tag, channel_id: id, message_id: at, kind }) => {
@@ -146,6 +148,8 @@ export const alertsOver = <A extends ShownAlert>(shown: A[], d = store.data, gon
   if (kind === 'reminder') return tag.startsWith('reminder-') && d.inboxReads?.reminders === 'ready' && !d.reminders?.some((r) => tag === `reminder-${r.id}` && (r.due || r.at < hubNow() + SOON))
   if (kind === 'call') return Boolean(d.state && !d.state.dm_calls?.some((c) => c.channel_id === id && c.ringing.includes(d.state!.me.id)))
   if (gone?.has(id) || (at && gone?.has(at))) return true
+  const form = formOf(tag)
+  if (form) return Boolean(d.state?.forms && !openForms(d.state).some((f) => f.thread_id === form.thread && f.id === form.id))
   if (!at) return kind === 'mention' && id === here
   return Boolean(d.seen[id] && !snowflakeGt(at, d.seen[id])) || (kind === 'needs_you' && d.sessionsRead && d.sessions[id]?.state !== 'waiting')
 })

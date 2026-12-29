@@ -20,6 +20,7 @@ import { encodedRuns, maskSecrets } from './mask-secrets.ts'
 import { pageSecrets, textSecrets } from './page-secrets.ts'
 import { PageAddress } from './page-address.ts'
 import { WorkspaceSites, type SiteInfo } from './workspace-sites.ts'
+import { FormCalls } from './form-calls.ts'
 import { WorkspaceForms, type ItemForm } from './workspace-forms.ts'
 import { MAIL_KIND, MAIL_LIMIT, WorkspaceMail } from './workspace-mail.ts'
 import type { ItemMail } from './form-types.ts'
@@ -91,6 +92,9 @@ const bad = (message: string): never => {
   throw new HttpError(400, message)
 }
 
+// What he looked at on one of his devices he has looked at on all; a device without a person is the owner's.
+const MINE = 'SELECT id FROM devices WHERE user_id = ? OR (user_id IS NULL AND ?)'
+
 export class WorkspaceItems {
   // Actions a reader's page sent, by their id, until the bot has read them (memory only: after a
   // restart nobody waits for the answer, and the click's interaction has expired).
@@ -101,12 +105,14 @@ export class WorkspaceItems {
   readonly sites: WorkspaceSites
   readonly pages: PageAddress
   readonly forms: WorkspaceForms
+  readonly calls: FormCalls
   readonly mail: WorkspaceMail
 
   constructor(private readonly hub: Hub) {
     this.sites = new WorkspaceSites(hub)
     this.pages = new PageAddress(hub)
     this.forms = new WorkspaceForms(hub)
+    this.calls = new FormCalls(hub)
     this.mail = new WorkspaceMail(hub)
   }
 
@@ -129,6 +135,7 @@ export class WorkspaceItems {
     await this.db.execute('CREATE TABLE IF NOT EXISTS workspace_briefing_answers (thread TEXT NOT NULL, id TEXT NOT NULL, v INTEGER NOT NULL, briefing TEXT NOT NULL, user TEXT NOT NULL, picks TEXT NOT NULL, answers TEXT NOT NULL, text TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (thread, id, v, briefing))')
     await this.forms.init()
     await this.mail.init()
+    await this.calls.init()
   }
 
   // A thread's items, newest change first, each with all its versions, for one device.
@@ -136,9 +143,8 @@ export class WorkspaceItems {
     const items = (await this.db.execute({ sql: 'SELECT id, kind, title, machine, v, updated_at FROM workspace_items WHERE thread = ? ORDER BY updated_at DESC, id', args: [thread] })).rows
     if (items.length === 0) return { thread_id: thread, items: [] }
     const versions = (await this.db.execute({ sql: 'SELECT id, v, attachment, at FROM workspace_versions WHERE thread = ? ORDER BY v', args: [thread] })).rows
-    // What he looked at on one of his devices he has looked at on all; a device without a person is the owner's.
-    const mine = 'SELECT id FROM devices WHERE user_id = ? OR (user_id IS NULL AND ?)', owner = viewer === this.hub.options.config.ownerUserId ? 1 : 0
-    const seen = new Map((await this.db.execute({ sql: `SELECT id, MAX(v) AS v FROM workspace_seen WHERE thread = ? AND (device = ? OR device IN (${mine})) GROUP BY id`, args: [thread, device, viewer ?? '', owner] })).rows.map((r) => [String(r['id']), Number(r['v'])]))
+    const owner = viewer === this.hub.options.config.ownerUserId ? 1 : 0
+    const seen = new Map((await this.db.execute({ sql: `SELECT id, MAX(v) AS v FROM workspace_seen WHERE thread = ? AND (device = ? OR device IN (${MINE})) GROUP BY id`, args: [thread, device, viewer ?? '', owner] })).rows.map((r) => [String(r['id']), Number(r['v'])]))
     const sent = viewer
       ? (await this.db.execute({ sql: 'SELECT id, v, briefing, user, picks, answers, text, at FROM workspace_briefing_answers WHERE thread = ? AND user = ? ORDER BY v, at', args: [thread, viewer] })).rows : []
     const forms = viewer ? await this.forms.of(thread, viewer) : new Map<string, ItemForm>()
@@ -157,6 +163,11 @@ export class WorkspaceItems {
     }
     if (viewer && !(await this.hub.access.can(viewer, thread, P.READ_MESSAGE_HISTORY))) throw new HttpError(403, 'Workspace no longer visible')
     return { thread_id: thread, items: out }
+  }
+
+  /** Whether this person looked at this version, on any of his devices. */
+  async looked(userId: string, thread: string, id: string, v: number): Promise<boolean> {
+    return (await this.db.execute({ sql: `SELECT 1 FROM workspace_seen WHERE thread = ? AND id = ? AND v >= ? AND device IN (${MINE})`, args: [thread, id, v, userId, userId === this.hub.options.config.ownerUserId ? 1 : 0] })).rows.length > 0
   }
 
   /** An item's title and newest version, or null when the thread has none of that id. */
@@ -490,6 +501,7 @@ export class WorkspaceItems {
       ], 'write', (read) => this.mail.replaceable(read, thread, id, v))
       this.forms.tell(thread, id)
       await this.announce({ thread, id, kind: MAIL_KIND, title, v, machine, at, show: true })
+      if (!before) await this.calls.left(thread, id, at)
       return { id, v, hash, state: 'waiting' }
     } catch (error) {
       // Kept by then: only telling of it failed.

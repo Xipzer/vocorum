@@ -105,6 +105,36 @@ test.skipIf(!behaviour)('a question that ended while he wrote: he is told, and h
   } finally { closed = false; await p.context().close() }
 }, 60_000)
 
+const plan = async (name: string, id = 'plan') => {
+  const thread = await f.demo.kimaki.threads.create({ name }) as ThreadChannel
+  await thread.send('I have put it all beside this thread.')
+  await waitFor(() => f.hub.sessions.summaryOf(thread.id) !== undefined)
+  const body = JSON.stringify({ title: 'Where things stand', sections: [{ title: 'Needs you', items: [{ id: 'a', title: 'Shall the boat go out?', choices: [{ label: 'Yes' }, { label: 'No' }] }] }] })
+  const answer = await fetch(`${f.hub.localUrl}/hub/workspace/${thread.id}/items/${id}`, { method: 'PUT', headers: { authorization: `Bot ${f.demo.credential}`, 'content-type': 'application/json', 'x-ws-kind': 'briefing' }, body })
+  expect(answer.status).toBe(200)
+  return thread
+}
+const shows = (p: Page) => p.locator('.workspace-pop iframe[title="Where things stand"]').waitFor()
+
+test.skipIf(!behaviour)('the alert of a Briefing opens the Briefing: in an open window, in a new one, and in the app', async () => {
+  const thread = await plan('Boat plans')
+  const p = await f.page('desktop'), app = await f.page('phone', {}, { touch: true, ios: true })
+  try {
+    await f.go(p, `#/c/${f.demo.website.id}`)
+    await p.evaluate((data) => navigator.serviceWorker.dispatchEvent(new MessageEvent('message', { data })), { type: 'notification-click', channel_id: thread.id, message_id: null, url: `/#/c/${thread.id}?w=plan` })
+    await shows(p)
+    // The app hands its page the chat alone.
+    await f.go(app, `#/c/${f.demo.website.id}`)
+    await app.evaluate((to) => { location.hash = to }, `#/c/${thread.id}`)
+    await shows(app)
+  } finally { await p.context().close(); await app.context().close() }
+  const fresh = await f.page('desktop')
+  try {
+    await f.go(fresh, `#/c/${thread.id}?w=plan`)
+    await shows(fresh)
+  } finally { await fresh.context().close() }
+}, 90_000)
+
 test.skipIf(!behaviour)('its computer away: the lists hold the answers back and say why, as the chat does', async () => {
   const q = await asked('Paint the shed', 'Which colour for the shed?', 'red', 'Red'), p = await f.page('desktop')
   try {

@@ -100,6 +100,7 @@ export class WorkspaceForms {
       if (gone) this.tell(thread, id)
       return
     }
+    const was = (await this.db.execute({ sql: 'SELECT briefing FROM workspace_forms WHERE thread=? AND id=?', args: [thread, id] })).rows[0]
     const earlier = (await this.db.execute({ sql: 'SELECT picks FROM workspace_briefing_answers WHERE thread=? AND id=? AND briefing=? AND v<? ORDER BY v', args: [thread, id, form.id, v] })).rows
     const said = Object.assign({}, ...earlier.map((row) => JSON.parse(String(row['picks'])) as object)) as object
     const asks = askItems(form).length, owed = asks - Object.keys(carryPicks(form, said)).length
@@ -109,6 +110,7 @@ export class WorkspaceForms {
       args: [thread, id, v, form.id, asks, owed, kept && at < FROM ? 'quiet' : 'open', at, thread, id, v],
     })
     this.tell(thread, id)
+    if (!kept && String(was?.['briefing']) !== form.id) await this.hub.workspace.calls.left(thread, id, at)
   }
 
   /** A thread's forms by item, as this person has them. */
