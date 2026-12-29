@@ -60,7 +60,7 @@ import { SharedReads } from './shared-reads.ts'
 import { lineName } from './held-line.ts'
 import type { ClientEvents } from './events.ts'
 import { StateCheckpoints } from './state-checkpoints.ts'
-import { StateRows } from './state-rows.ts'
+import { SharedRows, StateRows } from './state-rows.ts'
 import type { Pieces } from './state-pieces.ts'
 import { traceInteraction } from './interaction-trace.ts'
 import { UpdateRefused } from './updates.ts'
@@ -226,7 +226,7 @@ export function messageText(value: unknown): string {
 
 const FIRST_DAYS_MS = 14 * 24 * 60 * 60_000
 /** His first steps, and after them the first days, in which what is not on yet still stands at the start of Home. */
-export function firstTime(devices: DeviceRow[], userId: string) {
+export function firstTime(devices: readonly DeviceRow[], userId: string) {
   return {
     first_steps: devices.filter((d) => !d.revokedAt && !d.local && (d.userId ?? userId) === userId).length < 2,
     first_days: Date.now() - Math.min(Date.now(), ...devices.map((d) => d.createdAt)) < FIRST_DAYS_MS,
@@ -265,6 +265,7 @@ function requireMessageDelete(userId: string, authorId: string, permissions: big
 export class ClientApi {
   readonly checkpoints: StateCheckpoints
   private readonly rows = new StateRows()
+  private readonly people = new SharedRows()
   private readonly states = new SharedReads<{ view: View; lines: ReturnType<ClientEvents['lines']> } & Awaited<ReturnType<ClientApi['readState']>>>()
   private helpFilms: HelpFilms | null = null
   private get films() { return (this.helpFilms ??= new HelpFilms(this.hub.options.paths.root)) }
@@ -1324,8 +1325,10 @@ export class ClientApi {
     const channels = everyChannel.filter((c) => c.guildId && shown.has(c.guildId) && view.listed.has(c.id))
       .sort((a, b) => a.position - b.position || (a.id < b.id ? -1 : 1))
     const overwrites = await this.hub.store.overwrites()
-    const members = await this.prisma.guildMember.findMany({ where: { guildId: { in: guilds.map((g) => g.id) } } })
-    const users = await this.prisma.user.findMany({ where: { id: { in: [...new Set([...members.map((m) => m.userId), userId, config.botUserId, ...(this.hub.guests.on && this.hub.access.isHubOwner(userId) ? this.hub.guests.all() : [])])] } } })
+    const members = await Promise.all(guilds.map((g) => this.hub.twin.members.list(g.id)))
+    const guests = this.hub.guests.on && this.hub.access.isHubOwner(userId) ? this.hub.guests.all() : []
+    const everybody = [...new Set([...members.flat().map((m) => m.userId), userId, config.botUserId, ...guests])].sort()
+    const users = await this.hub.twin.users.get(everybody)
     const activeMachines = new Set((await this.hub.store.listBots()).filter((b) => !b.revokedAt).map((b) => b.machine))
     // Each machine's guilds, as syncBots puts its bot in them.
     const agentGuilds = new Set((await Promise.all([...activeMachines].map((machine) => this.hub.guildsOf(machine)))).flat())
@@ -1333,6 +1336,13 @@ export class ClientApi {
     const profiles = await this.hub.store.profiles()
     const pending = await this.hub.community.pending()
     const onDiscord = new Set([...await this.hub.community.onDiscord(pending), ...await this.hub.community.botsOnDiscord()])
+    // Both lists are the same for all who are in the same servers (state-rows.ts).
+    const people = this.people.list(`people ${guilds.map((g) => g.id).join()} ${guests.join()}`, [...users.values()].map((u) => {
+      const { color = null, bio = null } = profiles[u.id] ?? {}, waits = pending.has(u.id), copied = onDiscord.has(u.id), guest = this.hub.guests.is(u.id)
+      return this.people.row(u, [color, bio, waits, copied, guest], () => ({ ...userToAPI(u), color, ...(bio && { bio }), ...(waits && { pending: true }), ...(copied && { discord: true }), ...(guest && { guest: true }) }))
+    }))
+    const rosters = guilds.map((g, i) => [g.id, this.people.list(`members ${g.id}`, members[i]!.filter((m) => m.userId !== config.botUserId || agentGuilds.has(g.id)).map((m) =>
+      this.people.row(m, [], () => ({ user_id: m.userId, roles: JSON.parse(m.roles) as string[], nick: m.nick, joined_at: m.joinedAt.toISOString() }))))] as const)
     const guildCommands = Object.fromEntries(await Promise.all(guilds.map(async (g) => [g.id, await this.hub.twin.getRegisteredCommands({ guildId: g.id })] as const)))
     const primary = guilds.find((g) => g.id === config.guildId) ?? guilds[0]
     const visible = new Set(view.listed.keys())
@@ -1417,11 +1427,11 @@ export class ClientApi {
       // bio: what they say of themselves, for those who wrote one.
       // pending: never had a device (imported from Discord, or invited and not joined yet).
       // discord: pending and brought from Discord by a machine's mirror; their presence is not known here.
-      users: users.map((u) => ({ ...userToAPI(u), color: profiles[u.id]?.color ?? null, ...(profiles[u.id]?.bio && { bio: profiles[u.id]!.bio }), ...(pending.has(u.id) && { pending: true }), ...(onDiscord.has(u.id) && { discord: true }), ...(this.hub.guests.is(u.id) && { guest: true }) })),
+      users: people,
       // Per guild: roles (highest first) and members with their roles.
       roles: Object.fromEntries(guilds.map((g) => [g.id, roles.filter((r) => r.guildId === g.id).map(roleToAPI)])),
       // The agents' bot only where a machine's agent is (not in a server of friends).
-      members: Object.fromEntries(guilds.map((g) => [g.id, members.filter((m) => m.guildId === g.id && (m.userId !== config.botUserId || agentGuilds.has(g.id))).map((m) => ({ user_id: m.userId, roles: JSON.parse(m.roles) as string[], nick: m.nick, joined_at: m.joinedAt.toISOString() }))])),
+      members: this.people.row(rosters[0]?.[1] ?? rosters, rosters.map(([, list]) => list), () => Object.fromEntries(rosters)),
       commands: primary ? (guildCommands[primary.id] ?? []) : [],
       guildCommands,
       // Keep a configured machine's assignment through disconnects. Availability

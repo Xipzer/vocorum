@@ -5,7 +5,7 @@
 
 import { mayKeep, watchRows, wholeTable } from './node-sqlite.js'
 
-export type Membership = { guildId: string; userId: string; /** The ids of his roles, as JSON. */ roles: string }
+export type Membership = { guildId: string; userId: string; /** The ids of his roles, as JSON. */ roles: string; nick: string | null; joinedAt: Date }
 
 export class KeptMembers {
   private rows: Map<string, Membership[]> | null = null
@@ -13,6 +13,7 @@ export class KeptMembers {
   private stale = new Set<string>()
   // The people of these servers together, by the servers' ids, until anybody comes or goes.
   private together = new Map<string, ReadonlySet<string>>()
+  private lists = new Map<string, readonly Membership[]>()
   private watched = false
 
   /** `load`: his rows, or everybody's, for as long as they cannot be kept. */
@@ -21,6 +22,7 @@ export class KeptMembers {
   private kept(): Map<string, Membership[]> | null {
     this.watched ||= watchRows(this.url, 'GuildMember', (userId) => {
       this.together.clear()
+      this.lists.clear()
       if (userId === null) this.rows = null
       else this.stale.add(userId)
     }, 'userId')
@@ -43,13 +45,23 @@ export class KeptMembers {
   }
 
   private read(userId?: string) {
-    return wholeTable(this.url, 'GuildMember', ['guildId', 'userId', 'roles'], userId === undefined ? undefined : { column: 'userId', value: userId }) as Membership[] | null
+    const rows = wholeTable(this.url, 'GuildMember', ['guildId', 'userId', 'roles', 'nick', 'joinedAt'], userId === undefined ? undefined : { column: 'userId', value: userId }) as Membership[] | null
+    return rows && rows.map((row) => ({ ...row, joinedAt: new Date(row.joinedAt) }))
   }
 
   /** The servers this person is in. Shared with every other caller: not to be written to. */
   async of(userId: string): Promise<readonly Membership[]> {
     const rows = this.kept()
     return rows ? rows.get(userId) ?? [] : this.load(userId)
+  }
+
+  /** The rows of a server's members, by their ids. The same list for as long as nobody comes, goes or changes. */
+  async list(guildId: string): Promise<readonly Membership[]> {
+    const rows = this.kept(), known = rows && this.lists.get(guildId)
+    if (known) return known
+    const list = (rows ? [...rows.values()].flat() : await this.load(null)).filter((row) => row.guildId === guildId).sort((a, b) => (a.userId < b.userId ? -1 : 1))
+    if (rows) this.lists.set(guildId, list)
+    return list
   }
 
   /** Everybody who is in one of these servers. */

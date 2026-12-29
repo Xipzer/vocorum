@@ -383,7 +383,7 @@ export class Community {
   // People who have never had a device: imported from Discord, or invited and not yet joined.
   async pending(): Promise<Set<string>> {
     const joined = new Set((await this.hub.store.listDevices()).map((d) => this.hub.userOf(d)))
-    const users = await this.prisma.user.findMany({ where: { bot: false }, select: { id: true } })
+    const users = (await this.hub.twin.users.all()).filter((u) => !u.bot)
     return new Set(users.map((u) => u.id).filter((id) => !joined.has(id) && id !== this.hub.options.config.ownerUserId && !this.hub.friends.is(id)))
   }
 
@@ -405,8 +405,7 @@ export class Community {
     if (!pending.size) return new Set()
     const copied = await this.copiedGuilds()
     if (!copied.length) return new Set()
-    const members = await this.prisma.guildMember.findMany({ where: { guildId: { in: copied }, userId: { in: [...pending] } }, select: { userId: true } })
-    return new Set(members.map((m) => m.userId))
+    return new Set([...await this.hub.twin.members.in(copied)].filter((id) => pending.has(id)))
   }
 
   /** The bots brought from Discord that no computer of the hub is known to be. Whether one runs is not known here: it is on
@@ -414,9 +413,9 @@ export class Community {
   async botsOnDiscord(): Promise<Set<string>> {
     const copied = await this.copiedGuilds()
     if (!copied.length) return new Set()
-    const members = await this.prisma.guildMember.findMany({ where: { guildId: { in: copied }, user: { bot: true } }, select: { userId: true } })
+    const members = await this.hub.twin.members.in(copied), bots = (await this.hub.twin.users.all()).filter((u) => u.bot && members.has(u.id))
     const ours = new Set([this.hub.options.config.botUserId, ...[...(await this.hub.store.botUsers()).values()].map((u) => u.userId), ...Object.values(await this.hub.mirror.machineBots()).map((b) => b.discord_user_id)])
-    return new Set(members.map((m) => m.userId).filter((id) => !ours.has(id)))
+    return new Set(bots.map((u) => u.id).filter((id) => !ours.has(id)))
   }
 
   // The servers copied from Discord: those a machine mirrors, and those an import brought, which no machine need be in.

@@ -94,12 +94,13 @@ export class FullAccess {
 
   async list(): Promise<FullAccessPerson[]> {
     const guildId = { in: [...this.hub.guildIds] }
-    const [guilds, roles, members, ways] = await Promise.all([
+    const [guilds, roles, everybody, ways] = await Promise.all([
       this.prisma.guild.findMany({ where: { id: guildId }, select: { id: true, ownerId: true } }),
       this.prisma.role.findMany({ where: { guildId }, select: { id: true, guildId: true, name: true, permissions: true } }),
-      this.prisma.guildMember.findMany({ where: { guildId, user: { bot: false } }, select: { guildId: true, userId: true, roles: true } }),
+      Promise.all([...this.hub.guildIds].map((id) => this.hub.twin.members.list(id))).then((lists) => lists.flat()),
       this.hub.store.waysIn(),
     ])
+    const known = await this.hub.twin.users.get(everybody.map((m) => m.userId)), members = everybody.filter((m) => known.get(m.userId)?.bot === false)
     const ids = [...drivers({ guilds, roles, members })].filter((id) => id !== this.hub.options.config.ownerUserId && ways.has(id))
     const users = ids.length ? await this.prisma.user.findMany({ where: { id: { in: ids } }, select: { id: true, username: true, globalName: true } }) : []
     return users.map((u) => ({ id: u.id, name: u.globalName ?? u.username, devices: ways.get(u.id)! })).sort((a, b) => (a.id < b.id ? -1 : 1))

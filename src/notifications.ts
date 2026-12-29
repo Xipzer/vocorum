@@ -303,14 +303,14 @@ export class Notifications {
     return { chain, guildId, name, guildName: this.hub.guilds.find((g) => g.id === guildId)?.name ?? null, machine }
   }
 
-  // People (not bots) who can view the channel: a DM's two, or the members of its guild who may.
-  async readers(channelId: string) {
+  // People (not bots) who can view the channel: a DM's two, or the members of its guild who may. `among`: only of these.
+  async readers(channelId: string, among?: ReadonlySet<string>) {
     if (this.hub.dms.get(channelId)) return this.hub.dms.people(channelId)
     const guildId = (await this.hub.twin.prisma.channel.findUnique({ where: { id: channelId }, select: { guildId: true } }))?.guildId
     if (!guildId) return []
-    const members = await this.hub.twin.prisma.guildMember.findMany({ where: { guildId, user: { bot: false } }, select: { userId: true } })
+    const members = await this.hub.twin.members.list(guildId), users = await this.hub.twin.users.get(members.map((m) => m.userId))
     const out: string[] = []
-    for (const { userId } of members) if (await this.hub.access.can(userId, channelId, 0n)) out.push(userId)
+    for (const { userId } of members) if ((!among || among.has(userId)) && !users.get(userId)?.bot && await this.hub.access.can(userId, channelId, 0n)) out.push(userId)
     return out
   }
 
@@ -320,8 +320,7 @@ export class Notifications {
     const guildId = (await this.hub.twin.prisma.channel.findUnique({ where: { id: channelId }, select: { guildId: true } }))?.guildId
     if (!guildId) return []
     const readers = new Set(await this.readers(channelId))
-    const members = await this.hub.twin.prisma.guildMember.findMany({ where: { guildId, userId: { in: [...readers] } }, select: { userId: true, roles: true } })
-    return members.filter((m) => (JSON.parse(m.roles) as string[]).some((id) => roleIds.includes(id))).map((m) => m.userId)
+    return (await this.hub.twin.members.list(guildId)).filter((m) => readers.has(m.userId) && (JSON.parse(m.roles) as string[]).some((id) => roleIds.includes(id))).map((m) => m.userId)
   }
 
   // An edit is in the database before its event arrives, and some changes send none.
@@ -343,7 +342,9 @@ export class Notifications {
     const where = await this.chain(message.channel_id)
     if (!where) return
     const news = await this.news(message, where)
-    for (const userId of [...(await this.readers(message.channel_id)), ...this.hub.guests.alerted(message)]) {
+    // In a large server most people never had a device here.
+    const reachable = new Set((await this.hub.store.listDevices()).filter((d) => !d.revokedAt).map((d) => this.hub.userOf(d)))
+    for (const userId of [...(await this.readers(message.channel_id, reachable)), ...this.hub.guests.alerted(message)]) {
       const n = told.has(userId) || !this.hub.guests.tells(userId, message) ? null : await news(userId)
       if (!n) continue
       const { sent, failed } = await this.deliver(userId, where, { ...n, source: { current, check: () => this.sameMessage(message) } })

@@ -1130,9 +1130,10 @@ export class HubStore {
 
   // --- profiles
 
-  async profiles(): Promise<Record<string, Profile>> {
-    return Object.fromEntries(
-      (await this.rows('SELECT user_id, color, show_presence, show_activity, tailscale_login, status, custom_status, custom_status_expires, bio, help_in_bar FROM profiles')).map((row) => [
+  // Everybody's, for each answer that names people: read again once one of them changed.
+  async profiles(): Promise<Readonly<Record<string, Readonly<Profile>>>> {
+    return this.db.kept('profiles', ['profiles'], () => Object.fromEntries(
+      this.db.rowsNow('SELECT user_id, color, show_presence, show_activity, tailscale_login, status, custom_status, custom_status_expires, bio, help_in_bar FROM profiles').map((row) => [
         String(row['user_id']),
         {
           color: row['color'] == null ? null : Number(row['color']),
@@ -1145,7 +1146,7 @@ export class HubStore {
           helpInBar: Number(row['help_in_bar']) !== 0,
         },
       ]),
-    )
+    ))
   }
 
   async setProfile(userId: string, update: Partial<Profile>) {
@@ -1228,13 +1229,21 @@ export class HubStore {
 
   // --- notifications
 
-  async notificationSettings(userId: string): Promise<Record<string, NotificationSetting>> {
+  async notificationSettings(userId: string): Promise<Readonly<Record<string, NotificationSetting>>> {
     return this.notificationSettingsNow(userId)
   }
 
-  notificationSettingsNow(userId: string): Record<string, NotificationSetting> {
-    const rows = this.db.rowsNow('SELECT scope_id, level, muted_until FROM notification_settings WHERE user_id = ?', [userId])
-    return Object.fromEntries(rows.map((row) => [String(row['scope_id']), { level: row['level'] == null ? null : (String(row['level']) as NotificationLevel), muted_until: row['muted_until'] == null ? null : Number(row['muted_until']) }]))
+  // Asked for every reader of every message.
+  notificationSettingsNow(userId: string): Readonly<Record<string, NotificationSetting>> {
+    return this.db.kept('notification settings', ['notification_settings'], () => {
+      const people = new Map<string, Record<string, NotificationSetting>>()
+      for (const row of this.db.rowsNow('SELECT user_id, scope_id, level, muted_until FROM notification_settings')) {
+        let his = people.get(String(row['user_id']))
+        if (!his) people.set(String(row['user_id']), (his = {}))
+        his[String(row['scope_id'])] = { level: row['level'] == null ? null : (String(row['level']) as NotificationLevel), muted_until: row['muted_until'] == null ? null : Number(row['muted_until']) }
+      }
+      return people
+    }).get(userId) ?? {}
   }
 
   async setNotificationSetting(userId: string, scopeId: string, setting: NotificationSetting) {
@@ -1594,8 +1603,9 @@ export class HubStore {
     return row
   }
 
-  async listDevices(): Promise<DeviceRow[]> {
-    return (await this.rows('SELECT * FROM devices ORDER BY created_at')).map(deviceFromRow)
+  // Shared by all who ask until a device changes: not to be written to.
+  async listDevices(): Promise<readonly DeviceRow[]> {
+    return this.db.kept('devices', ['devices'], () => this.db.rowsNow('SELECT * FROM devices ORDER BY created_at').map(deviceFromRow))
   }
 
   async deviceApps(): Promise<Map<string, { version: string; build: string | null; platform: string | null; ui: DeviceUi | null; autoUpdate: boolean | null; at: number }>> {

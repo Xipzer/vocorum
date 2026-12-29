@@ -31,6 +31,9 @@ export class SqliteDb {
   // Whether the open transaction holds a write (may-write.ts).
   private wrote = false
   private emptying: ReturnType<typeof setTimeout> | null = null
+  // What reads of whole tables came to (kept), and how often each of those tables was written to since they are watched.
+  private known = new Map<string, { at: string; value: unknown }>()
+  private writes: Map<string, number> | null = null
 
   constructor(readonly file: string) {
     this.db = new DatabaseSync(file)
@@ -121,6 +124,26 @@ export class SqliteDb {
   // For a final eligibility check followed by a synchronous handoff.
   rowsNow(sql: string, args: InValue[] = []): Row[] {
     return this.prepare(sql).all(...args.map(bind)) as Row[]
+  }
+
+  /** What `read` makes of these tables, kept until a row of one of them is written, by whomever and in whatever way: SQLite itself
+   *  says so (triggers of this connection alone, nothing is added to the file). Shared with every other caller: not to be written to. */
+  kept<T>(name: string, tables: readonly string[], read: () => T): T {
+    if (!this.writes) {
+      this.writes = new Map()
+      this.db.function('table_written', (table) => { this.writes!.set(String(table), this.writes!.get(String(table))! + 1); return null })
+    }
+    for (const table of tables) if (!this.writes.has(table)) {
+      this.writes.set(table, 0)
+      for (const when of ['INSERT', 'UPDATE', 'DELETE']) this.db.exec(`CREATE TEMP TRIGGER "${table}_${when}_kept" AFTER ${when} ON main."${table}" BEGIN SELECT table_written('${table}'); END`)
+    }
+    // Another program's write to any table is known by this number alone.
+    const others = this.prepare('PRAGMA data_version').get()!['data_version'], at = [others, ...tables.map((table) => this.writes!.get(table))].join()
+    const had = this.known.get(name)
+    if (had?.at === at) return had.value as T
+    const value = read()
+    this.known.set(name, { at, value })
+    return value
   }
 
   // All statements in one transaction ('write' takes the write lock at once).
