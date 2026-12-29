@@ -155,6 +155,8 @@ for (const by of ['finger', 'mouse'] as const) test.skipIf(!behaviour)(`the arro
     await p.waitForTimeout(800)
     await p.evaluate((id) => { location.hash = `#/c/${id}` }, thread.id)
     const arrow = p.locator(by === 'finger' ? '.present-button' : '.present-bar button')
+    // It is there before the chat has slid in: pressed once it stands.
+    await arrow.click({ trial: true })
     const box = (await arrow.boundingBox())!, x = box.x + box.width / 2, y = box.y + box.height / 2
     if (by === 'mouse') { await p.mouse.move(x, y); await p.mouse.down() }
     else await arrow.evaluate((button, { x, y }) => {
