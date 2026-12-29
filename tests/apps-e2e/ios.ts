@@ -34,7 +34,7 @@ export async function launchIos({ app, link, ports, env = {}, device = process.e
     if (forward.exitCode !== null) throw new Error('the SSH forward to the Mac did not start')
     bash(`
       runtime=$(xcrun simctl list runtimes -j | /usr/bin/python3 -c "import json, sys; r = [x for x in json.load(sys.stdin)['runtimes'] if x['isAvailable'] and x['platform'] == 'iOS']; print(sorted(r, key=lambda x: x['version'])[-1]['identifier'])")
-      # A name the next run clears away, should this one be ended before it can (Max's Simulator scripts).
+      # A name the next run clears away, should this one be ended before it can.
       udid=$(xcrun simctl create "Vocorum test homes" com.apple.CoreSimulator.SimDeviceType.${device} "$runtime"); echo "$udid" > $T/udid
       xcrun simctl boot "$udid"; xcrun simctl bootstatus "$udid" -b >/dev/null
       sim_app_install "$udid" ${app} ${BUNDLE}`)

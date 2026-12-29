@@ -33,6 +33,8 @@ test('a version says its news, and a first line only where nobody wrote any', as
   const last = git('rev-parse', 'HEAD')
   commit('The alert goes as its chat is read\n\nNews: Nothing to see: the alert goes as its chat is read\nNews: none')
   expect((await history(repo, `${last}..${git('rev-parse', 'HEAD')}`)).map((r) => r.news)).toEqual([[]])
+  commit('Test: what a part of ours says\n\nNews: A page you do not have looks better')
+  commit('Words that are for everybody\n\nNot news: Test: what a part of ours says\nNews: none')
   commit('Colours come from the theme')
   commit('Tests: one less')
   const all = listed(await history(repo, `${from}..${git('rev-parse', 'HEAD')}`))

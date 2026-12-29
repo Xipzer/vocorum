@@ -67,9 +67,12 @@ export async function history(repo: string, ...range: string[]): Promise<Release
   }
   const log = await git(repo, ['log', '--format=%H%x1f%cI%x1f%s%x1f%b%x1e', ...range])
   let told = false
+  const takenBack = new Set<string>()
   return log.split('\x1e').map((entry) => entry.trim()).filter(Boolean).map((entry) => {
     const [commit = '', date = '', title = '', body = ''] = entry.split('\x1f')
-    const news = newsIn(body) ?? (told ? [] : undefined)
+    // The newest first, so what a later one takes back is known before the one that said it.
+    for (const [, said] of body.matchAll(/^Not news: *(\S.*?) *$/gm)) takenBack.add(said!)
+    const news = takenBack.has(title) ? [] : newsIn(body) ?? (told ? [] : undefined)
     told ||= news !== undefined
     return { commit, date, title, notes: bullets(body), ...(news && { news }) }
   })
@@ -77,7 +80,8 @@ export async function history(repo: string, ...range: string[]): Promise<Release
 
 // What somebody who uses the hub gets, a line for each thing: "News: …", or "Top news: …" for what matters most. Written on
 // the last commit of a piece of work, for all of it: the commits before it say nothing by themselves. "News: none" for
-// work with nothing in it to see; a line that says so of itself is none either.
+// work with nothing in it to see; a line that says so of itself is none either. "Not news: <title>" in a later commit takes back
+// what the one of that title said.
 function newsIn(body: string): News[] | undefined {
   const lines = [...body.matchAll(/^(Top news|News): *(\S.*)$/gm)]
   if (!lines.length) return undefined

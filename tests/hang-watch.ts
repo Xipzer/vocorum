@@ -1,7 +1,7 @@
 // A test file that stands still holds up all that wait for its run. One that has said nothing and used next to no
 // processor for 90 s, or runs for over six minutes in a round, is ended: its case is red as "Hung", at the line it was at,
 // with a picture of each open page, and what is left of the file is left out. The hook that says so fails too, so a round's
-// second try takes the whole file (retry-case.mjs in Max). By hand and at night the long walks go through all their cases
+// second try takes the whole file. By hand and at night the long walks go through all their cases
 // (inTurn in helpers.ts): half an hour. VOCORUM_TEST_MOST=<minutes> for a longer one, 0 for no watch.
 // A case that means to wait quietly for longer says something meanwhile: a console.log a minute is enough.
 import fs from 'node:fs'

@@ -26,8 +26,9 @@ the ability to act as the owner towards bots (which may run code on your machine
   No public CA, no certificate-transparency entries, no outbound calls.
 - **Layered human access.** A network gate (the proxy's identity header on
   loopback, or allowed networks plus an optional Tailscale identity check on
-  the private listener), then a per-device passkey that is always required. Devices are enrolled with single-use, time-limited codes
-  from the server's own CLI and can be revoked individually.
+  the private listener), then a per-device passkey. The one exception is a browser on the hub's own computer while
+  that computer is left open, as the one-line install leaves it ([Security levels](docs/security-levels.md)). Devices are
+  enrolled with single-use, time-limited codes from the server's own CLI and can be revoked individually.
 - **CSRF.** `SameSite=Strict` HttpOnly cookies, `Origin` checks on every
   mutation and WebSocket upgrade.
 - **Separation.** Bot credentials and human sessions are separate. Bots are

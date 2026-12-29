@@ -688,7 +688,7 @@ const TEXT_ONLY = 'Scheduled messages are text only. Remove the files to schedul
 // A failed send's words are back in the box; the revision they get there is stamped once it is known.
 const PUT_BACK = -2
 
-// A destination of an edition's own in place of a channel (Vocorum Max: its assistant). The box is
+// A destination of an edition's own in place of a channel. The box is
 // the same box, with its files, emoji and commands; its words and files go to `send` (attachment
 // ids, already on the hub), and `commands` follow Vocorum's in the slash list under their own `app` name. What
 // only a channel has is not offered: replies, mentions, the ways to an agent and scheduling; voice

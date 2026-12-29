@@ -39,9 +39,9 @@ const sheet = (p: Page) => p.locator(`${LAYER}:not([data-leaving]) .sheet`)
 // A row by its own words (not a row whose second line says them).
 const item = (p: Page, label: string) => sheet(p).locator('.sheet-item').filter({ has: p.locator('.sheet-item-text', { hasText: new RegExp(`^${label}$`) }) })
 
-// The channel's own page and its bell. Public main's bell opens Notifications, whose Mute Channel
-// opens the drawer of how long; Max's opens that drawer at once, as Discord's (Mute this channel),
-// with its levels behind Notification Settings. Either way, to the same two drawers.
+// The channel's own page and its bell. The bell opens Notifications, whose Mute Channel opens the drawer
+// of how long, or that drawer at once, as Discord's (Mute this channel), with its levels behind
+// Notification Settings. Either way, to the same two drawers.
 async function bell(p: Page) {
   await p.locator('.chat-header .chat-title').tap()
   await p.getByRole('button', { name: 'Notifications' }).tap()

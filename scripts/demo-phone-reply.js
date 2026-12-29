@@ -1,5 +1,5 @@
 // Phone GIF for the README: swipe a message right to left to reply, write the reply, send it.
-// Runs in the iOS app: max/scripts/native-shots-ios.sh --set theme=dark,timeFormat=24 --journey scripts/demo-phone-reply.js --film 12
+// Runs in the iOS app, in the dark theme with a clock of 24 hours, filmed for 12 seconds
 // (an async function body with places defined). The film is cut to a GIF from about 3 s in.
 // The finger is drawn into the page: a Simulator recording has none.
 (() => {

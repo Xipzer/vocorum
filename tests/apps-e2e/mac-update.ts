@@ -1,5 +1,5 @@
 // The Mac app updates itself, on a Mac reached over SSH: an older release, signed anew with the hardened
-// runtime as max/scripts/build-apps.sh signs it, runs beside the person's own app in a folder of its own,
+// runtime as a release build signs it, runs beside the person's own app in a folder of its own,
 // finds the newer release on a throwaway hub, installs it and starts again.
 //
 //   node --import tsx tests/apps-e2e/mac-update.ts --from <older Vocorum_…app.tar.gz> --release <dir> [--host mac] [--as-is]

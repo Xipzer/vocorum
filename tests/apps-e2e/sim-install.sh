@@ -1,4 +1,4 @@
-# Sourced into the shell scripts the Simulator tests run on the Mac (tests/apps-e2e and Max's Simulator
+# Sourced into the shell scripts the Simulator tests run on the Mac (tests/apps-e2e and an edition's own
 # scripts), so every install of an app in a Simulator goes through one place. The Simulator's microphone is
 # the Mac's own: no app put in a Simulator by a test may have it. Each install takes the microphone from the
 # app and reads the Simulator's own privacy store back; the run stops unless it says denied (auth_value 0).

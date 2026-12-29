@@ -309,8 +309,8 @@ final class Keyboard: NSObject {
       webview?.evaluateJavaScript("document.documentElement.dataset.kbMoving = '\(now)'", completionHandler: nil)
     }
     #if targetEnvironment(simulator)
-    // Only in a build for the Simulator, for measuring (max/scripts/ios-keyboard-record.sh in
-    // Vocorum Max): the keyboard's top at each screen frame of the move, [[ms since announced, y], ...].
+    // Only in a build for the Simulator, for measuring:
+    // the keyboard's top at each screen frame of the move, [[ms since announced, y], ...].
     // With the main thread's lateness: how long since the previous screen frame's callback (a frame the
     // main thread could not serve shows as about 33 ms or more).
     let gap = lastTick > 0 ? Int(((link.timestamp - lastTick) * 1000).rounded()) : 0

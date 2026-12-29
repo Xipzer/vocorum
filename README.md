@@ -50,8 +50,8 @@ any moment. On your phone the conversation comes along in a bubble as you move t
 you use, unless the model runs on your own computer. Until you choose one, that is a free model of
 OpenCode, the program your agents work in. Notifications pass through Apple's, Google's or your
 browser maker's service, encrypted. Your hub asks GitHub for new versions, OpenCode fetches its list
-of models, and a link you post is opened once for its preview. Which screens you use is noted on your
-hub and never leaves it; **Settings, Privacy** turns that off.
+of models, and a link you post is opened once for its preview. How you use the
+app is not noted anywhere until you turn that on in **Settings, Privacy**, and then it stays on your hub.
 [Every address, why, and how to switch it off](docs/contacts.md).
 
 **What is between your phone and your computer?** A private network that only your own devices are

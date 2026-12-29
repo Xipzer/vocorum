@@ -8,7 +8,7 @@
 // (VOCORUM_E2E_EXE) runs beside it from the test folder, and installing, updating and
 // the notification are reported as skipped: they would replace or speak as their app.
 //
-// --release is a folder as `max/scripts/build-apps.sh` or `apps/desktop/scripts/release.sh`
+// --release is a folder as `apps/desktop/scripts/release.sh`
 // writes it (release.json and the files). Linux needs tauri-driver and WebKitWebDriver
 // (VOCORUM_E2E_WEBDRIVER); Windows runs from WSL with node on Windows.
 
