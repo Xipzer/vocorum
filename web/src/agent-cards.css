@@ -48,8 +48,7 @@
   content: '';
   position: absolute;
   inset: 0 0 auto 12px;
-  height: 1px;
-  background: var(--group-line);
+  border-top: 1px solid var(--group-line);
 }
 .agent-name {
   flex: 1 1 0;

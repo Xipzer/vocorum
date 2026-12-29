@@ -281,6 +281,6 @@
 }
 /* Four lines of it, a longer one scrolls: what it prints keeps the room, and Stop under it is in sight. */
 .work-output > .work-command { max-height: 84px; color: var(--text-faint); }
-.work-command + pre { background: linear-gradient(var(--line-card) 0 0) border-box top / 100% 1px no-repeat; }
+.work-command + pre { box-shadow: 0 -1px var(--line-card); }
 /* It ends where the times do, as far from its output as from the row's foot. */
 .work-foot { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-top: 4px; }

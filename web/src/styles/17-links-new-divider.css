@@ -15,9 +15,8 @@ html[data-underline-links] .markdown a:not([class]) {
 /* Discord's: a 1px rule across the lane with a "NEW" flag at its right end, 8px from each neighbour. */
 .new-divider {
   position: relative;
-  height: 1px;
   margin: 8px 16px;
-  background: var(--new-line, var(--danger));
+  border-top: 1px solid var(--new-line, var(--danger));
 }
 .chat-history .new-divider + * {
   margin-top: 8px;
@@ -29,7 +28,7 @@ html[data-underline-links] .markdown a:not([class]) {
 .new-divider span {
   position: absolute;
   right: 0;
-  top: -6px;
+  top: -7px;
   height: 13px;
   padding: 0 4px 0 9px;
   border-radius: 0 3px 3px 0;
@@ -52,16 +51,14 @@ html[data-underline-links] .markdown a:not([class]) {
     display: flex;
     align-items: center;
     gap: 9px;
-    height: auto;
     margin-block: 16.5px 14.5px;
-    background: none;
+    border: 0;
   }
   .new-divider::before,
   .new-divider::after {
     content: '';
     flex: 1;
-    height: 1px;
-    background: var(--new-rule);
+    border-top: 1px solid var(--new-rule);
   }
   .new-divider span {
     position: static;

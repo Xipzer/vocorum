@@ -168,7 +168,7 @@
 @media (pointer: coarse) { .wait-body { --wait-row: 44px; } }
 .wait-panel[data-phone] > .wait-body { --wait-row: 48px; }
 /* The count stands under the times as their sum: the rule over it says where the rows end. */
-.wait-body::after { content: ''; position: absolute; inset: auto 1px var(--wait-foot); height: 1px; background: var(--line-card); }
+.wait-body::after { content: ''; position: absolute; inset: auto 1px var(--wait-foot); border-top: 1px solid var(--line-card); }
 /* All it holds is one list that scrolls as one. The list is as tall as it will be from its first frame, and the panel's
    moving edge shows more or less of it: only the room there is bounds it, never a height on the way. */
 .wait-view { flex: 0 1 auto; min-height: 0; overflow: clip; border-radius: 9px 9px 0 0; }
@@ -185,7 +185,7 @@
    measure, folded or open, first or last, whatever stands before it; and the heading is as tall as its button with the
    list's own room round it, the same over, under and beside it. */
 /* The line between two parts keeps off the left edge what the bar's lane keeps it off the right one. */
-.wait-section + .wait-section { border-top: 1px solid transparent; background: linear-gradient(var(--line-card) 0 0) 100% 0 / calc(100% - var(--lane)) 1px no-repeat border-box; }
+.wait-section + .wait-section { border-top: 1px solid transparent; border-image: linear-gradient(to right, transparent var(--lane), var(--line-card) 0) 1; }
 .queue-head { display: flex; align-items: center; gap: 8px; min-height: calc(var(--button-h-inline) + 2 * var(--wait-inset)); padding-inline-end: var(--wait-end); }
 .wait-heading { display: contents; font: inherit; }
 .wait-name { flex: 1; align-self: stretch; min-width: 0; display: flex; align-items: center; gap: 6px; padding-inline: 16px 8px; text-align: left; }
@@ -286,7 +286,7 @@
 .queue-empty, .queue-more { padding: 4px 16px 8px; font-size: 13px; color: var(--text-muted); }
 .queue-rows { list-style: none; margin: 0; padding: 0 var(--wait-end) 0 8px; outline: none; }
 .queue-divider { display: flex; align-items: center; gap: 8px; padding: 8px 8px 4px; font: 600 12px/16px var(--font); color: var(--text-faint); }
-.queue-divider::after { content: ''; flex: 1; height: 1px; background: var(--line-raised); }
+.queue-divider::after { content: ''; flex: 1; border-top: 1px solid var(--line-raised); }
 .queue-row { position: relative; display: flex; align-items: flex-start; gap: 8px; min-height: var(--wait-row, 32px); padding: 0 8px; border-radius: var(--wait-row-r, var(--r-inline)); }
 @media (hover: hover) {
   .queue-row:hover { background: var(--fill-menu-hover); }

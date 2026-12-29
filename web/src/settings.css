@@ -126,8 +126,7 @@
   top: 0;
   left: 8px;
   right: 8px;
-  height: 1px;
-  background: var(--settings-nav-rule, var(--line-strong));
+  border-top: 1px solid var(--settings-nav-rule, var(--line-strong));
 }
 .settings-nav-head {
   padding: 9px 8px 6px;
@@ -1357,8 +1356,7 @@ button.settings-channel.category {
   content: '';
   position: absolute;
   inset: 0 0 auto var(--words, 16px);
-  height: 1px;
-  background: var(--group-line);
+  border-top: 1px solid var(--group-line);
 }
 /* --words: where a row's words start, behind the sign, the dot or the face it begins with. */
 .settings-phone-row[data-icon] { --words: 56px; }
@@ -2080,8 +2078,7 @@ button.settings-channel.category {
     content: '';
     position: absolute;
     inset: 0 0 auto var(--words, 16px);
-    height: 1px;
-    background: var(--group-line);
+    border-top: 1px solid var(--group-line);
   }
   /* One that stands alone, not among the rows of a choice, is a card by itself. */
   :is(.field, .friend-change) > .settings-radio {
@@ -2185,9 +2182,8 @@ button.settings-channel.category {
   position: absolute;
   top: 24px;
   left: -0.5px;
-  width: 1px;
   height: 20px;
-  background: var(--line-raised);
+  border-left: 1px solid var(--line-raised);
 }
 .settings-slider-mark > span {
   position: absolute;

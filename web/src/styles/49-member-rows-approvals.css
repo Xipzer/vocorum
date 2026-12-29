@@ -47,8 +47,7 @@
   left: 56px;
   right: 0;
   top: 0;
-  height: 1px;
-  background: var(--group-line);
+  border-top: 1px solid var(--group-line);
 }
 /* A routine that is not running as usual says so beside how often: paused in a quiet pill,
    anything else (failed) in the danger colour. */

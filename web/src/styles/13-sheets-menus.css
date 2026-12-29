@@ -483,8 +483,7 @@ button.sheet-way-out:focus-visible {
   left: 56px;
   right: 0;
   top: 0;
-  height: 1px;
-  background: var(--group-line);
+  border-top: 1px solid var(--group-line);
 }
 .sheet-layer.phone .sheet-item + .sheet-item:not(:has(> svg:not(.sheet-more), > .status-icon, > .usage-ring))::before {
   left: 12px;

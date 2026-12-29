@@ -625,8 +625,7 @@ html[data-still]:where(:not([data-motion='reduce'])) .stage-ring .left {
   content: '';
   position: absolute;
   inset: 0 0 auto 56px;
-  height: 1px;
-  background: var(--group-line);
+  border-top: 1px solid var(--group-line);
 }
 .first-row > span {
   flex: 1;
@@ -899,8 +898,7 @@ form > .code-field + .first-group:not(:last-child) {
   content: '';
   position: absolute;
   inset: 0 0 auto 16px;
-  height: 1px;
-  background: var(--group-line);
+  border-top: 1px solid var(--group-line);
 }
 .first-two {
   display: grid;

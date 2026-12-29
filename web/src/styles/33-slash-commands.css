@@ -238,9 +238,8 @@
 .slash-head-rule {
   flex: none;
   align-self: stretch;
-  width: 1px;
   margin-right: 8px;
-  background: var(--composer-rule, var(--line-raised));
+  border-left: 1px solid var(--composer-rule, var(--line-raised));
 }
 /* The pills: one row, as Discord's, that scrolls sideways inside the header when they are more than
    its width (no bar, the page never moves), with 4 over and under it for a focused one's ring. A pill is as low as the

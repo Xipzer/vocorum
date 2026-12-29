@@ -97,7 +97,7 @@ html[data-walk] .tip-layer { visibility: hidden; }
   .help-more .help-row { padding-left: 14px; }
   .help-more > div, .help-groups.one > section { margin: 0; border-radius: var(--r-group); overflow: hidden; background: var(--group); }
   .help-row { position: relative; border-radius: 0; }
-  .help-row + .help-row::before { content: ''; position: absolute; left: 14px; right: 0; top: 0; height: 1px; background: var(--group-line); }
+  .help-row + .help-row::before { content: ''; position: absolute; left: 14px; right: 0; top: 0; border-top: 1px solid var(--group-line); }
   .help-show { width: 100%; }
 }
 html[data-motion='reduce'] .walk-ring::after { animation: none; }

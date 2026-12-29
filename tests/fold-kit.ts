@@ -345,7 +345,7 @@ const MOVES = `(() => {
   addEventListener('touchmove', (e) => { const t = e.touches[0]; if (from && t && Math.hypot(t.clientX - from.clientX, t.clientY - from.clientY) > 24 && on(e, '.app > .chat, .sidebar')) tell('a finger that draws a page or its list') }, { capture: true, passive: true })
 })()`
 
-type FoldOptions = { args?: string[]; /** The hub's own, where its address must be the same each time. */ port?: number; classicScrollbars?: boolean; /** Every page of this file has its motion on (`motion` of a page). */ motion?: true; /** What the hub is given besides its own. */ extensions?: HubExtensionFactory[] }
+type FoldOptions = { args?: string[]; /** The hub's own, where its address must be the same each time. */ port?: number; classicScrollbars?: boolean; /** Every page of this file has its motion on (`motion` of a page). */ motion?: true; /** What the hub is given besides its own. */ extensions?: HubExtensionFactory[]; /** Every page is a window of this many CSS pixels on a screen of this scale, drawn as such a screen does: lines and edges on whole pixels of it. (`scale` of a page enlarges the picture alone.) A browser at 125 % is both. */ glass?: { width: number; height: number; scale: number } }
 export function startFold(options: FoldOptions = {}) {
   return launchFold(startDemoBot, options)
 }
@@ -355,7 +355,7 @@ export function startEmptyFold() {
   return launchFold(async () => null, {})
 }
 
-async function launchFold<T extends Awaited<ReturnType<typeof startDemoBot>> | null>(start: (hub: Hub) => Promise<T>, { args = [], classicScrollbars = false, motion: moves, extensions, port: at = 0 }: FoldOptions) {
+async function launchFold<T extends Awaited<ReturnType<typeof startDemoBot>> | null>(start: (hub: Hub) => Promise<T>, { args = [], classicScrollbars = false, motion: moves, extensions, port: at = 0, glass }: FoldOptions) {
   const t = await startTestHub()
   await t.hub.stop()
   let hub = new Hub({ paths: t.paths, config: t.config, port: at, webDir, ...(extensions && { extensions }) })
@@ -363,7 +363,9 @@ async function launchFold<T extends Awaited<ReturnType<typeof startDemoBot>> | n
   const demo = await start(hub)
   // Headless Chromium normally hides even the hit targets of native scrollbars.
   const browser = (engine === 'webkit' ? await webkit.launch({ executablePath: webkitRun, env: webkitEnv }) : engine === 'firefox' ? await firefox.launch({ executablePath: firefoxRun }) : await chromium.launch({
-    executablePath, args,
+    executablePath,
+    // The bar over a page takes 87 of the window.
+    args: glass ? [...args, `--force-device-scale-factor=${glass.scale}`, `--window-size=${glass.width},${glass.height + 87}`] : args,
     ...(classicScrollbars && { ignoreDefaultArgs: ['--hide-scrollbars'] }),
   })) as Browser
   const origin = `http://localhost:${hub.port}`
@@ -384,13 +386,14 @@ async function launchFold<T extends Awaited<ReturnType<typeof startDemoBot>> | n
     const cookie = cookies.get(key)!
     const device = phone || (typeof size === 'object' && size.width < 768) ? 'phone' : 'tablet'
     const context = await browser.newContext({
-      viewport: size === 'desktop' ? { width: 1440, height: 900 } : phone ? { width: 390, height: 844 } : size,
+      // A size given to the page would take the screen's scale from it.
+      viewport: glass && engine === 'chromium' ? null : glass ? { width: glass.width, height: glass.height } : size === 'desktop' ? { width: 1440, height: 900 } : phone ? { width: 390, height: 844 } : size,
       ...(touch && { isMobile: engine !== 'firefox', hasTouch: true }),
       serviceWorkers: 'block',
       reducedMotion: motion === true ? 'no-preference' : 'reduce',
       extraHTTPHeaders: { 'tailscale-user-login': LOGIN },
       ...(locale && { locale }), ...(zone && { timezoneId: zone }),
-      ...(scale && { deviceScaleFactor: scale }),
+      ...((scale ?? (engine === 'webkit' && glass?.scale)) && { deviceScaleFactor: scale ?? glass!.scale }),
       ...(windows && { userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0' }),
       // The app's web view says what the device is, as his do: what the page decides by the device (no title bar
       // on a handheld, no desktop updates) is then decided as on them, not as on the test machine's Linux.

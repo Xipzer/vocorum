@@ -52,7 +52,6 @@
 .day-divider::before {
   content: '';
   flex: 1;
-  height: 1px;
 }
 
 /* A thread card: under a starter message or a "started a thread" notice. */

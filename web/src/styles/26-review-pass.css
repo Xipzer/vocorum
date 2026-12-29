@@ -192,7 +192,7 @@ html[data-side-collapsed='true'][data-rail-collapsed='true'] :is(.chat, .chat > 
 }
 .day-divider::before,
 .day-divider::after {
-  background: var(--line-strong);
+  border-top: 1px solid var(--line-strong);
 }
 /* Server name: the hover is an inset pill, not a square over the frame corner. */
 .side-title:hover {
@@ -320,7 +320,7 @@ html[data-desktop] .side-title[aria-expanded="true"] .side-title-pill > svg {
   border-top-color: var(--line-raised);
 }
 .actions-rule {
-  background: var(--line-raised);
+  border-left: 1px solid var(--line-raised);
 }
 /* Split view: a thread beside its channel, a full chat in the side panel's slot. */
 /* A window made as narrow as a phone has it as a phone has every panel: over all of it. */
@@ -356,8 +356,7 @@ html[data-desktop] .side-title[aria-expanded="true"] .side-title-pill > svg {
   left: 0;
   top: 0;
   bottom: 0;
-  width: 1px;
-  background: var(--line-strong);
+  border-left: 1px solid var(--line-strong);
   z-index: 3;
   pointer-events: none;
 }

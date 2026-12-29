@@ -197,7 +197,6 @@
 .day-divider::after {
   content: '';
   flex: 1;
-  height: 1px;
 }
 .day-divider .num {
   font-weight: 400;

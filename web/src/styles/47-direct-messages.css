@@ -21,8 +21,7 @@
 .rail-line {
   flex: none;
   width: 32px;
-  height: 1px;
-  background: var(--frame-line, var(--line-strong));
+  border-top: 1px solid var(--frame-line, var(--line-strong));
 }
 .side-title.static {
   cursor: default;

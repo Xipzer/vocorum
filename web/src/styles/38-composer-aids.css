@@ -62,8 +62,7 @@
   left: -6px;
   top: 6px;
   bottom: 6px;
-  width: 1px;
-  background: var(--line-raised);
+  border-left: 1px solid var(--line-raised);
 }
 .composer.dropping {
   box-shadow: 0 0 0 3px rgb(var(--accent-rgb) / 0.18);

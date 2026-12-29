@@ -16,9 +16,8 @@ html[data-chrome=windows] .window-tools { right: 127px; }
   position: absolute;
   right: calc(100% + 4px);
   top: 6px;
-  width: 1px;
   height: 20px;
-  background: var(--line);
+  border-left: 1px solid var(--line);
   pointer-events: none;
 }
 .window-tools, #desktop-alerts { display: flex; align-items: center; height: 32px; gap: 6px; }

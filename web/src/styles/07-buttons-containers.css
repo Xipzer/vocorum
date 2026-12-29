@@ -145,7 +145,7 @@
   margin-top: 0;
 }
 .container > .separator {
-  background: rgb(var(--tint-rgb) / 0.08);
+  border-color: rgb(var(--tint-rgb) / 0.08);
 }
 /* Its button stands at the first line, and words lower than the button in the button's middle. Where the button leaves the
    words too little room it goes under them, still at the right. */
@@ -162,12 +162,11 @@
 }
 .section > :not(.section-body) { margin-left: auto; }
 .separator {
-  height: 1px;
-  background: var(--line-strong);
+  border-top: 1px solid var(--line-strong);
   margin: 4px 0;
 }
 .separator.invisible {
-  background: transparent;
+  border-color: transparent;
 }
 .separator.large {
   margin: 12px 0;

@@ -14,7 +14,7 @@
 .changelog-more { align-self: flex-start; font: 500 14px/18px var(--font); }
 /* On a phone the row to all of it ends the card, and on its page each day has one. */
 .changelog > .settings-item { position: relative; width: auto; min-height: var(--sheet-row-h); margin: -4px -16px -16px; padding: 10px 16px; border-end-start-radius: var(--r-group); border-end-end-radius: var(--r-group); }
-.changelog > .settings-item::before { content: ''; position: absolute; inset: 0 0 auto 16px; height: 1px; background: var(--group-line); }
+.changelog > .settings-item::before { content: ''; position: absolute; inset: 0 0 auto 16px; border-top: 1px solid var(--group-line); }
 .settings-group > .changelog-lines { padding: 16px 16px 16px 36px; border-radius: var(--r-group); background: var(--group); }
 
 /* The action, its notes, one disclosure for policy, then the last report from each device. */

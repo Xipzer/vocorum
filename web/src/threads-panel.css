@@ -98,8 +98,7 @@
     left: 12px;
     right: 0;
     top: 0;
-    height: 1px;
-    background: var(--group-line);
+    border-top: 1px solid var(--group-line);
     pointer-events: none;
   }
   .side-panel .thread-group > .panel-thread:active { background: var(--active); }

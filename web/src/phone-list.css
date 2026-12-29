@@ -120,8 +120,7 @@ html:not([data-desktop]) {
     content: '';
     position: absolute;
     inset: auto 0 calc(-1 * var(--list-head-foot));
-    height: 1px;
-    background: var(--list-rule);
+    border-top: 1px solid var(--list-rule);
     pointer-events: none;
   }
   .sidebar .thread-search-tools > .search {
