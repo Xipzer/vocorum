@@ -270,6 +270,44 @@ test.skipIf(!behaviour)('Delete on a voice message the hub had, its answer lost:
   } finally { await p.context().close() }
 }, 60_000)
 
+for (const act of ['Delete', 'Retry'] as const) test.skipIf(!behaviour)(`a voice message that waits for the hub: ${act} in a menu that stood open over a few tries does it at the first press`, async () => {
+  const { p } = await open('phone')
+  try {
+    let away = false, posts = 0
+    const lines = new Set<() => Promise<void>>()
+    await p.routeWebSocket(/./, (line) => {
+      if (away) return void line.close()
+      line.connectToServer()
+      lines.add(() => line.close())
+    })
+    await p.route(/\/client\//, async (r) => {
+      if (away && r.request().method() === 'POST') posts++
+      await (away ? r.abort('connectionreset') : r.fallback())
+    })
+    await p.reload()
+    await mic(p).waitFor()
+    away = true
+    for (const close of lines) await close()
+    await handsFree(p)
+    await spoke(p, 2)
+    await p.getByRole('button', { name: 'Send voice message' }).tap()
+    const row = p.locator('.message.waiting')
+    await row.locator('.send-waiting').waitFor({ timeout: 30_000 })
+    await row.evaluate((el) => el.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 200, clientY: 200 })))
+    const item = p.locator('.sheet').getByRole('button', { name: act }).or(p.getByRole('menuitem', { name: act })).first()
+    await item.waitFor()
+    // It goes again by itself meanwhile, and is written anew each time.
+    await p.waitForTimeout(6000)
+    const before = posts
+    await item.tap()
+    if (act === 'Delete') {
+      await row.waitFor({ state: 'detached' })
+      await p.locator('.snackbar', { hasText: 'Message deleted' }).getByRole('button', { name: 'Undo' }).waitFor()
+    } else await expect.poll(() => posts, { timeout: 2000 }).toBeGreaterThan(before)
+    expect(await p.getByText('changed since it was shown').count()).toBe(0)
+  } finally { await p.context().close() }
+}, 60_000)
+
 // This WebKit has no microphone for the page.
 test.skipIf(!behaviour || engine === 'webkit')('on a computer: Escape, Undo, and the note stands in its own chat also when he has gone on', async () => {
   const p = await f.page('desktop', { theme: 'dark' })

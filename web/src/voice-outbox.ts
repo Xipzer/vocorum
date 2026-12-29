@@ -155,15 +155,16 @@ export async function noteTaken(d: VoiceDraft) {
 }
 export async function discardVoice(key: string, reviewed?: () => boolean) {
   const d = notes.get(key)?.draft
-  if (reviewed && (!d || !reviewed())) return
+  if (reviewed && (!d || !reviewed())) return false
   // A failed final save may have left only the encoder chunks. Discard
   // those in the same transaction or a reload would resurrect the note.
   const removed = await saveVoice(key, undefined, undefined, d && ownFragments(d), d && reviewed ? { draft: d, current: reviewed } : undefined)
   // Gone from the device: a try by itself that began meanwhile finds nothing there to send.
-  if (removed === false || (reviewed && !reviewed() && !notes.get(key)?.sending)) return d && reviewed ? recheck(d) : undefined
+  if (removed === false || (reviewed && !reviewed() && !notes.get(key)?.sending)) return void (d && reviewed && await recheck(d))
   if (d?.nonce) sendFeedback(d.nonce, 'cancel')
   if (d) letGo(d)
   set(key, NONE)
+  return true
 }
 
 const notDeleted = () => store.fail('Could not delete this voice note. Try again.')
@@ -845,14 +846,17 @@ if (typeof window !== 'undefined') {
     if (!d || m.author.id !== store.data.state?.me.id || m.local_voice?.url !== urls.get(d.key) || deliveryOf(m) !== d.delivery || m.local_failed !== d.failed) return null
     // A row or an open sheet may outlive this take and this login.
     const owner = voiceOwner(d.key)
-    const reviewed = () => {
+    // The take he sees, as this window's own tries have left it since: at each the note is written anew. One that came from
+    // elsewhere has another recording at its row (`offer`).
+    const shown = urls.get(d.key)
+    const standing = () => {
       const note = notes.get(d.key)
-      return owner() && note?.draft === d && !note.sending && !seen.has(d.key)
+      return owner() && urls.get(d.key) === shown && note?.draft && note.draft.nonce === d.nonce && !note.sending && !seen.has(d.key) ? note.draft : undefined
     }
     // A newly opened window can see the durable row of a send in progress.
     // One the hub has sent asks for its message instead.
     // Under a name of its own, as one taken back (uploads.ts): the hub was told to take nothing under this one.
-    const undo = () => {
+    const undo = (d: VoiceDraft) => {
       const box = voiceBox(d.key), again = String(BigInt(d.nonce!) + 1n), key = heldKey(box, again), { blob, name, meta, words, start } = d
       store.notice('Message deleted', { label: 'Undo', run: () => {
         if (owner()) void sentThere(d, true).then((sent) => {
@@ -862,19 +866,21 @@ if (typeof window !== 'undefined') {
         }).catch(store.failed)
       } })
     }
-    const discard = async () => {
-      if (await sentThere(d)) return void deliverVoice(d)
-      await discardVoice(d.key, reviewed)
-      if (notes.get(d.key)?.draft !== d) undo()
-    }, shown = urls.get(d.key)
+    const discard = async (now: VoiceDraft) => {
+      if (await sentThere(now)) return void deliverVoice(now)
+      // A try can have begun while the hub was asked.
+      if (standing() !== now) return void recheck(now)
+      if (await discardVoice(d.key, () => standing() === now)) undo(now)
+    }
     return {
-      ...(!d.final && { retry: () => { void (reviewed() ? deliverVoice(d) : recheck(d)) } }),
+      ...(!d.final && { retry: () => { const now = standing(); void (now ? deliverVoice(now) : recheck(d)) } }),
       discard: () => {
         const going = owner() && urls.get(d.key) === shown ? stops.get(d.key) : undefined
-        if (going) { going(); return undo() }
-        if (!reviewed()) return void recheck(d)
+        if (going) { going(); return undo(notes.get(d.key)?.draft ?? d) }
+        const now = standing()
+        if (!now) return void recheck(d)
         const locks = navigator.locks
-        void (locks ? locks.request(`vocorum-voice:${d.key}`, { ifAvailable: true }, lock => lock ? discard() : store.fail('This voice note is being sent from another window.')) : discard()).catch(notDeleted)
+        void (locks ? locks.request(`vocorum-voice:${d.key}`, { ifAvailable: true }, lock => lock ? discard(now) : store.fail('This voice note is being sent from another window.')) : discard(now)).catch(notDeleted)
       },
       ...(!d.final && { more: [{ label: 'Save Audio', icon: 'download', run: () => { if (owner()) saveAudio(d) } }] }),
     }
