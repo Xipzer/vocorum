@@ -233,7 +233,8 @@ fn soon_up(label: &str) -> bool {
   open <= here && rate.is_some_and(|rate| away + missing(label) as f64 / rate < LONG - SPARE.as_secs_f64())
 }
 
-/// When iOS may begin these. Reckoned once for all of a hub: they share its line, and iOS asks once.
+/// When iOS may begin these, which it is about to be given: what it has already begins as it was told. Reckoned once for all of a
+/// hub: they share its line, and iOS asks once.
 fn reckon(these: &[Arc<Up>]) {
   let mut soon = HashMap::new();
   for up in these {
@@ -298,6 +299,11 @@ impl Up {
     }
     self.hand(true);
     system::go(&self.name);
+  }
+
+  /// Whether iOS is to be asked for it in this leaving. True once: whoever hears it does that.
+  fn is_to_go(&self, leaving: u64) -> bool {
+    self.lacks() > 0 && self.tried.swap(leaving, Ordering::SeqCst) != leaving
   }
 
   fn begins_in(&self) -> u64 {
@@ -532,6 +538,10 @@ impl Going {
       up.given.store(true, Ordering::SeqCst);
       up.tried.store(before.tried.load(Ordering::SeqCst), Ordering::SeqCst);
       up.handed.store(before.handed.load(Ordering::SeqCst), Ordering::SeqCst);
+      up.goes.store(before.goes.load(Ordering::SeqCst), Ordering::SeqCst);
+      up.begins.store(before.begins.load(Ordering::SeqCst), Ordering::SeqCst);
+      let stopped = *locked(At::Stopped, &before.stopped);
+      *locked(At::Stopped, &up.stopped) = stopped;
     }
     stands(&up);
     Going(up)
@@ -1101,15 +1111,15 @@ fn stands(up: &Arc<Up>) {
     if sleeping() {
       up.hand(true);
     }
-    reckon(std::slice::from_ref(up));
-    give_now(up, LEAVINGS.load(Ordering::SeqCst));
+    give_now(std::slice::from_ref(up), LEAVINGS.load(Ordering::SeqCst));
   }
 }
 
-/// Once in a leaving.
-fn give_now(up: &Arc<Up>, leaving: u64) {
-  if up.have.load(Ordering::SeqCst) < up.size && up.tried.swap(leaving, Ordering::SeqCst) != leaving {
-    let (up, gives) = (up.clone(), Counted::new(&GIVES));
+fn give_now(these: &[Arc<Up>], leaving: u64) {
+  let these: Vec<_> = these.iter().filter(|up| up.is_to_go(leaving)).cloned().collect();
+  reckon(&these);
+  for up in these {
+    let gives = Counted::new(&GIVES);
     tauri::async_runtime::spawn(async move {
       give(&up, leaving, false).await;
       drop(gives);
@@ -1123,8 +1133,7 @@ fn give_now(up: &Arc<Up>, leaving: u64) {
 fn give_all(leaving: u64) {
   let (start, most) = (Instant::now(), Duration::from_millis(if BEGINS.load(Ordering::SeqCst) > 0 { 500 } else { 150 }));
   let here: Vec<_> = ups().values().filter(|up| !earlier_ones().contains(&up.name)).cloned().collect();
-  reckon(&here);
-  here.iter().for_each(|up| give_now(up, leaving));
+  give_now(&here, leaving);
   while GIVES.load(Ordering::SeqCst) + BEGINS.load(Ordering::SeqCst) > 0 && start.elapsed() < most {
     std::thread::sleep(Duration::from_millis(1));
   }
@@ -1177,7 +1186,7 @@ async fn awake() {
     while AWAY.load(Ordering::SeqCst) && !sleeping() {
       // Asked first: a file that becomes whole after this is found below or in the next round.
       let (more, leaving) = (more(), LEAVINGS.load(Ordering::SeqCst));
-      let going: Vec<_> = ups().values().filter(|up| up.have.load(Ordering::SeqCst) < up.size && !earlier_ones().contains(&up.name) && up.tried.swap(leaving, Ordering::SeqCst) != leaving).cloned().collect();
+      let going: Vec<_> = ups().values().filter(|up| !earlier_ones().contains(&up.name) && up.is_to_go(leaving)).cloned().collect();
       reckon(&going);
       futures_util::future::join_all(going.iter().map(|up| give(up, leaving, false))).await;
       if !more && GONE.load(Ordering::SeqCst) {
@@ -3521,6 +3530,49 @@ mod tests {
       }
       back();
     }
+  }
+
+  #[tokio::test(flavor = "multi_thread")]
+  async fn another_try_in_the_same_leaving_knows_when_ios_may_begin() {
+    let _one = alone().await;
+    // The line is another one as the next try begins, but iOS has what it was given with the first.
+    for (name, first, then, begins) in [("again-late", 22.0, 60.0, AFTER_STOP), ("again-soon", 60.0, 22.0, FROM_IOS)] {
+      system::SAID.lock().unwrap().clear();
+      let hub = Weak::new(name);
+      let runs = under_way_with(&hub).await;
+      takes(&hub, first, 5);
+      puts_away().await;
+      let one = ups().get(&hub.up()).cloned().unwrap();
+      hub.end("u", true);
+      done(runs).await.unwrap_err();
+      takes(&hub, then, 5);
+      let runs = hub.try_it("next");
+      within(3, || ups().get(&hub.up()).is_some_and(|now| !Arc::ptr_eq(now, &one))).await;
+      tokio::time::sleep(Duration::from_millis(200)).await;
+      let next = ups().get(&hub.up()).cloned().unwrap();
+      assert_eq!((next.begins.load(Ordering::SeqCst), begin().len()), (begins, 1), "{name}: {:?}", said());
+      hub.0.most.store(usize::MAX, Ordering::SeqCst);
+      done(runs).await.unwrap();
+      back();
+    }
+  }
+
+  /// The hub was just naming the next try as iOS asked for the one before.
+  #[tokio::test]
+  async fn another_try_knows_that_ios_was_let_go_and_what_was_left_then() {
+    let _one = alone().await;
+    let first = film("again u");
+    leaves();
+    gone();
+    first.0.given.store(true, Ordering::SeqCst);
+    first.0.lets_go();
+    let line = told("again u", "status 0".into());
+    assert!(line.contains("left at the stop"), "{line}");
+    let next = film("again u");
+    assert_eq!(told("again u", "status 0".into()), line);
+    // The end of an early one does not bring it back to the app beside iOS.
+    early("again u", News::Over(0, String::new()));
+    assert!(next.0.handed.load(Ordering::SeqCst), "{:?}", said());
   }
 
   #[tokio::test(flavor = "multi_thread")]
