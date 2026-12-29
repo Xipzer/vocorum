@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { moment } from '../web/src/plans.ts'
 import { cronLabel } from '../web/src/remind.ts'
 import { cadence } from '../web/src/schedule-words.ts'
-import { saveTimeFormat } from '../web/src/time-format.ts'
+import { dayMonth, saveTimeFormat } from '../web/src/time-format.ts'
 
 // Times read in 24-hour here; the 12-hour test sets its own.
 beforeEach(() => { saveTimeFormat('24'); vi.useFakeTimers({ toFake: ['Date'], now: Date.UTC(2026, 11, 1, 12) }) })
@@ -52,9 +52,9 @@ test('cadence: the hours and the day are those of this device, at the run they a
 })
 
 test('cadence: a one-off, and the hub’s own crons in this device’s time', () => {
-  expect(cadence(`at ${new Date(2026, 11, 2, 14, 0).toISOString()}`)).toBe('Once, 2 Dec 14:00')
-  // The same day of the next year is said with it.
-  expect(cadence(`at ${new Date(2027, 11, 2, 14, 0).toISOString()}`)).toBe('Once, 2 Dec 2027 14:00')
+  expect(cadence(`at ${new Date(2026, 11, 2, 14, 0).toISOString()}`)).toBe(`Once, ${dayMonth(new Date(2026, 11, 2))} 14:00`)
+  // The day as this device orders it, like the reminders beside it; that of the next year is said with it.
+  expect(cadence(`at ${new Date(2027, 11, 2, 14, 0).toISOString()}`)).toBe(`Once, ${dayMonth(new Date(2027, 11, 2))} 14:00`)
   expect(cadence('0 9 * * 1', '', SUMMER)).toBe('Mondays at 09:00')
 })
 
@@ -62,7 +62,7 @@ test('cadence: in 12-hour time when that is the time format chosen', () => {
   saveTimeFormat('12')
   expect(winter('0 9 * * 1 (UTC)')).toMatch(/^Mondays at 9:00\sAM$/)
   expect(winter('0 9,17 * * * (UTC)')).toMatch(/^Every day at 9:00\sAM and 5:00\sPM$/)
-  expect(cadence(`at ${new Date(2026, 11, 2, 14, 0).toISOString()}`)).toMatch(/^Once, 2 Dec 2:00\s?PM$/i)
+  expect(cadence(`at ${new Date(2026, 11, 2, 14, 0).toISOString()}`)).toMatch(new RegExp(`^Once, ${dayMonth(new Date(2026, 11, 2))} 2:00\\s?PM$`, 'i'))
 })
 
 test('a repeat made in another zone is said with the days it falls on here', () => {
