@@ -22,7 +22,7 @@ const STATE = 'a-made-up-state'
 /** What may stand in no file and no log. */
 export const SECRET = `${STATE}|CODE-ONE|CODE-TWO|maker\\.example`
 
-type Maker = { port: number; visits: string[]; again: boolean[]; approves(): void; close(): void }
+export type Maker = { port: number; visits: string[]; again: boolean[]; approves(): void; close(): void }
 /** The maker, with the hub's certificate. With `says` in the address it answers at once, else when it `approves` the last one. */
 export async function makerAt(files: { key: string; cert: string }): Promise<Maker> {
   const visits: string[] = [], again: boolean[] = []
@@ -46,7 +46,7 @@ export async function makerAt(files: { key: string; cert: string }): Promise<Mak
 
 // Not asked for here: the app may be on another computer, and one that listened a moment ago is not free at once everywhere.
 const used = new Set<number>()
-const newPort = () => { for (;;) { const port = 20_000 + Math.floor(Math.random() * 12_000); if (!used.has(port)) { used.add(port); return port } } }
+export const newPort = () => { for (;;) { const port = 20_000 + Math.floor(Math.random() * 12_000); if (!used.has(port)) { used.add(port); return port } } }
 const page = (port: number, { state = STATE, says }: { state?: string; says?: string } = {}) => `https://maker.example/authorize?${new URLSearchParams({ response_type: 'code', redirect_uri: `http://127.0.0.1:${port}/auth/callback`, state, ...(says ? { says } : {}) })}`
 
 /** He goes to another app, or presses the side button, and comes back. */

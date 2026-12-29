@@ -30,7 +30,11 @@ final class Hand: XCTestCase {
     }
     let banner = { (words: String) in
       let one = screen.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", words)).firstMatch
-      if one.waitForExistence(timeout: 20) { one.tap() } else { saw("banner", "none") }
+      guard one.waitForExistence(timeout: 20) else { return saw("banner", "none") }
+      let what = "\(one.elementType.rawValue) \(one.frame) \(one.isHittable ? "free" : "covered") \(one.label)", before = XCUIScreen.main.screenshot()
+      one.tap()
+      saw("banner", what)
+      try? before.pngRepresentation.write(to: folder.appendingPathComponent("banner-before.png"))
     }
     let allow = {
       let yes = screen.alerts.buttons["Allow"].firstMatch

@@ -3,7 +3,7 @@
 // whatever happens with the other; nothing of one shows, is stored or alerts at the other; a page he left draws nothing.
 // The app is a debug build with `--features two-hubs`: the pages are asked through e2e.rs, which only such a build has.
 //
-//   node --import tsx tests/apps-e2e/homes.ts --platform linux|windows|mac|ios --app <the app's program; for the Mac and iOS its .app on that Mac> [--older <program>] [--ui: by the buttons he sees, homes-ui.ts] [--window: his window closed and opened, homes-window.ts] [--only <words of its checks>] [--over: Linux, alerts whose cause is over, homes-over.ts] [--pages: Linux, each hub's own signed page, homes-pages.ts] [--sign-in: an AI maker's sign-in page, homes-sign-in.ts] [--calls: the page's calls to the app, homes-calls.ts] [--away: iOS, files that go on with the app away, homes-away.ts; with --box only those through the page's own message box] [--left: iOS, he leaves within a second of Send, homes-left.ts]
+//   node --import tsx tests/apps-e2e/homes.ts --platform linux|windows|mac|ios --app <the app's program; for the Mac and iOS its .app on that Mac> [--older <program>] [--ui: by the buttons he sees, homes-ui.ts] [--window: his window closed and opened, homes-window.ts] [--only <words of its checks>] [--over: Linux, alerts whose cause is over, homes-over.ts] [--pages: Linux, each hub's own signed page, homes-pages.ts] [--sign-in: an AI maker's sign-in page, homes-sign-in.ts] [--calls: the page's calls to the app, homes-calls.ts] [--away: iOS, files that go on with the app away, homes-away.ts; with --box only those through the page's own message box] [--left: iOS, he leaves within a second of Send, homes-left.ts] [--sign-in-all: the same by the window he sees, homes-sign-in-all.ts] [--login-alert: iOS, an alert about a login pressed, homes-login-alert.ts]
 
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
@@ -45,6 +45,7 @@ async function serve(paths: HubPaths, token: string) {
   return {
     hub,
     pages,
+    token,
     cert: listener.files.cert,
     files: listener.files,
     // Its name in a link (lib.rs open_link).
@@ -85,7 +86,7 @@ const A = await serve(t.paths, token), B = await serve(hubPaths(second), token)
 const KIT = `window.__t ??= (() => { const t = { born: Date.now(), frames: 0 }; const beat = () => { t.frames++; requestAnimationFrame(beat) }; beat(); return t })()`
 export type Page = 'own' | 'further'
 type Seen = { born: number; frames: number; size: [number, number]; seen: string; text: string }
-let run!: Pick<AppRun, 'stop' | 'notified' | 'losePage' | 'press' | 'stands' | 'crash'> & { ask(n: number, script: string): Promise<string | null>; sh(script: string): string; listed?(): number | 'locked' }
+let run!: Pick<AppRun, 'stop' | 'notified' | 'losePage' | 'press' | 'stands' | 'crash' | 'screenshot'> & { ask(n: number, script: string): Promise<string | null>; sh(script: string): string; listed?(): number | 'locked' }
 let asked = 0
 async function on<T>(page: Page | 'app' | 'close' | 'link' | 'rested' | 'leave' | 'face' | 'tray' | 'windows' | 'keys', expression: string): Promise<T | null> {
   const n = ++asked
@@ -125,7 +126,7 @@ const doorOf = (dir: string) => ({
 let profile: string | undefined
 // --away: his hub is far away, a file takes its time.
 const slow = process.argv.includes('--away') || process.argv.includes('--left') ? await (await import('./homes-away.ts')).slowed(beside?.real ?? A.ports[0]!, beside?.said) : 0
-const makers = process.argv.includes('--sign-in') ? await import('./homes-sign-in.ts') : null
+const makers = process.argv.includes('--sign-in') || process.argv.includes('--sign-in-all') ? await import('./homes-sign-in.ts') : null
 const browser = makers && linux ? makers.browserIn(fs.mkdtempSync(path.join(os.tmpdir(), 'browser-'))) : null
 const maker = makers && ios ? await makers.makerAt(A.files) : null
 const callsOf = process.argv.includes('--calls') ? await import('./homes-calls.ts') : null
@@ -136,7 +137,7 @@ let door = ''
 async function open(again = false, pressed?: string) {
   const link = again ? '' : await A.link('of A')
   if (mac) { run = { ...(await mac.launchMac({ app, link, ports: [...[A, B].flatMap((side) => side.ports), ...(still ? [still.port] : [])] })), notified: async () => false }; return }
-  if (ios) { run = { ...(await ios.launchIos({ app, link, ports: [...(slow ? [[A.ports[0]!, slow] as [number, number], ...A.ports.slice(1)] : A.ports), ...B.ports, ...(maker ? [maker.port] : []), ...(still ? [still.port] : [])], env: maker ? { VOCORUM_E2E_MAKER: String(maker.port) } : {} })), notified: async () => false }; return }
+  if (ios) { run = { ...(await ios.launchIos({ app, link, ports: [...(slow ? [[A.ports[0]!, slow] as [number, number], ...A.ports.slice(1)] : A.ports), ...B.ports, ...(maker ? [maker.port] : []), ...(still ? [still.port] : [])], env: maker ? { VOCORUM_E2E_MAKER: String(maker.port) } : process.argv.includes('--login-alert') ? { VOCORUM_E2E_ALERTS: '' } : {} })), notified: async () => false }; return }
   if (win && !again) await win.waitForEnrolment(link, A.cert)
   const dir = fs.mkdtempSync(path.join(win ? win.folder() : os.tmpdir(), 'door-'))
   door = dir
@@ -155,6 +156,8 @@ const phoneOf = ({ HAND, startHand }: typeof import('./ios-hand.ts')) => {
   const press = () => run.sh(`touch ${HAND}/asks/press`)
   const locked = () => run.sh('xcrun simctl spawn "$udid" notifyutil -g com.apple.springboard.lockstate').endsWith(' 1')
   return {
+    does: (what: string, words: string) => run.sh(`printf '%s' '${words}' > ${HAND}/${what}.new; mv ${HAND}/${what}.new ${HAND}/asks/${what}`),
+    saw: () => run.sh(`cat ${HAND}/asks/*.txt 2>/dev/null || true`),
     ready: async () => { startHand((script) => run.sh(script), process.env['VOCORUM_E2E_MAC'] ?? 'mac'); await until('the hand', () => run.sh(`ls ${HAND}/asks`).includes('ready'), 180) },
     leaves: async (locks: boolean) => {
       if (!locks) return void run.sh('xcrun simctl launch "$udid" com.apple.Preferences >/dev/null')
@@ -167,6 +170,15 @@ const phoneOf = ({ HAND, startHand }: typeof import('./ios-hand.ts')) => {
     },
     done: () => run.sh(`rm -rf ${HAND}`),
   }
+}
+/** On the Mac beside the Simulator, else in the folder VOCORUM_E2E_SHOTS: from an app that cannot be photographed, its page as it stands. */
+const picture = async (name: string) => {
+  if (ios) return run.sh(`mkdir -p "$HOME/vocorum-staging.noindex/probes/sign-in-shots"; xcrun simctl io "$udid" screenshot --type=png "$HOME/vocorum-staging.noindex/probes/sign-in-shots/${pad ? 'ipad' : 'iphone'}-${name}.png" >/dev/null 2>&1`)
+  const to = process.env['VOCORUM_E2E_SHOTS']
+  if (!to) return
+  fs.mkdirSync(to, { recursive: true })
+  if (run.screenshot) fs.writeFileSync(path.join(to, `${name}.png`), await run.screenshot())
+  else fs.writeFileSync(path.join(to, `${name}.html`), (await on<string>('own', `(document.querySelectorAll('input').forEach((i) => i.setAttribute('value', i.value)), '<!doctype html>' + document.documentElement.outerHTML)`))!)
 }
 const signedIn = () => until('his own hub signed in', async () => (await state('own'))?.text.includes('work'), 60)
 
@@ -197,19 +209,24 @@ try {
   else if (process.argv.includes('--pages')) await (await import('./homes-pages.ts')).pages({ ...kit, again: async () => { await run.stop(); await open(true); await signedIn() } }, { key: arg('key')!, dist: arg('dist')! })
   else if (process.argv.includes('--over')) await (await import('./homes-over.ts')).over(kit)
   else if (callsOf) await callsOf.calls({ at: still!, ask: (expression) => on('own', expression), ready: signedIn, check, until, sleep })
-  else if (makers) await makers.signIn({ ...kit, maker, logOut,
-    opened: () => {
-      if (browser) return browser.opened()
-      if (maker) return maker.visits
-      const file = `${door}/opened`
-      return (mac ? run.sh('cat ../door/opened 2>/dev/null || true') : fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '').split('\n').map((line) => line.trim()).filter(Boolean)
-    },
-    curl: ios || mac ? ['ssh', '-o', 'BatchMode=yes', process.env['VOCORUM_E2E_MAC'] ?? 'mac', 'curl'] : win ? ['/mnt/c/Windows/System32/curl.exe'] : ['curl'],
-    trust: () => run.sh(`umask 077; printf '%s' '${fs.readFileSync(A.files.caCert, 'utf8')}' > ca.pem; xcrun simctl keychain "$udid" add-root-cert ca.pem`),
-    hands: pad ? await ios!.handsIos() : null,
-    phone: ios && !pad ? phoneOf(await import('./ios-hand.ts')) : null,
-    picture: (name) => run.sh(`mkdir -p "$HOME/vocorum-staging.noindex/probes/sign-in-shots"; xcrun simctl io "$udid" screenshot --type=png "$HOME/vocorum-staging.noindex/probes/sign-in-shots/${pad ? 'ipad' : 'iphone'}-${name}.png" >/dev/null 2>&1`),
-    written: () => run.sh(`ls; cat ../driver.log ../app.log 2>/dev/null || true; ${ios ? `${ios.IOS_SAID('--last 20m')} || true; ` : ''}grep -rahoE '${makers.SECRET}' ${ios ? 'config/ "$data/Library/Caches" "$data/tmp"' : '.'} 2>/dev/null || true`) })
+  else if (makers) {
+    const browsers = {
+      maker,
+      opened: () => {
+        if (browser) return browser.opened()
+        if (maker) return maker.visits
+        const file = `${door}/opened`
+        return (mac ? run.sh('cat ../door/opened 2>/dev/null || true') : fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '').split('\n').map((line) => line.trim()).filter(Boolean)
+      },
+      curl: ios || mac ? ['ssh', '-o', 'BatchMode=yes', process.env['VOCORUM_E2E_MAC'] ?? 'mac', 'curl'] : win ? ['/mnt/c/Windows/System32/curl.exe'] : ['curl'],
+      trust: () => run.sh(`umask 077; printf '%s' '${fs.readFileSync(A.files.caCert, 'utf8')}' > ca.pem; xcrun simctl keychain "$udid" add-root-cert ca.pem`),
+      written: () => run.sh(`ls; cat ../driver.log ../app.log 2>/dev/null || true; ${ios ? `${ios.IOS_SAID('--last 20m')} || true; ` : ''}grep -rahoE '${makers.SECRET}' ${ios ? 'config/ "$data/Library/Caches" "$data/tmp"' : '.'} 2>/dev/null || true`),
+    }
+    if (process.argv.includes('--sign-in-all')) await (await import('./homes-sign-in-all.ts')).signInAll({ ...kit, ...browsers, picture, secret: makers.SECRET, finger: ios ? await ios.handsIos().then((hands) => () => hands('testDone')) : null })
+    else await makers.signIn({ ...kit, ...browsers, picture, logOut,
+      hands: pad ? await ios!.handsIos() : null,
+      phone: ios && !pad ? phoneOf(await import('./ios-hand.ts')) : null })
+  } else if (process.argv.includes('--login-alert')) await (await import('./homes-login-alert.ts')).loginAlert({ ...kit, picture, hand: phoneOf(await import('./ios-hand.ts')), sh: (script) => run.sh(script) })
   else if (process.argv.includes('--left')) await (await import('./homes-left.ts')).left(kit, (script) => run.sh(script))
   else if (slow) await (await import('./homes-away.ts')).away(kit, (script) => run.sh(script))
   else {

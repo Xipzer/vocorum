@@ -15,8 +15,11 @@ final class Strokes: XCTestCase {
   func testDone() {
     XCTAssertTrue(app.wait(for: .runningForeground, timeout: 20))
     for name in ["Done", "Close"] where app.buttons[name].firstMatch.waitForExistence(timeout: 5) {
-      app.buttons[name].firstMatch.tap()
-      print("\nPRESSED \(name)")
+      // The app's own page beneath may have a button of that name too, drawn for a screen reader alone: a point wide.
+      let all = app.buttons.matching(identifier: name).allElementsBoundByIndex, free = all.filter { $0.isHittable && $0.frame.width >= 20 }
+      print("\nPRESSED \(name): \(all.map { "\($0.frame) \(free.contains($0) ? "free" : "covered")" })")
+      guard let one = free.first else { continue }
+      one.tap()
       return Thread.sleep(forTimeInterval: 2)
     }
   }
