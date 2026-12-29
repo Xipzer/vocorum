@@ -124,6 +124,19 @@ test('words inside a card name him too, his own call does not wait for him, a bo
   expect(counts({ ...card, board_carrier: true }, '31', [], null)).toBe(false)
 })
 
+test('a run that failed calls on the closed app until he has read its end, on any device', async () => {
+  const chat = await channel('broken-errand')
+  const end = (await say(sam, chat, 'It stopped')).id
+  await settle()
+  const things = vi.spyOn(t.hub.sessions, 'list').mockImplementation(() => [{ id: chat, state: 'failed', since: 'a', lastMessageId: end, ask: null }] as Json)
+  const before = app.numbers.at(-1) ?? 0
+  t.hub.events.send('SESSION_STATE', { id: chat, state: 'failed' }, { hubOwner: true })
+  await waitFor(() => app.numbers.at(-1) === before + 1)
+  await owner.fetch('/client/read', { method: 'PUT', json: { read: { [chat]: end } } })
+  await waitFor(() => app.numbers.at(-1) === before)
+  things.mockRestore()
+})
+
 test('beside his chats the closed app goes on with what its page counted', async () => {
   const asks: Json[] = [{ id: '501', state: 'waiting', since: 'a', ask: null }, { id: '502', state: 'waiting', since: 'a', ask: null }]
   const things = vi.spyOn(t.hub.sessions, 'list').mockImplementation(() => asks)

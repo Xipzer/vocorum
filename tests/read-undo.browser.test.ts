@@ -73,7 +73,10 @@ test.skipIf(!behaviour)('a computer: a whole server read by one press comes back
     }
     await all()
     await undo(p).waitFor()
-    // The card of the message that just came stands at the same corner, and leaves the Undo free.
+    // The card of a message that has just come stands at the same corner, and leaves the Undo free. (Those of what was read are gone.)
+    await expect.poll(() => p.locator('.notice').count()).toBe(0)
+    await ask((await f.demo.kimaki.guild.channels.create({ name: 'yew', type: ChannelType.GuildText })) as TextChannel, 'clip the yew')
+    await p.locator('.notice').waitFor()
     const card = await p.locator('.notice').boundingBox(), bar = (await p.locator('.snackbar').boundingBox())!
     expect(card && card.y + card.height <= bar.y, `${JSON.stringify(card)} over ${JSON.stringify(bar)}`).toBe(true)
     await shot(p, 'computer')
@@ -144,3 +147,27 @@ test.skipIf(!behaviour)('a computer: a channel read for its thread, and written 
     expect(await unread(p, 'acorn')).toBe(false)
   } finally { await p.context().close() }
 }, 60_000)
+
+test.skipIf(!behaviour)('a run that failed: read, it leaves the bell; Undo of Mark All as Read and Mark Unread bring it back', async () => {
+  const p = await computer(), other = await computer()
+  const bell = (w: Page) => w.locator('.inbox-button').first().getAttribute('aria-label')
+  try {
+    const run = await f.demo.kimaki.threads.create({ name: 'Broken errand' })
+    await say(run as never, 'Working')
+    const before = await bell(p)
+    await say(run as never, '**Error** the model stopped answering')
+    for (const w of [p, other]) await expect.poll(() => bell(w)).not.toBe(before)
+    const after = await bell(p)
+    await p.locator('.inbox-button').first().click()
+    await p.locator('.inbox-panel').getByRole('button', { name: 'Mark all read' }).click()
+    await undo(p).waitFor()
+    for (const w of [p, other]) await expect.poll(() => bell(w)).not.toBe(after)
+    await undo(p).click()
+    for (const w of [p, other]) await expect.poll(() => bell(w)).toBe(after)
+    await p.keyboard.press('Escape')
+    await press(p, 'Broken errand', 'Mark As Read')
+    for (const w of [p, other]) await expect.poll(() => bell(w)).toBe(before)
+    await press(p, 'Broken errand', 'Mark Unread')
+    for (const w of [p, other]) await expect.poll(() => bell(w)).toBe(after)
+  } finally { await p.context().close(); await other.context().close() }
+}, 90_000)

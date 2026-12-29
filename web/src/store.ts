@@ -5586,6 +5586,8 @@ export function sessionCounts(sessions: Record<string, SessionSummary>): Counts 
   }
   return c
 }
+/** He has read as far as its last message. */
+export const runRead = (s: Pick<SessionSummary, 'id' | 'lastMessageId'>, seen: Record<string, string>) => Boolean(s.lastMessageId && seen[s.id]) && !snowflakeGt(s.lastMessageId, seen[s.id])
 // What his agents' work brings all day, and nothing but the page shows (Store.endsLater).
 const UNSEEN_MS = 60_000
 const UNSEEN = new Set(['MESSAGE_CREATE', 'MESSAGE_UPDATE', 'MESSAGE_ACK', 'MESSAGE_DELIVERY', 'SERVICES_CHANGED', 'SESSION_STATE', 'THREAD_QUEUE', 'THREAD_COUNT',
@@ -5594,9 +5596,11 @@ const nobodySees = () => typeof document !== 'undefined' && document.hidden
 // The tab's title names the chat he has open, and a tab behind another still shows it.
 const renamed = (before: Data, now: Data, id: string) => byId(before.state?.threads ?? [], id)?.name !== byId(now.state?.threads ?? [], id)?.name
 const needsHim = (s: SessionSummary | undefined) => s?.state === 'waiting' || s?.state === 'failed'
+const failedRead = (d: Data, id: string) => d.sessions[id]?.state === 'failed' && runRead(d.sessions[id]!, d.seen)
 function iconMoved(before: Data, now: Data) {
   if (before.mentions !== now.mentions && mentionTotal(before.mentions) !== mentionTotal(now.mentions)) return true
   if (before.requests !== now.requests || before.reminders !== now.reminders || before.state?.inbox_alerts !== now.state?.inbox_alerts) return true
+  if (before.seen !== now.seen) for (const id of sessionCounts(now.sessions).needs) if (failedRead(before, id) !== failedRead(now, id)) return true
   if (before.sessions === now.sessions) return false
   for (const id in now.sessions) if (now.sessions[id] !== before.sessions[id] && (needsHim(now.sessions[id]) || needsHim(before.sessions[id]))) return true
   for (const id in before.sessions) if (!now.sessions[id] && needsHim(before.sessions[id])) return true

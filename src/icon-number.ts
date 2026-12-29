@@ -243,11 +243,12 @@ export class IconNumbers {
   // What waits for him beside his chats, as the page counts it (App.tsx useInboxCount).
   private async things(userId: string): Promise<Thing[]> {
     const { sessions, access, workspace, store, requests, planUsage } = this.hub
-    const { listed } = await access.view(userId)
+    const { listed } = await access.view(userId), read = await store.readState(userId)
     const things: Thing[] = []
     for (const s of sessions.list()) if (listed.has(s.id)) {
       if (s.state === 'waiting') things.push({ thread: s.id, key: `asks ${s.id} ${s.ask?.messageId ?? s.since}` })
-      if (s.state === 'failed') things.push({ key: `failed ${s.id} ${s.since}` })
+      // One he has read the end of calls him no more (inbox-alerts.ts).
+      if (s.state === 'failed' && !(s.lastMessageId && read[s.id] && compareSnowflakes(s.lastMessageId, read[s.id]!) <= 0)) things.push({ key: `failed ${s.id} ${s.since}` })
     }
     for (const form of await workspace.forms.open(userId)) things.push({ thread: form.thread_id, key: `form ${form.thread_id} ${form.id} ${form.v}` })
     for (const row of (await store.db.execute({ sql: "SELECT id, last_run_at FROM schedules WHERE user_id = ? AND kind = 'reminder' AND cron IS NULL AND status = 'done'", args: [userId] })).rows) things.push({ key: `due ${row['id']} ${row['last_run_at']}` })

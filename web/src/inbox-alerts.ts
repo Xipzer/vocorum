@@ -4,7 +4,7 @@ import { extensions as installed, type ClientExtension } from './extensions.tsx'
 import type { OpenForm } from '../../src/form-types.ts'
 import { useOpenForms } from './open-forms.ts'
 import { moment } from './plans.ts'
-import { machineName, sessionCounts, store, useStore } from './store.ts'
+import { machineName, runRead, sessionCounts, store, useStore } from './store.ts'
 
 // The base client and extended installations share this optional projection.
 type InboxSource = ClientExtension & {
@@ -80,7 +80,12 @@ export function useInboxAlerts() {
   const all = useNeeds()
   const snapshot = useStore(d => d.state?.inbox_alerts)
   const viewer = useStore(d => d.state ? `${d.state.bot.id}:${d.state.me.id}` : '')
-  const needs = useMemo(() => all.map(need => ({ ...need, identity: occurrence(need) })).sort((a, b) => needAt(b).localeCompare(needAt(a))), [all])
+  // A run that failed calls him until he has read how it ended. It stays under Failed in Agents.
+  const read = useStore(d => inboxSessions(d.sessions).filter(s => s.state === 'failed' && runRead(s, d.seen)).map(s => s.id).join())
+  const needs = useMemo(() => {
+    const over = new Set(read.split(','))
+    return all.filter(need => need.kind === 'form' || !over.has(need.session.id)).map(need => ({ ...need, identity: occurrence(need) })).sort((a, b) => needAt(b).localeCompare(needAt(a)))
+  }, [all, read])
   const extra = sources().map(e => ({ id: e.id, title: e.title, rows: (e.useInboxAlerts?.() ?? []).map(item => ({
     ...item, identity: JSON.stringify(['extension', e.id, item.occurrence]),
   })) }))
