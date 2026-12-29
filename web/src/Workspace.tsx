@@ -19,6 +19,7 @@ import { PdfPages } from './PdfPages.tsx'
 import { listen } from './perf.ts'
 import { pressable } from './pressable.ts'
 import { readyPictures } from './ready-pictures.ts'
+import { isText, languageOf, NO_WORDS, wordsOf } from './text-files.ts'
 import { pageKnown, snowflakeGt, store, useStore } from './store.ts'
 import { VersionStep, WorkspaceLink } from './WorkspaceAction.tsx'
 
@@ -41,7 +42,7 @@ export function kindOf(a: Attachment): Kind {
   if (/\.(md|markdown)$/.test(name)) return 'markdown'
   if (/\.(csv|tsv)$/.test(name)) return 'table'
   if (/\.pdf$/.test(name)) return 'pdf'
-  if (/\.(txt|log|json|ya?ml|toml|ts|tsx|js|py|sh|sql|html|css|diff|patch|rs|go)$/.test(name)) return 'code'
+  if (isText(a)) return 'code'
   return 'file'
 }
 
@@ -101,11 +102,10 @@ export function useText(url: string | null): FileText {
   const whole = file?.done ? file : null
   const text = useMemo(() => {
     if (!whole) return null
-    const words = new TextDecoder()
-    const t = whole.parts.map((part) => words.decode(part, { stream: true })).join('') + words.decode()
-    return t.length > 400_000 ? `${t.slice(0, 400_000)}\n…` : t
+    const t = wordsOf(whole.parts)
+    return t && t.length > 400_000 ? `${t.slice(0, 400_000)}\n…` : t
   }, [whole])
-  return { text, problem: file?.problem ?? null, away: file?.away ?? false, share: file?.share ?? 0, retry: () => file?.again() }
+  return { text, problem: whole && text === null ? NO_WORDS : file?.problem ?? null, away: file?.away ?? false, share: file?.share ?? 0, retry: () => file?.again() }
 }
 
 /** In place of a text that is not there: that it is on its way, or why it is not and the way to ask again. */
@@ -116,7 +116,7 @@ export function TextWait({ problem, retry, away = false, share = 0 }: Pick<FileT
       {(away || share > 0) && <Coming share={share} away={away} />}
     </>
   )
-  return <NotLoaded retry={retry} meanwhile={<PageWaits label="Opening the document" />}>{problem}</NotLoaded>
+  return <NotLoaded retry={problem === NO_WORDS ? undefined : retry} meanwhile={<PageWaits label="Opening the document" />}>{problem}</NotLoaded>
 }
 
 /** One picture, in its room from the start. */
@@ -413,7 +413,7 @@ export function useLook({ output, positions, v, ctx, onV, onJump, covered }: { o
         {rows && (output.kind === 'table' || !source) && <Table key={attachment.id} rows={rows}/>}
         {text !== null && output.kind === 'code' && (!rows || source) && (
           <pre className="look-code">
-            <code><FileWords lang={ext === 'txt' ? '' : ext} text={text} /></code>
+            <code><FileWords lang={languageOf(attachment.filename)} text={text} /></code>
           </pre>
         )}
       </div>

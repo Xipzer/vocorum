@@ -81,6 +81,10 @@
   margin: 0;
   overflow-x: auto;
 }
+pre { tab-size: 4; }
+@media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
+  pre { tab-size: 2; }
+}
 .codeblock pre, .kv-table-wrap, .text-file-body {
   overscroll-behavior-x: none;
 }

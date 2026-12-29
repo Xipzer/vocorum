@@ -1,4 +1,5 @@
 import { writeEntry } from './layers.ts'
+import { isText } from './text-files.ts'
 import { isPhone } from './viewport.ts'
 
 const key = (account: string, thread: string) => `board-open:${account}:${thread}`
@@ -68,9 +69,9 @@ export const openSiteInWorkspace = (thread: string, item: string) => window.disp
 export const openItemInWorkspace = (thread: string, item: string, v: number) => window.dispatchEvent(new CustomEvent(WORKSPACE_OPEN, { detail: { thread, item: `${item}@${v}` } }))
 /** The Workspace of a thread, as its own button opens it. */
 export const openWorkspace = (thread: string) => window.dispatchEvent(new CustomEvent(WORKSPACE_OPEN, { detail: { thread, item: '' } }))
-/** The files the Workspace shows: Markdown, PDF, pictures, tables (csv, tsv, json), audio and video. */
-export const showsInWorkspace = (filename: string, type?: string | null) =>
-  /\.(md|markdown|pdf|png|jpe?g|gif|webp|avif|csv|tsv|json|mp4|webm|mov|mp3|ogg|wav|m4a|opus)$/i.test(filename) || /^(image|video|audio)\//.test(type ?? '') || type === 'application/pdf'
+/** The files the Workspace shows: text and code, Markdown, PDF, pictures, tables, audio and video. */
+export const showsInWorkspace = (a: { filename: string; content_type?: string | null; size?: number }) =>
+  isText(a) || /\.(pdf|png|jpe?g|gif|webp|avif|mp4|webm|mov|mp3|ogg|wav|m4a|opus)$/i.test(a.filename) || /^(image|video|audio)\//.test(a.content_type ?? '') || a.content_type === 'application/pdf'
 
 export function setBoardLocation(account: string, thread: string, open: boolean, push = true, item = '') {
   if (!isPhone()) {

@@ -102,8 +102,7 @@ function lookOf(i: Item, covered: (a: Attachment) => boolean): ListRow['look'] {
   }
 }
 
-const ext = (name: string) => name.split('.').pop()?.toLowerCase() ?? ''
-const shown = (o: Output) => o.kind !== 'file' && o.kind !== 'code' ? true : ext(o.name) === 'json'
+const shown = (o: Output) => o.kind !== 'file'
 
 const widthKey = (kind: Shown) => `ws-width:${kind}`
 const savedWidth = (kind: Shown) => Number(localStorage.getItem(widthKey(kind))) || null

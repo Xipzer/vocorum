@@ -48,6 +48,7 @@ import { previewSize } from '../../src/preview-widths.ts'
 import { attachmentId, hasPreview, keepPreview, previewsRead, readPreview } from './kept-previews.ts'
 import { readyPictures, type ReadyPictures } from './ready-pictures.ts'
 import { mediaKind } from '../../src/media-type.ts'
+import { isText, languageOf, NO_WORDS, wordsOf } from './text-files.ts'
 import { SPOILER_WORD } from '../../src/spoiler-text.ts'
 import { useGuest } from './guests/frames.ts'
 import { fits } from './window-fits.ts'
@@ -76,14 +77,11 @@ const web = (url: unknown): string | undefined => (typeof url === 'string' && /^
 const pic = (url: unknown): string | undefined => web(url) ?? (typeof url === 'string' && /^data:image\/(png|jpe?g|gif|webp);/i.test(url) ? url : undefined)
 const ext = (name: string) => /\.([a-z0-9]+)$/i.exec(name.split('?')[0]!)?.[1]?.toLowerCase() ?? ''
 export const kindOf = (a: Attachment): 'image' | 'video' | 'audio' | 'text' | 'file' => {
-  const type = a.content_type ?? ''
-  const e = ext(a.filename)
   const media = mediaKind(a)
   if (media) return media
-  if (a.size <= 100_000 && (type.startsWith('text/') || /json|javascript|typescript|xml|yaml|toml/.test(type) || TEXT_LANG[e] !== undefined)) return 'text'
+  if (a.size <= 100_000 && isText(a)) return 'text'
   return 'file'
 }
-const TEXT_LANG: Record<string, string> = { txt: '', log: 'log', md: 'md', markdown: 'md', json: 'json', jsonl: 'json', ts: 'ts', tsx: 'tsx', js: 'js', jsx: 'jsx', mjs: 'js', cjs: 'js', py: 'py', rs: 'rust', go: 'go', sh: 'sh', bash: 'sh', zsh: 'sh', yml: 'yaml', yaml: 'yaml', toml: 'toml', ini: '', conf: '', cfg: '', csv: '', tsv: '', sql: 'sql', css: 'css', html: 'html', xml: 'xml', c: 'c', h: 'c', cpp: 'cpp', hpp: 'cpp', java: 'java', kt: 'kotlin', rb: 'ruby', php: 'php', swift: 'swift', diff: 'diff', patch: 'diff', lua: 'lua', sol: 'solidity', env: '' }
 export { isSpoiler }
 
 // --- lightbox
@@ -1503,7 +1501,7 @@ function WorkspaceButton({ run }: { run: () => void }) {
     </button>
   )
 }
-const workspaceRun = (a: Attachment) => (showsInWorkspace(a.filename, a.content_type) ? () => openInWorkspace(a.id) : undefined)
+const workspaceRun = (a: Attachment) => (showsInWorkspace(a) ? () => openInWorkspace(a.id) : undefined)
 
 // A sheet with a folded corner; on a phone and an iPad a square with three lines, as Discord has each.
 export function FileGlyph({ kind }: { kind: string }) {
@@ -1597,7 +1595,9 @@ export async function fileText(a: Attachment, signal?: AbortSignal) {
   const data = response.ok ? await response.arrayBuffer() : undefined
   const problem = originalProblem(response, data?.byteLength, a.size === 0) ?? (a.size != null && data?.byteLength !== a.size && 'This file is incomplete.')
   if (problem) throw new Unread(problem)
-  return new TextDecoder().decode(data).replace(/\r\n/g, '\n').replace(/\n$/, '')
+  const words = wordsOf([new Uint8Array(data!)])
+  if (words === null) throw new Unread(NO_WORDS)
+  return words.replace(/\n$/, '')
 }
 
 // Markdown files show rendered (React elements, so HTML in the file stays text), with a switch to the source.
@@ -1617,7 +1617,7 @@ function TextAttachment({ a, ctx = NO_CTX }: { a: Attachment; ctx?: MarkdownCont
   }, [a.url, a.size, attempt])
   const shownThere = workspaceRun(a)
   const { press, menu } = useFileMenu(a.url, a.filename, shownThere, text ? justText(text) : fileWords(a))
-  const lang = TEXT_LANG[ext(a.filename)] ?? ''
+  const lang = languageOf(a.filename)
   const md = lang === 'md' && !source && text !== null
   // Measured again whenever the box or what it holds changes size: a narrower window, a code block unfolded.
   useLayoutEffect(() => {
@@ -1629,6 +1629,7 @@ function TextAttachment({ a, ctx = NO_CTX }: { a: Attachment; ctx?: MarkdownCont
     for (const box of [el, ...el.children]) watch.observe(box)
     return () => watch.disconnect()
   }, [md, open, text])
+  if (failure === NO_WORDS) return <div className="file-box"><FileRow a={a} /></div>
   if (failure)
     return (
       <div className="file-box">
