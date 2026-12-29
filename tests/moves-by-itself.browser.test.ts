@@ -24,7 +24,8 @@ const phone = () => f.page('phone', { theme: 'dark', 'vocorum.steps.reasoning': 
 const slowly = (p: Page, more: string, ms = 1200) => p.addStyleTag({ content: `:root { ${['--move', '--sheet-move', '--popsheet-out'].map((name) => `${name}: ${ms}ms !important`).join('; ')} } ${more}` })
 
 // A busy Chromium tells the page long after a move has set out that it did, and by chance alone in a test: here it tells so late each time.
-for (const late of [false, true]) test.skipIf(!behaviour)(`what comes while another is still on its way carries the chat on from where he sees it, and never back${late ? ', also where the page is not told yet that it has set out' : ''}`, async () => {
+// (WebKit always tells in the picture that shows it first.)
+for (const late of [false, true]) test.skipIf(!behaviour || (late && engine === 'webkit'))(`what comes while another is still on its way carries the chat on from where he sees it, and never back${late ? ', also where the page is not told yet that it has set out' : ''}`, async () => {
   const thread = await f.demo.kimaki.threads.create({ name: 'Report by report' }), p = await phone()
   try {
     for (let i = 0; i < 16; i++) await thread.send(`Note ${i}\nA second line of it.`)
@@ -62,6 +63,38 @@ for (const late of [false, true]) test.skipIf(!behaviour)(`what comes while anot
     }, 900)
     expect(way.at(0)! - way.at(-1)!).toBeGreaterThan(300)
     expect(Math.max(...way.map((at, i) => at - (way[i - 1] ?? at))), way.join(' ')).toBeLessThanOrEqual(1)
+  } finally { await p.context().close() }
+}, 90_000)
+
+// The page's own clock stands still while the page is at one thing. By that the next move was said to have begun as long before, and
+// most of its way was over in the first picture of it.
+test.skipIf(!behaviour)('what comes in a picture the page takes long for sets out as it is reckoned, and has all of its way before it', async () => {
+  const thread = await f.demo.kimaki.threads.create({ name: 'Report by report' }), p = await phone(), held = 900
+  try {
+    for (let i = 0; i < 16; i++) await thread.send(`Note ${i}\nA second line of it.`)
+    if (engine === 'webkit') await pairedEvents(f, p)
+    await f.go(p, `#/c/${thread.id}`)
+    await p.locator('.message').nth(15).waitFor()
+    await p.waitForTimeout(1500)
+    await atRest(p, '.message')
+    // The first is still on its way as the second comes.
+    await longer(p, 40)
+    const began = await p.evaluate((held) => new Promise<number | null>((done) => {
+      const last = [...document.querySelectorAll<HTMLElement>('.message')].at(-1)!, { animate } = Element.prototype
+      last.style.paddingBottom = '62px'
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        void document.timeline.currentTime
+        for (const t = performance.now(); performance.now() - t < held;);
+        last.style.paddingBottom = '122px'
+        Element.prototype.animate = function (...how) {
+          const run = animate.apply(this, how)
+          queueMicrotask(() => done(run.startTime && performance.now() - Number(run.startTime)))
+          return run
+        }
+      }))
+    }), held)
+    expect(began).not.toBeNull()
+    expect(began).toBeLessThan(held / 2)
   } finally { await p.context().close() }
 }, 90_000)
 

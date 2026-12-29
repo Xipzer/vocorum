@@ -6,7 +6,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import type { CDPSession, Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test, vi } from 'vitest'
-import { engine, ready, type Fold } from './fold-kit.ts'
+import { engine, holdDate, ready, type Fold } from './fold-kit.ts'
 import { inTurn, waitFor } from './helpers.ts'
 import { hubGap } from './hub-gap.ts'
 import { answers, leaps, watchLeaps, type Leap } from './leaps-kit.ts'
@@ -52,7 +52,7 @@ async function opened(scene: Scene, size: Size): Promise<Open> {
   try {
     p.setDefaultTimeout(20_000)
     const cdp = engine === 'chromium' ? await p.context().newCDPSession(p) : { send: async () => ({}) } as unknown as CDPSession
-    await p.clock.setFixedTime(NOW)
+    await holdDate(p, NOW)
     await p.route('**/client/**', async (r) => { await new Promise((done) => setTimeout(done, LATE)); await r.fallback().catch(() => {}) })
     for (const held of HELD_BACK) await p.route(held, (r) => (r.request().method() === 'GET' ? r.fallback() : r.fulfill({ status: 204 })))
     await p.route(() => true, (r) => (r.request().method() === 'DELETE' ? r.fulfill({ status: 204 }) : r.fallback()))

@@ -8,7 +8,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import type { CDPSession, Page, Route, WebSocketRoute } from 'playwright-core'
 import { afterAll, beforeAll, expect, test, vi } from 'vitest'
-import { engine, ready, type Fold } from './fold-kit.ts'
+import { engine, holdDate, ready, type Fold } from './fold-kit.ts'
 import { leaps, watchLeaps } from './leaps-kit.ts'
 import { inTurn } from './helpers.ts'
 import { foldsWithScenes, HELD_BACK, NOW, SCENES, SIZES, type Scene, type Seed, type Size } from './scenes-kit.ts'
@@ -48,7 +48,6 @@ const OWN = /\/client\/(read|typing|presence|overview|state|events|log|logs|load
 const EYE = `(() => {
   const w = window
   w.heard = []
-  // Put in as it is asked for: the test's own clock has put its timers in place by then.
   w.hurry = () => { const later = w.setTimeout.bind(w); w.setTimeout = (f, ms, ...rest) => later(f, (ms >= 9000 || ms === 5000) && ms < 3600000 ? ms / 30 : ms, ...rest) }
   const SAYS = '.error-pill, .error-row, .not-loaded, [role=alert], [role=status], .notice, .toast, .offline-notice, .composer-error, .send-waiting'
   const shown = (el) => { const r = el.getBoundingClientRect(); return r.width > 3 && r.height > 3 }
@@ -103,7 +102,7 @@ async function opened(scene: Scene, size: Size) {
   await p.routeWebSocket(/\/client\/events/, (ws) => { if (way === 'line') return void ws.close(); lines.add(ws); ws.connectToServer() })
   const cdp = engine === 'chromium' ? await p.context().newCDPSession(p) : { send: async () => ({}) } as unknown as CDPSession
   if (size.insets) await cdp.send('Emulation.setSafeAreaInsetsOverride' as never, { insets: { ...size.insets, topMax: size.insets.top, bottomMax: size.insets.bottom } } as never)
-  await p.clock.setFixedTime(NOW)
+  await holdDate(p, NOW)
   for (const held of HELD_BACK) await p.route(held, (r) => (r.request().method() === 'GET' ? r.fallback() : r.fulfill({ status: 204 })))
   await p.route(() => true, (r) => (r.request().method() === 'DELETE' ? r.fulfill({ status: 204 }) : r.fallback()))
   try {

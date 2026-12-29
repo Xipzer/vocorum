@@ -6,7 +6,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import type { CDPSession, Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test, vi } from 'vitest'
-import { engine, ready, type Fold } from './fold-kit.ts'
+import { engine, holdDate, ready, type Fold } from './fold-kit.ts'
 import { answers, leaps, watchLeaps, watchOpening, type Leap } from './leaps-kit.ts'
 import { inTurn } from './helpers.ts'
 import { foldsWithScenes, HELD_BACK, NOW, SCENES, SIZES, type Scene, type Seed, type Size } from './scenes-kit.ts'
@@ -65,7 +65,7 @@ async function opened(scene: Scene, size: Size, watch: boolean) {
   // WebKit has no such session: there the phone has no notch, and all else is the same.
   const cdp = engine === 'chromium' ? await p.context().newCDPSession(p) : { send: async () => ({}) } as unknown as CDPSession
   if (size.insets) await cdp.send('Emulation.setSafeAreaInsetsOverride' as never, { insets: { ...size.insets, topMax: size.insets.top, bottomMax: size.insets.bottom } } as never)
-  await p.clock.setFixedTime(NOW)
+  await holdDate(p, NOW)
   await p.route('**/client/**', async (r) => { await new Promise((done) => setTimeout(done, LATE)); await r.fallback().catch(() => {}) })
   for (const held of HELD_BACK) await p.route(held, (r) => (r.request().method() === 'GET' ? r.fallback() : r.fulfill({ status: 204 })))
   await p.route(() => true, (r) => (r.request().method() === 'DELETE' ? r.fulfill({ status: 204 }) : r.fallback()))

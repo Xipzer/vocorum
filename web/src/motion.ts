@@ -113,11 +113,12 @@ export function begin(runs: Animation[], began: number | null) {
   })
   first.observe(el)
 }
-/** How much of its way `run` still has to go, from 1 to 0, `later` ms from now by the clock, and for how long. `now`: when that is; null:
- *  it has not been seen to go, or is held. */
-export function stillToGo(run: Animation, later = 0): { left: number; ms: number; now: number | null } {
+/** How much of its way `run` still has to go, from 1 to 0, `later` ms from this `moment` by the clock, and for how long. `now`: when that
+ *  is; null: it has not been seen to go, or is held. (The page's own clock, `document.timeline`, stands still for as long as the page is at
+ *  one thing: `run` goes on.) */
+export function stillToGo(run: Animation, later = 0, moment = performance.now()): { left: number; ms: number; now: number | null } {
   const began = run.startTime ?? (run.playState === 'running' && !run.currentTime ? shown.get(run) : undefined)
-  const now = began === undefined ? null : Math.max(Number(document.timeline.currentTime), Number(began))
+  const now = began === undefined ? null : Math.max(moment, Number(began))
   // Asked of its like: what the page can say of a move that the browser has is old.
   const like = new Animation(new KeyframeEffect(null, null, run.effect!.getTiming())), at = now === null ? run.currentTime : (now + later - Number(began)) * run.playbackRate
   like.currentTime = at
@@ -127,7 +128,8 @@ export function stillToGo(run: Animation, later = 0): { left: number; ms: number
  *  as it goes there, and from this moment on. Undefined: it is there. A busy page shows the change late, and `run` goes on until then:
  *  begun where the page last drew it, or with the page's next frame, all he sees went back by as much. */
 export function goesOn(run: Animation, from: number, by: number, ms: number): (Pace & { way: number }) | undefined {
-  const step = 8, { left, now } = stillToGo(run), at = from * left, way = at + by, speed = (at - from * stillToGo(run, step).left) / step * Math.sign(way)
+  const step = 8, moment = performance.now(), { left, now } = stillToGo(run, 0, moment), at = from * left, way = at + by
+  const speed = (at - from * stillToGo(run, step, moment).left) / step * Math.sign(way)
   if (!at) return undefined
   return { way, ...(speed > 0 ? setsOff(Math.abs(way), speed, ms, 0.58) : { duration: ms, easing: 'ease-in-out' }), began: now }
 }
