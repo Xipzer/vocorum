@@ -152,8 +152,8 @@ export function useLateRows(scroller: RefObject<HTMLElement | null>, follow: Fol
           if (!ready.current && !(ready.current = short <= 0)) setFew(few + LEAST + Math.ceil((short * count.current) / el.scrollHeight))
         }
         // He sees rows from edge to edge: those beyond go in with the second picture. The first one waited for them, and
-        // most chats were drawn twice before it. (A hidden window draws none: they wait for his return, or for the rest.)
-        if (first.current === 'drawn' || room(el) < 0 || (from.current && over(el) <= 0)) return beyond.current()
+        // most chats were drawn twice before it. (A hidden window draws none: there they go in at once.)
+        if (first.current === 'drawn' || document.hidden || room(el) < 0 || (from.current && over(el) <= 0)) return beyond.current()
         if (first.current) return
         first.current = 'waits'
         const go = () => flushSync(() => beyond.current())
@@ -170,7 +170,7 @@ export function useLateRows(scroller: RefObject<HTMLElement | null>, follow: Fol
         return whenStill(() => {
           const el = scroller.current
           if (el?.clientHeight) keepTall(el.querySelectorAll<HTMLElement>('.message[id^="m-"]'))
-        })
+        }, true)
       }, [on, shown])
       useEffect(() => {
         if (!on) return
@@ -184,7 +184,7 @@ export function useLateRows(scroller: RefObject<HTMLElement | null>, follow: Fol
           if (moves) void moves.then(more)
           else if (shown) more()
           else { setFew(0); setBelow(0) }
-        })
+        }, true)
         let off = next()
         const back = new MutationObserver(() => { off(); off = next() })
         if (pane) back.observe(pane, { attributeFilter: ['data-covered'] })
@@ -207,7 +207,7 @@ export function useFirstRows(on: boolean, total: number, need = 0, low = LOW) {
   useEffect(() => {
     if (!total || few === Infinity) return
     if (shown >= total) return setFew(Infinity)
-    return whenStill(() => startTransition(() => setFew(shown + STEP)))
+    return whenStill(() => startTransition(() => setFew(shown + STEP)), true)
   }, [few, shown, total])
   return shown
 }

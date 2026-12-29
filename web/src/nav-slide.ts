@@ -26,8 +26,15 @@ let navRun: { to: number; from: number; anims: Animation[]; /** The page of the 
 export const navSliding = () => Boolean(navRun)
 /** Whether a slide is under way, or a finger drags a chat, the list or a page. */
 export const navMoves = () => Boolean(navRun || 'stack' in document.documentElement.dataset || 'paging' in document.documentElement.dataset || document.querySelector('.app > .chat[data-swiping]'))
-/** `run` once nothing moves (`navMoves`). Returns what calls it off. */
-export function whenStill(run: () => void): () => void {
+/** `run` once nothing moves (`navMoves`). Returns what calls it off. `unseen`: at once in a page nobody sees. No picture is drawn
+ *  there to wait for, and what is drawn before he comes to it does not hold up his first moment in it. */
+export function whenStill(run: () => void, unseen = false): () => void {
+  if (unseen && document.hidden) {
+    const { port1, port2 } = new MessageChannel()
+    port1.onmessage = () => { port1.close(); run() }
+    port2.postMessage(0)
+    return () => port1.close()
+  }
   const look = () => { if (navMoves()) frame = requestAnimationFrame(look); else run() }
   let frame = requestAnimationFrame(look)
   return () => cancelAnimationFrame(frame)

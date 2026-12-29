@@ -519,3 +519,34 @@ test.skipIf(!behaviour)('a computer: a jump to a message not drawn yet lands on 
     expect(await p.locator('.app > .chat .chat-history .message').count()).toBe(COUNT)
   } finally { await p.context().close() }
 }, 60_000)
+
+for (const at of ['phone', 'desktop'] as const) test.skipIf(!behaviour)(`${at}: a page that begins while nobody sees it draws all of the chat by itself, and nothing goes in or moves as he comes to it`, async () => {
+  const p = at === 'phone' ? await phone() : await f.page('desktop')
+  try {
+    await f.go(p, `#/c/${long.id}`)
+    await p.locator('.chat-history .message').last().waitFor()
+    await p.waitForTimeout(1_000)
+    // Out of sight a page says so, and no picture is drawn in it.
+    await p.addInitScript(() => {
+      let away = true
+      const late: FrameRequestCallback[] = [], draw = window.requestAnimationFrame.bind(window)
+      Object.defineProperties(Document.prototype, { hidden: { configurable: true, get: () => away }, visibilityState: { configurable: true, get: () => (away ? 'hidden' : 'visible') } })
+      window.requestAnimationFrame = (run) => (away ? -late.push(run) : draw(run))
+      Object.assign(window, { comes: () => { away = false; for (const run of late.splice(0)) draw(run); document.dispatchEvent(new Event('visibilitychange', { bubbles: true })) } })
+    })
+    await p.reload()
+    await p.waitForFunction((n) => document.querySelectorAll('.app > .chat .chat-history .message').length === n, COUNT, { timeout: 15_000, polling: 100 })
+    const seen = await p.evaluate(async () => {
+      const el = document.querySelector<HTMLElement>('.app > .chat .chat-history')!, frames: string[] = []
+      const look = () => {
+        const top = el.getBoundingClientRect().top, rows = [...el.querySelectorAll('.message')]
+        frames.push(`${rows.length} rows, the last one at ${Math.round(rows.at(-1)!.getBoundingClientRect().top - top)}, ${Math.round(el.scrollHeight - el.clientHeight - el.scrollTop)} from the end`)
+      }
+      look()
+      ;(window as unknown as { comes: () => void }).comes()
+      for (let i = 0; i < 40; i++) await new Promise<void>((done) => requestAnimationFrame(() => { look(); done() }))
+      return [...new Set(frames)]
+    })
+    expect(seen).toEqual([expect.stringMatching(/, 0 from the end$/)])
+  } finally { await p.context().close() }
+}, 60_000)
