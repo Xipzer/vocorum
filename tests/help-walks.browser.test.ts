@@ -66,10 +66,14 @@ test.skipIf(!ready).each(['iPhone', 'iPad'] as const)('the words lie on none of 
   const p = await on.open(device)
   try {
     await on.topic(p, 'jump')
-    await goThrough(p, 'jump', { touch: true, names: [] })
-    const row = p.locator('.sidebar').getByText('Alt text for attachments').first(), box = (await row.boundingBox())!
+    await p.locator('.help-show').tap()
+    await p.locator('.walk-card').getByText('Write a few letters').waitFor()
+    await p.locator('.sidebar input').first().tap()
+    await p.keyboard.type('shell', { delay: 15 })
+    await p.locator('.walk-card').getByText('Tap the chat you want').waitFor()
+    const row = p.locator('.sidebar').getByText('Slow shell startup').first(), box = (await row.boundingBox())!
     await p.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2)
-    await expect.poll(() => p.locator('.app > .chat .chat-header').textContent()).toContain('Alt text for attachments')
+    await expect.poll(() => p.locator('.app > .chat .chat-header').textContent()).toContain('Slow shell startup')
   } finally { await p.context().close() }
 }, 60_000)
 

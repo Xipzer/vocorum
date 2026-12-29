@@ -115,12 +115,12 @@ function cameraOn(p: Page, dir: string, { touch, stills = false, cut }: { touch:
   let hand = { x: view.width * 0.62, y: view.height * 0.6, o: touch ? 0 : 1, s: 1 }, on = false, last: Buffer | null = null, line: CDPSession | null | undefined, shown = ''
   // Where the cut lies: as it was, if what the step is about lies inside; else on its way there.
   let lies: Point | null = null, goes: { from: Point; to: Point; at: number } | null = null
-  const turnTo = (r: Box) => {
+  const turnTo = (r: Box, middle = false) => {
     if (!cut) return
     const keep = (v: number, most: number) => Math.round(Math.max(0, Math.min(v, most))), room = 24
     if (lies && r.x >= lies.x + room && r.x + r.w <= lies.x + cut.w - room && r.y >= lies.y + room && r.y + r.h <= lies.y + cut.h - room) return
     // Of what is higher than the picture, its beginning.
-    const to = { x: keep(r.x + r.w / 2 - cut.w / 2, view.width - cut.w), y: keep(r.h > cut.h ? r.y - room : r.y + r.h / 2 - cut.h / 2, view.height - cut.h) }
+    const to = { x: keep(r.x + r.w / 2 - cut.w / 2, view.width - cut.w), y: keep(r.h > cut.h && !middle ? r.y - room : r.y + r.h / 2 - cut.h / 2, view.height - cut.h) }
     if (lies) goes = { from: lies, to, at: frames.length }
     else lies = to
   }
@@ -263,7 +263,7 @@ const actor = (p: Page, c: Camera): Pick<Actor, 'until' | 'see' | 'tap'> => {
   }
   return {
     until,
-    see: async (at) => { c.turnTo(await box(at)) },
+    see: async (at, middle) => { c.turnTo(await box(at), middle) },
     tap: async (at) => { const b = await box(at); c.turnTo(b); await c.press({ x: b.x + b.w / 2, y: b.y + b.h / 2 }) },
   }
 }

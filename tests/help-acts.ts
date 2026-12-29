@@ -19,7 +19,8 @@ export type Actor = {
   /** Films on until it is there. */
   until: (there: () => Promise<unknown>, what?: string) => Promise<void>
   /** The camera turns to it, or presses it as well. */
-  see: (at: Locator) => Promise<void>; tap: (at: Locator) => Promise<void>
+  /** `middle`: of what is higher than the picture, the middle and not the beginning. */
+  see: (at: Locator, middle?: boolean) => Promise<void>; tap: (at: Locator) => Promise<void>
 }
 /** `set`: before the page opens, and where it opens. `play`: a step of the topic for each `step`; without one, the walk of the topic, on what was set. */
 export type Act = { /** On a phone in its browser: the app holds the line of a call itself, and its shell is not here. */ browser?: true; set: (hub: Hub, p: Page, touch: boolean) => Promise<string>; play?: (a: Actor) => Promise<void> }
@@ -182,7 +183,7 @@ export const ACTS: Record<string, Act> = {
       await begin()
       await step('Open a thread and press the headphones.')
       await calls(a)
-      await see(p.locator('.talk-screen'))
+      await see(p.locator('.talk-screen'), true)
       await wait(500)
       await step('Just speak.')
       await answers(hub, p, wait, 'Does the alt text also show on a phone?', 'Yes. Hold the picture, and it stands under it.')

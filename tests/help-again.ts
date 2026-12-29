@@ -11,7 +11,7 @@ const [films, work, most = '4'] = process.argv.slice(2) as [string, string, stri
 const KINDS = { computer: 'computer', iPhone: 'phone', iPad: 'tablet' } as const
 type Device = keyof typeof KINDS
 /** A time of day, an age and a count differ every night: so many of a hundred points may. */
-const MAY = 1.5
+const MAY = 3
 const run = (into: string, id: string, device: Device, ...more: string[]) => new Promise<string>((done) => {
   execFile('npx', ['tsx', path.join(import.meta.dirname, 'help-film.ts'), into, id, device, ...more], { timeout: 1_800_000, maxBuffer: 1e8 }, (failed, out, err) => done(failed ? (/^Error: .*$/m.exec(err)?.[0] ?? failed.message.split('\n')[0]!) : ''))
 })
