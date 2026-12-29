@@ -16,6 +16,7 @@ import type http from 'node:http'
 import path from 'node:path'
 import { promisify } from 'node:util'
 import zlib from 'node:zlib'
+import { askedRange } from './attachments.ts'
 import { HttpError } from './auth.ts'
 import { match, readJson } from './http.ts'
 import type { Hub } from './hub.ts'
@@ -242,6 +243,20 @@ export class UiBundles {
     return null
   }
 
+  // From the place an app names that has the beginning already.
+  private archive(req: http.IncomingMessage, res: http.ServerResponse, of: { file: string; size: number } | null) {
+    const range = of && askedRange(req.headers.range, of.size)
+    if (!range) return this.send(res, 200, of)
+    if (range === 'none') {
+      res.writeHead(416, { 'content-range': `bytes */${of.size}`, 'cache-control': 'no-store' }).end()
+      return null
+    }
+    const [start, end] = range, size = end - start + 1
+    res.writeHead(206, { 'content-type': 'application/octet-stream', 'content-range': `bytes ${start}-${end}/${of.size}`, 'content-length': size, 'x-vocorum-size': size, 'cache-control': 'no-store' })
+    give(fs.createReadStream(of.file, { start, end }), res)
+    return null
+  }
+
   private manifestAt(seq: string | number) {
     return path.join(this.dir!, 'manifests', `${seq}.json`)
   }
@@ -296,7 +311,7 @@ export class UiBundles {
       return { ...signed, ...(difference === null ? { manifest } : { difference }), hubApi: HUB_API }
     }
     const bundle = method === 'GET' && match('/client/ui/bundle/:sha', pathname)
-    if (bundle) return this.send(res, 200, this.stored(bundle['sha']!, 'bundles'))
+    if (bundle) return this.archive(req, res, this.stored(bundle['sha']!, 'bundles'))
     const file = method === 'GET' && match('/client/ui/file/:sha', pathname)
     if (file) {
       const packed = { 'content-encoding': 'br' }, whole = this.stored(file['sha']!, 'files', '.br')

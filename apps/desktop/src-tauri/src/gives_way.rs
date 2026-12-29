@@ -50,8 +50,8 @@ impl<'a> GivesWay<'a> {
     }
   }
 
-  /// An answer to its last byte, each part in its turn. A packed one does not say how much it is: over `most` bytes it is let go.
-  pub async fn whole(&self, mut answer: Carried, most: usize) -> Result<bytes::Bytes, String> {
+  /// An answer to its last byte, each part in its turn and told to `each`. A packed one does not say how much it is: over `most` bytes it is let go.
+  pub async fn whole(&self, mut answer: Carried, most: usize, mut each: impl FnMut(&[u8])) -> Result<bytes::Bytes, String> {
     let (mut bytes, mut took) = (Vec::new(), Duration::ZERO);
     loop {
       self.turn(took).await;
@@ -61,6 +61,7 @@ impl<'a> GivesWay<'a> {
       if part.len() > most - bytes.len() {
         return Err(format!("more than {most} bytes"));
       }
+      each(&part);
       bytes.extend_from_slice(&part);
     }
   }

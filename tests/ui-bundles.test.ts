@@ -73,6 +73,11 @@ test('the newest signed manifest is offered byte for byte; one still waiting for
   expect(bundle.status).toBe(200)
   expect(bundle.headers.get('cache-control')).toContain('immutable')
   expect(Buffer.from(await bundle.arrayBuffer()).toString()).toBe('bundle one')
+  // An app whose line broke has the beginning and asks for the rest.
+  const rest = await owner.fetch(`/client/ui/bundle/${first.sha}`, { headers: { range: 'bytes=7-' } })
+  expect([rest.status, rest.headers.get('content-range'), rest.headers.get('x-vocorum-size'), await rest.text()]).toEqual([206, 'bytes 7-9/10', '3', 'one'])
+  const past = await owner.fetch(`/client/ui/bundle/${first.sha}`, { headers: { range: 'bytes=10-' } })
+  expect([past.status, past.headers.get('content-range')]).toEqual([416, 'bytes */10'])
 })
 
 test('the summary drops invalid identities and refreshes on publication', async () => {

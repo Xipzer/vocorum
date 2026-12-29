@@ -8,6 +8,7 @@ mod app_icons_list;
 mod app_list;
 mod approval;
 mod away;
+mod begun;
 mod bundles;
 #[cfg(feature = "dock")]
 mod dock;

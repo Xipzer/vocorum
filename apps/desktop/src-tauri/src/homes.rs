@@ -497,6 +497,7 @@ impl Home {
       self.pictures.empty();
     }
     crate::away::empty(self);
+    self.bundles.forget_begun();
     self.taken_back.empty();
     #[cfg(target_os = "ios")]
     crate::photos::ready(self, Vec::new(), Default::default());

@@ -832,8 +832,8 @@ impl Hub {
   }
 
   /// A file the app wants for itself. How fast it comes is up to who reads it.
-  pub async fn behind(&self, path: &str) -> Result<Carried, HubError> {
-    self.send_over(&self.behind, reqwest::Method::GET, path, Default::default(), Default::default()).await
+  pub async fn behind(&self, path: &str, headers: reqwest::header::HeaderMap) -> Result<Carried, HubError> {
+    self.send_over(&self.behind, reqwest::Method::GET, path, headers, Default::default()).await
   }
 
   async fn send_over(&self, line: &Line, method: reqwest::Method, path_and_query: &str, headers: reqwest::header::HeaderMap, body: bytes::Bytes) -> Result<Carried, HubError> {

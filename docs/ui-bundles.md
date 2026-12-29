@@ -64,7 +64,8 @@ process cannot read it: a hub that can sign can push code to every device.
   With `&from=<seq>`, a bundle whose manifest the app holds, the answer can have `difference` (base64) in place of
   `manifest`: what makes the new one from that one. The signature is the new manifest's, and the app checks it on what
   comes out.
-- `GET /client/ui/bundle/:sha256`: the archive, immutable.
+- `GET /client/ui/bundle/:sha256`: the archive, immutable. The app keeps what came before a line broke and goes on from there with
+  `Range: bytes=<n>-` (206, or 416 when there is nothing behind that); it begins anew at a hub that answers with all of it.
 - `GET /client/ui/file/:sha256`: one file by the hash the manifest gives it, immutable, or 404. The app checks it
   against that hash, as it checks the archive's. `x-vocorum-size` says how many bytes go over the line, here and for the
   archive: the app fetches no more than some on mobile data while nobody uses it. With `?from=<sha256>`, the file the app has at the same place (the same

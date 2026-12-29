@@ -5,7 +5,8 @@
 // How often iOS does it, and what it does with an app it had ended, only a phone in use can show: it says so to its hub.
 //
 // The checks: the page comes while the app is away and is the wake's doing; nothing else is asked for, though the line of before
-// broke; the hub does not take the app for one somebody looks at; and the return moves to the page that is there.
+// broke; the hub does not take the app for one somebody looks at; the return moves to the page that is there; and what a slow line
+// did not bring in one wake is gone on with in the next.
 
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Hub } from '../../src/hub.ts'
@@ -15,7 +16,7 @@ type Said = { marker?: string | null; signedIn?: boolean; error?: string }
 export type Night = {
   hub: Hub
   owner: string
-  publish: (seq: number, marker: string) => void
+  publish: (seq: number, marker: string, single?: boolean) => void
   ssh: (script: string) => string
   launch: (script: string, env: string) => void
   said: <R>() => R | null
@@ -25,7 +26,8 @@ export type Night = {
   bundle: string
 }
 
-const AFTER = 14
+// Seconds. iOS lets an app run for about half a minute after it was left: the wake's 20 s and its word have to be over by then.
+const AFTER = 6
 const pageScript = `
   const out = {}
   try {
@@ -41,7 +43,7 @@ const pageScript = `
   await fetch('/app/e2e/report', { method: 'POST', body: JSON.stringify(out) })
 `
 
-export async function nightFetch({ hub, owner, publish, ssh, launch, said, check, sleep, udidFile, bundle }: Night, seq: number, marker: string) {
+export async function nightFetch({ hub, owner, publish, ssh, launch, said, check, sleep, udidFile, bundle }: Night) {
   const until = async <T>(what: () => T | null | undefined | false | Promise<T | null | undefined | false>, ms: number): Promise<T | null> => {
     for (const end = Date.now() + ms; Date.now() < end; await sleep(250)) {
       const got = await what()
@@ -54,50 +56,97 @@ export async function nightFetch({ hub, owner, publish, ssh, launch, said, check
   // and it gets its answer when it has had the time to open another.
   type Door = { handle: (req: IncomingMessage, res: ServerResponse) => Promise<void> }
   const door = hub as unknown as Door, { handle } = door
-  const asked: string[] = []
-  let away = false, cut = false, opened = 0
+  let left = 0, woken = 0, opened = 0, slow = false
+  // What was asked for since he left: when, and whether the wake had begun by then.
+  let asked: Array<{ path: string; at: number; wake: boolean; range?: string }> = []
   door.handle = async (req, res) => {
     const path = (req.url ?? '').split('?')[0]!
-    if (away) asked.push(path)
-    if (away && !cut && path === '/client/ui/manifest') {
-      cut = true
-      const { sockets } = hub.events as unknown as { sockets: Map<{ terminate: () => void }, unknown> }
-      for (const socket of sockets.keys()) socket.terminate()
-      await sleep(6000)
-      opened = sockets.size
+    if (left) {
+      if (path === '/client/ui/manifest' && !woken) {
+        woken = Date.now()
+        asked.push({ path, at: woken - left, wake: true })
+        const { sockets } = hub.events as unknown as { sockets: Map<{ terminate: () => void }, unknown> }
+        for (const socket of sockets.keys()) socket.terminate()
+        await sleep(6000)
+        opened = sockets.size
+        return handle.call(hub, req, res)
+      }
+      asked.push({ path, at: Date.now() - left, wake: woken > 0, range: req.headers.range })
+    } else if (slow && path === '/client/ui/manifest') {
+      // While he is there nothing is offered: what comes is the wake's doing.
+      return void res.writeHead(503).end()
     }
+    if (slow && path.startsWith('/client/ui/bundle/')) throttled(res)
     return handle.call(hub, req, res)
   }
   console.warn = (...words: unknown[]) => { lines.push(words.join(' ')); warn(...words) }
   // The hub announces nothing, so what comes is the wake's doing.
   hub.uiBundles.look = () => {}
   await hub.telemetry.set(true)
+  const seen = () => hub.presence.visibleDevices(owner).size > 0
+  const leaves = async (name: string) => {
+    ssh(`xcrun simctl launch "$(cat ${udidFile})" com.apple.Preferences >/dev/null`)
+    check(name, Boolean(await until(() => !seen(), 10_000)))
+    ;[left, woken, asked] = [Date.now(), 0, []]
+  }
+  // What the wake says of itself, once it is over.
+  const night = () => until(() => {
+    const at = lines.findIndex((line) => line.includes(': night: '))
+    return at < 0 ? null : lines.splice(at, 1)[0]
+  }, (AFTER + 35) * 1000)
+  const back = () => {
+    left = 0
+    ssh(`xcrun simctl launch "$(cat ${udidFile})" ${bundle} >/dev/null`)
+  }
   try {
     launch(pageScript, `SIMCTL_CHILD_VOCORUM_E2E_NIGHT=${AFTER}`)
-    const seen = () => hub.presence.visibleDevices(owner).size > 0
     check('the app is in front and its page stands', Boolean(await until(() => said<Said>()?.signedIn && seen(), 120_000)), JSON.stringify(said()))
     // The app looks for a newer page by itself 15 s after its start: that is over before it is left.
     await sleep(17_000)
-    ssh(`xcrun simctl launch "$(cat ${udidFile})" com.apple.Preferences >/dev/null`)
-    check('the hub hears that it was left', Boolean(await until(() => !seen(), 10_000)))
-    publish(seq, marker)
-    away = true
+    await leaves('the hub hears that it was left')
+    publish(3, 'three')
     let present = 0
-    const fetched = await until(() => {
-      if (seen()) present++
-      return lines.find((line) => line.includes(`: night: fetched ${seq}; had ${seq - 1};`))
-    }, (AFTER + 25) * 1000)
-    check('it fetches the newest page while it is away, and says so', Boolean(fetched), fetched ?? JSON.stringify(lines.filter((line) => line.includes('night'))))
+    const watch = setInterval(() => { if (seen()) present++ }, 250)
+    const fetched = await night()
+    clearInterval(watch)
+    check('it fetches the newest page while it is away, and says so', Boolean(fetched?.includes('fetched 3; had 2;')), fetched ?? 'no word')
+    check('of a page that is nearly the same it fetches what is new, not the archive', !asked.some(({ path }) => path.startsWith('/client/ui/bundle/')) && Number(/(\d+) kB/.exec(fetched ?? '')?.[1] ?? Infinity) < 1000)
     check('the hub takes nobody for present meanwhile', present === 0, `${present} times`)
-    const more = asked.filter((path) => !path.startsWith('/client/ui/'))
-    check('it asks for nothing else, and opens no line', cut && !more.length && opened === 0, `${opened} lines; ${more.join(' ')}`)
-    away = false
-    check('its page stays the one it was', said<Said>()?.marker !== marker, JSON.stringify(said()))
-    ssh(`xcrun simctl launch "$(cat ${udidFile})" ${bundle} >/dev/null`)
-    check('the return moves to the page that is there', Boolean(await until(() => said<Said>()?.marker === marker, 30_000)), JSON.stringify(said()))
+    // The page's own records go out as he leaves (telemetry.ts, perf.ts): that is not the wake.
+    const others = asked.filter(({ path }) => !path.startsWith('/client/ui/'))
+    const said3 = others.map(({ path, at, wake }) => `${path} ${at} ms after he left${wake ? ', in the wake' : ''}`).join('; ')
+    check('the wake asks for nothing else, and opens no line', woken > 0 && !others.some(({ wake }) => wake) && opened === 0, `the wake ${woken - left} ms after he left; ${opened} lines; ${said3}`)
+    check('its page stays the one it was', said<Said>()?.marker !== 'three', JSON.stringify(said()))
+    back()
+    check('the return moves to the page that is there', Boolean(await until(() => said<Said>()?.marker === 'three', 30_000)), JSON.stringify(said()))
+
+    // A hub that has the archive alone, over a line that does not bring it in one wake.
+    slow = true
+    publish(4, 'four', false)
+    await until(seen, 30_000)
+    await leaves('the hub hears that it was left again')
+    const first = await night(), size = Number(/(\d+) kB/.exec(first ?? '')?.[1] ?? 0)
+    check('a slow line does not bring the archive in one wake', Boolean(first?.includes('not fetched, out of time; has 3;') && size > 1500), first ?? 'no word')
+    back()
+    await until(seen, 30_000)
+    await leaves('and once more')
+    const second = await night(), ranges = asked.filter(({ path }) => path.startsWith('/client/ui/bundle/')).map(({ range }) => range)
+    check('the next wake goes on from there and has it', Boolean(second?.includes('fetched 4; had 3;')) && ranges.length === 1 && Number(/^bytes=(\d+)-$/.exec(ranges[0] ?? '')?.[1] ?? 0) >= (size - 1000) * 1000, `${second ?? 'no word'}; ${ranges.join(' ')}`)
+    back()
+    check('the return moves to that one too', Boolean(await until(() => said<Said>()?.marker === 'four', 30_000)), JSON.stringify(said()))
   } finally {
     door.handle = handle
     console.warn = warn
     hub.uiBundles.look = look
   }
+}
+
+// So that an archive of six MB takes about 25 s.
+const RATE = 250_000
+function throttled(res: ServerResponse) {
+  const write = res.write.bind(res) as (part: Buffer) => boolean
+  res.write = ((part: Buffer) => {
+    setTimeout(() => { if (write(part)) res.emit('drain') }, part.length / RATE * 1000)
+    return false
+  }) as typeof res.write
 }

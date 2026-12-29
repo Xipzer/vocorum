@@ -44,9 +44,11 @@ use std::time::{Duration, Instant};
 use base64::engine::general_purpose::STANDARD as B64;
 use base64::Engine;
 use ed25519_dalek::{Signature, VerifyingKey};
+use reqwest::header::{CONTENT_RANGE, RANGE};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
+use crate::begun::{self, Begun};
 use crate::difference::rebuild;
 use crate::gives_way::GivesWay;
 use crate::homes::Home;
@@ -66,12 +68,17 @@ const MAX_BUNDLE: u64 = 64 * 1024 * 1024;
 const LONG: Duration = Duration::from_secs(3600);
 const LITTLE: usize = 150_000;
 const HASTE: Duration = Duration::from_secs(3);
+/// The folder of what came of a page that is not whole yet (begun.rs).
+const BEGUN: &str = "begun";
 /// The most files fetched one by one.
 const FEW: usize = 64;
 /// Where the hub says how much of an answer goes over the line (its src/ui-bundles.ts).
 const SIZE: &str = "x-vocorum-size";
 /// The status of an answer that is not the file but what makes it from the one that was named.
 const DIFFERENCE: u16 = 226;
+/// Only the rest of it comes, from the place that was named; and there is nothing behind that place.
+const REST: u16 = 206;
+const PAST: u16 = 416;
 
 /// The sequence number of the UI built into this app: no bundle at or below it is taken.
 pub fn builtin_seq() -> u64 {
@@ -462,7 +469,7 @@ impl Bundles {
   }
 
   fn prune(&self, saved: &Saved) {
-    let keep: Vec<String> = [saved.current, saved.good, saved.trial, saved.ready].into_iter().flatten().map(|s| s.to_string()).collect();
+    let keep: Vec<String> = [saved.current, saved.good, saved.trial, saved.ready].into_iter().flatten().map(|s| s.to_string()).chain([BEGUN.to_string()]).collect();
     if let Ok(entries) = std::fs::read_dir(&self.dir) {
       for entry in entries.flatten() {
         let name = entry.file_name().to_string_lossy().into_owned();
@@ -557,6 +564,11 @@ impl Bundles {
   #[cfg_attr(not(target_os = "ios"), allow(dead_code))]
   pub fn back(&self, away: Duration) {
     self.hastes.store(away >= LONG, Relaxed);
+  }
+
+  /// The hub is left: nobody goes on with what it had begun to give.
+  pub fn forget_begun(&self) {
+    begun::only(&self.dir.join(BEGUN), |_| false);
   }
 
   /// The newest bundle here: one that waits, or the one that runs.
@@ -751,26 +763,32 @@ enum Fault {
 
 // The files the app lacks, by hash. None: too many of them, or the hub does not have each by itself. A line that
 // fails is no reason for the archive: the next check asks again. `together`: all are asked for at once, where nothing stands aside.
-async fn fetch_few<F: Future<Output = Answer>>(held: &Held<'_>, manifest: &Manifest, together: bool, ask: &impl Fn(String) -> F) -> Result<Option<BTreeMap<String, bytes::Bytes>>, Fault> {
+async fn fetch_few<F: Future<Output = Answer>>(held: &Held<'_>, manifest: &Manifest, begun: &Path, together: bool, ask: &impl Fn(String, Option<PathBuf>) -> F) -> Result<Option<BTreeMap<String, bytes::Bytes>>, Fault> {
   let lacks = held.lacks(manifest);
   if lacks.len() > FEW {
     return Ok(None);
   }
   let one = async |hash: &str, path: &str| {
+    if let Some(bytes) = aside(|| begun::whole(begun, hash)) {
+      return Ok(Some((hash.to_string(), bytes.into())));
+    }
     let whole = format!("/client/ui/file/{hash}");
     let before = aside(|| held.before(path));
     let from = before.as_ref().map(|(old, _)| format!("?from={old}")).unwrap_or_default();
-    let (mut status, mut bytes) = ask(format!("{whole}{from}")).await.map_err(Fault::Line)?;
+    let (mut status, mut bytes) = ask(format!("{whole}{from}"), None).await.map_err(Fault::Line)?;
     if let Some((_, old)) = before.filter(|_| status == DIFFERENCE) {
       match aside(|| rebuild(&old, &bytes, MAX_BUNDLE as usize).filter(|new| hex(&Sha256::digest(new)) == hash)) {
         Some(new) => (status, bytes) = (200, new.into()),
         None => {
           eprintln!("[vocorum] what differs in {path} does not make it: it is fetched whole");
-          (status, bytes) = ask(whole).await.map_err(Fault::Line)?;
+          (status, bytes) = ask(whole, None).await.map_err(Fault::Line)?;
         }
       }
     }
-    Ok((status == 200).then(|| (hash.to_string(), bytes)))
+    Ok((status == 200).then(|| {
+      aside(|| begun::keep(begun, hash, &bytes));
+      (hash.to_string(), bytes)
+    }))
   };
   if together {
     return Ok(futures_util::future::try_join_all(lacks.into_iter().map(|(hash, path)| one(hash, path))).await?.into_iter().collect());
@@ -785,11 +803,16 @@ async fn fetch_few<F: Future<Output = Answer>>(held: &Held<'_>, manifest: &Manif
 
 impl Bundles {
   // Fetches the hub's newest manifest, and the bundle when it is new and checks out. True: one is ready.
-  async fn take<F: Future<Output = Answer>>(&self, key: &str, app_version: &str, together: bool, ask: impl Fn(String) -> F) -> Result<bool, Fault> {
+  async fn take<F: Future<Output = Answer>>(&self, key: &str, app_version: &str, together: bool, ask: impl Fn(String, Option<PathBuf>) -> F) -> Result<bool, Fault> {
+    let begun = self.dir.join(BEGUN);
     // Answered with no content when there is nothing above it: the manifest is hundreds of KB.
     let whole = format!("/client/ui/manifest?above={}", self.floor());
     let offered = async |path: String| {
-      let (status, offer) = ask(path).await.map_err(Fault::Line)?;
+      let (status, offer) = ask(path, None).await.map_err(Fault::Line)?;
+      if status == 204 {
+        // What was begun is not wanted any more.
+        begun::only(&begun, |_| false);
+      }
       if status == 404 || status == 204 {
         return Ok(None);
       }
@@ -811,18 +834,42 @@ impl Bundles {
     if manifest.seq <= self.floor() || !in_range(&manifest.shell, app_version) || manifest.hub_api != offer.hub_api {
       return Ok(false);
     }
-    let store = |fill: &dyn Fn(&Path) -> Result<(), String>| aside(|| self.store(offer.manifest.as_bytes(), &offer.signature, &manifest, fill));
+    aside(|| begun::only(&begun, |sum| sum == manifest.bundle_sha256 || manifest.files.values().any(|hash| hash == sum)));
+    let store = |fill: &dyn Fn(&Path) -> Result<(), String>| {
+      aside(|| {
+        self.store(offer.manifest.as_bytes(), &offer.signature, &manifest, fill)?;
+        begun::only(&begun, |_| false);
+        Ok::<_, String>(())
+      })
+    };
     let held = aside(|| self.held());
-    if let Some(fetched) = fetch_few(&held, &manifest, together, &ask).await? {
+    if let Some(fetched) = fetch_few(&held, &manifest, &begun, together, &ask).await? {
       if store(&|into| held.fill(&manifest, &fetched, &*self.own, into)).is_ok() {
         return Ok(true);
       }
     }
-    let (status, archive) = ask(format!("/client/ui/bundle/{}", manifest.bundle_sha256)).await.map_err(Fault::Line)?;
-    if status != 200 {
-      return Err(Fault::Line(format!("bundle {} could not be fetched ({status})", manifest.seq)));
-    }
-    store(&|into| unpack(&archive, &manifest, &*self.own, into)).map_err(|error| Fault::Refused(Some(manifest.seq), error))?;
+    let (sum, file) = (&manifest.bundle_sha256, begun.join(&manifest.bundle_sha256));
+    let archive = match aside(|| begun::whole(&begun, sum)) {
+      Some(archive) => archive.into(),
+      None => {
+        let (path, goes_on) = (format!("/client/ui/bundle/{sum}"), file.exists());
+        let (mut status, mut archive) = ask(path.clone(), Some(file.clone())).await.map_err(Fault::Line)?;
+        if goes_on && (status == PAST || status == 200 && !aside(|| begun::is(&archive, sum))) {
+          eprintln!("[vocorum] what was kept of bundle {} does not go on: it is fetched from its beginning", manifest.seq);
+          let _ = std::fs::remove_file(&file);
+          (status, archive) = ask(path, Some(file.clone())).await.map_err(Fault::Line)?;
+        }
+        if status != 200 {
+          return Err(Fault::Line(format!("bundle {} could not be fetched ({status})", manifest.seq)));
+        }
+        archive
+      }
+    };
+    store(&|into| unpack(&archive, &manifest, &*self.own, into)).map_err(|error| {
+      // It came as the hub has it: not to be read again from here.
+      let _ = std::fs::remove_file(&file);
+      Fault::Refused(Some(manifest.seq), error)
+    })?;
     Ok(true)
   }
 }
@@ -844,9 +891,15 @@ async fn check_for(home: &Home, purse: Option<&Purse>) -> Result<(), String> {
   let presses = || home.bundles.hurried.load(Relaxed);
   let since = home.bundles.waits.lock().unwrap().unwrap_or_else(Instant::now);
   let way = GivesWay::to(home, since, || purse.is_some() || presses());
-  let ask = |path: String| {
+  let ask = |path: String, keeps: Option<PathBuf>| {
     let (hub, way) = (hub.clone(), &way);
     async move {
+      let mut begun = aside(|| keeps.map(Begun::at));
+      let has = begun.as_ref().map_or(0, Begun::has);
+      let mut headers = reqwest::header::HeaderMap::new();
+      if has > 0 {
+        headers.insert(RANGE, format!("bytes={has}-").parse().map_err(|_| "no range")?);
+      }
       // The question whether there is one is small and goes at once; its answer, when there is one, is not.
       let question = path.starts_with("/client/ui/manifest");
       if !question {
@@ -857,11 +910,11 @@ async fn check_for(home: &Home, purse: Option<&Purse>) -> Result<(), String> {
         return Err("he is away".into());
       }
       let pressed = purse.is_none() && presses();
-      let response = if pressed { hub.send(reqwest::Method::GET, &path, Default::default(), Vec::new()).await } else { hub.behind(&path).await }.map_err(|e| e.message())?;
+      let response = if pressed { hub.send(reqwest::Method::GET, &path, headers, Vec::new()).await } else { hub.behind(&path, headers).await }.map_err(|e| e.message())?;
       if response.content_length().is_some_and(|n| n > MAX_BUNDLE) {
         return Err(format!("{path} is larger than a bundle can be"));
       }
-      let status = response.status().as_u16();
+      let mut status = response.status().as_u16();
       if question {
         *home.bundles.waits.lock().unwrap() = (status == 200).then_some(since);
         // He pressed Update and there is nothing new: the next one is not what he waited for.
@@ -869,20 +922,36 @@ async fn check_for(home: &Home, purse: Option<&Purse>) -> Result<(), String> {
           home.bundles.hurried.store(false, Relaxed);
         }
       }
+      if status == REST {
+        // From another place than was asked for, it is of no use.
+        let from = response.headers().get(CONTENT_RANGE).and_then(|range| range.to_str().ok()?.strip_prefix("bytes ")?.split_once('-')?.0.parse().ok());
+        status = if from == Some(has) { 200 } else { PAST };
+      } else if let Some(begun) = begun.as_mut().filter(|_| status == 200) {
+        begun.anew();
+      }
       if status != 200 && status != DIFFERENCE {
         return Ok((status, Default::default()));
       }
       // Of a packed answer only the hub knows what goes over the line.
       let size = response.headers().get(SIZE).and_then(|size| size.to_str().ok()?.parse().ok());
       let room = purse.map(|purse| purse.allows(size)).transpose()?.flatten();
+      let mut coming = purse.map(|purse| purse.coming(size));
+      let each = |part: &[u8]| {
+        if let Some(coming) = &mut coming {
+          coming.part(part.len());
+        }
+        if let Some(begun) = &mut begun {
+          begun.came(part);
+        }
+      };
       let bytes = tokio::select! {
-        bytes = way.whole(response, room.unwrap_or(MAX_BUNDLE as usize)) => bytes.map_err(|e| format!("{path}: {e}"))?,
+        bytes = way.whole(response, room.unwrap_or(MAX_BUNDLE as usize), each) => bytes.map_err(|e| format!("{path}: {e}"))?,
         _ = hub.gone() => return Err("the line is a new one".into()),
       };
-      if let (Some(purse), None) = (purse, size) {
-        purse.paid(bytes.len());
+      if let Some(coming) = coming {
+        coming.whole();
       }
-      Ok((status, bytes))
+      Ok((status, begun.map_or(bytes, |begun| begun.whole().into())))
     }
   };
   match home.bundles.take(key, &home.app.package_info().version.to_string(), purse.is_some(), ask).await {
@@ -1146,7 +1215,7 @@ mod tests {
     /// One check. What the hub does not have is a 404; a status of 0 is a line that fails.
     /// A hub that has no answer to what is named beside a question is one of before: it does not hear that.
     async fn check(&self) -> Result<bool, Fault> {
-      let ask = |path: String| {
+      let ask = |path: String, _: Option<PathBuf>| {
         let heard = path.split_once("from=").map_or("", |(question, _)| &question[..question.len() - 1]);
         let (status, body) = self.hub.get(&path).or_else(|| self.hub.get(heard)).cloned().unwrap_or((404, Vec::new()));
         self.asked.lock().unwrap().push(path);
@@ -1441,7 +1510,7 @@ mod tests {
       let purse = Purse::new(most);
       // The two files are asked for together: neither is answered before both are.
       let both = tokio::sync::Barrier::new(2);
-      let ask = |path: String| {
+      let ask = |path: String, _: Option<PathBuf>| {
         let heard = path.split_once("from=").map_or("", |(question, _)| &question[..question.len() - 1]);
         let (status, body) = pair.hub.get(&path).or_else(|| pair.hub.get(heard)).cloned().unwrap_or((404, Vec::new()));
         // The question itself is small.
@@ -1469,6 +1538,96 @@ mod tests {
     }
   }
 
+  impl Pair {
+    /// One check, and how much of the archive the app had as it asked for it. The line carries `carries` bytes of the archive and then no more, as at a wake that is over. `ranges`: the hub goes on from
+    /// a place that is named; one of before begins anew.
+    async fn check_slow(&self, carries: usize, ranges: bool) -> (Option<Result<bool, Fault>>, usize) {
+      let had = std::sync::atomic::AtomicUsize::new(usize::MAX);
+      let ask = |path: String, keeps: Option<PathBuf>| {
+        let heard = path.split_once("&from=").map_or("", |(question, _)| question);
+        let (status, body) = self.hub.get(&path).or_else(|| self.hub.get(heard)).cloned().unwrap_or((404, Vec::new()));
+        let had = &had;
+        self.asked.lock().unwrap().push(path);
+        async move {
+          let Some(mut begun) = keeps.map(Begun::at) else { return Ok((status, body.into())) };
+          had.fetch_min(begun.has(), Relaxed);
+          if begun.has() >= body.len() {
+            return Ok((PAST, Default::default()));
+          }
+          if !ranges {
+            begun.anew();
+          }
+          let rest = &body[begun.has()..];
+          for part in rest[..carries.min(rest.len())].chunks(7) {
+            begun.came(part);
+          }
+          if carries < rest.len() {
+            std::future::pending::<()>().await;
+          }
+          Ok((200, begun.whole().into()))
+        }
+      };
+      let took = tokio::time::timeout(Duration::from_millis(300), self.bundles.take(&self.public, "0.3.0", true, ask)).await;
+      (took.ok(), had.into_inner())
+    }
+
+    fn archive(&self) -> (PathBuf, Vec<u8>) {
+      let (path, (_, bytes)) = self.hub.iter().find(|(path, _)| path.starts_with("/client/ui/bundle/")).unwrap();
+      (self.dir.join("ui").join(BEGUN).join(path.rsplit('/').next().unwrap()), bytes.clone())
+    }
+  }
+
+  #[tokio::test]
+  async fn a_slow_line_brings_the_archive_in_several_wakes() {
+    let mut pair = Pair::new("slow");
+    pair.hub.retain(|path, _| !path.starts_with("/client/ui/file/"));
+    let (file, archive) = pair.archive();
+    let part = archive.len() / 3 + 1;
+    assert_eq!(pair.check_slow(part, true).await, (None, 0));
+    pair.nothing_came();
+    // A page that draws meanwhile clears away what is not needed, and iOS may end the app: what came stays.
+    pair.bundles.prune(&Saved { current: Some(5), good: Some(5), ..Saved::default() });
+    assert_eq!(std::fs::read(&file).unwrap(), archive[..part]);
+    assert_eq!(pair.check_slow(part, true).await, (None, part));
+    assert_eq!(pair.check_slow(part, true).await, (Some(Ok(true)), part * 2));
+    pair.stands();
+    assert!(!file.exists(), "nothing of it is kept beside the page");
+  }
+
+  #[tokio::test]
+  async fn what_was_kept_of_the_archive_and_does_not_go_on_is_left() {
+    let slow = |name| {
+      let mut pair = Pair::new(name);
+      pair.hub.retain(|path, _| !path.starts_with("/client/ui/file/"));
+      let (file, archive) = pair.archive();
+      std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+      (pair, file, archive)
+    };
+    // It is not how the archive begins (a full disk, a power cut), or it is longer.
+    for kept in [&b"something else"[..], &[1; 100_000]] {
+      let (pair, file, _) = slow("kept-wrong");
+      std::fs::write(&file, kept).unwrap();
+      assert_eq!(pair.check_slow(usize::MAX, true).await, (Some(Ok(true)), 0));
+      pair.stands();
+    }
+    // A hub of before gives all of it, whatever is asked.
+    let (pair, file, archive) = slow("kept-old-hub");
+    std::fs::write(&file, &archive[..50]).unwrap();
+    assert_eq!(pair.check_slow(usize::MAX, false).await, (Some(Ok(true)), 50));
+    pair.stands();
+    // All of it had come, and the app was ended before it was put in its place: nothing is asked for.
+    let (pair, file, archive) = slow("kept-whole");
+    std::fs::write(&file, &archive).unwrap();
+    assert_eq!(pair.check_slow(0, true).await, (Some(Ok(true)), usize::MAX));
+    pair.stands();
+    // It came for a page that is not the newest any more.
+    let (pair, file, _) = slow("kept-old");
+    let old = file.with_file_name("ab".repeat(32));
+    std::fs::write(&old, "of another page").unwrap();
+    assert_eq!(pair.check_slow(10, true).await, (None, 0));
+    assert!(!old.exists() && file.exists());
+  }
+
   #[tokio::test]
   async fn a_hub_that_has_no_single_files_gives_the_archive() {
     // As a hub of before: it sends its manifest whatever number is named, and has not one file by itself.
@@ -1484,30 +1643,36 @@ mod tests {
   }
 
   #[tokio::test]
-  async fn a_line_cut_off_half_way_leaves_nothing_and_the_next_check_asks_again() {
-    let mut pair = Pair::new("cut");
+  async fn a_line_cut_off_half_way_leaves_no_page_and_the_next_check_asks_for_what_did_not_come() {
+    let mut before = Vec::new();
     for (_, bytes) in &SIX[..2] {
-      let path = one(bytes);
+      let (mut pair, path) = (Pair::new("cut"), one(bytes));
       let whole = pair.hub.insert(path.clone(), (0, Vec::new())).unwrap();
       assert_eq!(pair.check().await, Err(Fault::Line("cut off".into())));
-      assert!(!pair.asked().0, "the archive over a line that fails");
+      let (archive, asked) = pair.asked();
+      assert!(!archive, "the archive over a line that fails");
       pair.nothing_came();
       pair.hub.insert(path, whole);
+      assert_eq!(pair.check().await, Ok(true));
+      assert_eq!(pair.asked(), (false, 3 - asked));
+      pair.stands();
+      assert_eq!(std::fs::read_dir(pair.dir.join("ui").join(BEGUN)).map_or(0, |left| left.count()), 0);
+      before.push(asked);
     }
-    assert_eq!(pair.check().await, Ok(true));
-    pair.stands();
+    before.sort();
+    assert_eq!(before, [1, 2], "one broke at the first file, one at the second");
     // The same while what differs comes: the whole file would not come over that line either.
-    let mut pair = Pair::differing("cut-differs");
     for path in [MANIFEST.to_string(), from(SIX[1].1, FIVE[1].1)] {
+      let mut pair = Pair::differing("cut-differs");
       let whole = pair.hub.insert(path.clone(), (0, Vec::new())).unwrap();
       pair.asked.lock().unwrap().clear();
       assert_eq!(pair.check().await, Err(Fault::Line("cut off".into())));
       assert_eq!(pair.asked.lock().unwrap().last(), Some(&path));
       pair.nothing_came();
       pair.hub.insert(path, whole);
+      assert_eq!(pair.check().await, Ok(true));
+      pair.stands();
     }
-    assert_eq!(pair.check().await, Ok(true));
-    pair.stands();
   }
 
   #[tokio::test]

@@ -11,17 +11,20 @@
 
 #![cfg_attr(not(target_os = "ios"), allow(dead_code))]
 
+use std::future::Future;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use serde_json::Value;
+use tokio::sync::oneshot;
 
 use crate::homes::Home;
 
-/// Of the half minute iOS gives, so much for what comes over the line. The rest is for putting a page of some thousand files
-/// in its place, which nothing can stop half way.
-const FETCHES: Duration = Duration::from_secs(15);
+/// Of the half minute iOS gives, so much for what comes over the line, from the moment of the wake. The rest is for putting a page
+/// of some thousand files in its place, which nothing can stop half way, and for the word of it. What has come by then is kept.
+const FETCHES: Duration = Duration::from_secs(20);
 /// The word of how it went may take so long.
 const SAYS: Duration = Duration::from_secs(3);
 /// A whole page is six MB.
@@ -34,17 +37,40 @@ const SPENT: &str = "night-mobile";
 /// What may come over the line now, and what has.
 pub struct Purse {
   most: usize,
+  /// Given to what is on its way, whether it has come or not.
   spent: AtomicUsize,
+  came: AtomicUsize,
   over: AtomicBool,
+}
+
+/// One answer on its way. Of a packed one `left` is what goes over the line at most: unpacked it is more.
+pub struct Coming<'a> {
+  purse: &'a Purse,
+  left: Option<usize>,
+}
+
+impl Coming<'_> {
+  pub fn part(&mut self, bytes: usize) {
+    let came = self.left.map_or(bytes, |left| left.min(bytes));
+    self.left = self.left.map(|left| left - came);
+    self.purse.came.fetch_add(came, SeqCst);
+    if self.left.is_none() {
+      self.purse.spent.fetch_add(came, SeqCst);
+    }
+  }
+
+  pub fn whole(self) {
+    self.purse.came.fetch_add(self.left.unwrap_or(0), SeqCst);
+  }
 }
 
 impl Purse {
   pub fn new(most: usize) -> Purse {
-    Purse { most, spent: AtomicUsize::new(0), over: AtomicBool::new(false) }
+    Purse { most, spent: AtomicUsize::new(0), came: AtomicUsize::new(0), over: AtomicBool::new(false) }
   }
 
   /// `size`: what the hub says that goes over the line, taken from here at once, for several may be on their way together. It did
-  /// not say: how much there is room for, and `paid` for what it was. An error: it is too much.
+  /// not say: how much there is room for, and each part is taken as it comes. An error: it is too much.
   pub fn allows(&self, size: Option<usize>) -> Result<Option<usize>, String> {
     let Some(size) = size else { return Ok(Some(self.most.saturating_sub(self.spent.load(SeqCst)))) };
     if self.spent.fetch_add(size, SeqCst).saturating_add(size) > self.most {
@@ -55,8 +81,8 @@ impl Purse {
     Ok(None)
   }
 
-  pub fn paid(&self, bytes: usize) {
-    self.spent.fetch_add(bytes, SeqCst);
+  pub fn coming(&self, size: Option<usize>) -> Coming<'_> {
+    Coming { purse: self, left: size }
   }
 }
 
@@ -93,13 +119,37 @@ fn day() -> u64 {
   std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs() / 86_400
 }
 
-/// iOS wants the app to stop before it is done.
-static ENDS: tokio::sync::Notify = tokio::sync::Notify::const_new();
-static RUNS: AtomicBool = AtomicBool::new(false);
+/// The end of the wake that runs: iOS wants the app to stop before it is done.
+static ENDS: Mutex<Option<oneshot::Sender<()>>> = Mutex::new(None);
 
 pub fn ends() {
-  if RUNS.load(SeqCst) {
-    ENDS.notify_one();
+  if let Some(ends) = ENDS.lock().unwrap_or_else(|e| e.into_inner()).take() {
+    let _ = ends.send(());
+  }
+}
+
+/// One wake. The word that it ends is for this one alone: it goes with it, else the next one would stop as it begins.
+struct Wake(oneshot::Receiver<()>);
+
+impl Wake {
+  /// None: one runs.
+  fn begins() -> Option<Wake> {
+    let mut ends = ENDS.lock().unwrap_or_else(|e| e.into_inner());
+    // Of one that iOS ended the word is gone, and nobody listens where it is over.
+    if ends.as_ref().is_some_and(|ends| !ends.is_closed()) {
+      return None;
+    }
+    let (tells, hears) = oneshot::channel();
+    *ends = Some(tells);
+    Some(Wake(hears))
+  }
+
+  /// None: iOS ended it before that was done.
+  async fn does<T>(&mut self, work: impl Future<Output = T>) -> Option<T> {
+    tokio::select! {
+      done = work => Some(done),
+      _ = &mut self.0 => None,
+    }
   }
 }
 
@@ -108,25 +158,24 @@ pub async fn woken(home: Home, way: Way) -> bool {
   let today = spent(&home.dir, day(), 0);
   let purse = Purse::new(allowance(way, today));
   // A call that goes on needs the line it has.
-  if purse.most == 0 || home.voice.busy() || RUNS.swap(true, SeqCst) {
+  if purse.most == 0 || home.voice.busy() {
     return false;
   }
+  let Some(mut wake) = Wake::begins() else { return false };
+  let (began, before) = (Instant::now(), home.bundles.newest());
   // iOS has cut the connections of before, and the first request would wait on one of them.
   if let Err(error) = home.renew().await {
     eprintln!("[vocorum] connections not renewed for the night: {error}");
   }
-  let (began, before) = (Instant::now(), home.bundles.newest());
-  let came = tokio::select! {
-    came = tokio::time::timeout(FETCHES, crate::bundles::fetch(&home, &purse)) => match came {
-      Ok(Ok(())) => None,
-      Ok(Err(_)) if purse.over.load(SeqCst) => Some("too much for this line"),
-      Ok(Err(_)) => Some("it did not come whole"),
-      Err(_) => Some("out of time"),
-    },
-    () = ENDS.notified() => Some("ended by iOS"),
+  let came = match wake.does(tokio::time::timeout(FETCHES.saturating_sub(began.elapsed()), crate::bundles::fetch(&home, &purse))).await {
+    Some(Ok(Ok(()))) => None,
+    Some(Ok(Err(_))) if purse.over.load(SeqCst) => Some("too much for this line"),
+    Some(Ok(Err(_))) => Some("it did not come whole"),
+    Some(Err(_)) => Some("out of time"),
+    None => Some("ended by iOS"),
   };
-  RUNS.store(false, SeqCst);
-  let bytes = purse.spent.load(SeqCst);
+  drop(wake);
+  let bytes = purse.came.load(SeqCst);
   if way.mobile {
     spent(&home.dir, day(), bytes);
   }
@@ -203,6 +252,36 @@ mod tests {
     assert_eq!(purse.allows(None), Ok(Some(50)));
     assert!(!purse.over.load(SeqCst));
     assert!(purse.allows(Some(51)).is_err() && purse.over.load(SeqCst));
+    // Said is what came and not what was asked for: of one that was cut its parts, of a packed one no more than goes over the line.
+    let mut cut = purse.coming(Some(200));
+    [30, 40].into_iter().for_each(|bytes| cut.part(bytes));
+    drop(cut);
+    assert_eq!(purse.came.load(SeqCst), 70);
+    let mut packed = purse.coming(Some(50));
+    [20, 400].into_iter().for_each(|bytes| packed.part(bytes));
+    packed.whole();
+    assert_eq!(purse.came.load(SeqCst), 120);
+    // Whose size the hub does not say takes from what there is as it comes.
+    purse.coming(None).part(30);
+    assert_eq!((purse.came.load(SeqCst), purse.allows(None)), (150, Ok(Some(20))));
+  }
+
+  #[tokio::test]
+  async fn the_word_that_a_wake_ends_is_not_left_for_the_next_one() {
+    let mut wake = Wake::begins().unwrap();
+    assert_eq!(wake.does(async { 1 }).await, Some(1));
+    // iOS's word comes as it is through, and before it is over.
+    ends();
+    drop(wake);
+    let mut next = Wake::begins().unwrap();
+    assert!(Wake::begins().is_none(), "one at a time");
+    assert_eq!(next.does(tokio::time::sleep(Duration::from_millis(20))).await, Some(()));
+    ends();
+    assert_eq!(next.does(std::future::pending::<()>()).await, None);
+    drop(next);
+    // With none there it is nobody's.
+    ends();
+    assert_eq!(Wake::begins().unwrap().does(tokio::time::sleep(Duration::from_millis(20))).await, Some(()));
   }
 
   #[test]

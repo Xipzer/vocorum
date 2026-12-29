@@ -70,9 +70,10 @@ export async function pageLost(sim: Sim) {
     }
     return null
   }
-  const since = (from: number) => sim.reports().slice(from)
-  const statuses = (from: number) => since(from).map((r) => r.status)
-  const shown = (from: number) => JSON.stringify(since(from).map((r) => `${r.status}${r.reason ? `: ${r.reason}` : ''}`))
+  // The hub keeps the last 20: what is new is told by itself and not by its place.
+  const since = (from: Set<Kept>) => sim.reports().filter((r) => !from.has(r))
+  const statuses = (from: Set<Kept>) => since(from).map((r) => r.status)
+  const shown = (from: Set<Kept>) => JSON.stringify(since(from).map((r) => `${r.status}${r.reason ? `: ${r.reason}` : ''}`))
 
   sim.launch(pageScript(String(Date.now())))
   const first = await until(() => { const s = sim.said<Said>(); return s && s.n === 1 && s.href ? s : null }, 120_000)
@@ -85,14 +86,14 @@ export async function pageLost(sim: Sim) {
   // touches a file in the device that every process of the simulator watches. (No Darwin notification
   // does it: UISimulatedMemoryWarningNotification and com.apple.UIKit.SimulatedMemoryWarningNotification
   // posted in the device reach nobody.) The Simulator says 0 MB are available; a phone gives a number.
-  let mark = sim.reports().length
+  let mark = new Set(sim.reports())
   mac('touch "$HOME/Library/Developer/CoreSimulator/Devices/$udid/data/var/run/memory_warning_simulation"')
   const warned = await until(() => since(mark).find((r) => r.status === 'memory-warning'), 20_000)
   const numbers = /^footprint (\d+) MB, available (\d+) MB$/.exec(warned?.reason ?? '')
   check('a memory warning reaches the hub with the footprint and what is available', Boolean(numbers && Number(numbers[1]) > 0), warned?.reason ?? `no report; ${shown(mark)}`)
 
   // The page's process is ended once: the page comes back by itself where it was.
-  mark = sim.reports().length
+  mark = new Set(sim.reports())
   const ended = mac(`n=0; for p in $(web); do kill -9 "$p" && n=$((n+1)); done; echo $n`)
   const second = await until(() => { const s = sim.said<Said>(); return s && s.n === 2 && s.href ? s : null }, 60_000)
   check('the page comes back by itself after its process is ended', Boolean(second && (second.drawn ?? 0) > 0), `${ended} process(es) ended; ${JSON.stringify(second)}`)
@@ -103,7 +104,7 @@ export async function pageLost(sim: Sim) {
   check('the loss says which reload it is', since(mark)[0]?.reason === 'content process ended; reload 1', shown(mark))
 
   // A page that loses its process as it loads, three times running: two reloads, then it is left.
-  mark = sim.reports().length
+  mark = new Set(sim.reports())
   const rounds = mac(`
     n=0
     for p in $(web); do kill -9 "$p"; done
@@ -125,7 +126,7 @@ export async function pageLost(sim: Sim) {
   check('and nothing loads it again by itself', statuses(mark).length === 3 && still?.n === 2 && after === '0', `${shown(mark)}; page loads ${still?.n}; page processes ${after}`)
 
   // He leaves the app and comes back: the page that was left gets one more try, and draws.
-  mark = sim.reports().length
+  mark = new Set(sim.reports())
   mac(`xcrun simctl launch "$udid" com.apple.Preferences >/dev/null; sleep 3; xcrun simctl launch "$udid" ${sim.bundle} >/dev/null`)
   const third = await until(() => { const s = sim.said<Said>(); return s && s.n >= 3 && s.href ? s : null }, 60_000)
   await until(() => statuses(mark).includes('page-recovered'), 30_000)

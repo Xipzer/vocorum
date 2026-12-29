@@ -15,6 +15,7 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import zlib from 'node:zlib'
 import { HUB_API } from '../../src/ui-bundles.ts'
 import { nightFetch } from './ios-night.ts'
 import { pageLost } from './ios-page-lost.ts'
@@ -36,6 +37,7 @@ const T = '/tmp/vocorum-ios-ota'
 const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'vocorum-ios-ota-'))
 fs.mkdirSync(path.join(folder, 'manifests'), { recursive: true })
 fs.mkdirSync(path.join(folder, 'bundles'), { recursive: true })
+fs.mkdirSync(path.join(folder, 'files'), { recursive: true })
 process.env['VOCORUM_UI_BUNDLES'] = folder
 const { throwawayHub } = await import('./hub.ts')
 
@@ -52,7 +54,8 @@ const check = (name: string, ok: boolean, detail = '') => {
 }
 
 // A bundle of the web app whose page writes `marker` on <html>.
-function publish(seq: number, marker: string) {
+// `single`: the one file that is new lies by itself too, as the publisher leaves it. Else the hub has the archive alone.
+function publish(seq: number, marker: string, single = true) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vocorum-ui-src-'))
   fs.cpSync(dist, dir, { recursive: true })
   const index = path.join(dir, 'index.html')
@@ -65,6 +68,7 @@ function publish(seq: number, marker: string) {
   execFileSync('tar', ['-czf', archive, '--owner=0', '--group=0', '-C', dir, '-T', names])
   const bundleSha = sha(fs.readFileSync(archive))
   fs.renameSync(archive, path.join(folder, 'bundles', bundleSha))
+  if (single) fs.writeFileSync(path.join(folder, 'files', `${hashes['index.html']}.br`), zlib.brotliCompressSync(fs.readFileSync(index)))
   const manifest = Buffer.from(JSON.stringify({ seq, commit: marker, built_at: new Date().toISOString(), shell: { min: '0.0.0', max: '99.0.0' }, hub_api: HUB_API, bundle_sha256: bundleSha, files: hashes }))
   fs.writeFileSync(path.join(folder, 'manifests', `${seq}.sig`), crypto.sign(null, manifest, key).toString('base64'))
   fs.writeFileSync(path.join(folder, 'manifests', `${seq}.json`), manifest)
@@ -135,7 +139,7 @@ const forward = spawn('ssh', ['-o', 'BatchMode=yes', '-o', 'ExitOnForwardFailure
 const reports = () => hub.hub.uiBundles.kept()
 try {
   // The first bundle waits before the app starts, so its first check (15 s after the start) finds it.
-  publish(1, 'one')
+  publish(1, 'one', false)
   const runtime = ssh(`
     rm -rf ${T} && mkdir -p ${T} && cd ${T}
     runtime=$(xcrun simctl list runtimes -j | /usr/bin/python3 -c "import json, sys; r = [x for x in json.load(sys.stdin)['runtimes'] if x['isAvailable'] and x['platform'] == 'iOS']; print(sorted(r, key=lambda x: x['version'])[-1]['identifier'])")
@@ -170,7 +174,7 @@ try {
   const fourth = await start(2, false, (r) => r.ui?.running === 2 || Boolean(r.error))
   check('it is kept over a restart', fourth?.ui?.running === 2 && fourth.marker === 'two', JSON.stringify(fourth))
 
-  await nightFetch({ hub: hub.hub, owner: hub.ownerId, publish, ssh, launch: (script, env) => launch(script, undefined, env), said: posted, check, sleep, udidFile: `${T}/udid`, bundle: BUNDLE }, 3, 'three')
+  await nightFetch({ hub: hub.hub, owner: hub.ownerId, publish, ssh, launch: (script, env) => launch(script, undefined, env), said: posted, check, sleep, udidFile: `${T}/udid`, bundle: BUNDLE })
 
   // With the Simulator, the paired app and a running bundle at hand: the page's process ended by the system.
   await pageLost({ ssh, launch, said: posted, reports, check, sleep, udidFile: `${T}/udid`, bundle: BUNDLE })
