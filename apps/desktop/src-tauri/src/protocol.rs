@@ -169,10 +169,18 @@ pub fn handle(app: &AppHandle, page: &str, request: Request<Vec<u8>>, responder:
     return;
   }
   if let Some(base) = LIVE_URL.filter(|_| path != "/sw.js" && path != "/manifest.webmanifest") {
-    tauri::async_runtime::spawn(async move { responder.respond(live(base, request).await) });
+    tauri::async_runtime::spawn(async move { responder.respond(document(&home, live(base, request).await)) });
     return;
   }
-  responder.respond(asset(&home, &path));
+  responder.respond(document(&home, asset(&home, &path)));
+}
+
+/// What the page is loaded from, wherever it came from: each document of it passes here.
+fn document(home: &Home, answer: Response<Cow<'static, [u8]>>) -> Response<Cow<'static, [u8]>> {
+  #[cfg(target_os = "macos")]
+  let answer = crate::zoom::told(&home.app, answer);
+  let _ = home;
+  answer
 }
 
 // Live shows what it runs (tree, branch, commit, "+" for uncommitted edits) in the title bar, from

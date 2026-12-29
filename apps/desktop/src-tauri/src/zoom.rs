@@ -6,6 +6,10 @@
 //   Windows   WebView2's accelerator keys (felt.rs), so they work inside a Workspace page too. Ctrl and the
 //             wheel stay WebView2's own; it says what they came to.
 //   Linux     the page hears them (SCRIPT), as WebKitGTK has no hook for the app's keys.
+//
+// On a Mac the window's own three buttons keep their size over the page, so the page has to know its own (`--page-zoom`,
+// 51-title-bar.css). It cannot find it out: WebKit tells it no width of the window, and its devicePixelRatio is the screen's
+// times this. So each document of the app's page is handed out with the number in it (`told`), before anything is drawn.
 
 use std::path::Path;
 use tauri::{AppHandle, Manager};
@@ -49,8 +53,49 @@ pub fn turn(app: &AppHandle, way: i32) {
   let percent = step(kept(dir), way);
   keep(dir, percent);
   for window in shell.all().iter().filter_map(|home| home.window()) {
-    let _ = window.set_zoom(f64::from(percent) / 100.0);
+    put(&window, percent);
   }
+}
+
+/// The page at this size, and on a Mac its bar with it.
+fn put(window: &tauri::WebviewWindow, percent: u32) {
+  let _ = window.set_zoom(f64::from(percent) / 100.0);
+  #[cfg(target_os = "macos")]
+  let _ = window.eval(says(percent));
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn says(percent: u32) -> String {
+  format!("document.documentElement?.style.setProperty('--page-zoom', '{}')", f64::from(percent) / 100.0)
+}
+
+/// Said once more to a page that is there: a step taken while it was on its way reached the page before it.
+#[cfg(target_os = "macos")]
+pub fn loaded(webview: &tauri::Webview) {
+  let _ = webview.eval(says(kept(&crate::homes::shell(webview.app_handle()).dir)));
+}
+
+/// An answer to the app's own page: a document gets the size it is shown at.
+#[cfg(target_os = "macos")]
+pub fn told(app: &AppHandle, mut answer: tauri::http::Response<std::borrow::Cow<'static, [u8]>>) -> tauri::http::Response<std::borrow::Cow<'static, [u8]>> {
+  if answer.headers().get("content-type").is_some_and(|kind| kind.as_bytes().starts_with(b"text/html")) {
+    if let Some(html) = sized(answer.body(), kept(&crate::homes::shell(app).dir)) {
+      *answer.body_mut() = html.into();
+    }
+  }
+  answer
+}
+
+/// The document with its size on the `html` element. None: it is the usual one, which nobody has to say.
+#[cfg(any(target_os = "macos", test))]
+fn sized(html: &[u8], percent: u32) -> Option<Vec<u8>> {
+  const TAG: &[u8] = b"<html";
+  let after = html.windows(TAG.len()).position(|w| w.eq_ignore_ascii_case(TAG))? + TAG.len();
+  if percent == 100 || !html.get(after).is_some_and(|b| *b == b'>' || b.is_ascii_whitespace()) {
+    return None;
+  }
+  let size = format!(" style=\"--page-zoom:{}\"", f64::from(percent) / 100.0);
+  Some([&html[..after], size.as_bytes(), &html[after..]].concat())
 }
 
 #[tauri::command]
@@ -63,7 +108,7 @@ pub fn restore(window: &tauri::WebviewWindow) {
   let dir = crate::homes::shell(window.app_handle()).dir.clone();
   let percent = kept(&dir);
   if percent != 100 {
-    let _ = window.set_zoom(f64::from(percent) / 100.0);
+    put(window, percent);
   }
   #[cfg(windows)]
   let _ = window.with_webview(move |webview| unsafe {
@@ -106,5 +151,26 @@ mod tests {
     }
     let _ = std::fs::remove_dir_all(&dir);
     assert_eq!(seen, [100, 125, 100, 100, 100, 200]);
+  }
+
+  #[test]
+  fn a_document_is_handed_out_with_its_size_and_nothing_else_of_it_changes() {
+    let page = include_str!("../../../../web/index.html");
+    let as_sent = |html: &str, percent| sized(html.as_bytes(), percent).map(|b| String::from_utf8(b).unwrap());
+    for (percent, says) in [(50, "0.5"), (67, "0.67"), (75, "0.75"), (110, "1.1"), (125, "1.25"), (200, "2")] {
+      let sent = as_sent(page, percent).unwrap();
+      let ours = format!(" style=\"--page-zoom:{says}\"");
+      assert!(sent.contains(&format!("<html{ours} lang=")), "{percent}");
+      assert_eq!(sent.replacen(&ours, "", 1), page);
+      assert!(super::says(percent).ends_with(&format!("'--page-zoom', '{says}')")));
+    }
+    assert_eq!(as_sent("<HTML>", 50).unwrap(), "<HTML style=\"--page-zoom:0.5\">");
+    assert_eq!((as_sent(page, 100), as_sent("<!doctype html><htmlx>", 50), as_sent("<body>", 50), as_sent("<html", 50)), (None, None, None, None));
+  }
+
+  /// A step back to the usual size has to be said: the page still holds the one before.
+  #[test]
+  fn the_usual_size_is_said_at_a_step() {
+    assert!(says(100).ends_with("'--page-zoom', '1')"));
   }
 }

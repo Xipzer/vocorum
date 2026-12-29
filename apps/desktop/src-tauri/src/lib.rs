@@ -1673,6 +1673,10 @@ pub fn run() {
     // Loaded again by itself or by him: nothing else tells that the page before is gone.
     .on_page_load(|webview, load| {
       let begins = load.event() == tauri::webview::PageLoadEvent::Started;
+      #[cfg(target_os = "macos")]
+      if !begins && webview.try_state::<Shell>().is_some_and(|shell| shell.of(webview.label()).is_some()) {
+        zoom::loaded(webview);
+      }
       if let Some(home) = webview.try_state::<Shell>().filter(|_| begins).and_then(|shell| shell.of(webview.label())) {
         home.bundles.begins();
         tauri::async_runtime::spawn(async move { home.hang_up().await });
