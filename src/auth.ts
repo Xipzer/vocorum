@@ -158,8 +158,9 @@ export class HubAuth {
       allowedOrigins: () => string[]
       localOpen?: (req: http.IncomingMessage) => boolean
       guest: (userId: string) => boolean
-      // Somebody new comes in by a code for a server: throws where it lets nobody in any more, else makes the person.
-      comesIn: (guildId: string, codeHash: string) => Promise<() => Promise<string>>
+      // Somebody new comes in by a code for a server: throws where it lets nobody in any more, else makes the person, once
+      // `enrol` has a place for them.
+      comesIn: (guildId: string, codeHash: string, enrol: (userId: string) => Promise<void>) => Promise<unknown>
       // Whose rights a request with a View as pass has; throws where the pass stands no more.
       view: (pass: unknown, device: DeviceRow | null) => DeviceRow
       rpName: string
@@ -337,12 +338,16 @@ export class HubAuth {
   }
 
   // Everybody who comes in has a device of their own, by a code for a server also a person of their own.
-  private async letIn(codeHash: string, userId: string | null, name: string, kind: DeviceKind = 'web') {
-    const server = serverOf(userId), person = server ? await this.options.comesIn(server, codeHash) : null
-    if (!(await this.store.consumePairing(codeHash))) throw new HttpError(403, USED_UP)
-    const device = await this.store.createDevice(name, person ? await person() : userId, kind)
-    await this.store.notePairingDevice(codeHash, device)
-    return device
+  private async letIn(codeHash: string, userId: string | null, name: string, kind: DeviceKind, key: Parameters<HubStore['enrol']>[4]) {
+    const server = serverOf(userId)
+    let device: DeviceRow | null = null
+    const enrol = async (person: string | null) => {
+      device = await this.store.enrol(codeHash, name, person, kind, key)
+      if (!device) throw new HttpError(403, USED_UP)
+    }
+    if (server) await this.options.comesIn(server, codeHash, enrol)
+    else await enrol(userId)
+    return device!
   }
 
   // POST /client/auth/register/verify {challengeId, response}
@@ -360,9 +365,8 @@ export class HubAuth {
     if (!verification.verified || !verification.registrationInfo) throw new HttpError(400, 'Passkey rejected')
     // A place of the code goes here: with none left, an enrolment begun in time fails.
     if (!challenge.codeHash) throw new HttpError(403, USED_UP)
-    const device = await this.letIn(challenge.codeHash, challenge.userId ?? null, challenge.deviceName ?? 'device')
     const { credential } = verification.registrationInfo
-    await this.store.addCredential({ id: credential.id, deviceId: device.id, publicKey: credential.publicKey, counter: credential.counter, transports: credential.transports ?? [] })
+    const device = await this.letIn(challenge.codeHash, challenge.userId ?? null, challenge.deviceName ?? 'device', 'web', { credential: { id: credential.id, publicKey: credential.publicKey, counter: credential.counter, transports: credential.transports ?? [] } })
     const session = await this.store.createSession(device.id, SESSION_TTL_MS)
     return { device, cookie: this.sessionCookie(session.token) }
   }
@@ -450,12 +454,13 @@ export class HubAuth {
     this.checkPairingLock(peer, body.code)
     const pairing = typeof body.code === 'string' ? await this.store.findPairing(body.code) : null
     if (!pairing) {
+      const before = typeof body.code === 'string' ? await this.store.enrolledBefore(body.code, publicKey) : null
+      if (before) return { device: { id: before.device.id, name: before.device.name, userId: before.device.userId }, keyId: before.keyId }
       this.noteWrongCode(peer)
       throw new HttpError(403, await this.codeProblem(body.code))
     }
-    const device = await this.letIn(pairing.codeHash, pairing.userId, pairing.deviceName || ownName(body.name), 'app')
     const keyId = crypto.randomBytes(16).toString('base64url')
-    await this.store.addAppKey(keyId, device.id, publicKey, approvalKey)
+    const device = await this.letIn(pairing.codeHash, pairing.userId, pairing.deviceName || ownName(body.name), 'app', { id: keyId, publicKey, approvalKey })
     return { device: { id: device.id, name: device.name, userId: device.userId }, keyId }
   }
 

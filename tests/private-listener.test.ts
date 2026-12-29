@@ -10,7 +10,7 @@ import net from 'node:net'
 import { execFile } from 'node:child_process'
 import { tool } from '../src/platform.ts'
 import { promisify } from 'node:util'
-import { afterAll, beforeAll, expect, test } from 'vitest'
+import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 import { caFiles, ensureCa, permittedNames } from '../src/ca.ts'
 import { initHub } from '../src/config.ts'
 import { Hub } from '../src/hub.ts'
@@ -90,11 +90,14 @@ test('prepared ahead, the private address opens at once, however much else a sta
   // Nor does the look itself wait for anything but openssl, once for each certificate: in a start that is busy throughout,
   // a look that waits for its files is not done when the address is to open.
   expect(await turns(listener(dir))).toBe(0)
-  fs.writeFileSync(caFiles(dir).caCert, 'no certificate')
-  const broken = listener(dir)
+  // No certificate can be made: no other device comes in, and the hub is there all the same.
+  const told = vi.spyOn(console, 'error').mockImplementation(() => {}), broken = listener(`${caFiles(dir).caCert}/none`)
   broken.prepareAhead()
   await new Promise((resolve) => setTimeout(resolve, 200))
-  await expect(broken.start()).rejects.toThrow()
+  await broken.start()
+  expect(told.mock.calls.flat().join()).toContain('[private] other devices cannot connect:')
+  told.mockRestore()
+  await broken.stop()
 }, 30_000)
 
 test('addresses: never a wildcard; CIDR matching', () => {
@@ -324,8 +327,12 @@ test('a code that did not work says why: never made here, already used, or expir
   const publicKey = crypto.generateKeyPairSync('ed25519').publicKey.export({ format: 'jwk' }).x as string
   await expect(hub.auth.registerApp({ code: 'QQQQQQ', publicKey }, '10.8.0.1')).rejects.toThrow('Unknown pairing code')
   const used = (await hub.store.createDevicePairing('')).short
-  await hub.auth.registerApp({ code: used, publicKey }, '10.8.0.2')
-  await expect(hub.auth.registerApp({ code: used, publicKey }, '10.8.0.3')).rejects.toThrow('Pairing code already used')
+  const made = await hub.auth.registerApp({ code: used, publicKey }, '10.8.0.2'), devices = (await hub.store.listDevices()).length
+  // The answer was lost on the way: the same app with the same key is told once more who it is.
+  expect(await hub.auth.registerApp({ code: used, publicKey }, '10.8.0.2')).toEqual(made)
+  expect(await hub.store.listDevices()).toHaveLength(devices)
+  const others = crypto.generateKeyPairSync('ed25519').publicKey.export({ format: 'jwk' }).x as string
+  await expect(hub.auth.registerApp({ code: used, publicKey: others }, '10.8.0.3')).rejects.toThrow('Pairing code already used')
   const old = (await hub.store.createDevicePairing('', { ttlMs: -1 })).short
   await expect(hub.auth.registerApp({ code: old, publicKey }, '10.8.0.4')).rejects.toThrow('Pairing code expired')
 })

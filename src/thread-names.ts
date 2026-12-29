@@ -53,6 +53,21 @@ export class ThreadNames {
     }
   }
 
+  // Made or renamed as the hub ended: the name was kept, and not that the thread had it. One that
+  // came before the last title kept is from a hub that kept none.
+  async missed() {
+    const last = Math.max(0, ...[...this.titles.values()].map((list) => list.at(-1)!.at)) - 60_000
+    if (last < 0) return
+    const rows = await this.hub.twin.prisma.channel.findMany({ where: { type: { in: [...THREAD_TYPES] } }, select: { id: true, name: true, createdAt: true } })
+    const now = Date.now()
+    const missed = rows.flatMap(({ id, name, createdAt: came }) => {
+      const known = this.titles.get(id)?.at(-1)
+      if (!name || known?.name === name || (!known && +came < last)) return []
+      return [{ thread: id, name, at: known ? now : +came }]
+    })
+    if (missed.length) await this.save(missed)
+  }
+
   // One title per thread in a committed channel batch. Keep new names together
   // so the import does not wait for a disk sync for every thread.
   async seen(rows: { thread: string; name: string }[], at = Date.now()) {

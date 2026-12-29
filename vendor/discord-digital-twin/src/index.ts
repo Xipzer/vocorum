@@ -42,6 +42,7 @@ import { generateSnowflake, idsAfter } from './snowflake.js'
 import { setRolePositions, type RoleCheck } from './role-order.js'
 import type { Give } from './message-news.js'
 import { SEND_ONCE_TABLES, SendOnce, type InPlaceOf, type Receipt, type SendKey } from './send-once.js'
+import { announceGone, deleteChannel, GONE_CHANNEL_TABLES } from './gone-channels.js'
 import { OBLIGATION_TABLES, type Obligation, type ObligationHooks, type Obligations } from './obligations.js'
 import { FORUM_TYPES, MAX_APPLIED_TAGS, readAvailableTags, type ForumTag } from './forum-tags.js'
 import {
@@ -567,12 +568,14 @@ export class DigitalDiscord {
   // and a #general channel, like a new Discord server. Bots see it once
   // setGatewayClientGuilds() adds it.
   async createGuild({ id = generateSnowflake(), name, ownerId, icon = null, userIds = [], general = true }: { id?: string; name: string; ownerId: string; icon?: string | null; userIds?: string[]; general?: boolean }): Promise<string> {
-    await this.prisma.guild.create({ data: { id, name, ownerId, icon } })
-    await this.prisma.role.create({ data: { id, guildId: id, name: '@everyone', permissions: '1071698660929', position: 0 } })
-    for (const userId of new Set([this.botUserId, ownerId, ...userIds])) {
-      if (await this.prisma.user.findUnique({ where: { id: userId } })) await this.prisma.guildMember.create({ data: { guildId: id, userId } })
-    }
-    if (general) await this.prisma.channel.create({ data: { id: generateSnowflake(), guildId: id, type: 0, name: 'general' } })
+    const members = await this.prisma.user.findMany({ where: { id: { in: [this.botUserId, ownerId, ...userIds] } }, select: { id: true } })
+    // All of it or nothing: found half made at a later start, it would be taken for whole.
+    await this.prisma.$transaction([
+      this.prisma.guild.create({ data: { id, name, ownerId, icon } }),
+      this.prisma.role.create({ data: { id, guildId: id, name: '@everyone', permissions: '1071698660929', position: 0 } }),
+      ...members.map((user) => this.prisma.guildMember.create({ data: { guildId: id, userId: user.id } })),
+      ...(general ? [this.prisma.channel.create({ data: { id: generateSnowflake(), guildId: id, type: 0, name: 'general' } })] : []),
+    ])
     if (!this.guildIds.includes(id)) this.guildIds.push(id)
     return id
   }
@@ -646,23 +649,11 @@ export class DigitalDiscord {
 
   // A user deletes a channel, like Discord: its threads and messages go with
   // it; channels in a deleted category stay, without a category.
-  async simulateChannelDelete({ channelId }: { channelId: string }): Promise<void> {
-    const channel = await this.prisma.channel.findUniqueOrThrow({ where: { id: channelId } })
-    await this.options.extension?.beforeChannelDelete?.(channelId)
-    const gateway = this.server?.gateway
-    const children = await this.prisma.channel.findMany({ where: { parentId: channelId } })
-    for (const child of children) {
-      if (isThreadType(child.type)) {
-        await this.prisma.channel.delete({ where: { id: child.id } })
-        gateway?.broadcast(GatewayDispatchEvents.ThreadDelete, { id: child.id, guild_id: child.guildId, parent_id: child.parentId, type: child.type })
-      } else {
-        const moved = await this.prisma.channel.update({ where: { id: child.id }, data: { parentId: null } })
-        gateway?.broadcast(GatewayDispatchEvents.ChannelUpdate, channelToAPI(moved))
-      }
-    }
-    await this.prisma.channel.delete({ where: { id: channelId } })
-    if (isThreadType(channel.type)) gateway?.broadcast(GatewayDispatchEvents.ThreadDelete, { id: channel.id, guild_id: channel.guildId, parent_id: channel.parentId, type: channel.type })
-    else gateway?.broadcast(GatewayDispatchEvents.ChannelDelete, channelToAPI(channel))
+  // `here`: by somebody here, and not because it went elsewhere (channelDeletedHere).
+  async simulateChannelDelete({ channelId, here = false }: { channelId: string; here?: boolean }): Promise<void> {
+    const channel = await this.prisma.channel.findUniqueOrThrow({ where: { id: channelId } }), { extension } = this.options
+    await extension?.beforeChannelDelete?.(channelId)
+    await deleteChannel(this.prisma, this.server?.gateway, channel, async () => { if (here && channel.guildId) await extension?.channelDeletedHere?.(channelId, channel.guildId) })
   }
 
   // --- Mirroring: entities that live on real Discord, copied in with their own ids.
@@ -780,8 +771,12 @@ export class DigitalDiscord {
   }
 
   // A person joins Discord (a human account, not a bot).
-  async createUser({ id = generateSnowflake(), username, globalName = null }: { id?: string; username: string; globalName?: string | null }): Promise<string> {
-    await this.prisma.user.create({ data: { id, username, globalName, bot: false } })
+  // `guildId`: a member of it from the first moment, or not there at all.
+  async createUser({ id = generateSnowflake(), username, globalName = null, guildId }: { id?: string; username: string; globalName?: string | null; guildId?: string }): Promise<string> {
+    const made = this.prisma.user.create({ data: { id, username, globalName, bot: false } })
+    if (!guildId) return (await made).id
+    const [, member] = await this.prisma.$transaction([made, this.prisma.guildMember.create({ data: { guildId, userId: id }, include: { user: true } })])
+    this.server?.gateway.broadcast(GatewayDispatchEvents.GuildMemberAdd, { ...memberToAPI(member), guild_id: guildId })
     return id
   }
 
@@ -828,12 +823,16 @@ export class DigitalDiscord {
 
   // Also takes the role off every member that had it, and numbers the rest again (no gap is left).
   async deleteRole({ guildId, roleId }: { guildId: string; roleId: string }): Promise<void> {
-    await this.prisma.role.delete({ where: { id: roleId, guildId } })
-    for (const role of await setRolePositions(this.prisma, guildId, [])) this.server?.gateway.broadcast(GatewayDispatchEvents.GuildRoleUpdate, { guild_id: guildId, role: roleToAPI(role) })
-    for (const member of await this.prisma.guildMember.findMany({ where: { guildId } })) {
+    const had = (await this.prisma.guildMember.findMany({ where: { guildId } })).flatMap((member) => {
       const roles = JSON.parse(member.roles) as string[]
-      if (roles.includes(roleId)) await this.setMemberRoles({ guildId, userId: member.userId, roles: roles.filter((r) => r !== roleId) })
-    }
+      return roles.includes(roleId) ? [{ userId: member.userId, roles: roles.filter((r) => r !== roleId) }] : []
+    })
+    const moved = await setRolePositions(this.prisma, guildId, [], undefined, async (tx) => {
+      await tx.role.delete({ where: { id: roleId, guildId } })
+      for (const { userId, roles } of had) await tx.guildMember.update({ where: { guildId_userId: { guildId, userId } }, data: { roles: JSON.stringify(roles) } })
+    })
+    for (const role of moved) this.server?.gateway.broadcast(GatewayDispatchEvents.GuildRoleUpdate, { guild_id: guildId, role: roleToAPI(role) })
+    for (const { userId, roles } of had) await this.setMemberRoles({ guildId, userId, roles })
     this.server?.gateway.broadcast(GatewayDispatchEvents.GuildRoleDelete, { guild_id: guildId, role_id: roleId })
   }
 
@@ -1173,7 +1172,9 @@ export class DigitalDiscord {
   // observers listen and its clients are registered, so nobody misses them.
   async announceOwed(): Promise<number> {
     if (!this.server) throw new Error('Server not started')
-    return this.once.announceOwed(this.server.gateway)
+    const { gateway } = this.server, { extension } = this.options
+    await announceGone(this.prisma, gateway, async (id, guildId) => { if (guildId) await extension?.channelDeletedHere?.(id, guildId) })
+    return this.once.announceOwed(gateway)
   }
 
   // Messages bots owe an answer for, and their answers.
@@ -1215,21 +1216,16 @@ export class DigitalDiscord {
     channelId: string
     userId: string
     name: string
-  }): Promise<APIMessage> {
+  }): Promise<APIMessage | null> {
     if (!this.server) {
       throw new Error('Server not started')
     }
-    const updated = await this.prisma.channel.update({
-      where: { id: channelId },
-      data: { name },
-    })
-    this.server.gateway.broadcast(GatewayDispatchEvents.ThreadUpdate, channelToAPI(updated))
-    return this.simulateUserMessage({
-      channelId,
-      userId,
-      content: name,
-      type: MessageType.ChannelNameChange,
-    })
+    // Its name and the line that says so are one: asked for again after a stop, it is all there and nothing is said twice.
+    if ((await this.prisma.channel.findUniqueOrThrow({ where: { id: channelId } })).name === name) return null
+    const line = { id: generateSnowflake(), channelId, authorId: userId, type: MessageType.ChannelNameChange, content: name }
+    const row = await this.once.commit(line, null, undefined, (prisma) => [prisma.channel.update({ where: { id: channelId }, data: { name } })])
+    this.server.gateway.broadcast(GatewayDispatchEvents.ThreadUpdate, channelToAPI(await this.prisma.channel.findUniqueOrThrow({ where: { id: channelId } })))
+    return this.once.announce(this.server.gateway, row)
   }
 
   // A direct message channel (type 1, no guild) with these people or bots.
@@ -1867,7 +1863,7 @@ export class DigitalDiscord {
           .replace(/^CREATE\s+INDEX\b(?!\s+IF)/i, 'CREATE INDEX IF NOT EXISTS'),
       )
 
-    for (const statement of [...statements, ...SEND_ONCE_TABLES, ...OBLIGATION_TABLES]) {
+    for (const statement of [...statements, ...SEND_ONCE_TABLES, ...OBLIGATION_TABLES, ...GONE_CHANNEL_TABLES]) {
       await this.prisma.$executeRawUnsafe(statement)
     }
     // Columns added after a database was created (CREATE TABLE IF NOT EXISTS leaves old tables as they are).

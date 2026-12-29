@@ -117,12 +117,12 @@ test('one mirrored message and its count commit together', async () => {
 })
 
 // The next count write fails, on whichever client makes it: a stop between a message and its count.
-function failNextCountWrite() {
+function failNextCountWrite(table = 'channel', how = 'update') {
   const prisma = t.hub.twin.prisma as any
   const fault = Error('injected at the count write')
-  const direct = vi.spyOn(prisma.channel, 'update').mockRejectedValueOnce(fault)
+  const direct = vi.spyOn(prisma[table], how).mockRejectedValueOnce(fault)
   const start = prisma.$transaction.bind(prisma)
-  const failing = (tx: any) => new Proxy(tx, { get: (o, k) => k === 'channel' ? new Proxy(o.channel, { get: (c, m) => m === 'update' ? () => Promise.reject(fault) : c[m] }) : o[k] })
+  const failing = (tx: any) => new Proxy(tx, { get: (o, k) => k === table ? new Proxy(o[table], { get: (c, m) => m === how ? () => Promise.reject(fault) : c[m] }) : o[k] })
   const wrapped = vi.spyOn(prisma, '$transaction').mockImplementationOnce((async (fn: any, opts: any) => typeof fn === 'function' ? start((tx: any) => fn(failing(tx)), opts) : start(fn, opts)) as any)
   return () => { direct.mockRestore(); wrapped.mockRestore() }
 }
@@ -165,8 +165,10 @@ test("an interaction's message and its count commit together", async () => {
 
 test("a forum post's opening message and its count commit together", async () => {
   const forum = await bot.guilds.cache.get(t.config.guildId)!.channels.create({ name: 'population-forum', type: ChannelType.GuildForum }) as ForumChannel
-  const restore = failNextCountWrite()
+  // The count comes with the post itself; its message is what can still fail then.
+  const restore = failNextCountWrite('message', 'create')
   try { await expect(forum.threads.create({ name: 'Opening', message: { content: 'Hello' } })).rejects.toThrow() } finally { restore() }
+  expect(await t.hub.twin.prisma.channel.count({ where: { parentId: forum.id } })).toBe(0)
   const posts = await forum.threads.create({ name: 'Second opening', message: { content: 'Hello again' } })
   for (const c of await t.hub.twin.prisma.channel.findMany({ where: { parentId: forum.id } })) await exact(c.id)
   expect(await rows(posts.id)).toBe(1)

@@ -1,7 +1,7 @@
 // Discord keeps a guild's roles in one strict order: @everyone at 0, the rest 1 to n, with no two on one
 // position. Moves name where roles go; every other role keeps its order around them, and the whole
 // list is numbered again, so a partial list or two reorders at once cannot leave a tie behind.
-import type { PrismaClient } from './db.js'
+import type { Prisma, PrismaClient } from './generated/client.js'
 
 type Placed = { id: string; position: number }
 const byId = (a: string, b: string) => a.length - b.length || (a < b ? -1 : a > b ? 1 : 0)
@@ -25,9 +25,10 @@ export function placeRoles(roles: Placed[], guildId: string, moves: Placed[]): M
 /** Throws to refuse a reorder by its result: the roles as they were, and each one's position after. */
 export type RoleCheck = (before: Placed[], after: Map<string, number>) => void
 
-/** Applies `moves` and numbers the guild's roles again, in one transaction. Answers the roles that moved. */
-export async function setRolePositions(prisma: PrismaClient, guildId: string, moves: Placed[], check?: RoleCheck) {
+/** Applies `moves` and numbers the guild's roles again, in one transaction, after what goes with it (`first`). Answers the roles that moved. */
+export async function setRolePositions(prisma: PrismaClient, guildId: string, moves: Placed[], check?: RoleCheck, first?: (tx: Prisma.TransactionClient) => Promise<void>) {
   return prisma.$transaction(async (tx) => {
+    await first?.(tx)
     const all = await tx.role.findMany({ where: { guildId } })
     const unknown = moves.find((m) => !all.some((r) => r.id === m.id))
     if (unknown) throw new Error(`Unknown role ${unknown.id}`)

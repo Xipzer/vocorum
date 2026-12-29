@@ -165,14 +165,11 @@ export class Mirror {
     const inIt = machine !== null && Boolean(existing) && await this.hub.machineInGuild(machine, id)
     if (machine && !inIt && machineTrust(this.hub.options.config, machine) === 'semi') throw new HttpError(403, 'A semi-trusted machine is only in the servers the owner names for it')
     if (machine && existing && !inIt) throw new HttpError(403, 'That server is already on the hub and this machine is not in it: the owner adds it (vocorum bots guilds)')
-    if (!existing) {
-      this.hub.mirroredGuilds.add(id)
-      await this.hub.store.addGuild(name, { id })
-    }
-    else if (name && existing.name !== name) await this.hub.store.renameGuild(id, name)
-    if (machine) {
-      const memberships = await this.hub.guildsOf(machine)
-      if (!memberships.includes(id)) await this.hub.store.setBotGuilds(machine, [...memberships, id])
+    const memberships = machine ? await this.hub.guildsOf(machine) : [], joins = machine && !memberships.includes(id) ? { machine, guildIds: [...memberships, id] } : undefined
+    if (!existing) await this.hub.store.addGuild(name, { id, fromDiscord: true, joins })
+    else {
+      if (name && existing.name !== name) await this.hub.store.renameGuild(id, name)
+      if (joins) await this.hub.store.setBotGuilds(joins.machine, joins.guildIds)
     }
     await this.hub.reload()
     return this.hub.guilds.find((g) => g.id === id)

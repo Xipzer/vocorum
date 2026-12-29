@@ -47,6 +47,7 @@ import type {
   RESTPostAPIInteractionCallbackJSONBody,
 } from 'discord-api-types/v10'
 import { DiscordGateway } from './gateway.js'
+import { deleteChannel } from './gone-channels.js'
 import { settled } from './log-sync.js'
 import { writeRefused } from './may-write.js'
 import type { DigitalDiscord } from './index.js'
@@ -221,7 +222,7 @@ export interface HttpExtension {
   // A channel or thread is about to be deleted, with all that is in it. The local application may refuse by throwing.
   beforeChannelDelete?: (channelId: string) => Promise<void>
   // A bot deleted it through the API (not a copy of a deletion on Discord).
-  botDeletedChannel?: (channelId: string, guildId: string) => Promise<void>
+  channelDeletedHere?: (channelId: string, guildId: string) => Promise<void>
   handle(req: http.IncomingMessage, res: http.ServerResponse): void
   /** Addresses under /api/ that are none of Discord's, and the extension's too. */
   alsoOwns?: ReadonlySet<string>
@@ -566,21 +567,21 @@ export async function pinMessage({ prisma, gateway, news, channelId, messageId, 
   const message = await prisma.message.findUnique({ where: { id: messageId } })
   if (!message || message.channelId !== channelId) throw new Response(JSON.stringify({ code: 10008, message: 'Unknown Message', errors: {} }), { status: 404, headers: { 'Content-Type': 'application/json' } })
   if (message.pinned === pinned) return
-  await prisma.message.update({ where: { id: messageId }, data: { pinned } })
   const guildId = channel.guildId ?? undefined
-  await news.changed(gateway, messageId)
-  gateway.broadcast(GatewayDispatchEvents.ChannelPinsUpdate, { guild_id: guildId, channel_id: message.channelId, last_pin_timestamp: pinned ? new Date().toISOString() : null })
   // quiet: a pin copied from elsewhere (an import) brings its own "pinned a message" line.
-  if (!pinned || quiet) return
-  const systemId = generateSnowflake()
-  // The line and its count commit together.
+  const systemId = pinned && !quiet ? generateSnowflake() : null
+  // The pin, its line and the count commit together: pinned without its line, asking again would find it done and never say it.
   await prisma.$transaction(async (tx) => {
+    await tx.message.update({ where: { id: messageId }, data: { pinned } })
+    if (!systemId) return
     await tx.message.create({
       data: { id: systemId, timestamp: timeOf(systemId), channelId: message.channelId, authorId: userId, type: MessageType.ChannelPinnedMessage, content: '', messageReference: JSON.stringify({ message_id: messageId, channel_id: message.channelId, guild_id: guildId }) },
     })
     await tx.channel.update({ where: { id: message.channelId }, data: { lastMessageId: systemId, messageCount: { increment: 1 }, totalMessageSent: { increment: 1 } } })
   })
-  await news.created(gateway, systemId)
+  await news.changed(gateway, messageId)
+  gateway.broadcast(GatewayDispatchEvents.ChannelPinsUpdate, { guild_id: guildId, channel_id: message.channelId, last_pin_timestamp: pinned ? new Date().toISOString() : null })
+  if (systemId) await news.created(gateway, systemId)
 }
 
 // Shared by the bot REST routes and simulated users. Told only when it changed something, as Discord does: a call made
@@ -614,7 +615,7 @@ export async function startThreadFromMessage({ prisma, gateway, news, channel, m
   }
   // Like Discord: a thread started from a message has the message's id.
   const threadId = messageId
-  await prisma.channel.create({
+  await prisma.$transaction([prisma.channel.create({
     data: {
       id: threadId,
       guildId: channel.guildId,
@@ -628,8 +629,7 @@ export async function startThreadFromMessage({ prisma, gateway, news, channel, m
       starterMessageId: messageId,
       memberCount: 1,
     },
-  })
-  await prisma.threadMember.create({ data: { channelId: threadId, userId } })
+  }), prisma.threadMember.create({ data: { channelId: threadId, userId } })])
   await started?.(threadId)
   const thread = await prisma.channel.findUniqueOrThrow({ where: { id: threadId } })
   // Include newly_created so discord.js ThreadCreate action emits the event
@@ -649,8 +649,10 @@ export async function startThreadFromMessage({ prisma, gateway, news, channel, m
 export async function setThreadMember({ prisma, gateway, channelId, userId, joined }: { prisma: PrismaClient; gateway: DiscordGateway; channelId: string; userId: string; joined: boolean }): Promise<boolean> {
   const key = { channelId_userId: { channelId, userId } }
   if (Boolean(await prisma.threadMember.findUnique({ where: key })) === joined) return false
-  const member = joined ? await prisma.threadMember.upsert({ where: key, create: { channelId, userId }, update: {} }) : (await prisma.threadMember.deleteMany({ where: { channelId, userId } }), null)
-  const thread = await prisma.channel.update({ where: { id: channelId }, data: { memberCount: await prisma.threadMember.count({ where: { channelId } }) } })
+  const { member, thread } = await prisma.$transaction(async (tx) => {
+    const member = joined ? await tx.threadMember.upsert({ where: key, create: { channelId, userId }, update: {} }) : (await tx.threadMember.deleteMany({ where: { channelId, userId } }), null)
+    return { member, thread: await tx.channel.update({ where: { id: channelId }, data: { memberCount: await tx.threadMember.count({ where: { channelId } }) } }) }
+  })
   gateway.broadcast(GatewayDispatchEvents.ThreadMembersUpdate, {
     id: channelId,
     guild_id: thread.guildId,
@@ -1537,24 +1539,12 @@ export function createServer({
             { status: 404, headers: { 'Content-Type': 'application/json' } },
           )
         }
-        const isThread = isThreadChannelType(channel.type)
         const apiChannel = channelToAPI(channel)
         await extension?.beforeChannelDelete?.(params.channel_id).catch((error: { status?: number; message?: string }) => {
           if (!error.status) throw error
           throw new Response(JSON.stringify({ code: 50024, message: error.message, errors: {} }), { status: error.status, headers: { 'Content-Type': 'application/json' } })
         })
-        await prisma.channel.delete({ where: { id: params.channel_id } })
-        if (channel.guildId) await extension?.botDeletedChannel?.(channel.id, channel.guildId)
-        if (isThread) {
-          gateway.broadcast(GatewayDispatchEvents.ThreadDelete, {
-            id: channel.id,
-            guild_id: channel.guildId,
-            parent_id: channel.parentId,
-            type: channel.type,
-          })
-        } else {
-          gateway.broadcast(GatewayDispatchEvents.ChannelDelete, apiChannel)
-        }
+        await deleteChannel(prisma, gateway, channel, async () => { if (channel.guildId) await extension?.channelDeletedHere?.(channel.id, channel.guildId) })
         return apiChannel
       },
     })
@@ -1591,28 +1581,26 @@ export function createServer({
         const threadId = generateSnowflake()
         const opening = post && (await storeMessageFiles({ body: post.message ?? {}, form: draft.form }, storeAttachment, uploadTo(request, threadId)))
         const threadType = forum ? ChannelType.PublicThread : (body.type ?? ChannelType.PublicThread)
-        await prisma.channel.create({
-          data: {
-            id: threadId,
-            guildId: channel.guildId,
-            type: threadType,
-            name: body.name,
-            parentId: params.channel_id,
-            ownerId: actor(),
-            autoArchiveDuration: body.auto_archive_duration ?? 1440,
-            archiveTimestamp: new Date(),
-            rateLimitPerUser: body.rate_limit_per_user ?? 0,
-            memberCount: 1,
-            ...(applied !== null && { appliedTags: applied, starterMessageId: threadId }),
-          },
-        })
-        // Auto-add creator as thread member
-        await prisma.threadMember.create({
-          data: { channelId: threadId, userId: actor() },
-        })
-        await started(request, threadId)
-        if (opening) await prisma.$transaction(async (tx) => {
-          await tx.message.create({
+        // With its maker as a member and its opening message, or not there at all.
+        await prisma.$transaction(async (tx) => {
+          await tx.channel.create({
+            data: {
+              id: threadId,
+              guildId: channel.guildId,
+              type: threadType,
+              name: body.name,
+              parentId: params.channel_id,
+              ownerId: actor(),
+              autoArchiveDuration: body.auto_archive_duration ?? 1440,
+              archiveTimestamp: new Date(),
+              rateLimitPerUser: body.rate_limit_per_user ?? 0,
+              memberCount: 1,
+              ...(applied !== null && { appliedTags: applied, starterMessageId: threadId }),
+              ...(opening && { lastMessageId: threadId, messageCount: 1, totalMessageSent: 1 }),
+            },
+          })
+          await tx.threadMember.create({ data: { channelId: threadId, userId: actor() } })
+          if (opening) await tx.message.create({
             data: {
               id: threadId,
               timestamp: timeOf(threadId),
@@ -1625,8 +1613,8 @@ export function createServer({
               flags: channelFlags(opening.flags ?? 0),
             },
           })
-          await tx.channel.update({ where: { id: threadId }, data: { lastMessageId: threadId, messageCount: 1, totalMessageSent: 1 } })
         })
+        await started(request, threadId)
         const thread = await prisma.channel.findUniqueOrThrow({
           where: { id: threadId },
         })

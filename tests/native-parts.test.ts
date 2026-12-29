@@ -38,7 +38,7 @@ test('where Windows has its own nothing is asked for, and where it has none it s
 test('Node alone reads it: it runs before the packages can', () => {
   const strips = process.features.typescript ? [] : ['--experimental-strip-types']
   // A copy with none of the packages.
-  for (const file of ['bin/native.mjs', 'src/native-cli.ts', 'src/native-parts.ts', 'src/windows-runtime.ts', 'src/fetch-file.ts', 'src/zip-take.ts']) {
+  for (const file of ['bin/native.mjs', 'src/native-cli.ts', 'src/native-parts.ts', 'src/windows-runtime.ts', 'src/fetch-file.ts', 'src/whole-file.ts', 'src/zip-take.ts']) {
     fs.mkdirSync(path.dirname(path.join(dir, 'clone', file)), { recursive: true })
     fs.copyFileSync(path.join(import.meta.dirname, '..', file), path.join(dir, 'clone', file))
   }

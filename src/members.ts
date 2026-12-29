@@ -148,16 +148,21 @@ export class Members {
 
   // Somebody opened an invite that names nobody. It is as good as who made it: signed out there, or no longer a manager
   // here, it lets nobody in. The person is made once a place is theirs, and names themselves in the app.
-  async comesIn(guildId: string, codeHash: string) {
+  async comesIn(guildId: string, codeHash: string, enrol: (userId: string) => Promise<void>) {
     const { store, access, options } = this.hub
     const code = await store.codeById(codeId(codeHash)), maker = code?.madeBy ? await store.getDevice(code.madeBy) : null
     const guild = maker && !maker.revokedAt && guildId !== options.config.adminGuildId ? await access.guild(this.hub.userOf(maker), guildId) : null
     if (!guild || !(guild.perms & P.MANAGE_GUILD)) throw new HttpError(403, 'This invite has ended. Ask for a new one.')
-    return () => (this.making = this.making.catch(() => {}).then(async () => {
-      const userId = await this.hub.twin.createUser({ username: await this.free('friend'), globalName: null })
-      await this.hub.community.letIn(guildId, userId)
-      return userId
-    }))
+    return this.makes(guildId, enrol)
+  }
+  private makes(guildId: string, enrol?: (userId: string) => Promise<void>, id?: string) {
+    return this.making = this.making.catch(() => {}).then(async () => this.hub.community.bringIn(guildId, { username: await this.free('friend'), globalName: null }, enrol, id))
+  }
+  /** At start: whose device has its place, and the hub ended before the person was made. */
+  async missed() {
+    for (const { userId, guildId } of await this.hub.store.enrolledByServer()) {
+      if (this.hub.guildIds.has(guildId) && !(await this.prisma.user.findUnique({ where: { id: userId }, select: { id: true } }))) await this.makes(guildId, undefined, userId)
+    }
   }
   private async free(username: string) {
     for (let n = 1; ; n++) {
@@ -214,9 +219,9 @@ export class Members {
     const known = await this.prisma.user.findFirst({ where: { username } })
     if (known) throw (await this.comesBack(v, known)) ? new KnownPerson({ id: known.id, name: known.globalName || known.username }) : new HttpError(409, 'That username is taken')
     const globalName = typeof body['global_name'] === 'string' && body['global_name'].trim() ? cutTo(body['global_name'].trim(), 32) : null
-    const userId = await this.hub.twin.createUser({ username, globalName })
-    await this.hub.community.letIn(guildId, userId)
-    const code = await this.hub.store.createPairing(`${username}'s first device`, { userId, ttlMs: INVITE_TTL_MS, madeBy: v.device.id })
+    let code = ''
+    // The way in first: a person without one would hold the name, and nobody could come as them.
+    const userId = await this.hub.community.bringIn(guildId, { username, globalName }, async (userId) => { code = await this.hub.store.createPairing(`${username}'s first device`, { userId, ttlMs: INVITE_TTL_MS, madeBy: v.device.id }) })
     return { user: await this.hub.settings.profile(userId), code, expires_at: Date.now() + INVITE_TTL_MS, ways: this.hub.codeWays(code), ...this.places(code, Date.now() + INVITE_TTL_MS, 1) }
   }
 

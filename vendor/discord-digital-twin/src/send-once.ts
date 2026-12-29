@@ -93,8 +93,8 @@ export class SendOnce {
     return made
   }
 
-  // Writes the message. With a key, a send made before throws SentBefore and writes nothing.
-  async commit(data: Prisma.MessageUncheckedCreateInput & { id: string }, key: SendKey | null, inPlaceOf?: InPlaceOf): Promise<Message> {
+  // Writes the message. With a key, a send made before throws SentBefore and writes nothing. `also`: what it is the line of.
+  async commit(data: Prisma.MessageUncheckedCreateInput & { id: string }, key: SendKey | null, inPlaceOf?: InPlaceOf, also: (prisma: Prisma.TransactionClient) => Prisma.PrismaPromise<unknown>[] = () => []): Promise<Message> {
     const prisma = this.prisma
     // Who owes it an answer is decided before it is written, and written with it. A decision that
     // fails leaves the message as it was before obligations: given, with no answer awaited.
@@ -106,6 +106,7 @@ export class SendOnce {
       : null
     try {
       const writes = (prisma: Prisma.TransactionClient) => [
+        ...also(prisma),
         ...(key ? [prisma.$executeRawUnsafe('INSERT INTO "MessageReceipt" ("channelId", "authorId", "nonce", "messageId", "createdAt") VALUES (?, ?, ?, ?, ?)', key.channelId, key.authorId, key.nonce, data.id, Date.now())] : []),
         ...(machine ? [insertObligation(prisma, { id: newObligationId(), messageId: data.id, channelId: data.channelId, authorId: data.authorId, machine })] : []),
         prisma.channel.update({ where: { id: data.channelId }, data: { lastMessageId: data.id, messageCount: { increment: 1 }, totalMessageSent: { increment: 1 } } }),

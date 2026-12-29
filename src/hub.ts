@@ -399,7 +399,7 @@ export class Hub {
       allowedOrigins: () => this.allowedOrigins,
       localOpen: (req) => this.localOpen(req),
       guest: (userId) => this.guests.is(userId),
-      comesIn: (guildId, codeHash) => this.members.comesIn(guildId, codeHash),
+      comesIn: (guildId, codeHash, enrol) => this.members.comesIn(guildId, codeHash, enrol),
       view: (pass, device) => this.views.as(pass, device),
       rpName: 'Vocorum',
     })
@@ -457,7 +457,7 @@ export class Hub {
           return answer
         },
         beforeChannelDelete: (channelId) => this.workspace.mail.refuseWhileOnItsWay(channelId),
-        botDeletedChannel: (channelId, guildId) => this.store.channelDeletedHere(channelId, guildId),
+        channelDeletedHere: (channelId, guildId) => this.store.channelDeletedHere(channelId, guildId),
         // A queue action goes to the bot of the machine whose list it is (agent-queues.ts).
         interactionAudience: async ({ channelId, customId }) => {
           const queue = this.queues.clickAudience(channelId, customId)
@@ -740,6 +740,7 @@ export class Hub {
     // Receipts of sends were kept in the hub's own database before they were written with the
     // message: those made then, or by an older version this hub went back to for a while, count.
     await timed('receipts', () => this.twin.adoptReceipts(this.store.receiptsNotIn(this.options.paths.twinDb)))
+    await timed('names of threads', () => this.threadNames.missed())
     await this.channelAgents.start()
     await this.agentChats.start()
     await this.queues.start()
@@ -752,9 +753,12 @@ export class Hub {
     // Before the port opens: no list is sent before the hub knows what to leave out of it.
     await timed('test fixtures', () => this.fixtures.start())
     await this.routines.start()
+    const leaving = await this.store.guildsLeaving()
     await timed('guilds, bots, logins', async () => {
+      for (const g of leaving) await this.guildGoes(g.id, g.chats, g.threads, g.messages)
       await this.syncGuilds()
       await this.syncBots()
+      await this.members.missed()
       await this.refreshLogins()
       await this.fullAccess.start()
       await this.addComputer.start()
@@ -842,6 +846,7 @@ export class Hub {
     await timed('jobs', () => this.jobs.start())
     // Each of them has its tables by now, also on a hub from before them.
     await timed('computers removed', () => this.gone.end())
+    for (const g of leaving) await this.guildGone(g.id, g.chats, g.threads)
     await timed('copy alarm', () => this.copyAlarm.start())
     await timed('terminal', () => this.terminal.start())
     await timed('waiting sends', () => this.waitingSends.start())
@@ -1170,8 +1175,6 @@ export class Hub {
   // Creates guilds registered by the CLI in the twin and applies renames.
   // Returns the guilds that are new to the twin.
   // Servers copied from Discord bring their own channels: no extra #general.
-  readonly mirroredGuilds = new Set<string>()
-
   private async syncGuilds(): Promise<GuildRow[]> {
     const { config } = this.options
     await this.store.ensureGuild(config.guildId, config.guildName)
@@ -1180,7 +1183,7 @@ export class Hub {
     for (const guild of this.guilds) {
       const existing = await this.twin.prisma.guild.findUnique({ where: { id: guild.id } })
       if (!existing) {
-        await this.twin.createGuild({ id: guild.id, name: guild.name, ownerId: config.ownerUserId, icon: guild.icon, general: !this.mirroredGuilds.delete(guild.id) && guild.id !== this.options.config.adminGuildId })
+        await this.twin.createGuild({ id: guild.id, name: guild.name, ownerId: config.ownerUserId, icon: guild.icon, general: guild.id !== config.adminGuildId && !(await this.store.isFromDiscord(guild.id)) })
         created.push(guild)
       } else if (existing.name !== guild.name || existing.icon !== guild.icon) {
         await this.twin.updateGuild({ id: guild.id, name: guild.name, icon: guild.icon })
@@ -1807,15 +1810,27 @@ export class Hub {
     for (const chat of all) await this.workspace.mail.refuseWhileOnItsWay(chat)
     const prisma = this.twin.prisma
     const messageIds = (await prisma.message.findMany({ where: { channelId: { in: all } }, select: { id: true } })).map((m) => m.id)
+    await this.store.guildLeaves({ id, chats: all, threads, messages: messageIds })
     this.events.send('GUILD_DELETE', { id, unavailable: false }, { guildId: id })
+    await this.guildGoes(id, all, threads, messageIds)
+    await this.guildGone(id, all, threads)
+    await this.reload()
+    return { removed: id, channels: all.length, messages }
+  }
+
+  // Said to go before anything of it does (guildLeaves), so that the next start ends what a stop cut off: a server half gone
+  // came back empty, with what was kept about its chats.
+  private async guildGoes(id: string, all: string[], threads: string[], messages: string[]) {
+    const { prisma } = this.twin
     if (threads.length) await prisma.channel.deleteMany({ where: { id: { in: threads } } })
-    await prisma.guild.delete({ where: { id } })
-    await this.store.removeGuild(id, all, messageIds)
+    await prisma.guild.deleteMany({ where: { id } })
+    await this.store.removeGuild(id, all, messages)
+  }
+  private async guildGone(id: string, all: string[], threads: string[]) {
     // As for a thread deleted by itself: what agents put beside it, and the files of that, go too.
     for (const chat of all) await this.chatRemoved(chat)
     this.channelAgents.released(...all.filter((c) => !threads.includes(c)))
-    await this.reload()
-    return { removed: id, channels: all.length, messages }
+    await this.store.guildHasLeft(id)
   }
 
   // The owner, where the hub acts for him without a device of his.

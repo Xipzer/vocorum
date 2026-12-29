@@ -107,10 +107,11 @@ export class Community {
     return { removed }
   }
 
-  async leaves(guildId: string, userId: string) {
+  // What is kept of it is written first: a person already gone is not there to be removed again.
+  async leaves(guildId: string, userId: string, also: string[] = []) {
     await this.init()
-    await this.mark('left', [`${guildId}:${userId}`])
-    if ((await this.barOf(guildId, userId)).length) await this.mark('barred', [`${guildId}:${userId}`])
+    const barred = (await this.barOf(guildId, userId)).length ? ['barred'] : []
+    await this.db.batch(['left', ...barred, ...also].map((kind) => ({ sql: 'INSERT OR IGNORE INTO discord_imported (kind, id) VALUES (?, ?)', args: [kind, `${guildId}:${userId}`] })), 'write')
     await this.hub.twin.removeGuildMember({ guildId, userId })
     // Access ends now, not when the removal's event is next dispatched.
     this.hub.access.invalidate()
@@ -119,10 +120,8 @@ export class Community {
   // Taken out on the hub: a later import does not bring them back either.
   async removedHere(guildId: string, userId: string) {
     // Put back later (comesBack), they are what they were: 'member' alone would hand their place to Discord.
-    const follows = (await this.people(guildId)).includes(userId)
-    await this.leaves(guildId, userId)
-    if (!follows) await this.mark('invited', [`${guildId}:${userId}`])
-    await this.mark('member', [`${guildId}:${userId}`])
+    const follows = (await this.people(guildId)).includes(userId) || (await this.hasLeft(guildId, userId))
+    await this.leaves(guildId, userId, follows ? ['member'] : ['invited', 'member'])
   }
 
   // Let in by an invite: with nothing of a time before. The roles went with the membership; rights given to them alone, and
@@ -142,6 +141,17 @@ export class Community {
     }
     await this.mark('invited', [`${guildId}:${userId}`])
     await this.comesBack(guildId, userId)
+  }
+
+  /** A new person of this hub, let into a server. `before` is given the id: what is written by it means nothing until the
+   *  person is there, and once they are there nothing of it is missing. */
+  async bringIn(guildId: string, name: { username: string; globalName: string | null }, before?: (id: string) => Promise<void>, id = generateSnowflake()): Promise<string> {
+    await this.init()
+    await before?.(id)
+    await this.mark('invited', [`${guildId}:${id}`])
+    await this.hub.twin.createUser({ id, ...name, guildId })
+    this.hub.access.invalidate()
+    return id
   }
 
   // As it was before they left: let in here, or following Discord.

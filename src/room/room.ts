@@ -20,7 +20,6 @@ import path from 'node:path'
 import { promisify } from 'node:util'
 import { Door } from './door.ts'
 import { lookOver, MOST, RoomError, RoomFiles } from './files.ts'
-import { flushTree } from '../whole-file.ts'
 
 const run = promisify(execFile), HERE = import.meta.dirname
 const MB = 2_000, PROGRAMS = 256, OUT = 400_000, LEAST_FREE = 2_000
@@ -238,7 +237,6 @@ async function toolsHere(keep: string): Promise<string | null> {
     await run('cp', ['-R', path.join(packs, name), path.join(part, 'lib/node_modules', name)])
     for (const one of starts) if (fs.existsSync(path.join(packs, name, name === 'npm' ? `bin/${one}-cli.js` : `dist/${one}.js`))) fs.symlinkSync(name === 'npm' ? `../lib/node_modules/npm/bin/${one}-cli.js` : `../lib/node_modules/corepack/dist/${one}.js`, path.join(part, 'bin', one))
   }
-  await flushTree(part)
   await fs.promises.rename(part, to).catch(async (error) => { await Room.remove(part); if (!fs.existsSync(to)) throw error })
   // Of an older node, once no room has it any more.
   for (const old of fs.readdirSync(keep)) if (old.startsWith('node-') && old !== path.basename(to) && Date.now() - fs.statSync(path.join(keep, old)).mtimeMs > 7 * 86_400_000) await Room.remove(path.join(keep, old))

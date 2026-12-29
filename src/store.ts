@@ -58,6 +58,7 @@ const SCHEMA = [
   // Channels and threads the hub took from Discord (mirrored or imported): never a test fixture (fixtures.ts).
   'CREATE TABLE IF NOT EXISTS mirrored_channels (channel_id TEXT PRIMARY KEY)',
   // Those of them somebody deleted here. Discord has them still: an import must not make them again.
+  'CREATE TABLE IF NOT EXISTS leaving_guilds (guild_id TEXT PRIMARY KEY, what TEXT NOT NULL)',
   'CREATE TABLE IF NOT EXISTS deleted_channels (channel_id TEXT PRIMARY KEY, guild_id TEXT NOT NULL, at INTEGER NOT NULL)',
   // What was written here, not on Discord, and somebody deleted here, in chats Discord has too: its copy there is not
   // to come back (discord/replies.ts). None of its words are kept.
@@ -408,6 +409,12 @@ const SCHEMA = [
   )`,
 ]
 
+export type LeavingGuild = { id: string; chats: string[]; threads: string[]; messages: string[] }
+const newDevice = (name: string, userId: string | null, kind: DeviceKind, local = false): DeviceRow => ({ id: crypto.randomUUID(), name, userId, kind, createdAt: Date.now(), lastSeenAt: null, revokedAt: null, local })
+const insertDevice = (row: DeviceRow) => ({ sql: 'INSERT INTO devices (id, name, created_at, user_id, kind, local) VALUES (?, ?, ?, ?, ?, ?)', args: [row.id, row.name, row.createdAt, row.userId, row.kind, row.local ? 1 : 0] })
+const insertCredential = (c: CredentialRow) => ({ sql: 'INSERT INTO credentials (id, device_id, public_key, counter, transports, created_at) VALUES (?, ?, ?, ?, ?, ?)', args: [c.id, c.deviceId, c.publicKey, c.counter, JSON.stringify(c.transports), Date.now()] })
+const insertAppKey = (keyId: string, deviceId: string, publicKey: Buffer, approvalKey: Buffer | null) => ({ sql: 'INSERT INTO app_keys (key_id, device_id, public_key, approval_key, created_at) VALUES (?, ?, ?, ?, ?)', args: [keyId, deviceId, publicKey, approvalKey, Date.now()] })
+
 /** Names a code to who may look at it or end it. It opens nothing. */
 export const codeId = (codeHash: string) => sha256(codeHash).slice(0, 32)
 // A code for a server and not for a person: who comes in by it is made then. Not null, which is the owner, and no person's
@@ -697,6 +704,17 @@ export class HubStore {
 
   async isFromDiscord(channel: string): Promise<boolean> {
     return (await this.rows('SELECT 1 FROM mirrored_channels WHERE channel_id = ?', [channel])).length > 0
+  }
+
+  // Servers being removed: what of theirs has to go, until it has (hub.ts removeGuild).
+  async guildLeaves({ id, ...what }: LeavingGuild) {
+    await this.db.execute({ sql: 'INSERT OR REPLACE INTO leaving_guilds (guild_id, what) VALUES (?, ?)', args: [id, JSON.stringify(what)] })
+  }
+  async guildsLeaving(): Promise<LeavingGuild[]> {
+    return (await this.rows('SELECT guild_id, what FROM leaving_guilds')).map((row) => ({ id: String(row['guild_id']), ...(JSON.parse(String(row['what'])) as Omit<LeavingGuild, 'id'>) }))
+  }
+  async guildHasLeft(id: string) {
+    await this.db.execute({ sql: 'DELETE FROM leaving_guilds WHERE guild_id = ?', args: [id] })
   }
 
   async channelDeletedHere(id: string, guildId: string) {
@@ -1079,13 +1097,20 @@ export class HubStore {
   }
 
   // id: a mirrored guild keeps its Discord id (and may share a name).
-  async addGuild(name: string, { id }: { id?: string } = {}): Promise<GuildRow> {
+  /** `fromDiscord`: a copy, which brings its own channels. `joins`: the machine whose it is, in it from the first moment: found
+   *  without it, the server would be somebody else's and shut to it. */
+  async addGuild(name: string, { id, fromDiscord = false, joins }: { id?: string; fromDiscord?: boolean; joins?: { machine: string; guildIds: string[] } } = {}): Promise<GuildRow> {
     const clean = cutTo(name.trim(), 100)
     if (!clean) throw new Error('A guild needs a name')
     if (!id && (await this.findGuild(clean))) throw new Error(`guild "${clean}" already exists`)
     const position = Number((await this.rows('SELECT coalesce(max(position), -1) + 1 AS p FROM guilds'))[0]!['p'])
     const row = { id: id ?? snowflake(), name: clean, icon: null, position }
-    await this.db.execute({ sql: 'INSERT INTO guilds (id, name, position, created_at) VALUES (?, ?, ?, ?)', args: [row.id, row.name, row.position, Date.now()] })
+    const made = [
+      { sql: 'INSERT INTO guilds (id, name, position, created_at) VALUES (?, ?, ?, ?)', args: [row.id, row.name, row.position, Date.now()] },
+      ...(fromDiscord ? [{ sql: 'INSERT OR IGNORE INTO mirrored_channels (channel_id) VALUES (?)', args: [row.id] }] : []),
+    ]
+    if (joins) await this.writeBot(joins.machine, joins.guildIds, [], '', made)
+    else await this.db.batch(made, 'write')
     return row
   }
 
@@ -1162,8 +1187,8 @@ export class HubStore {
 
   // Setup, CLI and mirror share a single check under the write lock, including when a new login
   // would inherit a revoked bot's assignments. A refusal leaves no half-created bot.
-  private async writeBot(machine: string, guildIds: string[] | undefined, mint: InStatement[], instead = '') {
-    const writes = [...mint]
+  private async writeBot(machine: string, guildIds: string[] | undefined, mint: InStatement[], instead = '', first: InStatement[] = []) {
+    const writes = [...first, ...mint]
     if (guildIds) {
       writes.push({ sql: 'DELETE FROM bot_guilds WHERE machine = ?', args: [machine] })
       for (const id of new Set(guildIds)) writes.push({ sql: 'INSERT INTO bot_guilds (machine, guild_id) VALUES (?, ?)', args: [machine, id] })
@@ -1436,13 +1461,6 @@ export class HubStore {
     }
   }
 
-  async notePairingDevice(codeHash: string, device: DeviceRow) {
-    await this.db.batch([
-      { sql: 'UPDATE pairings SET device_id = ? WHERE code_hash = ?', args: [device.id, codeHash] },
-      { sql: 'INSERT OR IGNORE INTO pairing_uses (code_hash, device_id, user_id, at) VALUES (?, ?, ?, ?)', args: [codeHash, device.id, device.userId, Date.now()] },
-    ], 'write')
-  }
-
   /** The ids of a server's codes that still let somebody in, the newest first. */
   async openCodesFor(userId: string): Promise<string[]> {
     return (await this.rows('SELECT code_hash FROM pairings WHERE user_id = ? AND used_at IS NULL AND expires_at > ? ORDER BY created_at DESC', [userId, Date.now()])).map((r) => codeId(String(r['code_hash'])))
@@ -1500,10 +1518,34 @@ export class HubStore {
       WHERE p.user_id LIKE 'guild:%' AND EXISTS (SELECT 1 FROM devices d WHERE d.user_id = u.user_id AND d.revoked_at IS NULL)`, [Date.now()])).map((r) => ({ device: String(r['made_by']), userId: String(r['user_id']) }))
   }
 
-  // Takes one place, in one statement: two who come at once never both have the last.
-  async consumePairing(codeHash: string): Promise<boolean> {
-    const result = await this.db.execute({ sql: 'UPDATE pairings SET taken = taken + 1, used_at = CASE WHEN taken + 1 >= places THEN ? END WHERE code_hash = ? AND used_at IS NULL AND taken < places AND expires_at > ?', args: [Date.now(), codeHash, Date.now()] })
-    return result.rowsAffected > 0
+  /** Takes one place of a code for a new device with the key it signs in by, all of it or nothing: two who come at once never
+   *  both have the last, and no place is gone for a device that cannot come in. Null: no place was left. */
+  async enrol(codeHash: string, name: string, userId: string | null, kind: DeviceKind, key: { credential: Omit<CredentialRow, 'deviceId'> } | { id: string; publicKey: Buffer; approvalKey: Buffer | null }): Promise<DeviceRow | null> {
+    const row = newDevice(name, userId, kind), now = Date.now()
+    const [taken] = await this.db.batch([
+      { sql: 'UPDATE pairings SET taken = taken + 1, device_id = ?, used_at = CASE WHEN taken + 1 >= places THEN ? END WHERE code_hash = ? AND used_at IS NULL AND taken < places AND expires_at > ?', args: [row.id, now, codeHash, now] },
+      ...[
+        insertDevice(row),
+        { sql: 'INSERT INTO pairing_uses (code_hash, device_id, user_id, at) VALUES (?, ?, ?, ?)', args: [codeHash, row.id, userId, now] },
+        'credential' in key ? insertCredential({ ...key.credential, deviceId: row.id }) : insertAppKey(key.id, row.id, key.publicKey, key.approvalKey),
+      ].map(({ sql, args }) => ({ sql: sql.replace(/ VALUES \((.*)\)$/, ' SELECT $1 WHERE changes() > 0'), args })),
+    ], 'write')
+    if (!taken!.rowsAffected) return null
+    this.onDevices()
+    return row
+  }
+
+  /** Who came in by a code for a server, and has a device still. */
+  async enrolledByServer(): Promise<Array<{ userId: string; guildId: string }>> {
+    return (await this.rows(`SELECT u.user_id, p.user_id AS server FROM pairing_uses u JOIN pairings p ON p.code_hash = u.code_hash JOIN devices d ON d.id = u.device_id
+      WHERE p.user_id LIKE 'guild:%' AND d.revoked_at IS NULL`)).flatMap((r) => { const guildId = serverOf(String(r['server'])); return guildId ? [{ userId: String(r['user_id']), guildId }] : [] })
+  }
+
+  /** The device this code made for this app's key: the app asks once more, for an answer that never came. */
+  async enrolledBefore(code: string, publicKey: Buffer): Promise<{ keyId: string; device: DeviceRow } | null> {
+    const [row] = await this.rows(`SELECT k.key_id, d.* FROM app_keys k JOIN devices d ON d.id = k.device_id JOIN pairing_uses u ON u.device_id = d.id JOIN pairings p ON p.code_hash = u.code_hash
+      WHERE k.public_key = ? AND d.revoked_at IS NULL AND p.${codeColumn(code)} = ?`, [publicKey, sha256(normalizeCode(code))])
+    return row ? { keyId: String(row['key_id']), device: deviceFromRow(row) } : null
   }
 
   // Called when a person's way in, or what they confirm with, may have changed: a device, its key or a pairing code made or gone.
@@ -1543,8 +1585,8 @@ export class HubStore {
   }
 
   async createDevice(name: string, userId: string | null = null, kind: DeviceKind = 'web', local = false): Promise<DeviceRow> {
-    const row: DeviceRow = { id: crypto.randomUUID(), name, userId, kind, createdAt: Date.now(), lastSeenAt: null, revokedAt: null, local }
-    await this.db.execute({ sql: 'INSERT INTO devices (id, name, created_at, user_id, kind, local) VALUES (?, ?, ?, ?, ?, ?)', args: [row.id, row.name, row.createdAt, userId, kind, local ? 1 : 0] })
+    const row = newDevice(name, userId, kind, local)
+    await this.db.execute(insertDevice(row))
     this.onDevices()
     return row
   }
@@ -1626,10 +1668,7 @@ export class HubStore {
   }
 
   async addCredential(credential: CredentialRow) {
-    await this.db.execute({
-      sql: 'INSERT INTO credentials (id, device_id, public_key, counter, transports, created_at) VALUES (?, ?, ?, ?, ?, ?)',
-      args: [credential.id, credential.deviceId, credential.publicKey, credential.counter, JSON.stringify(credential.transports), Date.now()],
-    })
+    await this.db.execute(insertCredential(credential))
     this.onDevices()
   }
 
@@ -1658,7 +1697,7 @@ export class HubStore {
   }
 
   async addAppKey(keyId: string, deviceId: string, publicKey: Buffer, approvalKey: Buffer | null = null) {
-    await this.db.execute({ sql: 'INSERT INTO app_keys (key_id, device_id, public_key, approval_key, created_at) VALUES (?, ?, ?, ?, ?)', args: [keyId, deviceId, publicKey, approvalKey, Date.now()] })
+    await this.db.execute(insertAppKey(keyId, deviceId, publicKey, approvalKey))
     this.onDevices()
   }
 

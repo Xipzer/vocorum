@@ -51,7 +51,7 @@ test('keys and pictures are whole or not there', () => {
   expect(() => writeImage(picture, Buffer.from('second'))).toThrow('ENOSPC')
   vi.restoreAllMocks()
   expect(fs.existsSync(paths.vapid)).toBe(false)
-  expect(loadVapidKeys(paths.vapid)).toEqual(loadVapidKeys(paths.vapid))
+  expect(loadVapidKeys(paths.vapid)).toEqual({ ...loadVapidKeys(paths.vapid), made: true })
   expect(fs.readFileSync(picture, 'utf8')).toBe('first picture')
   expect(fs.readdirSync(paths.media)).toEqual(['one.png'])
 })
@@ -131,6 +131,8 @@ test('an empty key protects nothing: it is refused, and setup makes a new one', 
 test('a hub whose config is gone or unreadable says so, and is never set up as a new hub', () => {
   initHub(paths)
   fs.writeFileSync(paths.hubDb, 'the databases are still here')
+  // With its last good copy it comes back (hard-stop-files.test.ts).
+  fs.rmSync(path.join(paths.root, 'last-good'), { recursive: true })
   fs.writeFileSync(paths.config, '')
   expect(() => loadConfig(paths)).toThrow(/config\.json cannot be read.*backups/)
   fs.rmSync(paths.config)
