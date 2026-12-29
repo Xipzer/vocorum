@@ -919,8 +919,9 @@ function fitTables() {
     if (table.parentElement.closest('table')) continue
     const left = table.scrollLeft
     table.classList.remove('vk-table-scrolls')
-    const { right } = table.getBoundingClientRect()
-    if (right <= edge && right <= table.parentElement.getBoundingClientRect().right + 1) continue
+    // Where words go from right to left, what is too wide goes out on the left.
+    const { left: from, right } = table.getBoundingClientRect(), room = table.parentElement.getBoundingClientRect()
+    if (right <= edge && right <= room.right + 1 && from >= -1 && from >= room.left - 1) continue
     let held = table.parentElement
     while (held !== document.body && getComputedStyle(held).overflowX === 'visible') held = held.parentElement
     if (held !== document.body) continue
