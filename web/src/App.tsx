@@ -321,6 +321,8 @@ const entries = { first: 0, last: 0, at: 0 }
 // The route each entry this window has been on shows, by its number.
 const entryRoutes = new Map<number, string | null>()
 const withdrawn = (id: string) => visitedRoutes.has(id) && !store.channel(id) && Boolean(store.data.state) && !store.data.pendingAccess
+/** The entry of a chat that is taken away becomes the one of the chat it went to. */
+const becomes = (to: string) => history.replaceState(history.state, '', `#/c/${to}`)
 // A new one lies over the entry he is on. Those he had gone back from are dropped by the browser, and their numbers with them.
 function stampEntry() {
   entries.at = entries.last = entries.at + 1
@@ -360,13 +362,13 @@ function useRoute(): [string | null, (id: string) => void] {
       const at = history.state?.vocorumRoute
       // Followed from the chat it would lead to: no entry of its own, or the next Back would do nothing.
       if (old && typeof at !== 'number' && taken && taken === lastChat.current()) return void history.back()
-      const next = old ? lastChat.current() : read()
+      let next = old ? lastChat.current() : read()
       if (typeof at !== 'number') {
         stampEntry()
         // An alert he tapped or a link in another app: the app around the page writes the address.
         if (!wentItself(location.hash)) pressedOutside(true)
       } else {
-        const back = at < entries.at
+        const back = at < entries.at, under = at === entries.at
         entries.at = at
         entryRoutes.set(at, next)
         // An old Dashboard entry is stepped over also from before a reload: the entry under it is this window's too.
@@ -375,6 +377,12 @@ function useRoute(): [string | null, (id: string) => void] {
           if (back) history.back()
           else history.forward()
           return
+        }
+        // Deleted with a layer over it: its address stands on under the layer's, which alone was made the next chat's.
+        const to = gone && under ? store.data.withdrawn?.[next!] : null
+        if (to && store.channel(to)) {
+          becomes(to)
+          next = to
         }
       }
       entryRoutes.set(entries.at, next)
@@ -3792,7 +3800,7 @@ function Main() {
     if (!to || !store.channel(to) || /^#\/c\/(\d+)/.exec(location.hash)?.[1] !== current) return
     notPressed()
     if (entries.at > entries.first && entryRoutes.get(entries.at - 1) === to) return history.back()
-    history.replaceState(history.state, '', `#/c/${to}`)
+    becomes(to)
     window.dispatchEvent(new Event('hashchange'))
   }, [takenAway])
   // Not while the lists are the ones this device kept: only the hub can say that a chat is not there.
