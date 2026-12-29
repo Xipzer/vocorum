@@ -104,7 +104,7 @@ fn reload(webview: &Webview) -> tauri::Result<()> {
 }
 
 /// The app loads the page anew, one whose script hangs too: it hears neither `eval` nor WebKit's reload, which goes through its own
-/// process. So on Linux that process is ended, and the page loaded again as any whose process is gone (`watch`, `lost`).
+/// process. So on Linux that process is ended, and the page loaded again (`watch`).
 pub fn anew(home: &Home) {
   let Some(window) = home.window() else { return };
   #[cfg_attr(not(target_os = "linux"), allow(unused_variables))]
@@ -121,6 +121,11 @@ pub fn anew(home: &Home) {
 /// The page's process is gone (`cause`: fixed words and numbers, see reports.rs): the page is loaded
 /// again in place, or left when that was tried twice within the last minute.
 pub fn lost(webview: &Webview, cause: String) {
+  gone(webview, cause, false);
+}
+
+/// `by_app`: the app ended the process itself (`anew`). None was lost then: it is not counted, and the hub hears of none.
+fn gone(webview: &Webview, cause: String, by_app: bool) {
   let Some(home) = shell(webview.app_handle()).of(webview.label()) else { return };
   // The page loads again: a link or a tapped alert waits for it (place.rs).
   home.place.unloaded();
@@ -131,19 +136,25 @@ pub fn lost(webview: &Webview, cause: String) {
   crate::closing::page_gone(&home);
   #[cfg(target_os = "ios")]
   crate::stay::ended(&home);
-  let Some(step) = home.page.0.lock().ok().map(|mut losses| losses.lost(Instant::now())) else { return };
+  let Some(step) = home.page.0.lock().ok().map(|mut losses| (!by_app).then(|| losses.lost(Instant::now()))) else { return };
   let webview = webview.clone();
   // Not from inside the web view's own callback: the reload goes through the event loop.
   tauri::async_runtime::spawn(async move {
     match step {
-      Step::Reload(n) => {
+      None => {
+        eprintln!("[vocorum] the app took the page away; loading the page anew");
+        if let Err(error) = reload(&webview) {
+          eprintln!("[vocorum] the page could not be loaded anew: {error}");
+        }
+      }
+      Some(Step::Reload(n)) => {
         eprintln!("[vocorum] the page's process is gone ({cause}); loading the page again (reload {n})");
         if let Err(error) = reload(&webview) {
           eprintln!("[vocorum] the page could not be loaded again: {error}");
         }
         reports::event(&home, "page-lost", format!("{cause}; reload {n}")).await;
       }
-      Step::GiveUp => {
+      Some(Step::GiveUp) => {
         eprintln!("[vocorum] the page's process is gone ({cause}) after {RELOADS} reloads within {} s; the page is left until he comes back to the app", WINDOW.as_secs());
         reports::event(&home, "gave-up", format!("{cause}; {RELOADS} reloads in {} s did not draw", WINDOW.as_secs())).await;
       }
@@ -297,7 +308,7 @@ pub fn watch(window: &tauri::WebviewWindow) {
         WebProcessTerminationReason::ExceededMemoryLimit => "out of memory",
         _ => "terminated",
       };
-      lost(of.as_ref(), format!("content process ended {why}"));
+      gone(of.as_ref(), format!("content process ended {why}"), reason == WebProcessTerminationReason::TerminatedByApi);
     });
   });
 }
@@ -359,13 +370,14 @@ mod tests {
   fn another_page_does_not_pay_for_what_the_one_before_lost() {
     let t0 = Instant::now();
     let at = |ms: u64| t0 + Duration::from_millis(ms);
-    // Lost twice in its trial, and then it stands without drawing: the app ends its process to load the page before.
+    // Lost twice in its trial, and then it stands without drawing: the app ends its process to load the page before, which has
+    // both its tries.
     let mut losses = Losses::default();
     losses.lost(at(0));
     losses.lost(at(100));
     assert!(!losses.anew());
-    assert_eq!(losses.lost(at(20_000)), Step::Reload(1));
-    assert_eq!(losses.loaded(at(21_000)), Some((1, Duration::from_millis(21_000))));
+    assert_eq!((losses.lost(at(20_000)), losses.lost(at(20_100))), (Step::Reload(1), Step::Reload(2)));
+    assert_eq!(losses.loaded(at(21_000)), Some((2, Duration::from_millis(21_000))));
     // Lost once more and left: the page before is loaded at once, and the next loss is its own first one.
     for n in 0..3 {
       losses.lost(at(30_000 + n));

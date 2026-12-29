@@ -124,6 +124,8 @@ try {
   // The hub keeps each device's last reports (GET /client/ui/reports for the owner).
   const reports = () => hub.hub.uiBundles.kept()
   check('the hub hears that it runs', await until('a running report for 4', async () => reports().some((r) => r.seq === 4 && r.status === 'loaded'), 15_000), JSON.stringify(reports()))
+  // The page that never drew was taken away by the app itself.
+  check('and of no page that was lost', !reports().some((r) => r.status === 'page-lost' || r.status === 'page-recovered'), JSON.stringify(reports().filter((r) => r.status.startsWith('page-'))))
 
   // Started in the background, as at login (a Mac took a waiting bundle at such a start,
   // gave it up after 20 s with no window, and refused it for good).
