@@ -34,5 +34,7 @@ export default defineConfig({
   plugins: [react(), workspaceKit(outDir), pdfAssets()],
   css: { postcss: { plugins: [lastInput(), keyedRules()] } },
   resolve: profile ? { alias: { 'react-dom/client': 'react-dom/profiling' } } : undefined,
-  build: { outDir, emptyOutDir: true, sourcemap: false, target: 'es2022' },
+  // No stand-in for browsers without modulepreload (the Linux app's): it listens to every change of the page for as long as the app
+  // runs, to fetch one part a moment sooner that is loaded without it too.
+  build: { outDir, emptyOutDir: true, sourcemap: false, target: 'es2022', modulePreload: { polyfill: false } },
 })
