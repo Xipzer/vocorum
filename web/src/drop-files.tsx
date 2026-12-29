@@ -22,7 +22,7 @@ const CHAT = '.split-panel, .app > .chat'
 // A drag that ends without a drop or a leave (Escape over another window) must not leave the notice up.
 const STALE_MS = 800
 // A dialog, Settings or a picture he looks at stands over the chat: a file let go there is not for the chat behind it.
-const COVERS = '.modal-layer, [role="dialog"], [role="alertdialog"]'
+const COVERS = '.modal-layer, [role$="dialog"]'
 const asks = (target: EventTarget | null) => target instanceof HTMLInputElement && target.type === 'file' && !target.disabled
 
 // Files nobody took: the drop does nothing, and the page stays. A field that asks for a file has it.
