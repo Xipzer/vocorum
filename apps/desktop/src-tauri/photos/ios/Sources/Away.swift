@@ -122,6 +122,8 @@ final class Away: NSObject, URLSessionDataDelegate {
     typealias Done = @convention(block) () -> Void
     guard let done = note.userInfo?["done"] else { return }
     woken = unsafeBitCast(done as AnyObject, to: Done.self)
+    // Each of these makes iOS slower with what it is asked for next.
+    NSLog("[vocorum] iOS woke the app, \(ago(leftAt)) after he left")
     _ = session
     // iOS stopped the app without a word before: it sends nothing any more, and iOS may.
     if held == .invalid, !standing.isEmpty { vocorumAway(News.ends.rawValue) }

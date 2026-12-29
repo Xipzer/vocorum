@@ -57,6 +57,7 @@ export async function left(kit: Kit, sh: (script: string) => string) {
     return time && Date.parse(`${time} ${zone}`) >= began ? [{ time: Date.parse(`${time} ${zone}`), text: text! }] : []
   })
   const said = () => words('away:').map((l) => l.text)
+  const wakings = () => words('iOS woke the app').length
   const all: string[] = []
   let presses = 900_000, at = 0, before = 0
   /** What went up since Send, and when. */
@@ -188,11 +189,14 @@ export async function left(kit: Kit, sh: (script: string) => string) {
         const ids = await Promise.all(names.map((name) => (name.startsWith('named:') ? A.hub.attachments.parts.byName(row!.device_id, name.slice('named:'.length)) : name)))
         return ids.length === 3 && ids.every(Boolean)
       }).catch((e: unknown) => { back(way); throw e })
-      const took = await within(text, 400, () => inChat(text)).finally(() => back(way))
+      let woken = 0
+      const took = await within(text, 400, () => inChat(text)).finally(() => { woken = wakings(); return back(way) })
+        // What is still under way would count as the next case's.
+        .catch(async (e: unknown) => { await within(text, 700, () => inChat(text)).catch(() => 0); throw new Error(`${(e as Error).message}; woken ${woken} times`) })
       const gone = await leftAfter(), lines = said(); await once(text)
       assert.deepEqual((await files(text)).sort(), [...large].sort())
       for (const n of [1, 2, 3]) assert.ok(lines.some((l) => l.includes(`file ${n} of 3; made in front`)), `iOS never had file ${n} from in front: ${lines.join(' | ')}`)
-      return `${gone}, all three begun after ${begun} s, in the chat after ${took} s; ${carried()}`
+      return `${gone}, all three begun after ${begun} s, in the chat after ${took} s, woken ${woken} times; ${carried()}`
     })
 
     // The app sends it for as long as iOS lets it, and iOS the rest; the second time the line breaks while iOS has it.
