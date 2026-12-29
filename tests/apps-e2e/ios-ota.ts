@@ -2,7 +2,7 @@
 // with a UI key (apps/desktop/src-tauri/ui-pubkey.txt) takes a signed bundle from a throwaway hub,
 // runs it from its next start, tells the hub, and moves to a newer one when the page chooses to.
 // Then, with that app still paired and a bundle running: the page's process ended by the system, and
-// a memory warning (ios-page-lost.ts). Exits 1 when a check fails.
+// a memory warning (ios-page-lost.ts); and before that a page fetched while the app is not used (ios-night.ts). Exits 1 when a check fails.
 //
 //   node --import tsx tests/apps-e2e/ios-ota.ts --key <the matching ed25519 private key, PEM> --dist <the built web app> \
 //        [--mac mac] [--app '~/vocorum-staging.noindex/ios-sim/VocorumSimulator.app'] [--keep]
@@ -16,6 +16,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { HUB_API } from '../../src/ui-bundles.ts'
+import { nightFetch } from './ios-night.ts'
 import { pageLost } from './ios-page-lost.ts'
 import { SIM_INSTALL } from './sim-install.ts'
 
@@ -110,14 +111,14 @@ async function start(want: number, move: boolean, done: (r: Report) => boolean, 
 }
 
 // Starts the app afresh with a script its page runs each time it loads.
-function launch(script: string, link?: string) {
+function launch(script: string, link?: string, env = '') {
   execFileSync('ssh', ['-o', 'BatchMode=yes', mac, `cat > ${T}/script.js`], { input: script })
   if (link) execFileSync('ssh', ['-o', 'BatchMode=yes', mac, `umask 077; cat > ${T}/link`], { input: link })
   ssh(`
     cd ${T}; udid=$(cat udid)
     xcrun simctl terminate "$udid" ${BUNDLE} 2>/dev/null || true
     data=$(xcrun simctl get_app_container "$udid" ${BUNDLE} data 2>/dev/null) && rm -f "$data/tmp/e2e-report.json"
-    SIMCTL_CHILD_VOCORUM_E2E_EVAL="$(cat script.js)" xcrun simctl launch --stderr=${T}/stderr.log "$udid" ${BUNDLE} ${link ? '--pair "$(cat link)"' : ''} >/dev/null
+    ${env} SIMCTL_CHILD_VOCORUM_E2E_EVAL="$(cat script.js)" xcrun simctl launch --stderr=${T}/stderr.log "$udid" ${BUNDLE} ${link ? '--pair "$(cat link)"' : ''} >/dev/null
     rm -f link
   `)
 }
@@ -168,6 +169,8 @@ try {
   await sleep(4000)
   const fourth = await start(2, false, (r) => r.ui?.running === 2 || Boolean(r.error))
   check('it is kept over a restart', fourth?.ui?.running === 2 && fourth.marker === 'two', JSON.stringify(fourth))
+
+  await nightFetch({ hub: hub.hub, owner: hub.ownerId, publish, ssh, launch: (script, env) => launch(script, undefined, env), said: posted, check, sleep, udidFile: `${T}/udid`, bundle: BUNDLE }, 3, 'three')
 
   // With the Simulator, the paired app and a running bundle at hand: the page's process ended by the system.
   await pageLost({ ssh, launch, said: posted, reports, check, sleep, udidFile: `${T}/udid`, bundle: BUNDLE })

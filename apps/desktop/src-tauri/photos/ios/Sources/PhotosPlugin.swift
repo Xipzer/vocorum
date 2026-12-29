@@ -905,5 +905,6 @@ func initPlugin() -> Plugin {
   // Before the app has finished starting, so the tap that started it is heard (AlertTaps.swift).
   AlertTaps.shared.install()
   Push.shared.start()
+  Night.shared.start()
   return PhotosPlugin()
 }

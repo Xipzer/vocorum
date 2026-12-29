@@ -145,6 +145,56 @@ pub mod network {
   }
 }
 
+/// iOS wakes the app while he is away, for a new page (Night.swift; night.rs).
+#[cfg(target_os = "ios")]
+pub mod night {
+  use std::ffi::{c_char, CStr};
+  use std::sync::OnceLock;
+
+  extern "C" {
+    fn vocorum_night_over(new: bool);
+  }
+
+  pub enum News {
+    /// iOS lets the app run for half a minute, until `over`.
+    Woken { mobile: bool, saves: bool },
+    /// It stops the app in a moment.
+    Ends,
+    /// He is back after an hour or more: how often iOS woke the app, and what it says to that.
+    Back(serde_json::Value),
+  }
+
+  static TOLD: OnceLock<Box<dyn Fn(News) + Send + Sync>> = OnceLock::new();
+
+  pub fn watch(told: impl Fn(News) + Send + Sync + 'static) {
+    let _ = TOLD.set(Box::new(told));
+  }
+
+  /// The app is done with this wake.
+  pub fn over(new: bool) {
+    unsafe { vocorum_night_over(new) }
+  }
+
+  /// False: iOS had ended the app and started it without a window, and nobody here hears of it.
+  #[no_mangle]
+  extern "C" fn vocorum_night_woken(mobile: bool, saves: bool) -> bool {
+    TOLD.get().map(|told| told(News::Woken { mobile, saves })).is_some()
+  }
+
+  #[no_mangle]
+  extern "C" fn vocorum_night_ends() {
+    if let Some(told) = TOLD.get() {
+      told(News::Ends);
+    }
+  }
+
+  #[no_mangle]
+  unsafe extern "C" fn vocorum_night_back(facts: *const c_char) -> bool {
+    let facts = CStr::from_ptr(facts).to_str().ok().and_then(|facts| serde_json::from_str(facts).ok());
+    TOLD.get().zip(facts).map(|(told, facts)| told(News::Back(facts))).is_some()
+  }
+}
+
 /// Files that go on while the app is away (Away.swift; away.rs).
 #[cfg(target_os = "ios")]
 pub mod away {

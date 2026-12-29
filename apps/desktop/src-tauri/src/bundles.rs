@@ -50,6 +50,7 @@ use sha2::{Digest, Sha256};
 use crate::difference::rebuild;
 use crate::gives_way::GivesWay;
 use crate::homes::Home;
+use crate::night::Purse;
 
 pub const PUBKEY: Option<&str> = option_env!("VOCORUM_UI_PUBKEY");
 const TRIAL: Duration = Duration::from_secs(20);
@@ -60,8 +61,15 @@ const CAUGHT_QUIET: Duration = Duration::from_millis(1500);
 /// What was written is on the disk by now, and no longer only in memory: each system writes it out within half a minute.
 const WRITTEN: Duration = Duration::from_secs(60);
 const MAX_BUNDLE: u64 = 64 * 1024 * 1024;
+/// Back after so long, he gets what differs before his chats: 10 to 100 kB. More than this, or on a line that takes longer, it
+/// stands aside for them after all.
+const LONG: Duration = Duration::from_secs(3600);
+const LITTLE: usize = 150_000;
+const HASTE: Duration = Duration::from_secs(3);
 /// The most files fetched one by one.
 const FEW: usize = 64;
+/// Where the hub says how much of an answer goes over the line (its src/ui-bundles.ts).
+const SIZE: &str = "x-vocorum-size";
 /// The status of an answer that is not the file but what makes it from the one that was named.
 const DIFFERENCE: u16 = 226;
 
@@ -170,6 +178,8 @@ pub struct Bundles {
   hurried: AtomicBool,
   /// Since when the hub has a newer one that is not here yet: a line that breaks does not begin its waiting anew.
   waits: Mutex<Option<Instant>>,
+  /// He is back after hours, and the first check since goes before his chats.
+  hastes: AtomicBool,
   /// One check at a time: the timer, the hub's announcement and a new connection may ask together. Another hub's, which may
   /// take minutes on a weak line, holds none of this one's up.
   checking: tokio::sync::Mutex<()>,
@@ -380,7 +390,7 @@ impl Bundles {
     }
     let mut saved: Saved = std::fs::read(dir.join("state.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
     saved.at_start();
-    let bundles = Bundles { dir, own, key, saved: Mutex::new(saved), active: Mutex::new(None), broken: Default::default(), drawn: Default::default(), asked: Default::default(), begun: AtomicBool::new(true), awaited: Default::default(), before: Default::default(), again: Default::default(), hurried: Default::default(), waits: Default::default(), checking: Default::default() };
+    let bundles = Bundles { dir, own, key, saved: Mutex::new(saved), active: Mutex::new(None), broken: Default::default(), drawn: Default::default(), asked: Default::default(), begun: AtomicBool::new(true), awaited: Default::default(), before: Default::default(), again: Default::default(), hurried: Default::default(), waits: Default::default(), hastes: Default::default(), checking: Default::default() };
     bundles.choose(app_version);
     bundles
   }
@@ -540,6 +550,18 @@ impl Bundles {
   fn never_drew(&self) -> bool {
     let saved = self.saved.lock().unwrap();
     saved.ready.is_some() && saved.trial.is_none() && !self.drawn.load(Relaxed)
+  }
+
+  /// He is back at the iPhone or iPad after `away`. What is kept he is moved to at once (web/src/fresh.ts); this is for a morning on which
+  /// nothing is.
+  #[cfg_attr(not(target_os = "ios"), allow(dead_code))]
+  pub fn back(&self, away: Duration) {
+    self.hastes.store(away >= LONG, Relaxed);
+  }
+
+  /// The newest bundle here: one that waits, or the one that runs.
+  pub fn newest(&self) -> u64 {
+    self.ready().max(self.running()).unwrap_or(0)
   }
 
   pub fn hurry(&self) {
@@ -728,14 +750,13 @@ enum Fault {
 }
 
 // The files the app lacks, by hash. None: too many of them, or the hub does not have each by itself. A line that
-// fails is no reason for the archive: the next check asks again.
-async fn fetch_few<F: Future<Output = Answer>>(held: &Held<'_>, manifest: &Manifest, ask: &impl Fn(String) -> F) -> Result<Option<BTreeMap<String, bytes::Bytes>>, Fault> {
+// fails is no reason for the archive: the next check asks again. `together`: all are asked for at once, where nothing stands aside.
+async fn fetch_few<F: Future<Output = Answer>>(held: &Held<'_>, manifest: &Manifest, together: bool, ask: &impl Fn(String) -> F) -> Result<Option<BTreeMap<String, bytes::Bytes>>, Fault> {
   let lacks = held.lacks(manifest);
   if lacks.len() > FEW {
     return Ok(None);
   }
-  let mut fetched = BTreeMap::new();
-  for (hash, path) in lacks {
+  let one = async |hash: &str, path: &str| {
     let whole = format!("/client/ui/file/{hash}");
     let before = aside(|| held.before(path));
     let from = before.as_ref().map(|(old, _)| format!("?from={old}")).unwrap_or_default();
@@ -749,17 +770,22 @@ async fn fetch_few<F: Future<Output = Answer>>(held: &Held<'_>, manifest: &Manif
         }
       }
     }
-    if status != 200 {
-      return Ok(None);
-    }
-    fetched.insert(hash.to_string(), bytes);
+    Ok((status == 200).then(|| (hash.to_string(), bytes)))
+  };
+  if together {
+    return Ok(futures_util::future::try_join_all(lacks.into_iter().map(|(hash, path)| one(hash, path))).await?.into_iter().collect());
+  }
+  let mut fetched = BTreeMap::new();
+  for (hash, path) in lacks {
+    let Some((hash, bytes)) = one(hash, path).await? else { return Ok(None) };
+    fetched.insert(hash, bytes);
   }
   Ok(Some(fetched))
 }
 
 impl Bundles {
   // Fetches the hub's newest manifest, and the bundle when it is new and checks out. True: one is ready.
-  async fn take<F: Future<Output = Answer>>(&self, key: &str, app_version: &str, ask: impl Fn(String) -> F) -> Result<bool, Fault> {
+  async fn take<F: Future<Output = Answer>>(&self, key: &str, app_version: &str, together: bool, ask: impl Fn(String) -> F) -> Result<bool, Fault> {
     // Answered with no content when there is nothing above it: the manifest is hundreds of KB.
     let whole = format!("/client/ui/manifest?above={}", self.floor());
     let offered = async |path: String| {
@@ -787,7 +813,7 @@ impl Bundles {
     }
     let store = |fill: &dyn Fn(&Path) -> Result<(), String>| aside(|| self.store(offer.manifest.as_bytes(), &offer.signature, &manifest, fill));
     let held = aside(|| self.held());
-    if let Some(fetched) = fetch_few(&held, &manifest, &ask).await? {
+    if let Some(fetched) = fetch_few(&held, &manifest, together, &ask).await? {
       if store(&|into| held.fill(&manifest, &fetched, &*self.own, into)).is_ok() {
         return Ok(true);
       }
@@ -801,13 +827,23 @@ impl Bundles {
   }
 }
 
+/// A check of the app's own, which stands aside for what he waits for.
 async fn check(home: &Home) -> Result<(), String> {
+  check_for(home, None).await
+}
+
+/// At once and with nothing before it, no more than `purse` has: iOS woke the app for it (night.rs), or he is back after hours.
+pub async fn fetch(home: &Home, purse: &Purse) -> Result<(), String> {
+  check_for(home, Some(purse)).await
+}
+
+async fn check_for(home: &Home, purse: Option<&Purse>) -> Result<(), String> {
   let Some(key) = PUBKEY else { return Ok(()) };
   let _one = home.bundles.checking.lock().await;
   let Some(hub) = home.signed_in() else { return Ok(()) };
-  let hurries = || home.bundles.hurried.load(Relaxed);
+  let presses = || home.bundles.hurried.load(Relaxed);
   let since = home.bundles.waits.lock().unwrap().unwrap_or_else(Instant::now);
-  let way = GivesWay::to(home, since, hurries);
+  let way = GivesWay::to(home, since, || purse.is_some() || presses());
   let ask = |path: String| {
     let (hub, way) = (hub.clone(), &way);
     async move {
@@ -816,7 +852,11 @@ async fn check(home: &Home) -> Result<(), String> {
       if !question {
         way.turn(Duration::ZERO).await;
       }
-      let pressed = hurries();
+      // iOS lets the app run now and then while he is away, for something else: only what it is woken for costs him data then.
+      if purse.is_none() && crate::away::long_gone() {
+        return Err("he is away".into());
+      }
+      let pressed = purse.is_none() && presses();
       let response = if pressed { hub.send(reqwest::Method::GET, &path, Default::default(), Vec::new()).await } else { hub.behind(&path).await }.map_err(|e| e.message())?;
       if response.content_length().is_some_and(|n| n > MAX_BUNDLE) {
         return Err(format!("{path} is larger than a bundle can be"));
@@ -832,14 +872,20 @@ async fn check(home: &Home) -> Result<(), String> {
       if status != 200 && status != DIFFERENCE {
         return Ok((status, Default::default()));
       }
+      // Of a packed answer only the hub knows what goes over the line.
+      let size = response.headers().get(SIZE).and_then(|size| size.to_str().ok()?.parse().ok());
+      let room = purse.map(|purse| purse.allows(size)).transpose()?.flatten();
       let bytes = tokio::select! {
-        bytes = way.whole(response, MAX_BUNDLE as usize) => bytes.map_err(|e| format!("{path}: {e}"))?,
+        bytes = way.whole(response, room.unwrap_or(MAX_BUNDLE as usize)) => bytes.map_err(|e| format!("{path}: {e}"))?,
         _ = hub.gone() => return Err("the line is a new one".into()),
       };
+      if let (Some(purse), None) = (purse, size) {
+        purse.paid(bytes.len());
+      }
       Ok((status, bytes))
     }
   };
-  match home.bundles.take(key, &home.app.package_info().version.to_string(), ask).await {
+  match home.bundles.take(key, &home.app.package_info().version.to_string(), purse.is_some(), ask).await {
     Ok(false) => Ok(()),
     Ok(true) => {
       #[cfg(desktop)]
@@ -865,6 +911,9 @@ pub fn check_now(home: Home) {
     return;
   }
   tauri::async_runtime::spawn(async move {
+    if home.bundles.hastes.swap(false, Relaxed) && matches!(tokio::time::timeout(HASTE, fetch(&home, &Purse::new(LITTLE))).await, Ok(Ok(()))) {
+      return;
+    }
     if let Err(error) = check(&home).await {
       eprintln!("[vocorum] UI update check: {error}");
     }
@@ -1082,7 +1131,7 @@ mod tests {
       unpack(&archive, &five, &*own(&[]), &root).unwrap();
       std::fs::write(dir.join("ui/5/manifest.json"), &manifest).unwrap();
       std::fs::write(dir.join("ui/5/manifest.sig"), &signature).unwrap();
-      let bundles = Bundles { dir: dir.join("ui"), own: own(&[]), key: None, saved: Mutex::new(Saved { current: Some(5), good: Some(5), highest: 5, ..Saved::default() }), active: Mutex::new(Some(Active { seq: 5, commit: "abc".into(), root, files })), broken: Default::default(), drawn: Default::default(), asked: Default::default(), begun: AtomicBool::new(true), awaited: Default::default(), before: Default::default(), again: Default::default(), hurried: Default::default(), waits: Default::default(), checking: Default::default() };
+      let bundles = Bundles { dir: dir.join("ui"), own: own(&[]), key: None, saved: Mutex::new(Saved { current: Some(5), good: Some(5), highest: 5, ..Saved::default() }), active: Mutex::new(Some(Active { seq: 5, commit: "abc".into(), root, files })), broken: Default::default(), drawn: Default::default(), asked: Default::default(), begun: AtomicBool::new(true), awaited: Default::default(), before: Default::default(), again: Default::default(), hurried: Default::default(), waits: Default::default(), hastes: Default::default(), checking: Default::default() };
 
       let (archive, files) = bundle(SIX);
       let (manifest, signature) = signed(&key, 6, &archive, &files);
@@ -1103,7 +1152,7 @@ mod tests {
         self.asked.lock().unwrap().push(path);
         async move { if status == 0 { Err("cut off".to_string()) } else { Ok((status, body.into())) } }
       };
-      self.bundles.take(&self.public, "0.3.0", ask).await
+      self.bundles.take(&self.public, "0.3.0", false, ask).await
     }
 
     /// Whether the archive was asked for, and how many files by themselves, since the last look.
@@ -1382,6 +1431,42 @@ mod tests {
     pair.hub.insert("/client/ui/manifest?above=5".into(), (200, whole.to_string().into_bytes()));
     assert!(matches!(pair.check().await, Err(Fault::Refused(None, _))));
     pair.nothing_came();
+  }
+
+  #[tokio::test]
+  async fn a_wake_brings_no_more_than_it_may_and_leaves_nothing_half() {
+    // On mobile data: what differs is fetched, and neither a whole file nor the archive when that is not to be had.
+    for (differs, most, comes) in [(true, 400, true), (false, 400, false), (true, 10, false)] {
+      let pair = if differs { Pair::differing("purse") } else { Pair::new("purse") };
+      let purse = Purse::new(most);
+      // The two files are asked for together: neither is answered before both are.
+      let both = tokio::sync::Barrier::new(2);
+      let ask = |path: String| {
+        let heard = path.split_once("from=").map_or("", |(question, _)| &question[..question.len() - 1]);
+        let (status, body) = pair.hub.get(&path).or_else(|| pair.hub.get(heard)).cloned().unwrap_or((404, Vec::new()));
+        // The question itself is small.
+        let size = if path.starts_with("/client/ui/manifest") { 10 } else if status == 226 { 100 } else { 1_000 };
+        let (allowed, file, both) = (purse.allows(Some(size)), path.starts_with("/client/ui/file/"), &both);
+        pair.asked.lock().unwrap().push(path);
+        async move {
+          if file {
+            both.wait().await;
+          }
+          allowed.map(|_| (status, body.into()))
+        }
+      };
+      let took = tokio::time::timeout(Duration::from_secs(10), pair.bundles.take(&pair.public, "0.3.0", true, ask)).await.unwrap();
+      if comes {
+        assert_eq!(took, Ok(true));
+        pair.stands();
+        assert_eq!(pair.bundles.newest(), 6);
+      } else {
+        assert!(matches!(took, Err(Fault::Line(_))), "{took:?}");
+        pair.nothing_came();
+        assert_eq!(pair.bundles.newest(), 5);
+      }
+      assert!(!pair.asked().0);
+    }
   }
 
   #[tokio::test]
@@ -1667,7 +1752,7 @@ mod tests {
       std::fs::create_dir_all(dir.join("ui").join(name)).unwrap();
     }
     // The page reports it drew (or a trial ends) while bundle 3 is still being unpacked.
-    let bundles = Bundles { dir: dir.join("ui"), own: own(&[]), key: None, saved: Mutex::new(Saved::default()), active: Mutex::new(None), broken: Default::default(), drawn: Default::default(), asked: Default::default(), begun: AtomicBool::new(true), awaited: Default::default(), before: Default::default(), again: Default::default(), hurried: Default::default(), waits: Default::default(), checking: Default::default() };
+    let bundles = Bundles { dir: dir.join("ui"), own: own(&[]), key: None, saved: Mutex::new(Saved::default()), active: Mutex::new(None), broken: Default::default(), drawn: Default::default(), asked: Default::default(), begun: AtomicBool::new(true), awaited: Default::default(), before: Default::default(), again: Default::default(), hurried: Default::default(), waits: Default::default(), hastes: Default::default(), checking: Default::default() };
     bundles.prune(&Saved { current: Some(2), good: Some(2), ..Saved::default() });
     let left = |name: &str| dir.join("ui").join(name).is_dir();
     assert!(!left("1") && left("2") && left("3.tmp/files"));
@@ -1733,7 +1818,7 @@ mod tests {
 
   #[test]
   fn a_bundle_stored_with_no_window_is_taken_at_once() {
-    let bundles = Bundles { dir: std::env::temp_dir(), own: own(&[]), key: None, saved: Mutex::new(Saved { ready: Some(9), current: Some(4), good: Some(4), ..Saved::default() }), active: Mutex::new(None), broken: Default::default(), drawn: Default::default(), asked: Default::default(), begun: AtomicBool::new(true), awaited: Default::default(), before: Default::default(), again: Default::default(), hurried: Default::default(), waits: Default::default(), checking: Default::default() };
+    let bundles = Bundles { dir: std::env::temp_dir(), own: own(&[]), key: None, saved: Mutex::new(Saved { ready: Some(9), current: Some(4), good: Some(4), ..Saved::default() }), active: Mutex::new(None), broken: Default::default(), drawn: Default::default(), asked: Default::default(), begun: AtomicBool::new(true), awaited: Default::default(), before: Default::default(), again: Default::default(), hurried: Default::default(), waits: Default::default(), hastes: Default::default(), checking: Default::default() };
     // In the tray: nothing on screen to move, so the new UI is served now (on trial).
     assert_eq!(bundles.takes_at_once(false), Some(9));
     // A window is open: the page chooses when to move (fresh.ts), never under the person.

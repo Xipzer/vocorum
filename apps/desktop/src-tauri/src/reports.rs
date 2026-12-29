@@ -13,6 +13,8 @@
 //   sent-on                                       what became of a request iOS was given for the time he is away, or why
 //                                                 there was none (away.rs, Away.swift)
 //   still-picture                                 what a picture over the page took as he left (photos.rs, Leaving.swift)
+//   night                                         a page fetched while nobody used the app, and how often iOS woke it
+//                                                 for that (night.rs)
 //   update-waits                                  an update nobody asked for has waited a day or more for
 //                                                 the key store to give the device key (updates.rs)
 //

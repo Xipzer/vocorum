@@ -39,6 +39,9 @@ struct Inner {
   hidden: bool,
   /// Another hub's page shows. The shell says it, not the page: one that goes on behind it believes it is seen.
   away: bool,
+  /// The iPhone or iPad app is in the background. The page says so itself, but iOS can stop it before it has, and in an app
+  /// that iOS wakes later it says nothing: the hub would take him for present and hold back his alerts.
+  put_away: bool,
   outbox: Option<mpsc::UnboundedSender<String>>,
   asks: Option<mpsc::UnboundedSender<oneshot::Sender<()>>>,
   connected: bool,
@@ -179,7 +182,7 @@ impl Inner {
   /// Where he is, as the hub hears it.
   fn focus(&self) -> Value {
     let mut focus = self.focus.clone().unwrap_or_else(|| json!({ "channel_id": null, "visible": true }));
-    if self.hidden || self.away || self.page.is_none() {
+    if self.hidden || self.away || self.put_away || self.page.is_none() {
       focus["visible"] = json!(false);
     }
     focus
@@ -541,6 +544,17 @@ impl Events {
     send_focus(&inner);
   }
 
+  /// He put the iPhone or iPad app away, or took it up again: as it is by now, for two of these may pass each other.
+  #[cfg_attr(not(target_os = "ios"), allow(dead_code))]
+  pub async fn put_away(&self) {
+    let mut inner = self.0.lock().await;
+    let (before, away) = (inner.seen(), crate::away::is_gone());
+    if std::mem::replace(&mut inner.put_away, away) != away {
+      inner.looks(before);
+      send_focus(&inner);
+    }
+  }
+
   pub async fn set_away(&self, away: bool) {
     let mut inner = self.0.lock().await;
     let before = inner.seen();
@@ -641,6 +655,10 @@ impl Events {
     let heard = &hub.line.heard;
     let paths = || hub.config.socket().map(crate::pairing::paths).unwrap_or_default();
     loop {
+      if self.somebody(|| crate::away::long_gone() && !home.voice.busy()).await {
+        // After that long no connection kept from before leads anywhere. This ends this task with a new one, in which the try goes on.
+        home.clone().renew_soon(hub.clone(), false);
+      }
       let before = paths();
       // A hub that refuses this device (revoked, or its key is unknown) keeps refusing:
       // ask again every ten minutes, not every few seconds.
@@ -706,6 +724,24 @@ impl Events {
       }
       let (wait, next) = if restarting { (RESTART_RETRY, FIRST_RETRY) } else { retry(delay, made || ended.is_ok()) };
       delay = if refused { self.pause(Duration::from_secs(600), next, std::future::pending()).await } else { self.pause_until_there(wait, next, &mut again, before, paths).await };
+    }
+  }
+
+  /// Waits while `nobody` is there for a stream: he has long left, and iOS woke the app for something else (night.rs). Greeted
+  /// anew, the page would ask for its list and all its chats again, over whatever line there is, and once more when he comes. True: it waited.
+  async fn somebody(&self, nobody: impl Fn() -> bool) -> bool {
+    let mut waited = false;
+    let hurry = self.0.lock().await.hurry.clone();
+    loop {
+      let comes = hurry.notified();
+      tokio::pin!(comes);
+      // From here on his return is heard, also one between this look and the wait.
+      comes.as_mut().enable();
+      if !nobody() {
+        return waited;
+      }
+      waited = true;
+      let _ = tokio::time::timeout(Duration::from_secs(1), comes).await;
     }
   }
 
@@ -1507,6 +1543,24 @@ mod tests {
   }
 
   #[tokio::test]
+  async fn no_stream_is_opened_while_nobody_is_there_and_one_at_once_when_he_comes() {
+    let (events, nobody) = (Events::default(), std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)));
+    let waits = || {
+      let (events, nobody) = (events.clone(), nobody.clone());
+      tokio::spawn(async move { events.somebody(|| nobody.load(std::sync::atomic::Ordering::SeqCst)).await })
+    };
+    assert!(!waits().await.unwrap());
+    nobody.store(true, std::sync::atomic::Ordering::SeqCst);
+    let waiting = waits();
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert!(!waiting.is_finished());
+    // His return is told, not found at the next look a second later.
+    nobody.store(false, std::sync::atomic::Ordering::SeqCst);
+    events.0.lock().await.hurry.notify_waiters();
+    assert!(tokio::time::timeout(Duration::from_millis(500), waiting).await.unwrap().unwrap());
+  }
+
+  #[tokio::test]
   async fn only_an_answer_to_the_ping_says_that_the_line_is_alive() {
     let (mut hub, ask, _tx, _carried) = line().await;
     let asked = |ask: &tokio::sync::mpsc::UnboundedSender<oneshot::Sender<()>>| {
@@ -2136,7 +2190,11 @@ mod tests {
     assert!(inner.reads(&alert) && !inner.reads(&json!({ "channel_id": "124" })) && !inner.reads(&json!({})));
     inner.hidden = true;
     assert!(!inner.reads(&alert));
-    (inner.hidden, inner.away) = (false, true);
+    (inner.hidden, inner.put_away) = (false, true);
+    // iOS wakes the app at night: what its page said last is that he looks at it.
+    assert_eq!(inner.focus()["visible"], false);
+    assert!(!inner.seen());
+    (inner.put_away, inner.away) = (false, true);
     assert!(!inner.reads(&alert));
     (inner.away, inner.page) = (false, None);
     assert!(!inner.reads(&alert));

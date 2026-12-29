@@ -20,7 +20,7 @@ use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use futures_util::future::BoxFuture;
 use serde_json::{json, Value};
@@ -1029,6 +1029,30 @@ fn cut(file: &Path, at: u64, rest: &Path) -> std::io::Result<()> {
 static AWAY: AtomicBool = AtomicBool::new(false);
 /// The app is in the background.
 static GONE: AtomicBool = AtomicBool::new(false);
+/// Since when, by the clock on the wall: the other one stands still while the phone sleeps.
+static GONE_AT: Mutex<Option<SystemTime>> = Mutex::new(None);
+/// So long after he has left, whatever runs is iOS's doing.
+const RESTS: Duration = Duration::from_secs(60);
+
+pub fn is_gone() -> bool {
+  GONE.load(Ordering::SeqCst)
+}
+
+/// For how long he has been away; no time at all while the app is in front.
+fn away_for() -> Duration {
+  let at = *GONE_AT.lock().unwrap_or_else(|e| e.into_inner());
+  at.filter(|_| is_gone()).and_then(|at| at.elapsed().ok()).unwrap_or_default()
+}
+
+/// He has left some time ago, and the app runs all the same: iOS woke it, or a call goes on.
+pub fn long_gone() -> bool {
+  away_for() >= RESTS
+}
+/// For a test in the Simulator, which cannot wait for it: he left two hours ago.
+#[cfg(target_os = "ios")]
+pub fn left_long_ago() {
+  *GONE_AT.lock().unwrap_or_else(|e| e.into_inner()) = SystemTime::now().checked_sub(Duration::from_secs(7200));
+}
 /// iOS is about to stop the app, or has.
 static SLEEPS: AtomicBool = AtomicBool::new(false);
 /// How often he has left, and when he did last.
@@ -1503,7 +1527,9 @@ fn leaves() {
 }
 
 fn gone() {
-  GONE.store(true, Ordering::SeqCst);
+  if !GONE.swap(true, Ordering::SeqCst) {
+    *GONE_AT.lock().unwrap_or_else(|e| e.into_inner()) = Some(SystemTime::now());
+  }
   leaves();
   // Not before: the page hears nothing of a look at Control Centre, and what he takes back there would go all the same.
   let left: Vec<_> = ups().values().filter(|up| up.own.is_some()).cloned().collect();
@@ -1638,6 +1664,7 @@ fn ask_again(up: Arc<Up>) {
 #[cfg(target_os = "ios")]
 mod system {
   use std::sync::OnceLock;
+  use std::time::{Duration, Instant};
 
   use tauri::AppHandle;
   pub use vocorum_photos::away::{early, go, hold, rest, send, stop, Do, Early};
@@ -1646,12 +1673,30 @@ mod system {
   static APP: OnceLock<AppHandle> = OnceLock::new();
 
   pub fn watch(app: &AppHandle) {
-    let _ = APP.set(app.clone());
-    away::watch(|news| match news {
+    let app = APP.get_or_init(|| app.clone());
+    away::watch(move |news| match news {
       News::Leaves => super::leaves(),
-      News::Gone => super::gone(),
+      News::Gone => {
+        super::gone();
+        seen(app);
+      }
       News::Ends => super::ends(),
-      News::Front => super::front(),
+      News::Front => {
+        let away = super::away_for();
+        super::front();
+        seen(app);
+        for home in crate::homes::shell(app).all().into_iter().filter(|_| away >= super::RESTS) {
+          home.bundles.back(away);
+          tauri::async_runtime::spawn(async move {
+            // The hub's greeting asks for a newer page (events.rs). Where the line still stands, since iOS woke the app a moment
+            // ago, none comes.
+            let Some(hub) = home.hub() else { return };
+            if tokio::time::timeout(Duration::from_secs(2), hub.line.heard.greeted_since(Instant::now())).await.is_err() {
+              crate::bundles::check_now(home);
+            }
+          });
+        }
+      }
       News::Back => super::back(),
       News::Earlier(which, key) => super::earlier(&which, &key),
       News::Began(which) => super::began(&which),
@@ -1664,6 +1709,13 @@ mod system {
       News::Early(which, news) => super::early(&which, news),
       News::Line(which, line) => super::tell(&which, &line),
     });
+  }
+
+  /// Each hub hears whether he has the app before him.
+  fn seen(app: &AppHandle) {
+    for home in crate::homes::shell(app).all() {
+      tauri::async_runtime::spawn(async move { home.events.put_away().await });
+    }
   }
 
   pub fn tell(which: &str, line: String) {
@@ -2686,6 +2738,22 @@ mod tests {
     there.store(true, Ordering::SeqCst);
     done(runs).await;
     assert_eq!(made.load(Ordering::SeqCst), 1);
+  }
+
+  #[tokio::test]
+  async fn some_time_after_he_left_the_app_runs_only_because_ios_woke_it() {
+    let _one = alone().await;
+    assert!(!is_gone() && !long_gone());
+    gone();
+    // The half minute after he left is his: what is on its way goes on.
+    assert!(is_gone() && !long_gone());
+    *GONE_AT.lock().unwrap() = SystemTime::now().checked_sub(RESTS);
+    assert!(long_gone());
+    // iOS says so again at a wake: he has not left anew.
+    gone();
+    assert!(long_gone());
+    back();
+    assert!(!is_gone() && !long_gone());
   }
 
   #[tokio::test]

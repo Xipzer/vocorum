@@ -50,6 +50,7 @@ mod pairing;
 mod photos;
 mod pieces;
 mod outside;
+mod night;
 mod place;
 mod protocol;
 mod pulse;
@@ -1864,6 +1865,8 @@ pub fn run() {
       photos::call_known(&handle);
       #[cfg(target_os = "ios")]
       away::watch(&handle);
+      #[cfg(target_os = "ios")]
+      night::watch(&handle);
       #[cfg(target_os = "ios")]
       photos::alert_taps(&handle);
       // After an update the app comes back as it was (see updates::Resume): the update
