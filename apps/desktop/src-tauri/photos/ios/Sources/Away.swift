@@ -95,6 +95,8 @@ final class Away: NSObject, URLSessionDataDelegate {
   /// The early ones, until one takes the other's place or is over; and iOS's question for each.
   private var early = [Int: (upload: String, task: URLSessionTask)]()
   private var askedEarly = [Int: [() -> Void]]()
+  /// The uploads an early one brought to their end in this start of the app: the other request of each would send its rest again.
+  private var brought = Set<String>()
   /// For the line about each (`line`).
   private var steps = [Int: [String]]()
   private var metrics = [Int: URLSessionTaskMetrics]()
@@ -353,9 +355,10 @@ final class Away: NSObject, URLSessionDataDelegate {
   private func unlessEarly(_ task: URLSessionTask, _ upload: String, _ yes: @escaping () -> Void, _ no: @escaping () -> Void) {
     session.getAllTasks { tasks in
       let other = tasks.first { $0.state == .running && $0.taskIdentifier != task.taskIdentifier && Away.mark($0).map { $0.early == true && $0.upload == upload } == true }
-      guard let other else { return DispatchQueue.main.async(execute: yes) }
+      guard let other else { return DispatchQueue.main.async { [self] in brought.contains(upload) ? no() : yes() } }
       let before = other.countOfBytesSent
       DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [self] in
+        if brought.contains(upload) { return no() }
         let goes = other.state == .running && other.countOfBytesSent > before
         // The end of the one that is let go is not the end of the upload: the app would take it from the one that goes.
         if newest[upload] == nil { newest[upload] = goes ? other.taskIdentifier : task.taskIdentifier }
@@ -363,6 +366,19 @@ final class Away: NSObject, URLSessionDataDelegate {
         yes()
         step(other, "the other one goes")
         other.cancel()
+      }
+    }
+  }
+
+  /// It is at the hub: the other request of it ends, and that end says nothing (`over`).
+  private func broughtIt(_ upload: String) {
+    brought.insert(upload)
+    session.getAllTasks { tasks in
+      DispatchQueue.main.async { [self] in
+        for task in tasks where task.state != .completed && Away.mark(task)?.upload == upload {
+          step(task, "the early one brought it")
+          task.cancel()
+        }
       }
     }
   }
@@ -431,12 +447,14 @@ final class Away: NSObject, URLSessionDataDelegate {
   /// `line`: for the hub's log, or empty.
   private func over(_ upload: String, _ file: String, _ status: Int, _ sent: Int64, _ waited: Double, _ line: String, _ request: Int? = nil) {
     try? FileManager.default.removeItem(atPath: file)
+    if status != 200, brought.contains(upload) { return }
     if let request, let last = newest[upload], last != request { return }
     guard request != nil else { return overNow(upload, status, sent, waited, line, false) }
     // In an app that has just started this may come before iOS has said which second ones it has, and one of them may be all
     // that is left of the file.
     AwayNet.shared.onceKnown { [self] in
-      // He may have left again meanwhile, and a newer one stands.
+      // He may have left again meanwhile, and a newer one stands. Or the early one is through.
+      if status != 200, brought.contains(upload) { return }
       if let request, let last = newest[upload], last != request { return }
       overNow(upload, status, sent, waited, line, true)
     }
@@ -520,6 +538,11 @@ final class Away: NSObject, URLSessionDataDelegate {
       askedEarly[task.taskIdentifier, default: []].append(yes)
       return tellEarly(one.upload, .asks)
     }
+    // It is ended already, but iOS may have stopped the app before that got out.
+    if let upload = Away.mark(task)?.upload {
+      if brought.contains(upload) { return no("the early one brought it") }
+      if let last = newest[upload], last != task.taskIdentifier { return no("another one brings it") }
+    }
     if !ours.contains(task.taskIdentifier), let mark = Away.mark(task), mark.early != true { return unlessEarly(task, mark.upload, yes) { no("the early one goes") } }
     guard standing.contains(task.taskIdentifier) else { return yes() }
     asked[task.taskIdentifier, default: []].append(yes)
@@ -555,8 +578,11 @@ final class Away: NSObject, URLSessionDataDelegate {
   func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
     let id = task.taskIdentifier, status = (task.response as? HTTPURLResponse)?.statusCode ?? 0
     if status != 0, let done = metrics[id]?.transactionMetrics.last?.responseEndDate { answeredAt = max(answeredAt, done) }
+    if status == 200, let mark = Away.mark(task), mark.early == true { broughtIt(mark.upload) }
     if let one = early.removeValue(forKey: id), let mark = Away.mark(task) {
       overEarly(one.upload, mark.file, status, line(task, mark, status, error as NSError?))
+      // The end of the one that waits is told nobody: this is the end of both.
+      if status == 200 { overNow(one.upload, status, task.countOfBytesSent, 0, "", true) }
     } else if let mark = Away.mark(task) { over(mark.upload, mark.file, status, task.countOfBytesSent, mark.later ?? 0, line(task, mark, status, error as NSError?), id) }
     ours.remove(id)
     standing.remove(id)
