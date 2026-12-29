@@ -1,11 +1,11 @@
 {
-  "lock": "7473d2ffe6afc77ae5a583f705141e86de8bdf88ea77a315b32372fa7c7aa939",
+  "lock": "5f89a6ae432ed98556c178b382d4b4fc2f1d48f5c6c0bab6991e72e941586850",
   "from": {
-    "kimaki": "https://github.com/Xipzer/vocorum-kimaki/releases/download/v1.13.0-vocorum.8/kimaki-vocorum-1.13.0-vocorum.8.tgz",
+    "kimaki": "https://github.com/Xipzer/vocorum-kimaki/releases/download/v1.13.0-vocorum.9/kimaki-vocorum-1.13.0-vocorum.9.tgz",
     "opencode": "2.6.6"
   },
   "to": {
-    "kimaki": "https://github.com/Xipzer/vocorum-kimaki/releases/download/v1.13.0-vocorum.9/kimaki-vocorum-1.13.0-vocorum.9.tgz",
+    "kimaki": "https://github.com/Xipzer/vocorum-kimaki/releases/download/v1.13.0-vocorum.10/kimaki-vocorum-1.13.0-vocorum.10.tgz",
     "opencode": "2.6.6"
   },
   "on": "2026-12-29"
