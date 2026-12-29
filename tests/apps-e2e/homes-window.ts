@@ -5,7 +5,7 @@ import type { Kit } from './homes.ts'
 
 type Frame = { maximized: boolean; place: [number, number, number, number] | null; scale?: number }
 
-export async function windows({ A, work, room, ownerUserId, notified, press, on, until, state, sleep, check, open, signedIn, stop, crash, lose, kept, installing, locks, linux }: Kit & { kept(frame?: Frame): Frame | null; installing(to: string): void; locks(on: boolean): void }) {
+export async function windows({ A, work, room, ownerUserId, notified, press, stands, on, until, state, sleep, check, open, signedIn, stop, crash, lose, kept, installing, locks, linux }: Kit & { kept(frame?: Frame): Frame | null; installing(to: string): void; locks(on: boolean): void }) {
   const invoke = (cmd: string, args: object = {}) => on('own', `window.__TAURI_INTERNALS__.invoke(${JSON.stringify(cmd)}, ${JSON.stringify(args)}).then((v) => v ?? null)`)
   // The answer to this one may be lost with the page.
   const close = () => on('own', `(setTimeout(() => window.__TAURI_INTERNALS__.invoke('window_control', { action: 'close' }), 50), 1)`)
@@ -140,7 +140,9 @@ export async function windows({ A, work, room, ownerUserId, notified, press, on,
     await sleep(500)
     assert.ok(await press('PRESSED ONE'), 'it leads nowhere')
     await until('its chat', async () => String(await at()).startsWith(`#/c/${work}`))
-    if (linux) await until('the other one to go', async () => !(await press('PRESSED TWO')))
+    // The press brings the real app to the front, which is what makes the chat a read one. A test copy never takes the focus from him.
+    await on('own', `(Object.defineProperty(document, 'hasFocus', { configurable: true, value: () => true }), window.dispatchEvent(new Event('focus')), 1)`)
+    if (linux) await until('the other one to go', () => !stands('PRESSED TWO'))
   })
   await check('an alert that came with the window closed opens the app at its chat, a minute later too', async () => {
     await on('own', `(location.hash = '#/c/${room}', 1)`)
