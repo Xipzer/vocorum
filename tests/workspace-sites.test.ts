@@ -117,6 +117,7 @@ beforeAll(async () => {
     })
   })
   const sockets = new WebSocketServer({ server: site })
+  sockets.on('headers', (lines) => lines.push('Set-Cookie: __Host-hub_session=planted; Secure; Path=/'))
   sockets.on('connection', (ws) => ws.on('message', (data) => ws.send(`echo ${data}`)))
   await new Promise<void>((resolve) => site.listen(0, '127.0.0.1', resolve))
   sitePort = (site.address() as net.AddressInfo).port
@@ -417,7 +418,9 @@ test('through the relay: the hub asks the bot to connect, and pages and sockets 
     })
     expect(posted).toEqual([200, `received ${3 * 1024 * 1024}`])
     const ws = new WebSocket(`wss://${new URL(url).host}/hmr`, { ca: ca() })
-    await once(ws, 'open')
+    const [opened] = (await Promise.all([once(ws, 'upgrade'), once(ws, 'open')]))[0] as [http.IncomingMessage]
+    // A socket that opens sets cookies like a page: none of the hub's either.
+    expect(opened.headers['set-cookie']).toBeUndefined()
     ws.send('over the relay')
     const [echo] = await once(ws, 'message')
     expect(String(echo)).toBe('echo over the relay')

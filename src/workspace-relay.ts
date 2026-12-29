@@ -13,7 +13,7 @@ import { PassThrough, type Duplex, type Readable } from 'node:stream'
 import { WebSocketServer, type WebSocket } from 'ws'
 import { keepPulse } from 'discord-digital-twin/src/pulse'
 import type { Hub } from './hub.ts'
-import type { SiteRelay, SiteRequest, SiteResponse } from './workspace-sites.ts'
+import { ofSite, type SiteRelay, type SiteRequest, type SiteResponse } from './workspace-sites.ts'
 
 export const RELAY_PATH = '/hub/workspace/relay'
 export const RELAY_DISPATCH = 'SITE_RELAY'
@@ -165,7 +165,7 @@ export class WorkspaceRelay implements SiteRelay {
         head: ({ status, headers }) => {
           if (status !== 101) return resolve('refused')
           open = true
-          const lines = Object.entries(headers).flatMap(([name, value]) => (Array.isArray(value) ? value : [value]).map((v) => `${name}: ${v}`))
+          const lines = Object.entries(ofSite(headers)).flatMap(([name, value]) => (Array.isArray(value) ? value : [value]).map((v) => `${name}: ${v}`))
           socket.write(`HTTP/1.1 101 Switching Protocols\r\n${lines.join('\r\n')}\r\n\r\n`)
           if (head.length) sending.data(head)
           socket.on('data', (chunk: Buffer) => sending.data(chunk))

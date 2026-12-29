@@ -72,11 +72,12 @@ function sent(headers: http.IncomingHttpHeaders): http.IncomingHttpHeaders {
 // is neither replaced nor loosened.
 export const SITE_POLICY = 'connect-src * data: blob:; form-action * data: blob: javascript: mailto:'
 
-function returned(headers: Record<string, string | string[]>) {
+/** What a site may tell the browser: of a page, and of a socket as it opens, which sets cookies just the same. */
+export function ofSite(headers: Record<string, string | string[]>) {
   const out: Record<string, string | string[]> = {}
   for (const [name, value] of Object.entries(headers)) {
     const key = name.toLowerCase()
-    if (HOP.has(key) || WHOLE_HOST.has(key)) continue
+    if (WHOLE_HOST.has(key)) continue
     if (key === 'set-cookie') {
       const kept = (Array.isArray(value) ? value : [value]).filter((line) => !HUB_COOKIES.has(nameOf(line)))
       if (kept.length) out[key] = kept
@@ -84,6 +85,11 @@ function returned(headers: Record<string, string | string[]>) {
     }
     out[key] = value
   }
+  return out
+}
+
+function returned(headers: Record<string, string | string[]>) {
+  const out = Object.fromEntries(Object.entries(ofSite(headers)).filter(([key]) => !HOP.has(key)))
   out['content-security-policy'] = [out['content-security-policy'] ?? [], SITE_POLICY].flat()
   return out
 }
