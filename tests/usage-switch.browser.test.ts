@@ -170,6 +170,26 @@ test.skipIf(!ready)('a name is whole while its circles can give way: from five t
   }
 }, 90_000)
 
+test.skipIf(!ready)('the time a login is back stands whole, and the word before it where there is room', async () => {
+  const back = new Date(Date.now() + 3 * 86_400_000).setHours(23, 0, 0, 0)
+  const full = { ...usageAccounts(Date.now()).beta[3]!, id: 'full:1', account: 'sam@example.test', name: 'Team', active: false, active_on: [], threads: [], machines: ['Attic', 'Barn'], status: 'limited', until: back }
+  for (const [size, clock, word] of [['desktop', '12', false], ['iPad', '12', false], ['desktop', '24', true], ['phone', '12', false]] as const) {
+    const touch = size !== 'desktop'
+    const p = await f.page(size === 'phone' ? { width: 440, height: 956 } : size === 'iPad' ? { width: 834, height: 1194 } : size, { timeFormat: clock }, { touch, ios: touch })
+    try {
+      await p.route('**/client/usage/plans', (r) => r.fulfill({ json: { accounts: [full] } }))
+      await f.go(p, `#/c/${f.demo.kimaki.id}`)
+      if (size === 'phone') await p.getByRole('button', { name: 'Channels' }).first().tap()
+      await openDashboardTab(p, 'Usage', size === 'phone')
+      const seen = await panel(p).locator('.db-spare .db-account-when').evaluate((el) => {
+        const box = el.getBoundingClientRect(), inside = (node: Node) => { const at = document.createRange(); at.selectNodeContents(node); const r = at.getBoundingClientRect(); return r.width > 0 && r.top >= box.top - 1 && r.bottom <= box.bottom + 1 && r.left >= box.left - 1 && r.right <= box.right + 1 }
+        return { time: el.lastChild!.textContent, whole: inside(el.lastChild!), word: inside(el.firstChild!) }
+      })
+      expect([size, clock, seen]).toEqual([size, clock, { time: expect.stringMatching(clock === '12' ? /^\w{3} 11:00 PM$/ : /^\w{3} 23:00$/), whole: true, word }])
+    } finally { await p.context().close() }
+  }
+}, 90_000)
+
 test.skipIf(!ready)('phone: when the one in use runs out, a usable one saved there is offered in one tap', async () => {
   const p = await f.page({ width: 390, height: 844 }, { theme: 'dark' }, { touch: true, ios: true })
   try {

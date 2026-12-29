@@ -86,6 +86,8 @@
 .db-account-num.wide { grid-column: track / num; }
 .db-account-when { grid-area: when; min-width: 0; text-align: right; white-space: nowrap; overflow: clip visible; text-overflow: ellipsis; }
 .db-account-when.wide { grid-column: track / when; }
+/* "Back Fri 11:00 PM": without the room for all of it the word goes, the time stays whole (it wraps, and the last line is the one seen). */
+.db-account-when:has(> .db-account-back) { display: flex; flex-wrap: wrap; justify-content: flex-end; align-content: flex-end; column-gap: 0.3em; height: 18px; overflow: clip; }
 .db-account-open { grid-area: open; color: var(--text-faint); justify-self: end; }
 button.db-account:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: var(--r-group); }
 button.db-account[data-pressing] { background: var(--fill-press); }
