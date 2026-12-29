@@ -198,6 +198,8 @@ for (const size of ['desktop', 'phone'] as const) for (const theme of ['vocorum'
     const latest = await f.demo.website.send('Read through this message')
     const gate = Promise.withResolvers<void>()
     let reads = 0
+    // With the chat's messages at hand (read ahead) the page counts by itself, and asks for no count.
+    await p.route(`**/client/channels/${channel}/messages*`, r => r.abort())
     await p.route(`**/client/inbox?channel_id=${channel}`, async r => {
       const first = ++reads === 1
       if (first) await gate.promise
@@ -212,7 +214,7 @@ for (const size of ['desktop', 'phone'] as const) for (const theme of ['vocorum'
       const initial = await count()
       const ack = (at: string) => f.hub.events.send('MESSAGE_ACK', { channel_id: channel, message_id: at, manual: true })
       ack('1')
-      await expect.poll(() => reads).toBe(1)
+      await expect.poll(() => reads, { timeout: 5000 }).toBe(1)
       ack('2')
       await expect.poll(() => count(), { timeout: 2500 }).toBe(initial + 2)
       const late = p.waitForResponse(`**/client/inbox?channel_id=${channel}`)
