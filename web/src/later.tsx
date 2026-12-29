@@ -7,7 +7,7 @@
 
 import { useLayoutEffect, useState, type FunctionComponent, type ReactNode } from 'react'
 import { busy } from './busy.ts'
-import { moveTo, onceMounted, otherScreens } from './fresh.ts'
+import { moveTo, onceMounted, otherScreens, wordsGo } from './fresh.ts'
 import { native } from './native.ts'
 import { whenStill } from './nav-slide.ts'
 import { store } from './store.ts'
@@ -17,10 +17,10 @@ const parts: Part[] = []
 /** One that did not come (the hub is away) is asked for again after so long, while somebody waits for it. */
 const AGAIN_MS = 2000
 // A hub with another build has this page's parts no more, and WebKit asks for a file that did not come once never again: there only
-// a new page has it. Not under a call or an upload, and not over and over.
+// a new page has it. Not under a call or an upload, not over words in a field, and not over and over.
 const ANEW = 'parts:anew', ANEW_MS = 60_000
 async function anew() {
-  if (native || busy.size || Date.now() - Number(sessionStorage.getItem(ANEW)) < ANEW_MS) return
+  if (native || busy.size || wordsGo() || Date.now() - Number(sessionStorage.getItem(ANEW)) < ANEW_MS) return
   const screens = await otherScreens()
   if (screens === undefined) return
   sessionStorage.setItem(ANEW, String(Date.now()))

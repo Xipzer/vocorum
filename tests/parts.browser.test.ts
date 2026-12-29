@@ -49,7 +49,12 @@ test.skipIf(!executablePath)('one the hub has no more brings a new page, once an
   await p.route(settings, (route) => route.continue({ url: route.request().url().replace('/Settings-', '/Gone-') }))
   await stands(p)
   const before = loads
+  // Not over words that only this page has.
+  await p.evaluate(() => document.body.append(Object.assign(document.createElement('input'), { id: 'half-a-name', value: 'half a na' })))
   await p.locator('.you-settings').click()
+  await p.waitForTimeout(6000)
+  expect(loads).toBe(before)
+  await p.evaluate(() => document.getElementById('half-a-name')!.remove())
   await expect.poll(() => loads, { timeout: 15_000 }).toBe(before + 1)
   await p.locator('.chat-history .message').first().waitFor()
   await p.locator('.you-settings').click()

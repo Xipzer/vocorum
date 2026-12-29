@@ -95,9 +95,12 @@ export function mayReloadCaught(now: { bare: number; busy: boolean; typing: bool
 export const writtenIn = () => [...document.querySelectorAll<HTMLElement>('textarea, input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"]), [contenteditable="true"]')]
   .filter((el) => (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement ? el.value : el.textContent ?? '').trim())
 
+/** Words in a field that a reload empties: the message box keeps its draft. */
+export const wordsGo = () => writtenIn().some((el) => !el.matches('.composer textarea'))
+
 // What the window shows and a reload does not bring back. The message box keeps its draft; a page of an extension has a state of its own.
 const loses = () => reloadLoses() || location.hash.startsWith('#/x/') || document.querySelector('.chat.split') !== null ||
-  writtenIn().some((el) => !el.matches('.composer textarea')) ||
+  wordsGo() ||
   [...document.querySelectorAll<HTMLMediaElement>('audio, video')].some((sound) => !sound.muted && sound.played.length > 0 && !sound.ended)
 
 /** A box with focus that holds text: what he is writing. */
