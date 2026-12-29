@@ -58,6 +58,14 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!behaviour)(`the n
   await p.locator('.app > .chat').getByText(words).waitFor()
   expect(Date.now() - from).toBeLessThan(1500)
   expect(asked).not.toContain(next.id)
+  // Opened, it is one the device keeps, as any other: nothing changes in it that would have it kept.
+  await expect.poll(() => p.evaluate((id) => new Promise<boolean>((done) => {
+    const open = indexedDB.open('vocorum-messages')
+    open.onsuccess = () => {
+      const all = open.result.transaction('pages').objectStore('pages').getAllKeys()
+      all.onsuccess = () => { open.result.close(); done(all.result.some((key) => String(key).endsWith(`:${id}`))) }
+    }
+  }), next.id), { timeout: 8000 }).toBe(true)
   // What is said in it from then on arrives as in any chat.
   await next.send('The ship has left.')
   await p.locator('.app > .chat').getByText('The ship has left.').waitFor()

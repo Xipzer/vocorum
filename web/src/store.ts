@@ -15,7 +15,7 @@ import { afterThoseInLine } from './in-line.ts'
 import { recentUntil, snowflakeTime } from './thread-list.ts'
 import { KEEP_DAYS, lastOwner } from './kept-owner.ts'
 import { iosApp } from './native.ts'
-import { KEEP_CHATS, editKeptMessage, flushKept, keepPage, keptEmpty, keptPage, keptRead, keptWhole, lendScreen, messagesRead, openMessages, reconcileKeptPage, removeKeptMessages } from './message-cache.ts'
+import { KEEP_CHATS, editKeptMessage, flushKept, keepOpened, keepPage, keptEmpty, keptPage, keptRead, keptWhole, lendScreen, messagesRead, openMessages, reconcileKeptPage, removeKeptMessages } from './message-cache.ts'
 import { takesPlace } from './row-key.ts'
 import { botMachine } from './scope.ts'
 import { hasStart, keepSince, keepStart, keptStart, isOld, sinceThen, startHere, type KeptStart, type StartHeld, type StartNow } from './kept-start.ts'
@@ -3009,7 +3009,10 @@ class Store {
     }
     this.set({ messages: { ...this.data.messages, [channelId]: value } })
     // What an open chat shows, once whole, is kept on the device for the next time it opens.
-    if (save && !this.data.pendingAccess && !value.loading && !value.initialFailed && !value.staleFrom && !value.filling && this.shown.has(channelId) && givenBack(this.channel(channelId))) keepPage(channelId, value.list, !value.hasMore && !value.gaps?.length)
+    if (save) this.keepShown(channelId, value)
+  }
+  private keepShown(channelId: string, value: ChannelMessages, opened = false) {
+    if (!this.data.pendingAccess && !value.loading && !value.initialFailed && !value.staleFrom && !value.filling && this.shown.has(channelId) && givenBack(this.channel(channelId))) (opened ? keepOpened : keepPage)(channelId, value.list, !value.hasMore && !value.gaps?.length)
   }
 
   // The owner's message shows as soon as they press Enter, as on Discord; the hub's copy
@@ -3410,6 +3413,9 @@ class Store {
     const panes = this.shown.get(channelId) ?? new Set<BeforePrepend>()
     panes.add(ready)
     this.shown.set(channelId, panes)
+    // One that was read ahead is whole as he opens it: nothing changes in it that would have it kept.
+    const page = this.data.messages[channelId]
+    if (page && panes.size === 1) this.keepShown(channelId, page, true)
     return () => {
       if (!panes.delete(ready) || panes.size) return
       this.shown.delete(channelId)

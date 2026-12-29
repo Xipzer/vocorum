@@ -169,6 +169,12 @@ export function keepPage(channelId: string, list: Message[], whole = false) {
   savePage(channelId, fillsScreen(newest) ? newest : shown.slice(-2 * KEEP_MESSAGES), whole ? shown[0]!.id : undefined)
 }
 
+/** A chat he opens that was in memory already: kept too, unless the device has it up to its newest message. */
+export function keepOpened(channelId: string, list: Message[], whole = false) {
+  const had = lent.has(channelId) ? undefined : pages.get(channelId)
+  if (had?.at(-1)?.id !== list.findLast(keepable)?.id) keepPage(channelId, list, whole)
+}
+
 // A complete history read can finish after the chat closed, or with no
 // rows to save. Only reconcile rows already kept when the read started.
 // Never infer that a starter borrowed from another channel has gone.
@@ -295,7 +301,9 @@ export function removeKeptMessages(channelId: string, ids: readonly string[]) {
 function savePage(channelId: string, page: Message[], start?: string) {
   picturesChanged()
   const had = pages.get(channelId)
-  const before = due.has(channelId) ? due.get(channelId)!.before : lent.delete(channelId) ? undefined : had
+  // Nothing of it is here but its last screen: it is not put off as one that has only grown.
+  const first = lent.delete(channelId)
+  const before = due.has(channelId) ? due.get(channelId)!.before : first ? undefined : had
   pages.set(channelId, page)
   if (start) starts.set(channelId, start)
   else starts.delete(channelId)
@@ -303,7 +311,7 @@ function savePage(channelId: string, page: Message[], start?: string) {
   const was = new Map(had?.map((m) => [m.id, m])), here = new Set(page.map((m) => m.id))
   // Older rows go at its far end as new ones come.
   const from = had?.findIndex((m) => m.id === page[0]?.id) ?? -1
-  const agents = from >= 0 && page.every((m) => m === was.get(m.id) || m.author.bot) && had!.slice(from).every((m) => here.has(m.id))
+  const agents = !first && from >= 0 && page.every((m) => m === was.get(m.id) || m.author.bot) && had!.slice(from).every((m) => here.has(m.id))
   writeIn(agents ? AGENTS_AFTER_MS : SAVE_AFTER_MS)
 }
 
