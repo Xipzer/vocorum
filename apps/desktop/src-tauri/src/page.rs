@@ -70,6 +70,13 @@ impl Losses {
     self.since.take().map(|since| (reloads, now.saturating_duration_since(since)))
   }
 
+  // Another page takes its place, and what the one before lost is not counted against it. True when that one was left: no
+  // process is there that could end.
+  fn anew(&mut self) -> bool {
+    self.reloads.clear();
+    std::mem::take(&mut self.gave_up)
+  }
+
   // He came back to the app. True when the page was left: it gets a new count.
   fn front(&mut self) -> bool {
     if self.gave_up {
@@ -100,8 +107,10 @@ fn reload(webview: &Webview) -> tauri::Result<()> {
 /// process. So on Linux that process is ended, and the page loaded again as any whose process is gone (`watch`, `lost`).
 pub fn anew(home: &Home) {
   let Some(window) = home.window() else { return };
+  #[cfg_attr(not(target_os = "linux"), allow(unused_variables))]
+  let left = home.page.0.lock().ok().is_some_and(|mut losses| losses.anew());
   #[cfg(target_os = "linux")]
-  if window.with_webview(|webview| webkit2gtk::WebViewExt::terminate_web_process(&webview.inner())).is_ok() {
+  if !left && window.with_webview(|webview| webkit2gtk::WebViewExt::terminate_web_process(&webview.inner())).is_ok() {
     return;
   }
   if let Err(error) = reload(window.as_ref()) {
@@ -338,6 +347,26 @@ mod tests {
     assert_eq!(losses.lost(at(20_000)), Step::Reload(1));
     assert_eq!(losses.lost(at(20_400)), Step::Reload(2));
     assert_eq!(losses.loaded(at(21_000)), Some((2, Duration::from_millis(1_000))));
+  }
+
+  #[test]
+  fn another_page_does_not_pay_for_what_the_one_before_lost() {
+    let t0 = Instant::now();
+    let at = |ms: u64| t0 + Duration::from_millis(ms);
+    // Lost twice in its trial, and then it stands without drawing: the app ends its process to load the page before.
+    let mut losses = Losses::default();
+    losses.lost(at(0));
+    losses.lost(at(100));
+    assert!(!losses.anew());
+    assert_eq!(losses.lost(at(20_000)), Step::Reload(1));
+    assert_eq!(losses.loaded(at(21_000)), Some((1, Duration::from_millis(21_000))));
+    // Lost once more and left: the page before is loaded at once, and the next loss is its own first one.
+    for n in 0..3 {
+      losses.lost(at(30_000 + n));
+    }
+    assert!(losses.anew());
+    assert!(!losses.gave_up);
+    assert_eq!(losses.lost(at(50_000)), Step::Reload(1));
   }
 
   #[test]
