@@ -5864,6 +5864,9 @@ export function machineNamed(state: HubState, category: string): string | null {
   return categoryMachine(category, state.machines, Object.fromEntries(Object.entries(state.machine_bots ?? {}).map(([machine, bot]) => [bot.name.toLowerCase(), machine])))
 }
 
+/** Which computer a name stands for now: another one can take the name over. Undefined where that is not known (yet, or an older hub). */
+export const registrationOf = (machine: string | null | undefined) => store.data.machines.find((m) => m.name === machine)?.registration_id ?? undefined
+
 // How a machine's agent is named: its Discord bot's name ("Desk PC"), else the machine's.
 // Some lists keep a machine in small letters ("home pc"): it is shown as the hub names it.
 const asNamed = (machine: string) => {

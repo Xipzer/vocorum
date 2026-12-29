@@ -259,7 +259,8 @@ test.skipIf(!behaviour)('a phone: a secret\'s new value, half typed and left, do
     tauri.invoke = async (cmd, args) => {
       if (cmd !== 'confirm_step_up') return base(cmd, args)
       said.push(args.body)
-      return { name: 'ELM_KEY', machines: args.body.machines, created_at: 1, updated_at: 1, last_used: null }
+      const { secrets } = await (await fetch('/client/secrets')).json()
+      return { ...secrets.find((s: { name: string }) => s.name === 'ELM_KEY'), machines: args.body.machines }
     }
   })
   try {

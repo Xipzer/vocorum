@@ -163,3 +163,36 @@ for (const mode of ['Home', 'category', 'unlabelled', 'Setup', 'late answer', 'a
     }
   }, 35_000)
 }
+
+test.skipIf(!behaviour)('a name typed and left by a slip waits for the computer it was typed for, not for another of that name', async () => {
+  const f = await startFold()
+  await stepsOpen(f)
+  try {
+    const { hub, demo } = f, p = await f.page('desktop', {}, { windows: true })
+    let registration = 'first'
+    const fleet = () => [{ name: 'workstation', registration_id: registration, features: ['projects'], online: true, running: 0, failed: 0, waiting: 0 }]
+    await rewriteState(p, s => ({ ...s, features: [...(s.features ?? []), 'project-registration'], machines: ['workstation'] }))
+    await p.route('**/client/overview', r => r.fulfill({ json: { machines: fleet(), sessions: [] } }))
+    await p.route('**/client/machines/*/projects*', r => r.fulfill({ json: { registration_id: registration, root: { path: '/synthetic/Projects', how: 'chosen' }, projects: [], candidates: [] } }))
+    const replace = async (next: string) => {
+      registration = next
+      hub.events.send('MACHINES_UPDATE', fleet(), { hubOwner: true })
+      await hub.events.flush()
+      await p.waitForTimeout(200)
+    }
+    const form = p.getByRole('dialog', { name: 'New project' }), field = form.getByLabel('Project name')
+    const open = async () => { await p.getByRole('button', { name: 'New project on workstation' }).click(); await field.waitFor() }
+    const slip = async () => { await field.press('Escape'); await form.waitFor({ state: 'detached' }) }
+    await f.go(p, `#/c/${demo.kimaki.id}`)
+    await open()
+    await field.fill('Notes')
+    await slip()
+    await replace('second')
+    await open()
+    expect(await field.inputValue()).toBe('')
+    await slip()
+    await replace('first')
+    await open()
+    expect(await field.inputValue()).toBe('Notes')
+  } finally { await f.stop() }
+}, 60_000)

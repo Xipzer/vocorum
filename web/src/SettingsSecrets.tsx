@@ -46,8 +46,9 @@ type SecretProps = { secret: SecretInfo; machines: string[]; onChanged: (list?: 
 /** What can be done with one, wherever it is drawn. */
 function useSecret({ secret, onChanged }: Pick<SecretProps, 'secret' | 'onChanged'>) {
   const [shown, setShown] = useState<string | null>(null)
-  const [value, setValue, doneValue] = useTyped(`secret-value:${secret.name}`, '', LIES)
-  const [allowed, setAllowed, doneAllowed] = useTyped(`secret-on:${secret.name}`, secret.machines, LIES)
+  // One deleted and made anew under its name is another secret.
+  const [value, setValue, doneValue] = useTyped(`secret-value:${secret.name}:${secret.created_at}`, '', LIES)
+  const [allowed, setAllowed, doneAllowed] = useTyped(`secret-on:${secret.name}:${secret.created_at}`, secret.machines, LIES)
   const feedback = useFeedback()
   const { here } = useConfirmers()
   // As in the card that asks for one (SecretAsk.tsx): the app put away takes it off the screen, and off the system's picture of it.

@@ -129,12 +129,12 @@ function OwnPass({ pass, first, open }: { pass: Pass; first: boolean; open: (spe
 
 function Question({ pass, question: q }: { pass: Pass; question: PassQuestion }) {
   // What he has begun to write stays his with Back and with a look at another chat.
-  const [typed, setTyped, sent] = useTyped<string | null>(`pass-answer:${q.id}`, null), [writing, setWriting] = useState(false)
+  const [typed, setTyped, answered, sent] = useTyped<string | null>(`pass-answer:${q.id}`, null), [writing, setWriting] = useState(false)
   const text = writing || q.state === 'draft' ? typed : null, setText = (next: string) => { setTyped(next); setWriting(true) }
   const [busy, setBusy] = useState<string | null>(null)
   const card = useRef<HTMLElement>(null)
   const who = pass.calls ?? 'Your friend', draft = text ?? (q.state === 'draft' ? q.answer ?? '' : null)
-  const say = (body: { act: string; text?: string }) => { setBusy(body.act); return call(`/client/pass-questions/${q.id}`, { method: 'POST', body: JSON.stringify(body) }).then(() => { sent(); setWriting(false); return loadPasses() }, (e) => { orSay('That did not reach the hub.')(e); return false }).finally(() => setBusy(null)) }
+  const say = (body: { act: string; text?: string }) => { setBusy(body.act); if (body.text) sent(); return call(`/client/pass-questions/${q.id}`, { method: 'POST', body: JSON.stringify(body) }).then(() => { answered(); setWriting(false); return loadPasses() }, (e) => { orSay('That did not reach the hub.')(e); return false }).finally(() => setBusy(null)) }
   const beside = (act: string) => busy !== null && busy !== act
   // His own answer: the box takes the keys, and it and its Send stand whole over the message box.
   const own = writing

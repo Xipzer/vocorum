@@ -8,7 +8,7 @@ import { useKept } from './kept.ts'
 import { P } from './perms.ts'
 import { Item, Radios } from './SettingsKit.tsx'
 import { Switch } from './Switch.tsx'
-import { store, useStore } from './store.ts'
+import { registrationOf, store, useStore } from './store.ts'
 import { goTo } from './layers.ts'
 import type { Channel } from './api.ts'
 import { newChannelsIn } from './api.ts'
@@ -33,9 +33,12 @@ const TYPES = [
 type TypeId = (typeof TYPES)[number]['id']
 
 export function CreateChannelDialog({ guildId, category = false, parent: given, categories, copy, machine, onClose }: { /** Server settings: which of them it goes in is chosen here, and he stays there. */ categories?: Channel[]; guildId: string; category?: boolean; /** The category the new channel goes in: its "+" opened this. */ parent?: { id: string; name?: string | null }; copy?: Channel; machine?: string; onClose: () => void }) {
-  const { value: { name, type, secret, plan, into }, change, send, leave, waiting } = useKept(`${category ? 'category' : 'channel'}:${guildId}:${given?.id ?? ''}:${copy?.id ?? ''}${machine ? `:${machine}` : ''}`, () => ({
-    name: copy?.name ?? '', type: TYPES.find((t) => Number(t.id) === copy?.type)?.id ?? ('0' as TypeId), secret: false, plan: null as AgentPlan, into: '',
+  const { value: { name, type, secret, plan: planned, whose, into }, change, send, leave, waiting } = useKept(`${category ? 'category' : 'channel'}:${guildId}:${given?.id ?? ''}:${copy?.id ?? ''}${machine ? `:${machine}` : ''}`, () => ({
+    name: copy?.name ?? '', type: TYPES.find((t) => Number(t.id) === copy?.type)?.id ?? ('0' as TypeId), secret: false, plan: null as AgentPlan, whose: undefined as string | undefined, into: '',
   }), newChannelsIn(guildId))
+  // The folder he picked is on that computer, not on another one that has its name by now.
+  const now = useStore(() => registrationOf(planned?.machine))
+  const plan = whose && now && whose !== now ? null : planned
   // Its category can be deleted meanwhile: then it is made outside of any, where the others of it went.
   const under = useStore((d) => given && (!d.state || d.state.channels.some((c) => c.id === given.id)) ? given : undefined)
   const parent = under ?? categories?.find((c) => c.id === into)
@@ -129,7 +132,7 @@ export function CreateChannelDialog({ guildId, category = false, parent: given, 
           </select>
         </label>
       )}
-      {!category && type === '0' && <ChannelAgent agent={agent} guildId={guildId} onChange={(plan) => { setError(null); change({ plan }) }} done={done} />}
+      {!category && type === '0' && <ChannelAgent agent={agent} guildId={guildId} onChange={(plan) => { setError(null); change({ plan, whose: registrationOf(plan?.machine) }) }} done={done} />}
       {!copy && <Item label={`Private ${what}`} note="Only roles and members you pick see it.">
         <Switch label={`Private ${what}`} checked={secret} onChange={(secret) => change({ secret })} />
       </Item>}

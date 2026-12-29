@@ -129,16 +129,19 @@ export const LIES = 10
 const forgets = new Map<string, ReturnType<typeof setTimeout>>()
 /**
  * As useState, for what he types in a form that he can leave by mistake: it is there as he opens it again, until `done` (sent,
- * saved or cancelled). `place`: which form it is, and about what. `minutes`: for how long after he left, for what should not
+ * saved or cancelled). `place`: which form it is, and about what: a computer by its registration, for its name can be another's by then.
+ * The fourth is for what would be done twice: called as it is sent, whatever comes of it, the form that is open has it still and none
+ * opened later. `minutes`: for how long after he left, for what should not
  * lie about.
  */
-export function useTyped<T>(place: string, start: T, minutes?: number): [T, (next: SetStateAction<T>) => void, () => void] {
-  const at = useMemo(() => keptAt<{ typed: T }>(place), [place])
+export function useTyped<T>(place: string, start: T, minutes?: number): [T, (next: SetStateAction<T>) => void, () => void, () => void] {
+  const at = useMemo(() => ({ ...keptAt<{ typed: T }>(place), sent: undefined as { typed: T } | undefined }), [place])
   const [, drawn] = useReducer((n: number) => n + 1, 0)
   useEffect(() => {
     clearTimeout(forgets.get(at.key))
     return () => { if (minutes && at.get()) forgets.set(at.key, setTimeout(at.drop, minutes * 60_000)) }
   }, [at, minutes])
-  const read = () => { const was = at.get(); return was ? was.typed : start }
-  return [read(), (next) => { at.set({ typed: next instanceof Function ? next(read()) : next }); drawn() }, () => { at.drop(); drawn() }]
+  const read = () => { const was = at.get() ?? at.sent; return was ? was.typed : start }
+  const leave = (sent?: { typed: T }) => { at.sent = sent; at.drop(); drawn() }
+  return [read(), (next) => { at.set({ typed: next instanceof Function ? next(read()) : next }); drawn() }, () => leave(), () => leave({ typed: read() })]
 }

@@ -89,7 +89,7 @@ function useProjectMachine(machine: string) {
   }, [machine, target, retire, viewer])
   const current = useCallback(() => open.current && viewer(), [viewer])
   const available = useStore(d => d.state?.hub_owner && !d.pendingAccess && d.sessionsRead)
-  return { target: changed ? null : target, current, available, refused }
+  return { target: changed ? null : target, whose: target?.registration ?? '', current, available, refused }
 }
 
 type Selection = ReturnType<typeof useProjectMachine>
@@ -147,9 +147,9 @@ function canOpen(d: typeof store.data, channel: string, grant: string | undefine
 type ProjectProps = { machine: string; selection: Selection; onClose: () => void }
 
 function NewProjectDialog({ machine, selection, onClose, onExisting }: ProjectProps & { onExisting: () => void }) {
-  const { target, current, available, refused } = selection
+  const { target, whose, current, available, refused } = selection
   const { list, failed, retry } = useProjects(selection)
-  const [name, setName, done] = useTyped(`new-project:${machine}`, '')
+  const [name, setName, done, sent] = useTyped(`new-project:${machine}:${whose}`, '')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [pending, setPending] = useState<Unconfirmed | null>(null)
@@ -192,6 +192,7 @@ function NewProjectDialog({ machine, selection, onClose, onExisting }: ProjectPr
       setBusy(false)
       return true
     }
+    sent()
     api.createProject(target, name.trim()).then(
       result => {
         if (!current() || accessChanged()) return
@@ -213,6 +214,8 @@ function NewProjectDialog({ machine, selection, onClose, onExisting }: ProjectPr
           if (accessChanged()) return
           return check({ directory, reason: status === 504 ? `${machineName(machine)} did not answer.` : 'The hub did not confirm the project.' })
         }
+        // Not made for sure: it is his to change.
+        setName(name)
         setError(why(e, machine, slug))
         setBusy(false)
       },

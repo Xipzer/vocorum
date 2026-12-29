@@ -92,7 +92,7 @@ export function MailFrame({ thread, item, v, onV, head }: { thread: string; item
   const draft = useMemo(() => read(reading.text), [reading.text])
   const mail = newest && item.mail?.v === version.v ? item.mail : null
   const [asking, setAsking] = useState(false)
-  const [words, setWords, asked] = useTyped(`mail:${thread}:${item.id}`, '')
+  const [words, setWords, asked, sent] = useTyped(`mail:${thread}:${item.id}`, '')
   const [busy, setBusy] = useState<MailDecision | null>(null)
   const [problem, setProblem] = useState('')
   const key = `${version.v}:${mail?.hash ?? ''}`
@@ -131,6 +131,7 @@ export function MailFrame({ thread, item, v, onV, head }: { thread: string; item
     if (!answerTargetReady(thread, item)) return setProblem('This draft is being read again. Try once more.')
     setBusy(what)
     setProblem('')
+    if (said) sent()
     try {
       const taken = await decideMail(thread, item, what, said)
       if (taken) (setAsking(false), asked())
