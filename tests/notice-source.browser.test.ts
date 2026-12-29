@@ -87,6 +87,8 @@ beforeAll(async () => {
         viewer: () => store.set({ state: { ...state, me: { ...me, id: '4' } } }),
         hold: () => { release = store.hold() }, release: () => release(),
         load: () => messages([]), replace: () => messages([edited]), gone: () => messages([]),
+        reading: () => store.set({ messages: { [channel.id]: { list: [], loading: true, hasMore: true, initialPending: true } } }),
+        empty: () => store.set({ messages: { [channel.id]: { ...page([]), staleFrom: '0', kept: true } } }),
         waiting: () => store.set({ messages: { [channel.id]: { ...page([]), waiting: [edited] } } }),
         preview: () => { preview = a.id; draw() },
         selected: () => { current = channel.id; draw() },
@@ -173,6 +175,32 @@ for (const change of ['update', 'replace', 'waiting', 'file'] as const) {
     expect(await old.evaluate(el => el.isConnected)).toBe(true)
     await s.card.click()
     expect(await run()).toEqual([['101', s.first]])
+  })
+}
+// A chat is read ahead as soon as it is unread, so its page begins while the card stands.
+for (const change of ['reading', 'empty'] as const) {
+  check(`banner: a page on its way (${change}) says nothing of the message until it is in`, async () => {
+    const s = await scene()
+    const old = await s.show()
+    await run(change)
+    expect(await s.text.innerText()).toBe('Original text')
+    await run('replace')
+    expect(await s.text.innerText()).toBe('Edited text')
+    expect(await old!.evaluate(el => el.isConnected)).toBe(true)
+    await s.card.click()
+    expect(await run()).toEqual([['101', s.first]])
+  })
+  check(`banner: a page on its way (${change}) that comes in without the message takes the card away`, async () => {
+    const s = await scene()
+    await s.show()
+    await run(change, 'gone')
+    expect(await s.card.count()).toBe(0)
+  })
+  check(`banner: a message that comes while its page is on its way (${change}) is shown`, async () => {
+    const s = await scene()
+    await s.show(change)
+    await run('replace')
+    expect(await s.text.innerText()).toBe('Edited text')
   })
 }
 for (const change of ['late', 'lateDelete'] as const) {

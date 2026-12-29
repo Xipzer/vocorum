@@ -16,7 +16,7 @@ import { can, P } from './perms.ts'
 import { saysFailed } from './says-failed.ts'
 import { Sheet, usePress, type SheetSpec } from './Sheet.tsx'
 import { frameOf } from './guests/frames.ts'
-import { authorName, byId, dmName, isDm, machineOf, mentionsUser, onIncoming, rolesHere, store, THREAD_TYPES, useStore, writerMachine } from './store.ts'
+import { authorName, byId, dmName, firstPageIn, isDm, machineOf, mentionsUser, onIncoming, rolesHere, stillToCome, store, THREAD_TYPES, useStore, writerMachine } from './store.ts'
 import { messageWords, plain } from './text.ts'
 import { handling } from './perf.ts'
 import { focusHome } from './live-rows.ts'
@@ -41,7 +41,8 @@ function sameSource(original: Message, message?: Message): message is Message {
     message.author?.id === original.author.id && !message.board_carrier && typeof message.content === 'string'
 }
 
-// An unread chat need not have a page. Once it does, never fall back to the
+// An unread chat need not have a page, and one on its way (a chat is read ahead as soon as it is
+// unread) does not say yet whether the message exists. Once it was there, never fall back to the
 // creation text if the message (or that page) disappears.
 function source(shown: Shown) {
   const { state, messages } = store.data
@@ -50,10 +51,11 @@ function source(shown: Shown) {
   const channel = destination(state, channel_id)
   if (!channel) return
   const page = messages[channel_id]
-  const message = page ? page.list.find(m => m.id === id) ?? page.waiting?.find(m => m.id === id)
-    : shown.cached ? undefined : shown.message
+  const held = page?.list.find(m => m.id === id) ?? page?.waiting?.find(m => m.id === id)
+  const unsaid = !firstPageIn(page) || stillToCome(page, id)
+  const message = held ?? (unsaid && !shown.cached ? shown.message : undefined)
   if (!sameSource(shown.message, message)) return
-  return { state, channel, message }
+  return { state, channel, message, held: !!held }
 }
 
 // An inbox preview can mount after its notice. Retire only that message's
@@ -103,7 +105,7 @@ export function Notice({ state, current, onOpen }: { state: HubState; current: s
       const state = store.data.state
       const channel = state && destination(state, message.channel_id)
       if (!state || !channel || message.type === 3 || previewed.has(message.id) || !wanted(state, channel, message, selected.current)) return
-      show({ message, key: ++serial.current, viewer: store.viewerGuard(), cached: !!store.data.messages[channel.id] })
+      show({ message, key: ++serial.current, viewer: store.viewerGuard(), cached: false })
     })
     const check = () => { if (active.current && !source(active.current)) show(null) }
     const snapshot = store.onSnapshot(check)
@@ -130,7 +132,7 @@ export function Notice({ state, current, onOpen }: { state: HubState; current: s
   useLayoutEffect(() => {
     if (!shown || shown !== active.current) return
     if (!valid) show(null)
-    else if (page && !shown.cached) show({ ...shown, cached: true })
+    else if (live.held && !shown.cached) show({ ...shown, cached: true })
   }, [shown, page, valid])
   const close = () => { if (active.current?.key === shown?.key) show(null) }
   const take = () => {
