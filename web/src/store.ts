@@ -2005,8 +2005,13 @@ class Store {
 
   /** What the hub said last is all read, sessions included: not on a line that is only just back, nor on what the device kept. */
   upToDate() {
+    return this.stateKnown() && !this.loadingOverview && !this.data.sessionsFailed
+  }
+
+  /** The same of its state alone: which chats there are, and how far each goes and is read. */
+  stateKnown() {
     const d = this.data
-    return d.online && d.keptAt === undefined && !d.presencePending && !d.pendingAccess && !this.loadingOverview && !d.sessionsFailed
+    return d.online && d.keptAt === undefined && !d.presencePending && !d.pendingAccess
   }
 
   // Opened with the app's first questions. What it says before the hub's first state is in waits here: that state names the

@@ -11,6 +11,7 @@ import { hubNow } from './hub-clock.ts'
 import { byId, dmName, isDm, snowflakeGt, store, THREAD_TYPES } from './store.ts'
 import { alertsAway, alertsThere, native, nativeAlertsOn, setNativeAlerts, type AppAlert } from './native.ts'
 import { onScreenLock, screenLocked } from './screen-lock.ts'
+import { handHere, idling, watchIdle } from './attended.ts'
 import { isDesktop } from './viewport.ts'
 import { untilTime } from './text.ts'
 import { formOf } from '../../src/form-types.ts'
@@ -41,7 +42,6 @@ async function nativeAlerts(on: boolean): Promise<string> {
   return text
 }
 
-const IDLE_MS = 5 * 60_000
 // One app fills such a screen, and its page may say it has no focus until something in it is tapped.
 const touch = () => fits('(pointer: coarse)')
 
@@ -54,26 +54,13 @@ export function useFocusReporting(channelId: string | null) {
   // and each chat he pressed took them away and put them there again, before its first picture.
   const at = useRef(channelId), here = useRef(() => {})
   useEffect(() => {
-    let idle: ReturnType<typeof setTimeout>
-    let away = false
     const send = () => {
       const locked = screenLocked()
-      reportFocus({ channel_id: at.current, visible: document.visibilityState === 'visible' && !away, front: !locked && (touch() || document.hasFocus()), away: locked ? 'locked' : undefined })
-    }
-    const active = () => {
-      clearTimeout(idle)
-      if (away) {
-        away = false
-        send()
-      }
-      idle = setTimeout(() => {
-        away = true
-        send()
-      }, IDLE_MS)
+      reportFocus({ channel_id: at.current, visible: document.visibilityState === 'visible' && !idling(), front: !locked && (touch() || document.hasFocus()), away: locked ? 'locked' : undefined })
     }
     const input = () => {
       reportHand()
-      active()
+      handHere()
     }
     // On its way down: a dialog keeps what is done in it from the window. A recording that runs tells of itself (recorder.ts).
     const how = { capture: true, passive: true }
@@ -83,14 +70,14 @@ export function useFocusReporting(channelId: string | null) {
     window.addEventListener('focus', send)
     window.addEventListener('blur', send)
     // Unlocking is input: a window that was idle behind the lock is in use again.
-    const offLock = onScreenLock(() => { if (!screenLocked()) active(); send() })
+    const offLock = onScreenLock(() => { if (!screenLocked()) handHere(); send() })
+    const unwatch = watchIdle(send)
     here.current = () => {
-      away = false
-      active()
+      handHere()
       send()
     }
     return () => {
-      clearTimeout(idle)
+      unwatch()
       for (const e of events) window.removeEventListener(e, input, how)
       document.removeEventListener('visibilitychange', send)
       window.removeEventListener('focus', send)

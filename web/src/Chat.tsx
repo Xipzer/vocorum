@@ -8,6 +8,7 @@ import { copyText } from './clipboard.tsx'
 import { copyItem, copyMessage, drawnWords, quoteOf, selectionMenu, TextRow } from './copy-menu.tsx'
 import { createContext, Fragment, memo, Profiler, useContext, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { createPortal, flushSync } from 'react-dom'
+import { attended, idling, LONG_AWAY_MS, onAttended } from './attended.ts'
 import { api, ApiError, type Channel, type Component, type HubState, type InteractionResult, type Message } from './api.ts'
 import { hasAsked } from './dashboard-tabs.ts'
 import { Avatar, DmAvatar, DmPresence } from './Avatar.tsx'
@@ -921,6 +922,8 @@ function useFilesWidth(failed: boolean) {
 // agent's receipt comes in where it was, or its space closes. Nothing of it snaps in or out. It is one line from the
 // first to the last: another in its place has no height for a moment in WebKit, and a list near its end moved by that.
 const LINE_OUT_MS = 200
+/** By then a device that slept has noticed that its line to the hub is gone (api.ts, MOMENT_MS and LOOK_MS). */
+const LINE_LOST_MS = 30_000
 function UploadState({ message, goes, followed }: { message: Message; /** They still go up. */ goes: boolean; followed: boolean }) {
   const up = useSendingFiles(message), failed = Boolean(goes && up?.failed.length)
   const line = useFilesWidth(failed)
@@ -3308,10 +3311,50 @@ export function Chat({
     }
     wasPlaceholder.current = placeholder
   }, [placeholder])
+  // He is back after a while, in a chat that stood open at its end: what came meanwhile stands there all at once, and by that
+  // it was read, with nothing to say where he had been. It keeps its line and its bar, as what he jumps over does. A device that
+  // slept learns only a moment later that its line is gone: until then, and until all is known again, nothing is read.
+  const cameBack = useRef<{ at: number; until: number; known?: boolean; after?: string; through?: string } | undefined>(undefined)
+  const unsure = () => cameBack.current !== undefined && !store.stateKnown()
+  // The bar leads to what is out of sight: with nobody here it comes and goes with the line, and as he is back it is measured
+  // once more, before he sees any of it.
+  const [unwatched, setUnwatched] = useState(idling)
+  const back = useRef(() => {})
+  back.current = () => {
+    const from = cameBack.current
+    if (!from || !attended()) return
+    // He can have read on elsewhere meanwhile: the hub says so as its line is back.
+    if (unsure()) return void (from.through || (cameBack.current = { at: from.at, until: from.until }))
+    // From before the first of them: what comes at the end is read as it comes.
+    const after = from.after ??= store.data.seen[channel.id], last = store.last(channel.id)
+    // One that comes with him here already he sees coming. The others come in one after the other, or at once.
+    const missed = (id?: string) => Boolean(id && new Date(snowflakeDate(id)).getTime() < from.at)
+    const through = missed(last) ? last : store.data.messages[channel.id]?.list.findLast((m) => !m.local && missed(m.id))?.id
+    const more = snowflakeGt(through, from.through ?? after), first = !from.known
+    from.known = true
+    if (after && through && more && onScreen() && follow.state === 'end' && !heldAt && !entering.current) {
+      lineTaken.current = after
+      setCaughtUp(true)
+      setPassed({ after, through: from.through = through })
+    }
+    if (Date.now() > from.until) cameBack.current = undefined
+    if (more || first) readEnd.current()
+  }
+  useEffect(() => {
+    const off = onAttended((gone) => {
+      if (gone === undefined) return setUnwatched(onScreen())
+      if (gone >= LONG_AWAY_MS && onScreen()) cameBack.current = { at: hubNow(), until: Date.now() + LINE_LOST_MS }
+      flushSync(() => {
+        setUnwatched(false)
+        back.current()
+      })
+    }), heard = store.subscribe(() => back.current())
+    return () => { off(); heard() }
+  }, [channel.id])
   // Where he is, no more: how far that reads the chat is the store's (reached), which knows what is loaded.
   const onScreen = useCallback(() => Boolean(scroller.current?.clientHeight && !scroller.current.closest('[data-covered]')), [])
   const looking = useCallback(() => Boolean(onScreen() && !place.current && !hasDestination && !waitingJump.current &&
-    !awaited.current(store.data.messages[channel.id]) && document.visibilityState === 'visible' && document.hasFocus()), [onScreen, hasDestination])
+    !awaited.current(store.data.messages[channel.id]) && attended() && !unsure()), [onScreen, hasDestination])
   const atEnd = useCallback(() => {
     const el = scroller.current
     return Boolean(el && follow.state === 'end' && isEnd(el) && looking())
@@ -3697,13 +3740,14 @@ export function Chat({
   const passBy = useRef<(el: HTMLElement) => void>(() => {})
   // He comes in at the line as a rule, so it is taken for seen until it is measured: the bar was made for each such chat
   // and taken away again before the first picture.
-  const lineTaken = useRef<string>(undefined)
+  const lineTaken = useRef<string>(undefined), lineWas = useRef<string>(undefined)
+  // At the end what comes in glides up from below: with nobody at the window that is in sight already.
   const measure = (el: HTMLDivElement, laid = false) => {
     const line = lineAhead.current && el.querySelector('.new-divider')?.getBoundingClientRect(), view = line && el.getBoundingClientRect()
-    if (line && view && line.top >= view.top + (follow.lift?.px ?? 0) && line.bottom <= view.bottom) {
+    if (line && view && line.top >= view.top + (follow.lift?.px ?? 0) && (line.bottom <= view.bottom || (idling() && follow.state === 'end'))) {
       lineSeen.set(lineAhead.current)
-      lineAhead.current = undefined
-    } else if (lineTaken.current) lineSeen.set(undefined)
+      if (!idling()) lineAhead.current = undefined
+    } else if (lineTaken.current || idling()) lineSeen.set(undefined)
     lineTaken.current = undefined
     // On the way to the end the reader has already asked for the present: no bar offers it again.
     const far = !follow.toEnd && fromEnd(el) > Math.max(el.clientHeight, 400)
@@ -4326,7 +4370,7 @@ export function Chat({
     </div>
   )
   // Only the current turn can still be waiting: an answer from the owner settles everything above it.
-  const following = follow.state === 'end' && document.visibilityState === 'visible' && document.hasFocus()
+  const following = follow.state === 'end' && attended()
   const isNew = (id: string) => {
     if (heldAt) return !snowflakeGt(heldAt, id)
     const { after, through } = passed ?? (caughtUp ? {} : onEntry)
@@ -4356,7 +4400,7 @@ export function Chat({
   const newCount = Math.max(inAll && firstNew ? inAll.count + unread!.filter((m) => snowflakeGt(m.id, inAll.through)).length : 0, cut?.count ?? 0, unread?.length ?? 0)
   const firstNewAt = cut ? cut.at : firstNew ? byId.get(firstNew)?.timestamp : undefined
   began.current = firstNew ? { id: firstNew, count: newCount, at: firstNewAt } : undefined
-  const wayThere = !veiled && (passed || (!moreNew && fits('(pointer: coarse)'))) ? firstNew : undefined
+  const wayThere = !veiled && (passed || unwatched || (!moreNew && fits('(pointer: coarse)'))) ? firstNew : undefined
   // He is taken to the newest message. What he glides past on the way he has seen.
   passBy.current = (el) => {
     setCaughtUp(true)
@@ -4370,13 +4414,15 @@ export function Chat({
     if (inAll) store.setCounted(channel.id, after, inAll.through, inAll.count - gone)
     setPassed({ after, through })
   }
-  if (wayThere && entering.current && (!drawn.current || entryDrawn.current !== onEntry)) lineSeen.start(lineTaken.current = wayThere)
-  const ahead = lineAhead.current = lineTaken.current || wayThere !== lineSeen.get() ? wayThere : undefined
+  const lineNew = Boolean(unwatched && wayThere && wayThere !== lineWas.current)
+  lineWas.current = wayThere
+  if (wayThere && (lineNew || (entering.current && (!drawn.current || entryDrawn.current !== onEntry)))) lineSeen.start(lineTaken.current = wayThere)
+  const ahead = lineAhead.current = lineTaken.current || unwatched || wayThere !== lineSeen.get() ? wayThere : undefined
   // A message in view that he marks unread has its line there at once, with no move of the list: the bar blinked over it.
   useLayoutEffect(() => {
     const el = scroller.current
     if (ahead && el && !placing.current(el)) measure(el)
-  }, [ahead])
+  }, [ahead, passed, unwatched])
   // The last of them: what is on its way costs whatever is measured after it.
   useLayoutEffect(() => {
     setsOff.current?.()
@@ -4880,7 +4926,10 @@ export function Chat({
           </div>
         ) : (
           <div className="footer" {...liveRows} onChange={(event) => {
-            if (event.target instanceof HTMLTextAreaElement && !heldAt && follow.state === 'end' && document.hasFocus()) setCaughtUp(true)
+            if (event.target instanceof HTMLTextAreaElement && !heldAt && follow.state === 'end' && document.hasFocus()) {
+              setCaughtUp(true)
+              if (passed && lineSeen.get() === firstNew) setPassed(undefined)
+            }
           }}>
             <NoticeSlot chat={channel.id} />
             <FooterStatus key={channel.id} channelId={channel.id} scheduled={scheduledHere} unsent={unsentHere} next={scheduledNext} onJump={rowJump} />
