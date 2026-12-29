@@ -38,7 +38,7 @@ const want = (p: Page) => p.locator(`[id="m-${id}"] .codeblock`).first().evaluat
     rest: { bg: read('--button-fill, var(--fill-control-hover)', 'backgroundColor'), ink: read('--text-muted', 'color') },
     hover: { bg: read('--button-fill-hover', 'backgroundColor'), ink: read('--text-strong', 'color') },
     press: { bg: read('--button-fill-press', 'backgroundColor'), ink: read('--text-strong', 'color') },
-    accent: read('--accent', 'color'),
+    ring: read('--accent-mark', 'color'),
   }
   e.remove()
   return out
@@ -92,7 +92,7 @@ for (const theme of THEMES) {
       await p.keyboard.press('Tab')
       expect(await copy.evaluate((el) => document.activeElement === el)).toBe(true)
       await p.evaluate(() => document.getElementById('tab-from')?.remove())
-      expect(await look(p), 'focused').toMatchObject({ ...w.rest, shown: '1', outline: `solid ${w.accent}` })
+      expect(await look(p), 'focused').toMatchObject({ ...w.rest, shown: '1', outline: `solid ${w.ring}` })
       await shot(p, `${theme}-computer-focus`)
     } finally { await p.context().close() }
   }, 60_000)
