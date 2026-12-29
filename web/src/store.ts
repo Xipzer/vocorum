@@ -3249,6 +3249,8 @@ class Store {
 
   // The same count from the hub, once it has the new position: its unread mentions here.
   private asking = new Map<string, { after: string }>()
+  /** Chats read in part, until the hub has the read and can say what is left. */
+  private recount = new Set<string>()
   private askMentions(channelId: string, after: string, changed = false) {
     if (!changed && this.asking.get(channelId)?.after === after) return
     const before = this.data.mentions[channelId]
@@ -3463,6 +3465,12 @@ class Store {
       : snowflakeGt(through, messageId) ? through : messageId)
   }
 
+  // He came to this message and has read all that was new up to it; what came after it stays new.
+  readTo(channelId: string, messageId: string) {
+    const page = this.data.messages[channelId]
+    if (!(channelId in this.data.held) && !page?.initialPending && !page?.initialFailed) this.markSeen(channelId, messageId)
+  }
+
   // He chose to have it read: that also ends a Mark Unread, in the open chat too.
   markSeen(channelId: string, messageId?: string) {
     const last = messageId ?? this.last(channelId)
@@ -3470,15 +3478,19 @@ class Store {
     const seen = { ...this.data.seen, [channelId]: last }
     // The mention counts stay the same object unless this chat had some: every view of them
     // (the sidebar among them) would be drawn again for nothing.
-    const { [channelId]: cleared, ...mentions } = this.data.mentions
+    const { [channelId]: had, ...mentions } = this.data.mentions
+    // Read up to a message with newer ones after it: what those hold for him stays on the badge. Counted here where they are
+    // all here, else by the hub once it has this read.
+    const part = Boolean(had && snowflakeGt(this.last(channelId), last)), cleared = had && !part
     this.setRead([channelId], seen, cleared ? mentions : undefined)
     this.release(channelId)
+    if (part && !this.countMentions(channelId, last)) this.recount.add(channelId)
     // A quick pass through threads costs one request. If a badge went away,
     // send that batch this turn, while the view is still alive. A bulk
     // mark-read finishes adding all its channels before the first flush.
     this.queueRead(channelId, last)
     window.clearTimeout(this.readTimer)
-    if (cleared) queueMicrotask(this.flushReads)
+    if (had) queueMicrotask(this.flushReads)
     else this.readTimer = window.setTimeout(this.flushReads, 400)
   }
 
@@ -3550,6 +3562,7 @@ class Store {
         const confirmed = new Map<string, Set<string>>()
         for (const [id, read] of batch) {
           this.delivering.delete(read)
+          if (ok && this.recount.delete(id)) this.askMentions(id, this.data.seen[id] ?? read.at)
           if (pending[id] !== read) continue
           if (!ok && !this.echoed.has(read)) {
             if (pending === this.pending && this.reads.has(id, this.readChanges.get(read)!)) this.unsentRead[id] = read

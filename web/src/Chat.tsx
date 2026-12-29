@@ -2832,6 +2832,15 @@ const undrawn = (m: Message) => Boolean(m.board_carrier) || (m.type === 21 && !m
 
 const CrumbName = ({ name, channel }: { name: string; channel?: Channel }) => <><Icon name={channel ? channelIcon(channel) : 'hash'} size={18} /><span className="crumb-parent-label" dir="auto">{name}</span></>
 
+// Whether everything new up to this message stands in view, whole, with nothing new above it that is not here: then he has read so far.
+function newInView(el: HTMLElement, page: ChannelMessages | undefined, read: string, to: string) {
+  if (!page || !snowflakeGt(to, read) || (page.staleFrom && snowflakeGt(to, page.staleFrom)) || page.gaps?.some((g) => snowflakeGt(g.before, read) && snowflakeGt(to, g.after))) return false
+  const rows = [...el.querySelectorAll<HTMLElement>('[id^="m-"]')], view = el.getBoundingClientRect()
+  if (page.hasMore && !rows.some((m) => !snowflakeGt(m.id.slice(2), read))) return false
+  const fresh = rows.filter((m) => snowflakeGt(m.id.slice(2), read) && !snowflakeGt(m.id.slice(2), to)).map((m) => m.getBoundingClientRect())
+  return fresh.length > 0 && fresh.every((r) => r.top >= view.top - 1 && r.bottom <= view.bottom + 1)
+}
+
 export function Chat({
   channel,
   state,
@@ -3119,6 +3128,10 @@ export function Chat({
   const drawn = useRef(false)
   // A frame with them has been on the screen, since the chat was opened or came out from under the list.
   const inSight = useRef(false), readEnd = useRef(() => {})
+  // The message a jump has just brought him to, until he looks at it or leaves the chat.
+  const cameTo = useRef<string | null>(null)
+  // He had never read here before that: no line said what is new, and none comes up under what he reads.
+  const unlined = useRef(false)
   const comesInSight = () => requestAnimationFrame(() => requestAnimationFrame(() => {
     inSight.current = !scroller.current?.closest('[data-covered]')
     if (lineDue.current !== entryDrawn.current) readEnd.current()
@@ -3258,7 +3271,20 @@ export function Chat({
   // Not before he has seen it: told as it came in, the list and the chat itself were drawn once more before the first picture.
   const readVisibleEnd = useCallback(() => {
     const last = renderedTail.current, el = scroller.current
-    if (last?.channel_id !== channel.id || !el || !inSight.current) return
+    if (!el || !inSight.current) return
+    // All that was in it is deleted: nothing is left to read, and it was unread for good.
+    const page = store.data.messages[channel.id], end = store.last(channel.id)
+    if (page && end && !page.list.length && !page.hasMore && !page.loading && !page.staleFrom && looking()) return store.reached(channel.id, end)
+    if (last?.channel_id !== channel.id) return
+    const to = cameTo.current
+    if (to && looking()) {
+      cameTo.current = null
+      const read = store.data.seen[channel.id]
+      if (newInView(el, page, read ?? '0', to)) {
+        if (!read) unlined.current = true
+        store.readTo(channel.id, to)
+      }
+    }
     const seen = () => {
       if (typeof follow.state === 'object' || fromEnd(el) > el.clientHeight) return false
       const foot = el.ownerDocument.getElementById(`m-${last.id}`)?.getBoundingClientRect(), view = el.getBoundingClientRect()
@@ -3288,6 +3314,8 @@ export function Chat({
       // on departure, even if the same chat reopens before the reply lands.
       if (chat?.hasAttribute('data-covered')) {
         inSight.current = false
+        cameTo.current = null
+        unlined.current = false
         chatGone(channel.id, scroller)
         jumping.current++
         waitingJump.current = null
@@ -3491,7 +3519,8 @@ export function Chat({
       if (row) follow.place(el, follow.restOf(el, ...landing(row)))
       drawn.current = true
       comesInSight()
-    }
+    // Nothing in it: that he sees too.
+    } else if (!placeholder && stands && !entry!.list.length && !inSight.current) comesInSight()
     follow.keep(el)
     // What others and agents write glides in, in a chat he has before him, and so does what then changes there whole: a
     // reaction, a thread's card, a step that is told anew, a message that is taken away. What he sends stands there at
@@ -3744,8 +3773,8 @@ export function Chat({
   // Its last scroll came while the glide still ran, so no other will say it.
   // The New messages line stays where the jump is how he opened the chat (an alert, a link): he comes to it here first.
   const arrived = (opened = false) => {
-    if (follow.state !== 'end') return
     readEnd.current()
+    if (follow.state !== 'end') return
     if (!opened && document.hasFocus()) setCaughtUp(true)
   }
   // What a jump to a row brings into view, and what hangs over the list's top: a first new message
@@ -4195,7 +4224,7 @@ export function Chat({
     const [row, under] = landing(el)
     // The moment is in view with the chat at its newest: he is there.
     if (isMoment(to) && row.getBoundingClientRect().top - pane.getBoundingClientRect().top - fromEnd(pane) >= under) atNewest(unseen)
-    else follow.show(pane, row, under, () => { cameFor.current = false; arrived(opened); opens.current() }, unseen ? 'here' : !landed ? undefined : snowflakeGt(id, reading) ? 'above' : 'below')
+    else follow.show(pane, row, under, () => { cameFor.current = false; cameTo.current = id; arrived(opened); opens.current() }, unseen ? 'here' : !landed ? undefined : snowflakeGt(id, reading) ? 'above' : 'below')
     light(id)
   }
   useEffect(() => {
@@ -4248,7 +4277,7 @@ export function Chat({
   const isNew = (id: string) => {
     if (heldAt) return !snowflakeGt(heldAt, id)
     const onReturn = !caughtUp && onEntry.after && onEntry.through && snowflakeGt(id, onEntry.after) && !snowflakeGt(id, onEntry.through)
-    return Boolean(onReturn || (!following && seen && snowflakeGt(id, seen)))
+    return Boolean(onReturn || (!following && seen && (caughtUp || !unlined.current) && snowflakeGt(id, seen)))
   }
   // A friend's agent that ran without him is no message to him.
   const unread = entry?.list.filter((m) => isNew(m.id) && !m.friend_job?.line && !over.has(m.id) && hasRow(m, entry.list)
