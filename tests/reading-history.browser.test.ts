@@ -120,6 +120,8 @@ for (const theme of capture ? ['vocorum', 'dark'] : ['vocorum']) for (const size
         }
         await cdp.detach()
       }
+      // The changes below stand on the line alone: they come once it is up, and all that is asked for after its greeting is in.
+      await expect.poll(() => p.evaluate(() => performance.getEntriesByType('resource').filter((r) => performance.now() - r.startTime < 1500).length), { timeout: 20_000 }).toBe(0)
       const edited = { ...original, content: 'Updated <:leaf:101>', sticker_items: [{ id: '7001', name: 'Updated', format_type: 1 }] }
       if (frame) frame(edited)
       else { f.hub.events.send('MESSAGE_UPDATE', edited, { channelId: channel }); await f.hub.events.flush() }
