@@ -75,6 +75,42 @@ async function openThread(p: Page) {
 }
 const menuItem = (p: Page, name: string) => p.locator('.sheet-item', { hasText: name }).first()
 
+test.skipIf(!behaviour)('a message\u2019s own bar stands left of the Panel, whole; with too little of the chat left it is not there', async () => {
+  const p = await f.page(DESK)
+  try {
+    await openThread(p)
+    const message = p.locator('.app > .chat .message', { hasText: 'Done: the report' }), bar = message.locator('.message-actions')
+    const over = async () => {
+      const r = (await message.boundingBox())!
+      await p.mouse.move(r.x + 90, r.y + r.height - 12)
+      await bar.waitFor({ state: 'attached' })
+      return { bar: await rect(p, '.app > .chat .message-actions'), shown: await bar.evaluate((el) => getComputedStyle(el).visibility) }
+    }
+    const free = await over()
+    await p.locator('.app > .chat .chat-header').getByRole('button', { name: 'Workspace', exact: true }).click()
+    await pop(p).waitFor()
+    for (const held of [false, true]) {
+      if (held) await p.keyboard.down('Shift')
+      const at = await over(), panel = await rect(p, '.workspace-pop'), chat = await rect(p, '.app > .chat')
+      expect(at.shown).toBe('visible')
+      expect(at.bar.right).toBeLessThanOrEqual(panel.left)
+      expect(at.bar.right).toBeGreaterThan(panel.left - 40)
+      expect(at.bar.left).toBeGreaterThan(chat.left)
+    }
+    await p.keyboard.up('Shift')
+    // Drawn over all but a strip.
+    await p.locator('.wsp-resize').focus()
+    await p.keyboard.press('End')
+    for (let i = 0; i < 14; i++) await p.keyboard.press('ArrowRight')
+    expect((await over()).shown).toBe('hidden')
+    await p.keyboard.press('Home')
+    expect((await over()).shown).toBe('visible')
+    await p.keyboard.press('Escape')
+    await pop(p).waitFor({ state: 'detached' })
+    expect((await over()).bar.right).toBe(free.bar.right)
+  } finally { await p.context().close() }
+})
+
 test.skipIf(!behaviour)('desktop: opens only on his click, as a Panel over the chat clear of the message box, then Cover, Full screen and back', async () => {
   const p = await f.page(DESK)
   await openThread(p)

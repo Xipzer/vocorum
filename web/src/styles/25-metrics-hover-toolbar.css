@@ -10,6 +10,11 @@
   border-radius: var(--r-control);
   box-shadow: 0 4px 12px rgb(0 0 0 / calc(0.3 * var(--shade)));
 }
+/* Beside the Workspace's Panel, never under it (WorkspacePopover.tsx). */
+:where(.app > .chat) .message-actions {
+  right: calc(14px + var(--chat-under, 0px));
+  visibility: var(--message-bar, inherit);
+}
 .message-actions > button.quick {
   width: 28px;
   margin: 0;

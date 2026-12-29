@@ -58,6 +58,8 @@ const INSET = 8
 const MIN = 420
 // Under this width a Panel's header has no room for the size and age beside the tools.
 const NARROW = 640
+// What a message's bar needs beside a Panel, with Shift's nine buttons and the space around it.
+const BAR_ROOM = 300
 const ICONS: Record<Shown, IconName> = { image: 'image', video: 'play', audio: 'speaker', markdown: 'file', table: 'menu', code: 'code', pdf: 'file', file: 'file', page: 'apps', site: 'link', email: 'mail' }
 
 const LISTED: Record<Shown, ListKind> = { image: 'picture', video: 'video', audio: 'sound', markdown: 'document', table: 'table', code: 'code', pdf: 'document', file: 'document', page: 'page', site: 'site', email: 'email' }
@@ -478,6 +480,20 @@ const Popover = memo(function Popover({ channelId, ctx, leaves = false, onGone, 
   const clamp = (px: number) => Math.min(maxWidth, Math.max(MIN, px))
   const committed = clamp(width ?? Math.min(960, available * 0.45))
   const panelWidth = preview === null ? committed : clamp(preview)
+  // What of the chat lies under the Panel, from its right edge: a message's own bar stands left of that, and where
+  // too little of the chat is left for the bar, it is not there (25-metrics-hover-toolbar.css). A right click has all of it.
+  const under = !phone && mode === 'panel' && room ? committed + INSET : 0
+  const barless = under > 0 && available - under < BAR_ROOM
+  useLayoutEffect(() => {
+    const app = document.querySelector<HTMLElement>('.app')
+    if (!app || !under) return
+    app.style.setProperty('--chat-under', `${under}px`)
+    if (barless) app.style.setProperty('--message-bar', 'hidden')
+    return () => {
+      app.style.removeProperty('--chat-under')
+      app.style.removeProperty('--message-bar')
+    }
+  }, [under, barless])
   // Only pointerup commits a drag. If its handle or coordinate system goes
   // away, discard the preview and release capture before the next gesture.
   const release = () => {
