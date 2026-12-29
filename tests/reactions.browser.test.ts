@@ -59,13 +59,13 @@ beforeAll(async () => {
 afterEach(async () => { await Promise.all(contexts.splice(0).map((c) => c.close())) })
 afterAll(async () => { await browser?.close(); await t?.cleanup() })
 
-check('a removal cut off by a reload is said when its message is drawn again, and retries only the intended direction', async () => {
+check('a removal cut off by a reload goes again by itself; refused, it is said and offers the same again', async () => {
   const p = await view()
   const methods: string[] = []
   await p.route(`**/messages/${message}/reactions/*`, route => {
     methods.push(route.request().method())
     // The first never gets its answer: the page goes before.
-    return methods.length === 1 ? undefined : route.fulfill({ status: methods.length === 2 ? 503 : 204 })
+    return methods.length === 1 ? undefined : route.fulfill({ status: methods.length < 4 ? 403 : 204 })
   })
   const row = p.locator(`#m-${message}`)
   await row.locator('.reaction', { has: p.locator('img[alt="👍"]') }).click()
@@ -74,22 +74,24 @@ check('a removal cut off by a reload is said when its message is drawn again, an
   await row.waitFor()
   const retry = p.locator('.snackbar.bad:not([data-gone])', { hasText: '👍 was not removed' }).getByRole('button', { name: 'Retry' })
   await retry.waitFor()
-  expect(methods).toEqual(['DELETE'])
+  expect(methods).toEqual(['DELETE', 'DELETE'])
   // Refused once more, it is said once more.
   await retry.click()
-  await expect.poll(() => methods).toEqual(['DELETE', 'DELETE'])
-  await retry.click()
   await expect.poll(() => methods).toEqual(['DELETE', 'DELETE', 'DELETE'])
+  await retry.click()
+  await expect.poll(() => methods).toEqual(['DELETE', 'DELETE', 'DELETE', 'DELETE'])
   await retry.waitFor({ state: 'detached' })
 })
 
-check('a kept reaction of more than a day ago goes without a word, one of an hour ago is said', async () => {
+check('a kept reaction of more than a day ago is let go of without a word, one of an hour ago is sent', async () => {
   const p = await view()
   const asked: string[] = []
-  await p.route(`**/messages/${message}/reactions/*`, route => { asked.push(route.request().method()); return route.fulfill({ status: 503 }) })
+  let status = 403
+  await p.route(`**/messages/${message}/reactions/*`, route => { asked.push(route.request().method()); return route.fulfill({ status }) })
   const row = p.locator(`#m-${message}`), thumb = row.locator('.reaction', { has: p.locator('img[alt="👍"]') })
   // Kept as the app itself keeps one, then made older.
   const keptSince = async (hours: number) => {
+    status = 403
     await p.evaluate((of) => { for (const key of Object.keys(localStorage)) if (key.startsWith('outbox:react:') && key.endsWith(of)) localStorage.removeItem(key) }, message)
     const key = await p.evaluate(async (of) => {
       const set = Storage.prototype.setItem
@@ -101,6 +103,7 @@ check('a kept reaction of more than a day ago goes without a word, one of an hou
     await expect.poll(() => p.evaluate((key) => localStorage.getItem(key), key)).toBeNull()
     await p.evaluate(([key, hours]) => localStorage.setItem(key, JSON.stringify([{ emoji: '👍', on: false, nonce: String((BigInt(Date.now() - hours * 3_600_000) - 1420070400000n) << 22n) }])), [key, hours] as const)
     asked.length = 0
+    status = 204
     await p.reload()
     await thumb.waitFor()
     return key
@@ -110,51 +113,43 @@ check('a kept reaction of more than a day ago goes without a word, one of an hou
   await expect.poll(() => p.evaluate((key) => localStorage.getItem(key), old)).toBeNull()
   await p.waitForTimeout(500)
   expect([await said.count(), asked]).toEqual([0, []])
-  await keptSince(1)
-  await said.getByText('👍 was not removed').waitFor()
-  expect(asked).toEqual([])
+  const young = await keptSince(1)
+  await expect.poll(() => p.evaluate((key) => localStorage.getItem(key), young)).toBeNull()
+  expect([await said.count(), asked]).toEqual([0, ['DELETE']])
 })
 
-for (const theme of ['vocorum', 'dark']) check(`installed reaction retries stay with their viewer and latest direction ${theme}`, async () => {
+for (const theme of ['vocorum', 'dark']) check(`reactions kept by an installed page go for their viewer alone, each as it was pressed last ${theme}`, async () => {
   const p = await view()
   const methods: string[] = []
   await p.route(`**/messages/${message}/reactions/*`, route => {
     methods.push(`${route.request().method()} ${decodeURIComponent(route.request().url().split('/').at(-1)!)}`)
-    return route.fulfill({ status: methods.length === 1 ? 503 : 204 })
+    return route.fulfill({ status: 204 })
   })
   const { old, current, foreign, other } = await p.evaluate(({ guild, channel, message, theme }) => {
     localStorage.setItem('theme', theme)
     const owner = localStorage.getItem('input:active')!, me = owner.split(':')[1]!
     const key = (who: string) => `outbox:react:${who}:${channel}:${message}`
     const old = key(`${guild}:${me}`), current = key(owner)
-    const foreign = [key(`0:${me}`), key(`${guild}:0`), key(`0.${guild}:${me}`), `${old}0`, `outbox:react:${guild}:${me}:0:${message}`]
+    const foreign = [key(`0:${me}`), key(`${guild}:0`), key(`0.${guild}:${me}`)]
     const other = JSON.stringify([{ emoji: '🔥', on: true, nonce: '100' }])
     for (const k of foreign) localStorage.setItem(k, other)
     localStorage.setItem(old, JSON.stringify([{ emoji: '👍', on: false, nonce: '101' }, { emoji: '🎉', on: false, nonce: '102' }]))
     return { old, current, foreign, other }
   }, { guild: t.config.guildId, channel, message, theme })
   await p.reload()
-  const said = (words: string) => p.locator('.snackbar.bad', { hasText: words })
   const read = (keys: string[]) => p.evaluate(keys => keys.map(k => localStorage.getItem(k)), keys)
-  // Both are said in one pill, and kept no longer.
-  await said('2 reactions were not changed').waitFor()
   await expect.poll(() => read([old, current])).toEqual([null, null])
-  expect(methods).toEqual([])
-  // Another window has turned the thumb round since: as it is on the hub already, only the other is said.
+  expect(methods.sort()).toEqual(['DELETE 👍', 'DELETE 🎉'].sort())
+  methods.length = 0
+  // Another window has turned the thumb round since.
   await p.evaluate(({ old, current }) => {
     localStorage.setItem(old, JSON.stringify([{ emoji: '👍', on: false, nonce: '104' }, { emoji: '🎉', on: false, nonce: '105' }]))
     localStorage.setItem(current, JSON.stringify([{ emoji: '👍', on: true, nonce: '106' }]))
   }, { old, current })
   await p.reload()
-  const party = said('🎉 was not removed').getByRole('button', { name: 'Retry' })
-  await party.click()
-  await expect.poll(() => methods).toEqual(['DELETE 🎉'])
-  // Refused again, it is said again.
-  await party.click()
-  await expect.poll(() => methods).toEqual(['DELETE 🎉', 'DELETE 🎉'])
-  await said('was not').waitFor({ state: 'detached' })
   await expect.poll(() => read([old, current])).toEqual([null, null])
-  expect(await read(foreign)).toEqual(foreign.map(() => other))
+  expect(methods.sort()).toEqual(['PUT 👍', 'DELETE 🎉'].sort())
+  expect([await read(foreign), await p.locator('.snackbar.bad').count()]).toEqual([foreign.map(() => other), 0])
 })
 
 check('hovering a reaction names who reacted; the message menu lists them under each emoji', async () => {

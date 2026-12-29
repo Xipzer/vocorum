@@ -520,6 +520,8 @@ import { currentInput, refusedInput, writer } from './input-owner.ts'
 import { UNSURE } from './failure.ts'
 import { notDone } from './not-done.ts'
 import { ASKED_AGAIN, attempted, PRESS_WAIT_MS, repeated, sentOnce } from './writes.ts'
+/** Kept on the device, a reaction goes by itself for so long (outbox.ts). After that it would come as a surprise. */
+export const REACTION_WAITS_MS = 86_400_000
 import { guestOrNothing } from './guests/unclear.ts'
 import { loadFailed, loadWaited, type LoadCause } from './load-record.ts'
 import type { OpenList, OpenLists } from '../../src/open-lists.ts'
@@ -1012,7 +1014,7 @@ export const api = {
   startThread: (channelId: string, messageId: string, name: string) => repeated<Channel>(threadsFrom(channelId, messageId), { method: 'POST', json: { name } }),
   bulkDelete: (channelId: string, ids: readonly string[]) => call<{ deleted_ids: string[] }>(`/client/channels/${channelId}/messages/bulk-delete`, { method: 'POST', json: { message_ids: ids } }),
   react: (channelId: string, messageId: string, emoji: string, on: boolean) =>
-    repeated(`/client/channels/${channelId}/messages/${messageId}/reactions/${encodeURIComponent(emoji)}`, { method: on ? 'PUT' : 'DELETE' }),
+    repeated(`/client/channels/${channelId}/messages/${messageId}/reactions/${encodeURIComponent(emoji)}`, { method: on ? 'PUT' : 'DELETE' }, { wait: REACTION_WAITS_MS }),
   reactors: (channelId: string, messageId: string, emoji: string, after?: string, limit = 100) =>
     call<User[]>(`/client/channels/${channelId}/messages/${messageId}/reactions/${encodeURIComponent(emoji)}?limit=${limit}${after ? `&after=${after}` : ''}`),
   threadLive: (threadId: string) => call<ThreadLive>(`/client/threads/${threadId}/live`),

@@ -23,7 +23,7 @@
 // them twice. What he sends after it in that chat waits behind it, unless one of its files failed. The hub is told of it
 // before that, and sends it by itself when this page cannot (`handOver`, when-uploaded.ts); what waits behind it goes
 // the same way, in his order.
-import { ApiError, api, endStuck, within, type Attachment, type Message } from './api.ts'
+import { ApiError, api, endStuck, REACTION_WAITS_MS, within, type Attachment, type Message } from './api.ts'
 import { deliveryFields, deliveryOf, goingOk, type Going } from './busy-contract.ts'
 import { keptDraft, writeDraft, readDraft, type DraftFile } from './draft.ts'
 import { withEmoji } from './emoji.tsx'
@@ -40,6 +40,7 @@ import { hubHas, hubTook, hubWaits, keepsOrder, onTurns, placeAtHub, sentBefore,
 import { sendFeedback } from './haptics.ts'
 import { hubNow } from './hub-clock.ts'
 import { cameUp, keptPicture, pictureIs, uploadId, upSince } from './sent-files.ts'
+import { isCalledOff } from './writes.ts'
 import { currentInput, draftOf, inputGeneration, inputOwner, writer } from './input-owner.ts'
 import { UnreadableFile } from './unreadable-file.ts'
 import { letGo, uploadsOf, wentOut } from './when-uploaded.ts'
@@ -326,8 +327,11 @@ export function editIds(channel: string) {
 // Store the requested direction, not a toggle: an answer can be lost after
 // the server has applied the change. Other emoji on this row are independent.
 export type ReactionChange = { emoji: string; on: boolean; nonce: string }
-// Those this page is sending: not yet something to offer again. And the last one of each emoji of a message.
-const reacting = new Set<string>(), lastReaction = new Map<string, Promise<boolean>>()
+// One goes as soon as the hub can be reached, also after a reload (`resendReactions`). What the hub refused is let go of, and said.
+// Those this page is sending, by their nonce. And the last one of each emoji of a message.
+const reacting = new Map<string, Promise<boolean>>(), lastReaction = new Map<string, Promise<boolean>>()
+/** The hub was not reached for so long that he is not surprised with it any more. */
+const tooOld = ({ nonce }: ReactionChange) => /^\d{15,20}$/.test(nonce) && hubNow() - Number((BigInt(nonce) >> 22n) + 1420070400000n) > REACTION_WAITS_MS
 export function reactionDrafts(channel: string, id: string) {
   const generation = inputGeneration(), owner = sender(), installed = installedSender()
   const key = `outbox:react:${owner}:${channel}:${id}`
@@ -345,6 +349,8 @@ export function reactionDrafts(channel: string, id: string) {
     return { current, old, pending }
   }
   const read = () => active() ? load().pending.filter(r => !reacting.has(r.nonce)) : []
+  /** Those that have not reached the hub yet, on their way or not. */
+  const waiting = () => active() ? load().pending.filter(r => !tooOld(r)) : []
   const write = (target: string, rows: ReactionChange[]) => {
     if (rows.length) keepText(target, JSON.stringify(rows))
     else localStorage.removeItem(target)
@@ -370,29 +376,54 @@ export function reactionDrafts(channel: string, id: string) {
     return found && { emoji: found.emoji }
   })
   /** True: the hub took it. False: a later press took its place before it went, or it failed after that. */
-  const send = async (emoji: string, on: boolean, retry?: string) => {
-    const nonce = nonceNow(), lane = `${key}:${emoji}`
+  const send = (emoji: string, on: boolean, kept?: string) => {
+    const nonce = kept ?? nonceNow(), sent = go(emoji, on, nonce, kept)
+    reacting.set(nonce, sent)
+    return sent.finally(() => { if (reacting.get(nonce) === sent) reacting.delete(nonce) })
+  }
+  const go = async (emoji: string, on: boolean, nonce: string, kept?: string) => {
+    const lane = `${key}:${emoji}`
     // Pressed again since: that press says what he wants, and this one's end is nobody's concern.
     const wanted = () => load().pending.some(r => r.nonce === nonce)
-    reacting.add(nonce)
-    try {
-      await change(rows => {
-        if (retry !== undefined && !rows.some(r => r.nonce === retry && r.emoji === emoji && r.on === on)) throw new Error('This reaction has already changed.')
-        return { emoji, next: { emoji, on, nonce } }
-      })
-      // One at a time and in the order pressed, or on and off could reach the hub the other way round.
-      const turn = (lastReaction.get(lane) ?? Promise.resolve(false)).catch(() => {}).then(async () => {
-        if (!active()) throw new Error('The active account changed.')
-        return wanted() && api.react(channel, id, emoji, on).then(() => true, e => { if (wanted()) throw e; return false })
-      })
-      lastReaction.set(lane, turn)
-      let took: boolean
-      try { took = await turn } finally { if (lastReaction.get(lane) === turn) lastReaction.delete(lane) }
-      await forget(nonce)
-      return took
-    } finally { reacting.delete(nonce) }
+    await change(rows => (kept !== undefined && !rows.some(r => r.nonce === kept) ? undefined : { emoji, next: { emoji, on, nonce } }))
+    // One at a time and in the order pressed, or on and off could reach the hub the other way round.
+    const turn = (lastReaction.get(lane) ?? Promise.resolve(false)).catch(() => {}).then(async () => {
+      if (!active()) throw new Error('The active account changed.')
+      return wanted() && api.react(channel, id, emoji, on).then(() => true, e => { if (wanted()) throw e; return false })
+    })
+    lastReaction.set(lane, turn)
+    let took: boolean
+    try { took = await turn } finally { if (lastReaction.get(lane) === turn) lastReaction.delete(lane) }
+    await forget(nonce)
+    return took
   }
-  return { read, forget, send }
+  /** One kept from before goes again; what the hub refuses is said here. */
+  const again = ({ emoji, on, nonce }: Omit<ReactionChange, 'nonce'> & { nonce?: string }): Promise<boolean> => (nonce && reacting.get(nonce)) || send(emoji, on, nonce).then(took => {
+    if (took) store.reacted(channel, id, emoji, on)
+    return took
+  }, async e => {
+    const kept = active() ? read().find(k => k.emoji === emoji) : undefined
+    if (!kept || kept.on !== on || !(e instanceof ApiError)) return false
+    await forget(kept.nonce)
+    // 404: the message has gone meanwhile, and what he pressed on it with it.
+    if (!isCalledOff(e) && e.status !== 404) store.fail(notReacted({ emoji, on }), { chat: channel, action: { label: 'Retry', run: () => void again({ emoji, on }) } })
+    return false
+  })
+  return { read, waiting, forget, send, again }
+}
+/** What is said of one that the hub did not take. */
+export const notReacted = ({ emoji, on }: Pick<ReactionChange, 'emoji' | 'on'>) => `${emoji} was not ${on ? 'added' : 'removed'}.`
+
+/** Those this device still has from before, whatever chat they are in. */
+function resendReactions() {
+  try {
+    for (const who of [sender(), installedSender()]) for (const key of who ? Object.keys(localStorage) : []) {
+      const [, channel, id] = key.startsWith(`outbox:react:${who}:`) ? key.slice(`outbox:react:${who}`.length).split(':') : []
+      if (!/^\d+$/.test(channel ?? '') || !/^\d+$/.test(id ?? '')) continue
+      const kept = reactionDrafts(channel!, id!)
+      for (const r of kept.read()) void (tooOld(r) ? kept.forget(r.nonce) : kept.again(r)).catch(() => {})
+    }
+  } catch { /* This device's storage does not answer. */ }
 }
 
 // Bot commands have no nonce protocol. Keep the form for review, never queue
@@ -1347,6 +1378,7 @@ const back = () => {
   // that has only just gone (the page's first connection comes right after it) is on its way.
   if (keepsNonces() && Math.max(performance.now() - asked.page, Date.now() - asked.device) > 3_000) asking?.abort()
   endStuck()
+  resendReactions()
   for (const l of backs) l()
   remind()
 }

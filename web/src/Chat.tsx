@@ -76,7 +76,7 @@ import { voiceJustSent } from './voice-outbox.ts'
 import { TalkButton } from './Talk.tsx'
 import { CallButton, CallStage } from './friends/DmCall.tsx'
 import { lasted, missed } from './friends/call-words.ts'
-import { editDraft, editIds, reactionDrafts, sameEdit, waitsBehind, type EditProposal, type ReactionChange } from './outbox.ts'
+import { editDraft, editIds, notReacted, reactionDrafts, sameEdit, waitsBehind, type EditProposal, type ReactionChange } from './outbox.ts'
 import { currentInput, writer } from './input-owner.ts'
 import { speaksTo } from '../../src/own-words.ts'
 import { displayText } from '../../src/hidden-words.ts'
@@ -1452,42 +1452,41 @@ const MessageItem = memo(function MessageItem({
     if (left.length < Object.keys(pressed).length) setPressed(left.length ? Object.fromEntries(left) : NOT_PRESSED)
   }, [message.reactions_summary, pressed])
   const reactions = useMemo(() => reactionDrafts(channelId, message.id), [channelId, message.id, me])
-  // What the hub did not take pops up over the box with its Retry. Until it is said it is kept on this device, so what a reload cut
-  // off is said when its message is drawn again.
-  const notTaken = (kept: ReactionChange[]) => {
-    for (const { nonce } of kept) void reactions.forget(nonce).catch(() => {})
-    const open = kept.filter(({ emoji, on }) => mineIn(asIs.current.reactions_summary, emoji) !== on), [one] = open
-    if (one) store.fail(open.length > 1 ? `${open.length} reactions were not changed.` : `${one.emoji} was not ${one.on ? 'added' : 'removed'}.`, { chat: channelId, action: { label: 'Retry', run: () => open.forEach(({ emoji, on }) => void react(emoji, on)) } })
+  // What the hub did not take pops up over the box with its Retry.
+  const notTaken = ({ nonce, emoji, on }: ReactionChange) => {
+    void reactions.forget(nonce).catch(() => {})
+    if (mineIn(asIs.current.reactions_summary, emoji) !== on) store.fail(notReacted({ emoji, on }), { chat: channelId, action: { label: 'Retry', run: () => void react(emoji, on) } })
   }
-  useEffect(() => {
-    try {
-      const kept = reactions.read(), old = kept.filter((r) => pressedLongAgo(r.nonce))
-      for (const { nonce } of old) void reactions.forget(nonce).catch(() => {})
-      notTaken(kept.filter((r) => !old.includes(r)))
-    } catch { /* This device's storage does not answer. */ }
-  }, [reactions])
   // The answer: whether the hub refused it.
   const changeReaction = async (action: Promise<unknown>, emoji: string): Promise<boolean> => {
     let failed: unknown = null
     try { await action } catch (e) { failed = e }
     try {
       const kept = failed ? reactions.read().find((r) => r.emoji === emoji) : undefined
-      if (kept) notTaken([kept])
+      if (kept) notTaken(kept)
       else if (failed) onError(failed)
     } catch { onError('Could not read reactions on this device.') }
     return failed instanceof ApiError && failed.status >= 400 && failed.status < 500
   }
-  const react = (emoji: string, on: boolean) => {
+  /** On the message at once, until the hub has said the same. */
+  const showReaction = (emoji: string, on: boolean, sent: Promise<boolean>) => {
     const n = ++presses.current
     setPressed((all) => ({ ...all, [emoji]: { on, n } }))
     // Only this press's: a later one on the same emoji stands for itself.
     const mine = (then: (all: PressedReactions) => PressedReactions) => setPressed((all) => all[emoji]?.n === n ? then(all) : all)
     const drop = () => mine(({ [emoji]: _gone, ...rest }) => Object.keys(rest).length ? rest : NOT_PRESSED)
-    const sent = reactions.send(emoji, on)
     // The hub's news of it comes by another way, may be the later one, and never comes when it was so already.
     sent.then((took) => { if (took) store.reacted(channelId, message.id, emoji, on); mine((all) => ({ ...all, [emoji]: { on, n, answered: true } })); setTimeout(drop, 3_000) }, drop)
+  }
+  const react = (emoji: string, on: boolean) => {
+    const sent = reactions.send(emoji, on)
+    showReaction(emoji, on, sent)
     return changeReaction(sent, emoji)
   }
+  // Pressed before this row was drawn, and not at the hub yet: they go by themselves (outbox.ts).
+  useEffect(() => {
+    try { for (const r of reactions.waiting()) showReaction(r.emoji, r.on, reactions.again(r)) } catch { /* This device's storage does not answer. */ }
+  }, [reactions])
   const toggle = (emoji: string) => { haptic('light'); return react(emoji, !mineOn(emoji)) }
   const canManage = can(P.MANAGE_MESSAGES, channelId)
   // The hub takes a reaction, his own emoji beside another's too, only with the right to add one.
@@ -2404,8 +2403,6 @@ function ThreadCard({ id, name, thread, ctx }: { id: string; name: string; threa
     </>
   )
 }
-/** More than a day ago: he no longer waits for it, and a pill about it would come out of nothing. Its nonce carries the time. */
-const pressedLongAgo = (nonce: string) => /^\d{15,20}$/.test(nonce) && hubNow() - Date.parse(snowflakeDate(nonce)) > 86_400_000
 const snowflakeDate = (id: string) => new Date(Number((BigInt(id) >> 22n) + 1420070400000n)).toISOString()
 
 // Desktop search: a field-shaped button in the header, like Discord's, that opens the search panel.

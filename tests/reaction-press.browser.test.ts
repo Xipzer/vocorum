@@ -3,6 +3,7 @@
 import type { Page, Route } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { behaviour, startFold, type Fold } from './fold-kit.ts'
+import { hubGap } from './hub-gap.ts'
 
 let f: Fold
 beforeAll(async () => { if (behaviour) f = await startFold() }, 120_000)
@@ -110,3 +111,37 @@ test.skipIf(!behaviour)('a reaction the hub had already stays on the screen, and
     expect(await s.pills()).toEqual([])
   } finally { await s.p.context().close() }
 }, 45_000)
+
+// It waited a minute, was then called not added, and closing the app dropped it.
+test.skipIf(!behaviour)('pressed while the hub is away it stays on, for as long as that takes and through a reload, and goes by itself, once', async () => {
+  const p = await f.page('phone', {}, { touch: true }), channel = f.demo.website.id
+  try {
+    await p.clock.install()
+    let away = false
+    const asked: string[] = []
+    const gap = await hubGap(f, p, false, { answer: (r) => (away ? r.fulfill({ status: 502, headers: { 'x-vocorum-app': 'no-connection' }, json: { error: "Can't reach the hub." } }) : r.fallback()) })
+    p.on('request', (r) => { if (!away && /\/reactions\//.test(r.url()) && r.method() !== 'GET') asked.push(r.method()) })
+    await f.go(p, `#/c/${channel}`)
+    const id = await p.evaluate((id) => fetch(`/client/channels/${id}/messages`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ content: 'The tide tables' }) }).then((r) => r.json()).then((m: { id: string }) => m.id), channel)
+    const row = p.locator(`#m-${id}`), mine = () => row.locator('.reaction.me').count()
+    await row.waitFor()
+    const pages = () => p.evaluate(() => new Promise<number>((done) => { const open = indexedDB.open('vocorum-messages'); open.onsuccess = () => { const all = open.result.transaction('pages').objectStore('pages').getAll(); all.onsuccess = () => { open.result.close(); done(JSON.stringify(all.result).split('The tide tables').length - 1) } } }))
+    await expect.poll(async () => { await p.clock.runFor(1000); return pages() }, { timeout: 20_000 }).toBeGreaterThan(0)
+    away = true
+    await gap.away()
+    await row.getByText('The tide tables').dblclick()
+    await expect.poll(mine).toBe(1)
+    for (let n = 0; n < 4; n++) { await p.clock.fastForward(45_000); await p.waitForTimeout(150) }
+    expect([await mine(), await p.locator('.snackbar.bad').count()]).toEqual([1, 0])
+    await p.evaluate(() => window.dispatchEvent(new Event('pagehide')))
+    await p.reload()
+    await row.waitFor()
+    await expect.poll(mine).toBe(1)
+    expect([await p.locator('.snackbar.bad').count(), asked, await f.hub.twin.prisma.reaction.count({ where: { messageId: id } })]).toEqual([0, [], 0])
+    away = false
+    await gap.back()
+    await expect.poll(async () => { await p.clock.runFor(1000); return f.hub.twin.prisma.reaction.count({ where: { messageId: id } }) }, { timeout: 20_000 }).toBe(1)
+    await p.clock.runFor(5000)
+    expect([await mine(), asked, await p.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('outbox:react:')).length)]).toEqual([1, ['PUT'], 0])
+  } finally { await p.context().close() }
+}, 90_000)
