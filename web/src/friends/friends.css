@@ -125,6 +125,7 @@ html[data-motion='reduce'] .voice-tile.ringing .avatar { animation: none; }
 a.mention.of-friend:where(:not([data-dragging] *, html[data-moving] *)):is(:active, [data-down]) { color: var(--friend-text); background: color-mix(in srgb, var(--friend-text) 28%, transparent); }
 .relayed > .approval-actions { margin: 4px 0 0; }
 .friend-asked { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text-muted); }
+.friend-waits { display: inline-flex; flex: none; color: var(--text-faint); }
 .friend-files { flex-direction: column; gap: 2px; margin-bottom: 0; padding: 8px 12px; list-style: none; font: 13px/18px var(--mono); color: var(--text); }
 .friend-files > li { display: flex; gap: 12px; width: 100%; }
 .friend-files span { flex: 1; min-width: 0; overflow-wrap: anywhere; }

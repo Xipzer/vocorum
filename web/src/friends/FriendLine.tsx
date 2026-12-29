@@ -6,7 +6,7 @@ import { useState } from 'react'
 import { AgentName } from '../AgentName.tsx'
 import type { Message, Writer } from '../api.ts'
 import { ApiError } from '../api.ts'
-import { endedBy } from '../../../src/connect-words.ts'
+import { cannotCall, endedBy } from '../../../src/connect-words.ts'
 import { inSentence } from '../direction.ts'
 import { E } from '../emoji.tsx'
 import { FormError } from '../ErrorNote.tsx'
@@ -14,8 +14,8 @@ import { Icon } from '../icons.tsx'
 import { Markdown, useLinkPress, type MarkdownContext } from '../markdown.tsx'
 import { PressButton } from '../PressButton.tsx'
 import { useStore } from '../store.ts'
-import { friendBy, friendIn, keepFriend } from './connect.ts'
-import { WhatItDid } from './JobRecord.tsx'
+import { friendBy, friendIn, keepFriend, type Friend } from './connect.ts'
+import { AtWork, WhatItDid } from './JobRecord.tsx'
 import { workApi } from './work.ts'
 
 /** Of a friend's agent; one of his own that asks theirs has its thread's name. */
@@ -37,6 +37,13 @@ export const cardStands = (id: string) => void stood.add(id)
 export const forgetCards = () => stood.clear()
 
 export const atWork = (job: Message['friend_job']) => job?.state === 'asked' || job?.state === 'open' || job?.state === 'draft'
+/** Why nothing goes on, on the side that asked: their computer is not there, or it has no yes yet. */
+const waits = (friend: Friend | undefined, job: Message['friend_job']) => !atWork(job) || job?.side !== 'asks' || friend?.state !== 'on' ? null : friend.call === 'away' ? cannotCall(friend.name, 'away') : job.state === 'asked' ? `Waits for ${inSentence(friend.name)}.` : null
+/** At the end of the line of one that is not over: that it is at work, or that it waits. */
+export function Standing({ channelId, job }: { channelId: string; job: NonNullable<Message['friend_job']> }) {
+  const why = useStore(() => waits(friendIn(channelId), job))
+  return why ? <span className="friend-waits" role="img" aria-label={why} title={why}><Icon name="clock" size={12} /></span> : <AtWork />
+}
 
 /** What a press on the line opens: what was asked, what came back, what was changed, and the way back. */
 export function FriendJobTold({ channelId, was, ctx }: { channelId: string; was: NonNullable<Message['friend_job']>; ctx: MarkdownContext }) {
@@ -50,6 +57,7 @@ export function FriendJobTold({ channelId, was, ctx }: { channelId: string; was:
     {was.question && was.answer && <Markdown text={was.answer} ctx={ctx} />}
     {!was.question && was.files ? <p className="friend-asked">{`Changed ${was.files} ${was.files === 1 ? 'file' : 'files'} in ${inSentence(was.name ?? '')}`}</p> : null}
     {was.state !== 'open' && endedBy(was.why) && <p className="friend-asked">{was.why}</p>}
+    {waits(friend, was) && <p className="friend-asked" role="status">{waits(friend, was)}</p>}
     {back && <p className="friend-asked" role="status">All of it was put back.</p>}
     {friend && job && !job.question && <div className="approval-actions">
       {job.side === 'gives' && job.state === 'open' && <PressButton className="button soft-danger" onPress={act('stop')}>Stop</PressButton>}

@@ -20,6 +20,7 @@ const JOBS: Record<string, object> = {
   changed: { id: 'a2', name: 'shop', side: 'gives', line: true, state: 'ended', what: 'Round the sum once and not each line', files: 4, back: true, why: null },
   asks: { id: 'a3', name: 'bakery', side: 'asks', line: true, state: 'ended', question: true, what: 'How do you round a price?', answer: 'Up from five, once for the whole sum.', why: null },
   stopped: { id: 'a7', name: 'shop', side: 'gives', line: true, state: 'ended', what: 'Print every price', why: 'You stopped it' },
+  waits: { id: 'a6', name: 'bakery', side: 'asks', line: true, state: 'asked', question: true, what: 'Which flour do you use?', answer: null, why: null },
   works: { id: 'a4', name: 'shop', side: 'gives', line: true, state: 'open', what: 'Check that the shop still builds', why: null },
 }
 beforeAll(async () => {
@@ -42,7 +43,7 @@ beforeAll(async () => {
 
   garden = await f.demo.website.threads.create({ name: 'Garden pages' })
   shop = await f.demo.website.threads.create({ name: 'Checkout page' })
-  JOBS['asks'] = { ...JOBS['asks'], thread: shop.id }
+  for (const name of ['asks', 'waits']) JOBS[name] = { ...JOBS[name], thread: shop.id }
   const bot = f.hub.options.config.botUserId, say = (channelId: string, userId: string, content: string, extra?: Record<string, unknown>) => f.hub.twin.simulateUserMessage({ channelId, userId, content, ...(extra && { extra }) })
   for (const [name, job] of Object.entries(JOBS)) at[name] = (await say(chat, friend, 'Robin’s agent', { friend_job: job })).id
   await say(shop.id, f.owner, 'How do we round the prices in the checkout?')
@@ -126,7 +127,9 @@ test.skipIf(!ready).each(['phone', 'desktop'] as const)('on a %s: in his agent�
     expect((await drawn(chip(p, 'asks'))).ink).toBe(own.ink)
     expect(await words(line(p, 'works'))).toBe('Robin’s agent Check that the shop still builds')
     await line(p, 'works').getByRole('img', { name: 'At work' }).waitFor()
-    // One that was stopped says so.
+    // One that has no yes yet is not at work, and one that was stopped says so.
+    await line(p, 'waits').getByRole('img', { name: 'Waits for Robin.' }).waitFor()
+    expect(await line(p, 'waits').getByRole('img', { name: 'At work' }).count()).toBe(0)
     expect(await words(line(p, 'stopped'))).toBe('Robin’s agent You stopped it: Print every price')
     await shot('chat')
     await press(line(p, 'changed').getByRole('button'))

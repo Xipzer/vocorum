@@ -19,8 +19,7 @@ import { authorColor } from './scope.ts'
 import { EmojiPicker, recentEmoji, rememberEmoji } from './EmojiPicker.tsx'
 import { relayed, withoutLabel, type Part, type Relayed } from './relayed.ts'
 import { AgentName } from './AgentName.tsx'
-import { atWork, friendAgent, FriendJobTold, forgetCards, FriendWriter, staysCard } from './friends/FriendLine.tsx'
-import { AtWork } from './friends/JobRecord.tsx'
+import { atWork, friendAgent, FriendJobTold, forgetCards, FriendWriter, Standing, staysCard } from './friends/FriendLine.tsx'
 import { ReactionTip, reactionsSheet, type ReactionSummary } from './Reactions.tsx'
 import { AnswerScope, Components, NoAnswerScope, unshown, type Interact } from './components.tsx'
 import { clickedLabel } from './chosen.ts'
@@ -1039,7 +1038,7 @@ function RelayedLine({ message, said, ctx, open, onOpen, children }: { message: 
       {writer?.friend ? <FriendWriter friend={writer.friend} ctx={ctx} /> : friend ? <AgentName friend><E>{name}</E></AgentName> : thread ? <WriterThread id={from!} at={said.at ?? momentOf(message.id)} ctx={ctx} /> : <AgentName><E>{name}</E></AgentName>}
       {thread && several && <b>{several}</b>}
       {!open && <span className="what" dir="auto">{lineOf(words)}</span>}
-      {atWork(job) && <AtWork />}
+      {job && atWork(job) && <Standing channelId={message.channel_id} job={job} />}
     </div>
     {open && <div className="unfolds"><div className="relayed">{children}</div></div>}
   </>

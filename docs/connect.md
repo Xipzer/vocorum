@@ -133,7 +133,8 @@ Fewer questions, never a thinner wall: the closed room, the covered keys and the
 - What was changed goes into the folder by itself, and "Put back" brings back what was there. What starts something by itself, or what he changed too,
   waits: the line becomes a card (`held` says why) at the end of the chat, and calls him. So does a question his agent had no answer to, or that
   no agent of his can look at. Nothing waits without a word to him.
-- One that was stopped, switched off or out of time says so on its line.
+- One that was stopped, switched off or out of time says so on its line. On the side that asked, a line that waits for a yes, or whose friend's
+  computer can't be reached, has a clock and not the dots of one at work.
 - 100 jobs and 100 questions a day, in place of 20, and three questions at once. Jobs stay one at a time.
 
 Code by somebody else that you run is code by somebody else, on Trusted as anywhere.
