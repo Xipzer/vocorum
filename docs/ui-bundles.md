@@ -31,7 +31,8 @@ signature is not offered yet.
 
 A hub that updates itself from the published Vocorum, and has no such setting, gets the publisher's pages: as it installs
 a version, before it switches to it, and with a later look for updates if the page came out after the version. It takes the one that
-`pages.txt` names for exactly that version; `pages.sig` beside it is by the key that signs the versions of the hub. It keeps
+`pages.txt` names for exactly that version; `pages.sig` beside it is by the key that signs the versions of the hub,
+and the page's own signature, by the key of the apps, stands in the list. It keeps
 the page in its own folder (`app-pages`, the last four, in no backup), and offers it once it runs that version. If there is no
 page for it, or the page is not as it was signed, the apps keep the page they have, and the update goes on. A hub with
 updates off asks for none.

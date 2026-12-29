@@ -2,9 +2,10 @@
 // newer one (docs/ui-bundles.md). The publisher signs a page for a version of the hub, and this fetches it: as the version is
 // installed, before the switch, and later if it came out after the version did.
 //
-//   pages.txt, pages.sig (beside update.txt) ─▶ the page for this version ─▶ page-<n>.json, .sig, .tgz ─▶ <hub>/app-pages
+//   pages.txt, pages.sig (beside update.txt) ─▶ the page for this version ─▶ page-<n>.json, .tgz ─▶ <hub>/app-pages
 //
-// It can change none of it: the list is signed with the key this hub knows, the page with the key the app knows. Whatever is
+// It can change none of it: the list is signed with the key this hub knows, the page with the key the app knows. The page's
+// signature stands in the list, as this hub cannot tell a wrong one: the apps would refuse the page for good. Whatever is
 // missing or wrong, the apps keep the page they have and the hub's own update goes on.
 
 import crypto from 'node:crypto'
@@ -20,15 +21,17 @@ import { writeWhole } from './whole-file.ts'
 export const LIST = 'vocorum-page-list-v1'
 const PAGES = 'https://github.com/Xipzer/vocorum/releases/download/pages/'
 const FETCH_MS = 3 * 60_000
-const ARCHIVE_MAX = 64 << 20, UNPACKED_MAX = 512 << 20, MANIFEST_MAX = 1 << 20, SIGNATURE_MAX = 128
+const ARCHIVE_MAX = 64 << 20, UNPACKED_MAX = 512 << 20, MANIFEST_MAX = 1 << 20
 // So many files at most are laid out one by one: with more, an app takes the archive (FEW in the app's bundles.rs).
 const FEW = 64
 // Pages that stay, for the apps that still run them.
 const KEPT = 4
-const HASH = /^[0-9a-f]{64}$/
+const HASH = /^[0-9a-f]{64}$/, SIGNATURE = /^[A-Za-z0-9+/]{86}==$/
 
-type Listed = { number: number; commit: string; manifest: string; hub: number }
+// signature: of the manifest, by the key of the apps.
+type Listed = { number: number; commit: string; manifest: string; signature: string; hub: number }
 type Manifest = { seq: number; commit: string; for: string; hub_api: number; bundle_sha256: string; files: Record<string, string> }
+// The newest list this hub read, and the highest page it took (0: none).
 type Noted = { list: number; number: number }
 // hubApi: null where only the version to come knows its own.
 export type Runs = { commit: string; hubApi: number | null }
@@ -37,7 +40,7 @@ export type Taken = { took: number; fresh: boolean } | { left: string; wrong: bo
 
 const sum = (bytes: Buffer | string) => crypto.createHash('sha256').update(bytes).digest('hex')
 const isNumber = (n: unknown): n is number => Number.isSafeInteger(n) && (n as number) > 0
-const isListed = (p: Partial<Listed> | null): p is Listed => isNumber(p?.number) && isNumber(p.hub) && /^[0-9a-f]{40}$/.test(String(p.commit)) && HASH.test(String(p.manifest))
+const isListed = (p: Partial<Listed> | null): p is Listed => isNumber(p?.number) && isNumber(p.hub) && /^[0-9a-f]{40}$/.test(String(p.commit)) && HASH.test(String(p.manifest)) && SIGNATURE.test(String(p.signature))
 const isManifest = (m: Partial<Manifest> | null): m is Manifest => isNumber(m?.seq) && HASH.test(String(m.bundle_sha256)) && !!m.files && typeof m.files === 'object' && Object.values(m.files).every((hash) => HASH.test(String(hash)))
 const manifestIn = (dir: string, number: number) => path.join(dir, 'manifests', `${number}.json`)
 const wrong = (left: string): Taken => ({ left, wrong: true })
@@ -51,6 +54,8 @@ export async function takePage(dir: string, files: Files, built: Pair, runs: Run
   if (!isNumber(list) || !Array.isArray(pages) || !pages.every(isListed)) return wrong('the list of pages is not signed by Vocorum')
   const had = noted(dir)
   if (list < had.list) return wrong(`list ${list} of the pages is older than the one this hub had (${had.list})`)
+  // Also when nothing is taken from it: what an earlier one said does not come back.
+  if (list > had.list) note(dir, { list, number: had.number })
   const page = (pages as Listed[]).filter((p) => p.commit === runs.commit && (runs.hubApi === null || p.hub === runs.hubApi)).sort((a, b) => b.number - a.number)[0]
   if (!page) return { left: 'the list names no page for this version', wrong: false }
   if (isWhole(dir, page)) return { took: page.number, fresh: false }
@@ -62,9 +67,7 @@ export async function takePage(dir: string, files: Files, built: Pair, runs: Run
   if (!manifest || sum(manifest) !== page.manifest) return wrong(`${name} is not the one the list names`)
   const says = JSON.parse(manifest.toString()) as Partial<Manifest> | null
   if (!isManifest(says) || says.seq !== page.number || says.commit !== page.commit || says.hub_api !== page.hub || says.for !== 'public') return wrong(`${name} says something else of itself than the list`)
-  const signed = (await get('sig', SIGNATURE_MAX))?.toString().trim()
-  if (!signed) return wrong(`${name} has no signature`)
-  if (freeMb(existing(dir)) < LOW_MB) return wrong('there is too little space on this disk')
+  if (freeMb(dir) < LOW_MB) return wrong('there is too little space on this disk')
   const archive = await get('tgz', ARCHIVE_MAX)
   if (!archive || sum(archive) !== says.bundle_sha256) return wrong(`the archive of ${name} is not the one that was signed`)
   const held = await unpacked(archive, says.files).catch(() => null)
@@ -78,18 +81,21 @@ export async function takePage(dir: string, files: Files, built: Pair, runs: Run
   writeWhole(path.join(dir, 'bundles', says.bundle_sha256), archive)
   writeWhole(manifestIn(dir, page.number), manifest)
   // Last: until it is there, nothing of the page is offered.
-  writeWhole(path.join(dir, 'manifests', `${page.number}.sig`), signed)
-  writeWhole(path.join(dir, 'noted.json'), JSON.stringify({ list, number: page.number } satisfies Noted))
+  writeWhole(path.join(dir, 'manifests', `${page.number}.sig`), page.signature)
+  note(dir, { list, number: page.number })
   clear(dir)
   return { took: page.number, fresh: true }
 }
 
-const existing = (dir: string): string => (fs.existsSync(dir) ? dir : existing(path.dirname(dir)))
+function note(dir: string, noted: Noted) {
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
+  writeWhole(path.join(dir, 'noted.json'), JSON.stringify(noted))
+}
 
 function noted(dir: string): Noted {
   try {
     const { list, number } = JSON.parse(fs.readFileSync(path.join(dir, 'noted.json'), 'utf8')) as Noted
-    if (isNumber(list) && isNumber(number)) return { list, number }
+    if (isNumber(list) && (number === 0 || isNumber(number))) return { list, number }
   } catch {}
   return { list: 0, number: 0 }
 }
@@ -104,9 +110,9 @@ function readManifest(dir: string, number: number): Manifest | null {
 }
 
 function isWhole(dir: string, page: Listed): boolean {
-  const manifest = readManifest(dir, page.number)
+  const manifest = readManifest(dir, page.number), signature = path.join(dir, 'manifests', `${page.number}.sig`)
   return !!manifest && sum(fs.readFileSync(manifestIn(dir, page.number))) === page.manifest
-    && fs.existsSync(path.join(dir, 'manifests', `${page.number}.sig`)) && fs.existsSync(path.join(dir, 'bundles', manifest.bundle_sha256))
+    && fs.existsSync(signature) && fs.readFileSync(signature, 'utf8') === page.signature && fs.existsSync(path.join(dir, 'bundles', manifest.bundle_sha256))
 }
 
 async function fetched(url: string, most: number, stop: AbortSignal): Promise<Buffer | null> {
