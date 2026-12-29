@@ -47,3 +47,21 @@ for (const scale of [0.9, 0.67]) test.skipIf(!behaviour)(`his bar keeps its butt
     expect(await p.locator('.user-panel > .user-panel-more').isVisible()).toBe(false)
   } finally { await f.stop() }
 }, 60_000)
+
+// The system's three buttons of a Mac's window end 66 points from its left and stand 32 high, whatever the size of the page under them.
+test.skipIf(!behaviour)('on a Mac the arrows and the bar keep clear of the window\u2019s own buttons on a page made smaller', async () => {
+  const f = await startFold()
+  try {
+    const p = await f.page('desktop', { theme: 'dark' }, { windows: true })
+    await f.go(p, `#/c/${f.demo.website.id}`)
+    const at = (zoom: number) => p.evaluate((zoom) => {
+      const page = document.documentElement
+      page.dataset['chrome'] = 'mac'
+      page.style.setProperty('--page-zoom', `${zoom}`)
+      const bar = document.querySelector('.titlebar')!.getBoundingClientRect(), back = document.querySelector('.history-buttons button')!.getBoundingClientRect()
+      return { high: Math.round(bar.height * zoom), left: Math.round(back.left * zoom), middle: Math.round((back.top + back.height / 2 - bar.height / 2) * 10) || 0, under: document.querySelector('.app')!.getBoundingClientRect().top - bar.bottom }
+    }, zoom)
+    for (const zoom of [0.5, 0.75, 1]) expect(await at(zoom)).toEqual({ high: 32, left: 82, middle: 0, under: 0 })
+    expect(await at(2)).toEqual({ high: 64, left: 82, middle: 0, under: 0 })
+  } finally { await f.stop() }
+}, 60_000)

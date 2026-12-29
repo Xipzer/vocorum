@@ -5,6 +5,11 @@ html[data-chrome] {
   --chrome: 32px;
   --window-top: var(--chrome);
 }
+/* A Mac's own three buttons keep their size and place while the page is made smaller (--page-zoom, 0.5 to 2), so the strip
+   they stand in is never lower on the glass than they need, and what comes after them never nearer (history-buttons.css). */
+html[data-chrome='mac'] {
+  --chrome: max(32px, 32px / var(--page-zoom, 1));
+}
 html[data-chrome] #root {
   display: flex;
   flex-direction: column;

@@ -1,5 +1,5 @@
-.titlebar .history-buttons { position: absolute; left: 8px; top: 4px; display: flex; gap: 8px; }
-:root[data-chrome=mac] .history-buttons { left: 82px; }
+.titlebar .history-buttons { position: absolute; left: 8px; top: calc((var(--chrome) - 24px) / 2); display: flex; gap: 8px; }
+:root[data-chrome=mac] .history-buttons { left: calc(82px / var(--page-zoom, 1)); }
 .history-buttons button { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 6px; color: var(--text-muted); }
 .history-buttons button > svg { width: 18px; height: 18px; }
 .history-buttons button:disabled { opacity: .35; cursor: default; }
@@ -20,7 +20,7 @@ html[data-chrome=windows] .window-tools { right: 127px; }
   border-left: 1px solid var(--line);
   pointer-events: none;
 }
-.window-tools, #desktop-alerts { display: flex; align-items: center; height: 32px; gap: 6px; }
+.window-tools, #desktop-alerts { display: flex; align-items: center; height: var(--chrome, 32px); gap: 6px; }
 #desktop-alerts[hidden] { display: none; }
 .window-tools .titlebar-update, #desktop-alerts .icon-button { position: relative; inset: auto; width: 28px; height: 28px; }
 #desktop-alerts .hub-update-badge { color: var(--ok); }
