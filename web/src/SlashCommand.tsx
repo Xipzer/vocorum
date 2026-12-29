@@ -574,17 +574,27 @@ export function useSlashCommand({
     turnOf.current = command
     turn.current++
   }
-  useEffect(() => { latestFile.current = {} }, [command])
-  const attach = async (option: CommandOption, file: File) => {
+  // Files on their way when the command was taken out, for its Undo.
+  const halfway = useRef<Record<string, File>>({})
+  useEffect(() => {
+    latestFile.current = {}
+    const back = command ? halfway.current : {}
+    halfway.current = {}
+    for (const o of options) if (back[o.name]) void upload(o, back[o.name]!)
+  }, [command])
+  const attach = (option: CommandOption, file: File) => {
+    const el = textarea.current, now = el?.value ?? text
+    const chip = (text: string) => segmentsOf(text, head, options).find((x) => x.option === option)
+    const from = chip(now) ? now : withChip(now, option, head, options), next = withValue(from, chip(from)!, file.name)
+    replaceRange(0, now.length, next, [next.length, next.length])
+    void upload(option, file)
+  }
+  const upload = async (option: CommandOption, file: File) => {
     const owner = turn.current
     latestFile.current[option.name] = file
     const latest = () => turn.current === owner && latestFile.current[option.name] === file
     setFiles((f) => ({ ...f, [option.name]: { name: file.name, uploading: true } }))
     setError(null)
-    const el = textarea.current, now = el?.value ?? text
-    const chip = (text: string) => segmentsOf(text, head, options).find((x) => x.option === option)
-    const from = chip(now) ? now : withChip(now, option, head, options), next = withValue(from, chip(from)!, file.name)
-    replaceRange(0, now.length, next, [next.length, next.length])
     try {
       const attachment = await api.upload(file, file.name)
       if (latest()) setFiles((f) => ({ ...f, [option.name]: { name: file.name, id: attachment.id, uploading: false, blob: file } }))
@@ -606,7 +616,7 @@ export function useSlashCommand({
     const empty = (o: CommandOption) => !segment(o.name)?.value && !files[o.name]
     const target = focused?.type === 11 ? focused : fileOptions.length === 1 ? fileOptions[0] : undefined
     if (!target || !empty(target)) return false
-    void attach(target, file)
+    attach(target, file)
     return true
   }
 
@@ -753,10 +763,25 @@ export function useSlashCommand({
     replaceRange(0, text.length, next.text, [next.at, next.at])
   }
   const cancel = () => {
+    const was = command && form && (segments.some((s) => s.value) || Object.keys(files).length) ? { command, form, caret, scope, sending: Object.fromEntries(Object.entries(latestFile.current).filter(([name]) => files[name]?.uploading)) } : null
     turn.current++
     retry.current = undefined
     leave()
+    if (was) store.notice('Command removed', { label: 'Undo', run: () => bringBack.current({ ...was, words: loose }) }, { chat: channelId, here: true })
   }
+  // The box as it is when Undo is pressed: what he wrote since stands behind the command, in none of its options.
+  const again = ({ command: c, form, caret, words, sending, scope: of }: { command: Listed; form: CommandForm; caret: number; words: string; sending: Record<string, File>; scope: string }) => {
+    if (of !== scope || !here) return
+    if (command) return onError('Keep or clear your draft first.')
+    const more = text === words ? '' : (text.startsWith(words) ? text.slice(words.length) : text).trim()
+    const next = more ? `${form.text.trimEnd()}${AFTER}${more}` : form.text
+    restoring.current = form
+    halfway.current = sending
+    setCommand(c)
+    replaceRange(0, text.length, next, [caret, caret])
+  }
+  const bringBack = useRef(again)
+  bringBack.current = again
 
   /** What he typed or pasted, each word in its option; null where it stands as it is. Behind a command that was sent, also
    *  one with no answer yet, they are his next draft and in no option. */
@@ -875,7 +900,7 @@ export function useSlashCommand({
       files={
         <div ref={fileInputs} hidden>
           {options.filter((o) => o.type === 11).map((o) => (
-            <input key={o.name} type="file" data-option={o.name} onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ''; if (file) void attach(o, file) }} />
+            <input key={o.name} type="file" data-option={o.name} onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ''; if (file) attach(o, file) }} />
           ))}
         </div>
       }

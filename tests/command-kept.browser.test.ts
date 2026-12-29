@@ -14,6 +14,7 @@ beforeAll(async () => {
   const { client, guildId } = f.demo.kimaki
   await client.application!.commands.create({ name: 'pass', description: 'pass it on', options: [
     { type: 6, name: 'who', description: 'to whom', required: true }, { type: 3, name: 'note', description: 'the note', required: true }] }, guildId)
+  await client.application!.commands.create({ name: 'lend', description: 'lend a file', options: [{ type: 11, name: 'what', description: 'the file', required: true }, { type: 3, name: 'note', description: 'the note' }] }, guildId)
   // The demo's bot answers each command itself.
   client.on('interactionCreate', (i: Interaction) => {
     if (!i.isChatInputCommand() || i.commandName !== 'pass') return
@@ -75,6 +76,81 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!behaviour)(`${siz
     expect(await p.evaluate(() => Object.keys(localStorage).filter((k) => /^(draft|command):/.test(k)))).toEqual([])
   } finally { await p.context().close() }
 }, 90_000)
+
+const undo = (p: Page) => p.locator('.snackbar', { hasText: 'Command removed' }).getByRole('button', { name: 'Undo' })
+const caretAt = (p: Page) => box(p).evaluate((el) => (el as HTMLTextAreaElement).selectionStart)
+const line = (p: Page) => p.locator('.slash-head-line').innerText()
+for (const size of ['desktop', 'phone', 'ipad'] as const) test.skipIf(!behaviour)(`${size}: a command taken away by mistake is back with Undo, its caret in the option it was in, and runs with what he picked`, async () => {
+  const room = await f.demo.kimaki.threads.create({ name: `Room of a mistake ${size}` }), p = await f.page(size === 'ipad' ? { width: 1180, height: 820 } : size)
+  const cross = p.getByRole('button', { name: 'Remove command' })
+  try {
+    await f.go(p, `#/c/${room.id}`)
+    await box(p).waitFor()
+    // With nothing in its options it goes as quietly as it came.
+    await box(p).pressSequentially('/pass')
+    await p.getByRole('option', { name: /\/pass/ }).first().click()
+    await p.locator('.slash-command').waitFor()
+    await box(p).press('Escape')
+    if (await p.locator('.slash-command').count()) await box(p).press('Escape')
+    await p.locator('.slash-command').waitFor({ state: 'detached' })
+    await p.waitForTimeout(400)
+    expect([await box(p).inputValue(), await undo(p).count()]).toEqual(['', 0])
+    const words = await fill(p, 'half of')
+    for (let i = 0; i < 3; i++) await box(p).press('ArrowLeft')
+    const caret = await caretAt(p), said = await line(p)
+    if (size === 'phone') expect(await cross.count()).toBe(0)
+    if (await cross.count()) await cross.click()
+    else await box(p).press('Escape')
+    await expect.poll(() => box(p).inputValue()).toBe('')
+    await undo(p).click()
+    await expect.poll(() => box(p).inputValue()).toBe(words)
+    await p.locator('.slash-command').waitFor()
+    expect([await caretAt(p), await line(p)]).toEqual([caret, said])
+    // What he began to write in between stands behind it, in none of its options.
+    await box(p).press('Escape')
+    await box(p).pressSequentially('and more')
+    await undo(p).click()
+    await expect.poll(async () => plainText(await box(p).inputValue())).toBe(`${plainText(words)} and more`)
+    await box(p).press('Escape')
+    await expect.poll(() => box(p).inputValue()).toBe('and more')
+    await box(p).fill('')
+    await undo(p).click()
+    await expect.poll(async () => plainText(await box(p).inputValue())).toBe(`${plainText(words)} and more`)
+    await box(p).evaluate((el, n) => { const t = el as HTMLTextAreaElement; t.setSelectionRange(n, t.value.length) }, words.length)
+    await box(p).press('Delete')
+    const before = ran.length
+    if (size === 'phone') await p.getByRole('button', { name: 'Run command' }).click()
+    else await box(p).press('Enter')
+    await expect.poll(() => ran.slice(before)).toEqual([{ note: 'half of', who: expect.any(String) }])
+  } finally { await p.context().close() }
+}, 90_000)
+
+for (const when of ['up', 'on its way'] as const) test.skipIf(!behaviour)(`a command taken away with a file ${when}: Undo brings the file too`, async () => {
+  const room = await f.demo.kimaki.threads.create({ name: `Room of a file ${when}` }), p = await f.page('desktop')
+  const posted: Array<{ options: Array<{ name: string; value: unknown }> }> = []
+  try {
+    p.on('request', (r) => { if (r.method() === 'POST' && new URL(r.url()).pathname === '/client/commands') posted.push(r.postDataJSON()) })
+    await f.go(p, `#/c/${room.id}`)
+    await box(p).waitFor()
+    let hold = when === 'on its way'
+    await p.route(/\/client\/uploads/, async (r) => { while (hold && r.request().method() !== 'GET') await new Promise((done) => setTimeout(done, 100)); await r.fallback().catch(() => {}) })
+    await box(p).pressSequentially('/lend')
+    await p.getByRole('option', { name: /\/lend/ }).first().click()
+    await p.locator('.slash-command').waitFor()
+    await p.locator('.slash-command input[type=file][data-option="what"]').setInputFiles({ name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('hello') })
+    if (hold) await expect.poll(() => line(p)).toMatch(/^Uploading/)
+    else await expect.poll(() => line(p)).not.toMatch(/^Uploading/)
+    const words = await box(p).inputValue()
+    await p.getByRole('button', { name: 'Remove command' }).click()
+    await undo(p).click()
+    await expect.poll(() => box(p).inputValue()).toBe(words)
+    hold = false
+    await expect.poll(() => line(p)).not.toMatch(/^Uploading/)
+    await box(p).press('Enter')
+    await expect.poll(() => posted.length).toBe(1)
+    expect(posted[0]!.options).toEqual([expect.objectContaining({ name: 'what', value: expect.stringMatching(/^\d{17,20}$/) })])
+  } finally { await p.context().close() }
+}, 60_000)
 
 for (const kept of [false, true]) test.skipIf(!behaviour)(`a command that may have run is asked about, not filled in again${kept ? ', also one that was kept and run as it stood' : ''}`, async () => {
   const room = await f.demo.kimaki.threads.create({ name: `Room of an answer lost ${kept}` }), p = await f.page('desktop')
