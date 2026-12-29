@@ -3,49 +3,16 @@
 // is hidden. An app on a computer does so while its window is hidden, and on a phone at the return.
 // Needs `pnpm build:web` and a Playwright Chromium (PLAYWRIGHT_CHROMIUM overrides). Both engines (FOLD_ENGINE=webkit).
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
-import { chromium, type Browser, type Page } from 'playwright-core'
-import { webkit } from 'playwright-webkit'
+import type { Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
-import { LOGIN, pairedDevice, startTestHub, waitFor, visit } from './helpers.ts'
-import { startDemoBot } from './demo-bot.ts'
-import { engine, signedContext, webkitEnv, webkitRun } from './fold-kit.ts'
-import { Hub } from '../src/hub.ts'
+import { LOGIN, pairedDevice, waitFor, visit } from './helpers.ts'
+import { signedContext } from './fold-kit.ts'
+import { ready, startFresh, type Fresh } from './fresh-kit.ts'
 
-const built = process.env['VOCORUM_REVIEW_WEB'] ?? path.resolve(import.meta.dirname, '../web/dist')
-const cache = path.join(os.homedir(), '.cache/ms-playwright')
-const executablePath = process.env['PLAYWRIGHT_CHROMIUM'] ?? (fs.existsSync(cache) ? fs.readdirSync(cache)
-  .filter(s => /^chromium-\d+$/.test(s)).sort((a, b) => Number(b.slice(9)) - Number(a.slice(9)))
-  .map(s => path.join(cache, s, 'chrome-linux64/chrome')).find(s => fs.existsSync(s)) : undefined)
-const ready = Boolean(executablePath && fs.existsSync(path.join(built, 'index.html')))
-
-let t: Awaited<ReturnType<typeof startTestHub>>
-let hub: Hub
-let demo: Awaited<ReturnType<typeof startDemoBot>>
-let browser: Browser
-let webDir: string
-
-beforeAll(async () => {
-  if (!ready) return
-  t = await startTestHub()
-  await t.hub.stop()
-  // The hub serves a copy of the build, so the test can put a "new build" in its place.
-  webDir = path.join(t.paths.root, 'web-under-test')
-  fs.cpSync(built, webDir, { recursive: true })
-  hub = new Hub({ paths: t.paths, config: t.config, port: 0, webDir })
-  await hub.start()
-  demo = await startDemoBot(hub)
-  browser = engine === 'webkit' ? await webkit.launch({ executablePath: webkitRun, env: webkitEnv }) as unknown as Browser : await chromium.launch({ executablePath })
-}, 90_000)
-
-afterAll(async () => {
-  if (!ready) return
-  await browser?.close()
-  await demo?.stop()
-  await hub?.stop()
-  fs.rmSync(t.paths.root, { recursive: true, force: true })
-})
+let hub: Fresh['hub'], demo: Fresh['demo'], browser: Fresh['browser'], webDir: string, inApp: Fresh['inApp'], stop: Fresh['stop']
+beforeAll(async () => { if (ready) ({ hub, demo, browser, webDir, inApp, stop } = await startFresh()) }, 90_000)
+afterAll(() => stop?.())
 
 test.skipIf(!ready)('after the hub is updated, a page in use keeps its build until it is hidden, then loads the new one', async () => {
   const owner = await pairedDevice(hub, 'fresh-1')
@@ -107,79 +74,6 @@ test.skipIf(!ready)('after the hub is updated, a page in use keeps its build unt
   expect(page.url()).toContain(`#/c/${demo.thread.id}`)
   await ctx.close()
 }, 60_000)
-
-// The app's side, played in the page: its commands, its event channel (HELLO and CLOSED, so a
-// test can drop and restore the connection) and /app/info with the features it names. Its window can be hidden, also while
-// the page loads anew: a page nobody sees gets no frame and hears of no size until it is shown again.
-async function inApp(name: string, features: string[], { refuseFirst = false, computer = false, height = 844, seq = 7, mute = false }: { /** Of the channel over the chat no message ever comes. */ mute?: boolean; refuseFirst?: boolean; computer?: boolean; height?: number; /** The build that waits in the app; 0: none yet. */ seq?: number } = {}) {
-  const owner = await pairedDevice(hub, name)
-  const ctx = await browser.newContext({ viewport: computer ? { width: 1280, height } : { width: 390, height }, hasTouch: !computer, extraHTTPHeaders: { 'tailscale-user-login': LOGIN }, serviceWorkers: 'block' })
-  await signedContext(ctx, owner.cookie!, owner.origin)
-  await ctx.addInitScript(`(() => {
-    const callbacks = new Map(); let next = 1, channel = null, index = 0
-    const kept = (key) => { try { return sessionStorage.getItem(key) } catch { return null } }
-    let unseen = kept('test:hidden') === 'yes', later = []
-    const frame = window.requestAnimationFrame.bind(window), drop = window.cancelAnimationFrame.bind(window)
-    let held = -1
-    window.requestAnimationFrame = (cb) => unseen ? (later.push([held, () => frame(cb)]), held--) : frame(cb)
-    window.cancelAnimationFrame = (id) => { later = later.filter(([one]) => one !== id); drop(id) }
-    for (const name of ['ResizeObserver', 'IntersectionObserver']) {
-      const Real = window[name]
-      window[name] = class extends Real { constructor(cb, options) { super((all, me) => unseen ? later.push([0, () => cb(all, me)]) : cb(all, me), options) } }
-    }
-    Object.defineProperties(document, { visibilityState: { configurable: true, get: () => (unseen ? 'hidden' : 'visible') }, hidden: { configurable: true, get: () => unseen }, hasFocus: { configurable: true, value: () => !unseen } })
-    window.badges = []
-    const badge = (n) => { window.badges.push(n ?? 0); return Promise.resolve() }
-    Object.defineProperties(navigator, { setAppBadge: { value: badge }, clearAppBadge: { value: badge } })
-    window.hideApp = (on) => {
-      unseen = on
-      sessionStorage.setItem('test:hidden', on ? 'yes' : 'no')
-      document.dispatchEvent(new Event('visibilitychange'))
-      if (!on) for (const [, run] of later.splice(0)) run()
-    }
-    window.emitApp = (t) => channel && callbacks.get(channel)?.({ index: index++, message: { t, d: null } })
-    window.__TAURI_INTERNALS__ = {
-      transformCallback: (cb) => { callbacks.set(next, cb); return next++ },
-      unregisterCallback: (id) => callbacks.delete(id),
-      invoke: async (cmd, args) => {
-        if (cmd === 'events_subscribe') { channel = args.channel.id; setTimeout(() => window.emitApp('HELLO'), 0) }
-        if (cmd === 'ui_pending') return Number(kept('test:seq') ?? ${seq}) || null
-        if (cmd === 'ui_caught') return kept('test:caught') === 'yes'
-        if (cmd === 'ui_apply') {
-          const attempt = Number(sessionStorage.getItem('applied') ?? 0) + 1
-          sessionStorage.setItem('applied', String(attempt))
-          if (${refuseFirst} && attempt === 1) throw new Error('could not read the ready bundle')
-        }
-        return null
-      },
-    }
-  })()`)
-  await ctx.route('**/app/info', (r) => r.fulfill({ json: { version: '0.2.50', platform: computer ? 'macos' : 'ios', paired: true, signedOut: false, origin: owner.origin, device: 'Test', pendingLink: null, features } }))
-  if (mute) await ctx.route(`**/client/channels/${demo.thread.parentId}/messages**`, () => {})
-  const page = await ctx.newPage()
-  let loads = 0
-  page.on('load', () => loads++)
-  await visit(page, `${owner.origin}/#/c/${demo.thread.id}`)
-  await page.locator('.messages .message').first().waitFor()
-  loads = 0
-  const applied = () => page.evaluate(() => Number(sessionStorage.getItem('applied') ?? 0))
-  // The connection drops and comes back: the page asks the app whether a new interface is ready.
-  const reconnect = async () => {
-    await page.evaluate(() => { const w = window as unknown as { emitApp: (t: string) => void }; w.emitApp('CLOSED'); w.emitApp('HELLO') })
-    await page.waitForTimeout(500)
-  }
-  const hidden = async (on: boolean) => {
-    await page.evaluate((on) => (window as unknown as { hideApp: (on: boolean) => void }).hideApp(on), on)
-    await page.waitForTimeout(300)
-  }
-  const resumed = async (hiddenMs = 60_000) => {
-    await page.evaluate((hiddenMs) => window.dispatchEvent(new CustomEvent('vocorum:resumed', { detail: { hiddenMs } })), hiddenMs)
-    await page.waitForTimeout(500)
-  }
-  // The app has fetched another build.
-  const fetched = (seq: number) => page.evaluate((seq) => sessionStorage.setItem('test:seq', String(seq)), seq)
-  return { ctx, page, owner, loads: () => loads, applied, reconnect, hidden, resumed, fetched }
-}
 
 test.skipIf(!ready)('a safe interface switch preserves a draft and two undelivered rows in order', async () => {
   const app = await inApp('fresh-pending', ['resumed'])
@@ -457,7 +351,9 @@ test.skipIf(!ready)('on a computer the new page waits while he is away for all a
     letGo()
     await page.waitForTimeout(1_000)
     // None of it left: the next time he is away.
-    expect(await away()).toEqual([1, 1])
+    await app.hidden(true)
+    await expect.poll(() => app.loads(), { timeout: 10_000 }).toBe(1)
+    expect(await app.applied()).toBe(1)
   } finally { await app.ctx.close() }
 }, 90_000)
 
@@ -476,78 +372,6 @@ test.skipIf(!ready)('on a computer a build the app does not take while he is awa
     expect(await app.applied()).toBe(2)
   } finally { await app.ctx.close() }
 }, 60_000)
-
-test.skipIf(!ready)('an app whose start never comes to stand moves to the new build while he looks at it, and one that stands does not', async () => {
-  const app = await inApp('fresh-caught', ['resumed', 'ui-caught'], { computer: true })
-  const { page } = app
-  try {
-    // It stands: nothing moves under him.
-    await page.waitForTimeout(27_000)
-    expect(await app.applied()).toBe(0)
-    // It fails once the rest of the hub's answers are there.
-    await page.route('**/client/auth/status**', (route) => void setTimeout(() => void route.abort('failed').catch(() => {}), 1_500))
-    // As the start that was caught for real: one message waits for him, and that is said though nothing is there to say it.
-    await page.evaluate(() => localStorage.setItem('send:hold', '1'))
-    await page.context().setOffline(true)
-    const box = page.locator('.composer textarea').first()
-    await box.fill('This one waits')
-    await box.press('Enter')
-    await page.waitForFunction(() => Object.keys(localStorage).some((key) => key.startsWith('outbox:send:') && JSON.parse(localStorage.getItem(key)!).held))
-    await page.context().setOffline(false)
-    await page.evaluate(async () => { for (const { name } of await indexedDB.databases()) indexedDB.deleteDatabase(name!) })
-    await page.reload()
-    await page.locator('.hub-unreachable').waitFor({ timeout: 15_000 })
-    // The app says that the hub is off or slow: it waits.
-    await page.waitForTimeout(27_000)
-    expect(await app.applied()).toBe(0)
-    await page.evaluate(() => sessionStorage.setItem('test:caught', 'yes'))
-    await expect.poll(() => app.applied(), { timeout: 40_000 }).toBe(1)
-  } finally { await app.ctx.close() }
-}, 120_000)
-
-// To the channel of which nothing comes (`mute`): outlines alone, with the list beside it on a computer.
-async function grey({ page }: Awaited<ReturnType<typeof inApp>>) {
-  await page.evaluate((id) => { location.hash = `#/c/${id}` }, demo.thread.parentId!)
-  await page.locator('.messages .history-skeleton[aria-label="Loading messages"]').waitFor()
-  await page.evaluate(() => sessionStorage.setItem('test:caught', 'yes'))
-}
-
-for (const computer of [false, true]) test.skipIf(!ready)(`a chat that stays outlines long after a good start is caught too, on a ${computer ? 'computer' : 'phone'}`, async () => {
-  const app = await inApp(`fresh-grey-${computer}`, ['resumed', 'ui-caught'], { computer, mute: true })
-  try {
-    // Longer than any look at the start.
-    await app.page.waitForTimeout(27_000)
-    await grey(app)
-    await app.page.waitForTimeout(10_000)
-    expect(await app.applied()).toBe(0)
-    await expect.poll(() => app.applied(), { timeout: 30_000 }).toBe(1)
-  } finally { await app.ctx.close() }
-}, 120_000)
-
-test.skipIf(!ready)('a chat of outlines does not move the page from under him while the app calls the hub slow, he is at work in it, or another part of it is in use', async () => {
-  const app = await inApp('fresh-grey-stays', ['resumed', 'ui-caught'], { computer: true, mute: true })
-  const { page } = app
-  try {
-    await grey(app)
-    await page.evaluate(() => sessionStorage.setItem('test:caught', 'no'))
-    await page.waitForTimeout(30_000)
-    expect(await app.applied()).toBe(0)
-    await page.evaluate(() => sessionStorage.setItem('test:caught', 'yes'))
-    // He goes through the list beside it.
-    for (let i = 0; i < 12; i++) {
-      await page.mouse.wheel(0, 10)
-      await page.waitForTimeout(2_500)
-    }
-    expect(await app.applied()).toBe(0)
-    // He reads in a panel.
-    await page.getByRole('button', { name: 'Members', exact: true }).click()
-    await page.locator('.side-panel').waitFor()
-    await page.waitForTimeout(30_000)
-    expect(await app.applied()).toBe(0)
-    await page.keyboard.press('Escape')
-    await expect.poll(() => app.applied(), { timeout: 40_000 }).toBe(1)
-  } finally { await app.ctx.close() }
-}, 240_000)
 
 test.skipIf(!ready)('on a phone the new page comes at the return, never while the app is put away', async () => {
   const app = await inApp('fresh-phone-away', ['resumed'])
