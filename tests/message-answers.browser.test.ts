@@ -51,7 +51,8 @@ for (const phone of [false, true]) test.skipIf(!ready)(`Resume and ordinary cont
     release()
     await expect.poll(() => said.count(), { timeout: 3000 }).toBe(1)
     expect(posts).toBe(1)
-    expect(await choice.getAttribute('aria-busy')).toBe('false')
+    // The note is drawn first, the button a few milliseconds after it.
+    await expect.poll(() => choice.getAttribute('aria-busy')).toBe('false')
     wait = gate()
     const retry = two.locator('.resume-buttons button'), model = two.locator('.select-trigger')
     await model.click()
